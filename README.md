@@ -51,3 +51,7 @@ java -cp out com.fpsgame.FPSGame
 | `com.fpsgame.effects` | `Impact`, `Particle`, `Ping`, `Tracer` |
 | `com.fpsgame.entities` | `Bullet`, `Enemy`, `Player` |
 | `com.fpsgame.world` | `Door`, `MapGenerator`, `RayHit` |
+
+
+
+version 1.5.4
