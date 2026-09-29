@@ -1715,8 +1715,7 @@ public class FPSGame extends JPanel
     // with cameraHorizon(); the backdrop uses this fixed line so the room
     // shell no longer slides up/down with mouse look).
     double backdropHorizon() {
-        return HEIGHT / 2.0
-                - player.crouchAmount * 90;
+        return HEIGHT / 2.0;
     }
 
     // Sideways eye offset (world units) from leaning. Q leans left so
@@ -1828,7 +1827,8 @@ public class FPSGame extends JPanel
     // like the viewmodel. Falls back to the muzzle anchor if the
     // projection is off-screen.
     int[] barrelToScreen() {
-        // Forward viewmodel: tip sits centered low, pointing up-screen.
+        // Forward viewmodel: tip sits low-right in hip fire and moves toward
+        // the center while aiming.
         if (player.weapon == 0) {
             double swayAmp = (1 - ads01 * 0.85);
             double gunSwayX = (bobX + swayX) * swayAmp;
@@ -1836,7 +1836,7 @@ public class FPSGame extends JPanel
             double kick = recoil * 1.4;
             double reload = reloadDip();
             double dip = reload * 120 + player.crouchAmount * 35;
-            double cx = WIDTH / 2.0 + 40 + gunSwayX;
+            double cx = WIDTH - 185 + gunSwayX;
             double cy = HEIGHT - 35 + gunSwayY + kick + dip;
             if (ads01 > 0) {
                 cx += (WIDTH / 2.0 - cx) * ads01 * 0.55;
@@ -1869,7 +1869,7 @@ public class FPSGame extends JPanel
 
     int weaponMuzzleScreenX() {
         // Forward viewmodels sit near center-bottom.
-        return (int) (WIDTH / 2.0 + 40 + bobX + swayX) + leanShiftX();
+        return (int) (WIDTH - 185 + bobX + swayX) + leanShiftX();
     }
 
     int weaponMuzzleScreenY() {
@@ -4901,8 +4901,8 @@ public class FPSGame extends JPanel
 
         double dip = reload * 120 + player.crouchAmount * 35;
 
-        // Centered low; ADS eases toward screen center.
-        double cxBase = WIDTH / 2.0 + 40 + gunSwayX;
+        // Low-right; ADS eases toward screen center.
+        double cxBase = WIDTH - 185 + gunSwayX;
         double cyBase = HEIGHT - 35 + gunSwayY + kick + dip;
         if (ads01 > 0) {
             cxBase += (WIDTH / 2.0 - cxBase) * ads01 * 0.55;
@@ -5175,8 +5175,8 @@ public class FPSGame extends JPanel
         double kick = recoil * 1.2;
         double dip = reloadDip() * 90 + player.crouchAmount * 25;
 
-        // Centered low-forward pistol (was low-right sideways).
-        double cxBase = WIDTH / 2.0 + 40 + swayX;
+        // Low-right forward pistol; ADS eases toward screen center.
+        double cxBase = WIDTH - 185 + swayX;
         double cyBase = HEIGHT - 150 + swayY + kick + dip;
         if (ads01 > 0) {
             cxBase += (WIDTH / 2.0 - cxBase) * ads01 * 0.55;
