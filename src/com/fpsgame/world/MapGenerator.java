@@ -1,14 +1,22 @@
 package com.fpsgame.world;
+
 import java.awt.Rectangle;
 import java.util.List;
 import java.util.Random;
 
 import com.fpsgame.FPSGame;
 
+/** Random map archetypes. Every call builds a different layout. */
 public final class MapGenerator {
     private static List<Rectangle> walls;
     private static List<Door> doors;
     private static Random rand;
+
+    /** Which random archetype was built last (0..3). */
+    public static int lastArchetype = 0;
+
+    /** Human label for the HUD seed line. */
+    public static String lastName = "ROOMS";
 
 public static void generate(List<Rectangle> targetWalls, List<Door> targetDoors, Random random) {
     walls = targetWalls;
@@ -55,16 +63,30 @@ public static void generate(List<Rectangle> targetWalls, List<Door> targetDoors,
             )
     );
 
-    int cols =
-            2 +
-            rand.nextInt(2);
+    int cols = 2 + rand.nextInt(2);
 
-    int rows =
-            2 +
-            rand.nextInt(2);
+    int rows = 2 + rand.nextInt(2);
+
+    // Random archetype per map: ROOMS / MAZE / ARENA / OFFICE.
+    // Columns/rows/hall widths below are re-rolled per archetype so
+    // two consecutive maps rarely share a layout.
+    lastArchetype = rand.nextInt(4);
+    lastName = lastArchetype == 0 ? "ROOMS"
+            : lastArchetype == 1 ? "MAZE"
+            : lastArchetype == 2 ? "ARENA" : "OFFICE";
+    if (lastArchetype == 1) {
+        cols = 3 + rand.nextInt(2);
+        rows = 3 + rand.nextInt(2);
+    } else if (lastArchetype == 2) {
+        cols = 2;
+        rows = 2;
+    } else if (lastArchetype == 3) {
+        cols = 2 + rand.nextInt(3);
+        rows = 2 + rand.nextInt(2);
+    }
 
     // Wider corridors.
-    int hallW = 360;
+    int hallW = lastArchetype == 2 ? 520 : 300 + rand.nextInt(160);
 
     int mx0 = 140;
     int my0 = 140;
@@ -303,8 +325,17 @@ public static void generate(List<Rectangle> targetWalls, List<Door> targetDoors,
                 addDoorY(bx1 - wallThickness, rightCut, wallThickness);
             }
 
-            // Interior divider.
-            if (rand.nextDouble() < 0.6 &&
+            // Interior divider: shape depends on archetype. MAZE gets
+            // extra dividers + pillars, ARENA gets center cover blocks,
+            // OFFICE gets a cross divider, ROOMS keeps the single wall.
+            int dividers = 1;
+            if (lastArchetype == 1) {
+                dividers = 2;
+            }
+            boolean arenaCover = lastArchetype == 2;
+            double divChance = lastArchetype == 2 ? 0.0 : 0.6;
+            for (int div = 0; div < dividers; div++) {
+            if (rand.nextDouble() < divChance &&
                 bx1 - bx0 > 600 &&
                 by1 - by0 > 500) {
 
@@ -401,12 +432,36 @@ public static void generate(List<Rectangle> targetWalls, List<Door> targetDoors,
                     );
                 }
             }
+            }
+            // ARENA: chunky center cover. OFFICE: extra cross wall.
+            // MAZE: random pillar so lanes never feel empty.
+            if (arenaCover && bx1 - bx0 > 500 && by1 - by0 > 400) {
+                int cw = 140 + rand.nextInt(120);
+                int ch = 100 + rand.nextInt(100);
+                int cxp = (bx0 + bx1) / 2 + rand.nextInt(160) - 80;
+                int cyp = (by0 + by1) / 2 + rand.nextInt(120) - 60;
+                walls.add(new Rectangle(cxp - cw / 2, cyp - ch / 2, cw, ch));
+            } else if (lastArchetype == 3 && bx1 - bx0 > 700 && by1 - by0 > 500) {
+                int dyy = (by0 + by1) / 2 + rand.nextInt(120) - 60;
+                int gapX = (bx0 + bx1) / 2 + rand.nextInt(200) - 100;
+                wallRunX(bx0 + 40, gapX - 80, dyy, wallThickness, null);
+                wallRunX(gapX + 80, bx1 - 40, dyy, wallThickness, null);
+            } else if (lastArchetype == 1 && bx1 - bx0 > 420 && by1 - by0 > 380) {
+                int pw = 60 + rand.nextInt(60);
+                int px = bx0 + 80 + rand.nextInt(Math.max(1, bx1 - bx0 - 160 - pw));
+                int py = by0 + 80 + rand.nextInt(Math.max(1, by1 - by0 - 160 - pw));
+                walls.add(new Rectangle(px, py, pw, pw));
+            }
         }
     }
 
     // Killhouse block: a few small rooms with kickable doors, so
     // breaching matters even on a random map.
-    buildKillhouse();
+    // Count and footprint jitter per map so repeats feel different.
+    int killhouses = lastArchetype == 2 ? 0 : 1 + rand.nextInt(2);
+    for (int k = 0; k < killhouses; k++) {
+        buildKillhouse();
+    }
 }
 
 // Adds 1-2 kickable doors at random gaps in the given wall run.

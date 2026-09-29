@@ -193,7 +193,7 @@ public class FPSGame extends JPanel
     // RANDOM / SOUND
     // ============================================================
 
-    private final Random rand = new Random();
+    final Random rand = new Random();
 
     /**
      * Generates a short layered 16-bit sound.
@@ -429,107 +429,107 @@ public class FPSGame extends JPanel
     // GAME STATE
     // ============================================================
 
-    private Player player;
+    Player player;
 
-    private final List<Rectangle> walls =
+    final List<Rectangle> walls =
             new ArrayList<>();
 
-    private final List<Door> doors =
+    final List<Door> doors =
             new ArrayList<>();
 
-    private final List<Enemy> enemies =
+    final List<Enemy> enemies =
             new ArrayList<>();
 
-    private final List<Ping> pings =
+    final List<Ping> pings =
             new ArrayList<>();
 
     // Small transient message under the crosshair ("FIRE: BURST",
     // "DOOR KICKED!", ...).
-    private String hudMsg = "";
-    private double hudMsgT = 0;
+    String hudMsg = "";
+    double hudMsgT = 0;
 
     // Set on a fresh trigger press (mouse click / SPACE keydown) and
     // consumed by the update loop. Drives SEMI and BURST fire modes.
-    private boolean triggerEdge = false;
+    boolean triggerEdge = false;
 
-    private final List<Bullet> bullets =
+    final List<Bullet> bullets =
             new ArrayList<>();
 
-    private final List<Bullet> enemyBullets =
+    final List<Bullet> enemyBullets =
             new ArrayList<>();
 
-    private final List<Tracer> tracers =
+    final List<Tracer> tracers =
             new ArrayList<>();
 
-    private final List<Particle> particles =
+    final List<Particle> particles =
             new ArrayList<>();
 
-    private final List<Impact> impacts =
+    final List<Impact> impacts =
             new ArrayList<>();
 
-    private final double[] zbuffer =
+    final double[] zbuffer =
             new double[NUM_RAYS];
 
-    private double lastShot = -10;
+    double lastShot = -10;
 
-    private double muzzle = 0;
-    private double muzzleX = 0;
-    private double muzzleY = 0;
-    private double recoil = 0;
-    private double recoilPitch = 0;
-    private double bob = 0;
-    private double bobX = 0;
-    private double bobY = 0;
-    private double swayX = 0;
-    private double swayY = 0;
-    private double timeNow = 0;
-    private double slideKick = 0;
-    private double triggerPull = 0;
-    private double shellT = 99;
-    private double shellX = 0;
-    private double shellY = 0;
-    private double shellVX = 0;
-    private double shellVY = 0;
+    double muzzle = 0;
+    double muzzleX = 0;
+    double muzzleY = 0;
+    double recoil = 0;
+    double recoilPitch = 0;
+    double bob = 0;
+    double bobX = 0;
+    double bobY = 0;
+    double swayX = 0;
+    double swayY = 0;
+    double timeNow = 0;
+    double slideKick = 0;
+    double triggerPull = 0;
+    double shellT = 99;
+    double shellX = 0;
+    double shellY = 0;
+    double shellVX = 0;
+    double shellVY = 0;
 
     // ADS state: 0 = hip, 1 = fully aimed. Eased in updateGame().
-    private double ads01 = 0;
-    private boolean aimingHeld = false;
-    private boolean showBigMap = false;
+    double ads01 = 0;
+    boolean aimingHeld = false;
+    boolean showBigMap = false;
 
-    private Color crossCol = Color.WHITE;
+    Color crossCol = Color.WHITE;
 
-    private double pendingLook = 0;
-    private double pendingPitch = 0;
+    double pendingLook = 0;
+    double pendingPitch = 0;
 
-    private boolean recentering = false;
-    private boolean shootingHeld = false;
+    boolean recentering = false;
+    boolean shootingHeld = false;
 
-    private Point lockCenter = null;
+    Point lockCenter = null;
 
-    private int lastMX =
+    int lastMX =
             Integer.MIN_VALUE;
 
-    private int lastMY =
+    int lastMY =
             Integer.MIN_VALUE;
 
-    private double velX = 0;
-    private double velY = 0;
+    double velX = 0;
+    double velY = 0;
 
-    private final boolean[] keys =
+    final boolean[] keys =
             new boolean[512];
 
-    private Robot robot = null;
+    Robot robot = null;
 
-    private final Timer timer;
-    private final JFrame frame;
+    final Timer timer;
+    final JFrame frame;
 
-    private long startNanos =
+    long startNanos =
             System.nanoTime();
 
-    private long lastNanos =
+    long lastNanos =
             System.nanoTime();
 
-    private BufferedImage back =
+    BufferedImage back =
             new BufferedImage(
                     WIDTH,
                     HEIGHT,
@@ -722,6 +722,51 @@ public class FPSGame extends JPanel
     // SPAWNING
     // ============================================================
 
+    // N key: throw away the level and build a fresh random one.
+    // Clears walls/doors/actors, re-runs the generator, repositions
+    // the player near a door (or center), and respawns enemies.
+    void regenerateMap() {
+        MapGenerator.generate(walls, doors, rand);
+        buildWallGrid();
+        bullets.clear();
+        enemyBullets.clear();
+        tracers.clear();
+        particles.clear();
+        impacts.clear();
+        pings.clear();
+        double px = MAP_W / 2.0;
+        double py = MAP_H / 2.0;
+        if (!doors.isEmpty()) {
+            Door d0 = doors.get(0);
+            for (int i = 0; i < 120; i++) {
+                double ang = rand.nextDouble() * Math.PI * 2;
+                double dist = 260 + rand.nextDouble() * 200;
+                double tx = d0.centerX() + Math.cos(ang) * dist;
+                double ty = d0.centerY() + Math.sin(ang) * dist;
+                if (free(tx, ty, 60)
+                        && los(tx, ty, d0.centerX(), d0.centerY())) {
+                    px = tx;
+                    py = ty;
+                    break;
+                }
+            }
+        }
+        if (!free(px, py, 50)) {
+            double[] s = freeSpot(50);
+            px = s[0];
+            py = s[1];
+        }
+        player.x = px;
+        player.y = py;
+        player.health = 100;
+        if (!doors.isEmpty()) {
+            Door d0 = doors.get(0);
+            player.angle = Math.atan2(d0.centerY() - py, d0.centerX() - px);
+        }
+        spawnEnemies(14);
+        shootMsg("NEW MAP: " + MapGenerator.lastName);
+    }
+
     double[] freeSpot(
             double margin
     ) {
@@ -789,9 +834,9 @@ public class FPSGame extends JPanel
     }
 
     // Offscreen world image (walls/floor/ceiling) with direct pixel access.
-    private BufferedImage worldImg = null;
+    BufferedImage worldImg = null;
     private int[] worldPx = null;
-    private Graphics2D worldG = null;
+    Graphics2D worldG = null;
 
     int shadeRgb(Color c, int brightness) {
         int r = clamp((int)(c.getRed() * brightness / 255.0));
@@ -846,8 +891,8 @@ public class FPSGame extends JPanel
     // 1-3 walls in its own cell instead of scanning the whole list.
     static final int GRID_CELL = 64;
 
-    private int gridW = 1;
-    private int gridH = 1;
+    int gridW = 1;
+    int gridH = 1;
     private int[][] wallGrid = new int[1][0];
     private int[] wallX0 = new int[0];
     private int[] wallY0 = new int[0];
@@ -860,12 +905,12 @@ public class FPSGame extends JPanel
     private int[] rcDoorY1 = new int[0];
     private boolean[] rcDoorSolid = new boolean[0];
 
-    private int cellX(double v) {
+    int cellX(double v) {
         int c = (int)Math.floor(v / GRID_CELL);
         return c < 0 ? 0 : (c >= gridW ? gridW - 1 : c);
     }
 
-    private int cellY(double v) {
+    int cellY(double v) {
         int c = (int)Math.floor(v / GRID_CELL);
         return c < 0 ? 0 : (c >= gridH ? gridH - 1 : c);
     }
@@ -1541,9 +1586,9 @@ public class FPSGame extends JPanel
 
         crossCol = YELLOW;
 
-        muzzle = 0.09;
-        muzzleX = 1.0;
-        muzzleY = (rand.nextDouble() * 2.0 - 1.0) * 0.6;
+        muzzle = 0.045;
+        muzzleX = 0.6;
+        muzzleY = (rand.nextDouble() * 2.0 - 1.0) * 0.35;
 
         recoil =
                 Math.min(
@@ -1666,12 +1711,9 @@ public class FPSGame extends JPanel
 
     // Horizon used ONLY for the static floor / ceiling backdrop. Kept
     // fixed at mid-screen (plus a tiny crouch dip) so the floor and roof
-    // never slide up/down with the camera pitch.
-    // NOTE: currently UNUSED — renderScene uses cameraHorizon() for
-    // everything so walls/doors/floor/ceiling all move together with
-    // pitch. Splitting them made doors slide against walls (looked like
-    // "the door texture moves instead of the camera"), so the split is
-    // disabled until pitch gets a proper per-column wall offset.
+    // stay stationary while the camera pitches (walls/doors/enemies move
+    // with cameraHorizon(); the backdrop uses this fixed line so the room
+    // shell no longer slides up/down with mouse look).
     double backdropHorizon() {
         return HEIGHT / 2.0
                 - player.crouchAmount * 90;
@@ -1786,13 +1828,7 @@ public class FPSGame extends JPanel
     // like the viewmodel. Falls back to the muzzle anchor if the
     // projection is off-screen.
     int[] barrelToScreen() {
-        // Return the SCREEN position of the visible barrel tip so bullets
-        // and tracers start exactly where the drawn gun's muzzle is.
-        // Primary gun: bx/by (in drawGun) is the grip; receiver sits at
-        // (bx+70, by-105); the muzzle device ends near
-        // (receiverX+145+168+28, receiverY+20+11) before the gun's
-        // aim-rotation about the grip. Recompute the identical chain here
-        // (including the aim rotation) and return the rotated tip.
+        // Forward viewmodel: tip sits centered low, pointing up-screen.
         if (player.weapon == 0) {
             double swayAmp = (1 - ads01 * 0.85);
             double gunSwayX = (bobX + swayX) * swayAmp;
@@ -1800,26 +1836,14 @@ public class FPSGame extends JPanel
             double kick = recoil * 1.4;
             double reload = reloadDip();
             double dip = reload * 120 + player.crouchAmount * 35;
-            double adsShiftX = (WIDTH / 2.0 - (WIDTH - 420)) * ads01;
-            double adsShiftY = (HEIGHT / 2.0 - 90 - (HEIGHT - 35)) * ads01;
-            double bx = WIDTH - 420 + gunSwayX + adsShiftX;
-            double by = HEIGHT - 35 + gunSwayY + kick + dip + adsShiftY;
-            double aimDX = (WIDTH / 2.0 + leanShiftX()) - bx;
-            double aimDY = (HEIGHT / 2.0) - by;
-            double aimAng = Math.atan2(aimDX, -aimDY);
-            aimAng = Math.max(-0.6, Math.min(0.6, aimAng));
-            double aimBlend = 0.35 + ads01 * 0.65;
-            double rot = -1.45 + aimAng * aimBlend + Math.toRadians(reload
-                    * Math.sin(player.reloadT * 10) * 8);
-            // Tip in gun-local coords (relative to grip).
-            double lx = 70 + 145 + 168 + 28;
-            double ly = -105 + 20 + 11;
-            double cos = Math.cos(rot), sin = Math.sin(rot);
-            int gx = (int)(bx + lx * cos - ly * sin) + leanShiftX();
-            int gy = (int)(by + lx * sin + ly * cos);
-            if (gx < -50 || gx > WIDTH + 50 || gy < -50 || gy > HEIGHT + 50) {
-                return null;
+            double cx = WIDTH / 2.0 + 40 + gunSwayX;
+            double cy = HEIGHT - 35 + gunSwayY + kick + dip;
+            if (ads01 > 0) {
+                cx += (WIDTH / 2.0 - cx) * ads01 * 0.55;
+                cy += (HEIGHT / 2.0 + 60 - cy) * ads01 * 0.55;
             }
+            int gx = (int) cx + leanShiftX();
+            int gy = (int) cy - 300 + (int) (slideKick * 8);
             return new int[]{gx, gy};
         }
         if (ads01 > 0.5) {
@@ -1832,47 +1856,33 @@ public class FPSGame extends JPanel
         double sy = (bobY * 0.7 + this.swayY) * swayAmp;
         double kick = recoil * 1.2;
         double dip = reloadDip() * 90 + player.crouchAmount * 25;
-        int pmx = (int)(650 + sx + (WIDTH / 2.0 - 90 - 650) * ads01);
-        int ptop = (int)(HEIGHT - 150 + sy + kick + dip
-                + (HEIGHT / 2.0 - 40 - (HEIGHT - 150)) * ads01);
-        int gripX = pmx + 150;
-        // Pistol muzzle after its aim rotation about the grip (same
-        // math as the draw pass above, including base hold + hip/ADS blend).
-        double pAimDX2 = (WIDTH / 2.0 + leanShiftX()) - gripX;
-        double pAimDY2 = (HEIGHT / 2.0) - (ptop + 45);
-        double pAimFull = Math.atan2(pAimDX2, -pAimDY2);
-        pAimFull = Math.max(-0.6, Math.min(0.6, pAimFull));
-        double rot = -1.40 + pAimFull * (0.35 + ads01 * 0.65);
-        double lx = -160.0, ly = -33.0;
-        double cos = Math.cos(rot), sin = Math.sin(rot);
-        int gx = (int)(gripX + lx * cos - ly * sin) + leanShiftX();
-        int gy = (int)((ptop + 45) + lx * sin + ly * cos);
-        if (gx < -50 || gx > WIDTH + 50 || gy < -50 || gy > HEIGHT + 50) {
-            return null;
+        double cx = WIDTH / 2.0 + 40 + sx;
+        double cy = HEIGHT - 150 + sy + kick + dip;
+        if (ads01 > 0) {
+            cx += (WIDTH / 2.0 - cx) * ads01 * 0.55;
+            cy += (HEIGHT / 2.0 + 60 - cy) * ads01 * 0.55;
         }
+        int gx = (int) cx + leanShiftX();
+        int gy = (int) cy - 125 + (int) (slideKick * 8);
         return new int[]{gx, gy};
     }
 
     int weaponMuzzleScreenX() {
-        // Tracer tails start at the (sway-shifted) muzzle, which sits
-        // near the gun's drawn position, not screen center. The tracer
-        // head still lands on the crosshair.
-        return player.weapon == 0
-                ? (int)(WIDTH - 460 + bobX + swayX)
-                : (int)(650 + bobX * 0.7 + swayX);
+        // Forward viewmodels sit near center-bottom.
+        return (int) (WIDTH / 2.0 + 40 + bobX + swayX) + leanShiftX();
     }
 
     int weaponMuzzleScreenY() {
         return player.weapon == 0
                 ? (int)(
-                        HEIGHT - 125 +
+                        HEIGHT - 335 +
                         bobY +
                         recoil * 1.4 +
                         reloadDip() * 120 +
                         player.crouchAmount * 35
                 )
                 : (int)(
-                        HEIGHT - 129 +
+                        HEIGHT - 279 +
                         bobY * 0.7 +
                         recoil * 1.2 +
                         reloadDip() * 90 +
@@ -2735,7 +2745,7 @@ public class FPSGame extends JPanel
         muzzle =
                 Math.max(
                         0,
-                        muzzle - dt * 1.6
+                        muzzle - dt * 6.0
                 );
         muzzleX = Math.max(0, muzzleX - dt * 6);
         muzzleY *= Math.max(0, 1 - dt * 8);
@@ -2933,16 +2943,16 @@ public class FPSGame extends JPanel
     }
 
     void createMuzzleSmoke(double x, double y) {
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 1; i++) {
             double angle = rand.nextDouble() * Math.PI * 2;
-            double speed = 15 + rand.nextDouble() * 30;
+            double speed = 10 + rand.nextDouble() * 18;
             Particle p = new Particle(
                     x, y,
                     Math.cos(angle) * speed,
                     Math.sin(angle) * speed,
-                    0.5 + rand.nextDouble() * 0.3,
-                    new Color(150, 150, 155, 120),
-                    4 + rand.nextInt(3)
+                    0.3 + rand.nextDouble() * 0.2,
+                    new Color(150, 150, 155, 70),
+                    2 + rand.nextInt(2)
             );
             p.vz = 0.5 + rand.nextDouble() * 0.5;
             p.height01 = 0.5;
@@ -3126,6 +3136,17 @@ public class FPSGame extends JPanel
                         )
                 );
 
+        // Stationary backdrop line: floor + roof stay fixed while walls pitch.
+        int horizonBack = (int)backdropHorizon();
+        horizonBack =
+                Math.max(
+                        0,
+                        Math.min(
+                                HEIGHT,
+                                horizonBack
+                        )
+                );
+
         // The whole world pass (floor, ceiling, walls, doors) is drawn into
         // an offscreen int[] image with direct pixel writes - thousands of
         // 1px-wide Graphics2D fills per frame were the main FPS cost. The
@@ -3151,15 +3172,17 @@ public class FPSGame extends JPanel
         final int[] px = worldPx;
 
         // FLOOR + CEILING: smooth depth ramps from lookup tables.
+        // Uses the FIXED backdrop horizon so the roof/ground never slide
+        // with camera pitch (walls keep using the moving camera horizon).
         for (int y = 0; y < HEIGHT; y++) {
             int rgb;
-            if (y >= horizon) {
-                double t = (y - horizon) /
-                        (double)Math.max(1, HEIGHT - horizon);
+            if (y >= horizonBack) {
+                double t = (y - horizonBack) /
+                        (double)Math.max(1, HEIGHT - horizonBack);
                 t = t < 0 ? 0 : (t > 1 ? 1 : t);
                 rgb = FLOOR_LUT[(int)(t * 63)];
             } else {
-                double t = y / (double)Math.max(1, horizon);
+                double t = y / (double)Math.max(1, horizonBack);
                 t = t < 0 ? 0 : (t > 1 ? 1 : t);
                 rgb = CEIL_LUT[(int)(t * 63)];
             }
@@ -3170,7 +3193,7 @@ public class FPSGame extends JPanel
         // motion reads as real 3D movement, plus soft contact darkening
         // near the bottom of the screen.
         int vpx = WIDTH / 2 + leanShiftX();
-        int vpy = horizon;
+        int vpy = horizonBack;
         for (int k = -6; k <= 6; k++) {
             if (k == 0) {
                 continue;
@@ -3189,7 +3212,8 @@ public class FPSGame extends JPanel
         // CEILING / ROOF: dark panels above the horizon with support beams
         // converging on the vanishing point. This closes the world so it
         // reads as an interior and hugely improves the 3D perspective.
-        if (horizon > 0) {
+        // Stationary: anchored to horizonBack so the roof never moves.
+        if (horizonBack > 0) {
             // Panel seams converging on the vanishing point.
             for (int k = -6; k <= 6; k++) {
                 blendLine(px, vpx, vpy, vpx + k * WIDTH / 5, 0,
@@ -3200,7 +3224,7 @@ public class FPSGame extends JPanel
             g.setColor(new Color(12, 12, 14));
             for (int b = 0; b < 6; b++) {
                 double f = b / 6.0;
-                int by = (int)(horizon * (1 - Math.pow(1 - f, 1.8)));
+                int by = (int)(horizonBack * (1 - Math.pow(1 - f, 1.8)));
                 int bh = Math.max(2, (int)(10 * (1 - f) + 2));
                 g.fillRect(0, Math.max(0, by - bh), WIDTH, bh);
             }
@@ -3209,7 +3233,7 @@ public class FPSGame extends JPanel
             for (int l = 0; l < 4; l++) {
                 double f = (l + 1) / 5.0;
                 int lx = (int)(vpx + (l % 2 == 0 ? -1 : 1) * WIDTH * 0.16 * f);
-                int ly = (int)(vpy - horizon * 0.55 * f);
+                int ly = (int)(vpy - horizonBack * 0.55 * f);
                 int lw = (int)(90 * f + 14);
                 int lh = (int)(12 * f + 4);
                 g.setColor(new Color(255, 220, 140, 40));
@@ -3219,7 +3243,7 @@ public class FPSGame extends JPanel
             }
             // Dark trim where ceiling meets walls.
             g.setColor(new Color(8, 8, 10));
-            g.fillRect(0, Math.max(0, horizon - 5), WIDTH, 5);
+            g.fillRect(0, Math.max(0, horizonBack - 5), WIDTH, 5);
         }
 
         // WALLS
@@ -4862,8 +4886,10 @@ public class FPSGame extends JPanel
             return;
         }
 
-        // Procedural animation: eased bob + mouse sway + recoil kick +
-        // slide/trigger/shell motion. All converge on the crosshair.
+        // Forward-facing viewmodel: centered low, foreshortened toward
+        // the crosshair (wide at stock, narrow at muzzle). Only a tiny
+        // aim tilt — no big sideways rotation — so the barrel points
+        // forward instead of up.
         double swayAmp = (1 - ads01 * 0.85);
         double gunSwayX = (bobX + swayX) * swayAmp;
         double gunSwayY = (bobY + swayY) * swayAmp;
@@ -4875,28 +4901,16 @@ public class FPSGame extends JPanel
 
         double dip = reload * 120 + player.crouchAmount * 35;
 
-        // ADS pulls the gun to screen center (sights on the crosshair
-        // / vanishing point); hip keeps it low-right.
-        double adsShiftX = (WIDTH / 2.0 - (WIDTH - 420)) * ads01;
-        double adsShiftY = (HEIGHT / 2.0 - 90 - (HEIGHT - 35)) * ads01;
+        // Centered low; ADS eases toward screen center.
+        double cxBase = WIDTH / 2.0 + 40 + gunSwayX;
+        double cyBase = HEIGHT - 35 + gunSwayY + kick + dip;
+        if (ads01 > 0) {
+            cxBase += (WIDTH / 2.0 - cxBase) * ads01 * 0.55;
+            cyBase += (HEIGHT / 2.0 + 60 - cyBase) * ads01 * 0.55;
+        }
+        int bx = (int) cxBase;
 
-        int bx =
-                (int)(
-                        WIDTH -
-                        420 +
-                        gunSwayX +
-                        adsShiftX
-                );
-
-        int by =
-                (int)(
-                        HEIGHT -
-                        35 +
-                        gunSwayY +
-                        kick +
-                        dip +
-                        adsShiftY
-                );
+        int by = (int) cyBase;
 
         AffineTransform old =
                 g.getTransform();
@@ -4904,29 +4918,22 @@ public class FPSGame extends JPanel
         double reloadTurn =
                 reload * Math.sin(player.reloadT * 10) * 8;
 
-        // Centered FPS viewmodel: the gun model is drawn extending along
-        // +X (sideways), so a BASE rotation (~-83 deg) swings it up-screen
-        // into a natural low-right "held" pose pointing toward the
-        // crosshair. Hip-fire adds only ~35% of the aim angle + slight
-        // inward cant; ADS blends toward full aim so sights sit on the
-        // crosshair. (Full aim rotation at the hip laid it sideways;
-        // no rotation left it pointing off the right screen edge.)
+        // Tiny tilt only (a few degrees) so barrel stays forward.
         double aimDX = (WIDTH / 2.0 + leanShiftX()) - bx;
-        double aimDY = (HEIGHT / 2.0) - by;
-        double aimAng = Math.atan2(aimDX, -aimDY);
-        aimAng = Math.max(-0.6, Math.min(0.6, aimAng));
-        double aimBlend = 0.35 + ads01 * 0.65;
-        double baseHold = -1.45;
+        double tiltAng = Math.max(-0.06, Math.min(0.06, aimDX * 0.00012));
         g.rotate(
-                baseHold + aimAng * aimBlend + Math.toRadians(reloadTurn),
+                tiltAng + player.lean * 0.02 + Math.toRadians(reloadTurn),
                 bx,
                 by
         );
 
-        // ========================================================
-        // HANDS
-        // ========================================================
+        // Stock + grip at bottom center.
+        g.setColor(new Color(25, 26, 30));
+        g.fillRoundRect(bx - 26, by - 30, 52, 70, 10, 10);
+        g.setColor(new Color(82, 48, 25));
+        g.fillRoundRect(bx - 30, by + 30, 60, 44, 8, 8);
 
+        // Hands.
         g.setColor(
                 new Color(
                         205,
@@ -4934,22 +4941,8 @@ public class FPSGame extends JPanel
                         125
                 )
         );
-
-        // Rear hand.
-        g.fillOval(
-                bx + 95,
-                by - 105,
-                65,
-                48
-        );
-
-        // Front hand.
-        g.fillOval(
-                bx + 235,
-                by - 75,
-                62,
-                44
-        );
+        g.fillOval(bx - 30, by - 52, 60, 40);
+        g.fillOval(bx - 26, by - 130, 52, 34);
 
         g.setColor(
                 new Color(
@@ -4958,20 +4951,7 @@ public class FPSGame extends JPanel
                         95
                 )
         );
-
-        g.fillOval(
-                bx + 105,
-                by - 97,
-                30,
-                22
-        );
-
-        g.fillOval(
-                bx + 245,
-                by - 68,
-                27,
-                20
-        );
+        g.fillRoundRect(bx - 14, by - 46 + (int) (triggerPull * 4), 10, 22, 5, 5);
 
         // ========================================================
         // STOCK
@@ -5029,16 +5009,9 @@ public class FPSGame extends JPanel
                 5
         );
 
-        // ========================================================
-        // RECEIVER
-        // ========================================================
-
-        int receiverX =
-                bx + 70;
-
-        int receiverY =
-                by - 105;
-
+        // RECEIVER: foreshortened quad (wide at stock, narrow forward).
+        int receiverY = by - 190 + (int) (slideKick * 8);
+        int receiverB = by - 40;
         g.setColor(
                 new Color(
                         32,
@@ -5046,16 +5019,13 @@ public class FPSGame extends JPanel
                         38
                 )
         );
-
-        g.fillRoundRect(
-                receiverX,
-                receiverY,
-                155,
-                65,
-                10,
-                10
+        g.fillPolygon(
+                new int[]{bx - 34, bx + 34, bx + 20, bx - 20},
+                new int[]{receiverB, receiverB, receiverY, receiverY},
+                4
         );
 
+        // Top detail + center sight (forward).
         g.setColor(
                 new Color(
                         72,
@@ -5063,121 +5033,18 @@ public class FPSGame extends JPanel
                         82
                 )
         );
-
-        g.fillRoundRect(
-                receiverX + 8,
-                receiverY + 8,
-                135,
-                12,
-                5,
-                5
-        );
-
-        // Charging handle + bolt that cycles with slideKick, ejection port
-        // with a glinting brass round, selector switch by fire mode.
-        int boltX = receiverX + 40 + (int)(slideKick * 26);
-        g.setColor(new Color(15, 16, 19));
-        g.fillRoundRect(boltX, receiverY + 30, 46, 16, 4, 4);
-        g.setColor(new Color(120, 122, 132));
-        g.fillRect(boltX + 6, receiverY + 32, 30, 4);
-        // Ejection port.
-        g.setColor(new Color(10, 10, 12));
-        g.fillRoundRect(receiverX + 92, receiverY + 28, 44, 20, 4, 4);
-        if (player.mag > 0) {
-            g.setColor(new Color(220, 175, 70));
-            g.fillOval(receiverX + 108, receiverY + 32, 12, 12);
-            g.setColor(new Color(255, 230, 150));
-            g.fillOval(receiverX + 111, receiverY + 34, 6, 6);
-        }
-        // Fire selector: angle changes with AUTO/BURST/SEMI.
-        int selX = receiverX + 30;
-        int selY = receiverY + 44;
+        g.fillRect(bx - 14, receiverY + 6, 28, 8);
         g.setColor(new Color(18, 19, 22));
-        g.fillOval(selX - 7, selY - 7, 14, 14);
-        double selA = player.fireMode == 0 ? -0.6
-                : player.fireMode == 1 ? 0 : 0.6;
-        g.setColor(new Color(200, 200, 210));
-        g.drawLine(selX, selY,
-                selX + (int)(Math.cos(selA) * 9),
-                selY + (int)(Math.sin(selA) * 9));
-        // Trigger that squeezes with triggerPull.
-        int trigX = receiverX + 52;
-        int trigY = receiverY + 52 + (int)(triggerPull * 6);
-        g.setColor(new Color(12, 13, 15));
-        g.fillRoundRect(trigX, trigY, 8, 22, 4, 4);
-        // Front sight post + rear peep on the rail.
-        g.setColor(new Color(15, 16, 18));
-        g.fillRect(receiverX + 118, receiverY - 26, 6, 12);
-        g.fillRect(receiverX + 30, receiverY - 24, 16, 10);
+        g.fillRect(bx - 8, receiverY - 14, 16, 20);
         g.setColor(new Color(160, 255, 160));
-        g.fillOval(receiverX + 119, receiverY - 24, 4, 4);
-        g.fillRect(receiverX + 35, receiverY - 22, 6, 6);
+        g.fillOval(bx - 2, receiverY - 12, 5, 5);
 
-        // ========================================================
-        // TOP RAIL
-        // ========================================================
-
-        g.setColor(
-                new Color(
-                        18,
-                        19,
-                        22
-                )
-        );
-
-        g.fillRect(
-                receiverX + 25,
-                receiverY - 15,
-                110,
-                12
-        );
-
-        g.setColor(
-                new Color(
-                        75,
-                        76,
-                        84
-                )
-        );
-
-        g.fillRect(
-                receiverX + 30,
-                receiverY - 14,
-                100,
-                4
-        );
-
-        // ========================================================
-        // MAGAZINE
-        // ========================================================
-
-        int magX =
-                receiverX + 72;
-
-        int magY =
-                receiverY + 50;
-
-        g.setColor(
-                new Color(
-                        20,
-                        21,
-                        24
-                )
-        );
-
+        // MAG: centered under receiver, fill shows rounds left.
+        int magY = receiverB + 8;
+        g.setColor(new Color(20, 21, 24));
         g.fillPolygon(
-                new int[]{
-                        magX,
-                        magX + 38,
-                        magX + 29,
-                        magX - 5
-                },
-                new int[]{
-                        magY,
-                        magY,
-                        magY + 78,
-                        magY + 78
-                },
+                new int[]{bx - 16, bx + 16, bx + 12, bx - 12},
+                new int[]{magY, magY, magY + 70, magY + 70},
                 4
         );
 
@@ -5200,10 +5067,10 @@ public class FPSGame extends JPanel
         );
 
         g.fillRect(
-                magX + 7,
+                bx - 10,
                 magY + 5,
                 20,
-                66
+                60
         );
 
         g.setColor(
@@ -5213,16 +5080,14 @@ public class FPSGame extends JPanel
         );
 
         g.fillRect(
-                magX + 8,
-                magY + 70 - magFill,
+                bx - 9,
+                magY + 65 - magFill,
                 18,
                 magFill
         );
 
-        // ========================================================
-        // GRIP
-        // ========================================================
-
+        // BARREL: narrow forward quad from receiver to muzzle tip.
+        int barrelY = receiverY - 110;
         g.setColor(
                 new Color(
                         25,
@@ -5230,106 +5095,21 @@ public class FPSGame extends JPanel
                         30
                 )
         );
-
         g.fillPolygon(
-                new int[]{
-                        receiverX + 35,
-                        receiverX + 78,
-                        receiverX + 70,
-                        receiverX + 42
-                },
-                new int[]{
-                        receiverY + 50,
-                        receiverY + 55,
-                        receiverY + 125,
-                        receiverY + 118
-                },
+                new int[]{bx - 20, bx + 20, bx + 12, bx - 12},
+                new int[]{receiverY, receiverY, barrelY, barrelY},
                 4
         );
-
-        g.setColor(
-                new Color(
-                        55,
-                        56,
-                        62
-                )
-        );
-
-        g.fillPolygon(
-                new int[]{
-                        receiverX + 42,
-                        receiverX + 68,
-                        receiverX + 62,
-                        receiverX + 47
-                },
-                new int[]{
-                        receiverY + 58,
-                        receiverY + 60,
-                        receiverY + 112,
-                        receiverY + 108
-                },
-                4
-        );
-
-        // ========================================================
-        // BARREL with heat shimmer + handguard vents
-        // ========================================================
-
-        int barrelX =
-                receiverX + 145;
-
-        int barrelY =
-                receiverY + 20;
-
-        g.setColor(
-                new Color(
-                        25,
-                        26,
-                        30
-                )
-        );
-
-        g.fillRect(
-                barrelX,
-                barrelY,
-                175,
-                22
-        );
-
-        g.setColor(
-                new Color(
-                        70,
-                        71,
-                        78
-                )
-        );
-
-        g.fillRect(
-                barrelX,
-                barrelY,
-                170,
-                5
-        );
-        // Handguard vents + heat glow right after firing.
-        g.setColor(new Color(12, 13, 16));
-        for (int v = 0; v < 5; v++) {
-            g.fillRoundRect(barrelX + 20 + v * 26, barrelY + 8, 14, 8, 3, 3);
-        }
+        g.setColor(new Color(70, 71, 78));
+        g.fillRect(bx - 12, barrelY, 24, 4);
         if (muzzle > 0.02) {
-            g.setColor(new Color(255, 120, 30, (int)(90 * muzzle / 0.09)));
-            g.fillRect(barrelX + 10, barrelY + 6, 150, 3);
+            g.setColor(new Color(255, 120, 30, (int) (45 * muzzle / 0.045)));
+            g.fillRect(bx - 8, barrelY + 30, 16, 60);
         }
-        // Barrel tip glint.
-        g.setColor(new Color(160, 162, 172, 120));
-        g.fillRect(barrelX + 160, barrelY + 2, 6, 3);
 
-        // ========================================================
-        // MUZZLE
-        // ========================================================
-
-        int muzzleX =
-                barrelX + 168;
-
+        // MUZZLE tip centered above receiver.
+        int muzzleX = bx - 11;
+        int muzzleY2 = barrelY - 16;
         g.setColor(
                 new Color(
                         12,
@@ -5337,42 +5117,11 @@ public class FPSGame extends JPanel
                         16
                 )
         );
-
-        g.fillRect(
-                muzzleX,
-                barrelY - 3,
-                25,
-                28
-        );
-
-        g.setColor(
-                new Color(
-                        65,
-                        66,
-                        72
-                )
-        );
-
-        g.drawRect(
-                muzzleX,
-                barrelY - 3,
-                24,
-                27
-        );
-
+        g.fillRect(muzzleX, muzzleY2, 22, 18);
         g.setColor(Color.BLACK);
+        g.fillOval(muzzleX + 5, muzzleY2 + 3, 12, 10);
 
-        g.fillOval(
-                muzzleX + 6,
-                barrelY + 4,
-                13,
-                14
-        );
-
-        // ========================================================
-        // FRONT HAND
-        // ========================================================
-
+        // Front hand on the forward grip.
         g.setColor(
                 new Color(
                         205,
@@ -5380,108 +5129,18 @@ public class FPSGame extends JPanel
                         125
                 )
         );
+        g.fillOval(bx - 26, receiverY + 46, 52, 34);
 
-        g.fillOval(
-                receiverX + 210,
-                receiverY + 38,
-                62,
-                40
-        );
-
-        g.setColor(
-                new Color(
-                        170,
-                        130,
-                        95
-                )
-        );
-
-        g.fillOval(
-                receiverX + 220,
-                receiverY + 45,
-                25,
-                18
-        );
-
-        // MUZZLE FLASH: small layered star + core + smoke glow, flickers
-        // with muzzleX so repeat shots never look identical. Kept compact
-        // (~55% of the old size) so it reads as a pop at the barrel tip
-        // instead of a screen-filling blob.
-        // ========================================================
-
+        // MUZZLE FLASH: tiny pop at the forward tip.
         if (muzzle > 0) {
-
-            double flick = 0.8 + muzzleX * 0.5;
-            int mx =
-                    muzzleX + 28;
-
-            int my =
-                    barrelY + 11 + (int)(muzzleY * 12);
-
-            int flashR = (int)((14 + recoil * 0.4) * flick);
-            g.setColor(
-                    new Color(
-                            255,
-                            170,
-                            30,
-                            150
-                    )
-            );
-
-            g.fillPolygon(
-                    new int[]{
-                            mx - 3,
-                            mx + (int)(16 * flick),
-                            mx + 7,
-                            mx + (int)(23 * flick),
-                            mx + 3,
-                            mx - 2
-                    },
-                    new int[]{
-                            my,
-                            my - (int)(16 * flick),
-                            my - 4,
-                            my + 1,
-                            my + 7,
-                            my + (int)(16 * flick)
-                    },
-                    6
-            );
-
-            g.setColor(
-                    new Color(
-                            255,
-                            200,
-                            90,
-                            200
-                    )
-            );
-
-            g.fillOval(
-                    mx - 3,
-                    my - 7,
-                    (int)(14 * flick),
-                    (int)(14 * flick)
-            );
-
-            g.setColor(
-                    new Color(
-                            255,
-                            245,
-                            190
-                    )
-            );
-
-            g.fillOval(
-                    mx - 1,
-                    my - 5,
-                    12,
-                    12
-            );
-
-            // Smoke glow lingering around the muzzle.
-            g.setColor(new Color(200, 200, 205, 40));
-            g.fillOval(mx - 12, my - 12, 28, 28);
+            double flick = 0.85 + muzzleX * 0.008;
+            int mx = muzzleX + 11 + (int) (muzzleY * 8);
+            int my = muzzleY2 + 8;
+            g.setColor(new Color(255, 190, 80, 140));
+            int r = (int) (9 * flick);
+            g.fillOval(mx - r / 2, my - r - 4, r, r);
+            g.setColor(new Color(255, 245, 200));
+            g.fillOval(mx - 2, my - 8, 5, 5);
         }
 
         drawShell(g);
@@ -5516,83 +5175,56 @@ public class FPSGame extends JPanel
         double kick = recoil * 1.2;
         double dip = reloadDip() * 90 + player.crouchAmount * 25;
 
-        int muzzleX = (int)(650 + swayX + (WIDTH / 2.0 - 90 - 650) * ads01);
-        int topY = (int)(HEIGHT - 150 + swayY + kick + dip + (HEIGHT / 2.0 - 40 - (HEIGHT - 150)) * ads01);
-        int gripX = muzzleX + 150;
+        // Centered low-forward pistol (was low-right sideways).
+        double cxBase = WIDTH / 2.0 + 40 + swayX;
+        double cyBase = HEIGHT - 150 + swayY + kick + dip;
+        if (ads01 > 0) {
+            cxBase += (WIDTH / 2.0 - cxBase) * ads01 * 0.55;
+            cyBase += (HEIGHT / 2.0 + 60 - cyBase) * ads01 * 0.55;
+        }
+        int gripX = (int) cxBase;
+        int topY = (int) cyBase - 45;
 
         AffineTransform old = g.getTransform();
-        // Aim the pistol's slide at the crosshair (screen-center
-        // vanishing point) so the barrel reads as pointed at what
-        // you shoot. Model is drawn along +X, so BASE rotation (~-80
-        // deg) holds it up-screen; hip adds ~35% aim, ADS blends to
-        // full aim. Fixed -14 deg tilt left it off-aim; full rotation
-        // at the hip laid it sideways, so blend like the rifle.
+        // Tiny tilt only so slide stays forward.
         double pAimDX = (WIDTH / 2.0 + leanShiftX()) - gripX;
-        double pAimDY = (HEIGHT / 2.0) - (topY + 45);
-        double pAimAng = Math.atan2(pAimDX, -pAimDY);
-        pAimAng = Math.max(-0.6, Math.min(0.6, pAimAng));
-        double pAimBlend = 0.35 + ads01 * 0.65;
-        g.rotate(-1.40 + pAimAng * pAimBlend, gripX, topY + 45);
-        // Slide kicks back on fire, trigger squeezes.
-        int slideBack = (int)(slideKick * 10);
-        int trigPull = (int)(triggerPull * 6);
+        double pTilt = Math.max(-0.06, Math.min(0.06, pAimDX * 0.00012));
+        g.rotate(pTilt, gripX, topY + 45);
+        int slideBack = (int) (slideKick * 8);
+        int trigPull = (int) (triggerPull * 4);
 
-        // Hand with trigger finger.
-        g.setColor(new Color(205, 165, 125));
-        g.fillOval(gripX - 10, topY + 82, 62, 40);
-        g.setColor(new Color(170, 130, 95));
-        g.fillRoundRect(gripX + 18, topY + 96 + trigPull, 10, 26, 5, 5);
-
-        g.setColor(new Color(30, 31, 36));
-        g.fillRoundRect(muzzleX + slideBack, topY, 180, 42, 8, 8);
-        // Slide serrations + top highlight.
-        g.setColor(new Color(82, 84, 92));
-        g.fillRect(muzzleX + 10 + slideBack, topY + 7, 155, 7);
-        g.setColor(new Color(20, 21, 25));
-        for (int s = 0; s < 4; s++) {
-            g.fillRect(muzzleX + 130 + slideBack + s * 9, topY + 12, 4, 22);
-        }
-        g.setColor(new Color(140, 140, 150, 90));
-        g.fillRect(muzzleX + 12 + slideBack, topY + 3, 120, 3);
-        // Front + rear sights.
-        g.setColor(new Color(180, 255, 170));
-        g.fillRect(muzzleX + 18 + slideBack, topY - 4, 5, 7);
-        g.fillRect(muzzleX + 140 + slideBack, topY - 4, 8, 7);
-
-        g.setColor(Color.BLACK);
-        g.fillRect(muzzleX - 10 + slideBack, topY + 6, 18, 30);
-        g.setColor(new Color(95, 96, 105));
-        g.drawRect(muzzleX - 10 + slideBack, topY + 6, 18, 30);
-
+        // Grip + hand centered.
         g.setColor(new Color(35, 36, 42));
         g.fillPolygon(
-                new int[]{gripX - 5, gripX + 42, gripX + 32, gripX - 18},
-                new int[]{topY + 28, topY + 35, topY + 122, topY + 112},
+                new int[]{gripX - 18, gripX + 18, gripX + 12, gripX - 24},
+                new int[]{topY + 30, topY + 30, topY + 120, topY + 110},
                 4
         );
-        g.setColor(new Color(72, 73, 80));
-        g.fillPolygon(
-                new int[]{gripX + 2, gripX + 30, gripX + 23, gripX - 8},
-                new int[]{topY + 38, topY + 41, topY + 108, topY + 101},
-                4
-        );
-        // Grip texture + mag base.
-        g.setColor(new Color(25, 26, 30));
-        for (int gg = 0; gg < 4; gg++) {
-            g.drawLine(gripX - 8, topY + 55 + gg * 12,
-                    gripX + 28, topY + 58 + gg * 12);
-        }
-        g.fillRect(gripX - 20, topY + 108, 58, 10);
+        g.setColor(new Color(205, 165, 125));
+        g.fillOval(gripX - 24, topY + 12, 50, 34);
 
+        // Foreshortened slide narrowing toward crosshair.
+        g.setColor(new Color(30, 31, 36));
+        g.fillPolygon(
+                new int[]{gripX - 26, gripX + 26, gripX + 14, gripX - 14},
+                new int[]{topY + 30 + slideBack, topY + 30 + slideBack,
+                        topY - 80, topY - 80},
+                4
+        );
+        g.setColor(new Color(82, 84, 92));
+        g.fillRect(gripX - 12, topY - 78, 24, 5);
+        g.setColor(new Color(180, 255, 170));
+        g.fillRect(gripX - 3, topY - 86, 6, 6);
+
+        g.setColor(Color.BLACK);
+        g.fillOval(gripX - 5, topY - 84, 10, 8);
         if (muzzle > 0) {
-            double flick = 0.8 + muzzleX % 7 * 0.06;
-            int fx = muzzleX - 28 + slideBack;
-            g.setColor(new Color(255, 170, 30, 190));
-            g.fillOval(fx, topY + 8, (int)(18 * flick), (int)(18 * flick));
+            double flick = 0.85 + (gripX % 7) * 0.02;
+            int fx = gripX - 4 + slideBack / 2;
+            g.setColor(new Color(255, 190, 80, 140));
+            g.fillOval(fx, topY - 92, (int) (8 * flick), (int) (8 * flick));
             g.setColor(TRACER_CORE);
-            g.fillOval(fx + 5, topY + 12, 10, 10);
-            g.setColor(new Color(200, 200, 205, 40));
-            g.fillOval(fx - 6, topY - 2, 28, 28);
+            g.fillOval(fx + 2, topY - 90, 4, 4);
         }
 
         if (shellT < 0.8) {
@@ -5677,7 +5309,7 @@ public class FPSGame extends JPanel
         int cx = WIDTH / 2;
         int cy = HEIGHT / 2;
 
-        double gap = (8 + muzzle * 120 + recoil * 0.8) * (1 - ads01 * 0.6);
+        double gap = (8 + muzzle * 30 + recoil * 0.8) * (1 - ads01 * 0.6);
         int spread = (int)Math.min(26, gap);
 
         // Aiming: draw a scope ring instead of the hip crosshair.
@@ -5840,7 +5472,7 @@ public class FPSGame extends JPanel
         g.setFont(smallFont);
         g.setColor(new Color(255, 255, 255, 110));
         g.drawString(
-                "1/2 Weapon   V Fire   F Kick   R Reload   Q/E Lean   M Map",
+                "1/2 Weapon   V Fire   F Kick   R Reload   Q/E Lean   M Map   N New Map",
                 14,
                 HEIGHT - 14
         );
@@ -6267,7 +5899,7 @@ public class FPSGame extends JPanel
     private int[] vigLeft = null;
     private int[] vigRight = null;
 
-    private void applyVignette() {
+    void applyVignette() {
 
         if (vigAlpha == null) {
             vigBack = ((java.awt.image.DataBufferInt)
@@ -6318,7 +5950,7 @@ public class FPSGame extends JPanel
     }
 
     // k in 0..255 (255 = unchanged).
-    private static int darken(int c, int k) {
+    static int darken(int c, int k) {
         int rb = (((c & 0xFF00FF) * k) >> 8) & 0xFF00FF;
         int gg = (((c & 0x00FF00) * k) >> 8) & 0x00FF00;
         return rb | gg;
@@ -6364,6 +5996,10 @@ public class FPSGame extends JPanel
 
         if (key == KeyEvent.VK_M) {
             showBigMap = !showBigMap;
+        }
+
+        if (key == KeyEvent.VK_N) {
+            regenerateMap();
         }
 
         if (key == KeyEvent.VK_V) {
@@ -6564,7 +6200,7 @@ public class FPSGame extends JPanel
         mouseMoved(event);
     }
 
-    private void keepLocked() {
+    void keepLocked() {
 
         if (robot == null) {
             return;
