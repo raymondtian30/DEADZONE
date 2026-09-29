@@ -37,11 +37,16 @@ public class FPSGame extends JPanel
     public static final int MAP_H = 2600;
 
     static final int NUM_RAYS = 1200;
-    static final double FOV = Math.PI / 3.0;
+    static final double FOV = Math.PI / 2.4;
 
-    static final double MOUSE_SENS = 0.0032;
-    static final double MOUSE_Y_SENS = 0.0022;
+    static final double MOUSE_SENS = 0.0065;
+    static final double MOUSE_Y_SENS = 0.0045;
     static final double PITCH_MAX = 0.45;
+    // Wall-height scale: world-units → pixels. Lower = shorter walls on
+    // screen = less claustrophobic. Was 460 (walls looming over the
+    // player); 360 opens the space up. MUST stay in sync everywhere
+    // (walls, doors, enemies, projectiles) or sprites detach from walls.
+    static final double WALL_SCALE = 360.0;
     // Maximum cone spread around the camera's vanishing point.  Kept very
     // tight so rounds visibly go where the crosshair points; movement /
     // ADS modify it from this small base.
@@ -1027,7 +1032,7 @@ public class FPSGame extends JPanel
 
         double wallH =
                 HEIGHT *
-                460.0 /
+                WALL_SCALE /
                 Math.max(
                         1.0,
                         distance
@@ -1510,6 +1515,19 @@ public class FPSGame extends JPanel
                 - player.crouchAmount * 90;
     }
 
+    // Horizon used ONLY for the static floor / ceiling backdrop. Kept
+    // fixed at mid-screen (plus a tiny crouch dip) so the floor and roof
+    // never slide up/down with the camera pitch.
+    // NOTE: currently UNUSED — renderScene uses cameraHorizon() for
+    // everything so walls/doors/floor/ceiling all move together with
+    // pitch. Splitting them made doors slide against walls (looked like
+    // "the door texture moves instead of the camera"), so the split is
+    // disabled until pitch gets a proper per-column wall offset.
+    double backdropHorizon() {
+        return HEIGHT / 2.0
+                - player.crouchAmount * 90;
+    }
+
     // Sideways eye offset (world units) from leaning. Q leans left so
     // the eye moves left, E leans right so the eye moves right. Used
     // for rendering (walls, enemies, tracers) so leaning peeks around
@@ -1607,7 +1625,7 @@ public class FPSGame extends JPanel
     // the right height on screen with distance-correct scaling.
     int[] projectHeight(double dist, double height01) {
         int horizon = (int)cameraHorizon();
-        double wallH = HEIGHT * 460.0 / Math.max(1.0, dist);
+        double wallH = HEIGHT * WALL_SCALE / Math.max(1.0, dist);
         wallH = Math.max(24, Math.min(HEIGHT * 2.0, wallH));
         int feetY = horizon + (int)(wallH / 2.0);
         int y = feetY - (int)(wallH * height01);
@@ -1619,36 +1637,70 @@ public class FPSGame extends JPanel
     // like the viewmodel. Falls back to the muzzle anchor if the
     // projection is off-screen.
     int[] barrelToScreen() {
-        int gx;
-        int gy;
-
-        if (ads01 > 0.5) {
-            gx = WIDTH / 2 + leanShiftX();
-            gy = HEIGHT / 2;
-        } else if (player.weapon == 0) {
-            gx = (int)(WIDTH - 460 + bobX + swayX) + leanShiftX();
-            gy = (int)(
-                    HEIGHT - 125 +
-                    bobY +
-                    recoil * 1.4 +
-                    reloadDip() * 120 +
-                    player.crouchAmount * 35
-            );
-        } else {
-            gx = (int)(650 + bobX * 0.7 + swayX) + leanShiftX();
-            gy = (int)(
-                    HEIGHT - 129 +
-                    bobY * 0.7 +
-                    recoil * 1.2 +
-                    reloadDip() * 90 +
-                    player.crouchAmount * 25
-            );
+        // Return the SCREEN position of the visible barrel tip so bullets
+        // and tracers start exactly where the drawn gun's muzzle is.
+        // Primary gun: bx/by (in drawGun) is the grip; receiver sits at
+        // (bx+70, by-105); the muzzle device ends near
+        // (receiverX+145+168+28, receiverY+20+11) before the gun's
+        // aim-rotation about the grip. Recompute the identical chain here
+        // (including the aim rotation) and return the rotated tip.
+        if (player.weapon == 0) {
+            double swayAmp = (1 - ads01 * 0.85);
+            double gunSwayX = (bobX + swayX) * swayAmp;
+            double gunSwayY = (bobY + swayY) * swayAmp;
+            double kick = recoil * 1.4;
+            double reload = reloadDip();
+            double dip = reload * 120 + player.crouchAmount * 35;
+            double adsShiftX = (WIDTH / 2.0 - (WIDTH - 420)) * ads01;
+            double adsShiftY = (HEIGHT / 2.0 - 90 - (HEIGHT - 35)) * ads01;
+            double bx = WIDTH - 420 + gunSwayX + adsShiftX;
+            double by = HEIGHT - 35 + gunSwayY + kick + dip + adsShiftY;
+            double aimDX = (WIDTH / 2.0 + leanShiftX()) - bx;
+            double aimDY = (HEIGHT / 2.0) - by;
+            double aimAng = Math.atan2(aimDX, -aimDY);
+            aimAng = Math.max(-0.6, Math.min(0.6, aimAng));
+            double aimBlend = 0.35 + ads01 * 0.65;
+            double rot = -1.45 + aimAng * aimBlend + Math.toRadians(reload
+                    * Math.sin(player.reloadT * 10) * 8);
+            // Tip in gun-local coords (relative to grip).
+            double lx = 70 + 145 + 168 + 28;
+            double ly = -105 + 20 + 11;
+            double cos = Math.cos(rot), sin = Math.sin(rot);
+            int gx = (int)(bx + lx * cos - ly * sin) + leanShiftX();
+            int gy = (int)(by + lx * sin + ly * cos);
+            if (gx < -50 || gx > WIDTH + 50 || gy < -50 || gy > HEIGHT + 50) {
+                return null;
+            }
+            return new int[]{gx, gy};
         }
-
+        if (ads01 > 0.5) {
+            int gx = WIDTH / 2 + leanShiftX();
+            int gy = HEIGHT / 2;
+            return new int[]{gx, gy};
+        }
+        double swayAmp = (1 - ads01 * 0.85);
+        double sx = (bobX * 0.7 + this.swayX) * swayAmp;
+        double sy = (bobY * 0.7 + this.swayY) * swayAmp;
+        double kick = recoil * 1.2;
+        double dip = reloadDip() * 90 + player.crouchAmount * 25;
+        int pmx = (int)(650 + sx + (WIDTH / 2.0 - 90 - 650) * ads01);
+        int ptop = (int)(HEIGHT - 150 + sy + kick + dip
+                + (HEIGHT / 2.0 - 40 - (HEIGHT - 150)) * ads01);
+        int gripX = pmx + 150;
+        // Pistol muzzle after its aim rotation about the grip (same
+        // math as the draw pass above, including base hold + hip/ADS blend).
+        double pAimDX2 = (WIDTH / 2.0 + leanShiftX()) - gripX;
+        double pAimDY2 = (HEIGHT / 2.0) - (ptop + 45);
+        double pAimFull = Math.atan2(pAimDX2, -pAimDY2);
+        pAimFull = Math.max(-0.6, Math.min(0.6, pAimFull));
+        double rot = -1.40 + pAimFull * (0.35 + ads01 * 0.65);
+        double lx = -160.0, ly = -33.0;
+        double cos = Math.cos(rot), sin = Math.sin(rot);
+        int gx = (int)(gripX + lx * cos - ly * sin) + leanShiftX();
+        int gy = (int)((ptop + 45) + lx * sin + ly * cos);
         if (gx < -50 || gx > WIDTH + 50 || gy < -50 || gy > HEIGHT + 50) {
             return null;
         }
-
         return new int[]{gx, gy};
     }
 
@@ -3111,14 +3163,14 @@ public class FPSGame extends JPanel
             zbuffer[i] =
                     correctedDistance;
 
-            // Calibrated: walls fill ~100% of screen height at ~460 world
+            // Calibrated: walls fill ~100% of screen height at ~360 world
             // units. A 6-room map is 2600-3200 units, so rooms read as big
             // halls without doors looming over the player. Doors/enemies use
             // this same projection (0.68 / 0.52 of wall height).
             int wallHeight =
                     (int)(
                             HEIGHT *
-                            460.0 /
+                            WALL_SCALE /
                             (
                                     correctedDistance +
                                     1
@@ -3375,7 +3427,7 @@ public class FPSGame extends JPanel
             int horizon = (int)cameraHorizon();
             int wallHRef = Math.min(
                     HEIGHT * 2,
-                    (int)(HEIGHT * 460.0 / Math.max(60.0, distance)));
+                    (int)(HEIGHT * WALL_SCALE / Math.max(60.0, distance)));
             int doorH = Math.max(14, (int)(wallHRef * 0.68));
 
             int top = horizon + wallHRef / 2 - doorH
@@ -3703,7 +3755,7 @@ public class FPSGame extends JPanel
         // so people read smaller than doorways like in real life.
         double wallH =
                 HEIGHT *
-                460.0 /
+                WALL_SCALE /
                 Math.max(
                         1.0,
                         distance
@@ -4744,39 +4796,11 @@ public class FPSGame extends JPanel
             g.setStroke(new BasicStroke(1));
         }
 
-        // Player rounds in flight: bright streaks at their true 3D height,
-        // converging from the muzzle toward the crosshair line.
-        for (Bullet bullet : bullets) {
-            double dist = Math.hypot(bullet.x - eyeX(), bullet.y - eyeY());
-            if (dist < 30) {
-                continue;
-            }
-            int[] head = worldToScreen(bullet.x, bullet.y, distanceOut);
-            int[] tail = worldToScreen(bullet.px, bullet.py, distanceOut);
-
-            if (head == null || tail == null
-                    || occluded(head[0], distanceOut[0])) {
-                continue;
-            }
-
-            int[] hp = projectHeight(Math.max(1.0, distanceOut[0]),
-                    bullet.height01);
-            int[] tp = projectHeight(Math.max(1.0, distanceOut[0] + 60),
-                    Math.max(0.05, bullet.height01 - bullet.vVel * 0.02));
-            int hy = hp[3] - (int)(bullet.verticalSpread * 300);
-            int ty = tp[3] - (int)(bullet.verticalSpread * 300);
-
-            double fade = Math.max(0.25, Math.min(1, 900.0 / (dist + 200)));
-            int a = (int)(230 * fade);
-            g.setStroke(new BasicStroke(5, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.setColor(new Color(255, 170, 30, a / 2));
-            g.drawLine(tail[0], ty, head[0], hy);
-            g.setStroke(new BasicStroke(2, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.setColor(new Color(255, 240, 180, a));
-            g.drawLine(tail[0], ty, head[0], hy);
-            g.fillOval(head[0] - 3, hy - 3, 6, 6);
-            g.setStroke(new BasicStroke(1));
-        }
+        // Player rounds in flight are NOT drawn: the screen-space tracer
+        // spawned at fire time is the ONE bullet trail. (The old
+        // world-projected dots drew a second parallel trail for every shot.)
+        // Hit logic in updateBullets() still uses `bullets`, only the
+        // extra visual pass was removed.
     }
 
     // ============================================================
@@ -4834,16 +4858,21 @@ public class FPSGame extends JPanel
         double reloadTurn =
                 reload * Math.sin(player.reloadT * 10) * 8;
 
-        // Centered FPS viewmodel: the gun sits near bottom-center and its
-        // barrel axis points straight at the crosshair (screen center).
-        // bx/by is the grip; the muzzle is up-screen toward the crosshair.
-        // No mirror transform: the model is drawn pointing up-screen, so it
-        // reads as aimed at the crosshair instead of sideways.
+        // Centered FPS viewmodel: the gun model is drawn extending along
+        // +X (sideways), so a BASE rotation (~-83 deg) swings it up-screen
+        // into a natural low-right "held" pose pointing toward the
+        // crosshair. Hip-fire adds only ~35% of the aim angle + slight
+        // inward cant; ADS blends toward full aim so sights sit on the
+        // crosshair. (Full aim rotation at the hip laid it sideways;
+        // no rotation left it pointing off the right screen edge.)
         double aimDX = (WIDTH / 2.0 + leanShiftX()) - bx;
         double aimDY = (HEIGHT / 2.0) - by;
-        double aimAng = Math.atan2(aimDY, aimDX) + Math.PI / 2;
+        double aimAng = Math.atan2(aimDX, -aimDY);
+        aimAng = Math.max(-0.6, Math.min(0.6, aimAng));
+        double aimBlend = 0.35 + ads01 * 0.65;
+        double baseHold = -1.45;
         g.rotate(
-                aimAng * 0.12 + Math.toRadians(reloadTurn),
+                baseHold + aimAng * aimBlend + Math.toRadians(reloadTurn),
                 bx,
                 by
         );
@@ -5328,9 +5357,10 @@ public class FPSGame extends JPanel
                 18
         );
 
-        // ========================================================
-        // MUZZLE FLASH: layered star + core + smoke glow, flickers with
-        // muzzleX so repeat shots never look identical.
+        // MUZZLE FLASH: small layered star + core + smoke glow, flickers
+        // with muzzleX so repeat shots never look identical. Kept compact
+        // (~55% of the old size) so it reads as a pop at the barrel tip
+        // instead of a screen-filling blob.
         // ========================================================
 
         if (muzzle > 0) {
@@ -5342,7 +5372,7 @@ public class FPSGame extends JPanel
             int my =
                     barrelY + 11 + (int)(muzzleY * 12);
 
-            int flashR = (int)((26 + recoil * 0.8) * flick);
+            int flashR = (int)((14 + recoil * 0.4) * flick);
             g.setColor(
                     new Color(
                             255,
@@ -5354,20 +5384,20 @@ public class FPSGame extends JPanel
 
             g.fillPolygon(
                     new int[]{
-                            mx - 6,
-                            mx + (int)(30 * flick),
-                            mx + 14,
-                            mx + (int)(42 * flick),
-                            mx + 6,
-                            mx - 4
+                            mx - 3,
+                            mx + (int)(16 * flick),
+                            mx + 7,
+                            mx + (int)(23 * flick),
+                            mx + 3,
+                            mx - 2
                     },
                     new int[]{
                             my,
-                            my - (int)(30 * flick),
-                            my - 8,
-                            my + 2,
-                            my + 13,
-                            my + (int)(30 * flick)
+                            my - (int)(16 * flick),
+                            my - 4,
+                            my + 1,
+                            my + 7,
+                            my + (int)(16 * flick)
                     },
                     6
             );
@@ -5382,10 +5412,10 @@ public class FPSGame extends JPanel
             );
 
             g.fillOval(
-                    mx - 6,
-                    my - 12,
-                    (int)(26 * flick),
-                    (int)(26 * flick)
+                    mx - 3,
+                    my - 7,
+                    (int)(14 * flick),
+                    (int)(14 * flick)
             );
 
             g.setColor(
@@ -5397,15 +5427,15 @@ public class FPSGame extends JPanel
             );
 
             g.fillOval(
-                    mx - 2,
-                    my - 10,
-                    22,
-                    22
+                    mx - 1,
+                    my - 5,
+                    12,
+                    12
             );
 
             // Smoke glow lingering around the muzzle.
             g.setColor(new Color(200, 200, 205, 40));
-            g.fillOval(mx - 22, my - 22, 52, 52);
+            g.fillOval(mx - 12, my - 12, 28, 28);
         }
 
         drawShell(g);
@@ -5446,9 +5476,17 @@ public class FPSGame extends JPanel
 
         AffineTransform old = g.getTransform();
         // Aim the pistol's slide at the crosshair (screen-center
-        // vanishing point) instead of lying flat.
-        g.rotate(Math.toRadians(-10), gripX, topY + 45);
-        g.rotate(Math.toRadians(-4), gripX, topY + 45);
+        // vanishing point) so the barrel reads as pointed at what
+        // you shoot. Model is drawn along +X, so BASE rotation (~-80
+        // deg) holds it up-screen; hip adds ~35% aim, ADS blends to
+        // full aim. Fixed -14 deg tilt left it off-aim; full rotation
+        // at the hip laid it sideways, so blend like the rifle.
+        double pAimDX = (WIDTH / 2.0 + leanShiftX()) - gripX;
+        double pAimDY = (HEIGHT / 2.0) - (topY + 45);
+        double pAimAng = Math.atan2(pAimDX, -pAimDY);
+        pAimAng = Math.max(-0.6, Math.min(0.6, pAimAng));
+        double pAimBlend = 0.35 + ads01 * 0.65;
+        g.rotate(-1.40 + pAimAng * pAimBlend, gripX, topY + 45);
         // Slide kicks back on fire, trigger squeezes.
         int slideBack = (int)(slideKick * 10);
         int trigPull = (int)(triggerPull * 6);
@@ -5504,11 +5542,11 @@ public class FPSGame extends JPanel
             double flick = 0.8 + muzzleX % 7 * 0.06;
             int fx = muzzleX - 28 + slideBack;
             g.setColor(new Color(255, 170, 30, 190));
-            g.fillOval(fx, topY + 2, (int)(34 * flick), (int)(34 * flick));
+            g.fillOval(fx, topY + 8, (int)(18 * flick), (int)(18 * flick));
             g.setColor(TRACER_CORE);
-            g.fillOval(fx + 10, topY + 9, 18, 18);
+            g.fillOval(fx + 5, topY + 12, 10, 10);
             g.setColor(new Color(200, 200, 205, 40));
-            g.fillOval(fx - 12, topY - 8, 52, 52);
+            g.fillOval(fx - 6, topY - 2, 28, 28);
         }
 
         if (shellT < 0.8) {
