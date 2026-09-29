@@ -1,15 +1,4 @@
 package com.fpsgame;
-import java.awt.*;
-import java.awt.event.*;
-import java.awt.geom.AffineTransform;
-import java.awt.image.BufferedImage;
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Random;
-import javax.sound.sampled.*;
-import javax.swing.*;
-
 import com.fpsgame.effects.Impact;
 import com.fpsgame.effects.Particle;
 import com.fpsgame.effects.Ping;
@@ -20,6 +9,16 @@ import com.fpsgame.entities.Player;
 import com.fpsgame.world.Door;
 import com.fpsgame.world.MapGenerator;
 import com.fpsgame.world.RayHit;
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Random;
+import javax.sound.sampled.*;
+import javax.swing.*;
 
 public class FPSGame extends JPanel
         implements ActionListener, KeyListener,
@@ -79,6 +78,21 @@ public class FPSGame extends JPanel
     // Aim-down-sights (right mouse hold).
     static final double ADS_FOV = Math.PI / 4.6;
     static final double ADS_SENS_SCALE = 0.55;
+
+    // Precomputed shading ramps (floor: horizon -> bottom, ceiling:
+    // top -> horizon) so the render loop allocates no Color objects.
+    static final int[] FLOOR_LUT = new int[64];
+    static final int[] CEIL_LUT = new int[64];
+
+    static {
+        for (int i = 0; i < 64; i++) {
+            double t = i / 63.0;
+            int f = (int)(66 - 32 * t);
+            FLOOR_LUT[i] = (f << 16) | (f << 8) | (f + 1);
+            int c = (int)(46 - 20 * t);
+            CEIL_LUT[i] = (c << 16) | (c << 8) | (c + 4);
+        }
+    }
 
     static final Color SCOPE_BLACK =
             new Color(8, 8, 10);
@@ -538,6 +552,10 @@ public class FPSGame extends JPanel
         );
 
         setFocusable(true);
+        // We already render into our own back buffer; Swing's second
+        // buffer just costs an extra full-screen copy every frame.
+        setDoubleBuffered(false);
+        setOpaque(true);
 
         addKeyListener(this);
         addMouseListener(this);
@@ -571,6 +589,7 @@ public class FPSGame extends JPanel
         }
 
         MapGenerator.generate(walls, doors, rand);
+        buildWallGrid();
 
         // Spawn near the killhouse (if one was built) so doors are
         // visible immediately; otherwise map center as before.
@@ -679,11 +698,8 @@ public class FPSGame extends JPanel
                         (int)(margin * 2)
                 );
 
-        for (Rectangle wall : walls) {
-
-            if (wall.intersects(r)) {
-                return false;
-            }
+        if (wallsIntersect(r)) {
+            return false;
         }
 
         for (Door door : doors) {
@@ -772,6 +788,183 @@ public class FPSGame extends JPanel
         }
     }
 
+    // Offscreen world image (walls/floor/ceiling) with direct pixel access.
+    private BufferedImage worldImg = null;
+    private int[] worldPx = null;
+    private Graphics2D worldG = null;
+
+    int shadeRgb(Color c, int brightness) {
+        int r = clamp((int)(c.getRed() * brightness / 255.0));
+        int g = clamp((int)(c.getGreen() * brightness / 255.0));
+        int b = clamp((int)(c.getBlue() * brightness / 255.0));
+        return (r << 16) | (g << 8) | b;
+    }
+
+    static int mixRgb(int r, int g, int b, int tr, int tg, int tb, int a) {
+        int rr = r + (tr - r) * a / 255;
+        int gg = g + (tg - g) * a / 255;
+        int bb = b + (tb - b) * a / 255;
+        return (rr << 16) | (gg << 8) | bb;
+    }
+
+    static int mixPacked(int c, int tr, int tg, int tb, int a) {
+        return mixRgb((c >> 16) & 255, (c >> 8) & 255, c & 255,
+                tr, tg, tb, a);
+    }
+
+    // Alpha-blended 1px line straight into the pixel buffer (Graphics2D
+    // alpha lines were ~1.5ms per frame for the ceiling seams alone).
+    static void blendLine(int[] px, int x0, int y0, int x1, int y1,
+                          int tr, int tg, int tb, int a) {
+        int dx = x1 - x0;
+        int dy = y1 - y0;
+        int steps = Math.max(Math.abs(dx), Math.abs(dy));
+        if (steps == 0) {
+            return;
+        }
+        double sx = dx / (double)steps;
+        double sy = dy / (double)steps;
+        double fx = x0;
+        double fy = y0;
+        for (int i = 0; i <= steps; i++, fx += sx, fy += sy) {
+            int x = (int)Math.round(fx);
+            int y = (int)Math.round(fy);
+            if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) {
+                continue;
+            }
+            int idx = y * WIDTH + x;
+            px[idx] = mixPacked(px[idx], tr, tg, tb, a);
+        }
+    }
+
+    // ============================================================
+    // WALL SPATIAL GRID
+    // ============================================================
+
+    // Walls never move, so they are bucketed into a uniform grid once.
+    // Every point / ray-step / collision query then touches only the
+    // 1-3 walls in its own cell instead of scanning the whole list.
+    static final int GRID_CELL = 64;
+
+    private int gridW = 1;
+    private int gridH = 1;
+    private int[][] wallGrid = new int[1][0];
+    private int[] wallX0 = new int[0];
+    private int[] wallY0 = new int[0];
+    private int[] wallX1 = new int[0];
+    private int[] wallY1 = new int[0];
+
+    private int[] rcDoorX0 = new int[0];
+    private int[] rcDoorY0 = new int[0];
+    private int[] rcDoorX1 = new int[0];
+    private int[] rcDoorY1 = new int[0];
+    private boolean[] rcDoorSolid = new boolean[0];
+
+    private int cellX(double v) {
+        int c = (int)Math.floor(v / GRID_CELL);
+        return c < 0 ? 0 : (c >= gridW ? gridW - 1 : c);
+    }
+
+    private int cellY(double v) {
+        int c = (int)Math.floor(v / GRID_CELL);
+        return c < 0 ? 0 : (c >= gridH ? gridH - 1 : c);
+    }
+
+    void buildWallGrid() {
+
+        gridW = MAP_W / GRID_CELL + 1;
+        gridH = MAP_H / GRID_CELL + 1;
+
+        int n = walls.size();
+        wallX0 = new int[n];
+        wallY0 = new int[n];
+        wallX1 = new int[n];
+        wallY1 = new int[n];
+
+        java.util.List<java.util.List<Integer>> tmp =
+                new ArrayList<>();
+        for (int i = 0; i < gridW * gridH; i++) {
+            tmp.add(null);
+        }
+
+        for (int i = 0; i < n; i++) {
+            Rectangle w = walls.get(i);
+            wallX0[i] = w.x;
+            wallY0[i] = w.y;
+            wallX1[i] = w.x + w.width;
+            wallY1[i] = w.y + w.height;
+
+            int cx0 = cellX(w.x);
+            int cx1 = cellX(w.x + w.width);
+            int cy0 = cellY(w.y);
+            int cy1 = cellY(w.y + w.height);
+
+            for (int cy = cy0; cy <= cy1; cy++) {
+                for (int cx = cx0; cx <= cx1; cx++) {
+                    int k = cy * gridW + cx;
+                    if (tmp.get(k) == null) {
+                        tmp.set(k, new ArrayList<>());
+                    }
+                    tmp.get(k).add(i);
+                }
+            }
+        }
+
+        wallGrid = new int[gridW * gridH][];
+        for (int k = 0; k < wallGrid.length; k++) {
+            java.util.List<Integer> l = tmp.get(k);
+            if (l == null) {
+                wallGrid[k] = new int[0];
+            } else {
+                wallGrid[k] = new int[l.size()];
+                for (int j = 0; j < l.size(); j++) {
+                    wallGrid[k][j] = l.get(j);
+                }
+            }
+        }
+    }
+
+    // Index of the lowest-numbered wall containing the point, or -1.
+    int wallAt(double px, double py) {
+
+        int[] cell = wallGrid[cellY(py) * gridW + cellX(px)];
+
+        for (int k = 0; k < cell.length; k++) {
+            int i = cell[k];
+            if (px >= wallX0[i] && px < wallX1[i]
+                    && py >= wallY0[i] && py < wallY1[i]) {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    boolean wallsIntersect(Rectangle r) {
+
+        if (r.width <= 0 || r.height <= 0) {
+            return false;
+        }
+
+        int rx1 = r.x + r.width;
+        int ry1 = r.y + r.height;
+
+        for (int cy = cellY(r.y); cy <= cellY(ry1); cy++) {
+            for (int cx = cellX(r.x); cx <= cellX(rx1); cx++) {
+                int[] cell = wallGrid[cy * gridW + cx];
+                for (int k = 0; k < cell.length; k++) {
+                    int i = cell[k];
+                    if (r.x < wallX1[i] && rx1 > wallX0[i]
+                            && r.y < wallY1[i] && ry1 > wallY0[i]) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
     // ============================================================
     // RAYCASTING
     // ============================================================
@@ -787,84 +980,52 @@ public class FPSGame extends JPanel
             double maxDist
     ) {
 
-        double ca =
-                Math.cos(angle);
+        double ca = Math.cos(angle);
+        double sa = Math.sin(angle);
 
-        double sa =
-                Math.sin(angle);
-
-        // Precompute closed-door footprints once per cast so open doors
-        // never block, and shrinking/moving rects can't flicker mid-cast.
+        // Closed-door footprints, gathered into reusable arrays (no
+        // per-ray allocation) so open doors never block.
         int doorCount = doors.size();
-        int[] doorX0 = new int[doorCount];
-        int[] doorY0 = new int[doorCount];
-        int[] doorX1 = new int[doorCount];
-        int[] doorY1 = new int[doorCount];
-        boolean[] doorSolid = new boolean[doorCount];
-
-        for (int i = 0;
-             i < doorCount;
-             i++) {
-
-            Door door = doors.get(i);
-            Rectangle r = door.rect();
-
-            doorX0[i] = r.x;
-            doorY0[i] = r.y;
-            doorX1[i] = r.x + r.width;
-            doorY1[i] = r.y + r.height;
-            doorSolid[i] = door.closed();
+        if (rcDoorX0.length < doorCount) {
+            rcDoorX0 = new int[doorCount];
+            rcDoorY0 = new int[doorCount];
+            rcDoorX1 = new int[doorCount];
+            rcDoorY1 = new int[doorCount];
+            rcDoorSolid = new boolean[doorCount];
         }
 
-        for (int d = 4;
-             d < maxDist;
-             d += 4) {
+        for (int i = 0; i < doorCount; i++) {
+            Door door = doors.get(i);
+            rcDoorSolid[i] = door.closed();
+            if (!rcDoorSolid[i]) {
+                continue;
+            }
+            Rectangle r = door.rect();
+            rcDoorX0[i] = r.x;
+            rcDoorY0[i] = r.y;
+            rcDoorX1[i] = r.x + r.width;
+            rcDoorY1[i] = r.y + r.height;
+        }
 
-            double cx =
-                    x +
-                    ca * d;
+        for (int d = 4; d < maxDist; d += 4) {
 
-            double cy =
-                    y +
-                    sa * d;
+            double cx = x + ca * d;
+            double cy = y + sa * d;
 
-            for (int i = 0;
-                 i < walls.size();
-                 i++) {
-
-                if (walls.get(i)
-                        .contains(
-                                cx,
-                                cy
-                        )) {
-
-                    return new RayHit(
-                            d,
-                            i,
-                            -1,
-                            cx,
-                            cy
-                    );
-                }
+            int wi = wallAt(cx, cy);
+            if (wi >= 0) {
+                return new RayHit(d, wi, -1, cx, cy);
             }
 
-            for (int i = 0;
-                 i < doorCount;
-                 i++) {
+            for (int i = 0; i < doorCount; i++) {
 
-                if (!doorSolid[i]) {
+                if (!rcDoorSolid[i]) {
                     continue;
                 }
 
-                if (cx >= doorX0[i] && cx < doorX1[i]
-                        && cy >= doorY0[i] && cy < doorY1[i]) {
-                    return new RayHit(
-                            d,
-                            -1,
-                            i,
-                            cx,
-                            cy
-                    );
+                if (cx >= rcDoorX0[i] && cx < rcDoorX1[i]
+                        && cy >= rcDoorY0[i] && cy < rcDoorY1[i]) {
+                    return new RayHit(d, -1, i, cx, cy);
                 }
             }
         }
@@ -928,14 +1089,8 @@ public class FPSGame extends JPanel
             double py =
                     y1 + dy * t;
 
-            for (Rectangle wall : walls) {
-
-                if (wall.contains(
-                        px,
-                        py
-                )) {
-                    return false;
-                }
+            if (wallAt(px, py) >= 0) {
+                return false;
             }
 
             // Closed doors block sight like walls.
@@ -1085,14 +1240,8 @@ public class FPSGame extends JPanel
             Bullet bullet
     ) {
 
-        for (Rectangle wall : walls) {
-
-            if (wall.contains(
-                    bullet.x,
-                    bullet.y
-            )) {
-                return true;
-            }
+        if (wallAt(bullet.x, bullet.y) >= 0) {
+            return true;
         }
 
         for (Door door : doors) {
@@ -2977,89 +3126,44 @@ public class FPSGame extends JPanel
                         )
                 );
 
-        // SKY
-        for (int y = 0;
-             y < horizon;
-             y += 4) {
-
-            double t =
-                    Math.max(
-                            0,
-                            Math.min(
-                                    1,
-                                    y /
-                                    (double)Math.max(
-                                            1,
-                                            horizon
-                                    )
-                            )
-                    );
-
-            g.setColor(
-                    new Color(
-                            (int)(14 + 18 * t),
-                            (int)(15 + 18 * t),
-                            (int)(22 + 22 * t)
-                    )
-            );
-
-            g.fillRect(
-                    0,
-                    y,
-                    WIDTH,
-                    4
-            );
+        // The whole world pass (floor, ceiling, walls, doors) is drawn into
+        // an offscreen int[] image with direct pixel writes - thousands of
+        // 1px-wide Graphics2D fills per frame were the main FPS cost. The
+        // finished image is blitted once through the lean/roll transform.
+        if (worldImg == null) {
+            worldImg = new BufferedImage(
+                    WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
+            worldPx = ((java.awt.image.DataBufferInt)
+                    worldImg.getRaster().getDataBuffer()).getData();
+            worldG = worldImg.createGraphics();
         }
 
-        // FLOOR with depth shading + subtle grid for motion sense.
-        for (int y =
-                     Math.max(
-                             0,
-                             horizon
-                     );
-             y < HEIGHT;
-             y += 4) {
+        Graphics2D screen = g;
+        if (player.lean != 0) {
+            // Roll exposes the image corners; keep them clean.
+            screen.setTransform(sceneTransform);
+            screen.setColor(SCOPE_BLACK);
+            screen.fillRect(0, 0, WIDTH, HEIGHT);
+            screen.translate(leanShiftX(), 0);
+            screen.rotate(player.lean * 0.12, WIDTH / 2.0, HEIGHT / 2.0);
+        }
+        g = worldG;
+        final int[] px = worldPx;
 
-            double t =
-                    (
-                            y -
-                            horizon
-                    ) /
-                    (double)Math.max(
-                            1,
-                            HEIGHT -
-                            horizon
-                    );
-
-            t =
-                    Math.max(
-                            0,
-                            Math.min(
-                                    1,
-                                    t
-                            )
-                    );
-
-            int floorShade =
-                    (int)(
-                            62 -
-                            26 * t
-                    );
-
-            g.setColor(
-                    new Color(
-                            floorShade,
-                            floorShade,
-                            floorShade
-                    )
-            );
-
-            g.fillRect(
-                    0,
-                    y,
-                    WIDTH,
-                    4
-            );
+        // FLOOR + CEILING: smooth depth ramps from lookup tables.
+        for (int y = 0; y < HEIGHT; y++) {
+            int rgb;
+            if (y >= horizon) {
+                double t = (y - horizon) /
+                        (double)Math.max(1, HEIGHT - horizon);
+                t = t < 0 ? 0 : (t > 1 ? 1 : t);
+                rgb = FLOOR_LUT[(int)(t * 63)];
+            } else {
+                double t = y / (double)Math.max(1, horizon);
+                t = t < 0 ? 0 : (t > 1 ? 1 : t);
+                rgb = CEIL_LUT[(int)(t * 63)];
+            }
+            java.util.Arrays.fill(px, y * WIDTH, y * WIDTH + WIDTH, rgb);
         }
 
         // FLOOR perspective lines radiating from the vanishing point so
@@ -3067,30 +3171,29 @@ public class FPSGame extends JPanel
         // near the bottom of the screen.
         int vpx = WIDTH / 2 + leanShiftX();
         int vpy = horizon;
-        g.setColor(new Color(255, 255, 255, 14));
         for (int k = -6; k <= 6; k++) {
             if (k == 0) {
                 continue;
             }
-            g.drawLine(vpx, vpy, vpx + k * WIDTH / 6, HEIGHT);
+            blendLine(px, vpx, vpy, vpx + k * WIDTH / 6, HEIGHT,
+                    255, 255, 255, 14);
         }
-        g.setColor(new Color(0, 0, 0, 60));
-        g.fillRect(0, HEIGHT - 90, WIDTH, 90);
+        for (int y = HEIGHT - 90; y < HEIGHT; y++) {
+            int row = y * WIDTH;
+            for (int x = 0; x < WIDTH; x++) {
+                int c = px[row + x];
+                px[row + x] = mixPacked(c, 0, 0, 0, 60);
+            }
+        }
 
         // CEILING / ROOF: dark panels above the horizon with support beams
         // converging on the vanishing point. This closes the world so it
         // reads as an interior and hugely improves the 3D perspective.
         if (horizon > 0) {
-            for (int y = 0; y < horizon; y += 4) {
-                double t = y / (double)Math.max(1, horizon);
-                int ceilShade = (int)(26 + 20 * (1 - t));
-                g.setColor(new Color(ceilShade, ceilShade, ceilShade + 4));
-                g.fillRect(0, y, WIDTH, 4);
-            }
             // Panel seams converging on the vanishing point.
-            g.setColor(new Color(0, 0, 0, 70));
             for (int k = -6; k <= 6; k++) {
-                g.drawLine(vpx, vpy, vpx + k * WIDTH / 5, 0);
+                blendLine(px, vpx, vpy, vpx + k * WIDTH / 5, 0,
+                        0, 0, 0, 70);
             }
             // Cross beams: horizontal strips that get denser toward the
             // horizon (fake perspective spacing).
@@ -3124,10 +3227,7 @@ public class FPSGame extends JPanel
              i < NUM_RAYS;
              i++) {
 
-            int sx =
-                    i *
-                    WIDTH /
-                    NUM_RAYS;
+            int sx = i * WIDTH / NUM_RAYS;
 
             int stripWidth = Math.max(
                     1,
@@ -3137,90 +3237,56 @@ public class FPSGame extends JPanel
             double rayAngle =
                     player.angle -
                     viewFov() / 2 +
-                    (
-                            i /
-                            (double)NUM_RAYS
-                    ) *
-                    viewFov();
+                    (i / (double)NUM_RAYS) * viewFov();
 
-            RayHit hit =
-                    raycast(
-                            eyeX(),
-                            eyeY(),
-                            rayAngle
-                    );
+            RayHit hit = raycast(eyeX(), eyeY(), rayAngle);
 
             double correctedDistance =
                     Math.max(
                             1,
-                            hit.dist *
-                            Math.cos(
-                                    rayAngle -
-                                    player.angle
-                            )
+                            hit.dist * Math.cos(rayAngle - player.angle)
                     );
 
-            zbuffer[i] =
-                    correctedDistance;
+            zbuffer[i] = correctedDistance;
 
             // Calibrated: walls fill ~100% of screen height at ~360 world
-            // units. A 6-room map is 2600-3200 units, so rooms read as big
-            // halls without doors looming over the player. Doors/enemies use
-            // this same projection (0.68 / 0.52 of wall height).
+            // units (see WALL_SCALE). Doors/enemies use this same
+            // projection (0.68 / 0.52 of wall height).
             int wallHeight =
-                    (int)(
-                            HEIGHT *
-                            WALL_SCALE /
-                            (
-                                    correctedDistance +
-                                    1
-                            )
-                    );
+                    (int)(HEIGHT * WALL_SCALE / (correctedDistance + 1));
 
-            wallHeight =
-                    Math.min(
-                            HEIGHT * 2,
-                            wallHeight
-                    );
+            wallHeight = Math.min(HEIGHT * 2, wallHeight);
+
+            int xa = sx;
+            int xb = Math.min(WIDTH, sx + stripWidth);
 
             // Closed doors render as wooden wall strips so they are
             // visible from far away (the billboard pass draws detail
-            // + kick hint up close). Doors are shorter than the full
-            // wall (a real doorway vs. ceiling height) and sit on the
-            // floor instead of floating centered.
+            // + kick hint up close).
             if (hit.door >= 0) {
-                int doorH =
-                        (int)(
-                                wallHeight *
-                                0.68
-                        );
+                int doorH = (int)(wallHeight * 0.68);
 
-                int dsy =
-                        horizon +
-                        wallHeight / 2 -
-                        doorH;
+                int dsy = horizon + wallHeight / 2 - doorH;
 
-                int shadeV =
-                        Math.max(
-                                80,
-                                Math.min(
-                                        200,
-                                        (int)(
-                                                180 *
-                                                (
-                                                        1 -
-                                                        correctedDistance /
-                                                        3000.0
-                                                )
-                                        ) +
-                                        40
-                                )
-                        );
+                int shadeV = Math.max(80, Math.min(200,
+                        (int)(180 * (1 - correctedDistance / 3000.0)) + 40));
 
-                g.setColor(shade(DOOR_DARK, shadeV - 30));
-                g.fillRect(sx, dsy, stripWidth, doorH);
-                g.setColor(shade(DOOR, shadeV));
-                g.fillRect(sx, dsy + doorH / 8, stripWidth, doorH * 6 / 8);
+                int darkRgb = shadeRgb(DOOR_DARK, shadeV - 30);
+                int mainRgb = shadeRgb(DOOR, shadeV);
+
+                int mainTop = dsy + doorH / 8;
+                int mainBot = mainTop + doorH * 6 / 8;
+
+                int y0 = Math.max(0, dsy);
+                int y1 = Math.min(HEIGHT, dsy + doorH);
+                for (int y = y0; y < y1; y++) {
+                    int c = (y >= mainTop && y < mainBot)
+                            ? mainRgb : darkRgb;
+                    int row = y * WIDTH;
+                    for (int x = xa; x < xb; x++) {
+                        px[row + x] = c;
+                    }
+                }
 
                 continue;
             }
@@ -3229,52 +3295,25 @@ public class FPSGame extends JPanel
                 continue;
             }
 
-            int sy =
-                    horizon -
-                    wallHeight / 2;
+            int sy = horizon - wallHeight / 2;
 
             // Much softer lighting.
-            int brightness =
-                    Math.max(
-                            70,
-                            Math.min(
-                                    190,
-                                    (
-                                            int)(
-                                                    170 *
-                                                    (
-                                                            1 -
-                                                            correctedDistance /
-                                                            3000.0
-                                                    )
-                                            ) +
-                                            35
-                                    )
-                            );
+            int brightness = Math.max(70, Math.min(190,
+                    (int)(170 * (1 - correctedDistance / 3000.0)) + 35));
 
-            Rectangle wall =
-                    walls.get(hit.idx);
+            Rectangle wall = walls.get(hit.idx);
 
             double texturePosition =
-                    wall.width >
-                    wall.height
-                            ? hit.hx
-                            : hit.hy;
+                    wall.width > wall.height ? hit.hx : hit.hy;
 
-            int pattern =
-                    (
-                            (int)
-                                    texturePosition /
-                                    30
-                    ) % 6;
+            int pattern = ((int)texturePosition / 30) % 6;
 
             if (pattern < 0) {
                 pattern += 6;
             }
 
             Color base =
-                    pattern == 0 ||
-                    pattern == 5
+                    pattern == 0 || pattern == 5
                             ? WALL_DARK
                             : pattern == 3
                                     ? WALL_LIGHT
@@ -3284,60 +3323,67 @@ public class FPSGame extends JPanel
             double fog = Math.max(0, Math.min(1, correctedDistance / 3000.0));
             int fogA = (int)(fog * 110);
 
-            g.setColor(
-                    shade(
-                            base,
-                            brightness
-                    )
-            );
-
-            g.fillRect(
-                    sx,
-                    sy,
-                    stripWidth,
-                    wallHeight
-            );
+            // Side shading + fog blended into one body colour.
+            double lit = brightness / 255.0;
+            if (wall.width < wall.height) {
+                lit *= 230.0 / 255.0;
+            }
+            double keep = 1.0 - fogA / 255.0;
+            int cr = clamp((int)(base.getRed() * lit * keep + 10 * (1 - keep)));
+            int cg = clamp((int)(base.getGreen() * lit * keep + 10 * (1 - keep)));
+            int cb = clamp((int)(base.getBlue() * lit * keep + 14 * (1 - keep)));
 
             // Top highlight (ceiling light catching the wall top) and
             // bottom contact shadow ground the walls in the room.
-            g.setColor(new Color(255, 240, 200, (int)(40 * (1 - fog))));
-            g.fillRect(sx, sy, stripWidth, Math.max(1, wallHeight / 18));
-            g.setColor(new Color(0, 0, 0, (int)(70 * (1 - fog * 0.5))));
-            g.fillRect(sx, sy + wallHeight - Math.max(2, wallHeight / 12),
-                    stripWidth, Math.max(2, wallHeight / 12));
+            int hlH = Math.max(1, wallHeight / 14);
+            int shH = Math.max(2, wallHeight / 8);
+            int hlA = (int)(46 * (1 - fog));
+            int shA = (int)(80 * (1 - fog * 0.5));
+
+            int bodyC = (cr << 16) | (cg << 8) | cb;
+            int hlC = mixRgb(cr, cg, cb, 255, 240, 200, hlA);
+            int shC = mixRgb(cr, cg, cb, 0, 0, 0, shA);
 
             // Panel seams every ~90 world units sell the scale.
-            int seam = ((int)(texturePosition / 90)) % 2;
-            if (seam == 0) {
-                g.setColor(new Color(0, 0, 0, 35));
-                g.fillRect(sx, sy, 1, wallHeight);
-            }
+            boolean seam = ((int)(texturePosition / 90)) % 2 == 0;
 
-            // Very subtle side shading.
-            if (wall.width < wall.height) {
+            int hlEnd = sy + hlH;
+            int shStart = sy + wallHeight - shH;
 
-                g.setColor(
-                        new Color(
-                                0,
-                                0,
-                                0,
-                                25
-                        )
-                );
+            int y0 = Math.max(0, sy);
+            int y1 = Math.min(HEIGHT, sy + wallHeight);
 
-                g.fillRect(
-                        sx,
-                        sy,
-                        stripWidth,
-                        wallHeight
-                );
-            }
+            int m1 = Math.max(y0, Math.min(y1, hlEnd));
+            int m2 = Math.max(m1, Math.min(y1, shStart));
 
-            if (fogA > 0) {
-                g.setColor(new Color(10, 10, 14, fogA));
-                g.fillRect(sx, sy, stripWidth, wallHeight);
+            for (int x = xa; x < xb; x++) {
+                boolean seamCol = seam && x == sx;
+                int cH = seamCol ? mixPacked(hlC, 0, 0, 0, 35) : hlC;
+                int cB = seamCol ? mixPacked(bodyC, 0, 0, 0, 35) : bodyC;
+                int cS = seamCol ? mixPacked(shC, 0, 0, 0, 35) : shC;
+                int idx = y0 * WIDTH + x;
+                for (int y = y0; y < m1; y++, idx += WIDTH) {
+                    px[idx] = cH;
+                }
+                for (int y = m1; y < m2; y++, idx += WIDTH) {
+                    px[idx] = cB;
+                }
+                for (int y = m2; y < y1; y++, idx += WIDTH) {
+                    px[idx] = cS;
+                }
             }
         }
+
+        // Hand the finished world image to the screen (through the lean
+        // transform), then switch to the real Graphics for sprites.
+        screen.setRenderingHint(
+                RenderingHints.KEY_INTERPOLATION,
+                player.lean != 0
+                        ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                        : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
+        );
+        screen.drawImage(worldImg, 0, 0, null);
+        g = screen;
 
         drawEnemies(g);
         drawDoors(g);
@@ -5817,7 +5863,7 @@ public class FPSGame extends JPanel
 
         int cardX = 14;
         int cardW = 250;
-        int cardH = player.reloading ? 118 : 100;
+        int cardH = player.reloading ? 134 : 120;
         int cardY = HEIGHT - cardH - 40;
 
         g.setColor(new Color(0, 0, 0, 120));
@@ -5844,22 +5890,24 @@ public class FPSGame extends JPanel
 
         for (int i = 0; i < pips; i++) {
             g.setColor(i < magNow ? YELLOW : new Color(255, 255, 255, 40));
-            g.fillRect(cardX + 14 + i * pipW, cardY + 70, pipW - 2, 6);
+            g.fillRect(cardX + 14 + i * pipW, cardY + 72, pipW - 2, 6);
         }
 
+        // Health: label sits clearly above its own bar.
+        int hpBarY = cardY + 102;
         g.setColor(new Color(255, 255, 255, 40));
-        g.fillRoundRect(cardX + 14, cardY + cardH - 22, cardW - 28, 9, 5, 5);
+        g.fillRoundRect(cardX + 14, hpBarY, cardW - 28, 9, 5, 5);
 
         Color hpCol = player.health >= 60 ? GREEN
                 : player.health >= 30 ? YELLOW : RED;
 
         int hpW = (int)((cardW - 28) * Math.max(0, player.health) / 100.0);
         g.setColor(hpCol);
-        g.fillRoundRect(cardX + 14, cardY + cardH - 22, hpW, 9, 5, 5);
+        g.fillRoundRect(cardX + 14, hpBarY, hpW, 9, 5, 5);
 
         g.setFont(smallFont);
         g.setColor(Color.WHITE);
-        g.drawString("HP " + (int)player.health, cardX + 14, cardY + cardH - 26);
+        g.drawString("HP " + (int)player.health, cardX + 14, hpBarY - 5);
 
         if (player.reloading) {
             int barW = cardW - 28;
@@ -6171,7 +6219,11 @@ public class FPSGame extends JPanel
             Graphics graphics
     ) {
 
-        super.paintComponent(graphics);
+        // The back buffer covers the whole panel, so the background
+        // clear is only needed if the window is ever stretched larger.
+        if (getWidth() > WIDTH || getHeight() > HEIGHT) {
+            super.paintComponent(graphics);
+        }
 
         Graphics2D g =
                 back.createGraphics();
@@ -6180,8 +6232,18 @@ public class FPSGame extends JPanel
                 RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON
         );
+        g.setRenderingHint(
+                RenderingHints.KEY_TEXT_ANTIALIASING,
+                RenderingHints.VALUE_TEXT_ANTIALIAS_ON
+        );
+        g.setRenderingHint(
+                RenderingHints.KEY_RENDERING,
+                RenderingHints.VALUE_RENDER_SPEED
+        );
 
         renderScene(g);
+
+        applyVignette();
 
         drawHUD(g);
 
@@ -6193,6 +6255,73 @@ public class FPSGame extends JPanel
                 0,
                 null
         );
+
+        Toolkit.getDefaultToolkit().sync();
+    }
+
+    // Soft darkened corners: focuses the eye on the centre and hides the
+    // hard edge of the world. Precomputed once as a per-row span table so
+    // only the edge pixels are touched each frame.
+    private int[] vigBack = null;
+    private int[][] vigAlpha = null;
+    private int[] vigLeft = null;
+    private int[] vigRight = null;
+
+    private void applyVignette() {
+
+        if (vigAlpha == null) {
+            vigBack = ((java.awt.image.DataBufferInt)
+                    back.getRaster().getDataBuffer()).getData();
+            vigAlpha = new int[HEIGHT][WIDTH];
+            vigLeft = new int[HEIGHT];
+            vigRight = new int[HEIGHT];
+
+            for (int y = 0; y < HEIGHT; y++) {
+                int left = 0;
+                int right = WIDTH;
+                for (int x = 0; x < WIDTH; x++) {
+                    double nx = (x - WIDTH / 2.0) / (WIDTH / 2.0);
+                    double ny = (y - HEIGHT / 2.0) / (HEIGHT / 2.0);
+                    double r = Math.sqrt(nx * nx + ny * ny);
+                    double t = (r - 0.62) / (1.38 - 0.62);
+                    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+                    t = t * t * (3 - 2 * t);
+                    int a = (int)(t * 120);
+                    vigAlpha[y][x] = 255 - a;
+                    if (a == 0) {
+                        if (left == x) {
+                            left = x + 1;
+                        }
+                    } else if (x > left && right == WIDTH) {
+                        right = x;
+                    }
+                }
+                vigLeft[y] = left;
+                vigRight[y] = right;
+            }
+        }
+
+        final int[] px = vigBack;
+
+        for (int y = 0; y < HEIGHT; y++) {
+            int row = y * WIDTH;
+            int[] al = vigAlpha[y];
+            int l = vigLeft[y];
+            int r = vigRight[y];
+            for (int x = 0; x < l; x++) {
+                px[row + x] = darken(px[row + x], al[x]);
+            }
+            for (int x = Math.max(l, r); x < WIDTH; x++) {
+                px[row + x] = darken(px[row + x], al[x]);
+            }
+        }
+    }
+
+    // k in 0..255 (255 = unchanged).
+    private static int darken(int c, int k) {
+        int rb = (((c & 0xFF00FF) * k) >> 8) & 0xFF00FF;
+        int gg = (((c & 0x00FF00) * k) >> 8) & 0x00FF00;
+        return rb | gg;
     }
 
     // ============================================================
