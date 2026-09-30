@@ -1709,13 +1709,11 @@ public class FPSGame extends JPanel
                 - player.crouchAmount * 90;
     }
 
-    // Horizon used ONLY for the static floor / ceiling backdrop. Kept
-    // fixed at mid-screen (plus a tiny crouch dip) so the floor and roof
-    // stay stationary while the camera pitches (walls/doors/enemies move
-    // with cameraHorizon(); the backdrop uses this fixed line so the room
-    // shell no longer slides up/down with mouse look).
+    // Horizon used for the floor / ceiling backdrop. Now moves with camera
+    // pitch so the floor and roof stay properly aligned with the world
+    // (walls/doors/enemies all use cameraHorizon(); now the backdrop does too).
     double backdropHorizon() {
-        return HEIGHT / 2.0;
+        return cameraHorizon();
     }
 
     // Sideways eye offset (world units) from leaning. Q leans left so
