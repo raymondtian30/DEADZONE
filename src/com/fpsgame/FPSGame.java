@@ -13,12 +13,14 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import javax.sound.sampled.*;
 import javax.swing.*;
+import javax.imageio.ImageIO;
 import com.fpsgame.effects.AudioManager;
 
 public class FPSGame extends JPanel
@@ -525,11 +527,16 @@ public class FPSGame extends JPanel
     double ads01 = 0;
     boolean aimingHeld = false;
     boolean showBigMap = false;
+    // 3 toggles an over-the-shoulder camera. Gameplay still belongs to the
+    // player position; only the rendering camera moves behind the operator.
+    boolean thirdPerson = false;
 
     Color crossCol = Color.WHITE;
 
     double pendingLook = 0;
     double pendingPitch = 0;
+    double filteredLook = 0;
+    double filteredPitch = 0;
 
     boolean recentering = false;
     boolean shootingHeld = false;
@@ -574,6 +581,7 @@ public class FPSGame extends JPanel
 
         this.frame = frame;
         audioManager = new AudioManager("assets");
+        loadVisualAssets();
 
         setPreferredSize(
                 new Dimension(
@@ -868,6 +876,19 @@ public class FPSGame extends JPanel
     BufferedImage worldImg = null;
     private int[] worldPx = null;
     Graphics2D worldG = null;
+    BufferedImage wallTexture = null;
+    int[] wallTexturePx = null;
+    int wallTextureW = 0;
+    int wallTextureH = 0;
+    BufferedImage floorTexture = null;
+    int[] floorTexturePx = null;
+    int floorTextureW = 0;
+    int floorTextureH = 0;
+
+    // Reused per-column view directions for the textured ground/ceiling pass.
+    // Keeping this procedural means a new map never exposes a repeated bitmap.
+    final double[] viewDirX = new double[WIDTH];
+    final double[] viewDirY = new double[WIDTH];
 
     int shadeRgb(Color c, int brightness) {
         int r = clamp((int)(c.getRed() * brightness / 255.0));
@@ -886,6 +907,121 @@ public class FPSGame extends JPanel
     static int mixPacked(int c, int tr, int tg, int tb, int a) {
         return mixRgb((c >> 16) & 255, (c >> 8) & 255, c & 255,
                 tr, tg, tb, a);
+    }
+
+    // Stable, cheap material grain. This is deliberately deterministic: it
+    // anchors scuffs and aggregate to the world instead of making them swim.
+    static int materialNoise(int x, int y) {
+        int n = x * 0x1f1f1f1f + y * 0x5f356495;
+        n ^= n >>> 16;
+        n *= 0x45d9f3b;
+        n ^= n >>> 16;
+        return n;
+    }
+
+    void loadVisualAssets() {
+        try {
+            wallTexture = ImageIO.read(new File("assets/concrete-wall-photoreal.png"));
+            wallTextureW = wallTexture.getWidth();
+            wallTextureH = wallTexture.getHeight();
+            wallTexturePx = wallTexture.getRGB(0, 0, wallTextureW, wallTextureH,
+                    null, 0, wallTextureW);
+            floorTexture = ImageIO.read(new File("assets/concrete-floor-photoreal.png"));
+            floorTextureW = floorTexture.getWidth();
+            floorTextureH = floorTexture.getHeight();
+            floorTexturePx = floorTexture.getRGB(0, 0, floorTextureW, floorTextureH,
+                    null, 0, floorTextureW);
+        } catch (Exception ignored) {
+            // The procedural material remains a reliable no-asset fallback.
+            wallTexture = null;
+            wallTexturePx = null;
+            floorTexture = null;
+            floorTexturePx = null;
+        }
+    }
+
+    int texturedWallRgb(int texU, int texV, double lit, double fog,
+                         boolean highlight, boolean shadow) {
+        int src = wallTexturePx[texV * wallTextureW + texU];
+        double keep = 1.0 - fog * 0.58;
+        int r = (int)(((src >> 16) & 255) * lit * keep + 12 * (1 - keep));
+        int g = (int)(((src >> 8) & 255) * lit * keep + 17 * (1 - keep));
+        int b = (int)((src & 255) * lit * keep + 22 * (1 - keep));
+        if (highlight) { r += 18; g += 17; b += 12; }
+        if (shadow) { r = r * 62 / 100; g = g * 62 / 100; b = b * 62 / 100; }
+        return (clamp(r) << 16) | (clamp(g) << 8) | clamp(b);
+    }
+
+    void renderGroundAndCeiling(int[] px, int horizon) {
+        final double left = player.angle - viewFov() * 0.5;
+        final double step = viewFov() / WIDTH;
+        for (int x = 0; x < WIDTH; x++) {
+            double a = left + (x + 0.5) * step;
+            viewDirX[x] = Math.cos(a);
+            viewDirY[x] = Math.sin(a);
+        }
+
+        // Projection is calibrated to the same wall scale as the raycaster.
+        // At the bottom we see close concrete; toward the horizon it fades
+        // into smoke. Ceiling gets panel seams and sparse cold light panels.
+        final double projection = HEIGHT * WALL_SCALE * 0.48;
+        final double ex = eyeX();
+        final double ey = eyeY();
+        for (int y = 0; y < HEIGHT; y++) {
+            int dy = y - horizon;
+            boolean floor = dy >= 0;
+            double distance = projection / Math.max(1.0, Math.abs(dy));
+            distance = Math.min(9000.0, distance);
+            int fog = (int)Math.min(170, distance * 0.038);
+            int row = y * WIDTH;
+            for (int x = 0; x < WIDTH; x++) {
+                int wx = (int)(ex + viewDirX[x] * distance);
+                int wy = (int)(ey + viewDirY[x] * distance);
+                int grain = ((materialNoise(wx >> 4, wy >> 4) >>> 27) & 15) - 7;
+                // 256-unit panels allow shifts/masks instead of costly div/mod
+                // in this full-screen pass (and work correctly for negatives).
+                int tileX = wx >> 8;
+                int tileY = wy >> 8;
+                int localX = wx & 255;
+                int localY = wy & 255;
+                boolean seam = localX < 3 || localY < 3;
+                int r, g, b;
+                if (floor) {
+                    if (floorTexturePx != null) {
+                        // World-anchored photo material: 1 texture pixel maps
+                        // to half a world unit, eliminating scrolling noise.
+                        int tu = Math.floorMod(wx * 2, floorTextureW);
+                        int tv = Math.floorMod(wy * 2, floorTextureH);
+                        int src = floorTexturePx[tv * floorTextureW + tu];
+                        r = ((src >> 16) & 255) + grain / 3;
+                        g = ((src >> 8) & 255) + grain / 3;
+                        b = (src & 255) + grain / 3;
+                    } else {
+                        // Reliable fallback when assets are unavailable.
+                        int stain = ((materialNoise(tileX, tileY) >>> 24) & 15) - 7;
+                        r = 48 + grain + stain;
+                        g = 52 + grain + stain;
+                        b = 50 + grain;
+                    }
+                    if (seam) { r -= 12; g -= 12; b -= 11; }
+                } else {
+                    int panel = ((tileX + tileY) & 1) == 0 ? 2 : -2;
+                    r = 30 + grain / 2 + panel;
+                    g = 35 + grain / 2 + panel;
+                    b = 42 + grain / 2 + panel;
+                    if (seam) { r -= 9; g -= 9; b -= 7; }
+                    // Recessed fluorescent fixtures, spaced far apart.
+                    if (localX > 88 && localX < 152 && localY > 100 && localY < 122) {
+                        r += 30; g += 38; b += 42;
+                    }
+                }
+                // Fog heads toward a desaturated midnight blue, creating real depth.
+                r = (r * (255 - fog) + 13 * fog) >> 8;
+                g = (g * (255 - fog) + 17 * fog) >> 8;
+                b = (b * (255 - fog) + 22 * fog) >> 8;
+                px[row + x] = (clamp(r) << 16) | (clamp(g) << 8) | clamp(b);
+            }
+        }
     }
 
     // Alpha-blended 1px line straight into the pixel buffer (Graphics2D
@@ -1550,16 +1686,12 @@ public class FPSGame extends JPanel
 
         double shotSpread = (baseSpread + movePenalty) * adsTighten;
 
-        // Bullets leave the barrel tip and fly straight at the crosshair:
-        // the true shot direction is the angle to the crosshair hit point,
-        // with small gaussian jitter applied on top. The tracer is spawned
-        // with matching screen-space endpoints so the round visibly streaks
-        // from the muzzle to the crosshair.
-        double[] cross = crosshairWorldHit();
-        double aimAngle = Math.atan2(cross[1] - barrelWorldY(),
-                cross[0] - barrelWorldX());
+        // The gun always fires along the camera/player forward axis.  Using
+        // the angle from an off-centre muzzle to the impact point made every
+        // round yaw sideways (especially at close walls), which read as a
+        // diagonal shot even with the crosshair perfectly centered.
         double angle =
-                aimAngle +
+                player.angle +
                 (rand.nextDouble() * 2.0 - 1.0) * shotSpread;
         Bullet bullet =
                 new Bullet(
@@ -1596,19 +1728,16 @@ public class FPSGame extends JPanel
                 * (baseVert + movePenalty * 0.8)
                 * adsTighten;
 
-        // Screen-space tracer: tail pinned to the muzzle anchor, head aimed
-        // at the crosshair with the same jitter, so every shot visibly
-        // leaves the barrel and streaks toward the crosshair.
+        // Center-routed tracer: a tail tied to the low-right viewmodel muzzle
+        // made a straight bullet look diagonal on a flat screen. This follows
+        // the real round's forward screen bearing instead.
         Tracer tracer = new Tracer(0, 0, 0, 0);
-        int[] muzzleScreen = barrelToScreen();
-        if (muzzleScreen != null) {
-            tracer.s1x = muzzleScreen[0];
-            tracer.s1y = muzzleScreen[1];
-        } else {
-            tracer.s1x = weaponMuzzleScreenX();
-            tracer.s1y = weaponMuzzleScreenY();
-        }
-        tracer.s2x = WIDTH / 2.0 + (rand.nextDouble() * 2.0 - 1.0) * 14;
+        // Keep the tracer head on the same bearing as the real bullet.
+        double tracerOffset = normAng(angle - player.angle) / (viewFov() * 0.5)
+                * (WIDTH * 0.5);
+        tracer.s1x = WIDTH / 2.0 + tracerOffset;
+        tracer.s1y = HEIGHT / 2.0 + 92;
+        tracer.s2x = WIDTH / 2.0 + tracerOffset;
         tracer.s2y = HEIGHT / 2.0 - bullet.verticalSpread * 900
                 + (rand.nextDouble() * 2.0 - 1.0) * 6;
         tracer.hasScreen = true;
@@ -1768,8 +1897,15 @@ public class FPSGame extends JPanel
     }
 
     double eyeX() {
-        double ex = player.x + leanEyeX();
-        double ey = player.y + leanEyeY();
+        double back = thirdPerson ? 380 : 0;
+        // A slight shoulder offset keeps the avatar out of the exact centre.
+        double shoulder = thirdPerson ? -46 : 0;
+        double ex = player.x - Math.cos(player.angle) * back
+                + Math.cos(player.angle + Math.PI / 2) * shoulder
+                + leanEyeX();
+        double ey = player.y - Math.sin(player.angle) * back
+                + Math.sin(player.angle + Math.PI / 2) * shoulder
+                + leanEyeY();
         // Clamp the shift so the eye never ends up inside a wall.
         if (free(ex, ey, 22)) {
             return ex;
@@ -1778,8 +1914,14 @@ public class FPSGame extends JPanel
     }
 
     double eyeY() {
-        double ex = player.x + leanEyeX();
-        double ey = player.y + leanEyeY();
+        double back = thirdPerson ? 380 : 0;
+        double shoulder = thirdPerson ? -46 : 0;
+        double ex = player.x - Math.cos(player.angle) * back
+                + Math.cos(player.angle + Math.PI / 2) * shoulder
+                + leanEyeX();
+        double ey = player.y - Math.sin(player.angle) * back
+                + Math.sin(player.angle + Math.PI / 2) * shoulder
+                + leanEyeY();
         if (free(ex, ey, 22)) {
             return ey;
         }
@@ -2329,6 +2471,8 @@ public class FPSGame extends JPanel
             double dt
     ) {
 
+        timeNow += dt;
+
         if (player.health <= 0) {
 
             shootingHeld = false;
@@ -2336,7 +2480,7 @@ public class FPSGame extends JPanel
             return;
         }
 
-        double look =
+        double rawLook =
                 Math.max(
                         -MOUSE_FRAME_MAX,
                         Math.min(
@@ -2345,7 +2489,7 @@ public class FPSGame extends JPanel
                         )
                 );
 
-        double pitchMove =
+        double rawPitch =
                 Math.max(
                         -MOUSE_FRAME_MAX,
                         Math.min(
@@ -2354,8 +2498,17 @@ public class FPSGame extends JPanel
                         )
                 );
 
-        pendingLook -= look;
-        pendingPitch -= pitchMove;
+        pendingLook -= rawLook;
+        pendingPitch -= rawPitch;
+
+        // Mouse events arrive in uneven batches on Swing. Exponential
+        // filtering turns those bursts into a continuous camera motion while
+        // retaining a fast 38 Hz response (no floaty controller feel).
+        double aimSmooth = 1.0 - Math.exp(-dt * 38.0);
+        filteredLook += (rawLook - filteredLook) * aimSmooth;
+        filteredPitch += (rawPitch - filteredPitch) * aimSmooth;
+        double look = filteredLook;
+        double pitchMove = filteredPitch;
 
         player.angle +=
                 look * MOUSE_SENS * (1.0 - ads01 * (1.0 - ADS_SENS_SCALE));
@@ -3194,13 +3347,9 @@ public class FPSGame extends JPanel
         g = worldG;
         final int[] px = worldPx;
 
-        // FLOOR + CEILING: smooth depth ramps from lookup tables.
-        // Floor and ceiling: solid colors split at the horizon.
-        int floorColor = (66 << 16) | (66 << 8) | 67;
-        int ceilColor  = (46 << 16) | (46 << 8) | 50;
-        int splitY0 = Math.max(0, Math.min(HEIGHT, horizonBack));
-        java.util.Arrays.fill(px, 0, splitY0 * WIDTH, ceilColor);
-        java.util.Arrays.fill(px, splitY0 * WIDTH, HEIGHT * WIDTH, floorColor);
+        // Perspective-mapped procedural concrete and ceiling panels. The old
+        // two flat colour fills made every room read like a cardboard set.
+        renderGroundAndCeiling(px, horizonBack);
 
         // WALLS
         for (int i = 0;
@@ -3320,6 +3469,13 @@ public class FPSGame extends JPanel
             int hlA = (int)(46 * (1 - fog));
             int shA = (int)(80 * (1 - fog * 0.5));
 
+            // A little coarse aggregate and alternating panel variation make
+            // the wall material survive close inspection without bitmap seams.
+            int grit = ((materialNoise((int)(hit.hx * 0.35),
+                    (int)(hit.hy * 0.35)) >>> 27) & 15) - 7;
+            cr = clamp(cr + grit);
+            cg = clamp(cg + grit);
+            cb = clamp(cb + grit);
             int bodyC = (cr << 16) | (cg << 8) | cb;
             int hlC = mixRgb(cr, cg, cb, 255, 240, 200, hlA);
             int shC = mixRgb(cr, cg, cb, 0, 0, 0, shA);
@@ -3335,6 +3491,8 @@ public class FPSGame extends JPanel
 
             int m1 = Math.max(y0, Math.min(y1, hlEnd));
             int m2 = Math.max(m1, Math.min(y1, shStart));
+            int texU = wallTexturePx == null ? 0
+                    : Math.floorMod((int)(texturePosition * 1.35), wallTextureW);
 
             for (int x = xa; x < xb; x++) {
                 boolean seamCol = seam && x == sx;
@@ -3343,13 +3501,34 @@ public class FPSGame extends JPanel
                 int cS = seamCol ? mixPacked(shC, 0, 0, 0, 35) : shC;
                 int idx = y0 * WIDTH + x;
                 for (int y = y0; y < m1; y++, idx += WIDTH) {
-                    px[idx] = cH;
+                    if (wallTexturePx == null) {
+                        px[idx] = cH;
+                    } else {
+                        int texV = Math.floorMod((y - sy) * wallTextureH
+                                / Math.max(1, wallHeight), wallTextureH);
+                        int c = texturedWallRgb(texU, texV, lit, fog, true, false);
+                        px[idx] = seamCol ? mixPacked(c, 0, 0, 0, 35) : c;
+                    }
                 }
                 for (int y = m1; y < m2; y++, idx += WIDTH) {
-                    px[idx] = cB;
+                    if (wallTexturePx == null) {
+                        px[idx] = cB;
+                    } else {
+                        int texV = Math.floorMod((y - sy) * wallTextureH
+                                / Math.max(1, wallHeight), wallTextureH);
+                        int c = texturedWallRgb(texU, texV, lit, fog, false, false);
+                        px[idx] = seamCol ? mixPacked(c, 0, 0, 0, 35) : c;
+                    }
                 }
                 for (int y = m2; y < y1; y++, idx += WIDTH) {
-                    px[idx] = cS;
+                    if (wallTexturePx == null) {
+                        px[idx] = cS;
+                    } else {
+                        int texV = Math.floorMod((y - sy) * wallTextureH
+                                / Math.max(1, wallHeight), wallTextureH);
+                        int c = texturedWallRgb(texU, texV, lit, fog, false, true);
+                        px[idx] = seamCol ? mixPacked(c, 0, 0, 0, 35) : c;
+                    }
                 }
             }
         }
@@ -3365,6 +3544,15 @@ public class FPSGame extends JPanel
         screen.drawImage(worldImg, 0, 0, null);
         g = screen;
 
+        // Fine blue haze at the vanishing point hides the transition between
+        // distant panels and geometry and gives the space volume.
+        int hazeTop = Math.max(0, horizon - 46);
+        int hazeBottom = Math.min(HEIGHT, horizon + 78);
+        g.setPaint(new GradientPaint(0, hazeTop, new Color(28, 48, 68, 0),
+                0, hazeBottom, new Color(80, 112, 132, 34)));
+        g.fillRect(0, hazeTop, WIDTH, Math.max(1, hazeBottom - hazeTop));
+
+        drawThirdPersonPlayer(g);
         drawEnemies(g);
         drawDoors(g);
         drawTracers(g);
@@ -3399,6 +3587,59 @@ public class FPSGame extends JPanel
                     Math.min(255, alpha)));
             g.fillOval(s[0] - sz / 2, y - sz / 2, sz, sz);
         }
+    }
+
+    // Simple but properly projected operator model for the shoulder camera.
+    // It uses the same wall-height projection and z-buffer as enemies, so it
+    // stands on the floor and disappears behind cover instead of being HUD art.
+    void drawThirdPersonPlayer(Graphics2D g) {
+        if (!thirdPerson) {
+            return;
+        }
+        double dx = player.x - eyeX();
+        double dy = player.y - eyeY();
+        double distance = Math.hypot(dx, dy);
+        double[] dOut = new double[1];
+        int[] screen = worldToScreen(player.x, player.y, dOut);
+        if (screen == null || distance < 30 || occluded(screen[0], dOut[0])) {
+            return;
+        }
+
+        double wallH = Math.min(HEIGHT * 2.0,
+                HEIGHT * WALL_SCALE / Math.max(1.0, dOut[0]));
+        int bodyH = Math.max(110, Math.min(380, (int)(wallH * 0.52)));
+        int bodyW = Math.max(42, bodyH / 2);
+        int feetY = (int)cameraHorizon() + (int)(wallH / 2.0);
+        int top = feetY - bodyH;
+        int x = screen[0];
+        int stride = (int)(Math.sin(bob * 1.8) * bodyW * 0.12);
+
+        g.setColor(new Color(0, 0, 0, 75));
+        g.fillOval(x - bodyW / 2, feetY - 12, bodyW, 16);
+        g.setColor(new Color(38, 43, 50));
+        g.fillRoundRect(x - bodyW / 3 - stride / 2, top + bodyH * 3 / 5,
+                bodyW / 3, bodyH * 2 / 5, 8, 8);
+        g.fillRoundRect(x + stride / 2, top + bodyH * 3 / 5,
+                bodyW / 3, bodyH * 2 / 5, 8, 8);
+        g.setColor(new Color(21, 24, 28));
+        g.fillRoundRect(x - bodyW / 2, top + bodyH * 2 / 5,
+                bodyW, bodyH * 2 / 5, 12, 12);
+        g.setColor(new Color(63, 76, 62));
+        g.fillRoundRect(x - bodyW / 3, top + bodyH * 2 / 5 + 8,
+                bodyW * 2 / 3, bodyH / 5, 8, 8);
+        g.setColor(new Color(28, 31, 33));
+        g.fillRoundRect(x - bodyW / 3, top + bodyH / 5,
+                bodyW * 2 / 3, bodyH / 5, 14, 14);
+        g.setColor(new Color(168, 126, 94));
+        g.fillOval(x - bodyW / 5, top + bodyH / 4, bodyW * 2 / 5, bodyH / 7);
+        // Carbine held across the chest; muzzle flashes stay handled by the
+        // first-person ballistic/tracer pass.
+        g.setStroke(new BasicStroke(Math.max(4, bodyW / 10),
+                BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setColor(new Color(18, 20, 23));
+        g.drawLine(x - bodyW / 2, top + bodyH / 2,
+                x + bodyW / 2 + bodyW / 3, top + bodyH / 2 - bodyH / 12);
+        g.setStroke(new BasicStroke(1));
     }
 
     void drawDoors(
@@ -3759,6 +4000,10 @@ public class FPSGame extends JPanel
                         brightness
                 );
 
+        Color cWebbing = shade(new Color(38, 43, 34), brightness);
+        Color cPlate = shade(new Color(49, 55, 43), brightness);
+        Color cGearDark = shade(new Color(22, 25, 23), brightness);
+
         // ========================================================
         // PROJECTION
         // ========================================================
@@ -3988,6 +4233,25 @@ public class FPSGame extends JPanel
             );
         }
 
+        // Knee pads and boot toe caps break up the pipe-cleaner leg silhouette.
+        g.setColor(shade(new Color(31, 34, 35), brightness));
+        int kneeY = hipY + (feetY - hipY) * 2 / 3;
+        if (!occluded(legLX, distance)) {
+            g.fillOval(legLX - legW / 2, kneeY - legW / 2,
+                    legW + 2, legW + 2);
+            g.setColor(cBoots);
+            g.fillRoundRect(legLX - bodyW / 6 + stepL / 2, feetY - 8,
+                    bodyW / 3 + 3, 8, 3, 3);
+        }
+        if (!occluded(legRX, distance)) {
+            g.setColor(shade(new Color(31, 34, 35), brightness));
+            g.fillOval(legRX - legW / 2, kneeY - legW / 2,
+                    legW + 2, legW + 2);
+            g.setColor(cBoots);
+            g.fillRoundRect(legRX - bodyW / 6 + stepR / 2, feetY - 8,
+                    bodyW / 3 + 3, 8, 3, 3);
+        }
+
         // Ground shadow.
         if (!enemy.dead && !occluded(
                 screenX,
@@ -4093,6 +4357,39 @@ public class FPSGame extends JPanel
                             0.55
                     )
             );
+
+            // Plate carrier: webbing rows, magazine pouches and a small radio
+            // make the torso read as tactical kit rather than a flat shirt.
+            int vestY = bodyY + 10;
+            int vestH = (int)(torsoH * 0.55);
+            g.setColor(cPlate);
+            g.fillRoundRect(screenX - vestW / 2 + 2, vestY + 4,
+                    vestW - 4, Math.max(8, vestH - 8), 5, 5);
+            g.setColor(cWebbing);
+            for (int row = 0; row < 3; row++) {
+                int wy = vestY + 8 + row * Math.max(4, vestH / 5);
+                g.fillRect(screenX - vestW / 2 + 4, wy, vestW - 8,
+                        Math.max(2, bodyH / 45));
+            }
+            int pouchW = Math.max(4, vestW / 4);
+            int pouchH = Math.max(6, vestH / 3);
+            g.setColor(cGearDark);
+            for (int pouch = -1; pouch <= 1; pouch++) {
+                int px = screenX + pouch * (pouchW + 2) - pouchW / 2;
+                g.fillRoundRect(px, vestY + vestH / 2, pouchW, pouchH, 3, 3);
+                g.setColor(cWebbing);
+                g.fillRect(px + 1, vestY + vestH / 2 + 2, pouchW - 2,
+                        Math.max(1, bodyH / 55));
+                g.setColor(cGearDark);
+            }
+            // Radio sits on the shoulder with an antenna that moves as one
+            // piece of the body, avoiding the old "floating accessory" look.
+            g.fillRoundRect(screenX + vestW / 2 - 4, vestY + 4,
+                    Math.max(4, bodyW / 8), Math.max(8, bodyH / 9), 3, 3);
+            g.setStroke(new BasicStroke(Math.max(1, bodyW / 32)));
+            g.drawLine(screenX + vestW / 2, vestY + 4,
+                    screenX + vestW / 2 + bodyW / 10, vestY - bodyH / 12);
+            g.setStroke(new BasicStroke(1));
         }
 
         // ========================================================
@@ -4499,7 +4796,7 @@ public class FPSGame extends JPanel
                     6
             );
 
-            // Helmet brim.
+            // Helmet brim and mounting plate.
             g.setColor(cHelmetDark);
 
             g.drawLine(
@@ -4509,61 +4806,27 @@ public class FPSGame extends JPanel
                     headY - 2
             );
 
-            // Eyes.
-            int eyeR =
-                    Math.max(
-                            2,
-                            headR / 5
-                    );
+            g.fillRoundRect(screenX - headR / 5, headY - headR - 2,
+                    Math.max(3, headR * 2 / 5), Math.max(3, headR / 3), 3, 3);
 
-            int eyeOffset =
-                    headR / 2;
-
-            g.setColor(Color.WHITE);
-
-            g.fillOval(
-                    screenX -
-                    eyeOffset -
-                    eyeR - 1,
-                    headY -
-                    eyeR,
-                    (eyeR + 1) * 2,
-                    (eyeR + 1) * 2
-            );
-
-            g.fillOval(
-                    screenX +
-                    eyeOffset -
-                    eyeR - 1,
-                    headY -
-                    eyeR,
-                    (eyeR + 1) * 2,
-                    (eyeR + 1) * 2
-            );
-
-            g.setColor(Color.BLACK);
-
-            g.fillOval(
-                    screenX -
-                    eyeOffset -
-                    eyeR,
-                    headY +
-                    1 -
-                    eyeR,
-                    eyeR * 2,
-                    eyeR * 2
-            );
-
-            g.fillOval(
-                    screenX +
-                    eyeOffset -
-                    eyeR,
-                    headY +
-                    1 -
-                    eyeR,
-                    eyeR * 2,
-                    eyeR * 2
-            );
+            // Dark ballistic goggles and a lower face wrap avoid the cartoon
+            // white eyes while giving the character a readable focal point.
+            int goggleW = Math.max(8, headR * 2 - 2);
+            int goggleH = Math.max(4, headR / 2);
+            g.setColor(shade(new Color(12, 20, 23), brightness));
+            g.fillRoundRect(screenX - goggleW / 2, headY - goggleH / 2,
+                    goggleW, goggleH, goggleH / 2, goggleH / 2);
+            g.setColor(shade(new Color(82, 124, 130), brightness));
+            g.fillRoundRect(screenX - goggleW / 2 + 2, headY - goggleH / 2 + 1,
+                    Math.max(3, goggleW - 4), Math.max(2, goggleH / 2), 3, 3);
+            g.setColor(cHelmetDark);
+            g.fillRoundRect(screenX - headR, headY + headR / 3,
+                    headR * 2, Math.max(4, headR / 2), 3, 3);
+            // Ear protection cups at the edge of the helmet.
+            g.fillOval(screenX - headR - 3, headY - 2, Math.max(4, headR / 2),
+                    Math.max(6, headR));
+            g.fillOval(screenX + headR - 1, headY - 2, Math.max(4, headR / 2),
+                    Math.max(6, headR));
         }
 
         g.setTransform(enemyTransform);
@@ -4913,13 +5176,7 @@ public class FPSGame extends JPanel
         // STOCK
         // ========================================================
 
-        g.setColor(
-                new Color(
-                        82,
-                        48,
-                        25
-                )
-        );
+        g.setColor(new Color(20, 23, 26));
 
         g.fillPolygon(
                 new int[]{
@@ -4939,13 +5196,7 @@ public class FPSGame extends JPanel
                 5
         );
 
-        g.setColor(
-                new Color(
-                        135,
-                        80,
-                        42
-                )
-        );
+        g.setColor(new Color(51, 56, 61));
 
         g.fillPolygon(
                 new int[]{
@@ -4995,6 +5246,23 @@ public class FPSGame extends JPanel
         g.setColor(new Color(160, 255, 160));
         g.fillOval(bx - 2, receiverY - 12, 5, 5);
 
+        // Raised optic body, Picatinny rail teeth, ejection port and selector:
+        // small details make the receiver read as a manufactured firearm.
+        g.setColor(new Color(12, 14, 16));
+        g.fillRoundRect(bx - 19, receiverY - 42, 38, 27, 5, 5);
+        g.setColor(new Color(72, 88, 92));
+        g.fillRoundRect(bx - 13, receiverY - 36, 26, 13, 4, 4);
+        g.setColor(new Color(16, 17, 19));
+        g.fillOval(bx - 8, receiverY - 34, 16, 10);
+        g.setColor(new Color(90, 93, 96));
+        for (int rail = -16; rail <= 16; rail += 6) {
+            g.fillRect(bx + rail, receiverY - 5, 3, 8);
+        }
+        g.setColor(new Color(8, 10, 12));
+        g.fillRoundRect(bx + 9, receiverY + 25, 8, 26, 3, 3);
+        g.setColor(new Color(150, 154, 155));
+        g.fillOval(bx - 19, receiverY + 32, 7, 7);
+
         // MAG: centered under receiver, fill shows rounds left.
         int magY = receiverB + 8;
         g.setColor(new Color(20, 21, 24));
@@ -5014,33 +5282,14 @@ public class FPSGame extends JPanel
                         )
                 );
 
-        g.setColor(
-                new Color(
-                        80,
-                        82,
-                        88
-                )
-        );
-
-        g.fillRect(
-                bx - 10,
-                magY + 5,
-                20,
-                60
-        );
-
-        g.setColor(
-                player.mag <= 5
-                        ? RED
-                        : YELLOW
-        );
-
-        g.fillRect(
-                bx - 9,
-                magY + 65 - magFill,
-                18,
-                magFill
-        );
+        g.setColor(new Color(48, 52, 57));
+        g.fillRect(bx - 10, magY + 5, 20, 60);
+        g.setColor(new Color(15, 17, 19));
+        for (int slot = 0; slot < 5; slot++) {
+            int sy = magY + 13 + slot * 10;
+            g.fillRoundRect(bx - 7, sy, 5, 5, 2, 2);
+            g.fillRoundRect(bx + 2, sy, 5, 5, 2, 2);
+        }
 
         // BARREL: narrow forward quad from receiver to muzzle tip.
         int barrelY = receiverY - 110;
@@ -5337,7 +5586,7 @@ public class FPSGame extends JPanel
 
         // Hide the hip-fire viewmodel while scoped: the gun is "at
         // your eye", so only the scope ring + crosshair remain.
-        if (ads01 < 0.6) {
+        if (ads01 < 0.6 && !thirdPerson) {
             AffineTransform gunLeanTransform = g.getTransform();
             g.rotate(player.lean * 0.12, WIDTH / 2.0, HEIGHT / 2.0);
             drawGun(g);
@@ -5428,7 +5677,7 @@ public class FPSGame extends JPanel
         g.setFont(smallFont);
         g.setColor(new Color(255, 255, 255, 110));
         g.drawString(
-                "1/2 Weapon   V Fire   F Kick   R Reload   Q/E Lean   M Map   N New Map",
+                "1/2 Weapon   3 Camera   V Fire   F Kick   R Reload   Q/E Lean   M Map   N New Map",
                 14,
                 HEIGHT - 14
         );
@@ -5832,6 +6081,7 @@ public class FPSGame extends JPanel
         renderScene(g);
 
         applyVignette();
+        applyCinematicGrade();
 
         drawHUD(g);
 
@@ -5912,6 +6162,42 @@ public class FPSGame extends JPanel
         return rb | gg;
     }
 
+    // Very restrained film response: cooler shadows, gently compressed
+    // highlights and microscopic sensor grain. It runs before the HUD so UI
+    // stays razor-sharp rather than looking like it was printed on the lens.
+    void applyCinematicGrade() {
+        final int[] px = ((java.awt.image.DataBufferInt)
+                back.getRaster().getDataBuffer()).getData();
+        int frameSalt = (int)(timeNow * 60.0);
+        for (int y = 0; y < HEIGHT; y++) {
+            int row = y * WIDTH;
+            boolean scanline = (y & 3) == 0;
+            for (int x = 0; x < WIDTH; x++) {
+                int c = px[row + x];
+                int r = (c >> 16) & 255;
+                int g = (c >> 8) & 255;
+                int b = c & 255;
+                int luma = (r * 54 + g * 183 + b * 19) >> 8;
+                // Teal in shadows, warm lights. Keep the effect subtle.
+                if (luma < 92) {
+                    b = Math.min(255, b + (92 - luma) / 7 + 2);
+                    g = Math.min(255, g + (92 - luma) / 12);
+                    r = Math.max(0, r - (92 - luma) / 18);
+                } else if (luma > 160) {
+                    r = Math.min(255, r + (luma - 160) / 10 + 2);
+                    g = Math.min(255, g + (luma - 160) / 22);
+                }
+                int grain = ((materialNoise(x + frameSalt * 17,
+                        y - frameSalt * 11) >>> 29) & 7) - 3;
+                if (scanline) grain--;
+                r = clamp(r + grain);
+                g = clamp(g + grain);
+                b = clamp(b + grain);
+                px[row + x] = (r << 16) | (g << 8) | b;
+            }
+        }
+    }
+
     // ============================================================
     // KEYBOARD
     // ============================================================
@@ -5961,6 +6247,11 @@ public class FPSGame extends JPanel
 
         if (key == KeyEvent.VK_V) {
             cycleFireMode();
+        }
+
+        if (key == KeyEvent.VK_3) {
+            thirdPerson = !thirdPerson;
+            shootMsg(thirdPerson ? "THIRD-PERSON CAMERA" : "FIRST-PERSON CAMERA");
         }
 
         if (key == KeyEvent.VK_F) {
