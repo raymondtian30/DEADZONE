@@ -3134,16 +3134,8 @@ public class FPSGame extends JPanel
                         )
                 );
 
-        // Stationary backdrop line: floor + roof stay fixed while walls pitch.
-        int horizonBack = (int)backdropHorizon();
-        horizonBack =
-                Math.max(
-                        0,
-                        Math.min(
-                                HEIGHT,
-                                horizonBack
-                        )
-                );
+        // Backdrop horizon: same as walls so floor/ceiling move with pitch.
+        int horizonBack = horizon;
 
         // The whole world pass (floor, ceiling, walls, doors) is drawn into
         // an offscreen int[] image with direct pixel writes - thousands of
@@ -3170,79 +3162,12 @@ public class FPSGame extends JPanel
         final int[] px = worldPx;
 
         // FLOOR + CEILING: smooth depth ramps from lookup tables.
-        // Uses the FIXED backdrop horizon so the roof/ground never slide
-        // with camera pitch (walls keep using the moving camera horizon).
-        for (int y = 0; y < HEIGHT; y++) {
-            int rgb;
-            if (y >= horizonBack) {
-                double t = (y - horizonBack) /
-                        (double)Math.max(1, HEIGHT - horizonBack);
-                t = t < 0 ? 0 : (t > 1 ? 1 : t);
-                rgb = FLOOR_LUT[(int)(t * 63)];
-            } else {
-                double t = y / (double)Math.max(1, horizonBack);
-                t = t < 0 ? 0 : (t > 1 ? 1 : t);
-                rgb = CEIL_LUT[(int)(t * 63)];
-            }
-            java.util.Arrays.fill(px, y * WIDTH, y * WIDTH + WIDTH, rgb);
-        }
-
-        // FLOOR perspective lines radiating from the vanishing point so
-        // motion reads as real 3D movement, plus soft contact darkening
-        // near the bottom of the screen.
-        int vpx = WIDTH / 2 + leanShiftX();
-        int vpy = horizonBack;
-        for (int k = -6; k <= 6; k++) {
-            if (k == 0) {
-                continue;
-            }
-            blendLine(px, vpx, vpy, vpx + k * WIDTH / 6, HEIGHT,
-                    255, 255, 255, 14);
-        }
-        for (int y = HEIGHT - 90; y < HEIGHT; y++) {
-            int row = y * WIDTH;
-            for (int x = 0; x < WIDTH; x++) {
-                int c = px[row + x];
-                px[row + x] = mixPacked(c, 0, 0, 0, 60);
-            }
-        }
-
-        // CEILING / ROOF: dark panels above the horizon with support beams
-        // converging on the vanishing point. This closes the world so it
-        // reads as an interior and hugely improves the 3D perspective.
-        // Stationary: anchored to horizonBack so the roof never moves.
-        if (horizonBack > 0) {
-            // Panel seams converging on the vanishing point.
-            for (int k = -6; k <= 6; k++) {
-                blendLine(px, vpx, vpy, vpx + k * WIDTH / 5, 0,
-                        0, 0, 0, 70);
-            }
-            // Cross beams: horizontal strips that get denser toward the
-            // horizon (fake perspective spacing).
-            g.setColor(new Color(12, 12, 14));
-            for (int b = 0; b < 6; b++) {
-                double f = b / 6.0;
-                int by = (int)(horizonBack * (1 - Math.pow(1 - f, 1.8)));
-                int bh = Math.max(2, (int)(10 * (1 - f) + 2));
-                g.fillRect(0, Math.max(0, by - bh), WIDTH, bh);
-            }
-            // Ceiling light strips: warm rectangles that shrink toward the
-            // vanishing point.
-            for (int l = 0; l < 4; l++) {
-                double f = (l + 1) / 5.0;
-                int lx = (int)(vpx + (l % 2 == 0 ? -1 : 1) * WIDTH * 0.16 * f);
-                int ly = (int)(vpy - horizonBack * 0.55 * f);
-                int lw = (int)(90 * f + 14);
-                int lh = (int)(12 * f + 4);
-                g.setColor(new Color(255, 220, 140, 40));
-                g.fillRect(lx - lw / 2 - 4, ly - 3, lw + 8, lh + 6);
-                g.setColor(new Color(255, 232, 170, 150));
-                g.fillRect(lx - lw / 2, ly, lw, lh);
-            }
-            // Dark trim where ceiling meets walls.
-            g.setColor(new Color(8, 8, 10));
-            g.fillRect(0, Math.max(0, horizonBack - 5), WIDTH, 5);
-        }
+        // Floor and ceiling: solid colors split at the horizon.
+        int floorColor = (66 << 16) | (66 << 8) | 67;
+        int ceilColor  = (46 << 16) | (46 << 8) | 50;
+        int splitY0 = Math.max(0, Math.min(HEIGHT, horizonBack));
+        java.util.Arrays.fill(px, 0, splitY0 * WIDTH, ceilColor);
+        java.util.Arrays.fill(px, splitY0 * WIDTH, HEIGHT * WIDTH, floorColor);
 
         // WALLS
         for (int i = 0;
