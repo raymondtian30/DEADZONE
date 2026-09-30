@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Random;
 import javax.sound.sampled.*;
 import javax.swing.*;
+import com.fpsgame.effects.AudioManager;
 
 public class FPSGame extends JPanel
         implements ActionListener, KeyListener,
@@ -340,28 +341,33 @@ public class FPSGame extends JPanel
 
     private void gunSound() {
 
-        playTone(
-                52 + rand.nextDouble() * 12,
-                155,
-                1.0
-        );
-
-        new Thread(() -> {
-
-            try {
-                Thread.sleep(8);
-            } catch (InterruptedException ignored) {
-            }
-
+        if (audioManager != null && audioManager.hasSound("gunshot")) {
+            audioManager.playGunshot();
+        } else {
+            // Fallback to synthesized tone if audio files not available
             playTone(
-                    1800 + rand.nextDouble() * 500,
-                    30,
-                    0.58
+                    52 + rand.nextDouble() * 12,
+                    155,
+                    1.0
             );
 
-            playTone(320 + rand.nextDouble() * 80, 95, 0.22);
+            new Thread(() -> {
 
-        }, "gun-crack").start();
+                try {
+                    Thread.sleep(8);
+                } catch (InterruptedException ignored) {
+                }
+
+                playTone(
+                        1800 + rand.nextDouble() * 500,
+                        30,
+                        0.58
+                );
+
+                playTone(320 + rand.nextDouble() * 80, 95, 0.22);
+
+            }, "gun-crack").start();
+        }
     }
 
     private void secondarySound() {
@@ -424,12 +430,36 @@ public class FPSGame extends JPanel
         }, "kick-thud").start();
     }
 
+    private void reloadSound() {
+        if (audioManager != null && audioManager.hasSound("reload")) {
+            audioManager.playReload();
+            return;
+        }
+
+        playTone(620, 55, 0.22);
+        new Thread(() -> {
+            try {
+                Thread.sleep(180);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            playTone(920, 75, 0.25);
+            try {
+                Thread.sleep(220);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            playTone(420, 110, 0.3);
+        }, "reload-sound").start();
+    }
+
     // Game object types live in separate files next to this controller.
     // ============================================================
     // GAME STATE
     // ============================================================
 
     Player player;
+    AudioManager audioManager;
 
     final List<Rectangle> walls =
             new ArrayList<>();
@@ -543,6 +573,7 @@ public class FPSGame extends JPanel
     public FPSGame(JFrame frame) {
 
         this.frame = frame;
+        audioManager = new AudioManager("assets");
 
         setPreferredSize(
                 new Dimension(
@@ -1637,6 +1668,8 @@ public class FPSGame extends JPanel
         if (currentReserve <= 0) {
             return;
         }
+
+        reloadSound();
 
         player.reloading = true;
         player.reloadT = 0;
@@ -5900,6 +5933,7 @@ public class FPSGame extends JPanel
         if (key == KeyEvent.VK_ESCAPE) {
 
             timer.stop();
+            audioManager.dispose();
 
             frame.dispose();
 
