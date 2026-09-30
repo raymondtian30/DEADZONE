@@ -54,4 +54,4 @@ java -cp out com.fpsgame.FPSGame
 
 
 
-version 1.7.2
+version 2.0.1
