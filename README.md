@@ -8,7 +8,17 @@ A top-down 2D raycasting FPS written in Java (Swing).
 FPS Game/
 ├── src/                    # All Java sources (package `com.fpsgame`)
 │   └── com/fpsgame/
-│       ├── FPSGame.java    # Main game panel + entry point (`main`)
+│       ├── FPSGame.java    # Thin entry point (extends GameShell)
+│       ├── GameBase.java     # Settings, state fields, init (abstract base)
+│       ├── GameFx.java       # Sound + texture/post helpers
+│       ├── GameWorld.java    # Collision, raycast, camera/lean math
+│       ├── GameActors.java   # Enemy AI helpers
+│       ├── GameCombat.java   # Shooting, reload, main update
+│       ├── GameScene.java    # World render + third-person avatar
+│       ├── GameActorRender.java # Enemy rendering (largest unit)
+│       ├── GameGunRender.java   # Tracers + gun viewmodels
+│       ├── GameHud.java      # HUD, compass, minimap/bigmap
+│       ├── GameShell.java    # Game loop, input, main()
 │       ├── effects/        # Visual/audio feedback (Impact, Particle, Ping, Tracer)
 │       ├── entities/       # Gameplay actors (Bullet, Enemy, Player)
 │       └── world/          # Level data (Door, MapGenerator, RayHit)
@@ -54,4 +64,4 @@ java -cp out com.fpsgame.FPSGame
 
 
 
-version 2.0.1
+version 2.1.0
