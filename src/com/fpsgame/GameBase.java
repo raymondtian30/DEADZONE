@@ -62,7 +62,9 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
     public static final int MAP_W = 3200;
     public static final int MAP_H = 2600;
 
-    static final int NUM_RAYS = 1200;
+    // Cast at 1.5-pixel intervals instead of every pixel to reduce
+    // raycasting and textured wall work without changing screen resolution.
+    static final int NUM_RAYS = 800;
     static final double FOV = Math.PI / 2.4;
 
     static final double MOUSE_SENS = 0.0065;

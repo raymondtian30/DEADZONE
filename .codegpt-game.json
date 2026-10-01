@@ -1,0 +1,13 @@
+{
+  "engine": "generic",
+  "launch": {
+    "cmd": "java",
+    "args": ["-cp", "out", "com.fpsgame.FPSGame"]
+  },
+  "log": {
+    "stdout": true
+  },
+  "sourceRoots": [
+    "src"
+  ]
+}

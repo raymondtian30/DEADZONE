@@ -247,41 +247,23 @@ public abstract class GameScene extends GameCombat {
             int texU = wallTexturePx == null ? 0
                     : Math.floorMod((int)(texturePosition * 1.35), wallTextureW);
 
-            for (int x = xa; x < xb; x++) {
-                boolean seamCol = seam && x == sx;
-                int cH = seamCol ? mixPacked(hlC, 0, 0, 0, 35) : hlC;
-                int cB = seamCol ? mixPacked(bodyC, 0, 0, 0, 35) : bodyC;
-                int cS = seamCol ? mixPacked(shC, 0, 0, 0, 35) : shC;
-                int idx = y0 * WIDTH + x;
-                for (int y = y0; y < m1; y++, idx += WIDTH) {
-                    if (wallTexturePx == null) {
-                        px[idx] = cH;
-                    } else {
-                        int texV = Math.floorMod((y - sy) * wallTextureH
-                                / Math.max(1, wallHeight), wallTextureH);
-                        int c = texturedWallRgb(texU, texV, lit, fog, true, false);
-                        px[idx] = seamCol ? mixPacked(c, 0, 0, 0, 35) : c;
-                    }
+            // Shade each texture sample once per row, not once for every
+            // overlapping screen column in the ray strip.
+            for (int y = y0; y < y1; y++) {
+                int c;
+                if (wallTexturePx == null) {
+                    c = y < m1 ? hlC : y < m2 ? bodyC : shC;
+                } else {
+                    // y is within [sy, sy + wallHeight), so texV is already
+                    // in range; no modulo is needed in this inner loop.
+                    int texV = (y - sy) * wallTextureH / wallHeight;
+                    c = texturedWallRgb(texU, texV, lit, fog,
+                            y < m1, y >= m2);
                 }
-                for (int y = m1; y < m2; y++, idx += WIDTH) {
-                    if (wallTexturePx == null) {
-                        px[idx] = cB;
-                    } else {
-                        int texV = Math.floorMod((y - sy) * wallTextureH
-                                / Math.max(1, wallHeight), wallTextureH);
-                        int c = texturedWallRgb(texU, texV, lit, fog, false, false);
-                        px[idx] = seamCol ? mixPacked(c, 0, 0, 0, 35) : c;
-                    }
-                }
-                for (int y = m2; y < y1; y++, idx += WIDTH) {
-                    if (wallTexturePx == null) {
-                        px[idx] = cS;
-                    } else {
-                        int texV = Math.floorMod((y - sy) * wallTextureH
-                                / Math.max(1, wallHeight), wallTextureH);
-                        int c = texturedWallRgb(texU, texV, lit, fog, false, true);
-                        px[idx] = seamCol ? mixPacked(c, 0, 0, 0, 35) : c;
-                    }
+                int row = y * WIDTH;
+                for (int x = xa; x < xb; x++) {
+                    px[row + x] = seam && x == sx
+                            ? mixPacked(c, 0, 0, 0, 35) : c;
                 }
             }
         }
