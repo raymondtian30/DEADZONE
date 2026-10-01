@@ -113,7 +113,7 @@ public abstract class GameScene extends GameCombat {
 
             int stripWidth = Math.max(
                     1,
-                    (i + 1) * WIDTH / NUM_RAYS - sx + 1
+                    (i + 1) * WIDTH / NUM_RAYS - sx
             );
 
             double rayAngle =
@@ -137,14 +137,14 @@ public abstract class GameScene extends GameCombat {
             int wallHeight =
                     (int)(HEIGHT * WALL_SCALE / (correctedDistance + 1));
 
-            wallHeight = Math.min(HEIGHT * 2, wallHeight);
+            // Keep the full projection for texture coordinates even when
+            // most of a nearby wall lies outside the viewport.
 
             int xa = sx;
             int xb = Math.min(WIDTH, sx + stripWidth);
 
-            // Closed doors render as wooden wall strips so they are
-            // visible from far away (the billboard pass draws detail
-            // + kick hint up close).
+            // Draw doors in the same world-space pass as walls. A separate
+            // center-projected billboard drifts over the door at close range.
             if (hit.door >= 0) {
                 int doorH = (int)(wallHeight * 0.68);
 
@@ -158,11 +158,18 @@ public abstract class GameScene extends GameCombat {
 
                 int mainTop = dsy + doorH / 8;
                 int mainBot = mainTop + doorH * 6 / 8;
+                Door door = doors.get(hit.door);
+                double along = door.w > door.h
+                        ? hit.hx - (int)(door.x + door.slideX * door.open01)
+                        : hit.hy - (int)(door.y + door.slideY * door.open01);
+                double length = door.w > door.h ? door.w : door.h;
+                boolean plankSeam = ((int)(along * 4 / length)) !=
+                        ((int)((along + 2) * 4 / length));
 
                 int y0 = Math.max(0, dsy);
                 int y1 = Math.min(HEIGHT, dsy + doorH);
                 for (int y = y0; y < y1; y++) {
-                    int c = (y >= mainTop && y < mainBot)
+                    int c = (y >= mainTop && y < mainBot && !plankSeam)
                             ? mainRgb : darkRgb;
                     int row = y * WIDTH;
                     for (int x = xa; x < xb; x++) {
@@ -256,7 +263,7 @@ public abstract class GameScene extends GameCombat {
                 } else {
                     // y is within [sy, sy + wallHeight), so texV is already
                     // in range; no modulo is needed in this inner loop.
-                    int texV = (y - sy) * wallTextureH / wallHeight;
+                    int texV = (int)((long)(y - sy) * wallTextureH / wallHeight);
                     c = texturedWallRgb(texU, texV, lit, fog,
                             y < m1, y >= m2);
                 }
@@ -289,7 +296,7 @@ public abstract class GameScene extends GameCombat {
 
         drawThirdPersonPlayer(g);
         drawEnemies(g);
-        drawDoors(g);
+        drawDoorHints(g);
         drawTracers(g);
         drawParticles(g);
 
@@ -378,13 +385,12 @@ public abstract class GameScene extends GameCombat {
                 x + bodyW / 2 + bodyW / 3, top + bodyH / 2 - bodyH / 12);
         g.setStroke(new BasicStroke(1));
     }
-    public void drawDoors(
+    public void drawDoorHints(
             Graphics2D g
     ) {
 
-        // Doors sit on top of walls: wood panel + frame + kick hint.
-        // Skipped past ~700 units - the wall-strip pass above already
-        // draws them at range, so this detail pass is close-up only.
+        // The door itself is raycast with the walls; only the interaction
+        // prompt is screen-space so it cannot slide off the door surface.
         for (Door door : doors) {
 
             double dx =
@@ -401,7 +407,8 @@ public abstract class GameScene extends GameCombat {
                             dy
                     );
 
-            if (distance < 30 || distance > 700) {
+            if (distance < 30 || distance >= KICK_RANGE
+                    || door.opening || !door.closed()) {
                 continue;
             }
 
@@ -418,62 +425,11 @@ public abstract class GameScene extends GameCombat {
             }
 
             int screenX = s[0];
-            // Same distance law as walls (HEIGHT*460/dist) so doors and
-            // walls agree on size; doors are narrower (a doorway, not a
-            // whole wall segment) and shorter (68% of wall height).
-            int doorW = Math.max(10, (int)(HEIGHT * 132.0 / distance));
-
-            if (occluded(screenX, distOut[0])) {
-                continue;
-            }
-
-            int horizon = (int)cameraHorizon();
-            int wallHRef = Math.min(
-                    HEIGHT * 2,
-                    (int)(HEIGHT * WALL_SCALE / Math.max(60.0, distance)));
-            int doorH = Math.max(14, (int)(wallHRef * 0.68));
-
-            int top = horizon + wallHRef / 2 - doorH
-                    + (int)(player.crouchAmount * 30);
-            double open = door.open01;
-
-            // Sliding panel (slides aside as it opens, no shrink glitch).
-            int px = screenX - doorW / 2 + (int)(door.slideX != 0
-                    ? open * doorW * 0.9
-                    : 0);
-            int py = top + (int)(door.slideY != 0 ? open * doorH * 0.9 : 0);
-            int pw = Math.max(6, doorW);
-            int ph = Math.max(8, doorH);
-
-            g.setColor(DOOR_DARK);
-            g.fillRect(px - 4, py - 4, pw + 8, ph + 8);
-
-            g.setColor(DOOR);
-            g.fillRect(px, py, pw, ph);
-
-            g.setColor(DOOR_LIGHT);
-            g.fillRect(px, py, pw, Math.max(2, ph / 8));
-
-            // Planks.
-            g.setColor(DOOR_DARK);
-
-            for (int p = 1; p < 4; p++) {
-                int lx = px + pw * p / 4;
-                g.drawLine(lx, py, lx, py + ph);
-            }
-
-            // Handle.
-            g.setColor(Color.BLACK);
-            g.fillOval(
-                    px + pw - Math.max(6, pw / 8),
-                    py + ph / 2 - 3,
-                    6,
-                    6
-            );
-
             // "F KICK" hint when close + closed + roughly centered.
-            if (!door.opening && door.closed() && distance < KICK_RANGE
-                    && Math.abs(screenX - WIDTH / 2) < 190) {
+            if (Math.abs(screenX - WIDTH / 2) < 190
+                    && !occluded(screenX - leanShiftX(), distOut[0])) {
+                int wallHRef = (int)(HEIGHT * WALL_SCALE / Math.max(1, distOut[0]));
+                int hintY = (int)cameraHorizon() + wallHRef / 2 + 8;
                 g.setFont(new Font("SansSerif", Font.BOLD, 15));
                 String hint = "F  KICK";
                 int hw = g.getFontMetrics().stringWidth(hint);
@@ -481,7 +437,7 @@ public abstract class GameScene extends GameCombat {
                 g.setColor(new Color(0, 0, 0, 130));
                 g.fillRoundRect(
                         screenX - hw / 2 - 10,
-                        py + ph + 8,
+                        hintY,
                         hw + 20,
                         26,
                         13,
@@ -492,7 +448,7 @@ public abstract class GameScene extends GameCombat {
                 g.drawString(
                         hint,
                         screenX - hw / 2,
-                        py + ph + 27
+                        hintY + 19
                 );
             }
         }
