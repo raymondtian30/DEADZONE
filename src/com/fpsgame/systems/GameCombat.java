@@ -251,19 +251,23 @@ public abstract class GameCombat extends GameActors {
 
         double shotSpread = (baseSpread + movePenalty) * adsTighten;
 
-        // The gun always fires along the camera/player forward axis.  Using
-        // the angle from an off-centre muzzle to the impact point made every
-        // round yaw sideways (especially at close walls), which read as a
-        // diagonal shot even with the crosshair perfectly centered.
+        // Converging fire: spawn at the barrel tip but aim at whatever is
+        // under the crosshair, so rounds leave the (offset) muzzle and fly
+        // toward the crosshair instead of parallel to the camera axis.
+        // Spread is a small jitter on top of that converging bearing.
+        double bx0 = barrelWorldX();
+        double by0 = barrelWorldY();
+        double[] aimHit = crosshairWorldHit();
+        double baseAim = Math.atan2(aimHit[1] - by0, aimHit[0] - bx0);
         double angle =
-                player.angle +
+                baseAim +
                 (rand.nextDouble() * 2.0 - 1.0) * shotSpread;
         Bullet bullet =
                 new Bullet(
-                        barrelWorldX() +
+                        bx0 +
                         Math.cos(angle) * 8,
 
-                        barrelWorldY() +
+                        by0 +
                         Math.sin(angle) * 8,
 
                         angle
@@ -293,17 +297,23 @@ public abstract class GameCombat extends GameActors {
                 * (baseVert + movePenalty * 0.8)
                 * adsTighten;
 
-        // Center-routed tracer: a tail tied to the low-right viewmodel muzzle
-        // made a straight bullet look diagonal on a flat screen. This follows
-        // the real round's forward screen bearing instead.
+        // Barrel -> crosshair tracer: tail sits on the viewmodel muzzle tip
+        // on screen, head lands on the crosshair (plus spread jitter), so
+        // the visible beam leaves the barrel and flies to the crosshair.
+        // Both tracers and gun are stored unshifted: drawTracers() runs
+        // under renderScene()'s leanShiftX() transform while drawGun()
+        // runs under GameHud's 0.35*lean transform, and barrelToScreen()
+        // accounts for that difference.
         Tracer tracer = new Tracer(0, 0, 0, 0);
-        // Keep the tracer head on the same bearing as the real bullet.
-        double tracerOffset = normAng(angle - player.angle) / (viewFov() * 0.5)
+        int[] muzzleScreen = barrelToScreen();
+        double crossX = WIDTH / 2.0 - leanShiftX();
+        double crossY = HEIGHT / 2.0;
+        double bulletOff = normAng(angle - baseAim) / (viewFov() * 0.5)
                 * (WIDTH * 0.5);
-        tracer.s1x = WIDTH / 2.0 + tracerOffset;
-        tracer.s1y = HEIGHT / 2.0 + 92;
-        tracer.s2x = WIDTH / 2.0 + tracerOffset;
-        tracer.s2y = HEIGHT / 2.0 - bullet.verticalSpread * 900
+        tracer.s1x = muzzleScreen[0];
+        tracer.s1y = muzzleScreen[1];
+        tracer.s2x = crossX + bulletOff;
+        tracer.s2y = crossY - bullet.verticalSpread * 900
                 + (rand.nextDouble() * 2.0 - 1.0) * 6;
         tracer.hasScreen = true;
         tracer.life = 0.12;
@@ -454,10 +464,9 @@ public abstract class GameCombat extends GameActors {
                 eyeY() + Math.sin(player.angle) * hit.dist
         };
     }
-    // Screen position of the barrel tip. When aiming the gun centers
-    // on the crosshair (vanishing point); at the hip it sits low-right
-    // like the viewmodel. Falls back to the muzzle anchor if the
-    // projection is off-screen.
+    // Screen position of the barrel tip. Replicates the drawGun() anchor
+    // math (grip position + barrel length + aim tilt + tip perspective
+    // shift) so the tracer tail sits exactly on the rendered muzzle tip.
     public int[] barrelToScreen() {
         // Forward viewmodel: tip sits low-right in hip fire and moves toward
         // the center while aiming.
@@ -474,12 +483,33 @@ public abstract class GameCombat extends GameActors {
                 cx += (WIDTH / 2.0 - cx) * ads01 * 0.55;
                 cy += (HEIGHT / 2.0 + 60 - cy) * ads01 * 0.55;
             }
-            int gx = (int) cx + leanShiftX();
-            int gy = (int) cy - 300 + (int) (slideKick * 8);
+            // Same inward aim as drawGun(): roll + perspective tip shift.
+            // Matches the note in drawGun(): the gun is pre-translated by
+            // leanShiftX()*0.35 in GameHud, crosshair stays at WIDTH/2.
+            double gunShift = leanShiftX() * 0.35;
+            double aimDX = (WIDTH / 2.0) - (cx + gunShift);
+            double tipShift = Math.max(-70, Math.min(70, aimDX * 0.22))
+                    * (1 - ads01 * 0.6);
+            double tiltAng = Math.max(-0.30, Math.min(0.30, aimDX * 0.0009));
+            // Receiver + barrel offsets in drawGun() (before rotation).
+            double tipLX = cx + tipShift;
+            double tipY = cy - 190 + slideKick * 8 - 110 - 16 + 9;
+            // Rotate the tip around the grip like drawGun() does, then
+            // convert to tracer space: the gun is drawn with a 0.35*lean
+            // pre-translation while tracers are drawn under a full lean
+            // shift, so s = gunScreen - lean.
+            double dx = tipLX - cx;
+            double dy = tipY - cy;
+            double c = Math.cos(tiltAng);
+            double s = Math.sin(tiltAng);
+            double tipLocalX = cx + dx * c - dy * s;
+            double tipLocalY = cy + dx * s + dy * c;
+            int gx = (int)(tipLocalX + gunShift - leanShiftX());
+            int gy = (int)(tipLocalY);
             return new int[]{gx, gy};
         }
         if (ads01 > 0.5) {
-            int gx = WIDTH / 2 + leanShiftX();
+            int gx = WIDTH / 2 - leanShiftX();
             int gy = HEIGHT / 2;
             return new int[]{gx, gy};
         }
@@ -494,8 +524,25 @@ public abstract class GameCombat extends GameActors {
             cx += (WIDTH / 2.0 - cx) * ads01 * 0.55;
             cy += (HEIGHT / 2.0 + 60 - cy) * ads01 * 0.55;
         }
-        int gx = (int) cx + leanShiftX();
-        int gy = (int) cy - 125 + (int) (slideKick * 8);
+        // Match drawSecondaryGun(): pistol tip leans toward the crosshair,
+        // stored in unshifted tracer space (tracer adds full lean at draw).
+        double gunShift = leanShiftX() * 0.35;
+        double aimDX = (WIDTH / 2.0) - (cx + gunShift);
+        double tipShift = Math.max(-50, Math.min(50, aimDX * 0.18))
+                * (1 - ads01 * 0.6);
+        double tiltAng = Math.max(-0.30, Math.min(0.30, aimDX * 0.0009));
+        double gripX = cx;
+        double topY = cy - 45;
+        double tipLX = gripX + tipShift;
+        double tipY = topY - 80 + 8;
+        double dx = tipLX - gripX;
+        double dy = tipY - (topY + 45);
+        double c = Math.cos(tiltAng);
+        double s = Math.sin(tiltAng);
+        double tipLocalX = gripX + dx * c - dy * s;
+        double tipLocalY = (topY + 45) + dx * s + dy * c;
+        int gx = (int)(tipLocalX + gunShift - leanShiftX());
+        int gy = (int)(tipLocalY + slideKick * 8);
         return new int[]{gx, gy};
     }
     public int weaponMuzzleScreenX() {

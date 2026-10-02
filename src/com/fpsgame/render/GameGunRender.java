@@ -257,9 +257,10 @@ public abstract class GameGunRender extends GameActorRender {
         }
 
         // Forward-facing viewmodel: centered low, foreshortened toward
-        // the crosshair (wide at stock, narrow at muzzle). Only a tiny
-        // aim tilt — no big sideways rotation — so the barrel points
-        // forward instead of up.
+        // the crosshair (wide at stock, narrow at muzzle). The whole gun
+        // rolls inward + the barrel tip shifts toward screen center so the
+        // barrel visibly points at the crosshair; ADS centers the gun and
+        // straightens it.
         double swayAmp = (1 - ads01 * 0.85);
         double gunSwayX = (bobX + swayX) * swayAmp;
         double gunSwayY = (bobY + swayY) * swayAmp;
@@ -288,10 +289,19 @@ public abstract class GameGunRender extends GameActorRender {
         double reloadTurn =
                 reload * Math.sin(player.reloadT * 10) * 8;
 
-        // Tiny tilt only (a few degrees) so barrel stays forward.
-        // (No lean roll here: lean moves the whole view sideways instead.)
-        double aimDX = (WIDTH / 2.0 + leanShiftX()) - bx;
-        double tiltAng = Math.max(-0.06, Math.min(0.06, aimDX * 0.00012));
+        // Aim the whole viewmodel at the crosshair: rotate the stock around
+        // the grip so the barrel swings inward toward the screen center.
+        // Hip fire shows a visible inward lean; ADS auto-straightens as the
+        // gun body slides under the crosshair (aimDX -> 0).
+        // Note: GameHud pre-translates the gun by leanShiftX()*0.35, so the
+        // global grip is bx+shift while the crosshair stays at WIDTH/2.
+        double gunShift = leanShiftX() * 0.35;
+        double aimDX = (WIDTH / 2.0) - (bx + gunShift);
+        double tiltAng = Math.max(-0.30, Math.min(0.30, aimDX * 0.0009));
+        // Extra perspective shift of the muzzle tip toward the crosshair so
+        // the barrel quad itself converges (not just the whole-gun roll).
+        double tipShift = Math.max(-70, Math.min(70, aimDX * 0.22))
+                * (1 - ads01 * 0.6);
         g.rotate(
                 tiltAng + Math.toRadians(reloadTurn),
                 bx,
@@ -443,8 +453,11 @@ public abstract class GameGunRender extends GameActorRender {
             g.fillRoundRect(bx + 2, sy, 5, 5, 2, 2);
         }
 
-        // BARREL: narrow forward quad from receiver to muzzle tip.
+        // BARREL: narrow forward quad from receiver to a muzzle tip that
+        // converges toward the crosshair (perspective aim, not straight up).
         int barrelY = receiverY - 110;
+        int tipLX = (int)(bx - 20 + tipShift);
+        int tipRX = (int)(bx + 20 + tipShift);
         g.setColor(
                 new Color(
                         25,
@@ -453,19 +466,27 @@ public abstract class GameGunRender extends GameActorRender {
                 )
         );
         g.fillPolygon(
-                new int[]{bx - 20, bx + 20, bx + 12, bx - 12},
+                new int[]{bx - 20, bx + 20, tipRX, tipLX},
                 new int[]{receiverY, receiverY, barrelY, barrelY},
                 4
         );
         g.setColor(new Color(70, 71, 78));
-        g.fillRect(bx - 12, barrelY, 24, 4);
+        g.fillPolygon(
+                new int[]{tipLX, tipRX, tipRX, tipLX},
+                new int[]{barrelY, barrelY, barrelY + 4, barrelY + 4},
+                4
+        );
         if (muzzle > 0.02) {
             g.setColor(new Color(255, 120, 30, (int) (45 * muzzle / 0.045)));
-            g.fillRect(bx - 8, barrelY + 30, 16, 60);
+            g.fillPolygon(
+                    new int[]{tipLX + 4, tipRX - 4, bx + 8, bx - 8},
+                    new int[]{barrelY + 30, barrelY + 30, barrelY + 90, barrelY + 90},
+                    4
+            );
         }
 
-        // MUZZLE tip centered above receiver.
-        int muzzleX = bx - 11;
+        // MUZZLE tip centered on the converging barrel end.
+        int muzzleX = (int)(bx - 11 + tipShift);
         int muzzleY2 = barrelY - 16;
         g.setColor(
                 new Color(
@@ -540,9 +561,14 @@ public abstract class GameGunRender extends GameActorRender {
         int topY = (int) cyBase - 45;
 
         AffineTransform old = g.getTransform();
-        // Tiny tilt only so slide stays forward.
-        double pAimDX = (WIDTH / 2.0 + leanShiftX()) - gripX;
-        double pTilt = Math.max(-0.06, Math.min(0.06, pAimDX * 0.00012));
+        // Same visible inward lean as the primary: the slide swings toward
+        // the crosshair in hip fire, straightens as ADS centers the gun.
+        // (Gun space is pre-shifted by 0.35*lean; crosshair at WIDTH/2.)
+        double gunShift = leanShiftX() * 0.35;
+        double pAimDX = (WIDTH / 2.0) - (gripX + gunShift);
+        double pTilt = Math.max(-0.30, Math.min(0.30, pAimDX * 0.0009));
+        double pTipShift = Math.max(-50, Math.min(50, pAimDX * 0.18))
+                * (1 - ads01 * 0.6);
         g.rotate(pTilt, gripX, topY + 45);
         int slideBack = (int) (slideKick * 8);
         int trigPull = (int) (triggerPull * 4);
@@ -557,24 +583,30 @@ public abstract class GameGunRender extends GameActorRender {
         g.setColor(new Color(205, 165, 125));
         g.fillOval(gripX - 24, topY + 12, 50, 34);
 
-        // Foreshortened slide narrowing toward crosshair.
+        // Foreshortened slide narrowing toward the converging tip.
         g.setColor(new Color(30, 31, 36));
         g.fillPolygon(
-                new int[]{gripX - 26, gripX + 26, gripX + 14, gripX - 14},
+                new int[]{(int)(gripX - 26), (int)(gripX + 26),
+                        (int)(gripX + 14 + pTipShift), (int)(gripX - 14 + pTipShift)},
                 new int[]{topY + 30 + slideBack, topY + 30 + slideBack,
                         topY - 80, topY - 80},
                 4
         );
         g.setColor(new Color(82, 84, 92));
-        g.fillRect(gripX - 12, topY - 78, 24, 5);
+        g.fillPolygon(
+                new int[]{(int)(gripX - 12 + pTipShift), (int)(gripX + 12 + pTipShift),
+                        (int)(gripX + 12 + pTipShift), (int)(gripX - 12 + pTipShift)},
+                new int[]{topY - 78, topY - 78, topY - 73, topY - 73},
+                4
+        );
         g.setColor(new Color(180, 255, 170));
-        g.fillRect(gripX - 3, topY - 86, 6, 6);
+        g.fillRect((int)(gripX - 3 + pTipShift), topY - 86, 6, 6);
 
         g.setColor(Color.BLACK);
-        g.fillOval(gripX - 5, topY - 84, 10, 8);
+        g.fillOval((int)(gripX - 5 + pTipShift), topY - 84, 10, 8);
         if (muzzle > 0) {
             double flick = 0.85 + (gripX % 7) * 0.02;
-            int fx = gripX - 4 + slideBack / 2;
+            int fx = (int)(gripX - 4 + pTipShift) + slideBack / 2;
             g.setColor(new Color(255, 190, 80, 140));
             g.fillOval(fx, topY - 92, (int) (8 * flick), (int) (8 * flick));
             g.setColor(TRACER_CORE);
