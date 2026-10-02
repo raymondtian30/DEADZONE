@@ -1,5 +1,6 @@
 package com.fpsgame;
 
+import com.fpsgame.render.GameHud;
 import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
 import com.fpsgame.effects.Particle;

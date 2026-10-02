@@ -1,6 +1,6 @@
 package com.fpsgame.entities;
 
-import com.fpsgame.FPSGame;
+import com.fpsgame.core.GameBase;
 
 public class Bullet {
     public double x, y, px, py;
@@ -22,8 +22,8 @@ public class Bullet {
         this.py = y;
         this.angle = angle;
         this.enemy = false;
-        this.speed = FPSGame.PLAYER_BULLET_SPEED;
-        this.life = FPSGame.PLAYER_BULLET_LIFE;
+        this.speed = GameBase.PLAYER_BULLET_SPEED;
+        this.life = GameBase.PLAYER_BULLET_LIFE;
     }
 
     public Bullet(double x, double y, double angle, boolean enemy) {

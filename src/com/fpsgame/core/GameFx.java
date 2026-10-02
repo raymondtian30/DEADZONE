@@ -1,4 +1,4 @@
-package com.fpsgame;
+package com.fpsgame.core;
 
 import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
@@ -506,6 +506,6 @@ public abstract class GameFx extends GameBase {
             px[idx] = mixPacked(px[idx], tr, tg, tb, a);
         }
     }
-    protected GameFx() {
+    public GameFx() {
     }
 }

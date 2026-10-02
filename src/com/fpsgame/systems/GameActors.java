@@ -1,5 +1,6 @@
-package com.fpsgame;
+package com.fpsgame.systems;
 
+import com.fpsgame.core.GameWorld;
 import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
 import com.fpsgame.effects.Particle;
@@ -458,6 +459,6 @@ public abstract class GameActors extends GameWorld {
         enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1)
                 * (0.15 + rand.nextDouble() * 0.25);
     }
-    protected GameActors() {
+    public GameActors() {
     }
 }

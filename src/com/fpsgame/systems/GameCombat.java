@@ -1,4 +1,4 @@
-package com.fpsgame;
+package com.fpsgame.systems;
 
 import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
@@ -464,9 +464,8 @@ public abstract class GameCombat extends GameActors {
                 eyeY() + Math.sin(player.angle) * hit.dist
         };
     }
-    // Screen position of the barrel tip. Replicates the drawGun() anchor
-    // math (grip position + barrel length + aim tilt + tip perspective
-    // shift) so the tracer tail sits exactly on the rendered muzzle tip.
+    // Screen position of the barrel tip. Rigid CSGO gun: muzzle sits
+    // straight ahead on the bore line (boreY in drawGun).
     public int[] barrelToScreen() {
         // Forward viewmodel: tip sits low-right in hip fire and moves toward
         // the center while aiming.
@@ -483,29 +482,13 @@ public abstract class GameCombat extends GameActors {
                 cx += (WIDTH / 2.0 - cx) * ads01 * 0.55;
                 cy += (HEIGHT / 2.0 + 60 - cy) * ads01 * 0.55;
             }
-            // Same inward aim as drawGun(): roll + perspective tip shift.
-            // Matches the note in drawGun(): the gun is pre-translated by
-            // leanShiftX()*0.35 in GameHud, crosshair stays at WIDTH/2.
+            // Rigid CSGO gun: muzzle is straight ahead on the bore line.
+            // boreY matches drawGun(): by - 120 + slide/2.
+            double tipY = cy - 120 + slideKick * 8 / 2;
+            double tipX = cx + 165;
             double gunShift = leanShiftX() * 0.35;
-            double aimDX = (WIDTH / 2.0) - (cx + gunShift);
-            double tipShift = Math.max(-70, Math.min(70, aimDX * 0.22))
-                    * (1 - ads01 * 0.6);
-            double tiltAng = Math.max(-0.30, Math.min(0.30, aimDX * 0.0009));
-            // Receiver + barrel offsets in drawGun() (before rotation).
-            double tipLX = cx + tipShift;
-            double tipY = cy - 190 + slideKick * 8 - 110 - 16 + 9;
-            // Rotate the tip around the grip like drawGun() does, then
-            // convert to tracer space: the gun is drawn with a 0.35*lean
-            // pre-translation while tracers are drawn under a full lean
-            // shift, so s = gunScreen - lean.
-            double dx = tipLX - cx;
-            double dy = tipY - cy;
-            double c = Math.cos(tiltAng);
-            double s = Math.sin(tiltAng);
-            double tipLocalX = cx + dx * c - dy * s;
-            double tipLocalY = cy + dx * s + dy * c;
-            int gx = (int)(tipLocalX + gunShift - leanShiftX());
-            int gy = (int)(tipLocalY);
+            int gx = (int)(tipX + gunShift - leanShiftX());
+            int gy = (int)(tipY);
             return new int[]{gx, gy};
         }
         if (ads01 > 0.5) {
@@ -524,25 +507,12 @@ public abstract class GameCombat extends GameActors {
             cx += (WIDTH / 2.0 - cx) * ads01 * 0.55;
             cy += (HEIGHT / 2.0 + 60 - cy) * ads01 * 0.55;
         }
-        // Match drawSecondaryGun(): pistol tip leans toward the crosshair,
-        // stored in unshifted tracer space (tracer adds full lean at draw).
+        // CSGO pistol: rigid level slide, muzzle straight ahead.
         double gunShift = leanShiftX() * 0.35;
-        double aimDX = (WIDTH / 2.0) - (cx + gunShift);
-        double tipShift = Math.max(-50, Math.min(50, aimDX * 0.18))
-                * (1 - ads01 * 0.6);
-        double tiltAng = Math.max(-0.30, Math.min(0.30, aimDX * 0.0009));
-        double gripX = cx;
-        double topY = cy - 45;
-        double tipLX = gripX + tipShift;
-        double tipY = topY - 80 + 8;
-        double dx = tipLX - gripX;
-        double dy = tipY - (topY + 45);
-        double c = Math.cos(tiltAng);
-        double s = Math.sin(tiltAng);
-        double tipLocalX = gripX + dx * c - dy * s;
-        double tipLocalY = (topY + 45) + dx * s + dy * c;
-        int gx = (int)(tipLocalX + gunShift - leanShiftX());
-        int gy = (int)(tipLocalY + slideKick * 8);
+        double tipX = cx;
+        double tipY = cy - 45 - 80 + 8;
+        int gx = (int)(tipX + gunShift - leanShiftX());
+        int gy = (int)(tipY + slideKick * 8);
         return new int[]{gx, gy};
     }
     public int weaponMuzzleScreenX() {
@@ -1243,6 +1213,6 @@ public abstract class GameCombat extends GameActors {
             particles.add(p);
         }
     }
-    protected GameCombat() {
+    public GameCombat() {
     }
 }

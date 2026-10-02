@@ -1,4 +1,4 @@
-package com.fpsgame;
+package com.fpsgame.render;
 
 import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
@@ -625,6 +625,6 @@ public abstract class GameHud extends GameGunRender {
         g.setColor(new Color(255, 255, 255, 160));
         g.drawString("M to close", x + 14, y + h - 12);
     }
-    protected GameHud() {
+    public GameHud() {
     }
 }

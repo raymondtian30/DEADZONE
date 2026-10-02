@@ -1,4 +1,4 @@
-package com.fpsgame;
+package com.fpsgame.render;
 
 import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
@@ -1185,6 +1185,6 @@ public abstract class GameActorRender extends GameScene {
             py = ny;
         }
     }
-    protected GameActorRender() {
+    public GameActorRender() {
     }
 }

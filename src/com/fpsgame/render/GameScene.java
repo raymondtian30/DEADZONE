@@ -1,5 +1,6 @@
-package com.fpsgame;
+package com.fpsgame.render;
 
+import com.fpsgame.systems.GameCombat;
 import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
 import com.fpsgame.effects.Particle;
@@ -453,6 +454,6 @@ public abstract class GameScene extends GameCombat {
             }
         }
     }
-    protected GameScene() {
+    public GameScene() {
     }
 }

@@ -1,4 +1,4 @@
-package com.fpsgame;
+package com.fpsgame.core;
 
 import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
@@ -776,6 +776,6 @@ public abstract class GameWorld extends GameFx {
                 zbuffer[index] <
                 distance - 25;
     }
-    protected GameWorld() {
+    public GameWorld() {
     }
 }

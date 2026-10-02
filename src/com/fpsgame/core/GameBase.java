@@ -1,4 +1,4 @@
-package com.fpsgame;
+package com.fpsgame.core;
 
 import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
@@ -55,67 +55,67 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
     // GAME SETTINGS
     // ============================================================
 
-    static final int WIDTH = 1200;
-    static final int HEIGHT = 800;
-    static final int FPS = 60;
+    public static final int WIDTH = 1200;
+    public static final int HEIGHT = 800;
+    public static final int FPS = 60;
 
     public static final int MAP_W = 3200;
     public static final int MAP_H = 2600;
 
     // Cast at 1.5-pixel intervals instead of every pixel to reduce
     // raycasting and textured wall work without changing screen resolution.
-    static final int NUM_RAYS = 800;
-    static final double FOV = Math.PI / 2.4;
+    public static final int NUM_RAYS = 800;
+    public static final double FOV = Math.PI / 2.4;
 
-    static final double MOUSE_SENS = 0.0065;
-    static final double MOUSE_Y_SENS = 0.0045;
-    static final double PITCH_MAX = 0.45;
+    public static final double MOUSE_SENS = 0.0065;
+    public static final double MOUSE_Y_SENS = 0.0045;
+    public static final double PITCH_MAX = 0.45;
     // Wall-height scale: world-units → pixels. Lower = shorter walls on
     // screen = less claustrophobic. Was 460 (walls looming over the
     // player); 360 opens the space up. MUST stay in sync everywhere
     // (walls, doors, enemies, projectiles) or sprites detach from walls.
-    static final double WALL_SCALE = 360.0;
+    public static final double WALL_SCALE = 360.0;
     // Maximum cone spread around the camera's vanishing point.  Kept very
     // tight so rounds visibly go where the crosshair points; movement /
     // ADS modify it from this small base.
-    static final double BULLET_SPREAD = Math.toRadians(0.55);
-    static final double BULLET_VERTICAL_SPREAD = Math.toRadians(0.55);
+    public static final double BULLET_SPREAD = Math.toRadians(0.55);
+    public static final double BULLET_VERTICAL_SPREAD = Math.toRadians(0.55);
     public static final double PLAYER_BULLET_SPEED = 3200;
     public static final double PLAYER_BULLET_LIFE = 1.5;
-    static final double SECONDARY_SPREAD = 0.0016;
+    public static final double SECONDARY_SPREAD = 0.0016;
 
     // Sideways camera shift (world units) when leaning with Q/E.
     // Moves the eye left/right so you can peek around corners,
     // instead of only rolling the view.
-    static final double LEAN_EYE_SHIFT = 150;
+    public static final double LEAN_EYE_SHIFT = 150;
 
     // Screen-space lean slide (pixels at full lean). Pure horizontal
     // translation like a real head move - no camera roll.
-    static final int LEAN_SCREEN_SHIFT = 130;
+    public static final int LEAN_SCREEN_SHIFT = 130;
 
     // Extra spread added while moving / sprinting / airborne-ish.
-    static final double MOVE_SPREAD_PENALTY = 0.0025;
+    public static final double MOVE_SPREAD_PENALTY = 0.0025;
 
     // Fire modes: 0 = AUTO, 1 = BURST (3-round), 2 = SEMI.
-    static final String[] FIRE_MODE_NAMES = {
+    public static final String[] FIRE_MODE_NAMES = {
             "AUTO",
             "BURST",
             "SEMI"
     };
 
     // Kickable doors (killhouse).
-    static final double KICK_RANGE = 200;
-    static final double KICK_DAMAGE = 35;
-    static final double KICK_STUN = 1.4;
+    public static final double KICK_RANGE = 200;
+    public static final double KICK_DAMAGE = 35;
+    public static final double KICK_STUN = 1.4;
 
     // Aim-down-sights (right mouse hold).
-    static final double ADS_FOV = Math.PI / 4.6;
-    static final double ADS_SENS_SCALE = 0.55;
+    public static final double ADS_FOV = Math.PI / 4.6;
+    public static final double ADS_SENS_SCALE = 0.55;
 
     // Precomputed shading ramps (floor: horizon -> bottom, ceiling:
     // top -> horizon) so the render loop allocates no Color objects.
-    static final int[] FLOOR_LUT = new int[64];
-    static final int[] CEIL_LUT = new int[64];
+    public static final int[] FLOOR_LUT = new int[64];
+    public static final int[] CEIL_LUT = new int[64];
 
     static {
         for (int i = 0; i < 64; i++) {
@@ -127,106 +127,106 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
         }
     }
 
-    static final Color SCOPE_BLACK =
+    public static final Color SCOPE_BLACK =
             new Color(8, 8, 10);
 
-    static final Color DOOR =
+    public static final Color DOOR =
             new Color(178, 132, 78);
 
-    static final Color DOOR_DARK =
+    public static final Color DOOR_DARK =
             new Color(120, 86, 50);
 
-    static final Color DOOR_LIGHT =
+    public static final Color DOOR_LIGHT =
             new Color(214, 170, 112);
 
     // Enemy gunfire ping on the minimap (seconds shown).
-    static final double PING_LIFE = 1.4;
+    public static final double PING_LIFE = 1.4;
 
-    static final int MOUSE_EVENT_MAX = 30;
-    static final int MOUSE_FRAME_MAX = 120;
+    public static final int MOUSE_EVENT_MAX = 30;
+    public static final int MOUSE_FRAME_MAX = 120;
 
     // ============================================================
     // COLORS
     // ============================================================
 
     // Muted wall colors so the screen is easier on the eyes.
-    static final Color WALL =
+    public static final Color WALL =
             new Color(125, 105, 82);
 
-    static final Color WALL_DARK =
+    public static final Color WALL_DARK =
             new Color(82, 70, 58);
 
-    static final Color WALL_LIGHT =
+    public static final Color WALL_LIGHT =
             new Color(155, 135, 108);
 
-    static final Color RED =
+    public static final Color RED =
             new Color(255, 55, 55);
 
-    static final Color DARK_RED =
+    public static final Color DARK_RED =
             new Color(150, 20, 20);
 
-    static final Color GREEN =
+    public static final Color GREEN =
             new Color(0, 235, 100);
 
-    static final Color YELLOW =
+    public static final Color YELLOW =
             new Color(255, 225, 70);
 
-    static final Color BLUE =
+    public static final Color BLUE =
             new Color(100, 149, 237);
 
-    static final Color CYAN =
+    public static final Color CYAN =
             new Color(0, 255, 255);
 
-    static final Color SKIN =
+    public static final Color SKIN =
             new Color(232, 190, 150);
 
-    static final Color SKIN_SHADOW =
+    public static final Color SKIN_SHADOW =
             new Color(180, 135, 100);
 
-    static final Color SHIRT =
+    public static final Color SHIRT =
             new Color(55, 90, 60);
 
-    static final Color SHIRT_DARK =
+    public static final Color SHIRT_DARK =
             new Color(35, 60, 40);
 
-    static final Color PANTS =
+    public static final Color PANTS =
             new Color(45, 50, 70);
 
-    static final Color BOOTS =
+    public static final Color BOOTS =
             new Color(30, 25, 22);
 
-    static final Color VEST =
+    public static final Color VEST =
             new Color(70, 75, 55);
 
-    static final Color HELMET =
+    public static final Color HELMET =
             new Color(65, 70, 55);
 
-    static final Color HELMET_DARK =
+    public static final Color HELMET_DARK =
             new Color(45, 48, 38);
 
-    static final Color GUNMETAL =
+    public static final Color GUNMETAL =
             new Color(35, 35, 40);
 
-    static final Color GUNMETAL_LIGHT =
+    public static final Color GUNMETAL_LIGHT =
             new Color(70, 70, 80);
 
-    static final Color WOOD =
+    public static final Color WOOD =
             new Color(140, 85, 45);
 
-    static final Color WOOD_DARK =
+    public static final Color WOOD_DARK =
             new Color(95, 55, 25);
 
-    static final Color TRACER_CORE =
+    public static final Color TRACER_CORE =
             new Color(255, 240, 180);
 
-    static final Color TRACER_GLOW =
+    public static final Color TRACER_GLOW =
             new Color(255, 170, 30);
 
     // ============================================================
     // RANDOM / SOUND
     // ============================================================
 
-    final Random rand = new Random();
+    protected final Random rand = new Random();
 
     /**
      * Generates a short layered 16-bit sound.
@@ -239,113 +239,113 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
     // GAME STATE
     // ============================================================
 
-    Player player;
-    AudioManager audioManager;
+    protected Player player;
+    protected AudioManager audioManager;
 
-    List<Rectangle> walls =
+    protected List<Rectangle> walls =
             new ArrayList<>();
 
-    List<Door> doors =
+    protected List<Door> doors =
             new ArrayList<>();
 
-    List<Enemy> enemies =
+    protected List<Enemy> enemies =
             new ArrayList<>();
 
-    List<Ping> pings =
+    protected List<Ping> pings =
             new ArrayList<>();
 
     // Small transient message under the crosshair ("FIRE: BURST",
     // "DOOR KICKED!", ...).
-    String hudMsg = "";
-    double hudMsgT = 0;
+    protected String hudMsg = "";
+    protected double hudMsgT = 0;
 
     // Set on a fresh trigger press (mouse click / SPACE keydown) and
     // consumed by the update loop. Drives SEMI and BURST fire modes.
-    boolean triggerEdge = false;
+    protected boolean triggerEdge = false;
 
-    List<Bullet> bullets =
+    protected List<Bullet> bullets =
             new ArrayList<>();
 
-    List<Bullet> enemyBullets =
+    protected List<Bullet> enemyBullets =
             new ArrayList<>();
 
-    List<Tracer> tracers =
+    protected List<Tracer> tracers =
             new ArrayList<>();
 
-    List<Particle> particles =
+    protected List<Particle> particles =
             new ArrayList<>();
 
-    List<Impact> impacts =
+    protected List<Impact> impacts =
             new ArrayList<>();
 
-    double[] zbuffer =
+    protected double[] zbuffer =
             new double[NUM_RAYS];
 
-    double lastShot = -10;
+    protected double lastShot = -10;
 
-    double muzzle = 0;
-    double muzzleX = 0;
-    double muzzleY = 0;
-    double recoil = 0;
-    double recoilPitch = 0;
-    double bob = 0;
-    double bobX = 0;
-    double bobY = 0;
-    double swayX = 0;
-    double swayY = 0;
-    double timeNow = 0;
-    double slideKick = 0;
-    double triggerPull = 0;
-    double shellT = 99;
-    double shellX = 0;
-    double shellY = 0;
-    double shellVX = 0;
-    double shellVY = 0;
+    protected double muzzle = 0;
+    protected double muzzleX = 0;
+    protected double muzzleY = 0;
+    protected double recoil = 0;
+    protected double recoilPitch = 0;
+    protected double bob = 0;
+    protected double bobX = 0;
+    protected double bobY = 0;
+    protected double swayX = 0;
+    protected double swayY = 0;
+    protected double timeNow = 0;
+    protected double slideKick = 0;
+    protected double triggerPull = 0;
+    protected double shellT = 99;
+    protected double shellX = 0;
+    protected double shellY = 0;
+    protected double shellVX = 0;
+    protected double shellVY = 0;
 
     // ADS state: 0 = hip, 1 = fully aimed. Eased in updateGame().
-    double ads01 = 0;
-    boolean aimingHeld = false;
-    boolean showBigMap = false;
+    protected double ads01 = 0;
+    protected boolean aimingHeld = false;
+    protected boolean showBigMap = false;
     // 3 toggles an over-the-shoulder camera. Gameplay still belongs to the
     // player position; only the rendering camera moves behind the operator.
-    boolean thirdPerson = false;
+    protected boolean thirdPerson = false;
 
-    Color crossCol = Color.WHITE;
+    protected Color crossCol = Color.WHITE;
 
-    double pendingLook = 0;
-    double pendingPitch = 0;
-    double filteredLook = 0;
-    double filteredPitch = 0;
+    protected double pendingLook = 0;
+    protected double pendingPitch = 0;
+    protected double filteredLook = 0;
+    protected double filteredPitch = 0;
 
-    boolean recentering = false;
-    boolean shootingHeld = false;
+    protected boolean recentering = false;
+    protected boolean shootingHeld = false;
 
-    Point lockCenter = null;
+    protected Point lockCenter = null;
 
-    int lastMX =
+    protected int lastMX =
             Integer.MIN_VALUE;
 
-    int lastMY =
+    protected int lastMY =
             Integer.MIN_VALUE;
 
-    double velX = 0;
-    double velY = 0;
+    protected double velX = 0;
+    protected double velY = 0;
 
-    boolean[] keys =
+    protected boolean[] keys =
             new boolean[512];
 
-    Robot robot = null;
+    protected Robot robot = null;
 
-    Timer timer;
-    JFrame frame;
+    protected Timer timer;
+    protected JFrame frame;
 
-    long startNanos =
+    protected long startNanos =
             System.nanoTime();
 
-    long lastNanos =
+    protected long lastNanos =
             System.nanoTime();
 
-    BufferedImage back =
+    protected BufferedImage back =
             new BufferedImage(
                     WIDTH,
                     HEIGHT,
@@ -357,22 +357,22 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
     // ============================================================
 
     // Offscreen world image (walls/floor/ceiling) with direct pixel access.
-    BufferedImage worldImg = null;
+    protected BufferedImage worldImg = null;
     protected int[] worldPx = null;
-    Graphics2D worldG = null;
-    BufferedImage wallTexture = null;
-    int[] wallTexturePx = null;
-    int wallTextureW = 0;
-    int wallTextureH = 0;
-    BufferedImage floorTexture = null;
-    int[] floorTexturePx = null;
-    int floorTextureW = 0;
-    int floorTextureH = 0;
+    protected Graphics2D worldG = null;
+    protected BufferedImage wallTexture = null;
+    protected int[] wallTexturePx = null;
+    protected int wallTextureW = 0;
+    protected int wallTextureH = 0;
+    protected BufferedImage floorTexture = null;
+    protected int[] floorTexturePx = null;
+    protected int floorTextureW = 0;
+    protected int floorTextureH = 0;
 
     // Reused per-column view directions for the textured ground/ceiling pass.
     // Keeping this procedural means a new map never exposes a repeated bitmap.
-    double[] viewDirX = new double[WIDTH];
-    double[] viewDirY = new double[WIDTH];
+    protected double[] viewDirX = new double[WIDTH];
+    protected double[] viewDirY = new double[WIDTH];
 
     // ============================================================
     // WALL SPATIAL GRID
@@ -381,10 +381,10 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
     // Walls never move, so they are bucketed into a uniform grid once.
     // Every point / ray-step / collision query then touches only the
     // 1-3 walls in its own cell instead of scanning the whole list.
-    static final int GRID_CELL = 64;
+    public static final int GRID_CELL = 64;
 
-    int gridW = 1;
-    int gridH = 1;
+    protected int gridW = 1;
+    protected int gridH = 1;
     protected int[][] wallGrid = new int[1][0];
     protected int[] wallX0 = new int[0];
     protected int[] wallY0 = new int[0];
@@ -413,7 +413,7 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
     // CONSTRUCTOR
     // ============================================================
 
-    protected void initGame(JFrame frame) {
+    public void initGame(JFrame frame) {
 
         this.frame = frame;
         audioManager = new AudioManager("assets");
@@ -562,19 +562,19 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
         int b = clamp((int)(c.getBlue() * brightness / 255.0));
         return (r << 16) | (g << 8) | b;
     }
-    static int mixRgb(int r, int g, int b, int tr, int tg, int tb, int a) {
+    protected static int mixRgb(int r, int g, int b, int tr, int tg, int tb, int a) {
         int rr = r + (tr - r) * a / 255;
         int gg = g + (tg - g) * a / 255;
         int bb = b + (tb - b) * a / 255;
         return (rr << 16) | (gg << 8) | bb;
     }
-    static int mixPacked(int c, int tr, int tg, int tb, int a) {
+    protected static int mixPacked(int c, int tr, int tg, int tb, int a) {
         return mixRgb((c >> 16) & 255, (c >> 8) & 255, c & 255,
                 tr, tg, tb, a);
     }
     // Stable, cheap material grain. This is deliberately deterministic: it
     // anchors scuffs and aggregate to the world instead of making them swim.
-    static int materialNoise(int x, int y) {
+    protected static int materialNoise(int x, int y) {
         int n = x * 0x1f1f1f1f + y * 0x5f356495;
         n ^= n >>> 16;
         n *= 0x45d9f3b;
@@ -639,7 +639,7 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
         return angle;
     }
     // k in 0..255 (255 = unchanged).
-    static int darken(int c, int k) {
+    protected static int darken(int c, int k) {
         int rb = (((c & 0xFF00FF) * k) >> 8) & 0xFF00FF;
         int gg = (((c & 0x00FF00) * k) >> 8) & 0x00FF00;
         return rb | gg;
