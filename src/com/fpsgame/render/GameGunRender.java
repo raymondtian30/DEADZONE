@@ -1,53 +1,12 @@
 package com.fpsgame.render;
 
-import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
-import com.fpsgame.effects.Particle;
-import com.fpsgame.effects.Ping;
 import com.fpsgame.effects.Tracer;
 import com.fpsgame.entities.Bullet;
-import com.fpsgame.entities.Enemy;
-import com.fpsgame.entities.Player;
-import com.fpsgame.world.Door;
-import com.fpsgame.world.MapGenerator;
-import com.fpsgame.world.RayHit;
 import java.awt.BasicStroke;
 import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.GradientPaint;
-import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.MouseInfo;
-import java.awt.Point;
-import java.awt.Rectangle;
-import java.awt.RenderingHints;
-import java.awt.Robot;
-import java.awt.Toolkit;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
-import java.awt.event.KeyEvent;
-import java.awt.event.KeyListener;
-import java.awt.event.MouseEvent;
-import java.awt.event.MouseListener;
-import java.awt.event.MouseMotionListener;
 import java.awt.geom.AffineTransform;
-import java.awt.image.BufferedImage;
-import java.io.File;
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Random;
-import javax.imageio.ImageIO;
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.Clip;
-import javax.sound.sampled.DataLine;
-import javax.sound.sampled.SourceDataLine;
-import javax.swing.JFrame;
-import javax.swing.JPanel;
-import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 
 public abstract class GameGunRender extends GameActorRender {
 
@@ -247,195 +206,119 @@ public abstract class GameGunRender extends GameActorRender {
     // PLAYER GUN
     // ============================================================
 
-    public void drawGun(
-            Graphics2D g
-    ) {
-
-        if (player.weapon == 1) {
-            drawSecondaryGun(g);
-            return;
+    // ============================================================
+    // PLAYER GUN - CSGO style
+    // ============================================================
+    public double[] gunRearPivot() {
+        double amp = (1 - ads01 * 0.85);
+        double sx = (bobX + swayX) * amp;
+        double sy = (bobY + swayY) * amp;
+        double rx = WIDTH - 150 + sx;
+        double ry = HEIGHT - 30 + sy + recoil * 1.4 + reloadDip() * 120 + player.crouchAmount * 35;
+        if (ads01 > 0) { rx += (WIDTH / 2.0 - rx) * ads01 * 0.55; ry += (HEIGHT / 2.0 + 60 - ry) * ads01 * 0.55; }
+        return new double[]{rx, ry};
+    }
+    public double[] gunMuzzleTip() {
+        double[] r = gunRearPivot();
+        double dx = WIDTH / 2.0 - r[0];
+        double dy = HEIGHT / 2.0 - r[1];
+        double L = Math.max(1.0, Math.hypot(dx, dy));
+        dx /= L; dy /= L;
+        double reach = 300 - ads01 * 90 + slideKick * 10;
+        double mx = r[0] + dx * reach;
+        double my = r[1] + dy * reach;
+        if (dx > 0 && mx > WIDTH / 2.0 - 24) mx = WIDTH / 2.0 - 24;
+        if (dy < 0 && my < HEIGHT / 2.0 + 18) my = HEIGHT / 2.0 + 18;
+        return new double[]{mx, my, dx, dy};
+    }
+    public void gunQuad(Graphics2D g, double px, double py, double dx, double dy, double nx, double ny, double s0, double w0, double s1, double w1, Color c) {
+        g.setColor(c);
+        g.fillPolygon(new int[]{(int)(px+dx*s0+nx*w0),(int)(px+dx*s0-nx*w0),(int)(px+dx*s1-nx*w1),(int)(px+dx*s1+nx*w1)},
+                new int[]{(int)(py+dy*s0+ny*w0),(int)(py+dy*s0-ny*w0),(int)(py+dy*s1-ny*w1),(int)(py+dy*s1+ny*w1)}, 4);
+    }
+    public void drawGun(Graphics2D g) {
+        if (player.weapon == 1) { drawSecondaryGun(g); return; }
+        double[] rear = gunRearPivot();
+        double[] tip = gunMuzzleTip();
+        double px = rear[0], py = rear[1], dx = tip[2], dy = tip[3], nx = -dy, ny = dx;
+        AffineTransform old = g.getTransform();
+        double wob = reloadDip() * Math.sin(player.reloadT * 10) * 6.0;
+        g.translate(wob * nx, Math.abs(wob) * 0.5);
+        double slide = slideKick * 10;
+        gunQuad(g, px, py, dx, dy, nx, ny, -118, 34, -52, 30, new Color(20,23,26));
+        gunQuad(g, px, py, dx, dy, nx, ny, -110, 24, -58, 21, new Color(52,57,62));
+        gunQuad(g, px, py, dx, dy, nx, ny, -128, 36, -112, 36, new Color(12,13,15));
+        gunQuad(g, px, py, dx, dy, nx, ny, -58, 30, 62, 22, new Color(33,34,39));
+        g.setColor(new Color(74,75,84));
+        g.drawLine((int)(px+dx*-58+nx*-30), (int)(py+dy*-58+ny*-30), (int)(px+dx*62+nx*-30), (int)(py+dy*62+ny*-30));
+        g.setColor(new Color(92,95,98));
+        for (int s = -48; s < 52; s += 10) {
+            g.drawLine((int)(px+dx*s+nx*-30), (int)(py+dy*s+ny*-30), (int)(px+dx*(s+5)+nx*-30), (int)(py+dy*(s+5)+ny*-30));
         }
-
-        // Forward-facing viewmodel: centered low, straight bore line.
-        // Rigid CSGO-style rifle: stock/receiver/barrel all level.
-        double swayAmp = (1 - ads01 * 0.85);
-        double gunSwayX = (bobX + swayX) * swayAmp;
-        double gunSwayY = (bobY + swayY) * swayAmp;
-
-        double kick =
-                recoil * 1.4;
-
-        double reload = reloadDip();
-
-        double dip = reload * 120 + player.crouchAmount * 35;
-
-        // Low-right; ADS eases toward screen center.
-        double cxBase = WIDTH - 185 + gunSwayX;
-        double cyBase = HEIGHT - 35 + gunSwayY + kick + dip;
-        if (ads01 > 0) {
-            cxBase += (WIDTH / 2.0 - cxBase) * ads01 * 0.55;
-            cyBase += (HEIGHT / 2.0 + 60 - cyBase) * ads01 * 0.55;
-        }
-        int bx = (int) cxBase;
-
-        int by = (int) cyBase;
-
-        AffineTransform old =
-                g.getTransform();
-
-        double reloadTurn =
-                reload * Math.sin(player.reloadT * 10) * 2.0;
-
-        // CSGO aim: gun stays rigid/level; only the whole body slides so
-        // the bore line tracks the crosshair height. Reload adds a small
-        // dip/turn, recoil adds a tiny pitch — never a sideways bend.
-        double tipShift = 0;
-        double recoilPitch = -recoil * 0.4;
-        g.rotate(
-                Math.toRadians(reloadTurn + recoilPitch),
-                bx,
-                by
-        );
-        int slide = (int)(slideKick * 8);
-
-        // ---- CSGO side profile: one straight horizontal gun ----
-        // Bore line is level; everything is drawn relative to it.
-        int boreY = by - 120 + slide / 2;
-
-        // Grip angled down-back + trigger, all below the bore line.
-        g.setColor(new Color(25, 26, 30));
-        g.fillPolygon(
-                new int[]{bx - 52, bx - 22, bx - 34, bx - 64},
-                new int[]{boreY + 22, boreY + 22, boreY + 92, boreY + 92},
-                4
-        );
-        // Trigger blade + rear hand on grip.
-        g.setColor(new Color(10, 11, 13));
-        g.fillRect(bx - 6 + (int)(triggerPull * 4), boreY + 26, 6, 18);
-        g.setColor(new Color(205, 165, 125));
-        g.fillOval(bx - 66, boreY + 34, 52, 40);
-
-        // Stock: straight rear extension, level with bore.
-        g.setColor(new Color(20, 23, 26));
-        g.fillRect(bx - 130, boreY - 14, 72, 48);
-        g.setColor(new Color(51, 56, 61));
-        g.fillRect(bx - 122, boreY - 8, 60, 36);
-        g.setColor(new Color(12, 13, 15));
-        g.fillRect(bx - 140, boreY - 16, 12, 54);
-
-        // RECEIVER: straight horizontal box on the bore line.
-        int recvBackX = bx - 60;
-        int recvFrontX = bx + 40;
-        int recvTop = boreY - 22;
-        int recvBot = boreY + 22;
-        g.setColor(new Color(32, 33, 38));
-        g.fillRect(recvBackX, recvTop, recvFrontX - recvBackX, 44);
-        g.setColor(new Color(72, 73, 82));
-        g.fillRect(recvBackX, recvTop, recvFrontX - recvBackX, 5);
-
-        // Rail + rear sight + red-dot, all level on top.
-        g.setColor(new Color(90, 93, 96));
-        for (int rx = recvBackX + 10; rx < recvBackX + 90; rx += 8) {
-            g.fillRect(rx, recvTop - 8, 4, 8);
-        }
-        g.setColor(new Color(18, 19, 22));
-        g.fillRect(bx - 40, recvTop - 26, 6, 18);
-        g.fillRect(bx - 16, recvTop - 26, 6, 18);
-        g.setColor(new Color(160, 255, 160));
-        g.fillOval(bx - 28, recvTop - 22, 5, 5);
-        g.setColor(new Color(12, 14, 16));
-        g.fillRoundRect(bx - 30, recvTop - 48, 44, 24, 6, 6);
-        g.setColor(new Color(8, 10, 12));
-        g.fillRoundRect(bx + 9, recvTop + 25, 8, 26, 3, 3);
-        g.setColor(new Color(150, 154, 155));
-        g.fillOval(bx - 19, recvTop + 32, 7, 7);
-
-        // MAG: straight box under receiver, fill shows rounds left.
-        int magY = recvBot + 4;
-        g.setColor(new Color(20, 21, 24));
-        g.fillPolygon(
-                new int[]{bx - 16, bx + 16, bx + 12, bx - 12},
-                new int[]{magY, magY, magY + 70, magY + 70},
-                4
-        );
-
-        int magFill =
-                (int)(
-                        62 *
-                        player.mag /
-                        (double)Math.max(
-                                1,
-                                player.magSize
-                        )
-                );
-
-        g.setColor(new Color(48, 52, 57));
-        g.fillRect(bx - 29, magY + 66 - magFill, 28, magFill);
-        g.setColor(new Color(15, 17, 19));
-        for (int slot = 0; slot < 5; slot++) {
-            int sy = magY + 12 + slot * 10;
-            g.fillRect(bx - 26, sy, 22, 3);
-        }
-
-        // Handguard: level box, same height as receiver.
-        int guardFrontX = bx + 130;
-        g.setColor(new Color(25, 26, 30));
-        g.fillRect(recvFrontX, recvTop + 2, guardFrontX - recvFrontX, 40);
-        g.setColor(new Color(70, 71, 78));
-        g.fillRect(recvFrontX, recvTop + 2, guardFrontX - recvFrontX, 4);
-        g.setColor(new Color(10, 11, 13));
-        for (int vx = recvFrontX + 10; vx < guardFrontX - 8; vx += 14) {
-            g.fillRoundRect(vx, recvTop + 14, 8, 16, 3, 3);
-        }
-
-        // Front hand under handguard + barrel on the bore axis.
-        g.setColor(new Color(205, 165, 125));
-        g.fillOval(bx + 52, recvBot - 6, 54, 36);
-        int barrelTop = boreY - 7;
-        g.setColor(new Color(25, 26, 30));
-        g.fillRect(guardFrontX, barrelTop, 12, 14);
-        g.setColor(new Color(70, 71, 78));
-        g.fillRect(guardFrontX, barrelTop, 12, 3);
-        if (muzzle > 0.02) {
-            g.setColor(new Color(255, 120, 30, (int)(45 * muzzle / 0.045)));
-            g.fillRect(guardFrontX - 4, barrelTop - 26, 12, 26);
-        }
-
-        // Front sight + muzzle on the bore axis (no skew).
-        g.setColor(new Color(12, 13, 16));
-        g.fillRect(guardFrontX - 6, barrelTop - 26, 12, 22);
-        g.setColor(new Color(190, 255, 190));
-        g.fillRect(guardFrontX - 2, barrelTop - 26, 4, 12);
-        int muzzleBackX = bx + 130;
-        int muzzleFrontX = bx + 165;
-        int muzzleTop = boreY - 11;
-        g.setColor(new Color(12, 13, 16));
-        g.fillRect(muzzleBackX, muzzleTop, muzzleFrontX - muzzleBackX, 22);
-        g.setColor(new Color(70, 71, 78));
-        g.fillRect(muzzleBackX, muzzleTop, muzzleFrontX - muzzleBackX, 4);
-        g.setColor(Color.BLACK);
-        g.fillRect(muzzleBackX + 6, muzzleTop + 6, 8, 10);
-        g.fillRect(muzzleBackX + 18, muzzleTop + 6, 8, 10);
-        int muzzleX = muzzleFrontX - 4;
-        int muzzleY2 = boreY - 5;
-        g.fillOval(muzzleX, muzzleY2, 10, 10);
-
-        // MUZZLE FLASH: starburst on the bore axis.
+        g.setColor(new Color(16,17,20)); g.fillOval((int)(px+dx*-30+nx*-30)-5, (int)(py+dy*-30+ny*-30)-12, 10, 12);
+        g.setColor(new Color(170,255,170)); g.fillOval((int)(px+dx*-30+nx*-30)-2, (int)(py+dy*-30+ny*-30)-8, 4, 4);
+        g.setColor(new Color(12,14,16)); g.fillOval((int)(px+dx*-2+nx*-34)-13, (int)(py+dy*-2+ny*-34)-11, 26, 18);
+        g.setColor(new Color(255,60,60)); g.fillOval((int)(px+dx*-2+nx*-34)-2, (int)(py+dy*-2+ny*-34)-4, 4, 4);
+        double gripBx = px + dx * -40, gripBy = py + dy * -40;
+        g.setColor(new Color(26,27,31));
+        g.fillPolygon(new int[]{(int)(gripBx+nx*18),(int)(gripBx-nx*6),(int)(gripBx+dx*26-nx*16),(int)(gripBx+dx*26+nx*8)},
+                new int[]{(int)(gripBy+ny*18),(int)(gripBy-ny*6),(int)(gripBy+dy*26-ny*16),(int)(gripBy+dy*26+ny*8)}, 4);
+        g.setColor(new Color(205,165,125)); g.fillOval((int)gripBx-20, (int)gripBy+2, 42, 32);
+        double magBx = px + dx * 8 + nx * 24, magBy = py + dy * 8 + ny * 24;
+        double magDx = dx * 0.35 + nx * 0.94, magDy = dy * 0.35 + ny * 0.94;
+        gunQuad(g, magBx, magBy, magDx, magDy, -magDy, magDx, 0, 15, 62, 12, new Color(21,22,25));
+        int magFill = (int)(54 * player.mag / (double)Math.max(1, player.magSize));
+        gunQuad(g, magBx, magBy, magDx, magDy, -magDy, magDx, 62 - magFill, 9, 58, 9, new Color(52,56,61));
+        gunQuad(g, px, py, dx, dy, nx, ny, 62, 22, 168, 15, new Color(26,27,31));
+        g.setColor(new Color(70,71,78));
+        g.drawLine((int)(px+dx*62+nx*-22), (int)(py+dy*62+ny*-22), (int)(px+dx*168+nx*-22), (int)(py+dy*168+ny*-22));
+        g.setColor(new Color(10,11,13));
+        for (int s = 76; s < 160; s += 14) g.fillOval((int)(px+dx*s)-4, (int)(py+dy*s)-2, 8, 10);
+        g.setColor(new Color(205,165,125));
+        g.fillOval((int)(px+dx*104+nx*20)-22, (int)(py+dy*104+ny*20)-14, 46, 30);
+        gunQuad(g, px, py, dx, dy, nx, ny, 168, 8, 196 - slide, 7, new Color(24,25,29));
+        g.setColor(new Color(12,13,16)); g.fillOval((int)(px+dx*176+nx*-8)-5, (int)(py+dy*176+ny*-8)-13, 10, 14);
+        g.setColor(new Color(190,255,190)); g.fillOval((int)(px+dx*176+nx*-8)-2, (int)(py+dy*176+ny*-8)-11, 4, 8);
+        gunQuad(g, px, py, dx, dy, nx, ny, 196 - slide, 11, 226 - slide, 9, new Color(13,14,17));
+        g.setColor(Color.BLACK); g.fillOval((int)(px+dx*(196-slide))-5, (int)(py+dy*(196-slide))-5, 10, 10);
+        double tipX = px + dx * (226 - slide), tipY = py + dy * (226 - slide);
+        // bore axis converges on the crosshair by construction (tip lies on rear->crosshair line).
         if (muzzle > 0) {
-            int mx = muzzleFrontX + 4 + (int)(muzzleY * 8);
-            int my = boreY;
-            int r = 26;
-            g.setColor(new Color(255, 170, 40, 150));
-            g.fillOval(mx - r / 2, my - r / 2, r, r);
-            g.setColor(new Color(255, 240, 190));
-            g.fillOval(mx - 5, my - 5, 10, 10);
+            g.setColor(new Color(255,170,40,150)); g.fillOval((int)tipX-15, (int)tipY-15, 30, 30);
+            g.setColor(new Color(255,240,190)); g.fillOval((int)tipX-6, (int)tipY-6, 12, 12);
         }
-
-        drawShell(g);
-        drawGunVignette(g);
-
+        drawShell(g); drawGunVignette(g);
         g.setTransform(old);
     }
+    public void drawSecondaryGun(Graphics2D g) {
+        double amp = (1 - ads01 * 0.85);
+        double sx = (bobX * 0.7 + swayX) * amp, sy = (bobY * 0.7 + swayY) * amp;
+        double rx = WIDTH - 170 + sx, ry = HEIGHT - 120 + sy + recoil * 1.2 + reloadDip() * 90 + player.crouchAmount * 25;
+        if (ads01 > 0) { rx += (WIDTH / 2.0 - rx) * ads01 * 0.55; ry += (HEIGHT / 2.0 + 60 - ry) * ads01 * 0.55; }
+        double dx = WIDTH / 2.0 - rx, dy = HEIGHT / 2.0 - ry;
+        double L = Math.max(1.0, Math.hypot(dx, dy));
+        dx /= L; dy /= L;
+        double nx = -dy, ny = dx;
+        AffineTransform old = g.getTransform();
+        gunQuad(g, rx, ry, dx, dy, nx, ny, -30, 22, 60 + slideKick * 8, 17, new Color(30,31,36));
+        g.setColor(new Color(82,84,92));
+        g.drawLine((int)(rx+dx*-30+nx*-22), (int)(ry+dy*-30+ny*-22), (int)(rx+dx*60+nx*-22), (int)(ry+dy*60+ny*-22));
+        g.setColor(new Color(205,165,125)); g.fillOval((int)rx-22, (int)ry-12, 46, 30);
+        double mx = rx + dx * (190 + slideKick * 8), my = ry + dy * (190 + slideKick * 8);
+        g.setColor(Color.BLACK); g.fillOval((int)mx-4, (int)my-4, 8, 8);
+        g.setColor(new Color(180,255,170)); g.fillOval((int)(rx+dx*60+nx*-14)-3, (int)(ry+dy*60+ny*-14)-3, 6, 6);
+        if (muzzle > 0) {
+            g.setColor(new Color(255,190,80,150)); g.fillOval((int)mx-9, (int)my-9, 18, 18);
+            g.setColor(TRACER_CORE); g.fillOval((int)mx-3, (int)my-3, 6, 6);
+        }
+        if (shellT < 0.8) {
+            double f = 1.0 - shellT / 0.8;
+            g.setColor(new Color(220,170,60, (int)(255 * f)));
+            g.fillOval((int)shellX, (int)shellY, 7, 7);
+        }
+        g.setTransform(old);
+    }
+
     public void drawShell(Graphics2D g) {
         if (shellT > 0.8) {
             return;
@@ -452,66 +335,6 @@ public abstract class GameGunRender extends GameActorRender {
         // Soft shadow under the gun grounds it on screen.
         g.setColor(new Color(0, 0, 0, 50));
         g.fillOval(WIDTH - 560, HEIGHT - 60, 420, 40);
-    }
-    public void drawSecondaryGun(Graphics2D g) {
-        double swayAmp = (1 - ads01 * 0.85);
-        double swayX = (bobX * 0.7 + this.swayX) * swayAmp;
-        double swayY = (bobY * 0.7 + this.swayY) * swayAmp;
-        double kick = recoil * 1.2;
-        double dip = reloadDip() * 90 + player.crouchAmount * 25;
-
-        // Low-right forward pistol; ADS eases toward screen center.
-        double cxBase = WIDTH - 185 + swayX;
-        double cyBase = HEIGHT - 150 + swayY + kick + dip;
-        if (ads01 > 0) {
-            cxBase += (WIDTH / 2.0 - cxBase) * ads01 * 0.55;
-            cyBase += (HEIGHT / 2.0 + 60 - cyBase) * ads01 * 0.55;
-        }
-        int gripX = (int) cxBase;
-        int topY = (int) cyBase - 45;
-
-        AffineTransform old = g.getTransform();
-        // CSGO pistol: rigid, level slide. No roll, no tip skew.
-        g.rotate(0, gripX, topY + 45);
-        int slideBack = (int) (slideKick * 8);
-        int trigPull = (int) (triggerPull * 4);
-
-        // Grip + hand centered.
-        g.setColor(new Color(35, 36, 42));
-        g.fillPolygon(
-                new int[]{gripX - 18, gripX + 18, gripX + 12, gripX - 24},
-                new int[]{topY + 30, topY + 30, topY + 120, topY + 110},
-                4
-        );
-        g.setColor(new Color(205, 165, 125));
-        g.fillOval(gripX - 24, topY + 12, 50, 34);
-
-        // Straight level slide (no skew): rear wide, front same height.
-        g.setColor(new Color(30, 31, 36));
-        g.fillRect(gripX - 26, topY + 30 + slideBack, 52, 110);
-        g.setColor(new Color(82, 84, 92));
-        g.fillRect(gripX - 26, topY + 30 + slideBack, 52, 5);
-        g.setColor(new Color(180, 255, 170));
-        g.fillRect(gripX - 3, topY - 86, 6, 6);
-
-        g.setColor(Color.BLACK);
-        g.fillOval(gripX - 5, topY - 84, 10, 8);
-        if (muzzle > 0) {
-            double flick = 0.85 + (gripX % 7) * 0.02;
-            int fx = gripX - 4 + slideBack / 2;
-            g.setColor(new Color(255, 190, 80, 140));
-            g.fillOval(fx, topY - 92, (int) (8 * flick), (int) (8 * flick));
-            g.setColor(TRACER_CORE);
-            g.fillOval(fx + 2, topY - 90, 4, 4);
-        }
-
-        if (shellT < 0.8) {
-            double f = 1.0 - shellT / 0.8;
-            g.setColor(new Color(220, 170, 60, (int)(255 * f)));
-            g.fillOval((int)shellX, (int)shellY, 7, 7);
-        }
-
-        g.setTransform(old);
     }
     public GameGunRender() {
     }

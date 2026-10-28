@@ -1,5 +1,6 @@
 {
   "engine": "generic",
+  "build": { "cmd": "./build.sh" },
   "launch": {
     "cmd": "java",
     "args": ["-cp", "out", "com.fpsgame.FPSGame"]

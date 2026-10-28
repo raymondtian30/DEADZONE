@@ -1,8 +1,12 @@
 #!/bin/bash
-# Run script for FPS Game.
+# Run script for FPS Game (libGDX).
 set -e
 cd "$(dirname "$0")"
-if [ ! -f "out/com/fpsgame/FPSGame.class" ]; then
+CP="out:natives"
+for jar in lib/*.jar; do
+    CP="$CP:$jar"
+done
+if [ ! -f "out/com/fpsgame/GdxGame.class" ]; then
   ./build.sh
 fi
-java -cp out com.fpsgame.FPSGame
+java -XstartOnFirstThread --enable-native-access=ALL-UNNAMED -Djava.library.path="natives" -cp "$CP" com.fpsgame.GdxGame

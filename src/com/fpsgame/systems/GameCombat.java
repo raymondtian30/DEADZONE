@@ -1,6 +1,5 @@
 package com.fpsgame.systems;
 
-import com.fpsgame.effects.AudioManager;
 import com.fpsgame.effects.Impact;
 import com.fpsgame.effects.Particle;
 import com.fpsgame.effects.Ping;
@@ -9,45 +8,10 @@ import com.fpsgame.entities.Bullet;
 import com.fpsgame.entities.Enemy;
 import com.fpsgame.entities.Player;
 import com.fpsgame.world.Door;
-import com.fpsgame.world.MapGenerator;
 import com.fpsgame.world.RayHit;
-import java.awt.BasicStroke;
 import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.GradientPaint;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.MouseInfo;
-import java.awt.Point;
-import java.awt.Rectangle;
-import java.awt.RenderingHints;
-import java.awt.Robot;
-import java.awt.Toolkit;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
-import java.awt.event.KeyListener;
-import java.awt.event.MouseEvent;
-import java.awt.event.MouseListener;
-import java.awt.event.MouseMotionListener;
-import java.awt.geom.AffineTransform;
-import java.awt.image.BufferedImage;
-import java.io.File;
-import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.List;
-import java.util.Random;
-import javax.imageio.ImageIO;
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.Clip;
-import javax.sound.sampled.DataLine;
-import javax.sound.sampled.SourceDataLine;
-import javax.swing.JFrame;
-import javax.swing.JPanel;
-import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 
 public abstract class GameCombat extends GameActors {
 
@@ -466,54 +430,65 @@ public abstract class GameCombat extends GameActors {
     }
     // Screen position of the barrel tip. Rigid CSGO gun: muzzle sits
     // straight ahead on the bore line (boreY in drawGun).
+    // 3D convergence: angle (degrees) the viewmodel must rotate so the
+    // bore line meets the crosshair at the ACTUAL aim distance. The gun
+    // is held below-right of the eye, so the bore has to climb/in-turn to
+    // cross the view ray. That parallax angle is atan(offset / distance):
+    // steep when you aim at a wall right in front of you, almost level
+    // aiming at the far end of the map - the realism cue real guns have.
+    public double gunConvergenceDeg() {
+        double[] aim = crosshairWorldHit();
+        double dist = Math.hypot(aim[0] - eyeX(), aim[1] - eyeY());
+        // Clamp very close hits so the angle stays sane point-blank.
+        dist = Math.max(90, dist);
+
+        // Perpendicular offset of the muzzle from the view ray, in world
+        // units. Horizontal: barrelWorldX/Y hold the rifle 14u (pistol
+        // 10u) right of the eye. Vertical: the low-ready hold sits ~0.20
+        // of a wall height below the eye line.
+        double gunSide = (player.weapon == 0 ? 14 : 10) * (1 - ads01 * 0.8);
+        double muzzleDrop = 0.20 * WALL_SCALE * (1 - ads01 * 0.8);
+        double perpOff = Math.hypot(gunSide, muzzleDrop);
+
+        double deg = Math.toDegrees(Math.atan2(perpOff, dist));
+        // ADS brings the gun up to the eye: convergence collapses.
+        return deg * (1 - ads01);
+    }
+
+    // Rotate a screen point about a pivot by deg degrees (Java2D y-down,
+    // so negative deg = counterclockwise = muzzle rises). Used to keep
+    // the tracer tail glued to the rotated muzzle tip.
+    public static double[] rotPoint(
+            double px,
+            double py,
+            double cx,
+            double cy,
+            double deg
+    ) {
+        double r = Math.toRadians(deg);
+        double cos = Math.cos(r);
+        double sin = Math.sin(r);
+        double dx = px - cx;
+        double dy = py - cy;
+        return new double[]{cx + dx * cos - dy * sin, cy + dx * sin + dy * cos};
+    }
+
     public int[] barrelToScreen() {
-        // Forward viewmodel: tip sits low-right in hip fire and moves toward
-        // the center while aiming.
-        if (player.weapon == 0) {
-            double swayAmp = (1 - ads01 * 0.85);
-            double gunSwayX = (bobX + swayX) * swayAmp;
-            double gunSwayY = (bobY + swayY) * swayAmp;
-            double kick = recoil * 1.4;
-            double reload = reloadDip();
-            double dip = reload * 120 + player.crouchAmount * 35;
-            double cx = WIDTH - 185 + gunSwayX;
-            double cy = HEIGHT - 35 + gunSwayY + kick + dip;
-            if (ads01 > 0) {
-                cx += (WIDTH / 2.0 - cx) * ads01 * 0.55;
-                cy += (HEIGHT / 2.0 + 60 - cy) * ads01 * 0.55;
-            }
-            // Rigid CSGO gun: muzzle is straight ahead on the bore line.
-            // boreY matches drawGun(): by - 120 + slide/2.
-            double tipY = cy - 120 + slideKick * 8 / 2;
-            double tipX = cx + 165;
-            double gunShift = leanShiftX() * 0.35;
-            int gx = (int)(tipX + gunShift - leanShiftX());
-            int gy = (int)(tipY);
-            return new int[]{gx, gy};
-        }
-        if (ads01 > 0.5) {
-            int gx = WIDTH / 2 - leanShiftX();
-            int gy = HEIGHT / 2;
-            return new int[]{gx, gy};
-        }
-        double swayAmp = (1 - ads01 * 0.85);
-        double sx = (bobX * 0.7 + this.swayX) * swayAmp;
-        double sy = (bobY * 0.7 + this.swayY) * swayAmp;
-        double kick = recoil * 1.2;
-        double dip = reloadDip() * 90 + player.crouchAmount * 25;
-        double cx = WIDTH / 2.0 + 40 + sx;
-        double cy = HEIGHT - 150 + sy + kick + dip;
-        if (ads01 > 0) {
-            cx += (WIDTH / 2.0 - cx) * ads01 * 0.55;
-            cy += (HEIGHT / 2.0 + 60 - cy) * ads01 * 0.55;
-        }
-        // CSGO pistol: rigid level slide, muzzle straight ahead.
+        double amp = (1 - ads01 * 0.85);
+        double sx = (bobX + swayX) * amp;
+        double sy = (bobY + swayY) * amp;
+        double rx = WIDTH - 150 + sx;
+        double ry = HEIGHT - 30 + sy + recoil * 1.4 + reloadDip() * 120 + player.crouchAmount * 35;
+        if (player.weapon == 1) { rx = WIDTH - 170 + (bobX * 0.7 + swayX) * amp; ry = HEIGHT - 120 + (bobY * 0.7 + swayY) * amp + recoil * 1.2 + reloadDip() * 90 + player.crouchAmount * 25; }
+        if (ads01 > 0) { rx += (WIDTH / 2.0 - rx) * ads01 * 0.55; ry += (HEIGHT / 2.0 + 60 - ry) * ads01 * 0.55; }
+        double dx = WIDTH / 2.0 - rx, dy = HEIGHT / 2.0 - ry;
+        double L = Math.max(1.0, Math.hypot(dx, dy));
+        dx /= L; dy /= L;
+        double reach = (player.weapon == 1 ? 190 : 300 - ads01 * 90) + slideKick * 10;
+        double mx = rx + dx * (reach - 74);
+        double my = ry + dy * (reach - 74);
         double gunShift = leanShiftX() * 0.35;
-        double tipX = cx;
-        double tipY = cy - 45 - 80 + 8;
-        int gx = (int)(tipX + gunShift - leanShiftX());
-        int gy = (int)(tipY + slideKick * 8);
-        return new int[]{gx, gy};
+        return new int[]{(int)(mx + gunShift - leanShiftX()), (int)my};
     }
     public int weaponMuzzleScreenX() {
         // Forward viewmodels sit near center-bottom.

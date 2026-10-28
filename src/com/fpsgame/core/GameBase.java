@@ -13,25 +13,13 @@ import com.fpsgame.world.MapGenerator;
 import com.fpsgame.world.RayHit;
 import java.awt.BasicStroke;
 import java.awt.Color;
-import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.MouseInfo;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
-import java.awt.Robot;
-import java.awt.Toolkit;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
-import java.awt.event.KeyEvent;
-import java.awt.event.KeyListener;
-import java.awt.event.MouseEvent;
-import java.awt.event.MouseListener;
-import java.awt.event.MouseMotionListener;
-import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.ArrayList;
@@ -39,17 +27,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import javax.imageio.ImageIO;
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.Clip;
-import javax.sound.sampled.DataLine;
-import javax.sound.sampled.SourceDataLine;
-import javax.swing.JFrame;
-import javax.swing.JPanel;
-import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 
-public abstract class GameBase extends JPanel implements ActionListener, KeyListener, MouseListener, MouseMotionListener {
+public abstract class GameBase {
 
     // ============================================================
     // GAME SETTINGS
@@ -334,11 +313,6 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
     protected boolean[] keys =
             new boolean[512];
 
-    protected Robot robot = null;
-
-    protected Timer timer;
-    protected JFrame frame;
-
     protected long startNanos =
             System.nanoTime();
 
@@ -405,63 +379,18 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
     protected int[] vigLeft = null;
     protected int[] vigRight = null;
 
-    public GameBase(JFrame frame) {
-        initGame(frame);
+    public GameBase() {
+        init();
     }
 
     // ============================================================
     // CONSTRUCTOR
     // ============================================================
 
-    public void initGame(JFrame frame) {
+    public void init() {
 
-        this.frame = frame;
         audioManager = new AudioManager("assets");
         loadVisualAssets();
-
-        setPreferredSize(
-                new Dimension(
-                        WIDTH,
-                        HEIGHT
-                )
-        );
-
-        setFocusable(true);
-        // We already render into our own back buffer; Swing's second
-        // buffer just costs an extra full-screen copy every frame.
-        setDoubleBuffered(false);
-        setOpaque(true);
-
-        addKeyListener(this);
-        addMouseListener(this);
-        addMouseMotionListener(this);
-
-        try {
-
-            BufferedImage blank =
-                    new BufferedImage(
-                            1,
-                            1,
-                            BufferedImage.TYPE_INT_ARGB
-                    );
-
-            setCursor(
-                    getToolkit()
-                            .createCustomCursor(
-                                    blank,
-                                    new Point(0, 0),
-                                    "hidden"
-                            )
-            );
-
-        } catch (Exception ignored) {
-        }
-
-        try {
-            robot = new Robot();
-        } catch (Exception ignored) {
-            robot = null;
-        }
 
         MapGenerator.generate(walls, doors, rand);
         buildWallGrid();
@@ -536,15 +465,6 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
 
         spawnEnemies(14);
 
-        timer =
-                new Timer(
-                        1000 / FPS,
-                        this
-                );
-
-        timer.start();
-    }
-    protected GameBase() {
     }
     public double nowSec() {
 
@@ -660,12 +580,10 @@ public abstract class GameBase extends JPanel implements ActionListener, KeyList
     public abstract void startReload();
     public abstract void kickDoor();
     public abstract void cycleFireMode();
-    public abstract void keepLocked();
     public abstract void drawEnemies( Graphics2D g );
     public abstract void drawTracers( Graphics2D g );
     public abstract double viewFov();
     public abstract double eyeX();
     public abstract double eyeY();
     public abstract void shoot();
-    public abstract void mouseMoved( MouseEvent event );
 }
