@@ -36,18 +36,19 @@ public class GdxGame extends GameShell implements ApplicationListener, InputProc
     public void render() {
         double dt = Math.min(0.05, Gdx.graphics.getDeltaTime());
 
-        // ---- mouse look: delta from screen center, then recenter ----
-        int mx = Gdx.input.getX();                      // left origin
-        int myScreen = GameBase.HEIGHT - Gdx.input.getY(); // getY is bottom-up
-        double dx = mx - GameBase.WIDTH / 2.0;
-        double dy = myScreen - GameBase.HEIGHT / 2.0;
+        pollContinuousInput();
+
+        // Captured libGDX mouse input is reported as per-frame movement. The
+        // cursor is kept captured, so there is no absolute position to
+        // recenter or compare against.
+        double dx = Gdx.input.getDeltaX();
+        double dy = -Gdx.input.getDeltaY();
         dx = Math.max(-GameBase.MOUSE_EVENT_MAX,
                 Math.min(GameBase.MOUSE_EVENT_MAX, dx));
         dy = Math.max(-GameBase.MOUSE_EVENT_MAX,
                 Math.min(GameBase.MOUSE_EVENT_MAX, dy));
         pendingLook += dx;
         pendingPitch += dy;
-        Gdx.input.setCursorPosition(GameBase.WIDTH / 2, GameBase.HEIGHT / 2);
 
         // ---- game logic ----
         updateGame(dt);
@@ -92,6 +93,96 @@ public class GdxGame extends GameShell implements ApplicationListener, InputProc
         batch.end();
     }
 
+    private void pollContinuousInput() {
+        // Poll these states every frame. This is reliable with LWJGL's
+        // captured cursor and avoids depending on the old Swing event model.
+        keys[KeyEvent.VK_W] = Gdx.input.isKeyPressed(Keys.W);
+        keys[KeyEvent.VK_A] = Gdx.input.isKeyPressed(Keys.A);
+        keys[KeyEvent.VK_S] = Gdx.input.isKeyPressed(Keys.S);
+        keys[KeyEvent.VK_D] = Gdx.input.isKeyPressed(Keys.D);
+        keys[KeyEvent.VK_C] = Gdx.input.isKeyPressed(Keys.C);
+        keys[KeyEvent.VK_SHIFT] = Gdx.input.isKeyPressed(Keys.SHIFT_LEFT)
+                || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT);
+        keys[KeyEvent.VK_Q] = Gdx.input.isKeyPressed(Keys.Q);
+        keys[KeyEvent.VK_E] = Gdx.input.isKeyPressed(Keys.E);
+
+        pollActionKey(Keys.ESCAPE, KeyEvent.VK_ESCAPE);
+        pollActionKey(Keys.SPACE, KeyEvent.VK_SPACE);
+        pollActionKey(Keys.R, KeyEvent.VK_R);
+        pollActionKey(Keys.M, KeyEvent.VK_M);
+        pollActionKey(Keys.N, KeyEvent.VK_N);
+        pollActionKey(Keys.V, KeyEvent.VK_V);
+        pollActionKey(Keys.NUM_1, KeyEvent.VK_1);
+        pollActionKey(Keys.NUM_2, KeyEvent.VK_2);
+        pollActionKey(Keys.NUM_3, KeyEvent.VK_3);
+        pollActionKey(Keys.F, KeyEvent.VK_F);
+
+        boolean leftMouse = Gdx.input.isButtonPressed(Buttons.LEFT);
+        if (leftMouse && !shootingHeld) {
+            triggerEdge = true;
+            if (player.weapon == 0 && player.fireMode == 1) {
+                player.burstLeft = 3;
+            }
+            shootOne();
+            triggerEdge = player.weapon == 0 && player.fireMode == 1
+                    && player.burstLeft > 0;
+        }
+        shootingHeld = leftMouse;
+        aimingHeld = Gdx.input.isButtonPressed(Buttons.RIGHT);
+    }
+
+    private void pollActionKey(int keycode, int vk) {
+        boolean pressed = Gdx.input.isKeyPressed(keycode);
+        keys[vk] = pressed;
+        if (pressed && !polledKeys[vk]) {
+            polledKeys[vk] = true;
+            handleKeyPress(vk);
+        } else if (!pressed) {
+            polledKeys[vk] = false;
+        }
+    }
+
+    private void handleKeyPress(int vk) {
+        switch (vk) {
+            case KeyEvent.VK_ESCAPE:
+                Gdx.app.exit();
+                break;
+            case KeyEvent.VK_SPACE:
+                triggerEdge = true;
+                player.burstLeft = 3;
+                shootOne();
+                triggerEdge = false;
+                break;
+            case KeyEvent.VK_R:
+                startReload();
+                break;
+            case KeyEvent.VK_M:
+                showBigMap = !showBigMap;
+                break;
+            case KeyEvent.VK_N:
+                regenerateMap();
+                break;
+            case KeyEvent.VK_V:
+                cycleFireMode();
+                break;
+            case KeyEvent.VK_3:
+                thirdPerson = !thirdPerson;
+                shootMsg(thirdPerson ? "THIRD-PERSON CAMERA" : "FIRST-PERSON CAMERA");
+                break;
+            case KeyEvent.VK_F:
+                kickDoor();
+                break;
+            case KeyEvent.VK_1:
+            case KeyEvent.VK_2:
+                player.weapon = vk == KeyEvent.VK_1 ? 0 : 1;
+                player.reloading = false;
+                player.reloadT = 0;
+                break;
+            default:
+                break;
+        }
+    }
+
     @Override
     public void dispose() {
         if (screenTex != null) {
@@ -127,8 +218,16 @@ public class GdxGame extends GameShell implements ApplicationListener, InputProc
     private Texture screenTex;
     private ByteBuffer pixbuf;
     private final int[] rgba = new int[GameBase.WIDTH * GameBase.HEIGHT];
+    private final boolean[] polledKeys = new boolean[512];
 
     public static void main(String[] args) {
+        // The game only uses AWT for offscreen drawing (BufferedImage /
+        // Graphics2D), never for windows. Headless MUST be true: with false,
+        // AWT boots its own AppKit toolkit on macOS, which fights GLFW for the
+        // main thread / NSApplication and swallows all keyboard and mouse
+        // events (window renders but nothing responds).
+        System.setProperty("java.awt.headless", "true");
+
         Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
         config.setTitle("FPSGame - libGDX");
         config.setWindowedMode(GameBase.WIDTH, GameBase.HEIGHT);
@@ -140,19 +239,16 @@ public class GdxGame extends GameShell implements ApplicationListener, InputProc
 
     @Override
     public void create() {
-        Gdx.input.setInputProcessor(this);
-        // Start with the cursor at the center so the first look delta is sane.
-        Gdx.input.setCursorPosition(GameBase.WIDTH / 2, GameBase.HEIGHT / 2);
-
         batch = new SpriteBatch();
         pixmap = new Pixmap(GameBase.WIDTH, GameBase.HEIGHT, Format.RGBA8888);
         pixbuf = ByteBuffer.allocateDirect(GameBase.WIDTH * GameBase.HEIGHT * 4);
         pixbuf.order(ByteOrder.BIG_ENDIAN);
         screenTex = null;
 
-        // Initialise the game state (map, player, audio). Previously this ran
-        // inside the Swing constructor; now it runs once the GL context exists.
-        init();
+        // GameBase initializes the game state in its constructor. Wire input
+        // after the GL context and window are ready.
+        Gdx.input.setInputProcessor(this);
+        Gdx.input.setCursorCatched(true);
     }
 
     // ============================================================
@@ -191,44 +287,12 @@ public class GdxGame extends GameShell implements ApplicationListener, InputProc
         int vk = toKeyEventKey(keycode);
         if (vk >= 0 && vk < keys.length) {
             keys[vk] = true;
+            if (vk < polledKeys.length && !polledKeys[vk]) {
+                polledKeys[vk] = true;
+                handleKeyPress(vk);
+            }
         }
-        switch (vk) {
-            case KeyEvent.VK_ESCAPE:
-                Gdx.app.exit();
-                return true;
-            case KeyEvent.VK_SPACE:
-                triggerEdge = true;
-                player.burstLeft = 3;
-                shootOne();
-                triggerEdge = false;
-                return true;
-            case KeyEvent.VK_R:
-                startReload();
-                return true;
-            case KeyEvent.VK_M:
-                showBigMap = !showBigMap;
-                return true;
-            case KeyEvent.VK_N:
-                regenerateMap();
-                return true;
-            case KeyEvent.VK_V:
-                cycleFireMode();
-                return true;
-            case KeyEvent.VK_3:
-                thirdPerson = !thirdPerson;
-                shootMsg(thirdPerson ? "THIRD-PERSON CAMERA" : "FIRST-PERSON CAMERA");
-                return true;
-            case KeyEvent.VK_F:
-                kickDoor();
-                return true;
-            case KeyEvent.VK_1:
-            case KeyEvent.VK_2:
-                player.weapon = (vk == KeyEvent.VK_1) ? 0 : 1;
-                player.reloading = false;
-                player.reloadT = 0;
-                return true;
-        }
-        return false;
+        return true;
     }
 
     @Override
@@ -236,6 +300,9 @@ public class GdxGame extends GameShell implements ApplicationListener, InputProc
         int vk = toKeyEventKey(keycode);
         if (vk >= 0 && vk < keys.length) {
             keys[vk] = false;
+        }
+        if (vk >= 0 && vk < polledKeys.length) {
+            polledKeys[vk] = false;
         }
         return true;
     }
@@ -279,7 +346,15 @@ public class GdxGame extends GameShell implements ApplicationListener, InputProc
 
     @Override
     public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
-        return false;
+        // Treat a cancelled press like a release so the gun cannot get stuck
+        // firing when the OS takes the button away.
+        if (button == Buttons.LEFT) {
+            shootingHeld = false;
+            triggerEdge = false;
+        } else if (button == Buttons.RIGHT) {
+            aimingHeld = false;
+        }
+        return true;
     }
 
     @Override
