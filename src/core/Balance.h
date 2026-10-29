@@ -21,7 +21,10 @@ inline constexpr double NOISE_PISTOL = 112;
 inline constexpr double NOISE_RIFLE_SUPPRESSED = 62;
 inline constexpr double NOISE_EXPLOSION = 140;
 inline constexpr double NOISE_DOOR_KICK = 92;
-inline constexpr double NOISE_DOOR_OPEN = 46;
+inline constexpr double NOISE_DOOR_OPEN = 46;         // enemies barging through
+inline constexpr double NOISE_DOOR_OPEN_QUIET = 28;   // player easing a door open
+inline constexpr double NOISE_LOCKPICK = 14;          // per pick click
+inline constexpr double LOCKPICK_TIME = 2.6;          // seconds of holding X
 inline constexpr double NOISE_GRENADE_BOUNCE = 40;
 
 // World units walked per footstep (one noise event per step).

@@ -809,6 +809,11 @@ void Game::killEnemy(Enemy& enemy) {
     enemy.ragdollVX = (rand.nextDouble() - 0.5) * 150;
     enemy.ragdollVY = (rand.nextDouble() - 0.5) * 150;
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
+    kills++;
+    killFeed.push_back({std::string("ENEMY DOWN  +100  (") + bal::profile(enemy.personality).name + ")", 3.0});
+    if (killFeed.size() > 4) {
+        killFeed.erase(killFeed.begin());
+    }
     playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 0.95 + rand.nextDouble() * 0.1);
     emitSound(enemy.x, enemy.y, bal::NOISE_ENEMY_DEATH, sound::Category::Voice, enemy.id);
 

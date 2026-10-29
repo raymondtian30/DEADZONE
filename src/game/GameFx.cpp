@@ -38,6 +38,7 @@ void Game::loadSounds() {
     sfx.explosion = audio.loadSample("sounds/explosion", 3);
     sfx.doorOpen = audio.loadSample("sounds/door_open", 3);
     sfx.doorKick = audio.loadSample("sounds/door_kick", 2);
+    sfx.doorSlam = audio.loadSample("sounds/door_slam", 2);
     sfx.magClick = audio.loadSample("sounds/mag_click", 2);
     sfx.steps = many("step_", 6, 3);
     sfx.pain = many("pain_", 4, 2);
@@ -57,7 +58,8 @@ SampleId Game::pick(const std::vector<SampleId>& ids) {
 // Positional playback around the listener (the player): distance falloff,
 // stereo pan from the bearing, softer from behind, and muffled (quieter,
 // slightly lower) through walls and closed doors.
-bool Game::spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch) const {
+bool Game::spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
+                      bool& muffled) const {
     const double dx = x - player.x;
     const double dy = y - player.y;
     const double d = std::hypot(dx, dy);
@@ -69,9 +71,12 @@ bool Game::spatialize(double x, double y, double volume, double range, float& vo
     int wallsCrossed = 0;
     int doorsCrossed = 0;
     occluders(player.x, player.y, x, y, wallsCrossed, doorsCrossed);
-    if (wallsCrossed + doorsCrossed > 0) {
-        v *= std::pow(0.5, std::min(3, wallsCrossed)) * std::pow(0.65, std::min(2, doorsCrossed));
-        p *= 0.95;
+    // Through walls / closed doors the highs are gone (the low-passed copy
+    // is played) and every extra wall takes more level.
+    muffled = wallsCrossed + doorsCrossed > 0;
+    if (muffled) {
+        v *= 1.25 * std::pow(0.55, std::min(3, wallsCrossed)) * std::pow(0.7, std::min(2, doorsCrossed));
+        p *= 0.97;
     }
     const double rel = normAng(std::atan2(dy, dx) - player.angle);
     if (std::fabs(rel) > kPi / 2) {
@@ -85,8 +90,9 @@ bool Game::spatialize(double x, double y, double volume, double range, float& vo
 
 void Game::playAt(SampleId id, double x, double y, double volume, double range, double pitch) {
     float vol, pan, pf = static_cast<float>(pitch);
-    if (audio.valid(id) && spatialize(x, y, volume, range, vol, pan, pf)) {
-        audio.play(id, vol, pan, pf);
+    bool muffled = false;
+    if (audio.valid(id) && spatialize(x, y, volume, range, vol, pan, pf, muffled)) {
+        audio.play(id, vol, pan, pf, muffled);
     }
 }
 

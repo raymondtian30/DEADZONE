@@ -367,6 +367,7 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         cup(hx - headR * 0.98);
         cup(hx + headR * 0.98);
     }
+    g.setStroke(1);
 }
 
 // "?" / "!" over the head of a visible enemy: faint while they are

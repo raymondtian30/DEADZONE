@@ -38,6 +38,9 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         default: gen.buildTown(); break;
     }
     gen.furnishRooms();
+    for (Door& d : gen.L.doors) {
+        d.locked = rand.nextDouble() < 0.4;
+    }
     return gen.L;
 }
 

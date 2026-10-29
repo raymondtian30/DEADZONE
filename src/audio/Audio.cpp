@@ -20,9 +20,15 @@ constexpr size_t kMaxToneVoices = 32;
 } // namespace
 
 struct Audio::Impl {
-    struct Bank {
+    struct Pool {
         std::vector<Sound> voices;  // [0] owns the samples, the rest are aliases
         size_t next = 0;
+    };
+    // Each sample is loaded twice: as recorded ("dry") and low-pass
+    // filtered ("wet") for sounds heard through walls and closed doors.
+    struct Bank {
+        Pool dry;
+        Pool wet;
     };
 
     bool ready = false;
@@ -96,11 +102,13 @@ void Audio::shutdown() {
     }
     impl_->tones.clear();
     for (Impl::Bank& bank : impl_->banks) {
-        for (size_t i = bank.voices.size(); i-- > 0;) {
-            if (i == 0) {
-                UnloadSound(bank.voices[i]);
-            } else {
-                UnloadSoundAlias(bank.voices[i]);
+        for (Impl::Pool* pool : {&bank.dry, &bank.wet}) {
+            for (size_t i = pool->voices.size(); i-- > 0;) {
+                if (i == 0) {
+                    UnloadSound(pool->voices[i]);
+                } else {
+                    UnloadSoundAlias(pool->voices[i]);
+                }
             }
         }
     }
@@ -193,6 +201,35 @@ void Audio::playTone(double frequency, int durationMs, double volume, int delayM
     impl_->tones.push_back(s);
 }
 
+namespace {
+
+// Two cascaded one-pole low-passes per channel (12 dB/octave): what is left
+// of a sound after a wall has eaten its highs.
+void muffle(Wave& w, double cutoffHz) {
+    WaveFormat(&w, w.sampleRate, 16, w.channels);
+    auto* data = static_cast<int16_t*>(w.data);
+    const double a = 1.0 - std::exp(-2.0 * 3.14159265358979 * cutoffHz / w.sampleRate);
+    for (unsigned c = 0; c < w.channels; c++) {
+        double s1 = 0;
+        double s2 = 0;
+        for (unsigned i = 0; i < w.frameCount; i++) {
+            int16_t& v = data[i * w.channels + c];
+            s1 += a * (v - s1);
+            s2 += a * (s1 - s2);
+            v = static_cast<int16_t>(std::max(-32768.0, std::min(32767.0, s2 * 1.15)));
+        }
+    }
+}
+
+void makePool(std::vector<Sound>& voices, Sound s, int count) {
+    voices.push_back(s);
+    for (int i = 1; i < std::max(1, count); i++) {
+        voices.push_back(LoadSoundAlias(s));
+    }
+}
+
+} // namespace
+
 SampleId Audio::loadSample(const std::string& relPath, int voices) {
     if (!impl_->ready) {
         impl_->missing++;
@@ -203,15 +240,20 @@ SampleId Audio::loadSample(const std::string& relPath, int voices) {
         if (!FileExists(path.c_str())) {
             continue;
         }
-        Sound s = LoadSound(path.c_str());
-        if (!IsSoundValid(s)) {
+        Wave wave = LoadWave(path.c_str());
+        if (!IsWaveValid(wave)) {
+            continue;
+        }
+        Sound dry = LoadSoundFromWave(wave);
+        muffle(wave, 650.0);
+        Sound wet = LoadSoundFromWave(wave);
+        UnloadWave(wave);
+        if (!IsSoundValid(dry) || !IsSoundValid(wet)) {
             continue;
         }
         Impl::Bank bank;
-        bank.voices.push_back(s);
-        for (int i = 1; i < std::max(1, voices); i++) {
-            bank.voices.push_back(LoadSoundAlias(s));
-        }
+        makePool(bank.dry.voices, dry, voices);
+        makePool(bank.wet.voices, wet, std::max(1, voices / 2));
         impl_->banks.push_back(std::move(bank));
         return static_cast<SampleId>(impl_->banks.size() - 1);
     }
@@ -225,21 +267,22 @@ bool Audio::valid(SampleId id) const {
     return impl_->ready && id >= 0 && id < static_cast<int>(impl_->banks.size());
 }
 
-void Audio::play(SampleId id, float volume, float pan, float pitch) {
+void Audio::play(SampleId id, float volume, float pan, float pitch, bool muffled) {
     if (!valid(id) || volume <= 0.003f) {
         return;
     }
     Impl::Bank& bank = impl_->banks[static_cast<size_t>(id)];
+    Impl::Pool& pool = muffled ? bank.wet : bank.dry;
     // Prefer an idle voice; otherwise steal in round-robin order (oldest).
-    size_t pick = bank.next;
-    for (size_t k = 0; k < bank.voices.size(); k++) {
-        size_t i = (bank.next + k) % bank.voices.size();
-        if (!IsSoundPlaying(bank.voices[i])) {
+    size_t pick = pool.next;
+    for (size_t k = 0; k < pool.voices.size(); k++) {
+        size_t i = (pool.next + k) % pool.voices.size();
+        if (!IsSoundPlaying(pool.voices[i])) {
             pick = i;
             break;
         }
     }
-    Sound& s = bank.voices[pick];
+    Sound& s = pool.voices[pick];
     if (IsSoundPlaying(s)) {
         StopSound(s);
     }
@@ -247,7 +290,7 @@ void Audio::play(SampleId id, float volume, float pan, float pitch) {
     SetSoundPan(s, std::max(-1.0f, std::min(1.0f, pan)));
     SetSoundPitch(s, std::max(0.25f, std::min(3.0f, pitch)));
     PlaySound(s);
-    bank.next = (pick + 1) % bank.voices.size();
+    pool.next = (pick + 1) % pool.voices.size();
 }
 
 int Audio::loadedSamples() const {

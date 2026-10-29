@@ -43,6 +43,12 @@ void Game::emitSound(double x, double y, double db, sound::Category cat, int sou
 // A noise the player made: feeds the HUD meter and the event system.
 void Game::playerNoise(double db, sound::Category cat, const char* label) {
     emitSound(player.x, player.y, db, cat, -1, cat == sound::Category::Footstep ? 0.3 : 0.6);
+    meterNoise(db, label);
+}
+
+// Show a noise the player caused on the meter (also ones made elsewhere,
+// like their grenade going off).
+void Game::meterNoise(double db, const char* label) {
     if (db >= meterPeak - 3 || meterLabelT <= 0) {
         meterLabel = label;
         meterLabelT = db >= 90 ? 1.6 : 0.9;

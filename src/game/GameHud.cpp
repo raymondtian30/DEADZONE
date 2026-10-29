@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 #include "game/Game.h"
@@ -13,6 +14,24 @@ namespace {
 void hudFont(Canvas& g) { g.setFont(17, true); }
 void smallFont(Canvas& g) { g.setFont(13, false); }
 void bigFont(Canvas& g) { g.setFont(44, true); }
+
+// Shared HUD panel: dark translucent body, a faint top sheen, thin rim.
+void panel(Canvas& g, double x, double y, double w, double h, double r = 12) {
+    g.setColor(RGBA(6, 8, 10, 150));
+    g.fillRoundRect(x, y, w, h, r, r);
+    g.setColor(RGBA(255, 255, 255, 14));
+    g.fillRoundRect(x + 2, y + 2, w - 4, h * 0.42, r - 2, r - 2);
+    g.setColor(RGBA(255, 255, 255, 52));
+    g.setStroke(1);
+    g.drawRoundRect(x, y, w, h, r, r);
+}
+
+std::string mmss(double seconds) {
+    int s = static_cast<int>(seconds);
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%d:%02d", s / 60, s % 60);
+    return buf;
+}
 
 RGBA noiseColor(double db) {
     if (db < 40) {
@@ -60,10 +79,7 @@ void Game::drawHUD(Canvas& g) {
     const int compassX = WIDTH / 2 - compassW / 2;
     const int compassY = 10;
 
-    g.setColor(RGBA(0, 0, 0, 120));
-    g.fillRoundRect(compassX - 10, compassY, compassW + 20, 34, 12, 12);
-    g.setColor(RGBA(255, 255, 255, 90));
-    g.drawRoundRect(compassX - 10, compassY, compassW + 20, 34, 12, 12);
+    panel(g, compassX - 10, compassY, compassW + 20, 34);
 
     // Tick every 15 deg, label cardinals, show a +/- 60 deg window.
     for (int deg = 0; deg < 360; deg += 15) {
@@ -164,6 +180,41 @@ void Game::drawHUD(Canvas& g) {
         g.setStroke(1);
     }
 
+    // Hit marker: white X on a hit, red on a kill.
+    if (hitMarkerT > 0) {
+        double a = std::min(1.0, hitMarkerT / 0.12);
+        g.setColor((hitMarkerKill ? RGBA(255, 70, 60) : pal::White).withAlpha(static_cast<int>(230 * a)));
+        g.setStroke(hitMarkerKill ? 3 : 2, Cap::Round);
+        int r0 = 9;
+        int r1 = hitMarkerKill ? 20 : 16;
+        g.drawLine(cx - r1, cy - r1, cx - r0, cy - r0);
+        g.drawLine(cx + r1, cy - r1, cx + r0, cy - r0);
+        g.drawLine(cx - r1, cy + r1, cx - r0, cy + r0);
+        g.drawLine(cx + r1, cy + r1, cx + r0, cy + r0);
+        g.setStroke(1);
+    }
+
+    // Incoming fire: a red arc on the side the shot came from.
+    for (const DamageDir& dd : damageDirs) {
+        double rel = normAng(dd.angle - player.angle);
+        double a = std::min(1.0, dd.t / 0.6);
+        g.setColor(RGBA(255, 50, 40, static_cast<int>(200 * a)));
+        g.setStroke(7, Cap::Round);
+        const double radius = 150;
+        double prevX = 0, prevY = 0;
+        for (int k = 0; k <= 10; k++) {
+            double t = rel - 0.3 + 0.6 * k / 10.0 - kPi / 2;
+            double x = cx + std::cos(t) * radius;
+            double y = cy + std::sin(t) * radius;
+            if (k > 0) {
+                g.drawLine(prevX, prevY, x, y);
+            }
+            prevX = x;
+            prevY = y;
+        }
+        g.setStroke(1);
+    }
+
     // Hide the hip-fire viewmodel while scoped: the gun is "at your eye",
     // so only the scope ring + crosshair remain.
     if (ads01 < 0.6 && !thirdPerson) {
@@ -176,18 +227,38 @@ void Game::drawHUD(Canvas& g) {
 
     // Death screen.
     if (player.health <= 0) {
-        g.setColor(RGBA(0, 0, 0, 120));
-        g.fillRect(0, 0, WIDTH, HEIGHT);
+        g.fillVerticalGradient(0, 0, WIDTH, HEIGHT, RGBA(40, 0, 0, 120), RGBA(0, 0, 0, 200));
+        const int w = 420;
+        const int h = 250;
+        const int x = WIDTH / 2 - w / 2;
+        const int y = HEIGHT / 2 - h / 2;
+        panel(g, x, y, w, h, 16);
+        g.setFont(44, true);
+        g.setColor(RGBA(255, 70, 60));
+        const std::string text = "K.I.A.";
+        g.drawString(text, WIDTH / 2 - g.stringWidth(text) / 2, y + 62);
+        g.setFont(15, false);
+        g.setColor(RGBA(255, 255, 255, 150));
+        const std::string where = "MAP: " + mapName;
+        g.drawString(where, WIDTH / 2 - g.stringWidth(where) / 2, y + 88);
 
-        g.setFont(48, true);
-        g.setColor(pal::Red);
-        const std::string text = "YOU DIED";
-        g.drawString(text, WIDTH / 2 - g.stringWidth(text) / 2, HEIGHT / 2);
-
-        g.setFont(22, false);
-        g.setColor(pal::White);
-        const std::string hint = "Press N for a new map or ESC to quit";
-        g.drawString(hint, WIDTH / 2 - g.stringWidth(hint) / 2, HEIGHT / 2 + 45);
+        int acc = shotsFired > 0 ? shotsHit * 100 / shotsFired : 0;
+        const std::string labels[4] = {"KILLS", "SURVIVED", "ACCURACY", "SCORE"};
+        const std::string values[4] = {std::to_string(kills), mmss(aliveTime), std::to_string(acc) + "%",
+                                       std::to_string(player.score)};
+        for (int i = 0; i < 4; i++) {
+            int colX = x + 30 + i * (w - 60) / 4 + (w - 60) / 8;
+            g.setFont(12, false);
+            g.setColor(RGBA(255, 255, 255, 130));
+            g.drawString(labels[i], colX - g.stringWidth(labels[i]) / 2, y + 130);
+            g.setFont(24, true);
+            g.setColor(pal::White);
+            g.drawString(values[i], colX - g.stringWidth(values[i]) / 2, y + 160);
+        }
+        g.setFont(15, true);
+        g.setColor(RGBA(255, 214, 60));
+        const std::string hint = "N  NEW MAP          ESC  MENU";
+        g.drawString(hint, WIDTH / 2 - g.stringWidth(hint) / 2, y + h - 30);
     }
 
     // Damage vignette.
@@ -202,8 +273,28 @@ void Game::drawHUD(Canvas& g) {
     // Controls hint (single dim line).
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 110));
-    g.drawString("1/2 Weapon  3 Camera  V Fire  T Suppressor  G Grenade  F Kick  R Reload  Q/E Lean  "
-                 "M Map  N New Map", 14, HEIGHT - 14);
+    g.drawString("1/2 Weapon  3 Camera  V Fire  T Suppressor  G Grenade  X Open/Pick  F Kick  R Reload  "
+                 "Q/E Lean  M Map  Esc Menu", 14, HEIGHT - 14);
+
+    // Kill feed under the minimap.
+    {
+        g.setFont(13, true);
+        int fy = 192;
+        for (const FeedItem& f : killFeed) {
+            double a = std::min(1.0, f.t / 0.5);
+            int tw = g.stringWidth(f.text);
+            g.setColor(RGBA(0, 0, 0, static_cast<int>(130 * a)));
+            g.fillRoundRect(WIDTH - 16 - tw - 20, fy, tw + 20, 22, 11, 11);
+            g.setColor(RGBA(255, 120, 100, static_cast<int>(255 * a)));
+            g.drawString(f.text, WIDTH - 16 - tw - 10, fy + 16);
+            fy += 26;
+        }
+    }
+
+    if (fadeIn > 0) {
+        g.setColor(RGBA(0, 0, 0, static_cast<int>(255 * fadeIn)));
+        g.fillRect(0, 0, WIDTH, HEIGHT);
+    }
 }
 
 void Game::drawStatusCard(Canvas& g) {
@@ -216,10 +307,7 @@ void Game::drawStatusCard(Canvas& g) {
     const int cardH = player.reloading ? 134 : 120;
     const int cardY = HEIGHT - cardH - 40;
 
-    g.setColor(RGBA(0, 0, 0, 120));
-    g.fillRoundRect(cardX, cardY, cardW, cardH, 12, 12);
-    g.setColor(RGBA(255, 255, 255, 60));
-    g.drawRoundRect(cardX, cardY, cardW, cardH, 12, 12);
+    panel(g, cardX, cardY, cardW, cardH);
 
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 200));
@@ -281,8 +369,7 @@ void Game::drawStatusCard(Canvas& g) {
     int sw = 13 + g.stringWidth(scoreText);
     int chipX = WIDTH - sw - 34;
     int chipY = HEIGHT - 74;
-    g.setColor(RGBA(0, 0, 0, 120));
-    g.fillRoundRect(chipX, chipY, sw + 20, 26, 13, 13);
+    panel(g, chipX, chipY, sw + 20, 26, 13);
     g.setColor(pal::White);
     g.drawString(scoreText, chipX + 10, chipY + 18);
 }
@@ -299,14 +386,13 @@ void Game::drawMinimap(Canvas& g) const {
     const double scaleX = mapWidth / static_cast<double>(MAP_W);
     const double scaleY = mapHeight / static_cast<double>(MAP_H);
 
+    // The big map replaces the corner map while it is open.
     if (showBigMap) {
         drawBigMap(g);
+        return;
     }
 
-    g.setColor(RGBA(10, 12, 14, 165));
-    g.fillRoundRect(mapX, mapY, mapWidth, mapHeight, 12, 12);
-    g.setColor(RGBA(255, 255, 255, 70));
-    g.drawRoundRect(mapX, mapY, mapWidth, mapHeight, 12, 12);
+    panel(g, mapX, mapY, mapWidth, mapHeight);
 
     for (const Zone& z : zones) {
         g.setColor(zoneColor(z.type, 150));
@@ -358,10 +444,9 @@ void Game::drawBigMap(Canvas& g) const {
     const double sx = w / static_cast<double>(MAP_W);
     const double sy = h / static_cast<double>(MAP_H);
 
-    g.setColor(RGBA(5, 6, 8, 200));
-    g.fillRoundRect(x, y, w, h, 16, 16);
-    g.setColor(RGBA(255, 255, 255, 90));
-    g.drawRoundRect(x, y, w, h, 16, 16);
+    g.setColor(RGBA(0, 0, 0, 110));
+    g.fillRect(0, 0, WIDTH, HEIGHT);
+    panel(g, x - 8, y - 8, w + 16, h + 16, 18);
 
     for (const Zone& z : zones) {
         g.setColor(zoneColor(z.type, 170));
@@ -425,10 +510,7 @@ void Game::drawNoiseMeter(Canvas& g) {
         g.drawRoundRect(x - grow, y - grow, w + 2 * grow, h + 2 * grow, 14 + grow, 14 + grow);
         g.setStroke(1);
     }
-    g.setColor(RGBA(0, 0, 0, 120));
-    g.fillRoundRect(x, y, w, h, 12, 12);
-    g.setColor(RGBA(255, 255, 255, 60));
-    g.drawRoundRect(x, y, w, h, 12, 12);
+    panel(g, x, y, w, h);
 
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 150));

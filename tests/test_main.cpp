@@ -6,6 +6,7 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -169,10 +170,16 @@ struct GameTest {
         game.playerNoise(bal::NOISE_RIFLE, sound::Category::Gunfire, "GUNFIRE");
     }
 
-    bool spatial(double x, double y, float& vol, float& pan) {
+    bool spatial(double x, double y, float& vol, float& pan, bool* muffledOut = nullptr) {
         float pitch = 1.0f;
-        return game.spatialize(x, y, 1.0, 2000, vol, pan, pitch);
+        bool muffled = false;
+        bool ok = game.spatialize(x, y, 1.0, 2000, vol, pan, pitch, muffled);
+        if (muffledOut) {
+            *muffledOut = muffled;
+        }
+        return ok;
     }
+    void explodeAt(double x, double y) { game.explode(x, y); }
 
     void squad() { game.updateSquad(0); }
     void hearPlayerAt(size_t i, double x, double y, double margin) {
@@ -609,10 +616,14 @@ TEST(positional_audio_pans_and_attenuates) {
     t.setMap({{2400, 1600, 40, 400}});
     t.placePlayer(2000, 1800, 0);
     float wallVol, wallPan;
-    CHECK(t.spatial(2700, 1800, wallVol, wallPan));
+    bool wallMuffled = false;
+    CHECK(t.spatial(2700, 1800, wallVol, wallPan, &wallMuffled));
     float clearVol, clearPan;
-    CHECK(t.spatial(2000, 2500, clearVol, clearPan));
+    bool clearMuffled = true;
+    CHECK(t.spatial(2000, 2500, clearVol, clearPan, &clearMuffled));
     CHECK(wallVol < clearVol);
+    CHECK(wallMuffled);    // heard through the wall: low-passed copy
+    CHECK(!clearMuffled);
     float outVol, outPan;
     CHECK(!t.spatial(4500, 1800, outVol, outPan));  // beyond range: not played
 }
@@ -636,6 +647,56 @@ TEST(noise_meter_tracks_actions) {
     CHECK(walking > still + 10);
     CHECK(sprinting > walking + 10);
     CHECK(firing > 95);
+    t.run(3.0);
+    t.explodeAt(1600, 1800);  // the player's grenade going off
+    t.run(0.15);
+    std::printf("    meter after own grenade: %.0f dB\n", t.meter());
+    CHECK(t.meter() > 120);
+}
+
+TEST(being_seen_alerts_the_squad_but_only_roughly) {
+    GameTest t;
+    t.setMap({{2900, 1200, 40, 1400}});
+    // Spotter in the open; two squad mates behind a wall who cannot see.
+    t.addEnemy(2400, 1800, 0, bal::Personality::Aggressive);
+    t.addEnemy(3300, 1500, cfg::kPi, bal::Personality::Cautious);
+    t.addEnemy(3300, 2200, cfg::kPi, bal::Personality::Flanker);
+    t.placePlayer(2700, 1800, cfg::kPi);
+    InputState still;
+    t.run(3.0, still);
+    CHECK(t.enemy(0).aw.state == AwareState::Combat);
+    for (size_t i = 1; i < 3; i++) {
+        Enemy& e = t.enemy(i);
+        CHECK_MSG(e.aw.atLeast(AwareState::Alert), "mate %zu state %s", i, awareName(e.aw.state));
+        CHECK(e.hasLkp);
+        CHECK(!e.canSee);
+    }
+}
+
+TEST(lockpicking_is_quiet_kicking_is_loud) {
+    GameTest t;
+    std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
+    Door door(2000, 1745, 30, 110, 0, 120);
+    door.locked = true;
+    t.setMap(wall, {door});
+    t.placePlayer(1880, 1800, 0);
+    InputState pick;
+    pick.interact = true;
+    double peak = 0;
+    t.run(bal::LOCKPICK_TIME + 0.4, pick, [&] { peak = std::max(peak, t.meter()); });
+    CHECK(!t.doors()[0].locked);
+    CHECK(t.doors()[0].opening);
+    std::printf("    lockpick + quiet open peak meter: %.0f dB\n", peak);
+    CHECK(peak < 35);
+
+    GameTest k;
+    k.setMap(wall, {door});
+    k.placePlayer(1880, 1800, 0);
+    k.game.kickDoor();
+    k.run(0.1);
+    std::printf("    kick: %.0f dB\n", k.meter());
+    CHECK(k.doors()[0].opening);
+    CHECK(k.meter() > 80);
 }
 
 // ============================================================
@@ -766,6 +827,7 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
             start.push_back({e.x, e.y});
         }
         int clipped = 0;
+        const auto t0 = std::chrono::steady_clock::now();
         t.run(40.0, {}, [&] {
             for (Enemy& e : t.enemies()) {
                 if (!e.dead && !t.isFree(e.x, e.y, e.radius - 1)) {
@@ -773,6 +835,7 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
                 }
             }
         });
+        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 2400.0;
         int moved = 0;
         for (size_t i = 0; i < t.enemies().size(); i++) {
             Enemy& e = t.enemies()[i];
@@ -780,8 +843,9 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
                 moved++;
             }
         }
-        std::printf("    %-9s %zu enemies, %d moved >300 units in 40 s, %d clipping frames\n",
-                    t.mapName().c_str(), t.enemies().size(), moved, clipped);
+        std::printf("    %-9s %zu enemies, %d moved >300 units in 40 s, %d clipping frames, %.2f ms/frame sim\n",
+                    t.mapName().c_str(), t.enemies().size(), moved, clipped, ms);
+        CHECK(ms < 4.0);  // simulation (AI, hearing, paths) stays cheap
         CHECK(clipped == 0);
         CHECK(moved >= static_cast<int>(t.enemies().size()) * 3 / 4);
     }

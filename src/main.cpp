@@ -11,6 +11,7 @@
 //   --yaw RAD                       starting view direction (screenshots)
 //   --frame-enemy                   start facing the nearest enemy (screenshots)
 //   --fit-suppressor                start fitting the suppressor (screenshots)
+//   --menu                          screenshot the start menu instead
 
 #include <algorithm>
 #include <chrono>
@@ -24,6 +25,7 @@
 #include "game/Game.h"
 #include "gfx/Canvas.h"
 #include "raylib.h"
+#include "ui/Menus.h"
 
 namespace {
 
@@ -51,12 +53,13 @@ InputState pollHeldInput() {
     in.leanLeft = IsKeyDown(KEY_Q);
     in.leanRight = IsKeyDown(KEY_E);
     in.spaceHeld = IsKeyDown(KEY_SPACE);
+    in.interact = IsKeyDown(KEY_X);
     in.fireHeld = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     in.aimHeld = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
     return in;
 }
 
-// Edge-triggered actions. ESC is raylib's exit key.
+// Edge-triggered actions. (ESC opens the pause menu: see main.)
 void handleActionKeys(Game& game) {
     if (IsKeyPressed(KEY_SPACE)) {
         game.pressSpaceTrigger();
@@ -105,6 +108,7 @@ int main(int argc, char** argv) {
     double yaw = 0;
     bool hasYaw = false;
     bool frameEnemy = false;
+    bool menuShot = false;
     bool fitSuppressor = false;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
@@ -115,6 +119,8 @@ int main(int argc, char** argv) {
             options.layout = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             options.seed = std::strtoull(argv[++i], nullptr, 10);
+        } else if (std::strcmp(argv[i], "--menu") == 0) {
+            menuShot = true;
         } else if (std::strcmp(argv[i], "--frame-enemy") == 0) {
             frameEnemy = true;
         } else if (std::strcmp(argv[i], "--fit-suppressor") == 0) {
@@ -129,7 +135,11 @@ int main(int argc, char** argv) {
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
     InitWindow(cfg::WIDTH, cfg::HEIGHT, "FPS Game");
-    SetExitKey(KEY_ESCAPE);
+    if (!IsWindowReady()) {
+        std::fprintf(stderr, "Could not open a window (no display available?)\n");
+        return 1;
+    }
+    SetExitKey(KEY_NULL);
 
     const std::string assets = findAssetsDir();
     Audio audio;
@@ -138,6 +148,11 @@ int main(int argc, char** argv) {
     canvas.init(assets, GetWindowScaleDPI().x);
 
     {
+        enum class Screen { Menu, Playing, Paused };
+        // Interactive runs start at the menu; screenshot runs go straight in.
+        Screen screen = scripted && !menuShot ? Screen::Playing : Screen::Menu;
+        MainMenu mainMenu;
+        PauseMenu pauseMenu;
         Game game(audio, assets, options);
         if (hasYaw) {
             game.setYaw(yaw);
@@ -148,29 +163,86 @@ int main(int argc, char** argv) {
         if (fitSuppressor) {
             game.toggleSuppressor();
         }
-        if (!scripted) {
-            DisableCursor();
+        auto enterPlay = [&] {
+            screen = Screen::Playing;
+            if (!scripted) {
+                DisableCursor();
+                GetMouseDelta();  // drop the jump from re-capturing the cursor
+            }
+        };
+        auto enterMenu = [&](Screen s) {
+            screen = s;
+            EnableCursor();
+        };
+        if (screen == Screen::Playing) {
+            enterPlay();
         }
 
         int frame = 0;
         double cpuMs = 0;
-        while (!WindowShouldClose()) {
+        double menuTime = 0;
+        bool quit = false;
+        while (!quit && !WindowShouldClose()) {
             const auto t0 = std::chrono::steady_clock::now();
             double dt = std::min(0.05, static_cast<double>(GetFrameTime()));
+            menuTime += dt;
 
-            if (!scripted) {
-                game.setInput(pollHeldInput());
-                handleActionKeys(game);
-                Vector2 look = GetMouseDelta();
-                game.addMouseLook(look.x, look.y);
+            switch (screen) {
+                case Screen::Menu: {
+                    MenuAction a = scripted ? MenuAction::None : mainMenu.update();
+                    if (a == MenuAction::SelectionChanged) {
+                        game.newLevel(mainMenu.layout());
+                    } else if (a == MenuAction::Play) {
+                        game.newLevel(mainMenu.layout());
+                        enterPlay();
+                    } else if (a == MenuAction::Quit) {
+                        quit = true;
+                    }
+                    break;
+                }
+                case Screen::Playing:
+                    if (!scripted && IsKeyPressed(KEY_ESCAPE)) {
+                        enterMenu(Screen::Paused);
+                        break;
+                    }
+                    if (!scripted) {
+                        game.setInput(pollHeldInput());
+                        handleActionKeys(game);
+                        Vector2 look = GetMouseDelta();
+                        game.addMouseLook(look.x, look.y);
+                    }
+                    game.updateGame(dt);
+                    break;
+                case Screen::Paused: {
+                    MenuAction a = pauseMenu.update();
+                    if (a == MenuAction::Resume) {
+                        enterPlay();
+                    } else if (a == MenuAction::Restart) {
+                        game.regenerateMap();
+                        enterPlay();
+                    } else if (a == MenuAction::MainMenu) {
+                        game.newLevel(mainMenu.layout());
+                        enterMenu(Screen::Menu);
+                    } else if (a == MenuAction::Quit) {
+                        quit = true;
+                    }
+                    break;
+                }
             }
-            game.updateGame(dt);
             audio.update();
 
             BeginDrawing();
             ClearBackground(BLACK);
             canvas.beginFrame();
-            game.render(canvas);
+            if (screen == Screen::Menu) {
+                game.renderBackdrop(canvas, dt);
+                mainMenu.draw(canvas, menuTime);
+            } else {
+                game.render(canvas);
+                if (screen == Screen::Paused) {
+                    pauseMenu.draw(canvas, game.currentMapName());
+                }
+            }
             cpuMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             EndDrawing();
 

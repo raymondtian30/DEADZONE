@@ -25,6 +25,14 @@ void Game::render(Canvas& g) {
     drawHUD(g);
 }
 
+void Game::renderBackdrop(Canvas& g, double dt) {
+    timeNow += dt;
+    player.angle += dt * 0.07;
+    player.pitch = 0.02;
+    renderScene(g);
+    applyVignette(g);
+}
+
 // ============================================================
 // SCENE
 // ============================================================
@@ -156,6 +164,10 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
             uint32_t c = (y >= mainTop && y < mainBot && !plankSeam) ? mainRgb : darkRgb;
             if (handle && std::abs(y - handleY) < std::max(1, doorH / 40)) {
                 c = 0x2a2a2a;
+            }
+            // Keypad light above the handle: red locked, green open.
+            if (std::fabs(along - length * 0.85) < 5 && std::abs(y - (handleY - doorH / 9)) < std::max(1, doorH / 50)) {
+                c = door.locked ? 0xd83020 : 0x30c050;
             }
             put(y, c);
         }
@@ -433,29 +445,38 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
 // The door itself is raycast with the walls; only the interaction prompt
 // is screen-space so it cannot slide off the door surface.
 void Game::drawDoorHints(Canvas& g) const {
-    const Vec2 e = eye();
-    for (const Door& door : doors) {
-        double distance = std::hypot(door.centerX() - e.x, door.centerY() - e.y);
-        if (distance < 30 || distance >= KICK_RANGE || door.opening || !door.closed()) {
-            continue;
-        }
-        int screenX;
-        double depth;
-        if (!worldToScreen(door.centerX(), door.centerY(), screenX, depth)) {
-            continue;
-        }
-        // "F KICK" hint when close + closed + roughly centered.
-        if (std::abs(screenX - WIDTH / 2) < 190 && !occluded(screenX, depth)) {
-            int wallHRef = static_cast<int>(HEIGHT * WALL_SCALE / std::max(1.0, depth));
-            int hintY = static_cast<int>(cameraHorizon()) + wallHRef / 2 + 8;
-            g.setFont(15, true);
-            const std::string hint = "F  KICK";
-            int hw = g.stringWidth(hint);
-            g.setColor(RGBA(0, 0, 0, 130));
-            g.fillRoundRect(screenX - hw / 2 - 10, hintY, hw + 20, 26, 13, 13);
-            g.setColor(pal::White);
-            g.drawString(hint, screenX - hw / 2, hintY + 19);
-        }
+    int idx = doorInFront();
+    if (idx < 0) {
+        return;
+    }
+    const Door& door = doors[idx];
+    int screenX;
+    double depth;
+    if (!worldToScreen(door.centerX(), door.centerY(), screenX, depth) || occluded(screenX, depth)) {
+        return;
+    }
+    int wallHRef = static_cast<int>(HEIGHT * WALL_SCALE / std::max(1.0, depth));
+    int hintY = std::min(HEIGHT - 190, static_cast<int>(cameraHorizon()) + wallHRef / 2 + 8);
+    g.setFont(15, true);
+    const std::string hint = door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
+                                         : "X  OPEN  (QUIET)     F  KICK  (LOUD)";
+    int hw = g.stringWidth(hint);
+    g.setColor(RGBA(0, 0, 0, 150));
+    g.fillRoundRect(screenX - hw / 2 - 14, hintY, hw + 28, 28, 14, 14);
+    g.setColor(RGBA(255, 255, 255, 60));
+    g.drawRoundRect(screenX - hw / 2 - 14, hintY, hw + 28, 28, 14, 14);
+    g.setColor(pal::White);
+    g.drawString(hint, screenX - hw / 2, hintY + 19);
+    if (door.locked) {
+        g.setColor(RGBA(255, 90, 70));
+        g.fillOval(screenX - hw / 2 - 8, hintY + 10, 8, 8);
+    }
+    if (pickDoor == idx && pickProgress > 0) {
+        int bw = hw;
+        g.setColor(RGBA(0, 0, 0, 160));
+        g.fillRoundRect(screenX - bw / 2, hintY + 34, bw, 8, 4, 4);
+        g.setColor(RGBA(150, 215, 255));
+        g.fillRoundRect(screenX - bw / 2, hintY + 34, bw * pickProgress, 8, 4, 4);
     }
 }
 

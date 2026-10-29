@@ -9,6 +9,8 @@ struct Door {
     double slideX, slideY;
     double open01 = 0;
     bool opening = false;
+    bool locked = false;
+    bool kicked = false;  // bangs against its stop when fully open  // needs a lockpick (quiet, slow) or a kick (loud, fast)
 
     Door(double x_, double y_, double w_, double h_, double slideX_, double slideY_)
         : x(x_), y(y_), w(w_), h(h_), slideX(slideX_), slideY(slideY_) {}

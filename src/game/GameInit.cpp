@@ -66,6 +66,14 @@ void Game::resetRound() {
     player.reloading = false;
     meterDb = meterPeak = bal::NOISE_IDLE;
     heardT = alertedT = 0;
+    kills = shotsFired = shotsHit = 0;
+    aliveTime = 0;
+    fadeIn = 1.0;
+    damageDirs.clear();
+    killFeed.clear();
+    pickDoor = -1;
+    pickProgress = 0;
+    player.suppressorT = 0;
     placePlayerAtSpawn(levelSpawn);
     if (options.enemies) {
         spawnEnemies(bal::ENEMY_COUNT);
@@ -193,7 +201,7 @@ void Game::throwGrenade() {
                bal::GRENADE_FUSE);
     gr.vh = 0.9 + std::max(0.0, -player.pitch) * 1.5;
     grenades.push_back(gr);
-    playerNoise(26, sound::Category::Footstep, "THROW");
+    playerNoise(26, sound::Category::Footstep, "GRENADE THROW");
     shootMsg("FRAG OUT  (" + std::to_string(player.grenades) + " LEFT)");
 }
 
@@ -213,4 +221,9 @@ void Game::frameNearestEnemy() {
             }
         }
     }
+}
+
+void Game::newLevel(int layout) {
+    options.layout = layout;
+    loadLevel(layout);
 }

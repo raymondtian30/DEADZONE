@@ -58,6 +58,7 @@ struct InputState {
     bool fireHeld = false;
     bool aimHeld = false;
     bool spaceHeld = false;
+    bool interact = false;  // X held: open door quietly / pick lock
 };
 
 struct RayHit {
@@ -128,6 +129,12 @@ public:
     void cycleFireMode();
     void toggleCamera();
     void kickDoor();
+    // Menu backdrop: the level without HUD, camera slowly panning.
+    void renderBackdrop(Canvas& g, double dt);
+    bool playerDead() const { return player.health <= 0; }
+    // Build a fresh level (-1 = random layout); kept for N / restarts.
+    void newLevel(int layout);
+    const std::string& currentMapName() const { return mapName; }
     void selectWeapon(int weapon);
     void throwGrenade();
     void toggleSuppressor();
@@ -146,7 +153,8 @@ private:
 
     // ---- GameFx.cpp: audio ----
     void loadSounds();
-    bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch) const;
+    bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
+                    bool& muffled) const;
     void playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
     void playLocal(SampleId id, double volume, double pitch = 1.0);
     SampleId pick(const std::vector<SampleId>& ids);
@@ -211,6 +219,7 @@ private:
     // ---- GameSound.cpp: sound events + hearing ----
     void emitSound(double x, double y, double db, sound::Category cat, int source, double life = 0.5);
     void playerNoise(double db, sound::Category cat, const char* label);
+    void meterNoise(double db, const char* label);
     void processSoundEvents(double dt);
     void deliverSound(const SoundEvent& ev);
     double perceivedDb(const SoundEvent& ev, double lx, double ly);
@@ -267,6 +276,8 @@ private:
     void updateEffects(double dt);
     void updateViewmodel(double dt);
     void updateSuppressorFit(double dt);
+    int doorInFront() const;
+    void updateDoorInteraction(double dt);
     bool suppressedNow() const { return player.suppressor && player.weapon == 0; }
     double suppressorFit01() const;
     void updatePlayerMovement(double dt);
@@ -378,6 +389,30 @@ private:
     // position; only the rendering camera moves behind the operator.
     bool thirdPerson = false;
 
+    // ---- door interaction ----
+    int pickDoor = -1;
+    double pickProgress = 0;
+    bool interactLatch = false;
+
+    // ---- feedback / stats ----
+    double hitMarkerT = 0;
+    bool hitMarkerKill = false;
+    struct DamageDir {
+        double angle;  // world bearing from the player toward the shooter
+        double t;
+    };
+    std::vector<DamageDir> damageDirs;
+    struct FeedItem {
+        std::string text;
+        double t;
+    };
+    std::vector<FeedItem> killFeed;
+    int kills = 0;
+    int shotsFired = 0;
+    int shotsHit = 0;
+    double aliveTime = 0;
+    double fadeIn = 1.0;
+
     // Seconds left on the yellow "shot fired" crosshair flash.
     double crossFlashT = 0;
 
@@ -435,7 +470,7 @@ private:
     // ---- audio ----
     struct Sfx {
         SampleId rifle = -1, pistol = -1, suppressed = -1, rifleFar = -1, explosion = -1;
-        SampleId doorOpen = -1, doorKick = -1, magClick = -1;
+        SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1;
         std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
         SampleId voice[static_cast<int>(Voice::Count)];
         SampleId radio[static_cast<int>(Voice::Count)];

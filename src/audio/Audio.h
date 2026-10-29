@@ -38,9 +38,10 @@ public:
     // missing or the device is off, so callers never need to check.
     SampleId loadSample(const std::string& relPath, int voices = 4);
     bool valid(SampleId id) const;
-    // volume 0..1, pan -1 (left) .. 1 (right), pitch 1 = original. When all
-    // voices are busy the oldest one is restarted.
-    void play(SampleId id, float volume, float pan = 0.0f, float pitch = 1.0f);
+    // volume 0..1, pan -1 (left) .. 1 (right), pitch 1 = original. muffled
+    // plays the low-passed copy (heard through a wall). When all voices are
+    // busy the oldest one is restarted.
+    void play(SampleId id, float volume, float pan = 0.0f, float pitch = 1.0f, bool muffled = false);
     int loadedSamples() const;
     int missingSamples() const;
 

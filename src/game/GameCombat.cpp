@@ -23,17 +23,12 @@ void Game::cycleFireMode() {
 
 // F key: kick the door in front of you. Knocks closed doors open,
 // staggers + damages enemies standing right behind them.
-void Game::kickDoor() {
-    if (player.health <= 0) {
-        return;
-    }
-
+// The closed door the player is facing within reach, or -1.
+int Game::doorInFront() const {
     double fx = std::cos(player.angle);
     double fy = std::sin(player.angle);
-
     int best = -1;
     double bestD = KICK_RANGE;
-
     for (size_t i = 0; i < doors.size(); i++) {
         const Door& door = doors[i];
         if (!door.closed() || door.opening) {
@@ -61,13 +56,70 @@ void Game::kickDoor() {
             bestD = d;
         }
     }
+    return best;
+}
 
+// X: ease an unlocked door open (quiet), or hold to pick a lock (slow,
+// near-silent). F (kickDoor) is the loud, fast alternative.
+void Game::updateDoorInteraction(double dt) {
+    if (!input.interact || player.health <= 0) {
+        interactLatch = false;
+        pickDoor = -1;
+        pickProgress = 0;
+        return;
+    }
+    int door = doorInFront();
+    if (door < 0 || (pickDoor >= 0 && door != pickDoor)) {
+        pickDoor = -1;
+        pickProgress = 0;
+        return;
+    }
+    Door& d = doors[door];
+    if (!d.locked) {
+        if (!interactLatch) {
+            interactLatch = true;
+            d.opening = true;
+            playAt(sfx.doorOpen, d.centerX(), d.centerY(), 0.35, 900, 1.08);
+            playerNoise(bal::NOISE_DOOR_OPEN_QUIET, sound::Category::Door, "OPENING DOOR");
+        }
+        return;
+    }
+    pickDoor = door;
+    double before = pickProgress;
+    pickProgress = std::min(1.0, pickProgress + dt / bal::LOCKPICK_TIME);
+    // Tension wrench clicks: barely audible, even up close.
+    if (static_cast<int>(before * 9) != static_cast<int>(pickProgress * 9)) {
+        audio.playTone(2400 + rand.nextDouble() * 900, 12, 0.08);
+        playerNoise(bal::NOISE_LOCKPICK, sound::Category::Door, "LOCKPICKING");
+    }
+    if (pickProgress >= 1.0) {
+        d.locked = false;
+        d.opening = true;
+        interactLatch = true;
+        pickDoor = -1;
+        pickProgress = 0;
+        audio.playTone(900, 40, 0.18);
+        playAt(sfx.doorOpen, d.centerX(), d.centerY(), 0.35, 900, 1.08);
+        playerNoise(bal::NOISE_DOOR_OPEN_QUIET, sound::Category::Door, "OPENING DOOR");
+        shootMsg("LOCK PICKED");
+    }
+}
+
+void Game::kickDoor() {
+    if (player.health <= 0) {
+        return;
+    }
+    double fx = std::cos(player.angle);
+    double fy = std::sin(player.angle);
+    int best = doorInFront();
     if (best < 0) {
         return;
     }
 
     Door& door = doors[best];
     door.opening = true;
+    door.locked = false;
+    door.kicked = true;
     playerNoise(bal::NOISE_DOOR_KICK, sound::Category::Door, "DOOR KICK");
     muzzle = 0.05;
     recoil = std::min(14.0, recoil + 2);
@@ -145,6 +197,7 @@ void Game::shootOne() {
     }
 
     lastShot = now;
+    shotsFired++;
 
     if (player.weapon == 0 && player.fireMode == 1) {
         player.burstLeft--;
@@ -335,6 +388,18 @@ Vec2 Game::barrelToScreen() const {
 
 void Game::updateGame(double dt) {
     timeNow += dt;
+    fadeIn = std::max(0.0, fadeIn - dt * 1.6);
+    hitMarkerT = std::max(0.0, hitMarkerT - dt);
+    for (DamageDir& dd : damageDirs) {
+        dd.t -= dt;
+    }
+    damageDirs.erase(std::remove_if(damageDirs.begin(), damageDirs.end(), [](const DamageDir& x) { return x.t <= 0; }),
+                     damageDirs.end());
+    for (FeedItem& f : killFeed) {
+        f.t -= dt;
+    }
+    killFeed.erase(std::remove_if(killFeed.begin(), killFeed.end(), [](const FeedItem& x) { return x.t <= 0; }),
+                   killFeed.end());
 
     if (player.health <= 0) {
         // Drop look input gathered while dead so the camera doesn't whip
@@ -343,6 +408,8 @@ void Game::updateGame(double dt) {
         pendingPitch = 0;
         return;
     }
+
+    aliveTime += dt;
 
     // ---- mouse look ----
     double rawLook = std::max<double>(-MOUSE_FRAME_MAX, std::min<double>(MOUSE_FRAME_MAX, pendingLook));
@@ -437,6 +504,7 @@ void Game::updateGame(double dt) {
     updatePlayerMovement(std::hypot(player.x - oldX, player.y - oldY));
     updateReload(dt);
     updateSuppressorFit(dt);
+    updateDoorInteraction(dt);
     updateGrenades(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
@@ -482,8 +550,12 @@ void Game::updateGame(double dt) {
     bool doorsMoved = false;
     for (Door& door : doors) {
         if (door.opening && door.open01 < 1) {
-            door.open01 = std::min(1.0, door.open01 + dt * 3.2);
+            door.open01 = std::min(1.0, door.open01 + dt * (door.kicked ? 5.0 : 3.2));
             doorsMoved = true;
+            if (door.open01 >= 1 && door.kicked) {
+                door.kicked = false;
+                playAt(sfx.doorSlam, door.centerX(), door.centerY(), 0.8, 2000);
+            }
         }
     }
     if (doorsMoved) {
@@ -555,6 +627,7 @@ void Game::updateGrenades(double dt) {
             gr.h = 0.04;
             if (gr.vh < -0.4) {
                 emitSound(gr.x, gr.y, bal::NOISE_GRENADE_BOUNCE, sound::Category::Impact, -1, 0.3);
+                meterNoise(bal::NOISE_GRENADE_BOUNCE, "GRENADE BOUNCE");
             }
             gr.vh = std::fabs(gr.vh) * 0.35;
             gr.vx *= 0.6;
@@ -624,7 +697,7 @@ void Game::updateGrenades(double dt) {
 void Game::explode(double x, double y) {
     explosionSound(x, y);
     emitSound(x, y, bal::NOISE_EXPLOSION, sound::Category::Explosion, -1, 1.2);
-    meterPulse = 1.0;
+    meterNoise(bal::NOISE_EXPLOSION, "GRENADE");
     for (int i = 0; i < 40; i++) {
         double a = rand.nextDouble() * kPi * 2;
         double sp = 120 + rand.nextDouble() * 420;
@@ -704,6 +777,9 @@ void Game::updateProjectiles(double dt) {
                 impacts.push_back(fleshImpact);
                 createHitParticles(enemy.x, enemy.y);
                 damageEnemy(enemy, bullet.damage, player.x, player.y);
+                shotsHit++;
+                hitMarkerT = 0.22;
+                hitMarkerKill = enemy.dead;
                 hit = true;
                 break;
             }
@@ -728,6 +804,10 @@ void Game::updateProjectiles(double dt) {
         if (lineHitsPlayer(bullet)) {
             bool wasAlive = player.health > 0;
             player.health = std::max(0.0, player.health - bullet.damage);
+            damageDirs.push_back({bullet.angle + kPi, 1.3});
+            if (damageDirs.size() > 6) {
+                damageDirs.erase(damageDirs.begin());
+            }
             impacts.emplace_back(player.x, player.y);
             if (wasAlive && player.health <= 0) {
                 for (Enemy& e : enemies) {
