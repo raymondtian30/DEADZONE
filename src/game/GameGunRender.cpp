@@ -350,8 +350,13 @@ void Game::drawGun(Canvas& g) const {
     const RGBA glove(30, 31, 34);
 
     // ---- forearms first (under the gun) ----
+    // While a grenade is thrown the firing hand is the one throwing, so its
+    // arm and hand are not drawn on the gun.
+    const bool throwing = throwT > 0;
     Vec2 gripPos = f.at(-28, 52);
-    sleeve(g, gripPos.x + 2, gripPos.y + 22, 0.36, 0.93, 300, 22, 36);
+    if (!throwing) {
+        sleeve(g, gripPos.x + 2, gripPos.y + 22, 0.36, 0.93, 300, 22, 36);
+    }
     // Suppressor position along the bore: 0 = seated, 1 = off the barrel.
     double canOff = player.suppressor ? 0.0 : 1.0;
     if (fit > 0) {
@@ -521,7 +526,7 @@ void Game::drawGun(Canvas& g) const {
     }
 
     // ---- hands (on top of the gun) ----
-    {
+    if (!throwing) {
         // Right hand: palm on the grip, fingers curled round its front, thumb up the side.
         Vec2 palm = f.at(-30, 46);
         g.setColor(glove);
@@ -599,8 +604,11 @@ void Game::drawSecondaryGun(Canvas& g) const {
     const RGBA glove(30, 31, 34);
 
     // Forearms (under the gun): firing arm and the support arm.
+    const bool throwing = throwT > 0;
     Vec2 gripBase = f.at(0, 62);
-    sleeve(g, gripBase.x + 14, gripBase.y + 44, 0.3, 0.95, 280, 22, 36);
+    if (!throwing) {
+        sleeve(g, gripBase.x + 14, gripBase.y + 44, 0.3, 0.95, 280, 22, 36);
+    }
     Vec2 supp = f.at(40, 78);
     sleeve(g, supp.x - 6, supp.y + 30, -0.35, 0.94, 260, 20, 32);
 
@@ -658,13 +666,15 @@ void Game::drawSecondaryGun(Canvas& g) const {
 
     // Hands: firing hand wraps the grip, support hand cups it from below.
     {
-        Vec2 palm = f.at(-12, 52);
-        g.setColor(glove);
-        g.fillRoundRect(palm.x - 22, palm.y - 24, 44, 52, 14, 14);
-        for (int k = 0; k < 3; k++) {
-            finger(g, f.at(-6, 40 + k * 12), f.at(30, 44 + k * 12), 12, glove);
+        if (!throwing) {
+            Vec2 palm = f.at(-12, 52);
+            g.setColor(glove);
+            g.fillRoundRect(palm.x - 22, palm.y - 24, 44, 52, 14, 14);
+            for (int k = 0; k < 3; k++) {
+                finger(g, f.at(-6, 40 + k * 12), f.at(30, 44 + k * 12), 12, glove);
+            }
+            finger(g, f.at(-26, 34), f.at(40, 18), 12, glove);  // thumb along the frame
         }
-        finger(g, f.at(-26, 34), f.at(40, 18), 12, glove);  // thumb along the frame
         Vec2 s = f.at(30, 82);
         g.setColor(RGBA(34, 35, 38));
         g.fillRoundRect(s.x - 28, s.y - 16, 56, 34, 14, 14);
