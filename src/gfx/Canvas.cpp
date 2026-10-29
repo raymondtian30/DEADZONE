@@ -72,6 +72,9 @@ void Canvas::shutdown() {
     if (screen_ && screen_->tex.id != 0) {
         UnloadTexture(screen_->tex);
     }
+    if (overlay_ && overlay_->tex.id != 0) {
+        UnloadTexture(overlay_->tex);
+    }
     screen_.reset();
 }
 
@@ -456,6 +459,56 @@ void Canvas::drawPixels(const uint32_t* rgba, int w, int h, bool smooth) {
     put(xf_, w, h);
     rlTexCoord2f(1, 0);
     put(xf_, w, 0);
+    rlEnd();
+    rlSetTexture(0);
+}
+
+void Canvas::drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, int rh, int fullW, int fullH,
+                              bool smooth) {
+    if (rw <= 0 || rh <= 0) {
+        return;
+    }
+    if (!overlay_) {
+        overlay_ = std::make_unique<ScreenTexture>();
+    }
+    ScreenTexture& s = *overlay_;
+    if (s.w != fullW || s.h != fullH) {
+        if (s.tex.id != 0) {
+            UnloadTexture(s.tex);
+        }
+        Image blank = GenImageColor(fullW, fullH, BLANK);
+        s.tex = LoadTextureFromImage(blank);
+        UnloadImage(blank);
+        s.w = fullW;
+        s.h = fullH;
+        s.filter = -1;
+    }
+    // Quads already queued may sample this texture: flush before changing it.
+    rlDrawRenderBatchActive();
+    UpdateTextureRec(s.tex, Rectangle{static_cast<float>(rx), static_cast<float>(ry), static_cast<float>(rw),
+                                      static_cast<float>(rh)},
+                     region);
+    int filter = smooth ? TEXTURE_FILTER_BILINEAR : TEXTURE_FILTER_POINT;
+    if (filter != s.filter) {
+        SetTextureFilter(s.tex, filter);
+        s.filter = filter;
+    }
+    const float u0 = static_cast<float>(rx) / fullW;
+    const float v0 = static_cast<float>(ry) / fullH;
+    const float u1 = static_cast<float>(rx + rw) / fullW;
+    const float v1 = static_cast<float>(ry + rh) / fullH;
+    rlSetTexture(s.tex.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255, 255, 255, 255);
+    rlNormal3f(0, 0, 1);
+    rlTexCoord2f(u0, v0);
+    put(xf_, rx, ry);
+    rlTexCoord2f(u0, v1);
+    put(xf_, rx, ry + rh);
+    rlTexCoord2f(u1, v1);
+    put(xf_, rx + rw, ry + rh);
+    rlTexCoord2f(u1, v0);
+    put(xf_, rx + rw, ry);
     rlEnd();
     rlSetTexture(0);
 }

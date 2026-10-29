@@ -9,6 +9,8 @@
 //   --layout N                      0 compound, 1 warehouse, 2 office, 3 town
 //   --seed N                        reproducible map / AI randomness
 //   --yaw RAD                       starting view direction (screenshots)
+//   --frame-enemy                   start facing the nearest enemy (screenshots)
+//   --fit-suppressor                start fitting the suppressor (screenshots)
 
 #include <algorithm>
 #include <chrono>
@@ -102,6 +104,8 @@ int main(int argc, char** argv) {
     GameOptions options;
     double yaw = 0;
     bool hasYaw = false;
+    bool frameEnemy = false;
+    bool fitSuppressor = false;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             screenshotPath = argv[++i];
@@ -111,6 +115,10 @@ int main(int argc, char** argv) {
             options.layout = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             options.seed = std::strtoull(argv[++i], nullptr, 10);
+        } else if (std::strcmp(argv[i], "--frame-enemy") == 0) {
+            frameEnemy = true;
+        } else if (std::strcmp(argv[i], "--fit-suppressor") == 0) {
+            fitSuppressor = true;
         } else if (std::strcmp(argv[i], "--yaw") == 0 && i + 1 < argc) {
             yaw = std::atof(argv[++i]);
             hasYaw = true;
@@ -133,6 +141,12 @@ int main(int argc, char** argv) {
         Game game(audio, assets, options);
         if (hasYaw) {
             game.setYaw(yaw);
+        }
+        if (frameEnemy) {
+            game.frameNearestEnemy();
+        }
+        if (fitSuppressor) {
+            game.toggleSuppressor();
         }
         if (!scripted) {
             DisableCursor();

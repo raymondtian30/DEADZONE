@@ -40,6 +40,19 @@ double rayBoxEntry(double x, double y, double ca, double sa, const IRect& r) {
     return t <= tmax ? t : -1;
 }
 
+// Exit distance of a ray from a box (call only after a hit).
+double rayBoxExit(double x, double y, double ca, double sa, const IRect& r) {
+    const double inf = std::numeric_limits<double>::infinity();
+    double tmax = inf;
+    if (std::fabs(ca) >= 1e-12) {
+        tmax = std::min(tmax, std::max((r.x - x) / ca, (r.x + r.width - x) / ca));
+    }
+    if (std::fabs(sa) >= 1e-12) {
+        tmax = std::min(tmax, std::max((r.y - y) / sa, (r.y + r.height - y) / sa));
+    }
+    return tmax;
+}
+
 // Does the segment [0, len] along (ca, sa) from (x, y) pass through r?
 bool segmentHitsBox(double x, double y, double ca, double sa, double len, const IRect& r) {
     double tmin = 0;
@@ -235,11 +248,15 @@ void Game::rebuildDoorCache() {
     }
 }
 
-// Index of the lowest-numbered wall containing the point, or -1.
-int Game::wallAt(double px, double py) const {
+// Index of the lowest-numbered wall at least minHeight tall containing the
+// point, or -1.
+int Game::wallAt(double px, double py, double minHeight) const {
     int k = cellY(py) * gridW + cellX(px);
     for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
         int i = gridItems[j];
+        if (wallHeight[i] < minHeight) {
+            continue;
+        }
         if (px >= wallX0[i] && px < wallX1[i] && py >= wallY0[i] && py < wallY1[i]) {
             return i;
         }
@@ -273,7 +290,7 @@ bool Game::wallsIntersect(const IRect& r) const {
 
 // Open (kicked / slid-away) doors don't block sight or shots at all; only
 // closed footprints do. Thread-safe: reads only immutable per-frame data.
-RayHit Game::raycast(double x, double y, double angle, double maxDist) const {
+RayHit Game::raycast(double x, double y, double angle, double maxDist, double minHeight, LowHits* low) const {
     const double ca = std::cos(angle);
     const double sa = std::sin(angle);
 
@@ -297,6 +314,18 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist) const {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             int i = gridItems[j];
             double t = rayBoxEntry(x, y, ca, sa, walls[i]);
+            if (t >= 0 && wallHeight[i] < minHeight) {
+                if (low != nullptr && t < best) {
+                    bool seen = false;
+                    for (int q = 0; q < low->n; q++) {
+                        seen = seen || low->h[q].idx == i;
+                    }
+                    if (!seen && low->n < LowHits::kMax) {
+                        low->h[low->n++] = {t, rayBoxExit(x, y, ca, sa, walls[i]), i};
+                    }
+                }
+                continue;
+            }
             if (t >= 0 && (t < best || (t == best && bestWall >= 0 && i < bestWall))) {
                 best = t;
                 bestWall = i;
@@ -314,7 +343,7 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist) const {
     return RayHit{maxDist, -1, -1, x + ca * maxDist, y + sa * maxDist};
 }
 
-bool Game::los(double x1, double y1, double x2, double y2) const {
+bool Game::los(double x1, double y1, double x2, double y2, double minHeight) const {
     double dx = x2 - x1;
     double dy = y2 - y1;
     double distance = std::hypot(dx, dy);
@@ -332,7 +361,7 @@ bool Game::los(double x1, double y1, double x2, double y2) const {
     bool blocked = false;
     traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
-            if (segmentHitsBox(x1, y1, ca, sa, distance, walls[gridItems[j]])) {
+            if (wallHeight[gridItems[j]] >= minHeight && segmentHitsBox(x1, y1, ca, sa, distance, walls[gridItems[j]])) {
                 blocked = true;
                 return true;
             }
@@ -364,6 +393,9 @@ void Game::occluders(double x1, double y1, double x2, double y2, int& wallsCross
     traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             int i = gridItems[j];
+            if (wallHeight[i] < 0.7f) {
+                continue;  // low cover barely muffles anything
+            }
             if (std::find(seen, seen + std::min(wallsCrossed, 8), i) != seen + std::min(wallsCrossed, 8)) {
                 continue;
             }
@@ -446,8 +478,9 @@ bool Game::bulletHitsEnemyY(int bulletScreenY, double distance) const {
     return bulletScreenY >= top && bulletScreenY <= bottom;
 }
 
+// Rounds fly over cover lower than their height.
 bool Game::hitsWall(const Bullet& bullet) const {
-    if (wallAt(bullet.x, bullet.y) >= 0) {
+    if (wallAt(bullet.x, bullet.y, bullet.height01) >= 0) {
         return true;
     }
     for (const DoorBox& door : doorBoxes) {

@@ -33,7 +33,9 @@ struct Player {
     int burstLeft = 0;
     int score = 0;
     int grenades = bal::GRENADES_PER_LIFE;
-    bool suppressor = false;
+    bool suppressor = false;   // fitted to the rifle (pistols cannot take one)
+    double suppressorT = 0;    // seconds left of the fit / remove animation
+    bool suppressorFitting = false;
     bool reloading = false;
     double reloadT = 0;
 };

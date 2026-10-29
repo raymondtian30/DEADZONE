@@ -36,7 +36,19 @@ private:
         bool alongX;  // the wall it is cut into runs along X
         int half;
     };
-    enum Cover { kCrates = 1, kContainer = 2, kPillar = 4, kBarrier = 8 };
+    enum Cover {
+        kCrates = 1,
+        kContainer = 2,
+        kPillar = 4,
+        kBarrier = 8,
+        kCar = 16,
+        kSandbags = 32,
+        kPlanter = 64,
+    };
+    struct Room {
+        IRect r;
+        bool office;
+    };
 
     explicit MapGenerator(Rng& rand) : rand_(rand) {}
 
@@ -55,7 +67,12 @@ private:
     void cubicles(const IRect& inner);
 
     // ---- walls ----
-    void wall(const IRect& r, WallMat m, uint8_t tint = 0);
+    void wall(const IRect& r, WallMat m, uint8_t tint = 0, float height = 1.0f);
+    void paintRect(const IRect& r, uint8_t paint);
+    void dashedLine(int x0, int y0, int x1, int y1, int dash, int gap, uint8_t paint);
+    void parkingBays(const IRect& lot);
+    void furnishRooms();
+    void stains(const IRect& area, int count);
     void runX(int x0, int x1, int y, int t, WallMat m, std::vector<Gap> gaps);
     void runY(int y0, int y1, int x, int t, WallMat m, std::vector<Gap> gaps);
     void addOpening(const Gap& g, double cx, double cy, bool alongX, int t);
@@ -73,4 +90,7 @@ private:
     MapLayout L;
     std::vector<IRect> reserved_;
     std::vector<Opening> openings_;
+    std::vector<Room> rooms_;
+    uint8_t runTint_ = 0;      // tint applied by runX / runY (exterior windows)
+    bool officeRooms_ = false; // leaves of the current subdivide get furnished
 };

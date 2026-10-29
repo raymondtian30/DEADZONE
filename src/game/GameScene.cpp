@@ -48,19 +48,19 @@ void Game::renderScene(Canvas& g) {
     renderWorldPixels(horizon);
     g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
 
+    drawThirdPersonPlayer(g);
+    drawEnemies(g);
+    drawGrenades(g);
+    drawParticles(g);
+
     // Fine blue haze at the vanishing point hides the transition between
     // distant panels and geometry and gives the space volume.
     int hazeTop = std::max(0, horizon - 46);
     int hazeBottom = std::min(HEIGHT, horizon + 78);
     g.fillVerticalGradient(0, hazeTop, WIDTH, std::max(1, hazeBottom - hazeTop),
                            RGBA(28, 48, 68, 0), RGBA(80, 112, 132, 34));
-
-    drawThirdPersonPlayer(g);
-    drawEnemies(g);
     drawDoorHints(g);
     drawTracers(g);
-    drawGrenades(g);
-    drawParticles(g);
 
     g.setTransform(sceneTransform);
 }
@@ -91,30 +91,49 @@ void Game::renderWorldPixels(int horizon) {
 
 void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) {
     uint32_t* px = worldPx.data();
+    float* depth = pixDepth.data();
 
     int sx = i * WIDTH / NUM_RAYS;
     int stripWidth = std::max(1, (i + 1) * WIDTH / NUM_RAYS - sx);
+    int xa = sx;
+    int xb = std::min(WIDTH, sx + stripWidth);
+    for (int y = 0; y < HEIGHT; y++) {
+        for (int x = xa; x < xb; x++) {
+            depth[y * WIDTH + x] = 1e9f;
+        }
+    }
 
     double rayAngle = player.angle - fov / 2 + (i / static_cast<double>(NUM_RAYS)) * fov;
-    RayHit hit = raycast(ex, ey, rayAngle, VIEW_DIST);
+    LowHits low;
+    RayHit hit = raycast(ex, ey, rayAngle, VIEW_DIST, 0.999, &low);
 
     double correctedDistance = std::max(1.0, hit.dist * std::cos(rayAngle - player.angle));
     zbuffer[i] = correctedDistance;
+    const float depthF = static_cast<float>(correctedDistance);
 
     // Calibrated: walls fill ~100% of screen height at ~360 world units
     // (see WALL_SCALE). Doors/enemies use this same projection.
     int wallHeight = static_cast<int>(HEIGHT * WALL_SCALE / (correctedDistance + 1));
 
-    int xa = sx;
-    int xb = std::min(WIDTH, sx + stripWidth);
+    auto put = [&](int y, uint32_t c) {
+        int row = y * WIDTH;
+        for (int x = xa; x < xb; x++) {
+            px[row + x] = c;
+            depth[row + x] = depthF;
+        }
+    };
 
-    // Doors are drawn in the same world-space pass as walls.
+    // Doors are drawn in the same world-space pass as walls, under a
+    // painted lintel that fills the frame up to the ceiling.
     if (hit.door >= 0) {
         int doorH = static_cast<int>(wallHeight * 0.68);
-        int dsy = horizon + wallHeight / 2 - doorH;
+        int floorY = horizon + wallHeight / 2;
+        int dsy = floorY - doorH;
         int shadeV = std::max(80, std::min(200, static_cast<int>(180 * (1 - correctedDistance / FOG_DIST)) + 40));
         uint32_t darkRgb = static_cast<uint32_t>(shadeRgb(pal::DoorDark, shadeV - 30));
         uint32_t mainRgb = static_cast<uint32_t>(shadeRgb(pal::DoorWood, shadeV));
+        uint32_t lintel = static_cast<uint32_t>(shadeRgb(RGBA(150, 146, 136), shadeV));
+        uint32_t frame = static_cast<uint32_t>(shadeRgb(RGBA(70, 66, 60), shadeV));
 
         int mainTop = dsy + doorH / 8;
         int mainBot = mainTop + doorH * 6 / 8;
@@ -124,20 +143,28 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
                 : hit.hy - static_cast<int>(door.y + door.slideY * door.open01);
         double length = door.w > door.h ? door.w : door.h;
         bool plankSeam = static_cast<int>(along * 4 / length) != static_cast<int>((along + 2) * 4 / length);
+        bool handle = std::fabs(along - length * 0.85) < 4;
 
+        int top = std::max(0, floorY - wallHeight);
+        for (int y = top; y < std::min(HEIGHT, dsy); y++) {
+            put(y, y >= dsy - std::max(1, wallHeight / 60) ? frame : lintel);
+        }
         int y0 = std::max(0, dsy);
-        int y1 = std::min(HEIGHT, dsy + doorH);
+        int y1 = std::min(HEIGHT, floorY);
+        int handleY = dsy + doorH / 2;
         for (int y = y0; y < y1; y++) {
             uint32_t c = (y >= mainTop && y < mainBot && !plankSeam) ? mainRgb : darkRgb;
-            int row = y * WIDTH;
-            for (int x = xa; x < xb; x++) {
-                px[row + x] = c;
+            if (handle && std::abs(y - handleY) < std::max(1, doorH / 40)) {
+                c = 0x2a2a2a;
             }
+            put(y, c);
         }
+        drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist);
         return;
     }
 
     if (hit.idx < 0) {
+        drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist);
         return;
     }
 
@@ -171,9 +198,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     }
     // Sky-lit outdoor faces read brighter, the warehouse a touch gloomier.
     {
-        double ca = std::cos(rayAngle);
-        double sa = std::sin(rayAngle);
-        ZoneType z = zoneAt(hit.hx - ca * 8, hit.hy - sa * 8);
+        ZoneType z = zoneAt(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
         lit *= outdoor(z) ? 1.12 : z == ZoneType::Warehouse ? 0.92 : 1.0;
     }
     double keep = 1.0 - fogA / 255.0;
@@ -188,8 +213,6 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     int hlA = static_cast<int>(46 * (1 - fog));
     int shA = static_cast<int>(80 * (1 - fog * 0.5));
 
-    // A little coarse aggregate keeps the procedural fallback material
-    // from looking flat up close.
     int grit = static_cast<int>((materialNoise(static_cast<int>(hit.hx * 0.35),
                                                static_cast<int>(hit.hy * 0.35)) >> 27) & 15) - 7;
     cr = clamp255(cr + grit);
@@ -210,7 +233,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     int m2 = std::max(m1, std::min(y1, shStart));
 
     const bool textured = !wallTexture.empty();
-    const bool plainConcrete = wallMat[hit.idx] == WallMat::Concrete;
+    const bool plainConcrete = wallMat[hit.idx] == WallMat::Concrete && !(wallTint[hit.idx] & kTintWindows);
     int texU = textured ? floorMod(static_cast<int>(texturePosition * 1.35), wallTexture.width) : 0;
 
     for (int y = y0; y < y1; y++) {
@@ -227,7 +250,125 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
         int row = y * WIDTH;
         for (int x = xa; x < xb; x++) {
             px[row + x] = seam && x == sx ? static_cast<uint32_t>(mixPacked(static_cast<int>(c), 0, 0, 0, 35)) : c;
+            depth[row + x] = depthF;
         }
+    }
+    drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist);
+}
+
+// Waist-high and chest-high cover in front of the column's full-height
+// hit, painted far to near: the side face, then the top surface wherever
+// the eye is above it.
+void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngle, const LowHits& low, double limit) {
+    if (low.n == 0) {
+        return;
+    }
+    uint32_t* px = worldPx.data();
+    float* depth = pixDepth.data();
+    const int xa = i * WIDTH / NUM_RAYS;
+    const int xb = std::min(WIDTH, xa + std::max(1, (i + 1) * WIDTH / NUM_RAYS - xa));
+    const double ca = std::cos(rayAngle);
+    const double sa = std::sin(rayAngle);
+    const double fish = std::cos(rayAngle - player.angle);
+    const bool textured = !wallTexture.empty();
+
+    int order[LowHits::kMax];
+    int n = 0;
+    for (int k = 0; k < low.n; k++) {
+        if (low.h[k].t0 < limit) {
+            order[n++] = k;
+        }
+    }
+    std::sort(order, order + n, [&](int a, int b) { return low.h[a].t0 > low.h[b].t0; });
+
+    for (int oi = 0; oi < n; oi++) {
+        const LowHits::Hit& lh = low.h[order[oi]];
+        const int idx = lh.idx;
+        const double h = wallHeight[idx];
+        const double d0 = std::max(1.0, lh.t0 * fish);
+        const double d1 = std::max(d0 + 1, std::min(limit, lh.t1) * fish);
+        const double wh0 = HEIGHT * WALL_SCALE / (d0 + 1);
+        const double wh1 = HEIGHT * WALL_SCALE / (d1 + 1);
+        const int floor0 = horizon + static_cast<int>(wh0 / 2);
+        const int top0 = floor0 - static_cast<int>(wh0 * h);
+        const int top1 = horizon + static_cast<int>(wh1 / 2) - static_cast<int>(wh1 * h);
+        const float df = static_cast<float>(d0);
+
+        const double hx = ex + ca * lh.t0;
+        const double hy = ey + sa * lh.t0;
+        const IRect& w = walls[idx];
+        double toX = std::min(std::fabs(hx - w.x), std::fabs(hx - (w.x + w.width)));
+        double toY = std::min(std::fabs(hy - w.y), std::fabs(hy - (w.y + w.height)));
+        bool xFace = toX < toY;
+        double tp = xFace ? hy : hx;
+
+        int brightness = std::max(70, std::min(195, static_cast<int>(170 * (1 - d0 / FOG_DIST)) + 40));
+        double fog = std::max(0.0, std::min(1.0, d0 / FOG_DIST));
+        double lit = brightness / 255.0 * (xFace ? 0.9 : 1.0);
+        ZoneType z = zoneAt(hx - ca * 8, hy - sa * 8);
+        lit *= outdoor(z) ? 1.12 : z == ZoneType::Warehouse ? 0.92 : 1.0;
+        int texU = textured ? floorMod(static_cast<int>(tp * 1.35), wallTexture.width) : 0;
+
+        // Top surface (seen from above).
+        for (int y = std::max(0, top1); y < std::min(HEIGHT, top0); y++) {
+            double dy = y - horizon;
+            double dist = std::fabs(dy) > 0.5 ? HEIGHT * WALL_SCALE * (0.5 - h) / dy - 1 : d1;
+            dist = std::max(d0, std::min(d1, dist));
+            double t = dist / fish;
+            int wx = static_cast<int>(ex + ca * t);
+            int wy = static_cast<int>(ey + sa * t);
+            uint32_t c = static_cast<uint32_t>(texturedWallRgb(capRgb(idx, wx, wy), lit * 1.08, fog, false, false));
+            int row = y * WIDTH;
+            for (int x = xa; x < xb; x++) {
+                px[row + x] = c;
+                depth[row + x] = df;
+            }
+        }
+        // Side face.
+        const int faceH = std::max(1, floor0 - top0);
+        const int shadeFrom = floor0 - std::max(1, faceH / 7);
+        for (int y = std::max(0, top0); y < std::min(HEIGHT, floor0); y++) {
+            double v01 = (y - top0) / static_cast<double>(faceH);
+            int texV = textured ? std::min(wallTexture.height - 1,
+                                           static_cast<int>((1.0 - h + h * v01) * wallTexture.height)) : 0;
+            int albedo = materialRgb(idx, xFace, tp, v01, texU, texV);
+            uint32_t c = static_cast<uint32_t>(
+                    texturedWallRgb(albedo, lit, fog, y < top0 + std::max(1, faceH / 12), y >= shadeFrom));
+            int row = y * WIDTH;
+            for (int x = xa; x < xb; x++) {
+                px[row + x] = c;
+                depth[row + x] = df;
+            }
+        }
+    }
+}
+
+// Re-draws scenery that is nearer than a sprite over it: per-pixel depth
+// clipping for vector sprites (walls, door frames, low cover in front).
+void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double fy1, double depthLimit) {
+    int x0 = std::max(0, static_cast<int>(std::floor(fx0)));
+    int y0 = std::max(0, static_cast<int>(std::floor(fy0)));
+    int x1 = std::min(WIDTH, static_cast<int>(std::ceil(fx1)));
+    int y1 = std::min(HEIGHT, static_cast<int>(std::ceil(fy1)));
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    const int w = x1 - x0;
+    const int h = y1 - y0;
+    overlayBuf.resize(static_cast<size_t>(w) * h);
+    const float limit = static_cast<float>(depthLimit - 10);
+    bool any = false;
+    for (int y = 0; y < h; y++) {
+        const int row = (y0 + y) * WIDTH + x0;
+        uint32_t* out = overlayBuf.data() + static_cast<size_t>(y) * w;
+        for (int x = 0; x < w; x++) {
+            bool nearer = pixDepth[row + x] < limit;
+            out[x] = nearer ? worldRgba[row + x] : 0u;
+            any = any || nearer;
+        }
+    }
+    if (any) {
+        g.drawPixelsRegion(overlayBuf.data(), x0, y0, w, h, WIDTH, HEIGHT, leanRoll() != 0);
     }
 }
 
@@ -258,10 +399,9 @@ void Game::drawParticles(Canvas& g) const {
     }
 }
 
-// Simple but properly projected operator model for the shoulder camera. It
-// uses the same wall-height projection and z-buffer as enemies, so it stands
-// on the floor and disappears behind cover.
-void Game::drawThirdPersonPlayer(Canvas& g) const {
+// The operator in the shoulder camera: same soldier model and projection
+// as enemies, seen mostly from behind.
+void Game::drawThirdPersonPlayer(Canvas& g) {
     if (!thirdPerson) {
         return;
     }
@@ -272,34 +412,22 @@ void Game::drawThirdPersonPlayer(Canvas& g) const {
     if (!worldToScreen(player.x, player.y, screenX, depth) || distance < 30 || occluded(screenX, depth)) {
         return;
     }
-
     double wallH = std::min(HEIGHT * 2.0, HEIGHT * WALL_SCALE / std::max(1.0, depth));
-    int bodyH = std::max(110, std::min(380, static_cast<int>(wallH * 0.52)));
-    int bodyW = std::max(42, bodyH / 2);
-    int feetY = static_cast<int>(cameraHorizon()) + static_cast<int>(wallH / 2.0);
-    int top = feetY - bodyH;
-    int stride = static_cast<int>(std::sin(bob * 1.8) * bodyW * 0.12);
-    // Lean the visible body with Q/E so third person also reads as a lean.
-    int x = screenX + static_cast<int>(player.lean * bodyW * 0.35);
-
-    g.setColor(RGBA(0, 0, 0, 75));
-    g.fillOval(x - bodyW / 2, feetY - 12, bodyW, 16);
-    g.setColor(RGBA(38, 43, 50));
-    g.fillRoundRect(x - bodyW / 3 - stride / 2, top + bodyH * 3 / 5, bodyW / 3, bodyH * 2 / 5, 8, 8);
-    g.fillRoundRect(x + stride / 2, top + bodyH * 3 / 5, bodyW / 3, bodyH * 2 / 5, 8, 8);
-    g.setColor(RGBA(21, 24, 28));
-    g.fillRoundRect(x - bodyW / 2, top + bodyH * 2 / 5, bodyW, bodyH * 2 / 5, 12, 12);
-    g.setColor(RGBA(63, 76, 62));
-    g.fillRoundRect(x - bodyW / 3, top + bodyH * 2 / 5 + 8, bodyW * 2 / 3, bodyH / 5, 8, 8);
-    g.setColor(RGBA(28, 31, 33));
-    g.fillRoundRect(x - bodyW / 3, top + bodyH / 5, bodyW * 2 / 3, bodyH / 5, 14, 14);
-    g.setColor(RGBA(168, 126, 94));
-    g.fillOval(x - bodyW / 5, top + bodyH / 4, bodyW * 2 / 5, bodyH / 7);
-    // Carbine held across the chest.
-    g.setStroke(std::max(4, bodyW / 10), Cap::Round);
-    g.setColor(RGBA(18, 20, 23));
-    g.drawLine(x - bodyW / 2, top + bodyH / 2, x + bodyW / 2 + bodyW / 3, top + bodyH / 2 - bodyH / 12);
-    g.setStroke(1);
+    SoldierPose pose;
+    pose.height = wallH * (0.52 - player.crouchAmount * 0.14);
+    pose.feetY = cameraHorizon() + wallH / 2.0;
+    pose.x = screenX + player.lean * pose.height * 0.12;
+    pose.dir = 1;
+    pose.front = -0.9;
+    pose.walk = bob * 0.9;
+    pose.speed01 = std::min(1.0, std::hypot(velX, velY) / 230.0);
+    pose.raise = std::max(ads01, timeNow - firedT < 0.6 ? 1.0 : 0.35);
+    pose.muzzle = muzzle > 0;
+    SoldierLook look{RGBA(92, 96, 70), RGBA(62, 66, 48), RGBA(70, 72, 56), RGBA(54, 62, 44), RGBA(70, 76, 56),
+                     RGBA(34, 36, 32), pal::Skin};
+    drawSoldier(g, pose, look);
+    restoreNearer(g, pose.x - pose.height * 0.6, pose.feetY - pose.height * 1.05, pose.x + pose.height * 0.6,
+                  pose.feetY + pose.height * 0.06, depth);
 }
 
 // The door itself is raycast with the walls; only the interaction prompt

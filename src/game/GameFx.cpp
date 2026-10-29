@@ -95,7 +95,7 @@ void Game::playLocal(SampleId id, double volume, double pitch) {
 }
 
 void Game::gunSound() {
-    if (player.suppressor && audio.valid(sfx.suppressed)) {
+    if (suppressedNow() && audio.valid(sfx.suppressed)) {
         playLocal(sfx.suppressed, 0.75, 0.95 + rand.nextDouble() * 0.1);
         return;
     }
@@ -110,10 +110,6 @@ void Game::gunSound() {
 }
 
 void Game::secondarySound() {
-    if (player.suppressor && audio.valid(sfx.suppressed)) {
-        playLocal(sfx.suppressed, 0.7, 1.12 + rand.nextDouble() * 0.08);
-        return;
-    }
     if (audio.valid(sfx.pistol)) {
         playLocal(sfx.pistol, 0.85, 0.97 + rand.nextDouble() * 0.06);
         return;
@@ -301,14 +297,39 @@ int Game::texturedWallRgb(int albedo, double lit, double fog, bool highlight, bo
 int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const {
     const bool textured = !wallTexture.empty();
     uint32_t src = textured ? wallTexture.px[static_cast<size_t>(texV) * wallTexture.width + texU] : 0x7d6952;
-    if (wallMat.empty() || wallMat[wallIdx] == WallMat::Concrete) {
+    const WallMat mat = wallMat[wallIdx];
+    const IRect& wr = walls[wallIdx];
+    // Windows on exterior walls: dark glass reflecting a bit of sky, in a
+    // light frame with a sill. Repeats every 260 units along the wall.
+    if ((wallTint[wallIdx] & kTintWindows) && wallHeight[wallIdx] > 0.99f && v01 > 0.2 && v01 < 0.6) {
+        double u = std::fmod(std::fabs(along) + 60, 260.0);
+        if (u < 120) {
+            bool frame = u < 7 || u > 113 || v01 < 0.235 || (v01 > 0.505 && v01 < 0.53) || std::fabs(u - 60) < 3;
+            if (v01 > 0.53) {
+                return 0x8a8780;  // sill
+            }
+            if (frame) {
+                return 0xb4b0a6;
+            }
+            double t = (v01 - 0.235) / 0.27;
+            int r = static_cast<int>(70 - 44 * t);
+            int g = static_cast<int>(86 - 50 * t);
+            int b = static_cast<int>(104 - 50 * t);
+            if (static_cast<int>(u + v01 * 300) % 90 < 10) {
+                r += 30;
+                g += 32;
+                b += 34;  // glint
+            }
+            return (r << 16) | (g << 8) | b;
+        }
+    }
+    if (mat == WallMat::Concrete) {
         return static_cast<int>(src);
     }
     double lum = ((src >> 16 & 255) * 0.3 + (src >> 8 & 255) * 0.59 + (src & 255) * 0.11) / 150.0;
     lum = 0.8 + 0.2 * std::max(0.4, std::min(1.6, lum));
-    const IRect& w = walls[wallIdx];
-    double rel = along - (xFace ? w.y : w.x);
-    double len = xFace ? w.height : w.width;
+    double rel = along - (xFace ? wr.y : wr.x);
+    double len = xFace ? wr.height : wr.width;
     int r = 128, g = 128, b = 128;
 
     switch (wallMat[wallIdx]) {
@@ -320,6 +341,25 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
                 r = 150; g = 144; b = 134;
             } else if (v01 > 0.57) {
                 r = 168; g = 160; b = 146;
+            }
+            // Now and then a whiteboard or framed print.
+            if (wallHeight[wallIdx] > 0.99f && v01 > 0.26 && v01 < 0.48) {
+                int seg = static_cast<int>(std::floor(along / 320.0));
+                uint32_t h = materialNoise(seg, wallIdx);
+                double u = std::fmod(std::fabs(along), 320.0);
+                if ((h >> 28) < 4 && u > 90 && u < 230) {
+                    bool frameP = u < 96 || u > 224 || v01 < 0.275 || v01 > 0.465;
+                    if (frameP) {
+                        r = 60; g = 58; b = 56;
+                    } else if ((h >> 26 & 3) == 0) {
+                        r = 224; g = 226; b = 222;  // whiteboard
+                    } else {
+                        static const int kArt[3][3] = {{70, 100, 130}, {150, 96, 60}, {90, 120, 80}};
+                        const int* a = kArt[(h >> 24) % 3];
+                        int k = static_cast<int>((v01 - 0.26) * 200);
+                        r = a[0] + k; g = a[1] + k / 2; b = a[2];
+                    }
+                }
             }
             break;
         }
@@ -389,6 +429,61 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
             }
             break;
         }
+        case WallMat::Car: {
+            static const int kPaint[5][3] = {{160, 30, 32}, {40, 70, 130}, {200, 200, 196}, {40, 42, 46}, {170, 150, 60}};
+            const int* t = kPaint[wallTint[wallIdx] % 5];
+            r = t[0]; g = t[1]; b = t[2];
+            bool wheel = v01 > 0.66 && ((rel > 18 && rel < 52) || (rel > len - 52 && rel < len - 18));
+            if (v01 < 0.42) {
+                // Glasshouse with pillars.
+                bool pillar = rel < 10 || rel > len - 10 || std::fabs(rel - len * 0.5) < 4;
+                if (!pillar) {
+                    r = 34 + static_cast<int>(v01 * 60); g = 42 + static_cast<int>(v01 * 60); b = 52 + static_cast<int>(v01 * 60);
+                }
+            } else if (wheel) {
+                r = g = b = 18;
+            } else if (std::fabs(v01 - 0.62) < 0.02) {
+                r = r * 7 / 10; g = g * 7 / 10; b = b * 7 / 10;  // trim line
+            }
+            return (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b);
+        }
+        case WallMat::Sandbag: {
+            int row = static_cast<int>(v01 * 3);
+            double fv = v01 * 3 - row;
+            double u = std::fmod(std::fabs(along) + (row & 1) * 22, 44.0) / 44.0;
+            double bulge = std::sin(u * cfg::kPi) * std::sin(fv * cfg::kPi);
+            r = static_cast<int>(92 + 70 * bulge);
+            g = static_cast<int>(82 + 60 * bulge);
+            b = static_cast<int>(58 + 40 * bulge);
+            break;
+        }
+        case WallMat::Desk: {
+            r = 58; g = 56; b = 54;
+            if (v01 < 0.14) {
+                r = 128; g = 98; b = 66;  // desktop edge
+            } else if (rel > 10 && rel < len - 10 && v01 > 0.25 && v01 < 0.32) {
+                r = 90; g = 88; b = 84;   // drawer line
+            }
+            break;
+        }
+        case WallMat::Planter: {
+            r = 150; g = 144; b = 134;
+            if (v01 < 0.12) {
+                r = 172; g = 166; b = 156;
+            }
+            break;
+        }
+        case WallMat::Barrier: {
+            r = 164; g = 160; b = 150;
+            if (v01 > 0.12 && v01 < 0.22) {
+                bool stripe = static_cast<int>((std::fabs(along) + v01 * 40) / 18) % 2 == 0;
+                r = stripe ? 210 : 180; g = stripe ? 170 : 40; b = stripe ? 40 : 36;
+            }
+            if (v01 > 0.85) {
+                r -= 30; g -= 30; b -= 28;
+            }
+            break;
+        }
         default:
             break;
     }
@@ -396,6 +491,46 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
     g = clamp255(static_cast<int>(g * lum));
     b = clamp255(static_cast<int>(b * lum));
     return (r << 16) | (g << 8) | b;
+}
+
+// Colour of the top surface of a piece of low cover at a world point.
+int Game::capRgb(int wallIdx, int wx, int wy) const {
+    int grain = static_cast<int>((materialNoise(wx >> 3, wy >> 3) >> 28) & 7) - 3;
+    int r = 130, g = 130, b = 128;
+    switch (wallMat[wallIdx]) {
+        case WallMat::Crate: {
+            bool plank = ((wx + wy) & 31) < 2;
+            r = plank ? 120 : 176; g = plank ? 86 : 132; b = plank ? 50 : 80;
+            break;
+        }
+        case WallMat::Container: {
+            static const int kTints[5][3] = {{150, 56, 42}, {42, 86, 140}, {58, 112, 70}, {184, 124, 40}, {112, 112, 106}};
+            const int* t = kTints[wallTint[wallIdx] % 5];
+            r = t[0] * 8 / 10; g = t[1] * 8 / 10; b = t[2] * 8 / 10;
+            break;
+        }
+        case WallMat::Car: {
+            static const int kPaint[5][3] = {{160, 30, 32}, {40, 70, 130}, {200, 200, 196}, {40, 42, 46}, {170, 150, 60}};
+            const int* t = kPaint[wallTint[wallIdx] % 5];
+            const IRect& w = walls[wallIdx];
+            double along = w.width > w.height ? (wx - w.x) / static_cast<double>(w.width)
+                                              : (wy - w.y) / static_cast<double>(w.height);
+            bool glass = along > 0.28 && along < 0.4;  // windscreen
+            r = glass ? 40 : t[0]; g = glass ? 50 : t[1]; b = glass ? 62 : t[2];
+            break;
+        }
+        case WallMat::Sandbag: r = 150; g = 132; b = 96; break;
+        case WallMat::Desk: r = 132; g = 102; b = 70; break;
+        case WallMat::Planter: {
+            int leaf = static_cast<int>((materialNoise(wx >> 2, wy >> 2) >> 27) & 31);
+            r = 40 + leaf; g = 82 + leaf; b = 36 + leaf / 2;
+            break;
+        }
+        case WallMat::Plaster: r = 186; g = 182; b = 172; break;
+        case WallMat::Rack: r = 60; g = 62; b = 66; break;
+        default: r = 150; g = 148; b = 140; break;
+    }
+    return (clamp255(r + grain) << 16) | (clamp255(g + grain) << 8) | clamp255(b + grain);
 }
 
 // Perspective-mapped floor and ceiling, shaded per zone: concrete office
@@ -417,6 +552,9 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const int ftH = floorTexture.height;
     uint32_t* px = worldPx.data();
     const uint8_t* zgrid = zoneGrid.data();
+    const uint8_t* paintGrid = paint.data();
+    const int pgW = MAP_W / PAINT_CELL;
+    const int pgH = MAP_H / PAINT_CELL;
     const int zgW = gridW;
     const int zgH = gridH;
 
@@ -523,6 +661,32 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                                 b -= 11;
                             }
                             break;
+                        }
+                    }
+                    // Floor paint: road and parking lines, carpets, stains.
+                    if (!paint.empty()) {
+                        int pcx = std::max(0, std::min(pgW - 1, wx / PAINT_CELL));
+                        int pcy = std::max(0, std::min(pgH - 1, wy / PAINT_CELL));
+                        switch (paintGrid[pcy * pgW + pcx]) {
+                            case kPaintWhite: r = 196 + grain; g = 196 + grain; b = 190 + grain; break;
+                            case kPaintYellow: r = 200 + grain; g = 168 + grain; b = 52; break;
+                            case kPaintCarpetBlue: {
+                                int weave = ((wx ^ wy) & 4) ? 3 : -3;
+                                r = 54 + grain / 2 + weave; g = 64 + grain / 2 + weave; b = 88 + grain / 2 + weave;
+                                break;
+                            }
+                            case kPaintCarpetSand: {
+                                int weave = ((wx ^ wy) & 4) ? 3 : -3;
+                                r = 118 + grain / 2 + weave; g = 102 + grain / 2 + weave; b = 80 + grain / 2 + weave;
+                                break;
+                            }
+                            case kPaintStain: r = r * 6 / 10; g = g * 6 / 10; b = b * 62 / 100; break;
+                            case kPaintHazard: {
+                                bool yellow = ((wx + wy) >> 4) & 1;
+                                r = yellow ? 206 : 34; g = yellow ? 168 : 32; b = yellow ? 40 : 30;
+                                break;
+                            }
+                            default: break;
                         }
                     }
                 } else if (zone == ZoneType::Warehouse) {

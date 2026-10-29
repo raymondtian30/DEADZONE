@@ -19,7 +19,6 @@ inline constexpr double NOISE_RELOAD = 44;
 inline constexpr double NOISE_RIFLE = 120;
 inline constexpr double NOISE_PISTOL = 112;
 inline constexpr double NOISE_RIFLE_SUPPRESSED = 62;
-inline constexpr double NOISE_PISTOL_SUPPRESSED = 54;
 inline constexpr double NOISE_EXPLOSION = 140;
 inline constexpr double NOISE_DOOR_KICK = 92;
 inline constexpr double NOISE_DOOR_OPEN = 46;
@@ -43,11 +42,11 @@ inline constexpr double FALLOFF_DB_PER_DECADE = 64;
 inline constexpr double HEARING_FLOOR_DB = 10;
 // Straight-through transmission loss.
 inline constexpr double WALL_LOSS_DB = 16;
-inline constexpr double DOOR_LOSS_DB = 10;
+inline constexpr double DOOR_LOSS_DB = 14;
 inline constexpr double OCCLUSION_MAX_DB = 42;
 // Around-the-corner propagation: a closed door on the path counts as this
 // many extra world units of travel.
-inline constexpr double CLOSED_DOOR_EXTRA_DIST = 600;
+inline constexpr double CLOSED_DOOR_EXTRA_DIST = 800;
 inline constexpr int MAX_SOUND_EVENTS = 48;
 
 // ---- hearing ----
@@ -154,6 +153,11 @@ inline constexpr double VOICE_COOLDOWN = 4.0;     // per enemy
 inline constexpr double VOICE_GLOBAL_GAP = 0.7;   // between any two callouts
 inline constexpr double GUNFIRE_RANGE = 4200;
 inline constexpr double FAR_GUNFIRE_AT = 1300;    // switch to the muffled sample
+
+// ---- suppressor (rifle only) ----
+inline constexpr double SUPPRESSOR_FIT_TIME = 1.15;
+inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
+inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
 // ---- level ----
 inline constexpr int ENEMY_COUNT = 16;

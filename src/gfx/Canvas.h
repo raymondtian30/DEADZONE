@@ -82,6 +82,10 @@ public:
     // Uploads a w*h RGBA8 buffer to a reused streaming texture and draws it
     // at (0,0)-(w,h) under the current transform.
     void drawPixels(const uint32_t* rgba, int w, int h, bool smooth);
+    // Draws an rw x rh block of RGBA pixels (alpha respected) at (rx, ry) of
+    // a fullW x fullH layer, through the current transform. Used to put
+    // nearer scenery back over sprites.
+    void drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, int rh, int fullW, int fullH, bool smooth);
 
     // ---- per-vertex coloured triangles (current transform applies) ----
     void beginTriangles();
@@ -119,4 +123,5 @@ private:
 
     struct ScreenTexture;
     std::unique_ptr<ScreenTexture> screen_;
+    std::unique_ptr<ScreenTexture> overlay_;
 };

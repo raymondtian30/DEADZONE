@@ -29,6 +29,7 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         layout = rand.nextInt(kLayoutCount);
     }
     gen.L.name = kLayoutNames[layout];
+    gen.L.paint.assign(static_cast<size_t>(MAP_W / PAINT_CELL) * (MAP_H / PAINT_CELL), kPaintNone);
     gen.border();
     switch (layout) {
         case 0: gen.buildCompound(); break;
@@ -36,6 +37,7 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         case 2: gen.buildOffice(); break;
         default: gen.buildTown(); break;
     }
+    gen.furnishRooms();
     return gen.L;
 }
 
@@ -80,8 +82,19 @@ void MapGenerator::buildCompound() {
         }
     }
 
+    // Ring road and cross streets: dashed white centre lines.
+    for (int row = 1; row < 3; row++) {
+        dashedLine(kBorder + 60, ys[row], MAP_W - kBorder - 60, ys[row], 90, 110, kPaintWhite);
+    }
+    for (int col = 1; col < 3; col++) {
+        dashedLine(xs[col], kBorder + 60, xs[col], MAP_H - kBorder - 60, 90, 110, kPaintWhite);
+    }
+    dashedLine(kBorder + 60, 140, MAP_W - kBorder - 60, 140, 90, 110, kPaintWhite);
+    dashedLine(kBorder + 60, MAP_H - 140, MAP_W - kBorder - 60, MAP_H - 140, 90, 110, kPaintWhite);
+    stains({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 40);
+
     // Road blocks on the streets break up the longest sightlines.
-    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 8, kBarrier | kContainer, 70);
+    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 12, kBarrier | kSandbags | kCar, 70);
 }
 
 void MapGenerator::compoundLot(const IRect& lot, int type) {
@@ -112,7 +125,8 @@ void MapGenerator::compoundLot(const IRect& lot, int type) {
             int fy = rand_.nextBoolean() ? lot.y + 20 : lot.y + lot.height - 50;
             runX(lot.x + 60, lot.x + lot.width - 60, fy, kOuterT, WallMat::Concrete,
                  {randomGap(lot.x + 60, lot.x + lot.width - 60, 220)});
-            scatter(lot, range(5, 7), kContainer | kCrates, 95);
+            parkingBays({lot.x + 80, fy < lot.y + lot.height / 2 ? fy + 60 : lot.y + 60, lot.width - 160, 200});
+            scatter(lot, range(8, 10), kContainer | kCrates | kCar, 95);
             break;
         }
         case 4: {  // yard with a guard hut
@@ -123,7 +137,7 @@ void MapGenerator::compoundLot(const IRect& lot, int type) {
                       lot.y + range(80, std::max(81, lot.height - hh - 80)), hw, hh};
             building(hut, WallMat::Brick, WallMat::Plaster, ZoneType::Interior, 0,
                      kTop | kBottom | kLeft | kRight, 2, false);
-            scatter(lot, range(4, 6), kCrates | kBarrier | kContainer, 95);
+            scatter(lot, range(5, 7), kCrates | kSandbags | kContainer | kBarrier, 95);
             break;
         }
         default: {  // parade ground
@@ -132,7 +146,17 @@ void MapGenerator::compoundLot(const IRect& lot, int type) {
             int cx = lot.x + lot.width / 2;
             int cy = lot.y + lot.height / 2;
             placeCover(kPillar, cx - 28, cy - 28, 60);
-            scatter(lot, range(7, 9), kContainer | kCrates | kPillar | kBarrier, 100);
+            // Painted parade square.
+            IRect sq{lot.x + 120, lot.y + 120, lot.width - 240, lot.height - 240};
+            paintRect({sq.x, sq.y, sq.width, 16}, kPaintYellow);
+            paintRect({sq.x, sq.y + sq.height - 16, sq.width, 16}, kPaintYellow);
+            paintRect({sq.x, sq.y, 16, sq.height}, kPaintYellow);
+            paintRect({sq.x + sq.width - 16, sq.y, 16, sq.height}, kPaintYellow);
+            scatter(lot, range(10, 12), kContainer | kCrates | kSandbags | kBarrier, 100);
+            for (int k = 0; k < 4; k++) {
+                placeCover(kSandbags, k % 2 ? lot.x + lot.width - 260 : lot.x + 90,
+                           k / 2 ? lot.y + lot.height - 140 : lot.y + 90, 60);
+            }
             break;
         }
     }
@@ -156,8 +180,16 @@ void MapGenerator::buildWarehouse() {
     runX(hall.x, hall.x + hall.width, hall.y, 34, WallMat::Brick,
          {{hall.x + hall.width / 4 + range(-120, 120), kDoorW, true},
           {hall.x + hall.width * 3 / 4 + range(-120, 120), kDoorW, true}});
+    const int bay1 = hall.x + hall.width / 3;
+    const int bay2 = hall.x + hall.width * 2 / 3 + range(-80, 80);
+    runTint_ = kTintWindows;
     runX(hall.x, hall.x + hall.width, hall.y + hall.height - 34, 34, WallMat::Brick,
-         {{hall.x + hall.width / 3, 240, false}, {hall.x + hall.width * 2 / 3 + range(-80, 80), 240, false}});
+         {{bay1, 240, false}, {bay2, 240, false}});
+    runTint_ = 0;
+    for (int bay : {bay1, bay2}) {
+        paintRect({bay - 150, hall.y + hall.height - 34 - 200, 300, 32}, kPaintHazard);
+        paintRect({bay - 150, hall.y + hall.height + 30, 300, 32}, kPaintHazard);
+    }
     runY(hall.y + 34, hall.y + hall.height - 34, hall.x, 34, WallMat::Brick,
          {randomGap(hall.y + 34, hall.y + hall.height - 34, kDoorW)});
     int annexY1 = hall.y + range(1150, 1300);
@@ -166,6 +198,8 @@ void MapGenerator::buildWarehouse() {
           randomGap(annexY1 + 40, hall.y + hall.height - 34, kDoorW)});
     L.zones.push_back({hall, ZoneType::Warehouse});
     warehouseRacks({hall.x + 34, hall.y + 34, hall.width - 68, hall.height - 68});
+    // Staging area by the loading bays: pallets of goods waiting to ship.
+    scatter({hall.x + 120, hall.y + hall.height - 300, hall.width - 240, 230}, range(5, 7), kCrates, 70);
 
     // Office annex east of the hall (shares the hall's east wall).
     IRect annex{hall.x + hall.width - 34, hall.y, range(1000, 1150), annexY1 - hall.y};
@@ -177,21 +211,27 @@ void MapGenerator::buildWarehouse() {
     IRect yard{kBorder + 200, hall.y + hall.height + 120, MAP_W - 2 * kBorder - 400,
                MAP_H - kBorder - (hall.y + hall.height + 120) - 120};
     L.zones.push_back({yard, ZoneType::Yard});
-    for (int row = 0; row < 2; row++) {
+    for (int row = 0; row < 3; row++) {
         int y = yard.y + 150 + row * (yard.height - 300) / 2 + range(-30, 30);
         for (int x = yard.x + range(120, 260); x + 260 < yard.x + yard.width; x += range(420, 620)) {
             placeCover(kContainer, x, y, 90);
         }
     }
-    scatter(yard, range(5, 7), kCrates | kBarrier, 95);
+    parkingBays({yard.x + yard.width - 900, yard.y + yard.height / 2 - 100, 800, 200});
+    scatter(yard, range(6, 8), kCrates | kBarrier | kCar, 95);
+    stains(yard, 25);
 
     // West gate yard with a guard hut, north service road with barriers.
     IRect west{kBorder, kBorder, hall.x - kBorder, MAP_H - 2 * kBorder};
     IRect hut{kBorder + range(90, 130), hall.y + range(200, 600), range(340, 400), range(280, 340)};
     hut.width = std::min(hut.width, hall.x - hut.x - 120);
     building(hut, WallMat::Brick, WallMat::Plaster, ZoneType::Interior, 0, kTop | kBottom | kRight, 2, false);
-    scatter(west, range(3, 4), kCrates | kBarrier, 90);
-    scatter({hall.x, kBorder, MAP_W - hall.x - kBorder, hall.y - kBorder}, range(3, 4), kBarrier | kContainer, 70);
+    scatter(west, range(5, 7), kCrates | kBarrier | kSandbags | kCar, 90);
+    // Gate checkpoint on the north service road.
+    for (int k = 0; k < 4; k++) {
+        placeCover(kBarrier, hall.x + 300 + k * 260, kBorder + 110 + (k % 2) * 120, 60);
+    }
+    scatter({hall.x, kBorder, MAP_W - hall.x - kBorder, hall.y - kBorder}, range(5, 6), kBarrier | kCar | kSandbags, 70);
     scatter({annex.x, annex.y + annex.height, MAP_W - annex.x - kBorder, hall.y + hall.height - annex.y - annex.height},
             range(3, 5), kCrates | kContainer | kBarrier, 95);
 
@@ -236,7 +276,7 @@ void MapGenerator::buildOffice() {
                 runY(block.y + kInnerT, block.y + block.height - kInnerT, block.x + block.width - kInnerT, kInnerT,
                      WallMat::Plaster, {randomGap(block.y + kInnerT, block.y + block.height - kInnerT, 180)});
                 L.zones.push_back({block, ZoneType::Courtyard});
-                scatter(block, range(6, 8), kPillar | kCrates | kBarrier, 95);
+                scatter(block, range(8, 11), kPlanter | kPillar | kPlanter, 95);
                 continue;
             }
             int type = types[t++];
@@ -288,10 +328,12 @@ void MapGenerator::buildTown() {
                 for (int k = 0; k < 4; k++) {
                     placeCover(kPillar, cxp + (k % 2 ? 140 : -196), cyp + (k / 2 ? 120 : -176), 40);
                 }
-                scatter(block, range(4, 6), kCrates | kBarrier, 95);
+                scatter(block, range(5, 7), kPlanter | kBarrier, 95);
             } else if (type == 3) {
                 L.zones.push_back({block, ZoneType::Yard});
-                scatter(block, range(6, 8), kContainer | kCrates, 90);
+                parkingBays({block.x + 60, block.y + 60, block.width - 120, 200});
+                parkingBays({block.x + 60, block.y + block.height - 260, block.width - 120, 200});
+                scatter(block, range(6, 8), kCar | kCrates, 90);
             } else if (type == 1) {
                 IRect b{block.x + 40, block.y + 40, block.width - 80, block.height - 80};
                 building(b, WallMat::Brick, WallMat::Plaster, ZoneType::Interior, range(270, 320),
@@ -317,8 +359,28 @@ void MapGenerator::buildTown() {
         }
     }
 
-    // Parked vans on the streets.
-    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 10, kContainer | kBarrier, 70);
+    // Street markings: dashed yellow centre lines, zebra crossings at the
+    // junctions, then parked cars and road blocks.
+    for (int row = 0; row <= rows; row++) {
+        int y = kBorder + row * (bh + street) + street / 2;
+        dashedLine(kBorder + 40, y, MAP_W - kBorder - 40, y, 80, 80, kPaintYellow);
+    }
+    for (int col = 0; col <= cols; col++) {
+        int x = kBorder + col * (bw + street) + street / 2;
+        dashedLine(x, kBorder + 40, x, MAP_H - kBorder - 40, 80, 80, kPaintYellow);
+    }
+    for (int row = 0; row <= rows; row++) {
+        for (int col = 0; col <= cols; col++) {
+            int jx = kBorder + col * (bw + street);
+            int jy = kBorder + row * (bh + street);
+            for (int k = 0; k < 6; k++) {
+                paintRect({jx + 20 + k * 36, jy - 70, 18, 60}, kPaintWhite);
+                paintRect({jx - 70, jy + 20 + k * 36, 60, 18}, kPaintWhite);
+            }
+        }
+    }
+    stains({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 50);
+    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 16, kCar | kBarrier, 70);
 
 }
 
@@ -377,6 +439,7 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
         }
     }
 
+    runTint_ = outer == WallMat::Brick || outer == WallMat::Concrete ? kTintWindows : 0;
     if (!(noWallMask & kTop)) {
         runX(r.x, r.x + r.width, r.y, kOuterT, outer, gaps[0]);
     }
@@ -389,11 +452,17 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
     if (!(noWallMask & kRight)) {
         runY(r.y + kOuterT, r.y + r.height - kOuterT, r.x + r.width - kOuterT, kOuterT, outer, gaps[3]);
     }
+    runTint_ = 0;
     L.zones.push_back({r, zone});
 
+    IRect in{r.x + kOuterT, r.y + kOuterT, r.width - 2 * kOuterT, r.height - 2 * kOuterT};
+    officeRooms_ = zone == ZoneType::Interior;
     if (rooms && minRoom > 0) {
-        subdivide({r.x + kOuterT, r.y + kOuterT, r.width - 2 * kOuterT, r.height - 2 * kOuterT}, inner, minRoom, 0);
+        subdivide(in, inner, minRoom, 0);
+    } else if (zone == ZoneType::Interior) {
+        rooms_.push_back({in, true});
     }
+    officeRooms_ = false;
 }
 
 // BSP rooms. Every split wall gets one doorway, so the rooms form a
@@ -401,11 +470,8 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
 void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) {
     const bool canV = a.width >= 2 * minRoom + kInnerT;
     const bool canH = a.height >= 2 * minRoom + kInnerT;
-    if ((!canV && !canH) || depth > 5) {
-        return;
-    }
-    // Keep some larger rooms.
-    if (depth >= 2 && rand_.nextDouble() < 0.22) {
+    if ((!canV && !canH) || depth > 5 || (depth >= 2 && rand_.nextDouble() < 0.22)) {
+        rooms_.push_back({a, officeRooms_});
         return;
     }
     bool vertical = canV && (!canH || (a.width >= a.height ? rand_.nextDouble() < 0.8 : rand_.nextDouble() < 0.2));
@@ -431,6 +497,7 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
         subdivide({a.x, sy + kInnerT, a.width, a.y + a.height - sy - kInnerT}, m, minRoom, depth + 1);
         return;
     }
+    rooms_.push_back({a, officeRooms_});
 }
 
 // Would a new wall (centre line `along`, from end0 to end1) butt into an
@@ -468,10 +535,10 @@ void MapGenerator::warehouseRacks(const IRect& in) {
             // Some bays are crate stacks instead of racking.
             if (rand_.nextDouble() < 0.2) {
                 for (int x = rack.x; x + 80 <= rack.x + rack.width; x += 84) {
-                    wall({x, y - 22, 80, 80}, WallMat::Crate);
+                    wall({x, y - 22, 80, 80}, WallMat::Crate, 0, rand_.nextDouble() < 0.5 ? 0.3f : 0.6f);
                 }
             } else {
-                wall(rack, WallMat::Rack);
+                wall(rack, WallMat::Rack, 0, 0.82f);
             }
         }
     }
@@ -490,9 +557,16 @@ void MapGenerator::cubicles(const IRect& in) {
             if (rand_.nextDouble() < 0.25) {
                 continue;
             }
+            // Low cubicle partitions: you can see (and be seen) over them
+            // standing, but not while crouched.
             IRect part = rand_.nextDouble() < 0.7 ? IRect{x, y, 170, 18} : IRect{x, y - 60, 18, 150};
             if (canPlace(part, 80)) {
-                wall(part, WallMat::Plaster);
+                wall(part, WallMat::Plaster, 0, 0.4f);
+                IRect desk = part.width > part.height ? IRect{part.x + 25, part.y + 18, 120, 50}
+                                                      : IRect{part.x + 18, part.y + 25, 50, 100};
+                if (rand_.nextDouble() < 0.7 && canPlace(desk, 45)) {
+                    wall(desk, WallMat::Desk, 0, 0.24f);
+                }
             }
         }
     }
@@ -503,13 +577,88 @@ void MapGenerator::cubicles(const IRect& in) {
 // WALL RUNS
 // ============================================================
 
-void MapGenerator::wall(const IRect& r, WallMat m, uint8_t tint) {
+void MapGenerator::wall(const IRect& r, WallMat m, uint8_t tint, float height) {
     if (r.width <= 0 || r.height <= 0) {
         return;
     }
     L.walls.push_back(r);
     L.wallMat.push_back(m);
     L.wallTint.push_back(tint);
+    L.wallHeight.push_back(height);
+}
+
+void MapGenerator::paintRect(const IRect& r, uint8_t paint) {
+    const int pw = MAP_W / PAINT_CELL;
+    const int ph = MAP_H / PAINT_CELL;
+    int x0 = std::max(0, r.x / PAINT_CELL);
+    int y0 = std::max(0, r.y / PAINT_CELL);
+    int x1 = std::min(pw - 1, (r.x + r.width - 1) / PAINT_CELL);
+    int y1 = std::min(ph - 1, (r.y + r.height - 1) / PAINT_CELL);
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            L.paint[static_cast<size_t>(y) * pw + x] = paint;
+        }
+    }
+}
+
+void MapGenerator::dashedLine(int x0, int y0, int x1, int y1, int dash, int gap, uint8_t paint) {
+    if (y0 == y1) {
+        for (int x = x0; x < x1; x += dash + gap) {
+            paintRect({x, y0 - 8, std::min(dash, x1 - x), 16}, paint);
+        }
+    } else {
+        for (int y = y0; y < y1; y += dash + gap) {
+            paintRect({x0 - 8, y, 16, std::min(dash, y1 - y)}, paint);
+        }
+    }
+}
+
+// Row of white parking-bay lines (a lot strip of `lot.height` depth).
+void MapGenerator::parkingBays(const IRect& lot) {
+    for (int x = lot.x; x < lot.x + lot.width; x += 130) {
+        paintRect({x, lot.y, 16, lot.height}, kPaintWhite);
+    }
+}
+
+void MapGenerator::stains(const IRect& area, int count) {
+    for (int i = 0; i < count; i++) {
+        int s = range(32, 80);
+        paintRect({area.x + rand_.nextInt(std::max(1, area.width - s)), area.y + rand_.nextInt(std::max(1, area.height - s)),
+                   s, s * range(5, 9) / 10},
+                  kPaintStain);
+    }
+}
+
+// Carpet and a desk or two in office rooms; small rooms get a crate pile
+// (storage) instead.
+void MapGenerator::furnishRooms() {
+    for (const Room& room : rooms_) {
+        if (!room.office) {
+            continue;
+        }
+        const IRect& a = room.r;
+        bool storage = a.width * a.height < 260 * 300 || rand_.nextDouble() < 0.18;
+        if (!storage) {
+            paintRect({a.x + 16, a.y + 16, a.width - 32, a.height - 32},
+                      rand_.nextBoolean() ? kPaintCarpetBlue : kPaintCarpetSand);
+        }
+        int want = storage ? 1 : (a.width * a.height > 500 * 400 ? 2 : 1);
+        int placed = 0;
+        for (int tries = 0; tries < 30 && placed < want; tries++) {
+            int x = a.x + 70 + rand_.nextInt(std::max(1, a.width - 260));
+            int y = a.y + 70 + rand_.nextInt(std::max(1, a.height - 200));
+            if (storage) {
+                placed += placeCover(kCrates, x, y, 70) ? 1 : 0;
+                continue;
+            }
+            bool horiz = rand_.nextBoolean();
+            IRect desk = horiz ? IRect{x, y, 130, 60} : IRect{x, y, 60, 130};
+            if (canPlace(desk, 70)) {
+                wall(desk, WallMat::Desk, 0, 0.24f);
+                placed++;
+            }
+        }
+    }
 }
 
 MapGenerator::Gap MapGenerator::randomGap(int a, int b, int width) {
@@ -533,16 +682,18 @@ void MapGenerator::runX(int x0, int x1, int y, int t, WallMat m, std::vector<Gap
             continue;
         }
         if (gs - cur >= 12) {
-            wall({cur, y, gs - cur, t}, m);
+            wall({cur, y, gs - cur, t}, m, runTint_);
         }
         addOpening(g, g.pos, y + t / 2.0, true, t);
         if (g.door) {
-            L.doors.emplace_back(gs, y - 6, g.width, t + 12, 120, 0);
+            // Exactly as thick as the wall: a sliding door must never
+            // sweep past the wall face into someone standing against it.
+            L.doors.emplace_back(gs, y, g.width, t, 120, 0);
         }
         cur = ge;
     }
     if (x1 - cur >= 12) {
-        wall({cur, y, x1 - cur, t}, m);
+        wall({cur, y, x1 - cur, t}, m, runTint_);
     }
 }
 
@@ -556,16 +707,16 @@ void MapGenerator::runY(int y0, int y1, int x, int t, WallMat m, std::vector<Gap
             continue;
         }
         if (gs - cur >= 12) {
-            wall({x, cur, t, gs - cur}, m);
+            wall({x, cur, t, gs - cur}, m, runTint_);
         }
         addOpening(g, x + t / 2.0, g.pos, false, t);
         if (g.door) {
-            L.doors.emplace_back(x - 6, gs, t + 12, g.width, 0, 120);
+            L.doors.emplace_back(x, gs, t, g.width, 0, 120);
         }
         cur = ge;
     }
     if (y1 - cur >= 12) {
-        wall({x, cur, t, y1 - cur}, m);
+        wall({x, cur, t, y1 - cur}, m, runTint_);
     }
 }
 
@@ -612,6 +763,9 @@ bool MapGenerator::canPlace(const IRect& r, int clearance) const {
     return !(L.spawn.x > 0 && spawnClear.intersects(r));
 }
 
+// Cover pieces at believable heights (fraction of floor-to-ceiling):
+// waist-high crates, sandbags and jersey barriers (~0.3) shield a crouched
+// body; shipping containers (~0.72) and pillars (1.0) hide a standing one.
 bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
     switch (kind) {
         case kCrates: {
@@ -622,15 +776,18 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             if (!canPlace({x, y, cw, ch}, clearance)) {
                 return false;
             }
-            wall({x, y, s, s}, WallMat::Crate);
+            auto crate = [&](int cx, int cy) {
+                wall({cx, cy, s, s}, WallMat::Crate, 0, rand_.nextDouble() < 0.3 ? 0.6f : 0.3f);
+            };
+            crate(x, y);
             if (pattern >= 1) {
-                wall({x + s, y, s, s}, WallMat::Crate);
+                crate(x + s, y);
             }
             if (pattern >= 2) {
-                wall({x, y + s, s, s}, WallMat::Crate);
+                crate(x, y + s);
             }
             if (pattern == 3) {
-                wall({x + s, y + s, s, s}, WallMat::Crate);
+                crate(x + s, y + s);
             }
             return true;
         }
@@ -641,7 +798,9 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             if (!canPlace(r, clearance)) {
                 return false;
             }
-            wall(r, WallMat::Container, static_cast<uint8_t>(rand_.nextInt(kTintCount)));
+            // Occasionally two stacked: floor to ceiling.
+            wall(r, WallMat::Container, static_cast<uint8_t>(rand_.nextInt(kTintCount)),
+                 rand_.nextDouble() < 0.25 ? 1.0f : 0.72f);
             return true;
         }
         case kPillar: {
@@ -652,13 +811,39 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             wall(r, WallMat::Concrete);
             return true;
         }
+        case kCar: {
+            bool horiz = rand_.nextBoolean();
+            IRect r = horiz ? IRect{x, y, 176, 82} : IRect{x, y, 82, 176};
+            if (!canPlace(r, std::min(clearance, 80))) {
+                return false;
+            }
+            wall(r, WallMat::Car, static_cast<uint8_t>(rand_.nextInt(kTintCount)), 0.36f);
+            return true;
+        }
+        case kSandbags: {
+            bool horiz = rand_.nextBoolean();
+            IRect r = horiz ? IRect{x, y, 170, 46} : IRect{x, y, 46, 170};
+            if (!canPlace(r, clearance)) {
+                return false;
+            }
+            wall(r, WallMat::Sandbag, 0, 0.3f);
+            return true;
+        }
+        case kPlanter: {
+            IRect r{x, y, range(90, 130), range(90, 130)};
+            if (!canPlace(r, clearance)) {
+                return false;
+            }
+            wall(r, WallMat::Planter, 0, 0.26f);
+            return true;
+        }
         default: {
             bool horiz = rand_.nextBoolean();
             IRect r = horiz ? IRect{x, y, 150, 40} : IRect{x, y, 40, 150};
             if (!canPlace(r, clearance)) {
                 return false;
             }
-            wall(r, WallMat::Concrete);
+            wall(r, WallMat::Barrier, 0, 0.3f);
             return true;
         }
     }
@@ -666,7 +851,7 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
 
 int MapGenerator::scatter(const IRect& area, int count, int kinds, int clearance) {
     std::vector<int> pool;
-    for (int k : {kCrates, kContainer, kPillar, kBarrier}) {
+    for (int k : {kCrates, kContainer, kPillar, kBarrier, kCar, kSandbags, kPlanter}) {
         if (kinds & k) {
             pool.push_back(k);
         }

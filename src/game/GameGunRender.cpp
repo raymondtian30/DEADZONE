@@ -169,6 +169,14 @@ void Game::drawGun(Canvas& g) const {
 
     const Affine old = g.getTransform();
     g.setStroke(1);
+    // Suppressor fit / removal: the rifle swings in and tips up so the
+    // muzzle comes into view while the support hand works the can.
+    const double fit = suppressorFit01();
+    const double env = fit > 0 ? std::sin(fit * kPi) : 0.0;
+    if (env > 0) {
+        g.translate(-170 * env, -40 * env);
+        g.rotate(-0.3 * env, px, py);
+    }
     double wob = reloadDip() * std::sin(player.reloadT * 10) * 6.0;
     g.translate(wob * nx, std::fabs(wob) * 0.5);
     // Scale about the rear pivot so the drawn muzzle reaches the tracer
@@ -242,10 +250,17 @@ void Game::drawGun(Canvas& g) const {
     for (int s = 76; s < 160; s += 14) {
         g.fillOval(ii(px + dx * s) - 4, ii(py + dy * s) - 2, 8, 10);
     }
-    Vec2 support = {px + dx * 104 + nx * 20, py + dy * 104 + ny * 20};
-    sleeve(g, support.x, support.y, 0.22, 0.975, 300, 22, 36);
-    g.setColor(RGBA(205, 165, 125));
-    g.fillOval(ii(support.x) - 22, ii(support.y) - 14, 46, 30);
+    // Suppressor position along the bore: 0 = seated, 1 = off the barrel.
+    double canOff = player.suppressor ? 0.0 : 1.0;
+    if (fit > 0) {
+        auto ease = [](double t) {
+            t = std::max(0.0, std::min(1.0, t));
+            return t * t * (3 - 2 * t);
+        };
+        canOff = player.suppressorFitting ? 1.0 - ease((fit - 0.12) / 0.4) : ease((fit - 0.45) / 0.4);
+    }
+    const double canS0 = 190 + canOff * 140;
+    const double canLen = 76;
 
     // Barrel, front sight, muzzle device.
     gunQuad(g, px, py, dx, dy, nx, ny, 168, 8, 196 - slide, 7, RGBA(24, 25, 29));
@@ -258,8 +273,37 @@ void Game::drawGun(Canvas& g) const {
     g.setColor(pal::Black);
     g.fillOval(ii(px + dx * (196 - slide)) - 5, ii(py + dy * (196 - slide)) - 5, 10, 10);
 
-    double tipX = px + dx * (226 - slide), tipY = py + dy * (226 - slide);
-    if (muzzle > 0) {
+    // Suppressor can with knurled bands; the bands roll while it twists.
+    if (canOff < 0.999) {
+        double s0 = canS0 - slide;
+        gunQuad(g, px, py, dx, dy, nx, ny, s0, 14, s0 + canLen, 14, RGBA(30, 31, 35));
+        gunQuad(g, px, py, dx, dy, nx, ny, s0 + canLen - 4, 14, s0 + canLen, 12, RGBA(14, 15, 17));
+        g.setColor(RGBA(58, 60, 66));
+        double twist = fit * 60;
+        for (double k = 0; k < canLen - 8; k += 12) {
+            double s = s0 + 6 + std::fmod(k + twist, canLen - 12);
+            Vec2 a = at(s, -14), b = at(s, 14);
+            g.drawLine(a.x, a.y, b.x, b.y);
+        }
+        g.setColor(RGBA(90, 92, 98));
+        Vec2 hl0 = at(s0 + 4, -10), hl1 = at(s0 + canLen - 6, -10);
+        g.drawLine(hl0.x, hl0.y, hl1.x, hl1.y);
+    }
+
+    // Support hand: on the handguard, or on the can while it is worked.
+    double handBlend = std::min(1.0, env * 1.7);
+    double handS = 104 + (canS0 + canLen * 0.5 - 104) * handBlend;
+    Vec2 support = {px + dx * handS + nx * (20 - 6 * handBlend), py + dy * handS + ny * (20 - 6 * handBlend)};
+    sleeve(g, support.x, support.y, 0.22, 0.975, 300, 22, 36);
+    g.setColor(RGBA(205, 165, 125));
+    g.fillOval(ii(support.x) - 22, ii(support.y) - 14, 46, 30);
+
+    const double muzzleS = player.suppressor && fit == 0 ? canS0 + canLen : 226;
+    double tipX = px + dx * (muzzleS - slide), tipY = py + dy * (muzzleS - slide);
+    if (muzzle > 0 && suppressedNow()) {
+        g.setColor(RGBA(255, 190, 90, 90));
+        g.fillOval(ii(tipX) - 6, ii(tipY) - 6, 12, 12);
+    } else if (muzzle > 0) {
         g.setColor(RGBA(255, 170, 40, 150));
         g.fillOval(ii(tipX) - 15, ii(tipY) - 15, 30, 30);
         g.setColor(RGBA(255, 240, 190));

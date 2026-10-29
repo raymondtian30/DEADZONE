@@ -67,6 +67,36 @@ struct RayHit {
     double hx, hy;
 };
 
+// Low cover a render ray passes over before its full-height hit.
+struct LowHits {
+    static constexpr int kMax = 6;
+    struct Hit {
+        double t0, t1;  // entry / exit distance along the ray
+        int idx;
+    };
+    int n = 0;
+    Hit h[kMax];
+};
+
+// How a soldier is drawn (enemies and the third-person player).
+struct SoldierLook {
+    RGBA uniform, uniformDark, pants, vest, helmet, gear, skin;
+};
+
+struct SoldierPose {
+    double x = 0;
+    double feetY = 0;
+    double height = 100;   // pixels, feet to helmet top
+    int dir = 1;           // +1: the soldier faces screen-right
+    double front = 1;      // cos(facing vs camera): 1 facing us, -1 facing away
+    double walk = 0;
+    double speed01 = 0;
+    double raise = 0;      // 0 low ready, 1 shouldered
+    bool muzzle = false;
+    int brightness = 230;
+    bool flash = false;
+};
+
 // 3D projection of a point at a fractional wall height.
 struct Projection {
     int horizon;
@@ -102,6 +132,7 @@ public:
     void throwGrenade();
     void toggleSuppressor();
     void setYaw(double radians) { player.angle = radians; }
+    void frameNearestEnemy();
 
 private:
     friend struct GameTest;
@@ -147,10 +178,14 @@ private:
     int cellY(double v) const;
     void buildWallGrid();
     void rebuildDoorCache();
-    int wallAt(double px, double py) const;
+    int wallAt(double px, double py, double minHeight = 0.0) const;
     bool wallsIntersect(const IRect& r) const;
-    RayHit raycast(double x, double y, double angle, double maxDist = 3000) const;
-    bool los(double x1, double y1, double x2, double y2) const;
+    // Walls lower than minHeight are ignored (or reported in low, if given).
+    RayHit raycast(double x, double y, double angle, double maxDist = 3000, double minHeight = 0.0,
+                   LowHits* low = nullptr) const;
+    // Line of sight at a height: only walls at least minHeight tall block it.
+    bool los(double x1, double y1, double x2, double y2, double minHeight = 0.45) const;
+    double playerHeadHeight() const { return player.crouched ? 0.28 : 0.48; }
     void occluders(double x1, double y1, double x2, double y2, int& wallsCrossed, int& doorsCrossed) const;
     bool segmentWalkable(double x1, double y1, double x2, double y2, double margin) const;
     void buildZoneGrid();
@@ -205,6 +240,8 @@ private:
     void thinkSuspicious(Enemy& enemy);
     void thinkAlert(Enemy& enemy);
     void thinkCombat(Enemy& enemy);
+    bool soundMovingAway(const Enemy& enemy) const;
+    void pursueStep(Enemy& enemy);
     void setTactic(Enemy& enemy, Tactic t);
     void updateFacing(Enemy& enemy, double dt);
     void enemyWeapon(Enemy& enemy, double dt);
@@ -229,6 +266,9 @@ private:
     void updateProjectiles(double dt);
     void updateEffects(double dt);
     void updateViewmodel(double dt);
+    void updateSuppressorFit(double dt);
+    bool suppressedNow() const { return player.suppressor && player.weapon == 0; }
+    double suppressorFit01() const;
     void updatePlayerMovement(double dt);
     void updateGrenades(double dt);
     void explode(double x, double y);
@@ -240,16 +280,19 @@ private:
     void renderScene(Canvas& g);
     void renderWorldPixels(int horizon);
     void drawWallColumn(int ray, int horizon, double ex, double ey, double fov);
+    void drawLowCover(int ray, int horizon, double ex, double ey, double rayAngle, const LowHits& low, double limit);
+    int capRgb(int wallIdx, int wx, int wy) const;
+    void restoreNearer(Canvas& g, double x0, double y0, double x1, double y1, double depth);
     void drawParticles(Canvas& g) const;
-    void drawThirdPersonPlayer(Canvas& g) const;
+    void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
 
     // ---- GameActorRender.cpp ----
-    void drawEnemies(Canvas& g) const;
-    void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy) const;
+    void drawEnemies(Canvas& g);
+    void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;
-    void segLine(Canvas& g, int x0, int y0, int x1, int y1, double distance) const;
+    void drawSoldier(Canvas& g, const SoldierPose& pose, const SoldierLook& look) const;
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
@@ -281,6 +324,8 @@ private:
     std::vector<IRect> walls;
     std::vector<WallMat> wallMat;
     std::vector<uint8_t> wallTint;
+    std::vector<float> wallHeight;
+    std::vector<uint8_t> paint;  // floor decals (MapLayout::paint)
     std::vector<Door> doors;
     std::vector<Zone> zones;
     ZoneType baseZone = ZoneType::Street;
@@ -348,6 +393,8 @@ private:
     std::vector<double> zbuffer;
     std::vector<uint32_t> worldPx;    // 0x00RRGGBB, written by the raycaster
     std::vector<uint32_t> worldRgba;  // RGBA8 copy uploaded to the GPU
+    std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)
+    std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;
     std::vector<double> viewDirY;
     PixelImage wallTexture;

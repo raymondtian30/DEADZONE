@@ -46,7 +46,7 @@ void Game::spawnEnemyPatrols() {
             double bestLen = -1;
             for (int k = 0; k < 8; k++) {
                 double a = k * kPi / 4;
-                RayHit hit = raycast(e.x, e.y, a, 2500);
+                RayHit hit = raycast(e.x, e.y, a, 2500, 0.5);
                 if (hit.dist > bestLen) {
                     bestLen = hit.dist;
                     e.postFacing = a;
@@ -153,7 +153,7 @@ void Game::perceive(Enemy& e, double dt) {
     const double rel = std::fabs(normAng(std::atan2(dy, dx) - e.facing));
     const bool inCone = rel < fov / 2 || d < bal::NEAR_SENSE;
 
-    if (d >= range || !inCone || !los(e.x, e.y, player.x, player.y)) {
+    if (d >= range || !inCone || !los(e.x, e.y, player.x, player.y, playerHeadHeight())) {
         e.visibleFor = 0;
         e.aw.notSeeing(dt);
         return;
@@ -177,7 +177,7 @@ void Game::perceive(Enemy& e, double dt) {
         vis *= bal::VIS_SPRINT;
     }
     if (timeNow - firedT < 0.3) {
-        vis *= player.suppressor ? bal::VIS_FIRING_SUPPRESSED : bal::VIS_FIRING;
+        vis *= suppressedNow() ? bal::VIS_FIRING_SUPPRESSED : bal::VIS_FIRING;
     }
     if (rel > fov * 0.3 && d >= bal::NEAR_SENSE) {
         vis *= bal::VIS_PERIPHERAL;
@@ -297,9 +297,7 @@ void Game::thinkSuspicious(Enemy& e) {
     e.focus = e.heardPos;
 
     const Vec2 self{e.x, e.y};
-    if (e.tactic == Tactic::Investigate && e.prof().pursues && e.heardAge < 1.0
-            && dist(e.prevHeardPos, e.heardPos) > 60
-            && dist(self, e.heardPos) > dist(self, e.prevHeardPos)) {
+    if (e.tactic == Tactic::Investigate && soundMovingAway(e)) {
         setTactic(e, Tactic::Pursue);
     }
 
@@ -308,11 +306,7 @@ void Game::thinkSuspicious(Enemy& e) {
             setTactic(e, Tactic::Investigate);
             return;
         }
-        if (dist(self, e.heardPos) > bal::PURSUE_GAP) {
-            setGoal(e, e.heardPos, 1);
-        } else {
-            clearGoal(e);
-        }
+        pursueStep(e);
         return;
     }
 
@@ -346,6 +340,26 @@ void Game::thinkSuspicious(Enemy& e) {
     }
 }
 
+// The noise came from somewhere new, further away than last time: someone
+// walked past. Stalkers follow instead of turning to confront it.
+bool Game::soundMovingAway(const Enemy& e) const {
+    const Vec2 self{e.x, e.y};
+    return e.prof().pursues && e.heardAge < 1.0 && dist(e.prevHeardPos, e.heardPos) > 60
+            && dist(self, e.heardPos) > dist(self, e.prevHeardPos);
+}
+
+// Sneak after the latest noise, staying a few metres behind it.
+void Game::pursueStep(Enemy& e) {
+    e.hasFocus = true;
+    e.focus = e.heardPos;
+    if (dist({e.x, e.y}, e.heardPos) > bal::PURSUE_GAP) {
+        setGoal(e, e.heardPos, 1);
+    } else {
+        clearGoal(e);
+        e.gait = 1;
+    }
+}
+
 // Alert / on edge: knows something is wrong. Search the last known
 // position, hold an ambush, or follow a flank order from the squad.
 void Game::thinkAlert(Enemy& e) {
@@ -353,6 +367,15 @@ void Game::thinkAlert(Enemy& e) {
     const Vec2 target = e.hasLkp && e.lkpAge < 45 ? e.lkp : e.heardPos;
 
     switch (e.tactic) {
+        case Tactic::Pursue:
+            // Still only an ear on them: keep stalking the noise.
+            if (!e.hasLkp && e.heardAge < 6) {
+                pursueStep(e);
+                return;
+            }
+            setTactic(e, Tactic::Search);
+            buildSearch(e, target);
+            break;
         case Tactic::Flank:
             if (e.hasGoal && e.tacticT < 14) {
                 return;
@@ -382,6 +405,12 @@ void Game::thinkAlert(Enemy& e) {
             break;
         default: {
             // Just alerted.
+            if ((e.tactic == Tactic::Investigate || e.tactic == Tactic::Patrol || e.tactic == Tactic::Guard)
+                    && !e.hasLkp && soundMovingAway(e)) {
+                setTactic(e, Tactic::Pursue);
+                pursueStep(e);
+                return;
+            }
             Vec2 spot;
             Vec2 watch;
             if (e.prof().ambushes && e.hasLkp && rand.nextDouble() < 0.6 && ambushSpot(e, target, spot, watch)) {
@@ -647,6 +676,8 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * spread;
     double angle = angleTo(e, target) + err;
     Bullet b = Bullet::enemyShot(e.x + std::cos(angle) * 25, e.y + std::sin(angle) * 25, angle);
+    // Aimed at the chest: waist-high cover stops it if the player crouches.
+    b.height01 = player.crouched ? 0.22 : 0.38;
     b.damage = bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN);
     enemyBullets.push_back(b);
     e.ammo--;

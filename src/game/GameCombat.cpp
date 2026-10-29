@@ -52,7 +52,7 @@ void Game::kickDoor() {
         // Reach check: whatever the ray hits first must be this door (not a
         // wall / another door). los() can't be used - it treats the door
         // itself as blocking.
-        RayHit reach = raycast(player.x, player.y, std::atan2(dy, dx), d + 40);
+        RayHit reach = raycast(player.x, player.y, std::atan2(dy, dx), d + 40, 0.5);
         if (reach.door != static_cast<int>(i)) {
             continue;
         }
@@ -109,7 +109,7 @@ void Game::shootOne() {
     if (now - lastShot < fireDelay) {
         return;
     }
-    if (player.reloading) {
+    if (player.reloading || player.suppressorT > 0) {
         return;
     }
 
@@ -156,9 +156,8 @@ void Game::shootOne() {
         secondarySound();
     }
 
-    if (player.suppressor) {
-        playerNoise(player.weapon == 0 ? bal::NOISE_RIFLE_SUPPRESSED : bal::NOISE_PISTOL_SUPPRESSED,
-                    sound::Category::SuppressedFire, "SUPPRESSED SHOT");
+    if (suppressedNow()) {
+        playerNoise(bal::NOISE_RIFLE_SUPPRESSED, sound::Category::SuppressedFire, "SUPPRESSED SHOT");
     } else {
         playerNoise(player.weapon == 0 ? bal::NOISE_RIFLE : bal::NOISE_PISTOL, sound::Category::Gunfire, "GUNFIRE");
     }
@@ -170,7 +169,7 @@ void Game::shootOne() {
             + (player.sprinting ? MOVE_SPREAD_PENALTY * 0.5 : 0);
     double baseSpread = player.weapon == 0 ? BULLET_SPREAD : SECONDARY_SPREAD;
     double adsTighten = 1.0 - ads01 * 0.65;
-    double shotSpread = (baseSpread + movePenalty) * adsTighten;
+    double shotSpread = (baseSpread + movePenalty) * adsTighten * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0);
 
     // Converging fire: spawn at the barrel tip but aim at whatever is under
     // the crosshair, so rounds leave the (offset) muzzle and fly toward the
@@ -182,7 +181,7 @@ void Game::shootOne() {
     double angle = baseAim + (rand.nextDouble() * 2.0 - 1.0) * shotSpread;
 
     Bullet bullet(bx0 + std::cos(angle) * 8, by0 + std::sin(angle) * 8, angle);
-    bullet.damage = (player.weapon == 0 ? 25 : 35) * (player.suppressor ? 0.85 : 1.0);
+    bullet.damage = (player.weapon == 0 ? 25 : 35) * (suppressedNow() ? 0.85 : 1.0);
     createMuzzleSmoke(bullet.x, bullet.y);
 
     // Vertical aim: the round starts slightly below eye level (muzzle
@@ -212,9 +211,12 @@ void Game::shootOne() {
     tracers.push_back(tracer);
 
     crossFlashT = 0.06;
-    muzzle = player.suppressor ? 0.02 : 0.045;
-    recoil = std::min(14.0, recoil + (player.weapon == 0 ? 6 : 8));
-    recoilPitch = std::min(0.05, recoilPitch + (player.weapon == 0 ? 0.010 : 0.014));
+    muzzle = suppressedNow() ? 0.02 : 0.045;
+    // The can's weight up front and the gas it pushes back make the
+    // suppressed rifle kick harder.
+    const double kick = suppressedNow() ? bal::SUPPRESSOR_RECOIL : 1.0;
+    recoil = std::min(18.0, recoil + (player.weapon == 0 ? 6 : 8) * kick);
+    recoilPitch = std::min(0.065, recoilPitch + (player.weapon == 0 ? 0.010 : 0.014) * kick);
     slideKick = 1.0;
     shellT = 0;
     shellX = player.weapon == 0 ? WIDTH - 300 : 700;
@@ -228,7 +230,7 @@ void Game::shootOne() {
 }
 
 void Game::startReload() {
-    if (player.reloading) {
+    if (player.reloading || player.suppressorT > 0) {
         return;
     }
     int currentMag = player.weapon == 0 ? player.mag : player.secondaryMag;
@@ -294,7 +296,7 @@ double Game::barrelWorldY() const {
 // centre ray, or a far point if the ray hits nothing.
 Vec2 Game::crosshairWorldHit() const {
     Vec2 e = eye();
-    RayHit hit = raycast(e.x, e.y, player.angle, 3000);
+    RayHit hit = raycast(e.x, e.y, player.angle, 3000, 0.5);
     if (hit.idx >= 0 || hit.door >= 0) {
         return {hit.hx, hit.hy};
     }
@@ -434,6 +436,7 @@ void Game::updateGame(double dt) {
 
     updatePlayerMovement(std::hypot(player.x - oldX, player.y - oldY));
     updateReload(dt);
+    updateSuppressorFit(dt);
     updateGrenades(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
@@ -462,7 +465,7 @@ void Game::updateGame(double dt) {
     }
 
     // ---- ADS ----
-    double adsTarget = input.aimHeld && player.health > 0 ? 1 : 0;
+    double adsTarget = input.aimHeld && player.health > 0 && player.suppressorT <= 0 ? 1 : 0;
     ads01 += (adsTarget - ads01) * std::min(1.0, dt * 10);
     if (std::fabs(adsTarget - ads01) < 0.002) {
         ads01 = adsTarget;
@@ -496,6 +499,27 @@ void Game::updateGame(double dt) {
 
     crossFlashT = std::max(0.0, crossFlashT - dt);
     updateNoiseMeter(dt);
+}
+
+void Game::updateSuppressorFit(double dt) {
+    if (player.suppressorT <= 0) {
+        return;
+    }
+    double before = suppressorFit01();
+    player.suppressorT -= dt;
+    double now = suppressorFit01();
+    // Thread clicks while it twists.
+    for (double mark : {0.45, 0.58, 0.71}) {
+        if (before < mark && now >= mark) {
+            audio.playTone(1500 + rand.nextDouble() * 300, 18, 0.12);
+        }
+    }
+    if (player.suppressorT <= 0) {
+        player.suppressorT = 0;
+        player.suppressor = player.suppressorFitting;
+        shootMsg(player.suppressor ? "SUPPRESSOR ON" : "SUPPRESSOR OFF");
+        playLocal(sfx.magClick, 0.35, 1.3);
+    }
 }
 
 // One noise event per footstep, by stance. (The argument is the distance

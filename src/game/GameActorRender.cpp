@@ -12,7 +12,7 @@ using namespace cfg;
 // ENEMIES
 // ============================================================
 
-void Game::drawEnemies(Canvas& g) const {
+void Game::drawEnemies(Canvas& g) {
     struct Item {
         double distance;
         int screenX;
@@ -27,11 +27,11 @@ void Game::drawEnemies(Canvas& g) const {
         double dy = enemy.y - e.y;
         double distance = std::hypot(dx, dy);
 
-        // Never draw an enemy whose body is behind a wall.
-        if (!los(e.x, e.y, enemy.x, enemy.y) || distance <= 5) {
+        // Never draw an enemy whose upper body is behind a wall. (Low cover
+        // in front only hides part of them: restoreNearer clips that.)
+        if (distance <= 5 || !los(e.x, e.y, enemy.x, enemy.y)) {
             continue;
         }
-
         double angle = normAng(std::atan2(dy, dx) - player.angle);
         if (std::fabs(angle) < fov / 2 + 0.2) {
             int sx = WIDTH / 2 + static_cast<int>(angle / (fov / 2) * (WIDTH / 2));
@@ -41,320 +41,331 @@ void Game::drawEnemies(Canvas& g) const {
 
     // Far enemies first.
     std::sort(list.begin(), list.end(), [](const Item& a, const Item& b) { return a.distance > b.distance; });
-
     for (const Item& item : list) {
         drawOneEnemy(g, item.distance, item.screenX, *item.enemy);
     }
 }
 
-void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy) const {
-    int brightness = std::max(65, static_cast<int>(230 * (1 - distance / 2600)));
-    if (enemy.flash > 0) {
-        brightness = 255;
-    }
+void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy) {
+    static const SoldierLook kLooks[3] = {
+        // Woodland, desert, urban.
+        {RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56), RGBA(70, 78, 58),
+         RGBA(30, 33, 28), pal::Skin},
+        {RGBA(150, 128, 96), RGBA(110, 92, 66), RGBA(128, 110, 82), RGBA(118, 104, 76), RGBA(136, 118, 88),
+         RGBA(58, 50, 40), RGBA(198, 150, 112)},
+        {RGBA(76, 82, 96), RGBA(50, 54, 66), RGBA(58, 62, 74), RGBA(40, 44, 50), RGBA(46, 50, 56),
+         RGBA(26, 28, 32), RGBA(170, 126, 96)},
+    };
+    const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, HEIGHT * WALL_SCALE / std::max(1.0, distance)));
 
-    RGBA shirt = pal::Shirt;
-    RGBA shirtDark = pal::ShirtDark;
-    RGBA pants = pal::Pants;
-    if (enemy.variant == 1) {
-        shirt = RGBA(90, 70, 55);
-        shirtDark = RGBA(60, 45, 35);
-        pants = RGBA(50, 55, 45);
-    } else if (enemy.variant == 2) {
-        shirt = RGBA(70, 75, 95);
-        shirtDark = RGBA(48, 52, 68);
-        pants = RGBA(35, 38, 50);
-    }
-
-    const RGBA cSkin = shade(enemy.flash <= 0 ? pal::Skin : pal::White, brightness);
-    const RGBA cSkinShadow = shade(pal::SkinShadow, brightness);
-    const RGBA cShirt = shade(shirt, brightness);
-    const RGBA cShirtDark = shade(shirtDark, brightness);
-    const RGBA cPants = shade(pants, brightness);
-    const RGBA cBoots = shade(pal::Boots, brightness);
-    const RGBA cVest = shade(pal::Vest, brightness);
-    const RGBA cHelmet = shade(pal::Helmet, brightness);
-    const RGBA cHelmetDark = shade(pal::HelmetDark, brightness);
-    const RGBA cWebbing = shade(RGBA(38, 43, 34), brightness);
-    const RGBA cPlate = shade(RGBA(49, 55, 43), brightness);
-    const RGBA cGearDark = shade(RGBA(22, 25, 23), brightness);
-    const RGBA cKnee = shade(RGBA(31, 34, 35), brightness);
-
-    // ========================================================
-    // PROJECTION
-    // ========================================================
-
-    // Same calibrated projection as walls: enemies stand on the floor (feet
-    // at wall bottom) and are ~52% of wall height - roughly a 6ft person vs.
-    // a 10-11ft wall. Doors use 0.68, so people read smaller than doorways.
-    int horizon = static_cast<int>(cameraHorizon());
-    double wallH = HEIGHT * WALL_SCALE / std::max(1.0, distance);
-    wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
-    double projectedHeight = wallH * 0.52;
-    int feetY = horizon + static_cast<int>(wallH / 2.0);
-
-    const Affine enemyTransform = g.getTransform();
-    if (enemy.dead) {
-        double fall = std::min(1.0, enemy.deathT * 2.2);
-        g.rotate(enemy.ragdollAngle * fall, screenX, feetY);
-    }
-
-    // Which way is the enemy facing relative to the camera? Mirrors the
-    // weapon side and hides the face when they look away.
+    // Facing relative to the camera: front / side / back view and which
+    // side of the screen the weapon points to.
     const Vec2 cam = eye();
-    const double toCam = std::atan2(cam.y - enemy.y, cam.x - enemy.x);
-    const double rel = normAng(enemy.facing - toCam);
-    const bool away = !enemy.dead && std::fabs(rel) > 2.2;
+    const double rel = normAng(enemy.facing - std::atan2(cam.y - enemy.y, cam.x - enemy.x));
     const double rightX = std::cos(player.angle + kPi / 2);
     const double rightY = std::sin(player.angle + kPi / 2);
-    const int dir = std::cos(enemy.facing) * rightX + std::sin(enemy.facing) * rightY >= 0 ? 1 : -1;
-    auto mx = [&](int x) { return dir > 0 ? x : 2 * screenX - x; };
 
-    int bodyH = std::max(24, static_cast<int>(projectedHeight));
-    int bodyW = std::max(16, bodyH / 2);
-    int legH = static_cast<int>(bodyH * 0.45);
-    int torsoH = bodyH - legH;
-    int bodyY = feetY - bodyH;
-    int hipY = bodyY + torsoH;
+    SoldierPose pose;
+    pose.x = screenX;
+    pose.feetY = cameraHorizon() + wallH / 2.0;
+    pose.height = wallH * 0.52;
+    pose.dir = std::cos(enemy.facing) * rightX + std::sin(enemy.facing) * rightY >= 0 ? 1 : -1;
+    pose.front = enemy.dead ? 1.0 : std::cos(rel);
+    pose.walk = enemy.walk;
+    pose.speed01 = std::max(0.0, std::min(1.0, std::hypot(enemy.vx, enemy.vy) / 120.0));
+    pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
+    pose.muzzle = enemy.muzzleT > 0;
+    pose.brightness = std::max(65, static_cast<int>(230 * (1 - distance / 2800)));
+    pose.flash = enemy.flash > 0;
 
-    double speed01 = std::max(0.0, std::min(1.0, std::hypot(enemy.vx, enemy.vy) / 120.0));
-    // Idle breathing when still, bigger leg swings when moving.
-    double breathe = std::sin(timeNow * 4.4) * bodyH * 0.008;
-    double walk = std::sin(enemy.walk) * (bodyH * (0.008 + 0.035 * speed01));
-    int stepL = static_cast<int>(walk * 0.9);
-    int stepR = static_cast<int>(-walk * 0.9);
-    // Vertical bob: rises on each step, settles when idle.
-    int enemyBobY = static_cast<int>(std::fabs(std::cos(enemy.walk)) * bodyH * 0.02 * speed01 + breathe);
-    bodyY -= enemyBobY;
-    hipY -= enemyBobY;
-    feetY -= enemyBobY / 2;
-
-    int slices = std::max(8, bodyW / 3);
-    int stripW = std::max(2, bodyW / slices + 1);
-    int legW = std::max(3, stripW * 2);
-    int legLX = screenX - bodyW / 4;
-    int legRX = screenX + bodyW / 4;
-    const bool legLVisible = !occluded(legLX, distance);
-    const bool legRVisible = !occluded(legRX, distance);
-
-    // ========================================================
-    // LEGS
-    // ========================================================
-
-    g.setColor(cPants);
-    g.setStroke(legW, Cap::Butt);
-    if (legLVisible) {
-        g.drawLine(legLX, hipY, legLX + stepL / 2, feetY - 6);
-    }
-    if (legRVisible) {
-        g.drawLine(legRX, hipY, legRX + stepR / 2, feetY - 6);
+    SoldierLook look = kLooks[enemy.variant % 3];
+    if (pose.flash) {
+        look.skin = pal::White;
     }
 
-    // Boots.
-    g.setColor(cBoots);
-    if (legLVisible) {
-        g.fillRect(legLX - bodyW / 6 + stepL / 2, feetY - 8, bodyW / 3, 7);
+    const Affine before = g.getTransform();
+    if (enemy.dead) {
+        double fall = std::min(1.0, enemy.deathT * 2.2);
+        g.rotate(enemy.ragdollAngle * fall, pose.x, pose.feetY);
     }
-    if (legRVisible) {
-        g.fillRect(legRX - bodyW / 6 + stepR / 2, feetY - 8, bodyW / 3, 7);
-    }
+    drawSoldier(g, pose, look);
+    g.setTransform(before);
 
-    // Knee pads and boot toe caps break up the pipe-cleaner leg silhouette.
-    int kneeY = hipY + (feetY - hipY) * 2 / 3;
-    if (legLVisible) {
-        g.setColor(cKnee);
-        g.fillOval(legLX - legW / 2, kneeY - legW / 2, legW + 2, legW + 2);
-        g.setColor(cBoots);
-        g.fillRoundRect(legLX - bodyW / 6 + stepL / 2, feetY - 8, bodyW / 3 + 3, 8, 3, 3);
-    }
-    if (legRVisible) {
-        g.setColor(cKnee);
-        g.fillOval(legRX - legW / 2, kneeY - legW / 2, legW + 2, legW + 2);
-        g.setColor(cBoots);
-        g.fillRoundRect(legRX - bodyW / 6 + stepR / 2, feetY - 8, bodyW / 3 + 3, 8, 3, 3);
-    }
-
-    // Ground shadow.
-    if (!enemy.dead && !occluded(screenX, distance)) {
-        g.setColor(RGBA(0, 0, 0, 70));
-        int shadowW = static_cast<int>(bodyW * 1.1);
-        g.fillOval(screenX - shadowW / 2, feetY - 7, shadowW, 9);
-    }
-
-    // ========================================================
-    // TORSO (vertical slices, each z-tested against the walls)
-    // ========================================================
-
-    g.setStroke(stripW, Cap::Butt);
-    g.setColor(cShirt);
-    for (int s = 0; s < slices; s++) {
-        int sx = static_cast<int>(screenX - bodyW / 2.0 + (s + 0.5) * bodyW / slices);
-        if (sx < 0 || sx >= WIDTH || occluded(sx, distance)) {
-            continue;
-        }
-        g.drawLine(sx, bodyY + 6, sx, hipY);
-    }
-    g.setStroke(1);
-
-    // Vest.
-    int vestW = static_cast<int>(bodyW * 0.55);
-    if (!occluded(screenX, distance)) {
-        int vestY = bodyY + 10;
-        int vestH = static_cast<int>(torsoH * 0.55);
-        g.setColor(cVest);
-        g.fillRect(screenX - vestW / 2, vestY, vestW, vestH);
-
-        // Plate carrier: webbing rows, magazine pouches and a small radio
-        // make the torso read as tactical kit rather than a flat shirt.
-        g.setColor(cPlate);
-        g.fillRoundRect(screenX - vestW / 2 + 2, vestY + 4, vestW - 4, std::max(8, vestH - 8), 5, 5);
-        g.setColor(cWebbing);
-        for (int row = 0; row < 3; row++) {
-            int wy = vestY + 8 + row * std::max(4, vestH / 5);
-            g.fillRect(screenX - vestW / 2 + 4, wy, vestW - 8, std::max(2, bodyH / 45));
-        }
-        int pouchW = std::max(4, vestW / 4);
-        int pouchH = std::max(6, vestH / 3);
-        for (int pouch = -1; pouch <= 1; pouch++) {
-            int px = screenX + pouch * (pouchW + 2) - pouchW / 2;
-            g.setColor(cGearDark);
-            g.fillRoundRect(px, vestY + vestH / 2, pouchW, pouchH, 3, 3);
-            g.setColor(cWebbing);
-            g.fillRect(px + 1, vestY + vestH / 2 + 2, pouchW - 2, std::max(1, bodyH / 55));
-        }
-        // Radio on the shoulder with an antenna that moves with the body.
-        g.setColor(cGearDark);
-        g.fillRoundRect(screenX + vestW / 2 - 4, vestY + 4, std::max(4, bodyW / 8), std::max(8, bodyH / 9), 3, 3);
-        g.setStroke(std::max(1, bodyW / 32));
-        g.drawLine(screenX + vestW / 2, vestY + 4, screenX + vestW / 2 + bodyW / 10, vestY - bodyH / 12);
-        g.setStroke(1);
-    }
-
-    // ========================================================
-    // ARMS / GUN
-    // ========================================================
-
-    int armY = bodyY + 18;
-    double raise = std::max(0.0, std::min(1.0, enemy.raise));
-    int gunBackX = screenX + 2;
-    int gunBackY = static_cast<int>(armY + 12 - raise * 13);
-    int gunLen = std::max(26, static_cast<int>(bodyW * 1.15));
-    int gunTipX = gunBackX + gunLen;
-    int gunTipY = gunBackY - 3;
-    int gunW = std::max(4, bodyW / 5);
-    int gunMid = gunBackX + static_cast<int>(gunLen * 0.55);
-    int gunFore = gunBackX + static_cast<int>(gunLen * 0.8);
-    int gunGrip = gunBackX + static_cast<int>(gunLen * 0.3);
-
-    const RGBA cGun = shade(pal::Gunmetal, brightness);
-    const RGBA cGunLight = shade(pal::GunmetalLight, brightness);
-    const RGBA cWood = shade(pal::Wood, brightness);
-
-    // Stock.
-    g.setStroke(std::max(3, gunW - 1));
-    g.setColor(shade(pal::WoodDark, brightness));
-    segLine(g, mx(gunBackX - bodyW / 3), gunBackY + 3, mx(gunBackX + 2), gunBackY + 1, distance);
-    // Receiver + highlight.
-    g.setStroke(gunW + 1);
-    g.setColor(cGun);
-    segLine(g, mx(gunBackX), gunBackY, mx(gunMid), gunBackY - 2, distance);
-    g.setStroke(std::max(2, gunW / 2));
-    g.setColor(cGunLight);
-    segLine(g, mx(gunBackX), gunBackY - gunW / 2 - 1, mx(gunMid), gunBackY - 2 - gunW / 2 - 1, distance);
-    // Handguard + barrel.
-    g.setStroke(gunW);
-    g.setColor(cWood);
-    segLine(g, mx(gunMid), gunBackY - 2, mx(gunFore), gunBackY - 3, distance);
-    g.setStroke(std::max(2, gunW - 1));
-    g.setColor(cGun);
-    segLine(g, mx(gunFore), gunBackY - 3, mx(gunTipX), gunTipY, distance);
-
-    // Arms.
-    g.setStroke(std::max(3, bodyW / 6));
-    g.setColor(cShirtDark);
-    segLine(g, mx(screenX - bodyW / 2), armY + static_cast<int>((1 - raise) * 8), mx(gunGrip), gunBackY + 2, distance);
-    segLine(g, mx(screenX + bodyW / 2), armY + static_cast<int>((1 - raise) * 6), mx(gunMid), gunBackY + 1, distance);
-
-    // Hands.
-    g.setColor(cSkin);
-    if (!occluded(mx(gunGrip), distance)) {
-        g.fillOval(mx(gunGrip) - 3, gunBackY - 2, 7, 7);
-    }
-    if (!occluded(mx(gunMid), distance)) {
-        g.fillOval(mx(gunMid) - 3, gunBackY - 3, 7, 7);
-    }
-
-    // Muzzle flash.
-    const int tipX = mx(gunTipX);
-    if (enemy.muzzleT > 0 && tipX >= 0 && tipX < WIDTH && !occluded(tipX, distance)) {
-        int flashSize = std::max(5, gunW + 5);
-        int fx = dir > 0 ? tipX - 2 : tipX - flashSize - 4;
-        g.setColor(pal::TracerGlow);
-        g.fillOval(fx, gunTipY - flashSize / 2, flashSize + 6, flashSize);
-        g.setColor(pal::TracerCore);
-        g.fillOval(dir > 0 ? tipX + 1 : tipX - flashSize - 1, gunTipY - flashSize / 4, flashSize, flashSize / 2 + 2);
-    }
-
-    // ========================================================
-    // HEAD (2px columns, each z-tested)
-    // ========================================================
-
-    g.setStroke(2);
-    int headR = std::max(9, bodyH / 7);
-    int headY = bodyY - headR + 4;
-    for (int hx = screenX - headR; hx <= screenX + headR; hx += 2) {
-        if (hx < 0 || hx >= WIDTH || occluded(hx, distance)) {
-            continue;
-        }
-        double hd = std::abs(hx - screenX) / static_cast<double>(std::max(1, headR));
-        if (hd > 1) {
-            continue;
-        }
-        int half = static_cast<int>(headR * std::sqrt(1 - hd * hd));
-        g.setColor(away ? cHelmetDark : cSkin);
-        g.drawLine(hx, headY - half, hx, headY + half);
-        g.setColor(cHelmet);
-        g.drawLine(hx, headY - headR - 1, hx, headY - 2);
-    }
-    g.setStroke(1);
-
-    if (!occluded(screenX, distance)) {
-        // Neck.
-        g.setColor(cSkinShadow);
-        g.fillRect(screenX - headR / 3, headY + headR - 4, headR * 2 / 3, 6);
-
-        // Helmet brim and mounting plate.
-        g.setColor(cHelmetDark);
-        g.drawLine(screenX - headR, headY - 2, screenX + headR, headY - 2);
-        g.fillRoundRect(screenX - headR / 5, headY - headR - 2,
-                        std::max(3, headR * 2 / 5), std::max(3, headR / 3), 3, 3);
-
-        // Dark ballistic goggles and a lower face wrap give the character a
-        // readable focal point without cartoon eyes. Seen from behind:
-        // just the helmet's back and the goggle strap.
-        int goggleW = std::max(8, headR * 2 - 2);
-        if (away) {
-            g.setColor(cHelmetDark);
-            g.fillRect(screenX - headR, headY - 2, headR * 2, std::max(2, headR / 5));
-        } else {
-        int goggleH = std::max(4, headR / 2);
-        g.setColor(shade(RGBA(12, 20, 23), brightness));
-        g.fillRoundRect(screenX - goggleW / 2, headY - goggleH / 2, goggleW, goggleH, goggleH / 2, goggleH / 2);
-        g.setColor(shade(RGBA(82, 124, 130), brightness));
-        g.fillRoundRect(screenX - goggleW / 2 + 2, headY - goggleH / 2 + 1,
-                        std::max(3, goggleW - 4), std::max(2, goggleH / 2), 3, 3);
-        g.setColor(cHelmetDark);
-        g.fillRoundRect(screenX - headR, headY + headR / 3, headR * 2, std::max(4, headR / 2), 3, 3);
-        }
-        // Ear protection cups at the edge of the helmet.
-        g.fillOval(screenX - headR - 3, headY - 2, std::max(4, headR / 2), std::max(6, headR));
-        g.fillOval(screenX + headR - 1, headY - 2, std::max(4, headR / 2), std::max(6, headR));
-    }
-
-    g.setTransform(enemyTransform);
+    restoreNearer(g, pose.x - pose.height * 0.9, pose.feetY - pose.height * 1.08, pose.x + pose.height * 0.9,
+                  pose.feetY + pose.height * 0.08, distance);
 
     if (!enemy.dead && !occluded(screenX, distance)) {
-        drawAlertMarker(g, screenX, headY - headR - 8, bodyH, enemy);
+        drawAlertMarker(g, screenX, static_cast<int>(pose.feetY - pose.height) - 8, static_cast<int>(pose.height),
+                        enemy);
+    }
+}
+
+// ============================================================
+// SOLDIER MODEL
+// ============================================================
+//
+// A shaded, jointed figure: two-segment legs with a walk cycle, a tapered
+// torso with a plate carrier (or an assault pack from behind), shouldered
+// rifle held by both arms, and a helmet with NVG mount and headset. The
+// pose blends between front, profile and back views from `front`.
+
+void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) const {
+    const double H = p.height;
+    if (H < 10) {
+        return;
+    }
+    const int br = p.flash ? 255 : p.brightness;
+    auto C = [&](RGBA c) { return shade(c, br); };
+    auto Cd = [&](RGBA c, double k) { return shade(c, static_cast<int>(br * k)); };
+    const bool detail = H > 60;
+
+    const double front = std::max(-1.0, std::min(1.0, p.front));
+    const double side = std::sqrt(std::max(0.0, 1 - front * front));  // 0 front/back, 1 profile
+    const bool back = front < -0.35;
+    const int dir = p.dir;
+    const double widthK = 0.62 + 0.38 * std::fabs(front);
+    const double X = p.x;
+    const double sp = p.speed01;
+    const double phase = std::sin(p.walk);
+
+    const double F = p.feetY;
+    const double B = F - std::fabs(std::cos(p.walk)) * H * 0.018 * sp - std::sin(timeNow * 4.4) * H * 0.004;
+    const double kneeY = B - 0.27 * H;
+    const double hipY = B - 0.49 * H;
+    const double waistY = B - 0.565 * H;
+    const double shY = B - 0.79 * H;
+    const double neckY = B - 0.845 * H;
+    const double headR = 0.064 * H;
+    const double headCY = B - 0.905 * H;
+    const double shW = 0.128 * H * widthK;
+    const double waW = 0.078 * H * widthK;
+    const double hiW = 0.09 * H * widthK;
+
+    // ---- ground shadow ----
+    g.setColor(RGBA(0, 0, 0, 70));
+    g.fillOval(X - H * 0.17, F - H * 0.022, H * 0.34, H * 0.045);
+
+    // ---- legs ----
+    auto leg = [&](double hipX, double s, bool far) {
+        double swing = s * 0.13 * H * (0.3 + 0.7 * side) * dir;
+        double lift = std::max(0.0, s) * 0.05 * H;
+        double footX = hipX + swing;
+        double footY = F - lift;
+        double kx = (hipX + footX) / 2 + dir * side * 0.03 * H * (0.4 + std::fabs(s));
+        double ky = kneeY - lift * 0.5;
+        g.setColor(far ? Cd(lk.pants, 0.75) : C(lk.pants));
+        g.setStroke(0.082 * H, Cap::Round);
+        g.drawLine(hipX, hipY, kx, ky);
+        g.setStroke(0.066 * H, Cap::Round);
+        g.drawLine(kx, ky, footX, footY - 0.035 * H);
+        if (detail) {
+            // Cargo pocket and knee pad.
+            g.setColor(far ? Cd(lk.pants, 0.6) : Cd(lk.pants, 0.82));
+            g.fillRoundRect((hipX + kx) / 2 - 0.028 * H, (hipY + ky) / 2 - 0.02 * H, 0.056 * H, 0.06 * H,
+                            0.015 * H, 0.015 * H);
+        }
+        g.setColor(far ? Cd(lk.gear, 0.75) : C(lk.gear));
+        g.fillOval(kx - 0.034 * H, ky - 0.03 * H, 0.068 * H, 0.064 * H);
+        // Boot: longer in profile, toe pointing the way they face.
+        double bootL = 0.07 * H + 0.06 * H * side;
+        double bx = dir > 0 ? footX - 0.035 * H : footX + 0.035 * H - bootL;
+        g.setColor(far ? Cd(lk.gear, 0.65) : Cd(lk.gear, 0.85));
+        g.fillRoundRect(bx, footY - 0.05 * H, bootL, 0.055 * H, 0.025 * H, 0.025 * H);
+    };
+    const double legOff = 0.046 * H * widthK;
+    leg(X - legOff * dir, -phase * sp, true);
+    leg(X + legOff * dir, phase * sp, false);
+
+    // ---- weapon geometry ----
+    const double gl = 0.47 * H * (0.32 + 0.68 * side);
+    const double theta = (1 - p.raise) * 0.62;
+    const double gdx = dir * std::cos(theta);
+    const double gdy = std::sin(theta);
+    const double pdx = -gdy * dir;  // perpendicular, pointing "down" from the gun
+    const double pdy = gdx * dir;
+    const double sX = X + dir * shW * 0.3;
+    const double sY = shY + 0.075 * H + (1 - p.raise) * 0.03 * H;
+    auto at = [&](double t, double n) { return Vec2{sX + gdx * gl * t + pdx * n * H, sY + gdy * gl * t + pdy * n * H}; };
+
+    auto line = [&](Vec2 a, Vec2 b, double w, RGBA c) {
+        g.setColor(c);
+        g.setStroke(std::max(1.0, w * H), Cap::Round);
+        g.drawLine(a.x, a.y, b.x, b.y);
+    };
+
+    auto drawArmsAndGun = [&]() {
+        const RGBA gun = C(RGBA(30, 31, 35));
+        const RGBA gunLight = C(RGBA(64, 66, 72));
+        const Vec2 rearShoulder{X - dir * shW * 0.78, shY + 0.025 * H};
+        const Vec2 frontShoulder{X + dir * shW * 0.78, shY + 0.025 * H};
+        const Vec2 grip = at(0.22, 0.04);
+        const Vec2 support = at(0.62, 0.025);
+        const Vec2 rearElbow{(rearShoulder.x + grip.x) / 2 - dir * 0.025 * H, std::max(rearShoulder.y, grip.y) + 0.06 * H};
+        const Vec2 frontElbow{(frontShoulder.x + support.x) / 2, std::max(frontShoulder.y, support.y) + 0.055 * H};
+
+        // Rear (trigger) arm behind the rifle.
+        line(rearShoulder, rearElbow, 0.06, Cd(lk.uniform, 0.72));
+        line(rearElbow, grip, 0.052, Cd(lk.uniform, 0.72));
+
+        // Rifle: stock, receiver, magazine, optic, handguard, barrel.
+        line(at(-0.2, 0.01), at(0.02, 0.0), 0.04, gun);
+        line(at(0.0, 0.0), at(0.45, 0.0), 0.05, gun);
+        line(at(0.02, -0.018), at(0.44, -0.018), 0.012, gunLight);
+        line(at(0.3, 0.02), at(0.34, 0.1), 0.032, gun);
+        if (detail) {
+            Vec2 optic = at(0.2, -0.035);
+            g.setColor(C(RGBA(18, 20, 22)));
+            g.fillRoundRect(optic.x - 0.03 * H, optic.y - 0.018 * H, 0.06 * H, 0.032 * H, 0.012 * H, 0.012 * H);
+        }
+        line(at(0.45, 0.0), at(0.8, -0.002), 0.042, C(RGBA(54, 52, 46)));
+        line(at(0.8, -0.002), at(1.0, -0.004), 0.02, gun);
+        Vec2 tip = at(1.0, -0.004);
+        if (p.front > 0.55 && side < 0.6) {
+            // Pointed at the camera: you look down the bore.
+            g.setColor(RGBA(0, 0, 0, 230));
+            g.fillOval(tip.x - 0.018 * H, tip.y - 0.018 * H, 0.036 * H, 0.036 * H);
+        }
+
+        // Front (support) arm over the handguard.
+        line(frontShoulder, frontElbow, 0.062, C(lk.uniform));
+        line(frontElbow, support, 0.054, C(lk.uniform));
+        g.setColor(C(lk.gear));
+        g.fillOval(grip.x - 0.028 * H, grip.y - 0.024 * H, 0.056 * H, 0.05 * H);
+        g.fillOval(support.x - 0.03 * H, support.y - 0.026 * H, 0.06 * H, 0.052 * H);
+
+        if (p.muzzle) {
+            double fs = std::max(5.0, 0.11 * H);
+            g.setColor(pal::TracerGlow.withAlpha(200));
+            g.fillOval(tip.x - fs / 2 + gdx * fs * 0.3, tip.y - fs / 2, fs, fs);
+            g.setColor(pal::TracerCore);
+            g.fillOval(tip.x - fs / 4 + gdx * fs * 0.3, tip.y - fs / 4, fs / 2, fs / 2);
+        }
+    };
+
+    if (back) {
+        drawArmsAndGun();  // the body hides most of it
+    }
+
+    // ---- torso ----
+    {
+        const double xs[6] = {X - shW, X + shW, X + waW, X + hiW, X - hiW, X - waW};
+        const double ys[6] = {shY, shY, waistY, hipY + 0.02 * H, hipY + 0.02 * H, waistY};
+        g.setColor(C(lk.uniform));
+        g.fillPolygon(xs, ys, 6);
+        // Light from above-left: shade the right half.
+        const double xs2[5] = {X, X + shW, X + waW, X + hiW, X};
+        const double ys2[5] = {shY, shY, waistY, hipY + 0.02 * H, hipY + 0.02 * H};
+        g.setColor(C(lk.uniformDark).withAlpha(120));
+        g.fillPolygon(xs2, ys2, 5);
+        // Rounded shoulders.
+        g.setColor(C(lk.uniform));
+        g.fillOval(X - shW - 0.035 * H, shY - 0.012 * H, 0.075 * H, 0.075 * H);
+        g.setColor(Cd(lk.uniform, 0.85));
+        g.fillOval(X + shW - 0.04 * H, shY - 0.012 * H, 0.075 * H, 0.075 * H);
+    }
+
+    // Belt with buckle.
+    g.setColor(C(lk.gear));
+    g.fillRect(X - waW - 0.006 * H, waistY + 0.004 * H, 2 * waW + 0.012 * H, 0.032 * H);
+    if (!back && detail) {
+        g.setColor(C(RGBA(120, 116, 100)));
+        g.fillRect(X - 0.012 * H + dir * side * waW * 0.6, waistY + 0.009 * H, 0.024 * H, 0.022 * H);
+    }
+
+    const double vw = shW * 1.56;
+    const double vy0 = shY + 0.014 * H;
+    const double vy1 = waistY - 0.004 * H;
+    if (!back) {
+        // Plate carrier with MOLLE rows and magazine pouches.
+        g.setColor(C(lk.vest));
+        g.fillRoundRect(X - vw / 2, vy0, vw, vy1 - vy0, 0.035 * H, 0.035 * H);
+        g.setColor(Cd(lk.vest, 0.74));
+        g.fillRoundRect(X + vw * 0.1, vy0, vw * 0.4, vy1 - vy0, 0.03 * H, 0.03 * H);
+        if (detail) {
+            g.setColor(Cd(lk.vest, 0.6));
+            for (int row = 0; row < 3; row++) {
+                g.fillRect(X - vw * 0.42, vy0 + 0.03 * H + row * 0.028 * H, vw * 0.84, std::max(1.0, 0.007 * H));
+            }
+            int pouches = front > 0.3 ? 3 : 1;
+            for (int k = 0; k < pouches; k++) {
+                double cx = pouches == 3 ? X + (k - 1) * vw * 0.3 : X + dir * vw * 0.18;
+                g.setColor(C(lk.gear));
+                g.fillRoundRect(cx - vw * 0.12, vy1 - 0.085 * H, vw * 0.24, 0.08 * H, 0.012 * H, 0.012 * H);
+                g.setColor(Cd(lk.gear, 1.4));
+                g.fillRect(cx - vw * 0.1, vy1 - 0.08 * H, vw * 0.2, std::max(1.0, 0.008 * H));
+            }
+        }
+    } else {
+        // Assault pack and hydration bladder seen from behind.
+        double bw = shW * 1.5;
+        double by0 = shY + 0.008 * H;
+        double by1 = waistY + 0.03 * H;
+        g.setColor(C(lk.gear));
+        g.fillRoundRect(X - bw / 2, by0, bw, by1 - by0, 0.05 * H, 0.05 * H);
+        g.setColor(Cd(lk.gear, 1.35));
+        g.fillRoundRect(X - bw * 0.42, by0 + 0.01 * H, bw * 0.84, 0.05 * H, 0.03 * H, 0.03 * H);
+        if (detail) {
+            g.setColor(Cd(lk.gear, 0.6));
+            g.fillRect(X - bw * 0.3, by0 + 0.08 * H, std::max(1.0, 0.012 * H), by1 - by0 - 0.1 * H);
+            g.fillRect(X + bw * 0.3, by0 + 0.08 * H, std::max(1.0, 0.012 * H), by1 - by0 - 0.1 * H);
+        }
+    }
+    if (detail) {
+        // Radio on the off-hand shoulder with a whip antenna.
+        double rx = X - dir * vw * 0.4;
+        g.setColor(Cd(lk.gear, 0.9));
+        g.fillRoundRect(rx - 0.022 * H, vy0 + 0.006 * H, 0.044 * H, 0.085 * H, 0.012 * H, 0.012 * H);
+        g.setStroke(std::max(1.0, 0.008 * H), Cap::Round);
+        g.drawLine(rx, vy0 + 0.006 * H, rx - dir * 0.035 * H, vy0 - 0.14 * H);
+    }
+
+    if (!back) {
+        drawArmsAndGun();
+    }
+
+    // ---- head ----
+    const double hx = X + dir * side * 0.012 * H;
+    g.setColor(Cd(lk.skin, 0.75));
+    g.fillRect(X - 0.026 * H, neckY, 0.052 * H, shY - neckY + 0.012 * H);
+    g.setColor(back ? C(lk.gear) : C(lk.skin));
+    g.fillOval(hx - headR * 0.9, headCY - headR, headR * 1.8, headR * 2.05);
+    if (!back) {
+        // Face wrap, then goggles shifted toward where they look.
+        double faceShift = dir * side * headR * 0.25;
+        g.setColor(C(lk.gear));
+        g.fillRoundRect(hx - headR * 0.86 + faceShift, headCY + headR * 0.18, headR * 1.72 * (1 - 0.25 * side),
+                        headR * 0.84, headR * 0.4, headR * 0.4);
+        double gx = hx + dir * side * headR * 0.45;
+        double gw = headR * (1.75 - 0.9 * side);
+        g.setColor(C(RGBA(12, 20, 23)));
+        g.fillRoundRect(gx - gw / 2, headCY - headR * 0.4, gw, headR * 0.52, headR * 0.25, headR * 0.25);
+        if (detail) {
+            g.setColor(C(RGBA(86, 128, 134)));
+            g.fillRoundRect(gx - gw / 2 + headR * 0.12, headCY - headR * 0.32, gw * 0.45, headR * 0.16,
+                            headR * 0.08, headR * 0.08);
+        }
+    }
+    // Helmet dome, rail, NVG mount / counterweight.
+    g.setColor(C(lk.helmet));
+    g.fillOval(hx - headR * 1.14, headCY - headR * 1.36, headR * 2.28, headR * 1.7);
+    g.setColor(Cd(lk.helmet, 0.72));
+    g.fillRoundRect(hx - headR * 1.16, headCY - headR * 0.52, headR * 2.32, headR * 0.26, headR * 0.12, headR * 0.12);
+    g.setColor(C(lk.gear));
+    if (!back) {
+        double mx = hx + dir * side * headR * 0.8;
+        g.fillRoundRect(mx - headR * 0.24, headCY - headR * 1.2, headR * 0.48, headR * 0.38, headR * 0.1, headR * 0.1);
+    } else {
+        g.fillRoundRect(hx - headR * 0.45, headCY - headR * 0.92, headR * 0.9, headR * 0.5, headR * 0.15, headR * 0.15);
+    }
+    // Headset ear cups.
+    auto cup = [&](double cx) {
+        g.fillOval(cx - headR * 0.3, headCY - headR * 0.38, headR * 0.6, headR * 0.82);
+    };
+    if (side > 0.75) {
+        cup(hx - dir * headR * 0.2);
+    } else {
+        cup(hx - headR * 0.98);
+        cup(hx + headR * 0.98);
     }
 }
 
@@ -379,9 +390,8 @@ void Game::drawAlertMarker(Canvas& g, int screenX, int topY, int bodyH, const En
         case AwareState::Combat: col = RGBA(255, 62, 50); mark = "!"; break;
     }
     int size = bodyH < 70 ? 14 : bodyH < 150 ? 20 : 28;
-    // Pop when the state just changed.
     if (enemy.markerT < 0.25 && st != AwareState::Unaware) {
-        size = size == 14 ? 20 : 28;
+        size = size == 14 ? 20 : 28;  // pop when the state just changed
     }
     g.setFont(size, true);
     int w = g.stringWidth(mark);
@@ -389,22 +399,4 @@ void Game::drawAlertMarker(Canvas& g, int screenX, int topY, int bodyH, const En
     g.drawString(mark, screenX - w / 2 + 1, topY + 1);
     g.setColor(col);
     g.drawString(mark, screenX - w / 2, topY);
-}
-
-// Draws a line in ~4px pieces, skipping the pieces whose screen column is
-// behind a wall (sprites have no per-pixel depth test).
-void Game::segLine(Canvas& g, int x0, int y0, int x1, int y1, double distance) const {
-    int steps = std::max(1, std::abs(x1 - x0) / 4);
-    int px = x0;
-    int py = y0;
-    for (int i = 1; i <= steps; i++) {
-        int nx = x0 + (x1 - x0) * i / steps;
-        int ny = y0 + (y1 - y0) * i / steps;
-        int mid = (px + nx) / 2;
-        if (mid >= 0 && mid < WIDTH && !occluded(mid, distance)) {
-            g.drawLine(px, py, nx, ny);
-        }
-        px = nx;
-        py = ny;
-    }
 }

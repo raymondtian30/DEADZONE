@@ -77,4 +77,4 @@ assets/                   # Textures and sounds
 Only `main.cpp`, `audio/`, and `gfx/` include raylib; the simulation code
 is platform-independent.
 
-version 5.2.0
+version 5.3.0
