@@ -318,6 +318,15 @@ void Game::updateReload(double dt) {
 }
 
 // 0 -> 1 -> 0 envelope that lowers the gun during a reload.
+// Gun drops while the throwing hand is busy.
+double Game::throwDip() const {
+    if (throwT <= 0) {
+        return 0;
+    }
+    double t = 1.0 - throwT / 0.5;
+    return t < 0.2 ? t / 0.2 : t > 0.8 ? (1 - t) / 0.2 : 1.0;
+}
+
 double Game::reloadDip() const {
     if (!player.reloading) {
         return 0;
@@ -362,7 +371,7 @@ Vec2 Game::barrelToScreen() const {
     double sx = (bobX + swayX) * amp;
     double sy = (bobY + swayY) * amp;
     double rx = WIDTH - 150 + sx;
-    double ry = HEIGHT - 30 + sy + recoil * 1.4 + reloadDip() * 120 + player.crouchAmount * 35;
+    double ry = HEIGHT - 73 + sy + recoil * 1.4 + (reloadDip() + throwDip()) * 120 + player.crouchAmount * 35;
     if (player.weapon == 1) {
         rx = WIDTH - 170 + (bobX * 0.7 + swayX) * amp;
         ry = HEIGHT - 120 + (bobY * 0.7 + swayY) * amp + recoil * 1.2 + reloadDip() * 90
@@ -869,6 +878,7 @@ void Game::updateEffects(double dt) {
 // Recoil, ejected shell, procedural bob and sway.
 void Game::updateViewmodel(double dt) {
     muzzle = std::max(0.0, muzzle - dt * 6.0);
+    throwT = std::max(0.0, throwT - dt);
     recoil = std::max(0.0, recoil - dt * 34);
     recoilPitch *= std::max(0.0, 1 - dt * 7);
     // Recoil kicks the view up briefly, then settles.

@@ -67,6 +67,7 @@ void Game::resetRound() {
     meterDb = meterPeak = bal::NOISE_IDLE;
     heardT = alertedT = 0;
     kills = shotsFired = shotsHit = 0;
+    throwT = 0;
     aliveTime = 0;
     fadeIn = 1.0;
     damageDirs.clear();
@@ -190,6 +191,7 @@ void Game::throwGrenade() {
         return;
     }
     player.grenades--;
+    throwT = 0.5;
     double power = 520 + std::max(0.0, -player.pitch) * 600;
     double sx = player.x + std::cos(player.angle) * 30;
     double sy = player.y + std::sin(player.angle) * 30;
@@ -226,4 +228,25 @@ void Game::frameNearestEnemy() {
 void Game::newLevel(int layout) {
     options.layout = layout;
     loadLevel(layout);
+}
+
+// Screenshot helper: a grenade resting on the floor ahead, in view.
+void Game::dropDemoGrenade() {
+    for (double d = 260; d > 60; d -= 20) {
+        double x = player.x + std::cos(player.angle) * d;
+        double y = player.y + std::sin(player.angle) * d;
+        if (isFree(x, y, 12)) {
+            Grenade gr(x, y, 0, 0, 60);
+            gr.h = 0.04;
+            gr.vh = 0;
+            grenades.push_back(gr);
+            return;
+        }
+    }
+}
+
+// Screenshot helper: stand in the open middle of the map.
+void Game::moveToCenter() {
+    placePlayerAtSpawn({MAP_W / 2.0, MAP_H / 2.0});
+    player.angle = 0.6;
 }

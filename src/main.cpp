@@ -12,6 +12,11 @@
 //   --frame-enemy                   start facing the nearest enemy (screenshots)
 //   --fit-suppressor                start fitting the suppressor (screenshots)
 //   --menu                          screenshot the start menu instead
+//   --third-person                  start in the shoulder camera
+//   --grenade                       drop a live grenade just ahead
+//   --throw                         throw a grenade at start (screenshots)
+//   --center                        start in the open middle of the map (screenshots)
+//   --weapon N                      start with weapon 0 rifle / 1 pistol (screenshots)
 
 #include <algorithm>
 #include <chrono>
@@ -109,6 +114,11 @@ int main(int argc, char** argv) {
     bool hasYaw = false;
     bool frameEnemy = false;
     bool menuShot = false;
+    bool thirdShot = false;
+    bool grenadeShot = false;
+    bool centerShot = false;
+    bool throwShot = false;
+    int weaponShot = 0;
     bool fitSuppressor = false;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
@@ -119,6 +129,16 @@ int main(int argc, char** argv) {
             options.layout = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             options.seed = std::strtoull(argv[++i], nullptr, 10);
+        } else if (std::strcmp(argv[i], "--third-person") == 0) {
+            thirdShot = true;
+        } else if (std::strcmp(argv[i], "--throw") == 0) {
+            throwShot = true;
+        } else if (std::strcmp(argv[i], "--center") == 0) {
+            centerShot = true;
+        } else if (std::strcmp(argv[i], "--weapon") == 0 && i + 1 < argc) {
+            weaponShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--grenade") == 0) {
+            grenadeShot = true;
         } else if (std::strcmp(argv[i], "--menu") == 0) {
             menuShot = true;
         } else if (std::strcmp(argv[i], "--frame-enemy") == 0) {
@@ -154,14 +174,30 @@ int main(int argc, char** argv) {
         MainMenu mainMenu;
         PauseMenu pauseMenu;
         Game game(audio, assets, options);
-        if (hasYaw) {
-            game.setYaw(yaw);
-        }
         if (frameEnemy) {
             game.frameNearestEnemy();
         }
         if (fitSuppressor) {
             game.toggleSuppressor();
+        }
+        if (centerShot) {
+            game.moveToCenter();
+        }
+        if (hasYaw) {
+            game.setYaw(yaw);
+        }
+        if (weaponShot != 0) {
+            game.selectWeapon(weaponShot);
+        }
+        if (throwShot) {
+            game.skipFade();
+            game.throwGrenade();
+        }
+        if (thirdShot) {
+            game.toggleCamera();
+        }
+        if (grenadeShot) {
+            game.dropDemoGrenade();
         }
         auto enterPlay = [&] {
             screen = Screen::Playing;

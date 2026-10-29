@@ -44,7 +44,7 @@ Screenshot and testing flags skip the menu:
 | 1 / 2 | Rifle / pistol |
 | V | Rifle fire mode (auto / burst / semi) |
 | T | Fit / remove the rifle suppressor (takes about a second; rifle only) |
-| G | Throw a frag grenade (3 per life) |
+| G | Throw a frag grenade (3 per life; hand throw animation) |
 | X | Open a door quietly; **hold** to pick a locked door |
 | F | Kick a door (fast, loud, staggers whoever is behind it) |
 | R | Reload |
@@ -112,6 +112,10 @@ Low cover blocks bullets and sight only below its height. Crouching behind waist
 
 Surfaces have their own materials: brick with windows, painted plaster with whiteboards, corrugated containers, cars, sandbags and planters. Floors carry markings (road lines, parking bays, hazard stripes, carpets, stains), and outdoor zones have open sky.
 
+## Models
+
+Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can) with gloved hands and fingers. The soldier model, used for enemies and in third person, has a front, side and back view. From behind, the rifle is shouldered and aimed at the crosshair. Grenades are drawn as a frag grenade (grid body, fuze, lever, pin ring) that tumbles in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
+
 ## Audio
 
 Audio is positional: stereo pan from the bearing, distance falloff, softer from behind. Sound through walls and closed doors plays a **low-pass filtered copy** of the sample, so it really sounds muffled.
@@ -160,4 +164,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 6.0.0
+version 6.1.0

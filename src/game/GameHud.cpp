@@ -219,6 +219,7 @@ void Game::drawHUD(Canvas& g) {
     // so only the scope ring + crosshair remain.
     if (ads01 < 0.6 && !thirdPerson) {
         drawGun(g);
+        drawThrowHand(g);
     }
 
     drawStatusCard(g);

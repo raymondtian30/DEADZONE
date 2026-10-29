@@ -435,6 +435,8 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     pose.speed01 = std::min(1.0, std::hypot(velX, velY) / 230.0);
     pose.raise = std::max(ads01, timeNow - firedT < 0.6 ? 1.0 : 0.35);
     pose.muzzle = muzzle > 0;
+    pose.aimX = WIDTH / 2.0;
+    pose.aimY = HEIGHT / 2.0;
     SoldierLook look{RGBA(92, 96, 70), RGBA(62, 66, 48), RGBA(70, 72, 56), RGBA(54, 62, 44), RGBA(70, 76, 56),
                      RGBA(34, 36, 32), pal::Skin};
     drawSoldier(g, pose, look);
@@ -487,19 +489,15 @@ void Game::drawGrenades(Canvas& g) const {
         if (!worldToScreen(gr.x, gr.y, sx, depth) || occluded(sx, depth)) {
             continue;
         }
+        double r = std::max(5.0, std::min(34.0, 4200.0 / std::max(40.0, depth)));
+        int floorY = projectHeight(std::max(1.0, depth), 0).y;
         int y = projectHeight(std::max(1.0, depth), gr.h).y;
-        int r = std::max(3, std::min(16, static_cast<int>(1400.0 / std::max(40.0, depth))));
-        g.setColor(RGBA(0, 0, 0, 80));
-        g.fillOval(sx - r, projectHeight(std::max(1.0, depth), 0).y - r / 3, r * 2, std::max(2, r / 2));
-        g.setColor(RGBA(58, 66, 44));
-        g.fillOval(sx - r, y - r, r * 2, r * 2);
-        g.setColor(RGBA(110, 120, 90));
-        g.fillOval(sx - r / 2, y - r * 2 / 3, std::max(2, r * 2 / 3), std::max(2, r / 2));
-        // Fuse light blinks faster as it runs out.
-        double rate = gr.fuse < 0.8 ? 14 : 6;
-        if (std::sin(timeNow * rate) > 0) {
-            g.setColor(RGBA(255, 60, 40, 220));
-            g.fillOval(sx - 2, y - r - 3, 4, 4);
-        }
+        double air = std::max(0.0, gr.h - 0.06);
+        g.setColor(RGBA(0, 0, 0, static_cast<int>(90 - std::min(60.0, air * 100))));
+        g.fillOval(sx - r * 1.1, floorY - r * 0.28, r * 2.2, std::max(2.0, r * 0.5));
+        double roll = (gr.x + gr.y) * 0.04 + (gr.h > 0.06 ? timeNow * 9 : 0);
+        double blink = gr.fuse < 0.8 ? (std::sin(timeNow * 28) > 0 ? 1.0 : 0.0)
+                : (std::sin(timeNow * 8) > 0.6 ? 0.8 : 0.0);
+        drawGrenadeSprite(g, sx, y - r, r, roll, blink);
     }
 }

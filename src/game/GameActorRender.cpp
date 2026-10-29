@@ -242,10 +242,6 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         }
     };
 
-    if (back) {
-        drawArmsAndGun();  // the body hides most of it
-    }
-
     // ---- torso ----
     {
         const double xs[6] = {X - shW, X + shW, X + waW, X + hiW, X - hiW, X - waW};
@@ -259,9 +255,9 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         g.fillPolygon(xs2, ys2, 5);
         // Rounded shoulders.
         g.setColor(C(lk.uniform));
-        g.fillOval(X - shW - 0.035 * H, shY - 0.012 * H, 0.075 * H, 0.075 * H);
+        g.fillOval(X - shW - 0.03 * H, shY - 0.008 * H, 0.062 * H, 0.06 * H);
         g.setColor(Cd(lk.uniform, 0.85));
-        g.fillOval(X + shW - 0.04 * H, shY - 0.012 * H, 0.075 * H, 0.075 * H);
+        g.fillOval(X + shW - 0.032 * H, shY - 0.008 * H, 0.062 * H, 0.06 * H);
     }
 
     // Belt with buckle.
@@ -319,8 +315,75 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         g.drawLine(rx, vy0 + 0.006 * H, rx - dir * 0.035 * H, vy0 - 0.14 * H);
     }
 
+    // ---- back view: rifle shouldered and pointing away, both arms on it ----
+    auto drawBackArms = [&]() {
+        const Vec2 stock{X + shW * 0.7, shY + 0.1 * H};
+        double ux = p.aimX >= 0 ? p.aimX - stock.x : dir * 0.25;
+        double uy = p.aimY >= 0 ? p.aimY - stock.y : -0.35;
+        double ul = std::max(1e-6, std::hypot(ux, uy));
+        ux /= ul;
+        uy /= ul;
+        const double vx = -uy;  // across the gun
+        const double vy = ux;
+        const double L = 0.34 * H;
+        auto pt = [&](double t, double n) { return Vec2{stock.x + ux * L * t + vx * n * H,
+                                                         stock.y + uy * L * t + vy * n * H}; };
+        // Quad along the gun with half-widths w0/w1 (fractions of H), shifted by n.
+        auto part = [&](double t0, double w0, double t1, double w1, double n, RGBA c) {
+            Vec2 a = pt(t0, n - w0), b = pt(t1, n - w1), d = pt(t1, n + w1), e = pt(t0, n + w0);
+            const double xs[4] = {a.x, b.x, d.x, e.x};
+            const double ys[4] = {a.y, b.y, d.y, e.y};
+            g.setColor(c);
+            g.fillPolygon(xs, ys, 4);
+        };
+        const RGBA gun = C(RGBA(30, 31, 35));
+        const RGBA gunLit = C(RGBA(70, 72, 80));
+        const RGBA sleeveC = C(lk.uniform);
+        const RGBA sleeveD = Cd(lk.uniform, 0.72);
+
+        // Support arm: left shoulder out to the handguard.
+        Vec2 lSh{X - shW * 0.82, shY + 0.035 * H};
+        Vec2 lHand = pt(0.62, 0.014);
+        Vec2 lElbow{X - shW * 0.55 + (lHand.x - X) * 0.3, shY + 0.19 * H};
+        line(lSh, lElbow, 0.064, sleeveD);
+        line(lElbow, lHand, 0.056, sleeveD);
+
+        // Rifle: butt pad, stock, receiver, magazine, optic, handguard, barrel.
+        part(-0.02, 0.026, 0.1, 0.024, 0.0, C(RGBA(14, 15, 17)));
+        part(0.08, 0.024, 0.34, 0.021, 0.0, gun);
+        part(0.3, 0.026, 0.56, 0.02, 0.0, C(RGBA(38, 40, 46)));
+        part(0.3, 0.008, 0.42, 0.007, 0.052, gun);  // magazine below the receiver
+        part(0.08, 0.026, 0.58, 0.02, -0.022, gunLit);  // lit top surface
+        part(0.2, 0.016, 0.34, 0.014, -0.04, C(RGBA(16, 18, 20)));  // optic housing
+        part(0.56, 0.02, 0.86, 0.016, 0.0, C(RGBA(26, 28, 32)));
+        part(0.56, 0.012, 0.86, 0.01, -0.02, gunLit);
+        part(0.86, 0.008, 1.0, 0.007, 0.0, gun);
+        Vec2 tip = pt(1.0, 0.0);
+        if (p.muzzle) {
+            double fs = std::max(5.0, 0.09 * H);
+            g.setColor(pal::TracerGlow.withAlpha(210));
+            g.fillOval(tip.x - fs / 2, tip.y - fs / 2, fs, fs);
+            g.setColor(pal::TracerCore);
+            g.fillOval(tip.x - fs / 4, tip.y - fs / 4, fs / 2, fs / 2);
+        }
+        // Gloved support hand over the handguard.
+        g.setColor(C(lk.gear));
+        g.fillOval(lHand.x - 0.032 * H, lHand.y - 0.03 * H, 0.064 * H, 0.06 * H);
+
+        // Firing arm: right shoulder, elbow out and down, hand on the grip.
+        Vec2 rSh{X + shW * 0.86, shY + 0.035 * H};
+        Vec2 rHand = pt(0.2, 0.045);
+        Vec2 rElbow{X + shW * 1.12, shY + 0.2 * H};
+        line(rSh, rElbow, 0.066, sleeveC);
+        line(rElbow, rHand, 0.058, sleeveC);
+        g.setColor(C(lk.gear));
+        g.fillOval(rHand.x - 0.032 * H, rHand.y - 0.03 * H, 0.064 * H, 0.06 * H);
+    };
+
     if (!back) {
         drawArmsAndGun();
+    } else {
+        drawBackArms();
     }
 
     // ---- head ----

@@ -84,6 +84,11 @@ struct SoldierLook {
     RGBA uniform, uniformDark, pants, vest, helmet, gear, skin;
 };
 
+// Frag grenade sprite (M67 style): shaded sphere with fragmentation grid,
+// fuze, spoon lever and pin ring. roll spins the grid; blink > 0 lights the
+// fuze when the fuse is nearly out.
+void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink);
+
 struct SoldierPose {
     double x = 0;
     double feetY = 0;
@@ -96,6 +101,8 @@ struct SoldierPose {
     bool muzzle = false;
     int brightness = 230;
     bool flash = false;
+    double aimX = -1;      // screen point the weapon points at (back view)
+    double aimY = -1;
 };
 
 // 3D projection of a point at a fractional wall height.
@@ -140,6 +147,9 @@ public:
     void toggleSuppressor();
     void setYaw(double radians) { player.angle = radians; }
     void frameNearestEnemy();
+    void dropDemoGrenade();
+    void moveToCenter();
+    void skipFade() { fadeIn = 0; }
 
 private:
     friend struct GameTest;
@@ -268,6 +278,8 @@ private:
     void shootOne();
     void updateReload(double dt);
     double reloadDip() const;
+    double throwDip() const;
+    void drawThrowHand(Canvas& g) const;
     double barrelWorldX() const;
     double barrelWorldY() const;
     Vec2 crosshairWorldHit() const;
@@ -395,6 +407,7 @@ private:
     bool interactLatch = false;
 
     // ---- feedback / stats ----
+    double throwT = 0;  // grenade throw animation (seconds left)
     double hitMarkerT = 0;
     bool hitMarkerKill = false;
     struct DamageDir {
