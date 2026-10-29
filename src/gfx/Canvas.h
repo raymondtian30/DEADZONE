@@ -1,0 +1,122 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/Rgba.h"
+
+// 2D affine transform with java.awt.geom.AffineTransform conventions:
+//   x' = a*x + c*y + e
+//   y' = b*x + d*y + f
+struct Affine {
+    double a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
+
+    // this(m(p)): m is applied first, like Graphics2D concatenation.
+    Affine operator*(const Affine& m) const {
+        return Affine{a * m.a + c * m.b, b * m.a + d * m.b,
+                      a * m.c + c * m.d, b * m.c + d * m.d,
+                      a * m.e + c * m.f + e, b * m.e + d * m.f + f};
+    }
+};
+
+enum class Cap { Butt, Round, Square };
+
+// Immediate-mode 2D drawing API modelled on the subset of java.awt.Graphics2D
+// the game used, implemented on the GPU through raylib/rlgl. Geometry is
+// tessellated on the CPU in local space, transformed, and submitted as
+// triangles, so strokes and shapes scale/rotate exactly like Java2D.
+class Canvas {
+public:
+    Canvas();
+    ~Canvas();
+    Canvas(const Canvas&) = delete;
+    Canvas& operator=(const Canvas&) = delete;
+
+    // Call after the window exists. assetsDir is searched for optional
+    // fonts/regular.ttf and fonts/bold.ttf overrides.
+    void init(const std::string& assetsDir, float dpiScale);
+    void shutdown();
+
+    // Resets transform, colour and stroke. Call once per frame inside
+    // BeginDrawing().
+    void beginFrame();
+
+    // ---- state ----
+    void setColor(RGBA c) { color_ = c; }
+    // java.awt.BasicStroke(width) defaults to square caps.
+    void setStroke(double width, Cap cap = Cap::Square) {
+        strokeW_ = width;
+        cap_ = cap;
+    }
+    void setFont(int size, bool bold);
+
+    const Affine& getTransform() const { return xf_; }
+    void setTransform(const Affine& t) { xf_ = t; }
+    void translate(double tx, double ty);
+    void rotate(double theta);
+    void rotate(double theta, double cx, double cy);
+    void scale(double sx, double sy);
+
+    // ---- fills ----
+    void fillRect(double x, double y, double w, double h);
+    void fillOval(double x, double y, double w, double h);
+    void fillRoundRect(double x, double y, double w, double h, double arcW, double arcH);
+    void fillPolygon(const double* xs, const double* ys, int n);
+    // Vertical linear gradient (GradientPaint from (0,y) to (0,y+h)).
+    void fillVerticalGradient(double x, double y, double w, double h, RGBA top, RGBA bottom);
+
+    // ---- strokes (use the current stroke width and cap) ----
+    void drawLine(double x0, double y0, double x1, double y1);
+    void drawRect(double x, double y, double w, double h);
+    void drawOval(double x, double y, double w, double h);
+    void drawRoundRect(double x, double y, double w, double h, double arcW, double arcH);
+
+    // ---- text (y is the baseline, as in Graphics.drawString) ----
+    int stringWidth(const std::string& text);
+    void drawString(const std::string& text, double x, double y);
+
+    // ---- images ----
+    // Uploads a w*h RGBA8 buffer to a reused streaming texture and draws it
+    // at (0,0)-(w,h) under the current transform.
+    void drawPixels(const uint32_t* rgba, int w, int h, bool smooth);
+
+    // ---- per-vertex coloured triangles (current transform applies) ----
+    void beginTriangles();
+    void vertex(double x, double y, RGBA c);
+    void endTriangles();
+
+private:
+    struct Pt {
+        double x, y;
+    };
+    struct FontSlot;
+
+    FontSlot& currentFont();
+    double transformScale() const;
+    int arcSegments(double radius, double sweep) const;
+
+    void emitFan(const std::vector<Pt>& poly);
+    void emitRing(const std::vector<Pt>& outer, const std::vector<Pt>& inner);
+    void emitTri(Pt p0, Pt p1, Pt p2);
+    void emitQuad(Pt p0, Pt p1, Pt p2, Pt p3);
+    void ellipsePath(std::vector<Pt>& out, double cx, double cy, double rx, double ry, int n) const;
+    void roundRectPath(std::vector<Pt>& out, double x, double y, double w, double h,
+                       double rx, double ry, int k) const;
+
+    Affine xf_;
+    RGBA color_{255, 255, 255};
+    double strokeW_ = 1;
+    Cap cap_ = Cap::Square;
+    int fontKey_ = 0;
+    float dpiScale_ = 1;
+    std::string assetsDir_;
+
+    std::map<int, std::unique_ptr<FontSlot>> fonts_;
+    std::vector<Pt> pathA_, pathB_;
+
+    struct ScreenTexture;
+    std::unique_ptr<ScreenTexture> screen_;
+};

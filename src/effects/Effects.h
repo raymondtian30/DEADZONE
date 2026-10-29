@@ -1,0 +1,44 @@
+#pragma once
+
+#include "core/Rgba.h"
+
+struct Impact {
+    double x, y;
+    double age = 0;
+    double vSpread = 0;
+    double height01 = 0.52;
+    bool fromPlayer = false;
+
+    Impact(double x_, double y_) : x(x_), y(y_) {}
+    Impact(double x_, double y_, double vSpread_)
+        : x(x_), y(y_), vSpread(vSpread_), fromPlayer(true) {}
+};
+
+struct Particle {
+    double x, y, vx, vy;
+    double vz = 0;
+    double height01 = 0.3;
+    double life;
+    double age = 0;
+    RGBA color;
+    int size;
+
+    Particle(double x_, double y_, double vx_, double vy_, double life_, RGBA color_, int size_)
+        : x(x_), y(y_), vx(vx_), vy(vy_), life(life_), color(color_), size(size_) {}
+};
+
+// Enemy gunfire marker on the minimap.
+struct Ping {
+    double x, y;
+    double age = 0;
+
+    Ping(double x_, double y_) : x(x_), y(y_) {}
+};
+
+// Screen-space tracer (muzzle -> crosshair) spawned when the player fires.
+// Endpoints are in scene space, i.e. inside the lean-roll transform.
+struct Tracer {
+    double s1x = 0, s1y = 0, s2x = 0, s2y = 0;
+    double age = 0;
+    double life = 0.12;
+};

@@ -1,0 +1,708 @@
+#include <algorithm>
+#include <cmath>
+
+#include "game/Game.h"
+
+using namespace cfg;
+
+// ============================================================
+// SHOOTING / RELOADING
+// ============================================================
+
+void Game::shootMsg(const std::string& text) {
+    hudMsg = text;
+    hudMsgT = 1.2;
+}
+
+void Game::cycleFireMode() {
+    player.fireMode = (player.fireMode + 1) % 3;
+    player.burstLeft = 0;
+    shootMsg(std::string("FIRE: ") + FIRE_MODE_NAMES[player.fireMode]);
+    clickSound();
+}
+
+// F key: kick the door in front of you. Knocks closed doors open,
+// staggers + damages enemies standing right behind them.
+void Game::kickDoor() {
+    if (player.health <= 0) {
+        return;
+    }
+
+    double fx = std::cos(player.angle);
+    double fy = std::sin(player.angle);
+
+    int best = -1;
+    double bestD = KICK_RANGE;
+
+    for (size_t i = 0; i < doors.size(); i++) {
+        const Door& door = doors[i];
+        if (!door.closed() || door.opening) {
+            continue;
+        }
+        double dx = door.centerX() - player.x;
+        double dy = door.centerY() - player.y;
+        double d = std::hypot(dx, dy);
+        if (d > KICK_RANGE) {
+            continue;
+        }
+        // Must be roughly in front of the player.
+        if (d > 1 && (dx * fx + dy * fy) / d < 0.6) {
+            continue;
+        }
+        // Reach check: whatever the ray hits first must be this door (not a
+        // wall / another door). los() can't be used - it treats the door
+        // itself as blocking.
+        RayHit reach = raycast(player.x, player.y, std::atan2(dy, dx), d + 40);
+        if (reach.door != static_cast<int>(i)) {
+            continue;
+        }
+        if (best < 0 || d < bestD) {
+            best = static_cast<int>(i);
+            bestD = d;
+        }
+    }
+
+    if (best < 0) {
+        return;
+    }
+
+    Door& door = doors[best];
+    door.opening = true;
+    emitNoise(95, 0.35);
+    muzzle = 0.05;
+    recoil = std::min(14.0, recoil + 2);
+    player.score += 5;
+
+    // Blast cone behind the door: stagger + damage campers.
+    double bx = door.centerX() + fx * 60;
+    double by = door.centerY() + fy * 60;
+
+    for (Enemy& enemy : enemies) {
+        if (enemy.dead) {
+            continue;
+        }
+        if (std::hypot(enemy.x - bx, enemy.y - by) > 190) {
+            continue;
+        }
+        if (!los(bx, by, enemy.x, enemy.y)) {
+            continue;
+        }
+        enemy.health -= KICK_DAMAGE;
+        enemy.flash = 0.12;
+        enemy.shootCd = std::max(enemy.shootCd, KICK_STUN);
+        enemy.aiT = std::min(enemy.aiT, 0.1);
+        enemy.aiState = 1;
+        impacts.emplace_back(enemy.x, enemy.y);
+        if (enemy.health <= 0) {
+            killEnemy(enemy);
+            player.score += 100;
+        }
+    }
+
+    shootMsg("DOOR KICKED!");
+    kickSound();
+}
+
+// One trigger pull. Strict modes: AUTO fires 1 round per call (update loop
+// calls it while held), BURST fires exactly 3 then stops until the next
+// trigger edge, SEMI fires 1 per edge only.
+void Game::shootOne() {
+    if (player.health <= 0) {
+        return;
+    }
+
+    double now = nowSec();
+    double fireDelay = player.weapon == 0 ? 0.11 : 0.22;
+    if (now - lastShot < fireDelay) {
+        return;
+    }
+    if (player.reloading) {
+        return;
+    }
+
+    if (player.weapon == 1) {
+        // Pistol: 1 shot per click, no burst/auto.
+        if (!triggerEdge) {
+            return;
+        }
+    } else if (player.fireMode == 2) {
+        // Rifle SEMI: only on a fresh trigger edge.
+        if (!triggerEdge) {
+            return;
+        }
+    } else if (player.fireMode == 1) {
+        // Rifle BURST: exactly 3 per edge, then stop.
+        if (player.burstLeft <= 0) {
+            return;
+        }
+    }
+
+    triggerEdge = false;
+
+    int currentMag = player.weapon == 0 ? player.mag : player.secondaryMag;
+    if (currentMag <= 0) {
+        startReload();
+        return;
+    }
+
+    if (player.weapon == 0) {
+        player.mag--;
+    } else {
+        player.secondaryMag--;
+    }
+
+    lastShot = now;
+
+    if (player.weapon == 0 && player.fireMode == 1) {
+        player.burstLeft--;
+    }
+
+    if (player.weapon == 0) {
+        gunSound();
+    } else {
+        secondarySound();
+    }
+
+    emitNoise(player.weapon == 0 ? 108 : 102, 0.45);
+
+    // Tight base spread on both axes, extra while moving / sprinting so
+    // standing still feels accurate but run-and-gun sprays.
+    double movePenalty = std::min(1.0, std::hypot(velX, velY) / 300.0) * MOVE_SPREAD_PENALTY
+            + (player.sprinting ? MOVE_SPREAD_PENALTY * 0.5 : 0);
+    double baseSpread = player.weapon == 0 ? BULLET_SPREAD : SECONDARY_SPREAD;
+    double adsTighten = 1.0 - ads01 * 0.65;
+    double shotSpread = (baseSpread + movePenalty) * adsTighten;
+
+    // Converging fire: spawn at the barrel tip but aim at whatever is under
+    // the crosshair, so rounds leave the (offset) muzzle and fly toward the
+    // crosshair instead of parallel to the camera axis.
+    double bx0 = barrelWorldX();
+    double by0 = barrelWorldY();
+    Vec2 aimHit = crosshairWorldHit();
+    double baseAim = std::atan2(aimHit.y - by0, aimHit.x - bx0);
+    double angle = baseAim + (rand.nextDouble() * 2.0 - 1.0) * shotSpread;
+
+    Bullet bullet(bx0 + std::cos(angle) * 8, by0 + std::sin(angle) * 8, angle);
+    bullet.damage = player.weapon == 0 ? 25 : 35;
+    createMuzzleSmoke(bullet.x, bullet.y);
+
+    // Vertical aim: the round starts slightly below eye level (muzzle
+    // height) and climbs toward the crosshair line over its flight,
+    // converging at ~700 units.
+    double baseVert = BULLET_VERTICAL_SPREAD * (player.weapon == 0 ? 1.0 : 0.75);
+    double muzzleH = player.crouched ? 0.44 : 0.47;
+    bullet.height01 = muzzleH;
+    const double convergeDist = 700.0;
+    bullet.vVel = (0.52 - muzzleH) * bullet.speed / convergeDist;
+    bullet.verticalSpread = (rand.nextDouble() * 2.0 - 1.0) * (baseVert + movePenalty * 0.8) * adsTighten;
+    bullets.push_back(bullet);
+
+    // Barrel -> crosshair tracer: tail on the viewmodel muzzle tip, head on
+    // the crosshair (plus spread jitter). drawTracers() runs inside the
+    // scene's lean roll, so convert true screen endpoints to scene space.
+    Vec2 muzzleScreen = barrelToScreen();
+    double bulletOff = normAng(angle - baseAim) / (viewFov() * 0.5) * (WIDTH * 0.5);
+    Vec2 tail = sceneFromScreen(muzzleScreen.x, muzzleScreen.y);
+    Vec2 head = sceneFromScreen(WIDTH / 2.0 + bulletOff,
+                                HEIGHT / 2.0 - bullet.verticalSpread * 900 + (rand.nextDouble() * 2.0 - 1.0) * 6);
+    Tracer tracer;
+    tracer.s1x = tail.x;
+    tracer.s1y = tail.y;
+    tracer.s2x = head.x;
+    tracer.s2y = head.y;
+    tracers.push_back(tracer);
+
+    crossFlashT = 0.06;
+    muzzle = 0.045;
+    recoil = std::min(14.0, recoil + (player.weapon == 0 ? 6 : 8));
+    recoilPitch = std::min(0.05, recoilPitch + (player.weapon == 0 ? 0.010 : 0.014));
+    slideKick = 1.0;
+    shellT = 0;
+    shellX = player.weapon == 0 ? WIDTH - 300 : 700;
+    shellY = player.weapon == 0 ? HEIGHT - 120 : HEIGHT - 110;
+    shellVX = 260 + rand.nextDouble() * 160;
+    shellVY = -320 - rand.nextDouble() * 140;
+
+    if ((player.weapon == 0 && player.mag == 0) || (player.weapon == 1 && player.secondaryMag == 0)) {
+        startReload();
+    }
+}
+
+void Game::startReload() {
+    if (player.reloading) {
+        return;
+    }
+    int currentMag = player.weapon == 0 ? player.mag : player.secondaryMag;
+    int currentMagSize = player.weapon == 0 ? player.magSize : player.secondaryMagSize;
+    int currentReserve = player.weapon == 0 ? player.reserve : player.secondaryReserve;
+    if (currentMag >= currentMagSize || currentReserve <= 0) {
+        return;
+    }
+    reloadSound();
+    player.reloading = true;
+    player.reloadT = 0;
+}
+
+void Game::updateReload(double dt) {
+    if (!player.reloading) {
+        return;
+    }
+    player.reloadT += dt;
+    if (player.reloadT < RELOAD_TIME) {
+        return;
+    }
+    int& mag = player.weapon == 0 ? player.mag : player.secondaryMag;
+    int& reserve = player.weapon == 0 ? player.reserve : player.secondaryReserve;
+    int magSize = player.weapon == 0 ? player.magSize : player.secondaryMagSize;
+    int take = std::min(magSize - mag, reserve);
+    mag += take;
+    reserve -= take;
+    player.reloading = false;
+    player.reloadT = 0;
+}
+
+// 0 -> 1 -> 0 envelope that lowers the gun during a reload.
+double Game::reloadDip() const {
+    if (!player.reloading) {
+        return 0;
+    }
+    double t = player.reloadT / RELOAD_TIME;
+    if (t < 0.25) {
+        return t / 0.25;
+    }
+    if (t > 0.75) {
+        return (1 - t) / 0.25;
+    }
+    return 1;
+}
+
+// World position of the barrel tip the bullet leaves from.
+double Game::barrelWorldX() const {
+    double sideX = std::cos(player.angle + kPi / 2);
+    double gunSide = player.weapon == 0 ? 14 : 10;
+    return player.x + std::cos(player.angle) * 52 + sideX * gunSide * (1 - ads01 * 0.8);
+}
+
+double Game::barrelWorldY() const {
+    double sideY = std::sin(player.angle + kPi / 2);
+    double gunSide = player.weapon == 0 ? 14 : 10;
+    return player.y + std::sin(player.angle) * 52 + sideY * gunSide * (1 - ads01 * 0.8);
+}
+
+// World position the crosshair is aimed at: the wall/door point under the
+// centre ray, or a far point if the ray hits nothing.
+Vec2 Game::crosshairWorldHit() const {
+    Vec2 e = eye();
+    RayHit hit = raycast(e.x, e.y, player.angle, 3000);
+    if (hit.idx >= 0 || hit.door >= 0) {
+        return {hit.hx, hit.hy};
+    }
+    return {e.x + std::cos(player.angle) * hit.dist, e.y + std::sin(player.angle) * hit.dist};
+}
+
+// Screen position of the barrel tip of the hip-fire viewmodel.
+Vec2 Game::barrelToScreen() const {
+    double amp = 1 - ads01 * 0.85;
+    double sx = (bobX + swayX) * amp;
+    double sy = (bobY + swayY) * amp;
+    double rx = WIDTH - 150 + sx;
+    double ry = HEIGHT - 30 + sy + recoil * 1.4 + reloadDip() * 120 + player.crouchAmount * 35;
+    if (player.weapon == 1) {
+        rx = WIDTH - 170 + (bobX * 0.7 + swayX) * amp;
+        ry = HEIGHT - 120 + (bobY * 0.7 + swayY) * amp + recoil * 1.2 + reloadDip() * 90
+                + player.crouchAmount * 25;
+    }
+    if (ads01 > 0) {
+        rx += (WIDTH / 2.0 - rx) * ads01 * 0.55;
+        ry += (HEIGHT / 2.0 + 60 - ry) * ads01 * 0.55;
+    }
+    double dx = WIDTH / 2.0 - rx;
+    double dy = HEIGHT / 2.0 - ry;
+    double len = std::max(1.0, std::hypot(dx, dy));
+    dx /= len;
+    dy /= len;
+    double reach = (player.weapon == 1 ? 190 : 300 - ads01 * 90) + slideKick * 10;
+    return {static_cast<double>(static_cast<int>(rx + dx * (reach - 74))),
+            static_cast<double>(static_cast<int>(ry + dy * (reach - 74)))};
+}
+
+// ============================================================
+// UPDATE
+// ============================================================
+
+void Game::updateGame(double dt) {
+    timeNow += dt;
+
+    if (player.health <= 0) {
+        // Drop look input gathered while dead so the camera doesn't whip
+        // around after a respawn (N).
+        pendingLook = 0;
+        pendingPitch = 0;
+        return;
+    }
+
+    // ---- mouse look ----
+    double rawLook = std::max<double>(-MOUSE_FRAME_MAX, std::min<double>(MOUSE_FRAME_MAX, pendingLook));
+    double rawPitch = std::max<double>(-MOUSE_FRAME_MAX, std::min<double>(MOUSE_FRAME_MAX, pendingPitch));
+    pendingLook -= rawLook;
+    pendingPitch -= rawPitch;
+
+    // Exponential filtering turns uneven mouse batches into continuous
+    // camera motion while keeping a fast 38 Hz response.
+    double aimSmooth = 1.0 - std::exp(-dt * 38.0);
+    filteredLook += (rawLook - filteredLook) * aimSmooth;
+    filteredPitch += (rawPitch - filteredPitch) * aimSmooth;
+    double look = filteredLook;
+    double pitchMove = filteredPitch;
+
+    double sensScale = 1.0 - ads01 * (1.0 - ADS_SENS_SCALE);
+    player.angle += look * MOUSE_SENS * sensScale;
+    player.pitch += -pitchMove * MOUSE_Y_SENS * sensScale;
+    player.pitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, player.pitch));
+
+    // Mouse flick adds a touch of gun sway (decays below).
+    swayX = std::max(-14.0, std::min(14.0, swayX + look * 0.05));
+    swayY = std::max(-10.0, std::min(10.0, swayY + pitchMove * 0.03));
+
+    // ---- stance ----
+    player.crouched = input.crouch;
+    player.sprinting = input.sprint && !player.crouched
+            && (input.forward || input.left || input.back || input.right);
+
+    // player.lean: -1 = full lean LEFT (Q), +1 = full lean RIGHT (E).
+    double leanTarget = (input.leanRight ? 1 : 0) - (input.leanLeft ? 1 : 0);
+    player.lean += (leanTarget - player.lean) * std::min(1.0, dt * 12);
+
+    player.noiseT = std::max(0.0, player.noiseT - dt);
+    if (player.sprinting) {
+        emitNoise(78, 0.18);
+    }
+
+    double crouchTarget = player.crouched ? 1 : 0;
+    player.crouchAmount += (crouchTarget - player.crouchAmount) * std::min(1.0, dt * 12);
+
+    // ---- movement ----
+    double moveX = 0;
+    double moveY = 0;
+    if (input.forward) {
+        moveX += std::cos(player.angle);
+        moveY += std::sin(player.angle);
+    }
+    if (input.back) {
+        moveX -= std::cos(player.angle);
+        moveY -= std::sin(player.angle);
+    }
+    if (input.left) {
+        moveX += std::cos(player.angle - kPi / 2);
+        moveY += std::sin(player.angle - kPi / 2);
+    }
+    if (input.right) {
+        moveX += std::cos(player.angle + kPi / 2);
+        moveY += std::sin(player.angle + kPi / 2);
+    }
+    double len = std::hypot(moveX, moveY);
+    if (len > 0) {
+        moveX /= len;
+        moveY /= len;
+    }
+
+    double targetSpeed = player.crouched ? 135 : player.sprinting ? 390 : player.speed;
+    // Aiming slows movement a touch.
+    targetSpeed *= 1.0 - ads01 * 0.35;
+
+    // Both axes use targetSpeed. (The Java build used the walk speed for Y,
+    // so sprint / crouch / ADS speed only applied along the X axis.)
+    double accel = std::min(1.0, dt * 14);
+    velX += (moveX * targetSpeed - velX) * accel;
+    velY += (moveY * targetSpeed - velY) * accel;
+
+    double nextX = player.x + velX * dt;
+    double nextY = player.y + velY * dt;
+    if (isFree(nextX, nextY, 22)) {
+        player.x = nextX;
+        player.y = nextY;
+    } else {
+        if (isFree(nextX, player.y, 22)) {
+            player.x = nextX;
+        } else {
+            velX = 0;
+        }
+        if (isFree(player.x, nextY, 22)) {
+            player.y = nextY;
+        } else {
+            velY = 0;
+        }
+    }
+
+    updateReload(dt);
+    updateEnemies(dt);
+    updateProjectiles(dt);
+    updateEffects(dt);
+    updateViewmodel(dt);
+
+    // ---- trigger ----
+    if (input.fireHeld || input.spaceHeld) {
+        if (player.weapon == 0 && player.fireMode == 0) {
+            // AUTO: spray while held.
+            triggerEdge = true;
+            shootOne();
+        } else if (player.weapon == 0 && player.fireMode == 1) {
+            // BURST: keep firing until burstLeft hits 0, paced by fireDelay,
+            // then stop even if the button is still held.
+            shootOne();
+        } else {
+            // SEMI / pistol: one shot per fresh edge only.
+            triggerEdge = false;
+        }
+    } else {
+        triggerEdge = false;
+        if (player.weapon == 0 && player.fireMode == 1) {
+            player.burstLeft = 0;
+        }
+    }
+
+    // ---- ADS ----
+    double adsTarget = input.aimHeld && player.health > 0 ? 1 : 0;
+    ads01 += (adsTarget - ads01) * std::min(1.0, dt * 10);
+    if (std::fabs(adsTarget - ads01) < 0.002) {
+        ads01 = adsTarget;
+    }
+
+    if (hudMsgT > 0) {
+        hudMsgT -= dt;
+        if (hudMsgT <= 0) {
+            hudMsg.clear();
+        }
+    }
+
+    // ---- doors + minimap pings ----
+    bool doorsMoved = false;
+    for (Door& door : doors) {
+        if (door.opening && door.open01 < 1) {
+            door.open01 = std::min(1.0, door.open01 + dt * 3.2);
+            doorsMoved = true;
+        }
+    }
+    if (doorsMoved) {
+        rebuildDoorCache();
+    }
+
+    for (Ping& ping : pings) {
+        ping.age += dt;
+    }
+    pings.erase(std::remove_if(pings.begin(), pings.end(),
+                               [](const Ping& p) { return p.age > PING_LIFE; }),
+                pings.end());
+
+    crossFlashT = std::max(0.0, crossFlashT - dt);
+}
+
+void Game::updateProjectiles(double dt) {
+    const Vec2 e = eye();
+
+    // ---- player bullets ----
+    size_t keep = 0;
+    for (size_t bi = 0; bi < bullets.size(); bi++) {
+        Bullet bullet = bullets[bi];
+        if (!bullet.update(dt)) {
+            continue;
+        }
+
+        // Bullet climbs toward the crosshair line as it flies (matches the
+        // vVel set at spawn). Spread only decides the final height.
+        bullet.height01 += bullet.vVel * dt;
+        bullet.height01 = std::max(0.05, std::min(1.2, bullet.height01));
+
+        if (hitsWall(bullet)) {
+            Impact wallImpact(bullet.x, bullet.y, bullet.verticalSpread);
+            wallImpact.height01 = bullet.height01;
+            impacts.push_back(wallImpact);
+            createWallDebris(bullet.x, bullet.y, bullet.height01);
+            continue;
+        }
+
+        // Screen-space Y of this bullet from its real 3D height, so hits
+        // line up with the rendered tracer and crosshair.
+        double bDist = std::hypot(bullet.x - e.x, bullet.y - e.y);
+        int bulletScreenY = projectHeight(bDist, bullet.height01).y
+                - static_cast<int>(bullet.verticalSpread * 300);
+
+        bool hit = false;
+        for (Enemy& enemy : enemies) {
+            if (enemy.dead) {
+                continue;
+            }
+            double enemyDistance = std::hypot(enemy.x - player.x, enemy.y - player.y);
+            if (std::fabs(bullet.verticalSpread) < 0.09
+                    && std::fabs(bullet.height01 - 0.52) < 0.30
+                    && lineHits(bullet, enemy)
+                    && bulletHitsEnemyY(bulletScreenY, enemyDistance)) {
+                enemy.health -= bullet.damage;
+                enemy.flash = 0.12;
+                hitSound();
+                Impact fleshImpact(enemy.x, enemy.y, bullet.verticalSpread);
+                fleshImpact.height01 = bullet.height01;
+                impacts.push_back(fleshImpact);
+                createHitParticles(enemy.x, enemy.y);
+                if (enemy.health <= 0) {
+                    killEnemy(enemy);
+                    player.score += 100;
+                }
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) {
+            bullets[keep++] = bullet;
+        }
+    }
+    bullets.erase(bullets.begin() + static_cast<std::ptrdiff_t>(keep), bullets.end());
+
+    // ---- enemy bullets ----
+    keep = 0;
+    for (size_t bi = 0; bi < enemyBullets.size(); bi++) {
+        Bullet bullet = enemyBullets[bi];
+        if (!bullet.update(dt)) {
+            continue;
+        }
+        if (hitsWall(bullet)) {
+            impacts.emplace_back(bullet.x, bullet.y);
+            continue;
+        }
+        if (lineHitsPlayer(bullet)) {
+            player.health = std::max(0.0, player.health - 2 - rand.nextInt(3));
+            impacts.emplace_back(player.x, player.y);
+            continue;
+        }
+        enemyBullets[keep++] = bullet;
+    }
+    enemyBullets.erase(enemyBullets.begin() + static_cast<std::ptrdiff_t>(keep), enemyBullets.end());
+
+    // ---- ragdolls ----
+    for (Enemy& enemy : enemies) {
+        if (!enemy.dead) {
+            continue;
+        }
+        enemy.deathT += dt;
+        enemy.x += enemy.ragdollVX * dt;
+        enemy.y += enemy.ragdollVY * dt;
+        enemy.ragdollVX *= std::max(0.0, 1 - dt * 3.5);
+        enemy.ragdollVY *= std::max(0.0, 1 - dt * 3.5);
+        enemy.ragdollAngle += dt * (enemy.ragdollAngle >= 0 ? 1.5 : -1.5);
+    }
+    enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
+                                 [](const Enemy& en) { return en.dead && en.deathT > 1.8; }),
+                  enemies.end());
+}
+
+void Game::updateEffects(double dt) {
+    for (Tracer& tracer : tracers) {
+        tracer.age += dt;
+    }
+    tracers.erase(std::remove_if(tracers.begin(), tracers.end(),
+                                 [](const Tracer& t) { return t.age >= t.life; }),
+                  tracers.end());
+
+    for (Impact& impact : impacts) {
+        impact.age += dt;
+    }
+    impacts.erase(std::remove_if(impacts.begin(), impacts.end(),
+                                 [](const Impact& i) { return i.age > 0.25; }),
+                  impacts.end());
+
+    for (Particle& p : particles) {
+        p.age += dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.height01 += p.vz * dt;
+    }
+    particles.erase(std::remove_if(particles.begin(), particles.end(),
+                                   [](const Particle& p) { return p.age >= p.life; }),
+                    particles.end());
+}
+
+// Recoil, ejected shell, procedural bob and sway.
+void Game::updateViewmodel(double dt) {
+    muzzle = std::max(0.0, muzzle - dt * 6.0);
+    recoil = std::max(0.0, recoil - dt * 34);
+    recoilPitch *= std::max(0.0, 1 - dt * 7);
+    // Recoil kicks the view up briefly, then settles.
+    player.pitch += recoilPitch * dt * 2.0;
+    player.pitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, player.pitch));
+    slideKick = std::max(0.0, slideKick - dt * 5);
+    if (shellT < 2) {
+        shellT += dt;
+        shellX += shellVX * dt;
+        shellY += shellVY * dt;
+        shellVY += 1500 * dt;
+        shellVX *= std::max(0.0, 1 - dt * 1.5);
+    }
+
+    double currentSpeed = std::hypot(velX, velY);
+    if (currentSpeed > 20) {
+        bob += dt * (5 + 9 * currentSpeed / std::max(1.0, player.speed));
+    } else {
+        bob *= std::max(0.0, 1 - 6 * dt);
+    }
+
+    // Two-axis procedural gun motion: side-to-side sway, vertical bob,
+    // eased toward targets so it never snaps.
+    double amount = std::min(1.0, currentSpeed / 230.0 + 0.25);
+    double targetBobX = std::sin(bob) * 7 * amount;
+    double targetBobY = std::fabs(std::cos(bob)) * 5 * amount;
+    bobX += (targetBobX - bobX) * std::min(1.0, dt * 10);
+    bobY += (targetBobY - bobY) * std::min(1.0, dt * 10);
+    swayX *= std::max(0.0, 1 - dt * 6);
+    swayY *= std::max(0.0, 1 - dt * 6);
+}
+
+// ============================================================
+// PARTICLES
+// ============================================================
+
+void Game::createHitParticles(double x, double y) {
+    for (int i = 0; i < 8; i++) {
+        double angle = rand.nextDouble() * kPi * 2;
+        double speed = 40 + rand.nextDouble() * 130;
+        Particle p(x, y, std::cos(angle) * speed, std::sin(angle) * speed,
+                   0.3 + rand.nextDouble() * 0.2,
+                   RGBA(200 + rand.nextInt(55), 40 + rand.nextInt(40), 30),
+                   2 + rand.nextInt(3));
+        p.vz = 0.6 + rand.nextDouble() * 1.2;
+        p.height01 = 0.5;
+        particles.push_back(p);
+    }
+    // A few bright sparks that fly farther.
+    for (int i = 0; i < 3; i++) {
+        double angle = rand.nextDouble() * kPi * 2;
+        double speed = 180 + rand.nextDouble() * 160;
+        Particle p(x, y, std::cos(angle) * speed, std::sin(angle) * speed, 0.22, RGBA(255, 210, 120), 2);
+        p.vz = 1.0 + rand.nextDouble();
+        p.height01 = 0.52;
+        particles.push_back(p);
+    }
+}
+
+void Game::createWallDebris(double x, double y, double height01) {
+    for (int i = 0; i < 6; i++) {
+        double angle = rand.nextDouble() * kPi * 2;
+        double speed = 50 + rand.nextDouble() * 120;
+        Particle p(x, y, std::cos(angle) * speed, std::sin(angle) * speed,
+                   0.3 + rand.nextDouble() * 0.25,
+                   RGBA(160 + rand.nextInt(40), 150 + rand.nextInt(30), 130),
+                   2 + rand.nextInt(2));
+        p.vz = 0.4 + rand.nextDouble() * 0.9;
+        p.height01 = height01;
+        particles.push_back(p);
+    }
+}
+
+void Game::createMuzzleSmoke(double x, double y) {
+    double angle = rand.nextDouble() * kPi * 2;
+    double speed = 10 + rand.nextDouble() * 18;
+    Particle p(x, y, std::cos(angle) * speed, std::sin(angle) * speed,
+               0.3 + rand.nextDouble() * 0.2, RGBA(150, 150, 155, 70), 2 + rand.nextInt(2));
+    p.vz = 0.5 + rand.nextDouble() * 0.5;
+    p.height01 = 0.5;
+    particles.push_back(p);
+}

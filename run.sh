@@ -1,12 +1,6 @@
 #!/bin/bash
-# Run script for FPS Game (libGDX).
+# Run script for FPS Game: builds if needed (make is incremental), then launches.
 set -e
 cd "$(dirname "$0")"
-CP="out"
-for jar in lib/*.jar; do
-    CP="$CP:$jar"
-done
-if [ ! -f "out/com/fpsgame/GdxGame.class" ]; then
-  ./build.sh
-fi
-java -XstartOnFirstThread -Djava.awt.headless=true --enable-native-access=ALL-UNNAMED -cp "$CP" com.fpsgame.GdxGame
+./build.sh >/dev/null
+exec ./build/fpsgame "$@"

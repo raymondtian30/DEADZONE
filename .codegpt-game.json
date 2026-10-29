@@ -2,8 +2,8 @@
   "engine": "generic",
   "build": { "cmd": "./build.sh" },
   "launch": {
-    "cmd": "java",
-    "args": ["-cp", "out", "com.fpsgame.FPSGame"]
+    "cmd": "./build/fpsgame",
+    "args": []
   },
   "log": {
     "stdout": true

@@ -1,14 +1,7 @@
 #!/bin/bash
-# Build script for FPS Game (libGDX).
-# Compiles all sources under src/ into out/ with the libGDX jars on the classpath.
+# Build script for FPS Game (C++17 + raylib). Output: build/fpsgame
 set -e
 cd "$(dirname "$0")"
-mkdir -p out
-# Assemble classpath: out/ first, then every jar in lib/.
-CP="out"
-for jar in lib/*.jar; do
-    CP="$CP:$jar"
-done
-find src -name "*.java" > out/sources.txt
-javac -encoding UTF-8 -cp "$CP" -d out @out/sources.txt
+JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
+make -j"$JOBS"
 echo "Build complete. Run with ./run.sh"
