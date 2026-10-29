@@ -664,17 +664,60 @@ public abstract class GameWorld extends GameFx {
         if (!thirdPerson) {
             return 0;
         }
-        return player.lean > 0.25 ? 46 : -46;
+        return player.lean < -0.25 ? 46 : -46;
     }
     // Effective field of view: narrows while aiming (zoom feel).
     public double viewFov() {
         return FOV + (ADS_FOV - FOV) * ads01;
     }
-    // Screen-space shift of the whole 3D view while leaning, so the
-    // perspective visibly slides sideways as the head moves.
-    // Q (lean left) shifts the view left, E (lean right) shifts it right.
+    // The view no longer slides sideways on screen when leaning (that moved
+    // the whole window). Kept as 0 so existing callers stay valid; leaning is
+    // now a real eye offset (leanEyeX/Y) plus a camera roll (leanRoll()).
     public int leanShiftX() {
-        return (int)(-player.lean * LEAN_SCREEN_SHIFT);
+        return 0;
+    }
+    // Camera roll in radians. Leaning left (lean < 0) tilts the head left,
+    // which makes the world rotate clockwise on screen (positive angle).
+    public double leanRoll() {
+        if (Math.abs(player.lean) < 0.004) {
+            return 0;
+        }
+        return -player.lean * LEAN_ROLL_MAX;
+    }
+    // Zoom needed so the rotated frame still covers the screen corners.
+    public double leanZoom() {
+        double r = Math.abs(leanRoll());
+        return Math.cos(r) + 1.4 * Math.sin(r);
+    }
+    // Apply the lean roll about the screen centre (the crosshair stays put).
+    public void applyLeanRoll(Graphics2D g) {
+        double r = leanRoll();
+        if (r == 0) {
+            return;
+        }
+        double z = leanZoom();
+        g.translate(WIDTH / 2.0, HEIGHT / 2.0);
+        g.rotate(r);
+        g.scale(z, z);
+        g.translate(-WIDTH / 2.0, -HEIGHT / 2.0);
+    }
+    // Inverse of applyLeanRoll: the scene-space point that ends up at the
+    // given true screen position. Screen-space effects drawn inside
+    // renderScene() (tracers) use this so they land where intended.
+    public double[] sceneFromScreen(double x, double y) {
+        double r = leanRoll();
+        if (r == 0) {
+            return new double[]{x, y};
+        }
+        double z = leanZoom();
+        double dx = x - WIDTH / 2.0;
+        double dy = y - HEIGHT / 2.0;
+        double c = Math.cos(r);
+        double s = Math.sin(r);
+        return new double[]{
+                WIDTH / 2.0 + (dx * c + dy * s) / z,
+                HEIGHT / 2.0 + (-dx * s + dy * c) / z
+        };
     }
     // 3D projection of a point at a fractional wall height (0 = floor,
     // 1 = ceiling). Used for bullets, impacts and tracers so they sit at

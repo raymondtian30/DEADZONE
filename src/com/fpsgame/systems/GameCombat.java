@@ -270,15 +270,20 @@ public abstract class GameCombat extends GameActors {
         // accounts for that difference.
         Tracer tracer = new Tracer(0, 0, 0, 0);
         int[] muzzleScreen = barrelToScreen();
-        double crossX = WIDTH / 2.0 - leanShiftX();
+        double crossX = WIDTH / 2.0;
         double crossY = HEIGHT / 2.0;
         double bulletOff = normAng(angle - baseAim) / (viewFov() * 0.5)
                 * (WIDTH * 0.5);
-        tracer.s1x = muzzleScreen[0];
-        tracer.s1y = muzzleScreen[1];
-        tracer.s2x = crossX + bulletOff;
-        tracer.s2y = crossY - bullet.verticalSpread * 900
-                + (rand.nextDouble() * 2.0 - 1.0) * 6;
+        // drawTracers() runs inside renderScene()'s lean roll, so convert the
+        // true screen endpoints back into scene space.
+        double[] tail = sceneFromScreen(muzzleScreen[0], muzzleScreen[1]);
+        double[] head = sceneFromScreen(crossX + bulletOff,
+                crossY - bullet.verticalSpread * 900
+                        + (rand.nextDouble() * 2.0 - 1.0) * 6);
+        tracer.s1x = tail[0];
+        tracer.s1y = tail[1];
+        tracer.s2x = head[0];
+        tracer.s2y = head[1];
         tracer.hasScreen = true;
         tracer.life = 0.12;
         tracers.add(tracer);
@@ -487,8 +492,7 @@ public abstract class GameCombat extends GameActors {
         double reach = (player.weapon == 1 ? 190 : 300 - ads01 * 90) + slideKick * 10;
         double mx = rx + dx * (reach - 74);
         double my = ry + dy * (reach - 74);
-        double gunShift = leanShiftX() * 0.35;
-        return new int[]{(int)(mx + gunShift - leanShiftX()), (int)my};
+        return new int[]{(int)mx, (int)my};
     }
     public int weaponMuzzleScreenX() {
         // Forward viewmodels sit near center-bottom.
@@ -587,11 +591,12 @@ public abstract class GameCombat extends GameActors {
                     || keys[KeyEvent.VK_D]);
 
         double leanTarget = 0;
+        // player.lean: -1 = full lean LEFT (Q), +1 = full lean RIGHT (E).
         if (keys[KeyEvent.VK_Q]) {
-            leanTarget += 1;
+            leanTarget -= 1;
         }
         if (keys[KeyEvent.VK_E]) {
-            leanTarget -= 1;
+            leanTarget += 1;
         }
         player.lean += (leanTarget - player.lean) * Math.min(1, dt * 12);
 

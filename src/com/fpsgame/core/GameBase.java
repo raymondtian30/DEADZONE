@@ -10,23 +10,14 @@ import com.fpsgame.entities.Enemy;
 import com.fpsgame.entities.Player;
 import com.fpsgame.world.Door;
 import com.fpsgame.world.MapGenerator;
-import com.fpsgame.world.RayHit;
-import java.awt.BasicStroke;
 import java.awt.Color;
-import java.awt.Font;
-import java.awt.GradientPaint;
-import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.io.File;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
-import javax.imageio.ImageIO;
 
 public abstract class GameBase {
 
@@ -68,9 +59,10 @@ public abstract class GameBase {
     // instead of only rolling the view.
     public static final double LEAN_EYE_SHIFT = 150;
 
-    // Screen-space lean slide (pixels at full lean). Pure horizontal
-    // translation like a real head move - no camera roll.
-    public static final int LEAN_SCREEN_SHIFT = 130;
+    // Camera roll (radians) at full lean: the view tilts as if the upper
+    // body is bending sideways at the waist. Combined with LEAN_EYE_SHIFT
+    // (real parallax) this reads as a proper lean, not a sliding window.
+    public static final double LEAN_ROLL_MAX = 0.12;
 
     // Extra spread added while moving / sprinting / airborne-ish.
     public static final double MOVE_SPREAD_PENALTY = 0.0025;

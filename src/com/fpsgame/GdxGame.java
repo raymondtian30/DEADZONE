@@ -42,7 +42,9 @@ public class GdxGame extends GameShell implements ApplicationListener, InputProc
         // cursor is kept captured, so there is no absolute position to
         // recenter or compare against.
         double dx = Gdx.input.getDeltaX();
-        double dy = -Gdx.input.getDeltaY();
+        // Inverted Y: mouse up looks down, mouse down looks up.
+        // To restore normal look, change this to -Gdx.input.getDeltaY().
+        double dy = Gdx.input.getDeltaY();
         dx = Math.max(-GameBase.MOUSE_EVENT_MAX,
                 Math.min(GameBase.MOUSE_EVENT_MAX, dx));
         dy = Math.max(-GameBase.MOUSE_EVENT_MAX,

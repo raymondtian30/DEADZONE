@@ -61,8 +61,8 @@ public abstract class GameScene extends GameCombat {
     ) {
 
         AffineTransform sceneTransform = g.getTransform();
-        // Lean is a pure sideways head move (translate only, no roll).
-        g.translate(leanShiftX(), 0);
+        // Lean = real eye offset (leanEyeX/Y) + camera roll about the centre.
+        applyLeanRoll(g);
 
         int horizon = (int)cameraHorizon();
 
@@ -91,12 +91,12 @@ public abstract class GameScene extends GameCombat {
         }
 
         Graphics2D screen = g;
-        if (player.lean != 0) {
-            // Clear the exposed edge when the view is shifted sideways.
+        if (leanRoll() != 0) {
+            // Clear any sliver exposed at the corners by the roll.
             screen.setTransform(sceneTransform);
             screen.setColor(SCOPE_BLACK);
             screen.fillRect(0, 0, WIDTH, HEIGHT);
-            screen.translate(leanShiftX(), 0);
+            applyLeanRoll(screen);
         }
         g = worldG;
         final int[] px = worldPx;
@@ -280,7 +280,7 @@ public abstract class GameScene extends GameCombat {
         // transform), then switch to the real Graphics for sprites.
         screen.setRenderingHint(
                 RenderingHints.KEY_INTERPOLATION,
-                player.lean != 0
+                leanRoll() != 0
                         ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
                         : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
         );
@@ -356,7 +356,7 @@ public abstract class GameScene extends GameCombat {
         int stride = (int)(Math.sin(bob * 1.8) * bodyW * 0.12);
         // Lean the visible body with Q/E so third-person also reads
         // as a lean (mirrors the camera-side swap).
-        int leanPx = (int)(player.lean * -bodyW * 0.35);
+        int leanPx = (int)(player.lean * bodyW * 0.35);
         x += leanPx;
 
         g.setColor(new Color(0, 0, 0, 75));
