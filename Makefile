@@ -2,6 +2,7 @@
 #
 #   make            build build/fpsgame
 #   make run        build and launch
+#   make test       build and run the headless test suite
 #   make clean      remove build/
 #
 # macOS: brew install raylib      (linked statically)
@@ -11,6 +12,12 @@ TARGET := build/fpsgame
 SRCS   := $(shell find src -name '*.cpp')
 OBJS   := $(SRCS:src/%.cpp=build/obj/%.o)
 DEPS   := $(OBJS:.o=.d)
+
+TEST_TARGET := build/tests
+TEST_SRCS   := $(shell find tests -name '*.cpp' 2>/dev/null)
+TEST_OBJS   := $(TEST_SRCS:tests/%.cpp=build/obj/tests/%.o)
+LIB_OBJS    := $(filter-out build/obj/main.o,$(OBJS))
+DEPS        += $(TEST_OBJS:.o=.d)
 
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++17 -Wall -Wextra -MMD -MP
@@ -36,7 +43,7 @@ ifeq ($(filter clean,$(MAKECMDGOALS)),)
   endif
 endif
 
-.PHONY: all run clean
+.PHONY: all run test clean
 
 all: $(TARGET)
 
@@ -46,6 +53,16 @@ $(TARGET): $(OBJS)
 build/obj/%.o: src/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(TEST_TARGET): $(LIB_OBJS) $(TEST_OBJS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+build/obj/tests/%.o: tests/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+test: $(TEST_TARGET)
+	./$(TEST_TARGET)
 
 run: $(TARGET)
 	./$(TARGET)

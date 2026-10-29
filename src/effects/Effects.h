@@ -42,3 +42,16 @@ struct Tracer {
     double age = 0;
     double life = 0.12;
 };
+
+// Thrown frag grenade: slides along the floor with a little bounce and
+// explodes when the fuse runs out.
+struct Grenade {
+    double x, y, vx, vy;
+    double h = 0.45;   // height as a fraction of wall height
+    double vh = 0.9;
+    double fuse;
+    bool warned = false;  // an enemy has shouted about it
+
+    Grenade(double x_, double y_, double vx_, double vy_, double fuse_)
+        : x(x_), y(y_), vx(vx_), vy(vy_), fuse(fuse_) {}
+};

@@ -6,6 +6,9 @@
 //   fpsgame                         play
 //   fpsgame --screenshot out.png    render ~2 s without input, save a frame,
 //           [--frames N]            print timing, and quit (for testing)
+//   --layout N                      0 compound, 1 warehouse, 2 office, 3 town
+//   --seed N                        reproducible map / AI randomness
+//   --yaw RAD                       starting view direction (screenshots)
 
 #include <algorithm>
 #include <chrono>
@@ -80,6 +83,12 @@ void handleActionKeys(Game& game) {
     if (IsKeyPressed(KEY_F)) {
         game.kickDoor();
     }
+    if (IsKeyPressed(KEY_G)) {
+        game.throwGrenade();
+    }
+    if (IsKeyPressed(KEY_T)) {
+        game.toggleSuppressor();
+    }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         game.pressTrigger();
     }
@@ -90,11 +99,21 @@ void handleActionKeys(Game& game) {
 int main(int argc, char** argv) {
     const char* screenshotPath = nullptr;
     int screenshotFrames = 120;
+    GameOptions options;
+    double yaw = 0;
+    bool hasYaw = false;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             screenshotPath = argv[++i];
         } else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
             screenshotFrames = std::max(1, std::atoi(argv[++i]));
+        } else if (std::strcmp(argv[i], "--layout") == 0 && i + 1 < argc) {
+            options.layout = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
+            options.seed = std::strtoull(argv[++i], nullptr, 10);
+        } else if (std::strcmp(argv[i], "--yaw") == 0 && i + 1 < argc) {
+            yaw = std::atof(argv[++i]);
+            hasYaw = true;
         }
     }
     const bool scripted = screenshotPath != nullptr;
@@ -111,7 +130,10 @@ int main(int argc, char** argv) {
     canvas.init(assets, GetWindowScaleDPI().x);
 
     {
-        Game game(audio, assets);
+        Game game(audio, assets, options);
+        if (hasYaw) {
+            game.setYaw(yaw);
+        }
         if (!scripted) {
             DisableCursor();
         }

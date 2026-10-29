@@ -5,8 +5,11 @@
 
 using namespace cfg;
 
-Game::Game(Audio& audio_, const std::string& assetsDir_)
-    : audio(audio_), assetsDir(assetsDir_), startTime(std::chrono::steady_clock::now()) {
+Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& options_)
+    : audio(audio_), assetsDir(assetsDir_), options(options_), startTime(std::chrono::steady_clock::now()) {
+    if (options.seed != 0) {
+        rand.seed(options.seed);
+    }
     zbuffer.assign(NUM_RAYS, 999999);
     worldPx.assign(static_cast<size_t>(WIDTH) * HEIGHT, 0);
     worldRgba.assign(static_cast<size_t>(WIDTH) * HEIGHT, 0xFF000000u);
@@ -14,71 +17,85 @@ Game::Game(Audio& audio_, const std::string& assetsDir_)
     viewDirY.assign(WIDTH, 0);
 
     loadVisualAssets();
-
-    mapName = MapGenerator::generate(walls, doors, rand);
-    onMapBuilt();
-    placePlayerAtSpawn();
-    spawnEnemies(14);
+    loadSounds();
+    loadLevel(options.layout);
 }
 
 double Game::nowSec() const {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count();
 }
 
+void Game::loadLevel(int layout) {
+    MapLayout level = MapGenerator::generate(rand, layout);
+    mapName = level.name;
+    walls = std::move(level.walls);
+    wallMat = std::move(level.wallMat);
+    wallTint = std::move(level.wallTint);
+    doors = std::move(level.doors);
+    zones = std::move(level.zones);
+    baseZone = level.baseZone;
+    chokepoints = std::move(level.chokepoints);
+    levelSpawn = level.spawn;
+    onMapBuilt();
+    resetRound();
+}
+
 void Game::onMapBuilt() {
     buildWallGrid();
     rebuildDoorCache();
+    buildZoneGrid();
+    buildNav();
 }
 
-// Spawn near the killhouse (if one was built) so doors are visible
-// immediately and face the first door; otherwise map centre.
-void Game::placePlayerAtSpawn() {
-    double px = MAP_W / 2.0;
-    double py = MAP_H / 2.0;
-
-    if (!doors.empty()) {
-        const Door& d0 = doors.front();
-        for (int i = 0; i < 120; i++) {
-            double ang = rand.nextDouble() * kPi * 2;
-            double dist = 260 + rand.nextDouble() * 200;
-            double tx = d0.centerX() + std::cos(ang) * dist;
-            double ty = d0.centerY() + std::sin(ang) * dist;
-            if (isFree(tx, ty, 60) && los(tx, ty, d0.centerX(), d0.centerY())) {
-                px = tx;
-                py = ty;
-                break;
-            }
-        }
-    }
-
-    if (!isFree(px, py, 50)) {
-        Vec2 s = freeSpot(50);
-        px = s.x;
-        py = s.y;
-    }
-
-    player.x = px;
-    player.y = py;
-
-    if (!doors.empty()) {
-        const Door& d0 = doors.front();
-        player.angle = std::atan2(d0.centerY() - py, d0.centerX() - px);
-    }
-}
-
-// N key: throw away the level and build a fresh random one.
-void Game::regenerateMap() {
-    mapName = MapGenerator::generate(walls, doors, rand);
-    onMapBuilt();
+void Game::resetRound() {
     bullets.clear();
     enemyBullets.clear();
     tracers.clear();
     particles.clear();
     impacts.clear();
     pings.clear();
-    placePlayerAtSpawn();
+    soundEvents.clear();
+    radioQueue.clear();
+    grenades.clear();
+    velX = velY = 0;
     player.health = 100;
-    spawnEnemies(14);
+    player.grenades = bal::GRENADES_PER_LIFE;
+    player.reloading = false;
+    meterDb = meterPeak = bal::NOISE_IDLE;
+    heardT = alertedT = 0;
+    placePlayerAtSpawn(levelSpawn);
+    if (options.enemies) {
+        spawnEnemies(bal::ENEMY_COUNT);
+    } else {
+        enemies.clear();
+    }
+}
+
+// The layout's insertion point, snapped to the main walkable area and
+// facing the centre of the map.
+void Game::placePlayerAtSpawn(const Vec2& preferred) {
+    Vec2 p = preferred;
+    int cx, cy;
+    if (nav.nearestWalkable(p.x, p.y, 6, cx, cy) && nav.component(cx, cy) == nav.largestComponent()) {
+        p = nav.center(cx, cy);
+    } else {
+        for (int i = 0; i < 400; i++) {
+            Vec2 s = freeSpot(40);
+            if (nav.componentAt(s.x, s.y) == nav.largestComponent()) {
+                p = s;
+                break;
+            }
+        }
+    }
+    player.x = p.x;
+    player.y = p.y;
+    player.angle = std::atan2(MAP_H / 2.0 - p.y, MAP_W / 2.0 - p.x);
+    player.pitch = 0;
+}
+
+// N key: throw away the level and build a fresh random one.
+void Game::regenerateMap() {
+    loadLevel(options.layout);
     shootMsg("NEW MAP: " + mapName);
 }
 
@@ -124,4 +141,35 @@ void Game::selectWeapon(int weapon) {
     player.weapon = weapon;
     player.reloading = false;
     player.reloadT = 0;
+}
+
+// T key: screw the suppressor on or off (both weapons).
+void Game::toggleSuppressor() {
+    player.suppressor = !player.suppressor;
+    shootMsg(player.suppressor ? "SUPPRESSOR ON" : "SUPPRESSOR OFF");
+    clickSound();
+}
+
+// G key: lob a frag grenade along the view direction.
+void Game::throwGrenade() {
+    if (player.health <= 0 || player.grenades <= 0) {
+        if (player.grenades <= 0) {
+            shootMsg("NO GRENADES");
+        }
+        return;
+    }
+    player.grenades--;
+    double power = 520 + std::max(0.0, -player.pitch) * 600;
+    double sx = player.x + std::cos(player.angle) * 30;
+    double sy = player.y + std::sin(player.angle) * 30;
+    if (!isFree(sx, sy, 6)) {
+        sx = player.x;
+        sy = player.y;
+    }
+    Grenade gr(sx, sy, std::cos(player.angle) * power + velX * 0.5, std::sin(player.angle) * power + velY * 0.5,
+               bal::GRENADE_FUSE);
+    gr.vh = 0.9 + std::max(0.0, -player.pitch) * 1.5;
+    grenades.push_back(gr);
+    playerNoise(26, sound::Category::Footstep, "THROW");
+    shootMsg("FRAG OUT  (" + std::to_string(player.grenades) + " LEFT)");
 }

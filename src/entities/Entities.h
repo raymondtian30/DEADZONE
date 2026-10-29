@@ -1,8 +1,13 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
+#include "ai/Awareness.h"
+#include "core/Balance.h"
 #include "core/Config.h"
+#include "core/MathUtil.h"
 #include "core/Random.h"
 
 struct Player {
@@ -16,8 +21,7 @@ struct Player {
     double crouchAmount = 0;
     bool sprinting = false;
     double lean = 0;
-    double noiseDb = 0;
-    double noiseT = 0;
+    double stepAccum = 0;
     int magSize = 30;
     int mag = 30;
     int reserve = 240;
@@ -28,44 +32,126 @@ struct Player {
     int fireMode = 0;
     int burstLeft = 0;
     int score = 0;
+    int grenades = bal::GRENADES_PER_LIFE;
+    bool suppressor = false;
     bool reloading = false;
     double reloadT = 0;
 };
 
+// What an enemy is currently trying to do. The awareness state says how
+// alert it is; the tactic says how it acts on that.
+enum class Tactic : uint8_t {
+    Patrol,       // walk the patrol route
+    Guard,        // sentry: hold a post and scan
+    Investigate,  // walk cautiously to where a noise came from
+    Pursue,       // quietly follow a moving noise
+    Search,       // sweep around the last known position
+    Assault,      // push toward the player while shooting
+    Cover,        // hold a covered spot with a line of fire
+    Flank,        // take a wide route to a side angle
+    Ambush,       // wait in concealment covering a chokepoint
+    Flee,         // get away from a grenade
+};
+
+const char* tacticName(Tactic t);
+
 struct Enemy {
+    // ---- identity ----
+    int id = 0;
+    bal::Personality personality = bal::Personality::Aggressive;
+    int variant;
+
+    // ---- body ----
     double x, y;
     double vx = 0, vy = 0;
+    double facing = 0;         // where the head / weapon points
     double health = 60;
     double maxHealth = 60;
-    double speed;
     double radius = 18;
-    double walk;
+    double walk;               // walk-cycle phase (rendering)
     double flash = 0;
-    double shootCd;
     double muzzleT = 0;
     double raise = 0;
-    int aiState = 3;
-    double aiT;
-    double wx, wy;
-    double strafeDir;
-    int variant;
-    bool noticed = false;
-    double lastSeenX, lastSeenY;
+    double stun = 0;
     bool dead = false;
     double deathT = 0;
     double ragdollVX = 0, ragdollVY = 0, ragdollAngle = 0;
 
+    // ---- perception ----
+    Awareness aw;
+    AwareState shownState = AwareState::Unaware;  // for the ? / ! marker
+    double markerT = 0;
+    bool canSee = false;
+    double visibleFor = 0;     // continuous time the player has been in view
+    double reaction = 0;       // seconds before the first shot after acquiring
+    bool hasHeard = false;
+    Vec2 heardPos;             // approximate source of the last noise
+    Vec2 prevHeardPos;
+    double heardAge = 1e9;
+    bool hasLkp = false;       // last known player position (sight or report)
+    Vec2 lkp;
+    Vec2 lkpVel;
+    double lkpAge = 1e9;
+
+    // ---- decisions ----
+    Tactic tactic = Tactic::Patrol;
+    double tacticT = 0;        // time in the current tactic
+    double roleT = 0;          // time since the squad last assigned a role
+    double thinkT;
+    double waitT = 0;          // pause before the next move
+    bool pausing = false;      // stopped to look around
+    Vec2 focus;                // what to look at while not moving
+    bool hasFocus = false;
+    double lookT = 0;          // look-around phase while waiting
+    std::vector<Vec2> patrol;
+    int patrolIdx = 0;
+    Vec2 post;                 // sentry post / spawn point
+    double postFacing = 0;
+    std::vector<Vec2> searchPts;
+    int searchIdx = 0;
+    double strafeDir;
+    double repositionT = 0;
+    int flankSide = 1;
+
+    // ---- movement ----
+    bool hasGoal = false;
+    Vec2 goal;
+    std::vector<Vec2> path;
+    size_t pathIdx = 0;
+    double repathT = 0;
+    bool needPath = false;
+    double moveSpeed = 0;
+    int gait = 0;              // 0 still, 1 sneak, 2 cautious, 3 walk, 4 run
+    Vec2 progressPos;
+    double progressT = 0;
+    double stuckT = 0;
+    double doorWaitT = 0;
+
+    // ---- weapon ----
+    int ammo = bal::ENEMY_MAG;
+    int burstLeft = 0;
+    double shotT = 0;
+    double reloadT = 0;
+    double lostSightT = 1e9;
+    bool suppressed = false;   // already laid suppressive fire this contact
+
+    // ---- audio ----
+    double stepAccum = 0;
+    double voiceCd = 0;
+    double radioCd = 0;
+
     Enemy(double x_, double y_, Rng& random)
-        : x(x_), y(y_), lastSeenX(x_), lastSeenY(y_) {
-        speed = 85 + random.nextDouble() * 40 - 15;
+        : x(x_), y(y_), heardPos{x_, y_}, prevHeardPos{x_, y_}, lkp{x_, y_}, focus{x_, y_}, post{x_, y_},
+          goal{x_, y_}, progressPos{x_, y_} {
         walk = random.nextDouble() * cfg::kPi * 2;
         variant = random.nextInt(3);
-        shootCd = 1.0 + random.nextDouble() * 2.0;
-        aiT = random.nextDouble() * 2.0;
+        thinkT = random.nextDouble() * bal::THINK_INTERVAL;
         strafeDir = random.nextBoolean() ? 1 : -1;
-        wx = x_;
-        wy = y_;
+        facing = random.nextDouble() * cfg::kPi * 2;
+        postFacing = facing;
     }
+
+    const bal::Profile& prof() const { return bal::profile(personality); }
 };
 
 struct Bullet {

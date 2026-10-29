@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
 
 #include "game/Game.h"
@@ -97,6 +98,17 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         double fall = std::min(1.0, enemy.deathT * 2.2);
         g.rotate(enemy.ragdollAngle * fall, screenX, feetY);
     }
+
+    // Which way is the enemy facing relative to the camera? Mirrors the
+    // weapon side and hides the face when they look away.
+    const Vec2 cam = eye();
+    const double toCam = std::atan2(cam.y - enemy.y, cam.x - enemy.x);
+    const double rel = normAng(enemy.facing - toCam);
+    const bool away = !enemy.dead && std::fabs(rel) > 2.2;
+    const double rightX = std::cos(player.angle + kPi / 2);
+    const double rightY = std::sin(player.angle + kPi / 2);
+    const int dir = std::cos(enemy.facing) * rightX + std::sin(enemy.facing) * rightY >= 0 ? 1 : -1;
+    auto mx = [&](int x) { return dir > 0 ? x : 2 * screenX - x; };
 
     int bodyH = std::max(24, static_cast<int>(projectedHeight));
     int bodyW = std::max(16, bodyH / 2);
@@ -241,44 +253,46 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     // Stock.
     g.setStroke(std::max(3, gunW - 1));
     g.setColor(shade(pal::WoodDark, brightness));
-    segLine(g, gunBackX - bodyW / 3, gunBackY + 3, gunBackX + 2, gunBackY + 1, distance);
+    segLine(g, mx(gunBackX - bodyW / 3), gunBackY + 3, mx(gunBackX + 2), gunBackY + 1, distance);
     // Receiver + highlight.
     g.setStroke(gunW + 1);
     g.setColor(cGun);
-    segLine(g, gunBackX, gunBackY, gunMid, gunBackY - 2, distance);
+    segLine(g, mx(gunBackX), gunBackY, mx(gunMid), gunBackY - 2, distance);
     g.setStroke(std::max(2, gunW / 2));
     g.setColor(cGunLight);
-    segLine(g, gunBackX, gunBackY - gunW / 2 - 1, gunMid, gunBackY - 2 - gunW / 2 - 1, distance);
+    segLine(g, mx(gunBackX), gunBackY - gunW / 2 - 1, mx(gunMid), gunBackY - 2 - gunW / 2 - 1, distance);
     // Handguard + barrel.
     g.setStroke(gunW);
     g.setColor(cWood);
-    segLine(g, gunMid, gunBackY - 2, gunFore, gunBackY - 3, distance);
+    segLine(g, mx(gunMid), gunBackY - 2, mx(gunFore), gunBackY - 3, distance);
     g.setStroke(std::max(2, gunW - 1));
     g.setColor(cGun);
-    segLine(g, gunFore, gunBackY - 3, gunTipX, gunTipY, distance);
+    segLine(g, mx(gunFore), gunBackY - 3, mx(gunTipX), gunTipY, distance);
 
     // Arms.
     g.setStroke(std::max(3, bodyW / 6));
     g.setColor(cShirtDark);
-    segLine(g, screenX - bodyW / 2, armY + static_cast<int>((1 - raise) * 8), gunGrip, gunBackY + 2, distance);
-    segLine(g, screenX + bodyW / 2, armY + static_cast<int>((1 - raise) * 6), gunMid, gunBackY + 1, distance);
+    segLine(g, mx(screenX - bodyW / 2), armY + static_cast<int>((1 - raise) * 8), mx(gunGrip), gunBackY + 2, distance);
+    segLine(g, mx(screenX + bodyW / 2), armY + static_cast<int>((1 - raise) * 6), mx(gunMid), gunBackY + 1, distance);
 
     // Hands.
     g.setColor(cSkin);
-    if (!occluded(gunGrip, distance)) {
-        g.fillOval(gunGrip - 3, gunBackY - 2, 7, 7);
+    if (!occluded(mx(gunGrip), distance)) {
+        g.fillOval(mx(gunGrip) - 3, gunBackY - 2, 7, 7);
     }
-    if (!occluded(gunMid, distance)) {
-        g.fillOval(gunMid - 3, gunBackY - 3, 7, 7);
+    if (!occluded(mx(gunMid), distance)) {
+        g.fillOval(mx(gunMid) - 3, gunBackY - 3, 7, 7);
     }
 
     // Muzzle flash.
-    if (enemy.muzzleT > 0 && gunTipX >= 0 && gunTipX < WIDTH && !occluded(gunTipX, distance)) {
+    const int tipX = mx(gunTipX);
+    if (enemy.muzzleT > 0 && tipX >= 0 && tipX < WIDTH && !occluded(tipX, distance)) {
         int flashSize = std::max(5, gunW + 5);
+        int fx = dir > 0 ? tipX - 2 : tipX - flashSize - 4;
         g.setColor(pal::TracerGlow);
-        g.fillOval(gunTipX - 2, gunTipY - flashSize / 2, flashSize + 6, flashSize);
+        g.fillOval(fx, gunTipY - flashSize / 2, flashSize + 6, flashSize);
         g.setColor(pal::TracerCore);
-        g.fillOval(gunTipX + 1, gunTipY - flashSize / 4, flashSize, flashSize / 2 + 2);
+        g.fillOval(dir > 0 ? tipX + 1 : tipX - flashSize - 1, gunTipY - flashSize / 4, flashSize, flashSize / 2 + 2);
     }
 
     // ========================================================
@@ -297,7 +311,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
             continue;
         }
         int half = static_cast<int>(headR * std::sqrt(1 - hd * hd));
-        g.setColor(cSkin);
+        g.setColor(away ? cHelmetDark : cSkin);
         g.drawLine(hx, headY - half, hx, headY + half);
         g.setColor(cHelmet);
         g.drawLine(hx, headY - headR - 1, hx, headY - 2);
@@ -316,8 +330,13 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
                         std::max(3, headR * 2 / 5), std::max(3, headR / 3), 3, 3);
 
         // Dark ballistic goggles and a lower face wrap give the character a
-        // readable focal point without cartoon eyes.
+        // readable focal point without cartoon eyes. Seen from behind:
+        // just the helmet's back and the goggle strap.
         int goggleW = std::max(8, headR * 2 - 2);
+        if (away) {
+            g.setColor(cHelmetDark);
+            g.fillRect(screenX - headR, headY - 2, headR * 2, std::max(2, headR / 5));
+        } else {
         int goggleH = std::max(4, headR / 2);
         g.setColor(shade(RGBA(12, 20, 23), brightness));
         g.fillRoundRect(screenX - goggleW / 2, headY - goggleH / 2, goggleW, goggleH, goggleH / 2, goggleH / 2);
@@ -326,12 +345,50 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
                         std::max(3, goggleW - 4), std::max(2, goggleH / 2), 3, 3);
         g.setColor(cHelmetDark);
         g.fillRoundRect(screenX - headR, headY + headR / 3, headR * 2, std::max(4, headR / 2), 3, 3);
+        }
         // Ear protection cups at the edge of the helmet.
         g.fillOval(screenX - headR - 3, headY - 2, std::max(4, headR / 2), std::max(6, headR));
         g.fillOval(screenX + headR - 1, headY - 2, std::max(4, headR / 2), std::max(6, headR));
     }
 
     g.setTransform(enemyTransform);
+
+    if (!enemy.dead && !occluded(screenX, distance)) {
+        drawAlertMarker(g, screenX, headY - headR - 8, bodyH, enemy);
+    }
+}
+
+// "?" / "!" over the head of a visible enemy: faint while they are
+// noticing something, yellow when suspicious, orange alert, red in combat.
+void Game::drawAlertMarker(Canvas& g, int screenX, int topY, int bodyH, const Enemy& enemy) const {
+    const AwareState st = enemy.aw.state;
+    RGBA col;
+    std::string mark;
+    switch (st) {
+        case AwareState::Unaware: {
+            double hint = std::max(enemy.aw.suspicion / bal::SUSPICIOUS_AT, enemy.aw.sight / bal::GLIMPSE_AT);
+            if (hint < 0.3) {
+                return;
+            }
+            col = RGBA(255, 255, 255, static_cast<int>(std::min(1.0, hint) * 150));
+            mark = "?";
+            break;
+        }
+        case AwareState::Suspicious: col = RGBA(255, 214, 60); mark = "?"; break;
+        case AwareState::Alert: col = RGBA(255, 140, 40); mark = "!"; break;
+        case AwareState::Combat: col = RGBA(255, 62, 50); mark = "!"; break;
+    }
+    int size = bodyH < 70 ? 14 : bodyH < 150 ? 20 : 28;
+    // Pop when the state just changed.
+    if (enemy.markerT < 0.25 && st != AwareState::Unaware) {
+        size = size == 14 ? 20 : 28;
+    }
+    g.setFont(size, true);
+    int w = g.stringWidth(mark);
+    g.setColor(RGBA(0, 0, 0, col.a / 2));
+    g.drawString(mark, screenX - w / 2 + 1, topY + 1);
+    g.setColor(col);
+    g.drawString(mark, screenX - w / 2, topY);
 }
 
 // Draws a line in ~4px pieces, skipping the pieces whose screen column is

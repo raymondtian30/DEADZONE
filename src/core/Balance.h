@@ -1,0 +1,192 @@
+#pragma once
+
+// ============================================================
+// STEALTH / AI / COMBAT BALANCE
+// ============================================================
+//
+// Every value that decides how loud the player is, how well enemies hear
+// and see, and how they fight lives here. Loudness values are gameplay dB,
+// not real-world sound pressure levels.
+
+namespace bal {
+
+// ---- player noise (dB at the reference distance) ----
+inline constexpr double NOISE_IDLE = 8;
+inline constexpr double NOISE_CROUCH_STEP = 20;
+inline constexpr double NOISE_WALK_STEP = 36;
+inline constexpr double NOISE_SPRINT_STEP = 64;
+inline constexpr double NOISE_RELOAD = 44;
+inline constexpr double NOISE_RIFLE = 120;
+inline constexpr double NOISE_PISTOL = 112;
+inline constexpr double NOISE_RIFLE_SUPPRESSED = 62;
+inline constexpr double NOISE_PISTOL_SUPPRESSED = 54;
+inline constexpr double NOISE_EXPLOSION = 140;
+inline constexpr double NOISE_DOOR_KICK = 92;
+inline constexpr double NOISE_DOOR_OPEN = 46;
+inline constexpr double NOISE_GRENADE_BOUNCE = 40;
+
+// World units walked per footstep (one noise event per step).
+inline constexpr double STRIDE_CROUCH = 62;
+inline constexpr double STRIDE_WALK = 80;
+inline constexpr double STRIDE_SPRINT = 108;
+
+// ---- enemy-made noise heard by other enemies ----
+inline constexpr double NOISE_ENEMY_GUNFIRE = 118;
+inline constexpr double NOISE_ENEMY_SHOUT = 80;
+inline constexpr double NOISE_ENEMY_DEATH = 74;
+
+// ---- propagation ----
+// Free field: L(d) = L0 - FALLOFF * log10(d / REF_DIST).
+inline constexpr double REF_DIST = 75;
+inline constexpr double FALLOFF_DB_PER_DECADE = 64;
+// Nothing below this is ever heard; it bounds each event's radius.
+inline constexpr double HEARING_FLOOR_DB = 10;
+// Straight-through transmission loss.
+inline constexpr double WALL_LOSS_DB = 16;
+inline constexpr double DOOR_LOSS_DB = 10;
+inline constexpr double OCCLUSION_MAX_DB = 42;
+// Around-the-corner propagation: a closed door on the path counts as this
+// many extra world units of travel.
+inline constexpr double CLOSED_DOOR_EXTRA_DIST = 600;
+inline constexpr int MAX_SOUND_EVENTS = 48;
+
+// ---- hearing ----
+inline constexpr double HEARING_THRESHOLD_DB = 17;
+inline constexpr double ALERT_HEARING_BONUS_DB = 6;   // alert enemies listen harder
+inline constexpr double EDGE_HEARING_BONUS_DB = 3;    // lingering nerves after an alert
+inline constexpr double SUSPICION_PER_DB = 2.4;       // suspicion per dB above threshold
+inline constexpr double ALARM_MARGIN_DB = 8;          // gunfire this far over threshold = alert
+
+// ---- awareness ----
+inline constexpr double SUSPICIOUS_AT = 30;
+inline constexpr double ALERT_AT = 75;
+inline constexpr double SUSPICION_DECAY_UNAWARE = 8;
+inline constexpr double SUSPICION_DECAY_SUSPICIOUS = 3;
+inline constexpr double SUSPICIOUS_HOLD = 10;  // s without stimulus before calming down
+inline constexpr double ALERT_HOLD = 26;       // s alert before dropping to suspicious
+inline constexpr double COMBAT_LOSE_SIGHT = 2.6;
+inline constexpr double EDGE_DECAY = 1.0 / 90.0;
+
+// ---- vision ----
+inline constexpr double VIEW_RANGE_UNAWARE = 1250;
+inline constexpr double VIEW_RANGE_ALERT = 1900;
+inline constexpr double FOV_UNAWARE_DEG = 100;
+inline constexpr double FOV_SUSPICIOUS_DEG = 125;
+inline constexpr double FOV_ALERT_DEG = 150;
+inline constexpr double NEAR_SENSE = 130;       // 360-degree "someone is right here"
+inline constexpr double DETECT_TIME_UNAWARE = 1.15;
+inline constexpr double DETECT_TIME_SUSPICIOUS = 0.6;
+inline constexpr double DETECT_TIME_ALERT = 0.28;
+inline constexpr double GLIMPSE_AT = 0.35;      // partial sight that makes them suspicious
+inline constexpr double SIGHT_DECAY = 0.45;
+inline constexpr double VIS_CROUCH = 0.55;
+inline constexpr double VIS_SPRINT = 1.25;
+inline constexpr double VIS_FIRING = 2.0;
+inline constexpr double VIS_FIRING_SUPPRESSED = 1.3;
+inline constexpr double VIS_PERIPHERAL = 0.6;
+
+// ---- reaction / shooting ----
+inline constexpr double REACTION_UNAWARE = 0.75;
+inline constexpr double REACTION_ALERT = 0.2;
+inline constexpr double REACTION_AMBUSH = 0.12;
+inline constexpr double AIM_SPREAD = 0.05;         // radians, 1 sigma-ish
+inline constexpr double AIM_SPREAD_MOVING = 1.5;   // multiplier while the shooter moves
+inline constexpr double AIM_SPREAD_TARGET_SPEED = 1.0 / 420.0;  // per unit/s of player speed
+inline constexpr double AIM_SPREAD_SUPPRESS = 0.14;
+inline constexpr int BURST_MIN = 2;
+inline constexpr int BURST_MAX = 5;
+inline constexpr double SHOT_INTERVAL = 0.13;
+inline constexpr double BURST_PAUSE_MIN = 0.55;
+inline constexpr double BURST_PAUSE_MAX = 1.3;
+inline constexpr int ENEMY_MAG = 24;
+inline constexpr double ENEMY_RELOAD_TIME = 2.3;
+inline constexpr double ENEMY_DAMAGE_MIN = 3;
+inline constexpr double ENEMY_DAMAGE_MAX = 6;
+inline constexpr double ENEMY_RANGE = 1500;
+inline constexpr double SUPPRESS_WINDOW = 1.4;     // s after losing sight
+inline constexpr double FACING_TOLERANCE = 0.22;   // must face the target this closely to fire
+
+// ---- movement ----
+inline constexpr double SPEED_PATROL = 82;
+inline constexpr double SPEED_CAUTIOUS = 70;
+inline constexpr double SPEED_SNEAK = 78;
+inline constexpr double SPEED_RUN = 178;
+inline constexpr double TURN_RATE_CALM = 2.4;
+inline constexpr double TURN_RATE_ALERT = 6.5;
+
+// ---- AI scheduling / navigation ----
+inline constexpr double THINK_INTERVAL = 0.16;
+inline constexpr int PATHS_PER_FRAME = 4;
+inline constexpr int MAX_PATH_EXPAND = 9000;
+inline constexpr double REPATH_INTERVAL = 1.0;
+inline constexpr double STUCK_CHECK = 0.6;
+inline constexpr double STUCK_REPATH = 1.2;
+inline constexpr double STUCK_GIVE_UP = 3.6;
+
+// ---- squad / tactics ----
+inline constexpr double RADIO_RANGE = 1700;
+inline constexpr double RADIO_DELAY_MIN = 0.7;
+inline constexpr double RADIO_DELAY_MAX = 1.5;
+inline constexpr double RADIO_ERROR = 260;       // reported position error
+inline constexpr int RADIO_MAX_RECIPIENTS = 4;
+inline constexpr double RADIO_COOLDOWN = 9;
+inline constexpr double SQUAD_INTERVAL = 1.0;
+inline constexpr int MAX_FLANKERS = 2;
+inline constexpr int MAX_AMBUSHERS = 2;
+inline constexpr double ROLE_MIN_TIME = 4.5;
+inline constexpr double FLANK_RADIUS_MIN = 340;
+inline constexpr double FLANK_RADIUS_MAX = 580;
+inline constexpr double AMBUSH_WAIT = 20;
+inline constexpr int SEARCH_POINTS = 4;
+inline constexpr double SEARCH_RADIUS = 560;
+inline constexpr double PURSUE_GAP = 240;
+inline constexpr double REPOSITION_MIN = 3.0;
+inline constexpr double REPOSITION_MAX = 6.0;
+inline constexpr double GRENADE_FLEE_RADIUS = 380;
+
+// ---- enemy audio (what the player hears) ----
+inline constexpr double STEP_RANGE_RUN = 1300;
+inline constexpr double STEP_RANGE_WALK = 760;
+inline constexpr double STEP_RANGE_SNEAK = 300;
+inline constexpr int MAX_STEP_SOUNDS = 3;        // per STEP_WINDOW
+inline constexpr double STEP_WINDOW = 0.25;
+inline constexpr double VOICE_COOLDOWN = 4.0;     // per enemy
+inline constexpr double VOICE_GLOBAL_GAP = 0.7;   // between any two callouts
+inline constexpr double GUNFIRE_RANGE = 4200;
+inline constexpr double FAR_GUNFIRE_AT = 1300;    // switch to the muffled sample
+
+// ---- level ----
+inline constexpr int ENEMY_COUNT = 16;
+inline constexpr int GRENADES_PER_LIFE = 3;
+inline constexpr double GRENADE_FUSE = 2.2;
+inline constexpr double GRENADE_RADIUS = 330;
+inline constexpr double GRENADE_DAMAGE = 140;
+
+// ---- personalities ----
+enum class Personality { Aggressive, Cautious, Flanker, Sentry };
+
+struct Profile {
+    const char* name;
+    double hearingDb;      // added to the hearing threshold (negative = keener)
+    double sight;          // detection speed multiplier
+    double aim;            // spread multiplier (lower = more accurate)
+    double speed;          // movement multiplier
+    double preferredRange; // combat distance it tries to hold
+    double reaction;       // reaction-time multiplier
+    bool flanks;
+    bool ambushes;
+    bool pursues;
+    bool suppresses;
+};
+
+inline const Profile& profile(Personality p) {
+    static const Profile kProfiles[] = {
+        {"AGGRESSIVE", 2, 1.0, 1.15, 1.12, 330, 0.85, false, false, true, true},
+        {"CAUTIOUS", -3, 1.15, 0.85, 0.92, 640, 1.1, false, true, false, false},
+        {"FLANKER", 0, 1.0, 1.0, 1.08, 420, 1.0, true, false, true, false},
+        {"SENTRY", -5, 1.25, 0.8, 0.85, 700, 0.9, false, true, false, true},
+    };
+    return kProfiles[static_cast<int>(p)];
+}
+
+} // namespace bal

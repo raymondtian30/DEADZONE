@@ -14,6 +14,30 @@ void hudFont(Canvas& g) { g.setFont(17, true); }
 void smallFont(Canvas& g) { g.setFont(13, false); }
 void bigFont(Canvas& g) { g.setFont(44, true); }
 
+RGBA noiseColor(double db) {
+    if (db < 40) {
+        return RGBA(40, 220, 110);
+    }
+    if (db < 70) {
+        return RGBA(255, 214, 60);
+    }
+    if (db < 100) {
+        return RGBA(255, 140, 40);
+    }
+    return RGBA(255, 62, 50);
+}
+
+RGBA zoneColor(ZoneType z, int alpha) {
+    switch (z) {
+        case ZoneType::Interior: return RGBA(70, 72, 84, alpha);
+        case ZoneType::Warehouse: return RGBA(82, 70, 48, alpha);
+        case ZoneType::Street: return RGBA(38, 40, 44, alpha);
+        case ZoneType::Courtyard: return RGBA(44, 66, 44, alpha);
+        case ZoneType::Yard: return RGBA(66, 58, 44, alpha);
+    }
+    return RGBA(0, 0, 0, alpha);
+}
+
 } // namespace
 
 // ============================================================
@@ -147,6 +171,7 @@ void Game::drawHUD(Canvas& g) {
     }
 
     drawStatusCard(g);
+    drawNoiseMeter(g);
     drawMinimap(g);
 
     // Death screen.
@@ -177,8 +202,8 @@ void Game::drawHUD(Canvas& g) {
     // Controls hint (single dim line).
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 110));
-    g.drawString("1/2 Weapon   3 Camera   V Fire   F Kick   R Reload   Q/E Lean   M Map   N New Map",
-                 14, HEIGHT - 14);
+    g.drawString("1/2 Weapon  3 Camera  V Fire  T Suppressor  G Grenade  F Kick  R Reload  Q/E Lean  "
+                 "M Map  N New Map", 14, HEIGHT - 14);
 }
 
 void Game::drawStatusCard(Canvas& g) {
@@ -201,6 +226,13 @@ void Game::drawStatusCard(Canvas& g) {
     std::string weaponName = player.weapon == 0 ? "RIFLE" : "PISTOL";
     std::string modeName = player.weapon == 0 ? FIRE_MODE_NAMES[player.fireMode] : "SEMI";
     g.drawString(weaponName + "  -  " + modeName, cardX + 14, cardY + 20);
+    if (player.suppressor) {
+        int tx = cardX + 14 + g.stringWidth(weaponName + "  -  " + modeName) + 10;
+        g.setColor(RGBA(120, 200, 255, 60));
+        g.fillRoundRect(tx - 4, cardY + 7, 38, 17, 8, 8);
+        g.setColor(RGBA(150, 215, 255));
+        g.drawString("SUP", tx + 4, cardY + 20);
+    }
 
     bigFont(g);
     g.setColor(pal::White);
@@ -225,6 +257,9 @@ void Game::drawStatusCard(Canvas& g) {
     smallFont(g);
     g.setColor(pal::White);
     g.drawString("HP " + std::to_string(static_cast<int>(player.health)), cardX + 14, hpBarY - 5);
+    const std::string frags = "FRAG x" + std::to_string(player.grenades);
+    g.setColor(player.grenades > 0 ? RGBA(255, 255, 255, 200) : RGBA(255, 255, 255, 80));
+    g.drawString(frags, cardX + cardW - 14 - g.stringWidth(frags), hpBarY - 5);
 
     if (player.reloading) {
         int barW = cardW - 28;
@@ -272,6 +307,10 @@ void Game::drawMinimap(Canvas& g) const {
     g.setColor(RGBA(255, 255, 255, 70));
     g.drawRoundRect(mapX, mapY, mapWidth, mapHeight, 12, 12);
 
+    for (const Zone& z : zones) {
+        g.setColor(zoneColor(z.type, 150));
+        g.fillRect(mapX + z.r.x * scaleX, mapY + z.r.y * scaleY, z.r.width * scaleX, z.r.height * scaleY);
+    }
     g.setColor(RGBA(120, 120, 120, 200));
     for (const IRect& wall : walls) {
         g.fillRect(mapX + static_cast<int>(wall.x * scaleX), mapY + static_cast<int>(wall.y * scaleY),
@@ -311,8 +350,8 @@ void Game::drawMinimap(Canvas& g) const {
 
 // Full map overlay (M toggles). Same dots as minimap, bigger.
 void Game::drawBigMap(Canvas& g) const {
-    const int w = 460;
-    const int h = 370;
+    const int w = 560;
+    const int h = 420;
     const int x = WIDTH / 2 - w / 2;
     const int y = HEIGHT / 2 - h / 2;
     const double sx = w / static_cast<double>(MAP_W);
@@ -323,6 +362,10 @@ void Game::drawBigMap(Canvas& g) const {
     g.setColor(RGBA(255, 255, 255, 90));
     g.drawRoundRect(x, y, w, h, 16, 16);
 
+    for (const Zone& z : zones) {
+        g.setColor(zoneColor(z.type, 170));
+        g.fillRect(x + z.r.x * sx, y + z.r.y * sy, z.r.width * sx, z.r.height * sy);
+    }
     g.setColor(RGBA(150, 150, 150, 220));
     for (const IRect& wall : walls) {
         g.fillRect(x + static_cast<int>(wall.x * sx), y + static_cast<int>(wall.y * sy),
@@ -355,4 +398,85 @@ void Game::drawBigMap(Canvas& g) const {
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 160));
     g.drawString("M to close", x + 14, y + h - 12);
+    const std::string name = "MAP: " + mapName;
+    g.drawString(name, x + w - 14 - g.stringWidth(name), y + h - 12);
+}
+
+// ============================================================
+// NOISE METER
+// ============================================================
+
+// How loud the player is right now: smoothed dB readout, a bar coloured
+// by danger band, the current noise source, a pulse on loud events, and a
+// warning when an enemy heard it (no direction, count or position).
+void Game::drawNoiseMeter(Canvas& g) {
+    const int w = 250;
+    const int h = 50;
+    const int x = 14;
+    const int cardH = player.reloading ? 134 : 120;
+    const int y = HEIGHT - cardH - 40 - h - 10;
+    const RGBA col = noiseColor(meterDb);
+
+    if (meterPulse > 0) {
+        int grow = static_cast<int>((1 - meterPulse) * 12);
+        g.setColor(noiseColor(meterPeak).withAlpha(static_cast<int>(meterPulse * 190)));
+        g.setStroke(3);
+        g.drawRoundRect(x - grow, y - grow, w + 2 * grow, h + 2 * grow, 14 + grow, 14 + grow);
+        g.setStroke(1);
+    }
+    g.setColor(RGBA(0, 0, 0, 120));
+    g.fillRoundRect(x, y, w, h, 12, 12);
+    g.setColor(RGBA(255, 255, 255, 60));
+    g.drawRoundRect(x, y, w, h, 12, 12);
+
+    smallFont(g);
+    g.setColor(RGBA(255, 255, 255, 150));
+    g.drawString("NOISE", x + 12, y + 18);
+    g.setColor(col);
+    g.drawString(meterLabel, x + 12 + g.stringWidth("NOISE") + 10, y + 18);
+    hudFont(g);
+    const std::string dbText = std::to_string(static_cast<int>(std::round(meterDb))) + " dB";
+    g.setColor(pal::White);
+    g.drawString(dbText, x + w - 12 - g.stringWidth(dbText), y + 19);
+
+    // Bar: dim danger bands behind, live level in front.
+    const int bx = x + 12;
+    const int by = y + 28;
+    const int bw = w - 24;
+    const int bh = 10;
+    const double maxDb = 140;
+    const double bands[5] = {0, 40, 70, 100, maxDb};
+    for (int i = 0; i < 4; i++) {
+        int x0 = bx + static_cast<int>(bw * bands[i] / maxDb);
+        int x1 = bx + static_cast<int>(bw * bands[i + 1] / maxDb);
+        g.setColor(noiseColor(bands[i] + 1).withAlpha(45));
+        g.fillRect(x0, by, x1 - x0, bh);
+    }
+    int fill = static_cast<int>(bw * std::min(1.0, std::max(0.0, meterDb / maxDb)));
+    g.fillVerticalGradient(bx, by, fill, bh, col, col.withAlpha(170));
+    // Peak tick.
+    int peakX = bx + static_cast<int>(bw * std::min(1.0, meterPeak / maxDb));
+    g.setColor(RGBA(255, 255, 255, 180));
+    g.fillRect(peakX - 1, by - 2, 2, bh + 4);
+    g.setColor(RGBA(255, 255, 255, 70));
+    for (int i = 1; i < 4; i++) {
+        g.fillRect(bx + static_cast<int>(bw * bands[i] / maxDb), by + bh + 2, 1, 4);
+    }
+
+    // Heard warning chip above the meter.
+    if (alertedT > 0 || heardT > 0) {
+        const bool alerted = alertedT > 0;
+        const std::string text = alerted ? "ALERTED" : "HEARD";
+        double blink = 0.6 + 0.4 * std::sin(timeNow * (alerted ? 14 : 8));
+        smallFont(g);
+        int tw = g.stringWidth(text) + 30;
+        int cx = x + w - tw;
+        int cy = y - 26;
+        RGBA chip = alerted ? RGBA(255, 62, 50) : RGBA(255, 190, 60);
+        g.setColor(RGBA(0, 0, 0, 140));
+        g.fillRoundRect(cx, cy, tw, 20, 10, 10);
+        g.setColor(chip.withAlpha(static_cast<int>(255 * blink)));
+        g.fillOval(cx + 8, cy + 6, 8, 8);
+        g.drawString(text, cx + 22, cy + 15);
+    }
 }

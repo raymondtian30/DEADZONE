@@ -7,6 +7,9 @@
 class Rng {
 public:
     Rng() : engine_(std::random_device{}()) {}
+    explicit Rng(uint64_t seed) : engine_(seed) {}
+
+    void seed(uint64_t s) { engine_.seed(s); }
 
     // Uniform in [0, 1).
     double nextDouble() {

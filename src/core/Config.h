@@ -15,8 +15,12 @@ inline constexpr double toRadians(double deg) { return deg * kPi / 180.0; }
 inline constexpr int WIDTH = 1200;
 inline constexpr int HEIGHT = 800;
 
-inline constexpr int MAP_W = 3200;
-inline constexpr int MAP_H = 2600;
+inline constexpr int MAP_W = 4800;
+inline constexpr int MAP_H = 3600;
+
+// Rays stop here; fog reaches full strength at FOG_DIST.
+inline constexpr double VIEW_DIST = 4600;
+inline constexpr double FOG_DIST = 3600;
 
 // One ray per screen column. The Java build cast 800 rays (1.5 px strips)
 // to save time; the multithreaded C++ raycaster can afford full resolution.

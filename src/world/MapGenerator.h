@@ -1,35 +1,76 @@
 #pragma once
 
-#include <string>
+#include <algorithm>
 #include <vector>
 
 #include "core/Random.h"
-#include "world/Door.h"
-#include "world/Geometry.h"
+#include "world/MapLayout.h"
 
-// Random map archetypes. Every call builds a different layout.
+// Builds one of several hand-shaped, randomised level layouts:
+//
+//   COMPOUND   walled base: 3x3 lots around a central parade ground, with
+//              offices, barracks, a warehouse and motor pools on a ring road
+//   WAREHOUSE  big racked warehouse hall, office annex, container yard
+//   OFFICE     office floor: corridor grid, room blocks, open-plan areas,
+//              and an open-air atrium in the middle
+//   TOWN       street grid of brick buildings, alleys, plazas and car parks
+//
+// Every building has several entrances and its rooms are split by a BSP
+// whose walls always keep an opening, so every room is reachable. Cover
+// is only placed where it keeps clearance from walls and doorways.
 class MapGenerator {
 public:
-    // Human label of the last archetype built: ROOMS / MAZE / ARENA / OFFICE.
-    static std::string generate(std::vector<IRect>& walls, std::vector<Door>& doors, Rng& rand);
+    static constexpr int kLayoutCount = 4;
+
+    // layout < 0 picks one at random.
+    static MapLayout generate(Rng& rand, int layout = -1);
 
 private:
-    MapGenerator(std::vector<IRect>& walls, std::vector<Door>& doors, Rng& rand)
-        : walls_(walls), doors_(doors), rand_(rand) {}
+    struct Gap {
+        int pos;
+        int width;
+        bool door;
+    };
+    struct Opening {
+        double x, y;
+        bool alongX;  // the wall it is cut into runs along X
+        int half;
+    };
+    enum Cover { kCrates = 1, kContainer = 2, kPillar = 4, kBarrier = 8 };
 
-    void build();
-    void buildKillhouse();
-    void addDoorX(int cx, int y, int thickness);
-    void addDoorY(int x, int cy, int thickness);
-    void wallRunXDoor(int x0, int x1, int y, int t);
-    void wallRunYDoor(int y0, int y1, int x, int t);
-    int singleCut(int a, int b);
-    bool doorNear(int x, int y, bool horizontal) const;
-    void wallRunX(int x0, int x1, int y, int thickness, int gap);
-    void wallRunY(int y0, int y1, int x, int thickness, int gap);
+    explicit MapGenerator(Rng& rand) : rand_(rand) {}
 
-    std::vector<IRect>& walls_;
-    std::vector<Door>& doors_;
+    void border();
+    void buildCompound();
+    void buildWarehouse();
+    void buildOffice();
+    void buildTown();
+
+    // ---- lots / buildings ----
+    void compoundLot(const IRect& lot, int type);
+    void building(const IRect& r, WallMat outer, WallMat inner, ZoneType zone, int minRoom,
+                  int sidesMask, int minOpenings, bool rooms = true, int noWallMask = 0);
+    void subdivide(const IRect& a, WallMat m, int minRoom, int depth);
+    void warehouseRacks(const IRect& inner);
+    void cubicles(const IRect& inner);
+
+    // ---- walls ----
+    void wall(const IRect& r, WallMat m, uint8_t tint = 0);
+    void runX(int x0, int x1, int y, int t, WallMat m, std::vector<Gap> gaps);
+    void runY(int y0, int y1, int x, int t, WallMat m, std::vector<Gap> gaps);
+    void addOpening(const Gap& g, double cx, double cy, bool alongX, int t);
+    bool splitConflicts(double along, double end0, double end1, bool wallAlongX, int t) const;
+    Gap randomGap(int a, int b, int width = -1);
+
+    // ---- cover ----
+    bool canPlace(const IRect& r, int clearance) const;
+    int scatter(const IRect& area, int count, int kinds, int clearance = 95);
+    bool placeCover(int kind, int x, int y, int clearance);
+
+    int range(int lo, int hi) { return lo + rand_.nextInt(std::max(1, hi - lo + 1)); }
+
     Rng& rand_;
-    int archetype_ = 0;
+    MapLayout L;
+    std::vector<IRect> reserved_;
+    std::vector<Opening> openings_;
 };

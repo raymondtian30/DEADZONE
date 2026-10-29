@@ -3,6 +3,9 @@
 #include <memory>
 #include <string>
 
+// Handle to a loaded sample; -1 means "missing" and plays nothing.
+using SampleId = int;
+
 // Sample playback (gunshot / reload files) plus a small synthesiser for the
 // procedural effect tones. Everything runs on the main thread; raylib's
 // audio device mixes in the background.
@@ -28,6 +31,18 @@ public:
     // burst). delayMs is rendered as leading silence, so sequenced effects
     // keep sample-accurate spacing without timers.
     void playTone(double frequency, int durationMs, double volume, int delayMs = 0);
+
+    // ---- sample bank ----
+    // Loads assets/<relPath>.wav (falling back to .ogg / .mp3) with `voices`
+    // simultaneous playbacks. Returns -1 and logs once if the file is
+    // missing or the device is off, so callers never need to check.
+    SampleId loadSample(const std::string& relPath, int voices = 4);
+    bool valid(SampleId id) const;
+    // volume 0..1, pan -1 (left) .. 1 (right), pitch 1 = original. When all
+    // voices are busy the oldest one is restarted.
+    void play(SampleId id, float volume, float pan = 0.0f, float pitch = 1.0f);
+    int loadedSamples() const;
+    int missingSamples() const;
 
 private:
     struct Impl;

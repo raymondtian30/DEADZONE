@@ -1,0 +1,189 @@
+#include <algorithm>
+#include <cmath>
+
+#include "game/Game.h"
+
+using namespace cfg;
+
+// ============================================================
+// SOUND EVENTS
+// ============================================================
+//
+// Every noise is a SoundEvent. When it is processed, enemies outside its
+// free-field radius are skipped outright. For the rest, loudness at the
+// listener is the better of two routes:
+//   * around:  open-air path distance (Dijkstra flood over the nav grid,
+//              computed once per event and shared by all listeners), with
+//              closed doors counting as extra distance;
+//   * through: straight-line distance minus transmission loss for every
+//              wall and closed door in between.
+// So a shot in a closed room is heard through the doorway down the hall,
+// faintly through one wall, and not at all three rooms away.
+
+void Game::emitSound(double x, double y, double db, sound::Category cat, int source, double life) {
+    if (static_cast<int>(soundEvents.size()) >= bal::MAX_SOUND_EVENTS) {
+        auto oldest = std::find_if(soundEvents.begin(), soundEvents.end(),
+                                   [](const SoundEvent& e) { return e.processed; });
+        if (oldest == soundEvents.end()) {
+            return;
+        }
+        soundEvents.erase(oldest);
+    }
+    SoundEvent ev;
+    ev.x = x;
+    ev.y = y;
+    ev.db = db;
+    ev.cat = cat;
+    ev.source = source;
+    ev.life = life;
+    ev.radius = sound::audibleRadius(db, bal::HEARING_FLOOR_DB);
+    soundEvents.push_back(ev);
+}
+
+// A noise the player made: feeds the HUD meter and the event system.
+void Game::playerNoise(double db, sound::Category cat, const char* label) {
+    emitSound(player.x, player.y, db, cat, -1, cat == sound::Category::Footstep ? 0.3 : 0.6);
+    if (db >= meterPeak - 3 || meterLabelT <= 0) {
+        meterLabel = label;
+        meterLabelT = db >= 90 ? 1.6 : 0.9;
+    }
+    meterPeak = std::max(meterPeak, db);
+    if (db >= 85) {
+        meterPulse = 1.0;
+    }
+}
+
+void Game::processSoundEvents(double dt) {
+    for (size_t i = 0; i < soundEvents.size(); i++) {
+        if (!soundEvents[i].processed) {
+            soundEvents[i].processed = true;
+            SoundEvent ev = soundEvents[i];  // deliverSound may emit more events
+            deliverSound(ev);
+        }
+    }
+    for (SoundEvent& ev : soundEvents) {
+        ev.age += dt;
+    }
+    soundEvents.erase(std::remove_if(soundEvents.begin(), soundEvents.end(),
+                                     [](const SoundEvent& e) { return e.processed && e.age > e.life; }),
+                      soundEvents.end());
+}
+
+double Game::hearingThreshold(const Enemy& enemy) const {
+    double t = bal::HEARING_THRESHOLD_DB + enemy.prof().hearingDb;
+    if (enemy.aw.atLeast(AwareState::Alert)) {
+        t -= bal::ALERT_HEARING_BONUS_DB;
+    }
+    t -= enemy.aw.edge * bal::EDGE_HEARING_BONUS_DB;
+    return t;
+}
+
+// Loudness of an event at a listener, using the flood field that
+// deliverSound() prepared in soundField.
+double Game::perceivedDb(const SoundEvent& ev, double lx, double ly) {
+    double direct = std::hypot(lx - ev.x, ly - ev.y);
+    int wallsCrossed = 0;
+    int doorsCrossed = 0;
+    occluders(ev.x, ev.y, lx, ly, wallsCrossed, doorsCrossed);
+    double through = sound::directDb(ev.db, direct, wallsCrossed, doorsCrossed);
+    if (wallsCrossed == 0 && doorsCrossed == 0) {
+        return through;
+    }
+    float pathDist = soundField.empty() ? NavGrid::INF : nav.fieldAt(soundField, lx, ly);
+    double around = pathDist >= NavGrid::INF ? -1e9 : sound::freeFieldDb(ev.db, std::max<double>(direct, pathDist));
+    return std::max(through, around);
+}
+
+void Game::deliverSound(const SoundEvent& ev) {
+    // Spatial filter: only enemies that could possibly hear it.
+    std::vector<Enemy*> listeners;
+    for (Enemy& enemy : enemies) {
+        if (enemy.dead || enemy.id == ev.source) {
+            continue;
+        }
+        if (std::hypot(enemy.x - ev.x, enemy.y - ev.y) <= ev.radius) {
+            listeners.push_back(&enemy);
+        }
+    }
+    if (listeners.empty()) {
+        return;
+    }
+    nav.flood({ev.x, ev.y}, ev.radius,
+              [this](int door) { return door >= 0 && door < static_cast<int>(doors.size()) && doors[door].closed(); },
+              bal::CLOSED_DOOR_EXTRA_DIST, soundField);
+    for (Enemy* enemy : listeners) {
+        double margin = perceivedDb(ev, enemy->x, enemy->y) - hearingThreshold(*enemy);
+        if (margin > 0) {
+            enemyHears(*enemy, ev, margin);
+        }
+    }
+}
+
+void Game::enemyHears(Enemy& enemy, const SoundEvent& ev, double marginDb) {
+    const AwareState before = enemy.aw.state;
+    const double dist = std::hypot(ev.x - enemy.x, ev.y - enemy.y);
+    const bool fromPlayer = ev.source < 0;
+    bool alarming = sound::alarming(ev.cat);
+
+    // How precisely the source can be placed: faint, far sounds are vague.
+    double vague = std::max(0.0, 1.0 - marginDb / 30.0);
+    double err = 25 + dist * 0.18 * vague;
+    double a = rand.nextDouble() * kPi * 2;
+    Vec2 guess{ev.x + std::cos(a) * err * rand.nextDouble(), ev.y + std::sin(a) * err * rand.nextDouble()};
+
+    if (fromPlayer) {
+        enemy.prevHeardPos = enemy.heardPos;
+        enemy.heardPos = guess;
+        enemy.hasHeard = true;
+        enemy.heardAge = 0;
+        enemy.aw.hear(marginDb, alarming);
+        heardT = 2.5;
+        // A clearly heard gunshot or explosion is credible evidence of
+        // where the player is, but only approximately.
+        if (alarming && marginDb >= bal::ALARM_MARGIN_DB) {
+            enemy.hasLkp = true;
+            enemy.lkp = guess;
+            enemy.lkpVel = {0, 0};
+            enemy.lkpAge = 0;
+        }
+        if (enemy.aw.atLeast(AwareState::Alert) && before < AwareState::Alert) {
+            alertedT = 3.0;
+        }
+    } else {
+        // Allies: gunfire, shouts and death cries say "something is
+        // happening over there", not where the player is.
+        if (ev.cat == sound::Category::Voice) {
+            alarming = true;
+        }
+        enemy.heardPos = guess;
+        enemy.hasHeard = true;
+        enemy.heardAge = 0;
+        enemy.prevHeardPos = guess;
+        enemy.aw.hear(marginDb, alarming);
+    }
+
+    if (enemy.aw.state > before) {
+        onEnemyStateRaised(enemy, before);
+    } else if (enemy.aw.state == AwareState::Suspicious && enemy.tactic == Tactic::Investigate) {
+        enemy.thinkT = 0;  // retarget the investigation
+    }
+}
+
+// ============================================================
+// NOISE METER
+// ============================================================
+
+void Game::updateNoiseMeter(double dt) {
+    // Peak decays; the displayed level chases it quickly up, slowly down.
+    meterPeak = std::max(bal::NOISE_IDLE, meterPeak - dt * 34.0);
+    double k = meterPeak > meterDb ? std::min(1.0, dt * 22.0) : std::min(1.0, dt * 4.5);
+    meterDb += (meterPeak - meterDb) * k;
+    meterPulse = std::max(0.0, meterPulse - dt * 2.4);
+    heardT = std::max(0.0, heardT - dt);
+    alertedT = std::max(0.0, alertedT - dt);
+    meterLabelT -= dt;
+    if (meterLabelT <= 0) {
+        bool moving = std::hypot(velX, velY) > 25;
+        meterLabel = !moving ? "STILL" : player.crouched ? "CROUCH WALK" : player.sprinting ? "SPRINTING" : "WALKING";
+    }
+}

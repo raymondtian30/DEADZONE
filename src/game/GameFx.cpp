@@ -11,9 +11,96 @@ using namespace cfg;
 // SOUND
 // ============================================================
 
+namespace {
+
+const char* const kVoiceFiles[static_cast<int>(Voice::Count)] = {
+    "target_engaged", "call_for_backup", "cover_me", "go_go_go", "hold", "look_out",
+    "reloading", "suppressing_fire", "watch_my_back", "get_down", "medic", "target_destroyed",
+};
+
+} // namespace
+
+void Game::loadSounds() {
+    auto many = [&](const char* base, int count, int voices) {
+        std::vector<SampleId> ids;
+        for (int i = 1; i <= count; i++) {
+            SampleId id = audio.loadSample(std::string("sounds/") + base + std::to_string(i), voices);
+            if (id >= 0) {
+                ids.push_back(id);
+            }
+        }
+        return ids;
+    };
+    sfx.rifle = audio.loadSample("gunshot", 8);
+    sfx.rifleFar = audio.loadSample("sounds/gunshot_far", 6);
+    sfx.pistol = audio.loadSample("sounds/pistol_shot", 4);
+    sfx.suppressed = audio.loadSample("sounds/suppressed_shot", 6);
+    sfx.explosion = audio.loadSample("sounds/explosion", 3);
+    sfx.doorOpen = audio.loadSample("sounds/door_open", 3);
+    sfx.doorKick = audio.loadSample("sounds/door_kick", 2);
+    sfx.magClick = audio.loadSample("sounds/mag_click", 2);
+    sfx.steps = many("step_", 6, 3);
+    sfx.pain = many("pain_", 4, 2);
+    sfx.death = many("death_", 2, 2);
+    sfx.enemyReload = many("enemy_reload_", 2, 2);
+    sfx.radioStatic = many("radio_static_", 3, 2);
+    for (int i = 0; i < static_cast<int>(Voice::Count); i++) {
+        sfx.voice[i] = audio.loadSample(std::string("sounds/vo_") + kVoiceFiles[i], 2);
+        sfx.radio[i] = audio.loadSample(std::string("sounds/radio_") + kVoiceFiles[i], 2);
+    }
+}
+
+SampleId Game::pick(const std::vector<SampleId>& ids) {
+    return ids.empty() ? -1 : ids[static_cast<size_t>(rand.nextInt(static_cast<int>(ids.size())))];
+}
+
+// Positional playback around the listener (the player): distance falloff,
+// stereo pan from the bearing, softer from behind, and muffled (quieter,
+// slightly lower) through walls and closed doors.
+bool Game::spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch) const {
+    const double dx = x - player.x;
+    const double dy = y - player.y;
+    const double d = std::hypot(dx, dy);
+    if (d > range) {
+        return false;
+    }
+    double v = volume * (d < 80 ? 1.0 : std::pow(1.0 - d / range, 1.6));
+    double p = pitch;
+    int wallsCrossed = 0;
+    int doorsCrossed = 0;
+    occluders(player.x, player.y, x, y, wallsCrossed, doorsCrossed);
+    if (wallsCrossed + doorsCrossed > 0) {
+        v *= std::pow(0.5, std::min(3, wallsCrossed)) * std::pow(0.65, std::min(2, doorsCrossed));
+        p *= 0.95;
+    }
+    const double rel = normAng(std::atan2(dy, dx) - player.angle);
+    if (std::fabs(rel) > kPi / 2) {
+        v *= 0.82;
+    }
+    vol = static_cast<float>(v);
+    pan = static_cast<float>(std::sin(rel) * std::min(1.0, d / 120.0) * 0.9);
+    pitch = static_cast<float>(p);
+    return true;
+}
+
+void Game::playAt(SampleId id, double x, double y, double volume, double range, double pitch) {
+    float vol, pan, pf = static_cast<float>(pitch);
+    if (audio.valid(id) && spatialize(x, y, volume, range, vol, pan, pf)) {
+        audio.play(id, vol, pan, pf);
+    }
+}
+
+void Game::playLocal(SampleId id, double volume, double pitch) {
+    audio.play(id, static_cast<float>(volume), 0.0f, static_cast<float>(pitch));
+}
+
 void Game::gunSound() {
-    if (audio.hasGunshot()) {
-        audio.playGunshot();
+    if (player.suppressor && audio.valid(sfx.suppressed)) {
+        playLocal(sfx.suppressed, 0.75, 0.95 + rand.nextDouble() * 0.1);
+        return;
+    }
+    if (audio.valid(sfx.rifle)) {
+        playLocal(sfx.rifle, 1.0, 0.97 + rand.nextDouble() * 0.06);
         return;
     }
     // Synthesized fallback when the sample is missing.
@@ -23,6 +110,14 @@ void Game::gunSound() {
 }
 
 void Game::secondarySound() {
+    if (player.suppressor && audio.valid(sfx.suppressed)) {
+        playLocal(sfx.suppressed, 0.7, 1.12 + rand.nextDouble() * 0.08);
+        return;
+    }
+    if (audio.valid(sfx.pistol)) {
+        playLocal(sfx.pistol, 0.85, 0.97 + rand.nextDouble() * 0.06);
+        return;
+    }
     audio.playTone(125 + rand.nextDouble() * 18, 85, 0.72);
     audio.playTone(2200 + rand.nextDouble() * 400, 24, 0.35, 5);
 }
@@ -31,15 +126,28 @@ void Game::hitSound() {
     audio.playTone(430, 45, 0.22);
 }
 
-void Game::enemyShotSound() {
-    audio.playTone(105 + rand.nextDouble() * 20, 95, 0.25);
+// Enemy gunfire: the full report up close, the muffled long-distance
+// sample far away or behind walls.
+void Game::enemyShotSound(const Enemy& enemy) {
+    double d = std::hypot(enemy.x - player.x, enemy.y - player.y);
+    bool far = d > bal::FAR_GUNFIRE_AT || !los(player.x, player.y, enemy.x, enemy.y);
+    SampleId id = far && audio.valid(sfx.rifleFar) ? sfx.rifleFar : sfx.rifle;
+    if (!audio.valid(id)) {
+        audio.playTone(105 + rand.nextDouble() * 20, 95, 0.25 * std::max(0.1, 1 - d / 3000));
+        return;
+    }
+    playAt(id, enemy.x, enemy.y, far ? 0.95 : 0.8, bal::GUNFIRE_RANGE, 0.9 + rand.nextDouble() * 0.12);
 }
 
 void Game::clickSound() {
     audio.playTone(1200, 25, 0.18);
 }
 
-void Game::kickSound() {
+void Game::kickSound(double x, double y) {
+    if (audio.valid(sfx.doorKick)) {
+        playAt(sfx.doorKick, x, y, 1.0, 2000, 0.9 + rand.nextDouble() * 0.1);
+        return;
+    }
     audio.playTone(70 + rand.nextDouble() * 15, 160, 0.9);
     audio.playTone(300 + rand.nextDouble() * 60, 90, 0.35, 30);
 }
@@ -52,6 +160,61 @@ void Game::reloadSound() {
     audio.playTone(620, 55, 0.22);
     audio.playTone(920, 75, 0.25, 180);
     audio.playTone(420, 110, 0.3, 400);
+}
+
+// The player's own footsteps: quiet, but they tell you how loud you are.
+void Game::playerStepSound() {
+    double vol = player.crouched ? 0.07 : player.sprinting ? 0.3 : 0.15;
+    playLocal(pick(sfx.steps), vol, (player.crouched ? 0.9 : 1.0) + rand.nextDouble() * 0.12);
+}
+
+// Enemy footsteps, louder when running. Only a few per short window so a
+// squad running past is readable instead of a wall of noise.
+void Game::enemyStepSound(const Enemy& enemy) {
+    double range = enemy.gait == 4 ? bal::STEP_RANGE_RUN : enemy.gait == 1 ? bal::STEP_RANGE_SNEAK : bal::STEP_RANGE_WALK;
+    double vol = enemy.gait == 4 ? 0.8 : enemy.gait == 1 ? 0.22 : 0.48;
+    if (std::hypot(enemy.x - player.x, enemy.y - player.y) > range || stepsInWindow >= bal::MAX_STEP_SOUNDS) {
+        return;
+    }
+    stepsInWindow++;
+    playAt(pick(sfx.steps), enemy.x, enemy.y, vol, range, 0.82 + rand.nextDouble() * 0.2);
+}
+
+// Shouted callout from the enemy's position. Per-enemy and global
+// cooldowns keep a firefight from turning into a chorus.
+void Game::enemyVoice(Enemy& enemy, Voice line, bool force) {
+    if (!force && (enemy.voiceCd > 0 || voiceGlobalCd > 0)) {
+        return;
+    }
+    if (force && voiceGlobalCd > 0 && enemy.voiceCd > 0) {
+        return;
+    }
+    enemy.voiceCd = bal::VOICE_COOLDOWN * (0.8 + rand.nextDouble() * 0.5);
+    voiceGlobalCd = bal::VOICE_GLOBAL_GAP;
+    const double pitch = 0.9 + 0.06 * (enemy.id % 4);
+    playAt(sfx.voice[static_cast<int>(line)], enemy.x, enemy.y, 0.95, 1800, pitch);
+}
+
+// Squelch + filtered voice from a receiving enemy's radio: you can hear
+// the squad coordinating if you are close to one of them.
+void Game::radioChatter(const Enemy& receiver, Voice line) {
+    if (std::hypot(receiver.x - player.x, receiver.y - player.y) > 1100) {
+        return;
+    }
+    playAt(pick(sfx.radioStatic), receiver.x, receiver.y, 0.5, 1100);
+    if (voiceGlobalCd <= 0) {
+        voiceGlobalCd = bal::VOICE_GLOBAL_GAP * 0.5;
+        playAt(sfx.radio[static_cast<int>(line)], receiver.x, receiver.y, 0.55, 1100, 1.0);
+    }
+}
+
+void Game::explosionSound(double x, double y) {
+    if (audio.valid(sfx.explosion)) {
+        playAt(sfx.explosion, x, y, 1.0, 6000, 0.9 + rand.nextDouble() * 0.15);
+        return;
+    }
+    audio.playTone(45, 400, 1.0);
+    audio.playTone(90, 300, 0.6, 20);
 }
 
 // ============================================================
@@ -111,8 +274,10 @@ void Game::loadVisualAssets() {
     }
 }
 
-int Game::texturedWallRgb(int texU, int texV, double lit, double fog, bool highlight, bool shadow) const {
-    uint32_t src = wallTexture.px[static_cast<size_t>(texV) * wallTexture.width + texU];
+// Lights a wall albedo: distance light, fog toward blue-black, the bright
+// top edge and the contact shadow at the base.
+int Game::texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow) const {
+    uint32_t src = static_cast<uint32_t>(albedo);
     double keep = 1.0 - fog * 0.58;
     int r = static_cast<int>(((src >> 16) & 255) * lit * keep + 12 * (1 - keep));
     int g = static_cast<int>(((src >> 8) & 255) * lit * keep + 17 * (1 - keep));
@@ -130,10 +295,113 @@ int Game::texturedWallRgb(int texU, int texV, double lit, double fog, bool highl
     return (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b);
 }
 
-// Perspective-mapped concrete floor and panelled ceiling. Projection is
-// calibrated to the same wall scale as the raycaster. At the bottom we see
-// close concrete; toward the horizon it fades into smoke. Rows are
-// independent, so they are shaded in parallel.
+// Per-material wall albedo (0xRRGGBB, before lighting and fog). Concrete
+// uses the photo texture; the rest are procedural patterns that borrow the
+// photo's luminance as grit so they do not look flat.
+int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const {
+    const bool textured = !wallTexture.empty();
+    uint32_t src = textured ? wallTexture.px[static_cast<size_t>(texV) * wallTexture.width + texU] : 0x7d6952;
+    if (wallMat.empty() || wallMat[wallIdx] == WallMat::Concrete) {
+        return static_cast<int>(src);
+    }
+    double lum = ((src >> 16 & 255) * 0.3 + (src >> 8 & 255) * 0.59 + (src & 255) * 0.11) / 150.0;
+    lum = 0.8 + 0.2 * std::max(0.4, std::min(1.6, lum));
+    const IRect& w = walls[wallIdx];
+    double rel = along - (xFace ? w.y : w.x);
+    double len = xFace ? w.height : w.width;
+    int r = 128, g = 128, b = 128;
+
+    switch (wallMat[wallIdx]) {
+        case WallMat::Plaster: {
+            r = 192; g = 186; b = 172;
+            if (v01 > 0.93) {
+                r = 72; g = 68; b = 62;
+            } else if (v01 > 0.55 && v01 < 0.57) {
+                r = 150; g = 144; b = 134;
+            } else if (v01 > 0.57) {
+                r = 168; g = 160; b = 146;
+            }
+            break;
+        }
+        case WallMat::Brick: {
+            const double rows = 24;
+            int row = static_cast<int>(v01 * rows);
+            double fv = v01 * rows - row;
+            double colF = (along + ((row & 1) ? 15 : 0)) / 30.0;
+            int col = static_cast<int>(std::floor(colF));
+            double fu = colF - col;
+            if (fv < 0.14 || fu < 0.07) {
+                r = 146; g = 140; b = 128;
+            } else {
+                uint32_t h = materialNoise(col, row);
+                int v = static_cast<int>(h >> 27) - 16;
+                r = 132 + v; g = 64 + v / 2; b = 50 + v / 3;
+            }
+            break;
+        }
+        case WallMat::Rack: {
+            double bay = std::fmod(std::fabs(along), 170.0);
+            double shelf = v01 * 4;
+            int shelfI = static_cast<int>(shelf);
+            double fs = shelf - shelfI;
+            if (bay < 12) {
+                r = 196; g = 112; b = 34;  // orange upright
+            } else if (fs < 0.07) {
+                r = 42; g = 78; b = 148;   // blue beam
+            } else {
+                uint32_t h = materialNoise(static_cast<int>(std::floor(along / 170.0)), shelfI);
+                if ((h >> 28) < 4) {
+                    r = 26; g = 27; b = 30;  // empty bay
+                } else {
+                    int v = static_cast<int>(h >> 27 & 15) - 7;
+                    r = 150 + v; g = 114 + v; b = 74 + v;  // cardboard
+                    double box = std::fmod(bay, 52.0);
+                    if (box < 3 || fs > 0.92) {
+                        r -= 40; g -= 32; b -= 22;
+                    }
+                }
+            }
+            break;
+        }
+        case WallMat::Container: {
+            static const int kTints[5][3] = {{150, 56, 42}, {42, 86, 140}, {58, 112, 70}, {184, 124, 40}, {112, 112, 106}};
+            const int* t = kTints[wallTint.empty() ? 0 : wallTint[wallIdx] % 5];
+            double rib = std::fmod(std::fabs(along), 16.0) / 16.0;
+            double k = rib < 0.5 ? 0.86 + rib * 0.4 : 1.06 - (rib - 0.5) * 0.4;
+            if (v01 < 0.04 || v01 > 0.96 || std::fabs(v01 - 0.5) < 0.012) {
+                k = 0.5;  // rails and the seam between two stacked boxes
+            }
+            r = static_cast<int>(t[0] * k);
+            g = static_cast<int>(t[1] * k);
+            b = static_cast<int>(t[2] * k);
+            break;
+        }
+        case WallMat::Crate: {
+            r = 158; g = 114; b = 66;
+            double plank = v01 * 15;
+            double fp = plank - static_cast<int>(plank);
+            double band = std::fmod(v01 * 3, 1.0);
+            bool frame = rel < 7 || rel > len - 7 || band < 0.05 || band > 0.95;
+            if (frame) {
+                r = 112; g = 78; b = 44;
+            } else if (fp < 0.08) {
+                r = 120; g = 86; b = 50;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    r = clamp255(static_cast<int>(r * lum));
+    g = clamp255(static_cast<int>(g * lum));
+    b = clamp255(static_cast<int>(b * lum));
+    return (r << 16) | (g << 8) | b;
+}
+
+// Perspective-mapped floor and ceiling, shaded per zone: concrete office
+// floors and panelled ceilings, a warehouse with lane markings and roof
+// trusses, asphalt streets, paved courtyards, gravel yards, and open sky
+// over every outdoor zone. Rows are independent, so they run in parallel.
 void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const double left = player.angle - viewFov() * 0.5;
     const double step = viewFov() / WIDTH;
@@ -148,6 +416,9 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const int ftW = floorTexture.width;
     const int ftH = floorTexture.height;
     uint32_t* px = worldPx.data();
+    const uint8_t* zgrid = zoneGrid.data();
+    const int zgW = gridW;
+    const int zgH = gridH;
 
     parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
         for (int y = yBegin; y < yEnd; y++) {
@@ -156,12 +427,29 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
             double distance = projection / std::max(1.0, static_cast<double>(std::abs(dy)));
             distance = std::min(9000.0, distance);
             int fog = static_cast<int>(std::min(170.0, distance * 0.038));
+            // Sky colour for this row (only used over outdoor zones).
+            double skyT = std::max(0.0, std::min(1.0, (horizon - y) / (HEIGHT * 0.6)));
+            skyT = std::sqrt(skyT);
+            int skyR = static_cast<int>(112 + (30 - 112) * skyT);
+            int skyG = static_cast<int>(124 + (44 - 124) * skyT);
+            int skyB = static_cast<int>(140 + (72 - 140) * skyT);
             int row = y * WIDTH;
             for (int x = 0; x < WIDTH; x++) {
                 int wx = static_cast<int>(ex + viewDirX[x] * distance);
                 int wy = static_cast<int>(ey + viewDirY[x] * distance);
+                int zcx = std::max(0, std::min(zgW - 1, wx / GRID_CELL));
+                int zcy = std::max(0, std::min(zgH - 1, wy / GRID_CELL));
+                ZoneType zone = static_cast<ZoneType>(zgrid[zcy * zgW + zcx]);
+                const bool open = outdoor(zone);
+
+                if (!floor && open) {
+                    int dither = ((x * 7 + y * 13) & 3) - 1;
+                    px[row + x] = static_cast<uint32_t>((clamp255(skyR + dither) << 16)
+                            | (clamp255(skyG + dither) << 8) | clamp255(skyB + dither));
+                    continue;
+                }
+
                 int grain = static_cast<int>((materialNoise(wx >> 4, wy >> 4) >> 27) & 15) - 7;
-                // 256-unit panels allow shifts/masks instead of div/mod.
                 int tileX = wx >> 8;
                 int tileY = wy >> 8;
                 int localX = wx & 255;
@@ -169,25 +457,90 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                 bool seam = localX < 3 || localY < 3;
                 int r, g, b;
                 if (floor) {
-                    if (hasFloorTex) {
-                        // World-anchored photo material: 1 texture pixel maps
-                        // to half a world unit, eliminating scrolling noise.
-                        int tu = floorMod(wx * 2, ftW);
-                        int tv = floorMod(wy * 2, ftH);
-                        uint32_t src = floorTexture.px[static_cast<size_t>(tv) * ftW + tu];
-                        r = static_cast<int>((src >> 16) & 255) + grain / 3;
-                        g = static_cast<int>((src >> 8) & 255) + grain / 3;
-                        b = static_cast<int>(src & 255) + grain / 3;
-                    } else {
-                        int stain = static_cast<int>((materialNoise(tileX, tileY) >> 24) & 15) - 7;
-                        r = 48 + grain + stain;
-                        g = 52 + grain + stain;
-                        b = 50 + grain;
+                    switch (zone) {
+                        case ZoneType::Street: {
+                            int crack = (materialNoise(wx >> 5, wy >> 5) >> 28) == 0 ? -10 : 0;
+                            r = 50 + grain + crack;
+                            g = 52 + grain + crack;
+                            b = 56 + grain + crack;
+                            break;
+                        }
+                        case ZoneType::Courtyard: {
+                            int lx = wx & 127;
+                            int ly = wy & 127;
+                            uint32_t patch = materialNoise(wx >> 7, wy >> 7);
+                            if ((patch >> 29) == 0) {
+                                r = 58 + grain;
+                                g = 86 + grain;
+                                b = 46 + grain / 2;
+                            } else {
+                                int v = static_cast<int>(patch >> 27 & 15) - 7;
+                                r = 118 + grain + v;
+                                g = 110 + grain + v;
+                                b = 96 + grain + v;
+                                if (lx < 3 || ly < 3) {
+                                    r -= 30;
+                                    g -= 30;
+                                    b -= 28;
+                                }
+                            }
+                            break;
+                        }
+                        case ZoneType::Yard: {
+                            int speck = static_cast<int>((materialNoise(wx >> 2, wy >> 2) >> 28) & 7) - 3;
+                            r = 88 + grain + speck * 3;
+                            g = 80 + grain + speck * 3;
+                            b = 66 + grain + speck * 2;
+                            break;
+                        }
+                        default: {
+                            if (hasFloorTex) {
+                                // 1 texture pixel = half a world unit: anchored, no swimming.
+                                int tu = floorMod(wx * 2, ftW);
+                                int tv = floorMod(wy * 2, ftH);
+                                uint32_t src = floorTexture.px[static_cast<size_t>(tv) * ftW + tu];
+                                r = static_cast<int>((src >> 16) & 255) + grain / 3;
+                                g = static_cast<int>((src >> 8) & 255) + grain / 3;
+                                b = static_cast<int>(src & 255) + grain / 3;
+                            } else {
+                                int stain = static_cast<int>((materialNoise(tileX, tileY) >> 24) & 15) - 7;
+                                r = 48 + grain + stain;
+                                g = 52 + grain + stain;
+                                b = 50 + grain;
+                            }
+                            if (zone == ZoneType::Warehouse) {
+                                r = r * 85 / 100;
+                                g = g * 85 / 100;
+                                b = b * 85 / 100;
+                                if ((wx & 511) < 10 || (wy & 511) < 10) {
+                                    r = 168;
+                                    g = 138;
+                                    b = 42;
+                                }
+                            } else if (seam) {
+                                r -= 12;
+                                g -= 12;
+                                b -= 11;
+                            }
+                            break;
+                        }
                     }
-                    if (seam) {
-                        r -= 12;
-                        g -= 12;
-                        b -= 11;
+                } else if (zone == ZoneType::Warehouse) {
+                    // High roof: dark sheeting, steel trusses, sparse high-bay lamps.
+                    r = 24 + grain / 2;
+                    g = 26 + grain / 2;
+                    b = 30 + grain / 2;
+                    if ((wx & 255) < 14 || (wy & 511) < 14) {
+                        r = 48;
+                        g = 50;
+                        b = 56;
+                    }
+                    int lx = wx & 511;
+                    int ly = wy & 511;
+                    if (lx > 236 && lx < 276 && ly > 236 && ly < 276) {
+                        r = 210;
+                        g = 206;
+                        b = 180;
                     }
                 } else {
                     int panel = ((tileX + tileY) & 1) == 0 ? 2 : -2;

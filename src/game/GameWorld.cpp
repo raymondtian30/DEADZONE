@@ -40,6 +40,70 @@ double rayBoxEntry(double x, double y, double ca, double sa, const IRect& r) {
     return t <= tmax ? t : -1;
 }
 
+// Does the segment [0, len] along (ca, sa) from (x, y) pass through r?
+bool segmentHitsBox(double x, double y, double ca, double sa, double len, const IRect& r) {
+    double tmin = 0;
+    double tmax = len;
+    if (std::fabs(ca) < 1e-12) {
+        if (x < r.x || x >= r.x + r.width) {
+            return false;
+        }
+    } else {
+        double t1 = (r.x - x) / ca;
+        double t2 = (r.x + r.width - x) / ca;
+        tmin = std::max(tmin, std::min(t1, t2));
+        tmax = std::min(tmax, std::max(t1, t2));
+    }
+    if (std::fabs(sa) < 1e-12) {
+        if (y < r.y || y >= r.y + r.height) {
+            return false;
+        }
+    } else {
+        double t1 = (r.y - y) / sa;
+        double t2 = (r.y + r.height - y) / sa;
+        tmin = std::max(tmin, std::min(t1, t2));
+        tmax = std::min(tmax, std::max(t1, t2));
+    }
+    return tmin < tmax;
+}
+
+// Visits the wall-grid cells a ray crosses, in order, as (cell, tEnter,
+// tExit) until visit returns true or maxT is reached (Amanatides-Woo DDA).
+template <class Visit>
+void traverseGrid(double x, double y, double ca, double sa, double maxT, int gridW, int gridH, Visit&& visit) {
+    const double cell = cfg::GRID_CELL;
+    int cx = std::max(0, std::min(gridW - 1, static_cast<int>(std::floor(x / cell))));
+    int cy = std::max(0, std::min(gridH - 1, static_cast<int>(std::floor(y / cell))));
+    const int stepX = ca > 0 ? 1 : -1;
+    const int stepY = sa > 0 ? 1 : -1;
+    const double inf = std::numeric_limits<double>::infinity();
+    double tMaxX = std::fabs(ca) < 1e-12 ? inf : ((cx + (stepX > 0 ? 1 : 0)) * cell - x) / ca;
+    double tMaxY = std::fabs(sa) < 1e-12 ? inf : ((cy + (stepY > 0 ? 1 : 0)) * cell - y) / sa;
+    const double tDeltaX = std::fabs(ca) < 1e-12 ? inf : cell / std::fabs(ca);
+    const double tDeltaY = std::fabs(sa) < 1e-12 ? inf : cell / std::fabs(sa);
+    double tEnter = 0;
+    while (tEnter <= maxT) {
+        double tExit = std::min(tMaxX, tMaxY);
+        if (visit(cy * gridW + cx, tEnter, std::min(tExit, maxT))) {
+            return;
+        }
+        tEnter = tExit;
+        if (tMaxX < tMaxY) {
+            cx += stepX;
+            tMaxX += tDeltaX;
+            if (cx < 0 || cx >= gridW) {
+                return;
+            }
+        } else {
+            cy += stepY;
+            tMaxY += tDeltaY;
+            if (cy < 0 || cy >= gridH) {
+                return;
+            }
+        }
+    }
+}
+
 } // namespace
 
 // ============================================================
@@ -75,18 +139,46 @@ Vec2 Game::freeSpot(double margin) {
     return {MAP_W / 2.0 + 300, MAP_H / 2.0};
 }
 
+// Enemies start spread over the main connected area, far from the player
+// and out of their sight, with a mix of personalities.
 void Game::spawnEnemies(int count) {
     enemies.clear();
+    grenades.clear();
+    const int main = nav.largestComponent();
+    std::vector<Vec2> placed;
     for (int i = 0; i < count; i++) {
-        Vec2 s{0, 0};
-        for (int k = 0; k < 60; k++) {
-            s = freeSpot(60);
-            if (std::hypot(s.x - player.x, s.y - player.y) > 500) {
-                break;
+        Vec2 best = freeSpot(40);
+        double bestScore = -1e18;
+        for (int k = 0; k < 80; k++) {
+            Vec2 s = freeSpot(40);
+            if (nav.componentAt(s.x, s.y) != main) {
+                continue;
+            }
+            double dPlayer = std::hypot(s.x - player.x, s.y - player.y);
+            double dOthers = 1e9;
+            for (const Vec2& o : placed) {
+                dOthers = std::min(dOthers, std::hypot(s.x - o.x, s.y - o.y));
+            }
+            double score = std::min(dPlayer, 2400.0) + std::min(dOthers, 700.0) * 1.5;
+            if (dPlayer < 1300 || los(s.x, s.y, player.x, player.y)) {
+                score -= 5000;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = s;
             }
         }
-        enemies.emplace_back(s.x, s.y, rand);
+        placed.push_back(best);
+        Enemy enemy(best.x, best.y, rand);
+        enemy.id = nextEnemyId++;
+        double r = rand.nextDouble();
+        enemy.personality = r < 0.3 ? bal::Personality::Aggressive
+                : r < 0.55 ? bal::Personality::Cautious
+                : r < 0.8 ? bal::Personality::Flanker
+                : bal::Personality::Sentry;
+        enemies.push_back(enemy);
     }
+    spawnEnemyPatrols();
 }
 
 // ============================================================
@@ -198,31 +290,24 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist) const {
         }
     }
 
-    for (int d = 4; d < maxDist; d += 4) {
-        if (doorIdx >= 0 && d > doorT) {
-            break;
-        }
-        int wi = wallAt(x + ca * d, y + sa * d);
-        if (wi < 0) {
-            continue;
-        }
-        // Bisect the last step so the hit lies on the wall surface rather
-        // than up to 4 units inside it: steadier texture coordinates.
-        double lo = d - 4;
-        double hi = d;
-        for (int k = 0; k < 5; k++) {
-            double mid = (lo + hi) * 0.5;
-            int w = wallAt(x + ca * mid, y + sa * mid);
-            if (w >= 0) {
-                hi = mid;
-                wi = w;
-            } else {
-                lo = mid;
+    // Exact ray / box entry against the walls of each crossed grid cell.
+    double best = std::min(maxDist, doorT);
+    int bestWall = -1;
+    traverseGrid(x, y, ca, sa, best, gridW, gridH, [&](int k, double, double tExit) {
+        for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
+            int i = gridItems[j];
+            double t = rayBoxEntry(x, y, ca, sa, walls[i]);
+            if (t >= 0 && (t < best || (t == best && bestWall >= 0 && i < bestWall))) {
+                best = t;
+                bestWall = i;
             }
         }
-        return RayHit{hi, wi, -1, x + ca * hi, y + sa * hi};
-    }
+        return bestWall >= 0 && best <= tExit;
+    });
 
+    if (bestWall >= 0 && (doorIdx < 0 || best <= doorT)) {
+        return RayHit{best, bestWall, -1, x + ca * best, y + sa * best};
+    }
     if (doorIdx >= 0) {
         return RayHit{doorT, -1, doorIdx, x + ca * doorT, y + sa * doorT};
     }
@@ -236,22 +321,93 @@ bool Game::los(double x1, double y1, double x2, double y2) const {
     if (distance < 1) {
         return true;
     }
-    int steps = static_cast<int>(distance / 12) + 1;
-    for (int i = 1; i < steps; i++) {
-        double t = i / static_cast<double>(steps);
-        double px = x1 + dx * t;
-        double py = y1 + dy * t;
-        if (wallAt(px, py) >= 0) {
+    const double ca = dx / distance;
+    const double sa = dy / distance;
+    // Closed doors block sight like walls.
+    for (const DoorBox& door : doorBoxes) {
+        if (door.solid && segmentHitsBox(x1, y1, ca, sa, distance, door.r)) {
             return false;
         }
-        // Closed doors block sight like walls.
-        for (const DoorBox& door : doorBoxes) {
-            if (door.solid && door.r.contains(px, py)) {
-                return false;
+    }
+    bool blocked = false;
+    traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
+        for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
+            if (segmentHitsBox(x1, y1, ca, sa, distance, walls[gridItems[j]])) {
+                blocked = true;
+                return true;
             }
+        }
+        return false;
+    });
+    return !blocked;
+}
+
+// Distinct walls and closed doors a straight line passes through (sound
+// transmission loss).
+void Game::occluders(double x1, double y1, double x2, double y2, int& wallsCrossed, int& doorsCrossed) const {
+    wallsCrossed = 0;
+    doorsCrossed = 0;
+    double dx = x2 - x1;
+    double dy = y2 - y1;
+    double distance = std::hypot(dx, dy);
+    if (distance < 1) {
+        return;
+    }
+    const double ca = dx / distance;
+    const double sa = dy / distance;
+    for (const DoorBox& door : doorBoxes) {
+        if (door.solid && segmentHitsBox(x1, y1, ca, sa, distance, door.r)) {
+            doorsCrossed++;
+        }
+    }
+    int seen[8];
+    traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
+        for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
+            int i = gridItems[j];
+            if (std::find(seen, seen + std::min(wallsCrossed, 8), i) != seen + std::min(wallsCrossed, 8)) {
+                continue;
+            }
+            if (segmentHitsBox(x1, y1, ca, sa, distance, walls[i])) {
+                if (wallsCrossed < 8) {
+                    seen[wallsCrossed] = i;
+                }
+                wallsCrossed++;
+            }
+        }
+        return wallsCrossed >= 8;
+    });
+}
+
+// Can a body of the given margin slide straight from A to B?
+bool Game::segmentWalkable(double x1, double y1, double x2, double y2, double margin) const {
+    double d = std::hypot(x2 - x1, y2 - y1);
+    int steps = std::max(1, static_cast<int>(d / 12));
+    for (int i = 1; i <= steps; i++) {
+        double t = i / static_cast<double>(steps);
+        if (!isFree(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, margin)) {
+            return false;
         }
     }
     return true;
+}
+
+// ============================================================
+// ZONES
+// ============================================================
+
+void Game::buildZoneGrid() {
+    zoneGrid.assign(static_cast<size_t>(gridW) * gridH, static_cast<uint8_t>(baseZone));
+    for (const Zone& z : zones) {
+        for (int cy = cellY(z.r.y); cy <= cellY(z.r.y + z.r.height - 1); cy++) {
+            for (int cx = cellX(z.r.x); cx <= cellX(z.r.x + z.r.width - 1); cx++) {
+                zoneGrid[static_cast<size_t>(cy) * gridW + cx] = static_cast<uint8_t>(z.type);
+            }
+        }
+    }
+}
+
+ZoneType Game::zoneAt(double x, double y) const {
+    return static_cast<ZoneType>(zoneGrid[static_cast<size_t>(cellY(y)) * gridW + cellX(x)]);
 }
 
 bool Game::lineHits(const Bullet& bullet, const Enemy& enemy) const {

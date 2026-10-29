@@ -68,7 +68,7 @@ void Game::kickDoor() {
 
     Door& door = doors[best];
     door.opening = true;
-    emitNoise(95, 0.35);
+    playerNoise(bal::NOISE_DOOR_KICK, sound::Category::Door, "DOOR KICK");
     muzzle = 0.05;
     recoil = std::min(14.0, recoil + 2);
     player.score += 5;
@@ -87,20 +87,13 @@ void Game::kickDoor() {
         if (!los(bx, by, enemy.x, enemy.y)) {
             continue;
         }
-        enemy.health -= KICK_DAMAGE;
-        enemy.flash = 0.12;
-        enemy.shootCd = std::max(enemy.shootCd, KICK_STUN);
-        enemy.aiT = std::min(enemy.aiT, 0.1);
-        enemy.aiState = 1;
         impacts.emplace_back(enemy.x, enemy.y);
-        if (enemy.health <= 0) {
-            killEnemy(enemy);
-            player.score += 100;
-        }
+        damageEnemy(enemy, KICK_DAMAGE, player.x, player.y);
+        enemy.stun = std::max(enemy.stun, KICK_STUN);
     }
 
     shootMsg("DOOR KICKED!");
-    kickSound();
+    kickSound(door.centerX(), door.centerY());
 }
 
 // One trigger pull. Strict modes: AUTO fires 1 round per call (update loop
@@ -163,7 +156,13 @@ void Game::shootOne() {
         secondarySound();
     }
 
-    emitNoise(player.weapon == 0 ? 108 : 102, 0.45);
+    if (player.suppressor) {
+        playerNoise(player.weapon == 0 ? bal::NOISE_RIFLE_SUPPRESSED : bal::NOISE_PISTOL_SUPPRESSED,
+                    sound::Category::SuppressedFire, "SUPPRESSED SHOT");
+    } else {
+        playerNoise(player.weapon == 0 ? bal::NOISE_RIFLE : bal::NOISE_PISTOL, sound::Category::Gunfire, "GUNFIRE");
+    }
+    firedT = timeNow;
 
     // Tight base spread on both axes, extra while moving / sprinting so
     // standing still feels accurate but run-and-gun sprays.
@@ -183,7 +182,7 @@ void Game::shootOne() {
     double angle = baseAim + (rand.nextDouble() * 2.0 - 1.0) * shotSpread;
 
     Bullet bullet(bx0 + std::cos(angle) * 8, by0 + std::sin(angle) * 8, angle);
-    bullet.damage = player.weapon == 0 ? 25 : 35;
+    bullet.damage = (player.weapon == 0 ? 25 : 35) * (player.suppressor ? 0.85 : 1.0);
     createMuzzleSmoke(bullet.x, bullet.y);
 
     // Vertical aim: the round starts slightly below eye level (muzzle
@@ -213,7 +212,7 @@ void Game::shootOne() {
     tracers.push_back(tracer);
 
     crossFlashT = 0.06;
-    muzzle = 0.045;
+    muzzle = player.suppressor ? 0.02 : 0.045;
     recoil = std::min(14.0, recoil + (player.weapon == 0 ? 6 : 8));
     recoilPitch = std::min(0.05, recoilPitch + (player.weapon == 0 ? 0.010 : 0.014));
     slideKick = 1.0;
@@ -239,6 +238,7 @@ void Game::startReload() {
         return;
     }
     reloadSound();
+    playerNoise(bal::NOISE_RELOAD, sound::Category::Reload, "RELOADING");
     player.reloading = true;
     player.reloadT = 0;
 }
@@ -257,6 +257,7 @@ void Game::updateReload(double dt) {
     int take = std::min(magSize - mag, reserve);
     mag += take;
     reserve -= take;
+    playerNoise(bal::NOISE_RELOAD - 4, sound::Category::Reload, "RELOADING");
     player.reloading = false;
     player.reloadT = 0;
 }
@@ -373,11 +374,6 @@ void Game::updateGame(double dt) {
     double leanTarget = (input.leanRight ? 1 : 0) - (input.leanLeft ? 1 : 0);
     player.lean += (leanTarget - player.lean) * std::min(1.0, dt * 12);
 
-    player.noiseT = std::max(0.0, player.noiseT - dt);
-    if (player.sprinting) {
-        emitNoise(78, 0.18);
-    }
-
     double crouchTarget = player.crouched ? 1 : 0;
     player.crouchAmount += (crouchTarget - player.crouchAmount) * std::min(1.0, dt * 12);
 
@@ -416,6 +412,8 @@ void Game::updateGame(double dt) {
     velX += (moveX * targetSpeed - velX) * accel;
     velY += (moveY * targetSpeed - velY) * accel;
 
+    const double oldX = player.x;
+    const double oldY = player.y;
     double nextX = player.x + velX * dt;
     double nextY = player.y + velY * dt;
     if (isFree(nextX, nextY, 22)) {
@@ -434,7 +432,9 @@ void Game::updateGame(double dt) {
         }
     }
 
+    updatePlayerMovement(std::hypot(player.x - oldX, player.y - oldY));
     updateReload(dt);
+    updateGrenades(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
     updateEffects(dt);
@@ -495,6 +495,139 @@ void Game::updateGame(double dt) {
                 pings.end());
 
     crossFlashT = std::max(0.0, crossFlashT - dt);
+    updateNoiseMeter(dt);
+}
+
+// One noise event per footstep, by stance. (The argument is the distance
+// moved this frame.)
+void Game::updatePlayerMovement(double moved) {
+    player.stepAccum += moved;
+    double stride = player.crouched ? bal::STRIDE_CROUCH : player.sprinting ? bal::STRIDE_SPRINT : bal::STRIDE_WALK;
+    if (player.stepAccum < stride) {
+        return;
+    }
+    player.stepAccum -= stride;
+    if (player.crouched) {
+        playerNoise(bal::NOISE_CROUCH_STEP, sound::Category::Footstep, "CROUCH WALK");
+    } else if (player.sprinting) {
+        playerNoise(bal::NOISE_SPRINT_STEP, sound::Category::Footstep, "SPRINTING");
+    } else {
+        playerNoise(bal::NOISE_WALK_STEP, sound::Category::Footstep, "WALKING");
+    }
+    playerStepSound();
+}
+
+// ============================================================
+// GRENADES
+// ============================================================
+
+void Game::updateGrenades(double dt) {
+    for (Grenade& gr : grenades) {
+        gr.fuse -= dt;
+        // Arc: height rises then falls; on the floor it rolls with friction.
+        gr.vh -= 3.2 * dt;
+        gr.h += gr.vh * dt;
+        if (gr.h <= 0.04) {
+            gr.h = 0.04;
+            if (gr.vh < -0.4) {
+                emitSound(gr.x, gr.y, bal::NOISE_GRENADE_BOUNCE, sound::Category::Impact, -1, 0.3);
+            }
+            gr.vh = std::fabs(gr.vh) * 0.35;
+            gr.vx *= 0.6;
+            gr.vy *= 0.6;
+        }
+        double nx = gr.x + gr.vx * dt;
+        double ny = gr.y + gr.vy * dt;
+        if (!isFree(nx, gr.y, 5)) {
+            gr.vx = -gr.vx * 0.45;
+            nx = gr.x;
+        }
+        if (!isFree(gr.x, ny, 5)) {
+            gr.vy = -gr.vy * 0.45;
+            ny = gr.y;
+        }
+        gr.x = nx;
+        gr.y = ny;
+        double friction = gr.h <= 0.05 ? std::max(0.0, 1 - dt * 2.5) : 1.0;
+        gr.vx *= friction;
+        gr.vy *= friction;
+
+        // Enemies who see it land nearby run for it.
+        if (gr.fuse < bal::GRENADE_FUSE - 0.35) {
+            for (Enemy& e : enemies) {
+                if (e.dead || e.tactic == Tactic::Flee) {
+                    continue;
+                }
+                double d = std::hypot(e.x - gr.x, e.y - gr.y);
+                if (d > bal::GRENADE_FLEE_RADIUS || !los(e.x, e.y, gr.x, gr.y)) {
+                    continue;
+                }
+                double ax = (e.x - gr.x) / std::max(1.0, d);
+                double ay = (e.y - gr.y) / std::max(1.0, d);
+                Vec2 away;
+                if (randomReachableNear({e.x + ax * 360, e.y + ay * 360}, 0, 160, away, 10)
+                        && std::hypot(away.x - gr.x, away.y - gr.y) > d) {
+                    const AwareState before = e.aw.state;
+                    e.aw.alarm();
+                    setTactic(e, Tactic::Flee);
+                    setGoal(e, away, 4);
+                    e.hasHeard = true;
+                    e.heardPos = {gr.x - gr.vx * 0.5, gr.y - gr.vy * 0.5};
+                    e.heardAge = 0;
+                    if (!gr.warned) {
+                        gr.warned = true;
+                        enemyVoice(e, Voice::GetDown, true);
+                    }
+                    if (e.aw.state > before) {
+                        e.shownState = e.aw.state;
+                        e.markerT = 0;
+                    }
+                }
+            }
+        }
+    }
+    for (size_t i = 0; i < grenades.size();) {
+        if (grenades[i].fuse <= 0) {
+            Grenade gr = grenades[i];
+            grenades.erase(grenades.begin() + static_cast<std::ptrdiff_t>(i));
+            explode(gr.x, gr.y);
+        } else {
+            i++;
+        }
+    }
+}
+
+void Game::explode(double x, double y) {
+    explosionSound(x, y);
+    emitSound(x, y, bal::NOISE_EXPLOSION, sound::Category::Explosion, -1, 1.2);
+    meterPulse = 1.0;
+    for (int i = 0; i < 40; i++) {
+        double a = rand.nextDouble() * kPi * 2;
+        double sp = 120 + rand.nextDouble() * 420;
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.35 + rand.nextDouble() * 0.5,
+                   i < 14 ? RGBA(255, 190 + rand.nextInt(50), 90) : RGBA(90, 86, 80, 200), 3 + rand.nextInt(5));
+        p.vz = 0.4 + rand.nextDouble() * 1.6;
+        p.height01 = 0.12;
+        particles.push_back(p);
+    }
+    for (Enemy& e : enemies) {
+        if (e.dead) {
+            continue;
+        }
+        double d = std::hypot(e.x - x, e.y - y);
+        if (d < bal::GRENADE_RADIUS && los(x, y, e.x, e.y)) {
+            double dmg = bal::GRENADE_DAMAGE * (1 - d / bal::GRENADE_RADIUS) + 15;
+            e.ragdollVX = (e.x - x) / std::max(1.0, d) * 300;
+            e.ragdollVY = (e.y - y) / std::max(1.0, d) * 300;
+            damageEnemy(e, dmg, player.x, player.y);
+        }
+    }
+    double pd = std::hypot(player.x - x, player.y - y);
+    if (pd < bal::GRENADE_RADIUS && los(x, y, player.x, player.y)) {
+        player.health = std::max(0.0, player.health - (bal::GRENADE_DAMAGE * 0.6 * (1 - pd / bal::GRENADE_RADIUS) + 5));
+    }
+    recoil = std::min(14.0, recoil + 10 * std::max(0.0, 1 - pd / 1500));
+    recoilPitch = std::min(0.05, recoilPitch + 0.03 * std::max(0.0, 1 - pd / 1500));
 }
 
 void Game::updateProjectiles(double dt) {
@@ -518,6 +651,10 @@ void Game::updateProjectiles(double dt) {
             wallImpact.height01 = bullet.height01;
             impacts.push_back(wallImpact);
             createWallDebris(bullet.x, bullet.y, bullet.height01);
+            // The round smacking into the wall is a noise of its own; with a
+            // suppressor it can draw attention away from the shooter.
+            emitSound(bullet.x - std::cos(bullet.angle) * 20, bullet.y - std::sin(bullet.angle) * 20, 50,
+                      sound::Category::Impact, -1, 0.3);
             continue;
         }
 
@@ -537,17 +674,12 @@ void Game::updateProjectiles(double dt) {
                     && std::fabs(bullet.height01 - 0.52) < 0.30
                     && lineHits(bullet, enemy)
                     && bulletHitsEnemyY(bulletScreenY, enemyDistance)) {
-                enemy.health -= bullet.damage;
-                enemy.flash = 0.12;
                 hitSound();
                 Impact fleshImpact(enemy.x, enemy.y, bullet.verticalSpread);
                 fleshImpact.height01 = bullet.height01;
                 impacts.push_back(fleshImpact);
                 createHitParticles(enemy.x, enemy.y);
-                if (enemy.health <= 0) {
-                    killEnemy(enemy);
-                    player.score += 100;
-                }
+                damageEnemy(enemy, bullet.damage, player.x, player.y);
                 hit = true;
                 break;
             }
@@ -570,8 +702,17 @@ void Game::updateProjectiles(double dt) {
             continue;
         }
         if (lineHitsPlayer(bullet)) {
-            player.health = std::max(0.0, player.health - 2 - rand.nextInt(3));
+            bool wasAlive = player.health > 0;
+            player.health = std::max(0.0, player.health - bullet.damage);
             impacts.emplace_back(player.x, player.y);
+            if (wasAlive && player.health <= 0) {
+                for (Enemy& e : enemies) {
+                    if (!e.dead && e.canSee) {
+                        enemyVoice(e, Voice::TargetDown, true);
+                        break;
+                    }
+                }
+            }
             continue;
         }
         enemyBullets[keep++] = bullet;

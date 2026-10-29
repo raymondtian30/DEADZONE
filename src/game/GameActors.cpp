@@ -1,180 +1,771 @@
+#include <algorithm>
 #include <cmath>
-#include <limits>
 
 #include "game/Game.h"
 
 using namespace cfg;
 
-void Game::emitNoise(double decibels, double duration) {
-    if (decibels >= player.noiseDb || player.noiseT <= 0) {
-        player.noiseDb = decibels;
+const char* tacticName(Tactic t) {
+    switch (t) {
+        case Tactic::Patrol: return "PATROL";
+        case Tactic::Guard: return "GUARD";
+        case Tactic::Investigate: return "INVESTIGATE";
+        case Tactic::Pursue: return "PURSUE";
+        case Tactic::Search: return "SEARCH";
+        case Tactic::Assault: return "ASSAULT";
+        case Tactic::Cover: return "COVER";
+        case Tactic::Flank: return "FLANK";
+        case Tactic::Ambush: return "AMBUSH";
+        case Tactic::Flee: return "FLEE";
     }
-    player.noiseT = std::max(player.noiseT, duration);
+    return "";
 }
 
-// Every 20 dB is roughly ten times the audible distance here.
-double Game::noiseRadius(double decibels) const {
-    return std::min(1800.0, 140 * std::pow(10, (decibels - 55) / 20.0));
+namespace {
+
+double dist(Vec2 a, Vec2 b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
 }
+
+double angleTo(const Enemy& e, Vec2 p) {
+    return std::atan2(p.y - e.y, p.x - e.x);
+}
+
+} // namespace
 
 // ============================================================
-// AI
+// SETUP
 // ============================================================
 
-Vec2 Game::chooseReachableWaypoint(const Enemy& enemy, double tx, double ty) const {
-    if (isFree(tx, ty, enemy.radius + 2)) {
-        return {tx, ty};
-    }
-    Vec2 best{enemy.x, enemy.y};
-    double bestDist = std::numeric_limits<double>::max();
-    for (int i = 0; i < 16; i++) {
-        double angle = i * kPi * 2 / 16.0;
-        for (int r = 60; r <= 300; r += 60) {
-            double px = tx + std::cos(angle) * r;
-            double py = ty + std::sin(angle) * r;
-            if (!isFree(px, py, enemy.radius + 2)) {
-                continue;
+void Game::spawnEnemyPatrols() {
+    for (Enemy& e : enemies) {
+        e.post = {e.x, e.y};
+        e.patrol.clear();
+        if (e.personality == bal::Personality::Sentry) {
+            // Face the longest open view from the post.
+            double bestLen = -1;
+            for (int k = 0; k < 8; k++) {
+                double a = k * kPi / 4;
+                RayHit hit = raycast(e.x, e.y, a, 2500);
+                if (hit.dist > bestLen) {
+                    bestLen = hit.dist;
+                    e.postFacing = a;
+                }
             }
-            double d = std::hypot(px - tx, py - ty);
-            if (d < bestDist) {
-                bestDist = d;
-                best = {px, py};
-            }
-        }
-    }
-    return best;
-}
-
-void Game::updateEnemies(double dt) {
-    for (Enemy& enemy : enemies) {
-        if (enemy.dead) {
+            e.facing = e.postFacing;
+            e.tactic = Tactic::Guard;
             continue;
         }
-
-        enemy.flash = std::max(0.0, enemy.flash - dt);
-        enemy.muzzleT = std::max(0.0, enemy.muzzleT - dt);
-        enemy.shootCd -= dt;
-        enemy.aiT -= dt;
-
-        double dx = player.x - enemy.x;
-        double dy = player.y - enemy.y;
-        double distance = std::hypot(dx, dy);
-        bool canSee = los(enemy.x, enemy.y, player.x, player.y);
-        bool heard = player.noiseT > 0 && distance <= noiseRadius(player.noiseDb);
-
-        // Enemies do not track or pursue the player until they have
-        // actually seen them at close range (or heard them).
-        if (!enemy.noticed && ((canSee && distance < 650) || heard)) {
-            enemy.noticed = true;
-            enemy.aiT = 0;
-        }
-
-        if (canSee || heard) {
-            enemy.lastSeenX = player.x;
-            enemy.lastSeenY = player.y;
-        }
-
-        if (enemy.aiT <= 0) {
-            enemy.aiT = 0.8 + rand.nextDouble() * 1.5;
-            if (!enemy.noticed) {
-                enemy.aiState = 3;
-            } else if (canSee && distance < 800) {
-                enemy.aiState = 1;
-            } else if (distance > 900) {
-                enemy.aiState = 0;
-            } else {
-                enemy.aiState = 2;
-            }
-            if (rand.nextDouble() < 0.2) {
-                enemy.strafeDir *= -1;
+        e.patrol.push_back(e.post);
+        for (int k = 0; k < 3; k++) {
+            Vec2 p;
+            if (randomReachableNear(e.post, 250, 800, p)) {
+                e.patrol.push_back(p);
             }
         }
+        e.patrolIdx = 0;
+        e.tactic = Tactic::Patrol;
+    }
+}
 
-        double tx = enemy.x;
-        double ty = enemy.y;
+// ============================================================
+// FRAME UPDATE
+// ============================================================
 
-        if (enemy.aiState == 0) {
-            // Chase.
-            tx = canSee ? player.x : enemy.lastSeenX;
-            ty = canSee ? player.y : enemy.lastSeenY;
-        } else if (enemy.aiState == 1) {
-            // Hold a fighting distance and strafe.
-            double targetX = canSee ? player.x : enemy.lastSeenX;
-            double targetY = canSee ? player.y : enemy.lastSeenY;
-            double targetDX = targetX - enemy.x;
-            double targetDY = targetY - enemy.y;
-            double targetDistance = std::hypot(targetDX, targetDY);
-            double angle = std::atan2(targetDY, targetDX);
-            double side = angle + kPi / 2 * enemy.strafeDir;
-            double desired = std::max(260.0, std::min(500.0, targetDistance));
-            tx = targetX - std::cos(angle) * desired + std::cos(side) * 170;
-            ty = targetY - std::sin(angle) * desired + std::sin(side) * 170;
-        } else if (enemy.aiState == 2) {
-            // Back off.
-            double angle = std::atan2(dy, dx);
-            tx = enemy.x - std::cos(angle) * 120;
-            ty = enemy.y - std::sin(angle) * 120;
+void Game::updateEnemies(double dt) {
+    pathBudget = bal::PATHS_PER_FRAME;
+    voiceGlobalCd = std::max(0.0, voiceGlobalCd - dt);
+    stepWindowT -= dt;
+    if (stepWindowT <= 0) {
+        stepWindowT = bal::STEP_WINDOW;
+        stepsInWindow = 0;
+    }
+
+    processSoundEvents(dt);
+    updateRadio(dt);
+    squadT -= dt;
+    if (squadT <= 0) {
+        updateSquad(dt);
+        squadT = bal::SQUAD_INTERVAL;
+    }
+
+    for (Enemy& e : enemies) {
+        if (e.dead) {
+            continue;
+        }
+        e.flash = std::max(0.0, e.flash - dt);
+        e.muzzleT = std::max(0.0, e.muzzleT - dt);
+        e.voiceCd -= dt;
+        e.radioCd -= dt;
+        e.heardAge += dt;
+        e.lkpAge += dt;
+        e.tacticT += dt;
+        e.roleT += dt;
+        e.markerT += dt;
+        e.lostSightT += dt;
+        e.waitT -= dt;
+        e.repositionT -= dt;
+
+        const AwareState before = e.aw.state;
+        perceive(e, dt);
+        e.aw.update(dt);
+        if (e.aw.state > before) {
+            onEnemyStateRaised(e, before);
+        } else if (e.aw.state < before) {
+            e.thinkT = 0;
+            e.shownState = e.aw.state;
+            e.markerT = 0;
         }
 
-        Vec2 waypoint = chooseReachableWaypoint(enemy, tx, ty);
-        enemy.wx = waypoint.x;
-        enemy.wy = waypoint.y;
+        e.thinkT -= dt;
+        if (e.thinkT <= 0) {
+            think(e);
+            e.thinkT = bal::THINK_INTERVAL * (0.8 + rand.nextDouble() * 0.4);
+        }
+        moveEnemy(e, dt);
+        updateFacing(e, dt);
+        enemyWeapon(e, dt);
+        enemyAudio(e, dt);
+        e.raise = e.aw.atLeast(AwareState::Alert) ? 1 : 0;
+    }
+}
 
-        double wx = enemy.wx - enemy.x;
-        double wy = enemy.wy - enemy.y;
-        double wl = std::hypot(wx, wy);
-        bool moved = false;
+// ============================================================
+// PERCEPTION
+// ============================================================
 
-        if (wl > 10) {
-            wx /= wl;
-            wy /= wl;
-            double step = enemy.speed * dt;
-            double ex = enemy.x + wx * step;
-            double ey = enemy.y + wy * step;
-            if (isFree(ex, ey, enemy.radius + 2)) {
-                enemy.x = ex;
-                enemy.y = ey;
-                moved = true;
-            } else if (isFree(ex, enemy.y, enemy.radius + 2)) {
-                enemy.x = ex;
-                moved = true;
-            } else if (isFree(enemy.x, ey, enemy.radius + 2)) {
-                enemy.y = ey;
-                moved = true;
+void Game::perceive(Enemy& e, double dt) {
+    e.canSee = false;
+    if (player.health <= 0) {
+        e.visibleFor = 0;
+        e.aw.notSeeing(dt);
+        return;
+    }
+    const double dx = player.x - e.x;
+    const double dy = player.y - e.y;
+    const double d = std::hypot(dx, dy);
+    const bool alert = e.aw.atLeast(AwareState::Alert);
+    const double range = alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE;
+    const double fovDeg = e.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
+            : e.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG
+            : bal::FOV_ALERT_DEG;
+    const double fov = toRadians(fovDeg);
+    const double rel = std::fabs(normAng(std::atan2(dy, dx) - e.facing));
+    const bool inCone = rel < fov / 2 || d < bal::NEAR_SENSE;
+
+    if (d >= range || !inCone || !los(e.x, e.y, player.x, player.y)) {
+        e.visibleFor = 0;
+        e.aw.notSeeing(dt);
+        return;
+    }
+
+    e.canSee = true;
+    if (e.visibleFor == 0) {
+        double base = e.tactic == Tactic::Ambush ? bal::REACTION_AMBUSH
+                : alert ? bal::REACTION_ALERT
+                : bal::REACTION_UNAWARE;
+        e.reaction = base * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3);
+    }
+    e.visibleFor += dt;
+    e.reaction -= dt;
+
+    double vis = (1.0 - 0.75 * d / range) * e.prof().sight;
+    if (player.crouched) {
+        vis *= bal::VIS_CROUCH;
+    }
+    if (player.sprinting) {
+        vis *= bal::VIS_SPRINT;
+    }
+    if (timeNow - firedT < 0.3) {
+        vis *= player.suppressor ? bal::VIS_FIRING_SUPPRESSED : bal::VIS_FIRING;
+    }
+    if (rel > fov * 0.3 && d >= bal::NEAR_SENSE) {
+        vis *= bal::VIS_PERIPHERAL;
+    }
+    double detect = e.aw.state == AwareState::Unaware ? bal::DETECT_TIME_UNAWARE
+            : e.aw.state == AwareState::Suspicious ? bal::DETECT_TIME_SUSPICIOUS
+            : bal::DETECT_TIME_ALERT;
+    e.aw.see(vis / detect, dt);
+
+    if (e.aw.state == AwareState::Combat) {
+        e.hasLkp = true;
+        e.lkp = {player.x, player.y};
+        e.lkpVel = {velX, velY};
+        e.lkpAge = 0;
+        e.lostSightT = 0;
+        e.suppressed = false;
+    } else {
+        // A glimpse: something moved over there.
+        e.hasHeard = true;
+        e.heardAge = 0;
+        e.heardPos = {player.x + (rand.nextDouble() - 0.5) * 120, player.y + (rand.nextDouble() - 0.5) * 120};
+    }
+}
+
+void Game::onEnemyStateRaised(Enemy& e, AwareState from) {
+    e.thinkT = 0;
+    e.markerT = 0;
+    e.shownState = e.aw.state;
+    switch (e.aw.state) {
+        case AwareState::Suspicious:
+            if (rand.nextDouble() < 0.35) {
+                enemyVoice(e, Voice::Hold);
             }
+            break;
+        case AwareState::Alert:
+            if (from < AwareState::Alert) {
+                enemyVoice(e, rand.nextBoolean() ? Voice::LookOut : Voice::WatchMyBack);
+            }
+            break;
+        case AwareState::Combat:
+            enemyVoice(e, Voice::TargetEngaged, true);
+            emitSound(e.x, e.y, bal::NOISE_ENEMY_SHOUT, sound::Category::Voice, e.id);
+            radioReport(e);
+            break;
+        default:
+            break;
+    }
+}
+
+// ============================================================
+// DECISIONS
+// ============================================================
+
+void Game::setTactic(Enemy& e, Tactic t) {
+    if (e.tactic == t) {
+        return;
+    }
+    e.tactic = t;
+    e.tacticT = 0;
+    e.pausing = false;
+    e.searchIdx = 0;
+}
+
+void Game::think(Enemy& e) {
+    if (e.tactic == Tactic::Flee && e.tacticT < 2.6) {
+        return;
+    }
+    switch (e.aw.state) {
+        case AwareState::Unaware: thinkCalm(e); break;
+        case AwareState::Suspicious: thinkSuspicious(e); break;
+        case AwareState::Alert: thinkAlert(e); break;
+        case AwareState::Combat: thinkCombat(e); break;
+    }
+}
+
+// Patrol the route with pauses, or hold a sentry post.
+void Game::thinkCalm(Enemy& e) {
+    const bool sentry = e.personality == bal::Personality::Sentry || e.patrol.size() < 2;
+    if (e.tactic != Tactic::Patrol && e.tactic != Tactic::Guard) {
+        setTactic(e, sentry ? Tactic::Guard : Tactic::Patrol);
+        clearGoal(e);
+        e.hasFocus = false;
+        e.waitT = 1.0;
+    }
+    if (e.tactic == Tactic::Guard) {
+        if (dist({e.x, e.y}, e.post) > 40) {
+            setGoal(e, e.post, 3);
         }
+        return;
+    }
+    if (e.hasGoal) {
+        return;
+    }
+    if (!e.pausing) {
+        e.pausing = true;
+        e.waitT = 1.5 + rand.nextDouble() * 3.0;
+        e.postFacing = e.facing;
+        return;
+    }
+    if (e.waitT > 0) {
+        return;
+    }
+    e.pausing = false;
+    e.patrolIdx = (e.patrolIdx + 1) % static_cast<int>(e.patrol.size());
+    setGoal(e, e.patrol[e.patrolIdx], 3);
+}
 
-        if (!moved) {
-            enemy.aiT = 0;
-            enemy.wx = enemy.x;
-            enemy.wy = enemy.y;
+// Heard or glimpsed something: stop, turn, then go and look - or, for
+// stalkers, quietly follow a noise that is moving away.
+void Game::thinkSuspicious(Enemy& e) {
+    if (e.tactic == Tactic::Patrol || e.tactic == Tactic::Guard || e.tactic == Tactic::Flee) {
+        setTactic(e, Tactic::Investigate);
+        clearGoal(e);
+        e.waitT = 0.6 + rand.nextDouble() * 0.7;  // freeze and listen
+    }
+    e.hasFocus = true;
+    e.focus = e.heardPos;
+
+    const Vec2 self{e.x, e.y};
+    if (e.tactic == Tactic::Investigate && e.prof().pursues && e.heardAge < 1.0
+            && dist(e.prevHeardPos, e.heardPos) > 60
+            && dist(self, e.heardPos) > dist(self, e.prevHeardPos)) {
+        setTactic(e, Tactic::Pursue);
+    }
+
+    if (e.tactic == Tactic::Pursue) {
+        if (e.heardAge > 6) {
+            setTactic(e, Tactic::Investigate);
+            return;
         }
+        if (dist(self, e.heardPos) > bal::PURSUE_GAP) {
+            setGoal(e, e.heardPos, 1);
+        } else {
+            clearGoal(e);
+        }
+        return;
+    }
 
-        // Smooth velocity tracking: walk phase advances by real speed so leg
-        // swings match movement instead of ticking constantly.
-        double vx = moved ? wx * enemy.speed : 0;
-        double vy = moved ? wy * enemy.speed : 0;
-        enemy.vx += (vx - enemy.vx) * std::min(1.0, dt * 8);
-        enemy.vy += (vy - enemy.vy) * std::min(1.0, dt * 8);
-        double spd = std::hypot(enemy.vx, enemy.vy);
-        enemy.walk += dt * (2 + spd * 0.09);
+    if (e.waitT > 0) {
+        return;
+    }
+    // Phase 0: walk to the noise. 1+: look around, check a nearby spot.
+    if (e.hasGoal) {
+        if (dist(e.goal, e.heardPos) > 140 && e.heardAge < 0.5) {
+            setGoal(e, e.heardPos, 2);
+        }
+        return;
+    }
+    if (e.searchIdx == 0 && dist(self, e.heardPos) > 70) {
+        setGoal(e, e.heardPos, 2);
+        e.searchIdx = 1;
+        return;
+    }
+    if (!e.pausing) {
+        e.pausing = true;
+        e.waitT = 2.0 + rand.nextDouble() * 2.0;
+        e.postFacing = e.facing;
+        e.hasFocus = false;
+        return;
+    }
+    e.pausing = false;
+    Vec2 p;
+    if (e.searchIdx < 3 && randomReachableNear(e.heardPos, 100, 300, p, 10)) {
+        setGoal(e, p, 2);
+        e.searchIdx++;
+    }
+}
 
-        enemy.raise = enemy.noticed && canSee && distance < 750 ? 1 : 0;
+// Alert / on edge: knows something is wrong. Search the last known
+// position, hold an ambush, or follow a flank order from the squad.
+void Game::thinkAlert(Enemy& e) {
+    const Vec2 self{e.x, e.y};
+    const Vec2 target = e.hasLkp && e.lkpAge < 45 ? e.lkp : e.heardPos;
 
-        if (enemy.noticed && canSee && distance < 1000 && enemy.shootCd <= 0) {
-            double enemyAngle = std::atan2(dy, dx);
-            double spread = (rand.nextDouble() - 0.5) * 0.08;
-            double angle = enemyAngle + spread;
-            double sx = enemy.x + std::cos(angle) * 25;
-            double sy = enemy.y + std::sin(angle) * 25;
-            enemyBullets.push_back(Bullet::enemyShot(sx, sy, angle));
-            enemyShotSound();
-            // Brief gunfire ping so the minimap is a hint, not a wallhack.
-            pings.emplace_back(enemy.x, enemy.y);
-            enemy.muzzleT = 0.08;
-            enemy.shootCd = 0.75 + rand.nextDouble() * 1.5;
+    switch (e.tactic) {
+        case Tactic::Flank:
+            if (e.hasGoal && e.tacticT < 14) {
+                return;
+            }
+            setTactic(e, Tactic::Search);
+            buildSearch(e, target);
+            break;
+        case Tactic::Ambush:
+            if (e.tacticT < bal::AMBUSH_WAIT) {
+                if (!e.hasGoal) {
+                    e.gait = 0;
+                }
+                return;
+            }
+            setTactic(e, Tactic::Search);
+            buildSearch(e, target);
+            break;
+        case Tactic::Search:
+            break;
+        case Tactic::Assault:
+        case Tactic::Cover:
+            if (e.lostSightT < bal::SUPPRESS_WINDOW) {
+                return;
+            }
+            setTactic(e, Tactic::Search);
+            buildSearch(e, target);
+            break;
+        default: {
+            // Just alerted.
+            Vec2 spot;
+            Vec2 watch;
+            if (e.prof().ambushes && e.hasLkp && rand.nextDouble() < 0.6 && ambushSpot(e, target, spot, watch)) {
+                setTactic(e, Tactic::Ambush);
+                setGoal(e, spot, 4);
+                e.focus = watch;
+                e.hasFocus = true;
+                return;
+            }
+            setTactic(e, Tactic::Search);
+            buildSearch(e, target);
+            break;
         }
     }
+
+    // Search: sweep the points, pausing to look at each.
+    e.hasFocus = false;
+    if (e.hasGoal) {
+        return;
+    }
+    if (!e.pausing && e.searchIdx > 0) {
+        e.pausing = true;
+        e.waitT = 1.0 + rand.nextDouble() * 1.4;
+        e.postFacing = e.facing;
+        return;
+    }
+    if (e.waitT > 0) {
+        return;
+    }
+    e.pausing = false;
+    if (e.searchIdx >= static_cast<int>(e.searchPts.size())) {
+        // Sweep finished: widen the search around a fresh spot.
+        Vec2 p;
+        if (randomReachableNear(target, 300, 900, p, 12)) {
+            buildSearch(e, p);
+        } else {
+            return;
+        }
+    }
+    const bool hurry = e.personality == bal::Personality::Aggressive || dist(self, e.searchPts[e.searchIdx]) > 700;
+    setGoal(e, e.searchPts[e.searchIdx], hurry ? 4 : 2);
+    e.searchIdx++;
+}
+
+// Player identified: fight with a personality-dependent stance and keep
+// moving so they are never a static target.
+void Game::thinkCombat(Enemy& e) {
+    if (!e.canSee) {
+        // Briefly hold the angle (suppressive fire happens in enemyWeapon),
+        // then push to where the player was last seen.
+        if (e.lostSightT > bal::SUPPRESS_WINDOW && e.tactic != Tactic::Flank) {
+            int gait = e.personality == bal::Personality::Cautious ? 2 : 4;
+            setGoal(e, e.lkp, gait);
+        }
+        return;
+    }
+
+    const Vec2 p{player.x, player.y};
+    const Vec2 self{e.x, e.y};
+    const double d = dist(self, p);
+    const double want = e.prof().preferredRange;
+
+    bool restance = (e.tactic != Tactic::Assault && e.tactic != Tactic::Cover) || e.repositionT <= 0;
+    if (!restance) {
+        if (!e.hasGoal && e.tactic == Tactic::Assault) {
+            e.repositionT = std::min(e.repositionT, 0.6);
+        }
+        return;
+    }
+    e.repositionT = bal::REPOSITION_MIN + rand.nextDouble() * (bal::REPOSITION_MAX - bal::REPOSITION_MIN);
+    e.hasFocus = false;
+
+    bool preferCover = e.personality == bal::Personality::Cautious || e.personality == bal::Personality::Sentry
+            || (e.personality == bal::Personality::Flanker && rand.nextBoolean())
+            || e.health < e.maxHealth * 0.4;
+    Vec2 spot;
+    if (preferCover && coverSpot(e, p, want * 0.55, want * 1.5, spot)) {
+        setTactic(e, Tactic::Cover);
+        setGoal(e, spot, d < 500 ? 4 : 3);
+        return;
+    }
+
+    // Assault / strafe: hold the preferred range and side-step.
+    setTactic(e, Tactic::Assault);
+    if (rand.nextDouble() < 0.45) {
+        e.strafeDir = -e.strafeDir;
+    }
+    double a = std::atan2(self.y - p.y, self.x - p.x);
+    double r = std::max(160.0, std::min(d, want + (d > want ? -150 : 60)));
+    double side = a + e.strafeDir * 0.55;
+    Vec2 goal{p.x + std::cos(side) * r, p.y + std::sin(side) * r};
+    int cx, cy;
+    if (nav.nearestWalkable(goal.x, goal.y, 3, cx, cy) && nav.component(cx, cy) == nav.largestComponent()) {
+        setGoal(e, nav.center(cx, cy), d > want + 200 ? 4 : 3);
+    }
+}
+
+// ============================================================
+// SQUAD
+// ============================================================
+
+// Once a second: if several enemies are hunting the player, one keeps the
+// player busy from the front while up to two flank wide (from opposite
+// sides) and cautious ones set ambushes on the routes ahead.
+void Game::updateSquad(double) {
+    std::vector<Enemy*> hunters;
+    for (Enemy& e : enemies) {
+        if (!e.dead && e.aw.atLeast(AwareState::Alert) && e.hasLkp && e.lkpAge < 15) {
+            hunters.push_back(&e);
+        }
+    }
+    if (hunters.size() < 2) {
+        return;
+    }
+    std::sort(hunters.begin(), hunters.end(), [](const Enemy* a, const Enemy* b) {
+        return std::hypot(a->x - a->lkp.x, a->y - a->lkp.y) < std::hypot(b->x - b->lkp.x, b->y - b->lkp.y);
+    });
+    Enemy* anchor = hunters.front();
+    for (Enemy* e : hunters) {
+        if (e->canSee) {
+            anchor = e;
+            break;
+        }
+    }
+
+    int flankers = 0;
+    int ambushers = 0;
+    for (Enemy* e : hunters) {
+        flankers += e->tactic == Tactic::Flank;
+        ambushers += e->tactic == Tactic::Ambush;
+    }
+
+    int side = rand.nextBoolean() ? 1 : -1;
+    for (Enemy* e : hunters) {
+        if (e == anchor || e->roleT < bal::ROLE_MIN_TIME || e->tactic == Tactic::Flank
+                || e->tactic == Tactic::Ambush || e->tactic == Tactic::Flee) {
+            continue;
+        }
+        const bool wantsFlank = e->prof().flanks
+                || (e->personality == bal::Personality::Aggressive && rand.nextDouble() < 0.4);
+        if (flankers < bal::MAX_FLANKERS && wantsFlank && std::hypot(e->x - e->lkp.x, e->y - e->lkp.y) > 250) {
+            Vec2 fp;
+            if (flankPoint(*e, e->lkp, side, fp)) {
+                setTactic(*e, Tactic::Flank);
+                e->flankSide = side;
+                setGoal(*e, fp, 4);
+                e->roleT = 0;
+                flankers++;
+                side = -side;
+                enemyVoice(*e, Voice::CoverMe);
+                enemyVoice(*anchor, anchor->personality == bal::Personality::Aggressive ? Voice::GoGoGo
+                                                                                         : Voice::SuppressingFire);
+                continue;
+            }
+        }
+        if (ambushers < bal::MAX_AMBUSHERS && e->prof().ambushes && !e->canSee) {
+            Vec2 predicted{e->lkp.x + e->lkpVel.x * 1.5, e->lkp.y + e->lkpVel.y * 1.5};
+            Vec2 spot;
+            Vec2 watch;
+            if (ambushSpot(*e, predicted, spot, watch)) {
+                setTactic(*e, Tactic::Ambush);
+                setGoal(*e, spot, 4);
+                e->focus = watch;
+                e->hasFocus = true;
+                e->roleT = 0;
+                ambushers++;
+            }
+        }
+    }
+}
+
+// Spotter calls it in: the nearest few squad mates in radio range learn
+// roughly where the player is, after a short delay.
+void Game::radioReport(Enemy& reporter) {
+    if (reporter.radioCd > 0) {
+        return;
+    }
+    reporter.radioCd = bal::RADIO_COOLDOWN;
+    std::vector<Enemy*> allies;
+    for (Enemy& e : enemies) {
+        if (&e != &reporter && !e.dead && !e.aw.atLeast(AwareState::Combat)
+                && std::hypot(e.x - reporter.x, e.y - reporter.y) < bal::RADIO_RANGE) {
+            allies.push_back(&e);
+        }
+    }
+    std::sort(allies.begin(), allies.end(), [&](const Enemy* a, const Enemy* b) {
+        return std::hypot(a->x - reporter.x, a->y - reporter.y) < std::hypot(b->x - reporter.x, b->y - reporter.y);
+    });
+    for (size_t i = 0; i < allies.size() && static_cast<int>(i) < bal::RADIO_MAX_RECIPIENTS; i++) {
+        double a = rand.nextDouble() * kPi * 2;
+        double r = rand.nextDouble() * bal::RADIO_ERROR;
+        RadioMsg msg;
+        msg.to = allies[i]->id;
+        msg.delay = bal::RADIO_DELAY_MIN + rand.nextDouble() * (bal::RADIO_DELAY_MAX - bal::RADIO_DELAY_MIN) + i * 0.25;
+        msg.pos = {player.x + std::cos(a) * r, player.y + std::sin(a) * r};
+        msg.line = i == 0 ? Voice::CallForBackup : Voice::TargetEngaged;
+        radioQueue.push_back(msg);
+    }
+}
+
+void Game::updateRadio(double dt) {
+    for (RadioMsg& m : radioQueue) {
+        m.delay -= dt;
+        if (m.delay > 0) {
+            continue;
+        }
+        Enemy* e = enemyById(m.to);
+        if (e == nullptr) {
+            continue;
+        }
+        const AwareState before = e->aw.state;
+        e->aw.alarm();
+        e->hasLkp = true;
+        e->lkp = m.pos;
+        e->lkpVel = {0, 0};
+        e->lkpAge = 0;
+        e->hasHeard = true;
+        e->heardPos = m.pos;
+        e->heardAge = 0;
+        radioChatter(*e, m.line);
+        if (e->aw.state > before) {
+            onEnemyStateRaised(*e, before);
+        } else {
+            e->thinkT = 0;
+        }
+    }
+    radioQueue.erase(std::remove_if(radioQueue.begin(), radioQueue.end(),
+                                    [](const RadioMsg& m) { return m.delay <= 0; }),
+                     radioQueue.end());
+}
+
+// ============================================================
+// BODY: FACING, WEAPON, AUDIO
+// ============================================================
+
+void Game::updateFacing(Enemy& e, double dt) {
+    e.lookT += dt;
+    double desired = e.facing;
+    const bool moving = std::hypot(e.vx, e.vy) > 15;
+    const bool scanning = e.tactic == Tactic::Search || e.tactic == Tactic::Investigate || e.aw.atLeast(AwareState::Alert);
+
+    if (e.canSee && e.aw.atLeast(AwareState::Suspicious)) {
+        desired = angleTo(e, {player.x, player.y});
+    } else if (e.aw.state == AwareState::Combat && e.hasLkp) {
+        desired = angleTo(e, e.lkp);
+    } else if (e.hasFocus && (!moving || e.tactic == Tactic::Ambush || e.tactic == Tactic::Pursue)) {
+        desired = angleTo(e, e.focus) + (moving ? 0 : std::sin(e.lookT * 1.1) * 0.25);
+    } else if (moving) {
+        desired = std::atan2(e.vy, e.vx) + (scanning ? std::sin(e.lookT * 1.3) * 0.55 : 0);
+    } else if (e.tactic == Tactic::Guard) {
+        desired = e.postFacing + std::sin(e.lookT * 0.45) * 1.0;
+    } else if (e.pausing) {
+        desired = e.postFacing + std::sin(e.lookT * 0.8) * (scanning ? 1.4 : 0.9);
+    }
+
+    double rate = e.aw.atLeast(AwareState::Alert) ? bal::TURN_RATE_ALERT : bal::TURN_RATE_CALM;
+    double diff = normAng(desired - e.facing);
+    e.facing = normAng(e.facing + std::max(-rate * dt, std::min(rate * dt, diff)));
+}
+
+void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
+    // Sum of uniforms: most rounds near the aim point, a few wide.
+    double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * spread;
+    double angle = angleTo(e, target) + err;
+    Bullet b = Bullet::enemyShot(e.x + std::cos(angle) * 25, e.y + std::sin(angle) * 25, angle);
+    b.damage = bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN);
+    enemyBullets.push_back(b);
+    e.ammo--;
+    e.muzzleT = 0.08;
+    enemyShotSound(e);
+    emitSound(e.x, e.y, bal::NOISE_ENEMY_GUNFIRE, sound::Category::Gunfire, e.id, 0.6);
+    pings.emplace_back(e.x, e.y);
+}
+
+void Game::enemyWeapon(Enemy& e, double dt) {
+    e.shotT -= dt;
+    if (e.reloadT > 0) {
+        e.reloadT -= dt;
+        if (e.reloadT <= 0) {
+            e.ammo = bal::ENEMY_MAG;
+        }
+        return;
+    }
+    if (e.ammo <= 0) {
+        e.reloadT = bal::ENEMY_RELOAD_TIME;
+        e.burstLeft = 0;
+        playAt(pick(sfx.enemyReload), e.x, e.y, 0.6, 700);
+        if (rand.nextDouble() < 0.6) {
+            enemyVoice(e, Voice::Reloading);
+        }
+        return;
+    }
+    if (e.stun > 0) {
+        return;
+    }
+
+    auto facingOk = [&](Vec2 t) { return std::fabs(normAng(angleTo(e, t) - e.facing)) < bal::FACING_TOLERANCE; };
+    const Vec2 p{player.x, player.y};
+    const double d = std::hypot(p.x - e.x, p.y - e.y);
+
+    if (e.aw.state == AwareState::Combat && e.canSee && e.reaction <= 0 && d < bal::ENEMY_RANGE && facingOk(p)) {
+        if (e.burstLeft <= 0 && e.shotT <= 0) {
+            e.burstLeft = bal::BURST_MIN + rand.nextInt(bal::BURST_MAX - bal::BURST_MIN + 1);
+        }
+        if (e.burstLeft > 0 && e.shotT <= 0) {
+            double spread = bal::AIM_SPREAD * e.prof().aim
+                    * (e.moveSpeed > 10 ? bal::AIM_SPREAD_MOVING : 1.0)
+                    * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED)
+                    * (d > 900 ? 1.3 : 1.0);
+            fireEnemyShot(e, p, spread);
+            e.burstLeft--;
+            e.shotT = e.burstLeft > 0 ? bal::SHOT_INTERVAL * (0.9 + rand.nextDouble() * 0.3)
+                    : bal::BURST_PAUSE_MIN + rand.nextDouble() * (bal::BURST_PAUSE_MAX - bal::BURST_PAUSE_MIN);
+        }
+        return;
+    }
+
+    // Suppressive fire: just lost the player behind cover - pin the spot
+    // they vanished at (only if that spot itself is in view, so rounds
+    // hit the corner rather than passing through walls).
+    if (e.prof().suppresses && e.aw.atLeast(AwareState::Alert) && !e.canSee && e.hasLkp && !e.suppressed
+            && e.lostSightT > 0.25 && e.lostSightT < bal::SUPPRESS_WINDOW && e.shotT <= 0
+            && std::hypot(e.lkp.x - e.x, e.lkp.y - e.y) < 1000 && facingOk(e.lkp) && los(e.x, e.y, e.lkp.x, e.lkp.y)) {
+        if (e.burstLeft <= 0) {
+            e.burstLeft = 3;
+            enemyVoice(e, Voice::SuppressingFire);
+        }
+        fireEnemyShot(e, e.lkp, bal::AIM_SPREAD_SUPPRESS);
+        e.burstLeft--;
+        e.shotT = bal::SHOT_INTERVAL * 1.3;
+        if (e.burstLeft <= 0) {
+            e.suppressed = true;
+            e.shotT = bal::BURST_PAUSE_MAX;
+        }
+        return;
+    }
+    if (!e.canSee) {
+        e.burstLeft = 0;
+    }
+}
+
+void Game::enemyAudio(Enemy& e, double) {
+    double stride = e.gait == 4 ? 112 : e.gait == 1 ? 70 : 84;
+    if (e.stepAccum >= stride) {
+        e.stepAccum -= stride * (0.85 + rand.nextDouble() * 0.3);
+        enemyStepSound(e);
+    }
+}
+
+// ============================================================
+// DAMAGE
+// ============================================================
+
+void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY) {
+    e.health -= damage;
+    e.flash = 0.12;
+    e.stun = std::max(e.stun, 0.12);
+    if (e.health <= 0) {
+        killEnemy(e);
+        player.score += 100;
+        return;
+    }
+    if (e.voiceCd <= 0.5 && rand.nextDouble() < 0.75) {
+        playAt(pick(sfx.pain), e.x, e.y, 0.85, 1200, 0.95 + rand.nextDouble() * 0.1);
+        e.voiceCd = std::max(e.voiceCd, 0.8);
+    }
+    // Being shot is credible evidence: they know the rough direction.
+    const AwareState before = e.aw.state;
+    e.aw.alarm();
+    if (!e.canSee) {
+        double a = rand.nextDouble() * kPi * 2;
+        e.hasLkp = true;
+        e.lkp = {fromX + std::cos(a) * 120, fromY + std::sin(a) * 120};
+        e.lkpAge = 0;
+        e.heardPos = e.lkp;
+        e.hasHeard = true;
+        e.heardAge = 0;
+        e.focus = e.lkp;
+        e.hasFocus = true;
+    }
+    if (e.aw.state > before) {
+        onEnemyStateRaised(e, before);
+    }
+    e.thinkT = 0;
 }
 
 void Game::killEnemy(Enemy& enemy) {
@@ -184,8 +775,26 @@ void Game::killEnemy(Enemy& enemy) {
     enemy.dead = true;
     enemy.health = 0;
     enemy.deathT = 0;
-    enemy.aiState = 2;
     enemy.ragdollVX = (rand.nextDouble() - 0.5) * 150;
     enemy.ragdollVY = (rand.nextDouble() - 0.5) * 150;
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
+    playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 0.95 + rand.nextDouble() * 0.1);
+    emitSound(enemy.x, enemy.y, bal::NOISE_ENEMY_DEATH, sound::Category::Voice, enemy.id);
+
+    // A squad mate who sees the body calls it out.
+    for (Enemy& other : enemies) {
+        if (!other.dead && std::hypot(other.x - enemy.x, other.y - enemy.y) < 900
+                && los(other.x, other.y, enemy.x, enemy.y)) {
+            enemyVoice(other, Voice::Medic);
+            const AwareState before = other.aw.state;
+            other.aw.alarm();
+            other.hasHeard = true;
+            other.heardPos = {enemy.x, enemy.y};
+            other.heardAge = 0;
+            if (other.aw.state > before) {
+                onEnemyStateRaised(other, before);
+            }
+            break;
+        }
+    }
 }

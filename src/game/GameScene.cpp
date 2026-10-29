@@ -7,6 +7,14 @@
 
 using namespace cfg;
 
+namespace {
+
+bool plainConcreteSeams(WallMat m) {
+    return m == WallMat::Concrete || m == WallMat::Plaster;
+}
+
+} // namespace
+
 // ============================================================
 // FRAME
 // ============================================================
@@ -51,6 +59,7 @@ void Game::renderScene(Canvas& g) {
     drawEnemies(g);
     drawDoorHints(g);
     drawTracers(g);
+    drawGrenades(g);
     drawParticles(g);
 
     g.setTransform(sceneTransform);
@@ -87,7 +96,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     int stripWidth = std::max(1, (i + 1) * WIDTH / NUM_RAYS - sx);
 
     double rayAngle = player.angle - fov / 2 + (i / static_cast<double>(NUM_RAYS)) * fov;
-    RayHit hit = raycast(ex, ey, rayAngle);
+    RayHit hit = raycast(ex, ey, rayAngle, VIEW_DIST);
 
     double correctedDistance = std::max(1.0, hit.dist * std::cos(rayAngle - player.angle));
     zbuffer[i] = correctedDistance;
@@ -103,7 +112,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     if (hit.door >= 0) {
         int doorH = static_cast<int>(wallHeight * 0.68);
         int dsy = horizon + wallHeight / 2 - doorH;
-        int shadeV = std::max(80, std::min(200, static_cast<int>(180 * (1 - correctedDistance / 3000.0)) + 40));
+        int shadeV = std::max(80, std::min(200, static_cast<int>(180 * (1 - correctedDistance / FOG_DIST)) + 40));
         uint32_t darkRgb = static_cast<uint32_t>(shadeRgb(pal::DoorDark, shadeV - 30));
         uint32_t mainRgb = static_cast<uint32_t>(shadeRgb(pal::DoorWood, shadeV));
 
@@ -135,7 +144,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     int sy = horizon - wallHeight / 2;
 
     // Much softer lighting.
-    int brightness = std::max(70, std::min(190, static_cast<int>(170 * (1 - correctedDistance / 3000.0)) + 35));
+    int brightness = std::max(70, std::min(190, static_cast<int>(170 * (1 - correctedDistance / FOG_DIST)) + 35));
 
     // Texture along the face the ray actually struck. (The Java build chose
     // by wall orientation, which smeared one texel across short end caps.)
@@ -152,13 +161,20 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     RGBA base = pattern == 0 || pattern == 5 ? pal::WallDark : pattern == 3 ? pal::WallLight : pal::Wall;
 
     // Soft fog with distance so far walls melt into the dark.
-    double fog = std::max(0.0, std::min(1.0, correctedDistance / 3000.0));
+    double fog = std::max(0.0, std::min(1.0, correctedDistance / FOG_DIST));
     int fogA = static_cast<int>(fog * 110);
 
     // Side shading + fog blended into one body colour.
     double lit = brightness / 255.0;
     if (xFace) {
         lit *= 230.0 / 255.0;
+    }
+    // Sky-lit outdoor faces read brighter, the warehouse a touch gloomier.
+    {
+        double ca = std::cos(rayAngle);
+        double sa = std::sin(rayAngle);
+        ZoneType z = zoneAt(hit.hx - ca * 8, hit.hy - sa * 8);
+        lit *= outdoor(z) ? 1.12 : z == ZoneType::Warehouse ? 0.92 : 1.0;
     }
     double keep = 1.0 - fogA / 255.0;
     int cr = clamp255(static_cast<int>(base.r * lit * keep + 10 * (1 - keep)));
@@ -184,7 +200,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     uint32_t shC = static_cast<uint32_t>(mixRgb(cr, cg, cb, 0, 0, 0, shA));
 
     // Panel seams every ~90 world units sell the scale.
-    bool seam = static_cast<int>(texturePosition / 90) % 2 == 0;
+    bool seam = plainConcreteSeams(wallMat[hit.idx]) && static_cast<int>(texturePosition / 90) % 2 == 0;
 
     int hlEnd = sy + hlH;
     int shStart = sy + wallHeight - shH;
@@ -194,16 +210,19 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     int m2 = std::max(m1, std::min(y1, shStart));
 
     const bool textured = !wallTexture.empty();
+    const bool plainConcrete = wallMat[hit.idx] == WallMat::Concrete;
     int texU = textured ? floorMod(static_cast<int>(texturePosition * 1.35), wallTexture.width) : 0;
 
     for (int y = y0; y < y1; y++) {
         uint32_t c;
-        if (!textured) {
+        if (!textured && plainConcrete) {
             c = y < m1 ? hlC : y < m2 ? bodyC : shC;
         } else {
             // y is within [sy, sy + wallHeight), so texV is already in range.
-            int texV = static_cast<int>(static_cast<long long>(y - sy) * wallTexture.height / wallHeight);
-            c = static_cast<uint32_t>(texturedWallRgb(texU, texV, lit, fog, y < m1, y >= m2));
+            int texV = textured ? static_cast<int>(static_cast<long long>(y - sy) * wallTexture.height / wallHeight) : 0;
+            double v01 = (y - sy) / static_cast<double>(wallHeight);
+            int albedo = materialRgb(hit.idx, xFace, texturePosition, v01, texU, texV);
+            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit, fog, y < m1, y >= m2));
         }
         int row = y * WIDTH;
         for (int x = xa; x < xb; x++) {
@@ -308,6 +327,30 @@ void Game::drawDoorHints(Canvas& g) const {
             g.fillRoundRect(screenX - hw / 2 - 10, hintY, hw + 20, 26, 13, 13);
             g.setColor(pal::White);
             g.drawString(hint, screenX - hw / 2, hintY + 19);
+        }
+    }
+}
+
+void Game::drawGrenades(Canvas& g) const {
+    for (const Grenade& gr : grenades) {
+        int sx;
+        double depth;
+        if (!worldToScreen(gr.x, gr.y, sx, depth) || occluded(sx, depth)) {
+            continue;
+        }
+        int y = projectHeight(std::max(1.0, depth), gr.h).y;
+        int r = std::max(3, std::min(16, static_cast<int>(1400.0 / std::max(40.0, depth))));
+        g.setColor(RGBA(0, 0, 0, 80));
+        g.fillOval(sx - r, projectHeight(std::max(1.0, depth), 0).y - r / 3, r * 2, std::max(2, r / 2));
+        g.setColor(RGBA(58, 66, 44));
+        g.fillOval(sx - r, y - r, r * 2, r * 2);
+        g.setColor(RGBA(110, 120, 90));
+        g.fillOval(sx - r / 2, y - r * 2 / 3, std::max(2, r * 2 / 3), std::max(2, r / 2));
+        // Fuse light blinks faster as it runs out.
+        double rate = gr.fuse < 0.8 ? 14 : 6;
+        if (std::sin(timeNow * rate) > 0) {
+            g.setColor(RGBA(255, 60, 40, 220));
+            g.fillOval(sx - 2, y - r - 3, 4, 4);
         }
     }
 }

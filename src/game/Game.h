@@ -5,6 +5,10 @@
 #include <string>
 #include <vector>
 
+#include "ai/NavGrid.h"
+#include "ai/SoundModel.h"
+#include "audio/Audio.h"
+#include "core/Balance.h"
 #include "core/Config.h"
 #include "core/MathUtil.h"
 #include "core/Random.h"
@@ -13,9 +17,33 @@
 #include "gfx/PixelImage.h"
 #include "world/Door.h"
 #include "world/Geometry.h"
+#include "world/MapLayout.h"
 
-class Audio;
 class Canvas;
+
+// Start-up options (command line / tests).
+struct GameOptions {
+    int layout = -1;       // -1 = random map layout each time
+    uint64_t seed = 0;     // 0 = random
+    bool enemies = true;
+};
+
+// Enemy voice lines (Kenney voiceover pack); each also has a radio version.
+enum class Voice : int {
+    TargetEngaged,
+    CallForBackup,
+    CoverMe,
+    GoGoGo,
+    Hold,
+    LookOut,
+    Reloading,
+    SuppressingFire,
+    WatchMyBack,
+    GetDown,
+    Medic,
+    TargetDown,
+    Count,
+};
 
 // Held-state input for one frame, filled by the platform layer.
 struct InputState {
@@ -53,7 +81,7 @@ struct Projection {
 // GameCombat -> GameScene -> GameActorRender -> GameGunRender -> GameHud).
 class Game {
 public:
-    Game(Audio& audio, const std::string& assetsDir);
+    Game(Audio& audio, const std::string& assetsDir, const GameOptions& options = {});
 
     // ---- per-frame driver ----
     void setInput(const InputState& in);
@@ -71,24 +99,44 @@ public:
     void toggleCamera();
     void kickDoor();
     void selectWeapon(int weapon);
+    void throwGrenade();
+    void toggleSuppressor();
+    void setYaw(double radians) { player.angle = radians; }
 
 private:
+    friend struct GameTest;
+
     // ---- GameInit.cpp ----
+    void loadLevel(int layout);
     void onMapBuilt();
-    void placePlayerAtSpawn();
+    void placePlayerAtSpawn(const Vec2& preferred);
+    void resetRound();
     double nowSec() const;
 
-    // ---- GameFx.cpp ----
-    void loadVisualAssets();
+    // ---- GameFx.cpp: audio ----
+    void loadSounds();
+    bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch) const;
+    void playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
+    void playLocal(SampleId id, double volume, double pitch = 1.0);
+    SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
     void secondarySound();
     void hitSound();
-    void enemyShotSound();
+    void enemyShotSound(const Enemy& enemy);
     void clickSound();
-    void kickSound();
+    void kickSound(double x, double y);
     void reloadSound();
+    void playerStepSound();
+    void enemyStepSound(const Enemy& enemy);
+    void enemyVoice(Enemy& enemy, Voice line, bool force = false);
+    void radioChatter(const Enemy& receiver, Voice line);
+    void explosionSound(double x, double y);
+
+    // ---- GameFx.cpp: visuals ----
+    void loadVisualAssets();
     void applyVignette(Canvas& g) const;
-    int texturedWallRgb(int texU, int texV, double lit, double fog, bool highlight, bool shadow) const;
+    int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow) const;
+    int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
     void renderGroundAndCeiling(int horizon, double ex, double ey);
 
     // ---- GameWorld.cpp ----
@@ -103,6 +151,10 @@ private:
     bool wallsIntersect(const IRect& r) const;
     RayHit raycast(double x, double y, double angle, double maxDist = 3000) const;
     bool los(double x1, double y1, double x2, double y2) const;
+    void occluders(double x1, double y1, double x2, double y2, int& wallsCrossed, int& doorsCrossed) const;
+    bool segmentWalkable(double x1, double y1, double x2, double y2, double margin) const;
+    void buildZoneGrid();
+    ZoneType zoneAt(double x, double y) const;
     bool lineHits(const Bullet& bullet, const Enemy& enemy) const;
     bool bulletHitsEnemyY(int bulletScreenY, double distance) const;
     bool hitsWall(const Bullet& bullet) const;
@@ -121,11 +173,48 @@ private:
     bool worldToScreen(double x, double y, int& screenX, double& distance) const;
     bool occluded(int screenX, double distance) const;
 
-    // ---- GameActors.cpp ----
-    void emitNoise(double decibels, double duration);
-    double noiseRadius(double decibels) const;
-    Vec2 chooseReachableWaypoint(const Enemy& enemy, double tx, double ty) const;
+    // ---- GameSound.cpp: sound events + hearing ----
+    void emitSound(double x, double y, double db, sound::Category cat, int source, double life = 0.5);
+    void playerNoise(double db, sound::Category cat, const char* label);
+    void processSoundEvents(double dt);
+    void deliverSound(const SoundEvent& ev);
+    double perceivedDb(const SoundEvent& ev, double lx, double ly);
+    double hearingThreshold(const Enemy& enemy) const;
+    void enemyHears(Enemy& enemy, const SoundEvent& ev, double marginDb);
+    void updateNoiseMeter(double dt);
+
+    // ---- GameNav.cpp: movement + spatial queries ----
+    void buildNav();
+    void setGoal(Enemy& enemy, Vec2 goal, int gait);
+    void clearGoal(Enemy& enemy);
+    bool arrived(const Enemy& enemy, double tolerance = 28) const;
+    void moveEnemy(Enemy& enemy, double dt);
+    bool randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out, int tries = 24);
+    bool coverSpot(const Enemy& enemy, Vec2 target, double minD, double maxD, Vec2& out);
+    bool flankPoint(const Enemy& enemy, Vec2 target, int side, Vec2& out);
+    bool ambushSpot(const Enemy& enemy, Vec2 threat, Vec2& out, Vec2& watch);
+    void buildSearch(Enemy& enemy, Vec2 center);
+    Enemy* enemyById(int id);
+
+    // ---- GameActors.cpp: perception + decisions ----
+    void spawnEnemyPatrols();
     void updateEnemies(double dt);
+    void perceive(Enemy& enemy, double dt);
+    void think(Enemy& enemy);
+    void thinkCalm(Enemy& enemy);
+    void thinkSuspicious(Enemy& enemy);
+    void thinkAlert(Enemy& enemy);
+    void thinkCombat(Enemy& enemy);
+    void setTactic(Enemy& enemy, Tactic t);
+    void updateFacing(Enemy& enemy, double dt);
+    void enemyWeapon(Enemy& enemy, double dt);
+    void fireEnemyShot(Enemy& enemy, Vec2 target, double spread);
+    void enemyAudio(Enemy& enemy, double dt);
+    void updateSquad(double dt);
+    void radioReport(Enemy& reporter);
+    void updateRadio(double dt);
+    void onEnemyStateRaised(Enemy& enemy, AwareState from);
+    void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY);
     void killEnemy(Enemy& enemy);
 
     // ---- GameCombat.cpp ----
@@ -140,6 +229,9 @@ private:
     void updateProjectiles(double dt);
     void updateEffects(double dt);
     void updateViewmodel(double dt);
+    void updatePlayerMovement(double dt);
+    void updateGrenades(double dt);
+    void explode(double x, double y);
     void createHitParticles(double x, double y);
     void createWallDebris(double x, double y, double height01);
     void createMuzzleSmoke(double x, double y);
@@ -150,11 +242,13 @@ private:
     void drawWallColumn(int ray, int horizon, double ex, double ey, double fov);
     void drawParticles(Canvas& g) const;
     void drawThirdPersonPlayer(Canvas& g) const;
+    void drawGrenades(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
 
     // ---- GameActorRender.cpp ----
     void drawEnemies(Canvas& g) const;
     void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy) const;
+    void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;
     void segLine(Canvas& g, int x0, int y0, int x1, int y1, double distance) const;
 
     // ---- GameGunRender.cpp ----
@@ -169,6 +263,7 @@ private:
     // ---- GameHud.cpp ----
     void drawHUD(Canvas& g);
     void drawStatusCard(Canvas& g);
+    void drawNoiseMeter(Canvas& g);
     void drawMinimap(Canvas& g) const;
     void drawBigMap(Canvas& g) const;
 
@@ -178,13 +273,23 @@ private:
 
     Audio& audio;
     std::string assetsDir;
+    GameOptions options;
     Rng rand;
     std::chrono::steady_clock::time_point startTime;
 
     Player player;
     std::vector<IRect> walls;
+    std::vector<WallMat> wallMat;
+    std::vector<uint8_t> wallTint;
     std::vector<Door> doors;
+    std::vector<Zone> zones;
+    ZoneType baseZone = ZoneType::Street;
+    std::vector<uint8_t> zoneGrid;  // ZoneType per GRID_CELL cell
+    std::vector<Vec2> chokepoints;
+    Vec2 levelSpawn;
     std::vector<Enemy> enemies;
+    std::vector<Grenade> grenades;
+    int nextEnemyId = 1;
     std::vector<Ping> pings;
     std::vector<Bullet> bullets;
     std::vector<Bullet> enemyBullets;
@@ -204,6 +309,7 @@ private:
     bool triggerEdge = false;
 
     double lastShot = -10;
+    double firedT = -10;  // game time of the player's last shot
     double muzzle = 0;
     double recoil = 0;
     double recoilPitch = 0;
@@ -255,6 +361,41 @@ private:
     std::vector<int> gridStart;  // gridW * gridH + 1 offsets into gridItems
     std::vector<int> gridItems;
     std::vector<int> wallX0, wallY0, wallX1, wallY1;
+
+    // ---- AI: navigation, sound events, squad radio ----
+    NavGrid nav;
+    int pathBudget = 0;
+    std::vector<SoundEvent> soundEvents;
+    std::vector<float> soundField;
+    double squadT = 0;
+    struct RadioMsg {
+        int to;
+        double delay;
+        Vec2 pos;
+        Voice line;
+    };
+    std::vector<RadioMsg> radioQueue;
+
+    // ---- noise meter (HUD) ----
+    double meterDb = bal::NOISE_IDLE;     // displayed (smoothed)
+    double meterPeak = bal::NOISE_IDLE;   // decaying target
+    std::string meterLabel = "STILL";
+    double meterLabelT = 0;
+    double meterPulse = 0;
+    double heardT = 0;      // an enemy registered the player's noise
+    double alertedT = 0;    // ... and it made them alert
+
+    // ---- audio ----
+    struct Sfx {
+        SampleId rifle = -1, pistol = -1, suppressed = -1, rifleFar = -1, explosion = -1;
+        SampleId doorOpen = -1, doorKick = -1, magClick = -1;
+        std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
+        SampleId voice[static_cast<int>(Voice::Count)];
+        SampleId radio[static_cast<int>(Voice::Count)];
+    } sfx;
+    double stepWindowT = 0;
+    int stepsInWindow = 0;
+    double voiceGlobalCd = 0;
 
     // Door footprints refreshed whenever doors move, so raycasts (which run
     // on worker threads) read immutable data.
