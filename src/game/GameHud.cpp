@@ -33,6 +33,8 @@ std::string mmss(double seconds) {
     return buf;
 }
 
+void centered(Canvas& g, const std::string& s, int cx, int y) { g.drawString(s, cx - g.stringWidth(s) / 2, y); }
+
 RGBA noiseColor(double db) {
     if (db < 40) {
         return RGBA(40, 220, 110);
@@ -104,6 +106,22 @@ void Game::drawHUD(Canvas& g) {
         const double ys[3] = {compassY + 2.0, compassY + 2.0, compassY + 9.0};
         g.setColor(pal::Yellow);
         g.fillPolygon(xs, ys, 3);
+    }
+
+    // Time of day and weather, with what they do to the enemy.
+    {
+        const std::string label = std::string(env::timeName(envResolved.time)) + "  /  " + env::weatherName(envResolved.weather);
+        const int sight = static_cast<int>(std::round(envLook.sight * 100));
+        const int hear = static_cast<int>(std::round(env::hearingRadiusFactor(envLook.hearingDb) * 100));
+        const std::string effect = "ENEMY SIGHT " + std::to_string(sight) + "%   HEARING " + std::to_string(hear) + "%";
+        g.setFont(12, true);
+        const int w = std::max(g.stringWidth(label), g.stringWidth(effect)) + 28;
+        panel(g, WIDTH / 2 - w / 2, compassY + 40, w, 38, 10);
+        g.setColor(RGBA(255, 214, 90));
+        centered(g, label, WIDTH / 2, compassY + 56);
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, 170));
+        centered(g, effect, WIDTH / 2, compassY + 72);
     }
 
     // ---------- crosshair (clean dot + ticks)

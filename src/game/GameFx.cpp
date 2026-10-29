@@ -47,6 +47,8 @@ void Game::loadSounds() {
     sfx.shotgunPump = audio.loadSample("sounds/shotgun_pump", 2);
     sfx.shotgunReload = audio.loadSample("sounds/shotgun_reload", 2);
     sfx.flashbang = audio.loadSample("sounds/flashbang", 3);
+    sfx.thunderFar = audio.loadSample("sounds/thunder_far", 2);
+    sfx.thunderClose = audio.loadSample("sounds/thunder_close", 2);
     sfx.tinnitus = audio.loadSample("sounds/tinnitus", 1);
     sfx.whoosh = audio.loadSample("sounds/throw_whoosh", 3);
     sfx.steps = many("step_", 6, 3);
@@ -300,12 +302,23 @@ void Game::loadVisualAssets() {
 
 // Lights a wall albedo: distance light, fog toward blue-black, the bright
 // top edge and the contact shadow at the base.
-int Game::texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow) const {
+int Game::texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow, double tr, double tg,
+                          double tb) const {
+    const RGBA fc = envLook.fog;
+    if (albedo & 0x1000000) {
+        // Self-lit surface (lit windows, lamp heads): ignores the light level, fades only in thick fog.
+        uint32_t c = static_cast<uint32_t>(albedo) & 0xFFFFFFu;
+        double keep = 1.0 - fog * 0.35;
+        int r = static_cast<int>(((c >> 16) & 255) * keep + fc.r * (1 - keep));
+        int g = static_cast<int>(((c >> 8) & 255) * keep + fc.g * (1 - keep));
+        int b = static_cast<int>((c & 255) * keep + fc.b * (1 - keep));
+        return (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b);
+    }
     uint32_t src = static_cast<uint32_t>(albedo);
-    double keep = 1.0 - fog * 0.58;
-    int r = static_cast<int>(((src >> 16) & 255) * lit * keep + 12 * (1 - keep));
-    int g = static_cast<int>(((src >> 8) & 255) * lit * keep + 17 * (1 - keep));
-    int b = static_cast<int>((src & 255) * lit * keep + 22 * (1 - keep));
+    double keep = 1.0 - fog * (0.58 + (1.0 - envLook.fogScale) * 0.3);
+    int r = static_cast<int>(((src >> 16) & 255) * lit * tr * keep + fc.r * (1 - keep));
+    int g = static_cast<int>(((src >> 8) & 255) * lit * tg * keep + fc.g * (1 - keep));
+    int b = static_cast<int>((src & 255) * lit * tb * keep + fc.b * (1 - keep));
     if (highlight) {
         r += 18;
         g += 17;
@@ -338,6 +351,11 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
             }
             if (frame) {
                 return 0xb4b0a6;
+            }
+            // At dusk and night a share of the windows are lit from inside.
+            if (envLook.lampsOn && (materialNoise(static_cast<int>(std::floor((std::fabs(along) + 60) / 260.0)), wallIdx) >> 29) < 3) {
+                int glow = static_cast<int>(40 * (0.5 - std::fabs((v01 - 0.235) / 0.27 - 0.5)));
+                return 0x1000000 | ((232 + glow) << 16) | ((178 + glow) << 8) | 98;
             }
             double t = (v01 - 0.235) / 0.27;
             int r = static_cast<int>(70 - 44 * t);
@@ -404,6 +422,15 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
                 uint32_t h = materialNoise(col, row);
                 int v = static_cast<int>(h >> 27) - 16;
                 r = 132 + v; g = 64 + v / 2; b = 50 + v / 3;
+            }
+            // Stone coping along the top and rain-stained streaks running down.
+            if (v01 < 0.045) {
+                r = 168; g = 164; b = 154;
+            } else if ((materialNoise(static_cast<int>(std::floor(along / 9.0)), 7) >> 28) < 3) {
+                double k = 1.0 - 0.22 * std::min(1.0, v01 * 1.4);
+                r = static_cast<int>(r * k);
+                g = static_cast<int>(g * k);
+                b = static_cast<int>(b * k);
             }
             break;
         }
@@ -501,6 +528,53 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
             }
             break;
         }
+        case WallMat::Lamp: {
+            r = 70; g = 72; b = 78;
+            if (v01 < 0.11) {
+                if (envLook.lampsOn) {
+                    return 0x1000000 | (255 << 16) | (226 << 8) | 150;   // glowing head
+                }
+                r = 214; g = 214; b = 204;
+            } else if (std::fabs(v01 - 0.5) < 0.012 || v01 > 0.93) {
+                r = 44; g = 46; b = 50;
+            }
+            break;
+        }
+        case WallMat::Barrel: {
+            static const int kDrum[5][3] = {{150, 44, 38}, {40, 72, 134}, {58, 110, 70}, {170, 128, 40}, {96, 98, 100}};
+            const int* t = kDrum[wallTint[wallIdx] % 5];
+            double round = 0.62 + 0.38 * std::sin(kPi * std::max(0.0, std::min(1.0, rel / std::max(1.0, len))));
+            double k = round;
+            if (std::fabs(v01 - 0.16) < 0.03 || std::fabs(v01 - 0.5) < 0.03 || std::fabs(v01 - 0.84) < 0.03) {
+                k *= 0.62;   // rolling hoops
+            }
+            r = static_cast<int>(t[0] * k);
+            g = static_cast<int>(t[1] * k);
+            b = static_cast<int>(t[2] * k);
+            return (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b);
+        }
+        case WallMat::Dumpster: {
+            const bool blue = wallTint[wallIdx] & 1;
+            r = blue ? 40 : 44; g = blue ? 66 : 86; b = blue ? 104 : 58;
+            if (v01 < 0.16) {
+                r = 26; g = 30; b = 28;                       // black lid
+            } else if (std::fmod(std::fabs(along), 24.0) < 3) {
+                r = r * 7 / 10; g = g * 7 / 10; b = b * 7 / 10;  // ribs
+            }
+            if (v01 > 0.82) {
+                r = r * 8 / 10; g = g * 8 / 10; b = b * 8 / 10;  // grimy base
+            }
+            break;
+        }
+        case WallMat::Hedge: {
+            uint32_t h = materialNoise(static_cast<int>(along * 0.25), static_cast<int>(v01 * 24));
+            int leaf = static_cast<int>(h >> 27) - 12;
+            r = 38 + leaf / 2; g = 88 + leaf; b = 40 + leaf / 3;
+            if (v01 < 0.12) {
+                r = 30; g = 66; b = 32;   // shaded foot
+            }
+            break;
+        }
         case WallMat::Barrier: {
             r = 164; g = 160; b = 150;
             if (v01 > 0.12 && v01 < 0.22) {
@@ -548,6 +622,14 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
             break;
         }
         case WallMat::Sandbag: r = 150; g = 132; b = 96; break;
+        case WallMat::Lamp: r = 80; g = 82; b = 88; break;
+        case WallMat::Barrel: r = 84; g = 88; b = 94; break;
+        case WallMat::Dumpster: r = 34; g = 38; b = 36; break;
+        case WallMat::Hedge: {
+            int leaf = static_cast<int>((materialNoise(wx >> 2, wy >> 2) >> 27) & 31);
+            r = 40 + leaf / 2; g = 92 + leaf; b = 42 + leaf / 3;
+            break;
+        }
         case WallMat::Desk: r = 132; g = 102; b = 70; break;
         case WallMat::Planter: {
             int leaf = static_cast<int>((materialNoise(wx >> 2, wy >> 2) >> 27) & 31);
@@ -586,19 +668,33 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const int zgW = gridW;
     const int zgH = gridH;
 
+    // Time of day and weather: lighting, sky, fog and wet surfaces.
+    const env::Look& E = envLook;
+    const double amb = ambientNow();
+    const int ambOutR = static_cast<int>(256 * amb * E.tintR);
+    const int ambOutG = static_cast<int>(256 * amb * E.tintG);
+    const int ambOutB = static_cast<int>(256 * amb * E.tintB);
+    const int ambIn = static_cast<int>(256 * lightAt(ZoneType::Interior));
+    const int fogR = E.fog.r, fogG = E.fog.g, fogB = E.fog.b;
+    const double fogK = 0.038 / E.fogScale;
+    const double fogMax = E.fogScale < 0.4 ? 235.0 : 190.0;
+    const bool wet = E.wet;
+    const bool stars = E.stars;
+    const int flashAdd = static_cast<int>(flashLevel * 70);
+
     parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
         for (int y = yBegin; y < yEnd; y++) {
             int dy = y - horizon;
             bool floor = dy >= 0;
             double distance = projection / std::max(1.0, static_cast<double>(std::abs(dy)));
             distance = std::min(9000.0, distance);
-            int fog = static_cast<int>(std::min(170.0, distance * 0.038));
+            int fog = static_cast<int>(std::min(fogMax, distance * fogK));
             // Sky colour for this row (only used over outdoor zones).
             double skyT = std::max(0.0, std::min(1.0, (horizon - y) / (HEIGHT * 0.6)));
             skyT = std::sqrt(skyT);
-            int skyR = static_cast<int>(112 + (30 - 112) * skyT);
-            int skyG = static_cast<int>(124 + (44 - 124) * skyT);
-            int skyB = static_cast<int>(140 + (72 - 140) * skyT);
+            int skyR = static_cast<int>(E.skyHorizon.r + (E.skyTop.r - E.skyHorizon.r) * skyT) + flashAdd;
+            int skyG = static_cast<int>(E.skyHorizon.g + (E.skyTop.g - E.skyHorizon.g) * skyT) + flashAdd;
+            int skyB = static_cast<int>(E.skyHorizon.b + (E.skyTop.b - E.skyHorizon.b) * skyT) + flashAdd;
             int row = y * WIDTH;
             for (int x = 0; x < WIDTH; x++) {
                 int wx = static_cast<int>(ex + viewDirX[x] * distance);
@@ -609,6 +705,16 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                 const bool open = outdoor(zone);
 
                 if (!floor && open) {
+                    if (stars) {
+                        // Stars are pinned to the sky: hashed by bearing and height above the horizon.
+                        int ia = static_cast<int>(std::floor((left + (x + 0.5) * step) * 1400.0));
+                        uint32_t h = materialNoise(ia, horizon - y);
+                        if ((h >> 21) == 0) {
+                            int sb = 110 + static_cast<int>((h >> 8) & 127);
+                            px[row + x] = static_cast<uint32_t>((sb << 16) | (sb << 8) | std::min(255, sb + 20));
+                            continue;
+                        }
+                    }
                     int dither = ((x * 7 + y * 13) & 3) - 1;
                     px[row + x] = static_cast<uint32_t>((clamp255(skyR + dither) << 16)
                             | (clamp255(skyG + dither) << 8) | clamp255(skyB + dither));
@@ -751,10 +857,36 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                         b += 42;
                     }
                 }
-                // Fog heads toward a desaturated midnight blue.
-                r = (r * (255 - fog) + 13 * fog) >> 8;
-                g = (g * (255 - fog) + 17 * fog) >> 8;
-                b = (b * (255 - fog) + 22 * fog) >> 8;
+                // Wet ground: darker, with puddles that mirror the sky.
+                if (wet && floor && open) {
+                    uint32_t pn = materialNoise(wx >> 6, wy >> 6);
+                    int pcx = std::max(0, std::min(pgW - 1, wx / PAINT_CELL));
+                    int pcy = std::max(0, std::min(pgH - 1, wy / PAINT_CELL));
+                    bool puddle = (pn >> 28) < 2 || (!paint.empty() && paintGrid[pcy * pgW + pcx] == kPaintStain);
+                    r = r * 80 / 100;
+                    g = g * 80 / 100;
+                    b = b * 82 / 100;
+                    if (puddle) {
+                        double mirror = 0.5 + 0.3 * std::min(1.0, distance / 2500.0);
+                        r = static_cast<int>(r * (1 - mirror) + E.skyHorizon.r * 0.8 * mirror);
+                        g = static_cast<int>(g * (1 - mirror) + E.skyHorizon.g * 0.8 * mirror);
+                        b = static_cast<int>(b * (1 - mirror) + E.skyHorizon.b * 0.8 * mirror);
+                    }
+                }
+                // Light level: open air follows the sky, buildings keep their own lights on.
+                if (open) {
+                    r = r * ambOutR >> 8;
+                    g = g * ambOutG >> 8;
+                    b = b * ambOutB >> 8;
+                } else {
+                    r = r * ambIn >> 8;
+                    g = g * ambIn >> 8;
+                    b = b * ambIn >> 8;
+                }
+                // Fog heads toward the haze colour of the time and weather.
+                r = (r * (255 - fog) + fogR * fog) >> 8;
+                g = (g * (255 - fog) + fogG * fog) >> 8;
+                b = (b * (255 - fog) + fogB * fog) >> 8;
                 px[row + x] = static_cast<uint32_t>((clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b));
             }
         }

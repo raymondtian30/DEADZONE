@@ -44,6 +44,8 @@ public:
     void play(SampleId id, float volume, float pan = 0.0f, float pitch = 1.0f, bool muffled = false);
     // Overall level 0..1 (the deafness after a flashbang). No-op without a device.
     void setMasterVolume(float v);
+    // Looping rain bed (synthesised). volume 0..1; off stops it.
+    void setRain(bool on, float volume);
     int loadedSamples() const;
     int missingSamples() const;
 

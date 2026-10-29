@@ -9,7 +9,10 @@
 #include "world/Geometry.h"
 
 // Surface look of a wall block (raycaster material).
-enum class WallMat : uint8_t { Concrete, Brick, Plaster, Rack, Container, Crate, Car, Sandbag, Desk, Planter, Barrier };
+enum class WallMat : uint8_t {
+    Concrete, Brick, Plaster, Rack, Container, Crate, Car, Sandbag, Desk, Planter, Barrier,
+    Lamp, Barrel, Dumpster, Hedge
+};
 
 // wallTint bit: exterior wall with a row of windows.
 inline constexpr uint8_t kTintWindows = 0x10;

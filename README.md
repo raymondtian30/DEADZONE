@@ -22,7 +22,7 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 
 The game opens on a start menu with three tabs (Tab or 1 / 2 / 3):
 
-- **Map:** pick one of four layouts, or Random.
+- **Map:** pick one of four layouts, a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
 - **Loadout:** choose a primary, a secondary and two utilities. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 
@@ -91,6 +91,23 @@ Missions pay money: **$30** per kill, **+$10** for a headshot (which also does d
 - **Uniforms** (free): woodland, desert, urban, arctic, midnight, ranger. Your sleeves and your third-person model match.
 - **Helmets** (bought): boonie hat, wool beanie, FAST, ballistic and heavy visor. The last three also absorb 6%, 12% and 18% of incoming damage.
 - **Night vision** (bought): green or white phosphor. Press **B** in a mission. The goggles show on your helmet in third person.
+
+## Time of day and weather
+
+The sky, lighting and fog change with the setting (all numbers in [src/core/Environment.h](src/core/Environment.h)), and so does what enemies can do.
+
+| | Enemy sight | Detection speed | Hearing range | Also |
+|---|---|---|---|---|
+| Day | 100% | 100% | 100% | |
+| Dusk | 80% | 85% | 100% | warm light, lit windows and lamps |
+| Night | 50% | 60% | 100% | stars, lit windows, glowing street lamps |
+| Rain | x0.92 | | 81% | wet ground with puddles, rain sound |
+| Storm | x0.78 | | 65% | lightning, thunder |
+| Fog | x0.55 | x0.8 | ~98% | thick distance fog |
+
+Effects stack, so a stormy night is the easiest time to move unseen (and the hardest to see anything yourself; night-vision goggles help). Thunder rolling after a lightning flash hides your noise for about three and a half seconds. Gunfire is still heard. A lightning flash briefly lights everything, so enemies see further for that instant. The HUD shows the current sight and hearing percentages under the compass.
+
+Maps carry more detail: street lamps that glow at night, windows that light up, oil drums, dumpsters, hedges, brick coping with rain streaks, and puddles on wet ground.
 
 ## Stealth and sound
 
@@ -161,7 +178,7 @@ Audio is positional: stereo pan from the bearing, distance falloff, softer from 
 
 You hear enemy footsteps (walking, running, sneaking), gunfire (near and distant samples), reloads, pain and death cries, shouted callouts, radio chatter from squad mates' radios, and doors. Cooldowns and limits stop it becoming a wall of sound.
 
-Sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
+The rain is a synthesised noise loop and thunder is reshaped from an explosion recording. Sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
 
 ## How it renders
 
@@ -203,4 +220,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 6.2.0
+version 6.3.0

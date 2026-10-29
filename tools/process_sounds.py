@@ -263,3 +263,11 @@ if len(sys.argv) > 5:
         state += (random.uniform(-1, 1) - state) * (0.04 + 0.5 * t)
         whoosh.append(env * state)
     save("throw_whoosh", fade(normalize(whoosh, 0.5), 5, 80))
+
+
+    # Thunder from the explosion recording: slowed, filtered, with long echoes.
+    boom0 = decode(p("explosion.wav"))
+    far = lowpass(resample(boom0, 0.42), 650)
+    save("thunder_far", fade(normalize(echo(far, [(0.45, 0.55), (1.05, 0.38), (1.8, 0.25), (2.7, 0.14)]), 0.9), 40, 1400))
+    near = mix(lowpass(resample(boom0, 0.7), 2600), boom0, 0.35)
+    save("thunder_close", fade(normalize(echo(near, [(0.3, 0.45), (0.8, 0.3), (1.5, 0.18)]), 0.95), 2, 900))

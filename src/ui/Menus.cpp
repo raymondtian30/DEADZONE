@@ -300,9 +300,30 @@ std::vector<int> group(bool primary) {
 }
 } // namespace
 
+// Time-of-day and weather pills under the map cards.
+namespace {
+constexpr double kPillY = 474, kPillH = 30, kPillW = 78, kPillGap = 8;
+constexpr double kTimeX = 112, kWeatherX = 572;
+}
+
 MenuAction MainMenu::updateMapTab(double mx, double my) {
     const int n = static_cast<int>(cards_.size());
     hover_ = cardAt(mx, my);
+    hoverPill_ = -1;
+    for (int i = 0; i <= env::TIME_COUNT; i++) {
+        if (inside(mx, my, kTimeX + i * (kPillW + kPillGap), kPillY, kPillW, kPillH)) {
+            hoverPill_ = i;
+        }
+    }
+    for (int i = 0; i <= env::WEATHER_COUNT; i++) {
+        if (inside(mx, my, kWeatherX + i * (kPillW + kPillGap), kPillY, kPillW, kPillH)) {
+            hoverPill_ = 10 + i;
+        }
+    }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverPill_ >= 0) {
+        (hoverPill_ < 10 ? timeSel_ : weatherSel_) = hoverPill_ < 10 ? hoverPill_ : hoverPill_ - 10;
+        return MenuAction::SelectionChanged;   // rebuild the backdrop with the new sky
+    }
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
         selected_ = (selected_ + n - 1) % n;
         return MenuAction::SelectionChanged;
@@ -564,10 +585,31 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
         drawCard(g, i, cardX(i, static_cast<int>(cards_.size())), kCardY + 8, time);
     }
 
+    // Time of day and weather.
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("TIME", 60, kPillY + 20);
+    g.drawString("WEATHER", 490, kPillY + 20);
+    auto pill = [&](double x, const std::string& label, bool sel, bool hot) {
+        g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hot ? 56 : 26));
+        g.fillRoundRect(x, kPillY, kPillW, kPillH, 15, 15);
+        g.setFont(12, true);
+        g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
+        centered(g, label, x + kPillW / 2.0, kPillY + 20);
+    };
+    for (int i = 0; i <= env::TIME_COUNT; i++) {
+        pill(kTimeX + i * (kPillW + kPillGap), i == env::TIME_COUNT ? "RANDOM" : env::timeName(i), timeSel_ == i,
+             hoverPill_ == i);
+    }
+    for (int i = 0; i <= env::WEATHER_COUNT; i++) {
+        pill(kWeatherX + i * (kPillW + kPillGap), i == env::WEATHER_COUNT ? "RANDOM" : env::weatherName(i),
+             weatherSel_ == i, hoverPill_ == 10 + i);
+    }
+
     const double bx = 60;
-    const double by = 478;
+    const double by = 520;
     const double bw = WIDTH - 120;
-    panel(g, bx, by, bw, 220, 14);
+    panel(g, bx, by, bw, 180, 14);
     g.setFont(14, true);
     g.setColor(kGold);
     g.drawString("BRIEFING", bx + 20, by + 28);
@@ -577,7 +619,7 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
         "Every step, reload and shot makes noise (watch the dB meter).",
         "Walls and doors muffle it; enemies investigate what they hear.",
         "Seen = engaged: they radio squad mates, flank and set ambushes.",
-        "Crouch behind waist-high cover. Pick locks instead of kicking.",
+        "Night and fog shorten enemy sight; rain and thunder hide your noise.",
         "Kills pay $30, +$10 for a headshot, +$5 if they never saw you.",
     };
     for (int k = 0; k < 5; k++) {

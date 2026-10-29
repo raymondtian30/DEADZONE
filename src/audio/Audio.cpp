@@ -31,6 +31,15 @@ struct Audio::Impl {
         Pool wet;
     };
 
+    // Rain bed: one seamless noise buffer played by two overlapping voices.
+    Sound rain[2]{};
+    bool rainBuilt = false;
+    bool rainOn = false;
+    float rainVol = 0.2f;
+    double rainLen = 3.0;
+    double rainNext = 0;
+    int rainFlip = 0;
+
     bool ready = false;
     std::string assetsDir;
     std::vector<Bank> banks;
@@ -101,6 +110,12 @@ void Audio::shutdown() {
         UnloadSound(s);
     }
     impl_->tones.clear();
+    if (impl_->rainBuilt) {
+        StopSound(impl_->rain[0]);
+        UnloadSoundAlias(impl_->rain[1]);
+        UnloadSound(impl_->rain[0]);
+        impl_->rainBuilt = false;
+    }
     for (Impl::Bank& bank : impl_->banks) {
         for (Impl::Pool* pool : {&bank.dry, &bank.wet}) {
             for (size_t i = pool->voices.size(); i-- > 0;) {
@@ -130,8 +145,16 @@ void Audio::shutdown() {
 }
 
 void Audio::update() {
-    if (impl_->ready) {
-        impl_->reapTones();
+    if (!impl_->ready) {
+        return;
+    }
+    impl_->reapTones();
+    if (impl_->rainOn && impl_->rainBuilt && GetTime() >= impl_->rainNext) {
+        Sound& s = impl_->rain[impl_->rainFlip];
+        SetSoundVolume(s, impl_->rainVol);
+        PlaySound(s);
+        impl_->rainFlip ^= 1;
+        impl_->rainNext = GetTime() + impl_->rainLen - 0.14;  // overlap the faded ends
     }
 }
 
@@ -305,4 +328,56 @@ void Audio::setMasterVolume(float v) {
     if (impl_->ready) {
         SetMasterVolume(std::max(0.0f, std::min(1.0f, v)));
     }
+}
+
+// Rain: band-passed noise with sparse droplet ticks, faded at both ends so
+// two overlapping plays of the buffer join without a click.
+void Audio::setRain(bool on, float volume) {
+    if (!impl_->ready) {
+        return;
+    }
+    impl_->rainVol = std::max(0.0f, std::min(1.0f, volume));
+    if (!on) {
+        if (impl_->rainOn && impl_->rainBuilt) {
+            StopSound(impl_->rain[0]);
+            StopSound(impl_->rain[1]);
+        }
+        impl_->rainOn = false;
+        return;
+    }
+    if (!impl_->rainBuilt) {
+        const int rate = 22050;
+        const int n = static_cast<int>(impl_->rainLen * rate);
+        std::vector<int16_t> data(static_cast<size_t>(n));
+        Rng rng(4242);
+        double lp1 = 0, lp2 = 0;
+        const int fade = static_cast<int>(0.14 * rate);
+        for (int i = 0; i < n; i++) {
+            double w = rng.nextDouble() * 2.0 - 1.0;
+            lp1 += (w - lp1) * 0.42;      // roll off the highest hiss
+            lp2 += (w - lp2) * 0.03;      // and the rumble below
+            double v = (lp1 - lp2) * 0.9;
+            if (rng.nextDouble() < 0.0016) {
+                v += (rng.nextDouble() * 2.0 - 1.0) * 1.2;   // a droplet
+            }
+            double env = 1.0;
+            if (i < fade) {
+                env = static_cast<double>(i) / fade;
+            } else if (i > n - fade) {
+                env = static_cast<double>(n - i) / fade;
+            }
+            data[static_cast<size_t>(i)] = static_cast<int16_t>(std::max(-1.0, std::min(1.0, v * env * 0.6)) * 32767);
+        }
+        Wave w{};
+        w.frameCount = static_cast<unsigned int>(n);
+        w.sampleRate = rate;
+        w.sampleSize = 16;
+        w.channels = 1;
+        w.data = data.data();
+        impl_->rain[0] = LoadSoundFromWave(w);   // copies the samples
+        impl_->rain[1] = LoadSoundAlias(impl_->rain[0]);
+        impl_->rainBuilt = IsSoundValid(impl_->rain[0]);
+    }
+    impl_->rainOn = impl_->rainBuilt;
+    impl_->rainNext = 0;
 }

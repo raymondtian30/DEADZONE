@@ -81,6 +81,8 @@ double Game::hearingThreshold(const Enemy& enemy) const {
         t -= bal::ALERT_HEARING_BONUS_DB;
     }
     t -= enemy.aw.edge * bal::EDGE_HEARING_BONUS_DB;
+    // Rain hisses over small sounds, and thunder drowns out nearly everything.
+    t += envLook.hearingDb + (thunderMaskT > 0 ? bal::THUNDER_MASK_DB : 0.0);
     return t;
 }
 

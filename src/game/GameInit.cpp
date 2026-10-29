@@ -18,6 +18,7 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewDirY.assign(WIDTH, 0);
 
     profile_.load(options.profilePath);
+    envChoice = options.env;
     loadVisualAssets();
     loadSounds();
     loadLevel(options.layout);
@@ -40,6 +41,7 @@ void Game::loadLevel(int layout) {
     baseZone = level.baseZone;
     chokepoints = std::move(level.chokepoints);
     levelSpawn = level.spawn;
+    applyEnvironment();
     onMapBuilt();
     resetRound();
 }
@@ -320,4 +322,59 @@ void Game::toggleNvg() {
     nvgOn = !nvgOn;
     shootMsg(nvgOn ? "NIGHT VISION ON" : "NIGHT VISION OFF");
     audio.playTone(nvgOn ? 5200 : 3200, 160, 0.10);
+}
+
+// ============================================================
+// TIME OF DAY / WEATHER
+// ============================================================
+
+// Settles this map's time and weather (resolving "random"), then resets
+// the weather effects and the rain loop.
+void Game::applyEnvironment() {
+    envResolved = envChoice;
+    if (envResolved.time < 0) {
+        envResolved.time = rand.nextInt(env::TIME_COUNT);
+    }
+    if (envResolved.weather < 0) {
+        double r = rand.nextDouble();
+        envResolved.weather = r < 0.4 ? env::CLEAR : r < 0.65 ? env::RAIN : r < 0.8 ? env::STORM : env::FOG;
+    }
+    envLook = env::look(envResolved);
+    flashLevel = 0;
+    reflashT = 0;
+    thunderMaskT = 0;
+    thunders.clear();
+    nextBolt = 4 + 6 * 0.5;
+    audio.setRain(envLook.rain, static_cast<float>(0.16 + 0.2 * envLook.rainDensity));
+}
+
+// Lightning, the thunder that follows it, and its masking of noise.
+void Game::updateEnvironment(double dt) {
+    flashLevel = std::max(0.0, flashLevel - dt * 3.0);
+    if (reflashT > 0) {
+        reflashT -= dt;
+        if (reflashT <= 0) {
+            flashLevel = std::max(flashLevel, 0.8);
+        }
+    }
+    thunderMaskT = std::max(0.0, thunderMaskT - dt);
+    if (envLook.lightning) {
+        nextBolt -= dt;
+        if (nextBolt <= 0) {
+            flashLevel = 1.0;
+            reflashT = 0.14;
+            double delay = 0.25 + rand.nextDouble() * 2.6;   // the farther, the longer the wait
+            thunders.push_back({delay, delay < 0.9});
+            nextBolt = bal::LIGHTNING_MIN_GAP + rand.nextDouble() * (bal::LIGHTNING_MAX_GAP - bal::LIGHTNING_MIN_GAP);
+        }
+    }
+    for (Thunder& t : thunders) {
+        t.delay -= dt;
+        if (t.delay <= 0) {
+            playLocal(t.close ? sfx.thunderClose : sfx.thunderFar, t.close ? 1.0 : 0.85);
+            thunderMaskT = bal::THUNDER_MASK_TIME;
+        }
+    }
+    thunders.erase(std::remove_if(thunders.begin(), thunders.end(), [](const Thunder& t) { return t.delay <= 0; }),
+                   thunders.end());
 }

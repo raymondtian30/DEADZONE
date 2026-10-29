@@ -166,6 +166,16 @@ struct GameTest {
         return game.perceivedDb(ev, lx, ly);
     }
 
+    void setEnv(int time, int weather) {
+        game.envChoice = {time, weather};
+        game.applyEnvironment();
+    }
+    void thunderMask(double seconds) { game.thunderMaskT = seconds; }
+    double flashLevel() { return game.flashLevel; }
+    double thunderMaskNow() { return game.thunderMaskT; }
+    const env::Setting& envResolved() { return game.envResolved; }
+    const env::Look& envLook() { return game.envLook; }
+    void noise(double db) { game.playerNoise(db, sound::Category::Footstep, "TEST"); }
     bool suppressed() { return game.suppressedNow(); }
     Profile& profile() { return game.profile(); }
     void applyKit(const loadout::Loadout& k) {
@@ -1041,6 +1051,143 @@ TEST(night_vision_needs_goggles) {
     CHECK(t.nvgIsOn());
     t.nvgToggle();
     CHECK(!t.nvgIsOn());
+}
+
+// ============================================================
+// TIME OF DAY / WEATHER
+// ============================================================
+
+TEST(environment_looks_are_ordered) {
+    using namespace env;
+    Look day = look({DAY, CLEAR});
+    Look dusk = look({DUSK, CLEAR});
+    Look night = look({NIGHT, CLEAR});
+    CHECK(day.sight > dusk.sight && dusk.sight > night.sight);
+    CHECK(day.ambient > dusk.ambient && dusk.ambient > night.ambient);
+    CHECK(night.stars && !day.stars && night.lampsOn && !day.lampsOn);
+    Look rain = look({DAY, RAIN});
+    Look storm = look({DAY, STORM});
+    Look fog = look({DAY, FOG});
+    CHECK(day.hearingDb == 0 && rain.hearingDb > 0 && storm.hearingDb > rain.hearingDb);
+    CHECK(rain.rain && storm.rain && storm.lightning && !rain.lightning && !fog.rain);
+    CHECK(fog.sight < 0.7 && fog.fogScale < rain.fogScale);
+    // Rain shortens the distance enemies can hear you from, a storm much more.
+    double r1 = hearingRadiusFactor(rain.hearingDb);
+    double r2 = hearingRadiusFactor(storm.hearingDb);
+    std::printf("    hearing radius kept: rain %.0f%%, storm %.0f%%\n", r1 * 100, r2 * 100);
+    CHECK(r1 < 0.9 && r2 < r1 && r2 > 0.4);
+    CHECK(look({NIGHT, STORM}).sight < night.sight);   // the effects stack
+}
+
+TEST(random_environment_resolves_every_combination) {
+    GameTest t;
+    t.setMap({});
+    bool times[env::TIME_COUNT] = {};
+    bool weathers[env::WEATHER_COUNT] = {};
+    for (int i = 0; i < 200; i++) {
+        t.setEnv(-1, -1);
+        const env::Setting& e = t.envResolved();
+        CHECK(e.time >= 0 && e.time < env::TIME_COUNT && e.weather >= 0 && e.weather < env::WEATHER_COUNT);
+        times[e.time] = true;
+        weathers[e.weather] = true;
+    }
+    for (bool b : times) CHECK(b);
+    for (bool b : weathers) CHECK(b);
+    t.setEnv(env::NIGHT, env::RAIN);
+    CHECK(t.envResolved().time == env::NIGHT && t.envResolved().weather == env::RAIN);
+}
+
+TEST(night_and_fog_shorten_how_far_enemies_see) {
+    auto stateAfter = [](int time, int weather, double distance) {
+        GameTest t;
+        t.setMap({});
+        t.setEnv(time, weather);
+        t.addEnemy(1000 + distance, 1800, cfg::kPi, bal::Personality::Cautious);   // looking at the player
+        t.placePlayer(1000, 1800, 0);
+        t.run(4.0);
+        return t.enemy(0).aw.state;
+    };
+    CHECK(stateAfter(env::DAY, env::CLEAR, 1100) >= AwareState::Suspicious);   // spotted in daylight
+    CHECK(stateAfter(env::NIGHT, env::CLEAR, 1100) == AwareState::Unaware);    // same spot, unseen at night
+    CHECK(stateAfter(env::DAY, env::FOG, 900) == AwareState::Unaware);         // fog hides them too
+    CHECK(stateAfter(env::DAY, env::CLEAR, 900) >= AwareState::Suspicious);
+}
+
+TEST(night_makes_detection_slower_at_the_same_distance) {
+    auto timeToCombat = [](int time) {
+        GameTest t;
+        t.setMap({});
+        t.setEnv(time, env::CLEAR);
+        t.addEnemy(1500, 1800, cfg::kPi, bal::Personality::Aggressive);
+        t.placePlayer(1000, 1800, 0);
+        double elapsed = 0;
+        for (int i = 0; i < 1200 && t.enemy(0).aw.state != AwareState::Combat; i++) {
+            t.run(1.0 / 60);
+            elapsed += 1.0 / 60;
+        }
+        return elapsed;
+    };
+    double day = timeToCombat(env::DAY);
+    double night = timeToCombat(env::NIGHT);
+    std::printf("    time to be spotted at 500 units: day %.1fs, night %.1fs\n", day, night);
+    CHECK(night > day * 1.8);
+}
+
+TEST(rain_and_thunder_hide_footsteps_but_not_gunfire) {
+    auto heard = [](int weather, double thunder, double db) {
+        GameTest t;
+        t.setMap({});
+        t.setEnv(env::DAY, weather);
+        t.thunderMask(thunder);
+        t.addEnemy(1330, 1800, cfg::kPi / 2, bal::Personality::Cautious);   // 330 units away, looking elsewhere
+        t.placePlayer(1000, 1800, 0);
+        t.noise(db);
+        t.run(0.2);
+        return t.enemy(0).hasHeard;   // the sound reached it at all
+    };
+    CHECK(heard(env::CLEAR, 0, bal::NOISE_SPRINT_STEP));        // a sprinting step carries 330 units in clear weather
+    CHECK(heard(env::RAIN, 0, bal::NOISE_SPRINT_STEP));         // rain barely changes it ...
+    CHECK(!heard(env::STORM, 0, bal::NOISE_SPRINT_STEP));       // ... a storm swallows it
+    CHECK(!heard(env::CLEAR, 3.0, bal::NOISE_SPRINT_STEP));     // thunder masks it for a few seconds
+    CHECK(heard(env::STORM, 0, bal::NOISE_RIFLE));              // gunfire is still heard in a storm
+    CHECK(heard(env::CLEAR, 3.0, bal::NOISE_RIFLE));            // and through thunder
+}
+
+TEST(lightning_and_thunder_happen_in_storms_only) {
+    GameTest storm;
+    storm.setMap({});
+    storm.setEnv(env::DAY, env::STORM);
+    bool flashed = false;
+    bool masked = false;
+    storm.run(40.0, {}, [&] {
+        flashed = flashed || storm.flashLevel() > 0.5;
+        masked = masked || storm.thunderMaskNow() > 0;
+    });
+    CHECK(flashed && masked);
+    GameTest rain;
+    rain.setMap({});
+    rain.setEnv(env::DAY, env::RAIN);
+    bool any = false;
+    rain.run(40.0, {}, [&] { any = any || rain.flashLevel() > 0 || rain.thunderMaskNow() > 0; });
+    CHECK(!any);
+}
+
+TEST(maps_have_street_props) {
+    int lamps = 0, barrels = 0, dumpsters = 0, hedges = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 3; seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            for (WallMat w : m.wallMat) {
+                lamps += w == WallMat::Lamp;
+                barrels += w == WallMat::Barrel;
+                dumpsters += w == WallMat::Dumpster;
+                hedges += w == WallMat::Hedge;
+            }
+        }
+    }
+    std::printf("    props over 12 maps: %d lamps, %d barrels, %d dumpsters, %d hedges\n", lamps, barrels, dumpsters, hedges);
+    CHECK(lamps > 20 && barrels > 10 && dumpsters > 10 && hedges > 5);
 }
 
 // ============================================================

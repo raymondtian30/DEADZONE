@@ -98,6 +98,9 @@ void MapGenerator::buildCompound() {
 
     // Road blocks on the streets break up the longest sightlines.
     scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 12, kBarrier | kSandbags | kCar, 70);
+    // Street lamps along the roads, bins and drums by the buildings.
+    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 12, kLamp, 50);
+    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 8, kDumpster | kBarrel, 80);
 }
 
 void MapGenerator::compoundLot(const IRect& lot, int type) {
@@ -156,6 +159,7 @@ void MapGenerator::compoundLot(const IRect& lot, int type) {
             paintRect({sq.x, sq.y, 16, sq.height}, kPaintYellow);
             paintRect({sq.x + sq.width - 16, sq.y, 16, sq.height}, kPaintYellow);
             scatter(lot, range(10, 12), kContainer | kCrates | kSandbags | kBarrier, 100);
+            scatter(lot, 4, kHedge, 100);
             for (int k = 0; k < 4; k++) {
                 placeCover(kSandbags, k % 2 ? lot.x + lot.width - 260 : lot.x + 90,
                            k / 2 ? lot.y + lot.height - 140 : lot.y + 90, 60);
@@ -222,6 +226,8 @@ void MapGenerator::buildWarehouse() {
     }
     parkingBays({yard.x + yard.width - 900, yard.y + yard.height / 2 - 100, 800, 200});
     scatter(yard, range(6, 8), kCrates | kBarrier | kCar, 95);
+    scatter(yard, 5, kLamp, 50);
+    scatter(yard, range(3, 5), kBarrel | kDumpster, 80);
     stains(yard, 25);
 
     // West gate yard with a guard hut, north service road with barriers.
@@ -332,6 +338,7 @@ void MapGenerator::buildTown() {
                     placeCover(kPillar, cxp + (k % 2 ? 140 : -196), cyp + (k / 2 ? 120 : -176), 40);
                 }
                 scatter(block, range(5, 7), kPlanter | kBarrier, 95);
+                scatter(block, 3, kHedge, 95);
             } else if (type == 3) {
                 L.zones.push_back({block, ZoneType::Yard});
                 parkingBays({block.x + 60, block.y + 60, block.width - 120, 200});
@@ -384,6 +391,8 @@ void MapGenerator::buildTown() {
     }
     stains({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 50);
     scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 16, kCar | kBarrier, 70);
+    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 16, kLamp, 50);
+    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 10, kDumpster | kBarrel, 80);
 
 }
 
@@ -840,6 +849,44 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             wall(r, WallMat::Planter, 0, 0.26f);
             return true;
         }
+        case kLamp: {
+            IRect r{x, y, 26, 26};
+            if (!canPlace(r, std::min(clearance, 60))) {
+                return false;
+            }
+            wall(r, WallMat::Lamp, 0, 1.0f);   // a street lamp: thin, full height, glows at night
+            return true;
+        }
+        case kBarrel: {
+            IRect r{x, y, 48, 48};
+            if (!canPlace(r, std::min(clearance, 70))) {
+                return false;
+            }
+            wall(r, WallMat::Barrel, static_cast<uint8_t>(rand_.nextInt(kTintCount)), 0.3f);
+            // Sometimes a second drum beside it.
+            if (rand_.nextBoolean() && canPlace({x + 52, y, 48, 48}, 60)) {
+                wall({x + 52, y, 48, 48}, WallMat::Barrel, static_cast<uint8_t>(rand_.nextInt(kTintCount)), 0.3f);
+            }
+            return true;
+        }
+        case kDumpster: {
+            bool horiz = rand_.nextBoolean();
+            IRect r = horiz ? IRect{x, y, 132, 70} : IRect{x, y, 70, 132};
+            if (!canPlace(r, std::min(clearance, 80))) {
+                return false;
+            }
+            wall(r, WallMat::Dumpster, static_cast<uint8_t>(rand_.nextInt(2)), 0.34f);
+            return true;
+        }
+        case kHedge: {
+            bool horiz = rand_.nextBoolean();
+            IRect r = horiz ? IRect{x, y, 190, 56} : IRect{x, y, 56, 190};
+            if (!canPlace(r, std::min(clearance, 80))) {
+                return false;
+            }
+            wall(r, WallMat::Hedge, 0, 0.32f);
+            return true;
+        }
         default: {
             bool horiz = rand_.nextBoolean();
             IRect r = horiz ? IRect{x, y, 150, 40} : IRect{x, y, 40, 150};
@@ -854,7 +901,7 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
 
 int MapGenerator::scatter(const IRect& area, int count, int kinds, int clearance) {
     std::vector<int> pool;
-    for (int k : {kCrates, kContainer, kPillar, kBarrier, kCar, kSandbags, kPlanter}) {
+    for (int k : {kCrates, kContainer, kPillar, kBarrier, kCar, kSandbags, kPlanter, kBarrel, kDumpster, kHedge, kLamp}) {
         if (kinds & k) {
             pool.push_back(k);
         }

@@ -12,6 +12,7 @@
 //   --frame-enemy                   start facing the nearest enemy (screenshots)
 //   --fit-suppressor                start fitting the suppressor (screenshots)
 //   --tab N                         open the menu on tab 0 map / 1 loadout / 2 character (with --menu)
+//   --time N --weather N            0 day / 1 dusk / 2 night; 0 clear / 1 rain / 2 storm / 3 fog
 //   --menu                          screenshot the start menu instead
 //   --third-person                  start in the shoulder camera
 //   --grenade                       drop a live grenade just ahead
@@ -133,6 +134,7 @@ int main(int argc, char** argv) {
     int uniformShot = -1, helmetShot = -1, nvgShot = -1;
     bool nvgOnShot = false;
     int tabShot = 0;
+    int timeShot = -2, weatherShot = -2;
     int weaponShot = 0;
     bool fitSuppressor = false;
     for (int i = 1; i < argc; i++) {
@@ -159,6 +161,10 @@ int main(int argc, char** argv) {
             helmetShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--nvg") == 0 && i + 1 < argc) {
             nvgShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--time") == 0 && i + 1 < argc) {
+            timeShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--weather") == 0 && i + 1 < argc) {
+            weatherShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--tab") == 0 && i + 1 < argc) {
             tabShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--nvg-on") == 0) {
@@ -186,7 +192,10 @@ int main(int argc, char** argv) {
     // Screenshot runs never touch the player's real save file.
     if (!scripted) {
         options.profilePath = defaultProfilePath();
+        options.env = {-1, -1};   // a fresh sky every mission until the menu says otherwise
     }
+    if (timeShot > -2) options.env.time = timeShot;
+    if (weatherShot > -2) options.env.weather = weatherShot;
 
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
@@ -284,11 +293,13 @@ int main(int argc, char** argv) {
                     MenuAction a = scripted ? MenuAction::None : mainMenu.update(game.profile());
                     if (a == MenuAction::SelectionChanged) {
                         game.setLoadout(mainMenu.loadout());
+                        game.setEnvChoice(mainMenu.environment());
                         game.newLevel(mainMenu.layout());
                     } else if (a == MenuAction::ProfileChanged) {
                         game.saveProfile();
                     } else if (a == MenuAction::Play) {
                         game.setLoadout(mainMenu.loadout());
+                        game.setEnvChoice(mainMenu.environment());
                         game.newLevel(mainMenu.layout());
                         enterPlay();
                     } else if (a == MenuAction::Quit) {

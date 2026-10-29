@@ -10,6 +10,7 @@
 #include "audio/Audio.h"
 #include "core/Balance.h"
 #include "core/Config.h"
+#include "core/Environment.h"
 #include "core/MathUtil.h"
 #include "core/Profile.h"
 #include "core/Random.h"
@@ -25,6 +26,7 @@ class Canvas;
 // Start-up options (command line / tests).
 struct GameOptions {
     std::string profilePath;  // save file for money / cosmetics ("" = no saving)
+    env::Setting env;         // time of day / weather (-1 = random per map)
     int layout = -1;       // -1 = random map layout each time
     uint64_t seed = 0;     // 0 = random
     bool enemies = true;
@@ -150,7 +152,21 @@ public:
     void saveProfile() const { profile_.save(options.profilePath); }
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
+
+    // ---- time of day and weather ----
+    void setEnvChoice(const env::Setting& s) { envChoice = s; }
+    const env::Setting& envNow() const { return envResolved; }
+    const env::Look& envLookNow() const { return envLook; }
     void drawNvgOverlay(Canvas& g) const;
+    void drawWeather(Canvas& g) const;
+    void applyEnvironment();
+    void updateEnvironment(double dt);
+    double ambientNow() const { return std::min(1.5, envLook.ambient + flashLevel * 0.6); }
+    // Light level at a spot: open air follows the sky, buildings stay lit inside.
+    double lightAt(ZoneType z) const {
+        double a = ambientNow();
+        return outdoor(z) ? a : (z == ZoneType::Warehouse ? 0.92 : 1.0) * (0.55 + 0.45 * std::min(1.0, a));
+    }
 
     // Menu backdrop: the level without HUD, camera slowly panning.
     void renderBackdrop(Canvas& g, double dt);
@@ -202,7 +218,8 @@ private:
     // ---- GameFx.cpp: visuals ----
     void loadVisualAssets();
     void applyVignette(Canvas& g) const;
-    int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow) const;
+    int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
+                        double tr = 1.0, double tg = 1.0, double tb = 1.0) const;
     int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
     void renderGroundAndCeiling(int horizon, double ex, double ey);
 
@@ -438,6 +455,18 @@ private:
 
     // ---- feedback / stats ----
     loadout::Loadout kit;
+    env::Setting envChoice;     // what was asked for (-1 = random)
+    env::Setting envResolved;   // what this map actually has
+    env::Look envLook;
+    double flashLevel = 0;      // lightning brightness 0..1
+    double reflashT = 0;        // second flicker of a bolt
+    double nextBolt = 6;
+    double thunderMaskT = 0;    // thunder is rolling: noise is masked
+    struct Thunder {
+        double delay;
+        bool close;
+    };
+    std::vector<Thunder> thunders;
     Profile profile_;
     bool nvgOn = false;
     int lastReward = 0;
@@ -521,7 +550,7 @@ private:
     struct Sfx {
         SampleId rifle = -1, pistol = -1, suppressed = -1, rifleFar = -1, explosion = -1;
         SampleId smg = -1, shotgun = -1, sniper = -1, revolver = -1, shotgunPump = -1, shotgunReload = -1;
-        SampleId flashbang = -1, tinnitus = -1, whoosh = -1;
+        SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1;
         std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
         SampleId voice[static_cast<int>(Voice::Count)];

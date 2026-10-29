@@ -151,7 +151,10 @@ void Game::perceive(Enemy& e, double dt) {
     const double dy = player.y - e.y;
     const double d = std::hypot(dx, dy);
     const bool alert = e.aw.atLeast(AwareState::Alert);
-    const double range = alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE;
+    // Night, fog and storms shorten sight; a lightning flash lights everything for an instant.
+    const bool lit = flashLevel > 0.3;
+    const double range = (alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE) * envLook.sight
+            * (lit ? bal::LIGHTNING_SIGHT_BOOST : 1.0);
     const double fovDeg = e.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
             : e.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG
             : bal::FOV_ALERT_DEG;
@@ -175,7 +178,7 @@ void Game::perceive(Enemy& e, double dt) {
     e.visibleFor += dt;
     e.reaction -= dt;
 
-    double vis = (1.0 - 0.75 * d / range) * e.prof().sight;
+    double vis = (1.0 - 0.75 * d / range) * e.prof().sight * envLook.detect * (lit ? 1.3 : 1.0);
     if (player.crouched) {
         vis *= bal::VIS_CROUCH;
     }

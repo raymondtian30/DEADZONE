@@ -178,6 +178,13 @@ inline constexpr int REWARD_HEADSHOT = 10;
 inline constexpr int REWARD_UNDETECTED = 5;   // the enemy never saw the player
 inline constexpr double HEADSHOT_MULT = 2.0;  // damage multiplier for a hit to the head
 
+// ---- weather ----
+inline constexpr double THUNDER_MASK_DB = 10.0;     // extra threshold while thunder rolls
+inline constexpr double THUNDER_MASK_TIME = 3.5;
+inline constexpr double LIGHTNING_MIN_GAP = 7.0;
+inline constexpr double LIGHTNING_MAX_GAP = 17.0;
+inline constexpr double LIGHTNING_SIGHT_BOOST = 1.6; // a flash lights the scene for an instant
+
 // ---- level ----
 inline constexpr int ENEMY_COUNT = 16;
 inline constexpr double GRENADE_FUSE = 2.2;

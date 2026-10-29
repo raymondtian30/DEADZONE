@@ -22,6 +22,7 @@ bool plainConcreteSeams(WallMat m) {
 void Game::render(Canvas& g) {
     renderScene(g);
     applyVignette(g);
+    drawWeather(g);
     drawNvgOverlay(g);
     drawHUD(g);
 }
@@ -54,10 +55,12 @@ void Game::drawNvgOverlay(Canvas& g) const {
 
 void Game::renderBackdrop(Canvas& g, double dt) {
     timeNow += dt;
+    updateEnvironment(dt);
     player.angle += dt * 0.07;
     player.pitch = 0.02;
     renderScene(g);
     applyVignette(g);
+    drawWeather(g);
 }
 
 // ============================================================
@@ -189,7 +192,8 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
         int doorH = static_cast<int>(wallHeight * 0.68);
         int floorY = horizon + wallHeight / 2;
         int dsy = floorY - doorH;
-        int shadeV = std::max(80, std::min(200, static_cast<int>(180 * (1 - correctedDistance / FOG_DIST)) + 40));
+        int shadeV = static_cast<int>(std::max(80, std::min(200, static_cast<int>(180 * (1 - correctedDistance / FOG_DIST)) + 40))
+                                      * std::min(1.0, lightAt(ZoneType::Interior)));
         uint32_t darkRgb = static_cast<uint32_t>(shadeRgb(pal::DoorDark, shadeV - 30));
         uint32_t mainRgb = static_cast<uint32_t>(shadeRgb(pal::DoorWood, shadeV));
         uint32_t lintel = static_cast<uint32_t>(shadeRgb(RGBA(150, 146, 136), shadeV));
@@ -252,7 +256,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     RGBA base = pattern == 0 || pattern == 5 ? pal::WallDark : pattern == 3 ? pal::WallLight : pal::Wall;
 
     // Soft fog with distance so far walls melt into the dark.
-    double fog = std::max(0.0, std::min(1.0, correctedDistance / FOG_DIST));
+    double fog = std::max(0.0, std::min(1.0, correctedDistance / (FOG_DIST * envLook.fogScale)));
     int fogA = static_cast<int>(fog * 110);
 
     // Side shading + fog blended into one body colour.
@@ -260,10 +264,17 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     if (xFace) {
         lit *= 230.0 / 255.0;
     }
-    // Sky-lit outdoor faces read brighter, the warehouse a touch gloomier.
+    // Light level where the ray struck: open air follows the sky (time of
+    // day, weather, lightning); inside, the lights are on. Rain darkens walls.
+    double tintR = 1, tintG = 1, tintB = 1;
     {
         ZoneType z = zoneAt(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
-        lit *= outdoor(z) ? 1.12 : z == ZoneType::Warehouse ? 0.92 : 1.0;
+        lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
+        if (outdoor(z)) {
+            tintR = envLook.tintR;
+            tintG = envLook.tintG;
+            tintB = envLook.tintB;
+        }
     }
     double keep = 1.0 - fogA / 255.0;
     int cr = clamp255(static_cast<int>(base.r * lit * keep + 10 * (1 - keep)));
@@ -309,7 +320,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
             int texV = textured ? static_cast<int>(static_cast<long long>(y - sy) * wallTexture.height / wallHeight) : 0;
             double v01 = (y - sy) / static_cast<double>(wallHeight);
             int albedo = materialRgb(hit.idx, xFace, texturePosition, v01, texU, texV);
-            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit, fog, y < m1, y >= m2));
+            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit, fog, y < m1, y >= m2, tintR, tintG, tintB));
         }
         int row = y * WIDTH;
         for (int x = xa; x < xb; x++) {
@@ -367,10 +378,13 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         double tp = xFace ? hy : hx;
 
         int brightness = std::max(70, std::min(195, static_cast<int>(170 * (1 - d0 / FOG_DIST)) + 40));
-        double fog = std::max(0.0, std::min(1.0, d0 / FOG_DIST));
+        double fog = std::max(0.0, std::min(1.0, d0 / (FOG_DIST * envLook.fogScale)));
         double lit = brightness / 255.0 * (xFace ? 0.9 : 1.0);
         ZoneType z = zoneAt(hx - ca * 8, hy - sa * 8);
-        lit *= outdoor(z) ? 1.12 : z == ZoneType::Warehouse ? 0.92 : 1.0;
+        lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
+        const double ctR = outdoor(z) ? envLook.tintR : 1.0;
+        const double ctG = outdoor(z) ? envLook.tintG : 1.0;
+        const double ctB = outdoor(z) ? envLook.tintB : 1.0;
         int texU = textured ? floorMod(static_cast<int>(tp * 1.35), wallTexture.width) : 0;
 
         // Top surface (seen from above).
@@ -381,7 +395,7 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
             double t = dist / fish;
             int wx = static_cast<int>(ex + ca * t);
             int wy = static_cast<int>(ey + sa * t);
-            uint32_t c = static_cast<uint32_t>(texturedWallRgb(capRgb(idx, wx, wy), lit * 1.08, fog, false, false));
+            uint32_t c = static_cast<uint32_t>(texturedWallRgb(capRgb(idx, wx, wy), lit * 1.08, fog, false, false, ctR, ctG, ctB));
             int row = y * WIDTH;
             for (int x = xa; x < xb; x++) {
                 px[row + x] = c;
@@ -397,7 +411,7 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
                                            static_cast<int>((1.0 - h + h * v01) * wallTexture.height)) : 0;
             int albedo = materialRgb(idx, xFace, tp, v01, texU, texV);
             uint32_t c = static_cast<uint32_t>(
-                    texturedWallRgb(albedo, lit, fog, y < top0 + std::max(1, faceH / 12), y >= shadeFrom));
+                    texturedWallRgb(albedo, lit, fog, y < top0 + std::max(1, faceH / 12), y >= shadeFrom, ctR, ctG, ctB));
             int row = y * WIDTH;
             for (int x = xa; x < xb; x++) {
                 px[row + x] = c;
@@ -556,5 +570,29 @@ void Game::drawGrenades(Canvas& g) const {
             blink = gr.fuse < 0.35 ? 0.8 : 0.0;
         }
         drawGrenadeSprite(g, sx, y - r, r, roll, blink, gr.kind);
+    }
+}
+
+// Rain streaks and the white of a lightning flash, over the finished scene.
+void Game::drawWeather(Canvas& g) const {
+    if (envLook.rain) {
+        const int count = static_cast<int>(120 + 220 * envLook.rainDensity);
+        g.setStroke(1.3);
+        for (int i = 0; i < count; i++) {
+            uint32_t h1 = materialNoise(i, 17) ;
+            uint32_t h2 = materialNoise(i, 91);
+            uint32_t h3 = materialNoise(i, 313);
+            double speed = 1000 + (h3 & 1023);
+            double len = 14 + ((h3 >> 10) & 31);
+            double y = std::fmod((h2 & 0xFFFF) / 65535.0 * (HEIGHT + 80) + timeNow * speed, HEIGHT + 80) - 40;
+            double x = (h1 & 0xFFFF) / 65535.0 * (WIDTH + 100) - 50 + y * 0.16;
+            g.setColor(RGBA(196, 208, 226, 38 + static_cast<int>((h1 >> 16) & 63)));
+            g.drawLine(x, y, x - len * 0.16, y - len);
+        }
+        g.setStroke(1);
+    }
+    if (flashLevel > 0) {
+        g.setColor(RGBA(235, 240, 255, static_cast<int>(flashLevel * 130)));
+        g.fillRect(0, 0, WIDTH, HEIGHT);
     }
 }

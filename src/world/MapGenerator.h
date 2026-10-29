@@ -44,6 +44,10 @@ private:
         kCar = 16,
         kSandbags = 32,
         kPlanter = 64,
+        kBarrel = 128,
+        kDumpster = 256,
+        kHedge = 512,
+        kLamp = 1024,
     };
     struct Room {
         IRect r;

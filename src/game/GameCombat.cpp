@@ -524,6 +524,7 @@ void Game::updateGame(double dt) {
     updateReload(dt);
     updateSuppressorFit(dt);
     updateFlashEffects(dt);
+    updateEnvironment(dt);
     updateDoorInteraction(dt);
     updateGrenades(dt);
     updateEnemies(dt);
