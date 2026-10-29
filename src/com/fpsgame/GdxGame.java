@@ -147,7 +147,7 @@ public class GdxGame extends GameShell implements ApplicationListener, InputProc
         batch = new SpriteBatch();
         pixmap = new Pixmap(GameBase.WIDTH, GameBase.HEIGHT, Format.RGBA8888);
         pixbuf = ByteBuffer.allocateDirect(GameBase.WIDTH * GameBase.HEIGHT * 4);
-        pixbuf.order(ByteOrder.nativeOrder());
+        pixbuf.order(ByteOrder.BIG_ENDIAN);
         screenTex = null;
 
         // Initialise the game state (map, player, audio). Previously this ran
