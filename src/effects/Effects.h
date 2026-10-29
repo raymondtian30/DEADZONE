@@ -43,13 +43,17 @@ struct Tracer {
     double life = 0.12;
 };
 
-// Thrown frag grenade: slides along the floor with a little bounce and
-// explodes when the fuse runs out.
+// Thrown utility: slides along the floor with a little bounce, then goes
+// off when the fuse runs out (frag blast, flashbang, or a noise decoy that
+// keeps beeping for a while).
 struct Grenade {
     double x, y, vx, vy;
     double h = 0.45;   // height as a fraction of wall height
     double vh = 0.9;
     double fuse;
+    int kind = 0;      // loadout::UtilType
+    double active = 0; // decoys: seconds of noise left
+    double beepT = 0;
     bool warned = false;  // an enemy has shouted about it
 
     Grenade(double x_, double y_, double vx_, double vy_, double fuse_)

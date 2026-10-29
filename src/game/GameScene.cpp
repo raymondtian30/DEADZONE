@@ -22,7 +22,34 @@ bool plainConcreteSeams(WallMat m) {
 void Game::render(Canvas& g) {
     renderScene(g);
     applyVignette(g);
+    drawNvgOverlay(g);
     drawHUD(g);
+}
+
+// Night vision: tinted wash and a round binocular view with black corners.
+void Game::drawNvgOverlay(Canvas& g) const {
+    if (!nvgOn || profile_.nvg == 0) {
+        return;
+    }
+    const RGBA t = cosmetics::nvg(profile_.nvg).tint;
+    g.setColor(RGBA(t.r, t.g, t.b, 34));
+    g.fillRect(0, 0, WIDTH, HEIGHT);
+    const int cx = WIDTH / 2;
+    const int cy = HEIGHT / 2;
+    const int R = 455;
+    g.setColor(RGBA(0, 0, 0, 255));
+    g.fillRect(0, 0, WIDTH, cy - R);
+    g.fillRect(0, cy + R, WIDTH, HEIGHT - (cy + R));
+    g.fillRect(0, cy - R, cx - R, R * 2);
+    g.fillRect(cx + R, cy - R, WIDTH - (cx + R), R * 2);
+    int cornerW = static_cast<int>(R * 0.5) + 4;
+    int maskR = R + cornerW / 2;
+    g.setStroke(cornerW);
+    g.drawOval(cx - maskR, cy - maskR, maskR * 2, maskR * 2);
+    g.setColor(RGBA(0, 0, 0, 160));
+    g.setStroke(18);
+    g.drawOval(cx - R, cy - R, R * 2, R * 2);
+    g.setStroke(1);
 }
 
 void Game::renderBackdrop(Canvas& g, double dt) {
@@ -87,8 +114,33 @@ void Game::renderWorldPixels(int horizon) {
     });
 
     // 0x00RRGGBB -> RGBA8 bytes (0xAABBGGRR on little-endian) for upload.
+    // With night vision on, the image is amplified and re-tinted on the way.
     const uint32_t* src = worldPx.data();
     uint32_t* dst = worldRgba.data();
+    if (nvgOn && profile_.nvg > 0) {
+        const cosmetics::NvgDef& nd = cosmetics::nvg(profile_.nvg);
+        const int gain = static_cast<int>(nd.gain * 256);
+        const int tr = nd.tint.r, tg = nd.tint.g, tb = nd.tint.b;
+        const uint32_t frame = static_cast<uint32_t>(timeNow * 30);
+        parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
+            for (int y = yBegin; y < yEnd; y++) {
+                for (int x = 0; x < WIDTH; x++) {
+                    uint32_t c = src[y * WIDTH + x];
+                    int lum = (static_cast<int>((c >> 16) & 255) * 77 + static_cast<int>((c >> 8) & 255) * 150
+                               + static_cast<int>(c & 255) * 29) >> 8;
+                    uint32_t h = (static_cast<uint32_t>(x) * 73856093u) ^ (static_cast<uint32_t>(y) * 19349663u)
+                            ^ (frame * 83492791u);
+                    int grain = static_cast<int>((h >> 13) & 31) - 15;
+                    int v = std::max(0, std::min(255, ((lum * gain) >> 8) + 16 + grain));
+                    uint32_t r = static_cast<uint32_t>(v * tr / 255);
+                    uint32_t gg = static_cast<uint32_t>(v * tg / 255);
+                    uint32_t b = static_cast<uint32_t>(v * tb / 255);
+                    dst[y * WIDTH + x] = 0xFF000000u | (b << 16) | (gg << 8) | r;
+                }
+            }
+        });
+        return;
+    }
     parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
         for (int i = yBegin * WIDTH; i < yEnd * WIDTH; i++) {
             uint32_t c = src[i];
@@ -437,8 +489,8 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     pose.muzzle = muzzle > 0;
     pose.aimX = WIDTH / 2.0;
     pose.aimY = HEIGHT / 2.0;
-    SoldierLook look{RGBA(92, 96, 70), RGBA(62, 66, 48), RGBA(70, 72, 56), RGBA(54, 62, 44), RGBA(70, 76, 56),
-                     RGBA(34, 36, 32), pal::Skin};
+    SoldierLook look = lookFromProfile(profile_);
+    look.nvgDown = nvgOn;
     drawSoldier(g, pose, look);
     restoreNearer(g, pose.x - pose.height * 0.6, pose.feetY - pose.height * 1.05, pose.x + pose.height * 0.6,
                   pose.feetY + pose.height * 0.06, depth);
@@ -498,6 +550,11 @@ void Game::drawGrenades(Canvas& g) const {
         double roll = (gr.x + gr.y) * 0.04 + (gr.h > 0.06 ? timeNow * 9 : 0);
         double blink = gr.fuse < 0.8 ? (std::sin(timeNow * 28) > 0 ? 1.0 : 0.0)
                 : (std::sin(timeNow * 8) > 0.6 ? 0.8 : 0.0);
-        drawGrenadeSprite(g, sx, y - r, r, roll, blink);
+        if (gr.kind == loadout::UTIL_DECOY) {
+            blink = gr.fuse <= 0 && std::sin(timeNow * 14) > 0 ? 1.0 : 0.0;
+        } else if (gr.kind == loadout::UTIL_FLASH) {
+            blink = gr.fuse < 0.35 ? 0.8 : 0.0;
+        }
+        drawGrenadeSprite(g, sx, y - r, r, roll, blink, gr.kind);
     }
 }

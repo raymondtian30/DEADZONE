@@ -2,24 +2,28 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "core/Config.h"
 #include "core/Random.h"
+#include "game/Game.h"
 #include "gfx/Canvas.h"
 #include "raylib.h"
 #include "world/MapGenerator.h"
 
 using namespace cfg;
+using namespace loadout;
 
 namespace {
 
 constexpr int kCardW = 204;
-constexpr int kCardH = 300;
+constexpr int kCardH = 290;
 constexpr int kCardGap = 14;
-constexpr int kCardY = 196;
-constexpr int kButtonY = 524;
+constexpr int kCardY = 164;
+constexpr int kButtonY = 722;
 constexpr int kButtonW = 220;
-constexpr int kButtonH = 48;
+constexpr int kButtonH = 44;
+constexpr int kTabY = 92;
 
 int cardX(int i, int count) {
     int total = count * kCardW + (count - 1) * kCardGap;
@@ -40,6 +44,14 @@ void centered(Canvas& g, const std::string& s, double cx, double y) {
     g.drawString(s, cx - g.stringWidth(s) / 2.0, y);
 }
 
+void rightAligned(Canvas& g, const std::string& s, double rx, double y) {
+    g.drawString(s, rx - g.stringWidth(s), y);
+}
+
+bool inside(double mx, double my, double x, double y, double w, double h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h;
+}
+
 RGBA zoneTint(ZoneType z) {
     switch (z) {
         case ZoneType::Interior: return RGBA(84, 86, 100);
@@ -51,18 +63,167 @@ RGBA zoneTint(ZoneType z) {
     return RGBA(0, 0, 0);
 }
 
-void button(Canvas& g, double x, double y, const std::string& label, bool primary, bool hot) {
+const RGBA kGold(255, 196, 60);
+
+void button(Canvas& g, double x, double y, const std::string& label, bool primary, bool hot, double w = kButtonW) {
     RGBA fill = primary ? RGBA(255, 196, 60, hot ? 255 : 225) : RGBA(255, 255, 255, hot ? 60 : 30);
     g.setColor(fill);
-    g.fillRoundRect(x, y, kButtonW, kButtonH, 24, 24);
+    g.fillRoundRect(x, y, w, kButtonH, 22, 22);
     if (!primary) {
         g.setColor(RGBA(255, 255, 255, 90));
-        g.drawRoundRect(x, y, kButtonW, kButtonH, 24, 24);
+        g.drawRoundRect(x, y, w, kButtonH, 22, 22);
     }
     g.setFont(18, true);
     g.setColor(primary ? RGBA(20, 18, 12) : pal::White);
-    centered(g, label, x + kButtonW / 2.0, y + 31);
+    centered(g, label, x + w / 2.0, y + 29);
 }
+
+std::string money(int v) {
+    std::string s = std::to_string(v);
+    for (int i = static_cast<int>(s.size()) - 3; i > 0; i -= 3) {
+        s.insert(static_cast<size_t>(i), ",");
+    }
+    return "$" + s;
+}
+
+// Side-view silhouette of a gun for the menu, facing right. (x, y) is the
+// centre; k scales the authored geometry (about 380 units long).
+void gunIcon(Canvas& g, GunStyle st, double cx, double cy, double k, RGBA tint) {
+    auto R = [&](double x0, double y0, double x1, double y1, RGBA c) {
+        g.setColor(c);
+        g.fillRect(cx + x0 * k, cy + y0 * k, (x1 - x0) * k, (y1 - y0) * k);
+    };
+    auto P = [&](const double (&xs)[4], const double (&ys)[4], RGBA c) {
+        double X[4], Y[4];
+        for (int i = 0; i < 4; i++) {
+            X[i] = cx + xs[i] * k;
+            Y[i] = cy + ys[i] * k;
+        }
+        g.setColor(c);
+        g.fillPolygon(X, Y, 4);
+    };
+    const RGBA body(46, 48, 54);
+    const RGBA dark(24, 25, 29);
+    const RGBA light(96, 100, 110);
+    const RGBA wood(122, 78, 44);
+    const RGBA col = RGBA((body.r + tint.r) / 2, (body.g + tint.g) / 2, (body.b + tint.b) / 2);
+
+    switch (st) {
+        case GunStyle::Pistol:
+        case GunStyle::MachinePistol: {
+            const bool mp = st == GunStyle::MachinePistol;
+            R(-30, -34, 130, -4, col);                    // slide
+            R(-30, -34, 130, -30, light);
+            R(130, -26, 176, -12, dark);                   // barrel
+            double gx[4] = {-30, 6, -4, -44};
+            double gy[4] = {-4, -4, 74, 74};
+            P(gx, gy, dark);                               // grip
+            if (mp) {
+                R(-44, 70, -2, 118, RGBA(30, 31, 36));     // extended mag
+            }
+            R(20, -6, 70, 4, dark);                        // trigger guard
+            break;
+        }
+        case GunStyle::Revolver: {
+            R(-30, -30, 24, 6, RGBA(60, 62, 70));          // frame
+            R(16, -40, 80, 14, RGBA(86, 88, 98));          // cylinder
+            for (int i = 0; i < 4; i++) {
+                R(24 + i * 14, -38, 27 + i * 14, 12, RGBA(40, 42, 48));
+            }
+            R(80, -26, 230, -10, RGBA(70, 72, 80));        // barrel
+            R(60, -10, 200, 4, RGBA(54, 56, 64));          // underlug
+            double gx[4] = {-30, 6, -8, -52};
+            double gy[4] = {6, 6, 80, 80};
+            P(gx, gy, wood);
+            R(-34, -44, -12, -30, RGBA(48, 50, 56));       // hammer
+            break;
+        }
+        default: {
+            const bool ak = st == GunStyle::Ak;
+            const bool smg = st == GunStyle::Smg;
+            const bool sg = st == GunStyle::Shotgun;
+            const bool sn = st == GunStyle::Sniper;
+            const bool lmg = st == GunStyle::Lmg;
+            const double butt = smg ? -150 : -190;
+            const double muzzle = smg ? 190 : sn ? 280 : 250;
+            // stock
+            if (smg) {
+                R(butt, -22, butt + 6, 22, dark);
+                R(butt, -20, -70, -14, light);
+                R(butt, 14, -70, 20, light);
+            } else {
+                double sx[4] = {butt, -76, -76, butt + 6};
+                double sy[4] = {-30, -26, 22, 40};
+                P(sx, sy, ak || sg ? wood : dark);
+            }
+            // receiver
+            R(-76, -32, 70, 14, col);
+            R(-76, -32, 70, -26, light);
+            // handguard / forend
+            R(70, -22, smg ? 150 : 190, 12, ak || sg ? wood : RGBA(34, 36, 40));
+            if (sg) {
+                R(60, 14, 196, 24, RGBA(34, 36, 40));       // tube magazine
+            }
+            // barrel + muzzle
+            R(smg ? 150 : 190, -8, muzzle, 4, dark);
+            if (lmg) {
+                R(190, -14, muzzle - 24, 10, RGBA(28, 30, 28));
+            }
+            // magazine
+            if (!sg) {
+                double mx[4] = {-6, 28, ak ? 66.0 : 38.0, ak ? 34.0 : 6.0};
+                double my[4] = {14, 14, 100, 100};
+                if (lmg) {
+                    R(-14, 14, 56, 84, RGBA(44, 50, 40));
+                } else if (smg) {
+                    R(-2, 14, 28, 110, dark);
+                } else if (sn) {
+                    R(-2, 14, 30, 44, dark);
+                } else {
+                    P(mx, my, ak ? RGBA(70, 52, 38) : dark);
+                }
+            }
+            // grip
+            double gx[4] = {-60, -32, -22, -50};
+            double gy[4] = {14, 14, 80, 80};
+            P(gx, gy, ak ? wood : dark);
+            // sights / optics
+            if (sn) {
+                R(-20, -62, 150, -40, RGBA(22, 24, 28));    // scope
+                R(150, -68, 176, -38, RGBA(18, 19, 22));
+                R(-6, -40, 4, -32, dark);
+                R(100, -40, 110, -32, dark);
+                R(40, -42, 56, -30, dark);                  // bolt handle
+                R(190, 12, 230, 20, RGBA(22, 23, 26));      // bipod
+            } else if (!ak && !sg && !lmg && !smg) {
+                R(-20, -60, 36, -34, RGBA(22, 24, 28));     // red dot
+                R(34, -56, 38, -40, RGBA(90, 160, 210));
+            } else {
+                R(-30, -42, -22, -32, dark);                // rear sight
+                R(muzzle - 70, -44, muzzle - 64, -26, dark);   // front sight
+            }
+            if (lmg) {
+                R(-10, -48, 70, -32, RGBA(34, 38, 32));     // feed cover
+                R(190, 12, 232, 20, RGBA(22, 23, 26));      // bipod
+            }
+            break;
+        }
+    }
+}
+
+void statBar(Canvas& g, double x, double y, double w, const std::string& label, double v, RGBA col) {
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 170));
+    g.drawString(label, x, y + 11);
+    const double bx = x + 96;
+    const double bw = w - 96;
+    g.setColor(RGBA(255, 255, 255, 34));
+    g.fillRoundRect(bx, y + 2, bw, 10, 5, 5);
+    g.setColor(col);
+    g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::max(0.0, std::min(1.0, v))), 10, 5, 5);
+}
+
+const char* const kUtilShort[UTIL_COUNT] = {"FRAG", "FLASH", "DECOY"};
 
 } // namespace
 
@@ -88,7 +249,7 @@ MainMenu::MainMenu() {
 int MainMenu::cardAt(double mx, double my) const {
     for (int i = 0; i < static_cast<int>(cards_.size()); i++) {
         int x = cardX(i, static_cast<int>(cards_.size()));
-        if (mx >= x && mx < x + kCardW && my >= kCardY && my < kCardY + kCardH) {
+        if (inside(mx, my, x, kCardY, kCardW, kCardH)) {
             return i;
         }
     }
@@ -97,15 +258,51 @@ int MainMenu::cardAt(double mx, double my) const {
 
 bool MainMenu::overButton(double mx, double my, int which) const {
     double x = which == 0 ? WIDTH / 2.0 - kButtonW - 10 : WIDTH / 2.0 + 10;
-    return mx >= x && mx < x + kButtonW && my >= kButtonY && my < kButtonY + kButtonH;
+    return inside(mx, my, x, kButtonY, kButtonW, kButtonH);
 }
 
-MenuAction MainMenu::update() {
-    const int n = static_cast<int>(cards_.size());
-    Vector2 m = GetMousePosition();
-    hover_ = cardAt(m.x, m.y);
-    hoverButton_ = overButton(m.x, m.y, 0) ? 0 : overButton(m.x, m.y, 1) ? 1 : -1;
+void MainMenu::randomizeLoadout() {
+    Rng rng(static_cast<uint64_t>(GetTime() * 1000.0) + 7);
+    std::vector<int> prim, sec;
+    for (int i = 0; i < WEAPON_COUNT; i++) {
+        (def(i).primary ? prim : sec).push_back(i);
+    }
+    kit_.primary = prim[static_cast<size_t>(rng.nextInt(static_cast<int>(prim.size())))];
+    kit_.secondary = sec[static_cast<size_t>(rng.nextInt(static_cast<int>(sec.size())))];
+    kit_.util[0] = rng.nextInt(UTIL_COUNT);
+    do {
+        kit_.util[1] = rng.nextInt(UTIL_COUNT);
+    } while (kit_.util[1] == kit_.util[0]);
+}
 
+// ---- layout of the loadout tab ----
+namespace {
+constexpr double kColL = 50, kColLW = 330;
+constexpr double kColC = 400, kColCW = 400;
+constexpr double kColR = 820, kColRW = 330;
+constexpr double kRowH = 40, kRowStep = 44;
+constexpr double kPrimY = 178;
+constexpr double kSecY = 480;
+constexpr double kUtilY = 178, kUtilH = 134, kUtilStep = 142;
+
+double primaryRowY(int idx) { return kPrimY + idx * kRowStep; }
+double secondaryRowY(int idx) { return kSecY + idx * kRowStep; }
+
+// Weapon ids of each group, in table order.
+std::vector<int> group(bool primary) {
+    std::vector<int> ids;
+    for (int i = 0; i < WEAPON_COUNT; i++) {
+        if (def(i).primary == primary) {
+            ids.push_back(i);
+        }
+    }
+    return ids;
+}
+} // namespace
+
+MenuAction MainMenu::updateMapTab(double mx, double my) {
+    const int n = static_cast<int>(cards_.size());
+    hover_ = cardAt(mx, my);
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
         selected_ = (selected_ + n - 1) % n;
         return MenuAction::SelectionChanged;
@@ -114,6 +311,156 @@ MenuAction MainMenu::update() {
         selected_ = (selected_ + 1) % n;
         return MenuAction::SelectionChanged;
     }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hover_ >= 0) {
+        if (hover_ != selected_) {
+            selected_ = hover_;
+            return MenuAction::SelectionChanged;
+        }
+        return MenuAction::Play;
+    }
+    return MenuAction::None;
+}
+
+MenuAction MainMenu::updateLoadoutTab(double mx, double my) {
+    const std::vector<int> prim = group(true);
+    const std::vector<int> sec = group(false);
+    hoverWeapon_ = -1;
+    hoverUtil_ = -1;
+    hoverRandom_ = inside(mx, my, kColR, 636, kColRW, 54) ? 1 : 0;
+    for (size_t i = 0; i < prim.size(); i++) {
+        if (inside(mx, my, kColL, primaryRowY(static_cast<int>(i)), kColLW, kRowH)) {
+            hoverWeapon_ = prim[i];
+        }
+    }
+    for (size_t i = 0; i < sec.size(); i++) {
+        if (inside(mx, my, kColL, secondaryRowY(static_cast<int>(i)), kColLW, kRowH)) {
+            hoverWeapon_ = sec[i];
+        }
+    }
+    for (int i = 0; i < UTIL_COUNT; i++) {
+        if (inside(mx, my, kColR, kUtilY + i * kUtilStep, kColRW, kUtilH)) {
+            hoverUtil_ = i;
+        }
+    }
+
+    auto stepIn = [](const std::vector<int>& ids, int cur, int dir) {
+        auto it = std::find(ids.begin(), ids.end(), cur);
+        int idx = it == ids.end() ? 0 : static_cast<int>(it - ids.begin());
+        return ids[static_cast<size_t>((idx + dir + static_cast<int>(ids.size())) % static_cast<int>(ids.size()))];
+    };
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
+        kit_.primary = stepIn(prim, kit_.primary, -1);
+    }
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
+        kit_.primary = stepIn(prim, kit_.primary, 1);
+    }
+    if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
+        kit_.secondary = stepIn(sec, kit_.secondary, -1);
+    }
+    if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) {
+        kit_.secondary = stepIn(sec, kit_.secondary, 1);
+    }
+    if (IsKeyPressed(KEY_R)) {
+        randomizeLoadout();
+    }
+
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (hoverWeapon_ >= 0) {
+            (def(hoverWeapon_).primary ? kit_.primary : kit_.secondary) = hoverWeapon_;
+        } else if (hoverUtil_ >= 0) {
+            // Toggle a utility into the two slots (the oldest pick drops out).
+            int t = hoverUtil_;
+            if (kit_.util[0] == t || kit_.util[1] == t) {
+                // Keep two: swap the clicked one for the unused type.
+                int other = kit_.util[0] == t ? kit_.util[1] : kit_.util[0];
+                for (int c = 0; c < UTIL_COUNT; c++) {
+                    if (c != t && c != other) {
+                        kit_.util[0] = other;
+                        kit_.util[1] = c;
+                        break;
+                    }
+                }
+            } else {
+                kit_.util[1] = kit_.util[0];
+                kit_.util[0] = t;
+            }
+        } else if (hoverRandom_) {
+            randomizeLoadout();
+        }
+    }
+    return MenuAction::None;
+}
+
+// Characters tab: rows are laid out in drawCharacterTab; these mirror them.
+namespace {
+constexpr double kCharX = 450;
+constexpr double kUniY = 180, kUniW = 108, kUniH = 74, kUniStep = 116;
+constexpr double kHelY = 288, kHelH = 34, kHelStep = 38;
+constexpr double kNvgY = 552, kNvgH = 34, kNvgStep = 38;
+constexpr double kCharW = 700;
+} // namespace
+
+MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) {
+    hoverCosmetic_ = -1;
+    for (int i = 0; i < cosmetics::kUniformCount; i++) {
+        if (inside(mx, my, kCharX + i * kUniStep, kUniY, kUniW, kUniH)) {
+            hoverCosmetic_ = i;
+        }
+    }
+    for (int i = 0; i < cosmetics::kHelmetCount; i++) {
+        if (inside(mx, my, kCharX, kHelY + i * kHelStep, kCharW, kHelH)) {
+            hoverCosmetic_ = 100 + i;
+        }
+    }
+    for (int i = 0; i < cosmetics::kNvgCount; i++) {
+        if (inside(mx, my, kCharX, kNvgY + i * kNvgStep, kCharW, kNvgH)) {
+            hoverCosmetic_ = 200 + i;
+        }
+    }
+    if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || hoverCosmetic_ < 0) {
+        return MenuAction::None;
+    }
+    bool ok = true;
+    if (hoverCosmetic_ < 100) {
+        profile.uniform = hoverCosmetic_;
+    } else if (hoverCosmetic_ < 200) {
+        ok = profile.buyOrEquipHelmet(hoverCosmetic_ - 100);
+    } else {
+        ok = profile.buyOrEquipNvg(hoverCosmetic_ - 200);
+    }
+    if (!ok) {
+        notice_ = "NOT ENOUGH MONEY";
+        noticeT_ = 1.6;
+        return MenuAction::None;
+    }
+    return MenuAction::ProfileChanged;
+}
+
+MenuAction MainMenu::update(Profile& profile) {
+    Vector2 m = GetMousePosition();
+    noticeT_ = std::max(0.0, noticeT_ - GetFrameTime());
+    hoverButton_ = overButton(m.x, m.y, 0) ? 0 : overButton(m.x, m.y, 1) ? 1 : -1;
+
+    // Tabs.
+    hoverTab_ = -1;
+    for (int i = 0; i < 3; i++) {
+        if (inside(m.x, m.y, WIDTH / 2.0 - 270 + i * 184, kTabY, 172, 38)) {
+            hoverTab_ = i;
+        }
+    }
+    if (IsKeyPressed(KEY_TAB)) {
+        tab_ = (tab_ + 1) % 3;
+    }
+    if (IsKeyPressed(KEY_ONE)) {
+        tab_ = 0;
+    }
+    if (IsKeyPressed(KEY_TWO)) {
+        tab_ = 1;
+    }
+    if (IsKeyPressed(KEY_THREE)) {
+        tab_ = 2;
+    }
+
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
         return MenuAction::Play;
     }
@@ -121,22 +468,28 @@ MenuAction MainMenu::update() {
         return MenuAction::Quit;
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (hoverTab_ >= 0) {
+            tab_ = hoverTab_;
+            return MenuAction::None;
+        }
         if (hoverButton_ == 0) {
             return MenuAction::Play;
         }
         if (hoverButton_ == 1) {
             return MenuAction::Quit;
         }
-        if (hover_ >= 0 && hover_ != selected_) {
-            selected_ = hover_;
-            return MenuAction::SelectionChanged;
-        }
-        if (hover_ >= 0) {
-            return MenuAction::Play;  // click the selected card again to go
-        }
     }
-    return MenuAction::None;
+
+    switch (tab_) {
+        case 0: return updateMapTab(m.x, m.y);
+        case 1: return updateLoadoutTab(m.x, m.y);
+        default: return updateCharacterTab(m.x, m.y, profile);
+    }
 }
+
+// ============================================================
+// DRAWING
+// ============================================================
 
 void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const {
     const Card& c = cards_[i];
@@ -152,7 +505,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
     }
     panel(g, x, y, kCardW, kCardH, 16, sel ? 200 : 165);
     if (sel) {
-        g.setColor(RGBA(255, 196, 60));
+        g.setColor(kGold);
         g.setStroke(2);
         g.drawRoundRect(x, y, kCardW, kCardH, 16, 16);
         g.setStroke(1);
@@ -162,7 +515,6 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
     g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
     centered(g, c.name, x + kCardW / 2.0, y + 32);
 
-    // Layout preview.
     const double px = x + 12;
     const double py = y + 46;
     const double pw = kCardW - 24;
@@ -204,67 +556,361 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
     }
 }
 
-void MainMenu::draw(Canvas& g, double time) const {
-    // Darken the live backdrop toward the bottom for legibility.
-    g.fillVerticalGradient(0, 0, WIDTH, HEIGHT, RGBA(0, 0, 0, 90), RGBA(0, 0, 0, 200));
-
-    g.setFont(60, true);
-    g.setColor(RGBA(0, 0, 0, 120));
-    centered(g, "FPS GAME", WIDTH / 2.0 + 3, 113);
-    g.setColor(pal::White);
-    centered(g, "FPS GAME", WIDTH / 2.0, 110);
-    g.setFont(16, true);
-    g.setColor(RGBA(255, 196, 60));
-    centered(g, "STEALTH   /   SOUND   /   TACTICS", WIDTH / 2.0, 142);
+void MainMenu::drawMapTab(Canvas& g, double time) const {
     g.setFont(14, false);
     g.setColor(RGBA(255, 255, 255, 150));
-    centered(g, "CHOOSE A MAP", WIDTH / 2.0, 178);
-
+    centered(g, "CHOOSE A MAP", WIDTH / 2.0, 150);
     for (int i = 0; i < static_cast<int>(cards_.size()); i++) {
-        drawCard(g, i, cardX(i, static_cast<int>(cards_.size())), kCardY, time);
+        drawCard(g, i, cardX(i, static_cast<int>(cards_.size())), kCardY + 8, time);
     }
 
-    button(g, WIDTH / 2.0 - kButtonW - 10, kButtonY, "DEPLOY", true, hoverButton_ == 0);
-    button(g, WIDTH / 2.0 + 10, kButtonY, "QUIT", false, hoverButton_ == 1);
-
-    // Briefing / controls.
     const double bx = 60;
-    const double by = 600;
+    const double by = 478;
     const double bw = WIDTH - 120;
-    panel(g, bx, by, bw, 150, 14);
+    panel(g, bx, by, bw, 220, 14);
     g.setFont(14, true);
-    g.setColor(RGBA(255, 196, 60));
+    g.setColor(kGold);
     g.drawString("BRIEFING", bx + 20, by + 28);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 200));
-    const char* const brief[4] = {
+    const char* const brief[5] = {
         "Every step, reload and shot makes noise (watch the dB meter).",
         "Walls and doors muffle it; enemies investigate what they hear.",
         "Seen = engaged: they radio squad mates, flank and set ambushes.",
         "Crouch behind waist-high cover. Pick locks instead of kicking.",
+        "Kills pay $30, +$10 for a headshot, +$5 if they never saw you.",
     };
-    for (int k = 0; k < 4; k++) {
+    for (int k = 0; k < 5; k++) {
         g.drawString(brief[k], bx + 20, by + 54 + k * 22);
     }
-    const char* const keys[8][2] = {
+    const char* const keys[10][2] = {
         {"WASD / MOUSE", "Move / look"}, {"SHIFT / C", "Sprint / crouch"}, {"LMB / RMB", "Fire / aim"},
-        {"T", "Rifle suppressor"},       {"G", "Frag grenade"},           {"X (hold)", "Open / pick lock"},
-        {"F", "Kick door"},              {"ESC", "Pause"},
+        {"T", "Suppressor"},             {"G / H", "Throw / switch utility"}, {"X (hold)", "Open / pick lock"},
+        {"F", "Kick door"},              {"B", "Night vision"},            {"V", "Fire mode"},
+        {"ESC", "Pause"},
     };
-    for (int k = 0; k < 8; k++) {
-        double kx = bx + bw * 0.55 + (k / 4) * bw * 0.22;
-        double ky = by + 28 + (k % 4) * 26;
+    for (int k = 0; k < 10; k++) {
+        double kx = bx + bw * 0.52 + (k / 5) * bw * 0.24;
+        double ky = by + 28 + (k % 5) * 26;
         g.setFont(13, true);
         g.setColor(pal::White);
         g.drawString(keys[k][0], kx, ky);
         g.setFont(13, false);
         g.setColor(RGBA(255, 255, 255, 160));
-        g.drawString(keys[k][1], kx + 106, ky);
+        g.drawString(keys[k][1], kx + 100, ky);
     }
+}
+
+void MainMenu::drawLoadoutTab(Canvas& g, double time) const {
+    const std::vector<int> prim = group(true);
+    const std::vector<int> sec = group(false);
+    const int focus = hoverWeapon_ >= 0 ? hoverWeapon_ : kit_.primary;
+
+    auto weaponRow = [&](int id, double y) {
+        const WeaponDef& wd = def(id);
+        const bool sel = (wd.primary ? kit_.primary : kit_.secondary) == id;
+        const bool hot = hoverWeapon_ == id;
+        panel(g, kColL, y, kColLW, kRowH, 10, sel ? 210 : hot ? 190 : 140);
+        if (sel) {
+            g.setColor(kGold);
+            g.setStroke(2);
+            g.drawRoundRect(kColL, y, kColLW, kRowH, 10, 10);
+            g.setStroke(1);
+            g.fillRoundRect(kColL, y + 6, 5, kRowH - 12, 2, 2);
+        }
+        g.setFont(15, true);
+        g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
+        g.drawString(wd.name, kColL + 16, y + 18);
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, 140));
+        g.drawString(wd.kind, kColL + 16, y + 33);
+        gunIcon(g, wd.style, kColL + kColLW - 66, y + 20, 0.17, RGBA(120, 124, 134));
+    };
+
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("PRIMARY", kColL, 170);
+    for (size_t i = 0; i < prim.size(); i++) {
+        weaponRow(prim[i], primaryRowY(static_cast<int>(i)));
+    }
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("SECONDARY", kColL, kSecY - 10);
+    for (size_t i = 0; i < sec.size(); i++) {
+        weaponRow(sec[i], secondaryRowY(static_cast<int>(i)));
+    }
+
+    // ---- centre: details of the focused weapon ----
+    const WeaponDef& wd = def(focus);
+    panel(g, kColC, 160, kColCW, 464, 16, 190);
+    g.setFont(26, true);
+    g.setColor(pal::White);
+    centered(g, wd.name, kColC + kColCW / 2.0, 200);
+    g.setFont(12, true);
+    g.setColor(kGold);
+    centered(g, wd.kind, kColC + kColCW / 2.0, 220);
+    g.setColor(RGBA(255, 255, 255, 14));
+    g.fillRoundRect(kColC + 20, 236, kColCW - 40, 132, 10, 10);
+    gunIcon(g, wd.style, kColC + kColCW / 2.0 - 8, 300, 0.68, RGBA(150, 154, 164));
+
+    g.setFont(13, false);
+    g.setColor(RGBA(255, 255, 255, 190));
+    // Wrap the blurb on two lines.
+    {
+        std::string text = wd.blurb;
+        size_t cut = text.size() > 44 ? text.rfind(' ', 44) : std::string::npos;
+        if (cut == std::string::npos) {
+            centered(g, text, kColC + kColCW / 2.0, 392);
+        } else {
+            centered(g, text.substr(0, cut), kColC + kColCW / 2.0, 392);
+            centered(g, text.substr(cut + 1), kColC + kColCW / 2.0, 410);
+        }
+    }
+    const double bx = kColC + 28;
+    const double bw = kColCW - 56;
+    statBar(g, bx, 428, bw, "DAMAGE", wd.sDamage, RGBA(255, 96, 70));
+    statBar(g, bx, 454, bw, "FIRE RATE", wd.sRate, RGBA(255, 190, 60));
+    statBar(g, bx, 480, bw, "ACCURACY", wd.sAccuracy, RGBA(120, 220, 120));
+    statBar(g, bx, 506, bw, "CONTROL", wd.sControl, RGBA(90, 190, 255));
+    statBar(g, bx, 532, bw, "STEALTH", wd.sQuiet, RGBA(190, 140, 255));
+    char line[160];
+    std::snprintf(line, sizeof line, "%d / %d MAG    %d RPM    %s", wd.magSize, wd.reserve,
+                  static_cast<int>(60.0 / wd.fireDelay), wd.suppressedDb > 0 ? "SUPPRESSOR OK" : "NO SUPPRESSOR");
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 150));
+    centered(g, line, kColC + kColCW / 2.0, 584);
+    g.setColor(RGBA(255, 255, 255, 100));
+    centered(g, "UP/DOWN primary   LEFT/RIGHT secondary   R random", kColC + kColCW / 2.0, 608);
+
+    // ---- right: utilities ----
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("UTILITIES  (PICK TWO)", kColR, 170);
+    for (int i = 0; i < UTIL_COUNT; i++) {
+        const UtilDef& ud = utilDef(i);
+        const double y = kUtilY + i * kUtilStep;
+        const bool sel = kit_.util[0] == i || kit_.util[1] == i;
+        const bool hot = hoverUtil_ == i;
+        panel(g, kColR, y, kColRW, kUtilH, 14, sel ? 210 : hot ? 190 : 140);
+        if (sel) {
+            g.setColor(kGold);
+            g.setStroke(2);
+            g.drawRoundRect(kColR, y, kColRW, kUtilH, 14, 14);
+            g.setStroke(1);
+        }
+        g.setColor(RGBA(255, 255, 255, 12));
+        g.fillRoundRect(kColR + 12, y + 14, 96, 106, 10, 10);
+        drawGrenadeSprite(g, kColR + 60, y + 70, 30, time * 0.7 + i, 0, i);
+        g.setFont(15, true);
+        g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
+        g.drawString(ud.name, kColR + 120, y + 30);
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 170));
+        std::string text = ud.blurb;
+        int line1 = 0;
+        size_t pos = 0;
+        while (pos < text.size() && line1 < 4) {
+            size_t end = std::min(text.size(), pos + 26);
+            if (end < text.size()) {
+                size_t sp = text.rfind(' ', end);
+                if (sp != std::string::npos && sp > pos) {
+                    end = sp;
+                }
+            }
+            g.drawString(text.substr(pos, end - pos), kColR + 120, y + 52 + line1 * 16);
+            pos = end + 1;
+            line1++;
+        }
+        g.setFont(13, true);
+        g.setColor(sel ? kGold : RGBA(255, 255, 255, 120));
+        g.drawString("x" + std::to_string(ud.count), kColR + 120, y + kUtilH - 12);
+    }
+
+    // ---- bottom strip: current kit + randomise ----
+    panel(g, 50, 636, 740, 54, 12);
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("YOUR KIT", 68, 658);
+    g.setFont(15, true);
+    g.setColor(pal::White);
+    std::string kit = std::string(def(kit_.primary).name) + "   +   " + def(kit_.secondary).name + "   +   "
+            + kUtilShort[kit_.util[0]] + " x" + std::to_string(utilDef(kit_.util[0]).count) + "   "
+            + kUtilShort[kit_.util[1]] + " x" + std::to_string(utilDef(kit_.util[1]).count);
+    g.drawString(kit, 68, 678);
+    panel(g, kColR, 636, kColRW, 54, 12, hoverRandom_ ? 200 : 150);
+    g.setFont(15, true);
+    g.setColor(hoverRandom_ ? kGold : pal::White);
+    centered(g, "RANDOMISE LOADOUT", kColR + kColRW / 2.0, 668);
+}
+
+void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const {
+    // Soldier preview.
+    panel(g, 50, 160, 380, 530, 16, 170);
+    g.fillVerticalGradient(58, 168, 364, 514, RGBA(255, 255, 255, 10), RGBA(0, 0, 0, 70));
+    g.setColor(RGBA(0, 0, 0, 90));
+    g.fillOval(120, 622, 240, 30);
+    game.drawCharacterPreview(g, 240, 640, 430, profile, time);
+    g.setFont(13, true);
+    g.setColor(kGold);
+    centered(g, std::string(cosmetics::uniform(profile.uniform).name) + "  /  " + cosmetics::helmet(profile.helmet).name
+                     + (profile.nvg > 0 ? std::string("  /  NVG") : std::string()),
+             240, 676);
+
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("UNIFORM  (FREE)", kCharX, 172);
+    for (int i = 0; i < cosmetics::kUniformCount; i++) {
+        const cosmetics::UniformDef& u = cosmetics::uniform(i);
+        const double x = kCharX + i * kUniStep;
+        const bool sel = profile.uniform == i;
+        const bool hot = hoverCosmetic_ == i;
+        panel(g, x, kUniY, kUniW, kUniH, 10, sel ? 210 : hot ? 190 : 140);
+        if (sel) {
+            g.setColor(kGold);
+            g.setStroke(2);
+            g.drawRoundRect(x, kUniY, kUniW, kUniH, 10, 10);
+            g.setStroke(1);
+        }
+        const RGBA sw[3] = {u.uniform, u.pants, u.vest};
+        for (int k = 0; k < 3; k++) {
+            g.setColor(sw[k]);
+            g.fillRoundRect(x + 10 + k * 30, kUniY + 10, 26, 28, 6, 6);
+        }
+        g.setFont(11, true);
+        g.setColor(sel ? kGold : pal::White);
+        centered(g, u.name, x + kUniW / 2.0, kUniY + 60);
+    }
+
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("HELMET", kCharX, 280);
+    for (int i = 0; i < cosmetics::kHelmetCount; i++) {
+        const cosmetics::HelmetDef& h = cosmetics::helmet(i);
+        const double y = kHelY + i * kHelStep;
+        const bool sel = profile.helmet == i;
+        const bool owned = profile.ownsHelmet(i);
+        const bool hot = hoverCosmetic_ == 100 + i;
+        panel(g, kCharX, y, kCharW, kHelH, 9, sel ? 210 : hot ? 190 : 140);
+        if (sel) {
+            g.setColor(kGold);
+            g.setStroke(2);
+            g.drawRoundRect(kCharX, y, kCharW, kHelH, 9, 9);
+            g.setStroke(1);
+        }
+        g.setFont(14, true);
+        g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
+        g.drawString(h.name, kCharX + 14, y + 22);
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, 140));
+        g.drawString(h.blurb, kCharX + 160, y + 22);
+        if (h.armor > 0) {
+            g.setColor(RGBA(120, 200, 255));
+            g.drawString("ARMOR " + std::to_string(static_cast<int>(h.armor * 100)) + "%", kCharX + 470, y + 22);
+        }
+        g.setFont(13, true);
+        if (sel) {
+            g.setColor(kGold);
+            rightAligned(g, "EQUIPPED", kCharX + kCharW - 14, y + 22);
+        } else if (owned) {
+            g.setColor(RGBA(120, 230, 140));
+            rightAligned(g, "OWNED - EQUIP", kCharX + kCharW - 14, y + 22);
+        } else {
+            g.setColor(profile.money >= h.price ? RGBA(255, 255, 255) : RGBA(255, 110, 90));
+            rightAligned(g, "BUY  " + money(h.price), kCharX + kCharW - 14, y + 22);
+        }
+    }
+
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("NIGHT VISION  (B IN MISSION)", kCharX, 544);
+    for (int i = 0; i < cosmetics::kNvgCount; i++) {
+        const cosmetics::NvgDef& n = cosmetics::nvg(i);
+        const double y = kNvgY + i * kNvgStep;
+        const bool sel = profile.nvg == i;
+        const bool owned = profile.ownsNvg(i);
+        const bool hot = hoverCosmetic_ == 200 + i;
+        panel(g, kCharX, y, kCharW, kNvgH, 9, sel ? 210 : hot ? 190 : 140);
+        if (sel) {
+            g.setColor(kGold);
+            g.setStroke(2);
+            g.drawRoundRect(kCharX, y, kCharW, kNvgH, 9, 9);
+            g.setStroke(1);
+        }
+        if (i > 0) {
+            g.setColor(n.tint);
+            g.fillOval(kCharX + 12, y + 9, 16, 16);
+        }
+        g.setFont(14, true);
+        g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
+        g.drawString(n.name, kCharX + 40, y + 22);
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, 140));
+        g.drawString(n.blurb, kCharX + 220, y + 22);
+        g.setFont(13, true);
+        if (sel) {
+            g.setColor(kGold);
+            rightAligned(g, "EQUIPPED", kCharX + kCharW - 14, y + 22);
+        } else if (owned) {
+            g.setColor(RGBA(120, 230, 140));
+            rightAligned(g, "OWNED - EQUIP", kCharX + kCharW - 14, y + 22);
+        } else {
+            g.setColor(profile.money >= n.price ? RGBA(255, 255, 255) : RGBA(255, 110, 90));
+            rightAligned(g, "BUY  " + money(n.price), kCharX + kCharW - 14, y + 22);
+        }
+    }
+    if (noticeT_ > 0) {
+        g.setFont(15, true);
+        g.setColor(RGBA(255, 110, 90, static_cast<int>(255 * std::min(1.0, noticeT_))));
+        centered(g, notice_, kCharX + kCharW / 2.0, 690);
+    }
+}
+
+void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& game) const {
+    g.fillVerticalGradient(0, 0, WIDTH, HEIGHT, RGBA(0, 0, 0, 120), RGBA(0, 0, 0, 215));
+
+    g.setFont(40, true);
+    g.setColor(RGBA(0, 0, 0, 120));
+    g.drawString("FPS GAME", 52, 66);
+    g.setColor(pal::White);
+    g.drawString("FPS GAME", 50, 63);
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("STEALTH   /   SOUND   /   TACTICS", 52, 82);
+
+    // Money chip.
+    {
+        const std::string m = money(profile.money);
+        g.setFont(20, true);
+        const double w = g.stringWidth(m) + 40;
+        panel(g, WIDTH - 50 - w, 40, w, 40, 20, 190);
+        g.setColor(RGBA(120, 230, 140));
+        g.drawString(m, WIDTH - 50 - w + 20, 67);
+    }
+
+    // Tabs.
+    const char* const tabs[3] = {"1  MAP", "2  LOADOUT", "3  CHARACTER"};
+    for (int i = 0; i < 3; i++) {
+        const double x = WIDTH / 2.0 - 270 + i * 184;
+        const bool sel = tab_ == i;
+        g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hoverTab_ == i ? 60 : 28));
+        g.fillRoundRect(x, kTabY, 172, 38, 19, 19);
+        g.setFont(15, true);
+        g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
+        centered(g, tabs[i], x + 86, kTabY + 25);
+    }
+
+    switch (tab_) {
+        case 0: drawMapTab(g, time); break;
+        case 1: drawLoadoutTab(g, time); break;
+        default: drawCharacterTab(g, time, profile, game); break;
+    }
+
+    button(g, WIDTH / 2.0 - kButtonW - 10, kButtonY, "DEPLOY", true, hoverButton_ == 0);
+    button(g, WIDTH / 2.0 + 10, kButtonY, "QUIT", false, hoverButton_ == 1);
 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, "<- ->  choose map      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 14);
+    centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
 }
 
 // ============================================================
@@ -273,18 +919,17 @@ void MainMenu::draw(Canvas& g, double time) const {
 
 namespace {
 
-const char* const kPauseItems[4] = {"RESUME", "RESTART MAP", "MAIN MENU", "QUIT"};
-constexpr int kPauseW = 300;
-constexpr int kPauseItemY = 300;
+const char* const kPauseItems[5] = {"RESUME", "RESTART MAP", "LOADOUT", "MAIN MENU", "QUIT"};
+constexpr int kPauseItemY = 270;
 constexpr int kPauseStep = 56;
 
 } // namespace
 
 int PauseMenu::itemAt(double mx, double my) const {
     double x = WIDTH / 2.0 - kButtonW / 2.0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         double y = kPauseItemY + i * kPauseStep;
-        if (mx >= x && mx < x + kButtonW && my >= y && my < y + kButtonH) {
+        if (inside(mx, my, x, y, kButtonW, kButtonH)) {
             return i;
         }
     }
@@ -292,8 +937,8 @@ int PauseMenu::itemAt(double mx, double my) const {
 }
 
 MenuAction PauseMenu::update() {
-    static const MenuAction kActions[4] = {MenuAction::Resume, MenuAction::Restart, MenuAction::MainMenu,
-                                           MenuAction::Quit};
+    static const MenuAction kActions[5] = {MenuAction::Resume, MenuAction::Restart, MenuAction::Loadout,
+                                           MenuAction::MainMenu, MenuAction::Quit};
     Vector2 m = GetMousePosition();
     int at = itemAt(m.x, m.y);
     if (at >= 0) {
@@ -304,10 +949,10 @@ MenuAction PauseMenu::update() {
         return MenuAction::Resume;
     }
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
-        hover_ = (hover_ + 3) % 4;
+        hover_ = (hover_ + 4) % 5;
     }
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
-        hover_ = (hover_ + 1) % 4;
+        hover_ = (hover_ + 1) % 5;
     }
     if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0)) {
         int chosen = hover_;
@@ -320,15 +965,15 @@ MenuAction PauseMenu::update() {
 void PauseMenu::draw(Canvas& g, const std::string& mapName) const {
     g.setColor(RGBA(0, 0, 0, 150));
     g.fillRect(0, 0, WIDTH, HEIGHT);
-    const double h = 4 * kPauseStep + 150;
-    panel(g, WIDTH / 2.0 - kPauseW / 2.0, kPauseItemY - 110, kPauseW, h, 18, 200);
+    const double h = 5 * kPauseStep + 150;
+    panel(g, WIDTH / 2.0 - 150, kPauseItemY - 110, 300, h, 18, 200);
     g.setFont(32, true);
     g.setColor(pal::White);
     centered(g, "PAUSED", WIDTH / 2.0, kPauseItemY - 54);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 140));
     centered(g, "MAP: " + mapName, WIDTH / 2.0, kPauseItemY - 28);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         button(g, WIDTH / 2.0 - kButtonW / 2.0, kPauseItemY + i * kPauseStep, kPauseItems[i], i == hover_,
                i == hover_);
     }

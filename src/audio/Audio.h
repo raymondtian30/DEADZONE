@@ -42,6 +42,8 @@ public:
     // plays the low-passed copy (heard through a wall). When all voices are
     // busy the oldest one is restarted.
     void play(SampleId id, float volume, float pan = 0.0f, float pitch = 1.0f, bool muffled = false);
+    // Overall level 0..1 (the deafness after a flashbang). No-op without a device.
+    void setMasterVolume(float v);
     int loadedSamples() const;
     int missingSamples() const;
 

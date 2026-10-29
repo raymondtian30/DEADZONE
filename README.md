@@ -20,8 +20,13 @@ radio each other, flank and set ambushes.
 make test       # headless test suite (AI, hearing, navigation, audio, maps)
 ```
 
-The game opens on a start menu: pick a map (or Random) and press **Deploy**.
-**Esc** in game opens the pause menu (resume / restart map / main menu / quit).
+The game opens on a start menu with three tabs (Tab or 1 / 2 / 3):
+
+- **Map:** pick one of four layouts, or Random.
+- **Loadout:** choose a primary, a secondary and two utilities. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor.
+- **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
+
+Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / change loadout / main menu / quit).
 
 Screenshot and testing flags skip the menu:
 
@@ -41,10 +46,11 @@ Screenshot and testing flags skip the menu:
 | Right mouse | Aim down sights |
 | Shift / C | Sprint (loud) / crouch (quiet, hides behind waist-high cover) |
 | Q / E | Lean left / right |
-| 1 / 2 | Rifle / pistol |
-| V | Rifle fire mode (auto / burst / semi) |
-| T | Fit / remove the rifle suppressor (takes about a second; rifle only) |
-| G | Throw a frag grenade (3 per life; hand throw animation) |
+| 1 / 2 | Primary / secondary |
+| V | Fire mode (the modes your gun allows) |
+| T | Fit / remove the suppressor (about a second; primaries that allow one) |
+| G / H | Throw the selected utility / switch utility |
+| B | Night vision on / off (if goggles are fitted) |
 | X | Open a door quietly; **hold** to pick a locked door |
 | F | Kick a door (fast, loud, staggers whoever is behind it) |
 | R | Reload |
@@ -52,6 +58,39 @@ Screenshot and testing flags skip the menu:
 | M | Big map (replaces the corner map while open) |
 | N | New map (also respawns) |
 | Esc | Pause menu |
+
+## Weapons and utilities
+
+Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [src/core/Weapons.h](src/core/Weapons.h).
+
+| Primary | Notes |
+|---|---|
+| M4 carbine | Balanced; auto, burst or semi |
+| AK-74 | Harder hitting, more recoil |
+| MP5 SMG | Very fast, light, quieter, accurate on the move |
+| Pump shotgun | 9 pellets, deadly up close, very loud, no suppressor |
+| Sniper rifle | 95 damage, heavy zoom, slow cycling, poor from the hip |
+| LMG | 100 rounds, auto only, heavy and loud |
+
+| Secondary | Notes |
+|---|---|
+| M9 pistol | Accurate sidearm |
+| .357 revolver | 70 damage, six rounds, very loud |
+| Machine pistol | Fully automatic, 20 rounds |
+
+| Utility | Effect |
+|---|---|
+| Frag grenade (x2) | Lethal blast; enemies who see it land run |
+| Flashbang (x3) | A 130 dB bang. Anyone with a line of sight is blinded (worst if looking at it) and deafened, **including you**. Blinded enemies stumble and fire blind |
+| Decoy (x2) | Lands and beeps for about nine seconds; enemies go and check it without learning where you are |
+
+## Money and character
+
+Missions pay money: **$30** per kill, **+$10** for a headshot (which also does double damage), and **+$5** if the enemy never saw you. Money, purchases and what you wear are saved in `~/.fpsgame_profile.txt`.
+
+- **Uniforms** (free): woodland, desert, urban, arctic, midnight, ranger. Your sleeves and your third-person model match.
+- **Helmets** (bought): boonie hat, wool beanie, FAST, ballistic and heavy visor. The last three also absorb 6%, 12% and 18% of incoming damage.
+- **Night vision** (bought): green or white phosphor. Press **B** in a mission. The goggles show on your helmet in third person.
 
 ## Stealth and sound
 
@@ -87,7 +126,7 @@ There are four personalities, each with its own hearing, sight, aim, speed, rang
 
 Navigation uses A* on a 40-unit grid, with a per-frame path budget, string-pulled paths and stuck recovery. Enemies open doors on their route, which is audible.
 
-All tuning values (dB levels, hearing, reaction times, ranges, accuracy, squad sizes, suppressor) live in [src/core/Balance.h](src/core/Balance.h).
+All stealth and AI tuning (dB levels, hearing, reaction times, ranges, squad sizes, suppressor, rewards, flashbang) lives in [src/core/Balance.h](src/core/Balance.h); weapons are in [src/core/Weapons.h](src/core/Weapons.h) and cosmetics in [src/core/Cosmetics.h](src/core/Cosmetics.h).
 
 ## Maps
 
@@ -138,13 +177,13 @@ src/
 │   ├── SoundModel        #   dB falloff, radii, wall loss, SoundEvent
 │   ├── Awareness         #   unaware / suspicious / alert / combat state machine
 │   └── NavGrid           #   walkability, A*, sound flood, cover cells
-├── core/                 # Config, Balance (all tuning), math, RNG, parallelFor
+├── core/                 # Config, Balance, Weapons, Cosmetics, Profile (save file), math, RNG
 ├── world/                # IRect, Door, MapLayout, MapGenerator (4 layouts)
 ├── entities/             # Player, Enemy (+ tactics), Bullet
 ├── effects/              # Impact, Particle, Ping, Tracer, Grenade
 ├── audio/                # Sample bank (voices, pan, pitch, muffled copies) + tones
 ├── gfx/                  # Canvas (2D GPU drawing), PixelImage
-├── ui/                   # Start menu and pause menu
+├── ui/                   # Start menu (map / loadout / character) and pause menu
 └── game/                 # The Game class, split by concern:
     ├── GameInit.cpp      #   level loading, spawning, actions
     ├── GameSound.cpp     #   sound events, hearing, noise meter
@@ -164,4 +203,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 6.1.1
+version 6.2.0

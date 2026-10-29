@@ -300,3 +300,9 @@ int Audio::loadedSamples() const {
 int Audio::missingSamples() const {
     return impl_->missing;
 }
+
+void Audio::setMasterVolume(float v) {
+    if (impl_->ready) {
+        SetMasterVolume(std::max(0.0f, std::min(1.0f, v)));
+    }
+}

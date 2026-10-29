@@ -274,7 +274,7 @@ void Game::drawHUD(Canvas& g) {
     // Controls hint (single dim line).
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 110));
-    g.drawString("1/2 Weapon  3 Camera  V Fire  T Suppressor  G Grenade  X Open/Pick  F Kick  R Reload  "
+    g.drawString("1/2 Weapon  3 Camera  V Fire  T Suppressor  G Throw  H Utility  X Open/Pick  F Kick  R Reload  "
                  "Q/E Lean  M Map  Esc Menu", 14, HEIGHT - 14);
 
     // Kill feed under the minimap.
@@ -292,6 +292,8 @@ void Game::drawHUD(Canvas& g) {
         }
     }
 
+    drawFlashOverlay(g);
+
     if (fadeIn > 0) {
         g.setColor(RGBA(0, 0, 0, static_cast<int>(255 * fadeIn)));
         g.fillRect(0, 0, WIDTH, HEIGHT);
@@ -299,9 +301,10 @@ void Game::drawHUD(Canvas& g) {
 }
 
 void Game::drawStatusCard(Canvas& g) {
-    int magNow = player.weapon == 0 ? player.mag : player.secondaryMag;
-    int magSizeNow = player.weapon == 0 ? player.magSize : player.secondaryMagSize;
-    int reserveNow = player.weapon == 0 ? player.reserve : player.secondaryReserve;
+    const loadout::WeaponDef& wd = wdef();
+    int magNow = player.mag[player.weapon];
+    int magSizeNow = wd.magSize;
+    int reserveNow = player.reserve[player.weapon];
 
     const int cardX = 14;
     const int cardW = 250;
@@ -312,8 +315,8 @@ void Game::drawStatusCard(Canvas& g) {
 
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 200));
-    std::string weaponName = player.weapon == 0 ? "RIFLE" : "PISTOL";
-    std::string modeName = player.weapon == 0 ? FIRE_MODE_NAMES[player.fireMode] : "SEMI";
+    std::string weaponName = wd.name;
+    std::string modeName = FIRE_MODE_NAMES[fm()];
     g.drawString(weaponName + "  -  " + modeName, cardX + 14, cardY + 20);
     if (suppressedNow() || (player.weapon == 0 && player.suppressorT > 0)) {
         int tx = cardX + 14 + g.stringWidth(weaponName + "  -  " + modeName) + 10;
@@ -347,13 +350,14 @@ void Game::drawStatusCard(Canvas& g) {
     smallFont(g);
     g.setColor(pal::White);
     g.drawString("HP " + std::to_string(static_cast<int>(player.health)), cardX + 14, hpBarY - 5);
-    const std::string frags = "FRAG x" + std::to_string(player.grenades);
-    g.setColor(player.grenades > 0 ? RGBA(255, 255, 255, 200) : RGBA(255, 255, 255, 80));
-    g.drawString(frags, cardX + cardW - 14 - g.stringWidth(frags), hpBarY - 5);
+    static const char* const kShort[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY"};
+    const std::string util = std::string(kShort[player.utilSel]) + " x" + std::to_string(player.util[player.utilSel]);
+    g.setColor(player.util[player.utilSel] > 0 ? RGBA(255, 255, 255, 210) : RGBA(255, 255, 255, 80));
+    g.drawString(util, cardX + cardW - 14 - g.stringWidth(util), hpBarY - 5);
 
     if (player.reloading) {
         int barW = cardW - 28;
-        int filled = static_cast<int>(barW * std::min(1.0, player.reloadT / RELOAD_TIME));
+        int filled = static_cast<int>(barW * std::min(1.0, player.reloadT / wd.reloadTime));
         g.setColor(pal::DarkGray);
         g.fillRect(cardX + 14, cardY + cardH - 12, barW, 5);
         g.setColor(pal::Yellow);

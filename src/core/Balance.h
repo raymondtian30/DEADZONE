@@ -26,6 +26,8 @@ inline constexpr double NOISE_DOOR_OPEN_QUIET = 28;   // player easing a door op
 inline constexpr double NOISE_LOCKPICK = 14;          // per pick click
 inline constexpr double LOCKPICK_TIME = 2.6;          // seconds of holding X
 inline constexpr double NOISE_GRENADE_BOUNCE = 40;
+inline constexpr double NOISE_FLASHBANG = 130;
+inline constexpr double NOISE_DECOY = 86;
 
 // World units walked per footstep (one noise event per step).
 inline constexpr double STRIDE_CROUCH = 62;
@@ -162,9 +164,22 @@ inline constexpr double SUPPRESSOR_FIT_TIME = 1.15;
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
+// ---- flashbang / decoy ----
+inline constexpr double FLASH_RADIUS = 950;            // blinds anyone with a line of sight inside this
+inline constexpr double FLASH_PLAYER_MAX = 6.0;        // white-out at point blank, looking at it
+inline constexpr double FLASH_ENEMY_MAX = 7.0;
+inline constexpr double FLASH_BEHIND_FACTOR = 0.22;    // looking away still dazzles a little
+inline constexpr double DECOY_DURATION = 9.0;
+inline constexpr double DECOY_BEEP_INTERVAL = 0.75;
+
+// ---- money (spent on helmets and night vision) ----
+inline constexpr int REWARD_KILL = 30;
+inline constexpr int REWARD_HEADSHOT = 10;
+inline constexpr int REWARD_UNDETECTED = 5;   // the enemy never saw the player
+inline constexpr double HEADSHOT_MULT = 2.0;  // damage multiplier for a hit to the head
+
 // ---- level ----
 inline constexpr int ENEMY_COUNT = 16;
-inline constexpr int GRENADES_PER_LIFE = 3;
 inline constexpr double GRENADE_FUSE = 2.2;
 inline constexpr double GRENADE_RADIUS = 330;
 inline constexpr double GRENADE_DAMAGE = 140;

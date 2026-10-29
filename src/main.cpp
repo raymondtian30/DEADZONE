@@ -11,9 +11,14 @@
 //   --yaw RAD                       starting view direction (screenshots)
 //   --frame-enemy                   start facing the nearest enemy (screenshots)
 //   --fit-suppressor                start fitting the suppressor (screenshots)
+//   --tab N                         open the menu on tab 0 map / 1 loadout / 2 character (with --menu)
 //   --menu                          screenshot the start menu instead
 //   --third-person                  start in the shoulder camera
 //   --grenade                       drop a live grenade just ahead
+//   --primary N --secondary N       weapon ids (see core/Weapons.h) (screenshots)
+//   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy
+//   --uniform N --helmet N --nvg N  wear cosmetics without saving (screenshots)
+//   --nvg-on                        start with night vision on (screenshots)
 //   --throw                         throw a grenade at start (screenshots)
 //   --center                        start in the open middle of the map (screenshots)
 //   --weapon N                      start with weapon 0 rifle / 1 pistol (screenshots)
@@ -94,7 +99,13 @@ void handleActionKeys(Game& game) {
         game.kickDoor();
     }
     if (IsKeyPressed(KEY_G)) {
-        game.throwGrenade();
+        game.throwUtility();
+    }
+    if (IsKeyPressed(KEY_B)) {
+        game.toggleNvg();
+    }
+    if (IsKeyPressed(KEY_H)) {
+        game.cycleUtility();
     }
     if (IsKeyPressed(KEY_T)) {
         game.toggleSuppressor();
@@ -118,6 +129,10 @@ int main(int argc, char** argv) {
     bool grenadeShot = false;
     bool centerShot = false;
     bool throwShot = false;
+    int primaryShot = -1, secondaryShot = -1, utilA = -1, utilB = -1;
+    int uniformShot = -1, helmetShot = -1, nvgShot = -1;
+    bool nvgOnShot = false;
+    int tabShot = 0;
     int weaponShot = 0;
     bool fitSuppressor = false;
     for (int i = 1; i < argc; i++) {
@@ -131,6 +146,23 @@ int main(int argc, char** argv) {
             options.seed = std::strtoull(argv[++i], nullptr, 10);
         } else if (std::strcmp(argv[i], "--third-person") == 0) {
             thirdShot = true;
+        } else if (std::strcmp(argv[i], "--primary") == 0 && i + 1 < argc) {
+            primaryShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--secondary") == 0 && i + 1 < argc) {
+            secondaryShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--utils") == 0 && i + 2 < argc) {
+            utilA = std::atoi(argv[++i]);
+            utilB = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--uniform") == 0 && i + 1 < argc) {
+            uniformShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--helmet") == 0 && i + 1 < argc) {
+            helmetShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--nvg") == 0 && i + 1 < argc) {
+            nvgShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--tab") == 0 && i + 1 < argc) {
+            tabShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--nvg-on") == 0) {
+            nvgOnShot = true;
         } else if (std::strcmp(argv[i], "--throw") == 0) {
             throwShot = true;
         } else if (std::strcmp(argv[i], "--center") == 0) {
@@ -151,6 +183,10 @@ int main(int argc, char** argv) {
         }
     }
     const bool scripted = screenshotPath != nullptr;
+    // Screenshot runs never touch the player's real save file.
+    if (!scripted) {
+        options.profilePath = defaultProfilePath();
+    }
 
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
@@ -172,6 +208,7 @@ int main(int argc, char** argv) {
         // Interactive runs start at the menu; screenshot runs go straight in.
         Screen screen = scripted && !menuShot ? Screen::Playing : Screen::Menu;
         MainMenu mainMenu;
+        mainMenu.openTab(tabShot);
         PauseMenu pauseMenu;
         Game game(audio, assets, options);
         if (frameEnemy) {
@@ -179,6 +216,25 @@ int main(int argc, char** argv) {
         }
         if (fitSuppressor) {
             game.toggleSuppressor();
+        }
+        {
+            // Screenshot-only overrides: loadout and cosmetics.
+            loadout::Loadout kit = game.currentLoadout();
+            if (primaryShot >= 0) kit.primary = primaryShot;
+            if (secondaryShot >= 0) kit.secondary = secondaryShot;
+            if (utilA >= 0 && utilB >= 0) {
+                kit.util[0] = utilA;
+                kit.util[1] = utilB;
+            }
+            if (primaryShot >= 0 || secondaryShot >= 0 || utilA >= 0) {
+                game.setLoadout(kit);
+                game.newLevel(options.layout);
+            }
+            Profile& pr = game.profile();
+            if (uniformShot >= 0) pr.uniform = uniformShot;
+            if (helmetShot >= 0) pr.helmet = helmetShot;
+            if (nvgShot >= 0) pr.nvg = nvgShot;
+            if (nvgOnShot) game.toggleNvg();
         }
         if (centerShot) {
             game.moveToCenter();
@@ -191,7 +247,7 @@ int main(int argc, char** argv) {
         }
         if (throwShot) {
             game.skipFade();
-            game.throwGrenade();
+            game.throwUtility();
         }
         if (thirdShot) {
             game.toggleCamera();
@@ -225,10 +281,14 @@ int main(int argc, char** argv) {
 
             switch (screen) {
                 case Screen::Menu: {
-                    MenuAction a = scripted ? MenuAction::None : mainMenu.update();
+                    MenuAction a = scripted ? MenuAction::None : mainMenu.update(game.profile());
                     if (a == MenuAction::SelectionChanged) {
+                        game.setLoadout(mainMenu.loadout());
                         game.newLevel(mainMenu.layout());
+                    } else if (a == MenuAction::ProfileChanged) {
+                        game.saveProfile();
                     } else if (a == MenuAction::Play) {
+                        game.setLoadout(mainMenu.loadout());
                         game.newLevel(mainMenu.layout());
                         enterPlay();
                     } else if (a == MenuAction::Quit) {
@@ -256,8 +316,12 @@ int main(int argc, char** argv) {
                     } else if (a == MenuAction::Restart) {
                         game.regenerateMap();
                         enterPlay();
+                    } else if (a == MenuAction::Loadout) {
+                        mainMenu.openTab(1);
+                        enterMenu(Screen::Menu);
                     } else if (a == MenuAction::MainMenu) {
                         game.newLevel(mainMenu.layout());
+                        mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
                     } else if (a == MenuAction::Quit) {
                         quit = true;
@@ -272,7 +336,7 @@ int main(int argc, char** argv) {
             canvas.beginFrame();
             if (screen == Screen::Menu) {
                 game.renderBackdrop(canvas, dt);
-                mainMenu.draw(canvas, menuTime);
+                mainMenu.draw(canvas, menuTime, game.profile(), game);
             } else {
                 game.render(canvas);
                 if (screen == Screen::Paused) {

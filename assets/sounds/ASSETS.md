@@ -27,6 +27,11 @@ That copy plays when a sound reaches the player through walls or closed doors.
 
 Sounds in `assets/` itself (`gunshot.wav`, `gun-reload.wav`) were already in
 the project; their origin isn't recorded in the repository.
+| `flashbang` | Flashbang detonation | [Flash bang sound](https://opengameart.org/content/flash-bang-sound) (teeeece), first 3.6 s | CC0 |
+| `shotgun_shot`, `sniper_shot`, `revolver_shot` | Pump shotgun, sniper rifle and revolver reports | Derived from [Random gunfire SFX](https://opengameart.org/content/random-gunfire-sfx) (iamoneabe): pitched down, low-passed and given echoes | CC0 |
+| `smg_shot` | MP5 and machine pistol | Derived from `22 Pistol.wav` ([Gunshots](https://opengameart.org/content/gunshots), kurt): pitched up and shortened | CC0 |
+| `shotgun_pump`, `shotgun_reload` | Pump action and shotgun reload | [Toy double barrel shotgun sounds](https://opengameart.org/content/toy-double-barrel-shotgun-sounds) (JumboSizedFish) | CC0 |
+| `tinnitus`, `throw_whoosh` | Ringing after a flashbang; pin-pull and throw | Synthesised by `tools/process_sounds.py` (no third-party source) | project asset |
 
 ## How each event uses them
 

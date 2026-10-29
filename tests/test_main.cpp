@@ -80,8 +80,16 @@ struct GameTest {
     Audio audio;  // never initialised: every sound call is a silent no-op
     Game game;
 
+    static GameOptions options(int layout, uint64_t seed, bool enemies) {
+        GameOptions o;
+        o.layout = layout;
+        o.seed = seed;
+        o.enemies = enemies;
+        return o;
+    }
+
     explicit GameTest(int layout = -1, uint64_t seed = 1, bool enemies = false)
-        : game(audio, "assets", GameOptions{layout, seed, enemies}) {}
+        : game(audio, "assets", options(layout, seed, enemies)) {}
 
     // Replace the level with a bordered empty map plus the given walls/doors.
     void setMap(const std::vector<IRect>& extraWalls, const std::vector<Door>& extraDoors = {},
@@ -159,6 +167,44 @@ struct GameTest {
     }
 
     bool suppressed() { return game.suppressedNow(); }
+    Profile& profile() { return game.profile(); }
+    void applyKit(const loadout::Loadout& k) {
+        game.setLoadout(k);
+        game.applyLoadout();
+    }
+    void throwKind(int kind) {
+        game.player.utilSel = kind;
+        game.player.util[kind] = std::max(1, game.player.util[kind]);
+        game.throwT = 0;
+        game.throwUtility();
+    }
+    Grenade& addGrenade(int kind, double x, double y, double fuse) {
+        Grenade g(x, y, 0, 0, fuse);
+        g.kind = kind;
+        g.h = 0.04;
+        g.vh = 0;
+        game.grenades.push_back(g);
+        return game.grenades.back();
+    }
+    std::vector<Grenade>& grenades() { return game.grenades; }
+    void flash(double x, double y) { game.flashbangAt(x, y); }
+    bool headshotY(int y, double d) { return game.headshotY(y, d); }
+    double horizon() { return game.cameraHorizon(); }
+    void nvgToggle() { game.toggleNvg(); }
+    bool nvgIsOn() { return game.nvgOn; }
+    std::vector<Bullet>& bullets() { return game.bullets; }
+    std::vector<Bullet>& enemyBullets() { return game.enemyBullets; }
+    void cycleMode() { game.cycleFireMode(); }
+    int mode() { return game.fm(); }
+    void select(int slot) { game.selectWeapon(slot); }
+    std::vector<SoundEvent>& sounds() { return game.soundEvents; }
+    double heardWarning() { return game.heardT; }
+    void damage(Enemy& e, double dmg, bool head) { game.damageEnemy(e, dmg, game.player.x, game.player.y, head); }
+    void hit(double amount) {
+        Bullet b = Bullet::enemyShot(game.player.x - 4, game.player.y, 0);
+        b.damage = amount;
+        game.enemyBullets.push_back(b);
+    }
     double recoilPitch() { return game.recoilPitch; }
     void shoot() {
         game.lastShot = -10;
@@ -700,6 +746,304 @@ TEST(lockpicking_is_quiet_kicking_is_loud) {
 }
 
 // ============================================================
+// WEAPONS / LOADOUTS
+// ============================================================
+
+TEST(weapon_table_is_sane) {
+    using namespace loadout;
+    int primaries = 0;
+    int secondaries = 0;
+    for (int i = 0; i < WEAPON_COUNT; i++) {
+        const WeaponDef& w = def(i);
+        (w.primary ? primaries : secondaries)++;
+        CHECK_MSG(w.damage > 0 && w.magSize > 0 && w.fireDelay > 0 && w.modes != 0 && w.reserve >= w.magSize,
+                  "%s", w.name);
+        CHECK(w.sDamage >= 0 && w.sDamage <= 1 && w.sQuiet >= 0 && w.sQuiet <= 1);
+        if (w.suppressedDb > 0) {
+            CHECK_MSG(w.suppressedDb < w.noiseDb - 30, "%s suppressor must really help", w.name);
+        }
+        CHECK(w.noiseDb > bal::NOISE_WALK_STEP * 2);  // every gun is far louder than footsteps
+    }
+    CHECK(primaries >= 5);
+    CHECK(secondaries >= 3);
+    CHECK(def(SNIPER).damage > def(M4).damage * 3);
+    CHECK(def(SNIPER).adsFov < def(M4).adsFov * 0.5);   // real zoom
+    CHECK(def(SMG).fireDelay < def(M4).fireDelay);
+    CHECK(def(REVOLVER).damage > def(M9).damage);
+    CHECK(def(SHOTGUN).pellets > 5 && def(SHOTGUN).suppressedDb == 0);  // loud, no suppressor
+    CHECK(def(LMG).magSize >= 100 && def(LMG).moveSpeed < 1.0);          // heavy
+    CHECK(def(SMG).noiseDb < def(M4).noiseDb);                           // 9mm is quieter
+}
+
+TEST(loadout_is_applied_to_ammo_fire_modes_and_utilities) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.primary = loadout::SHOTGUN;
+    k.secondary = loadout::REVOLVER;
+    k.util[0] = loadout::UTIL_FLASH;
+    k.util[1] = loadout::UTIL_DECOY;
+    t.applyKit(k);
+    Player& p = t.player();
+    CHECK(p.mag[0] == 6 && p.reserve[0] == 36);
+    CHECK(p.mag[1] == 6 && p.reserve[1] == 36);
+    CHECK(p.util[loadout::UTIL_FLASH] == 3 && p.util[loadout::UTIL_DECOY] == 2 && p.util[loadout::UTIL_FRAG] == 0);
+    CHECK(p.utilSel == loadout::UTIL_FLASH);
+    CHECK(t.mode() == loadout::SEMI);  // the shotgun only allows semi
+    t.cycleMode();
+    CHECK(t.mode() == loadout::SEMI);
+
+    k.primary = loadout::M4;
+    t.applyKit(k);
+    CHECK(t.mode() == loadout::AUTO);
+    t.cycleMode();
+    CHECK(t.mode() == loadout::BURST);
+    t.cycleMode();
+    CHECK(t.mode() == loadout::SEMI);
+    t.cycleMode();
+    CHECK(t.mode() == loadout::AUTO);
+}
+
+TEST(every_gun_fires_uses_ammo_and_makes_its_own_noise) {
+    using namespace loadout;
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        GameTest t;
+        t.setMap({});
+        Loadout k;
+        if (def(w).primary) {
+            k.primary = w;
+        } else {
+            k.secondary = w;
+        }
+        t.applyKit(k);
+        t.select(def(w).primary ? 0 : 1);
+        t.placePlayer(1000, 1800, 0);
+        const int slot = def(w).primary ? 0 : 1;
+        const int before = t.player().mag[slot];
+        t.sounds().clear();
+        t.shoot();
+        CHECK_MSG(t.player().mag[slot] == before - 1, "%s did not use a round", def(w).name);
+        CHECK_MSG(!t.bullets().empty(), "%s fired nothing", def(w).name);
+        CHECK_MSG(static_cast<int>(t.bullets().size()) == def(w).pellets, "%s fired %zu projectiles", def(w).name,
+                  t.bullets().size());
+        double loudest = 0;
+        for (const SoundEvent& e : t.sounds()) {
+            loudest = std::max(loudest, e.db);
+        }
+        CHECK_MSG(std::fabs(loudest - def(w).noiseDb) < 0.01, "%s noise %.0f vs %.0f", def(w).name, loudest, def(w).noiseDb);
+        t.run(def(w).fireDelay + 0.1);
+    }
+}
+
+TEST(suppressor_only_on_guns_that_allow_it) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Loadout k;
+    k.primary = SHOTGUN;
+    t.applyKit(k);
+    t.game.toggleSuppressor();
+    CHECK(t.player().suppressorT == 0);  // no suppressor for the pump shotgun
+    k.primary = SMG;
+    t.applyKit(k);
+    t.game.toggleSuppressor();
+    CHECK(t.player().suppressorT > 0);
+    t.run(bal::SUPPRESSOR_FIT_TIME + 0.1);
+    t.sounds().clear();
+    t.shoot();
+    double loudest = 0;
+    for (const SoundEvent& e : t.sounds()) {
+        loudest = std::max(loudest, e.db);
+    }
+    CHECK(std::fabs(loudest - def(SMG).suppressedDb) < 0.01);
+}
+
+// ============================================================
+// FLASHBANG / DECOY
+// ============================================================
+
+TEST(flashbang_blinds_only_those_with_line_of_sight_and_worst_when_looking) {
+    GameTest t;
+    t.setMap({{2300, 1500, 40, 700}});   // a wall between the flash and the far side
+    t.placePlayer(1600, 1800, 0);         // looking east, toward the flash point
+    Enemy& seen = t.addEnemy(2000, 1900, 0, bal::Personality::Cautious);          // faces the flash (east)
+    Enemy& away = t.addEnemy(2000, 1700, cfg::kPi, bal::Personality::Cautious);   // back turned
+    Enemy& behind = t.addEnemy(2600, 1800, cfg::kPi, bal::Personality::Cautious); // behind the wall
+    (void)seen; (void)away; (void)behind;
+    t.flash(2150, 1800);
+    CHECK(t.enemy(0).blindT > 3.0);
+    CHECK(t.enemy(1).blindT > 0.5 && t.enemy(1).blindT < t.enemy(0).blindT);  // dazzled less when looking away
+    CHECK(t.enemy(2).blindT == 0);                                              // the wall protects
+    CHECK(t.player().blindT > 2.0);
+    CHECK(t.player().deafT > 2.0);
+    // The bang itself is a huge, alarming noise event.
+    bool bang = false;
+    for (const SoundEvent& e : t.sounds()) {
+        bang = bang || (e.db >= bal::NOISE_FLASHBANG - 0.1 && sound::alarming(e.cat));
+    }
+    CHECK(bang);
+
+    GameTest away2;
+    away2.setMap({});
+    away2.placePlayer(1600, 1800, cfg::kPi);   // facing away from the flash
+    away2.flash(2150, 1800);
+    CHECK(away2.player().blindT > 0 && away2.player().blindT < t.player().blindT);
+
+    GameTest wall;
+    wall.setMap({{1900, 1500, 40, 700}});
+    wall.placePlayer(1600, 1800, 0);
+    wall.flash(2150, 1800);
+    CHECK(wall.player().blindT == 0);          // not in view: no white-out
+}
+
+TEST(blinded_enemy_cannot_see_the_player_until_it_recovers) {
+    GameTest t;
+    t.setMap({});
+    Enemy& e = t.addEnemy(2400, 1800, 0, bal::Personality::Aggressive);
+    e.aw.alarm();                       // on edge: wide view, quick to react
+    t.placePlayer(2900, 1800, cfg::kPi);
+    t.enemy(0).blindT = 2.5;
+    t.enemy(0).stun = 2.5;
+    t.run(2.0);
+    CHECK(t.enemy(0).aw.state != AwareState::Combat);   // in plain view but blind
+    t.run(3.0);
+    CHECK(t.enemy(0).aw.state == AwareState::Combat);   // sees again
+}
+
+TEST(decoy_draws_enemies_without_revealing_the_player) {
+    GameTest t;
+    t.setMap({});
+    t.addEnemy(2400, 1700, cfg::kPi / 2, bal::Personality::Cautious);
+    t.placePlayer(1000, 2400, 0);
+    Vec2 start{t.enemy(0).x, t.enemy(0).y};
+    t.addGrenade(loadout::UTIL_DECOY, 2900, 1700, 0.3);
+    t.run(5.0);
+    Enemy& e = t.enemy(0);
+    CHECK_MSG(e.aw.atLeast(AwareState::Suspicious), "state %s", awareName(e.aw.state));
+    CHECK(!e.hasLkp);                      // it heard noise, it did not find the player
+    CHECK(t.heardWarning() == 0);          // and the HUD does not claim the player was heard
+    CHECK(e.x > start.x + 60);             // it walked toward the decoy
+    CHECK(t.grenades().size() == 1);    // still beeping
+    t.run(bal::DECOY_DURATION + 1.0);
+    CHECK(t.grenades().empty());        // burnt out
+}
+
+TEST(thrown_utilities_fly_and_pay_out_their_fuse) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.throwKind(loadout::UTIL_FLASH);
+    CHECK(t.grenades().size() == 1 && t.grenades()[0].kind == loadout::UTIL_FLASH);
+    t.run(loadout::utilDef(loadout::UTIL_FLASH).fuse + 0.3);
+    CHECK(t.grenades().empty());
+}
+
+// ============================================================
+// MONEY / COSMETICS
+// ============================================================
+
+TEST(kills_pay_headshots_and_undetected_kills_pay_extra) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    for (int i = 0; i < 4; i++) {
+        t.addEnemy(2000 + i * 100, 2000, 0, bal::Personality::Cautious);
+    }
+    int m0 = t.profile().money;
+    t.damage(t.enemy(0), 999, false);   // never saw the player
+    CHECK(t.profile().money == m0 + 30 + 5);
+    m0 = t.profile().money;
+    t.damage(t.enemy(1), 999, true);    // headshot, never saw the player
+    CHECK(t.profile().money == m0 + 30 + 10 + 5);
+    m0 = t.profile().money;
+    t.enemy(2).aw.see(5.0, 1.0);        // this one spotted the player
+    t.damage(t.enemy(2), 999, false);
+    CHECK(t.profile().money == m0 + 30);
+    m0 = t.profile().money;
+    t.enemy(3).aw.see(5.0, 1.0);
+    t.damage(t.enemy(3), 999, true);
+    CHECK(t.profile().money == m0 + 30 + 10);
+}
+
+TEST(headshot_band_is_the_top_of_the_soldier) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const double d = 500;
+    double wallH = cfg::HEIGHT * cfg::WALL_SCALE / d;
+    double H = wallH * 0.52;
+    double feet = t.horizon() + wallH / 2;
+    CHECK(t.headshotY(static_cast<int>(feet - H * 0.92), d));
+    CHECK(!t.headshotY(static_cast<int>(feet - H * 0.5), d));
+    CHECK(!t.headshotY(static_cast<int>(feet - H * 0.05), d));
+}
+
+TEST(helmets_cost_money_and_absorb_damage) {
+    Profile p;
+    p.money = 100;
+    CHECK(p.buyOrEquipHelmet(1));                     // boonie, $60
+    CHECK(p.money == 40 && p.helmet == 1 && p.ownsHelmet(1));
+    CHECK(!p.buyOrEquipHelmet(3));                    // FAST, $180: cannot afford
+    CHECK(p.money == 40 && p.helmet == 1);
+    CHECK(p.buyOrEquipHelmet(0));                     // the issue helmet is free to swap back to
+    CHECK(p.buyOrEquipHelmet(1) && p.money == 40);    // already owned: re-equip is free
+    p.money = 1000;
+    CHECK(p.buyOrEquipNvg(2) && p.nvg == 2 && p.money == 1000 - cosmetics::nvg(2).price);
+    CHECK(cosmetics::helmet(5).armor > cosmetics::helmet(3).armor && cosmetics::helmet(0).armor == 0);
+
+    GameTest bare;
+    bare.setMap({});
+    bare.placePlayer(1000, 1800, 0);
+    bare.hit(20);
+    bare.run(0.05);
+    GameTest armoured;
+    armoured.setMap({});
+    armoured.placePlayer(1000, 1800, 0);
+    armoured.profile().helmet = 5;
+    armoured.profile().helmetsOwned |= 1u << 5;
+    armoured.hit(20);
+    armoured.run(0.05);
+    std::printf("    20 damage: bare %.1f hp lost, heavy helmet %.1f hp lost\n", 100 - bare.player().health,
+                100 - armoured.player().health);
+    CHECK(bare.player().health < armoured.player().health);
+    CHECK(std::fabs((100 - armoured.player().health) - 20 * (1 - cosmetics::helmet(5).armor)) < 0.01);
+}
+
+TEST(profile_saves_and_loads_what_you_own) {
+    const std::string path = "build/test_profile.txt";
+    Profile a;
+    a.money = 777;
+    a.uniform = 3;
+    a.buyOrEquipHelmet(0);
+    a.helmetsOwned |= (1u << 2) | (1u << 4);
+    a.helmet = 4;
+    a.nvgOwned |= 1u << 1;
+    a.nvg = 1;
+    CHECK(a.save(path));
+    Profile b;
+    CHECK(b.load(path));
+    CHECK(b.money == 777 && b.uniform == 3 && b.helmet == 4 && b.nvg == 1);
+    CHECK(b.ownsHelmet(2) && b.ownsHelmet(4) && !b.ownsHelmet(5));
+    CHECK(b.ownsNvg(1) && !b.ownsNvg(2));
+    std::remove(path.c_str());
+    Profile c;
+    CHECK(!c.load("build/does_not_exist.txt") && c.money == 0);
+    CHECK(!c.save("") && !c.load(""));   // no path: no persistence (tests, screenshots)
+}
+
+TEST(night_vision_needs_goggles) {
+    GameTest t;
+    t.setMap({});
+    t.nvgToggle();
+    CHECK(!t.nvgIsOn());                   // nothing fitted
+    t.profile().nvg = 1;
+    t.nvgToggle();
+    CHECK(t.nvgIsOn());
+    t.nvgToggle();
+    CHECK(!t.nvgIsOn());
+}
+
+// ============================================================
 // LOW COVER / SUPPRESSOR
 // ============================================================
 
@@ -747,9 +1091,9 @@ TEST(suppressor_is_rifle_only_takes_time_and_kicks_harder) {
     t.run(1.0);
     t.game.toggleSuppressor();
     CHECK(t.player().suppressorT > 0);
-    int magBefore = t.player().mag;
+    int magBefore = t.player().mag[0];
     t.shoot();  // cannot fire mid-fit
-    CHECK(t.player().mag == magBefore);
+    CHECK(t.player().mag[0] == magBefore);
     t.run(bal::SUPPRESSOR_FIT_TIME + 0.1);
     CHECK(t.suppressed());
     t.run(1.0);

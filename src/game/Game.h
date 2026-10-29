@@ -11,6 +11,7 @@
 #include "core/Balance.h"
 #include "core/Config.h"
 #include "core/MathUtil.h"
+#include "core/Profile.h"
 #include "core/Random.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
@@ -23,6 +24,7 @@ class Canvas;
 
 // Start-up options (command line / tests).
 struct GameOptions {
+    std::string profilePath;  // save file for money / cosmetics ("" = no saving)
     int layout = -1;       // -1 = random map layout each time
     uint64_t seed = 0;     // 0 = random
     bool enemies = true;
@@ -82,12 +84,18 @@ struct LowHits {
 // How a soldier is drawn (enemies and the third-person player).
 struct SoldierLook {
     RGBA uniform, uniformDark, pants, vest, helmet, gear, skin;
+    int helmetStyle = 0;   // cosmetics::HelmetStyle
+    int nvgType = 0;       // 0 none, otherwise a mounted night-vision set
+    bool nvgDown = false;  // tubes flipped down over the eyes
 };
+
+class Game;
+SoldierLook lookFromProfile(const Profile& p);
 
 // Frag grenade sprite (M67 style): shaded sphere with fragmentation grid,
 // fuze, spoon lever and pin ring. roll spins the grid; blink > 0 lights the
 // fuze when the fuse is nearly out.
-void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink);
+void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind = 0);
 
 struct SoldierPose {
     double x = 0;
@@ -136,6 +144,14 @@ public:
     void cycleFireMode();
     void toggleCamera();
     void kickDoor();
+    // ---- profile (money, uniform, helmet, night vision) ----
+    Profile& profile() { return profile_; }
+    const Profile& profile() const { return profile_; }
+    void saveProfile() const { profile_.save(options.profilePath); }
+    void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
+    void toggleNvg();
+    void drawNvgOverlay(Canvas& g) const;
+
     // Menu backdrop: the level without HUD, camera slowly panning.
     void renderBackdrop(Canvas& g, double dt);
     bool playerDead() const { return player.health <= 0; }
@@ -143,7 +159,10 @@ public:
     void newLevel(int layout);
     const std::string& currentMapName() const { return mapName; }
     void selectWeapon(int weapon);
-    void throwGrenade();
+    void throwUtility();
+    void cycleUtility();
+    void setLoadout(const loadout::Loadout& l);
+    const loadout::Loadout& currentLoadout() const { return kit; }
     void toggleSuppressor();
     void setYaw(double radians) { player.angle = radians; }
     void frameNearestEnemy();
@@ -169,7 +188,6 @@ private:
     void playLocal(SampleId id, double volume, double pitch = 1.0);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
-    void secondarySound();
     void hitSound();
     void enemyShotSound(const Enemy& enemy);
     void clickSound();
@@ -210,6 +228,7 @@ private:
     ZoneType zoneAt(double x, double y) const;
     bool lineHits(const Bullet& bullet, const Enemy& enemy) const;
     bool bulletHitsEnemyY(int bulletScreenY, double distance) const;
+    bool headshotY(int bulletScreenY, double distance) const;
     bool hitsWall(const Bullet& bullet) const;
     bool lineHitsPlayer(const Bullet& bullet) const;
     double cameraHorizon() const;
@@ -270,8 +289,8 @@ private:
     void radioReport(Enemy& reporter);
     void updateRadio(double dt);
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
-    void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY);
-    void killEnemy(Enemy& enemy);
+    void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
+    void killEnemy(Enemy& enemy, bool headshot = false);
 
     // ---- GameCombat.cpp ----
     void shootMsg(const std::string& text);
@@ -290,7 +309,18 @@ private:
     void updateSuppressorFit(double dt);
     int doorInFront() const;
     void updateDoorInteraction(double dt);
-    bool suppressedNow() const { return player.suppressor && player.weapon == 0; }
+    const loadout::WeaponDef& wdef() const { return loadout::def(player.slotWeapon[player.weapon]); }
+    int fm() const { return player.fireMode[player.weapon]; }
+    bool suppressedNow() const {
+        return player.suppressor && player.weapon == 0 && loadout::def(player.slotWeapon[0]).suppressedDb > 0;
+    }
+    void applyLoadout();
+    void flashbangAt(double x, double y);
+    void particlesFlash(double x, double y);
+    double blindMax = 1.0;
+    void decoyBeep(const Grenade& gr);
+    void updateFlashEffects(double dt);
+    void drawFlashOverlay(Canvas& g) const;
     double suppressorFit01() const;
     void updatePlayerMovement(double dt);
     void updateGrenades(double dt);
@@ -407,7 +437,14 @@ private:
     bool interactLatch = false;
 
     // ---- feedback / stats ----
-    double throwT = 0;  // grenade throw animation (seconds left)
+    loadout::Loadout kit;
+    Profile profile_;
+    bool nvgOn = false;
+    int lastReward = 0;
+    double throwT = 0;  // utility throw animation (seconds left)
+    int throwKind = 0;
+    double pumpT = 0;   // shotgun pump cycle (seconds left)
+    bool pumpSoundDone = true;
     double hitMarkerT = 0;
     bool hitMarkerKill = false;
     struct DamageDir {
@@ -483,6 +520,8 @@ private:
     // ---- audio ----
     struct Sfx {
         SampleId rifle = -1, pistol = -1, suppressed = -1, rifleFar = -1, explosion = -1;
+        SampleId smg = -1, shotgun = -1, sniper = -1, revolver = -1, shotgunPump = -1, shotgunReload = -1;
+        SampleId flashbang = -1, tinnitus = -1, whoosh = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1;
         std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
         SampleId voice[static_cast<int>(Voice::Count)];

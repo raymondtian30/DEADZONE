@@ -17,6 +17,7 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewDirX.assign(WIDTH, 0);
     viewDirY.assign(WIDTH, 0);
 
+    profile_.load(options.profilePath);
     loadVisualAssets();
     loadSounds();
     loadLevel(options.layout);
@@ -62,7 +63,7 @@ void Game::resetRound() {
     grenades.clear();
     velX = velY = 0;
     player.health = 100;
-    player.grenades = bal::GRENADES_PER_LIFE;
+    applyLoadout();
     player.reloading = false;
     meterDb = meterPeak = bal::NOISE_IDLE;
     heardT = alertedT = 0;
@@ -126,11 +127,11 @@ void Game::addMouseLook(double dx, double dy) {
 
 void Game::pressTrigger() {
     triggerEdge = true;
-    if (player.weapon == 0 && player.fireMode == 1) {
+    if (fm() == loadout::BURST) {
         player.burstLeft = 3;
     }
     shootOne();
-    triggerEdge = player.weapon == 0 && player.fireMode == 1 && player.burstLeft > 0;
+    triggerEdge = fm() == loadout::BURST && player.burstLeft > 0;
 }
 
 void Game::pressSpaceTrigger() {
@@ -154,16 +155,54 @@ void Game::selectWeapon(int weapon) {
     player.reloading = false;
     player.reloadT = 0;
     player.suppressorT = 0;  // switching away abandons a half-done fit
+    player.burstLeft = 0;
+}
+
+// Fresh ammo, fire modes and utilities for the chosen loadout.
+void Game::applyLoadout() {
+    player.slotWeapon[0] = kit.primary;
+    player.slotWeapon[1] = kit.secondary;
+    for (int slot = 0; slot < 2; slot++) {
+        const loadout::WeaponDef& wd = loadout::def(player.slotWeapon[slot]);
+        player.mag[slot] = wd.magSize;
+        player.reserve[slot] = wd.reserve;
+        player.fireMode[slot] = (wd.modes & loadout::kAuto) ? loadout::AUTO
+                : (wd.modes & loadout::kBurst) ? loadout::BURST : loadout::SEMI;
+    }
+    player.weapon = 0;
+    player.burstLeft = 0;
+    for (int& n : player.util) {
+        n = 0;
+    }
+    for (int t : kit.util) {
+        player.util[t] = loadout::utilDef(t).count;
+    }
+    player.utilSel = kit.util[0];
+    player.suppressor = false;
+    player.suppressorT = 0;
+    nvgOn = false;
+    player.blindT = 0;
+    player.deafT = 0;
+    audio.setMasterVolume(1.0f);
+}
+
+// Takes effect on the next deployment (new map / restart).
+void Game::setLoadout(const loadout::Loadout& l) {
+    kit = l;
 }
 
 // T key: screw the suppressor onto the rifle (or off). Takes a moment
-// during which the rifle cannot fire; pistols cannot take one.
+// during which the gun cannot fire; only some primaries can take one.
 void Game::toggleSuppressor() {
     if (player.health <= 0 || player.suppressorT > 0) {
         return;
     }
     if (player.weapon != 0) {
-        shootMsg("SUPPRESSOR: RIFLE ONLY");
+        shootMsg("SUPPRESSOR: PRIMARY ONLY");
+        return;
+    }
+    if (wdef().suppressedDb <= 0) {
+        shootMsg(std::string(wdef().name) + ": NO SUPPRESSOR");
         return;
     }
     if (player.reloading) {
@@ -182,16 +221,32 @@ double Game::suppressorFit01() const {
     return player.suppressorT > 0 ? 1.0 - player.suppressorT / bal::SUPPRESSOR_FIT_TIME : 0.0;
 }
 
-// G key: lob a frag grenade along the view direction.
-void Game::throwGrenade() {
-    if (player.health <= 0 || player.grenades <= 0) {
-        if (player.grenades <= 0) {
-            shootMsg("NO GRENADES");
+// H: switch which utility G throws.
+void Game::cycleUtility() {
+    for (int k = 1; k <= loadout::UTIL_COUNT; k++) {
+        int t = (player.utilSel + k) % loadout::UTIL_COUNT;
+        if (kit.util[0] == t || kit.util[1] == t) {
+            player.utilSel = t;
+            break;
         }
+    }
+    shootMsg(std::string(loadout::utilDef(player.utilSel).name) + "  x" + std::to_string(player.util[player.utilSel]));
+    clickSound();
+}
+
+// G: lob the selected utility along the view direction.
+void Game::throwUtility() {
+    const int type = player.utilSel;
+    if (player.health <= 0 || throwT > 0) {
         return;
     }
-    player.grenades--;
+    if (player.util[type] <= 0) {
+        shootMsg(std::string("NO ") + loadout::utilDef(type).name);
+        return;
+    }
+    player.util[type]--;
     throwT = 0.5;
+    throwKind = type;
     double power = 520 + std::max(0.0, -player.pitch) * 600;
     double sx = player.x + std::cos(player.angle) * 30;
     double sy = player.y + std::sin(player.angle) * 30;
@@ -200,11 +255,13 @@ void Game::throwGrenade() {
         sy = player.y;
     }
     Grenade gr(sx, sy, std::cos(player.angle) * power + velX * 0.5, std::sin(player.angle) * power + velY * 0.5,
-               bal::GRENADE_FUSE);
+               loadout::utilDef(type).fuse);
+    gr.kind = type;
     gr.vh = 0.9 + std::max(0.0, -player.pitch) * 1.5;
     grenades.push_back(gr);
-    playerNoise(26, sound::Category::Footstep, "GRENADE THROW");
-    shootMsg("FRAG OUT  (" + std::to_string(player.grenades) + " LEFT)");
+    playLocal(sfx.whoosh, 0.7);
+    playerNoise(26, sound::Category::Footstep, "THROW");
+    shootMsg(std::string(loadout::utilDef(type).name) + " OUT  (" + std::to_string(player.util[type]) + " LEFT)");
 }
 
 // Screenshot helper: stand a few metres in front of the nearest enemy with
@@ -249,4 +306,18 @@ void Game::dropDemoGrenade() {
 void Game::moveToCenter() {
     placePlayerAtSpawn({MAP_W / 2.0, MAP_H / 2.0});
     player.angle = 0.6;
+}
+
+// B: flip the night-vision goggles down / up (if any are fitted).
+void Game::toggleNvg() {
+    if (player.health <= 0) {
+        return;
+    }
+    if (profile_.nvg == 0) {
+        shootMsg("NO NIGHT VISION - BUY SOME IN CHARACTER");
+        return;
+    }
+    nvgOn = !nvgOn;
+    shootMsg(nvgOn ? "NIGHT VISION ON" : "NIGHT VISION OFF");
+    audio.playTone(nvgOn ? 5200 : 3200, 160, 0.10);
 }

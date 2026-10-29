@@ -9,6 +9,7 @@
 #include "core/Config.h"
 #include "core/MathUtil.h"
 #include "core/Random.h"
+#include "core/Weapons.h"
 
 struct Player {
     double x = 0;
@@ -22,17 +23,21 @@ struct Player {
     bool sprinting = false;
     double lean = 0;
     double stepAccum = 0;
-    int magSize = 30;
-    int mag = 30;
-    int reserve = 240;
+    // Two weapon slots (0 primary, 1 secondary); weapon is the active slot.
     int weapon = 0;
-    int secondaryMagSize = 12;
-    int secondaryMag = 12;
-    int secondaryReserve = 72;
-    int fireMode = 0;
+    int slotWeapon[2] = {loadout::M4, loadout::M9};
+    int mag[2] = {30, 12};
+    int reserve[2] = {240, 72};
+    int fireMode[2] = {0, 2};
     int burstLeft = 0;
     int score = 0;
-    int grenades = bal::GRENADES_PER_LIFE;
+    // Utility counts by type, and the type G throws.
+    int util[loadout::UTIL_COUNT] = {0, 0, 0};
+    int utilSel = loadout::UTIL_FRAG;
+    // Flashbang aftermath.
+    double blindT = 0;      // seconds of white-out left
+    double blindTotal = 1;  // the white-out's full length (for the fade)
+    double deafT = 0;
     bool suppressor = false;   // fitted to the rifle (pistols cannot take one)
     double suppressorT = 0;    // seconds left of the fit / remove animation
     bool suppressorFitting = false;
@@ -75,6 +80,7 @@ struct Enemy {
     double muzzleT = 0;
     double raise = 0;
     double stun = 0;
+    double blindT = 0;         // flashbanged: cannot see, stumbles, fires blind
     bool dead = false;
     double deathT = 0;
     double ragdollVX = 0, ragdollVY = 0, ragdollAngle = 0;

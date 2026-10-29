@@ -17,6 +17,7 @@ const char* label(Category c) {
         case Category::Door: return "DOOR";
         case Category::Voice: return "VOICE";
         case Category::Impact: return "IMPACT";
+        case Category::Decoy: return "DECOY";
     }
     return "";
 }

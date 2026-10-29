@@ -105,6 +105,7 @@ void Game::updateEnemies(double dt) {
         e.lostSightT += dt;
         e.waitT -= dt;
         e.repositionT -= dt;
+        e.blindT = std::max(0.0, e.blindT - dt);
 
         const AwareState before = e.aw.state;
         perceive(e, dt);
@@ -136,6 +137,11 @@ void Game::updateEnemies(double dt) {
 
 void Game::perceive(Enemy& e, double dt) {
     e.canSee = false;
+    if (e.blindT > 0) {
+        e.visibleFor = 0;
+        e.aw.notSeeing(dt);
+        return;
+    }
     if (player.health <= 0) {
         e.visibleFor = 0;
         e.aw.notSeeing(dt);
@@ -648,6 +654,11 @@ void Game::updateRadio(double dt) {
 
 void Game::updateFacing(Enemy& e, double dt) {
     e.lookT += dt;
+    if (e.blindT > 0) {
+        // Staggering, rubbing their eyes.
+        e.facing = normAng(e.facing + std::sin(timeNow * 4.0 + e.id) * dt * 2.4);
+        return;
+    }
     double desired = e.facing;
     const bool moving = std::hypot(e.vx, e.vy) > 15;
     const bool scanning = e.tactic == Tactic::Search || e.tactic == Tactic::Investigate || e.aw.atLeast(AwareState::Alert);
@@ -709,6 +720,15 @@ void Game::enemyWeapon(Enemy& e, double dt) {
         return;
     }
 
+    // Blinded: spray wildly in whatever direction they happen to face.
+    if (e.blindT > 0) {
+        if (e.aw.atLeast(AwareState::Alert) && e.shotT <= 0 && e.ammo > 0) {
+            fireEnemyShot(e, {e.x + std::cos(e.facing) * 600, e.y + std::sin(e.facing) * 600}, 0.55);
+            e.shotT = 0.3 + rand.nextDouble() * 0.5;
+        }
+        return;
+    }
+
     auto facingOk = [&](Vec2 t) { return std::fabs(normAng(angleTo(e, t) - e.facing)) < bal::FACING_TOLERANCE; };
     const Vec2 p{player.x, player.y};
     const double d = std::hypot(p.x - e.x, p.y - e.y);
@@ -766,12 +786,12 @@ void Game::enemyAudio(Enemy& e, double) {
 // DAMAGE
 // ============================================================
 
-void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY) {
+void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool headshot) {
     e.health -= damage;
     e.flash = 0.12;
     e.stun = std::max(e.stun, 0.12);
     if (e.health <= 0) {
-        killEnemy(e);
+        killEnemy(e, headshot);
         player.score += 100;
         return;
     }
@@ -799,7 +819,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY) {
     e.thinkT = 0;
 }
 
-void Game::killEnemy(Enemy& enemy) {
+void Game::killEnemy(Enemy& enemy, bool headshot) {
     if (enemy.dead) {
         return;
     }
@@ -810,7 +830,23 @@ void Game::killEnemy(Enemy& enemy) {
     enemy.ragdollVY = (rand.nextDouble() - 0.5) * 150;
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
     kills++;
-    killFeed.push_back({std::string("ENEMY DOWN  +100  (") + bal::profile(enemy.personality).name + ")", 3.0});
+    // Money: a base reward, a headshot bonus, and a bonus if the enemy
+    // never saw the player.
+    const bool undetected = enemy.aw.sinceSeen > 1e8;
+    int reward = bal::REWARD_KILL;
+    std::string text = "ENEMY DOWN  +$" + std::to_string(bal::REWARD_KILL);
+    if (headshot) {
+        reward += bal::REWARD_HEADSHOT;
+        text += "   HEADSHOT +$" + std::to_string(bal::REWARD_HEADSHOT);
+    }
+    if (undetected) {
+        reward += bal::REWARD_UNDETECTED;
+        text += "   UNDETECTED +$" + std::to_string(bal::REWARD_UNDETECTED);
+    }
+    profile_.money += reward;
+    lastReward = reward;
+    saveProfile();
+    killFeed.push_back({text, 3.5});
     if (killFeed.size() > 4) {
         killFeed.erase(killFeed.begin());
     }

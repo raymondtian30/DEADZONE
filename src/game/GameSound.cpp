@@ -128,7 +128,7 @@ void Game::deliverSound(const SoundEvent& ev) {
 void Game::enemyHears(Enemy& enemy, const SoundEvent& ev, double marginDb) {
     const AwareState before = enemy.aw.state;
     const double dist = std::hypot(ev.x - enemy.x, ev.y - enemy.y);
-    const bool fromPlayer = ev.source < 0;
+    const bool fromPlayer = ev.source == -1;
     bool alarming = sound::alarming(ev.cat);
 
     // How precisely the source can be placed: faint, far sounds are vague.

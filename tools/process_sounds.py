@@ -186,3 +186,80 @@ for key, src in lines.items():
     v = clean(decode(p("x_voice", "Male", src)), 0.9, 0.02, 40)
     save("vo_" + key, v)
     save("radio_" + key, radio(v, static[int(40 * RATE):]))
+
+
+# ============================================================
+# Stage 2 (loadout update): usage: ... <dl2 dir>   (optional 5th argument)
+# ============================================================
+if len(sys.argv) > 5:
+    DL2 = sys.argv[5]
+
+    def p2(name):
+        return os.path.join(DL2, name)
+
+    def resample(x, factor):
+        """Pitch shift by reading faster (factor > 1) or slower (< 1)."""
+        n = int(len(x) / factor)
+        out = []
+        for i in range(n):
+            pos = i * factor
+            j = int(pos)
+            f = pos - j
+            a = x[j] if j < len(x) else 0.0
+            b = x[j + 1] if j + 1 < len(x) else 0.0
+            out.append(a + (b - a) * f)
+        return out
+
+    def echo(x, taps):
+        """taps: (delay seconds, gain)."""
+        n = len(x) + int(max(d for d, _ in taps) * RATE)
+        out = [0.0] * n
+        for i, v in enumerate(x):
+            out[i] += v
+        for d, gain in taps:
+            o = int(d * RATE)
+            for i, v in enumerate(x):
+                out[i + o] += v * gain
+        return out
+
+    def mix(a, b, gb=1.0):
+        n = max(len(a), len(b))
+        return [(a[i] if i < len(a) else 0.0) + gb * (b[i] if i < len(b) else 0.0) for i in range(n)]
+
+    # Flashbang (teeeece): hard bang, then a long ringing tail.
+    fb = decode(p2("flash_bang.wav"))
+    save("flashbang", fade(normalize(fb[: int(3.6 * RATE)], 0.97), 2, 900))
+
+    # One clean gunshot (iamoneabe) reshaped into the other report types.
+    shot = decode(p2("gunfire_sfx.wav"))
+    shot = normalize(trim(shot[: int(0.5 * RATE)], 0.02), 0.95)
+    boom = normalize(lowpass(resample(shot, 0.62), 1400), 0.95)
+    save("shotgun_shot", fade(normalize(mix(echo(boom, [(0.05, 0.4), (0.11, 0.2)]), shot, 0.35), 0.97), 2, 220))
+    crack = normalize(highpass(shot, 700), 0.9)
+    save("sniper_shot", fade(normalize(echo(mix(boom, crack, 0.5), [(0.18, 0.4), (0.42, 0.25), (0.8, 0.12)]), 0.97), 2, 500))
+    save("revolver_shot", fade(normalize(echo(mix(lowpass(resample(shot, 0.8), 3000), crack, 0.3), [(0.09, 0.3)]), 0.96), 2, 260))
+    save("smg_shot", fade(normalize(resample(clean(decode(p("22 Pistol.wav")), 0.9, 0.02, 60)[: int(0.4 * RATE)], 1.28), 0.9), 2, 90))
+
+    # Shotgun pump action (JumboSizedFish, toy double-barrel pack).
+    save("shotgun_pump", clean(decode(p2("toy-double-barrel-shotgun-cocked.wav")), 0.85, 0.02, 40))
+    save("shotgun_reload", clean(decode(p2("toy-double-barrel-shotgun-reloading.wav")), 0.8, 0.02, 60))
+
+    # Ringing in the ears after a flashbang: two high partials, slow fade.
+    ring = []
+    n = int(4.0 * RATE)
+    for i in range(n):
+        t = i / RATE
+        env = min(1.0, t * 40) * math.exp(-t * 0.9)
+        ring.append(env * (0.6 * math.sin(2 * math.pi * 3150 * t) + 0.4 * math.sin(2 * math.pi * 4410 * t + 1.0)))
+    save("tinnitus", fade(normalize(ring, 0.6), 2, 600))
+
+    # Pin pull / throw whoosh.
+    whoosh = []
+    n = int(0.45 * RATE)
+    state = 0.0
+    for i in range(n):
+        t = i / n
+        env = math.sin(math.pi * t) ** 2
+        state += (random.uniform(-1, 1) - state) * (0.04 + 0.5 * t)
+        whoosh.append(env * state)
+    save("throw_whoosh", fade(normalize(whoosh, 0.5), 5, 80))

@@ -1,0 +1,162 @@
+#pragma once
+
+#include "core/Balance.h"
+#include "core/Config.h"
+
+// ============================================================
+// WEAPONS, UTILITIES AND LOADOUTS
+// ============================================================
+//
+// Every gun's numbers live in this table (damage, fire rate, spread,
+// recoil, noise ...), so balancing a weapon is a one-line edit. Noise is
+// in the same gameplay dB as Balance.h.
+
+namespace loadout {
+
+enum WeaponId {
+    M4 = 0,
+    AK,
+    SMG,
+    SHOTGUN,
+    SNIPER,
+    LMG,
+    M9,
+    REVOLVER,
+    MACHINE_PISTOL,
+    WEAPON_COUNT
+};
+
+enum class GunStyle { Carbine, Ak, Smg, Shotgun, Sniper, Lmg, Pistol, Revolver, MachinePistol };
+
+// Bits of WeaponDef::modes. The indices match Player::fireMode.
+enum Mode { AUTO = 0, BURST = 1, SEMI = 2 };
+inline constexpr int kAuto = 1 << AUTO;
+inline constexpr int kBurst = 1 << BURST;
+inline constexpr int kSemi = 1 << SEMI;
+
+enum class Report { Rifle, Pistol, Smg, Shotgun, Sniper, Revolver };
+
+struct WeaponDef {
+    const char* name;
+    const char* kind;       // class label in the menu
+    bool primary;
+    GunStyle style;
+    Report report;          // which shot sample it uses
+    const char* blurb;
+
+    double damage;
+    int pellets;            // 1 except shotguns
+    double fireDelay;       // seconds between rounds
+    int modes;              // allowed fire modes (kAuto | kBurst | kSemi)
+    int magSize;
+    int reserve;
+    double reloadTime;
+
+    double spread;          // radians at rest, hip fire
+    double moveSpread;      // multiplier on the movement spread penalty
+    double recoil;          // viewmodel kick per shot (px)
+    double recoilPitch;     // camera climb per shot
+    double bulletLife;      // seconds a round flies (shotgun pellets fall off sooner)
+
+    double noiseDb;
+    double suppressedDb;    // 0 = cannot take a suppressor
+    double adsFov;          // zoom when aiming (smaller = more zoom)
+    double moveSpeed;       // walking speed multiplier (heavy guns slow you)
+    double viewLen;         // on-screen length of the viewmodel (1 = rifle)
+
+    // Menu bars, 0..1.
+    double sDamage, sRate, sAccuracy, sControl, sQuiet;
+};
+
+inline constexpr double kRifleSpread = cfg::BULLET_SPREAD;
+
+inline const WeaponDef& def(int id) {
+    static const WeaponDef kDefs[WEAPON_COUNT] = {
+        // ---- primaries ----
+        {"M4 CARBINE", "ASSAULT RIFLE", true, GunStyle::Carbine, Report::Rifle,
+         "Reliable all-rounder. Auto, burst or semi.",
+         25, 1, 0.11, kAuto | kBurst | kSemi, 30, 240, 1.6,
+         kRifleSpread, 1.0, 6, 0.010, 1.5,
+         bal::NOISE_RIFLE, bal::NOISE_RIFLE_SUPPRESSED, cfg::ADS_FOV, 1.0, 1.0,
+         0.55, 0.65, 0.72, 0.65, 0.35},
+        {"AK-74", "ASSAULT RIFLE", true, GunStyle::Ak, Report::Rifle,
+         "Hits harder than the M4 but kicks and wanders.",
+         31, 1, 0.125, kAuto | kSemi, 30, 210, 1.8,
+         cfg::toRadians(0.80), 1.15, 8, 0.014, 1.5,
+         bal::NOISE_RIFLE + 2, bal::NOISE_RIFLE_SUPPRESSED + 3, cfg::kPi / 4.6, 1.0, 1.02,
+         0.70, 0.58, 0.58, 0.48, 0.30},
+        {"MP5 SMG", "SUBMACHINE GUN", true, GunStyle::Smg, Report::Smg,
+         "Fast and light. Weak up close and fades at range, but quieter.",
+         17, 1, 0.07, kAuto | kBurst | kSemi, 32, 256, 1.4,
+         cfg::toRadians(0.95), 0.45, 3.5, 0.006, 0.9,
+         bal::NOISE_RIFLE - 12, bal::NOISE_RIFLE_SUPPRESSED - 8, cfg::kPi / 3.9, 1.06, 0.82,
+         0.30, 0.95, 0.60, 0.85, 0.62},
+        {"PUMP SHOTGUN", "SHOTGUN", true, GunStyle::Shotgun, Report::Shotgun,
+         "Devastating at close range. Slow, loud, no suppressor.",
+         13, 9, 0.85, kSemi, 6, 36, 2.5,
+         cfg::toRadians(2.9), 1.4, 15, 0.030, 0.42,
+         bal::NOISE_RIFLE + 6, 0, cfg::kPi / 4.2, 0.98, 1.05,
+         0.95, 0.15, 0.30, 0.25, 0.10},
+        {"SNIPER RIFLE", "MARKSMAN RIFLE", true, GunStyle::Sniper, Report::Sniper,
+         "One or two rounds kill. Heavy zoom, slow cycling, long range.",
+         95, 1, 1.0, kSemi, 5, 30, 2.6,
+         cfg::toRadians(0.06), 3.0, 13, 0.028, 2.2,
+         bal::NOISE_RIFLE + 4, bal::NOISE_RIFLE_SUPPRESSED + 4, cfg::kPi / 11.0, 0.94, 1.12,
+         1.00, 0.08, 1.00, 0.30, 0.30},
+        {"LMG", "LIGHT MACHINE GUN", true, GunStyle::Lmg, Report::Rifle,
+         "100 rounds and sustained fire. Heavy, loud, hard to aim on the move.",
+         27, 1, 0.085, kAuto, 100, 200, 4.4,
+         cfg::toRadians(1.05), 1.4, 7, 0.012, 1.5,
+         bal::NOISE_RIFLE + 3, 0, cfg::kPi / 4.8, 0.88, 1.06,
+         0.62, 0.80, 0.50, 0.42, 0.12},
+        // ---- secondaries ----
+        {"M9 PISTOL", "PISTOL", false, GunStyle::Pistol, Report::Pistol,
+         "Accurate sidearm.",
+         35, 1, 0.22, kSemi, 12, 72, 1.5,
+         0.0016, 1.0, 8, 0.014, 1.0,
+         bal::NOISE_PISTOL, 0, cfg::ADS_FOV, 1.03, 1.0,
+         0.48, 0.40, 0.90, 0.70, 0.45},
+        {".357 REVOLVER", "REVOLVER", false, GunStyle::Revolver, Report::Revolver,
+         "Two shots drop most enemies. Six rounds, slow reload, very loud.",
+         70, 1, 0.5, kSemi, 6, 36, 2.6,
+         0.0011, 1.0, 14, 0.030, 1.2,
+         bal::NOISE_PISTOL + 7, 0, cfg::kPi / 5.2, 1.02, 1.0,
+         0.85, 0.20, 0.95, 0.35, 0.15},
+        {"MACHINE PISTOL", "MACHINE PISTOL", false, GunStyle::MachinePistol, Report::Smg,
+         "Fully automatic sidearm. Eats ammo and climbs fast.",
+         16, 1, 0.065, kAuto | kSemi, 20, 100, 1.5,
+         0.0045, 0.9, 5.5, 0.010, 0.9,
+         bal::NOISE_PISTOL - 4, 0, cfg::ADS_FOV, 1.04, 0.95,
+         0.22, 1.00, 0.35, 0.50, 0.55},
+    };
+    return kDefs[id];
+}
+
+// ---- utilities ----
+
+enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_COUNT };
+
+struct UtilDef {
+    const char* name;
+    const char* blurb;
+    int count;
+    double fuse;
+};
+
+inline const UtilDef& utilDef(int t) {
+    static const UtilDef kUtils[UTIL_COUNT] = {
+        {"FRAG GRENADE", "Lethal blast. Loud, and the explosion gives your position away.", 2, bal::GRENADE_FUSE},
+        {"FLASHBANG", "Blinds and deafens everyone who sees it go off, you included.", 3, 1.6},
+        {"DECOY", "Lands and makes noise for several seconds. Pulls enemies to it.", 2, 0.8},
+    };
+    return kUtils[t];
+}
+
+// What the player takes into a mission.
+struct Loadout {
+    int primary = M4;
+    int secondary = M9;
+    int util[2] = {UTIL_FRAG, UTIL_FLASH};  // two utility types (they may not match)
+};
+
+} // namespace loadout

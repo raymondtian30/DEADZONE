@@ -479,6 +479,17 @@ bool Game::bulletHitsEnemyY(int bulletScreenY, double distance) const {
 }
 
 // Rounds fly over cover lower than their height.
+// Is the bullet's screen height inside the soldier model's head (helmet top
+// to chin)? The model is 0.52 of wall height tall, head centred near 0.9 of it.
+bool Game::headshotY(int bulletScreenY, double distance) const {
+    double horizon = cameraHorizon();
+    double wallH = HEIGHT * WALL_SCALE / std::max(1.0, distance);
+    wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
+    double H = wallH * 0.52;
+    double feetY = horizon + wallH / 2.0;
+    return bulletScreenY >= feetY - H * 1.0 - 10 && bulletScreenY <= feetY - H * 0.81;
+}
+
 bool Game::hitsWall(const Bullet& bullet) const {
     if (wallAt(bullet.x, bullet.y, bullet.height01) >= 0) {
         return true;
@@ -559,7 +570,7 @@ double Game::thirdPersonShoulder() const {
 
 // Effective field of view: narrows while aiming (zoom feel).
 double Game::viewFov() const {
-    return FOV + (ADS_FOV - FOV) * ads01;
+    return FOV + (wdef().adsFov - FOV) * ads01;
 }
 
 // Camera roll in radians. Leaning left tilts the head left, which rotates

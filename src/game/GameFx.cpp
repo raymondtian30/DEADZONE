@@ -40,6 +40,15 @@ void Game::loadSounds() {
     sfx.doorKick = audio.loadSample("sounds/door_kick", 2);
     sfx.doorSlam = audio.loadSample("sounds/door_slam", 2);
     sfx.magClick = audio.loadSample("sounds/mag_click", 2);
+    sfx.smg = audio.loadSample("sounds/smg_shot", 6);
+    sfx.shotgun = audio.loadSample("sounds/shotgun_shot", 3);
+    sfx.sniper = audio.loadSample("sounds/sniper_shot", 3);
+    sfx.revolver = audio.loadSample("sounds/revolver_shot", 3);
+    sfx.shotgunPump = audio.loadSample("sounds/shotgun_pump", 2);
+    sfx.shotgunReload = audio.loadSample("sounds/shotgun_reload", 2);
+    sfx.flashbang = audio.loadSample("sounds/flashbang", 3);
+    sfx.tinnitus = audio.loadSample("sounds/tinnitus", 1);
+    sfx.whoosh = audio.loadSample("sounds/throw_whoosh", 3);
     sfx.steps = many("step_", 6, 3);
     sfx.pain = many("pain_", 4, 2);
     sfx.death = many("death_", 2, 2);
@@ -100,28 +109,37 @@ void Game::playLocal(SampleId id, double volume, double pitch) {
     audio.play(id, static_cast<float>(volume), 0.0f, static_cast<float>(pitch));
 }
 
+// The report of whatever the player is holding. Suppressed shots use the
+// soft sample; everything else picks the sample of its weapon class.
 void Game::gunSound() {
+    using loadout::Report;
+    const loadout::WeaponDef& wd = wdef();
+    const double jitter = rand.nextDouble() * 0.06;
     if (suppressedNow() && audio.valid(sfx.suppressed)) {
-        playLocal(sfx.suppressed, 0.75, 0.95 + rand.nextDouble() * 0.1);
+        double pitch = wd.report == Report::Sniper ? 0.8 : wd.report == Report::Smg ? 1.15 : 0.95;
+        playLocal(sfx.suppressed, 0.75, pitch + jitter);
         return;
     }
-    if (audio.valid(sfx.rifle)) {
-        playLocal(sfx.rifle, 1.0, 0.97 + rand.nextDouble() * 0.06);
+    SampleId id = -1;
+    double vol = 1.0;
+    double pitch = 0.97;
+    switch (wd.report) {
+        case Report::Rifle: id = sfx.rifle; pitch = wd.style == loadout::GunStyle::Lmg ? 0.88
+                : wd.style == loadout::GunStyle::Ak ? 0.93 : 0.97; break;
+        case Report::Pistol: id = sfx.pistol; vol = 0.85; break;
+        case Report::Smg: id = sfx.smg; vol = 0.85; pitch = 0.98; break;
+        case Report::Shotgun: id = sfx.shotgun; break;
+        case Report::Sniper: id = sfx.sniper; pitch = 1.0; break;
+        case Report::Revolver: id = sfx.revolver; pitch = 0.98; break;
+    }
+    if (audio.valid(id)) {
+        playLocal(id, vol, pitch + jitter);
         return;
     }
     // Synthesized fallback when the sample is missing.
     audio.playTone(52 + rand.nextDouble() * 12, 155, 1.0);
     audio.playTone(1800 + rand.nextDouble() * 500, 30, 0.58, 8);
     audio.playTone(320 + rand.nextDouble() * 80, 95, 0.22, 8);
-}
-
-void Game::secondarySound() {
-    if (audio.valid(sfx.pistol)) {
-        playLocal(sfx.pistol, 0.85, 0.97 + rand.nextDouble() * 0.06);
-        return;
-    }
-    audio.playTone(125 + rand.nextDouble() * 18, 85, 0.72);
-    audio.playTone(2200 + rand.nextDouble() * 400, 24, 0.35, 5);
 }
 
 void Game::hitSound() {
@@ -155,6 +173,10 @@ void Game::kickSound(double x, double y) {
 }
 
 void Game::reloadSound() {
+    if (wdef().style == loadout::GunStyle::Shotgun && audio.valid(sfx.shotgunReload)) {
+        playLocal(sfx.shotgunReload, 0.8);
+        return;
+    }
     if (audio.hasReload()) {
         audio.playReload();
         return;

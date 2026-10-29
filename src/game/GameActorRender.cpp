@@ -8,6 +8,15 @@
 
 using namespace cfg;
 
+// How the player's profile dresses a soldier (third person and the character screen).
+SoldierLook lookFromProfile(const Profile& p) {
+    const cosmetics::UniformDef& u = cosmetics::uniform(p.uniform);
+    SoldierLook look{u.uniform, u.uniformDark, u.pants, u.vest, u.helmet, u.gear, pal::Skin};
+    look.helmetStyle = static_cast<int>(cosmetics::helmet(p.helmet).style);
+    look.nvgType = p.nvg;
+    return look;
+}
+
 // ============================================================
 // ENEMIES
 // ============================================================
@@ -388,6 +397,10 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
 
     // ---- head ----
     const double hx = X + dir * side * 0.012 * H;
+    const double gcx = hx + dir * side * headR * 0.45;     // goggles / eyes centre
+    const double gw = headR * (1.75 - 0.9 * side);
+    const double eyeY = headCY - headR * 0.14;
+    const bool nvgOn = lk.nvgType > 0 && lk.nvgDown && !back;
     g.setColor(Cd(lk.skin, 0.75));
     g.fillRect(X - 0.026 * H, neckY, 0.052 * H, shY - neckY + 0.012 * H);
     g.setColor(back ? C(lk.gear) : C(lk.skin));
@@ -398,39 +411,151 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         g.setColor(C(lk.gear));
         g.fillRoundRect(hx - headR * 0.86 + faceShift, headCY + headR * 0.18, headR * 1.72 * (1 - 0.25 * side),
                         headR * 0.84, headR * 0.4, headR * 0.4);
-        double gx = hx + dir * side * headR * 0.45;
-        double gw = headR * (1.75 - 0.9 * side);
-        g.setColor(C(RGBA(12, 20, 23)));
-        g.fillRoundRect(gx - gw / 2, headCY - headR * 0.4, gw, headR * 0.52, headR * 0.25, headR * 0.25);
-        if (detail) {
-            g.setColor(C(RGBA(86, 128, 134)));
-            g.fillRoundRect(gx - gw / 2 + headR * 0.12, headCY - headR * 0.32, gw * 0.45, headR * 0.16,
-                            headR * 0.08, headR * 0.08);
+        if (!nvgOn) {
+            g.setColor(C(RGBA(12, 20, 23)));
+            g.fillRoundRect(gcx - gw / 2, headCY - headR * 0.4, gw, headR * 0.52, headR * 0.25, headR * 0.25);
+            if (detail) {
+                g.setColor(C(RGBA(86, 128, 134)));
+                g.fillRoundRect(gcx - gw / 2 + headR * 0.12, headCY - headR * 0.32, gw * 0.45, headR * 0.16,
+                                headR * 0.08, headR * 0.08);
+            }
         }
     }
-    // Helmet dome, rail, NVG mount / counterweight.
-    g.setColor(C(lk.helmet));
-    g.fillOval(hx - headR * 1.14, headCY - headR * 1.36, headR * 2.28, headR * 1.7);
-    g.setColor(Cd(lk.helmet, 0.72));
-    g.fillRoundRect(hx - headR * 1.16, headCY - headR * 0.52, headR * 2.32, headR * 0.26, headR * 0.12, headR * 0.12);
-    g.setColor(C(lk.gear));
-    if (!back) {
-        double mx = hx + dir * side * headR * 0.8;
-        g.fillRoundRect(mx - headR * 0.24, headCY - headR * 1.2, headR * 0.48, headR * 0.38, headR * 0.1, headR * 0.1);
-    } else {
-        g.fillRoundRect(hx - headR * 0.45, headCY - headR * 0.92, headR * 0.9, headR * 0.5, headR * 0.15, headR * 0.15);
-    }
-    // Headset ear cups.
-    auto cup = [&](double cx) {
-        g.fillOval(cx - headR * 0.3, headCY - headR * 0.38, headR * 0.6, headR * 0.82);
+
+    // ---- headgear ----
+    const RGBA hcol = C(lk.helmet);
+    const RGBA hdark = Cd(lk.helmet, 0.7);
+    auto cup = [&](double cx, double w = 0.6, double hgt = 0.82) {
+        g.fillOval(cx - headR * w / 2, headCY - headR * 0.38, headR * w, headR * hgt);
     };
-    if (side > 0.75) {
-        cup(hx - dir * headR * 0.2);
-    } else {
-        cup(hx - headR * 0.98);
-        cup(hx + headR * 0.98);
+    auto cups = [&](double w = 0.6, double hgt = 0.82) {
+        if (side > 0.75) {
+            cup(hx - dir * headR * 0.2, w, hgt);
+        } else {
+            cup(hx - headR * 0.98, w, hgt);
+            cup(hx + headR * 0.98, w, hgt);
+        }
+    };
+    switch (lk.helmetStyle) {
+        case 1:  // boonie hat: floppy crown and a wide brim
+            g.setColor(Cd(lk.helmet, 0.8));
+            g.fillOval(hx - headR * 1.95, headCY - headR * 0.72, headR * 3.9, headR * 0.78);
+            g.setColor(hcol);
+            g.fillOval(hx - headR * 1.08, headCY - headR * 1.7, headR * 2.16, headR * 1.3);
+            g.setColor(hdark);
+            g.fillRect(hx - headR * 1.05, headCY - headR * 0.98, headR * 2.1, headR * 0.2);
+            break;
+        case 5:  // wool beanie with a folded cuff
+            g.setColor(Cd(lk.uniformDark, 0.9));
+            g.fillOval(hx - headR * 1.04, headCY - headR * 1.34, headR * 2.08, headR * 1.52);
+            g.setColor(Cd(lk.uniformDark, 1.25));
+            g.fillRoundRect(hx - headR * 1.06, headCY - headR * 0.62, headR * 2.12, headR * 0.34, headR * 0.15, headR * 0.15);
+            g.setColor(Cd(lk.uniformDark, 0.7));
+            for (int k = -3; k <= 3; k++) {
+                g.drawLine(hx + k * headR * 0.28, headCY - headR * 1.28, hx + k * headR * 0.3, headCY - headR * 0.66);
+            }
+            break;
+        case 2:  // FAST: high-cut shell with side rails, exposed headset
+            g.setColor(hcol);
+            g.fillOval(hx - headR * 1.08, headCY - headR * 1.46, headR * 2.16, headR * 1.5);
+            g.setColor(hdark);
+            g.fillRoundRect(hx - headR * 1.1, headCY - headR * 0.66, headR * 2.2, headR * 0.16, headR * 0.08, headR * 0.08);
+            g.setColor(C(lk.gear));
+            if (side < 0.75) {
+                g.fillRect(hx - headR * 1.12, headCY - headR * 0.98, headR * 0.1, headR * 0.5);
+                g.fillRect(hx + headR * 1.02, headCY - headR * 0.98, headR * 0.1, headR * 0.5);
+            }
+            cups(0.72, 0.92);
+            break;
+        case 3:  // ballistic: deep shell, covers the ears, rail and shroud
+        case 4:  // heavy: same shell plus a face shield and mandible guard
+            g.setColor(hcol);
+            g.fillOval(hx - headR * 1.2, headCY - headR * 1.44, headR * 2.4, headR * 1.98);
+            g.setColor(hdark);
+            g.fillRoundRect(hx - headR * 1.22, headCY - headR * 0.6, headR * 2.44, headR * 0.2, headR * 0.1, headR * 0.1);
+            g.setColor(C(lk.gear));
+            g.fillRect(hx - headR * 1.22, headCY - headR * 1.0, headR * 0.12, headR * 0.6);
+            g.fillRect(hx + headR * 1.1, headCY - headR * 1.0, headR * 0.12, headR * 0.6);
+            if (lk.helmetStyle == 4 && !back) {
+                g.setColor(RGBA(30, 60, 80, 120));
+                g.fillRoundRect(hx - headR * 1.0 + dir * side * headR * 0.2, headCY - headR * 0.58, headR * 2.0 * (1 - 0.4 * side),
+                                headR * 1.3, headR * 0.35, headR * 0.35);
+                g.setColor(RGBA(190, 220, 240, 90));
+                g.drawLine(hx - headR * 0.6, headCY - headR * 0.5, hx - headR * 0.2, headCY + headR * 0.5);
+                g.setColor(C(lk.gear));
+                g.fillRoundRect(hx - headR * 0.9, headCY + headR * 0.62, headR * 1.8, headR * 0.5, headR * 0.2, headR * 0.2);
+            }
+            break;
+        default:  // standard issue helmet
+            g.setColor(hcol);
+            g.fillOval(hx - headR * 1.14, headCY - headR * 1.36, headR * 2.28, headR * 1.7);
+            g.setColor(hdark);
+            g.fillRoundRect(hx - headR * 1.16, headCY - headR * 0.52, headR * 2.32, headR * 0.26, headR * 0.12, headR * 0.12);
+            g.setColor(C(lk.gear));
+            if (!back) {
+                double mx = hx + dir * side * headR * 0.8;
+                g.fillRoundRect(mx - headR * 0.24, headCY - headR * 1.2, headR * 0.48, headR * 0.38, headR * 0.1, headR * 0.1);
+            } else {
+                g.fillRoundRect(hx - headR * 0.45, headCY - headR * 0.92, headR * 0.9, headR * 0.5, headR * 0.15, headR * 0.15);
+            }
+            cups();
+            break;
+    }
+
+    // ---- night-vision goggles: mount on the front, tubes flipped up or down ----
+    if (lk.nvgType > 0 && lk.helmetStyle != 1 && lk.helmetStyle != 5) {
+        const RGBA tube = C(RGBA(24, 26, 28));
+        const RGBA tint = cosmetics::nvg(lk.nvgType).tint;
+        if (back) {
+            // Battery counterweight on the back of the shell.
+            g.setColor(C(RGBA(30, 32, 34)));
+            g.fillRoundRect(hx - headR * 0.4, headCY - headR * 1.0, headR * 0.8, headR * 0.5, headR * 0.12, headR * 0.12);
+        } else {
+            double mx = hx + dir * side * headR * 0.8;
+            g.setColor(C(RGBA(40, 42, 46)));
+            g.fillRoundRect(mx - headR * 0.3, headCY - headR * 1.22, headR * 0.6, headR * 0.32, headR * 0.1, headR * 0.1);
+            if (nvgOn) {
+                const double tx[2] = {gcx - gw * 0.25, gcx + gw * 0.25};
+                for (int k = 0; k < (side > 0.75 ? 1 : 2); k++) {
+                    double x = side > 0.75 ? gcx + dir * headR * 0.15 : tx[k];
+                    g.setColor(tube);
+                    g.fillOval(x - headR * 0.36, eyeY - headR * 0.36, headR * 0.72, headR * 0.72);
+                    g.setColor(RGBA(tint.r, tint.g, tint.b, 200));
+                    g.fillOval(x - headR * 0.24, eyeY - headR * 0.24, headR * 0.48, headR * 0.48);
+                    g.setColor(RGBA(255, 255, 255, 140));
+                    g.fillOval(x - headR * 0.12, eyeY - headR * 0.2, headR * 0.14, headR * 0.12);
+                }
+                g.setColor(tube);
+                g.fillRoundRect(gcx - gw * 0.6, eyeY - headR * 0.52, gw * 1.2, headR * 0.16, headR * 0.06, headR * 0.06);
+            } else {
+                // Tubes flipped up against the helmet front.
+                const double tx[2] = {mx - headR * 0.28, mx + headR * 0.28};
+                for (int k = 0; k < 2; k++) {
+                    g.setColor(tube);
+                    g.fillRoundRect(tx[k] - headR * 0.18, headCY - headR * 1.62, headR * 0.36, headR * 0.46, headR * 0.1,
+                                    headR * 0.1);
+                    g.setColor(RGBA(tint.r, tint.g, tint.b, 150));
+                    g.fillOval(tx[k] - headR * 0.1, headCY - headR * 1.22, headR * 0.2, headR * 0.12);
+                }
+            }
+        }
     }
     g.setStroke(1);
+}
+
+// A soldier wearing what the profile says, for the character screen.
+void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const {
+    SoldierPose pose;
+    pose.x = cx;
+    pose.feetY = feetY;
+    pose.height = height;
+    pose.dir = 1;
+    pose.front = 0.78;
+    pose.raise = 0.55;
+    pose.brightness = 255;
+    SoldierLook look = lookFromProfile(p);
+    look.nvgDown = p.nvg > 0 && std::sin(time * 0.9) > 0.2;  // flips the tubes down every few seconds
+    drawSoldier(g, pose, look);
 }
 
 // "?" / "!" over the head of a visible enemy: faint while they are
