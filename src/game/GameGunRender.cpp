@@ -473,7 +473,7 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
 
     // Recoil: back along the bore and the muzzle climbs.
     pos.z -= recoil * 0.0036;
-    pitch -= recoil * 0.0048;
+    pitch += recoil * 0.0048;   // +pitch lifts the muzzle (y' = y cos + z sin), so the front of the gun climbs, not the stock
     pos.y += recoil * 0.0008;
 
     // Reload / equipping a utility: the gun drops away and tips.
