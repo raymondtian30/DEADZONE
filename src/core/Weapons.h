@@ -139,7 +139,7 @@ inline const WeaponDef& def(int id) {
          "Accurate sidearm.",
          35, 1, 0.22, kSemi, 12, 72, 1.5,
          0.0016, 1.0, 8, 0.014, 1.0,
-         bal::NOISE_PISTOL, 0, cfg::kPi / 2.8, 1.03, 1.0,
+         bal::NOISE_PISTOL, bal::NOISE_RIFLE_SUPPRESSED - 2, cfg::kPi / 2.8, 1.03, 1.0,
          0.48, 0.40, 0.90, 0.70, 0.45},
         {".357 REVOLVER", "REVOLVER", false, GunStyle::Revolver, Report::Revolver,
          "Two shots drop most enemies. Six rounds, slow reload, very loud.",
@@ -151,7 +151,7 @@ inline const WeaponDef& def(int id) {
          "Fully automatic sidearm. Eats ammo and climbs fast.",
          16, 1, 0.065, kAuto | kSemi, 20, 100, 1.5,
          0.0045, 0.9, 5.5, 0.010, 0.9,
-         bal::NOISE_PISTOL - 4, 0, cfg::kPi / 2.8, 1.04, 0.95,
+         bal::NOISE_PISTOL - 4, bal::NOISE_RIFLE_SUPPRESSED - 5, cfg::kPi / 2.8, 1.04, 0.95,
          0.22, 1.00, 0.35, 0.50, 0.55},
     };
     return kDefs[id];

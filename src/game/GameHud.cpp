@@ -177,18 +177,6 @@ void Game::drawHUD(Canvas& g) {
         g.drawString(hudMsg, cx - mw / 2, cy + 44);
     }
 
-    // Diagonal flash marks while a shot is fired.
-    if (shotFlash) {
-        g.setColor(pal::Yellow);
-        g.setStroke(3);
-        int h = spread + 12;
-        g.drawLine(cx - h, cy - h, cx - h + 7, cy - h + 7);
-        g.drawLine(cx + h, cy - h, cx + h - 7, cy - h + 7);
-        g.drawLine(cx - h, cy + h, cx - h + 7, cy + h - 7);
-        g.drawLine(cx + h, cy + h, cx + h - 7, cy + h - 7);
-        g.setStroke(1);
-    }
-
     // Hit marker: white X on a hit, red on a kill.
     if (hitMarkerT > 0) {
         double a = std::min(1.0, hitMarkerT / 0.12);
@@ -372,7 +360,7 @@ void Game::drawStatusCard(Canvas& g) {
     std::string weaponName = wd.name;
     std::string modeName = FIRE_MODE_NAMES[fm()];
     g.drawString(weaponName + "  -  " + modeName, cardX + 14, cardY + 20);
-    if (suppressedNow() || (player.weapon == 0 && player.suppressorT > 0)) {
+    if (suppressedNow() || player.suppressorT > 0) {
         int tx = cardX + 14 + g.stringWidth(weaponName + "  -  " + modeName) + 10;
         int chipA = player.suppressorT > 0 ? 30 + static_cast<int>(110 * std::fabs(std::sin(timeNow * 9))) : 60;
         g.setColor(RGBA(120, 200, 255, chipA));

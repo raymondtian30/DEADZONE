@@ -878,6 +878,19 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             out.muzzle = B::v(0, 0.9, sz1 + 4.0 + p.slide);
         }
         out.eject = B::v(1.6, 1.6, sz0 + 8);
+        if (p.suppressor) {
+            // A can threaded onto the muzzle (sliding on or off with the fit animation).
+            const double z0 = sz1 - 1.0 + p.canOff * 30;
+            const double z1 = z0 + (machine ? 16.0 : 15.0);
+            b.cyl(0, 0.9, z0, 0, 0.9, z1, 1.75, 1.75, 10, RGBA(52, 54, 62));
+            b.cyl(0, 0.9, z0, 0, 0.9, z0 + 2.4, 1.95, 1.95, 10, RGBA(24, 25, 28));
+            b.cyl(0, 0.9, z1 - 1.3, 0, 0.9, z1, 1.85, 1.85, 10, RGBA(18, 19, 22));
+            for (int k = 0; k < 3; k++) {
+                const double zz = z0 + 3.6 + k * 3.0;
+                b.cyl(0, 0.9, zz, 0, 0.9, zz + 0.8, 1.82, 1.82, 10, RGBA(68, 70, 78));
+            }
+            out.muzzle = B::v(0, 0.9, z1 + p.slide);
+        }
     }
 
     // Fine detail: checkered grip panels, grip screw, backstrap and frame seams.

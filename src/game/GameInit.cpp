@@ -233,7 +233,7 @@ void Game::applyLoadout() {
         player.util[t] = loadout::utilDef(t).count;
     }
     player.utilSel = kit.util[0];
-    player.suppressor = false;
+    player.suppressors[0] = player.suppressors[1] = false;
     player.suppressorT = 0;
     nvgOn = false;
     player.blindT = 0;
@@ -259,14 +259,10 @@ void Game::setLoadout(const loadout::Loadout& l) {
     kit = l;
 }
 
-// T key: screw the suppressor onto the rifle (or off). Takes a moment
-// during which the gun cannot fire; only some primaries can take one.
+// T key: screw the suppressor onto the gun in hand (or off). Takes a moment
+// during which the gun cannot fire; only some guns (not the revolver or shotgun) can take one.
 void Game::toggleSuppressor() {
     if (player.health <= 0 || player.suppressorT > 0 || player.holstered) {
-        return;
-    }
-    if (player.weapon != 0) {
-        shootMsg("SUPPRESSOR: PRIMARY ONLY");
         return;
     }
     if (wdef().suppressedDb <= 0) {
@@ -276,7 +272,7 @@ void Game::toggleSuppressor() {
     if (player.reloading) {
         return;
     }
-    player.suppressorFitting = !player.suppressor;
+    player.suppressorFitting = !player.suppressors[player.weapon];
     player.suppressorT = bal::SUPPRESSOR_FIT_TIME;
     player.burstLeft = 0;
     shootMsg(player.suppressorFitting ? "FITTING SUPPRESSOR..." : "REMOVING SUPPRESSOR...");

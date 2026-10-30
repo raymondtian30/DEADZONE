@@ -60,7 +60,8 @@ void Game::drawEnemies(Canvas& g) {
             continue;
         }
         double angle = normAng(std::atan2(dy, dx) - player.angle);
-        if (std::fabs(angle) < fov / 2 + 0.2) {
+        // A body is wide on screen: keep one whose middle is just outside a narrow aiming view.
+        if (std::fabs(angle) < fov / 2 + 0.2 + 40.0 / std::max(1.0, distance)) {
             int sx = WIDTH / 2 + static_cast<int>(angle / (fov / 2) * (WIDTH / 2));
             list.push_back({distance * std::cos(angle), sx, &enemy});
         }
@@ -102,12 +103,13 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 
     SoldierPose pose;
     pose.x = screenX;
-    pose.feetY = cameraHorizon() + wallH / 2.0;
+    pose.feetY = cameraHorizon() + wallH * eyeFrac();
     pose.height = wallH * 0.52;
     pose.dir = std::cos(enemy.facing) * rightX + std::sin(enemy.facing) * rightY >= 0 ? 1 : -1;
     pose.front = enemy.dead ? 1.0 : std::cos(rel);
     pose.walk = enemy.walk;
     pose.speed01 = std::max(0.0, std::min(1.0, std::hypot(enemy.vx, enemy.vy) / 120.0));
+    pose.armed = !enemy.civilian;                 // civilians carry nothing
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
     // Soldiers stay readable at night but are clearly dimmer (and bluer-grey in fog).
@@ -115,16 +117,35 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.flash = enemy.flash > 0;
 
     SoldierLook look = kLooks[enemy.variant % 3];
+    look.hostile = true;
+    if (enemy.civvies) {
+        // Ordinary clothes: a jacket and trousers, a cap or beanie, no vest, no flag, nothing in the hands.
+        static const SoldierLook kCivs[6] = {
+            {RGBA(150, 62, 52), RGBA(110, 44, 38), RGBA(52, 62, 92), RGBA(150, 62, 52), RGBA(40, 44, 60), RGBA(36, 30, 28), pal::Skin, 5},
+            {RGBA(56, 96, 132), RGBA(40, 70, 98), RGBA(70, 66, 58), RGBA(56, 96, 132), RGBA(210, 210, 214), RGBA(30, 30, 34), RGBA(198, 150, 112), 1},
+            {RGBA(196, 176, 112), RGBA(150, 132, 84), RGBA(54, 58, 80), RGBA(196, 176, 112), RGBA(120, 96, 60), RGBA(44, 36, 30), RGBA(170, 126, 96), 5},
+            {RGBA(88, 90, 98), RGBA(62, 64, 72), RGBA(48, 52, 70), RGBA(88, 90, 98), RGBA(50, 52, 58), RGBA(26, 26, 30), pal::Skin, 1},
+            {RGBA(70, 122, 82), RGBA(50, 90, 60), RGBA(100, 88, 66), RGBA(70, 122, 82), RGBA(34, 60, 40), RGBA(40, 34, 28), RGBA(120, 88, 66), 5},
+            {RGBA(138, 112, 164), RGBA(100, 80, 124), RGBA(44, 48, 66), RGBA(138, 112, 164), RGBA(236, 230, 220), RGBA(34, 30, 34), RGBA(198, 150, 112), 1},
+        };
+        look = kCivs[enemy.variant % 6];
+        look.hostile = false;
+        look.civilian = true;
+    }
     if (pose.flash) {
         look.skin = pal::White;
     }
 
     const Affine before = g.getTransform();
-    if (enemy.dead) {
-        double fall = std::min(1.0, enemy.deathT * 2.2);
-        g.rotate(enemy.ragdollAngle * fall, pose.x, pose.feetY);
+    if (enemy.dead && enemy.rag.active) {
+        drawRagdoll(g, pose, look, enemy.rag);
+    } else {
+        if (enemy.dead) {
+            double fall = std::min(1.0, enemy.deathT * 2.2);
+            g.rotate(enemy.ragdollAngle * fall, pose.x, pose.feetY);
+        }
+        drawSoldier(g, pose, look);
     }
-    drawSoldier(g, pose, look);
     g.setTransform(before);
 
     restoreNearer(g, pose.x - pose.height * 0.9, pose.feetY - pose.height * 1.08, pose.x + pose.height * 0.9,
@@ -144,6 +165,65 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 // torso with a plate carrier (or an assault pack from behind), shouldered
 // rifle held by both arms, and a helmet with NVG mount and headset. The
 // pose blends between front, profile and back views from `front`.
+
+// A corpse: limbs, torso and head drawn from the ragdoll's points (see stepRagdoll).
+void Game::drawRagdoll(Canvas& g, const SoldierPose& p, const SoldierLook& lk, const Enemy::Ragdoll& r) const {
+    const double H = p.height;
+    if (H < 8) {
+        return;
+    }
+    const int br = p.flash ? 255 : p.brightness;
+    auto C = [&](RGBA c, double k = 1.0) { return shade(c, static_cast<int>(br * k)); };
+    auto px = [&](int i) { return p.x + r.x[i] * H; };
+    auto py = [&](int i) { return p.feetY - r.y[i] * H; };
+    auto limb = [&](int a, int b, double w, RGBA c) {
+        g.setColor(c);
+        g.setStroke(std::max(1.0, w * H), Cap::Round);
+        g.drawLine(px(a), py(a), px(b), py(b));
+    };
+    // Ground shadow, wider the longer the body lies.
+    double minX = px(0), maxX = px(0);
+    for (int i = 0; i < Enemy::Ragdoll::kPoints; i++) {
+        minX = std::min(minX, px(i));
+        maxX = std::max(maxX, px(i));
+    }
+    g.setColor(RGBA(0, 0, 0, 80));
+    g.fillOval(minX - H * 0.05, p.feetY - H * 0.03, maxX - minX + H * 0.1, H * 0.07);
+
+    // Back to front: the far leg and arm, the trunk, the head, the near leg and arm.
+    limb(3, 8, 0.075, C(lk.pants, 0.8));
+    limb(8, 9, 0.062, C(lk.pants, 0.8));
+    limb(1, 4, 0.06, C(lk.uniformDark, 0.85));
+    limb(4, 5, 0.05, C(lk.uniformDark, 0.85));
+    g.setColor(C(lk.skin, 0.8));
+    g.fillOval(px(5) - H * 0.025, py(5) - H * 0.025, H * 0.05, H * 0.05);
+    limb(3, 2, 0.17, C(lk.uniform));                  // hips to chest
+    limb(2, 1, 0.19, C(lk.uniform));                  // chest to neck
+    limb(3, 2, 0.14, C(lk.vest, 0.95));               // plate carrier
+    limb(2, 1, 0.15, C(lk.vest, 0.95));
+    // Head and helmet, the helmet sitting up the line from neck to head.
+    const double hx = px(0), hy = py(0);
+    double ax = r.x[0] - r.x[1], ay = r.y[0] - r.y[1];
+    const double al = std::max(1e-6, std::hypot(ax, ay));
+    ax /= al;
+    ay /= al;
+    const double headR = 0.064 * H;
+    g.setColor(C(lk.skin));
+    g.fillOval(hx - headR, hy - headR, headR * 2, headR * 2);
+    g.setColor(C(lk.helmet));
+    const double hr = headR * 1.12;
+    g.fillOval(hx + ax * H * 0.025 - hr, hy - ay * H * 0.025 - hr, hr * 2, hr * 2);
+    limb(3, 10, 0.075, C(lk.pants));
+    limb(10, 11, 0.062, C(lk.pants));
+    g.setColor(C(lk.gear, 0.8));
+    g.fillOval(px(9) - H * 0.04, py(9) - H * 0.03, H * 0.08, H * 0.06);
+    g.fillOval(px(11) - H * 0.04, py(11) - H * 0.03, H * 0.08, H * 0.06);
+    limb(1, 6, 0.06, C(lk.uniform));
+    limb(6, 7, 0.05, C(lk.uniform));
+    g.setColor(C(lk.skin));
+    g.fillOval(px(7) - H * 0.025, py(7) - H * 0.025, H * 0.05, H * 0.05);
+    g.setStroke(1);
+}
 
 void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) const {
     const double H = p.height;
@@ -458,7 +538,7 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
     }
 
     // Radio and its antenna, shoulder patch, name tape and hydration tube.
-    if (detail && !back) {
+    if (detail && !back && !lk.civilian) {
         const double rx = X - dir * vw * 0.38;
         g.setColor(Cd(lk.gear, 0.75));
         g.fillRoundRect(rx - 0.022 * H, vy0 + 0.02 * H, 0.044 * H, 0.074 * H, 0.008 * H, 0.008 * H);
@@ -468,10 +548,14 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         g.setColor(Cd(lk.vest, 0.5));
         g.drawLine(X + dir * vw * 0.2, shY, X + dir * vw * 0.2, vy0 + 0.08 * H);   // hydration tube
         g.setStroke(1);
-        g.setColor(RGBA(190, 60, 52));                                             // shoulder flag patch
-        g.fillRect(X + dir * shW * 0.95 - 0.016 * H, shY + 0.05 * H, 0.032 * H, 0.011 * H);
-        g.setColor(RGBA(240, 240, 236));
-        g.fillRect(X + dir * shW * 0.95 - 0.016 * H, shY + 0.061 * H, 0.032 * H, 0.011 * H);
+        // Shoulder flag patch, three bands: yours is red, white and blue; the opposing force wears a black,
+        // crimson and black flag of its own.
+        const RGBA bands[2][3] = {{RGBA(190, 40, 48), RGBA(240, 240, 236), RGBA(40, 70, 160)},
+                                  {RGBA(22, 22, 24), RGBA(176, 30, 34), RGBA(22, 22, 24)}};
+        for (int k = 0; k < 3; k++) {
+            g.setColor(bands[lk.hostile ? 1 : 0][k]);
+            g.fillRect(X + dir * shW * 0.95 - 0.016 * H, shY + (0.045 + 0.0085 * k) * H, 0.032 * H, 0.0095 * H);
+        }
         g.setColor(Cd(lk.vest, 0.55));                                             // name tape
         g.fillRect(X - vw * 0.16, vy0 + 0.015 * H, vw * 0.32, std::max(1.0, 0.012 * H));
     }

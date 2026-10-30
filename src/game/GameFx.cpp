@@ -704,7 +704,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
         viewInvCos[x] = 1.0 / std::max(0.2, std::cos(a - player.angle));
     }
 
-    const double projection = projScale() * 0.48;
+    const double projection = projScale() * 0.96 * eyeFrac();
     const bool hasFloorTex = !floorTexture.empty();
     const int ftW = floorTexture.width;
     const int ftH = floorTexture.height;

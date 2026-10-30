@@ -39,6 +39,9 @@ double angleTo(const Enemy& e, Vec2 p) {
 
 void Game::spawnEnemyPatrols() {
     for (Enemy& e : enemies) {
+        if (e.civilian) {
+            continue;
+        }
         e.post = {e.x, e.y};
         e.patrol.clear();
         if (e.personality == bal::Personality::Sentry) {
@@ -106,6 +109,10 @@ void Game::updateEnemies(double dt) {
         e.waitT -= dt;
         e.repositionT -= dt;
         e.blindT = std::max(0.0, e.blindT - dt);
+        if (e.civilian) {
+            updateCivilian(e, dt);
+            continue;
+        }
 
         const AwareState before = e.aw.state;
         perceive(e, dt);
@@ -131,12 +138,86 @@ void Game::updateEnemies(double dt) {
     }
 }
 
+// Bystanders wander near where they were found, and bolt when shots ring out or a gun is pointed at them.
+// A concealed hostile walks up to the player instead, and draws once close or once the shooting starts.
+void Game::updateCivilian(Enemy& e, double dt) {
+    e.panicT = std::max(0.0, e.panicT - dt);
+    const Vec2 p{player.x, player.y};
+    const double d = std::hypot(p.x - e.x, p.y - e.y);
+    const bool sees = d < 1300 && player.health > 0 && los(e.x, e.y, p.x, p.y);
+    const bool shooting = meterPeak > 100 && d < 1600;
+    const bool aimedAt = sees && ads01 > 0.5 && d < 600
+            && std::fabs(normAng(std::atan2(e.y - player.y, e.x - player.x) - player.angle)) < 0.2;
+    if (e.concealed) {
+        if (sees) {
+            e.revealT += dt;
+            if (d < 380 || e.revealT > 5.0 || shooting) {
+                revealHostile(e);
+                return;
+            }
+            if (!e.hasGoal || e.waitT <= 0) {
+                setGoal(e, p, 2);   // walks straight at you: nothing a bystander would do
+                e.waitT = 1.0;
+            }
+        } else {
+            e.revealT = std::max(0.0, e.revealT - dt);
+        }
+    } else if (shooting || aimedAt) {
+        e.panicT = 7.0;
+    }
+    if (!e.concealed && e.panicT > 0) {
+        if (!e.hasGoal || e.waitT <= 0) {
+            const double ax = (e.x - p.x) / std::max(1.0, d), ay = (e.y - p.y) / std::max(1.0, d);
+            Vec2 away;
+            if (randomReachableNear({e.x + ax * 520, e.y + ay * 520}, 0, 220, away, 10)) {
+                setGoal(e, away, 4);
+            }
+            e.waitT = 1.2;
+        }
+    } else if (!e.concealed && !e.hasGoal && e.waitT <= 0) {
+        Vec2 w;
+        if (randomReachableNear(e.post, 80, 650, w)) {
+            setGoal(e, w, 2);
+        }
+        e.waitT = 2.0 + rand.nextDouble() * 4.0;
+    }
+    moveEnemy(e, dt);
+    updateFacing(e, dt);
+}
+
+// The bystander was a gunman all along: a pistol comes out and they open fire.
+void Game::revealHostile(Enemy& e) {
+    e.civilian = false;
+    e.concealed = false;
+    e.personality = bal::Personality::Aggressive;
+    e.ammo = bal::ENEMY_MAG;
+    e.health = e.maxHealth = 60;
+    e.hasLkp = true;
+    e.lkp = {player.x, player.y};
+    e.lkpAge = 0;
+    clearGoal(e);
+    const AwareState before = e.aw.state;
+    e.aw.alarm();
+    e.aw.alarm();
+    setTactic(e, Tactic::Assault);
+    shootMsg("HOSTILE!  THEY HAD A GUN");
+    audio.playTone(260, 120, 0.2);
+    if (e.aw.state > before) {
+        onEnemyStateRaised(e, before);
+    }
+}
+
 // ============================================================
 // PERCEPTION
 // ============================================================
 
 void Game::perceive(Enemy& e, double dt) {
     e.canSee = false;
+    if (dormant(e)) {
+        e.visibleFor = 0;
+        e.aw.notSeeing(dt);
+        return;
+    }
     if (e.blindT > 0) {
         e.visibleFor = 0;
         e.aw.notSeeing(dt);
@@ -603,7 +684,7 @@ void Game::radioReport(Enemy& reporter) {
     reporter.radioCd = bal::RADIO_COOLDOWN;
     std::vector<Enemy*> allies;
     for (Enemy& e : enemies) {
-        if (&e != &reporter && !e.dead && !e.aw.atLeast(AwareState::Combat)
+        if (&e != &reporter && !e.dead && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
                 && std::hypot(e.x - reporter.x, e.y - reporter.y) < bal::RADIO_RANGE) {
             allies.push_back(&e);
         }
@@ -630,7 +711,7 @@ void Game::updateRadio(double dt) {
             continue;
         }
         Enemy* e = enemyById(m.to);
-        if (e == nullptr) {
+        if (e == nullptr || dormant(*e)) {
             continue;
         }
         const AwareState before = e->aw.state;
@@ -747,7 +828,9 @@ void Game::enemyWeapon(Enemy& e, double dt) {
             double spread = bal::AIM_SPREAD * e.prof().aim
                     * (e.moveSpeed > 10 ? bal::AIM_SPREAD_MOVING : 1.0)
                     * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED)
-                    * (d > 900 ? 1.3 : 1.0);
+                    * (d > 900 ? 1.3 : 1.0)
+                    * (1.0 + std::min(d, 2400.0) / 4800.0)                             // accuracy fades smoothly with range
+                    * (e.flash > 0 || e.stun > 0 ? 2.2 : 1.0);   // flinching from a hit
             fireEnemyShot(e, p, spread);
             e.burstLeft--;
             e.shotT = e.burstLeft > 0 ? bal::SHOT_INTERVAL * (0.9 + rand.nextDouble() * 0.3)
@@ -796,6 +879,17 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.health -= damage;
     e.flash = 0.12;
     e.stun = std::max(e.stun, 0.12);
+    if (e.civilian) {
+        // A bystander hit: they scream and run, and the rest of the soldiers do not care.
+        e.panicT = 9.0;
+        e.waitT = 0;
+        if (e.health <= 0) {
+            killEnemy(e, headshot);
+        } else {
+            playAt(pick(sfx.pain), e.x, e.y, 0.85, 1200, 1.15);
+        }
+        return;
+    }
     if (e.health <= 0) {
         killEnemy(e, headshot);
         player.score += 100;
@@ -825,6 +919,29 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.thinkT = 0;
 }
 
+// The body starts upright and is shoved the way the blow came from; gravity and the floor do the rest.
+void Game::startRagdoll(Enemy& e) {
+    static const double kStand[Enemy::Ragdoll::kPoints][2] = {
+        {0, 0.93}, {0, 0.85}, {0, 0.70}, {0, 0.49}, {-0.13, 0.70}, {-0.15, 0.55},
+        {0.13, 0.70}, {0.15, 0.55}, {-0.06, 0.27}, {-0.07, 0.0}, {0.06, 0.27}, {0.07, 0.0}};
+    Enemy::Ragdoll& r = e.rag;
+    const double rightX = std::cos(player.angle + kPi / 2), rightY = std::sin(player.angle + kPi / 2);
+    const double lateral = e.ragdollVX * rightX + e.ragdollVY * rightY;
+    r.dir = std::fabs(lateral) > 1 ? (lateral > 0 ? 1.0 : -1.0) : (e.ragdollAngle >= 0 ? 1.0 : -1.0);
+    const double force = std::max(0.5, std::min(2.6, std::hypot(e.ragdollVX, e.ragdollVY) / 120.0));
+    for (int i = 0; i < Enemy::Ragdoll::kPoints; i++) {
+        r.x[i] = kStand[i][0];
+        r.y[i] = kStand[i][1];
+        // Higher points are shoved harder, so the body topples instead of sliding; the arms and legs flail.
+        const double lift = kStand[i][1];
+        const double vx = r.dir * force * (0.5 + 1.4 * lift) + (rand.nextDouble() - 0.5) * 0.5;
+        const double vy = (i < 4 ? 0.8 * force : 0.2 * force) * (0.4 + rand.nextDouble() * 0.6);
+        r.ox[i] = r.x[i] - vx / 60.0;
+        r.oy[i] = r.y[i] - vy / 60.0;
+    }
+    r.active = true;
+}
+
 void Game::killEnemy(Enemy& enemy, bool headshot) {
     if (enemy.dead) {
         return;
@@ -835,6 +952,23 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     enemy.ragdollVX = (rand.nextDouble() - 0.5) * 150;
     enemy.ragdollVY = (rand.nextDouble() - 0.5) * 150;
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
+    startRagdoll(enemy);
+    if (enemy.civilian) {
+        // Shooting a bystander: no reward, a score and money penalty.
+        civiliansKilled++;
+        player.score -= bal::PENALTY_CIVILIAN_SCORE;
+        profile_.money = std::max(0, profile_.money - bal::PENALTY_CIVILIAN_MONEY);
+        saveProfile();
+        killFeed.push_back({"CIVILIAN KILLED  -" + std::to_string(bal::PENALTY_CIVILIAN_SCORE) + " PTS  -$"
+                                + std::to_string(bal::PENALTY_CIVILIAN_MONEY), 4.5});
+        if (killFeed.size() > 4) {
+            killFeed.erase(killFeed.begin());
+        }
+        shootMsg("CIVILIAN DOWN  -" + std::to_string(bal::PENALTY_CIVILIAN_SCORE) + " POINTS");
+        audio.playTone(180, 220, 0.2);
+        playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 1.12);
+        return;
+    }
     kills++;
     // Money: a base reward, a headshot bonus, and a bonus if the enemy
     // never saw the player.
@@ -861,7 +995,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
 
     // A squad mate who sees the body calls it out.
     for (Enemy& other : enemies) {
-        if (!other.dead && std::hypot(other.x - enemy.x, other.y - enemy.y) < 900
+        if (!other.dead && !dormant(other) && std::hypot(other.x - enemy.x, other.y - enemy.y) < 900
                 && los(other.x, other.y, enemy.x, enemy.y)) {
             enemyVoice(other, Voice::Medic);
             const AwareState before = other.aw.state;

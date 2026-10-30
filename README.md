@@ -49,11 +49,11 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | WASD / mouse | Move / look |
 | Left mouse, Space | Fire |
 | Right mouse | Aim down sights |
-| Shift / C | Sprint (loud) / crouch (quiet, hides behind waist-high cover) |
+| Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right |
 | 1 / 2 | Primary / secondary |
 | V | Fire mode (the modes your gun allows) |
-| T | Fit / remove the suppressor (about a second; primaries that allow one) |
+| T | Fit / remove the suppressor on the gun in hand (about a second; the M9 and machine pistol take one as well as most rifles) |
 | G / H | Throw the selected utility / switch utility |
 | B | Night vision on / off (if goggles are fitted) |
 | X | Open a door quietly; **hold** to pick a locked door |
@@ -238,6 +238,12 @@ Effects stack, so a stormy night is the easiest time to move unseen (and the har
 
 Maps carry more detail: street lamps that glow at night, windows that light up, oil drums, dumpsters, hedges, brick coping with rain streaks, and puddles on wet ground.
 
+## Civilians
+
+Some streets and sections have **civilians**: people in ordinary clothes (a jacket, a cap or beanie, no vest, no weapon in sight) who wander near where they were found and run when shots ring out or you aim at them. **Shooting one costs 500 points and $150** and gets no kill reward, so look before you fire. A few of them are **hostile**: they walk straight toward you instead of wandering, and once they get close (or after about five seconds of watching you, or if shooting starts) they pull a hidden pistol and fight like any soldier. Telling the two apart is up to you. Numbers are in `bal::PENALTY_CIVILIAN_*` in [src/core/Balance.h](src/core/Balance.h).
+
+Soldiers of a section you have not reached yet neither see nor hear you, and are not alerted by radio or a squad mate's death, so one firefight does not wake the whole map. Soldiers wear a black and crimson shoulder flag, you wear red, white and blue. Dead soldiers fall as ragdolls. Grenades and exploding barrels now show a fireball and smoke and shake the screen (more the closer you are).
+
 ## Stealth and sound
 
 Every action creates a **sound event**. Each event has a position, a level in
@@ -352,4 +358,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 8.9.0
+version 9.0.0

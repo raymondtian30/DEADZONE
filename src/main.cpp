@@ -19,6 +19,9 @@
 //   --darken                        put out every other light (screenshots)
 //   --holster / --orbit RAD         hands empty / swing the third-person camera round by RAD (screenshots)
 //   --melee K                       start a swing of melee weapon K (use --frames to pick the moment; screenshots)
+//   --kill                          down the nearest soldier (with --frame-enemy, --frames 30)
+//   --blast                         a grenade fireball ahead (use --frames 20)
+//   --crouch                        crouched
 //   --pitch RADIANS                 look up (+) or down (-)
 //   --shatter                       break every other window pane (screenshots)
 //   --attach W A B C D E F          fit six attachment ids (0 = none) to weapon W
@@ -138,6 +141,9 @@ int main(int argc, char** argv) {
     bool hasYaw = false;
     double pitchShot = 0;
     bool hasPitch = false;
+    bool crouchShot = false;
+    bool blastShot = false;
+    bool killShot = false;
     bool frameEnemy = false;
     bool menuShot = false;
     bool settingsShot = false;
@@ -247,6 +253,12 @@ int main(int argc, char** argv) {
             frameEnemy = true;
         } else if (std::strcmp(argv[i], "--fit-suppressor") == 0) {
             fitSuppressor = true;
+        } else if (std::strcmp(argv[i], "--kill") == 0) {
+            killShot = true;
+        } else if (std::strcmp(argv[i], "--blast") == 0) {
+            blastShot = true;
+        } else if (std::strcmp(argv[i], "--crouch") == 0) {
+            crouchShot = true;
         } else if (std::strcmp(argv[i], "--pitch") == 0 && i + 1 < argc) {
             pitchShot = std::atof(argv[++i]);
             hasPitch = true;
@@ -358,6 +370,15 @@ int main(int argc, char** argv) {
         }
         if (hasPos) {
             game.moveTo(posX, posY);
+        }
+        if (killShot) {
+            game.killNearestForShot();
+        }
+        if (blastShot) {
+            game.demoBlast();
+        }
+        if (crouchShot) {
+            game.setCrouchForShot(1.0);
         }
         if (hasPitch) {
             game.setPitchForShot(pitchShot);

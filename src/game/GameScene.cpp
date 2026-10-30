@@ -111,6 +111,9 @@ void Game::renderBackdrop(Canvas& g, double dt) {
 
 void Game::renderScene(Canvas& g) {
     const Affine sceneTransform = g.getTransform();
+    if (shake > 0) {
+        g.translate(std::sin(timeNow * 91.0) * shake, std::cos(timeNow * 77.0) * shake * 0.8);   // the HUD stays still
+    }
 
     int horizon = static_cast<int>(cameraHorizon());
     horizon = std::max(-HEIGHT, std::min(HEIGHT * 2, horizon));
@@ -133,6 +136,7 @@ void Game::renderScene(Canvas& g) {
     drawGrenades(g);
     drawTrajectory(g);
     drawParticles(g);
+    drawFireballs(g);
 
     // Fine blue haze at the vanishing point hides the transition between
     // distant panels and geometry and gives the space volume.
@@ -247,7 +251,7 @@ void Game::drawDoorColumn(int i, int horizon, double ex, double ey, double rayAn
         }
     };
         int doorH = static_cast<int>(wallHeight * 0.68);
-        int floorY = horizon + wallHeight / 2;
+        int floorY = horizon + static_cast<int>(wallHeight * eyeFrac());
         int dsy = floorY - doorH;
         int shadeV = static_cast<int>(std::max(80, std::min(200, static_cast<int>(180 * (1 - correctedDistance / FOG_DIST)) + 40))
                                       * std::min(1.0, lightAt(ZoneType::Interior)));
@@ -302,7 +306,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     const float depthF = static_cast<float>(correctedDistance);
     const int wallHeight = static_cast<int>(projScale() / (correctedDistance + 1));
 
-    int sy = horizon - wallHeight / 2;
+    int sy = horizon + static_cast<int>(wallHeight * eyeFrac()) - wallHeight;
 
     // Much softer lighting.
     int brightness = std::max(70, std::min(190, static_cast<int>(170 * (1 - correctedDistance / FOG_DIST)) + 35));
@@ -473,9 +477,9 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         const double d1 = std::max(d0 + 1, std::min(limit, lh.t1) * fish);
         const double wh0 = projScale() / (d0 + 1);
         const double wh1 = projScale() / (d1 + 1);
-        const int floor0 = horizon + static_cast<int>(wh0 / 2);
+        const int floor0 = horizon + static_cast<int>(wh0 * eyeFrac());
         const int top0 = floor0 - static_cast<int>(wh0 * h);
-        const int top1 = horizon + static_cast<int>(wh1 / 2) - static_cast<int>(wh1 * h);
+        const int top1 = horizon + static_cast<int>(wh1 * eyeFrac()) - static_cast<int>(wh1 * h);
         const float df = static_cast<float>(d0);
 
         const double hx = ex + ca * lh.t0;
@@ -564,6 +568,45 @@ void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double f
 // SPRITES
 // ============================================================
 
+// A blast: a fast-growing orange ball with a white-hot core that cools into a rising grey smoke cloud.
+void Game::drawFireballs(Canvas& g) const {
+    for (const Fireball& f : fireballs) {
+        int sx;
+        double depth;
+        if (!worldToScreen(f.x, f.y, sx, depth) || occluded(sx, depth)) {
+            continue;
+        }
+        const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, depth)));
+        const double grow = std::sqrt(std::min(1.0, f.t / 0.22));
+        const double R = wallH * 0.62 * f.size * grow * (1.0 + 0.25 * f.t);
+        const double rise = wallH * 0.5 * f.size * std::min(1.0, f.t / 1.2);   // the smoke lifts
+        const double cx = sx;
+        const double cy = projectHeight(std::max(1.0, depth), 0.22).y - rise * 0.5;
+        // Smoke, growing and fading over the whole life.
+        const double smokeA = std::max(0.0, 1.0 - f.t / 1.6);
+        for (int k = 0; k < 4; k++) {
+            const double a = k * 1.7 + f.t * 0.6;
+            const double ox = std::cos(a) * R * 0.45, oy = -rise * (0.4 + 0.3 * k) + std::sin(a) * R * 0.2;
+            const double r = R * (0.55 + 0.1 * k);
+            g.setColor(RGBA(70, 68, 66, static_cast<int>(110 * smokeA)));
+            g.fillOval(cx + ox - r, cy + oy - r, r * 2, r * 2);
+        }
+        // Fire: dark orange rim, bright orange, yellow and a white core, burning out in the first second.
+        const double fire = std::max(0.0, 1.0 - f.t / 0.9);
+        if (fire > 0) {
+            const struct { double s; RGBA c; } layers[] = {{1.0, RGBA(200, 70, 20, 150)}, {0.78, RGBA(255, 130, 30, 200)},
+                                                         {0.5, RGBA(255, 200, 80, 230)}, {0.26, RGBA(255, 250, 220, 255)}};
+            for (const auto& l : layers) {
+                const double r = R * l.s * (0.6 + 0.4 * fire);
+                RGBA c = l.c;
+                c.a = static_cast<int>(c.a * std::min(1.0, fire * 1.6));
+                g.setColor(c);
+                g.fillOval(cx - r, cy - r, r * 2, r * 2);
+            }
+        }
+    }
+}
+
 void Game::drawParticles(Canvas& g) const {
     const Vec2 e = eye();
     for (const Particle& p : particles) {
@@ -603,7 +646,7 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     double wallH = std::min(HEIGHT * 2.0, projScale() / std::max(1.0, depth));
     SoldierPose pose;
     pose.height = wallH * (0.52 - player.crouchAmount * 0.2);
-    pose.feetY = cameraHorizon() + wallH / 2.0 - player.jumpH * wallH * 0.5;
+    pose.feetY = cameraHorizon() + wallH * eyeFrac() - player.jumpH * wallH * 0.5;
     pose.x = screenX + player.lean * pose.height * 0.12;
     // The camera may have been swung round: show the soldier from the angle it is now seen at.
     {
@@ -656,7 +699,7 @@ void Game::drawDoorHints(Canvas& g) const {
         return;
     }
     int wallHRef = static_cast<int>(projScale() / std::max(1.0, depth));
-    int hintY = std::min(HEIGHT - 190, static_cast<int>(cameraHorizon()) + wallHRef / 2 + 8);
+    int hintY = std::min(HEIGHT - 190, static_cast<int>(cameraHorizon()) + static_cast<int>(wallHRef * eyeFrac()) + 8);
     g.setFont(15, true);
     const std::string hint = door.sealed ? "SEALED  -  CLEAR THE AREA" : door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
                                          : "X  OPEN  (QUIET)     F  KICK  (LOUD)";

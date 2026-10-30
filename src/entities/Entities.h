@@ -38,7 +38,7 @@ struct Player {
     double blindT = 0;      // seconds of white-out left
     double blindTotal = 1;  // the white-out's full length (for the fade)
     double deafT = 0;
-    bool suppressor = false;   // fitted to the rifle (pistols cannot take one)
+    bool suppressors[2] = {false, false};   // a can fitted to the primary / the secondary (where the gun takes one)
     double suppressorT = 0;    // seconds left of the fit / remove animation
     bool suppressorFitting = false;
     bool reloading = false;
@@ -78,6 +78,13 @@ struct Enemy {
     bal::Personality personality = bal::Personality::Aggressive;
     int variant;
     int stage = -1;            // the section of a staged map this soldier belongs to (-1: none)
+    // Civilians wear ordinary clothes and carry nothing in view. Most are harmless, and shooting one costs
+    // points and money; a few ("concealed") are hostile and draw a hidden pistol once they have got close.
+    bool civilian = false;     // currently counts as a harmless civilian
+    bool civvies = false;      // wears civilian clothes (even after drawing a gun)
+    bool concealed = false;    // a civilian who is really hostile
+    double panicT = 0;         // seconds left running from danger
+    double revealT = 0;        // time a concealed one has spent watching you
 
     // ---- body ----
     double x, y;
@@ -95,6 +102,15 @@ struct Enemy {
     bool dead = false;
     double deathT = 0;
     double ragdollVX = 0, ragdollVY = 0, ragdollAngle = 0;
+    // A jointed body that falls and settles when the soldier dies: Verlet points in units of the soldier's
+    // height, x across the screen, y up from the feet. 0 head, 1 neck, 2 chest, 3 pelvis, 4/5 left elbow and
+    // hand, 6/7 right elbow and hand, 8/9 left knee and foot, 10/11 right knee and foot.
+    struct Ragdoll {
+        static constexpr int kPoints = 12;
+        double x[kPoints], y[kPoints], ox[kPoints], oy[kPoints];
+        double dir = 1;
+        bool active = false;
+    } rag;
 
     // ---- perception ----
     Awareness aw;

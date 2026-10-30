@@ -165,6 +165,10 @@ inline constexpr double SUPPRESSOR_FIT_TIME = 1.15;
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
+// ---- civilians ----
+inline constexpr int PENALTY_CIVILIAN_SCORE = 500;
+inline constexpr int PENALTY_CIVILIAN_MONEY = 150;
+
 // ---- medkits ----
 inline constexpr double MEDKIT_TIME = 2.0;        // seconds to use one
 inline constexpr double MEDKIT_HEAL = 75;

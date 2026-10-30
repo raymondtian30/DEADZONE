@@ -395,7 +395,7 @@ gunmodel::Params Game::viewmodelParams() const {
     const loadout::WeaponDef& wd = wdef();
     const double fit = suppressorFit01();
     const double env = fit > 0 ? std::sin(fit * kPi) : 0.0;
-    p.suppressor = suppressedNow() || (player.weapon == 0 && player.suppressorT > 0 && wd.suppressedDb > 0);
+    p.suppressor = suppressedNow() || (player.suppressorT > 0 && wd.suppressedDb > 0);
     if (player.suppressorT > 0) {
         auto ease = [](double t) {
             t = std::max(0.0, std::min(1.0, t));

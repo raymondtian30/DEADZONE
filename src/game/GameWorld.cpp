@@ -217,6 +217,43 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
         enemies.push_back(enemy);
     }
     spawnEnemyPatrols();
+    // Bystanders: a few on the open ground, a couple in each section of a staged map, fewer inside buildings.
+    spawnCivilians(stage == -2 ? (rand.nextDouble() < 0.4 ? 1 : 0) : area != nullptr ? 2 : 4, area, stage);
+}
+
+void Game::spawnCivilians(int count, const IRect* area, int stage) {
+    const int main = nav.largestComponent();
+    for (int i = 0; i < count; i++) {
+        Vec2 p{0, 0};
+        bool ok = false;
+        for (int t = 0; t < 120 && !ok; t++) {
+            if (area == nullptr) {
+                p = freeSpot(40);
+            } else {
+                p = {area->x + 60 + rand.nextDouble() * std::max(1, area->width - 120),
+                     area->y + 60 + rand.nextDouble() * std::max(1, area->height - 120)};
+                if (!isFree(p.x, p.y, 40)) {
+                    continue;
+                }
+            }
+            ok = nav.componentAt(p.x, p.y) == main && std::hypot(p.x - player.x, p.y - player.y) > 900;
+        }
+        if (!ok) {
+            continue;
+        }
+        Enemy c(p.x, p.y, rand);
+        c.id = nextEnemyId++;
+        c.stage = stage == -2 ? stageAt(p.x, p.y) : stage;
+        c.civilian = true;
+        c.civvies = true;
+        c.concealed = rand.nextDouble() < 0.3;
+        c.health = c.maxHealth = 40;
+        c.personality = bal::Personality::Cautious;
+        c.post = p;
+        c.patrol.clear();
+        c.tactic = Tactic::Patrol;
+        enemies.push_back(c);
+    }
 }
 
 // ============================================================
@@ -507,7 +544,7 @@ bool Game::bulletHitsEnemyY(int bulletScreenY, double distance) const {
     double wallH = projScale() / std::max(1.0, distance);
     wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
     double projectedHeight = wallH * 0.52;
-    int feetY = static_cast<int>(horizon) + static_cast<int>(wallH / 2.0);
+    int feetY = static_cast<int>(horizon) + static_cast<int>(wallH * eyeFrac());
     int bodyH = std::max(24, static_cast<int>(projectedHeight));
     int headR = std::max(9, bodyH / 7);
     int bodyY = feetY - bodyH;
@@ -526,7 +563,7 @@ bool Game::headshotY(int bulletScreenY, double distance) const {
     double wallH = projScale() / std::max(1.0, distance);
     wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
     double H = wallH * 0.52;
-    double feetY = horizon + wallH / 2.0;
+    double feetY = horizon + wallH * eyeFrac();
     return bulletScreenY >= feetY - H * 1.0 - 10 && bulletScreenY <= feetY - H * 0.81;
 }
 
@@ -667,7 +704,7 @@ bool Game::lineHitsPlayer(const Bullet& bullet) const {
 // ============================================================
 
 double Game::cameraHorizon() const {
-    return HEIGHT / 2.0 + player.pitch * 900 * zoomK() - player.crouchAmount * 170 + player.jumpH * 190 + stairRise * 190;
+    return HEIGHT / 2.0 + player.pitch * 900 * zoomK() + player.jumpH * 190 + stairRise * 190;
 }
 
 // Sideways eye offset (world units) from leaning. Q leans left so the eye
@@ -785,7 +822,7 @@ Projection Game::projectHeight(double dist, double height01) const {
     int horizon = static_cast<int>(cameraHorizon());
     double wallH = projScale() / std::max(1.0, dist);
     wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
-    int feetY = horizon + static_cast<int>(wallH / 2.0);
+    int feetY = horizon + static_cast<int>(wallH * eyeFrac());
     int y = feetY - static_cast<int>(wallH * height01);
     return Projection{horizon, feetY, static_cast<int>(wallH), y};
 }

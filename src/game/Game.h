@@ -118,6 +118,8 @@ struct SoldierLook {
     int helmetStyle = 0;   // cosmetics::HelmetStyle
     int nvgType = 0;       // 0 none, otherwise a mounted night-vision set
     bool nvgDown = false;  // tubes flipped down over the eyes
+    bool civilian = false; // ordinary clothes: no radio, patch or tape
+    bool hostile = false;  // wears the enemy side's shoulder flag instead of yours
 };
 
 class Game;
@@ -266,7 +268,22 @@ public:
     // Screenshots: stand a few steps from the first staircase, looking at it, on the ground floor or after
     // climbing it.
     void standByStairs(bool onTheFloor);
+    void killNearestForShot() {
+        Enemy* best = nullptr;
+        for (Enemy& e : enemies) {
+            if (!e.dead && (best == nullptr || std::hypot(e.x - player.x, e.y - player.y) < std::hypot(best->x - player.x, best->y - player.y))) {
+                best = &e;
+            }
+        }
+        if (best != nullptr) {
+            best->ragdollVX = (best->x - player.x) * 0.6;
+            best->ragdollVY = (best->y - player.y) * 0.6;
+            killEnemy(*best, false);
+        }
+    }
     void setPitchForShot(double p) { player.pitch = p; }
+    void demoBlast() { addBlastEffect(player.x + std::cos(player.angle) * 420, player.y + std::sin(player.angle) * 420, 1.0); }
+    void setCrouchForShot(double c) { player.crouched = c > 0; player.crouchAmount = c; }
     void frameNearestEnemy();
     void dropDemoGrenade();
     void moveToCenter();
@@ -290,7 +307,10 @@ private:
     // ---- stages (GameStages.cpp) ----
     int stageAt(double x, double y) const;
     int stageEnemiesLeft(int stage) const;
-    int currentStage() const;      // the first one not cleared, or the number of stages when all are
+    int currentStage() const;
+    // Soldiers of a section the player has not reached yet neither see nor hear them, and are not alerted by
+    // radios or by a mate's death: the fight stays in the section you are clearing.
+    bool dormant(const Enemy& e) const { return e.stage > currentStage(); }      // the first one not cleared, or the number of stages when all are
     void setupStages(const MapLayout& layout);
     void spawnStageEnemies();
     void updateStages(double dt);
@@ -334,6 +354,9 @@ private:
     bool isFree(double x, double y, double margin, float ignoreBelow = 0.0f) const;
     Vec2 freeSpot(double margin);
     void spawnEnemies(int count, const IRect* area = nullptr, int stage = -1, bool append = false);
+    void spawnCivilians(int count, const IRect* area, int stage);
+    void updateCivilian(Enemy& e, double dt);
+    void revealHostile(Enemy& e);
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();
@@ -448,6 +471,9 @@ private:
     // Zoom: narrowing the field of view must scale the vertical projection
     // too, or aiming just stretches the picture sideways.
     double zoomK() const { return cfg::FOV / viewFov(); }
+    // Eye height as a fraction of wall height: crouching lowers the eye, so the floor rises up the view and
+    // walls tower, instead of the camera just tilting down.
+    double eyeFrac() const { return 0.5 - player.crouchAmount * 0.17; }
     double projScale() const { return cfg::HEIGHT * cfg::WALL_SCALE * zoomK(); }
     void drawThrowHand(Canvas& g) const;
     Vec2 barrelWorld() const;
@@ -466,7 +492,7 @@ private:
     const loadout::WeaponDef& wdef() const { return slotDef[player.weapon]; }
     int fm() const { return player.fireMode[player.weapon]; }
     bool suppressedNow() const {
-        return player.suppressor && player.weapon == 0 && slotDef[0].suppressedDb > 0;
+        return player.suppressors[player.weapon] && wdef().suppressedDb > 0;
     }
     void applyLoadout();
     void updateMelee(double dt);
@@ -516,6 +542,7 @@ private:
     int capRgb(int wallIdx, int wx, int wy) const;
     void restoreNearer(Canvas& g, double x0, double y0, double x1, double y1, double depth);
     void drawParticles(Canvas& g) const;
+    void drawFireballs(Canvas& g) const;
     void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
@@ -526,6 +553,9 @@ private:
     void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;
     void drawSoldier(Canvas& g, const SoldierPose& pose, const SoldierLook& look) const;
+    void drawRagdoll(Canvas& g, const SoldierPose& pose, const SoldierLook& look, const Enemy::Ragdoll& r) const;
+    void startRagdoll(Enemy& e);
+    void stepRagdoll(Enemy& e, double dt);
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
@@ -590,6 +620,13 @@ private:
     std::vector<Bullet> enemyBullets;
     std::vector<Tracer> tracers;
     std::vector<Particle> particles;
+    struct Fireball {
+        double x, y, t;
+        double size;   // 1 = grenade
+    };
+    std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
+    double shake = 0;                  // screen shake amplitude in pixels, dying away
+    void addBlastEffect(double x, double y, double size);
     std::vector<Impact> impacts;
     std::string mapName;
 
@@ -608,6 +645,10 @@ private:
     double muzzle = 0;
     double recoil = 0;
     double recoilPitch = 0;
+    double recoilYawV = 0;      // sideways kick velocity (rad/s), random with a slow drift across a burst
+    double climbed = 0;         // how far the muzzle has climbed since the burst began (partly pulled back after)
+    double sinceShot = 9;       // seconds since the last round left the barrel
+    int burstShots = 0;         // rounds in the current burst: recoil builds up
     double bob = 0;
     double bobX = 0;
     double bobY = 0;
@@ -691,6 +732,7 @@ private:
     };
     std::vector<FeedItem> killFeed;
     int kills = 0;
+    int civiliansKilled = 0;
     int shotsFired = 0;
     int shotsHit = 0;
     double aliveTime = 0;

@@ -296,8 +296,18 @@ void Game::shootOne() {
     // The can's weight up front and the gas it pushes back make the
     // suppressed gun kick harder.
     const double kick = suppressedNow() ? bal::SUPPRESSOR_RECOIL : 1.0;
-    recoil = std::min(22.0, recoil + wd.recoil * kick);
-    recoilPitch = std::min(0.08, recoilPitch + wd.recoilPitch * kick);
+    // Recoil builds over a sustained burst, is gentler braced (crouched, or down the sights), and kicks
+    // sideways as well as up with a slow drift, so a long burst walks off target.
+    if (sinceShot > 0.45) {
+        burstShots = 0;
+    }
+    burstShots++;
+    sinceShot = 0;
+    const double stance = (player.crouched ? 0.8 : 1.0) * (1.0 - ads01 * 0.25);
+    const double ramp = 1.0 + std::min(0.7, (burstShots - 1) * 0.06);
+    recoil = std::min(22.0, recoil + wd.recoil * kick * stance * ramp);
+    recoilPitch = std::min(0.08, recoilPitch + wd.recoilPitch * kick * stance * ramp);
+    recoilYawV += (rand.nextDouble() - 0.5 + 0.35 * std::sin(burstShots * 0.8)) * wd.recoilPitch * 1.1 * stance * ramp;
     slideKick = 1.0;
     if (wd.style != loadout::GunStyle::Shotgun) {
         shellT = 0;
@@ -863,8 +873,8 @@ void Game::updateSuppressorFit(double dt) {
     }
     if (player.suppressorT <= 0) {
         player.suppressorT = 0;
-        player.suppressor = player.suppressorFitting;
-        shootMsg(player.suppressor ? "SUPPRESSOR ON" : "SUPPRESSOR OFF");
+        player.suppressors[player.weapon] = player.suppressorFitting;
+        shootMsg(player.suppressorFitting ? "SUPPRESSOR ON" : "SUPPRESSOR OFF");
         playLocal(sfx.magClick, 0.35, 1.3);
     }
 }
@@ -1093,7 +1103,16 @@ void Game::particlesFlash(double x, double y) {
     }
 }
 
+// A visible fireball and smoke column where something blew up, and the screen shakes in proportion to how
+// close it was.
+void Game::addBlastEffect(double x, double y, double size) {
+    fireballs.push_back({x, y, 0.0, size});
+    const double pd = std::hypot(player.x - x, player.y - y);
+    shake = std::max(shake, (4.0 + 22.0 * std::max(0.0, 1 - pd / 1800)) * size);
+}
+
 void Game::explode(double x, double y) {
+    addBlastEffect(x, y, 1.0);
     explosionSound(x, y);
     emitSound(x, y, bal::NOISE_EXPLOSION, sound::Category::Explosion, -1, 1.2);
     meterNoise(bal::NOISE_EXPLOSION, "GRENADE");
@@ -1226,6 +1245,7 @@ void Game::destroyWall(int wallIdx) {
     navDirty = true;
 
     if (materials::explosive(mat, tint)) {
+        addBlastEffect(cx, cy, 0.8);
         explosionSound(cx, cy);
         emitSound(cx, cy, bal::NOISE_EXPLOSION - 6, sound::Category::Explosion, -1, 1.0);
         for (int k = 0; k < 30; k++) {
@@ -1428,9 +1448,10 @@ void Game::updateProjectiles(double dt) {
         enemy.ragdollVX *= std::max(0.0, 1 - dt * 3.5);
         enemy.ragdollVY *= std::max(0.0, 1 - dt * 3.5);
         enemy.ragdollAngle += dt * (enemy.ragdollAngle >= 0 ? 1.5 : -1.5);
+        stepRagdoll(enemy, dt);
     }
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
-                                 [](const Enemy& en) { return en.dead && en.deathT > 1.8; }),
+                                 [](const Enemy& en) { return en.dead && en.deathT > 14.0; }),
                   enemies.end());
 }
 
@@ -1494,6 +1515,58 @@ void Game::updateEffects(double dt) {
     particles.erase(std::remove_if(particles.begin(), particles.end(),
                                    [](const Particle& p) { return p.age >= p.life; }),
                     particles.end());
+    for (Fireball& f : fireballs) {
+        f.t += dt;
+    }
+    fireballs.erase(std::remove_if(fireballs.begin(), fireballs.end(), [](const Fireball& f) { return f.t > 1.6; }),
+                    fireballs.end());
+    shake *= std::exp(-dt * 4.5);
+    if (shake < 0.2) {
+        shake = 0;
+    }
+}
+
+// Verlet integration of the corpse's skeleton with stick constraints and a floor.
+void Game::stepRagdoll(Enemy& e, double dt) {
+    if (!e.rag.active) {
+        return;
+    }
+    struct Stick { int a, b; double len; };
+    static const Stick kSticks[] = {
+        {0, 1, 0.08}, {1, 2, 0.15}, {2, 3, 0.21}, {0, 2, 0.23}, {1, 3, 0.36},
+        {1, 4, 0.20}, {4, 5, 0.15}, {1, 6, 0.20}, {6, 7, 0.15}, {2, 4, 0.13}, {2, 6, 0.13},
+        {3, 8, 0.228}, {8, 9, 0.27}, {3, 10, 0.228}, {10, 11, 0.27}, {3, 9, 0.495}, {3, 11, 0.495}};
+    Enemy::Ragdoll& r = e.rag;
+    const int steps = std::max(1, static_cast<int>(std::ceil(dt / (1.0 / 90.0))));
+    const double h = dt / steps;
+    for (int s = 0; s < steps; s++) {
+        for (int i = 0; i < Enemy::Ragdoll::kPoints; i++) {
+            const double vx = (r.x[i] - r.ox[i]) * 0.995, vy = (r.y[i] - r.oy[i]) * 0.995;
+            r.ox[i] = r.x[i];
+            r.oy[i] = r.y[i];
+            r.x[i] += vx;
+            r.y[i] += vy - 5.6 * h * h;
+        }
+        for (int it = 0; it < 6; it++) {
+            for (const Stick& st : kSticks) {
+                const double dx = r.x[st.b] - r.x[st.a], dy = r.y[st.b] - r.y[st.a];
+                const double d = std::max(1e-6, std::hypot(dx, dy));
+                const double k = (d - st.len) / d * 0.5;
+                r.x[st.a] += dx * k;
+                r.y[st.a] += dy * k;
+                r.x[st.b] -= dx * k;
+                r.y[st.b] -= dy * k;
+            }
+            for (int i = 0; i < Enemy::Ragdoll::kPoints; i++) {
+                const double floorY = i == 0 ? 0.05 : 0.025;
+                if (r.y[i] < floorY) {
+                    r.y[i] = floorY;
+                    r.ox[i] += (r.x[i] - r.ox[i]) * 0.25;   // the floor grips: friction
+                    r.oy[i] = r.y[i] + (r.oy[i] - r.y[i]) * 0.2;
+                }
+            }
+        }
+    }
 }
 
 // Recoil, ejected shell, procedural bob and sway.
@@ -1516,6 +1589,16 @@ void Game::updateViewmodel(double dt) {
     recoilPitch *= std::max(0.0, 1 - dt * 7);
     // Recoil kicks the view up briefly, then settles.
     player.pitch += recoilPitch * dt * 2.0;
+    climbed += recoilPitch * dt * 2.0;
+    player.angle += recoilYawV * dt * 2.0;
+    recoilYawV *= std::max(0.0, 1 - dt * 7);
+    // Let go of the trigger and the muzzle settles part of the way back down.
+    sinceShot += dt;
+    if (sinceShot > 0.3 && climbed > 0) {
+        const double back = std::min(climbed, climbed * dt * 1.8 + dt * 0.01);
+        player.pitch -= back * 0.6;
+        climbed -= back;
+    }
     player.pitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, player.pitch));
     slideKick = std::max(0.0, slideKick - dt * 5);
     if (shellT < 2) {

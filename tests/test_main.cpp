@@ -254,10 +254,13 @@ struct GameTest {
     int medkits() { return game.player.medkits; }
     double healT() { return game.player.healT; }
     void setHealth(double h) { game.player.health = h; }
+    void damage(size_t i, double d) { game.damageEnemy(game.enemies[i], d, 1000, 1800); }
+    int killCount() { return game.kills; }
     void laserKey() { game.toggleLaser(); }
     double jumpH() { return game.player.jumpH; }
     size_t paneAgeCount() { return game.paneAge.size(); }
     double horizon() { return game.cameraHorizon(); }
+    int floorRow(double dist) { return game.projectHeight(dist, 0).feetY; }
     Vec2 eyeNow() { return game.eye(); }
     double thrownSpeed() {
         const Grenade g = game.makeThrown(0);
@@ -2069,7 +2072,11 @@ TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
     std::unique_ptr<GameTest> t(tp);
     const size_t floors = t->levelCount() - 1;
     CHECK(floors >= 1);
-    CHECK(t->activeEnemies().size() == static_cast<size_t>(bal::ENEMY_COUNT));    // the ground floor keeps its garrison
+    size_t soldiers = 0;
+    for (const Enemy& e : t->activeEnemies()) {
+        soldiers += !e.civilian;
+    }
+    CHECK(soldiers == static_cast<size_t>(bal::ENEMY_COUNT));                     // the ground floor keeps its garrison (bystanders aside)
     for (size_t i = 1; i <= floors; i++) {
         CHECK(t->floorEnemies(i) >= 2);                                           // and each floor has its own
     }
@@ -2640,15 +2647,17 @@ TEST(jumping_clears_low_cover_but_not_walls_and_crouching_goes_lower) {
     CHECK(up > 0.05);
     t.run(1.0);
     CHECK(t.jumpH() == 0);           // and back down
-    // Crouching: the view sinks a good deal lower than before.
+    // Crouching lowers the eye: the horizon stays put and the floor ahead moves up toward it.
     GameTest c;
     c.setMap({});
     c.placePlayer(1000, 1000, 0);
     const double stand = c.horizon();
+    const int standFloor = c.floorRow(150);
     InputState duck;
     duck.crouch = true;
     c.run(0.6, duck);
-    CHECK(c.horizon() < stand - 150);
+    CHECK(std::fabs(c.horizon() - stand) < 1.0);
+    CHECK(c.floorRow(150) < standFloor - 40);       // a lower eye sees the floor nearer the horizon
     c.jumpKey();                     // no jumping from a crouch
     c.run(0.1, duck);
     CHECK(c.jumpH() == 0);
@@ -2931,14 +2940,40 @@ TEST(low_cover_does_not_block_sound) {
     CHECK(std::fabs(over - sound::freeFieldDb(bal::NOISE_WALK_STEP, 700)) < 0.5);
 }
 
-TEST(suppressor_is_rifle_only_takes_time_and_kicks_harder) {
+TEST(civilians_wander_cost_points_when_shot_and_hidden_gunmen_draw) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.addEnemy(1800, 1800, cfg::kPi, bal::Personality::Cautious);
+    t.enemy(0).civilian = true;
+    t.enemy(0).civvies = true;
+    const int score = t.player().score;
+    t.damage(0, 1000);
+    CHECK(t.enemy(0).dead && t.player().score == score - bal::PENALTY_CIVILIAN_SCORE);
+    CHECK(t.killCount() == 0);                      // not counted as a kill
+    GameTest h;
+    h.setMap({});
+    h.placePlayer(1000, 1800, 0);
+    h.addEnemy(1250, 1800, cfg::kPi, bal::Personality::Cautious);
+    h.enemy(0).civilian = true;
+    h.enemy(0).civvies = true;
+    h.enemy(0).concealed = true;
+    h.run(1.5);
+    CHECK(!h.enemy(0).civilian);                    // within 380 units it drew its gun
+}
+
+TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {
     GameTest t;
     t.setMap({});
     t.placePlayer(1000, 1800, 0);
     t.game.selectWeapon(1);
     t.game.toggleSuppressor();
-    CHECK(!t.player().suppressor && t.player().suppressorT == 0);  // pistol: refused
+    CHECK(t.player().suppressorT > 0);                              // the M9 takes one too
+    t.run(bal::SUPPRESSOR_FIT_TIME + 0.1);
+    CHECK(t.suppressed());
     t.game.selectWeapon(0);
+    t.run(0.5);
+    CHECK(!t.suppressed());                                         // but the rifle is still bare
     t.shoot();
     t.run(0.02);
     double plain = t.recoilPitch();
@@ -2957,7 +2992,9 @@ TEST(suppressor_is_rifle_only_takes_time_and_kicks_harder) {
     std::printf("    recoil pitch: plain %.4f, suppressed %.4f\n", plain, suppressedKick);
     CHECK(suppressedKick > plain * 1.2);
     t.game.selectWeapon(1);
-    CHECK(!t.suppressed());  // the can stays on the rifle
+    CHECK(t.suppressed());   // swapping back: the pistol still has its own can
+    t.game.selectWeapon(0);
+    CHECK(t.suppressed());   // and the rifle keeps its own
 }
 
 // ============================================================
