@@ -96,6 +96,7 @@ private:
     // ---- walls ----
     void wall(const IRect& r, WallMat m, uint8_t tint = 0, float height = 1.0f);
     void paintRect(const IRect& r, uint8_t paint);
+    void addGroundDetail();   // cracks, manholes, drains, scuffs and stains on bare floor
     void dashedLine(int x0, int y0, int x1, int y1, int dash, int gap, uint8_t paint);
     void parkingBays(const IRect& lot);
     void furnishRooms();

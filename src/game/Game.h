@@ -507,6 +507,8 @@ private:
     void renderScene(Canvas& g);
     void renderWorldPixels(int horizon);
     void drawWallColumn(int ray, int horizon, double ex, double ey, double fov);
+    void drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
+                        int clipY0, int clipY1);
     void drawWallSlice(int ray, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, int clipY0,
                        int clipY1, int level, const LowHits& low);
     void drawLowCover(int ray, int horizon, double ex, double ey, double rayAngle, const LowHits& low, double limit,

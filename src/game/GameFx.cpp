@@ -906,6 +906,40 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                                 }
                                 break;
                             }
+                            case kPaintCrack:
+                                if (((wx * 3 + wy * 5) >> 1 & 7) < 5) {
+                                    r = r * 5 / 10; g = g * 5 / 10; b = b * 52 / 100;
+                                }
+                                break;
+                            case kPaintManhole: {
+                                const double mx = wx % 48 - 24.0, my = wy % 48 - 24.0;
+                                const double d = std::sqrt(mx * mx + my * my);
+                                if (d < 21) {
+                                    const bool ring = d > 18;
+                                    const int tex = ((wx >> 2) + (wy >> 2)) & 1 ? 6 : -6;
+                                    r = (ring ? 92 : 58) + tex + grain / 2;
+                                    g = (ring ? 92 : 58) + tex + grain / 2;
+                                    b = (ring ? 96 : 62) + tex + grain / 2;
+                                } else if (d < 23) {
+                                    r = r * 55 / 100; g = g * 55 / 100; b = b * 55 / 100;   // the seat
+                                }
+                                break;
+                            }
+                            case kPaintDrain: {
+                                const int lx = wx % 16, ly = wy % 16;
+                                if (lx >= 1 && lx < 15 && ly >= 3 && ly < 13) {
+                                    const bool slot = (lx & 3) < 2;
+                                    r = g = slot ? 22 : 74; b = slot ? 24 : 78;
+                                }
+                                break;
+                            }
+                            case kPaintScuff:
+                                if (((wx * 2 + wy) & 7) < 3) {
+                                    r = std::min(255, r + 9); g = std::min(255, g + 9); b = std::min(255, b + 8);
+                                } else {
+                                    r = r * 94 / 100; g = g * 94 / 100; b = b * 94 / 100;
+                                }
+                                break;
                             case kPaintHazard: {
                                 bool yellow = ((wx + wy) >> 4) & 1;
                                 r = yellow ? 206 : 34; g = yellow ? 168 : 32; b = yellow ? 40 : 30;

@@ -30,6 +30,10 @@ enum Paint : uint8_t {
     kPaintHazard,    // yellow-black stripes
     kPaintStairUp,   // steps going up
     kPaintStairDown, // steps going down
+    kPaintCrack,     // cracked concrete
+    kPaintManhole,   // iron cover, aligned to 3x3 cells
+    kPaintDrain,     // slotted floor drain
+    kPaintScuff,     // tyre marks and scrapes
 };
 inline constexpr int PAINT_CELL = 16;
 

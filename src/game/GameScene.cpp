@@ -196,7 +196,6 @@ void Game::renderWorldPixels(int horizon) {
 }
 
 void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) {
-    uint32_t* px = worldPx.data();
     float* depth = pixDepth.data();
 
     int sx = i * WIDTH / NUM_RAYS;
@@ -215,12 +214,31 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
 
     double correctedDistance = std::max(1.0, hit.dist * std::cos(rayAngle - player.angle));
     zbuffer[i] = correctedDistance;
+
+    if (hit.door >= 0) {
+        drawDoorColumn(i, horizon, ex, ey, rayAngle, hit, low, 0, HEIGHT);
+        return;
+    }
+
+    if (hit.idx < 0) {
+        drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist);
+        return;
+    }
+    drawWallSlice(i, horizon, ex, ey, rayAngle, hit, 0, HEIGHT, 0, low);
+}
+
+// A door (or sealed gate) hit drawn into column i within rows [clipY0, clipY1): the painted lintel up to the
+// ceiling, then the door leaf. Used for doors seen directly and for ones seen through a broken window pane.
+void Game::drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
+                          int clipY0, int clipY1) {
+    uint32_t* px = worldPx.data();
+    float* depth = pixDepth.data();
+    const int sx = i * WIDTH / NUM_RAYS;
+    const int xa = sx;
+    const int xb = std::min(WIDTH, sx + std::max(1, (i + 1) * WIDTH / NUM_RAYS - sx));
+    const double correctedDistance = std::max(1.0, hit.dist * std::cos(rayAngle - player.angle));
     const float depthF = static_cast<float>(correctedDistance);
-
-    // Calibrated: walls fill ~100% of screen height at ~360 world units
-    // (see WALL_SCALE). Doors/enemies use this same projection.
-    int wallHeight = static_cast<int>(projScale() / (correctedDistance + 1));
-
+    const int wallHeight = static_cast<int>(projScale() / (correctedDistance + 1));
     auto put = [&](int y, uint32_t c) {
         int row = y * WIDTH;
         for (int x = xa; x < xb; x++) {
@@ -228,10 +246,6 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
             depth[row + x] = depthF;
         }
     };
-
-    // Doors are drawn in the same world-space pass as walls, under a
-    // painted lintel that fills the frame up to the ceiling.
-    if (hit.door >= 0) {
         int doorH = static_cast<int>(wallHeight * 0.68);
         int floorY = horizon + wallHeight / 2;
         int dsy = floorY - doorH;
@@ -253,7 +267,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
         bool handle = std::fabs(along - length * 0.85) < 4;
 
         int top = std::max(0, floorY - wallHeight);
-        for (int y = top; y < std::min(HEIGHT, dsy); y++) {
+        for (int y = std::max(top, clipY0); y < std::min(clipY1, dsy); y++) {
             put(y, y >= dsy - std::max(1, wallHeight / 60) ? frame : lintel);
         }
         int y0 = std::max(0, dsy);
@@ -270,15 +284,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
             }
             put(y, c);
         }
-        drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist);
-        return;
-    }
-
-    if (hit.idx < 0) {
-        drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist);
-        return;
-    }
-    drawWallSlice(i, horizon, ex, ey, rayAngle, hit, 0, HEIGHT, 0, low);
+    drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist, clipY0, clipY1);
 }
 
 // A wall hit drawn into column i, only within rows [clipY0, clipY1). Looking
@@ -392,6 +398,8 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         if (by1 > by0) {
             if (far.idx >= 0) {
                 drawWallSlice(i, horizon, ex, ey, rayAngle, far, by0, by1, level + 1, lowFar);
+            } else if (far.door >= 0) {
+                drawDoorColumn(i, horizon, ex, ey, rayAngle, far, lowFar, by0, by1);
             } else {
                 drawLowCover(i, horizon, ex, ey, rayAngle, lowFar, far.dist, by0, by1);
             }

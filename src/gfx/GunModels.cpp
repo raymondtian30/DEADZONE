@@ -458,6 +458,42 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     b.box(-0.3, -1.4, s.butt + 1.0, 0.3, -0.4, s.butt + 2.4, kMetalLight);                     // sling swivel, stock
     b.box(-0.3, -4.6, s.guardEnd - 6.0, 0.3, -3.6, s.guardEnd - 4.6, kMetalLight);             // and handguard
 
+    // ---- fine detail: screws, panel seams, magwell flare, barrel rings, muzzle crown, butt pad ----
+    {
+        const RGBA seam(22, 23, 27);
+        for (int side = -1; side <= 1; side += 2) {
+            const double x = side * 2.31, x2 = side * 2.4;
+            const double xa = std::min(x, x2), xb = std::max(x, x2);
+            for (int k = 0; k < 3; k++) {
+                b.cyl(xa, 4.0 - k * 1.2, -11.4 + k * 0.4, xb, 4.0 - k * 1.2, -11.4 + k * 0.4, 0.3, 0.3, 6, kMetalLight);   // receiver screws
+            }
+            b.box(xa, 0.15, -13, xb, 0.3, s.recFront, seam);                       // upper / lower receiver seam
+            b.box(xa, 2.7, -8.6, xb, 2.85, -8.4, seam);                            // panel line
+            b.box(xa, -6.7, -12.6, xb, -6.55, 12.4, seam);                         // magwell seam
+        }
+        b.box(-2.95, -10.35, 0.2, 2.95, -9.8, 10.2, B::tone(body, 0.8));             // flared magwell
+        b.box(-2.3, -3.2, -12.9, -2.36, -1.9, -9.6, RGBA(150, 154, 160));           // stamped marking plate, left
+        if (s.mag != 5) {
+            for (double z = s.guardEnd + 3.0; z < s.barrelEnd - 7.0; z += 5.5) {
+                b.cyl(0, 0, z, 0, 0, z + 0.9, 1.05, 1.05, 8, kMetal);               // barrel shoulders
+            }
+            if (muzzleId == attach::NONE && st != loadout::GunStyle::Lmg) {
+                b.cyl(0, 0, s.barrelEnd - 5.5, 0, 0, s.barrelEnd, 1.05, 1.05, 8, RGBA(22, 23, 26));   // flash hider
+                for (int k = 0; k < 3; k++) {
+                    const double a = k * 2.0944;
+                    b.box(1.0 * std::cos(a) - 0.18, 1.0 * std::sin(a) - 0.18, s.barrelEnd - 4.0, 1.0 * std::cos(a) + 0.18,
+                          1.0 * std::sin(a) + 0.18, s.barrelEnd - 0.8, kBlack);                          // its slots
+                }
+                b.cyl(0, 0, s.barrelEnd - 0.4, 0, 0, s.barrelEnd, 0.5, 0.5, 8, RGBA(6, 6, 8));         // the bore
+            }
+        }
+        b.box(-2.55, -9.4, s.butt, 2.55, 3.0, s.butt + 0.6, RGBA(10, 10, 12));                          // rubber pad rim
+        for (int k = 0; k < 4; k++) {
+            b.box(-2.4, -8.0 + k * 2.6, s.butt - 0.1, 2.4, -7.7 + k * 2.6, s.butt + 0.15, RGBA(26, 26, 30));   // pad ridges
+        }
+        b.cyl(-2.45, -0.6, s.butt + 3.0, -3.0, -0.6, s.butt + 3.0, 0.6, 0.6, 6, kMetalLight);             // sling socket
+    }
+
     // ---- barrel, gas block, sights ----
     b.cyl(0, 0, s.guardEnd - 1, 0, 0, s.barrelEnd - p.slide * 0, st == loadout::GunStyle::Lmg ? 1.55 : 0.72,
           st == loadout::GunStyle::Lmg ? 1.55 : 0.72, 8, kBlack);
@@ -700,6 +736,11 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
 
 // ---- pistols ----
 
+// The pistol slide's rear edge, as buildPistol computes it, for details that follow the slide.
+double sz0Detail(const Params& p, bool /*machine*/) {
+    return -4.4 - p.slide;
+}
+
 void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     const int opticId = fitted(p, attach::OPTIC);
     const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
@@ -837,6 +878,23 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             out.muzzle = B::v(0, 0.9, sz1 + 4.0 + p.slide);
         }
         out.eject = B::v(1.6, 1.6, sz0 + 8);
+    }
+
+    // Fine detail: checkered grip panels, grip screw, backstrap and frame seams.
+    for (int side = -1; side <= 1; side += 2) {
+        const double x = side * 1.78;
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 3; c++) {
+                b.boxR(x, -4.6 - r * 1.5, -5.2 + c * 1.6 - r * 0.38, 0.06, 0.45, 0.45, -14, 0, 0, RGBA(10, 10, 12));
+            }
+        }
+        b.cyl(side * 1.7, -6.4, -3.6, side * 1.95, -6.4, -3.6, 0.35, 0.35, 6, kMetalLight);     // grip screw
+    }
+    b.boxR(0, -8.0, -6.8, 0.5, 6.0, 0.25, -14, 0, 0, B::tone(frame, 1.5));                       // backstrap
+    if (!revolver) {
+        b.box(-1.55, -3.3, -4, -1.5, -3.15, 12.5, RGBA(10, 10, 12));                              // frame seam
+        b.box(-1.5, -1.9, sz0Detail(p, machine) + 2.0, -1.55, -1.3, sz0Detail(p, machine) + 4.6, kMetalLight);   // slide stop
+        b.box(-0.35, 2.2, sz0Detail(p, machine) - 0.5, 0.35, 3.2, sz0Detail(p, machine) + 0.1, kBlack);          // hammer spur
     }
 
     // Hands: firing hand around the grip, support hand cupping it from below.

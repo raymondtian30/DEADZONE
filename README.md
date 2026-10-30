@@ -40,6 +40,8 @@ Screenshot and testing flags skip the menu:
 
 ## Controls
 
+(The hint line along the bottom of the screen follows your rebinds.)
+
 Every key and mouse button below can be rebound in Settings > KEYBINDS (click a row, press the new key; Backspace restores one default). These are the defaults.
 
 | Key | Action |
@@ -350,4 +352,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 8.8.0
+version 8.9.0

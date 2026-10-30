@@ -52,6 +52,7 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         d.locked = rand.nextDouble() < 0.4;
     }
     gen.addFloors();
+    gen.addGroundDetail();
     gen.L.width = gen.mapW_;
     gen.L.height = gen.mapH_;
     for (const BuildingInfo& b : gen.buildings_) {
@@ -632,6 +633,95 @@ void MapGenerator::paintRect(const IRect& r, uint8_t paint) {
     for (int y = y0; y <= y1; y++) {
         for (int x = x0; x <= x1; x++) {
             L.paint[static_cast<size_t>(y) * pw + x] = paint;
+        }
+    }
+}
+
+// Wear on the bare floor: it only goes where nothing is painted and no wall stands, so it never fights
+// with road markings, carpets or stairs.
+void MapGenerator::addGroundDetail() {
+    const int pw = mapW_ / PAINT_CELL;
+    const int ph = mapH_ / PAINT_CELL;
+    auto zoneAtCell = [&](int cx, int cy) {
+        const int x = cx * PAINT_CELL, y = cy * PAINT_CELL;
+        for (size_t i = L.zones.size(); i-- > 0;) {
+            if (L.zones[i].r.contains(x, y)) {
+                return L.zones[i].type;
+            }
+        }
+        return L.baseZone;
+    };
+    auto free = [&](int cx, int cy, int w, int h) {
+        if (cx < 2 || cy < 2 || cx + w >= pw - 2 || cy + h >= ph - 2) {
+            return false;
+        }
+        const IRect area{cx * PAINT_CELL - 8, cy * PAINT_CELL - 8, w * PAINT_CELL + 16, h * PAINT_CELL + 16};
+        for (int y = cy; y < cy + h; y++) {
+            for (int x = cx; x < cx + w; x++) {
+                if (L.paint[static_cast<size_t>(y) * pw + x] != kPaintNone) {
+                    return false;
+                }
+            }
+        }
+        for (const IRect& wl : L.walls) {
+            if (wl.intersects(area)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    auto put = [&](int cx, int cy, uint8_t p) { L.paint[static_cast<size_t>(cy) * pw + cx] = p; };
+    const int area = pw * ph;
+
+    // Cracks: short wandering lines of cells.
+    for (int n = 0; n < area / 900; n++) {
+        int cx = range(3, pw - 4), cy = range(3, ph - 4);
+        int dx = rand_.nextInt(3) - 1, dy = rand_.nextInt(3) - 1;
+        if (dx == 0 && dy == 0) {
+            dx = 1;
+        }
+        const int len = range(5, 14);
+        for (int k = 0; k < len; k++) {
+            if (!free(cx, cy, 1, 1)) {
+                break;
+            }
+            put(cx, cy, kPaintCrack);
+            if (rand_.nextInt(4) == 0) {
+                dx = std::max(-1, std::min(1, dx + rand_.nextInt(3) - 1));
+            }
+            if (rand_.nextInt(4) == 0) {
+                dy = std::max(-1, std::min(1, dy + rand_.nextInt(3) - 1));
+            }
+            cx += dx;
+            cy += dy;
+        }
+    }
+    // Manhole covers and drains out of doors; tyre marks and stains under cover.
+    for (int n = 0; n < area / 1500; n++) {
+        const int cx = range(3, pw / 3 - 3) * 3, cy = range(3, ph / 3 - 3) * 3;   // 3x3-aligned for the circle
+        const ZoneType z = zoneAtCell(cx + 1, cy + 1);
+        if (outdoor(z) && free(cx, cy, 3, 3)) {
+            paintRect({cx * PAINT_CELL, cy * PAINT_CELL, 3 * PAINT_CELL, 3 * PAINT_CELL}, kPaintManhole);
+        }
+    }
+    for (int n = 0; n < area / 1100; n++) {
+        const int cx = range(3, pw - 4), cy = range(3, ph - 4);
+        const ZoneType z = zoneAtCell(cx, cy);
+        if (outdoor(z) && free(cx, cy, 2, 1)) {
+            put(cx, cy, kPaintDrain);
+            put(cx + 1, cy, kPaintDrain);
+        }
+    }
+    for (int n = 0; n < area / 700; n++) {
+        const int cx = range(3, pw - 10), cy = range(3, ph - 4);
+        const int len = range(4, 9);
+        const ZoneType z = zoneAtCell(cx, cy);
+        const bool horiz = rand_.nextInt(2) == 0;
+        if (z == ZoneType::Basement || !free(cx, cy, horiz ? len : 1, horiz ? 1 : len)) {
+            continue;
+        }
+        for (int k = 0; k < len; k++) {
+            put(horiz ? cx + k : cx, horiz ? cy : cy + k, rand_.nextInt(3) == 0 ? kPaintStain : kPaintScuff);
         }
     }
 }

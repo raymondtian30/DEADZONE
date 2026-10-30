@@ -5,6 +5,7 @@
 
 #include "game/Game.h"
 #include "gfx/Canvas.h"
+#include "ui/Menus.h"
 
 using namespace cfg;
 
@@ -315,8 +316,20 @@ void Game::drawHUD(Canvas& g) {
     // Controls hint (single dim line).
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 110));
-    g.drawString("1/2 Weapon  0 Holster  J Jump  L Laser  K Medkit  3 Camera  V Fire  T Suppressor  G Throw  H Utility  X Open/Pick  F Kick  Z Melee  R Reload  "
-                 "Q/E Lean  M Map  Esc Menu", 14, HEIGHT - 14);
+    {
+        // Follows the player's keybinds (Settings > KEYBINDS).
+        using namespace settings;
+        const Settings& s = settings_;
+        auto k = [&](Action a) { return keyName(s.keys[a]); };
+        const std::string hint = k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_HOLSTER) + " Holster  " +
+                                 k(ACT_JUMP) + " Jump  " + k(ACT_LASER) + " Laser  " + k(ACT_MEDKIT) + " Medkit  " +
+                                 k(ACT_CAMERA) + " Camera  " + k(ACT_FIRE_MODE) + " Fire  " + k(ACT_SUPPRESSOR) +
+                                 " Suppressor  " + k(ACT_GRENADE) + " Throw  " + k(ACT_UTILITY) + " Utility  " +
+                                 k(ACT_INTERACT) + " Open/Pick  " + k(ACT_KICK) + " Kick  " + k(ACT_MELEE) + " Melee  " +
+                                 k(ACT_RELOAD) + " Reload  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) + " Lean  " +
+                                 k(ACT_BIG_MAP) + " Map  Esc Menu";
+        g.drawString(hint, 14, HEIGHT - 14);
+    }
 
     // Kill feed under the minimap.
     {
