@@ -149,6 +149,7 @@ int main(int argc, char** argv) {
     bool aimShot = false;
     bool shatterShot = false;
     int meleeShot = -1;
+    int railMenuShot = -1;
     bool holsterShot = false;
     double orbitShot = 0;
     int stairsShot = 0;   // 1: by the first staircase, 2: after climbing it
@@ -231,6 +232,8 @@ int main(int argc, char** argv) {
             stairsShot = 1;
         } else if (std::strcmp(argv[i], "--floor") == 0) {
             stairsShot = 2;
+        } else if (std::strcmp(argv[i], "--rail-menu") == 0 && i + 1 < argc) {
+            railMenuShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--holster") == 0) {
             holsterShot = true;
         } else if (std::strcmp(argv[i], "--orbit") == 0 && i + 1 < argc) {
@@ -288,6 +291,9 @@ int main(int argc, char** argv) {
         }
         MainMenu mainMenu;
         mainMenu.openTab(tabShot);
+        if (railMenuShot >= 0) {
+            mainMenu.previewRailMenu(attachWeapon >= 0 ? attachWeapon : 0, railMenuShot);
+        }
         PauseMenu pauseMenu;
         SettingsMenu settingsMenu;
         Screen settingsFrom = Screen::Menu;   // where BACK returns to

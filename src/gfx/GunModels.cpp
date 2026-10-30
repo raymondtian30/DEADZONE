@@ -600,6 +600,17 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.box(-0.95, 3.5, z, 0.95, 4.35, z + 1.0, teeth);
             b.box(-0.95, -4.35, z, 0.95, -3.5, z + 1.0, teeth);
         }
+        // The four diagonal rails between them, so the handguard is railed all round.
+        const double mid = (r0 + r1) / 2, half = (r1 - r0) / 2;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                b.boxR(sx * 2.7, sy * 2.7, mid, 0.55, 0.8, half, 0, 0, sx * sy * 45.0, rail);
+            }
+        }
+        out.railSpot[0] = B::v(0, 7.4, 6.0);
+        out.railSpot[1] = B::v(0, 5.6, mid + 6);
+        out.railSpot[2] = B::v(5.4, 0.4, mid - 6);
+        out.railSpot[3] = B::v(0, -5.6, mid + 4);
     }
     if (laserId != attach::NONE) {
         // On the right side of the handguard, a few centimetres back from its end, unless rails let you put it
@@ -699,6 +710,12 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     } else if (extMag && !revolver) {
         b.box(-1.8, -19.0, -9.6, 1.8, -14.8, -4.8, RGBA(26, 27, 31));               // extended M9 magazine
         b.box(-2.0, -19.9, -9.8, 2.0, -19.0, -4.6, RGBA(14, 15, 17));
+    }
+    if (p.fit.hasRails()) {
+        out.railSpot[0] = B::v(0, revolver ? 5.0 : 6.0, revolver ? 0.0 : -1.0);
+        out.railSpot[1] = B::v(0, revolver ? 3.2 : 3.4, revolver ? 18.0 : 12.0);
+        out.railSpot[2] = B::v(2.8, -1.0, revolver ? 8.0 : 5.0);
+        out.railSpot[3] = B::v(0, -4.6, revolver ? 8.0 : 6.0);
     }
     if (laserId != attach::NONE) {
         // Under the frame, ahead of the trigger guard (or, with rails, on any side).

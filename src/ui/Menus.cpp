@@ -523,6 +523,43 @@ std::vector<SmithRow> smithRows(int weapon) {
 const char* const kSlotNames[attach::SLOT_COUNT] = {"OPTIC", "MUZZLE", "GRIP", "MAGAZINE", "LASER", "RAILS"};
 constexpr double kSideY = 438, kSideH = 24, kSideW = 62;   // the laser-side buttons under the preview
 const char* const kSideNames[4] = {"RIGHT", "LEFT", "TOP", "BOTTOM"};
+const char* const kRailNames[4] = {"TOP RAIL", "HANDGUARD TOP", "HANDGUARD SIDE", "UNDER RAIL"};
+constexpr double kRailRowH = 26, kRailMenuW = 250;
+
+// What can go on each rail. id 0 = take it off; side = where a laser sits (-1: not a laser).
+struct RailEntry {
+    std::string label;
+    int id;
+    int side;
+};
+
+std::vector<RailEntry> railEntries(int weapon, int spot) {
+    std::vector<RailEntry> out;
+    auto parts = [&](attach::Slot slot, int side, const char* tag) {
+        for (int id = 1; id < attach::COUNT; id++) {
+            if (attach::def(id).slot == slot && attach::fits(weapon, id)) {
+                out.push_back({std::string(attach::def(id).name) + tag, id, side});
+            }
+        }
+    };
+    if (spot == 0) {
+        out.push_back({"NO OPTIC", 0, -1});
+        parts(attach::OPTIC, -1, "");
+    } else if (spot == 1) {
+        out.push_back({"NO LASER", 0, -1});
+        parts(attach::LASER, 2, "");
+    } else if (spot == 2) {
+        out.push_back({"NO LASER", 0, -1});
+        parts(attach::LASER, 0, "  (RIGHT)");
+        parts(attach::LASER, 1, "  (LEFT)");
+    } else {
+        out.push_back({"NO GRIP", 0, -1});
+        parts(attach::GRIP, -1, "");
+        out.push_back({"NO LASER", -2, -1});
+        parts(attach::LASER, 3, "  (UNDER)");
+    }
+    return out;
+}
 
 } // namespace
 
@@ -541,6 +578,75 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     }
     // ---- rails: drag the optic or the laser along them, and pick the laser's side ----
     attach::Fit& fitNow = profile.fit[smithWeapon_];
+    // ---- the rail menu ----
+    hoverRailEntry_ = -1;
+    hoverSpot_ = -1;
+    if (fitNow.hasRails() && hasSpots_) {
+        for (int i = 0; i < 4; i++) {
+            if (std::hypot(mx - spotX_[i], my - spotY_[i]) < 14) {
+                hoverSpot_ = i;
+            }
+        }
+    } else {
+        railMenu_ = -1;
+    }
+    if (railMenu_ >= 0) {
+        const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_);
+        for (size_t i = 0; i < entries.size(); i++) {
+            if (inside(mx, my, railMenuX_, railMenuY_ + 24 + i * kRailRowH, kRailMenuW, kRailRowH)) {
+                hoverRailEntry_ = static_cast<int>(i);
+            }
+        }
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            railMenu_ = -1;
+            return MenuAction::None;
+        }
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            if (hoverRailEntry_ >= 0) {
+                const RailEntry& e = entries[static_cast<size_t>(hoverRailEntry_)];
+                bool ok = true;
+                if (e.id == 0) {
+                    // Off: the optic, the laser, or the grip, according to the rail.
+                    fitNow[railMenu_ == 0 ? attach::OPTIC : railMenu_ == 3 ? attach::GRIP : attach::LASER] = attach::NONE;
+                } else if (e.id == -2) {
+                    fitNow[attach::LASER] = attach::NONE;
+                } else {
+                    const attach::Def& d = attach::def(e.id);
+                    if (!profile.ownsAttachment(e.id)) {
+                        if (profile.money < d.price) {
+                            ok = false;
+                        } else {
+                            profile.money -= d.price;
+                            profile.attOwned |= 1u << e.id;
+                        }
+                    }
+                    if (ok) {
+                        fitNow[d.slot] = e.id;
+                        if (e.side >= 0) {
+                            fitNow.laserSide = e.side;
+                        }
+                    }
+                }
+                fitNow.clampMounts();
+                if (!ok) {
+                    notice_ = "NOT ENOUGH MONEY";
+                    noticeT_ = 1.6;
+                    return MenuAction::None;
+                }
+                railMenu_ = -1;
+                return MenuAction::ProfileChanged;
+            }
+            railMenu_ = -1;   // a click anywhere else shuts it
+            return MenuAction::None;
+        }
+        return MenuAction::None;
+    }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverSpot_ >= 0) {
+        railMenu_ = hoverSpot_;
+        railMenuX_ = std::min(spotX_[hoverSpot_] + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
+        railMenuY_ = std::max(120.0, std::min(spotY_[hoverSpot_] - 20, 760.0 - 24 - 9 * kRailRowH));
+        return MenuAction::None;
+    }
     hoverStrip_ = inside(mx, my, kSmithStageX + kSmithStageW - 150, 190, 130, 28);
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverStrip_) {
         fitNow = attach::Fit{};   // every part off, mounts back to where the gun puts them
@@ -596,6 +702,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         return MenuAction::None;
     }
     if (hoverSmithWeapon_ >= 0) {
+        railMenu_ = -1;
         smithWeapon_ = hoverSmithWeapon_;
     } else if (hoverAtt_ > 0) {
         if (!profile.buyOrFit(smithWeapon_, hoverAtt_)) {
@@ -680,6 +787,29 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     laserHx_ = hd.laser.x;
     laserHy_ = hd.laser.y;
     pxPerCm_ = hd.pxPerCm;
+    hasSpots_ = rails && hd.hasSpots;
+    for (int i = 0; i < 4; i++) {
+        spotX_[i] = hd.spot[i].x;
+        spotY_[i] = hd.spot[i].y;
+    }
+    if (hasSpots_) {
+        // The rails you can click.
+        for (int i = 0; i < 4; i++) {
+            const bool hot = hoverSpot_ == i || railMenu_ == i;
+            g.setColor(RGBA(255, 196, 60, hot ? 200 : 110));
+            g.fillRoundRect(spotX_[i] - 11, spotY_[i] - 11, 22, 22, 6, 6);
+            g.setColor(RGBA(20, 18, 12));
+            g.setStroke(2);
+            g.drawLine(spotX_[i] - 5, spotY_[i], spotX_[i] + 5, spotY_[i]);
+            g.drawLine(spotX_[i], spotY_[i] - 5, spotX_[i], spotY_[i] + 5);
+            g.setStroke(1);
+        }
+        if (hoverSpot_ >= 0 && railMenu_ < 0) {
+            g.setFont(11, true);
+            g.setColor(RGBA(255, 255, 255, 220));
+            g.drawString(kRailNames[hoverSpot_], spotX_[hoverSpot_] + 16, spotY_[hoverSpot_] + 4);
+        }
+    }
     if (rails) {
         auto handle = [&](double x, double y, RGBA c, bool active) {
             g.setColor(c.withAlpha(active ? 120 : 70));
@@ -806,6 +936,40 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         } else {
             g.setColor(profile.money >= a.price ? RGBA(255, 255, 255) : RGBA(255, 110, 90));
             rightAligned(g, money(a.price), rx + kSmithColW - 9, r.y + 20);
+        }
+    }
+    if (railMenu_ >= 0) {
+        const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_);
+        panel(g, railMenuX_, railMenuY_, kRailMenuW, 30 + entries.size() * kRailRowH, 10, 245);
+        g.setFont(12, true);
+        g.setColor(kGold);
+        g.drawString(kRailNames[railMenu_], railMenuX_ + 12, railMenuY_ + 19);
+        for (size_t i = 0; i < entries.size(); i++) {
+            const RailEntry& e = entries[i];
+            const double y = railMenuY_ + 24 + i * kRailRowH;
+            const bool hot = hoverRailEntry_ == static_cast<int>(i);
+            if (hot) {
+                g.setColor(RGBA(255, 255, 255, 40));
+                g.fillRoundRect(railMenuX_ + 4, y, kRailMenuW - 8, kRailRowH - 2, 6, 6);
+            }
+            const bool here = e.id > 0 && fit[attach::def(e.id).slot] == e.id
+                    && (e.side < 0 || fit.laserSide == e.side);
+            g.setFont(11, true);
+            g.setColor(here ? RGBA(255, 214, 90) : e.id <= 0 ? RGBA(255, 255, 255, 160) : pal::White);
+            g.drawString(e.label, railMenuX_ + 12, y + 17);
+            if (e.id > 0) {
+                g.setFont(11, true);
+                if (here) {
+                    g.setColor(kGold);
+                    rightAligned(g, "FITTED", railMenuX_ + kRailMenuW - 12, y + 17);
+                } else if (profile.ownsAttachment(e.id)) {
+                    g.setColor(RGBA(120, 230, 140));
+                    rightAligned(g, "OWNED", railMenuX_ + kRailMenuW - 12, y + 17);
+                } else {
+                    g.setColor(profile.money >= attach::def(e.id).price ? pal::White : RGBA(255, 110, 90));
+                    rightAligned(g, money(attach::def(e.id).price), railMenuX_ + kRailMenuW - 12, y + 17);
+                }
+            }
         }
     }
     if (hoverAtt_ > 0) {

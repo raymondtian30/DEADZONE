@@ -208,6 +208,8 @@ public:
     struct PreviewHandles {
         bool hasOptic = false, hasLaser = false;
         Vec2 optic, laser;
+        bool hasSpots = false;
+        Vec2 spot[4];          // the rails you can click: top, handguard top, handguard side, underneath
         double pxPerCm = 1;    // screen pixels per centimetre along the barrel (side-on)
     };
     // `still` turns the gun side-on and stops it turning, so handles stay put under the mouse.

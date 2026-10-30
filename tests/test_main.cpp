@@ -2307,6 +2307,22 @@ TEST(rails_let_you_slide_the_optic_and_move_the_laser) {
     CHECK(build(top).laserLens.y > railed.laserLens.y + 0.03);
     // The sight line still sits on the aim line wherever the optic is.
     CHECK(std::fabs(moved.sight.y - moved.sightHeight) < 1e-6);
+    // The rails can be clicked: four spots on a railed gun, none otherwise, all on the gun.
+    for (int i = 0; i < 4; i++) {
+        CHECK(plain.railSpot[i].x == 0 && plain.railSpot[i].y == 0 && plain.railSpot[i].z == 0);
+        CHECK(railed.railSpot[i].z != 0 || railed.railSpot[i].y != 0);
+    }
+    CHECK(railed.railSpot[0].y > railed.railSpot[3].y + 0.1);             // top rail above the under rail
+    CHECK(railed.railSpot[2].x > 0.03);                                    // the side rail is out to the side
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        gunmodel::Params rp;
+        rp.weapon = w;
+        rp.fit[attach::RAIL] = attach::RAIL_KIT;
+        const gunmodel::Result r = gunmodel::build(rp);
+        for (int i = 0; i < 4; i++) {
+            CHECK_MSG(std::fabs(r.railSpot[i].z) < 0.6 && std::fabs(r.railSpot[i].y) < 0.12, "%s rail %d", loadout::def(w).name, i);
+        }
+    }
     // Limits.
     attach::Fit far = base;
     far.opticSlide = 99;

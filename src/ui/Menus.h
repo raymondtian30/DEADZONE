@@ -33,6 +33,13 @@ public:
         return {timeSel_ >= env::TIME_COUNT ? -1 : timeSel_, weatherSel_ >= env::WEATHER_COUNT ? -1 : weatherSel_};
     }
     void openTab(int tab) { tab_ = tab; }
+    // Screenshots: show the gunsmith with a gun on the bench and one rail menu open.
+    void previewRailMenu(int weapon, int spot) {
+        smithWeapon_ = weapon;
+        railMenu_ = spot;
+        railMenuX_ = 560;
+        railMenuY_ = 330;
+    }
 
 private:
     struct Card {
@@ -80,6 +87,13 @@ private:
     int dragStartSlide_ = 0;
     int hoverSide_ = -1;
     bool hoverStrip_ = false;
+    // Gunsmith rail menu: click a rail on the gun and pick what goes on it.
+    int railMenu_ = -1;           // which rail's menu is open (0..3), or -1
+    double railMenuX_ = 0, railMenuY_ = 0;
+    int hoverRailEntry_ = -1;
+    int hoverSpot_ = -1;
+    mutable bool hasSpots_ = false;
+    mutable double spotX_[4] = {0, 0, 0, 0}, spotY_[4] = {0, 0, 0, 0};
     std::string notice_;
     double noticeT_ = 0;
 };
