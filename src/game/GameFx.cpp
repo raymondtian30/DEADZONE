@@ -3,6 +3,7 @@
 #include "audio/Audio.h"
 #include "core/Parallel.h"
 #include "game/Game.h"
+#include "world/Materials.h"
 #include "gfx/Canvas.h"
 
 using namespace cfg;
@@ -548,6 +549,11 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
             const int* t = kDrum[wallTint[wallIdx] % 5];
             double round = 0.62 + 0.38 * std::sin(kPi * std::max(0.0, std::min(1.0, rel / std::max(1.0, len))));
             double k = round;
+            // Red drums are the explosive ones: a yellow hazard band across the middle.
+            if (materials::explosive(mat, wallTint[wallIdx]) && std::fabs(v01 - 0.34) < 0.07) {
+                return (clamp255(static_cast<int>(236 * k)) << 16) | (clamp255(static_cast<int>(196 * k)) << 8)
+                        | clamp255(static_cast<int>(48 * k));
+            }
             if (std::fabs(v01 - 0.16) < 0.03 || std::fabs(v01 - 0.5) < 0.03 || std::fabs(v01 - 0.84) < 0.03) {
                 k *= 0.62;   // rolling hoops
             }
@@ -575,6 +581,33 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
             r = 38 + leaf / 2; g = 88 + leaf; b = 40 + leaf / 3;
             if (v01 < 0.12) {
                 r = 30; g = 66; b = 32;   // shaded foot
+            }
+            break;
+        }
+        case WallMat::Cardboard: {
+            r = 184; g = 146; b = 94;
+            const bool edge = rel < 3 || rel > len - 3;
+            if (edge) {
+                r = 140; g = 108; b = 68;
+            } else if (std::fabs(rel - len * 0.5) < 4 && v01 < 0.55) {
+                r = 214; g = 190; b = 140;                    // packing tape
+            } else if (v01 < 0.07 || std::fabs(v01 - 0.55) < 0.012) {
+                r = 150; g = 116; b = 74;                     // flap seam
+            }
+            break;
+        }
+        case WallMat::Cooler: {
+            r = 226; g = 230; b = 232;
+            if (v01 < 0.42) {
+                // The blue water jug.
+                r = 96; g = 156; b = 214;
+                if (std::fabs(rel - len * 0.35) < len * 0.08) {
+                    r += 40; g += 36; b += 24;                // highlight
+                }
+            } else if (std::fabs(v01 - 0.58) < 0.03) {
+                r = 70; g = 120; b = 190;                     // the tap
+            } else if (v01 > 0.9) {
+                r = 140; g = 144; b = 148;
             }
             break;
         }
@@ -634,6 +667,12 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
             break;
         }
         case WallMat::Desk: r = 132; g = 102; b = 70; break;
+        case WallMat::Cardboard: {
+            const bool tape = std::abs((wx & 63) - 32) < 3;
+            r = tape ? 214 : 190; g = tape ? 190 : 152; b = tape ? 140 : 100;
+            break;
+        }
+        case WallMat::Cooler: r = 150; g = 190; b = 228; break;
         case WallMat::Planter: {
             int leaf = static_cast<int>((materialNoise(wx >> 2, wy >> 2) >> 27) & 31);
             r = 40 + leaf; g = 82 + leaf; b = 36 + leaf / 2;

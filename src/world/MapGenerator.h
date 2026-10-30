@@ -48,6 +48,8 @@ private:
         kDumpster = 256,
         kHedge = 512,
         kLamp = 1024,
+        kBoxes = 2048,
+        kCooler = 4096,
     };
     struct Room {
         IRect r;

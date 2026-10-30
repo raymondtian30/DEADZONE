@@ -92,6 +92,12 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 ## Destructible world
 
 - **Windows.** Every window on an exterior wall has two panes, and each pane can be shot out on its own (yours or the enemies' bullets). The round carries on, losing only a little damage. A broken pane is a real opening: you can see (and be seen) through it, and the scene behind it is drawn in the gap. Breaking glass is a loud noise that enemies investigate. The window layout lives in [src/world/Windows.h](src/world/Windows.h).
+- **Props.** Wooden crates, desks, cardboard stacks, water coolers and oil drums have hit points (see `hitPoints` in [src/world/Materials.h](src/world/Materials.h)). Shots, grenades and bursting neighbours wear them down; when one is gone it stops blocking movement, sight and bullets, and the enemies' navigation updates to match. Stone planters, containers, cars, sandbags and barriers are indestructible.
+- **Red drums explode** (yellow band across the middle): a blast that hurts whoever is near, and sets off the next drum. Other colours are just drums.
+
+### Aiming up and down
+
+Rounds follow the crosshair vertically as well as sideways: look down to hit waist-high cover, up to hit something overhead. Before this, pitch was only a view tilt and every round flew at chest height.
 
 | Utility | Effect |
 |---|---|
@@ -252,4 +258,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 6.6.0
+version 6.7.0

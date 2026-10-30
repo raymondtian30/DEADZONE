@@ -26,8 +26,28 @@ inline double resist(WallMat m) {
         case WallMat::Barrel: return 1.0;
         case WallMat::Dumpster: return 1.4;
         case WallMat::Hedge: return 0.15;      // leaves: hides you, does not stop anything
+        case WallMat::Cardboard: return 0.2;
+        case WallMat::Cooler: return 0.5;
     }
     return 1.0;
+}
+
+// Hit points of a prop; 0 means it cannot be destroyed. Shots, blasts and
+// bursting neighbours wear it down, and at zero it is gone for the rest of the map.
+inline float hitPoints(WallMat m) {
+    switch (m) {
+        case WallMat::Crate: return 70;
+        case WallMat::Barrel: return 30;
+        case WallMat::Desk: return 120;
+        case WallMat::Cardboard: return 14;
+        case WallMat::Cooler: return 25;
+        default: return 0;
+    }
+}
+
+// Red drums (wall tint 0) are full of something that burns.
+inline bool explosive(WallMat m, uint8_t tint) {
+    return m == WallMat::Barrel && tint == 0;
 }
 
 // Wooden door.

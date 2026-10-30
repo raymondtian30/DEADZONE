@@ -91,6 +91,11 @@ struct BulletPath {
         double x, y;
     };
     std::vector<Glass> glass;
+    struct Struck {
+        int wall;              // a destructible prop it hit (before the hit slowed it)
+        double damage, x, y;
+    };
+    std::vector<Struck> struck;
     bool stopped = false;      // ended inside a wall (the bullet's x, y is that point)
 };
 
@@ -215,6 +220,7 @@ public:
     void setYaw(double radians) { player.angle = radians; }
     // Screenshots: every other pane of every window is gone.
     void shatterEveryOtherPane();
+    void moveTo(double x, double y) { placePlayerAtSpawn({x, y}); }
     void frameNearestEnemy();
     void dropDemoGrenade();
     void moveToCenter();
@@ -372,6 +378,9 @@ private:
     double projScale() const { return cfg::HEIGHT * cfg::WALL_SCALE * zoomK(); }
     void drawThrowHand(Canvas& g) const;
     Vec2 barrelWorld() const;
+    // Height gained per world unit of flight along the crosshair line (the camera shears the
+    // horizon by pitch * 900 px, and one unit of wall height is HEIGHT * WALL_SCALE / distance px).
+    double aimSlope() const { return player.pitch * 900.0 / (cfg::HEIGHT * cfg::WALL_SCALE); }
     Vec2 crosshairWorldHit() const;
     Vec2 barrelToScreen() const;
     void updateProjectiles(double dt);
@@ -399,6 +408,13 @@ private:
     void explode(double x, double y);
     void createHitParticles(double x, double y);
     void createWallDebris(double x, double y, double height01);
+    // ---- destructible props ----
+    void initWallHp();
+    void damageWall(int wallIdx, double damage, double x, double y);
+    void destroyWall(int wallIdx);
+    void damageWallsNear(double x, double y, double radius, double damage);
+    // Blast damage to everyone with a line of sight to (x, y), and to props around it.
+    void blast(double x, double y, double radius, double damage, const char* cause);
     void createMuzzleSmoke(double x, double y);
 
     // ---- GameScene.cpp ----
@@ -451,6 +467,8 @@ private:
     std::vector<IRect> walls;
     std::unordered_set<int> brokenPanes;   // wall index * 64 + pane (see world/Windows.h)
     std::vector<WallMat> wallMat;
+    std::vector<float> wallHp;   // remaining hit points of destructible props (<= 0: indestructible or gone)
+    bool navDirty = false;       // a prop was destroyed: the walkable grid needs rebuilding
     std::vector<uint8_t> wallTint;
     std::vector<float> wallHeight;
     std::vector<uint8_t> paint;  // floor decals (MapLayout::paint)

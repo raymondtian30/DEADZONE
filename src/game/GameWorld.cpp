@@ -591,6 +591,9 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
         const double resist = h.idx >= 0 ? materials::resist(wallMat[static_cast<size_t>(h.idx)])
                                          : materials::kDoorResist;
         const double cost = thickness * resist;
+        if (h.idx >= 0 && materials::hitPoints(wallMat[static_cast<size_t>(h.idx)]) > 0) {
+            path.struck.push_back({h.idx, bullet.damage, h.hx, h.hy});
+        }
         if (bullet.power - cost < bullet.power * materials::kMinPowerLeft) {
             bullet.x = h.hx;
             bullet.y = h.hy;

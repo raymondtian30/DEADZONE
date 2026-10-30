@@ -19,6 +19,7 @@
 #include "audio/Audio.h"
 #include "core/Balance.h"
 #include "core/Settings.h"
+#include "world/Materials.h"
 #include "game/Game.h"
 #include "raylib.h"
 #include "gfx/GunModels.h"
@@ -188,6 +189,15 @@ struct GameTest {
         game.wallMat[4] = WallMat::Brick;
         game.wallTint[4] |= kTintWindows;
     }
+    // Destructible-prop helpers: wall `i` (4 = the first one setMap() added).
+    void setProp(size_t i, WallMat m, uint8_t tint = 0) {
+        game.wallMat[i] = m;
+        game.wallTint[i] = tint;
+        game.initWallHp();
+    }
+    float hp(size_t i) { return game.wallHp[i]; }
+    float wallH(size_t i) { return game.wallHeight[i]; }
+    bool navWalkable(double x, double y) { return game.nav.walkableAt(x, y); }
     // Every wall added by setMap() (all but the four border walls) gets this material.
     void setMaterial(WallMat m) {
         for (size_t i = 4; i < game.wallMat.size(); i++) {
@@ -1567,6 +1577,153 @@ TEST(maps_have_street_props) {
     }
     std::printf("    props over 12 maps: %d lamps, %d barrels, %d dumpsters, %d hedges\n", lamps, barrels, dumpsters, hedges);
     CHECK(lamps > 20 && barrels > 10 && dumpsters > 10 && hedges > 5);
+}
+
+// ---- destructible props ----
+
+// A map with one prop of the given material at (x, y, w, h), height 0.4, hit points from its material.
+static void placeProp(GameTest& t, WallMat mat, IRect r, uint8_t tint = 0) {
+    t.setMap({r}, {}, ZoneType::Street, {0.4f});
+    t.setProp(4, mat, tint);
+}
+
+// Tilt the view down so a round fired from here is at waist height by the time it gets `dist` units away.
+static void aimLow(GameTest& t, double dist) {
+    t.player().pitch = ((0.22 - 0.47) / dist - 0.05 / 700.0) / 0.003125;
+}
+
+TEST(rounds_follow_the_crosshair_up_and_down) {
+    auto damage = [](double pitch) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1200, 1000, 0);
+        t.addEnemy(2200, 1000, cfg::kPi, bal::Personality::Cautious);
+        t.enemy(0).health = 1000;
+        t.enemy(0).stun = 1000;
+        t.player().pitch = pitch;
+        t.shoot();
+        t.run(0.6);
+        return 1000 - t.enemy(0).health;
+    };
+    CHECK(damage(0.0) > 0);        // level: hits the man ahead
+    CHECK(damage(0.3) == 0);       // aimed at the ceiling: sails over his head
+    CHECK(damage(-0.3) == 0);      // aimed at the floor: into the dirt in front of him
+}
+
+TEST(maps_have_breakable_props) {
+    int cardboard = 0, coolers = 0, crates = 0, explosive = 0, breakable = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 3; seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            for (size_t i = 0; i < m.wallMat.size(); i++) {
+                cardboard += m.wallMat[i] == WallMat::Cardboard;
+                coolers += m.wallMat[i] == WallMat::Cooler;
+                crates += m.wallMat[i] == WallMat::Crate;
+                explosive += materials::explosive(m.wallMat[i], m.wallTint[i]);
+                breakable += materials::hitPoints(m.wallMat[i]) > 0;
+            }
+        }
+    }
+    std::printf("    breakable over 12 maps: %d of which %d cardboard, %d coolers, %d crates, %d explosive drums\n",
+                breakable, cardboard, coolers, crates, explosive);
+    CHECK(cardboard > 10 && coolers > 3 && crates > 20 && explosive > 2);
+}
+
+TEST(shooting_a_crate_wears_it_down_and_then_it_is_gone) {
+    GameTest t;
+    placeProp(t, WallMat::Crate, {1700, 1000, 90, 90});
+    t.placePlayer(1200, 1045, 0);
+    CHECK(!t.isFree(1745, 1045, 20));            // solid
+    int shots = 0;
+    while (t.hp(4) > 0 && shots < 12) {
+        aimLow(t, 500);
+        t.shoot();
+        t.run(0.3);
+        shots++;
+    }
+    CHECK(shots >= 2 && shots <= 5);                   // 70 hit points, 25 a round (a little less, the sights wander)
+    CHECK(t.hp(4) <= 0);
+    CHECK(t.isFree(1745, 1045, 20));             // you can walk through where it stood
+    CHECK(t.los(1200, 1045, 2200, 1045));
+    CHECK(t.wallH(4) == 0.0f);
+    t.run(0.1);
+    CHECK(t.navWalkable(1745, 1045));         // and so can the enemy: the nav grid was rebuilt
+}
+
+TEST(cardboard_goes_in_one_shot_and_desks_take_a_lot) {
+    GameTest t;
+    placeProp(t, WallMat::Cardboard, {1700, 1000, 60, 60});
+    t.placePlayer(1200, 1030, 0);
+    aimLow(t, 500);
+    t.shoot();
+    t.run(0.4);
+    CHECK(t.hp(4) <= 0);
+    GameTest d;
+    placeProp(d, WallMat::Desk, {1700, 1000, 130, 60});
+    d.placePlayer(1200, 1030, 0);
+    aimLow(d, 500);
+    d.shoot();
+    d.run(0.4);
+    CHECK(d.hp(4) > 0);
+    GameTest u;
+    placeProp(u, WallMat::Planter, {1700, 1000, 100, 100});     // stone planters do not break
+    u.placePlayer(1200, 1050, 0);
+    for (int i = 0; i < 6; i++) {
+        aimLow(u, 500);
+        u.shoot();
+        u.run(0.3);
+    }
+    CHECK(!u.isFree(1750, 1050, 20));
+}
+
+TEST(a_red_drum_explodes_and_hurts_what_is_next_to_it) {
+    auto run = [](uint8_t tint) {
+        GameTest t;
+        t.setMap({{1700, 1000, 48, 48}}, {}, ZoneType::Street, {0.4f});
+        t.setProp(4, WallMat::Barrel, tint);
+        t.placePlayer(1000, 1024, 0);
+        t.addEnemy(1800, 1024, cfg::kPi, bal::Personality::Cautious);
+        t.enemy(0).health = 1000;
+        t.enemy(0).stun = 1000;
+        for (int i = 0; i < 6 && t.hp(4) > 0; i++) {
+            aimLow(t, 700);
+            t.shoot();
+            t.run(0.3);
+        }
+        CHECK(t.hp(4) <= 0);
+        return 1000 - t.enemy(0).health;
+    };
+    CHECK(run(0) > 40);       // red: a blast catches the man standing beside it (the barrel's own round misses him)
+    CHECK(run(1) < 1);        // blue: just a drum
+}
+
+TEST(a_grenade_clears_the_props_around_it) {
+    GameTest t;
+    t.setMap({{1700, 1000, 90, 90}, {1900, 1000, 60, 60}, {3500, 1000, 90, 90}}, {}, ZoneType::Street, {0.4f, 0.4f, 0.4f});
+    t.setProp(4, WallMat::Crate);
+    t.setProp(5, WallMat::Cardboard);
+    t.setProp(6, WallMat::Crate);
+    t.placePlayer(800, 1030, 0);
+    t.explodeAt(1800, 1050);
+    CHECK(t.hp(4) <= 0 && t.hp(5) <= 0);
+    CHECK(t.hp(6) > 0);                      // far away: untouched
+}
+
+TEST(barrels_set_each_other_off) {
+    GameTest t;
+    t.setMap({{1700, 1000, 48, 48}, {1790, 1000, 48, 48}, {1880, 1000, 48, 48}}, {}, ZoneType::Street,
+             {0.4f, 0.4f, 0.4f});
+    for (size_t i = 4; i < 7; i++) {
+        t.setProp(i, WallMat::Barrel, 0);
+    }
+    t.placePlayer(1000, 1024, 0);
+    for (int i = 0; i < 6 && t.hp(4) > 0; i++) {
+        aimLow(t, 700);
+        t.shoot();
+        t.run(0.3);
+    }
+    CHECK(t.hp(4) <= 0 && t.hp(5) <= 0 && t.hp(6) <= 0);
 }
 
 // ============================================================

@@ -11,7 +11,7 @@
 // Surface look of a wall block (raycaster material).
 enum class WallMat : uint8_t {
     Concrete, Brick, Plaster, Rack, Container, Crate, Car, Sandbag, Desk, Planter, Barrier,
-    Lamp, Barrel, Dumpster, Hedge
+    Lamp, Barrel, Dumpster, Hedge, Cardboard, Cooler
 };
 
 // wallTint bit: exterior wall with a row of windows.

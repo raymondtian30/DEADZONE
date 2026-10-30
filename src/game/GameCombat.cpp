@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "game/Game.h"
+#include "world/Materials.h"
 #include "gfx/Canvas.h"
 
 using namespace cfg;
@@ -246,8 +247,10 @@ void Game::shootOne() {
 
         // Vertical aim: the round starts slightly below eye level (muzzle
         // height) and climbs toward the crosshair line over its flight.
+        // Looking up or down tilts the crosshair line by the same slope the camera tilts the
+        // horizon, so a round goes where the crosshair is: down at a crate, up at a ceiling light.
         bullet.height01 = muzzleH;
-        bullet.vVel = (0.52 - muzzleH) * bullet.speed / convergeDist;
+        bullet.vVel = ((0.52 - muzzleH) / convergeDist + aimSlope()) * bullet.speed;
         double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
         bullet.verticalSpread = (rand.nextDouble() * 2.0 - 1.0) * vert * adsTighten;
         bullets.push_back(bullet);
@@ -546,6 +549,10 @@ void Game::updateGame(double dt) {
     updateGrenades(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
+    if (navDirty) {
+        navDirty = false;
+        buildNav();   // a destroyed prop opened (or cleared) a route
+    }
     updateEffects(dt);
     updateViewmodel(dt);
 
@@ -869,13 +876,20 @@ void Game::explode(double x, double y) {
         p.height01 = 0.12;
         particles.push_back(p);
     }
+    blast(x, y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE, "BLOWN UP BY YOUR OWN GRENADE");
+    const double pd = std::hypot(player.x - x, player.y - y);
+    recoil = std::min(14.0, recoil + 10 * std::max(0.0, 1 - pd / 1500));
+    recoilPitch = std::min(0.05, recoilPitch + 0.03 * std::max(0.0, 1 - pd / 1500));
+}
+
+void Game::blast(double x, double y, double radius, double damage, const char* cause) {
     for (Enemy& e : enemies) {
         if (e.dead) {
             continue;
         }
         double d = std::hypot(e.x - x, e.y - y);
-        if (d < bal::GRENADE_RADIUS && los(x, y, e.x, e.y)) {
-            double dmg = bal::GRENADE_DAMAGE * (1 - d / bal::GRENADE_RADIUS) + 15;
+        if (d < radius && los(x, y, e.x, e.y)) {
+            double dmg = damage * (1 - d / radius) + 15;
             e.ragdollVX = (e.x - x) / std::max(1.0, d) * 300;
             e.ragdollVY = (e.y - y) / std::max(1.0, d) * 300;
             damageEnemy(e, dmg, player.x, player.y);
@@ -883,17 +897,119 @@ void Game::explode(double x, double y) {
     }
     // The blast hurts you exactly like it hurts them: point blank is lethal.
     double pd = std::hypot(player.x - x, player.y - y);
-    if (pd < bal::GRENADE_RADIUS && los(x, y, player.x, player.y)) {
-        double dmg = bal::GRENADE_DAMAGE * (1 - pd / bal::GRENADE_RADIUS) + 15;
+    if (pd < radius && los(x, y, player.x, player.y)) {
+        double dmg = damage * (1 - pd / radius) + 15;
         const bool wasAlive = player.health > 0;
         player.health = std::max(0.0, player.health - dmg);
         damageDirs.push_back({std::atan2(y - player.y, x - player.x), 1.0});
         if (wasAlive && player.health <= 0) {
-            deathCause = "BLOWN UP BY YOUR OWN GRENADE";
+            deathCause = cause;
         }
     }
-    recoil = std::min(14.0, recoil + 10 * std::max(0.0, 1 - pd / 1500));
-    recoilPitch = std::min(0.05, recoilPitch + 0.03 * std::max(0.0, 1 - pd / 1500));
+    damageWallsNear(x, y, radius, damage * 1.5);
+}
+
+// ============================================================
+// DESTRUCTIBLE PROPS
+// ============================================================
+
+void Game::initWallHp() {
+    wallHp.assign(walls.size(), 0.0f);
+    for (size_t i = 0; i < walls.size(); i++) {
+        wallHp[i] = materials::hitPoints(wallMat[i]);
+    }
+}
+
+void Game::damageWall(int wallIdx, double damage, double x, double y) {
+    float& hp = wallHp[static_cast<size_t>(wallIdx)];
+    if (hp <= 0) {
+        return;
+    }
+    hp -= static_cast<float>(damage);
+    if (hp <= 0) {
+        destroyWall(wallIdx);
+    } else {
+        createWallDebris(x, y, 0.3);
+    }
+}
+
+// Props within the blast's reach (and not hidden behind a real wall) take damage.
+void Game::damageWallsNear(double x, double y, double radius, double damage) {
+    for (size_t i = 0; i < walls.size(); i++) {
+        if (wallHp[i] <= 0) {
+            continue;
+        }
+        const IRect& r = walls[i];
+        const double nx = std::max<double>(r.x, std::min<double>(x, r.x + r.width));
+        const double ny = std::max<double>(r.y, std::min<double>(y, r.y + r.height));
+        const double d = std::hypot(nx - x, ny - y);
+        if (d >= radius) {
+            continue;
+        }
+        // Aim at a point just outside the prop so the prop itself does not block the view.
+        const double tx = nx + (d > 0 ? (x - nx) / d * 6 : 0);
+        const double ty = ny + (d > 0 ? (y - ny) / d * 6 : 0);
+        if (d > 8 && !los(x, y, tx, ty, 0.7)) {
+            continue;
+        }
+        damageWall(static_cast<int>(i), damage * (1 - 0.7 * d / radius), nx, ny);
+    }
+}
+
+// Splinters, a crash, and the prop is gone: it no longer blocks movement, sight or bullets.
+void Game::destroyWall(int wallIdx) {
+    const size_t i = static_cast<size_t>(wallIdx);
+    const IRect r = walls[i];
+    const WallMat mat = wallMat[i];
+    const uint8_t tint = wallTint[i];
+    const double cx = r.x + r.width / 2.0;
+    const double cy = r.y + r.height / 2.0;
+    wallHp[i] = -1;
+
+    RGBA chip(170, 120, 70);
+    int db = 62;
+    switch (mat) {
+        case WallMat::Cardboard: chip = RGBA(190, 150, 98); db = 44; break;
+        case WallMat::Cooler: chip = RGBA(150, 200, 235, 220); db = 58; break;
+        case WallMat::Barrel: chip = RGBA(120, 120, 124); db = 66; break;
+        case WallMat::Desk: chip = RGBA(138, 104, 70); db = 62; break;
+        default: break;
+    }
+    for (int k = 0; k < 22; k++) {
+        const double a = rand.nextDouble() * kPi * 2;
+        const double sp = 60 + rand.nextDouble() * 220;
+        Particle p(cx, cy, std::cos(a) * sp, std::sin(a) * sp, 0.4 + rand.nextDouble() * 0.5,
+                   RGBA(chip.r + rand.nextInt(30) - 15, chip.g + rand.nextInt(30) - 15, chip.b, chip.a),
+                   2 + rand.nextInt(4));
+        p.vz = 0.2 + rand.nextDouble() * 1.3;
+        p.height01 = 0.1 + rand.nextDouble() * 0.3;
+        particles.push_back(p);
+    }
+    emitSound(cx, cy, db, sound::Category::Impact, -1, 0.7);
+
+    // Remove it from every query: no collision, no ray hit, no height.
+    walls[i] = IRect{-100000, -100000, 1, 1};
+    wallX0[i] = wallY0[i] = 100000000;
+    wallX1[i] = wallY1[i] = -100000000;
+    wallHeight[i] = 0.0f;
+    navDirty = true;
+
+    if (materials::explosive(mat, tint)) {
+        explosionSound(cx, cy);
+        emitSound(cx, cy, bal::NOISE_EXPLOSION - 6, sound::Category::Explosion, -1, 1.0);
+        for (int k = 0; k < 30; k++) {
+            const double a = rand.nextDouble() * kPi * 2;
+            const double sp = 100 + rand.nextDouble() * 360;
+            Particle p(cx, cy, std::cos(a) * sp, std::sin(a) * sp, 0.3 + rand.nextDouble() * 0.5,
+                       k < 12 ? RGBA(255, 170 + rand.nextInt(60), 70) : RGBA(70, 66, 62, 200), 3 + rand.nextInt(5));
+            p.vz = 0.4 + rand.nextDouble() * 1.5;
+            p.height01 = 0.2;
+            particles.push_back(p);
+        }
+        blast(cx, cy, 290, 85, "BLOWN UP BY AN EXPLODING BARREL");
+        const double pd = std::hypot(player.x - cx, player.y - cy);
+        recoil = std::min(14.0, recoil + 8 * std::max(0.0, 1 - pd / 1200));
+    }
 }
 
 void Game::updateProjectiles(double dt) {
@@ -916,6 +1032,9 @@ void Game::updateProjectiles(double dt) {
         sweepBullet(bullet, path);
         for (const BulletPath::Glass& gl : path.glass) {
             breakPane(gl.key, gl.x, gl.y);
+        }
+        for (const BulletPath::Struck& st : path.struck) {
+            damageWall(st.wall, st.damage, st.x, st.y);
         }
         // Holes where it went in and out of walls.
         for (const Vec2& hole : path.holes) {
@@ -996,6 +1115,9 @@ void Game::updateProjectiles(double dt) {
         sweepBullet(bullet, path);
         for (const BulletPath::Glass& gl : path.glass) {
             breakPane(gl.key, gl.x, gl.y);
+        }
+        for (const BulletPath::Struck& st : path.struck) {
+            damageWall(st.wall, st.damage, st.x, st.y);
         }
         for (const Vec2& hole : path.holes) {
             impacts.emplace_back(hole.x, hole.y);

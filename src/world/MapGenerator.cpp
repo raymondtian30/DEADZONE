@@ -206,7 +206,8 @@ void MapGenerator::buildWarehouse() {
     L.zones.push_back({hall, ZoneType::Warehouse});
     warehouseRacks({hall.x + 34, hall.y + 34, hall.width - 68, hall.height - 68});
     // Staging area by the loading bays: pallets of goods waiting to ship.
-    scatter({hall.x + 120, hall.y + hall.height - 300, hall.width - 240, 230}, range(5, 7), kCrates, 70);
+    scatter({hall.x + 120, hall.y + hall.height - 300, hall.width - 240, 230}, range(5, 7), kCrates | kBoxes, 70);
+    scatter({hall.x + 120, hall.y + 120, hall.width - 240, hall.height - 240}, range(3, 5), kBoxes, 90);
 
     // Office annex east of the hall (shares the hall's east wall).
     IRect annex{hall.x + hall.width - 34, hall.y, range(1000, 1150), annexY1 - hall.y};
@@ -225,7 +226,7 @@ void MapGenerator::buildWarehouse() {
         }
     }
     parkingBays({yard.x + yard.width - 900, yard.y + yard.height / 2 - 100, 800, 200});
-    scatter(yard, range(6, 8), kCrates | kBarrier | kCar, 95);
+    scatter(yard, range(6, 8), kCrates | kBarrier | kCar | kBoxes, 95);
     scatter(yard, 5, kLamp, 50);
     scatter(yard, range(3, 5), kBarrel | kDumpster, 80);
     stains(yard, 25);
@@ -583,6 +584,8 @@ void MapGenerator::cubicles(const IRect& in) {
         }
     }
     scatter(in, range(3, 5), kPillar, 110);
+    scatter(in, range(1, 3), kCooler, 100);
+    scatter(in, range(1, 3), kBoxes, 100);
 }
 
 // ============================================================
@@ -660,7 +663,7 @@ void MapGenerator::furnishRooms() {
             int x = a.x + 70 + rand_.nextInt(std::max(1, a.width - 260));
             int y = a.y + 70 + rand_.nextInt(std::max(1, a.height - 200));
             if (storage) {
-                placed += placeCover(kCrates, x, y, 70) ? 1 : 0;
+                placed += placeCover(rand_.nextDouble() < 0.5 ? kCrates : kBoxes, x, y, 70) ? 1 : 0;
                 continue;
             }
             bool horiz = rand_.nextBoolean();
@@ -668,6 +671,16 @@ void MapGenerator::furnishRooms() {
             if (canPlace(desk, 70)) {
                 wall(desk, WallMat::Desk, 0, 0.24f);
                 placed++;
+            }
+        }
+        // A water cooler or a few boxes in the corner of a proper office.
+        if (!storage && rand_.nextDouble() < 0.55) {
+            for (int tries = 0; tries < 12; tries++) {
+                const int x = a.x + 60 + rand_.nextInt(std::max(1, a.width - 170));
+                const int y = a.y + 60 + rand_.nextInt(std::max(1, a.height - 170));
+                if (placeCover(rand_.nextDouble() < 0.6 ? kCooler : kBoxes, x, y, 70)) {
+                    break;
+                }
             }
         }
     }
@@ -878,6 +891,28 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             wall(r, WallMat::Dumpster, static_cast<uint8_t>(rand_.nextInt(2)), 0.34f);
             return true;
         }
+        case kBoxes: {
+            // A stack of cardboard boxes: one or two, one a bit taller.
+            const int s = range(52, 70);
+            const bool pair = rand_.nextBoolean();
+            const IRect r{x, y, pair ? 2 * s : s, s};
+            if (!canPlace(r, std::min(clearance, 70))) {
+                return false;
+            }
+            wall({x, y, s, s}, WallMat::Cardboard, 0, rand_.nextDouble() < 0.4 ? 0.46f : 0.3f);
+            if (pair) {
+                wall({x + s, y, s, s}, WallMat::Cardboard, 0, 0.3f);
+            }
+            return true;
+        }
+        case kCooler: {
+            IRect r{x, y, 34, 34};
+            if (!canPlace(r, std::min(clearance, 60))) {
+                return false;
+            }
+            wall(r, WallMat::Cooler, 0, 0.5f);
+            return true;
+        }
         case kHedge: {
             bool horiz = rand_.nextBoolean();
             IRect r = horiz ? IRect{x, y, 190, 56} : IRect{x, y, 56, 190};
@@ -901,7 +936,8 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
 
 int MapGenerator::scatter(const IRect& area, int count, int kinds, int clearance) {
     std::vector<int> pool;
-    for (int k : {kCrates, kContainer, kPillar, kBarrier, kCar, kSandbags, kPlanter, kBarrel, kDumpster, kHedge, kLamp}) {
+    for (int k : {kCrates, kContainer, kPillar, kBarrier, kCar, kSandbags, kPlanter, kBarrel, kDumpster, kHedge, kLamp,
+                  kBoxes, kCooler}) {
         if (kinds & k) {
             pool.push_back(k);
         }

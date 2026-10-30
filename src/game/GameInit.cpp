@@ -49,6 +49,7 @@ void Game::loadLevel(int layout) {
 
 void Game::onMapBuilt() {
     brokenPanes.clear();
+    initWallHp();
     buildWallGrid();
     rebuildDoorCache();
     buildZoneGrid();
