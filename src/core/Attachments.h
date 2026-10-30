@@ -10,7 +10,7 @@
 // toggle (T) that every suited gun already has.
 namespace attach {
 
-enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, LASER, SLOT_COUNT };
+enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, LASER, RAIL, SLOT_COUNT };
 
 enum Id {
     NONE = 0,
@@ -20,6 +20,7 @@ enum Id {
     EXTENDED_MAG,                           // magazines
     // Added later (the ids above are in saved profiles, so new ones go on the end):
     SCOPE4, MUZZLE_BRAKE, BIPOD, LASER_RED, LASER_GREEN, LASER_IR,
+    RAIL_KIT,                               // rails round the handguard: lets you slide optics and lasers about
     COUNT
 };
 
@@ -78,6 +79,8 @@ inline const Def& def(int id) {
          1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 0.72, 2},
         {"IR LASER", "Invisible without night vision; tight hip fire for the careful.", LASER, 260,
          1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 0.76, 3},
+        {"RAIL KIT", "Rails all round the handguard: slide the optic along the top and put the laser where you like it.",
+         RAIL, 90},
     };
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
@@ -111,6 +114,8 @@ inline bool fits(int weapon, int id) {
         case LASER_GREEN:
         case LASER_IR:
             return st != GunStyle::Sniper;
+        case RAIL_KIT:
+            return true;
         case SCOPE8:
             return st == GunStyle::Sniper;
         case COMPENSATOR:
@@ -130,7 +135,23 @@ inline bool fits(int weapon, int id) {
 
 // What is fitted to one gun: an attachment id per slot (NONE = stock).
 struct Fit {
-    int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE, NONE};
+    int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE, NONE, NONE};
+    // Where the optic and the laser sit on the rails (only with a rail kit fitted).
+    int opticSlide = 0;     // cm along the top rail
+    int laserSlide = 0;     // cm along the handguard
+    int laserSide = 0;      // 0 right, 1 left, 2 top, 3 bottom
+    static constexpr int kSlideMin = -6, kSlideMax = 8;
+    bool hasRails() const { return id[RAIL] == RAIL_KIT; }
+    // Without rails everything sits where the gun puts it.
+    void clampMounts() {
+        if (!hasRails()) {
+            opticSlide = laserSlide = laserSide = 0;
+            return;
+        }
+        opticSlide = std::max(kSlideMin, std::min(kSlideMax, opticSlide));
+        laserSlide = std::max(kSlideMin - 4, std::min(kSlideMax, laserSlide));
+        laserSide = std::max(0, std::min(3, laserSide));
+    }
     int& operator[](int slot) { return id[slot]; }
     int operator[](int slot) const { return id[slot]; }
 };

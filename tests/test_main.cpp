@@ -224,6 +224,7 @@ struct GameTest {
     bool onMainFloorArea(double x, double y) { return game.nav.componentAt(x, y) == game.nav.largestComponent(); }
     void standOn(const Stair& st) { placePlayer(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0, 0); }
     int levelKind() { return game.levelKind; }
+    int slotLaserSide(int slot) { return game.slotFit[slot].laserSide; }
     void melee() { game.meleeKey(); }
     void setMelee(int kind) { loadout::Loadout k; k.melee = kind; applyKit(k); }
     double swingT() { return game.player.meleeT; }
@@ -2257,6 +2258,92 @@ TEST(melee_breaks_props_in_front_of_you) {
     u.melee();
     u.run(1.0);
     CHECK(u.hp(4) > 0);
+}
+
+TEST(rails_let_you_slide_the_optic_and_move_the_laser) {
+    using namespace loadout;
+    auto build = [](attach::Fit f) {
+        gunmodel::Params p;
+        p.weapon = AK;
+        p.fit = f;
+        return gunmodel::build(p);
+    };
+    attach::Fit base;
+    base[attach::OPTIC] = attach::HOLO;
+    base[attach::LASER] = attach::LASER_RED;
+    const gunmodel::Result plain = build(base);
+    // Mounts are ignored until the rail kit is on.
+    attach::Fit slid = base;
+    slid.opticSlide = 5;
+    slid.laserSlide = 4;
+    slid.laserSide = 1;
+    slid.clampMounts();
+    CHECK(slid.opticSlide == 0 && slid.laserSlide == 0 && slid.laserSide == 0);
+    const gunmodel::Result ignored = build(slid);
+    CHECK(std::fabs(ignored.laserLens.z - plain.laserLens.z) < 1e-9 && std::fabs(ignored.opticMid.z - plain.opticMid.z) < 1e-9);
+    // With rails: the optic slides forward along the top (and the gun comes with it so the eye relief holds),
+    // the laser slides and changes side.
+    base[attach::RAIL] = attach::RAIL_KIT;
+    const gunmodel::Result railed = build(base);
+    CHECK(railed.model.polys.size() > plain.model.polys.size() + 20);          // there are rails to see
+    attach::Fit m = base;
+    m.opticSlide = 5;
+    m.laserSlide = 4;
+    m.laserSide = 1;
+    m.clampMounts();
+    const gunmodel::Result moved = build(m);
+    CHECK(std::fabs(moved.opticMid.z - railed.opticMid.z - 0.05) < 1e-6);
+    CHECK(std::fabs(moved.adsDepth - (railed.adsDepth - 0.05)) < 1e-6);
+    CHECK(std::fabs(moved.laserLens.z - railed.laserLens.z - 0.04) < 1e-6);
+    CHECK(moved.laserLens.x < 0 && railed.laserLens.x > 0);                    // right side -> left side
+    attach::Fit top = base;
+    top.laserSide = 2;
+    CHECK(build(top).laserLens.y > railed.laserLens.y + 0.03);
+    // The sight line still sits on the aim line wherever the optic is.
+    CHECK(std::fabs(moved.sight.y - moved.sightHeight) < 1e-6);
+    // Limits.
+    attach::Fit far = base;
+    far.opticSlide = 99;
+    far.laserSlide = -99;
+    far.laserSide = 9;
+    far.clampMounts();
+    CHECK(far.opticSlide == attach::Fit::kSlideMax && far.laserSlide < 0 && far.laserSide == 3);
+}
+
+TEST(rail_positions_are_saved_and_reset_when_the_rails_come_off) {
+    using namespace loadout;
+    Profile p;
+    p.money = 2000;
+    CHECK(p.buyOrFit(M4, attach::HOLO) && p.buyOrFit(M4, attach::LASER_GREEN) && p.buyOrFit(M4, attach::RAIL_KIT));
+    p.fit[M4].opticSlide = 3;
+    p.fit[M4].laserSlide = -5;
+    p.fit[M4].laserSide = 2;
+    const std::string path = "build/test_profile_rails.txt";
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path));
+    CHECK(q.fit[M4].hasRails() && q.fit[M4].opticSlide == 3 && q.fit[M4].laserSlide == -5 && q.fit[M4].laserSide == 2);
+    std::remove(path.c_str());
+    CHECK(p.buyOrFit(M4, attach::RAIL_KIT));                                   // click again: rails off
+    CHECK(!p.fit[M4].hasRails() && p.fit[M4].opticSlide == 0 && p.fit[M4].laserSide == 0);
+    // A file with mounts but no rails cannot move anything.
+    {
+        std::ofstream out(path);
+        out << "att_owned 0\nmount_0_0 5\nmount_0_2 3\n";
+    }
+    Profile r;
+    CHECK(r.load(path) && r.fit[M4].opticSlide == 0 && r.fit[M4].laserSide == 0);
+    std::remove(path.c_str());
+    // And a mission uses the saved mounts.
+    GameTest t;
+    t.setMap({});
+    t.profile().money = 2000;
+    t.profile().buyOrFit(M4, attach::LASER_RED);
+    t.profile().buyOrFit(M4, attach::RAIL_KIT);
+    t.profile().fit[M4].laserSide = 1;
+    Loadout k;
+    t.applyKit(k);
+    CHECK(t.slotLaserSide(0) == 1);
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

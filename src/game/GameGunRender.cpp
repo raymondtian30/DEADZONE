@@ -543,8 +543,9 @@ void Game::drawMelee(Canvas& g) const {
 
 // A gun with its attachments, turning slowly side-on, for the gunsmith. (cx, cy) is the middle of it
 // and `length` how long it should look on screen.
-void Game::drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon, const attach::Fit& fit,
-                          double time) const {
+Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon,
+                                          const attach::Fit& fit, double time, bool still) const {
+    PreviewHandles handles;
     gunmodel::Params params;
     params.weapon = weapon;
     params.fit = fit;
@@ -562,7 +563,7 @@ void Game::drawGunPreview(Canvas& g, double cx, double cy, double length, int we
         }
     }
     if (model.polys.empty()) {
-        return;
+        return handles;
     }
     const double dist = 1.4;
     m3::Camera cam;
@@ -570,7 +571,7 @@ void Game::drawGunPreview(Canvas& g, double cx, double cy, double length, int we
     cam.cx = cx;
     cam.cy = cy;
     m3::Xform xf;
-    xf.r = m3::Mat3::rotY(1.35 + 0.22 * std::sin(time * 0.7)) * m3::Mat3::rotX(0.12);
+    xf.r = m3::Mat3::rotY(still ? 1.35 : 1.35 + 0.22 * std::sin(time * 0.7)) * m3::Mat3::rotX(still ? 0.0 : 0.12);
     const m3::V3 mid = xf.r.mul({0.0, 0.0, (zMin + zMax) / 2});
     xf.t = {-mid.x, 0.015 - mid.y, dist - mid.z};
     m3::Light light;
@@ -591,6 +592,23 @@ void Game::drawGunPreview(Canvas& g, double cx, double cy, double length, int we
             g.drawLine(xs[i], ys[i], xs[j], ys[j]);
         }
     }
+    // Handles for the parts that slide on the rails.
+    auto screen = [&](const m3::V3& p) {
+        const m3::V3 s = m3::project(xf.apply(p), cam);
+        return Vec2{s.x, s.y};
+    };
+    auto isSet = [&](const m3::V3& p) { return p.x != 0 || p.y != 0 || p.z != 0; };
+    if (isSet(gun.opticMid)) {
+        handles.hasOptic = true;
+        handles.optic = screen(gun.opticMid);
+    }
+    if (isSet(gun.laserLens)) {
+        handles.hasLaser = true;
+        handles.laser = screen(gun.laserLens);
+    }
+    const Vec2 a = screen({0, 0, 0.0}), b2 = screen({0, 0, 0.01});
+    handles.pxPerCm = std::max(0.5, std::hypot(b2.x - a.x, b2.y - a.y));
+    return handles;
 }
 
 // The gun in perspective, pointing down the view, with the player's gloved

@@ -99,9 +99,12 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Grip | Angled grip | $180 | Faster to the shoulder |
 | Grip | Bipod | $210 | Steadier aim and recoil, a bit heavier |
 | Magazine | Extended mag | $220 | 50% more rounds, a little slower reload |
+| Rails | Rail kit | $90 | Rails round the handguard: slide the optic and move the laser (see below) |
 | Laser | Red / green / IR laser | $140 / $210 / $260 | Tighter fire from the hip, with a visible beam and dot (IR only shows through night vision) |
 
-The held gun now points down the line the bullets fly (at the crosshair). Looking through a scope opens a round-cornered window in the middle of the screen with the magnified picture; the rest of the screen stays the normal view, so you keep your surroundings. The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate (T) and free. Your parts are saved in the profile file.
+The held gun now points down the line the bullets fly (at the crosshair). Looking through a scope opens a round-cornered window in the middle of the screen with the magnified picture; the rest of the screen stays the normal view, so you keep your surroundings. **Rails.** With a rail kit fitted, a fitted optic and laser get a draggable dot in the Gunsmith (the gun turns side-on and holds still): drag the optic along the top rail and the laser along the handguard, and pick which side of the gun the laser sits on (right, left, top or bottom). The optic keeps its eye relief wherever you put it, and your positions are saved with the gun. Taking the rails off puts everything back where the gun had it.
+
+The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate (T) and free. Your parts are saved in the profile file.
 
 ### Melee
 
@@ -310,4 +313,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 7.4.0
+version 7.5.0

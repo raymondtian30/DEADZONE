@@ -195,7 +195,15 @@ public:
     // Clamps and applies (audio takes effect straight away); saveSettings() persists.
     void setSettings(const settings::Settings& s);
     void saveSettings() const { settings_.save(options.settingsPath); }
-    void drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon, const attach::Fit& fit, double time) const;
+    // Where the draggable parts of a previewed gun are on screen (for sliding them along the rails).
+    struct PreviewHandles {
+        bool hasOptic = false, hasLaser = false;
+        Vec2 optic, laser;
+        double pxPerCm = 1;    // screen pixels per centimetre along the barrel (side-on)
+    };
+    // `still` turns the gun side-on and stops it turning, so handles stay put under the mouse.
+    PreviewHandles drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon, const attach::Fit& fit,
+                                  double time, bool still = false) const;
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
 

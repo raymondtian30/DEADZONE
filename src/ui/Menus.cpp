@@ -520,7 +520,9 @@ std::vector<SmithRow> smithRows(int weapon) {
     return rows;
 }
 
-const char* const kSlotNames[attach::SLOT_COUNT] = {"OPTIC", "MUZZLE", "GRIP", "MAGAZINE", "LASER"};
+const char* const kSlotNames[attach::SLOT_COUNT] = {"OPTIC", "MUZZLE", "GRIP", "MAGAZINE", "LASER", "RAILS"};
+constexpr double kSideY = 438, kSideH = 24, kSideW = 62;   // the laser-side buttons under the preview
+const char* const kSideNames[4] = {"RIGHT", "LEFT", "TOP", "BOTTOM"};
 
 } // namespace
 
@@ -535,6 +537,47 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     for (const SmithRow& r : smithRows(smithWeapon_)) {
         if (r.id > 0 && inside(mx, my, kSmithRightX + 12 + r.col * kSmithColStep, r.y, kSmithColW, kSmithOptH)) {
             hoverAtt_ = r.id;
+        }
+    }
+    // ---- rails: drag the optic or the laser along them, and pick the laser's side ----
+    attach::Fit& fitNow = profile.fit[smithWeapon_];
+    hoverSide_ = -1;
+    if (fitNow.hasRails() && hasLaserHandle_) {
+        for (int i = 0; i < 4; i++) {
+            if (inside(mx, my, kSmithStageX + 24 + 110 + i * (kSideW + 6), kSideY, kSideW, kSideH)) {
+                hoverSide_ = i;
+            }
+        }
+    }
+    if (dragMount_ != 0) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            const int slide = dragStartSlide_ + static_cast<int>(std::lround((mx - dragStartX_) / pxPerCm_));
+            const attach::Fit before = fitNow;
+            (dragMount_ == 1 ? fitNow.opticSlide : fitNow.laserSlide) = slide;
+            fitNow.clampMounts();
+            return before.opticSlide != fitNow.opticSlide || before.laserSlide != fitNow.laserSlide
+                    ? MenuAction::ProfileChanged : MenuAction::None;
+        }
+        dragMount_ = 0;
+        return MenuAction::ProfileChanged;
+    }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && fitNow.hasRails()) {
+        if (hoverSide_ >= 0) {
+            fitNow.laserSide = hoverSide_;
+            return MenuAction::ProfileChanged;
+        }
+        auto near = [&](double hx, double hy) { return std::hypot(mx - hx, my - hy) < 18; };
+        if (hasOpticHandle_ && near(opticHx_, opticHy_)) {
+            dragMount_ = 1;
+            dragStartX_ = mx;
+            dragStartSlide_ = fitNow.opticSlide;
+            return MenuAction::None;
+        }
+        if (hasLaserHandle_ && near(laserHx_, laserHy_)) {
+            dragMount_ = 2;
+            dragStartX_ = mx;
+            dragStartSlide_ = fitNow.laserSlide;
+            return MenuAction::None;
         }
     }
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
@@ -609,7 +652,50 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     g.drawString(base.blurb, kSmithStageX + 24, 226);
     g.setColor(RGBA(0, 0, 0, 90));
     g.fillOval(kSmithStageX + 70, 410, 280, 26);
-    game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0, 345, 370, smithWeapon_, fit, time);
+    const bool rails = fit.hasRails();
+    const Game::PreviewHandles hd = game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0, 345, 370, smithWeapon_, fit,
+                                                         time, rails);
+    hasOpticHandle_ = rails && hd.hasOptic;
+    hasLaserHandle_ = rails && hd.hasLaser;
+    opticHx_ = hd.optic.x;
+    opticHy_ = hd.optic.y;
+    laserHx_ = hd.laser.x;
+    laserHy_ = hd.laser.y;
+    pxPerCm_ = hd.pxPerCm;
+    if (rails) {
+        auto handle = [&](double x, double y, RGBA c, bool active) {
+            g.setColor(c.withAlpha(active ? 120 : 70));
+            g.fillOval(x - 15, y - 15, 30, 30);
+            g.setColor(c);
+            g.setStroke(2);
+            g.drawOval(x - 9, y - 9, 18, 18);
+            g.fillOval(x - 3, y - 3, 6, 6);
+            g.setStroke(1);
+        };
+        if (hasOpticHandle_) {
+            handle(opticHx_, opticHy_, RGBA(120, 200, 255), dragMount_ == 1);
+        }
+        if (hasLaserHandle_) {
+            handle(laserHx_, laserHy_, RGBA(255, 120, 100), dragMount_ == 2);
+            g.setFont(11, true);
+            g.setColor(RGBA(255, 255, 255, 150));
+            g.drawString("LASER SIDE", kSmithStageX + 24, kSideY + 17);
+            for (int i = 0; i < 4; i++) {
+                const double x = kSmithStageX + 24 + 110 + i * (kSideW + 6);
+                const bool sel = fit.laserSide == i;
+                g.setColor(sel ? kGold : RGBA(255, 255, 255, hoverSide_ == i ? 70 : 34));
+                g.fillRoundRect(x, kSideY, kSideW, kSideH, 8, 8);
+                g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
+                g.setFont(11, true);
+                centered(g, kSideNames[i], x + kSideW / 2.0, kSideY + 17);
+            }
+        }
+        if (hasOpticHandle_ || hasLaserHandle_) {
+            g.setFont(11, false);
+            g.setColor(RGBA(255, 255, 255, 140));
+            g.drawString("DRAG THE DOTS ALONG THE RAILS", kSmithStageX + 24, 428);
+        }
+    }
 
     // What the fitted parts change.
     g.setFont(13, true);

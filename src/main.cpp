@@ -19,7 +19,8 @@
 //   --darken                        put out every other light (screenshots)
 //   --melee K                       start a swing of melee weapon K (use --frames to pick the moment; screenshots)
 //   --shatter                       break every other window pane (screenshots)
-//   --attach W A B C D E            fit five attachment ids (0 = none) to weapon W (screenshots; core/Attachments.h)
+//   --attach W A B C D E F          fit six attachment ids (0 = none) to weapon W
+//   --mount S L SIDE                optic slide, laser slide (cm) and laser side 0-3, with --attach and a rail kit (screenshots) (screenshots; core/Attachments.h)
 //   --money N                       money in the profile (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
 //   --third-person                  start in the shoulder camera
@@ -148,6 +149,7 @@ int main(int argc, char** argv) {
     int attachWeapon = -1;
     int attachIds[attach::SLOT_COUNT] = {0, 0, 0, 0};
     int moneyShot = -1;
+    int mountShot[3] = {0, 0, 0};
     bool darkenShot = false;
     bool hasPos = false;
     double posX = 0, posY = 0;
@@ -208,6 +210,10 @@ int main(int argc, char** argv) {
             attachWeapon = std::atoi(argv[++i]);
             for (int& id : attachIds) {
                 id = std::atoi(argv[++i]);
+            }
+        } else if (std::strcmp(argv[i], "--mount") == 0 && i + 3 < argc) {
+            for (int& v : mountShot) {
+                v = std::atoi(argv[++i]);
             }
         } else if (std::strcmp(argv[i], "--money") == 0 && i + 1 < argc) {
             moneyShot = std::atoi(argv[++i]);
@@ -307,6 +313,11 @@ int main(int argc, char** argv) {
                         pr.fit[attachWeapon][attach::def(id).slot] = id;
                     }
                 }
+                attach::Fit& f = pr.fit[attachWeapon];
+                f.opticSlide = mountShot[0];
+                f.laserSlide = mountShot[1];
+                f.laserSide = mountShot[2];
+                f.clampMounts();
                 game.newLevel(options.layout);   // pick the parts up
             }
             if (nvgOnShot) game.toggleNvg();

@@ -46,6 +46,7 @@ bool Profile::buyOrFit(int weapon, int id) {
     int& slot = fit[weapon][a.slot];
     if (slot == id) {
         slot = attach::NONE;
+        fit[weapon].clampMounts();   // taking the rails off puts everything back
         return true;
     }
     if (!ownsAttachment(id)) {
@@ -89,6 +90,13 @@ bool Profile::load(const std::string& path) {
             nvgOwned = static_cast<unsigned>(value) | 1u;
         } else if (key == "att_owned") {
             attOwned = static_cast<unsigned>(value) & ((1u << attach::COUNT) - 1u) & ~1u;
+        } else if (key.rfind("mount_", 0) == 0) {
+            // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side> <value>
+            int w = -1, k = -1;
+            if (std::sscanf(key.c_str(), "mount_%d_%d", &w, &k) == 2 && w >= 0 && w < loadout::WEAPON_COUNT) {
+                const int v = static_cast<int>(std::max(-100LL, std::min(100LL, value)));
+                (k == 0 ? fit[w].opticSlide : k == 1 ? fit[w].laserSlide : fit[w].laserSide) = v;
+            }
         } else if (key.rfind("fit_", 0) == 0) {
             // fit_<weapon>_<slot> <attachment id>
             int w = -1, s = -1;
@@ -113,6 +121,7 @@ bool Profile::load(const std::string& path) {
                 fit[w][s] = attach::NONE;
             }
         }
+        fit[w].clampMounts();
     }
     return true;
 }
@@ -137,6 +146,13 @@ bool Profile::save(const std::string& path) const {
             if (fit[w][s] != attach::NONE) {
                 out << "fit_" << w << "_" << s << " " << fit[w][s] << "\n";
             }
+        }
+    }
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        if (fit[w].hasRails()) {
+            out << "mount_" << w << "_0 " << fit[w].opticSlide << "\n"
+                << "mount_" << w << "_1 " << fit[w].laserSlide << "\n"
+                << "mount_" << w << "_2 " << fit[w].laserSide << "\n";
         }
     }
     return static_cast<bool>(out);

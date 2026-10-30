@@ -72,6 +72,13 @@ private:
     int smithWeapon_ = 0;         // gunsmith: the gun on the bench
     int hoverSmithWeapon_ = -1;
     int hoverAtt_ = -1;           // gunsmith: attachment id under the mouse
+    // Gunsmith rails: where the draggable handles were drawn last frame, and what is being dragged.
+    mutable bool hasOpticHandle_ = false, hasLaserHandle_ = false;
+    mutable double opticHx_ = 0, opticHy_ = 0, laserHx_ = 0, laserHy_ = 0, pxPerCm_ = 1;
+    int dragMount_ = 0;           // 0 none, 1 optic, 2 laser
+    double dragStartX_ = 0;
+    int dragStartSlide_ = 0;
+    int hoverSide_ = -1;
     std::string notice_;
     double noticeT_ = 0;
 };
