@@ -91,6 +91,9 @@ void handleActionKeys(Game& game) {
     if (IsKeyPressed(KEY_Z)) {
         game.meleeKey();
     }
+    if (IsKeyPressed(KEY_K)) {
+        game.useMedkit();
+    }
     if (IsKeyPressed(KEY_J)) {
         game.jump();
     }

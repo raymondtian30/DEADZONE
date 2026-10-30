@@ -164,6 +164,11 @@ inline constexpr double SUPPRESSOR_FIT_TIME = 1.15;
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
+// ---- medkits ----
+inline constexpr double MEDKIT_TIME = 3.0;        // seconds to use one
+inline constexpr double MEDKIT_HEAL = 60;
+inline constexpr double MEDKIT_MOVE = 0.55;       // walking speed while healing
+
 // ---- light and shadow ----
 inline constexpr double SHADOW_RANGE = 0.08;     // enemy sight range lost standing in a fully darkened spot
 inline constexpr double SHADOW_DETECT = 0.15;    // ... and the share of detection speed lost

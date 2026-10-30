@@ -176,7 +176,7 @@ void Game::kickDoor() {
 // trigger edge, SEMI fires 1 per edge only. Shotguns fire a spread of
 // pellets per pull.
 void Game::shootOne() {
-    if (player.meleeT > 0 || player.holstered) {
+    if (player.meleeT > 0 || player.holstered || player.healT > 0) {
         return;   // mid-swing
     }
     if (player.health <= 0) {
@@ -323,6 +323,7 @@ void Game::meleeKey() {
     if (player.health <= 0 || player.meleeT > 0 || throwT > 0) {
         return;
     }
+    player.healT = 0;   // a swing breaks off treatment too
     // A swing cancels a reload or a half-fitted suppressor: you can always hit what is in your face.
     player.reloading = false;
     player.reloadT = 0;
@@ -411,6 +412,52 @@ void Game::strikeMelee() {
     playerNoise(md.noiseDb + (hit ? 8 : 0), sound::Category::Impact, "MELEE");
 }
 
+void Game::useMedkit() {
+    if (player.health <= 0 || player.healT > 0) {
+        return;
+    }
+    if (player.medkits <= 0) {
+        shootMsg("NO MEDKITS LEFT");
+        return;
+    }
+    if (player.health >= 100) {
+        shootMsg("ALREADY AT FULL HEALTH");
+        return;
+    }
+    unequipUtility();
+    player.reloading = false;
+    player.reloadT = 0;
+    player.burstLeft = 0;
+    player.healT = bal::MEDKIT_TIME;
+    player.healLastHp = player.health;
+    shootMsg("HEALING...  (DON'T GET HIT)");
+    playerNoise(20, sound::Category::Reload, "MEDKIT");
+    audio.playTone(420, 50, 0.08);
+}
+
+// Treatment takes a few seconds, slowly, with the gun down. Getting hit or swinging a blade interrupts it.
+void Game::updateHeal(double dt) {
+    if (player.healT <= 0) {
+        player.healLastHp = player.health;
+        return;
+    }
+    if (player.health < player.healLastHp - 0.01 || player.meleeT > 0 || player.health <= 0) {
+        player.healT = 0;
+        shootMsg("TREATMENT INTERRUPTED");
+        player.healLastHp = player.health;
+        return;
+    }
+    player.healT = std::max(0.0, player.healT - dt);
+    if (player.healT <= 0) {
+        player.health = std::min(100.0, player.health + bal::MEDKIT_HEAL);
+        player.medkits--;
+        shootMsg("+" + std::to_string(static_cast<int>(bal::MEDKIT_HEAL)) + " HP   MEDKITS LEFT: " + std::to_string(player.medkits));
+        audio.playTone(660, 90, 0.14);
+        audio.playTone(990, 140, 0.14, 100);
+    }
+    player.healLastHp = player.health;
+}
+
 void Game::jump() {
     if (player.health <= 0 || player.jumpH > 0 || player.crouched) {
         return;
@@ -431,7 +478,7 @@ void Game::toggleLaser() {
 }
 
 void Game::startReload() {
-    if (player.holstered) {
+    if (player.holstered || player.healT > 0) {
         return;
     }
     unequipUtility();
@@ -470,6 +517,9 @@ void Game::updateReload(double dt) {
 // 0 -> 1 -> 0 envelope that lowers the gun during a reload.
 // Gun drops while the throwing hand is busy.
 double Game::throwDip() const {
+    if (player.healT > 0) {
+        return 1.0;   // the gun is down while you work on yourself
+    }
     if (throwT <= 0) {
         return equipAnim * 0.9;
     }
@@ -518,6 +568,10 @@ Vec2 Game::barrelWorld() const {
 Vec2 Game::crosshairWorldHit() const {
     Vec2 e = eye();
     RayHit hit = raycast(e.x, e.y, player.angle, 3000, 0.5);
+    // Glass is not what you are aiming at: look on through a window (broken, or one the round will break).
+    for (int pass = 0; pass < 3 && hit.idx >= 0 && paneKey(hit.idx, hit.hx, hit.hy) >= 0; pass++) {
+        hit = raycastBeyond(hit, player.angle, 3000, nullptr, 0.5);
+    }
     if (hit.idx >= 0 || hit.door >= 0) {
         return {hit.hx, hit.hy};
     }
@@ -594,7 +648,7 @@ void Game::updateGame(double dt) {
     player.crouched = input.crouch;
     const bool scopedSniper = wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5;   // long scopes drift; hold Shift to steady
     // Aiming a sniper rifle: Shift holds your breath instead of sprinting.
-    player.sprinting = input.sprint && !player.crouched && !scopedSniper
+    player.sprinting = input.sprint && !player.crouched && !scopedSniper && player.healT <= 0
             && (input.forward || input.left || input.back || input.right);
     breathHeld = scopedSniper && input.sprint && breathLeft > 0;
     breathLeft = std::max(0.0, std::min(3.0, breathLeft + (breathHeld ? -dt : dt * 0.6)));
@@ -646,6 +700,9 @@ void Game::updateGame(double dt) {
     }
 
     double targetSpeed = player.crouched ? 105 : player.sprinting ? 390 : player.speed;
+    if (player.healT > 0) {
+        targetSpeed *= bal::MEDKIT_MOVE;
+    }
     // Aiming slows movement a touch.
     targetSpeed *= (1.0 - ads01 * 0.35) * wdef().moveSpeed;
 
@@ -698,6 +755,7 @@ void Game::updateGame(double dt) {
     updateStairs(dt);
     updateReload(dt);
     updateMelee(dt);
+    updateHeal(dt);
     updateSuppressorFit(dt);
     updateFlashEffects(dt);
     updateEnvironment(dt);

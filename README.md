@@ -57,6 +57,7 @@ Screenshot and testing flags skip the menu:
 | R | Reload |
 | Z | Melee swing |
 | 3 | First / third-person camera |
+| K | Use a medkit |
 | J | Jump (clears waist-high cover; no jumping from a crouch) |
 | L | Laser sight on / off (off also drops its hip-fire bonus) |
 | 0 | Holster: put the gun away (hands empty) / take it out again. Pressing 1 or 2 also takes a gun out |
@@ -111,6 +112,10 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 The held gun now points down the line the bullets fly (at the crosshair). Looking through a scope opens a round-cornered window in the middle of the screen with the magnified picture; the rest of the screen stays the normal view, so you keep your surroundings. **Rails.** With a rail kit fitted, the handguard is railed all round (top, both sides, underneath and the diagonals) and four **+** spots appear on the gun in the Gunsmith: the top rail, the top of the handguard, the side of the handguard and the under rail. Click one to open a menu of what can go there (optics on the top rail; lasers on the handguard, on either side; grips or a laser underneath), buy and fit from the menu, or take that part off. A fitted optic and laser also get a draggable dot (the gun turns side-on and holds still): drag the optic along the top rail and the laser along the handguard, and pick which side of the gun the laser sits on (right, left, top or bottom). The optic keeps its eye relief wherever you put it, and your positions are saved with the gun. Taking the rails off puts everything back where the gun had it.
 
 The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate (T) and free. Your parts are saved in the profile file.
+
+### Medkits
+
+You bring **medkits** (0 to 3, pick them under the stat bars in the Loadout tab; two by default). Press **K** to use one: it takes three seconds, restores 60 health (never past 100), slows your walk to about half, and you cannot fire, reload or sprint while you do it. Getting hit or swinging a blade breaks off the treatment, and the medkit is kept. The count shows on the status card. Numbers in `bal::MEDKIT_*` in [src/core/Balance.h](src/core/Balance.h).
 
 ### Hands empty, and the third-person camera
 
@@ -343,4 +348,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 8.2.0
+version 8.3.0

@@ -250,6 +250,10 @@ struct GameTest {
     int slotLaserSide(int slot) { return game.slotFit[slot].laserSide; }
     void melee() { game.meleeKey(); }
     void jumpKey() { game.jump(); }
+    void medkit() { game.useMedkit(); }
+    int medkits() { return game.player.medkits; }
+    double healT() { return game.player.healT; }
+    void setHealth(double h) { game.player.health = h; }
     void laserKey() { game.toggleLaser(); }
     double jumpH() { return game.player.jumpH; }
     size_t paneAgeCount() { return game.paneAge.size(); }
@@ -1249,6 +1253,26 @@ TEST(a_bullet_breaks_a_window_pane_and_keeps_going) {
     t.shoot();
     t.run(0.6);
     CHECK(1000 - t.enemy(0).health > firstHit - 0.01);
+}
+
+TEST(you_can_kill_someone_through_a_window_you_are_standing_right_at) {
+    // Close to the glass the crosshair is on the wall (125 units away); rounds must not converge on that
+    // point and fly off at an angle - they have to go through the window and hit what is behind it.
+    for (double standoff : {60.0, 110.0, 180.0}) {
+        GameTest t;
+        t.setMap({{1700, 800, 30, 800}});
+        t.makeWindowWall();
+        t.placePlayer(1700 - standoff, 1010, 0);
+        t.addEnemy(2300, 1010, cfg::kPi, bal::Personality::Cautious);
+        t.enemy(0).health = 1000;
+        t.enemy(0).stun = 1000;
+        for (int i = 0; i < 4; i++) {
+            t.shoot();
+            t.run(0.5);
+        }
+        CHECK_MSG(t.enemy(0).health < 1000 - 40, "standing %.0f units from the window: enemy took only %.1f", standoff,
+                  1000 - t.enemy(0).health);
+    }
 }
 
 TEST(windows_only_break_at_window_height_and_not_on_the_frame) {
@@ -2678,6 +2702,65 @@ TEST(crouched_shots_hit_at_every_range_like_standing_ones) {
         CHECK_MSG(damage(dist, true) > 0, "crouched, %.0f units away: no hit", dist);
         CHECK_MSG(damage(dist, false) > 0, "standing, %.0f units away: no hit", dist);
     }
+}
+
+TEST(a_medkit_heals_you_over_a_few_seconds_and_can_be_interrupted) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    CHECK(t.medkits() == 2);                            // two come with you by default
+    t.medkit();
+    CHECK(t.healT() == 0);                              // full health: nothing to do
+    t.setHealth(30);
+    t.medkit();
+    CHECK(t.healT() > 2.9);
+    t.run(1.5);
+    CHECK(t.player().health == 30 && t.healT() > 1);    // not instant
+    t.run(2.0);
+    CHECK(t.player().health == 90 && t.medkits() == 1 && t.healT() == 0);
+    // It cannot take you past full, and uses one medkit.
+    t.setHealth(70);
+    t.medkit();
+    t.run(3.2);
+    CHECK(t.player().health == 100 && t.medkits() == 0);
+    t.setHealth(40);
+    t.medkit();
+    CHECK(t.healT() == 0);                              // none left
+    // Getting hit breaks it off and keeps the medkit.
+    GameTest u;
+    u.setMap({});
+    u.placePlayer(1000, 1000, 0);
+    u.setHealth(40);
+    u.medkit();
+    u.run(1.0);
+    u.hit(10);
+    u.run(0.3);
+    CHECK(u.healT() == 0 && u.medkits() == 2 && u.player().health < 40);
+    // While treating: no firing, slow walking.
+    GameTest v;
+    v.setMap({});
+    v.placePlayer(1000, 1000, 0);
+    v.setHealth(50);
+    v.medkit();
+    const int mag = v.player().mag[0];
+    v.shoot();
+    CHECK(v.player().mag[0] == mag);
+    InputState go;
+    go.forward = true;
+    v.run(1.0, go);
+    const double healing = v.player().x - 1000;
+    GameTest w;
+    w.setMap({});
+    w.placePlayer(1000, 1000, 0);
+    w.run(1.0, go);
+    CHECK(healing < (w.player().x - 1000) * 0.7);
+    // The number brought comes from the loadout.
+    GameTest k;
+    k.setMap({});
+    loadout::Loadout kit;
+    kit.medkits = 3;
+    k.applyKit(kit);
+    CHECK(k.medkits() == 3);
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

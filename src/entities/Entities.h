@@ -46,6 +46,9 @@ struct Player {
     double jumpH = 0;             // how high off the floor (0 = standing)
     double jumpV = 0;
     bool laserOn = true;          // a fitted laser sight is switched on
+    int medkits = 2;
+    double healT = 0;             // seconds left using a medkit (0: not healing)
+    double healLastHp = 100;      // health last frame: taking a hit interrupts the treatment
     bool holstered = false;       // hands empty: no gun in hand
     int melee = loadout::KNIFE;   // the blade or bar on your belt
     double meleeT = 0;            // seconds left in the swing

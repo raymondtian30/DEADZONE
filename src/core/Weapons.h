@@ -208,6 +208,7 @@ struct Loadout {
     int secondary = M9;
     int util[2] = {UTIL_FRAG, UTIL_FLASH};  // two utility types (they may not match)
     int melee = KNIFE;
+    int medkits = 2;                        // brought with you: K uses one
 };
 
 } // namespace loadout

@@ -235,6 +235,27 @@ void Game::drawHUD(Canvas& g) {
 
     drawStatusCard(g);
     drawObjective(g);
+    if (player.healT > 0) {
+        // The medkit in hand and a progress bar.
+        const double k = 1.0 - player.healT / bal::MEDKIT_TIME;
+        const double bx = WIDTH - 330 + 40 * (1 - std::min(1.0, k * 6));
+        g.setColor(RGBA(0, 0, 0, 70));
+        g.fillOval(bx - 10, HEIGHT - 70, 140, 16);
+        g.setColor(RGBA(236, 238, 240));
+        g.fillRoundRect(bx, HEIGHT - 190, 120, 90, 12, 12);
+        g.setColor(RGBA(196, 200, 206));
+        g.fillRect(bx, HEIGHT - 150, 120, 4);
+        g.setColor(RGBA(210, 40, 36));
+        g.fillRect(bx + 48, HEIGHT - 176, 24, 62);
+        g.fillRect(bx + 29, HEIGHT - 157, 62, 24);
+        const int cxp = WIDTH / 2;
+        g.setColor(RGBA(255, 255, 255, 60));
+        g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180, 10, 5, 5);
+        g.setColor(RGBA(120, 230, 140));
+        g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180 * k, 10, 5, 5);
+        g.setFont(13, true);
+        g.drawString("HEALING", cxp - g.stringWidth("HEALING") / 2, HEIGHT / 2 + 64);
+    }
     drawNoiseMeter(g);
     drawMinimap(g);
 
@@ -293,7 +314,7 @@ void Game::drawHUD(Canvas& g) {
     // Controls hint (single dim line).
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 110));
-    g.drawString("1/2 Weapon  0 Holster  J Jump  L Laser  3 Camera  V Fire  T Suppressor  G Throw  H Utility  X Open/Pick  F Kick  Z Melee  R Reload  "
+    g.drawString("1/2 Weapon  0 Holster  J Jump  L Laser  K Medkit  3 Camera  V Fire  T Suppressor  G Throw  H Utility  X Open/Pick  F Kick  Z Melee  R Reload  "
                  "Q/E Lean  M Map  Esc Menu", 14, HEIGHT - 14);
 
     // Kill feed under the minimap.
@@ -370,6 +391,11 @@ void Game::drawStatusCard(Canvas& g) {
     g.setColor(pal::White);
     g.drawString("HP " + std::to_string(static_cast<int>(player.health)), cardX + 14, hpBarY - 5);
     static const char* const kShort[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY"};
+    if (player.medkits > 0 || player.healT > 0) {
+        smallFont(g);
+        g.setColor(RGBA(120, 230, 140));
+        g.drawString("+" + std::to_string(player.medkits) + " MEDKIT", cardX + 92, hpBarY - 5);
+    }
     const std::string util = std::string(kShort[player.utilSel]) + " x" + std::to_string(player.util[player.utilSel]);
     g.setColor(player.util[player.utilSel] > 0 ? RGBA(255, 255, 255, 210) : RGBA(255, 255, 255, 80));
     g.drawString(util, cardX + cardW - 14 - g.stringWidth(util), hpBarY - 5);

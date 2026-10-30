@@ -562,7 +562,7 @@ int Game::paneKey(int wallIdx, double hx, double hy) const {
 
 // The first wall past the one a ray went through (a broken window), as a hit
 // measured from the original origin.
-RayHit Game::raycastBeyond(const RayHit& through, double angle, double maxDist, LowHits* low) const {
+RayHit Game::raycastBeyond(const RayHit& through, double angle, double maxDist, LowHits* low, double minHeight) const {
     const double ca = std::cos(angle);
     const double sa = std::sin(angle);
     const double ox = through.hx - ca * through.dist;
@@ -571,7 +571,7 @@ RayHit Game::raycastBeyond(const RayHit& through, double angle, double maxDist, 
     if (exitT >= maxDist) {
         return RayHit{maxDist, -1, -1, ox + ca * maxDist, oy + sa * maxDist};
     }
-    RayHit far = raycast(ox + ca * exitT, oy + sa * exitT, angle, maxDist - exitT, 0.999, low);
+    RayHit far = raycast(ox + ca * exitT, oy + sa * exitT, angle, maxDist - exitT, minHeight, low);
     far.dist += exitT;
     if (low != nullptr) {
         for (int q = 0; q < low->n; q++) {

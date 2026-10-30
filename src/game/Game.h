@@ -189,6 +189,8 @@ public:
     void pressSpaceTrigger();  // SPACE went down
     void startReload();
     void toggleHolster();
+    void useMedkit();          // K
+    void updateHeal(double dt);
     void jump();               // J
     void toggleLaser();        // L: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
@@ -360,7 +362,7 @@ private:
     // 0..1 how much of a breaking pane is still in its frame at `age` seconds: pieces drop out one after another.
     static bool paneHasPiece(int pane, double u, double v, double age);
     // First wall beyond the one `through` hit, for looking out of a broken window.
-    RayHit raycastBeyond(const RayHit& through, double angle, double maxDist, LowHits* low) const;
+    RayHit raycastBeyond(const RayHit& through, double angle, double maxDist, LowHits* low, double minHeight = 0.999) const;
     // Sweeps the round from its last position to its current one, punching through
     // walls it has the power for (damage and power drop) and stopping in the rest.
     void sweepBullet(Bullet& bullet, BulletPath& path) const;

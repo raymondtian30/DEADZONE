@@ -309,6 +309,7 @@ constexpr double kRowH = 40, kRowStep = 44;
 constexpr double kPrimY = 178;
 constexpr double kSecY = 480;
 constexpr double kUtilY = 178, kUtilH = 112, kUtilStep = 118;
+constexpr double kMedkitY = 552, kMedkitH = 24;   // a row of chips under the stat bars
 constexpr double kMeleeY = 556, kMeleeH = 34, kMeleeStep = 38, kMeleeW = 161;   // two by two under the utilities
 
 double primaryRowY(int idx) { return kPrimY + idx * kRowStep; }
@@ -389,6 +390,12 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my) {
     const std::vector<int> sec = group(false);
     hoverWeapon_ = -1;
     hoverUtil_ = -1;
+    hoverMedkit_ = -1;
+    for (int i = 0; i <= 3; i++) {
+        if (inside(mx, my, kColC + 130 + i * 56, kMedkitY, 50, kMedkitH)) {
+            hoverMedkit_ = i;
+        }
+    }
     hoverMelee_ = -1;
     for (int i = 0; i < MELEE_COUNT; i++) {
         if (inside(mx, my, kColR + (i % 2) * (kMeleeW + 8), kMeleeY + (i / 2) * kMeleeStep, kMeleeW, kMeleeH)) {
@@ -436,6 +443,8 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my) {
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         if (hoverWeapon_ >= 0) {
             (def(hoverWeapon_).primary ? kit_.primary : kit_.secondary) = hoverWeapon_;
+        } else if (hoverMedkit_ >= 0) {
+            kit_.medkits = hoverMedkit_;
         } else if (hoverMelee_ >= 0) {
             kit_.melee = hoverMelee_;
         } else if (hoverUtil_ >= 0) {
@@ -1305,6 +1314,19 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time) const {
     statBar(g, bx, 480, bw, "ACCURACY", wd.sAccuracy, RGBA(120, 220, 120));
     statBar(g, bx, 506, bw, "CONTROL", wd.sControl, RGBA(90, 190, 255));
     statBar(g, bx, 532, bw, "STEALTH", wd.sQuiet, RGBA(190, 140, 255));
+    // Medkits to bring (K in a mission).
+    g.setFont(12, true);
+    g.setColor(kGold);
+    g.drawString("MEDKITS (K)", kColC + 28, kMedkitY + 17);
+    for (int i = 0; i <= 3; i++) {
+        const double x = kColC + 130 + i * 56;
+        const bool sel = kit_.medkits == i;
+        g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hoverMedkit_ == i ? 60 : 28));
+        g.fillRoundRect(x, kMedkitY, 50, kMedkitH, 12, 12);
+        g.setFont(12, true);
+        g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
+        centered(g, std::to_string(i), x + 25, kMedkitY + 17);
+    }
     char line[160];
     std::snprintf(line, sizeof line, "%d / %d MAG    %d RPM    %s", wd.magSize, wd.reserve,
                   static_cast<int>(60.0 / wd.fireDelay), wd.suppressedDb > 0 ? "SUPPRESSOR OK" : "NO SUPPRESSOR");
