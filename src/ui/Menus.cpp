@@ -541,6 +541,12 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     }
     // ---- rails: drag the optic or the laser along them, and pick the laser's side ----
     attach::Fit& fitNow = profile.fit[smithWeapon_];
+    hoverStrip_ = inside(mx, my, kSmithStageX + kSmithStageW - 150, 190, 130, 28);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverStrip_) {
+        fitNow = attach::Fit{};   // every part off, mounts back to where the gun puts them
+        dragMount_ = 0;
+        return MenuAction::ProfileChanged;
+    }
     hoverSide_ = -1;
     if (fitNow.hasRails() && hasLaserHandle_) {
         for (int i = 0; i < 4; i++) {
@@ -652,6 +658,18 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     g.drawString(base.blurb, kSmithStageX + 24, 226);
     g.setColor(RGBA(0, 0, 0, 90));
     g.fillOval(kSmithStageX + 70, 410, 280, 26);
+    {
+        // Take everything off the gun in one go.
+        bool any = false;
+        for (int s = 0; s < attach::SLOT_COUNT; s++) {
+            any = any || fit[s] != attach::NONE;
+        }
+        g.setColor(any ? RGBA(255, 255, 255, hoverStrip_ ? 70 : 34) : RGBA(255, 255, 255, 14));
+        g.fillRoundRect(kSmithStageX + kSmithStageW - 150, 190, 130, 28, 10, 10);
+        g.setFont(11, true);
+        g.setColor(any ? pal::White : RGBA(255, 255, 255, 90));
+        centered(g, "STRIP ALL PARTS", kSmithStageX + kSmithStageW - 85, 209);
+    }
     const bool rails = fit.hasRails();
     const Game::PreviewHandles hd = game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0, 345, 370, smithWeapon_, fit,
                                                          time, rails);

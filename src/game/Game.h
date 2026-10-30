@@ -128,6 +128,7 @@ SoldierLook lookFromProfile(const Profile& p);
 void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind = 0);
 
 struct SoldierPose {
+    bool armed = true;     // false: arms hang loose, no rifle
     double x = 0;
     double feetY = 0;
     double height = 100;   // pixels, feet to helmet top
@@ -172,13 +173,21 @@ public:
     // ---- per-frame driver ----
     void setInput(const InputState& in);
     void addMouseLook(double dx, double dy);
+    // Third person: dragging swings the camera round the soldier. It stays where you leave it with empty hands,
+    // and eases back behind you slowly when a gun is in hand.
+    void addOrbit(double dx, double dy);
+    void setOrbit(double yaw) { orbitYaw = yaw; }
+    bool orbitAllowed() const { return thirdPerson; }
+    bool unarmed() const { return player.holstered; }
     void updateGame(double dt);
     void render(Canvas& g);
+    void renderWorld(Canvas& g);
 
     // ---- discrete actions (key / button presses) ----
     void pressTrigger();       // left mouse button went down
     void pressSpaceTrigger();  // SPACE went down
     void startReload();
+    void toggleHolster();      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
     void toggleBigMap();
     void regenerateMap();
@@ -596,6 +605,8 @@ private:
     bool thirdPerson = false;
     std::vector<uint32_t> scopeAmbient;   // the all-round picture, to put back round the lens
     double lensClipR = 0;                 // > 0 while drawing the lens: sprites outside the circle are left out
+    double orbitYaw = 0, orbitPitch = 0;   // third-person camera swing
+    bool orbitHeld = false;                // being dragged this frame
     bool ambientView = false;   // drawing the all-round pass behind a scope lens: no zoom
 
     // ---- door interaction ----

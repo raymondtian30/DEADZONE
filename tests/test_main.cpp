@@ -226,6 +226,12 @@ struct GameTest {
     int levelKind() { return game.levelKind; }
     int slotLaserSide(int slot) { return game.slotFit[slot].laserSide; }
     void melee() { game.meleeKey(); }
+    void holster() { game.toggleHolster(); }
+    void camera() { game.toggleCamera(); }
+    void orbit(double dx, double dy) { game.addOrbit(dx, dy); }
+    double orbitYaw() { return game.orbitYaw; }
+    bool holstered() { return game.player.holstered; }
+    double adsNow() { return game.ads01; }
     void setMelee(int kind) { loadout::Loadout k; k.melee = kind; applyKit(k); }
     double swingT() { return game.player.meleeT; }
     // How far (radians) the held gun's barrel points from the line muzzle -> crosshair at the convergence distance.
@@ -2368,6 +2374,53 @@ TEST(every_building_in_town_has_a_second_storey) {
     std::printf("    %d towns: %d of %d buildings have an upper floor\n", towns, withUpper, buildings);
     CHECK(buildings > 20);
     CHECK(withUpper >= buildings * 9 / 10);
+}
+
+TEST(a_holstered_gun_cannot_be_used_and_taking_it_out_is_one_key) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    const int mag = t.player().mag[0];
+    t.holster();
+    CHECK(t.holstered());
+    t.shoot();
+    CHECK(t.player().mag[0] == mag);                       // hands empty: nothing fires
+    InputState aim;
+    aim.aimHeld = true;
+    t.run(0.5, aim);
+    CHECK(t.adsNow() < 0.01);                              // and you cannot aim down sights that are not there
+    t.holster();
+    CHECK(!t.holstered());
+    t.shoot();
+    CHECK(t.player().mag[0] == mag - 1);
+    t.holster();
+    t.select(1);                                           // picking a weapon takes it out
+    CHECK(!t.holstered());
+}
+
+TEST(the_third_person_camera_swings_freely_with_empty_hands_and_drifts_back_with_a_gun) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.camera();
+    t.orbit(200, 0);
+    const double swung = t.orbitYaw();
+    CHECK(swung > 0.5);
+    // Armed: it eases back behind you, slowly (still partway after a second, mostly gone after several).
+    t.run(1.0);
+    CHECK(t.orbitYaw() < swung && t.orbitYaw() > swung * 0.2);
+    t.run(5.0);
+    CHECK(t.orbitYaw() < swung * 0.05);
+    // Empty hands: it stays exactly where you left it.
+    t.holster();
+    t.orbit(200, 0);
+    const double held = t.orbitYaw();
+    t.run(4.0);
+    CHECK(t.orbitYaw() == held);
+    // Back to first person: no orbit left over.
+    t.camera();
+    t.run(0.1);
+    CHECK(t.orbitYaw() == 0);
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

@@ -79,6 +79,7 @@ private:
     double dragStartX_ = 0;
     int dragStartSlide_ = 0;
     int hoverSide_ = -1;
+    bool hoverStrip_ = false;
     std::string notice_;
     double noticeT_ = 0;
 };

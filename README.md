@@ -57,6 +57,8 @@ Screenshot and testing flags skip the menu:
 | R | Reload |
 | Z | Melee swing |
 | 3 | First / third-person camera |
+| 0 | Holster: put the gun away (hands empty) / take it out again. Pressing 1 or 2 also takes a gun out |
+| Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier |
 | M | Big map (replaces the corner map while open) |
 | N | New map (also respawns) |
 | Esc | Pause menu |
@@ -105,6 +107,10 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 The held gun now points down the line the bullets fly (at the crosshair). Looking through a scope opens a round-cornered window in the middle of the screen with the magnified picture; the rest of the screen stays the normal view, so you keep your surroundings. **Rails.** With a rail kit fitted, a fitted optic and laser get a draggable dot in the Gunsmith (the gun turns side-on and holds still): drag the optic along the top rail and the laser along the handguard, and pick which side of the gun the laser sits on (right, left, top or bottom). The optic keeps its eye relief wherever you put it, and your positions are saved with the gun. Taking the rails off puts everything back where the gun had it.
 
 The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate (T) and free. Your parts are saved in the profile file.
+
+### Hands empty, and the third-person camera
+
+Press **0** to put the gun away: you cannot fire, reload or aim, and the soldier walks with arms hanging. In third person (key 3), drag with the middle mouse button (or the right button when your hands are empty) to swing the camera right round the soldier. With empty hands it stays where you leave it; with a gun in hand it eases slowly back behind you. In the Gunsmith, **Strip all parts** takes every attachment off the selected gun in one click.
 
 ### Melee
 
@@ -313,4 +319,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 7.6.1
+version 7.7.0

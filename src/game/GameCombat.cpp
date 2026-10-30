@@ -165,7 +165,7 @@ void Game::kickDoor() {
 // trigger edge, SEMI fires 1 per edge only. Shotguns fire a spread of
 // pellets per pull.
 void Game::shootOne() {
-    if (player.meleeT > 0) {
+    if (player.meleeT > 0 || player.holstered) {
         return;   // mid-swing
     }
     if (player.health <= 0) {
@@ -394,6 +394,9 @@ void Game::strikeMelee() {
 }
 
 void Game::startReload() {
+    if (player.holstered) {
+        return;
+    }
     unequipUtility();
     const loadout::WeaponDef& wd = wdef();
     if (player.reloading || player.suppressorT > 0) {
@@ -653,6 +656,17 @@ void Game::updateGame(double dt) {
     }
     updateEffects(dt);
     updateViewmodel(dt);
+    // The orbit camera: held where you leave it with empty hands, drifting back behind you when armed.
+    if (!thirdPerson) {
+        orbitYaw = orbitPitch = 0;
+    } else if (!orbitHeld && !player.holstered) {
+        const double k = std::min(1.0, dt * 0.9);
+        orbitYaw -= orbitYaw * k;
+        orbitPitch -= orbitPitch * k;
+        if (std::fabs(orbitYaw) < 0.002) orbitYaw = 0;
+        if (std::fabs(orbitPitch) < 0.002) orbitPitch = 0;
+    }
+    orbitHeld = false;
 
     // ---- trigger ----
     if (input.fireHeld || input.spaceHeld) {
@@ -676,7 +690,7 @@ void Game::updateGame(double dt) {
     }
 
     // ---- ADS ----
-    double adsTarget = input.aimHeld && player.health > 0 && player.suppressorT <= 0 ? 1 : 0;
+    double adsTarget = input.aimHeld && player.health > 0 && player.suppressorT <= 0 && !player.holstered ? 1 : 0;
     ads01 += (adsTarget - ads01) * std::min(1.0, dt * 10 * wdef().adsSpeed);
     if (std::fabs(adsTarget - ads01) < 0.002) {
         ads01 = adsTarget;

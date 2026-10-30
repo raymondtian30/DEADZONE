@@ -20,6 +20,18 @@ bool plainConcreteSeams(WallMat m) {
 // ============================================================
 
 void Game::render(Canvas& g) {
+    // Orbiting the camera in third person: draw as if the player had turned, then put the real aim back.
+    const double realAngle = player.angle, realPitch = player.pitch;
+    if (thirdPerson) {
+        player.angle += orbitYaw;
+        player.pitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, player.pitch + orbitPitch));
+    }
+    renderWorld(g);
+    player.angle = realAngle;
+    player.pitch = realPitch;
+}
+
+void Game::renderWorld(Canvas& g) {
     const double lens = lensRadius();
     if (lens > 4) {
         // Round the scope: the whole view at the normal field of view, so you do not lose the room...
@@ -573,8 +585,16 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     pose.height = wallH * (0.52 - player.crouchAmount * 0.14);
     pose.feetY = cameraHorizon() + wallH / 2.0;
     pose.x = screenX + player.lean * pose.height * 0.12;
-    pose.dir = 1;
-    pose.front = -0.9;
+    // The camera may have been swung round: show the soldier from the angle it is now seen at.
+    {
+        const Vec2 cam = eye();
+        const double face = player.angle - orbitYaw;
+        const double rel = normAng(face - std::atan2(cam.y - player.y, cam.x - player.x));
+        pose.front = std::cos(rel) * 0.9;
+        const double rx = std::cos(player.angle + kPi / 2), ry = std::sin(player.angle + kPi / 2);
+        pose.dir = std::cos(face) * rx + std::sin(face) * ry >= 0 ? 1 : -1;
+    }
+    pose.armed = !player.holstered;
     pose.walk = bob * 0.9;
     pose.speed01 = std::min(1.0, std::hypot(velX, velY) / 230.0);
     pose.raise = std::max(ads01, timeNow - firedT < 0.6 ? 1.0 : 0.35);

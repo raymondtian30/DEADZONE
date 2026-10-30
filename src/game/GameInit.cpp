@@ -138,6 +138,9 @@ void Game::addMouseLook(double dx, double dy) {
 }
 
 void Game::pressTrigger() {
+    if (player.holstered) {
+        return;
+    }
     if (utilEquipped) {
         throwUtility();   // click throws what is in your hand
         return;
@@ -166,7 +169,27 @@ void Game::toggleCamera() {
     shootMsg(thirdPerson ? "THIRD-PERSON CAMERA" : "FIRST-PERSON CAMERA");
 }
 
+void Game::toggleHolster() {
+    if (player.health <= 0) {
+        return;
+    }
+    unequipUtility();
+    player.holstered = !player.holstered;
+    player.reloading = false;
+    player.reloadT = 0;
+    player.burstLeft = 0;
+    player.suppressorT = 0;
+    shootMsg(player.holstered ? "GUN AWAY" : "GUN READY");
+}
+
+void Game::addOrbit(double dx, double dy) {
+    orbitHeld = true;
+    orbitYaw += dx * MOUSE_SENS * settings_.mouseSens;
+    orbitPitch = std::max(-0.5, std::min(0.5, orbitPitch - dy * MOUSE_Y_SENS * settings_.mouseSens));
+}
+
 void Game::selectWeapon(int weapon) {
+    player.holstered = false;
     unequipUtility();
     player.weapon = weapon;
     player.reloading = false;
@@ -228,7 +251,7 @@ void Game::setLoadout(const loadout::Loadout& l) {
 // T key: screw the suppressor onto the rifle (or off). Takes a moment
 // during which the gun cannot fire; only some primaries can take one.
 void Game::toggleSuppressor() {
-    if (player.health <= 0 || player.suppressorT > 0) {
+    if (player.health <= 0 || player.suppressorT > 0 || player.holstered) {
         return;
     }
     if (player.weapon != 0) {

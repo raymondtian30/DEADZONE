@@ -43,6 +43,7 @@ struct Player {
     bool suppressorFitting = false;
     bool reloading = false;
     double reloadT = 0;
+    bool holstered = false;       // hands empty: no gun in hand
     int melee = loadout::KNIFE;   // the blade or bar on your belt
     double meleeT = 0;            // seconds left in the swing
     bool meleeStruck = false;     // this swing has already hit (or missed)

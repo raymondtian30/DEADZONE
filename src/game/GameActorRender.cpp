@@ -416,7 +416,19 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         g.fillOval(rHand.x - 0.032 * H, rHand.y - 0.03 * H, 0.064 * H, 0.06 * H);
     };
 
-    if (!back) {
+    if (!p.armed) {
+        // Empty hands: arms hang at the sides, swinging a little with the stride.
+        const double swing = std::sin(p.walk) * p.speed01 * 0.05 * H;
+        for (int s = -1; s <= 1; s += 2) {
+            const Vec2 sh{X + s * shW * 0.86, shY + 0.035 * H};
+            const Vec2 el{X + s * shW * 1.12, shY + 0.2 * H + s * swing * 0.4};
+            const Vec2 hand{X + s * shW * 1.08, shY + 0.34 * H - s * swing};
+            line(sh, el, 0.066, s > 0 ? C(lk.uniform) : Cd(lk.uniform, 0.85));
+            line(el, hand, 0.058, s > 0 ? C(lk.uniform) : Cd(lk.uniform, 0.85));
+            g.setColor(C(lk.gear));
+            g.fillOval(hand.x - 0.032 * H, hand.y - 0.03 * H, 0.064 * H, 0.06 * H);
+        }
+    } else if (!back) {
         drawArmsAndGun();
     } else {
         drawBackArms();
