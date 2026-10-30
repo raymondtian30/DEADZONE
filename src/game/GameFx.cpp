@@ -341,23 +341,26 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
     const WallMat mat = wallMat[wallIdx];
     const IRect& wr = walls[wallIdx];
     // Windows on exterior walls: dark glass reflecting a bit of sky, in a
-    // light frame with a sill. Repeats every 260 units along the wall.
-    if ((wallTint[wallIdx] & kTintWindows) && wallHeight[wallIdx] > 0.99f && v01 > 0.2 && v01 < 0.6) {
-        double u = std::fmod(std::fabs(along) + 60, 260.0);
-        if (u < 120) {
-            bool frame = u < 7 || u > 113 || v01 < 0.235 || (v01 > 0.505 && v01 < 0.53) || std::fabs(u - 60) < 3;
-            if (v01 > 0.53) {
+    // light frame with a sill. Two panes per window, every 260 units along
+    // the wall (world/Windows.h, which the bullet code shares).
+    if ((wallTint[wallIdx] & kTintWindows) && wallHeight[wallIdx] > 0.99f && v01 > windows::kTop - 0.04
+        && v01 < windows::kSill + 0.06) {
+        double u = std::fmod(std::fabs(along) + windows::kOffset, windows::kPitch);
+        if (u < windows::kWidth) {
+            bool frame = u < windows::kFrame || u > windows::kWidth - windows::kFrame || v01 < windows::kTop
+                    || (v01 > windows::kBottom && v01 < windows::kSill) || std::fabs(u - windows::kWidth / 2) < 3;
+            if (v01 >= windows::kSill) {
                 return 0x8a8780;  // sill
             }
             if (frame) {
                 return 0xb4b0a6;
             }
+            const double t = (v01 - windows::kTop) / (windows::kBottom - windows::kTop);
             // At dusk and night a share of the windows are lit from inside.
-            if (envLook.lampsOn && (materialNoise(static_cast<int>(std::floor((std::fabs(along) + 60) / 260.0)), wallIdx) >> 29) < 3) {
-                int glow = static_cast<int>(40 * (0.5 - std::fabs((v01 - 0.235) / 0.27 - 0.5)));
+            if (envLook.lampsOn && (materialNoise(static_cast<int>(std::floor((std::fabs(along) + windows::kOffset) / windows::kPitch)), wallIdx) >> 29) < 3) {
+                int glow = static_cast<int>(40 * (0.5 - std::fabs(t - 0.5)));
                 return 0x1000000 | ((232 + glow) << 16) | ((178 + glow) << 8) | 98;
             }
-            double t = (v01 - 0.235) / 0.27;
             int r = static_cast<int>(70 - 44 * t);
             int g = static_cast<int>(86 - 50 * t);
             int b = static_cast<int>(104 - 50 * t);

@@ -914,6 +914,9 @@ void Game::updateProjectiles(double dt) {
 
         BulletPath path;
         sweepBullet(bullet, path);
+        for (const BulletPath::Glass& gl : path.glass) {
+            breakPane(gl.key, gl.x, gl.y);
+        }
         // Holes where it went in and out of walls.
         for (const Vec2& hole : path.holes) {
             Impact holeImpact(hole.x, hole.y, bullet.verticalSpread);
@@ -991,6 +994,9 @@ void Game::updateProjectiles(double dt) {
         }
         BulletPath path;
         sweepBullet(bullet, path);
+        for (const BulletPath::Glass& gl : path.glass) {
+            breakPane(gl.key, gl.x, gl.y);
+        }
         for (const Vec2& hole : path.holes) {
             impacts.emplace_back(hole.x, hole.y);
         }
@@ -1162,6 +1168,44 @@ void Game::createWallDebris(double x, double y, double height01) {
         p.vz = 0.4 + rand.nextDouble() * 0.9;
         p.height01 = height01;
         particles.push_back(p);
+    }
+}
+
+void Game::shatterEveryOtherPane() {
+    for (size_t i = 0; i < walls.size(); i++) {
+        if (!isWindowWall(static_cast<int>(i))) {
+            continue;
+        }
+        const IRect& r = walls[i];
+        const double len = r.width > r.height ? r.width : r.height;
+        const double base = r.width > r.height ? r.x : r.y;
+        for (int pane = 0; windows::paneCentre(pane) < base + len; pane += 2) {
+            if (windows::paneCentre(pane) >= base && pane / 2 < 31) {
+                brokenPanes.insert(static_cast<int>(i) * 64 + pane);
+            }
+        }
+    }
+}
+
+// A window pane shatters: shards, a tinkle, and a noise that draws attention.
+void Game::breakPane(int key, double x, double y) {
+    if (!brokenPanes.insert(key).second) {
+        return;
+    }
+    for (int i = 0; i < 16; i++) {
+        const double a = rand.nextDouble() * kPi * 2;
+        const double sp = 40 + rand.nextDouble() * 160;
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.5 + rand.nextDouble() * 0.5,
+                   RGBA(185 + rand.nextInt(50), 220 + rand.nextInt(30), 240, 215), 2 + rand.nextInt(3));
+        p.vz = -0.2 + rand.nextDouble() * 1.4;
+        p.height01 = windows::kLow + rand.nextDouble() * (windows::kHigh - windows::kLow);
+        particles.push_back(p);
+    }
+    emitSound(x, y, 72, sound::Category::Impact, -1, 0.8);
+    if (std::hypot(x - player.x, y - player.y) < 1800) {
+        audio.playTone(3100 + rand.nextDouble() * 500, 90, 0.16);
+        audio.playTone(5200 + rand.nextDouble() * 800, 60, 0.12, 25);
+        audio.playTone(2300, 140, 0.1, 60);
     }
 }
 

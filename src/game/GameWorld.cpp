@@ -362,7 +362,15 @@ bool Game::los(double x1, double y1, double x2, double y2, double minHeight) con
     bool blocked = false;
     traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
-            if (wallHeight[gridItems[j]] >= minHeight && segmentHitsBox(x1, y1, ca, sa, distance, walls[gridItems[j]])) {
+            const int wi = gridItems[j];
+            if (wallHeight[wi] >= minHeight && segmentHitsBox(x1, y1, ca, sa, distance, walls[wi])) {
+                // Sight goes through a window with no glass in it.
+                if (!brokenPanes.empty() && isWindowWall(wi)) {
+                    const double t = rayBoxEntry(x1, y1, ca, sa, walls[wi]);
+                    if (t >= 0 && paneBroken(paneKey(wi, x1 + ca * t, y1 + sa * t))) {
+                        continue;
+                    }
+                }
                 blocked = true;
                 return true;
             }
@@ -503,6 +511,50 @@ bool Game::hitsWall(const Bullet& bullet) const {
     return false;
 }
 
+// ---- windows ----
+
+bool Game::isWindowWall(int wallIdx) const {
+    return (wallTint[static_cast<size_t>(wallIdx)] & kTintWindows) && wallHeight[static_cast<size_t>(wallIdx)] > 0.99f;
+}
+
+// The wall's face is textured along whichever axis the struck face runs.
+double Game::windowAlong(int wallIdx, double hx, double hy) const {
+    const IRect& r = walls[static_cast<size_t>(wallIdx)];
+    const double toX = std::min(std::fabs(hx - r.x), std::fabs(hx - (r.x + r.width)));
+    const double toY = std::min(std::fabs(hy - r.y), std::fabs(hy - (r.y + r.height)));
+    return toX < toY ? hy : hx;
+}
+
+int Game::paneKey(int wallIdx, double hx, double hy) const {
+    if (!isWindowWall(wallIdx)) {
+        return -1;
+    }
+    const int pane = windows::paneAt(windowAlong(wallIdx, hx, hy));
+    return pane < 0 ? -1 : wallIdx * 64 + pane;
+}
+
+// The first wall past the one a ray went through (a broken window), as a hit
+// measured from the original origin.
+RayHit Game::raycastBeyond(const RayHit& through, double angle, double maxDist, LowHits* low) const {
+    const double ca = std::cos(angle);
+    const double sa = std::sin(angle);
+    const double ox = through.hx - ca * through.dist;
+    const double oy = through.hy - sa * through.dist;
+    const double exitT = rayBoxExit(ox, oy, ca, sa, walls[static_cast<size_t>(through.idx)]) + 0.5;
+    if (exitT >= maxDist) {
+        return RayHit{maxDist, -1, -1, ox + ca * maxDist, oy + sa * maxDist};
+    }
+    RayHit far = raycast(ox + ca * exitT, oy + sa * exitT, angle, maxDist - exitT, 0.999, low);
+    far.dist += exitT;
+    if (low != nullptr) {
+        for (int q = 0; q < low->n; q++) {
+            low->h[q].t0 += exitT;
+            low->h[q].t1 += exitT;
+        }
+    }
+    return far;
+}
+
 void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
     const double ca = std::cos(bullet.angle);
     const double sa = std::sin(bullet.angle);
@@ -519,6 +571,23 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
         const IRect& box = h.idx >= 0 ? walls[static_cast<size_t>(h.idx)] : doorBoxes[static_cast<size_t>(h.door)].r;
         const double exitT = rayBoxExit(x, y, ca, sa, box);
         const double thickness = std::max(0.0, exitT - h.dist);
+        // Glass: a round at window height goes straight through, shattering an intact pane
+        // (a little slower) and sailing through the gap of a broken one.
+        if (h.idx >= 0 && bullet.height01 >= windows::kLow && bullet.height01 <= windows::kHigh) {
+            const int key = paneKey(h.idx, h.hx, h.hy);
+            if (key >= 0) {
+                if (!paneBroken(key)) {
+                    bullet.damage *= 0.92;
+                    bullet.power = std::max(1.0, bullet.power - 6);
+                    path.glass.push_back({key, h.hx, h.hy});
+                }
+                const double advance = exitT + 0.5;
+                x += ca * advance;
+                y += sa * advance;
+                remaining -= advance;
+                continue;
+            }
+        }
         const double resist = h.idx >= 0 ? materials::resist(wallMat[static_cast<size_t>(h.idx)])
                                          : materials::kDoorResist;
         const double cost = thickness * resist;

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "ai/NavGrid.h"
@@ -23,6 +24,7 @@
 #include "world/Door.h"
 #include "world/Geometry.h"
 #include "world/MapLayout.h"
+#include "world/Windows.h"
 
 class Canvas;
 
@@ -84,6 +86,11 @@ struct BulletLeg {
 struct BulletPath {
     std::vector<BulletLeg> legs;
     std::vector<Vec2> holes;   // entry and exit point of every wall it punched through
+    struct Glass {
+        int key;               // window pane it shattered
+        double x, y;
+    };
+    std::vector<Glass> glass;
     bool stopped = false;      // ended inside a wall (the bullet's x, y is that point)
 };
 
@@ -206,6 +213,8 @@ public:
     const loadout::Loadout& currentLoadout() const { return kit; }
     void toggleSuppressor();
     void setYaw(double radians) { player.angle = radians; }
+    // Screenshots: every other pane of every window is gone.
+    void shatterEveryOtherPane();
     void frameNearestEnemy();
     void dropDemoGrenade();
     void moveToCenter();
@@ -272,6 +281,15 @@ private:
     bool bulletHitsEnemyY(int bulletScreenY, double distance) const;
     bool headshotY(int bulletScreenY, double distance) const;
     bool hitsWall(const Bullet& bullet) const;
+    // ---- windows ----
+    bool isWindowWall(int wallIdx) const;
+    // Coordinate along the wall's face that was struck at (hx, hy): what the pane lookup uses.
+    double windowAlong(int wallIdx, double hx, double hy) const;
+    int paneKey(int wallIdx, double hx, double hy) const;   // -1 when not on a pane
+    bool paneBroken(int key) const { return !brokenPanes.empty() && brokenPanes.count(key) > 0; }
+    void breakPane(int key, double x, double y);
+    // First wall beyond the one `through` hit, for looking out of a broken window.
+    RayHit raycastBeyond(const RayHit& through, double angle, double maxDist, LowHits* low) const;
     // Sweeps the round from its last position to its current one, punching through
     // walls it has the power for (damage and power drop) and stopping in the rest.
     void sweepBullet(Bullet& bullet, BulletPath& path) const;
@@ -387,7 +405,10 @@ private:
     void renderScene(Canvas& g);
     void renderWorldPixels(int horizon);
     void drawWallColumn(int ray, int horizon, double ex, double ey, double fov);
-    void drawLowCover(int ray, int horizon, double ex, double ey, double rayAngle, const LowHits& low, double limit);
+    void drawWallSlice(int ray, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, int clipY0,
+                       int clipY1, int level, const LowHits& low);
+    void drawLowCover(int ray, int horizon, double ex, double ey, double rayAngle, const LowHits& low, double limit,
+                      int clipY0 = 0, int clipY1 = cfg::HEIGHT);
     int capRgb(int wallIdx, int wx, int wy) const;
     void restoreNearer(Canvas& g, double x0, double y0, double x1, double y1, double depth);
     void drawParticles(Canvas& g) const;
@@ -428,6 +449,7 @@ private:
 
     Player player;
     std::vector<IRect> walls;
+    std::unordered_set<int> brokenPanes;   // wall index * 64 + pane (see world/Windows.h)
     std::vector<WallMat> wallMat;
     std::vector<uint8_t> wallTint;
     std::vector<float> wallHeight;

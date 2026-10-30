@@ -14,6 +14,7 @@
 //   --tab N                         open the menu on tab 0 map / 1 loadout / 2 character (with --menu)
 //   --time N --weather N            0 day / 1 dusk / 2 night; 0 clear / 1 rain / 2 storm / 3 fog
 //   --menu                          screenshot the start menu instead
+//   --shatter                       break every other window pane (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
 //   --third-person                  start in the shoulder camera
 //   --grenade                       drop a live grenade just ahead
@@ -132,6 +133,7 @@ int main(int argc, char** argv) {
     bool menuShot = false;
     bool settingsShot = false;
     bool aimShot = false;
+    bool shatterShot = false;
     bool thirdShot = false;
     bool grenadeShot = false;
     bool centerShot = false;
@@ -185,6 +187,8 @@ int main(int argc, char** argv) {
             grenadeShot = true;
         } else if (std::strcmp(argv[i], "--menu") == 0) {
             menuShot = true;
+        } else if (std::strcmp(argv[i], "--shatter") == 0) {
+            shatterShot = true;
         } else if (std::strcmp(argv[i], "--aim") == 0) {
             aimShot = true;
         } else if (std::strcmp(argv[i], "--settings") == 0) {
@@ -260,6 +264,9 @@ int main(int argc, char** argv) {
             if (helmetShot >= 0) pr.helmet = helmetShot;
             if (nvgShot >= 0) pr.nvg = nvgShot;
             if (nvgOnShot) game.toggleNvg();
+        }
+        if (shatterShot) {
+            game.shatterEveryOtherPane();
         }
         if (centerShot) {
             game.moveToCenter();

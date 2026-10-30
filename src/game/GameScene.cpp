@@ -236,6 +236,23 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
         drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist);
         return;
     }
+    drawWallSlice(i, horizon, ex, ey, rayAngle, hit, 0, HEIGHT, 0, low);
+}
+
+// A wall hit drawn into column i, only within rows [clipY0, clipY1). Looking
+// through a broken window recurses: the glass-free band shows whatever the
+// ray finds beyond, clipped to that band.
+void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, int clipY0,
+                         int clipY1, int level, const LowHits& low) {
+    uint32_t* px = worldPx.data();
+    float* depth = pixDepth.data();
+    const int sx = i * WIDTH / NUM_RAYS;
+    const int stripWidth = std::max(1, (i + 1) * WIDTH / NUM_RAYS - sx);
+    const int xa = sx;
+    const int xb = std::min(WIDTH, sx + stripWidth);
+    const double correctedDistance = std::max(1.0, hit.dist * std::cos(rayAngle - player.angle));
+    const float depthF = static_cast<float>(correctedDistance);
+    const int wallHeight = static_cast<int>(projScale() / (correctedDistance + 1));
 
     int sy = horizon - wallHeight / 2;
 
@@ -303,8 +320,8 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
 
     int hlEnd = sy + hlH;
     int shStart = sy + wallHeight - shH;
-    int y0 = std::max(0, sy);
-    int y1 = std::min(HEIGHT, sy + wallHeight);
+    int y0 = std::max(clipY0, sy);
+    int y1 = std::min(clipY1, sy + wallHeight);
     int m1 = std::max(y0, std::min(y1, hlEnd));
     int m2 = std::max(m1, std::min(y1, shStart));
 
@@ -312,7 +329,16 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
     const bool plainConcrete = wallMat[hit.idx] == WallMat::Concrete && !(wallTint[hit.idx] & kTintWindows);
     int texU = textured ? floorMod(static_cast<int>(texturePosition * 1.35), wallTexture.width) : 0;
 
+    // A window with no glass in this pane: the band between the frames is open air.
+    const int pane = level < 3 && !brokenPanes.empty() ? paneKey(hit.idx, hit.hx, hit.hy) : -1;
+    const bool open = pane >= 0 && paneBroken(pane);
+    const int openY0 = sy + static_cast<int>(windows::kTop * wallHeight);
+    const int openY1 = sy + static_cast<int>(windows::kBottom * wallHeight);
+
     for (int y = y0; y < y1; y++) {
+        if (open && y >= openY0 && y < openY1) {
+            continue;
+        }
         uint32_t c;
         if (!textured && plainConcrete) {
             c = y < m1 ? hlC : y < m2 ? bodyC : shC;
@@ -329,13 +355,32 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
             depth[row + x] = depthF;
         }
     }
-    drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist);
+    drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist, clipY0, clipY1);
+
+    if (open) {
+        LowHits lowFar;
+        const RayHit far = raycastBeyond(hit, rayAngle, VIEW_DIST, &lowFar);
+        const int by0 = std::max(clipY0, openY0);
+        const int by1 = std::min(clipY1, openY1);
+        if (level == 0) {
+            // Sprites seen through the gap are clipped by the far wall, not this one.
+            zbuffer[i] = std::max(1.0, far.dist * std::cos(rayAngle - player.angle));
+        }
+        if (by1 > by0) {
+            if (far.idx >= 0) {
+                drawWallSlice(i, horizon, ex, ey, rayAngle, far, by0, by1, level + 1, lowFar);
+            } else {
+                drawLowCover(i, horizon, ex, ey, rayAngle, lowFar, far.dist, by0, by1);
+            }
+        }
+    }
 }
 
 // Waist-high and chest-high cover in front of the column's full-height
 // hit, painted far to near: the side face, then the top surface wherever
 // the eye is above it.
-void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngle, const LowHits& low, double limit) {
+void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngle, const LowHits& low, double limit,
+                        int clipY0, int clipY1) {
     if (low.n == 0) {
         return;
     }
@@ -389,7 +434,7 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         int texU = textured ? floorMod(static_cast<int>(tp * 1.35), wallTexture.width) : 0;
 
         // Top surface (seen from above).
-        for (int y = std::max(0, top1); y < std::min(HEIGHT, top0); y++) {
+        for (int y = std::max(clipY0, top1); y < std::min(clipY1, top0); y++) {
             double dy = y - horizon;
             double dist = std::fabs(dy) > 0.5 ? projScale() * (0.5 - h) / dy - 1 : d1;
             dist = std::max(d0, std::min(d1, dist));
@@ -406,7 +451,7 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         // Side face.
         const int faceH = std::max(1, floor0 - top0);
         const int shadeFrom = floor0 - std::max(1, faceH / 7);
-        for (int y = std::max(0, top0); y < std::min(HEIGHT, floor0); y++) {
+        for (int y = std::max(clipY0, top0); y < std::min(clipY1, floor0); y++) {
             double v01 = (y - top0) / static_cast<double>(faceH);
             int texV = textured ? std::min(wallTexture.height - 1,
                                            static_cast<int>((1.0 - h + h * v01) * wallTexture.height)) : 0;

@@ -89,6 +89,10 @@ Bullets go through cover. Each round carries a penetration power and each materi
 
 Rounds are now swept along their whole path each frame, so a low frame rate cannot make a bullet skip over a thin wall.
 
+## Destructible world
+
+- **Windows.** Every window on an exterior wall has two panes, and each pane can be shot out on its own (yours or the enemies' bullets). The round carries on, losing only a little damage. A broken pane is a real opening: you can see (and be seen) through it, and the scene behind it is drawn in the gap. Breaking glass is a loud noise that enemies investigate. The window layout lives in [src/world/Windows.h](src/world/Windows.h).
+
 | Utility | Effect |
 |---|---|
 | Frag grenade (x2) | Lethal blast; enemies who see it land run |
@@ -248,4 +252,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 6.5.0
+version 6.6.0

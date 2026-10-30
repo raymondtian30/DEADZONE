@@ -180,6 +180,14 @@ struct GameTest {
     double ambientNow() { return game.ambientNow(); }
     Vec2 barrelToScreen() { return game.barrelToScreen(); }
     Vec2 barrelWorld() { return game.barrelWorld(); }
+    void sweep(Bullet& b, BulletPath& p) { game.sweepBullet(b, p); }
+    int paneKey(int wall, double x, double y) { return game.paneKey(wall, x, y); }
+    bool paneBroken(int key) { return game.paneBroken(key); }
+    // The first wall added by setMap() becomes a brick wall with windows.
+    void makeWindowWall() {
+        game.wallMat[4] = WallMat::Brick;
+        game.wallTint[4] |= kTintWindows;
+    }
     // Every wall added by setMap() (all but the four border walls) gets this material.
     void setMaterial(WallMat m) {
         for (size_t i = 4; i < game.wallMat.size(); i++) {
@@ -1103,6 +1111,69 @@ TEST(a_fast_round_cannot_skip_over_a_thin_wall) {
     };
     CHECK(healthAfter(false) < 1000);              // control: the shot does connect
     CHECK(healthAfter(true) == 1000);              // concrete stopped it even though a step jumped across it
+}
+
+TEST(window_panes_match_the_geometry) {
+    for (int pane = 2; pane < 40; pane++) {
+        CHECK_MSG(windows::paneAt(windows::paneCentre(pane)) == pane, "pane %d", pane);
+    }
+    CHECK(windows::paneAt(windows::paneCentre(3) + windows::kWidth / 2.0 - 2) == -1);  // the frame
+    CHECK(windows::paneAt(-windows::kOffset + windows::kPitch - 1) == -1);              // bare wall between windows
+    CHECK(windows::kLow < 0.5 && windows::kHigh > 0.5);                                 // eye height is at glass height
+}
+
+TEST(a_bullet_breaks_a_window_pane_and_keeps_going) {
+    auto build = [](GameTest& t) {
+        t.setMap({{1700, 800, 30, 800}});
+        t.makeWindowWall();
+        t.placePlayer(1200, 1010, 0);
+        t.addEnemy(2200, 1010, cfg::kPi, bal::Personality::Cautious);
+        t.enemy(0).health = 1000;
+        t.enemy(0).stun = 1000;
+    };
+    GameTest t;
+    build(t);
+    const int key = t.paneKey(4, 1700, 1010);
+    CHECK(key >= 0);
+    CHECK(!t.paneBroken(key));
+    CHECK(!t.los(1200, 1010, 2200, 1010));               // intact glass is dark and opaque, like the wall around it
+    t.shoot();
+    t.run(0.6);
+    CHECK(t.paneBroken(key));                            // the pane is gone
+    CHECK(t.enemy(0).health < 1000);                     // and the round carried on to the enemy
+    const double firstHit = 1000 - t.enemy(0).health;
+    CHECK(firstHit > 20);                                // glass barely slows it (M4: 25 x 0.92)
+    // Now the gap is open: no glass to break, sight goes through, a second shot loses nothing more.
+    CHECK(t.los(1200, 1010, 2200, 1010));
+    t.enemy(0).health = 1000;
+    t.shoot();
+    t.run(0.6);
+    CHECK(1000 - t.enemy(0).health > firstHit - 0.01);
+}
+
+TEST(windows_only_break_at_window_height_and_not_on_the_frame) {
+    GameTest t;
+    t.setMap({{1700, 800, 30, 800}});
+    t.makeWindowWall();
+    t.placePlayer(1200, 1010, 0);
+    const int key = t.paneKey(4, 1700, 1010);
+    CHECK(key >= 0);
+    // Crouching and firing low at the wall under the sill: the brick takes it.
+    Bullet low(1600, 1010, 0);
+    low.height01 = 0.2;
+    low.px = 1600;
+    low.x = 1760;
+    BulletPath lowPath;
+    t.sweep(low, lowPath);
+    CHECK(lowPath.glass.empty());
+    // At window height it hits the glass.
+    Bullet mid(1600, 1010, 0);
+    mid.height01 = 0.55;
+    mid.x = 1760;
+    BulletPath midPath;
+    t.sweep(mid, midPath);
+    CHECK(midPath.glass.size() == 1 && midPath.glass[0].key == key);
+    CHECK(!midPath.stopped && midPath.holes.empty());   // glass leaves no bullet holes, it just breaks
 }
 
 TEST(g_equips_click_throws_and_hold_shows_the_arc) {
