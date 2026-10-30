@@ -173,3 +173,115 @@ void Game::breakLightsNear(double x, double y, double radius) {
         }
     }
 }
+
+// ============================================================
+// SHADING: sun shadows, corner darkening and room light pools
+// ============================================================
+//
+// Baked once per map into a grid of 16-unit squares and read bilinearly by the floor shader:
+//  - Sun (or moon) shadows: out of doors a wall or prop throws a shadow away from the light, as long as
+//    its height and the sun's elevation say (low evening sun: long shadows). Edges are softened by
+//    averaging three slightly different sun directions. Overcast weather weakens them.
+//  - Corner darkening: floor next to a wall or crate is a little darker, as it is in life.
+//  - Light pools: indoors the floor is brightest under each ceiling light and falls off between them.
+
+namespace {
+
+constexpr int kShadeCell = 16;
+constexpr double kWallWorldHeight = 170;   // world units of a full-height wall, for shadow lengths
+
+} // namespace
+
+void Game::buildShading() {
+    shadeW = std::max(1, mapW / kShadeCell);
+    shadeH = std::max(1, mapH / kShadeCell);
+    shadeGrid.assign(static_cast<size_t>(shadeW) * shadeH, 255);
+    if (gridStart.empty()) {
+        return;
+    }
+    // Height (fraction of a full wall) of the tallest thing standing at a point, 0 when open floor.
+    auto heightAt = [&](double x, double y) {
+        const int cx = cellX(x), cy = cellY(y);
+        if (cx < 0 || cy < 0 || cx >= gridW || cy >= gridH) {
+            return 0.0;
+        }
+        const size_t k = static_cast<size_t>(cy) * gridW + cx;
+        double h = 0;
+        for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
+            const int wi = gridItems[j];
+            if (walls[static_cast<size_t>(wi)].contains(x, y)) {
+                h = std::max<double>(h, wallHeight[static_cast<size_t>(wi)]);
+            }
+        }
+        return h;
+    };
+    const double strength = envLook.sunStrength;
+    const double tanE = std::tan(std::max(0.08, envLook.sunElev));
+    const double maxLen = std::min(900.0, kWallWorldHeight / tanE);
+    const double az[3] = {envLook.sunAz - 0.05, envLook.sunAz, envLook.sunAz + 0.05};
+
+    for (int cy = 0; cy < shadeH; cy++) {
+        for (int cx = 0; cx < shadeW; cx++) {
+            const double x = cx * kShadeCell + kShadeCell / 2.0, y = cy * kShadeCell + kShadeCell / 2.0;
+            if (heightAt(x, y) > 0) {
+                continue;   // inside something solid
+            }
+            double k = 1.0;
+            // Corner darkening: how much is built up within a short reach, in 8 directions.
+            double near = 0, far = 0;
+            for (int d = 0; d < 8; d++) {
+                const double a = d * kPi / 4;
+                const double ca = std::cos(a), sa = std::sin(a);
+                near += heightAt(x + ca * 20, y + sa * 20) > 0.25 ? 1.0 : 0.0;
+                far += heightAt(x + ca * 44, y + sa * 44) > 0.25 ? 1.0 : 0.0;
+            }
+            k *= 1.0 - 0.34 * near / 8.0 - 0.16 * far / 8.0;
+            const ZoneType z = zoneAt(x, y);
+            if (outdoor(z) && strength > 0.01) {
+                int shadowed = 0;
+                for (double a : az) {
+                    const double dx = std::cos(a), dy = std::sin(a);
+                    for (double s = 10; s < maxLen; s += 12) {
+                        const double h = heightAt(x + dx * s, y + dy * s);
+                        if (h > 0 && h * kWallWorldHeight > s * tanE) {
+                            shadowed++;
+                            break;
+                        }
+                    }
+                }
+                k *= 1.0 - 0.5 * strength * shadowed / 3.0;
+            } else if (!outdoor(z) && !lightNominal.empty()) {
+                // Pool of light: the cell's nominal cover, blended between neighbours for smoothness.
+                const double gx = x / GRID_CELL - 0.5, gy = y / GRID_CELL - 0.5;
+                const int x0 = static_cast<int>(std::floor(gx)), y0 = static_cast<int>(std::floor(gy));
+                const double fx = gx - x0, fy = gy - y0;
+                auto cover = [&](int ix, int iy) {
+                    ix = std::max(0, std::min(gridW - 1, ix));
+                    iy = std::max(0, std::min(gridH - 1, iy));
+                    return lightNominal[static_cast<size_t>(iy) * gridW + ix] / 255.0;
+                };
+                const double pool = (cover(x0, y0) * (1 - fx) + cover(x0 + 1, y0) * fx) * (1 - fy)
+                        + (cover(x0, y0 + 1) * (1 - fx) + cover(x0 + 1, y0 + 1) * fx) * fy;
+                k *= 0.82 + 0.18 * std::min(1.0, pool);
+            }
+            shadeGrid[static_cast<size_t>(cy) * shadeW + cx] = static_cast<uint8_t>(std::max(0.0, std::min(1.0, k)) * 255);
+        }
+    }
+}
+
+double Game::shadeAt(double x, double y) const {
+    if (shadeGrid.empty()) {
+        return 1.0;
+    }
+    const double gx = x / kShadeCell - 0.5, gy = y / kShadeCell - 0.5;
+    const int x0 = static_cast<int>(std::floor(gx)), y0 = static_cast<int>(std::floor(gy));
+    const double fx = gx - x0, fy = gy - y0;
+    auto at = [&](int ix, int iy) {
+        ix = std::max(0, std::min(shadeW - 1, ix));
+        iy = std::max(0, std::min(shadeH - 1, iy));
+        return static_cast<double>(shadeGrid[static_cast<size_t>(iy) * shadeW + ix]);
+    };
+    const double v = (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy)
+            + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+    return v / 255.0;
+}

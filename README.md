@@ -238,6 +238,12 @@ Effects stack, so a stormy night is the easiest time to move unseen (and the har
 
 Maps carry more detail: street lamps that glow at night, windows that light up, oil drums, dumpsters, hedges, brick coping with rain streaks, and puddles on wet ground.
 
+## Lighting, scopes and gore
+
+- **Shadows:** out of doors walls and props throw sun shadows across the ground (long at dusk, soft under overcast skies, faint by moonlight), floor beside walls and crates is darkened, and inside, the floor is brightest under each ceiling light. Soldiers cast a shadow along the sun's direction. See `buildShading` in [src/game/GameLights.cpp](src/game/GameLights.cpp).
+- **Scopes:** the sniper's scope has three magnifications (mouse wheel while aiming), a reticle that grows with the zoom so the dots always mean the same angle, a picture that drifts with your pulse (hold Shift to steady it), and a black ring that closes in when you move or lean. The muzzle flash stays behind the gun when you aim.
+- **Gore** (Settings > GORE, on by default): hits spray blood, kills leave a pool under the body and stains on the ground. Soldiers crumple where they stand and fall to one side. Turn it off in Settings and none of it is drawn.
+
 ## Civilians
 
 Some streets and sections have **civilians**: people in ordinary clothes (a jacket, a cap or beanie, no vest, no weapon in sight) who wander near where they were found and run when shots ring out or you aim at them. **Shooting one costs 500 points and $150** and gets no kill reward, so look before you fire. A few of them are **hostile**: they walk straight toward you instead of wandering, and once they get close (or after about five seconds of watching you, or if shooting starts) they pull a hidden pistol and fight like any soldier. Telling the two apart is up to you. Numbers are in `bal::PENALTY_CIVILIAN_*` in [src/core/Balance.h](src/core/Balance.h).
@@ -358,4 +364,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 9.0.1
+version 9.1.0

@@ -760,7 +760,7 @@ double Game::viewFov() const {
     if (ambientView) {
         return FOV;
     }
-    return FOV + (wdef().adsFov - FOV) * ads01;
+    return FOV + (wdef().adsFov * scopeFovMul() - FOV) * ads01;
 }
 
 // How big the scope's window is: it opens out from the middle as the sights come up.
@@ -770,7 +770,9 @@ double Game::lensRadius() const {
     }
     const double full = wdef().scopeStyle == 1 ? 185.0 : 290.0;
     const double open = std::max(0.0, std::min(1.0, (ads01 - 0.15) / 0.5));
-    return full * open * open * (3 - 2 * open);
+    // A real scope's eye box is small: move about and the black ring closes in on the picture.
+    const double shake = 1.0 - 0.16 * std::min(1.0, std::hypot(velX, velY) / 220.0) - 0.05 * std::fabs(player.lean);
+    return full * shake * open * open * (3 - 2 * open);
 }
 
 // Camera roll in radians. Leaning left tilts the head left, which rotates

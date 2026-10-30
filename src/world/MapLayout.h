@@ -34,6 +34,7 @@ enum Paint : uint8_t {
     kPaintManhole,   // iron cover, aligned to 3x3 cells
     kPaintDrain,     // slotted floor drain
     kPaintScuff,     // tyre marks and scrapes
+    kPaintBlood,     // blood on the ground (gore setting)
 };
 inline constexpr int PAINT_CELL = 16;
 

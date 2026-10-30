@@ -1675,7 +1675,7 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -1686,6 +1686,7 @@ const SettingsRow kRows[R_COUNT] = {
     {"FLASHBANG COLOR", RowKind::Choice, settings::FLASH_COLOR_COUNT, 2},
     {"FLASHBANG STRENGTH", RowKind::Slider, 0, 2},
     {"LIGHTNING FLASHES", RowKind::Choice, settings::LIGHTNING_COUNT, 2},
+    {"GORE", RowKind::Choice, 2, 2},
 };
 
 constexpr double kPanelW = 760;
@@ -1698,7 +1699,7 @@ constexpr double kTrackW = kControlW - 84;        // room for the value text
 constexpr double kSettingsButtonY = 650;
 
 double rowY(int i) {
-    return 168 + i * 46 + kRows[i].section * 34;
+    return 166 + i * 42 + kRows[i].section * 32;
 }
 
 double sliderMin(int row) {
@@ -1741,6 +1742,7 @@ std::string sliderText(const Settings& s, int row) {
 int choiceValue(const Settings& s, int row) {
     switch (row) {
         case R_INVERT: return s.invertY ? 1 : 0;
+        case R_GORE: return s.gore ? 1 : 0;
         case R_FLASH_COLOR: return s.flashColor;
         default: return s.lightning;
     }
@@ -1748,13 +1750,14 @@ int choiceValue(const Settings& s, int row) {
 void setChoice(Settings& s, int row, int v) {
     switch (row) {
         case R_INVERT: s.invertY = v != 0; break;
+        case R_GORE: s.gore = v != 0; break;
         case R_FLASH_COLOR: s.flashColor = v; break;
         default: s.lightning = v; break;
     }
     s.clamp();
 }
 const char* choiceName(int row, int i) {
-    if (row == R_INVERT) return i ? "ON" : "OFF";
+    if (row == R_INVERT || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
     return settings::lightningName(i);
 }
@@ -1912,7 +1915,7 @@ MenuAction SettingsMenu::update(Settings& s) {
     const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens ||
                          before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
                          before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
-                         before.flashStrength != s.flashStrength || before.lightning != s.lightning;
+                         before.flashStrength != s.flashStrength || before.lightning != s.lightning || before.gore != s.gore;
     return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
 }
 
@@ -1998,7 +2001,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
 
     // What the flash will look like at the chosen colour and strength.
     {
-        const double y = rowY(R_LIGHTNING) + 54;
+        const double y = rowY(R_GORE) + 50;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 120));
         g.drawString("Lower the strength or pick a darker color if flashbangs hurt your eyes.", kPanelX + 36, y);

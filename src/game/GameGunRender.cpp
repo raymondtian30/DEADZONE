@@ -641,6 +641,34 @@ void Game::drawViewmodel(Canvas& g) const {
     light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
     std::vector<m3::Poly2> polys;
     m3::render(gun.model, xf, cam, light, polys);
+    // Muzzle flash at the projected tip. Aiming down the sights the muzzle is beyond the gun, so the flash is
+    // painted first and the gun's own body stays in front of it; from the hip it goes on top.
+    const m3::V3 tipView = xf.apply(gun.muzzle);
+    const m3::V3 tip = m3::project(tipView, cam);
+    auto drawFlash = [&]() {
+        if (muzzle > 0 && suppressedNow()) {
+            g.setColor(RGBA(255, 190, 90, 90));
+            g.fillOval(tip.x - 8, tip.y - 8, 16, 16);
+        } else if (muzzle > 0) {
+            const loadout::WeaponDef& wd = wdef();
+            double big = wd.style == loadout::GunStyle::Shotgun ? 1.7 : wd.style == loadout::GunStyle::Sniper ? 1.5 : 1.0;
+            g.setColor(RGBA(255, 170, 40, 150));
+            g.fillOval(tip.x - 26 * big, tip.y - 26 * big, 52 * big, 52 * big);
+            g.setColor(RGBA(255, 240, 190));
+            g.fillOval(tip.x - 10 * big, tip.y - 10 * big, 20 * big, 20 * big);
+            for (int k = 0; k < 5; k++) {
+                double a = k * kPi * 2 / 5 + timeNow * 40;
+                g.setColor(RGBA(255, 210, 90, 170));
+                g.setStroke(3, Cap::Round);
+                g.drawLine(tip.x, tip.y, tip.x + std::cos(a) * 34 * big, tip.y + std::sin(a) * 34 * big);
+            }
+            g.setStroke(1);
+        }
+    };
+    const bool flashBehind = ads01 > 0.25;
+    if (flashBehind) {
+        drawFlash();
+    }
     g.setStroke(1);
     for (const m3::Poly2& q : polys) {
         double xs[8], ys[8];
@@ -657,28 +685,10 @@ void Game::drawViewmodel(Canvas& g) const {
             g.drawLine(xs[i], ys[i], xs[j], ys[j]);
         }
     }
-
-    // Muzzle flash at the projected tip.
-    const m3::V3 tipView = xf.apply(gun.muzzle);
-    const m3::V3 tip = m3::project(tipView, cam);
-    if (muzzle > 0 && suppressedNow()) {
-        g.setColor(RGBA(255, 190, 90, 90));
-        g.fillOval(tip.x - 8, tip.y - 8, 16, 16);
-    } else if (muzzle > 0) {
-        const loadout::WeaponDef& wd = wdef();
-        double big = wd.style == loadout::GunStyle::Shotgun ? 1.7 : wd.style == loadout::GunStyle::Sniper ? 1.5 : 1.0;
-        g.setColor(RGBA(255, 170, 40, 150));
-        g.fillOval(tip.x - 26 * big, tip.y - 26 * big, 52 * big, 52 * big);
-        g.setColor(RGBA(255, 240, 190));
-        g.fillOval(tip.x - 10 * big, tip.y - 10 * big, 20 * big, 20 * big);
-        for (int k = 0; k < 5; k++) {
-            double a = k * kPi * 2 / 5 + timeNow * 40;
-            g.setColor(RGBA(255, 210, 90, 170));
-            g.setStroke(3, Cap::Round);
-            g.drawLine(tip.x, tip.y, tip.x + std::cos(a) * 34 * big, tip.y + std::sin(a) * 34 * big);
-        }
-        g.setStroke(1);
+    if (!flashBehind) {
+        drawFlash();
     }
+
     // A laser sight: a faint beam from the muzzle and a dot where the rounds will land. It is only
     // a hip-fire aid, and the infrared one shows only through night vision.
     const int laser = wdef().laser;

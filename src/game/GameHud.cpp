@@ -729,8 +729,10 @@ void Game::drawScopeOverlay(Canvas& g) const {
     g.drawLine(cx + gap, cy, cx + fine, cy);
     g.drawLine(cx, cy - fine, cx, cy - gap);
     g.drawLine(cx, cy + gap, cx, cy + fine);
+    // First-focal-plane reticle: it grows with the magnification, so the dots always subtend the same angle.
+    const double dotStep = 36.0 * std::max(0.55, zoomK() / 2.6);
     for (int i = 1; i <= 7; i++) {
-        double d = gap + i * 36;
+        double d = gap + i * dotStep;
         if (d > fine - 6) {
             break;
         }

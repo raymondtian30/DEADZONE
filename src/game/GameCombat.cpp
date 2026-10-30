@@ -1111,6 +1111,54 @@ void Game::addBlastEffect(double x, double y, double size) {
     shake = std::max(shake, (4.0 + 22.0 * std::max(0.0, 1 - pd / 1800)) * size);
 }
 
+// Blood: a spray of droplets away from the shooter and stains on the floor nearby. Off in the settings.
+void Game::spillBlood(double x, double y, double fromX, double fromY, double amount, bool big) {
+    if (!settings_.gore) {
+        return;
+    }
+    const double base = std::atan2(y - fromY, x - fromX);
+    const int n = static_cast<int>(6 + amount * (big ? 22 : 10));
+    for (int i = 0; i < n; i++) {
+        const double a = base + (rand.nextDouble() - 0.5) * (big ? 2.4 : 1.1);
+        const double sp = 60 + rand.nextDouble() * (big ? 360 : 220);
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.25 + rand.nextDouble() * 0.35,
+                   RGBA(150 + rand.nextInt(60), 8 + rand.nextInt(20), 10 + rand.nextInt(18), 235), 2 + rand.nextInt(big ? 4 : 3));
+        p.vz = -0.5 + rand.nextDouble() * 0.9;
+        p.height01 = 0.42 + rand.nextDouble() * 0.12;
+        particles.push_back(p);
+    }
+    // Stains on the ground where it lands: drops along the spray, a pool where they fell.
+    if (paint.empty()) {
+        return;
+    }
+    const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
+    auto stain = [&](double wx, double wy) {
+        const int cx = static_cast<int>(wx / PAINT_CELL), cy = static_cast<int>(wy / PAINT_CELL);
+        if (cx < 0 || cy < 0 || cx >= pw || cy >= ph || !isFree(wx, wy, 1.0)) {
+            return;
+        }
+        uint8_t& cell = paint[static_cast<size_t>(cy) * pw + cx];
+        if (cell == kPaintNone || cell == kPaintStain || cell == kPaintScuff || cell == kPaintCrack) {
+            cell = kPaintBlood;
+        }
+    };
+    const int drops = big ? 14 : 3;
+    for (int i = 0; i < drops; i++) {
+        const double a = base + (rand.nextDouble() - 0.5) * 1.6;
+        const double d = 10 + rand.nextDouble() * (big ? 90 : 55);
+        stain(x + std::cos(a) * d, y + std::sin(a) * d);
+    }
+    if (big) {
+        for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                if (dx * dx + dy * dy <= 4 + rand.nextInt(3)) {
+                    stain(x + dx * PAINT_CELL, y + dy * PAINT_CELL);
+                }
+            }
+        }
+    }
+}
+
 void Game::explode(double x, double y) {
     addBlastEffect(x, y, 1.0);
     explosionSound(x, y);
@@ -1445,10 +1493,9 @@ void Game::updateProjectiles(double dt) {
         enemy.deathT += dt;
         enemy.x += enemy.ragdollVX * dt;
         enemy.y += enemy.ragdollVY * dt;
-        enemy.ragdollVX *= std::max(0.0, 1 - dt * 3.5);
-        enemy.ragdollVY *= std::max(0.0, 1 - dt * 3.5);
+        enemy.ragdollVX *= std::max(0.0, 1 - dt * 9.0);
+        enemy.ragdollVY *= std::max(0.0, 1 - dt * 9.0);
         enemy.ragdollAngle += dt * (enemy.ragdollAngle >= 0 ? 1.5 : -1.5);
-        stepRagdoll(enemy, dt);
     }
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
                                  [](const Enemy& en) { return en.dead && en.deathT > 14.0; }),
@@ -1523,49 +1570,6 @@ void Game::updateEffects(double dt) {
     shake *= std::exp(-dt * 4.5);
     if (shake < 0.2) {
         shake = 0;
-    }
-}
-
-// Verlet integration of the corpse's skeleton with stick constraints and a floor.
-void Game::stepRagdoll(Enemy& e, double dt) {
-    if (!e.rag.active) {
-        return;
-    }
-    struct Stick { int a, b; double len; };
-    static const Stick kSticks[] = {
-        {0, 1, 0.08}, {1, 2, 0.15}, {2, 3, 0.21}, {0, 2, 0.23}, {1, 3, 0.36},
-        {1, 4, 0.20}, {4, 5, 0.15}, {1, 6, 0.20}, {6, 7, 0.15}, {2, 4, 0.13}, {2, 6, 0.13},
-        {3, 8, 0.228}, {8, 9, 0.27}, {3, 10, 0.228}, {10, 11, 0.27}, {3, 9, 0.495}, {3, 11, 0.495}};
-    Enemy::Ragdoll& r = e.rag;
-    const int steps = std::max(1, static_cast<int>(std::ceil(dt / (1.0 / 90.0))));
-    const double h = dt / steps;
-    for (int s = 0; s < steps; s++) {
-        for (int i = 0; i < Enemy::Ragdoll::kPoints; i++) {
-            const double vx = (r.x[i] - r.ox[i]) * 0.995, vy = (r.y[i] - r.oy[i]) * 0.995;
-            r.ox[i] = r.x[i];
-            r.oy[i] = r.y[i];
-            r.x[i] += vx;
-            r.y[i] += vy - 5.6 * h * h;
-        }
-        for (int it = 0; it < 6; it++) {
-            for (const Stick& st : kSticks) {
-                const double dx = r.x[st.b] - r.x[st.a], dy = r.y[st.b] - r.y[st.a];
-                const double d = std::max(1e-6, std::hypot(dx, dy));
-                const double k = (d - st.len) / d * 0.5;
-                r.x[st.a] += dx * k;
-                r.y[st.a] += dy * k;
-                r.x[st.b] -= dx * k;
-                r.y[st.b] -= dy * k;
-            }
-            for (int i = 0; i < Enemy::Ragdoll::kPoints; i++) {
-                const double floorY = i == 0 ? 0.05 : 0.025;
-                if (r.y[i] < floorY) {
-                    r.y[i] = floorY;
-                    r.ox[i] += (r.x[i] - r.ox[i]) * 0.25;   // the floor grips: friction
-                    r.oy[i] = r.y[i] + (r.oy[i] - r.y[i]) * 0.2;
-                }
-            }
-        }
     }
 }
 

@@ -879,6 +879,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.health -= damage;
     e.flash = 0.12;
     e.stun = std::max(e.stun, 0.12);
+    spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.civilian) {
         // A bystander hit: they scream and run, and the rest of the soldiers do not care.
         e.panicT = 9.0;
@@ -919,29 +920,6 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.thinkT = 0;
 }
 
-// The body starts upright and is shoved the way the blow came from; gravity and the floor do the rest.
-void Game::startRagdoll(Enemy& e) {
-    static const double kStand[Enemy::Ragdoll::kPoints][2] = {
-        {0, 0.93}, {0, 0.85}, {0, 0.70}, {0, 0.49}, {-0.13, 0.70}, {-0.15, 0.55},
-        {0.13, 0.70}, {0.15, 0.55}, {-0.06, 0.27}, {-0.07, 0.0}, {0.06, 0.27}, {0.07, 0.0}};
-    Enemy::Ragdoll& r = e.rag;
-    const double rightX = std::cos(player.angle + kPi / 2), rightY = std::sin(player.angle + kPi / 2);
-    const double lateral = e.ragdollVX * rightX + e.ragdollVY * rightY;
-    r.dir = std::fabs(lateral) > 1 ? (lateral > 0 ? 1.0 : -1.0) : (e.ragdollAngle >= 0 ? 1.0 : -1.0);
-    const double force = std::max(0.5, std::min(2.6, std::hypot(e.ragdollVX, e.ragdollVY) / 120.0));
-    for (int i = 0; i < Enemy::Ragdoll::kPoints; i++) {
-        r.x[i] = kStand[i][0];
-        r.y[i] = kStand[i][1];
-        // Higher points are shoved harder, so the body topples instead of sliding; the arms and legs flail.
-        const double lift = kStand[i][1];
-        const double vx = r.dir * force * (0.5 + 1.4 * lift) + (rand.nextDouble() - 0.5) * 0.5;
-        const double vy = (i < 4 ? 0.8 * force : 0.2 * force) * (0.4 + rand.nextDouble() * 0.6);
-        r.ox[i] = r.x[i] - vx / 60.0;
-        r.oy[i] = r.y[i] - vy / 60.0;
-    }
-    r.active = true;
-}
-
 void Game::killEnemy(Enemy& enemy, bool headshot) {
     if (enemy.dead) {
         return;
@@ -949,10 +927,11 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     enemy.dead = true;
     enemy.health = 0;
     enemy.deathT = 0;
-    enemy.ragdollVX = (rand.nextDouble() - 0.5) * 150;
-    enemy.ragdollVY = (rand.nextDouble() - 0.5) * 150;
+    // They crumple where they stand: only a small stagger from the blow.
+    enemy.ragdollVX = (rand.nextDouble() - 0.5) * 40;
+    enemy.ragdollVY = (rand.nextDouble() - 0.5) * 40;
+    spillBlood(enemy.x, enemy.y, player.x, player.y, headshot ? 1.6 : 1.0, true);
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
-    startRagdoll(enemy);
     if (enemy.civilian) {
         // Shooting a bystander: no reward, a score and money penalty.
         civiliansKilled++;

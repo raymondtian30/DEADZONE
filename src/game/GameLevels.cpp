@@ -69,6 +69,7 @@ void Game::stashInto(LevelData& out) {
     out.wallLight = std::move(wallLight);
     out.lightNominal = std::move(lightNominal);
     out.darkGrid = std::move(darkGrid);
+    out.shadeGrid = std::move(shadeGrid);
     out.nav = std::move(nav);
     out.enemies = std::move(enemies);
     out.soundEvents = std::move(soundEvents);
@@ -106,6 +107,7 @@ void Game::restoreFrom(LevelData& in) {
     wallLight = std::move(in.wallLight);
     lightNominal = std::move(in.lightNominal);
     darkGrid = std::move(in.darkGrid);
+    shadeGrid = std::move(in.shadeGrid);
     nav = std::move(in.nav);
     enemies = std::move(in.enemies);
     soundEvents = std::move(in.soundEvents);

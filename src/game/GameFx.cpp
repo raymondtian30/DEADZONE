@@ -732,6 +732,10 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const LightFixture* fixtures = lights.data();
     const uint8_t* darkCells = darkGrid.data();
     const bool lampsOn = E.lampsOn;
+    const bool shadeOn = !shadeGrid.empty();
+    const uint8_t* shadeCells = shadeGrid.data();
+    const int shCols = shadeW;
+    const int shRows = shadeH;
     const int flashAdd = static_cast<int>(flashVisual() * 70);
 
     parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
@@ -933,6 +937,16 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                                 }
                                 break;
                             }
+                            case kPaintBlood: {
+                                // Dark red, wetter at the middle of each cell, with the noise of a splatter.
+                                const int n = static_cast<int>((materialNoise(wx >> 2, wy >> 2) >> 27) & 31);
+                                if (n < 20) {
+                                    r = 84 + n * 2; g = 8 + n / 3; b = 10 + n / 3;   // wet blood
+                                } else {
+                                    r = r * 72 / 100; g = g * 66 / 100; b = b * 66 / 100;   // soaked floor between the drops
+                                }
+                                break;
+                            }
                             case kPaintScuff:
                                 if (((wx * 2 + wy) & 7) < 3) {
                                     r = std::min(255, r + 9); g = std::min(255, g + 9); b = std::min(255, b + 8);
@@ -1025,6 +1039,21 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                     r = (r * ambIn >> 8) * lit >> 8;
                     g = (g * ambIn >> 8) * lit >> 8;
                     b = (b * ambIn >> 8) * lit >> 8;
+                }
+                if (floor && shadeOn) {
+                    // Baked shadows and corner darkening (bilinear), see buildShading().
+                    const double gx = wx * (1.0 / 16.0) - 0.5, gy = wy * (1.0 / 16.0) - 0.5;
+                    const int ix = static_cast<int>(std::floor(gx)), iy = static_cast<int>(std::floor(gy));
+                    const int fxp = static_cast<int>((gx - ix) * 256), fyp = static_cast<int>((gy - iy) * 256);
+                    auto cellAt = [&](int cx2, int cy2) {
+                        return static_cast<int>(shadeCells[std::max(0, std::min(shRows - 1, cy2)) * shCols + std::max(0, std::min(shCols - 1, cx2))]);
+                    };
+                    const int top = (cellAt(ix, iy) * (256 - fxp) + cellAt(ix + 1, iy) * fxp) >> 8;
+                    const int bot = (cellAt(ix, iy + 1) * (256 - fxp) + cellAt(ix + 1, iy + 1) * fxp) >> 8;
+                    const int sh = (top * (256 - fyp) + bot * fyp) >> 8;   // 0..255
+                    r = r * (sh + 1) >> 8;
+                    g = g * (sh + 1) >> 8;
+                    b = b * (sh + 1) >> 8;
                 }
                 // Fog heads toward the haze colour of the time and weather.
                 r = (r * (255 - fog) + fogR * fog) >> 8;

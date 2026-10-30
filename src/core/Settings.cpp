@@ -106,6 +106,7 @@ bool Settings::load(const std::string& path) {
         else if (key == "flash_color") flashColor = static_cast<int>(v);
         else if (key == "flash_strength") flashStrength = v;
         else if (key == "lightning") lightning = static_cast<int>(v);
+        else if (key == "gore") gore = v != 0;
         else if (key.compare(0, 4, "key_") == 0) {
             const int a = std::atoi(key.c_str() + 4);
             if (a >= 0 && a < ACTION_COUNT && v > 0) {
@@ -132,7 +133,8 @@ bool Settings::save(const std::string& path) const {
         << "weather_volume " << weatherVolume << "\n"
         << "flash_color " << flashColor << "\n"
         << "flash_strength " << flashStrength << "\n"
-        << "lightning " << lightning << "\n";
+        << "lightning " << lightning << "\n"
+        << "gore " << (gore ? 1 : 0) << "\n";
     for (int a = 0; a < ACTION_COUNT; a++) {
         out << "key_" << a << " " << keys[a] << "\n";
     }

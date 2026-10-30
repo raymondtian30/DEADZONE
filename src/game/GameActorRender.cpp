@@ -115,6 +115,16 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     // Soldiers stay readable at night but are clearly dimmer (and bluer-grey in fog).
     pose.brightness = static_cast<int>(std::max(65.0, 230 * (1 - distance / 2800)) * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(enemy.x, enemy.y))));
     pose.flash = enemy.flash > 0;
+    // Out in the sun the shadow lies away from it, long when the sun is low, and fades in the shade.
+    if (envLook.sunStrength > 0.05 && outdoor(zoneAt(enemy.x, enemy.y))) {
+        const double ca = std::cos(envLook.sunAz), sa = std::sin(envLook.sunAz);
+        const double lateral = -(ca * rightX + sa * rightY);
+        const double away = -(ca * std::cos(player.angle) + sa * std::sin(player.angle));
+        const double len = std::min(2.4, 1.0 / std::tan(std::max(0.12, envLook.sunElev))) * pose.height * 0.9;
+        pose.shadowDx = lateral * len;
+        pose.shadowDy = -away * len * 0.3;
+        pose.shadowA = static_cast<int>(95 * envLook.sunStrength * std::min(1.0, shadeAt(enemy.x, enemy.y) / 0.8));
+    }
 
     SoldierLook look = kLooks[enemy.variant % 3];
     look.hostile = true;
@@ -137,15 +147,31 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     }
 
     const Affine before = g.getTransform();
-    if (enemy.dead && enemy.rag.active) {
-        drawRagdoll(g, pose, look, enemy.rag);
-    } else {
-        if (enemy.dead) {
-            double fall = std::min(1.0, enemy.deathT * 2.2);
-            g.rotate(enemy.ragdollAngle * fall, pose.x, pose.feetY);
-        }
-        drawSoldier(g, pose, look);
+    if (enemy.dead && settings_.gore) {
+        // A pool spreading under the body for the first few seconds.
+        const double grow = std::min(1.0, enemy.deathT / 4.0);
+        const double w = pose.height * (0.18 + 0.5 * std::sqrt(grow));
+        g.setColor(RGBA(96, 8, 10, 200));
+        g.fillOval(pose.x - w, pose.feetY - w * 0.14, w * 2, w * 0.3);
+        g.setColor(RGBA(130, 14, 16, 120));
+        g.fillOval(pose.x - w * 0.7, pose.feetY - w * 0.1, w * 1.4, w * 0.2);
     }
+    if (enemy.dead) {
+        // Crumple: the knees give, the body buckles, then it topples to one side about the feet with a small
+        // bounce as it lands. The whole detailed soldier is drawn, so nothing is lost.
+        const double t = enemy.deathT;
+        const double side = enemy.ragdollAngle >= 0 ? 1.0 : -1.0;
+        const double buckle = 1.0 - 0.2 * std::sin(std::min(1.0, t / 0.28) * kPi / 2);
+        const double u = std::max(0.0, std::min(1.0, (t - 0.12) / 0.62));
+        const double topple = 1.0 - std::pow(1.0 - u, 2.4);
+        const double bounce = u >= 1.0 ? 0.05 * std::exp(-(t - 0.74) * 7.0) * std::sin((t - 0.74) * 22.0) : 0.0;
+        const double theta = side * (1.47 * topple + bounce) + enemy.ragdollAngle * 0.2 * topple;
+        g.translate(pose.x, pose.feetY);
+        g.rotate(theta);
+        g.scale(1.0, buckle);
+        g.translate(-pose.x, -pose.feetY);
+    }
+    drawSoldier(g, pose, look);
     g.setTransform(before);
 
     restoreNearer(g, pose.x - pose.height * 0.9, pose.feetY - pose.height * 1.08, pose.x + pose.height * 0.9,
@@ -165,65 +191,6 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 // torso with a plate carrier (or an assault pack from behind), shouldered
 // rifle held by both arms, and a helmet with NVG mount and headset. The
 // pose blends between front, profile and back views from `front`.
-
-// A corpse: limbs, torso and head drawn from the ragdoll's points (see stepRagdoll).
-void Game::drawRagdoll(Canvas& g, const SoldierPose& p, const SoldierLook& lk, const Enemy::Ragdoll& r) const {
-    const double H = p.height;
-    if (H < 8) {
-        return;
-    }
-    const int br = p.flash ? 255 : p.brightness;
-    auto C = [&](RGBA c, double k = 1.0) { return shade(c, static_cast<int>(br * k)); };
-    auto px = [&](int i) { return p.x + r.x[i] * H; };
-    auto py = [&](int i) { return p.feetY - r.y[i] * H; };
-    auto limb = [&](int a, int b, double w, RGBA c) {
-        g.setColor(c);
-        g.setStroke(std::max(1.0, w * H), Cap::Round);
-        g.drawLine(px(a), py(a), px(b), py(b));
-    };
-    // Ground shadow, wider the longer the body lies.
-    double minX = px(0), maxX = px(0);
-    for (int i = 0; i < Enemy::Ragdoll::kPoints; i++) {
-        minX = std::min(minX, px(i));
-        maxX = std::max(maxX, px(i));
-    }
-    g.setColor(RGBA(0, 0, 0, 80));
-    g.fillOval(minX - H * 0.05, p.feetY - H * 0.03, maxX - minX + H * 0.1, H * 0.07);
-
-    // Back to front: the far leg and arm, the trunk, the head, the near leg and arm.
-    limb(3, 8, 0.075, C(lk.pants, 0.8));
-    limb(8, 9, 0.062, C(lk.pants, 0.8));
-    limb(1, 4, 0.06, C(lk.uniformDark, 0.85));
-    limb(4, 5, 0.05, C(lk.uniformDark, 0.85));
-    g.setColor(C(lk.skin, 0.8));
-    g.fillOval(px(5) - H * 0.025, py(5) - H * 0.025, H * 0.05, H * 0.05);
-    limb(3, 2, 0.17, C(lk.uniform));                  // hips to chest
-    limb(2, 1, 0.19, C(lk.uniform));                  // chest to neck
-    limb(3, 2, 0.14, C(lk.vest, 0.95));               // plate carrier
-    limb(2, 1, 0.15, C(lk.vest, 0.95));
-    // Head and helmet, the helmet sitting up the line from neck to head.
-    const double hx = px(0), hy = py(0);
-    double ax = r.x[0] - r.x[1], ay = r.y[0] - r.y[1];
-    const double al = std::max(1e-6, std::hypot(ax, ay));
-    ax /= al;
-    ay /= al;
-    const double headR = 0.064 * H;
-    g.setColor(C(lk.skin));
-    g.fillOval(hx - headR, hy - headR, headR * 2, headR * 2);
-    g.setColor(C(lk.helmet));
-    const double hr = headR * 1.12;
-    g.fillOval(hx + ax * H * 0.025 - hr, hy - ay * H * 0.025 - hr, hr * 2, hr * 2);
-    limb(3, 10, 0.075, C(lk.pants));
-    limb(10, 11, 0.062, C(lk.pants));
-    g.setColor(C(lk.gear, 0.8));
-    g.fillOval(px(9) - H * 0.04, py(9) - H * 0.03, H * 0.08, H * 0.06);
-    g.fillOval(px(11) - H * 0.04, py(11) - H * 0.03, H * 0.08, H * 0.06);
-    limb(1, 6, 0.06, C(lk.uniform));
-    limb(6, 7, 0.05, C(lk.uniform));
-    g.setColor(C(lk.skin));
-    g.fillOval(px(7) - H * 0.025, py(7) - H * 0.025, H * 0.05, H * 0.05);
-    g.setStroke(1);
-}
 
 void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) const {
     const double H = p.height;
@@ -258,8 +225,18 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
     const double hiW = 0.09 * H * widthK;
 
     // ---- ground shadow ----
-    g.setColor(RGBA(0, 0, 0, 70));
-    g.fillOval(X - H * 0.17, F - H * 0.022, H * 0.34, H * 0.045);
+    if (p.shadowA > 4) {
+        // A tapering shadow from the feet along the sun's line, over a soft blob.
+        g.setColor(RGBA(0, 0, 0, p.shadowA));
+        const double w = H * 0.1;
+        const double xs[4] = {X - w, X + w, X + p.shadowDx * 0.9 + w * 0.3, X + p.shadowDx - w * 0.3};
+        const double ys[4] = {F, F, F + p.shadowDy * 0.9 + H * 0.01, F + p.shadowDy};
+        g.fillPolygon(xs, ys, 4);
+        g.fillOval(X - H * 0.17, F - H * 0.022, H * 0.34, H * 0.045);
+    } else {
+        g.setColor(RGBA(0, 0, 0, 70));
+        g.fillOval(X - H * 0.17, F - H * 0.022, H * 0.34, H * 0.045);
+    }
 
     // ---- legs ----
     auto leg = [&](double hipX, double s, bool far) {

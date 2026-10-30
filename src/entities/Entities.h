@@ -102,15 +102,6 @@ struct Enemy {
     bool dead = false;
     double deathT = 0;
     double ragdollVX = 0, ragdollVY = 0, ragdollAngle = 0;
-    // A jointed body that falls and settles when the soldier dies: Verlet points in units of the soldier's
-    // height, x across the screen, y up from the feet. 0 head, 1 neck, 2 chest, 3 pelvis, 4/5 left elbow and
-    // hand, 6/7 right elbow and hand, 8/9 left knee and foot, 10/11 right knee and foot.
-    struct Ragdoll {
-        static constexpr int kPoints = 12;
-        double x[kPoints], y[kPoints], ox[kPoints], oy[kPoints];
-        double dir = 1;
-        bool active = false;
-    } rag;
 
     // ---- perception ----
     Awareness aw;

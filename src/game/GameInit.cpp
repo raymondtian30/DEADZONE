@@ -58,6 +58,7 @@ void Game::onMapBuilt() {
     rebuildDoorCache();
     buildZoneGrid();
     buildLights();
+    buildShading();
     buildNav();
 }
 
@@ -471,6 +472,9 @@ void Game::applyEnvironment() {
         envResolved.weather = r < 0.4 ? env::CLEAR : r < 0.65 ? env::RAIN : r < 0.8 ? env::STORM : env::FOG;
     }
     envLook = env::look(envResolved);
+    if (!walls.empty() && !gridStart.empty()) {
+        buildShading();   // the sun may have moved
+    }
     flashLevel = 0;
     reflashT = 0;
     thunderMaskT = 0;

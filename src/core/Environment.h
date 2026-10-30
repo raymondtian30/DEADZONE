@@ -39,6 +39,11 @@ struct Look {
     bool lightning = false;
     double rainDensity = 0;                // 0..1
 
+    // ---- the sun (or moon): where shadows fall ----
+    double sunAz = 2.3;                    // direction TOWARD the light in the map plane (radians)
+    double sunElev = 0.95;                 // height above the horizon (radians): low = long shadows
+    double sunStrength = 1.0;              // 0 = no cast shadows, 1 = hard sunlight
+
     // ---- gameplay ----
     double sight = 1.0;                    // multiplies how far enemies see
     double detect = 1.0;                   // multiplies how fast they spot the player
@@ -72,6 +77,8 @@ inline Look look(const Setting& s) {
             l.sight = 0.8;
             l.detect = 0.85;
             l.lampsOn = true;
+            l.sunElev = 0.2;
+            l.sunStrength = 0.85;
             break;
         case NIGHT:
             l.ambient = 0.4;
@@ -80,6 +87,8 @@ inline Look look(const Setting& s) {
             l.skyHorizon = RGBA(22, 30, 52);
             l.fog = RGBA(10, 14, 24);
             l.stars = true;
+            l.sunElev = 0.9;       // moonlight: faint, soft shadows
+            l.sunStrength = 0.18;
             l.sight = 0.5;
             l.detect = 0.6;
             l.lampsOn = true;
@@ -97,6 +106,7 @@ inline Look look(const Setting& s) {
             l.wet = true;
             l.rain = true;
             l.rainDensity = 0.55;
+            l.sunStrength *= 0.3;   // overcast: soft and weak
             l.stars = false;
             l.sight *= 0.92;
             l.hearingDb = 6.0;
@@ -107,6 +117,7 @@ inline Look look(const Setting& s) {
             l.skyHorizon = blend(l.skyHorizon, RGBA(66, 72, 84), 0.65);
             l.fog = blend(l.fog, RGBA(60, 66, 76), 0.5);
             l.fogScale = 0.62;
+            l.sunStrength *= 0.12;
             l.wet = true;
             l.rain = true;
             l.lightning = true;

@@ -3138,6 +3138,16 @@ TEST(settings_keybinds_swap_and_roundtrip) {
     CHECK(b.keys[settings::ACT_RELOAD] == 'R' && b.keys[settings::ACT_FORWARD] == 'W');
 }
 
+TEST(gore_setting_defaults_on_and_is_saved) {
+    settings::Settings s;
+    CHECK(s.gore);
+    s.gore = false;
+    const std::string path = "build/test_gore.txt";
+    CHECK(s.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && !b.gore);
+}
+
 TEST(settings_change_look_speed_and_invert) {
     auto look = [](double sens, double aim, bool invert, bool aiming, double& dAngle, double& dPitch) {
         GameTest t;

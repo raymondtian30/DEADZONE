@@ -457,6 +457,10 @@ int main(int argc, char** argv) {
                     if (!scripted) {
                         game.setInput(pollHeldInput(game.settings()));
                         handleActionKeys(game, game.settings());
+                        const float wheel = GetMouseWheelMove();
+                        if (wheel != 0.0f) {
+                            game.adjustScopeZoom(wheel > 0 ? 1 : -1);   // variable scope magnification
+                        }
                         Vector2 look = GetMouseDelta();
                         // Third person: the middle button (or the right one with empty hands) drags the camera round.
                         const bool orbit = game.orbitAllowed()

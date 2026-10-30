@@ -143,6 +143,8 @@ struct SoldierPose {
     bool muzzle = false;
     int brightness = 230;
     bool flash = false;
+    double shadowDx = 0, shadowDy = 0;   // where the sun throws the shadow, in pixels from the feet
+    int shadowA = 0;                     // its opacity (0: just the soft blob underfoot)
     double aimX = -1;      // screen point the weapon points at (back view)
     double aimY = -1;
 };
@@ -471,6 +473,18 @@ private:
     // Zoom: narrowing the field of view must scale the vertical projection
     // too, or aiming just stretches the picture sideways.
     double zoomK() const { return cfg::FOV / viewFov(); }
+    // A variable-power scope (the sniper's) steps through three magnifications with the mouse wheel.
+    double scopeFovMul() const {
+        static const double kMul[3] = {1.0, 1.6, 2.5};
+        return wdef().scoped && wdef().scopeStyle == 0 ? kMul[scopeStep] : 1.0;
+    }
+public:
+    void adjustScopeZoom(int dir) {
+        if (wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5) {
+            scopeStep = std::max(0, std::min(2, scopeStep - dir));
+        }
+    }
+private:
     // Eye height as a fraction of wall height: crouching lowers the eye, so the floor rises up the view and
     // walls tower, instead of the camera just tilting down.
     double eyeFrac() const { return 0.5 - player.crouchAmount * 0.17; }
@@ -514,6 +528,10 @@ private:
     void createWallDebris(double x, double y, double height01);
     // ---- lights ----
     void buildLights();
+    void buildShading();   // bakes sun shadows, corner darkening and room light pools into shadeGrid
+    double shadeAt(double x, double y) const;   // 0..1 floor brightness multiplier at a world point
+    int shadeW = 0, shadeH = 0;
+    std::vector<uint8_t> shadeGrid;             // one byte per SHADE_CELL square: 255 lit, less = shadowed
     double lightCoverAt(int cx, int cy, bool includeBroken) const;
     void recomputeDarkness(double x, double y, double radius);
     double darkness(double x, double y) const;
@@ -553,9 +571,6 @@ private:
     void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;
     void drawSoldier(Canvas& g, const SoldierPose& pose, const SoldierLook& look) const;
-    void drawRagdoll(Canvas& g, const SoldierPose& pose, const SoldierLook& look, const Enemy::Ragdoll& r) const;
-    void startRagdoll(Enemy& e);
-    void stepRagdoll(Enemy& e, double dt);
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
@@ -627,6 +642,7 @@ private:
     std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
     double shake = 0;                  // screen shake amplitude in pixels, dying away
     void addBlastEffect(double x, double y, double size);
+    void spillBlood(double x, double y, double fromX, double fromY, double amount, bool big);   // gore setting
     std::vector<Impact> impacts;
     std::string mapName;
 
@@ -704,6 +720,7 @@ private:
     double breathLeft = 3.0;
     bool breathHeld = false;
     double scopeSwayX = 0, scopeSwayY = 0;
+    int scopeStep = 0;   // variable scope: 0 highest magnification, 1 and 2 progressively lower
     int throwKind = 0;
     // ---- equipped utility / trajectory preview ----
     bool utilEquipped = false;
@@ -842,6 +859,7 @@ private:
         std::vector<LightFixture> lights;
         std::vector<int> lightCell, wallLight;
         std::vector<uint8_t> lightNominal, darkGrid;
+        std::vector<uint8_t> shadeGrid;
         NavGrid nav;
         std::vector<Enemy> enemies;
         std::vector<SoundEvent> soundEvents;

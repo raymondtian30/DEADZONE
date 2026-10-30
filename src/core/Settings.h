@@ -42,6 +42,7 @@ struct Settings {
     int flashColor = FLASH_WHITE;
     double flashStrength = 1.0; // 0.1..1: peak opacity of the flashbang screen
     int lightning = LIGHTNING_FULL;
+    bool gore = true;           // blood sprays, pools and stains
 
     int keys[ACTION_COUNT];
 
