@@ -82,6 +82,8 @@ Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [
 | .357 revolver | 70 damage, six rounds, very loud |
 | Machine pistol | Fully automatic, 20 rounds |
 
+Guns and soldiers carry more detail than before: M-LOK slots, a gas tube, pins, release buttons and sling swivels on rifles; a takedown pin, release and lanyard ring on pistols; and on soldiers a radio and antenna, shoulder flag patch, name tape, hydration tube, thigh holster, dump pouch, chin strap, boom microphone and laced boots.
+
 ### Gunsmith
 
 Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the left, click a part on the right to buy and fit it (click a fitted part to take it off; a part you own can go on any gun it suits, and each gun remembers what it wears). The middle shows the gun on the bench with the parts on it and what they change. Parts take effect when you deploy.
@@ -319,4 +321,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 7.8.0
+version 7.9.0

@@ -207,6 +207,18 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         double bx = dir > 0 ? footX - 0.035 * H : footX + 0.035 * H - bootL;
         g.setColor(far ? Cd(lk.gear, 0.65) : Cd(lk.gear, 0.85));
         g.fillRoundRect(bx, footY - 0.05 * H, bootL, 0.055 * H, 0.025 * H, 0.025 * H);
+        if (detail) {
+            // Laces up the front of the boot, and a lighter sole.
+            g.setStroke(std::max(1.0, 0.006 * H));
+            g.setColor(Cd(lk.gear, 1.7));
+            for (int k = 0; k < 3; k++) {
+                const double lx = bx + bootL * (0.25 + 0.2 * k);
+                g.drawLine(lx, footY - 0.047 * H, lx + dir * 0.012 * H, footY - 0.03 * H);
+            }
+            g.setStroke(1);
+            g.setColor(far ? Cd(lk.gear, 0.4) : Cd(lk.gear, 0.5));
+            g.fillRect(bx, footY - 0.008 * H, bootL, 0.012 * H);
+        }
     };
     const double legOff = 0.046 * H * widthK;
     leg(X - legOff * dir, -phase * sp, true);
@@ -294,6 +306,17 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         g.fillOval(X - shW - 0.03 * H, shY - 0.008 * H, 0.062 * H, 0.06 * H);
         g.setColor(Cd(lk.uniform, 0.85));
         g.fillOval(X + shW - 0.032 * H, shY - 0.008 * H, 0.062 * H, 0.06 * H);
+    }
+
+    // Thigh holster and dump pouch on the hips.
+    if (detail && !back) {
+        const double hs = dir * (side > 0.6 ? 0.0 : 1.0);
+        g.setColor(Cd(lk.gear, 0.9));
+        g.fillRoundRect(X + hs * hiW * 1.05 - 0.026 * H, hipY + 0.045 * H, 0.052 * H, 0.1 * H, 0.014 * H, 0.014 * H);
+        g.setColor(Cd(lk.gear, 0.6));
+        g.fillRect(X + hs * hiW * 1.05 - 0.026 * H, hipY + 0.07 * H, 0.052 * H, std::max(1.0, 0.008 * H));
+        g.setColor(Cd(lk.gear, 1.15));
+        g.fillRoundRect(X - hs * hiW * 1.0 - 0.03 * H, hipY - 0.01 * H, 0.06 * H, 0.06 * H, 0.012 * H, 0.012 * H);
     }
 
     // Belt with buckle.
@@ -434,6 +457,25 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         drawBackArms();
     }
 
+    // Radio and its antenna, shoulder patch, name tape and hydration tube.
+    if (detail && !back) {
+        const double rx = X - dir * vw * 0.38;
+        g.setColor(Cd(lk.gear, 0.75));
+        g.fillRoundRect(rx - 0.022 * H, vy0 + 0.02 * H, 0.044 * H, 0.074 * H, 0.008 * H, 0.008 * H);
+        g.setStroke(std::max(1.0, 0.007 * H));
+        g.setColor(Cd(lk.gear, 0.55));
+        g.drawLine(rx, vy0 + 0.02 * H, rx - dir * 0.012 * H, shY - 0.1 * H);       // antenna
+        g.setColor(Cd(lk.vest, 0.5));
+        g.drawLine(X + dir * vw * 0.2, shY, X + dir * vw * 0.2, vy0 + 0.08 * H);   // hydration tube
+        g.setStroke(1);
+        g.setColor(RGBA(190, 60, 52));                                             // shoulder flag patch
+        g.fillRect(X + dir * shW * 0.95 - 0.016 * H, shY + 0.05 * H, 0.032 * H, 0.011 * H);
+        g.setColor(RGBA(240, 240, 236));
+        g.fillRect(X + dir * shW * 0.95 - 0.016 * H, shY + 0.061 * H, 0.032 * H, 0.011 * H);
+        g.setColor(Cd(lk.vest, 0.55));                                             // name tape
+        g.fillRect(X - vw * 0.16, vy0 + 0.015 * H, vw * 0.32, std::max(1.0, 0.012 * H));
+    }
+
     // ---- head ----
     const double hx = X + dir * side * 0.012 * H;
     const double gcx = hx + dir * side * headR * 0.45;     // goggles / eyes centre
@@ -459,6 +501,19 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
                                 headR * 0.08, headR * 0.08);
             }
         }
+    }
+
+    // Chin strap and the headset's boom microphone.
+    if (detail && !back) {
+        g.setStroke(std::max(1.0, 0.006 * H));
+        g.setColor(Cd(lk.gear, 0.8));
+        g.drawLine(hx - headR * 0.9, headCY - headR * 0.1, hx - headR * 0.4, headCY + headR * 1.0);
+        g.drawLine(hx + headR * 0.9, headCY - headR * 0.1, hx + headR * 0.4, headCY + headR * 1.0);
+        g.drawLine(hx - headR * 0.4, headCY + headR * 1.0, hx + headR * 0.4, headCY + headR * 1.0);
+        g.setColor(RGBA(24, 24, 28));
+        g.drawLine(hx - headR * 0.98, headCY + headR * 0.1, hx - headR * 0.5, headCY + headR * 0.62);   // boom mic
+        g.setStroke(1);
+        g.fillOval(hx - headR * 0.6, headCY + headR * 0.55, headR * 0.2, headR * 0.16);
     }
 
     // ---- headgear ----

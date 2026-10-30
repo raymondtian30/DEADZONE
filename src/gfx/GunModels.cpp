@@ -437,6 +437,27 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         }
     }
 
+    // ---- small details: M-LOK slots, gas tube, pins, release buttons, sling swivels ----
+    if (s.mag != 5) {
+        const bool woodguard = st == loadout::GunStyle::Ak;
+        if (!woodguard) {
+            for (double z = s.guardStart + 4; z < s.guardEnd - 4; z += 3.6) {
+                b.box(3.52, -0.35, z, 3.78, 0.35, z + 1.7, kBlack);          // M-LOK slots, right
+                b.box(-3.78, -0.35, z, -3.52, 0.35, z + 1.7, kBlack);        // and left
+                b.box(-0.35, -3.78, z, 0.35, -3.52, z + 1.7, kBlack);        // under
+            }
+        }
+        if (st == loadout::GunStyle::Carbine) {
+            b.cyl(0, 2.7, s.recFront - 1, 0, 2.7, s.guardEnd - 2, 0.4, 0.4, 6, kMetalLight);   // the gas tube
+        }
+        b.cyl(-2.45, 2.7, -6.0, 2.45, 2.7, -6.0, 0.42, 0.42, 6, kMetalLight);                  // pivot pin
+        b.cyl(-2.45, 2.4, 5.0, 2.45, 2.4, 5.0, 0.38, 0.38, 6, kMetalLight);                    // takedown pin
+        b.box(2.3, -5.2, 3.2, 2.95, -3.8, 4.6, kMetalLight);                                   // magazine release
+        b.box(2.3, -3.6, 8.0, 2.8, -2.8, 10.6, kMetalLight);                                   // bolt catch
+    }
+    b.box(-0.3, -1.4, s.butt + 1.0, 0.3, -0.4, s.butt + 2.4, kMetalLight);                     // sling swivel, stock
+    b.box(-0.3, -4.6, s.guardEnd - 6.0, 0.3, -3.6, s.guardEnd - 4.6, kMetalLight);             // and handguard
+
     // ---- barrel, gas block, sights ----
     b.cyl(0, 0, s.guardEnd - 1, 0, 0, s.barrelEnd - p.slide * 0, st == loadout::GunStyle::Lmg ? 1.55 : 0.72,
           st == loadout::GunStyle::Lmg ? 1.55 : 0.72, 8, kBlack);
@@ -727,6 +748,11 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         addLaser(b, attach::def(laserId).laser, rails ? sideX[side] : 0.0,
                  rails ? sideY[side] : (revolver ? -2.6 : -3.9), lz, out);
     }
+    // Pins, release and lanyard ring.
+    b.cyl(-1.65, -0.4, -2.2, 1.65, -0.4, -2.2, 0.3, 0.3, 6, kMetalLight);                       // takedown pin
+    b.box(1.5, -4.4, 0.0, 2.0, -3.4, 1.2, kMetalLight);                                         // magazine release
+    b.box(-0.3, -9.6, -6.2, 0.3, -8.4, -4.8, kMetalLight);                                      // lanyard ring
+    b.box(-0.3, -8.6, -6.2, 0.3, -8.2, -3.6, kMetalLight);
     // Trigger guard and trigger.
     b.box(-0.4, -5.2, 1.8, 0.4, -1.0, 2.6, kBlack);
     b.box(-0.4, -5.6, -1.0, 0.4, -4.8, 2.6, kBlack);
