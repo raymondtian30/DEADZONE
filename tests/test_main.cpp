@@ -224,6 +224,7 @@ struct GameTest {
     bool onMainFloorArea(double x, double y) { return game.nav.componentAt(x, y) == game.nav.largestComponent(); }
     void standOn(const Stair& st) { placePlayer(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0, 0); }
     int levelKind() { return game.levelKind; }
+    bool partlyVisible(Vec2 from, double x, double y) { return game.partlyVisible(from, x, y); }
     size_t lightCount() { return game.lights.size(); }
     Vec2 lightPos(size_t i) { return {game.lights[i].x, game.lights[i].y}; }
     bool lightBroken(size_t i) { return game.lights[i].broken; }
@@ -2107,6 +2108,21 @@ TEST(a_loud_noise_by_the_stairs_brings_down_soldiers_from_the_floor_above) {
         down = down || std::find(upstairs.begin(), upstairs.end(), e.id) != upstairs.end();
     }
     CHECK(down);
+}
+
+TEST(an_enemy_partly_behind_a_pole_or_corner_is_still_seen) {
+    GameTest t;
+    // A pole dead centre between you and the enemy (narrower than a man), a long wall further along.
+    t.setMap({{1600, 1000, 20, 20}, {1800, 1200, 40, 600}});
+    t.placePlayer(1000, 1010, 0);
+    const Vec2 eye{1000, 1010};
+    CHECK(!t.los(1000, 1010, 2200, 1010));                  // the old single line through the middle is blocked
+    CHECK(t.partlyVisible(eye, 2200, 1010));                // ...but his shoulders are not
+    CHECK(t.partlyVisible(eye, 2200, 1100));                // out in the open
+    CHECK(!t.partlyVisible(eye, 2200, 1500));               // wholly behind the long wall: not seen
+    // Standing at the edge of the wall so only a sliver sticks out: still seen.
+    CHECK(!t.los(1000, 1500, 2200, 1065));
+    CHECK(t.partlyVisible({1000, 1500}, 2200, 1065));
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

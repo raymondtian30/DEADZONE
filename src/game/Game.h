@@ -473,6 +473,7 @@ private:
     void drawDoorHints(Canvas& g) const;
 
     // ---- GameActorRender.cpp ----
+    bool partlyVisible(Vec2 from, double x, double y) const;
     void drawEnemies(Canvas& g);
     void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;

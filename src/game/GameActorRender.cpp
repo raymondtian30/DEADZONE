@@ -21,6 +21,23 @@ SoldierLook lookFromProfile(const Profile& p) {
 // ENEMIES
 // ============================================================
 
+// Can any part of a body standing at (x, y) be seen from `from`? Lines go to the middle and to
+// either side of it, so a pole in front of the middle does not hide the whole body.
+bool Game::partlyVisible(Vec2 from, double x, double y) const {
+    const double dx = x - from.x;
+    const double dy = y - from.y;
+    const double d = std::hypot(dx, dy);
+    if (d < 1) {
+        return true;
+    }
+    for (double off : {0.0, -13.0, 13.0, -26.0, 26.0}) {
+        if (los(from.x, from.y, x - dy / d * off, y + dx / d * off)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Game::drawEnemies(Canvas& g) {
     struct Item {
         double distance;
@@ -36,9 +53,10 @@ void Game::drawEnemies(Canvas& g) {
         double dy = enemy.y - e.y;
         double distance = std::hypot(dx, dy);
 
-        // Never draw an enemy whose upper body is behind a wall. (Low cover
-        // in front only hides part of them: restoreNearer clips that.)
-        if (distance <= 5 || !los(e.x, e.y, enemy.x, enemy.y)) {
+        // Skip an enemy only if every part of them is behind a wall. A pole or a corner that hides
+        // their middle must not hide the whole body, so look along several lines across their width;
+        // restoreNearer then clips away exactly the pixels the scenery covers.
+        if (distance <= 5 || !partlyVisible(e, enemy.x, enemy.y)) {
             continue;
         }
         double angle = normAng(std::atan2(dy, dx) - player.angle);
