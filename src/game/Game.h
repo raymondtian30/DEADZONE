@@ -750,6 +750,7 @@ private:
     std::vector<FeedItem> killFeed;
     int kills = 0;
     int civiliansKilled = 0;
+    double civilianNoticeT = 0;   // seconds left of the "you killed a non-hostile" note
     int shotsFired = 0;
     int shotsHit = 0;
     double aliveTime = 0;

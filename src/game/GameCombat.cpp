@@ -826,6 +826,7 @@ void Game::updateGame(double dt) {
 
     if (hudMsgT > 0) {
         hudMsgT -= dt;
+        civilianNoticeT = std::max(0.0, civilianNoticeT - dt);
         if (hudMsgT <= 0) {
             hudMsg.clear();
         }
@@ -1495,7 +1496,6 @@ void Game::updateProjectiles(double dt) {
         enemy.y += enemy.ragdollVY * dt;
         enemy.ragdollVX *= std::max(0.0, 1 - dt * 9.0);
         enemy.ragdollVY *= std::max(0.0, 1 - dt * 9.0);
-        enemy.ragdollAngle += dt * (enemy.ragdollAngle >= 0 ? 1.5 : -1.5);
     }
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
                                  [](const Enemy& en) { return en.dead && en.deathT > 14.0; }),

@@ -938,12 +938,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
         player.score -= bal::PENALTY_CIVILIAN_SCORE;
         profile_.money = std::max(0, profile_.money - bal::PENALTY_CIVILIAN_MONEY);
         saveProfile();
-        killFeed.push_back({"CIVILIAN KILLED  -" + std::to_string(bal::PENALTY_CIVILIAN_SCORE) + " PTS  -$"
-                                + std::to_string(bal::PENALTY_CIVILIAN_MONEY), 4.5});
-        if (killFeed.size() > 4) {
-            killFeed.erase(killFeed.begin());
-        }
-        shootMsg("CIVILIAN DOWN  -" + std::to_string(bal::PENALTY_CIVILIAN_SCORE) + " POINTS");
+        civilianNoticeT = 5.0;   // the only thing said: a note in the bottom corner
         audio.playTone(180, 220, 0.2);
         playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 1.12);
         return;
@@ -953,22 +948,16 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     // never saw the player.
     const bool undetected = enemy.aw.sinceSeen > 1e8;
     int reward = bal::REWARD_KILL;
-    std::string text = "ENEMY DOWN  +$" + std::to_string(bal::REWARD_KILL);
     if (headshot) {
         reward += bal::REWARD_HEADSHOT;
-        text += "   HEADSHOT +$" + std::to_string(bal::REWARD_HEADSHOT);
     }
     if (undetected) {
         reward += bal::REWARD_UNDETECTED;
-        text += "   UNDETECTED +$" + std::to_string(bal::REWARD_UNDETECTED);
     }
     profile_.money += reward;
     lastReward = reward;
     saveProfile();
-    killFeed.push_back({text, 3.5});
-    if (killFeed.size() > 4) {
-        killFeed.erase(killFeed.begin());
-    }
+    // Killing a hostile is not announced (the money still goes in the profile).
     playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 0.95 + rand.nextDouble() * 0.1);
     emitSound(enemy.x, enemy.y, bal::NOISE_ENEMY_DEATH, sound::Category::Voice, enemy.id);
 

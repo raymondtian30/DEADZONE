@@ -165,7 +165,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         const double u = std::max(0.0, std::min(1.0, (t - 0.12) / 0.62));
         const double topple = 1.0 - std::pow(1.0 - u, 2.4);
         const double bounce = u >= 1.0 ? 0.05 * std::exp(-(t - 0.74) * 7.0) * std::sin((t - 0.74) * 22.0) : 0.0;
-        const double theta = side * (1.47 * topple + bounce) + enemy.ragdollAngle * 0.2 * topple;
+        const double theta = side * (1.47 * topple + bounce);   // ends lying flat, never past it
         g.translate(pose.x, pose.feetY);
         g.rotate(theta);
         g.scale(1.0, buckle);

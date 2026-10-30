@@ -319,6 +319,23 @@ void Game::drawHUD(Canvas& g) {
         g.drawString(hint, 14, HEIGHT - 14);
     }
 
+    // A civilian was shot: the one note about it, in the bottom-right corner.
+    if (civilianNoticeT > 0) {
+        const std::string head = "YOU KILLED A NON-HOSTILE";
+        const std::string tail = "-" + std::to_string(bal::PENALTY_CIVILIAN_SCORE) + " POINTS   -$" + std::to_string(bal::PENALTY_CIVILIAN_MONEY);
+        const double fade = std::min(1.0, civilianNoticeT / 1.0);
+        g.setFont(15, true);
+        const int w = std::max(g.stringWidth(head), g.stringWidth(tail)) + 28;
+        const int x = WIDTH - 16 - w, y = HEIGHT - 112;
+        g.setColor(RGBA(0, 0, 0, static_cast<int>(150 * fade)));
+        g.fillRoundRect(x, y, w, 46, 10, 10);
+        g.setColor(RGBA(255, 70, 60, static_cast<int>(255 * fade)));
+        g.drawString(head, x + 14, y + 20);
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, static_cast<int>(210 * fade)));
+        g.drawString(tail, x + 14, y + 38);
+    }
+
     // Kill feed under the minimap.
     {
         g.setFont(13, true);
