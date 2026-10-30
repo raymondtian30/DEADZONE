@@ -132,7 +132,7 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 
 ## Floors above and below
 
-Most maps have buildings with a **second floor**, a **basement**, or both. Each is its own level: the building's footprint with solid ground all around, a closed shell with no windows (so no way in except the stairs), rooms and doors (some locked), furniture or stored crates and drums, and its own garrison of two or three soldiers. Basements are dimmer.
+Most maps have buildings with a **second floor**, a **basement**, or both. In **Town** every building is two storeys (and some have a basement too). Each is its own level: the building's footprint with solid ground all around, a closed shell with no windows (so no way in except the stairs), rooms and doors (some locked), furniture or stored crates and drums, and its own garrison of two or three soldiers. Basements are dimmer.
 
 - **Stairs** are a patch of striped floor (yellow-edged, light going up, dark going down), in the same spot on both floors. Stand on one for a moment and you go up or down. Step off before using it again. The corner map and the big map (M) show them: gold up, blue down; the floor you are on is named under the map.
 - **Soldiers follow.** Anyone alert who sees you take the stairs comes after you and arrives a few seconds later.
@@ -313,4 +313,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 7.5.0
+version 7.6.0

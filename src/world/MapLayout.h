@@ -72,4 +72,5 @@ struct MapLayout {
     std::vector<Stair> stairs;       // stairs on this level
     // Ground floor only: the extra levels (upper floors and basements), each over or under one building.
     std::vector<std::shared_ptr<MapLayout>> floors;
+    std::vector<IRect> buildings;    // ground floor only: the footprint of every building shell
 };

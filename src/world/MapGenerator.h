@@ -110,6 +110,7 @@ private:
     std::vector<Opening> openings_;
     std::vector<Room> rooms_;
     std::vector<BuildingInfo> buildings_;   // every building shell put up (candidates for upper floors / basements)
+    bool everyBuildingHasUpper_ = false;   // town: all of the buildings are two storeys
     bool noWindows_ = false;               // floors above and below ground have no windows
     uint8_t runTint_ = 0;      // tint applied by runX / runY (exterior windows)
     bool officeRooms_ = false; // leaves of the current subdivide get furnished

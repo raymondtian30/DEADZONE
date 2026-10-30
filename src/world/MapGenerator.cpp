@@ -42,6 +42,9 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         d.locked = rand.nextDouble() < 0.4;
     }
     gen.addFloors();
+    for (const BuildingInfo& b : gen.buildings_) {
+        gen.L.buildings.push_back(b.r);
+    }
     return gen.L;
 }
 
@@ -306,6 +309,7 @@ void MapGenerator::buildOffice() {
 // Town: a 4x3 street grid. Blocks are one or two brick buildings (with an
 // alley between), a plaza, or a car park.
 void MapGenerator::buildTown() {
+    everyBuildingHasUpper_ = true;
     L.baseZone = ZoneType::Street;
     const int street = 240;
     const int cols = 4;
@@ -1033,11 +1037,13 @@ void MapGenerator::carve(const IRect& hole) {
 // A clear patch of floor inside a building, away from its doorways and cover.
 bool MapGenerator::findStairSpot(const BuildingInfo& b, IRect& out) {
     // Prefer plenty of room round it; settle for less in tight buildings.
-    for (int tries = 0; tries < 400; tries++) {
-        const int clearance = tries < 160 ? 50 : tries < 300 ? 32 : 18;
+    for (int tries = 0; tries < 900; tries++) {
+        const int clearance = tries < 160 ? 50 : tries < 300 ? 32 : tries < 500 ? 18 : tries < 700 ? 8 : 0;
         const bool tall = rand_.nextBoolean();
-        const int w = tall ? kStairW : kStairH;
-        const int h = tall ? kStairH : kStairW;
+        // Late in the search settle for a smaller patch of stairs.
+        const double shrink = tries < 500 ? 1.0 : 0.8;
+        const int w = static_cast<int>((tall ? kStairW : kStairH) * shrink);
+        const int h = static_cast<int>((tall ? kStairH : kStairW) * shrink);
         const int x = b.r.x + kOuterT + 110 + rand_.nextInt(std::max(1, b.r.width - 2 * kOuterT - 220 - w));
         const int y = b.r.y + kOuterT + 110 + rand_.nextInt(std::max(1, b.r.height - 2 * kOuterT - 220 - h));
         const IRect r{x, y, w, h};
@@ -1046,7 +1052,21 @@ bool MapGenerator::findStairSpot(const BuildingInfo& b, IRect& out) {
         for (const Stair& s : L.stairs) {
             clash = clash || s.rect.intersects({r.x - 200, r.y - 200, r.width + 400, r.height + 400});
         }
-        if (!clash && canPlace(r, clearance)) {
+        // Early on keep clear of the doorways' reserved approaches too; in a tight building, only of walls.
+        bool ok = false;
+        if (tries < 300) {
+            ok = canPlace(r, clearance);
+        } else {
+            const IRect e{r.x - clearance, r.y - clearance, r.width + 2 * clearance, r.height + 2 * clearance};
+            ok = true;
+            for (const IRect& w : L.walls) {
+                ok = ok && !w.intersects(e);
+            }
+            for (const Door& d : L.doors) {
+                ok = ok && !d.rect().intersects({e.x - 30, e.y - 30, e.width + 60, e.height + 60});
+            }
+        }
+        if (!clash && ok) {
             out = r;
             return true;
         }
@@ -1057,18 +1077,18 @@ bool MapGenerator::findStairSpot(const BuildingInfo& b, IRect& out) {
 void MapGenerator::addFloors() {
     std::vector<BuildingInfo> pool;
     for (const BuildingInfo& b : buildings_) {
-        if (b.r.width >= 600 && b.r.height >= 480) {
+        if (b.r.width >= (everyBuildingHasUpper_ ? 520 : 600) && b.r.height >= (everyBuildingHasUpper_ ? 420 : 480)) {
             pool.push_back(b);
         }
     }
     for (size_t i = pool.size(); i > 1; i--) {
         std::swap(pool[i - 1], pool[static_cast<size_t>(rand_.nextInt(static_cast<int>(i)))]);
     }
-    const size_t take = std::min<size_t>(pool.size(), 4);
+    const size_t take = everyBuildingHasUpper_ ? pool.size() : std::min<size_t>(pool.size(), 4);
     for (size_t k = 0; k < take; k++) {
         const BuildingInfo& b = pool[k];
         const bool both = k == 0 ? rand_.nextDouble() < 0.5 : rand_.nextDouble() < 0.25;
-        const bool up = k == 0 || rand_.nextDouble() < 0.7;
+        const bool up = everyBuildingHasUpper_ || k == 0 || rand_.nextDouble() < 0.7;
         const bool down = both || (!up) || rand_.nextDouble() < 0.35;
         for (int pass = 0; pass < 2; pass++) {
             const bool basement = pass == 1;

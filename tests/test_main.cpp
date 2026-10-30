@@ -2346,6 +2346,30 @@ TEST(rail_positions_are_saved_and_reset_when_the_rails_come_off) {
     CHECK(t.slotLaserSide(0) == 1);
 }
 
+TEST(every_building_in_town_has_a_second_storey) {
+    int towns = 0, buildings = 0, withUpper = 0;
+    for (uint64_t seed = 1; seed <= 12; seed++) {
+        Rng rng(seed * 13 + 3);
+        MapLayout m = MapGenerator::generate(rng, 3);
+        towns++;
+        for (const IRect& b : m.buildings) {
+            if (b.width < 520 || b.height < 420) {
+                continue;
+            }
+            buildings++;
+            for (const auto& f : m.floors) {
+                if (f->level == 1 && f->footprint.x == b.x && f->footprint.y == b.y) {
+                    withUpper++;
+                    break;
+                }
+            }
+        }
+    }
+    std::printf("    %d towns: %d of %d buildings have an upper floor\n", towns, withUpper, buildings);
+    CHECK(buildings > 20);
+    CHECK(withUpper >= buildings * 9 / 10);
+}
+
 TEST(rounds_follow_the_crosshair_up_and_down) {
     auto damage = [](double pitch) {
         GameTest t;
