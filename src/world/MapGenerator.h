@@ -21,7 +21,7 @@
 // is only placed where it keeps clearance from walls and doorways.
 class MapGenerator {
 public:
-    static constexpr int kLayoutCount = 4;
+    static constexpr int kLayoutCount = 8;
 
     // layout < 0 picks one at random.
     static MapLayout generate(Rng& rand, int layout = -1);
@@ -68,6 +68,13 @@ private:
     void buildWarehouse();
     void buildOffice();
     void buildTown();
+    // The larger maps (see MapGeneratorLarge.cpp).
+    void buildHarbor();
+    void buildEstate();
+    void buildRefinery();
+    void buildBorder();
+    void hedgeMaze(const IRect& area);
+    void divider(int x0, int y0, int x1, int y1, int gatePos, WallMat m = WallMat::Concrete);
 
     // ---- lots / buildings ----
     void compoundLot(const IRect& lot, int type);
@@ -110,6 +117,8 @@ private:
     std::vector<Opening> openings_;
     std::vector<Room> rooms_;
     std::vector<BuildingInfo> buildings_;   // every building shell put up (candidates for upper floors / basements)
+    int mapW_ = cfg::MAP_W, mapH_ = cfg::MAP_H;   // this map's size (most are the standard 4800 x 3600)
+    IRect featured_{};                     // the one building that gets an upper floor and a basement for sure
     bool everyBuildingHasUpper_ = false;   // town: all of the buildings are two storeys
     bool noWindows_ = false;               // floors above and below ground have no windows
     uint8_t runTint_ = 0;      // tint applied by runX / runY (exterior windows)

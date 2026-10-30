@@ -89,7 +89,9 @@ void Game::resetRound() {
     player.suppressorT = 0;
     placePlayerAtSpawn(levelSpawn);
     if (options.enemies) {
-        spawnEnemies(bal::ENEMY_COUNT);
+        // Bigger maps have bigger garrisons.
+        const double area = static_cast<double>(mapW) * mapH / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
+        spawnEnemies(std::max(bal::ENEMY_COUNT, static_cast<int>(std::lround(bal::ENEMY_COUNT * area))));
         spawnFloorEnemies();
     } else {
         enemies.clear();
@@ -114,7 +116,7 @@ void Game::placePlayerAtSpawn(const Vec2& preferred) {
     }
     player.x = p.x;
     player.y = p.y;
-    player.angle = std::atan2(MAP_H / 2.0 - p.y, MAP_W / 2.0 - p.x);
+    player.angle = std::atan2(mapH / 2.0 - p.y, mapW / 2.0 - p.x);
     player.pitch = 0;
 }
 
@@ -185,7 +187,7 @@ void Game::toggleHolster() {
 void Game::addOrbit(double dx, double dy) {
     orbitHeld = true;
     orbitYaw += dx * MOUSE_SENS * settings_.mouseSens;
-    orbitPitch = std::max(-0.5, std::min(0.5, orbitPitch - dy * MOUSE_Y_SENS * settings_.mouseSens));
+    orbitPitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, orbitPitch - dy * MOUSE_Y_SENS * settings_.mouseSens));
 }
 
 void Game::selectWeapon(int weapon) {
@@ -430,7 +432,7 @@ void Game::dropDemoGrenade() {
 
 // Screenshot helper: stand in the open middle of the map.
 void Game::moveToCenter() {
-    placePlayerAtSpawn({MAP_W / 2.0, MAP_H / 2.0});
+    placePlayerAtSpawn({mapW / 2.0, mapH / 2.0});
     player.angle = 0.6;
 }
 

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Config.h"
 #include "core/MathUtil.h"
 #include "world/Door.h"
 #include "world/Geometry.h"
@@ -12,7 +13,7 @@
 // Surface look of a wall block (raycaster material).
 enum class WallMat : uint8_t {
     Concrete, Brick, Plaster, Rack, Container, Crate, Car, Sandbag, Desk, Planter, Barrier,
-    Lamp, Barrel, Dumpster, Hedge, Cardboard, Cooler
+    Lamp, Barrel, Dumpster, Hedge, Cardboard, Cooler, Water
 };
 
 // wallTint bit: exterior wall with a row of windows.
@@ -55,6 +56,7 @@ struct Stair {
 // Everything a map generator produces.
 struct MapLayout {
     std::string name;
+    int width = cfg::MAP_W, height = cfg::MAP_H;   // size of the map
     std::vector<IRect> walls;
     std::vector<WallMat> wallMat;   // parallel to walls
     std::vector<uint8_t> wallTint;   // per-wall colour variant / kTintWindows

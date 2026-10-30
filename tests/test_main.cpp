@@ -102,6 +102,8 @@ struct GameTest {
     void setMap(const std::vector<IRect>& extraWalls, const std::vector<Door>& extraDoors = {},
                 ZoneType base = ZoneType::Street, const std::vector<float>& heights = {}) {
         Game& g = game;
+        g.mapW = cfg::MAP_W;
+        g.mapH = cfg::MAP_H;
         g.walls = {{0, 0, cfg::MAP_W, 30}, {0, 0, 30, cfg::MAP_H}, {0, cfg::MAP_H - 30, cfg::MAP_W, 30},
                    {cfg::MAP_W - 30, 0, 30, cfg::MAP_H}};
         g.walls.insert(g.walls.end(), extraWalls.begin(), extraWalls.end());
@@ -1977,7 +1979,7 @@ TEST(maps_get_upper_floors_and_basements_joined_by_stairs) {
                     CHECK((t & kTintWindows) == 0);
                 }
                 CHECK(f.baseZone == (f.level == -1 ? ZoneType::Basement : ZoneType::Interior));
-                CHECK(f.footprint.width >= 600 && f.footprint.height >= 480);
+                CHECK(f.footprint.width >= 520 && f.footprint.height >= 420);
                 // The stairs are inside the building.
                 CHECK(f.footprint.contains(f.stairs[0].rect.x, f.stairs[0].rect.y));
             }

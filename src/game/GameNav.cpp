@@ -29,7 +29,7 @@ void Game::buildNav() {
     for (const Door& d : doors) {
         doorRects.push_back(d.rect());
     }
-    nav.build(MAP_W, MAP_H, [this](const IRect& r) { return wallsIntersect(r); }, doorRects);
+    nav.build(mapW, mapH, [this](const IRect& r) { return wallsIntersect(r); }, doorRects);
 }
 
 Enemy* Game::enemyById(int id) {

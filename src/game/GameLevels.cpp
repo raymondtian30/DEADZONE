@@ -17,6 +17,8 @@ using namespace cfg;
 // fighting you follow you up or down.
 
 void Game::adoptLayout(MapLayout& m) {
+    mapW = m.width;
+    mapH = m.height;
     walls = std::move(m.walls);
     wallMat = std::move(m.wallMat);
     wallTint = std::move(m.wallTint);

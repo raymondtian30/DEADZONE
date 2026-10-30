@@ -241,6 +241,10 @@ MainMenu::MainMenu() {
         {"Racked hall with long", "aisles, office annex and", "a container yard."},
         {"Corridor grid, offices,", "cubicle floors and an", "open-air atrium."},
         {"Brick streets, alleys,", "plazas, car parks and", "crossings."},
+        {"Container yard, two", "warehouses and a dock", "office on a quay."},
+        {"Walled grounds, a hedge", "maze, and a manor with", "a basement."},
+        {"Tank farm, pipe racks,", "drums that go up, and", "a control bunker."},
+        {"A long crossing: check-", "point, village, then a", "fortified compound."},
     };
     for (int i = 0; i < MapGenerator::kLayoutCount; i++) {
         Rng rng(1000 + i * 77);
@@ -249,11 +253,23 @@ MainMenu::MainMenu() {
     }
 }
 
+std::vector<int> MainMenu::visibleCards() const {
+    std::vector<int> v{0};
+    for (int i = 0; i < 4; i++) {
+        const int idx = 1 + mapPage_ * 4 + i;
+        if (idx < static_cast<int>(cards_.size())) {
+            v.push_back(idx);
+        }
+    }
+    return v;
+}
+
 int MainMenu::cardAt(double mx, double my) const {
-    for (int i = 0; i < static_cast<int>(cards_.size()); i++) {
-        int x = cardX(i, static_cast<int>(cards_.size()));
+    const std::vector<int> vis = visibleCards();
+    for (size_t k = 0; k < vis.size(); k++) {
+        int x = cardX(static_cast<int>(k), static_cast<int>(vis.size()));
         if (inside(mx, my, x, kCardY, kCardW, kCardH)) {
-            return i;
+            return vis[k];
         }
     }
     return -1;
@@ -319,6 +335,20 @@ constexpr double kTimeX = 112, kWeatherX = 572;
 MenuAction MainMenu::updateMapTab(double mx, double my) {
     const int n = static_cast<int>(cards_.size());
     hover_ = cardAt(mx, my);
+    hoverPage_ = -1;
+    for (int p = 0; p < 2; p++) {
+        if (inside(mx, my, WIDTH / 2.0 - 190 + p * 200, 130, 180, 24)) {
+            hoverPage_ = p;
+        }
+    }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverPage_ >= 0) {
+        mapPage_ = hoverPage_;
+        if (selected_ != 0) {
+            selected_ = 1 + mapPage_ * 4;
+            return MenuAction::SelectionChanged;
+        }
+        return MenuAction::None;
+    }
     hoverPill_ = -1;
     for (int i = 0; i <= env::TIME_COUNT; i++) {
         if (inside(mx, my, kTimeX + i * (kPillW + kPillGap), kPillY, kPillW, kPillH)) {
@@ -336,10 +366,12 @@ MenuAction MainMenu::updateMapTab(double mx, double my) {
     }
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
         selected_ = (selected_ + n - 1) % n;
+        mapPage_ = selected_ >= 5 ? 1 : selected_ >= 1 ? 0 : mapPage_;
         return MenuAction::SelectionChanged;
     }
     if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) {
         selected_ = (selected_ + 1) % n;
+        mapPage_ = selected_ >= 5 ? 1 : selected_ >= 1 ? 0 : mapPage_;
         return MenuAction::SelectionChanged;
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hover_ >= 0) {
@@ -1077,7 +1109,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
     const double px = x + 12;
     const double py = y + 46;
     const double pw = kCardW - 24;
-    const double ph = pw * MAP_H / MAP_W;
+    const double ph = pw * 0.75;   // every preview sits in the same frame
     g.setColor(RGBA(10, 12, 14, 220));
     g.fillRoundRect(px - 2, py - 2, pw + 4, ph + 4, 8, 8);
     if (c.preview.walls.empty()) {
@@ -1085,27 +1117,34 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
         g.setColor(RGBA(255, 255, 255, 120 + static_cast<int>(60 * std::sin(time * 2))));
         centered(g, "?", px + pw / 2, py + ph / 2 + 24);
     } else {
-        const double sx = pw / MAP_W;
-        const double sy = ph / MAP_H;
+        // The map at its own proportions, centred in the frame.
+        const double s = std::min(pw / c.preview.width, ph / c.preview.height);
+        const double mw = c.preview.width * s, mh = c.preview.height * s;
+        const double ox = px + (pw - mw) / 2, oy = py + (ph - mh) / 2;
+        const double sx = s, sy = s;
         g.setColor(zoneTint(c.preview.baseZone));
-        g.fillRect(px, py, pw, ph);
+        g.fillRect(ox, oy, mw, mh);
         for (const Zone& z : c.preview.zones) {
             g.setColor(zoneTint(z.type));
-            g.fillRect(px + z.r.x * sx, py + z.r.y * sy, z.r.width * sx, z.r.height * sy);
+            g.fillRect(ox + z.r.x * sx, oy + z.r.y * sy, z.r.width * sx, z.r.height * sy);
         }
         for (size_t k = 0; k < c.preview.walls.size(); k++) {
             const IRect& w = c.preview.walls[k];
-            bool low = c.preview.wallHeight[k] < 0.99f;
-            g.setColor(low ? RGBA(170, 150, 110) : RGBA(196, 196, 190));
-            g.fillRect(px + w.x * sx, py + w.y * sy, std::max(1.0, w.width * sx), std::max(1.0, w.height * sy));
+            if (c.preview.wallMat[k] == WallMat::Water) {
+                g.setColor(RGBA(40, 84, 128));
+            } else {
+                const bool low = c.preview.wallHeight[k] < 0.99f;
+                g.setColor(low ? RGBA(170, 150, 110) : RGBA(196, 196, 190));
+            }
+            g.fillRect(ox + w.x * sx, oy + w.y * sy, std::max(1.0, w.width * sx), std::max(1.0, w.height * sy));
         }
         g.setColor(pal::DoorLight);
         for (const Door& d : c.preview.doors) {
             IRect r = d.rect();
-            g.fillRect(px + r.x * sx, py + r.y * sy, std::max(1.5, r.width * sx), std::max(1.5, r.height * sy));
+            g.fillRect(ox + r.x * sx, oy + r.y * sy, std::max(1.5, r.width * sx), std::max(1.5, r.height * sy));
         }
         g.setColor(pal::Green);
-        g.fillOval(px + c.preview.spawn.x * sx - 3, py + c.preview.spawn.y * sy - 3, 6, 6);
+        g.fillOval(ox + c.preview.spawn.x * sx - 3, oy + c.preview.spawn.y * sy - 3, 6, 6);
     }
 
     g.setFont(13, false);
@@ -1118,9 +1157,22 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
 void MainMenu::drawMapTab(Canvas& g, double time) const {
     g.setFont(14, false);
     g.setColor(RGBA(255, 255, 255, 150));
-    centered(g, "CHOOSE A MAP", WIDTH / 2.0, 150);
-    for (int i = 0; i < static_cast<int>(cards_.size()); i++) {
-        drawCard(g, i, cardX(i, static_cast<int>(cards_.size())), kCardY + 8, time);
+    g.drawString("CHOOSE A MAP", 60, 148);
+    {
+        const char* const pages[2] = {"STANDARD MAPS", "LARGE MAPS"};
+        for (int p = 0; p < 2; p++) {
+            const double x = WIDTH / 2.0 - 190 + p * 200;
+            const bool sel = mapPage_ == p;
+            g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hoverPage_ == p ? 56 : 24));
+            g.fillRoundRect(x, 128, 180, 24, 12, 12);
+            g.setFont(12, true);
+            g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
+            centered(g, pages[p], x + 90, 145);
+        }
+    }
+    const std::vector<int> vis = visibleCards();
+    for (size_t k = 0; k < vis.size(); k++) {
+        drawCard(g, vis[k], cardX(static_cast<int>(k), static_cast<int>(vis.size())), kCardY + 8, time);
     }
 
     // Time of day and weather.

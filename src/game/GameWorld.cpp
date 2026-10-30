@@ -135,7 +135,7 @@ bool Game::isFree(double x, double y, double margin) const {
             return false;
         }
     }
-    return x > 0 && x < MAP_W && y > 0 && y < MAP_H;
+    return x > 0 && x < mapW && y > 0 && y < mapH;
 }
 
 // ============================================================
@@ -147,8 +147,8 @@ Vec2 Game::freeSpot(double margin) {
     const bool floor = levelKind != 0;
     const double x0 = floor ? levelFootprint.x : 100.0;
     const double y0 = floor ? levelFootprint.y : 100.0;
-    const double w = floor ? levelFootprint.width : MAP_W - 200.0;
-    const double h = floor ? levelFootprint.height : MAP_H - 200.0;
+    const double w = floor ? levelFootprint.width : mapW - 200.0;
+    const double h = floor ? levelFootprint.height : mapH - 200.0;
     for (int i = 0; i < 400; i++) {
         double x = x0 + rand.nextDouble() * w;
         double y = y0 + rand.nextDouble() * h;
@@ -156,7 +156,7 @@ Vec2 Game::freeSpot(double margin) {
             return {x, y};
         }
     }
-    return floor ? Vec2{x0 + w / 2, y0 + h / 2} : Vec2{MAP_W / 2.0 + 300, MAP_H / 2.0};
+    return floor ? Vec2{x0 + w / 2, y0 + h / 2} : Vec2{mapW / 2.0 + 300, mapH / 2.0};
 }
 
 // Enemies start spread over the main connected area, far from the player
@@ -216,8 +216,8 @@ int Game::cellY(double v) const {
 }
 
 void Game::buildWallGrid() {
-    gridW = MAP_W / GRID_CELL + 1;
-    gridH = MAP_H / GRID_CELL + 1;
+    gridW = mapW / GRID_CELL + 1;
+    gridH = mapH / GRID_CELL + 1;
 
     const int n = static_cast<int>(walls.size());
     wallX0.resize(n);

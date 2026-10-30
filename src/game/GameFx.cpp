@@ -673,6 +673,11 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
             break;
         }
         case WallMat::Cooler: r = 150; g = 190; b = 228; break;
+        case WallMat::Water: {
+            const int ripple = static_cast<int>(((materialNoise(wx >> 3, wy >> 3) >> 28) & 7)) - 3 + static_cast<int>(std::sin((wx + wy) * 0.03 + timeNow * 1.2) * 5);
+            r = 36 + ripple; g = 82 + ripple * 2; b = 118 + ripple * 2;
+            break;
+        }
         case WallMat::Planter: {
             int leaf = static_cast<int>((materialNoise(wx >> 2, wy >> 2) >> 27) & 31);
             r = 40 + leaf; g = 82 + leaf; b = 36 + leaf / 2;
@@ -705,8 +710,8 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     uint32_t* px = worldPx.data();
     const uint8_t* zgrid = zoneGrid.data();
     const uint8_t* paintGrid = paint.data();
-    const int pgW = MAP_W / PAINT_CELL;
-    const int pgH = MAP_H / PAINT_CELL;
+    const int pgW = mapW / PAINT_CELL;
+    const int pgH = mapH / PAINT_CELL;
     const int zgW = gridW;
     const int zgH = gridH;
 
@@ -861,19 +866,40 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                                 break;
                             }
                             case kPaintStain: r = r * 6 / 10; g = g * 6 / 10; b = b * 62 / 100; break;
-                            case kPaintStairUp: {
-                                const bool tread = ((wy >> 4) & 1) != 0;   // light treads, shadowed risers
-                                r = (tread ? 196 : 148) + grain; g = (tread ? 190 : 142) + grain; b = (tread ? 174 : 128) + grain;
-                                if ((wx & 63) < 4 || (wx & 63) > 59) {
-                                    r = 214; g = 178; b = 52;   // yellow edge strips
-                                }
-                                break;
-                            }
+                            case kPaintStairUp:
                             case kPaintStairDown: {
-                                const bool tread = ((wy >> 4) & 1) != 0;
-                                r = (tread ? 72 : 34) + grain; g = (tread ? 70 : 33) + grain; b = (tread ? 66 : 31) + grain;
-                                if ((wx & 63) < 4 || (wx & 63) > 59) {
-                                    r = 214; g = 178; b = 52;
+                                // A real staircase: treads and risers along the way it runs, light and rising
+                                // going up, dark and sinking going down, with yellow handrail strips either side.
+                                const bool up = paintGrid[pcy * pgW + pcx] == kPaintStairUp;
+                                const Stair* st = nullptr;
+                                for (const Stair& cand : stairs) {
+                                    if (cand.rect.contains(wx, wy)) {
+                                        st = &cand;
+                                        break;
+                                    }
+                                }
+                                if (st == nullptr) {
+                                    r = g = b = up ? 170 : 40;
+                                    break;
+                                }
+                                const bool alongX = st->rect.width > st->rect.height;
+                                const double len = alongX ? st->rect.width : st->rect.height;
+                                const double wid = alongX ? st->rect.height : st->rect.width;
+                                const double along = (alongX ? wx - st->rect.x : wy - st->rect.y) / len;
+                                const double across = (alongX ? wy - st->rect.y : wx - st->rect.x);
+                                const double steps = len / 26.0;
+                                const double fs = along * steps - std::floor(along * steps);
+                                const bool tread = fs < 0.72;
+                                double k = up ? 0.62 + 0.38 * along : 1.0 - 0.9 * along;   // brighter up, darker down
+                                if (!tread) {
+                                    k *= 0.55;   // the riser in shadow
+                                }
+                                const int base = up ? 190 : 120;
+                                r = static_cast<int>(base * k) + grain;
+                                g = static_cast<int>((base - 4) * k) + grain;
+                                b = static_cast<int>((base - 18) * k) + grain;
+                                if (across < 9 || across > wid - 9) {
+                                    r = 214; g = 178; b = 52;   // handrails
                                 }
                                 break;
                             }

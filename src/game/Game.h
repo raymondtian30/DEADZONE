@@ -534,6 +534,7 @@ private:
     std::chrono::steady_clock::time_point startTime;
 
     Player player;
+    int mapW = cfg::MAP_W, mapH = cfg::MAP_H;   // size of this map
     std::vector<IRect> walls;
     std::unordered_set<int> brokenPanes;   // wall index * 64 + pane (see world/Windows.h)
     std::vector<WallMat> wallMat;

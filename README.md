@@ -22,7 +22,7 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
-- **Map:** pick one of four layouts, a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
+- **Map:** pick one of eight layouts (four standard, four large, on two pages), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
 - **Loadout:** choose a primary, a secondary and two utilities. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below).
@@ -138,11 +138,26 @@ Bullets go through cover. Each round carries a penetration power and each materi
 
 Rounds are now swept along their whole path each frame, so a low frame rate cannot make a bullet skip over a thin wall.
 
+## The maps
+
+| Map | Size | What it is |
+|---|---|---|
+| Compound | 4800 x 3600 | Walled base: parade ground, barracks, motor pools |
+| Warehouse | 4800 x 3600 | A racked hall, an office annex and a container yard |
+| Office | 4800 x 3600 | Corridor grid, cubicle floors, an open-air atrium |
+| Town | 4800 x 3600 | Brick streets and alleys; every building has a second storey |
+| **Harbor** | 7200 x 4800 | A quay with three piers over the water, ships tied up, a container yard in rows, two racked warehouses and a dock office (two floors and a basement) |
+| **Estate** | 7200 x 5400 | Walled grounds: gatehouse and drive, gardens with a tall hedge maze and guest houses, a garage block, and the manor (two floors and a basement) behind a fountain court |
+| **Refinery** | 7200 x 4800 | A tank farm with bund walls, pipe racks and reactors, clusters of drums (the red ones explode), pump houses, and a control building with a bunker |
+| **Border** | 9600 x 3600 | A long crossing in three sections: a checkpoint of barrier chicanes and booths, a two-storey village with a square, and a fortified compound with barracks and a bunker |
+
+The large maps have a wall and a gate between each of their three sections, bigger garrisons (scaled to the map's area), their own surfaces (paving, gravel, lawns, water you can shoot over but not cross) and are built in [src/world/MapGeneratorLarge.cpp](src/world/MapGeneratorLarge.cpp).
+
 ## Floors above and below
 
 Most maps have buildings with a **second floor**, a **basement**, or both. In **Town** every building is two storeys (and some have a basement too). Each is its own level: the building's footprint with solid ground all around, a closed shell with no windows (so no way in except the stairs), rooms and doors (some locked), furniture or stored crates and drums, and its own garrison of two or three soldiers. Basements are dimmer.
 
-- **Stairs** are a patch of striped floor (yellow-edged, light going up, dark going down), in the same spot on both floors. Stand on one for a moment and you go up or down. Step off before using it again. The corner map and the big map (M) show them: gold up, blue down; the floor you are on is named under the map.
+- **Stairs** are a flight of treads and risers with yellow handrails (light and rising going up, dark and sinking going down), in the same spot on both floors. Stand on one for a moment and you go up or down. Step off before using it again. The corner map and the big map (M) show them: gold up, blue down; the floor you are on is named under the map.
 - **Soldiers follow.** Anyone alert who sees you take the stairs comes after you and arrives a few seconds later.
 - **Noise carries up and down stairwells.** A gunshot or explosion near a staircase draws soldiers from the other floor to see what it was; quiet noises do not carry. Soldiers on floors you are not on otherwise stay where they are.
 - Everything else works on every floor: breakable props and lights, wallbanging (floors do not shoot through ceilings), doors, lockpicking.
@@ -321,4 +336,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 7.9.0
+version 8.0.0

@@ -29,7 +29,7 @@ inline constexpr double FOV = kPi / 2.4;
 
 inline constexpr double MOUSE_SENS = 0.0065;
 inline constexpr double MOUSE_Y_SENS = 0.0045;
-inline constexpr double PITCH_MAX = 0.45;
+inline constexpr double PITCH_MAX = 1.3;   // about 75 degrees up or down: the view is tilted, so far past that it would tear
 // Wall-height scale: world-units -> pixels. Lower = shorter walls on
 // screen = less claustrophobic. MUST stay in sync everywhere (walls,
 // doors, enemies, projectiles) or sprites detach from walls.

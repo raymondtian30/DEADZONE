@@ -17,7 +17,7 @@ constexpr int kDoorW = 110;
 constexpr int kOpenW = 140;
 constexpr int kTintCount = 5;
 
-const char* const kLayoutNames[MapGenerator::kLayoutCount] = {"COMPOUND", "WAREHOUSE", "OFFICE", "TOWN"};
+const char* const kLayoutNames[MapGenerator::kLayoutCount] = {"COMPOUND", "WAREHOUSE", "OFFICE", "TOWN", "HARBOR", "ESTATE", "REFINERY", "BORDER"};
 
 enum Side { kTop = 1, kBottom = 2, kLeft = 4, kRight = 8 };
 
@@ -29,19 +29,31 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         layout = rand.nextInt(kLayoutCount);
     }
     gen.L.name = kLayoutNames[layout];
-    gen.L.paint.assign(static_cast<size_t>(MAP_W / PAINT_CELL) * (MAP_H / PAINT_CELL), kPaintNone);
+    // The large maps are bigger than the standard 4800 x 3600.
+    static const int kSizes[MapGenerator::kLayoutCount][2] = {
+        {cfg::MAP_W, cfg::MAP_H}, {cfg::MAP_W, cfg::MAP_H}, {cfg::MAP_W, cfg::MAP_H}, {cfg::MAP_W, cfg::MAP_H},
+        {7200, 4800}, {7200, 5400}, {7200, 4800}, {9600, 3600}};
+    gen.mapW_ = kSizes[layout][0];
+    gen.mapH_ = kSizes[layout][1];
+    gen.L.paint.assign(static_cast<size_t>(gen.mapW_ / PAINT_CELL) * (gen.mapH_ / PAINT_CELL), kPaintNone);
     gen.border();
     switch (layout) {
         case 0: gen.buildCompound(); break;
         case 1: gen.buildWarehouse(); break;
         case 2: gen.buildOffice(); break;
-        default: gen.buildTown(); break;
+        case 3: gen.buildTown(); break;
+        case 4: gen.buildHarbor(); break;
+        case 5: gen.buildEstate(); break;
+        case 6: gen.buildRefinery(); break;
+        default: gen.buildBorder(); break;
     }
     gen.furnishRooms();
     for (Door& d : gen.L.doors) {
         d.locked = rand.nextDouble() < 0.4;
     }
     gen.addFloors();
+    gen.L.width = gen.mapW_;
+    gen.L.height = gen.mapH_;
     for (const BuildingInfo& b : gen.buildings_) {
         gen.L.buildings.push_back(b.r);
     }
@@ -49,10 +61,10 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
 }
 
 void MapGenerator::border() {
-    wall({0, 0, MAP_W, kBorder}, WallMat::Concrete);
-    wall({0, 0, kBorder, MAP_H}, WallMat::Concrete);
-    wall({0, MAP_H - kBorder, MAP_W, kBorder}, WallMat::Concrete);
-    wall({MAP_W - kBorder, 0, kBorder, MAP_H}, WallMat::Concrete);
+    wall({0, 0, mapW_, kBorder}, WallMat::Concrete);
+    wall({0, 0, kBorder, mapH_}, WallMat::Concrete);
+    wall({0, mapH_ - kBorder, mapW_, kBorder}, WallMat::Concrete);
+    wall({mapW_ - kBorder, 0, kBorder, mapH_}, WallMat::Concrete);
 }
 
 // ============================================================
@@ -68,7 +80,7 @@ void MapGenerator::buildCompound() {
     const int xs[4] = {250, 1500 + range(-60, 60), 3040 + range(-60, 60), 4550};
     const int ys[4] = {250, 1100 + range(-50, 50), 2240 + range(-50, 50), 3350};
     const int street = 260;
-    const Vec2 corners[4] = {{140, 140}, {MAP_W - 140.0, 140}, {140, MAP_H - 140.0}, {MAP_W - 140.0, MAP_H - 140.0}};
+    const Vec2 corners[4] = {{140, 140}, {mapW_ - 140.0, 140}, {140, mapH_ - 140.0}, {mapW_ - 140.0, mapH_ - 140.0}};
     L.spawn = corners[rand_.nextInt(4)];
 
     // 0 office, 1 barracks, 2 warehouse, 3 motor pool, 4 yard with hut
@@ -91,20 +103,20 @@ void MapGenerator::buildCompound() {
 
     // Ring road and cross streets: dashed white centre lines.
     for (int row = 1; row < 3; row++) {
-        dashedLine(kBorder + 60, ys[row], MAP_W - kBorder - 60, ys[row], 90, 110, kPaintWhite);
+        dashedLine(kBorder + 60, ys[row], mapW_ - kBorder - 60, ys[row], 90, 110, kPaintWhite);
     }
     for (int col = 1; col < 3; col++) {
-        dashedLine(xs[col], kBorder + 60, xs[col], MAP_H - kBorder - 60, 90, 110, kPaintWhite);
+        dashedLine(xs[col], kBorder + 60, xs[col], mapH_ - kBorder - 60, 90, 110, kPaintWhite);
     }
-    dashedLine(kBorder + 60, 140, MAP_W - kBorder - 60, 140, 90, 110, kPaintWhite);
-    dashedLine(kBorder + 60, MAP_H - 140, MAP_W - kBorder - 60, MAP_H - 140, 90, 110, kPaintWhite);
-    stains({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 40);
+    dashedLine(kBorder + 60, 140, mapW_ - kBorder - 60, 140, 90, 110, kPaintWhite);
+    dashedLine(kBorder + 60, mapH_ - 140, mapW_ - kBorder - 60, mapH_ - 140, 90, 110, kPaintWhite);
+    stains({kBorder, kBorder, mapW_ - 2 * kBorder, mapH_ - 2 * kBorder}, 40);
 
     // Road blocks on the streets break up the longest sightlines.
-    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 12, kBarrier | kSandbags | kCar, 70);
+    scatter({kBorder, kBorder, mapW_ - 2 * kBorder, mapH_ - 2 * kBorder}, 12, kBarrier | kSandbags | kCar, 70);
     // Street lamps along the roads, bins and drums by the buildings.
-    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 12, kLamp, 50);
-    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 8, kDumpster | kBarrel, 80);
+    scatter({kBorder, kBorder, mapW_ - 2 * kBorder, mapH_ - 2 * kBorder}, 12, kLamp, 50);
+    scatter({kBorder, kBorder, mapW_ - 2 * kBorder, mapH_ - 2 * kBorder}, 8, kDumpster | kBarrel, 80);
 }
 
 void MapGenerator::compoundLot(const IRect& lot, int type) {
@@ -178,7 +190,7 @@ void MapGenerator::compoundLot(const IRect& lot, int type) {
 // guard hut by the west gate.
 void MapGenerator::buildWarehouse() {
     L.baseZone = ZoneType::Yard;
-    L.spawn = {140, MAP_H - 140.0};
+    L.spawn = {140, mapH_ - 140.0};
 
     const int hx0 = range(560, 680);
     const int hy0 = range(380, 460);
@@ -215,13 +227,13 @@ void MapGenerator::buildWarehouse() {
 
     // Office annex east of the hall (shares the hall's east wall).
     IRect annex{hall.x + hall.width - 34, hall.y, range(1000, 1150), annexY1 - hall.y};
-    annex.width = std::min(annex.width, MAP_W - 260 - annex.x);
+    annex.width = std::min(annex.width, mapW_ - 260 - annex.x);
     building(annex, WallMat::Concrete, WallMat::Plaster, ZoneType::Interior, range(280, 330),
              kTop | kBottom | kRight, 3, true, kLeft);
 
     // Container yard south of the hall: rows of containers form lanes.
-    IRect yard{kBorder + 200, hall.y + hall.height + 120, MAP_W - 2 * kBorder - 400,
-               MAP_H - kBorder - (hall.y + hall.height + 120) - 120};
+    IRect yard{kBorder + 200, hall.y + hall.height + 120, mapW_ - 2 * kBorder - 400,
+               mapH_ - kBorder - (hall.y + hall.height + 120) - 120};
     L.zones.push_back({yard, ZoneType::Yard});
     for (int row = 0; row < 3; row++) {
         int y = yard.y + 150 + row * (yard.height - 300) / 2 + range(-30, 30);
@@ -236,7 +248,7 @@ void MapGenerator::buildWarehouse() {
     stains(yard, 25);
 
     // West gate yard with a guard hut, north service road with barriers.
-    IRect west{kBorder, kBorder, hall.x - kBorder, MAP_H - 2 * kBorder};
+    IRect west{kBorder, kBorder, hall.x - kBorder, mapH_ - 2 * kBorder};
     IRect hut{kBorder + range(90, 130), hall.y + range(200, 600), range(340, 400), range(280, 340)};
     hut.width = std::min(hut.width, hall.x - hut.x - 120);
     building(hut, WallMat::Brick, WallMat::Plaster, ZoneType::Interior, 0, kTop | kBottom | kRight, 2, false);
@@ -245,8 +257,8 @@ void MapGenerator::buildWarehouse() {
     for (int k = 0; k < 4; k++) {
         placeCover(kBarrier, hall.x + 300 + k * 260, kBorder + 110 + (k % 2) * 120, 60);
     }
-    scatter({hall.x, kBorder, MAP_W - hall.x - kBorder, hall.y - kBorder}, range(5, 6), kBarrier | kCar | kSandbags, 70);
-    scatter({annex.x, annex.y + annex.height, MAP_W - annex.x - kBorder, hall.y + hall.height - annex.y - annex.height},
+    scatter({hall.x, kBorder, mapW_ - hall.x - kBorder, hall.y - kBorder}, range(5, 6), kBarrier | kCar | kSandbags, 70);
+    scatter({annex.x, annex.y + annex.height, mapW_ - annex.x - kBorder, hall.y + hall.height - annex.y - annex.height},
             range(3, 5), kCrates | kContainer | kBarrier, 95);
 
 }
@@ -259,8 +271,8 @@ void MapGenerator::buildOffice() {
     const int half = 100;
     const int cx[2] = {1550 + range(-120, 120), 3250 + range(-120, 120)};
     const int cy[2] = {1150 + range(-100, 100), 2450 + range(-100, 100)};
-    const int bx[4] = {kBorder, cx[0], cx[1], MAP_W - kBorder};
-    const int by[4] = {kBorder, cy[0], cy[1], MAP_H - kBorder};
+    const int bx[4] = {kBorder, cx[0], cx[1], mapW_ - kBorder};
+    const int by[4] = {kBorder, cy[0], cy[1], mapH_ - kBorder};
     L.spawn = {static_cast<double>(cx[rand_.nextInt(2)]), 110};
 
     std::vector<int> types = {0, 0, 0, 1, 1, 2, 0, 1};  // 0 offices, 1 open plan, 2 server rooms
@@ -314,8 +326,8 @@ void MapGenerator::buildTown() {
     const int street = 240;
     const int cols = 4;
     const int rows = 3;
-    const int bw = (MAP_W - 2 * kBorder - (cols + 1) * street) / cols;
-    const int bh = (MAP_H - 2 * kBorder - (rows + 1) * street) / rows;
+    const int bw = (mapW_ - 2 * kBorder - (cols + 1) * street) / cols;
+    const int bh = (mapH_ - 2 * kBorder - (rows + 1) * street) / rows;
     L.spawn = {kBorder + street / 2.0, kBorder + street / 2.0};
 
     std::vector<int> types(cols * rows);
@@ -379,11 +391,11 @@ void MapGenerator::buildTown() {
     // junctions, then parked cars and road blocks.
     for (int row = 0; row <= rows; row++) {
         int y = kBorder + row * (bh + street) + street / 2;
-        dashedLine(kBorder + 40, y, MAP_W - kBorder - 40, y, 80, 80, kPaintYellow);
+        dashedLine(kBorder + 40, y, mapW_ - kBorder - 40, y, 80, 80, kPaintYellow);
     }
     for (int col = 0; col <= cols; col++) {
         int x = kBorder + col * (bw + street) + street / 2;
-        dashedLine(x, kBorder + 40, x, MAP_H - kBorder - 40, 80, 80, kPaintYellow);
+        dashedLine(x, kBorder + 40, x, mapH_ - kBorder - 40, 80, 80, kPaintYellow);
     }
     for (int row = 0; row <= rows; row++) {
         for (int col = 0; col <= cols; col++) {
@@ -395,10 +407,10 @@ void MapGenerator::buildTown() {
             }
         }
     }
-    stains({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 50);
-    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 16, kCar | kBarrier, 70);
-    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 16, kLamp, 50);
-    scatter({kBorder, kBorder, MAP_W - 2 * kBorder, MAP_H - 2 * kBorder}, 10, kDumpster | kBarrel, 80);
+    stains({kBorder, kBorder, mapW_ - 2 * kBorder, mapH_ - 2 * kBorder}, 50);
+    scatter({kBorder, kBorder, mapW_ - 2 * kBorder, mapH_ - 2 * kBorder}, 16, kCar | kBarrier, 70);
+    scatter({kBorder, kBorder, mapW_ - 2 * kBorder, mapH_ - 2 * kBorder}, 16, kLamp, 50);
+    scatter({kBorder, kBorder, mapW_ - 2 * kBorder, mapH_ - 2 * kBorder}, 10, kDumpster | kBarrel, 80);
 
 }
 
@@ -611,8 +623,8 @@ void MapGenerator::wall(const IRect& r, WallMat m, uint8_t tint, float height) {
 }
 
 void MapGenerator::paintRect(const IRect& r, uint8_t paint) {
-    const int pw = MAP_W / PAINT_CELL;
-    const int ph = MAP_H / PAINT_CELL;
+    const int pw = mapW_ / PAINT_CELL;
+    const int ph = mapH_ / PAINT_CELL;
     int x0 = std::max(0, r.x / PAINT_CELL);
     int y0 = std::max(0, r.y / PAINT_CELL);
     int x1 = std::min(pw - 1, (r.x + r.width - 1) / PAINT_CELL);
@@ -773,7 +785,7 @@ void MapGenerator::addOpening(const Gap& g, double cx, double cy, bool alongX, i
 
 bool MapGenerator::canPlace(const IRect& r, int clearance) const {
     IRect e{r.x - clearance, r.y - clearance, r.width + 2 * clearance, r.height + 2 * clearance};
-    if (e.x < kBorder || e.y < kBorder || e.x + e.width > MAP_W - kBorder || e.y + e.height > MAP_H - kBorder) {
+    if (e.x < kBorder || e.y < kBorder || e.x + e.width > mapW_ - kBorder || e.y + e.height > mapH_ - kBorder) {
         return false;
     }
     for (const IRect& w : L.walls) {
@@ -1084,10 +1096,16 @@ void MapGenerator::addFloors() {
     for (size_t i = pool.size(); i > 1; i--) {
         std::swap(pool[i - 1], pool[static_cast<size_t>(rand_.nextInt(static_cast<int>(i)))]);
     }
-    const size_t take = everyBuildingHasUpper_ ? pool.size() : std::min<size_t>(pool.size(), 4);
+    for (size_t i = 0; i < pool.size(); i++) {
+        if (featured_.width > 0 && pool[i].r.x == featured_.x && pool[i].r.y == featured_.y) {
+            std::swap(pool[0], pool[i]);   // the featured building always gets its floors
+        }
+    }
+    const size_t take = everyBuildingHasUpper_ ? pool.size() : std::min<size_t>(pool.size(), mapW_ * mapH_ > 20000000 ? 6 : 4);
     for (size_t k = 0; k < take; k++) {
         const BuildingInfo& b = pool[k];
-        const bool both = k == 0 ? rand_.nextDouble() < 0.5 : rand_.nextDouble() < 0.25;
+        const bool isFeatured = featured_.width > 0 && b.r.x == featured_.x && b.r.y == featured_.y;
+        const bool both = isFeatured || (k == 0 ? rand_.nextDouble() < 0.5 : rand_.nextDouble() < 0.25);
         const bool up = everyBuildingHasUpper_ || k == 0 || rand_.nextDouble() < 0.7;
         const bool down = both || (!up) || rand_.nextDouble() < 0.35;
         for (int pass = 0; pass < 2; pass++) {
@@ -1112,19 +1130,23 @@ void MapGenerator::addFloors() {
 std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool basement, const IRect& stair,
                                                    int /*groundIdx*/, Vec2 groundArrive) {
     MapGenerator g(rand_);
+    g.mapW_ = mapW_;
+    g.mapH_ = mapH_;
     g.noWindows_ = true;
     g.L.name = L.name;
     g.L.level = basement ? -1 : 1;
     g.L.footprint = b.r;
+    g.L.width = mapW_;
+    g.L.height = mapH_;
     g.L.baseZone = basement ? ZoneType::Basement : ZoneType::Interior;
-    g.L.paint.assign(static_cast<size_t>(MAP_W / PAINT_CELL) * (MAP_H / PAINT_CELL), kPaintNone);
+    g.L.paint.assign(static_cast<size_t>(mapW_ / PAINT_CELL) * (mapH_ / PAINT_CELL), kPaintNone);
 
     // Solid ground all round the building: this level is only the footprint.
     const IRect r = b.r;
-    g.wall({0, 0, MAP_W, r.y}, WallMat::Concrete);
-    g.wall({0, r.y + r.height, MAP_W, MAP_H - r.y - r.height}, WallMat::Concrete);
+    g.wall({0, 0, mapW_, r.y}, WallMat::Concrete);
+    g.wall({0, r.y + r.height, mapW_, mapH_ - r.y - r.height}, WallMat::Concrete);
     g.wall({0, r.y, r.x, r.height}, WallMat::Concrete);
-    g.wall({r.x + r.width, r.y, MAP_W - r.x - r.width, r.height}, WallMat::Concrete);
+    g.wall({r.x + r.width, r.y, mapW_ - r.x - r.width, r.height}, WallMat::Concrete);
 
     const ZoneType zone = basement ? ZoneType::Basement : ZoneType::Interior;
     const WallMat inner = basement ? WallMat::Concrete : WallMat::Plaster;

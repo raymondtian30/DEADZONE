@@ -28,6 +28,7 @@ inline double resist(WallMat m) {
         case WallMat::Hedge: return 0.15;      // leaves: hides you, does not stop anything
         case WallMat::Cardboard: return 0.2;
         case WallMat::Cooler: return 0.5;
+        case WallMat::Water: return 0.0;       // you can shoot over it
     }
     return 1.0;
 }

@@ -406,8 +406,8 @@ void Game::drawMinimap(Canvas& g) const {
     const int mapHeight = 118;
     const int mapX = WIDTH - mapWidth - 16;
     const int mapY = 54;
-    const double scaleX = mapWidth / static_cast<double>(MAP_W);
-    const double scaleY = mapHeight / static_cast<double>(MAP_H);
+    const double scaleX = mapWidth / static_cast<double>(mapW);
+    const double scaleY = mapHeight / static_cast<double>(mapH);
 
     // The big map replaces the corner map while it is open.
     if (showBigMap) {
@@ -477,8 +477,8 @@ void Game::drawBigMap(Canvas& g) const {
     const int h = 420;
     const int x = WIDTH / 2 - w / 2;
     const int y = HEIGHT / 2 - h / 2;
-    const double sx = w / static_cast<double>(MAP_W);
-    const double sy = h / static_cast<double>(MAP_H);
+    const double sx = w / static_cast<double>(mapW);
+    const double sy = h / static_cast<double>(mapH);
 
     g.setColor(RGBA(0, 0, 0, 110));
     g.fillRect(0, 0, WIDTH, HEIGHT);
