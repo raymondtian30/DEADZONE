@@ -689,7 +689,20 @@ double Game::thirdPersonShoulder() const {
 
 // Effective field of view: narrows while aiming (zoom feel).
 double Game::viewFov() const {
+    if (ambientView) {
+        return FOV;
+    }
     return FOV + (wdef().adsFov - FOV) * ads01;
+}
+
+// How big the scope's window is: it opens out from the middle as the sights come up.
+double Game::lensRadius() const {
+    if (!wdef().scoped || thirdPerson) {
+        return 0;
+    }
+    const double full = wdef().scopeStyle == 1 ? 230.0 : 270.0;
+    const double open = std::max(0.0, std::min(1.0, (ads01 - 0.15) / 0.5));
+    return full * open * open * (3 - 2 * open);
 }
 
 // Camera roll in radians. Leaning left tilts the head left, which rotates

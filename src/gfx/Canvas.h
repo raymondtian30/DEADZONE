@@ -87,6 +87,11 @@ public:
     // nearer scenery back over sprites.
     void drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, int rh, int fullW, int fullH, bool smooth);
 
+    // ---- clipping ----
+    // Everything drawn until clearClip() is cut off outside this screen rectangle (no transform applied).
+    void setClip(double x, double y, double w, double h);
+    void clearClip();
+
     // ---- per-vertex coloured triangles (current transform applies) ----
     void beginTriangles();
     void vertex(double x, double y, RGBA c);

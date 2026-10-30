@@ -20,7 +20,19 @@ bool plainConcreteSeams(WallMat m) {
 // ============================================================
 
 void Game::render(Canvas& g) {
-    renderScene(g);
+    const double lens = lensRadius();
+    if (lens > 4) {
+        // Round the scope: the whole view at the normal field of view, so you do not lose the room...
+        ambientView = true;
+        renderScene(g);
+        ambientView = false;
+        // ...and the magnified picture inside the lens window.
+        g.setClip(WIDTH / 2.0 - lens, HEIGHT / 2.0 - lens, lens * 2, lens * 2);
+        renderScene(g);
+        g.clearClip();
+    } else {
+        renderScene(g);
+    }
     applyVignette(g);
     drawWeather(g);
     drawNvgOverlay(g);

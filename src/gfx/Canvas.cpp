@@ -78,6 +78,14 @@ void Canvas::shutdown() {
     screen_.reset();
 }
 
+void Canvas::setClip(double x, double y, double w, double h) {
+    BeginScissorMode(static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h));
+}
+
+void Canvas::clearClip() {
+    EndScissorMode();
+}
+
 void Canvas::beginFrame() {
     xf_ = Affine{};
     color_ = RGBA(255, 255, 255);

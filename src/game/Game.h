@@ -339,6 +339,10 @@ private:
     double viewFov() const;
     double leanRoll() const;
     double leanZoom() const;
+    // ---- scope lens ----
+    // Aiming through a scope draws the scene twice: all round at the normal field of view (so you keep
+    // your surroundings), then the zoomed picture inside a round window in the middle.
+    double lensRadius() const;   // 0 when not looking through a scope
     void applyLeanRoll(Canvas& g) const;
     Vec2 sceneFromScreen(double x, double y) const;
     Projection projectHeight(double dist, double height01) const;
@@ -577,6 +581,7 @@ private:
     // Over-the-shoulder camera. Gameplay still belongs to the player
     // position; only the rendering camera moves behind the operator.
     bool thirdPerson = false;
+    bool ambientView = false;   // drawing the all-round pass behind a scope lens: no zoom
 
     // ---- door interaction ----
     int pickDoor = -1;

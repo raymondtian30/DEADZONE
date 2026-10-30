@@ -133,7 +133,7 @@ void Game::drawHUD(Canvas& g) {
     const bool shotFlash = crossFlashT > 0;
 
     const bool scoped = wdef().scoped;
-    if (scoped && ads01 > 0.55) {
+    if (scoped && lensRadius() > 4) {
         drawScopeOverlay(g);
     } else if (ads01 > 0.35) {
         // Aiming through the gun's own sights: just a tiny dot, the sight picture is the reticle.
@@ -611,23 +611,14 @@ void Game::drawNoiseMeter(Canvas& g) {
 // edges, a mil-dot reticle, the magnification and a rangefinder. (The zoom
 // itself is the field of view shrinking on both axes; see zoomK.)
 void Game::drawScopeOverlay(Canvas& g) const {
-    const double k = std::max(0.0, std::min(1.0, (ads01 - 0.55) / 0.4));
     const int cx = WIDTH / 2;
     const int cy = HEIGHT / 2;
     const bool combat = wdef().scopeStyle == 1;   // a short combat scope: smaller lens, chevron reticle
-    const int R = combat ? 300 : 352;
+    const int R = static_cast<int>(lensRadius());
+    const double k = std::max(0.0, std::min(1.0, R / (combat ? 230.0 : 270.0)));
     const int a255 = static_cast<int>(255 * k);
 
-    // Outside the lens: solid black, with the corners closed by a thick ring.
-    g.setColor(RGBA(4, 4, 6, a255));
-    g.fillRect(0, 0, WIDTH, cy - R);
-    g.fillRect(0, cy + R, WIDTH, HEIGHT - (cy + R));
-    g.fillRect(0, cy - R, cx - R, R * 2);
-    g.fillRect(cx + R, cy - R, WIDTH - (cx + R), R * 2);
-    const int cornerW = static_cast<int>(R * 0.5) + 4;
-    const int maskR = R + cornerW / 2;
-    g.setStroke(cornerW);
-    g.drawOval(cx - maskR, cy - maskR, maskR * 2, maskR * 2);
+    // Everything outside the window is the normal view, so you still see what is around you.
 
     // Lens falloff: the picture darkens toward the rim (stacked translucent rings).
     for (int i = 0; i < 16; i++) {
@@ -639,7 +630,7 @@ void Game::drawScopeOverlay(Canvas& g) const {
     // Scope tube rim and a soft glint on the glass.
     g.setColor(RGBA(18, 18, 22, a255));
     g.setStroke(8);
-    g.drawOval(cx - R, cy - R, R * 2, R * 2);
+    g.drawRoundRect(cx - R, cy - R, R * 2, R * 2, R * 0.35, R * 0.35);
     g.setColor(RGBA(90, 120, 150, static_cast<int>(40 * k)));
     g.setStroke(3);
     g.drawOval(cx - R + 12, cy - R + 12, (R - 12) * 2, (R - 12) * 2);
