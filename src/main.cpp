@@ -63,85 +63,68 @@ std::string findAssetsDir() {
     return "assets";
 }
 
-InputState pollHeldInput() {
+// A binding is a keyboard code or kMouseBase + mouse button. Either shift counts as shift.
+bool bindDown(int code) {
+    if (code >= settings::kMouseBase) {
+        return IsMouseButtonDown(code - settings::kMouseBase);
+    }
+    return IsKeyDown(code) || (code == KEY_LEFT_SHIFT && IsKeyDown(KEY_RIGHT_SHIFT));
+}
+bool bindPressed(int code) {
+    if (code >= settings::kMouseBase) {
+        return IsMouseButtonPressed(code - settings::kMouseBase);
+    }
+    return IsKeyPressed(code) || (code == KEY_LEFT_SHIFT && IsKeyPressed(KEY_RIGHT_SHIFT));
+}
+bool bindReleased(int code) {
+    if (code >= settings::kMouseBase) {
+        return IsMouseButtonReleased(code - settings::kMouseBase);
+    }
+    return IsKeyReleased(code) || (code == KEY_LEFT_SHIFT && IsKeyReleased(KEY_RIGHT_SHIFT));
+}
+
+InputState pollHeldInput(const settings::Settings& s) {
+    using namespace settings;
     InputState in;
-    in.forward = IsKeyDown(KEY_W);
-    in.back = IsKeyDown(KEY_S);
-    in.left = IsKeyDown(KEY_A);
-    in.right = IsKeyDown(KEY_D);
-    in.crouch = IsKeyDown(KEY_C);
-    in.sprint = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
-    in.leanLeft = IsKeyDown(KEY_Q);
-    in.leanRight = IsKeyDown(KEY_E);
-    in.spaceHeld = IsKeyDown(KEY_SPACE);
-    in.interact = IsKeyDown(KEY_X);
-    in.fireHeld = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
-    in.aimHeld = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
+    in.forward = bindDown(s.keys[ACT_FORWARD]);
+    in.back = bindDown(s.keys[ACT_BACK]);
+    in.left = bindDown(s.keys[ACT_LEFT]);
+    in.right = bindDown(s.keys[ACT_RIGHT]);
+    in.crouch = bindDown(s.keys[ACT_CROUCH]);
+    in.sprint = bindDown(s.keys[ACT_SPRINT]);
+    in.leanLeft = bindDown(s.keys[ACT_LEAN_LEFT]);
+    in.leanRight = bindDown(s.keys[ACT_LEAN_RIGHT]);
+    in.spaceHeld = bindDown(s.keys[ACT_FIRE_ALT]);
+    in.interact = bindDown(s.keys[ACT_INTERACT]);
+    in.fireHeld = bindDown(s.keys[ACT_FIRE]);
+    in.aimHeld = bindDown(s.keys[ACT_AIM]);
     return in;
 }
 
 // Edge-triggered actions. (ESC opens the pause menu: see main.)
-void handleActionKeys(Game& game) {
-    if (IsKeyPressed(KEY_SPACE)) {
-        game.pressSpaceTrigger();
-    }
-    if (IsKeyPressed(KEY_R)) {
-        game.startReload();
-    }
-    if (IsKeyPressed(KEY_Z)) {
-        game.meleeKey();
-    }
-    if (IsKeyPressed(KEY_K)) {
-        game.useMedkit();
-    }
-    if (IsKeyPressed(KEY_J)) {
-        game.jump();
-    }
-    if (IsKeyPressed(KEY_L)) {
-        game.toggleLaser();
-    }
-    if (IsKeyPressed(KEY_ZERO)) {
-        game.toggleHolster();
-    }
-    if (IsKeyPressed(KEY_M)) {
-        game.toggleBigMap();
-    }
-    if (IsKeyPressed(KEY_N)) {
-        game.regenerateMap();
-    }
-    if (IsKeyPressed(KEY_V)) {
-        game.cycleFireMode();
-    }
-    if (IsKeyPressed(KEY_ONE)) {
-        game.selectWeapon(0);
-    }
-    if (IsKeyPressed(KEY_TWO)) {
-        game.selectWeapon(1);
-    }
-    if (IsKeyPressed(KEY_THREE)) {
-        game.toggleCamera();
-    }
-    if (IsKeyPressed(KEY_F)) {
-        game.kickDoor();
-    }
-    if (IsKeyPressed(KEY_G)) {
-        game.grenadeKey(true);
-    }
-    if (IsKeyReleased(KEY_G)) {
-        game.grenadeKey(false);
-    }
-    if (IsKeyPressed(KEY_B)) {
-        game.toggleNvg();
-    }
-    if (IsKeyPressed(KEY_H)) {
-        game.cycleUtility();
-    }
-    if (IsKeyPressed(KEY_T)) {
-        game.toggleSuppressor();
-    }
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        game.pressTrigger();
-    }
+void handleActionKeys(Game& game, const settings::Settings& s) {
+    using namespace settings;
+    auto pressed = [&](Action a) { return bindPressed(s.keys[a]); };
+    if (pressed(ACT_FIRE_ALT)) game.pressSpaceTrigger();
+    if (pressed(ACT_RELOAD)) game.startReload();
+    if (pressed(ACT_MELEE)) game.meleeKey();
+    if (pressed(ACT_MEDKIT)) game.useMedkit();
+    if (pressed(ACT_JUMP)) game.jump();
+    if (pressed(ACT_LASER)) game.toggleLaser();
+    if (pressed(ACT_HOLSTER)) game.toggleHolster();
+    if (pressed(ACT_BIG_MAP)) game.toggleBigMap();
+    if (pressed(ACT_NEW_MAP)) game.regenerateMap();
+    if (pressed(ACT_FIRE_MODE)) game.cycleFireMode();
+    if (pressed(ACT_PRIMARY)) game.selectWeapon(0);
+    if (pressed(ACT_SECONDARY)) game.selectWeapon(1);
+    if (pressed(ACT_CAMERA)) game.toggleCamera();
+    if (pressed(ACT_KICK)) game.kickDoor();
+    if (pressed(ACT_GRENADE)) game.grenadeKey(true);
+    if (bindReleased(s.keys[ACT_GRENADE])) game.grenadeKey(false);
+    if (pressed(ACT_NVG)) game.toggleNvg();
+    if (pressed(ACT_UTILITY)) game.cycleUtility();
+    if (pressed(ACT_SUPPRESSOR)) game.toggleSuppressor();
+    if (pressed(ACT_FIRE)) game.pressTrigger();
 }
 
 } // namespace
@@ -442,12 +425,12 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (!scripted) {
-                        game.setInput(pollHeldInput());
-                        handleActionKeys(game);
+                        game.setInput(pollHeldInput(game.settings()));
+                        handleActionKeys(game, game.settings());
                         Vector2 look = GetMouseDelta();
                         // Third person: the middle button (or the right one with empty hands) drags the camera round.
                         const bool orbit = game.orbitAllowed()
-                                && (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || (game.unarmed() && IsMouseButtonDown(MOUSE_BUTTON_RIGHT)));
+                                && (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || (game.unarmed() && bindDown(game.settings().keys[settings::ACT_AIM])));
                         if (orbit) {
                             game.addOrbit(look.x, look.y);
                         } else {

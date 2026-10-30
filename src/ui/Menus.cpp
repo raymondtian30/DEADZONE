@@ -1768,10 +1768,58 @@ double pillW(int n) {
     return (kControlW - 8.0 * (n - 1)) / n;
 }
 
-double backX() { return WIDTH / 2.0 - kButtonW - 10; }
-double resetX() { return WIDTH / 2.0 + 10; }
+// Three buttons on the settings page (BACK, KEYBINDS, RESET); two on the keybinds page (BACK, RESET).
+double backX(bool keys) { return keys ? WIDTH / 2.0 - kButtonW - 10 : WIDTH / 2.0 - kButtonW * 1.5 - 20; }
+double keysBtnX() { return WIDTH / 2.0 - kButtonW / 2.0; }
+double resetX(bool keys) { return keys ? WIDTH / 2.0 + 10 : WIDTH / 2.0 + kButtonW * 0.5 + 20; }
+
+constexpr int kKeyRows = 15;                      // actions per column on the keybinds page
+constexpr double kKeyRowH = 34;
+constexpr double kKeyColW = 330;
+double keyColX(int a) { return kPanelX + 36 + (a / kKeyRows) * (kKeyColW + 24); }
+double keyRowY(int a) { return 128 + (a % kKeyRows) * kKeyRowH; }
+constexpr double kKeyBoxW = 120;
 
 } // namespace
+
+std::string keyName(int code) {
+    if (code >= settings::kMouseBase) {
+        const int b = code - settings::kMouseBase;
+        static const char* const names[] = {"LEFT CLICK", "RIGHT CLICK", "MIDDLE CLICK"};
+        return b >= 0 && b < 3 ? names[b] : "MOUSE " + std::to_string(b + 1);
+    }
+    if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) {
+        return std::string(1, static_cast<char>(code));
+    }
+    if (code >= KEY_F1 && code <= KEY_F12) {
+        return "F" + std::to_string(code - KEY_F1 + 1);
+    }
+    switch (code) {
+        case KEY_SPACE: return "SPACE";
+        case KEY_LEFT_SHIFT: case KEY_RIGHT_SHIFT: return "SHIFT";
+        case KEY_LEFT_CONTROL: case KEY_RIGHT_CONTROL: return "CTRL";
+        case KEY_LEFT_ALT: case KEY_RIGHT_ALT: return "ALT";
+        case KEY_TAB: return "TAB";
+        case KEY_ENTER: return "ENTER";
+        case KEY_BACKSPACE: return "BACKSPACE";
+        case KEY_UP: return "UP";
+        case KEY_DOWN: return "DOWN";
+        case KEY_LEFT: return "LEFT";
+        case KEY_RIGHT: return "RIGHT";
+        case KEY_APOSTROPHE: return "'";
+        case KEY_COMMA: return ",";
+        case KEY_MINUS: return "-";
+        case KEY_PERIOD: return ".";
+        case KEY_SLASH: return "/";
+        case KEY_SEMICOLON: return ";";
+        case KEY_EQUAL: return "=";
+        case KEY_LEFT_BRACKET: return "[";
+        case KEY_RIGHT_BRACKET: return "]";
+        case KEY_BACKSLASH: return "\\";
+        case KEY_GRAVE: return "`";
+        default: return "KEY " + std::to_string(code);
+    }
+}
 
 int SettingsMenu::rowAt(double mx, double my) const {
     for (int i = 0; i < R_COUNT; i++) {
@@ -1783,14 +1831,18 @@ int SettingsMenu::rowAt(double mx, double my) const {
 }
 
 MenuAction SettingsMenu::update(Settings& s) {
+    if (keysPage_) {
+        return updateKeys(s);
+    }
     const Vector2 m = GetMousePosition();
     const Settings before = s;
     const bool moved = m.x != lastMx_ || m.y != lastMy_;
     lastMx_ = m.x;
     lastMy_ = m.y;
 
-    hoverButton_ = inside(m.x, m.y, backX(), kSettingsButtonY, kButtonW, kButtonH) ? 0
-                 : inside(m.x, m.y, resetX(), kSettingsButtonY, kButtonW, kButtonH) ? 1 : -1;
+    hoverButton_ = inside(m.x, m.y, backX(false), kSettingsButtonY, kButtonW, kButtonH) ? 0
+                 : inside(m.x, m.y, resetX(false), kSettingsButtonY, kButtonW, kButtonH) ? 1
+                 : inside(m.x, m.y, keysBtnX(), kSettingsButtonY, kButtonW, kButtonH) ? 2 : -1;
     const int at = rowAt(m.x, m.y);
     if (moved && at >= 0 && drag_ < 0) {
         focus_ = at;
@@ -1822,8 +1874,16 @@ MenuAction SettingsMenu::update(Settings& s) {
         if (hoverButton_ == 0) {
             return MenuAction::Back;
         }
+        if (hoverButton_ == 2) {
+            keysPage_ = true;
+            keyFocus_ = 0;
+            listening_ = -1;
+            return MenuAction::None;
+        }
         if (hoverButton_ == 1) {
-            s = Settings{};
+            Settings fresh;
+            std::copy(s.keys, s.keys + settings::ACTION_COUNT, fresh.keys);   // keybinds have their own reset
+            s = fresh;
         } else if (at >= 0) {
             focus_ = at;
             if (kRows[at].kind == RowKind::Slider) {
@@ -1857,6 +1917,10 @@ MenuAction SettingsMenu::update(Settings& s) {
 }
 
 void SettingsMenu::draw(Canvas& g, const Settings& s) const {
+    if (keysPage_) {
+        drawKeys(g, s);
+        return;
+    }
     g.setColor(RGBA(0, 0, 0, 170));
     g.fillRect(0, 0, WIDTH, HEIGHT);
     panel(g, kPanelX, kPanelY, kPanelW, 664, 18, 215);
@@ -1942,10 +2006,129 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
                      y + 18);
     }
 
-    button(g, backX(), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
-    button(g, resetX(), kSettingsButtonY, "RESET DEFAULTS", false, hoverButton_ == 1);
+    button(g, backX(false), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
+    button(g, keysBtnX(), kSettingsButtonY, "KEYBINDS", false, hoverButton_ == 2);
+    button(g, resetX(false), kSettingsButtonY, "RESET DEFAULTS", false, hoverButton_ == 1);
 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 110));
     centered(g, "UP / DOWN  pick      LEFT / RIGHT  change      ESC  back", WIDTH / 2.0, HEIGHT - 12);
+}
+
+MenuAction SettingsMenu::updateKeys(Settings& s) {
+    using settings::ACTION_COUNT;
+    const Vector2 m = GetMousePosition();
+    const bool moved = m.x != lastMx_ || m.y != lastMy_;
+    lastMx_ = m.x;
+    lastMy_ = m.y;
+
+    int at = -1;
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        if (inside(m.x, m.y, keyColX(a) - 8, keyRowY(a), kKeyColW + 16, kKeyRowH - 2)) {
+            at = a;
+        }
+    }
+    hoverButton_ = inside(m.x, m.y, backX(true), kSettingsButtonY, kButtonW, kButtonH) ? 0
+                 : inside(m.x, m.y, resetX(true), kSettingsButtonY, kButtonW, kButtonH) ? 1 : -1;
+
+    if (listening_ >= 0) {
+        // Waiting for the new key: ESC cancels, anything else (key or mouse button) binds.
+        int code = settings::kKeyNone;
+        for (int k = GetKeyPressed(); k != 0; k = GetKeyPressed()) {
+            if (k == KEY_ESCAPE) {
+                listening_ = -1;
+                return MenuAction::None;
+            }
+            code = k == KEY_RIGHT_SHIFT ? KEY_LEFT_SHIFT : k;
+        }
+        for (int b = 0; b < 7 && code == settings::kKeyNone; b++) {
+            if (IsMouseButtonPressed(b)) {
+                code = settings::kMouseBase + b;
+            }
+        }
+        if (code != settings::kKeyNone) {
+            s.rebind(listening_, code);
+            listening_ = -1;
+            return MenuAction::SettingsChanged;
+        }
+        return MenuAction::None;
+    }
+
+    if (moved && at >= 0) {
+        keyFocus_ = at;
+    }
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        keysPage_ = false;
+        return MenuAction::None;
+    }
+    if (IsKeyPressed(KEY_UP)) {
+        keyFocus_ = (keyFocus_ + ACTION_COUNT - 1) % ACTION_COUNT;
+    }
+    if (IsKeyPressed(KEY_DOWN)) {
+        keyFocus_ = (keyFocus_ + 1) % ACTION_COUNT;
+    }
+    if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT)) {
+        const int other = keyFocus_ < kKeyRows ? keyFocus_ + kKeyRows : keyFocus_ - kKeyRows;
+        keyFocus_ = std::min(other, ACTION_COUNT - 1);
+    }
+    if (IsKeyPressed(KEY_ENTER)) {
+        listening_ = keyFocus_;
+        return MenuAction::None;
+    }
+    if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressed(KEY_DELETE)) {
+        s.rebind(keyFocus_, settings::defaultKey(keyFocus_));
+        return MenuAction::SettingsChanged;
+    }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (hoverButton_ == 0) {
+            keysPage_ = false;
+        } else if (hoverButton_ == 1) {
+            s.resetKeys();
+            return MenuAction::SettingsChanged;
+        } else if (at >= 0) {
+            keyFocus_ = at;
+            listening_ = at;
+        }
+    }
+    return MenuAction::None;
+}
+
+void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
+    g.setColor(RGBA(0, 0, 0, 170));
+    g.fillRect(0, 0, WIDTH, HEIGHT);
+    panel(g, kPanelX, kPanelY, kPanelW, 664, 18, 215);
+
+    g.setFont(32, true);
+    g.setColor(pal::White);
+    centered(g, "KEYBINDS", WIDTH / 2.0, kPanelY + 50);
+
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        const double x = keyColX(a);
+        const double y = keyRowY(a);
+        const bool hot = a == keyFocus_;
+        const bool waiting = a == listening_;
+        if (hot) {
+            g.setColor(RGBA(255, 255, 255, 16));
+            g.fillRoundRect(x - 8, y, kKeyColW + 16, kKeyRowH - 2, 10, 10);
+        }
+        g.setFont(13, true);
+        g.setColor(hot ? pal::White : RGBA(255, 255, 255, 200));
+        g.drawString(settings::actionName(a), x, y + 22);
+
+        const double bx = x + kKeyColW - kKeyBoxW;
+        const bool changed = s.keys[a] != settings::defaultKey(a);
+        g.setColor(waiting ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, 28));
+        g.fillRoundRect(bx, y + 3, kKeyBoxW, kKeyRowH - 8, 12, 12);
+        g.setFont(12, true);
+        g.setColor(waiting ? RGBA(20, 18, 12) : changed ? kGold : pal::White);
+        centered(g, waiting ? "PRESS A KEY..." : keyName(s.keys[a]), bx + kKeyBoxW / 2.0, y + 21);
+    }
+
+    button(g, backX(true), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
+    button(g, resetX(true), kSettingsButtonY, "RESET KEYS", false, hoverButton_ == 1);
+
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 110));
+    centered(g, "Click a row (or ENTER) then press the new key or mouse button.   ESC cancels   BACKSPACE restores that default",
+             WIDTH / 2.0, HEIGHT - 12);
 }

@@ -10,6 +10,9 @@
 #include "world/MapLayout.h"
 
 class Canvas;
+
+// "W", "SPACE", "MOUSE 2"... for a binding code from settings::Settings::keys.
+std::string keyName(int code);
 class Game;
 
 enum class MenuAction {
@@ -124,7 +127,12 @@ public:
 
 private:
     int rowAt(double mx, double my) const;
-    int hoverButton_ = -1;   // 0 back, 1 reset
+    MenuAction updateKeys(settings::Settings& s);
+    void drawKeys(Canvas& g, const settings::Settings& s) const;
+    bool keysPage_ = false;  // the KEYBINDS page instead of the sliders
+    int listening_ = -1;     // action waiting for its next key press
+    int keyFocus_ = 0;
+    int hoverButton_ = -1;   // 0 back, 1 reset, 2 keybinds
     int focus_ = 0;
     int drag_ = -1;          // slider being dragged
     double lastMx_ = 0, lastMy_ = 0;

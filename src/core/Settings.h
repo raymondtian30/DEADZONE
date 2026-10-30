@@ -19,6 +19,20 @@ const char* flashColorName(int c);
 const char* lightningName(int l);
 RGBA flashColorRgb(int c);
 
+// Everything the player can rebind. A binding is a raylib keyboard code, or
+// kMouseBase + button for a mouse button (0 left, 1 right, 2 middle).
+enum Action {
+    ACT_FORWARD = 0, ACT_BACK, ACT_LEFT, ACT_RIGHT, ACT_CROUCH, ACT_SPRINT, ACT_LEAN_LEFT, ACT_LEAN_RIGHT,
+    ACT_JUMP, ACT_INTERACT, ACT_KICK, ACT_FIRE, ACT_FIRE_ALT, ACT_AIM, ACT_RELOAD, ACT_MELEE, ACT_FIRE_MODE,
+    ACT_PRIMARY, ACT_SECONDARY, ACT_HOLSTER, ACT_GRENADE, ACT_UTILITY, ACT_MEDKIT, ACT_LASER, ACT_SUPPRESSOR,
+    ACT_NVG, ACT_CAMERA, ACT_BIG_MAP, ACT_NEW_MAP, ACTION_COUNT
+};
+constexpr int kMouseBase = 1000;
+constexpr int kKeyNone = 0;
+
+const char* actionName(int a);
+int defaultKey(int a);
+
 struct Settings {
     double mouseSens = 1.0;     // multiplier on the base look speed
     double aimSens = 1.0;       // extra multiplier while aiming down sights
@@ -29,11 +43,18 @@ struct Settings {
     double flashStrength = 1.0; // 0.1..1: peak opacity of the flashbang screen
     int lightning = LIGHTNING_FULL;
 
+    int keys[ACTION_COUNT];
+
+    Settings();
+
     static constexpr double kSensMin = 0.2, kSensMax = 3.0;
     static constexpr double kFlashMin = 0.1;
 
     // Pulls every field back into its valid range (after loading or editing).
     void clamp();
+    // Binds `code` to action `a`; whichever action had it swaps to a's old key.
+    void rebind(int a, int code);
+    void resetKeys();
     // Scale applied to the lightning's visual flash: 1, 0.35 or 0.
     double lightningScale() const;
 

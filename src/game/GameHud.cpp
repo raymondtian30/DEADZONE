@@ -665,7 +665,7 @@ void Game::drawScopeOverlay(Canvas& g) const {
     const int cy = HEIGHT / 2;
     const bool combat = wdef().scopeStyle == 1;   // a short combat scope: smaller lens, chevron reticle
     const int R = static_cast<int>(lensRadius());
-    const double k = std::max(0.0, std::min(1.0, R / (combat ? 185.0 : 215.0)));
+    const double k = std::max(0.0, std::min(1.0, R / (combat ? 185.0 : 290.0)));
     const int a255 = static_cast<int>(255 * k);
 
     // Everything outside the window is the normal view, so you still see what is around you.

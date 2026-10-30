@@ -3088,6 +3088,19 @@ TEST(settings_clamp_roundtrip_and_defaults) {
     CHECK(settings::flashColorRgb(settings::FLASH_BLACK).r == 0 && settings::flashColorRgb(settings::FLASH_WHITE).r > 240);
 }
 
+TEST(settings_keybinds_swap_and_roundtrip) {
+    settings::Settings s;
+    CHECK(s.keys[settings::ACT_FORWARD] == 'W' && s.keys[settings::ACT_AIM] == settings::kMouseBase + 1);
+    s.rebind(settings::ACT_RELOAD, 'W');   // W was forward: forward takes reload's old key
+    CHECK(s.keys[settings::ACT_RELOAD] == 'W' && s.keys[settings::ACT_FORWARD] == 'R');
+    const std::string path = "build/test_keys.txt";
+    CHECK(s.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && b.keys[settings::ACT_RELOAD] == 'W' && b.keys[settings::ACT_FORWARD] == 'R');
+    b.resetKeys();
+    CHECK(b.keys[settings::ACT_RELOAD] == 'R' && b.keys[settings::ACT_FORWARD] == 'W');
+}
+
 TEST(settings_change_look_speed_and_invert) {
     auto look = [](double sens, double aim, bool invert, bool aiming, double& dAngle, double& dPitch) {
         GameTest t;

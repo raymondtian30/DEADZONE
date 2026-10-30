@@ -27,6 +27,47 @@ RGBA flashColorRgb(int c) {
     }
 }
 
+const char* actionName(int a) {
+    static const char* const names[ACTION_COUNT] = {
+        "MOVE FORWARD", "MOVE BACK", "MOVE LEFT", "MOVE RIGHT", "CROUCH", "SPRINT", "LEAN LEFT", "LEAN RIGHT",
+        "JUMP", "OPEN DOOR / PICK LOCK", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "MELEE",
+        "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "THROW UTILITY", "SWITCH UTILITY", "MEDKIT",
+        "LASER SIGHT", "SUPPRESSOR", "NIGHT VISION", "CAMERA", "BIG MAP", "NEW MAP"};
+    return names[std::max(0, std::min(a, ACTION_COUNT - 1))];
+}
+
+// Raylib codes: letters and digits are their ASCII value, 32 is space, 340 left shift.
+int defaultKey(int a) {
+    static const int keys[ACTION_COUNT] = {
+        'W', 'S', 'A', 'D', 'C', 340, 'Q', 'E',
+        'J', 'X', 'F', kMouseBase + 0, 32, kMouseBase + 1, 'R', 'Z', 'V',
+        '1', '2', '0', 'G', 'H', 'K', 'L', 'T',
+        'B', '3', 'M', 'N'};
+    return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
+}
+
+Settings::Settings() {
+    resetKeys();
+}
+
+void Settings::resetKeys() {
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        keys[a] = defaultKey(a);
+    }
+}
+
+void Settings::rebind(int a, int code) {
+    if (a < 0 || a >= ACTION_COUNT || code == kKeyNone) {
+        return;
+    }
+    for (int o = 0; o < ACTION_COUNT; o++) {
+        if (o != a && keys[o] == code) {
+            keys[o] = keys[a];
+        }
+    }
+    keys[a] = code;
+}
+
 void Settings::clamp() {
     mouseSens = std::max(kSensMin, std::min(kSensMax, mouseSens));
     aimSens = std::max(kSensMin, std::min(kSensMax, aimSens));
@@ -65,6 +106,12 @@ bool Settings::load(const std::string& path) {
         else if (key == "flash_color") flashColor = static_cast<int>(v);
         else if (key == "flash_strength") flashStrength = v;
         else if (key == "lightning") lightning = static_cast<int>(v);
+        else if (key.compare(0, 4, "key_") == 0) {
+            const int a = std::atoi(key.c_str() + 4);
+            if (a >= 0 && a < ACTION_COUNT && v > 0) {
+                keys[a] = static_cast<int>(v);
+            }
+        }
     }
     clamp();
     return true;
@@ -86,6 +133,9 @@ bool Settings::save(const std::string& path) const {
         << "flash_color " << flashColor << "\n"
         << "flash_strength " << flashStrength << "\n"
         << "lightning " << lightning << "\n";
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        out << "key_" << a << " " << keys[a] << "\n";
+    }
     return static_cast<bool>(out);
 }
 
