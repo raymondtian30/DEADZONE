@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/Attachments.h"
 #include "core/Config.h"
 #include "core/Random.h"
 #include "game/Game.h"
@@ -24,6 +25,7 @@ constexpr int kButtonY = 722;
 constexpr int kButtonW = 220;
 constexpr int kButtonH = 44;
 constexpr int kTabY = 92;
+constexpr double kTabX0 = WIDTH / 2.0 - 362;   // four tabs, centred
 
 int cardX(int i, int count) {
     int total = count * kCardW + (count - 1) * kCardGap;
@@ -463,6 +465,240 @@ MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) 
     return MenuAction::ProfileChanged;
 }
 
+// ---- gunsmith ----
+//
+// Left: every gun. Middle: the gun on the bench with what it is wearing and
+// how that changes it. Right: the parts that fit it, by slot; click one to
+// buy it and fit it, click a fitted one to take it off.
+
+namespace {
+
+constexpr double kSmithListX = 50, kSmithListY = 188, kSmithListW = 250, kSmithRowH = 54;
+constexpr double kSmithStageX = 316, kSmithStageW = 500;
+constexpr double kSmithRightX = 832, kSmithRightW = 318, kSmithOptH = 36;
+
+struct SmithRow {
+    int id;      // attachment, or -(slot + 1) for a slot heading
+    double y;
+};
+
+// The right-hand list for a gun: a heading per slot that has anything that fits, then the parts.
+std::vector<SmithRow> smithRows(int weapon) {
+    std::vector<SmithRow> rows;
+    double y = 176;
+    for (int slot = 0; slot < attach::SLOT_COUNT; slot++) {
+        bool any = false;
+        for (int id = 1; id < attach::COUNT; id++) {
+            if (attach::def(id).slot == slot && attach::fits(weapon, id)) {
+                if (!any) {
+                    rows.push_back({-(slot + 1), y});
+                    y += 24;
+                    any = true;
+                }
+                rows.push_back({id, y});
+                y += kSmithOptH + 4;
+            }
+        }
+        if (any) {
+            y += 12;
+        }
+    }
+    return rows;
+}
+
+const char* const kSlotNames[attach::SLOT_COUNT] = {"OPTIC", "MUZZLE", "GRIP", "MAGAZINE"};
+
+} // namespace
+
+MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
+    hoverSmithWeapon_ = -1;
+    hoverAtt_ = -1;
+    for (int i = 0; i < WEAPON_COUNT; i++) {
+        if (inside(mx, my, kSmithListX, kSmithListY + i * kSmithRowH, kSmithListW, kSmithRowH - 6)) {
+            hoverSmithWeapon_ = i;
+        }
+    }
+    for (const SmithRow& r : smithRows(smithWeapon_)) {
+        if (r.id > 0 && inside(mx, my, kSmithRightX + 12, r.y, kSmithRightW - 24, kSmithOptH)) {
+            hoverAtt_ = r.id;
+        }
+    }
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
+        smithWeapon_ = (smithWeapon_ + WEAPON_COUNT - 1) % WEAPON_COUNT;
+    }
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
+        smithWeapon_ = (smithWeapon_ + 1) % WEAPON_COUNT;
+    }
+    if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        return MenuAction::None;
+    }
+    if (hoverSmithWeapon_ >= 0) {
+        smithWeapon_ = hoverSmithWeapon_;
+    } else if (hoverAtt_ > 0) {
+        if (!profile.buyOrFit(smithWeapon_, hoverAtt_)) {
+            notice_ = "NOT ENOUGH MONEY";
+            noticeT_ = 1.6;
+            return MenuAction::None;
+        }
+        return MenuAction::ProfileChanged;
+    }
+    return MenuAction::None;
+}
+
+void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const {
+    const attach::Fit& fit = profile.fit[smithWeapon_];
+    const WeaponDef& base = def(smithWeapon_);
+    const WeaponDef eff = attach::effective(smithWeapon_, fit);
+
+    // The guns.
+    panel(g, kSmithListX - 8, 160, kSmithListW + 16, 530, 16, 170);
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("GUNS", kSmithListX + 8, 180);
+    for (int i = 0; i < WEAPON_COUNT; i++) {
+        const double y = kSmithListY + i * kSmithRowH;
+        const bool sel = i == smithWeapon_;
+        const bool hot = i == hoverSmithWeapon_;
+        panel(g, kSmithListX, y, kSmithListW, kSmithRowH - 6, 10, sel ? 215 : hot ? 190 : 130);
+        if (sel) {
+            g.setColor(kGold);
+            g.setStroke(2);
+            g.drawRoundRect(kSmithListX, y, kSmithListW, kSmithRowH - 6, 10, 10);
+            g.setStroke(1);
+        }
+        g.setFont(14, true);
+        g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
+        g.drawString(def(i).name, kSmithListX + 14, y + 22);
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, 130));
+        int worn = 0;
+        for (int s = 0; s < attach::SLOT_COUNT; s++) {
+            worn += profile.fit[i][s] != attach::NONE;
+        }
+        g.drawString(std::string(def(i).primary ? "PRIMARY" : "SIDEARM") + (worn ? "   -   " + std::to_string(worn) + " FITTED" : ""),
+                     kSmithListX + 14, y + 38);
+        if (kit_.primary == i || kit_.secondary == i) {
+            g.setColor(kGold);
+            g.setFont(11, true);
+            rightAligned(g, "IN LOADOUT", kSmithListX + kSmithListW - 12, y + 22);
+        }
+    }
+
+    // The bench.
+    panel(g, kSmithStageX, 160, kSmithStageW, 530, 16, 170);
+    g.fillVerticalGradient(kSmithStageX + 8, 168, kSmithStageW - 16, 300, RGBA(255, 255, 255, 12), RGBA(0, 0, 0, 60));
+    g.setFont(26, true);
+    g.setColor(pal::White);
+    g.drawString(base.name, kSmithStageX + 24, 204);
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 140));
+    g.drawString(base.blurb, kSmithStageX + 24, 226);
+    g.setColor(RGBA(0, 0, 0, 90));
+    g.fillOval(kSmithStageX + 90, 410, 320, 26);
+    game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0, 345, 430, smithWeapon_, fit, time);
+
+    // What the fitted parts change.
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("EFFECT OF THE PARTS", kSmithStageX + 24, 474);
+    struct Line {
+        std::string label, value;
+        int good;   // +1 better, -1 worse, 0 unchanged
+    };
+    std::vector<Line> lines;
+    auto pct = [](double ratio) {
+        const int v = static_cast<int>(std::lround((ratio - 1.0) * 100));
+        return (v > 0 ? "+" : "") + std::to_string(v) + "%";
+    };
+    auto add = [&](const char* label, double now, double was, bool lowerIsBetter) {
+        if (std::fabs(now / was - 1.0) < 0.005) {
+            return;
+        }
+        const bool up = now > was;
+        lines.push_back({label, pct(now / was), up != lowerIsBetter ? 1 : -1});
+    };
+    add("RECOIL", eff.recoil, base.recoil, true);
+    add("ACCURACY (SPREAD)", eff.spread, base.spread, true);
+    add("ZOOM", base.adsFov / eff.adsFov, 1.0, false);
+    add("SIGHTS UP", eff.adsSpeed, 1.0, false);
+    add("RELOAD TIME", eff.reloadTime, base.reloadTime, true);
+    add("WALKING SPEED", eff.moveSpeed, base.moveSpeed, false);
+    if (eff.magSize != base.magSize) {
+        lines.push_back({"MAGAZINE", std::to_string(base.magSize) + " -> " + std::to_string(eff.magSize), 1});
+    }
+    if (eff.noiseDb != base.noiseDb) {
+        lines.push_back({"REPORT", "+" + std::to_string(static_cast<int>(eff.noiseDb - base.noiseDb)) + " dB", -1});
+    }
+    if (eff.firingVis < 1.0) {
+        lines.push_back({"MUZZLE FLASH", "HIDDEN", 1});
+    }
+    if (lines.empty()) {
+        g.setFont(13, false);
+        g.setColor(RGBA(255, 255, 255, 120));
+        g.drawString("Nothing fitted. Pick a part on the right.", kSmithStageX + 24, 502);
+    }
+    for (size_t i = 0; i < lines.size() && i < 9; i++) {
+        const double x = kSmithStageX + 24 + (i % 2) * 240;
+        const double y = 500 + (i / 2) * 26;
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 170));
+        g.drawString(lines[i].label, x, y);
+        g.setFont(13, true);
+        g.setColor(lines[i].good > 0 ? RGBA(120, 230, 140) : lines[i].good < 0 ? RGBA(255, 130, 100) : pal::White);
+        rightAligned(g, lines[i].value, x + 214, y);
+    }
+    if (lines.size() > 9) {
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, 110));
+        g.drawString("...", kSmithStageX + 24, 640);
+    }
+
+    // The parts.
+    panel(g, kSmithRightX, 160, kSmithRightW, 530, 16, 170);
+    for (const SmithRow& r : smithRows(smithWeapon_)) {
+        if (r.id < 0) {
+            g.setFont(13, true);
+            g.setColor(kGold);
+            g.drawString(kSlotNames[-r.id - 1], kSmithRightX + 16, r.y + 12);
+            continue;
+        }
+        const attach::Def& a = attach::def(r.id);
+        const bool worn = fit[a.slot] == r.id;
+        const bool owned = profile.ownsAttachment(r.id);
+        const bool hot = hoverAtt_ == r.id;
+        panel(g, kSmithRightX + 12, r.y, kSmithRightW - 24, kSmithOptH, 9, worn ? 215 : hot ? 195 : 140);
+        if (worn) {
+            g.setColor(kGold);
+            g.setStroke(2);
+            g.drawRoundRect(kSmithRightX + 12, r.y, kSmithRightW - 24, kSmithOptH, 9, 9);
+            g.setStroke(1);
+        }
+        g.setFont(13, true);
+        g.setColor(worn ? RGBA(255, 214, 90) : pal::White);
+        g.drawString(a.name, kSmithRightX + 24, r.y + 23);
+        g.setFont(12, true);
+        if (worn) {
+            g.setColor(kGold);
+            rightAligned(g, "FITTED", kSmithRightX + kSmithRightW - 24, r.y + 23);
+        } else if (owned) {
+            g.setColor(RGBA(120, 230, 140));
+            rightAligned(g, "OWNED", kSmithRightX + kSmithRightW - 24, r.y + 23);
+        } else {
+            g.setColor(profile.money >= a.price ? RGBA(255, 255, 255) : RGBA(255, 110, 90));
+            rightAligned(g, money(a.price), kSmithRightX + kSmithRightW - 24, r.y + 23);
+        }
+    }
+    if (hoverAtt_ > 0) {
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 190));
+        g.drawString(attach::def(hoverAtt_).blurb, kSmithRightX + 16, 676);
+    } else if (smithRows(smithWeapon_).empty()) {
+        g.setFont(13, false);
+        g.setColor(RGBA(255, 255, 255, 130));
+        g.drawString("Nothing fits this gun.", kSmithRightX + 16, 200);
+    }
+}
+
 MenuAction MainMenu::update(Profile& profile) {
     Vector2 m = GetMousePosition();
     noticeT_ = std::max(0.0, noticeT_ - GetFrameTime());
@@ -475,13 +711,13 @@ MenuAction MainMenu::update(Profile& profile) {
 
     // Tabs.
     hoverTab_ = -1;
-    for (int i = 0; i < 3; i++) {
-        if (inside(m.x, m.y, WIDTH / 2.0 - 270 + i * 184, kTabY, 172, 38)) {
+    for (int i = 0; i < 4; i++) {
+        if (inside(m.x, m.y, kTabX0 + i * 184, kTabY, 172, 38)) {
             hoverTab_ = i;
         }
     }
     if (IsKeyPressed(KEY_TAB)) {
-        tab_ = (tab_ + 1) % 3;
+        tab_ = (tab_ + 1) % 4;
     }
     if (IsKeyPressed(KEY_ONE)) {
         tab_ = 0;
@@ -491,6 +727,9 @@ MenuAction MainMenu::update(Profile& profile) {
     }
     if (IsKeyPressed(KEY_THREE)) {
         tab_ = 2;
+    }
+    if (IsKeyPressed(KEY_FOUR)) {
+        tab_ = 3;
     }
 
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
@@ -518,7 +757,8 @@ MenuAction MainMenu::update(Profile& profile) {
     switch (tab_) {
         case 0: return updateMapTab(m.x, m.y);
         case 1: return updateLoadoutTab(m.x, m.y);
-        default: return updateCharacterTab(m.x, m.y, profile);
+        case 2: return updateCharacterTab(m.x, m.y, profile);
+        default: return updateGunsmithTab(m.x, m.y, profile);
     }
 }
 
@@ -944,9 +1184,9 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     }
 
     // Tabs.
-    const char* const tabs[3] = {"1  MAP", "2  LOADOUT", "3  CHARACTER"};
-    for (int i = 0; i < 3; i++) {
-        const double x = WIDTH / 2.0 - 270 + i * 184;
+    const char* const tabs[4] = {"1  MAP", "2  LOADOUT", "3  CHARACTER", "4  GUNSMITH"};
+    for (int i = 0; i < 4; i++) {
+        const double x = kTabX0 + i * 184;
         const bool sel = tab_ == i;
         g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hoverTab_ == i ? 60 : 28));
         g.fillRoundRect(x, kTabY, 172, 38, 19, 19);
@@ -958,7 +1198,8 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     switch (tab_) {
         case 0: drawMapTab(g, time); break;
         case 1: drawLoadoutTab(g, time); break;
-        default: drawCharacterTab(g, time, profile, game); break;
+        case 2: drawCharacterTab(g, time, profile, game); break;
+        default: drawGunsmithTab(g, time, profile, game); break;
     }
 
     button(g, mainButtonX(0), kButtonY, "DEPLOY", true, hoverButton_ == 0);

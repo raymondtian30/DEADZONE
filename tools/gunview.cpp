@@ -1,12 +1,14 @@
 // Offline model viewer: renders each weapon with the game's 3D code into
 // PNG files (software rasteriser, no window needed).
 //
-//   make gunview && build/gunview out_dir [weapon_id ...]
+//   make gunview && build/gunview out_dir [--fit optic,muzzle,grip,mag] [weapon_id ...]
+//   (--fit takes attachment ids from core/Attachments.h, 0 = stock)
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -82,7 +84,16 @@ int main(int argc, char** argv) {
     SetTraceLogLevel(LOG_WARNING);
     std::string dir = argc > 1 ? argv[1] : ".";
     std::vector<int> ids;
+    attach::Fit fit;
     for (int i = 2; i < argc; i++) {
+        if (std::string(argv[i]) == "--fit" && i + 1 < argc) {
+            int slot = 0;
+            for (char* tok = std::strtok(argv[++i], ","); tok != nullptr && slot < attach::SLOT_COUNT;
+                 tok = std::strtok(nullptr, ",")) {
+                fit[slot++] = std::atoi(tok);
+            }
+            continue;
+        }
         ids.push_back(std::atoi(argv[i]));
     }
     if (ids.empty()) {
@@ -101,6 +112,7 @@ int main(int argc, char** argv) {
             // view 0: hip, 1: aimed, 2: side-on turntable shot of the model alone
             gunmodel::Params p;
             p.weapon = id;
+            p.fit = fit;
             p.suppressor = view == 1 && id == loadout::M4;
             gunmodel::Result gun = gunmodel::build(p);
             Img img(1200, 800);

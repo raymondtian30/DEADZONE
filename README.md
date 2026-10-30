@@ -20,11 +20,12 @@ radio each other, flank and set ambushes.
 make test       # headless test suite (AI, hearing, navigation, audio, maps)
 ```
 
-The game opens on a start menu with three tabs (Tab or 1 / 2 / 3):
+The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 - **Map:** pick one of four layouts, a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
 - **Loadout:** choose a primary, a secondary and two utilities. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
+- **Gunsmith:** buy attachments and scopes and fit them to any gun (see below).
 
 Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / change loadout / settings / main menu / quit).
 
@@ -77,6 +78,25 @@ Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [
 | M9 pistol | Accurate sidearm |
 | .357 revolver | 70 damage, six rounds, very loud |
 | Machine pistol | Fully automatic, 20 rounds |
+
+### Gunsmith
+
+Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the left, click a part on the right to buy and fit it (click a fitted part to take it off; a part you own can go on any gun it suits, and each gun remembers what it wears). The middle shows the gun on the bench with the parts on it and what they change. Parts take effect when you deploy.
+
+| Slot | Part | Price | Effect |
+|---|---|---|---|
+| Optic | Red dot | $150 | Quicker to the shoulder, a touch steadier |
+| Optic | Holographic | $260 | Wide window, slight magnification, quick |
+| Optic | ACOG 2.5x | $420 | Real zoom through a combat scope, slower to raise |
+| Optic | 6x scope | $750 | Heavy zoom for rifles; drifts like a sniper scope (hold Shift to steady) |
+| Optic | 8x scope | $520 | Sniper rifle only: even more zoom |
+| Muzzle | Compensator | $200 | Much less muzzle climb, slightly louder |
+| Muzzle | Flash hider | $160 | Shooting gives you away less |
+| Grip | Vertical grip | $180 | Less kick and sway |
+| Grip | Angled grip | $180 | Faster to the shoulder |
+| Magazine | Extended mag | $220 | 50% more rounds, a little slower reload |
+
+The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate (T) and free. Your parts are saved in the profile file.
 
 ### Shooting through walls
 
@@ -233,13 +253,13 @@ src/
 │   ├── SoundModel        #   dB falloff, radii, wall loss, SoundEvent
 │   ├── Awareness         #   unaware / suspicious / alert / combat state machine
 │   └── NavGrid           #   walkability, A*, sound flood, cover cells
-├── core/                 # Config, Balance, Weapons, Cosmetics, Profile and Settings (save files), math, RNG
+├── core/                 # Config, Balance, Weapons, Attachments, Cosmetics, Profile and Settings (save files), math, RNG
 ├── world/                # IRect, Door, MapLayout, MapGenerator (4 layouts)
 ├── entities/             # Player, Enemy (+ tactics), Bullet
 ├── effects/              # Impact, Particle, Ping, Tracer, Grenade
 ├── audio/                # Sample bank (voices, pan, pitch, muffled copies) + tones
 ├── gfx/                  # Canvas (2D GPU drawing), PixelImage
-├── ui/                   # Start menu (map / loadout / character), pause menu and settings screen
+├── ui/                   # Start menu (map / loadout / character / gunsmith), pause menu and settings screen
 └── game/                 # The Game class, split by concern:
     ├── GameInit.cpp      #   level loading, spawning, actions
     ├── GameSound.cpp     #   sound events, hearing, noise meter
@@ -260,4 +280,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 6.8.0
+version 6.9.0

@@ -457,7 +457,7 @@ void Game::updateGame(double dt) {
 
     // ---- stance ----
     player.crouched = input.crouch;
-    const bool scopedSniper = wdef().style == loadout::GunStyle::Sniper && ads01 > 0.5;
+    const bool scopedSniper = wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5;   // long scopes drift; hold Shift to steady
     // Aiming a sniper rifle: Shift holds your breath instead of sprinting.
     player.sprinting = input.sprint && !player.crouched && !scopedSniper
             && (input.forward || input.left || input.back || input.right);
@@ -579,7 +579,7 @@ void Game::updateGame(double dt) {
 
     // ---- ADS ----
     double adsTarget = input.aimHeld && player.health > 0 && player.suppressorT <= 0 ? 1 : 0;
-    ads01 += (adsTarget - ads01) * std::min(1.0, dt * 10);
+    ads01 += (adsTarget - ads01) * std::min(1.0, dt * 10 * wdef().adsSpeed);
     if (std::fabs(adsTarget - ads01) < 0.002) {
         ads01 = adsTarget;
     }

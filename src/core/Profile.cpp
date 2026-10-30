@@ -38,6 +38,27 @@ bool Profile::buyOrEquipNvg(int i) {
     return true;
 }
 
+bool Profile::buyOrFit(int weapon, int id) {
+    if (weapon < 0 || weapon >= loadout::WEAPON_COUNT || !attach::fits(weapon, id)) {
+        return false;
+    }
+    const attach::Def& a = attach::def(id);
+    int& slot = fit[weapon][a.slot];
+    if (slot == id) {
+        slot = attach::NONE;
+        return true;
+    }
+    if (!ownsAttachment(id)) {
+        if (money < a.price) {
+            return false;
+        }
+        money -= a.price;
+        attOwned |= 1u << id;
+    }
+    slot = id;
+    return true;
+}
+
 bool Profile::load(const std::string& path) {
     if (path.empty()) {
         return false;
@@ -66,6 +87,15 @@ bool Profile::load(const std::string& path) {
             helmetsOwned = static_cast<unsigned>(value) | 1u;
         } else if (key == "nvg_owned") {
             nvgOwned = static_cast<unsigned>(value) | 1u;
+        } else if (key == "att_owned") {
+            attOwned = static_cast<unsigned>(value) & ((1u << attach::COUNT) - 1u) & ~1u;
+        } else if (key.rfind("fit_", 0) == 0) {
+            // fit_<weapon>_<slot> <attachment id>
+            int w = -1, s = -1;
+            if (std::sscanf(key.c_str(), "fit_%d_%d", &w, &s) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && s >= 0
+                && s < attach::SLOT_COUNT) {
+                fit[w][s] = static_cast<int>(std::max(0LL, std::min<long long>(value, attach::COUNT - 1)));
+            }
         }
     }
     // Never wear something that is not owned.
@@ -74,6 +104,15 @@ bool Profile::load(const std::string& path) {
     }
     if (!ownsNvg(nvg)) {
         nvg = 0;
+    }
+    // Never wear a part that is not owned, or does not fit, or sits in the wrong slot.
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        for (int s = 0; s < attach::SLOT_COUNT; s++) {
+            const int id = fit[w][s];
+            if (id != attach::NONE && (!ownsAttachment(id) || !attach::fits(w, id) || attach::def(id).slot != s)) {
+                fit[w][s] = attach::NONE;
+            }
+        }
     }
     return true;
 }
@@ -91,7 +130,15 @@ bool Profile::save(const std::string& path) const {
         << "helmet " << helmet << "\n"
         << "nvg " << nvg << "\n"
         << "helmets_owned " << helmetsOwned << "\n"
-        << "nvg_owned " << nvgOwned << "\n";
+        << "nvg_owned " << nvgOwned << "\n"
+        << "att_owned " << attOwned << "\n";
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        for (int s = 0; s < attach::SLOT_COUNT; s++) {
+            if (fit[w][s] != attach::NONE) {
+                out << "fit_" << w << "_" << s << " " << fit[w][s] << "\n";
+            }
+        }
+    }
     return static_cast<bool>(out);
 }
 

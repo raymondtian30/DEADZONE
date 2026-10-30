@@ -391,6 +391,7 @@ m3::Camera viewmodelCamera() {
 gunmodel::Params Game::viewmodelParams() const {
     gunmodel::Params p;
     p.weapon = player.slotWeapon[player.weapon];
+    p.fit = slotFit[player.weapon];
     const loadout::WeaponDef& wd = wdef();
     const double fit = suppressorFit01();
     const double env = fit > 0 ? std::sin(fit * kPi) : 0.0;
@@ -458,6 +459,58 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     x.r = Mat3::rotZ(roll) * Mat3::rotY(yaw) * Mat3::rotX(pitch);
     x.t = pos;
     return x;
+}
+
+// A gun with its attachments, turning slowly side-on, for the gunsmith. (cx, cy) is the middle of it
+// and `length` how long it should look on screen.
+void Game::drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon, const attach::Fit& fit,
+                          double time) const {
+    gunmodel::Params params;
+    params.weapon = weapon;
+    params.fit = fit;
+    const gunmodel::Result gun = gunmodel::build(params);
+    m3::Model model;   // the hands stay out of the shop window
+    double zMin = 1e9, zMax = -1e9;
+    for (const m3::Poly3& q : gun.model.polys) {
+        if (q.layer != 0) {
+            continue;
+        }
+        model.polys.push_back(q);
+        for (int i = 0; i < q.n; i++) {
+            zMin = std::min(zMin, q.p[i].z);
+            zMax = std::max(zMax, q.p[i].z);
+        }
+    }
+    if (model.polys.empty()) {
+        return;
+    }
+    const double dist = 1.4;
+    m3::Camera cam;
+    cam.f = length * dist / std::max(0.2, zMax - zMin);
+    cam.cx = cx;
+    cam.cy = cy;
+    m3::Xform xf;
+    xf.r = m3::Mat3::rotY(1.35 + 0.22 * std::sin(time * 0.7)) * m3::Mat3::rotX(0.12);
+    const m3::V3 mid = xf.r.mul({0.0, 0.0, (zMin + zMax) / 2});
+    xf.t = {-mid.x, 0.015 - mid.y, dist - mid.z};
+    m3::Light light;
+    std::vector<m3::Poly2> polys;
+    m3::render(model, xf, cam, light, polys);
+    g.setStroke(1);
+    for (const m3::Poly2& q : polys) {
+        double xs[8], ys[8];
+        for (int i = 0; i < q.n; i++) {
+            xs[i] = q.x[i];
+            ys[i] = q.y[i];
+        }
+        g.setColor(q.color);
+        g.fillPolygon(xs, ys, q.n);
+        g.setColor(RGBA(0, 0, 0, 58));
+        for (int i = 0; i < q.n; i++) {
+            const int j = (i + 1) % q.n;
+            g.drawLine(xs[i], ys[i], xs[j], ys[j]);
+        }
+    }
 }
 
 // The gun in perspective, pointing down the view, with the player's gloved

@@ -189,7 +189,7 @@ void Game::perceive(Enemy& e, double dt) {
         vis *= bal::VIS_SPRINT;
     }
     if (timeNow - firedT < 0.3) {
-        vis *= suppressedNow() ? bal::VIS_FIRING_SUPPRESSED : bal::VIS_FIRING;
+        vis *= suppressedNow() ? bal::VIS_FIRING_SUPPRESSED : 1.0 + (bal::VIS_FIRING - 1.0) * wdef().firingVis;
     }
     if (rel > fov * 0.3 && d >= bal::NEAR_SENSE) {
         vis *= bal::VIS_PERIPHERAL;

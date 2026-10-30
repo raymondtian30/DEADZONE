@@ -50,6 +50,101 @@ const RGBA kPoly(70, 73, 82);
 const RGBA kWood(150, 96, 52);
 const RGBA kWoodDark(104, 64, 34);
 
+// The attachment of a slot that actually fits this gun, or NONE.
+int fitted(const Params& p, int slot) {
+    const int id = p.fit[slot];
+    return id != attach::NONE && attach::fits(p.weapon, id) && attach::def(id).slot == slot ? id : attach::NONE;
+}
+
+// An optic on top of the gun. (x: centred; baseY: top of the rail it clamps to; z0: where it starts.)
+// Returns the height above the bore of its sight picture, and the eye distance it wants.
+struct OpticFit {
+    double aimH;
+    double adsDepth;
+};
+
+OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, bool mini = false) {
+    const RGBA fr(52, 54, 62);
+    switch (optic) {
+        case attach::RED_DOT: {
+            if (mini) {
+                // A slide-mounted micro red dot: a small open frame.
+                b.box(-1.2, baseY, z0 + 0.5, 1.2, baseY + 0.8, z0 + 6.5, kBlack);
+                const double my = baseY + 0.8;
+                b.box(-1.5, my, z0, 1.5, my + 0.5, z0 + 7.0, fr);
+                b.box(-1.5, my + 2.6, z0, 1.5, my + 3.2, z0 + 7.0, fr);
+                b.box(-1.5, my + 0.5, z0, -1.1, my + 2.6, z0 + 7.0, fr);
+                b.box(1.1, my + 0.5, z0, 1.5, my + 2.6, z0 + 7.0, fr);
+                b.emissive(-1.1, my + 0.5, z0 + 7.2, 1.1, my + 0.5, z0 + 7.2, 1.1, my + 2.6, z0 + 7.2, -1.1, my + 2.6,
+                           z0 + 7.2, RGBA(80, 150, 210, 44));
+                const double aimMini = my + 1.55;
+                b.emissive(-0.2, aimMini - 0.2, z0 + 7.25, 0.2, aimMini - 0.2, z0 + 7.25, 0.2, aimMini + 0.2, z0 + 7.25,
+                           -0.2, aimMini + 0.2, z0 + 7.25, RGBA(255, 70, 60));
+                return {aimMini, 0.30};
+            }
+            b.box(-1.5, baseY, z0 + 1.5, 1.5, baseY + 1.2, z0 + 10.5, kBlack);                   // mount
+            const double y0 = baseY + 1.2;
+            b.box(-2.3, y0, z0, 2.3, y0 + 1.0, z0 + 11.6, fr);                                  // base plate
+            b.box(-2.3, y0 + 4.2, z0, 2.3, y0 + 5.2, z0 + 11.6, fr);                            // hood
+            b.box(-2.3, y0 + 1.0, z0, -1.7, y0 + 4.2, z0 + 11.6, fr);                           // pillars
+            b.box(1.7, y0 + 1.0, z0, 2.3, y0 + 4.2, z0 + 11.6, fr);
+            b.emissive(-1.7, y0 + 1.0, z0 + 12.0, 1.7, y0 + 1.0, z0 + 12.0, 1.7, y0 + 4.2, z0 + 12.0, -1.7, y0 + 4.2,
+                       z0 + 12.0, RGBA(80, 150, 210, 44));
+            const double aim = y0 + 2.6;
+            b.emissive(-0.25, aim - 0.25, z0 + 12.05, 0.25, aim - 0.25, z0 + 12.05, 0.25, aim + 0.25, z0 + 12.05, -0.25,
+                       aim + 0.25, z0 + 12.05, RGBA(255, 70, 60));
+            return {aim, 0.30};
+        }
+        case attach::HOLO: {
+            b.box(-1.6, baseY, z0 + 1.0, 1.6, baseY + 1.2, z0 + 9.0, kBlack);
+            const double y0 = baseY + 1.2;
+            b.box(-2.9, y0, z0, 2.9, y0 + 0.9, z0 + 9.6, fr);
+            b.box(-2.9, y0 + 4.9, z0, 2.9, y0 + 5.9, z0 + 9.6, fr);
+            b.box(-2.9, y0 + 0.9, z0, -2.3, y0 + 4.9, z0 + 9.6, fr);
+            b.box(2.3, y0 + 0.9, z0, 2.9, y0 + 4.9, z0 + 9.6, fr);
+            b.emissive(-2.3, y0 + 0.9, z0 + 10.0, 2.3, y0 + 0.9, z0 + 10.0, 2.3, y0 + 4.9, z0 + 10.0, -2.3, y0 + 4.9,
+                       z0 + 10.0, RGBA(120, 180, 220, 36));
+            const double aim = y0 + 2.9;
+            // Ring reticle with a centre dot.
+            for (int k = 0; k < 4; k++) {
+                const double a = k * 3.14159265 / 2;
+                b.emissive(std::cos(a) * 0.9 - 0.12, aim + std::sin(a) * 0.9 - 0.12, z0 + 10.05,
+                           std::cos(a) * 0.9 + 0.12, aim + std::sin(a) * 0.9 - 0.12, z0 + 10.05,
+                           std::cos(a) * 0.9 + 0.12, aim + std::sin(a) * 0.9 + 0.12, z0 + 10.05,
+                           std::cos(a) * 0.9 - 0.12, aim + std::sin(a) * 0.9 + 0.12, z0 + 10.05, RGBA(255, 70, 60));
+            }
+            b.emissive(-0.12, aim - 0.12, z0 + 10.05, 0.12, aim - 0.12, z0 + 10.05, 0.12, aim + 0.12, z0 + 10.05, -0.12,
+                       aim + 0.12, z0 + 10.05, RGBA(255, 70, 60));
+            return {aim, 0.29};
+        }
+        case attach::ACOG: {
+            b.box(-1.3, baseY, z0 + 1, 1.3, baseY + 1.4, z0 + 9, kBlack);
+            const double ay = baseY + 3.6;
+            b.cyl(0, ay, z0 - 3, 0, ay, z0 + 10.5, 2.35, 2.35, 8, RGBA(26, 28, 32));            // body
+            b.cyl(0, ay, z0 - 6, 0, ay, z0 - 3, 2.8, 2.35, 8, RGBA(18, 19, 22));                // eyepiece
+            b.cyl(0, ay, z0 + 10.5, 0, ay, z0 + 15.5, 3.1, 3.0, 8, RGBA(18, 19, 22));           // objective bell
+            b.box(-0.7, ay + 2.2, z0 + 2, 0.7, ay + 3.4, z0 + 8, kMetal);                        // turret cap
+            b.emissive(-2.7, ay - 2.7, z0 + 15.6, 2.7, ay - 2.7, z0 + 15.6, 2.7, ay + 2.7, z0 + 15.6, -2.7, ay + 2.7,
+                       z0 + 15.6, RGBA(90, 150, 200));
+            return {ay, 0.34};
+        }
+        default: {   // SCOPE6 / SCOPE8: a long variable scope in rings
+            const double len = sniperLong ? 60.0 : 46.0;
+            const double ay = baseY + 3.4;
+            b.box(-1.2, baseY, z0 + 2, 1.2, baseY + 1.8, z0 + 5, kBlack);
+            b.box(-1.2, baseY, z0 + len * 0.7, 1.2, baseY + 1.8, z0 + len * 0.7 + 3, kBlack);
+            b.cyl(0, ay, z0 - 2, 0, ay, z0 + len, 2.3, 2.3, 8, RGBA(24, 26, 30));
+            b.cyl(0, ay, z0 + len, 0, ay, z0 + len + 8, 3.6, 3.6, 8, RGBA(18, 19, 22));
+            b.cyl(0, ay, z0 - 2, 0, ay, z0 - 6, 3.0, 2.4, 8, RGBA(18, 19, 22));
+            b.box(-0.8, ay + 2.2, z0 + len * 0.45, 0.8, ay + 4.2, z0 + len * 0.45 + 3, kMetal);
+            b.box(2.2, ay - 1.0, z0 + len * 0.45, 3.8, ay + 0.6, z0 + len * 0.45 + 3, kMetal);
+            b.emissive(-2.8, ay - 2.8, z0 + len + 8.1, 2.8, ay - 2.8, z0 + len + 8.1, 2.8, ay + 2.8, z0 + len + 8.1,
+                       -2.8, ay + 2.8, z0 + len + 8.1, RGBA(80, 150, 210));
+            return {ay, sniperLong ? 0.40 : 0.37};
+        }
+    }
+}
+
 // ---- hands ----
 
 // Gloved hand: palm block, four finger segments and a thumb. grip=true wraps
@@ -118,6 +213,11 @@ Spec specFor(loadout::GunStyle st) {
 }
 
 void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Result& out) {
+    const int opticId = fitted(p, attach::OPTIC);
+    const int muzzleId = fitted(p, attach::MUZZLE);
+    const int gripId = fitted(p, attach::GRIP);
+    const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
+    double aimH = s.sightH;   // height of the sight picture above the bore
     const bool wood = s.wood;
     const RGBA body = st == loadout::GunStyle::Lmg ? RGBA(70, 76, 68) : kMetal;
     const RGBA upper = st == loadout::GunStyle::Sniper ? RGBA(78, 90, 80) : RGBA(78, 81, 90);
@@ -213,6 +313,19 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.cyl(0, -3.6, s.guardEnd + 5, 0, -3.6, s.guardEnd + 6.6, 1.35, 1.35, 8, kBlack);
             break;
     }
+    if (extMag) {
+        const RGBA ext(34, 36, 42);
+        switch (s.mag) {
+            case 0: b.boxR(0, -29.6, 8.6, 1.62, 4.2, 2.42, -14, 0, 0, ext); break;           // STANAG, longer
+            case 1:                                                                          // AK banana, longer
+                b.boxR(0, -33.8, 18.7, 1.62, 2.8, 2.46, -38, 0, 0, RGBA(54, 41, 32));
+                b.boxR(0, -39.0, 23.4, 1.64, 2.6, 2.48, -42, 0, 0, RGBA(50, 38, 30));
+                break;
+            case 2: b.box(-1.55, -33.0, 2.5, 1.55, -22.6, 6.5, ext); break;                    // SMG stick
+            case 4: b.box(-1.55, -21.0, 2.6, 1.55, -12.2, 7.0, ext); break;                    // sniper box
+            default: break;
+        }
+    }
 
     // ---- upper receiver ----
     b.box(-2.3, 0.2, -13, 2.3, 5.2, s.recFront, upper);
@@ -236,14 +349,14 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     }
 
     // ---- top rail with teeth ----
-    if (s.optic == 0 || s.optic == 2 || s.optic == 3) {
+    if (s.optic == 0 || s.optic == 2 || s.optic == 3 || (opticId != attach::NONE && s.optic == 1)) {
         double railEnd = s.railTo > 0 ? s.railTo : s.recFront + 4;
         b.box(-1.15, 5.2, -13, 1.15, 6.0, railEnd, RGBA(28, 29, 33));
         for (double z = -12; z < railEnd - 1; z += 2.1) {
             b.box(-1.2, 5.9, z, 1.2, 6.5, z + 1.0, RGBA(20, 21, 24));
         }
     }
-    if (s.optic == 3) {
+    if (s.optic == 3 && opticId == attach::NONE) {
         b.box(-2.6, 5.2, -12, 2.6, 8.6, 14, RGBA(38, 44, 36));           // feed tray cover
         b.cyl(-1.2, 8.0, -9, -1.2, 12.6, -9, 0.7, 0.7, 6, kBlack);       // carry handle posts
         b.cyl(1.2, 8.0, -9, 1.2, 12.6, -9, 0.7, 0.7, 6, kBlack);
@@ -315,12 +428,15 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         double fz = s.guardEnd - 2.5;
         // The tip of the front post is the aim line (sightH); the red dot sits higher, so its post stays low.
         double top = s.optic == 0 ? 8.2 : s.sightH;
+        if (opticId != attach::NONE) {
+            top = std::min(top, 8.4);   // stays under the optic's sight line
+        }
         b.box(-0.55, 3.6, fz, 0.55, top, fz + 1.2, kBlack);                                      // front post
         b.box(-1.3, 3.6, fz - 0.2, -0.75, top - 1.2, fz + 1.4, kBlack);                          // ears
         b.box(0.75, 3.6, fz - 0.2, 1.3, top - 1.2, fz + 1.4, kBlack);
         b.box(-0.2, top - 0.5, fz + 0.2, 0.2, top, fz + 1.0, RGBA(200, 255, 200));            // tritium dot
     }
-    if (s.optic == 1 && !s.pump) {
+    if (s.optic == 1 && !s.pump && opticId == attach::NONE) {
         // Rear aperture: a ring with its hole on the aim line, so the front post tip
         // shows in the middle of it, level with the crosshair.
         const double L = s.sightH, rz0 = -10.5, rz1 = -9.4, hole = 0.6;
@@ -336,7 +452,13 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     }
 
     // ---- optics ----
-    if (s.optic == 0) {
+    if (opticId != attach::NONE) {
+        const bool sniperLong = st == loadout::GunStyle::Sniper;
+        const OpticFit of = fitOptic(b, opticId, 6.0, s.optic == 2 ? -2.0 : 0.5, sniperLong);
+        aimH = of.aimH;
+        out.adsDepth = of.adsDepth;
+        out.sight = B::v(0, aimH, -4);
+    } else if (s.optic == 0) {
         b.box(-1.5, 6.0, 0.5, 1.5, 7.2, 9.5, kBlack);                      // mount
         // Housing as an open frame around a glass window (you aim through it).
         const RGBA fr(52, 54, 62);
@@ -366,6 +488,22 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         b.box(-1.8, -3.6, s.guardEnd - 14, 1.8, -2.4, s.guardEnd - 2, kMetal);
         b.cyl(-1.6, -3.4, s.guardEnd - 12, -2.4, -3.5, s.guardEnd + 8, 0.4, 0.4, 6, kMetalLight);
         b.cyl(1.6, -3.4, s.guardEnd - 12, 2.4, -3.5, s.guardEnd + 8, 0.4, 0.4, 6, kMetalLight);
+    }
+
+    // ---- foregrip ----
+    if (gripId != attach::NONE) {
+        const double gz = s.handZ + 7.5;
+        if (gripId == attach::VERTICAL_GRIP) {
+            b.box(-1.15, -9.8, gz - 1.7, 1.15, -3.0, gz + 1.7, RGBA(26, 27, 31));
+            b.box(-1.7, -3.4, gz - 2.6, 1.7, -2.4, gz + 2.6, kMetal);                    // rail clamp
+            for (int k = 0; k < 4; k++) {
+                b.box(-1.2, -9.4 + k * 1.5, gz - 1.5, 1.2, -9.0 + k * 1.5, gz + 1.5, RGBA(46, 48, 54));
+            }
+        } else {
+            // Angled: a wedge that sweeps forward.
+            b.boxR(0, -5.4, gz + 1.8, 1.1, 3.4, 4.2, -52, 0, 0, RGBA(26, 27, 31));
+            b.box(-1.7, -3.4, gz - 2.0, 1.7, -2.4, gz + 3.6, kMetal);
+        }
     }
 
     // ---- muzzle device or suppressor ----
@@ -418,9 +556,28 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
                 break;
         }
     }
+    if (!p.suppressor && muzzleId != attach::NONE) {
+        const double z0 = s.barrelEnd - 1.0;
+        if (muzzleId == attach::COMPENSATOR) {
+            tip = s.muzzleEnd + 3.2;
+            b.cyl(0, 0, z0, 0, 0, tip, 1.75, 1.75, 8, RGBA(20, 21, 25));
+            for (int k = 0; k < 3; k++) {
+                b.box(-0.35, 1.0, tip - 3.0 + k * 1.0, 0.35, 2.0, tip - 2.4 + k * 1.0, kBlack);   // vent slots on top
+            }
+            b.cyl(0, 0, tip - 0.6, 0, 0, tip, 1.8, 1.8, 8, RGBA(48, 50, 56));
+        } else {
+            tip = s.muzzleEnd + 2.4;
+            b.cyl(0, 0, z0, 0, 0, tip - 1.2, 1.35, 1.35, 8, RGBA(20, 21, 25));
+            for (int k = 0; k < 4; k++) {                                                      // the prongs
+                const double a = k * 3.14159265 / 2 + 0.78;
+                b.box(std::cos(a) * 1.1 - 0.25, std::sin(a) * 1.1 - 0.25, tip - 3.0, std::cos(a) * 1.1 + 0.25,
+                      std::sin(a) * 1.1 + 0.25, tip, RGBA(26, 27, 31));
+            }
+        }
+    }
     out.muzzle = B::v(0, 0, tip);
     out.eject = B::v(2.4, 2.6, 4);
-    out.sightHeight = s.sightH * kCm;
+    out.sightHeight = aimH * kCm;
 
     // ---- hands and arms (layer 1: always drawn over the gun) ----
     const RGBA gl = p.glove;
@@ -448,6 +605,9 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
 // ---- pistols ----
 
 void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
+    const int opticId = fitted(p, attach::OPTIC);
+    const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
+    const bool comp = fitted(p, attach::MUZZLE) == attach::COMPENSATOR;
     const bool revolver = st == loadout::GunStyle::Revolver;
     const bool machine = st == loadout::GunStyle::MachinePistol;
     const RGBA slide = machine ? RGBA(36, 37, 42) : RGBA(44, 46, 52);
@@ -468,6 +628,13 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     } else if (!revolver) {
         b.box(-1.9, -14.8, -9.6, 1.9, -13.6, -4.8, RGBA(14, 15, 17));               // magazine floorplate
     }
+    if (extMag && machine) {
+        b.box(-1.7, -29.5, -11.4, 1.7, -23.5, -4.6, RGBA(28, 29, 33));              // a longer stick still
+        b.box(-1.9, -30.4, -11.6, 1.9, -29.5, -4.4, RGBA(14, 15, 17));
+    } else if (extMag && !revolver) {
+        b.box(-1.8, -19.0, -9.6, 1.8, -14.8, -4.8, RGBA(26, 27, 31));               // extended M9 magazine
+        b.box(-2.0, -19.9, -9.8, 2.0, -19.0, -4.6, RGBA(14, 15, 17));
+    }
     // Trigger guard and trigger.
     b.box(-0.4, -5.2, 1.8, 0.4, -1.0, 2.6, kBlack);
     b.box(-0.4, -5.6, -1.0, 0.4, -4.8, 2.6, kBlack);
@@ -487,13 +654,20 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         // The aim line is the front sight's tip (3.6 cm over the bore); the rear sight
         // is a notch either side of it.
         b.box(-0.5, 1.9, 24, 0.5, 3.6, 25.2, kBlack);                                 // front sight
-        b.box(-1.2, 1.8, -4, -0.45, 4.0, -2.4, kBlack);                               // rear sight, left
-        b.box(0.45, 1.8, -4, 1.2, 4.0, -2.4, kBlack);                                 // rear sight, right
+        if (opticId == attach::NONE) {
+            b.box(-1.2, 1.8, -4, -0.45, 4.0, -2.4, kBlack);                               // rear sight, left
+            b.box(0.45, 1.8, -4, 1.2, 4.0, -2.4, kBlack);                                 // rear sight, right
+        }
         double hz = -4.0 - out.sightHeight * 0;
         b.boxR(0, 1.9 - p.hammer * 0.3, hz - 0.6, 0.6, 1.5, 0.9, -20 - p.hammer * 25, 0, 0, RGBA(46, 48, 54));   // hammer (kept under the aim line)
         out.muzzle = B::v(0, 0.9, 25.5);
         out.sight = B::v(0, 3.6, -3.0);
         out.sightHeight = 0.036;
+        if (opticId != attach::NONE) {
+            const OpticFit of = fitOptic(b, opticId, 1.8, -4.0, false, true);
+            out.sight = B::v(0, of.aimH, -2.0);
+            out.sightHeight = of.aimH * kCm;
+        }
         out.eject = B::v(1, 1, 6);
     } else {
         double slen = machine ? 20.0 : 18.2;
@@ -513,12 +687,16 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         b.box(1.5, 0.5, sz0 + 6.8, 1.55, 1.2, sz0 + 9.2, RGBA(150, 118, 58));         // chambered case glints
         // The aim line is the front post's tip (4.7 cm over the bore); the rear sight is a
         // notch with a post's width of daylight either side of it.
-        b.box(-1.0, 3.6, sz0 + 0.2, -0.4, 5.0, sz0 + 2.2, kBlack);                    // rear sight, left
-        b.box(0.4, 3.6, sz0 + 0.2, 1.0, 5.0, sz0 + 2.2, kBlack);                      // rear sight, right
+        if (opticId == attach::NONE) {
+            b.box(-1.0, 3.6, sz0 + 0.2, -0.4, 5.0, sz0 + 2.2, kBlack);                // rear sight, left
+            b.box(0.4, 3.6, sz0 + 0.2, 1.0, 5.0, sz0 + 2.2, kBlack);                  // rear sight, right
+        }
         b.box(-0.25, 3.6, sz1 - 1.6, 0.25, 4.7, sz1 - 0.6, kBlack);                   // front sight
         b.box(-0.18, 4.3, sz1 - 1.3, 0.18, 4.7, sz1 - 0.9, RGBA(190, 255, 180));
-        b.box(-0.9, 4.2, sz0 + 0.8, -0.5, 4.8, sz0 + 1.1, RGBA(190, 255, 180));
-        b.box(0.5, 4.2, sz0 + 0.8, 0.9, 4.8, sz0 + 1.1, RGBA(190, 255, 180));
+        if (opticId == attach::NONE) {
+            b.box(-0.9, 4.2, sz0 + 0.8, -0.5, 4.8, sz0 + 1.1, RGBA(190, 255, 180));
+            b.box(0.5, 4.2, sz0 + 0.8, 0.9, 4.8, sz0 + 1.1, RGBA(190, 255, 180));
+        }
         if (machine) {
             for (int k = 0; k < 3; k++) {
                 b.box(-0.9, 3.4, sz1 - 9 + k * 1.3, 0.9, 3.9, sz1 - 8.2 + k * 1.3, kBlack);       // compensator ports
@@ -528,6 +706,18 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         out.muzzle = B::v(0, 0.9, sz1 + 1.4 + p.slide);
         out.sight = B::v(0, 4.7, sz0);
         out.sightHeight = 0.047;
+        if (opticId != attach::NONE) {
+            const OpticFit of = fitOptic(b, opticId, 3.6, sz0 + 2.0, false, true);
+            out.sight = B::v(0, of.aimH, sz0 + 2.0);
+            out.sightHeight = of.aimH * kCm;
+        }
+        if (comp) {
+            b.cyl(0, 0.9, sz1 + 1.4 + p.slide - 1.0, 0, 0.9, sz1 + 4.0 + p.slide, 1.15, 1.15, 8, RGBA(18, 19, 22));
+            for (int k = 0; k < 2; k++) {
+                b.box(-0.3, 1.8, sz1 + 1.6 + p.slide + k * 1.0, 0.3, 2.3, sz1 + 2.2 + p.slide + k * 1.0, kBlack);
+            }
+            out.muzzle = B::v(0, 0.9, sz1 + 4.0 + p.slide);
+        }
         out.eject = B::v(1.6, 1.6, sz0 + 8);
     }
 
@@ -562,8 +752,8 @@ Result build(const Params& p) {
         buildPistol(b, p, wd.style, out);
     } else {
         Spec s = specFor(wd.style);
+        out.adsDepth = wd.style == loadout::GunStyle::Sniper ? 0.38 : 0.30;   // an optic may move it
         buildLong(b, p, s, wd.style, out);
-        out.adsDepth = wd.style == loadout::GunStyle::Sniper ? 0.38 : 0.30;
     }
     out.model = std::move(b.M);
     return out;

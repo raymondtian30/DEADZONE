@@ -177,7 +177,9 @@ void Game::applyLoadout() {
     player.slotWeapon[0] = kit.primary;
     player.slotWeapon[1] = kit.secondary;
     for (int slot = 0; slot < 2; slot++) {
-        const loadout::WeaponDef& wd = loadout::def(player.slotWeapon[slot]);
+        slotFit[slot] = profile_.fit[player.slotWeapon[slot]];
+        slotDef[slot] = attach::effective(player.slotWeapon[slot], slotFit[slot]);
+        const loadout::WeaponDef& wd = slotDef[slot];
         player.mag[slot] = wd.magSize;
         player.reserve[slot] = wd.reserve;
         player.fireMode[slot] = (wd.modes & loadout::kAuto) ? loadout::AUTO

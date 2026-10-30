@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Attachments.h"
 #include "core/Rgba.h"
 #include "gfx/Model3D.h"
 
@@ -19,6 +20,7 @@ struct Params {
     double supportBlend = 0;      // 0 support hand on the handguard .. 1 on the suppressor can
     bool firingHand = true;       // false while that hand is throwing a grenade
     double hammer = 0;            // revolver hammer drawn back 0..1
+    attach::Fit fit;              // attachments (ones that do not fit this gun are ignored)
     RGBA glove{52, 54, 60};
     RGBA sleeve{70, 82, 64};
 };

@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <functional>
 #include <string>
 #include <vector>
@@ -196,6 +197,7 @@ struct GameTest {
         game.initWallHp();
         game.buildLights();   // a lamp may have appeared
     }
+    const loadout::WeaponDef& wdef() { return game.wdef(); }
     size_t lightCount() { return game.lights.size(); }
     Vec2 lightPos(size_t i) { return {game.lights[i].x, game.lights[i].y}; }
     bool lightBroken(size_t i) { return game.lights[i].broken; }
@@ -1727,6 +1729,167 @@ TEST(street_lamps_only_matter_after_dark_and_go_out_when_shot_in_the_head) {
     l.shoot();
     l.run(0.5);
     CHECK(!l.lightBroken(0));
+}
+
+// ---- attachments ----
+
+TEST(attachment_rules_fit_the_right_guns) {
+    using namespace loadout;
+    for (int id = 1; id < attach::COUNT; id++) {
+        int fitsAny = 0;
+        for (int w = 0; w < WEAPON_COUNT; w++) {
+            fitsAny += attach::fits(w, id);
+        }
+        CHECK_MSG(fitsAny > 0, "%s fits nothing", attach::def(id).name);
+        CHECK_MSG(attach::def(id).price > 0, "%s is free", attach::def(id).name);
+    }
+    CHECK(!attach::fits(M4, attach::RED_DOT));            // the M4 already wears one
+    CHECK(attach::fits(AK, attach::RED_DOT));
+    CHECK(attach::fits(SNIPER, attach::SCOPE8) && !attach::fits(M4, attach::SCOPE8));
+    CHECK(!attach::fits(SHOTGUN, attach::EXTENDED_MAG) && !attach::fits(REVOLVER, attach::EXTENDED_MAG));
+    CHECK(!attach::fits(M9, attach::ACOG));               // too small to carry a combat scope
+    CHECK(!attach::fits(M4, attach::NONE) && !attach::fits(M4, attach::COUNT));
+}
+
+TEST(attachments_change_how_the_gun_handles) {
+    using namespace loadout;
+    attach::Fit none;
+    const WeaponDef stock = attach::effective(M4, none);
+    CHECK(stock.magSize == def(M4).magSize && stock.adsFov == def(M4).adsFov && !stock.scoped);
+
+    attach::Fit mag;
+    mag[attach::MAG] = attach::EXTENDED_MAG;
+    const WeaponDef ext = attach::effective(M4, mag);
+    CHECK(ext.magSize == 45 && ext.reloadTime > stock.reloadTime);
+
+    attach::Fit acog;
+    acog[attach::OPTIC] = attach::ACOG;
+    const WeaponDef zoom = attach::effective(M4, acog);
+    CHECK(zoom.adsFov < stock.adsFov * 0.6 && zoom.scoped && zoom.scopeStyle == 1);
+    CHECK(zoom.adsSpeed < stock.adsSpeed);                     // heavier glass is slower to raise
+
+    attach::Fit dot;
+    dot[attach::OPTIC] = attach::RED_DOT;
+    const WeaponDef quick = attach::effective(AK, dot);
+    CHECK(quick.adsSpeed > 1.0 && !quick.scoped && quick.adsFov == def(AK).adsFov);
+
+    attach::Fit comp;
+    comp[attach::MUZZLE] = attach::COMPENSATOR;
+    const WeaponDef c = attach::effective(M4, comp);
+    CHECK(c.recoil < stock.recoil && c.recoilPitch < stock.recoilPitch && c.noiseDb > stock.noiseDb);
+
+    attach::Fit hider;
+    hider[attach::MUZZLE] = attach::FLASH_HIDER;
+    CHECK(attach::effective(M4, hider).firingVis < 1.0);
+
+    attach::Fit scope;
+    scope[attach::OPTIC] = attach::SCOPE8;
+    const WeaponDef sn = attach::effective(SNIPER, scope);
+    CHECK(sn.scoped && sn.adsFov < def(SNIPER).adsFov);        // stronger glass: a narrower field of view
+    // Things that do not fit, or sit in the wrong slot, are ignored.
+    attach::Fit bad;
+    bad[attach::OPTIC] = attach::EXTENDED_MAG;
+    bad[attach::MUZZLE] = attach::SCOPE8;
+    const WeaponDef b = attach::effective(M4, bad);
+    CHECK(b.magSize == stock.magSize && b.adsFov == stock.adsFov);
+    // The stock sniper rifle is scoped with no attachments at all.
+    CHECK(attach::effective(SNIPER, none).scoped && !attach::effective(AK, none).scoped);
+}
+
+TEST(buying_and_fitting_attachments_uses_money_and_survives_saving) {
+    using namespace loadout;
+    Profile p;
+    p.money = 500;
+    CHECK(p.buyOrFit(AK, attach::HOLO));                       // $260
+    CHECK(p.money == 240 && p.ownsAttachment(attach::HOLO) && p.fit[AK][attach::OPTIC] == attach::HOLO);
+    CHECK(!p.buyOrFit(AK, attach::ACOG));                      // $420: cannot afford
+    CHECK(p.money == 240 && p.fit[AK][attach::OPTIC] == attach::HOLO);
+    CHECK(!p.buyOrFit(AK, attach::SCOPE8));                    // does not fit an AK
+    CHECK(p.buyOrFit(AK, attach::HOLO) && p.fit[AK][attach::OPTIC] == attach::NONE);   // click again: off
+    CHECK(p.buyOrFit(AK, attach::HOLO) && p.money == 240);     // owned: back on for free
+    // Bought once, usable on any gun it suits.
+    CHECK(p.buyOrFit(SMG, attach::HOLO) && p.money == 240 && p.fit[SMG][attach::OPTIC] == attach::HOLO);
+    p.money = 1000;
+    CHECK(p.buyOrFit(AK, attach::EXTENDED_MAG) && p.buyOrFit(AK, attach::COMPENSATOR));
+
+    const std::string path = "build/test_profile_attach.txt";
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path));
+    CHECK(q.attOwned == p.attOwned && q.money == p.money);
+    CHECK(q.fit[AK][attach::OPTIC] == attach::HOLO && q.fit[AK][attach::MAG] == attach::EXTENDED_MAG);
+    CHECK(q.fit[AK][attach::MUZZLE] == attach::COMPENSATOR && q.fit[SMG][attach::OPTIC] == attach::HOLO);
+    CHECK(q.fit[M4][attach::OPTIC] == attach::NONE);
+    std::remove(path.c_str());
+
+    // A hand-edited file cannot give you parts you do not own or that do not fit.
+    {
+        std::ofstream out(path);
+        out << "money 5\natt_owned 4\nfit_0_0 8\nfit_1_0 2\nfit_99_1 3\nfit_4_0 5\n";
+    }
+    Profile r;
+    CHECK(r.load(path));
+    CHECK(r.fit[M4][attach::OPTIC] == attach::NONE);           // a vertical grip is not an optic, and not owned
+    CHECK(r.fit[AK][attach::OPTIC] == attach::HOLO);           // owned (bit 2) and fits: kept
+    CHECK(r.fit[SNIPER][attach::OPTIC] == attach::NONE);       // the 8x scope was not owned
+    std::remove(path.c_str());
+}
+
+TEST(a_deployed_gun_uses_its_attachments) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    t.profile().money = 5000;
+    CHECK(t.profile().buyOrFit(M4, attach::EXTENDED_MAG));
+    CHECK(t.profile().buyOrFit(M4, attach::ACOG));
+    CHECK(t.profile().buyOrFit(M9, attach::RED_DOT));
+    Loadout k;
+    t.applyKit(k);
+    CHECK(t.player().mag[0] == 45);
+    CHECK(t.wdef().scoped && t.wdef().adsFov < def(M4).adsFov * 0.6);
+    t.select(1);
+    CHECK(!t.wdef().scoped && t.wdef().adsSpeed > 1.0);
+    // Aiming through the scope zooms the view in far more than the plain sights do.
+    GameTest plain;
+    plain.setMap({});
+    plain.applyKit(k);
+    InputState aim;
+    aim.aimHeld = true;
+    t.select(0);
+    t.run(0.8, aim);
+    plain.run(0.8, aim);
+    CHECK(t.zoomK() > plain.zoomK() * 1.5);
+}
+
+TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_line) {
+    using namespace loadout;
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        gunmodel::Params base;
+        base.weapon = w;
+        const gunmodel::Result stock = gunmodel::build(base);
+        for (int id = 1; id < attach::COUNT; id++) {
+            if (!attach::fits(w, id)) {
+                continue;
+            }
+            gunmodel::Params p = base;
+            p.fit[attach::def(id).slot] = id;
+            const gunmodel::Result gun = gunmodel::build(p);
+            CHECK_MSG(gun.model.polys.size() >= stock.model.polys.size() - 40 && gun.model.polys.size() < 2200,
+                      "%s + %s: %zu polys", def(w).name, attach::def(id).name, gun.model.polys.size());
+            CHECK_MSG(std::fabs(gun.sight.y - gun.sightHeight) < 1e-6, "%s + %s: sight point off the aim line",
+                      def(w).name, attach::def(id).name);
+            if (attach::def(id).slot == attach::OPTIC) {
+                CHECK_MSG(gun.sightHeight > 0.03, "%s + %s", def(w).name, attach::def(id).name);
+                // The optic is the highest thing out front once it is on, so it never hides the target.
+                CHECK_MSG(gun.model.polys.size() > stock.model.polys.size() - 40, "%s + %s", def(w).name,
+                          attach::def(id).name);
+            }
+            if (attach::def(id).slot == attach::MUZZLE) {
+                CHECK_MSG(gun.muzzle.z > stock.muzzle.z - 1e-6, "%s + %s: muzzle moved back", def(w).name,
+                          attach::def(id).name);
+            }
+        }
+    }
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

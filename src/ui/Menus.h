@@ -46,9 +46,11 @@ private:
     void drawMapTab(Canvas& g, double time) const;
     void drawLoadoutTab(Canvas& g, double time) const;
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
+    void drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     MenuAction updateMapTab(double mx, double my);
     MenuAction updateLoadoutTab(double mx, double my);
     MenuAction updateCharacterTab(double mx, double my, Profile& profile);
+    MenuAction updateGunsmithTab(double mx, double my, Profile& profile);
     void randomizeLoadout();
 
     std::vector<Card> cards_;
@@ -66,6 +68,9 @@ private:
     int weatherSel_ = env::WEATHER_COUNT;
     int hoverPill_ = -1;                      // 0..3 time, 10..14 weather
     int hoverCosmetic_ = -1;      // 0..5 uniform, 100+ helmet, 200+ nvg
+    int smithWeapon_ = 0;         // gunsmith: the gun on the bench
+    int hoverSmithWeapon_ = -1;
+    int hoverAtt_ = -1;           // gunsmith: attachment id under the mouse
     std::string notice_;
     double noticeT_ = 0;
 };

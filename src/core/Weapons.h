@@ -66,6 +66,12 @@ struct WeaponDef {
 
     // Menu bars, 0..1.
     double sDamage, sRate, sAccuracy, sControl, sQuiet;
+
+    // What attachments change (stock values; see core/Attachments.h).
+    double adsSpeed = 1.0;      // how fast the sights come up
+    double firingVis = 1.0;     // share of the "muzzle flash gives you away" penalty that applies
+    bool scoped = false;        // aiming looks through a magnifying scope
+    int scopeStyle = 0;         // 0 mil-dot sniper scope, 1 short combat scope
 };
 
 inline constexpr double kRifleSpread = cfg::BULLET_SPREAD;

@@ -17,6 +17,8 @@
 //   --pos X Y                       start at a map position (screenshots; combine with --yaw)
 //   --darken                        put out every other light (screenshots)
 //   --shatter                       break every other window pane (screenshots)
+//   --attach W A B C D              fit four attachment ids (0 = none) to weapon W (screenshots; core/Attachments.h)
+//   --money N                       money in the profile (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
 //   --third-person                  start in the shoulder camera
 //   --grenade                       drop a live grenade just ahead
@@ -136,6 +138,9 @@ int main(int argc, char** argv) {
     bool settingsShot = false;
     bool aimShot = false;
     bool shatterShot = false;
+    int attachWeapon = -1;
+    int attachIds[attach::SLOT_COUNT] = {0, 0, 0, 0};
+    int moneyShot = -1;
     bool darkenShot = false;
     bool hasPos = false;
     double posX = 0, posY = 0;
@@ -192,6 +197,13 @@ int main(int argc, char** argv) {
             grenadeShot = true;
         } else if (std::strcmp(argv[i], "--menu") == 0) {
             menuShot = true;
+        } else if (std::strcmp(argv[i], "--attach") == 0 && i + 1 + attach::SLOT_COUNT < argc) {
+            attachWeapon = std::atoi(argv[++i]);
+            for (int& id : attachIds) {
+                id = std::atoi(argv[++i]);
+            }
+        } else if (std::strcmp(argv[i], "--money") == 0 && i + 1 < argc) {
+            moneyShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--pos") == 0 && i + 2 < argc) {
             posX = std::atof(argv[++i]);
             posY = std::atof(argv[++i]);
@@ -274,6 +286,16 @@ int main(int argc, char** argv) {
             if (uniformShot >= 0) pr.uniform = uniformShot;
             if (helmetShot >= 0) pr.helmet = helmetShot;
             if (nvgShot >= 0) pr.nvg = nvgShot;
+            if (moneyShot >= 0) pr.money = moneyShot;
+            if (attachWeapon >= 0 && attachWeapon < loadout::WEAPON_COUNT) {
+                for (int id : attachIds) {
+                    if (attach::fits(attachWeapon, id)) {
+                        pr.attOwned |= 1u << id;
+                        pr.fit[attachWeapon][attach::def(id).slot] = id;
+                    }
+                }
+                game.newLevel(options.layout);   // pick the parts up
+            }
             if (nvgOnShot) game.toggleNvg();
         }
         if (shatterShot) {

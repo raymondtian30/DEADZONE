@@ -131,7 +131,7 @@ void Game::drawHUD(Canvas& g) {
     int spread = static_cast<int>(std::min(26.0, gap));
     const bool shotFlash = crossFlashT > 0;
 
-    const bool scoped = wdef().style == loadout::GunStyle::Sniper;
+    const bool scoped = wdef().scoped;
     if (scoped && ads01 > 0.55) {
         drawScopeOverlay(g);
     } else if (ads01 > 0.35) {
@@ -582,7 +582,8 @@ void Game::drawScopeOverlay(Canvas& g) const {
     const double k = std::max(0.0, std::min(1.0, (ads01 - 0.55) / 0.4));
     const int cx = WIDTH / 2;
     const int cy = HEIGHT / 2;
-    const int R = 352;
+    const bool combat = wdef().scopeStyle == 1;   // a short combat scope: smaller lens, chevron reticle
+    const int R = combat ? 300 : 352;
     const int a255 = static_cast<int>(255 * k);
 
     // Outside the lens: solid black, with the corners closed by a thick ring.
@@ -616,6 +617,28 @@ void Game::drawScopeOverlay(Canvas& g) const {
 
     // Duplex / mil-dot reticle: heavy posts at the edge, a fine centre, dots every 0.5 mil.
     const RGBA ink(8, 8, 10, a255);
+    if (combat) {
+        // Illuminated chevron with a fine cross: aim with the tip.
+        g.setColor(ink);
+        g.setStroke(3);
+        g.drawLine(cx - R * 0.97, cy, cx - R * 0.45, cy);
+        g.drawLine(cx + R * 0.45, cy, cx + R * 0.97, cy);
+        g.drawLine(cx, cy + R * 0.97, cx, cy + R * 0.45);
+        g.setStroke(1.2);
+        g.drawLine(cx - R * 0.45, cy, cx + R * 0.45, cy);
+        g.drawLine(cx, cy - R * 0.45, cx, cy + R * 0.45);
+        g.setColor(RGBA(255, 60, 50, static_cast<int>(235 * k)));
+        g.setStroke(3);
+        g.drawLine(cx - 22, cy + 24, cx, cy + 4);
+        g.drawLine(cx + 22, cy + 24, cx, cy + 4);
+        g.setStroke(1);
+        char txt[16];
+        std::snprintf(txt, sizeof txt, "x%.1f", zoomK());
+        g.setFont(15, true);
+        g.setColor(RGBA(230, 235, 240, static_cast<int>(200 * k)));
+        g.drawString(txt, cx + R * 0.52, cy + R * 0.62);
+        return;
+    }
     const double gap = 22;
     const double fine = R * 0.60;
     g.setColor(ink);

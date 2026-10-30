@@ -184,6 +184,7 @@ public:
     // Clamps and applies (audio takes effect straight away); saveSettings() persists.
     void setSettings(const settings::Settings& s);
     void saveSettings() const { settings_.save(options.settingsPath); }
+    void drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon, const attach::Fit& fit, double time) const;
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
 
@@ -395,10 +396,11 @@ private:
     void updateSuppressorFit(double dt);
     int doorInFront() const;
     void updateDoorInteraction(double dt);
-    const loadout::WeaponDef& wdef() const { return loadout::def(player.slotWeapon[player.weapon]); }
+    // The gun in hand as it handles with its attachments.
+    const loadout::WeaponDef& wdef() const { return slotDef[player.weapon]; }
     int fm() const { return player.fireMode[player.weapon]; }
     bool suppressedNow() const {
-        return player.suppressor && player.weapon == 0 && loadout::def(player.slotWeapon[0]).suppressedDb > 0;
+        return player.suppressor && player.weapon == 0 && slotDef[0].suppressedDb > 0;
     }
     void applyLoadout();
     void flashbangAt(double x, double y);
@@ -570,6 +572,8 @@ private:
     };
     std::vector<Thunder> thunders;
     Profile profile_;
+    attach::Fit slotFit[2];   // what each slot wears this mission (taken from the profile at deployment)
+    loadout::WeaponDef slotDef[2] = {loadout::def(loadout::M4), loadout::def(loadout::M9)};   // with attachments
     settings::Settings settings_;
     bool nvgOn = false;
     int lastReward = 0;
