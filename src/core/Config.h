@@ -46,7 +46,7 @@ inline constexpr double SECONDARY_SPREAD = 0.0016;
 // Sideways camera shift (world units) when leaning with Q/E.
 inline constexpr double LEAN_EYE_SHIFT = 150;
 // Camera roll (radians) at full lean.
-inline constexpr double LEAN_ROLL_MAX = 0.12;
+inline constexpr double LEAN_ROLL_MAX = 0.05;
 
 // Extra spread added while moving / sprinting.
 inline constexpr double MOVE_SPREAD_PENALTY = 0.0025;

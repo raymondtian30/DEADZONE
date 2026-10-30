@@ -589,12 +589,14 @@ void Game::drawViewmodel(Canvas& g) const {
     // a hip-fire aid, and the infrared one shows only through night vision.
     const int laser = wdef().laser;
     if (laser > 0 && ads01 < 0.5 && (laser != 3 || (nvgOn && profile_.nvg > 0))) {
-        const double k = 1.0 - ads01 * 2.0;
+        // Gone while the gun is lowered to reload, swap or throw: the beam goes with the module.
+        const double k = std::max(0.0, 1.0 - ads01 * 2.0) * std::max(0.0, 1.0 - 3.0 * (reloadDip() + throwDip()));
+        const m3::V3 lens = m3::project(xf.apply(gun.laserLens), cam);   // the beam starts at the module, on the side of the gun
         const RGBA col = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : RGBA(200, 255, 200);
         const double cx = WIDTH / 2.0, cy = HEIGHT / 2.0;
-        g.setStroke(laser == 2 ? 2.2 : 1.6);
-        g.setColor(col.withAlpha(static_cast<int>(laser == 2 ? 95 * k : 60 * k)));
-        g.drawLine(tip.x, tip.y, cx, cy);
+        g.setStroke(laser == 2 ? 1.0 : 0.8);
+        g.setColor(col.withAlpha(static_cast<int>(laser == 2 ? 120 * k : 85 * k)));
+        g.drawLine(lens.x, lens.y, cx, cy);
         g.setStroke(1);
         const double glow = laser == 2 ? 12 : 9;
         g.setColor(col.withAlpha(static_cast<int>(70 * k)));

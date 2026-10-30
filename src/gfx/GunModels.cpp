@@ -146,7 +146,8 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
 }
 
 // A laser module: a boxy body with a coloured lens. (x, y, z) is the middle of the back of it.
-void addLaser(B& b, int laser, double x, double y, double z) {
+void addLaser(B& b, int laser, double x, double y, double z, Result& out) {
+    out.laserLens = B::v(x, y, z + 6.6);
     const RGBA body(30, 31, 36);
     const RGBA lens = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : RGBA(150, 80, 220);
     const double sx = x < 0 ? -1.0 : 1.0;
@@ -582,7 +583,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     }
     if (laserId != attach::NONE) {
         // On the right side of the handguard, a few centimetres back from its end.
-        addLaser(b, attach::def(laserId).laser, 3.8, 0.4, s.guardEnd - 12.0);
+        addLaser(b, attach::def(laserId).laser, 3.8, 0.4, s.guardEnd - 12.0, out);
     }
     if (!p.suppressor && muzzleId != attach::NONE) {
         const double z0 = s.barrelEnd - 1.0;
@@ -675,7 +676,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     if (laserId != attach::NONE) {
         // Under the frame, ahead of the trigger guard.
         const double lz = revolver ? 6.0 : 3.5;
-        addLaser(b, attach::def(laserId).laser, 0.0, revolver ? -2.6 : -3.9, lz);
+        addLaser(b, attach::def(laserId).laser, 0.0, revolver ? -2.6 : -3.9, lz, out);
     }
     // Trigger guard and trigger.
     b.box(-0.4, -5.2, 1.8, 0.4, -1.0, 2.6, kBlack);

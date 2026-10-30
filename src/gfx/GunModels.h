@@ -29,6 +29,7 @@ struct Result {
     m3::Model model;
     m3::V3 muzzle;      // tip of the barrel / can
     m3::V3 sight;       // where the eye lines up when aiming
+    m3::V3 laserLens;   // the front of a fitted laser module (the beam starts here); zero when none
     m3::V3 eject;       // ejection port
     double sightHeight = 0.06;   // metres above the bore the sight picture sits
     double adsDepth = 0.30;      // how far from the eye the gun sits when aimed
