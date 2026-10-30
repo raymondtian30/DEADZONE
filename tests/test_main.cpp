@@ -180,6 +180,12 @@ struct GameTest {
     double ambientNow() { return game.ambientNow(); }
     Vec2 barrelToScreen() { return game.barrelToScreen(); }
     Vec2 barrelWorld() { return game.barrelWorld(); }
+    // Every wall added by setMap() (all but the four border walls) gets this material.
+    void setMaterial(WallMat m) {
+        for (size_t i = 4; i < game.wallMat.size(); i++) {
+            game.wallMat[i] = m;
+        }
+    }
     void look(double dx, double dy) { game.addMouseLook(dx, dy); }
     double thunderMaskNow() { return game.thunderMaskT; }
     const env::Setting& envResolved() { return game.envResolved; }
@@ -1040,6 +1046,63 @@ TEST(gun_never_starts_a_round_beyond_a_wall_it_is_pressed_against) {
     t.placePlayer(1400, 1800, 0);
     Vec2 b = t.barrelWorld();
     CHECK(b.x < 1440);
+}
+
+// A bullet fired straight at an enemy standing behind a wall of the given material.
+// Returns the damage the enemy took (0 = the wall stopped it).
+static double damageThroughWall(WallMat mat, int thickness, int weapon) {
+    GameTest t;
+    t.setMap({{1700, 800, thickness, 800}});
+    t.setMaterial(mat);
+    loadout::Loadout k;
+    k.primary = weapon;
+    t.applyKit(k);
+    t.select(0);
+    t.placePlayer(1200, 1200, 0);
+    t.addEnemy(2200, 1200, loadout::def(weapon).style == loadout::GunStyle::Sniper ? 0 : cfg::kPi,
+               bal::Personality::Cautious);
+    t.enemy(0).health = 1000;
+    t.enemy(0).stun = 1000;   // keep the target where it is
+    for (int i = 0; i < 3 && t.enemy(0).health >= 1000; i++) {
+        t.shoot();
+        t.run(0.5);
+    }
+    return 1000 - t.enemy(0).health;
+}
+
+TEST(rounds_punch_through_thin_walls_and_lose_damage) {
+    using namespace loadout;
+    const double open = damageThroughWall(WallMat::Plaster, 1, M4);       // a 1 unit sliver: effectively open
+    const double drywall = damageThroughWall(WallMat::Plaster, 22, M4);
+    const double brick = damageThroughWall(WallMat::Brick, 30, M4);
+    const double concrete = damageThroughWall(WallMat::Concrete, 30, M4);
+    CHECK(open > 0);
+    CHECK(drywall > 0 && drywall < open);       // goes through, weaker
+    CHECK(brick > 0 && brick < drywall);        // thicker and harder: weaker still
+    CHECK(concrete == 0);                       // a rifle does not get through concrete
+    CHECK(damageThroughWall(WallMat::Concrete, 30, SNIPER) > 0);   // a sniper rifle does
+    CHECK(damageThroughWall(WallMat::Brick, 30, SMG) == 0);        // a submachine gun does not
+    CHECK(damageThroughWall(WallMat::Sandbag, 80, AK) == 0);
+}
+
+TEST(a_fast_round_cannot_skip_over_a_thin_wall) {
+    // Walls are thinner than one frame of bullet travel (53 units at 60 fps, 160 at a lag spike).
+    auto healthAfter = [](bool withWall) {
+        GameTest t;
+        t.setMap(withWall ? std::vector<IRect>{{1700, 800, 30, 800}} : std::vector<IRect>{});
+        t.setMaterial(WallMat::Concrete);
+        t.placePlayer(1200, 1200, 0);
+        t.addEnemy(2200, 1200, cfg::kPi, bal::Personality::Cautious);
+        t.enemy(0).health = 1000;
+        t.enemy(0).stun = 1000;
+        t.shoot();
+        for (int i = 0; i < 12; i++) {
+            t.game.updateGame(0.05);               // a bad frame rate: 160 units per step
+        }
+        return t.enemy(0).health;
+    };
+    CHECK(healthAfter(false) < 1000);              // control: the shot does connect
+    CHECK(healthAfter(true) == 1000);              // concrete stopped it even though a step jumped across it
 }
 
 TEST(g_equips_click_throws_and_hold_shows_the_arc) {

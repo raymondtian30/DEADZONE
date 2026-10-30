@@ -76,6 +76,17 @@ struct RayHit {
     double hx, hy;
 };
 
+// One frame of a round's flight, swept through the world: the stretches it
+// flew freely, the walls it went through, and whether a wall finally stopped it.
+struct BulletLeg {
+    double x0, y0, x1, y1;
+};
+struct BulletPath {
+    std::vector<BulletLeg> legs;
+    std::vector<Vec2> holes;   // entry and exit point of every wall it punched through
+    bool stopped = false;      // ended inside a wall (the bullet's x, y is that point)
+};
+
 // Low cover a render ray passes over before its full-height hit.
 struct LowHits {
     static constexpr int kMax = 6;
@@ -261,6 +272,9 @@ private:
     bool bulletHitsEnemyY(int bulletScreenY, double distance) const;
     bool headshotY(int bulletScreenY, double distance) const;
     bool hitsWall(const Bullet& bullet) const;
+    // Sweeps the round from its last position to its current one, punching through
+    // walls it has the power for (damage and power drop) and stopping in the rest.
+    void sweepBullet(Bullet& bullet, BulletPath& path) const;
     bool lineHitsPlayer(const Bullet& bullet) const;
     double cameraHorizon() const;
     double leanEyeX() const;

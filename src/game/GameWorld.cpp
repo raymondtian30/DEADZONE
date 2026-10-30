@@ -4,6 +4,7 @@
 
 #include "game/Game.h"
 #include "gfx/Canvas.h"
+#include "world/Materials.h"
 
 using namespace cfg;
 
@@ -500,6 +501,42 @@ bool Game::hitsWall(const Bullet& bullet) const {
         }
     }
     return false;
+}
+
+void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
+    const double ca = std::cos(bullet.angle);
+    const double sa = std::sin(bullet.angle);
+    double x = bullet.px;
+    double y = bullet.py;
+    double remaining = std::hypot(bullet.x - bullet.px, bullet.y - bullet.py);
+    for (int pass = 0; pass < 8 && remaining > 0; pass++) {
+        const RayHit h = raycast(x, y, bullet.angle, remaining, bullet.height01);
+        if (h.idx < 0 && h.door < 0) {
+            path.legs.push_back({x, y, x + ca * remaining, y + sa * remaining});
+            return;
+        }
+        path.legs.push_back({x, y, h.hx, h.hy});
+        const IRect& box = h.idx >= 0 ? walls[static_cast<size_t>(h.idx)] : doorBoxes[static_cast<size_t>(h.door)].r;
+        const double exitT = rayBoxExit(x, y, ca, sa, box);
+        const double thickness = std::max(0.0, exitT - h.dist);
+        const double resist = h.idx >= 0 ? materials::resist(wallMat[static_cast<size_t>(h.idx)])
+                                         : materials::kDoorResist;
+        const double cost = thickness * resist;
+        if (bullet.power - cost < bullet.power * materials::kMinPowerLeft) {
+            bullet.x = h.hx;
+            bullet.y = h.hy;
+            path.stopped = true;
+            return;
+        }
+        bullet.damage *= (bullet.power - cost) / bullet.power;
+        bullet.power -= cost;
+        path.holes.push_back({h.hx, h.hy});
+        path.holes.push_back({x + ca * exitT, y + sa * exitT});
+        const double advance = exitT + 0.5;
+        x += ca * advance;
+        y += sa * advance;
+        remaining -= advance;
+    }
 }
 
 bool Game::lineHitsPlayer(const Bullet& bullet) const {

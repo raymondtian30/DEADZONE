@@ -78,6 +78,17 @@ Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [
 | .357 revolver | 70 damage, six rounds, very loud |
 | Machine pistol | Fully automatic, 20 rounds |
 
+### Shooting through walls
+
+Bullets go through cover. Each round carries a penetration power and each material has a resistance per unit of thickness (all in [src/world/Materials.h](src/world/Materials.h)); a round that gets through loses power and damage, leaves a hole on both faces, and carries on to whatever is behind. Enemies' bullets do the same to you.
+
+- **Drywall (interior walls), wood doors, crates, desks and racks:** most guns go through; the thicker, the weaker the hit.
+- **Brick and thin steel:** rifles, the LMG, the AK and the revolver get through at a fraction of the damage; SMGs, pistols and shotguns do not.
+- **Concrete, sandbags and barriers:** only the sniper rifle gets through.
+- **Hedges:** hide you, stop nothing.
+
+Rounds are now swept along their whole path each frame, so a low frame rate cannot make a bullet skip over a thin wall.
+
 | Utility | Effect |
 |---|---|
 | Frag grenade (x2) | Lethal blast; enemies who see it land run |
@@ -237,4 +248,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 6.4.2
+version 6.5.0

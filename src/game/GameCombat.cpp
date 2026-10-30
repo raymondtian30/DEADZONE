@@ -238,6 +238,7 @@ void Game::shootOne() {
         double angle = baseAim + (rand.nextDouble() * 2.0 - 1.0) * shotSpread;
         Bullet bullet(bx0 + std::cos(angle) * 8, by0 + std::sin(angle) * 8, angle);
         bullet.damage = wd.damage * (suppressedNow() ? 0.85 : 1.0);
+        bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
         if (pellet == 0) {
             createMuzzleSmoke(bullet.x, bullet.y);
@@ -911,7 +912,60 @@ void Game::updateProjectiles(double dt) {
         bullet.height01 += bullet.vVel * dt;
         bullet.height01 = std::max(0.05, std::min(1.2, bullet.height01));
 
-        if (hitsWall(bullet)) {
+        BulletPath path;
+        sweepBullet(bullet, path);
+        // Holes where it went in and out of walls.
+        for (const Vec2& hole : path.holes) {
+            Impact holeImpact(hole.x, hole.y, bullet.verticalSpread);
+            holeImpact.height01 = bullet.height01;
+            impacts.push_back(holeImpact);
+            createWallDebris(hole.x, hole.y, bullet.height01);
+        }
+        if (!path.holes.empty()) {
+            emitSound(path.holes[0].x - std::cos(bullet.angle) * 20, path.holes[0].y - std::sin(bullet.angle) * 20, 50,
+                      sound::Category::Impact, -1, 0.3);
+        }
+
+        bool hit = false;
+        for (const BulletLeg& leg : path.legs) {
+            Bullet probe = bullet;
+            probe.px = leg.x0;
+            probe.py = leg.y0;
+            probe.x = leg.x1;
+            probe.y = leg.y1;
+            // Screen-space Y of this bullet from its real 3D height, so hits
+            // line up with the rendered tracer and crosshair.
+            double bDist = std::hypot(probe.x - e.x, probe.y - e.y);
+            int bulletScreenY = projectHeight(bDist, bullet.height01).y
+                    - static_cast<int>(bullet.verticalSpread * 300);
+            for (Enemy& enemy : enemies) {
+                if (enemy.dead) {
+                    continue;
+                }
+                double enemyDistance = std::hypot(enemy.x - player.x, enemy.y - player.y);
+                if (std::fabs(bullet.verticalSpread) < 0.09
+                        && std::fabs(bullet.height01 - 0.52) < 0.30
+                        && lineHits(probe, enemy)
+                        && bulletHitsEnemyY(bulletScreenY, enemyDistance)) {
+                    hitSound();
+                    Impact fleshImpact(enemy.x, enemy.y, bullet.verticalSpread);
+                    fleshImpact.height01 = bullet.height01;
+                    impacts.push_back(fleshImpact);
+                    createHitParticles(enemy.x, enemy.y);
+                    const bool head = headshotY(bulletScreenY, enemyDistance);
+                    damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
+                    shotsHit++;
+                    hitMarkerT = 0.22;
+                    hitMarkerKill = enemy.dead;
+                    hit = true;
+                    break;
+                }
+            }
+            if (hit) {
+                break;
+            }
+        }
+        if (!hit && path.stopped) {
             Impact wallImpact(bullet.x, bullet.y, bullet.verticalSpread);
             wallImpact.height01 = bullet.height01;
             impacts.push_back(wallImpact);
@@ -921,37 +975,6 @@ void Game::updateProjectiles(double dt) {
             emitSound(bullet.x - std::cos(bullet.angle) * 20, bullet.y - std::sin(bullet.angle) * 20, 50,
                       sound::Category::Impact, -1, 0.3);
             continue;
-        }
-
-        // Screen-space Y of this bullet from its real 3D height, so hits
-        // line up with the rendered tracer and crosshair.
-        double bDist = std::hypot(bullet.x - e.x, bullet.y - e.y);
-        int bulletScreenY = projectHeight(bDist, bullet.height01).y
-                - static_cast<int>(bullet.verticalSpread * 300);
-
-        bool hit = false;
-        for (Enemy& enemy : enemies) {
-            if (enemy.dead) {
-                continue;
-            }
-            double enemyDistance = std::hypot(enemy.x - player.x, enemy.y - player.y);
-            if (std::fabs(bullet.verticalSpread) < 0.09
-                    && std::fabs(bullet.height01 - 0.52) < 0.30
-                    && lineHits(bullet, enemy)
-                    && bulletHitsEnemyY(bulletScreenY, enemyDistance)) {
-                hitSound();
-                Impact fleshImpact(enemy.x, enemy.y, bullet.verticalSpread);
-                fleshImpact.height01 = bullet.height01;
-                impacts.push_back(fleshImpact);
-                createHitParticles(enemy.x, enemy.y);
-                const bool head = headshotY(bulletScreenY, enemyDistance);
-                damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
-                shotsHit++;
-                hitMarkerT = 0.22;
-                hitMarkerKill = enemy.dead;
-                hit = true;
-                break;
-            }
         }
         if (!hit) {
             bullets[keep++] = bullet;
@@ -966,11 +989,28 @@ void Game::updateProjectiles(double dt) {
         if (!bullet.update(dt)) {
             continue;
         }
-        if (hitsWall(bullet)) {
+        BulletPath path;
+        sweepBullet(bullet, path);
+        for (const Vec2& hole : path.holes) {
+            impacts.emplace_back(hole.x, hole.y);
+        }
+        bool hitsPlayer = false;
+        for (const BulletLeg& leg : path.legs) {
+            Bullet probe = bullet;
+            probe.px = leg.x0;
+            probe.py = leg.y0;
+            probe.x = leg.x1;
+            probe.y = leg.y1;
+            if (lineHitsPlayer(probe)) {
+                hitsPlayer = true;
+                break;
+            }
+        }
+        if (!hitsPlayer && path.stopped) {
             impacts.emplace_back(bullet.x, bullet.y);
             continue;
         }
-        if (lineHitsPlayer(bullet)) {
+        if (hitsPlayer) {
             bool wasAlive = player.health > 0;
             player.health = std::max(0.0, player.health - bullet.damage * (1.0 - profile_.armor()));
             damageDirs.push_back({bullet.angle + kPi, 1.3});

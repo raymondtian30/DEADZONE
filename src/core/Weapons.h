@@ -70,6 +70,23 @@ struct WeaponDef {
 
 inline constexpr double kRifleSpread = cfg::BULLET_SPREAD;
 
+// How much wall a round can punch through (see world/Materials.h). A rifle
+// goes through drywall and thin brick, the sniper through nearly anything.
+inline double penetration(GunStyle st) {
+    switch (st) {
+        case GunStyle::Carbine: return 70;
+        case GunStyle::Ak: return 85;
+        case GunStyle::Smg: return 45;
+        case GunStyle::Shotgun: return 30;   // per pellet
+        case GunStyle::Sniper: return 220;
+        case GunStyle::Lmg: return 90;
+        case GunStyle::Pistol: return 32;
+        case GunStyle::Revolver: return 70;
+        case GunStyle::MachinePistol: return 30;
+    }
+    return 50;
+}
+
 inline const WeaponDef& def(int id) {
     static const WeaponDef kDefs[WEAPON_COUNT] = {
         // ---- primaries ----

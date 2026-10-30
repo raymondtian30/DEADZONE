@@ -173,6 +173,7 @@ struct Bullet {
     double life = cfg::PLAYER_BULLET_LIFE;
     bool enemy = false;
     double damage = 25;
+    double power = 70;   // wall penetration left (world/Materials.h)
 
     // Player round.
     Bullet(double x_, double y_, double angle_)
@@ -184,6 +185,7 @@ struct Bullet {
         b.speed = 950;
         b.life = 1.8;
         b.damage = 0;
+        b.power = 60;
         return b;
     }
 
