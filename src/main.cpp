@@ -17,6 +17,7 @@
 //   --stairs / --floor              stand by the first staircase / on the floor it leads to (screenshots)
 //   --pos X Y                       start at a map position (screenshots; combine with --yaw)
 //   --darken                        put out every other light (screenshots)
+//   --melee K                       start a swing of melee weapon K (use --frames to pick the moment; screenshots)
 //   --shatter                       break every other window pane (screenshots)
 //   --attach W A B C D E            fit five attachment ids (0 = none) to weapon W (screenshots; core/Attachments.h)
 //   --money N                       money in the profile (screenshots)
@@ -85,6 +86,9 @@ void handleActionKeys(Game& game) {
     if (IsKeyPressed(KEY_R)) {
         game.startReload();
     }
+    if (IsKeyPressed(KEY_Z)) {
+        game.meleeKey();
+    }
     if (IsKeyPressed(KEY_M)) {
         game.toggleBigMap();
     }
@@ -139,6 +143,7 @@ int main(int argc, char** argv) {
     bool settingsShot = false;
     bool aimShot = false;
     bool shatterShot = false;
+    int meleeShot = -1;
     int stairsShot = 0;   // 1: by the first staircase, 2: after climbing it
     int attachWeapon = -1;
     int attachIds[attach::SLOT_COUNT] = {0, 0, 0, 0};
@@ -214,6 +219,8 @@ int main(int argc, char** argv) {
             stairsShot = 1;
         } else if (std::strcmp(argv[i], "--floor") == 0) {
             stairsShot = 2;
+        } else if (std::strcmp(argv[i], "--melee") == 0 && i + 1 < argc) {
+            meleeShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--darken") == 0) {
             darkenShot = true;
         } else if (std::strcmp(argv[i], "--shatter") == 0) {
@@ -303,6 +310,14 @@ int main(int argc, char** argv) {
                 game.newLevel(options.layout);   // pick the parts up
             }
             if (nvgOnShot) game.toggleNvg();
+        }
+        if (meleeShot >= 0) {
+            loadout::Loadout kit = game.currentLoadout();
+            kit.melee = meleeShot;
+            game.setLoadout(kit);
+            game.newLevel(options.layout);
+            game.skipFade();
+            game.meleeKey();   // start swinging: pick the frame with --frames
         }
         if (stairsShot > 0) {
             game.standByStairs(stairsShot == 2);

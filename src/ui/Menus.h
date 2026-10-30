@@ -64,6 +64,7 @@ private:
     int hoverWeapon_ = -1;   // weapon id under the mouse
     int hoverUtil_ = -1;
     int hoverRandom_ = 0;
+    int hoverMelee_ = -1;
     int timeSel_ = env::TIME_COUNT;          // last entry = random
     int weatherSel_ = env::WEATHER_COUNT;
     int hoverPill_ = -1;                      // 0..3 time, 10..14 weather

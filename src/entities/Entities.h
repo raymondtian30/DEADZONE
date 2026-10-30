@@ -43,6 +43,9 @@ struct Player {
     bool suppressorFitting = false;
     bool reloading = false;
     double reloadT = 0;
+    int melee = loadout::KNIFE;   // the blade or bar on your belt
+    double meleeT = 0;            // seconds left in the swing
+    bool meleeStruck = false;     // this swing has already hit (or missed)
 };
 
 // What an enemy is currently trying to do. The awareness state says how

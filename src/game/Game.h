@@ -179,6 +179,7 @@ public:
     void pressTrigger();       // left mouse button went down
     void pressSpaceTrigger();  // SPACE went down
     void startReload();
+    void meleeKey();           // Z: swing the melee weapon
     void toggleBigMap();
     void regenerateMap();
     void cycleFireMode();
@@ -431,6 +432,10 @@ private:
         return player.suppressor && player.weapon == 0 && slotDef[0].suppressedDb > 0;
     }
     void applyLoadout();
+    void updateMelee(double dt);
+    void strikeMelee();
+    double meleeProgress() const;   // 0..1 through the swing, or -1 when not swinging
+    void drawMelee(Canvas& g) const;
     void flashbangAt(double x, double y);
     void particlesFlash(double x, double y);
     double blindMax = 1.0;

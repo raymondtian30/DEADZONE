@@ -165,6 +165,9 @@ void Game::kickDoor() {
 // trigger edge, SEMI fires 1 per edge only. Shotguns fire a spread of
 // pellets per pull.
 void Game::shootOne() {
+    if (player.meleeT > 0) {
+        return;   // mid-swing
+    }
     if (player.health <= 0) {
         return;
     }
@@ -297,6 +300,97 @@ void Game::shootOne() {
     if (player.mag[player.weapon] == 0) {
         startReload();
     }
+}
+
+// ============================================================
+// MELEE
+// ============================================================
+
+void Game::meleeKey() {
+    if (player.health <= 0 || player.meleeT > 0 || player.reloading || player.suppressorT > 0 || throwT > 0) {
+        return;
+    }
+    unequipUtility();
+    const loadout::MeleeDef& md = loadout::melee(player.melee);
+    player.meleeT = md.time;
+    player.meleeStruck = false;
+    audio.playTone(900 + rand.nextDouble() * 200, 70, 0.06);   // the swish
+}
+
+double Game::meleeProgress() const {
+    if (player.meleeT <= 0) {
+        return -1;
+    }
+    return 1.0 - player.meleeT / loadout::melee(player.melee).time;
+}
+
+void Game::updateMelee(double dt) {
+    if (player.meleeT <= 0) {
+        return;
+    }
+    player.meleeT = std::max(0.0, player.meleeT - dt);
+    const double t = meleeProgress();
+    if (!player.meleeStruck && (t >= 0.5 || player.meleeT <= 0)) {
+        player.meleeStruck = true;
+        strikeMelee();
+    }
+}
+
+// The blow lands: the nearest soldier in front within reach, or a prop. From behind on someone who
+// has not noticed you, a blade kills outright.
+void Game::strikeMelee() {
+    const loadout::MeleeDef& md = loadout::melee(player.melee);
+    Enemy* best = nullptr;
+    double bestD = 1e9;
+    for (Enemy& e : enemies) {
+        if (e.dead) {
+            continue;
+        }
+        const double d = std::hypot(e.x - player.x, e.y - player.y);
+        if (d > md.reach + e.radius) {
+            continue;
+        }
+        if (std::fabs(normAng(std::atan2(e.y - player.y, e.x - player.x) - player.angle)) > 0.95 && d > e.radius + 20) {
+            continue;
+        }
+        if (d < bestD && los(player.x, player.y, e.x, e.y, 0.3)) {
+            best = &e;
+            bestD = d;
+        }
+    }
+    bool hit = false;
+    if (best != nullptr) {
+        Enemy& e = *best;
+        const bool behind = std::fabs(normAng(std::atan2(player.y - e.y, player.x - e.x) - e.facing)) > 2.0;
+        const bool unaware = e.aw.state <= AwareState::Suspicious;
+        const bool backstab = behind && unaware && player.melee != loadout::CROWBAR;
+        damageEnemy(e, md.damage * (backstab ? 5.0 : 1.0), player.x, player.y, false);
+        if (!e.dead) {
+            e.stun = std::max(e.stun, md.stun);
+            e.burstLeft = 0;
+        }
+        hitSound();
+        hitMarkerT = 0.22;
+        hitMarkerKill = e.dead;
+        createHitParticles(e.x, e.y);
+        hit = true;
+    }
+    // Props in front break too (crates, boxes, coolers, drums...).
+    for (size_t i = 0; i < walls.size(); i++) {
+        if (wallHp[i] <= 0) {
+            continue;
+        }
+        const IRect& r = walls[i];
+        const double nx = std::max<double>(r.x, std::min<double>(player.x, r.x + r.width));
+        const double ny = std::max<double>(r.y, std::min<double>(player.y, r.y + r.height));
+        const double d = std::hypot(nx - player.x, ny - player.y);
+        if (d > md.reach || std::fabs(normAng(std::atan2(ny - player.y, nx - player.x) - player.angle)) > 0.9) {
+            continue;
+        }
+        damageWall(static_cast<int>(i), md.damage * (player.melee == loadout::TOMAHAWK ? 2.0 : 1.2), nx, ny);
+        hit = true;
+    }
+    playerNoise(md.noiseDb + (hit ? 8 : 0), sound::Category::Impact, "MELEE");
 }
 
 void Game::startReload() {
@@ -544,6 +638,7 @@ void Game::updateGame(double dt) {
     updatePlayerMovement(std::hypot(player.x - oldX, player.y - oldY));
     updateStairs(dt);
     updateReload(dt);
+    updateMelee(dt);
     updateSuppressorFit(dt);
     updateFlashEffects(dt);
     updateEnvironment(dt);

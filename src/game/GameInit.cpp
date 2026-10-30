@@ -179,6 +179,8 @@ void Game::selectWeapon(int weapon) {
 void Game::applyLoadout() {
     player.slotWeapon[0] = kit.primary;
     player.slotWeapon[1] = kit.secondary;
+    player.melee = kit.melee;
+    player.meleeT = 0;
     for (int slot = 0; slot < 2; slot++) {
         slotFit[slot] = profile_.fit[player.slotWeapon[slot]];
         slotDef[slot] = attach::effective(player.slotWeapon[slot], slotFit[slot]);

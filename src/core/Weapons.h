@@ -177,11 +177,37 @@ inline const UtilDef& utilDef(int t) {
     return kUtils[t];
 }
 
+// ---- melee ----
+
+enum MeleeId { KNIFE = 0, MACHETE, CROWBAR, TOMAHAWK, MELEE_COUNT };
+
+struct MeleeDef {
+    const char* name;
+    const char* blurb;
+    double damage;
+    double reach;     // world units (a man is about 43 wide-ish; 43 units = 1 m)
+    double time;      // seconds for the whole swing
+    double noiseDb;
+    double stun;      // seconds the victim is staggered
+};
+
+inline const MeleeDef& melee(int id) {
+    static const MeleeDef kMelee[MELEE_COUNT] = {
+        {"COMBAT KNIFE", "Fast and nearly silent. From behind on someone who has not noticed you it kills outright.",
+         45, 78, 0.42, 26, 0.3},
+        {"MACHETE", "Heavy chop, longer reach. Two hits kill; a bit louder.", 70, 100, 0.72, 36, 0.5},
+        {"CROWBAR", "Staggers whoever it hits for a couple of seconds, but it clangs.", 50, 92, 0.85, 52, 2.0},
+        {"TOMAHAWK", "Quick, hard hit with decent reach. Breaks crates in one swing.", 58, 86, 0.55, 32, 0.6},
+    };
+    return kMelee[id];
+}
+
 // What the player takes into a mission.
 struct Loadout {
     int primary = M4;
     int secondary = M9;
     int util[2] = {UTIL_FRAG, UTIL_FLASH};  // two utility types (they may not match)
+    int melee = KNIFE;
 };
 
 } // namespace loadout

@@ -831,3 +831,54 @@ Pose adsPose(int weapon, const Result& gun) {
 }
 
 } // namespace gunmodel
+
+namespace gunmodel {
+
+m3::Model buildMelee(int kind, RGBA glove, RGBA sleeve) {
+    B b;
+    const RGBA steel(168, 174, 184), steelDark(104, 110, 120), grip(28, 29, 33);
+    switch (kind) {
+        case loadout::KNIFE:
+            b.box(-1.1, -1.5, -9, 1.1, 1.5, 0, grip);
+            for (int k = 0; k < 4; k++) {
+                b.box(-1.15, -1.55, -8 + k * 2.0, 1.15, 1.55, -7.3 + k * 2.0, RGBA(48, 50, 56));
+            }
+            b.box(-2.2, -2.3, 0, 2.2, 2.3, 1.0, steelDark);
+            b.box(-0.45, -1.6, 1.0, 0.45, 1.6, 13.0, steel);
+            b.box(-0.4, -0.9, 13.0, 0.4, 1.6, 16.5, steel);
+            b.box(-0.5, 1.4, 1.0, 0.5, 1.7, 13.0, RGBA(205, 210, 220));            // the edge-lit spine
+            break;
+        case loadout::MACHETE:
+            b.box(-1.2, -1.6, -11, 1.2, 1.6, 0, RGBA(70, 46, 28));
+            b.box(-1.3, -1.7, -11.4, 1.3, 1.7, -10.6, grip);
+            b.box(-0.45, -2.9, 0.4, 0.45, 2.9, 38, steel);
+            b.box(-0.4, -1.8, 38, 0.4, 3.2, 44, steel);                          // clipped point
+            b.box(-0.5, 2.7, 0.4, 0.5, 3.1, 38, RGBA(205, 210, 220));
+            break;
+        case loadout::CROWBAR:
+            b.cyl(0, 0, -12, 0, 0, 40, 1.1, 1.1, 8, RGBA(150, 36, 32));
+            b.cyl(0, 0, 10, 0, 0, 14, 1.15, 1.15, 8, RGBA(30, 30, 34));
+            b.boxR(0, 0.6, -12.6, 1.5, 1.0, 0.8, 0, 0, 0, steelDark);              // chisel end
+            b.boxR(0, 1.5, 41, 0.9, 1.0, 3.2, -35, 0, 0, RGBA(150, 36, 32));         // the hook
+            b.boxR(0, 4.4, 45, 0.9, 0.9, 3.0, -75, 0, 0, RGBA(150, 36, 32));
+            b.box(-0.35, 2.3, 44.5, 0.35, 5.2, 46.5, RGBA(28, 28, 32));                // the claw slot
+            break;
+        default:   // tomahawk
+            b.cyl(0, 0, -9, 0, 0, 30, 1.2, 1.2, 8, RGBA(120, 78, 44));
+            b.box(-0.7, -2.0, 24, 0.7, 7.5, 31, steel);                                // head
+            b.box(-0.6, 5.5, 31, 0.6, 7.3, 36.5, steel);                               // the cutting edge
+            b.box(-0.6, -3.0, 24, 0.6, -1.0, 29, steelDark);                           // back spike
+            b.box(-1.3, -1.3, -9.6, 1.3, 1.3, -8.4, grip);
+            break;
+    }
+    // The gloved hand round the grip and a sleeve running back toward the shoulder.
+    b.boxR(0, 0, -4.2, 2.9, 2.4, 3.8, 0, 0, 0, glove, 1);
+    for (int i = 0; i < 4; i++) {
+        b.boxR(-2.2 + i * 1.5, 1.6, -4.2, 0.7, 0.9, 3.2, 0, 0, 0, B::tone(glove, 1.15), 1);
+    }
+    b.boxR(2.6, -0.4, -2.2, 0.9, 1.0, 2.4, 0, 10, 0, glove, 1);
+    forearm(b, {}, 0.2, -1.6, -8.5, 3.4, -11.0, -32.0, 2.5, 3.4, sleeve, glove, 1);
+    return std::move(b.M);
+}
+
+} // namespace gunmodel

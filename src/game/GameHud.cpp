@@ -225,8 +225,12 @@ void Game::drawHUD(Canvas& g) {
 
     // The gun stays in view while aiming (sights lined up on the crosshair); a sniper scope replaces it.
     if (!(scoped && ads01 > 0.9) && !thirdPerson) {
-        drawViewmodel(g);
-        drawThrowHand(g);
+        if (player.meleeT > 0) {
+            drawMelee(g);   // the blade replaces the gun for the length of the swing
+        } else {
+            drawViewmodel(g);
+            drawThrowHand(g);
+        }
     }
 
     drawStatusCard(g);
@@ -288,7 +292,7 @@ void Game::drawHUD(Canvas& g) {
     // Controls hint (single dim line).
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 110));
-    g.drawString("1/2 Weapon  3 Camera  V Fire  T Suppressor  G Throw  H Utility  X Open/Pick  F Kick  R Reload  "
+    g.drawString("1/2 Weapon  3 Camera  V Fire  T Suppressor  G Throw  H Utility  X Open/Pick  F Kick  Z Melee  R Reload  "
                  "Q/E Lean  M Map  Esc Menu", 14, HEIGHT - 14);
 
     // Kill feed under the minimap.

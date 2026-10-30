@@ -224,6 +224,9 @@ struct GameTest {
     bool onMainFloorArea(double x, double y) { return game.nav.componentAt(x, y) == game.nav.largestComponent(); }
     void standOn(const Stair& st) { placePlayer(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0, 0); }
     int levelKind() { return game.levelKind; }
+    void melee() { game.meleeKey(); }
+    void setMelee(int kind) { loadout::Loadout k; k.melee = kind; applyKit(k); }
+    double swingT() { return game.player.meleeT; }
     // How far (radians) the held gun's barrel points from the line muzzle -> crosshair at the convergence distance.
     double barrelError() {
         const gunmodel::Result gun = gunmodel::build(game.viewmodelParams());
@@ -2157,6 +2160,103 @@ TEST(the_held_gun_points_where_the_bullets_go) {
         t.run(0.3);
         CHECK_MSG(t.barrelError() < 0.012, "%s: barrel %.4f rad off the crosshair line", def(w).name, t.barrelError());
     }
+}
+
+// ---- melee ----
+
+TEST(melee_weapons_are_defined_sensibly) {
+    using namespace loadout;
+    for (int m = 0; m < MELEE_COUNT; m++) {
+        const MeleeDef& d = melee(m);
+        CHECK(d.damage > 0 && d.reach > 30 && d.time > 0.2 && d.noiseDb > 0);
+        CHECK(d.noiseDb < bal::NOISE_PISTOL - 10);          // quieter than any gun
+    }
+    CHECK(melee(KNIFE).noiseDb < melee(CROWBAR).noiseDb);   // the knife is the quiet one
+    CHECK(melee(CROWBAR).stun > melee(KNIFE).stun);
+}
+
+TEST(a_knife_in_the_back_of_someone_who_has_not_noticed_you_kills_outright) {
+    auto swing = [](bool fromBehind, bool aware, int kind) {
+        GameTest t;
+        t.setMap({});
+        t.setMelee(kind);
+        t.placePlayer(1000, 1000, 0);
+        Enemy& e = t.addEnemy(1050, 1000, fromBehind ? 0.0 : cfg::kPi, bal::Personality::Cautious);
+        e.stun = 1000;
+        if (aware) {
+            e.aw.state = AwareState::Alert;
+        }
+        t.melee();
+        t.run(1.0);
+        return t.enemy(0).dead ? 60.0 : 60.0 - t.enemy(0).health;
+    };
+    CHECK(swing(true, false, loadout::KNIFE) >= 60);          // from behind, unaware: dead
+    CHECK(swing(false, false, loadout::KNIFE) < 60);          // face to face: a hurt man, not a dead one
+    CHECK(swing(false, false, loadout::KNIFE) > 30);
+    CHECK(swing(true, true, loadout::KNIFE) < 60);            // he knows you are there: no silent kill
+    CHECK(swing(true, false, loadout::CROWBAR) < 60);         // a crowbar is not a blade
+    CHECK(swing(false, false, loadout::MACHETE) > swing(false, false, loadout::KNIFE));
+}
+
+TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
+    GameTest t;
+    t.setMap({});
+    t.setMelee(loadout::CROWBAR);
+    t.placePlayer(1000, 1000, 0);
+    t.addEnemy(1400, 1000, cfg::kPi, bal::Personality::Cautious);   // far out of reach
+    t.enemy(0).stun = 0;
+    t.melee();
+    CHECK(t.swingT() > 0);
+    const double first = t.swingT();
+    t.melee();                                                        // pressing again mid-swing does nothing
+    CHECK(t.swingT() == first);
+    t.run(1.2);
+    CHECK(t.enemy(0).health == 60);                                   // missed: too far
+    CHECK(t.swingT() == 0);
+    // Close enough: it hurts, staggers, and the whole neighbourhood hears the clang.
+    GameTest u;
+    u.setMap({});
+    u.setMelee(loadout::CROWBAR);
+    u.placePlayer(1000, 1000, 0);
+    u.addEnemy(1060, 1000, cfg::kPi, bal::Personality::Cautious);
+    u.enemy(0).aw.state = AwareState::Alert;
+    u.sounds().clear();
+    u.melee();
+    u.run(0.6);
+    CHECK(u.enemy(0).health < 60);
+    CHECK(u.enemy(0).stun > 0.5);
+    double loudest = 0;
+    for (const SoundEvent& e : u.sounds()) {
+        loudest = std::max(loudest, e.db);
+    }
+    CHECK(loudest >= loadout::melee(loadout::CROWBAR).noiseDb - 1);
+    // You cannot fire a gun mid-swing.
+    GameTest v;
+    v.setMap({});
+    v.placePlayer(1000, 1000, 0);
+    const int mag = v.player().mag[0];
+    v.melee();
+    v.shoot();
+    CHECK(v.player().mag[0] == mag);
+}
+
+TEST(melee_breaks_props_in_front_of_you) {
+    GameTest t;
+    t.setMap({{1060, 970, 60, 60}}, {}, ZoneType::Street, {0.3f});
+    t.setProp(4, WallMat::Cardboard);
+    t.setMelee(loadout::TOMAHAWK);
+    t.placePlayer(1000, 1000, 0);
+    t.melee();
+    t.run(1.0);
+    CHECK(t.hp(4) <= 0);
+    // Behind you does not count.
+    GameTest u;
+    u.setMap({{900, 970, 40, 60}}, {}, ZoneType::Street, {0.3f});
+    u.setProp(4, WallMat::Cardboard);
+    u.placePlayer(1000, 1000, 0);
+    u.melee();
+    u.run(1.0);
+    CHECK(u.hp(4) > 0);
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

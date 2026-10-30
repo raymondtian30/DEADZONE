@@ -55,6 +55,7 @@ Screenshot and testing flags skip the menu:
 | X | Open a door quietly; **hold** to pick a locked door |
 | F | Kick a door (fast, loud, staggers whoever is behind it) |
 | R | Reload |
+| Z | Melee swing |
 | 3 | First / third-person camera |
 | M | Big map (replaces the corner map while open) |
 | N | New map (also respawns) |
@@ -101,6 +102,19 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Laser | Red / green / IR laser | $140 / $210 / $260 | Tighter fire from the hip, with a visible beam and dot (IR only shows through night vision) |
 
 The held gun now points down the line the bullets fly (at the crosshair). Looking through a scope opens a round-cornered window in the middle of the screen with the magnified picture; the rest of the screen stays the normal view, so you keep your surroundings. The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate (T) and free. Your parts are saved in the profile file.
+
+### Melee
+
+Press **Z** to swing the blade or bar on your belt (pick it in the Loadout tab). Hits land in the middle of the swing on the nearest soldier in front of you within reach, and break any breakable props there too. You cannot fire mid-swing. Back-stabbing a soldier who has not noticed you (unaware or only suspicious) with any blade kills outright.
+
+| Melee | Damage | Reach | Swing | Noise | Notes |
+|---|---|---|---|---|---|
+| Combat knife | 45 | short | 0.42 s | 26 dB | Nearly silent |
+| Machete | 70 | long | 0.72 s | 36 dB | Two hits kill |
+| Crowbar | 50 | long | 0.85 s | 52 dB | Staggers for 2 s, no back-stab; clangs |
+| Tomahawk | 58 | medium | 0.55 s | 32 dB | Smashes props twice as hard |
+
+Numbers in `melee()` in [src/core/Weapons.h](src/core/Weapons.h).
 
 ### Shooting through walls
 
@@ -296,4 +310,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 7.3.0
+version 7.4.0

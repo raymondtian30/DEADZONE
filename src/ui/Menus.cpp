@@ -292,7 +292,8 @@ constexpr double kColR = 820, kColRW = 330;
 constexpr double kRowH = 40, kRowStep = 44;
 constexpr double kPrimY = 178;
 constexpr double kSecY = 480;
-constexpr double kUtilY = 178, kUtilH = 134, kUtilStep = 142;
+constexpr double kUtilY = 178, kUtilH = 112, kUtilStep = 118;
+constexpr double kMeleeY = 556, kMeleeH = 34, kMeleeStep = 38, kMeleeW = 161;   // two by two under the utilities
 
 double primaryRowY(int idx) { return kPrimY + idx * kRowStep; }
 double secondaryRowY(int idx) { return kSecY + idx * kRowStep; }
@@ -356,6 +357,12 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my) {
     const std::vector<int> sec = group(false);
     hoverWeapon_ = -1;
     hoverUtil_ = -1;
+    hoverMelee_ = -1;
+    for (int i = 0; i < MELEE_COUNT; i++) {
+        if (inside(mx, my, kColR + (i % 2) * (kMeleeW + 8), kMeleeY + (i / 2) * kMeleeStep, kMeleeW, kMeleeH)) {
+            hoverMelee_ = i;
+        }
+    }
     hoverRandom_ = inside(mx, my, kColR, 636, kColRW, 54) ? 1 : 0;
     for (size_t i = 0; i < prim.size(); i++) {
         if (inside(mx, my, kColL, primaryRowY(static_cast<int>(i)), kColLW, kRowH)) {
@@ -397,6 +404,8 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my) {
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         if (hoverWeapon_ >= 0) {
             (def(hoverWeapon_).primary ? kit_.primary : kit_.secondary) = hoverWeapon_;
+        } else if (hoverMelee_ >= 0) {
+            kit_.melee = hoverMelee_;
         } else if (hoverUtil_ >= 0) {
             // Toggle a utility into the two slots (the oldest pick drops out).
             int t = hoverUtil_;
@@ -1029,6 +1038,26 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time) const {
         g.drawString("x" + std::to_string(ud.count), kColR + 120, y + kUtilH - 12);
     }
 
+    // ---- melee ----
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("MELEE  (Z IN MISSION)", kColR, kMeleeY - 10);
+    for (int i = 0; i < MELEE_COUNT; i++) {
+        const double x = kColR + (i % 2) * (kMeleeW + 8);
+        const double y = kMeleeY + (i / 2) * kMeleeStep;
+        const bool sel = kit_.melee == i;
+        const bool hot = hoverMelee_ == i;
+        panel(g, x, y, kMeleeW, kMeleeH, 10, sel ? 215 : hot ? 195 : 140);
+        if (sel) {
+            g.setColor(kGold);
+            g.setStroke(2);
+            g.drawRoundRect(x, y, kMeleeW, kMeleeH, 10, 10);
+            g.setStroke(1);
+        }
+        g.setFont(12, true);
+        g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
+        centered(g, melee(i).name, x + kMeleeW / 2.0, y + 22);
+    }
     // ---- bottom strip: current kit + randomise ----
     panel(g, 50, 636, 740, 54, 12);
     g.setFont(13, true);

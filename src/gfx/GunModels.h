@@ -37,6 +37,9 @@ struct Result {
 
 Result build(const Params& p);
 
+// A melee weapon in the hand: origin at the grip, +z toward the tip. Glove and sleeve are layer 1.
+m3::Model buildMelee(int meleeKind, RGBA glove, RGBA sleeve);
+
 // Where the gun sits in the view (metres) and how it is turned, hip and aimed.
 struct Pose {
     m3::V3 pos;      // gun origin in view space
