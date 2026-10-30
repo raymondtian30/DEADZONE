@@ -164,6 +164,10 @@ inline constexpr double SUPPRESSOR_FIT_TIME = 1.15;
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
+// ---- light and shadow ----
+inline constexpr double SHADOW_RANGE = 0.08;     // enemy sight range lost standing in a fully darkened spot
+inline constexpr double SHADOW_DETECT = 0.15;    // ... and the share of detection speed lost
+
 // ---- flashbang / decoy ----
 inline constexpr double FLASH_RADIUS = 950;            // blinds anyone with a line of sight inside this
 inline constexpr double FLASH_PLAYER_MAX = 6.0;        // white-out at point blank, looking at it

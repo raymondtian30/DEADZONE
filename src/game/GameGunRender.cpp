@@ -468,7 +468,7 @@ void Game::drawViewmodel(Canvas& g) const {
     const m3::Xform xf = viewmodelPose(gun);
     const m3::Camera cam = viewmodelCamera();
     m3::Light light;
-    light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y))));
+    light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
     std::vector<m3::Poly2> polys;
     m3::render(gun.model, xf, cam, light, polys);
     g.setStroke(1);

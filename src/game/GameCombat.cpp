@@ -907,6 +907,7 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
         }
     }
     damageWallsNear(x, y, radius, damage * 1.5);
+    breakLightsNear(x, y, radius * 0.9);
 }
 
 // ============================================================
@@ -1036,6 +1037,9 @@ void Game::updateProjectiles(double dt) {
         for (const BulletPath::Struck& st : path.struck) {
             damageWall(st.wall, st.damage, st.x, st.y);
         }
+        for (int lamp : path.lamps) {
+            breakLight(lamp);
+        }
         // Holes where it went in and out of walls.
         for (const Vec2& hole : path.holes) {
             Impact holeImpact(hole.x, hole.y, bullet.verticalSpread);
@@ -1085,6 +1089,27 @@ void Game::updateProjectiles(double dt) {
             }
             if (hit) {
                 break;
+            }
+        }
+        // A round aimed at the ceiling: it puts out a light it passes under, and stops at the ceiling.
+        if (!hit && !path.stopped && bullet.height01 >= 0.9) {
+            for (size_t li = 0; li < lights.size(); li++) {
+                if (lights[li].street || lights[li].broken) {
+                    continue;
+                }
+                for (const BulletLeg& leg : path.legs) {
+                    const double dx = leg.x1 - leg.x0, dy = leg.y1 - leg.y0;
+                    const double l2 = dx * dx + dy * dy;
+                    const double t = l2 > 0 ? std::max(0.0, std::min(1.0, ((lights[li].x - leg.x0) * dx + (lights[li].y - leg.y0) * dy) / l2)) : 0.0;
+                    if (std::hypot(lights[li].x - (leg.x0 + t * dx), lights[li].y - (leg.y0 + t * dy)) < 28) {
+                        breakLight(static_cast<int>(li));
+                        break;
+                    }
+                }
+            }
+            if (bullet.height01 >= 1.0 && !outdoor(zoneAt(bullet.x, bullet.y))) {
+                createWallDebris(bullet.x, bullet.y, 1.0);
+                continue;   // into the ceiling
             }
         }
         if (!hit && path.stopped) {

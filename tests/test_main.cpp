@@ -194,7 +194,14 @@ struct GameTest {
         game.wallMat[i] = m;
         game.wallTint[i] = tint;
         game.initWallHp();
+        game.buildLights();   // a lamp may have appeared
     }
+    size_t lightCount() { return game.lights.size(); }
+    Vec2 lightPos(size_t i) { return {game.lights[i].x, game.lights[i].y}; }
+    bool lightBroken(size_t i) { return game.lights[i].broken; }
+    bool lightStreet(size_t i) { return game.lights[i].street; }
+    double dark(double x, double y) { return game.darkness(x, y); }
+    void breakLight(size_t i) { game.breakLight(static_cast<int>(i)); }
     float hp(size_t i) { return game.wallHp[i]; }
     float wallH(size_t i) { return game.wallHeight[i]; }
     bool navWalkable(double x, double y) { return game.nav.walkableAt(x, y); }
@@ -1590,6 +1597,136 @@ static void placeProp(GameTest& t, WallMat mat, IRect r, uint8_t tint = 0) {
 // Tilt the view down so a round fired from here is at waist height by the time it gets `dist` units away.
 static void aimLow(GameTest& t, double dist) {
     t.player().pitch = ((0.22 - 0.47) / dist - 0.05 / 700.0) / 0.003125;
+}
+
+// Pitch that puts a round at height `h` when it has flown `dist` units (see aimSlope).
+static double pitchFor(double h, double dist) {
+    return ((h - 0.47) / dist - 0.05 / 700.0) / 0.003125;
+}
+
+TEST(every_room_gets_a_ceiling_light_and_walls_keep_them_apart) {
+    GameTest t;
+    // Two rooms side by side, separated by a wall with no opening.
+    t.setMap({{1000, 800, 30, 800}, {2000, 800, 30, 800}, {1000, 800, 1030, 30}, {1000, 1570, 1030, 30}},
+             {}, ZoneType::Interior);
+    CHECK(t.lightCount() >= 2);
+    int west = 0, east = 0;
+    for (size_t i = 0; i < t.lightCount(); i++) {
+        const Vec2 p = t.lightPos(i);
+        if (p.x > 1030 && p.x < 1530 && p.y > 830 && p.y < 1570) west++;
+        if (p.x > 1530 && p.x < 2000 && p.y > 830 && p.y < 1570) east++;
+    }
+    CHECK(west >= 1);
+    CHECK(east >= 1);
+    // And nothing is darkened until something is shot.
+    CHECK(t.dark(1500, 1200) == 0.0);
+    // An outdoor map has no ceiling lights.
+    GameTest o;
+    o.setMap({}, {}, ZoneType::Street);
+    CHECK(o.lightCount() == 0);
+}
+
+TEST(shooting_a_ceiling_light_puts_it_out_and_darkens_the_room) {
+    GameTest t;
+    t.setMap({{1000, 800, 30, 800}, {2400, 800, 30, 800}, {1000, 800, 1430, 30}, {1000, 1570, 1430, 30}}, {},
+             ZoneType::Interior);
+    CHECK(t.lightCount() >= 1);
+    size_t target = 0;
+    double best = 1e9;
+    for (size_t i = 0; i < t.lightCount(); i++) {
+        const Vec2 p = t.lightPos(i);
+        const double d = std::hypot(p.x - 1700, p.y - 1200);
+        if (d < best) {
+            best = d;
+            target = i;
+        }
+    }
+    const Vec2 lp = t.lightPos(target);
+    // Stand 500 units away, looking at it, and aim at the ceiling.
+    const double ang = std::atan2(0.0, 1.0);
+    t.placePlayer(lp.x - 500, lp.y, ang);
+    t.player().pitch = pitchFor(0.97, 500);
+    CHECK(!t.lightBroken(target));
+    t.shoot();
+    t.run(0.5);
+    CHECK(t.lightBroken(target));
+    CHECK(t.dark(lp.x, lp.y) > 0.5);                      // the spot under it is dark now
+    CHECK(t.dark(lp.x, lp.y) <= 1.0);
+    // A shot at the floor never touches the lights.
+    GameTest u;
+    u.setMap({{1000, 800, 30, 800}, {2400, 800, 30, 800}, {1000, 800, 1430, 30}, {1000, 1570, 1430, 30}}, {},
+             ZoneType::Interior);
+    u.placePlayer(lp.x - 500, lp.y, ang);
+    u.player().pitch = 0.0;
+    u.shoot();
+    u.run(0.5);
+    for (size_t i = 0; i < u.lightCount(); i++) {
+        CHECK(!u.lightBroken(i));
+    }
+}
+
+TEST(standing_in_the_dark_makes_you_a_little_harder_to_see) {
+    auto spotted = [](bool darken, double frac) {
+        GameTest t;
+        t.setMap({}, {}, ZoneType::Interior);
+        t.placePlayer(1000, 1800, 0);
+        const double range = bal::VIEW_RANGE_UNAWARE * t.envLook().sight;
+        t.addEnemy(1000 + range * frac, 1800, cfg::kPi, bal::Personality::Cautious);
+        t.enemy(0).stun = 1000;   // stands and looks
+        if (darken) {
+            for (size_t i = 0; i < t.lightCount(); i++) {
+                t.breakLight(i);
+            }
+        }
+        t.run(0.3);
+        return t.enemy(0).canSee;
+    };
+    // Dark everywhere: sight range shrinks by SHADOW_RANGE, so the edge of it moves in.
+    CHECK(spotted(false, 1.0 - bal::SHADOW_RANGE * 0.5));
+    CHECK(!spotted(true, 1.0 - bal::SHADOW_RANGE * 0.5));
+    // Well inside the range it makes no difference to being seen.
+    CHECK(spotted(true, 0.5));
+}
+
+TEST(blasts_put_out_the_lights_around_them) {
+    GameTest t;
+    t.setMap({}, {}, ZoneType::Interior);
+    t.placePlayer(200, 200, 0);
+    CHECK(t.lightCount() >= 3);
+    const Vec2 p = t.lightPos(t.lightCount() / 2);
+    t.explodeAt(p.x + 100, p.y);
+    CHECK(t.lightBroken(t.lightCount() / 2));
+    CHECK(t.dark(p.x, p.y) > 0.3);
+}
+
+TEST(street_lamps_only_matter_after_dark_and_go_out_when_shot_in_the_head) {
+    auto build = [](GameTest& t, int time) {
+        t.setMap({{1700, 1000, 26, 26}}, {}, ZoneType::Street, {1.0f});
+        t.setProp(4, WallMat::Lamp);
+        t.setEnv(time, env::CLEAR);
+    };
+    GameTest t;
+    build(t, env::NIGHT);
+    CHECK(t.lightCount() == 1 && t.lightStreet(0));
+    t.placePlayer(1200, 1013, 0);
+    t.player().pitch = pitchFor(0.95, 500);
+    t.shoot();
+    t.run(0.5);
+    CHECK(t.lightBroken(0));
+    CHECK(t.dark(1700, 1013) > 0.5);
+    // By day the same lamp makes no difference to the light level.
+    GameTest d;
+    build(d, env::DAY);
+    d.breakLight(0);
+    CHECK(d.dark(1700, 1013) == 0.0);
+    // Shooting the post lower down does not hurt the bulb.
+    GameTest l;
+    build(l, env::NIGHT);
+    l.placePlayer(1200, 1013, 0);
+    l.player().pitch = pitchFor(0.4, 500);
+    l.shoot();
+    l.run(0.5);
+    CHECK(!l.lightBroken(0));
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

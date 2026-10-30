@@ -15,6 +15,7 @@
 //   --time N --weather N            0 day / 1 dusk / 2 night; 0 clear / 1 rain / 2 storm / 3 fog
 //   --menu                          screenshot the start menu instead
 //   --pos X Y                       start at a map position (screenshots; combine with --yaw)
+//   --darken                        put out every other light (screenshots)
 //   --shatter                       break every other window pane (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
 //   --third-person                  start in the shoulder camera
@@ -135,6 +136,7 @@ int main(int argc, char** argv) {
     bool settingsShot = false;
     bool aimShot = false;
     bool shatterShot = false;
+    bool darkenShot = false;
     bool hasPos = false;
     double posX = 0, posY = 0;
     bool thirdShot = false;
@@ -194,6 +196,8 @@ int main(int argc, char** argv) {
             posX = std::atof(argv[++i]);
             posY = std::atof(argv[++i]);
             hasPos = true;
+        } else if (std::strcmp(argv[i], "--darken") == 0) {
+            darkenShot = true;
         } else if (std::strcmp(argv[i], "--shatter") == 0) {
             shatterShot = true;
         } else if (std::strcmp(argv[i], "--aim") == 0) {
@@ -277,6 +281,9 @@ int main(int argc, char** argv) {
         }
         if (centerShot) {
             game.moveToCenter();
+        }
+        if (darkenShot) {
+            game.breakEveryOtherLight();
         }
         if (hasPos) {
             game.moveTo(posX, posY);

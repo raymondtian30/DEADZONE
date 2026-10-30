@@ -535,7 +535,7 @@ int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int tex
         case WallMat::Lamp: {
             r = 70; g = 72; b = 78;
             if (v01 < 0.11) {
-                if (envLook.lampsOn) {
+                if (envLook.lampsOn && !(wallLight[wallIdx] >= 0 && lights[wallLight[wallIdx]].broken)) {
                     return 0x1000000 | (255 << 16) | (226 << 8) | 150;   // glowing head
                 }
                 r = 214; g = 214; b = 204;
@@ -722,6 +722,10 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const double fogMax = E.fogScale < 0.4 ? 235.0 : 190.0;
     const bool wet = E.wet;
     const bool stars = E.stars;
+    const int* lightCells = lightCell.data();
+    const LightFixture* fixtures = lights.data();
+    const uint8_t* darkCells = darkGrid.data();
+    const bool lampsOn = E.lampsOn;
     const int flashAdd = static_cast<int>(flashVisual() * 70);
 
     parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
@@ -875,12 +879,18 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                         g = 50;
                         b = 56;
                     }
-                    int lx = wx & 511;
-                    int ly = wy & 511;
-                    if (lx > 236 && lx < 276 && ly > 236 && ly < 276) {
-                        r = 210;
-                        g = 206;
-                        b = 180;
+                    // High-bay lamps: the room's light fixtures (dead ones are dark).
+                    const int li = lightCells[zcy * zgW + zcx];
+                    if (li >= 0 && std::abs(wx - fixtures[li].x) < 22 && std::abs(wy - fixtures[li].y) < 22) {
+                        if (fixtures[li].broken) {
+                            r = 16;
+                            g = 17;
+                            b = 20;
+                        } else {
+                            r = 210;
+                            g = 206;
+                            b = 180;
+                        }
                     }
                 } else {
                     int panel = ((tileX + tileY) & 1) == 0 ? 2 : -2;
@@ -892,11 +902,18 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                         g -= 9;
                         b -= 7;
                     }
-                    // Recessed fluorescent fixtures, spaced far apart.
-                    if (localX > 88 && localX < 152 && localY > 100 && localY < 122) {
-                        r += 30;
-                        g += 38;
-                        b += 42;
+                    // Recessed fluorescent fixtures: one per room (a dead one is a dark panel).
+                    const int li = lightCells[zcy * zgW + zcx];
+                    if (li >= 0 && std::abs(wx - fixtures[li].x) < 30 && std::abs(wy - fixtures[li].y) < 11) {
+                        if (fixtures[li].broken) {
+                            r = 12;
+                            g = 13;
+                            b = 15;
+                        } else {
+                            r = 206;
+                            g = 218;
+                            b = 226;
+                        }
                     }
                 }
                 // Wet ground: darker, with puddles that mirror the sky.
@@ -916,14 +933,16 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                     }
                 }
                 // Light level: open air follows the sky, buildings keep their own lights on.
+                // Where fixtures have been shot out it is darker (outside, only after dark).
+                const int lit = open && !lampsOn ? 256 : 256 - ((darkCells[zcy * zgW + zcx] * 102) >> 8);
                 if (open) {
-                    r = r * ambOutR >> 8;
-                    g = g * ambOutG >> 8;
-                    b = b * ambOutB >> 8;
+                    r = (r * ambOutR >> 8) * lit >> 8;
+                    g = (g * ambOutG >> 8) * lit >> 8;
+                    b = (b * ambOutB >> 8) * lit >> 8;
                 } else {
-                    r = r * ambIn >> 8;
-                    g = g * ambIn >> 8;
-                    b = b * ambIn >> 8;
+                    r = (r * ambIn >> 8) * lit >> 8;
+                    g = (g * ambIn >> 8) * lit >> 8;
+                    b = (b * ambIn >> 8) * lit >> 8;
                 }
                 // Fog heads toward the haze colour of the time and weather.
                 r = (r * (255 - fog) + fogR * fog) >> 8;

@@ -96,6 +96,7 @@ struct BulletPath {
         double damage, x, y;
     };
     std::vector<Struck> struck;
+    std::vector<int> lamps;    // street lamps it hit near the head: light indices
     bool stopped = false;      // ended inside a wall (the bullet's x, y is that point)
 };
 
@@ -220,6 +221,11 @@ public:
     void setYaw(double radians) { player.angle = radians; }
     // Screenshots: every other pane of every window is gone.
     void shatterEveryOtherPane();
+    void breakEveryOtherLight() {
+        for (size_t i = 0; i < lights.size(); i += 2) {
+            breakLight(static_cast<int>(i));
+        }
+    }
     void moveTo(double x, double y) { placePlayerAtSpawn({x, y}); }
     void frameNearestEnemy();
     void dropDemoGrenade();
@@ -408,6 +414,14 @@ private:
     void explode(double x, double y);
     void createHitParticles(double x, double y);
     void createWallDebris(double x, double y, double height01);
+    // ---- lights ----
+    void buildLights();
+    double lightCoverAt(int cx, int cy, bool includeBroken) const;
+    void recomputeDarkness(double x, double y, double radius);
+    double darkness(double x, double y) const;
+    double litFactor(double x, double y) const { return 1.0 - 0.4 * darkness(x, y); }
+    void breakLight(int index);
+    void breakLightsNear(double x, double y, double radius);
     // ---- destructible props ----
     void initWallHp();
     void damageWall(int wallIdx, double damage, double x, double y);
@@ -467,6 +481,18 @@ private:
     std::vector<IRect> walls;
     std::unordered_set<int> brokenPanes;   // wall index * 64 + pane (see world/Windows.h)
     std::vector<WallMat> wallMat;
+    // ---- lights (GameLights.cpp) ----
+    struct LightFixture {
+        double x, y, radius;
+        bool street;    // a lamp on a post (lit only after dark); otherwise a ceiling light
+        int wall;       // the lamp's wall, or -1
+        bool broken;
+    };
+    std::vector<LightFixture> lights;
+    std::vector<int> lightCell;         // per wall-grid cell: the ceiling light drawn in it, or -1
+    std::vector<uint8_t> lightNominal;  // light on each cell with everything working
+    std::vector<uint8_t> darkGrid;      // light lost to broken fixtures, 0..255
+    std::vector<int> wallLight;         // per wall: the street lamp's light index, or -1
     std::vector<float> wallHp;   // remaining hit points of destructible props (<= 0: indestructible or gone)
     bool navDirty = false;       // a prop was destroyed: the walkable grid needs rebuilding
     std::vector<uint8_t> wallTint;

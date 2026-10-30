@@ -85,7 +85,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
     // Soldiers stay readable at night but are clearly dimmer (and bluer-grey in fog).
-    pose.brightness = static_cast<int>(std::max(65.0, 230 * (1 - distance / 2800)) * (0.42 + 0.58 * std::min(1.0, ambientNow())));
+    pose.brightness = static_cast<int>(std::max(65.0, 230 * (1 - distance / 2800)) * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(enemy.x, enemy.y))));
     pose.flash = enemy.flash > 0;
 
     SoldierLook look = kLooks[enemy.variant % 3];

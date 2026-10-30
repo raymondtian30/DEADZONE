@@ -288,6 +288,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     {
         ZoneType z = zoneAt(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
         lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
+        lit *= litFactor(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
         if (outdoor(z)) {
             tintR = envLook.tintR;
             tintG = envLook.tintG;
@@ -428,6 +429,7 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         double lit = brightness / 255.0 * (xFace ? 0.9 : 1.0);
         ZoneType z = zoneAt(hx - ca * 8, hy - sa * 8);
         lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
+        lit *= litFactor(hx - ca * 8, hy - sa * 8);
         const double ctR = outdoor(z) ? envLook.tintR : 1.0;
         const double ctG = outdoor(z) ? envLook.tintG : 1.0;
         const double ctB = outdoor(z) ? envLook.tintB : 1.0;

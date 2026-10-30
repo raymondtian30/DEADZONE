@@ -53,6 +53,7 @@ void Game::onMapBuilt() {
     buildWallGrid();
     rebuildDoorCache();
     buildZoneGrid();
+    buildLights();
     buildNav();
 }
 
