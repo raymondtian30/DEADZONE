@@ -161,16 +161,33 @@ Vec2 Game::freeSpot(double margin) {
 
 // Enemies start spread over the main connected area, far from the player
 // and out of their sight, with a mix of personalities.
-void Game::spawnEnemies(int count) {
-    enemies.clear();
-    grenades.clear();
+// `area` confines them to one section of a staged map (tagged with `stage`; -2 works the stage out from where
+// each one stands); `append` keeps the soldiers already placed.
+void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
+    if (!append) {
+        enemies.clear();
+        grenades.clear();
+    }
     const int main = nav.largestComponent();
     std::vector<Vec2> placed;
+    auto spot = [&]() {
+        if (area == nullptr) {
+            return freeSpot(40);
+        }
+        for (int t = 0; t < 300; t++) {
+            const double x = area->x + 60 + rand.nextDouble() * std::max(1, area->width - 120);
+            const double y = area->y + 60 + rand.nextDouble() * std::max(1, area->height - 120);
+            if (isFree(x, y, 40)) {
+                return Vec2{x, y};
+            }
+        }
+        return Vec2{area->x + area->width / 2.0, area->y + area->height / 2.0};
+    };
     for (int i = 0; i < count; i++) {
-        Vec2 best = freeSpot(40);
+        Vec2 best = spot();
         double bestScore = -1e18;
         for (int k = 0; k < 80; k++) {
-            Vec2 s = freeSpot(40);
+            Vec2 s = spot();
             if (nav.componentAt(s.x, s.y) != main) {
                 continue;
             }
@@ -191,6 +208,7 @@ void Game::spawnEnemies(int count) {
         placed.push_back(best);
         Enemy enemy(best.x, best.y, rand);
         enemy.id = nextEnemyId++;
+        enemy.stage = stage == -2 ? stageAt(best.x, best.y) : stage;
         double r = rand.nextDouble();
         enemy.personality = r < 0.3 ? bal::Personality::Aggressive
                 : r < 0.55 ? bal::Personality::Cautious

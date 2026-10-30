@@ -151,6 +151,10 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 | **Refinery** | 7200 x 4800 | A tank farm with bund walls, pipe racks and reactors, clusters of drums (the red ones explode), pump houses, and a control building with a bunker |
 | **Border** | 9600 x 3600 | A long crossing in three sections: a checkpoint of barrier chicanes and booths, a two-storey village with a square, and a fortified compound with barracks and a bunker |
 
+### Stages
+
+The four large maps are staged operations. Each is cut into three sections by walls with **sealed gates** (they show red on the big map and cannot be opened, picked or kicked). Every section has its own garrison, including the soldiers on the floors of its buildings. The line under the weather chip says where you are: `STAGE 1/3  BREAK THE CHECKPOINT  (14 LEFT)`. Kill everyone in the section and its gate opens, paying **$150 x the stage number**. When the last section is clear, go to the **extraction point** (a cyan marker on the corner map and the big map, with the distance shown) for **$500** and "MISSION COMPLETE". The standard maps stay free-roam. Stage logic is in [src/game/GameStages.cpp](src/game/GameStages.cpp).
+
 The large maps have a wall and a gate between each of their three sections, bigger garrisons (scaled to the map's area), their own surfaces (paving, gravel, lawns, water you can shoot over but not cross) and are built in [src/world/MapGeneratorLarge.cpp](src/world/MapGeneratorLarge.cpp).
 
 ## Floors above and below
@@ -328,6 +332,7 @@ src/
     ├── GameGunRender.cpp #   viewmodels, suppressor animation
     ├── GameLights.cpp    #   ceiling lights, street lamps, darkness map
     ├── GameLevels.cpp    #   upper floors and basements, stairs, soldiers moving between floors
+    ├── GameStages.cpp    #   sealed gates, section garrisons, objectives, extraction
     └── GameHud.cpp       #   HUD, noise meter, maps, death screen
 tests/                    # make test
 tools/                    # process_sounds.py
@@ -336,4 +341,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 8.0.0
+version 8.1.0

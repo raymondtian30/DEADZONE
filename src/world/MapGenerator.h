@@ -74,7 +74,9 @@ private:
     void buildRefinery();
     void buildBorder();
     void hedgeMaze(const IRect& area);
-    void divider(int x0, int y0, int x1, int y1, int gatePos, WallMat m = WallMat::Concrete);
+    // Returns the index of the gate door. Pass it to addStage() for the section on its near side.
+    int divider(int x0, int y0, int x1, int y1, int gatePos, WallMat m = WallMat::Concrete);
+    void addStage(const IRect& area, const char* title, int gate) { L.stages.push_back({area, title, gate}); }
 
     // ---- lots / buildings ----
     void compoundLot(const IRect& lot, int type);

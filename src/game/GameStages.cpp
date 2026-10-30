@@ -1,0 +1,164 @@
+#include <algorithm>
+#include <cmath>
+
+#include "game/Game.h"
+#include "gfx/Canvas.h"
+
+using namespace cfg;
+
+// ============================================================
+// STAGES
+// ============================================================
+//
+// The large maps are cut into three sections by walls with sealed gates. Each
+// section has its own garrison. Clear it and the gate to the next one opens
+// (and pays out); clear the last and go to the extraction point to finish.
+
+int Game::stageAt(double x, double y) const {
+    for (size_t i = 0; i < stages.size(); i++) {
+        if (stages[i].area.contains(x, y)) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+// Soldiers still alive in a stage, wherever they are: on this floor, on another, or on the stairs.
+int Game::stageEnemiesLeft(int stage) const {
+    int n = 0;
+    auto count = [&](const std::vector<Enemy>& list) {
+        for (const Enemy& e : list) {
+            n += !e.dead && e.stage == stage;
+        }
+    };
+    count(enemies);
+    for (const LevelData& l : levels) {
+        count(l.enemies);
+    }
+    for (const Transit& t : transits) {
+        n += !t.enemy.dead && t.enemy.stage == stage;
+    }
+    return n;
+}
+
+int Game::currentStage() const {
+    for (size_t i = 0; i < stages.size(); i++) {
+        if (!stageDone[i]) {
+            return static_cast<int>(i);
+        }
+    }
+    return static_cast<int>(stages.size());
+}
+
+// Called once the ground floor is loaded: shut the gates, and find the extraction point.
+void Game::setupStages(const MapLayout& layout) {
+    stages = layout.stages;
+    stageDone.assign(stages.size(), 0);
+    stageStart.assign(stages.size(), 0);
+    missionDone = false;
+    bannerT = 0;
+    banner.clear();
+    for (const Stage& s : stages) {
+        if (s.gate >= 0 && s.gate < static_cast<int>(doors.size())) {
+            doors[static_cast<size_t>(s.gate)].locked = true;
+            doors[static_cast<size_t>(s.gate)].sealed = true;
+        }
+    }
+    extraction = layout.extraction;
+    int cx, cy;
+    if (!stages.empty() && nav.nearestWalkable(extraction.x, extraction.y, 12, cx, cy)) {
+        extraction = nav.center(cx, cy);
+    }
+}
+
+// A garrison in every section.
+void Game::spawnStageEnemies() {
+    enemies.clear();
+    grenades.clear();
+    for (size_t i = 0; i < stages.size(); i++) {
+        const IRect& a = stages[i].area;
+        const int count = std::max(6, std::min(14, static_cast<int>(static_cast<double>(a.width) * a.height / 650000.0)));
+        spawnEnemies(count, &a, static_cast<int>(i), true);
+        stageStart[i] = count;
+    }
+}
+
+void Game::completeStage(int stage) {
+    stageDone[static_cast<size_t>(stage)] = 1;
+    const Stage& s = stages[static_cast<size_t>(stage)];
+    const int reward = 150 * (stage + 1);
+    profile_.money += reward;
+    saveProfile();
+    if (s.gate >= 0) {
+        // The gate may be on the ground floor while we are upstairs somewhere.
+        Door& d = curLevel == 0 ? doors[static_cast<size_t>(s.gate)] : levels[0].doors[static_cast<size_t>(s.gate)];
+        d.sealed = false;
+        d.locked = false;
+        d.opening = true;
+    }
+    const bool last = currentStage() >= static_cast<int>(stages.size());
+    banner = last ? "ALL CLEAR  -  GO TO THE EXTRACTION POINT   +$" + std::to_string(reward)
+                  : "STAGE CLEARED  -  THE GATE IS OPEN   +$" + std::to_string(reward);
+    bannerT = 5.0;
+    audio.playTone(660, 120, 0.2);
+    audio.playTone(880, 160, 0.2, 130);
+    audio.playTone(1320, 220, 0.2, 280);
+}
+
+void Game::updateStages(double dt) {
+    if (stages.empty()) {
+        return;
+    }
+    bannerT = std::max(0.0, bannerT - dt);
+    for (size_t i = 0; i < stages.size(); i++) {
+        if (!stageDone[i] && stageStart[i] > 0 && stageEnemiesLeft(static_cast<int>(i)) == 0) {
+            completeStage(static_cast<int>(i));
+        }
+    }
+    if (!missionDone && currentStage() >= static_cast<int>(stages.size()) && curLevel == 0
+        && std::hypot(player.x - extraction.x, player.y - extraction.y) < 150 && player.health > 0) {
+        missionDone = true;
+        const int reward = 500;
+        profile_.money += reward;
+        saveProfile();
+        banner = "MISSION COMPLETE   +$" + std::to_string(reward);
+        bannerT = 9.0;
+        audio.playTone(523, 160, 0.22);
+        audio.playTone(659, 160, 0.22, 170);
+        audio.playTone(784, 160, 0.22, 340);
+        audio.playTone(1046, 320, 0.22, 510);
+    }
+}
+
+// Under the weather chip: where you are in the operation and what to do next, plus a banner on big moments.
+void Game::drawObjective(Canvas& g) const {
+    if (stages.empty()) {
+        return;
+    }
+    const int cur = currentStage();
+    std::string text;
+    if (missionDone) {
+        text = "MISSION COMPLETE";
+    } else if (cur >= static_cast<int>(stages.size())) {
+        const int d = static_cast<int>(std::hypot(player.x - extraction.x, player.y - extraction.y) / 43.0);
+        text = "REACH THE EXTRACTION   " + std::to_string(d) + " m";
+    } else {
+        text = "STAGE " + std::to_string(cur + 1) + "/" + std::to_string(stages.size()) + "   " + stages[static_cast<size_t>(cur)].title
+                + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";
+    }
+    g.setFont(13, true);
+    const int w = g.stringWidth(text) + 30;
+    g.setColor(RGBA(6, 8, 10, 170));
+    g.fillRoundRect(WIDTH / 2.0 - w / 2.0, 96, w, 26, 13, 13);
+    g.setColor(missionDone ? RGBA(120, 230, 140) : RGBA(255, 214, 90));
+    g.drawString(text, WIDTH / 2.0 - g.stringWidth(text) / 2.0, 114);
+    if (bannerT > 0) {
+        const double a = std::min(1.0, bannerT / 0.8);
+        g.setFont(24, true);
+        const int bw = g.stringWidth(banner) + 60;
+        g.setColor(RGBA(6, 8, 10, static_cast<int>(190 * a)));
+        g.fillRoundRect(WIDTH / 2.0 - bw / 2.0, 180, bw, 50, 14, 14);
+        g.setColor(RGBA(120, 230, 140, static_cast<int>(255 * a)));
+        g.drawString(banner, WIDTH / 2.0 - g.stringWidth(banner) / 2.0, 214);
+    }
+}

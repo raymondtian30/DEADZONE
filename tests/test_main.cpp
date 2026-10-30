@@ -129,6 +129,9 @@ struct GameTest {
         g.levelKind = 0;
         g.stairs.clear();
         g.transits.clear();
+        g.stages.clear();
+        g.stageDone.clear();
+        g.stageStart.clear();
         g.enemyBullets.clear();
         g.onMapBuilt();
     }
@@ -226,6 +229,24 @@ struct GameTest {
     bool onMainFloorArea(double x, double y) { return game.nav.componentAt(x, y) == game.nav.largestComponent(); }
     void standOn(const Stair& st) { placePlayer(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0, 0); }
     int levelKind() { return game.levelKind; }
+    // ---- stages ----
+    size_t stageCount() { return game.stages.size(); }
+    bool stageDone(size_t i) { return game.stageDone[i] != 0; }
+    bool gateSealed(size_t i) { const int g = game.stages[i].gate; return g >= 0 && game.doors[static_cast<size_t>(g)].sealed; }
+    bool gateLocked(size_t i) { const int g = game.stages[i].gate; return g >= 0 && game.doors[static_cast<size_t>(g)].locked; }
+    int stageLeft(int s) { return game.stageEnemiesLeft(s); }
+    void killStage(int s) {
+        for (Enemy& e : game.enemies) if (e.stage == s) e.dead = true;
+        for (auto& l : game.levels) for (Enemy& e : l.enemies) if (e.stage == s) e.dead = true;
+    }
+    bool missionDone() { return game.missionDone; }
+    Vec2 extraction() { return game.extraction; }
+    int money() { return game.profile().money; }
+    int stageOf(double x, double y) { return game.stageAt(x, y); }
+    IRect gateRect(size_t i) { return game.doors[static_cast<size_t>(game.stages[i].gate)].rect(); }
+    bool gateClosed(size_t i) { return game.doors[static_cast<size_t>(game.stages[i].gate)].closed(); }
+    void kick() { game.kickDoor(); }
+    void unsealGate(size_t i) { game.doors[static_cast<size_t>(game.stages[i].gate)].sealed = false; }
     int slotLaserSide(int slot) { return game.slotFit[slot].laserSide; }
     void melee() { game.meleeKey(); }
     void holster() { game.toggleHolster(); }
@@ -2439,6 +2460,88 @@ TEST(the_third_person_camera_swings_freely_with_empty_hands_and_drifts_back_with
     t.camera();
     t.run(0.1);
     CHECK(t.orbitYaw() == 0);
+}
+
+// ---- stages ----
+
+TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
+    for (int layout = 4; layout < MapGenerator::kLayoutCount; layout++) {
+        GameTest t(layout, 3, true);
+        CHECK_MSG(t.stageCount() == 3, "layout %d has %zu stages", layout, t.stageCount());
+        if (t.stageCount() != 3) {
+            continue;
+        }
+        for (size_t s = 0; s < 3; s++) {
+            CHECK_MSG(t.stageLeft(static_cast<int>(s)) >= 6, "layout %d stage %zu has %d soldiers", layout, s, t.stageLeft(static_cast<int>(s)));
+            CHECK(!t.stageDone(s));
+            if (s < 2) {
+                CHECK(t.gateSealed(s) && t.gateLocked(s));
+            }
+        }
+        // Everyone is inside their own section.
+        for (const Enemy& e : t.activeEnemies()) {
+            CHECK(t.stageOf(e.x, e.y) == e.stage);
+        }
+        // The player starts in the first section.
+        CHECK(t.stageOf(t.player().x, t.player().y) == 0);
+    }
+}
+
+TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extraction) {
+    GameTest t(7, 2, true);
+    CHECK(t.stageCount() == 3);
+    const int money0 = t.money();
+    t.killStage(0);
+    t.run(0.2);
+    CHECK(t.stageDone(0) && !t.gateSealed(0) && !t.gateLocked(0));      // the gate is open
+    CHECK(!t.stageDone(1) && t.gateSealed(1));                          // the next one is not
+    CHECK(t.money() == money0 + 150);
+    t.run(3.0);
+    CHECK(t.stageDone(0) && t.stageLeft(1) > 0);
+    t.killStage(1);
+    t.run(0.2);
+    CHECK(t.stageDone(1) && !t.gateSealed(1));
+    CHECK(t.money() == money0 + 150 + 300);
+    CHECK(!t.missionDone());
+    // Soldiers upstairs and downstairs count: the last section is not clear while any are left.
+    t.run(0.2);
+    CHECK(!t.stageDone(2));
+    t.killStage(2);
+    t.run(0.2);
+    CHECK(t.stageDone(2));
+    CHECK(!t.missionDone());                                            // clear is not the same as finished
+    const Vec2 ex = t.extraction();
+    CHECK(t.onMainFloorArea(ex.x, ex.y));                               // and the extraction point can be walked to
+    t.placePlayer(ex.x, ex.y, 0);
+    t.run(0.3);
+    CHECK(t.missionDone());
+    CHECK(t.money() == money0 + 150 + 300 + 450 + 500);
+    t.run(1.0);
+    CHECK(t.money() == money0 + 150 + 300 + 450 + 500);                 // paid once
+}
+
+TEST(a_sealed_gate_cannot_be_opened_picked_or_kicked) {
+    GameTest t(5, 1, true);
+    CHECK(t.stageCount() == 3 && t.gateSealed(0));
+    const IRect r = t.gateRect(0);
+    const bool horizontal = r.width > r.height;           // a wall running east-west: approach from the south
+    const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
+    if (horizontal) {
+        t.placePlayer(cx, cy + 90, -cfg::kPi / 2);
+    } else {
+        t.placePlayer(cx + 90, cy, cfg::kPi);
+    }
+    InputState pick;
+    pick.interact = true;
+    t.run(6.0, pick);                                       // far longer than any lock takes
+    CHECK(t.gateSealed(0) && t.gateLocked(0) && t.gateClosed(0));
+    t.kick();
+    t.run(1.0);
+    CHECK(t.gateSealed(0) && t.gateClosed(0));
+    // Control: the same spot, same lock, but not sealed - it can be picked. (So the test did reach the gate.)
+    t.unsealGate(0);
+    t.run(6.0, pick);
+    CHECK(!t.gateLocked(0));
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

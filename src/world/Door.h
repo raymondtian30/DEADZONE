@@ -10,6 +10,7 @@ struct Door {
     double open01 = 0;
     bool opening = false;
     bool locked = false;
+    bool sealed = false;   // a stage gate: shut until its section is cleared; cannot be picked or kicked
     bool kicked = false;  // bangs against its stop when fully open  // needs a lockpick (quiet, slow) or a kick (loud, fast)
 
     Door(double x_, double y_, double w_, double h_, double slideX_, double slideY_)

@@ -71,6 +71,7 @@ struct Enemy {
     int id = 0;
     bal::Personality personality = bal::Personality::Aggressive;
     int variant;
+    int stage = -1;            // the section of a staged map this soldier belongs to (-1: none)
 
     // ---- body ----
     double x, y;

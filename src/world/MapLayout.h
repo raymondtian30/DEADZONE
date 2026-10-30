@@ -53,6 +53,14 @@ struct Stair {
     bool up = true;
 };
 
+// A section of a staged map. Its garrison has to be cleared to open the gate to the next section; when
+// the last section is clear you go to the extraction point.
+struct Stage {
+    IRect area;
+    std::string title;      // "CLEAR THE WAREHOUSES"
+    int gate = -1;          // index of the door that opens when this stage is cleared (-1: none)
+};
+
 // Everything a map generator produces.
 struct MapLayout {
     std::string name;
@@ -67,6 +75,10 @@ struct MapLayout {
     std::vector<Vec2> chokepoints;   // doorways / gaps: ambush targets
     Vec2 spawn{0, 0};                // player insertion point
     std::vector<uint8_t> paint;      // Paint per PAINT_CELL cell (row-major)
+
+    // ---- stages (the large maps) ----
+    std::vector<Stage> stages;
+    Vec2 extraction{0, 0};           // where to go when the last stage is clear (snapped to open floor in play)
 
     // ---- levels ----
     int level = 0;                   // 0 ground floor, +1 an upper floor, -1 a basement

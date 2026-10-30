@@ -281,6 +281,15 @@ private:
     void updateStairs(double dt);
     void updateTransits(double dt);
     void hearAcrossFloors(double x, double y, double db);
+    // ---- stages (GameStages.cpp) ----
+    int stageAt(double x, double y) const;
+    int stageEnemiesLeft(int stage) const;
+    int currentStage() const;      // the first one not cleared, or the number of stages when all are
+    void setupStages(const MapLayout& layout);
+    void spawnStageEnemies();
+    void updateStages(double dt);
+    void completeStage(int stage);
+    void drawObjective(Canvas& g) const;
     Vec2 stairCentre(const Stair& s) const { return {s.rect.x + s.rect.width / 2.0, s.rect.y + s.rect.height / 2.0}; }
     void onMapBuilt();
     void placePlayerAtSpawn(const Vec2& preferred);
@@ -317,7 +326,7 @@ private:
     // ---- GameWorld.cpp ----
     bool isFree(double x, double y, double margin) const;
     Vec2 freeSpot(double margin);
-    void spawnEnemies(int count);
+    void spawnEnemies(int count, const IRect* area = nullptr, int stage = -1, bool append = false);
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();
@@ -786,6 +795,13 @@ private:
     std::vector<LevelData> levels;   // index 0 is the ground floor; the active slot is an empty shell
     int curLevel = 0;
     std::vector<Transit> transits;
+    std::vector<Stage> stages;       // sections of a staged map (empty: free roam)
+    std::vector<uint8_t> stageDone;
+    std::vector<int> stageStart;     // soldiers each stage started with
+    Vec2 extraction{0, 0};
+    bool missionDone = false;
+    double bannerT = 0;              // seconds left showing a stage / mission banner
+    std::string banner;
     std::vector<Stair> stairs;       // stairs on the floor being played
     std::string levelName;           // "GROUND FLOOR", "SECOND FLOOR", "BASEMENT"
     int levelKind = 0;

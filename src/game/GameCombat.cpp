@@ -87,6 +87,13 @@ void Game::updateDoorInteraction(double dt) {
         return;
     }
     Door& d = doors[door];
+    if (d.sealed) {
+        if (!interactLatch) {
+            interactLatch = true;
+            shootMsg("SEALED  -  CLEAR THIS AREA FIRST");
+        }
+        return;
+    }
     if (!d.locked) {
         if (!interactLatch) {
             interactLatch = true;
@@ -129,6 +136,10 @@ void Game::kickDoor() {
     }
 
     Door& door = doors[best];
+    if (door.sealed) {
+        shootMsg("SEALED  -  CLEAR THIS AREA FIRST");
+        return;
+    }
     door.opening = true;
     door.locked = false;
     door.kicked = true;
@@ -649,6 +660,7 @@ void Game::updateGame(double dt) {
     updateGrenades(dt);
     updateTransits(dt);
     updateEnemies(dt);
+    updateStages(dt);
     updateProjectiles(dt);
     if (navDirty) {
         navDirty = false;

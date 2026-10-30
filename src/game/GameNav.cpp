@@ -128,7 +128,7 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
 
             // Doors on the route: open them (it makes noise), then go through.
             int door = nav.doorAt(nav.cellX(target.x), nav.cellY(target.y));
-            if (door >= 0 && doors[door].closed()) {
+            if (door >= 0 && doors[door].closed() && !doors[door].sealed) {
                 Door& d = doors[door];
                 if (std::hypot(d.centerX() - enemy.x, d.centerY() - enemy.y) < 110) {
                     if (!d.opening) {

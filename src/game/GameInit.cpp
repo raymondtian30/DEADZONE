@@ -46,6 +46,7 @@ void Game::loadLevel(int layout) {
     levelSpawn = level.spawn;
     applyEnvironment();
     onMapBuilt();
+    setupStages(level);
     resetRound();
 }
 
@@ -90,8 +91,12 @@ void Game::resetRound() {
     placePlayerAtSpawn(levelSpawn);
     if (options.enemies) {
         // Bigger maps have bigger garrisons.
-        const double area = static_cast<double>(mapW) * mapH / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
-        spawnEnemies(std::max(bal::ENEMY_COUNT, static_cast<int>(std::lround(bal::ENEMY_COUNT * area))));
+        if (stages.empty()) {
+            const double area = static_cast<double>(mapW) * mapH / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
+            spawnEnemies(std::max(bal::ENEMY_COUNT, static_cast<int>(std::lround(bal::ENEMY_COUNT * area))));
+        } else {
+            spawnStageEnemies();
+        }
         spawnFloorEnemies();
     } else {
         enemies.clear();

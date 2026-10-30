@@ -624,7 +624,7 @@ void Game::drawDoorHints(Canvas& g) const {
     int wallHRef = static_cast<int>(projScale() / std::max(1.0, depth));
     int hintY = std::min(HEIGHT - 190, static_cast<int>(cameraHorizon()) + wallHRef / 2 + 8);
     g.setFont(15, true);
-    const std::string hint = door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
+    const std::string hint = door.sealed ? "SEALED  -  CLEAR THE AREA" : door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
                                          : "X  OPEN  (QUIET)     F  KICK  (LOUD)";
     int hw = g.stringWidth(hint);
     g.setColor(RGBA(0, 0, 0, 150));

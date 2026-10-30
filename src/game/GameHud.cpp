@@ -234,6 +234,7 @@ void Game::drawHUD(Canvas& g) {
     }
 
     drawStatusCard(g);
+    drawObjective(g);
     drawNoiseMeter(g);
     drawMinimap(g);
 
@@ -444,6 +445,11 @@ void Game::drawMinimap(Canvas& g) const {
                    std::max(4, static_cast<int>(st.rect.width * scaleX) + 2),
                    std::max(4, static_cast<int>(st.rect.height * scaleY) + 2));
     }
+    if (!stages.empty() && curLevel == 0 && currentStage() >= static_cast<int>(stages.size())) {
+        const double ex = mapX + extraction.x * scaleX, ey = mapY + extraction.y * scaleY;
+        g.setColor(RGBA(90, 230, 255));
+        g.fillRect(ex - 3, ey - 3, 7, 7);
+    }
     if (levelKind != 0) {
         g.setColor(RGBA(255, 255, 255, 170));
         g.setFont(10, true);
@@ -503,6 +509,20 @@ void Game::drawBigMap(Canvas& g) const {
                    std::max(2, static_cast<int>(r.height * sy)));
     }
 
+    if (!stages.empty() && curLevel == 0) {
+        // Sealed gates in red, and the extraction point once the last section is clear.
+        for (const Stage& s : stages) {
+            if (s.gate >= 0 && doors[static_cast<size_t>(s.gate)].sealed) {
+                const IRect r = doors[static_cast<size_t>(s.gate)].rect();
+                g.setColor(RGBA(255, 70, 60));
+                g.fillRect(x + r.x * sx - 2, y + r.y * sy - 2, std::max(5.0, r.width * sx + 4), std::max(5.0, r.height * sy + 4));
+            }
+        }
+        if (currentStage() >= static_cast<int>(stages.size())) {
+            g.setColor(RGBA(90, 230, 255));
+            g.fillOval(x + extraction.x * sx - 6, y + extraction.y * sy - 6, 12, 12);
+        }
+    }
     for (const Stair& st : stairs) {
         g.setColor(st.up ? RGBA(255, 196, 60) : RGBA(90, 170, 255));
         g.fillRect(x + static_cast<int>(st.rect.x * sx) - 1, y + static_cast<int>(st.rect.y * sy) - 1,

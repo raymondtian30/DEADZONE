@@ -33,12 +33,13 @@ enum Side { kTop = 1, kBottom = 2, kLeft = 4, kRight = 8 };
 
 // A wall across the map with a gate in it: (x0, y0)-(x1, y1) is vertical or horizontal; gatePos is the
 // coordinate of the gate along it.
-void MapGenerator::divider(int x0, int y0, int x1, int y1, int gatePos, WallMat m) {
+int MapGenerator::divider(int x0, int y0, int x1, int y1, int gatePos, WallMat m) {
     if (x0 == x1) {
         runY(y0, y1, x0 - kDividerT / 2, kDividerT, m, {{gatePos, 120, true}});
     } else {
         runX(x0, x1, y0 - kDividerT / 2, kDividerT, m, {{gatePos, 120, true}});
     }
+    return static_cast<int>(L.doors.size()) - 1;
 }
 
 // A hedge maze: a perfect maze (one way between any two cells) of tall hedges, with an entrance on the
@@ -184,8 +185,12 @@ void MapGenerator::buildHarbor() {
     stains({kBorder, kBorder, mapW_ - 2 * kBorder, quayY}, 40);
 
     // Gates between the three sections: west yard | warehouses | office.
-    divider(2850, kBorder, 2850, mapH_ - kBorder, 700 + range(-100, 300));
-    divider(5300, kBorder, 5300, mapH_ - kBorder, 2200 + range(-300, 300));
+    const int g1 = divider(2850, kBorder, 2850, mapH_ - kBorder, 700 + range(-100, 300));
+    const int g2 = divider(5300, kBorder, 5300, mapH_ - kBorder, 2200 + range(-300, 300));
+    addStage({kBorder, kBorder, 2850 - kBorder, mapH_ - 2 * kBorder}, "SECURE THE CONTAINER YARD", g1);
+    addStage({2870, kBorder, 5280 - 2870, mapH_ - 2 * kBorder}, "CLEAR THE WAREHOUSES", g2);
+    addStage({5320, kBorder, mapW_ - 5320 - kBorder, mapH_ - 2 * kBorder}, "TAKE THE DOCK OFFICE", -1);
+    L.extraction = {pierX[2] + pierW / 2.0, mapH_ - 260.0};
 }
 
 // ------------------------------------------------------------
@@ -241,8 +246,12 @@ void MapGenerator::buildEstate() {
     scatter({estate.x + 100, estate.y + 100, estate.width - 200, 300}, 6, kHedge, 80);
 
     // Sections: gate and drive (south) | gardens | the manor (north), with a wall and gate between them.
-    divider(estate.x + 40, 4400, estate.x + estate.width - 40, 4400, mapW_ / 2);
-    divider(estate.x + 40, 2330, estate.x + estate.width - 40, 2330, mapW_ / 2);
+    const int g1 = divider(estate.x + 40, 4400, estate.x + estate.width - 40, 4400, mapW_ / 2);
+    const int g2 = divider(estate.x + 40, 2330, estate.x + estate.width - 40, 2330, mapW_ / 2);
+    addStage({estate.x, 4420, estate.width, mapH_ - 4420 - 40}, "SECURE THE GATE", g1);
+    addStage({estate.x, 2350, estate.width, 4380 - 2350}, "CLEAR THE GARDENS", g2);
+    addStage({estate.x, kBorder, estate.width, 2310 - kBorder}, "TAKE THE MANOR", -1);
+    L.extraction = {mapW_ / 2.0, manor.y + manor.height / 2.0};
 }
 
 // ------------------------------------------------------------
@@ -314,8 +323,12 @@ void MapGenerator::buildRefinery() {
     stains({kBorder, kBorder, mapW_ - 2 * kBorder, mapH_ - 2 * kBorder}, 60);
 
     // Sections: tank farm | process plant | control building.
-    divider(2480, kBorder, 2480, mapH_ - kBorder, mapH_ / 2 + range(-500, 500));
-    divider(5560, kBorder, 5560, mapH_ - kBorder, mapH_ / 2 + range(-500, 500));
+    const int g1 = divider(2480, kBorder, 2480, mapH_ - kBorder, mapH_ / 2 + range(-500, 500));
+    const int g2 = divider(5560, kBorder, 5560, mapH_ - kBorder, mapH_ / 2 + range(-500, 500));
+    addStage({kBorder, kBorder, 2460 - kBorder, mapH_ - 2 * kBorder}, "CLEAR THE TANK FARM", g1);
+    addStage({2500, kBorder, 5540 - 2500, mapH_ - 2 * kBorder}, "SECURE THE PROCESS PLANT", g2);
+    addStage({5580, kBorder, mapW_ - 5580 - kBorder, mapH_ - 2 * kBorder}, "TAKE THE CONTROL BUILDING", -1);
+    L.extraction = {control.x + control.width / 2.0, control.y + control.height / 2.0};
 }
 
 // ------------------------------------------------------------
@@ -394,6 +407,10 @@ void MapGenerator::buildBorder() {
     }
 
     // Sections: checkpoint | village | compound.
-    divider(2800, kBorder, 2800, mapH_ - kBorder, midY + range(-300, 300));
-    divider(6200, kBorder, 6200, mapH_ - kBorder, midY + range(-300, 300));
+    const int g1 = divider(2800, kBorder, 2800, mapH_ - kBorder, midY + range(-300, 300));
+    const int g2 = divider(6200, kBorder, 6200, mapH_ - kBorder, midY + range(-300, 300));
+    addStage({kBorder, kBorder, 2780 - kBorder, mapH_ - 2 * kBorder}, "BREAK THE CHECKPOINT", g1);
+    addStage({2820, kBorder, 6180 - 2820, mapH_ - 2 * kBorder}, "CLEAR THE VILLAGE", g2);
+    addStage({6220, kBorder, mapW_ - 6220 - kBorder, mapH_ - 2 * kBorder}, "STORM THE COMPOUND", -1);
+    L.extraction = {bunker.x + bunker.width / 2.0, bunker.y + bunker.height / 2.0};
 }
