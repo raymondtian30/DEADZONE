@@ -619,7 +619,7 @@ void Game::drawScopeOverlay(Canvas& g) const {
     const int cy = HEIGHT / 2;
     const bool combat = wdef().scopeStyle == 1;   // a short combat scope: smaller lens, chevron reticle
     const int R = static_cast<int>(lensRadius());
-    const double k = std::max(0.0, std::min(1.0, R / (combat ? 230.0 : 270.0)));
+    const double k = std::max(0.0, std::min(1.0, R / (combat ? 185.0 : 215.0)));
     const int a255 = static_cast<int>(255 * k);
 
     // Everything outside the window is the normal view, so you still see what is around you.
@@ -634,7 +634,7 @@ void Game::drawScopeOverlay(Canvas& g) const {
     // Scope tube rim and a soft glint on the glass.
     g.setColor(RGBA(18, 18, 22, a255));
     g.setStroke(8);
-    g.drawRoundRect(cx - R, cy - R, R * 2, R * 2, R * 0.35, R * 0.35);
+    g.drawOval(cx - R, cy - R, R * 2, R * 2);
     g.setColor(RGBA(90, 120, 150, static_cast<int>(40 * k)));
     g.setStroke(3);
     g.drawOval(cx - R + 12, cy - R + 12, (R - 12) * 2, (R - 12) * 2);

@@ -84,6 +84,14 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
          RGBA(26, 28, 32), RGBA(170, 126, 96)},
     };
     const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, distance)));
+    if (lensClipR > 0) {
+        // Drawing the zoomed lens: a soldier whose middle is outside the round window belongs to the all-round view.
+        const double mx = screenX - WIDTH / 2.0;
+        const double my = cameraHorizon() - HEIGHT / 2.0;
+        if (std::hypot(mx, my) > lensClipR * 1.02) {
+            return;
+        }
+    }
 
     // Facing relative to the camera: front / side / back view and which
     // side of the screen the weapon points to.

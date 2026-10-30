@@ -594,6 +594,8 @@ private:
     // Over-the-shoulder camera. Gameplay still belongs to the player
     // position; only the rendering camera moves behind the operator.
     bool thirdPerson = false;
+    std::vector<uint32_t> scopeAmbient;   // the all-round picture, to put back round the lens
+    double lensClipR = 0;                 // > 0 while drawing the lens: sprites outside the circle are left out
     bool ambientView = false;   // drawing the all-round pass behind a scope lens: no zoom
 
     // ---- door interaction ----
