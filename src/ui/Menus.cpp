@@ -475,39 +475,43 @@ MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) 
 namespace {
 
 constexpr double kSmithListX = 50, kSmithListY = 188, kSmithListW = 250, kSmithRowH = 54;
-constexpr double kSmithStageX = 316, kSmithStageW = 500;
-constexpr double kSmithRightX = 832, kSmithRightW = 318, kSmithOptH = 36;
+constexpr double kSmithStageX = 316, kSmithStageW = 420;
+constexpr double kSmithRightX = 750, kSmithRightW = 400, kSmithOptH = 30;
+constexpr double kSmithColW = 182, kSmithColStep = 194;
 
 struct SmithRow {
     int id;      // attachment, or -(slot + 1) for a slot heading
     double y;
+    int col;     // two columns of slots
 };
 
 // The right-hand list for a gun: a heading per slot that has anything that fits, then the parts.
+// Optics and magazines go down the left column, the rest down the right.
 std::vector<SmithRow> smithRows(int weapon) {
     std::vector<SmithRow> rows;
-    double y = 176;
+    double y[2] = {176, 176};
     for (int slot = 0; slot < attach::SLOT_COUNT; slot++) {
+        const int col = slot == attach::OPTIC || slot == attach::MAG ? 0 : 1;
         bool any = false;
         for (int id = 1; id < attach::COUNT; id++) {
             if (attach::def(id).slot == slot && attach::fits(weapon, id)) {
                 if (!any) {
-                    rows.push_back({-(slot + 1), y});
-                    y += 24;
+                    rows.push_back({-(slot + 1), y[col], col});
+                    y[col] += 22;
                     any = true;
                 }
-                rows.push_back({id, y});
-                y += kSmithOptH + 4;
+                rows.push_back({id, y[col], col});
+                y[col] += kSmithOptH + 4;
             }
         }
         if (any) {
-            y += 12;
+            y[col] += 12;
         }
     }
     return rows;
 }
 
-const char* const kSlotNames[attach::SLOT_COUNT] = {"OPTIC", "MUZZLE", "GRIP", "MAGAZINE"};
+const char* const kSlotNames[attach::SLOT_COUNT] = {"OPTIC", "MUZZLE", "GRIP", "MAGAZINE", "LASER"};
 
 } // namespace
 
@@ -520,7 +524,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         }
     }
     for (const SmithRow& r : smithRows(smithWeapon_)) {
-        if (r.id > 0 && inside(mx, my, kSmithRightX + 12, r.y, kSmithRightW - 24, kSmithOptH)) {
+        if (r.id > 0 && inside(mx, my, kSmithRightX + 12 + r.col * kSmithColStep, r.y, kSmithColW, kSmithOptH)) {
             hoverAtt_ = r.id;
         }
     }
@@ -595,8 +599,8 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     g.setColor(RGBA(255, 255, 255, 140));
     g.drawString(base.blurb, kSmithStageX + 24, 226);
     g.setColor(RGBA(0, 0, 0, 90));
-    g.fillOval(kSmithStageX + 90, 410, 320, 26);
-    game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0, 345, 430, smithWeapon_, fit, time);
+    g.fillOval(kSmithStageX + 70, 410, 280, 26);
+    game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0, 345, 370, smithWeapon_, fit, time);
 
     // What the fitted parts change.
     g.setFont(13, true);
@@ -619,7 +623,8 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         lines.push_back({label, pct(now / was), up != lowerIsBetter ? 1 : -1});
     };
     add("RECOIL", eff.recoil, base.recoil, true);
-    add("ACCURACY (SPREAD)", eff.spread, base.spread, true);
+    add("ACCURACY", eff.spread, base.spread, true);
+    add("HIP ACCURACY", eff.hipSpread, 1.0, true);
     add("ZOOM", base.adsFov / eff.adsFov, 1.0, false);
     add("SIGHTS UP", eff.adsSpeed, 1.0, false);
     add("RELOAD TIME", eff.reloadTime, base.reloadTime, true);
@@ -639,14 +644,14 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         g.drawString("Nothing fitted. Pick a part on the right.", kSmithStageX + 24, 502);
     }
     for (size_t i = 0; i < lines.size() && i < 9; i++) {
-        const double x = kSmithStageX + 24 + (i % 2) * 240;
+        const double x = kSmithStageX + 24 + (i % 2) * 200;
         const double y = 500 + (i / 2) * 26;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 170));
         g.drawString(lines[i].label, x, y);
         g.setFont(13, true);
         g.setColor(lines[i].good > 0 ? RGBA(120, 230, 140) : lines[i].good < 0 ? RGBA(255, 130, 100) : pal::White);
-        rightAligned(g, lines[i].value, x + 214, y);
+        rightAligned(g, lines[i].value, x + 176, y);
     }
     if (lines.size() > 9) {
         g.setFont(11, false);
@@ -660,33 +665,34 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         if (r.id < 0) {
             g.setFont(13, true);
             g.setColor(kGold);
-            g.drawString(kSlotNames[-r.id - 1], kSmithRightX + 16, r.y + 12);
+            g.drawString(kSlotNames[-r.id - 1], kSmithRightX + 16 + r.col * kSmithColStep, r.y + 12);
             continue;
         }
         const attach::Def& a = attach::def(r.id);
         const bool worn = fit[a.slot] == r.id;
         const bool owned = profile.ownsAttachment(r.id);
         const bool hot = hoverAtt_ == r.id;
-        panel(g, kSmithRightX + 12, r.y, kSmithRightW - 24, kSmithOptH, 9, worn ? 215 : hot ? 195 : 140);
+        const double rx = kSmithRightX + 12 + r.col * kSmithColStep;
+        panel(g, rx, r.y, kSmithColW, kSmithOptH, 8, worn ? 215 : hot ? 195 : 140);
         if (worn) {
             g.setColor(kGold);
             g.setStroke(2);
-            g.drawRoundRect(kSmithRightX + 12, r.y, kSmithRightW - 24, kSmithOptH, 9, 9);
+            g.drawRoundRect(rx, r.y, kSmithColW, kSmithOptH, 8, 8);
             g.setStroke(1);
         }
-        g.setFont(13, true);
+        g.setFont(11, true);
         g.setColor(worn ? RGBA(255, 214, 90) : pal::White);
-        g.drawString(a.name, kSmithRightX + 24, r.y + 23);
-        g.setFont(12, true);
+        g.drawString(a.name, rx + 9, r.y + 20);
+        g.setFont(11, true);
         if (worn) {
             g.setColor(kGold);
-            rightAligned(g, "FITTED", kSmithRightX + kSmithRightW - 24, r.y + 23);
+            rightAligned(g, "FITTED", rx + kSmithColW - 9, r.y + 20);
         } else if (owned) {
             g.setColor(RGBA(120, 230, 140));
-            rightAligned(g, "OWNED", kSmithRightX + kSmithRightW - 24, r.y + 23);
+            rightAligned(g, "OWNED", rx + kSmithColW - 9, r.y + 20);
         } else {
             g.setColor(profile.money >= a.price ? RGBA(255, 255, 255) : RGBA(255, 110, 90));
-            rightAligned(g, money(a.price), kSmithRightX + kSmithRightW - 24, r.y + 23);
+            rightAligned(g, money(a.price), rx + kSmithColW - 9, r.y + 20);
         }
     }
     if (hoverAtt_ > 0) {

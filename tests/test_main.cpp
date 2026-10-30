@@ -224,6 +224,16 @@ struct GameTest {
     bool onMainFloorArea(double x, double y) { return game.nav.componentAt(x, y) == game.nav.largestComponent(); }
     void standOn(const Stair& st) { placePlayer(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0, 0); }
     int levelKind() { return game.levelKind; }
+    // How far (radians) the held gun's barrel points from the line muzzle -> crosshair at the convergence distance.
+    double barrelError() {
+        const gunmodel::Result gun = gunmodel::build(game.viewmodelParams());
+        const m3::Xform xf = game.viewmodelPose(gun);
+        const m3::V3 m = xf.apply(gun.muzzle);
+        const m3::V3 tip = xf.apply({gun.muzzle.x, gun.muzzle.y, gun.muzzle.z + 1.0});
+        const m3::V3 dir = m3::normalized(tip - m);
+        const m3::V3 want = m3::normalized({-m.x, -m.y, 700.0 / 43.0 - m.z});
+        return std::acos(std::max(-1.0, std::min(1.0, m3::dot(dir, want))));
+    }
     bool partlyVisible(Vec2 from, double x, double y) { return game.partlyVisible(from, x, y); }
     size_t lightCount() { return game.lights.size(); }
     Vec2 lightPos(size_t i) { return {game.lights[i].x, game.lights[i].y}; }
@@ -1847,6 +1857,16 @@ TEST(buying_and_fitting_attachments_uses_money_and_survives_saving) {
     CHECK(q.fit[AK][attach::OPTIC] == attach::HOLO && q.fit[AK][attach::MAG] == attach::EXTENDED_MAG);
     CHECK(q.fit[AK][attach::MUZZLE] == attach::COMPENSATOR && q.fit[SMG][attach::OPTIC] == attach::HOLO);
     CHECK(q.fit[M4][attach::OPTIC] == attach::NONE);
+    // Lasers and the later parts live in their own slot and survive saving too.
+    p.money = 2000;
+    CHECK(p.buyOrFit(AK, attach::LASER_GREEN) && p.buyOrFit(AK, attach::BIPOD));
+    CHECK(p.fit[AK][attach::LASER] == attach::LASER_GREEN && p.fit[AK][attach::GRIP] == attach::BIPOD);
+    CHECK(p.save(path));
+    Profile q2;
+    CHECK(q2.load(path) && q2.fit[AK][attach::LASER] == attach::LASER_GREEN && q2.fit[AK][attach::GRIP] == attach::BIPOD);
+    const WeaponDef lz = attach::effective(AK, q2.fit[AK]);
+    CHECK(lz.laser == 2 && lz.hipSpread < 0.8 && lz.recoil < def(AK).recoil);
+    CHECK(!attach::fits(SNIPER, attach::LASER_RED));
     std::remove(path.c_str());
 
     // A hand-edited file cannot give you parts you do not own or that do not fit.
@@ -2123,6 +2143,20 @@ TEST(an_enemy_partly_behind_a_pole_or_corner_is_still_seen) {
     // Standing at the edge of the wall so only a sliver sticks out: still seen.
     CHECK(!t.los(1000, 1500, 2200, 1065));
     CHECK(t.partlyVisible({1000, 1500}, 2200, 1065));
+}
+
+TEST(the_held_gun_points_where_the_bullets_go) {
+    using namespace loadout;
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        GameTest t;
+        t.setMap({});
+        Loadout k;
+        (def(w).primary ? k.primary : k.secondary) = w;
+        t.applyKit(k);
+        t.select(def(w).primary ? 0 : 1);
+        t.run(0.3);
+        CHECK_MSG(t.barrelError() < 0.012, "%s: barrel %.4f rad off the crosshair line", def(w).name, t.barrelError());
+    }
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

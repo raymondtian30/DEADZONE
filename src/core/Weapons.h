@@ -72,6 +72,8 @@ struct WeaponDef {
     double firingVis = 1.0;     // share of the "muzzle flash gives you away" penalty that applies
     bool scoped = false;        // aiming looks through a magnifying scope
     int scopeStyle = 0;         // 0 mil-dot sniper scope, 1 short combat scope
+    double hipSpread = 1.0;     // multiplier on the spread when not aiming down the sights
+    int laser = 0;              // 0 none, 1 red, 2 green, 3 infrared (visible only through night vision)
 };
 
 inline constexpr double kRifleSpread = cfg::BULLET_SPREAD;

@@ -129,7 +129,7 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
             return {ay, 0.34};
         }
         default: {   // SCOPE6 / SCOPE8: a long variable scope in rings
-            const double len = sniperLong ? 60.0 : 46.0;
+            const double len = sniperLong ? 60.0 : optic == attach::SCOPE4 ? 34.0 : 46.0;
             const double ay = baseY + 3.4;
             b.box(-1.2, baseY, z0 + 2, 1.2, baseY + 1.8, z0 + 5, kBlack);
             b.box(-1.2, baseY, z0 + len * 0.7, 1.2, baseY + 1.8, z0 + len * 0.7 + 3, kBlack);
@@ -140,8 +140,23 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
             b.box(2.2, ay - 1.0, z0 + len * 0.45, 3.8, ay + 0.6, z0 + len * 0.45 + 3, kMetal);
             b.emissive(-2.8, ay - 2.8, z0 + len + 8.1, 2.8, ay - 2.8, z0 + len + 8.1, 2.8, ay + 2.8, z0 + len + 8.1,
                        -2.8, ay + 2.8, z0 + len + 8.1, RGBA(80, 150, 210));
-            return {ay, sniperLong ? 0.40 : 0.37};
+            return {ay, sniperLong ? 0.40 : optic == attach::SCOPE4 ? 0.35 : 0.37};
         }
+    }
+}
+
+// A laser module: a boxy body with a coloured lens. (x, y, z) is the middle of the back of it.
+void addLaser(B& b, int laser, double x, double y, double z) {
+    const RGBA body(30, 31, 36);
+    const RGBA lens = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : RGBA(150, 80, 220);
+    const double sx = x < 0 ? -1.0 : 1.0;
+    b.box(x - 1.0, y - 1.1, z, x + 1.0, y + 1.1, z + 6.2, body);
+    b.box(sx > 0 ? x - 1.1 : x + 0.2, y - 1.4, z + 0.6, sx > 0 ? x - 0.2 : x + 1.1, y + 1.4, z + 5.4, kMetal);   // rail clamp
+    b.box(x - 0.6, y - 0.6, z + 6.2, x + 0.6, y + 0.6, z + 6.5, lens);                                             // lens
+    if (laser == 3) {
+        b.box(x - 0.9, y + 1.1, z + 1.0, x + 0.9, y + 1.6, z + 3.4, RGBA(60, 40, 90));     // IR module has a hood
+    } else {
+        b.box(x - 0.5, y + 1.1, z + 1.2, x + 0.5, y + 1.5, z + 2.2, lens);                  // the switch glows
     }
 }
 
@@ -217,6 +232,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     const int muzzleId = fitted(p, attach::MUZZLE);
     const int gripId = fitted(p, attach::GRIP);
     const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
+    const int laserId = fitted(p, attach::LASER);
     double aimH = s.sightH;   // height of the sight picture above the bore
     const bool wood = s.wood;
     const RGBA body = st == loadout::GunStyle::Lmg ? RGBA(70, 76, 68) : kMetal;
@@ -493,7 +509,15 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     // ---- foregrip ----
     if (gripId != attach::NONE) {
         const double gz = s.handZ + 7.5;
-        if (gripId == attach::VERTICAL_GRIP) {
+        if (gripId == attach::BIPOD) {
+            // Legs folded flat against the handguard, pivot just ahead of the hand.
+            const RGBA leg(34, 36, 42);
+            b.box(-1.9, -3.5, gz - 3.0, 1.9, -2.5, gz + 1.0, kMetal);                      // clamp
+            b.cyl(-1.8, -3.9, gz - 1.5, -2.6, -4.2, gz + 17.0, 0.45, 0.45, 6, leg);
+            b.cyl(1.8, -3.9, gz - 1.5, 2.6, -4.2, gz + 17.0, 0.45, 0.45, 6, leg);
+            b.box(-3.0, -4.7, gz + 16.0, -2.2, -3.7, gz + 18.0, kBlack);                   // feet
+            b.box(2.2, -4.7, gz + 16.0, 3.0, -3.7, gz + 18.0, kBlack);
+        } else if (gripId == attach::VERTICAL_GRIP) {
             b.box(-1.15, -9.8, gz - 1.7, 1.15, -3.0, gz + 1.7, RGBA(26, 27, 31));
             b.box(-1.7, -3.4, gz - 2.6, 1.7, -2.4, gz + 2.6, kMetal);                    // rail clamp
             for (int k = 0; k < 4; k++) {
@@ -556,9 +580,21 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
                 break;
         }
     }
+    if (laserId != attach::NONE) {
+        // On the right side of the handguard, a few centimetres back from its end.
+        addLaser(b, attach::def(laserId).laser, 3.8, 0.4, s.guardEnd - 12.0);
+    }
     if (!p.suppressor && muzzleId != attach::NONE) {
         const double z0 = s.barrelEnd - 1.0;
-        if (muzzleId == attach::COMPENSATOR) {
+        if (muzzleId == attach::MUZZLE_BRAKE) {
+            tip = s.muzzleEnd + 4.6;
+            b.cyl(0, 0, z0, 0, 0, tip, 1.9, 1.9, 8, RGBA(22, 23, 27));
+            for (int k = 0; k < 3; k++) {                                                    // side ports, both sides
+                b.box(-2.1, -0.7, tip - 4.0 + k * 1.3, -1.6, 0.7, tip - 3.2 + k * 1.3, kBlack);
+                b.box(1.6, -0.7, tip - 4.0 + k * 1.3, 2.1, 0.7, tip - 3.2 + k * 1.3, kBlack);
+            }
+            b.cyl(0, 0, tip - 0.7, 0, 0, tip, 2.0, 2.0, 8, RGBA(54, 56, 62));
+        } else if (muzzleId == attach::COMPENSATOR) {
             tip = s.muzzleEnd + 3.2;
             b.cyl(0, 0, z0, 0, 0, tip, 1.75, 1.75, 8, RGBA(20, 21, 25));
             for (int k = 0; k < 3; k++) {
@@ -607,7 +643,8 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
 void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     const int opticId = fitted(p, attach::OPTIC);
     const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
-    const bool comp = fitted(p, attach::MUZZLE) == attach::COMPENSATOR;
+    const bool comp = fitted(p, attach::MUZZLE) == attach::COMPENSATOR || fitted(p, attach::MUZZLE) == attach::MUZZLE_BRAKE;
+    const int laserId = fitted(p, attach::LASER);
     const bool revolver = st == loadout::GunStyle::Revolver;
     const bool machine = st == loadout::GunStyle::MachinePistol;
     const RGBA slide = machine ? RGBA(36, 37, 42) : RGBA(44, 46, 52);
@@ -634,6 +671,11 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     } else if (extMag && !revolver) {
         b.box(-1.8, -19.0, -9.6, 1.8, -14.8, -4.8, RGBA(26, 27, 31));               // extended M9 magazine
         b.box(-2.0, -19.9, -9.8, 2.0, -19.0, -4.6, RGBA(14, 15, 17));
+    }
+    if (laserId != attach::NONE) {
+        // Under the frame, ahead of the trigger guard.
+        const double lz = revolver ? 6.0 : 3.5;
+        addLaser(b, attach::def(laserId).laser, 0.0, revolver ? -2.6 : -3.9, lz);
     }
     // Trigger guard and trigger.
     b.box(-0.4, -5.2, 1.8, 0.4, -1.0, 2.6, kBlack);

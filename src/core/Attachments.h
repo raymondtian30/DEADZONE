@@ -10,7 +10,7 @@
 // toggle (T) that every suited gun already has.
 namespace attach {
 
-enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, SLOT_COUNT };
+enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, LASER, SLOT_COUNT };
 
 enum Id {
     NONE = 0,
@@ -18,6 +18,8 @@ enum Id {
     COMPENSATOR, FLASH_HIDER,               // muzzle
     VERTICAL_GRIP, ANGLED_GRIP,             // grips
     EXTENDED_MAG,                           // magazines
+    // Added later (the ids above are in saved profiles, so new ones go on the end):
+    SCOPE4, MUZZLE_BRAKE, BIPOD, LASER_RED, LASER_GREEN, LASER_IR,
     COUNT
 };
 
@@ -37,6 +39,8 @@ struct Def {
     double noiseDb = 0;       // added to the report
     double firingVis = 1;
     int scopeStyle = -1;      // >= 0: looks through a scope of that style
+    double hipSpread = 1;     // spread multiplier when not aiming down the sights
+    int laser = 0;            // 1 red, 2 green, 3 infrared
 };
 
 inline const Def& def(int id) {
@@ -62,6 +66,18 @@ inline const Def& def(int id) {
          1, 1.2, 0.97, 0.96, 1, 1, 1.0, 0, 1, -1},
         {"EXTENDED MAG", "Half as many rounds again, a little slower to reload.", MAG, 220,
          1, 1, 1, 1, 1.12, 1.5, 0.99, 0, 1, -1},
+        {"4X SCOPE", "Marksman scope: a good reach without losing your feet.", OPTIC, 580,
+         0.42, 0.82, 0.9, 1, 1, 1, 0.99, 0, 1, 0},
+        {"MUZZLE BRAKE", "Heavy recoil control, but loud and blasts the nearby air.", MUZZLE, 240,
+         1, 1, 1, 0.64, 1, 1, 1, 4, 1.15, -1},
+        {"BIPOD", "Folded legs and a steadier hold: better aim and recoil, heavier to carry.", GRIP, 210,
+         1, 0.94, 0.9, 0.8, 1, 1, 0.96, 0, 1, -1},
+        {"RED LASER", "A red dot where the gun points: tighter fire from the hip.", LASER, 140,
+         1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 0.80, 1},
+        {"GREEN LASER", "Brighter and tighter than red: a better hip shot, bigger dot.", LASER, 210,
+         1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 0.72, 2},
+        {"IR LASER", "Invisible without night vision; tight hip fire for the careful.", LASER, 260,
+         1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 0.76, 3},
     };
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
@@ -83,6 +99,18 @@ inline bool fits(int weapon, int id) {
             return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg;
         case SCOPE6:
             return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Lmg;
+        case SCOPE4:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg;
+        case MUZZLE_BRAKE:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Lmg || st == GunStyle::Sniper
+                    || st == GunStyle::MachinePistol;
+        case BIPOD:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Sniper
+                    || st == GunStyle::Lmg;
+        case LASER_RED:
+        case LASER_GREEN:
+        case LASER_IR:
+            return st != GunStyle::Sniper;
         case SCOPE8:
             return st == GunStyle::Sniper;
         case COMPENSATOR:
@@ -102,7 +130,7 @@ inline bool fits(int weapon, int id) {
 
 // What is fitted to one gun: an attachment id per slot (NONE = stock).
 struct Fit {
-    int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE};
+    int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE, NONE};
     int& operator[](int slot) { return id[slot]; }
     int operator[](int slot) const { return id[slot]; }
 };
@@ -127,6 +155,10 @@ inline loadout::WeaponDef effective(int weapon, const Fit& fit) {
         w.moveSpeed *= a.move;
         w.noiseDb += a.noiseDb;
         w.firingVis = std::min(w.firingVis, a.firingVis);
+        w.hipSpread *= a.hipSpread;
+        if (a.laser > 0) {
+            w.laser = a.laser;
+        }
         if (a.scopeStyle >= 0) {
             w.scoped = true;
             w.scopeStyle = a.scopeStyle;

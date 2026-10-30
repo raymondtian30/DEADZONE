@@ -18,7 +18,7 @@
 //   --pos X Y                       start at a map position (screenshots; combine with --yaw)
 //   --darken                        put out every other light (screenshots)
 //   --shatter                       break every other window pane (screenshots)
-//   --attach W A B C D              fit four attachment ids (0 = none) to weapon W (screenshots; core/Attachments.h)
+//   --attach W A B C D E            fit five attachment ids (0 = none) to weapon W (screenshots; core/Attachments.h)
 //   --money N                       money in the profile (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
 //   --third-person                  start in the shoulder camera

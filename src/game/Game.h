@@ -482,6 +482,7 @@ private:
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
     gunmodel::Params viewmodelParams() const;
+    void aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gun) const;
     m3::Xform viewmodelPose(const gunmodel::Result& gun) const;
     void drawViewmodel(Canvas& g) const;
     void drawShell(Canvas& g) const;

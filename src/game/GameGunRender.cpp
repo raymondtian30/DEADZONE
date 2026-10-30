@@ -420,9 +420,32 @@ gunmodel::Params Game::viewmodelParams() const {
     return p;
 }
 
+// Turns a held-at-the-hip pose so the barrel points down the line the rounds fly: from the muzzle to
+// the crosshair, where they converge. (The hand-tuned angles left the gun pointing off to one side and
+// down, while the bullets left at a different angle.)
+void Game::aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gun) const {
+    using namespace m3;
+    const double converge = 700.0 / 43.0;   // metres: the convergence distance used when firing
+    auto barrelDir = [&](double yaw, double pitch) {
+        return (Mat3::rotY(yaw) * Mat3::rotX(pitch)).mul({0, 0, 1});
+    };
+    for (int it = 0; it < 4; it++) {
+        const Mat3 r = Mat3::rotY(pose.yaw) * Mat3::rotX(pose.pitch);
+        const V3 m = r.mul(gun.muzzle) + pose.pos;
+        const V3 want = normalized(V3{-m.x, -m.y, converge - m.z});
+        const V3 have = barrelDir(pose.yaw, pose.pitch);
+        // Which way a change of yaw / pitch moves the barrel, so the correction has the right sign.
+        const double sx = barrelDir(pose.yaw + 0.01, pose.pitch).x > have.x ? 1.0 : -1.0;
+        const double sy = barrelDir(pose.yaw, pose.pitch + 0.01).y > have.y ? 1.0 : -1.0;
+        pose.yaw += sx * (std::atan2(want.x, want.z) - std::atan2(have.x, have.z));
+        pose.pitch += sy * (std::asin(want.y) - std::asin(have.y));
+    }
+}
+
 m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     using namespace m3;
-    const gunmodel::Pose hip = gunmodel::hipPose(player.slotWeapon[player.weapon]);
+    gunmodel::Pose hip = gunmodel::hipPose(player.slotWeapon[player.weapon]);
+    aimBarrelAtCrosshair(hip, gun);
     const gunmodel::Pose ads = gunmodel::adsPose(player.slotWeapon[player.weapon], gun);
     const double a = ads01;
     V3 pos = hip.pos + (ads.pos - hip.pos) * a;
@@ -561,6 +584,23 @@ void Game::drawViewmodel(Canvas& g) const {
             g.drawLine(tip.x, tip.y, tip.x + std::cos(a) * 34 * big, tip.y + std::sin(a) * 34 * big);
         }
         g.setStroke(1);
+    }
+    // A laser sight: a faint beam from the muzzle and a dot where the rounds will land. It is only
+    // a hip-fire aid, and the infrared one shows only through night vision.
+    const int laser = wdef().laser;
+    if (laser > 0 && ads01 < 0.5 && (laser != 3 || (nvgOn && profile_.nvg > 0))) {
+        const double k = 1.0 - ads01 * 2.0;
+        const RGBA col = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : RGBA(200, 255, 200);
+        const double cx = WIDTH / 2.0, cy = HEIGHT / 2.0;
+        g.setStroke(laser == 2 ? 2.2 : 1.6);
+        g.setColor(col.withAlpha(static_cast<int>(laser == 2 ? 95 * k : 60 * k)));
+        g.drawLine(tip.x, tip.y, cx, cy);
+        g.setStroke(1);
+        const double glow = laser == 2 ? 12 : 9;
+        g.setColor(col.withAlpha(static_cast<int>(70 * k)));
+        g.fillOval(cx - glow, cy - glow, glow * 2, glow * 2);
+        g.setColor(col.withAlpha(static_cast<int>(240 * k)));
+        g.fillOval(cx - 3, cy - 3, 6, 6);
     }
     drawShell(g);
     drawGunVignette(g);

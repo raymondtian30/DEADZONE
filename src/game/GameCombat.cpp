@@ -219,7 +219,8 @@ void Game::shootOne() {
                           + (player.sprinting ? MOVE_SPREAD_PENALTY * 0.5 : 0)) * wd.moveSpread;
     double hipPenalty = wd.style == loadout::GunStyle::Sniper ? (1.0 - ads01) * 0.02 : 0.0;
     double adsTighten = 1.0 - ads01 * 0.65;
-    double shotSpread = (wd.spread + movePenalty + hipPenalty) * adsTighten
+    const double hipK = 1.0 + (wd.hipSpread - 1.0) * (1.0 - ads01);   // a laser helps most from the hip
+    double shotSpread = (wd.spread + movePenalty + hipPenalty) * adsTighten * hipK
             * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0);
 
     // Converging fire: spawn at the barrel tip but aim at whatever is under

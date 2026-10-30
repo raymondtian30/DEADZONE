@@ -89,14 +89,18 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Optic | Holographic | $260 | Wide window, slight magnification, quick |
 | Optic | ACOG 2.5x | $420 | Real zoom through a combat scope, slower to raise |
 | Optic | 6x scope | $750 | Heavy zoom for rifles; drifts like a sniper scope (hold Shift to steady) |
+| Optic | 4x scope | $580 | Marksman scope: good reach, light on your feet |
 | Optic | 8x scope | $520 | Sniper rifle only: even more zoom |
 | Muzzle | Compensator | $200 | Much less muzzle climb, slightly louder |
 | Muzzle | Flash hider | $160 | Shooting gives you away less |
+| Muzzle | Muzzle brake | $240 | Strongest recoil control; loud |
 | Grip | Vertical grip | $180 | Less kick and sway |
 | Grip | Angled grip | $180 | Faster to the shoulder |
+| Grip | Bipod | $210 | Steadier aim and recoil, a bit heavier |
 | Magazine | Extended mag | $220 | 50% more rounds, a little slower reload |
+| Laser | Red / green / IR laser | $140 / $210 / $260 | Tighter fire from the hip, with a visible beam and dot (IR only shows through night vision) |
 
-The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate (T) and free. Your parts are saved in the profile file.
+The held gun now points down the line the bullets fly (at the crosshair). The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate (T) and free. Your parts are saved in the profile file.
 
 ### Shooting through walls
 
@@ -292,4 +296,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 7.0.1
+version 7.1.0
