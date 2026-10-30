@@ -124,10 +124,10 @@ void traverseGrid(double x, double y, double ca, double sa, double maxT, int gri
 // COLLISION
 // ============================================================
 
-bool Game::isFree(double x, double y, double margin) const {
+bool Game::isFree(double x, double y, double margin, float ignoreBelow) const {
     IRect r{static_cast<int>(x - margin), static_cast<int>(y - margin),
             static_cast<int>(margin * 2), static_cast<int>(margin * 2)};
-    if (wallsIntersect(r)) {
+    if (wallsIntersect(r, ignoreBelow)) {
         return false;
     }
     for (const DoorBox& door : doorBoxes) {
@@ -289,7 +289,7 @@ int Game::wallAt(double px, double py, double minHeight) const {
     return -1;
 }
 
-bool Game::wallsIntersect(const IRect& r) const {
+bool Game::wallsIntersect(const IRect& r, float ignoreBelow) const {
     if (r.width <= 0 || r.height <= 0) {
         return false;
     }
@@ -300,6 +300,9 @@ bool Game::wallsIntersect(const IRect& r) const {
             int k = cy * gridW + cx;
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 int i = gridItems[j];
+                if (wallHeight[i] < ignoreBelow) {
+                    continue;   // low enough to jump over
+                }
                 if (r.x < wallX1[i] && rx1 > wallX0[i] && r.y < wallY1[i] && ry1 > wallY0[i]) {
                     return true;
                 }
@@ -658,7 +661,7 @@ bool Game::lineHitsPlayer(const Bullet& bullet) const {
 // ============================================================
 
 double Game::cameraHorizon() const {
-    return HEIGHT / 2.0 + player.pitch * 900 * zoomK() - player.crouchAmount * 90;
+    return HEIGHT / 2.0 + player.pitch * 900 * zoomK() - player.crouchAmount * 170 + player.jumpH * 190;
 }
 
 // Sideways eye offset (world units) from leaning. Q leans left so the eye
@@ -702,7 +705,11 @@ double Game::thirdPersonShoulder() const {
     if (!thirdPerson) {
         return 0;
     }
-    return player.lean < -0.25 ? 46 : -46;
+    // The soldier is what the camera turns about: centred when your hands are empty or you are swinging the
+    // camera round, over the shoulder only when armed and looking straight ahead.
+    const double orbit = std::max(0.0, 1.0 - std::fabs(orbitYaw) / 0.35);
+    const double armed = player.holstered ? 0.0 : 1.0;
+    return (player.lean < -0.25 ? 46 : -46) * orbit * armed;
 }
 
 // Effective field of view: narrows while aiming (zoom feel).

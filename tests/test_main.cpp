@@ -249,6 +249,18 @@ struct GameTest {
     void unsealGate(size_t i) { game.doors[static_cast<size_t>(game.stages[i].gate)].sealed = false; }
     int slotLaserSide(int slot) { return game.slotFit[slot].laserSide; }
     void melee() { game.meleeKey(); }
+    void jumpKey() { game.jump(); }
+    void laserKey() { game.toggleLaser(); }
+    double jumpH() { return game.player.jumpH; }
+    size_t paneAgeCount() { return game.paneAge.size(); }
+    double horizon() { return game.cameraHorizon(); }
+    Vec2 eyeNow() { return game.eye(); }
+    double thrownSpeed() {
+        const Grenade g = game.makeThrown(0);
+        return std::hypot(g.vx, g.vy);
+    }
+    bool laserOn() { return game.player.laserOn; }
+    static bool paneHasPiece(int pane, double u, double v, double age) { return Game::paneHasPiece(pane, u, v, age); }
     void holster() { game.toggleHolster(); }
     void camera() { game.toggleCamera(); }
     void orbit(double dx, double dy) { game.addOrbit(dx, dy); }
@@ -321,7 +333,6 @@ struct GameTest {
     std::vector<Grenade>& grenades() { return game.grenades; }
     void flash(double x, double y) { game.flashbangAt(x, y); }
     bool headshotY(int y, double d) { return game.headshotY(y, d); }
-    double horizon() { return game.cameraHorizon(); }
     void nvgToggle() { game.toggleNvg(); }
     bool nvgIsOn() { return game.nvgOn; }
     std::vector<Bullet>& bullets() { return game.bullets; }
@@ -2542,6 +2553,131 @@ TEST(a_sealed_gate_cannot_be_opened_picked_or_kicked) {
     t.unsealGate(0);
     t.run(6.0, pick);
     CHECK(!t.gateLocked(0));
+}
+
+TEST(glass_breaks_in_stages_a_piece_at_a_time) {
+    // Whole when it breaks, empty by half a second, and the pieces go at different moments.
+    int dropMoments[9];
+    int distinct = 0;
+    for (int piece = 0; piece < 9; piece++) {
+        const double u = (piece % 3 + 0.5) / 3.0, v = (piece / 3 + 0.5) / 3.0;
+        CHECK(GameTest::paneHasPiece(70, u, v, 0.0));
+        CHECK(!GameTest::paneHasPiece(70, u, v, 0.6));
+        int t = 0;
+        while (t < 60 && GameTest::paneHasPiece(70, u, v, t / 100.0)) {
+            t++;
+        }
+        dropMoments[piece] = t;
+        bool seen = false;
+        for (int k = 0; k < piece; k++) {
+            seen = seen || dropMoments[k] == t;
+        }
+        distinct += !seen;
+        // Once a piece has gone it stays gone.
+        CHECK(!GameTest::paneHasPiece(70, u, v, t / 100.0 + 0.2));
+    }
+    CHECK(distinct >= 5);
+    // And a real pane that is shot has an age that runs up and is then forgotten.
+    GameTest g;
+    g.setMap({{1700, 800, 30, 800}});
+    g.makeWindowWall();
+    g.placePlayer(1200, 1010, 0);
+    g.shoot();
+    g.run(0.3);
+    CHECK(g.paneBroken(g.paneKey(4, 1700, 1010)));
+    CHECK(g.paneAgeCount() == 1);
+    g.run(1.0);
+    CHECK(g.paneAgeCount() == 0);
+}
+
+TEST(jumping_clears_low_cover_but_not_walls_and_crouching_goes_lower) {
+    auto cross = [](bool jump, float wallHeight) {
+        GameTest t;
+        t.setMap({{1100, 900, 40, 300}}, {}, ZoneType::Street, {wallHeight});
+        t.placePlayer(1000, 1000, 0);
+        InputState go;
+        go.forward = true;
+        if (jump) {
+            t.jumpKey();
+        }
+        t.run(1.2, go);
+        return t.player().x > 1200;
+    };
+    CHECK(!cross(false, 0.3f));      // walking into a low crate stops you
+    CHECK(cross(true, 0.3f));        // jumping gets you over it
+    CHECK(!cross(true, 1.0f));       // a wall is a wall
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    CHECK(t.jumpH() == 0);
+    t.jumpKey();
+    t.run(0.2);
+    const double up = t.jumpH();
+    CHECK(up > 0.05);
+    t.run(1.0);
+    CHECK(t.jumpH() == 0);           // and back down
+    // Crouching: the view sinks a good deal lower than before.
+    GameTest c;
+    c.setMap({});
+    c.placePlayer(1000, 1000, 0);
+    const double stand = c.horizon();
+    InputState duck;
+    duck.crouch = true;
+    c.run(0.6, duck);
+    CHECK(c.horizon() < stand - 150);
+    c.jumpKey();                     // no jumping from a crouch
+    c.run(0.1, duck);
+    CHECK(c.jumpH() == 0);
+}
+
+TEST(the_laser_can_be_switched_off_and_grenades_go_further) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    t.profile().money = 1000;
+    t.profile().buyOrFit(M4, attach::LASER_RED);
+    Loadout k;
+    t.applyKit(k);
+    CHECK(t.laserOn());
+    t.laserKey();
+    CHECK(!t.laserOn());
+    t.laserKey();
+    CHECK(t.laserOn());
+    CHECK(t.thrownSpeed() > 760);                      // a long throw (it used to be 520)
+    // Third person: with empty hands the camera sits dead behind the soldier, so it is the point of rotation.
+    GameTest c;
+    c.setMap({});
+    c.placePlayer(1500, 1500, 0);
+    c.camera();
+    c.holster();
+    CHECK(std::fabs(c.eyeNow().y - 1500) < 1.0);
+    c.holster();                                       // armed again: over the shoulder
+    CHECK(std::fabs(c.eyeNow().y - 1500) > 20);
+    c.orbit(300, 0);                                   // swung round: centred again, wherever it points
+    const Vec2 e = c.eyeNow();
+    const double r = std::hypot(e.x - 1500, e.y - 1500);
+    CHECK(std::fabs(r - 380) < 2.0);                   // exactly the camera distance from the soldier
+}
+
+TEST(crouched_shots_hit_at_every_range_like_standing_ones) {
+    auto damage = [](double dist, bool crouch) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(500, 1000, 0);
+        t.addEnemy(500 + dist, 1000, cfg::kPi, bal::Personality::Cautious);
+        t.enemy(0).health = 1000;
+        t.enemy(0).stun = 1000;
+        InputState in;
+        in.crouch = crouch;
+        t.run(0.6, in);
+        t.shoot();
+        t.run(1.5, in);
+        return 1000 - t.enemy(0).health;
+    };
+    for (double dist : {80.0, 200.0, 500.0, 900.0, 1500.0, 2200.0, 3000.0}) {
+        CHECK_MSG(damage(dist, true) > 0, "crouched, %.0f units away: no hit", dist);
+        CHECK_MSG(damage(dist, false) > 0, "standing, %.0f units away: no hit", dist);
+    }
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

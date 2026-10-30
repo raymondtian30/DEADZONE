@@ -91,6 +91,12 @@ void handleActionKeys(Game& game) {
     if (IsKeyPressed(KEY_Z)) {
         game.meleeKey();
     }
+    if (IsKeyPressed(KEY_J)) {
+        game.jump();
+    }
+    if (IsKeyPressed(KEY_L)) {
+        game.toggleLaser();
+    }
     if (IsKeyPressed(KEY_ZERO)) {
         game.toggleHolster();
     }

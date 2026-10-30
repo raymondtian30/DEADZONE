@@ -233,7 +233,7 @@ void Game::shootOne() {
                           + (player.sprinting ? MOVE_SPREAD_PENALTY * 0.5 : 0)) * wd.moveSpread;
     double hipPenalty = wd.style == loadout::GunStyle::Sniper ? (1.0 - ads01) * 0.02 : 0.0;
     double adsTighten = 1.0 - ads01 * 0.65;
-    const double hipK = 1.0 + (wd.hipSpread - 1.0) * (1.0 - ads01);   // a laser helps most from the hip
+    const double hipK = 1.0 + (player.laserOn ? wd.hipSpread - 1.0 : 0.0) * (1.0 - ads01);   // a laser helps most from the hip
     double shotSpread = (wd.spread + movePenalty + hipPenalty) * adsTighten * hipK
             * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0);
 
@@ -246,7 +246,7 @@ void Game::shootOne() {
     Vec2 aimHit = crosshairWorldHit();
     double baseAim = std::atan2(aimHit.y - by0, aimHit.x - bx0);
     const double baseVert = std::min(BULLET_VERTICAL_SPREAD, wd.spread);
-    const double muzzleH = player.crouched ? 0.44 : 0.47;
+    const double muzzleH = (player.crouched ? 0.41 : 0.47) + player.jumpH * 0.5;
     const double convergeDist = 700.0;
 
     for (int pellet = 0; pellet < wd.pellets; pellet++) {
@@ -265,7 +265,9 @@ void Game::shootOne() {
         // Looking up or down tilts the crosshair line by the same slope the camera tilts the
         // horizon, so a round goes where the crosshair is: down at a crate, up at a ceiling light.
         bullet.height01 = muzzleH;
-        bullet.vVel = ((0.52 - muzzleH) / convergeDist + aimSlope()) * bullet.speed;
+        bullet.vVel = aimSlope() * bullet.speed;
+        bullet.vConv = (0.52 - muzzleH) / convergeDist * bullet.speed;
+        bullet.convDist = convergeDist;
         double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
         bullet.verticalSpread = (rand.nextDouble() * 2.0 - 1.0) * vert * adsTighten;
         bullets.push_back(bullet);
@@ -318,9 +320,14 @@ void Game::shootOne() {
 // ============================================================
 
 void Game::meleeKey() {
-    if (player.health <= 0 || player.meleeT > 0 || player.reloading || player.suppressorT > 0 || throwT > 0) {
+    if (player.health <= 0 || player.meleeT > 0 || throwT > 0) {
         return;
     }
+    // A swing cancels a reload or a half-fitted suppressor: you can always hit what is in your face.
+    player.reloading = false;
+    player.reloadT = 0;
+    player.suppressorT = 0;
+    player.burstLeft = 0;
     unequipUtility();
     const loadout::MeleeDef& md = loadout::melee(player.melee);
     player.meleeT = md.time;
@@ -402,6 +409,25 @@ void Game::strikeMelee() {
         hit = true;
     }
     playerNoise(md.noiseDb + (hit ? 8 : 0), sound::Category::Impact, "MELEE");
+}
+
+void Game::jump() {
+    if (player.health <= 0 || player.jumpH > 0 || player.crouched) {
+        return;
+    }
+    player.jumpV = 3.0;
+    player.jumpH = 0.001;
+    playerNoise(34, sound::Category::Footstep, "JUMP");
+}
+
+void Game::toggleLaser() {
+    if (wdef().laser == 0) {
+        shootMsg("NO LASER FITTED");
+        return;
+    }
+    player.laserOn = !player.laserOn;
+    shootMsg(player.laserOn ? "LASER ON" : "LASER OFF");
+    clickSound();
 }
 
 void Game::startReload() {
@@ -619,7 +645,7 @@ void Game::updateGame(double dt) {
         moveY /= len;
     }
 
-    double targetSpeed = player.crouched ? 135 : player.sprinting ? 390 : player.speed;
+    double targetSpeed = player.crouched ? 105 : player.sprinting ? 390 : player.speed;
     // Aiming slows movement a touch.
     targetSpeed *= (1.0 - ads01 * 0.35) * wdef().moveSpeed;
 
@@ -633,19 +659,38 @@ void Game::updateGame(double dt) {
     const double oldY = player.y;
     double nextX = player.x + velX * dt;
     double nextY = player.y + velY * dt;
-    if (isFree(nextX, nextY, 22)) {
+    // In the air you clear anything waist-high or lower: low walls, crates, sandbags.
+    const float over = player.jumpH > 0.12 ? 0.45f : 0.0f;
+    if (isFree(nextX, nextY, 22, over)) {
         player.x = nextX;
         player.y = nextY;
     } else {
-        if (isFree(nextX, player.y, 22)) {
+        if (isFree(nextX, player.y, 22, over)) {
             player.x = nextX;
         } else {
             velX = 0;
         }
-        if (isFree(player.x, nextY, 22)) {
+        if (isFree(player.x, nextY, 22, over)) {
             player.y = nextY;
         } else {
             velY = 0;
+        }
+    }
+    // The jump itself.
+    if (player.jumpH > 0 || player.jumpV > 0) {
+        player.jumpV -= 7.0 * dt;
+        player.jumpH += player.jumpV * dt;
+        if (player.jumpH <= 0) {
+            const double impact = -player.jumpV;
+            player.jumpH = 0;
+            player.jumpV = 0;
+            playerNoise(30 + std::min(22.0, impact * 10), sound::Category::Footstep, "LANDING");
+            recoil = std::min(14.0, recoil + 3);
+            if (!isFree(player.x, player.y, 22)) {
+                // Came down on top of a prop: step back out of it.
+                player.x = oldX;
+                player.y = oldY;
+            }
         }
     }
 
@@ -1150,7 +1195,8 @@ void Game::updateProjectiles(double dt) {
 
         // Bullet climbs toward the crosshair line as it flies (matches the
         // vVel set at spawn). Spread only decides the final height.
-        bullet.height01 += bullet.vVel * dt;
+        const double flown = bullet.age * bullet.speed;   // age was advanced by update() above
+        bullet.height01 += (bullet.vVel + (flown < bullet.convDist ? bullet.vConv : 0.0)) * dt;
         bullet.height01 = std::max(0.05, std::min(1.2, bullet.height01));
 
         BulletPath path;
@@ -1327,7 +1373,43 @@ void Game::updateProjectiles(double dt) {
                   enemies.end());
 }
 
+bool Game::paneHasPiece(int pane, double u, double v, double age) {
+    // Nine pieces (3 across, 3 down); each falls out at its own moment in the first half second.
+    const int col = std::max(0, std::min(2, static_cast<int>(u * 3)));
+    const int row = std::max(0, std::min(2, static_cast<int>(v * 3)));
+    const uint32_t h = materialNoise(pane * 31 + col, row * 17 + 5);
+    const double when = 0.04 + 0.5 * ((h >> 12) & 1023) / 1023.0;
+    return age < when;
+}
+
 void Game::updateEffects(double dt) {
+    // Glass that is breaking: more shards come away, and a tinkle, as each stage lets go.
+    for (auto it = paneAge.begin(); it != paneAge.end();) {
+        const double before = it->second;
+        it->second += dt;
+        for (double stageT : {0.14, 0.3, 0.46}) {
+            if (before < stageT && it->second >= stageT) {
+                const int wall = it->first / 64, pane = it->first % 64;
+                const IRect& r = walls[static_cast<size_t>(wall)];
+                const double along = windows::paneCentre(pane);
+                const double px = r.width > r.height ? along : r.x + r.width / 2.0;
+                const double py = r.width > r.height ? r.y + r.height / 2.0 : along;
+                for (int k = 0; k < 7; k++) {
+                    const double a = rand.nextDouble() * kPi * 2;
+                    const double sp = 30 + rand.nextDouble() * 110;
+                    Particle p(px, py, std::cos(a) * sp, std::sin(a) * sp, 0.4 + rand.nextDouble() * 0.4,
+                               RGBA(190 + rand.nextInt(50), 222 + rand.nextInt(30), 240, 210), 2 + rand.nextInt(3));
+                    p.vz = -0.4 - rand.nextDouble() * 0.6;
+                    p.height01 = windows::kHigh - rand.nextDouble() * (windows::kHigh - windows::kLow);
+                    particles.push_back(p);
+                }
+                if (std::hypot(px - player.x, py - player.y) < 1500) {
+                    audio.playTone(3600 + rand.nextDouble() * 1200, 40, 0.07);
+                }
+            }
+        }
+        it = it->second > 0.7 ? paneAge.erase(it) : std::next(it);
+    }
     for (Tracer& tracer : tracers) {
         tracer.age += dt;
     }
@@ -1463,6 +1545,7 @@ void Game::breakPane(int key, double x, double y) {
     if (!brokenPanes.insert(key).second) {
         return;
     }
+    paneAge[key] = 0.0;
     for (int i = 0; i < 16; i++) {
         const double a = rand.nextDouble() * kPi * 2;
         const double sp = 40 + rand.nextDouble() * 160;

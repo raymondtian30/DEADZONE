@@ -72,6 +72,7 @@ void Game::resetRound() {
     grenades.clear();
     velX = velY = 0;
     player.health = 100;
+    player.jumpH = player.jumpV = 0;
     applyLoadout();
     player.reloading = false;
     meterDb = meterPeak = bal::NOISE_IDLE;
@@ -300,7 +301,7 @@ void Game::cycleUtility() {
 
 // The utility as it leaves the hand: position, velocity and arc follow the view.
 Grenade Game::makeThrown(int type) const {
-    double power = 520 + std::max(0.0, -player.pitch) * 600;
+    double power = 790 + std::max(0.0, -player.pitch) * 800;   // a long throw
     double sx = player.x + std::cos(player.angle) * 30;
     double sy = player.y + std::sin(player.angle) * 30;
     if (!isFree(sx, sy, 6)) {
@@ -310,7 +311,7 @@ Grenade Game::makeThrown(int type) const {
     Grenade gr(sx, sy, std::cos(player.angle) * power + velX * 0.5, std::sin(player.angle) * power + velY * 0.5,
                loadout::utilDef(type).fuse);
     gr.kind = type;
-    gr.vh = 0.9 + std::max(0.0, -player.pitch) * 1.5;
+    gr.vh = 1.15 + std::max(0.0, -player.pitch) * 1.6;
     return gr;
 }
 

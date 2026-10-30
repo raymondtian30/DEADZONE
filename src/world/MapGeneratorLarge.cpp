@@ -348,19 +348,29 @@ void MapGenerator::buildBorder() {
     // ---- section 1: the checkpoint ----
     const IRect post{kBorder + 100, kBorder + 100, 2500, mapH_ - 2 * kBorder - 200};
     L.zones.push_back({post, ZoneType::Street});
-    for (int k = 0; k < 4; k++) {   // chicanes of concrete barriers across the road
-        const int x = 600 + k * 520;
+    for (int k = 0; k < 5; k++) {   // chicanes of concrete barriers across the road
+        const int x = 520 + k * 420;
         const bool low = k % 2 == 0;
-        wall({x, kBorder + 100, 46, low ? 1100 : 1000}, WallMat::Barrier, 0, 0.3f);
-        wall({x + 260, mapH_ - kBorder - 100 - (low ? 1000 : 1100), 46, low ? 1000 : 1100}, WallMat::Barrier, 0, 0.3f);
+        wall({x, kBorder + 100, 46, low ? 1150 : 1000}, WallMat::Barrier, 0, 0.3f);
+        wall({x + 210, mapH_ - kBorder - 100 - (low ? 1000 : 1150), 46, low ? 1000 : 1150}, WallMat::Barrier, 0, 0.3f);
+    }
+    // Sandbag nests and tall concrete blocks to fight from, spread through the whole checkpoint.
+    for (int k = 0; k < 8; k++) {
+        const int x = 450 + k * 270 + range(-40, 40);
+        const int y = midY + (k % 2 ? 1 : -1) * range(160, 520);
+        placeCover(kSandbags, x, y, 40);
+        placeCover(rand_.nextBoolean() ? kCrates : kBarrier, x + range(-120, 120), y + (k % 2 ? 160 : -160), 40);
+    }
+    for (int k = 0; k < 6; k++) {
+        placeCover(kContainer, 500 + k * 400 + range(-60, 60), (k % 2 ? midY + 620 : midY - 760) + range(-60, 60), 50);
     }
     for (int s = 0; s < 3; s++) {   // guard booths
         const IRect booth{1100 + s * 600, midY - 120 + (s % 2 ? 380 : -540), 300, 260};
         building(booth, WallMat::Brick, WallMat::Plaster, ZoneType::Interior, 0, kLeft | kRight | kTop | kBottom, 1, false);
     }
-    scatter(post, 10, kCar | kSandbags | kBarrier, 80);
+    scatter(post, 22, kCar | kSandbags | kBarrier | kCrates, 60);
     scatter(post, 6, kLamp, 60);
-    scatter(post, 5, kBarrel | kBoxes | kCrates, 70);
+    scatter(post, 12, kBarrel | kBoxes | kCrates | kDumpster, 50);
 
     // ---- section 2: the village ----
     const int vx0 = 2950, vx1 = 6100;

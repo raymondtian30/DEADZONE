@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -187,7 +188,9 @@ public:
     void pressTrigger();       // left mouse button went down
     void pressSpaceTrigger();  // SPACE went down
     void startReload();
-    void toggleHolster();      // 0: put the gun away / take it out
+    void toggleHolster();
+    void jump();               // J
+    void toggleLaser();        // L: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
     void toggleBigMap();
     void regenerateMap();
@@ -324,7 +327,7 @@ private:
     void renderGroundAndCeiling(int horizon, double ex, double ey);
 
     // ---- GameWorld.cpp ----
-    bool isFree(double x, double y, double margin) const;
+    bool isFree(double x, double y, double margin, float ignoreBelow = 0.0f) const;
     Vec2 freeSpot(double margin);
     void spawnEnemies(int count, const IRect* area = nullptr, int stage = -1, bool append = false);
     int cellX(double v) const;
@@ -332,7 +335,7 @@ private:
     void buildWallGrid();
     void rebuildDoorCache();
     int wallAt(double px, double py, double minHeight = 0.0) const;
-    bool wallsIntersect(const IRect& r) const;
+    bool wallsIntersect(const IRect& r, float ignoreBelow = 0.0f) const;
     // Walls lower than minHeight are ignored (or reported in low, if given).
     RayHit raycast(double x, double y, double angle, double maxDist = 3000, double minHeight = 0.0,
                    LowHits* low = nullptr) const;
@@ -354,6 +357,8 @@ private:
     int paneKey(int wallIdx, double hx, double hy) const;   // -1 when not on a pane
     bool paneBroken(int key) const { return !brokenPanes.empty() && brokenPanes.count(key) > 0; }
     void breakPane(int key, double x, double y);
+    // 0..1 how much of a breaking pane is still in its frame at `age` seconds: pieces drop out one after another.
+    static bool paneHasPiece(int pane, double u, double v, double age);
     // First wall beyond the one `through` hit, for looking out of a broken window.
     RayHit raycastBeyond(const RayHit& through, double angle, double maxDist, LowHits* low) const;
     // Sweeps the round from its last position to its current one, punching through
@@ -546,6 +551,7 @@ private:
     int mapW = cfg::MAP_W, mapH = cfg::MAP_H;   // size of this map
     std::vector<IRect> walls;
     std::unordered_set<int> brokenPanes;   // wall index * 64 + pane (see world/Windows.h)
+    std::unordered_map<int, double> paneAge;   // seconds since a pane broke, while its pieces are still falling out
     std::vector<WallMat> wallMat;
     // ---- lights (GameLights.cpp) ----
     struct LightFixture {

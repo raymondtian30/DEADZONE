@@ -378,8 +378,38 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     const int openY0 = sy + static_cast<int>(windows::kTop * wallHeight);
     const int openY1 = sy + static_cast<int>(windows::kBottom * wallHeight);
 
+    // Looking through a broken pane: the scene beyond is drawn first, then whatever pieces of glass are still
+    // in the frame are drawn over it.
+    if (open) {
+        LowHits lowFar;
+        const RayHit far = raycastBeyond(hit, rayAngle, VIEW_DIST, &lowFar);
+        const int by0 = std::max(clipY0, openY0);
+        const int by1 = std::min(clipY1, openY1);
+        if (level == 0) {
+            // Sprites seen through the gap are clipped by the far wall, not this one.
+            zbuffer[i] = std::max(1.0, far.dist * std::cos(rayAngle - player.angle));
+        }
+        if (by1 > by0) {
+            if (far.idx >= 0) {
+                drawWallSlice(i, horizon, ex, ey, rayAngle, far, by0, by1, level + 1, lowFar);
+            } else {
+                drawLowCover(i, horizon, ex, ey, rayAngle, lowFar, far.dist, by0, by1);
+            }
+        }
+    }
+    const auto pieceLeft = [&](int y) {
+        auto it = paneAge.find(pane);
+        if (it == paneAge.end()) {
+            return false;
+        }
+        const double centre = windows::paneCentre(pane % 64);
+        const double u = (texturePosition - (centre - 26.5)) / 53.0;
+        const double v = ((y - sy) / static_cast<double>(wallHeight) - windows::kTop) / (windows::kBottom - windows::kTop);
+        return paneHasPiece(pane, u, v, it->second);
+    };
+
     for (int y = y0; y < y1; y++) {
-        if (open && y >= openY0 && y < openY1) {
+        if (open && y >= openY0 && y < openY1 && !pieceLeft(y)) {
             continue;
         }
         uint32_t c;
@@ -399,24 +429,6 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         }
     }
     drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist, clipY0, clipY1);
-
-    if (open) {
-        LowHits lowFar;
-        const RayHit far = raycastBeyond(hit, rayAngle, VIEW_DIST, &lowFar);
-        const int by0 = std::max(clipY0, openY0);
-        const int by1 = std::min(clipY1, openY1);
-        if (level == 0) {
-            // Sprites seen through the gap are clipped by the far wall, not this one.
-            zbuffer[i] = std::max(1.0, far.dist * std::cos(rayAngle - player.angle));
-        }
-        if (by1 > by0) {
-            if (far.idx >= 0) {
-                drawWallSlice(i, horizon, ex, ey, rayAngle, far, by0, by1, level + 1, lowFar);
-            } else {
-                drawLowCover(i, horizon, ex, ey, rayAngle, lowFar, far.dist, by0, by1);
-            }
-        }
-    }
 }
 
 // Waist-high and chest-high cover in front of the column's full-height
@@ -582,8 +594,8 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     }
     double wallH = std::min(HEIGHT * 2.0, projScale() / std::max(1.0, depth));
     SoldierPose pose;
-    pose.height = wallH * (0.52 - player.crouchAmount * 0.14);
-    pose.feetY = cameraHorizon() + wallH / 2.0;
+    pose.height = wallH * (0.52 - player.crouchAmount * 0.2);
+    pose.feetY = cameraHorizon() + wallH / 2.0 - player.jumpH * wallH * 0.5;
     pose.x = screenX + player.lean * pose.height * 0.12;
     // The camera may have been swung round: show the soldier from the angle it is now seen at.
     {
@@ -604,6 +616,20 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     SoldierLook look = lookFromProfile(profile_);
     look.nvgDown = nvgOn;
     drawSoldier(g, pose, look);
+    if (player.meleeT > 0) {
+        // The swing in third person: a bright arc cutting across in front of the soldier.
+        const double t = meleeProgress();
+        const double a0 = -2.2 + 3.6 * std::min(1.0, t / 0.7);
+        const double fade = t < 0.3 ? t / 0.3 : std::max(0.0, 1.0 - (t - 0.3) / 0.7);
+        const double cx = pose.x, cy = pose.feetY - pose.height * 0.55, rad = pose.height * 0.62;
+        g.setStroke(std::max(2.0, pose.height * 0.035), Cap::Round);
+        for (int k = 0; k < 8; k++) {
+            const double aa = a0 - k * 0.12, bb = a0 - (k + 1) * 0.12;
+            g.setColor(RGBA(235, 240, 250, static_cast<int>(210 * fade * (1.0 - k / 8.0))));
+            g.drawLine(cx + std::cos(aa) * rad, cy + std::sin(aa) * rad * 0.6, cx + std::cos(bb) * rad, cy + std::sin(bb) * rad * 0.6);
+        }
+        g.setStroke(1);
+    }
     restoreNearer(g, pose.x - pose.height * 0.6, pose.feetY - pose.height * 1.05, pose.x + pose.height * 0.6,
                   pose.feetY + pose.height * 0.06, depth);
 }

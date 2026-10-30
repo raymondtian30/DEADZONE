@@ -43,6 +43,9 @@ struct Player {
     bool suppressorFitting = false;
     bool reloading = false;
     double reloadT = 0;
+    double jumpH = 0;             // how high off the floor (0 = standing)
+    double jumpV = 0;
+    bool laserOn = true;          // a fitted laser sight is switched on
     bool holstered = false;       // hands empty: no gun in hand
     int melee = loadout::KNIFE;   // the blade or bar on your belt
     double meleeT = 0;            // seconds left in the swing
@@ -172,7 +175,9 @@ struct Bullet {
     double angle;
     double verticalSpread = 0;
     double height01 = 0.52;
-    double vVel = 0.0;
+    double vVel = 0.0;      // height gained per second from where the crosshair points (looking up / down)
+    double vConv = 0.0;     // extra climb per second until the round reaches the crosshair line...
+    double convDist = 0.0;  // ...this many units from the muzzle; after that it flies level with that line
     double age = 0;
     double speed = cfg::PLAYER_BULLET_SPEED;
     double life = cfg::PLAYER_BULLET_LIFE;

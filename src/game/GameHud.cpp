@@ -293,7 +293,7 @@ void Game::drawHUD(Canvas& g) {
     // Controls hint (single dim line).
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 110));
-    g.drawString("1/2 Weapon  0 Holster  3 Camera  V Fire  T Suppressor  G Throw  H Utility  X Open/Pick  F Kick  Z Melee  R Reload  "
+    g.drawString("1/2 Weapon  0 Holster  J Jump  L Laser  3 Camera  V Fire  T Suppressor  G Throw  H Utility  X Open/Pick  F Kick  Z Melee  R Reload  "
                  "Q/E Lean  M Map  Esc Menu", 14, HEIGHT - 14);
 
     // Kill feed under the minimap.
