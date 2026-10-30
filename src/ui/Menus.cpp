@@ -256,9 +256,15 @@ int MainMenu::cardAt(double mx, double my) const {
     return -1;
 }
 
+namespace {
+// DEPLOY, SETTINGS, QUIT side by side.
+double mainButtonX(int which) {
+    return WIDTH / 2.0 - kButtonW * 1.5 - 10 + which * (kButtonW + 10);
+}
+} // namespace
+
 bool MainMenu::overButton(double mx, double my, int which) const {
-    double x = which == 0 ? WIDTH / 2.0 - kButtonW - 10 : WIDTH / 2.0 + 10;
-    return inside(mx, my, x, kButtonY, kButtonW, kButtonH);
+    return inside(mx, my, mainButtonX(which), kButtonY, kButtonW, kButtonH);
 }
 
 void MainMenu::randomizeLoadout() {
@@ -460,7 +466,12 @@ MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) 
 MenuAction MainMenu::update(Profile& profile) {
     Vector2 m = GetMousePosition();
     noticeT_ = std::max(0.0, noticeT_ - GetFrameTime());
-    hoverButton_ = overButton(m.x, m.y, 0) ? 0 : overButton(m.x, m.y, 1) ? 1 : -1;
+    hoverButton_ = -1;
+    for (int b = 0; b < 3; b++) {
+        if (overButton(m.x, m.y, b)) {
+            hoverButton_ = b;
+        }
+    }
 
     // Tabs.
     hoverTab_ = -1;
@@ -497,6 +508,9 @@ MenuAction MainMenu::update(Profile& profile) {
             return MenuAction::Play;
         }
         if (hoverButton_ == 1) {
+            return MenuAction::Settings;
+        }
+        if (hoverButton_ == 2) {
             return MenuAction::Quit;
         }
     }
@@ -947,8 +961,9 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
         default: drawCharacterTab(g, time, profile, game); break;
     }
 
-    button(g, WIDTH / 2.0 - kButtonW - 10, kButtonY, "DEPLOY", true, hoverButton_ == 0);
-    button(g, WIDTH / 2.0 + 10, kButtonY, "QUIT", false, hoverButton_ == 1);
+    button(g, mainButtonX(0), kButtonY, "DEPLOY", true, hoverButton_ == 0);
+    button(g, mainButtonX(1), kButtonY, "SETTINGS", false, hoverButton_ == 1);
+    button(g, mainButtonX(2), kButtonY, "QUIT", false, hoverButton_ == 2);
 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 110));
@@ -961,7 +976,8 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
 
 namespace {
 
-const char* const kPauseItems[5] = {"RESUME", "RESTART MAP", "LOADOUT", "MAIN MENU", "QUIT"};
+constexpr int kPauseCount = 6;
+const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "LOADOUT", "SETTINGS", "MAIN MENU", "QUIT"};
 constexpr int kPauseItemY = 270;
 constexpr int kPauseStep = 56;
 
@@ -969,7 +985,7 @@ constexpr int kPauseStep = 56;
 
 int PauseMenu::itemAt(double mx, double my) const {
     double x = WIDTH / 2.0 - kButtonW / 2.0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < kPauseCount; i++) {
         double y = kPauseItemY + i * kPauseStep;
         if (inside(mx, my, x, y, kButtonW, kButtonH)) {
             return i;
@@ -979,8 +995,8 @@ int PauseMenu::itemAt(double mx, double my) const {
 }
 
 MenuAction PauseMenu::update() {
-    static const MenuAction kActions[5] = {MenuAction::Resume, MenuAction::Restart, MenuAction::Loadout,
-                                           MenuAction::MainMenu, MenuAction::Quit};
+    static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::Loadout,
+                                                     MenuAction::Settings, MenuAction::MainMenu, MenuAction::Quit};
     Vector2 m = GetMousePosition();
     int at = itemAt(m.x, m.y);
     if (at >= 0) {
@@ -991,10 +1007,10 @@ MenuAction PauseMenu::update() {
         return MenuAction::Resume;
     }
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
-        hover_ = (hover_ + 4) % 5;
+        hover_ = (hover_ + kPauseCount - 1) % kPauseCount;
     }
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
-        hover_ = (hover_ + 1) % 5;
+        hover_ = (hover_ + 1) % kPauseCount;
     }
     if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0)) {
         int chosen = hover_;
@@ -1007,7 +1023,7 @@ MenuAction PauseMenu::update() {
 void PauseMenu::draw(Canvas& g, const std::string& mapName) const {
     g.setColor(RGBA(0, 0, 0, 150));
     g.fillRect(0, 0, WIDTH, HEIGHT);
-    const double h = 5 * kPauseStep + 150;
+    const double h = kPauseCount * kPauseStep + 150;
     panel(g, WIDTH / 2.0 - 150, kPauseItemY - 110, 300, h, 18, 200);
     g.setFont(32, true);
     g.setColor(pal::White);
@@ -1015,8 +1031,302 @@ void PauseMenu::draw(Canvas& g, const std::string& mapName) const {
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 140));
     centered(g, "MAP: " + mapName, WIDTH / 2.0, kPauseItemY - 28);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < kPauseCount; i++) {
         button(g, WIDTH / 2.0 - kButtonW / 2.0, kPauseItemY + i * kPauseStep, kPauseItems[i], i == hover_,
                i == hover_);
     }
+}
+
+// ============================================================
+// SETTINGS MENU
+// ============================================================
+
+namespace {
+
+using settings::Settings;
+
+enum class RowKind { Slider, Choice };
+
+struct SettingsRow {
+    const char* label;
+    RowKind kind;
+    int options;          // choices (sliders: 0)
+    int section;
+};
+
+const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
+
+enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_COUNT };
+
+const SettingsRow kRows[R_COUNT] = {
+    {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
+    {"AIM SENSITIVITY", RowKind::Slider, 0, 0},
+    {"INVERT Y AXIS", RowKind::Choice, 2, 0},
+    {"MASTER VOLUME", RowKind::Slider, 0, 1},
+    {"RAIN AND THUNDER", RowKind::Slider, 0, 1},
+    {"FLASHBANG COLOR", RowKind::Choice, settings::FLASH_COLOR_COUNT, 2},
+    {"FLASHBANG STRENGTH", RowKind::Slider, 0, 2},
+    {"LIGHTNING FLASHES", RowKind::Choice, settings::LIGHTNING_COUNT, 2},
+};
+
+constexpr double kPanelW = 760;
+constexpr double kPanelX = (WIDTH - kPanelW) / 2.0;
+constexpr double kPanelY = 56;
+constexpr double kSetRowH = 36;
+constexpr double kControlX = kPanelX + 300;
+constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
+constexpr double kTrackW = kControlW - 84;        // room for the value text
+constexpr double kSettingsButtonY = 650;
+
+double rowY(int i) {
+    return 168 + i * 46 + kRows[i].section * 34;
+}
+
+double sliderMin(int row) {
+    return row == R_SENS || row == R_AIM ? Settings::kSensMin : row == R_FLASH_STRENGTH ? Settings::kFlashMin : 0.0;
+}
+double sliderMax(int row) {
+    return row == R_SENS || row == R_AIM ? Settings::kSensMax : 1.0;
+}
+template <class S>
+auto& sliderRef(S& s, int row) {
+    switch (row) {
+        case R_SENS: return s.mouseSens;
+        case R_AIM: return s.aimSens;
+        case R_MASTER: return s.masterVolume;
+        case R_WEATHER: return s.weatherVolume;
+        default: return s.flashStrength;
+    }
+}
+double sliderNorm(const Settings& s, int row) {
+    return (sliderRef(s, row) - sliderMin(row)) / (sliderMax(row) - sliderMin(row));
+}
+// Every slider snaps to steps of 0.05 (5 % for the volumes).
+void setSliderNorm(Settings& s, int row, double t) {
+    t = std::max(0.0, std::min(1.0, t));
+    double v = sliderMin(row) + t * (sliderMax(row) - sliderMin(row));
+    sliderRef(s, row) = std::round(v / 0.05) * 0.05;
+    s.clamp();
+}
+std::string sliderText(const Settings& s, int row) {
+    char buf[16];
+    double v = sliderRef(s, row);
+    if (row == R_SENS || row == R_AIM) {
+        std::snprintf(buf, sizeof buf, "%.2fx", v);
+    } else {
+        std::snprintf(buf, sizeof buf, "%d%%", static_cast<int>(std::lround(v * 100)));
+    }
+    return buf;
+}
+
+int choiceValue(const Settings& s, int row) {
+    switch (row) {
+        case R_INVERT: return s.invertY ? 1 : 0;
+        case R_FLASH_COLOR: return s.flashColor;
+        default: return s.lightning;
+    }
+}
+void setChoice(Settings& s, int row, int v) {
+    switch (row) {
+        case R_INVERT: s.invertY = v != 0; break;
+        case R_FLASH_COLOR: s.flashColor = v; break;
+        default: s.lightning = v; break;
+    }
+    s.clamp();
+}
+const char* choiceName(int row, int i) {
+    if (row == R_INVERT) return i ? "ON" : "OFF";
+    if (row == R_FLASH_COLOR) return settings::flashColorName(i);
+    return settings::lightningName(i);
+}
+
+double pillX(int i, int n) {
+    const double gap = 8;
+    const double w = (kControlW - gap * (n - 1)) / n;
+    return kControlX + i * (w + gap);
+}
+double pillW(int n) {
+    return (kControlW - 8.0 * (n - 1)) / n;
+}
+
+double backX() { return WIDTH / 2.0 - kButtonW - 10; }
+double resetX() { return WIDTH / 2.0 + 10; }
+
+} // namespace
+
+int SettingsMenu::rowAt(double mx, double my) const {
+    for (int i = 0; i < R_COUNT; i++) {
+        if (inside(mx, my, kPanelX + 16, rowY(i) - 5, kPanelW - 32, kSetRowH + 10)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+MenuAction SettingsMenu::update(Settings& s) {
+    const Vector2 m = GetMousePosition();
+    const Settings before = s;
+    const bool moved = m.x != lastMx_ || m.y != lastMy_;
+    lastMx_ = m.x;
+    lastMy_ = m.y;
+
+    hoverButton_ = inside(m.x, m.y, backX(), kSettingsButtonY, kButtonW, kButtonH) ? 0
+                 : inside(m.x, m.y, resetX(), kSettingsButtonY, kButtonW, kButtonH) ? 1 : -1;
+    const int at = rowAt(m.x, m.y);
+    if (moved && at >= 0 && drag_ < 0) {
+        focus_ = at;
+    }
+
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER)) {
+        drag_ = -1;
+        return MenuAction::Back;
+    }
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
+        focus_ = (focus_ + R_COUNT - 1) % R_COUNT;
+    }
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
+        focus_ = (focus_ + 1) % R_COUNT;
+    }
+    const int dir = (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D) ? 1 : 0) -
+                    (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A) ? 1 : 0);
+    if (dir != 0) {
+        if (kRows[focus_].kind == RowKind::Slider) {
+            setSliderNorm(s, focus_, sliderNorm(s, focus_) + dir * 0.05);
+        } else {
+            const int n = kRows[focus_].options;
+            setChoice(s, focus_, (choiceValue(s, focus_) + dir + n) % n);
+        }
+    }
+
+    bool released = false;
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (hoverButton_ == 0) {
+            return MenuAction::Back;
+        }
+        if (hoverButton_ == 1) {
+            s = Settings{};
+        } else if (at >= 0) {
+            focus_ = at;
+            if (kRows[at].kind == RowKind::Slider) {
+                if (m.x >= kControlX - 12 && m.x <= kControlX + kTrackW + 12) {
+                    drag_ = at;
+                }
+            } else {
+                const int n = kRows[at].options;
+                for (int i = 0; i < n; i++) {
+                    if (inside(m.x, m.y, pillX(i, n), rowY(at), pillW(n), kSetRowH)) {
+                        setChoice(s, at, i);
+                    }
+                }
+            }
+        }
+    }
+    if (drag_ >= 0) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            setSliderNorm(s, drag_, (m.x - kControlX) / kTrackW);
+        } else {
+            drag_ = -1;
+            released = true;
+        }
+    }
+
+    const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens ||
+                         before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
+                         before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
+                         before.flashStrength != s.flashStrength || before.lightning != s.lightning;
+    return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
+}
+
+void SettingsMenu::draw(Canvas& g, const Settings& s) const {
+    g.setColor(RGBA(0, 0, 0, 170));
+    g.fillRect(0, 0, WIDTH, HEIGHT);
+    panel(g, kPanelX, kPanelY, kPanelW, 664, 18, 215);
+
+    g.setFont(32, true);
+    g.setColor(pal::White);
+    centered(g, "SETTINGS", WIDTH / 2.0, kPanelY + 50);
+
+    for (int sec = 0; sec < 3; sec++) {
+        int first = 0;
+        while (kRows[first].section != sec) {
+            first++;
+        }
+        g.setFont(12, true);
+        g.setColor(kGold);
+        g.drawString(kSectionNames[sec], kPanelX + 36, rowY(first) - 14);
+        g.setColor(RGBA(255, 255, 255, 30));
+        g.fillRect(kPanelX + 36 + g.stringWidth(kSectionNames[sec]) + 12, rowY(first) - 18, kPanelW - 72 -
+                   g.stringWidth(kSectionNames[sec]) - 12, 1);
+    }
+
+    for (int i = 0; i < R_COUNT; i++) {
+        const double y = rowY(i);
+        const bool hot = i == focus_;
+        if (hot) {
+            g.setColor(RGBA(255, 255, 255, 16));
+            g.fillRoundRect(kPanelX + 16, y - 5, kPanelW - 32, kSetRowH + 10, 12, 12);
+        }
+        g.setFont(15, true);
+        g.setColor(hot ? pal::White : RGBA(255, 255, 255, 200));
+        g.drawString(kRows[i].label, kPanelX + 36, y + 24);
+
+        if (kRows[i].kind == RowKind::Slider) {
+            const double t = sliderNorm(s, i);
+            const double ty = y + kSetRowH / 2.0;
+            g.setColor(RGBA(255, 255, 255, 40));
+            g.fillRoundRect(kControlX, ty - 3, kTrackW, 6, 3, 3);
+            g.setColor(kGold);
+            g.fillRoundRect(kControlX, ty - 3, kTrackW * t, 6, 3, 3);
+            g.setColor(pal::White);
+            g.fillOval(kControlX + kTrackW * t - 9, ty - 9, 18, 18);
+            g.setFont(15, true);
+            g.setColor(hot ? kGold : pal::White);
+            rightAligned(g, sliderText(s, i), kControlX + kControlW, y + 24);
+        } else {
+            const int n = kRows[i].options;
+            const int cur = choiceValue(s, i);
+            for (int k = 0; k < n; k++) {
+                const double x = pillX(k, n);
+                const double w = pillW(n);
+                const bool sel = k == cur;
+                g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, 28));
+                g.fillRoundRect(x, y, w, kSetRowH, 18, 18);
+                g.setFont(12, true);
+                g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
+                std::string name = choiceName(i, k);
+                double tx = x + w / 2.0;
+                if (i == R_FLASH_COLOR) {
+                    // A swatch of the colour in front of its name.
+                    const RGBA c = settings::flashColorRgb(k);
+                    const double total = 14 + 6 + g.stringWidth(name);
+                    const double sx = x + (w - total) / 2.0;
+                    g.setColor(c);
+                    g.fillOval(sx, y + kSetRowH / 2.0 - 7, 14, 14);
+                    g.setColor(sel ? RGBA(20, 18, 12, 180) : RGBA(255, 255, 255, 120));
+                    g.drawOval(sx, y + kSetRowH / 2.0 - 7, 14, 14);
+                    g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
+                    g.drawString(name, sx + 20, y + 23);
+                } else {
+                    centered(g, name, tx, y + 23);
+                }
+            }
+        }
+    }
+
+    // What the flash will look like at the chosen colour and strength.
+    {
+        const double y = rowY(R_LIGHTNING) + 54;
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 120));
+        g.drawString("Lower the strength or pick a darker color if flashbangs hurt your eyes.", kPanelX + 36, y);
+        g.drawString("Lightning SOFT dims the flashes, OFF removes them (enemies still see by them).", kPanelX + 36,
+                     y + 18);
+    }
+
+    button(g, backX(), kSettingsButtonY, "BACK", true, hoverButton_ == 0);
+    button(g, resetX(), kSettingsButtonY, "RESET DEFAULTS", false, hoverButton_ == 1);
+
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 110));
+    centered(g, "UP / DOWN  pick      LEFT / RIGHT  change      ESC  back", WIDTH / 2.0, HEIGHT - 12);
 }

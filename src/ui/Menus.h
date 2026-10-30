@@ -5,13 +5,17 @@
 
 #include "core/Environment.h"
 #include "core/Profile.h"
+#include "core/Settings.h"
 #include "core/Weapons.h"
 #include "world/MapLayout.h"
 
 class Canvas;
 class Game;
 
-enum class MenuAction { None, Play, Quit, Resume, Restart, MainMenu, Loadout, SelectionChanged, ProfileChanged };
+enum class MenuAction {
+    None, Play, Quit, Resume, Restart, MainMenu, Loadout, SelectionChanged, ProfileChanged,
+    Settings, SettingsChanged, Back
+};
 
 // Start screen with two tabs: pick a map (or random), and build a loadout
 // (primary, secondary, two utilities). Drawn over a live view of the
@@ -75,4 +79,21 @@ public:
 private:
     int itemAt(double mx, double my) const;
     int hover_ = 0;
+};
+
+// Settings screen, opened from the start menu and from the pause menu.
+// Mouse (click / drag sliders) or keyboard (Up / Down pick a row, Left /
+// Right change it, Esc / Enter go back). update() edits `s` in place and
+// reports SettingsChanged while it moves, Back when the player leaves.
+class SettingsMenu {
+public:
+    MenuAction update(settings::Settings& s);
+    void draw(Canvas& g, const settings::Settings& s) const;
+
+private:
+    int rowAt(double mx, double my) const;
+    int hoverButton_ = -1;   // 0 back, 1 reset
+    int focus_ = 0;
+    int drag_ = -1;          // slider being dragged
+    double lastMx_ = 0, lastMy_ = 0;
 };

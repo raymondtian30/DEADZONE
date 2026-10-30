@@ -1,0 +1,156 @@
+// Offline model viewer: renders each weapon with the game's 3D code into
+// PNG files (software rasteriser, no window needed).
+//
+//   make gunview && build/gunview out_dir [weapon_id ...]
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "core/Weapons.h"
+#include "gfx/GunModels.h"
+#include "gfx/Model3D.h"
+#include "raylib.h"
+
+namespace {
+
+struct Img {
+    int w, h;
+    std::vector<unsigned char> px;   // RGBA
+    Img(int w_, int h_) : w(w_), h(h_), px(static_cast<size_t>(w_) * h_ * 4) {}
+    void set(int x, int y, RGBA c) {
+        if (x < 0 || y < 0 || x >= w || y >= h) {
+            return;
+        }
+        unsigned char* p = &px[(static_cast<size_t>(y) * w + x) * 4];
+        double a = c.a / 255.0;
+        p[0] = static_cast<unsigned char>(p[0] * (1 - a) + c.r * a);
+        p[1] = static_cast<unsigned char>(p[1] * (1 - a) + c.g * a);
+        p[2] = static_cast<unsigned char>(p[2] * (1 - a) + c.b * a);
+        p[3] = 255;
+    }
+};
+
+void fillPoly(Img& img, const m3::Poly2& q) {
+    double minY = 1e9, maxY = -1e9;
+    for (int i = 0; i < q.n; i++) {
+        minY = std::min(minY, q.y[i]);
+        maxY = std::max(maxY, q.y[i]);
+    }
+    for (int y = std::max(0, static_cast<int>(std::floor(minY))); y <= std::min(img.h - 1, static_cast<int>(maxY)); y++) {
+        double sy = y + 0.5;
+        double xl = 1e9, xr = -1e9;
+        for (int i = 0; i < q.n; i++) {
+            int j = (i + 1) % q.n;
+            double y0 = q.y[i], y1 = q.y[j];
+            if ((y0 <= sy && y1 > sy) || (y1 <= sy && y0 > sy)) {
+                double t = (sy - y0) / (y1 - y0);
+                double x = q.x[i] + (q.x[j] - q.x[i]) * t;
+                xl = std::min(xl, x);
+                xr = std::max(xr, x);
+            }
+        }
+        for (int x = std::max(0, static_cast<int>(std::floor(xl))); x <= std::min(img.w - 1, static_cast<int>(xr)); x++) {
+            img.set(x, y, q.color);
+        }
+    }
+}
+
+void edge(Img& img, double x0, double y0, double x1, double y1, RGBA c) {
+    int n = static_cast<int>(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0))) + 1;
+    for (int i = 0; i <= n; i++) {
+        img.set(static_cast<int>(x0 + (x1 - x0) * i / n), static_cast<int>(y0 + (y1 - y0) * i / n), c);
+    }
+}
+
+void save(const Img& img, const std::string& path) {
+    Image im{};
+    im.data = const_cast<unsigned char*>(img.px.data());
+    im.width = img.w;
+    im.height = img.h;
+    im.mipmaps = 1;
+    im.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    ExportImage(im, path.c_str());
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    SetTraceLogLevel(LOG_WARNING);
+    std::string dir = argc > 1 ? argv[1] : ".";
+    std::vector<int> ids;
+    for (int i = 2; i < argc; i++) {
+        ids.push_back(std::atoi(argv[i]));
+    }
+    if (ids.empty()) {
+        for (int i = 0; i < loadout::WEAPON_COUNT; i++) {
+            ids.push_back(i);
+        }
+    }
+    m3::Camera cam;
+    cam.f = 782;
+    cam.cx = 600;
+    cam.cy = 400;
+    m3::Light light;
+
+    for (int id : ids) {
+        for (int view = 0; view < 3; view++) {
+            // view 0: hip, 1: aimed, 2: side-on turntable shot of the model alone
+            gunmodel::Params p;
+            p.weapon = id;
+            p.suppressor = view == 1 && id == loadout::M4;
+            gunmodel::Result gun = gunmodel::build(p);
+            Img img(1200, 800);
+            for (int y = 0; y < img.h; y++) {
+                for (int x = 0; x < img.w; x++) {
+                    int sh = 70 + y * 60 / img.h;
+                    img.set(x, y, RGBA(sh, sh + 8, sh + 18));
+                }
+            }
+            m3::Xform xf;
+            if (view == 0) {
+                gunmodel::Pose hp = gunmodel::hipPose(id);
+                xf.r = m3::Mat3::rotY(hp.yaw) * m3::Mat3::rotX(hp.pitch);
+                xf.t = hp.pos;
+            } else if (view == 1) {
+                gunmodel::Pose ap = gunmodel::adsPose(id, gun);
+                xf.r = m3::Mat3();
+                xf.t = ap.pos;
+            } else {
+                xf.r = m3::Mat3::rotY(1.35) * m3::Mat3::rotX(0.12);
+                xf.t = {0.0, -0.02, 1.1};
+            }
+            std::vector<m3::Poly2> polys;
+            m3::render(gun.model, xf, cam, light, polys);
+            for (const m3::Poly2& q : polys) {
+                fillPoly(img, q);
+                if (true) {
+                    for (int i = 0; i < q.n; i++) {
+                        int j = (i + 1) % q.n;
+                        edge(img, q.x[i], q.y[i], q.x[j], q.y[j], RGBA(0, 0, 0, 60));
+                    }
+                }
+            }
+            // crosshair
+            for (int d = -10; d <= 10; d++) {
+                img.set(600 + d, 400, RGBA(255, 255, 255, 160));
+                img.set(600, 400 + d, RGBA(255, 255, 255, 160));
+            }
+            // muzzle marker
+            m3::V3 mz = xf.apply(gun.muzzle);
+            m3::V3 mp = m3::project(mz, cam);
+            for (int d = -4; d <= 4; d++) {
+                img.set(static_cast<int>(mp.x) + d, static_cast<int>(mp.y), RGBA(255, 60, 60));
+                img.set(static_cast<int>(mp.x), static_cast<int>(mp.y) + d, RGBA(255, 60, 60));
+            }
+            char name[256];
+            std::snprintf(name, sizeof name, "%s/gun_%d_%s.png", dir.c_str(), id, view == 0 ? "hip" : view == 1 ? "ads" : "side");
+            save(img, name);
+            std::printf("%s  polys %zu  muzzle screen %.0f,%.0f\n", name, polys.size(), mp.x, mp.y);
+        }
+    }
+    return 0;
+}

@@ -330,6 +330,17 @@ void Audio::setMasterVolume(float v) {
     }
 }
 
+void Audio::setRainVolume(float volume) {
+    if (!impl_->ready) {
+        return;
+    }
+    impl_->rainVol = std::max(0.0f, std::min(1.0f, volume));
+    if (impl_->rainBuilt) {
+        SetSoundVolume(impl_->rain[0], impl_->rainVol);
+        SetSoundVolume(impl_->rain[1], impl_->rainVol);
+    }
+}
+
 // Rain: band-passed noise with sparse droplet ticks, faded at both ends so
 // two overlapping plays of the buffer join without a click.
 void Audio::setRain(bool on, float volume) {

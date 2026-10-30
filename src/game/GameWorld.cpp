@@ -464,7 +464,7 @@ bool Game::lineHits(const Bullet& bullet, const Enemy& enemy) const {
 // crosshair hits what the crosshair is on.
 bool Game::bulletHitsEnemyY(int bulletScreenY, double distance) const {
     double horizon = cameraHorizon();
-    double wallH = HEIGHT * WALL_SCALE / std::max(1.0, distance);
+    double wallH = projScale() / std::max(1.0, distance);
     wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
     double projectedHeight = wallH * 0.52;
     int feetY = static_cast<int>(horizon) + static_cast<int>(wallH / 2.0);
@@ -483,7 +483,7 @@ bool Game::bulletHitsEnemyY(int bulletScreenY, double distance) const {
 // to chin)? The model is 0.52 of wall height tall, head centred near 0.9 of it.
 bool Game::headshotY(int bulletScreenY, double distance) const {
     double horizon = cameraHorizon();
-    double wallH = HEIGHT * WALL_SCALE / std::max(1.0, distance);
+    double wallH = projScale() / std::max(1.0, distance);
     wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
     double H = wallH * 0.52;
     double feetY = horizon + wallH / 2.0;
@@ -521,7 +521,7 @@ bool Game::lineHitsPlayer(const Bullet& bullet) const {
 // ============================================================
 
 double Game::cameraHorizon() const {
-    return HEIGHT / 2.0 + player.pitch * 900 - player.crouchAmount * 90;
+    return HEIGHT / 2.0 + player.pitch * 900 * zoomK() - player.crouchAmount * 90;
 }
 
 // Sideways eye offset (world units) from leaning. Q leans left so the eye
@@ -620,7 +620,7 @@ Vec2 Game::sceneFromScreen(double x, double y) const {
 // 1 = ceiling), for bullets, impacts and particles.
 Projection Game::projectHeight(double dist, double height01) const {
     int horizon = static_cast<int>(cameraHorizon());
-    double wallH = HEIGHT * WALL_SCALE / std::max(1.0, dist);
+    double wallH = projScale() / std::max(1.0, dist);
     wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
     int feetY = horizon + static_cast<int>(wallH / 2.0);
     int y = feetY - static_cast<int>(wallH * height01);

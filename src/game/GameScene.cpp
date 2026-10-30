@@ -89,6 +89,7 @@ void Game::renderScene(Canvas& g) {
     drawThirdPersonPlayer(g);
     drawEnemies(g);
     drawGrenades(g);
+    drawTrajectory(g);
     drawParticles(g);
 
     // Fine blue haze at the vanishing point hides the transition between
@@ -176,7 +177,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
 
     // Calibrated: walls fill ~100% of screen height at ~360 world units
     // (see WALL_SCALE). Doors/enemies use this same projection.
-    int wallHeight = static_cast<int>(HEIGHT * WALL_SCALE / (correctedDistance + 1));
+    int wallHeight = static_cast<int>(projScale() / (correctedDistance + 1));
 
     auto put = [&](int y, uint32_t c) {
         int row = y * WIDTH;
@@ -362,8 +363,8 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         const double h = wallHeight[idx];
         const double d0 = std::max(1.0, lh.t0 * fish);
         const double d1 = std::max(d0 + 1, std::min(limit, lh.t1) * fish);
-        const double wh0 = HEIGHT * WALL_SCALE / (d0 + 1);
-        const double wh1 = HEIGHT * WALL_SCALE / (d1 + 1);
+        const double wh0 = projScale() / (d0 + 1);
+        const double wh1 = projScale() / (d1 + 1);
         const int floor0 = horizon + static_cast<int>(wh0 / 2);
         const int top0 = floor0 - static_cast<int>(wh0 * h);
         const int top1 = horizon + static_cast<int>(wh1 / 2) - static_cast<int>(wh1 * h);
@@ -390,7 +391,7 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         // Top surface (seen from above).
         for (int y = std::max(0, top1); y < std::min(HEIGHT, top0); y++) {
             double dy = y - horizon;
-            double dist = std::fabs(dy) > 0.5 ? HEIGHT * WALL_SCALE * (0.5 - h) / dy - 1 : d1;
+            double dist = std::fabs(dy) > 0.5 ? projScale() * (0.5 - h) / dy - 1 : d1;
             dist = std::max(d0, std::min(d1, dist));
             double t = dist / fish;
             int wx = static_cast<int>(ex + ca * t);
@@ -490,7 +491,7 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     if (!worldToScreen(player.x, player.y, screenX, depth) || distance < 30 || occluded(screenX, depth)) {
         return;
     }
-    double wallH = std::min(HEIGHT * 2.0, HEIGHT * WALL_SCALE / std::max(1.0, depth));
+    double wallH = std::min(HEIGHT * 2.0, projScale() / std::max(1.0, depth));
     SoldierPose pose;
     pose.height = wallH * (0.52 - player.crouchAmount * 0.14);
     pose.feetY = cameraHorizon() + wallH / 2.0;
@@ -523,7 +524,7 @@ void Game::drawDoorHints(Canvas& g) const {
     if (!worldToScreen(door.centerX(), door.centerY(), screenX, depth) || occluded(screenX, depth)) {
         return;
     }
-    int wallHRef = static_cast<int>(HEIGHT * WALL_SCALE / std::max(1.0, depth));
+    int wallHRef = static_cast<int>(projScale() / std::max(1.0, depth));
     int hintY = std::min(HEIGHT - 190, static_cast<int>(cameraHorizon()) + wallHRef / 2 + 8);
     g.setFont(15, true);
     const std::string hint = door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
@@ -555,7 +556,7 @@ void Game::drawGrenades(Canvas& g) const {
         if (!worldToScreen(gr.x, gr.y, sx, depth) || occluded(sx, depth)) {
             continue;
         }
-        double r = std::max(5.0, std::min(34.0, 4200.0 / std::max(40.0, depth)));
+        double r = std::max(5.0, std::min(60.0, 4200.0 * zoomK() / std::max(40.0, depth)));
         int floorY = projectHeight(std::max(1.0, depth), 0).y;
         int y = projectHeight(std::max(1.0, depth), gr.h).y;
         double air = std::max(0.0, gr.h - 0.06);
@@ -591,8 +592,8 @@ void Game::drawWeather(Canvas& g) const {
         }
         g.setStroke(1);
     }
-    if (flashLevel > 0) {
-        g.setColor(RGBA(235, 240, 255, static_cast<int>(flashLevel * 130)));
+    if (flashVisual() > 0) {
+        g.setColor(RGBA(235, 240, 255, static_cast<int>(flashVisual() * 130)));
         g.fillRect(0, 0, WIDTH, HEIGHT);
     }
 }

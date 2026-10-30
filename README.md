@@ -26,7 +26,7 @@ The game opens on a start menu with three tabs (Tab or 1 / 2 / 3):
 - **Loadout:** choose a primary, a secondary and two utilities. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 
-Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / change loadout / main menu / quit).
+Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / change loadout / settings / main menu / quit).
 
 Screenshot and testing flags skip the menu:
 
@@ -87,6 +87,23 @@ Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [
 ## Money and character
 
 Missions pay money: **$30** per kill, **+$10** for a headshot (which also does double damage), and **+$5** if the enemy never saw you. Money, purchases and what you wear are saved in `~/.fpsgame_profile.txt`.
+
+## Settings
+
+Open **Settings** from the start menu or the pause menu. Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
+
+| Setting | What it does |
+|---|---|
+| Mouse sensitivity | 0.2x to 3x the default look speed |
+| Aim sensitivity | Extra multiplier while aiming down sights (on top of the automatic zoom slowdown) |
+| Invert Y axis | Flips vertical look |
+| Master volume | Everything (the flashbang deafness stacks on top) |
+| Rain and thunder | Volume of the weather alone |
+| Flashbang color | What the screen turns into when you are flashed: white, gray, amber, blue or black |
+| Flashbang strength | 10% to 100% opacity of that screen, for sensitive eyes |
+| Lightning flashes | Full, soft (dimmed) or off. Enemies still see by lightning either way |
+
+The defaults are the original behaviour; **Reset defaults** restores them.
 
 - **Uniforms** (free): woodland, desert, urban, arctic, midnight, ranger. Your sleeves and your third-person model match.
 - **Helmets** (bought): boonie hat, wool beanie, FAST, ballistic and heavy visor. The last three also absorb 6%, 12% and 18% of incoming damage.
@@ -194,13 +211,13 @@ src/
 │   ├── SoundModel        #   dB falloff, radii, wall loss, SoundEvent
 │   ├── Awareness         #   unaware / suspicious / alert / combat state machine
 │   └── NavGrid           #   walkability, A*, sound flood, cover cells
-├── core/                 # Config, Balance, Weapons, Cosmetics, Profile (save file), math, RNG
+├── core/                 # Config, Balance, Weapons, Cosmetics, Profile and Settings (save files), math, RNG
 ├── world/                # IRect, Door, MapLayout, MapGenerator (4 layouts)
 ├── entities/             # Player, Enemy (+ tactics), Bullet
 ├── effects/              # Impact, Particle, Ping, Tracer, Grenade
 ├── audio/                # Sample bank (voices, pan, pitch, muffled copies) + tones
 ├── gfx/                  # Canvas (2D GPU drawing), PixelImage
-├── ui/                   # Start menu (map / loadout / character) and pause menu
+├── ui/                   # Start menu (map / loadout / character), pause menu and settings screen
 └── game/                 # The Game class, split by concern:
     ├── GameInit.cpp      #   level loading, spawning, actions
     ├── GameSound.cpp     #   sound events, hearing, noise meter
@@ -220,4 +237,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 6.3.0
+version 6.4.0

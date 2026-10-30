@@ -43,7 +43,19 @@ ifeq ($(filter clean,$(MAKECMDGOALS)),)
   endif
 endif
 
-.PHONY: all run test clean
+.DEFAULT_GOAL := all
+.PHONY: all run test gunview clean
+
+# Offline model viewer: build/gunview <dir> [weapon ids] writes PNGs of the 3D guns.
+GUNVIEW := build/gunview
+$(GUNVIEW): build/obj/tools/gunview.o $(LIB_OBJS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+build/obj/tools/%.o: tools/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+gunview: $(GUNVIEW)
 
 all: $(TARGET)
 

@@ -656,7 +656,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
         viewDirY[x] = std::sin(a);
     }
 
-    const double projection = HEIGHT * WALL_SCALE * 0.48;
+    const double projection = projScale() * 0.48;
     const bool hasFloorTex = !floorTexture.empty();
     const int ftW = floorTexture.width;
     const int ftH = floorTexture.height;
@@ -680,7 +680,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const double fogMax = E.fogScale < 0.4 ? 235.0 : 190.0;
     const bool wet = E.wet;
     const bool stars = E.stars;
-    const int flashAdd = static_cast<int>(flashLevel * 70);
+    const int flashAdd = static_cast<int>(flashVisual() * 70);
 
     parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
         for (int y = yBegin; y < yEnd; y++) {

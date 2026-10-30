@@ -13,9 +13,12 @@
 #include "core/Environment.h"
 #include "core/MathUtil.h"
 #include "core/Profile.h"
+#include "core/Settings.h"
 #include "core/Random.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
+#include "gfx/GunModels.h"
+#include "gfx/Model3D.h"
 #include "gfx/PixelImage.h"
 #include "world/Door.h"
 #include "world/Geometry.h"
@@ -26,6 +29,7 @@ class Canvas;
 // Start-up options (command line / tests).
 struct GameOptions {
     std::string profilePath;  // save file for money / cosmetics ("" = no saving)
+    std::string settingsPath; // save file for the settings screen ("" = no saving)
     env::Setting env;         // time of day / weather (-1 = random per map)
     int layout = -1;       // -1 = random map layout each time
     uint64_t seed = 0;     // 0 = random
@@ -150,6 +154,12 @@ public:
     Profile& profile() { return profile_; }
     const Profile& profile() const { return profile_; }
     void saveProfile() const { profile_.save(options.profilePath); }
+
+    // ---- settings (sensitivity, volume, flash colour, ...) ----
+    const settings::Settings& settings() const { return settings_; }
+    // Clamps and applies (audio takes effect straight away); saveSettings() persists.
+    void setSettings(const settings::Settings& s);
+    void saveSettings() const { settings_.save(options.settingsPath); }
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
 
@@ -158,10 +168,13 @@ public:
     const env::Setting& envNow() const { return envResolved; }
     const env::Look& envLookNow() const { return envLook; }
     void drawNvgOverlay(Canvas& g) const;
+    void drawScopeOverlay(Canvas& g) const;
     void drawWeather(Canvas& g) const;
     void applyEnvironment();
     void updateEnvironment(double dt);
-    double ambientNow() const { return std::min(1.5, envLook.ambient + flashLevel * 0.6); }
+    // Lightning as drawn: the settings can soften or remove it. The AI keeps using flashLevel.
+    double flashVisual() const { return flashLevel * settings_.lightningScale(); }
+    double ambientNow() const { return std::min(1.5, envLook.ambient + flashVisual() * 0.6); }
     // Light level at a spot: open air follows the sky, buildings stay lit inside.
     double lightAt(ZoneType z) const {
         double a = ambientNow();
@@ -177,6 +190,7 @@ public:
     void selectWeapon(int weapon);
     void throwUtility();
     void cycleUtility();
+    void grenadeKey(bool down);   // G: tap equips, hold aims, release throws (after a hold)
     void setLoadout(const loadout::Loadout& l);
     const loadout::Loadout& currentLoadout() const { return kit; }
     void toggleSuppressor();
@@ -315,6 +329,15 @@ private:
     void updateReload(double dt);
     double reloadDip() const;
     double throwDip() const;
+    void unequipUtility();
+    Grenade makeThrown(int type) const;
+    void stepGrenadeBody(Grenade& gr, double dt, bool* hardBounce) const;
+    void updateTrajectory();
+    void drawTrajectory(Canvas& g) const;
+    // Zoom: narrowing the field of view must scale the vertical projection
+    // too, or aiming just stretches the picture sideways.
+    double zoomK() const { return cfg::FOV / viewFov(); }
+    double projScale() const { return cfg::HEIGHT * cfg::WALL_SCALE * zoomK(); }
     void drawThrowHand(Canvas& g) const;
     double barrelWorldX() const;
     double barrelWorldY() const;
@@ -337,6 +360,7 @@ private:
     double blindMax = 1.0;
     void decoyBeep(const Grenade& gr);
     void updateFlashEffects(double dt);
+    void applyAudioSettings();
     void drawFlashOverlay(Canvas& g) const;
     double suppressorFit01() const;
     void updatePlayerMovement(double dt);
@@ -366,10 +390,9 @@ private:
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
-    Vec2 gunRearPivot() const;
-    void gunMuzzleDir(double& dx, double& dy) const;
-    void drawGun(Canvas& g) const;
-    void drawSecondaryGun(Canvas& g) const;
+    gunmodel::Params viewmodelParams() const;
+    m3::Xform viewmodelPose(const gunmodel::Result& gun) const;
+    void drawViewmodel(Canvas& g) const;
     void drawShell(Canvas& g) const;
     void drawGunVignette(Canvas& g) const;
 
@@ -468,10 +491,27 @@ private:
     };
     std::vector<Thunder> thunders;
     Profile profile_;
+    settings::Settings settings_;
     bool nvgOn = false;
     int lastReward = 0;
     double throwT = 0;  // utility throw animation (seconds left)
+    // Sniper scope: sway and holding your breath (Shift) to steady it.
+    double breathLeft = 3.0;
+    bool breathHeld = false;
+    double scopeSwayX = 0, scopeSwayY = 0;
     int throwKind = 0;
+    // ---- equipped utility / trajectory preview ----
+    bool utilEquipped = false;
+    bool gDown = false;
+    bool gWasEquipped = false;
+    double gDownT = 0;
+    double equipAnim = 0;     // 0 gun up .. 1 grenade up
+    struct TrajPt {
+        double x, y, h;
+    };
+    std::vector<TrajPt> traj;
+    Vec2 trajLanding{0, 0};
+    std::string deathCause;
     double pumpT = 0;   // shotgun pump cycle (seconds left)
     bool pumpSoundDone = true;
     double hitMarkerT = 0;

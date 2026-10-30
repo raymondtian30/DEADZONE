@@ -18,8 +18,11 @@
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
 #include "core/Balance.h"
+#include "core/Settings.h"
 #include "game/Game.h"
 #include "raylib.h"
+#include "gfx/GunModels.h"
+#include "gfx/Model3D.h"
 #include "world/MapGenerator.h"
 
 // ============================================================
@@ -172,10 +175,25 @@ struct GameTest {
     }
     void thunderMask(double seconds) { game.thunderMaskT = seconds; }
     double flashLevel() { return game.flashLevel; }
+    void setFlashLevel(double v) { game.flashLevel = v; }
+    double flashVisual() { return game.flashVisual(); }
+    double ambientNow() { return game.ambientNow(); }
+    Vec2 barrelToScreen() { return game.barrelToScreen(); }
+    void look(double dx, double dy) { game.addMouseLook(dx, dy); }
     double thunderMaskNow() { return game.thunderMaskT; }
     const env::Setting& envResolved() { return game.envResolved; }
     const env::Look& envLook() { return game.envLook; }
     void noise(double db) { game.playerNoise(db, sound::Category::Footstep, "TEST"); }
+    void gkey(bool down) { game.grenadeKey(down); }
+    bool equipped() { return game.utilEquipped; }
+    size_t trajSize() { return game.traj.size(); }
+    Vec2 trajLanding() { return game.trajLanding; }
+    void click() { game.pressTrigger(); }
+    void explodeAt(double x, double y, int) { game.explode(x, y); }
+    const std::string& deathCause() { return game.deathCause; }
+    double zoomK() { return game.zoomK(); }
+    double projScale() { return game.projScale(); }
+    void setAds(double v) { game.ads01 = v; }
     bool suppressed() { return game.suppressedNow(); }
     Profile& profile() { return game.profile(); }
     void applyKit(const loadout::Loadout& k) {
@@ -869,6 +887,174 @@ TEST(suppressor_only_on_guns_that_allow_it) {
 }
 
 // ============================================================
+// 3D GUN MODELS
+// ============================================================
+
+TEST(every_gun_model_is_3d_points_forward_and_stays_on_screen) {
+    using namespace loadout;
+    m3::Camera cam;
+    cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
+    m3::Light light;
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        gunmodel::Params p;
+        p.weapon = w;
+        gunmodel::Result gun = gunmodel::build(p);
+        CHECK_MSG(gun.model.polys.size() > 150 && gun.model.polys.size() < 1400, "%s: %zu polys", def(w).name,
+                  gun.model.polys.size());
+        CHECK(gun.muzzle.z > 0.20);                       // the barrel is in front of the receiver
+        gunmodel::Pose hp = gunmodel::hipPose(w);
+        m3::Xform xf;
+        xf.r = m3::Mat3::rotY(hp.yaw) * m3::Mat3::rotX(hp.pitch);
+        xf.t = hp.pos;
+        m3::V3 tip = xf.apply(gun.muzzle);
+        m3::V3 s = m3::project(tip, cam);
+        // The muzzle is farther from the eye than the receiver (foreshortened, pointing away) ...
+        CHECK_MSG(tip.z > hp.pos.z + 0.15, "%s muzzle z %.2f", def(w).name, tip.z);
+        // ... and lands in the lower right of the screen, near the crosshair.
+        CHECK_MSG(s.x > 600 && s.x < 900 && s.y > 400 && s.y < 700, "%s muzzle at %.0f,%.0f", def(w).name, s.x, s.y);
+        std::vector<m3::Poly2> polys;
+        m3::render(gun.model, xf, cam, light, polys);
+        CHECK(polys.size() > 60);
+        // Depth sorted back to front within a layer, nothing non-finite.
+        bool ok = true;
+        for (size_t i = 0; i < polys.size(); i++) {
+            for (int k = 0; k < polys[i].n; k++) {
+                ok = ok && std::isfinite(polys[i].x[k]) && std::isfinite(polys[i].y[k]);
+            }
+            if (i > 0 && polys[i].layer == polys[i - 1].layer) {
+                ok = ok && polys[i].depth <= polys[i - 1].depth + 1e-9;
+            }
+        }
+        CHECK_MSG(ok, "%s render order", def(w).name);
+        // Aimed: the sight sits on the view axis.
+        gunmodel::Pose ap = gunmodel::adsPose(w, gun);
+        m3::Xform ax;
+        ax.t = ap.pos;
+        m3::V3 sight = m3::project(ax.apply(gun.sight), cam);
+        CHECK_MSG(std::fabs(sight.x - 600) < 3 && std::fabs(sight.y - 400) < 14, "%s sight at %.0f,%.0f", def(w).name,
+                  sight.x, sight.y);
+    }
+    // A suppressor extends the muzzle; hiding the firing hand removes polygons.
+    gunmodel::Params a;
+    a.weapon = M4;
+    gunmodel::Params b = a;
+    b.suppressor = true;
+    CHECK(gunmodel::build(b).muzzle.z > gunmodel::build(a).muzzle.z + 0.05);
+    gunmodel::Params c = a;
+    c.firingHand = false;
+    CHECK(gunmodel::build(c).model.polys.size() < gunmodel::build(a).model.polys.size());
+}
+
+TEST(the_game_uses_the_model_for_the_tracer_origin) {
+    GameTest t;
+    t.setMap({});
+    Vec2 hip = t.barrelToScreen();
+    CHECK(hip.x > 600 && hip.x < 900 && hip.y > 400 && hip.y < 700);
+    t.setAds(1.0);
+    Vec2 ads = t.barrelToScreen();
+    CHECK(std::hypot(ads.x - 600, ads.y - 400) < std::hypot(hip.x - 600, hip.y - 400));   // aimed: muzzle nearer the crosshair
+}
+
+// ============================================================
+// GRENADE HANDLING
+// ============================================================
+
+TEST(frag_blast_kills_the_thrower_up_close_but_not_from_range_or_behind_cover) {
+    auto healthAfter = [](double distance, bool wall) {
+        GameTest t;
+        if (wall) {
+            t.setMap({{1100, 1500, 40, 600}});
+        } else {
+            t.setMap({});
+        }
+        t.placePlayer(1000, 1800, 0);
+        t.explodeAt(1000 + distance, 1800);
+        return t.player().health;
+    };
+    CHECK(healthAfter(60, false) <= 0);             // at your feet: lethal
+    CHECK(healthAfter(150, false) < 40);            // very close: nearly lethal
+    CHECK(healthAfter(250, false) > 40 && healthAfter(250, false) < 100);
+    CHECK(healthAfter(400, false) == 100);          // outside the blast
+    CHECK(healthAfter(150, true) == 100);           // cover protects
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.explodeAt(1050, 1800);
+    CHECK(t.player().health <= 0 && t.deathCause().find("GRENADE") != std::string::npos);
+}
+
+TEST(g_equips_click_throws_and_hold_shows_the_arc) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    int before = t.player().util[loadout::UTIL_FRAG];
+    CHECK(before > 0);
+    // Tap: the grenade is in hand and the gun cannot fire.
+    t.gkey(true);
+    t.run(0.05);
+    t.gkey(false);
+    CHECK(t.equipped());
+    int mag = t.player().mag[0];
+    t.shoot();
+    CHECK(t.player().mag[0] == mag);
+    // Tapping again puts it away.
+    t.gkey(true);
+    t.gkey(false);
+    CHECK(!t.equipped());
+    // Equip, then click: throws it and the gun comes back.
+    t.gkey(true);
+    t.gkey(false);
+    CHECK(t.equipped());
+    t.click();
+    CHECK(!t.equipped() && t.grenades().size() == 1);
+    CHECK(t.player().util[loadout::UTIL_FRAG] == before - 1);
+    t.run(0.6);
+    t.shoot();
+    CHECK(t.player().mag[0] == mag - 1);            // shooting works again
+}
+
+TEST(holding_g_previews_the_real_flight_and_releasing_throws) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.player().pitch = 0.0;
+    t.gkey(true);
+    t.run(0.1);
+    CHECK(t.trajSize() == 0);                       // not held long enough yet
+    t.run(0.3);
+    CHECK(t.trajSize() > 10);
+    Vec2 predicted = t.trajLanding();
+    CHECK(predicted.x > 1200);                      // it goes forward
+    size_t before = t.grenades().size();
+    t.gkey(false);                                  // release: throws
+    CHECK(t.grenades().size() == before + 1);
+    Vec2 last{0, 0};
+    t.run(loadout::utilDef(loadout::UTIL_FRAG).fuse + 0.5, {}, [&] {
+        if (!t.grenades().empty()) {
+            last = {t.grenades()[0].x, t.grenades()[0].y};
+        }
+    });
+    std::printf("    predicted landing %.0f,%.0f  actual %.0f,%.0f\n", predicted.x, predicted.y, last.x, last.y);
+    CHECK(std::hypot(predicted.x - last.x, predicted.y - last.y) < 25);
+}
+
+TEST(aiming_zooms_both_axes_instead_of_stretching) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.primary = loadout::SNIPER;
+    t.applyKit(k);
+    t.setAds(0);
+    double hip = t.projScale();
+    t.setAds(1);
+    double scoped = t.projScale();
+    double expectedZoom = cfg::FOV / loadout::def(loadout::SNIPER).adsFov;
+    std::printf("    sniper zoom: %.1fx (vertical scale %.1fx)\n", expectedZoom, scoped / hip);
+    CHECK(std::fabs(scoped / hip - expectedZoom) < 0.01);
+    CHECK(expectedZoom > 3.5);
+}
+
+// ============================================================
 // FLASHBANG / DECOY
 // ============================================================
 
@@ -1345,6 +1531,90 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
 // ============================================================
 // ASSETS
 // ============================================================
+
+TEST(settings_clamp_roundtrip_and_defaults) {
+    settings::Settings s;
+    CHECK(s.mouseSens == 1.0 && s.masterVolume == 1.0 && s.flashColor == settings::FLASH_WHITE && !s.invertY);
+    s.mouseSens = 99;
+    s.aimSens = -4;
+    s.masterVolume = 3;
+    s.flashStrength = 0;
+    s.flashColor = 42;
+    s.lightning = -1;
+    s.clamp();
+    CHECK(s.mouseSens == settings::Settings::kSensMax && s.aimSens == settings::Settings::kSensMin);
+    CHECK(s.masterVolume == 1.0 && s.flashStrength == settings::Settings::kFlashMin);
+    CHECK(s.flashColor == settings::FLASH_COLOR_COUNT - 1 && s.lightning == 0);
+
+    settings::Settings a;
+    a.mouseSens = 1.75;
+    a.aimSens = 0.6;
+    a.invertY = true;
+    a.masterVolume = 0.4;
+    a.weatherVolume = 0.0;
+    a.flashColor = settings::FLASH_BLACK;
+    a.flashStrength = 0.35;
+    a.lightning = settings::LIGHTNING_OFF;
+    const std::string path = "build/test_settings.txt";
+    CHECK(a.save(path));
+    settings::Settings b;
+    CHECK(b.load(path));
+    CHECK(b.mouseSens == 1.75 && b.aimSens == 0.6 && b.invertY && b.masterVolume == 0.4);
+    CHECK(b.weatherVolume == 0.0 && b.flashColor == settings::FLASH_BLACK && b.flashStrength == 0.35);
+    CHECK(b.lightning == settings::LIGHTNING_OFF);
+    std::remove(path.c_str());
+    CHECK(!b.load("build/does_not_exist.txt") && !b.save(""));
+    CHECK(settings::flashColorRgb(settings::FLASH_BLACK).r == 0 && settings::flashColorRgb(settings::FLASH_WHITE).r > 240);
+}
+
+TEST(settings_change_look_speed_and_invert) {
+    auto look = [](double sens, double aim, bool invert, bool aiming, double& dAngle, double& dPitch) {
+        GameTest t;
+        t.setMap({});
+        settings::Settings s;
+        s.mouseSens = sens;
+        s.aimSens = aim;
+        s.invertY = invert;
+        t.game.setSettings(s);
+        t.placePlayer(1000, 1000, 0);
+        InputState in;
+        in.aimHeld = aiming;
+        t.game.setInput(in);
+        double a0 = t.player().angle, p0 = t.player().pitch;
+        t.look(20, 10);
+        t.run(0.5, in);
+        dAngle = t.player().angle - a0;
+        dPitch = t.player().pitch - p0;
+    };
+    double a1, p1, a2, p2, a3, p3, a4, p4, a5, p5;
+    look(1.0, 1.0, false, false, a1, p1);
+    look(2.0, 1.0, false, false, a2, p2);
+    look(1.0, 1.0, true, false, a3, p3);
+    CHECK(a1 > 0 && std::fabs(a2 / a1 - 2.0) < 0.02);
+    CHECK(std::fabs(p2 / p1 - 2.0) < 0.1);
+    CHECK(p1 < 0 && p3 > 0);                       // invert flips the vertical look
+    look(1.0, 3.0, false, false, a4, p4);
+    CHECK(std::fabs(a4 / a1 - 1.0) < 0.001);       // aim sensitivity does nothing from the hip
+    look(1.0, 1.0, false, true, a5, p5);
+    look(1.0, 3.0, false, true, a4, p4);
+    CHECK(a4 / a5 > 1.3);                          // ...but speeds up the look while aiming
+}
+
+TEST(settings_lightning_and_flash_color) {
+    GameTest t;
+    t.setMap({});
+    t.setFlashLevel(1.0);
+    CHECK(t.flashVisual() == 1.0);
+    settings::Settings s;
+    s.lightning = settings::LIGHTNING_SOFT;
+    t.game.setSettings(s);
+    CHECK(t.flashVisual() > 0.0 && t.flashVisual() < 0.5);
+    s.lightning = settings::LIGHTNING_OFF;
+    t.game.setSettings(s);
+    CHECK(t.flashVisual() == 0.0);
+    CHECK(t.flashLevel() == 1.0);                  // the AI still sees by the lightning
+    CHECK(t.ambientNow() == t.envLook().ambient);
+}
 
 TEST(all_sound_assets_exist_and_decode) {
     const char* files[] = {

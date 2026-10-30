@@ -1,0 +1,46 @@
+#pragma once
+
+#include "core/Rgba.h"
+#include "gfx/Model3D.h"
+
+// 3D first-person models of every weapon, built from boxes and cylinders.
+// Model space: origin on the bore axis near the middle of the receiver,
+// +z toward the muzzle, +y up, +x to the shooter's right. Units: metres.
+
+namespace gunmodel {
+
+struct Params {
+    int weapon = 0;               // loadout::WeaponId
+    bool suppressor = false;      // a can is on (or being fitted)
+    double canOff = 0;            // 0 seated on the barrel .. 1 well in front of it
+    double canSpin = 0;           // twist while fitting (radians)
+    double slide = 0;             // slide / bolt kicked back (cm)
+    double pump = 0;              // shotgun forend pulled back (cm)
+    double supportBlend = 0;      // 0 support hand on the handguard .. 1 on the suppressor can
+    bool firingHand = true;       // false while that hand is throwing a grenade
+    double hammer = 0;            // revolver hammer drawn back 0..1
+    RGBA glove{52, 54, 60};
+    RGBA sleeve{70, 82, 64};
+};
+
+struct Result {
+    m3::Model model;
+    m3::V3 muzzle;      // tip of the barrel / can
+    m3::V3 sight;       // where the eye lines up when aiming
+    m3::V3 eject;       // ejection port
+    double sightHeight = 0.06;   // metres above the bore the sight picture sits
+    double adsDepth = 0.30;      // how far from the eye the gun sits when aimed
+};
+
+Result build(const Params& p);
+
+// Where the gun sits in the view (metres) and how it is turned, hip and aimed.
+struct Pose {
+    m3::V3 pos;      // gun origin in view space
+    double yaw = 0;  // turns the muzzle toward +x
+    double pitch = 0;   // positive drops the muzzle, negative raises it
+};
+Pose hipPose(int weapon);
+Pose adsPose(int weapon, const Result& gun);
+
+} // namespace gunmodel

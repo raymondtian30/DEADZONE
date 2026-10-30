@@ -46,6 +46,8 @@ public:
     void setMasterVolume(float v);
     // Looping rain bed (synthesised). volume 0..1; off stops it.
     void setRain(bool on, float volume);
+    // Changes the rain level without restarting it.
+    void setRainVolume(float volume);
     int loadedSamples() const;
     int missingSamples() const;
 

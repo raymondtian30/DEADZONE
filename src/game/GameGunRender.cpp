@@ -3,6 +3,8 @@
 
 #include "game/Game.h"
 #include "gfx/Canvas.h"
+#include "gfx/GunModels.h"
+#include "gfx/Model3D.h"
 
 using namespace cfg;
 
@@ -51,50 +53,6 @@ void sleeve(Canvas& g, double x, double y, double vx, double vy, double len, dou
                    x - ox * (w0 + 2) + vx * 34, y - oy * (w0 + 2) + vy * 34);
         g.setStroke(1);
     }
-}
-
-// Axis-aligned frame of the gun: s along the bore, n across (positive n is
-// the bottom of the gun on screen).
-struct GunFrame {
-    double px, py, dx, dy, nx, ny;
-    Vec2 at(double s, double n) const { return {ii(px + dx * s + nx * n), ii(py + dy * s + ny * n)}; }
-};
-
-// Shaded block: base colour, lit top edge, dark underside.
-void block(Canvas& g, const GunFrame& f, double s0, double n0, double s1, double n1, RGBA base,
-           double lit = 0.22) {
-    Vec2 a = f.at(s0, n0), b = f.at(s1, n0), c = f.at(s1, n1), d = f.at(s0, n1);
-    const double xs[4] = {a.x, b.x, c.x, d.x};
-    const double ys[4] = {a.y, b.y, c.y, d.y};
-    g.setColor(base);
-    g.fillPolygon(xs, ys, 4);
-    const double th = (n1 - n0) * lit;
-    Vec2 a2 = f.at(s0, n0 + th), b2 = f.at(s1, n0 + th);
-    const double lx[4] = {a.x, b.x, b2.x, a2.x};
-    const double ly[4] = {a.y, b.y, b2.y, a2.y};
-    g.setColor(RGBA(std::min(255, base.r + 34), std::min(255, base.g + 34), std::min(255, base.b + 38), 190));
-    g.fillPolygon(lx, ly, 4);
-    Vec2 a3 = f.at(s0, n1 - th * 0.8), b3 = f.at(s1, n1 - th * 0.8);
-    const double dx2[4] = {a3.x, b3.x, c.x, d.x};
-    const double dy2[4] = {a3.y, b3.y, c.y, d.y};
-    g.setColor(RGBA(0, 0, 0, 90));
-    g.fillPolygon(dx2, dy2, 4);
-}
-
-void tick(Canvas& g, const GunFrame& f, double s, double n0, double n1, double w, RGBA c) {
-    Vec2 a = f.at(s, n0), b = f.at(s, n1);
-    g.setColor(c);
-    g.setStroke(w);
-    g.drawLine(a.x, a.y, b.x, b.y);
-    g.setStroke(1);
-}
-
-void along(Canvas& g, const GunFrame& f, double s0, double s1, double n, double w, RGBA c) {
-    Vec2 a = f.at(s0, n), b = f.at(s1, n);
-    g.setColor(c);
-    g.setStroke(w);
-    g.drawLine(a.x, a.y, b.x, b.y);
-    g.setStroke(1);
 }
 
 // Gloved finger: round-capped segment with a knuckle highlight.
@@ -323,19 +281,34 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
 // The throw: the gun dips and a gloved hand carries the grenade up and
 // away from the lower right toward the crosshair.
 void Game::drawThrowHand(Canvas& g) const {
-    if (throwT <= 0) {
+    const bool flying = throwT > 0;
+    if (!flying && !(utilEquipped && equipAnim > 0.04)) {
         return;
     }
     gSleeve = cosmetics::uniform(profile_.uniform).uniformDark;
-    const double t = 1.0 - throwT / 0.5;
-    double e = t * t * (3 - 2 * t);
-    double x = (WIDTH - 250) + (WIDTH / 2.0 + 110 - (WIDTH - 250)) * e;
-    double y = (HEIGHT - 60) + (HEIGHT / 2.0 + 90 - (HEIGHT - 60)) * e;
-    double r = 46 - 22 * e;
-    double fade = t > 0.8 ? (1 - t) / 0.2 : 1.0;
-    g.setColor(RGBA(0, 0, 0, 0));
+    double x, y, r, roll, fade = 1.0;
+    int kind;
+    if (flying) {
+        // The throw: the hand carries it up and away toward the crosshair.
+        const double t = 1.0 - throwT / 0.5;
+        double e = t * t * (3 - 2 * t);
+        x = (WIDTH - 250) + (WIDTH / 2.0 + 110 - (WIDTH - 250)) * e;
+        y = (HEIGHT - 60) + (HEIGHT / 2.0 + 90 - (HEIGHT - 60)) * e;
+        r = 46 - 22 * e;
+        fade = t > 0.8 ? (1 - t) / 0.2 : 1.0;
+        roll = t * 6;
+        kind = throwKind;
+    } else {
+        // In the hand, ready: raised a little more while aiming (G held).
+        double aim = gDown ? std::max(0.0, std::min(1.0, (gDownT - 0.08) / 0.18)) : 0.0;
+        x = (WIDTH - 250) - 70 * aim;
+        y = (HEIGHT + 50) - 150 * equipAnim - 40 * aim + std::sin(timeNow * 2.2) * 3;
+        r = 46;
+        roll = timeNow * 0.4;
+        kind = player.utilSel;
+    }
     sleeve(g, x + r * 0.7, y + r * 0.8, 0.55, 0.84, 340, r * 0.55, r * 0.95);
-    drawGrenadeSprite(g, x, y, r, t * 6, 0, throwKind);
+    drawGrenadeSprite(g, x, y, r, roll, 0, kind);
     // Glove: palm under, fingers over the front, thumb on the lever.
     RGBA glove(30, 31, 34, static_cast<int>(255 * fade));
     g.setColor(glove);
@@ -346,682 +319,197 @@ void Game::drawThrowHand(Canvas& g) const {
     finger(g, {x + r * 0.9, y + r * 0.6}, {x + r * 0.75, y - r * 0.35}, r * 0.3, glove);
 }
 
+// Dotted arc and a landing ring while G is held with a utility in hand.
+void Game::drawTrajectory(Canvas& g) const {
+    if (traj.size() < 2) {
+        return;
+    }
+    const int kind = player.utilSel;
+    const RGBA col = kind == loadout::UTIL_FRAG ? RGBA(255, 96, 70) : kind == loadout::UTIL_FLASH ? RGBA(255, 236, 140)
+                                                                                                    : RGBA(120, 230, 140);
+    bool havePrev = false;
+    double px = 0, py = 0;
+    for (size_t i = 0; i < traj.size(); i++) {
+        int sx;
+        double depth;
+        if (!worldToScreen(traj[i].x, traj[i].y, sx, depth) || depth < 30 || occluded(sx, depth)) {
+            havePrev = false;
+            continue;
+        }
+        double sy = projectHeight(std::max(1.0, depth), traj[i].h).y;
+        double fadeIn = 1.0 - static_cast<double>(i) / traj.size() * 0.45;
+        if (havePrev) {
+            g.setColor(col.withAlpha(static_cast<int>(110 * fadeIn)));
+            g.setStroke(2);
+            g.drawLine(px, py, sx, sy);
+            g.setStroke(1);
+        }
+        double r = std::max(2.0, std::min(7.0, 700.0 * zoomK() / depth));
+        g.setColor(col.withAlpha(static_cast<int>(230 * fadeIn)));
+        g.fillOval(sx - r, sy - r, r * 2, r * 2);
+        px = sx;
+        py = sy;
+        havePrev = true;
+    }
+    // Landing ring on the floor, sized like the effect radius.
+    int lx;
+    double ld;
+    if (worldToScreen(trajLanding.x, trajLanding.y, lx, ld) && ld > 30) {
+        double radius = kind == loadout::UTIL_FRAG ? bal::GRENADE_RADIUS : kind == loadout::UTIL_FLASH ? 520.0 : 90.0;
+        double rx = radius / std::max(40.0, ld) * (WIDTH / viewFov());
+        double fy = projectHeight(std::max(1.0, ld), 0).y;
+        double ry = std::max(3.0, rx * 0.22);
+        g.setColor(col.withAlpha(60));
+        g.fillOval(lx - rx, fy - ry, rx * 2, ry * 2);
+        g.setColor(col.withAlpha(220));
+        g.setStroke(2);
+        g.drawOval(lx - rx, fy - ry, rx * 2, ry * 2);
+        g.setStroke(1);
+    }
+}
+
 // ============================================================
 // PLAYER GUN
 // ============================================================
 
-Vec2 Game::gunRearPivot() const {
-    double amp = 1 - ads01 * 0.85;
-    double sx = (bobX + swayX) * amp;
-    double sy = (bobY + swayY) * amp;
-    double rx = WIDTH - 200 + sx;
-    double ry = HEIGHT - 118 + sy + recoil * 1.4 + (reloadDip() + throwDip()) * 120 + player.crouchAmount * 35;
-    if (ads01 > 0) {
-        rx += (WIDTH / 2.0 - rx) * ads01 * 0.55;
-        ry += (HEIGHT / 2.0 + 60 - ry) * ads01 * 0.55;
-    }
-    return {rx, ry};
-}
-
-// Unit bore direction: from the rear pivot toward the crosshair, so the
-// barrel converges on it by construction.
-void Game::gunMuzzleDir(double& dx, double& dy) const {
-    Vec2 r = gunRearPivot();
-    dx = WIDTH / 2.0 - r.x;
-    dy = HEIGHT / 2.0 - r.y;
-    double len = std::max(1.0, std::hypot(dx, dy));
-    dx /= len;
-    dy /= len;
-}
-
 namespace {
 
-// How one long gun is built (distances are s along the bore, authored so
-// the muzzle ends around muzzleEnd).
-struct LongLook {
-    double butt;        // rear of the stock
-    int stock;          // 0 collapsible, 1 wood, 2 wire, 3 sniper, 4 fixed heavy
-    double recEnd;      // end of the upper receiver
-    double guardStart;
-    double guardEnd;
-    double barrelEnd;   // where the muzzle device / suppressor starts
-    double muzzleEnd;
-    int mag;            // 0 curved STANAG, 1 AK, 2 straight long, 3 box, 4 short internal, 5 under-barrel tube
-    int optic;          // 0 red dot, 1 iron sights, 2 scope, 3 carry-handle / rail only
-    bool wood;          // wood furniture
-    bool pump;
-    bool bipod;
-    bool bolt;
-    int muzzle;         // 0 flash hider, 1 AK brake, 2 bare, 3 shroud, 4 heavy perforated, 5 big brake
-    double handS;       // support hand position
-};
-
-LongLook lookFor(loadout::GunStyle st) {
-    using loadout::GunStyle;
-    switch (st) {
-        case GunStyle::Ak: return {-134, 1, 90, 60, 166, 200, 228, 1, 1, true, false, false, false, 1, 108};
-        case GunStyle::Smg: return {-96, 2, 66, 36, 126, 146, 176, 2, 1, false, false, false, false, 3, 78};
-        case GunStyle::Shotgun: return {-132, 1, 74, 80, 196, 210, 236, 5, 1, true, true, false, false, 2, 134};
-        case GunStyle::Sniper: return {-138, 3, 100, 70, 178, 208, 242, 4, 2, false, false, true, true, 5, 124};
-        case GunStyle::Lmg: return {-132, 4, 96, 62, 184, 206, 238, 3, 3, false, false, true, false, 4, 126};
-        default: return {-138, 0, 92, 62, 172, 204, 228, 0, 0, false, false, false, false, 0, 112};
-    }
+// View-space camera for the viewmodel: a fixed 75 degree lens, independent of
+// the world's (zooming) field of view.
+m3::Camera viewmodelCamera() {
+    m3::Camera cam;
+    cam.f = WIDTH * 0.5 / std::tan(cfg::toRadians(75.0) * 0.5);
+    cam.cx = WIDTH / 2.0;
+    cam.cy = HEIGHT / 2.0;
+    return cam;
 }
 
 } // namespace
 
-void Game::drawGun(Canvas& g) const {
-    if (player.weapon == 1) {
-        drawSecondaryGun(g);
-        return;
-    }
-    gSleeve = cosmetics::uniform(profile_.uniform).uniformDark;
+// Everything about how the gun is held this frame: which model parts are
+// where (slide, pump, suppressor) and where the gun sits in the view.
+gunmodel::Params Game::viewmodelParams() const {
+    gunmodel::Params p;
+    p.weapon = player.slotWeapon[player.weapon];
     const loadout::WeaponDef& wd = wdef();
-    const LongLook L = lookFor(wd.style);
-    Vec2 rear = gunRearPivot();
-    double dx, dy;
-    gunMuzzleDir(dx, dy);
-    const GunFrame f{rear.x, rear.y, dx, dy, dy, -dx};
-    const double px = f.px, py = f.py;
-
-    const Affine old = g.getTransform();
-    g.setStroke(1);
-    // Suppressor fit / removal: the rifle swings in and tips up so the
-    // muzzle comes into view while the support hand works the can.
     const double fit = suppressorFit01();
     const double env = fit > 0 ? std::sin(fit * kPi) : 0.0;
-    if (env > 0) {
-        g.translate(-170 * env, -40 * env);
-        g.rotate(-0.3 * env, px, py);
-    }
-    double wob = reloadDip() * std::sin(player.reloadT * 10) * 6.0;
-    g.translate(wob * f.nx, std::fabs(wob) * 0.5);
-    // Scale about the rear pivot so the drawn muzzle reaches the tracer
-    // spawn point (the model is authored muzzleEnd long).
-    double gunK = (300 * wd.viewLen - ads01 * 90) / L.muzzleEnd;
-    g.translate(px, py);
-    g.scale(gunK, gunK);
-    g.translate(-px, -py);
-    const double slide = slideKick * 10;
-
-    const bool wood = L.wood;
-    const RGBA black(18, 19, 22);
-    const RGBA body = wd.style == loadout::GunStyle::Lmg ? RGBA(40, 42, 40) : RGBA(34, 35, 40);
-    const RGBA mid = wd.style == loadout::GunStyle::Sniper ? RGBA(44, 50, 46) : RGBA(48, 50, 56);
-    const RGBA glove(30, 31, 34);
-    const RGBA woodC(118, 74, 40);
-    const RGBA woodD(84, 52, 28);
-
-    // Pump: the forend slides back and forward after each shot.
-    double pumpOff = 0;
-    if (L.pump && pumpT > 0) {
-        double phase = 1.0 - pumpT / std::max(0.01, wd.fireDelay * 0.9);
-        pumpOff = (phase > 0.2 && phase < 0.85) ? std::sin((phase - 0.2) / 0.65 * kPi) * 34 : 0.0;
-    }
-
-    // ---- forearms first (under the gun) ----
-    const bool throwing = throwT > 0;
-    Vec2 gripPos = f.at(-28, 52);
-    if (!throwing) {
-        sleeve(g, gripPos.x + 2, gripPos.y + 22, 0.36, 0.93, 300, 22, 36);
-    }
-    double canOff = suppressedNow() ? 0.0 : 1.0;
-    if (fit > 0) {
+    p.suppressor = suppressedNow() || (player.weapon == 0 && player.suppressorT > 0 && wd.suppressedDb > 0);
+    if (player.suppressorT > 0) {
         auto ease = [](double t) {
             t = std::max(0.0, std::min(1.0, t));
             return t * t * (3 - 2 * t);
         };
-        canOff = player.suppressorFitting ? 1.0 - ease((fit - 0.12) / 0.4) : ease((fit - 0.45) / 0.4);
+        p.canOff = player.suppressorFitting ? 1.0 - ease((fit - 0.12) / 0.4) : ease((fit - 0.45) / 0.4);
+        p.suppressor = true;
+        p.canSpin = fit * 8.0;
     }
-    const double canS0 = L.barrelEnd - 2 + canOff * 140;
-    const double canLen = 76;
-    double handBlend = std::min(1.0, env * 1.7);
-    double handS = L.handS - pumpOff + (canS0 + canLen * 0.5 - L.handS) * handBlend;
-    Vec2 wrist = f.at(handS, 46 - 8 * handBlend);
-    sleeve(g, wrist.x, wrist.y + 6, 0.2, 0.98, 300, 21, 34);
-
-    // ---- bipod (folded under the barrel) ----
-    if (L.bipod) {
-        block(g, f, L.guardEnd - 52, 20, L.guardEnd + 14, 27, RGBA(22, 23, 26), 0.3);
-        block(g, f, L.guardEnd - 40, 26, L.guardEnd + 4, 31, RGBA(16, 17, 19), 0.0);
+    p.supportBlend = std::min(1.0, env * 1.7);
+    const bool pistolLike = wd.style == loadout::GunStyle::Pistol || wd.style == loadout::GunStyle::MachinePistol;
+    p.slide = pistolLike ? slideKick * 3.2 : 0.0;
+    p.hammer = wd.style == loadout::GunStyle::Revolver ? slideKick : 0.0;
+    if (wd.style == loadout::GunStyle::Shotgun && pumpT > 0) {
+        double phase = 1.0 - pumpT / std::max(0.01, wd.fireDelay * 0.9);
+        p.pump = (phase > 0.2 && phase < 0.85) ? std::sin((phase - 0.2) / 0.65 * kPi) * 11.0 : 0.0;
     }
-
-    // ---- stock ----
-    {
-        if (L.stock == 2) {
-            // Wire stock: two struts and a small butt plate.
-            along(g, f, L.butt, -58, -14, 3, RGBA(60, 62, 68));
-            along(g, f, L.butt, -58, 16, 3, RGBA(60, 62, 68));
-            tick(g, f, L.butt, -18, 20, 3, RGBA(40, 42, 46));
-            block(g, f, L.butt - 6, -16, L.butt, 20, RGBA(14, 15, 17));
-        } else {
-            const bool w = L.stock == 1;
-            const RGBA sc = w ? woodC : (wd.style == loadout::GunStyle::Sniper ? RGBA(40, 48, 42) : RGBA(26, 28, 32));
-            if (L.stock == 0) {
-                block(g, f, -70, -6, -38, 16, RGBA(24, 26, 29));  // buffer tube
-            }
-            double top = L.stock == 3 ? -34 : -26;
-            double bot = L.stock == 3 ? 20 : L.stock == 4 ? 38 : 34;
-            Vec2 a = f.at(L.butt, top), b = f.at(-70, top - 2), c = f.at(-58, 12), d = f.at(L.butt + 4, bot);
-            const double xs[4] = {a.x, b.x, c.x, d.x};
-            const double ys[4] = {a.y, b.y, c.y, d.y};
-            g.setColor(sc);
-            g.fillPolygon(xs, ys, 4);
-            along(g, f, L.butt + 4, -72, top, 2.5, w ? RGBA(160, 112, 66, 200) : RGBA(70, 74, 82, 200));
-            if (!w) {
-                for (int k = 0; k < 4; k++) {
-                    tick(g, f, L.butt + 10 + k * 10, top + 6, bot - 10 - k * 3, 1.5, RGBA(10, 11, 13, 160));
-                }
-            }
-            block(g, f, L.butt - 10, top, L.butt, bot, w ? woodD : RGBA(12, 13, 15));  // butt pad
-            if (L.stock == 3) {
-                block(g, f, -112, -44, -72, -34, RGBA(46, 54, 48));  // tall cheek riser
-            } else if (!w) {
-                block(g, f, -112, -36, -78, -26, RGBA(40, 42, 48));
-            }
-        }
-    }
-
-    // ---- lower receiver, trigger guard, pistol grip ----
-    block(g, f, -58, -2, 42, 22, body);
-    {
-        Vec2 a = f.at(-46, 18), b = f.at(-18, 18), c = f.at(-10, 82), d = f.at(-40, 82);
-        const double xs[4] = {a.x, b.x, c.x, d.x};
-        const double ys[4] = {a.y, b.y, c.y, d.y};
-        g.setColor(wood && wd.style == loadout::GunStyle::Ak ? RGBA(96, 60, 34) : RGBA(24, 25, 29));
-        g.fillPolygon(xs, ys, 4);
-        for (int k = 0; k < 6; k++) {
-            Vec2 l0 = f.at(-44 + k * 0.7, 28 + k * 9), l1 = f.at(-20 + k * 0.7, 28 + k * 9);
-            g.setColor(RGBA(50, 52, 58, 170));
-            g.drawLine(l0.x, l0.y, l1.x, l1.y);
-        }
-    }
-    along(g, f, -12, 24, 28, 3, RGBA(14, 15, 18));  // trigger guard
-    tick(g, f, 24, 20, 30, 3, RGBA(14, 15, 18));
-    tick(g, f, -12, 20, 30, 3, RGBA(14, 15, 18));
-    tick(g, f, 6, 20, 34, 3, RGBA(90, 92, 100));  // trigger
-
-    // ---- magazine ----
-    {
-        double fill = static_cast<double>(player.mag[player.weapon]) / std::max(1, wd.magSize);
-        auto mag = [&](Vec2 a, Vec2 b, Vec2 c, Vec2 d, RGBA col) {
-            const double xs[4] = {a.x, b.x, c.x, d.x};
-            const double ys[4] = {a.y, b.y, c.y, d.y};
-            g.setColor(col);
-            g.fillPolygon(xs, ys, 4);
-        };
-        switch (L.mag) {
-            case 0:  // STANAG
-                mag(f.at(2, 20), f.at(34, 20), f.at(48, 78), f.at(22, 78), RGBA(24, 25, 29));
-                mag(f.at(22, 78), f.at(48, 78), f.at(54, 96), f.at(26, 94), RGBA(30, 31, 36));
-                for (int k = 0; k < 6; k++) {
-                    Vec2 r0 = f.at(5 + k * 3, 28 + k * 9.5), r1 = f.at(31 + k * 3, 28 + k * 9.5);
-                    g.setColor(RGBA(60, 62, 70, 150));
-                    g.drawLine(r0.x, r0.y, r1.x, r1.y);
-                }
-                break;
-            case 1:  // AK: long, strongly curved steel magazine
-                mag(f.at(6, 20), f.at(38, 20), f.at(52, 66), f.at(24, 66), RGBA(64, 48, 36));
-                mag(f.at(24, 66), f.at(52, 66), f.at(74, 100), f.at(44, 100), RGBA(58, 44, 33));
-                for (int k = 0; k < 5; k++) {
-                    Vec2 r0 = f.at(9 + k * 7, 28 + k * 14), r1 = f.at(37 + k * 7, 28 + k * 14);
-                    g.setColor(RGBA(90, 70, 52, 150));
-                    g.drawLine(r0.x, r0.y, r1.x, r1.y);
-                }
-                break;
-            case 2:  // straight stick (SMG)
-                mag(f.at(10, 20), f.at(36, 20), f.at(38, 104), f.at(12, 104), RGBA(26, 27, 31));
-                for (int k = 0; k < 7; k++) {
-                    tick(g, f, 10 + k * 0.3, 28 + k * 11, 28 + k * 11 + 0.1, 1, RGBA(0, 0, 0, 0));
-                    Vec2 r0 = f.at(11, 30 + k * 11), r1 = f.at(37, 30 + k * 11);
-                    g.setColor(RGBA(62, 64, 72, 140));
-                    g.drawLine(r0.x, r0.y, r1.x, r1.y);
-                }
-                break;
-            case 3:  // box magazine (LMG)
-                mag(f.at(-4, 20), f.at(60, 20), f.at(60, 78), f.at(-4, 78), RGBA(40, 44, 36));
-                mag(f.at(-4, 70), f.at(60, 70), f.at(60, 78), f.at(-4, 78), RGBA(26, 28, 24));
-                for (int k = 0; k < 4; k++) {
-                    tick(g, f, 6 + k * 14, 24, 68, 2, RGBA(70, 78, 62, 160));
-                }
-                break;
-            case 4:  // short internal box (sniper)
-                mag(f.at(4, 20), f.at(34, 20), f.at(34, 48), f.at(4, 48), RGBA(24, 26, 29));
-                break;
-            default:  // tube under the barrel (shotgun)
-                block(g, f, 66, 20, L.guardEnd + 6, 28, RGBA(30, 32, 36), 0.3);
-                block(g, f, L.guardEnd + 6, 19, L.guardEnd + 14, 29, RGBA(16, 17, 19), 0.0);
-                break;
-        }
-        if (L.mag != 5 && L.mag != 4) {
-            Vec2 w0 = f.at(30, 24), w1 = f.at(30 + (L.mag == 1 ? 26 : 12), 24 + 52 * fill);
-            g.setColor(RGBA(200, 170, 80, 140));
-            g.setStroke(3);
-            g.drawLine(w0.x, w0.y, w1.x, w1.y);
-            g.setStroke(1);
-        }
-    }
-
-    // ---- upper receiver ----
-    block(g, f, -58, -26, L.recEnd, -2, mid, 0.28);
-    if (L.mag == 5) {
-        // Shotgun: ejection / loading port with the action bar.
-        block(g, f, -6, -22, 44, -8, RGBA(6, 7, 9), 0.0);
-        block(g, f, 6, -17, 30, -12, RGBA(150, 40, 36), 0.3);  // red shell in the port
-    } else {
-        Vec2 a = f.at(-8, -22), b = f.at(34, -22), c = f.at(34, -8), d = f.at(-8, -8);
-        const double xs[4] = {a.x, b.x, c.x, d.x};
-        const double ys[4] = {a.y, b.y, c.y, d.y};
-        g.setColor(RGBA(8, 9, 11));
-        g.fillPolygon(xs, ys, 4);
-        block(g, f, -2, -20, 30, -14, RGBA(70, 62, 40), 0.3);
-    }
-    if (L.bolt) {
-        // Bolt handle with a ball knob, standing out from the action.
-        along(g, f, 32, 46, -18, 4, RGBA(34, 36, 40));
-        Vec2 knob = f.at(48, -18);
-        g.setColor(RGBA(60, 62, 68));
-        g.fillOval(knob.x - 6, knob.y - 6, 12, 12);
-    } else if (L.mag != 5) {
-        block(g, f, -64, -32, -44, -24, RGBA(20, 21, 24));  // charging handle
-        tick(g, f, -50, -38, -32, 3, RGBA(60, 62, 68));
-    }
-
-    // ---- top rail / carry handle ----
-    if (L.optic == 0 || L.optic == 2 || L.optic == 3) {
-        double railEnd = L.optic == 2 ? 120 : L.guardEnd + 4;
-        block(g, f, -58, -32, railEnd, -26, RGBA(26, 27, 31), 0.4);
-        for (int k = -54; k < railEnd; k += 8) {
-            tick(g, f, k, -32, -26, 2, RGBA(80, 82, 90, 170));
-        }
-    }
-    if (L.optic == 3) {
-        // LMG: hinged feed-tray cover and a carry handle.
-        block(g, f, -30, -40, 60, -32, RGBA(36, 40, 34), 0.3);
-        along(g, f, -4, 52, -52, 5, RGBA(22, 23, 25));
-        tick(g, f, -4, -52, -32, 5, RGBA(22, 23, 25));
-        tick(g, f, 52, -52, -32, 5, RGBA(22, 23, 25));
-    }
-
-    // ---- handguard / forend ----
-    {
-        const double gs = L.guardStart;
-        const double ge = L.guardEnd;
-        switch (wd.style) {
-            case loadout::GunStyle::Ak:
-                block(g, f, gs, -22, ge, 20, woodC, 0.24);
-                block(g, f, gs, -26, ge - 14, -16, RGBA(70, 72, 78), 0.3);  // heat shield
-                for (int k = 0; k < 5; k++) {
-                    tick(g, f, gs + 14 + k * 18, -4, 14, 1.5, woodD);
-                }
-                break;
-            case loadout::GunStyle::Smg:
-                block(g, f, gs, -18, ge, 16, RGBA(28, 30, 34), 0.24);
-                for (int k = 0; k < 6; k++) {
-                    block(g, f, gs + 8 + k * 13, -8, gs + 16 + k * 13, -2, RGBA(6, 7, 8), 0.0);
-                    block(g, f, gs + 8 + k * 13, 4, gs + 16 + k * 13, 10, RGBA(6, 7, 8), 0.0);
-                }
-                break;
-            case loadout::GunStyle::Shotgun:
-                block(g, f, ge - 72 - pumpOff, -14, ge - pumpOff, 22, woodC, 0.24);
-                for (int k = 0; k < 6; k++) {
-                    tick(g, f, ge - 66 - pumpOff + k * 10, -10, 18, 1.5, woodD);
-                }
-                block(g, f, gs, -8, ge - 72, 6, RGBA(22, 23, 26), 0.3);  // barrel behind the forend
-                break;
-            case loadout::GunStyle::Sniper:
-                block(g, f, gs, -14, ge, 14, RGBA(34, 40, 36), 0.24);
-                for (int k = 0; k < 6; k++) {
-                    block(g, f, gs + 10 + k * 16, 0, gs + 20 + k * 16, 5, RGBA(6, 7, 8), 0.0);
-                }
-                break;
-            case loadout::GunStyle::Lmg:
-                block(g, f, gs, -26, ge, 24, RGBA(34, 36, 34), 0.2);
-                for (int k = 0; k < 8; k++) {
-                    block(g, f, gs + 10 + k * 14, -16, gs + 20 + k * 14, -9, RGBA(6, 7, 8), 0.0);
-                    block(g, f, gs + 10 + k * 14, 4, gs + 20 + k * 14, 11, RGBA(6, 7, 8), 0.0);
-                }
-                block(g, f, gs, -26, gs + 8, 24, RGBA(52, 54, 52), 0.2);
-                break;
-            default:
-                block(g, f, gs, -24, ge, 20, RGBA(30, 32, 36), 0.2);
-                for (int k = 0; k < 6; k++) {
-                    double s0 = gs + 16 + k * 16;
-                    block(g, f, s0, 2, s0 + 11, 7, RGBA(6, 7, 8), 0.0);
-                    block(g, f, s0, 12, s0 + 11, 17, RGBA(6, 7, 8), 0.0);
-                }
-                block(g, f, gs, -24, gs + 8, 22, RGBA(52, 54, 60), 0.2);
-                tick(g, f, 96, 20, 30, 3, RGBA(18, 19, 22));
-                break;
-        }
-    }
-
-    // ---- barrel, gas block, front sight ----
-    block(g, f, L.guardEnd, -7, L.barrelEnd - slide, 7, black);
-    if (L.mag != 5) {
-        block(g, f, L.guardEnd, -26, L.guardEnd + 10, -4, RGBA(20, 21, 24), 0.3);  // gas block
-    }
-    if (L.optic == 0 || L.optic == 1 || L.optic == 3) {
-        double fs = L.guardEnd + 4;
-        Vec2 a = f.at(fs, -26), b = f.at(fs, wd.style == loadout::GunStyle::Ak ? -48 : -42);
-        g.setColor(RGBA(12, 13, 16));
-        g.setStroke(3);
-        g.drawLine(a.x, a.y, b.x, b.y);
-        g.setColor(RGBA(200, 255, 200));
-        Vec2 tip = f.at(fs, wd.style == loadout::GunStyle::Ak ? -49 : -43);
-        g.fillOval(tip.x - 2, tip.y - 2, 4, 4);
-        g.setStroke(1);
-    }
-    if (L.optic == 1 && !L.pump) {
-        // Rear aperture sight.
-        block(g, f, -12, -40, 0, -26, RGBA(16, 17, 20), 0.0);
-        Vec2 hole = f.at(-6, -36);
-        g.setColor(RGBA(0, 0, 0));
-        g.fillOval(hole.x - 2, hole.y - 2, 4, 4);
-    }
-
-    // ---- optics ----
-    if (L.optic == 0) {
-        block(g, f, -12, -38, 36, -32, RGBA(14, 15, 18), 0.0);
-        block(g, f, -16, -64, 40, -38, RGBA(20, 22, 26), 0.3);
-        Vec2 lens0 = f.at(38, -60), lens1 = f.at(38, -42);
-        g.setColor(RGBA(80, 150, 200, 190));
-        g.setStroke(5, Cap::Round);
-        g.drawLine(lens0.x, lens0.y, lens1.x, lens1.y);
-        g.setColor(RGBA(255, 70, 60, 230));
-        Vec2 dot = f.at(38, -51);
-        g.fillOval(dot.x - 2.5, dot.y - 2.5, 5, 5);
-        g.setColor(RGBA(255, 255, 255, 90));
-        Vec2 gl = f.at(10, -60);
-        g.setStroke(2);
-        g.drawLine(gl.x, gl.y, f.at(32, -60).x, f.at(32, -60).y);
-        g.setStroke(1);
-    } else if (L.optic == 2) {
-        // Long scope on two rings: tube, flared front bell, turrets, lens.
-        block(g, f, -4, -42, 6, -32, RGBA(16, 17, 20), 0.0);
-        block(g, f, 76, -42, 86, -32, RGBA(16, 17, 20), 0.0);
-        block(g, f, -26, -60, 122, -44, RGBA(22, 24, 28), 0.3);
-        block(g, f, 122, -66, 144, -40, RGBA(18, 19, 22), 0.3);
-        block(g, f, 36, -66, 48, -60, RGBA(30, 32, 36), 0.0);   // elevation turret
-        block(g, f, 36, -42, 48, -36, RGBA(30, 32, 36), 0.0);
-        Vec2 l0 = f.at(145, -64), l1 = f.at(145, -42);
-        g.setColor(RGBA(90, 170, 230, 200));
-        g.setStroke(5, Cap::Round);
-        g.drawLine(l0.x, l0.y, l1.x, l1.y);
-        g.setColor(RGBA(255, 255, 255, 110));
-        g.setStroke(2);
-        g.drawLine(l0.x, l0.y + 4, l1.x, l1.y - 8);
-        g.setStroke(1);
-    }
-
-    // ---- suppressor can / muzzle device ----
-    if (canOff < 0.999) {
-        double s0 = canS0 - slide;
-        block(g, f, s0, -15, s0 + canLen, 15, RGBA(32, 33, 38), 0.25);
-        block(g, f, s0 + canLen - 5, -13, s0 + canLen, 13, RGBA(12, 13, 15), 0.0);
-        double twist = fit * 60;
-        for (double k = 0; k < canLen - 10; k += 11) {
-            double s = s0 + 6 + std::fmod(k + twist, canLen - 12);
-            tick(g, f, s, -14, 14, 1.5, RGBA(62, 64, 72, 190));
-        }
-        Vec2 hole = f.at(s0 + canLen, 0);
-        g.setColor(pal::Black);
-        g.fillOval(hole.x - 5, hole.y - 5, 10, 10);
-    } else {
-        double m0 = L.barrelEnd - slide;
-        double m1 = L.muzzleEnd - slide;
-        switch (L.muzzle) {
-            case 1:  // AK slant brake
-                block(g, f, m0, -9, m1 - 6, 9, RGBA(22, 23, 26), 0.25);
-                block(g, f, m1 - 12, -12, m1, 12, RGBA(14, 15, 17), 0.2);
-                break;
-            case 2:  // bare barrel muzzle
-                block(g, f, m0, -6, m1, 6, RGBA(16, 17, 20), 0.2);
-                break;
-            case 3:  // SMG: perforated shroud
-                block(g, f, m0, -12, m1, 12, RGBA(26, 28, 32), 0.25);
-                for (int k = 0; k < 4; k++) {
-                    block(g, f, m0 + 5 + k * 8, -6, m0 + 9 + k * 8, 6, RGBA(4, 5, 6), 0.0);
-                }
-                break;
-            case 4:  // LMG: heavy barrel, flash hider
-                block(g, f, m0, -12, m1 - 22, 12, RGBA(24, 25, 28), 0.25);
-                block(g, f, m1 - 22, -10, m1, 10, RGBA(14, 15, 18), 0.2);
-                for (int k = 0; k < 3; k++) {
-                    tick(g, f, m1 - 18 + k * 6, -10, 10, 2, RGBA(0, 0, 0, 200));
-                }
-                break;
-            case 5:  // sniper: big brake with ports
-                block(g, f, m0, -11, m1, 11, RGBA(18, 19, 22), 0.25);
-                for (int k = 0; k < 3; k++) {
-                    block(g, f, m0 + 8 + k * 7, -11, m0 + 11 + k * 7, -4, RGBA(0, 0, 0), 0.0);
-                }
-                break;
-            default:  // birdcage flash hider
-                block(g, f, m0, -9, m1, 9, RGBA(16, 17, 20), 0.25);
-                for (int k = 0; k < 3; k++) {
-                    tick(g, f, m0 + 6 + k * 7, -9, 9, 2, RGBA(0, 0, 0, 200));
-                }
-                break;
-        }
-        Vec2 hole = f.at(m1, 0);
-        g.setColor(pal::Black);
-        g.fillOval(hole.x - 4, hole.y - 4, 8, 8);
-    }
-
-    // ---- hands (on top of the gun) ----
-    if (!throwing) {
-        Vec2 palm = f.at(-30, 46);
-        g.setColor(glove);
-        g.fillRoundRect(palm.x - 20, palm.y - 20, 40, 44, 14, 14);
-        for (int k = 0; k < 4; k++) {
-            finger(g, f.at(-22, 34 + k * 11), f.at(-2, 38 + k * 11), 11, glove);
-        }
-        finger(g, f.at(-36, 36), f.at(-34, 6), 12, glove);
-        g.setColor(RGBA(70, 72, 80, 150));
-        Vec2 knuckle0 = f.at(-24, 32), knuckle1 = f.at(-24, 72);
-        g.setStroke(2);
-        g.drawLine(knuckle0.x, knuckle0.y, knuckle1.x, knuckle1.y);
-        g.setStroke(1);
-    }
-    {
-        double hs = handS;
-        Vec2 palm = f.at(hs, 28);
-        g.setColor(glove);
-        g.fillRoundRect(palm.x - 26, palm.y - 18, 52, 36, 14, 14);
-        for (int k = 0; k < 4; k++) {
-            finger(g, f.at(hs - 18 + k * 13, 22), f.at(hs - 20 + k * 13, -4), 11, glove);
-        }
-        finger(g, f.at(hs - 24, 14), f.at(hs - 2, -10), 12, glove);
-    }
-
-    // ---- muzzle flash ----
-    const double muzzleS = suppressedNow() && fit == 0 ? canS0 + canLen : L.muzzleEnd;
-    Vec2 tip = f.at(muzzleS - slide, 0);
-    if (muzzle > 0 && suppressedNow()) {
-        g.setColor(RGBA(255, 190, 90, 90));
-        g.fillOval(ii(tip.x) - 6, ii(tip.y) - 6, 12, 12);
-    } else if (muzzle > 0) {
-        double big = wd.style == loadout::GunStyle::Shotgun ? 1.6 : wd.style == loadout::GunStyle::Sniper ? 1.4 : 1.0;
-        g.setColor(RGBA(255, 170, 40, 150));
-        g.fillOval(ii(tip.x) - 18 * big, ii(tip.y) - 18 * big, 36 * big, 36 * big);
-        g.setColor(RGBA(255, 240, 190));
-        g.fillOval(ii(tip.x) - 7 * big, ii(tip.y) - 7 * big, 14 * big, 14 * big);
-        for (int k = 0; k < 4; k++) {
-            double a = k * kPi / 2 + kPi / 4;
-            g.setColor(RGBA(255, 210, 90, 170));
-            g.setStroke(3, Cap::Round);
-            g.drawLine(tip.x, tip.y, tip.x + std::cos(a) * 24 * big, tip.y + std::sin(a) * 24 * big);
-        }
-        g.setStroke(1);
-    }
-    g.setTransform(old);
-    drawShell(g);
-    drawGunVignette(g);
+    p.firingHand = throwT <= 0;
+    const cosmetics::UniformDef& u = cosmetics::uniform(profile_.uniform);
+    p.sleeve = RGBA(std::min(255, u.uniformDark.r + 18), std::min(255, u.uniformDark.g + 18), std::min(255, u.uniformDark.b + 18));
+    p.glove = RGBA(52, 54, 60);
+    return p;
 }
 
-void Game::drawSecondaryGun(Canvas& g) const {
-    double amp = 1 - ads01 * 0.85;
-    double sx = (bobX * 0.7 + swayX) * amp;
-    double sy = (bobY * 0.7 + swayY) * amp;
-    double rx = WIDTH - 200 + sx;
-    double ry = HEIGHT - 150 + sy + recoil * 1.2 + (reloadDip() * 0.75 + throwDip()) * 100 + player.crouchAmount * 25;
-    if (ads01 > 0) {
-        rx += (WIDTH / 2.0 - rx) * ads01 * 0.55;
-        ry += (HEIGHT / 2.0 + 60 - ry) * ads01 * 0.55;
-    }
-    double dx = WIDTH / 2.0 - rx;
-    double dy = HEIGHT / 2.0 - ry;
-    double len = std::max(1.0, std::hypot(dx, dy));
-    dx /= len;
-    dy /= len;
-    // +n points to the BOTTOM of the gun on screen (grip / trigger guard).
-    const GunFrame f{rx, ry, dx, dy, dy, -dx};
-    gSleeve = cosmetics::uniform(profile_.uniform).uniformDark;
-    const loadout::GunStyle st = wdef().style;
-    const bool revolver = st == loadout::GunStyle::Revolver;
-    const bool machine = st == loadout::GunStyle::MachinePistol;
+m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
+    using namespace m3;
+    const gunmodel::Pose hip = gunmodel::hipPose(player.slotWeapon[player.weapon]);
+    const gunmodel::Pose ads = gunmodel::adsPose(player.slotWeapon[player.weapon], gun);
+    const double a = ads01;
+    V3 pos = hip.pos + (ads.pos - hip.pos) * a;
+    double yaw = hip.yaw + (ads.yaw - hip.yaw) * a;
+    double pitch = hip.pitch + (ads.pitch - hip.pitch) * a;
+    double roll = 0;
 
-    const Affine old = g.getTransform();
+    // Walk bob, mouse sway (both calmer while aiming).
+    const double amp = 1 - a * 0.85;
+    pos.x += (bobX + swayX) * amp * 0.00055;
+    pos.y -= (bobY + swayY) * amp * 0.00055;
+
+    // Recoil: back along the bore and the muzzle climbs.
+    pos.z -= recoil * 0.0036;
+    pitch -= recoil * 0.0048;
+    pos.y += recoil * 0.0008;
+
+    // Reload / equipping a utility: the gun drops away and tips.
+    const double dip = reloadDip() + throwDip();
+    pos.y -= 0.20 * dip;
+    pitch += 0.55 * dip;
+    roll += std::sin(player.reloadT * 10) * 0.07 * reloadDip();
+    pos.y -= player.crouchAmount * 0.03;
+
+    // Fitting the suppressor: the gun swings in front of the face.
+    const double fit = suppressorFit01();
+    const double env = fit > 0 ? std::sin(fit * kPi) : 0.0;
+    pos.x -= 0.22 * env;
+    pos.y += 0.04 * env;
+    yaw += 0.45 * env;
+    roll -= 0.18 * env;
+
+    Xform x;
+    x.r = Mat3::rotZ(roll) * Mat3::rotY(yaw) * Mat3::rotX(pitch);
+    x.t = pos;
+    return x;
+}
+
+// The gun in perspective, pointing down the view, with the player's gloved
+// hands and sleeves. Built each frame (a few hundred polygons).
+void Game::drawViewmodel(Canvas& g) const {
+    const gunmodel::Params params = viewmodelParams();
+    const gunmodel::Result gun = gunmodel::build(params);
+    const m3::Xform xf = viewmodelPose(gun);
+    const m3::Camera cam = viewmodelCamera();
+    m3::Light light;
+    light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y))));
+    std::vector<m3::Poly2> polys;
+    m3::render(gun.model, xf, cam, light, polys);
     g.setStroke(1);
-    g.translate(rx, ry);
-    g.scale(1.3, 1.3);
-    g.translate(-rx, -ry);
-    const double sk = slideKick * 12;
-    const RGBA glove(30, 31, 34);
-
-    // Forearms (under the gun): firing arm and the support arm.
-    const bool throwing = throwT > 0;
-    Vec2 gripBase = f.at(0, 62);
-    if (!throwing) {
-        sleeve(g, gripBase.x + 14, gripBase.y + 44, 0.3, 0.95, 280, 22, 36);
-    }
-    Vec2 supp = f.at(40, 78);
-    sleeve(g, supp.x - 6, supp.y + 30, -0.35, 0.94, 260, 20, 32);
-
-    // Frame: dust cover, rail and the grip angled back.
-    block(g, f, -6, 12, 128, 26, RGBA(26, 27, 32), 0.3);
-    for (int k = 0; k < 3; k++) {
-        tick(g, f, 70 + k * 14, 14, 25, 3, RGBA(8, 9, 11));  // rail slots
-    }
-    {
-        Vec2 a = f.at(-10, 14), b = f.at(34, 14), c = f.at(18, 110), d = f.at(-30, 110);
-        const double xs[4] = {a.x, b.x, c.x, d.x};
-        const double ys[4] = {a.y, b.y, c.y, d.y};
-        g.setColor(revolver ? RGBA(112, 70, 38) : RGBA(24, 25, 29));
-        g.fillPolygon(xs, ys, 4);
-        if (machine) {
-            // Extended magazine below the grip.
-            Vec2 e0 = f.at(-28, 108), e1 = f.at(10, 108), e2 = f.at(6, 160), e3 = f.at(-34, 160);
-            const double ex[4] = {e0.x, e1.x, e2.x, e3.x};
-            const double ey[4] = {e0.y, e1.y, e2.y, e3.y};
-            g.setColor(RGBA(28, 29, 33));
-            g.fillPolygon(ex, ey, 4);
-            for (int k = 0; k < 4; k++) {
-                Vec2 r0 = f.at(-30, 118 + k * 11), r1 = f.at(8, 118 + k * 11);
-                g.setColor(RGBA(70, 72, 80, 140));
-                g.drawLine(r0.x, r0.y, r1.x, r1.y);
-            }
+    for (const m3::Poly2& q : polys) {
+        double xs[8], ys[8];
+        for (int i = 0; i < q.n; i++) {
+            xs[i] = q.x[i];
+            ys[i] = q.y[i];
         }
-        // Stippled panel on the grip.
-        for (int row = 0; row < 7; row++) {
-            for (int col = 0; col < 3; col++) {
-                Vec2 dot = f.at(-6 + col * 11 - row * 3.2, 28 + row * 11);
-                g.setColor(RGBA(62, 64, 72, 170));
-                g.fillRect(dot.x, dot.y, 3, 3);
-            }
+        g.setColor(q.color);
+        g.fillPolygon(xs, ys, q.n);
+        // A faint dark outline keeps the small parts readable.
+        g.setColor(RGBA(0, 0, 0, 58));
+        for (int i = 0; i < q.n; i++) {
+            int j = (i + 1) % q.n;
+            g.drawLine(xs[i], ys[i], xs[j], ys[j]);
         }
-        block(g, f, -28, 104, 14, 112, RGBA(40, 41, 46), 0.2);  // magazine base plate
     }
-    // Trigger guard + trigger.
-    along(g, f, 40, 98, 26, 3, RGBA(12, 13, 16));
-    tick(g, f, 98, 14, 26, 3, RGBA(12, 13, 16));
-    tick(g, f, 52, 14, 32, 3, RGBA(12, 13, 16));
-    along(g, f, 52, 90, 32, 3, RGBA(12, 13, 16));
-    tick(g, f, 70, 14, 28, 4, RGBA(100, 102, 110));
 
-    if (revolver) {
-        // Long barrel with an underlug, swing-out cylinder, hammer, rear sight.
-        block(g, f, 14, -12, 196, 2, RGBA(60, 62, 70), 0.3);
-        block(g, f, 40, 2, 188, 12, RGBA(48, 50, 58), 0.2);
-        block(g, f, 186, -16, 198, -4, RGBA(14, 15, 18), 0.0);   // front sight
-        block(g, f, 12, -26, 70, 16, RGBA(66, 68, 76), 0.3);      // cylinder
+    // Muzzle flash at the projected tip.
+    const m3::V3 tipView = xf.apply(gun.muzzle);
+    const m3::V3 tip = m3::project(tipView, cam);
+    if (muzzle > 0 && suppressedNow()) {
+        g.setColor(RGBA(255, 190, 90, 90));
+        g.fillOval(tip.x - 8, tip.y - 8, 16, 16);
+    } else if (muzzle > 0) {
+        const loadout::WeaponDef& wd = wdef();
+        double big = wd.style == loadout::GunStyle::Shotgun ? 1.7 : wd.style == loadout::GunStyle::Sniper ? 1.5 : 1.0;
+        g.setColor(RGBA(255, 170, 40, 150));
+        g.fillOval(tip.x - 26 * big, tip.y - 26 * big, 52 * big, 52 * big);
+        g.setColor(RGBA(255, 240, 190));
+        g.fillOval(tip.x - 10 * big, tip.y - 10 * big, 20 * big, 20 * big);
         for (int k = 0; k < 5; k++) {
-            tick(g, f, 16 + k * 10.5, -24, 14, 3, RGBA(30, 32, 38));  // flutes
+            double a = k * kPi * 2 / 5 + timeNow * 40;
+            g.setColor(RGBA(255, 210, 90, 170));
+            g.setStroke(3, Cap::Round);
+            g.drawLine(tip.x, tip.y, tip.x + std::cos(a) * 34 * big, tip.y + std::sin(a) * 34 * big);
         }
-        block(g, f, -22, -22, 16, 8, RGBA(58, 60, 68), 0.3);      // frame behind the cylinder
-        block(g, f, -26 + slideKick * 8, -34, -10 + slideKick * 8, -22, RGBA(40, 42, 48), 0.2);  // hammer
-        block(g, f, -26, -26, -12, -20, RGBA(14, 15, 18), 0.0);   // rear sight
-        along(g, f, 14, 196, -12, 2, RGBA(150, 154, 164, 200));
-    } else {
-    // Barrel tip and slide (kicks back on recoil).
-    block(g, f, 150, -10, 192, 4, RGBA(14, 15, 18), 0.2);
-    block(g, f, -34 - sk, -24, 170 - sk, 12, RGBA(40, 41, 47), 0.3);
-    // Slide detail: serrations front and back, ejection port, slide lock.
-    for (int k = 0; k < 6; k++) {
-        tick(g, f, -26 - sk + k * 5, -22, 10, 1.5, RGBA(10, 11, 13, 190));
-        tick(g, f, 122 - sk + k * 5, -22, 10, 1.5, RGBA(10, 11, 13, 190));
+        g.setStroke(1);
     }
-    block(g, f, 40 - sk, -20, 90 - sk, -4, RGBA(6, 7, 9), 0.0);
-    block(g, f, 46 - sk, -18, 70 - sk, -12, RGBA(150, 120, 60), 0.0);  // chambered round gleam
-    along(g, f, -34 - sk, 170 - sk, -24, 2, RGBA(120, 124, 134, 200));
-    if (machine) {
-        for (int k = 0; k < 3; k++) {
-            block(g, f, 140 - sk + k * 9, -24, 145 - sk + k * 9, -14, RGBA(0, 0, 0), 0.0);  // compensator ports
-        }
-        block(g, f, 150 - sk, -22, 172 - sk, 12, RGBA(24, 25, 29), 0.2);
-    }
-    // Sights: rear notch and front post with a dot.
-    block(g, f, -30 - sk, -32, -14 - sk, -24, RGBA(14, 15, 18), 0.0);
-    tick(g, f, -22 - sk, -31, -25, 2, RGBA(0, 0, 0));
-    block(g, f, 152 - sk, -31, 164 - sk, -24, RGBA(14, 15, 18), 0.0);
-    {
-        Vec2 d = f.at(158 - sk, -29);
-        g.setColor(RGBA(190, 255, 180));
-        g.fillOval(d.x - 1.5, d.y - 1.5, 3, 3);
-        Vec2 r0 = f.at(-22 - sk, -30), r1 = f.at(-22 - sk, -26);
-        g.setColor(RGBA(190, 255, 180, 170));
-        g.drawLine(r0.x, r0.y, r1.x, r1.y);
-    }
-
-    }
-
-    // Hands: firing hand wraps the grip, support hand cups it from below.
-    {
-        if (!throwing) {
-            Vec2 palm = f.at(-12, 52);
-            g.setColor(glove);
-            g.fillRoundRect(palm.x - 22, palm.y - 24, 44, 52, 14, 14);
-            for (int k = 0; k < 3; k++) {
-                finger(g, f.at(-6, 40 + k * 12), f.at(30, 44 + k * 12), 12, glove);
-            }
-            finger(g, f.at(-26, 34), f.at(40, 18), 12, glove);  // thumb along the frame
-        }
-        Vec2 s = f.at(30, 82);
-        g.setColor(RGBA(34, 35, 38));
-        g.fillRoundRect(s.x - 28, s.y - 16, 56, 34, 14, 14);
-        for (int k = 0; k < 3; k++) {
-            finger(g, f.at(8 + k * 12, 94), f.at(14 + k * 12, 64), 11, RGBA(34, 35, 38));
-        }
-    }
-
-    // Muzzle.
-    Vec2 tip = f.at(revolver ? 198 : 192, -3);
-    g.setColor(pal::Black);
-    g.fillOval(ii(tip.x) - 3, ii(tip.y) - 3, 6, 6);
-    if (muzzle > 0) {
-        g.setColor(RGBA(255, 190, 80, 150));
-        g.fillOval(ii(tip.x) - 13, ii(tip.y) - 13, 26, 26);
-        g.setColor(pal::TracerCore);
-        g.fillOval(ii(tip.x) - 5, ii(tip.y) - 5, 10, 10);
-    }
-    g.setTransform(old);
-
-    if (shellT < 0.8) {
-        double fs = 1.0 - shellT / 0.8;
-        g.setColor(RGBA(220, 170, 60, static_cast<int>(255 * fs)));
-        g.fillOval(ii(shellX), ii(shellY), 7, 7);
-    }
+    drawShell(g);
     drawGunVignette(g);
 }
 

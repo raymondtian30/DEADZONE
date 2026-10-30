@@ -18,6 +18,7 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewDirY.assign(WIDTH, 0);
 
     profile_.load(options.profilePath);
+    settings_.load(options.settingsPath);
     envChoice = options.env;
     loadVisualAssets();
     loadSounds();
@@ -71,6 +72,9 @@ void Game::resetRound() {
     heardT = alertedT = 0;
     kills = shotsFired = shotsHit = 0;
     throwT = 0;
+    deathCause.clear();
+    unequipUtility();
+    equipAnim = 0;
     aliveTime = 0;
     fadeIn = 1.0;
     damageDirs.clear();
@@ -128,6 +132,10 @@ void Game::addMouseLook(double dx, double dy) {
 }
 
 void Game::pressTrigger() {
+    if (utilEquipped) {
+        throwUtility();   // click throws what is in your hand
+        return;
+    }
     triggerEdge = true;
     if (fm() == loadout::BURST) {
         player.burstLeft = 3;
@@ -153,6 +161,7 @@ void Game::toggleCamera() {
 }
 
 void Game::selectWeapon(int weapon) {
+    unequipUtility();
     player.weapon = weapon;
     player.reloading = false;
     player.reloadT = 0;
@@ -185,7 +194,20 @@ void Game::applyLoadout() {
     nvgOn = false;
     player.blindT = 0;
     player.deafT = 0;
-    audio.setMasterVolume(1.0f);
+    applyAudioSettings();
+}
+
+void Game::setSettings(const settings::Settings& s) {
+    settings_ = s;
+    settings_.clamp();
+    applyAudioSettings();
+}
+
+// Master volume = the player's setting x the flashbang deafness.
+void Game::applyAudioSettings() {
+    const double deaf = 1.0 - 0.8 * std::min(1.0, player.deafT / 1.5);
+    audio.setMasterVolume(static_cast<float>(settings_.masterVolume * deaf));
+    audio.setRainVolume(static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume));
 }
 
 // Takes effect on the next deployment (new map / restart).
@@ -236,19 +258,8 @@ void Game::cycleUtility() {
     clickSound();
 }
 
-// G: lob the selected utility along the view direction.
-void Game::throwUtility() {
-    const int type = player.utilSel;
-    if (player.health <= 0 || throwT > 0) {
-        return;
-    }
-    if (player.util[type] <= 0) {
-        shootMsg(std::string("NO ") + loadout::utilDef(type).name);
-        return;
-    }
-    player.util[type]--;
-    throwT = 0.5;
-    throwKind = type;
+// The utility as it leaves the hand: position, velocity and arc follow the view.
+Grenade Game::makeThrown(int type) const {
     double power = 520 + std::max(0.0, -player.pitch) * 600;
     double sx = player.x + std::cos(player.angle) * 30;
     double sy = player.y + std::sin(player.angle) * 30;
@@ -260,10 +271,90 @@ void Game::throwUtility() {
                loadout::utilDef(type).fuse);
     gr.kind = type;
     gr.vh = 0.9 + std::max(0.0, -player.pitch) * 1.5;
-    grenades.push_back(gr);
+    return gr;
+}
+
+void Game::unequipUtility() {
+    utilEquipped = false;
+    gDown = false;
+    traj.clear();
+}
+
+// G: tap takes the selected utility out (click throws it, tap again puts it
+// away); hold shows where it will land, and releasing the key throws it.
+void Game::grenadeKey(bool down) {
+    if (down) {
+        if (player.health <= 0 || throwT > 0) {
+            return;
+        }
+        gDown = true;
+        gDownT = 0;
+        gWasEquipped = utilEquipped;
+        if (!utilEquipped) {
+            if (player.util[player.utilSel] <= 0) {
+                shootMsg(std::string("NO ") + loadout::utilDef(player.utilSel).name);
+                gDown = false;
+                return;
+            }
+            utilEquipped = true;
+            player.reloading = false;
+            shootMsg(std::string(loadout::utilDef(player.utilSel).name) + " READY  -  CLICK TO THROW, HOLD G TO AIM");
+        }
+        return;
+    }
+    if (!gDown) {
+        return;
+    }
+    gDown = false;
+    if (utilEquipped) {
+        if (gDownT >= 0.22) {
+            throwUtility();        // held to aim: letting go throws
+        } else if (gWasEquipped) {
+            unequipUtility();      // a second tap puts it away
+            shootMsg("GUN READY");
+        }
+    }
+    traj.clear();
+}
+
+// Throw the selected utility (from the equipped state, or directly).
+void Game::throwUtility() {
+    const int type = player.utilSel;
+    if (player.health <= 0 || throwT > 0) {
+        return;
+    }
+    if (player.util[type] <= 0) {
+        shootMsg(std::string("NO ") + loadout::utilDef(type).name);
+        unequipUtility();
+        return;
+    }
+    player.util[type]--;
+    throwT = 0.5;
+    throwKind = type;
+    grenades.push_back(makeThrown(type));
     playLocal(sfx.whoosh, 0.7);
     playerNoise(26, sound::Category::Footstep, "THROW");
     shootMsg(std::string(loadout::utilDef(type).name) + " OUT  (" + std::to_string(player.util[type]) + " LEFT)");
+    unequipUtility();
+}
+
+// While G is held: simulate the throw with the same physics the grenade will use.
+void Game::updateTrajectory() {
+    traj.clear();
+    if (!utilEquipped || !gDown || gDownT < 0.22 || player.util[player.utilSel] <= 0 || player.health <= 0) {
+        return;
+    }
+    Grenade g = makeThrown(player.utilSel);
+    const double dt = 1.0 / 60.0;
+    const int steps = static_cast<int>(g.fuse / dt);
+    traj.push_back({g.x, g.y, g.h});
+    for (int i = 1; i <= steps; i++) {
+        stepGrenadeBody(g, dt, nullptr);
+        if (i % 3 == 0) {
+            traj.push_back({g.x, g.y, g.h});
+        }
+    }
+    trajLanding = {g.x, g.y};
 }
 
 // Screenshot helper: stand a few metres in front of the nearest enemy with
@@ -345,7 +436,7 @@ void Game::applyEnvironment() {
     thunderMaskT = 0;
     thunders.clear();
     nextBolt = 4 + 6 * 0.5;
-    audio.setRain(envLook.rain, static_cast<float>(0.16 + 0.2 * envLook.rainDensity));
+    audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume));
 }
 
 // Lightning, the thunder that follows it, and its masking of noise.
@@ -371,7 +462,7 @@ void Game::updateEnvironment(double dt) {
     for (Thunder& t : thunders) {
         t.delay -= dt;
         if (t.delay <= 0) {
-            playLocal(t.close ? sfx.thunderClose : sfx.thunderFar, t.close ? 1.0 : 0.85);
+            playLocal(t.close ? sfx.thunderClose : sfx.thunderFar, (t.close ? 1.0 : 0.85) * settings_.weatherVolume);
             thunderMaskT = bal::THUNDER_MASK_TIME;
         }
     }

@@ -100,7 +100,10 @@ void handleActionKeys(Game& game) {
         game.kickDoor();
     }
     if (IsKeyPressed(KEY_G)) {
-        game.throwUtility();
+        game.grenadeKey(true);
+    }
+    if (IsKeyReleased(KEY_G)) {
+        game.grenadeKey(false);
     }
     if (IsKeyPressed(KEY_B)) {
         game.toggleNvg();
@@ -126,6 +129,7 @@ int main(int argc, char** argv) {
     bool hasYaw = false;
     bool frameEnemy = false;
     bool menuShot = false;
+    bool settingsShot = false;
     bool thirdShot = false;
     bool grenadeShot = false;
     bool centerShot = false;
@@ -179,6 +183,8 @@ int main(int argc, char** argv) {
             grenadeShot = true;
         } else if (std::strcmp(argv[i], "--menu") == 0) {
             menuShot = true;
+        } else if (std::strcmp(argv[i], "--settings") == 0) {
+            settingsShot = true;
         } else if (std::strcmp(argv[i], "--frame-enemy") == 0) {
             frameEnemy = true;
         } else if (std::strcmp(argv[i], "--fit-suppressor") == 0) {
@@ -194,6 +200,7 @@ int main(int argc, char** argv) {
         options.profilePath = defaultProfilePath();
         options.env = {-1, -1};   // a fresh sky every mission until the menu says otherwise
     }
+    if (!scripted) options.settingsPath = settings::defaultSettingsPath();
     if (timeShot > -2) options.env.time = timeShot;
     if (weatherShot > -2) options.env.weather = weatherShot;
 
@@ -213,12 +220,17 @@ int main(int argc, char** argv) {
     canvas.init(assets, GetWindowScaleDPI().x);
 
     {
-        enum class Screen { Menu, Playing, Paused };
+        enum class Screen { Menu, Playing, Paused, Settings };
         // Interactive runs start at the menu; screenshot runs go straight in.
         Screen screen = scripted && !menuShot ? Screen::Playing : Screen::Menu;
+        if (settingsShot) {
+            screen = Screen::Settings;
+        }
         MainMenu mainMenu;
         mainMenu.openTab(tabShot);
         PauseMenu pauseMenu;
+        SettingsMenu settingsMenu;
+        Screen settingsFrom = Screen::Menu;   // where BACK returns to
         Game game(audio, assets, options);
         if (frameEnemy) {
             game.frameNearestEnemy();
@@ -302,6 +314,9 @@ int main(int argc, char** argv) {
                         game.setEnvChoice(mainMenu.environment());
                         game.newLevel(mainMenu.layout());
                         enterPlay();
+                    } else if (a == MenuAction::Settings) {
+                        settingsFrom = Screen::Menu;
+                        enterMenu(Screen::Settings);
                     } else if (a == MenuAction::Quit) {
                         quit = true;
                     }
@@ -330,6 +345,9 @@ int main(int argc, char** argv) {
                     } else if (a == MenuAction::Loadout) {
                         mainMenu.openTab(1);
                         enterMenu(Screen::Menu);
+                    } else if (a == MenuAction::Settings) {
+                        settingsFrom = Screen::Paused;
+                        enterMenu(Screen::Settings);
                     } else if (a == MenuAction::MainMenu) {
                         game.newLevel(mainMenu.layout());
                         mainMenu.openTab(0);
@@ -339,20 +357,40 @@ int main(int argc, char** argv) {
                     }
                     break;
                 }
+                case Screen::Settings: {
+                    settings::Settings edited = game.settings();
+                    MenuAction a = scripted ? MenuAction::None : settingsMenu.update(edited);
+                    if (a == MenuAction::SettingsChanged) {
+                        game.setSettings(edited);
+                        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+                            game.saveSettings();   // not on every frame of a slider drag
+                        }
+                    } else if (a == MenuAction::Back) {
+                        game.saveSettings();
+                        enterMenu(settingsFrom);
+                    }
+                    break;
+                }
             }
             audio.update();
 
             BeginDrawing();
             ClearBackground(BLACK);
             canvas.beginFrame();
-            if (screen == Screen::Menu) {
+            const bool backdrop = screen == Screen::Menu || (screen == Screen::Settings && settingsFrom == Screen::Menu);
+            if (backdrop) {
                 game.renderBackdrop(canvas, dt);
-                mainMenu.draw(canvas, menuTime, game.profile(), game);
+                if (screen == Screen::Menu) {
+                    mainMenu.draw(canvas, menuTime, game.profile(), game);
+                }
             } else {
                 game.render(canvas);
                 if (screen == Screen::Paused) {
                     pauseMenu.draw(canvas, game.currentMapName());
                 }
+            }
+            if (screen == Screen::Settings) {
+                settingsMenu.draw(canvas, game.settings());
             }
             cpuMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             EndDrawing();

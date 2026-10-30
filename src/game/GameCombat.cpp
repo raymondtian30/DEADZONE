@@ -174,7 +174,7 @@ void Game::shootOne() {
     if (now - lastShot < wd.fireDelay) {
         return;
     }
-    if (player.reloading || player.suppressorT > 0) {
+    if (player.reloading || player.suppressorT > 0 || utilEquipped) {
         return;
     }
 
@@ -259,7 +259,7 @@ void Game::shootOne() {
             double bulletOff = normAng(angle - baseAim) / (viewFov() * 0.5) * (WIDTH * 0.5);
             Vec2 tail = sceneFromScreen(muzzleScreen.x, muzzleScreen.y);
             Vec2 head = sceneFromScreen(WIDTH / 2.0 + bulletOff,
-                                        HEIGHT / 2.0 - bullet.verticalSpread * 900 + (rand.nextDouble() * 2.0 - 1.0) * 6);
+                                        HEIGHT / 2.0 - bullet.verticalSpread * 900 * zoomK() + (rand.nextDouble() * 2.0 - 1.0) * 6);
             Tracer tracer;
             tracer.s1x = tail.x;
             tracer.s1y = tail.y;
@@ -294,6 +294,7 @@ void Game::shootOne() {
 }
 
 void Game::startReload() {
+    unequipUtility();
     const loadout::WeaponDef& wd = wdef();
     if (player.reloading || player.suppressorT > 0) {
         return;
@@ -330,10 +331,10 @@ void Game::updateReload(double dt) {
 // Gun drops while the throwing hand is busy.
 double Game::throwDip() const {
     if (throwT <= 0) {
-        return 0;
+        return equipAnim * 0.9;
     }
     double t = 1.0 - throwT / 0.5;
-    return t < 0.2 ? t / 0.2 : t > 0.8 ? (1 - t) / 0.2 : 1.0;
+    return std::max(t < 0.2 ? t / 0.2 : t > 0.8 ? (1 - t) / 0.2 : 1.0, equipAnim * 0.9);
 }
 
 double Game::reloadDip() const {
@@ -374,30 +375,16 @@ Vec2 Game::crosshairWorldHit() const {
     return {e.x + std::cos(player.angle) * hit.dist, e.y + std::sin(player.angle) * hit.dist};
 }
 
-// Screen position of the barrel tip of the hip-fire viewmodel.
+// Screen position of the barrel tip of the viewmodel (where tracers start).
 Vec2 Game::barrelToScreen() const {
-    double amp = 1 - ads01 * 0.85;
-    double sx = (bobX + swayX) * amp;
-    double sy = (bobY + swayY) * amp;
-    double rx = WIDTH - 150 + sx;
-    double ry = HEIGHT - 73 + sy + recoil * 1.4 + (reloadDip() + throwDip()) * 120 + player.crouchAmount * 35;
-    if (player.weapon == 1) {
-        rx = WIDTH - 170 + (bobX * 0.7 + swayX) * amp;
-        ry = HEIGHT - 120 + (bobY * 0.7 + swayY) * amp + recoil * 1.2 + reloadDip() * 90
-                + player.crouchAmount * 25;
-    }
-    if (ads01 > 0) {
-        rx += (WIDTH / 2.0 - rx) * ads01 * 0.55;
-        ry += (HEIGHT / 2.0 + 60 - ry) * ads01 * 0.55;
-    }
-    double dx = WIDTH / 2.0 - rx;
-    double dy = HEIGHT / 2.0 - ry;
-    double len = std::max(1.0, std::hypot(dx, dy));
-    dx /= len;
-    dy /= len;
-    double reach = (player.weapon == 1 ? 190 * wdef().viewLen : 300 * wdef().viewLen - ads01 * 90) + slideKick * 10;
-    return {static_cast<double>(static_cast<int>(rx + dx * (reach - 74))),
-            static_cast<double>(static_cast<int>(ry + dy * (reach - 74)))};
+    const gunmodel::Result gun = gunmodel::build(viewmodelParams());
+    const m3::Xform xf = viewmodelPose(gun);
+    m3::Camera cam;
+    cam.f = WIDTH * 0.5 / std::tan(toRadians(75.0) * 0.5);
+    cam.cx = WIDTH / 2.0;
+    cam.cy = HEIGHT / 2.0;
+    const m3::V3 tip = m3::project(xf.apply(gun.muzzle), cam);
+    return {tip.x, tip.y};
 }
 
 // ============================================================
@@ -445,8 +432,9 @@ void Game::updateGame(double dt) {
 
     // Aiming slows the mouse in proportion to the zoom (sniper scopes most).
     double sensScale = 1.0 - ads01 * (1.0 - std::max(0.18, wdef().adsFov / FOV));
+    sensScale *= settings_.mouseSens * (1.0 + ads01 * (settings_.aimSens - 1.0));
     player.angle += look * MOUSE_SENS * sensScale;
-    player.pitch += -pitchMove * MOUSE_Y_SENS * sensScale;
+    player.pitch += (settings_.invertY ? pitchMove : -pitchMove) * MOUSE_Y_SENS * sensScale;
     player.pitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, player.pitch));
 
     // Mouse flick adds a touch of gun sway (decays below).
@@ -455,8 +443,26 @@ void Game::updateGame(double dt) {
 
     // ---- stance ----
     player.crouched = input.crouch;
-    player.sprinting = input.sprint && !player.crouched
+    const bool scopedSniper = wdef().style == loadout::GunStyle::Sniper && ads01 > 0.5;
+    // Aiming a sniper rifle: Shift holds your breath instead of sprinting.
+    player.sprinting = input.sprint && !player.crouched && !scopedSniper
             && (input.forward || input.left || input.back || input.right);
+    breathHeld = scopedSniper && input.sprint && breathLeft > 0;
+    breathLeft = std::max(0.0, std::min(3.0, breathLeft + (breathHeld ? -dt : dt * 0.6)));
+    if (breathLeft <= 0) {
+        breathHeld = false;
+    }
+    // The scope drifts with your pulse and breathing; holding your breath nearly stills it.
+    {
+        double amp = scopedSniper ? (breathHeld ? 0.12 : 1.0) * (player.crouched ? 0.6 : 1.0)
+                        * (1.0 + std::min(1.0, std::hypot(velX, velY) / 200.0)) : 0.0;
+        double sx = (std::sin(timeNow * 1.1) * 0.7 + std::sin(timeNow * 2.9 + 1.0) * 0.3) * 0.0020 * amp;
+        double sy = (std::sin(timeNow * 0.9 + 2.0) * 0.7 + std::sin(timeNow * 2.3) * 0.3) * 0.0016 * amp;
+        player.angle += sx - scopeSwayX;
+        player.pitch += sy - scopeSwayY;
+        scopeSwayX = sx;
+        scopeSwayY = sy;
+    }
 
     // player.lean: -1 = full lean LEFT (Q), +1 = full lean RIGHT (E).
     double leanTarget = (input.leanRight ? 1 : 0) - (input.leanLeft ? 1 : 0);
@@ -638,6 +644,37 @@ void Game::updatePlayerMovement(double moved) {
 // GRENADES
 // ============================================================
 
+// Arc: height rises then falls; on the floor it rolls with friction. Shared
+// by the live grenades and the trajectory preview.
+void Game::stepGrenadeBody(Grenade& gr, double dt, bool* hardBounce) const {
+    gr.vh -= 3.2 * dt;
+    gr.h += gr.vh * dt;
+    if (gr.h <= 0.04) {
+        gr.h = 0.04;
+        if (gr.vh < -0.4 && hardBounce) {
+            *hardBounce = true;
+        }
+        gr.vh = std::fabs(gr.vh) * 0.35;
+        gr.vx *= 0.6;
+        gr.vy *= 0.6;
+    }
+    double nx = gr.x + gr.vx * dt;
+    double ny = gr.y + gr.vy * dt;
+    if (!isFree(nx, gr.y, 5)) {
+        gr.vx = -gr.vx * 0.45;
+        nx = gr.x;
+    }
+    if (!isFree(gr.x, ny, 5)) {
+        gr.vy = -gr.vy * 0.45;
+        ny = gr.y;
+    }
+    gr.x = nx;
+    gr.y = ny;
+    double friction = gr.h <= 0.05 ? std::max(0.0, 1 - dt * 2.5) : 1.0;
+    gr.vx *= friction;
+    gr.vy *= friction;
+}
+
 void Game::updateGrenades(double dt) {
     for (Grenade& gr : grenades) {
         if (gr.kind == loadout::UTIL_DECOY) {
@@ -658,34 +695,12 @@ void Game::updateGrenades(double dt) {
         } else {
             gr.fuse -= dt;
         }
-        // Arc: height rises then falls; on the floor it rolls with friction.
-        gr.vh -= 3.2 * dt;
-        gr.h += gr.vh * dt;
-        if (gr.h <= 0.04) {
-            gr.h = 0.04;
-            if (gr.vh < -0.4) {
-                emitSound(gr.x, gr.y, bal::NOISE_GRENADE_BOUNCE, sound::Category::Impact, -1, 0.3);
-                meterNoise(bal::NOISE_GRENADE_BOUNCE, "GRENADE BOUNCE");
-            }
-            gr.vh = std::fabs(gr.vh) * 0.35;
-            gr.vx *= 0.6;
-            gr.vy *= 0.6;
+        bool hard = false;
+        stepGrenadeBody(gr, dt, &hard);
+        if (hard) {
+            emitSound(gr.x, gr.y, bal::NOISE_GRENADE_BOUNCE, sound::Category::Impact, -1, 0.3);
+            meterNoise(bal::NOISE_GRENADE_BOUNCE, "GRENADE BOUNCE");
         }
-        double nx = gr.x + gr.vx * dt;
-        double ny = gr.y + gr.vy * dt;
-        if (!isFree(nx, gr.y, 5)) {
-            gr.vx = -gr.vx * 0.45;
-            nx = gr.x;
-        }
-        if (!isFree(gr.x, ny, 5)) {
-            gr.vy = -gr.vy * 0.45;
-            ny = gr.y;
-        }
-        gr.x = nx;
-        gr.y = ny;
-        double friction = gr.h <= 0.05 ? std::max(0.0, 1 - dt * 2.5) : 1.0;
-        gr.vx *= friction;
-        gr.vy *= friction;
 
         // Enemies who see it land nearby run for it.
         if (gr.kind == loadout::UTIL_FRAG && gr.fuse < bal::GRENADE_FUSE - 0.35) {
@@ -802,8 +817,7 @@ void Game::flashbangAt(double x, double y) {
 void Game::updateFlashEffects(double dt) {
     player.blindT = std::max(0.0, player.blindT - dt);
     player.deafT = std::max(0.0, player.deafT - dt);
-    float master = static_cast<float>(1.0 - 0.8 * std::min(1.0, player.deafT / 1.5));
-    audio.setMasterVolume(master);
+    applyAudioSettings();
 }
 
 void Game::drawFlashOverlay(Canvas& g) const {
@@ -812,8 +826,9 @@ void Game::drawFlashOverlay(Canvas& g) const {
     }
     double f = player.blindT / std::max(0.01, player.blindTotal);
     double a = f > 0.55 ? 1.0 : (f / 0.55) * (f / 0.55);
-    a *= blindMax;
-    g.setColor(RGBA(255, 252, 240, static_cast<int>(255 * std::min(1.0, a))));
+    a *= blindMax * settings_.flashStrength;
+    RGBA c = settings::flashColorRgb(settings_.flashColor);
+    g.setColor(RGBA(c.r, c.g, c.b, static_cast<int>(255 * std::min(1.0, a))));
     g.fillRect(0, 0, WIDTH, HEIGHT);
 }
 
@@ -855,9 +870,16 @@ void Game::explode(double x, double y) {
             damageEnemy(e, dmg, player.x, player.y);
         }
     }
+    // The blast hurts you exactly like it hurts them: point blank is lethal.
     double pd = std::hypot(player.x - x, player.y - y);
     if (pd < bal::GRENADE_RADIUS && los(x, y, player.x, player.y)) {
-        player.health = std::max(0.0, player.health - (bal::GRENADE_DAMAGE * 0.6 * (1 - pd / bal::GRENADE_RADIUS) + 5));
+        double dmg = bal::GRENADE_DAMAGE * (1 - pd / bal::GRENADE_RADIUS) + 15;
+        const bool wasAlive = player.health > 0;
+        player.health = std::max(0.0, player.health - dmg);
+        damageDirs.push_back({std::atan2(y - player.y, x - player.x), 1.0});
+        if (wasAlive && player.health <= 0) {
+            deathCause = "BLOWN UP BY YOUR OWN GRENADE";
+        }
     }
     recoil = std::min(14.0, recoil + 10 * std::max(0.0, 1 - pd / 1500));
     recoilPitch = std::min(0.05, recoilPitch + 0.03 * std::max(0.0, 1 - pd / 1500));
@@ -947,6 +969,7 @@ void Game::updateProjectiles(double dt) {
             }
             impacts.emplace_back(player.x, player.y);
             if (wasAlive && player.health <= 0) {
+                deathCause = "SHOT";
                 for (Enemy& e : enemies) {
                     if (!e.dead && e.canSee) {
                         enemyVoice(e, Voice::TargetDown, true);
@@ -1006,6 +1029,11 @@ void Game::updateEffects(double dt) {
 // Recoil, ejected shell, procedural bob and sway.
 void Game::updateViewmodel(double dt) {
     muzzle = std::max(0.0, muzzle - dt * 6.0);
+    equipAnim += ((utilEquipped ? 1.0 : 0.0) - equipAnim) * std::min(1.0, dt * 10.0);
+    if (gDown) {
+        gDownT += dt;
+    }
+    updateTrajectory();
     if (pumpT > 0) {
         pumpT -= dt;
         if (!pumpSoundDone && pumpT < wdef().fireDelay * 0.55) {

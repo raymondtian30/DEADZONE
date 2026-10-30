@@ -65,7 +65,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         {RGBA(76, 82, 96), RGBA(50, 54, 66), RGBA(58, 62, 74), RGBA(40, 44, 50), RGBA(46, 50, 56),
          RGBA(26, 28, 32), RGBA(170, 126, 96)},
     };
-    const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, HEIGHT * WALL_SCALE / std::max(1.0, distance)));
+    const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, distance)));
 
     // Facing relative to the camera: front / side / back view and which
     // side of the screen the weapon points to.
