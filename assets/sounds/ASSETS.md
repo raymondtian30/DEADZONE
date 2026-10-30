@@ -25,8 +25,14 @@ That copy plays when a sound reaches the player through walls or closed doors.
 | `vo_target_engaged`, `vo_call_for_backup`, `vo_cover_me`, `vo_go_go_go`, `vo_hold`, `vo_look_out`, `vo_reloading`, `vo_suppressing_fire`, `vo_watch_my_back`, `vo_get_down`, `vo_medic`, `vo_target_destroyed` | Enemy callouts shouted from their position | Male lines of [Voiceover pack (40+ lines)](https://opengameart.org/content/voiceover-pack-40-lines) (Kenney) | CC0 |
 | `radio_*` (same twelve names) | The same callouts heard over a squad mate's radio | Derived from the `vo_*` lines: band-limited to 420–2600 Hz, overdriven and mixed with static | CC0 |
 
-Sounds in `assets/` itself (`gunshot.wav`, `gun-reload.wav`) were already in
-the project; their origin isn't recorded in the repository.
+The player's rifle shot and reload live in `assets/` itself, made by `tools/process_player_sounds.py`:
+
+| File | Used for | Source (author) | Licence |
+|---|---|---|---|
+| `gunshot.wav` | Player rifle shot (and the near enemy shot) | [Random gunfire SFX](https://opengameart.org/content/random-gunfire-sfx) (iamoneabe), layered with a slowed, low-passed copy and echoes | CC0 |
+| `gun-reload.wav` | Player reload | `assaultriflereload1.wav` from [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) (SpringySpringo) | CC0 |
+
+The older `gunshot_far` was derived from the previous, unattributed `gunshot.wav` and is the only sample here without a recorded web origin.
 | `flashbang` | Flashbang detonation | [Flash bang sound](https://opengameart.org/content/flash-bang-sound) (teeeece), first 3.6 s | CC0 |
 | `shotgun_shot`, `sniper_shot`, `revolver_shot` | Pump shotgun, sniper rifle and revolver reports | Derived from [Random gunfire SFX](https://opengameart.org/content/random-gunfire-sfx) (iamoneabe): pitched down, low-passed and given echoes | CC0 |
 | `smg_shot` | MP5 and machine pistol | Derived from `22 Pistol.wav` ([Gunshots](https://opengameart.org/content/gunshots), kurt): pitched up and shortened | CC0 |

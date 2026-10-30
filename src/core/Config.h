@@ -44,9 +44,9 @@ inline constexpr double PLAYER_BULLET_LIFE = 1.5;
 inline constexpr double SECONDARY_SPREAD = 0.0016;
 
 // Sideways camera shift (world units) when leaning with Q/E.
-inline constexpr double LEAN_EYE_SHIFT = 150;
+inline constexpr double LEAN_EYE_SHIFT = 48;
 // Camera roll (radians) at full lean.
-inline constexpr double LEAN_ROLL_MAX = 0.05;
+inline constexpr double LEAN_ROLL_MAX = 0.08;
 
 // Extra spread added while moving / sprinting.
 inline constexpr double MOVE_SPREAD_PENALTY = 0.0025;

@@ -1138,9 +1138,9 @@ TEST(leaning_round_a_corner_lets_the_bullets_through) {
     // Leaning right moves the head (and the gun) past the wall's end.
     auto fireFromLean = [](double lean) {
         GameTest t;
-        t.setMap({{1450, 0, 30, 1100}});
+        t.setMap({{1450, 0, 30, 1030}});
         t.placePlayer(1400, 1000, 0);
-        t.addEnemy(2000, 1160, cfg::kPi, bal::Personality::Cautious);
+        t.addEnemy(2000, 1048, cfg::kPi, bal::Personality::Cautious);
         InputState in;
         in.leanRight = lean > 0;
         t.run(0.6, in);
