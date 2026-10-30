@@ -108,11 +108,11 @@ struct Spec {
 Spec specFor(loadout::GunStyle st) {
     using loadout::GunStyle;
     switch (st) {
-        case GunStyle::Ak: return {-37, 1, 24, 20, 55, 66, 71, 1, 1, true, false, false, false, 1, 38, 0, 7.5};
-        case GunStyle::Smg: return {-34, 2, 18, 12, 36, 42, 48, 2, 1, false, false, false, false, 3, 24, 0, 7.0};
-        case GunStyle::Shotgun: return {-38, 1, 20, 22, 60, 64, 69, 5, 1, true, true, false, false, 2, 44, 0, 6.5};
+        case GunStyle::Ak: return {-37, 1, 24, 20, 55, 66, 71, 1, 1, true, false, false, false, 1, 38, 0, 9.8};
+        case GunStyle::Smg: return {-34, 2, 18, 12, 36, 42, 48, 2, 1, false, false, false, false, 3, 24, 0, 8.2};
+        case GunStyle::Shotgun: return {-38, 1, 20, 22, 60, 64, 69, 5, 1, true, true, false, false, 2, 44, 0, 5.4};
         case GunStyle::Sniper: return {-40, 3, 26, 18, 56, 64, 72, 4, 2, false, false, true, true, 5, 38, 0, 9.2};
-        case GunStyle::Lmg: return {-38, 4, 26, 20, 58, 66, 72, 3, 3, false, false, true, false, 4, 40, 0, 7.5};
+        case GunStyle::Lmg: return {-38, 4, 26, 20, 58, 66, 72, 3, 3, false, false, true, false, 4, 40, 0, 10.4};
         default: return {-40, 0, 25, 25, 52, 66, 70, 0, 0, false, false, false, false, 0, 36, 51, 9.85};
     }
 }
@@ -313,19 +313,26 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     }
     if (s.optic == 0 || s.optic == 1 || s.optic == 3) {
         double fz = s.guardEnd - 2.5;
-        double top = st == loadout::GunStyle::Ak ? 9.8 : 8.2;
+        // The tip of the front post is the aim line (sightH); the red dot sits higher, so its post stays low.
+        double top = s.optic == 0 ? 8.2 : s.sightH;
         b.box(-0.55, 3.6, fz, 0.55, top, fz + 1.2, kBlack);                                      // front post
         b.box(-1.3, 3.6, fz - 0.2, -0.75, top - 1.2, fz + 1.4, kBlack);                          // ears
         b.box(0.75, 3.6, fz - 0.2, 1.3, top - 1.2, fz + 1.4, kBlack);
-        b.box(-0.2, top - 0.2, fz + 0.2, 0.2, top + 0.4, fz + 1.0, RGBA(200, 255, 200));        // tritium dot
+        b.box(-0.2, top - 0.5, fz + 0.2, 0.2, top, fz + 1.0, RGBA(200, 255, 200));            // tritium dot
     }
     if (s.optic == 1 && !s.pump) {
-        b.box(-1.6, 5.2, -10.5, 1.6, 7.6, -9.4, kBlack);                                        // rear aperture
-        b.box(-0.4, 6.0, -10.6, 0.4, 6.9, -9.3, RGBA(2, 2, 3));
+        // Rear aperture: a ring with its hole on the aim line, so the front post tip
+        // shows in the middle of it, level with the crosshair.
+        const double L = s.sightH, rz0 = -10.5, rz1 = -9.4, hole = 0.6;
+        b.box(-0.8, 3.6, rz0, 0.8, L - hole - 1.0, rz1, kBlack);                                // base
+        b.box(-1.5, L - hole - 1.0, rz0, 1.5, L - hole, rz1, kBlack);                           // ring, bottom
+        b.box(-1.5, L + hole, rz0, 1.5, L + hole + 1.0, rz1, kBlack);                           // top
+        b.box(-1.5, L - hole, rz0, -hole, L + hole, rz1, kBlack);                               // left
+        b.box(hole, L - hole, rz0, 1.5, L + hole, rz1, kBlack);                                 // right
     }
     if (s.pump) {
-        b.box(-0.45, 3.6, s.barrelEnd - 1.2, 0.45, 5.2, s.barrelEnd + 0.4, RGBA(210, 210, 210));  // bead sight
-        b.box(-0.8, 3.6, 2, 0.8, 5.0, 14, kMetalLight);                                          // ventilated rib
+        b.box(-0.45, 3.6, s.barrelEnd - 1.2, 0.45, s.sightH, s.barrelEnd + 0.4, RGBA(210, 210, 210));  // bead sight (aim line)
+        b.box(-0.8, 3.6, 2, 0.8, s.sightH - 0.5, 14, kMetalLight);                                // ventilated rib
     }
 
     // ---- optics ----
@@ -477,13 +484,16 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         b.cyl(0, 0.9, 10.5, 0, 0.9, 25.5, 0.95, 0.95, 8, RGBA(76, 78, 88));          // barrel
         b.cyl(0, -0.6, 10.5, 0, -0.6, 22, 0.8, 0.8, 8, RGBA(56, 58, 66));            // ejector rod
         b.box(-0.9, -1.8, 9, 0.9, 0.0, 24, RGBA(58, 60, 68));                         // underlug
-        b.box(-0.5, 1.9, 24, 0.5, 3.2, 25.2, kBlack);                                 // front sight
-        b.box(-1.0, 2.6, -4, 1.0, 3.4, -2.4, kBlack);                                 // rear sight
+        // The aim line is the front sight's tip (3.6 cm over the bore); the rear sight
+        // is a notch either side of it.
+        b.box(-0.5, 1.9, 24, 0.5, 3.6, 25.2, kBlack);                                 // front sight
+        b.box(-1.2, 1.8, -4, -0.45, 4.0, -2.4, kBlack);                               // rear sight, left
+        b.box(0.45, 1.8, -4, 1.2, 4.0, -2.4, kBlack);                                 // rear sight, right
         double hz = -4.0 - out.sightHeight * 0;
-        b.boxR(0, 3.0 - p.hammer * 0.3, hz - 0.6, 0.6, 1.5, 0.9, -20 - p.hammer * 25, 0, 0, RGBA(46, 48, 54));   // hammer
+        b.boxR(0, 1.9 - p.hammer * 0.3, hz - 0.6, 0.6, 1.5, 0.9, -20 - p.hammer * 25, 0, 0, RGBA(46, 48, 54));   // hammer (kept under the aim line)
         out.muzzle = B::v(0, 0.9, 25.5);
-        out.sight = B::v(0, 3.4, -3.0);
-        out.sightHeight = 0.034;
+        out.sight = B::v(0, 3.6, -3.0);
+        out.sightHeight = 0.036;
         out.eject = B::v(1, 1, 6);
     } else {
         double slen = machine ? 20.0 : 18.2;
@@ -501,10 +511,14 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         }
         b.box(1.46, 0.2, sz0 + 6.0, 1.52, 2.6, sz0 + 11.0, kBlack);                   // ejection port
         b.box(1.5, 0.5, sz0 + 6.8, 1.55, 1.2, sz0 + 9.2, RGBA(150, 118, 58));         // chambered case glints
-        b.box(-0.85, 3.6, sz0 + 0.2, 0.85, 4.5, sz0 + 2.2, kBlack);                   // rear sight
+        // The aim line is the front post's tip (4.7 cm over the bore); the rear sight is a
+        // notch with a post's width of daylight either side of it.
+        b.box(-1.0, 3.6, sz0 + 0.2, -0.4, 5.0, sz0 + 2.2, kBlack);                    // rear sight, left
+        b.box(0.4, 3.6, sz0 + 0.2, 1.0, 5.0, sz0 + 2.2, kBlack);                      // rear sight, right
         b.box(-0.25, 3.6, sz1 - 1.6, 0.25, 4.7, sz1 - 0.6, kBlack);                   // front sight
-        b.box(-0.18, 4.4, sz1 - 1.3, 0.18, 4.9, sz1 - 0.9, RGBA(190, 255, 180));
-        b.box(-0.15, 3.8, sz0 + 0.8, 0.15, 4.4, sz0 + 1.1, RGBA(190, 255, 180));
+        b.box(-0.18, 4.3, sz1 - 1.3, 0.18, 4.7, sz1 - 0.9, RGBA(190, 255, 180));
+        b.box(-0.9, 4.2, sz0 + 0.8, -0.5, 4.8, sz0 + 1.1, RGBA(190, 255, 180));
+        b.box(0.5, 4.2, sz0 + 0.8, 0.9, 4.8, sz0 + 1.1, RGBA(190, 255, 180));
         if (machine) {
             for (int k = 0; k < 3; k++) {
                 b.box(-0.9, 3.4, sz1 - 9 + k * 1.3, 0.9, 3.9, sz1 - 8.2 + k * 1.3, kBlack);       // compensator ports
@@ -512,8 +526,8 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         }
         b.cyl(0, 0.9, sz1, 0, 0.9, sz1 + 1.4, 0.8, 0.8, 8, RGBA(14, 15, 18));         // barrel muzzle
         out.muzzle = B::v(0, 0.9, sz1 + 1.4 + p.slide);
-        out.sight = B::v(0, 4.3, sz0);
-        out.sightHeight = 0.043;
+        out.sight = B::v(0, 4.7, sz0);
+        out.sightHeight = 0.047;
         out.eject = B::v(1.6, 1.6, sz0 + 8);
     }
 

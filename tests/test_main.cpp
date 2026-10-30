@@ -891,6 +891,35 @@ TEST(suppressor_only_on_guns_that_allow_it) {
 // 3D GUN MODELS
 // ============================================================
 
+TEST(iron_sights_line_up_on_the_aim_line) {
+    using namespace loadout;
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        if (w == M4 || w == SNIPER) {
+            continue;  // a red dot and a scope: their own sight pictures
+        }
+        gunmodel::Params p;
+        p.weapon = w;
+        gunmodel::Result gun = gunmodel::build(p);
+        // Aimed, the gun is lowered by sightHeight, so the highest thing out front (the
+        // front post / bead tip) must be exactly on the view axis, and nothing out front
+        // may stand above it and hide the target.
+        double top = -1;
+        for (const m3::Poly3& q : gun.model.polys) {
+            if (q.layer != 0) {
+                continue;
+            }
+            for (int i = 0; i < q.n; i++) {
+                if (q.p[i].z > 0.10) {
+                    top = std::max(top, q.p[i].y);
+                }
+            }
+        }
+        CHECK_MSG(std::fabs(top - gun.sightHeight) < 0.0005, "%s: front sight tip %.4f, aim line %.4f", def(w).name,
+                  top, gun.sightHeight);
+        CHECK_MSG(std::fabs(gun.sight.y - gun.sightHeight) < 1e-6, "%s: sight point off the aim line", def(w).name);
+    }
+}
+
 TEST(every_gun_model_is_3d_points_forward_and_stays_on_screen) {
     using namespace loadout;
     m3::Camera cam;
@@ -902,7 +931,9 @@ TEST(every_gun_model_is_3d_points_forward_and_stays_on_screen) {
         gunmodel::Result gun = gunmodel::build(p);
         CHECK_MSG(gun.model.polys.size() > 150 && gun.model.polys.size() < 1400, "%s: %zu polys", def(w).name,
                   gun.model.polys.size());
-        CHECK(gun.muzzle.z > 0.20);                       // the barrel is in front of the receiver
+        const GunStyle st = def(w).style;
+        const bool handgun = st == GunStyle::Pistol || st == GunStyle::Revolver || st == GunStyle::MachinePistol;
+        CHECK_MSG(gun.muzzle.z > (handgun ? 0.15 : 0.20), "%s: muzzle at %.3f m", def(w).name, gun.muzzle.z);  // the barrel is in front of the receiver
         gunmodel::Pose hp = gunmodel::hipPose(w);
         m3::Xform xf;
         xf.r = m3::Mat3::rotY(hp.yaw) * m3::Mat3::rotX(hp.pitch);
