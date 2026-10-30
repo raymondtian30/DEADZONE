@@ -223,8 +223,8 @@ void Game::drawHUD(Canvas& g) {
         g.setStroke(1);
     }
 
-    // The gun stays in view while aiming (sights lined up on the crosshair); a sniper scope replaces it.
-    if (!(scoped && ads01 > 0.9) && !thirdPerson && !(player.holstered && player.meleeT <= 0)) {
+    // The gun stays in view while aiming (sights lined up on the crosshair; behind a scope lens it sits below it).
+    if (!thirdPerson && !(player.holstered && player.meleeT <= 0)) {
         if (player.meleeT > 0) {
             drawMelee(g);   // the blade replaces the gun for the length of the swing
         } else {

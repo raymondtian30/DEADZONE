@@ -442,6 +442,14 @@ void Game::aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gu
     }
 }
 
+namespace {
+constexpr double kScopeGunDrop = 0.27;
+double smoothstep01(double x) {
+    x = std::max(0.0, std::min(1.0, x));
+    return x * x * (3 - 2 * x);
+}
+} // namespace
+
 m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     using namespace m3;
     gunmodel::Pose hip = gunmodel::hipPose(player.slotWeapon[player.weapon]);
@@ -452,6 +460,11 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     double yaw = hip.yaw + (ads.yaw - hip.yaw) * a;
     double pitch = hip.pitch + (ads.pitch - hip.pitch) * a;
     double roll = 0;
+
+    // Looking through a scope lens the gun drops below it instead of covering the picture.
+    if (wdef().scoped) {
+        pos.y -= kScopeGunDrop * smoothstep01((a - 0.15) / 0.5);
+    }
 
     // Walk bob, mouse sway (both calmer while aiming).
     const double amp = 1 - a * 0.85;
