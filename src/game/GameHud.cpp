@@ -55,6 +55,7 @@ RGBA zoneColor(ZoneType z, int alpha) {
         case ZoneType::Street: return RGBA(38, 40, 44, alpha);
         case ZoneType::Courtyard: return RGBA(44, 66, 44, alpha);
         case ZoneType::Yard: return RGBA(66, 58, 44, alpha);
+        case ZoneType::Basement: return RGBA(54, 56, 60, alpha);
     }
     return RGBA(0, 0, 0, alpha);
 }
@@ -155,6 +156,17 @@ void Game::drawHUD(Canvas& g) {
         g.setStroke(1);
     }
 
+    // Standing on a staircase: it takes a moment.
+    if (!stairLatch && stairT > 0) {
+        for (const Stair& st : stairs) {
+            if (st.rect.contains(player.x, player.y)) {
+                const std::string text = st.up ? "GOING UP" : "GOING DOWN";
+                g.setFont(18, true);
+                g.setColor(RGBA(255, 214, 90, 230));
+                g.drawString(text, cx - g.stringWidth(text) / 2, cy + 74);
+            }
+        }
+    }
     if (!hudMsg.empty()) {
         hudFont(g);
         int mw = g.stringWidth(hudMsg);
@@ -421,6 +433,19 @@ void Game::drawMinimap(Canvas& g) const {
                    std::max(2, static_cast<int>(r.height * scaleY)));
     }
 
+    // Stairs: gold for up, blue for down.
+    for (const Stair& st : stairs) {
+        g.setColor(st.up ? RGBA(255, 196, 60) : RGBA(90, 170, 255));
+        g.fillRect(mapX + static_cast<int>(st.rect.x * scaleX) - 1, mapY + static_cast<int>(st.rect.y * scaleY) - 1,
+                   std::max(4, static_cast<int>(st.rect.width * scaleX) + 2),
+                   std::max(4, static_cast<int>(st.rect.height * scaleY) + 2));
+    }
+    if (levelKind != 0) {
+        g.setColor(RGBA(255, 255, 255, 170));
+        g.setFont(10, true);
+        g.drawString(levelName, mapX + 6, mapY + mapHeight - 6);
+    }
+
     // Gunfire pings only (no constant enemy dots) + "M" hint.
     for (const Ping& ping : pings) {
         double a = std::max(0.0, 1 - ping.age / PING_LIFE);
@@ -474,6 +499,13 @@ void Game::drawBigMap(Canvas& g) const {
                    std::max(2, static_cast<int>(r.height * sy)));
     }
 
+    for (const Stair& st : stairs) {
+        g.setColor(st.up ? RGBA(255, 196, 60) : RGBA(90, 170, 255));
+        g.fillRect(x + static_cast<int>(st.rect.x * sx) - 1, y + static_cast<int>(st.rect.y * sy) - 1,
+                   std::max(5, static_cast<int>(st.rect.width * sx) + 2),
+                   std::max(5, static_cast<int>(st.rect.height * sy) + 2));
+    }
+
     for (const Ping& ping : pings) {
         double a = std::max(0.0, 1 - ping.age / PING_LIFE);
         g.setColor(RGBA(255, 80, 60, static_cast<int>(a * 230)));
@@ -491,7 +523,7 @@ void Game::drawBigMap(Canvas& g) const {
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 160));
     g.drawString("M to close", x + 14, y + h - 12);
-    const std::string name = "MAP: " + mapName;
+    const std::string name = "MAP: " + mapName + (levelKind != 0 ? "  -  " + levelName : std::string());
     g.drawString(name, x + w - 14 - g.stringWidth(name), y + h - 12);
 }
 

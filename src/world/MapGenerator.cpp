@@ -41,6 +41,7 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
     for (Door& d : gen.L.doors) {
         d.locked = rand.nextDouble() < 0.4;
     }
+    gen.addFloors();
     return gen.L;
 }
 
@@ -452,7 +453,10 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
         }
     }
 
-    runTint_ = outer == WallMat::Brick || outer == WallMat::Concrete ? kTintWindows : 0;
+    runTint_ = !noWindows_ && (outer == WallMat::Brick || outer == WallMat::Concrete) ? kTintWindows : 0;
+    if (zone == ZoneType::Interior && !noWindows_) {
+        buildings_.push_back({r, outer});
+    }
     if (!(noWallMask & kTop)) {
         runX(r.x, r.x + r.width, r.y, kOuterT, outer, gaps[0]);
     }
@@ -952,4 +956,176 @@ int MapGenerator::scatter(const IRect& area, int count, int kinds, int clearance
         }
     }
     return placed;
+}
+
+// ============================================================
+// FLOORS ABOVE AND BELOW GROUND
+// ============================================================
+//
+// Some buildings get a second floor, a basement, or both. Each is its own
+// level: the building's footprint with solid ground all around it, a closed
+// shell with no windows, and rooms inside. A staircase (a patch of striped
+// floor) joins it to the ground floor at the same spot on both levels.
+
+namespace {
+
+constexpr int kStairW = 130;
+constexpr int kStairH = 200;
+
+// Axis-aligned rectangle minus a hole: up to four pieces that remain.
+std::vector<IRect> without(const IRect& w, const IRect& h) {
+    std::vector<IRect> out;
+    if (!w.intersects(h)) {
+        out.push_back(w);
+        return out;
+    }
+    const int wx1 = w.x + w.width, wy1 = w.y + w.height;
+    const int hx1 = h.x + h.width, hy1 = h.y + h.height;
+    if (h.y > w.y) {
+        out.push_back({w.x, w.y, w.width, h.y - w.y});
+    }
+    if (hy1 < wy1) {
+        out.push_back({w.x, hy1, w.width, wy1 - hy1});
+    }
+    const int midY0 = std::max(w.y, h.y), midY1 = std::min(wy1, hy1);
+    if (h.x > w.x) {
+        out.push_back({w.x, midY0, h.x - w.x, midY1 - midY0});
+    }
+    if (hx1 < wx1) {
+        out.push_back({hx1, midY0, wx1 - hx1, midY1 - midY0});
+    }
+    return out;
+}
+
+} // namespace
+
+// Cuts a hole in every wall and doorway of this level (the stairwell).
+void MapGenerator::carve(const IRect& hole) {
+    std::vector<IRect> walls;
+    std::vector<WallMat> mats;
+    std::vector<uint8_t> tints;
+    std::vector<float> heights;
+    for (size_t i = 0; i < L.walls.size(); i++) {
+        if (!L.walls[i].intersects(hole)) {
+            walls.push_back(L.walls[i]);
+            mats.push_back(L.wallMat[i]);
+            tints.push_back(L.wallTint[i]);
+            heights.push_back(L.wallHeight[i]);
+            continue;
+        }
+        for (const IRect& piece : without(L.walls[i], hole)) {
+            if (piece.width >= 12 && piece.height >= 12) {
+                walls.push_back(piece);
+                mats.push_back(L.wallMat[i]);
+                tints.push_back(L.wallTint[i]);
+                heights.push_back(L.wallHeight[i]);
+            }
+        }
+    }
+    L.walls = walls;
+    L.wallMat = mats;
+    L.wallTint = tints;
+    L.wallHeight = heights;
+    L.doors.erase(std::remove_if(L.doors.begin(), L.doors.end(), [&](const Door& d) { return d.rect().intersects(hole); }),
+                  L.doors.end());
+}
+
+// A clear patch of floor inside a building, away from its doorways and cover.
+bool MapGenerator::findStairSpot(const BuildingInfo& b, IRect& out) {
+    // Prefer plenty of room round it; settle for less in tight buildings.
+    for (int tries = 0; tries < 400; tries++) {
+        const int clearance = tries < 160 ? 50 : tries < 300 ? 32 : 18;
+        const bool tall = rand_.nextBoolean();
+        const int w = tall ? kStairW : kStairH;
+        const int h = tall ? kStairH : kStairW;
+        const int x = b.r.x + kOuterT + 110 + rand_.nextInt(std::max(1, b.r.width - 2 * kOuterT - 220 - w));
+        const int y = b.r.y + kOuterT + 110 + rand_.nextInt(std::max(1, b.r.height - 2 * kOuterT - 220 - h));
+        const IRect r{x, y, w, h};
+        // Must be in the open (nothing within 90 of it) and nowhere near the ground floor's other stairs.
+        bool clash = false;
+        for (const Stair& s : L.stairs) {
+            clash = clash || s.rect.intersects({r.x - 200, r.y - 200, r.width + 400, r.height + 400});
+        }
+        if (!clash && canPlace(r, clearance)) {
+            out = r;
+            return true;
+        }
+    }
+    return false;
+}
+
+void MapGenerator::addFloors() {
+    std::vector<BuildingInfo> pool;
+    for (const BuildingInfo& b : buildings_) {
+        if (b.r.width >= 600 && b.r.height >= 480) {
+            pool.push_back(b);
+        }
+    }
+    for (size_t i = pool.size(); i > 1; i--) {
+        std::swap(pool[i - 1], pool[static_cast<size_t>(rand_.nextInt(static_cast<int>(i)))]);
+    }
+    const size_t take = std::min<size_t>(pool.size(), 4);
+    for (size_t k = 0; k < take; k++) {
+        const BuildingInfo& b = pool[k];
+        const bool both = k == 0 ? rand_.nextDouble() < 0.5 : rand_.nextDouble() < 0.25;
+        const bool up = k == 0 || rand_.nextDouble() < 0.7;
+        const bool down = both || (!up) || rand_.nextDouble() < 0.35;
+        for (int pass = 0; pass < 2; pass++) {
+            const bool basement = pass == 1;
+            if (basement ? !down : !(up || both)) {
+                continue;
+            }
+            IRect stair;
+            if (!findStairSpot(b, stair)) {
+                continue;
+            }
+            const int idx = static_cast<int>(L.floors.size());
+            const Vec2 groundArrive{stair.x + stair.width / 2.0, stair.y + stair.height / 2.0};
+            L.floors.push_back(makeFloor(b, basement, stair, idx, groundArrive));
+            L.stairs.push_back({stair, idx + 1, groundArrive, !basement});   // the floor's patch is the same spot
+            paintRect(stair, basement ? kPaintStairDown : kPaintStairUp);
+            reserved_.push_back({stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60});
+        }
+    }
+}
+
+std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool basement, const IRect& stair,
+                                                   int /*groundIdx*/, Vec2 groundArrive) {
+    MapGenerator g(rand_);
+    g.noWindows_ = true;
+    g.L.name = L.name;
+    g.L.level = basement ? -1 : 1;
+    g.L.footprint = b.r;
+    g.L.baseZone = basement ? ZoneType::Basement : ZoneType::Interior;
+    g.L.paint.assign(static_cast<size_t>(MAP_W / PAINT_CELL) * (MAP_H / PAINT_CELL), kPaintNone);
+
+    // Solid ground all round the building: this level is only the footprint.
+    const IRect r = b.r;
+    g.wall({0, 0, MAP_W, r.y}, WallMat::Concrete);
+    g.wall({0, r.y + r.height, MAP_W, MAP_H - r.y - r.height}, WallMat::Concrete);
+    g.wall({0, r.y, r.x, r.height}, WallMat::Concrete);
+    g.wall({r.x + r.width, r.y, MAP_W - r.x - r.width, r.height}, WallMat::Concrete);
+
+    const ZoneType zone = basement ? ZoneType::Basement : ZoneType::Interior;
+    const WallMat inner = basement ? WallMat::Concrete : WallMat::Plaster;
+    const WallMat outer = basement ? WallMat::Concrete : b.outer;
+    g.building(r, outer, inner, zone, basement ? g.range(330, 400) : g.range(260, 330), 0, 0, true, 0);
+    const IRect hole{stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60};
+    g.carve(hole);
+    g.reserved_.push_back(hole);
+
+    g.furnishRooms();
+    const IRect inside{r.x + kOuterT, r.y + kOuterT, r.width - 2 * kOuterT, r.height - 2 * kOuterT};
+    if (basement) {
+        g.scatter(inside, g.range(9, 13), g.kCrates | g.kBoxes | g.kBarrel | g.kBarrier, 90);
+    } else {
+        g.scatter(inside, g.range(2, 4), g.kBoxes | g.kCooler, 100);
+    }
+    g.paintRect(stair, basement ? kPaintStairUp : kPaintStairDown);
+    g.L.stairs.push_back({stair, 0, groundArrive, basement});
+    g.L.spawn = {stair.x + stair.width / 2.0, stair.y + stair.height / 2.0};
+    for (Door& d : g.L.doors) {
+        d.locked = rand_.nextDouble() < 0.3;
+    }
+    return std::make_shared<MapLayout>(std::move(g.L));
 }

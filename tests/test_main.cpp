@@ -6,11 +6,13 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -120,6 +122,11 @@ struct GameTest {
         g.enemies.clear();
         g.soundEvents.clear();
         g.radioQueue.clear();
+        g.levels.assign(1, Game::LevelData{});   // a custom map has just the one floor
+        g.curLevel = 0;
+        g.levelKind = 0;
+        g.stairs.clear();
+        g.transits.clear();
         g.enemyBullets.clear();
         g.onMapBuilt();
     }
@@ -198,6 +205,25 @@ struct GameTest {
         game.buildLights();   // a lamp may have appeared
     }
     const loadout::WeaponDef& wdef() { return game.wdef(); }
+    // ---- floors ----
+    int level() { return game.curLevel; }
+    size_t levelCount() { return game.levels.size(); }
+    const std::vector<Stair>& stairs() { return game.stairs; }
+    size_t wallCount() { return game.walls.size(); }
+    std::vector<Enemy>& activeEnemies() { return game.enemies; }
+    size_t floorEnemies(size_t level) { return game.levels[level].enemies.size(); }
+    std::vector<int> floorEnemyIds(size_t level) {
+        std::vector<int> ids;
+        for (const Enemy& e : game.levels[level].enemies) {
+            ids.push_back(e.id);
+        }
+        return ids;
+    }
+    size_t transitCount() { return game.transits.size(); }
+    void emit(double x, double y, double db) { game.emitSound(x, y, db, sound::Category::Gunfire, -1, 0.5); }
+    bool onMainFloorArea(double x, double y) { return game.nav.componentAt(x, y) == game.nav.largestComponent(); }
+    void standOn(const Stair& st) { placePlayer(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0, 0); }
+    int levelKind() { return game.levelKind; }
     size_t lightCount() { return game.lights.size(); }
     Vec2 lightPos(size_t i) { return {game.lights[i].x, game.lights[i].y}; }
     bool lightBroken(size_t i) { return game.lights[i].broken; }
@@ -1890,6 +1916,197 @@ TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_li
             }
         }
     }
+}
+
+TEST(maps_get_upper_floors_and_basements_joined_by_stairs) {
+    int ground = 0, withFloors = 0, uppers = 0, basements = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            Rng rng(seed * 17 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            ground++;
+            withFloors += !m.floors.empty();
+            CHECK_MSG(m.stairs.size() == m.floors.size(), "layout %d seed %d", layout, static_cast<int>(seed));
+            for (size_t i = 0; i < m.floors.size(); i++) {
+                const MapLayout& f = *m.floors[i];
+                uppers += f.level == 1;
+                basements += f.level == -1;
+                CHECK(f.stairs.size() == 1 && f.stairs[0].toLevel == 0);
+                CHECK(m.stairs[i].toLevel == static_cast<int>(i) + 1);
+                // The same patch of floor on both levels, and nothing built on it on either.
+                CHECK(f.stairs[0].rect.x == m.stairs[i].rect.x && f.stairs[0].rect.y == m.stairs[i].rect.y);
+                for (const IRect& w : f.walls) {
+                    CHECK(!w.intersects(f.stairs[0].rect));
+                }
+                for (const IRect& w : m.walls) {
+                    CHECK(!w.intersects(m.stairs[i].rect));
+                }
+                // Upper floors and basements have closed shells with no windows.
+                for (uint8_t t : f.wallTint) {
+                    CHECK((t & kTintWindows) == 0);
+                }
+                CHECK(f.baseZone == (f.level == -1 ? ZoneType::Basement : ZoneType::Interior));
+                CHECK(f.footprint.width >= 600 && f.footprint.height >= 480);
+                // The stairs are inside the building.
+                CHECK(f.footprint.contains(f.stairs[0].rect.x, f.stairs[0].rect.y));
+            }
+        }
+    }
+    std::printf("    %d maps: %d with extra floors (%d upper floors, %d basements)\n", ground, withFloors, uppers, basements);
+    CHECK(withFloors >= ground * 3 / 4);
+    CHECK(uppers > 5 && basements > 3);
+}
+
+// A real generated map that has an upper floor or basement.
+static bool findMapWithFloors(GameTest*& out, int minFloors = 1) {
+    for (int layout = 2; layout >= 0; layout--) {
+        for (uint64_t seed = 1; seed <= 12; seed++) {
+            auto t = std::make_unique<GameTest>(layout, seed, true);
+            if (t->levelCount() > static_cast<size_t>(minFloors)) {
+                out = t.release();
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    const size_t floors = t->levelCount() - 1;
+    CHECK(floors >= 1);
+    CHECK(t->activeEnemies().size() == static_cast<size_t>(bal::ENEMY_COUNT));    // the ground floor keeps its garrison
+    for (size_t i = 1; i <= floors; i++) {
+        CHECK(t->floorEnemies(i) >= 2);                                           // and each floor has its own
+    }
+    const std::vector<Stair> up = t->stairs();
+    const size_t groundWalls = t->wallCount();
+    for (const Stair& st : up) {
+        t->standOn(st);
+        t->run(0.5);
+        CHECK(t->level() == st.toLevel);
+        CHECK(t->levelKind() != 0);
+        CHECK(t->onMainFloorArea(t->player().x, t->player().y));                 // we arrive somewhere reachable
+        CHECK(t->stairs().size() == 1 && t->stairs()[0].toLevel == 0);          // the way back
+        CHECK(t->wallCount() != groundWalls);
+        // The enemies up here are on this floor's walkable area too.
+        for (const Enemy& e : t->activeEnemies()) {
+            CHECK(t->onMainFloorArea(e.x, e.y));
+        }
+        // Step off the patch and back on: down again, onto the same spot we left from.
+        const Stair back = t->stairs()[0];
+        t->placePlayer(back.rect.x + back.rect.width + 70, back.rect.y + back.rect.height / 2.0, 0);
+        t->run(0.1);
+        t->standOn(back);
+        t->run(0.5);
+        CHECK(t->level() == 0);
+        CHECK(t->wallCount() == groundWalls);
+        CHECK(t->activeEnemies().size() >= static_cast<size_t>(bal::ENEMY_COUNT) - 2);
+        t->placePlayer(st.rect.x + st.rect.width + 70, st.rect.y + st.rect.height / 2.0, 0);
+        t->run(0.1);
+    }
+}
+
+TEST(a_staircase_needs_a_moment_and_does_not_bounce_you_back) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    const Stair st = t->stairs()[0];
+    t->standOn(st);
+    t->run(0.1);
+    CHECK(t->level() == 0);                           // not yet
+    t->placePlayer(st.rect.x - 90, st.rect.y + 20, 0);
+    t->run(0.5);
+    CHECK(t->level() == 0);                           // brushing past does nothing
+    t->standOn(st);
+    t->run(0.5);
+    const int there = t->level();
+    CHECK(there == st.toLevel);
+    t->run(3.0);                                      // standing on the patch we arrived on: still here
+    CHECK(t->level() == there);
+}
+
+TEST(enemies_hunting_you_follow_you_up_the_stairs) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    const Stair st = t->stairs()[0];
+    const double cx = st.rect.x + st.rect.width / 2.0, cy = st.rect.y + st.rect.height / 2.0;
+    t->standOn(st);
+    t->player().health = 1000;
+    // A soldier in full combat close by, with a clear view of the stairs.
+    Enemy* chaser = nullptr;
+    for (double d : {130.0, 170.0, 210.0}) {
+        for (int k = 0; k < 8 && chaser == nullptr; k++) {
+            const double a = k * cfg::kPi / 4;
+            const double ex = cx + std::cos(a) * d, ey = cy + std::sin(a) * d;
+            if (t->isFree(ex, ey, 24) && t->los(ex, ey, cx, cy)) {
+                chaser = &t->activeEnemies()[0];
+                chaser->x = ex;
+                chaser->y = ey;
+            }
+        }
+    }
+    CHECK(chaser != nullptr);
+    if (chaser == nullptr) {
+        return;
+    }
+    const int id = chaser->id;
+    chaser->aw.state = AwareState::Combat;
+    chaser->dead = false;
+    t->run(0.5);
+    CHECK(t->level() == st.toLevel);
+    CHECK(t->transitCount() >= 1);                    // it is on the stairs behind us
+    bool gone = true, arrived = false;
+    for (const Enemy& e : t->activeEnemies()) {
+        gone = gone && e.id != id;
+    }
+    CHECK(gone);
+    t->run(5.0);
+    for (const Enemy& e : t->activeEnemies()) {
+        arrived = arrived || e.id == id;
+    }
+    CHECK(arrived);                                   // now it is up here with us
+}
+
+TEST(a_loud_noise_by_the_stairs_brings_down_soldiers_from_the_floor_above) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    const Stair st = t->stairs()[0];
+    const size_t toLevel = static_cast<size_t>(st.toLevel);
+    const size_t before = t->floorEnemies(toLevel);
+    const std::vector<int> upstairs = t->floorEnemyIds(toLevel);
+    CHECK(before >= 2);
+    // Fire a shot at the bottom of the stairs.
+    t->placePlayer(100, 100, 0);
+    const double cx = st.rect.x + st.rect.width / 2.0, cy = st.rect.y + st.rect.height / 2.0;
+    t->emit(cx + 60, cy, 60);                         // a footstep-level noise: too quiet to carry upstairs
+    CHECK(t->floorEnemies(toLevel) == before);
+    t->emit(cx + 60, cy, 118);                        // a gunshot
+    CHECK(t->transitCount() >= 1);
+    CHECK(t->floorEnemies(toLevel) < before);
+    t->run(12.0);
+    // Somebody who was upstairs is now down here, looking into it.
+    bool down = false;
+    for (const Enemy& e : t->activeEnemies()) {
+        down = down || std::find(upstairs.begin(), upstairs.end(), e.id) != upstairs.end();
+    }
+    CHECK(down);
 }
 
 TEST(rounds_follow_the_crosshair_up_and_down) {

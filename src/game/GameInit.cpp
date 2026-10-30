@@ -32,15 +32,17 @@ double Game::nowSec() const {
 void Game::loadLevel(int layout) {
     MapLayout level = MapGenerator::generate(rand, layout);
     mapName = level.name;
-    walls = std::move(level.walls);
-    wallMat = std::move(level.wallMat);
-    wallTint = std::move(level.wallTint);
-    wallHeight = std::move(level.wallHeight);
-    paint = std::move(level.paint);
-    doors = std::move(level.doors);
-    zones = std::move(level.zones);
-    baseZone = level.baseZone;
-    chokepoints = std::move(level.chokepoints);
+    transits.clear();
+    levels.clear();
+    levels.resize(1 + level.floors.size());
+    curLevel = 0;
+    // The floors above and below are built and put away; the ground floor is the one in play.
+    for (size_t k = 0; k < level.floors.size(); k++) {
+        adoptLayout(*level.floors[k]);
+        onMapBuilt();
+        stashInto(levels[k + 1]);
+    }
+    adoptLayout(level);
     levelSpawn = level.spawn;
     applyEnvironment();
     onMapBuilt();
@@ -88,6 +90,7 @@ void Game::resetRound() {
     placePlayerAtSpawn(levelSpawn);
     if (options.enemies) {
         spawnEnemies(bal::ENEMY_COUNT);
+        spawnFloorEnemies();
     } else {
         enemies.clear();
     }

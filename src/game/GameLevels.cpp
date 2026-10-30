@@ -1,0 +1,306 @@
+#include <algorithm>
+#include <cmath>
+
+#include "game/Game.h"
+
+using namespace cfg;
+
+// ============================================================
+// FLOORS
+// ============================================================
+//
+// Upper floors and basements are separate levels, each the footprint of one
+// building. Only the floor being played is loaded into Game's own members;
+// the rest wait in a LevelData. Taking a staircase swaps them. Enemies on
+// the floors you are not on stand where they were, but they can hear: a
+// loud noise by a stairwell sends them to look, and enemies who were
+// fighting you follow you up or down.
+
+void Game::adoptLayout(MapLayout& m) {
+    walls = std::move(m.walls);
+    wallMat = std::move(m.wallMat);
+    wallTint = std::move(m.wallTint);
+    wallHeight = std::move(m.wallHeight);
+    paint = std::move(m.paint);
+    doors = std::move(m.doors);
+    zones = std::move(m.zones);
+    baseZone = m.baseZone;
+    chokepoints = std::move(m.chokepoints);
+    stairs = std::move(m.stairs);
+    levelKind = m.level;
+    levelFootprint = m.footprint;
+    levelName = m.level == 1 ? "UPPER FLOOR" : m.level == -1 ? "BASEMENT" : "GROUND FLOOR";
+    enemies.clear();
+    grenades.clear();
+    soundEvents.clear();
+    radioQueue.clear();
+}
+
+void Game::stashInto(LevelData& out) {
+    out.name = levelName;
+    out.kind = levelKind;
+    out.footprint = levelFootprint;
+    out.stairs = std::move(stairs);
+    out.walls = std::move(walls);
+    out.brokenPanes = std::move(brokenPanes);
+    out.wallMat = std::move(wallMat);
+    out.wallHp = std::move(wallHp);
+    out.wallTint = std::move(wallTint);
+    out.wallHeight = std::move(wallHeight);
+    out.paint = std::move(paint);
+    out.doors = std::move(doors);
+    out.zones = std::move(zones);
+    out.baseZone = baseZone;
+    out.zoneGrid = std::move(zoneGrid);
+    out.chokepoints = std::move(chokepoints);
+    out.gridW = gridW;
+    out.gridH = gridH;
+    out.gridStart = std::move(gridStart);
+    out.gridItems = std::move(gridItems);
+    out.wallX0 = std::move(wallX0);
+    out.wallY0 = std::move(wallY0);
+    out.wallX1 = std::move(wallX1);
+    out.wallY1 = std::move(wallY1);
+    out.doorBoxes = std::move(doorBoxes);
+    out.lights = std::move(lights);
+    out.lightCell = std::move(lightCell);
+    out.wallLight = std::move(wallLight);
+    out.lightNominal = std::move(lightNominal);
+    out.darkGrid = std::move(darkGrid);
+    out.nav = std::move(nav);
+    out.enemies = std::move(enemies);
+    out.soundEvents = std::move(soundEvents);
+    out.grenades = std::move(grenades);
+}
+
+void Game::restoreFrom(LevelData& in) {
+    levelName = in.name;
+    levelKind = in.kind;
+    levelFootprint = in.footprint;
+    stairs = std::move(in.stairs);
+    walls = std::move(in.walls);
+    brokenPanes = std::move(in.brokenPanes);
+    wallMat = std::move(in.wallMat);
+    wallHp = std::move(in.wallHp);
+    wallTint = std::move(in.wallTint);
+    wallHeight = std::move(in.wallHeight);
+    paint = std::move(in.paint);
+    doors = std::move(in.doors);
+    zones = std::move(in.zones);
+    baseZone = in.baseZone;
+    zoneGrid = std::move(in.zoneGrid);
+    chokepoints = std::move(in.chokepoints);
+    gridW = in.gridW;
+    gridH = in.gridH;
+    gridStart = std::move(in.gridStart);
+    gridItems = std::move(in.gridItems);
+    wallX0 = std::move(in.wallX0);
+    wallY0 = std::move(in.wallY0);
+    wallX1 = std::move(in.wallX1);
+    wallY1 = std::move(in.wallY1);
+    doorBoxes = std::move(in.doorBoxes);
+    lights = std::move(in.lights);
+    lightCell = std::move(in.lightCell);
+    wallLight = std::move(in.wallLight);
+    lightNominal = std::move(in.lightNominal);
+    darkGrid = std::move(in.darkGrid);
+    nav = std::move(in.nav);
+    enemies = std::move(in.enemies);
+    soundEvents = std::move(in.soundEvents);
+    grenades = std::move(in.grenades);
+}
+
+void Game::standByStairs(bool onTheFloor) {
+    if (stairs.empty()) {
+        return;
+    }
+    if (onTheFloor) {
+        const Stair s = stairs[0];
+        switchLevel(s.toLevel, s.arrive);
+        stairLatch = true;
+    }
+    const Vec2 c = stairCentre(stairs[0]);
+    for (double d : {200.0, 260.0, 150.0}) {
+        for (int k = 0; k < 8; k++) {
+            const double a = k * kPi / 4;
+            const double x = c.x + std::cos(a) * d, y = c.y + std::sin(a) * d;
+            if (isFree(x, y, 24) && los(x, y, c.x, c.y)) {
+                player.x = x;
+                player.y = y;
+                player.angle = std::atan2(c.y - y, c.x - x);
+                player.pitch = -0.05;
+                stairLatch = true;
+                return;
+            }
+        }
+    }
+}
+
+// A couple of soldiers on each floor above and below.
+void Game::spawnFloorEnemies() {
+    if (levels.size() < 2) {
+        return;
+    }
+    LevelData ground;
+    stashInto(ground);
+    for (size_t i = 1; i < levels.size(); i++) {
+        restoreFrom(levels[i]);
+        const double area = static_cast<double>(levelFootprint.width) * levelFootprint.height;
+        const int count = area > 1.1e6 ? 3 : 2;
+        spawnEnemies(count);
+        stashInto(levels[i]);
+    }
+    restoreFrom(ground);
+}
+
+// Climb or descend: the floor you are on is put away and the other is brought out.
+// Enemies that were hunting you near the stairs come after you.
+void Game::switchLevel(int to, Vec2 arrive) {
+    if (to == curLevel || to < 0 || to >= static_cast<int>(levels.size())) {
+        return;
+    }
+    // Who follows: anyone alert who is close enough to see you go.
+    const Stair* used = nullptr;
+    for (const Stair& s : stairs) {
+        if (s.toLevel == to) {
+            used = &s;
+        }
+    }
+    if (used != nullptr) {
+        const Vec2 here = stairCentre(*used);
+        for (size_t i = 0; i < enemies.size();) {
+            Enemy& e = enemies[i];
+            const double d = std::hypot(e.x - here.x, e.y - here.y);
+            if (!e.dead && e.aw.atLeast(AwareState::Alert) && d < 1300 && los(e.x, e.y, player.x, player.y, 0.0)) {
+                Transit tr{e, to, d / 200.0 + 0.9, arrive, arrive, true};
+                tr.enemy.hasGoal = false;
+                tr.enemy.path.clear();
+                transits.push_back(tr);
+                enemies.erase(enemies.begin() + static_cast<std::ptrdiff_t>(i));
+            } else {
+                i++;
+            }
+        }
+    }
+
+    stashInto(levels[static_cast<size_t>(curLevel)]);
+    curLevel = to;
+    restoreFrom(levels[static_cast<size_t>(to)]);
+
+    player.x = arrive.x;
+    player.y = arrive.y;
+    velX = velY = 0;
+    bullets.clear();
+    enemyBullets.clear();
+    tracers.clear();
+    particles.clear();
+    impacts.clear();
+    pings.clear();
+    traj.clear();
+    fadeIn = 1.0;
+    stairT = 0;
+    stairLatch = true;
+    shootMsg(levelName);
+    if (!sfx.steps.empty()) {
+        playLocal(sfx.steps[0], 0.5);
+    }
+    audio.playTone(210, 70, 0.1);
+    audio.playTone(230, 70, 0.1, 160);
+    audio.playTone(250, 70, 0.1, 320);
+}
+
+// Stand on the striped patch for a moment and you go up or down.
+void Game::updateStairs(double dt) {
+    int on = -1;
+    for (size_t i = 0; i < stairs.size(); i++) {
+        if (stairs[i].rect.contains(player.x, player.y)) {
+            on = static_cast<int>(i);
+        }
+    }
+    if (on < 0) {
+        stairLatch = false;
+        stairT = 0;
+        return;
+    }
+    if (stairLatch) {
+        return;
+    }
+    stairT += dt;
+    if (stairT >= 0.3) {
+        const Stair s = stairs[static_cast<size_t>(on)];
+        switchLevel(s.toLevel, s.arrive);
+    }
+}
+
+// Soldiers on the stairs reach the other floor.
+void Game::updateTransits(double dt) {
+    for (size_t i = 0; i < transits.size();) {
+        Transit& t = transits[i];
+        t.t -= dt;
+        if (t.t > 0) {
+            i++;
+            continue;
+        }
+        Enemy e = t.enemy;
+        const double a = rand.nextDouble() * kPi * 2;
+        e.x = t.arrive.x + std::cos(a) * 30;
+        e.y = t.arrive.y + std::sin(a) * 30;
+        e.vx = e.vy = 0;
+        e.hasGoal = false;
+        e.path.clear();
+        e.needPath = false;
+        e.stun = 0;
+        const bool here = t.toLevel == curLevel;
+        const bool chase = t.chase;
+        const Vec2 look = t.lookAt;
+        const int to = t.toLevel;
+        transits.erase(transits.begin() + static_cast<std::ptrdiff_t>(i));
+        if (!here) {
+            levels[static_cast<size_t>(to)].enemies.push_back(e);
+            continue;
+        }
+        enemies.push_back(e);
+        Enemy& in = enemies.back();
+        if (chase) {
+            in.hasLkp = true;
+            in.lkp = {player.x, player.y};
+            in.lkpAge = 0;
+            in.aw.alarm();
+        } else {
+            SoundEvent ev;
+            ev.x = look.x;
+            ev.y = look.y;
+            ev.db = 75;
+            ev.cat = sound::Category::Gunfire;
+            ev.source = -1;
+            enemyHears(in, ev, 25);
+        }
+    }
+}
+
+// A loud noise near a stairwell carries to the floor at the other end: soldiers there
+// who are near enough come to see what it was.
+void Game::hearAcrossFloors(double x, double y, double db) {
+    if (levels.size() < 2 || db < 50) {
+        return;
+    }
+    const double reach = sound::audibleRadius(db - 24, bal::HEARING_FLOOR_DB);
+    for (const Stair& s : stairs) {
+        const Vec2 here = stairCentre(s);
+        const double d1 = std::hypot(x - here.x, y - here.y);
+        if (d1 >= reach) {
+            continue;
+        }
+        std::vector<Enemy>& other = levels[static_cast<size_t>(s.toLevel)].enemies;
+        for (size_t i = 0; i < other.size();) {
+            Enemy& e = other[i];
+            const double d2 = std::hypot(e.x - s.arrive.x, e.y - s.arrive.y);
+            if (e.dead || d1 + d2 >= reach) {
+                i++;
+                continue;
+            }
+            transits.push_back({e, curLevel, d2 / 180.0 + 1.5, here, {x, y}, false});
+            other.erase(other.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+}

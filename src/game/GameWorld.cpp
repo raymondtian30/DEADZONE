@@ -143,14 +143,20 @@ bool Game::isFree(double x, double y, double margin) const {
 // ============================================================
 
 Vec2 Game::freeSpot(double margin) {
-    for (int i = 0; i < 200; i++) {
-        double x = 100 + rand.nextDouble() * (MAP_W - 200);
-        double y = 100 + rand.nextDouble() * (MAP_H - 200);
+    // An upper floor or basement is only its building; elsewhere is solid ground.
+    const bool floor = levelKind != 0;
+    const double x0 = floor ? levelFootprint.x : 100.0;
+    const double y0 = floor ? levelFootprint.y : 100.0;
+    const double w = floor ? levelFootprint.width : MAP_W - 200.0;
+    const double h = floor ? levelFootprint.height : MAP_H - 200.0;
+    for (int i = 0; i < 400; i++) {
+        double x = x0 + rand.nextDouble() * w;
+        double y = y0 + rand.nextDouble() * h;
         if (isFree(x, y, margin)) {
             return {x, y};
         }
     }
-    return {MAP_W / 2.0 + 300, MAP_H / 2.0};
+    return floor ? Vec2{x0 + w / 2, y0 + h / 2} : Vec2{MAP_W / 2.0 + 300, MAP_H / 2.0};
 }
 
 // Enemies start spread over the main connected area, far from the player

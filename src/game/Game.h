@@ -151,6 +151,16 @@ struct Projection {
     int y;
 };
 
+// An enemy on the stairs, between floors: chasing the player, or going to see about a noise.
+struct Transit {
+    Enemy enemy;
+    int toLevel = 0;
+    double t = 0;          // seconds until it arrives
+    Vec2 arrive;
+    Vec2 lookAt;           // what it heard, or where the player went
+    bool chase = false;
+};
+
 // The whole game: world, simulation and the raycasting renderer. The
 // implementation is split by concern across Game*.cpp, mirroring the old
 // Java class chain (GameBase -> GameFx -> GameWorld -> GameActors ->
@@ -203,7 +213,7 @@ public:
     // Light level at a spot: open air follows the sky, buildings stay lit inside.
     double lightAt(ZoneType z) const {
         double a = ambientNow();
-        return outdoor(z) ? a : (z == ZoneType::Warehouse ? 0.92 : 1.0) * (0.55 + 0.45 * std::min(1.0, a));
+        return outdoor(z) ? a : z == ZoneType::Basement ? 0.78 : (z == ZoneType::Warehouse ? 0.92 : 1.0) * (0.55 + 0.45 * std::min(1.0, a));
     }
 
     // Menu backdrop: the level without HUD, camera slowly panning.
@@ -228,6 +238,9 @@ public:
         }
     }
     void moveTo(double x, double y) { placePlayerAtSpawn({x, y}); }
+    // Screenshots: stand a few steps from the first staircase, looking at it, on the ground floor or after
+    // climbing it.
+    void standByStairs(bool onTheFloor);
     void frameNearestEnemy();
     void dropDemoGrenade();
     void moveToCenter();
@@ -238,6 +251,17 @@ private:
 
     // ---- GameInit.cpp ----
     void loadLevel(int layout);
+    // ---- floors (GameLevels.cpp) ----
+    struct LevelData;
+    void adoptLayout(MapLayout& layout);
+    void stashInto(LevelData& out);
+    void restoreFrom(LevelData& in);
+    void spawnFloorEnemies();
+    void switchLevel(int to, Vec2 arrive);
+    void updateStairs(double dt);
+    void updateTransits(double dt);
+    void hearAcrossFloors(double x, double y, double db);
+    Vec2 stairCentre(const Stair& s) const { return {s.rect.x + s.rect.width / 2.0, s.rect.y + s.rect.height / 2.0}; }
     void onMapBuilt();
     void placePlayerAtSpawn(const Vec2& preferred);
     void resetRound();
@@ -690,4 +714,46 @@ private:
         bool solid;
     };
     std::vector<DoorBox> doorBoxes;
+
+    // ---- levels (GameLevels.cpp) ----
+    // Everything that belongs to one floor of the map. The floor being played lives directly in the
+    // members above; the others sit in a LevelData until the player takes the stairs.
+    struct LevelData {
+        std::string name;
+        int kind = 0;                          // 0 ground, +1 upper floor, -1 basement
+        IRect footprint;
+        std::vector<Stair> stairs;
+        std::vector<IRect> walls;
+        std::unordered_set<int> brokenPanes;
+        std::vector<WallMat> wallMat;
+        std::vector<float> wallHp;
+        std::vector<uint8_t> wallTint;
+        std::vector<float> wallHeight;
+        std::vector<uint8_t> paint;
+        std::vector<Door> doors;
+        std::vector<Zone> zones;
+        ZoneType baseZone = ZoneType::Street;
+        std::vector<uint8_t> zoneGrid;
+        std::vector<Vec2> chokepoints;
+        int gridW = 1, gridH = 1;
+        std::vector<int> gridStart, gridItems;
+        std::vector<int> wallX0, wallY0, wallX1, wallY1;
+        std::vector<DoorBox> doorBoxes;
+        std::vector<LightFixture> lights;
+        std::vector<int> lightCell, wallLight;
+        std::vector<uint8_t> lightNominal, darkGrid;
+        NavGrid nav;
+        std::vector<Enemy> enemies;
+        std::vector<SoundEvent> soundEvents;
+        std::vector<Grenade> grenades;
+    };
+    std::vector<LevelData> levels;   // index 0 is the ground floor; the active slot is an empty shell
+    int curLevel = 0;
+    std::vector<Transit> transits;
+    std::vector<Stair> stairs;       // stairs on the floor being played
+    std::string levelName;           // "GROUND FLOOR", "SECOND FLOOR", "BASEMENT"
+    int levelKind = 0;
+    IRect levelFootprint;
+    double stairT = 0;               // time spent standing on a staircase patch
+    bool stairLatch = false;         // just arrived: step off the patch before it works again
 };

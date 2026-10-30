@@ -14,6 +14,7 @@
 //   --tab N                         open the menu on tab 0 map / 1 loadout / 2 character (with --menu)
 //   --time N --weather N            0 day / 1 dusk / 2 night; 0 clear / 1 rain / 2 storm / 3 fog
 //   --menu                          screenshot the start menu instead
+//   --stairs / --floor              stand by the first staircase / on the floor it leads to (screenshots)
 //   --pos X Y                       start at a map position (screenshots; combine with --yaw)
 //   --darken                        put out every other light (screenshots)
 //   --shatter                       break every other window pane (screenshots)
@@ -138,6 +139,7 @@ int main(int argc, char** argv) {
     bool settingsShot = false;
     bool aimShot = false;
     bool shatterShot = false;
+    int stairsShot = 0;   // 1: by the first staircase, 2: after climbing it
     int attachWeapon = -1;
     int attachIds[attach::SLOT_COUNT] = {0, 0, 0, 0};
     int moneyShot = -1;
@@ -208,6 +210,10 @@ int main(int argc, char** argv) {
             posX = std::atof(argv[++i]);
             posY = std::atof(argv[++i]);
             hasPos = true;
+        } else if (std::strcmp(argv[i], "--stairs") == 0) {
+            stairsShot = 1;
+        } else if (std::strcmp(argv[i], "--floor") == 0) {
+            stairsShot = 2;
         } else if (std::strcmp(argv[i], "--darken") == 0) {
             darkenShot = true;
         } else if (std::strcmp(argv[i], "--shatter") == 0) {
@@ -297,6 +303,9 @@ int main(int argc, char** argv) {
                 game.newLevel(options.layout);   // pick the parts up
             }
             if (nvgOnShot) game.toggleNvg();
+        }
+        if (stairsShot > 0) {
+            game.standByStairs(stairsShot == 2);
         }
         if (shatterShot) {
             game.shatterEveryOtherPane();

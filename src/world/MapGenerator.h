@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 #include "core/Random.h"
@@ -55,6 +56,10 @@ private:
         IRect r;
         bool office;
     };
+    struct BuildingInfo {
+        IRect r;
+        WallMat outer;
+    };
 
     explicit MapGenerator(Rng& rand) : rand_(rand) {}
 
@@ -66,6 +71,13 @@ private:
 
     // ---- lots / buildings ----
     void compoundLot(const IRect& lot, int type);
+    // ---- extra floors ----
+    void addFloors();
+    std::shared_ptr<MapLayout> makeFloor(const BuildingInfo& b, bool basement, const IRect& stair, int groundIdx,
+                                         Vec2 groundArrive);
+    void carve(const IRect& hole);
+    bool findStairSpot(const BuildingInfo& b, IRect& out);
+
     void building(const IRect& r, WallMat outer, WallMat inner, ZoneType zone, int minRoom,
                   int sidesMask, int minOpenings, bool rooms = true, int noWallMask = 0);
     void subdivide(const IRect& a, WallMat m, int minRoom, int depth);
@@ -97,6 +109,8 @@ private:
     std::vector<IRect> reserved_;
     std::vector<Opening> openings_;
     std::vector<Room> rooms_;
+    std::vector<BuildingInfo> buildings_;   // every building shell put up (candidates for upper floors / basements)
+    bool noWindows_ = false;               // floors above and below ground have no windows
     uint8_t runTint_ = 0;      // tint applied by runX / runY (exterior windows)
     bool officeRooms_ = false; // leaves of the current subdivide get furnished
 };

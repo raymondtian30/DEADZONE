@@ -861,6 +861,22 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                                 break;
                             }
                             case kPaintStain: r = r * 6 / 10; g = g * 6 / 10; b = b * 62 / 100; break;
+                            case kPaintStairUp: {
+                                const bool tread = ((wy >> 4) & 1) != 0;   // light treads, shadowed risers
+                                r = (tread ? 196 : 148) + grain; g = (tread ? 190 : 142) + grain; b = (tread ? 174 : 128) + grain;
+                                if ((wx & 63) < 4 || (wx & 63) > 59) {
+                                    r = 214; g = 178; b = 52;   // yellow edge strips
+                                }
+                                break;
+                            }
+                            case kPaintStairDown: {
+                                const bool tread = ((wy >> 4) & 1) != 0;
+                                r = (tread ? 72 : 34) + grain; g = (tread ? 70 : 33) + grain; b = (tread ? 66 : 31) + grain;
+                                if ((wx & 63) < 4 || (wx & 63) > 59) {
+                                    r = 214; g = 178; b = 52;
+                                }
+                                break;
+                            }
                             case kPaintHazard: {
                                 bool yellow = ((wx + wy) >> 4) & 1;
                                 r = yellow ? 206 : 34; g = yellow ? 168 : 32; b = yellow ? 40 : 30;
@@ -934,7 +950,10 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                 }
                 // Light level: open air follows the sky, buildings keep their own lights on.
                 // Where fixtures have been shot out it is darker (outside, only after dark).
-                const int lit = open && !lampsOn ? 256 : 256 - ((darkCells[zcy * zgW + zcx] * 102) >> 8);
+                int lit = open && !lampsOn ? 256 : 256 - ((darkCells[zcy * zgW + zcx] * 102) >> 8);
+                if (zone == ZoneType::Basement) {
+                    lit = lit * 205 >> 8;   // underground: dim
+                }
                 if (open) {
                     r = (r * ambOutR >> 8) * lit >> 8;
                     g = (g * ambOutG >> 8) * lit >> 8;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -26,11 +27,13 @@ enum Paint : uint8_t {
     kPaintCarpetSand,
     kPaintStain,     // oil / water stain
     kPaintHazard,    // yellow-black stripes
+    kPaintStairUp,   // steps going up
+    kPaintStairDown, // steps going down
 };
 inline constexpr int PAINT_CELL = 16;
 
 // What a floor area is: decides floor / ceiling / sky and wall lighting.
-enum class ZoneType : uint8_t { Interior, Warehouse, Street, Courtyard, Yard };
+enum class ZoneType : uint8_t { Interior, Warehouse, Street, Courtyard, Yard, Basement };
 
 inline bool outdoor(ZoneType z) {
     return z == ZoneType::Street || z == ZoneType::Courtyard || z == ZoneType::Yard;
@@ -39,6 +42,14 @@ inline bool outdoor(ZoneType z) {
 struct Zone {
     IRect r;
     ZoneType type;
+};
+
+// A staircase: walk onto the patch of floor and you appear on the other level.
+struct Stair {
+    IRect rect;
+    int toLevel = 0;     // 0 = the ground floor, i + 1 = floors[i] of the ground layout
+    Vec2 arrive{0, 0};   // where you appear (the middle of the other level's patch)
+    bool up = true;
 };
 
 // Everything a map generator produces.
@@ -54,4 +65,11 @@ struct MapLayout {
     std::vector<Vec2> chokepoints;   // doorways / gaps: ambush targets
     Vec2 spawn{0, 0};                // player insertion point
     std::vector<uint8_t> paint;      // Paint per PAINT_CELL cell (row-major)
+
+    // ---- levels ----
+    int level = 0;                   // 0 ground floor, +1 an upper floor, -1 a basement
+    IRect footprint;                 // floors: the building they sit in or under
+    std::vector<Stair> stairs;       // stairs on this level
+    // Ground floor only: the extra levels (upper floors and basements), each over or under one building.
+    std::vector<std::shared_ptr<MapLayout>> floors;
 };

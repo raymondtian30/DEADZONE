@@ -61,6 +61,7 @@ RGBA zoneTint(ZoneType z) {
         case ZoneType::Street: return RGBA(46, 48, 54);
         case ZoneType::Courtyard: return RGBA(52, 80, 52);
         case ZoneType::Yard: return RGBA(80, 70, 52);
+        case ZoneType::Basement: return RGBA(60, 62, 66);
     }
     return RGBA(0, 0, 0);
 }

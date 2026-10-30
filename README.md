@@ -109,6 +109,17 @@ Bullets go through cover. Each round carries a penetration power and each materi
 
 Rounds are now swept along their whole path each frame, so a low frame rate cannot make a bullet skip over a thin wall.
 
+## Floors above and below
+
+Most maps have buildings with a **second floor**, a **basement**, or both. Each is its own level: the building's footprint with solid ground all around, a closed shell with no windows (so no way in except the stairs), rooms and doors (some locked), furniture or stored crates and drums, and its own garrison of two or three soldiers. Basements are dimmer.
+
+- **Stairs** are a patch of striped floor (yellow-edged, light going up, dark going down), in the same spot on both floors. Stand on one for a moment and you go up or down. Step off before using it again. The corner map and the big map (M) show them: gold up, blue down; the floor you are on is named under the map.
+- **Soldiers follow.** Anyone alert who sees you take the stairs comes after you and arrives a few seconds later.
+- **Noise carries up and down stairwells.** A gunshot or explosion near a staircase draws soldiers from the other floor to see what it was; quiet noises do not carry. Soldiers on floors you are not on otherwise stay where they are.
+- Everything else works on every floor: breakable props and lights, wallbanging (floors do not shoot through ceilings), doors, lockpicking.
+
+How the floors are generated is in `addFloors()` and `makeFloor()` in [src/world/MapGenerator.cpp](src/world/MapGenerator.cpp); swapping between them is in [src/game/GameLevels.cpp](src/game/GameLevels.cpp).
+
 ## Destructible world
 
 - **Windows.** Every window on an exterior wall has two panes, and each pane can be shot out on its own (yours or the enemies' bullets). The round carries on, losing only a little damage. A broken pane is a real opening: you can see (and be seen) through it, and the scene behind it is drawn in the gap. Breaking glass is a loud noise that enemies investigate. The window layout lives in [src/world/Windows.h](src/world/Windows.h).
@@ -272,6 +283,7 @@ src/
     ├── GameActorRender.cpp # soldier model, awareness markers
     ├── GameGunRender.cpp #   viewmodels, suppressor animation
     ├── GameLights.cpp    #   ceiling lights, street lamps, darkness map
+    ├── GameLevels.cpp    #   upper floors and basements, stairs, soldiers moving between floors
     └── GameHud.cpp       #   HUD, noise meter, maps, death screen
 tests/                    # make test
 tools/                    # process_sounds.py
@@ -280,4 +292,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 6.9.0
+version 7.0.0

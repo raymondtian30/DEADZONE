@@ -53,7 +53,7 @@ void Game::buildLights() {
             const double x = cx * GRID_CELL + GRID_CELL / 2.0;
             const double y = cy * GRID_CELL + GRID_CELL / 2.0;
             const ZoneType z = zoneAt(x, y);
-            if (z != ZoneType::Interior && z != ZoneType::Warehouse) {
+            if (z != ZoneType::Interior && z != ZoneType::Warehouse && z != ZoneType::Basement) {
                 continue;
             }
             const bool big = z == ZoneType::Warehouse;

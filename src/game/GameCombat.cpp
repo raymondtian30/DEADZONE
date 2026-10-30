@@ -541,12 +541,14 @@ void Game::updateGame(double dt) {
     }
 
     updatePlayerMovement(std::hypot(player.x - oldX, player.y - oldY));
+    updateStairs(dt);
     updateReload(dt);
     updateSuppressorFit(dt);
     updateFlashEffects(dt);
     updateEnvironment(dt);
     updateDoorInteraction(dt);
     updateGrenades(dt);
+    updateTransits(dt);
     updateEnemies(dt);
     updateProjectiles(dt);
     if (navDirty) {
