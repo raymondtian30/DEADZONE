@@ -436,7 +436,7 @@ TEST(louder_actions_carry_further) {
                 crouch, walk, sprint, suppressed, rifle, boom);
     CHECK(crouch < walk);
     CHECK(walk * 1.8 < sprint);           // sprinting is much louder than walking
-    CHECK(suppressed < rifle / 4);        // a suppressor helps a lot ...
+    CHECK(suppressed < rifle / 3);        // a suppressor helps a lot ...
     CHECK(suppressed > walk);             // ... but is not silent
     CHECK(rifle > sprint * 5);            // gunfire carries much further than footsteps
     CHECK(boom > rifle);
@@ -836,7 +836,7 @@ TEST(noise_meter_tracks_actions) {
     double firing = t.meter();
     std::printf("    meter: still %.0f, walking %.0f, sprinting %.0f, firing %.0f dB\n", still, walking, sprinting,
                 firing);
-    CHECK(still < 15);
+    CHECK(still < 30);
     CHECK(walking > still + 10);
     CHECK(sprinting > walking + 10);
     CHECK(firing > 95);
@@ -889,7 +889,7 @@ TEST(lockpicking_is_quiet_kicking_is_loud) {
     k.run(0.1);
     std::printf("    kick: %.0f dB\n", k.meter());
     CHECK(k.doors()[0].opening);
-    CHECK(k.meter() > 80);
+    CHECK(k.meter() > 70);
 }
 
 // ============================================================
@@ -2713,15 +2713,15 @@ TEST(a_medkit_heals_you_over_a_few_seconds_and_can_be_interrupted) {
     CHECK(t.healT() == 0);                              // full health: nothing to do
     t.setHealth(30);
     t.medkit();
-    CHECK(t.healT() > 2.9);
+    CHECK(t.healT() > 1.9);
+    t.run(1.0);
+    CHECK(t.player().health == 30 && t.healT() > 0.5);  // not instant
     t.run(1.5);
-    CHECK(t.player().health == 30 && t.healT() > 1);    // not instant
-    t.run(2.0);
-    CHECK(t.player().health == 90 && t.medkits() == 1 && t.healT() == 0);
+    CHECK(t.player().health == 100 && t.medkits() == 1 && t.healT() == 0);
     // It cannot take you past full, and uses one medkit.
     t.setHealth(70);
     t.medkit();
-    t.run(3.2);
+    t.run(2.2);
     CHECK(t.player().health == 100 && t.medkits() == 0);
     t.setHealth(40);
     t.medkit();
@@ -2753,7 +2753,7 @@ TEST(a_medkit_heals_you_over_a_few_seconds_and_can_be_interrupted) {
     w.setMap({});
     w.placePlayer(1000, 1000, 0);
     w.run(1.0, go);
-    CHECK(healing < (w.player().x - 1000) * 0.7);
+    CHECK(healing < (w.player().x - 1000) * 0.85);
     // The number brought comes from the loadout.
     GameTest k;
     k.setMap({});

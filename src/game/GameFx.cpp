@@ -701,6 +701,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
         double a = left + (x + 0.5) * step;
         viewDirX[x] = std::cos(a);
         viewDirY[x] = std::sin(a);
+        viewInvCos[x] = 1.0 / std::max(0.2, std::cos(a - player.angle));
     }
 
     const double projection = projScale() * 0.48;
@@ -748,8 +749,10 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
             int skyB = static_cast<int>(E.skyHorizon.b + (E.skyTop.b - E.skyHorizon.b) * skyT) + flashAdd;
             int row = y * WIDTH;
             for (int x = 0; x < WIDTH; x++) {
-                int wx = static_cast<int>(ex + viewDirX[x] * distance);
-                int wy = static_cast<int>(ey + viewDirY[x] * distance);
+                // A row sits at a fixed depth along the view axis; off to the side the ray is longer.
+                const double along = distance * viewInvCos[x];
+                int wx = static_cast<int>(ex + viewDirX[x] * along);
+                int wy = static_cast<int>(ey + viewDirY[x] * along);
                 int zcx = std::max(0, std::min(zgW - 1, wx / GRID_CELL));
                 int zcy = std::max(0, std::min(zgH - 1, wy / GRID_CELL));
                 ZoneType zone = static_cast<ZoneType>(zgrid[zcy * zgW + zcx]);

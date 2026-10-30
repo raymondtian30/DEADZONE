@@ -272,7 +272,7 @@ void Game::updateTransits(double dt) {
             SoundEvent ev;
             ev.x = look.x;
             ev.y = look.y;
-            ev.db = 75;
+            ev.db = 100;
             ev.cat = sound::Category::Gunfire;
             ev.source = -1;
             enemyHears(in, ev, 25);
@@ -283,7 +283,7 @@ void Game::updateTransits(double dt) {
 // A loud noise near a stairwell carries to the floor at the other end: soldiers there
 // who are near enough come to see what it was.
 void Game::hearAcrossFloors(double x, double y, double db) {
-    if (levels.size() < 2 || db < 50) {
+    if (levels.size() < 2 || db < 75) {
         return;
     }
     const double reach = sound::audibleRadius(db - 24, bal::HEARING_FLOOR_DB);

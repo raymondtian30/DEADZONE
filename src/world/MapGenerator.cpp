@@ -13,8 +13,8 @@ namespace {
 constexpr int kBorder = 30;
 constexpr int kOuterT = 30;
 constexpr int kInnerT = 22;
-constexpr int kDoorW = 110;
-constexpr int kOpenW = 140;
+constexpr int kDoorW = 135;
+constexpr int kOpenW = 170;
 constexpr int kTintCount = 5;
 
 const char* const kLayoutNames[MapGenerator::kLayoutCount] = {"COMPOUND", "WAREHOUSE", "OFFICE", "TOWN", "HARBOR", "ESTATE", "REFINERY", "BORDER"};
@@ -268,7 +268,7 @@ void MapGenerator::buildWarehouse() {
 // corridors) or open-plan floors with cubicles and pillars.
 void MapGenerator::buildOffice() {
     L.baseZone = ZoneType::Interior;
-    const int half = 100;
+    const int half = 125;
     const int cx[2] = {1550 + range(-120, 120), 3250 + range(-120, 120)};
     const int cy[2] = {1150 + range(-100, 100), 2450 + range(-100, 100)};
     const int bx[4] = {kBorder, cx[0], cx[1], mapW_ - kBorder};
@@ -508,7 +508,7 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
         return;
     }
     bool vertical = canV && (!canH || (a.width >= a.height ? rand_.nextDouble() < 0.8 : rand_.nextDouble() < 0.2));
-    int width = rand_.nextDouble() < 0.45 ? kDoorW : 120;
+    int width = rand_.nextDouble() < 0.45 ? kDoorW : 150;
 
     for (int tries = 0; tries < 14; tries++) {
         if (vertical) {

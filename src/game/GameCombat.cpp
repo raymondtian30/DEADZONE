@@ -431,7 +431,7 @@ void Game::useMedkit() {
     player.healT = bal::MEDKIT_TIME;
     player.healLastHp = player.health;
     shootMsg("HEALING...  (DON'T GET HIT)");
-    playerNoise(20, sound::Category::Reload, "MEDKIT");
+    playerNoise(36, sound::Category::Reload, "MEDKIT");
     audio.playTone(420, 50, 0.08);
 }
 
@@ -464,7 +464,7 @@ void Game::jump() {
     }
     player.jumpV = 3.0;
     player.jumpH = 0.001;
-    playerNoise(34, sound::Category::Footstep, "JUMP");
+    playerNoise(52, sound::Category::Footstep, "JUMP");
 }
 
 void Game::toggleLaser() {
@@ -741,7 +741,7 @@ void Game::updateGame(double dt) {
             const double impact = -player.jumpV;
             player.jumpH = 0;
             player.jumpV = 0;
-            playerNoise(30 + std::min(22.0, impact * 10), sound::Category::Footstep, "LANDING");
+            playerNoise(48 + std::min(22.0, impact * 10), sound::Category::Footstep, "LANDING");
             recoil = std::min(14.0, recoil + 3);
             if (!isFree(player.x, player.y, 22)) {
                 // Came down on top of a prop: step back out of it.
@@ -1195,12 +1195,12 @@ void Game::destroyWall(int wallIdx) {
     wallHp[i] = -1;
 
     RGBA chip(170, 120, 70);
-    int db = 62;
+    int db = 80;
     switch (mat) {
-        case WallMat::Cardboard: chip = RGBA(190, 150, 98); db = 44; break;
-        case WallMat::Cooler: chip = RGBA(150, 200, 235, 220); db = 58; break;
-        case WallMat::Barrel: chip = RGBA(120, 120, 124); db = 66; break;
-        case WallMat::Desk: chip = RGBA(138, 104, 70); db = 62; break;
+        case WallMat::Cardboard: chip = RGBA(190, 150, 98); db = 60; break;
+        case WallMat::Cooler: chip = RGBA(150, 200, 235, 220); db = 75; break;
+        case WallMat::Barrel: chip = RGBA(120, 120, 124); db = 85; break;
+        case WallMat::Desk: chip = RGBA(138, 104, 70); db = 80; break;
         default: break;
     }
     for (int k = 0; k < 22; k++) {
@@ -1276,7 +1276,7 @@ void Game::updateProjectiles(double dt) {
             createWallDebris(hole.x, hole.y, bullet.height01);
         }
         if (!path.holes.empty()) {
-            emitSound(path.holes[0].x - std::cos(bullet.angle) * 20, path.holes[0].y - std::sin(bullet.angle) * 20, 50,
+            emitSound(path.holes[0].x - std::cos(bullet.angle) * 20, path.holes[0].y - std::sin(bullet.angle) * 20, 70,
                       sound::Category::Impact, -1, 0.3);
         }
 
@@ -1347,7 +1347,7 @@ void Game::updateProjectiles(double dt) {
             createWallDebris(bullet.x, bullet.y, bullet.height01);
             // The round smacking into the wall is a noise of its own; with a
             // suppressor it can draw attention away from the shooter.
-            emitSound(bullet.x - std::cos(bullet.angle) * 20, bullet.y - std::sin(bullet.angle) * 20, 50,
+            emitSound(bullet.x - std::cos(bullet.angle) * 20, bullet.y - std::sin(bullet.angle) * 20, 70,
                       sound::Category::Impact, -1, 0.3);
             continue;
         }
@@ -1613,7 +1613,7 @@ void Game::breakPane(int key, double x, double y) {
         p.height01 = windows::kLow + rand.nextDouble() * (windows::kHigh - windows::kLow);
         particles.push_back(p);
     }
-    emitSound(x, y, 72, sound::Category::Impact, -1, 0.8);
+    emitSound(x, y, 90, sound::Category::Impact, -1, 0.8);
     if (std::hypot(x - player.x, y - player.y) < 1800) {
         audio.playTone(3100 + rand.nextDouble() * 500, 90, 0.16);
         audio.playTone(5200 + rand.nextDouble() * 800, 60, 0.12, 25);

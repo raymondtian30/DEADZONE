@@ -295,6 +295,7 @@ private:
     void updateStages(double dt);
     void completeStage(int stage);
     void drawObjective(Canvas& g) const;
+    void drawLastEnemies(Canvas& g) const;   // marks the final few soldiers of the section, through walls
     Vec2 stairCentre(const Stair& s) const { return {s.rect.x + s.rect.width / 2.0, s.rect.y + s.rect.height / 2.0}; }
     void onMapBuilt();
     void placePlayerAtSpawn(const Vec2& preferred);
@@ -340,7 +341,7 @@ private:
     bool wallsIntersect(const IRect& r, float ignoreBelow = 0.0f) const;
     // Walls lower than minHeight are ignored (or reported in low, if given).
     RayHit raycast(double x, double y, double angle, double maxDist = 3000, double minHeight = 0.0,
-                   LowHits* low = nullptr) const;
+                   LowHits* low = nullptr, int skipWall = -1) const;
     // Line of sight at a height: only walls at least minHeight tall block it.
     bool los(double x1, double y1, double x2, double y2, double minHeight = 0.45) const;
     double playerHeadHeight() const { return player.crouched ? 0.28 : 0.48; }
@@ -710,6 +711,7 @@ private:
     std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)
     std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;
+    std::vector<double> viewInvCos;   // 1 / cos(angle off the view axis): row depth -> distance along the ray
     std::vector<double> viewDirY;
     PixelImage wallTexture;
     PixelImage floorTexture;

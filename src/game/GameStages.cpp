@@ -162,3 +162,54 @@ void Game::drawObjective(Canvas& g) const {
         g.drawString(banner, WIDTH / 2.0 - g.stringWidth(banner) / 2.0, 214);
     }
 }
+
+// When three or fewer soldiers are left in the current section they are picked out with a pulsing
+// marker and their distance, visible through walls; one off screen gets an arrow at the screen edge.
+void Game::drawLastEnemies(Canvas& g) const {
+    if (stages.empty() || missionDone || player.health <= 0) {
+        return;
+    }
+    const int cur = currentStage();
+    if (cur >= static_cast<int>(stages.size())) {
+        return;
+    }
+    const int left = stageEnemiesLeft(cur);
+    if (left <= 0 || left > 3) {
+        return;
+    }
+    const Vec2 e = eye();
+    const double pulse = 0.6 + 0.4 * std::sin(timeNow * 6.0);
+    for (const Enemy& enemy : enemies) {
+        if (enemy.dead || enemy.stage != cur) {
+            continue;
+        }
+        const double dist = std::hypot(enemy.x - e.x, enemy.y - e.y);
+        const double rel = normAng(std::atan2(enemy.y - e.y, enemy.x - e.x) - player.angle);
+        const double half = viewFov() / 2;
+        const RGBA red(255, 70, 60, static_cast<int>(120 + 135 * pulse));
+        char txt[16];
+        std::snprintf(txt, sizeof txt, "%d m", static_cast<int>(dist / 43.0));
+        g.setFont(12, true);
+        if (std::fabs(rel) < half) {
+            const double x = WIDTH / 2.0 + rel / half * (WIDTH / 2.0);
+            const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
+            const double top = std::max(70.0, cameraHorizon() + wallH / 2.0 - wallH * 0.52 * 1.15 - 22);
+            g.setColor(red);
+            const double xs[3] = {x - 11, x + 11, x};
+            const double ys[3] = {top - 4, top - 4, top + 14};
+            g.fillPolygon(xs, ys, 3);
+            g.setColor(RGBA(255, 255, 255, 220));
+            g.drawString(txt, x - g.stringWidth(txt) / 2.0, top - 10);
+        } else {
+            const double side = rel > 0 ? 1 : -1;
+            const double x = WIDTH / 2.0 + side * (WIDTH / 2.0 - 30);
+            const double y = HEIGHT / 2.0;
+            g.setColor(red);
+            const double xs[3] = {x - side * 14, x + side * 8, x + side * 8};
+            const double ys[3] = {y, y - 14, y + 14};
+            g.fillPolygon(xs, ys, 3);
+            g.setColor(RGBA(255, 255, 255, 220));
+            g.drawString(txt, x - g.stringWidth(txt) / 2.0 - side * 4, y + 30);
+        }
+    }
+}

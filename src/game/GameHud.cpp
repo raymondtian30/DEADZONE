@@ -36,10 +36,10 @@ std::string mmss(double seconds) {
 void centered(Canvas& g, const std::string& s, int cx, int y) { g.drawString(s, cx - g.stringWidth(s) / 2, y); }
 
 RGBA noiseColor(double db) {
-    if (db < 40) {
+    if (db < 42) {
         return RGBA(40, 220, 110);
     }
-    if (db < 70) {
+    if (db < 65) {
         return RGBA(255, 214, 60);
     }
     if (db < 100) {
@@ -235,6 +235,7 @@ void Game::drawHUD(Canvas& g) {
 
     drawStatusCard(g);
     drawObjective(g);
+    drawLastEnemies(g);
     if (player.healT > 0) {
         // The medkit in hand and a progress bar.
         const double k = 1.0 - player.healT / bal::MEDKIT_TIME;
@@ -616,23 +617,25 @@ void Game::drawNoiseMeter(Canvas& g) {
     const int by = y + 28;
     const int bw = w - 24;
     const int bh = 10;
-    const double maxDb = 140;
-    const double bands[5] = {0, 40, 70, 100, maxDb};
+    // The bar runs from a quiet room (20 dB) to a grenade (180 dB).
+    const double minDb = 20;
+    const double maxDb = 180;
+    const double bands[5] = {minDb, 42, 65, 100, maxDb};
     for (int i = 0; i < 4; i++) {
-        int x0 = bx + static_cast<int>(bw * bands[i] / maxDb);
-        int x1 = bx + static_cast<int>(bw * bands[i + 1] / maxDb);
+        int x0 = bx + static_cast<int>(bw * (bands[i] - minDb) / (maxDb - minDb));
+        int x1 = bx + static_cast<int>(bw * (bands[i + 1] - minDb) / (maxDb - minDb));
         g.setColor(noiseColor(bands[i] + 1).withAlpha(45));
         g.fillRect(x0, by, x1 - x0, bh);
     }
-    int fill = static_cast<int>(bw * std::min(1.0, std::max(0.0, meterDb / maxDb)));
+    int fill = static_cast<int>(bw * std::min(1.0, std::max(0.0, (meterDb - minDb) / (maxDb - minDb))));
     g.fillVerticalGradient(bx, by, fill, bh, col, col.withAlpha(170));
     // Peak tick.
-    int peakX = bx + static_cast<int>(bw * std::min(1.0, meterPeak / maxDb));
+    int peakX = bx + static_cast<int>(bw * std::min(1.0, std::max(0.0, (meterPeak - minDb) / (maxDb - minDb))));
     g.setColor(RGBA(255, 255, 255, 180));
     g.fillRect(peakX - 1, by - 2, 2, bh + 4);
     g.setColor(RGBA(255, 255, 255, 70));
     for (int i = 1; i < 4; i++) {
-        g.fillRect(bx + static_cast<int>(bw * bands[i] / maxDb), by + bh + 2, 1, 4);
+        g.fillRect(bx + static_cast<int>(bw * (bands[i] - minDb) / (maxDb - minDb)), by + bh + 2, 1, 4);
     }
 
     // Heard warning chip above the meter.

@@ -117,7 +117,7 @@ The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `
 
 ### Medkits
 
-You bring **medkits** (0 to 3, pick them under the stat bars in the Loadout tab; two by default). Press **K** to use one: it takes three seconds, restores 60 health (never past 100), slows your walk to about half, and you cannot fire, reload or sprint while you do it. Getting hit or swinging a blade breaks off the treatment, and the medkit is kept. The count shows on the status card. Numbers in `bal::MEDKIT_*` in [src/core/Balance.h](src/core/Balance.h).
+You bring **medkits** (0 to 3, pick them under the stat bars in the Loadout tab; two by default). Press **K** to use one: it takes two seconds, restores 75 health (never past 100), slows your walk to about three quarters, and you cannot fire, reload or sprint while you do it. Getting hit or swinging a blade breaks off the treatment, and the medkit is kept. The count shows on the status card. Numbers in `bal::MEDKIT_*` in [src/core/Balance.h](src/core/Balance.h).
 
 ### Hands empty, and the third-person camera
 
@@ -129,10 +129,10 @@ Press **Z** to swing the blade or bar on your belt (pick it in the Loadout tab).
 
 | Melee | Damage | Reach | Swing | Noise | Notes |
 |---|---|---|---|---|---|
-| Combat knife | 45 | short | 0.42 s | 26 dB | Nearly silent |
-| Machete | 70 | long | 0.72 s | 36 dB | Two hits kill |
-| Crowbar | 50 | long | 0.85 s | 52 dB | Staggers for 2 s, no back-stab; clangs |
-| Tomahawk | 58 | medium | 0.55 s | 32 dB | Smashes props twice as hard |
+| Combat knife | 45 | short | 0.42 s | 40 dB | Nearly silent |
+| Machete | 70 | long | 0.72 s | 48 dB | Two hits kill |
+| Crowbar | 50 | long | 0.85 s | 70 dB | Staggers for 2 s, no back-stab; clangs |
+| Tomahawk | 58 | medium | 0.55 s | 45 dB | Smashes props twice as hard |
 
 Numbers in `melee()` in [src/core/Weapons.h](src/core/Weapons.h).
 
@@ -162,7 +162,7 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 
 ### Stages
 
-The four large maps are staged operations. Each is cut into three sections by walls with **sealed gates** (they show red on the big map and cannot be opened, picked or kicked). Every section has its own garrison, including the soldiers on the floors of its buildings. The line under the weather chip says where you are: `STAGE 1/3  BREAK THE CHECKPOINT  (14 LEFT)`. Kill everyone in the section and its gate opens, paying **$150 x the stage number**. When the last section is clear, go to the **extraction point** (a cyan marker on the corner map and the big map, with the distance shown) for **$500** and "MISSION COMPLETE". The standard maps stay free-roam. Stage logic is in [src/game/GameStages.cpp](src/game/GameStages.cpp).
+The four large maps are staged operations. Each is cut into three sections by walls with **sealed gates** (they show red on the big map and cannot be opened, picked or kicked). Every section has its own garrison, including the soldiers on the floors of its buildings. The line under the weather chip says where you are: `STAGE 1/3  BREAK THE CHECKPOINT  (14 LEFT)`. When three or fewer are left they are marked in red through walls, with their distance (an arrow at the screen edge if they are off to the side). Kill everyone in the section and its gate opens, paying **$150 x the stage number**. When the last section is clear, go to the **extraction point** (a cyan marker on the corner map and the big map, with the distance shown) for **$500** and "MISSION COMPLETE". The standard maps stay free-roam. Stage logic is in [src/game/GameStages.cpp](src/game/GameStages.cpp).
 
 The large maps have a wall and a gate between each of their three sections, bigger garrisons (scaled to the map's area), their own surfaces (paving, gravel, lawns, water you can shoot over but not cross) and are built in [src/world/MapGeneratorLarge.cpp](src/world/MapGeneratorLarge.cpp).
 
@@ -191,7 +191,7 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 | Utility | Effect |
 |---|---|
 | Frag grenade (x2) | Lethal blast; enemies who see it land run |
-| Flashbang (x3) | A 130 dB bang. Anyone with a line of sight is blinded (worst if looking at it) and deafened, **including you**. Blinded enemies stumble and fire blind |
+| Flashbang (x3) | A 172 dB bang. Anyone with a line of sight is blinded (worst if looking at it) and deafened, **including you**. Blinded enemies stumble and fire blind |
 | Decoy (x2) | Lands and beeps for about nine seconds; enemies go and check it without learning where you are |
 
 ## Money and character
@@ -239,19 +239,19 @@ Maps carry more detail: street lamps that glow at night, windows that light up, 
 ## Stealth and sound
 
 Every action creates a **sound event**. Each event has a position, a level in
-gameplay dB, a category, a lifetime, and the radius beyond which nobody can
+sound level (dB at about 1 m, real-world figures), a category, a lifetime, and the radius beyond which nobody can
 hear it.
 
 | Action | dB |
 |---|---|
-| Crouch step / walk step / sprint step | 20 / 36 / 64 |
-| Lockpick click / quiet door / reload | 14 / 28 / 44 |
-| Suppressed rifle shot | 62 |
-| Door kick | 92 |
-| Pistol / rifle | 112 / 120 |
-| Grenade | 140 |
+| Crouch step / walk step / sprint step | 35 / 50 / 84 |
+| Lockpick click / quiet door / reload | 26 / 34 / 58 |
+| Suppressed rifle shot | 118 |
+| Door kick | 88 |
+| Pistol / rifle | 155 / 158 |
+| Grenade / flashbang | 175 / 172 |
 
-- **Propagation:** loudness falls with distance. An enemy hears the louder of two routes. One is the open-air route around obstacles, a Dijkstra flood over the navigation grid computed once per event, where closed doors add distance. The other is the straight route through the walls, losing 16 dB per wall and 14 dB per closed door. A shot in a closed room carries down the corridor through the doorway, faintly through one wall, and not at all three rooms away.
+- **Propagation:** loudness falls with distance. An enemy hears the louder of two routes. One is the open-air route around obstacles, a Dijkstra flood over the navigation grid computed once per event, where closed doors add distance. The other is the straight route through the walls, losing 20 dB per wall and 14 dB per closed door. A shot in a closed room carries down the corridor through the doorway, faintly through one wall, and not at all three rooms away.
 - **Hearing:** each enemy's threshold depends on its personality and how alert it is. Faint, distant sounds are placed only roughly.
 - **Noise meter (HUD):** shows the current level in dB, colour-coded green, yellow, orange and red, with the source (WALKING, SPRINTING, GUNFIRE, GRENADE…), a pulse on loud events, and a **HEARD** / **ALERTED** warning when an enemy registered you. It never shows where they are.
 
@@ -350,4 +350,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 8.5.0
+version 8.6.0

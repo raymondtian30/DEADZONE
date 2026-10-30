@@ -184,7 +184,7 @@ void Game::enemyHears(Enemy& enemy, const SoundEvent& ev, double marginDb) {
 
 void Game::updateNoiseMeter(double dt) {
     // Peak decays; the displayed level chases it quickly up, slowly down.
-    meterPeak = std::max(bal::NOISE_IDLE, meterPeak - dt * 34.0);
+    meterPeak = std::max(bal::NOISE_IDLE, meterPeak - dt * 60.0);
     double k = meterPeak > meterDb ? std::min(1.0, dt * 22.0) : std::min(1.0, dt * 4.5);
     meterDb += (meterPeak - meterDb) * k;
     meterPulse = std::max(0.0, meterPulse - dt * 2.4);

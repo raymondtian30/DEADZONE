@@ -155,7 +155,7 @@ void Game::breakLight(int index) {
         p.height01 = l.street ? 0.95 : 0.98;
         particles.push_back(p);
     }
-    emitSound(l.x, l.y, 58, sound::Category::Impact, -1, 0.6);
+    emitSound(l.x, l.y, 80, sound::Category::Impact, -1, 0.6);
     if (std::hypot(l.x - player.x, l.y - player.y) < 1800) {
         audio.playTone(2600 + rand.nextDouble() * 400, 70, 0.15);
         audio.playTone(160, 120, 0.12, 20);

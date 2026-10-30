@@ -318,7 +318,8 @@ bool Game::wallsIntersect(const IRect& r, float ignoreBelow) const {
 
 // Open (kicked / slid-away) doors don't block sight or shots at all; only
 // closed footprints do. Thread-safe: reads only immutable per-frame data.
-RayHit Game::raycast(double x, double y, double angle, double maxDist, double minHeight, LowHits* low) const {
+RayHit Game::raycast(double x, double y, double angle, double maxDist, double minHeight, LowHits* low,
+                   int skipWall) const {
     const double ca = std::cos(angle);
     const double sa = std::sin(angle);
 
@@ -341,6 +342,9 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist, double mi
     traverseGrid(x, y, ca, sa, best, gridW, gridH, [&](int k, double, double tExit) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             int i = gridItems[j];
+            if (i == skipWall) {
+                continue;
+            }
             double t = rayBoxEntry(x, y, ca, sa, walls[i]);
             if (t >= 0 && wallHeight[i] < minHeight) {
                 if (low != nullptr && t < best) {
@@ -567,16 +571,18 @@ RayHit Game::raycastBeyond(const RayHit& through, double angle, double maxDist, 
     const double sa = std::sin(angle);
     const double ox = through.hx - ca * through.dist;
     const double oy = through.hy - sa * through.dist;
-    const double exitT = rayBoxExit(ox, oy, ca, sa, walls[static_cast<size_t>(through.idx)]) + 0.5;
-    if (exitT >= maxDist) {
+    // Carry on from the pane itself, ignoring only the window wall: a partition or corner that overlaps the
+    // window wall's thickness must still block the view.
+    const double startT = through.dist + 0.01;
+    if (startT >= maxDist) {
         return RayHit{maxDist, -1, -1, ox + ca * maxDist, oy + sa * maxDist};
     }
-    RayHit far = raycast(ox + ca * exitT, oy + sa * exitT, angle, maxDist - exitT, minHeight, low);
-    far.dist += exitT;
+    RayHit far = raycast(ox + ca * startT, oy + sa * startT, angle, maxDist - startT, minHeight, low, through.idx);
+    far.dist += startT;
     if (low != nullptr) {
         for (int q = 0; q < low->n; q++) {
-            low->h[q].t0 += exitT;
-            low->h[q].t1 += exitT;
+            low->h[q].t0 += startT;
+            low->h[q].t1 += startT;
         }
     }
     return far;

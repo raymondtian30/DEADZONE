@@ -15,6 +15,7 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     worldRgba.assign(static_cast<size_t>(WIDTH) * HEIGHT, 0xFF000000u);
     pixDepth.assign(static_cast<size_t>(WIDTH) * HEIGHT, 1e9f);
     viewDirX.assign(WIDTH, 0);
+    viewInvCos.assign(WIDTH, 1);
     viewDirY.assign(WIDTH, 0);
 
     profile_.load(options.profilePath);
@@ -279,7 +280,7 @@ void Game::toggleSuppressor() {
     player.suppressorT = bal::SUPPRESSOR_FIT_TIME;
     player.burstLeft = 0;
     shootMsg(player.suppressorFitting ? "FITTING SUPPRESSOR..." : "REMOVING SUPPRESSOR...");
-    playerNoise(24, sound::Category::Reload, "FITTING");
+    playerNoise(45, sound::Category::Reload, "FITTING");
     clickSound();
 }
 
@@ -376,7 +377,7 @@ void Game::throwUtility() {
     throwKind = type;
     grenades.push_back(makeThrown(type));
     playLocal(sfx.whoosh, 0.7);
-    playerNoise(26, sound::Category::Footstep, "THROW");
+    playerNoise(42, sound::Category::Footstep, "THROW");
     shootMsg(std::string(loadout::utilDef(type).name) + " OUT  (" + std::to_string(player.util[type]) + " LEFT)");
     unequipUtility();
 }

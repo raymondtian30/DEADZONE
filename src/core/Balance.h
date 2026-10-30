@@ -6,28 +6,29 @@
 //
 // Every value that decides how loud the player is, how well enemies hear
 // and see, and how they fight lives here. Loudness values are gameplay dB,
-// not real-world sound pressure levels.
+// but real-world figures: sound pressure level in dB at about 1 m from the source (a footstep ~50, a
+// rifle shot ~158). Propagation below is tuned so those carry gameplay-sized distances.
 
 namespace bal {
 
 // ---- player noise (dB at the reference distance) ----
-inline constexpr double NOISE_IDLE = 8;
-inline constexpr double NOISE_CROUCH_STEP = 20;
-inline constexpr double NOISE_WALK_STEP = 36;
-inline constexpr double NOISE_SPRINT_STEP = 64;
-inline constexpr double NOISE_RELOAD = 44;
-inline constexpr double NOISE_RIFLE = 120;
-inline constexpr double NOISE_PISTOL = 112;
-inline constexpr double NOISE_RIFLE_SUPPRESSED = 62;
-inline constexpr double NOISE_EXPLOSION = 140;
-inline constexpr double NOISE_DOOR_KICK = 92;
-inline constexpr double NOISE_DOOR_OPEN = 46;         // enemies barging through
-inline constexpr double NOISE_DOOR_OPEN_QUIET = 28;   // player easing a door open
-inline constexpr double NOISE_LOCKPICK = 14;          // per pick click
+inline constexpr double NOISE_IDLE = 25;
+inline constexpr double NOISE_CROUCH_STEP = 35;
+inline constexpr double NOISE_WALK_STEP = 50;
+inline constexpr double NOISE_SPRINT_STEP = 84;
+inline constexpr double NOISE_RELOAD = 58;
+inline constexpr double NOISE_RIFLE = 158;
+inline constexpr double NOISE_PISTOL = 155;
+inline constexpr double NOISE_RIFLE_SUPPRESSED = 118;
+inline constexpr double NOISE_EXPLOSION = 175;
+inline constexpr double NOISE_DOOR_KICK = 88;
+inline constexpr double NOISE_DOOR_OPEN = 50;         // enemies barging through
+inline constexpr double NOISE_DOOR_OPEN_QUIET = 34;   // player easing a door open
+inline constexpr double NOISE_LOCKPICK = 26;          // per pick click
 inline constexpr double LOCKPICK_TIME = 2.6;          // seconds of holding X
-inline constexpr double NOISE_GRENADE_BOUNCE = 40;
-inline constexpr double NOISE_FLASHBANG = 130;
-inline constexpr double NOISE_DECOY = 86;
+inline constexpr double NOISE_GRENADE_BOUNCE = 60;
+inline constexpr double NOISE_FLASHBANG = 172;
+inline constexpr double NOISE_DECOY = 100;
 
 // World units walked per footstep (one noise event per step).
 inline constexpr double STRIDE_CROUCH = 62;
@@ -35,27 +36,27 @@ inline constexpr double STRIDE_WALK = 80;
 inline constexpr double STRIDE_SPRINT = 108;
 
 // ---- enemy-made noise heard by other enemies ----
-inline constexpr double NOISE_ENEMY_GUNFIRE = 118;
-inline constexpr double NOISE_ENEMY_SHOUT = 80;
-inline constexpr double NOISE_ENEMY_DEATH = 74;
+inline constexpr double NOISE_ENEMY_GUNFIRE = 156;
+inline constexpr double NOISE_ENEMY_SHOUT = 100;
+inline constexpr double NOISE_ENEMY_DEATH = 85;
 
 // ---- propagation ----
 // Free field: L(d) = L0 - FALLOFF * log10(d / REF_DIST).
 inline constexpr double REF_DIST = 75;
-inline constexpr double FALLOFF_DB_PER_DECADE = 64;
+inline constexpr double FALLOFF_DB_PER_DECADE = 75;
 // Nothing below this is ever heard; it bounds each event's radius.
-inline constexpr double HEARING_FLOOR_DB = 10;
+inline constexpr double HEARING_FLOOR_DB = 22;
 // Straight-through transmission loss.
-inline constexpr double WALL_LOSS_DB = 16;
+inline constexpr double WALL_LOSS_DB = 20;
 inline constexpr double DOOR_LOSS_DB = 14;
-inline constexpr double OCCLUSION_MAX_DB = 42;
+inline constexpr double OCCLUSION_MAX_DB = 50;
 // Around-the-corner propagation: a closed door on the path counts as this
 // many extra world units of travel.
 inline constexpr double CLOSED_DOOR_EXTRA_DIST = 800;
 inline constexpr int MAX_SOUND_EVENTS = 48;
 
 // ---- hearing ----
-inline constexpr double HEARING_THRESHOLD_DB = 17;
+inline constexpr double HEARING_THRESHOLD_DB = 29;
 inline constexpr double ALERT_HEARING_BONUS_DB = 6;   // alert enemies listen harder
 inline constexpr double EDGE_HEARING_BONUS_DB = 3;    // lingering nerves after an alert
 inline constexpr double SUSPICION_PER_DB = 2.4;       // suspicion per dB above threshold
@@ -165,9 +166,9 @@ inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
 // ---- medkits ----
-inline constexpr double MEDKIT_TIME = 3.0;        // seconds to use one
-inline constexpr double MEDKIT_HEAL = 60;
-inline constexpr double MEDKIT_MOVE = 0.55;       // walking speed while healing
+inline constexpr double MEDKIT_TIME = 2.0;        // seconds to use one
+inline constexpr double MEDKIT_HEAL = 75;
+inline constexpr double MEDKIT_MOVE = 0.75;       // walking speed while healing
 
 // ---- light and shadow ----
 inline constexpr double SHADOW_RANGE = 0.08;     // enemy sight range lost standing in a fully darkened spot
