@@ -179,6 +179,7 @@ struct GameTest {
     double flashVisual() { return game.flashVisual(); }
     double ambientNow() { return game.ambientNow(); }
     Vec2 barrelToScreen() { return game.barrelToScreen(); }
+    Vec2 barrelWorld() { return game.barrelWorld(); }
     void look(double dx, double dy) { game.addMouseLook(dx, dy); }
     double thunderMaskNow() { return game.thunderMaskT; }
     const env::Setting& envResolved() { return game.envResolved; }
@@ -981,6 +982,33 @@ TEST(frag_blast_kills_the_thrower_up_close_but_not_from_range_or_behind_cover) {
     t.placePlayer(1000, 1800, 0);
     t.explodeAt(1050, 1800);
     CHECK(t.player().health <= 0 && t.deathCause().find("GRENADE") != std::string::npos);
+}
+
+TEST(leaning_round_a_corner_lets_the_bullets_through) {
+    // A wall ends just ahead; the enemy stands beyond its end, off to the side.
+    // Leaning right moves the head (and the gun) past the wall's end.
+    auto fireFromLean = [](double lean) {
+        GameTest t;
+        t.setMap({{1450, 0, 30, 1100}});
+        t.placePlayer(1400, 1000, 0);
+        t.addEnemy(2000, 1160, cfg::kPi, bal::Personality::Cautious);
+        InputState in;
+        in.leanRight = lean > 0;
+        t.run(0.6, in);
+        t.shoot();
+        t.run(0.6, in);
+        return t.enemy(0).health < 60 || t.enemy(0).dead;
+    };
+    CHECK(!fireFromLean(0));   // from behind the wall the wall takes the round
+    CHECK(fireFromLean(1));    // leaning out, the round leaves the gun and finds the enemy
+}
+
+TEST(gun_never_starts_a_round_beyond_a_wall_it_is_pressed_against) {
+    GameTest t;
+    t.setMap({{1440, 0, 40, 3600}});                   // a wall right in front of the gun
+    t.placePlayer(1400, 1800, 0);
+    Vec2 b = t.barrelWorld();
+    CHECK(b.x < 1440);
 }
 
 TEST(g_equips_click_throws_and_hold_shows_the_arc) {

@@ -339,8 +339,7 @@ private:
     double zoomK() const { return cfg::FOV / viewFov(); }
     double projScale() const { return cfg::HEIGHT * cfg::WALL_SCALE * zoomK(); }
     void drawThrowHand(Canvas& g) const;
-    double barrelWorldX() const;
-    double barrelWorldY() const;
+    Vec2 barrelWorld() const;
     Vec2 crosshairWorldHit() const;
     Vec2 barrelToScreen() const;
     void updateProjectiles(double dt);

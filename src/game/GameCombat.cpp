@@ -224,8 +224,9 @@ void Game::shootOne() {
     // Converging fire: spawn at the barrel tip but aim at whatever is under
     // the crosshair, so rounds leave the (offset) muzzle and fly toward the
     // crosshair instead of parallel to the camera axis.
-    double bx0 = barrelWorldX();
-    double by0 = barrelWorldY();
+    const Vec2 muzzlePos = barrelWorld();
+    double bx0 = muzzlePos.x;
+    double by0 = muzzlePos.y;
     Vec2 aimHit = crosshairWorldHit();
     double baseAim = std::atan2(aimHit.y - by0, aimHit.x - bx0);
     const double baseVert = std::min(BULLET_VERTICAL_SPREAD, wd.spread);
@@ -351,17 +352,26 @@ double Game::reloadDip() const {
     return 1;
 }
 
-// World position of the barrel tip the bullet leaves from.
-double Game::barrelWorldX() const {
-    double sideX = std::cos(player.angle + kPi / 2);
-    double gunSide = player.weapon == 0 ? 14 : 10;
-    return player.x + std::cos(player.angle) * 52 + sideX * gunSide * (1 - ads01 * 0.8);
-}
-
-double Game::barrelWorldY() const {
-    double sideY = std::sin(player.angle + kPi / 2);
-    double gunSide = player.weapon == 0 ? 14 : 10;
-    return player.y + std::sin(player.angle) * 52 + sideY * gunSide * (1 - ads01 * 0.8);
+// World position of the barrel tip the bullet leaves from. The gun moves
+// with the head, so leaning round a corner shifts the muzzle too; and it is
+// pulled back from whatever the gun is pressed against so a round never
+// starts on the far side of a wall.
+Vec2 Game::barrelWorld() const {
+    double ox = player.x + leanEyeX();
+    double oy = player.y + leanEyeY();
+    if (!isFree(ox, oy, 22)) {
+        ox = player.x;
+        oy = player.y;
+    }
+    const double gunSide = (player.weapon == 0 ? 14 : 10) * (1 - ads01 * 0.8);
+    const double sideX = std::cos(player.angle + kPi / 2) * gunSide;
+    const double sideY = std::sin(player.angle + kPi / 2) * gunSide;
+    const double sx = ox + sideX;
+    const double sy = oy + sideY;
+    // Free run ahead of the gun at muzzle height.
+    const double reach = raycast(sx, sy, player.angle, 52, 0.47).dist;
+    const double fwd = std::max(0.0, std::min(52.0, reach - 6));
+    return {sx + std::cos(player.angle) * fwd, sy + std::sin(player.angle) * fwd};
 }
 
 // World position the crosshair is aimed at: the wall/door point under the
