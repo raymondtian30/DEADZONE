@@ -667,7 +667,7 @@ bool Game::lineHitsPlayer(const Bullet& bullet) const {
 // ============================================================
 
 double Game::cameraHorizon() const {
-    return HEIGHT / 2.0 + player.pitch * 900 * zoomK() - player.crouchAmount * 170 + player.jumpH * 190;
+    return HEIGHT / 2.0 + player.pitch * 900 * zoomK() - player.crouchAmount * 170 + player.jumpH * 190 + stairRise * 190;
 }
 
 // Sideways eye offset (world units) from leaning. Q leans left so the eye

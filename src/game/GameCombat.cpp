@@ -703,6 +703,9 @@ void Game::updateGame(double dt) {
     if (player.healT > 0) {
         targetSpeed *= bal::MEDKIT_MOVE;
     }
+    if (stairT > 0 && !stairLatch) {
+        targetSpeed *= 0.6;   // taking the steps
+    }
     // Aiming slows movement a touch.
     targetSpeed *= (1.0 - ads01 * 0.35) * wdef().moveSpeed;
 

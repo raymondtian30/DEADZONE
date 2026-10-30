@@ -212,6 +212,10 @@ void Game::switchLevel(int to, Vec2 arrive) {
 }
 
 // Stand on the striped patch for a moment and you go up or down.
+namespace {
+constexpr double kStairTime = 0.45;   // seconds on the steps before you are on the next floor
+}
+
 void Game::updateStairs(double dt) {
     int on = -1;
     for (size_t i = 0; i < stairs.size(); i++) {
@@ -219,18 +223,26 @@ void Game::updateStairs(double dt) {
             on = static_cast<int>(i);
         }
     }
+    // Walking a staircase: the eye rises (or sinks) as the steps go by, then you are on the other floor
+    // and the same motion settles out, so it reads as one climb.
+    const double settle = std::min(1.0, dt * 6.0);
     if (on < 0) {
         stairLatch = false;
         stairT = 0;
+        stairRise -= stairRise * settle;
         return;
     }
     if (stairLatch) {
+        stairRise -= stairRise * settle;
         return;
     }
     stairT += dt;
-    if (stairT >= 0.3) {
-        const Stair s = stairs[static_cast<size_t>(on)];
+    const Stair s = stairs[static_cast<size_t>(on)];
+    const double dir = s.up ? 1.0 : -1.0;
+    stairRise = dir * 0.5 * std::min(1.0, stairT / kStairTime);
+    if (stairT >= kStairTime) {
         switchLevel(s.toLevel, s.arrive);
+        stairRise = -dir * 0.5;
     }
 }
 

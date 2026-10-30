@@ -266,6 +266,7 @@ public:
     // Screenshots: stand a few steps from the first staircase, looking at it, on the ground floor or after
     // climbing it.
     void standByStairs(bool onTheFloor);
+    void setPitchForShot(double p) { player.pitch = p; }
     void frameNearestEnemy();
     void dropDemoGrenade();
     void moveToCenter();
@@ -816,6 +817,7 @@ private:
     std::string levelName;           // "GROUND FLOOR", "SECOND FLOOR", "BASEMENT"
     int levelKind = 0;
     IRect levelFootprint;
+    double stairRise = 0;            // eye height offset while climbing or descending a staircase (-0.5..0.5)
     double stairT = 0;               // time spent standing on a staircase patch
     bool stairLatch = false;         // just arrived: step off the patch before it works again
 };

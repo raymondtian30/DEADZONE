@@ -19,6 +19,7 @@
 //   --darken                        put out every other light (screenshots)
 //   --holster / --orbit RAD         hands empty / swing the third-person camera round by RAD (screenshots)
 //   --melee K                       start a swing of melee weapon K (use --frames to pick the moment; screenshots)
+//   --pitch RADIANS                 look up (+) or down (-)
 //   --shatter                       break every other window pane (screenshots)
 //   --attach W A B C D E F          fit six attachment ids (0 = none) to weapon W
 //   --mount S L SIDE                optic slide, laser slide (cm) and laser side 0-3, with --attach and a rail kit (screenshots) (screenshots; core/Attachments.h)
@@ -135,6 +136,8 @@ int main(int argc, char** argv) {
     GameOptions options;
     double yaw = 0;
     bool hasYaw = false;
+    double pitchShot = 0;
+    bool hasPitch = false;
     bool frameEnemy = false;
     bool menuShot = false;
     bool settingsShot = false;
@@ -244,6 +247,9 @@ int main(int argc, char** argv) {
             frameEnemy = true;
         } else if (std::strcmp(argv[i], "--fit-suppressor") == 0) {
             fitSuppressor = true;
+        } else if (std::strcmp(argv[i], "--pitch") == 0 && i + 1 < argc) {
+            pitchShot = std::atof(argv[++i]);
+            hasPitch = true;
         } else if (std::strcmp(argv[i], "--yaw") == 0 && i + 1 < argc) {
             yaw = std::atof(argv[++i]);
             hasYaw = true;
@@ -352,6 +358,9 @@ int main(int argc, char** argv) {
         }
         if (hasPos) {
             game.moveTo(posX, posY);
+        }
+        if (hasPitch) {
+            game.setPitchForShot(pitchShot);
         }
         if (hasYaw) {
             game.setYaw(yaw);
