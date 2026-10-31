@@ -273,6 +273,13 @@ struct GameTest {
     }
     double panic(size_t i) { return game.enemies[i].panicT; }
     double spawnGrace() { return game.spawnGraceT; }
+    void setGore(bool on) { settings::Settings s = game.settings(); s.gore = on; game.setSettings(s); }
+    void spill(double x, double y, bool big) {
+        if (game.paint.empty()) game.paint.assign(static_cast<size_t>(game.mapW / PAINT_CELL) * (game.mapH / PAINT_CELL), kPaintNone);
+        game.spillBlood(x, y, x - 200, y, 1.0, big);
+    }
+    int bloodCells() { int n = 0; for (uint8_t c : game.paint) n += c == kPaintBlood; return n; }
+    size_t bloodDroplets() { size_t n = 0; for (const Particle& p : game.particles) n += p.blood; return n; }
     void fitLaserKind(int kind) { game.slotDef[game.player.weapon].laser = kind; game.player.laserOn = true; }
     bool flashlightOn() { return game.flashlightOn(); }
     static double cone(double a) { return Game::flashlightCone(a); }
@@ -3293,6 +3300,28 @@ TEST(a_building_with_an_upper_floor_looks_two_storey_from_outside_and_others_do_
     }
     CHECK(uppers > 0 && tinted > 0);
     CHECK_MSG(strayTints == 0, "%d storey-tinted walls outside any upper-floor building", strayTints);
+}
+
+TEST(blood_droplets_arc_down_and_stain_the_floor_where_they_land_and_gore_off_shows_none) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 1800, 0);
+    t.setGore(true);
+    t.spill(2000, 1800, true);
+    const size_t drops = t.bloodDroplets();
+    CHECK(drops >= 15);
+    t.run(0.05);
+    CHECK(t.bloodDroplets() > 0);                       // in flight
+    t.run(2.0);
+    CHECK(t.bloodDroplets() == 0);                      // all landed
+    CHECK(t.bloodCells() >= 8);                         // and left stains (a pool plus the spray)
+    GameTest off;
+    off.setMap({});
+    off.placePlayer(500, 1800, 0);
+    off.setGore(false);
+    off.spill(2000, 1800, true);
+    off.run(2.0);
+    CHECK(off.bloodDroplets() == 0 && off.bloodCells() == 0);   // the setting really turns it off
 }
 
 TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {

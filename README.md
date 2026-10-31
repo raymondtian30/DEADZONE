@@ -245,7 +245,7 @@ Maps carry more detail: street lamps that glow at night, windows that light up, 
 
 - **Shadows:** out of doors walls and props throw sun shadows across the ground (long at dusk, soft under overcast skies, faint by moonlight), floor beside walls and crates is darkened, and inside, the floor is brightest under each ceiling light. Soldiers cast a shadow along the sun's direction. See `buildShading` in [src/game/GameLights.cpp](src/game/GameLights.cpp).
 - **Scopes:** the sniper's scope has three magnifications (mouse wheel while aiming), a reticle that grows with the zoom so the dots always mean the same angle, a picture that drifts with your pulse (hold Shift to steady it), and a black ring that closes in when you move or lean. The muzzle flash stays behind the gun when you aim.
-- **Gore** (Settings > GORE, on by default): hits spray blood, kills leave a pool under the body and stains on the ground. Soldiers crumple where they stand and fall to one side. Turn it off in Settings and none of it is drawn.
+- **Gore** (Settings > GORE, on by default): a hit throws a fan of blood droplets that arc under gravity (drawn as streaks) and stain the floor where they actually land, with a fine mist at the wound; a kill adds a heavier burst and an irregular pool under the body. Soldiers crumple where they stand and fall to one side. Turn it off in Settings and none of it is drawn.
 
 ## Civilians
 

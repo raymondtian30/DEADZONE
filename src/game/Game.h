@@ -661,6 +661,7 @@ private:
     double shake = 0;                  // screen shake amplitude in pixels, dying away
     void addBlastEffect(double x, double y, double size);
     void spillBlood(double x, double y, double fromX, double fromY, double amount, bool big);   // gore setting
+    void stainBlood(double wx, double wy, int spread);   // stain the floor cell at a world point (and sometimes a neighbour)
     std::vector<Impact> impacts;
     std::string mapName;
 

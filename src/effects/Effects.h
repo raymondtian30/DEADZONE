@@ -22,6 +22,8 @@ struct Particle {
     double age = 0;
     RGBA color;
     int size;
+    double gravity = 0;       // pulls height01 down (units per second squared)
+    bool blood = false;       // a droplet: drawn as a streak, and it stains the floor where it lands
 
     Particle(double x_, double y_, double vx_, double vy_, double life_, RGBA color_, int size_)
         : x(x_), y(y_), vx(vx_), vy(vy_), life(life_), color(color_), size(size_) {}

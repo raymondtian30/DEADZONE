@@ -1113,30 +1113,16 @@ void Game::addBlastEffect(double x, double y, double size) {
     shake = std::max(shake, (4.0 + 22.0 * std::max(0.0, 1 - pd / 1800)) * size);
 }
 
-// Blood: a spray of droplets away from the shooter and stains on the floor nearby. Off in the settings.
-void Game::spillBlood(double x, double y, double fromX, double fromY, double amount, bool big) {
-    if (!settings_.gore) {
-        return;
-    }
-    const double base = std::atan2(y - fromY, x - fromX);
-    const int n = static_cast<int>(6 + amount * (big ? 22 : 10));
-    for (int i = 0; i < n; i++) {
-        const double a = base + (rand.nextDouble() - 0.5) * (big ? 2.4 : 1.1);
-        const double sp = 60 + rand.nextDouble() * (big ? 360 : 220);
-        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.25 + rand.nextDouble() * 0.35,
-                   RGBA(150 + rand.nextInt(60), 8 + rand.nextInt(20), 10 + rand.nextInt(18), 235), 2 + rand.nextInt(big ? 4 : 3));
-        p.vz = -0.5 + rand.nextDouble() * 0.9;
-        p.height01 = 0.42 + rand.nextDouble() * 0.12;
-        particles.push_back(p);
-    }
-    // Stains on the ground where it lands: drops along the spray, a pool where they fell.
+// Stains the floor cell under a world point, sometimes spilling into a neighbour, so a landing droplet leaves
+// an irregular mark rather than one square. `spread` is how many extra neighbour chances it gets.
+void Game::stainBlood(double wx, double wy, int spread) {
     if (paint.empty()) {
         return;
     }
     const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
-    auto stain = [&](double wx, double wy) {
-        const int cx = static_cast<int>(wx / PAINT_CELL), cy = static_cast<int>(wy / PAINT_CELL);
-        if (cx < 0 || cy < 0 || cx >= pw || cy >= ph || !isFree(wx, wy, 1.0)) {
+    auto one = [&](double x, double y) {
+        const int cx = static_cast<int>(x / PAINT_CELL), cy = static_cast<int>(y / PAINT_CELL);
+        if (cx < 0 || cy < 0 || cx >= pw || cy >= ph || !isFree(x, y, 1.0)) {
             return;
         }
         uint8_t& cell = paint[static_cast<size_t>(cy) * pw + cx];
@@ -1144,19 +1130,52 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
             cell = kPaintBlood;
         }
     };
-    const int drops = big ? 14 : 3;
+    one(wx, wy);
+    for (int i = 0; i < spread; i++) {
+        if (rand.nextDouble() < 0.45) {
+            one(wx + (rand.nextDouble() - 0.5) * PAINT_CELL * 2.6, wy + (rand.nextDouble() - 0.5) * PAINT_CELL * 2.6);
+        }
+    }
+}
+
+// Blood (gore setting on): a hit throws a fan of droplets away from the shooter that arc under gravity and stain
+// the floor where they actually land, plus a fine mist at the wound; a kill adds a heavier burst and a pool.
+void Game::spillBlood(double x, double y, double fromX, double fromY, double amount, bool big) {
+    if (!settings_.gore) {
+        return;
+    }
+    const double base = std::atan2(y - fromY, x - fromX);
+    const int drops = static_cast<int>(7 + amount * (big ? 16 : 8));
     for (int i = 0; i < drops; i++) {
+        // Most droplets travel with the round, a few go wide or back; speed varies a lot, so they land at
+        // all distances.
+        const double a = base + (rand.nextDouble() - 0.5) * (big ? 2.2 : 1.2) + (rand.nextInt(9) == 0 ? kPi : 0.0);
+        const double sp = 40 + rand.nextDouble() * rand.nextDouble() * (big ? 520 : 340);
+        const int tone = rand.nextInt(55);
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 1.2, RGBA(120 + tone, 4 + rand.nextInt(14), 8 + rand.nextInt(12), 240),
+                   2 + rand.nextInt(big ? 4 : 3));
+        p.vz = -0.1 + rand.nextDouble() * 0.9;
+        p.height01 = 0.40 + rand.nextDouble() * 0.2;
+        p.gravity = 3.6;
+        p.blood = true;
+        particles.push_back(p);
+    }
+    // A fine pink mist hanging at the wound for a moment.
+    for (int i = 0; i < 6 + static_cast<int>(amount * 6); i++) {
         const double a = base + (rand.nextDouble() - 0.5) * 1.6;
-        const double d = 10 + rand.nextDouble() * (big ? 90 : 55);
-        stain(x + std::cos(a) * d, y + std::sin(a) * d);
+        const double sp = 20 + rand.nextDouble() * 120;
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.22 + rand.nextDouble() * 0.2,
+                   RGBA(190 + rand.nextInt(40), 40 + rand.nextInt(30), 44 + rand.nextInt(30), 150), 1 + rand.nextInt(2));
+        p.height01 = 0.46 + rand.nextDouble() * 0.12;
+        particles.push_back(p);
     }
     if (big) {
-        for (int dy = -2; dy <= 2; dy++) {
-            for (int dx = -2; dx <= 2; dx++) {
-                if (dx * dx + dy * dy <= 4 + rand.nextInt(3)) {
-                    stain(x + dx * PAINT_CELL, y + dy * PAINT_CELL);
-                }
-            }
+        // The body drops where it stood: a pool with an irregular edge.
+        const double radius = PAINT_CELL * (1.6 + rand.nextDouble() * 1.2);
+        for (int k = 0; k < 40; k++) {
+            const double a = rand.nextDouble() * kPi * 2;
+            const double r = radius * std::sqrt(rand.nextDouble()) * (0.7 + 0.5 * rand.nextDouble());
+            stainBlood(x + std::cos(a) * r, y + std::sin(a) * r, 0);
         }
     }
 }
@@ -1558,7 +1577,12 @@ void Game::updateEffects(double dt) {
         p.age += dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
+        p.vz -= p.gravity * dt;
         p.height01 += p.vz * dt;
+        if (p.blood && p.height01 <= 0.03) {
+            p.age = p.life;   // landed: gone as a droplet, left as a stain
+            stainBlood(p.x, p.y, 2);
+        }
     }
     particles.erase(std::remove_if(particles.begin(), particles.end(),
                                    [](const Particle& p) { return p.age >= p.life; }),

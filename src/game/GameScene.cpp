@@ -627,6 +627,19 @@ void Game::drawParticles(Canvas& g) const {
         int sz = std::max(1, static_cast<int>(p.size * scale * (0.5 + f * 0.5)));
         int alpha = static_cast<int>(200 * f) + 20;
         g.setColor(p.color.withAlpha(std::min(255, alpha)));
+        if (p.blood) {
+            // A droplet in flight smears along its path: a short streak from where it just was.
+            const double bx = p.x - p.vx * 0.035, by = p.y - p.vy * 0.035;
+            int psx;
+            double pdepth;
+            if (worldToScreen(bx, by, psx, pdepth)) {
+                const int py = projectHeight(std::max(1.0, pdepth), p.height01 - p.vz * 0.035).y;
+                g.setStroke(std::max(1.0, sz * 0.7), Cap::Round);
+                g.drawLine(psx, py, sx, y);
+                g.setStroke(1);
+                continue;
+            }
+        }
         g.fillOval(sx - sz / 2, y - sz / 2, sz, sz);
     }
 }
