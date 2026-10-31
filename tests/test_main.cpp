@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "core/VoiceLimiter.h"
 #include "ai/Awareness.h"
 #include "ai/NavGrid.h"
 #include "ai/SoundModel.h"
@@ -537,6 +538,41 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // ============================================================
 // SOUND MODEL
 // ============================================================
+
+TEST(voice_limiter_caps_concurrent_lines) {
+    VoiceLimiter v(3);
+    int started = 0;
+    for (int i = 0; i < 10; i++) {
+        started += v.request(i, VoiceLimiter::Callout, 500 + i * 10, 1.0) ? 1 : 0;
+    }
+    CHECK(started == 3);
+    CHECK(v.active() == 3);
+    v.update(1.1);
+    CHECK(v.active() == 0);
+    CHECK(v.request(20, VoiceLimiter::Callout, 500, 1.0));
+}
+
+TEST(voice_limiter_priority_and_distance) {
+    VoiceLimiter v(3);
+    CHECK(v.request(1, VoiceLimiter::Chatter, 900, 2.0));
+    CHECK(v.request(2, VoiceLimiter::Callout, 300, 2.0));
+    CHECK(v.request(3, VoiceLimiter::Callout, 700, 2.0));
+    CHECK(!v.request(4, VoiceLimiter::Chatter, 800, 2.0));    // not clearly closer than the chatter playing (900)
+    CHECK(v.request(5, VoiceLimiter::Callout, 200, 2.0));     // outranks the chatter
+    CHECK(!v.request(6, VoiceLimiter::Callout, 650, 2.0));    // not clearly closer than the farthest callout (700)
+    CHECK(v.request(7, VoiceLimiter::Callout, 100, 2.0));     // clearly closer: replaces the 700 one
+    CHECK(v.request(8, VoiceLimiter::Urgent, 1000, 2.0));     // a death cry beats a callout even far away
+    CHECK(v.active() == 3);
+}
+
+TEST(voice_limiter_speaker_never_overlaps_itself) {
+    VoiceLimiter v(3);
+    CHECK(v.request(1, VoiceLimiter::Callout, 300, 1.0));
+    CHECK(!v.request(1, VoiceLimiter::Callout, 300, 1.0));
+    CHECK(!v.request(1, VoiceLimiter::Chatter, 300, 1.0));
+    CHECK(v.request(1, VoiceLimiter::Urgent, 300, 1.0));      // dying cuts off own callout
+    CHECK(v.active() == 1);
+}
 
 TEST(sound_falls_off_with_distance) {
     CHECK(sound::freeFieldDb(100, 100) > sound::freeFieldDb(100, 400));

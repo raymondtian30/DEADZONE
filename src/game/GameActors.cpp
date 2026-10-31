@@ -80,6 +80,7 @@ void Game::updateEnemies(double dt) {
     spawnGraceT = std::max(0.0, spawnGraceT - dt);
     intimidateCd = std::max(0.0, intimidateCd - dt);
     voiceGlobalCd = std::max(0.0, voiceGlobalCd - dt);
+    voiceLimiter.update(dt);
     stepWindowT -= dt;
     if (stepWindowT <= 0) {
         stepWindowT = bal::STEP_WINDOW;
@@ -1187,7 +1188,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
         if (e.health <= 0) {
             killEnemy(e, headshot);
         } else {
-            playAt(pick(sfx.pain), e.x, e.y, 0.85, 1200, 1.15);
+            enemyCry(e, sfx.pain, false, 0.85, 1200, 1.15);
         }
         return;
     }
@@ -1197,7 +1198,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
         return;
     }
     if (e.voiceCd <= 0.5 && rand.nextDouble() < 0.75) {
-        playAt(pick(sfx.pain), e.x, e.y, 0.85, 1200, 0.95 + rand.nextDouble() * 0.1);
+        enemyCry(e, sfx.pain, false, 0.85, 1200, 0.95 + rand.nextDouble() * 0.1);
         e.voiceCd = std::max(e.voiceCd, 0.8);
     }
     // Being shot is credible evidence: they know the rough direction.
@@ -1264,7 +1265,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
             }
         }
         audio.playTone(180, 220, 0.2);
-        playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 1.12);
+        enemyCry(enemy, sfx.death, true, 0.9, 1400, 1.12);
         return;
     }
     kills++;
@@ -1289,7 +1290,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     if (killFeed.size() > 4) {
         killFeed.erase(killFeed.begin());
     }
-    playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 0.95 + rand.nextDouble() * 0.1);
+    enemyCry(enemy, sfx.death, true, 0.9, 1400, 0.95 + rand.nextDouble() * 0.1);
     emitSound(enemy.x, enemy.y, bal::NOISE_ENEMY_DEATH, sound::Category::Voice, enemy.id);
 
     // Anyone right next to the victim (whatever killed him, seen or not) is alerted at once to the spot; bystanders run.

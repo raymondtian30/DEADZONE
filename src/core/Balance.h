@@ -169,6 +169,11 @@ inline constexpr int MAX_STEP_SOUNDS = 3;        // per STEP_WINDOW
 inline constexpr double STEP_WINDOW = 0.25;
 inline constexpr double VOICE_COOLDOWN = 4.0;     // per enemy
 inline constexpr double VOICE_GLOBAL_GAP = 0.7;   // between any two callouts
+inline constexpr int MAX_ENEMY_VOICES = 3;        // enemy voice lines audible at once
+inline constexpr double VOICE_LEN_CALLOUT = 1.3;  // approximate sample lengths, seconds
+inline constexpr double VOICE_LEN_RADIO = 1.2;
+inline constexpr double VOICE_LEN_PAIN = 0.8;
+inline constexpr double VOICE_LEN_DEATH = 1.5;
 inline constexpr double GUNFIRE_RANGE = 4200;
 inline constexpr double FAR_GUNFIRE_AT = 1300;    // switch to the muffled sample
 

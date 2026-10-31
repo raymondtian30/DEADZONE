@@ -340,13 +340,33 @@ void Game::enemyStepSound(const Enemy& enemy) {
            0.9 + rand.nextDouble() * 0.2);
 }
 
+// Central cap on concurrent enemy voices (see VoiceLimiter): closer and more
+// important lines win, the rest stay silent.
+bool Game::voiceSlot(const Enemy& e, VoiceLimiter::Priority prio, double duration) {
+    return voiceLimiter.request(e.id, prio, std::hypot(e.x - player.x, e.y - player.y), duration);
+}
+
+// Pain or death cry; urgent, so it can displace a callout or chatter.
+void Game::enemyCry(const Enemy& e, const std::vector<SampleId>& bank, bool death, double volume, double range,
+                    double pitch) {
+    if (!voiceSlot(e, VoiceLimiter::Urgent, death ? bal::VOICE_LEN_DEATH : bal::VOICE_LEN_PAIN)) {
+        return;
+    }
+    playAt(pick(bank), e.x, e.y, volume, range, pitch);
+}
+
 // Shouted callout from the enemy's position. Per-enemy and global
-// cooldowns keep a firefight from turning into a chorus.
+// cooldowns keep a firefight from turning into a chorus, and the voice
+// limiter caps how many play at once.
 void Game::enemyVoice(Enemy& enemy, Voice line, bool force) {
     if (!force && (enemy.voiceCd > 0 || voiceGlobalCd > 0)) {
         return;
     }
     if (force && voiceGlobalCd > 0 && enemy.voiceCd > 0) {
+        return;
+    }
+    const bool urgent = line == Voice::TargetEngaged;   // spotting the player
+    if (!voiceSlot(enemy, urgent ? VoiceLimiter::Urgent : VoiceLimiter::Callout, bal::VOICE_LEN_CALLOUT)) {
         return;
     }
     enemy.voiceCd = bal::VOICE_COOLDOWN * (0.8 + rand.nextDouble() * 0.5);
@@ -359,6 +379,9 @@ void Game::enemyVoice(Enemy& enemy, Voice line, bool force) {
 // the squad coordinating if you are close to one of them.
 void Game::radioChatter(const Enemy& receiver, Voice line) {
     if (std::hypot(receiver.x - player.x, receiver.y - player.y) > 1100) {
+        return;
+    }
+    if (!voiceSlot(receiver, VoiceLimiter::Chatter, bal::VOICE_LEN_RADIO)) {
         return;
     }
     playAt(pick(sfx.radioStatic), receiver.x, receiver.y, 0.5, 1100);

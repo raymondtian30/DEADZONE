@@ -17,6 +17,7 @@
 #include "core/MathUtil.h"
 #include "core/Profile.h"
 #include "core/Settings.h"
+#include "core/VoiceLimiter.h"
 #include "core/Random.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
@@ -377,6 +378,9 @@ private:
     void enemyStepSound(const Enemy& enemy);
     void enemyVoice(Enemy& enemy, Voice line, bool force = false);
     void radioChatter(const Enemy& receiver, Voice line);
+    // Books one of the few concurrent enemy voice slots; false = stay silent.
+    bool voiceSlot(const Enemy& e, VoiceLimiter::Priority prio, double duration);
+    void enemyCry(const Enemy& e, const std::vector<SampleId>& bank, bool death, double volume, double range, double pitch);
     void explosionSound(double x, double y);
 
     // ---- GameFx.cpp: visuals ----
@@ -930,6 +934,7 @@ private:
     double stepWindowT = 0;
     int stepsInWindow = 0;
     double voiceGlobalCd = 0;
+    VoiceLimiter voiceLimiter{bal::MAX_ENEMY_VOICES};
 
     // Door footprints refreshed whenever doors move, so raycasts (which run
     // on worker threads) read immutable data.

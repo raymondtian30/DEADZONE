@@ -344,7 +344,7 @@ Audio is positional: stereo pan from the bearing, distance falloff, softer from 
 
 **Footsteps** depend on the surface under the feet, for you and for every soldier and civilian: concrete and asphalt, gravel (the yard), grass (the courtyard patches), wood (upper floors), metal (stairs, manhole covers, warehouse hazard stripes), carpet, tile (ground-floor interiors) and puddles when it rains. Crouching, walking and sprinting differ in loudness and pitch, and the surface changes it too (carpet and grass are soft, metal and gravel carry). This is audio only: how far soldiers hear you is unchanged and follows your stance as before. Hit markers, the fire-selector click, lockpicking, breaking glass and lamps are samples too.
 
-You hear enemy footsteps (walking, running, sneaking), gunfire (near and distant samples), reloads, pain and death cries, shouted callouts, radio chatter from squad mates' radios, and doors. Cooldowns and limits stop it becoming a wall of sound.
+You hear enemy footsteps (walking, running, sneaking), gunfire (near and distant samples), reloads, pain and death cries, shouted callouts, radio chatter from squad mates' radios, and doors. Cooldowns and limits stop it becoming a wall of sound. At most **3 enemy voice lines** play at once (callouts, radio chatter, pain and death cries): a new line is dropped when three are playing unless it outranks one of them (death and pain cries and spotting you beat callouts, which beat radio chatter; at equal rank a clearly closer speaker wins), and one soldier never talks over himself.
 
 Recorded CC0 gunshots (AR-15, SKS, AK-47, Carl Gustav, PPSh, Walther PPQ, 1911, S&W 642, Ruger Single Six, Benelli Nova, Winchester Model 12, Tikka T3, Mosin Nagant) play for each weapon class, near takes for indoor shots, mid-distance takes for outdoor, low-passed ones for distant, recorded footsteps play on concrete, grass, metal, wood and puddles, and recorded reloads play for pistols, machine pistols and SMGs (magazine swap and slide) and for the pump shotgun (rack and shell loading). If a file is missing the synthesised version plays instead. Sources, authors and licences are in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md). The levels have not been checked by ear.
 
@@ -393,4 +393,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.33.0
+version 10.34.0
