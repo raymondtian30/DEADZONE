@@ -24,6 +24,7 @@
 #include "core/Pack.h"
 #include "core/Settings.h"
 #include "world/Materials.h"
+#include "core/ListScroll.h"
 #include "game/Game.h"
 #include "raylib.h"
 #include "gfx/GunModels.h"
@@ -4756,6 +4757,29 @@ TEST(footstep_surfaces_differ_in_tone_and_guns_differ_in_weight) {
     // A distant shot is duller than the close one; a shotgun is heavier than a pistol.
     CHECK(zcr("gun_rifle_far_1") < zcr("gun_rifle_out_1"));
     CHECK(zcr("gun_shotgun_out_1") < zcr("gun_pistol_out_1"));
+}
+
+TEST(list_scroll_helper) {
+    using namespace listscroll;
+    auto near = [](double a, double b, double e) { return std::fabs(a - b) <= e; };
+    CHECK(near(contentWidth(9, 204, 14), 1948.0, 1e-9));
+    CHECK(near(maxOffset(9, 204, 14, 1080), 868.0, 1e-9));
+    CHECK(maxOffset(3, 204, 14, 1080) == 0.0);
+    CHECK(clampOffset(-5, 9, 204, 14, 1080) == 0.0);
+    CHECK(near(clampOffset(5000, 9, 204, 14, 1080), 868.0, 1e-9));
+    CHECK(near(ensureVisible(0, 8, 9, 204, 14, 1080), 868.0, 1e-9));
+    CHECK(ensureVisible(868, 0, 9, 204, 14, 1080) == 0.0);
+    CHECK(ensureVisible(100, 2, 9, 204, 14, 1080) == 100.0);
+    CHECK(itemAt(10, 0, 9, 204, 14, 1080) == 0);
+    CHECK(itemAt(210, 0, 9, 204, 14, 1080) == -1);
+    CHECK(itemAt(220, 0, 9, 204, 14, 1080) == 1);
+    CHECK(itemAt(10, 868, 9, 204, 14, 1080) == 4);
+    CHECK(itemAt(1080, 0, 9, 204, 14, 1080) == -1);
+    CHECK(thumb(0, 3, 204, 14, 1080, 1080).w == 1080.0);
+    const Thumb t = thumb(868, 9, 204, 14, 1080, 1080);
+    CHECK(near(t.x + t.w, 1080.0, 1e-9));
+    CHECK(thumb(0, 9, 204, 14, 1080, 1080).x == 0.0);
+    CHECK(near(offsetFromThumb(thumb(400, 9, 204, 14, 1080, 1080).x, 9, 204, 14, 1080, 1080), 400.0, 1e-6));
 }
 
 // ============================================================

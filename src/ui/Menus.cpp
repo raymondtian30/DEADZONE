@@ -12,6 +12,7 @@
 #include "gfx/Canvas.h"
 #include "raylib.h"
 #include "world/MapGenerator.h"
+#include "core/ListScroll.h"
 
 using namespace cfg;
 using namespace loadout;
@@ -28,10 +29,9 @@ constexpr int kButtonH = 44;
 constexpr int kTabY = 92;
 constexpr double kTabX0 = WIDTH / 2.0 - 362;   // four tabs, centred
 
-int cardX(int i, int count) {
-    int total = count * kCardW + (count - 1) * kCardGap;
-    return WIDTH / 2 - total / 2 + i * (kCardW + kCardGap);
-}
+// All maps sit in one horizontal strip that scrolls (wheel, arrow keys, scrollbar).
+constexpr double kStripX = 60, kStripW = WIDTH - 120;
+constexpr double kBarY = 134, kBarH = 12;
 
 void panel(Canvas& g, double x, double y, double w, double h, double r, int alpha = 160) {
     g.setColor(RGBA(6, 8, 10, alpha));
@@ -254,26 +254,11 @@ MainMenu::MainMenu() {
     }
 }
 
-std::vector<int> MainMenu::visibleCards() const {
-    std::vector<int> v{0};
-    for (int i = 0; i < 4; i++) {
-        const int idx = 1 + mapPage_ * 4 + i;
-        if (idx < static_cast<int>(cards_.size())) {
-            v.push_back(idx);
-        }
-    }
-    return v;
-}
-
 int MainMenu::cardAt(double mx, double my) const {
-    const std::vector<int> vis = visibleCards();
-    for (size_t k = 0; k < vis.size(); k++) {
-        int x = cardX(static_cast<int>(k), static_cast<int>(vis.size()));
-        if (inside(mx, my, x, kCardY, kCardW, kCardH)) {
-            return vis[k];
-        }
+    if (my < kCardY || my >= kCardY + kCardH) {
+        return -1;
     }
-    return -1;
+    return listscroll::itemAt(mx - kStripX, mapScroll_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
 }
 
 namespace {
@@ -349,19 +334,34 @@ constexpr double kTimeX = 112, kWeatherX = 572;
 MenuAction MainMenu::updateMapTab(double mx, double my) {
     const int n = static_cast<int>(cards_.size());
     hover_ = cardAt(mx, my);
-    hoverPage_ = -1;
-    for (int p = 0; p < 2; p++) {
-        if (inside(mx, my, WIDTH / 2.0 - 190 + p * 200, 130, 180, 24)) {
-            hoverPage_ = p;
-        }
+    const int kScrollKeepSel = static_cast<int>(cards_.size());
+    auto clampScroll = [&] {
+        mapScroll_ = listscroll::clampOffset(mapScroll_, kScrollKeepSel, kCardW, kCardGap, kStripW);
+    };
+    auto showSelected = [&] {
+        mapScroll_ = listscroll::ensureVisible(mapScroll_, selected_, kScrollKeepSel, kCardW, kCardGap, kStripW);
+    };
+    // Scrollbar: click the track to jump, drag the thumb.
+    const listscroll::Thumb th = listscroll::thumb(mapScroll_, kScrollKeepSel, kCardW, kCardGap, kStripW, kStripW);
+    const bool overBar = inside(mx, my, kStripX, kBarY - 6, kStripW, kBarH + 12);
+    hoverBar_ = overBar;
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && overBar) {
+        const bool onThumb = mx >= kStripX + th.x && mx < kStripX + th.x + th.w;
+        barGrab_ = onThumb ? mx - (kStripX + th.x) : th.w / 2;
+        draggingBar_ = true;
     }
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverPage_ >= 0) {
-        mapPage_ = hoverPage_;
-        if (selected_ != 0) {
-            selected_ = 1 + mapPage_ * 4;
-            return MenuAction::SelectionChanged;
+    if (draggingBar_) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            mapScroll_ = listscroll::offsetFromThumb(mx - kStripX - barGrab_, kScrollKeepSel, kCardW, kCardGap,
+                                                     kStripW, kStripW);
+            return MenuAction::None;
         }
-        return MenuAction::None;
+        draggingBar_ = false;
+    }
+    const float wheel = GetMouseWheelMove();
+    if (wheel != 0.0f) {
+        mapScroll_ -= wheel * (kCardW + kCardGap);
+        clampScroll();
     }
     hoverPill_ = -1;
     for (int i = 0; i <= env::TIME_COUNT; i++) {
@@ -380,12 +380,12 @@ MenuAction MainMenu::updateMapTab(double mx, double my) {
     }
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
         selected_ = (selected_ + n - 1) % n;
-        mapPage_ = selected_ >= 5 ? 1 : selected_ >= 1 ? 0 : mapPage_;
+        showSelected();
         return MenuAction::SelectionChanged;
     }
     if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) {
         selected_ = (selected_ + 1) % n;
-        mapPage_ = selected_ >= 5 ? 1 : selected_ >= 1 ? 0 : mapPage_;
+        showSelected();
         return MenuAction::SelectionChanged;
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hover_ >= 0) {
@@ -1322,23 +1322,29 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
 void MainMenu::drawMapTab(Canvas& g, double time) const {
     g.setFont(14, false);
     g.setColor(RGBA(255, 255, 255, 150));
-    g.drawString("CHOOSE A MAP", 60, 148);
+    g.drawString("CHOOSE A MAP", 60, 126);
     {
-        const char* const pages[2] = {"STANDARD MAPS", "LARGE MAPS"};
-        for (int p = 0; p < 2; p++) {
-            const double x = WIDTH / 2.0 - 190 + p * 200;
-            const bool sel = mapPage_ == p;
-            g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hoverPage_ == p ? 56 : 24));
-            g.fillRoundRect(x, 128, 180, 24, 12, 12);
-            g.setFont(12, true);
-            g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
-            centered(g, pages[p], x + 90, 145);
+        // Scrollbar under the heading.
+        const int n = static_cast<int>(cards_.size());
+        const listscroll::Thumb th = listscroll::thumb(mapScroll_, n, kCardW, kCardGap, kStripW, kStripW);
+        g.setColor(RGBA(255, 255, 255, 28));
+        g.fillRoundRect(kStripX, kBarY, kStripW, kBarH, 6, 6);
+        g.setColor(draggingBar_ || hoverBar_ ? RGBA(255, 196, 60, 235) : RGBA(255, 196, 60, 150));
+        g.fillRoundRect(kStripX + th.x, kBarY, th.w, kBarH, 6, 6);
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 130));
+        g.drawString("MOUSE WHEEL / ARROWS / DRAG BAR TO SCROLL", WIDTH - 60 - 290, 126);
+    }
+    // Cards, clipped to the strip (glow of the selected one included).
+    g.setClip(kStripX - 8, kCardY - 12, kStripW + 16, kCardH + 28);
+    for (size_t k = 0; k < cards_.size(); k++) {
+        const double x = kStripX - mapScroll_ + k * (kCardW + kCardGap);
+        if (x + kCardW < kStripX || x > kStripX + kStripW) {
+            continue;
         }
+        drawCard(g, static_cast<int>(k), x, kCardY + 8, time);
     }
-    const std::vector<int> vis = visibleCards();
-    for (size_t k = 0; k < vis.size(); k++) {
-        drawCard(g, vis[k], cardX(static_cast<int>(k), static_cast<int>(vis.size())), kCardY + 8, time);
-    }
+    g.clearClip();
 
     // Time of day and weather.
     g.setFont(13, true);

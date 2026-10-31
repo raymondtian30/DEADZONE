@@ -51,7 +51,6 @@ private:
         MapLayout preview;  // empty for RANDOM
     };
     int cardAt(double mx, double my) const;
-    std::vector<int> visibleCards() const;   // RANDOM plus the four maps on this page
     bool overButton(double mx, double my, int which) const;
     void drawCard(Canvas& g, int i, double x, double y, double time) const;
     void drawMapTab(Canvas& g, double time) const;
@@ -68,8 +67,9 @@ private:
 
     std::vector<Card> cards_;
     int selected_ = 0;
-    int mapPage_ = 0;             // 0: the standard maps, 1: the large ones
-    int hoverPage_ = -1;
+    double mapScroll_ = 0;        // horizontal scroll of the map strip, in pixels
+    bool hoverBar_ = false, draggingBar_ = false;
+    double barGrab_ = 0;          // where on the thumb the drag started
     int hover_ = -1;
     int hoverButton_ = -1;
     int tab_ = 0;
