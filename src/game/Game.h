@@ -142,6 +142,7 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
 struct SoldierPose {
     bool armed = true;     // false: arms hang loose, no rifle
     bool handsUp = false;  // surrendering: both hands raised
+    bool kneel = false;    // a surrendered bystander waiting it out: kneeling, both hands on the head
     double headShake = 0;  // -1..1: the head turning side to side (a refusal)
     double x = 0;
     double feetY = 0;
@@ -399,6 +400,7 @@ private:
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     void updateCivilian(Enemy& e, double dt);
     void armCivilian(Enemy& e);
+    void updateKneeling(Enemy& e, double dt);
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();

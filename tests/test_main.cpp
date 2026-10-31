@@ -4045,6 +4045,53 @@ TEST(half_of_those_shouted_at_refuse_and_a_soldier_who_refuses_runs_and_radios_o
     CHECK(gave > 60 && gave < 140);
 }
 
+TEST(a_surrendered_bystander_kneels_while_the_player_is_near_and_is_not_a_target) {
+    GameTest c;
+    c.setMap({});
+    c.placePlayer(1000, 1800, 0);
+    const size_t civ = c.addCivilian(1300, 1800);
+    const size_t n0 = c.enemyCount();
+    c.rigShout(true);
+    c.game.intimidate();
+    c.run(bal::SURRENDER_TIME + 20.0);
+    CHECK(c.enemyCount() == n0);                                    // still there, not removed
+    CHECK(c.enemy(civ).surrendered && c.enemy(civ).wasCivilian && !c.enemy(civ).civilian);
+    CHECK(c.killCount() == 0);
+    CHECK(c.game.intimidateTarget() == nullptr);                    // not shouted at again
+}
+
+TEST(kneeling_bystanders_get_up_when_the_player_is_gone_and_only_armed_ones_turn_hostile) {
+    int armed = 0, armedNoGun = 0, stood = 0;
+    for (int i = 0; i < 60; i++) {
+        for (int withGun = 0; withGun < 2; withGun++) {
+            GameTest c;
+            c.setMap({{2000, 1000, 40, 1600}});
+            c.placePlayer(1000, 1800, 0);
+            const size_t civ = c.addCivilian(1300, 1800);
+            c.rigShout(true);
+            c.game.intimidate();
+            c.run(bal::SURRENDER_TIME + 0.5);
+            CHECK(c.enemy(civ).surrendered);
+            c.seedRand(500 + i);
+            c.placePlayer(3500, 1800, 0);                           // far away, behind a wall
+            c.run(bal::KNEEL_AWAY_TIME * 0.5);
+            CHECK(c.enemy(civ).surrendered);                        // not yet
+            if (withGun) {
+                c.addGunDrop(1400, 1800);
+            }
+            c.run(bal::KNEEL_AWAY_TIME * 0.5 + 8.0);
+            const Enemy& e = c.enemy(civ);
+            CHECK(!e.surrendered);
+            stood++;
+            const bool hostile = !e.civilian;
+            (withGun ? armed : armedNoGun) += hostile;
+        }
+    }
+    CHECK(stood == 120);
+    CHECK(armedNoGun == 0);
+    CHECK(armed > 8 && armed < 40);                                 // about 35% of 60
+}
+
 TEST(a_surrendered_soldier_does_not_count_toward_a_stage) {
     GameTest t(7, 2, true);
     const int before = t.stageLeft(0);

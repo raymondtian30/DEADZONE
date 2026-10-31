@@ -115,6 +115,10 @@ void Game::updateEnemies(double dt) {
         if (e.surrendered) {
             e.surrenderT -= dt;
             e.vx = e.vy = 0;
+            if (e.wasCivilian && e.surrenderT <= 0) {
+                updateKneeling(e, dt);
+                continue;
+            }
             e.facing = std::atan2(player.y - e.y, player.x - e.x);
             continue;
         }
@@ -162,7 +166,7 @@ void Game::updateCivilian(Enemy& e, double dt) {
     if (shooting || aimedAt) {
         e.panicT = 7.0;
     }
-    if (awake) {
+    if (awake && !e.gunShy) {
         // The nearest loose gun in reach: walk to it, and pick it up on arrival.
         size_t best = gunDrops.size();
         double bd = bal::CIVILIAN_GUN_RANGE;
@@ -204,6 +208,36 @@ void Game::updateCivilian(Enemy& e, double dt) {
     }
     moveEnemy(e, dt);
     updateFacing(e, dt);
+}
+
+// A bystander kneeling with hands on head. They stay put while the player is near or in view; once the player
+// has been gone a few seconds they decide once: if a loose gun is in reach and the dice say so they get up and
+// go for it (updateCivilian does the walking and arming), otherwise they stand and are bystanders again.
+void Game::updateKneeling(Enemy& e, double dt) {
+    e.surrenderT = 0;
+    const double d = std::hypot(player.x - e.x, player.y - e.y);
+    const bool inArea = player.health > 0 && (d < bal::KNEEL_AREA_RADIUS || los(e.x, e.y, player.x, player.y));
+    if (inArea) {
+        e.kneelAwayT = 0;
+        if (player.health > 0) {
+            e.facing = std::atan2(player.y - e.y, player.x - e.x);
+        }
+        return;
+    }
+    e.kneelAwayT += dt;
+    if (e.kneelAwayT < bal::KNEEL_AWAY_TIME) {
+        return;
+    }
+    bool gunNear = false;
+    for (const GunDrop& gd : gunDrops) {
+        gunNear = gunNear || (std::hypot(gd.x - e.x, gd.y - e.y) < bal::CIVILIAN_GUN_RANGE && los(e.x, e.y, gd.x, gd.y));
+    }
+    const bool wantsGun = rand.nextDouble() < bal::KNEEL_ARM_CHANCE && gunNear;
+    e.surrendered = false;
+    e.civilian = true;
+    e.kneelAwayT = 0;
+    e.gunShy = !wantsGun;
+    e.waitT = 0;
 }
 
 // The intimidate key: shout at whoever the crosshair is on. Anyone unaware, suspicious or merely a

@@ -105,6 +105,8 @@ struct Enemy {
     bool wasCivilian = false;  // a bystander who was ordered to put their hands up: shooting them still costs
     bool surrendered = false;  // hands up, weapon dropped; removed when surrenderT runs out
     double surrenderT = 0;
+    double kneelAwayT = 0;     // a kneeling bystander (wasCivilian, surrenderT <= 0): seconds the player has been away
+    bool gunShy = false;       // got up from kneeling without wanting a gun: ignores loose guns for good
     double panicT = 0;         // seconds left running from danger
 
     // ---- body ----

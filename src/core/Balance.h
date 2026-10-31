@@ -192,6 +192,12 @@ inline constexpr double INTIMIDATE_COOLDOWN = 1.2;
 inline constexpr double INTIMIDATE_NOISE = 72;     // dB of the shout: anyone close by hears it
 inline constexpr double SURRENDER_TIME = 1.4;      // seconds with hands up before they leave
 inline constexpr int SURRENDER_SCORE = 100;
+// A surrendered bystander kneels with hands on head while the player is around. Once the player has been
+// out of sight and further than KNEEL_AREA_RADIUS for KNEEL_AWAY_TIME, they get up; some of them (once, by
+// chance) go for a loose gun if one is within CIVILIAN_GUN_RANGE, the rest go back to being bystanders.
+inline constexpr double KNEEL_AREA_RADIUS = 1500;   // about 15 m
+inline constexpr double KNEEL_AWAY_TIME = 4.0;
+inline constexpr double KNEEL_ARM_CHANCE = 0.35;
 
 // ---- the start of a round ----
 inline constexpr double SPAWN_GRACE = 8.0;        // seconds after spawning in which soldiers cannot see you

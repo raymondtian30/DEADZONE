@@ -140,6 +140,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.speed01 = std::max(0.0, std::min(1.0, std::hypot(enemy.vx, enemy.vy) / 120.0));
     pose.armed = !enemy.civilian && !enemy.surrendered;   // civilians carry nothing; a surrendering man has dropped his gun
     pose.handsUp = enemy.surrendered;
+    pose.kneel = enemy.surrendered && enemy.wasCivilian && enemy.surrenderT <= 0;   // after the hands-up moment: kneeling, hands on head
     pose.headShake = enemy.headShakeT > 0 ? std::sin(enemy.headShakeT * 22.0) : 0.0;
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
@@ -254,7 +255,7 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
     const double phase = std::sin(p.walk);
 
     const double F = p.feetY;
-    const double B = F - std::fabs(std::cos(p.walk)) * H * 0.018 * sp - std::sin(timeNow * 4.4) * H * 0.004;
+    const double B = F + (p.kneel ? 0.19 * H : 0.0) - std::fabs(std::cos(p.walk)) * H * 0.018 * sp - std::sin(timeNow * 4.4) * H * 0.004;
     const double kneeY = B - 0.27 * H;
     const double hipY = B - 0.49 * H;
     const double waistY = B - 0.565 * H;
@@ -288,6 +289,13 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         double footY = F - lift;
         double kx = (hipX + footX) / 2 + dir * side * 0.03 * H * (0.4 + std::fabs(s));
         double ky = kneeY - lift * 0.5;
+        if (p.kneel) {   // knee on the ground, shin laid back along it
+            lift = 0;
+            footX = hipX - dir * (0.05 + 0.1 * side) * H;
+            footY = F - 0.01 * H;
+            kx = hipX + dir * side * 0.03 * H;
+            ky = F - 0.035 * H;
+        }
         g.setColor(far ? Cd(lk.pants, 0.75) : C(lk.pants));
         g.setStroke(0.082 * H, Cap::Round);
         g.drawLine(hipX, hipY, kx, ky);
@@ -574,7 +582,10 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
             const Vec2 sh{X + s * shW * 0.86, shY + 0.035 * H};
             Vec2 el{X + s * shW * 1.12, shY + 0.2 * H + s * swing * 0.4};
             Vec2 hand{X + s * shW * 1.08, shY + 0.34 * H - s * swing};
-            if (p.handsUp) {   // hands in the air
+            if (p.kneel) {   // both hands laced on top of the head
+                el = {X + s * shW * 1.5, shY - 0.04 * H};
+                hand = {X + s * 0.03 * H, headCY - headR * 0.9};
+            } else if (p.handsUp) {   // hands in the air
                 el = {X + s * shW * 1.45, shY - 0.07 * H};
                 hand = {X + s * shW * 1.22, shY - 0.28 * H};
             }
