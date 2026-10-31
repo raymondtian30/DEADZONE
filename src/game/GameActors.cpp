@@ -194,7 +194,10 @@ void Game::revealHostile(Enemy& e) {
     e.concealed = false;
     e.personality = bal::Personality::Aggressive;
     e.ammo = bal::ENEMY_MAG;
-    e.health = e.maxHealth = 60;
+    // A soldier's toughness, but keep the damage already taken: a wounded gunman does not heal by drawing.
+    const double taken = std::max(0.0, e.maxHealth - e.health);
+    e.maxHealth = 60;
+    e.health = std::max(1.0, e.maxHealth - taken);
     e.hasLkp = true;
     e.lkp = {player.x, player.y};
     e.lkpAge = 0;

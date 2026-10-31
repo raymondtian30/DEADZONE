@@ -3007,8 +3007,9 @@ TEST(a_hidden_gunman_is_not_punished_as_a_civilian_and_fights_when_hit) {
     h.setMap({});
     h.placePlayer(1000, 1800, 0);
     const size_t wounded = h.addCivilian(1400, 1800, true);
-    h.damage(wounded, 5);                                           // hurt, not dead
+    h.damage(wounded, 25);                                          // hurt (25 of 40), not dead
     CHECK(!h.enemy(wounded).civilian);                              // the act is over
+    CHECK(h.enemy(wounded).health <= 60 - 25 + 0.01);               // and the wound stays: no healing by drawing
 }
 
 TEST(people_in_a_section_the_player_has_not_reached_never_reveal_or_react) {
