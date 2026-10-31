@@ -1,0 +1,25 @@
+# KNOWN ISSUES
+
+## Open
+- Enemies behind a broken window pane may look hidden while aiming (user report; not reproduced). Needs a map and seed.
+- Floor blood and other decals are 16-unit squares: blocky at close range.
+- `drawLastEnemies` ignores soldiers on other floors (marker missing when the last ones are upstairs).
+- `saveProfile()` is called more than once per frame on multi-kills (atomic now, still synchronous).
+- `buildShading` runs on the main thread at load (measured fine: whole startup under 2 s).
+- Visual verification needs a display; sessions sometimes have none, so rendering changes may be unverified (say so).
+- **Batch 1 review fixes not applied yet** (reviewer verdict: acceptable with fixes):
+  - `revealHostile` resets health to 60, healing a wounded hidden gunman (P2).
+  - Civilians are still listeners in `deliverSound`, hunters in `updateSquad`, radio recipients in `radioReport`, candidates in the "squad mate sees the body" loop, and pullable across floors by `hearAcrossFloors`. Bystanders can therefore get Alert state, squad roles and radio chatter (P1; pre-existing).
+  - The soldier-suspicion test is too weak (passes on `hasHeard` alone).
+  - README stage text (line ~167) still says "kill everyone in the section".
+  - A section can read clear while an undrawn hidden gunman is alive (design side effect; document it).
+
+## Environment traps
+- Project folder name contains U+202F before "AM". Normal-space paths in file tools create a stray sibling folder; if one exists, `cd ~/Downloads/FPS*/` fails (two matches).
+- Custom agents register at session start only.
+
+## Fixed recently (context)
+- Civilians blocked stage clearing; markers leaked hidden gunmen; dormant sections revealed gunmen (all fixed in batch 1).
+- Fireballs and shake survived restarts and floor changes; blood survived restarts (fixed).
+- Corpses spinning and sinking (fixed earlier; `ragdollAngle` no longer accumulates).
+- Profile/settings could be left half-written by a crash (atomic save now).
