@@ -199,6 +199,22 @@ void Game::updateCivilian(Enemy& e, double dt) {
 // The intimidate key: shout at whoever the crosshair is on. Anyone unaware, suspicious or merely a
 // bystander drops what they hold and puts their hands up (and is gone a moment later, for a few points); a
 // soldier who is already alert opens fire instead. The shout is loud enough for others nearby to hear.
+Game::CompoundState Game::compoundState() const {
+    CompoundState st;
+    for (const Enemy& e : enemies) {
+        if (e.dead || e.civilian || e.surrendered || e.concealed || dormant(e)) {
+            continue;
+        }
+        if (e.aw.atLeast(AwareState::Alert)) {
+            st.raiding = true;
+        }
+        const double level = e.aw.state == AwareState::Unaware ? e.aw.suspicion / 100.0 : std::max(e.aw.suspicion / 100.0, 0.5);
+        st.suspicion = std::max(st.suspicion, std::max(level, e.aw.sight));
+    }
+    st.suspicion = std::min(1.0, st.suspicion);
+    return st;
+}
+
 const Enemy* Game::intimidateTarget() const {
     const Vec2 eyePos = eye();
     const Enemy* target = nullptr;

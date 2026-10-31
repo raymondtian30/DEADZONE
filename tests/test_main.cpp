@@ -307,6 +307,7 @@ struct GameTest {
     bool laserOn() { return game.player.laserOn; }
     static bool paneHasPiece(int pane, double u, double v, double age) { return Game::paneHasPiece(pane, u, v, age); }
     void holster() { game.toggleHolster(); }
+    Game::CompoundState compound() { return game.compoundState(); }
     void camera() { game.toggleCamera(); }
     void orbit(double dx, double dy) { game.addOrbit(dx, dy); }
     double orbitYaw() { return game.orbitYaw; }
@@ -647,6 +648,26 @@ TEST(crouching_with_the_gun_away_makes_no_footstep_noise_at_all) {
     loud.holster();
     loud.run(2.0, held(true));
     CHECK(loud.enemy(0).hasHeard || loud.heardT() > 0);
+}
+
+TEST(the_compound_bar_reads_stealth_with_suspicion_until_someone_is_alert) {
+    GameTest t;
+    t.setMap({});
+    t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);
+    t.addEnemy(3000, 1800, 0, bal::Personality::Cautious);
+    t.placePlayer(1000, 1800, 0);
+    CHECK(!t.compound().raiding && t.compound().suspicion < 0.01);
+    t.enemy(0).aw.suspicion = 40;                                    // a noise has made one man uneasy
+    CHECK(!t.compound().raiding && std::fabs(t.compound().suspicion - 0.4) < 0.01);
+    t.enemy(1).aw.suspicion = 70;
+    CHECK(std::fabs(t.compound().suspicion - 0.7) < 0.01);           // the worst of them
+    t.enemy(0).aw.alarm();
+    t.enemy(0).aw.alarm();
+    CHECK(t.enemy(0).aw.atLeast(AwareState::Alert) && t.compound().raiding);
+    t.enemy(0).dead = true;                                          // the alert man is down, the other is only uneasy
+    CHECK(!t.compound().raiding);
+    t.enemy(1).civilian = true;                                      // bystanders never count
+    CHECK(t.compound().suspicion < 0.01);
 }
 
 TEST(sprinting_close_is_heard_and_investigated_without_exact_position) {

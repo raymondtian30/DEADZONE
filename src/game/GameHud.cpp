@@ -126,6 +126,30 @@ void Game::drawHUD(Canvas& g) {
         centered(g, effect, WIDTH / 2, compassY + 72);
     }
 
+    // How the compound stands: STEALTH with a suspicion bar, or RAIDING once anyone is alert.
+    {
+        const CompoundState st = compoundState();
+        const int bw = 300, bx = WIDTH / 2 - bw / 2, by = compassY + 84;
+        panel(g, bx, by, bw, 40, 10);
+        g.setFont(13, true);
+        if (st.raiding) {
+            const double pulse = 0.5 + 0.5 * std::sin(timeNow * 6.0);
+            g.setColor(RGBA(255, static_cast<int>(70 + 40 * pulse), 60));
+            centered(g, "YOU ARE RAIDING THE COMPOUND", WIDTH / 2, by + 25);
+        } else {
+            g.setColor(RGBA(150, 235, 160));
+            centered(g, "STEALTH", WIDTH / 2, by + 17);
+            const int tx = bx + 16, tw = bw - 32, ty = by + 26;
+            g.setColor(RGBA(255, 255, 255, 40));
+            g.fillRoundRect(tx, ty, tw, 7, 4, 4);
+            const int fill = static_cast<int>(tw * st.suspicion);
+            if (fill > 0) {
+                g.setColor(st.suspicion < 0.5 ? RGBA(150, 235, 160) : RGBA(255, static_cast<int>(210 - 150 * (st.suspicion - 0.5) * 2), 60));
+                g.fillRoundRect(tx, ty, std::max(fill, 6), 7, 4, 4);
+            }
+        }
+    }
+
     // ---------- crosshair (clean dot + ticks)
     const int cx = WIDTH / 2;
     const int cy = HEIGHT / 2;

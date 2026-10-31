@@ -494,6 +494,13 @@ private:
         return wdef().scoped && wdef().scopeStyle == 0 ? kMul[scopeStep] : 1.0;
     }
 public:
+    // How the compound stands toward the player: raiding once any soldier is alert or has seen them, otherwise
+    // stealth with the strongest suspicion any soldier has built up (0..1).
+    struct CompoundState {
+        bool raiding = false;
+        double suspicion = 0;
+    };
+    CompoundState compoundState() const;
     const Enemy* intimidateTarget() const;   // who the shout would reach: nearest in front, in range, in sight
     void intimidate();   // the intimidate key: surrender or gunfire, see Balance.h
     void adjustScopeZoom(int dir) {
