@@ -198,6 +198,7 @@ struct GameTest {
     void sweep(Bullet& b, BulletPath& p) { game.sweepBullet(b, p); }
     int paneKey(int wall, double x, double y) { return game.paneKey(wall, x, y); }
     bool paneBroken(int key) { return game.paneBroken(key); }
+    Door& door(size_t i) { return game.doors[i]; }
     // The first wall added by setMap() becomes a brick wall with windows.
     void makeWindowWall() {
         game.wallMat[4] = WallMat::Brick;
@@ -1637,6 +1638,29 @@ TEST(a_melee_swing_breaks_a_window_in_reach) {
     t.melee();
     t.run(1.0);
     CHECK(t.paneBroken(key));
+}
+
+TEST(doors_break_after_two_shotgun_shells_or_twelve_plain_rounds) {
+    using namespace loadout;
+    for (int weapon : {SHOTGUN, M4}) {
+        GameTest t;
+        t.setMap({}, {Door(1700, 940, 30, 140, 0, 140)});
+        Loadout k;
+        k.primary = weapon;
+        t.applyKit(k);
+        t.select(0);
+        t.placePlayer(1560, 1010, 0);   // close: every pellet lands on the door
+        const int need = weapon == SHOTGUN ? 2 : 12;
+        for (int i = 0; i < need; i++) {
+            CHECK_MSG(!t.door(0).broken, "weapon %d broke early at shot %d dmg %.2f", weapon, i, t.door(0).damage);
+            t.shoot();
+            t.run(0.9);
+        }
+        CHECK_MSG(t.door(0).broken, "weapon %d: door damage %.2f", weapon, t.door(0).damage);
+        CHECK(!t.door(0).closed() || t.door(0).open01 < 1);
+        t.run(1.0);
+        CHECK(!t.door(0).closed());   // it has swung out of the way
+    }
 }
 
 TEST(you_can_kill_someone_through_a_window_you_are_standing_right_at) {

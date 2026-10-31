@@ -98,6 +98,11 @@ struct BulletPath {
         double damage, x, y;
     };
     std::vector<Struck> struck;
+    struct DoorHit {
+        int door;
+        double units, x, y;
+    };
+    std::vector<DoorHit> doorHits;   // closed doors the round struck
     std::vector<int> lamps;    // street lamps it hit near the head: light indices
     bool stopped = false;      // ended inside a wall (the bullet's x, y is that point)
 };
@@ -409,6 +414,7 @@ private:
     int paneKey(int wallIdx, double hx, double hy) const;   // -1 when not on a pane
     bool paneBroken(int key) const { return !brokenPanes.empty() && brokenPanes.count(key) > 0; }
     void breakPane(int key, double x, double y);
+    void damageDoor(int doorIdx, double units, double x, double y);
     // 0..1 how much of a breaking pane is still in its frame at `age` seconds: pieces drop out one after another.
     static bool paneHasPiece(int pane, double u, double v, double age);
     // First wall beyond the one `through` hit, for looking out of a broken window.

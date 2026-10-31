@@ -58,6 +58,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | B | Night vision on / off (if goggles are fitted) |
 | X | Open a door quietly; **hold** to pick a locked door |
 | F | Kick a door (fast, loud, staggers whoever is behind it) |
+| (shoot a door) | Doors can be shot to pieces: 12 normal rounds, or 2 shotgun shells (a shell counts as 6 rounds). Sealed gates cannot |
 | R | Reload |
 | Z | Melee swing |
 | 3 | First / third-person camera |
@@ -376,4 +377,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.17.0
+version 10.18.0

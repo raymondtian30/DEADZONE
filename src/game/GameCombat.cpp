@@ -256,6 +256,7 @@ void Game::shootOne() {
         bullet.damage = wd.damage * (suppressedNow() ? 0.85 : 1.0);
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
+        bullet.doorDmg = wd.pellets > 1 ? 6.0 / wd.pellets : 1.0;
         if (pellet == 0) {
             createMuzzleSmoke(bullet.x, bullet.y);
         }
@@ -1383,6 +1384,9 @@ void Game::updateProjectiles(double dt) {
         for (const BulletPath::Struck& st : path.struck) {
             damageWall(st.wall, st.damage, st.x, st.y);
         }
+        for (const BulletPath::DoorHit& dh : path.doorHits) {
+            damageDoor(dh.door, dh.units, dh.x, dh.y);
+        }
         for (int lamp : path.lamps) {
             breakLight(lamp);
         }
@@ -1736,6 +1740,30 @@ void Game::shatterEveryOtherPane() {
                 brokenPanes.insert(static_cast<int>(i) * 64 + pane);
             }
         }
+    }
+}
+
+// Gunfire wears a door down; it bursts off its hinges when the damage adds up (12 plain rounds, or 2 shotgun shells).
+void Game::damageDoor(int doorIdx, double units, double x, double y) {
+    if (doorIdx < 0 || doorIdx >= static_cast<int>(doors.size())) {
+        return;
+    }
+    Door& d = doors[static_cast<size_t>(doorIdx)];
+    if (d.sealed || d.broken || !d.closed()) {
+        return;
+    }
+    d.damage += static_cast<float>(units);
+    createWallDebris(x, y, 0.5);
+    if (d.damage + 1e-4f < Door::kBreakDamage) {
+        return;
+    }
+    d.broken = true;
+    d.locked = false;
+    d.opening = true;
+    d.kicked = true;
+    emitSound(d.centerX(), d.centerY(), 88, sound::Category::Door, -1, 0.8);
+    for (int i = 0; i < 14; i++) {
+        createWallDebris(d.centerX(), d.centerY(), 0.3 + rand.nextDouble() * 0.5);
     }
 }
 

@@ -200,6 +200,7 @@ struct Bullet {
     bool enemy = false;
     double damage = 25;
     double power = 70;   // wall penetration left (world/Materials.h)
+    double doorDmg = 1;  // door damage units per hit: a plain round is 1, a shotgun shell's pellets share 6
 
     // Player round.
     Bullet(double x_, double y_, double angle_)
