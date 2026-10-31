@@ -478,10 +478,43 @@ constexpr double kUniY = 180, kUniW = 108, kUniH = 74, kUniStep = 116;
 constexpr double kHelY = 288, kHelH = 34, kHelStep = 38;
 constexpr double kNvgY = 552, kNvgH = 34, kNvgStep = 38;
 constexpr double kCharW = 700;
+// The look page: five rows of free options (skin, face, plate carrier, gloves, pack).
+constexpr double kLookRowY[5] = {196, 300, 404, 508, 612};
+constexpr double kLookH = 56;
+constexpr int kLookCounts[5] = {cosmetics::kSkinCount, cosmetics::kFaceCount, cosmetics::kVestStyleCount,
+                                cosmetics::kGloveCount, cosmetics::kPackCount};
+double lookW(int row) { return (kCharW - 8.0 * (kLookCounts[row] - 1)) / kLookCounts[row]; }
+double lookX(int row, int i) { return kCharX + i * (lookW(row) + 8); }
 } // namespace
 
 MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) {
+    hoverCharTab_ = -1;
+    for (int i = 0; i < 2; i++) {
+        if (inside(mx, my, 60 + i * 78, 164, 72, 22)) {
+            hoverCharTab_ = i;
+        }
+    }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverCharTab_ >= 0) {
+        charPage_ = hoverCharTab_;
+        return MenuAction::None;
+    }
     hoverCosmetic_ = -1;
+    if (charPage_ == 1) {
+        for (int row = 0; row < 5; row++) {
+            for (int i = 0; i < kLookCounts[row]; i++) {
+                if (inside(mx, my, lookX(row, i), kLookRowY[row], lookW(row), kLookH)) {
+                    hoverCosmetic_ = 300 + row * 20 + i;
+                }
+            }
+        }
+        if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || hoverCosmetic_ < 0) {
+            return MenuAction::None;
+        }
+        const int row = (hoverCosmetic_ - 300) / 20, i = (hoverCosmetic_ - 300) % 20;
+        int* fields[5] = {&profile.skin, &profile.face, &profile.vestStyle, &profile.gloves, &profile.pack};
+        *fields[row] = i;
+        return MenuAction::ProfileChanged;
+    }
     for (int i = 0; i < cosmetics::kUniformCount; i++) {
         if (inside(mx, my, kCharX + i * kUniStep, kUniY, kUniW, kUniH)) {
             hoverCosmetic_ = i;
@@ -1462,11 +1495,60 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
     g.setColor(RGBA(0, 0, 0, 90));
     g.fillOval(120, 622, 240, 30);
     game.drawCharacterPreview(g, 240, 640, 430, profile, time);
+    // Two pages: the gear you buy and the look you pick.
+    for (int i = 0; i < 2; i++) {
+        const bool sel = charPage_ == i;
+        g.setColor(sel ? RGBA(255, 196, 60, 220) : RGBA(255, 255, 255, hoverCharTab_ == i ? 60 : 28));
+        g.fillRoundRect(60 + i * 78, 164, 72, 22, 9, 9);
+        g.setFont(11, true);
+        g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
+        centered(g, i == 0 ? "GEAR" : "LOOK", 60 + i * 78 + 36, 179);
+    }
     g.setFont(13, true);
     g.setColor(kGold);
     centered(g, std::string(cosmetics::uniform(profile.uniform).name) + "  /  " + cosmetics::helmet(profile.helmet).name
                      + (profile.nvg > 0 ? std::string("  /  NVG") : std::string()),
              240, 676);
+
+    if (charPage_ == 1) {
+        static const char* const kRowTitle[5] = {"SKIN TONE", "FACE", "PLATE CARRIER", "GLOVES  (SHOWN ON YOUR HANDS)", "PACK"};
+        const int cur[5] = {profile.skin, profile.face, profile.vestStyle, profile.gloves, profile.pack};
+        for (int row = 0; row < 5; row++) {
+            g.setFont(13, true);
+            g.setColor(kGold);
+            g.drawString(std::string(kRowTitle[row]) + "  (FREE)", kCharX, kLookRowY[row] - 8);
+            for (int i = 0; i < kLookCounts[row]; i++) {
+                const double x = lookX(row, i), w = lookW(row);
+                const bool sel = cur[row] == i;
+                const bool hot = hoverCosmetic_ == 300 + row * 20 + i;
+                panel(g, x, kLookRowY[row], w, kLookH, 10, sel ? 210 : hot ? 190 : 140);
+                if (sel) {
+                    g.setColor(kGold);
+                    g.setStroke(2);
+                    g.drawRoundRect(x, kLookRowY[row], w, kLookH, 10, 10);
+                    g.setStroke(1);
+                }
+                std::string name;
+                RGBA swatch(0, 0, 0, 0);
+                switch (row) {
+                    case 0: name = cosmetics::skinName(i); swatch = cosmetics::skinTone(i); break;
+                    case 1: name = cosmetics::faceName(i); break;
+                    case 2: name = cosmetics::vestStyleName(i);
+                            swatch = cosmetics::vestStyleColor(i, cosmetics::uniform(profile.uniform).vest); break;
+                    case 3: name = cosmetics::gloveName(i); swatch = cosmetics::gloveColor(i); break;
+                    default: name = cosmetics::packName(i); break;
+                }
+                if (swatch.a > 0) {
+                    g.setColor(swatch);
+                    g.fillRoundRect(x + w / 2 - 16, kLookRowY[row] + 8, 32, 22, 6, 6);
+                }
+                g.setFont(11, true);
+                g.setColor(sel ? kGold : pal::White);
+                centered(g, name, x + w / 2, kLookRowY[row] + (swatch.a > 0 ? 46 : 33));
+            }
+        }
+        return;
+    }
 
     g.setFont(13, true);
     g.setColor(kGold);

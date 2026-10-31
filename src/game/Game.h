@@ -119,6 +119,8 @@ struct SoldierLook {
     int nvgType = 0;       // 0 none, otherwise a mounted night-vision set
     bool nvgDown = false;  // tubes flipped down over the eyes
     bool civilian = false; // ordinary clothes: no radio, patch or tape
+    int face = 0;          // cosmetics::faceName: 0 bare .. 4 face paint
+    int pack = 0;          // cosmetics::packName: 0 assault .. 3 none
     bool hostile = false;  // wears the enemy side's shoulder flag instead of yours
 };
 

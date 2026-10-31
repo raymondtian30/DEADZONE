@@ -221,6 +221,7 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 The defaults are the original behaviour; **Reset defaults** restores them.
 
 - **Uniforms** (free): woodland, desert, urban, arctic, midnight, ranger. Your sleeves and your third-person model match.
+- **Look** (free, the LOOK page of the Character tab): six skin tones, face gear (balaclava, scarf, sunglasses or face paint), the plate carrier's colour (follows the uniform, or black, coyote, olive, navy), glove colour (shown on your hands in first person) and the backpack (assault pack, radio pack with antenna, low profile or none). All saved in your profile.
 - **Helmets** (bought): boonie hat, wool beanie, FAST, ballistic and heavy visor. The last three also absorb 6%, 12% and 18% of incoming damage.
 - **Night vision** (bought): green or white phosphor. Press **B** in a mission. The goggles show on your helmet in third person.
 

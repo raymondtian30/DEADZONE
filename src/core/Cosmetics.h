@@ -30,6 +30,52 @@ inline const UniformDef& uniform(int i) {
     return kUniforms[i];
 }
 
+// ---- appearance (free): skin, face gear, plate carrier, gloves and pack ----
+inline constexpr int kSkinCount = 6;
+inline const char* skinName(int i) {
+    static const char* const n[kSkinCount] = {"LIGHT", "FAIR", "TAN", "OLIVE", "BROWN", "DEEP"};
+    return n[i < 0 ? 0 : i >= kSkinCount ? kSkinCount - 1 : i];
+}
+inline RGBA skinTone(int i) {
+    static const RGBA c[kSkinCount] = {RGBA(236, 198, 168), RGBA(214, 164, 128), RGBA(190, 140, 100),
+                                       RGBA(166, 126, 92), RGBA(124, 88, 62), RGBA(84, 58, 42)};
+    return c[i < 0 ? 0 : i >= kSkinCount ? kSkinCount - 1 : i];
+}
+
+inline constexpr int kFaceCount = 5;
+inline const char* faceName(int i) {
+    static const char* const n[kFaceCount] = {"BARE", "BALACLAVA", "SCARF", "SUNGLASSES", "FACE PAINT"};
+    return n[i < 0 ? 0 : i >= kFaceCount ? kFaceCount - 1 : i];
+}
+
+inline constexpr int kVestStyleCount = 5;
+inline const char* vestStyleName(int i) {
+    static const char* const n[kVestStyleCount] = {"UNIFORM", "BLACK", "COYOTE", "OLIVE", "NAVY"};
+    return n[i < 0 ? 0 : i >= kVestStyleCount ? kVestStyleCount - 1 : i];
+}
+// The plate carrier's colour; style 0 follows the uniform.
+inline RGBA vestStyleColor(int i, RGBA uniformVest) {
+    static const RGBA c[kVestStyleCount] = {RGBA(0, 0, 0), RGBA(30, 31, 34), RGBA(150, 128, 92), RGBA(74, 82, 56),
+                                            RGBA(36, 44, 66)};
+    return i <= 0 || i >= kVestStyleCount ? uniformVest : c[i];
+}
+
+inline constexpr int kGloveCount = 4;
+inline const char* gloveName(int i) {
+    static const char* const n[kGloveCount] = {"BLACK", "TAN", "GREY", "OD GREEN"};
+    return n[i < 0 ? 0 : i >= kGloveCount ? kGloveCount - 1 : i];
+}
+inline RGBA gloveColor(int i) {
+    static const RGBA c[kGloveCount] = {RGBA(52, 54, 60), RGBA(150, 128, 92), RGBA(110, 112, 118), RGBA(72, 82, 58)};
+    return c[i < 0 ? 0 : i >= kGloveCount ? kGloveCount - 1 : i];
+}
+
+inline constexpr int kPackCount = 4;
+inline const char* packName(int i) {
+    static const char* const n[kPackCount] = {"ASSAULT PACK", "RADIO PACK", "LOW PROFILE", "NO PACK"};
+    return n[i < 0 ? 0 : i >= kPackCount ? kPackCount - 1 : i];
+}
+
 // How a helmet is drawn on the soldier model.
 enum class HelmetStyle { Standard, Boonie, Fast, Ballistic, Heavy, Beanie };
 

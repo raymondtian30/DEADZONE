@@ -3324,6 +3324,40 @@ TEST(blood_droplets_arc_down_and_stain_the_floor_where_they_land_and_gore_off_sh
     CHECK(off.bloodDroplets() == 0 && off.bloodCells() == 0);   // the setting really turns it off
 }
 
+TEST(appearance_options_are_saved_clamped_and_change_the_soldier_and_gloves) {
+    Profile p;
+    CHECK(p.skin == 0 && p.face == 0 && p.vestStyle == 0 && p.gloves == 0 && p.pack == 0);
+    p.skin = 4;
+    p.face = 2;
+    p.vestStyle = 3;
+    p.gloves = 1;
+    p.pack = 1;
+    const std::string path = "build/test_profile_look.txt";
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path));
+    CHECK(q.skin == 4 && q.face == 2 && q.vestStyle == 3 && q.gloves == 1 && q.pack == 1);
+    // A hand-edited file cannot push an option out of range.
+    FILE* f = std::fopen(path.c_str(), "a");
+    if (f != nullptr) {
+        std::fputs("skin 99\nface -4\npack 77\n", f);
+        std::fclose(f);
+    }
+    Profile r;
+    CHECK(r.load(path));
+    CHECK(r.skin == cosmetics::kSkinCount - 1 && r.face == 0 && r.pack == cosmetics::kPackCount - 1);
+    // The soldier model follows the choices.
+    const SoldierLook look = lookFromProfile(q);
+    CHECK(look.skin == cosmetics::skinTone(4) && look.face == 2 && look.pack == 1);
+    CHECK(look.vest == cosmetics::vestStyleColor(3, cosmetics::uniform(q.uniform).vest));
+    Profile plain;
+    CHECK(lookFromProfile(plain).vest == cosmetics::uniform(plain.uniform).vest);   // style 0 follows the uniform
+    CHECK(!(cosmetics::gloveColor(0) == cosmetics::gloveColor(1)));
+    for (int i = 1; i < cosmetics::kSkinCount; i++) {
+        CHECK(!(cosmetics::skinTone(i) == cosmetics::skinTone(i - 1)));            // every tone is distinct
+    }
+}
+
 TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {
     GameTest t;
     t.setMap({});

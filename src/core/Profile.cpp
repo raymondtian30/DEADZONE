@@ -84,6 +84,16 @@ bool Profile::load(const std::string& path) {
             helmet = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kHelmetCount - 1)));
         } else if (key == "nvg") {
             nvg = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kNvgCount - 1)));
+        } else if (key == "skin") {
+            skin = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kSkinCount - 1)));
+        } else if (key == "face") {
+            face = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kFaceCount - 1)));
+        } else if (key == "vest_style") {
+            vestStyle = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kVestStyleCount - 1)));
+        } else if (key == "gloves") {
+            gloves = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kGloveCount - 1)));
+        } else if (key == "pack") {
+            pack = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kPackCount - 1)));
         } else if (key == "helmets_owned") {
             helmetsOwned = static_cast<unsigned>(value) | 1u;
         } else if (key == "nvg_owned") {
@@ -141,6 +151,11 @@ bool Profile::save(const std::string& path) const {
         << "uniform " << uniform << "\n"
         << "helmet " << helmet << "\n"
         << "nvg " << nvg << "\n"
+        << "skin " << skin << "\n"
+        << "face " << face << "\n"
+        << "vest_style " << vestStyle << "\n"
+        << "gloves " << gloves << "\n"
+        << "pack " << pack << "\n"
         << "helmets_owned " << helmetsOwned << "\n"
         << "nvg_owned " << nvgOwned << "\n"
         << "att_owned " << attOwned << "\n";

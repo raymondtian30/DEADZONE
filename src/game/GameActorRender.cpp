@@ -14,6 +14,10 @@ SoldierLook lookFromProfile(const Profile& p) {
     SoldierLook look{u.uniform, u.uniformDark, u.pants, u.vest, u.helmet, u.gear, pal::Skin};
     look.helmetStyle = static_cast<int>(cosmetics::helmet(p.helmet).style);
     look.nvgType = p.nvg;
+    look.skin = cosmetics::skinTone(p.skin);
+    look.vest = cosmetics::vestStyleColor(p.vestStyle, u.vest);
+    look.face = p.face;
+    look.pack = p.pack;
     return look;
 }
 
@@ -359,6 +363,23 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         }
     };
 
+    // ---- pack seen from the front or side: just the edge behind the shoulders ----
+    if (!back && lk.pack != 3) {
+        const double pw = shW * (lk.pack == 1 ? 1.62 : lk.pack == 2 ? 1.1 : 1.5);
+        const double py0 = shY + 0.008 * H, py1 = waistY + (lk.pack == 2 ? -0.07 : 0.03) * H;
+        g.setColor(Cd(lk.pack == 1 ? lk.uniformDark : lk.gear, 0.85));
+        if (side > 0.45) {
+            g.fillRoundRect(X - dir * (shW * 0.95 + 0.07 * H), py0, 0.1 * H, py1 - py0, 0.04 * H, 0.04 * H);   // seen edge-on
+        } else {
+            g.fillRoundRect(X - pw / 2 - 0.012 * H, py0 - 0.03 * H, pw + 0.024 * H, py1 - py0, 0.05 * H, 0.05 * H);   // peeks out round the torso
+        }
+        if (lk.pack == 1) {
+            g.setStroke(std::max(1.0, 0.008 * H), Cap::Round);
+            g.drawLine(X + dir * pw * 0.34, py0 - 0.02 * H, X + dir * pw * 0.4, py0 - 0.19 * H);
+            g.setStroke(1);
+        }
+    }
+
     // ---- torso ----
     {
         const double xs[6] = {X - shW, X + shW, X + waW, X + hiW, X - hiW, X - waW};
@@ -421,14 +442,26 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         }
     } else {
         // Assault pack and hydration bladder seen from behind.
-        double bw = shW * 1.5;
+        double bw = shW * (lk.pack == 1 ? 1.62 : lk.pack == 2 ? 1.1 : 1.5);
         double by0 = shY + 0.008 * H;
-        double by1 = waistY + 0.03 * H;
-        g.setColor(C(lk.gear));
-        g.fillRoundRect(X - bw / 2, by0, bw, by1 - by0, 0.05 * H, 0.05 * H);
-        g.setColor(Cd(lk.gear, 1.35));
-        g.fillRoundRect(X - bw * 0.42, by0 + 0.01 * H, bw * 0.84, 0.05 * H, 0.03 * H, 0.03 * H);
-        if (detail) {
+        double by1 = waistY + (lk.pack == 2 ? -0.07 : 0.03) * H;
+        if (lk.pack == 3) {
+            bw = 0;   // no pack at all
+        }
+        if (bw > 0) {
+            g.setColor(C(lk.pack == 1 ? lk.uniformDark : lk.gear));
+            g.fillRoundRect(X - bw / 2, by0, bw, by1 - by0, 0.05 * H, 0.05 * H);
+            g.setColor(Cd(lk.pack == 1 ? lk.uniformDark : lk.gear, 1.35));
+            g.fillRoundRect(X - bw * 0.42, by0 + 0.01 * H, bw * 0.84, 0.05 * H, 0.03 * H, 0.03 * H);
+        }
+        if (lk.pack == 1 && detail) {
+            g.setColor(Cd(lk.gear, 0.7));
+            g.fillRoundRect(X - bw * 0.3, by0 + 0.09 * H, bw * 0.6, 0.07 * H, 0.012 * H, 0.012 * H);      // radio set
+            g.setStroke(std::max(1.0, 0.008 * H), Cap::Round);
+            g.drawLine(X + bw * 0.34, by0 + 0.02 * H, X + bw * 0.4, by0 - 0.17 * H);                         // antenna
+            g.setStroke(1);
+        }
+        if (bw > 0 && detail) {
             g.setColor(Cd(lk.gear, 0.6));
             g.fillRect(X - bw * 0.3, by0 + 0.08 * H, std::max(1.0, 0.012 * H), by1 - by0 - 0.1 * H);
             g.fillRect(X + bw * 0.3, by0 + 0.08 * H, std::max(1.0, 0.012 * H), by1 - by0 - 0.1 * H);
@@ -569,9 +602,34 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         g.setColor(C(lk.gear));
         g.fillRoundRect(hx - headR * 0.86 + faceShift, headCY + headR * 0.18, headR * 1.72 * (1 - 0.25 * side),
                         headR * 0.84, headR * 0.4, headR * 0.4);
+        if (lk.face == 1) {
+            // Balaclava: the whole head in fabric with a slit for the eyes.
+            g.setColor(C(lk.gear));
+            g.fillOval(hx - headR * 0.93, headCY - headR * 1.02, headR * 1.86, headR * 2.1);
+            g.setColor(C(lk.skin));
+            g.fillRoundRect(gcx - gw / 2, headCY - headR * 0.38, gw, headR * 0.34, headR * 0.17, headR * 0.17);
+        } else if (lk.face == 2) {
+            // Scarf: pulled up over the nose, with a fold and a tail hanging at the neck.
+            g.setColor(Cd(lk.vest, 0.95));
+            g.fillRoundRect(hx - headR * 0.92 + faceShift, headCY + headR * 0.04, headR * 1.84 * (1 - 0.25 * side), headR * 1.04,
+                            headR * 0.36, headR * 0.36);
+            g.setColor(Cd(lk.vest, 0.7));
+            g.fillRect(hx - headR * 0.9 + faceShift, headCY + headR * 0.42, headR * 1.8 * (1 - 0.25 * side), std::max(1.0, headR * 0.07));
+            g.fillRoundRect(hx + dir * headR * 0.1, headCY + headR * 0.9, headR * 0.5, headR * 0.9, headR * 0.1, headR * 0.1);
+        } else if (lk.face == 4) {
+            // Face paint: dark stripes across the cheeks and a streak down the nose.
+            g.setColor(RGBA(24, 30, 20, 220));
+            g.setStroke(std::max(1.0, headR * 0.16), Cap::Round);
+            g.drawLine(gcx - gw * 0.45, headCY + headR * 0.28, gcx - gw * 0.05, headCY + headR * 0.52);
+            g.drawLine(gcx + gw * 0.45, headCY + headR * 0.28, gcx + gw * 0.05, headCY + headR * 0.52);
+            g.setColor(RGBA(62, 80, 40, 200));
+            g.drawLine(gcx - gw * 0.4, headCY + headR * 0.55, gcx - gw * 0.02, headCY + headR * 0.74);
+            g.drawLine(gcx + gw * 0.4, headCY + headR * 0.55, gcx + gw * 0.02, headCY + headR * 0.74);
+            g.setStroke(1);
+        }
         if (!nvgOn) {
-            g.setColor(C(RGBA(12, 20, 23)));
-            g.fillRoundRect(gcx - gw / 2, headCY - headR * 0.4, gw, headR * 0.52, headR * 0.25, headR * 0.25);
+            g.setColor(lk.face == 3 ? C(RGBA(4, 4, 7)) : C(RGBA(12, 20, 23)));
+            g.fillRoundRect(gcx - gw / 2, headCY - headR * 0.4, gw, headR * (lk.face == 3 ? 0.36 : 0.52), headR * 0.25, headR * 0.25);
             if (detail) {
                 g.setColor(C(RGBA(86, 128, 134)));
                 g.fillRoundRect(gcx - gw / 2 + headR * 0.12, headCY - headR * 0.32, gw * 0.45, headR * 0.16,

@@ -12,6 +12,12 @@ struct Profile {
     int uniform = 0;
     int helmet = 0;
     int nvg = 0;                  // equipped night vision (0 = none)
+    // Appearance (all free): see core/Cosmetics.h
+    int skin = 0;                 // skin tone
+    int face = 0;                 // balaclava, scarf, sunglasses, face paint
+    int vestStyle = 0;            // plate carrier colour (0 follows the uniform)
+    int gloves = 0;               // glove colour (shown on your hands in first person)
+    int pack = 0;                 // backpack style
     unsigned helmetsOwned = 1u;   // bit per helmet; the issue helmet is always owned
     unsigned nvgOwned = 1u;       // bit per nvg; "none" is always owned
 

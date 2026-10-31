@@ -82,7 +82,9 @@ private:
     int timeSel_ = env::TIME_COUNT;          // last entry = random
     int weatherSel_ = env::WEATHER_COUNT;
     int hoverPill_ = -1;                      // 0..3 time, 10..14 weather
-    int hoverCosmetic_ = -1;      // 0..5 uniform, 100+ helmet, 200+ nvg
+    int hoverCosmetic_ = -1;      // 0..5 uniform, 100+ helmet, 200+ nvg, 300+ look options
+    int charPage_ = 0;            // 0 gear (uniform, helmet, night vision), 1 look (skin, face, vest, gloves, pack)
+    int hoverCharTab_ = -1;
     int smithWeapon_ = 0;         // gunsmith: the gun on the bench
     int hoverSmithWeapon_ = -1;
     int hoverAtt_ = -1;           // gunsmith: attachment id under the mouse

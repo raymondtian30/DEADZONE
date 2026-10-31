@@ -398,7 +398,7 @@ gunmodel::Params Game::viewmodelParams() const {
     p.firingHand = throwT <= 0;
     const cosmetics::UniformDef& u = cosmetics::uniform(profile_.uniform);
     p.sleeve = RGBA(std::min(255, u.uniformDark.r + 18), std::min(255, u.uniformDark.g + 18), std::min(255, u.uniformDark.b + 18));
-    p.glove = RGBA(52, 54, 60);
+    p.glove = cosmetics::gloveColor(profile_.gloves);
     return p;
 }
 
