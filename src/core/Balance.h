@@ -157,7 +157,7 @@ inline constexpr double SEARCH_RADIUS = 560;
 inline constexpr double PURSUE_GAP = 240;
 inline constexpr double REPOSITION_MIN = 3.0;
 inline constexpr double REPOSITION_MAX = 6.0;
-inline constexpr double GRENADE_FLEE_RADIUS = 380;
+inline constexpr double GRENADE_FLEE_RADIUS = 460;
 
 // ---- enemy audio (what the player hears) ----
 inline constexpr double STEP_RANGE_RUN = 1300;
@@ -233,7 +233,7 @@ inline constexpr double LIGHTNING_SIGHT_BOOST = 1.6; // a flash lights the scene
 // ---- level ----
 inline constexpr int ENEMY_COUNT = 16;
 inline constexpr double GRENADE_FUSE = 2.2;
-inline constexpr double GRENADE_RADIUS = 330;
+inline constexpr double GRENADE_RADIUS = 370;
 inline constexpr double GRENADE_DAMAGE = 140;
 
 // ---- personalities ----

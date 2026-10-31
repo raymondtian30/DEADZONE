@@ -181,7 +181,7 @@ void Game::updateCivilian(Enemy& e, double dt) {
         // Running scared is no longer harmless: a bystander who bolts comes back armed and hostile.
         e.fleeT += dt;
         if (e.fleeT > bal::CIVILIAN_FLEE_HOSTILE) {
-            revealHostile(e, "A SCARED BYSTANDER TURNED HOSTILE");
+            revealHostile(e);
             return;
         }
         if (!e.hasGoal || e.waitT <= 0) {
@@ -291,7 +291,7 @@ void Game::intimidate() {
 }
 
 // The bystander was a gunman all along: a pistol comes out and they open fire.
-void Game::revealHostile(Enemy& e, const char* message) {
+void Game::revealHostile(Enemy& e) {
     e.civilian = false;
     e.concealed = false;
     e.personality = bal::Personality::Aggressive;
@@ -308,10 +308,6 @@ void Game::revealHostile(Enemy& e, const char* message) {
     e.aw.alarm();
     e.aw.alarm();
     setTactic(e, Tactic::Assault);
-    if (message != nullptr) {
-        shootMsg(message);
-    }
-    audio.playTone(260, 120, 0.2);
     if (e.aw.state > before) {
         onEnemyStateRaised(e, before);
     }
@@ -1241,7 +1237,11 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     profile_.money += reward;
     lastReward = reward;
     saveProfile();
-    // Killing a hostile is not announced (the money still goes in the profile).
+    // Kill feed under the minimap (top-right corner).
+    killFeed.push_back({headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
+    if (killFeed.size() > 4) {
+        killFeed.erase(killFeed.begin());
+    }
     playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 0.95 + rand.nextDouble() * 0.1);
     emitSound(enemy.x, enemy.y, bal::NOISE_ENEMY_DEATH, sound::Category::Voice, enemy.id);
 

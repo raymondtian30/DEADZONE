@@ -1495,7 +1495,7 @@ TEST(frag_blast_kills_the_thrower_up_close_but_not_from_range_or_behind_cover) {
     };
     CHECK(healthAfter(60, false) <= 0);             // at your feet: lethal
     CHECK(healthAfter(150, false) < 40);            // very close: nearly lethal
-    CHECK(healthAfter(250, false) > 40 && healthAfter(250, false) < 100);
+    CHECK(healthAfter(300, false) > 40 && healthAfter(300, false) < 100);
     CHECK(healthAfter(400, false) == 100);          // outside the blast
     CHECK(healthAfter(150, true) == 100);           // cover protects
     GameTest t;

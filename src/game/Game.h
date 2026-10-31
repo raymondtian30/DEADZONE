@@ -380,7 +380,7 @@ private:
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     void updateCivilian(Enemy& e, double dt);
-    void revealHostile(Enemy& e, const char* message = nullptr);
+    void revealHostile(Enemy& e);
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();
