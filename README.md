@@ -141,7 +141,7 @@ Numbers in `melee()` in [src/core/Weapons.h](src/core/Weapons.h).
 
 ### Shooting through walls
 
-Bullets go through cover. Each round carries a penetration power and each material has a resistance per unit of thickness (all in [src/world/Materials.h](src/world/Materials.h)); a round that gets through loses power and damage, leaves a hole on both faces, and carries on to whatever is behind. Enemies' bullets do the same to you, and they hit harder than they used to: 7 to 13 per round (`ENEMY_DAMAGE_MIN` / `ENEMY_DAMAGE_MAX` in [src/core/Balance.h](src/core/Balance.h)), so about ten hits kill you; helmets still cut it.
+Bullets go through cover. Each round carries a penetration power and each material has a resistance per unit of thickness (all in [src/world/Materials.h](src/world/Materials.h)); a round that gets through loses power and damage, leaves a hole on both faces, and carries on to whatever is behind. Enemies' bullets do the same to you, and they hit for about 5 to 10 per round (25% less than before) (`ENEMY_DAMAGE_MIN` / `ENEMY_DAMAGE_MAX` in [src/core/Balance.h](src/core/Balance.h)), so about thirteen hits kill you; helmets still cut it.
 
 - **Drywall (interior walls), wood doors, crates, desks and racks:** most guns go through; the thicker, the weaker the hit.
 - **Brick and thin steel:** rifles, the LMG, the AK and the revolver get through at a fraction of the damage; SMGs, pistols and shotguns do not.
