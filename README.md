@@ -174,6 +174,7 @@ The large maps have a wall and a gate between each of their three sections, bigg
 
 Most maps have buildings with a **second floor**, a **basement**, or both. In **Town** every building is two storeys (and some have a basement too). Each is its own level: the building's footprint with solid ground all around, a closed shell with no windows (so no way in except the stairs), rooms and doors (some locked), furniture or stored crates and drums, and its own garrison of two or three soldiers. Basements are dimmer.
 
+- **From outside** a building you can climb in looks it: its exterior walls have a pale cornice, a belt course between the storeys and a darker ground-floor plinth. Buildings without those have no upper floor (basements, of course, do not show).
 - **Stairs** are a flight of treads and risers with yellow handrails (light and rising going up, dark and sinking going down), in the same spot on both floors. Walk onto one and you slow down while the view rises (or sinks) with the steps, then you are on the other floor. Step off before using it again. The corner map and the big map (M) show them: gold up, blue down; the floor you are on is named under the map.
 - **Soldiers follow.** Anyone alert who sees you take the stairs comes after you and arrives a few seconds later.
 - **Noise carries up and down stairwells.** A gunshot or explosion near a staircase draws soldiers from the other floor to see what it was; quiet noises do not carry. Soldiers on floors you are not on otherwise stay where they are.

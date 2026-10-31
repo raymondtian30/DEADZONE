@@ -18,6 +18,9 @@ enum class WallMat : uint8_t {
 
 // wallTint bit: exterior wall with a row of windows.
 inline constexpr uint8_t kTintWindows = 0x10;
+// wallTint bit: an exterior wall of a building that has an upper floor (drawn with a belt course and a plinth,
+// so a building you can climb in looks as if it has a second storey).
+inline constexpr uint8_t kTintStorey = 0x20;
 
 // Floor paint (decals) on a PAINT_CELL grid.
 enum Paint : uint8_t {

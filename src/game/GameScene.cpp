@@ -380,7 +380,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     int m2 = std::max(m1, std::min(y1, shStart));
 
     const bool textured = !wallTexture.empty();
-    const bool plainConcrete = wallMat[hit.idx] == WallMat::Concrete && !(wallTint[hit.idx] & kTintWindows);
+    const bool plainConcrete = wallMat[hit.idx] == WallMat::Concrete && !(wallTint[hit.idx] & (kTintWindows | kTintStorey));
     int texU = textured ? floorMod(static_cast<int>(texturePosition * 1.35), wallTexture.width) : 0;
 
     // A window with no glass in this pane: the band between the frames is open air.

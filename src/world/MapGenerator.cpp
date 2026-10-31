@@ -1213,6 +1213,21 @@ void MapGenerator::addFloors() {
             L.stairs.push_back({stair, idx + 1, groundArrive, !basement});   // the floor's patch is the same spot
             paintRect(stair, basement ? kPaintStairDown : kPaintStairUp);
             reserved_.push_back({stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60});
+            if (!basement) {
+                // A building with an upper floor looks like one from outside: mark its exterior walls.
+                for (size_t wi = 0; wi < L.walls.size(); wi++) {
+                    const IRect& w = L.walls[wi];
+                    const bool inside = w.x >= b.r.x - 2 && w.y >= b.r.y - 2 && w.x + w.width <= b.r.x + b.r.width + 2
+                            && w.y + w.height <= b.r.y + b.r.height + 2;
+                    const bool onEdge = w.x <= b.r.x + 2 || w.y <= b.r.y + 2 || w.x + w.width >= b.r.x + b.r.width - 2
+                            || w.y + w.height >= b.r.y + b.r.height - 2;
+                    // Only full-height building walls (not crates or fences that happen to stand against them).
+                    if (inside && onEdge && L.wallHeight[wi] > 0.99f
+                        && (L.wallMat[wi] == WallMat::Brick || L.wallMat[wi] == WallMat::Concrete || L.wallMat[wi] == WallMat::Plaster)) {
+                        L.wallTint[wi] |= kTintStorey;
+                    }
+                }
+            }
         }
     }
 }

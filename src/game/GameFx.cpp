@@ -336,7 +336,27 @@ int Game::texturedWallRgb(int albedo, double lit, double fog, bool highlight, bo
 // Per-material wall albedo (0xRRGGBB, before lighting and fog). Concrete
 // uses the photo texture; the rest are procedural patterns that borrow the
 // photo's luminance as grit so they do not look flat.
+// Walls of a building with an upper floor get a cornice, a belt course under the window storey and a darker
+// plinth below it, so from outside it reads as a two-storey building.
 int Game::materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const {
+    const int c = materialRgbBase(wallIdx, xFace, along, v01, texU, texV);
+    if (!(wallTint[wallIdx] & kTintStorey) || wallHeight[wallIdx] <= 0.99f || (c & 0x1000000)) {
+        return c;
+    }
+    if (v01 < 0.03 || (v01 >= 0.72 && v01 < 0.76)) {
+        return 0xc6c2b6;   // cornice and belt course
+    }
+    if (v01 >= 0.76 && v01 < 0.775) {
+        return 0x544f46;   // the shadow under the belt course
+    }
+    if (v01 >= 0.775) {
+        const int r = ((c >> 16) & 255) * 84 / 100, g = ((c >> 8) & 255) * 84 / 100, b = (c & 255) * 84 / 100;
+        return (r << 16) | (g << 8) | b;   // the plinth of the ground storey
+    }
+    return c;
+}
+
+int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const {
     const bool textured = !wallTexture.empty();
     uint32_t src = textured ? wallTexture.px[static_cast<size_t>(texV) * wallTexture.width + texU] : 0x7d6952;
     const WallMat mat = wallMat[wallIdx];

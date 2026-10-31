@@ -3244,6 +3244,57 @@ TEST(a_flashlight_lights_a_cone_toggles_with_the_laser_key_and_reveals_the_playe
     CHECK(timeToNotice(true) < timeToNotice(false));
 }
 
+TEST(a_building_with_an_upper_floor_looks_two_storey_from_outside_and_others_do_not) {
+    int tinted = 0, uppers = 0, strayTints = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 4; seed++) {
+            Rng rng(seed * 29 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            std::vector<IRect> upperFootprints;
+            for (const auto& f : m.floors) {
+                if (f->level == 1) {
+                    upperFootprints.push_back(f->footprint);
+                    uppers++;
+                }
+            }
+            auto inUpper = [&](const IRect& w) {
+                for (const IRect& fp : upperFootprints) {
+                    if (w.x >= fp.x - 2 && w.y >= fp.y - 2 && w.x + w.width <= fp.x + fp.width + 2
+                        && w.y + w.height <= fp.y + fp.height + 2) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            std::vector<int> tintedIn(upperFootprints.size(), 0);
+            for (size_t i = 0; i < m.walls.size(); i++) {
+                if (!(m.wallTint[i] & kTintStorey)) {
+                    continue;
+                }
+                tinted++;
+                CHECK(m.wallHeight[i] > 0.99f);                      // only full-height building walls carry it
+                if (!inUpper(m.walls[i])) {
+                    strayTints++;                                    // a wall that belongs to no building with an upper floor
+                }
+                for (size_t k = 0; k < upperFootprints.size(); k++) {
+                    const IRect& fp = upperFootprints[k];
+                    const IRect& w = m.walls[i];
+                    if (w.x >= fp.x - 2 && w.y >= fp.y - 2 && w.x + w.width <= fp.x + fp.width + 2
+                        && w.y + w.height <= fp.y + fp.height + 2) {
+                        tintedIn[k]++;
+                    }
+                }
+            }
+            for (size_t k = 0; k < upperFootprints.size(); k++) {
+                // Every building you can climb in shows it on at least one windowed wall.
+                CHECK_MSG(tintedIn[k] > 0, "layout %d seed %d: an upper-floor building has no storey walls", layout, static_cast<int>(seed));
+            }
+        }
+    }
+    CHECK(uppers > 0 && tinted > 0);
+    CHECK_MSG(strayTints == 0, "%d storey-tinted walls outside any upper-floor building", strayTints);
+}
+
 TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {
     GameTest t;
     t.setMap({});

@@ -351,6 +351,7 @@ private:
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
                         double tr = 1.0, double tg = 1.0, double tb = 1.0) const;
     int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
+    int materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
     void renderGroundAndCeiling(int horizon, double ex, double ey);
 
     // ---- GameWorld.cpp ----
