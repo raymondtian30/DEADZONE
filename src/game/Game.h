@@ -534,6 +534,14 @@ private:
     void createWallDebris(double x, double y, double height01);
     // ---- lights ----
     void buildLights();
+    // A fitted flashlight that is switched on: a cone of white light along the view (brightens walls, floor and
+    // soldiers inside it) that also makes the player easier to spot.
+    bool flashlightOn() const { return wdef().laser == 4 && player.laserOn && !player.holstered && player.health > 0; }
+    static double flashlightCone(double relAngle);                    // 0..1 across the beam
+    static double flashlightFall(double dist) { return dist >= 1200 ? 0.0 : std::pow(1.0 - dist / 1200.0, 1.5); }
+    double flashlightBoost(double relAngle, double dist) const {     // extra brightness (0 = none), 0..1.5
+        return flashlightOn() ? 1.5 * flashlightCone(relAngle) * flashlightFall(dist) : 0.0;
+    }
     void buildShading();   // bakes sun shadows, corner darkening and room light pools into shadeGrid
     double shadeAt(double x, double y) const;   // 0..1 floor brightness multiplier at a world point
     int shadeW = 0, shadeH = 0;
@@ -783,6 +791,7 @@ private:
     std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)
     std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;
+    std::vector<double> flashCone;    // per screen column: flashlight beam strength
     std::vector<double> viewInvCos;   // 1 / cos(angle off the view axis): row depth -> distance along the ray
     std::vector<double> viewDirY;
     PixelImage wallTexture;

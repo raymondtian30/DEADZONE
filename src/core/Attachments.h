@@ -21,6 +21,7 @@ enum Id {
     // Added later (the ids above are in saved profiles, so new ones go on the end):
     SCOPE4, MUZZLE_BRAKE, BIPOD, LASER_RED, LASER_GREEN, LASER_IR,
     RAIL_KIT,                               // rails round the handguard: lets you slide optics and lasers about
+    FLASHLIGHT,                             // a white light in the laser slot (toggled with the laser key)
     COUNT
 };
 
@@ -41,7 +42,7 @@ struct Def {
     double firingVis = 1;
     int scopeStyle = -1;      // >= 0: looks through a scope of that style
     double hipSpread = 1;     // spread multiplier when not aiming down the sights
-    int laser = 0;            // 1 red, 2 green, 3 infrared
+    int laser = 0;            // 1 red, 2 green, 3 infrared, 4 flashlight
 };
 
 inline const Def& def(int id) {
@@ -81,6 +82,8 @@ inline const Def& def(int id) {
          1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 0.76, 3},
         {"RAIL KIT", "Rails all round the handguard: slide the optic along the top and put the laser where you like it.",
          RAIL, 90},
+        {"FLASHLIGHT", "A bright white beam for dark rooms and nights. It lights what you look at, and shows them where you are.",
+         LASER, 120, 1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 1.0, 4},
     };
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
@@ -115,6 +118,7 @@ inline bool fits(int weapon, int id) {
         case LASER_IR:
             return st != GunStyle::Sniper;
         case RAIL_KIT:
+        case FLASHLIGHT:
             return true;
         case SCOPE8:
             return st == GunStyle::Sniper;

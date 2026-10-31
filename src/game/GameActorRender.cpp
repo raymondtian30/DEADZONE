@@ -123,6 +123,10 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     // Soldiers stay readable at night but are clearly dimmer (and bluer-grey in fog).
     pose.brightness = static_cast<int>(std::max(65.0, 230 * (1 - distance / 2800)) * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(enemy.x, enemy.y))));
     pose.flash = enemy.flash > 0;
+    if (flashlightOn()) {
+        const double rel = normAng(std::atan2(enemy.y - cam.y, enemy.x - cam.x) - player.angle);
+        pose.brightness = std::min(255, static_cast<int>(pose.brightness * (1.0 + 0.7 * flashlightBoost(rel, distance))));
+    }
     // Out in the sun the shadow lies away from it, long when the sun is low, and fades in the shade.
     if (envLook.sunStrength > 0.05 && outdoor(zoneAt(enemy.x, enemy.y))) {
         const double ca = std::cos(envLook.sunAz), sa = std::sin(envLook.sunAz);

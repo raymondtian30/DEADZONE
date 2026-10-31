@@ -273,6 +273,12 @@ struct GameTest {
     }
     double panic(size_t i) { return game.enemies[i].panicT; }
     double spawnGrace() { return game.spawnGraceT; }
+    void fitLaserKind(int kind) { game.slotDef[game.player.weapon].laser = kind; game.player.laserOn = true; }
+    bool flashlightOn() { return game.flashlightOn(); }
+    static double cone(double a) { return Game::flashlightCone(a); }
+    static double fall(double d) { return Game::flashlightFall(d); }
+    double flashBoost(double rel, double dist) { return game.flashlightBoost(rel, dist); }
+    void toggleLaser() { game.toggleLaser(); }
     double throwDistance(double pitch) {   // how far a frag lands from the player over its fuse
         game.player.pitch = pitch;
         Grenade g = game.makeThrown(0);
@@ -3196,6 +3202,46 @@ TEST(grenades_are_thrown_far_and_harder_when_aimed_up) {
     CHECK(flat > 1100);                 // well over 25 m
     CHECK(lob > flat);                  // looking up adds distance
     CHECK(lob < 3200);                  // but it is still a throw, not artillery
+}
+
+TEST(a_flashlight_lights_a_cone_toggles_with_the_laser_key_and_reveals_the_player) {
+    CHECK(attach::def(attach::FLASHLIGHT).laser == 4 && attach::def(attach::FLASHLIGHT).slot == attach::LASER);
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        CHECK(attach::fits(w, attach::FLASHLIGHT));
+    }
+    // The beam shape: full on the axis, nothing beyond about 29 degrees, and weaker with distance.
+    CHECK(std::fabs(GameTest::cone(0.0) - 1.0) < 1e-9);
+    CHECK(GameTest::cone(0.6) == 0.0);
+    CHECK(GameTest::cone(0.1) > GameTest::cone(0.3));
+    CHECK(GameTest::fall(100) > GameTest::fall(800) && GameTest::fall(1300) == 0.0);
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    CHECK(!t.flashlightOn() && t.flashBoost(0, 300) == 0.0);       // nothing fitted
+    t.fitLaserKind(4);
+    CHECK(t.flashlightOn() && t.flashBoost(0, 300) > 0.5);
+    CHECK(t.flashBoost(0.6, 300) == 0.0);                           // outside the beam
+    t.toggleLaser();                                                // the laser key switches it off
+    CHECK(!t.flashlightOn() && t.flashBoost(0, 300) == 0.0);
+    t.toggleLaser();
+    CHECK(t.flashlightOn());
+    // A torch makes the soldier see you faster than the same view without it.
+    auto timeToNotice = [](bool torch) {
+        GameTest g;
+        g.setMap({});
+        g.placePlayer(1000, 1800, 0);
+        if (torch) {
+            g.fitLaserKind(4);
+        }
+        g.addEnemy(1900, 1800, cfg::kPi, bal::Personality::Cautious);
+        double t = 0;
+        while (t < 12 && g.enemy(0).aw.state == AwareState::Unaware) {
+            g.run(0.1);
+            t += 0.1;
+        }
+        return t;
+    };
+    CHECK(timeToNotice(true) < timeToNotice(false));
 }
 
 TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {

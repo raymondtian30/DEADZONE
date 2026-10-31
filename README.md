@@ -63,7 +63,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | 3 | First / third-person camera |
 | K | Use a medkit |
 | J | Jump (clears waist-high cover; no jumping from a crouch) |
-| L | Laser sight on / off (off also drops its hip-fire bonus) |
+| L | Laser sight or flashlight on / off (a laser that is off also drops its hip-fire bonus) |
 | 0 | Holster: put the gun away (hands empty) / take it out again. Pressing 1 or 2 also takes a gun out |
 | Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier |
 | M | Big map (replaces the corner map while open) |
@@ -113,6 +113,7 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Magazine | Extended mag | $220 | 50% more rounds, a little slower reload |
 | Rails | Rail kit | $90 | Rails round the handguard: slide the optic and move the laser (see below) |
 | Laser | Red / green / IR laser | $140 / $210 / $260 | Tighter fire from the hip, with a visible beam and dot (IR only shows through night vision) |
+| Laser | Flashlight | $120 | A white beam in the laser slot, on every gun: lights walls, floor and soldiers in a cone in front of you (a big help at night). Switch it with L. It also makes you easier to spot (about 40%) |
 
 The held gun now points down the line the bullets fly (at the crosshair). Looking through a scope opens a round-cornered window in the middle of the screen with the magnified picture; the rest of the screen stays the normal view, so you keep your surroundings. **Rails.** With a rail kit fitted, the handguard is railed all round (top, both sides, underneath and the diagonals) and four **+** spots appear on the gun in the Gunsmith: the top rail, the top of the handguard, the side of the handguard and the under rail. Click one to open a menu of what can go there (optics on the top rail; lasers on the handguard, on either side; grips or a laser underneath), buy and fit from the menu, or take that part off. A fitted optic and laser also get a draggable dot (the gun turns side-on and holds still): drag the optic along the top rail and the laser along the handguard, and pick which side of the gun the laser sits on (right, left, top or bottom). The optic keeps its eye relief wherever you put it, and your positions are saved with the gun. Taking the rails off puts everything back where the gun had it.
 

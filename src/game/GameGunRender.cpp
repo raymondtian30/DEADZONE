@@ -676,7 +676,7 @@ void Game::drawViewmodel(Canvas& g) const {
     // A laser sight: a faint beam from the muzzle and a dot where the rounds will land. It is only
     // a hip-fire aid, and the infrared one shows only through night vision.
     const int laser = wdef().laser;
-    if (laser > 0 && player.laserOn && ads01 < 0.5 && (laser != 3 || (nvgOn && profile_.nvg > 0))) {
+    if (laser > 0 && laser < 4 && player.laserOn && ads01 < 0.5 && (laser != 3 || (nvgOn && profile_.nvg > 0))) {
         // Gone while the gun is lowered to reload, swap or throw: the beam goes with the module.
         const double k = std::max(0.0, 1.0 - ads01 * 2.0) * std::max(0.0, 1.0 - 3.0 * (reloadDip() + throwDip()));
         const m3::V3 lens = m3::project(xf.apply(gun.laserLens), cam);   // the beam starts at the module, on the side of the gun

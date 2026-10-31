@@ -149,7 +149,19 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
 void addLaser(B& b, int laser, double x, double y, double z, Result& out) {
     out.laserLens = B::v(x, y, z + 6.6);
     const RGBA body(30, 31, 36);
-    const RGBA lens = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : RGBA(150, 80, 220);
+    const RGBA lens = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : laser == 4 ? RGBA(255, 250, 225)
+                                                                                           : RGBA(150, 80, 220);
+    if (laser == 4) {
+        // A tactical flashlight: a fatter, longer body with a reflector head and a pressure switch.
+        const double sx4 = x < 0 ? -1.0 : 1.0;
+        b.cyl(x, y, z, x, y, z + 7.2, 1.35, 1.35, 10, body);
+        b.cyl(x, y, z + 7.2, x, y, z + 9.4, 1.75, 1.75, 10, kMetal);                      // head
+        b.cyl(x, y, z + 9.3, x, y, z + 9.6, 1.45, 1.45, 10, lens);                        // lens
+        b.box(sx4 > 0 ? x - 1.5 : x + 0.2, y - 1.0, z + 1.0, sx4 > 0 ? x - 0.2 : x + 1.5, y + 1.0, z + 5.6, kMetal);   // clamp
+        b.box(x - 0.45, y + 1.3, z + 2.0, x + 0.45, y + 1.8, z + 3.2, RGBA(70, 72, 80));  // switch
+        out.laserLens = B::v(x, y, z + 9.6);
+        return;
+    }
     const double sx = x < 0 ? -1.0 : 1.0;
     b.box(x - 1.0, y - 1.1, z, x + 1.0, y + 1.1, z + 6.2, body);
     b.box(sx > 0 ? x - 1.1 : x + 0.2, y - 1.4, z + 0.6, sx > 0 ? x - 0.2 : x + 1.1, y + 1.4, z + 5.4, kMetal);   // rail clamp

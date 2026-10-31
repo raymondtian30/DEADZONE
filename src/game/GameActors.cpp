@@ -340,6 +340,9 @@ void Game::perceive(Enemy& e, double dt) {
 
     double vis = (1.0 - 0.75 * d / range) * e.prof().sight * envLook.detect * (lit ? 1.3 : 1.0)
             * (1.0 - bal::SHADOW_DETECT * shadow);
+    if (flashlightOn()) {
+        vis *= 1.4;   // a torch beam shows them where you are
+    }
     if (player.crouched) {
         vis *= bal::VIS_CROUCH;
     }

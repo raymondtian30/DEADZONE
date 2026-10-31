@@ -341,6 +341,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         ZoneType z = zoneAt(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
         lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
         lit *= litFactor(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
+        lit *= 1.0 + flashlightBoost(rayAngle - player.angle, correctedDistance);
         if (outdoor(z)) {
             tintR = envLook.tintR;
             tintG = envLook.tintG;

@@ -479,11 +479,12 @@ void Game::jump() {
 
 void Game::toggleLaser() {
     if (wdef().laser == 0) {
-        shootMsg("NO LASER FITTED");
+        shootMsg("NO LASER OR FLASHLIGHT FITTED");
         return;
     }
     player.laserOn = !player.laserOn;
-    shootMsg(player.laserOn ? "LASER ON" : "LASER OFF");
+    const char* what = wdef().laser == 4 ? "FLASHLIGHT" : "LASER";
+    shootMsg(std::string(what) + (player.laserOn ? " ON" : " OFF"));
     clickSound();
 }
 

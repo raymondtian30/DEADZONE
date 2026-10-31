@@ -695,6 +695,8 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
 // trusses, asphalt streets, paved courtyards, gravel yards, and open sky
 // over every outdoor zone. Rows are independent, so they run in parallel.
 void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
+    const bool flash = flashlightOn();
+    flashCone.resize(WIDTH);
     const double left = player.angle - viewFov() * 0.5;
     const double step = viewFov() / WIDTH;
     for (int x = 0; x < WIDTH; x++) {
@@ -702,6 +704,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
         viewDirX[x] = std::cos(a);
         viewDirY[x] = std::sin(a);
         viewInvCos[x] = 1.0 / std::max(0.2, std::cos(a - player.angle));
+        flashCone[static_cast<size_t>(x)] = flash ? flashlightCone(a - player.angle) : 0.0;
     }
 
     const double projection = projScale() * 0.96 * eyeFrac();
@@ -733,6 +736,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const uint8_t* darkCells = darkGrid.data();
     const bool lampsOn = E.lampsOn;
     const bool shadeOn = !shadeGrid.empty();
+    const double* flashCols = flashCone.data();
     const uint8_t* shadeCells = shadeGrid.data();
     const int shCols = shadeW;
     const int shRows = shadeH;
@@ -1039,6 +1043,16 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                     r = (r * ambIn >> 8) * lit >> 8;
                     g = (g * ambIn >> 8) * lit >> 8;
                     b = (b * ambIn >> 8) * lit >> 8;
+                }
+                if (flash && floor && flashCols[x] > 0) {
+                    // The torch beam on the ground: bright in the cone, fading with distance.
+                    const double fall = flashlightFall(along);
+                    if (fall > 0) {
+                        const int k = 256 + static_cast<int>(flashCols[x] * fall * 420);
+                        r = std::min(255, r * k >> 8);
+                        g = std::min(255, (g * k >> 8) * 250 >> 8);
+                        b = std::min(255, (b * k >> 8) * 232 >> 8);
+                    }
                 }
                 if (floor && shadeOn) {
                     // Baked shadows and corner darkening (bilinear), see buildShading().

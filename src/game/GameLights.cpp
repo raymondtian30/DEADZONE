@@ -192,6 +192,18 @@ constexpr double kWallWorldHeight = 170;   // world units of a full-height wall,
 
 } // namespace
 
+// How much of the flashlight beam falls at an angle off the view axis: full in the core, fading to nothing at
+// about 29 degrees.
+double Game::flashlightCone(double relAngle) {
+    static const double edge = std::cos(0.5), core = std::cos(0.16);
+    const double c = std::cos(relAngle);
+    if (c <= edge) {
+        return 0.0;
+    }
+    const double t = std::min(1.0, (c - edge) / (core - edge));
+    return t * t * (3 - 2 * t);
+}
+
 void Game::buildShading() {
     shadeW = std::max(1, mapW / kShadeCell);
     shadeH = std::max(1, mapH / kShadeCell);
