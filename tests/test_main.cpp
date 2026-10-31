@@ -1420,6 +1420,35 @@ TEST(every_gun_model_is_3d_points_forward_and_stays_on_screen) {
     CHECK(handFront(pb) > handFront(pa) + 0.08);
 }
 
+TEST(reload_animation_moves_the_hand_and_the_magazine) {
+    using namespace loadout;
+    for (int w : {M4, AK, SMG, SHOTGUN, SNIPER, LMG, M9, REVOLVER, MACHINE_PISTOL}) {
+        gunmodel::Params idle;
+        idle.weapon = w;
+        const gunmodel::Result base = gunmodel::build(idle);
+        auto lowest = [](const gunmodel::Result& r) {
+            double y = 1e9;
+            for (const m3::Poly3& q : r.model.polys) {
+                for (int i = 0; i < q.n; i++) {
+                    y = std::min(y, q.p[i].y);
+                }
+            }
+            return y;
+        };
+        bool moved = false;
+        for (double t : {0.3, 0.45, 0.62, 0.75}) {
+            gunmodel::Params rl = idle;
+            rl.reload = t;
+            const gunmodel::Result r = gunmodel::build(rl);
+            moved = moved || lowest(r) < lowest(base) - 0.03 || r.model.polys.size() != base.model.polys.size();
+        }
+        CHECK_MSG(moved, "weapon %d shows no reload animation", w);
+        gunmodel::Params done = idle;
+        done.reload = 1.0;
+        CHECK(gunmodel::build(done).model.polys.size() == base.model.polys.size());
+    }
+}
+
 TEST(the_game_uses_the_model_for_the_tracer_origin) {
     GameTest t;
     t.setMap({});

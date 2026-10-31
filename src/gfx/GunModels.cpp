@@ -251,6 +251,84 @@ void forearm(B& b, V3 /*unused*/, double wx, double wy, double wz, double ex, do
           wz + (ez - wz) * 0.56, r0 + 0.5, r0 + 0.55, 8, B::tone(sleeve, 0.72), layer);
 }
 
+// ---- reload animation ----
+
+double lerpStep(double t, double a, double b, double v0, double v1) {
+    if (t <= a) return v0;
+    if (t >= b) return v1;
+    const double f = (t - a) / (b - a);
+    return v0 + (v1 - v0) * f * f * (3 - 2 * f);
+}
+
+// Magazine-fed guns: the support hand reaches to the magazine, pulls it out and drops it, brings a fresh one up
+// from the belt and seats it, then returns to the handguard.
+struct MagReload {
+    double drop = 0;      // how far the magazine (and the hand holding it) is below its seat, cm
+    bool magShown = true; // false for the moment between dropping the old one and the new one appearing
+    double hand = 0;      // 0 hand on the handguard .. 1 hand on the magazine
+};
+
+MagReload magReload(double t) {
+    MagReload r;
+    if (t < 0) {
+        return r;
+    }
+    r.hand = lerpStep(t, 0.0, 0.18, 0, 1) * (1.0 - lerpStep(t, 0.84, 1.0, 0, 1));
+    if (t < 0.38) {
+        r.drop = lerpStep(t, 0.18, 0.38, 0, 10);
+    } else if (t < 0.5) {
+        r.drop = lerpStep(t, 0.38, 0.5, 10, 28);
+    } else if (t < 0.58) {
+        r.drop = lerpStep(t, 0.5, 0.58, 28, 24);
+        r.magShown = false;
+    } else if (t < 0.7) {
+        r.drop = lerpStep(t, 0.58, 0.7, 24, 14);
+    } else {
+        r.drop = lerpStep(t, 0.7, 0.84, 14, 0);
+    }
+    return r;
+}
+
+// Shotgun: three shells, one at a time, from the belt up into the loading port.
+struct ShellReload {
+    double hand = 0;      // 0 hand on the forend .. 1 hand working at the port / belt
+    double px = 0, py = 0, pz = 0;   // palm offset from the port, cm (fraction along belt -> port)
+    bool shell = false;
+    double shellPush = 0; // shell pushed up into the port, cm
+};
+
+ShellReload shellReload(double t) {
+    ShellReload r;
+    if (t < 0) {
+        return r;
+    }
+    r.hand = lerpStep(t, 0.0, 0.1, 0, 1) * (1.0 - lerpStep(t, 0.9, 1.0, 0, 1));
+    const double u = std::max(0.0, std::min(0.9999, (t - 0.1) / 0.8)) * 3.0;
+    const double ph = u - std::floor(u);
+    double at;   // 0 at the port, 1 at the belt
+    if (ph < 0.4) {
+        at = lerpStep(ph, 0.0, 0.4, 0, 1);
+    } else if (ph < 0.45) {
+        at = 1;
+        r.shell = true;
+    } else if (ph < 0.8) {
+        at = 1.0 - lerpStep(ph, 0.45, 0.8, 0, 1);
+        r.shell = true;
+    } else {
+        at = 0;
+        r.shell = ph < 0.97;
+        r.shellPush = lerpStep(ph, 0.8, 0.95, 0, 3.2);
+    }
+    if (t < 0.1 || t > 0.9) {
+        at = 0.0;
+    }
+    // From the port (below the receiver) to the belt (low, back and to the left).
+    r.px = -9.0 * at;
+    r.py = -14.0 * at;
+    r.pz = -8.0 * at;
+    return r;
+}
+
 // ---- long gun spec ----
 
 struct Spec {
@@ -350,12 +428,18 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     b.box(2.3, -4.6, -4.2, 3.0, -3.2, -1.4, kBlack);                     // selector lever (right side)
 
     // ---- magazine ----
+    const MagReload mr = s.mag == 5 ? MagReload{} : magReload(p.reload);
+    const double md = mr.drop;   // the magazine rides down with the reloading hand
+    if (mr.magShown) {
     switch (s.mag) {
         case 0: {
             // STANAG: a gentle curve forward; the extended one is the same curve carried on.
             std::vector<std::pair<double, double>> path{{-6.6, 5.4}, {-17.0, 5.8}, {-24.6, 7.6}};
             if (extMag) {
                 path.push_back({-31.0, 10.0});
+            }
+            for (auto& pt : path) {
+                pt.first -= md;
             }
             b.tube(0, path, 1.5, 2.3, extMag ? RGBA(34, 36, 42) : RGBA(46, 48, 56), RGBA(62, 64, 72), 2.4, 2.0);
             b.cap(0, path, 1.7, 2.45, 0.8, RGBA(20, 21, 24));   // floorplate
@@ -368,28 +452,31 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
                 path.push_back({-34.5, 19.0});
                 path.push_back({-38.0, 22.5});
             }
+            for (auto& pt : path) {
+                pt.first -= md;
+            }
             b.tube(0, path, 1.55, 2.4, extMag ? RGBA(54, 41, 32) : RGBA(66, 50, 38), RGBA(96, 76, 58), 3.4, 2.4);
             b.cap(0, path, 1.7, 2.55, 0.8, RGBA(30, 24, 20));   // floorplate
             break;
         }
         case 2: {
             const double bottom = extMag ? -33.0 : -22.5;   // the extended stick is one piece, floorplate at its end
-            b.box(-1.5, bottom, 2.5, 1.5, -6.6, 6.5, extMag ? RGBA(34, 36, 42) : RGBA(26, 27, 31));
+            b.box(-1.5, bottom - md, 2.5, 1.5, -6.6 - md, 6.5, extMag ? RGBA(34, 36, 42) : RGBA(26, 27, 31));
             for (double y = -9.5; y > bottom + 1.0; y -= 2.0) {
-                b.box(-1.56, y - 0.5, 2.4, 1.56, y, 6.6, RGBA(64, 66, 74));
+                b.box(-1.56, y - 0.5 - md, 2.4, 1.56, y - md, 6.6, RGBA(64, 66, 74));
             }
-            b.box(-1.7, bottom - 0.9, 2.2, 1.7, bottom, 6.8, kBlack);
+            b.box(-1.7, bottom - 0.9 - md, 2.2, 1.7, bottom - md, 6.8, kBlack);
             break;
         }
         case 3:
-            b.box(-4.0, -21, -2, 4.0, -6.6, 12, RGBA(42, 48, 40));
-            b.box(-4.1, -21.8, -2.2, 4.1, -20.6, 12.2, RGBA(24, 27, 24));
+            b.box(-4.0, -21 - md, -2, 4.0, -6.6 - md, 12, RGBA(42, 48, 40));
+            b.box(-4.1, -21.8 - md, -2.2, 4.1, -20.6 - md, 12.2, RGBA(24, 27, 24));
             for (int k = 0; k < 4; k++) {
-                b.box(-4.12, -19.5, 0 + k * 3, 4.12, -8, 0.8 + k * 3, RGBA(74, 82, 66));
+                b.box(-4.12, -19.5 - md, 0 + k * 3, 4.12, -8 - md, 0.8 + k * 3, RGBA(74, 82, 66));
             }
             break;
         case 4:
-            b.box(-1.5, -12.2, 2.6, 1.5, -6.6, 7.0, RGBA(24, 26, 29));
+            b.box(-1.5, -12.2 - md, 2.6, 1.5, -6.6 - md, 7.0, RGBA(24, 26, 29));
             break;
         default:
             // Tube magazine under the barrel.
@@ -400,9 +487,10 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     if (extMag) {
         const RGBA ext(34, 36, 42);
         switch (s.mag) {
-            case 4: b.box(-1.55, -21.0, 2.6, 1.55, -12.2, 7.0, ext); break;                    // sniper box
+            case 4: b.box(-1.55, -21.0 - md, 2.6, 1.55, -12.2 - md, 7.0, ext); break;                    // sniper box
             default: break;
         }
+    }
     }
 
     // ---- upper receiver ----
@@ -826,15 +914,38 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         double hz = s.handZ - (st == loadout::GunStyle::Shotgun ? p.pump : 0)
                 + (p.suppressor ? (canCenter - s.handZ) * p.supportBlend : 0.0);
         const int sLayer = p.supportBehind ? -1 : 1;
+        const double hz0 = hz;
+        // Reloading: the hand leaves the handguard for the magazine (or, on the shotgun, goes to the belt for shells).
+        double hdx = 0, hdy = 0, hdz = 0;
+        if (p.reload >= 0 && s.mag == 5) {
+            const ShellReload sr = shellReload(p.reload);
+            const double px = -1.0, py = -13.0, pz = 5.0;   // palm at the loading port
+            hdx = sr.hand * (px + sr.px + 1.2);
+            hdy = sr.hand * (py + sr.py + 4.4);
+            hdz = sr.hand * (pz + sr.pz - hz);
+            if (sr.shell) {
+                const double sx = -1.2 + hdx + 0.5, sy = -4.4 + hdy + 3.4 + sr.shellPush, sz = hz + hdz + 0.5;
+                b.cyl(sx, sy, sz - 3.2, sx, sy, sz + 2.4, 1.05, 1.05, 8, RGBA(168, 44, 38), 1);
+                b.cyl(sx, sy, sz - 3.6, sx, sy, sz - 2.4, 1.1, 1.1, 8, RGBA(196, 160, 70), 1);
+            }
+        } else if (p.reload >= 0) {
+            const MagReload mr2 = magReload(p.reload);
+            const double magZ = s.mag == 3 ? 5.0 : s.mag == 2 ? 4.5 : s.mag == 4 ? 4.8 : s.mag == 1 ? 8.0 : 6.5;
+            hdx = mr2.hand * 2.4;
+            hdy = mr2.hand * (-13.0 - mr2.drop + 4.4);
+            hdz = mr2.hand * (magZ - 1.0 - hz);
+        }
+        const double hx = -1.2 + hdx, hy = -4.4 + hdy;
+        hz += hdz;
         // Support hand: palm under the handguard, fingers curling up the side.
-        b.boxR(-1.2, -4.4, hz, 3.9, 1.5, 4.8, 0, 0, 0, gl, sLayer);
+        b.boxR(hx, hy, hz, 3.9, 1.5, 4.8, 0, 0, 0, gl, sLayer);
         for (int i = 0; i < 4; i++) {
             double fz = hz - 3.0 + i * 2.0;
-            b.boxR(-4.6, -1.4, fz, 0.8, 2.8, 0.82, 0, 0, 12, gl, sLayer);
-            b.boxR(-4.2, 1.5, fz, 0.76, 0.9, 0.78, 0, 0, 60, B::tone(gl, 1.15), sLayer);
+            b.boxR(hx - 3.4, hy + 3.0, fz, 0.8, 2.8, 0.82, 0, 0, 12, gl, sLayer);
+            b.boxR(hx - 3.0, hy + 5.9, fz, 0.76, 0.9, 0.78, 0, 0, 60, B::tone(gl, 1.15), sLayer);
         }
-        b.boxR(2.4, -2.6, hz - 1.0, 0.9, 1.0, 2.8, 0, 14, 0, gl, sLayer);   // thumb on the far side
-        forearm(b, {}, -2.2, -5.6, hz - 5.4, -14.0, -16.0, hz - 38.0, 2.5, 3.5, sl, gl, sLayer);
+        b.boxR(hx + 3.6, hy + 1.8, hz - 1.0, 0.9, 1.0, 2.8, 0, 14, 0, gl, sLayer);   // thumb on the far side
+        forearm(b, {}, hx - 1.0, hy - 1.2, hz - 5.4, -14.0, -16.0, hz0 - 38.0, 2.5, 3.5, sl, gl, sLayer);
     }
 }
 
@@ -869,15 +980,25 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     const double magLen = machine ? 9.5 : (extMag ? 4.8 : 0.0);   // the magazine below the grip: a machine pistol's long stick, or the extended one
     const std::pair<double, double> gBottom = gripAt(gripLen, 0);
     b.tube(0, {gripAt(0, 0), gBottom}, 1.75, 2.7, gripC, gripC, 0);
-    if (!revolver && magLen > 0) {
-        const double extra = machine ? magLen + (extMag ? 6.0 : 0.0) : magLen;
-        b.tube(0, {gBottom, gripAt(gripLen + extra, 0)}, machine ? 1.7 : 1.8, machine ? 2.3 : 2.55, RGBA(28, 29, 33),
-               RGBA(70, 72, 80), machine ? 2.4 : 0);
+    // Reloading: the magazine slides out of the bottom of the grip, is dropped, and a fresh one is pushed home.
+    const MagReload mr = revolver ? MagReload{} : magReload(p.reload);
+    const double pd = mr.drop;
+    const double extra = machine ? magLen + (extMag ? 6.0 : 0.0) : magLen;
+    if (mr.magShown && !revolver) {
+        if (pd > 0.05) {
+            b.tube(0, {gBottom, gripAt(gripLen + pd, 0)}, 1.5, 2.0, RGBA(28, 29, 33), RGBA(70, 72, 80), 0);   // the magazine body clear of the grip
+        }
+        if (magLen > 0) {
+            b.tube(0, {gripAt(gripLen + pd, 0), gripAt(gripLen + pd + extra, 0)}, machine ? 1.7 : 1.8, machine ? 2.3 : 2.55,
+                   RGBA(28, 29, 33), RGBA(70, 72, 80), machine ? 2.4 : 0);
+        }
     }
-    const double baseU = gripLen + (revolver ? 0.0 : machine ? magLen + (extMag ? 6.0 : 0.0) : magLen);
+    const double baseU = gripLen + pd + (revolver ? 0.0 : extra);
     if (!revolver) {
-        const auto m = gripAt(baseU + 0.3, 0);   // the magazine's floorplate, one flat piece square to the grip
-        b.boxR(0, m.first, m.second, 1.95, 0.6, 3.0, -14, 0, 0, RGBA(14, 15, 17));
+        if (mr.magShown) {
+            const auto m = gripAt(baseU + 0.3, 0);   // the magazine's floorplate, one flat piece square to the grip
+            b.boxR(0, m.first, m.second, 1.95, 0.6, 3.0, -14, 0, 0, RGBA(14, 15, 17));
+        }
     } else {
         const auto m = gripAt(gripLen, 0);        // a revolver's butt cap
         b.boxR(0, m.first, m.second, 1.85, 0.5, 2.9, -14, 0, 0, kWoodDark);
@@ -927,11 +1048,23 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
 
     if (revolver) {
         b.box(-1.5, -3.4, -4, 1.5, 1.8, 3, RGBA(62, 64, 72));                        // frame
-        b.cyl(0, 0.6, 3, 0, 0.6, 10.5, 2.9, 2.9, 8, RGBA(80, 82, 92));               // cylinder
+        // Reloading: the cylinder swings out to the left, the spent cases fall, fresh rounds go in, it swings shut.
+        const double rt = p.reload;
+        const double open = rt < 0 ? 0.0 : lerpStep(rt, 0.1, 0.25, 0, 1) * (1.0 - lerpStep(rt, 0.8, 0.92, 0, 1));
+        const double cx0 = -5.5 * open;
+        b.cyl(cx0, 0.6, 3, cx0, 0.6, 10.5, 2.9, 2.9, 8, RGBA(80, 82, 92));           // cylinder
+        const RGBA brass(196, 160, 70);
         for (int k = 0; k < 6; k++) {
             double a = k * 3.14159 / 3;
-            b.box(2.6 * std::cos(a) * 0.9 - 0.4, 0.6 + 2.7 * std::sin(a) - 0.4, 3, 2.6 * std::cos(a) * 0.9 + 0.4,
-                  0.6 + 2.7 * std::sin(a) + 0.4, 10.4, RGBA(36, 38, 44));            // flutes
+            const double fx = cx0 + 2.6 * std::cos(a) * 0.9, fy = 0.6 + 2.7 * std::sin(a);
+            b.box(fx - 0.4, fy - 0.4, 3, fx + 0.4, fy + 0.4, 10.4, RGBA(36, 38, 44));   // flutes
+            if (rt >= 0.3 && rt < 0.5) {
+                const double fall = (rt - 0.3) / 0.2 * 26.0;   // the spent cases drop out
+                b.box(fx - 0.4, fy - 0.4 - fall, 4.5, fx + 0.4, fy + 0.4 - fall, 8.5, brass, 1);
+            } else if (rt >= 0.5 && rt < 0.8) {
+                const double rise = 9.0 * (1.0 - lerpStep(rt, 0.5, 0.72, 0, 1));   // fresh rounds come up out of the hand
+                b.box(fx - 0.4, fy - 0.4 - rise, 4.5, fx + 0.4, fy + 0.4 - rise, 8.5, brass, 1);
+            }
         }
         b.cyl(0, 0.9, 10.5, 0, 0.9, 25.5, 0.95, 0.95, 8, RGBA(76, 78, 88));          // barrel
         b.cyl(0, -0.6, 10.5, 0, -0.6, 22, 0.8, 0.8, 8, RGBA(56, 58, 66));            // ejector rod
@@ -1068,6 +1201,20 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         hdx = 1.1 * p.supportBlend;
         hdy = 8.7 * p.supportBlend;
         hdz = (canMid + 0.4) * p.supportBlend;
+    }
+    if (p.reload >= 0) {
+        // The hand goes to the magazine well (cupping the grip bottom, then following the magazine out and in).
+        const double h = revolver ? lerpStep(p.reload, 0.0, 0.18, 0, 1) * (1.0 - lerpStep(p.reload, 0.84, 1.0, 0, 1)) : mr.hand;
+        if (revolver) {
+            hdx = h * -2.9;
+            hdy = h * 7.9;
+            hdz = h * 7.4;
+        } else {
+            const auto tgt = gripAt(gripLen + 1.5 + pd, 0);
+            hdx = h * 1.6;
+            hdy = h * (tgt.first + 11.4 - 1.0);
+            hdz = h * (tgt.second + 0.4);
+        }
     }
     b.boxR(-1.6 + hdx, -11.4 + hdy, -0.4 + hdz, 3.0, 1.4, 2.8, -14 * (1.0 - p.supportBlend), 0, 0, gl, sLayer);   // support hand underneath
     for (int i = 0; i < 3; i++) {

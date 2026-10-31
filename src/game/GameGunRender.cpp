@@ -395,7 +395,8 @@ gunmodel::Params Game::viewmodelParams() const {
         double phase = 1.0 - pumpT / std::max(0.01, wd.fireDelay * 0.9);
         p.pump = (phase > 0.2 && phase < 0.85) ? std::sin((phase - 0.2) / 0.65 * kPi) * 11.0 : 0.0;
     }
-    p.supportBehind = ads01 > 0.5;
+    p.supportBehind = ads01 > 0.5 && !player.reloading;
+    p.reload = player.reloading ? std::min(1.0, player.reloadT / std::max(0.01, wd.reloadTime)) : -1.0;
     p.firingHand = throwT <= 0;
     const cosmetics::UniformDef& u = cosmetics::uniform(profile_.uniform);
     p.sleeve = RGBA(std::min(255, u.uniformDark.r + 18), std::min(255, u.uniformDark.g + 18), std::min(255, u.uniformDark.b + 18));
@@ -463,7 +464,7 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     const double dip = reloadDip() + throwDip();
     pos.y -= 0.20 * dip;
     pitch += 0.55 * dip;
-    roll += std::sin(player.reloadT * 10) * 0.07 * reloadDip();
+    roll += 0.14 * reloadDip();   // canted a little so the magazine well shows
     // The gun sits lower in a crouch, but down the sights it must stay lined up with the crosshair, so the
     // drop fades out as the sights come up (the lowered eye already comes from the camera).
     pos.y -= player.crouchAmount * 0.05 * (1.0 - ads01) + player.jumpH * 0.12;

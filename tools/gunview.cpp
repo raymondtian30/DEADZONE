@@ -85,10 +85,15 @@ int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : ".";
     std::vector<int> ids;
     attach::Fit fit;
+    double reloadT = -1;
     bool bare = false;   // leave the hands and arms out so the gun itself can be checked
     for (int i = 2; i < argc; i++) {
         if (std::string(argv[i]) == "--bare") {
             bare = true;
+            continue;
+        }
+        if (std::string(argv[i]) == "--reload" && i + 1 < argc) {
+            reloadT = std::atof(argv[++i]);   // reload progress 0..1: shows the hand and magazine mid-reload
             continue;
         }
         if (std::string(argv[i]) == "--fit" && i + 1 < argc) {
@@ -118,6 +123,7 @@ int main(int argc, char** argv) {
             gunmodel::Params p;
             p.weapon = id;
             p.fit = fit;
+            p.reload = reloadT;
             p.suppressor = view == 1 && id == loadout::M4;
             gunmodel::Result gun = gunmodel::build(p);
             if (bare) {
@@ -178,7 +184,7 @@ int main(int argc, char** argv) {
                 img.set(static_cast<int>(mp.x), static_cast<int>(mp.y) + d, RGBA(255, 60, 60));
             }
             char name[256];
-            std::snprintf(name, sizeof name, "%s/gun_%d_%s.png", dir.c_str(), id, view == 0 ? "hip" : view == 1 ? "ads" : view == 2 ? "side" : view == 3 ? "top" : "back");
+            std::snprintf(name, sizeof name, "%s/gun_%d_%s%s.png", dir.c_str(), id, view == 0 ? "hip" : view == 1 ? "ads" : view == 2 ? "side" : view == 3 ? "top" : "back", reloadT >= 0 ? ("_rl" + std::to_string(static_cast<int>(reloadT * 100))).c_str() : "");
             save(img, name);
             std::printf("%s  polys %zu  muzzle screen %.0f,%.0f\n", name, polys.size(), mp.x, mp.y);
         }
