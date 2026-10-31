@@ -87,6 +87,7 @@ struct Enemy {
     bool surrendered = false;  // hands up, weapon dropped; removed when surrenderT runs out
     double surrenderT = 0;
     double panicT = 0;         // seconds left running from danger
+    double fleeT = 0;          // seconds a bystander has been running: past a point they turn hostile
     double revealT = 0;        // time a concealed one has spent watching you
 
     // ---- body ----

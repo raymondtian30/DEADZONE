@@ -177,6 +177,12 @@ void Game::updateCivilian(Enemy& e, double dt) {
         e.panicT = 7.0;
     }
     if (!e.concealed && e.panicT > 0) {
+        // Running scared is no longer harmless: a bystander who bolts comes back armed and hostile.
+        e.fleeT += dt;
+        if (e.fleeT > bal::CIVILIAN_FLEE_HOSTILE) {
+            revealHostile(e, "A SCARED BYSTANDER TURNED HOSTILE");
+            return;
+        }
         if (!e.hasGoal || e.waitT <= 0) {
             const double ax = (e.x - p.x) / std::max(1.0, d), ay = (e.y - p.y) / std::max(1.0, d);
             Vec2 away;
@@ -186,6 +192,7 @@ void Game::updateCivilian(Enemy& e, double dt) {
             e.waitT = 1.2;
         }
     } else if (!e.concealed && !e.hasGoal && e.waitT <= 0) {
+        e.fleeT = 0;
         Vec2 w;
         if (randomReachableNear(e.post, 80, 650, w)) {
             setGoal(e, w, 2);
@@ -288,7 +295,7 @@ void Game::intimidate() {
 }
 
 // The bystander was a gunman all along: a pistol comes out and they open fire.
-void Game::revealHostile(Enemy& e) {
+void Game::revealHostile(Enemy& e, const char* message) {
     e.civilian = false;
     e.concealed = false;
     e.personality = bal::Personality::Aggressive;
@@ -305,7 +312,7 @@ void Game::revealHostile(Enemy& e) {
     e.aw.alarm();
     e.aw.alarm();
     setTactic(e, Tactic::Assault);
-    shootMsg("HOSTILE!  THEY HAD A GUN");
+    shootMsg(message);
     audio.playTone(260, 120, 0.2);
     if (e.aw.state > before) {
         onEnemyStateRaised(e, before);

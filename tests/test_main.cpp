@@ -3096,6 +3096,27 @@ TEST(a_bystander_who_is_shot_scares_the_others_and_makes_soldiers_suspicious) {
     CHECK(t.enemy(far).aw.state == AwareState::Unaware);            // one 1800 units away heard nothing
 }
 
+TEST(a_bystander_who_runs_scared_turns_hostile_after_the_run) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const size_t witness = t.addCivilian(1600, 1850);
+    t.enemy(witness).panicT = 6.0;                                   // something scared them
+    t.run(0.6);
+    CHECK(t.enemy(witness).civilian);                                // still running, still a bystander
+    t.run(bal::CIVILIAN_FLEE_HOSTILE + 0.5);
+    CHECK(!t.enemy(witness).civilian);                               // the run is over: they are hostile
+    CHECK(t.enemy(witness).aw.atLeast(AwareState::Alert));
+    // One who calms down before the run is over stays a bystander.
+    GameTest c;
+    c.setMap({});
+    c.placePlayer(1000, 1800, 0);
+    const size_t calm = c.addCivilian(1600, 1850);
+    c.enemy(calm).panicT = 0.5;
+    c.run(3.0);
+    CHECK(c.enemy(calm).civilian);
+}
+
 TEST(a_hidden_gunman_is_not_punished_as_a_civilian_and_fights_when_hit) {
     GameTest t;
     t.setMap({});

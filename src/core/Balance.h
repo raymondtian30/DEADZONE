@@ -169,6 +169,7 @@ inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 // ---- intimidate ----
 // The intimidate key shouts at whoever you are looking at: anyone unaware (or a bystander) surrenders and is
 // gone a moment later for a few points; a soldier who is already alert shoots instead.
+inline constexpr double CIVILIAN_FLEE_HOSTILE = 1.6;   // seconds a scared bystander runs before turning hostile
 inline constexpr double INTIMIDATE_RANGE = 650;
 inline constexpr double INTIMIDATE_COOLDOWN = 1.2;
 inline constexpr double INTIMIDATE_NOISE = 72;     // dB of the shout: anyone close by hears it
