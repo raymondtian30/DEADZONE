@@ -161,6 +161,13 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         pose.shadowA = static_cast<int>(95 * envLook.sunStrength * std::min(1.0, shadeAt(enemy.x, enemy.y) / 0.8));
     }
 
+    if (enemy.dead) {
+        // The shadow stays flat on the ground: drawn here, before the body topples, not inside the rotated figure.
+        g.setColor(RGBA(0, 0, 0, 70));
+        g.fillOval(pose.x - pose.height * 0.4, pose.feetY - pose.height * 0.03, pose.height * 0.8, pose.height * 0.08);
+        pose.shadowA = -1;
+    }
+
     SoldierLook look = kLooks[enemy.variant % 3];
     look.hostile = true;
     if (enemy.civvies) {
@@ -268,7 +275,7 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         const double ys[4] = {F, F, F + p.shadowDy * 0.9 + H * 0.01, F + p.shadowDy};
         g.fillPolygon(xs, ys, 4);
         g.fillOval(X - H * 0.17, F - H * 0.022, H * 0.34, H * 0.045);
-    } else {
+    } else if (p.shadowA == 0) {
         g.setColor(RGBA(0, 0, 0, 70));
         g.fillOval(X - H * 0.17, F - H * 0.022, H * 0.34, H * 0.045);
     }
