@@ -308,7 +308,9 @@ void Game::revealHostile(Enemy& e, const char* message) {
     e.aw.alarm();
     e.aw.alarm();
     setTactic(e, Tactic::Assault);
-    shootMsg(message);
+    if (message != nullptr) {
+        shootMsg(message);
+    }
     audio.playTone(260, 120, 0.2);
     if (e.aw.state > before) {
         onEnemyStateRaised(e, before);
