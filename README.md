@@ -101,7 +101,7 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Optic | Red dot | $150 | Quicker to the shoulder, a touch steadier |
 | Optic | Holographic | $260 | Wide window, slight magnification, quick |
 | Optic | ACOG 2.5x | $420 | Real zoom through a combat scope, slower to raise |
-| Optic | 6x scope | $750 | Heavy zoom for rifles; drifts like a sniper scope (hold Shift to steady) |
+| Optic | 6x scope | $750 | Heavy zoom for rifles (about 2.7x the normal view); drifts like a sniper scope (hold Shift to steady) |
 | Optic | 4x scope | $580 | Marksman scope: good reach, light on your feet |
 | Optic | 8x scope | $520 | Sniper rifle only: even more zoom |
 | Muzzle | Compensator | $200 | Much less muzzle climb, slightly louder |
@@ -376,4 +376,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.11.1
+version 10.11.2

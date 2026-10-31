@@ -2245,6 +2245,13 @@ TEST(attachments_change_how_the_gun_handles) {
     scope[attach::OPTIC] = attach::SCOPE8;
     const WeaponDef sn = attach::effective(SNIPER, scope);
     CHECK(sn.scoped && sn.adsFov < def(SNIPER).adsFov);        // stronger glass: a narrower field of view
+    // 4x, 6x and 8x scopes stay in order (higher = narrower) but are not extreme: the world still shows around the target.
+    attach::Fit f4, f6;
+    f4[attach::OPTIC] = attach::SCOPE4;
+    f6[attach::OPTIC] = attach::SCOPE6;
+    const double fov4 = attach::effective(M4, f4).adsFov, fov6 = attach::effective(M4, f6).adsFov;
+    CHECK(fov4 > fov6 && fov6 > sn.adsFov);
+    CHECK(cfg::FOV / fov6 < 3.0 && cfg::FOV / sn.adsFov < 6.0);
     // Things that do not fit, or sit in the wrong slot, are ignored.
     attach::Fit bad;
     bad[attach::OPTIC] = attach::EXTENDED_MAG;
