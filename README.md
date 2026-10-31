@@ -311,6 +311,8 @@ The raycaster supports **variable-height obstacles**, and you can see their top 
 
 Low cover blocks bullets and sight only below its height. Crouching behind waist-high cover hides and protects you; standing does not. **Blade sneak:** crouch with the gun away (0, melee ready) and your footsteps make no noise at all and you are far harder to pick out (sight cut to a quarter): only a soldier who actually sees you can find you.
 
+**Moving background noise.** The noise floor is never still: a slow wander plus passing gusts of wind, aircraft, far traffic and (in rain) downpour surges, shown on the weather chip as its name and a live HEARING percentage. A roar covers small sounds and a lull lets soldiers hear more; indoors it counts for a third. Thunder still masks nearly everything for a few seconds after a bolt.
+
 **Compound bar.** Under the time-of-day panel, a bar shows how the compound stands toward you: **STEALTH** with a suspicion bar (the most uneasy soldier's suspicion, green to red) while nobody is alert, and a pulsing red **YOU ARE RAIDING THE COMPOUND** once any soldier is alert or has seen you. Bystanders and hidden gunmen do not count.
 
 Surfaces have their own materials: brick with windows, painted plaster with whiteboards, corrugated containers, cars, sandbags and planters. Floors carry markings (road lines, parking bays, hazard stripes, carpets, stains), and outdoor zones have open sky.
@@ -370,4 +372,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.5.2
+version 10.6.0

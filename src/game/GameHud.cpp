@@ -112,9 +112,12 @@ void Game::drawHUD(Canvas& g) {
 
     // Time of day and weather, with what they do to the enemy.
     {
-        const std::string label = std::string(env::timeName(envResolved.time)) + "  /  " + env::weatherName(envResolved.weather);
+        std::string label = std::string(env::timeName(envResolved.time)) + "  /  " + env::weatherName(envResolved.weather);
+        if (*ambientEventName() != '\0') {
+            label += std::string("  -  ") + ambientEventName();   // what is covering the sound right now
+        }
         const int sight = static_cast<int>(std::round(envLook.sight * 100));
-        const int hear = static_cast<int>(std::round(env::hearingRadiusFactor(envLook.hearingDb) * 100));
+        const int hear = static_cast<int>(std::round(env::hearingRadiusFactor(noiseFloorRise()) * 100));
         const std::string effect = "ENEMY SIGHT " + std::to_string(sight) + "%   HEARING " + std::to_string(hear) + "%";
         g.setFont(12, true);
         const int w = std::max(g.stringWidth(label), g.stringWidth(effect)) + 28;

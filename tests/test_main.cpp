@@ -307,6 +307,9 @@ struct GameTest {
     bool laserOn() { return game.player.laserOn; }
     static bool paneHasPiece(int pane, double u, double v, double age) { return Game::paneHasPiece(pane, u, v, age); }
     void holster() { game.toggleHolster(); }
+    double ambient() { return game.ambientDb; }
+    void setAmbient(double d) { game.ambientDb = d; }
+    double threshold(size_t i) { return game.hearingThreshold(game.enemies[i]); }
     void setLean(double l) { game.player.lean = l; }
     Vec2 eyePos() { return game.eye(); }
     double leanReach() { return game.leanReach(); }
@@ -645,12 +648,12 @@ TEST(crouching_with_the_gun_away_makes_no_footstep_noise_at_all) {
     CHECK(quiet.heardT() == 0);
     CHECK(quiet.enemy(0).aw.state == AwareState::Unaware);
     CHECK(!quiet.enemy(0).hasHeard);
-    GameTest loud;                          // the same walk standing up (gun away too) is heard this close
+    GameTest loud;                          // the same walk as a sprint (gun away too) is heard this close, whatever the wind does
     loud.setMap({});
     loud.addEnemy(2400, 1800, -cfg::kPi / 2, bal::Personality::Cautious);
     loud.placePlayer(2300, 1950, 0);
     loud.holster();
-    loud.run(2.0, held(true));
+    loud.run(2.0, held(true, false, true));
     CHECK(loud.enemy(0).hasHeard || loud.heardT() > 0);
 }
 
@@ -695,6 +698,25 @@ TEST(leaning_into_a_wall_stops_at_the_wall_instead_of_snapping_back) {
     tight.placePlayer(1000, 1800, 0);
     tight.setLean(1.0);
     CHECK(tight.leanReach() < 0.15);
+}
+
+TEST(the_background_noise_floor_keeps_changing_and_covers_sound_in_a_gust) {
+    GameTest t;
+    t.setMap({});
+    t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);
+    double lo = 1e9, hi = -1e9;
+    for (int i = 0; i < 400; i++) {                                  // 80 seconds of weather
+        t.run(0.2);
+        lo = std::min(lo, t.ambient());
+        hi = std::max(hi, t.ambient());
+    }
+    CHECK(hi - lo > 8.0);                                            // never the same for long: lulls and gusts
+    CHECK(lo > -12.0 && hi < 24.0);                                  // but bounded
+    // A louder floor makes the same man harder of hearing: threshold rises with it (indoors by a third).
+    t.setAmbient(0.0);
+    const double calm = t.threshold(0);
+    t.setAmbient(10.0);
+    CHECK(t.threshold(0) > calm + 3.0);
 }
 
 TEST(sprinting_close_is_heard_and_investigated_without_exact_position) {

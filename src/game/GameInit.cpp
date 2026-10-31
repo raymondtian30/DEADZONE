@@ -566,6 +566,47 @@ void Game::applyEnvironment() {
     audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume));
 }
 
+// The moving background noise floor (see ambientDb).
+void Game::updateAmbient(double dt) {
+    ambientClock += dt;
+    const double agitation = envLook.lightning ? 1.5 : envLook.rain ? 1.25 : envResolved.weather == env::FOG ? 0.6 : 1.0;
+    const double c = ambientClock;
+    const double wander = 2.4 * std::sin(c * 0.31 + 0.7) + 1.6 * std::sin(c * 0.83 + 2.1) + 0.9 * std::sin(c * 2.1 + 4.0);
+    nextAmbientEvent -= dt;
+    if (ambientEventKind >= 0) {
+        ambientEventT += dt;
+        if (ambientEventT >= ambientEventLen) {
+            ambientEventKind = -1;
+        }
+    } else if (nextAmbientEvent <= 0) {
+        // Something passes: a gust of wind, an aircraft, traffic on a far road, or (in rain) a downpour surge.
+        static const double kLen[4] = {3.5, 11.0, 8.0, 7.0};
+        static const double kDb[4] = {9.0, 12.0, 8.0, 11.0};
+        const int kinds = envLook.rain ? 4 : 3;
+        ambientEventKind = static_cast<int>(ambientRand() * kinds) % kinds;
+        ambientEventLen = kLen[ambientEventKind] * (0.7 + 0.6 * ambientRand());
+        ambientEventDb = kDb[ambientEventKind] * (0.7 + 0.5 * ambientRand()) * agitation;
+        ambientEventT = 0;
+        nextAmbientEvent = 5.0 + 14.0 * ambientRand();
+    }
+    double event = 0;
+    if (ambientEventKind >= 0) {
+        const double u = ambientEventT / ambientEventLen;
+        event = ambientEventDb * std::sin(3.14159265 * u);   // swells, peaks, fades
+    }
+    ambientDb = wander * agitation + event;
+    if (envLook.rain) {
+        // The rain on the roof swells and eases with the same moving noise floor.
+        audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume
+                                                         * std::max(0.6, std::min(1.5, 1.0 + ambientDb / 24.0))));
+    }
+}
+
+const char* Game::ambientEventName() const {
+    static const char* const kNames[4] = {"GUSTS", "AIRCRAFT", "TRAFFIC", "DOWNPOUR"};
+    return ambientEventKind >= 0 && ambientDb > 4.0 ? kNames[ambientEventKind] : "";
+}
+
 // Lightning, the thunder that follows it, and its masking of noise.
 void Game::updateEnvironment(double dt) {
     flashLevel = std::max(0.0, flashLevel - dt * 3.0);
@@ -576,6 +617,7 @@ void Game::updateEnvironment(double dt) {
         }
     }
     thunderMaskT = std::max(0.0, thunderMaskT - dt);
+    updateAmbient(dt);
     if (envLook.lightning) {
         nextBolt -= dt;
         if (nextBolt <= 0) {

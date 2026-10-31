@@ -750,6 +750,22 @@ private:
         bool close;
     };
     std::vector<Thunder> thunders;
+    // The background noise floor never sits still: a slow wander plus passing events (gusts, aircraft, traffic,
+    // downpour surges). It is added to every soldier's hearing threshold (a lull lets them hear more, a roar
+    // covers a shot), a third as much indoors. Own tiny generator so the game's random stream is untouched.
+    double ambientDb = 0;
+    double ambientClock = 0;
+    double ambientEventT = 0, ambientEventLen = 1, ambientEventDb = 0, nextAmbientEvent = 6;
+    int ambientEventKind = -1;   // 0 gust, 1 aircraft, 2 traffic, 3 downpour surge
+    uint32_t ambientSeed = 12345;
+    double ambientRand() {
+        ambientSeed = ambientSeed * 1664525u + 1013904223u;
+        return (ambientSeed >> 8) / 16777216.0;
+    }
+    void updateAmbient(double dt);
+    const char* ambientEventName() const;
+    // Total rise of the noise floor outdoors right now, dB: weather, ambient events and rolling thunder.
+    double noiseFloorRise() const { return envLook.hearingDb + ambientDb + (thunderMaskT > 0 ? bal::THUNDER_MASK_DB : 0.0); }
     Profile profile_;
     attach::Fit slotFit[2];   // what each slot wears this mission (taken from the profile at deployment)
     loadout::WeaponDef slotDef[2] = {loadout::def(loadout::M4), loadout::def(loadout::M9)};   // with attachments
