@@ -1627,6 +1627,18 @@ TEST(a_bullet_breaks_a_window_pane_and_keeps_going) {
     CHECK(1000 - t.enemy(0).health > firstHit - 0.01);
 }
 
+TEST(a_melee_swing_breaks_a_window_in_reach) {
+    GameTest t;
+    t.setMap({{1700, 800, 30, 800}});
+    t.makeWindowWall();
+    t.placePlayer(1660, 1010, 0);
+    const int key = t.paneKey(4, 1700, 1010);
+    CHECK(key >= 0);
+    t.melee();
+    t.run(1.0);
+    CHECK(t.paneBroken(key));
+}
+
 TEST(you_can_kill_someone_through_a_window_you_are_standing_right_at) {
     // Close to the glass the crosshair is on the wall (125 units away); rounds must not converge on that
     // point and fly off at an angle - they have to go through the window and hit what is behind it.

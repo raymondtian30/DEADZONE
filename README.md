@@ -184,7 +184,7 @@ How the floors are generated is in `addFloors()` and `makeFloor()` in [src/world
 
 ## Destructible world
 
-- **Windows.** Every window on an exterior wall has two panes, and each pane can be shot out on its own (yours or the enemies' bullets). A hit breaks the glass in stages: pieces drop out one after another over about half a second (with shards and tinkles) until the pane is empty. The round carries on, losing only a little damage. A broken pane is a real opening: you can see (and be seen) through it, and the scene behind it is drawn in the gap. Breaking glass is a loud noise that enemies investigate. The window layout lives in [src/world/Windows.h](src/world/Windows.h).
+- **Windows.** Every window on an exterior wall has two panes, and each pane can be shot out on its own (yours or the enemies' bullets). A hit breaks the glass in stages: pieces drop out one after another over about half a second (with shards and tinkles) until the pane is empty. The round carries on, losing only a little damage. A broken pane is a real opening: you can see (and be seen) through it, and the scene behind it is drawn in the gap. A melee swing breaks any pane within reach. Breaking glass is a loud noise that enemies investigate. The window layout lives in [src/world/Windows.h](src/world/Windows.h).
 - **Props.** Wooden crates, desks, cardboard stacks, water coolers and oil drums have hit points (see `hitPoints` in [src/world/Materials.h](src/world/Materials.h)). Shots, grenades and bursting neighbours wear them down; when one is gone it stops blocking movement, sight and bullets, and the enemies' navigation updates to match. Stone planters, containers, cars, sandbags and barriers are indestructible.
 - **Red drums explode** (yellow band across the middle): a blast that hurts whoever is near, and sets off the next drum. Other colours are just drums.
 - **Lights.** Every room has ceiling lights and every street lamp is a light (lamps only matter after dark). Aim up and shoot a fixture, or catch it in a grenade or drum blast, and it goes out: the spot it lit gets darker, with the scene dimmed there, and standing in it makes you a little harder to spot (enemy sight range 8% shorter and detection 15% slower at the darkest). Light is blocked by walls, and a map with every light working looks exactly as it always did. Tuning: `SHADOW_RANGE` and `SHADOW_DETECT` in [src/core/Balance.h](src/core/Balance.h).
@@ -376,4 +376,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.16.0
+version 10.17.0

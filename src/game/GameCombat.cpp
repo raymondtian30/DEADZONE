@@ -423,6 +423,17 @@ void Game::strikeMelee() {
         damageWall(static_cast<int>(i), md.damage * (player.melee == loadout::TOMAHAWK ? 2.0 : 1.2), nx, ny);
         hit = true;
     }
+    // Windows in reach shatter (three rays across the swing).
+    for (const double off : {-0.25, 0.0, 0.25}) {
+        const RayHit wh = raycast(player.x, player.y, player.angle + off, md.reach, 0.5);
+        if (wh.idx >= 0) {
+            const int key = paneKey(wh.idx, wh.hx, wh.hy);
+            if (key >= 0 && !paneBroken(key)) {
+                breakPane(key, wh.hx, wh.hy);
+                hit = true;
+            }
+        }
+    }
     playerNoise(md.noiseDb + (hit ? 8 : 0), sound::Category::Impact, "MELEE");
 }
 
