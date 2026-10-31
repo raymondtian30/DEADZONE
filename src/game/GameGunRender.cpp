@@ -319,7 +319,7 @@ void Game::drawThrowHand(Canvas& g) const {
     finger(g, {x + r * 0.9, y + r * 0.6}, {x + r * 0.75, y - r * 0.35}, r * 0.3, glove);
 }
 
-// Dotted arc and a landing ring while G is held with a utility in hand.
+// The throw path (a line, no markers) while G is held with a utility in hand.
 void Game::drawTrajectory(Canvas& g) const {
     if (traj.size() < 2) {
         return;
@@ -339,32 +339,14 @@ void Game::drawTrajectory(Canvas& g) const {
         double sy = projectHeight(std::max(1.0, depth), traj[i].h).y;
         double fadeIn = 1.0 - static_cast<double>(i) / traj.size() * 0.45;
         if (havePrev) {
-            g.setColor(col.withAlpha(static_cast<int>(110 * fadeIn)));
-            g.setStroke(2);
+            g.setColor(col.withAlpha(static_cast<int>(200 * fadeIn)));
+            g.setStroke(2.5);
             g.drawLine(px, py, sx, sy);
             g.setStroke(1);
         }
-        double r = std::max(2.0, std::min(7.0, 700.0 * zoomK() / depth));
-        g.setColor(col.withAlpha(static_cast<int>(230 * fadeIn)));
-        g.fillOval(sx - r, sy - r, r * 2, r * 2);
         px = sx;
         py = sy;
         havePrev = true;
-    }
-    // Landing ring on the floor, sized like the effect radius.
-    int lx;
-    double ld;
-    if (worldToScreen(trajLanding.x, trajLanding.y, lx, ld) && ld > 30) {
-        double radius = kind == loadout::UTIL_FRAG ? bal::GRENADE_RADIUS : kind == loadout::UTIL_FLASH ? 520.0 : 90.0;
-        double rx = radius / std::max(40.0, ld) * (WIDTH / viewFov());
-        double fy = projectHeight(std::max(1.0, ld), 0).y;
-        double ry = std::max(3.0, rx * 0.22);
-        g.setColor(col.withAlpha(60));
-        g.fillOval(lx - rx, fy - ry, rx * 2, ry * 2);
-        g.setColor(col.withAlpha(220));
-        g.setStroke(2);
-        g.drawOval(lx - rx, fy - ry, rx * 2, ry * 2);
-        g.setStroke(1);
     }
 }
 
