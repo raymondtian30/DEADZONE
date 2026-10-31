@@ -50,8 +50,14 @@ void Game::loadSounds() {
     sfx.shotgun = audio.loadSample("sounds/shotgun_shot", 3);
     sfx.sniper = audio.loadSample("sounds/sniper_shot", 3);
     sfx.revolver = audio.loadSample("sounds/revolver_shot", 3);
-    sfx.shotgunPump = audio.loadSample("sounds/shotgun_pump", 2);
-    sfx.shotgunReload = audio.loadSample("sounds/shotgun_reload", 2);
+    // Recorded handling clips (assets/sounds/real, see CREDITS.md) win; the older samples are the fallback.
+    auto realOr = [&](const char* real, const char* fallback, int voices) {
+        const SampleId id = audio.hasFile(std::string("sounds/real/") + real) ? audio.loadSample(std::string("sounds/real/") + real, voices) : -1;
+        return audio.valid(id) ? id : audio.loadSample(std::string("sounds/") + fallback, voices);
+    };
+    sfx.shotgunPump = realOr("shotgun_pump", "shotgun_pump", 2);
+    sfx.shotgunReload = realOr("shotgun_reload", "shotgun_reload", 2);
+    sfx.reloadPistol = audio.hasFile("sounds/real/reload_pistol") ? audio.loadSample("sounds/real/reload_pistol", 2) : -1;
     sfx.flashbang = audio.loadSample("sounds/flashbang", 3);
     sfx.thunderFar = audio.loadSample("sounds/thunder_far", 2);
     sfx.thunderClose = audio.loadSample("sounds/thunder_close", 2);
@@ -266,6 +272,12 @@ void Game::kickSound(double x, double y) {
 void Game::reloadSound() {
     if (wdef().style == loadout::GunStyle::Shotgun && audio.valid(sfx.shotgunReload)) {
         playLocal(sfx.shotgunReload, 0.8);
+        return;
+    }
+    const loadout::GunStyle st = wdef().style;
+    if ((st == loadout::GunStyle::Pistol || st == loadout::GunStyle::MachinePistol || st == loadout::GunStyle::Smg) &&
+        audio.valid(sfx.reloadPistol)) {
+        playLocal(sfx.reloadPistol, 0.8, 0.97 + rand.nextDouble() * 0.06);
         return;
     }
     if (audio.hasReload()) {

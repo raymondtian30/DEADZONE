@@ -904,6 +904,7 @@ private:
         SampleId smg = -1, shotgun = -1, sniper = -1, revolver = -1, shotgunPump = -1, shotgunReload = -1;
         SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1;
+        SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload
         std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
         // Synthesised sets (tools/make_gun_sounds.py, tools/make_step_sounds.py). Empty = fall back to the old samples.
         struct GunSet {

@@ -4396,6 +4396,7 @@ TEST(all_sound_assets_exist_and_decode) {
         "sounds/door_open.wav", "sounds/door_kick.wav", "sounds/door_slam.wav", "sounds/pain_1.wav",
         "sounds/pain_2.wav", "sounds/pain_3.wav", "sounds/pain_4.wav", "sounds/death_1.wav", "sounds/death_2.wav",
         "sounds/radio_static_1.wav", "sounds/radio_static_2.wav", "sounds/radio_static_3.wav",
+        "sounds/real/reload_pistol.wav", "sounds/real/shotgun_pump.wav", "sounds/real/shotgun_reload.wav",
     };
     const char* voices[] = {"target_engaged", "call_for_backup", "cover_me", "go_go_go", "hold", "look_out",
                             "reloading", "suppressing_fire", "watch_my_back", "get_down", "medic", "target_destroyed"};
