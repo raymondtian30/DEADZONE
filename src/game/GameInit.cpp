@@ -72,6 +72,17 @@ void Game::resetRound() {
     soundEvents.clear();
     radioQueue.clear();
     grenades.clear();
+    fireballs.clear();
+    shake = 0;
+    civilianNoticeT = 0;
+    civiliansKilled = 0;
+    scopeStep = 0;
+    stairRise = 0;
+    for (uint8_t& cell : paint) {
+        if (cell == kPaintBlood) {
+            cell = kPaintNone;   // a fresh round starts on a clean floor
+        }
+    }
     velX = velY = 0;
     player.health = 100;
     player.jumpH = player.jumpV = 0;
