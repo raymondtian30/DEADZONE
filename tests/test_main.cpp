@@ -2995,6 +2995,27 @@ TEST(a_sealed_gate_cannot_be_opened_picked_or_kicked) {
     CHECK(!t.gateLocked(0));
 }
 
+TEST(a_cleared_stage_gate_stays_shut_until_the_player_opens_it) {
+    GameTest t(5, 1, true);
+    const IRect r = t.gateRect(0);
+    const bool horizontal = r.width > r.height;
+    const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
+    t.killStage(0);
+    t.run(0.2);
+    CHECK(t.stageDone(0) && !t.gateSealed(0) && !t.gateLocked(0));
+    t.run(5.0);
+    CHECK(t.gateClosed(0));                               // no auto-open, and soldiers do not open it either
+    if (horizontal) {
+        t.placePlayer(cx, cy + 90, -cfg::kPi / 2);
+    } else {
+        t.placePlayer(cx + 90, cy, cfg::kPi);
+    }
+    InputState use;
+    use.interact = true;
+    t.run(1.5, use);
+    CHECK(!t.gateClosed(0));                              // the interact key opens it
+}
+
 TEST(glass_breaks_in_stages_a_piece_at_a_time) {
     // Whole when it breaks, empty by half a second, and the pieces go at different moments.
     int dropMoments[9];

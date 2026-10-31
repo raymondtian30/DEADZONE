@@ -11,6 +11,7 @@ struct Door {
     bool opening = false;
     bool locked = false;
     bool sealed = false;   // a stage gate: shut until its section is cleared; cannot be picked or kicked
+    bool manual = false;   // a stage gate once cleared: unlocked, but only the player opens it (soldiers will not)
     bool kicked = false;  // bangs against its stop when fully open  // needs a lockpick (quiet, slow) or a kick (loud, fast)
 
     Door(double x_, double y_, double w_, double h_, double slideX_, double slideY_)

@@ -64,6 +64,7 @@ void Game::setupStages(const MapLayout& layout) {
         if (s.gate >= 0 && s.gate < static_cast<int>(doors.size())) {
             doors[static_cast<size_t>(s.gate)].locked = true;
             doors[static_cast<size_t>(s.gate)].sealed = true;
+            doors[static_cast<size_t>(s.gate)].manual = true;
         }
     }
     extraction = layout.extraction;
@@ -94,13 +95,12 @@ void Game::completeStage(int stage) {
     if (s.gate >= 0) {
         // The gate may be on the ground floor while we are upstairs somewhere.
         Door& d = curLevel == 0 ? doors[static_cast<size_t>(s.gate)] : levels[0].doors[static_cast<size_t>(s.gate)];
-        d.sealed = false;
+        d.sealed = false;   // unsealed and unlocked, but it stays shut until the player opens it
         d.locked = false;
-        d.opening = true;
     }
     const bool last = currentStage() >= static_cast<int>(stages.size());
     banner = last ? "ALL CLEAR  -  GO TO THE EXTRACTION POINT   +$" + std::to_string(reward)
-                  : "STAGE CLEARED  -  THE GATE IS OPEN   +$" + std::to_string(reward);
+                  : "STAGE CLEARED  -  OPEN THE GATE TO CONTINUE   +$" + std::to_string(reward);
     bannerT = 5.0;
     audio.playTone(660, 120, 0.2);
     audio.playTone(880, 160, 0.2, 130);
