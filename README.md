@@ -309,7 +309,7 @@ The raycaster supports **variable-height obstacles**, and you can see their top 
 | Pallet racks | 0.82 |
 | Shipping containers | 0.72 (some stacked to full height) |
 
-Low cover blocks bullets and sight only below its height. Crouching behind waist-high cover hides and protects you; standing does not.
+Low cover blocks bullets and sight only below its height. Crouching behind waist-high cover hides and protects you; standing does not. **Blade sneak:** crouch with the gun away (0, melee ready) and your footsteps make no noise at all and you are far harder to pick out (sight cut to a quarter): only a soldier who actually sees you can find you.
 
 Surfaces have their own materials: brick with windows, painted plaster with whiteboards, corrugated containers, cars, sandbags and planters. Floors carry markings (road lines, parking bays, hazard stripes, carpets, stains), and outdoor zones have open sky.
 
@@ -368,4 +368,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.1.1
+version 10.2.0

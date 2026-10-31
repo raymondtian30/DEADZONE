@@ -85,6 +85,7 @@ inline constexpr double DETECT_TIME_ALERT = 0.28;
 inline constexpr double GLIMPSE_AT = 0.35;      // partial sight that makes them suspicious
 inline constexpr double SIGHT_DECAY = 0.45;
 inline constexpr double VIS_CROUCH = 0.55;
+inline constexpr double VIS_CROUCH_BLADE = 0.25;   // crouched with the gun away (melee ready): a shadow in the corner
 inline constexpr double VIS_SPRINT = 1.25;
 inline constexpr double VIS_FIRING = 2.0;
 inline constexpr double VIS_FIRING_SUPPRESSED = 1.3;

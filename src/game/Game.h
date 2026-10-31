@@ -187,6 +187,9 @@ public:
     void setOrbit(double yaw) { orbitYaw = yaw; }
     bool orbitAllowed() const { return thirdPerson; }
     bool unarmed() const { return player.holstered; }
+    // Crouched with the gun away and the blade ready: no footstep noise at all, and far harder to pick out. Only an
+    // enemy who actually sees you can find you.
+    bool bladeSneak() const { return player.crouched && player.holstered && player.health > 0; }
     void updateGame(double dt);
     void render(Canvas& g);
     void renderWorld(Canvas& g);

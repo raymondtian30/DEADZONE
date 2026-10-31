@@ -627,6 +627,28 @@ TEST(crouch_walking_close_behind_is_quiet) {
     CHECK_MSG(t.enemy(0).aw.state == AwareState::Unaware, "state %s", awareName(t.enemy(0).aw.state));
 }
 
+TEST(crouching_with_the_gun_away_makes_no_footstep_noise_at_all) {
+    // Right behind a soldier who is facing away: crouch-walking with the gun away (blade ready) is silent.
+    GameTest quiet;
+    quiet.setMap({});
+    quiet.addEnemy(2400, 1800, -cfg::kPi / 2, bal::Personality::Cautious);
+    quiet.placePlayer(2300, 1950, 0);
+    quiet.holster();
+    quiet.run(1.0, held(false, true));      // settle into the crouch
+    quiet.placePlayer(2300, 1950, 0);
+    quiet.run(2.0, held(true, true));
+    CHECK(quiet.heardT() == 0);
+    CHECK(quiet.enemy(0).aw.state == AwareState::Unaware);
+    CHECK(!quiet.enemy(0).hasHeard);
+    GameTest loud;                          // the same walk standing up (gun away too) is heard this close
+    loud.setMap({});
+    loud.addEnemy(2400, 1800, -cfg::kPi / 2, bal::Personality::Cautious);
+    loud.placePlayer(2300, 1950, 0);
+    loud.holster();
+    loud.run(2.0, held(true));
+    CHECK(loud.enemy(0).hasHeard || loud.heardT() > 0);
+}
+
 TEST(sprinting_close_is_heard_and_investigated_without_exact_position) {
     GameTest t;
     t.setMap({});

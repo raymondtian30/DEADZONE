@@ -355,7 +355,9 @@ void Game::perceive(Enemy& e, double dt) {
     if (flashlightOn()) {
         vis *= 1.4;   // a torch beam shows them where you are
     }
-    if (player.crouched) {
+    if (bladeSneak()) {
+        vis *= bal::VIS_CROUCH_BLADE;
+    } else if (player.crouched) {
         vis *= bal::VIS_CROUCH;
     }
     if (player.sprinting) {

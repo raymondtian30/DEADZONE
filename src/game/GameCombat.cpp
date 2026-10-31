@@ -890,6 +890,10 @@ void Game::updatePlayerMovement(double moved) {
         return;
     }
     player.stepAccum -= stride;
+    if (bladeSneak()) {
+        playerStepSound();   // you hear your own soft steps; nobody else does
+        return;
+    }
     if (player.crouched) {
         playerNoise(bal::NOISE_CROUCH_STEP, sound::Category::Footstep, "CROUCH WALK");
     } else if (player.sprinting) {
