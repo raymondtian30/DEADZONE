@@ -506,6 +506,40 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         b.cyl(-2.45, -0.6, s.butt + 3.0, -3.0, -0.6, s.butt + 3.0, 0.6, 0.6, 6, kMetalLight);             // sling socket
     }
 
+    // ---- more detail: vents, fluting, side-saddle, feed lips, rail markings ----
+    {
+        if (st == loadout::GunStyle::Ak) {
+            for (double z = s.guardStart + 4; z < s.guardEnd - 14; z += 3.6) {
+                b.box(-1.4, 4.0, z, 1.4, 4.2, z + 1.2, kBlack);                              // heat shield vents
+            }
+        }
+        if (st == loadout::GunStyle::Sniper) {
+            for (double z = s.guardEnd + 1.0; z < s.barrelEnd - 8.0; z += 4.2) {
+                b.cyl(0, 0, z, 0, 0, z + 0.7, 0.84, 0.84, 8, kBlack);                         // barrel flutes
+            }
+            b.cyl(0, 0, s.barrelEnd - 4.0, 0, 0, s.barrelEnd - 0.2, 0.9, 0.9, 8, kMetal);     // thread protector
+        }
+        if (s.mag == 5) {
+            // Pump shotgun: a side-saddle of spare shells on the left of the receiver.
+            b.box(-3.2, 1.0, -0.4, -2.3, 4.4, 11.4, RGBA(26, 27, 30));
+            for (int k = 0; k < 4; k++) {
+                b.cyl(-2.4, 2.7, 0.6 + k * 2.7, -3.5, 2.7, 0.6 + k * 2.7, 0.62, 0.62, 8, RGBA(170, 40, 36));
+                b.cyl(-3.4, 2.7, 0.6 + k * 2.7, -3.6, 2.7, 0.6 + k * 2.7, 0.62, 0.62, 8, RGBA(206, 170, 80));   // brass heads
+            }
+        }
+        if (s.mag == 0) {
+            b.box(-1.6, -9.5, 3.3, 1.6, -8.8, 7.5, kMetalLight);                              // STANAG feed lips
+        }
+        // Rail markings: every fifth tooth of the top rail carries a slot number.
+        int tooth = 0;
+        for (double z = -12; z < 20; z += 2.1, tooth++) {
+            if (tooth % 5 == 0 && (s.optic == 0 || s.optic == 2 || s.optic == 3)) {
+                b.box(-0.5, 6.45, z, 0.5, 6.62, z + 0.6, kMetalLight);
+            }
+        }
+        b.cyl(-2.45, 0.9, 11.0, -2.6, 0.9, 11.0, 0.55, 0.55, 8, kMetalLight);               // bolt release button
+    }
+
     // ---- barrel, gas block, sights ----
     b.cyl(0, 0, s.guardEnd - 1, 0, 0, s.barrelEnd - p.slide * 0, st == loadout::GunStyle::Lmg ? 1.55 : 0.72,
           st == loadout::GunStyle::Lmg ? 1.55 : 0.72, 8, kBlack);
@@ -905,6 +939,12 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         }
     }
 
+    // A safety lever on the slide, a bumper on the magazine and a rib along the slide top.
+    if (!revolver) {
+        b.cyl(-1.45, 2.3, sz0Detail(p, machine) + 4.2, -2.0, 2.3, sz0Detail(p, machine) + 4.2, 0.5, 0.5, 6, kMetalLight);
+        b.box(-1.95, -15.2, -9.8, 1.95, -14.6, -4.6, RGBA(36, 37, 42));
+        b.box(-0.35, 3.55, sz0Detail(p, machine) + 3.0, 0.35, 3.8, sz0Detail(p, machine) + 17.0, RGBA(30, 31, 35));
+    }
     // Fine detail: checkered grip panels, grip screw, backstrap and frame seams.
     for (int side = -1; side <= 1; side += 2) {
         const double x = side * 1.78;
