@@ -7,12 +7,15 @@
 - `saveProfile()` is called more than once per frame on multi-kills (atomic now, still synchronous).
 - `buildShading` runs on the main thread at load (measured fine: whole startup under 2 s).
 - Visual verification needs a display; sessions sometimes have none, so rendering changes may be unverified (say so).
-- **Batch 1 review fixes not applied yet** (reviewer verdict: acceptable with fixes):
+- (Applied, kept for context) **Batch 1 review fixes** (reviewer verdict: acceptable with fixes):
   - `revealHostile` resets health to 60, healing a wounded hidden gunman (P2).
   - Civilians are still listeners in `deliverSound`, hunters in `updateSquad`, radio recipients in `radioReport`, candidates in the "squad mate sees the body" loop, and pullable across floors by `hearAcrossFloors`. Bystanders can therefore get Alert state, squad roles and radio chatter (P1; pre-existing).
   - The soldier-suspicion test is too weak (passes on `hasHeard` alone).
   - README stage text (line ~167) still says "kill everyone in the section".
   - A section can read clear while an undrawn hidden gunman is alive (design side effect; document it).
+
+- Many rendering changes in the latest batch were not seen on screen (no display): flashlight beam, second-storey exteriors, gunsmith view controls, LOOK page, crumple animation, hands-up pose. See PROGRESS.md.
+- `CLAUDE.md` has a stray `r` before its first heading (accidental IDE edit).
 
 ## Environment traps
 - Project folder name contains U+202F before "AM". Normal-space paths in file tools create a stray sibling folder; if one exists, `cd ~/Downloads/FPS*/` fails (two matches).

@@ -2,7 +2,11 @@
 
 Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
-## Backlog (from the initial review, not yet done)
+## Backlog (open)
+0. **[P1] Review batch 2** with `game-reviewer`: intimidate (hands-up pose, `surrendered` skipping in more loops), flashlight lighting passes, `ensureSafeSpawn`, appearance profile fields, blood particles. Several rendering changes have not been seen on screen.
+0b. **[P2] Intimidate edge cases**: a surrendered soldier is still a listener/target in `deliverSound`, `radioReport`, `updateSquad` for the 1.4 s before removal; dropped weapons are not drawn on the ground; surrendering does not alert nearby soldiers except via the 72 dB shout.
+0c. **[P3] Gunsmith**: handles hidden while the gun is turned; consider a keyboard reset and remembering the view per weapon.
+0d. **[P3] Flashlight**: no light cone on sprites other than soldiers (grenades, particles), no beam glow on the lens in first person.
 1. **[P2, S] Floors use the previous map's environment for `buildShading`** (GameInit.cpp `loadLevel`: floors run `onMapBuilt` before `applyEnvironment`). No visible effect today (floors are indoor), but latent. Fix: call `applyEnvironment` first, or build shading after it. Also the "sun may have moved" rebuild in `applyEnvironment` is guarded by `!gridStart.empty()`, which is empty after the stash.
 2. **[P2, M] Civilian polish**: civilians react only to the player (noise 1600 units, aiming). Ideas: panic when a *soldier* fires nearby; stray enemy bullets can hit running civilians; verify what `hearAcrossFloors`/`enemyHears` do to a civilian transiting floors (unverified); clearer first-time teaching of the mechanic (the single bottom-right note is easy to miss).
 3. **[P2, S] saveProfile() per kill** is still called several times per frame on multi-kills (writes are now atomic, but still synchronous). Mark dirty and flush once per frame or ~1 s, plus on round end and exit.
@@ -15,9 +19,11 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 10. **Unaddressed ideas from the user's realism list**: soldier/prop shadows beyond the floor, more AI behaviours (grenades, flanking tweaks), further graphics work.
 
 ## In progress
-- Batch 1 review fixes (verdict "acceptable with fixes" received, not applied; full list in PROGRESS.md): wounded-gunman heal bug (P2), civilians still counted as soldiers in sound/squad/radio/death-callout/floor-transit code (P1), weak soldier-suspicion test and missing tests (P2), stale README stage text (P2), minor `los()` ordering and leftover `.tmp` on failed rename (P3).
+(none)
 
 ## Done (autonomous workflow)
+- Batch 1 review fixes (heal bug, civilians as soldiers, tests, README, minor): all applied, one commit each.
+- User requests (see PROGRESS.md): stage-edge culling fix, quieter gunshots, safe spawn + grace, intimidate, 25% less enemy damage, stronger grenade throw and path-only preview, flashlight, two-storey exteriors, blood, gunsmith view, player look page, gun detail.
 - Civilians no longer block stage clearing; last-enemy markers skip civilians/hidden gunmen (P0 bug I had introduced).
 - Dormant sections: civilians and hidden gunmen stay inert.
 - Hidden gunman: killed early = normal hostile kill; hit but alive = reveals and fights.
