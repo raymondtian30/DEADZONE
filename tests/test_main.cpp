@@ -102,6 +102,7 @@ struct GameTest {
     void setMap(const std::vector<IRect>& extraWalls, const std::vector<Door>& extraDoors = {},
                 ZoneType base = ZoneType::Street, const std::vector<float>& heights = {}) {
         Game& g = game;
+        g.spawnGraceT = 0;   // tests that stage a detection must not start inside the spawn grace
         g.mapW = cfg::MAP_W;
         g.mapH = cfg::MAP_H;
         g.walls = {{0, 0, cfg::MAP_W, 30}, {0, 0, 30, cfg::MAP_H}, {0, cfg::MAP_H - 30, cfg::MAP_W, 30},
@@ -271,6 +272,8 @@ struct GameTest {
         return game.enemies.size() - 1;
     }
     double panic(size_t i) { return game.enemies[i].panicT; }
+    double spawnGrace() { return game.spawnGraceT; }
+    void setGrace(double s) { game.spawnGraceT = s; }
     size_t enemyCount() { return game.enemies.size(); }
     void laserKey() { game.toggleLaser(); }
     double jumpH() { return game.player.jumpH; }
@@ -3079,6 +3082,42 @@ TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {
     }
     CHECK(Game::enemyCullAngle(5.0) < cfg::kPi / 2 - cfg::FOV / 2);   // never reaches the side or the back of the player
     CHECK(Game::enemyCullAngle(20.0) >= Game::enemyCullAngle(400.0));
+}
+
+TEST(the_player_starts_out_of_every_soldiers_reach_and_sight_and_unseen_for_a_while) {
+    int exposed = 0, total = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 3; seed++) {
+            GameTest t(layout, seed * 131 + layout, true);
+            total++;
+            const Player& p = t.player();
+            bool bad = false;
+            for (const Enemy& e : t.activeEnemies()) {
+                if (e.dead || e.civilian) {
+                    continue;
+                }
+                const double d = std::hypot(e.x - p.x, e.y - p.y);
+                if (d < bal::SPAWN_CLEAR_DIST || (d < bal::SPAWN_CLEAR_SIGHT && t.los(e.x, e.y, p.x, p.y))) {
+                    bad = true;
+                }
+            }
+            exposed += bad;
+            CHECK(t.spawnGrace() > 0);                                  // and nobody can see them at first
+        }
+    }
+    CHECK_MSG(exposed == 0, "%d of %d starts were exposed", exposed, total);
+}
+
+TEST(soldiers_cannot_see_the_player_during_the_spawn_grace_but_can_after) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.addEnemy(1400, 1800, cfg::kPi, bal::Personality::Cautious);   // facing the player in plain view
+    t.setGrace(2.0);
+    t.run(1.5);
+    CHECK(t.enemy(0).aw.state == AwareState::Unaware);
+    t.run(4.0);
+    CHECK(t.enemy(0).aw.state != AwareState::Unaware);              // the grace is over: he has seen the player
 }
 
 TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {

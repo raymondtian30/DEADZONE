@@ -357,6 +357,8 @@ private:
     Vec2 freeSpot(double margin);
     void spawnEnemies(int count, const IRect* area = nullptr, int stage = -1, bool append = false);
     void spawnCivilians(int count, const IRect* area, int stage);
+    void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
+    double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     void updateCivilian(Enemy& e, double dt);
     void revealHostile(Enemy& e);
     int cellX(double v) const;

@@ -165,6 +165,11 @@ inline constexpr double SUPPRESSOR_FIT_TIME = 1.15;
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
+// ---- the start of a round ----
+inline constexpr double SPAWN_GRACE = 8.0;        // seconds after spawning in which soldiers cannot see you
+inline constexpr double SPAWN_CLEAR_DIST = 1600;  // no soldier this close to the start point
+inline constexpr double SPAWN_CLEAR_SIGHT = 2200; // and none with a clear line of sight within this range
+
 // ---- sound levels in the speakers ----
 // Gunshots played to the player (their own and the soldiers') are scaled by this, so they are not
 // deafening. It changes only what you hear; how far a shot carries to the AI is the dB model.

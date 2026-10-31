@@ -112,9 +112,69 @@ void Game::resetRound() {
             spawnStageEnemies();
         }
         spawnFloorEnemies();
+        ensureSafeSpawn();
+        spawnGraceT = bal::SPAWN_GRACE;
     } else {
         enemies.clear();
     }
+}
+
+// The start must not expose the player: no soldier close by and none with a clear line of sight. If the
+// spawn point is exposed (patrols and the garrison spread are random), look for the safest reachable spot in
+// the player's own section instead.
+void Game::ensureSafeSpawn() {
+    const int main = nav.largestComponent();
+    // Higher is safer: the distance to the nearest soldier, with a heavy penalty for being in view.
+    auto safety = [&](Vec2 p) {
+        double nearest = 1e9;
+        double score = 0;
+        for (const Enemy& e : enemies) {
+            if (e.dead || e.civilian) {
+                continue;
+            }
+            const double d = std::hypot(e.x - p.x, e.y - p.y);
+            nearest = std::min(nearest, d);
+            if (d < bal::SPAWN_CLEAR_SIGHT && los(e.x, e.y, p.x, p.y)) {
+                score -= 6000;
+            }
+        }
+        return score + std::min(nearest, 4000.0);
+    };
+    auto safeEnough = [&](Vec2 p) {
+        for (const Enemy& e : enemies) {
+            if (e.dead || e.civilian) {
+                continue;
+            }
+            const double d = std::hypot(e.x - p.x, e.y - p.y);
+            if (d < bal::SPAWN_CLEAR_DIST || (d < bal::SPAWN_CLEAR_SIGHT && los(e.x, e.y, p.x, p.y))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const Vec2 start{player.x, player.y};
+    if (safeEnough(start)) {
+        return;
+    }
+    Vec2 best = start;
+    double bestScore = safety(start);
+    for (int i = 0; i < 500; i++) {
+        const Vec2 s = freeSpot(40);
+        if (nav.componentAt(s.x, s.y) != main || (!stages.empty() && stageAt(s.x, s.y) != 0)) {
+            continue;
+        }
+        const double sc = safety(s);
+        if (sc > bestScore) {
+            bestScore = sc;
+            best = s;
+            if (safeEnough(s)) {
+                break;
+            }
+        }
+    }
+    player.x = best.x;
+    player.y = best.y;
+    player.angle = std::atan2(mapH / 2.0 - best.y, mapW / 2.0 - best.x);
 }
 
 // The layout's insertion point, snapped to the main walkable area and

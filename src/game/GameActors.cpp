@@ -77,6 +77,7 @@ void Game::spawnEnemyPatrols() {
 
 void Game::updateEnemies(double dt) {
     pathBudget = bal::PATHS_PER_FRAME;
+    spawnGraceT = std::max(0.0, spawnGraceT - dt);
     voiceGlobalCd = std::max(0.0, voiceGlobalCd - dt);
     stepWindowT -= dt;
     if (stepWindowT <= 0) {
@@ -219,7 +220,7 @@ void Game::revealHostile(Enemy& e) {
 
 void Game::perceive(Enemy& e, double dt) {
     e.canSee = false;
-    if (dormant(e)) {
+    if (dormant(e) || spawnGraceT > 0) {   // not yet reached, or the player has only just arrived
         e.visibleFor = 0;
         e.aw.notSeeing(dt);
         return;
