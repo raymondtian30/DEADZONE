@@ -331,7 +331,7 @@ Audio is positional: stereo pan from the bearing, distance falloff, softer from 
 
 You hear enemy footsteps (walking, running, sneaking), gunfire (near and distant samples), reloads, pain and death cries, shouted callouts, radio chatter from squad mates' radios, and doors. Cooldowns and limits stop it becoming a wall of sound.
 
-The rain is a synthesised noise loop and thunder is reshaped from an explosion recording. Gunfire, footsteps and the small effects are synthesised offline by [tools/make_gun_sounds.py](tools/make_gun_sounds.py) and [tools/make_step_sounds.py](tools/make_step_sounds.py) (numpy and scipy, deterministic; no recordings). The other sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
+The rain is a synthesised noise loop (indoors the falling rain is hidden and the loop is muffled) and thunder is reshaped from an explosion recording. Gunfire, footsteps and the small effects are synthesised offline by [tools/make_gun_sounds.py](tools/make_gun_sounds.py) and [tools/make_step_sounds.py](tools/make_step_sounds.py) (numpy and scipy, deterministic; no recordings). The other sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
 
 ## How it renders
 
@@ -376,4 +376,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.11.6
+version 10.12.0

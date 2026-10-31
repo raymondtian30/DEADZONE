@@ -767,6 +767,9 @@ private:
     // downpour surges). It is added to every soldier's hearing threshold (a lull lets them hear more, a roar
     // covers a shot), a third as much indoors. Own tiny generator so the game's random stream is untouched.
     double ambientDb = 0;
+    double rainIndoor = 0;   // 0 outside .. 1 under a roof: hides the falling rain and muffles its sound
+    bool playerIndoors() const { return !outdoor(zoneAt(eye().x, eye().y)); }
+    double rainMuffle() const { return 1.0 - 0.75 * rainIndoor; }
     double ambientClock = 0;
     double ambientEventT = 0, ambientEventLen = 1, ambientEventDb = 0, nextAmbientEvent = 6;
     int ambientEventKind = -1;   // 0 gust, 1 aircraft, 2 traffic, 3 downpour surge

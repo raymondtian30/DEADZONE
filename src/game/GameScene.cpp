@@ -764,7 +764,7 @@ void Game::drawGrenades(Canvas& g) const {
 
 // Rain streaks and the white of a lightning flash, over the finished scene.
 void Game::drawWeather(Canvas& g) const {
-    if (envLook.rain) {
+    if (envLook.rain && rainIndoor < 0.5) {
         const int count = static_cast<int>(120 + 220 * envLook.rainDensity);
         g.setStroke(1.3);
         for (int i = 0; i < count; i++) {

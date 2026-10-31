@@ -338,7 +338,7 @@ void Game::setSettings(const settings::Settings& s) {
 void Game::applyAudioSettings() {
     const double deaf = 1.0 - 0.8 * std::min(1.0, player.deafT / 1.5);
     audio.setMasterVolume(static_cast<float>(settings_.masterVolume * deaf));
-    audio.setRainVolume(static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume));
+    audio.setRainVolume(static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume * rainMuffle()));
 }
 
 // Takes effect on the next deployment (new map / restart).
@@ -595,9 +595,13 @@ void Game::updateAmbient(double dt) {
         event = ambientEventDb * std::sin(3.14159265 * u);   // swells, peaks, fades
     }
     ambientDb = wander * agitation + event;
+    {
+        const double target = playerIndoors() ? 1.0 : 0.0;
+        rainIndoor += (target - rainIndoor) * std::min(1.0, dt * 6.0);
+    }
     if (envLook.rain) {
         // The rain on the roof swells and eases with the same moving noise floor.
-        audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume
+        audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume * rainMuffle()
                                                          * std::max(0.6, std::min(1.5, 1.0 + ambientDb / 24.0))));
     }
 }
