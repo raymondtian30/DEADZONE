@@ -2981,17 +2981,22 @@ TEST(civilians_wander_cost_points_when_shot_and_hidden_gunmen_draw) {
 
 TEST(a_bystander_who_is_shot_scares_the_others_and_makes_soldiers_suspicious) {
     GameTest t;
-    t.setMap({});
+    t.setMap({{1480, 1500, 12, 150}});                              // a short wall, well away from the action
     t.placePlayer(1000, 1800, 0);
     const size_t victim = t.addCivilian(1500, 1800);
     const size_t witness = t.addCivilian(1600, 1850);
-    t.addEnemy(1550, 1700, cfg::kPi, bal::Personality::Cautious);   // a soldier who can see the body
-    const size_t soldier = t.enemyCount() - 1;
-    const AwareState before = t.enemy(soldier).aw.state;
+    // Soldiers facing away from the player (so they cannot spot him): one beside the body, one far off.
+    t.addEnemy(1550, 1700, 0, bal::Personality::Cautious);
+    const size_t near = t.enemyCount() - 1;
+    t.addEnemy(3300, 1800, 0, bal::Personality::Cautious);
+    const size_t far = t.enemyCount() - 1;
+    CHECK(t.enemy(near).aw.state == AwareState::Unaware && t.enemy(far).aw.state == AwareState::Unaware);
     t.damage(victim, 1000);
+    t.run(0.05);
     CHECK(t.enemy(victim).dead);
     CHECK(t.panic(witness) > 3.0);                                  // the neighbour runs
-    CHECK(t.enemy(soldier).aw.state > before || t.enemy(soldier).hasHeard);   // and the soldier has noticed
+    CHECK(t.enemy(near).aw.state == AwareState::Suspicious);        // the soldier who can see the body is on edge
+    CHECK(t.enemy(far).aw.state == AwareState::Unaware);            // one 1800 units away heard nothing
 }
 
 TEST(a_hidden_gunman_is_not_punished_as_a_civilian_and_fights_when_hit) {
@@ -3028,6 +3033,17 @@ TEST(people_in_a_section_the_player_has_not_reached_never_reveal_or_react) {
     CHECK(!u.enemy(g2).civilian);                                   // this one draws
 }
 
+TEST(a_revealed_gunman_counts_toward_a_stage_and_a_hidden_one_does_not) {
+    GameTest t(7, 2, true);
+    CHECK(t.stageCount() == 3);
+    const int before = t.stageLeft(0);
+    const size_t g = t.addCivilian(t.player().x + 500, t.player().y, true);
+    t.enemy(g).stage = 0;
+    CHECK(t.stageLeft(0) == before);                                // hidden: not counted, cannot block the gate
+    t.damage(g, 5);                                                 // wounded: he draws
+    CHECK(!t.enemy(g).civilian && t.stageLeft(0) == before + 1);    // now he is a soldier of that section
+}
+
 TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
     Profile p;
     p.money = 1234;
@@ -3040,6 +3056,18 @@ TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
     }
     Profile q;
     CHECK(q.load(path) && q.money == 1234);
+    settings::Settings s;
+    s.mouseSens = 1.7;
+    const std::string spath = "build/test_settings_atomic.txt";
+    CHECK(s.save(spath));
+    FILE* stmp = std::fopen((spath + ".tmp").c_str(), "r");
+    CHECK(stmp == nullptr);
+    if (stmp != nullptr) {
+        std::fclose(stmp);
+    }
+    settings::Settings s2;
+    CHECK(s2.load(spath) && std::fabs(s2.mouseSens - 1.7) < 1e-9);
+    CHECK(!s.save("build/no_such_directory/settings.txt"));         // an unwritable place fails cleanly
 }
 
 TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {
