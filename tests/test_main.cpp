@@ -3041,6 +3041,17 @@ TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
     CHECK(q.load(path) && q.money == 1234);
 }
 
+TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {
+    // The margin past the view edge grows as a body gets close, but must stay small: a corpse you have walked
+    // past is behind the camera and must drop off the screen.
+    for (double d : {1.0, 5.0, 20.0, 60.0, 400.0, 3000.0}) {
+        const double m = Game::enemyCullAngle(d);
+        CHECK_MSG(m >= 0.2 && m <= 0.56, "distance %.0f: margin %.2f", d, m);
+    }
+    CHECK(Game::enemyCullAngle(5.0) < cfg::kPi / 2 - cfg::FOV / 2);   // never reaches the side or the back of the player
+    CHECK(Game::enemyCullAngle(20.0) >= Game::enemyCullAngle(400.0));
+}
+
 TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {
     GameTest t;
     t.setMap({});

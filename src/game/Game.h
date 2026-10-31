@@ -560,6 +560,9 @@ private:
     int capRgb(int wallIdx, int wx, int wy) const;
     void restoreNearer(Canvas& g, double x0, double y0, double x1, double y1, double depth);
     void drawParticles(Canvas& g) const;
+public:
+    static double enemyCullAngle(double distance);   // margin past the view edge for drawing a soldier (testable)
+private:
     void drawFireballs(Canvas& g) const;
     void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;

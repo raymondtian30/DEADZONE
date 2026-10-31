@@ -38,6 +38,13 @@ bool Game::partlyVisible(Vec2 from, double x, double y) const {
     return false;
 }
 
+// How far past the edge of the view a soldier's middle may be and still be drawn, because the body is wide on
+// screen. Capped: close up the raw 40 / distance grows without limit, which kept bodies you had walked past
+// (behind you) on the screen.
+double Game::enemyCullAngle(double distance) {
+    return 0.2 + std::min(0.35, 40.0 / std::max(1.0, distance));
+}
+
 void Game::drawEnemies(Canvas& g) {
     struct Item {
         double distance;
@@ -60,8 +67,8 @@ void Game::drawEnemies(Canvas& g) {
             continue;
         }
         double angle = normAng(std::atan2(dy, dx) - player.angle);
-        // A body is wide on screen: keep one whose middle is just outside a narrow aiming view.
-        if (std::fabs(angle) < fov / 2 + 0.2 + 40.0 / std::max(1.0, distance)) {
+        // A body is wide on screen: keep one whose middle is just outside the view (see enemyCullAngle).
+        if (std::fabs(angle) < fov / 2 + enemyCullAngle(distance)) {
             int sx = WIDTH / 2 + static_cast<int>(angle / (fov / 2) * (WIDTH / 2));
             list.push_back({distance * std::cos(angle), sx, &enemy});
         }
