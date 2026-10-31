@@ -23,7 +23,7 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 - **Map:** pick one of eight layouts (four standard, four large, all in one scrolling strip: mouse wheel, left/right arrows or drag the scrollbar), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
-- **Loadout:** choose a primary, a secondary and two utilities, plus a backpack with spare magazines, ammo boxes and medkits. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor.
+- **Loadout:** choose a primary, a secondary and two utilities, plus a backpack with spare magazines, ammo boxes and medkits. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A chip beside the PRIMARY and SECONDARY headings switches the suppressor on or off for the chosen gun (the same choice as in the Gunsmith tab; guns that cannot take one show NO SUPPRESSOR); a gun with it on starts the mission with it fitted.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below).
 
@@ -393,4 +393,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.31.0
+version 10.32.0

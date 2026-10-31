@@ -5115,6 +5115,14 @@ TEST(suppressor_is_chosen_in_the_gunsmith_and_starts_fitted) {
     k.primary = SMG;
     t.applyKit(k);
     CHECK(!t.player().suppressors[0]);
+    // The loadout-tab chip writes the same flag, for the secondary too.
+    t.profile().suppressed[M9] = true;
+    k.secondary = M9;
+    t.applyKit(k);
+    CHECK(t.player().suppressors[1]);
+    t.profile().suppressed[M9] = false;
+    t.applyKit(k);
+    CHECK(!t.player().suppressors[1]);
 }
 
 // ============================================================

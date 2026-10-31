@@ -54,11 +54,12 @@ private:
     bool overButton(double mx, double my, int which) const;
     void drawCard(Canvas& g, int i, double x, double y, double time) const;
     void drawMapTab(Canvas& g, double time) const;
-    void drawLoadoutTab(Canvas& g, double time) const;
+    void drawLoadoutTab(Canvas& g, double time, const Profile& profile) const;
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     MenuAction updateMapTab(double mx, double my);
-    MenuAction updateLoadoutTab(double mx, double my);
+    MenuAction updateLoadoutTab(double mx, double my, Profile& profile);
+    int hoverSuppressorChip_ = -1;   // loadout tab: 0 primary / 1 secondary suppressor chip
     bool kitLoaded_ = false;     // kit_ was taken from the profile
     int hoverPack_ = -1;         // 0..2 backpack, 10/11 mags -/+ (+2 per slot), 20+ boxes, 30+ medkit rows
     MenuAction updateCharacterTab(double mx, double my, Profile& profile);
