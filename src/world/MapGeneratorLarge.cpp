@@ -407,7 +407,7 @@ void MapGenerator::buildBorder() {
     building(bunker, WallMat::Concrete, WallMat::Concrete, ZoneType::Interior, 300, kLeft | kTop | kBottom, 3);
     featured_ = bunker;
     for (int k = 0; k < 2; k++) {
-        const IRect barracks{comp.x + 250, comp.y + 220 + k * 1750, 1400, 640};
+        const IRect barracks{comp.x + 250, k == 0 ? comp.y + 220 : comp.y + comp.height - 100 - 640, 1400, 640};   // both clear of the bunker
         building(barracks, WallMat::Concrete, WallMat::Plaster, ZoneType::Interior, 260, kBottom | kTop | kRight | kLeft, 3);
     }
     scatter(comp, 12, kSandbags | kBarrier | kCrates, 90);

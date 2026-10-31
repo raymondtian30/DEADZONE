@@ -3936,6 +3936,150 @@ TEST(all_sound_assets_exist_and_decode) {
     std::printf("    %d/%zu sound files decoded\n", decoded, all.size());
 }
 
+// ---- building shells ----
+
+// Walk one side of a building's outline and return the uncovered stretches (length, start).
+static std::vector<std::pair<int, int>> shellGaps(const MapLayout& m, const IRect& b, int side) {
+    const int T = 30;
+    std::vector<std::pair<int, int>> gaps;
+    const bool horiz = side < 2;
+    const int from = horiz ? b.x : b.y;
+    const int len = horiz ? b.width : b.height;
+    int runStart = -1;
+    auto close = [&](int end) {
+        if (runStart >= 0) {
+            if (end - runStart > 12) {   // slivers at a corner are rounding of the sample step
+                gaps.push_back({end - runStart, runStart});
+            }
+            runStart = -1;
+        }
+    };
+    for (int s = 0; s < len; s += 5) {
+        double px, py;
+        if (horiz) {
+            px = from + s + 2.5;
+            py = side == 0 ? b.y + T / 2.0 : b.y + b.height - T / 2.0;
+        } else {
+            py = from + s + 2.5;
+            px = side == 2 ? b.x + T / 2.0 : b.x + b.width - T / 2.0;
+        }
+        bool covered = false;
+        for (size_t i = 0; i < m.walls.size() && !covered; i++) {
+            const IRect& w = m.walls[i];
+            covered = m.wallHeight[i] >= 0.99f && px >= w.x && px < w.x + w.width && py >= w.y && py < w.y + w.height;
+        }
+        for (size_t i = 0; i < m.doors.size() && !covered; i++) {
+            IRect w = m.doors[i].rect();
+            covered = px >= w.x && px < w.x + w.width && py >= w.y && py < w.y + w.height;
+        }
+        if (covered) {
+            close(from + s);
+        } else if (runStart < 0) {
+            runStart = from + s;
+        }
+    }
+    close(from + len);
+    return gaps;
+}
+
+// Every building shell is closed: the only holes in its outline are the doorways and window openings
+// (at most two per side, none wider than an opening), never a missing stretch of wall.
+TEST(building_shells_are_closed) {
+    int checked = 0, bad = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 60; seed++) {
+            Rng rng(seed * 7919 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            for (const Zone& z : m.zones) {
+                if (z.type != ZoneType::Interior && z.type != ZoneType::Warehouse) continue;
+                const IRect b = z.r;
+                if (layout == 6 && b.width == 2800 && b.height == 4200) continue;   // the refinery plant: a zone, not a building
+                for (int side = 0; side < 4; side++) {
+                    auto gaps = shellGaps(m, b, side);
+                    int big = 0;
+                    for (auto& g : gaps) {
+                        big += g.first > 245;
+                    }
+                    checked++;
+                    if (big > 0 || gaps.size() > 2) {
+                        if (bad++ < 12) {
+                            for (auto& g : gaps) std::printf("      gap %d at %d\n", g.first, g.second);
+                            std::printf("    layout %d seed %llu building (%d,%d %dx%d) side %d: %zu gaps, first %d long at %d\n",
+                                        layout, static_cast<unsigned long long>(seed * 7919 + layout), b.x, b.y, b.width,
+                                        b.height, side, gaps.size(), gaps[0].first, gaps[0].second);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::printf("    %d building sides checked, %d open\n", checked, bad);
+    CHECK(checked > 500);
+    CHECK(bad == 0);
+}
+
+// Two buildings never overlap: one shell cutting through another leaves both with walls across their rooms
+// and half their outline inside the other (the border compound's barracks used to run into the bunker).
+TEST(buildings_do_not_overlap) {
+    int bad = 0, pairs = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 60; seed++) {
+            Rng rng(seed * 7919 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            std::vector<IRect> bs;
+            for (const Zone& z : m.zones) {
+                const bool plant = layout == 6 && z.r.width == 2800 && z.r.height == 4200;
+                if ((z.type == ZoneType::Interior || z.type == ZoneType::Warehouse) && !plant) {
+                    bs.push_back(z.r);
+                }
+            }
+            for (size_t i = 0; i < bs.size(); i++) {
+                CHECK(bs[i].x >= 0 && bs[i].y >= 0 && bs[i].x + bs[i].width <= m.width && bs[i].y + bs[i].height <= m.height);
+                for (size_t j = i + 1; j < bs.size(); j++) {
+                    pairs++;
+                    const int ox = std::min(bs[i].x + bs[i].width, bs[j].x + bs[j].width) - std::max(bs[i].x, bs[j].x);
+                    const int oy = std::min(bs[i].y + bs[i].height, bs[j].y + bs[j].height) - std::max(bs[i].y, bs[j].y);
+                    // The warehouse annex deliberately shares the hall's 34-thick east wall.
+                    if (ox > 40 && oy > 40 && bad++ < 8) {
+                        std::printf("    layout %d seed %llu: (%d,%d %dx%d) overlaps (%d,%d %dx%d)\n", layout,
+                                    static_cast<unsigned long long>(seed * 7919 + layout), bs[i].x, bs[i].y, bs[i].width,
+                                    bs[i].height, bs[j].x, bs[j].y, bs[j].width, bs[j].height);
+                    }
+                }
+            }
+        }
+    }
+    std::printf("    %d building pairs, %d overlapping\n", pairs, bad);
+    CHECK(bad == 0);
+}
+
+// Upper floors and basements are sealed shells too: nothing but the stairwell may touch the outline, and the
+// stairwell must not be cut into the outer wall.
+TEST(floor_shells_are_closed) {
+    int floors = 0, bad = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 60; seed++) {
+            Rng rng(seed * 7919 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            for (const auto& f : m.floors) {
+                floors++;
+                for (int side = 0; side < 4; side++) {
+                    auto gaps = shellGaps(*f, f->footprint, side);
+                    if (!gaps.empty() && bad++ < 8) {
+                        std::printf("    layout %d seed %llu floor level %d (%d,%d %dx%d) side %d: gap %d at %d\n", layout,
+                                    static_cast<unsigned long long>(seed * 7919 + layout), f->level, f->footprint.x,
+                                    f->footprint.y, f->footprint.width, f->footprint.height, side, gaps[0].first,
+                                    gaps[0].second);
+                    }
+                }
+            }
+        }
+    }
+    std::printf("    %d floors checked, %d open sides\n", floors, bad);
+    CHECK(floors > 100);
+    CHECK(bad == 0);
+}
+
 // ============================================================
 
 int main(int argc, char** argv) {
