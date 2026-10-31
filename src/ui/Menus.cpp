@@ -688,6 +688,28 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         railMenuY_ = std::max(120.0, std::min(spotY_[hoverSpot_] - 20, 760.0 - 24 - 9 * kRailRowH));
         return MenuAction::None;
     }
+    // The view of the gun: right-drag turns it, middle-drag moves it, the wheel zooms, and a button resets.
+    hoverViewReset_ = inside(mx, my, kSmithStageX + kSmithStageW - 150, 224, 130, 24);
+    if (inside(mx, my, kSmithStageX, 160, kSmithStageW, 530)) {
+        const float wheel = GetMouseWheelMove();
+        if (wheel != 0.0f) {
+            smithZoom_ = std::max(0.7, std::min(3.2, smithZoom_ * (1.0 + 0.12 * wheel)));
+        }
+        const Vector2 d = GetMouseDelta();
+        if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
+            smithYaw_ += d.x * 0.012;
+            smithPitch_ = std::max(-0.7, std::min(0.9, smithPitch_ + d.y * 0.008));
+        }
+        if (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE)) {
+            smithPanX_ = std::max(-220.0, std::min(220.0, smithPanX_ + d.x));
+            smithPanY_ = std::max(-160.0, std::min(160.0, smithPanY_ + d.y));
+        }
+    }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverViewReset_) {
+        smithYaw_ = smithPitch_ = 0;
+        smithZoom_ = 1;
+        smithPanX_ = smithPanY_ = 0;
+    }
     hoverStrip_ = inside(mx, my, kSmithStageX + kSmithStageW - 150, 190, 130, 28);
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverStrip_) {
         fitNow = attach::Fit{};   // every part off, mounts back to where the gun puts them
@@ -817,12 +839,28 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         g.setFont(11, true);
         g.setColor(any ? pal::White : RGBA(255, 255, 255, 90));
         centered(g, "STRIP ALL PARTS", kSmithStageX + kSmithStageW - 85, 209);
+        // Put the view back after turning, moving or zooming it.
+        const bool moved = std::fabs(smithYaw_) > 1e-3 || std::fabs(smithPitch_) > 1e-3 || std::fabs(smithZoom_ - 1) > 1e-3
+                || std::fabs(smithPanX_) > 0.5 || std::fabs(smithPanY_) > 0.5;
+        g.setColor(moved ? RGBA(255, 255, 255, hoverViewReset_ ? 70 : 34) : RGBA(255, 255, 255, 14));
+        g.fillRoundRect(kSmithStageX + kSmithStageW - 150, 224, 130, 24, 10, 10);
+        g.setFont(11, true);
+        g.setColor(moved ? pal::White : RGBA(255, 255, 255, 90));
+        centered(g, "RESET VIEW", kSmithStageX + kSmithStageW - 85, 240);
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, 110));
+        centered(g, "RIGHT-DRAG TURN    MIDDLE-DRAG MOVE    WHEEL ZOOM", kSmithStageX + kSmithStageW / 2.0, 676);
     }
     const bool rails = fit.hasRails();
-    const Game::PreviewHandles hd = game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0, 345, 370, smithWeapon_, fit,
-                                                         time, rails);
-    hasOpticHandle_ = rails && hd.hasOptic;
-    hasLaserHandle_ = rails && hd.hasLaser;
+    const bool turned = std::fabs(smithYaw_) > 1e-3 || std::fabs(smithPitch_) > 1e-3;
+    g.setClip(kSmithStageX + 4, 256, kSmithStageW - 8, 430);   // a zoomed or moved gun stays inside its stage
+    const Game::PreviewHandles hd = game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0 + smithPanX_, 345 + smithPanY_,
+                                                         370, smithWeapon_, fit, time, rails, smithYaw_, smithPitch_,
+                                                         smithZoom_);
+    g.clearClip();
+    // The slide handles only line up with a side-on view, so turning the gun hides them until it is reset.
+    hasOpticHandle_ = rails && !turned && hd.hasOptic;
+    hasLaserHandle_ = rails && !turned && hd.hasLaser;
     opticHx_ = hd.optic.x;
     opticHy_ = hd.optic.y;
     laserHx_ = hd.laser.x;

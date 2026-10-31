@@ -541,7 +541,8 @@ void Game::drawMelee(Canvas& g) const {
 // A gun with its attachments, turning slowly side-on, for the gunsmith. (cx, cy) is the middle of it
 // and `length` how long it should look on screen.
 Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon,
-                                          const attach::Fit& fit, double time, bool still) const {
+                                          const attach::Fit& fit, double time, bool still, double viewYaw,
+                                          double viewPitch, double zoom) const {
     PreviewHandles handles;
     gunmodel::Params params;
     params.weapon = weapon;
@@ -564,11 +565,13 @@ Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, doubl
     }
     const double dist = 1.4;
     m3::Camera cam;
-    cam.f = length * dist / std::max(0.2, zMax - zMin);
+    cam.f = length * zoom * dist / std::max(0.2, zMax - zMin);
     cam.cx = cx;
     cam.cy = cy;
     m3::Xform xf;
-    xf.r = m3::Mat3::rotY(still ? 1.35 : 1.35 + 0.22 * std::sin(time * 0.7)) * m3::Mat3::rotX(still ? 0.0 : 0.12);
+    const bool turned = std::fabs(viewYaw) > 1e-3 || std::fabs(viewPitch) > 1e-3;
+    xf.r = turned ? m3::Mat3::rotY(1.35 + viewYaw) * m3::Mat3::rotX(viewPitch)
+                  : m3::Mat3::rotY(still ? 1.35 : 1.35 + 0.22 * std::sin(time * 0.7)) * m3::Mat3::rotX(still ? 0.0 : 0.12);
     const m3::V3 mid = xf.r.mul({0.0, 0.0, (zMin + zMax) / 2});
     xf.t = {-mid.x, 0.015 - mid.y, dist - mid.z};
     m3::Light light;

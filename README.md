@@ -94,7 +94,7 @@ Guns and soldiers carry more detail than before: M-LOK slots, a gas tube, pins, 
 
 ### Gunsmith
 
-Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the left, click a part on the right to buy and fit it (click a fitted part to take it off; a part you own can go on any gun it suits, and each gun remembers what it wears). The middle shows the gun on the bench with the parts on it and what they change. Parts take effect when you deploy.
+Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the left, click a part on the right to buy and fit it (click a fitted part to take it off; a part you own can go on any gun it suits, and each gun remembers what it wears). The middle shows the gun on the bench with the parts on it and what they change. **Right-drag** turns the gun to any angle, **middle-drag** moves it, the **mouse wheel** zooms (about 0.7x to 3x), and **RESET VIEW** puts it back; the rail slide handles are only shown in the side-on view, so turning the gun hides them until you reset. Parts take effect when you deploy.
 
 | Slot | Part | Price | Effect |
 |---|---|---|---|

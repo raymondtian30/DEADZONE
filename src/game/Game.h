@@ -223,8 +223,11 @@ public:
         double pxPerCm = 1;    // screen pixels per centimetre along the barrel (side-on)
     };
     // `still` turns the gun side-on and stops it turning, so handles stay put under the mouse.
+    // viewYaw / viewPitch (radians, 0 = the default side view) and zoom let the gunsmith turn and magnify the gun;
+    // any turn stops the idle sway.
     PreviewHandles drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon, const attach::Fit& fit,
-                                  double time, bool still = false) const;
+                                  double time, bool still = false, double viewYaw = 0, double viewPitch = 0,
+                                  double zoom = 1) const;
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
 
