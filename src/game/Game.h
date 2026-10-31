@@ -19,6 +19,7 @@
 #include "core/Random.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
+#include "game/SoundKinds.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
 #include "gfx/PixelImage.h"
@@ -346,6 +347,11 @@ private:
     void hitSound();
     void enemyShotSound(const Enemy& enemy);
     void clickSound();
+    void selectorClick();                       // fire-mode switch / laser toggle: a small mechanical click
+    void glassSound(double x, double y);        // a window pane or a lamp breaking
+    void lockSound(bool opened);
+    bool gunReport(GunClass cls, double x, double y, bool positional, double volume, double pitch, bool far);
+    Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
     void kickSound(double x, double y);
     void reloadSound();
     void playerStepSound();
@@ -882,6 +888,13 @@ private:
         SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1;
         std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
+        // Synthesised sets (tools/make_gun_sounds.py, tools/make_step_sounds.py). Empty = fall back to the old samples.
+        struct GunSet {
+            std::vector<SampleId> in, out, far;   // reverb of a room, of open ground, and heard from a distance
+        } guns[kGunClassCount];
+        std::vector<SampleId> stepsOn[kSurfaceCount];
+        std::vector<SampleId> hit, dryFire, glass, lockClick;
+        SampleId lockOpen = -1;
         SampleId voice[static_cast<int>(Voice::Count)];
         SampleId radio[static_cast<int>(Voice::Count)];
     } sfx;

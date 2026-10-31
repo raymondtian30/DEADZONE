@@ -40,6 +40,17 @@ The older `gunshot_far` was derived from the previous, unattributed `gunshot.wav
 | `thunder_far`, `thunder_close` | Thunder after lightning | Derived from the `explosion` recording ([Explosion](https://opengameart.org/content/explosion-0), TinyWorlds): slowed, low-passed and echoed | CC0 |
 | `tinnitus`, `throw_whoosh` | Ringing after a flashbang; pin-pull and throw | Synthesised by `tools/process_sounds.py` (no third-party source) | project asset |
 
+## Synthesised sounds (no third-party audio)
+
+| File(s) | Used for | Made by |
+|---|---|---|
+| `gun_<class>_in_1..3`, `gun_<class>_out_1..3` | Player and enemy gunfire with room (in) or open-air (out) reverb. Classes: `rifle`, `lmg`, `smg`, `pistol`, `revolver`, `shotgun`, `sniper`, `supp_rifle`, `supp_pistol` | `tools/make_gun_sounds.py` |
+| `gun_<class>_far_1..2` | Distant enemy gunfire (not for the suppressed classes) | same |
+| `step_<surface>_1..5` | Footsteps on `concrete`, `gravel`, `grass`, `wood`, `metal`, `carpet`, `tile`, `puddle` | `tools/make_step_sounds.py` |
+| `hit_marker_1..3`, `dry_fire_1..2`, `glass_1..3`, `lock_click_1..3`, `lock_open` | Bullet-hit feedback, selector click, window and lamp breakage, lockpicking | `tools/make_gun_sounds.py` |
+
+`python3 tools/make_gun_sounds.py assets/sounds` and `python3 tools/make_step_sounds.py assets/sounds` regenerate them (seeded per file name, so the output is identical every run); `python3 tools/check_sounds.py assets/sounds` prints peak, RMS, spectral centroid and decay time for each. The older `gunshot.wav`, `pistol_shot`, `smg_shot`, `shotgun_shot`, `sniper_shot`, `revolver_shot`, `suppressed_shot`, `gunshot_far` and `step_1..6` stay as the fallback if a synthesised set fails to load.
+
 ## How each event uses them
 
 - **Enemy footsteps:** a random `step_*` clip with a random pitch from 0.82 to 1.02. Range is 1300 units running, 760 walking and 300 sneaking. At most three steps play per 0.25 s window, so a squad running past stays readable.
@@ -49,4 +60,4 @@ The older `gunshot_far` was derived from the previous, unattributed `gunshot.wav
 
 ## Not covered by a sample
 
-The rain loop is generated in code (`Audio::setRain`). Hit ticks, UI clicks, lockpick clicks and the suppressor thread clicks are short synthesised tones. They're too small to be worth a file.
+The rain loop is generated in code (`Audio::setRain`). Menu clicks, the night-vision toggle, medkit chimes, stage jingles and alarm blips are short synthesised tones.

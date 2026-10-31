@@ -230,6 +230,13 @@ struct GameTest {
     bool onMainFloorArea(double x, double y) { return game.nav.componentAt(x, y) == game.nav.largestComponent(); }
     void standOn(const Stair& st) { placePlayer(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0, 0); }
     int levelKind() { return game.levelKind; }
+    // ---- surfaces ----
+    Surface surfaceAt(double x, double y) { return game.surfaceAt(x, y); }
+    void setLevelKind(int k) { game.levelKind = k; }
+    void setWet(bool w) { game.envLook.wet = w; }
+    void paintAt(double x, double y, Paint p) {
+        game.paint[static_cast<size_t>(static_cast<int>(y) / PAINT_CELL) * (cfg::MAP_W / PAINT_CELL) + static_cast<size_t>(static_cast<int>(x) / PAINT_CELL)] = p;
+    }
     // ---- stages ----
     size_t stageCount() { return game.stages.size(); }
     bool stageDone(size_t i) { return game.stageDone[i] != 0; }
@@ -4078,6 +4085,200 @@ TEST(floor_shells_are_closed) {
     std::printf("    %d floors checked, %d open sides\n", floors, bad);
     CHECK(floors > 100);
     CHECK(bad == 0);
+// ---- surfaces and gun sample sets ----
+
+TEST(classify_surface_by_zone_paint_and_weather) {
+    // Zones.
+    CHECK(classifySurface(ZoneType::Street, kPaintNone, 0xffffffffu, 0xffffffffu, false, 0) == Surface::Concrete);
+    CHECK(classifySurface(ZoneType::Yard, kPaintNone, 0xffffffffu, 0xffffffffu, false, 0) == Surface::Gravel);
+    CHECK(classifySurface(ZoneType::Courtyard, kPaintNone, 0u, 0xffffffffu, false, 0) == Surface::Grass);        // patch hash 0 = grass
+    CHECK(classifySurface(ZoneType::Courtyard, kPaintNone, 0xffffffffu, 0xffffffffu, false, 0) == Surface::Concrete);
+    CHECK(classifySurface(ZoneType::Interior, kPaintNone, 0, 0xffffffffu, false, 0) == Surface::Tile);
+    CHECK(classifySurface(ZoneType::Interior, kPaintNone, 0, 0xffffffffu, false, 1) == Surface::Wood);           // upper floor
+    CHECK(classifySurface(ZoneType::Warehouse, kPaintNone, 0, 0xffffffffu, false, 0) == Surface::Concrete);
+    CHECK(classifySurface(ZoneType::Warehouse, kPaintHazard, 0, 0xffffffffu, false, 0) == Surface::Metal);
+    CHECK(classifySurface(ZoneType::Basement, kPaintNone, 0, 0xffffffffu, false, -1) == Surface::Concrete);
+    // Paint overrides the zone.
+    CHECK(classifySurface(ZoneType::Interior, kPaintCarpetBlue, 0, 0, false, 0) == Surface::Carpet);
+    CHECK(classifySurface(ZoneType::Interior, kPaintCarpetSand, 0, 0, false, 1) == Surface::Carpet);
+    CHECK(classifySurface(ZoneType::Interior, kPaintStairUp, 0, 0, false, 0) == Surface::Metal);
+    CHECK(classifySurface(ZoneType::Street, kPaintStairDown, 0, 0, true, 0) == Surface::Metal);
+    CHECK(classifySurface(ZoneType::Street, kPaintManhole, 0, 0, false, 0) == Surface::Metal);
+    // Rain: puddles outdoors (random patches, and oil / water stains), never indoors.
+    CHECK(classifySurface(ZoneType::Street, kPaintNone, 0xffffffffu, 0u, true, 0) == Surface::Puddle);
+    CHECK(classifySurface(ZoneType::Street, kPaintNone, 0xffffffffu, 0xffffffffu, true, 0) == Surface::Concrete);
+    CHECK(classifySurface(ZoneType::Yard, kPaintStain, 0xffffffffu, 0xffffffffu, true, 0) == Surface::Puddle);
+    CHECK(classifySurface(ZoneType::Street, kPaintStain, 0xffffffffu, 0xffffffffu, false, 0) == Surface::Concrete);   // dry
+    CHECK(classifySurface(ZoneType::Interior, kPaintStain, 0, 0u, true, 0) == Surface::Tile);
+    // Loudness ordering: carpet and grass are quiet, metal and gravel carry.
+    CHECK(surfaceLoudness(Surface::Carpet) < surfaceLoudness(Surface::Grass));
+    CHECK(surfaceLoudness(Surface::Grass) < surfaceLoudness(Surface::Concrete));
+    CHECK(surfaceLoudness(Surface::Concrete) < surfaceLoudness(Surface::Gravel));
+    CHECK(surfaceLoudness(Surface::Gravel) < surfaceLoudness(Surface::Metal));
+}
+
+TEST(surface_lookup_from_the_map) {
+    {
+        GameTest t;
+        t.setMap({}, {}, ZoneType::Yard);
+        CHECK(t.surfaceAt(500, 500) == Surface::Gravel);
+        t.paintAt(895, 895, kPaintCarpetBlue);
+        CHECK(t.surfaceAt(895, 895) == Surface::Carpet);
+        t.paintAt(1195, 1195, kPaintStairUp);
+        CHECK(t.surfaceAt(1195, 1195) == Surface::Metal);
+        CHECK(t.surfaceAt(500, 500) == Surface::Gravel);   // neighbours unaffected
+    }
+    {
+        GameTest t;
+        t.setMap({}, {}, ZoneType::Interior);
+        CHECK(t.surfaceAt(500, 500) == Surface::Tile);
+        t.setLevelKind(1);
+        CHECK(t.surfaceAt(500, 500) == Surface::Wood);
+    }
+    {
+        GameTest t;
+        t.setMap({}, {}, ZoneType::Street);
+        CHECK(t.surfaceAt(500, 500) == Surface::Concrete);
+        t.paintAt(695, 695, kPaintStain);
+        CHECK(t.surfaceAt(695, 695) == Surface::Concrete);
+        t.setWet(true);
+        CHECK(t.surfaceAt(695, 695) == Surface::Puddle);
+        // Some, but not all, of an open wet street is puddle.
+        int puddles = 0, total = 0;
+        for (int x = 100; x < 3000; x += 37) {
+            for (int y = 100; y < 3000; y += 37) {
+                puddles += t.surfaceAt(x, y) == Surface::Puddle;
+                total++;
+            }
+        }
+        CHECK(puddles > total / 30 && puddles < total / 3);
+    }
+    {
+        // Real generated levels: every surface that the generator can lay down shows up somewhere on some layout.
+        bool seen[kSurfaceCount] = {};
+        for (int layout = 0; layout < 6; layout++) {
+            GameTest t(layout, 3);
+            for (int x = 40; x < cfg::MAP_W; x += 53) {
+                for (int y = 40; y < cfg::MAP_H; y += 53) {
+                    seen[static_cast<int>(t.surfaceAt(x, y))] = true;
+                }
+            }
+        }
+        CHECK(seen[static_cast<int>(Surface::Concrete)]);
+        CHECK(seen[static_cast<int>(Surface::Gravel)]);
+        CHECK(seen[static_cast<int>(Surface::Tile)]);
+        CHECK(seen[static_cast<int>(Surface::Carpet)]);
+        CHECK(seen[static_cast<int>(Surface::Metal)]);
+    }
+}
+
+TEST(every_weapon_has_a_gun_sound_class) {
+    bool used[kGunClassCount] = {};
+    for (int id = 0; id < loadout::WEAPON_COUNT; id++) {
+        const loadout::WeaponDef& wd = loadout::def(id);
+        GunClass open = gunClassFor(wd.report, wd.style, false);
+        GunClass supp = gunClassFor(wd.report, wd.style, true);
+        CHECK(open != GunClass::SuppRifle && open != GunClass::SuppPistol);
+        CHECK(supp == GunClass::SuppRifle || supp == GunClass::SuppPistol);
+        used[static_cast<int>(open)] = true;
+    }
+    for (int c = 0; c <= static_cast<int>(GunClass::Sniper); c++) {
+        CHECK_MSG(used[c], "%s", gunClassName(static_cast<GunClass>(c)));
+    }
+    CHECK(gunClassFor(loadout::Report::Rifle, loadout::GunStyle::Lmg, false) == GunClass::Lmg);
+    CHECK(gunClassFor(loadout::Report::Rifle, loadout::GunStyle::Ak, false) == GunClass::Rifle);
+}
+
+namespace {
+
+// Peak and RMS of a decoded WAV (16-bit mono). Returns false when it does not load.
+bool waveLevels(const std::string& path, double& peak, double& rms, double& seconds) {
+    Wave w = LoadWave(path.c_str());
+    if (!IsWaveValid(w) || w.sampleSize != 16 || w.channels != 1) {
+        UnloadWave(w);
+        return false;
+    }
+    const auto* s = static_cast<const int16_t*>(w.data);
+    double sum = 0;
+    peak = 0;
+    for (unsigned i = 0; i < w.frameCount; i++) {
+        double v = s[i] / 32768.0;
+        peak = std::max(peak, std::fabs(v));
+        sum += v * v;
+    }
+    rms = std::sqrt(sum / std::max(1u, w.frameCount));
+    seconds = static_cast<double>(w.frameCount) / w.sampleRate;
+    UnloadWave(w);
+    return true;
+}
+
+} // namespace
+
+TEST(synthesised_sound_assets_exist_decode_and_do_not_clip) {
+    SetTraceLogLevel(LOG_WARNING);
+    int files = 0;
+    auto check = [&](const std::string& name, double minSec, double maxSec) {
+        const std::string path = "assets/sounds/" + name + ".wav";
+        double peak = 0, rms = 0, sec = 0;
+        bool ok = waveLevels(path, peak, rms, sec);
+        CHECK_MSG(ok, "%s", path.c_str());
+        if (!ok) {
+            return;
+        }
+        files++;
+        CHECK_MSG(peak > 0.2 && peak < 0.99, "%s peak %.3f", name.c_str(), peak);   // audible, not clipping
+        CHECK_MSG(rms > 0.005, "%s rms %.4f", name.c_str(), rms);                  // not silent
+        CHECK_MSG(sec >= minSec && sec <= maxSec, "%s %.2fs", name.c_str(), sec);
+    };
+    for (int c = 0; c < kGunClassCount; c++) {
+        const std::string base = std::string("gun_") + gunClassName(static_cast<GunClass>(c));
+        const bool supp = c >= static_cast<int>(GunClass::SuppRifle);
+        for (int v = 1; v <= 3; v++) {
+            check(base + "_in_" + std::to_string(v), 0.5, 2.0);
+            check(base + "_out_" + std::to_string(v), 0.7, 2.5);
+        }
+        if (!supp) {
+            for (int v = 1; v <= 2; v++) {
+                check(base + "_far_" + std::to_string(v), 1.0, 3.0);
+            }
+        }
+    }
+    for (int s = 0; s < kSurfaceCount; s++) {
+        for (int v = 1; v <= 5; v++) {
+            check(std::string("step_") + surfaceName(static_cast<Surface>(s)) + "_" + std::to_string(v), 0.2, 0.6);
+        }
+    }
+    for (int v = 1; v <= 3; v++) {
+        check("hit_marker_" + std::to_string(v), 0.05, 0.4);
+        check("glass_" + std::to_string(v), 0.4, 1.5);
+        check("lock_click_" + std::to_string(v), 0.03, 0.3);
+    }
+    for (int v = 1; v <= 2; v++) {
+        check("dry_fire_" + std::to_string(v), 0.05, 0.4);
+    }
+    check("lock_open", 0.1, 0.6);
+    std::printf("    %d synthesised sound files decoded, none clipping\n", files);
+}
+
+TEST(footstep_surfaces_differ_in_tone_and_guns_differ_in_weight) {
+    // Crude spectral check: zero-crossing rate per second separates dull (carpet, wood) from bright (gravel, tile).
+    auto zcr = [](const std::string& name) {
+        Wave w = LoadWave(("assets/sounds/" + name + ".wav").c_str());
+        double crossings = 0;
+        const auto* s = static_cast<const int16_t*>(w.data);
+        for (unsigned i = 1; i < w.frameCount && IsWaveValid(w); i++) {
+            crossings += (s[i - 1] < 0) != (s[i] < 0);
+        }
+        double rate = IsWaveValid(w) ? crossings / (static_cast<double>(w.frameCount) / w.sampleRate) : -1;
+        UnloadWave(w);
+        return rate;
+    };
+    CHECK(zcr("step_carpet_1") < zcr("step_gravel_1"));
+    CHECK(zcr("step_wood_1") < zcr("step_gravel_1"));
+    CHECK(zcr("step_concrete_1") < zcr("step_gravel_1"));
+    // A distant shot is duller than the close one; a shotgun is heavier than a pistol.
+    CHECK(zcr("gun_rifle_far_1") < zcr("gun_rifle_out_1"));
+    CHECK(zcr("gun_shotgun_out_1") < zcr("gun_pistol_out_1"));
 }
 
 // ============================================================

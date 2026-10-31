@@ -30,7 +30,7 @@ void Game::cycleFireMode() {
     player.fireMode[player.weapon] = cur;
     player.burstLeft = 0;
     shootMsg(std::string("FIRE: ") + FIRE_MODE_NAMES[cur]);
-    clickSound();
+    selectorClick();
 }
 
 // F key: kick the door in front of you. Knocks closed doors open,
@@ -108,7 +108,7 @@ void Game::updateDoorInteraction(double dt) {
     pickProgress = std::min(1.0, pickProgress + dt / bal::LOCKPICK_TIME);
     // Tension wrench clicks: barely audible, even up close.
     if (static_cast<int>(before * 9) != static_cast<int>(pickProgress * 9)) {
-        audio.playTone(2400 + rand.nextDouble() * 900, 12, 0.08);
+        lockSound(false);
         playerNoise(bal::NOISE_LOCKPICK, sound::Category::Door, "LOCKPICKING");
     }
     if (pickProgress >= 1.0) {
@@ -117,7 +117,7 @@ void Game::updateDoorInteraction(double dt) {
         interactLatch = true;
         pickDoor = -1;
         pickProgress = 0;
-        audio.playTone(900, 40, 0.18);
+        lockSound(true);
         playAt(sfx.doorOpen, d.centerX(), d.centerY(), 0.35, 900, 1.08);
         playerNoise(bal::NOISE_DOOR_OPEN_QUIET, sound::Category::Door, "OPENING DOOR");
         shootMsg("LOCK PICKED");
@@ -343,7 +343,11 @@ void Game::meleeKey() {
     const loadout::MeleeDef& md = loadout::melee(player.melee);
     player.meleeT = md.time;
     player.meleeStruck = false;
-    audio.playTone(900 + rand.nextDouble() * 200, 70, 0.06);   // the swish
+    if (audio.valid(sfx.whoosh)) {
+        playLocal(sfx.whoosh, 0.22, 1.3 + rand.nextDouble() * 0.25);   // the swish
+    } else {
+        audio.playTone(900 + rand.nextDouble() * 200, 70, 0.06);
+    }
 }
 
 double Game::meleeProgress() const {
@@ -485,7 +489,7 @@ void Game::toggleLaser() {
     player.laserOn = !player.laserOn;
     const char* what = wdef().laser == 4 ? "FLASHLIGHT" : "LASER";
     shootMsg(std::string(what) + (player.laserOn ? " ON" : " OFF"));
-    clickSound();
+    selectorClick();
 }
 
 void Game::startReload() {
@@ -870,7 +874,11 @@ void Game::updateSuppressorFit(double dt) {
     // Thread clicks while it twists.
     for (double mark : {0.45, 0.58, 0.71}) {
         if (before < mark && now >= mark) {
-            audio.playTone(1500 + rand.nextDouble() * 300, 18, 0.12);
+            if (audio.valid(sfx.magClick)) {
+                playLocal(sfx.magClick, 0.25, 1.1 + rand.nextDouble() * 0.3);
+            } else {
+                audio.playTone(1500 + rand.nextDouble() * 300, 18, 0.12);
+            }
         }
     }
     if (player.suppressorT <= 0) {
@@ -1557,7 +1565,7 @@ void Game::updateEffects(double dt) {
                     particles.push_back(p);
                 }
                 if (std::hypot(px - player.x, py - player.y) < 1500) {
-                    audio.playTone(3600 + rand.nextDouble() * 1200, 40, 0.07);
+                    glassSound(px, py);
                 }
             }
         }
@@ -1734,9 +1742,7 @@ void Game::breakPane(int key, double x, double y) {
     }
     emitSound(x, y, 90, sound::Category::Impact, -1, 0.8);
     if (std::hypot(x - player.x, y - player.y) < 1800) {
-        audio.playTone(3100 + rand.nextDouble() * 500, 90, 0.16);
-        audio.playTone(5200 + rand.nextDouble() * 800, 60, 0.12, 25);
-        audio.playTone(2300, 140, 0.1, 60);
+        glassSound(x, y);
     }
 }
 

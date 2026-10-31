@@ -325,9 +325,13 @@ Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard,
 
 Audio is positional: stereo pan from the bearing, distance falloff, softer from behind. Sound through walls and closed doors plays a **low-pass filtered copy** of the sample, so it really sounds muffled.
 
+**Gunfire** is a different sound for each weapon class (rifle, light machine gun, SMG, pistol, revolver, shotgun, sniper, and a soft suppressed rifle / pistol): a sharp crack, a low body thump, bolt or slide action and falling brass, then a tail that depends on where the shooter stands. Indoors it is a dense room reverb; outdoors it is a ground slap with a few echoes off distant walls. Every shot picks one of several variants and a slightly different pitch. Enemy gunfire from far away or out of sight uses a dull, delayed distant recording.
+
+**Footsteps** depend on the surface under the feet, for you and for every soldier and civilian: concrete and asphalt, gravel (the yard), grass (the courtyard patches), wood (upper floors), metal (stairs, manhole covers, warehouse hazard stripes), carpet, tile (ground-floor interiors) and puddles when it rains. Crouching, walking and sprinting differ in loudness and pitch, and the surface changes it too (carpet and grass are soft, metal and gravel carry). This is audio only: how far soldiers hear you is unchanged and follows your stance as before. Hit markers, the fire-selector click, lockpicking, breaking glass and lamps are samples too.
+
 You hear enemy footsteps (walking, running, sneaking), gunfire (near and distant samples), reloads, pain and death cries, shouted callouts, radio chatter from squad mates' radios, and doors. Cooldowns and limits stop it becoming a wall of sound.
 
-The rain is a synthesised noise loop and thunder is reshaped from an explosion recording. Sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
+The rain is a synthesised noise loop and thunder is reshaped from an explosion recording. Gunfire, footsteps and the small effects are synthesised offline by [tools/make_gun_sounds.py](tools/make_gun_sounds.py) and [tools/make_step_sounds.py](tools/make_step_sounds.py) (numpy and scipy, deterministic; no recordings). The other sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
 
 ## How it renders
 
@@ -366,7 +370,7 @@ src/
     ├── GameStages.cpp    #   sealed gates, section garrisons, objectives, extraction
     └── GameHud.cpp       #   HUD, noise meter, maps, death screen
 tests/                    # make test
-tools/                    # process_sounds.py
+tools/                    # process_sounds.py, make_gun_sounds.py, make_step_sounds.py, check_sounds.py
 assets/                   # Textures and sounds
 ```
 

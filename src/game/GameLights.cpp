@@ -157,8 +157,7 @@ void Game::breakLight(int index) {
     }
     emitSound(l.x, l.y, 80, sound::Category::Impact, -1, 0.6);
     if (std::hypot(l.x - player.x, l.y - player.y) < 1800) {
-        audio.playTone(2600 + rand.nextDouble() * 400, 70, 0.15);
-        audio.playTone(160, 120, 0.12, 20);
+        glassSound(l.x, l.y);
     }
 }
 
