@@ -22,6 +22,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Flashlight floor beam was nearly invisible at night (it multiplied an already near-black pixel); it now blends toward the unlit ground colour inside the cone, so a warm pool shows on the floor. Seen in a screenshot (`--attach 0 0 0 0 0 18 0 --time 2 --pitch -0.25`; note attachment ids: FLASHLIGHT is 18, 16 is the IR laser).
 - Intimidate discoverability: `intimidateTarget()` shared by the key and the HUD; green crosshair and a `[I] ORDER HANDS UP` hint (first ~7 s of eligibility per session). Seen in a screenshot (`--frame-enemy --seed 3`).
 - Batch 2 review fixes: surrendered men ignore sound, radio and squad logic (no more shouting 'engaged' with hands up); civilians who surrender give no points and still cost the civilian penalty if shot (`wasCivilian`); `intimidateCd`/`surrenders` reset per round; `ensureSafeSpawn` avoids stair patches and sets `stairLatch`.
 - Environment is applied before floors are built, so baked shading uses the right sun (dead rebuild branch removed).

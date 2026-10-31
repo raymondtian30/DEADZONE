@@ -1049,6 +1049,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                         b = static_cast<int>(b * (1 - mirror) + E.skyHorizon.b * 0.8 * mirror);
                     }
                 }
+                const int texR = r, texG = g, texB = b;   // the unlit ground colour, for the torch beam below
                 // Light level: open air follows the sky, buildings keep their own lights on.
                 // Where fixtures have been shot out it is darker (outside, only after dark).
                 int lit = open && !lampsOn ? 256 : 256 - ((darkCells[zcy * zgW + zcx] * 102) >> 8);
@@ -1068,10 +1069,11 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                     // The torch beam on the ground: bright in the cone, fading with distance.
                     const double fall = flashlightFall(along);
                     if (fall > 0) {
-                        const int k = 256 + static_cast<int>(flashCols[x] * fall * 420);
-                        r = std::min(255, r * k >> 8);
-                        g = std::min(255, (g * k >> 8) * 250 >> 8);
-                        b = std::min(255, (b * k >> 8) * 232 >> 8);
+                        // The beam lights the ground itself, so it shows at night when the ambient is nearly black.
+                        const int k = static_cast<int>(flashCols[x] * fall * 256);
+                        r += std::max(0, (texR * 215 >> 8) - r) * k >> 8;
+                        g += std::max(0, (texG * 205 >> 8) - g) * k >> 8;
+                        b += std::max(0, (texB * 185 >> 8) - b) * k >> 8;
                     }
                 }
                 if (floor && shadeOn) {

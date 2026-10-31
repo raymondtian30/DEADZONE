@@ -15,7 +15,8 @@
   - README stage text (line ~167) still says "kill everyone in the section".
   - A section can read clear while an undrawn hidden gunman is alive (design side effect; document it).
 
-- Many rendering changes in the latest batch were not seen on screen (no display): flashlight beam, second-storey exteriors, gunsmith view controls, LOOK page, crumple animation, hands-up pose. See PROGRESS.md.
+- Seen on screen now: intimidate hint/crosshair, flashlight floor beam. Still unseen: flashlight on walls and soldiers (looks faint at night), no visible flashlight body on the first-person gun, second-storey exteriors, LOOK page, hands-up pose, crumple.
+- (older note) Many rendering changes in the latest batch were not seen on screen (no display): flashlight beam, second-storey exteriors, gunsmith view controls, LOOK page, crumple animation, hands-up pose. See PROGRESS.md.
 - `CLAUDE.md` has a stray `r` before its first heading (accidental IDE edit).
 
 ## Environment traps
