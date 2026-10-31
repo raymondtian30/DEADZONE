@@ -180,7 +180,9 @@ inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 // ---- intimidate ----
 // The intimidate key shouts at whoever you are looking at: anyone unaware (or a bystander) surrenders and is
 // gone a moment later for a few points; a soldier who is already alert shoots instead.
-inline constexpr double CIVILIAN_FLEE_HOSTILE = 1.6;   // seconds a scared bystander runs before turning hostile
+inline constexpr double GUN_DROP_CHANCE = 0.10;         // chance a dead hostile soldier drops a gun
+inline constexpr double CIVILIAN_GUN_RANGE = 350;       // a bystander this close to a loose gun goes for it (about 3.5 m)
+inline constexpr double GUN_PICKUP_RADIUS = 45;         // close enough to pick it up
 inline constexpr double HEAD_SHAKE_TIME = 0.9;   // a refusal to surrender: shake the head, then fire
 inline constexpr double INTIMIDATE_RANGE = 650;
 inline constexpr double INTIMIDATE_COOLDOWN = 1.2;

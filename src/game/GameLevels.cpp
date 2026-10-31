@@ -34,6 +34,7 @@ void Game::adoptLayout(MapLayout& m) {
     levelName = m.level == 1 ? "UPPER FLOOR" : m.level == -1 ? "BASEMENT" : "GROUND FLOOR";
     enemies.clear();
     grenades.clear();
+    gunDrops.clear();
     soundEvents.clear();
     radioQueue.clear();
 }
@@ -74,6 +75,7 @@ void Game::stashInto(LevelData& out) {
     out.enemies = std::move(enemies);
     out.soundEvents = std::move(soundEvents);
     out.grenades = std::move(grenades);
+    out.gunDrops = std::move(gunDrops);
 }
 
 void Game::restoreFrom(LevelData& in) {
@@ -112,6 +114,7 @@ void Game::restoreFrom(LevelData& in) {
     enemies = std::move(in.enemies);
     soundEvents = std::move(in.soundEvents);
     grenades = std::move(in.grenades);
+    gunDrops = std::move(in.gunDrops);
 }
 
 void Game::standByStairs(bool onTheFloor) {

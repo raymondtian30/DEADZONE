@@ -293,14 +293,16 @@ struct GameTest {
         for (auto& l : game.levels) for (const Enemy& e : l.enemies) n += !e.dead && e.civilian;
         return n;
     }
-    size_t addCivilian(double x, double y, bool concealed = false) {
+    size_t addCivilian(double x, double y) {
         game.enemies.emplace_back(x, y, game.rand);
         Enemy& c = game.enemies.back();
         c.civilian = c.civvies = true;
-        c.concealed = concealed;
         c.health = c.maxHealth = 40;
         return game.enemies.size() - 1;
     }
+    void addGunDrop(double x, double y) { game.gunDrops.push_back({x, y}); }
+    size_t gunDropCount() { return game.gunDrops.size(); }
+    void kill(size_t i) { game.killEnemy(game.enemies[i], false); }
     double panic(size_t i) { return game.enemies[i].panicT; }
     double spawnGrace() { return game.spawnGraceT; }
     void setGore(bool on) { settings::Settings s = game.settings(); s.gore = on; game.setSettings(s); }
@@ -3722,15 +3724,13 @@ TEST(civilians_wander_cost_points_when_shot_and_hidden_gunmen_draw) {
     t.damage(0, 1000);
     CHECK(t.enemy(0).dead && t.player().score == score - bal::PENALTY_CIVILIAN_SCORE);
     CHECK(t.killCount() == 0);                      // not counted as a kill
+    // Nobody turns hostile just for being close to the player.
     GameTest h;
     h.setMap({});
     h.placePlayer(1000, 1800, 0);
-    h.addEnemy(1250, 1800, cfg::kPi, bal::Personality::Cautious);
-    h.enemy(0).civilian = true;
-    h.enemy(0).civvies = true;
-    h.enemy(0).concealed = true;
-    h.run(1.5);
-    CHECK(!h.enemy(0).civilian);                    // within 380 units it drew its gun
+    const size_t near = h.addCivilian(1250, 1800);
+    h.run(8.0);
+    CHECK(h.enemy(near).civilian);
 }
 
 TEST(a_bystander_who_is_shot_scares_the_others_and_makes_soldiers_suspicious) {
@@ -3774,70 +3774,53 @@ TEST(a_soldier_dying_next_to_another_alerts_him_and_scares_bystanders) {
     CHECK(t.enemy(civ).civilian && !t.enemy(civ).aw.atLeast(AwareState::Alert));   // scared, not an alerted soldier
 }
 
-TEST(a_bystander_who_runs_scared_turns_hostile_after_the_run) {
+TEST(a_bystander_who_runs_scared_stays_a_bystander) {
     GameTest t;
     t.setMap({});
     t.placePlayer(1000, 1800, 0);
     const size_t witness = t.addCivilian(1600, 1850);
-    t.enemy(witness).panicT = 6.0;                                   // something scared them
-    t.run(0.6);
-    CHECK(t.enemy(witness).civilian);                                // still running, still a bystander
-    t.run(bal::CIVILIAN_FLEE_HOSTILE + 0.5);
-    CHECK(!t.enemy(witness).civilian);                               // the run is over: they are hostile
-    CHECK(t.enemy(witness).aw.atLeast(AwareState::Alert));
-    // One who calms down before the run is over stays a bystander.
+    t.enemy(witness).panicT = 6.0;
+    t.run(8.0);
+    CHECK(t.enemy(witness).civilian);
+}
+
+TEST(a_bystander_near_a_loose_gun_picks_it_up_and_turns_hostile) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const size_t c = t.addCivilian(2000, 1800);
+    t.addGunDrop(2000 + bal::CIVILIAN_GUN_RANGE * 0.6, 1800);       // a few metres away
+    t.run(8.0);
+    CHECK(!t.enemy(c).civilian);
+    CHECK(t.gunDropCount() == 0);                                   // the gun is gone
+    // A gun well out of reach changes nothing.
+    GameTest f;
+    f.setMap({});
+    f.placePlayer(1000, 1800, 0);
+    const size_t d = f.addCivilian(2000, 1800);
+    f.addGunDrop(2000 + bal::CIVILIAN_GUN_RANGE * 2, 1800);
+    f.run(3.0);
+    CHECK(f.enemy(d).civilian && f.gunDropCount() == 1);
+}
+
+TEST(hostile_soldiers_sometimes_drop_a_gun_when_they_die_and_bystanders_never_do) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const int n = 600;
+    for (int i = 0; i < n; i++) {
+        t.addEnemy(2000, 1800, 0, bal::Personality::Cautious);
+        t.kill(t.enemyCount() - 1);
+    }
+    const double frac = static_cast<double>(t.gunDropCount()) / n;
+    CHECK(frac > bal::GUN_DROP_CHANCE * 0.5 && frac < bal::GUN_DROP_CHANCE * 1.6);
     GameTest c;
     c.setMap({});
     c.placePlayer(1000, 1800, 0);
-    const size_t calm = c.addCivilian(1600, 1850);
-    c.enemy(calm).panicT = 0.5;
-    c.run(3.0);
-    CHECK(c.enemy(calm).civilian);
-}
-
-TEST(a_hidden_gunman_is_not_punished_as_a_civilian_and_fights_when_hit) {
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, 0);
-    const size_t g = t.addCivilian(1400, 1800, true);
-    const int score = t.player().score;
-    t.damage(g, 1000);
-    CHECK(t.enemy(g).dead && t.player().score == score);            // no civilian penalty
-    CHECK(t.killCount() == 1);                                      // it counts as a kill
-    GameTest h;
-    h.setMap({});
-    h.placePlayer(1000, 1800, 0);
-    const size_t wounded = h.addCivilian(1400, 1800, true);
-    h.damage(wounded, 25);                                          // hurt (25 of 40), not dead
-    CHECK(!h.enemy(wounded).civilian);                              // the act is over
-    CHECK(h.enemy(wounded).health <= 60 - 25 + 0.01);               // and the wound stays: no healing by drawing
-}
-
-TEST(people_in_a_section_the_player_has_not_reached_never_reveal_or_react) {
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, 0);
-    const size_t g = t.addCivilian(1180, 1800, true);               // well inside the 380-unit reveal distance
-    t.enemy(g).stage = 5;                                           // a later section: dormant
-    t.run(6.0);
-    CHECK(t.enemy(g).civilian && t.enemy(g).concealed);             // still pretending
-    GameTest u;
-    u.setMap({});
-    u.placePlayer(1000, 1800, 0);
-    const size_t g2 = u.addCivilian(1180, 1800, true);              // same, but in the player's own section
-    u.run(6.0);
-    CHECK(!u.enemy(g2).civilian);                                   // this one draws
-}
-
-TEST(a_revealed_gunman_counts_toward_a_stage_and_a_hidden_one_does_not) {
-    GameTest t(7, 2, true);
-    CHECK(t.stageCount() == 3);
-    const int before = t.stageLeft(0);
-    const size_t g = t.addCivilian(t.player().x + 500, t.player().y, true);
-    t.enemy(g).stage = 0;
-    CHECK(t.stageLeft(0) == before);                                // hidden: not counted, cannot block the gate
-    t.damage(g, 5);                                                 // wounded: he draws
-    CHECK(!t.enemy(g).civilian && t.stageLeft(0) == before + 1);    // now he is a soldier of that section
+    for (int i = 0; i < 100; i++) {
+        c.kill(c.addCivilian(2000, 1800));
+    }
+    CHECK(c.gunDropCount() == 0);
 }
 
 TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
@@ -3967,18 +3950,6 @@ TEST(intimidate_makes_the_unaware_and_bystanders_surrender_and_the_alert_shoot) 
     CHECK(!a.enemy(0).surrendered && a.enemy(0).aw.atLeast(AwareState::Alert));
     CHECK(a.enemy(0).headShakeT > 0.5);                              // he shakes his head: that is the refusal
     CHECK(a.enemy(0).reaction >= bal::HEAD_SHAKE_TIME - 0.01);       // and only then opens fire
-    // An unaware hostile (a hidden gunman) surrenders like anyone else, and stays a hostile, not a bystander.
-    GameTest h;
-    h.setMap({});
-    h.placePlayer(1000, 1800, 0);
-    h.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
-    h.enemy(0).civilian = true;
-    h.enemy(0).civvies = true;
-    h.enemy(0).concealed = true;
-    const int hscore = h.player().score;
-    h.game.intimidate();
-    CHECK(h.enemy(0).surrendered && !h.enemy(0).wasCivilian && h.player().score == hscore + bal::SURRENDER_SCORE);
-    CHECK(h.hudMsg().empty());                              // no captions for any of it
     // Out of range, or not in front: nothing happens (and the cooldown stops spamming).
     GameTest f;
     f.setMap({});

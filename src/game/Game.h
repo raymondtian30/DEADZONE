@@ -389,7 +389,7 @@ private:
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     void updateCivilian(Enemy& e, double dt);
-    void revealHostile(Enemy& e);
+    void armCivilian(Enemy& e);
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();
@@ -626,6 +626,7 @@ private:
     void drawFireballs(Canvas& g) const;
     void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;
+    void drawGunDrops(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
 
     // ---- GameActorRender.cpp ----
@@ -692,6 +693,7 @@ private:
     Vec2 levelSpawn;
     std::vector<Enemy> enemies;
     std::vector<Grenade> grenades;
+    std::vector<GunDrop> gunDrops;
     int nextEnemyId = 1;
     std::vector<Ping> pings;
     std::vector<Bullet> bullets;
@@ -957,6 +959,7 @@ private:
         std::vector<Enemy> enemies;
         std::vector<SoundEvent> soundEvents;
         std::vector<Grenade> grenades;
+        std::vector<GunDrop> gunDrops;
     };
     std::vector<LevelData> levels;   // index 0 is the ground floor; the active slot is an empty shell
     int curLevel = 0;

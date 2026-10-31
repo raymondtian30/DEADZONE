@@ -167,6 +167,7 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
     if (!append) {
         enemies.clear();
         grenades.clear();
+        gunDrops.clear();
     }
     const int main = nav.largestComponent();
     std::vector<Vec2> placed;
@@ -246,7 +247,6 @@ void Game::spawnCivilians(int count, const IRect* area, int stage) {
         c.stage = stage == -2 ? stageAt(p.x, p.y) : stage;
         c.civilian = true;
         c.civvies = true;
-        c.concealed = rand.nextDouble() < 0.3;
         c.health = c.maxHealth = 40;
         c.personality = bal::Personality::Cautious;
         c.post = p;

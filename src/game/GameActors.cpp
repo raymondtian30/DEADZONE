@@ -148,42 +148,45 @@ void Game::updateEnemies(double dt) {
 }
 
 // Bystanders wander near where they were found, and bolt when shots ring out or a gun is pointed at them.
-// A concealed hostile walks up to the player instead, and draws once close or once the shooting starts.
+// They only ever turn hostile by getting to a loose gun (one a dead soldier dropped) within a few metres.
 void Game::updateCivilian(Enemy& e, double dt) {
     e.panicT = std::max(0.0, e.panicT - dt);
     const Vec2 p{player.x, player.y};
     const double d = std::hypot(p.x - e.x, p.y - e.y);
-    // People in a section the player has not reached yet go about their day: they neither notice nor react,
-    // and a hidden gunman there stays hidden.
+    // People in a section the player has not reached yet go about their day: they neither notice nor react.
     const bool awake = !dormant(e);
     const bool sees = awake && d < 1300 && player.health > 0 && los(e.x, e.y, p.x, p.y);
     const bool shooting = awake && meterPeak > 100 && d < 1600;
     const bool aimedAt = sees && ads01 > 0.5 && d < 600
             && std::fabs(normAng(std::atan2(e.y - player.y, e.x - player.x) - player.angle)) < 0.2;
-    if (e.concealed) {
-        if (sees) {
-            e.revealT += dt;
-            if (d < 380 || e.revealT > 5.0 || shooting) {
-                revealHostile(e);
-                return;
-            }
-            if (!e.hasGoal || e.waitT <= 0) {
-                setGoal(e, p, 2);   // walks straight at you: nothing a bystander would do
-                e.waitT = 1.0;
-            }
-        } else {
-            e.revealT = std::max(0.0, e.revealT - dt);
-        }
-    } else if (shooting || aimedAt) {
+    if (shooting || aimedAt) {
         e.panicT = 7.0;
     }
-    if (!e.concealed && e.panicT > 0) {
-        // Running scared is no longer harmless: a bystander who bolts comes back armed and hostile.
-        e.fleeT += dt;
-        if (e.fleeT > bal::CIVILIAN_FLEE_HOSTILE) {
-            revealHostile(e);
+    if (awake) {
+        // The nearest loose gun in reach: walk to it, and pick it up on arrival.
+        size_t best = gunDrops.size();
+        double bd = bal::CIVILIAN_GUN_RANGE;
+        for (size_t i = 0; i < gunDrops.size(); i++) {
+            const double gd = std::hypot(gunDrops[i].x - e.x, gunDrops[i].y - e.y);
+            if (gd < bd && los(e.x, e.y, gunDrops[i].x, gunDrops[i].y)) {
+                bd = gd;
+                best = i;
+            }
+        }
+        if (best < gunDrops.size()) {
+            if (bd < bal::GUN_PICKUP_RADIUS) {
+                gunDrops.erase(gunDrops.begin() + static_cast<std::ptrdiff_t>(best));
+                armCivilian(e);
+                return;
+            }
+            setGoal(e, {gunDrops[best].x, gunDrops[best].y}, 4);
+            e.waitT = 0.5;
+            moveEnemy(e, dt);
+            updateFacing(e, dt);
             return;
         }
+    }
+    if (e.panicT > 0) {
         if (!e.hasGoal || e.waitT <= 0) {
             const double ax = (e.x - p.x) / std::max(1.0, d), ay = (e.y - p.y) / std::max(1.0, d);
             Vec2 away;
@@ -192,8 +195,7 @@ void Game::updateCivilian(Enemy& e, double dt) {
             }
             e.waitT = 1.2;
         }
-    } else if (!e.concealed && !e.hasGoal && e.waitT <= 0) {
-        e.fleeT = 0;
+    } else if (!e.hasGoal && e.waitT <= 0) {
         Vec2 w;
         if (randomReachableNear(e.post, 80, 650, w)) {
             setGoal(e, w, 2);
@@ -210,7 +212,7 @@ void Game::updateCivilian(Enemy& e, double dt) {
 Game::CompoundState Game::compoundState() const {
     CompoundState st;
     for (const Enemy& e : enemies) {
-        if (e.dead || e.civilian || e.surrendered || e.concealed || dormant(e)) {
+        if (e.dead || e.civilian || e.surrendered || dormant(e)) {
             continue;
         }
         if (e.aw.atLeast(AwareState::Alert)) {
@@ -274,12 +276,11 @@ void Game::intimidate() {
         }
         return;
     }
-    const bool innocent = e.civilian && !e.concealed;   // a hidden gunman who gives up is still a hostile
+    const bool innocent = e.civilian;
     e.surrendered = true;
     e.wasCivilian = innocent;
     e.surrenderT = bal::SURRENDER_TIME;
     e.civilian = false;
-    e.concealed = false;
     e.panicT = 0;
     e.burstLeft = 0;
     clearGoal(e);
@@ -290,13 +291,12 @@ void Game::intimidate() {
     }
 }
 
-// The bystander was a gunman all along: a pistol comes out and they open fire.
-void Game::revealHostile(Enemy& e) {
+// The bystander has picked up a loose gun: they turn hostile and open fire.
+void Game::armCivilian(Enemy& e) {
     e.civilian = false;
-    e.concealed = false;
     e.personality = bal::Personality::Aggressive;
     e.ammo = bal::ENEMY_MAG;
-    // A soldier's toughness, but keep the damage already taken: a wounded gunman does not heal by drawing.
+    // A soldier's toughness, but keep the damage already taken.
     const double taken = std::max(0.0, e.maxHealth - e.health);
     e.maxHealth = 60;
     e.health = std::max(1.0, e.maxHealth - taken);
@@ -1127,12 +1127,11 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.stun = std::max(e.stun, 0.12);
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.civilian) {
-        // A bystander hit: they scream and run, and the other bystanders nearby run with them. A hidden
-        // gunman who is hit but not killed gives up the act and fights back.
+        // A bystander hit: they scream and run, and the other bystanders nearby run with them.
         e.panicT = 9.0;
         e.waitT = 0;
         for (Enemy& o : enemies) {
-            if (&o != &e && !o.dead && o.civilian && !o.concealed
+            if (&o != &e && !o.dead && o.civilian
                     && std::hypot(o.x - e.x, o.y - e.y) < 800 && los(o.x, o.y, e.x, e.y)) {
                 o.panicT = 6.0;
                 o.waitT = 0;
@@ -1140,8 +1139,6 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
         }
         if (e.health <= 0) {
             killEnemy(e, headshot);
-        } else if (e.concealed) {
-            revealHostile(e);
         } else {
             playAt(pick(sfx.pain), e.x, e.y, 0.85, 1200, 1.15);
         }
@@ -1188,7 +1185,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     enemy.ragdollVY = (rand.nextDouble() - 0.5) * 40;
     spillBlood(enemy.x, enemy.y, player.x, player.y, headshot ? 1.6 : 1.0, true);
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
-    if ((enemy.civilian || enemy.wasCivilian) && !enemy.concealed) {
+    if (enemy.civilian || enemy.wasCivilian) {
         // Shooting a bystander: no reward, a score and money penalty.
         civiliansKilled++;
         player.score -= bal::PENALTY_CIVILIAN_SCORE;
@@ -1205,7 +1202,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
             if (od >= 900 || !los(o.x, o.y, enemy.x, enemy.y)) {
                 continue;
             }
-            if (o.civilian && !o.concealed && od < 900) {
+            if (o.civilian && od < 900) {
                 o.panicT = std::max(o.panicT, 6.0);
                 o.waitT = 0;
             } else if (!o.civilian && !dormant(o) && od < 900) {
@@ -1224,6 +1221,9 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
         return;
     }
     kills++;
+    if (rand.nextDouble() < bal::GUN_DROP_CHANCE) {
+        gunDrops.push_back({enemy.x, enemy.y});   // a loose gun on the floor: a bystander nearby may take it
+    }
     // Money: a base reward, a headshot bonus, and a bonus if the enemy
     // never saw the player.
     const bool undetected = enemy.aw.sinceSeen > 1e8;
@@ -1251,10 +1251,8 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
             continue;
         }
         if (o.civilian) {
-            if (!o.concealed) {
-                o.panicT = std::max(o.panicT, 6.0);
-                o.waitT = 0;
-            }
+            o.panicT = std::max(o.panicT, 6.0);
+            o.waitT = 0;
         } else if (!dormant(o)) {
             const AwareState before = o.aw.state;
             o.aw.alarm();

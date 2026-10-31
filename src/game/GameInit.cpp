@@ -74,6 +74,7 @@ void Game::resetRound() {
     soundEvents.clear();
     radioQueue.clear();
     grenades.clear();
+    gunDrops.clear();
     fireballs.clear();
     shake = 0;
     civilianNoticeT = 0;

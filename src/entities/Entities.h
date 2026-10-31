@@ -11,6 +11,11 @@
 #include "core/Random.h"
 #include "core/Weapons.h"
 
+// A gun lying on the floor where a hostile soldier died. A nearby bystander may pick it up (and turn hostile).
+struct GunDrop {
+    double x, y;
+};
+
 struct Player {
     double x = 0;
     double y = 0;
@@ -92,17 +97,14 @@ struct Enemy {
     int variant;
     int stage = -1;            // the section of a staged map this soldier belongs to (-1: none)
     // Civilians wear ordinary clothes and carry nothing in view. Most are harmless, and shooting one costs
-    // points and money; a few ("concealed") are hostile and draw a hidden pistol once they have got close.
+    // points and money; they only turn hostile by picking up a dropped gun (Game::updateCivilian).
     bool civilian = false;     // currently counts as a harmless civilian
     bool civvies = false;      // wears civilian clothes (even after drawing a gun)
-    bool concealed = false;    // a civilian who is really hostile
     double headShakeT = 0;     // seconds left shaking their head (refusing to surrender)
     bool wasCivilian = false;  // a bystander who was ordered to put their hands up: shooting them still costs
     bool surrendered = false;  // hands up, weapon dropped; removed when surrenderT runs out
     double surrenderT = 0;
     double panicT = 0;         // seconds left running from danger
-    double fleeT = 0;          // seconds a bystander has been running: past a point they turn hostile
-    double revealT = 0;        // time a concealed one has spent watching you
 
     // ---- body ----
     double x, y;
