@@ -236,8 +236,8 @@ struct GameTest {
     bool gateLocked(size_t i) { const int g = game.stages[i].gate; return g >= 0 && game.doors[static_cast<size_t>(g)].locked; }
     int stageLeft(int s) { return game.stageEnemiesLeft(s); }
     void killStage(int s) {
-        for (Enemy& e : game.enemies) if (e.stage == s) e.dead = true;
-        for (auto& l : game.levels) for (Enemy& e : l.enemies) if (e.stage == s) e.dead = true;
+        for (Enemy& e : game.enemies) if (e.stage == s && !e.civilian) e.dead = true;
+        for (auto& l : game.levels) for (Enemy& e : l.enemies) if (e.stage == s && !e.civilian) e.dead = true;
     }
     bool missionDone() { return game.missionDone; }
     Vec2 extraction() { return game.extraction; }
@@ -256,6 +256,22 @@ struct GameTest {
     void setHealth(double h) { game.player.health = h; }
     void damage(size_t i, double d) { game.damageEnemy(game.enemies[i], d, 1000, 1800); }
     int killCount() { return game.kills; }
+    int civiliansAlive() {
+        int n = 0;
+        for (const Enemy& e : game.enemies) n += !e.dead && e.civilian;
+        for (auto& l : game.levels) for (const Enemy& e : l.enemies) n += !e.dead && e.civilian;
+        return n;
+    }
+    size_t addCivilian(double x, double y, bool concealed = false) {
+        game.enemies.emplace_back(x, y, game.rand);
+        Enemy& c = game.enemies.back();
+        c.civilian = c.civvies = true;
+        c.concealed = concealed;
+        c.health = c.maxHealth = 40;
+        return game.enemies.size() - 1;
+    }
+    double panic(size_t i) { return game.enemies[i].panicT; }
+    size_t enemyCount() { return game.enemies.size(); }
     void laserKey() { game.toggleLaser(); }
     double jumpH() { return game.player.jumpH; }
     size_t paneAgeCount() { return game.paneAge.size(); }
@@ -2532,6 +2548,7 @@ TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
 TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extraction) {
     GameTest t(7, 2, true);
     CHECK(t.stageCount() == 3);
+    CHECK(t.civiliansAlive() > 0);                                      // bystanders are about, and must not block a stage
     const int money0 = t.money();
     t.killStage(0);
     t.run(0.2);
@@ -2960,6 +2977,68 @@ TEST(civilians_wander_cost_points_when_shot_and_hidden_gunmen_draw) {
     h.enemy(0).concealed = true;
     h.run(1.5);
     CHECK(!h.enemy(0).civilian);                    // within 380 units it drew its gun
+}
+
+TEST(a_bystander_who_is_shot_scares_the_others_and_makes_soldiers_suspicious) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const size_t victim = t.addCivilian(1500, 1800);
+    const size_t witness = t.addCivilian(1600, 1850);
+    t.addEnemy(1550, 1700, cfg::kPi, bal::Personality::Cautious);   // a soldier who can see the body
+    const size_t soldier = t.enemyCount() - 1;
+    const AwareState before = t.enemy(soldier).aw.state;
+    t.damage(victim, 1000);
+    CHECK(t.enemy(victim).dead);
+    CHECK(t.panic(witness) > 3.0);                                  // the neighbour runs
+    CHECK(t.enemy(soldier).aw.state > before || t.enemy(soldier).hasHeard);   // and the soldier has noticed
+}
+
+TEST(a_hidden_gunman_is_not_punished_as_a_civilian_and_fights_when_hit) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const size_t g = t.addCivilian(1400, 1800, true);
+    const int score = t.player().score;
+    t.damage(g, 1000);
+    CHECK(t.enemy(g).dead && t.player().score == score);            // no civilian penalty
+    CHECK(t.killCount() == 1);                                      // it counts as a kill
+    GameTest h;
+    h.setMap({});
+    h.placePlayer(1000, 1800, 0);
+    const size_t wounded = h.addCivilian(1400, 1800, true);
+    h.damage(wounded, 5);                                           // hurt, not dead
+    CHECK(!h.enemy(wounded).civilian);                              // the act is over
+}
+
+TEST(people_in_a_section_the_player_has_not_reached_never_reveal_or_react) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const size_t g = t.addCivilian(1180, 1800, true);               // well inside the 380-unit reveal distance
+    t.enemy(g).stage = 5;                                           // a later section: dormant
+    t.run(6.0);
+    CHECK(t.enemy(g).civilian && t.enemy(g).concealed);             // still pretending
+    GameTest u;
+    u.setMap({});
+    u.placePlayer(1000, 1800, 0);
+    const size_t g2 = u.addCivilian(1180, 1800, true);              // same, but in the player's own section
+    u.run(6.0);
+    CHECK(!u.enemy(g2).civilian);                                   // this one draws
+}
+
+TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
+    Profile p;
+    p.money = 1234;
+    const std::string path = "build/test_profile_atomic.txt";
+    CHECK(p.save(path));
+    FILE* tmp = std::fopen((path + ".tmp").c_str(), "r");
+    CHECK(tmp == nullptr);                                          // the temporary file is gone after the rename
+    if (tmp != nullptr) {
+        std::fclose(tmp);
+    }
+    Profile q;
+    CHECK(q.load(path) && q.money == 1234);
 }
 
 TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {

@@ -23,12 +23,14 @@ int Game::stageAt(double x, double y) const {
     return -1;
 }
 
-// Soldiers still alive in a stage, wherever they are: on this floor, on another, or on the stairs.
+// Soldiers still alive in a stage, wherever they are: on this floor, on another, or on the stairs. Bystanders
+// do not count (a section must be clearable without shooting an innocent); a hidden gunman is a bystander
+// until he draws, and then counts like any soldier.
 int Game::stageEnemiesLeft(int stage) const {
     int n = 0;
     auto count = [&](const std::vector<Enemy>& list) {
         for (const Enemy& e : list) {
-            n += !e.dead && e.stage == stage;
+            n += !e.dead && !e.civilian && e.stage == stage;
         }
     };
     count(enemies);
@@ -36,7 +38,7 @@ int Game::stageEnemiesLeft(int stage) const {
         count(l.enemies);
     }
     for (const Transit& t : transits) {
-        n += !t.enemy.dead && t.enemy.stage == stage;
+        n += !t.enemy.dead && !t.enemy.civilian && t.enemy.stage == stage;
     }
     return n;
 }
@@ -180,7 +182,7 @@ void Game::drawLastEnemies(Canvas& g) const {
     const Vec2 e = eye();
     const double pulse = 0.6 + 0.4 * std::sin(timeNow * 6.0);
     for (const Enemy& enemy : enemies) {
-        if (enemy.dead || enemy.stage != cur) {
+        if (enemy.dead || enemy.civilian || enemy.stage != cur) {   // never mark a bystander or a hidden gunman
             continue;
         }
         const double dist = std::hypot(enemy.x - e.x, enemy.y - e.y);

@@ -144,8 +144,11 @@ void Game::updateCivilian(Enemy& e, double dt) {
     e.panicT = std::max(0.0, e.panicT - dt);
     const Vec2 p{player.x, player.y};
     const double d = std::hypot(p.x - e.x, p.y - e.y);
-    const bool sees = d < 1300 && player.health > 0 && los(e.x, e.y, p.x, p.y);
-    const bool shooting = meterPeak > 100 && d < 1600;
+    // People in a section the player has not reached yet go about their day: they neither notice nor react,
+    // and a hidden gunman there stays hidden.
+    const bool awake = !dormant(e);
+    const bool sees = awake && d < 1300 && player.health > 0 && los(e.x, e.y, p.x, p.y);
+    const bool shooting = awake && meterPeak > 100 && d < 1600;
     const bool aimedAt = sees && ads01 > 0.5 && d < 600
             && std::fabs(normAng(std::atan2(e.y - player.y, e.x - player.x) - player.angle)) < 0.2;
     if (e.concealed) {
@@ -881,11 +884,21 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.stun = std::max(e.stun, 0.12);
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.civilian) {
-        // A bystander hit: they scream and run, and the rest of the soldiers do not care.
+        // A bystander hit: they scream and run, and the other bystanders nearby run with them. A hidden
+        // gunman who is hit but not killed gives up the act and fights back.
         e.panicT = 9.0;
         e.waitT = 0;
+        for (Enemy& o : enemies) {
+            if (&o != &e && !o.dead && o.civilian && !o.concealed
+                    && std::hypot(o.x - e.x, o.y - e.y) < 800 && los(o.x, o.y, e.x, e.y)) {
+                o.panicT = 6.0;
+                o.waitT = 0;
+            }
+        }
         if (e.health <= 0) {
             killEnemy(e, headshot);
+        } else if (e.concealed) {
+            revealHostile(e);
         } else {
             playAt(pick(sfx.pain), e.x, e.y, 0.85, 1200, 1.15);
         }
@@ -932,13 +945,34 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     enemy.ragdollVY = (rand.nextDouble() - 0.5) * 40;
     spillBlood(enemy.x, enemy.y, player.x, player.y, headshot ? 1.6 : 1.0, true);
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
-    if (enemy.civilian) {
+    if (enemy.civilian && !enemy.concealed) {
         // Shooting a bystander: no reward, a score and money penalty.
         civiliansKilled++;
         player.score -= bal::PENALTY_CIVILIAN_SCORE;
         profile_.money = std::max(0, profile_.money - bal::PENALTY_CIVILIAN_MONEY);
         saveProfile();
         civilianNoticeT = 5.0;   // the only thing said: a note in the bottom corner
+        // A soldier who sees the body gets suspicious: a dead bystander is a reason to look around, so there
+        // is a stealth cost on top of the score. Other bystanders who see it run.
+        for (Enemy& o : enemies) {
+            if (o.dead || &o == &enemy || !los(o.x, o.y, enemy.x, enemy.y)) {
+                continue;
+            }
+            const double od = std::hypot(o.x - enemy.x, o.y - enemy.y);
+            if (o.civilian && !o.concealed && od < 900) {
+                o.panicT = std::max(o.panicT, 6.0);
+                o.waitT = 0;
+            } else if (!o.civilian && !dormant(o) && od < 900) {
+                const AwareState before = o.aw.state;
+                o.aw.hear(20, false);
+                o.hasHeard = true;
+                o.heardPos = {enemy.x, enemy.y};
+                o.heardAge = 0;
+                if (o.aw.state > before) {
+                    onEnemyStateRaised(o, before);
+                }
+            }
+        }
         audio.playTone(180, 220, 0.2);
         playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 1.12);
         return;
