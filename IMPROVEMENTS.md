@@ -7,7 +7,6 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 0b. **[P2] Intimidate edge cases**: a surrendered soldier is still a listener/target in `deliverSound`, `radioReport`, `updateSquad` for the 1.4 s before removal; dropped weapons are not drawn on the ground; surrendering does not alert nearby soldiers except via the 72 dB shout.
 0c. **[P3] Gunsmith**: handles hidden while the gun is turned; consider a keyboard reset and remembering the view per weapon.
 0d. **[P3] Flashlight**: no light cone on sprites other than soldiers (grenades, particles), no beam glow on the lens in first person.
-1. **[P2, S] Floors use the previous map's environment for `buildShading`** (GameInit.cpp `loadLevel`: floors run `onMapBuilt` before `applyEnvironment`). No visible effect today (floors are indoor), but latent. Fix: call `applyEnvironment` first, or build shading after it. Also the "sun may have moved" rebuild in `applyEnvironment` is guarded by `!gridStart.empty()`, which is empty after the stash.
 2. **[P2, M] Civilian polish**: civilians react only to the player (noise 1600 units, aiming). Ideas: panic when a *soldier* fires nearby; stray enemy bullets can hit running civilians; verify what `hearAcrossFloors`/`enemyHears` do to a civilian transiting floors (unverified); clearer first-time teaching of the mechanic (the single bottom-right note is easy to miss).
 3. **[P2, S] saveProfile() per kill** is still called several times per frame on multi-kills (writes are now atomic, but still synchronous). Mark dirty and flush once per frame or ~1 s, plus on round end and exit.
 4. **[P2, S] `buildShading` is single-threaded.** Whole startup measured under 2 s on the largest map (0.8 to 1.9 s total, includes window init), so not urgent. If wanted: wrap the row loop in `parallelFor` (src/core/Parallel.h), cache a max-height grid. Measure `buildShading` alone first.
@@ -22,6 +21,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Environment is applied before floors are built, so baked shading uses the right sun (dead rebuild branch removed).
 - Batch 1 review fixes (heal bug, civilians as soldiers, tests, README, minor): all applied, one commit each.
 - User requests (see PROGRESS.md): stage-edge culling fix, quieter gunshots, safe spawn + grace, intimidate, 25% less enemy damage, stronger grenade throw and path-only preview, flashlight, two-storey exteriors, blood, gunsmith view, player look page, gun detail.
 - Civilians no longer block stage clearing; last-enemy markers skip civilians/hidden gunmen (P0 bug I had introduced).

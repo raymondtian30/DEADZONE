@@ -37,6 +37,7 @@ void Game::loadLevel(int layout) {
     levels.clear();
     levels.resize(1 + level.floors.size());
     curLevel = 0;
+    applyEnvironment();   // first, so every floor's baked shading uses this map's sun
     // The floors above and below are built and put away; the ground floor is the one in play.
     for (size_t k = 0; k < level.floors.size(); k++) {
         adoptLayout(*level.floors[k]);
@@ -45,7 +46,6 @@ void Game::loadLevel(int layout) {
     }
     adoptLayout(level);
     levelSpawn = level.spawn;
-    applyEnvironment();
     onMapBuilt();
     setupStages(level);
     resetRound();
@@ -543,9 +543,6 @@ void Game::applyEnvironment() {
         envResolved.weather = r < 0.4 ? env::CLEAR : r < 0.65 ? env::RAIN : r < 0.8 ? env::STORM : env::FOG;
     }
     envLook = env::look(envResolved);
-    if (!walls.empty() && !gridStart.empty()) {
-        buildShading();   // the sun may have moved
-    }
     flashLevel = 0;
     reflashT = 0;
     thunderMaskT = 0;
