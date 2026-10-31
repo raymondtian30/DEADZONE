@@ -273,6 +273,12 @@ struct GameTest {
     }
     double panic(size_t i) { return game.enemies[i].panicT; }
     double spawnGrace() { return game.spawnGraceT; }
+    double throwDistance(double pitch) {   // how far a frag lands from the player over its fuse
+        game.player.pitch = pitch;
+        Grenade g = game.makeThrown(0);
+        for (int i = 0; i < static_cast<int>(g.fuse * 60); i++) game.stepGrenadeBody(g, 1.0 / 60.0, nullptr);
+        return std::hypot(g.x - game.player.x, g.y - game.player.y);
+    }
     void setGrace(double s) { game.spawnGraceT = s; }
     size_t enemyCount() { return game.enemies.size(); }
     void laserKey() { game.toggleLaser(); }
@@ -3178,6 +3184,18 @@ TEST(intimidate_has_a_default_key_that_can_be_rebound) {
     s.rebind(settings::ACT_INTIMIDATE, 'Y');
     CHECK(s.keys[settings::ACT_INTIMIDATE] == 'Y');
     CHECK(std::string(settings::actionName(settings::ACT_INTIMIDATE)) == "INTIMIDATE");
+}
+
+TEST(grenades_are_thrown_far_and_harder_when_aimed_up) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 1800, 0);
+    const double flat = t.throwDistance(0.0);
+    const double lob = t.throwDistance(-0.3);
+    std::printf("    frag lands %.0f units away flat, %.0f lobbed (about %.0f m)\n", flat, lob, flat / 43.0);
+    CHECK(flat > 1100);                 // well over 25 m
+    CHECK(lob > flat);                  // looking up adds distance
+    CHECK(lob < 3200);                  // but it is still a throw, not artillery
 }
 
 TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {
