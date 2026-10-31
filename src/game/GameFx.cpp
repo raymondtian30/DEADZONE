@@ -120,7 +120,7 @@ void Game::gunSound() {
     const double jitter = rand.nextDouble() * 0.06;
     if (suppressedNow() && audio.valid(sfx.suppressed)) {
         double pitch = wd.report == Report::Sniper ? 0.8 : wd.report == Report::Smg ? 1.15 : 0.95;
-        playLocal(sfx.suppressed, 0.75, pitch + jitter);
+        playLocal(sfx.suppressed, 0.75 * bal::GUNSHOT_VOLUME, pitch + jitter);
         return;
     }
     SampleId id = -1;
@@ -136,13 +136,13 @@ void Game::gunSound() {
         case Report::Revolver: id = sfx.revolver; pitch = 0.98; break;
     }
     if (audio.valid(id)) {
-        playLocal(id, vol, pitch + jitter);
+        playLocal(id, vol * bal::GUNSHOT_VOLUME, pitch + jitter);
         return;
     }
     // Synthesized fallback when the sample is missing.
-    audio.playTone(52 + rand.nextDouble() * 12, 155, 1.0);
-    audio.playTone(1800 + rand.nextDouble() * 500, 30, 0.58, 8);
-    audio.playTone(320 + rand.nextDouble() * 80, 95, 0.22, 8);
+    audio.playTone(52 + rand.nextDouble() * 12, 155, 1.0 * bal::GUNSHOT_VOLUME);
+    audio.playTone(1800 + rand.nextDouble() * 500, 30, 0.58 * bal::GUNSHOT_VOLUME, 8);
+    audio.playTone(320 + rand.nextDouble() * 80, 95, 0.22 * bal::GUNSHOT_VOLUME, 8);
 }
 
 void Game::hitSound() {
@@ -159,7 +159,7 @@ void Game::enemyShotSound(const Enemy& enemy) {
         audio.playTone(105 + rand.nextDouble() * 20, 95, 0.25 * std::max(0.1, 1 - d / 3000));
         return;
     }
-    playAt(id, enemy.x, enemy.y, far ? 0.95 : 0.8, bal::GUNFIRE_RANGE, 0.9 + rand.nextDouble() * 0.12);
+    playAt(id, enemy.x, enemy.y, (far ? 0.95 : 0.8) * bal::GUNSHOT_VOLUME, bal::GUNFIRE_RANGE, 0.9 + rand.nextDouble() * 0.12);
 }
 
 void Game::clickSound() {

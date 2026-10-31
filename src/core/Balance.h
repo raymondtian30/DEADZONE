@@ -165,6 +165,11 @@ inline constexpr double SUPPRESSOR_FIT_TIME = 1.15;
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
+// ---- sound levels in the speakers ----
+// Gunshots played to the player (their own and the soldiers') are scaled by this, so they are not
+// deafening. It changes only what you hear; how far a shot carries to the AI is the dB model.
+inline constexpr double GUNSHOT_VOLUME = 0.5;
+
 // ---- civilians ----
 inline constexpr int PENALTY_CIVILIAN_SCORE = 500;
 inline constexpr int PENALTY_CIVILIAN_MONEY = 150;
