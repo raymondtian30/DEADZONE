@@ -135,6 +135,7 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
 struct SoldierPose {
     bool armed = true;     // false: arms hang loose, no rifle
     bool handsUp = false;  // surrendering: both hands raised
+    double headShake = 0;  // -1..1: the head turning side to side (a refusal)
     double x = 0;
     double feetY = 0;
     double height = 100;   // pixels, feet to helmet top

@@ -126,6 +126,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.speed01 = std::max(0.0, std::min(1.0, std::hypot(enemy.vx, enemy.vy) / 120.0));
     pose.armed = !enemy.civilian && !enemy.surrendered;   // civilians carry nothing; a surrendering man has dropped his gun
     pose.handsUp = enemy.surrendered;
+    pose.headShake = enemy.headShakeT > 0 ? std::sin(enemy.headShakeT * 22.0) : 0.0;
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
     // Soldiers stay readable at night but are clearly dimmer (and bluer-grey in fog).
@@ -591,7 +592,7 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
     }
 
     // ---- head ----
-    const double hx = X + dir * side * 0.012 * H;
+    const double hx = X + dir * side * 0.012 * H + p.headShake * headR * 0.5;
     const double gcx = hx + dir * side * headR * 0.45;     // goggles / eyes centre
     const double gw = headR * (1.75 - 0.9 * side);
     const double eyeY = headCY - headR * 0.14;

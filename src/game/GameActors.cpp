@@ -111,6 +111,7 @@ void Game::updateEnemies(double dt) {
         e.waitT -= dt;
         e.repositionT -= dt;
         e.blindT = std::max(0.0, e.blindT - dt);
+        e.headShakeT = std::max(0.0, e.headShakeT - dt);
         if (e.surrendered) {
             e.surrenderT -= dt;
             e.vx = e.vy = 0;
@@ -255,15 +256,15 @@ void Game::intimidate() {
     intimidateHints = 400;   // they know the key now
     playerNoise(bal::INTIMIDATE_NOISE, sound::Category::Voice, "SHOUTING");
     if (target == nullptr) {
-        shootMsg("NOBODY IN FRONT OF YOU");
-        return;
+        return;   // no captions: nobody answered, and that is all there is to see
     }
     Enemy& e = *target;
     if (!e.civilian && e.aw.atLeast(AwareState::Alert)) {
-        // Already alert: no surrender, they shoot on sight.
+        // Already alert: they shake their head (no) and then open fire. An unaware hostile surrenders instead.
         const AwareState before = e.aw.state;
         e.aw.alarm();
-        e.reaction = 0;
+        e.headShakeT = bal::HEAD_SHAKE_TIME;
+        e.reaction = bal::HEAD_SHAKE_TIME;
         e.hasLkp = true;
         e.lkp = {player.x, player.y};
         e.lkpAge = 0;
@@ -271,12 +272,11 @@ void Game::intimidate() {
         if (e.aw.state > before) {
             onEnemyStateRaised(e, before);
         }
-        shootMsg("HE IS ALERT: HE OPENS FIRE");
         return;
     }
-    const bool wasCivilian = e.civilian;
+    const bool innocent = e.civilian && !e.concealed;   // a hidden gunman who gives up is still a hostile
     e.surrendered = true;
-    e.wasCivilian = wasCivilian;
+    e.wasCivilian = innocent;
     e.surrenderT = bal::SURRENDER_TIME;
     e.civilian = false;
     e.concealed = false;
@@ -285,13 +285,9 @@ void Game::intimidate() {
     clearGoal(e);
     e.vx = e.vy = 0;
     surrenders++;
-    if (wasCivilian) {
-        shootMsg("HANDS UP: LEAVE HIM BE");   // a bystander is no prize
-    } else {
-        player.score += bal::SURRENDER_SCORE;
-        shootMsg("SURRENDERED  +" + std::to_string(bal::SURRENDER_SCORE));
+    if (!innocent) {
+        player.score += bal::SURRENDER_SCORE;   // a bystander is no prize; no caption either way, the hands say it
     }
-    audio.playTone(520, 70, 0.1);
 }
 
 // The bystander was a gunman all along: a pistol comes out and they open fire.

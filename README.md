@@ -68,7 +68,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier |
 | M | Big map (replaces the corner map while open) |
 | N | New map (also respawns) |
-| I | Intimidate: shout at whoever your crosshair is on (within about 15 m). Anyone unaware, suspicious or a civilian drops their weapon and surrenders (hands up, then gone (the crosshair turns green when the shout would reach someone, and a hint names the key for the first few seconds); +100 points for a soldier, nothing for a civilian, and shooting a surrendering civilian still costs the civilian penalty). A soldier who is already alert opens fire instead. The shout is loud |
+| I | Intimidate: shout at whoever your crosshair is on (within about 15 m). Anyone unaware, suspicious or a civilian drops their weapon and surrenders (hands up, then gone (the crosshair turns green when the shout would reach someone, and a hint names the key for the first few seconds); +100 points for a soldier, nothing for a civilian, and shooting a surrendering civilian still costs the civilian penalty). A soldier who is already alert **shakes his head** (a refusal: he is hostile) and opens fire a moment later; an unaware hostile, even a hidden gunman, surrenders. There are no captions for any of it: you read the hands and the head. The shout is loud |
 | Esc | Pause menu |
 
 ## Weapons and utilities
@@ -370,4 +370,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.4.0
+version 10.5.0

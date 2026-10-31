@@ -307,6 +307,7 @@ struct GameTest {
     bool laserOn() { return game.player.laserOn; }
     static bool paneHasPiece(int pane, double u, double v, double age) { return Game::paneHasPiece(pane, u, v, age); }
     void holster() { game.toggleHolster(); }
+    std::string hudMsg() { return game.hudMsgT > 0 ? game.hudMsg : std::string(); }
     Game::CompoundState compound() { return game.compoundState(); }
     void camera() { game.toggleCamera(); }
     void orbit(double dx, double dy) { game.addOrbit(dx, dy); }
@@ -3275,6 +3276,20 @@ TEST(intimidate_makes_the_unaware_and_bystanders_surrender_and_the_alert_shoot) 
     a.enemy(0).aw.alarm();
     a.game.intimidate();
     CHECK(!a.enemy(0).surrendered && a.enemy(0).aw.atLeast(AwareState::Alert));
+    CHECK(a.enemy(0).headShakeT > 0.5);                              // he shakes his head: that is the refusal
+    CHECK(a.enemy(0).reaction >= bal::HEAD_SHAKE_TIME - 0.01);       // and only then opens fire
+    // An unaware hostile (a hidden gunman) surrenders like anyone else, and stays a hostile, not a bystander.
+    GameTest h;
+    h.setMap({});
+    h.placePlayer(1000, 1800, 0);
+    h.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
+    h.enemy(0).civilian = true;
+    h.enemy(0).civvies = true;
+    h.enemy(0).concealed = true;
+    const int hscore = h.player().score;
+    h.game.intimidate();
+    CHECK(h.enemy(0).surrendered && !h.enemy(0).wasCivilian && h.player().score == hscore + bal::SURRENDER_SCORE);
+    CHECK(h.hudMsg().empty());                              // no captions for any of it
     // Out of range, or not in front: nothing happens (and the cooldown stops spamming).
     GameTest f;
     f.setMap({});
