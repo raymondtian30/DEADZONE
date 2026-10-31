@@ -6,6 +6,7 @@
 
 #include "core/Attachments.h"
 #include "core/Config.h"
+#include "core/Pack.h"
 #include "core/Random.h"
 #include "game/Game.h"
 #include "gfx/Canvas.h"
@@ -298,6 +299,13 @@ void MainMenu::randomizeLoadout() {
     do {
         kit_.util[1] = rng.nextInt(UTIL_COUNT);
     } while (kit_.util[1] == kit_.util[0]);
+    kit_.backpack = rng.nextInt(pack::COUNT);
+    kit_.medkits = rng.nextInt(bal::MAX_MEDKITS + 1);
+    kit_.mags[0] = 1 + rng.nextInt(6);
+    kit_.mags[1] = 1 + rng.nextInt(4);
+    kit_.boxes[0] = rng.nextInt(2);
+    kit_.boxes[1] = 0;
+    pack::sanitize(kit_);
 }
 
 // ---- layout of the loadout tab ----
@@ -309,7 +317,12 @@ constexpr double kRowH = 40, kRowStep = 44;
 constexpr double kPrimY = 178;
 constexpr double kSecY = 480;
 constexpr double kUtilY = 178, kUtilH = 112, kUtilStep = 118;
-constexpr double kMedkitY = 552, kMedkitH = 24;   // a row of chips under the stat bars
+// Supplies under the stat bars: backpack, medkits, spare magazines, ammo boxes, then a summary line.
+constexpr double kPackY = 512, kMedkitY = 536, kMagY = 560, kBoxY = 584, kSupplyInfoY = 612, kMedkitH = 22;
+constexpr double kPackChipW = 72, kPackChipStep = 78;
+double stepGroupX(int slot) { return kColC + 130 + slot * 130; }
+// Hit boxes of a -/+ stepper: part 0 minus, 1 plus.
+double stepBtnX(int slot, int part) { return stepGroupX(slot) + 32 + part * 50; }
 constexpr double kMeleeY = 556, kMeleeH = 34, kMeleeStep = 38, kMeleeW = 161;   // two by two under the utilities
 
 double primaryRowY(int idx) { return kPrimY + idx * kRowStep; }
@@ -391,9 +404,25 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my) {
     hoverWeapon_ = -1;
     hoverUtil_ = -1;
     hoverMedkit_ = -1;
-    for (int i = 0; i <= 3; i++) {
+    hoverPack_ = -1;
+    for (int i = 0; i <= bal::MAX_MEDKITS; i++) {
         if (inside(mx, my, kColC + 130 + i * 56, kMedkitY, 50, kMedkitH)) {
             hoverMedkit_ = i;
+        }
+    }
+    for (int i = 0; i < pack::COUNT; i++) {
+        if (inside(mx, my, kColC + 130 + i * kPackChipStep, kPackY, kPackChipW, kMedkitH)) {
+            hoverPack_ = i;
+        }
+    }
+    for (int slot = 0; slot < 2; slot++) {
+        for (int part = 0; part < 2; part++) {
+            if (inside(mx, my, stepBtnX(slot, part), kMagY, 22, kMedkitH)) {
+                hoverPack_ = 10 + slot * 2 + part;
+            }
+            if (inside(mx, my, stepBtnX(slot, part), kBoxY, 22, kMedkitH)) {
+                hoverPack_ = 20 + slot * 2 + part;
+            }
         }
     }
     hoverMelee_ = -1;
@@ -444,7 +473,23 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my) {
         if (hoverWeapon_ >= 0) {
             (def(hoverWeapon_).primary ? kit_.primary : kit_.secondary) = hoverWeapon_;
         } else if (hoverMedkit_ >= 0) {
-            kit_.medkits = hoverMedkit_;
+            loadout::Loadout t = kit_;
+            t.medkits = hoverMedkit_;
+            if (pack::fits(t) || hoverMedkit_ < kit_.medkits) {
+                kit_ = t;
+            }
+        } else if (hoverPack_ >= 0 && hoverPack_ < pack::COUNT) {
+            kit_.backpack = hoverPack_;   // a smaller pack drops what no longer fits (sanitize below)
+        } else if (hoverPack_ >= 10) {
+            const bool boxes = hoverPack_ >= 20;
+            const int slot = ((hoverPack_ - (boxes ? 20 : 10)) / 2);
+            const int dir = (hoverPack_ % 2) ? 1 : -1;
+            loadout::Loadout t = kit_;
+            int& n = boxes ? t.boxes[slot] : t.mags[slot];
+            n = std::max(0, std::min(boxes ? bal::MAX_BOXES : bal::MAX_MAGS, n + dir));
+            if (dir < 0 || pack::fits(t)) {
+                kit_ = t;
+            }
         } else if (hoverMelee_ >= 0) {
             kit_.melee = hoverMelee_;
         } else if (hoverUtil_ >= 0) {
@@ -468,6 +513,7 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my) {
             randomizeLoadout();
         }
     }
+    pack::sanitize(kit_);   // a new gun can change what a magazine takes, a smaller pack holds less
     return MenuAction::None;
 }
 
@@ -1177,12 +1223,24 @@ MenuAction MainMenu::update(Profile& profile) {
         }
     }
 
-    switch (tab_) {
-        case 0: return updateMapTab(m.x, m.y);
-        case 1: return updateLoadoutTab(m.x, m.y);
-        case 2: return updateCharacterTab(m.x, m.y, profile);
-        default: return updateGunsmithTab(m.x, m.y, profile);
+    if (!kitLoaded_) {
+        kitLoaded_ = true;
+        kit_ = profile.kit;   // the loadout last built
     }
+    MenuAction r = MenuAction::None;
+    switch (tab_) {
+        case 0: r = updateMapTab(m.x, m.y); break;
+        case 1: r = updateLoadoutTab(m.x, m.y); break;
+        case 2: r = updateCharacterTab(m.x, m.y, profile); break;
+        default: r = updateGunsmithTab(m.x, m.y, profile); break;
+    }
+    if (!pack::sameKit(profile.kit, kit_)) {
+        profile.kit = kit_;   // remembered for next time
+        if (r == MenuAction::None) {
+            r = MenuAction::ProfileChanged;
+        }
+    }
+    return r;
 }
 
 // ============================================================
@@ -1389,7 +1447,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time) const {
     g.setColor(kGold);
     centered(g, wd.kind, kColC + kColCW / 2.0, 220);
     g.setColor(RGBA(255, 255, 255, 14));
-    g.fillRoundRect(kColC + 20, 236, kColCW - 40, 132, 10, 10);
+    g.fillRoundRect(kColC + 20, 240, kColCW - 40, 128, 10, 10);
     gunIcon(g, wd.style, kColC + kColCW / 2.0 - 8, 300, 0.68, RGBA(150, 154, 164));
 
     g.setFont(13, false);
@@ -1407,32 +1465,71 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time) const {
     }
     const double bx = kColC + 28;
     const double bw = kColCW - 56;
-    statBar(g, bx, 428, bw, "DAMAGE", wd.sDamage, RGBA(255, 96, 70));
-    statBar(g, bx, 454, bw, "FIRE RATE", wd.sRate, RGBA(255, 190, 60));
-    statBar(g, bx, 480, bw, "ACCURACY", wd.sAccuracy, RGBA(120, 220, 120));
-    statBar(g, bx, 506, bw, "CONTROL", wd.sControl, RGBA(90, 190, 255));
-    statBar(g, bx, 532, bw, "STEALTH", wd.sQuiet, RGBA(190, 140, 255));
-    // Medkits to bring (K in a mission).
-    g.setFont(12, true);
-    g.setColor(kGold);
-    g.drawString("MEDKITS (K)", kColC + 28, kMedkitY + 17);
-    for (int i = 0; i <= 3; i++) {
-        const double x = kColC + 130 + i * 56;
-        const bool sel = kit_.medkits == i;
-        g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hoverMedkit_ == i ? 60 : 28));
-        g.fillRoundRect(x, kMedkitY, 50, kMedkitH, 12, 12);
+    statBar(g, bx, 418, bw, "DAMAGE", wd.sDamage, RGBA(255, 96, 70));
+    statBar(g, bx, 436, bw, "FIRE RATE", wd.sRate, RGBA(255, 190, 60));
+    statBar(g, bx, 454, bw, "ACCURACY", wd.sAccuracy, RGBA(120, 220, 120));
+    statBar(g, bx, 472, bw, "CONTROL", wd.sControl, RGBA(90, 190, 255));
+    statBar(g, bx, 490, bw, "STEALTH", wd.sQuiet, RGBA(190, 140, 255));
+    // Backpack and what goes in it.
+    auto chip = [&](double x, double y, double w, const std::string& text, bool sel, bool hot) {
+        g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hot ? 60 : 28));
+        g.fillRoundRect(x, y, w, kMedkitH, 11, 11);
         g.setFont(12, true);
         g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
-        centered(g, std::to_string(i), x + 25, kMedkitY + 17);
+        centered(g, text, x + w / 2.0, y + 16);
+    };
+    auto label = [&](const char* text, double y) {
+        g.setFont(12, true);
+        g.setColor(kGold);
+        g.drawString(text, kColC + 28, y + 16);
+    };
+    label("BACKPACK", kPackY);
+    for (int i = 0; i < pack::COUNT; i++) {
+        static const char* const kShortPack[pack::COUNT] = {"NONE", "SMALL", "LARGE"};
+        chip(kColC + 130 + i * kPackChipStep, kPackY, kPackChipW, kShortPack[i], kit_.backpack == i, hoverPack_ == i);
     }
-    char line[160];
-    std::snprintf(line, sizeof line, "%d / %d MAG    %d RPM    %s", wd.magSize, wd.reserve,
-                  static_cast<int>(60.0 / wd.fireDelay), wd.suppressedDb > 0 ? "SUPPRESSOR OK" : "NO SUPPRESSOR");
-    g.setFont(12, false);
-    g.setColor(RGBA(255, 255, 255, 150));
-    centered(g, line, kColC + kColCW / 2.0, 584);
-    g.setColor(RGBA(255, 255, 255, 100));
-    centered(g, "UP/DOWN primary   LEFT/RIGHT secondary   R random", kColC + kColCW / 2.0, 608);
+    label("MEDKITS (K)", kMedkitY);
+    for (int i = 0; i <= bal::MAX_MEDKITS; i++) {
+        chip(kColC + 130 + i * 56, kMedkitY, 50, std::to_string(i), kit_.medkits == i, hoverMedkit_ == i);
+    }
+    const int gunIds[2] = {kit_.primary, kit_.secondary};
+    auto stepper = [&](int slot, double y, int n, int hoverBase) {
+        g.setFont(11, true);
+        g.setColor(RGBA(255, 255, 255, 170));
+        g.drawString(slot == 0 ? "PRI" : "SEC", stepGroupX(slot), y + 16);
+        chip(stepBtnX(slot, 0), y, 22, "-", false, hoverPack_ == hoverBase + slot * 2);
+        g.setFont(13, true);
+        g.setColor(pal::White);
+        centered(g, std::to_string(n), stepBtnX(slot, 0) + 36, y + 16);
+        chip(stepBtnX(slot, 1), y, 22, "+", false, hoverPack_ == hoverBase + slot * 2 + 1);
+    };
+    label("SPARE MAGS", kMagY);
+    label("AMMO BOXES", kBoxY);
+    for (int slot = 0; slot < 2; slot++) {
+        stepper(slot, kMagY, kit_.mags[slot], 10);
+        stepper(slot, kBoxY, kit_.boxes[slot], 20);
+    }
+    {
+        const int ms0 = def(gunIds[0]).magSize;
+        char line[200];
+        const int freeSlots = pack::slotsFree(kit_);
+        const double kg = pack::weightKg(kit_);
+        std::snprintf(line, sizeof line, "SPACE %d/%d   LOAD %.1f KG   SPEED %d%%   MAG %d RND  BOX %d RND",
+                      pack::slotsUsed(kit_), pack::capacity(kit_.backpack), kg,
+                      static_cast<int>(pack::speedFactor(kg) * 100.0 + 0.5), ms0, pack::boxRounds(ms0));
+        g.setFont(12, false);
+        g.setColor(freeSlots <= 0 ? RGBA(255, 150, 90, 230) : RGBA(255, 255, 255, 150));
+        centered(g, line, kColC + kColCW / 2.0, kSupplyInfoY);
+    }
+    // Details of the gun under the title: magazine, fire rate, suppressor.
+    {
+        char info[160];
+        std::snprintf(info, sizeof info, "%d RND MAG    %d RPM    %s", wd.magSize, static_cast<int>(60.0 / wd.fireDelay),
+                      wd.suppressedDb > 0 ? "SUPPRESSOR OK" : "NO SUPPRESSOR");
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, 150));
+        centered(g, info, kColC + kColCW / 2.0, 233);
+    }
 
     // ---- right: utilities ----
     g.setFont(13, true);
@@ -1923,8 +2020,8 @@ double backX(bool keys) { return keys ? WIDTH / 2.0 - kButtonW - 10 : WIDTH / 2.
 double keysBtnX() { return WIDTH / 2.0 - kButtonW / 2.0; }
 double resetX(bool keys) { return keys ? WIDTH / 2.0 + 10 : WIDTH / 2.0 + kButtonW * 0.5 + 20; }
 
-constexpr int kKeyRows = 15;                      // actions per column on the keybinds page
-constexpr double kKeyRowH = 34;
+constexpr int kKeyRows = 16;                      // actions per column on the keybinds page
+constexpr double kKeyRowH = 31;
 constexpr double kKeyColW = 330;
 double keyColX(int a) { return kPanelX + 36 + (a / kKeyRows) * (kKeyColW + 24); }
 double keyRowY(int a) { return 128 + (a % kKeyRows) * kKeyRowH; }

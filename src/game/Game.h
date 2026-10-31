@@ -208,6 +208,9 @@ public:
     void toggleHolster();
     void useMedkit();          // K
     void updateHeal(double dt);
+    void loadMagazines();      // U: thumb loose rounds from ammo boxes into an empty magazine
+    void updateLoad(double dt);
+    double carryKg() const;    // weight of the pack and everything in it
     void jump();               // J
     void toggleLaser();        // L: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon

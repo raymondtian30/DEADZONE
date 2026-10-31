@@ -1,6 +1,7 @@
 #include <cmath>
 
 #include "game/Game.h"
+#include "core/Pack.h"
 #include "world/MapGenerator.h"
 
 using namespace cfg;
@@ -19,6 +20,7 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewDirY.assign(WIDTH, 0);
 
     profile_.load(options.profilePath);
+    kit = profile_.kit;   // the loadout last built (the menu sends it again on deploy)
     settings_.load(options.settingsPath);
     envChoice = options.env;
     loadVisualAssets();
@@ -300,14 +302,21 @@ void Game::applyLoadout() {
     player.slotWeapon[1] = kit.secondary;
     player.melee = kit.melee;
     player.meleeT = 0;
-    player.medkits = kit.medkits;
+    loadout::Loadout pk = kit;
+    pack::sanitize(pk);   // never more than the backpack takes
+    player.medkits = pk.medkits;
     player.healT = 0;
+    player.backpack = pk.backpack;
+    player.loadT = 0;
     for (int slot = 0; slot < 2; slot++) {
         slotFit[slot] = profile_.fit[player.slotWeapon[slot]];
         slotDef[slot] = attach::effective(player.slotWeapon[slot], slotFit[slot]);
         const loadout::WeaponDef& wd = slotDef[slot];
         player.mag[slot] = wd.magSize;
-        player.reserve[slot] = wd.reserve;
+        player.reserve[slot] = pk.mags[slot] * wd.magSize;
+        player.magsHeld[slot] = pk.mags[slot];
+        player.boxes[slot] = pk.boxes[slot];
+        player.loose[slot] = pk.boxes[slot] * pack::boxRounds(wd.magSize);
         player.fireMode[slot] = (wd.modes & loadout::kAuto) ? loadout::AUTO
                 : (wd.modes & loadout::kBurst) ? loadout::BURST : loadout::SEMI;
     }

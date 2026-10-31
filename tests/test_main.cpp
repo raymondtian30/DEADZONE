@@ -21,6 +21,7 @@
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
 #include "core/Balance.h"
+#include "core/Pack.h"
 #include "core/Settings.h"
 #include "world/Materials.h"
 #include "game/Game.h"
@@ -1270,8 +1271,8 @@ TEST(loadout_is_applied_to_ammo_fire_modes_and_utilities) {
     k.util[1] = loadout::UTIL_DECOY;
     t.applyKit(k);
     Player& p = t.player();
-    CHECK(p.mag[0] == 6 && p.reserve[0] == 36);
-    CHECK(p.mag[1] == 6 && p.reserve[1] == 36);
+    CHECK(p.mag[0] == 6 && p.reserve[0] == 24);   // default kit: 4 spare magazines of 6
+    CHECK(p.mag[1] == 6 && p.reserve[1] == 12);
     CHECK(p.util[loadout::UTIL_FLASH] == 3 && p.util[loadout::UTIL_DECOY] == 2 && p.util[loadout::UTIL_FRAG] == 0);
     CHECK(p.utilSel == loadout::UTIL_FLASH);
     CHECK(t.mode() == loadout::SEMI);  // the shotgun only allows semi
@@ -2010,6 +2011,188 @@ TEST(profile_saves_and_loads_what_you_own) {
     Profile c;
     CHECK(!c.load("build/does_not_exist.txt") && c.money == 0);
     CHECK(!c.save("") && !c.load(""));   // no path: no persistence (tests, screenshots)
+}
+
+// ---- backpack, magazines, ammo boxes, carry weight ----
+TEST(pack_capacity_and_sanitize) {
+    loadout::Loadout k;   // small pack, M4 + M9: 4 + 2 mags and 2 medkits fill it
+    CHECK(pack::fits(k));
+    k.backpack = pack::NONE;
+    CHECK(!pack::fits(k));
+    pack::sanitize(k);
+    CHECK(pack::fits(k));
+    CHECK(k.medkits == 2 || k.mags[1] < 2 || k.mags[0] < 4);   // things were dropped
+    k = loadout::Loadout();
+    k.mags[0] = 99;
+    k.boxes[1] = -5;
+    k.backpack = pack::LARGE;
+    pack::sanitize(k);
+    CHECK(k.mags[0] <= bal::MAX_MAGS && k.boxes[1] == 0 && pack::fits(k));
+    // Boxes are the space-efficient way to carry rounds, but only hold loose rounds.
+    const int ms = loadout::def(loadout::M4).magSize;
+    CHECK(pack::boxSlots(ms) < pack::magSlots(ms) * bal::BOX_MAGS);
+    CHECK(pack::boxRounds(ms) == ms * bal::BOX_MAGS);
+    CHECK(pack::capacity(pack::LARGE) > pack::capacity(pack::SMALL) && pack::capacity(pack::SMALL) > pack::capacity(pack::NONE));
+}
+
+TEST(pack_weight_slows_movement) {
+    loadout::Loadout light;
+    light.backpack = pack::NONE;
+    light.medkits = 0;
+    light.mags[0] = 1;
+    light.mags[1] = 0;
+    loadout::Loadout heavy;
+    heavy.backpack = pack::LARGE;
+    heavy.mags[0] = 8;
+    heavy.mags[1] = 4;
+    heavy.boxes[0] = 2;
+    heavy.medkits = 3;
+    pack::sanitize(heavy);
+    CHECK(pack::weightKg(heavy) > pack::weightKg(light));
+    CHECK(pack::speedFactor(0) == 1.0);
+    CHECK(pack::speedFactor(pack::weightKg(heavy)) < pack::speedFactor(pack::weightKg(light)));
+    CHECK(pack::speedFactor(pack::weightKg(heavy), true) < pack::speedFactor(pack::weightKg(heavy)));
+    CHECK(pack::speedFactor(500) == bal::WEIGHT_MIN_SPEED);   // there is a floor
+}
+
+TEST(heavier_pack_walks_slower) {
+    GameTest t;
+    t.setMap({});
+    auto distance = [&](loadout::Loadout k) {
+        t.applyKit(k);
+        t.placePlayer(500, 500, 0);
+        InputState in;
+        in.forward = true;
+        t.run(1.0, in);
+        return t.player().x - 500;
+    };
+    loadout::Loadout light;
+    light.backpack = pack::NONE;
+    light.medkits = 0;
+    light.mags[0] = 1;
+    light.mags[1] = 0;
+    loadout::Loadout heavy;
+    heavy.backpack = pack::LARGE;
+    heavy.primary = loadout::LMG;
+    heavy.mags[0] = 5;
+    heavy.mags[1] = 4;
+    heavy.boxes[0] = 2;
+    heavy.boxes[1] = 2;
+    heavy.medkits = 3;
+    pack::sanitize(heavy);
+    CHECK(distance(heavy) < distance(light));
+}
+
+TEST(loadout_applies_backpack_mags_and_boxes) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.backpack = pack::LARGE;
+    k.mags[0] = 3;
+    k.mags[1] = 1;
+    k.boxes[0] = 2;
+    k.boxes[1] = 1;
+    t.applyKit(k);
+    Player& p = t.player();
+    const int ms0 = loadout::def(k.primary).magSize;
+    const int ms1 = loadout::def(k.secondary).magSize;
+    CHECK(p.backpack == pack::LARGE);
+    CHECK(p.mag[0] == ms0 && p.reserve[0] == 3 * ms0 && p.magsHeld[0] == 3);
+    CHECK(p.loose[0] == 2 * pack::boxRounds(ms0) && p.loose[1] == pack::boxRounds(ms1));
+    // A kit too big for its pack is trimmed rather than trusted.
+    k.backpack = pack::NONE;
+    t.applyKit(k);
+    CHECK(pack::fits(loadout::Loadout{k.primary, k.secondary, {k.util[0], k.util[1]}, k.melee, p.medkits, p.backpack,
+                                      {p.magsHeld[0], p.magsHeld[1]}, {p.boxes[0], p.boxes[1]}}));
+}
+
+TEST(manual_load_fills_an_empty_magazine_from_loose_rounds) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.backpack = pack::LARGE;
+    k.mags[0] = 2;
+    k.boxes[0] = 1;
+    t.applyKit(k);
+    Player& p = t.player();
+    const int ms = loadout::def(k.primary).magSize;
+    const int loose = p.loose[0];
+    // Both magazines are full, the gun is full: nowhere to put loose rounds.
+    t.game.loadMagazines();
+    CHECK(p.loadT == 0);
+    // Empty the spares by shooting them away.
+    p.reserve[0] = 0;
+    t.game.loadMagazines();
+    CHECK(p.loadT > 0 && p.loadT >= pack::loadTime(ms) - 1e-9);
+    t.run(pack::loadTime(ms) + 0.2);
+    CHECK(p.loadT == 0);
+    CHECK(p.reserve[0] == ms && p.loose[0] == loose - ms);
+    // A reload swaps that magazine in.
+    p.mag[0] = 0;
+    t.game.startReload();
+    t.run(loadout::def(k.primary).reloadTime + 0.3);
+    CHECK(p.mag[0] == ms && p.reserve[0] == 0);
+}
+
+TEST(manual_load_tops_up_the_gun_when_no_magazine_is_empty_and_can_be_interrupted) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.backpack = pack::LARGE;
+    k.mags[0] = 0;
+    k.boxes[0] = 1;
+    t.applyKit(k);
+    Player& p = t.player();
+    const int ms = loadout::def(k.primary).magSize;
+    p.mag[0] = ms - 10;
+    t.game.loadMagazines();
+    CHECK(p.loadT > 0);
+    t.run(pack::loadTime(10) + 0.2);
+    CHECK(p.mag[0] == ms);
+    // Getting hit stops a load part way.
+    p.mag[0] = ms - 10;
+    t.game.loadMagazines();
+    t.run(0.3);
+    p.health -= 10;
+    t.run(0.1);
+    CHECK(p.loadT == 0 && p.mag[0] == ms - 10);
+    // No ammo box for the gun in hand: nothing to do.
+    p.loose[0] = 0;
+    t.game.loadMagazines();
+    CHECK(p.loadT == 0);
+}
+
+TEST(kit_roundtrips_through_the_profile_and_is_sanitized) {
+    const std::string path = "build/test_profile_kit.txt";
+    Profile a;
+    a.kit.primary = loadout::SMG;
+    a.kit.backpack = pack::LARGE;
+    a.kit.mags[0] = 4;
+    a.kit.boxes[0] = 2;
+    a.kit.medkits = 3;
+    CHECK(a.save(path));
+    Profile b;
+    CHECK(b.load(path));
+    CHECK(pack::sameKit(a.kit, b.kit));
+    std::remove(path.c_str());
+    {
+        std::ofstream out(path);
+        out << "kit_pack 0\nkit_mags0 99\nkit_boxes1 4\nkit_primary 9999\n";
+    }
+    Profile c;
+    CHECK(c.load(path));
+    CHECK(pack::fits(c.kit) && c.kit.backpack == pack::NONE && loadout::def(c.kit.primary).primary);
+    std::remove(path.c_str());
+}
+
+TEST(load_magazines_has_its_own_key) {
+    settings::Settings s;
+    CHECK(s.keys[settings::ACT_LOAD_MAGS] == 'U');
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        for (int b = a + 1; b < settings::ACTION_COUNT; b++) {
+            CHECK_MSG(s.keys[a] != s.keys[b], "%d and %d share a key", a, b);
+        }
+    }
 }
 
 TEST(night_vision_needs_goggles) {

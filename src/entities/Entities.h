@@ -27,7 +27,20 @@ struct Player {
     int weapon = 0;
     int slotWeapon[2] = {loadout::M4, loadout::M9};
     int mag[2] = {30, 12};
-    int reserve[2] = {240, 72};
+    int reserve[2] = {240, 72};    // rounds in the spare magazines
+    // Backpack (core/Pack.h): magazines carried (full or empty), loose rounds from ammo boxes, boxes carried.
+    int backpack = 1;
+    int magsHeld[2] = {8, 6};
+    int loose[2] = {0, 0};
+    int boxes[2] = {0, 0};
+    // Manual load: thumbing loose rounds into an empty magazine (or the gun's own when there is none).
+    double loadT = 0;             // seconds left (0: not loading)
+    double loadTotal = 1;
+    int loadRounds = 0;
+    int loadSlot = 0;
+    bool loadToGun = false;
+    int loadLastMag = 0;          // the gun's magazine when loading began: firing interrupts
+    double loadLastHp = 100;
     int fireMode[2] = {0, 2};
     int burstLeft = 0;
     int score = 0;

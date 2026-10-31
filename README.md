@@ -23,7 +23,7 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 - **Map:** pick one of eight layouts (four standard, four large, on two pages), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
-- **Loadout:** choose a primary, a secondary and two utilities. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor.
+- **Loadout:** choose a primary, a secondary and two utilities, plus a backpack with spare magazines, ammo boxes and medkits. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below).
 
@@ -63,6 +63,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Z | Melee swing |
 | 3 | First / third-person camera |
 | K | Use a medkit |
+| U | Load magazines: thumb loose rounds from an ammo box into an empty magazine (see Backpack) |
 | J | Jump (clears waist-high cover; no jumping from a crouch) |
 | L | Laser sight or flashlight on / off (a laser that is off also drops its hip-fire bonus) |
 | 0 | Holster: put the gun away (hands empty) / take it out again. Pressing 1 or 2 also takes a gun out |
@@ -123,6 +124,14 @@ The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `
 ### Medkits
 
 You bring **medkits** (0 to 3, pick them under the stat bars in the Loadout tab; two by default). Press **K** to use one: it takes two seconds, restores 75 health (never past 100), slows your walk to about three quarters, and you cannot fire, reload or sprint while you do it. Getting hit or swinging a blade breaks off the treatment, and the medkit is kept. The count shows on the status card. Numbers in `bal::MEDKIT_*` in [src/core/Balance.h](src/core/Balance.h).
+
+### Backpack, magazines and ammo boxes
+
+In the Loadout tab, under the stat bars, you pick a **backpack** (none, small or large), medkits, **spare magazines** for each gun and **ammo boxes** for each gun. A pack holds a fixed amount of space (8 / 20 / 36 slots); a magazine takes 2-5 slots depending on its size, a medkit 2, and an ammo box holds three magazines of loose rounds in 60% of the space those magazines would take. Plus signs are refused when the pack is full, and picking a smaller pack drops what no longer fits. The summary line shows space used, load in kg and the resulting walking speed.
+
+Spare magazines are loaded and ready: **R** swaps one in. Ammo boxes hold loose rounds that you must load by hand: press **U** with the gun in hand to thumb a magazine's worth of rounds into an empty magazine (one you have used up), or straight into the gun's own magazine when you have no empty one. It takes `0.8 s + 0.09 s per round`, slows you, and sprinting, firing, reloading, a melee swing or getting hit stops it. The status card shows ready/total magazines (`MAGS 3/4`), `LOOSE` rounds and the carried weight; the bar under it shows reload or load progress.
+
+Carry weight (pack, medkits, magazines, rounds, boxes) slows walking and sprinting once it passes 4 kg (sprinting is hit one and a half times as hard, never below 78% speed). There is no stamina in this game, so weight only affects speed. Your last loadout (guns, utilities, medkits and backpack contents) is saved in the profile file. All numbers are in `bal::PACK_*`, `bal::WEIGHT_*`, `bal::MAG_*` and `bal::BOX_*` in [src/core/Balance.h](src/core/Balance.h); the maths is in [src/core/Pack.h](src/core/Pack.h).
 
 ### Hands empty, and the third-person camera
 
@@ -379,4 +388,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.20.0
+version 10.21.0

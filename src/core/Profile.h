@@ -23,6 +23,7 @@ struct Profile {
 
     unsigned attOwned = 0;        // bit per attachment id (bought once, fits any gun it suits)
     attach::Fit fit[loadout::WEAPON_COUNT];   // what each gun is wearing
+    loadout::Loadout kit;                     // the last loadout built: guns, utilities, backpack and its contents
 
     bool ownsAttachment(int id) const { return id > 0 && id < attach::COUNT && ((attOwned >> id) & 1u); }
     // Buy (if affordable and not yet owned) and fit to the gun, replacing what was in that slot.

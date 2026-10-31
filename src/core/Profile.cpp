@@ -6,6 +6,8 @@
 #include <fstream>
 #include <sstream>
 
+#include "core/Pack.h"
+
 bool Profile::buyOrEquipHelmet(int i) {
     if (i < 0 || i >= cosmetics::kHelmetCount) {
         return false;
@@ -98,6 +100,20 @@ bool Profile::load(const std::string& path) {
             gloves = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kGloveCount - 1)));
         } else if (key == "pack") {
             pack = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kPackCount - 1)));
+        } else if (key.rfind("kit_", 0) == 0) {
+            const int v = static_cast<int>(std::max(-1000LL, std::min(1000LL, value)));
+            const int n = loadout::WEAPON_COUNT;
+            if (key == "kit_primary") kit.primary = std::max(0, std::min(n - 1, v));
+            else if (key == "kit_secondary") kit.secondary = std::max(0, std::min(n - 1, v));
+            else if (key == "kit_util0") kit.util[0] = std::max(0, std::min(loadout::UTIL_COUNT - 1, v));
+            else if (key == "kit_util1") kit.util[1] = std::max(0, std::min(loadout::UTIL_COUNT - 1, v));
+            else if (key == "kit_melee") kit.melee = std::max(0, std::min(loadout::MELEE_COUNT - 1, v));
+            else if (key == "kit_medkits") kit.medkits = v;
+            else if (key == "kit_pack") kit.backpack = v;
+            else if (key == "kit_mags0") kit.mags[0] = v;
+            else if (key == "kit_mags1") kit.mags[1] = v;
+            else if (key == "kit_boxes0") kit.boxes[0] = v;
+            else if (key == "kit_boxes1") kit.boxes[1] = v;
         } else if (key == "helmets_owned") {
             helmetsOwned = static_cast<unsigned>(value) | 1u;
         } else if (key == "nvg_owned") {
@@ -125,6 +141,14 @@ bool Profile::load(const std::string& path) {
             }
         }
     }
+    // A hand-edited or old file must still give a valid kit: right guns for the slots, and it must fit the pack.
+    if (!loadout::def(kit.primary).primary) {
+        kit.primary = loadout::Loadout().primary;
+    }
+    if (loadout::def(kit.secondary).primary) {
+        kit.secondary = loadout::Loadout().secondary;
+    }
+    pack::sanitize(kit);
     // Never wear something that is not owned.
     if (!ownsHelmet(helmet)) {
         helmet = 0;
@@ -167,7 +191,18 @@ bool Profile::save(const std::string& path) const {
         << "pack " << pack << "\n"
         << "helmets_owned " << helmetsOwned << "\n"
         << "nvg_owned " << nvgOwned << "\n"
-        << "att_owned " << attOwned << "\n";
+        << "att_owned " << attOwned << "\n"
+        << "kit_primary " << kit.primary << "\n"
+        << "kit_secondary " << kit.secondary << "\n"
+        << "kit_util0 " << kit.util[0] << "\n"
+        << "kit_util1 " << kit.util[1] << "\n"
+        << "kit_melee " << kit.melee << "\n"
+        << "kit_medkits " << kit.medkits << "\n"
+        << "kit_pack " << kit.backpack << "\n"
+        << "kit_mags0 " << kit.mags[0] << "\n"
+        << "kit_mags1 " << kit.mags[1] << "\n"
+        << "kit_boxes0 " << kit.boxes[0] << "\n"
+        << "kit_boxes1 " << kit.boxes[1] << "\n";
     for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
         for (int s = 0; s < attach::SLOT_COUNT; s++) {
             if (fit[w][s] != attach::NONE) {

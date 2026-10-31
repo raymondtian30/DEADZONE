@@ -113,6 +113,7 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
     if (pressed(ACT_RELOAD)) game.startReload();
     if (pressed(ACT_MELEE)) game.meleeKey();
     if (pressed(ACT_MEDKIT)) game.useMedkit();
+    if (pressed(ACT_LOAD_MAGS)) game.loadMagazines();
     if (pressed(ACT_JUMP)) game.jump();
     if (pressed(ACT_LASER)) game.toggleLaser();
     if (pressed(ACT_HOLSTER)) game.toggleHolster();

@@ -210,6 +210,11 @@ struct Loadout {
     int util[2] = {UTIL_FRAG, UTIL_FLASH};  // two utility types (they may not match)
     int melee = KNIFE;
     int medkits = 2;                        // brought with you: K uses one
+    // Backpack and what goes in it (see core/Pack.h). Spare magazines come full; ammo boxes hold loose
+    // rounds that must be loaded into empty magazines by hand. Index 0 primary, 1 secondary.
+    int backpack = 1;                       // 0 none (pockets), 1 small, 2 large
+    int mags[2] = {4, 2};                   // spare full magazines
+    int boxes[2] = {0, 0};                  // ammo boxes
 };
 
 } // namespace loadout

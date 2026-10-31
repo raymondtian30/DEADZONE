@@ -4,6 +4,7 @@
 #include <string>
 
 #include "game/Game.h"
+#include "core/Pack.h"
 #include "gfx/Canvas.h"
 #include "ui/Menus.h"
 
@@ -407,7 +408,7 @@ void Game::drawStatusCard(Canvas& g) {
 
     const int cardX = 14;
     const int cardW = 250;
-    const int cardH = player.reloading ? 134 : 120;
+    const int cardH = (player.reloading || player.loadT > 0) ? 134 : 120;
     const int cardY = HEIGHT - cardH - 40;
 
     panel(g, cardX, cardY, cardW, cardH);
@@ -429,6 +430,25 @@ void Game::drawStatusCard(Canvas& g) {
     bigFont(g);
     g.setColor(pal::White);
     g.drawString(std::to_string(magNow) + " / " + std::to_string(reserveNow), cardX + 12, cardY + 62);
+
+    // Spare magazines, loose rounds from ammo boxes, and how heavy the load is.
+    {
+        const int ms = std::max(1, wd.magSize);
+        const int ready = (reserveNow + ms - 1) / ms;
+        std::string sp = "MAGS " + std::to_string(ready) + "/" + std::to_string(player.magsHeld[player.weapon]);
+        if (player.loose[player.weapon] > 0) {
+            sp += "  LOOSE " + std::to_string(player.loose[player.weapon]);
+        }
+        smallFont(g);
+        g.setColor(RGBA(255, 255, 255, 150));
+        g.drawString(sp, cardX + cardW - 14 - g.stringWidth(sp), cardY + 56);
+        const double kg = carryKg();
+        char wbuf[32];
+        std::snprintf(wbuf, sizeof wbuf, "%.1f KG", kg);
+        const bool slowed = pack::speedFactor(kg) < 0.995;
+        g.setColor(slowed ? RGBA(255, 190, 80, 230) : RGBA(255, 255, 255, 120));
+        g.drawString(wbuf, cardX + cardW - 14 - g.stringWidth(wbuf), cardY + 20);
+    }
 
     int pips = std::min(magSizeNow, 30);
     int pipW = std::max(3, (cardW - 28) / std::max(1, pips));
@@ -459,9 +479,10 @@ void Game::drawStatusCard(Canvas& g) {
     g.setColor(player.util[player.utilSel] > 0 ? RGBA(255, 255, 255, 210) : RGBA(255, 255, 255, 80));
     g.drawString(util, cardX + cardW - 14 - g.stringWidth(util), hpBarY - 5);
 
-    if (player.reloading) {
+    if (player.reloading || player.loadT > 0) {
         int barW = cardW - 28;
-        int filled = static_cast<int>(barW * std::min(1.0, player.reloadT / wd.reloadTime));
+        const double frac = player.reloading ? player.reloadT / wd.reloadTime : 1.0 - player.loadT / player.loadTotal;
+        int filled = static_cast<int>(barW * std::min(1.0, frac));
         g.setColor(pal::DarkGray);
         g.fillRect(cardX + 14, cardY + cardH - 12, barW, 5);
         g.setColor(pal::Yellow);

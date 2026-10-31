@@ -60,6 +60,8 @@ private:
     void drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     MenuAction updateMapTab(double mx, double my);
     MenuAction updateLoadoutTab(double mx, double my);
+    bool kitLoaded_ = false;     // kit_ was taken from the profile
+    int hoverPack_ = -1;         // 0..2 backpack, 10/11 mags -/+ (+2 per slot), 20+ boxes, 30+ medkit rows
     MenuAction updateCharacterTab(double mx, double my, Profile& profile);
     MenuAction updateGunsmithTab(double mx, double my, Profile& profile);
     void randomizeLoadout();

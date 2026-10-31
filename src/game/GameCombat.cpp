@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "game/Game.h"
+#include "core/Pack.h"
 #include "world/Materials.h"
 #include "gfx/Canvas.h"
 
@@ -453,6 +454,7 @@ void Game::useMedkit() {
     unequipUtility();
     player.reloading = false;
     player.reloadT = 0;
+    player.loadT = 0;
     player.burstLeft = 0;
     player.healT = bal::MEDKIT_TIME;
     player.healLastHp = player.health;
@@ -484,6 +486,84 @@ void Game::updateHeal(double dt) {
     player.healLastHp = player.health;
 }
 
+double Game::carryKg() const {
+    int rounds[2];
+    for (int i = 0; i < 2; i++) {
+        rounds[i] = player.reserve[i] + player.loose[i];
+    }
+    return pack::weightKg(player.backpack, player.medkits, player.magsHeld, rounds, player.boxes);
+}
+
+// U: thumb loose rounds (from ammo boxes) into an empty magazine, or into the gun's own magazine when
+// there is no empty one. Takes a few seconds; sprinting, firing, a reload or a hit stops it.
+void Game::loadMagazines() {
+    if (player.health <= 0 || player.loadT > 0) {
+        return;
+    }
+    if (player.reloading || player.healT > 0 || player.suppressorT > 0 || player.meleeT > 0) {
+        return;
+    }
+    const int slot = player.weapon;
+    const int ms = slotDef[slot].magSize;
+    if (player.loose[slot] <= 0) {
+        shootMsg(player.boxes[slot] > 0 ? "AMMO BOX EMPTY" : "NO AMMO BOX FOR THIS GUN");
+        return;
+    }
+    const int readyMags = (player.reserve[slot] + ms - 1) / ms;
+    const int emptyMags = player.magsHeld[slot] - readyMags;
+    const int spareRoom = player.magsHeld[slot] * ms - player.reserve[slot];
+    int n = 0;
+    bool toGun = false;
+    if (emptyMags > 0 && spareRoom > 0) {
+        n = std::min({player.loose[slot], ms, spareRoom});
+    } else if (player.mag[slot] < ms) {
+        n = std::min(player.loose[slot], ms - player.mag[slot]);
+        toGun = true;
+    }
+    if (n <= 0) {
+        shootMsg("NO EMPTY MAGAZINE TO LOAD");
+        return;
+    }
+    unequipUtility();
+    player.burstLeft = 0;
+    player.loadSlot = slot;
+    player.loadRounds = n;
+    player.loadToGun = toGun;
+    player.loadTotal = player.loadT = pack::loadTime(n);
+    player.loadLastMag = player.mag[slot];
+    player.loadLastHp = player.health;
+    shootMsg(std::string("LOADING MAGAZINE... ") + std::to_string(n) + " ROUNDS");
+    playerNoise(bal::LOAD_NOISE_DB, sound::Category::Reload, "LOADING");
+    clickSound();
+}
+
+void Game::updateLoad(double dt) {
+    if (player.loadT <= 0) {
+        return;
+    }
+    const int slot = player.loadSlot;
+    const bool interrupted = player.health <= 0 || player.sprinting || player.reloading || player.healT > 0
+            || player.meleeT > 0 || player.weapon != slot || player.mag[slot] < player.loadLastMag
+            || player.health < player.loadLastHp - 0.01;
+    if (interrupted) {
+        player.loadT = 0;
+        shootMsg("LOADING INTERRUPTED");
+        return;
+    }
+    player.loadLastHp = player.health;
+    player.loadT = std::max(0.0, player.loadT - dt);
+    if (player.loadT > 0) {
+        return;
+    }
+    const int n = std::min(player.loadRounds, player.loose[slot]);
+    player.loose[slot] -= n;
+    (player.loadToGun ? player.mag[slot] : player.reserve[slot]) += n;
+    const int per = pack::boxRounds(slotDef[slot].magSize);
+    player.boxes[slot] = std::min(player.boxes[slot], (player.loose[slot] + per - 1) / per);
+    shootMsg("+" + std::to_string(n) + " ROUNDS LOADED   LOOSE: " + std::to_string(player.loose[slot]));
+    clickSound();
+}
+
 void Game::jump() {
     if (player.health <= 0 || player.jumpH > 0 || player.crouched) {
         return;
@@ -505,7 +585,7 @@ void Game::toggleLaser() {
 }
 
 void Game::startReload() {
-    if (player.holstered || player.healT > 0) {
+    if (player.holstered || player.healT > 0 || player.loadT > 0) {
         return;
     }
     unequipUtility();
@@ -533,9 +613,10 @@ void Game::updateReload(double dt) {
     }
     int& mag = player.mag[player.weapon];
     int& reserve = player.reserve[player.weapon];
-    int take = std::min(wd.magSize - mag, reserve);
-    mag += take;
-    reserve -= take;
+    // Swap in a spare magazine: the rounds left in the old one go back into the spares.
+    const int pool = mag + reserve;
+    mag = std::min(wd.magSize, pool);
+    reserve = pool - mag;
     playerNoise(bal::NOISE_RELOAD - 4, sound::Category::Reload, "RELOADING");
     player.reloading = false;
     player.reloadT = 0;
@@ -730,6 +811,10 @@ void Game::updateGame(double dt) {
     if (player.healT > 0) {
         targetSpeed *= bal::MEDKIT_MOVE;
     }
+    if (player.loadT > 0) {
+        targetSpeed *= bal::MEDKIT_MOVE;
+    }
+    targetSpeed *= pack::speedFactor(carryKg(), player.sprinting);   // heavy load slows you
     if (stairT > 0 && !stairLatch) {
         targetSpeed *= 0.6;   // taking the steps
     }
@@ -786,6 +871,7 @@ void Game::updateGame(double dt) {
     updateReload(dt);
     updateMelee(dt);
     updateHeal(dt);
+    updateLoad(dt);
     updateSuppressorFit(dt);
     updateFlashEffects(dt);
     updateEnvironment(dt);

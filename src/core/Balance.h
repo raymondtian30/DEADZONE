@@ -205,6 +205,33 @@ inline constexpr double MEDKIT_TIME = 2.0;        // seconds to use one
 inline constexpr double MEDKIT_HEAL = 75;
 inline constexpr double MEDKIT_MOVE = 0.75;       // walking speed while healing
 
+// ---- backpack, magazines, ammo boxes and carry weight (core/Pack.h) ----
+// Space is counted in slots. A magazine costs magSlots(magSize); an ammo box holds BOX_MAGS magazines' worth
+// of loose rounds in BOX_SPACE of the room those magazines would take, but its rounds have to be loaded
+// into empty magazines by hand (a manual load, MAG_LOAD_* seconds).
+inline constexpr int PACK_SLOTS_NONE = 8;          // pockets and belt only
+inline constexpr int PACK_SLOTS_SMALL = 20;
+inline constexpr int PACK_SLOTS_LARGE = 36;
+inline constexpr double PACK_KG_SMALL = 0.9;       // empty pack
+inline constexpr double PACK_KG_LARGE = 1.9;
+inline constexpr int MEDKIT_SLOTS = 2;
+inline constexpr double MEDKIT_KG = 0.5;
+inline constexpr int BOX_MAGS = 3;                 // an ammo box = this many magazines of rounds
+inline constexpr double BOX_SPACE = 0.6;           // ... in this share of the space
+inline constexpr int MAX_MAGS = 12;                // per gun, in the loadout screen
+inline constexpr int MAX_BOXES = 4;
+inline constexpr int MAX_MEDKITS = 3;
+inline constexpr double MAG_BODY_KG = 0.1;         // an empty magazine
+inline constexpr double BOX_BODY_KG = 0.15;
+inline constexpr double ROUND_KG = 0.012;
+inline constexpr double WEIGHT_FREE_KG = 4.0;      // carried without penalty
+inline constexpr double WEIGHT_SLOW_PER_KG = 0.022; // speed lost per kg above that
+inline constexpr double WEIGHT_MIN_SPEED = 0.78;   // never slower than this share of normal
+inline constexpr double WEIGHT_SPRINT_EXTRA = 1.5; // the penalty counts this much more while sprinting
+inline constexpr double MAG_LOAD_BASE = 0.8;       // seconds to start a manual load
+inline constexpr double MAG_LOAD_PER_ROUND = 0.09; // ... plus this per round thumbed in
+inline constexpr double LOAD_NOISE_DB = 24;        // quiet, but not silent
+
 // ---- light and shadow ----
 inline constexpr double SHADOW_RANGE = 0.08;     // enemy sight range lost standing in a fully darkened spot
 inline constexpr double SHADOW_DETECT = 0.15;    // ... and the share of detection speed lost
