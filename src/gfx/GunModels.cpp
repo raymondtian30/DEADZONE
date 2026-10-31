@@ -1058,12 +1058,23 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         forearm(b, {}, -0.2, -9.0, -7.0, 4.4, -17.5, -30.0, 2.5, 3.4, sl, gl, 1);
     }
     const int sLayer = p.supportBehind ? -1 : 1;
-    b.boxR(-1.6, -11.4, -0.4, 3.0, 1.4, 2.8, -14, 0, 0, gl, sLayer);         // support hand underneath
-    for (int i = 0; i < 3; i++) {
-        b.boxR(-2.4 - i * 0.1, -8.0 - i * 1.7, 1.0, 0.8, 0.9, 1.5, 0, 0, 30, B::tone(gl, 1.1), sLayer);
+    // Fitting the can: the support hand leaves the grip, reaches out and holds the can (it follows the can
+    // as it slides on or off the barrel).
+    double hdx = 0, hdy = 0, hdz = 0;
+    if (!revolver && p.suppressor && p.supportBlend > 0) {
+        const double slen = machine ? 20.0 : 18.2;
+        const double sz1 = -4.4 - p.slide + slen + 1.4;
+        const double canMid = sz1 - 1.0 + p.canOff * 30 + (machine ? 8.0 : 7.5);
+        hdx = 1.1 * p.supportBlend;
+        hdy = 8.7 * p.supportBlend;
+        hdz = (canMid + 0.4) * p.supportBlend;
     }
-    b.boxR(1.8, -7.6, -0.6, 0.85, 0.9, 2.6, 0, 8, 0, gl, sLayer);
-    forearm(b, {}, -3.0, -13.0, -2.0, -12.0, -22.0, -26.0, 2.5, 3.4, sl, gl, sLayer);
+    b.boxR(-1.6 + hdx, -11.4 + hdy, -0.4 + hdz, 3.0, 1.4, 2.8, -14 * (1.0 - p.supportBlend), 0, 0, gl, sLayer);   // support hand underneath
+    for (int i = 0; i < 3; i++) {
+        b.boxR(-2.4 - i * 0.1 + hdx, -8.0 - i * 1.7 + hdy, 1.0 + hdz, 0.8, 0.9, 1.5, 0, 0, 30, B::tone(gl, 1.1), sLayer);
+    }
+    b.boxR(1.8 + hdx, -7.6 + hdy, -0.6 + hdz, 0.85, 0.9, 2.6, 0, 8, 0, gl, sLayer);
+    forearm(b, {}, -3.0 + hdx, -13.0 + hdy, -2.0 + hdz, -12.0, -22.0, -26.0, 2.5, 3.4, sl, gl, sLayer);
 }
 
 } // namespace

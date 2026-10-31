@@ -1400,6 +1400,24 @@ TEST(every_gun_model_is_3d_points_forward_and_stays_on_screen) {
     gunmodel::Params c = a;
     c.firingHand = false;
     CHECK(gunmodel::build(c).model.polys.size() < gunmodel::build(a).model.polys.size());
+    // Fitting a pistol can: the support hand (layer 1 polys) reaches out along the barrel.
+    auto handFront = [](const gunmodel::Params& pp) {
+        double zmax = -1e9;
+        for (const m3::Poly3& q : gunmodel::build(pp).model.polys) {
+            if (q.layer == 1) {
+                for (int i = 0; i < q.n; i++) {
+                    zmax = std::max(zmax, q.p[i].z);
+                }
+            }
+        }
+        return zmax;
+    };
+    gunmodel::Params pa;
+    pa.weapon = M9;
+    pa.suppressor = true;
+    gunmodel::Params pb = pa;
+    pb.supportBlend = 1.0;
+    CHECK(handFront(pb) > handFront(pa) + 0.08);
 }
 
 TEST(the_game_uses_the_model_for_the_tracer_origin) {
