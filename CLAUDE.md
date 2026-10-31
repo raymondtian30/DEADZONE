@@ -11,8 +11,8 @@ A first-person shooter in C++17 + raylib: a CPU raycaster (walls, floors, sprite
 
 ## Rules for this repo
 
-- **Do not touch version numbers, release or push** while working in the autonomous dev-team mode (see `PROGRESS.md`). The user runs their own version/push workflow (their next version is 10.0.0). Never run destructive git commands (`reset --hard`, force push, `checkout --` on files with unsaved work).
-- If a change is player-visible, update the matching section of `README.md` (without touching the `version x.y.z` line).
+- **Versioning:** the version is `x.y.z` on the `version` line of `README.md`. Major (x) for an overhaul, minor (y) for a new feature or significant improvement, patch (z) for a small fix or tweak; bumping resets the lower parts to zero. Read the current value first. Commit message is `vX.Y.Z`, with ` - one-sentence description` only when the major version changed. After each completed, built, tested and reviewed improvement cycle: bump, commit, push to the existing remote (`origin`, current branch) and verify the push. Never force-push. Never run destructive git commands (`reset --hard`, `checkout --` on files with unsaved work). Stage only the files that belong to the cycle.
+- If a change is player-visible, update the matching section of `README.md`.
 - Never claim to have seen something you only compiled. If there is no display, say so.
 - New logic gets a test in `tests/test_main.cpp` when it can be tested headlessly.
 - Tracking files: `PROGRESS.md` (current status and handoff), `IMPROVEMENTS.md` (backlog, done, rejected), `KNOWN_ISSUES.md`.
