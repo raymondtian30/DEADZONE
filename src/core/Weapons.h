@@ -74,6 +74,7 @@ struct WeaponDef {
     int scopeStyle = 0;         // 0 mil-dot sniper scope, 1 short combat scope
     double hipSpread = 1.0;     // multiplier on the spread when not aiming down the sights
     int laser = 0;              // 0 none, 1 red, 2 green, 3 infrared (visible only through night vision)
+    bool light = false;         // a flashlight is fitted (its own slot, apart from the laser)
 };
 
 inline constexpr double kRifleSpread = cfg::BULLET_SPREAD;

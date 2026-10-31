@@ -10,7 +10,7 @@
 // toggle (T) that every suited gun already has.
 namespace attach {
 
-enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, LASER, RAIL, SLOT_COUNT };
+enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, LASER, RAIL, LIGHT, SLOT_COUNT };   // LIGHT: the flashlight, apart from the laser
 
 enum Id {
     NONE = 0,
@@ -21,7 +21,7 @@ enum Id {
     // Added later (the ids above are in saved profiles, so new ones go on the end):
     SCOPE4, MUZZLE_BRAKE, BIPOD, LASER_RED, LASER_GREEN, LASER_IR,
     RAIL_KIT,                               // rails round the handguard: lets you slide optics and lasers about
-    FLASHLIGHT,                             // a white light in the laser slot (toggled with the laser key)
+    FLASHLIGHT,                             // a white light in its own slot (toggled with the laser key)
     COUNT
 };
 
@@ -83,7 +83,7 @@ inline const Def& def(int id) {
         {"RAIL KIT", "Rails all round the handguard: slide the optic along the top and put the laser where you like it.",
          RAIL, 90},
         {"FLASHLIGHT", "A bright white beam for dark rooms and nights. It lights what you look at, and shows them where you are.",
-         LASER, 120, 1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 1.0, 4},
+         LIGHT, 120, 1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 1.0, 4},
     };
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
@@ -139,7 +139,7 @@ inline bool fits(int weapon, int id) {
 
 // What is fitted to one gun: an attachment id per slot (NONE = stock).
 struct Fit {
-    int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE, NONE, NONE};
+    int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE, NONE, NONE, NONE};
     // Where the optic and the laser sit on the rails (only with a rail kit fitted).
     int opticSlide = 0;     // cm along the top rail
     int laserSlide = 0;     // cm along the handguard
@@ -217,7 +217,9 @@ inline loadout::WeaponDef effective(int weapon, const Fit& fit) {
         w.noiseDb += a.noiseDb;
         w.firingVis = std::min(w.firingVis, a.firingVis);
         w.hipSpread *= a.hipSpread;
-        if (a.laser > 0) {
+        if (a.laser == 4) {
+            w.light = true;
+        } else if (a.laser > 0) {
             w.laser = a.laser;
         }
         if (a.scopeStyle >= 0) {

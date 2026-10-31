@@ -567,7 +567,7 @@ private:
     void buildLights();
     // A fitted flashlight that is switched on: a cone of white light along the view (brightens walls, floor and
     // soldiers inside it) that also makes the player easier to spot.
-    bool flashlightOn() const { return wdef().laser == 4 && player.laserOn && !player.holstered && player.health > 0; }
+    bool flashlightOn() const { return wdef().light && player.laserOn && !player.holstered && player.health > 0; }
     static double flashlightCone(double relAngle);                    // 0..1 across the beam
     static double flashlightFall(double dist) { return dist >= 1200 ? 0.0 : std::pow(1.0 - dist / 1200.0, 1.5); }
     double flashlightBoost(double relAngle, double dist) const {     // extra brightness (0 = none), 0..1.5

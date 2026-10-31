@@ -215,10 +215,10 @@ int main(int argc, char** argv) {
             grenadeShot = true;
         } else if (std::strcmp(argv[i], "--menu") == 0) {
             menuShot = true;
-        } else if (std::strcmp(argv[i], "--attach") == 0 && i + 1 + attach::SLOT_COUNT < argc) {
+        } else if (std::strcmp(argv[i], "--attach") == 0 && i + 6 < argc) {
             attachWeapon = std::atoi(argv[++i]);
-            for (int& id : attachIds) {
-                id = std::atoi(argv[++i]);
+            for (int s = 0; s < 6; s++) {   // optic, muzzle, grip, mag, laser, rails (the flashlight slot is not on the command line)
+                attachIds[s] = std::atoi(argv[++i]);
             }
         } else if (std::strcmp(argv[i], "--mount") == 0 && i + 3 < argc) {
             for (int& v : mountShot) {

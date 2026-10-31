@@ -594,7 +594,7 @@ std::vector<SmithRow> smithRows(int weapon) {
     return rows;
 }
 
-const char* const kSlotNames[attach::SLOT_COUNT] = {"OPTIC", "MUZZLE", "GRIP", "MAGAZINE", "LASER", "RAILS"};
+const char* const kSlotNames[attach::SLOT_COUNT] = {"OPTIC", "MUZZLE", "GRIP", "MAGAZINE", "LASER", "RAILS", "FLASHLIGHT"};
 constexpr double kSideY = 438, kSideH = 24, kSideW = 62;   // the laser-side buttons under the preview
 const char* const kSideNames[4] = {"RIGHT", "LEFT", "TOP", "BOTTOM"};
 const char* const kRailNames[4] = {"TOP RAIL", "HANDGUARD TOP", "HANDGUARD SIDE", "UNDER RAIL"};

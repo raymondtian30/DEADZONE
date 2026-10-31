@@ -116,7 +116,12 @@ bool Profile::load(const std::string& path) {
             int w = -1, s = -1;
             if (std::sscanf(key.c_str(), "fit_%d_%d", &w, &s) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && s >= 0
                 && s < attach::SLOT_COUNT) {
-                fit[w][s] = static_cast<int>(std::max(0LL, std::min<long long>(value, attach::COUNT - 1)));
+                const int id = static_cast<int>(std::max(0LL, std::min<long long>(value, attach::COUNT - 1)));
+                if (id == attach::FLASHLIGHT && s == attach::LASER) {
+                    fit[w][attach::LIGHT] = id;   // older profiles kept the flashlight in the laser slot
+                } else {
+                    fit[w][s] = id;
+                }
             }
         }
     }

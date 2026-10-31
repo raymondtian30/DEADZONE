@@ -287,7 +287,11 @@ struct GameTest {
     }
     int bloodCells() { int n = 0; for (uint8_t c : game.paint) n += c == kPaintBlood; return n; }
     size_t bloodDroplets() { size_t n = 0; for (const Particle& p : game.particles) n += p.blood; return n; }
-    void fitLaserKind(int kind) { game.slotDef[game.player.weapon].laser = kind; game.player.laserOn = true; }
+    void fitLaserKind(int kind) {   // 4 = flashlight (its own slot, apart from the laser)
+        game.slotDef[game.player.weapon].light = kind == 4;
+        game.slotDef[game.player.weapon].laser = kind == 4 ? 0 : kind;
+        game.player.laserOn = true;
+    }
     bool flashlightOn() { return game.flashlightOn(); }
     static double cone(double a) { return Game::flashlightCone(a); }
     static double fall(double d) { return Game::flashlightFall(d); }
@@ -2145,17 +2149,17 @@ TEST(attachment_rules_fit_the_right_guns) {
 TEST(attachments_change_how_the_gun_handles) {
     using namespace loadout;
     attach::Fit none;
-    const WeaponDef stock = attach::effective(M4, none);
+    const WeaponDef stock = attach::effective(loadout::M4, none);
     CHECK(stock.magSize == def(M4).magSize && stock.adsFov == def(M4).adsFov && !stock.scoped);
 
     attach::Fit mag;
     mag[attach::MAG] = attach::EXTENDED_MAG;
-    const WeaponDef ext = attach::effective(M4, mag);
+    const WeaponDef ext = attach::effective(loadout::M4, mag);
     CHECK(ext.magSize == 45 && ext.reloadTime > stock.reloadTime);
 
     attach::Fit acog;
     acog[attach::OPTIC] = attach::ACOG;
-    const WeaponDef zoom = attach::effective(M4, acog);
+    const WeaponDef zoom = attach::effective(loadout::M4, acog);
     CHECK(zoom.adsFov < stock.adsFov * 0.6 && zoom.scoped && zoom.scopeStyle == 1);
     CHECK(zoom.adsSpeed < stock.adsSpeed);                     // heavier glass is slower to raise
 
@@ -2166,12 +2170,12 @@ TEST(attachments_change_how_the_gun_handles) {
 
     attach::Fit comp;
     comp[attach::MUZZLE] = attach::COMPENSATOR;
-    const WeaponDef c = attach::effective(M4, comp);
+    const WeaponDef c = attach::effective(loadout::M4, comp);
     CHECK(c.recoil < stock.recoil && c.recoilPitch < stock.recoilPitch && c.noiseDb > stock.noiseDb);
 
     attach::Fit hider;
     hider[attach::MUZZLE] = attach::FLASH_HIDER;
-    CHECK(attach::effective(M4, hider).firingVis < 1.0);
+    CHECK(attach::effective(loadout::M4, hider).firingVis < 1.0);
 
     attach::Fit scope;
     scope[attach::OPTIC] = attach::SCOPE8;
@@ -2181,7 +2185,7 @@ TEST(attachments_change_how_the_gun_handles) {
     attach::Fit bad;
     bad[attach::OPTIC] = attach::EXTENDED_MAG;
     bad[attach::MUZZLE] = attach::SCOPE8;
-    const WeaponDef b = attach::effective(M4, bad);
+    const WeaponDef b = attach::effective(loadout::M4, bad);
     CHECK(b.magSize == stock.magSize && b.adsFov == stock.adsFov);
     // The stock sniper rifle is scoped with no attachments at all.
     CHECK(attach::effective(SNIPER, none).scoped && !attach::effective(AK, none).scoped);
@@ -3532,7 +3536,15 @@ TEST(grenades_are_thrown_far_and_harder_when_aimed_up) {
 }
 
 TEST(a_flashlight_lights_a_cone_toggles_with_the_laser_key_and_reveals_the_player) {
-    CHECK(attach::def(attach::FLASHLIGHT).laser == 4 && attach::def(attach::FLASHLIGHT).slot == attach::LASER);
+    CHECK(attach::def(attach::FLASHLIGHT).laser == 4 && attach::def(attach::FLASHLIGHT).slot == attach::LIGHT);
+    {   // the flashlight and a laser can be worn together, each in its own slot
+        attach::Fit f;
+        f[attach::LASER] = attach::LASER_RED;
+        f[attach::LIGHT] = attach::FLASHLIGHT;
+        const loadout::WeaponDef e = attach::effective(loadout::M4, f);
+        CHECK(e.laser == 1 && e.light);
+        CHECK(attach::effective(loadout::M4, attach::Fit{}).light == false);
+    }
     for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
         CHECK(attach::fits(w, attach::FLASHLIGHT));
     }

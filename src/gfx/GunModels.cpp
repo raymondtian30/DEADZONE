@@ -290,6 +290,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     const int gripId = fitted(p, attach::GRIP);
     const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
     const int laserId = fitted(p, attach::LASER);
+    const int lightId = fitted(p, attach::LIGHT);
     const bool rails = p.fit.hasRails();
     const int opticSlide = rails ? p.fit.opticSlide : 0;
     double aimH = s.sightH;   // height of the sight picture above the bore
@@ -772,6 +773,15 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         const double lz = s.guardEnd - 12.0 + (rails ? p.fit.laserSlide : 0);
         addLaser(b, attach::def(laserId).laser, lx, ly, lz, out);
     }
+    if (lightId != attach::NONE) {
+        // The flashlight rides the other side of the handguard from the laser (left, or right if the laser is there).
+        const m3::V3 keep = out.laserLens;
+        const bool laserLeft = laserId != attach::NONE && rails && p.fit.laserSide == 1;
+        addLaser(b, 4, laserLeft ? 3.8 : -3.8, 0.4, s.guardEnd - 12.0, out);
+        if (laserId != attach::NONE) {
+            out.laserLens = keep;   // the laser's beam and drag handle stay with the laser
+        }
+    }
     if (!p.suppressor && muzzleId != attach::NONE) {
         const double z0 = s.barrelEnd - 1.0;
         if (muzzleId == attach::MUZZLE_BRAKE) {
@@ -838,6 +848,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
     const bool comp = fitted(p, attach::MUZZLE) == attach::COMPENSATOR || fitted(p, attach::MUZZLE) == attach::MUZZLE_BRAKE;
     const int laserId = fitted(p, attach::LASER);
+    const int lightId = fitted(p, attach::LIGHT);
     const bool revolver = st == loadout::GunStyle::Revolver;
     const bool machine = st == loadout::GunStyle::MachinePistol;
     const RGBA slide = machine ? RGBA(36, 37, 42) : RGBA(44, 46, 52);
@@ -889,6 +900,15 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         const double lz = (revolver ? 6.0 : 3.5) + (rails ? p.fit.laserSlide * 0.5 : 0.0);
         addLaser(b, attach::def(laserId).laser, rails ? sideX[side] : 0.0,
                  rails ? sideY[side] : (revolver ? -2.6 : -3.9), lz, out);
+    }
+    if (lightId != attach::NONE) {
+        // Under the frame like a laser would sit; with a laser fitted too, on the left of the frame.
+        const m3::V3 keep = out.laserLens;
+        const bool both = laserId != attach::NONE;
+        addLaser(b, 4, both ? -2.5 : 0.0, both ? -1.6 : (revolver ? -2.6 : -3.9), revolver ? 6.0 : 3.5, out);
+        if (both) {
+            out.laserLens = keep;
+        }
     }
     // Pins, release and lanyard ring.
     b.cyl(-1.65, -0.4, -2.2, 1.65, -0.4, -2.2, 0.3, 0.3, 6, kMetalLight);                       // takedown pin
