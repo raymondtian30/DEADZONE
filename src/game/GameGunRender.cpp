@@ -127,6 +127,34 @@ void Game::drawTracers(Canvas& g) const {
         g.setStroke(1);
     }
 
+    // Player rounds in flight leave a short glowing streak behind them in the world, so a long shot can be
+    // followed down range. (The first stretch is covered by the muzzle tracer above.)
+    for (const Bullet& bullet : bullets) {
+        const double flown = bullet.age * bullet.speed;
+        const double len = std::min(flown - 120.0, 320.0);
+        if (len < 20) {
+            continue;
+        }
+        const double dx = std::cos(bullet.angle), dy = std::sin(bullet.angle);
+        int headX, tailX;
+        double headDepth, tailDepth;
+        if (!worldToScreen(bullet.x, bullet.y, headX, headDepth) ||
+            !worldToScreen(bullet.x - dx * len, bullet.y - dy * len, tailX, tailDepth) || occluded(headX, headDepth)) {
+            continue;
+        }
+        const double tailH = bullet.height01 - bullet.vVel * (len / bullet.speed);
+        const int headY = projectHeight(std::max(1.0, headDepth), bullet.height01).y - static_cast<int>(bullet.verticalSpread * 300);
+        const int tailY = projectHeight(std::max(1.0, tailDepth), tailH).y - static_cast<int>(bullet.verticalSpread * 300);
+        const double fade = std::max(0.35, std::min(1.0, 900.0 / (headDepth + 300)));
+        g.setStroke(4, Cap::Round);
+        g.setColor(RGBA(255, 170, 30, static_cast<int>(90 * fade)));
+        g.drawLine(tailX, tailY, headX, headY);
+        g.setStroke(2, Cap::Round);
+        g.setColor(RGBA(255, 240, 180, static_cast<int>(220 * fade)));
+        g.drawLine(tailX, tailY, headX, headY);
+        g.setStroke(1);
+    }
+
     // Enemy projectiles: bright cores with a short glowing trail.
     for (const Bullet& bullet : enemyBullets) {
         int headX, tailX;

@@ -1663,6 +1663,45 @@ TEST(doors_break_after_two_shotgun_shells_or_twelve_plain_rounds) {
     }
 }
 
+TEST(aimed_rounds_hit_far_away_enemies_despite_the_slight_drop) {
+    using namespace loadout;
+    for (int weapon : {M4, SMG, M9}) {
+        for (double dist : {1500.0, 3000.0, 4300.0}) {
+            GameTest t;
+            t.setMap({});
+            Loadout k;
+            k.primary = weapon == M9 ? M4 : weapon;
+            k.secondary = weapon == M9 ? M9 : k.secondary;
+            t.applyKit(k);
+            t.select(weapon == M9 ? 1 : 0);
+            t.placePlayer(200, 1800, 0);
+            t.addEnemy(200 + dist, 1800, cfg::kPi, bal::Personality::Cautious);
+            t.enemy(0).health = 100000;
+            t.enemy(0).stun = 100000;
+            int hits = 0;
+            for (int i = 0; i < 10; i++) {
+                const double h0 = t.enemy(0).health;
+                t.shoot();
+                t.run(1.6, {}, [&] { t.setAds(1.0); });
+                hits += t.enemy(0).health < h0 ? 1 : 0;
+            }
+            CHECK_MSG(hits >= 9, "weapon %d at %.0f units: %d/10 hits", weapon, dist, hits);
+        }
+    }
+}
+
+TEST(bullets_drop_slightly_and_are_zeroed_at_the_zero_range) {
+    const double v = cfg::PLAYER_BULLET_SPEED;
+    auto height = [&](double range) {
+        const double t = range / v;
+        const double vz0 = cfg::BULLET_DROP * 0.5 * (cfg::BULLET_ZERO_RANGE / v);
+        return vz0 * t - 0.5 * cfg::BULLET_DROP * t * t;
+    };
+    CHECK(std::fabs(height(cfg::BULLET_ZERO_RANGE)) < 1e-9);
+    CHECK(height(4800) > -0.06 && height(4800) < 0);   // slight: well under a body height
+    CHECK(height(1500) > 0 && height(1500) < 0.02);
+}
+
 TEST(you_can_kill_someone_through_a_window_you_are_standing_right_at) {
     // Close to the glass the crosshair is on the wall (125 units away); rounds must not converge on that
     // point and fly off at an angle - they have to go through the window and hit what is behind it.

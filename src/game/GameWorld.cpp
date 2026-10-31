@@ -533,7 +533,8 @@ bool Game::lineHits(const Bullet& bullet, const Enemy& enemy) const {
         t = std::max(0.0, std::min(1.0, t));
         distance = std::hypot(enemy.x - (ax + t * dx), enemy.y - (ay + t * dy));
     }
-    return distance < enemy.radius + 8;
+    const double flown = std::min(cfg::HIT_FORGIVENESS_MAX, bullet.age * bullet.speed * cfg::HIT_FORGIVENESS_PER_UNIT);
+    return distance < enemy.radius + 8 + flown;
 }
 
 // Vertical (Y) hit check in crosshair-relative screen space. Uses the same

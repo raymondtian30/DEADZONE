@@ -39,6 +39,13 @@ inline constexpr double WALL_SCALE = 360.0;
 // ADS modify it from this small base.
 inline constexpr double BULLET_SPREAD = toRadians(0.55);
 inline constexpr double BULLET_VERTICAL_SPREAD = toRadians(0.55);
+// Very slight bullet drop: a round's height (fraction of wall height) falls by 0.5 * DROP * t^2 over t seconds.
+// Rifles are zeroed so the round crosses the crosshair line at ZERO_RANGE and sags only a little beyond it.
+inline constexpr double BULLET_DROP = 0.05;
+inline constexpr double BULLET_ZERO_RANGE = 3000;
+// Extra hit radius per unit flown (capped), so far-away targets, which are tiny on screen, stay hittable.
+inline constexpr double HIT_FORGIVENESS_PER_UNIT = 0.003;
+inline constexpr double HIT_FORGIVENESS_MAX = 14;
 inline constexpr double PLAYER_BULLET_SPEED = 3200;
 inline constexpr double PLAYER_BULLET_LIFE = 1.5;
 inline constexpr double SECONDARY_SPREAD = 0.0016;

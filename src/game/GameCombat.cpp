@@ -266,7 +266,7 @@ void Game::shootOne() {
         // Looking up or down tilts the crosshair line by the same slope the camera tilts the
         // horizon, so a round goes where the crosshair is: down at a crate, up at a ceiling light.
         bullet.height01 = muzzleH;
-        bullet.vVel = aimSlope() * bullet.speed;
+        bullet.vVel = aimSlope() * bullet.speed + cfg::BULLET_DROP * 0.5 * (cfg::BULLET_ZERO_RANGE / bullet.speed);
         bullet.vConv = (0.52 - muzzleH) / convergeDist * bullet.speed;
         bullet.convDist = convergeDist;
         double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
@@ -1373,6 +1373,7 @@ void Game::updateProjectiles(double dt) {
         // Bullet climbs toward the crosshair line as it flies (matches the
         // vVel set at spawn). Spread only decides the final height.
         const double flown = bullet.age * bullet.speed;   // age was advanced by update() above
+        bullet.vVel -= cfg::BULLET_DROP * dt;             // gravity
         bullet.height01 += (bullet.vVel + (flown < bullet.convDist ? bullet.vConv : 0.0)) * dt;
         bullet.height01 = std::max(0.05, std::min(1.2, bullet.height01));
 
