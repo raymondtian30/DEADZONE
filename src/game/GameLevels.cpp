@@ -215,9 +215,21 @@ void Game::switchLevel(int to, Vec2 arrive) {
     audio.playTone(250, 70, 0.1, 320);
 }
 
-// Stand on the striped patch for a moment and you go up or down.
+// A staircase is walked: it runs along the long side of its patch, rising from the low-coordinate end to the
+// high one (a down staircase on the floor above is the same flight seen from the top, so you enter it at the
+// high end). The eye rises or sinks with how far along you are, walking back undoes it, and reaching the far
+// end puts you on the other floor.
 namespace {
-constexpr double kStairTime = 0.45;   // seconds on the steps before you are on the next floor
+constexpr double kStairArrive = 0.97;   // progress along the flight at which you are on the next floor
+constexpr double kStairStart = 0.12;    // where on the new floor's flight you stand after arriving
+
+// 0 at the end you step on from, 1 at the end you step off at.
+double stairProgress(const Stair& s, double x, double y) {
+    const bool alongX = s.rect.width > s.rect.height;
+    const double len = alongX ? s.rect.width : s.rect.height;
+    const double p = ((alongX ? x - s.rect.x : y - s.rect.y)) / len;
+    return std::max(0.0, std::min(1.0, s.up ? p : 1.0 - p));
+}
 }
 
 void Game::updateStairs(double dt) {
@@ -227,27 +239,37 @@ void Game::updateStairs(double dt) {
             on = static_cast<int>(i);
         }
     }
-    // Walking a staircase: the eye rises (or sinks) as the steps go by, then you are on the other floor
-    // and the same motion settles out, so it reads as one climb.
+    stairLatch = false;
     const double settle = std::min(1.0, dt * 6.0);
     if (on < 0) {
-        stairLatch = false;
         stairT = 0;
-        stairRise -= stairRise * settle;
-        return;
-    }
-    if (stairLatch) {
         stairRise -= stairRise * settle;
         return;
     }
     stairT += dt;
     const Stair s = stairs[static_cast<size_t>(on)];
     const double dir = s.up ? 1.0 : -1.0;
-    stairRise = dir * 0.5 * std::min(1.0, stairT / kStairTime);
-    if (stairT >= kStairTime) {
-        switchLevel(s.toLevel, s.arrive);
-        stairRise = -dir * 0.5;
+    const double prog = stairProgress(s, player.x, player.y);
+    stairRise = dir * 0.5 * prog;
+    if (prog < kStairArrive) {
+        return;
     }
+    // Where the same flight starts on the other floor, keeping the sideways position.
+    double nx = s.arrive.x, ny = s.arrive.y;
+    const bool alongX = s.rect.width > s.rect.height;
+    const double len = alongX ? s.rect.width : s.rect.height;
+    const bool partnerUp = !s.up;
+    const double along = (partnerUp ? kStairStart : 1.0 - kStairStart) * len;
+    if (alongX) {
+        nx = s.rect.x + along;
+        ny = std::max<double>(s.rect.y + 16, std::min<double>(s.rect.y + s.rect.height - 16, player.y));
+    } else {
+        ny = s.rect.y + along;
+        nx = std::max<double>(s.rect.x + 16, std::min<double>(s.rect.x + s.rect.width - 16, player.x));
+    }
+    switchLevel(s.toLevel, {nx, ny});
+    stairRise = -dir * 0.5 * kStairStart;
+    stairT = 0;
 }
 
 // Soldiers on the stairs reach the other floor.

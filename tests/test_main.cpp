@@ -229,6 +229,27 @@ struct GameTest {
     size_t transitCount() { return game.transits.size(); }
     void emit(double x, double y, double db) { game.emitSound(x, y, db, sound::Category::Gunfire, -1, 0.5); }
     bool onMainFloorArea(double x, double y) { return game.nav.componentAt(x, y) == game.nav.largestComponent(); }
+    double stairRise() { return game.stairRise; }
+    // Walks the whole flight from its entry end (holding forward) until the floor changes.
+    void climb(const Stair& st) {
+        const bool alongX = st.rect.width > st.rect.height;
+        const double cx = st.rect.x + st.rect.width / 2.0, cy = st.rect.y + st.rect.height / 2.0;
+        double x = cx, y = cy, ang = 0;
+        if (alongX) {
+            x = st.up ? st.rect.x + 6 : st.rect.x + st.rect.width - 6;
+            ang = st.up ? 0 : cfg::kPi;
+        } else {
+            y = st.up ? st.rect.y + 6 : st.rect.y + st.rect.height - 6;
+            ang = st.up ? cfg::kPi / 2 : -cfg::kPi / 2;
+        }
+        placePlayer(x, y, ang);
+        const int from = game.curLevel;
+        InputState in;
+        in.forward = true;
+        for (int i = 0; i < 600 && game.curLevel == from; i++) {
+            run(1.0 / 60, in);
+        }
+    }
     void standOn(const Stair& st) { placePlayer(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0, 0); }
     int levelKind() { return game.levelKind; }
     // ---- surfaces ----
@@ -2534,8 +2555,7 @@ TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
     const std::vector<Stair> up = t->stairs();
     const size_t groundWalls = t->wallCount();
     for (const Stair& st : up) {
-        t->standOn(st);
-        t->run(0.5);
+        t->climb(st);
         CHECK(t->level() == st.toLevel);
         CHECK(t->levelKind() != 0);
         CHECK(t->onMainFloorArea(t->player().x, t->player().y));                 // we arrive somewhere reachable
@@ -2549,11 +2569,10 @@ TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
         const Stair back = t->stairs()[0];
         t->placePlayer(back.rect.x + back.rect.width + 70, back.rect.y + back.rect.height / 2.0, 0);
         t->run(0.1);
-        t->standOn(back);
-        t->run(0.5);
+        t->climb(back);
         CHECK(t->level() == 0);
         CHECK(t->wallCount() == groundWalls);
-        CHECK(t->activeEnemies().size() >= static_cast<size_t>(bal::ENEMY_COUNT) - 2);
+        CHECK(t->activeEnemies().size() + t->transitCount() >= static_cast<size_t>(bal::ENEMY_COUNT) - 2);
         t->placePlayer(st.rect.x + st.rect.width + 70, st.rect.y + st.rect.height / 2.0, 0);
         t->run(0.1);
     }
@@ -2573,12 +2592,49 @@ TEST(a_staircase_needs_a_moment_and_does_not_bounce_you_back) {
     t->placePlayer(st.rect.x - 90, st.rect.y + 20, 0);
     t->run(0.5);
     CHECK(t->level() == 0);                           // brushing past does nothing
-    t->standOn(st);
-    t->run(0.5);
+    t->climb(st);
     const int there = t->level();
     CHECK(there == st.toLevel);
     t->run(3.0);                                      // standing on the patch we arrived on: still here
     CHECK(t->level() == there);
+}
+
+TEST(stairs_are_climbed_gradually_and_walking_back_undoes_it) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    const Stair st = t->stairs()[0];
+    const bool alongX = st.rect.width > st.rect.height;
+    t->placePlayer(alongX ? st.rect.x + 6 : st.rect.x + st.rect.width / 2.0, alongX ? st.rect.y + st.rect.height / 2.0 : st.rect.y + 6,
+                   alongX ? 0 : cfg::kPi / 2);
+    InputState fwd;
+    fwd.forward = true;
+    double last = -1;
+    int rises = 0;
+    for (int i = 0; i < 100 && t->level() == 0; i++) {
+        t->run(0.05, fwd);
+        if (t->level() == 0) {
+            CHECK(t->stairRise() >= last - 1e-9);   // it only goes up while you walk on
+            rises += t->stairRise() > last + 1e-6 ? 1 : 0;
+            last = t->stairRise();
+        }
+    }
+    CHECK(rises >= 3);                             // many small steps, not one jump
+    CHECK(t->level() == st.toLevel);
+    // Back off before the top: the eye comes back down and you stay on the same floor.
+    t->climb(t->stairs()[0]);                      // down again, to the ground floor
+    t->placePlayer(alongX ? st.rect.x + st.rect.width * 0.7 : st.rect.x + st.rect.width / 2.0,
+                   alongX ? st.rect.y + st.rect.height / 2.0 : st.rect.y + st.rect.height * 0.7, 0);
+    t->run(0.05);
+    const double high = t->stairRise();
+    t->placePlayer(alongX ? st.rect.x + st.rect.width * 0.3 : st.rect.x + st.rect.width / 2.0,
+                   alongX ? st.rect.y + st.rect.height / 2.0 : st.rect.y + st.rect.height * 0.3, 0);
+    t->run(0.05);
+    CHECK(t->stairRise() < high);
+    CHECK(t->level() == 0);
 }
 
 TEST(enemies_hunting_you_follow_you_up_the_stairs) {
@@ -2612,7 +2668,7 @@ TEST(enemies_hunting_you_follow_you_up_the_stairs) {
     const int id = chaser->id;
     chaser->aw.state = AwareState::Combat;
     chaser->dead = false;
-    t->run(0.5);
+    t->climb(st);
     CHECK(t->level() == st.toLevel);
     CHECK(t->transitCount() >= 1);                    // it is on the stairs behind us
     bool gone = true, arrived = false;

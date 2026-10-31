@@ -1033,7 +1033,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                                 const double steps = len / 26.0;
                                 const double fs = along * steps - std::floor(along * steps);
                                 const bool tread = fs < 0.72;
-                                double k = up ? 0.62 + 0.38 * along : 1.0 - 0.9 * along;   // brighter up, darker down
+                                double k = up ? 0.62 + 0.38 * along : 0.1 + 0.9 * along;   // the flight rises towards its high end: lit up there, dark at the bottom
                                 if (!tread) {
                                     k *= 0.55;   // the riser in shadow
                                 }
