@@ -163,7 +163,11 @@ bool Profile::save(const std::string& path) const {
         std::remove(tmp.c_str());
         return false;
     }
-    return std::rename(tmp.c_str(), path.c_str()) == 0;
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+        std::remove(tmp.c_str());
+        return false;
+    }
+    return true;
 }
 
 std::string defaultProfilePath() {
