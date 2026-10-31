@@ -366,6 +366,7 @@ private:
     void spawnCivilians(int count, const IRect* area, int stage);
     double intimidateCd = 0;
     int surrenders = 0;
+    int intimidateHints = 0;   // times the 'press I' hint has been shown this session
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     void updateCivilian(Enemy& e, double dt);
@@ -490,6 +491,7 @@ private:
         return wdef().scoped && wdef().scopeStyle == 0 ? kMul[scopeStep] : 1.0;
     }
 public:
+    const Enemy* intimidateTarget() const;   // who the shout would reach: nearest in front, in range, in sight
     void intimidate();   // the intimidate key: surrender or gunfire, see Balance.h
     void adjustScopeZoom(int dir) {
         if (wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5) {

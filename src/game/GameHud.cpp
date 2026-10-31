@@ -132,6 +132,8 @@ void Game::drawHUD(Canvas& g) {
     double gap = (8 + muzzle * 30 + recoil * 0.8) * (1 - ads01 * 0.6);
     int spread = static_cast<int>(std::min(26.0, gap));
     const bool shotFlash = crossFlashT > 0;
+    // A shoutable target under the crosshair tints it green; the first few times, the key is named.
+    const bool canShout = !player.holstered && intimidateCd <= 0 && intimidateTarget() != nullptr;
 
     const bool scoped = wdef().scoped;
     if (scoped && lensRadius() > 4) {
@@ -150,11 +152,21 @@ void Game::drawHUD(Canvas& g) {
         g.setColor(RGBA(0, 0, 0, 140));
         g.setStroke(4, Cap::Round);
         ticks();
-        g.setColor(shotFlash ? pal::Yellow : pal::White);
+        g.setColor(shotFlash ? pal::Yellow : canShout ? RGBA(120, 255, 150) : pal::White);
         g.setStroke(2, Cap::Round);
         ticks();
         g.fillOval(cx - 2, cy - 2, 4, 4);
         g.setStroke(1);
+    }
+
+    if (canShout && intimidateHints < 400 && !scoped) {   // about 7 s of showing in total, then the player knows
+        intimidateHints++;
+        smallFont(g);
+        const std::string line = "[" + keyName(settings_.keys[settings::ACT_INTIMIDATE]) + "] ORDER HANDS UP";
+        g.setColor(RGBA(0, 0, 0, 170));
+        centered(g, line, cx + 1, cy + 47);
+        g.setColor(RGBA(120, 255, 150, 220));
+        centered(g, line, cx, cy + 46);
     }
 
     // Standing on a staircase: it takes a moment.

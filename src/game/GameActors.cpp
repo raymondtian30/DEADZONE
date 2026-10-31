@@ -199,15 +199,11 @@ void Game::updateCivilian(Enemy& e, double dt) {
 // The intimidate key: shout at whoever the crosshair is on. Anyone unaware, suspicious or merely a
 // bystander drops what they hold and puts their hands up (and is gone a moment later, for a few points); a
 // soldier who is already alert opens fire instead. The shout is loud enough for others nearby to hear.
-void Game::intimidate() {
-    if (player.health <= 0 || intimidateCd > 0 || player.holstered) {
-        return;
-    }
-    intimidateCd = bal::INTIMIDATE_COOLDOWN;
+const Enemy* Game::intimidateTarget() const {
     const Vec2 eyePos = eye();
-    Enemy* target = nullptr;
+    const Enemy* target = nullptr;
     double best = 1e18;
-    for (Enemy& e : enemies) {
+    for (const Enemy& e : enemies) {
         if (e.dead || e.surrendered) {
             continue;
         }
@@ -224,6 +220,16 @@ void Game::intimidate() {
             target = &e;
         }
     }
+    return target;
+}
+
+void Game::intimidate() {
+    if (player.health <= 0 || intimidateCd > 0 || player.holstered) {
+        return;
+    }
+    intimidateCd = bal::INTIMIDATE_COOLDOWN;
+    Enemy* target = const_cast<Enemy*>(intimidateTarget());
+    intimidateHints = 400;   // they know the key now
     playerNoise(bal::INTIMIDATE_NOISE, sound::Category::Voice, "SHOUTING");
     if (target == nullptr) {
         shootMsg("NOBODY IN FRONT OF YOU");
