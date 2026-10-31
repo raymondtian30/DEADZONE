@@ -463,6 +463,10 @@ private:
     void thinkAlert(Enemy& enemy);
     void thinkCombat(Enemy& enemy);
     bool soundMovingAway(const Enemy& enemy) const;
+    bool holdsPosition(const Enemy& enemy) const;
+    int checkRank(const Enemy& enemy, Vec2 target) const;
+    int soldiersPushing(const Enemy& enemy) const;
+    int soldiersAssaulting(const Enemy& enemy) const;
     void pursueStep(Enemy& enemy);
     void setTactic(Enemy& enemy, Tactic t);
     void updateFacing(Enemy& enemy, double dt);
@@ -857,6 +861,7 @@ private:
         double delay;
         Vec2 pos;
         Voice line;
+        int duty = 0;   // 0 check the report, 1 hold position
     };
     std::vector<RadioMsg> radioQueue;
 

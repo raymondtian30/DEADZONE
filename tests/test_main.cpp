@@ -424,6 +424,17 @@ struct GameTest {
     void explodeAt(double x, double y) { game.explode(x, y); }
 
     void squad() { game.updateSquad(0); }
+    void thinkCombat(Enemy& e) { game.thinkCombat(e); }
+    void radio(Enemy& reporter) { game.radioReport(reporter); }
+    void hearGunshotAt(size_t i, double x, double y, double margin) {
+        SoundEvent ev;
+        ev.x = x;
+        ev.y = y;
+        ev.db = bal::NOISE_RIFLE;
+        ev.cat = sound::Category::Gunfire;
+        ev.source = -1;
+        game.enemyHears(game.enemies[i], ev, margin);
+    }
     void hearPlayerAt(size_t i, double x, double y, double margin) {
         SoundEvent ev;
         ev.x = x;
@@ -997,6 +1008,122 @@ TEST(being_seen_alerts_the_squad_but_only_roughly) {
         CHECK(e.hasLkp);
         CHECK(!e.canSee);
     }
+}
+
+// ---- trigger discipline: noises and radio calls send a few to look, never everyone, and nobody fires blind ----
+
+TEST(a_heard_shot_sends_a_pair_to_look_and_the_rest_hold) {
+    GameTest t;
+    t.setMap({{2700, 1000, 40, 1600}});
+    const bal::Personality kinds[6] = {bal::Personality::Aggressive, bal::Personality::Cautious,
+                                       bal::Personality::Flanker, bal::Personality::Aggressive,
+                                       bal::Personality::Sentry, bal::Personality::Cautious};
+    for (int i = 0; i < 6; i++) {
+        t.addEnemy(1000 + i * 300, 1500 + (i % 3) * 300, cfg::kPi, kinds[i]);
+    }
+    t.placePlayer(3100, 1800, 0);
+    t.player().health = 1e9;
+    for (size_t i = 0; i < 6; i++) {
+        t.hearGunshotAt(i, 3100, 1800, 45);
+    }
+    size_t shots = 0;
+    t.run(3.0, {}, [&] { shots = std::max(shots, t.enemyShots()); });
+    int looking = 0;
+    int holding = 0;
+    for (Enemy& e : t.enemies()) {
+        CHECK_MSG(e.aw.state != AwareState::Combat, "a heard shot is not a sighting (state %s)", awareName(e.aw.state));
+        looking += e.tactic == Tactic::Search || e.tactic == Tactic::Investigate || e.tactic == Tactic::Pursue
+                || e.tactic == Tactic::Flank;
+        holding += e.tactic == Tactic::Ambush;
+    }
+    CHECK_MSG(looking <= 3, "%d of 6 went to look", looking);
+    CHECK_MSG(holding >= 2, "%d of 6 held a lane", holding);
+    CHECK(shots == 0);   // nobody fires at a noise
+    // The sentry (index 4) is still on its post, not charging the sound.
+    CHECK(std::hypot(t.enemy(4).x - t.enemy(4).post.x, t.enemy(4).y - t.enemy(4).post.y) < 120);
+}
+
+TEST(a_radio_call_wakes_a_few_nearby_and_most_of_them_hold) {
+    GameTest t;
+    t.setMap({{2700, 1000, 40, 1600}});
+    Enemy& spotter = t.addEnemy(2300, 1800, cfg::kPi, bal::Personality::Aggressive);
+    const int spotterId = spotter.id;
+    t.addEnemy(1900, 1600, cfg::kPi, bal::Personality::Cautious);
+    t.addEnemy(1700, 2000, cfg::kPi, bal::Personality::Flanker);
+    t.addEnemy(1500, 1800, cfg::kPi, bal::Personality::Aggressive);
+    t.addEnemy(300, 300, cfg::kPi, bal::Personality::Aggressive);   // far across the map: never hears it
+    t.placePlayer(3100, 1800, 0);
+    t.player().health = 1e9;
+    t.radio(t.enemy(0));
+    t.run(2.5);
+    int checkers = 0;
+    int holders = 0;
+    for (Enemy& e : t.enemies()) {
+        if (e.id == spotterId || e.aw.state == AwareState::Unaware) {
+            continue;
+        }
+        checkers += e.duty == 0;
+        holders += e.duty == 1;
+    }
+    CHECK_MSG(checkers <= bal::RADIO_CHECKERS, "%d checkers", checkers);
+    CHECK_MSG(holders >= 1, "%d holders", holders);
+    CHECK(t.enemy(4).aw.state == AwareState::Unaware);
+}
+
+TEST(nobody_fires_at_a_position_they_only_heard_about) {
+    const bal::Personality kinds[4] = {bal::Personality::Aggressive, bal::Personality::Cautious,
+                                       bal::Personality::Flanker, bal::Personality::Sentry};
+    for (bal::Personality k : kinds) {
+        GameTest t;
+        t.setMap({{2700, 1000, 40, 1600}});
+        Enemy& e = t.addEnemy(1800, 1800, 0, k);
+        e.aw.alarm();
+        e.hasLkp = true;
+        e.lkp = {2400, 1800};   // open ground in front of him, with a clear line to it
+        e.lkpAge = 0;
+        t.placePlayer(3100, 1800, 0);   // the player is behind the wall
+        t.player().health = 1e9;
+        size_t shots = 0;
+        t.run(4.0, {}, [&] { shots = std::max(shots, t.enemyShots()); });
+        CHECK_MSG(shots == 0, "personality %d fired blind", static_cast<int>(k));
+    }
+}
+
+TEST(a_soldier_who_sees_the_player_still_opens_fire) {
+    GameTest t;
+    t.setMap({});
+    t.addEnemy(2000, 1800, 0, bal::Personality::Aggressive);
+    t.placePlayer(2600, 1800, cfg::kPi);
+    t.player().health = 1e9;
+    size_t shots = 0;
+    t.run(5.0, {}, [&] { shots = std::max(shots, t.enemyShots()); });
+    CHECK(t.enemy(0).aw.state == AwareState::Combat);
+    CHECK_MSG(shots > 0, "no shots fired by a soldier with a clear sight");
+}
+
+TEST(only_two_soldiers_close_in_on_a_lost_target_at_once) {
+    GameTest t;
+    t.setMap({});
+    for (int i = 0; i < 5; i++) {
+        Enemy& e = t.addEnemy(1000 + i * 40, 1500 + i * 150, 0, bal::Personality::Aggressive);
+        e.aw.alarm();
+        e.aw.see(10, 1.0);   // identified the player
+        e.hasLkp = true;
+        e.lkp = {3000, 1800};
+        e.lkpAge = 0;
+        e.lostSightT = 5;
+    }
+    t.placePlayer(5200, 3000, 0);
+    t.player().health = 1e9;
+    for (Enemy& e : t.enemies()) {
+        t.thinkCombat(e);   // one decision each, in turn
+    }
+    int pushing = 0;
+    for (Enemy& e : t.enemies()) {
+        pushing += e.hasGoal && std::hypot(e.goal.x - 3000, e.goal.y - 1800) < 150;
+    }
+    CHECK_MSG(pushing <= bal::MAX_PUSHERS, "%d pushing", pushing);
+    CHECK(pushing >= 1);
 }
 
 TEST(lockpicking_is_quiet_kicking_is_loud) {
@@ -3613,7 +3740,7 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
     for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
         GameTest t(layout, 500 + layout, true);
         t.player().health = 1e9;  // keep the simulation going
-        // Everyone hears about the player: the whole squad converges.
+        // Everyone hears about the player: a few go to look, the rest hold lanes (they do not all converge).
         for (Enemy& e : t.enemies()) {
             e.aw.alarm();
             e.hasLkp = true;
@@ -3645,7 +3772,7 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
                     t.mapName().c_str(), t.enemies().size(), moved, clipped, ms);
         CHECK(ms < 4.0);  // simulation (AI, hearing, paths) stays cheap
         CHECK(clipped == 0);
-        CHECK(moved >= static_cast<int>(t.enemies().size()) * 3 / 4);
+        CHECK(moved >= std::max(1, static_cast<int>(t.enemies().size()) / 12));
     }
 }
 

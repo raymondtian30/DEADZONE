@@ -462,6 +462,7 @@ void Game::think(Enemy& e) {
 // Patrol the route with pauses, or hold a sentry post.
 void Game::thinkCalm(Enemy& e) {
     const bool sentry = e.personality == bal::Personality::Sentry || e.patrol.size() < 2;
+    e.duty = 0;
     if (e.tactic != Tactic::Patrol && e.tactic != Tactic::Guard) {
         setTactic(e, sentry ? Tactic::Guard : Tactic::Patrol);
         clearGoal(e);
@@ -590,7 +591,8 @@ void Game::thinkAlert(Enemy& e) {
             buildSearch(e, target);
             break;
         case Tactic::Ambush:
-            if (e.tacticT < bal::AMBUSH_WAIT) {
+            if (e.tacticT < bal::AMBUSH_WAIT || holdsPosition(e)) {
+                // Holders keep their angle until the alarm dies down; they go back to their post, not out to hunt.
                 if (!e.hasGoal) {
                     e.gait = 0;
                 }
@@ -619,9 +621,26 @@ void Game::thinkAlert(Enemy& e) {
             }
             Vec2 spot;
             Vec2 watch;
+            // Trigger discipline: a noise or a report sends a pair to look. The rest cover the lanes and doorways
+            // (a sentry stays on its post) instead of all walking at the same spot.
+            if (holdsPosition(e) || checkRank(e, target) >= bal::CHECK_PAIR) {
+                e.duty = 1;
+                setTactic(e, Tactic::Ambush);
+                if (e.personality != bal::Personality::Sentry && ambushSpot(e, target, spot, watch)) {
+                    setGoal(e, spot, 2);
+                    e.focus = watch;
+                } else {
+                    if (dist(self, e.post) > 60 && e.personality == bal::Personality::Sentry) {
+                        setGoal(e, e.post, 2);
+                    }
+                    e.focus = target;
+                }
+                e.hasFocus = true;
+                return;
+            }
             if (e.prof().ambushes && e.hasLkp && rand.nextDouble() < 0.6 && ambushSpot(e, target, spot, watch)) {
                 setTactic(e, Tactic::Ambush);
-                setGoal(e, spot, 4);
+                setGoal(e, spot, 2);
                 e.focus = watch;
                 e.hasFocus = true;
                 return;
@@ -656,8 +675,9 @@ void Game::thinkAlert(Enemy& e) {
             return;
         }
     }
-    const bool hurry = e.personality == bal::Personality::Aggressive || dist(self, e.searchPts[e.searchIdx]) > 700;
-    setGoal(e, e.searchPts[e.searchIdx], hurry ? 4 : 2);
+    // Nobody sprints at a noise: a search is a walk (cautious types creep) and only a sight makes them run.
+    const bool brisk = e.personality == bal::Personality::Aggressive || dist(self, e.searchPts[e.searchIdx]) > 700;
+    setGoal(e, e.searchPts[e.searchIdx], brisk ? 3 : 2);
     e.searchIdx++;
 }
 
@@ -668,7 +688,25 @@ void Game::thinkCombat(Enemy& e) {
         // Briefly hold the angle (suppressive fire happens in enemyWeapon),
         // then push to where the player was last seen.
         if (e.lostSightT > bal::SUPPRESS_WINDOW && e.tactic != Tactic::Flank) {
-            int gait = e.personality == bal::Personality::Cautious ? 2 : 4;
+            const bool alreadyPushing = e.hasGoal && dist(e.goal, e.lkp) < 150;
+            if (!alreadyPushing && soldiersPushing(e) >= bal::MAX_PUSHERS) {
+                // Enough are closing in: this one covers the corner from a spot with a line on it, or holds.
+                if (e.tactic == Tactic::Cover) {
+                    return;
+                }
+                Vec2 spot;
+                setTactic(e, Tactic::Cover);
+                if (coverSpot(e, e.lkp, 250, 900, spot)) {
+                    setGoal(e, spot, 2);
+                } else {
+                    clearGoal(e);
+                    e.focus = e.lkp;
+                    e.hasFocus = true;
+                }
+                return;
+            }
+            // Close in carefully, a couple at a time.
+            const int gait = e.personality == bal::Personality::Aggressive && e.health > e.maxHealth * 0.5 ? 3 : 2;
             setGoal(e, e.lkp, gait);
         }
         return;
@@ -689,7 +727,8 @@ void Game::thinkCombat(Enemy& e) {
     e.repositionT = bal::REPOSITION_MIN + rand.nextDouble() * (bal::REPOSITION_MAX - bal::REPOSITION_MIN);
     e.hasFocus = false;
 
-    bool preferCover = e.personality == bal::Personality::Cautious || e.personality == bal::Personality::Sentry
+    bool preferCover = soldiersAssaulting(e) >= bal::MAX_ASSAULTERS
+            || e.personality == bal::Personality::Cautious || e.personality == bal::Personality::Sentry
             || (e.personality == bal::Personality::Flanker && rand.nextBoolean())
             || e.health < e.maxHealth * 0.4;
     Vec2 spot;
@@ -717,6 +756,50 @@ void Game::thinkCombat(Enemy& e) {
 // ============================================================
 // SQUAD
 // ============================================================
+
+// A soldier told to hold (by radio, or a sentry) keeps an angle rather than going to look.
+bool Game::holdsPosition(const Enemy& e) const {
+    return e.duty == 1 || e.personality == bal::Personality::Sentry;
+}
+
+// How many alerted soldiers are nearer to the target than this one: 0 and 1 are the pair who go and check it.
+int Game::checkRank(const Enemy& self, Vec2 target) const {
+    const double mine = dist({self.x, self.y}, target);
+    int rank = 0;
+    for (const Enemy& o : enemies) {
+        if (&o == &self || o.dead || o.civilian || o.surrendered || dormant(o) || !o.aw.atLeast(AwareState::Alert)
+                || o.aw.state == AwareState::Combat || holdsPosition(o)) {
+            continue;
+        }
+        if (dist({o.x, o.y}, target) < mine) {
+            rank++;
+        }
+    }
+    return rank;
+}
+
+// Soldiers who have lost sight of the player and are already walking up to where they last saw them.
+int Game::soldiersPushing(const Enemy& self) const {
+    int n = 0;
+    for (const Enemy& o : enemies) {
+        if (&o != &self && !o.dead && !o.civilian && !o.surrendered && o.aw.state == AwareState::Combat && !o.canSee
+                && o.hasGoal && o.hasLkp && dist(o.goal, o.lkp) < 150) {
+            n++;
+        }
+    }
+    return n;
+}
+
+// Soldiers out in the open pressing a target they can see.
+int Game::soldiersAssaulting(const Enemy& self) const {
+    int n = 0;
+    for (const Enemy& o : enemies) {
+        if (&o != &self && !o.dead && !o.civilian && !o.surrendered && o.canSee && o.tactic == Tactic::Assault) {
+            n++;
+        }
+    }
+    return n;
+}
 
 // Once a second: if several enemies are hunting the player, one keeps the
 // player busy from the front while up to two flank wide (from opposite
@@ -757,12 +840,15 @@ void Game::updateSquad(double) {
         }
         const bool wantsFlank = e->prof().flanks
                 || (e->personality == bal::Personality::Aggressive && rand.nextDouble() < 0.4);
-        if (flankers < bal::MAX_FLANKERS && wantsFlank && std::hypot(e->x - e->lkp.x, e->y - e->lkp.y) > 250) {
+        // Flanking is coordinated: the pair of flankers needs someone pinning the target from the front. Without a
+        // sighting, at most one soldier works round the side.
+        const int flankCap = anchor->canSee ? bal::MAX_FLANKERS : 1;
+        if (flankers < flankCap && wantsFlank && std::hypot(e->x - e->lkp.x, e->y - e->lkp.y) > 250) {
             Vec2 fp;
             if (flankPoint(*e, e->lkp, side, fp)) {
                 setTactic(*e, Tactic::Flank);
                 e->flankSide = side;
-                setGoal(*e, fp, 4);
+                setGoal(*e, fp, 3);
                 e->roleT = 0;
                 flankers++;
                 side = -side;
@@ -778,7 +864,7 @@ void Game::updateSquad(double) {
             Vec2 watch;
             if (ambushSpot(*e, predicted, spot, watch)) {
                 setTactic(*e, Tactic::Ambush);
-                setGoal(*e, spot, 4);
+                setGoal(*e, spot, 2);
                 e->focus = watch;
                 e->hasFocus = true;
                 e->roleT = 0;
@@ -805,6 +891,7 @@ void Game::radioReport(Enemy& reporter) {
     std::sort(allies.begin(), allies.end(), [&](const Enemy* a, const Enemy* b) {
         return std::hypot(a->x - reporter.x, a->y - reporter.y) < std::hypot(b->x - reporter.x, b->y - reporter.y);
     });
+    int checkers = 0;
     for (size_t i = 0; i < allies.size() && static_cast<int>(i) < bal::RADIO_MAX_RECIPIENTS; i++) {
         double a = rand.nextDouble() * kPi * 2;
         double r = rand.nextDouble() * bal::RADIO_ERROR;
@@ -812,7 +899,15 @@ void Game::radioReport(Enemy& reporter) {
         msg.to = allies[i]->id;
         msg.delay = bal::RADIO_DELAY_MIN + rand.nextDouble() * (bal::RADIO_DELAY_MAX - bal::RADIO_DELAY_MIN) + i * 0.25;
         msg.pos = {player.x + std::cos(a) * r, player.y + std::sin(a) * r};
-        msg.line = i == 0 ? Voice::CallForBackup : Voice::TargetEngaged;
+        // The nearest pair (not sentries, not too far) go and look; everyone else holds and covers a lane.
+        const bool near = std::hypot(allies[i]->x - reporter.x, allies[i]->y - reporter.y) < bal::RADIO_CHECK_RANGE;
+        if (near && checkers < bal::RADIO_CHECKERS && allies[i]->personality != bal::Personality::Sentry) {
+            checkers++;
+            msg.duty = 0;
+        } else {
+            msg.duty = 1;
+        }
+        msg.line = i == 0 ? Voice::CallForBackup : msg.duty == 1 ? Voice::Hold : Voice::TargetEngaged;
         radioQueue.push_back(msg);
     }
 }
@@ -829,6 +924,7 @@ void Game::updateRadio(double dt) {
         }
         const AwareState before = e->aw.state;
         e->aw.alarm();
+        e->duty = m.duty;
         e->hasLkp = true;
         e->lkp = m.pos;
         e->lkpVel = {0, 0};
@@ -957,6 +1053,7 @@ void Game::enemyWeapon(Enemy& e, double dt) {
     // hit the corner rather than passing through walls).
     if (e.prof().suppresses && e.aw.atLeast(AwareState::Alert) && !e.canSee && e.hasLkp && !e.suppressed
             && e.lostSightT > 0.25 && e.lostSightT < bal::SUPPRESS_WINDOW && e.shotT <= 0
+            && e.aw.sinceSeen < bal::SUPPRESS_WINDOW + 0.3 && e.lkpAge >= e.aw.sinceSeen - 0.3   // they saw it themselves
             && std::hypot(e.lkp.x - e.x, e.lkp.y - e.y) < 1000 && facingOk(e.lkp) && los(e.x, e.y, e.lkp.x, e.lkp.y)) {
         if (e.burstLeft <= 0) {
             e.burstLeft = 3;

@@ -130,11 +130,16 @@ inline constexpr double STUCK_REPATH = 1.2;
 inline constexpr double STUCK_GIVE_UP = 3.6;
 
 // ---- squad / tactics ----
-inline constexpr double RADIO_RANGE = 1700;
+inline constexpr double RADIO_RANGE = 1300;
 inline constexpr double RADIO_DELAY_MIN = 0.7;
 inline constexpr double RADIO_DELAY_MAX = 1.5;
-inline constexpr double RADIO_ERROR = 260;       // reported position error
-inline constexpr int RADIO_MAX_RECIPIENTS = 4;
+inline constexpr double RADIO_ERROR = 380;       // reported position error
+inline constexpr int RADIO_MAX_RECIPIENTS = 3;
+inline constexpr int RADIO_CHECKERS = 2;         // the nearest two go and look (a pair); the rest hold position
+inline constexpr double RADIO_CHECK_RANGE = 1000;
+inline constexpr int CHECK_PAIR = 2;             // soldiers who go and check one noise or report
+inline constexpr int MAX_PUSHERS = 2;            // soldiers closing on a lost target at once; the rest cover
+inline constexpr int MAX_ASSAULTERS = 2;         // soldiers in the open pressing a visible target; the rest use cover
 inline constexpr double RADIO_COOLDOWN = 9;
 inline constexpr double SQUAD_INTERVAL = 1.0;
 inline constexpr int MAX_FLANKERS = 2;

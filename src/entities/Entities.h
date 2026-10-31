@@ -143,6 +143,7 @@ struct Enemy {
     double strafeDir;
     double repositionT = 0;
     int flankSide = 1;
+    int duty = 0;              // 1: told by radio to hold and cover a lane rather than go and look
 
     // ---- movement ----
     bool hasGoal = false;
