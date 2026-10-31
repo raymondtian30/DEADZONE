@@ -1207,7 +1207,15 @@ TEST(weapon_table_is_sane) {
     CHECK(def(SNIPER).adsFov < def(M4).adsFov * 0.5);   // real zoom
     CHECK(def(SMG).fireDelay < def(M4).fireDelay);
     CHECK(def(REVOLVER).damage > def(M9).damage);
-    CHECK(def(SHOTGUN).pellets > 5 && def(SHOTGUN).suppressedDb == 0);  // loud, no suppressor
+    CHECK(def(SHOTGUN).pellets > 5 && def(SHOTGUN).suppressedDb > 0);  // loud, but a shotgun can wear a can
+    CHECK(def(REVOLVER).suppressedDb == 0);                              // a revolver cannot
+    CHECK(def(M9).suppressedDb > 0 && def(LMG).suppressedDb > 0);
+    {   // a suppressor displaces the muzzle device: its recoil gain is gone while the can is on
+        attach::Fit f;
+        f[attach::MUZZLE] = attach::COMPENSATOR;
+        CHECK(attach::effective(AK, f).recoil < def(AK).recoil);
+        CHECK(attach::effective(AK, f, true).recoil == def(AK).recoil);
+    }
     CHECK(def(LMG).magSize >= 100 && def(LMG).moveSpeed < 1.0);          // heavy
     CHECK(def(SMG).noiseDb < def(M4).noiseDb);                           // 9mm is quieter
 }
@@ -1280,7 +1288,16 @@ TEST(suppressor_only_on_guns_that_allow_it) {
     k.primary = SHOTGUN;
     t.applyKit(k);
     t.game.toggleSuppressor();
-    CHECK(t.player().suppressorT == 0);  // no suppressor for the pump shotgun
+    CHECK(t.player().suppressorT > 0);   // the pump shotgun takes one
+    t.run(bal::SUPPRESSOR_FIT_TIME + 0.1);
+    CHECK(t.player().suppressors[0]);
+    k.primary = SMG;
+    k.secondary = REVOLVER;
+    t.applyKit(k);
+    t.player().weapon = 1;
+    t.game.toggleSuppressor();
+    CHECK(t.player().suppressorT == 0);  // no suppressor for the revolver
+    t.player().weapon = 0;
     k.primary = SMG;
     t.applyKit(k);
     t.game.toggleSuppressor();

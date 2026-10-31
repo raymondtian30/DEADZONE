@@ -59,7 +59,7 @@ struct WeaponDef {
     double bulletLife;      // seconds a round flies (shotgun pellets fall off sooner)
 
     double noiseDb;
-    double suppressedDb;    // 0 = cannot take a suppressor
+    double suppressedDb;    // 0 = cannot take a suppressor (only the revolver, whose cylinder gap leaks the blast)
     double adsFov;          // zoom when aiming (smaller = more zoom)
     double moveSpeed;       // walking speed multiplier (heavy guns slow you)
     double viewLen;         // on-screen length of the viewmodel (1 = rifle)
@@ -118,10 +118,10 @@ inline const WeaponDef& def(int id) {
          bal::NOISE_RIFLE - 12, bal::NOISE_RIFLE_SUPPRESSED - 8, cfg::kPi / 2.9, 1.06, 0.82,
          0.30, 0.95, 0.60, 0.85, 0.62},
         {"PUMP SHOTGUN", "SHOTGUN", true, GunStyle::Shotgun, Report::Shotgun,
-         "Devastating at close range. Slow, loud, no suppressor.",
+         "Devastating at close range. Slow and loud; takes a suppressor.",
          13, 9, 0.85, kSemi, 6, 36, 2.5,
          cfg::toRadians(2.9), 1.4, 15, 0.030, 0.42,
-         bal::NOISE_RIFLE + 6, 0, cfg::kPi / 3.2, 0.98, 1.05,
+         bal::NOISE_RIFLE + 6, bal::NOISE_RIFLE_SUPPRESSED + 10, cfg::kPi / 3.2, 0.98, 1.05,
          0.95, 0.15, 0.30, 0.25, 0.10},
         {"SNIPER RIFLE", "MARKSMAN RIFLE", true, GunStyle::Sniper, Report::Sniper,
          "One or two rounds kill. Heavy zoom, slow cycling, long range.",
@@ -133,7 +133,7 @@ inline const WeaponDef& def(int id) {
          "100 rounds and sustained fire. Heavy, loud, hard to aim on the move.",
          27, 1, 0.085, kAuto, 100, 200, 4.4,
          cfg::toRadians(1.05), 1.4, 7, 0.012, 1.5,
-         bal::NOISE_RIFLE + 3, 0, cfg::kPi / 3.4, 0.88, 1.06,
+         bal::NOISE_RIFLE + 3, bal::NOISE_RIFLE_SUPPRESSED + 8, cfg::kPi / 3.4, 0.88, 1.06,
          0.62, 0.80, 0.50, 0.42, 0.12},
         // ---- secondaries ----
         {"M9 PISTOL", "PISTOL", false, GunStyle::Pistol, Report::Pistol,

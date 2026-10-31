@@ -53,7 +53,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
 | 1 / 2 | Primary / secondary |
 | V | Fire mode (the modes your gun allows) |
-| T | Fit / remove the suppressor on the gun in hand (about a second; the M9 and machine pistol take one as well as most rifles) |
+| T | Fit / remove the suppressor on the gun in hand (about a second; every gun takes one except the revolver. While it is on, a compensator, brake or flash hider is off the barrel and does nothing) |
 | G / H | Throw the selected utility / switch utility |
 | B | Night vision on / off (if goggles are fitted) |
 | X | Open a door quietly; **hold** to pick a locked door |
@@ -80,7 +80,7 @@ Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [
 | M4 carbine | Balanced; auto, burst or semi |
 | AK-74 | Harder hitting, more recoil |
 | MP5 SMG | Very fast, light, quieter, accurate on the move |
-| Pump shotgun | 9 pellets, deadly up close, very loud, no suppressor |
+| Pump shotgun | 9 pellets, deadly up close, very loud (takes a suppressor) |
 | Sniper rifle | 95 damage, heavy zoom, slow cycling, poor from the hip |
 | LMG | 100 rounds, auto only, heavy and loud |
 
@@ -376,4 +376,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.9.0
+version 10.10.0

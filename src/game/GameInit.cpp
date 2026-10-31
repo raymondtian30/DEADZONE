@@ -347,7 +347,7 @@ void Game::setLoadout(const loadout::Loadout& l) {
 }
 
 // T key: screw the suppressor onto the gun in hand (or off). Takes a moment
-// during which the gun cannot fire; only some guns (not the revolver or shotgun) can take one.
+// during which the gun cannot fire; only some guns (all but the revolver) can take one.
 void Game::toggleSuppressor() {
     if (player.health <= 0 || player.suppressorT > 0 || player.holstered) {
         return;

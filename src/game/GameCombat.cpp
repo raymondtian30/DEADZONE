@@ -884,6 +884,9 @@ void Game::updateSuppressorFit(double dt) {
     if (player.suppressorT <= 0) {
         player.suppressorT = 0;
         player.suppressors[player.weapon] = player.suppressorFitting;
+        // The can takes the muzzle device's place, so its effects come and go with it.
+        slotDef[player.weapon] = attach::effective(player.slotWeapon[player.weapon], slotFit[player.weapon],
+                                                   player.suppressorFitting);
         shootMsg(player.suppressorFitting ? "SUPPRESSOR ON" : "SUPPRESSOR OFF");
         playLocal(sfx.magClick, 0.35, 1.3);
     }

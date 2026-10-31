@@ -7,7 +7,7 @@
 
 // Weapon attachments you buy in the gunsmith. Each one fits a slot on a gun
 // and changes its numbers. The suppressor is not here: it is a separate
-// toggle (T) that every suited gun already has.
+// toggle (T) that every suited gun already has (all but the revolver).
 namespace attach {
 
 enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, LASER, RAIL, LIGHT, SLOT_COUNT };   // LIGHT: the flashlight, apart from the laser
@@ -197,12 +197,16 @@ struct Fit {
 };
 
 // The gun as it handles with these attachments.
-inline loadout::WeaponDef effective(int weapon, const Fit& fit) {
+// With a suppressor screwed on, the muzzle device (compensator, brake, hider) is off the barrel and does nothing.
+inline loadout::WeaponDef effective(int weapon, const Fit& fit, bool suppressed = false) {
     loadout::WeaponDef w = loadout::def(weapon);
     w.scoped = w.style == loadout::GunStyle::Sniper;
     for (int slot = 0; slot < SLOT_COUNT; slot++) {
         const int id = fit[slot];
         if (id == NONE || !fits(weapon, id) || def(id).slot != slot) {
+            continue;
+        }
+        if (suppressed && slot == MUZZLE) {
             continue;
         }
         const Def& a = def(id);
