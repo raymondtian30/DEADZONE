@@ -3,6 +3,8 @@
 Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Backlog (open)
+000. **[P2] Waiting for the user**: which clothing items need rework (uniform, helmets, NVG, vest, gloves, pack, face gear, skin?) and what looks wrong; which gun/view shows the unaligned barrel (side and top views of the M4 look aligned; the first-person hip view angles the gun toward the crosshair by design).
+00b. **[P3] Gunsmith**: grip slide range is not per-gun (at the extremes it can sit in the support hand or push bipod legs past the handguard); check each railed gun in `gunview --bare`.
 00. **[P2] From reviewer's new-player angle**: spawn-grace badge in the HUD; a 'SEEN' marker when detection starts; extend first-time hints to the noise meter and flashlight.
 0. **[P1, mostly done] Review batch 2** (verdict: acceptable with fixes; F1-F5 fixed, see Done). Remaining from review: `mount_<w>_<k>` in Profile.cpp accepts k outside 0..2, no test for appearance-field clamping, flashlight floor beam ignores pitch, blood droplet can land through a wall. Original text: with `game-reviewer`: intimidate (hands-up pose, `surrendered` skipping in more loops), flashlight lighting passes, `ensureSafeSpawn`, appearance profile fields, blood particles. Several rendering changes have not been seen on screen.
 0b. **[P2] Intimidate edge cases**: a surrendered soldier is still a listener/target in `deliverSound`, `radioReport`, `updateSquad` for the 1.4 s before removal; dropped weapons are not drawn on the ground; surrendering does not alert nearby soldiers except via the 72 dB shout.
@@ -22,6 +24,8 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Gunsmith: removing the rail kit takes off the parts that sat on the rails at non-stock positions (they are kept); the foregrip is draggable along the handguard (`gripSlide`, `mount_<w>_3`); the nearest handle wins when they overlap; taking a part off forgets its slide (`Fit::clearPart`).
+- Gun models: grips, magazines and floorplates rebuilt as continuous pieces along their own slope (`B::strip/tube/cap`, `gripAt` in the pistol): ribs no longer stick out, the AK banana is one curve, the extended SMG/STANAG/M9 magazines are one piece, the lanyard ring is no longer inside the pistol grip. `gunview --bare` shows guns without hands (side/top/back views).
 - Flashlight floor beam was nearly invisible at night (it multiplied an already near-black pixel); it now blends toward the unlit ground colour inside the cone, so a warm pool shows on the floor. Seen in a screenshot (`--attach 0 0 0 0 0 18 0 --time 2 --pitch -0.25`; note attachment ids: FLASHLIGHT is 18, 16 is the IR laser).
 - Intimidate discoverability: `intimidateTarget()` shared by the key and the HUD; green crosshair and a `[I] ORDER HANDS UP` hint (first ~7 s of eligibility per session). Seen in a screenshot (`--frame-enemy --seed 3`).
 - Batch 2 review fixes: surrendered men ignore sound, radio and squad logic (no more shouting 'engaged' with hands up); civilians who surrender give no points and still cost the civilian penalty if shot (`wasCivilian`); `intimidateCd`/`surrenders` reset per round; `ensureSafeSpawn` avoids stair patches and sets `stairLatch`.

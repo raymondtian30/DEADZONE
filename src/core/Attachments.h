@@ -144,17 +144,53 @@ struct Fit {
     int opticSlide = 0;     // cm along the top rail
     int laserSlide = 0;     // cm along the handguard
     int laserSide = 0;      // 0 right, 1 left, 2 top, 3 bottom
+    int gripSlide = 0;      // cm along the handguard
     static constexpr int kSlideMin = -6, kSlideMax = 8;
     bool hasRails() const { return id[RAIL] == RAIL_KIT; }
     // Without rails everything sits where the gun puts it.
     void clampMounts() {
         if (!hasRails()) {
-            opticSlide = laserSlide = laserSide = 0;
+            opticSlide = laserSlide = laserSide = gripSlide = 0;
             return;
         }
         opticSlide = std::max(kSlideMin, std::min(kSlideMax, opticSlide));
         laserSlide = std::max(kSlideMin - 4, std::min(kSlideMax, laserSlide));
         laserSide = std::max(0, std::min(3, laserSide));
+        gripSlide = std::max(kSlideMin, std::min(kSlideMax, gripSlide));
+    }
+    // Taking the rail kit off: a part that only sat where it does because of the rails (slid along them, or on
+    // another side than the gun's own mount) comes off with it rather than snapping to a position it never had.
+    // Returns how many parts came off.
+    // A part taken off forgets where it sat, so it goes back on at the gun's own mount.
+    void clearPart(int slot) {
+        id[slot] = NONE;
+        if (slot == OPTIC) {
+            opticSlide = 0;
+        } else if (slot == LASER) {
+            laserSlide = laserSide = 0;
+        } else if (slot == GRIP) {
+            gripSlide = 0;
+        }
+    }
+    int releaseRailParts() {
+        if (hasRails()) {
+            return 0;
+        }
+        int off = 0;
+        if (opticSlide != 0 && id[OPTIC] != NONE) {
+            id[OPTIC] = NONE;
+            off++;
+        }
+        if ((laserSlide != 0 || laserSide != 0) && id[LASER] != NONE) {
+            id[LASER] = NONE;
+            off++;
+        }
+        if (gripSlide != 0 && id[GRIP] != NONE) {
+            id[GRIP] = NONE;
+            off++;
+        }
+        clampMounts();
+        return off;
     }
     int& operator[](int slot) { return id[slot]; }
     int operator[](int slot) const { return id[slot]; }

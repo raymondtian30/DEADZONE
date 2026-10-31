@@ -2435,6 +2435,37 @@ TEST(rails_let_you_slide_the_optic_and_move_the_laser) {
     CHECK(far.opticSlide == attach::Fit::kSlideMax && far.laserSlide < 0 && far.laserSide == 3);
 }
 
+TEST(parts_at_their_stock_position_stay_on_when_the_rails_come_off_and_the_foregrip_slides) {
+    using namespace loadout;
+    Profile p;
+    p.money = 3000;
+    CHECK(p.buyOrFit(M4, attach::HOLO) && p.buyOrFit(M4, attach::LASER_RED) && p.buyOrFit(M4, attach::VERTICAL_GRIP)
+          && p.buyOrFit(M4, attach::RAIL_KIT));
+    p.fit[M4].gripSlide = 4;                                                   // optic and laser left where the gun puts them
+    gunmodel::Params gp;
+    gp.weapon = M4;
+    gp.fit = p.fit[M4];
+    const gunmodel::Result a = gunmodel::build(gp);
+    gp.fit.gripSlide = -3;
+    const gunmodel::Result b = gunmodel::build(gp);
+    CHECK(a.gripMid.z > b.gripMid.z + 0.06);                                   // the grip handle follows the slide
+    gp.fit.gripSlide = 99;
+    gp.fit.clampMounts();
+    CHECK(gp.fit.gripSlide == attach::Fit::kSlideMax);
+    const std::string path = "build/test_profile_grip.txt";
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path) && q.fit[M4].gripSlide == 4);
+    std::remove(path.c_str());
+    CHECK(p.buyOrFit(M4, attach::RAIL_KIT));                                   // rails off
+    CHECK(p.railPartsOff == 1 && p.fit[M4][attach::GRIP] == attach::NONE);     // the slid grip came off
+    CHECK(p.fit[M4][attach::OPTIC] == attach::HOLO && p.fit[M4][attach::LASER] == attach::LASER_RED);   // stock mounts stay
+    // With the grip off there is no handle to drag.
+    gp.fit = p.fit[M4];
+    const gunmodel::Result plain = gunmodel::build(gp);
+    CHECK(plain.gripMid.x == 0 && plain.gripMid.y == 0 && plain.gripMid.z == 0);   // no grip fitted: nothing to drag
+}
+
 TEST(rail_positions_are_saved_and_reset_when_the_rails_come_off) {
     using namespace loadout;
     Profile p;
@@ -2451,6 +2482,7 @@ TEST(rail_positions_are_saved_and_reset_when_the_rails_come_off) {
     std::remove(path.c_str());
     CHECK(p.buyOrFit(M4, attach::RAIL_KIT));                                   // click again: rails off
     CHECK(!p.fit[M4].hasRails() && p.fit[M4].opticSlide == 0 && p.fit[M4].laserSide == 0);
+    CHECK(p.railPartsOff == 2 && p.fit[M4][attach::OPTIC] == attach::NONE && p.fit[M4][attach::LASER] == attach::NONE);   // the parts that sat on the rails came off with them
     // A file with mounts but no rails cannot move anything.
     {
         std::ofstream out(path);

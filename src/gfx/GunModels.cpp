@@ -33,6 +33,50 @@ struct B {
         Mat3 r = Mat3::rotZ(rz * kDeg) * Mat3::rotY(ry * kDeg) * Mat3::rotX(rx * kDeg);
         M.boxRot(v(cx, cy, cz), v(hx, hy, hz), r, c, layer);
     }
+    // A box laid along the line from (y0, z0) to (y1, z1) in the side plane (cm), hx wide each side of x and hd deep
+    // each side of the line: a grip or a magazine leg that follows its own slope.
+    void strip(double x, double y0, double z0, double y1, double z1, double hx, double hd, RGBA c, int layer = 0) {
+        const double len = std::hypot(y1 - y0, z1 - z0);
+        if (len < 1e-6) {
+            return;
+        }
+        boxR(x, (y0 + y1) / 2, (z0 + z1) / 2, hx, len / 2, hd, std::atan2(-(z1 - z0), y1 - y0) / kDeg, 0, 0, c, layer);
+    }
+    // A thin plate closing the end of a path (a floorplate), square to its last leg.
+    void cap(double x, const std::vector<std::pair<double, double>>& pts, double hx, double hd, double thick, RGBA c) {
+        if (pts.size() < 2) {
+            return;
+        }
+        const auto& a = pts[pts.size() - 2];
+        const auto& e = pts.back();
+        const double len = std::hypot(e.first - a.first, e.second - a.second);
+        const double ny = (e.first - a.first) / len, nz = (e.second - a.second) / len;
+        boxR(x, e.first + ny * thick * 0.5, e.second + nz * thick * 0.5, hx, thick * 0.5, hd,
+             std::atan2(-(e.second - a.second), e.first - a.first) / kDeg, 0, 0, c);
+    }
+    // A magazine or grip through the points (y, z), one strip per leg (each runs a little long so the joints close),
+    // with a thin rib across it every `pitch` cm (0 = none), starting `ribFrom` cm in.
+    void tube(double x, const std::vector<std::pair<double, double>>& pts, double hx, double hd, RGBA c, RGBA rib,
+              double pitch, double ribFrom = 1.2) {
+        double run = 0, nextRib = ribFrom;
+        for (size_t i = 0; i + 1 < pts.size(); i++) {
+            const double dy = pts[i + 1].first - pts[i].first, dz = pts[i + 1].second - pts[i].second;
+            const double len = std::hypot(dy, dz);
+            if (len < 1e-6) {
+                continue;
+            }
+            const double ey = dy / len * 0.25, ez = dz / len * 0.25;   // overlap into the next leg
+            const bool last = i + 2 == pts.size();
+            strip(x, pts[i].first, pts[i].second, pts[i + 1].first + (last ? 0 : ey), pts[i + 1].second + (last ? 0 : ez), hx, hd, c);
+            while (pitch > 0 && nextRib < run + len - 0.3) {
+                const double t = (nextRib - run) / len;
+                const double ry = pts[i].first + dy * t, rz = pts[i].second + dz * t;
+                strip(x, ry - dy / len * 0.28, rz - dz / len * 0.28, ry + dy / len * 0.28, rz + dz / len * 0.28, hx + 0.08, hd + 0.08, rib);
+                nextRib += pitch;
+            }
+            run += len;
+        }
+    }
     void cyl(double ax, double ay, double az, double bx, double by, double bz, double ra, double rb, int n, RGBA c,
              int layer = 0, bool caps = true) {
         M.cylinder(v(ax, ay, az), v(bx, by, bz), ra * kCm, rb * kCm, n, c, layer, caps);
@@ -297,37 +341,44 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     b.box(-0.45, -9.4, 10.2, 0.45, -6.6, 11.2, kBlack);                  // trigger guard front
     b.box(-0.45, -9.8, 3.0, 0.45, -8.9, 11.2, kBlack);                   // trigger guard bottom
     b.box(-0.4, -8.2, 4.6, 0.4, -6.6, 5.5, kMetalLight);                 // trigger
-    b.boxR(0, -12.2, -10.2, 1.95, 5.8, 2.5, -18, 0, 0, wood && st == loadout::GunStyle::Ak ? kWoodDark : kBlack);
-    for (int k = 0; k < 5; k++) {
-        b.boxR(0, -8.4 - k * 2.0, -10.4 + k * 0.55, 2.02, 0.3, 2.2, -18, 0, 0, B::tone(kPoly, 1.5));   // grip texture
-    }
+    // The pistol grip leans back; its texture ribs follow its slope.
+    b.tube(0, {{-6.0, -8.18}, {-17.72, -11.99}}, 1.95, 2.5, wood && st == loadout::GunStyle::Ak ? kWoodDark : kBlack,
+           B::tone(kPoly, 1.5), 2.0, 1.8);
     b.box(-2.34, -5.2, -12.4, 2.34, -4.2, -6, kMetalLight);              // selector plate
     b.box(2.3, -4.6, -4.2, 3.0, -3.2, -1.4, kBlack);                     // selector lever (right side)
 
     // ---- magazine ----
     switch (s.mag) {
-        case 0:
-            b.boxR(0, -15.8, 5.4, 1.5, 6.9, 2.3, -7, 0, 0, RGBA(44, 46, 52));
-            b.boxR(0, -22.2, 6.8, 1.55, 1.5, 2.35, -14, 0, 0, RGBA(52, 54, 62));
-            for (int k = 0; k < 5; k++) {
-                b.boxR(0, -11.2 - k * 2.4, 5.0 + k * 0.45, 1.58, 0.28, 2.36, -8, 0, 0, RGBA(62, 64, 72));
+        case 0: {
+            // STANAG: a gentle curve forward; the extended one is the same curve carried on.
+            std::vector<std::pair<double, double>> path{{-6.6, 5.4}, {-17.0, 5.8}, {-24.6, 7.6}};
+            if (extMag) {
+                path.push_back({-31.0, 10.0});
             }
+            b.tube(0, path, 1.5, 2.3, extMag ? RGBA(34, 36, 42) : RGBA(46, 48, 56), RGBA(62, 64, 72), 2.4, 2.0);
+            b.cap(0, path, 1.7, 2.45, 0.8, RGBA(20, 21, 24));   // floorplate
             break;
-        case 1:
-            b.boxR(0, -14.0, 5.0, 1.55, 6.0, 2.4, -9, 0, 0, RGBA(66, 50, 38));
-            b.boxR(0, -22.0, 9.2, 1.58, 4.4, 2.42, -26, 0, 0, RGBA(60, 46, 35));
-            b.boxR(0, -28.4, 13.8, 1.6, 2.4, 2.44, -34, 0, 0, RGBA(54, 41, 32));
-            for (int k = 0; k < 5; k++) {
-                b.boxR(0, -10 - k * 4.0, 4.4 + k * 1.4, 1.66, 0.3, 2.45, -14 - k * 5, 0, 0, RGBA(96, 76, 58));
+        }
+        case 1: {
+            // AK: the banana, one curved piece (longer when extended).
+            std::vector<std::pair<double, double>> path{{-6.6, 4.6}, {-17.0, 6.4}, {-25.0, 10.2}, {-30.5, 15.2}};
+            if (extMag) {
+                path.push_back({-34.5, 19.0});
+                path.push_back({-38.0, 22.5});
             }
+            b.tube(0, path, 1.55, 2.4, extMag ? RGBA(54, 41, 32) : RGBA(66, 50, 38), RGBA(96, 76, 58), 3.4, 2.4);
+            b.cap(0, path, 1.7, 2.55, 0.8, RGBA(30, 24, 20));   // floorplate
             break;
-        case 2:
-            b.box(-1.5, -22.5, 2.5, 1.5, -6.6, 6.5, RGBA(26, 27, 31));
-            for (int k = 0; k < 6; k++) {
-                b.box(-1.56, -9.5 - k * 2.0, 2.4, 1.56, -9.0 - k * 2.0, 6.6, RGBA(64, 66, 74));
+        }
+        case 2: {
+            const double bottom = extMag ? -33.0 : -22.5;   // the extended stick is one piece, floorplate at its end
+            b.box(-1.5, bottom, 2.5, 1.5, -6.6, 6.5, extMag ? RGBA(34, 36, 42) : RGBA(26, 27, 31));
+            for (double y = -9.5; y > bottom + 1.0; y -= 2.0) {
+                b.box(-1.56, y - 0.5, 2.4, 1.56, y, 6.6, RGBA(64, 66, 74));
             }
-            b.box(-1.7, -23.4, 2.2, 1.7, -22.5, 6.8, kBlack);
+            b.box(-1.7, bottom - 0.9, 2.2, 1.7, bottom, 6.8, kBlack);
             break;
+        }
         case 3:
             b.box(-4.0, -21, -2, 4.0, -6.6, 12, RGBA(42, 48, 40));
             b.box(-4.1, -21.8, -2.2, 4.1, -20.6, 12.2, RGBA(24, 27, 24));
@@ -347,12 +398,6 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     if (extMag) {
         const RGBA ext(34, 36, 42);
         switch (s.mag) {
-            case 0: b.boxR(0, -29.6, 8.6, 1.62, 4.2, 2.42, -14, 0, 0, ext); break;           // STANAG, longer
-            case 1:                                                                          // AK banana, longer
-                b.boxR(0, -33.8, 18.7, 1.62, 2.8, 2.46, -38, 0, 0, RGBA(54, 41, 32));
-                b.boxR(0, -39.0, 23.4, 1.64, 2.6, 2.48, -42, 0, 0, RGBA(50, 38, 30));
-                break;
-            case 2: b.box(-1.55, -33.0, 2.5, 1.55, -22.6, 6.5, ext); break;                    // SMG stick
             case 4: b.box(-1.55, -21.0, 2.6, 1.55, -12.2, 7.0, ext); break;                    // sniper box
             default: break;
         }
@@ -617,7 +662,8 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
 
     // ---- foregrip ----
     if (gripId != attach::NONE) {
-        const double gz = s.handZ + 7.5;
+        const double gz = s.handZ + 7.5 + (rails ? p.fit.gripSlide : 0);   // with rails it slides along the handguard
+        out.gripMid = B::v(0, gripId == attach::BIPOD ? -4.0 : -6.5, gripId == attach::BIPOD ? gz + 8.0 : gz + (gripId == attach::VERTICAL_GRIP ? 0.0 : 1.8));
         if (gripId == attach::BIPOD) {
             // Legs folded flat against the handguard, pivot just ahead of the hand.
             const RGBA leg(34, 36, 42);
@@ -798,26 +844,35 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     const RGBA frame = RGBA(26, 27, 32);
     const RGBA gripC = revolver ? kWood : RGBA(22, 23, 27);
 
-    // Grip, angled back.
-    b.boxR(0, -8.2, -3.8, 1.75, 6.2, 2.7, -14, 0, 0, gripC);
-    for (int k = 0; k < 6; k++) {
-        double y = -4.2 - k * 1.8;
-        b.boxR(0, y, -3.0 - k * 0.45, 1.82, 0.28, 2.3, -14, 0, 0, revolver ? kWoodDark : B::tone(kPoly, 1.7));
+    // Grip, leaning back: everything on it is placed along its own axis (u cm down from the top, v cm forward of the
+    // axis), so the ribs, panels and magazine base line up with it.
+    constexpr double kLean = 14.0 * kDeg;
+    const double gTopY = -2.19, gTopZ = -2.30;
+    auto gripAt = [&](double u, double v) {
+        return std::pair<double, double>{gTopY - u * std::cos(kLean) - v * std::sin(kLean),
+                                         gTopZ - u * std::sin(kLean) + v * std::cos(kLean)};
+    };
+    const double gripLen = 12.4;
+    const double magLen = machine ? 9.5 : (extMag ? 4.8 : 0.0);   // the magazine below the grip: a machine pistol's long stick, or the extended one
+    const std::pair<double, double> gBottom = gripAt(gripLen, 0);
+    b.tube(0, {gripAt(0, 0), gBottom}, 1.75, 2.7, gripC, gripC, 0);
+    if (!revolver && magLen > 0) {
+        const double extra = machine ? magLen + (extMag ? 6.0 : 0.0) : magLen;
+        b.tube(0, {gBottom, gripAt(gripLen + extra, 0)}, machine ? 1.7 : 1.8, machine ? 2.3 : 2.55, RGBA(28, 29, 33),
+               RGBA(70, 72, 80), machine ? 2.4 : 0);
     }
-    if (machine) {
-        b.box(-1.7, -23.5, -11.4, 1.7, -13.0, -4.6, RGBA(28, 29, 33));              // extended magazine
-        for (int k = 0; k < 4; k++) {
-            b.box(-1.76, -22 + k * 2.4, -11.5, 1.76, -21.4 + k * 2.4, -4.5, RGBA(70, 72, 80));
-        }
-    } else if (!revolver) {
-        b.box(-1.9, -14.8, -9.6, 1.9, -13.6, -4.8, RGBA(14, 15, 17));               // magazine floorplate
+    const double baseU = gripLen + (revolver ? 0.0 : machine ? magLen + (extMag ? 6.0 : 0.0) : magLen);
+    if (!revolver) {
+        const auto m = gripAt(baseU + 0.3, 0);   // the magazine's floorplate, one flat piece square to the grip
+        b.boxR(0, m.first, m.second, 1.95, 0.6, 3.0, -14, 0, 0, RGBA(14, 15, 17));
+    } else {
+        const auto m = gripAt(gripLen, 0);        // a revolver's butt cap
+        b.boxR(0, m.first, m.second, 1.85, 0.5, 2.9, -14, 0, 0, kWoodDark);
     }
-    if (extMag && machine) {
-        b.box(-1.7, -29.5, -11.4, 1.7, -23.5, -4.6, RGBA(28, 29, 33));              // a longer stick still
-        b.box(-1.9, -30.4, -11.6, 1.9, -29.5, -4.4, RGBA(14, 15, 17));
-    } else if (extMag && !revolver) {
-        b.box(-1.8, -19.0, -9.6, 1.8, -14.8, -4.8, RGBA(26, 27, 31));               // extended M9 magazine
-        b.box(-2.0, -19.9, -9.8, 2.0, -19.0, -4.6, RGBA(14, 15, 17));
+    // Front-strap ridges and the checkered side panels.
+    for (int k = 0; k < 5; k++) {
+        const auto r = gripAt(3.0 + k * 1.6, 2.7);
+        b.boxR(0, r.first, r.second, 1.5, 0.3, 0.1, -14, 0, 0, revolver ? kWoodDark : B::tone(kPoly, 1.4));
     }
     if (p.fit.hasRails()) {
         out.railSpot[0] = B::v(0, revolver ? 5.0 : 6.0, revolver ? 0.0 : -1.0);
@@ -838,8 +893,11 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     // Pins, release and lanyard ring.
     b.cyl(-1.65, -0.4, -2.2, 1.65, -0.4, -2.2, 0.3, 0.3, 6, kMetalLight);                       // takedown pin
     b.box(1.5, -4.4, 0.0, 2.0, -3.4, 1.2, kMetalLight);                                         // magazine release
-    b.box(-0.3, -9.6, -6.2, 0.3, -8.4, -4.8, kMetalLight);                                      // lanyard ring
-    b.box(-0.3, -8.6, -6.2, 0.3, -8.2, -3.6, kMetalLight);
+    {
+        const auto l = gripAt(11.0, -3.3);                                                       // lanyard loop behind the backstrap
+        b.boxR(0, l.first, l.second, 0.3, 0.9, 0.6, -14, 0, 0, kMetalLight);
+        b.boxR(0, l.first, l.second - 0.6, 0.3, 0.9, 0.12, -14, 0, 0, kBlack);
+    }
     // Trigger guard and trigger.
     b.box(-0.4, -5.2, 1.8, 0.4, -1.0, 2.6, kBlack);
     b.box(-0.4, -5.6, -1.0, 0.4, -4.8, 2.6, kBlack);
@@ -942,7 +1000,6 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     // A safety lever on the slide, a bumper on the magazine and a rib along the slide top.
     if (!revolver) {
         b.cyl(-1.45, 2.3, sz0Detail(p, machine) + 4.2, -2.0, 2.3, sz0Detail(p, machine) + 4.2, 0.5, 0.5, 6, kMetalLight);
-        b.box(-1.95, -15.2, -9.8, 1.95, -14.6, -4.6, RGBA(36, 37, 42));
         b.box(-0.35, 3.55, sz0Detail(p, machine) + 3.0, 0.35, 3.8, sz0Detail(p, machine) + 17.0, RGBA(30, 31, 35));
     }
     // Fine detail: checkered grip panels, grip screw, backstrap and frame seams.
@@ -950,12 +1007,17 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         const double x = side * 1.78;
         for (int r = 0; r < 4; r++) {
             for (int c = 0; c < 3; c++) {
-                b.boxR(x, -4.6 - r * 1.5, -5.2 + c * 1.6 - r * 0.38, 0.06, 0.45, 0.45, -14, 0, 0, RGBA(10, 10, 12));
+                const auto d = gripAt(3.0 + r * 1.5, -1.4 + c * 1.4);
+                b.boxR(x, d.first, d.second, 0.06, 0.4, 0.4, -14, 0, 0, RGBA(10, 10, 12));
             }
         }
-        b.cyl(side * 1.7, -6.4, -3.6, side * 1.95, -6.4, -3.6, 0.35, 0.35, 6, kMetalLight);     // grip screw
+        const auto sc = gripAt(4.5, 0.0);
+        b.cyl(side * 1.7, sc.first, sc.second, side * 1.95, sc.first, sc.second, 0.35, 0.35, 6, kMetalLight);     // grip screw
     }
-    b.boxR(0, -8.0, -6.8, 0.5, 6.0, 0.25, -14, 0, 0, B::tone(frame, 1.5));                       // backstrap
+    {
+        const auto bk = gripAt(gripLen / 2, -2.75);
+        b.boxR(0, bk.first, bk.second, 0.5, gripLen / 2, 0.1, -14, 0, 0, B::tone(frame, 1.5));                     // backstrap
+    }
     if (!revolver) {
         b.box(-1.55, -3.3, -4, -1.5, -3.15, 12.5, RGBA(10, 10, 12));                              // frame seam
         b.box(-1.5, -1.9, sz0Detail(p, machine) + 2.0, -1.55, -1.3, sz0Detail(p, machine) + 4.6, kMetalLight);   // slide stop

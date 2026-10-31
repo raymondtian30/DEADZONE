@@ -2,7 +2,7 @@
 // PNG files (software rasteriser, no window needed).
 //
 //   make gunview && build/gunview out_dir [--fit optic,muzzle,grip,mag] [weapon_id ...]
-//   (--fit takes attachment ids from core/Attachments.h, 0 = stock)
+//   (--bare drops the hands; --fit takes attachment ids from core/Attachments.h, 0 = stock)
 
 #include <algorithm>
 #include <cmath>
@@ -85,7 +85,12 @@ int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : ".";
     std::vector<int> ids;
     attach::Fit fit;
+    bool bare = false;   // leave the hands and arms out so the gun itself can be checked
     for (int i = 2; i < argc; i++) {
+        if (std::string(argv[i]) == "--bare") {
+            bare = true;
+            continue;
+        }
         if (std::string(argv[i]) == "--fit" && i + 1 < argc) {
             int slot = 0;
             for (char* tok = std::strtok(argv[++i], ","); tok != nullptr && slot < attach::SLOT_COUNT;
@@ -108,13 +113,17 @@ int main(int argc, char** argv) {
     m3::Light light;
 
     for (int id : ids) {
-        for (int view = 0; view < 3; view++) {
+        for (int view = 0; view < (bare ? 5 : 3); view++) {   // --bare adds a top view and a front view
             // view 0: hip, 1: aimed, 2: side-on turntable shot of the model alone
             gunmodel::Params p;
             p.weapon = id;
             p.fit = fit;
             p.suppressor = view == 1 && id == loadout::M4;
             gunmodel::Result gun = gunmodel::build(p);
+            if (bare) {
+                auto& ps = gun.model.polys;
+                ps.erase(std::remove_if(ps.begin(), ps.end(), [](const m3::Poly3& q) { return q.layer >= 1; }), ps.end());
+            }
             Img img(1200, 800);
             for (int y = 0; y < img.h; y++) {
                 for (int x = 0; x < img.w; x++) {
@@ -131,9 +140,19 @@ int main(int argc, char** argv) {
                 gunmodel::Pose ap = gunmodel::adsPose(id, gun);
                 xf.r = m3::Mat3();
                 xf.t = ap.pos;
+            } else if (view == 3) {
+                xf.r = m3::Mat3::rotX(1.5708);   // from above: muzzle to the right
+                xf.r = xf.r * m3::Mat3::rotY(1.5708);
+                xf.t = {0.0, 0.0, id >= loadout::M9 ? 0.42 : 0.8};
+            } else if (view == 4) {
+                xf.r = m3::Mat3::rotY(0.0);      // down the bore from behind
+                xf.t = {0.0, -0.02, 0.5};
             } else {
-                xf.r = m3::Mat3::rotY(1.35) * m3::Mat3::rotX(0.12);
-                xf.t = {0.0, -0.02, 1.1};
+                xf.r = m3::Mat3::rotY(bare ? 1.5708 : 1.35) * m3::Mat3::rotX(bare ? 0.0 : 0.12);
+                xf.t = {0.0, -0.02, bare ? (id >= loadout::M9 ? 0.42 : 0.8) : 1.1};
+                if (bare && id >= loadout::M9) {
+                    xf.t.y = 0.03;   // the handguns hang below the bore: centre them
+                }
             }
             std::vector<m3::Poly2> polys;
             m3::render(gun.model, xf, cam, light, polys);
@@ -159,7 +178,7 @@ int main(int argc, char** argv) {
                 img.set(static_cast<int>(mp.x), static_cast<int>(mp.y) + d, RGBA(255, 60, 60));
             }
             char name[256];
-            std::snprintf(name, sizeof name, "%s/gun_%d_%s.png", dir.c_str(), id, view == 0 ? "hip" : view == 1 ? "ads" : "side");
+            std::snprintf(name, sizeof name, "%s/gun_%d_%s.png", dir.c_str(), id, view == 0 ? "hip" : view == 1 ? "ads" : view == 2 ? "side" : view == 3 ? "top" : "back");
             save(img, name);
             std::printf("%s  polys %zu  muzzle screen %.0f,%.0f\n", name, polys.size(), mp.x, mp.y);
         }

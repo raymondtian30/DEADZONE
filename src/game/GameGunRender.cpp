@@ -602,6 +602,10 @@ Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, doubl
         handles.hasOptic = true;
         handles.optic = screen(gun.opticMid);
     }
+    if (isSet(gun.gripMid)) {
+        handles.hasGrip = true;
+        handles.grip = screen(gun.gripMid);
+    }
     if (isSet(gun.laserLens)) {
         handles.hasLaser = true;
         handles.laser = screen(gun.laserLens);

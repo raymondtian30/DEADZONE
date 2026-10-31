@@ -42,11 +42,15 @@ bool Profile::buyOrFit(int weapon, int id) {
     if (weapon < 0 || weapon >= loadout::WEAPON_COUNT || !attach::fits(weapon, id)) {
         return false;
     }
+    railPartsOff = 0;
     const attach::Def& a = attach::def(id);
     int& slot = fit[weapon][a.slot];
     if (slot == id) {
-        slot = attach::NONE;
-        fit[weapon].clampMounts();   // taking the rails off puts everything back
+        fit[weapon].clearPart(a.slot);
+        if (a.slot == attach::RAIL) {
+            railPartsOff = fit[weapon].releaseRailParts();   // parts that sat on the rails come off with them
+        }
+        fit[weapon].clampMounts();
         return true;
     }
     if (!ownsAttachment(id)) {
@@ -101,11 +105,11 @@ bool Profile::load(const std::string& path) {
         } else if (key == "att_owned") {
             attOwned = static_cast<unsigned>(value) & ((1u << attach::COUNT) - 1u) & ~1u;
         } else if (key.rfind("mount_", 0) == 0) {
-            // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side> <value>
+            // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side | 3 grip slide> <value>
             int w = -1, k = -1;
-            if (std::sscanf(key.c_str(), "mount_%d_%d", &w, &k) == 2 && w >= 0 && w < loadout::WEAPON_COUNT) {
+            if (std::sscanf(key.c_str(), "mount_%d_%d", &w, &k) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && k >= 0 && k <= 3) {
                 const int v = static_cast<int>(std::max(-100LL, std::min(100LL, value)));
-                (k == 0 ? fit[w].opticSlide : k == 1 ? fit[w].laserSlide : fit[w].laserSide) = v;
+                (k == 0 ? fit[w].opticSlide : k == 1 ? fit[w].laserSlide : k == 2 ? fit[w].laserSide : fit[w].gripSlide) = v;
             }
         } else if (key.rfind("fit_", 0) == 0) {
             // fit_<weapon>_<slot> <attachment id>
@@ -170,7 +174,8 @@ bool Profile::save(const std::string& path) const {
         if (fit[w].hasRails()) {
             out << "mount_" << w << "_0 " << fit[w].opticSlide << "\n"
                 << "mount_" << w << "_1 " << fit[w].laserSlide << "\n"
-                << "mount_" << w << "_2 " << fit[w].laserSide << "\n";
+                << "mount_" << w << "_2 " << fit[w].laserSide << "\n"
+                << "mount_" << w << "_3 " << fit[w].gripSlide << "\n";
         }
     }
     out.close();

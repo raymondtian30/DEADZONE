@@ -218,8 +218,8 @@ public:
     void saveSettings() const { settings_.save(options.settingsPath); }
     // Where the draggable parts of a previewed gun are on screen (for sliding them along the rails).
     struct PreviewHandles {
-        bool hasOptic = false, hasLaser = false;
-        Vec2 optic, laser;
+        bool hasOptic = false, hasLaser = false, hasGrip = false;
+        Vec2 optic, laser, grip;
         bool hasSpots = false;
         Vec2 spot[4];          // the rails you can click: top, handguard top, handguard side, underneath
         double pxPerCm = 1;    // screen pixels per centimetre along the barrel (side-on)

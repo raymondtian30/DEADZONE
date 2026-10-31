@@ -29,6 +29,7 @@ struct Profile {
     // Fitting what is already fitted takes it off again. Returns false when the money is not there
     // or the part does not fit.
     bool buyOrFit(int weapon, int id);
+    int railPartsOff = 0;   // set by buyOrFit: how many parts came off along with a rail kit (not saved)
 
     bool ownsHelmet(int i) const { return (helmetsOwned >> i) & 1u; }
     bool ownsNvg(int i) const { return (nvgOwned >> i) & 1u; }

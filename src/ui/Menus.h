@@ -92,9 +92,9 @@ private:
     // The gunsmith's view of the gun: right-drag turns it, middle-drag moves it, the wheel zooms.
     double smithYaw_ = 0, smithPitch_ = 0, smithZoom_ = 1, smithPanX_ = 0, smithPanY_ = 0;
     bool hoverViewReset_ = false;
-    mutable bool hasOpticHandle_ = false, hasLaserHandle_ = false;
-    mutable double opticHx_ = 0, opticHy_ = 0, laserHx_ = 0, laserHy_ = 0, pxPerCm_ = 1;
-    int dragMount_ = 0;           // 0 none, 1 optic, 2 laser
+    mutable bool hasOpticHandle_ = false, hasLaserHandle_ = false, hasGripHandle_ = false;
+    mutable double opticHx_ = 0, opticHy_ = 0, laserHx_ = 0, laserHy_ = 0, gripHx_ = 0, gripHy_ = 0, pxPerCm_ = 1;
+    int dragMount_ = 0;           // 0 none, 1 optic, 2 laser, 3 foregrip
     double dragStartX_ = 0;
     int dragStartSlide_ = 0;
     int hoverSide_ = -1;

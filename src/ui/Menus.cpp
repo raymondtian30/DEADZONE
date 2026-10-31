@@ -681,9 +681,9 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
                 bool ok = true;
                 if (e.id == 0) {
                     // Off: the optic, the laser, or the grip, according to the rail.
-                    fitNow[railMenu_ == 0 ? attach::OPTIC : railMenu_ == 3 ? attach::GRIP : attach::LASER] = attach::NONE;
+                    fitNow.clearPart(railMenu_ == 0 ? attach::OPTIC : railMenu_ == 3 ? attach::GRIP : attach::LASER);
                 } else if (e.id == -2) {
-                    fitNow[attach::LASER] = attach::NONE;
+                    fitNow.clearPart(attach::LASER);
                 } else {
                     const attach::Def& d = attach::def(e.id);
                     if (!profile.ownsAttachment(e.id)) {
@@ -761,10 +761,10 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
             const int slide = dragStartSlide_ + static_cast<int>(std::lround((mx - dragStartX_) / pxPerCm_));
             const attach::Fit before = fitNow;
-            (dragMount_ == 1 ? fitNow.opticSlide : fitNow.laserSlide) = slide;
+            (dragMount_ == 1 ? fitNow.opticSlide : dragMount_ == 2 ? fitNow.laserSlide : fitNow.gripSlide) = slide;
             fitNow.clampMounts();
             return before.opticSlide != fitNow.opticSlide || before.laserSlide != fitNow.laserSlide
-                    ? MenuAction::ProfileChanged : MenuAction::None;
+                    || before.gripSlide != fitNow.gripSlide ? MenuAction::ProfileChanged : MenuAction::None;
         }
         dragMount_ = 0;
         return MenuAction::ProfileChanged;
@@ -774,17 +774,23 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             fitNow.laserSide = hoverSide_;
             return MenuAction::ProfileChanged;
         }
-        auto near = [&](double hx, double hy) { return std::hypot(mx - hx, my - hy) < 18; };
-        if (hasOpticHandle_ && near(opticHx_, opticHy_)) {
-            dragMount_ = 1;
+        // Whichever handle is nearest the mouse (within reach) is the one picked up.
+        int pick = 0;
+        double best = 18;
+        auto consider = [&](bool has, double hx, double hy, int which) {
+            const double d = std::hypot(mx - hx, my - hy);
+            if (has && d < best) {
+                best = d;
+                pick = which;
+            }
+        };
+        consider(hasOpticHandle_, opticHx_, opticHy_, 1);
+        consider(hasLaserHandle_, laserHx_, laserHy_, 2);
+        consider(hasGripHandle_, gripHx_, gripHy_, 3);
+        if (pick != 0) {
+            dragMount_ = pick;
             dragStartX_ = mx;
-            dragStartSlide_ = fitNow.opticSlide;
-            return MenuAction::None;
-        }
-        if (hasLaserHandle_ && near(laserHx_, laserHy_)) {
-            dragMount_ = 2;
-            dragStartX_ = mx;
-            dragStartSlide_ = fitNow.laserSlide;
+            dragStartSlide_ = pick == 1 ? fitNow.opticSlide : pick == 2 ? fitNow.laserSlide : fitNow.gripSlide;
             return MenuAction::None;
         }
     }
@@ -805,6 +811,10 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             notice_ = "NOT ENOUGH MONEY";
             noticeT_ = 1.6;
             return MenuAction::None;
+        }
+        if (profile.railPartsOff > 0) {
+            notice_ = "RAILS OFF: THE PARTS ON THEM CAME OFF TOO";
+            noticeT_ = 2.2;
         }
         return MenuAction::ProfileChanged;
     }
@@ -894,6 +904,9 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     // The slide handles only line up with a side-on view, so turning the gun hides them until it is reset.
     hasOpticHandle_ = rails && !turned && hd.hasOptic;
     hasLaserHandle_ = rails && !turned && hd.hasLaser;
+    hasGripHandle_ = rails && !turned && hd.hasGrip;
+    gripHx_ = hd.grip.x;
+    gripHy_ = hd.grip.y;
     opticHx_ = hd.optic.x;
     opticHy_ = hd.optic.y;
     laserHx_ = hd.laser.x;
@@ -935,6 +948,9 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         if (hasOpticHandle_) {
             handle(opticHx_, opticHy_, RGBA(120, 200, 255), dragMount_ == 1);
         }
+        if (hasGripHandle_) {
+            handle(gripHx_, gripHy_, RGBA(150, 240, 130), dragMount_ == 3);
+        }
         if (hasLaserHandle_) {
             handle(laserHx_, laserHy_, RGBA(255, 120, 100), dragMount_ == 2);
             g.setFont(11, true);
@@ -950,7 +966,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
                 centered(g, kSideNames[i], x + kSideW / 2.0, kSideY + 17);
             }
         }
-        if (hasOpticHandle_ || hasLaserHandle_) {
+        if (hasOpticHandle_ || hasLaserHandle_ || hasGripHandle_) {
             g.setFont(11, false);
             g.setColor(RGBA(255, 255, 255, 140));
             g.drawString("DRAG THE DOTS ALONG THE RAILS", kSmithStageX + 24, 428);
