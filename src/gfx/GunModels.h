@@ -18,6 +18,7 @@ struct Params {
     double slide = 0;             // slide / bolt kicked back (cm)
     double pump = 0;              // shotgun forend pulled back (cm)
     double supportBlend = 0;      // 0 support hand on the handguard .. 1 on the suppressor can
+    bool supportBehind = false;   // aimed: the support hand is drawn under the gun, not over it
     bool firingHand = true;       // false while that hand is throwing a grenade
     double hammer = 0;            // revolver hammer drawn back 0..1
     attach::Fit fit;              // attachments (ones that do not fit this gun are ignored)

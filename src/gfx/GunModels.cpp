@@ -825,15 +825,16 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         double canCenter = s.barrelEnd - 3 + p.canOff * 34 + 10;
         double hz = s.handZ - (st == loadout::GunStyle::Shotgun ? p.pump : 0)
                 + (p.suppressor ? (canCenter - s.handZ) * p.supportBlend : 0.0);
+        const int sLayer = p.supportBehind ? -1 : 1;
         // Support hand: palm under the handguard, fingers curling up the side.
-        b.boxR(-1.2, -4.4, hz, 3.9, 1.5, 4.8, 0, 0, 0, gl, 1);
+        b.boxR(-1.2, -4.4, hz, 3.9, 1.5, 4.8, 0, 0, 0, gl, sLayer);
         for (int i = 0; i < 4; i++) {
             double fz = hz - 3.0 + i * 2.0;
-            b.boxR(-4.6, -1.4, fz, 0.8, 2.8, 0.82, 0, 0, 12, gl, 1);
-            b.boxR(-4.2, 1.5, fz, 0.76, 0.9, 0.78, 0, 0, 60, B::tone(gl, 1.15), 1);
+            b.boxR(-4.6, -1.4, fz, 0.8, 2.8, 0.82, 0, 0, 12, gl, sLayer);
+            b.boxR(-4.2, 1.5, fz, 0.76, 0.9, 0.78, 0, 0, 60, B::tone(gl, 1.15), sLayer);
         }
-        b.boxR(2.4, -2.6, hz - 1.0, 0.9, 1.0, 2.8, 0, 14, 0, gl, 1);   // thumb on the far side
-        forearm(b, {}, -2.2, -5.6, hz - 5.4, -14.0, -16.0, hz - 38.0, 2.5, 3.5, sl, gl, 1);
+        b.boxR(2.4, -2.6, hz - 1.0, 0.9, 1.0, 2.8, 0, 14, 0, gl, sLayer);   // thumb on the far side
+        forearm(b, {}, -2.2, -5.6, hz - 5.4, -14.0, -16.0, hz - 38.0, 2.5, 3.5, sl, gl, sLayer);
     }
 }
 
@@ -1056,12 +1057,13 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         b.boxR(1.9, -1.4, -2.2, 0.8, 0.85, 3.2, 0, -6, 0, gl, 1);     // thumb along the frame
         forearm(b, {}, -0.2, -9.0, -7.0, 4.4, -17.5, -30.0, 2.5, 3.4, sl, gl, 1);
     }
-    b.boxR(-1.6, -11.4, -0.4, 3.0, 1.4, 2.8, -14, 0, 0, gl, 1);         // support hand underneath
+    const int sLayer = p.supportBehind ? -1 : 1;
+    b.boxR(-1.6, -11.4, -0.4, 3.0, 1.4, 2.8, -14, 0, 0, gl, sLayer);         // support hand underneath
     for (int i = 0; i < 3; i++) {
-        b.boxR(-2.4 - i * 0.1, -8.0 - i * 1.7, 1.0, 0.8, 0.9, 1.5, 0, 0, 30, B::tone(gl, 1.1), 1);
+        b.boxR(-2.4 - i * 0.1, -8.0 - i * 1.7, 1.0, 0.8, 0.9, 1.5, 0, 0, 30, B::tone(gl, 1.1), sLayer);
     }
-    b.boxR(1.8, -7.6, -0.6, 0.85, 0.9, 2.6, 0, 8, 0, gl, 1);
-    forearm(b, {}, -3.0, -13.0, -2.0, -12.0, -22.0, -26.0, 2.5, 3.4, sl, gl, 1);
+    b.boxR(1.8, -7.6, -0.6, 0.85, 0.9, 2.6, 0, 8, 0, gl, sLayer);
+    forearm(b, {}, -3.0, -13.0, -2.0, -12.0, -22.0, -26.0, 2.5, 3.4, sl, gl, sLayer);
 }
 
 } // namespace
