@@ -3149,7 +3149,9 @@ TEST(intimidate_makes_the_unaware_and_bystanders_surrender_and_the_alert_shoot) 
     const int score = t.player().score;
     t.game.intimidate();
     CHECK(t.enemy(0).surrendered && t.player().score == score + bal::SURRENDER_SCORE);
-    t.run(bal::SURRENDER_TIME + 0.3);
+    t.run(0.5);
+    CHECK(t.enemy(0).aw.state == AwareState::Unaware);              // his own shout did not alarm him or set him radioing
+    t.run(bal::SURRENDER_TIME);
     CHECK(t.enemyCount() == n0 - 1);                                // removed, not left as a corpse
     CHECK(t.killCount() == 0);                                      // and not a kill
     // A bystander does the same, with no civilian penalty.
@@ -3159,7 +3161,7 @@ TEST(intimidate_makes_the_unaware_and_bystanders_surrender_and_the_alert_shoot) 
     const size_t civ = c.addCivilian(1300, 1800);
     const int cscore = c.player().score;
     c.game.intimidate();
-    CHECK(c.enemy(civ).surrendered && c.player().score == cscore + bal::SURRENDER_SCORE);
+    CHECK(c.enemy(civ).surrendered && c.enemy(civ).wasCivilian && c.player().score == cscore);   // a bystander is no prize
     c.run(bal::SURRENDER_TIME + 0.3);
     CHECK(c.civiliansAlive() == 0);
     // A soldier who is already alert does not surrender: he fights.

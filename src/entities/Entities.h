@@ -83,6 +83,7 @@ struct Enemy {
     bool civilian = false;     // currently counts as a harmless civilian
     bool civvies = false;      // wears civilian clothes (even after drawing a gun)
     bool concealed = false;    // a civilian who is really hostile
+    bool wasCivilian = false;  // a bystander who was ordered to put their hands up: shooting them still costs
     bool surrendered = false;  // hands up, weapon dropped; removed when surrenderT runs out
     double surrenderT = 0;
     double panicT = 0;         // seconds left running from danger

@@ -6,7 +6,7 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 - Phase: batch 1 review fixes applied; user-requested batch 2 implemented. All tests pass.
 - Branch: main. Start of this workflow: 44739c5 (README 9.1.2). Current HEAD: 6e84835 (22 commits since, one per fix, descriptive messages; the user asked for a commit per fix).
 - **Nothing has been pushed and the README `version x.y.z` line has not been touched** (the user's own workflow handles both; their next version is 10.0.0).
-- Last build/test: `make` clean, `make test` **127 tests, 69932 checks, 0 failures**.
+- Last build/test: `make` clean, `make test` **127 tests, 69933 checks, 0 failures**. game-reviewer reviewed batch 2 (acceptable with fixes); F1-F5 applied. Its new-player ideas (first-time hint for the intimidate key, crosshair tint on a valid target, spawn-grace badge) are not yet in the backlog as items: add them.
 - Uncommitted: `CLAUDE.md` has a stray `r` typed before its first heading (an accidental edit in the IDE, not by this workflow). Left as is; remove it or ignore it.
 
 ## What was done since the pause (each is its own commit)

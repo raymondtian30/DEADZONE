@@ -78,6 +78,8 @@ void Game::resetRound() {
     civiliansKilled = 0;
     scopeStep = 0;
     stairRise = 0;
+    intimidateCd = 0;
+    surrenders = 0;
     for (uint8_t& cell : paint) {
         if (cell == kPaintBlood) {
             cell = kPaintNone;   // a fresh round starts on a clean floor
@@ -156,11 +158,23 @@ void Game::ensureSafeSpawn() {
     if (safeEnough(start)) {
         return;
     }
+    auto nearStairs = [&](Vec2 p) {   // a staircase patch would carry the player to another floor
+        for (const Stair& st : stairs) {
+            for (double dx : {-100.0, 0.0, 100.0}) {
+                for (double dy : {-100.0, 0.0, 100.0}) {
+                    if (st.rect.contains(p.x + dx, p.y + dy)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    };
     Vec2 best = start;
     double bestScore = safety(start);
     for (int i = 0; i < 500; i++) {
         const Vec2 s = freeSpot(40);
-        if (nav.componentAt(s.x, s.y) != main || (!stages.empty() && stageAt(s.x, s.y) != 0)) {
+        if (nav.componentAt(s.x, s.y) != main || (!stages.empty() && stageAt(s.x, s.y) != 0) || nearStairs(s)) {
             continue;
         }
         const double sc = safety(s);
@@ -174,6 +188,7 @@ void Game::ensureSafeSpawn() {
     }
     player.x = best.x;
     player.y = best.y;
+    stairLatch = true;
     player.angle = std::atan2(mapH / 2.0 - best.y, mapW / 2.0 - best.x);
 }
 

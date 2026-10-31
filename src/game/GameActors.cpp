@@ -245,7 +245,9 @@ void Game::intimidate() {
         shootMsg("HE IS ALERT: HE OPENS FIRE");
         return;
     }
+    const bool wasCivilian = e.civilian;
     e.surrendered = true;
+    e.wasCivilian = wasCivilian;
     e.surrenderT = bal::SURRENDER_TIME;
     e.civilian = false;
     e.concealed = false;
@@ -254,8 +256,12 @@ void Game::intimidate() {
     clearGoal(e);
     e.vx = e.vy = 0;
     surrenders++;
-    player.score += bal::SURRENDER_SCORE;
-    shootMsg("SURRENDERED  +" + std::to_string(bal::SURRENDER_SCORE));
+    if (wasCivilian) {
+        shootMsg("HANDS UP: LEAVE HIM BE");   // a bystander is no prize
+    } else {
+        player.score += bal::SURRENDER_SCORE;
+        shootMsg("SURRENDERED  +" + std::to_string(bal::SURRENDER_SCORE));
+    }
     audio.playTone(520, 70, 0.1);
 }
 
@@ -691,7 +697,7 @@ void Game::thinkCombat(Enemy& e) {
 void Game::updateSquad(double) {
     std::vector<Enemy*> hunters;
     for (Enemy& e : enemies) {
-        if (!e.dead && !e.civilian && e.aw.atLeast(AwareState::Alert) && e.hasLkp && e.lkpAge < 15) {
+        if (!e.dead && !e.civilian && !e.surrendered && e.aw.atLeast(AwareState::Alert) && e.hasLkp && e.lkpAge < 15) {
             hunters.push_back(&e);
         }
     }
@@ -764,7 +770,7 @@ void Game::radioReport(Enemy& reporter) {
     reporter.radioCd = bal::RADIO_COOLDOWN;
     std::vector<Enemy*> allies;
     for (Enemy& e : enemies) {
-        if (&e != &reporter && !e.dead && !e.civilian && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
+        if (&e != &reporter && !e.dead && !e.civilian && !e.surrendered && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
                 && std::hypot(e.x - reporter.x, e.y - reporter.y) < bal::RADIO_RANGE) {
             allies.push_back(&e);
         }
@@ -791,7 +797,7 @@ void Game::updateRadio(double dt) {
             continue;
         }
         Enemy* e = enemyById(m.to);
-        if (e == nullptr || dormant(*e)) {
+        if (e == nullptr || e->surrendered || dormant(*e)) {
             continue;
         }
         const AwareState before = e->aw.state;
@@ -1022,7 +1028,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     enemy.ragdollVY = (rand.nextDouble() - 0.5) * 40;
     spillBlood(enemy.x, enemy.y, player.x, player.y, headshot ? 1.6 : 1.0, true);
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
-    if (enemy.civilian && !enemy.concealed) {
+    if ((enemy.civilian || enemy.wasCivilian) && !enemy.concealed) {
         // Shooting a bystander: no reward, a score and money penalty.
         civiliansKilled++;
         player.score -= bal::PENALTY_CIVILIAN_SCORE;

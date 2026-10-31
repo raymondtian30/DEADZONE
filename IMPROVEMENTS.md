@@ -3,7 +3,7 @@
 Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Backlog (open)
-0. **[P1] Review batch 2** with `game-reviewer`: intimidate (hands-up pose, `surrendered` skipping in more loops), flashlight lighting passes, `ensureSafeSpawn`, appearance profile fields, blood particles. Several rendering changes have not been seen on screen.
+0. **[P1, mostly done] Review batch 2** (verdict: acceptable with fixes; F1-F5 fixed, see Done). Remaining from review: `mount_<w>_<k>` in Profile.cpp accepts k outside 0..2, no test for appearance-field clamping, flashlight floor beam ignores pitch, blood droplet can land through a wall. Original text: with `game-reviewer`: intimidate (hands-up pose, `surrendered` skipping in more loops), flashlight lighting passes, `ensureSafeSpawn`, appearance profile fields, blood particles. Several rendering changes have not been seen on screen.
 0b. **[P2] Intimidate edge cases**: a surrendered soldier is still a listener/target in `deliverSound`, `radioReport`, `updateSquad` for the 1.4 s before removal; dropped weapons are not drawn on the ground; surrendering does not alert nearby soldiers except via the 72 dB shout.
 0c. **[P3] Gunsmith**: handles hidden while the gun is turned; consider a keyboard reset and remembering the view per weapon.
 0d. **[P3] Flashlight**: no light cone on sprites other than soldiers (grenades, particles), no beam glow on the lens in first person.
@@ -21,6 +21,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Batch 2 review fixes: surrendered men ignore sound, radio and squad logic (no more shouting 'engaged' with hands up); civilians who surrender give no points and still cost the civilian penalty if shot (`wasCivilian`); `intimidateCd`/`surrenders` reset per round; `ensureSafeSpawn` avoids stair patches and sets `stairLatch`.
 - Environment is applied before floors are built, so baked shading uses the right sun (dead rebuild branch removed).
 - Batch 1 review fixes (heal bug, civilians as soldiers, tests, README, minor): all applied, one commit each.
 - User requests (see PROGRESS.md): stage-edge culling fix, quieter gunshots, safe spawn + grace, intimidate, 25% less enemy damage, stronger grenade throw and path-only preview, flashlight, two-storey exteriors, blood, gunsmith view, player look page, gun detail.

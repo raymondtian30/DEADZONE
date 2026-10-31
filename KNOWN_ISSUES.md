@@ -1,6 +1,7 @@
 # KNOWN ISSUES
 
 ## Open
+- From batch 2 review (unfixed, low): Profile `mount_<w>_<k>` accepts k outside 0..2; no test for appearance clamping; flashlight floor beam ignores pitch; blood droplets can land through a wall; `enemyCullAngle` is only depth-safe while FOV < ~110 degrees; `surrenders` counter is never displayed.
 - Enemies behind a broken window pane may look hidden while aiming (user report; not reproduced). Needs a map and seed.
 - Floor blood and other decals are 16-unit squares: blocky at close range.
 - `drawLastEnemies` ignores soldiers on other floors (marker missing when the last ones are upstairs).
