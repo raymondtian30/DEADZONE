@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 
@@ -122,7 +123,10 @@ bool Settings::save(const std::string& path) const {
     if (path.empty()) {
         return false;
     }
-    std::ofstream out(path, std::ios::trunc);
+    // Written to a temporary file and renamed over the real one, so a crash or a full disk part-way
+    // through cannot leave a half-written (or empty) file behind.
+    const std::string tmp = path + ".tmp";
+    std::ofstream out(tmp, std::ios::trunc);
     if (!out) {
         return false;
     }
@@ -138,7 +142,12 @@ bool Settings::save(const std::string& path) const {
     for (int a = 0; a < ACTION_COUNT; a++) {
         out << "key_" << a << " " << keys[a] << "\n";
     }
-    return static_cast<bool>(out);
+    out.close();
+    if (!out) {
+        std::remove(tmp.c_str());
+        return false;
+    }
+    return std::rename(tmp.c_str(), path.c_str()) == 0;
 }
 
 std::string defaultSettingsPath() {
