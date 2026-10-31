@@ -261,8 +261,14 @@ void Game::intimidate() {
         return;   // no captions: nobody answered, and that is all there is to see
     }
     Enemy& e = *target;
-    if (!e.civilian && e.aw.atLeast(AwareState::Alert)) {
-        // Already alert: they shake their head (no) and then open fire. An unaware hostile surrenders instead.
+    const bool alert = !e.civilian && e.aw.atLeast(AwareState::Alert);
+    // Not everyone gives up: an alert soldier never does, anyone else only half the time.
+    if (alert || rand.nextDouble() >= bal::SURRENDER_CHANCE) {
+        if (e.civilian) {
+            e.panicT = std::max(e.panicT, 6.0);   // a bystander who will not put his hands up simply runs
+            e.waitT = 0;
+            return;
+        }
         const AwareState before = e.aw.state;
         e.aw.alarm();
         e.headShakeT = bal::HEAD_SHAKE_TIME;
@@ -270,7 +276,14 @@ void Game::intimidate() {
         e.hasLkp = true;
         e.lkp = {player.x, player.y};
         e.lkpAge = 0;
-        setTactic(e, Tactic::Assault);
+        if (!alert && rand.nextDouble() < bal::REFUSE_RUN_CHANCE) {
+            // He runs, and calls for backup on the way.
+            setTactic(e, Tactic::Flee);
+            e.radioCd = 0;
+            radioReport(e);
+        } else {
+            setTactic(e, Tactic::Assault);   // he shakes his head (no) and opens fire
+        }
         if (e.aw.state > before) {
             onEnemyStateRaised(e, before);
         }

@@ -58,7 +58,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | V | Fire mode (the modes your gun allows) |
 | R | Reload |
 | Z | Melee swing |
-| F | Context key. With a door in front of the crosshair it opens it quietly (**hold** to pick a locked door). Otherwise it **intimidates**: shout at whoever your crosshair is on (within about 15 m). Anyone unaware, suspicious or a civilian drops their weapon and surrenders (hands up, then gone (the crosshair turns green when the shout would reach someone, and a hint names the key for the first few seconds); +100 points for a soldier, nothing for a civilian, and shooting a surrendering civilian still costs the civilian penalty). A soldier who is already alert **shakes his head** (a refusal: he is hostile) and opens fire a moment later; an unaware hostile, even a hidden gunman, surrenders. There are no captions for any of it: you read the hands and the head. The shout is loud |
+| F | Context key. With a door in front of the crosshair it opens it quietly (**hold** to pick a locked door). Otherwise it **intimidates**: shout at whoever your crosshair is on (within about 15 m). Only **half** of those shouted at give up: an unaware or suspicious soldier, or a civilian, drops their weapon and surrenders (hands up, then gone (the crosshair turns green when the shout would reach someone, and a hint names the key for the first few seconds); +100 points for a soldier, nothing for a civilian, and shooting a surrendering civilian still costs the civilian penalty). The other half refuse. A soldier who refuses **shakes his head** and either opens fire a moment later or **runs and radios for backup** (an even split); a civilian who refuses just runs. A soldier who is already alert never surrenders and always fights. There are no captions for any of it: you read the hands and the head. The shout is loud |
 | (shoot a door) | Doors can be shot to pieces: 12 normal rounds, or 2 shotgun shells (a shell counts as 6 rounds). Sealed gates cannot |
 | J | Laser sight on / off (a laser that is off also drops its hip-fire bonus) |
 | Y | Flashlight on / off |
@@ -393,4 +393,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.30.0
+version 10.31.0

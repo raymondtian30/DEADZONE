@@ -400,6 +400,19 @@ struct GameTest {
     void flashKey() { game.toggleFlashlight(); }
     bool medEquipped() { return game.medEquipped; }
     double intimidateCd() { return game.intimidateCd; }
+    void seedRand(uint64_t sd) { game.rand.seed(sd); }
+    // Seed the generator so the next two draws are (first, second) on the given sides of the chance thresholds.
+    void rigShout(bool surrender, bool run = false) {
+        for (uint64_t sd = 1;; sd++) {
+            Rng r(sd);
+            const bool a = r.nextDouble() < bal::SURRENDER_CHANCE;
+            const bool b = r.nextDouble() < bal::REFUSE_RUN_CHANCE;
+            if (a == surrender && (surrender || b == run)) {
+                game.rand.seed(sd);
+                return;
+            }
+        }
+    }
     double slotSuppressedDb(int s) { return game.slotDef[s].suppressedDb; }
     bool equipped() { return game.utilEquipped; }
     size_t trajSize() { return game.traj.size(); }
@@ -3949,6 +3962,7 @@ TEST(intimidate_makes_the_unaware_and_bystanders_surrender_and_the_alert_shoot) 
     t.addEnemy(1400, 1800, 0, bal::Personality::Cautious);          // facing away, unaware
     const size_t n0 = t.enemyCount();
     const int score = t.player().score;
+    t.rigShout(true);
     t.game.intimidate();
     CHECK(t.enemy(0).surrendered && t.player().score == score + bal::SURRENDER_SCORE);
     t.run(0.5);
@@ -3962,6 +3976,7 @@ TEST(intimidate_makes_the_unaware_and_bystanders_surrender_and_the_alert_shoot) 
     c.placePlayer(1000, 1800, 0);
     const size_t civ = c.addCivilian(1300, 1800);
     const int cscore = c.player().score;
+    c.rigShout(true);
     c.game.intimidate();
     CHECK(c.enemy(civ).surrendered && c.enemy(civ).wasCivilian && c.player().score == cscore);   // a bystander is no prize
     c.run(bal::SURRENDER_TIME + 0.3);
@@ -3985,6 +4000,49 @@ TEST(intimidate_makes_the_unaware_and_bystanders_surrender_and_the_alert_shoot) 
     f.addEnemy(1000, 2200, 0, bal::Personality::Cautious);          // beside him, not ahead
     f.game.intimidate();
     CHECK(!f.enemy(0).surrendered && !f.enemy(1).surrendered);
+}
+
+TEST(half_of_those_shouted_at_refuse_and_a_soldier_who_refuses_runs_and_radios_or_fights) {
+    // Refusing and fighting: head shake, then he opens fire.
+    GameTest a;
+    a.setMap({});
+    a.placePlayer(1000, 1800, 0);
+    a.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
+    a.rigShout(false, false);
+    a.game.intimidate();
+    CHECK(!a.enemy(0).surrendered && a.enemy(0).aw.atLeast(AwareState::Alert));
+    CHECK(a.enemy(0).tactic == Tactic::Assault && a.enemy(0).headShakeT > 0.5);
+    // Refusing and running: he flees and a mate in radio range is told.
+    GameTest r;
+    r.setMap({});
+    r.placePlayer(1000, 1800, 0);
+    r.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
+    r.addEnemy(1800, 1800, 0, bal::Personality::Cautious);
+    r.rigShout(false, true);
+    r.game.intimidate();
+    CHECK(!r.enemy(0).surrendered && r.enemy(0).tactic == Tactic::Flee);
+    r.run(6.0);
+    CHECK(r.enemy(1).aw.atLeast(AwareState::Alert));                // backup was called
+    // A bystander who refuses just runs.
+    GameTest c;
+    c.setMap({});
+    c.placePlayer(1000, 1800, 0);
+    const size_t civ = c.addCivilian(1300, 1800);
+    c.rigShout(false);
+    c.game.intimidate();
+    CHECK(!c.enemy(civ).surrendered && c.enemy(civ).civilian && c.panic(civ) > 3.0);
+    // Over many shouts roughly half give up.
+    int gave = 0;
+    for (int i = 0; i < 200; i++) {
+        GameTest g;
+        g.setMap({});
+        g.placePlayer(1000, 1800, 0);
+        g.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
+        g.seedRand(1000 + i);
+        g.game.intimidate();
+        gave += g.enemy(0).surrendered;
+    }
+    CHECK(gave > 60 && gave < 140);
 }
 
 TEST(a_surrendered_soldier_does_not_count_toward_a_stage) {
@@ -5031,6 +5089,7 @@ TEST(f_opens_a_door_when_aimed_at_one_and_shouts_otherwise) {
     s.setMap({});
     s.placePlayer(1000, 1800, 0);
     s.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
+    s.rigShout(true);
     s.game.interactKey();
     CHECK(s.enemy(0).surrendered);
 }
