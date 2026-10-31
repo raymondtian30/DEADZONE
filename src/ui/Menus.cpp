@@ -715,6 +715,17 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         }
         return MenuAction::None;
     }
+    // A drag handle sitting on or near a rail's "+" wins the click, otherwise the rail menu would always open instead.
+    bool handleCloser = false;
+    if (hoverSpot_ >= 0 && dragMount_ == 0) {
+        const double ds = std::hypot(mx - spotX_[hoverSpot_], my - spotY_[hoverSpot_]);
+        auto closer = [&](bool has, double hx, double hy) { return has && std::hypot(mx - hx, my - hy) < std::min(18.0, ds + 0.01); };
+        handleCloser = closer(hasOpticHandle_, opticHx_, opticHy_) || closer(hasLaserHandle_, laserHx_, laserHy_)
+                || closer(hasGripHandle_, gripHx_, gripHy_);
+        if (handleCloser) {
+            hoverSpot_ = -1;
+        }
+    }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverSpot_ >= 0) {
         railMenu_ = hoverSpot_;
         railMenuX_ = std::min(spotX_[hoverSpot_] + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);

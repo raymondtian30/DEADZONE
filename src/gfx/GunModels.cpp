@@ -426,7 +426,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
 
     // ---- top rail with teeth ----
     if (s.optic == 0 || s.optic == 2 || s.optic == 3 || (opticId != attach::NONE && s.optic == 1)) {
-        double railEnd = (s.railTo > 0 ? s.railTo : s.recFront + 4) + std::max(0, opticSlide);
+        double railEnd = (s.railTo > 0 ? s.railTo : s.recFront + 4) + (rails ? attach::Fit::kSlideMax : 0);   // fixed length: sliding the optic must not stretch the rail
         b.box(-1.15, 5.2, -13, 1.15, 6.0, railEnd, RGBA(28, 29, 33));
         for (double z = -12; z < railEnd - 1; z += 2.1) {
             b.box(-1.2, 5.9, z, 1.2, 6.5, z + 1.0, RGBA(20, 21, 24));
