@@ -37,6 +37,8 @@ public:
     // simultaneous playbacks. Returns -1 and logs once if the file is
     // missing or the device is off, so callers never need to check.
     SampleId loadSample(const std::string& relPath, int voices = 4);
+    // True if assets/<relPath>.wav/.ogg/.mp3 exists (lets optional files be probed without a log line).
+    bool hasFile(const std::string& relPath) const;
     bool valid(SampleId id) const;
     // volume 0..1, pan -1 (left) .. 1 (right), pitch 1 = original. muffled
     // plays the low-passed copy (heard through a wall). When all voices are

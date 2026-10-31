@@ -286,6 +286,15 @@ SampleId Audio::loadSample(const std::string& relPath, int voices) {
     return -1;
 }
 
+bool Audio::hasFile(const std::string& relPath) const {
+    for (const char* ext : {".wav", ".ogg", ".mp3"}) {
+        if (FileExists((impl_->assetsDir + "/" + relPath + ext).c_str())) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Audio::valid(SampleId id) const {
     return impl_->ready && id >= 0 && id < static_cast<int>(impl_->banks.size());
 }

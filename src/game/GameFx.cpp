@@ -25,7 +25,12 @@ void Game::loadSounds() {
     auto many = [&](const char* base, int count, int voices) {
         std::vector<SampleId> ids;
         for (int i = 1; i <= count; i++) {
-            SampleId id = audio.loadSample(std::string("sounds/") + base + std::to_string(i), voices);
+            const std::string rel = std::string("sounds/") + base + std::to_string(i);
+            // Optional recorded clips (real/...) may be absent; the caller falls back to the synthesised set.
+            if (rel.compare(7, 5, "real/") == 0 && !audio.hasFile(rel)) {
+                continue;
+            }
+            SampleId id = audio.loadSample(rel, voices);
             if (id >= 0) {
                 ids.push_back(id);
             }
@@ -55,12 +60,18 @@ void Game::loadSounds() {
     sfx.steps = many("step_", 6, 3);
     for (int c = 0; c < kGunClassCount; c++) {
         const std::string base = std::string("gun_") + gunClassName(static_cast<GunClass>(c));
-        sfx.guns[c].in = many((base + "_in_").c_str(), 3, 4);
-        sfx.guns[c].out = many((base + "_out_").c_str(), 3, 4);
-        sfx.guns[c].far = many((base + "_far_").c_str(), 2, 3);
+        // Recorded CC0 clips (assets/sounds/real, see CREDITS.md) win; the synthesised set is the fallback.
+        sfx.guns[c].in = many(("real/" + base + "_in_").c_str(), 3, 4);
+        sfx.guns[c].out = many(("real/" + base + "_out_").c_str(), 3, 4);
+        sfx.guns[c].far = many(("real/" + base + "_far_").c_str(), 2, 3);
+        if (sfx.guns[c].in.empty()) sfx.guns[c].in = many((base + "_in_").c_str(), 3, 4);
+        if (sfx.guns[c].out.empty()) sfx.guns[c].out = many((base + "_out_").c_str(), 3, 4);
+        if (sfx.guns[c].far.empty()) sfx.guns[c].far = many((base + "_far_").c_str(), 2, 3);
     }
     for (int s = 0; s < kSurfaceCount; s++) {
-        sfx.stepsOn[s] = many((std::string("step_") + surfaceName(static_cast<Surface>(s)) + "_").c_str(), 5, 3);
+        const std::string sn = std::string("step_") + surfaceName(static_cast<Surface>(s)) + "_";
+        sfx.stepsOn[s] = many(("real/" + sn).c_str(), 5, 3);
+        if (sfx.stepsOn[s].empty()) sfx.stepsOn[s] = many(sn.c_str(), 5, 3);
     }
     sfx.hit = many("hit_marker_", 3, 3);
     sfx.dryFire = many("dry_fire_", 2, 2);
