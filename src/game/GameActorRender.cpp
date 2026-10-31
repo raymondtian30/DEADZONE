@@ -116,7 +116,8 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.front = enemy.dead ? 1.0 : std::cos(rel);
     pose.walk = enemy.walk;
     pose.speed01 = std::max(0.0, std::min(1.0, std::hypot(enemy.vx, enemy.vy) / 120.0));
-    pose.armed = !enemy.civilian;                 // civilians carry nothing
+    pose.armed = !enemy.civilian && !enemy.surrendered;   // civilians carry nothing; a surrendering man has dropped his gun
+    pose.handsUp = enemy.surrendered;
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
     // Soldiers stay readable at night but are clearly dimmer (and bluer-grey in fog).
@@ -508,8 +509,12 @@ void Game::drawSoldier(Canvas& g, const SoldierPose& p, const SoldierLook& lk) c
         const double swing = std::sin(p.walk) * p.speed01 * 0.05 * H;
         for (int s = -1; s <= 1; s += 2) {
             const Vec2 sh{X + s * shW * 0.86, shY + 0.035 * H};
-            const Vec2 el{X + s * shW * 1.12, shY + 0.2 * H + s * swing * 0.4};
-            const Vec2 hand{X + s * shW * 1.08, shY + 0.34 * H - s * swing};
+            Vec2 el{X + s * shW * 1.12, shY + 0.2 * H + s * swing * 0.4};
+            Vec2 hand{X + s * shW * 1.08, shY + 0.34 * H - s * swing};
+            if (p.handsUp) {   // hands in the air
+                el = {X + s * shW * 1.45, shY - 0.07 * H};
+                hand = {X + s * shW * 1.22, shY - 0.28 * H};
+            }
             line(sh, el, 0.066, s > 0 ? C(lk.uniform) : Cd(lk.uniform, 0.85));
             line(el, hand, 0.058, s > 0 ? C(lk.uniform) : Cd(lk.uniform, 0.85));
             g.setColor(C(lk.gear));

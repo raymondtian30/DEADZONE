@@ -3120,6 +3120,66 @@ TEST(soldiers_cannot_see_the_player_during_the_spawn_grace_but_can_after) {
     CHECK(t.enemy(0).aw.state != AwareState::Unaware);              // the grace is over: he has seen the player
 }
 
+TEST(intimidate_makes_the_unaware_and_bystanders_surrender_and_the_alert_shoot) {
+    // An unaware soldier in front of the crosshair puts his hands up, scores, and is gone a moment later.
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.addEnemy(1400, 1800, 0, bal::Personality::Cautious);          // facing away, unaware
+    const size_t n0 = t.enemyCount();
+    const int score = t.player().score;
+    t.game.intimidate();
+    CHECK(t.enemy(0).surrendered && t.player().score == score + bal::SURRENDER_SCORE);
+    t.run(bal::SURRENDER_TIME + 0.3);
+    CHECK(t.enemyCount() == n0 - 1);                                // removed, not left as a corpse
+    CHECK(t.killCount() == 0);                                      // and not a kill
+    // A bystander does the same, with no civilian penalty.
+    GameTest c;
+    c.setMap({});
+    c.placePlayer(1000, 1800, 0);
+    const size_t civ = c.addCivilian(1300, 1800);
+    const int cscore = c.player().score;
+    c.game.intimidate();
+    CHECK(c.enemy(civ).surrendered && c.player().score == cscore + bal::SURRENDER_SCORE);
+    c.run(bal::SURRENDER_TIME + 0.3);
+    CHECK(c.civiliansAlive() == 0);
+    // A soldier who is already alert does not surrender: he fights.
+    GameTest a;
+    a.setMap({});
+    a.placePlayer(1000, 1800, 0);
+    a.addEnemy(1400, 1800, cfg::kPi, bal::Personality::Cautious);
+    a.enemy(0).aw.alarm();
+    a.enemy(0).aw.alarm();
+    a.game.intimidate();
+    CHECK(!a.enemy(0).surrendered && a.enemy(0).aw.atLeast(AwareState::Alert));
+    // Out of range, or not in front: nothing happens (and the cooldown stops spamming).
+    GameTest f;
+    f.setMap({});
+    f.placePlayer(1000, 1800, 0);
+    f.addEnemy(1000 + bal::INTIMIDATE_RANGE + 200, 1800, 0, bal::Personality::Cautious);
+    f.addEnemy(1000, 2200, 0, bal::Personality::Cautious);          // beside him, not ahead
+    f.game.intimidate();
+    CHECK(!f.enemy(0).surrendered && !f.enemy(1).surrendered);
+}
+
+TEST(a_surrendered_soldier_does_not_count_toward_a_stage) {
+    GameTest t(7, 2, true);
+    const int before = t.stageLeft(0);
+    t.addEnemy(t.player().x + 300, t.player().y, 0, bal::Personality::Cautious);
+    t.enemy(t.enemyCount() - 1).stage = 0;
+    CHECK(t.stageLeft(0) == before + 1);
+    t.enemy(t.enemyCount() - 1).surrendered = true;
+    CHECK(t.stageLeft(0) == before);
+}
+
+TEST(intimidate_has_a_default_key_that_can_be_rebound) {
+    settings::Settings s;
+    CHECK(s.keys[settings::ACT_INTIMIDATE] == 'I');
+    s.rebind(settings::ACT_INTIMIDATE, 'Y');
+    CHECK(s.keys[settings::ACT_INTIMIDATE] == 'Y');
+    CHECK(std::string(settings::actionName(settings::ACT_INTIMIDATE)) == "INTIMIDATE");
+}
+
 TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {
     GameTest t;
     t.setMap({});

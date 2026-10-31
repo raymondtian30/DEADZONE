@@ -78,6 +78,7 @@ void Game::spawnEnemyPatrols() {
 void Game::updateEnemies(double dt) {
     pathBudget = bal::PATHS_PER_FRAME;
     spawnGraceT = std::max(0.0, spawnGraceT - dt);
+    intimidateCd = std::max(0.0, intimidateCd - dt);
     voiceGlobalCd = std::max(0.0, voiceGlobalCd - dt);
     stepWindowT -= dt;
     if (stepWindowT <= 0) {
@@ -110,6 +111,12 @@ void Game::updateEnemies(double dt) {
         e.waitT -= dt;
         e.repositionT -= dt;
         e.blindT = std::max(0.0, e.blindT - dt);
+        if (e.surrendered) {
+            e.surrenderT -= dt;
+            e.vx = e.vy = 0;
+            e.facing = std::atan2(player.y - e.y, player.x - e.x);
+            continue;
+        }
         if (e.civilian) {
             updateCivilian(e, dt);
             continue;
@@ -187,6 +194,69 @@ void Game::updateCivilian(Enemy& e, double dt) {
     }
     moveEnemy(e, dt);
     updateFacing(e, dt);
+}
+
+// The intimidate key: shout at whoever the crosshair is on. Anyone unaware, suspicious or merely a
+// bystander drops what they hold and puts their hands up (and is gone a moment later, for a few points); a
+// soldier who is already alert opens fire instead. The shout is loud enough for others nearby to hear.
+void Game::intimidate() {
+    if (player.health <= 0 || intimidateCd > 0 || player.holstered) {
+        return;
+    }
+    intimidateCd = bal::INTIMIDATE_COOLDOWN;
+    const Vec2 eyePos = eye();
+    Enemy* target = nullptr;
+    double best = 1e18;
+    for (Enemy& e : enemies) {
+        if (e.dead || e.surrendered) {
+            continue;
+        }
+        const double d = std::hypot(e.x - eyePos.x, e.y - eyePos.y);
+        if (d > bal::INTIMIDATE_RANGE) {
+            continue;
+        }
+        const double off = std::fabs(normAng(std::atan2(e.y - eyePos.y, e.x - eyePos.x) - player.angle));
+        if (off > std::atan2(30.0, std::max(1.0, d)) + 0.1 || !los(eyePos.x, eyePos.y, e.x, e.y)) {
+            continue;
+        }
+        if (d < best) {
+            best = d;
+            target = &e;
+        }
+    }
+    playerNoise(bal::INTIMIDATE_NOISE, sound::Category::Voice, "SHOUTING");
+    if (target == nullptr) {
+        shootMsg("NOBODY IN FRONT OF YOU");
+        return;
+    }
+    Enemy& e = *target;
+    if (!e.civilian && e.aw.atLeast(AwareState::Alert)) {
+        // Already alert: no surrender, they shoot on sight.
+        const AwareState before = e.aw.state;
+        e.aw.alarm();
+        e.reaction = 0;
+        e.hasLkp = true;
+        e.lkp = {player.x, player.y};
+        e.lkpAge = 0;
+        setTactic(e, Tactic::Assault);
+        if (e.aw.state > before) {
+            onEnemyStateRaised(e, before);
+        }
+        shootMsg("HE IS ALERT: HE OPENS FIRE");
+        return;
+    }
+    e.surrendered = true;
+    e.surrenderT = bal::SURRENDER_TIME;
+    e.civilian = false;
+    e.concealed = false;
+    e.panicT = 0;
+    e.burstLeft = 0;
+    clearGoal(e);
+    e.vx = e.vy = 0;
+    surrenders++;
+    player.score += bal::SURRENDER_SCORE;
+    shootMsg("SURRENDERED  +" + std::to_string(bal::SURRENDER_SCORE));
+    audio.playTone(520, 70, 0.1);
 }
 
 // The bystander was a gunman all along: a pistol comes out and they open fire.

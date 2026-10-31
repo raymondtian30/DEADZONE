@@ -128,6 +128,7 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
     if (pressed(ACT_NVG)) game.toggleNvg();
     if (pressed(ACT_UTILITY)) game.cycleUtility();
     if (pressed(ACT_SUPPRESSOR)) game.toggleSuppressor();
+    if (pressed(ACT_INTIMIDATE)) game.intimidate();
     if (pressed(ACT_FIRE)) game.pressTrigger();
 }
 

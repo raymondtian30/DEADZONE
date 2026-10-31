@@ -132,6 +132,7 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
 
 struct SoldierPose {
     bool armed = true;     // false: arms hang loose, no rifle
+    bool handsUp = false;  // surrendering: both hands raised
     double x = 0;
     double feetY = 0;
     double height = 100;   // pixels, feet to helmet top
@@ -357,6 +358,8 @@ private:
     Vec2 freeSpot(double margin);
     void spawnEnemies(int count, const IRect* area = nullptr, int stage = -1, bool append = false);
     void spawnCivilians(int count, const IRect* area, int stage);
+    double intimidateCd = 0;
+    int surrenders = 0;
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     void updateCivilian(Enemy& e, double dt);
@@ -481,6 +484,7 @@ private:
         return wdef().scoped && wdef().scopeStyle == 0 ? kMul[scopeStep] : 1.0;
     }
 public:
+    void intimidate();   // the intimidate key: surrender or gunfire, see Balance.h
     void adjustScopeZoom(int dir) {
         if (wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5) {
             scopeStep = std::max(0, std::min(2, scopeStep - dir));

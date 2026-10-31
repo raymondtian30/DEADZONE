@@ -33,7 +33,7 @@ const char* actionName(int a) {
         "MOVE FORWARD", "MOVE BACK", "MOVE LEFT", "MOVE RIGHT", "CROUCH", "SPRINT", "LEAN LEFT", "LEAN RIGHT",
         "JUMP", "OPEN DOOR / PICK LOCK", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "MELEE",
         "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "THROW UTILITY", "SWITCH UTILITY", "MEDKIT",
-        "LASER SIGHT", "SUPPRESSOR", "NIGHT VISION", "CAMERA", "BIG MAP", "NEW MAP"};
+        "LASER SIGHT", "SUPPRESSOR", "NIGHT VISION", "CAMERA", "BIG MAP", "NEW MAP", "INTIMIDATE"};
     return names[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -43,7 +43,7 @@ int defaultKey(int a) {
         'W', 'S', 'A', 'D', 'C', 340, 'Q', 'E',
         'J', 'X', 'F', kMouseBase + 0, 32, kMouseBase + 1, 'R', 'Z', 'V',
         '1', '2', '0', 'G', 'H', 'K', 'L', 'T',
-        'B', '3', 'M', 'N'};
+        'B', '3', 'M', 'N', 'I'};
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 

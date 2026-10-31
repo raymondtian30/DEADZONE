@@ -165,6 +165,15 @@ inline constexpr double SUPPRESSOR_FIT_TIME = 1.15;
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
+// ---- intimidate ----
+// The intimidate key shouts at whoever you are looking at: anyone unaware (or a bystander) surrenders and is
+// gone a moment later for a few points; a soldier who is already alert shoots instead.
+inline constexpr double INTIMIDATE_RANGE = 650;
+inline constexpr double INTIMIDATE_COOLDOWN = 1.2;
+inline constexpr double INTIMIDATE_NOISE = 72;     // dB of the shout: anyone close by hears it
+inline constexpr double SURRENDER_TIME = 1.4;      // seconds with hands up before they leave
+inline constexpr int SURRENDER_SCORE = 100;
+
 // ---- the start of a round ----
 inline constexpr double SPAWN_GRACE = 8.0;        // seconds after spawning in which soldiers cannot see you
 inline constexpr double SPAWN_CLEAR_DIST = 1600;  // no soldier this close to the start point

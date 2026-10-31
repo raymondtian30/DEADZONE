@@ -315,7 +315,7 @@ void Game::drawHUD(Canvas& g) {
                                  " Suppressor  " + k(ACT_GRENADE) + " Throw  " + k(ACT_UTILITY) + " Utility  " +
                                  k(ACT_INTERACT) + " Open/Pick  " + k(ACT_KICK) + " Kick  " + k(ACT_MELEE) + " Melee  " +
                                  k(ACT_RELOAD) + " Reload  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) + " Lean  " +
-                                 k(ACT_BIG_MAP) + " Map  Esc Menu";
+                                 k(ACT_BIG_MAP) + " Map  " + k(ACT_INTIMIDATE) + " Intimidate  Esc Menu";
         g.drawString(hint, 14, HEIGHT - 14);
     }
 
