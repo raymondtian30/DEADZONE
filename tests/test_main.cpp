@@ -3458,6 +3458,18 @@ TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
     CHECK(!s.save("build/no_such_directory/settings.txt"));         // an unwritable place fails cleanly
 }
 
+TEST(a_close_soldier_in_a_high_zoom_scope_is_still_drawn) {
+    // Zoomed 15x, a soldier 100 units away is a body thousands of pixels tall whose feet are far below the
+    // horizon; the player has pitched the view so his head sits in the middle of the lens, so the horizon itself is
+    // well outside the window. He must still be drawn.
+    const double zoomK = 15.0;
+    const double wallH = Game::enemyWallHeight(cfg::HEIGHT * cfg::WALL_SCALE * zoomK, 100);
+    const double horizon = cfg::HEIGHT / 2.0 - 336.0;   // head 336 px below the horizon at the lens middle
+    const double feet = horizon + wallH * 0.5;
+    CHECK(Game::bodyInLens(cfg::WIDTH / 2.0, feet, wallH * 0.52, 290.0));
+    CHECK(!Game::bodyInLens(cfg::WIDTH / 2.0 + 3000, feet, 40, 290.0));   // a small soldier far off to the side is not
+}
+
 TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {
     // The margin past the view edge grows as a body gets close, but must stay small: a corpse you have walked
     // past is behind the camera and must drop off the screen.

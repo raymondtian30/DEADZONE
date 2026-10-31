@@ -610,6 +610,8 @@ public:
     // soldier you walk up to keeps filling more of the screen instead of stopping at a cap (testable).
     static double enemyWallHeight(double projScale, double depth);
     static double enemyCullAngle(double distance);   // margin past the view edge for drawing a soldier (testable)
+    // Does a soldier's body (middle at screenX, feet at feetY, this tall) reach into the round scope window of radius lensR?
+    static bool bodyInLens(double screenX, double feetY, double height, double lensR);
 private:
     void drawFireballs(Canvas& g) const;
     void drawThirdPersonPlayer(Canvas& g);
