@@ -583,6 +583,9 @@ private:
     void restoreNearer(Canvas& g, double x0, double y0, double x1, double y1, double depth);
     void drawParticles(Canvas& g) const;
 public:
+    // Height on screen a wall-high thing at this depth would have. Grows like the walls do all the way in, so a
+    // soldier you walk up to keeps filling more of the screen instead of stopping at a cap (testable).
+    static double enemyWallHeight(double projScale, double depth);
     static double enemyCullAngle(double distance);   // margin past the view edge for drawing a soldier (testable)
 private:
     void drawFireballs(Canvas& g) const;

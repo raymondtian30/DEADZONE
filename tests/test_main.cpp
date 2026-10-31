@@ -3133,6 +3133,12 @@ TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {
     }
     CHECK(Game::enemyCullAngle(5.0) < cfg::kPi / 2 - cfg::FOV / 2);   // never reaches the side or the back of the player
     CHECK(Game::enemyCullAngle(20.0) >= Game::enemyCullAngle(400.0));
+    // Walking up to a soldier only ever makes him bigger on screen (it used to stop growing inside about 1.8 m,
+    // so he shrank against the walls around him).
+    const double ps = cfg::HEIGHT * cfg::WALL_SCALE;
+    for (double d = 600; d > 40; d -= 20) {
+        CHECK_MSG(Game::enemyWallHeight(ps, d - 20) > Game::enemyWallHeight(ps, d), "depth %.0f", d);
+    }
 }
 
 TEST(the_player_starts_out_of_every_soldiers_reach_and_sight_and_unseen_for_a_while) {

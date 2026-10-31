@@ -45,6 +45,10 @@ bool Game::partlyVisible(Vec2 from, double x, double y) const {
 // How far past the edge of the view a soldier's middle may be and still be drawn, because the body is wide on
 // screen. Capped: close up the raw 40 / distance grows without limit, which kept bodies you had walked past
 // (behind you) on the screen.
+double Game::enemyWallHeight(double projScale, double depth) {
+    return std::max(24.0, std::min(HEIGHT * 14.0, projScale / std::max(1.0, depth)));
+}
+
 double Game::enemyCullAngle(double distance) {
     return 0.2 + std::min(0.35, 40.0 / std::max(1.0, distance));
 }
@@ -95,7 +99,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         {RGBA(76, 82, 96), RGBA(50, 54, 66), RGBA(58, 62, 74), RGBA(40, 44, 50), RGBA(46, 50, 56),
          RGBA(26, 28, 32), RGBA(170, 126, 96)},
     };
-    const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, distance)));
+    const double wallH = enemyWallHeight(projScale(), distance);
     if (lensClipR > 0) {
         // Drawing the zoomed lens: a soldier whose middle is outside the round window belongs to the all-round view.
         const double mx = screenX - WIDTH / 2.0;
