@@ -481,7 +481,9 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     pos.y -= 0.20 * dip;
     pitch += 0.55 * dip;
     roll += std::sin(player.reloadT * 10) * 0.07 * reloadDip();
-    pos.y -= player.crouchAmount * 0.05 + player.jumpH * 0.12;
+    // The gun sits lower in a crouch, but down the sights it must stay lined up with the crosshair, so the
+    // drop fades out as the sights come up (the lowered eye already comes from the camera).
+    pos.y -= player.crouchAmount * 0.05 * (1.0 - ads01) + player.jumpH * 0.12;
 
     // Fitting the suppressor: the gun swings in front of the face.
     const double fit = suppressorFit01();
