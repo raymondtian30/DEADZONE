@@ -60,6 +60,9 @@ inline constexpr double HEARING_THRESHOLD_DB = 29;
 inline constexpr double ALERT_HEARING_BONUS_DB = 6;   // alert enemies listen harder
 inline constexpr double EDGE_HEARING_BONUS_DB = 3;    // lingering nerves after an alert
 inline constexpr double SUSPICION_PER_DB = 2.4;       // suspicion per dB above threshold
+inline constexpr double ALERT_SPREAD_PLAYER = 1400;   // a far listener with no line to the player's shot only turns suspicious
+inline constexpr double ALERT_SPREAD_ALLY = 1000;     // same for a squad mate's shot or shout
+inline constexpr double FAR_SOUND_MARGIN_CAP_DB = 20; // loudness counted from such a far sound
 inline constexpr double ALARM_MARGIN_DB = 8;          // gunfire this far over threshold = alert
 
 // ---- awareness ----

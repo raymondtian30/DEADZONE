@@ -1043,15 +1043,33 @@ TEST(a_heard_shot_sends_a_pair_to_look_and_the_rest_hold) {
     int holding = 0;
     for (Enemy& e : t.enemies()) {
         CHECK_MSG(e.aw.state != AwareState::Combat, "a heard shot is not a sighting (state %s)", awareName(e.aw.state));
+        if (!e.aw.atLeast(AwareState::Alert)) {
+            continue;   // far listeners behind the wall only investigate (see the far-shot test)
+        }
         looking += e.tactic == Tactic::Search || e.tactic == Tactic::Investigate || e.tactic == Tactic::Pursue
                 || e.tactic == Tactic::Flank;
         holding += e.tactic == Tactic::Ambush;
     }
     CHECK_MSG(looking <= 3, "%d of 6 went to look", looking);
-    CHECK_MSG(holding >= 2, "%d of 6 held a lane", holding);
+    CHECK_MSG(holding >= 1, "%d of 6 held a lane", holding);
     CHECK(shots == 0);   // nobody fires at a noise
     // The sentry (index 4) is still on its post, not charging the sound.
     CHECK(std::hypot(t.enemy(4).x - t.enemy(4).post.x, t.enemy(4).y - t.enemy(4).post.y) < 120);
+}
+
+TEST(a_far_shot_with_no_line_only_makes_a_soldier_suspicious) {
+    GameTest t;
+    t.setMap({{2700, 1000, 40, 1600}});
+    t.addEnemy(1000, 1800, cfg::kPi, bal::Personality::Aggressive);   // 2100 away, behind the wall
+    t.addEnemy(2500, 1800, cfg::kPi, bal::Personality::Aggressive);   // close, but also behind the wall
+    t.placePlayer(3100, 1800, 0);
+    t.hearGunshotAt(0, 3100, 1800, 45);
+    t.hearGunshotAt(1, 3100, 1800, 45);
+    CHECK_MSG(t.enemy(0).aw.state < AwareState::Alert, "far listener went %s", awareName(t.enemy(0).aw.state));
+    CHECK(t.enemy(0).aw.state >= AwareState::Suspicious);
+    CHECK(!t.enemy(0).hasLkp);
+    CHECK(t.enemy(0).hasHeard);               // it still goes to investigate the noise
+    CHECK(t.enemy(1).aw.state >= AwareState::Alert);   // a nearby listener is still alerted
 }
 
 TEST(a_radio_call_wakes_a_few_nearby_and_most_of_them_hold) {

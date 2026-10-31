@@ -252,7 +252,7 @@ Maps carry more detail: street lamps that glow at night, windows that light up, 
 
 Some streets and sections have **civilians**: people in ordinary clothes (a jacket, a cap or beanie, no vest, no weapon in sight) who wander near where they were found and run when shots ring out or you aim at them. **Shooting one costs 500 points and $150** and gets no kill reward, so look before you fire. Killing a hostile is never announced; killing a civilian puts "YOU KILLED A NON-HOSTILE" in the bottom-right corner. Shooting a bystander also sends the other bystanders nearby running, and a soldier who sees the body becomes suspicious. A hidden gunman shot before he draws counts as an ordinary hostile kill, and one who is hit but survives drops the act and fights. Bystanders never count toward clearing a section, so a gate can always be opened without hurting an innocent. A few of them are **hostile**: they walk straight toward you instead of wandering, and once they get close (or after about five seconds of watching you, or if shooting starts) they pull a hidden pistol and fight like any soldier. Telling the two apart is up to you. **Scaring one is a mistake:** a bystander who runs in panic (from shots, from being aimed at, from a body or a hit neighbour) pulls a pistol and turns hostile after about a second and a half of running, and then counts as a soldier (killing them carries no civilian penalty). One who calms down before then stays a bystander. Numbers are in `bal::PENALTY_CIVILIAN_*` in [src/core/Balance.h](src/core/Balance.h).
 
-Soldiers of a section you have not reached yet neither see nor hear you, and are not alerted by radio or a squad mate's death, so one firefight does not wake the whole map. Soldiers wear a black and crimson shoulder flag, you wear red, white and blue. Dead soldiers fall as ragdolls. Grenades and exploding barrels now show a fireball and smoke and shake the screen (more the closer you are).
+Soldiers of a section you have not reached yet neither see nor hear you, and are not alerted by radio or a squad mate's death, so one firefight does not wake the whole map. Alerts also do not carry across open ground: a soldier more than about 32 m from your shot (22 m from a squad mate's) with no line to it only turns suspicious and goes to look, so killing one enemy no longer sends the whole map charging. Staged maps also have slightly smaller garrisons (at most 11 per section). Soldiers wear a black and crimson shoulder flag, you wear red, white and blue. Dead soldiers fall as ragdolls. Grenades and exploding barrels now show a fireball and smoke and shake the screen (more the closer you are).
 
 ## Stealth and sound
 
@@ -376,4 +376,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.12.0
+version 10.13.0

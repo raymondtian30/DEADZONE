@@ -136,6 +136,14 @@ void Game::enemyHears(Enemy& enemy, const SoundEvent& ev, double marginDb) {
     const bool fromPlayer = ev.source == -1;
     bool alarming = sound::alarming(ev.cat);
 
+    // Alerts do not travel across the whole map: a listener far from the source with no line to it only
+    // gets suspicious and goes to look, instead of being alerted and charging the player.
+    const double spread = fromPlayer ? bal::ALERT_SPREAD_PLAYER : bal::ALERT_SPREAD_ALLY;
+    if (dist > spread && !los(enemy.x, enemy.y, ev.x, ev.y)) {
+        alarming = false;
+        marginDb = std::min(marginDb, bal::FAR_SOUND_MARGIN_CAP_DB);
+    }
+
     // How precisely the source can be placed: faint, far sounds are vague.
     double vague = std::max(0.0, 1.0 - marginDb / 30.0);
     double err = 25 + dist * 0.18 * vague;
@@ -163,7 +171,7 @@ void Game::enemyHears(Enemy& enemy, const SoundEvent& ev, double marginDb) {
     } else {
         // Allies: gunfire, shouts and death cries say "something is
         // happening over there", not where the player is.
-        if (ev.cat == sound::Category::Voice) {
+        if (ev.cat == sound::Category::Voice && dist <= spread) {
             alarming = true;
         }
         enemy.heardPos = guess;
