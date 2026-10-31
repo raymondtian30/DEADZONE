@@ -307,6 +307,9 @@ struct GameTest {
     bool laserOn() { return game.player.laserOn; }
     static bool paneHasPiece(int pane, double u, double v, double age) { return Game::paneHasPiece(pane, u, v, age); }
     void holster() { game.toggleHolster(); }
+    void setLean(double l) { game.player.lean = l; }
+    Vec2 eyePos() { return game.eye(); }
+    double leanReach() { return game.leanReach(); }
     std::string hudMsg() { return game.hudMsgT > 0 ? game.hudMsg : std::string(); }
     Game::CompoundState compound() { return game.compoundState(); }
     void camera() { game.toggleCamera(); }
@@ -669,6 +672,29 @@ TEST(the_compound_bar_reads_stealth_with_suspicion_until_someone_is_alert) {
     CHECK(!t.compound().raiding);
     t.enemy(1).civilian = true;                                      // bystanders never count
     CHECK(t.compound().suspicion < 0.01);
+}
+
+TEST(leaning_into_a_wall_stops_at_the_wall_instead_of_snapping_back) {
+    GameTest t;
+    t.setMap({{900, 1850, 300, 30}});                               // a wall just to the player's right (east-facing: right is +y)
+    t.placePlayer(1000, 1800, 0);
+    t.setLean(1.0);
+    const double reach = t.leanReach();
+    CHECK(reach > 0.05 && reach < 0.95);                             // some lean, but not the full one
+    const Vec2 e = t.eyePos();
+    CHECK(e.y > 1800 + 4 && e.y < 1850);                             // the head is out toward the wall, not back in the middle
+    // With nothing in the way the full lean is available.
+    GameTest open;
+    open.setMap({});
+    open.placePlayer(1000, 1800, 0);
+    open.setLean(1.0);
+    CHECK(std::fabs(open.leanReach() - 1.0) < 1e-9);
+    // A wall hard against the body leaves no lean at all (and no jump either).
+    GameTest tight;
+    tight.setMap({{900, 1825, 300, 30}});
+    tight.placePlayer(1000, 1800, 0);
+    tight.setLean(1.0);
+    CHECK(tight.leanReach() < 0.15);
 }
 
 TEST(sprinting_close_is_heard_and_investigated_without_exact_position) {

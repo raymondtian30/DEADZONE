@@ -411,6 +411,7 @@ private:
     void sweepBullet(Bullet& bullet, BulletPath& path) const;
     bool lineHitsPlayer(const Bullet& bullet) const;
     double cameraHorizon() const;
+    double leanReach() const;   // player.lean, cut short where a wall stops the head
     double leanEyeX() const;
     double leanEyeY() const;
     Vec2 eye() const;

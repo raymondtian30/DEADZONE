@@ -709,12 +709,28 @@ double Game::cameraHorizon() const {
 
 // Sideways eye offset (world units) from leaning. Q leans left so the eye
 // moves left, E leans right so the eye moves right.
+// The lean the eye can actually reach: leaning into a wall stops where the wall is (the head rests against it)
+// instead of the view jumping back to the middle.
+double Game::leanReach() const {
+    if (std::fabs(player.lean) < 0.004) {
+        return 0;
+    }
+    const double px = std::cos(player.angle + kPi / 2), py = std::sin(player.angle + kPi / 2);
+    for (int k = 12; k > 0; k--) {
+        const double r = k / 12.0;
+        if (isFree(player.x + px * player.lean * LEAN_EYE_SHIFT * r, player.y + py * player.lean * LEAN_EYE_SHIFT * r, 22)) {
+            return player.lean * r;
+        }
+    }
+    return 0;
+}
+
 double Game::leanEyeX() const {
-    return std::cos(player.angle + kPi / 2) * player.lean * LEAN_EYE_SHIFT;
+    return std::cos(player.angle + kPi / 2) * leanReach() * LEAN_EYE_SHIFT;
 }
 
 double Game::leanEyeY() const {
-    return std::sin(player.angle + kPi / 2) * player.lean * LEAN_EYE_SHIFT;
+    return std::sin(player.angle + kPi / 2) * leanReach() * LEAN_EYE_SHIFT;
 }
 
 // Render camera position: player + lean offset, or behind the shoulder in

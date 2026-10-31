@@ -50,7 +50,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Left mouse, Space | Fire |
 | Right mouse | Aim down sights |
 | Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
-| Q / E | Lean left / right |
+| Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
 | 1 / 2 | Primary / secondary |
 | V | Fire mode (the modes your gun allows) |
 | T | Fit / remove the suppressor on the gun in hand (about a second; the M9 and machine pistol take one as well as most rifles) |
@@ -370,4 +370,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.5.0
+version 10.5.1
