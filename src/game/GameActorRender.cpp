@@ -49,6 +49,10 @@ double Game::enemyWallHeight(double projScale, double depth) {
     return std::max(24.0, std::min(HEIGHT * 14.0, projScale / std::max(1.0, depth)));
 }
 
+namespace {
+constexpr double kCorpseCullDist = 55;
+}
+
 double Game::enemyCullAngle(double distance) {
     return 0.2 + std::min(0.35, 40.0 / std::max(1.0, distance));
 }
@@ -78,6 +82,10 @@ void Game::drawEnemies(Canvas& g) {
         // their middle must not hide the whole body, so look along several lines across their width;
         // restoreNearer then clips away exactly the pixels the scenery covers.
         if (distance <= 5 || !partlyVisible(e, enemy.x, enemy.y)) {
+            continue;
+        }
+        // A body underfoot would be drawn enormous across the bottom of the view; drop it once it is that close.
+        if (enemy.dead && distance < kCorpseCullDist) {
             continue;
         }
         double angle = normAng(std::atan2(dy, dx) - player.angle);
