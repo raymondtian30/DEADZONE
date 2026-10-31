@@ -25,10 +25,12 @@ enum Action {
     ACT_FORWARD = 0, ACT_BACK, ACT_LEFT, ACT_RIGHT, ACT_CROUCH, ACT_SPRINT, ACT_LEAN_LEFT, ACT_LEAN_RIGHT,
     ACT_JUMP, ACT_INTERACT, ACT_KICK, ACT_FIRE, ACT_FIRE_ALT, ACT_AIM, ACT_RELOAD, ACT_MELEE, ACT_FIRE_MODE,
     ACT_PRIMARY, ACT_SECONDARY, ACT_HOLSTER, ACT_GRENADE, ACT_UTILITY, ACT_MEDKIT, ACT_LASER, ACT_SUPPRESSOR,
-    ACT_NVG, ACT_CAMERA, ACT_BIG_MAP, ACT_NEW_MAP, ACT_INTIMIDATE, ACT_LOAD_MAGS, ACTION_COUNT
+    ACT_NVG, ACT_CAMERA, ACT_BIG_MAP, ACT_NEW_MAP, ACT_INTIMIDATE, ACT_LOAD_MAGS, ACT_INVENTORY, ACTION_COUNT
 };
 constexpr int kMouseBase = 1000;
 constexpr int kKeyNone = 0;
+// Bumped whenever default bindings change; older files are migrated on load (see Settings::load).
+constexpr int kSettingsVersion = 2;
 
 const char* actionName(int a);
 int defaultKey(int a);

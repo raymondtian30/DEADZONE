@@ -33,7 +33,7 @@ const char* actionName(int a) {
         "MOVE FORWARD", "MOVE BACK", "MOVE LEFT", "MOVE RIGHT", "CROUCH", "SPRINT", "LEAN LEFT", "LEAN RIGHT",
         "JUMP", "OPEN DOOR / PICK LOCK", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "MELEE",
         "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "THROW UTILITY", "SWITCH UTILITY", "MEDKIT",
-        "LASER / FLASHLIGHT", "SUPPRESSOR", "NIGHT VISION", "CAMERA", "BIG MAP", "NEW MAP", "INTIMIDATE", "LOAD MAGAZINES"};
+        "LASER / FLASHLIGHT", "SUPPRESSOR", "NIGHT VISION", "CAMERA", "BIG MAP", "NEW MAP", "INTIMIDATE", "LOAD MAGAZINES", "BACKPACK"};
     return names[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -42,8 +42,8 @@ int defaultKey(int a) {
     static const int keys[ACTION_COUNT] = {
         'W', 'S', 'A', 'D', 'C', 340, 'Q', 'E',
         'J', 'X', 'F', kMouseBase + 0, 32, kMouseBase + 1, 'R', 'Z', 'V',
-        '1', '2', '0', 'G', 'H', 'K', 'L', 'T',
-        'B', '3', 'M', 'N', 'I', 'U'};
+        '1', '2', '0', 'Y', 'H', 'K', 'L', 'T',
+        'B', '3', 'M', 'N', 'I', 'U', 'G'};
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -91,6 +91,7 @@ bool Settings::load(const std::string& path) {
     if (!in) {
         return false;
     }
+    int version = 1;
     std::string line;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
@@ -99,7 +100,8 @@ bool Settings::load(const std::string& path) {
         if (!(ls >> key >> v)) {
             continue;
         }
-        if (key == "mouse_sens") mouseSens = v;
+        if (key == "settings_version") version = static_cast<int>(v);
+        else if (key == "mouse_sens") mouseSens = v;
         else if (key == "aim_sens") aimSens = v;
         else if (key == "invert_y") invertY = v != 0;
         else if (key == "master_volume") masterVolume = v;
@@ -112,6 +114,14 @@ bool Settings::load(const std::string& path) {
             const int a = std::atoi(key.c_str() + 4);
             if (a >= 0 && a < ACTION_COUNT && v > 0) {
                 keys[a] = static_cast<int>(v);
+            }
+        }
+    }
+    if (version < 2) {
+        // v2 added the backpack key (G): whatever else held G in an older file goes back to its own default.
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            if (a != ACT_INVENTORY && keys[a] == keys[ACT_INVENTORY]) {
+                keys[a] = defaultKey(a);
             }
         }
     }
@@ -130,7 +140,8 @@ bool Settings::save(const std::string& path) const {
     if (!out) {
         return false;
     }
-    out << "mouse_sens " << mouseSens << "\n"
+    out << "settings_version " << kSettingsVersion << "\n"
+        << "mouse_sens " << mouseSens << "\n"
         << "aim_sens " << aimSens << "\n"
         << "invert_y " << (invertY ? 1 : 0) << "\n"
         << "master_volume " << masterVolume << "\n"

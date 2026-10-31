@@ -494,6 +494,31 @@ double Game::carryKg() const {
     return pack::weightKg(player.backpack, player.medkits, player.magsHeld, rounds, player.boxes);
 }
 
+inv::Bag Game::backpackBag() const {
+    inv::Bag b;
+    for (int i = 0; i < 2; i++) {
+        b.s[i] = inv::makeStock(player.slotWeapon[i], slotDef[i].magSize, player.reserve[i], player.magsHeld[i],
+                                player.loose[i], player.boxes[i]);
+    }
+    b.medkits = player.medkits;
+    b.backpack = player.backpack;
+    return b;
+}
+
+void Game::setBackpackBag(const inv::Bag& b) {
+    for (int i = 0; i < 2; i++) {
+        player.reserve[i] = b.s[i].reserve();
+        player.magsHeld[i] = static_cast<int>(b.s[i].mags.size());
+        player.loose[i] = b.s[i].loose;
+        player.boxes[i] = b.s[i].boxes;
+    }
+    player.medkits = b.medkits;
+    if (player.healT > 0 && player.medkits <= 0) {
+        player.healT = 0;   // the last medkit was dropped mid-treatment
+    }
+    player.loadT = 0;       // a manual load in progress is abandoned
+}
+
 // U: thumb loose rounds (from ammo boxes) into an empty magazine, or into the gun's own magazine when
 // there is no empty one. Takes a few seconds; sprinting, firing, a reload or a hit stops it.
 void Game::loadMagazines() {

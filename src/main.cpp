@@ -50,6 +50,7 @@
 #include "game/Game.h"
 #include "gfx/Canvas.h"
 #include "raylib.h"
+#include "ui/InventoryScreen.h"
 #include "ui/Menus.h"
 
 namespace {
@@ -295,7 +296,7 @@ int main(int argc, char** argv) {
     canvas.init(assets, GetWindowScaleDPI().x);
 
     {
-        enum class Screen { Menu, Playing, Paused, Settings };
+        enum class Screen { Menu, Playing, Paused, Settings, Inventory };
         // Interactive runs start at the menu; screenshot runs go straight in.
         Screen screen = scripted && !menuShot ? Screen::Playing : Screen::Menu;
         if (settingsShot) {
@@ -308,6 +309,8 @@ int main(int argc, char** argv) {
         }
         PauseMenu pauseMenu;
         SettingsMenu settingsMenu;
+        InventoryScreen inventoryScreen;
+        inv::Bag bag;
         Screen settingsFrom = Screen::Menu;   // where BACK returns to
         Game game(audio, assets, options);
         if (frameEnemy) {
@@ -456,6 +459,13 @@ int main(int argc, char** argv) {
                         enterMenu(Screen::Paused);
                         break;
                     }
+                    if (!scripted && bindPressed(game.settings().keys[settings::ACT_INVENTORY]) && !game.playerDead()) {
+                        game.setInput(InputState());
+                        bag = game.backpackBag();
+                        inventoryScreen.reset();
+                        enterMenu(Screen::Inventory);
+                        break;
+                    }
                     if (!scripted) {
                         game.setInput(pollHeldInput(game.settings()));
                         handleActionKeys(game, game.settings());
@@ -480,6 +490,17 @@ int main(int argc, char** argv) {
                     }
                     game.updateGame(dt);
                     break;
+                case Screen::Inventory: {
+                    const InventoryScreen::Result r =
+                        inventoryScreen.update(bag, bindPressed(game.settings().keys[settings::ACT_INVENTORY]));
+                    if (r == InventoryScreen::Result::Changed) {
+                        game.setBackpackBag(bag);
+                    } else if (r == InventoryScreen::Result::Close) {
+                        game.setBackpackBag(bag);
+                        enterPlay();
+                    }
+                    break;
+                }
                 case Screen::Paused: {
                     MenuAction a = pauseMenu.update();
                     if (a == MenuAction::Resume) {
@@ -532,6 +553,8 @@ int main(int argc, char** argv) {
                 game.render(canvas);
                 if (screen == Screen::Paused) {
                     pauseMenu.draw(canvas, game.currentMapName());
+                } else if (screen == Screen::Inventory) {
+                    inventoryScreen.draw(canvas, bag);
                 }
             }
             if (screen == Screen::Settings) {

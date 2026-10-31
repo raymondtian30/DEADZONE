@@ -54,7 +54,8 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | 1 / 2 | Primary / secondary |
 | V | Fire mode (the modes your gun allows) |
 | T | Fit / remove the suppressor on the gun in hand (about a second; every gun takes one except the revolver. While it is on, a compensator, brake or flash hider is off the barrel and does nothing) |
-| G / H | Throw the selected utility / switch utility |
+| Y / H | Throw the selected utility / switch utility |
+| G | Backpack screen (pauses the mission): drag an ammo box onto a magazine to load it, drag an item off the pack or right-click it to drop it (see Backpack) |
 | B | Night vision on / off (if goggles are fitted) |
 | X | Open a door quietly; **hold** to pick a locked door |
 | F | Kick a door (fast, loud, staggers whoever is behind it) |
@@ -130,6 +131,8 @@ You bring **medkits** (0 to 3, pick them under the stat bars in the Loadout tab;
 In the Loadout tab, under the stat bars, you pick a **backpack** (none, small or large), medkits, **spare magazines** for each gun and **ammo boxes** for each gun. A pack holds a fixed amount of space (8 / 20 / 36 slots); a magazine takes 2-5 slots depending on its size, a medkit 2, and an ammo box holds three magazines of loose rounds in 60% of the space those magazines would take. Plus signs are refused when the pack is full, and picking a smaller pack drops what no longer fits. The summary line shows space used, load in kg and the resulting walking speed.
 
 Spare magazines are loaded and ready: **R** swaps one in. Ammo boxes hold loose rounds that you must load by hand: press **U** with the gun in hand to thumb a magazine's worth of rounds into an empty magazine (one you have used up), or straight into the gun's own magazine when you have no empty one. It takes `0.8 s + 0.09 s per round`, slows you, and sprinting, firing, reloading, a melee swing or getting hit stops it. The status card shows ready/total magazines (`MAGS 3/4`), `LOOSE` rounds and the carried weight; the bar under it shows reload or load progress.
+
+**Backpack screen (G).** Opens an inventory that pauses the mission and lists each gun's spare magazines (with their rounds), its ammo boxes and your medkits, with the carried weight and walking speed at the top. Drag an ammo box onto a spare magazine to move rounds from the box into it: the amount is limited by the magazine's free room and the box's contents, and the box must be the same calibre (an M4 and an LMG share 5.56, the SMG and the pistols share 9mm; the AK is 5.45, the shotgun 12ga, the sniper .308, the revolver .357), so a wrong-calibre drop is refused. Drag an item off the pack or onto the DROP zone (or right-click it) to throw it away for good and shed its weight (a magazine goes with its rounds). Rules live in [src/core/Inventory.h](src/core/Inventory.h), the screen in [src/ui/InventoryScreen.cpp](src/ui/InventoryScreen.cpp).
 
 Carry weight (pack, medkits, magazines, rounds, boxes) slows walking and sprinting once it passes 4 kg (sprinting is hit one and a half times as hard, never below 78% speed). There is no stamina in this game, so weight only affects speed. Your last loadout (guns, utilities, medkits and backpack contents) is saved in the profile file. All numbers are in `bal::PACK_*`, `bal::WEIGHT_*`, `bal::MAG_*` and `bal::BOX_*` in [src/core/Balance.h](src/core/Balance.h); the maths is in [src/core/Pack.h](src/core/Pack.h).
 
@@ -392,4 +395,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.28.0
+version 10.29.0

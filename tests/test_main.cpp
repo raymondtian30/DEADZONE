@@ -21,6 +21,7 @@
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
 #include "core/Balance.h"
+#include "core/Inventory.h"
 #include "core/Pack.h"
 #include "core/Settings.h"
 #include "world/Materials.h"
@@ -4780,6 +4781,105 @@ TEST(list_scroll_helper) {
     CHECK(near(t.x + t.w, 1080.0, 1e-9));
     CHECK(thumb(0, 9, 204, 14, 1080, 1080).x == 0.0);
     CHECK(near(offsetFromThumb(thumb(400, 9, 204, 14, 1080, 1080).x, 9, 204, 14, 1080, 1080), 400.0, 1e-6));
+}
+
+// ---- backpack screen rules (core/Inventory.h) ----
+TEST(inventory_calibres_gate_loading) {
+    CHECK(inv::calibreOf(loadout::M4) == inv::calibreOf(loadout::LMG));
+    CHECK(inv::calibreOf(loadout::SMG) == inv::calibreOf(loadout::M9));
+    CHECK(inv::calibreOf(loadout::M4) != inv::calibreOf(loadout::AK));
+    CHECK(inv::calibreOf(loadout::SHOTGUN) != inv::calibreOf(loadout::M9));
+    // Primary M4 (30-round mags), secondary M9: an M4 box cannot fill an M9 magazine.
+    inv::Bag b;
+    b.s[0] = inv::makeStock(loadout::M4, 30, 30, 3, 90, 1);   // one full, two empty magazines, one full box
+    b.s[1] = inv::makeStock(loadout::M9, 12, 12, 2, 0, 0);
+    const inv::Ref box{inv::Kind::Box, 0, 0};
+    CHECK(inv::loadable(b, box, {inv::Kind::Mag, 1, 1}) == 0);
+    CHECK(inv::loadMag(b, box, {inv::Kind::Mag, 1, 1}) == 0 && b.s[0].loose == 90);
+    CHECK(inv::loadable(b, box, {inv::Kind::Mag, 0, 1}) == 30);
+}
+
+TEST(inventory_box_loads_magazine_up_to_capacity) {
+    inv::Bag b;
+    b.s[0] = inv::makeStock(loadout::M4, 30, 40, 3, 90, 1);   // mags 30, 10, 0; 90 loose rounds
+    b.s[1] = inv::makeStock(loadout::M9, 12, 0, 0, 0, 0);
+    CHECK(b.s[0].mags[0] == 30 && b.s[0].mags[1] == 10 && b.s[0].mags[2] == 0);
+    const inv::Ref box{inv::Kind::Box, 0, 0};
+    CHECK(inv::loadMag(b, box, {inv::Kind::Mag, 0, 0}) == 0);   // already full
+    CHECK(inv::loadMag(b, box, {inv::Kind::Mag, 0, 1}) == 20);  // only the room that is left
+    CHECK(b.s[0].mags[1] == 30 && b.s[0].loose == 70 && b.s[0].boxes == 1);
+    CHECK(inv::loadMag(b, box, {inv::Kind::Mag, 0, 2}) == 30);
+    CHECK(b.s[0].loose == 40 && b.s[0].reserve() == 90);
+    CHECK(b.s[0].reserve() + b.s[0].loose == 40 + 90);          // rounds are conserved
+    // A part-empty box: the second box of two holds what is left.
+    inv::Stock st = inv::makeStock(loadout::M4, 30, 0, 0, 100, 2);
+    CHECK(st.boxContent(0) == 90 && st.boxContent(1) == 10 && st.boxContent(2) == 0);
+    // Emptying the loose rounds removes the box.
+    inv::Bag c;
+    c.s[0] = inv::makeStock(loadout::M4, 30, 0, 1, 20, 1);
+    CHECK(inv::loadMag(c, {inv::Kind::Box, 0, 0}, {inv::Kind::Mag, 0, 0}) == 20);
+    CHECK(c.s[0].loose == 0 && c.s[0].boxes == 0);
+    // Stale or wrong references do nothing.
+    CHECK(inv::loadMag(c, {inv::Kind::Box, 0, 0}, {inv::Kind::Mag, 0, 0}) == 0);
+    CHECK(inv::loadMag(c, {inv::Kind::Mag, 0, 0}, {inv::Kind::Mag, 0, 0}) == 0);
+}
+
+TEST(inventory_dropping_sheds_weight) {
+    inv::Bag b;
+    b.s[0] = inv::makeStock(loadout::M4, 30, 60, 3, 90, 1);
+    b.s[1] = inv::makeStock(loadout::M9, 12, 12, 2, 0, 0);
+    b.medkits = 2;
+    const double kg0 = inv::weightKg(b);
+    const int magsHeld[2] = {3, 2}, rounds[2] = {150, 12}, boxes[2] = {1, 0};
+    CHECK(std::fabs(kg0 - pack::weightKg(b.backpack, b.medkits, magsHeld, rounds, boxes)) < 1e-9);
+    CHECK(inv::dropItem(b, {inv::Kind::Medkit, 0, 0}) && b.medkits == 1);
+    CHECK(inv::weightKg(b) < kg0);
+    const double saved = inv::dropSavesKg(b, {inv::Kind::Box, 0, 0});
+    CHECK(std::fabs(saved - (bal::BOX_BODY_KG + 90 * bal::ROUND_KG)) < 1e-9);
+    CHECK(inv::dropItem(b, {inv::Kind::Box, 0, 0}) && b.s[0].boxes == 0 && b.s[0].loose == 0);
+    CHECK(inv::dropItem(b, {inv::Kind::Mag, 0, 0}) && b.s[0].mags.size() == 2 && b.s[0].reserve() == 30);
+    CHECK(!inv::dropItem(b, {inv::Kind::Mag, 1, 5}) && !inv::dropItem(b, {inv::Kind::Box, 1, 0}));
+    CHECK(inv::dropItem(b, {inv::Kind::Medkit, 0, 0}) && !inv::dropItem(b, {inv::Kind::Medkit, 0, 0}));
+    CHECK(pack::speedFactor(inv::weightKg(b)) >= pack::speedFactor(kg0));   // lighter is never slower
+}
+
+TEST(inventory_roundtrips_through_the_game) {
+    GameTest t;
+    t.setMap({});
+    Player& p = t.player();
+    p.magsHeld[0] = 4;
+    p.reserve[0] = 60;
+    p.boxes[0] = 1;
+    p.loose[0] = t.game.backpackBag().s[0].perBox();
+    p.medkits = 2;
+    inv::Bag b = t.game.backpackBag();
+    CHECK(b.s[0].mags.size() == 4 && b.s[0].reserve() == 60 && b.medkits == 2);
+    CHECK(std::fabs(inv::weightKg(b) - t.game.carryKg()) < 1e-9);
+    const double kg0 = t.game.carryKg();
+    inv::loadMag(b, {inv::Kind::Box, 0, 0}, {inv::Kind::Mag, 0, 2});
+    t.game.setBackpackBag(b);
+    CHECK(p.reserve[0] == 60 + b.s[0].magSize && p.loose[0] == b.s[0].perBox() - b.s[0].magSize);
+    CHECK(std::fabs(t.game.carryKg() - kg0) < 1e-9);   // rounds only moved between containers
+    inv::dropItem(b, {inv::Kind::Medkit, 0, 0});
+    inv::dropItem(b, {inv::Kind::Mag, 0, 0});
+    t.game.setBackpackBag(b);
+    CHECK(p.medkits == 1 && p.magsHeld[0] == 3 && t.game.carryKg() < kg0);
+}
+
+TEST(backpack_key_has_a_default_and_old_settings_migrate) {
+    settings::Settings s;
+    CHECK(s.keys[settings::ACT_INVENTORY] == 'G');
+    // An old file (no version) that had G on another action: that action goes back to its own default.
+    const std::string path = "build/test_old_settings.txt";
+    {
+        std::ofstream out(path);
+        out << "mouse_sens 1.5\nkey_" << settings::ACT_GRENADE << " 71\n";
+    }
+    settings::Settings b;
+    CHECK(b.load(path));
+    CHECK(b.mouseSens == 1.5 && b.keys[settings::ACT_INVENTORY] == 'G');
+    CHECK(b.keys[settings::ACT_GRENADE] == settings::defaultKey(settings::ACT_GRENADE));
+    std::remove(path.c_str());
 }
 
 // ============================================================

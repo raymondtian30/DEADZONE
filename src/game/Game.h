@@ -13,6 +13,7 @@
 #include "core/Balance.h"
 #include "core/Config.h"
 #include "core/Environment.h"
+#include "core/Inventory.h"
 #include "core/MathUtil.h"
 #include "core/Profile.h"
 #include "core/Settings.h"
@@ -211,6 +212,8 @@ public:
     void loadMagazines();      // U: thumb loose rounds from ammo boxes into an empty magazine
     void updateLoad(double dt);
     double carryKg() const;    // weight of the pack and everything in it
+    inv::Bag backpackBag() const;                // the backpack screen (G) works on a copy of what is carried
+    void setBackpackBag(const inv::Bag& bag);    // ... and hands the changes back
     void jump();               // J
     void toggleLaser();        // L: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
