@@ -39,6 +39,8 @@ inline constexpr double STRIDE_SPRINT = 108;
 inline constexpr double NOISE_ENEMY_GUNFIRE = 156;
 inline constexpr double NOISE_ENEMY_SHOUT = 100;
 inline constexpr double NOISE_ENEMY_DEATH = 85;
+// A soldier who dies this close (about 4 m) to another soldier alerts him at once, wall or no wall.
+inline constexpr double DEATH_ALERT_RADIUS = 300;
 
 // ---- propagation ----
 // Free field: L(d) = L0 - FALLOFF * log10(d / REF_DIST).

@@ -3726,6 +3726,27 @@ TEST(a_bystander_who_is_shot_scares_the_others_and_makes_soldiers_suspicious) {
     CHECK(t.enemy(far).aw.state == AwareState::Unaware);            // one 1800 units away heard nothing
 }
 
+TEST(a_soldier_dying_next_to_another_alerts_him_and_scares_bystanders) {
+    GameTest t;
+    t.setMap({{1560, 1500, 12, 600}});                              // a wall between victim and the far-side soldier
+    t.placePlayer(500, 1800, 0);
+    t.addEnemy(1500, 1800, 0, bal::Personality::Cautious);
+    const size_t victim = t.enemyCount() - 1;
+    t.addEnemy(1700, 1800, 0, bal::Personality::Cautious);          // 200 units away, behind the wall
+    const size_t close = t.enemyCount() - 1;
+    t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);          // 900 units away
+    const size_t far = t.enemyCount() - 1;
+    const size_t civ = t.addCivilian(1500, 1650);
+    CHECK(t.enemy(close).aw.state == AwareState::Unaware);
+    t.damage(victim, 1000);
+    CHECK(t.enemy(victim).dead);
+    CHECK(t.enemy(close).aw.atLeast(AwareState::Alert));
+    CHECK(t.enemy(close).hasHeard);
+    CHECK(!t.enemy(far).aw.atLeast(AwareState::Alert));
+    CHECK(t.panic(civ) > 3.0);
+    CHECK(t.enemy(civ).civilian && !t.enemy(civ).aw.atLeast(AwareState::Alert));   // scared, not an alerted soldier
+}
+
 TEST(a_bystander_who_runs_scared_turns_hostile_after_the_run) {
     GameTest t;
     t.setMap({});

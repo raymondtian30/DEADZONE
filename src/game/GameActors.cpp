@@ -1245,6 +1245,28 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     playAt(pick(sfx.death), enemy.x, enemy.y, 0.9, 1400, 0.95 + rand.nextDouble() * 0.1);
     emitSound(enemy.x, enemy.y, bal::NOISE_ENEMY_DEATH, sound::Category::Voice, enemy.id);
 
+    // Anyone right next to the victim (whatever killed him, seen or not) is alerted at once to the spot; bystanders run.
+    for (Enemy& o : enemies) {
+        if (o.dead || &o == &enemy || std::hypot(o.x - enemy.x, o.y - enemy.y) >= bal::DEATH_ALERT_RADIUS) {
+            continue;
+        }
+        if (o.civilian) {
+            if (!o.concealed) {
+                o.panicT = std::max(o.panicT, 6.0);
+                o.waitT = 0;
+            }
+        } else if (!dormant(o)) {
+            const AwareState before = o.aw.state;
+            o.aw.alarm();
+            o.hasHeard = true;
+            o.heardPos = {enemy.x, enemy.y};
+            o.heardAge = 0;
+            if (o.aw.state > before) {
+                onEnemyStateRaised(o, before);
+            }
+        }
+    }
+
     // A squad mate who sees the body calls it out.
     for (Enemy& other : enemies) {
         if (!other.dead && !other.civilian && !dormant(other) && std::hypot(other.x - enemy.x, other.y - enemy.y) < 900
