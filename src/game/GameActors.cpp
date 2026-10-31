@@ -617,7 +617,7 @@ void Game::thinkCombat(Enemy& e) {
 void Game::updateSquad(double) {
     std::vector<Enemy*> hunters;
     for (Enemy& e : enemies) {
-        if (!e.dead && e.aw.atLeast(AwareState::Alert) && e.hasLkp && e.lkpAge < 15) {
+        if (!e.dead && !e.civilian && e.aw.atLeast(AwareState::Alert) && e.hasLkp && e.lkpAge < 15) {
             hunters.push_back(&e);
         }
     }
@@ -690,7 +690,7 @@ void Game::radioReport(Enemy& reporter) {
     reporter.radioCd = bal::RADIO_COOLDOWN;
     std::vector<Enemy*> allies;
     for (Enemy& e : enemies) {
-        if (&e != &reporter && !e.dead && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
+        if (&e != &reporter && !e.dead && !e.civilian && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
                 && std::hypot(e.x - reporter.x, e.y - reporter.y) < bal::RADIO_RANGE) {
             allies.push_back(&e);
         }
@@ -958,10 +958,13 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
         // A soldier who sees the body gets suspicious: a dead bystander is a reason to look around, so there
         // is a stealth cost on top of the score. Other bystanders who see it run.
         for (Enemy& o : enemies) {
-            if (o.dead || &o == &enemy || !los(o.x, o.y, enemy.x, enemy.y)) {
+            if (o.dead || &o == &enemy) {
                 continue;
             }
             const double od = std::hypot(o.x - enemy.x, o.y - enemy.y);
+            if (od >= 900 || !los(o.x, o.y, enemy.x, enemy.y)) {
+                continue;
+            }
             if (o.civilian && !o.concealed && od < 900) {
                 o.panicT = std::max(o.panicT, 6.0);
                 o.waitT = 0;
@@ -1000,7 +1003,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
 
     // A squad mate who sees the body calls it out.
     for (Enemy& other : enemies) {
-        if (!other.dead && !dormant(other) && std::hypot(other.x - enemy.x, other.y - enemy.y) < 900
+        if (!other.dead && !other.civilian && !dormant(other) && std::hypot(other.x - enemy.x, other.y - enemy.y) < 900
                 && los(other.x, other.y, enemy.x, enemy.y)) {
             enemyVoice(other, Voice::Medic);
             const AwareState before = other.aw.state;

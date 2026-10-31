@@ -313,7 +313,7 @@ void Game::hearAcrossFloors(double x, double y, double db) {
         for (size_t i = 0; i < other.size();) {
             Enemy& e = other[i];
             const double d2 = std::hypot(e.x - s.arrive.x, e.y - s.arrive.y);
-            if (e.dead || d1 + d2 >= reach) {
+            if (e.dead || e.civilian || d1 + d2 >= reach) {
                 i++;
                 continue;
             }
