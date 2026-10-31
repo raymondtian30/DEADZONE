@@ -800,10 +800,15 @@ double Game::leanRoll() const {
     return -player.lean * LEAN_ROLL_MAX;
 }
 
-// No zoom: leaning tilts the picture but never magnifies it (the sliver the tilt leaves at the corners
-// is covered by the vignette).
+// Smallest zoom that keeps the rolled picture covering the whole screen (no black corners).
 double Game::leanZoom() const {
-    return 1.0;
+    double r = std::fabs(leanRoll());
+    if (r == 0) {
+        return 1.0;
+    }
+    const double longSide = std::max(WIDTH, HEIGHT);
+    const double shortSide = std::min(WIDTH, HEIGHT);
+    return std::cos(r) + std::sin(r) * (longSide / shortSide);
 }
 
 // Apply the lean roll about the screen centre (the crosshair stays put).
