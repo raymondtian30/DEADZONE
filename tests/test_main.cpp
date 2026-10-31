@@ -4085,6 +4085,8 @@ TEST(floor_shells_are_closed) {
     std::printf("    %d floors checked, %d open sides\n", floors, bad);
     CHECK(floors > 100);
     CHECK(bad == 0);
+}
+
 // ---- surfaces and gun sample sets ----
 
 TEST(classify_surface_by_zone_paint_and_weather) {
