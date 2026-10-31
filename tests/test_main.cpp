@@ -1492,6 +1492,13 @@ TEST(reload_animation_moves_the_hand_and_the_magazine) {
     }
 }
 
+TEST(reload_rack_comes_after_the_magazine_is_seated) {
+    CHECK(gunmodel::reloadRack(-1) == 0 && gunmodel::reloadRack(0.5) == 0 && gunmodel::reloadRack(0.84) == 0);
+    CHECK(gunmodel::reloadRack(0.92) > 0.99);
+    CHECK(gunmodel::reloadRack(1.0) < 0.01);
+    CHECK(gunmodel::reloadRack(0.89) > 0 && gunmodel::reloadRack(0.89) < 1);
+}
+
 TEST(the_game_uses_the_model_for_the_tracer_origin) {
     GameTest t;
     t.setMap({});

@@ -10,6 +10,18 @@ namespace gunmodel {
 using m3::Mat3;
 using m3::V3;
 
+double reloadRack(double t) {
+    // After the fresh magazine is home (~0.84) the action is worked: back, then forward.
+    auto sm = [](double x) {
+        x = std::max(0.0, std::min(1.0, x));
+        return x * x * (3 - 2 * x);
+    };
+    if (t < 0.86) {
+        return 0;
+    }
+    return t < 0.92 ? sm((t - 0.86) / 0.06) : 1.0 - sm((t - 0.92) / 0.06);
+}
+
 namespace {
 
 constexpr double kCm = 0.01;
@@ -510,8 +522,9 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         b.cyl(6.4, 3.8, 0.4, 6.8, 3.8, 1.6, 1.1, 1.1, 8, kMetal);
         // The bolt handle visibly drops back a touch with the shot.
     } else if (s.mag != 5) {
-        b.box(-1.5, 5.2, -13, 1.5, 6.5, -8.5, kBlack);                   // charging handle
-        b.box(-2.5, 5.6, -11, 2.5, 6.4, -9.4, kMetalLight);
+        const double ch = -reloadRack(p.reload) * 5.5;                   // racked back at the end of a reload
+        b.box(-1.5, 5.2, -13 + ch, 1.5, 6.5, -8.5 + ch, kBlack);         // charging handle
+        b.box(-2.5, 5.6, -11 + ch, 2.5, 6.4, -9.4 + ch, kMetalLight);
     }
 
     // ---- top rail with teeth ----

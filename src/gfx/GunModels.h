@@ -10,6 +10,9 @@
 
 namespace gunmodel {
 
+// Charging handle / slide / pump rack at the end of a reload (reload progress 0..1 -> 0 rest .. 1 fully back).
+double reloadRack(double t);
+
 struct Params {
     int weapon = 0;               // loadout::WeaponId
     bool suppressor = false;      // a can is on (or being fitted)

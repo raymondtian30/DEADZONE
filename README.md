@@ -333,7 +333,7 @@ Surfaces have their own materials: brick with windows, painted plaster with whit
 
 ## Models
 
-Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can) with gloved hands and fingers. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight), and fitting a suppressor on a pistol has the off hand reach out and hold the can. Reloading is animated: the off hand takes the magazine out and drops it, brings a fresh one up and seats it (shotgun: three shells, one at a time, into the loading port; revolver: the cylinder swings out, spent cases fall and new rounds go in). `make gunview` takes `--reload 0..1` to render a frame of it. The soldier model, used for enemies and in third person, has a front, side and back view. From behind, the rifle is shouldered and aimed at the crosshair. Grenades are drawn as a frag grenade (grid body, fuze, lever, pin ring) that tumbles in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
+Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can) with gloved hands and fingers. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight), and fitting a suppressor on a pistol has the off hand reach out and hold the can. Reloading is animated: the off hand takes the magazine out and drops it, brings a fresh one up and seats it, then racks the charging handle / pistol slide (the gun only tips and cants a little, staying in view the whole time) (shotgun: three shells, one at a time, into the loading port; revolver: the cylinder swings out, spent cases fall and new rounds go in; the shotgun pump is worked at the end). `make gunview` takes `--reload 0..1` to render a frame of it. The soldier model, used for enemies and in third person, has a front, side and back view. From behind, the rifle is shouldered and aimed at the crosshair. Grenades are drawn as a frag grenade (grid body, fuze, lever, pin ring) that tumbles in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
 
 ## Audio
 
@@ -392,4 +392,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.25.0
+version 10.26.0
