@@ -31,19 +31,19 @@ RGBA flashColorRgb(int c) {
 const char* actionName(int a) {
     static const char* const names[ACTION_COUNT] = {
         "MOVE FORWARD", "MOVE BACK", "MOVE LEFT", "MOVE RIGHT", "CROUCH", "SPRINT", "LEAN LEFT", "LEAN RIGHT",
-        "JUMP", "OPEN DOOR / PICK LOCK", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "MELEE",
-        "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "THROW UTILITY", "SWITCH UTILITY", "MEDKIT",
-        "LASER / FLASHLIGHT", "SUPPRESSOR", "NIGHT VISION", "CAMERA", "BIG MAP", "NEW MAP", "INTIMIDATE", "LOAD MAGAZINES", "BACKPACK"};
+        "JUMP", "OPEN DOOR / INTIMIDATE", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "MELEE",
+        "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "UTILITY 1", "UTILITY 2", "MEDKIT",
+        "LASER", "FLASHLIGHT", "NIGHT VISION", "CAMERA", "BIG MAP", "LOAD MAGAZINES", "BACKPACK"};
     return names[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
-// Raylib codes: letters and digits are their ASCII value, 32 is space, 340 left shift.
+// Raylib codes: letters and digits are their ASCII value, 32 is space, 340 left shift. kKeyNone: unbound.
 int defaultKey(int a) {
     static const int keys[ACTION_COUNT] = {
         'W', 'S', 'A', 'D', 'C', 340, 'Q', 'E',
-        'J', 'X', 'F', kMouseBase + 0, 32, kMouseBase + 1, 'R', 'Z', 'V',
-        '1', '2', '0', 'Y', 'H', 'K', 'L', 'T',
-        'B', '3', 'M', 'N', 'I', 'U', 'G'};
+        32, 'F', 'X', kMouseBase + 0, kKeyNone, kMouseBase + 1, 'R', 'Z', 'V',
+        '1', '2', '0', '3', '4', '5', 'J', 'Y',
+        'N', 'P', 'M', 'U', 'G'};
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -58,7 +58,11 @@ void Settings::resetKeys() {
 }
 
 void Settings::rebind(int a, int code) {
-    if (a < 0 || a >= ACTION_COUNT || code == kKeyNone) {
+    if (a < 0 || a >= ACTION_COUNT) {
+        return;
+    }
+    if (code == kKeyNone) {
+        keys[a] = kKeyNone;
         return;
     }
     for (int o = 0; o < ACTION_COUNT; o++) {
@@ -112,16 +116,9 @@ bool Settings::load(const std::string& path) {
         else if (key == "gore") gore = v != 0;
         else if (key.compare(0, 4, "key_") == 0) {
             const int a = std::atoi(key.c_str() + 4);
-            if (a >= 0 && a < ACTION_COUNT && v > 0) {
+            // Files from before the current version used another action list: their keys are not carried over.
+            if (version >= kSettingsVersion && a >= 0 && a < ACTION_COUNT && v >= 0) {
                 keys[a] = static_cast<int>(v);
-            }
-        }
-    }
-    if (version < 2) {
-        // v2 added the backpack key (G): whatever else held G in an older file goes back to its own default.
-        for (int a = 0; a < ACTION_COUNT; a++) {
-            if (a != ACT_INVENTORY && keys[a] == keys[ACT_INVENTORY]) {
-                keys[a] = defaultKey(a);
             }
         }
     }

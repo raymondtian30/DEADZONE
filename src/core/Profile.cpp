@@ -120,6 +120,11 @@ bool Profile::load(const std::string& path) {
             nvgOwned = static_cast<unsigned>(value) | 1u;
         } else if (key == "att_owned") {
             attOwned = static_cast<unsigned>(value) & ((1u << attach::COUNT) - 1u) & ~1u;
+        } else if (key.rfind("supp_", 0) == 0) {
+            const int w = std::atoi(key.c_str() + 5);
+            if (w >= 0 && w < loadout::WEAPON_COUNT) {
+                suppressed[w] = value != 0;
+            }
         } else if (key.rfind("mount_", 0) == 0) {
             // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side | 3 grip slide> <value>
             int w = -1, k = -1;
@@ -208,6 +213,11 @@ bool Profile::save(const std::string& path) const {
             if (fit[w][s] != attach::NONE) {
                 out << "fit_" << w << "_" << s << " " << fit[w][s] << "\n";
             }
+        }
+    }
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        if (suppressed[w]) {
+            out << "supp_" << w << " 1\n";
         }
     }
     for (int w = 0; w < loadout::WEAPON_COUNT; w++) {

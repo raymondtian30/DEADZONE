@@ -217,7 +217,7 @@ void Game::placePlayerAtSpawn(const Vec2& preferred) {
     player.pitch = 0;
 }
 
-// N key: throw away the level and build a fresh random one.
+// Pause menu RESTART (no key): throw away the level and build a fresh random one.
 void Game::regenerateMap() {
     loadLevel(options.layout);
     shootMsg("NEW MAP: " + mapName);
@@ -237,11 +237,18 @@ void Game::addMouseLook(double dx, double dy) {
 }
 
 void Game::pressTrigger() {
+    if (medEquipped) {
+        useMedkit();      // click uses the medkit in hand
+        return;
+    }
     if (player.holstered) {
         return;
     }
     if (utilEquipped) {
-        throwUtility();   // click throws what is in your hand
+        if (!gDown) {     // hold to aim (the arc shows after a moment), release throws
+            gDown = true;
+            gDownT = 0;
+        }
         return;
     }
     triggerEdge = true;
@@ -250,6 +257,83 @@ void Game::pressTrigger() {
     }
     shootOne();
     triggerEdge = fm() == loadout::BURST && player.burstLeft > 0;
+}
+
+void Game::releaseTrigger() {
+    const bool aiming = gDown && utilEquipped;
+    gDown = false;
+    traj.clear();
+    if (aiming) {
+        throwUtility();
+    }
+}
+
+void Game::selectKey(int slot) {
+    if (player.health <= 0) {
+        return;
+    }
+    if (!player.holstered && !utilEquipped && !medEquipped && player.weapon == slot) {
+        toggleHolster();   // the key of the gun in hand puts it away
+        return;
+    }
+    selectWeapon(slot);
+}
+
+void Game::utilityKey(int idx) {
+    if (player.health <= 0 || throwT > 0 || idx < 0 || idx > 1) {
+        return;
+    }
+    const int type = kit.util[idx];
+    if (utilEquipped && player.utilSel == type) {
+        unequipUtility();
+        shootMsg("GUN READY");
+        return;
+    }
+    player.utilSel = type;
+    unequipUtility();
+    if (player.util[type] <= 0) {
+        shootMsg(std::string("NO ") + loadout::utilDef(type).name);
+        return;
+    }
+    utilEquipped = true;
+    player.holstered = false;
+    player.reloading = false;
+    player.reloadT = 0;
+    player.burstLeft = 0;
+    shootMsg(std::string(loadout::utilDef(type).name) + " READY  -  HOLD CLICK TO AIM, RELEASE TO THROW");
+}
+
+void Game::medkitKey() {
+    if (player.health <= 0 || player.healT > 0) {
+        return;
+    }
+    if (medEquipped) {
+        unequipUtility();
+        shootMsg("GUN READY");
+        return;
+    }
+    if (player.medkits <= 0) {
+        shootMsg("NO MEDKITS LEFT");
+        return;
+    }
+    if (player.health >= 100) {
+        shootMsg("ALREADY AT FULL HEALTH");
+        return;
+    }
+    unequipUtility();
+    medEquipped = true;
+    player.holstered = false;
+    player.reloading = false;
+    player.reloadT = 0;
+    player.burstLeft = 0;
+    shootMsg("MEDKIT READY  -  CLICK TO USE");
+}
+
+void Game::interactKey() {
+    if (player.health <= 0 || doorInFront() >= 0) {
+        return;   // a door is in front: the held interact key opens it (or picks the lock)
+    }
+    intimidate();
 }
 
 void Game::pressSpaceTrigger() {
@@ -330,8 +414,15 @@ void Game::applyLoadout() {
         player.util[t] = loadout::utilDef(t).count;
     }
     player.utilSel = kit.util[0];
-    player.suppressors[0] = player.suppressors[1] = false;
     player.suppressorT = 0;
+    // The suppressor is picked in the gunsmith: a gun that takes one starts the mission with it fitted.
+    for (int slot = 0; slot < 2; slot++) {
+        const int gun = player.slotWeapon[slot];
+        player.suppressors[slot] = profile_.suppressed[gun] && slotDef[slot].suppressedDb > 0;
+        if (player.suppressors[slot]) {
+            slotDef[slot] = attach::effective(gun, slotFit[slot], true);
+        }
+    }
     nvgOn = false;
     player.blindT = 0;
     player.deafT = 0;
@@ -356,7 +447,7 @@ void Game::setLoadout(const loadout::Loadout& l) {
     kit = l;
 }
 
-// T key: screw the suppressor onto the gun in hand (or off). Takes a moment
+// Screw the suppressor onto the gun in hand (or off). Takes a moment
 // during which the gun cannot fire; only some guns (all but the revolver) can take one.
 void Game::toggleSuppressor() {
     if (player.health <= 0 || player.suppressorT > 0 || player.holstered) {
@@ -382,19 +473,6 @@ double Game::suppressorFit01() const {
     return player.suppressorT > 0 ? 1.0 - player.suppressorT / bal::SUPPRESSOR_FIT_TIME : 0.0;
 }
 
-// H: switch which utility G throws.
-void Game::cycleUtility() {
-    for (int k = 1; k <= loadout::UTIL_COUNT; k++) {
-        int t = (player.utilSel + k) % loadout::UTIL_COUNT;
-        if (kit.util[0] == t || kit.util[1] == t) {
-            player.utilSel = t;
-            break;
-        }
-    }
-    shootMsg(std::string(loadout::utilDef(player.utilSel).name) + "  x" + std::to_string(player.util[player.utilSel]));
-    clickSound();
-}
-
 // The utility as it leaves the hand: position, velocity and arc follow the view.
 Grenade Game::makeThrown(int type) const {
     double power = 1050 + std::max(0.0, -player.pitch) * 900;   // a hard, long throw
@@ -413,44 +491,8 @@ Grenade Game::makeThrown(int type) const {
 
 void Game::unequipUtility() {
     utilEquipped = false;
+    medEquipped = false;
     gDown = false;
-    traj.clear();
-}
-
-// G: tap takes the selected utility out (click throws it, tap again puts it
-// away); hold shows where it will land, and releasing the key throws it.
-void Game::grenadeKey(bool down) {
-    if (down) {
-        if (player.health <= 0 || throwT > 0) {
-            return;
-        }
-        gDown = true;
-        gDownT = 0;
-        gWasEquipped = utilEquipped;
-        if (!utilEquipped) {
-            if (player.util[player.utilSel] <= 0) {
-                shootMsg(std::string("NO ") + loadout::utilDef(player.utilSel).name);
-                gDown = false;
-                return;
-            }
-            utilEquipped = true;
-            player.reloading = false;
-            shootMsg(std::string(loadout::utilDef(player.utilSel).name) + " READY  -  CLICK TO THROW, HOLD G TO AIM");
-        }
-        return;
-    }
-    if (!gDown) {
-        return;
-    }
-    gDown = false;
-    if (utilEquipped) {
-        if (gDownT >= 0.22) {
-            throwUtility();        // held to aim: letting go throws
-        } else if (gWasEquipped) {
-            unequipUtility();      // a second tap puts it away
-            shootMsg("GUN READY");
-        }
-    }
     traj.clear();
 }
 

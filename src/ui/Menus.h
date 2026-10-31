@@ -101,6 +101,7 @@ private:
     int dragStartSlide_ = 0;
     int hoverSide_ = -1;
     bool hoverStrip_ = false;
+    bool hoverSuppressor_ = false;
     // Gunsmith rail menu: click a rail on the gun and pick what goes on it.
     int railMenu_ = -1;           // which rail's menu is open (0..3), or -1
     double railMenuX_ = 0, railMenuY_ = 0;

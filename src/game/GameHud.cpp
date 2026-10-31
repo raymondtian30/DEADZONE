@@ -190,7 +190,7 @@ void Game::drawHUD(Canvas& g) {
     if (canShout && intimidateHints < 400 && !scoped) {   // about 7 s of showing in total, then the player knows
         intimidateHints++;
         smallFont(g);
-        const std::string line = "[" + keyName(settings_.keys[settings::ACT_INTIMIDATE]) + "] ORDER HANDS UP";
+        const std::string line = "[" + keyName(settings_.keys[settings::ACT_INTERACT]) + "] ORDER HANDS UP";
         g.setColor(RGBA(0, 0, 0, 170));
         centered(g, line, cx + 1, cy + 47);
         g.setColor(RGBA(120, 255, 150, 220));
@@ -266,9 +266,9 @@ void Game::drawHUD(Canvas& g) {
     drawObjective(g);
     drawLastEnemies(g);
     drawExtractionMarker(g);
-    if (player.healT > 0) {
-        // The medkit in hand and a progress bar.
-        const double k = 1.0 - player.healT / bal::MEDKIT_TIME;
+    if (player.healT > 0 || medEquipped) {
+        // The medkit in hand (and a progress bar once it is in use).
+        const double k = player.healT > 0 ? 1.0 - player.healT / bal::MEDKIT_TIME : 0.0;
         const double bx = WIDTH - 330 + 40 * (1 - std::min(1.0, k * 6));
         g.setColor(RGBA(0, 0, 0, 70));
         g.fillOval(bx - 10, HEIGHT - 70, 140, 16);
@@ -280,12 +280,17 @@ void Game::drawHUD(Canvas& g) {
         g.fillRect(bx + 48, HEIGHT - 176, 24, 62);
         g.fillRect(bx + 29, HEIGHT - 157, 62, 24);
         const int cxp = WIDTH / 2;
-        g.setColor(RGBA(255, 255, 255, 60));
-        g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180, 10, 5, 5);
-        g.setColor(RGBA(120, 230, 140));
-        g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180 * k, 10, 5, 5);
         g.setFont(13, true);
-        g.drawString("HEALING", cxp - g.stringWidth("HEALING") / 2, HEIGHT / 2 + 64);
+        if (player.healT > 0) {
+            g.setColor(RGBA(255, 255, 255, 60));
+            g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180, 10, 5, 5);
+            g.setColor(RGBA(120, 230, 140));
+            g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180 * k, 10, 5, 5);
+            g.drawString("HEALING", cxp - g.stringWidth("HEALING") / 2, HEIGHT / 2 + 64);
+        } else {
+            g.setColor(RGBA(120, 230, 140));
+            g.drawString("CLICK TO USE", cxp - g.stringWidth("CLICK TO USE") / 2, HEIGHT / 2 + 64);
+        }
     }
     drawNoiseMeter(g);
     drawMinimap(g);
@@ -329,7 +334,7 @@ void Game::drawHUD(Canvas& g) {
         }
         g.setFont(15, true);
         g.setColor(RGBA(255, 214, 60));
-        const std::string hint = "N  NEW MAP          ESC  MENU";
+        const std::string hint = "ESC  MENU  (RESTART MAP)";
         g.drawString(hint, WIDTH / 2 - g.stringWidth(hint) / 2, y + h - 30);
     }
 
@@ -350,13 +355,12 @@ void Game::drawHUD(Canvas& g) {
         using namespace settings;
         const Settings& s = settings_;
         auto k = [&](Action a) { return keyName(s.keys[a]); };
-        const std::string hint = k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_HOLSTER) + " Holster  " +
-                                 k(ACT_JUMP) + " Jump  " + k(ACT_LASER) + " Laser  " + k(ACT_MEDKIT) + " Medkit  " +
-                                 k(ACT_CAMERA) + " Camera  " + k(ACT_FIRE_MODE) + " Fire  " + k(ACT_SUPPRESSOR) +
-                                 " Suppressor  " + k(ACT_GRENADE) + " Throw  " + k(ACT_UTILITY) + " Utility  " +
-                                 k(ACT_INTERACT) + " Open/Pick  " + k(ACT_KICK) + " Kick  " + k(ACT_MELEE) + " Melee  " +
-                                 k(ACT_RELOAD) + " Reload  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) + " Lean  " +
-                                 k(ACT_BIG_MAP) + " Map  " + k(ACT_INTIMIDATE) + " Intimidate  Esc Menu";
+        const std::string hint = k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_UTIL1) + "/" + k(ACT_UTIL2) +
+                                 " Utility  " + k(ACT_MEDKIT) + " Medkit  " + k(ACT_INVENTORY) + " Backpack  " +
+                                 k(ACT_FIRE_MODE) + " Fire mode  " + k(ACT_RELOAD) + " Reload  " + k(ACT_MELEE) + " Melee  " +
+                                 k(ACT_INTERACT) + " Door/Shout  " + k(ACT_LASER) + " Laser  " + k(ACT_FLASHLIGHT) +
+                                 " Light  " + k(ACT_JUMP) + " Jump  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) +
+                                 " Lean  " + k(ACT_BIG_MAP) + " Map  Esc Menu";
         g.drawString(hint, 14, HEIGHT - 14);
     }
 

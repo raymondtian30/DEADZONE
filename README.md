@@ -47,32 +47,30 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Key | Action |
 |---|---|
 | WASD / mouse | Move / look |
-| Left mouse, Space | Fire |
+| Left mouse | Fire (with a gun in hand). With a utility in hand: **hold** to aim (the arc shows after a moment), **release** to throw. With a medkit in hand: click to use it |
 | Right mouse | Aim down sights |
 | Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
-| 1 / 2 | Primary / secondary |
+| Space | Jump (clears waist-high cover; no jumping from a crouch) |
+| 1 / 2 | Take out the primary / secondary. Pressing the key of the gun already in hand **holsters** it (hands empty); pressing a gun key with empty hands draws that gun |
+| 3 / 4 | Take out your first / second utility (as picked in the Loadout tab); the same key again, or a gun key, puts it away |
+| 5 | Take out a medkit (needs one and less than full health); click to use it, press 5 again to put it away |
 | V | Fire mode (the modes your gun allows) |
-| T | Fit / remove the suppressor on the gun in hand (about a second; every gun takes one except the revolver. While it is on, a compensator, brake or flash hider is off the barrel and does nothing) |
-| Y / H | Throw the selected utility / switch utility |
-| G | Backpack screen (pauses the mission): drag an ammo box onto a magazine to load it, drag an item off the pack or right-click it to drop it (see Backpack) |
-| B | Night vision on / off (if goggles are fitted) |
-| X | Open a door quietly; **hold** to pick a locked door |
-| F | Kick a door (fast, loud, staggers whoever is behind it) |
-| (shoot a door) | Doors can be shot to pieces: 12 normal rounds, or 2 shotgun shells (a shell counts as 6 rounds). Sealed gates cannot |
 | R | Reload |
 | Z | Melee swing |
-| 3 | First / third-person camera |
-| K | Use a medkit |
-| U | Load magazines: thumb loose rounds from an ammo box into an empty magazine (see Backpack) |
-| J | Jump (clears waist-high cover; no jumping from a crouch) |
-| L | Laser sight or flashlight on / off (a laser that is off also drops its hip-fire bonus) |
-| 0 | Holster: put the gun away (hands empty) / take it out again. Pressing 1 or 2 also takes a gun out |
+| F | Context key. With a door in front of the crosshair it opens it quietly (**hold** to pick a locked door). Otherwise it **intimidates**: shout at whoever your crosshair is on (within about 15 m). Anyone unaware, suspicious or a civilian drops their weapon and surrenders (hands up, then gone (the crosshair turns green when the shout would reach someone, and a hint names the key for the first few seconds); +100 points for a soldier, nothing for a civilian, and shooting a surrendering civilian still costs the civilian penalty). A soldier who is already alert **shakes his head** (a refusal: he is hostile) and opens fire a moment later; an unaware hostile, even a hidden gunman, surrenders. There are no captions for any of it: you read the hands and the head. The shout is loud |
+| (shoot a door) | Doors can be shot to pieces: 12 normal rounds, or 2 shotgun shells (a shell counts as 6 rounds). Sealed gates cannot |
+| J | Laser sight on / off (a laser that is off also drops its hip-fire bonus) |
+| Y | Flashlight on / off |
+| N | Night vision on / off (if goggles are fitted) |
+| G | Backpack screen (pauses the mission): drag an ammo box onto a magazine to load it, drag an item off the pack or right-click it to drop it (see Backpack) |
 | Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier |
 | M | Big map (replaces the corner map while open) |
-| N | New map (also respawns) |
-| I | Intimidate: shout at whoever your crosshair is on (within about 15 m). Anyone unaware, suspicious or a civilian drops their weapon and surrenders (hands up, then gone (the crosshair turns green when the shout would reach someone, and a hint names the key for the first few seconds); +100 points for a soldier, nothing for a civilian, and shooting a surrendering civilian still costs the civilian penalty). A soldier who is already alert **shakes his head** (a refusal: he is hostile) and opens fire a moment later; an unaware hostile surrenders. There are no captions for any of it: you read the hands and the head. The shout is loud |
-| Esc | Pause menu |
+| Esc | Pause menu (resume, **restart map**, loadout, settings, main menu). Switching or restarting the map is only done from here (there is no new-map key) |
+
+Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever is behind it), **P** first / third-person camera, **0** holster (an extra key; 1 / 2 also toggle it) and **U** load magazines (thumb loose rounds from an ammo box into an empty magazine, see Backpack). **Fire (alt)** is a second fire key that is unbound by default (bind it under Settings > KEYBINDS); unbound actions show as UNBOUND, and Backspace on a row restores its default. The suppressor has no key: choose it in the Gunsmith (below) and it is on from the start of the mission.
+
+**Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from before the current version keeps its sensitivity, volume and comfort options but takes the new default keys (its old bindings used a different action list).
 
 ## Weapons and utilities
 
@@ -116,15 +114,15 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Magazine | Extended mag | $220 | 50% more rounds, a little slower reload |
 | Rails | Rail kit | $90 | Rails round the handguard: slide the optic and move the laser (see below) |
 | Laser | Red / green / IR laser | $140 / $210 / $260 | Tighter fire from the hip, with a visible beam and dot (IR only shows through night vision) |
-| Flashlight | Flashlight | $120 | A white beam in its own slot (so a laser can go with it), on every gun: lights walls, floor and soldiers in a cone in front of you (a big help at night). Switch it (and any laser) with L. It also makes you easier to spot (about 40%) |
+| Flashlight | Flashlight | $120 | A white beam in its own slot (so a laser can go with it), on every gun: lights walls, floor and soldiers in a cone in front of you (a big help at night). Switch it with Y (a laser is switched with J). It also makes you easier to spot (about 40%) |
 
 The held gun now points down the line the bullets fly (at the crosshair). Looking through a scope opens a round-cornered window in the middle of the screen with the magnified picture; the rest of the screen stays the normal view, so you keep your surroundings. **Rails.** With a rail kit fitted, the handguard is railed all round (top, both sides, underneath and the diagonals) and four **+** spots appear on the gun in the Gunsmith: the top rail, the top of the handguard, the side of the handguard and the under rail. Click one to open a menu of what can go there (optics on the top rail; lasers on the handguard, on either side; grips or a laser underneath), buy and fit from the menu, or take that part off. A fitted optic, laser and foregrip also get a draggable dot (the gun turns side-on and holds still): drag the optic along the top rail and the laser and the foregrip along the handguard, and pick which side of the gun the laser sits on (right, left, top or bottom). The optic keeps its eye relief wherever you put it, and your positions are saved with the gun. Taking the rails off puts everything back where the gun had it: a part that was slid along the rails, or put on another side than the gun's own mount, comes off with them (you keep it); parts still at the gun's own positions stay on.
 
-The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate (T) and free. Your parts are saved in the profile file.
+The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate and free: switch it on per gun with the SUPPRESSOR button in the Gunsmith (guns that cannot take one say NO SUPPRESSOR); it is fitted from the start of the mission, and is saved in your profile. Your parts are saved in the profile file.
 
 ### Medkits
 
-You bring **medkits** (0 to 3, pick them under the stat bars in the Loadout tab; two by default). Press **K** to use one: it takes two seconds, restores 75 health (never past 100), slows your walk to about three quarters, and you cannot fire, reload or sprint while you do it. Getting hit or swinging a blade breaks off the treatment, and the medkit is kept. The count shows on the status card. Numbers in `bal::MEDKIT_*` in [src/core/Balance.h](src/core/Balance.h).
+You bring **medkits** (0 to 3, pick them under the stat bars in the Loadout tab; two by default). Press **5** to take one out (you must be hurt) and click to use it: it takes two seconds, restores 75 health (never past 100), slows your walk to about three quarters, and you cannot fire, reload or sprint while you do it. Getting hit or swinging a blade breaks off the treatment, and the medkit is kept. The count shows on the status card. Numbers in `bal::MEDKIT_*` in [src/core/Balance.h](src/core/Balance.h).
 
 ### Backpack, magazines and ammo boxes
 
@@ -138,7 +136,7 @@ Carry weight (pack, medkits, magazines, rounds, boxes) slows walking and sprinti
 
 ### Hands empty, and the third-person camera
 
-Press **0** to put the gun away: you cannot fire, reload or aim, and the soldier walks with arms hanging. In third person (key 3), drag with the middle mouse button (or the right button when your hands are empty) to swing the camera right round the soldier. With empty hands it stays where you leave it; with a gun in hand it eases slowly back behind you. In the Gunsmith, **Strip all parts** takes every attachment off the selected gun in one click.
+Press the key of the gun in hand (**1** or **2**) again to put it away (or **0**): you cannot fire, reload or aim, and the soldier walks with arms hanging. In third person (camera key P), drag with the middle mouse button (or the right button when your hands are empty) to swing the camera right round the soldier. With empty hands it stays where you leave it; with a gun in hand it eases slowly back behind you. In the Gunsmith, **Strip all parts** takes every attachment off the selected gun in one click.
 
 ### Melee
 
@@ -395,4 +393,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.29.0
+version 10.30.0

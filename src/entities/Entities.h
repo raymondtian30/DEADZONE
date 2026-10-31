@@ -64,6 +64,7 @@ struct Player {
     double jumpH = 0;             // how high off the floor (0 = standing)
     double jumpV = 0;
     bool laserOn = true;          // a fitted laser sight is switched on
+    bool flashOn = true;          // a fitted flashlight is switched on
     int medkits = 2;
     double healT = 0;             // seconds left using a medkit (0: not healing)
     double healLastHp = 100;      // health last frame: taking a hit interrupts the treatment

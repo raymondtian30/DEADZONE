@@ -207,15 +207,21 @@ public:
     void pressSpaceTrigger();  // SPACE went down
     void startReload();
     void toggleHolster();
-    void useMedkit();          // K
+    void releaseTrigger();     // left mouse button went up: throws a utility held ready
+    void selectKey(int slot);  // 1 / 2: take that gun out; the same key again holsters it
+    void utilityKey(int idx);  // 3 / 4: take out the loadout's first / second utility (again: put it away)
+    void medkitKey();          // 5: take a medkit out (click uses it; again puts it away)
+    void interactKey();        // F: a door in front is handled by the held key; otherwise shout
+    void toggleFlashlight();
+    void useMedkit();          // click with a medkit in hand
     void updateHeal(double dt);
     void loadMagazines();      // U: thumb loose rounds from ammo boxes into an empty magazine
     void updateLoad(double dt);
     double carryKg() const;    // weight of the pack and everything in it
     inv::Bag backpackBag() const;                // the backpack screen (G) works on a copy of what is carried
     void setBackpackBag(const inv::Bag& bag);    // ... and hands the changes back
-    void jump();               // J
-    void toggleLaser();        // L: laser sight on / off      // 0: put the gun away / take it out
+    void jump();               // Space
+    void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
     void toggleBigMap();
     void regenerateMap();
@@ -275,10 +281,10 @@ public:
     const std::string& currentMapName() const { return mapName; }
     void selectWeapon(int weapon);
     void throwUtility();
-    void cycleUtility();
-    void grenadeKey(bool down);   // G: tap equips, hold aims, release throws (after a hold)
     void setLoadout(const loadout::Loadout& l);
     const loadout::Loadout& currentLoadout() const { return kit; }
+    // Screws the can on / off the gun in hand. There is no key for it: the can is chosen in the gunsmith and
+    // is on from deployment (this stays for the screenshot tool and the tests).
     void toggleSuppressor();
     void setYaw(double radians) { player.angle = radians; }
     // Screenshots: every other pane of every window is gone.
@@ -388,7 +394,7 @@ private:
     void spawnCivilians(int count, const IRect* area, int stage);
     double intimidateCd = 0;
     int surrenders = 0;
-    int intimidateHints = 0;   // times the 'press I' hint has been shown this session
+    int intimidateHints = 0;   // times the intimidate hint has been shown this session
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     void updateCivilian(Enemy& e, double dt);
@@ -528,7 +534,7 @@ public:
     };
     CompoundState compoundState() const;
     const Enemy* intimidateTarget() const;   // who the shout would reach: nearest in front, in range, in sight
-    void intimidate();   // the intimidate key: surrender or gunfire, see Balance.h
+    void intimidate();   // the shout (F when no door is in front): surrender or gunfire, see Balance.h
     void adjustScopeZoom(int dir) {
         if (wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5) {
             scopeStep = std::max(0, std::min(2, scopeStep - dir));
@@ -580,7 +586,7 @@ private:
     void buildLights();
     // A fitted flashlight that is switched on: a cone of white light along the view (brightens walls, floor and
     // soldiers inside it) that also makes the player easier to spot.
-    bool flashlightOn() const { return wdef().light && player.laserOn && !player.holstered && player.health > 0; }
+    bool flashlightOn() const { return wdef().light && player.flashOn && !player.holstered && player.health > 0; }
     static double flashlightCone(double relAngle);                    // 0..1 across the beam
     static double flashlightFall(double dist) { return dist >= 1200 ? 0.0 : std::pow(1.0 - dist / 1200.0, 1.5); }
     double flashlightBoost(double relAngle, double dist) const {     // extra brightness (0 = none), 0..1.5
@@ -813,7 +819,7 @@ private:
     // ---- equipped utility / trajectory preview ----
     bool utilEquipped = false;
     bool gDown = false;
-    bool gWasEquipped = false;
+    bool medEquipped = false;   // a medkit is in hand (click uses it)
     double gDownT = 0;
     double equipAnim = 0;     // 0 gun up .. 1 grenade up
     struct TrajPt {

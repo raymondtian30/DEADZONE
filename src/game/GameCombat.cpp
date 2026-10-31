@@ -190,7 +190,7 @@ void Game::shootOne() {
     if (now - lastShot < wd.fireDelay) {
         return;
     }
-    if (player.reloading || player.suppressorT > 0 || utilEquipped) {
+    if (player.reloading || player.suppressorT > 0 || utilEquipped || medEquipped) {
         return;
     }
 
@@ -519,7 +519,7 @@ void Game::setBackpackBag(const inv::Bag& b) {
     player.loadT = 0;       // a manual load in progress is abandoned
 }
 
-// U: thumb loose rounds (from ammo boxes) into an empty magazine, or into the gun's own magazine when
+// Thumb loose rounds (from ammo boxes) into an empty magazine, or into the gun's own magazine when
 // there is no empty one. Takes a few seconds; sprinting, firing, a reload or a hit stops it.
 void Game::loadMagazines() {
     if (player.health <= 0 || player.loadT > 0) {
@@ -599,13 +599,22 @@ void Game::jump() {
 }
 
 void Game::toggleLaser() {
-    if (wdef().laser == 0 && !wdef().light) {
-        shootMsg("NO LASER OR FLASHLIGHT FITTED");
+    if (wdef().laser == 0) {
+        shootMsg("NO LASER FITTED");
         return;
     }
     player.laserOn = !player.laserOn;
-    const char* what = wdef().laser == 0 ? "FLASHLIGHT" : wdef().light ? "LASER + FLASHLIGHT" : "LASER";
-    shootMsg(std::string(what) + (player.laserOn ? " ON" : " OFF"));
+    shootMsg(std::string("LASER") + (player.laserOn ? " ON" : " OFF"));
+    selectorClick();
+}
+
+void Game::toggleFlashlight() {
+    if (!wdef().light) {
+        shootMsg("NO FLASHLIGHT FITTED");
+        return;
+    }
+    player.flashOn = !player.flashOn;
+    shootMsg(std::string("FLASHLIGHT") + (player.flashOn ? " ON" : " OFF"));
     selectorClick();
 }
 
@@ -1743,7 +1752,7 @@ void Game::updateEffects(double dt) {
 // Recoil, ejected shell, procedural bob and sway.
 void Game::updateViewmodel(double dt) {
     muzzle = std::max(0.0, muzzle - dt * 6.0);
-    equipAnim += ((utilEquipped ? 1.0 : 0.0) - equipAnim) * std::min(1.0, dt * 10.0);
+    equipAnim += ((utilEquipped || medEquipped ? 1.0 : 0.0) - equipAnim) * std::min(1.0, dt * 10.0);
     if (gDown) {
         gDownT += dt;
     }

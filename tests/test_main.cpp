@@ -318,12 +318,14 @@ struct GameTest {
         game.slotDef[game.player.weapon].light = kind == 4;
         game.slotDef[game.player.weapon].laser = kind == 4 ? 0 : kind;
         game.player.laserOn = true;
+        game.player.flashOn = true;
     }
     bool flashlightOn() { return game.flashlightOn(); }
     static double cone(double a) { return Game::flashlightCone(a); }
     static double fall(double d) { return Game::flashlightFall(d); }
     double flashBoost(double rel, double dist) { return game.flashlightBoost(rel, dist); }
     void toggleLaser() { game.toggleLaser(); }
+    void toggleFlash() { game.toggleFlashlight(); }
     double throwDistance(double pitch) {   // how far a frag lands from the player over its fuse
         game.player.pitch = pitch;
         Grenade g = game.makeThrown(0);
@@ -391,7 +393,14 @@ struct GameTest {
     const env::Setting& envResolved() { return game.envResolved; }
     const env::Look& envLook() { return game.envLook; }
     void noise(double db) { game.playerNoise(db, sound::Category::Footstep, "TEST"); }
-    void gkey(bool down) { game.grenadeKey(down); }
+    void utilKey(int idx) { game.utilityKey(idx); }
+    void release() { game.releaseTrigger(); }
+    void selectKey(int slot) { game.selectKey(slot); }
+    void medkitKey() { game.medkitKey(); }
+    void flashKey() { game.toggleFlashlight(); }
+    bool medEquipped() { return game.medEquipped; }
+    double intimidateCd() { return game.intimidateCd; }
+    double slotSuppressedDb(int s) { return game.slotDef[s].suppressedDb; }
     bool equipped() { return game.utilEquipped; }
     size_t trajSize() { return game.traj.size(); }
     Vec2 trajLanding() { return game.trajLanding; }
@@ -1807,42 +1816,51 @@ TEST(windows_only_break_at_window_height_and_not_on_the_frame) {
     CHECK(!midPath.stopped && midPath.holes.empty());   // glass leaves no bullet holes, it just breaks
 }
 
-TEST(g_equips_click_throws_and_hold_shows_the_arc) {
+TEST(utility_key_equips_hold_click_aims_and_release_throws) {
     GameTest t;
     t.setMap({});
     t.placePlayer(1000, 1800, 0);
     int before = t.player().util[loadout::UTIL_FRAG];
     CHECK(before > 0);
-    // Tap: the grenade is in hand and the gun cannot fire.
-    t.gkey(true);
-    t.run(0.05);
-    t.gkey(false);
-    CHECK(t.equipped());
+    // Key 3: the first utility is in hand and the gun cannot fire.
+    t.utilKey(0);
+    CHECK(t.equipped() && t.player().utilSel == t.game.currentLoadout().util[0]);
     int mag = t.player().mag[0];
     t.shoot();
     CHECK(t.player().mag[0] == mag);
-    // Tapping again puts it away.
-    t.gkey(true);
-    t.gkey(false);
+    // The same key again puts it away.
+    t.utilKey(0);
     CHECK(!t.equipped());
-    // Equip, then click: throws it and the gun comes back.
-    t.gkey(true);
-    t.gkey(false);
-    CHECK(t.equipped());
+    // Equip, then click and release: throws it and the gun comes back. A bare press does not throw yet.
+    t.utilKey(0);
     t.click();
+    CHECK(t.equipped() && t.grenades().empty());
+    t.release();
     CHECK(!t.equipped() && t.grenades().size() == 1);
     CHECK(t.player().util[loadout::UTIL_FRAG] == before - 1);
     t.run(0.6);
     t.shoot();
     CHECK(t.player().mag[0] == mag - 1);            // shooting works again
+    // Key 4 takes out the second utility, and releasing LMB with a gun in hand throws nothing.
+    t.run(0.3);
+    t.utilKey(1);
+    CHECK(t.equipped() && t.player().utilSel == t.game.currentLoadout().util[1]);
+    t.utilKey(0);
+    CHECK(t.equipped() && t.player().utilSel == t.game.currentLoadout().util[0]);   // switching straight over
+    t.selectKey(0);
+    CHECK(!t.equipped());
+    const size_t thrown = t.grenades().size();
+    t.release();
+    CHECK(t.grenades().size() == thrown);
 }
 
-TEST(holding_g_previews_the_real_flight_and_releasing_throws) {
+TEST(holding_lmb_with_a_utility_previews_the_real_flight_and_releasing_throws) {
     GameTest t;
     t.setMap({});
     t.placePlayer(1000, 1800, 0);
     t.player().pitch = 0.0;
-    t.gkey(true);
+    t.utilKey(0);
+    t.click();
     t.run(0.1);
     CHECK(t.trajSize() == 0);                       // not held long enough yet
     t.run(0.3);
@@ -1850,10 +1868,10 @@ TEST(holding_g_previews_the_real_flight_and_releasing_throws) {
     Vec2 predicted = t.trajLanding();
     CHECK(predicted.x > 1200);                      // it goes forward
     size_t before = t.grenades().size();
-    t.gkey(false);                                  // release: throws
+    t.release();                                    // release: throws
     CHECK(t.grenades().size() == before + 1);
     Vec2 last{0, 0};
-    t.run(loadout::utilDef(loadout::UTIL_FRAG).fuse + 0.5, {}, [&] {
+    t.run(loadout::utilDef(t.game.currentLoadout().util[0]).fuse + 0.5, {}, [&] {
         if (!t.grenades().empty()) {
             last = {t.grenades()[0].x, t.grenades()[0].y};
         }
@@ -2228,7 +2246,7 @@ TEST(load_magazines_has_its_own_key) {
     CHECK(s.keys[settings::ACT_LOAD_MAGS] == 'U');
     for (int a = 0; a < settings::ACTION_COUNT; a++) {
         for (int b = a + 1; b < settings::ACTION_COUNT; b++) {
-            CHECK_MSG(s.keys[a] != s.keys[b], "%d and %d share a key", a, b);
+            CHECK_MSG(s.keys[a] == settings::kKeyNone || s.keys[a] != s.keys[b], "%d and %d share a key", a, b);
         }
     }
 }
@@ -3979,12 +3997,12 @@ TEST(a_surrendered_soldier_does_not_count_toward_a_stage) {
     CHECK(t.stageLeft(0) == before);
 }
 
-TEST(intimidate_has_a_default_key_that_can_be_rebound) {
+TEST(intimidate_shares_the_door_key_and_it_can_be_rebound) {
     settings::Settings s;
-    CHECK(s.keys[settings::ACT_INTIMIDATE] == 'I');
-    s.rebind(settings::ACT_INTIMIDATE, 'Y');
-    CHECK(s.keys[settings::ACT_INTIMIDATE] == 'Y');
-    CHECK(std::string(settings::actionName(settings::ACT_INTIMIDATE)) == "INTIMIDATE");
+    CHECK(s.keys[settings::ACT_INTERACT] == 'F');
+    s.rebind(settings::ACT_INTERACT, 'I');
+    CHECK(s.keys[settings::ACT_INTERACT] == 'I');
+    CHECK(std::string(settings::actionName(settings::ACT_INTERACT)).find("INTIMIDATE") != std::string::npos);
 }
 
 TEST(grenades_are_thrown_far_and_harder_when_aimed_up) {
@@ -4024,9 +4042,9 @@ TEST(a_flashlight_lights_a_cone_toggles_with_the_laser_key_and_reveals_the_playe
     t.fitLaserKind(4);
     CHECK(t.flashlightOn() && t.flashBoost(0, 300) > 0.5);
     CHECK(t.flashBoost(0.6, 300) == 0.0);                           // outside the beam
-    t.toggleLaser();                                                // the laser key switches it off
+    t.toggleFlash();                                                // the flashlight key switches it off
     CHECK(!t.flashlightOn() && t.flashBoost(0, 300) == 0.0);
-    t.toggleLaser();
+    t.toggleFlash();
     CHECK(t.flashlightOn());
     // A torch makes the soldier see you faster than the same view without it.
     auto timeToNotice = [](bool torch) {
@@ -4866,20 +4884,178 @@ TEST(inventory_roundtrips_through_the_game) {
     CHECK(p.medkits == 1 && p.magsHeld[0] == 3 && t.game.carryKg() < kg0);
 }
 
-TEST(backpack_key_has_a_default_and_old_settings_migrate) {
+TEST(backpack_key_has_a_default) {
     settings::Settings s;
     CHECK(s.keys[settings::ACT_INVENTORY] == 'G');
-    // An old file (no version) that had G on another action: that action goes back to its own default.
+}
+
+// ---- default controls ----
+TEST(default_bindings_match_the_documented_layout) {
+    using namespace settings;
+    Settings s;
+    const struct { Action a; int key; } expect[] = {
+        {ACT_FORWARD, 'W'}, {ACT_BACK, 'S'}, {ACT_LEFT, 'A'}, {ACT_RIGHT, 'D'}, {ACT_SPRINT, 340}, {ACT_CROUCH, 'C'},
+        {ACT_LEAN_LEFT, 'Q'}, {ACT_LEAN_RIGHT, 'E'}, {ACT_JUMP, 32}, {ACT_INTERACT, 'F'}, {ACT_FIRE, kMouseBase},
+        {ACT_FIRE_ALT, kKeyNone}, {ACT_AIM, kMouseBase + 1}, {ACT_RELOAD, 'R'}, {ACT_MELEE, 'Z'}, {ACT_FIRE_MODE, 'V'},
+        {ACT_PRIMARY, '1'}, {ACT_SECONDARY, '2'}, {ACT_UTIL1, '3'}, {ACT_UTIL2, '4'}, {ACT_MEDKIT, '5'},
+        {ACT_LASER, 'J'}, {ACT_FLASHLIGHT, 'Y'}, {ACT_NVG, 'N'}, {ACT_INVENTORY, 'G'},
+    };
+    for (const auto& e : expect) {
+        CHECK_MSG(s.keys[e.a] == e.key, "%s is %d, expected %d", actionName(e.a), s.keys[e.a], e.key);
+    }
+    // No two bound actions share a key; the alternate fire key is free; nothing is left for map switching or the
+    // suppressor (the action list has no entry for either).
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        for (int b = a + 1; b < ACTION_COUNT; b++) {
+            CHECK_MSG(s.keys[a] == kKeyNone || s.keys[a] != s.keys[b], "%d and %d share a key", a, b);
+        }
+    }
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        const std::string n = actionName(a);
+        CHECK(n.find("NEW MAP") == std::string::npos && n.find("SUPPRESSOR") == std::string::npos);
+    }
+    // An unbound action can be bound and cleared again, and survives the settings file.
+    s.rebind(ACT_FIRE_ALT, 'B');
+    CHECK(s.keys[ACT_FIRE_ALT] == 'B');
+    s.rebind(ACT_FIRE_ALT, kKeyNone);
+    CHECK(s.keys[ACT_FIRE_ALT] == kKeyNone);
+    const std::string path = "build/test_unbound.txt";
+    CHECK(s.save(path));
+    Settings b;
+    b.keys[ACT_FIRE_ALT] = 'B';
+    CHECK(b.load(path) && b.keys[ACT_FIRE_ALT] == kKeyNone);
+    std::remove(path.c_str());
+}
+
+TEST(old_settings_files_keep_their_options_but_get_the_new_controls) {
+    using namespace settings;
     const std::string path = "build/test_old_settings.txt";
     {
-        std::ofstream out(path);
-        out << "mouse_sens 1.5\nkey_" << settings::ACT_GRENADE << " 71\n";
+        std::ofstream out(path);   // no settings_version line: written before the controls changed
+        out << "mouse_sens 1.5\ngore 0\nkey_0 90\nkey_4 88\nkey_11 1002\n";
     }
-    settings::Settings b;
+    Settings b;
     CHECK(b.load(path));
-    CHECK(b.mouseSens == 1.5 && b.keys[settings::ACT_INVENTORY] == 'G');
-    CHECK(b.keys[settings::ACT_GRENADE] == settings::defaultKey(settings::ACT_GRENADE));
+    CHECK(b.mouseSens == 1.5 && !b.gore);
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        CHECK_MSG(b.keys[a] == defaultKey(a), "action %d kept an old key", a);
+    }
+    // Saving stamps the version, and a current file's keys are read back.
+    b.rebind(ACT_RELOAD, 'T');
+    CHECK(b.save(path));
+    Settings c;
+    CHECK(c.load(path) && c.keys[ACT_RELOAD] == 'T' && c.mouseSens == 1.5);
     std::remove(path.c_str());
+}
+
+TEST(pressing_the_gun_key_again_holsters_it) {
+    GameTest t;
+    t.setMap({});
+    CHECK(!t.holstered() && t.player().weapon == 0);
+    t.selectKey(0);                                  // the gun in hand: put it away
+    CHECK(t.holstered());
+    t.selectKey(0);                                  // again: take it out
+    CHECK(!t.holstered() && t.player().weapon == 0);
+    t.selectKey(1);                                  // the other gun
+    CHECK(!t.holstered() && t.player().weapon == 1);
+    t.selectKey(1);
+    CHECK(t.holstered());
+    t.selectKey(0);                                  // from empty hands any gun key draws that gun
+    CHECK(!t.holstered() && t.player().weapon == 0);
+    // With a utility in hand the gun key brings the gun back instead of holstering.
+    t.utilKey(0);
+    CHECK(t.equipped());
+    t.selectKey(0);
+    CHECK(!t.equipped() && !t.holstered() && t.player().weapon == 0);
+    // Holstered guns do not fire.
+    t.selectKey(0);
+    const int mag = t.player().mag[0];
+    t.shoot();
+    CHECK(t.holstered() && t.player().mag[0] == mag);
+}
+
+TEST(medkit_key_takes_it_out_and_a_click_uses_it) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.medkitKey();
+    CHECK(!t.medEquipped());                         // full health: nothing to treat
+    t.setHealth(30);
+    t.medkitKey();
+    CHECK(t.medEquipped() && t.healT() == 0);
+    const int mag = t.player().mag[0];
+    t.shoot();
+    CHECK(t.player().mag[0] == mag);                 // the gun is down
+    t.medkitKey();                                   // the key again puts it away
+    CHECK(!t.medEquipped());
+    t.medkitKey();
+    t.click();                                       // click: treatment starts
+    CHECK(!t.medEquipped() && t.healT() > 1.9);
+    t.run(2.6);
+    CHECK(t.player().health == 100 && t.medkits() == 1);
+}
+
+TEST(flashlight_and_laser_have_separate_switches) {
+    GameTest t;
+    t.setMap({});
+    t.fitLaserKind(1);                               // a red laser
+    t.toggleFlash();
+    CHECK(t.laserOn());                              // no flashlight fitted: the flashlight key does nothing to the laser
+    t.toggleLaser();
+    CHECK(!t.laserOn());
+    GameTest u;
+    u.setMap({});
+    u.fitLaserKind(4);                               // a flashlight
+    u.toggleLaser();
+    CHECK(u.flashlightOn());                         // the laser key leaves the flashlight alone
+    u.toggleFlash();
+    CHECK(!u.flashlightOn());
+}
+
+TEST(f_opens_a_door_when_aimed_at_one_and_shouts_otherwise) {
+    std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
+    Door door(2000, 1745, 30, 110, 0, 120);
+    // Door in front: the held key opens it and no shout goes out.
+    GameTest t;
+    t.setMap(wall, {door});
+    t.placePlayer(1880, 1800, 0);
+    t.addEnemy(1500, 1800, 3.14159, bal::Personality::Cautious);   // behind the player's back, out of the shout's cone
+    t.game.interactKey();
+    CHECK(t.intimidateCd() == 0);
+    InputState hold;
+    hold.interact = true;
+    t.run(0.3, hold);
+    CHECK(t.doors()[0].opening);
+    // No door: the same key shouts.
+    GameTest s;
+    s.setMap({});
+    s.placePlayer(1000, 1800, 0);
+    s.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
+    s.game.interactKey();
+    CHECK(s.enemy(0).surrendered);
+}
+
+TEST(suppressor_is_chosen_in_the_gunsmith_and_starts_fitted) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    t.profile().suppressed[M4] = true;
+    t.profile().suppressed[REVOLVER] = true;         // cannot take one: ignored
+    Loadout k;
+    k.secondary = REVOLVER;
+    t.applyKit(k);
+    CHECK(t.player().suppressors[0] && !t.player().suppressors[1]);
+    CHECK(t.suppressed());
+    CHECK(t.slotSuppressedDb(0) > 0);
+    // It is saved with the profile.
+    const std::string path = "build/test_supp_profile.txt";
+    CHECK(t.profile().save(path));
+    Profile p;
+    CHECK(p.load(path) && p.suppressed[M4] && !p.suppressed[M9]);
+    std::remove(path.c_str());
+    k.primary = SMG;
+    t.applyKit(k);
+    CHECK(!t.player().suppressors[0]);
 }
 
 // ============================================================

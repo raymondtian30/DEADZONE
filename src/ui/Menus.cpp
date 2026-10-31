@@ -800,6 +800,12 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         smithZoom_ = 1;
         smithPanX_ = smithPanY_ = 0;
     }
+    // The suppressor (chosen here only; it is on from deployment): a free toggle for guns that take one.
+    hoverSuppressor_ = inside(mx, my, kSmithStageX + kSmithStageW - 150, 254, 130, 24);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverSuppressor_ && loadout::def(smithWeapon_).suppressedDb > 0) {
+        profile.suppressed[smithWeapon_] = !profile.suppressed[smithWeapon_];
+        return MenuAction::ProfileChanged;
+    }
     hoverStrip_ = inside(mx, my, kSmithStageX + kSmithStageW - 150, 190, 130, 28);
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverStrip_) {
         fitNow = attach::Fit{};   // every part off, mounts back to where the gun puts them
@@ -947,6 +953,13 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         g.setFont(11, true);
         g.setColor(moved ? pal::White : RGBA(255, 255, 255, 90));
         centered(g, "RESET VIEW", kSmithStageX + kSmithStageW - 85, 240);
+        const bool canSuppress = base.suppressedDb > 0;
+        const bool suppOn = canSuppress && profile.suppressed[smithWeapon_];
+        g.setColor(suppOn ? RGBA(120, 200, 255, hoverSuppressor_ ? 110 : 70) : RGBA(255, 255, 255, canSuppress ? (hoverSuppressor_ ? 70 : 34) : 14));
+        g.fillRoundRect(kSmithStageX + kSmithStageW - 150, 254, 130, 24, 10, 10);
+        g.setFont(11, true);
+        g.setColor(canSuppress ? pal::White : RGBA(255, 255, 255, 90));
+        centered(g, !canSuppress ? "NO SUPPRESSOR" : suppOn ? "SUPPRESSOR: ON" : "SUPPRESSOR: OFF", kSmithStageX + kSmithStageW - 85, 270);
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 110));
         centered(g, "RIGHT-DRAG TURN    MIDDLE-DRAG MOVE    WHEEL ZOOM", kSmithStageX + kSmithStageW / 2.0, 676);
@@ -1388,8 +1401,8 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     }
     const char* const keys[10][2] = {
         {"WASD / MOUSE", "Move / look"}, {"SHIFT / C", "Sprint / crouch"}, {"LMB / RMB", "Fire / aim"},
-        {"T", "Suppressor"},             {"G / H", "Throw / switch utility"}, {"X (hold)", "Open / pick lock"},
-        {"F", "Kick door"},              {"B", "Night vision"},            {"V", "Fire mode"},
+        {"1 / 2", "Gun / holster"}, {"3 / 4", "Utility (hold, release)"}, {"5", "Medkit (click)"},
+        {"F", "Open door / shout"},      {"G", "Backpack"},                {"J / Y / N", "Laser / light / NVG"},
         {"ESC", "Pause"},
     };
     for (int k = 0; k < 10; k++) {
@@ -2036,6 +2049,9 @@ constexpr double kKeyBoxW = 120;
 } // namespace
 
 std::string keyName(int code) {
+    if (code == settings::kKeyNone) {
+        return "UNBOUND";
+    }
     if (code >= settings::kMouseBase) {
         const int b = code - settings::kMouseBase;
         static const char* const names[] = {"LEFT CLICK", "RIGHT CLICK", "MIDDLE CLICK"};
@@ -2329,7 +2345,7 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
         return MenuAction::None;
     }
     if (IsKeyPressed(KEY_BACKSPACE) || IsKeyPressed(KEY_DELETE)) {
-        s.rebind(keyFocus_, settings::defaultKey(keyFocus_));
+        s.rebind(keyFocus_, settings::defaultKey(keyFocus_));   // (an unbound default clears the key)
         return MenuAction::SettingsChanged;
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {

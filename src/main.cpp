@@ -70,18 +70,27 @@ std::string findAssetsDir() {
 
 // A binding is a keyboard code or kMouseBase + mouse button. Either shift counts as shift.
 bool bindDown(int code) {
+    if (code == settings::kKeyNone) {
+        return false;
+    }
     if (code >= settings::kMouseBase) {
         return IsMouseButtonDown(code - settings::kMouseBase);
     }
     return IsKeyDown(code) || (code == KEY_LEFT_SHIFT && IsKeyDown(KEY_RIGHT_SHIFT));
 }
 bool bindPressed(int code) {
+    if (code == settings::kKeyNone) {
+        return false;
+    }
     if (code >= settings::kMouseBase) {
         return IsMouseButtonPressed(code - settings::kMouseBase);
     }
     return IsKeyPressed(code) || (code == KEY_LEFT_SHIFT && IsKeyPressed(KEY_RIGHT_SHIFT));
 }
 bool bindReleased(int code) {
+    if (code == settings::kKeyNone) {
+        return false;
+    }
     if (code >= settings::kMouseBase) {
         return IsMouseButtonReleased(code - settings::kMouseBase);
     }
@@ -113,25 +122,24 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
     if (pressed(ACT_FIRE_ALT)) game.pressSpaceTrigger();
     if (pressed(ACT_RELOAD)) game.startReload();
     if (pressed(ACT_MELEE)) game.meleeKey();
-    if (pressed(ACT_MEDKIT)) game.useMedkit();
+    if (pressed(ACT_MEDKIT)) game.medkitKey();
     if (pressed(ACT_LOAD_MAGS)) game.loadMagazines();
     if (pressed(ACT_JUMP)) game.jump();
     if (pressed(ACT_LASER)) game.toggleLaser();
+    if (pressed(ACT_FLASHLIGHT)) game.toggleFlashlight();
     if (pressed(ACT_HOLSTER)) game.toggleHolster();
     if (pressed(ACT_BIG_MAP)) game.toggleBigMap();
-    if (pressed(ACT_NEW_MAP)) game.regenerateMap();
     if (pressed(ACT_FIRE_MODE)) game.cycleFireMode();
-    if (pressed(ACT_PRIMARY)) game.selectWeapon(0);
-    if (pressed(ACT_SECONDARY)) game.selectWeapon(1);
+    if (pressed(ACT_PRIMARY)) game.selectKey(0);
+    if (pressed(ACT_SECONDARY)) game.selectKey(1);
+    if (pressed(ACT_UTIL1)) game.utilityKey(0);
+    if (pressed(ACT_UTIL2)) game.utilityKey(1);
     if (pressed(ACT_CAMERA)) game.toggleCamera();
     if (pressed(ACT_KICK)) game.kickDoor();
-    if (pressed(ACT_GRENADE)) game.grenadeKey(true);
-    if (bindReleased(s.keys[ACT_GRENADE])) game.grenadeKey(false);
     if (pressed(ACT_NVG)) game.toggleNvg();
-    if (pressed(ACT_UTILITY)) game.cycleUtility();
-    if (pressed(ACT_SUPPRESSOR)) game.toggleSuppressor();
-    if (pressed(ACT_INTIMIDATE)) game.intimidate();
+    if (pressed(ACT_INTERACT)) game.interactKey();
     if (pressed(ACT_FIRE)) game.pressTrigger();
+    if (bindReleased(s.keys[ACT_FIRE])) game.releaseTrigger();
 }
 
 } // namespace
