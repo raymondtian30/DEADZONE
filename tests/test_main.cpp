@@ -1724,6 +1724,33 @@ TEST(bullets_drop_slightly_and_are_zeroed_at_the_zero_range) {
     CHECK(height(1500) > 0 && height(1500) < 0.02);
 }
 
+TEST(bullets_are_fast_and_drop_sixty_percent_less) {
+    CHECK(cfg::PLAYER_BULLET_SPEED >= 9000);
+    CHECK(std::fabs(cfg::BULLET_DROP - 0.05 * 0.4) < 1e-12);
+}
+
+TEST(a_fast_bullet_does_not_tunnel_through_a_thick_wall_or_an_enemy) {
+    auto lost = [](bool wall, int wallW) {
+        GameTest t;
+        if (wall) {
+            t.setMap({{1500, 800, wallW, 600}});
+        } else {
+            t.setMap({});
+        }
+        t.placePlayer(1000, 1010, 0);
+        t.addEnemy(2200, 1010, cfg::kPi, bal::Personality::Cautious);
+        t.enemy(0).health = 1000;
+        t.enemy(0).stun = 1000;
+        t.shoot();
+        t.run(0.5);
+        return 1000.0 - t.enemy(0).health;
+    };
+    const double open = lost(false, 0);
+    CHECK(open > 0);                      // a round at 9600 u/s still hits a target 1200 units away
+    CHECK(lost(true, 400) == 0);          // a very thick wall stops it
+    CHECK(lost(true, 8) < open);          // a thin wall is not skipped over: it still costs the round damage
+}
+
 TEST(you_can_kill_someone_through_a_window_you_are_standing_right_at) {
     // Close to the glass the crosshair is on the wall (125 units away); rounds must not converge on that
     // point and fly off at an angle - they have to go through the window and hit what is behind it.

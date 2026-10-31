@@ -161,7 +161,7 @@ Bullets go through cover. Each round carries a penetration power and each materi
 
 Rounds are now swept along their whole path each frame, so a low frame rate cannot make a bullet skip over a thin wall.
 
-**Long shots.** Every gun except the shotgun now keeps its rounds flying about 4800 units (the SMG, pistols and machine pistol used to give up at 2900 to 3200, which made far-away enemies unhittable). Rounds drop very slightly (`BULLET_DROP` in [src/core/Config.h](src/core/Config.h)) and are zeroed at 3000 units, so the sag is only a few percent of a body height even at the extreme end; and the hit width grows a little with distance flown (up to 14 units) because far targets are tiny. Rounds in flight leave a short glowing streak you can follow down range.
+**Long shots.** Every gun except the shotgun now keeps its rounds flying about 4800 units (the SMG, pistols and machine pistol used to give up at 2900 to 3200, which made far-away enemies unhittable). Rounds fly three times faster than before (`PLAYER_BULLET_SPEED` 9600 units/s) and drop 60% less (`BULLET_DROP` in [src/core/Config.h](src/core/Config.h)); they are zeroed at 3000 units, so the sag is a tiny fraction of a body height even at the extreme end. The whole path a round covers each frame is swept for walls and targets, so speed never lets it skip through thin walls or enemies; and the hit width grows a little with distance flown (up to 14 units) because far targets are tiny. Rounds in flight leave a short glowing streak you can follow down range.
 
 ## The maps
 
@@ -392,4 +392,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.23.0
+version 10.24.0
