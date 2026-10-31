@@ -284,6 +284,11 @@ void Game::updateTransits(double dt) {
             in.lkp = {player.x, player.y};
             in.lkpAge = 0;
             in.aw.alarm();
+            in.duty = 0;                    // whatever lane he was holding upstairs, he is hunting now
+            clearGoal(in);
+            setTactic(in, Tactic::Search);
+            buildSearch(in, in.lkp);
+            in.thinkT = 0;
         } else {
             SoundEvent ev;
             ev.x = look.x;

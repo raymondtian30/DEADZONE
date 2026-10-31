@@ -464,6 +464,7 @@ private:
     void thinkCombat(Enemy& enemy);
     bool soundMovingAway(const Enemy& enemy) const;
     bool holdsPosition(const Enemy& enemy) const;
+    bool squadActive(const Enemy& self) const;
     int checkRank(const Enemy& enemy, Vec2 target) const;
     int soldiersPushing(const Enemy& enemy) const;
     int soldiersAssaulting(const Enemy& enemy) const;

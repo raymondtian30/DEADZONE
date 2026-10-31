@@ -279,7 +279,7 @@ Enemies move through four awareness states. Each step down takes time: they stay
 
 1. **Unaware:** patrol a route, or hold a sentry post and scan.
 2. **Suspicious:** freeze, turn toward the noise or glimpse, then investigate it cautiously and check nearby spots. Stalker types quietly **follow** a noise that is moving away.
-3. **Alert:** know something is wrong but not where you are. A heard shot or radio call sends the **nearest two** soldiers (a pair) to check the spot at a walk; everyone else **holds**: they take a concealed position covering a doorway or lane toward it, and sentries stay on their post. Nobody sprints at a noise and nobody fires without seeing you. They react faster and see wider and further.
+3. **Alert:** know something is wrong but not where you are. A heard shot or radio call sends the **nearest two** soldiers (a pair) to check the spot at a walk; everyone else **holds**: they take a concealed position covering a doorway or lane toward it, and sentries stay on their post. Nobody sprints at a noise and nobody fires without seeing you. They react faster and see wider and further. A holder is not left sitting: if nobody else is going after the alarm (the pair is dead or never came) or after about 18 seconds, it searches instead.
 4. **Combat:** identified by sight (never through walls). They shout and **radio up to three squad mates within about 13 m** with a rough last-known position (not your live one): the two nearest go and look, the rest hold angles. Only soldiers who have actually identified you fire. They keep moving, take cover (no more than two press you in the open at once), lay suppressive fire on the corner you vanished behind (only if they saw you go there), then close in on your last known position carefully, **two at a time**, while the others cover. Searches and holds wear off gradually and they drift back to their posts.
 
 Squad tactics are re-evaluated every second. One enemy keeps you busy while up to two **flank** wide at a walk, from opposite sides, on routes that avoid your view (only one flanks if nobody has you in sight). Cautious ones **ambush** doorways ahead of where you are heading.
@@ -372,4 +372,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.6.0
+version 10.7.0

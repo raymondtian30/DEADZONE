@@ -148,6 +148,7 @@ inline constexpr double ROLE_MIN_TIME = 4.5;
 inline constexpr double FLANK_RADIUS_MIN = 340;
 inline constexpr double FLANK_RADIUS_MAX = 580;
 inline constexpr double AMBUSH_WAIT = 20;
+inline constexpr double HOLD_MAX = 18;            // longest a squad mate holds a lane before searching anyway
 inline constexpr int SEARCH_POINTS = 4;
 inline constexpr double SEARCH_RADIUS = 560;
 inline constexpr double PURSUE_GAP = 240;

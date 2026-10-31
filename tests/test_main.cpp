@@ -1070,6 +1070,23 @@ TEST(a_radio_call_wakes_a_few_nearby_and_most_of_them_hold) {
     CHECK(t.enemy(4).aw.state == AwareState::Unaware);
 }
 
+TEST(a_holder_is_sent_to_search_when_nobody_else_is_going_after_the_alarm) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(3300, 1800, 0);
+    Enemy& h = t.addEnemy(1800, 1800, 0, bal::Personality::Cautious);
+    h.aw.alarm();
+    h.aw.alarm();
+    h.duty = 1;                                   // told to hold a lane while a pair went to look...
+    h.tactic = Tactic::Ambush;
+    h.hasLkp = true;
+    h.lkp = {2600, 1800};
+    h.lkpAge = 0;
+    t.run(4.0);                                   // ...but the pair is gone (there is nobody else)
+    CHECK(t.enemy(0).duty == 0);
+    CHECK(t.enemy(0).tactic != Tactic::Ambush);   // he searches instead of sitting there for the whole alarm
+}
+
 TEST(nobody_fires_at_a_position_they_only_heard_about) {
     const bal::Personality kinds[4] = {bal::Personality::Aggressive, bal::Personality::Cautious,
                                        bal::Personality::Flanker, bal::Personality::Sentry};
@@ -1081,6 +1098,8 @@ TEST(nobody_fires_at_a_position_they_only_heard_about) {
         e.hasLkp = true;
         e.lkp = {2400, 1800};   // open ground in front of him, with a clear line to it
         e.lkpAge = 0;
+        e.lostSightT = 0.5;             // he lost sight half a second ago... but this position came from a sound
+        e.aw.sinceSeen = 0.5;
         t.placePlayer(3100, 1800, 0);   // the player is behind the wall
         t.player().health = 1e9;
         size_t shots = 0;

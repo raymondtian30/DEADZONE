@@ -424,6 +424,7 @@ void Game::onEnemyStateRaised(Enemy& e, AwareState from) {
             }
             break;
         case AwareState::Combat:
+            e.duty = 0;
             enemyVoice(e, Voice::TargetEngaged, true);
             emitSound(e.x, e.y, bal::NOISE_ENEMY_SHOUT, sound::Category::Voice, e.id);
             radioReport(e);
@@ -442,6 +443,9 @@ void Game::setTactic(Enemy& e, Tactic t) {
         return;
     }
     e.tactic = t;
+    if (t != Tactic::Ambush) {
+        e.duty = 0;   // a hold order only lasts while holding
+    }
     e.tacticT = 0;
     e.pausing = false;
     e.searchIdx = 0;
@@ -591,6 +595,14 @@ void Game::thinkAlert(Enemy& e) {
             buildSearch(e, target);
             break;
         case Tactic::Ambush:
+            // A holder is not left sitting if the ones sent to look are gone (dead, or never came), or after a while:
+            // the squad never goes entirely passive while the alarm is up.
+            if (e.duty == 1 && e.personality != bal::Personality::Sentry && (e.tacticT > bal::HOLD_MAX || !squadActive(e))) {
+                e.duty = 0;
+                setTactic(e, Tactic::Search);
+                buildSearch(e, target);
+                break;
+            }
             if (e.tacticT < bal::AMBUSH_WAIT || holdsPosition(e)) {
                 // Holders keep their angle until the alarm dies down; they go back to their post, not out to hunt.
                 if (!e.hasGoal) {
@@ -758,6 +770,17 @@ void Game::thinkCombat(Enemy& e) {
 // ============================================================
 
 // A soldier told to hold (by radio, or a sentry) keeps an angle rather than going to look.
+// Is anyone else in the alarm actually going after it (not holding a lane, not a sentry)?
+bool Game::squadActive(const Enemy& self) const {
+    for (const Enemy& o : enemies) {
+        if (&o != &self && !o.dead && !o.civilian && !o.surrendered && !dormant(o) && o.aw.atLeast(AwareState::Alert)
+                && !holdsPosition(o)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Game::holdsPosition(const Enemy& e) const {
     return e.duty == 1 || e.personality == bal::Personality::Sentry;
 }
@@ -768,10 +791,12 @@ int Game::checkRank(const Enemy& self, Vec2 target) const {
     int rank = 0;
     for (const Enemy& o : enemies) {
         if (&o == &self || o.dead || o.civilian || o.surrendered || dormant(o) || !o.aw.atLeast(AwareState::Alert)
-                || o.aw.state == AwareState::Combat || holdsPosition(o)) {
+                || o.aw.state == AwareState::Combat || holdsPosition(o) || o.tactic == Tactic::Flee || o.stun > 0
+                || o.blindT > 0) {
             continue;
         }
-        if (dist({o.x, o.y}, target) < mine) {
+        const double theirs = dist({o.x, o.y}, target);
+        if (theirs < mine || (theirs == mine && o.id < self.id)) {   // ties break on id
             rank++;
         }
     }
@@ -884,6 +909,7 @@ void Game::radioReport(Enemy& reporter) {
     std::vector<Enemy*> allies;
     for (Enemy& e : enemies) {
         if (&e != &reporter && !e.dead && !e.civilian && !e.surrendered && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
+                && e.personality != bal::Personality::Sentry   // a sentry holds his post anyway: he must not take a slot
                 && std::hypot(e.x - reporter.x, e.y - reporter.y) < bal::RADIO_RANGE) {
             allies.push_back(&e);
         }
@@ -910,6 +936,16 @@ void Game::radioReport(Enemy& reporter) {
         msg.line = i == 0 ? Voice::CallForBackup : msg.duty == 1 ? Voice::Hold : Voice::TargetEngaged;
         radioQueue.push_back(msg);
     }
+    if (checkers == 0 && !allies.empty() && !radioQueue.empty()) {
+        // Someone must go and look, however far the nearest man is.
+        for (size_t k = radioQueue.size(); k-- > 0;) {
+            if (radioQueue[k].to == allies[0]->id) {
+                radioQueue[k].duty = 0;
+                radioQueue[k].line = Voice::TargetEngaged;
+                break;
+            }
+        }
+    }
 }
 
 void Game::updateRadio(double dt) {
@@ -924,7 +960,9 @@ void Game::updateRadio(double dt) {
         }
         const AwareState before = e->aw.state;
         e->aw.alarm();
-        e->duty = m.duty;
+        if (before < AwareState::Alert) {
+            e->duty = m.duty;   // roles are given to those just woken; someone already busy keeps theirs
+        }
         e->hasLkp = true;
         e->lkp = m.pos;
         e->lkpVel = {0, 0};
