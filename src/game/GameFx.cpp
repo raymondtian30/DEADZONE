@@ -838,6 +838,8 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     }
 
     const double projection = projScale() * 0.96 * eyeFrac();
+    // The ceiling is (1 - eyeFrac) of a wall height above the eye, so crouching must push it further away, not nearer.
+    const double ceilProjection = projScale() * 0.96 * (1.0 - eyeFrac());
     const bool hasFloorTex = !floorTexture.empty();
     const int ftW = floorTexture.width;
     const int ftH = floorTexture.height;
@@ -876,7 +878,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
         for (int y = yBegin; y < yEnd; y++) {
             int dy = y - horizon;
             bool floor = dy >= 0;
-            double distance = projection / std::max(1.0, static_cast<double>(std::abs(dy)));
+            double distance = (floor ? projection : ceilProjection) / std::max(1.0, static_cast<double>(std::abs(dy)));
             distance = std::min(9000.0, distance);
             int fog = static_cast<int>(std::min(fogMax, distance * fogK));
             // Sky colour for this row (only used over outdoor zones).
