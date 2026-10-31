@@ -264,6 +264,7 @@ void Game::drawHUD(Canvas& g) {
     drawStatusCard(g);
     drawObjective(g);
     drawLastEnemies(g);
+    drawExtractionMarker(g);
     if (player.healT > 0) {
         // The medkit in hand and a progress bar.
         const double k = 1.0 - player.healT / bal::MEDKIT_TIME;

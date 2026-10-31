@@ -99,7 +99,7 @@ void Game::completeStage(int stage) {
         d.locked = false;
     }
     const bool last = currentStage() >= static_cast<int>(stages.size());
-    banner = last ? "ALL CLEAR  -  GO TO THE EXTRACTION POINT   +$" + std::to_string(reward)
+    banner = last ? "ALL CLEAR  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$" + std::to_string(reward)
                   : "STAGE CLEARED  -  OPEN THE GATE TO CONTINUE   +$" + std::to_string(reward);
     bannerT = 5.0;
     audio.playTone(660, 120, 0.2);
@@ -143,7 +143,7 @@ void Game::drawObjective(Canvas& g) const {
         text = "MISSION COMPLETE";
     } else if (cur >= static_cast<int>(stages.size())) {
         const int d = static_cast<int>(std::hypot(player.x - extraction.x, player.y - extraction.y) / 43.0);
-        text = "REACH THE EXTRACTION   " + std::to_string(d) + " m";
+        text = curLevel == 0 ? "REACH THE EXTRACTION   " + std::to_string(d) + " m" : "GO BACK TO THE GROUND FLOOR, THEN TO THE EXTRACTION";
     } else {
         text = "STAGE " + std::to_string(cur + 1) + "/" + std::to_string(stages.size()) + "   " + stages[static_cast<size_t>(cur)].title
                 + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";
@@ -213,5 +213,48 @@ void Game::drawLastEnemies(Canvas& g) const {
             g.setColor(RGBA(255, 255, 255, 220));
             g.drawString(txt, x - g.stringWidth(txt) / 2.0 - side * 4, y + 30);
         }
+    }
+}
+
+// Once every section is clear: a cyan beam standing at the extraction point (seen through walls), its distance,
+// and an arrow at the screen edge when it is off to the side or behind you.
+void Game::drawExtractionMarker(Canvas& g) const {
+    if (stages.empty() || missionDone || player.health <= 0 || curLevel != 0
+        || currentStage() < static_cast<int>(stages.size())) {
+        return;
+    }
+    const Vec2 e = eye();
+    const double dist = std::hypot(extraction.x - e.x, extraction.y - e.y);
+    const double rel = normAng(std::atan2(extraction.y - e.y, extraction.x - e.x) - player.angle);
+    const double half = viewFov() / 2;
+    const double pulse = 0.6 + 0.4 * std::sin(timeNow * 4.0);
+    const RGBA cyan(70, 220, 255, static_cast<int>(150 + 105 * pulse));
+    char txt[32];
+    std::snprintf(txt, sizeof txt, "EXTRACTION  %d m", static_cast<int>(dist / 43.0));
+    g.setFont(13, true);
+    if (std::fabs(rel) < half) {
+        const double x = WIDTH / 2.0 + rel / half * (WIDTH / 2.0);
+        const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
+        const double base = cameraHorizon() + wallH * eyeFrac();
+        const double top = std::max(130.0, base - wallH * 2.5);
+        const double bw = std::max(3.0, std::min(40.0, wallH * 0.22));
+        g.setColor(RGBA(70, 220, 255, static_cast<int>(60 + 50 * pulse)));
+        g.fillRect(x - bw / 2, top, bw, std::max(1.0, base - top));
+        g.setColor(cyan);
+        const double xs[4] = {x, x + 12, x, x - 12};
+        const double ys[4] = {top - 26, top - 14, top - 2, top - 14};
+        g.fillPolygon(xs, ys, 4);
+        g.setColor(RGBA(255, 255, 255, 230));
+        g.drawString(txt, x - g.stringWidth(txt) / 2.0, top - 34);
+    } else {
+        const double side = rel > 0 ? 1 : -1;
+        const double x = WIDTH / 2.0 + side * (WIDTH / 2.0 - 30);
+        const double y = HEIGHT / 2.0 - 60;
+        g.setColor(cyan);
+        const double xs[3] = {x - side * 14, x + side * 8, x + side * 8};
+        const double ys[3] = {y, y - 14, y + 14};
+        g.fillPolygon(xs, ys, 3);
+        g.setColor(RGBA(255, 255, 255, 230));
+        g.drawString(txt, x - g.stringWidth(txt) / 2.0 - side * 4 - side * 30, y + 30);
     }
 }

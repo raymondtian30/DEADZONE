@@ -329,6 +329,7 @@ private:
     void updateStages(double dt);
     void completeStage(int stage);
     void drawObjective(Canvas& g) const;
+    void drawExtractionMarker(Canvas& g) const;   // beam, distance and an edge arrow toward the extraction point
     void drawLastEnemies(Canvas& g) const;   // marks the final few soldiers of the section, through walls
     Vec2 stairCentre(const Stair& s) const { return {s.rect.x + s.rect.width / 2.0, s.rect.y + s.rect.height / 2.0}; }
     void onMapBuilt();
