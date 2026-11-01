@@ -270,6 +270,25 @@ void Game::drawDoorColumn(int i, int horizon, double ex, double ey, double rayAn
         bool plankSeam = static_cast<int>(along * 4 / length) != static_cast<int>((along + 2) * 4 / length);
         bool handle = std::fabs(along - length * 0.85) < 4;
 
+        // A door in the facade of a two-storey building: the storey above it is the neighbouring wall's, drawn
+        // through the same path so there is no gap of sky over the doorway.
+        if (curLevel == 0 && !upperBuildings.empty() && floorY - wallHeight > clipY0) {
+            const IRect dr = door.rect();
+            const bool alongX = door.w > door.h;
+            const int cx = dr.x + dr.width / 2, cy = dr.y + dr.height / 2;
+            const int probe[2][2] = {{alongX ? dr.x - 6 : cx, alongX ? cy : dr.y - 6},
+                                     {alongX ? dr.x + dr.width + 6 : cx, alongX ? cy : dr.y + dr.height + 6}};
+            for (const auto& pr : probe) {
+                const int wi = wallAt(pr[0], pr[1], 0.99);
+                if (wi >= 0 && (wallTint[wi] & kTintStorey)) {
+                    RayHit upper = hit;
+                    upper.idx = wi;
+                    upper.door = -1;
+                    drawWallSlice(i, horizon, ex, ey, rayAngle, upper, clipY0, std::min(clipY1, floorY - wallHeight), 0, LowHits());
+                    break;
+                }
+            }
+        }
         int top = std::max(0, floorY - wallHeight);
         for (int y = std::max(top, clipY0); y < std::min(clipY1, dsy); y++) {
             put(y, y >= dsy - std::max(1, wallHeight / 60) ? frame : lintel);
@@ -340,9 +359,18 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     bool fromOutside = false;
     {
         ZoneType z = zoneAt(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
-        // Well clear of the face: a building's zone can reach into its own wall, so a sample right at the
-        // surface still reads as indoors when you are standing in the street.
-        fromOutside = outdoor(zoneAt(hit.hx - std::cos(rayAngle) * 40, hit.hy - std::sin(rayAngle) * 40));
+        // The face seen is the street side of a two-storey building when the point just in front of it lies
+        // outside that building's footprint. (A zone test is unreliable here: zones overlap near the walls.)
+        // Only the first look counts, so the far side of a broken window never gets a storey over a ceiling.
+        if (curLevel == 0 && level == 0 && (wallTint[hit.idx] & kTintStorey)) {
+            const double wx = walls[hit.idx].x + walls[hit.idx].width / 2.0, wy = walls[hit.idx].y + walls[hit.idx].height / 2.0;
+            for (const IRect& b : upperBuildings) {
+                if (wx >= b.x - 4 && wx <= b.x + b.width + 4 && wy >= b.y - 4 && wy <= b.y + b.height + 4) {
+                    fromOutside = !b.contains(hit.hx - std::cos(rayAngle) * 20, hit.hy - std::sin(rayAngle) * 20);
+                    break;
+                }
+            }
+        }
         lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
         lit *= litFactor(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
         lit *= 1.0 + flashlightBoost(rayAngle - player.angle, correctedDistance);

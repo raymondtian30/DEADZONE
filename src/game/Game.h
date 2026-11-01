@@ -957,6 +957,7 @@ private:
         bool solid;
     };
     std::vector<DoorBox> doorBoxes;
+    std::vector<IRect> upperBuildings;   // ground floor: buildings with an upper floor (their doors get a second storey too)
 
     // ---- levels (GameLevels.cpp) ----
     // Everything that belongs to one floor of the map. The floor being played lives directly in the

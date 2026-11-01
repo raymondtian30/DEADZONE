@@ -38,6 +38,12 @@ void Game::loadLevel(int layout) {
     transits.clear();
     levels.clear();
     levels.resize(1 + level.floors.size());
+    upperBuildings.clear();
+    for (const auto& f : level.floors) {
+        if (f->level == 1) {
+            upperBuildings.push_back(f->footprint);
+        }
+    }
     curLevel = 0;
     applyEnvironment();   // first, so every floor's baked shading uses this map's sun
     // The floors above and below are built and put away; the ground floor is the one in play.

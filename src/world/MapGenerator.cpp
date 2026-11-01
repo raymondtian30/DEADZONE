@@ -1262,13 +1262,16 @@ void MapGenerator::addFloors() {
                     const IRect& w = L.walls[wi];
                     const bool inside = w.x >= b.r.x - 2 && w.y >= b.r.y - 2 && w.x + w.width <= b.r.x + b.r.width + 2
                             && w.y + w.height <= b.r.y + b.r.height + 2;
-                    const bool onEdge = w.x <= b.r.x + 2 || w.y <= b.r.y + 2 || w.x + w.width >= b.r.x + b.r.width - 2
-                            || w.y + w.height >= b.r.y + b.r.height - 2;
+                    // A shell piece is thin and flush with the outline, however short (the bits between a door
+                    // and a window are short, and a gap in the second storey shows as sky). A pillar or stub
+                    // that merely touches the outline is thicker than the shell and is left alone.
+                    const int shellT = kOuterT + 4;
+                    const bool onEdge = (w.x <= b.r.x + 2 && w.width <= shellT)
+                            || (w.y <= b.r.y + 2 && w.height <= shellT)
+                            || (w.x + w.width >= b.r.x + b.r.width - 2 && w.width <= shellT)
+                            || (w.y + w.height >= b.r.y + b.r.height - 2 && w.height <= shellT);
                     // Only full-height building walls (not crates or fences that happen to stand against them).
-                    // Only the long runs of the shell: a pillar or a stub inside the footprint is not a facade,
-                    // and drawing a second storey on it would leave a column standing over the roofline.
-                    const bool longRun = w.width >= 180 || w.height >= 180;
-                    if (inside && onEdge && longRun && L.wallHeight[wi] > 0.99f
+                    if (inside && onEdge && L.wallHeight[wi] > 0.99f
                         && (L.wallMat[wi] == WallMat::Brick || L.wallMat[wi] == WallMat::Concrete || L.wallMat[wi] == WallMat::Plaster)) {
                         L.wallTint[wi] |= kTintStorey;
                     }
