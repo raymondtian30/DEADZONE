@@ -90,8 +90,8 @@ void Game::drawEnemies(Canvas& g) {
         }
         double angle = normAng(std::atan2(dy, dx) - player.angle);
         // A body is wide on screen: keep one whose middle is just outside the view (see enemyCullAngle).
-        if (std::fabs(angle) < fov / 2 + enemyCullAngle(distance)) {
-            int sx = WIDTH / 2 + static_cast<int>(angle / (fov / 2) * (WIDTH / 2));
+        if (std::fabs(angle) < std::min(1.4, fov / 2 + enemyCullAngle(distance))) {
+            int sx = static_cast<int>(std::lround(screenXOfAngle(angle)));
             list.push_back({distance * std::cos(angle), sx, &enemy});
         }
     }

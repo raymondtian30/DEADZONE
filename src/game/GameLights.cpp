@@ -187,7 +187,7 @@ void Game::breakLightsNear(double x, double y, double radius) {
 namespace {
 
 constexpr int kShadeCell = 16;
-constexpr double kWallWorldHeight = 170;   // world units of a full-height wall, for shadow lengths
+constexpr double kWallWorldHeight = cfg::WALL_WORLD_HEIGHT;
 
 } // namespace
 

@@ -165,14 +165,15 @@ void Game::drawTracers(Canvas& g) const {
         if (!headOk || !tailOk || occluded(headX, tailDepth)) {
             continue;
         }
-        int cy = static_cast<int>(cameraHorizon());
+        const int headY = projectHeight(std::max(1.0, headDepth), bullet.height01).y;
+        const int tailY = projectHeight(std::max(1.0, tailDepth), bullet.height01).y;
         g.setStroke(5, Cap::Round);
         g.setColor(RGBA(255, 70, 35, 150));
-        g.drawLine(tailX, cy, headX, cy);
+        g.drawLine(tailX, tailY, headX, headY);
         g.setStroke(2, Cap::Round);
         g.setColor(pal::White);
-        g.drawLine(tailX, cy, headX, cy);
-        g.fillOval(headX - 4, cy - 4, 8, 8);
+        g.drawLine(tailX, tailY, headX, headY);
+        g.fillOval(headX - 4, headY - 4, 8, 8);
         g.setStroke(1);
     }
 }

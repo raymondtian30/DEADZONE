@@ -194,7 +194,7 @@ void Game::drawLastEnemies(Canvas& g) const {
         std::snprintf(txt, sizeof txt, "%d m", static_cast<int>(dist / 43.0));
         g.setFont(12, true);
         if (std::fabs(rel) < half) {
-            const double x = WIDTH / 2.0 + rel / half * (WIDTH / 2.0);
+            const double x = screenXOfAngle(rel);
             const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
             const double top = std::max(70.0, cameraHorizon() + wallH * eyeFrac() - wallH * 0.52 * 1.15 - 22);
             g.setColor(red);
@@ -234,7 +234,7 @@ void Game::drawExtractionMarker(Canvas& g) const {
     std::snprintf(txt, sizeof txt, "EXTRACTION  %d m", static_cast<int>(dist / 43.0));
     g.setFont(13, true);
     if (std::fabs(rel) < half) {
-        const double x = WIDTH / 2.0 + rel / half * (WIDTH / 2.0);
+        const double x = screenXOfAngle(rel);
         const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
         const double base = cameraHorizon() + wallH * eyeFrac();
         const double top = std::max(130.0, base - wallH * 2.5);

@@ -157,10 +157,9 @@ void Game::renderWorldPixels(int horizon) {
 
     // Each ray owns its own screen columns and zbuffer slot, so the wall
     // pass splits cleanly across threads.
-    const double fov = viewFov();
     parallelFor(0, NUM_RAYS, [&](int begin, int end) {
         for (int i = begin; i < end; i++) {
-            drawWallColumn(i, horizon, e.x, e.y, fov);
+            drawWallColumn(i, horizon, e.x, e.y);
         }
     });
 
@@ -200,7 +199,7 @@ void Game::renderWorldPixels(int horizon) {
     });
 }
 
-void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) {
+void Game::drawWallColumn(int i, int horizon, double ex, double ey) {
     float* depth = pixDepth.data();
 
     int sx = i * WIDTH / NUM_RAYS;
@@ -213,7 +212,7 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey, double fov) 
         }
     }
 
-    double rayAngle = player.angle - fov / 2 + (i / static_cast<double>(NUM_RAYS)) * fov;
+    double rayAngle = player.angle + columnAngle((i + 0.5) * WIDTH / static_cast<double>(NUM_RAYS));
     LowHits low;
     RayHit hit = raycast(ex, ey, rayAngle, VIEW_DIST, 0.999, &low);
 
@@ -506,7 +505,7 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         // Top surface (seen from above).
         for (int y = std::max(clipY0, top1); y < std::min(clipY1, top0); y++) {
             double dy = y - horizon;
-            double dist = std::fabs(dy) > 0.5 ? projScale() * (0.5 - h) / dy - 1 : d1;
+            double dist = std::fabs(dy) > 0.5 ? projScale() * (eyeFrac() - h) / dy - 1 : d1;
             dist = std::max(d0, std::min(d1, dist));
             double t = dist / fish;
             int wx = static_cast<int>(ex + ca * t);
@@ -661,7 +660,7 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     double wallH = std::min(HEIGHT * 2.0, projScale() / std::max(1.0, depth));
     SoldierPose pose;
     pose.height = wallH * (0.52 - player.crouchAmount * 0.2);
-    pose.feetY = cameraHorizon() + wallH * eyeFrac() - player.jumpH * wallH * 0.5;
+    pose.feetY = cameraHorizon() + wallH * standEyeFrac();   // the camera rises with the body
     pose.x = screenX + player.lean * pose.height * 0.12;
     // The camera may have been swung round: show the soldier from the angle it is now seen at.
     {

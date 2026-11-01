@@ -247,7 +247,7 @@ void Game::shootOne() {
     Vec2 aimHit = crosshairWorldHit();
     double baseAim = std::atan2(aimHit.y - by0, aimHit.x - bx0);
     const double baseVert = std::min(BULLET_VERTICAL_SPREAD, wd.spread);
-    const double muzzleH = (player.crouched ? 0.41 : 0.47) + player.jumpH * 0.5;
+    const double muzzleH = (player.crouched ? 0.41 : 0.47) + (eyeFrac() - standEyeFrac());   // jumps and stairs lift the gun with the eye
     const double convergeDist = 700.0;
 
     for (int pellet = 0; pellet < wd.pellets; pellet++) {
@@ -280,10 +280,9 @@ void Game::shootOne() {
         // screen endpoints to scene space.
         if (pellet < 3) {
             Vec2 muzzleScreen = barrelToScreen();
-            double bulletOff = normAng(angle - baseAim) / (viewFov() * 0.5) * (WIDTH * 0.5);
             Vec2 tail = sceneFromScreen(muzzleScreen.x, muzzleScreen.y);
-            Vec2 head = sceneFromScreen(WIDTH / 2.0 + bulletOff,
-                                        HEIGHT / 2.0 - bullet.verticalSpread * 900 * zoomK() + (rand.nextDouble() * 2.0 - 1.0) * 6);
+            Vec2 head = sceneFromScreen(screenXOfAngle(normAng(angle - baseAim)),
+                                        HEIGHT / 2.0 - bullet.verticalSpread * focal() + (rand.nextDouble() * 2.0 - 1.0) * 6);
             Tracer tracer;
             tracer.s1x = tail.x;
             tracer.s1y = tail.y;

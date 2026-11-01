@@ -340,6 +340,11 @@ struct GameTest {
     size_t paneAgeCount() { return game.paneAge.size(); }
     double horizon() { return game.cameraHorizon(); }
     int floorRow(double dist) { return game.projectHeight(dist, 0).feetY; }
+    int screenXOf(double x, double y) {
+        int sx = -1;
+        double d;
+        return game.worldToScreen(x, y, sx, d) ? sx : -1;
+    }
     Vec2 eyeNow() { return game.eye(); }
     double thrownSpeed() {
         const Grenade g = game.makeThrown(0);
@@ -1939,7 +1944,7 @@ TEST(aiming_zooms_both_axes_instead_of_stretching) {
     double hip = t.projScale();
     t.setAds(1);
     double scoped = t.projScale();
-    double expectedZoom = cfg::FOV / loadout::def(loadout::SNIPER).adsFov;
+    double expectedZoom = std::tan(cfg::FOV / 2) / std::tan(loadout::def(loadout::SNIPER).adsFov / 2);
     std::printf("    sniper zoom: %.1fx (vertical scale %.1fx)\n", expectedZoom, scoped / hip);
     CHECK(std::fabs(scoped / hip - expectedZoom) < 0.01);
     CHECK(expectedZoom > 3.5);
@@ -2052,12 +2057,34 @@ TEST(kills_pay_headshots_and_undetected_kills_pay_extra) {
     CHECK(t.profile().money == m0 + 30 + 10);
 }
 
+TEST(a_straight_wall_across_the_view_stays_straight_on_screen) {
+    // A pinhole camera: equal steps along a line square to the view are equal steps on screen (an angle-linear
+    // projection bunches them up toward the edges, which bows walls).
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    int prev = t.screenXOf(1500, 1800 - 300);
+    CHECK(prev >= 0);
+    int firstStep = 0;
+    for (int k = -2; k <= 3; k++) {
+        const int sx = t.screenXOf(1500, 1800 + k * 100);
+        CHECK(sx >= 0);
+        const int step = sx - prev;
+        if (firstStep == 0) {
+            firstStep = step;
+        }
+        CHECK_MSG(std::abs(step - firstStep) <= 1, "step %d vs %d", step, firstStep);
+        prev = sx;
+    }
+    CHECK(firstStep > 100);
+}
+
 TEST(headshot_band_is_the_top_of_the_soldier) {
     GameTest t;
     t.setMap({});
     t.placePlayer(1000, 1800, 0);
     const double d = 500;
-    double wallH = cfg::HEIGHT * cfg::WALL_SCALE / d;
+    double wallH = t.projScale() / d;
     double H = wallH * 0.52;
     double feet = t.horizon() + wallH / 2;
     CHECK(t.headshotY(static_cast<int>(feet - H * 0.92), d));
@@ -2459,12 +2486,12 @@ static void placeProp(GameTest& t, WallMat mat, IRect r, uint8_t tint = 0) {
 
 // Tilt the view down so a round fired from here is at waist height by the time it gets `dist` units away.
 static void aimLow(GameTest& t, double dist) {
-    t.player().pitch = ((0.22 - 0.47) / dist - 0.05 / 700.0) / 0.003125;
+    t.player().pitch = std::atan(((0.22 - 0.47) / dist - 0.05 / 700.0) * cfg::WALL_WORLD_HEIGHT);
 }
 
 // Pitch that puts a round at height `h` when it has flown `dist` units (see aimSlope).
 static double pitchFor(double h, double dist) {
-    return ((h - 0.47) / dist - 0.05 / 700.0) / 0.003125;
+    return std::atan(((h - 0.47) / dist - 0.05 / 700.0) * cfg::WALL_WORLD_HEIGHT);
 }
 
 TEST(every_room_gets_a_ceiling_light_and_walls_keep_them_apart) {
@@ -3490,10 +3517,15 @@ TEST(jumping_clears_low_cover_but_not_walls_and_crouching_goes_lower) {
     t.setMap({});
     t.placePlayer(1000, 1000, 0);
     CHECK(t.jumpH() == 0);
+    const double groundHorizon = t.horizon();
+    const int groundFloor = t.floorRow(150);
     t.jumpKey();
     t.run(0.2);
     const double up = t.jumpH();
     CHECK(up > 0.05);
+    // A jump lifts the eye: the horizon stays level and the floor ahead drops away below it.
+    CHECK(std::fabs(t.horizon() - groundHorizon) < 1.0);
+    CHECK(t.floorRow(150) > groundFloor + 20);
     t.run(1.0);
     CHECK(t.jumpH() == 0);           // and back down
     // Crouching lowers the eye: the horizon stays put and the floor ahead moves up toward it.
@@ -3930,7 +3962,7 @@ TEST(a_close_soldier_in_a_high_zoom_scope_is_still_drawn) {
     // horizon; the player has pitched the view so his head sits in the middle of the lens, so the horizon itself is
     // well outside the window. He must still be drawn.
     const double zoomK = 15.0;
-    const double wallH = Game::enemyWallHeight(cfg::HEIGHT * cfg::WALL_SCALE * zoomK, 100);
+    const double wallH = Game::enemyWallHeight(cfg::focalPx(cfg::FOV) * cfg::WALL_WORLD_HEIGHT * zoomK, 100);
     const double horizon = cfg::HEIGHT / 2.0 - 336.0;   // head 336 px below the horizon at the lens middle
     const double feet = horizon + wallH * 0.5;
     CHECK(Game::bodyInLens(cfg::WIDTH / 2.0, feet, wallH * 0.52, 290.0));
@@ -3948,7 +3980,7 @@ TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {
     CHECK(Game::enemyCullAngle(20.0) >= Game::enemyCullAngle(400.0));
     // Walking up to a soldier only ever makes him bigger on screen (it used to stop growing inside about 1.8 m,
     // so he shrank against the walls around him).
-    const double ps = cfg::HEIGHT * cfg::WALL_SCALE;
+    const double ps = cfg::focalPx(cfg::FOV) * cfg::WALL_WORLD_HEIGHT;
     for (double d = 600; d > 40; d -= 20) {
         CHECK_MSG(Game::enemyWallHeight(ps, d - 20) > Game::enemyWallHeight(ps, d), "depth %.0f", d);
     }

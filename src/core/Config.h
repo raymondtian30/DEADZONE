@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 #include "core/Rgba.h"
 
 // ============================================================
@@ -30,10 +32,13 @@ inline constexpr double FOV = kPi / 2.4;
 inline constexpr double MOUSE_SENS = 0.0065;
 inline constexpr double MOUSE_Y_SENS = 0.0045;
 inline constexpr double PITCH_MAX = 0.7;   // about 40 degrees up or down. The view is a shifted-lens projection (the horizon slides), so very steep angles stretch the edges of the picture
-// Wall-height scale: world-units -> pixels. Lower = shorter walls on
-// screen = less claustrophobic. MUST stay in sync everywhere (walls,
-// doors, enemies, projectiles) or sprites detach from walls.
-inline constexpr double WALL_SCALE = 360.0;
+// Height of a full wall in world units (about 4 m at 43 units per metre). The camera is a pinhole: one focal length
+// in pixels serves both axes, so a wall is drawn exactly as tall for its distance as it is wide. Walls, doors,
+// soldiers, projectiles and sun shadows all use it, or sprites detach from walls.
+inline constexpr double WALL_WORLD_HEIGHT = 170.0;
+
+// Focal length in pixels for a horizontal field of view (rectilinear: straight walls stay straight on screen).
+inline double focalPx(double fov) { return WIDTH * 0.5 / std::tan(fov * 0.5); }
 // Maximum cone spread around the camera's vanishing point. Kept very
 // tight so rounds visibly go where the crosshair points; movement /
 // ADS modify it from this small base.

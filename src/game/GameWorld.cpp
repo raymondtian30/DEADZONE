@@ -710,7 +710,7 @@ bool Game::lineHitsPlayer(const Bullet& bullet) const {
 // ============================================================
 
 double Game::cameraHorizon() const {
-    return HEIGHT / 2.0 + player.pitch * 900 * zoomK() + player.jumpH * 190 + stairRise * 190;
+    return HEIGHT / 2.0 + focal() * std::tan(player.pitch);
 }
 
 // Sideways eye offset (world units) from leaning. Q leans left so the eye
@@ -873,7 +873,7 @@ bool Game::worldToScreen(double x, double y, int& screenX, double& distance) con
         distance = d;
         return false;
     }
-    screenX = WIDTH / 2 + static_cast<int>(angle / (viewFov() / 2) * (WIDTH / 2));
+    screenX = static_cast<int>(std::lround(screenXOfAngle(angle)));
     distance = d * std::cos(angle);
     return true;
 }

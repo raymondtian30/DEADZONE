@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -525,7 +527,11 @@ private:
     void drawTrajectory(Canvas& g) const;
     // Zoom: narrowing the field of view must scale the vertical projection
     // too, or aiming just stretches the picture sideways.
-    double zoomK() const { return cfg::FOV / viewFov(); }
+    double zoomK() const { return std::tan(cfg::FOV * 0.5) / std::tan(viewFov() * 0.5); }
+    double focal() const { return cfg::focalPx(viewFov()); }
+    // Bearing off the view axis of a screen x, and back. A pinhole camera: x goes with tan(angle), not the angle.
+    double columnAngle(double sx) const { return std::atan((sx - cfg::WIDTH * 0.5) / focal()); }
+    double screenXOfAngle(double rel) const { return cfg::WIDTH * 0.5 + focal() * std::tan(rel); }
     // A variable-power scope (the sniper's) steps through three magnifications with the mouse wheel.
     double scopeFovMul() const {
         static const double kMul[3] = {1.0, 1.6, 2.5};
@@ -549,13 +555,18 @@ public:
 private:
     // Eye height as a fraction of wall height: crouching lowers the eye, so the floor rises up the view and
     // walls tower, instead of the camera just tilting down.
-    double eyeFrac() const { return 0.5 - player.crouchAmount * 0.17; }
-    double projScale() const { return cfg::HEIGHT * cfg::WALL_SCALE * zoomK(); }
+    // Jumping and climbing stairs raise the eye itself (the floor drops away, the horizon stays level), kept clear of
+    // the floor and ceiling.
+    double standEyeFrac() const { return 0.5 - player.crouchAmount * 0.17; }
+    double eyeFrac() const {
+        return std::max(0.1, std::min(0.86, standEyeFrac() + player.jumpH * 0.5 + stairRise * 0.6));
+    }
+    double projScale() const { return focal() * cfg::WALL_WORLD_HEIGHT; }
     void drawThrowHand(Canvas& g) const;
     Vec2 barrelWorld() const;
-    // Height gained per world unit of flight along the crosshair line (the camera shears the
-    // horizon by pitch * 900 px, and one unit of wall height is HEIGHT * WALL_SCALE / distance px).
-    double aimSlope() const { return player.pitch * 900.0 / (cfg::HEIGHT * cfg::WALL_SCALE); }
+    // Height (in walls) gained per world unit of flight along the crosshair line: the centre of the view looks
+    // tan(pitch) up, and a wall is WALL_WORLD_HEIGHT units tall.
+    double aimSlope() const { return std::tan(player.pitch) / cfg::WALL_WORLD_HEIGHT; }
     Vec2 crosshairWorldHit() const;
     Vec2 barrelToScreen() const;
     void updateProjectiles(double dt);
@@ -620,7 +631,7 @@ private:
     // ---- GameScene.cpp ----
     void renderScene(Canvas& g);
     void renderWorldPixels(int horizon);
-    void drawWallColumn(int ray, int horizon, double ex, double ey, double fov);
+    void drawWallColumn(int ray, int horizon, double ex, double ey);
     void drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
                         int clipY0, int clipY1);
     void drawWallSlice(int ray, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, int clipY0,
@@ -874,6 +885,7 @@ private:
     std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)
     std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;
+    std::vector<double> viewAngle;    // per screen column: absolute bearing of its ray
     std::vector<double> flashCone;    // per screen column: flashlight beam strength
     std::vector<double> viewInvCos;   // 1 / cos(angle off the view axis): row depth -> distance along the ray
     std::vector<double> viewDirY;

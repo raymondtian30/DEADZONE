@@ -16,6 +16,9 @@ User requests: corpses/soldiers you walked past no longer drawn (`enemyCullAngle
 ## Not verified visually (no display during most of this session)
 Flashlight beam, second-storey look, gunsmith view controls, LOOK page, crumple animation, intimidate hands-up pose, corner blood note, scope changes, shadows on other maps. Only generator/logic tests and the offline gun viewer (`make gunview`, no display needed) were used. Look at these first when a display is available.
 
+## Uncommitted: true-perspective camera (not built, not run)
+raylib is not installed on this machine, so only `clang++ -fsyntax-only` on the non-raylib sources was done. The camera is now a pinhole: columns are spaced by `atan` (`columnAngle` / `screenXOfAngle`), one focal length (`focal()`) drives both axes with walls `cfg::WALL_WORLD_HEIGHT` (170) units tall (replaces `WALL_SCALE`, which drew walls about 2.2x too tall), pitch moves the horizon by `focal * tan(pitch)` (`aimSlope` matches), and jumping and stairs raise `eyeFrac()` instead of sliding the horizon. Tests updated (aim pitch helpers, zoom, headshot band) plus two new ones. Build, `make test`, and look at it before committing.
+
 ## Next task
 1. With a display: run the game and check the unverified list above (screenshots: `build/fpsgame --screenshot ...`, flags at the top of `src/main.cpp`; add flags if needed).
 2. Then the backlog in IMPROVEMENTS.md, and ask `game-reviewer` (now registered) for a fresh review of this batch.

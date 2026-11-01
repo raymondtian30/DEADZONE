@@ -873,10 +873,10 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
 void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const bool flash = flashlightOn();
     flashCone.resize(WIDTH);
-    const double left = player.angle - viewFov() * 0.5;
-    const double step = viewFov() / WIDTH;
+    viewAngle.resize(WIDTH);
     for (int x = 0; x < WIDTH; x++) {
-        double a = left + (x + 0.5) * step;
+        double a = player.angle + columnAngle(x + 0.5);
+        viewAngle[static_cast<size_t>(x)] = a;
         viewDirX[x] = std::cos(a);
         viewDirY[x] = std::sin(a);
         viewInvCos[x] = 1.0 / std::max(0.2, std::cos(a - player.angle));
@@ -947,7 +947,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                 if (!floor && open) {
                     if (stars) {
                         // Stars are pinned to the sky: hashed by bearing and height above the horizon.
-                        int ia = static_cast<int>(std::floor((left + (x + 0.5) * step) * 1400.0));
+                        int ia = static_cast<int>(std::floor(viewAngle[static_cast<size_t>(x)] * 1400.0));
                         uint32_t h = materialNoise(ia, horizon - y);
                         if ((h >> 21) == 0) {
                             int sb = 110 + static_cast<int>((h >> 8) & 127);
