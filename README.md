@@ -346,9 +346,9 @@ Audio is positional: stereo pan from the bearing, distance falloff, softer from 
 
 You hear enemy footsteps (walking, running, sneaking), gunfire (near and distant samples), reloads, pain and death cries, shouted callouts, radio chatter from squad mates' radios, and doors. Cooldowns and limits stop it becoming a wall of sound. At most **3 enemy voice lines** play at once (callouts, radio chatter, pain and death cries): a new line is dropped when three are playing unless it outranks one of them (death and pain cries and spotting you beat callouts, which beat radio chatter; at equal rank a clearly closer speaker wins), and one soldier never talks over himself.
 
-Recorded CC0 gunshots (AR-15, SKS, AK-47, Carl Gustav, PPSh, Walther PPQ, 1911, S&W 642, Ruger Single Six, Benelli Nova, Winchester Model 12, Tikka T3, Mosin Nagant) play for each weapon class, near takes for indoor shots, mid-distance takes for outdoor, low-passed ones for distant, recorded footsteps play on concrete, grass, metal, wood and puddles, and recorded reloads play for pistols, machine pistols and SMGs (magazine swap and slide) and for the pump shotgun (rack and shell loading). If a file is missing the synthesised version plays instead. Sources, authors and licences are in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md). The levels have not been checked by ear.
+Recorded CC0 gunshots (AR-15, SKS, AK-47, Carl Gustav, PPSh, Walther PPQ, 1911, Bersa, S&W 642, Ruger Single Six, Benelli Nova, Winchester Model 12, Charles Daly, Tikka T3, Mosin Nagant, Springfield 1917) play for each weapon class, three variants each, near takes for indoor shots, mid-distance takes for outdoor, low-passed ones for distant. Suppressed guns use real suppressed recordings (SIG P226, 1911, FN FNX-45 for pistols and SMGs; H&K MP7 and an XM2010 for rifles), kept quieter than the unsuppressed class, with the bolt clack more prominent. Every gunshot is mixed in layers by [tools/make_punchy_guns.py](tools/make_punchy_guns.py): a sharp crack, a low thump (the recording's own low end plus a short sub kick), light saturation and compression, a quiet recorded bolt clack, and a tail for where it is heard (short room slap indoors, echoes outdoors, a low rolling tail far away). Pistols are snappy, SMGs short and tight so automatic fire stays clean, shotguns boomy, snipers the biggest; the files are shorter than before and their loudness is matched to the previous set. Recorded footsteps play on concrete, grass, metal, wood and puddles, and recorded reloads play for pistols, machine pistols and SMGs (magazine swap and slide) and for the pump shotgun (rack and shell loading). If a file is missing the synthesised version plays instead. Sources, authors and licences are in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md). The levels have not been checked by ear.
 
-The rain is a synthesised noise loop (indoors the falling rain is hidden and the loop is muffled) and thunder is reshaped from an explosion recording. Gunfire, footsteps and the small effects are synthesised offline (the fallbacks, plus suppressed guns, gravel, carpet and tile) by [tools/make_gun_sounds.py](tools/make_gun_sounds.py) and [tools/make_step_sounds.py](tools/make_step_sounds.py) (numpy and scipy, deterministic). The other sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
+The rain is a synthesised noise loop (indoors the falling rain is hidden and the loop is muffled) and thunder is reshaped from an explosion recording. Gunfire, footsteps and the small effects are synthesised offline (the fallbacks, plus gravel, carpet and tile) by [tools/make_gun_sounds.py](tools/make_gun_sounds.py) and [tools/make_step_sounds.py](tools/make_step_sounds.py) (numpy and scipy, deterministic). The other sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
 
 ## How it renders
 
@@ -389,10 +389,10 @@ src/
     ├── GameStages.cpp    #   sealed gates, section garrisons, objectives, extraction
     └── GameHud.cpp       #   HUD, noise meter, maps, death screen
 tests/                    # make test
-tools/                    # process_sounds.py, process_handling_sounds.py, make_gun_sounds.py, make_step_sounds.py, check_sounds.py
+tools/                    # process_sounds.py, process_handling_sounds.py, make_punchy_guns.py, make_gun_sounds.py, make_step_sounds.py, check_sounds.py
 assets/                   # Textures and sounds
 ```
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.37.0
+version 10.38.0

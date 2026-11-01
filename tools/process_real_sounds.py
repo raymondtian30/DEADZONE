@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build assets/sounds/real/* from CC0 downloads (see assets/sounds/CREDITS.md for the sources).
+"""Build the recorded footsteps in assets/sounds/real/ from CC0 downloads (see assets/sounds/CREDITS.md).
+The gunshots are built by tools/make_punchy_guns.py.
 
 usage: process_real_sounds.py <download-dir> <out-dir>
-<download-dir> holds the extracted archives: fx/ (Free Firearm Sound Library), fa/ (Fantozzi
+<download-dir> holds the extracted archives: fa/ (Fantozzi
 footsteps), me/ (metal steps), wood.wav, splash1.wav, splash2.wav.  Needs numpy and macOS afconvert.
 Output: mono 16-bit 44.1 kHz WAV, trimmed, faded, peak-normalised.
 """
@@ -13,7 +14,6 @@ SR = 44100
 src, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
 tmp = tempfile.mkdtemp()
-LIB = os.path.join(src, "fx", "Prepared SFX Library")
 _n = [0]
 
 
@@ -23,16 +23,6 @@ def load(path):
     subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@%d" % SR, "-c", "1", path, t], check=True)
     with wave.open(t) as w:
         return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-
-
-def lowpass(x, fc):
-    a = 1 - np.exp(-2 * np.pi * fc / SR)
-    y = np.zeros_like(x)
-    s = 0.0
-    for i, v in enumerate(x):
-        s += a * (v - s)
-        y[i] = s
-    return y
 
 
 def finish(x, name, maxlen, peak=0.9, fade=0.25):
@@ -49,27 +39,7 @@ def finish(x, name, maxlen, peak=0.9, fade=0.25):
         w.writeframes((x * 32767).astype(np.int16).tobytes())
 
 
-# class -> (near clips, mid-distance clips); single shots only.
-GUNS = {
-    "rifle": (["AR-15/D_32P", "SKS/U_14P"], ["AR-15/D_24P", "SKS/U_19P"]),
-    "lmg": (["AK-47/C_28P"], ["AK-47/C_31P"]),
-    "smg": (["Carl Gustav M45/G_31P", "PPSh/P_30P"], ["Carl Gustav M45/G_20P", "PPSh/P_16P"]),
-    "pistol": (["Walther PPQ/X_39P", "1911/A_42P"], ["Walther PPQ/X_31P", "1911/A_34P"]),
-    "revolver": (["Smith & Wesson 642/V_27P", "Ruger Single Six/S_14P"],
-                 ["Smith & Wesson 642/V_22P", "Ruger Single Six/S_11P"]),
-    "shotgun": (["Nova/O_21P", "Model 12/K_22P"], ["Nova/O_17P", "Model 12/K_17P"]),
-    "sniper": (["Tikka/W_29P", "Mosin Nagant/M_21P"], ["Tikka/W_24P", "Mosin Nagant/M_26P"]),
-}
-for cls, (near, mid) in GUNS.items():
-    for i in range(len(near)):
-        gain = 1.0
-        x = load(os.path.join(LIB, near[i] + ".wav"))
-        finish(x * gain, "gun_%s_in_%d" % (cls, i + 1), 1.1)
-        x = load(os.path.join(LIB, mid[i] + ".wav"))
-        finish(x * gain, "gun_%s_out_%d" % (cls, i + 1), 1.3)
-    for i in range(min(2, len(mid))):
-        x = lowpass(load(os.path.join(LIB, mid[i] + ".wav")), 1800)
-        finish(x, "gun_%s_far_%d" % (cls, i + 1), 1.5, peak=0.6, fade=0.5)
+# Gunshots (gun_<class>_<in|out|far>_N) are built by tools/make_punchy_guns.py (layered mix, more sources).
 
 # footsteps
 fa = os.path.join(src, "fa", "Fantozzi-footsteps", "flac")
