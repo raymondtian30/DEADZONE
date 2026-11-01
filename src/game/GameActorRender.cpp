@@ -139,6 +139,13 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.front = enemy.dead ? 1.0 : std::cos(rel);
     pose.walk = enemy.walk;
     pose.speed01 = std::max(0.0, std::min(1.0, std::hypot(enemy.vx, enemy.vy) / 120.0));
+    pose.run = runBlend(std::hypot(enemy.vx, enemy.vy));
+    pose.idle = timeNow + enemy.id * 7.31;
+    if (enemy.dead) {   // a body lies still
+        pose.speed01 = 0;
+        pose.run = 0;
+        pose.idle = enemy.id * 7.31;
+    }
     pose.armed = !enemy.civilian && !enemy.surrendered;   // civilians carry nothing; a surrendering man has dropped his gun
     pose.handsUp = enemy.surrendered;
     pose.kneel = enemy.surrendered && enemy.wasCivilian && enemy.surrenderT <= 0;   // after the hands-up moment: kneeling, hands on head
@@ -304,6 +311,7 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
 void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const {
     SoldierPose pose;
     pose.raise = 0.55;
+    pose.idle = time;
     SoldierLook look = lookFromProfile(p);
     look.nvgDown = p.nvg > 0 && std::sin(time * 0.9) > 0.2;  // flips the tubes down every few seconds
     const double depth = 3.2;

@@ -190,6 +190,7 @@ struct GameTest {
     }
 
     Enemy& enemy(size_t i) { return game.enemies[i]; }
+    void kill(Enemy& e) { game.killEnemy(e, false); }
     Player& player() { return game.player; }
 
     void placePlayer(double x, double y, double angle) {
@@ -5470,6 +5471,74 @@ TEST(gpu_world_signature_follows_sealed_doors) {
         t.toggleSeal(0);
         CHECK(t.worldSignature() != sig);
     }
+}
+
+namespace {
+double lowestPoint(const m3::Model& m) {
+    double lo = 1e9;
+    for (const m3::Poly3& q : m.polys) {
+        for (int i = 0; i < q.n; i++) {
+            lo = std::min(lo, q.p[i].y);
+        }
+    }
+    return lo;
+}
+} // namespace
+
+TEST(soldiers_run_with_longer_quicker_strides_than_they_walk) {
+    CHECK(runBlend(bal::SPEED_PATROL) == 0.0);
+    CHECK(runBlend(bal::SPEED_RUN) == 1.0);
+    const double walkRate = gaitRate(bal::SPEED_PATROL, 0), runRate = gaitRate(bal::SPEED_RUN, 1);
+    CHECK(gaitRate(0, 0) == 0.0);   // standing still, the legs do not tread air
+    CHECK(runRate > walkRate * 1.2);   // quicker steps
+    // Ground covered per cycle (two steps) is longer running than walking.
+    CHECK(bal::SPEED_RUN / runRate > bal::SPEED_PATROL / walkRate * 1.3);
+    // Natural cadences: about 2-3 steps a second walking, 3-4 running.
+    CHECK(walkRate / cfg::kPi > 2.0 && walkRate / cfg::kPi < 3.2);
+    CHECK(runRate / cfg::kPi > 3.0 && runRate / cfg::kPi < 4.2);
+}
+
+TEST(soldier_feet_stay_on_the_ground_through_the_gait) {
+    SoldierLook lk{RGBA(120, 112, 84), RGBA(84, 78, 58), RGBA(110, 104, 80), RGBA(96, 90, 66), RGBA(104, 98, 74),
+                   RGBA(52, 50, 44), RGBA(198, 150, 112)};
+    for (int gait = 0; gait < 3; gait++) {
+        for (int k = 0; k < 16; k++) {
+            SoldierPose p;
+            p.walk = k * 2 * cfg::kPi / 16;
+            p.idle = k * 1.7;
+            p.speed01 = gait == 0 ? 0 : gait == 1 ? 0.68 : 1;
+            p.run = gait == 2 ? 1 : 0;
+            const double lo = lowestPoint(buildSoldierModel(p, lk, false));
+            CHECK(lo > -0.03 && lo < (gait == 2 ? 0.06 : 0.02));   // one foot down (a runner may be in flight)
+        }
+    }
+}
+
+TEST(a_dead_soldier_stops_moving) {
+    GameTest t(-1, 1, true);
+    CHECK(t.enemyCount() > 0);
+    if (t.enemyCount() > 0) {
+        Enemy& e = t.enemy(0);
+        e.vx = 150;
+        e.vy = 40;
+        t.kill(e);
+        CHECK(e.vx == 0 && e.vy == 0);
+    }
+}
+
+TEST(a_soldier_standing_still_is_never_frozen) {
+    SoldierLook lk{RGBA(120, 112, 84), RGBA(84, 78, 58), RGBA(110, 104, 80), RGBA(96, 90, 66), RGBA(104, 98, 74),
+                   RGBA(52, 50, 44), RGBA(198, 150, 112)};
+    SoldierPose a, b;
+    a.idle = 1.0;
+    b.idle = 2.2;
+    const m3::Model ma = buildSoldierModel(a, lk, false), mb = buildSoldierModel(b, lk, false);
+    CHECK(ma.polys.size() == mb.polys.size());
+    double moved = 0;
+    for (size_t i = 0; i < ma.polys.size() && i < mb.polys.size(); i++) {
+        moved = std::max(moved, m3::length(ma.polys[i].p[0] - mb.polys[i].p[0]));
+    }
+    CHECK(moved > 0.004 && moved < 0.08);   // breathing and the rifle's weight: visible, not a twitch
 }
 
 // ============================================================

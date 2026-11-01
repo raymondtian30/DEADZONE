@@ -202,7 +202,12 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
     double vy = moved ? dirY * speed : 0;
     enemy.vx += (vx - enemy.vx) * std::min(1.0, dt * 8);
     enemy.vy += (vy - enemy.vy) * std::min(1.0, dt * 8);
-    enemy.walk += dt * (2 + std::hypot(enemy.vx, enemy.vy) * 0.09);
+    {
+        // Backing away, the legs step backwards.
+        const double v = std::hypot(enemy.vx, enemy.vy);
+        const double ahead = std::cos(enemy.facing) * enemy.vx + std::sin(enemy.facing) * enemy.vy;
+        enemy.walk += dt * gaitRate(v, runBlend(v)) * (ahead < -0.3 * v ? -1 : 1);
+    }
     if (moved) {
         enemy.stepAccum += speed * dt;
     }

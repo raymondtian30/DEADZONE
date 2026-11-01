@@ -157,8 +157,10 @@ struct SoldierPose {
     double height = 100;   // pixels, feet to helmet top
     int dir = 1;           // +1: the soldier faces screen-right
     double front = 1;      // cos(facing vs camera): 1 facing us, -1 facing away
-    double walk = 0;
+    double walk = 0;       // gait phase: one cycle is two steps (see gaitRate)
     double speed01 = 0;
+    double run = 0;        // 0 walking .. 1 running: longer, higher strides, leaning in, arms pumping
+    double idle = 0;       // seconds, offset per soldier: breathing, sway and shifting weight off the rifle
     double raise = 0;      // 0 low ready, 1 shouldered
     bool muzzle = false;
     int brightness = 230;
@@ -176,6 +178,10 @@ struct SoldierPose {
 // jointed legs and arms (the hands stay on the rifle), plate carrier with pouches, helmet, face gear, pack, and
 // camouflage on the clothes. Colours are unlit; the rasteriser lights them.
 m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, bool detail);
+// How a soldier moving at this many units a second steps: 0 walking .. 1 running, and the gait phase covered per
+// second at that speed and gait (matched to the model's stride, so planted feet keep their place).
+double runBlend(double speed);
+double gaitRate(double speed, double run);
 
 // 3D projection of a point at a fractional wall height.
 struct Projection {
@@ -781,6 +787,7 @@ private:
     double sinceShot = 9;       // seconds since the last round left the barrel
     int burstShots = 0;         // rounds in the current burst: recoil builds up
     double bob = 0;
+    double gait = 0;   // the third-person body's leg phase (see gaitRate)
     double bobX = 0;
     double bobY = 0;
     double swayX = 0;

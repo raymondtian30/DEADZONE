@@ -3,8 +3,19 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: GPU world renderer (v11.0.0). `make` clean, `make test` **197 tests, 96978 checks, 0 failures**.
+- Phase: soldier animation (v11.1.0). `make` clean, `make test` **201 tests, 97037 checks, 0 failures**.
 - Branch: main.
+
+## Soldier animation (v11.1.0)
+`buildSoldierModel` now animates by `SoldierPose::walk` (gait phase, one cycle per two steps), `run` (0..1) and `idle` (seconds, offset per enemy id).
+- Enemies advance the phase by `gaitRate(speed)`, so the legs follow the ground. `runBlend` goes from patrol (82, walk) to run (178).
+- Running is its own gait: longer and higher strides, heel kick, lean, a different hip bob, pumping arms, and the rifle carried and bouncing.
+- Rifle weight: sag at low ready, step bob and sway, a shouldered wobble, and a slight lean back against it.
+- Standing still: breathing, sway, and a slow weight shift between legs with the free knee relaxed.
+- The third-person player uses the camera bob as phase and `player.sprinting` for running.
+- `make soldierview` (`tools/soldierview.cpp`) renders a contact sheet offline. It was checked side-on and at three-quarters; the in-game view was not seen (no display).
+- Tests: gait rates, feet on the ground through the cycle, idle never frozen, a dead soldier stops moving.
+- game-reviewer fixes applied: dead bodies hold still (`killEnemy` zeroes velocity, the pose ignores the clock); `gaitRate` matched to the model's stride; legs step backwards when backing away; the third-person body has its own phase (`Game::gait`), capped at a natural cadence instead of following the camera bob; a shouldered rifle stays on target while running. Not done: sideways stepping when strafing.
 
 ## GPU world renderer (v11.0.0)
 The world (floors, ceilings, walls, windows, doors, props) is now real 3D geometry drawn with OpenGL 3.3 (`src/gfx/World3D.*`, `src/gfx/WorldMesh.cpp`), built from the map by `src/game/GameWorld3D.cpp`.

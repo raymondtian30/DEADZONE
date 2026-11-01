@@ -725,8 +725,10 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
         pose.dir = std::cos(face) * rx + std::sin(face) * ry >= 0 ? 1 : -1;
     }
     pose.armed = !player.holstered;
-    pose.walk = bob * 0.9;
+    pose.walk = gait;
     pose.speed01 = std::min(1.0, std::hypot(velX, velY) / 230.0);
+    pose.run = player.sprinting ? std::max(0.0, std::min(1.0, (std::hypot(velX, velY) / std::max(1.0, player.speed) - 0.6) / 0.5)) : 0.0;
+    pose.idle = timeNow;
     pose.raise = std::max(ads01, timeNow - firedT < 0.6 ? 1.0 : 0.35);
     pose.muzzle = muzzle > 0;
     pose.aimX = WIDTH / 2.0;

@@ -1760,6 +1760,13 @@ void Game::updateViewmodel(double dt) {
     }
 
     double currentSpeed = std::hypot(velX, velY);
+    {
+        // The third-person body steps at a natural cadence: the player moves faster than a soldier really walks,
+        // so above that pace the feet slide a little rather than spin.
+        const double run = player.sprinting ? 1.0 : 0.0;
+        const double ahead = std::cos(player.angle) * velX + std::sin(player.angle) * velY;
+        gait += dt * gaitRate(std::min(currentSpeed, run > 0 ? 190.0 : 105.0), run) * (ahead < -0.3 * currentSpeed ? -1 : 1);
+    }
     if (currentSpeed > 20) {
         bob += dt * (5 + 9 * currentSpeed / std::max(1.0, player.speed));
     } else {

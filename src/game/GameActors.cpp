@@ -1226,6 +1226,8 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
         return;
     }
     enemy.dead = true;
+    enemy.vx = 0;
+    enemy.vy = 0;
     enemy.health = 0;
     enemy.deathT = 0;
     // They crumple where they stand: only a small stagger from the blow.
