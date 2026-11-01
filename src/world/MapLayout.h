@@ -87,6 +87,7 @@ struct MapLayout {
     std::vector<uint8_t> wallTint;   // per-wall colour variant / kTintWindows
     std::vector<float> wallHeight;   // 1 = floor to ceiling; less = low cover
     std::vector<Door> doors;
+    std::vector<IRect> arches;       // doorless openings cut into walls (the wall above one is drawn as a lintel)
     ZoneType baseZone = ZoneType::Street;
     std::vector<Zone> zones;         // painted in order over baseZone
     std::vector<Vec2> chokepoints;   // doorways / gaps: ambush targets

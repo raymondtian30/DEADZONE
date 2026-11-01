@@ -820,6 +820,9 @@ void MapGenerator::runX(int x0, int x1, int y, int t, WallMat m, std::vector<Gap
             wall({cur, y, gs - cur, t}, m, runTint_);
         }
         addOpening(g, g.pos, y + t / 2.0, true, t);
+        if (!g.door) {
+            L.arches.push_back({gs, y, g.width, t});
+        }
         if (g.door) {
             // Exactly as thick as the wall: a sliding door must never
             // sweep past the wall face into someone standing against it.
@@ -845,6 +848,9 @@ void MapGenerator::runY(int y0, int y1, int x, int t, WallMat m, std::vector<Gap
             wall({x, cur, t, gs - cur}, m, runTint_);
         }
         addOpening(g, x + t / 2.0, g.pos, false, t);
+        if (!g.door) {
+            L.arches.push_back({x, gs, t, g.width});
+        }
         if (g.door) {
             L.doors.emplace_back(x, gs, t, g.width, 0, 120);
         }
@@ -1136,6 +1142,8 @@ void MapGenerator::carve(const IRect& hole) {
     L.wallHeight = heights;
     L.doors.erase(std::remove_if(L.doors.begin(), L.doors.end(), [&](const Door& d) { return d.rect().intersects(hole); }),
                   L.doors.end());
+    L.arches.erase(std::remove_if(L.arches.begin(), L.arches.end(), [&](const IRect& r) { return r.intersects(hole); }),
+                   L.arches.end());
 }
 
 // Real geometry for a staircase patch. An up flight gets a tread per step, each one a little taller than the

@@ -25,6 +25,7 @@ void Game::adoptLayout(MapLayout& m) {
     wallHeight = std::move(m.wallHeight);
     paint = std::move(m.paint);
     doors = std::move(m.doors);
+    arches = std::move(m.arches);
     zones = std::move(m.zones);
     baseZone = m.baseZone;
     chokepoints = std::move(m.chokepoints);
@@ -52,6 +53,7 @@ void Game::stashInto(LevelData& out) {
     out.wallHeight = std::move(wallHeight);
     out.paint = std::move(paint);
     out.doors = std::move(doors);
+    out.arches = std::move(arches);
     out.zones = std::move(zones);
     out.baseZone = baseZone;
     out.zoneGrid = std::move(zoneGrid);
@@ -91,6 +93,7 @@ void Game::restoreFrom(LevelData& in) {
     wallHeight = std::move(in.wallHeight);
     paint = std::move(in.paint);
     doors = std::move(in.doors);
+    arches = std::move(in.arches);
     zones = std::move(in.zones);
     baseZone = in.baseZone;
     zoneGrid = std::move(in.zoneGrid);

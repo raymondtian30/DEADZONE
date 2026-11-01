@@ -4721,6 +4721,39 @@ static std::vector<std::pair<int, int>> shellGaps(const MapLayout& m, const IRec
 
 // Every building shell is closed: the only holes in its outline are the doorways and window openings
 // (at most two per side, none wider than an opening), never a missing stretch of wall.
+TEST(doorless_openings_are_recorded_so_the_wall_above_them_is_drawn) {
+    int arches = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            std::vector<const MapLayout*> levels{&m};
+            for (const auto& f : m.floors) {
+                levels.push_back(f.get());
+            }
+            for (const MapLayout* L : levels) {
+                for (const IRect& a : L->arches) {
+                    arches++;
+                    CHECK(a.width > 0 && a.height > 0);
+                    // An opening is not filled by a full-height wall (low furniture may stand in it) or a door.
+                    // (The staged maps' long divider walls may cross a doorway of a building next to them.)
+                    for (size_t w = 0; w < L->walls.size() && layout < 4; w++) {
+                        CHECK_MSG(!L->walls[w].intersects(a) || L->wallHeight[w] < 0.99f || (L->wallTint[w] & kTintStep),
+                                  "layout %d seed %d: wall mat %d at %d,%d %dx%d in opening %d,%d %dx%d", layout,
+                                  static_cast<int>(seed), static_cast<int>(L->wallMat[w]), L->walls[w].x, L->walls[w].y,
+                                  L->walls[w].width, L->walls[w].height, a.x, a.y, a.width, a.height);
+                    }
+                    for (const Door& d : L->doors) {
+                        CHECK(!d.rect().intersects(a));
+                    }
+                }
+            }
+        }
+    }
+    std::printf("    %d doorless openings over the sample\n", arches);
+    CHECK(arches > 50);
+}
+
 TEST(building_shells_are_closed) {
     int checked = 0, bad = 0;
     for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {

@@ -636,8 +636,13 @@ private:
     void drawWallColumn(int ray, int horizon, double ex, double ey);
     void drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
                         int clipY0, int clipY1);
+    // faceHint >= 0 draws the wall as a lintel over a doorway: 0 when the wall runs along X (its face looks along
+    // Y), 1 when it runs along Y; glass panes are skipped.
     void drawWallSlice(int ray, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, int clipY0,
-                       int clipY1, int level, const LowHits& low);
+                       int clipY1, int level, const LowHits& low, int faceHint = -1);
+    // The wall above each doorless opening the ray passes through before `limit`: without it the opening is a hole
+    // to the sky, and the second storey of a building has a gap over every entrance.
+    void drawArchLintels(int ray, int horizon, double ex, double ey, double rayAngle, double limit);
     void drawLowCover(int ray, int horizon, double ex, double ey, double rayAngle, const LowHits& low, double limit,
                       int clipY0 = 0, int clipY1 = cfg::HEIGHT);
     int capRgb(int wallIdx, int wx, int wy) const;
@@ -714,6 +719,7 @@ private:
     std::vector<float> wallHeight;
     std::vector<uint8_t> paint;  // floor decals (MapLayout::paint)
     std::vector<Door> doors;
+    std::vector<IRect> arches;   // doorless openings (see MapLayout::arches)
     std::vector<Zone> zones;
     ZoneType baseZone = ZoneType::Street;
     std::vector<uint8_t> zoneGrid;  // ZoneType per GRID_CELL cell
@@ -975,6 +981,7 @@ private:
         std::vector<float> wallHeight;
         std::vector<uint8_t> paint;
         std::vector<Door> doors;
+        std::vector<IRect> arches;
         std::vector<Zone> zones;
         ZoneType baseZone = ZoneType::Street;
         std::vector<uint8_t> zoneGrid;

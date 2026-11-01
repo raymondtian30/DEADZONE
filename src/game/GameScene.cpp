@@ -221,14 +221,78 @@ void Game::drawWallColumn(int i, int horizon, double ex, double ey) {
 
     if (hit.door >= 0) {
         drawDoorColumn(i, horizon, ex, ey, rayAngle, hit, low, 0, HEIGHT);
-        return;
-    }
-
-    if (hit.idx < 0) {
+    } else if (hit.idx < 0) {
         drawLowCover(i, horizon, ex, ey, rayAngle, low, hit.dist);
+    } else {
+        drawWallSlice(i, horizon, ex, ey, rayAngle, hit, 0, HEIGHT, 0, low);
+    }
+    drawArchLintels(i, horizon, ex, ey, rayAngle, hit.dist);
+}
+
+// Wall above doorless openings, drawn over whatever the opening shows behind it (far to near). The opening is
+// kArchOpen of a wall tall; the rest is the neighbouring wall carried across, two storeys of it on a building
+// seen from the street.
+void Game::drawArchLintels(int i, int horizon, double ex, double ey, double rayAngle, double limit) {
+    if (arches.empty()) {
         return;
     }
-    drawWallSlice(i, horizon, ex, ey, rayAngle, hit, 0, HEIGHT, 0, low);
+    constexpr double kArchOpen = 0.76;
+    const double ca = std::cos(rayAngle), sa = std::sin(rayAngle);
+    struct Hit {
+        double t;
+        const IRect* r;
+    };
+    Hit found[6];
+    int n = 0;
+    for (const IRect& r : arches) {
+        // Slab test against the opening's box.
+        double t0 = 0, t1 = limit;
+        bool ok = true;
+        const double o[2] = {ex, ey}, d[2] = {ca, sa};
+        const double lo[2] = {static_cast<double>(r.x), static_cast<double>(r.y)};
+        const double hi[2] = {static_cast<double>(r.x + r.width), static_cast<double>(r.y + r.height)};
+        for (int k = 0; k < 2 && ok; k++) {
+            if (std::fabs(d[k]) < 1e-9) {
+                ok = o[k] >= lo[k] && o[k] <= hi[k];
+            } else {
+                double a = (lo[k] - o[k]) / d[k], b = (hi[k] - o[k]) / d[k];
+                if (a > b) {
+                    std::swap(a, b);
+                }
+                t0 = std::max(t0, a);
+                t1 = std::min(t1, b);
+                ok = t0 <= t1;
+            }
+        }
+        if (ok && t0 > 0.5 && t0 < limit && n < 6) {
+            found[n++] = {t0, &r};
+        }
+    }
+    std::sort(found, found + n, [](const Hit& a, const Hit& b) { return a.t > b.t; });
+    for (int k = 0; k < n; k++) {
+        const IRect& r = *found[k].r;
+        const bool alongX = r.width > r.height;
+        const int cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+        const int probe[2][2] = {{alongX ? r.x - 6 : cx, alongX ? cy : r.y - 6},
+                                 {alongX ? r.x + r.width + 6 : cx, alongX ? cy : r.y + r.height + 6}};
+        int wi = -1;
+        for (const auto& pr : probe) {
+            wi = wallAt(pr[0], pr[1], 0.99);
+            if (wi >= 0) {
+                break;
+            }
+        }
+        if (wi < 0) {
+            continue;
+        }
+        const double t = found[k].t;
+        const double corrected = std::max(1.0, t * std::cos(rayAngle - player.angle));
+        const int wallPx = static_cast<int>(projScale() / (corrected + 1));
+        const int floorY = horizon + static_cast<int>(wallPx * eyeFrac());
+        const int archTop = floorY - static_cast<int>(wallPx * kArchOpen);
+        RayHit h{t, wi, -1, ex + ca * t, ey + sa * t};
+        drawWallSlice(i, horizon, ex, ey, rayAngle, h, 0, archTop, 0, LowHits(), alongX ? 0 : 1);
+    }
 }
 
 // A door (or sealed gate) hit drawn into column i within rows [clipY0, clipY1): the painted lintel up to the
@@ -284,7 +348,8 @@ void Game::drawDoorColumn(int i, int horizon, double ex, double ey, double rayAn
                     RayHit upper = hit;
                     upper.idx = wi;
                     upper.door = -1;
-                    drawWallSlice(i, horizon, ex, ey, rayAngle, upper, clipY0, std::min(clipY1, floorY - wallHeight), 0, LowHits());
+                    drawWallSlice(i, horizon, ex, ey, rayAngle, upper, clipY0, std::min(clipY1, floorY - wallHeight), 0, LowHits(),
+                                  alongX ? 0 : 1);
                     break;
                 }
             }
@@ -314,7 +379,7 @@ void Game::drawDoorColumn(int i, int horizon, double ex, double ey, double rayAn
 // through a broken window recurses: the glass-free band shows whatever the
 // ray finds beyond, clipped to that band.
 void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, int clipY0,
-                         int clipY1, int level, const LowHits& low) {
+                         int clipY1, int level, const LowHits& low, int faceHint) {
     uint32_t* px = worldPx.data();
     float* depth = pixDepth.data();
     const int sx = i * WIDTH / NUM_RAYS;
@@ -335,7 +400,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     const IRect& wall = walls[hit.idx];
     double toX = std::min(std::fabs(hit.hx - wall.x), std::fabs(hit.hx - (wall.x + wall.width)));
     double toY = std::min(std::fabs(hit.hy - wall.y), std::fabs(hit.hy - (wall.y + wall.height)));
-    bool xFace = toX < toY;
+    bool xFace = faceHint >= 0 ? faceHint == 1 : toX < toY;
     double texturePosition = xFace ? hit.hy : hit.hx;
 
     int pattern = (static_cast<int>(texturePosition) / 30) % 6;
@@ -362,7 +427,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         // The face seen is the street side of a two-storey building when the point just in front of it lies
         // outside that building's footprint. (A zone test is unreliable here: zones overlap near the walls.)
         // Only the first look counts, so the far side of a broken window never gets a storey over a ceiling.
-        if (curLevel == 0 && level == 0 && (wallTint[hit.idx] & kTintStorey)) {
+        if (curLevel == 0 && (level == 0 || faceHint >= 0) && (wallTint[hit.idx] & kTintStorey)) {
             const double wx = walls[hit.idx].x + walls[hit.idx].width / 2.0, wy = walls[hit.idx].y + walls[hit.idx].height / 2.0;
             for (const IRect& b : upperBuildings) {
                 if (wx >= b.x - 4 && wx <= b.x + b.width + 4 && wy >= b.y - 4 && wy <= b.y + b.height + 4) {
@@ -422,7 +487,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     int texU = textured ? floorMod(static_cast<int>(texturePosition * 1.35), wallTexture.width) : 0;
 
     // A window with no glass in this pane: the band between the frames is open air.
-    const int pane = level < 3 && !brokenPanes.empty() ? paneKey(hit.idx, hit.hx, hit.hy) : -1;
+    const int pane = level < 3 && faceHint < 0 && !brokenPanes.empty() ? paneKey(hit.idx, hit.hx, hit.hy) : -1;
     const bool open = pane >= 0 && paneBroken(pane);
     const int openY0 = sy + static_cast<int>(windows::kTop * wallHeight);
     const int openY1 = sy + static_cast<int>(windows::kBottom * wallHeight);

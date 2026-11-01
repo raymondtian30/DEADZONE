@@ -28,3 +28,5 @@
 - Fireballs and shake survived restarts and floor changes; blood survived restarts (fixed).
 - Corpses spinning and sinking (fixed earlier; `ragdollAngle` no longer accumulates).
 - Profile/settings could be left half-written by a crash (atomic save now).
+
+- Staged maps: a long divider wall can cross a doorway of a building standing beside it (seen as a 3330-unit concrete wall over an opening on layout 5, seed 1 in the arch test). Not fixed.
