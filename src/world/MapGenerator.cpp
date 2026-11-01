@@ -977,7 +977,9 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             if (!canPlace(r, std::min(clearance, 60))) {
                 return false;
             }
-            wall(r, WallMat::Lamp, 0, 1.0f);   // a street lamp: thin, full height, glows at night
+            // A street lamp: a slim pole, full height, glows at night. It keeps the old 26-unit footprint for
+            // clearance but is only 10 wide, so it does not hide a facade (or its second storey) behind it.
+            wall({x + 8, y + 8, 10, 10}, WallMat::Lamp, 0, 1.0f);
             return true;
         }
         case kBarrel: {
