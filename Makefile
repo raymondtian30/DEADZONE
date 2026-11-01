@@ -44,7 +44,7 @@ ifeq ($(filter clean,$(MAKECMDGOALS)),)
 endif
 
 .DEFAULT_GOAL := all
-.PHONY: all run test gunview clean
+.PHONY: all run test gunview soldierview clean
 
 # Offline model viewer: build/gunview <dir> [weapon ids] writes PNGs of the 3D guns.
 GUNVIEW := build/gunview
@@ -56,6 +56,13 @@ build/obj/tools/%.o: tools/%.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 gunview: $(GUNVIEW)
+
+# Offline animation sheet: build/soldierview out.png [yaw] renders walk, run and idle poses of the soldier.
+SOLDIERVIEW := build/soldierview
+$(SOLDIERVIEW): build/obj/tools/soldierview.o $(LIB_OBJS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+soldierview: $(SOLDIERVIEW)
 
 all: $(TARGET)
 

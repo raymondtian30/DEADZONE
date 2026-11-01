@@ -1,0 +1,667 @@
+#include <algorithm>
+#include <cmath>
+
+#include "core/Parallel.h"
+#include "game/Game.h"
+#include "world/Materials.h"
+
+using namespace cfg;
+
+// The level as solid, textured 3D geometry for the GPU renderer: floors and ceilings from the zones, every wall
+// and prop as a real box (windows cut through, broken panes open), lamps, light panels and doors.
+
+namespace {
+
+constexpr float kH = static_cast<float>(WALL_WORLD_HEIGHT);
+constexpr float kDoorH = kH * 0.68f;
+
+uint32_t mix32(uint32_t h) {
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    return h ^ (h >> 16);
+}
+uint32_t hash2(int a, int b) { return mix32(static_cast<uint32_t>(a) * 0x9E3779B1u ^ mix32(static_cast<uint32_t>(b) + 0x632BE5ABu)); }
+
+uint32_t pickColour(const uint32_t* colours, int n, uint32_t h) { return colours[h % static_cast<uint32_t>(n)]; }
+
+void floorQuad(w3d::MeshData& m, float x0, float y0, float x1, float y1, float z, bool up, uint32_t rgb, w3d::Mat mat,
+               float glow = 0) {
+    const float a[3] = {x0, y0, z}, b[3] = {x1, y0, z}, c[3] = {x1, y1, z}, d[3] = {x0, y1, z};
+    const float n[3] = {0, 0, up ? 1.0f : -1.0f};
+    m.quad(a, b, c, d, n, rgb, mat, glow);
+}
+
+w3d::Mat floorMat(ZoneType z, bool patch) {
+    switch (z) {
+        case ZoneType::Street: return w3d::kAsphalt;
+        case ZoneType::Courtyard: return patch ? w3d::kGrass : w3d::kPavers;
+        case ZoneType::Yard: return w3d::kGravel;
+        case ZoneType::Interior: return w3d::kTiles;
+        case ZoneType::Warehouse: return w3d::kConcrete;
+        case ZoneType::Basement: return w3d::kConcrete;
+    }
+    return w3d::kConcrete;
+}
+
+uint32_t floorRgb(ZoneType z, bool patch) {
+    switch (z) {
+        case ZoneType::Street: return 0x56585e;
+        case ZoneType::Courtyard: return patch ? 0x5f9a3c : 0xc2b49a;
+        case ZoneType::Yard: return 0x9a8c74;
+        case ZoneType::Interior: return 0xc9c3b6;
+        case ZoneType::Warehouse: return 0x9a9890;
+        case ZoneType::Basement: return 0x7a7a74;
+    }
+    return 0x808080;
+}
+
+} // namespace
+
+uint64_t Game::worldSignature() const {
+    uint64_t h = 1469598103934665603ull;
+    auto add = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    add(static_cast<uint64_t>(mapW) << 20 | static_cast<uint64_t>(mapH));
+    add(walls.size());
+    for (size_t i = 0; i < walls.size(); i++) {
+        const IRect& r = walls[i];
+        add(static_cast<uint64_t>(static_cast<uint32_t>(r.x)) << 32 | static_cast<uint32_t>(r.y));
+        add(static_cast<uint64_t>(static_cast<uint32_t>(r.width)) << 32 | static_cast<uint32_t>(r.height));
+        add(static_cast<uint64_t>(wallHeight[i] * 1000) << 16 | wallTint[i] << 8 | static_cast<uint8_t>(wallMat[i]));
+    }
+    add(brokenPanes.size());
+    uint64_t panes = 0;
+    for (int k : brokenPanes) {
+        panes += mix32(static_cast<uint32_t>(k));
+    }
+    add(panes);
+    for (const LightFixture& l : lights) {
+        add(l.broken ? 1 : 2);
+    }
+    add(envLook.lampsOn ? 3 : 4);
+    add(doors.size());
+    for (const Door& d : doors) {
+        add(d.sealed ? 5 : 6);
+    }
+    add(zones.size());
+    add(static_cast<uint64_t>(levelKind) + 7);
+    return h;
+}
+
+void Game::buildWorldMesh(w3d::MeshData& m) const {
+    m.clear();
+    using namespace w3d;
+
+    // ---- floors and ceilings: one strip per run of same-zone cells
+    const int gw = gridW, gh = gridH;
+    auto patchAt = [&](int gx, int gy) { return (hash2(gx / 2, gy / 2) & 7) == 0; };
+    for (int gy = 0; gy < gh; gy++) {
+        int gx = 0;
+        while (gx < gw) {
+            const ZoneType z = static_cast<ZoneType>(zoneGrid[static_cast<size_t>(gy) * gw + gx]);
+            const bool patch = z == ZoneType::Courtyard && patchAt(gx, gy);
+            int end = gx + 1;
+            while (end < gw && static_cast<ZoneType>(zoneGrid[static_cast<size_t>(gy) * gw + end]) == z
+                   && (z != ZoneType::Courtyard || patchAt(end, gy) == patch)) {
+                end++;
+            }
+            const float x0 = static_cast<float>(gx * GRID_CELL), x1 = static_cast<float>(std::min(mapW, end * GRID_CELL));
+            const float y0 = static_cast<float>(gy * GRID_CELL), y1 = static_cast<float>(std::min(mapH, (gy + 1) * GRID_CELL));
+            floorQuad(m, x0, y0, x1, y1, 0, true, floorRgb(z, patch), floorMat(z, patch));
+            if (!outdoor(z)) {
+                // Cells are marked by any room that touches them, so the ceiling follows the rooms themselves
+                // and does not hang out over the street.
+                const bool shed = z == ZoneType::Warehouse;
+                const uint32_t rgb = shed ? 0x5a5e66 : 0xe4e2dc;
+                const Mat mat = shed ? kCorrugated : kCeiling;
+                bool clipped = false;
+                for (const Zone& zn : zones) {
+                    if (zn.type != z) {
+                        continue;
+                    }
+                    const float cx0 = std::max(x0, static_cast<float>(zn.r.x)), cx1 = std::min(x1, static_cast<float>(zn.r.x + zn.r.width));
+                    const float cy0 = std::max(y0, static_cast<float>(zn.r.y)), cy1 = std::min(y1, static_cast<float>(zn.r.y + zn.r.height));
+                    if (cx1 > cx0 && cy1 > cy0) {
+                        floorQuad(m, cx0, cy0, cx1, cy1, kH, false, rgb, mat);
+                        clipped = true;
+                    }
+                }
+                if (!clipped) {
+                    floorQuad(m, x0, y0, x1, y1, kH, false, rgb, mat);   // the level's own base zone
+                }
+            }
+            gx = end;
+        }
+    }
+    // Ground beyond the map edge, so the world does not end in a void.
+    {
+        const float pad = 6000, W = static_cast<float>(mapW), Hm = static_cast<float>(mapH);
+        const uint32_t c = floorRgb(baseZone, false);
+        const Mat fm = floorMat(baseZone, false);
+        floorQuad(m, -pad, -pad, W + pad, 0, -0.5f, true, c, fm);
+        floorQuad(m, -pad, Hm, W + pad, Hm + pad, -0.5f, true, c, fm);
+        floorQuad(m, -pad, 0, 0, Hm, -0.5f, true, c, fm);
+        floorQuad(m, W, 0, W + pad, Hm, -0.5f, true, c, fm);
+    }
+
+    // ---- walls and props
+    static const uint32_t kBricks[] = {0xa4513b, 0x8f4733, 0xb26a4c, 0x9a5e46};
+    static const uint32_t kConcretes[] = {0xb9b6ad, 0xaaa69b, 0xc4bdad};
+    static const uint32_t kPlasters[] = {0xe6e0d2, 0xd8dee2, 0xe6d8c2, 0xdfe6d6};
+    static const uint32_t kContainers[] = {0xb43c2a, 0x2c5ea0, 0x3a8c4c, 0xd88c1e, 0x8c8c86};
+    static const uint32_t kCars[] = {0xc0262a, 0x2a56a8, 0xe8e8e4, 0x2c2e34, 0xd8b030};
+    static const uint32_t kDrums[] = {0xc03a2e, 0x2c58a8, 0x3a8a4a, 0xd89a26, 0x7a7c80};
+
+    auto wallLook = [&](size_t i, Mat& mat, uint32_t& rgb) {
+        const IRect& r = walls[i];
+        const uint32_t h = hash2(static_cast<int>(i), r.x + r.y * 7);
+        mat = wallMat[i] == WallMat::Brick ? kBrick : wallMat[i] == WallMat::Plaster ? kPlaster : kConcrete;
+        rgb = wallMat[i] == WallMat::Brick ? pickColour(kBricks, 4, h)
+            : wallMat[i] == WallMat::Plaster ? pickColour(kPlasters, 4, h) : pickColour(kConcretes, 3, h);
+        if (wallTint[i] & kTintStep) {
+            mat = kConcrete;
+            rgb = 0xa8a49a;
+        }
+    };
+    for (size_t i = 0; i < walls.size(); i++) {
+        const float hgt = wallHeight[i];
+        if (hgt <= 0) {
+            continue;
+        }
+        const IRect& r = walls[i];
+        const float x0 = static_cast<float>(r.x), y0 = static_cast<float>(r.y);
+        const float x1 = static_cast<float>(r.x + r.width), y1 = static_cast<float>(r.y + r.height);
+        const float cxw = (x0 + x1) * 0.5f, cyw = (y0 + y1) * 0.5f;
+        const bool alongX = r.width >= r.height;
+        const uint8_t tint = wallTint[i];
+        const bool full = hgt > 0.99f;
+        const bool storey = full && (tint & kTintStorey);
+        float top = hgt * kH;
+        if (storey) {
+            top = 2 * kH;
+        }
+        const int idx = static_cast<int>(i);
+
+        // A box given in along / across coordinates of this wall.
+        auto seg = [&](float a0, float a1, float z0, float z1, uint32_t rgb, Mat mat, float grow = 0, float glow = 0) {
+            if (alongX) {
+                m.box(a0, y0 - grow, z0, a1, y1 + grow, z1, rgb, mat, glow);
+            } else {
+                m.box(x0 - grow, a0, z0, x1 + grow, a1, z1, rgb, mat, glow);
+            }
+        };
+        const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1;
+
+        switch (wallMat[i]) {
+            case WallMat::Concrete:
+            case WallMat::Brick:
+            case WallMat::Plaster: {
+                Mat mat;
+                uint32_t rgb;
+                wallLook(i, mat, rgb);
+                if (!isWindowWall(idx)) {
+                    m.box(x0, y0, 0, x1, y1, top, rgb, mat);
+                } else {
+                    // Real window openings: wall pieces between them, a sill below and a lintel above each, a
+                    // frame and a centre bar, and glass in every pane that is still whole.
+                    const float zLow = static_cast<float>((1.0 - windows::kBottom) * kH);
+                    const float zHigh = static_cast<float>((1.0 - windows::kTop) * kH);
+                    const float W = static_cast<float>(windows::kWidth), P = static_cast<float>(windows::kPitch);
+                    const float off = static_cast<float>(windows::kOffset), fr = static_cast<float>(windows::kFrame);
+                    float cursor = A0;
+                    const int k0 = static_cast<int>(std::floor((A0 + off) / P)), k1 = static_cast<int>(std::floor((A1 + off) / P));
+                    // Windows cut by the wall's end are cut here too: gameplay (windows::paneAt) has them.
+                    auto clipSeg = [&](float a0, float a1, float z0, float z1, uint32_t c, Mat mt, float grow = 0, float glow = 0) {
+                        a0 = std::max(a0, A0);
+                        a1 = std::min(a1, A1);
+                        if (a1 - a0 > 0.25f) {
+                            seg(a0, a1, z0, z1, c, mt, grow, glow);
+                        }
+                    };
+                    for (int k = k0; k <= k1; k++) {
+                        const float ws = k * P - off, we = ws + W;
+                        if (we <= A0 || ws >= A1) {
+                            continue;
+                        }
+                        clipSeg(cursor, ws, 0, top, rgb, mat);
+                        clipSeg(ws, we, 0, zLow, rgb, mat);
+                        clipSeg(ws, we, zHigh, top, rgb, mat);
+                        clipSeg(ws - 4, we + 4, zLow - 5, zLow + 0.5f, 0xd6d0c4, kConcrete, 4);   // stone sill
+                        clipSeg(ws, ws + fr, zLow, zHigh, 0xece8e0, kPlastic, 1);
+                        clipSeg(we - fr, we, zLow, zHigh, 0xece8e0, kPlastic, 1);
+                        clipSeg(ws + W / 2 - 3, ws + W / 2 + 3, zLow, zHigh, 0xece8e0, kPlastic, 0.5f);
+                        for (int pane = 0; pane < 2; pane++) {
+                            const int key = idx * 64 + k * 2 + pane;
+                            if (paneBroken(key)) {
+                                continue;
+                            }
+                            const float p0 = std::max(A0, pane == 0 ? ws + fr : ws + W / 2 + 3);
+                            const float p1 = std::min(A1, pane == 0 ? ws + W / 2 - 3 : we - fr);
+                            if (p1 - p0 < 0.25f) {
+                                continue;
+                            }
+                            const float lit = envLook.lampsOn && (hash2(key, 3) % 3 != 0) ? 0.55f : 0.0f;
+                            const uint32_t glass = lit > 0 ? 0xffd28a : 0x7d9ab4;
+                            // Thin sheet across the middle of the wall's thickness.
+                            const float mid = alongX ? (y0 + y1) * 0.5f : (x0 + x1) * 0.5f;
+                            if (alongX) {
+                                m.box(p0, mid - 1, zLow, p1, mid + 1, zHigh, glass, kGlass, lit);
+                            } else {
+                                m.box(mid - 1, p0, zLow, mid + 1, p1, zHigh, glass, kGlass, lit);
+                            }
+                        }
+                        // The upper storey: windows set into the wall face above (no opening behind them).
+                        if (storey) {
+                            const float u0 = kH + zLow, u1 = kH + zHigh;
+                            clipSeg(ws - 4, we + 4, u0 - 5, u0, 0xd6d0c4, kConcrete, 4);
+                            const float lit = envLook.lampsOn && (hash2(k, idx) % 2 == 0) ? 0.5f : 0.0f;
+                            clipSeg(ws + fr, we - fr, u0, u1, lit > 0 ? 0xffd28a : 0x7d9ab4, kGlass, 1.0f, lit);
+                            clipSeg(ws, ws + fr, u0, u1, 0xece8e0, kPlastic, 1.5f);
+                            clipSeg(we - fr, we, u0, u1, 0xece8e0, kPlastic, 1.5f);
+                            clipSeg(ws + W / 2 - 3, ws + W / 2 + 3, u0, u1, 0xece8e0, kPlastic, 1.5f);
+                        }
+                        cursor = std::min(we, A1);
+                    }
+                    clipSeg(cursor, A1, 0, top, rgb, mat);
+                }
+                if (storey) {
+                    seg(A0, A1, kH - 4, kH + 6, 0xcfc6b4, kConcrete, 4);   // belt course between the storeys
+                }
+                if (full && !(tint & kTintStep)) {
+                    seg(A0, A1, top - 5, top, wallMat[i] == WallMat::Plaster ? 0xf2efe8 : 0xcfc6b4, kConcrete, 2);   // coping
+                }
+                break;
+            }
+            case WallMat::Container:
+                m.box(x0, y0, 0, x1, y1, top, pickColour(kContainers, 5, tint % 5), kCorrugated);
+                m.box(x0 - 1, y0 - 1, top - 4, x1 + 1, y1 + 1, top + 0.5f, 0x3a3c40, kDiamond);
+                break;
+            case WallMat::Crate:
+                m.box(x0, y0, 0, x1, y1, top, 0xb57d45, kPlanks);
+                m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 6, 0x7c5430, kPlanks);
+                m.box(x0 - 1, y0 - 1, top - 6, x1 + 1, y1 + 1, top + 0.5f, 0x7c5430, kPlanks);
+                break;
+            case WallMat::Car: {
+                const uint32_t paint = pickColour(kCars, 5, tint % 5);
+                const float len = alongX ? x1 - x0 : y1 - y0, wid = alongX ? y1 - y0 : x1 - x0;
+                const float wheelR = std::min(top * 0.26f, wid * 0.24f);
+                const float body0 = wheelR * 0.55f, body1 = top * 0.55f;
+                seg(A0, A1, body0, body1, paint, kPlastic);
+                // Cabin: tinted glass, set in from the ends and sides, with a painted roof.
+                const float c0 = A0 + len * 0.22f, c1 = A1 - len * 0.18f, inset = wid * 0.08f;
+                if (alongX) {
+                    m.box(c0, y0 + inset, body1, c1, y1 - inset, top - 4, 0x2a3440, kGlass);
+                    m.box(c0 - 2, y0 + inset - 1, top - 4, c1 + 2, y1 - inset + 1, top, paint, kPlastic);
+                } else {
+                    m.box(x0 + inset, c0, body1, x1 - inset, c1, top - 4, 0x2a3440, kGlass);
+                    m.box(x0 + inset - 1, c0 - 2, top - 4, x1 - inset + 1, c1 + 2, top, paint, kPlastic);
+                }
+                for (int w = 0; w < 4; w++) {
+                    const float along = (w < 2 ? A0 + len * 0.2f : A1 - len * 0.2f);
+                    const float acr = (w % 2 == 0) ? (alongX ? y0 : x0) + 4 : (alongX ? y1 : x1) - 4;
+                    if (alongX) {
+                        m.wheel(along, acr, wheelR, wheelR, 6, true, 14, 0x1c1c1e, kRubber);
+                    } else {
+                        m.wheel(acr, along, wheelR, wheelR, 6, false, 14, 0x1c1c1e, kRubber);
+                    }
+                }
+                // Lights: white at the front, red at the back.
+                seg(A1 - 1, A1 + 1, body1 - 14, body1 - 6, 0xfff4d0, kPlastic, -wid * 0.3f, 0.6f);
+                seg(A0 - 1, A0 + 1, body1 - 14, body1 - 6, 0xd02020, kPlastic, -wid * 0.3f, 0.4f);
+                break;
+            }
+            case WallMat::Sandbag:
+                m.box(x0, y0, 0, x1, y1, top, 0xb39c6c, kFabric);
+                break;
+            case WallMat::Desk: {
+                const float legs = 4;
+                m.box(x0, y0, top - 5, x1, y1, top, 0xa57b4f, kPlanks, 0, false);
+                m.box(x0 + 2, y0 + 2, 0, x0 + 2 + legs, y0 + 2 + legs, top - 5, 0x3c3c40, kPlastic);
+                m.box(x1 - 2 - legs, y0 + 2, 0, x1 - 2, y0 + 2 + legs, top - 5, 0x3c3c40, kPlastic);
+                m.box(x0 + 2, y1 - 2 - legs, 0, x0 + 2 + legs, y1 - 2, top - 5, 0x3c3c40, kPlastic);
+                m.box(x1 - 2 - legs, y1 - 2 - legs, 0, x1 - 2, y1 - 2, top - 5, 0x3c3c40, kPlastic);
+                if (alongX) {
+                    m.box(x1 - (x1 - x0) * 0.3f, y0 + 4, 0, x1 - 4, y1 - 4, top - 5, 0x55565a, kPlastic);
+                } else {
+                    m.box(x0 + 4, y1 - (y1 - y0) * 0.3f, 0, x1 - 4, y1 - 4, top - 5, 0x55565a, kPlastic);
+                }
+                break;
+            }
+            case WallMat::Planter:
+                m.box(x0, y0, 0, x1, y1, top * 0.8f, 0xb0a99c, kConcrete);
+                m.box(x0 + 5, y0 + 5, top * 0.6f, x1 - 5, y1 - 5, top * 1.25f, 0x4f8f3a, kLeaves);
+                break;
+            case WallMat::Barrier:
+                m.box(x0, y0, 0, x1, y1, top, 0xc2beb4, kConcrete);
+                m.box(x0 - 0.6f, y0 - 0.6f, top * 0.62f, x1 + 0.6f, y1 + 0.6f, top * 0.78f, 0xe2a62a, kPlastic);
+                break;
+            case WallMat::Lamp: {
+                const bool on = envLook.lampsOn && !(wallLight[i] >= 0 && lights[static_cast<size_t>(wallLight[i])].broken);
+                m.cylinder(cxw, cyw, 0, top, 3.5f, 10, 0x46484e, kPlastic);
+                m.box(cxw - 10, cyw - 10, top - 2, cxw + 10, cyw + 10, top + 4, 0x3a3c42, kPlastic);
+                m.box(cxw - 8, cyw - 8, top - 5, cxw + 8, cyw + 8, top - 2, on ? 0xffe6a8 : 0xd8d8cc, kPlastic, on ? 1.0f : 0.0f,
+                      false);
+                break;
+            }
+            case WallMat::Barrel: {
+                const uint32_t c = pickColour(kDrums, 5, tint % 5);
+                const float rad = std::min(x1 - x0, y1 - y0) * 0.48f;
+                m.cylinder(cxw, cyw, 0, top, rad, 16, c, kPlastic);
+                if (materials::explosive(WallMat::Barrel, tint)) {
+                    m.cylinder(cxw, cyw, top * 0.27f, top * 0.41f, rad + 0.4f, 16, 0xf0c430, kPlastic);
+                }
+                for (float hz : {0.16f, 0.5f, 0.84f}) {
+                    m.cylinder(cxw, cyw, top * hz - 1.5f, top * hz + 1.5f, rad + 0.8f, 16, 0x505258, kPlastic);
+                }
+                break;
+            }
+            case WallMat::Dumpster: {
+                const uint32_t c = (tint & 1) ? 0x2e5288 : 0x2f6e40;
+                m.box(x0, y0, 0, x1, y1, top - 5, c, kCorrugated);
+                m.box(x0 - 2, y0 - 2, top - 5, x1 + 2, y1 + 2, top, 0x222426, kPlastic);
+                break;
+            }
+            case WallMat::Hedge:
+                m.box(x0, y0, 0, x1, y1, top, 0x46873a, kLeaves);
+                break;
+            case WallMat::Cardboard:
+                m.box(x0, y0, 0, x1, y1, top, 0xc29a62, kPlastic);
+                seg(A0 - 0.3f, A1 + 0.3f, top - 0.1f, top + 0.4f, 0xe0c890, kPlastic, -(alongX ? (y1 - y0) : (x1 - x0)) * 0.4f);
+                break;
+            case WallMat::Cooler: {
+                m.box(x0, y0, 0, x1, y1, top * 0.6f, 0xe6eaec, kPlastic);
+                m.cylinder(cxw, cyw, top * 0.6f, top, std::min(x1 - x0, y1 - y0) * 0.36f, 14, 0x6aa6e0, kGlass);
+                break;
+            }
+            case WallMat::Water:
+                m.box(x0, y0, 0, x1, y1, std::max(2.0f, top), 0x3a7aa4, kWater);
+                break;
+            case WallMat::Rack: {
+                const float post = 6;
+                const uint32_t orange = 0xd8781e, blue = 0x2c56a6;
+                for (int c = 0; c < 4; c++) {
+                    const float px = (c & 1) ? x1 - post : x0, py = (c & 2) ? y1 - post : y0;
+                    m.box(px, py, 0, px + post, py + post, top, orange, kPlastic);
+                }
+                // Middle uprights every 170 units along.
+                for (float a = A0 + 170; a < A1 - 40; a += 170) {
+                    seg(a, a + post, 0, top, orange, kPlastic, 0);
+                }
+                const int levels = 4;
+                for (int lv = 0; lv < levels; lv++) {
+                    const float z = lv * top / levels + 8;
+                    seg(A0, A1, z - 4, z, blue, kPlastic);
+                    seg(A0 + 2, A1 - 2, z, z + 1, 0x9a7a52, kPlanks, -1);
+                    // Cartons on the shelf.
+                    for (float a = A0 + 8; a < A1 - 50; a += 52) {
+                        const uint32_t hb = hash2(static_cast<int>(a), lv * 31 + idx);
+                        if ((hb & 3) == 0) {
+                            continue;
+                        }
+                        const float bh = (top / levels - 14) * (0.55f + 0.4f * ((hb >> 4) & 7) / 7.0f);
+                        seg(a, a + 44, z + 1, z + 1 + bh, 0xbc9460, kPlastic, -3 - static_cast<float>((hb >> 8) & 3));
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    // ---- the frame over every doorway (the leaves move, see buildDynamicMesh)
+    for (const Door& d : doors) {
+        m.box(static_cast<float>(d.x), static_cast<float>(d.y), kDoorH, static_cast<float>(d.x + d.w),
+              static_cast<float>(d.y + d.h), kH, d.sealed ? 0x6a6c70 : 0xd8d2c6, d.sealed ? kDiamond : kPlaster);
+        // In a two-storey facade the storey above the doorway is the neighbouring wall's.
+        const IRect dr = d.rect();
+        const bool alongX = d.w > d.h;
+        const int cx = dr.x + dr.width / 2, cy = dr.y + dr.height / 2;
+        const int probe[2][2] = {{alongX ? dr.x - 6 : cx, alongX ? cy : dr.y - 6},
+                                 {alongX ? dr.x + dr.width + 6 : cx, alongX ? cy : dr.y + dr.height + 6}};
+        for (const auto& pr : probe) {
+            const int wi = wallAt(pr[0], pr[1], 0.99);
+            if (wi >= 0 && (wallTint[static_cast<size_t>(wi)] & kTintStorey)) {
+                Mat mat;
+                uint32_t rgb;
+                wallLook(static_cast<size_t>(wi), mat, rgb);
+                m.box(static_cast<float>(d.x), static_cast<float>(d.y), kH, static_cast<float>(d.x + d.w),
+                      static_cast<float>(d.y + d.h), 2 * kH, rgb, mat);
+                break;
+            }
+        }
+    }
+
+    // ---- the wall over every doorless opening: without it the gap runs to the roof and the building looks
+    // as if a piece of its wall were missing. The neighbouring wall is carried across (two storeys of it on a
+    // two-storey facade).
+    for (const IRect& r : arches) {
+        const bool alongX = r.width > r.height;
+        const int cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+        const int probe[2][2] = {{alongX ? r.x - 6 : cx, alongX ? cy : r.y - 6},
+                                 {alongX ? r.x + r.width + 6 : cx, alongX ? cy : r.y + r.height + 6}};
+        for (const auto& pr : probe) {
+            const int wi = wallAt(pr[0], pr[1], 0.99);
+            if (wi < 0) {
+                continue;
+            }
+            Mat mat;
+            uint32_t rgb;
+            wallLook(static_cast<size_t>(wi), mat, rgb);
+            const float top = (wallTint[static_cast<size_t>(wi)] & kTintStorey) ? 2 * kH : kH;
+            m.box(static_cast<float>(r.x), static_cast<float>(r.y), kH * 0.78f, static_cast<float>(r.x + r.width),
+                  static_cast<float>(r.y + r.height), top, rgb, mat);
+            break;
+        }
+    }
+
+    // ---- ceiling light panels
+    for (const LightFixture& l : lights) {
+        if (l.street) {
+            continue;
+        }
+        const bool shed = zoneAt(l.x, l.y) == ZoneType::Warehouse;
+        const float hx = shed ? 22.0f : 30.0f, hy = shed ? 22.0f : 11.0f;
+        const float lx = static_cast<float>(l.x), ly = static_cast<float>(l.y);
+        floorQuad(m, lx - hx, ly - hy, lx + hx, ly + hy, kH - 0.6f, false, l.broken ? 0x202226 : 0xf4f8ff, kPlastic,
+                  l.broken ? 0.0f : 1.0f);
+    }
+}
+
+void Game::buildDynamicMesh(w3d::MeshData& m) const {
+    m.clear();
+    for (const Door& d : doors) {
+        if (d.broken) {
+            continue;
+        }
+        const IRect r = d.rect();
+        // Inset across the thickness: an open leaf slides into the wall and must not share its faces.
+        const bool thinX = r.width < r.height;
+        const float x0 = static_cast<float>(r.x) + (thinX ? 0.75f : 0), y0 = static_cast<float>(r.y) + (thinX ? 0 : 0.75f);
+        const float x1 = static_cast<float>(r.x + r.width) - (thinX ? 0.75f : 0), y1 = static_cast<float>(r.y + r.height) - (thinX ? 0 : 0.75f);
+        if (d.sealed) {
+            m.box(x0, y0, 0, x1, y1, kDoorH, 0xa02a22, w3d::kDiamond);
+        } else {
+            m.box(x0, y0, 0, x1, y1, kDoorH, d.locked ? 0x7a4a2a : 0x96643a, w3d::kPlanks);
+            // A handle on both faces.
+            const bool alongX = r.width >= r.height;
+            const float hz = kDoorH * 0.5f;
+            if (alongX) {
+                m.box(x1 - 16, y0 - 2, hz - 2, x1 - 8, y1 + 2, hz + 2, 0xc8c8c0, w3d::kPlastic);
+            } else {
+                m.box(x0 - 2, y1 - 16, hz - 2, x1 + 2, y1 - 8, hz + 2, 0xc8c8c0, w3d::kPlastic);
+            }
+        }
+    }
+}
+
+void Game::fillWorldView(w3d::View& v) const {
+    const env::Look& E = envLook;
+    const Vec2 e = eye();
+    v.w = WIDTH;
+    v.h = HEIGHT;
+    v.ex = e.x;
+    v.ey = e.y;
+    v.ez = eyeFrac() * WALL_WORLD_HEIGHT;
+    v.yaw = player.angle;
+    v.focal = focal();
+    v.cx = WIDTH / 2.0;
+    v.cy = cameraHorizon();
+    v.mapW = static_cast<float>(mapW);
+    v.mapH = static_cast<float>(mapH);
+    v.time = static_cast<float>(timeNow);
+
+    const double amb = ambientNow();
+    const float tr = static_cast<float>(E.tintR), tg = static_cast<float>(E.tintG), tb = static_cast<float>(E.tintB);
+    const float ce = static_cast<float>(std::cos(E.sunElev));
+    v.sunDir[0] = static_cast<float>(std::cos(E.sunAz)) * ce;
+    v.sunDir[1] = static_cast<float>(std::sin(E.sunAz)) * ce;
+    v.sunDir[2] = static_cast<float>(std::sin(E.sunElev));
+    const float sun = static_cast<float>(amb * E.sunStrength) * 0.95f;
+    v.sunCol[0] = sun * tr * 1.05f;
+    v.sunCol[1] = sun * tg * 0.98f;
+    v.sunCol[2] = sun * tb * 0.88f;
+    v.sunShadow = static_cast<float>(std::min(1.0, 0.35 + E.sunStrength));
+    const float sky = static_cast<float>(amb) * (0.5f + 0.28f * static_cast<float>(1.0 - E.sunStrength));
+    v.ambOut[0] = sky * tr * 0.95f;
+    v.ambOut[1] = sky * tg;
+    v.ambOut[2] = sky * tb * 1.08f;
+    const float in = static_cast<float>(lightAt(ZoneType::Interior)) * 0.62f;
+    v.ambIn[0] = in;
+    v.ambIn[1] = in;
+    v.ambIn[2] = in * 1.02f;
+    auto toF = [](RGBA c, float* out) {
+        out[0] = c.r / 255.0f;
+        out[1] = c.g / 255.0f;
+        out[2] = c.b / 255.0f;
+    };
+    toF(E.skyTop, v.skyTop);
+    toF(E.skyHorizon, v.skyHorizon);
+    toF(E.fog, v.fog);
+    v.fogPerUnit = static_cast<float>(0.038 / E.fogScale / 255.0);
+    v.fogMax = static_cast<float>((E.fogScale < 0.4 ? 235.0 : 190.0) / 255.0);
+    v.stars = E.stars;
+    v.sunDisc = !E.stars && E.sunStrength > 0.3 && !E.rain;
+    v.wet = E.wet;
+    v.clouds = E.rain ? 0.95f : E.fogScale < 0.6 ? 0.75f : 0.35f;
+    v.flashlight = flashlightOn() ? 1.0f : 0.0f;
+
+    // The lamps nearest the eye light the scene (street lamps only after dark).
+    struct Near {
+        double d;
+        w3d::PointLight l;
+    };
+    std::vector<Near> near;
+    for (const LightFixture& l : lights) {
+        if (l.broken || (l.street && !E.lampsOn)) {
+            continue;
+        }
+        w3d::PointLight p;
+        p.x = static_cast<float>(l.x);
+        p.y = static_cast<float>(l.y);
+        if (l.street) {
+            p.z = kH * 0.9f;
+            p.radius = static_cast<float>(l.radius * 1.15);
+            p.r = 1.0f; p.g = 0.8f; p.b = 0.52f;
+        } else {
+            p.z = kH - 14;
+            p.radius = -static_cast<float>(l.radius * 1.25);   // negative: a room light (see the shader)
+            const float k = static_cast<float>(lightAt(ZoneType::Interior)) * 0.6f;
+            p.r = 0.95f * k; p.g = 0.97f * k; p.b = 1.0f * k;
+        }
+        near.push_back({std::hypot(l.x - e.x, l.y - e.y) - l.radius, p});
+    }
+    std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
+    v.lights.clear();
+    for (size_t i = 0; i < near.size() && i < 32; i++) {
+        v.lights.push_back(near[i].l);
+    }
+}
+
+bool Game::renderWorldGpu() {
+    if (options.classicRenderer) {
+        return false;
+    }
+    if (!gpu) {
+        gpu = std::make_unique<w3d::Renderer>();
+    }
+    if (!gpu->ready()) {
+        return false;
+    }
+    const uint64_t sig = worldSignature();
+    if (sig != gpuSignature) {
+        gpuSignature = sig;
+        buildWorldMesh(gpuStatic);
+        gpu->setStatic(gpuStatic);
+    }
+    buildDynamicMesh(gpuDynamic);
+    gpu->setDynamic(gpuDynamic);
+
+    // Floor paint, one texel per paint cell.
+    const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
+    if (paint.empty() || pw <= 0 || ph <= 0) {
+        const uint32_t none = 0;
+        gpu->setPaint(&none, 1, 1, static_cast<float>(std::max(mapW, mapH)));
+    } else {
+        gpuPaint.resize(static_cast<size_t>(pw) * ph);
+        for (int cy = 0; cy < ph; cy++) {
+            for (int cx = 0; cx < pw; cx++) {
+                uint32_t c = 0;   // 0xAABBGGRR
+                auto rgba = [](int r, int g, int b, int a) {
+                    return static_cast<uint32_t>(a) << 24 | static_cast<uint32_t>(b) << 16 | static_cast<uint32_t>(g) << 8 | static_cast<uint32_t>(r);
+                };
+                switch (paint[static_cast<size_t>(cy) * pw + cx]) {
+                    case kPaintWhite: c = rgba(230, 230, 222, 235); break;
+                    case kPaintYellow: c = rgba(236, 196, 52, 235); break;
+                    case kPaintCarpetBlue: c = rgba(64, 80, 120, 255); break;
+                    case kPaintCarpetSand: c = rgba(150, 128, 98, 255); break;
+                    case kPaintStain: c = rgba(10, 10, 12, 90); break;
+                    case kPaintHazard: c = ((cx + cy) & 1) ? rgba(236, 190, 40, 255) : rgba(30, 30, 30, 255); break;
+                    case kPaintStairUp: c = rgba(214, 208, 196, 255); break;
+                    case kPaintStairDown: c = rgba(60, 60, 58, 255); break;
+                    case kPaintCrack: c = rgba(20, 20, 20, 110); break;
+                    case kPaintManhole: c = rgba(76, 76, 82, 255); break;
+                    case kPaintDrain: c = rgba(36, 36, 40, 255); break;
+                    case kPaintScuff: c = rgba(10, 10, 10, 40); break;
+                    case kPaintBlood: c = rgba(120, 10, 14, 225); break;
+                    default: break;
+                }
+                gpuPaint[static_cast<size_t>(cy) * pw + cx] = c;
+            }
+        }
+        gpu->setPaint(gpuPaint.data(), pw, ph, static_cast<float>(PAINT_CELL));
+    }
+
+    // Indoors / out of doors and how lit, per grid cell.
+    gpuZones.resize(static_cast<size_t>(gridW) * gridH);
+    for (int i = 0; i < gridW * gridH; i++) {
+        const ZoneType z = static_cast<ZoneType>(zoneGrid[static_cast<size_t>(i)]);
+        const bool open = outdoor(z);
+        const int dark = darkGrid.empty() ? 0 : darkGrid[static_cast<size_t>(i)];
+        const int lit = open && !envLook.lampsOn ? 255 : 255 - dark * 102 / 255;
+        const int dim = z == ZoneType::Basement ? 205 : 255;
+        gpuZones[static_cast<size_t>(i)] = 0xFF000000u | static_cast<uint32_t>(dim) << 16 | static_cast<uint32_t>(lit) << 8
+                                         | (open ? 0u : 255u);
+    }
+    gpu->setZones(gpuZones.data(), gridW, gridH, static_cast<float>(GRID_CELL));
+
+    w3d::View view;
+    fillWorldView(view);
+    gpu->render(view, worldRgba.data(), pixDepth.data());
+
+    // Sprites still ask each screen column how far the first full wall is.
+    const Vec2 e = eye();
+    parallelFor(0, NUM_RAYS, [&](int begin, int end) {
+        for (int i = begin; i < end; i++) {
+            const double rayAngle = player.angle + columnAngle((i + 0.5) * WIDTH / static_cast<double>(NUM_RAYS));
+            RayHit hit = raycast(e.x, e.y, rayAngle, VIEW_DIST, 0.999);
+            if (hit.idx >= 0 && !brokenPanes.empty()) {
+                const int pane = paneKey(hit.idx, hit.hx, hit.hy);
+                if (pane >= 0 && paneBroken(pane)) {
+                    hit = raycastBeyond(hit, rayAngle, VIEW_DIST, nullptr);   // sprites seen through the gap
+                }
+            }
+            zbuffer[static_cast<size_t>(i)] = std::max(1.0, hit.dist * std::cos(rayAngle - player.angle));
+        }
+    });
+    return true;
+}

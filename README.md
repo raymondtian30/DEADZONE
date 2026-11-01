@@ -1,6 +1,6 @@
 # FPS Game
 
-A tactical stealth raycasting FPS written in **C++17** with
+A tactical stealth 3D FPS written in **C++17** with
 **[raylib](https://www.raylib.com/)**. What you make noise with matters as
 much as what you shoot. Enemies hear you through the map, investigate,
 radio each other, flank and set ambushes.
@@ -37,6 +37,7 @@ Screenshot and testing flags skip the menu:
 | `--layout N` | 0 compound, 1 warehouse, 2 office, 3 town |
 | `--seed N` | Reproducible map and AI randomness |
 | `--yaw RAD`, `--frame-enemy`, `--fit-suppressor`, `--outside`, `--menu` | Camera / scene setup for screenshots |
+| `--classic` | Draw the world with the old CPU raycaster instead of the 3D renderer |
 
 ## Controls
 
@@ -257,7 +258,7 @@ Maps carry more detail: street lamps that glow at night, windows that light up, 
 
 ## Lighting, scopes and gore
 
-- **Shadows:** out of doors walls and props throw sun shadows across the ground (long at dusk, soft under overcast skies, faint by moonlight), floor beside walls and crates is darkened, and inside, the floor is brightest under each ceiling light. Soldiers cast a shadow along the sun's direction. See `buildShading` in [src/game/GameLights.cpp](src/game/GameLights.cpp).
+- **Shadows:** the sun casts real shadows from a shadow map: buildings, walls, cars, drums, crates and dumpsters shade the street and each other, long at dusk, faint by moonlight, and faces turned away from the sun are in shade. Ceiling lights light the rooms they are in and street lamps light the street at night (a room light does not shine out onto the street, or a lamp in through a wall). Soldiers cast a shadow along the sun's direction. The 3D renderer is in [src/gfx/World3D.cpp](src/gfx/World3D.cpp); the old raycaster's shading (`--classic`) is `buildShading` in [src/game/GameLights.cpp](src/game/GameLights.cpp).
 - **Scopes:** the sniper's scope has three magnifications (mouse wheel while aiming), a reticle that grows with the zoom so the dots always mean the same angle, a picture that drifts with your pulse (hold Shift to steady it), and a black ring that closes in when you move or lean. The muzzle flash stays behind the gun when you aim.
 - **Gore** (Settings > GORE, on by default): a hit throws a fan of blood droplets that arc under gravity (drawn as streaks) and stain the floor where they actually land, with a fine mist at the wound; a kill adds a heavier burst and an irregular pool under the body. Soldiers crumple where they stand and fall to one side. Turn it off in Settings and none of it is drawn.
 
@@ -330,11 +331,11 @@ Low cover blocks bullets and sight only below its height. Crouching behind waist
 
 **Compound bar.** Under the time-of-day panel, a bar shows how the compound stands toward you: **STEALTH** with a suspicion bar (the most uneasy soldier's suspicion, green to red) while nobody is alert, and a pulsing red **YOU ARE RAIDING THE COMPOUND** once any soldier is alert or has seen you. Bystanders do not count.
 
-Surfaces have their own materials: brick with windows, painted plaster with whiteboards, corrugated containers, cars, sandbags and planters. Floors carry markings (road lines, parking bays, hazard stripes, carpets, stains), and outdoor zones have open sky.
+Surfaces have their own materials, each a textured 3D surface with bumps that catch the light (a bright, chunky look a bit like Roblox): brick, concrete and plaster walls in several colours, corrugated containers and warehouse roofs, wood planks, diamond plate, paving slabs, asphalt, gravel, grass, carpet, tiles, leafy hedges, glass and water. Windows are real openings with sills, frames and glass that reflects the sky (and glows warm at night); a broken pane leaves a hole. Cars have bodies, glass cabins and wheels; drums are round with hoops; racks have shelves of boxes. Floors carry markings (road lines, parking bays, hazard stripes, carpets, stains), and outdoor zones have open sky with drifting clouds, a sun and stars at night.
 
 ## Models
 
-Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can) with gloved hands and fingers. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight), Reloading is animated: the off hand takes the magazine out and drops it, brings a fresh one up and seats it, then racks the charging handle / pistol slide (the gun only tips and cants a little, staying in view the whole time) (shotgun: three shells, one at a time, into the loading port; revolver: the cylinder swings out, spent cases fall and new rounds go in; the shotgun pump is worked at the end). `make gunview` takes `--reload 0..1` to render a frame of it. The soldier model, used for enemies and in third person, has a front, side and back view. From behind, the rifle is shouldered and aimed at the crosshair. Grenades are drawn as a frag grenade (grid body, fuze, lever, pin ring) that tumbles in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
+Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can) with gloved hands and fingers. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight), Reloading is animated: the off hand takes the magazine out and drops it, brings a fresh one up and seats it, then racks the charging handle / pistol slide (the gun only tips and cants a little, staying in view the whole time) (shotgun: three shells, one at a time, into the loading port; revolver: the cylinder swings out, spent cases fall and new rounds go in; the shotgun pump is worked at the end). `make gunview` takes `--reload 0..1` to render a frame of it. The soldier model, used for enemies, civilians, third person and the Character tab preview, is a **real 3D figure** seen from any angle, not a flat sprite. It has jointed legs and arms (knees and elbows bend, the hands stay on the rifle, and the legs swing with the walk), a camouflage pattern on the uniform (soft blotches in the uniform's three colours), a plate carrier with three magazine pouches, radio and hydration tube, knee pads, boots, a helmet with headset and boom microphone (or a boonie, beanie, FAST, ballistic or visored helmet), face gear, night-vision tubes and a pack. It is lit by the sun or the room light and shaded smoothly on round parts. **Walking and running are animated:** the legs step with the ground they cover (so feet do not slide), the hips ride over the foot that is down and the shoulders turn against the stride. Running is a different gait, not a faster walk: longer, higher strides with the heel kicking up behind, the body leaning in, a civilian's arms pumping with elbows bent, and a soldier's rifle carried higher across the chest and bouncing (or held on target while the legs run). **The rifle has weight:** at low ready it sags and rides each step, the body leans back a touch against it, and shouldered the muzzle never holds dead still. Standing still, nobody is a statue: they breathe, sway, and shift their weight from one leg to the other, the other knee relaxed. `make soldierview` renders a sheet of these poses without a window. Crouching bends the knees and tips the body forward, leaning tilts it, and the shouldered rifle follows your aim up and down; from behind it is aimed at the crosshair. A dead soldier topples over as a whole figure. The Character tab shows your soldier slowly turning so you can see the gear from every side. Grenades are drawn as a frag grenade (grid body, fuze, lever, pin ring) that tumbles in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
 
 ## Audio
 
@@ -346,14 +347,15 @@ Audio is positional: stereo pan from the bearing, distance falloff, softer from 
 
 You hear enemy footsteps (walking, running, sneaking), gunfire (near and distant samples), reloads, pain and death cries, shouted callouts, radio chatter from squad mates' radios, and doors. Cooldowns and limits stop it becoming a wall of sound. At most **3 enemy voice lines** play at once (callouts, radio chatter, pain and death cries): a new line is dropped when three are playing unless it outranks one of them (death and pain cries and spotting you beat callouts, which beat radio chatter; at equal rank a clearly closer speaker wins), and one soldier never talks over himself.
 
-Recorded CC0 gunshots (AR-15, SKS, AK-47, Carl Gustav, PPSh, Walther PPQ, 1911, S&W 642, Ruger Single Six, Benelli Nova, Winchester Model 12, Tikka T3, Mosin Nagant) play for each weapon class, near takes for indoor shots, mid-distance takes for outdoor, low-passed ones for distant, recorded footsteps play on concrete, grass, metal, wood and puddles, and recorded reloads play for pistols, machine pistols and SMGs (magazine swap and slide) and for the pump shotgun (rack and shell loading). If a file is missing the synthesised version plays instead. Sources, authors and licences are in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md). The levels have not been checked by ear.
+Recorded CC0 gunshots (AR-15, SKS, AK-47, Carl Gustav, PPSh, Walther PPQ, 1911, Bersa, S&W 642, Ruger Single Six, Benelli Nova, Winchester Model 12, Charles Daly, Tikka T3, Mosin Nagant, Springfield 1917) play for each weapon class, three variants each, near takes for indoor shots, mid-distance takes for outdoor, low-passed ones for distant. Suppressed guns use real suppressed recordings (SIG P226, 1911, FN FNX-45 for pistols and SMGs; H&K MP7 and an XM2010 for rifles), kept quieter than the unsuppressed class, with the bolt clack more prominent. Every gunshot is mixed in layers by [tools/make_punchy_guns.py](tools/make_punchy_guns.py): a sharp crack, a low thump (the recording's own low end plus a short sub kick), light saturation and compression, a quiet recorded bolt clack, and a tail for where it is heard (short room slap indoors, echoes outdoors, a low rolling tail far away). Pistols are snappy, SMGs short and tight so automatic fire stays clean, shotguns boomy, snipers the biggest; the files are shorter than before and their loudness is matched to the previous set. Recorded footsteps play on concrete, grass, metal, wood and puddles, and recorded reloads play for pistols, machine pistols and SMGs (magazine swap and slide) and for the pump shotgun (rack and shell loading). If a file is missing the synthesised version plays instead. Sources, authors and licences are in [assets/sounds/CREDITS.md](assets/sounds/CREDITS.md). The levels have not been checked by ear.
 
-The rain is a synthesised noise loop (indoors the falling rain is hidden and the loop is muffled) and thunder is reshaped from an explosion recording. Gunfire, footsteps and the small effects are synthesised offline (the fallbacks, plus suppressed guns, gravel, carpet and tile) by [tools/make_gun_sounds.py](tools/make_gun_sounds.py) and [tools/make_step_sounds.py](tools/make_step_sounds.py) (numpy and scipy, deterministic). The other sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
+The rain is a synthesised noise loop (indoors the falling rain is hidden and the loop is muffled) and thunder is reshaped from an explosion recording. Gunfire, footsteps and the small effects are synthesised offline (the fallbacks, plus gravel, carpet and tile) by [tools/make_gun_sounds.py](tools/make_gun_sounds.py) and [tools/make_step_sounds.py](tools/make_step_sounds.py) (numpy and scipy, deterministic). The other sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
 
 ## How it renders
 
-- **World** (floor, ceiling, walls, doors, low cover): a software raycaster on the CPU, one ray per screen column, split across all cores. The grid is traversed with an exact DDA (stepping cell by cell) instead of fixed-step marching. A per-pixel depth buffer clips sprites against nearer scenery.
-- **Everything else** (soldiers, particles, tracers, gun, HUD, menus): anti-aliased vector geometry on the GPU through `Canvas`, at native resolution on HiDPI/Retina screens.
+- **World** (floor, ceiling, walls, doors, windows, props): **real 3D polygons on the GPU** (OpenGL 3.3, [src/gfx/World3D.cpp](src/gfx/World3D.cpp)), built from the map by [src/game/GameWorld3D.cpp](src/game/GameWorld3D.cpp). Every surface has a procedural texture and a normal map (20 materials), lit by the sun with a 2048x2048 shadow map (soft 3x3 filtered edges), sky light, up to 32 nearby lamps, the flashlight, specular highlights and distance fog; glass and puddles reflect the sky. The frame is drawn at twice the resolution and averaged down, so edges are smooth. The scene is rebuilt only when the world changes (a prop destroyed, a pane broken, a lamp shot out); doors move every frame. Colour and depth are read back so sprites, effects and night vision draw over it exactly as before. The old CPU raycaster is still there (`--classic`), and the game uses it if the GPU path cannot start. Sight, sound and bullets still use the exact DDA grid traversal on the CPU.
+- **Soldiers and civilians**: 3D models (`buildSoldierModel` in [src/game/SoldierModel.cpp](src/game/SoldierModel.cpp)) drawn by a depth-buffered software rasteriser ([src/gfx/Raster3D.cpp](src/gfx/Raster3D.cpp)) through the same camera as the walls. Every pixel keeps its nearest surface, so limbs, rifle and vest overlap correctly from any side; each pixel is also tested against the world's depth buffer, so a soldier half behind a wall or crate is cut exactly. Edges are supersampled 2x2.
+- **Everything else** (particles, tracers, gun, HUD, menus): anti-aliased vector geometry on the GPU through `Canvas`, at native resolution on HiDPI/Retina screens.
 
 ## Project structure
 
@@ -369,7 +371,7 @@ src/
 ├── entities/             # Player, Enemy (+ tactics), Bullet
 ├── effects/              # Impact, Particle, Ping, Tracer, Grenade
 ├── audio/                # Sample bank (voices, pan, pitch, muffled copies) + tones
-├── gfx/                  # Canvas (2D GPU drawing), PixelImage
+├── gfx/                  # Canvas (2D GPU drawing), PixelImage, Model3D (3D parts), Raster3D (depth-buffered 3D figures), World3D + WorldMesh (the GPU world renderer)
 ├── ui/                   # Start menu (map / loadout / character / gunsmith), pause menu and settings screen
 └── game/                 # The Game class, split by concern:
     ├── GameInit.cpp      #   level loading, spawning, actions
@@ -380,17 +382,19 @@ src/
     ├── GameWorld.cpp     #   collision, DDA raycast, line of sight, occlusion
     ├── GameFx.cpp        #   positional audio, materials, floor / sky shading
     ├── GameScene.cpp     #   wall columns, low cover, depth clipping
-    ├── GameActorRender.cpp # soldier model, awareness markers
+    ├── GameWorld3D.cpp   #   the map turned into 3D meshes, lights and sun for the GPU renderer
+    ├── GameActorRender.cpp # placing soldiers in the 3D view, shadows, awareness markers
+    ├── SoldierModel.cpp  #   the 3D soldier: jointed body, gear, helmets, rifle
     ├── GameGunRender.cpp #   viewmodels
     ├── GameLights.cpp    #   ceiling lights, street lamps, darkness map
     ├── GameLevels.cpp    #   upper floors and basements, stairs, soldiers moving between floors
     ├── GameStages.cpp    #   sealed gates, section garrisons, objectives, extraction
     └── GameHud.cpp       #   HUD, noise meter, maps, death screen
 tests/                    # make test
-tools/                    # process_sounds.py, process_handling_sounds.py, make_gun_sounds.py, make_step_sounds.py, check_sounds.py
+tools/                    # gunview.cpp and soldierview.cpp (offline model renders), process_sounds.py, process_handling_sounds.py, make_punchy_guns.py, make_gun_sounds.py, make_step_sounds.py, check_sounds.py
 assets/                   # Textures and sounds
 ```
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.36.3
+version 11.1.1

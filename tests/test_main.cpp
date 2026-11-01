@@ -31,6 +31,7 @@
 #include "raylib.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
+#include "gfx/Raster3D.h"
 #include "world/MapGenerator.h"
 
 // ============================================================
@@ -102,6 +103,40 @@ struct GameTest {
     explicit GameTest(int layout = -1, uint64_t seed = 1, bool enemies = false)
         : game(audio, "assets", options(layout, seed, enemies)) {}
 
+    w3d::MeshData worldMesh() const {
+        w3d::MeshData m;
+        game.buildWorldMesh(m);
+        return m;
+    }
+    uint64_t worldSignature() const { return game.worldSignature(); }
+    void breakPane(int key) { game.brokenPanes.insert(key); }
+    void tagWindows(size_t wall) { game.wallTint[wall] |= kTintWindows; }
+    void toggleSeal(size_t door) { game.doors[door].sealed = !game.doors[door].sealed; }
+    size_t doorCount() const { return game.doors.size(); }
+    // Every ceiling texel lies over a room (or the level is indoors throughout).
+    bool ceilingsInsideRooms() const {
+        const Game& g = game;
+        if (!outdoor(g.baseZone)) {
+            return true;
+        }
+        const w3d::MeshData m = worldMesh();
+        for (const w3d::Vert& v : m.v) {
+            if (v.nz > -0.9f || std::fabs(v.z - static_cast<float>(cfg::WALL_WORLD_HEIGHT)) > 0.01f
+                || (v.mat != w3d::kCeiling && v.mat != w3d::kCorrugated)) {
+                continue;
+            }
+            bool inside = false;
+            for (const Zone& z : g.zones) {
+                inside = inside || (!outdoor(z.type) && v.x >= z.r.x - 0.01f && v.x <= z.r.x + z.r.width + 0.01f
+                                    && v.y >= z.r.y - 0.01f && v.y <= z.r.y + z.r.height + 0.01f);
+            }
+            if (!inside) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Replace the level with a bordered empty map plus the given walls/doors.
     void setMap(const std::vector<IRect>& extraWalls, const std::vector<Door>& extraDoors = {},
                 ZoneType base = ZoneType::Street, const std::vector<float>& heights = {}) {
@@ -155,6 +190,7 @@ struct GameTest {
     }
 
     Enemy& enemy(size_t i) { return game.enemies[i]; }
+    void kill(Enemy& e) { game.killEnemy(e, false); }
     Player& player() { return game.player; }
 
     void placePlayer(double x, double y, double angle) {
@@ -4051,6 +4087,81 @@ TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {
     }
 }
 
+namespace {
+void modelYRange(const m3::Model& m, double& lo, double& hi) {
+    lo = 1e9; hi = -1e9;
+    for (const auto& p : m.polys)
+        for (int i = 0; i < p.n; ++i) { lo = std::min(lo, p.p[i].y); hi = std::max(hi, p.p[i].y); }
+}
+int coveredPixels(const m3::RasterOut& o) {
+    int n = 0;
+    for (uint32_t c : o.rgba) n += (c >> 24) != 0;
+    return n;
+}
+bool rasterSoldier(const m3::Model& m, double yaw, const float* sceneDepth, m3::RasterOut& out) {
+    m3::Xform xf{m3::Mat3::rotY(yaw) * m3::Mat3::scale(100, 100, 100), {0, -60, 300}};
+    m3::Camera cam{cfg::focalPx(cfg::FOV), cfg::WIDTH / 2.0, cfg::HEIGHT / 2.0, 2};
+    return m3::rasterize(m, xf, cam, m3::Light{}, cfg::WIDTH, cfg::HEIGHT, sceneDepth, 1.0, out);
+}
+}
+
+TEST(a_soldier_is_a_jointed_3d_figure_about_one_unit_tall) {
+    SoldierPose pose;
+    SoldierLook look = lookFromProfile(Profile{});
+    double lo, hi;
+    const m3::Model stand = buildSoldierModel(pose, look, true);
+    modelYRange(stand, lo, hi);
+    CHECK_MSG(lo > -0.03 && lo < 0.03, "feet at %.3f", lo);
+    CHECK_MSG(hi > 0.9 && hi < 1.12, "top at %.3f", hi);
+    SoldierPose kneel = pose; kneel.armed = false; kneel.kneel = true;
+    double klo, khi;
+    modelYRange(buildSoldierModel(kneel, look, true), klo, khi);
+    CHECK_MSG(khi < hi - 0.15, "kneeling top %.3f vs standing %.3f", khi, hi);
+    SoldierPose unarmed = pose; unarmed.armed = false;
+    CHECK(buildSoldierModel(unarmed, look, true).polys.size() < stand.polys.size());   // no rifle
+    CHECK(buildSoldierModel(pose, look, false).polys.size() < stand.polys.size());    // far: less detail
+}
+
+TEST(a_3d_soldier_has_a_different_silhouette_from_the_side_and_hides_behind_walls) {
+    SoldierPose pose;
+    const m3::Model m = buildSoldierModel(pose, lookFromProfile(Profile{}), true);
+    m3::RasterOut front, side;
+    CHECK(rasterSoldier(m, 0, nullptr, front));
+    CHECK(rasterSoldier(m, cfg::kPi / 2, nullptr, side));
+    CHECK(coveredPixels(front) > 500);
+    CHECK_MSG(std::abs(front.w - side.w) > 4 || std::abs(coveredPixels(front) - coveredPixels(side)) > 200,
+              "front %dx%d (%d px), side %dx%d (%d px)", front.w, front.h, coveredPixels(front), side.w, side.h,
+              coveredPixels(side));
+    std::vector<float> wall(cfg::WIDTH * cfg::HEIGHT, 100.0f);   // a wall 100 units away, nearer than the soldier
+    m3::RasterOut hidden;
+    CHECK(!rasterSoldier(m, 0, wall.data(), hidden) || coveredPixels(hidden) == 0);
+    std::vector<float> far(cfg::WIDTH * cfg::HEIGHT, 5000.0f);
+    m3::RasterOut shown;
+    CHECK(rasterSoldier(m, 0, far.data(), shown) && coveredPixels(shown) == coveredPixels(front));
+}
+
+TEST(a_soldier_right_in_your_face_or_through_a_15x_scope_is_drawn_safely_and_quickly) {
+    SoldierPose pose;
+    const m3::Model m = buildSoldierModel(pose, lookFromProfile(Profile{}), true);
+    const auto t0 = std::chrono::steady_clock::now();
+    for (double f : {cfg::focalPx(cfg::FOV), cfg::focalPx(cfg::FOV) * 15}) {
+        for (double z : {2.5, 12.0, 40.0}) {   // the nearest at the near plane, partly cut by it
+            m3::Xform xf{m3::Mat3::scale(88, 88, 88), {0, -60, z}};
+            m3::Camera cam{f, cfg::WIDTH / 2.0, cfg::HEIGHT / 2.0, 2};
+            m3::RasterOut out;
+            m3::RasterClip lens{400, 200, 800, 600};
+            m3::rasterize(m, xf, cam, m3::Light{}, cfg::WIDTH, cfg::HEIGHT, nullptr, 1.0, out, lens);
+            CHECK_MSG(out.w <= 400 && out.h <= 400 && out.x0 >= 400 && out.y0 >= 200, "f %.0f z %.1f: %dx%d at %d,%d", f, z,
+                      out.w, out.h, out.x0, out.y0);
+            m3::rasterize(m, xf, cam, m3::Light{}, cfg::WIDTH, cfg::HEIGHT, nullptr, 1.0, out);
+            CHECK(out.w <= cfg::WIDTH && out.h <= cfg::HEIGHT);
+        }
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("    12 close-up soldier renders: %.1f ms\n", ms);
+    CHECK_MSG(ms < 1500, "%.0f ms", ms);   // generous: about 100 ms on an M1 under load
+}
+
 TEST(the_player_starts_out_of_every_soldiers_reach_and_sight_and_unseen_for_a_while) {
     int exposed = 0, total = 0;
     for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
@@ -5343,6 +5454,124 @@ TEST(suppressor_is_a_muzzle_part_bought_in_the_gunsmith) {
         CHECK(!attach::suppressorFitted(REVOLVER, q.fit[REVOLVER]));   // cannot take one: ignored
         std::remove(old.c_str());
     }
+}
+
+TEST(gpu_world_mesh_is_a_valid_triangle_list) {
+    GameTest t(0, 3);
+    const w3d::MeshData m = t.worldMesh();
+    CHECK(m.v.size() > 1000);
+    CHECK(!m.idx.empty() && m.idx.size() % 3 == 0);
+    bool inRange = true;
+    for (uint32_t i : m.idx) {
+        inRange = inRange && i < m.v.size();
+    }
+    CHECK(inRange);
+}
+
+TEST(gpu_world_mesh_opens_broken_window_panes) {
+    GameTest t;
+    t.setMap({{400, 400, 600, 30}});
+    t.tagWindows(4);
+    const size_t whole = t.worldMesh().v.size();
+    const uint64_t sig = t.worldSignature();
+    t.breakPane(4 * 64 + windows::paneAt(500));
+    CHECK(t.worldSignature() != sig);   // the static mesh is rebuilt
+    CHECK(t.worldMesh().v.size() < whole);   // that pane's glass is gone
+}
+
+TEST(gpu_world_mesh_keeps_ceilings_inside_rooms) {
+    for (int layout = 0; layout < 4; layout++) {
+        GameTest t(layout, 7);
+        CHECK(t.ceilingsInsideRooms());
+    }
+}
+
+TEST(gpu_world_mesh_has_the_windows_cut_by_a_wall_end) {
+    GameTest t;
+    t.setMap({{400, 400, 120, 30}});   // ends half way through the window at 460..580
+    t.tagWindows(4);
+    const size_t whole = t.worldMesh().v.size();
+    t.breakPane(4 * 64 + windows::paneAt(490));   // gameplay can break it, so the mesh must have glass there
+    CHECK(windows::paneAt(490) >= 0);
+    CHECK(t.worldMesh().v.size() < whole);
+}
+
+TEST(gpu_world_signature_follows_sealed_doors) {
+    GameTest t(0, 3);
+    CHECK(t.doorCount() > 0);
+    if (t.doorCount() > 0) {
+        const uint64_t sig = t.worldSignature();
+        t.toggleSeal(0);
+        CHECK(t.worldSignature() != sig);
+    }
+}
+
+namespace {
+double lowestPoint(const m3::Model& m) {
+    double lo = 1e9;
+    for (const m3::Poly3& q : m.polys) {
+        for (int i = 0; i < q.n; i++) {
+            lo = std::min(lo, q.p[i].y);
+        }
+    }
+    return lo;
+}
+} // namespace
+
+TEST(soldiers_run_with_longer_quicker_strides_than_they_walk) {
+    CHECK(runBlend(bal::SPEED_PATROL) == 0.0);
+    CHECK(runBlend(bal::SPEED_RUN) == 1.0);
+    const double walkRate = gaitRate(bal::SPEED_PATROL, 0), runRate = gaitRate(bal::SPEED_RUN, 1);
+    CHECK(gaitRate(0, 0) == 0.0);   // standing still, the legs do not tread air
+    CHECK(runRate > walkRate * 1.2);   // quicker steps
+    // Ground covered per cycle (two steps) is longer running than walking.
+    CHECK(bal::SPEED_RUN / runRate > bal::SPEED_PATROL / walkRate * 1.3);
+    // Natural cadences: about 2-3 steps a second walking, 3-4 running.
+    CHECK(walkRate / cfg::kPi > 2.0 && walkRate / cfg::kPi < 3.2);
+    CHECK(runRate / cfg::kPi > 3.0 && runRate / cfg::kPi < 4.2);
+}
+
+TEST(soldier_feet_stay_on_the_ground_through_the_gait) {
+    SoldierLook lk{RGBA(120, 112, 84), RGBA(84, 78, 58), RGBA(110, 104, 80), RGBA(96, 90, 66), RGBA(104, 98, 74),
+                   RGBA(52, 50, 44), RGBA(198, 150, 112)};
+    for (int gait = 0; gait < 3; gait++) {
+        for (int k = 0; k < 16; k++) {
+            SoldierPose p;
+            p.walk = k * 2 * cfg::kPi / 16;
+            p.idle = k * 1.7;
+            p.speed01 = gait == 0 ? 0 : gait == 1 ? 0.68 : 1;
+            p.run = gait == 2 ? 1 : 0;
+            const double lo = lowestPoint(buildSoldierModel(p, lk, false));
+            CHECK(lo > -0.03 && lo < (gait == 2 ? 0.06 : 0.02));   // one foot down (a runner may be in flight)
+        }
+    }
+}
+
+TEST(a_dead_soldier_stops_moving) {
+    GameTest t(-1, 1, true);
+    CHECK(t.enemyCount() > 0);
+    if (t.enemyCount() > 0) {
+        Enemy& e = t.enemy(0);
+        e.vx = 150;
+        e.vy = 40;
+        t.kill(e);
+        CHECK(e.vx == 0 && e.vy == 0);
+    }
+}
+
+TEST(a_soldier_standing_still_is_never_frozen) {
+    SoldierLook lk{RGBA(120, 112, 84), RGBA(84, 78, 58), RGBA(110, 104, 80), RGBA(96, 90, 66), RGBA(104, 98, 74),
+                   RGBA(52, 50, 44), RGBA(198, 150, 112)};
+    SoldierPose a, b;
+    a.idle = 1.0;
+    b.idle = 2.2;
+    const m3::Model ma = buildSoldierModel(a, lk, false), mb = buildSoldierModel(b, lk, false);
+    CHECK(ma.polys.size() == mb.polys.size());
+    double moved = 0;
+    for (size_t i = 0; i < ma.polys.size() && i < mb.polys.size(); i++) {
+        moved = std::max(moved, m3::length(ma.polys[i].p[0] - mb.polys[i].p[0]));
+    }
+    CHECK(moved > 0.004 && moved < 0.08);   // breathing and the rifle's weight: visible, not a twitch
 }
 
 // ============================================================

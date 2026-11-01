@@ -3,8 +3,31 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: user batch of six requests implemented (v10.36.0). `make` clean, `make test` **189 tests, 96825 checks, 0 failures**.
+- Phase: soldier animation (v11.1.0). `make` clean, `make test` **201 tests, 97037 checks, 0 failures**.
 - Branch: main.
+
+## Soldier animation (v11.1.0)
+`buildSoldierModel` now animates by `SoldierPose::walk` (gait phase, one cycle per two steps), `run` (0..1) and `idle` (seconds, offset per enemy id).
+- Enemies advance the phase by `gaitRate(speed)`, so the legs follow the ground. `runBlend` goes from patrol (82, walk) to run (178).
+- Running is its own gait: longer and higher strides, heel kick, lean, a different hip bob, pumping arms, and the rifle carried and bouncing.
+- Rifle weight: sag at low ready, step bob and sway, a shouldered wobble, and a slight lean back against it.
+- Standing still: breathing, sway, and a slow weight shift between legs with the free knee relaxed.
+- The third-person player uses the camera bob as phase and `player.sprinting` for running.
+- `make soldierview` (`tools/soldierview.cpp`) renders a contact sheet offline. It was checked side-on and at three-quarters; the in-game view was not seen (no display).
+- Tests: gait rates, feet on the ground through the cycle, idle never frozen, a dead soldier stops moving.
+- game-reviewer fixes applied: dead bodies hold still (`killEnemy` zeroes velocity, the pose ignores the clock); `gaitRate` matched to the model's stride; legs step backwards when backing away; the third-person body has its own phase (`Game::gait`), capped at a natural cadence instead of following the camera bob; a shouldered rifle stays on target while running. Not done: sideways stepping when strafing.
+
+## GPU world renderer (v11.0.0)
+The world (floors, ceilings, walls, windows, doors, props) is now real 3D geometry drawn with OpenGL 3.3 (`src/gfx/World3D.*`, `src/gfx/WorldMesh.cpp`), built from the map by `src/game/GameWorld3D.cpp`.
+- Procedural textures plus normal maps (20 materials in `w3d::Mat`), box-mapped by the dominant normal axis.
+- Lighting: sun shadow map (2048, 3x3 PCF), hemisphere sky light, indoor/outdoor zone texture, up to 32 point lights (a negative radius means a room light, which lights indoor surfaces only), flashlight, specular, fog, and sky reflections on glass and water.
+- Rendered at 2x into its own framebuffer, averaged down, then colour and depth are read back into `worldRgba`/`pixDepth`. Sprites, effects, scope and NVG compose as before. Ground pixels (alpha 0) read back as far away, as the raycaster did, so `restoreNearer` does not cut soldier shadows.
+- `zbuffer` is still filled by the CPU `raycast`, seeing through broken panes.
+- The static mesh is rebuilt when `worldSignature()` changes; door leaves are rebuilt every frame.
+- `--classic` (`GameOptions::classicRenderer`) keeps the old raycaster, which is also the fallback.
+- Seen on screen: day (town, four directions, shadows from buildings, barrel and dumpster), dusk shadow term, night (lit windows), night vision, warehouse yard.
+- **Not seen** (the display went away): the review fixes, i.e. ceilings clipped to rooms, windows clipped at wall ends, door-leaf inset, storey fill above doors, room/street light gating, ground depth, and the zone/paint texture scale. They are covered by tests where possible.
+- Open from the review: synchronous `glReadPixels` (no PBO), the paint texture re-uploaded every frame, uniform locations not cached, back-face culling off, the whole mesh rebuilt per broken pane, falling glass shards not drawn in 3D, see-through car/rack/desk silhouettes versus solid collision, GL objects not freed, lightning not lighting the sky, missing small wall details (whiteboards, rain streaks). Recorded in IMPROVEMENTS.md.
 
 ## What this batch changed (v10.36.0)
 1. **Real stairs.** `MapGenerator::stairGeometry` builds a flight of 8 treads (heights 0 -> `kStairClimb` = 0.30 wall, matching the eye rise of walking it) for an up flight, and a kerb round the opening for a down flight. Every piece carries the new `kTintStep` wall tint: `wallAt`, `wallsIntersect`, `raycast` and `los` all skip those walls, so steps are scenery that never blocks a body, a path, a bullet or sight. `LowHits::kMax` is 14 (a ray crosses a whole flight). Risers are shaded 0.74x in `drawLowCover` so a flight reads as steps. Verified on screen (ground floor, foot of a flight).
@@ -25,8 +48,9 @@ User requests: corpses/soldiers you walked past no longer drawn (`enemyCullAngle
 ## Not verified visually (no display during most of this session)
 Flashlight beam, second-storey look, gunsmith view controls, LOOK page, crumple animation, intimidate hands-up pose, corner blood note, scope changes, shadows on other maps. Only generator/logic tests and the offline gun viewer (`make gunview`, no display needed) were used. Look at these first when a display is available.
 
-## Uncommitted: true-perspective camera (not built, not run)
-raylib is not installed on this machine, so only `clang++ -fsyntax-only` on the non-raylib sources was done. The camera is now a pinhole: columns are spaced by `atan` (`columnAngle` / `screenXOfAngle`), one focal length (`focal()`) drives both axes with walls `cfg::WALL_WORLD_HEIGHT` (170) units tall (replaces `WALL_SCALE`, which drew walls about 2.2x too tall), pitch moves the horizon by `focal * tan(pitch)` (`aimSlope` matches), and jumping and stairs raise `eyeFrac()` instead of sliding the horizon. Tests updated (aim pitch helpers, zoom, headshot band) plus two new ones. Build, `make test`, and look at it before committing.
+## True-perspective camera (v10.35.0) and 3D soldiers (v10.36.0)
+The camera is a pinhole: columns are spaced by `atan` (`columnAngle` / `screenXOfAngle`), one focal length (`focal()`) drives both axes with walls `cfg::WALL_WORLD_HEIGHT` (170) units tall, pitch moves the horizon by `focal * tan(pitch)`, and jumping and stairs raise `eyeFrac()`.
+Soldiers are now real 3D models: `buildSoldierModel` (`src/game/SoldierModel.cpp`, one unit tall, IK arms and legs, gear, helmets, camo via `Poly3::pattern`) rasterised by `m3::rasterize` (`src/gfx/Raster3D.cpp`: z-buffer, 2x2 supersampling, Gouraud, depth-tested against `pixDepth`). `drawSoldier3D` places it in camera space; `drawSoldierShadow` keeps the old flat shadow. The 2D `drawSoldier` is gone. Seen in screenshots: enemy close-up, desert enemy, third person from behind, Character tab turntable, indoors at night, dead soldier toppled in the pool. Not yet seen: civilians, kneeling/hands-up. Note: `--third-person` without `--center` often shows no body because the spawn has a wall right behind the player and the camera falls back to the eye (existing behaviour). game-reviewer pass applied: exact row spans, nearest-first solid triangles, 1/z depth buffer, row bands across cores, 1x sampling above 160k px, lens clip rectangle (`RasterClip`), hit flash (`Light::flash`), tighter scene-depth slack, inverse-transpose normals, toppled bodies lifted above the floor, third-person body lit by the local light. A soldier filling the screen costs about 4-14 ms (measured while another session loaded the machine). Leftovers are item 11 in IMPROVEMENTS.md. `make test`: 190 tests, 0 failures.
 
 ## Next task
 1. With a display: run the game and check the unverified list above (screenshots: `build/fpsgame --screenshot ...`, flags at the top of `src/main.cpp`; add flags if needed).

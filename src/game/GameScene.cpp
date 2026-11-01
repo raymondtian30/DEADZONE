@@ -152,16 +152,29 @@ void Game::renderScene(Canvas& g) {
 }
 
 void Game::renderWorldPixels(int horizon) {
-    const Vec2 e = eye();
-    renderGroundAndCeiling(horizon, e.x, e.y);
-
-    // Each ray owns its own screen columns and zbuffer slot, so the wall
-    // pass splits cleanly across threads.
-    parallelFor(0, NUM_RAYS, [&](int begin, int end) {
-        for (int i = begin; i < end; i++) {
-            drawWallColumn(i, horizon, e.x, e.y);
+    if (renderWorldGpu()) {
+        if (!(nvgOn && profile_.nvg > 0)) {
+            return;
         }
-    });
+        // Night vision works on worldPx (0x00RRGGBB): hand it the GPU frame.
+        parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
+            for (int i = yBegin * WIDTH; i < yEnd * WIDTH; i++) {
+                const uint32_t c = worldRgba[static_cast<size_t>(i)];
+                worldPx[static_cast<size_t>(i)] = ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
+            }
+        });
+    } else {
+        const Vec2 e = eye();
+        renderGroundAndCeiling(horizon, e.x, e.y);
+
+        // Each ray owns its own screen columns and zbuffer slot, so the wall
+        // pass splits cleanly across threads.
+        parallelFor(0, NUM_RAYS, [&](int begin, int end) {
+            for (int i = begin; i < end; i++) {
+                drawWallColumn(i, horizon, e.x, e.y);
+            }
+        });
+    }
 
     // 0x00RRGGBB -> RGBA8 bytes (0xAABBGGRR on little-endian) for upload.
     // With night vision on, the image is amplified and re-tinted on the way.
@@ -777,15 +790,24 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
         pose.dir = std::cos(face) * rx + std::sin(face) * ry >= 0 ? 1 : -1;
     }
     pose.armed = !player.holstered;
-    pose.walk = bob * 0.9;
+    pose.walk = gait;
     pose.speed01 = std::min(1.0, std::hypot(velX, velY) / 230.0);
+    pose.run = player.sprinting ? std::max(0.0, std::min(1.0, (std::hypot(velX, velY) / std::max(1.0, player.speed) - 0.6) / 0.5)) : 0.0;
+    pose.idle = timeNow;
     pose.raise = std::max(ads01, timeNow - firedT < 0.6 ? 1.0 : 0.35);
     pose.muzzle = muzzle > 0;
     pose.aimX = WIDTH / 2.0;
     pose.aimY = HEIGHT / 2.0;
+    pose.crouch = player.crouchAmount;
+    pose.lean = player.lean;
+    pose.aimPitch = player.pitch;
+    pose.brightness = static_cast<int>(230 * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(player.x, player.y))));
     SoldierLook look = lookFromProfile(profile_);
     look.nvgDown = nvgOn;
-    drawSoldier(g, pose, look);
+    drawSoldierShadow(g, pose);
+    restoreNearer(g, pose.x - pose.height * 0.6, pose.feetY - pose.height * 0.2, pose.x + pose.height * 0.6,
+                  pose.feetY + pose.height * 0.06, depth);
+    drawSoldier3D(g, pose, look, player.x, player.y, standEyeFrac() * WALL_WORLD_HEIGHT, player.angle - orbitYaw, 0, 1);
     if (player.meleeT > 0) {
         // The swing in third person: a bright arc cutting across in front of the soldier.
         const double t = meleeProgress();

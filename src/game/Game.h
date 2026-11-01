@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -27,6 +28,7 @@
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
 #include "gfx/PixelImage.h"
+#include "gfx/World3D.h"
 #include "world/Door.h"
 #include "world/Geometry.h"
 #include "world/MapLayout.h"
@@ -42,6 +44,7 @@ struct GameOptions {
     int layout = -1;       // -1 = random map layout each time
     uint64_t seed = 0;     // 0 = random
     bool enemies = true;
+    bool classicRenderer = false;   // draw the world with the old CPU raycaster instead of the GPU 3D renderer
 };
 
 // Enemy voice lines (Kenney voiceover pack); each also has a radio version.
@@ -154,8 +157,10 @@ struct SoldierPose {
     double height = 100;   // pixels, feet to helmet top
     int dir = 1;           // +1: the soldier faces screen-right
     double front = 1;      // cos(facing vs camera): 1 facing us, -1 facing away
-    double walk = 0;
+    double walk = 0;       // gait phase: one cycle is two steps (see gaitRate)
     double speed01 = 0;
+    double run = 0;        // 0 walking .. 1 running: longer, higher strides, leaning in, arms pumping
+    double idle = 0;       // seconds, offset per soldier: breathing, sway and shifting weight off the rifle
     double raise = 0;      // 0 low ready, 1 shouldered
     bool muzzle = false;
     int brightness = 230;
@@ -164,7 +169,19 @@ struct SoldierPose {
     int shadowA = 0;                     // its opacity (0: just the soft blob underfoot)
     double aimX = -1;      // screen point the weapon points at (back view)
     double aimY = -1;
+    double crouch = 0;     // 0..1: hips down, knees bent, leaning into it
+    double lean = 0;       // -1..1: the upper body tilts left / right
+    double aimPitch = 0;   // radians up of the shouldered rifle
 };
+
+// The soldier as a 3D figure, one unit tall with the feet at the origin, facing +z (x to his right, y up):
+// jointed legs and arms (the hands stay on the rifle), plate carrier with pouches, helmet, face gear, pack, and
+// camouflage on the clothes. Colours are unlit; the rasteriser lights them.
+m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, bool detail);
+// How a soldier moving at this many units a second steps: 0 walking .. 1 running, and the gait phase covered per
+// second at that speed and gait (matched to the model's stride, so planted feet keep their place).
+double runBlend(double speed);
+double gaitRate(double speed, double run);
 
 // 3D projection of a point at a fractional wall height.
 struct Projection {
@@ -633,6 +650,12 @@ private:
     // ---- GameScene.cpp ----
     void renderScene(Canvas& g);
     void renderWorldPixels(int horizon);
+    // ---- GameWorld3D.cpp: the world as real 3D geometry on the GPU ----
+    bool renderWorldGpu();                          // false: no GPU renderer, use the raycaster
+    void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
+    void buildDynamicMesh(w3d::MeshData& m) const;  // doors
+    uint64_t worldSignature() const;
+    void fillWorldView(w3d::View& v) const;
     void drawWallColumn(int ray, int horizon, double ex, double ey);
     void drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
                         int clipY0, int clipY1);
@@ -667,7 +690,11 @@ private:
     void drawEnemies(Canvas& g);
     void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;
-    void drawSoldier(Canvas& g, const SoldierPose& pose, const SoldierLook& look) const;
+    void drawSoldierShadow(Canvas& g, const SoldierPose& pose) const;
+    // The 3D soldier standing at world point (wx, wy), feet `feetDrop` units below the eye, facing `facing`; place
+    // adds a topple (dead) as rotZ and a squash. Hidden by nearer scenery pixel by pixel.
+    void drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& look, double wx, double wy,
+                       double feetDrop, double facing, double topple, double squash) const;
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
@@ -766,6 +793,7 @@ private:
     double sinceShot = 9;       // seconds since the last round left the barrel
     int burstShots = 0;         // rounds in the current burst: recoil builds up
     double bob = 0;
+    double gait = 0;   // the third-person body's leg phase (see gaitRate)
     double bobX = 0;
     double bobY = 0;
     double swayX = 0;
@@ -891,6 +919,10 @@ private:
     std::vector<uint32_t> worldPx;    // 0x00RRGGBB, written by the raycaster
     std::vector<uint32_t> worldRgba;  // RGBA8 copy uploaded to the GPU
     std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)
+    std::unique_ptr<w3d::Renderer> gpu;
+    uint64_t gpuSignature = 0;
+    w3d::MeshData gpuStatic, gpuDynamic;
+    std::vector<uint32_t> gpuPaint, gpuZones;
     std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;
     std::vector<double> viewAngle;    // per screen column: absolute bearing of its ray
