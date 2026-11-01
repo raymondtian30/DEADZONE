@@ -334,7 +334,7 @@ Surfaces have their own materials: brick with windows, painted plaster with whit
 
 ## Models
 
-Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can) with gloved hands and fingers. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight), Reloading is animated: the off hand takes the magazine out and drops it, brings a fresh one up and seats it, then racks the charging handle / pistol slide (the gun only tips and cants a little, staying in view the whole time) (shotgun: three shells, one at a time, into the loading port; revolver: the cylinder swings out, spent cases fall and new rounds go in; the shotgun pump is worked at the end). `make gunview` takes `--reload 0..1` to render a frame of it. The soldier model, used for enemies and in third person, has a front, side and back view. From behind, the rifle is shouldered and aimed at the crosshair. Grenades are drawn as a frag grenade (grid body, fuze, lever, pin ring) that tumbles in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
+Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can) with gloved hands and fingers. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight), Reloading is animated: the off hand takes the magazine out and drops it, brings a fresh one up and seats it, then racks the charging handle / pistol slide (the gun only tips and cants a little, staying in view the whole time) (shotgun: three shells, one at a time, into the loading port; revolver: the cylinder swings out, spent cases fall and new rounds go in; the shotgun pump is worked at the end). `make gunview` takes `--reload 0..1` to render a frame of it. The soldier model, used for enemies, civilians, third person and the Character tab preview, is a **real 3D figure** seen from any angle, not a flat sprite. It has jointed legs and arms (knees and elbows bend, the hands stay on the rifle, and the legs swing with the walk), a camouflage pattern on the uniform (soft blotches in the uniform's three colours), a plate carrier with three magazine pouches, radio and hydration tube, knee pads, boots, a helmet with headset and boom microphone (or a boonie, beanie, FAST, ballistic or visored helmet), face gear, night-vision tubes and a pack. It is lit by the sun or the room light and shaded smoothly on round parts. Crouching bends the knees and tips the body forward, leaning tilts it, and the shouldered rifle follows your aim up and down; from behind it is aimed at the crosshair. A dead soldier topples over as a whole figure. The Character tab shows your soldier slowly turning so you can see the gear from every side. Grenades are drawn as a frag grenade (grid body, fuze, lever, pin ring) that tumbles in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
 
 ## Audio
 
@@ -353,7 +353,8 @@ The rain is a synthesised noise loop (indoors the falling rain is hidden and the
 ## How it renders
 
 - **World** (floor, ceiling, walls, doors, low cover): a software raycaster on the CPU, one ray per screen column, split across all cores. The grid is traversed with an exact DDA (stepping cell by cell) instead of fixed-step marching. A per-pixel depth buffer clips sprites against nearer scenery.
-- **Everything else** (soldiers, particles, tracers, gun, HUD, menus): anti-aliased vector geometry on the GPU through `Canvas`, at native resolution on HiDPI/Retina screens.
+- **Soldiers and civilians**: 3D models (`buildSoldierModel` in [src/game/SoldierModel.cpp](src/game/SoldierModel.cpp)) drawn by a depth-buffered software rasteriser ([src/gfx/Raster3D.cpp](src/gfx/Raster3D.cpp)) through the same camera as the walls. Every pixel keeps its nearest surface, so limbs, rifle and vest overlap correctly from any side; each pixel is also tested against the world's depth buffer, so a soldier half behind a wall or crate is cut exactly. Edges are supersampled 2x2.
+- **Everything else** (particles, tracers, gun, HUD, menus): anti-aliased vector geometry on the GPU through `Canvas`, at native resolution on HiDPI/Retina screens.
 
 ## Project structure
 
@@ -369,7 +370,7 @@ src/
 ├── entities/             # Player, Enemy (+ tactics), Bullet
 ├── effects/              # Impact, Particle, Ping, Tracer, Grenade
 ├── audio/                # Sample bank (voices, pan, pitch, muffled copies) + tones
-├── gfx/                  # Canvas (2D GPU drawing), PixelImage
+├── gfx/                  # Canvas (2D GPU drawing), PixelImage, Model3D (3D parts), Raster3D (depth-buffered 3D figures)
 ├── ui/                   # Start menu (map / loadout / character / gunsmith), pause menu and settings screen
 └── game/                 # The Game class, split by concern:
     ├── GameInit.cpp      #   level loading, spawning, actions
@@ -380,7 +381,8 @@ src/
     ├── GameWorld.cpp     #   collision, DDA raycast, line of sight, occlusion
     ├── GameFx.cpp        #   positional audio, materials, floor / sky shading
     ├── GameScene.cpp     #   wall columns, low cover, depth clipping
-    ├── GameActorRender.cpp # soldier model, awareness markers
+    ├── GameActorRender.cpp # placing soldiers in the 3D view, shadows, awareness markers
+    ├── SoldierModel.cpp  #   the 3D soldier: jointed body, gear, helmets, rifle
     ├── GameGunRender.cpp #   viewmodels
     ├── GameLights.cpp    #   ceiling lights, street lamps, darkness map
     ├── GameLevels.cpp    #   upper floors and basements, stairs, soldiers moving between floors
@@ -393,4 +395,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.36.1
+version 10.37.0

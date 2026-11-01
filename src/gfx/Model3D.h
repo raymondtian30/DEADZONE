@@ -33,6 +33,7 @@ struct Mat3 {
     static Mat3 rotX(double a);
     static Mat3 rotY(double a);
     static Mat3 rotZ(double a);
+    static Mat3 scale(double sx, double sy, double sz);
 };
 
 // Rotate about the model origin, then translate.
@@ -50,11 +51,20 @@ struct Poly3 {
     int layer = 0;      // drawn after lower layers regardless of depth
     bool twoSided = false;
     bool emissive = false;   // ignores lighting (lenses, glowing dots)
+    // Only the depth-buffered rasteriser (Raster3D) reads these.
+    bool smooth = false;     // vn holds per-corner normals: curved parts are shaded smoothly
+    V3 vn[6];
+    V3 uv[6];                // where each corner was when the part was made: the pattern sticks to the part
+    int pattern = 0;         // 0 plain, 1 camouflage blotches in color2 / color3 over color
+    RGBA color2, color3;
 };
 
 class Model {
 public:
     std::vector<Poly3> polys;
+    // Stamped on every polygon added while set (camouflage on clothing).
+    int pattern = 0;
+    RGBA patternA, patternB;
 
     // Axis-aligned box.
     void box(V3 mn, V3 mx, RGBA c, int layer = 0);
@@ -62,9 +72,17 @@ public:
     void boxRot(V3 center, V3 half, const Mat3& rot, RGBA c, int layer = 0);
     // Cylinder / frustum between two points (n sides, end caps included).
     void cylinder(V3 a, V3 b, double ra, double rb, int n, RGBA c, int layer = 0, bool caps = true);
+    // Ellipsoid (or a band of it between two latitudes, in radians from the equator), smoothly shaded.
+    void ellipsoid(V3 c, V3 r, int nLon, int nLat, RGBA col, double lat0 = -1.5707963267948966,
+                   double lat1 = 1.5707963267948966);
     // One flat face, optionally lit from both sides.
     void quad(V3 a, V3 b, V3 c, V3 d, RGBA col, int layer = 0, bool twoSided = false, bool emissive = false);
     void append(const Model& other);
+    // Appends other moved by r then t (normals turned too; the pattern coordinates stay with the part).
+    void appendXf(const Model& other, const Mat3& r, V3 t);
+
+private:
+    void add(Poly3 p);
 };
 
 struct Camera {
@@ -85,6 +103,7 @@ struct Light {
     V3 dir{-0.35, 0.8, -0.45};   // towards the light, view space
     double ambient = 0.62;
     double brightness = 1.0;     // overall scene light (night, rain ...)
+    double flash = 0;            // 0..1: every surface mixed towards white (a hit)
 };
 
 // Transform, cull, light and project. Output is sorted back to front.

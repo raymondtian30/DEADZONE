@@ -164,7 +164,15 @@ struct SoldierPose {
     int shadowA = 0;                     // its opacity (0: just the soft blob underfoot)
     double aimX = -1;      // screen point the weapon points at (back view)
     double aimY = -1;
+    double crouch = 0;     // 0..1: hips down, knees bent, leaning into it
+    double lean = 0;       // -1..1: the upper body tilts left / right
+    double aimPitch = 0;   // radians up of the shouldered rifle
 };
+
+// The soldier as a 3D figure, one unit tall with the feet at the origin, facing +z (x to his right, y up):
+// jointed legs and arms (the hands stay on the rifle), plate carrier with pouches, helmet, face gear, pack, and
+// camouflage on the clothes. Colours are unlit; the rasteriser lights them.
+m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, bool detail);
 
 // 3D projection of a point at a fractional wall height.
 struct Projection {
@@ -662,7 +670,11 @@ private:
     void drawEnemies(Canvas& g);
     void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;
-    void drawSoldier(Canvas& g, const SoldierPose& pose, const SoldierLook& look) const;
+    void drawSoldierShadow(Canvas& g, const SoldierPose& pose) const;
+    // The 3D soldier standing at world point (wx, wy), feet `feetDrop` units below the eye, facing `facing`; place
+    // adds a topple (dead) as rotZ and a squash. Hidden by nearer scenery pixel by pixel.
+    void drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& look, double wx, double wy,
+                       double feetDrop, double facing, double topple, double squash) const;
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;

@@ -56,6 +56,14 @@ Mat3 Mat3::rotZ(double a) {
     return r;
 }
 
+Mat3 Mat3::scale(double sx, double sy, double sz) {
+    Mat3 r;
+    r.m[0] = sx;
+    r.m[4] = sy;
+    r.m[8] = sz;
+    return r;
+}
+
 namespace {
 
 Poly3 makeQuad(V3 a, V3 b, V3 c, V3 d, V3 outward, RGBA col, int layer) {
@@ -73,15 +81,27 @@ Poly3 makeQuad(V3 a, V3 b, V3 c, V3 d, V3 outward, RGBA col, int layer) {
 
 } // namespace
 
+void Model::add(Poly3 p) {
+    for (int i = 0; i < p.n; i++) {
+        p.uv[i] = p.p[i];
+    }
+    if (pattern != 0) {
+        p.pattern = pattern;
+        p.color2 = patternA;
+        p.color3 = patternB;
+    }
+    polys.push_back(p);
+}
+
 void Model::box(V3 mn, V3 mx, RGBA c, int layer) {
     const V3 p000{mn.x, mn.y, mn.z}, p100{mx.x, mn.y, mn.z}, p110{mx.x, mx.y, mn.z}, p010{mn.x, mx.y, mn.z};
     const V3 p001{mn.x, mn.y, mx.z}, p101{mx.x, mn.y, mx.z}, p111{mx.x, mx.y, mx.z}, p011{mn.x, mx.y, mx.z};
-    polys.push_back(makeQuad(p001, p101, p111, p011, {0, 0, 1}, c, layer));    // front (+z)
-    polys.push_back(makeQuad(p100, p000, p010, p110, {0, 0, -1}, c, layer));   // back
-    polys.push_back(makeQuad(p101, p100, p110, p111, {1, 0, 0}, c, layer));    // right
-    polys.push_back(makeQuad(p000, p001, p011, p010, {-1, 0, 0}, c, layer));   // left
-    polys.push_back(makeQuad(p011, p111, p110, p010, {0, 1, 0}, c, layer));    // top
-    polys.push_back(makeQuad(p000, p100, p101, p001, {0, -1, 0}, c, layer));   // bottom
+    add(makeQuad(p001, p101, p111, p011, {0, 0, 1}, c, layer));    // front (+z)
+    add(makeQuad(p100, p000, p010, p110, {0, 0, -1}, c, layer));   // back
+    add(makeQuad(p101, p100, p110, p111, {1, 0, 0}, c, layer));    // right
+    add(makeQuad(p000, p001, p011, p010, {-1, 0, 0}, c, layer));   // left
+    add(makeQuad(p011, p111, p110, p010, {0, 1, 0}, c, layer));    // top
+    add(makeQuad(p000, p100, p101, p001, {0, -1, 0}, c, layer));   // bottom
 }
 
 void Model::boxRot(V3 center, V3 half, const Mat3& rot, RGBA c, int layer) {
@@ -92,7 +112,32 @@ void Model::boxRot(V3 center, V3 half, const Mat3& rot, RGBA c, int layer) {
             p.p[i] = rot.mul(p.p[i]) + center;
         }
         p.normal = rot.mul(p.normal);
-        polys.push_back(p);
+        add(p);
+    }
+}
+
+void Model::ellipsoid(V3 c, V3 r, int nLon, int nLat, RGBA col, double lat0, double lat1) {
+    auto at = [&](int i, int j, V3* nrm) {
+        const double lon = 6.283185307179586 * i / nLon;
+        const double lat = lat0 + (lat1 - lat0) * j / nLat;
+        const V3 u{std::cos(lat) * std::sin(lon), std::sin(lat), std::cos(lat) * std::cos(lon)};
+        *nrm = normalized({u.x / r.x, u.y / r.y, u.z / r.z});
+        return V3{c.x + u.x * r.x, c.y + u.y * r.y, c.z + u.z * r.z};
+    };
+    for (int j = 0; j < nLat; j++) {
+        for (int i = 0; i < nLon; i++) {
+            Poly3 p;
+            p.n = 4;
+            // Counter-clockwise seen from outside, like the box faces.
+            p.p[0] = at(i, j, &p.vn[0]);
+            p.p[1] = at(i + 1, j, &p.vn[1]);
+            p.p[2] = at(i + 1, j + 1, &p.vn[2]);
+            p.p[3] = at(i, j + 1, &p.vn[3]);
+            p.normal = normalized(p.vn[0] + p.vn[1] + p.vn[2] + p.vn[3]);
+            p.smooth = true;
+            p.color = col;
+            add(p);
+        }
     }
 }
 
@@ -113,8 +158,12 @@ void Model::cylinder(V3 a, V3 b, double ra, double rb, int n, RGBA c, int layer,
         int j = (i + 1) % n;
         V3 mid = normalized(nm[static_cast<size_t>(i)] + nm[static_cast<size_t>(j)]);
         // Slightly vary the side shade so a round part reads as round.
-        polys.push_back(makeQuad(ca[static_cast<size_t>(i)], ca[static_cast<size_t>(j)], cb[static_cast<size_t>(j)],
-                                 cb[static_cast<size_t>(i)], mid, c, layer));
+        Poly3 side = makeQuad(ca[static_cast<size_t>(i)], ca[static_cast<size_t>(j)], cb[static_cast<size_t>(j)],
+                              cb[static_cast<size_t>(i)], mid, c, layer);
+        side.smooth = true;
+        side.vn[0] = side.vn[3] = nm[static_cast<size_t>(i)];
+        side.vn[1] = side.vn[2] = nm[static_cast<size_t>(j)];
+        add(side);
     }
     if (caps) {
         for (int end = 0; end < 2; end++) {
@@ -128,7 +177,7 @@ void Model::cylinder(V3 a, V3 b, double ra, double rb, int n, RGBA c, int layer,
             p.normal = end == 0 ? axis * -1.0 : axis;
             p.color = c;
             p.layer = layer;
-            polys.push_back(p);
+            add(p);
         }
     }
 }
@@ -137,11 +186,22 @@ void Model::quad(V3 a, V3 b, V3 c, V3 d, RGBA col, int layer, bool twoSided, boo
     Poly3 p = makeQuad(a, b, c, d, cross(b - a, d - a), col, layer);
     p.twoSided = twoSided;
     p.emissive = emissive;
-    polys.push_back(p);
+    add(p);
 }
 
 void Model::append(const Model& other) {
     polys.insert(polys.end(), other.polys.begin(), other.polys.end());
+}
+
+void Model::appendXf(const Model& other, const Mat3& r, V3 t) {
+    for (Poly3 p : other.polys) {
+        for (int i = 0; i < p.n; i++) {
+            p.p[i] = r.mul(p.p[i]) + t;
+            p.vn[i] = r.mul(p.vn[i]);
+        }
+        p.normal = r.mul(p.normal);
+        polys.push_back(p);
+    }
 }
 
 V3 project(V3 v, const Camera& cam, bool* visible) {

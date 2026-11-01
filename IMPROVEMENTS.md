@@ -18,6 +18,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 7. **[P3, S] `drawLastEnemies` only marks soldiers on the current floor** while the count includes all floors: if the last soldiers are upstairs the objective says "2 LEFT" and no arrow shows. Optionally point to the stairs.
 8. **[P3, M] Blocky floor blood/decals** (16-unit cells, same as other decals). A finer blood layer (8-unit) would look better.
 9. **[Open from user] Enemies behind broken window panes appear hidden while aiming**: not reproduced; needs a map and seed. Measured cause so far: the wall around the opening covers part of the body.
+11. **[P2, S] 3D soldier leftovers from review (v10.36.0)**: `buildSoldierModel` is rebuilt per soldier per frame (reuse a cleared model, cache head and rifle per look); cylinder caps use 6 corners on 8/10-sided limbs, leaving slivers from end-on views; while leaning, `drawPixelsRegion` samples bilinearly and can pick up a 1 px fringe at the region edge (pad with transparent pixels); `restoreNearer` after the third-person body is now redundant. Not yet seen on screen: civilians, kneeling and hands-up poses in 3D.
 10. **Unaddressed ideas from the user's realism list**: soldier/prop shadows beyond the floor, more AI behaviours (grenades, flanking tweaks), further graphics work.
 
 ## In progress

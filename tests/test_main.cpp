@@ -31,6 +31,7 @@
 #include "raylib.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
+#include "gfx/Raster3D.h"
 #include "world/MapGenerator.h"
 
 // ============================================================
@@ -4049,6 +4050,81 @@ TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {
     for (double d = 600; d > 40; d -= 20) {
         CHECK_MSG(Game::enemyWallHeight(ps, d - 20) > Game::enemyWallHeight(ps, d), "depth %.0f", d);
     }
+}
+
+namespace {
+void modelYRange(const m3::Model& m, double& lo, double& hi) {
+    lo = 1e9; hi = -1e9;
+    for (const auto& p : m.polys)
+        for (int i = 0; i < p.n; ++i) { lo = std::min(lo, p.p[i].y); hi = std::max(hi, p.p[i].y); }
+}
+int coveredPixels(const m3::RasterOut& o) {
+    int n = 0;
+    for (uint32_t c : o.rgba) n += (c >> 24) != 0;
+    return n;
+}
+bool rasterSoldier(const m3::Model& m, double yaw, const float* sceneDepth, m3::RasterOut& out) {
+    m3::Xform xf{m3::Mat3::rotY(yaw) * m3::Mat3::scale(100, 100, 100), {0, -60, 300}};
+    m3::Camera cam{cfg::focalPx(cfg::FOV), cfg::WIDTH / 2.0, cfg::HEIGHT / 2.0, 2};
+    return m3::rasterize(m, xf, cam, m3::Light{}, cfg::WIDTH, cfg::HEIGHT, sceneDepth, 1.0, out);
+}
+}
+
+TEST(a_soldier_is_a_jointed_3d_figure_about_one_unit_tall) {
+    SoldierPose pose;
+    SoldierLook look = lookFromProfile(Profile{});
+    double lo, hi;
+    const m3::Model stand = buildSoldierModel(pose, look, true);
+    modelYRange(stand, lo, hi);
+    CHECK_MSG(lo > -0.03 && lo < 0.03, "feet at %.3f", lo);
+    CHECK_MSG(hi > 0.9 && hi < 1.12, "top at %.3f", hi);
+    SoldierPose kneel = pose; kneel.armed = false; kneel.kneel = true;
+    double klo, khi;
+    modelYRange(buildSoldierModel(kneel, look, true), klo, khi);
+    CHECK_MSG(khi < hi - 0.15, "kneeling top %.3f vs standing %.3f", khi, hi);
+    SoldierPose unarmed = pose; unarmed.armed = false;
+    CHECK(buildSoldierModel(unarmed, look, true).polys.size() < stand.polys.size());   // no rifle
+    CHECK(buildSoldierModel(pose, look, false).polys.size() < stand.polys.size());    // far: less detail
+}
+
+TEST(a_3d_soldier_has_a_different_silhouette_from_the_side_and_hides_behind_walls) {
+    SoldierPose pose;
+    const m3::Model m = buildSoldierModel(pose, lookFromProfile(Profile{}), true);
+    m3::RasterOut front, side;
+    CHECK(rasterSoldier(m, 0, nullptr, front));
+    CHECK(rasterSoldier(m, cfg::kPi / 2, nullptr, side));
+    CHECK(coveredPixels(front) > 500);
+    CHECK_MSG(std::abs(front.w - side.w) > 4 || std::abs(coveredPixels(front) - coveredPixels(side)) > 200,
+              "front %dx%d (%d px), side %dx%d (%d px)", front.w, front.h, coveredPixels(front), side.w, side.h,
+              coveredPixels(side));
+    std::vector<float> wall(cfg::WIDTH * cfg::HEIGHT, 100.0f);   // a wall 100 units away, nearer than the soldier
+    m3::RasterOut hidden;
+    CHECK(!rasterSoldier(m, 0, wall.data(), hidden) || coveredPixels(hidden) == 0);
+    std::vector<float> far(cfg::WIDTH * cfg::HEIGHT, 5000.0f);
+    m3::RasterOut shown;
+    CHECK(rasterSoldier(m, 0, far.data(), shown) && coveredPixels(shown) == coveredPixels(front));
+}
+
+TEST(a_soldier_right_in_your_face_or_through_a_15x_scope_is_drawn_safely_and_quickly) {
+    SoldierPose pose;
+    const m3::Model m = buildSoldierModel(pose, lookFromProfile(Profile{}), true);
+    const auto t0 = std::chrono::steady_clock::now();
+    for (double f : {cfg::focalPx(cfg::FOV), cfg::focalPx(cfg::FOV) * 15}) {
+        for (double z : {2.5, 12.0, 40.0}) {   // the nearest at the near plane, partly cut by it
+            m3::Xform xf{m3::Mat3::scale(88, 88, 88), {0, -60, z}};
+            m3::Camera cam{f, cfg::WIDTH / 2.0, cfg::HEIGHT / 2.0, 2};
+            m3::RasterOut out;
+            m3::RasterClip lens{400, 200, 800, 600};
+            m3::rasterize(m, xf, cam, m3::Light{}, cfg::WIDTH, cfg::HEIGHT, nullptr, 1.0, out, lens);
+            CHECK_MSG(out.w <= 400 && out.h <= 400 && out.x0 >= 400 && out.y0 >= 200, "f %.0f z %.1f: %dx%d at %d,%d", f, z,
+                      out.w, out.h, out.x0, out.y0);
+            m3::rasterize(m, xf, cam, m3::Light{}, cfg::WIDTH, cfg::HEIGHT, nullptr, 1.0, out);
+            CHECK(out.w <= cfg::WIDTH && out.h <= cfg::HEIGHT);
+        }
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("    12 close-up soldier renders: %.1f ms\n", ms);
+    CHECK_MSG(ms < 1500, "%.0f ms", ms);   // generous: about 100 ms on an M1 under load
 }
 
 TEST(the_player_starts_out_of_every_soldiers_reach_and_sight_and_unseen_for_a_while) {
