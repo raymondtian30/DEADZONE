@@ -3,8 +3,20 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: user batch of six requests implemented (v10.36.0). `make` clean, `make test` **189 tests, 96825 checks, 0 failures**.
+- Phase: GPU world renderer (v11.0.0). `make` clean, `make test` **197 tests, 96978 checks, 0 failures**.
 - Branch: main.
+
+## GPU world renderer (v11.0.0)
+The world (floors, ceilings, walls, windows, doors, props) is now real 3D geometry drawn with OpenGL 3.3 (`src/gfx/World3D.*`, `src/gfx/WorldMesh.cpp`), built from the map by `src/game/GameWorld3D.cpp`.
+- Procedural textures plus normal maps (20 materials in `w3d::Mat`), box-mapped by the dominant normal axis.
+- Lighting: sun shadow map (2048, 3x3 PCF), hemisphere sky light, indoor/outdoor zone texture, up to 32 point lights (a negative radius means a room light, which lights indoor surfaces only), flashlight, specular, fog, and sky reflections on glass and water.
+- Rendered at 2x into its own framebuffer, averaged down, then colour and depth are read back into `worldRgba`/`pixDepth`. Sprites, effects, scope and NVG compose as before. Ground pixels (alpha 0) read back as far away, as the raycaster did, so `restoreNearer` does not cut soldier shadows.
+- `zbuffer` is still filled by the CPU `raycast`, seeing through broken panes.
+- The static mesh is rebuilt when `worldSignature()` changes; door leaves are rebuilt every frame.
+- `--classic` (`GameOptions::classicRenderer`) keeps the old raycaster, which is also the fallback.
+- Seen on screen: day (town, four directions, shadows from buildings, barrel and dumpster), dusk shadow term, night (lit windows), night vision, warehouse yard.
+- **Not seen** (the display went away): the review fixes, i.e. ceilings clipped to rooms, windows clipped at wall ends, door-leaf inset, storey fill above doors, room/street light gating, ground depth, and the zone/paint texture scale. They are covered by tests where possible.
+- Open from the review: synchronous `glReadPixels` (no PBO), the paint texture re-uploaded every frame, uniform locations not cached, back-face culling off, the whole mesh rebuilt per broken pane, falling glass shards not drawn in 3D, see-through car/rack/desk silhouettes versus solid collision, GL objects not freed, lightning not lighting the sky, missing small wall details (whiteboards, rain streaks). Recorded in IMPROVEMENTS.md.
 
 ## What this batch changed (v10.36.0)
 1. **Real stairs.** `MapGenerator::stairGeometry` builds a flight of 8 treads (heights 0 -> `kStairClimb` = 0.30 wall, matching the eye rise of walking it) for an up flight, and a kerb round the opening for a down flight. Every piece carries the new `kTintStep` wall tint: `wallAt`, `wallsIntersect`, `raycast` and `los` all skip those walls, so steps are scenery that never blocks a body, a path, a bullet or sight. `LowHits::kMax` is 14 (a ray crosses a whole flight). Risers are shaded 0.74x in `drawLowCover` so a flight reads as steps. Verified on screen (ground floor, foot of a flight).

@@ -103,6 +103,40 @@ struct GameTest {
     explicit GameTest(int layout = -1, uint64_t seed = 1, bool enemies = false)
         : game(audio, "assets", options(layout, seed, enemies)) {}
 
+    w3d::MeshData worldMesh() const {
+        w3d::MeshData m;
+        game.buildWorldMesh(m);
+        return m;
+    }
+    uint64_t worldSignature() const { return game.worldSignature(); }
+    void breakPane(int key) { game.brokenPanes.insert(key); }
+    void tagWindows(size_t wall) { game.wallTint[wall] |= kTintWindows; }
+    void toggleSeal(size_t door) { game.doors[door].sealed = !game.doors[door].sealed; }
+    size_t doorCount() const { return game.doors.size(); }
+    // Every ceiling texel lies over a room (or the level is indoors throughout).
+    bool ceilingsInsideRooms() const {
+        const Game& g = game;
+        if (!outdoor(g.baseZone)) {
+            return true;
+        }
+        const w3d::MeshData m = worldMesh();
+        for (const w3d::Vert& v : m.v) {
+            if (v.nz > -0.9f || std::fabs(v.z - static_cast<float>(cfg::WALL_WORLD_HEIGHT)) > 0.01f
+                || (v.mat != w3d::kCeiling && v.mat != w3d::kCorrugated)) {
+                continue;
+            }
+            bool inside = false;
+            for (const Zone& z : g.zones) {
+                inside = inside || (!outdoor(z.type) && v.x >= z.r.x - 0.01f && v.x <= z.r.x + z.r.width + 0.01f
+                                    && v.y >= z.r.y - 0.01f && v.y <= z.r.y + z.r.height + 0.01f);
+            }
+            if (!inside) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Replace the level with a bordered empty map plus the given walls/doors.
     void setMap(const std::vector<IRect>& extraWalls, const std::vector<Door>& extraDoors = {},
                 ZoneType base = ZoneType::Street, const std::vector<float>& heights = {}) {
@@ -5385,6 +5419,56 @@ TEST(suppressor_is_a_muzzle_part_bought_in_the_gunsmith) {
         CHECK(attach::suppressorFitted(M4, q.fit[M4]));
         CHECK(!attach::suppressorFitted(REVOLVER, q.fit[REVOLVER]));   // cannot take one: ignored
         std::remove(old.c_str());
+    }
+}
+
+TEST(gpu_world_mesh_is_a_valid_triangle_list) {
+    GameTest t(0, 3);
+    const w3d::MeshData m = t.worldMesh();
+    CHECK(m.v.size() > 1000);
+    CHECK(!m.idx.empty() && m.idx.size() % 3 == 0);
+    bool inRange = true;
+    for (uint32_t i : m.idx) {
+        inRange = inRange && i < m.v.size();
+    }
+    CHECK(inRange);
+}
+
+TEST(gpu_world_mesh_opens_broken_window_panes) {
+    GameTest t;
+    t.setMap({{400, 400, 600, 30}});
+    t.tagWindows(4);
+    const size_t whole = t.worldMesh().v.size();
+    const uint64_t sig = t.worldSignature();
+    t.breakPane(4 * 64 + windows::paneAt(500));
+    CHECK(t.worldSignature() != sig);   // the static mesh is rebuilt
+    CHECK(t.worldMesh().v.size() < whole);   // that pane's glass is gone
+}
+
+TEST(gpu_world_mesh_keeps_ceilings_inside_rooms) {
+    for (int layout = 0; layout < 4; layout++) {
+        GameTest t(layout, 7);
+        CHECK(t.ceilingsInsideRooms());
+    }
+}
+
+TEST(gpu_world_mesh_has_the_windows_cut_by_a_wall_end) {
+    GameTest t;
+    t.setMap({{400, 400, 120, 30}});   // ends half way through the window at 460..580
+    t.tagWindows(4);
+    const size_t whole = t.worldMesh().v.size();
+    t.breakPane(4 * 64 + windows::paneAt(490));   // gameplay can break it, so the mesh must have glass there
+    CHECK(windows::paneAt(490) >= 0);
+    CHECK(t.worldMesh().v.size() < whole);
+}
+
+TEST(gpu_world_signature_follows_sealed_doors) {
+    GameTest t(0, 3);
+    CHECK(t.doorCount() > 0);
+    if (t.doorCount() > 0) {
+        const uint64_t sig = t.worldSignature();
+        t.toggleSeal(0);
+        CHECK(t.worldSignature() != sig);
     }
 }
 

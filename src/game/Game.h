@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -27,6 +28,7 @@
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
 #include "gfx/PixelImage.h"
+#include "gfx/World3D.h"
 #include "world/Door.h"
 #include "world/Geometry.h"
 #include "world/MapLayout.h"
@@ -42,6 +44,7 @@ struct GameOptions {
     int layout = -1;       // -1 = random map layout each time
     uint64_t seed = 0;     // 0 = random
     bool enemies = true;
+    bool classicRenderer = false;   // draw the world with the old CPU raycaster instead of the GPU 3D renderer
 };
 
 // Enemy voice lines (Kenney voiceover pack); each also has a radio version.
@@ -641,6 +644,12 @@ private:
     // ---- GameScene.cpp ----
     void renderScene(Canvas& g);
     void renderWorldPixels(int horizon);
+    // ---- GameWorld3D.cpp: the world as real 3D geometry on the GPU ----
+    bool renderWorldGpu();                          // false: no GPU renderer, use the raycaster
+    void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
+    void buildDynamicMesh(w3d::MeshData& m) const;  // doors
+    uint64_t worldSignature() const;
+    void fillWorldView(w3d::View& v) const;
     void drawWallColumn(int ray, int horizon, double ex, double ey);
     void drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
                         int clipY0, int clipY1);
@@ -897,6 +906,10 @@ private:
     std::vector<uint32_t> worldPx;    // 0x00RRGGBB, written by the raycaster
     std::vector<uint32_t> worldRgba;  // RGBA8 copy uploaded to the GPU
     std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)
+    std::unique_ptr<w3d::Renderer> gpu;
+    uint64_t gpuSignature = 0;
+    w3d::MeshData gpuStatic, gpuDynamic;
+    std::vector<uint32_t> gpuPaint, gpuZones;
     std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;
     std::vector<double> viewAngle;    // per screen column: absolute bearing of its ray

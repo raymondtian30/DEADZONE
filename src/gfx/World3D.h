@@ -1,0 +1,105 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+// The world drawn as real 3D geometry on the GPU: textured, lit by the sun with cast shadows, lamps and a
+// flashlight, under a sky with clouds and fog. The game describes the level as meshes (no raylib here); the
+// renderer draws a frame into an off-screen buffer and hands back its colour and depth, so sprites, soldiers
+// and effects drawn afterwards are hidden by nearer scenery exactly as before.
+//
+// World space: x and y are the map plane (the map's units), z is up (a wall is cfg::WALL_WORLD_HEIGHT tall).
+
+namespace w3d {
+
+// Surface materials: each is a tileable texture with a bump map, tinted by the vertex colour.
+enum Mat : uint8_t {
+    kPlastic, kStuds, kBrick, kConcrete, kPlanks, kGrass, kAsphalt, kDiamond, kCorrugated, kFabric, kTiles,
+    kCarpet, kGravel, kLeaves, kCeiling, kGlass, kPavers, kWater, kRubber, kPlaster, kMatCount
+};
+
+struct Vert {
+    float x, y, z;
+    float nx, ny, nz;
+    uint8_t r, g, b, a;
+    float mat;       // Mat
+    float glow;      // 0..1: lights itself (lamp heads, light panels)
+};
+
+struct MeshData {
+    std::vector<Vert> v;
+    std::vector<uint32_t> idx;
+    void clear() { v.clear(); idx.clear(); }
+    // Axis-aligned box from (x0, y0, z0) to (x1, y1, z1). skipBottom leaves out the face resting on the floor.
+    void box(float x0, float y0, float z0, float x1, float y1, float z1, uint32_t rgb, Mat m, float glow = 0,
+             bool skipBottom = true);
+    // Upright cylinder (n sides) with a top cap.
+    void cylinder(float cx, float cy, float z0, float z1, float r, int n, uint32_t rgb, Mat m, float glow = 0);
+    // Cylinder lying along x or y (wheels).
+    void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m);
+    // One flat quad, corners in order, with its normal.
+    void quad(const float* p0, const float* p1, const float* p2, const float* p3, const float* n, uint32_t rgb, Mat m,
+              float glow = 0, uint8_t alpha = 255);
+};
+
+struct PointLight {
+    float x, y, z, radius;
+    float r, g, b;   // colour times strength
+};
+
+struct View {
+    int w = 1200, h = 800;           // output size (pixels)
+    double ex = 0, ey = 0, ez = 0;   // the eye
+    double yaw = 0;                  // view direction in the map plane
+    double focal = 800;              // pixels
+    double cx = 600, cy = 400;       // where the view axis meets the screen (cy is the horizon: pitch shifts it)
+    double nearZ = 2, farZ = 9000;
+
+    float sunDir[3] = {0.4f, 0.3f, 0.85f};   // towards the sun (or moon)
+    float sunCol[3] = {1, 0.95f, 0.85f};
+    float sunShadow = 1;                      // 0 no cast shadows .. 1 hard
+    float ambOut[3] = {0.55f, 0.6f, 0.7f};    // sky light out of doors
+    float ambIn[3] = {0.8f, 0.8f, 0.8f};      // room light inside
+    float skyTop[3] = {0.38f, 0.54f, 0.78f};
+    float skyHorizon[3] = {0.77f, 0.82f, 0.89f};
+    float fog[3] = {0.59f, 0.65f, 0.71f};
+    float fogPerUnit = 0.00015f;              // fog fraction per unit of distance
+    float fogMax = 0.75f;
+    bool stars = false;
+    bool sunDisc = true;
+    bool wet = false;
+    float clouds = 0.5f;                      // 0 clear .. 1 overcast
+    float time = 0;
+    float flashlight = 0;                     // 0 off, otherwise the torch's strength
+    std::vector<PointLight> lights;
+    float mapW = 4800, mapH = 3600;
+};
+
+class Renderer {
+public:
+    Renderer();
+    ~Renderer();
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    // False when there is no GPU context (headless) or the shaders did not build; the caller then falls back.
+    bool ready();
+
+    void setStatic(const MeshData& m);    // the level: rebuilt only when it changes
+    void setDynamic(const MeshData& m);   // things that move (doors), every frame
+    // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
+    void setPaint(const uint32_t* rgba, int w, int h, float cell);
+    // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).
+    void setZones(const uint32_t* rgba, int w, int h, float cell);
+
+    // Draws a frame. rgbaOut gets view.w * view.h RGBA8 pixels (0xAABBGGRR, top row first); depthOut the distance
+    // along the view axis of each pixel (1e9 for sky).
+    void render(const View& view, uint32_t* rgbaOut, float* depthOut);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace w3d

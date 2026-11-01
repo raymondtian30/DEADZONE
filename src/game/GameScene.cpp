@@ -152,16 +152,29 @@ void Game::renderScene(Canvas& g) {
 }
 
 void Game::renderWorldPixels(int horizon) {
-    const Vec2 e = eye();
-    renderGroundAndCeiling(horizon, e.x, e.y);
-
-    // Each ray owns its own screen columns and zbuffer slot, so the wall
-    // pass splits cleanly across threads.
-    parallelFor(0, NUM_RAYS, [&](int begin, int end) {
-        for (int i = begin; i < end; i++) {
-            drawWallColumn(i, horizon, e.x, e.y);
+    if (renderWorldGpu()) {
+        if (!(nvgOn && profile_.nvg > 0)) {
+            return;
         }
-    });
+        // Night vision works on worldPx (0x00RRGGBB): hand it the GPU frame.
+        parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
+            for (int i = yBegin * WIDTH; i < yEnd * WIDTH; i++) {
+                const uint32_t c = worldRgba[static_cast<size_t>(i)];
+                worldPx[static_cast<size_t>(i)] = ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
+            }
+        });
+    } else {
+        const Vec2 e = eye();
+        renderGroundAndCeiling(horizon, e.x, e.y);
+
+        // Each ray owns its own screen columns and zbuffer slot, so the wall
+        // pass splits cleanly across threads.
+        parallelFor(0, NUM_RAYS, [&](int begin, int end) {
+            for (int i = begin; i < end; i++) {
+                drawWallColumn(i, horizon, e.x, e.y);
+            }
+        });
+    }
 
     // 0x00RRGGBB -> RGBA8 bytes (0xAABBGGRR on little-endian) for upload.
     // With night vision on, the image is amplified and re-tinted on the way.

@@ -1,6 +1,6 @@
 # FPS Game
 
-A tactical stealth raycasting FPS written in **C++17** with
+A tactical stealth 3D FPS written in **C++17** with
 **[raylib](https://www.raylib.com/)**. What you make noise with matters as
 much as what you shoot. Enemies hear you through the map, investigate,
 radio each other, flank and set ambushes.
@@ -37,6 +37,7 @@ Screenshot and testing flags skip the menu:
 | `--layout N` | 0 compound, 1 warehouse, 2 office, 3 town |
 | `--seed N` | Reproducible map and AI randomness |
 | `--yaw RAD`, `--frame-enemy`, `--fit-suppressor`, `--outside`, `--menu` | Camera / scene setup for screenshots |
+| `--classic` | Draw the world with the old CPU raycaster instead of the 3D renderer |
 
 ## Controls
 
@@ -257,7 +258,7 @@ Maps carry more detail: street lamps that glow at night, windows that light up, 
 
 ## Lighting, scopes and gore
 
-- **Shadows:** out of doors walls and props throw sun shadows across the ground (long at dusk, soft under overcast skies, faint by moonlight), floor beside walls and crates is darkened, and inside, the floor is brightest under each ceiling light. Soldiers cast a shadow along the sun's direction. See `buildShading` in [src/game/GameLights.cpp](src/game/GameLights.cpp).
+- **Shadows:** the sun casts real shadows from a shadow map: buildings, walls, cars, drums, crates and dumpsters shade the street and each other, long at dusk, faint by moonlight, and faces turned away from the sun are in shade. Ceiling lights light the rooms they are in and street lamps light the street at night (a room light does not shine out onto the street, or a lamp in through a wall). Soldiers cast a shadow along the sun's direction. The 3D renderer is in [src/gfx/World3D.cpp](src/gfx/World3D.cpp); the old raycaster's shading (`--classic`) is `buildShading` in [src/game/GameLights.cpp](src/game/GameLights.cpp).
 - **Scopes:** the sniper's scope has three magnifications (mouse wheel while aiming), a reticle that grows with the zoom so the dots always mean the same angle, a picture that drifts with your pulse (hold Shift to steady it), and a black ring that closes in when you move or lean. The muzzle flash stays behind the gun when you aim.
 - **Gore** (Settings > GORE, on by default): a hit throws a fan of blood droplets that arc under gravity (drawn as streaks) and stain the floor where they actually land, with a fine mist at the wound; a kill adds a heavier burst and an irregular pool under the body. Soldiers crumple where they stand and fall to one side. Turn it off in Settings and none of it is drawn.
 
@@ -330,7 +331,7 @@ Low cover blocks bullets and sight only below its height. Crouching behind waist
 
 **Compound bar.** Under the time-of-day panel, a bar shows how the compound stands toward you: **STEALTH** with a suspicion bar (the most uneasy soldier's suspicion, green to red) while nobody is alert, and a pulsing red **YOU ARE RAIDING THE COMPOUND** once any soldier is alert or has seen you. Bystanders do not count.
 
-Surfaces have their own materials: brick with windows, painted plaster with whiteboards, corrugated containers, cars, sandbags and planters. Floors carry markings (road lines, parking bays, hazard stripes, carpets, stains), and outdoor zones have open sky.
+Surfaces have their own materials, each a textured 3D surface with bumps that catch the light (a bright, chunky look a bit like Roblox): brick, concrete and plaster walls in several colours, corrugated containers and warehouse roofs, wood planks, diamond plate, paving slabs, asphalt, gravel, grass, carpet, tiles, leafy hedges, glass and water. Windows are real openings with sills, frames and glass that reflects the sky (and glows warm at night); a broken pane leaves a hole. Cars have bodies, glass cabins and wheels; drums are round with hoops; racks have shelves of boxes. Floors carry markings (road lines, parking bays, hazard stripes, carpets, stains), and outdoor zones have open sky with drifting clouds, a sun and stars at night.
 
 ## Models
 
@@ -352,7 +353,7 @@ The rain is a synthesised noise loop (indoors the falling rain is hidden and the
 
 ## How it renders
 
-- **World** (floor, ceiling, walls, doors, low cover): a software raycaster on the CPU, one ray per screen column, split across all cores. The grid is traversed with an exact DDA (stepping cell by cell) instead of fixed-step marching. A per-pixel depth buffer clips sprites against nearer scenery.
+- **World** (floor, ceiling, walls, doors, windows, props): **real 3D polygons on the GPU** (OpenGL 3.3, [src/gfx/World3D.cpp](src/gfx/World3D.cpp)), built from the map by [src/game/GameWorld3D.cpp](src/game/GameWorld3D.cpp). Every surface has a procedural texture and a normal map (20 materials), lit by the sun with a 2048x2048 shadow map (soft 3x3 filtered edges), sky light, up to 32 nearby lamps, the flashlight, specular highlights and distance fog; glass and puddles reflect the sky. The frame is drawn at twice the resolution and averaged down, so edges are smooth. The scene is rebuilt only when the world changes (a prop destroyed, a pane broken, a lamp shot out); doors move every frame. Colour and depth are read back so sprites, effects and night vision draw over it exactly as before. The old CPU raycaster is still there (`--classic`), and the game uses it if the GPU path cannot start. Sight, sound and bullets still use the exact DDA grid traversal on the CPU.
 - **Soldiers and civilians**: 3D models (`buildSoldierModel` in [src/game/SoldierModel.cpp](src/game/SoldierModel.cpp)) drawn by a depth-buffered software rasteriser ([src/gfx/Raster3D.cpp](src/gfx/Raster3D.cpp)) through the same camera as the walls. Every pixel keeps its nearest surface, so limbs, rifle and vest overlap correctly from any side; each pixel is also tested against the world's depth buffer, so a soldier half behind a wall or crate is cut exactly. Edges are supersampled 2x2.
 - **Everything else** (particles, tracers, gun, HUD, menus): anti-aliased vector geometry on the GPU through `Canvas`, at native resolution on HiDPI/Retina screens.
 
@@ -370,7 +371,7 @@ src/
 ├── entities/             # Player, Enemy (+ tactics), Bullet
 ├── effects/              # Impact, Particle, Ping, Tracer, Grenade
 ├── audio/                # Sample bank (voices, pan, pitch, muffled copies) + tones
-├── gfx/                  # Canvas (2D GPU drawing), PixelImage, Model3D (3D parts), Raster3D (depth-buffered 3D figures)
+├── gfx/                  # Canvas (2D GPU drawing), PixelImage, Model3D (3D parts), Raster3D (depth-buffered 3D figures), World3D + WorldMesh (the GPU world renderer)
 ├── ui/                   # Start menu (map / loadout / character / gunsmith), pause menu and settings screen
 └── game/                 # The Game class, split by concern:
     ├── GameInit.cpp      #   level loading, spawning, actions
@@ -381,6 +382,7 @@ src/
     ├── GameWorld.cpp     #   collision, DDA raycast, line of sight, occlusion
     ├── GameFx.cpp        #   positional audio, materials, floor / sky shading
     ├── GameScene.cpp     #   wall columns, low cover, depth clipping
+    ├── GameWorld3D.cpp   #   the map turned into 3D meshes, lights and sun for the GPU renderer
     ├── GameActorRender.cpp # placing soldiers in the 3D view, shadows, awareness markers
     ├── SoldierModel.cpp  #   the 3D soldier: jointed body, gear, helmets, rifle
     ├── GameGunRender.cpp #   viewmodels
@@ -395,4 +397,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.38.0
+version 11.0.0

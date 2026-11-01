@@ -37,6 +37,7 @@
 //   --nvg-on                        start with night vision on (screenshots)
 //   --throw                         throw a grenade at start (screenshots)
 //   --center                        start in the open middle of the map (screenshots)
+//   --classic                       draw the world with the old CPU raycaster instead of the GPU 3D renderer
 //   --weapon N                      start with weapon 0 rifle / 1 pistol (screenshots)
 
 #include <algorithm>
@@ -221,6 +222,8 @@ int main(int argc, char** argv) {
             throwShot = true;
         } else if (std::strcmp(argv[i], "--center") == 0) {
             centerShot = true;
+        } else if (std::strcmp(argv[i], "--classic") == 0) {
+            options.classicRenderer = true;
         } else if (std::strcmp(argv[i], "--weapon") == 0 && i + 1 < argc) {
             weaponShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--grenade") == 0) {
