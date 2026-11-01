@@ -337,8 +337,12 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     // Light level where the ray struck: open air follows the sky (time of
     // day, weather, lightning); inside, the lights are on. Rain darkens walls.
     double tintR = 1, tintG = 1, tintB = 1;
+    bool fromOutside = false;
     {
         ZoneType z = zoneAt(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
+        // Well clear of the face: a building's zone can reach into its own wall, so a sample right at the
+        // surface still reads as indoors when you are standing in the street.
+        fromOutside = outdoor(zoneAt(hit.hx - std::cos(rayAngle) * 40, hit.hy - std::sin(rayAngle) * 40));
         lit *= lightAt(z) * (outdoor(z) ? 1.08 : 1.0) * (envLook.wet && outdoor(z) ? 0.84 : 1.0);
         lit *= litFactor(hit.hx - std::cos(rayAngle) * 8, hit.hy - std::sin(rayAngle) * 8);
         lit *= 1.0 + flashlightBoost(rayAngle - player.angle, correctedDistance);
@@ -372,9 +376,15 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     // Panel seams every ~90 world units sell the scale.
     bool seam = plainConcreteSeams(wallMat[hit.idx]) && static_cast<int>(texturePosition / 90) % 2 == 0;
 
+    // A building with an upper floor is two storeys tall from the street: the second one is drawn on top of
+    // the first, with its own windows and cornice, so the floor you can walk on up there is not invisible from
+    // outside. Indoors the wall still stops at the ceiling.
+    const bool twoStorey = fromOutside && (wallTint[hit.idx] & kTintStorey) && this->wallHeight[hit.idx] > 0.99f;
+    const int upperTop = twoStorey ? sy - wallHeight : sy;
+
     int hlEnd = sy + hlH;
     int shStart = sy + wallHeight - shH;
-    int y0 = std::max(clipY0, sy);
+    int y0 = std::max(clipY0, upperTop);
     int y1 = std::min(clipY1, sy + wallHeight);
     int m1 = std::max(y0, std::min(y1, hlEnd));
     int m2 = std::max(m1, std::min(y1, shStart));
@@ -429,11 +439,12 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         if (!textured && plainConcrete) {
             c = y < m1 ? hlC : y < m2 ? bodyC : shC;
         } else {
-            // y is within [sy, sy + wallHeight), so texV is already in range.
-            int texV = textured ? static_cast<int>(static_cast<long long>(y - sy) * wallTexture.height / wallHeight) : 0;
-            double v01 = (y - sy) / static_cast<double>(wallHeight);
+            // Each storey is textured over its own height, so the upper one repeats the window row.
+            const int base = y < sy ? upperTop : sy;
+            int texV = textured ? static_cast<int>(static_cast<long long>(y - base) * wallTexture.height / wallHeight) : 0;
+            double v01 = (y - base) / static_cast<double>(wallHeight);
             int albedo = materialRgb(hit.idx, xFace, texturePosition, v01, texU, texV);
-            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit, fog, y < m1, y >= m2, tintR, tintG, tintB));
+            c = static_cast<uint32_t>(texturedWallRgb(albedo, lit, fog, y < base + hlH, y >= m2, tintR, tintG, tintB));
         }
         int row = y * WIDTH;
         for (int x = xa; x < xb; x++) {
@@ -517,7 +528,8 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
                 depth[row + x] = df;
             }
         }
-        // Side face.
+        // Side face. A stair riser is darker than its tread, so a flight reads as steps and not as a ramp.
+        const double riser = (wallTint[idx] & kTintStep) ? 0.74 : 1.0;
         const int faceH = std::max(1, floor0 - top0);
         const int shadeFrom = floor0 - std::max(1, faceH / 7);
         for (int y = std::max(clipY0, top0); y < std::min(clipY1, floor0); y++) {
@@ -526,7 +538,7 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
                                            static_cast<int>((1.0 - h + h * v01) * wallTexture.height)) : 0;
             int albedo = materialRgb(idx, xFace, tp, v01, texU, texV);
             uint32_t c = static_cast<uint32_t>(
-                    texturedWallRgb(albedo, lit, fog, y < top0 + std::max(1, faceH / 12), y >= shadeFrom, ctR, ctG, ctB));
+                    texturedWallRgb(albedo, lit * riser, fog, y < top0 + std::max(1, faceH / 12), y >= shadeFrom, ctR, ctG, ctB));
             int row = y * WIDTH;
             for (int x = xa; x < xb; x++) {
                 px[row + x] = c;

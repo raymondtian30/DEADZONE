@@ -161,6 +161,40 @@ void Game::spawnFloorEnemies() {
 }
 
 // Climb or descend: the floor you are on is put away and the other is brought out.
+// Outside a building with an upper floor, far enough back to see both storeys of it.
+void Game::standOutsideStoreyBuilding() {
+    for (size_t i = 1; i < levels.size(); i++) {
+        if (levels[i].kind != 1) {
+            continue;
+        }
+        const IRect& b = levels[i].footprint;
+        const double cx = b.x + b.width / 2.0, cy = b.y + b.height / 2.0;
+        for (double d : {620.0, 480.0, 820.0, 360.0}) {
+            for (int k = 0; k < 16; k++) {
+                const double a = k * kPi / 8;
+                const double dx = std::cos(a), dy = std::sin(a);
+                // Where this direction leaves the footprint, and a spot d further out in the open.
+                const double tx = std::fabs(dx) > 1e-6 ? (b.width / 2.0) / std::fabs(dx) : 1e9;
+                const double ty = std::fabs(dy) > 1e-6 ? (b.height / 2.0) / std::fabs(dy) : 1e9;
+                const double edge = std::min(tx, ty);
+                const double ex = cx + dx * (edge + 30), ey = cy + dy * (edge + 30);
+                const double x = cx + dx * (edge + d), y = cy + dy * (edge + d);
+                if (x < 60 || y < 60 || x > mapW - 60 || y > mapH - 60 || !isFree(x, y, 24)) {
+                    continue;
+                }
+                if (!outdoor(zoneAt(x, y)) || !outdoor(zoneAt(ex, ey)) || !los(x, y, ex, ey)) {
+                    continue;   // the facade has to be in plain view from out here
+                }
+                player.x = x;
+                player.y = y;
+                player.angle = std::atan2(cy - y, cx - x);
+                player.pitch = 0.1;
+                return;
+            }
+        }
+    }
+}
+
 // Enemies that were hunting you near the stairs come after you.
 void Game::switchLevel(int to, Vec2 arrive) {
     if (to == curLevel || to < 0 || to >= static_cast<int>(levels.size())) {
@@ -253,7 +287,10 @@ void Game::updateStairs(double dt) {
     const Stair s = stairs[static_cast<size_t>(on)];
     const double dir = s.up ? 1.0 : -1.0;
     const double prog = stairProgress(s, player.x, player.y);
-    stairRise = dir * 0.5 * prog;
+    // Eased towards the step you are on rather than snapped to it, so the camera glides up a flight
+    // instead of ticking tread by tread.
+    const double target = dir * 0.5 * prog;
+    stairRise += (target - stairRise) * std::min(1.0, dt * 14.0);
     if (prog < kStairArrive) {
         return;
     }

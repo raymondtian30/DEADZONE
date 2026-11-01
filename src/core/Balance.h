@@ -40,7 +40,7 @@ inline constexpr double NOISE_ENEMY_GUNFIRE = 156;
 inline constexpr double NOISE_ENEMY_SHOUT = 100;
 inline constexpr double NOISE_ENEMY_DEATH = 85;
 // A soldier who dies this close (about 4 m) to another soldier alerts him at once, wall or no wall.
-inline constexpr double DEATH_ALERT_RADIUS = 300;
+inline constexpr double DEATH_ALERT_RADIUS = 420;
 
 // ---- propagation ----
 // Free field: L(d) = L0 - FALLOFF * log10(d / REF_DIST).
@@ -59,46 +59,46 @@ inline constexpr int MAX_SOUND_EVENTS = 48;
 
 // ---- hearing ----
 inline constexpr double HEARING_THRESHOLD_DB = 29;
-inline constexpr double ALERT_HEARING_BONUS_DB = 6;   // alert enemies listen harder
-inline constexpr double EDGE_HEARING_BONUS_DB = 3;    // lingering nerves after an alert
-inline constexpr double SUSPICION_PER_DB = 2.4;       // suspicion per dB above threshold
-inline constexpr double ALERT_SPREAD_PLAYER = 1400;   // a far listener with no line to the player's shot only turns suspicious
-inline constexpr double ALERT_SPREAD_ALLY = 1000;     // same for a squad mate's shot or shout
+inline constexpr double ALERT_HEARING_BONUS_DB = 8;   // alert enemies listen harder
+inline constexpr double EDGE_HEARING_BONUS_DB = 4;    // lingering nerves after an alert
+inline constexpr double SUSPICION_PER_DB = 2.6;       // suspicion per dB above threshold
+inline constexpr double ALERT_SPREAD_PLAYER = 1800;   // a far listener with no line to the player's shot only turns suspicious
+inline constexpr double ALERT_SPREAD_ALLY = 1300;     // same for a squad mate's shot or shout
 inline constexpr double FAR_SOUND_MARGIN_CAP_DB = 20; // loudness counted from such a far sound
 inline constexpr double ALARM_MARGIN_DB = 8;          // gunfire this far over threshold = alert
 
 // ---- awareness ----
-inline constexpr double SUSPICIOUS_AT = 30;
-inline constexpr double ALERT_AT = 75;
+inline constexpr double SUSPICIOUS_AT = 26;
+inline constexpr double ALERT_AT = 68;
 inline constexpr double SUSPICION_DECAY_UNAWARE = 8;
-inline constexpr double SUSPICION_DECAY_SUSPICIOUS = 3;
-inline constexpr double SUSPICIOUS_HOLD = 10;  // s without stimulus before calming down
-inline constexpr double ALERT_HOLD = 26;       // s alert before dropping to suspicious
-inline constexpr double COMBAT_LOSE_SIGHT = 2.6;
+inline constexpr double SUSPICION_DECAY_SUSPICIOUS = 2.2;
+inline constexpr double SUSPICIOUS_HOLD = 14;  // s without stimulus before calming down
+inline constexpr double ALERT_HOLD = 34;       // s alert before dropping to suspicious
+inline constexpr double COMBAT_LOSE_SIGHT = 3.4;
 inline constexpr double EDGE_DECAY = 1.0 / 90.0;
 
 // ---- vision ----
-inline constexpr double VIEW_RANGE_UNAWARE = 1250;
-inline constexpr double VIEW_RANGE_ALERT = 1900;
-inline constexpr double FOV_UNAWARE_DEG = 100;
-inline constexpr double FOV_SUSPICIOUS_DEG = 125;
-inline constexpr double FOV_ALERT_DEG = 150;
+inline constexpr double VIEW_RANGE_UNAWARE = 1450;
+inline constexpr double VIEW_RANGE_ALERT = 2200;
+inline constexpr double FOV_UNAWARE_DEG = 112;
+inline constexpr double FOV_SUSPICIOUS_DEG = 138;
+inline constexpr double FOV_ALERT_DEG = 164;
 inline constexpr double NEAR_SENSE = 130;       // 360-degree "someone is right here"
-inline constexpr double DETECT_TIME_UNAWARE = 1.15;
-inline constexpr double DETECT_TIME_SUSPICIOUS = 0.6;
-inline constexpr double DETECT_TIME_ALERT = 0.28;
-inline constexpr double GLIMPSE_AT = 0.35;      // partial sight that makes them suspicious
-inline constexpr double SIGHT_DECAY = 0.45;
+inline constexpr double DETECT_TIME_UNAWARE = 0.9;
+inline constexpr double DETECT_TIME_SUSPICIOUS = 0.46;
+inline constexpr double DETECT_TIME_ALERT = 0.2;
+inline constexpr double GLIMPSE_AT = 0.28;      // partial sight that makes them suspicious
+inline constexpr double SIGHT_DECAY = 0.32;
 inline constexpr double VIS_CROUCH = 0.55;
 inline constexpr double VIS_CROUCH_BLADE = 0.25;   // crouched with the gun away (melee ready): a shadow in the corner
 inline constexpr double VIS_SPRINT = 1.25;
 inline constexpr double VIS_FIRING = 2.0;
 inline constexpr double VIS_FIRING_SUPPRESSED = 1.3;
-inline constexpr double VIS_PERIPHERAL = 0.6;
+inline constexpr double VIS_PERIPHERAL = 0.72;
 
 // ---- reaction / shooting ----
-inline constexpr double REACTION_UNAWARE = 0.75;
-inline constexpr double REACTION_ALERT = 0.2;
+inline constexpr double REACTION_UNAWARE = 0.6;
+inline constexpr double REACTION_ALERT = 0.16;
 inline constexpr double REACTION_AMBUSH = 0.12;
 inline constexpr double AIM_SPREAD = 0.05;         // radians, 1 sigma-ish
 inline constexpr double AIM_SPREAD_MOVING = 1.5;   // multiplier while the shooter moves
@@ -123,7 +123,7 @@ inline constexpr double SPEED_CAUTIOUS = 70;
 inline constexpr double SPEED_SNEAK = 78;
 inline constexpr double SPEED_RUN = 178;
 inline constexpr double TURN_RATE_CALM = 2.4;
-inline constexpr double TURN_RATE_ALERT = 6.5;
+inline constexpr double TURN_RATE_ALERT = 7.6;
 
 // ---- AI scheduling / navigation ----
 inline constexpr double THINK_INTERVAL = 0.16;
@@ -177,8 +177,7 @@ inline constexpr double VOICE_LEN_DEATH = 1.5;
 inline constexpr double GUNFIRE_RANGE = 4200;
 inline constexpr double FAR_GUNFIRE_AT = 1300;    // switch to the muffled sample
 
-// ---- suppressor (rifle only) ----
-inline constexpr double SUPPRESSOR_FIT_TIME = 1.15;
+// ---- suppressor (a muzzle attachment) ----
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 

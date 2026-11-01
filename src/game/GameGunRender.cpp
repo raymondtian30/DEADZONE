@@ -404,19 +404,7 @@ gunmodel::Params Game::viewmodelParams() const {
     p.weapon = player.slotWeapon[player.weapon];
     p.fit = slotFit[player.weapon];
     const loadout::WeaponDef& wd = wdef();
-    const double fit = suppressorFit01();
-    const double env = fit > 0 ? std::sin(fit * kPi) : 0.0;
-    p.suppressor = suppressedNow() || (player.suppressorT > 0 && wd.suppressedDb > 0);
-    if (player.suppressorT > 0) {
-        auto ease = [](double t) {
-            t = std::max(0.0, std::min(1.0, t));
-            return t * t * (3 - 2 * t);
-        };
-        p.canOff = player.suppressorFitting ? 1.0 - ease((fit - 0.12) / 0.4) : ease((fit - 0.45) / 0.4);
-        p.suppressor = true;
-        p.canSpin = fit * 8.0;
-    }
-    p.supportBlend = std::min(1.0, env * 1.7);
+    p.suppressor = suppressedNow();
     const bool pistolLike = wd.style == loadout::GunStyle::Pistol || wd.style == loadout::GunStyle::MachinePistol;
     p.slide = pistolLike ? slideKick * 3.2 : 0.0;
     p.hammer = wd.style == loadout::GunStyle::Revolver ? slideKick : 0.0;
@@ -505,14 +493,6 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     // The gun sits lower in a crouch, but down the sights it must stay lined up with the crosshair, so the
     // drop fades out as the sights come up (the lowered eye already comes from the camera).
     pos.y -= player.crouchAmount * 0.05 * (1.0 - ads01) + player.jumpH * 0.12;
-
-    // Fitting the suppressor: the gun swings in front of the face.
-    const double fit = suppressorFit01();
-    const double env = fit > 0 ? std::sin(fit * kPi) : 0.0;
-    pos.x -= 0.22 * env;
-    pos.y += 0.04 * env;
-    yaw += 0.45 * env;
-    roll -= 0.18 * env;
 
     Xform x;
     x.r = Mat3::rotZ(roll) * Mat3::rotY(yaw) * Mat3::rotX(pitch);

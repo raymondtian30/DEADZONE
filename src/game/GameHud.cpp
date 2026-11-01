@@ -422,10 +422,9 @@ void Game::drawStatusCard(Canvas& g) {
     std::string weaponName = wd.name;
     std::string modeName = FIRE_MODE_NAMES[fm()];
     g.drawString(weaponName + "  -  " + modeName, cardX + 14, cardY + 20);
-    if (suppressedNow() || player.suppressorT > 0) {
+    if (suppressedNow()) {
         int tx = cardX + 14 + g.stringWidth(weaponName + "  -  " + modeName) + 10;
-        int chipA = player.suppressorT > 0 ? 30 + static_cast<int>(110 * std::fabs(std::sin(timeNow * 9))) : 60;
-        g.setColor(RGBA(120, 200, 255, chipA));
+        g.setColor(RGBA(120, 200, 255, 60));
         g.fillRoundRect(tx - 4, cardY + 7, 38, 17, 8, 8);
         g.setColor(RGBA(150, 215, 255));
         g.drawString("SUP", tx + 4, cardY + 20);

@@ -308,7 +308,8 @@ constexpr double kPackChipW = 72, kPackChipStep = 78;
 double stepGroupX(int slot) { return kColC + 130 + slot * 130; }
 // Hit boxes of a -/+ stepper: part 0 minus, 1 plus.
 double stepBtnX(int slot, int part) { return stepGroupX(slot) + 32 + part * 50; }
-// Suppressor toggle chip for the chosen gun of a slot, on the same line as its PRIMARY / SECONDARY heading.
+// Suppressor badge for the chosen gun of a slot, on the same line as its PRIMARY / SECONDARY heading.
+// It only reports what the gunsmith fitted: the can is a muzzle part, bought and screwed on there.
 constexpr double kSuppW = 130, kSuppH = 20;
 double suppChipX() { return kColL + kColLW - kSuppW; }
 double suppChipY(int slot) { return slot == 0 ? 152 : kSecY - 28; }
@@ -402,19 +403,13 @@ MenuAction MainMenu::updateMapTab(double mx, double my) {
     return MenuAction::None;
 }
 
-MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile& profile) {
+MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile&) {
     const std::vector<int> prim = group(true);
     const std::vector<int> sec = group(false);
     hoverWeapon_ = -1;
     hoverUtil_ = -1;
     hoverMedkit_ = -1;
     hoverPack_ = -1;
-    hoverSuppressorChip_ = -1;
-    for (int slot = 0; slot < 2; slot++) {
-        if (inside(mx, my, suppChipX(), suppChipY(slot), kSuppW, kSuppH)) {
-            hoverSuppressorChip_ = slot;
-        }
-    }
     for (int i = 0; i <= bal::MAX_MEDKITS; i++) {
         if (inside(mx, my, kColC + 130 + i * 56, kMedkitY, 50, kMedkitH)) {
             hoverMedkit_ = i;
@@ -479,16 +474,8 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile& profile) {
         randomizeLoadout();
     }
 
-    bool suppChanged = false;
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        if (hoverSuppressorChip_ >= 0) {
-            // The same switch as the gunsmith page: profile.suppressed[gun].
-            const int gun = hoverSuppressorChip_ == 0 ? kit_.primary : kit_.secondary;
-            if (def(gun).suppressedDb > 0) {
-                profile.suppressed[gun] = !profile.suppressed[gun];
-                suppChanged = true;
-            }
-        } else if (hoverWeapon_ >= 0) {
+        if (hoverWeapon_ >= 0) {
             (def(hoverWeapon_).primary ? kit_.primary : kit_.secondary) = hoverWeapon_;
         } else if (hoverMedkit_ >= 0) {
             loadout::Loadout t = kit_;
@@ -532,7 +519,7 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile& profile) {
         }
     }
     pack::sanitize(kit_);   // a new gun can change what a magazine takes, a smaller pack holds less
-    return suppChanged ? MenuAction::ProfileChanged : MenuAction::None;
+    return MenuAction::None;
 }
 
 // Characters tab: rows are laid out in drawCharacterTab; these mirror them.
@@ -818,12 +805,6 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         smithZoom_ = 1;
         smithPanX_ = smithPanY_ = 0;
     }
-    // The suppressor (chosen here only; it is on from deployment): a free toggle for guns that take one.
-    hoverSuppressor_ = inside(mx, my, kSmithStageX + kSmithStageW - 150, 254, 130, 24);
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverSuppressor_ && loadout::def(smithWeapon_).suppressedDb > 0) {
-        profile.suppressed[smithWeapon_] = !profile.suppressed[smithWeapon_];
-        return MenuAction::ProfileChanged;
-    }
     hoverStrip_ = inside(mx, my, kSmithStageX + kSmithStageW - 150, 190, 130, 28);
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverStrip_) {
         fitNow = attach::Fit{};   // every part off, mounts back to where the gun puts them
@@ -971,13 +952,6 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         g.setFont(11, true);
         g.setColor(moved ? pal::White : RGBA(255, 255, 255, 90));
         centered(g, "RESET VIEW", kSmithStageX + kSmithStageW - 85, 240);
-        const bool canSuppress = base.suppressedDb > 0;
-        const bool suppOn = canSuppress && profile.suppressed[smithWeapon_];
-        g.setColor(suppOn ? RGBA(120, 200, 255, hoverSuppressor_ ? 110 : 70) : RGBA(255, 255, 255, canSuppress ? (hoverSuppressor_ ? 70 : 34) : 14));
-        g.fillRoundRect(kSmithStageX + kSmithStageW - 150, 254, 130, 24, 10, 10);
-        g.setFont(11, true);
-        g.setColor(canSuppress ? pal::White : RGBA(255, 255, 255, 90));
-        centered(g, !canSuppress ? "NO SUPPRESSOR" : suppOn ? "SUPPRESSOR: ON" : "SUPPRESSOR: OFF", kSmithStageX + kSmithStageW - 85, 270);
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 110));
         centered(g, "RIGHT-DRAG TURN    MIDDLE-DRAG MOVE    WHEEL ZOOM", kSmithStageX + kSmithStageW / 2.0, 676);
@@ -1461,18 +1435,17 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile) co
         gunIcon(g, wd.style, kColL + kColLW - 66, y + 20, 0.17, RGBA(120, 124, 134));
     };
 
-    // Suppressor switch of the chosen gun in a slot (shared with the gunsmith page).
+    // What the gunsmith put on the muzzle of the gun in a slot: a badge, not a switch.
     auto suppChip = [&](int slot) {
         const int gun = slot == 0 ? kit_.primary : kit_.secondary;
         const bool can = def(gun).suppressedDb > 0;
-        const bool on = can && profile.suppressed[gun];
-        const bool hot = hoverSuppressorChip_ == slot;
+        const bool on = can && attach::suppressorFitted(gun, profile.fit[gun]);
         const double x = suppChipX(), y = suppChipY(slot);
-        g.setColor(on ? RGBA(120, 200, 255, hot ? 110 : 70) : RGBA(255, 255, 255, can ? (hot ? 70 : 34) : 14));
+        g.setColor(on ? RGBA(120, 200, 255, 70) : RGBA(255, 255, 255, can ? 24 : 14));
         g.fillRoundRect(x, y, kSuppW, kSuppH, 10, 10);
         g.setFont(11, true);
-        g.setColor(can ? pal::White : RGBA(255, 255, 255, 90));
-        centered(g, !can ? "NO SUPPRESSOR" : on ? "SUPPRESSOR: ON" : "SUPPRESSOR: OFF", x + kSuppW / 2.0, y + 14);
+        g.setColor(on ? pal::White : RGBA(255, 255, 255, 90));
+        centered(g, !can ? "NO SUPPRESSOR" : on ? "SUPPRESSOR FITTED" : "NO CAN FITTED", x + kSuppW / 2.0, y + 14);
     };
     g.setFont(13, true);
     g.setColor(kGold);

@@ -185,8 +185,9 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
             return {ay, 0.34};
         }
         default: {   // SCOPE6 / SCOPE8: a long variable scope in rings
-            // 6x and 8x are only a little longer than the 4x (they used to be 46 and 60 cm).
-            const double len = optic == attach::SCOPE4 ? 34.0 : optic == attach::SCOPE6 ? 38.0 : 40.0;
+            // 6x and 8x are only a little longer than the 4x (they used to be 46 and 60 cm). The 8x tube is
+            // 40 % shorter than the 6x: short, fat glass rather than a long pipe.
+            const double len = optic == attach::SCOPE4 ? 34.0 : optic == attach::SCOPE6 ? 38.0 : 24.0;
             const double ay = baseY + 3.4;
             b.box(-1.2, baseY, z0 + 2, 1.2, baseY + 1.8, z0 + 5, kBlack);
             b.box(-1.2, baseY, z0 + len * 0.7, 1.2, baseY + 1.8, z0 + len * 0.7 + 3, kBlack);

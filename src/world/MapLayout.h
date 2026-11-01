@@ -22,6 +22,15 @@ inline constexpr uint8_t kTintWindows = 0x10;
 // so a building you can climb in looks as if it has a second storey).
 inline constexpr uint8_t kTintStorey = 0x20;
 
+// wallTint bit: a piece of a staircase (a step tread or its side stringer). These blocks are drawn like any
+// other low cover, so a flight reads as real steps from across the room, but they never block a body, a path,
+// a shot or a line of sight: walking the stair patch is what moves you between levels.
+inline constexpr uint8_t kTintStep = 0x40;
+
+// How high a flight of steps climbs, in wall heights. It matches the eye rise of walking one (see
+// Game::updateStairs), so the treads stay under the player's feet.
+inline constexpr double kStairClimb = 0.30;
+
 // Floor paint (decals) on a PAINT_CELL grid.
 enum Paint : uint8_t {
     kPaintNone = 0,

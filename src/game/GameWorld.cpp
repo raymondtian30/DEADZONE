@@ -316,8 +316,8 @@ int Game::wallAt(double px, double py, double minHeight) const {
     int k = cellY(py) * gridW + cellX(px);
     for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
         int i = gridItems[j];
-        if (wallHeight[i] < minHeight) {
-            continue;
+        if (wallHeight[i] < minHeight || (wallTint[i] & kTintStep)) {
+            continue;   // a stair tread is walked on, never bumped into
         }
         if (px >= wallX0[i] && px < wallX1[i] && py >= wallY0[i] && py < wallY1[i]) {
             return i;
@@ -337,8 +337,8 @@ bool Game::wallsIntersect(const IRect& r, float ignoreBelow) const {
             int k = cy * gridW + cx;
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 int i = gridItems[j];
-                if (wallHeight[i] < ignoreBelow) {
-                    continue;   // low enough to jump over
+                if (wallHeight[i] < ignoreBelow || (wallTint[i] & kTintStep)) {
+                    continue;   // low enough to jump over, or a step you walk up
                 }
                 if (r.x < wallX1[i] && rx1 > wallX0[i] && r.y < wallY1[i] && ry1 > wallY0[i]) {
                     return true;
@@ -383,7 +383,8 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist, double mi
                 continue;
             }
             double t = rayBoxEntry(x, y, ca, sa, walls[i]);
-            if (t >= 0 && wallHeight[i] < minHeight) {
+            // Stair pieces are drawn, never hit: however low the bar is set, a tread is scenery.
+            if (t >= 0 && (wallHeight[i] < minHeight || (wallTint[i] & kTintStep))) {
                 if (low != nullptr && t < best) {
                     bool seen = false;
                     for (int q = 0; q < low->n; q++) {
@@ -431,7 +432,8 @@ bool Game::los(double x1, double y1, double x2, double y2, double minHeight) con
     traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             const int wi = gridItems[j];
-            if (wallHeight[wi] >= minHeight && segmentHitsBox(x1, y1, ca, sa, distance, walls[wi])) {
+            if (wallHeight[wi] >= minHeight && !(wallTint[wi] & kTintStep)
+                && segmentHitsBox(x1, y1, ca, sa, distance, walls[wi])) {
                 // Sight goes through a window with no glass in it.
                 if (!brokenPanes.empty() && isWindowWall(wi)) {
                     const double t = rayBoxEntry(x1, y1, ca, sa, walls[wi]);

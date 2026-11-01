@@ -106,7 +106,6 @@ void Game::resetRound() {
     killFeed.clear();
     pickDoor = -1;
     pickProgress = 0;
-    player.suppressorT = 0;
     placePlayerAtSpawn(levelSpawn);
     if (options.enemies) {
         // Bigger maps have bigger garrisons.
@@ -361,7 +360,6 @@ void Game::toggleHolster() {
     player.reloading = false;
     player.reloadT = 0;
     player.burstLeft = 0;
-    player.suppressorT = 0;
     shootMsg(player.holstered ? "GUN AWAY" : "GUN READY");
 }
 
@@ -377,7 +375,6 @@ void Game::selectWeapon(int weapon) {
     player.weapon = weapon;
     player.reloading = false;
     player.reloadT = 0;
-    player.suppressorT = 0;  // switching away abandons a half-done fit
     player.burstLeft = 0;
 }
 
@@ -414,14 +411,10 @@ void Game::applyLoadout() {
         player.util[t] = loadout::utilDef(t).count;
     }
     player.utilSel = kit.util[0];
-    player.suppressorT = 0;
-    // The suppressor is picked in the gunsmith: a gun that takes one starts the mission with it fitted.
+    // The suppressor is a muzzle part fitted in the gunsmith: the gun deploys with whatever is on it.
     for (int slot = 0; slot < 2; slot++) {
-        const int gun = player.slotWeapon[slot];
-        player.suppressors[slot] = profile_.suppressed[gun] && slotDef[slot].suppressedDb > 0;
-        if (player.suppressors[slot]) {
-            slotDef[slot] = attach::effective(gun, slotFit[slot], true);
-        }
+        player.suppressors[slot] = attach::suppressorFitted(player.slotWeapon[slot], slotFit[slot])
+                && slotDef[slot].suppressedDb > 0;
     }
     nvgOn = false;
     player.blindT = 0;
@@ -445,32 +438,6 @@ void Game::applyAudioSettings() {
 // Takes effect on the next deployment (new map / restart).
 void Game::setLoadout(const loadout::Loadout& l) {
     kit = l;
-}
-
-// Screw the suppressor onto the gun in hand (or off). Takes a moment
-// during which the gun cannot fire; only some guns (all but the revolver) can take one.
-void Game::toggleSuppressor() {
-    if (player.health <= 0 || player.suppressorT > 0 || player.holstered) {
-        return;
-    }
-    if (wdef().suppressedDb <= 0) {
-        shootMsg(std::string(wdef().name) + ": NO SUPPRESSOR");
-        return;
-    }
-    if (player.reloading) {
-        return;
-    }
-    player.suppressorFitting = !player.suppressors[player.weapon];
-    player.suppressorT = bal::SUPPRESSOR_FIT_TIME;
-    player.burstLeft = 0;
-    shootMsg(player.suppressorFitting ? "FITTING SUPPRESSOR..." : "REMOVING SUPPRESSOR...");
-    playerNoise(45, sound::Category::Reload, "FITTING");
-    clickSound();
-}
-
-// 0 -> 1 over the fit / remove animation, 0 when idle.
-double Game::suppressorFit01() const {
-    return player.suppressorT > 0 ? 1.0 - player.suppressorT / bal::SUPPRESSOR_FIT_TIME : 0.0;
 }
 
 // The utility as it leaves the hand: position, velocity and arc follow the view.

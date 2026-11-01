@@ -6,8 +6,9 @@
 #include "core/Weapons.h"
 
 // Weapon attachments you buy in the gunsmith. Each one fits a slot on a gun
-// and changes its numbers. The suppressor is not here: it is a separate
-// toggle (T) that every suited gun already has (all but the revolver).
+// and changes its numbers. The suppressor is one of them: it goes in the muzzle
+// slot alongside the compensator, the brake and the flash hider, so a gun wears
+// one muzzle device or the other, never both.
 namespace attach {
 
 enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, LASER, RAIL, LIGHT, SLOT_COUNT };   // LIGHT: the flashlight, apart from the laser
@@ -22,6 +23,7 @@ enum Id {
     SCOPE4, MUZZLE_BRAKE, BIPOD, LASER_RED, LASER_GREEN, LASER_IR,
     RAIL_KIT,                               // rails round the handguard: lets you slide optics and lasers about
     FLASHLIGHT,                             // a white light in its own slot (toggled with the laser key)
+    SUPPRESSOR,                             // muzzle slot: quiet shots, softer flash, a little less punch
     COUNT
 };
 
@@ -84,6 +86,11 @@ inline const Def& def(int id) {
          RAIL, 90},
         {"FLASHLIGHT", "A bright white beam for dark rooms and nights. It lights what you look at, and shows them where you are.",
          LIGHT, 120, 1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 1.0, 4},
+        // The can's own numbers: a touch slower to the shoulder and heavier up front. Its quiet report, tighter
+        // groups, softer kick and lighter hit are handled where the shot is fired (suppressedDb).
+        {"SUPPRESSOR", "A can over the muzzle: a quiet, flash-free report that hides where you are shooting from. "
+                       "Slightly slower to raise and a little less punch downrange.",
+         MUZZLE, 300, 1, 0.96, 1, 1, 1, 1, 0.99, 0, 1, -1},
     };
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
@@ -107,6 +114,8 @@ inline bool fits(int weapon, int id) {
             return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Lmg;
         case SCOPE4:
             return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg;
+        case SUPPRESSOR:
+            return loadout::def(weapon).suppressedDb > 0;
         case MUZZLE_BRAKE:
             return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Lmg || st == GunStyle::Sniper
                     || st == GunStyle::MachinePistol;
@@ -196,17 +205,18 @@ struct Fit {
     int operator[](int slot) const { return id[slot]; }
 };
 
+// Is a suppressor fitted to this gun (and can the gun take one)?
+inline bool suppressorFitted(int weapon, const Fit& fit) {
+    return fit[MUZZLE] == SUPPRESSOR && fits(weapon, SUPPRESSOR);
+}
+
 // The gun as it handles with these attachments.
-// With a suppressor screwed on, the muzzle device (compensator, brake, hider) is off the barrel and does nothing.
-inline loadout::WeaponDef effective(int weapon, const Fit& fit, bool suppressed = false) {
+inline loadout::WeaponDef effective(int weapon, const Fit& fit) {
     loadout::WeaponDef w = loadout::def(weapon);
     w.scoped = w.style == loadout::GunStyle::Sniper;
     for (int slot = 0; slot < SLOT_COUNT; slot++) {
         const int id = fit[slot];
         if (id == NONE || !fits(weapon, id) || def(id).slot != slot) {
-            continue;
-        }
-        if (suppressed && slot == MUZZLE) {
             continue;
         }
         const Def& a = def(id);

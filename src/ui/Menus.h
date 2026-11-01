@@ -58,8 +58,7 @@ private:
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     MenuAction updateMapTab(double mx, double my);
-    MenuAction updateLoadoutTab(double mx, double my, Profile& profile);
-    int hoverSuppressorChip_ = -1;   // loadout tab: 0 primary / 1 secondary suppressor chip
+    MenuAction updateLoadoutTab(double mx, double my, Profile&);
     bool kitLoaded_ = false;     // kit_ was taken from the profile
     int hoverPack_ = -1;         // 0..2 backpack, 10/11 mags -/+ (+2 per slot), 20+ boxes, 30+ medkit rows
     MenuAction updateCharacterTab(double mx, double my, Profile& profile);
@@ -102,7 +101,6 @@ private:
     int dragStartSlide_ = 0;
     int hoverSide_ = -1;
     bool hoverStrip_ = false;
-    bool hoverSuppressor_ = false;
     // Gunsmith rail menu: click a rail on the gun and pick what goes on it.
     int railMenu_ = -1;           // which rail's menu is open (0..3), or -1
     double railMenuX_ = 0, railMenuY_ = 0;

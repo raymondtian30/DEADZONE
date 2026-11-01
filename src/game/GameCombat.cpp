@@ -190,7 +190,7 @@ void Game::shootOne() {
     if (now - lastShot < wd.fireDelay) {
         return;
     }
-    if (player.reloading || player.suppressorT > 0 || utilEquipped || medEquipped) {
+    if (player.reloading || utilEquipped || medEquipped) {
         return;
     }
 
@@ -335,10 +335,9 @@ void Game::meleeKey() {
         return;
     }
     player.healT = 0;   // a swing breaks off treatment too
-    // A swing cancels a reload or a half-fitted suppressor: you can always hit what is in your face.
+    // A swing cancels a reload: you can always hit what is in your face.
     player.reloading = false;
     player.reloadT = 0;
-    player.suppressorT = 0;
     player.burstLeft = 0;
     unequipUtility();
     const loadout::MeleeDef& md = loadout::melee(player.melee);
@@ -524,7 +523,7 @@ void Game::loadMagazines() {
     if (player.health <= 0 || player.loadT > 0) {
         return;
     }
-    if (player.reloading || player.healT > 0 || player.suppressorT > 0 || player.meleeT > 0) {
+    if (player.reloading || player.healT > 0 || player.meleeT > 0) {
         return;
     }
     const int slot = player.weapon;
@@ -623,7 +622,7 @@ void Game::startReload() {
     }
     unequipUtility();
     const loadout::WeaponDef& wd = wdef();
-    if (player.reloading || player.suppressorT > 0) {
+    if (player.reloading) {
         return;
     }
     if (player.mag[player.weapon] >= wd.magSize || player.reserve[player.weapon] <= 0) {
@@ -905,7 +904,6 @@ void Game::updateGame(double dt) {
     updateMelee(dt);
     updateHeal(dt);
     updateLoad(dt);
-    updateSuppressorFit(dt);
     updateFlashEffects(dt);
     updateEnvironment(dt);
     updateDoorInteraction(dt);
@@ -954,7 +952,7 @@ void Game::updateGame(double dt) {
     }
 
     // ---- ADS ----
-    double adsTarget = input.aimHeld && player.health > 0 && player.suppressorT <= 0 && !player.holstered ? 1 : 0;
+    double adsTarget = input.aimHeld && player.health > 0 && !player.holstered ? 1 : 0;
     ads01 += (adsTarget - ads01) * std::min(1.0, dt * 10 * wdef().adsSpeed);
     if (std::fabs(adsTarget - ads01) < 0.002) {
         ads01 = adsTarget;
@@ -995,33 +993,6 @@ void Game::updateGame(double dt) {
     updateNoiseMeter(dt);
 }
 
-void Game::updateSuppressorFit(double dt) {
-    if (player.suppressorT <= 0) {
-        return;
-    }
-    double before = suppressorFit01();
-    player.suppressorT -= dt;
-    double now = suppressorFit01();
-    // Thread clicks while it twists.
-    for (double mark : {0.45, 0.58, 0.71}) {
-        if (before < mark && now >= mark) {
-            if (audio.valid(sfx.magClick)) {
-                playLocal(sfx.magClick, 0.25, 1.1 + rand.nextDouble() * 0.3);
-            } else {
-                audio.playTone(1500 + rand.nextDouble() * 300, 18, 0.12);
-            }
-        }
-    }
-    if (player.suppressorT <= 0) {
-        player.suppressorT = 0;
-        player.suppressors[player.weapon] = player.suppressorFitting;
-        // The can takes the muzzle device's place, so its effects come and go with it.
-        slotDef[player.weapon] = attach::effective(player.slotWeapon[player.weapon], slotFit[player.weapon],
-                                                   player.suppressorFitting);
-        shootMsg(player.suppressorFitting ? "SUPPRESSOR ON" : "SUPPRESSOR OFF");
-        playLocal(sfx.magClick, 0.35, 1.3);
-    }
-}
 
 // One noise event per footstep, by stance. (The argument is the distance
 // moved this frame.)

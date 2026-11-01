@@ -1318,11 +1318,16 @@ TEST(weapon_table_is_sane) {
     CHECK(def(SHOTGUN).pellets > 5 && def(SHOTGUN).suppressedDb > 0);  // loud, but a shotgun can wear a can
     CHECK(def(REVOLVER).suppressedDb == 0);                              // a revolver cannot
     CHECK(def(M9).suppressedDb > 0 && def(LMG).suppressedDb > 0);
-    {   // a suppressor displaces the muzzle device: its recoil gain is gone while the can is on
+    {   // the can and the muzzle device share one slot, so a gun never wears both
         attach::Fit f;
         f[attach::MUZZLE] = attach::COMPENSATOR;
         CHECK(attach::effective(AK, f).recoil < def(AK).recoil);
-        CHECK(attach::effective(AK, f, true).recoil == def(AK).recoil);
+        CHECK(!attach::suppressorFitted(AK, f));
+        f[attach::MUZZLE] = attach::SUPPRESSOR;
+        CHECK(attach::suppressorFitted(AK, f));
+        CHECK(attach::effective(AK, f).recoil == def(AK).recoil);   // the compensator is off the barrel
+        CHECK(attach::def(attach::SUPPRESSOR).slot == attach::MUZZLE);
+        CHECK(attach::fits(SHOTGUN, attach::SUPPRESSOR) && !attach::fits(REVOLVER, attach::SUPPRESSOR));
     }
     CHECK(def(LMG).magSize >= 100 && def(LMG).moveSpeed < 1.0);          // heavy
     CHECK(def(SMG).noiseDb < def(M4).noiseDb);                           // 9mm is quieter
@@ -1392,25 +1397,19 @@ TEST(suppressor_only_on_guns_that_allow_it) {
     using namespace loadout;
     GameTest t;
     t.setMap({});
+    // A can is a muzzle part: buy it once and screw it onto any gun it suits.
+    t.profile().money = 5000;
+    CHECK(t.profile().buyOrFit(SHOTGUN, attach::SUPPRESSOR));   // the pump shotgun takes one
+    CHECK(!t.profile().buyOrFit(REVOLVER, attach::SUPPRESSOR)); // the revolver's cylinder gap leaks the blast
     Loadout k;
     k.primary = SHOTGUN;
-    t.applyKit(k);
-    t.game.toggleSuppressor();
-    CHECK(t.player().suppressorT > 0);   // the pump shotgun takes one
-    t.run(bal::SUPPRESSOR_FIT_TIME + 0.1);
-    CHECK(t.player().suppressors[0]);
-    k.primary = SMG;
     k.secondary = REVOLVER;
     t.applyKit(k);
-    t.player().weapon = 1;
-    t.game.toggleSuppressor();
-    CHECK(t.player().suppressorT == 0);  // no suppressor for the revolver
-    t.player().weapon = 0;
+    CHECK(t.player().suppressors[0] && !t.player().suppressors[1]);
+    CHECK(t.profile().buyOrFit(SMG, attach::SUPPRESSOR));
     k.primary = SMG;
     t.applyKit(k);
-    t.game.toggleSuppressor();
-    CHECK(t.player().suppressorT > 0);
-    t.run(bal::SUPPRESSOR_FIT_TIME + 0.1);
+    CHECK(t.suppressed());
     t.sounds().clear();
     t.shoot();
     double loudest = 0;
@@ -1418,6 +1417,10 @@ TEST(suppressor_only_on_guns_that_allow_it) {
         loudest = std::max(loudest, e.db);
     }
     CHECK(std::fabs(loudest - def(SMG).suppressedDb) < 0.01);
+    // Taking it off again leaves the muzzle bare.
+    CHECK(t.profile().buyOrFit(SMG, attach::SUPPRESSOR));
+    t.applyKit(k);
+    CHECK(!t.suppressed());
 }
 
 // ============================================================
@@ -2812,13 +2815,13 @@ TEST(maps_get_upper_floors_and_basements_joined_by_stairs) {
                 basements += f.level == -1;
                 CHECK(f.stairs.size() == 1 && f.stairs[0].toLevel == 0);
                 CHECK(m.stairs[i].toLevel == static_cast<int>(i) + 1);
-                // The same patch of floor on both levels, and nothing built on it on either.
+                // The same patch of floor on both levels, and nothing on it but the steps themselves.
                 CHECK(f.stairs[0].rect.x == m.stairs[i].rect.x && f.stairs[0].rect.y == m.stairs[i].rect.y);
-                for (const IRect& w : f.walls) {
-                    CHECK(!w.intersects(f.stairs[0].rect));
+                for (size_t w = 0; w < f.walls.size(); w++) {
+                    CHECK(!f.walls[w].intersects(f.stairs[0].rect) || (f.wallTint[w] & kTintStep));
                 }
-                for (const IRect& w : m.walls) {
-                    CHECK(!w.intersects(m.stairs[i].rect));
+                for (size_t w = 0; w < m.walls.size(); w++) {
+                    CHECK(!m.walls[w].intersects(m.stairs[i].rect) || (m.wallTint[w] & kTintStep));
                 }
                 // Upper floors and basements have closed shells with no windows.
                 for (uint8_t t : f.wallTint) {
@@ -2848,6 +2851,68 @@ static bool findMapWithFloors(GameTest*& out, int minFloors = 1) {
         }
     }
     return false;
+}
+
+TEST(staircases_are_built_as_steps_you_can_walk_through) {
+    int flights = 0, withTreads = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            Rng rng(seed * 17 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            std::vector<const MapLayout*> levels{&m};
+            for (const auto& f : m.floors) {
+                levels.push_back(f.get());
+            }
+            for (const MapLayout* L : levels) {
+                for (const Stair& st : L->stairs) {
+                    flights++;
+                    int treads = 0;
+                    float lowest = 9, highest = 0;
+                    for (size_t w = 0; w < L->walls.size(); w++) {
+                        if (!L->walls[w].intersects(st.rect)) {
+                            continue;
+                        }
+                        CHECK_MSG(L->wallTint[w] & kTintStep, "a solid wall stands on a staircase");
+                        CHECK(L->wallHeight[w] <= static_cast<float>(kStairClimb) + 0.07f);
+                        treads++;
+                        lowest = std::min(lowest, L->wallHeight[w]);
+                        highest = std::max(highest, L->wallHeight[w]);
+                    }
+                    if (treads == 0) {
+                        continue;   // a patch too small to build steps on
+                    }
+                    withTreads++;
+                    if (st.up) {
+                        // A flight climbs: low tread at the bottom, nearly a full climb at the top.
+                        CHECK(treads >= 8);
+                        CHECK(lowest < static_cast<float>(kStairClimb) * 0.5f);
+                        CHECK(highest >= static_cast<float>(kStairClimb) - 0.01f);
+                    } else {
+                        CHECK(treads >= 2);   // the stringers and the kerb round the stairwell
+                    }
+                }
+            }
+        }
+    }
+    std::printf("    %d flights, %d with built steps\n", flights, withTreads);
+    CHECK(withTreads > flights / 2);
+}
+
+TEST(stairs_do_not_block_movement_or_paths) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    CHECK(!t->stairs().empty());
+    const Stair st = t->stairs()[0];
+    // Every point of the flight is walkable: the treads are scenery, not obstacles.
+    for (int k = 1; k < 10; k++) {
+        const double x = st.rect.x + st.rect.width * k / 10.0;
+        const double y = st.rect.y + st.rect.height * k / 10.0;
+        CHECK_MSG(t->isFree(x, y, 22), "blocked at %.0f,%.0f", x, y);
+    }
 }
 
 TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
@@ -4345,37 +4410,34 @@ TEST(appearance_options_are_saved_clamped_and_change_the_soldier_and_gloves) {
     }
 }
 
-TEST(suppressor_takes_time_kicks_harder_and_stays_on_its_own_gun) {
+TEST(suppressor_kicks_harder_and_stays_on_its_own_gun) {
+    using namespace loadout;
     GameTest t;
     t.setMap({});
     t.placePlayer(1000, 1800, 0);
+    t.profile().money = 5000;
+    CHECK(t.profile().buyOrFit(M9, attach::SUPPRESSOR));   // the M9 takes one too
+    Loadout k;
+    t.applyKit(k);
     t.game.selectWeapon(1);
-    t.game.toggleSuppressor();
-    CHECK(t.player().suppressorT > 0);                              // the M9 takes one too
-    t.run(bal::SUPPRESSOR_FIT_TIME + 0.1);
     CHECK(t.suppressed());
     t.game.selectWeapon(0);
-    t.run(0.5);
-    CHECK(!t.suppressed());                                         // but the rifle is still bare
+    CHECK(!t.suppressed());                                // but the rifle is still bare
     t.shoot();
     t.run(0.02);
     double plain = t.recoilPitch();
     t.run(1.0);
-    t.game.toggleSuppressor();
-    CHECK(t.player().suppressorT > 0);
-    int magBefore = t.player().mag[0];
-    t.shoot();  // cannot fire mid-fit
-    CHECK(t.player().mag[0] == magBefore);
-    t.run(bal::SUPPRESSOR_FIT_TIME + 0.1);
+    CHECK(t.profile().buyOrFit(M4, attach::SUPPRESSOR));
+    t.applyKit(k);
+    t.game.selectWeapon(0);
     CHECK(t.suppressed());
-    t.run(1.0);
     t.shoot();
     t.run(0.02);
     double suppressedKick = t.recoilPitch();
     std::printf("    recoil pitch: plain %.4f, suppressed %.4f\n", plain, suppressedKick);
     CHECK(suppressedKick > plain * 1.2);
     t.game.selectWeapon(1);
-    CHECK(t.suppressed());   // swapping back: the pistol still has its own can
+    CHECK(t.suppressed());   // the pistol still has its own can
     t.game.selectWeapon(0);
     CHECK(t.suppressed());   // and the rifle keeps its own
 }
@@ -5209,35 +5271,45 @@ TEST(f_opens_a_door_when_aimed_at_one_and_shouts_otherwise) {
     CHECK(s.enemy(0).surrendered);
 }
 
-TEST(suppressor_is_chosen_in_the_gunsmith_and_starts_fitted) {
+TEST(suppressor_is_a_muzzle_part_bought_in_the_gunsmith) {
     using namespace loadout;
     GameTest t;
     t.setMap({});
-    t.profile().suppressed[M4] = true;
-    t.profile().suppressed[REVOLVER] = true;         // cannot take one: ignored
+    t.profile().money = 5000;
+    const int before = t.profile().money;
+    CHECK(t.profile().buyOrFit(M4, attach::SUPPRESSOR));
+    CHECK(t.profile().money == before - attach::def(attach::SUPPRESSOR).price);
+    CHECK(t.profile().fit[M4][attach::MUZZLE] == attach::SUPPRESSOR);
+    // Fitting a brake instead takes the can off: one muzzle device at a time.
+    CHECK(t.profile().buyOrFit(M4, attach::MUZZLE_BRAKE));
+    CHECK(!attach::suppressorFitted(M4, t.profile().fit[M4]));
+    CHECK(t.profile().buyOrFit(M4, attach::SUPPRESSOR));
     Loadout k;
     k.secondary = REVOLVER;
     t.applyKit(k);
     CHECK(t.player().suppressors[0] && !t.player().suppressors[1]);
     CHECK(t.suppressed());
     CHECK(t.slotSuppressedDb(0) > 0);
-    // It is saved with the profile.
+    // It is saved with the profile like any other part.
     const std::string path = "build/test_supp_profile.txt";
     CHECK(t.profile().save(path));
     Profile p;
-    CHECK(p.load(path) && p.suppressed[M4] && !p.suppressed[M9]);
+    CHECK(p.load(path));
+    CHECK(attach::suppressorFitted(M4, p.fit[M4]) && !attach::suppressorFitted(M9, p.fit[M9]));
     std::remove(path.c_str());
-    k.primary = SMG;
-    t.applyKit(k);
-    CHECK(!t.player().suppressors[0]);
-    // The loadout-tab chip writes the same flag, for the secondary too.
-    t.profile().suppressed[M9] = true;
-    k.secondary = M9;
-    t.applyKit(k);
-    CHECK(t.player().suppressors[1]);
-    t.profile().suppressed[M9] = false;
-    t.applyKit(k);
-    CHECK(!t.player().suppressors[1]);
+    // A profile from before the change (a per-gun switch) comes back as an owned can on that gun.
+    {
+        const std::string old = "build/test_supp_old_profile.txt";
+        std::ofstream out(old, std::ios::trunc);
+        out << "money 100\nsupp_" << static_cast<int>(M4) << " 1\nsupp_" << static_cast<int>(REVOLVER) << " 1\n";
+        out.close();
+        Profile q;
+        CHECK(q.load(old));
+        CHECK(q.ownsAttachment(attach::SUPPRESSOR));
+        CHECK(attach::suppressorFitted(M4, q.fit[M4]));
+        CHECK(!attach::suppressorFitted(REVOLVER, q.fit[REVOLVER]));   // cannot take one: ignored
+        std::remove(old.c_str());
+    }
 }
 
 // ============================================================

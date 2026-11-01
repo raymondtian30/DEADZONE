@@ -23,7 +23,7 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 - **Map:** pick one of eight layouts (four standard, four large, all in one scrolling strip: mouse wheel, left/right arrows or drag the scrollbar), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
-- **Loadout:** choose a primary, a secondary and two utilities, plus a backpack with spare magazines, ammo boxes and medkits. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A chip beside the PRIMARY and SECONDARY headings switches the suppressor on or off for the chosen gun (the same choice as in the Gunsmith tab; guns that cannot take one show NO SUPPRESSOR); a gun with it on starts the mission with it fitted.
+- **Loadout:** choose a primary, a secondary and two utilities, plus a backpack with spare magazines, ammo boxes and medkits. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A badge beside the PRIMARY and SECONDARY headings reports what the Gunsmith put on the muzzle of the chosen gun: SUPPRESSOR FITTED, NO CAN FITTED, or NO SUPPRESSOR for a gun that cannot take one.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below).
 
@@ -36,7 +36,7 @@ Screenshot and testing flags skip the menu:
 | `--screenshot out.png [--frames N]` | Render N frames without input, save the last one, print CPU time per frame, exit |
 | `--layout N` | 0 compound, 1 warehouse, 2 office, 3 town |
 | `--seed N` | Reproducible map and AI randomness |
-| `--yaw RAD`, `--frame-enemy`, `--fit-suppressor`, `--menu` | Camera / scene setup for screenshots |
+| `--yaw RAD`, `--frame-enemy`, `--fit-suppressor`, `--outside`, `--menu` | Camera / scene setup for screenshots |
 
 ## Controls
 
@@ -68,7 +68,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | M | Big map (replaces the corner map while open) |
 | Esc | Pause menu (resume, **restart map**, loadout, settings, main menu). Switching or restarting the map is only done from here (there is no new-map key) |
 
-Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever is behind it), **P** first / third-person camera, **0** holster (an extra key; 1 / 2 also toggle it) and **U** load magazines (thumb loose rounds from an ammo box into an empty magazine, see Backpack). **Fire (alt)** is a second fire key that is unbound by default (bind it under Settings > KEYBINDS); unbound actions show as UNBOUND, and Backspace on a row restores its default. The suppressor has no key: choose it in the Gunsmith (below) and it is on from the start of the mission.
+Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever is behind it), **P** first / third-person camera, **0** holster (an extra key; 1 / 2 also toggle it) and **U** load magazines (thumb loose rounds from an ammo box into an empty magazine, see Backpack). **Fire (alt)** is a second fire key that is unbound by default (bind it under Settings > KEYBINDS); unbound actions show as UNBOUND, and Backspace on a row restores its default. The suppressor has no key: it is a muzzle attachment, bought and fitted in the Gunsmith (below), and the gun deploys wearing it.
 
 **Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from before the current version keeps its sensitivity, volume and comfort options but takes the new default keys (its old bindings used a different action list).
 
@@ -104,7 +104,7 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Optic | ACOG 2.5x | $420 | Real zoom through a combat scope, slower to raise |
 | Optic | 6x scope | $750 | Heavy zoom for rifles (about 2.7x the normal view); drifts like a sniper scope (hold Shift to steady) |
 | Optic | 4x scope | $580 | Marksman scope: good reach, light on your feet |
-| Optic | 8x scope | $520 | Sniper rifle only: even more zoom |
+| Optic | 8x scope | $520 | Sniper rifle only: even more zoom, in a short, stubby tube |
 | Muzzle | Compensator | $200 | Much less muzzle climb, slightly louder |
 | Muzzle | Flash hider | $160 | Shooting gives you away less |
 | Muzzle | Muzzle brake | $240 | Strongest recoil control; loud |
@@ -118,7 +118,7 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 
 The held gun now points down the line the bullets fly (at the crosshair). Looking through a scope opens a round-cornered window in the middle of the screen with the magnified picture; the rest of the screen stays the normal view, so you keep your surroundings. **Rails.** With a rail kit fitted, the handguard is railed all round (top, both sides, underneath and the diagonals) and four **+** spots appear on the gun in the Gunsmith: the top rail, the top of the handguard, the side of the handguard and the under rail. Click one to open a menu of what can go there (optics on the top rail; lasers on the handguard, on either side; grips or a laser underneath), buy and fit from the menu, or take that part off. A fitted optic, laser and foregrip also get a draggable dot (the gun turns side-on and holds still): drag the optic along the top rail and the laser and the foregrip along the handguard, and pick which side of the gun the laser sits on (right, left, top or bottom). The optic keeps its eye relief wherever you put it, and your positions are saved with the gun. Taking the rails off puts everything back where the gun had it: a part that was slid along the rails, or put on another side than the gun's own mount, comes off with them (you keep it); parts still at the gun's own positions stay on.
 
-The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The suppressor is separate and free: switch it on per gun with the SUPPRESSOR button in the Gunsmith (guns that cannot take one say NO SUPPRESSOR); it is fitted from the start of the mission, and is saved in your profile. Your parts are saved in the profile file.
+The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `fits()` in [src/core/Attachments.h](src/core/Attachments.h), together with every number. The **suppressor ($300)** is a muzzle part like any other: it sits in the MUZZLE list beside the compensator, the muzzle brake and the flash hider, so a gun wears a can or a muzzle device, never both, and guns that cannot take one (the revolver) never offer it. Your parts, the can included, are saved in the profile file; a profile from before the change keeps its cans, already owned and fitted.
 
 ### Medkits
 
@@ -187,8 +187,8 @@ The large maps have a wall and a gate between each of their three sections, bigg
 
 Most maps have buildings with a **second floor**, a **basement**, or both. In **Town** every building is two storeys (and some have a basement too). Each is its own level: the building's footprint with solid ground all around, a closed shell with no windows (so no way in except the stairs), rooms and doors (some locked), furniture or stored crates and drums, and its own garrison of two or three soldiers. Basements are dimmer.
 
-- **From outside** a building you can climb in looks it: its exterior walls have a pale cornice, a belt course between the storeys and a darker ground-floor plinth. Buildings without those have no upper floor (basements, of course, do not show).
-- **Stairs** are a real flight of treads and risers with yellow handrails (lit at the top, dark at the bottom), in the same spot on both floors. Walk up it along its length: you slow down and the view rises step by step with how far along you are, and walking back down undoes it. Reaching the far end puts you on the other floor, standing at the start of the flight back down. There is no pad to stand on any more. The corner map and the big map (M) show them: gold up, blue down; the floor you are on is named under the map. The storey look from outside (cornice and belt course, above) comes from the same buildings that have a flight up, so every upper floor shows.
+- **From outside** a building with an upper floor stands two storeys tall: the facade is drawn to its real height, with a second row of windows above the belt course, a pale cornice at the roofline and a darker ground-floor plinth, and it throws a shadow twice as long across the street. The floor you can walk on up there is no longer invisible from the pavement. Buildings that stay one storey have no upper floor (basements, of course, do not show).
+- **Stairs** are built geometry, not a painted pad: eight treads climbing the length of the flight, each riser shaded darker than the tread above it, in the same spot on both floors. A flight going down is a stairwell with a kerb round its opening. The steps are scenery, so they never block a body, a path, a shot or a line of sight. Walk up along the flight: you slow down, the camera eases up the treads as you go, and walking back down undoes it. Reaching the far end puts you on the other floor, standing at the start of the flight back down. The corner map and the big map (M) show them: gold up, blue down; the floor you are on is named under the map. The second storey outside (above) belongs to the same buildings that have a flight up, so every upper floor shows.
 - **Soldiers follow.** Anyone alert who sees you take the stairs comes after you and arrives a few seconds later.
 - **Noise carries up and down stairwells.** A gunshot or explosion near a staircase draws soldiers from the other floor to see what it was; quiet noises do not carry. Soldiers on floors you are not on otherwise stay where they are.
 - Everything else works on every floor: breakable props and lights, wallbanging (floors do not shoot through ceilings), doors, lockpicking.
@@ -288,7 +288,7 @@ hear it.
 
 ## Enemy AI
 
-Enemies move through four awareness states. Each step down takes time: they stay on edge after an alert.
+Enemies move through four awareness states. Each step down takes time: they stay on edge after an alert. They are **sharp**: a wide field of view (112 deg calm, 164 deg alert), sight out to 1450 units calm and 2200 alert, identification in about 0.9 s calm and 0.2 s alert, a glimpse is enough to make them suspicious, and once roused they stay alert for over half a minute and hold a lost contact for 3.4 s before giving it up. Sneaking up on a soldier from behind still works: what they cannot see or hear has not changed.
 
 1. **Unaware:** patrol a route, or hold a sentry post and scan.
 2. **Suspicious:** freeze, turn toward the noise or glimpse, then investigate it cautiously and check nearby spots. Stalker types quietly **follow** a noise that is moving away.
@@ -334,7 +334,7 @@ Surfaces have their own materials: brick with windows, painted plaster with whit
 
 ## Models
 
-Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can) with gloved hands and fingers. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight), and fitting a suppressor on a pistol has the off hand reach out and hold the can. Reloading is animated: the off hand takes the magazine out and drops it, brings a fresh one up and seats it, then racks the charging handle / pistol slide (the gun only tips and cants a little, staying in view the whole time) (shotgun: three shells, one at a time, into the loading port; revolver: the cylinder swings out, spent cases fall and new rounds go in; the shotgun pump is worked at the end). `make gunview` takes `--reload 0..1` to render a frame of it. The soldier model, used for enemies and in third person, has a front, side and back view. From behind, the rifle is shouldered and aimed at the crosshair. Grenades are drawn as a frag grenade (grid body, fuze, lever, pin ring) that tumbles in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
+Rifle and pistol viewmodels are built from shaded parts (rails, M-LOK handguard, ribbed magazine, optic, flash hider, suppressor can) with gloved hands and fingers. Aiming down the sights, the support hand is drawn under the gun (so racking a shotgun pump never looks like pulling on the sight), Reloading is animated: the off hand takes the magazine out and drops it, brings a fresh one up and seats it, then racks the charging handle / pistol slide (the gun only tips and cants a little, staying in view the whole time) (shotgun: three shells, one at a time, into the loading port; revolver: the cylinder swings out, spent cases fall and new rounds go in; the shotgun pump is worked at the end). `make gunview` takes `--reload 0..1` to render a frame of it. The soldier model, used for enemies and in third person, has a front, side and back view. From behind, the rifle is shouldered and aimed at the crosshair. Grenades are drawn as a frag grenade (grid body, fuze, lever, pin ring) that tumbles in flight. In third person the camera slides in toward the player instead of passing through a wall behind them.
 
 ## Audio
 
@@ -376,12 +376,12 @@ src/
     ├── GameSound.cpp     #   sound events, hearing, noise meter
     ├── GameNav.cpp       #   path following, doors, cover / flank / ambush queries
     ├── GameActors.cpp    #   perception, decisions, squad, radio, enemy weapons
-    ├── GameCombat.cpp    #   player update, shooting, doors, grenades, suppressor
+    ├── GameCombat.cpp    #   player update, shooting, doors, grenades
     ├── GameWorld.cpp     #   collision, DDA raycast, line of sight, occlusion
     ├── GameFx.cpp        #   positional audio, materials, floor / sky shading
     ├── GameScene.cpp     #   wall columns, low cover, depth clipping
     ├── GameActorRender.cpp # soldier model, awareness markers
-    ├── GameGunRender.cpp #   viewmodels, suppressor animation
+    ├── GameGunRender.cpp #   viewmodels
     ├── GameLights.cpp    #   ceiling lights, street lamps, darkness map
     ├── GameLevels.cpp    #   upper floors and basements, stairs, soldiers moving between floors
     ├── GameStages.cpp    #   sealed gates, section garrisons, objectives, extraction
@@ -393,4 +393,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 10.35.0
+version 10.36.0

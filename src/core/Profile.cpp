@@ -75,6 +75,7 @@ bool Profile::load(const std::string& path) {
         return false;
     }
     std::string line;
+    bool oldSupp[loadout::WEAPON_COUNT] = {};   // "supp_<gun> 1" from a profile written before the can was a part
     while (std::getline(in, line)) {
         std::istringstream ls(line);
         std::string key;
@@ -121,9 +122,11 @@ bool Profile::load(const std::string& path) {
         } else if (key == "att_owned") {
             attOwned = static_cast<unsigned>(value) & ((1u << attach::COUNT) - 1u) & ~1u;
         } else if (key.rfind("supp_", 0) == 0) {
+            // Older profiles kept the suppressor as a per-gun switch; it is a muzzle attachment now, so the
+            // switch becomes a can owned and screwed on (free: it was free before).
             const int w = std::atoi(key.c_str() + 5);
-            if (w >= 0 && w < loadout::WEAPON_COUNT) {
-                suppressed[w] = value != 0;
+            if (w >= 0 && w < loadout::WEAPON_COUNT && value != 0) {
+                oldSupp[w] = true;
             }
         } else if (key.rfind("mount_", 0) == 0) {
             // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side | 3 grip slide> <value>
@@ -144,6 +147,13 @@ bool Profile::load(const std::string& path) {
                     fit[w][s] = id;
                 }
             }
+        }
+    }
+    // The old suppressor switches, applied after the whole file is read (att_owned may come after them).
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        if (oldSupp[w] && attach::fits(w, attach::SUPPRESSOR)) {
+            attOwned |= 1u << attach::SUPPRESSOR;
+            fit[w][attach::MUZZLE] = attach::SUPPRESSOR;
         }
     }
     // A hand-edited or old file must still give a valid kit: right guns for the slots, and it must fit the pack.
@@ -213,11 +223,6 @@ bool Profile::save(const std::string& path) const {
             if (fit[w][s] != attach::NONE) {
                 out << "fit_" << w << "_" << s << " " << fit[w][s] << "\n";
             }
-        }
-    }
-    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
-        if (suppressed[w]) {
-            out << "supp_" << w << " 1\n";
         }
     }
     for (int w = 0; w < loadout::WEAPON_COUNT; w++) {

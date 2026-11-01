@@ -113,7 +113,9 @@ struct BulletPath {
 
 // Low cover a render ray passes over before its full-height hit.
 struct LowHits {
-    static constexpr int kMax = 6;
+    // A ray down a flight of steps crosses a tread per step plus the two stringers, so this has to be
+    // deeper than the two or three pieces of cover a ray used to cross.
+    static constexpr int kMax = 14;
     struct Hit {
         double t0, t1;  // entry / exit distance along the ray
         int idx;
@@ -289,7 +291,6 @@ public:
     const loadout::Loadout& currentLoadout() const { return kit; }
     // Screws the can on / off the gun in hand. There is no key for it: the can is chosen in the gunsmith and
     // is on from deployment (this stays for the screenshot tool and the tests).
-    void toggleSuppressor();
     void setYaw(double radians) { player.angle = radians; }
     // Screenshots: every other pane of every window is gone.
     void shatterEveryOtherPane();
@@ -302,6 +303,8 @@ public:
     // Screenshots: stand a few steps from the first staircase, looking at it, on the ground floor or after
     // climbing it.
     void standByStairs(bool onTheFloor);
+    // Screenshots: stand out in the street looking at a building that has an upper floor.
+    void standOutsideStoreyBuilding();
     void killNearestForShot() {
         Enemy* best = nullptr;
         for (Enemy& e : enemies) {
@@ -593,7 +596,6 @@ private:
     void updateFlashEffects(double dt);
     void applyAudioSettings();
     void drawFlashOverlay(Canvas& g) const;
-    double suppressorFit01() const;
     void updatePlayerMovement(double dt);
     void updateGrenades(double dt);
     void explode(double x, double y);

@@ -22,8 +22,7 @@ struct Profile {
     unsigned nvgOwned = 1u;       // bit per nvg; "none" is always owned
 
     unsigned attOwned = 0;        // bit per attachment id (bought once, fits any gun it suits)
-    attach::Fit fit[loadout::WEAPON_COUNT];   // what each gun is wearing
-    bool suppressed[loadout::WEAPON_COUNT] = {};   // a suppressor is fitted (chosen in the gunsmith; the revolver cannot take one)
+    attach::Fit fit[loadout::WEAPON_COUNT];   // what each gun is wearing (the suppressor is a muzzle part)
     loadout::Loadout kit;                     // the last loadout built: guns, utilities, backpack and its contents
 
     bool ownsAttachment(int id) const { return id > 0 && id < attach::COUNT && ((attOwned >> id) & 1u); }

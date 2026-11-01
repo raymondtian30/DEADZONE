@@ -10,11 +10,12 @@
 //   --seed N                        reproducible map / AI randomness
 //   --yaw RAD                       starting view direction (screenshots)
 //   --frame-enemy                   start facing the nearest enemy (screenshots)
-//   --fit-suppressor                start fitting the suppressor (screenshots)
+//   --fit-suppressor                deploy with a suppressor on the primary (screenshots)
 //   --tab N                         open the menu on tab 0 map / 1 loadout / 2 character (with --menu)
 //   --time N --weather N            0 day / 1 dusk / 2 night; 0 clear / 1 rain / 2 storm / 3 fog
 //   --menu                          screenshot the start menu instead
 //   --stairs / --floor              stand by the first staircase / on the floor it leads to (screenshots)
+//   --outside                       stand in the street facing a building with an upper floor (screenshots)
 //   --pos X Y                       start at a map position (screenshots; combine with --yaw)
 //   --darken                        put out every other light (screenshots)
 //   --holster / --orbit RAD         hands empty / swing the third-person camera round by RAD (screenshots)
@@ -165,6 +166,7 @@ int main(int argc, char** argv) {
     bool holsterShot = false;
     double orbitShot = 0;
     int stairsShot = 0;   // 1: by the first staircase, 2: after climbing it
+    bool outsideShot = false;   // stand in the street facing a two-storey building
     int attachWeapon = -1;
     int attachIds[attach::SLOT_COUNT] = {0, 0, 0, 0};
     int moneyShot = -1;
@@ -240,6 +242,8 @@ int main(int argc, char** argv) {
             posX = std::atof(argv[++i]);
             posY = std::atof(argv[++i]);
             hasPos = true;
+        } else if (std::strcmp(argv[i], "--outside") == 0) {
+            outsideShot = true;
         } else if (std::strcmp(argv[i], "--stairs") == 0) {
             stairsShot = 1;
         } else if (std::strcmp(argv[i], "--floor") == 0) {
@@ -324,9 +328,6 @@ int main(int argc, char** argv) {
         if (frameEnemy) {
             game.frameNearestEnemy();
         }
-        if (fitSuppressor) {
-            game.toggleSuppressor();
-        }
         {
             // Screenshot-only overrides: loadout and cosmetics.
             loadout::Loadout kit = game.currentLoadout();
@@ -345,6 +346,15 @@ int main(int argc, char** argv) {
             if (helmetShot >= 0) pr.helmet = helmetShot;
             if (nvgShot >= 0) pr.nvg = nvgShot;
             if (moneyShot >= 0) pr.money = moneyShot;
+            if (fitSuppressor) {
+                // Screw a can onto the gun in hand and redeploy with it.
+                const int gun = game.currentLoadout().primary;
+                if (attach::fits(gun, attach::SUPPRESSOR)) {
+                    pr.attOwned |= 1u << attach::SUPPRESSOR;
+                    pr.fit[gun][attach::MUZZLE] = attach::SUPPRESSOR;
+                    game.newLevel(options.layout);
+                }
+            }
             if (attachWeapon >= 0 && attachWeapon < loadout::WEAPON_COUNT) {
                 for (int id : attachIds) {
                     if (attach::fits(attachWeapon, id)) {
@@ -371,6 +381,9 @@ int main(int argc, char** argv) {
         }
         if (stairsShot > 0) {
             game.standByStairs(stairsShot == 2);
+        }
+        if (outsideShot) {
+            game.standOutsideStoreyBuilding();
         }
         if (shatterShot) {
             game.shatterEveryOtherPane();

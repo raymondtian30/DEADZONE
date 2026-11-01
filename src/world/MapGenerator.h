@@ -85,6 +85,8 @@ private:
     std::shared_ptr<MapLayout> makeFloor(const BuildingInfo& b, bool basement, const IRect& stair, int groundIdx,
                                          Vec2 groundArrive);
     void carve(const IRect& hole);
+    // Steps (an up flight) or a railed opening (a down flight) in a staircase patch.
+    void stairGeometry(const IRect& stair, bool up);
     bool findStairSpot(const BuildingInfo& b, IRect& out);
 
     void building(const IRect& r, WallMat outer, WallMat inner, ZoneType zone, int minRoom,

@@ -1136,6 +1136,48 @@ void MapGenerator::carve(const IRect& hole) {
                   L.doors.end());
 }
 
+// Real geometry for a staircase patch. An up flight gets a tread per step, each one a little taller than the
+// last, climbing kStairClimb over the length of the flight: from across the room it reads as a staircase
+// rather than a painted pad. A down flight is a hole in the floor, which this renderer cannot cut, so it gets
+// the kerb across its head and the two side stringers instead. Every piece is tagged kTintStep, so none of it
+// blocks movement, paths, shots or sight.
+void MapGenerator::stairGeometry(const IRect& stair, bool up) {
+    constexpr int kSteps = 8;
+    constexpr int kRail = 13;          // thickness of a stairwell kerb
+    const bool alongX = stair.width > stair.height;
+    const int len = alongX ? stair.width : stair.height;
+    const int wide = alongX ? stair.height : stair.width;
+    if (len < kSteps * 6 || wide < 3 * kRail) {
+        return;                        // too small a patch to read as steps
+    }
+    const uint8_t tint = static_cast<uint8_t>(kTintStep);
+    if (!up) {
+        // A stairwell going down: a kerb round the opening, since the floor cannot be cut away.
+        if (alongX) {
+            wall({stair.x, stair.y, len, kRail}, WallMat::Concrete, tint, 0.1f);
+            wall({stair.x, stair.y + wide - kRail, len, kRail}, WallMat::Concrete, tint, 0.1f);
+            wall({stair.x + len - kRail, stair.y + kRail, kRail, wide - 2 * kRail}, WallMat::Concrete, tint, 0.1f);
+        } else {
+            wall({stair.x, stair.y, kRail, len}, WallMat::Concrete, tint, 0.1f);
+            wall({stair.x + wide - kRail, stair.y, kRail, len}, WallMat::Concrete, tint, 0.1f);
+            wall({stair.x + kRail, stair.y + len - kRail, wide - 2 * kRail, kRail}, WallMat::Concrete, tint, 0.1f);
+        }
+        return;
+    }
+    // Treads, the full width of the flight, lowest at the end you step on from (its low-coordinate end).
+    const int tread = len / kSteps;
+    for (int k = 0; k < kSteps; k++) {
+        const int a = k * tread;
+        const int d = (k == kSteps - 1 ? len - a : tread);
+        const float h = static_cast<float>(kStairClimb * (k + 1) / kSteps);
+        if (alongX) {
+            wall({stair.x + a, stair.y, d, wide}, WallMat::Concrete, tint, h);
+        } else {
+            wall({stair.x, stair.y + a, wide, d}, WallMat::Concrete, tint, h);
+        }
+    }
+}
+
 // A clear patch of floor inside a building, away from its doorways and cover.
 bool MapGenerator::findStairSpot(const BuildingInfo& b, IRect& out) {
     // Prefer plenty of room round it; settle for less in tight buildings.
@@ -1212,6 +1254,7 @@ void MapGenerator::addFloors() {
             L.floors.push_back(makeFloor(b, basement, stair, idx, groundArrive));
             L.stairs.push_back({stair, idx + 1, groundArrive, !basement});   // the floor's patch is the same spot
             paintRect(stair, basement ? kPaintStairDown : kPaintStairUp);
+            stairGeometry(stair, !basement);
             reserved_.push_back({stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60});
             if (!basement) {
                 // A building with an upper floor looks like one from outside: mark its exterior walls.
@@ -1222,7 +1265,10 @@ void MapGenerator::addFloors() {
                     const bool onEdge = w.x <= b.r.x + 2 || w.y <= b.r.y + 2 || w.x + w.width >= b.r.x + b.r.width - 2
                             || w.y + w.height >= b.r.y + b.r.height - 2;
                     // Only full-height building walls (not crates or fences that happen to stand against them).
-                    if (inside && onEdge && L.wallHeight[wi] > 0.99f
+                    // Only the long runs of the shell: a pillar or a stub inside the footprint is not a facade,
+                    // and drawing a second storey on it would leave a column standing over the roofline.
+                    const bool longRun = w.width >= 180 || w.height >= 180;
+                    if (inside && onEdge && longRun && L.wallHeight[wi] > 0.99f
                         && (L.wallMat[wi] == WallMat::Brick || L.wallMat[wi] == WallMat::Concrete || L.wallMat[wi] == WallMat::Plaster)) {
                         L.wallTint[wi] |= kTintStorey;
                     }
@@ -1269,6 +1315,7 @@ std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool b
         g.scatter(inside, g.range(2, 4), g.kBoxes | g.kCooler, 100);
     }
     g.paintRect(stair, basement ? kPaintStairUp : kPaintStairDown);
+    g.stairGeometry(stair, basement);
     g.L.stairs.push_back({stair, 0, groundArrive, basement});
     g.L.spawn = {stair.x + stair.width / 2.0, stair.y + stair.height / 2.0};
     for (Door& d : g.L.doors) {

@@ -3,12 +3,21 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: batch 1 review fixes applied; user-requested batch 2 implemented. All tests pass.
-- Branch: main. Start of this workflow: 44739c5 (README 9.1.2). Current HEAD: 6e84835 (22 commits since, one per fix, descriptive messages; the user asked for a commit per fix).
-- **Versioning and pushing now follow CLAUDE.md (bump README, commit vX.Y.Z, push)**.
-- Last build/test: `make` clean, `make test` **127 tests, 69933 checks, 0 failures**. game-reviewer reviewed batch 2 (acceptable with fixes); F1-F5 applied. Its new-player ideas (first-time hint for the intimidate key, crosshair tint on a valid target, spawn-grace badge) are not yet in the backlog as items: add them.
-- Uncommitted: `CLAUDE.md` has a stray `r` typed before its first heading (an accidental edit in the IDE, not by this workflow). Left as is; remove it or ignore it.
+- Phase: user batch of six requests implemented (v10.36.0). `make` clean, `make test` **189 tests, 96825 checks, 0 failures**.
+- Branch: main.
 
+## What this batch changed (v10.36.0)
+1. **Real stairs.** `MapGenerator::stairGeometry` builds a flight of 8 treads (heights 0 -> `kStairClimb` = 0.30 wall, matching the eye rise of walking it) for an up flight, and a kerb round the opening for a down flight. Every piece carries the new `kTintStep` wall tint: `wallAt`, `wallsIntersect`, `raycast` and `los` all skip those walls, so steps are scenery that never blocks a body, a path, a bullet or sight. `LowHits::kMax` is 14 (a ray crosses a whole flight). Risers are shaded 0.74x in `drawLowCover` so a flight reads as steps. Verified on screen (ground floor, foot of a flight).
+2. **Two storeys from outside.** `drawWallSlice` draws a `kTintStorey` wall at double height when the ray hits it from an outdoor zone (sampled 40 units back: a building's zone reaches into its own wall, so 8 units read as indoors). The upper storey repeats the texture and window row. Only long facade runs are tagged now, so pillars inside a footprint are not stretched. `buildShading` counts those walls as two walls tall. Verified on screen (town layout, `--outside`).
+3. **Suppressor is an attachment.** `attach::SUPPRESSOR` in the MUZZLE slot ($300), `attach::suppressorFitted()`; `effective()` lost its `suppressed` argument; the fit/remove animation, `toggleSuppressor`, `player.suppressorT` and both UI toggles are gone; `Profile::suppressed[]` removed and old `supp_<gun>` lines migrate to an owned, fitted can.
+4. **8x scope** tube 40 → 24 cm in `GunModels.cpp`.
+5. **Sharper enemies** in `Balance.h` (FOV, view range, detection time, glimpse, sight decay, peripheral vision, reaction, turn rate, alert/suspicion holds, death-alert radius, radio spread). Hearing threshold and `NEAR_SENSE` were left alone: raising them broke sneaking up behind a soldier, which the stealth tests guard.
+6. **Polish:** the stair camera eases toward the tread you are on instead of snapping.
+
+## Not verified visually
+Longer two-storey shadows (the display went away before a daytime shot); the down-stairwell kerb from the floor above.
+
+## Older notes
 ## What was done since the pause (each is its own commit)
 Batch 1 review fixes: wounded hidden gunman keeps damage; civilians are no longer soldiers in sound/squad/radio/callout/floor-transit code; tests strengthened; README stage text; `.tmp` cleanup on failed rename.
 User requests: corpses/soldiers you walked past no longer drawn (`enemyCullAngle`); quieter gunshots (`bal::GUNSHOT_VOLUME`); safe spawn + 8 s grace (`ensureSafeSpawn`, `spawnGraceT`); intimidate key (`I`, `Game::intimidate`, surrender/alert rules, +100 points); enemies do 25% less damage; grenades thrown harder/further (flat throw lands about 36 m) and the preview is only a line; flashlight attachment (laser slot, L toggles, lights a cone, makes you 40% more visible); buildings with an upper floor look two-storey from outside (`kTintStorey`, belt course + plinth); realistic blood (gravity droplets, streaks, stains where they land, mist, pool); gunsmith right-drag turn / middle-drag move / wheel zoom / RESET VIEW; player appearance (skin, face gear, plate carrier, gloves, pack) on a LOOK page; more gun detail.

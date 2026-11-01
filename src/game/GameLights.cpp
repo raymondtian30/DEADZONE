@@ -220,15 +220,22 @@ void Game::buildShading() {
         double h = 0;
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             const int wi = gridItems[j];
+            const uint8_t tint = wallTint[static_cast<size_t>(wi)];
+            if (tint & kTintStep) {
+                continue;   // stair treads are walked over, not built on
+            }
             if (walls[static_cast<size_t>(wi)].contains(x, y)) {
-                h = std::max<double>(h, wallHeight[static_cast<size_t>(wi)]);
+                // A two-storey facade is twice as tall as it is drawn in plan, so its shadow reaches twice
+                // as far across the street.
+                const double storeys = (tint & kTintStorey) ? 2.0 : 1.0;
+                h = std::max<double>(h, wallHeight[static_cast<size_t>(wi)] * storeys);
             }
         }
         return h;
     };
     const double strength = envLook.sunStrength;
     const double tanE = std::tan(std::max(0.08, envLook.sunElev));
-    const double maxLen = std::min(900.0, kWallWorldHeight / tanE);
+    const double maxLen = std::min(1500.0, 2.0 * kWallWorldHeight / tanE);
     const double az[3] = {envLook.sunAz - 0.05, envLook.sunAz, envLook.sunAz + 0.05};
 
     for (int cy = 0; cy < shadeH; cy++) {

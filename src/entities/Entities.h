@@ -56,9 +56,7 @@ struct Player {
     double blindT = 0;      // seconds of white-out left
     double blindTotal = 1;  // the white-out's full length (for the fade)
     double deafT = 0;
-    bool suppressors[2] = {false, false};   // a can fitted to the primary / the secondary (where the gun takes one)
-    double suppressorT = 0;    // seconds left of the fit / remove animation
-    bool suppressorFitting = false;
+    bool suppressors[2] = {false, false};   // a can fitted to the primary / the secondary (a muzzle attachment)
     bool reloading = false;
     double reloadT = 0;
     double jumpH = 0;             // how high off the floor (0 = standing)
