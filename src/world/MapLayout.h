@@ -27,6 +27,11 @@ inline constexpr uint8_t kTintStorey = 0x20;
 // a shot or a line of sight: walking the stair patch is what moves you between levels.
 inline constexpr uint8_t kTintStep = 0x40;
 
+// wallTint bit: the solid ground round an upper floor (the space outside its building, one storey up). It stops
+// a body and a path, but it is not there for sight, shots or drawing: through a broken upper window you see,
+// and shoot at, the ground level below (see Game::belowMesh and Game::groundTargetsVisible).
+inline constexpr uint8_t kTintVoid = 0x80;
+
 // How high a flight of steps climbs, in wall heights. It matches the eye rise of walking one (see
 // Game::updateStairs), so the treads stay under the player's feet.
 inline constexpr double kStairClimb = 0.30;

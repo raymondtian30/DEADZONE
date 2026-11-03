@@ -152,7 +152,8 @@ void Game::renderScene(Canvas& g) {
 }
 
 void Game::renderWorldPixels(int horizon) {
-    if (renderWorldGpu()) {
+    gpuWorldFrame = renderWorldGpu();
+    if (gpuWorldFrame) {
         if (!(nvgOn && profile_.nvg > 0)) {
             return;
         }

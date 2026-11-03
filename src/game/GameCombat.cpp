@@ -909,6 +909,7 @@ void Game::updateGame(double dt) {
     updateDoorInteraction(dt);
     updateGrenades(dt);
     updateTransits(dt);
+    updateWindowCallers(dt);
     updateEnemies(dt);
     updateStages(dt);
     updateProjectiles(dt);
@@ -1465,7 +1466,9 @@ void Game::updateProjectiles(double dt) {
         const double flown = bullet.age * bullet.speed;   // age was advanced by update() above
         bullet.vVel -= cfg::BULLET_DROP * dt;             // gravity
         bullet.height01 += (bullet.vVel + (flown < bullet.convDist ? bullet.vConv : 0.0)) * dt;
-        bullet.height01 = std::max(0.05, std::min(1.2, bullet.height01));
+        // Out of an upper floor's window the ground is a storey below: a round can drop to it.
+        const bool overGround = groundBelow() && outsideBuilding(bullet.x, bullet.y);
+        bullet.height01 = std::max(overGround ? -1.0 : 0.05, std::min(1.2, bullet.height01));
 
         BulletPath path;
         sweepBullet(bullet, path);
@@ -1530,6 +1533,63 @@ void Game::updateProjectiles(double dt) {
             }
             if (hit) {
                 break;
+            }
+        }
+        // Out of an upper floor's window: soldiers on the ground below, and the buildings and ground in the way.
+        if (!hit && !path.stopped && groundBelow()) {
+            for (const BulletLeg& leg : path.legs) {
+                if (!outsideBuilding(leg.x0, leg.y0) && !outsideBuilding(leg.x1, leg.y1)) {
+                    continue;
+                }
+                const double hGround = bullet.height01 + 1.0;
+                const double legLen = std::hypot(leg.x1 - leg.x0, leg.y1 - leg.y0);
+                const double wallT = groundWallHit(leg.x0, leg.y0, leg.x1, leg.y1, hGround);
+                Bullet probe = bullet;
+                probe.px = leg.x0;
+                probe.py = leg.y0;
+                probe.x = wallT >= 0 ? leg.x0 + (leg.x1 - leg.x0) * wallT / std::max(1e-6, legLen) : leg.x1;
+                probe.y = wallT >= 0 ? leg.y0 + (leg.y1 - leg.y0) * wallT / std::max(1e-6, legLen) : leg.y1;
+                const double bDist = std::hypot(probe.x - e.x, probe.y - e.y);
+                const int bulletScreenY = projectHeight(bDist, bullet.height01).y - static_cast<int>(bullet.verticalSpread * 300);
+                std::vector<Enemy>& below = levels[0].enemies;
+                for (size_t gi = 0; gi < below.size(); gi++) {
+                    const Enemy& enemy = below[gi];
+                    if (enemy.dead || !outsideBuilding(enemy.x, enemy.y)) {
+                        continue;
+                    }
+                    const double enemyDistance = std::hypot(enemy.x - player.x, enemy.y - player.y);
+                    if (std::fabs(bullet.verticalSpread) < 0.09 && std::fabs(hGround - 0.52) < 0.30 && lineHits(probe, enemy)
+                            && bulletHitsEnemyY(bulletScreenY, enemyDistance, 1.0)) {
+                        hitSound();
+                        Impact fleshImpact(enemy.x, enemy.y, bullet.verticalSpread);
+                        fleshImpact.height01 = bullet.height01;
+                        impacts.push_back(fleshImpact);
+                        const size_t firstParticle = particles.size();
+                        createHitParticles(enemy.x, enemy.y);
+                        const bool head = headshotY(bulletScreenY, enemyDistance, 1.0);
+                        strikeGroundEnemy(gi, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
+                        // The spray and blood belong down on the street, a storey below this floor.
+                        for (size_t pi = firstParticle; pi < particles.size(); pi++) {
+                            particles[pi].height01 -= 1.0;
+                            particles[pi].floorAt = -1.0;
+                        }
+                        shotsHit++;
+                        hitMarkerT = 0.22;
+                        hitMarkerKill = levels[0].enemies[gi].dead;
+                        hit = true;
+                        break;
+                    }
+                }
+                if (hit) {
+                    break;
+                }
+                if (wallT >= 0 || bullet.height01 <= -0.98) {
+                    // Into a building down there, or into the street.
+                    bullet.x = probe.x;
+                    bullet.y = probe.y;
+                    path.stopped = true;
+                    break;
+                }
             }
         }
         // A round aimed at the ceiling: it puts out a light it passes under, and stops at the ceiling.
@@ -1628,6 +1688,16 @@ void Game::updateProjectiles(double dt) {
     enemyBullets.erase(enemyBullets.begin() + static_cast<std::ptrdiff_t>(keep), enemyBullets.end());
 
     // ---- ragdolls ----
+    if (groundBelow()) {
+        // The ground floor is not run while you are upstairs, but a soldier shot down there from a window still
+        // falls, and his hit flash fades.
+        for (Enemy& enemy : levels[0].enemies) {
+            enemy.flash = std::max(0.0, enemy.flash - dt);
+            if (enemy.dead) {
+                enemy.deathT = std::min(13.0, enemy.deathT + dt);
+            }
+        }
+    }
     for (Enemy& enemy : enemies) {
         if (!enemy.dead) {
             continue;
@@ -1700,9 +1770,11 @@ void Game::updateEffects(double dt) {
         p.y += p.vy * dt;
         p.vz -= p.gravity * dt;
         p.height01 += p.vz * dt;
-        if (p.blood && p.height01 <= 0.03) {
+        if (p.blood && p.height01 <= p.floorAt + 0.03) {
             p.age = p.life;   // landed: gone as a droplet, left as a stain
-            stainBlood(p.x, p.y, 2);
+            if (p.floorAt == 0) {
+                stainBlood(p.x, p.y, 2);
+            }
         }
     }
     particles.erase(std::remove_if(particles.begin(), particles.end(),

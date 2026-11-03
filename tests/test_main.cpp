@@ -292,6 +292,57 @@ struct GameTest {
     }
     void standOn(const Stair& st) { placePlayer(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0, 0); }
     int levelKind() { return game.levelKind; }
+    // ---- upper-floor windows ----
+    IRect footprint() { return game.levelFootprint; }
+    bool windowWall(int i) { return game.isWindowWall(i); }
+    std::vector<Enemy>& groundEnemies() { return game.levels[0].enemies; }
+    double groundWallHit(double x0, double y0, double x1, double y1, double h) { return game.groundWallHit(x0, y0, x1, y1, h); }
+    void setPitch(double p) { game.player.pitch = p; }
+    std::vector<Bullet>& playerBullets() { return game.bullets; }
+    w3d::MeshData meshWithGroundBelow() {
+        game.buildBelowMesh();
+        return worldMesh();
+    }
+    // clearOut > 0: only a window with that much open ground straight out in front of it.
+    bool breakFirstUpperWindow(double& wx, double& wy, double& nx, double& ny, double clearOut = 0) {
+        const IRect f = game.levelFootprint;
+        for (size_t i = 0; i < game.walls.size(); i++) {
+            const IRect& w = game.walls[i];
+            if (!game.isWindowWall(static_cast<int>(i)) || !f.contains(w.x + w.width / 2.0, w.y + w.height / 2.0)) {
+                continue;
+            }
+            const bool alongX = w.width >= w.height;
+            // Only a facade (on the footprint's edge), facing out.
+            double ox = 0, oy = 0;
+            if (alongX && w.y <= f.y + 2) oy = -1;
+            else if (alongX && w.y + w.height >= f.y + f.height - 2) oy = 1;
+            else if (!alongX && w.x <= f.x + 2) ox = -1;
+            else if (!alongX && w.x + w.width >= f.x + f.width - 2) ox = 1;
+            else continue;
+            for (int pane = 0; pane < 400; pane++) {
+                const double a = windows::paneCentre(pane);
+                const double px = alongX ? a : w.x + w.width / 2.0, py = alongX ? w.y + w.height / 2.0 : a;
+                if (!w.contains(px, py) || game.paneKey(static_cast<int>(i), px, py) != static_cast<int>(i) * 64 + pane) {
+                    continue;
+                }
+                // Room to stand in front of it, inside.
+                const double sx = px - ox * 70, sy = py - oy * 70;
+                if (!game.isFree(sx, sy, 20)) {
+                    continue;
+                }
+                if (clearOut > 0 && game.groundWallHit(sx, sy, px + ox * clearOut, py + oy * clearOut, 0.0) >= 0) {
+                    continue;
+                }
+                game.brokenPanes.insert(static_cast<int>(i) * 64 + pane);
+                wx = px;
+                wy = py;
+                nx = ox;
+                ny = oy;
+                return true;
+            }
+        }
+        return false;
+    }
     // ---- surfaces ----
     Surface surfaceAt(double x, double y) { return game.surfaceAt(x, y); }
     void setLevelKind(int k) { game.levelKind = k; }
@@ -2837,7 +2888,7 @@ TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_li
 }
 
 TEST(maps_get_upper_floors_and_basements_joined_by_stairs) {
-    int ground = 0, withFloors = 0, uppers = 0, basements = 0;
+    int ground = 0, withFloors = 0, uppers = 0, basements = 0, upperWithWindows = 0;
     for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
         for (uint64_t seed = 1; seed <= 6; seed++) {
             Rng rng(seed * 17 + layout);
@@ -2859,11 +2910,20 @@ TEST(maps_get_upper_floors_and_basements_joined_by_stairs) {
                 for (size_t w = 0; w < m.walls.size(); w++) {
                     CHECK(!m.walls[w].intersects(m.stairs[i].rect) || (m.wallTint[w] & kTintStep));
                 }
-                // Upper floors and basements have closed shells with no windows.
+                // Basements have closed shells with no windows; an upper floor of brick or concrete has a row of windows in
+                // its outer walls, and the ground round it is open air (out of doors, seen and shot through).
+                int windowWalls = 0, voids = 0;
                 for (uint8_t t : f.wallTint) {
-                    CHECK((t & kTintWindows) == 0);
+                    windowWalls += (t & kTintWindows) != 0;
+                    voids += (t & kTintVoid) != 0;
                 }
-                CHECK(f.baseZone == (f.level == -1 ? ZoneType::Basement : ZoneType::Interior));
+                if (f.level == -1) {
+                    CHECK(windowWalls == 0 && voids == 0);
+                } else {
+                    CHECK(voids == 4);
+                    upperWithWindows += windowWalls > 0;
+                }
+                CHECK(f.baseZone == (f.level == -1 ? ZoneType::Basement : ZoneType::Street));
                 CHECK(f.footprint.width >= 520 && f.footprint.height >= 420);
                 // The stairs are inside the building.
                 CHECK(f.footprint.contains(f.stairs[0].rect.x, f.stairs[0].rect.y));
@@ -2873,6 +2933,7 @@ TEST(maps_get_upper_floors_and_basements_joined_by_stairs) {
     std::printf("    %d maps: %d with extra floors (%d upper floors, %d basements)\n", ground, withFloors, uppers, basements);
     CHECK(withFloors >= ground * 3 / 4);
     CHECK(uppers > 5 && basements > 3);
+    CHECK(upperWithWindows >= uppers / 2);
 }
 
 // A real generated map that has an upper floor or basement.
@@ -3126,6 +3187,150 @@ TEST(a_loud_noise_by_the_stairs_brings_down_soldiers_from_the_floor_above) {
         down = down || std::find(upstairs.begin(), upstairs.end(), e.id) != upstairs.end();
     }
     CHECK(down);
+}
+
+// A real generated map, standing on an upper floor with one of its windows broken (the player in front of it, facing
+// out). Returns false if no map has such a floor.
+static std::unique_ptr<GameTest> upstairsAtBrokenWindow(double& wx, double& wy, double& nx, double& ny,
+                                                       double clearOut = 0) {
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 12; seed++) {
+            auto t = std::make_unique<GameTest>(layout, seed, true);
+            for (const Stair& st : std::vector<Stair>(t->stairs())) {
+                if (!st.up) {
+                    continue;
+                }
+                t->climb(st);
+                if (t->levelKind() == 1 && t->breakFirstUpperWindow(wx, wy, nx, ny, clearOut)) {
+                    t->placePlayer(wx - nx * 70, wy - ny * 70, std::atan2(ny, nx));
+                    return t;
+                }
+                break;
+            }
+        }
+    }
+    return nullptr;
+}
+
+TEST(an_upper_floor_window_once_broken_looks_out_but_does_not_let_you_out) {
+    double wx = 0, wy = 0, nx = 0, ny = 0;
+    std::unique_ptr<GameTest> t = upstairsAtBrokenWindow(wx, wy, nx, ny);
+    CHECK(t != nullptr);
+    if (!t) {
+        return;
+    }
+    const IRect f = t->footprint();
+    const double px = t->player().x, py = t->player().y;
+    const double ox = wx + nx * 400, oy = wy + ny * 400;   // out over the street
+    CHECK(!f.contains(ox, oy));
+    CHECK(t->los(px, py, ox, oy));                          // seen through the gap
+    CHECK(!t->isFree(ox, oy, 20));                          // but there is no floor out there to stand on
+    CHECK(!t->isFree(wx, wy, 20));                          // and no climbing out through the window
+    // The view: the ground level is drawn a storey down, and nothing of this floor's own is drawn outside it.
+    const w3d::MeshData m = t->meshWithGroundBelow();
+    int below = 0, strayFloor = 0;
+    for (const w3d::Vert& v : m.v) {
+        below += v.z < -static_cast<float>(cfg::WALL_WORLD_HEIGHT) * 0.5f;
+        const bool out = v.x < f.x - 1 || v.y < f.y - 1 || v.x > f.x + f.width + 1 || v.y > f.y + f.height + 1;
+        strayFloor += out && v.nz > 0.9f && std::fabs(v.z) < 0.01f;
+    }
+    CHECK(below > 100);
+    CHECK(strayFloor == 0);
+}
+
+TEST(a_soldier_on_the_ground_can_be_shot_from_an_upper_window_and_others_come_up) {
+    double wx = 0, wy = 0, nx = 0, ny = 0;
+    std::unique_ptr<GameTest> t = upstairsAtBrokenWindow(wx, wy, nx, ny, 800);
+    CHECK(t != nullptr);
+    if (!t) {
+        return;
+    }
+    t->player().health = 1000;
+    std::vector<Enemy>& ground = t->groundEnemies();
+    CHECK(!ground.empty());
+    if (ground.empty()) {
+        return;
+    }
+    // Stand a ground soldier out in the open in front of the window, nothing on the ground in between. Up close to
+    // the window and aiming well out: a steep shot straight down would go into the sill.
+    t->placePlayer(wx - nx * 40, wy - ny * 40, std::atan2(ny, nx));
+    const double px = t->player().x, py = t->player().y;
+    double dist = -1;
+    for (double d = 1100; d >= 360; d -= 40) {
+        const double ex = wx + nx * d, ey = wy + ny * d;
+        if (t->groundWallHit(px, py, ex + nx * 30, ey + ny * 30, 0.0) < 0) {
+            dist = d;
+            break;
+        }
+    }
+    std::printf("    ground soldier %.0f out from the window\n", dist);
+
+    CHECK(dist > 0);
+    if (dist < 0) {
+        return;
+    }
+    Enemy& target = ground[0];
+    target.surrendered = false;
+    target.x = wx + nx * dist;
+    target.y = wy + ny * dist;
+    target.dead = false;
+    target.civilian = false;
+    target.health = 100;
+    const int id = target.id;
+    // Aim down at his chest: a storey below the floor and some way out.
+    const double horiz = std::hypot(target.x - px, target.y - py);
+    t->setPitch(std::atan((0.3 - 1.0 - 0.5) * cfg::WALL_WORLD_HEIGHT / horiz));
+    bool struck = false;
+    for (int shot = 0; shot < 12 && !struck; shot++) {
+        t->shoot();
+        t->run(0.4);
+        for (const Enemy& e : t->groundEnemies()) {
+            struck = struck || (e.id == id && (e.health < 100 || e.dead));
+        }
+    }
+    CHECK(struck);
+    // Finish him from up here: he dies down there (the swap leaves this floor as it was), and the blood stays below.
+    const IRect fpBefore = t->footprint();
+    const size_t upstairsBefore = t->activeEnemies().size();
+    for (Enemy& e : t->groundEnemies()) {
+        if (e.id == id) {
+            e.health = 1;
+        }
+    }
+    bool killed = false;
+    for (int shot = 0; shot < 12 && !killed; shot++) {
+        t->shoot();
+        t->run(0.4);
+        for (const Enemy& e : t->groundEnemies()) {
+            killed = killed || (e.id == id && e.dead);
+        }
+    }
+    CHECK(killed);
+    CHECK(t->levelKind() == 1);
+    CHECK(t->footprint().x == fpBefore.x && t->footprint().width == fpBefore.width);
+    CHECK(t->activeEnemies().size() <= upstairsBefore + 3);   // nobody from the street was dropped on this floor
+    // A shot out of the window is heard down there: soldiers outside within earshot head for the stairs.
+    if (ground.size() >= 2) {
+        Enemy& other = t->groundEnemies()[1];
+        other.x = wx + nx * 300;
+        other.y = wy + ny * 300;
+        other.dead = false;
+        other.civilian = false;
+        other.surrendered = false;
+        const int otherId = other.id;
+        t->playerFires();
+        bool still = false;
+        for (const Enemy& e : t->groundEnemies()) {
+            still = still || e.id == otherId;
+        }
+        CHECK(still);                                 // they look up first: still out there for a moment
+        t->run(4.0);
+        bool left = true;
+        for (const Enemy& e : t->groundEnemies()) {
+            left = left && e.id != otherId;
+        }
+        CHECK(left);                                  // then off to the stairs (or already up here)
+    }
 }
 
 TEST(an_enemy_partly_behind_a_pole_or_corner_is_still_seen) {

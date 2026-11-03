@@ -230,6 +230,8 @@ void Game::switchLevel(int to, Vec2 arrive) {
     stashInto(levels[static_cast<size_t>(curLevel)]);
     curLevel = to;
     restoreFrom(levels[static_cast<size_t>(to)]);
+    belowLevel = -1;   // the ground may have changed since the view from up here was last built
+    windowCallers.clear();   // back on the ground they hunt for themselves
 
     player.x = arrive.x;
     player.y = arrive.y;
@@ -369,7 +371,7 @@ void Game::updateTransits(double dt) {
 // A loud noise near a stairwell carries to the floor at the other end: soldiers there
 // who are near enough come to see what it was.
 void Game::hearAcrossFloors(double x, double y, double db) {
-    if (levels.size() < 2 || db < 75) {
+    if (levels.size() < 2 || db < 75 || groundSwap) {
         return;
     }
     const double reach = sound::audibleRadius(db - 24, bal::HEARING_FLOOR_DB);
@@ -383,12 +385,105 @@ void Game::hearAcrossFloors(double x, double y, double db) {
         for (size_t i = 0; i < other.size();) {
             Enemy& e = other[i];
             const double d2 = std::hypot(e.x - s.arrive.x, e.y - s.arrive.y);
-            if (e.dead || e.civilian || d1 + d2 >= reach) {
+            // Up on an upper floor, soldiers out in the street hear you through the windows, not the stairwell
+            // (hearThroughWindows).
+            const bool outside = levelKind == 1 && s.toLevel == 0 && outsideBuilding(e.x, e.y);
+            if (e.dead || e.civilian || outside || d1 + d2 >= reach) {
                 i++;
                 continue;
             }
             transits.push_back({e, curLevel, d2 / 180.0 + 1.5, here, {x, y}, false});
             other.erase(other.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+}
+
+// ============================================================
+// UPPER-FLOOR WINDOWS
+// ============================================================
+//
+// An upper floor has windows like the storey below. Break one and you look down on the ground level: it is drawn a
+// storey below (buildBelowMesh), and the soldiers out there are drawn and can be shot (updateProjectiles). The ground
+// floor is not run while you are up here, so a hit is dealt with the ground floor swapped in for a moment: the blood,
+// a dropped gun and the alarm all happen down there. Gunfire out of a broken window is heard below, and soldiers
+// outside who hear it come up the stairs to find you.
+
+void Game::strikeGroundEnemy(size_t idx, double damage, bool head) {
+    if (!groundBelow() || idx >= levels[0].enemies.size()) {
+        return;
+    }
+    const int here = curLevel;
+    std::vector<RadioMsg> radio = std::move(radioQueue);
+    radioQueue.clear();
+    stashInto(levels[static_cast<size_t>(here)]);
+    restoreFrom(levels[0]);
+    curLevel = 0;
+    groundSwap = true;
+    damageEnemy(enemies[idx], damage, player.x, player.y, head);
+    groundSwap = false;
+    curLevel = here;
+    stashInto(levels[0]);
+    restoreFrom(levels[static_cast<size_t>(here)]);
+    radioQueue = std::move(radio);   // radio calls made down there are for soldiers who are not running
+}
+
+void Game::hearThroughWindows(double x, double y, double db) {
+    if (!groundBelow() || groundSwap || brokenPanes.empty() || db < 75 || stairs.empty()) {
+        return;
+    }
+    const Stair& s = stairs[0];   // an upper floor's one flight down
+    if (s.toLevel != 0) {
+        return;
+    }
+    const double reach = sound::audibleRadius(db - 6, bal::HEARING_FLOOR_DB);   // out of an open window, a little muffled
+    int sent = 0;
+    for (Enemy& e : levels[0].enemies) {
+        if (sent >= 3) {
+            break;
+        }
+        if (e.dead || e.civilian || e.surrendered || !outsideBuilding(e.x, e.y) || std::hypot(e.x - x, e.y - y) >= reach) {
+            continue;
+        }
+        const bool queued = std::any_of(windowCallers.begin(), windowCallers.end(),
+                                        [&](const std::pair<int, double>& c) { return c.first == e.id; });
+        if (!queued) {
+            windowCallers.push_back({e.id, 1.8 + 0.4 * sent});
+            e.aw.alarm();   // (onEnemyStateRaised is not called: the ground floor is not running, its squad logic waits)
+            e.hasHeard = true;
+            e.heardPos = {x, y};
+            e.heardAge = 0;
+            sent++;
+        }
+    }
+}
+
+void Game::updateWindowCallers(double dt) {
+    if (!groundBelow() || stairs.empty() || stairs[0].toLevel != 0) {
+        windowCallers.clear();
+        return;
+    }
+    const Stair& s = stairs[0];
+    std::vector<Enemy>& below = levels[0].enemies;
+    for (size_t k = 0; k < windowCallers.size();) {
+        windowCallers[k].second -= dt;
+        if (windowCallers[k].second > 0) {
+            k++;
+            continue;
+        }
+        const int id = windowCallers[k].first;
+        windowCallers.erase(windowCallers.begin() + static_cast<std::ptrdiff_t>(k));
+        for (size_t i = 0; i < below.size(); i++) {
+            Enemy& e = below[i];
+            if (e.id != id || e.dead || e.surrendered) {
+                continue;
+            }
+            const double walk = std::hypot(e.x - s.arrive.x, e.y - s.arrive.y);
+            Transit tr{e, curLevel, walk / 180.0 + 1.0, stairCentre(s), e.heardPos, false};
+            tr.enemy.hasGoal = false;
+            tr.enemy.path.clear();
+            transits.push_back(tr);
+            below.erase(below.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
         }
     }
 }

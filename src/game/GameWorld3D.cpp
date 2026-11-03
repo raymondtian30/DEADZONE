@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include "core/Parallel.h"
 #include "game/Game.h"
@@ -106,8 +107,20 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                    && (z != ZoneType::Courtyard || patchAt(end, gy) == patch)) {
                 end++;
             }
-            const float x0 = static_cast<float>(gx * GRID_CELL), x1 = static_cast<float>(std::min(mapW, end * GRID_CELL));
-            const float y0 = static_cast<float>(gy * GRID_CELL), y1 = static_cast<float>(std::min(mapH, (gy + 1) * GRID_CELL));
+            float x0 = static_cast<float>(gx * GRID_CELL), x1 = static_cast<float>(std::min(mapW, end * GRID_CELL));
+            float y0 = static_cast<float>(gy * GRID_CELL), y1 = static_cast<float>(std::min(mapH, (gy + 1) * GRID_CELL));
+            if (levelKind == 1) {
+                // An upper floor is only its building: outside it the ground lies a storey below (belowMesh).
+                const IRect& f = levelFootprint;
+                x0 = std::max(x0, static_cast<float>(f.x));
+                x1 = std::min(x1, static_cast<float>(f.x + f.width));
+                y0 = std::max(y0, static_cast<float>(f.y));
+                y1 = std::min(y1, static_cast<float>(f.y + f.height));
+                if (x1 <= x0 || y1 <= y0) {
+                    gx = end;
+                    continue;
+                }
+            }
             floorQuad(m, x0, y0, x1, y1, 0, true, floorRgb(z, patch), floorMat(z, patch));
             if (!outdoor(z)) {
                 // Cells are marked by any room that touches them, so the ceiling follows the rooms themselves
@@ -134,8 +147,8 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             gx = end;
         }
     }
-    // Ground beyond the map edge, so the world does not end in a void.
-    {
+    // Ground beyond the map edge, so the world does not end in a void (upper floor: belowMesh has it).
+    if (levelKind != 1) {
         const float pad = 6000, W = static_cast<float>(mapW), Hm = static_cast<float>(mapH);
         const uint32_t c = floorRgb(baseZone, false);
         const Mat fm = floorMat(baseZone, false);
@@ -166,8 +179,8 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
     };
     for (size_t i = 0; i < walls.size(); i++) {
         const float hgt = wallHeight[i];
-        if (hgt <= 0) {
-            continue;
+        if (hgt <= 0 || (wallTint[i] & kTintVoid)) {
+            continue;   // the open air round an upper floor is not drawn
         }
         const IRect& r = walls[i];
         const float x0 = static_cast<float>(r.x), y0 = static_cast<float>(r.y);
@@ -465,6 +478,67 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         floorQuad(m, lx - hx, ly - hy, lx + hx, ly + hy, kH - 0.6f, false, l.broken ? 0x202226 : 0xf4f8ff, kPlastic,
                   l.broken ? 0.0f : 1.0f);
     }
+
+    // ---- an upper floor: the ground level below, seen out of the windows
+    if (levelKind == 1 && belowLevel == curLevel && !belowMesh.v.empty()) {
+        const uint32_t base = static_cast<uint32_t>(m.v.size());
+        m.v.insert(m.v.end(), belowMesh.v.begin(), belowMesh.v.end());
+        m.idx.reserve(m.idx.size() + belowMesh.idx.size());
+        for (uint32_t k : belowMesh.idx) {
+            m.idx.push_back(base + k);
+        }
+    }
+}
+
+// Upper floor: the ground level as it looks from a storey up, for the view out of the windows. It is built from the
+// ground floor's own data (swapped in for the moment) and sunk one storey. This building's floor and ceiling below
+// are left out (the floor you stand on covers them) and its facade below is one storey tall: the storey above it is
+// the floor you are on, with its own windows.
+void Game::buildBelowMesh() {
+    belowMesh.clear();
+    belowLevel = curLevel;
+    if (levelKind != 1 || curLevel <= 0 || levels.empty()) {
+        return;
+    }
+    const IRect f = levelFootprint;
+    const int here = curLevel;
+    stashInto(levels[static_cast<size_t>(here)]);
+    restoreFrom(levels[0]);
+    std::vector<uint8_t> savedTint = wallTint;
+    for (size_t i = 0; i < walls.size(); i++) {
+        const IRect& w = walls[i];
+        if (w.x >= f.x - 2 && w.y >= f.y - 2 && w.x + w.width <= f.x + f.width + 2 && w.y + w.height <= f.y + f.height + 2) {
+            wallTint[i] = static_cast<uint8_t>(wallTint[i] & ~kTintStorey);
+        }
+    }
+    w3d::MeshData ground;
+    buildWorldMesh(ground);   // levelKind is the ground floor's here
+    wallTint = std::move(savedTint);
+    stashInto(levels[0]);
+    restoreFrom(levels[static_cast<size_t>(here)]);
+
+    const float drop = kH + 0.5f;   // half a unit more, so this building's ceiling below never fights the floor above
+    const float fx0 = static_cast<float>(f.x) - 0.5f, fy0 = static_cast<float>(f.y) - 0.5f;
+    const float fx1 = static_cast<float>(f.x + f.width) + 0.5f, fy1 = static_cast<float>(f.y + f.height) + 0.5f;
+    auto flatInside = [&](const w3d::Vert& v) {
+        return std::fabs(v.nz) > 0.5f && v.x >= fx0 && v.x <= fx1 && v.y >= fy0 && v.y <= fy1;
+    };
+    std::vector<uint32_t> remap(ground.v.size(), UINT32_MAX);
+    for (size_t t = 0; t + 2 < ground.idx.size(); t += 3) {
+        const uint32_t a = ground.idx[t], b = ground.idx[t + 1], c = ground.idx[t + 2];
+        if (flatInside(ground.v[a]) && flatInside(ground.v[b]) && flatInside(ground.v[c])) {
+            continue;
+        }
+        for (uint32_t k : {a, b, c}) {
+            if (remap[k] == UINT32_MAX) {
+                remap[k] = static_cast<uint32_t>(belowMesh.v.size());
+                w3d::Vert v = ground.v[k];
+                v.z -= drop;
+                belowMesh.v.push_back(v);
+            }
+            belowMesh.idx.push_back(remap[k]);
+        }
+    }
 }
 
 void Game::buildDynamicMesh(w3d::MeshData& m) const {
@@ -588,6 +662,10 @@ bool Game::renderWorldGpu() {
         return false;
     }
     const uint64_t sig = worldSignature();
+    if (levelKind == 1 && belowLevel != curLevel) {
+        buildBelowMesh();
+        gpuSignature = 0;
+    }
     if (sig != gpuSignature) {
         gpuSignature = sig;
         buildWorldMesh(gpuStatic);

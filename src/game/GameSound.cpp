@@ -22,6 +22,7 @@ using namespace cfg;
 
 void Game::emitSound(double x, double y, double db, sound::Category cat, int source, double life) {
     hearAcrossFloors(x, y, db);
+    hearThroughWindows(x, y, db);
     if (static_cast<int>(soundEvents.size()) >= bal::MAX_SOUND_EVENTS) {
         auto oldest = std::find_if(soundEvents.begin(), soundEvents.end(),
                                    [](const SoundEvent& e) { return e.processed; });

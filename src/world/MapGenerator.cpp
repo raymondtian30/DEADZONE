@@ -1305,17 +1305,26 @@ std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool b
     g.L.baseZone = basement ? ZoneType::Basement : ZoneType::Interior;
     g.L.paint.assign(static_cast<size_t>(mapW_ / PAINT_CELL) * (mapH_ / PAINT_CELL), kPaintNone);
 
-    // Solid ground all round the building: this level is only the footprint.
+    // Solid ground all round the building: this level is only the footprint. Round an upper floor it is open
+    // air one storey up: it still stops bodies and paths, but sight and shots pass it (kTintVoid), and the
+    // level outside the building counts as out of doors, so the street seen through a window is lit by the sky.
     const IRect r = b.r;
-    g.wall({0, 0, mapW_, r.y}, WallMat::Concrete);
-    g.wall({0, r.y + r.height, mapW_, mapH_ - r.y - r.height}, WallMat::Concrete);
-    g.wall({0, r.y, r.x, r.height}, WallMat::Concrete);
-    g.wall({r.x + r.width, r.y, mapW_ - r.x - r.width, r.height}, WallMat::Concrete);
+    const uint8_t around = basement ? 0 : kTintVoid;
+    g.wall({0, 0, mapW_, r.y}, WallMat::Concrete, around);
+    g.wall({0, r.y + r.height, mapW_, mapH_ - r.y - r.height}, WallMat::Concrete, around);
+    g.wall({0, r.y, r.x, r.height}, WallMat::Concrete, around);
+    g.wall({r.x + r.width, r.y, mapW_ - r.x - r.width, r.height}, WallMat::Concrete, around);
+    if (!basement) {
+        g.L.baseZone = ZoneType::Street;
+    }
 
     const ZoneType zone = basement ? ZoneType::Basement : ZoneType::Interior;
     const WallMat inner = basement ? WallMat::Concrete : WallMat::Plaster;
     const WallMat outer = basement ? WallMat::Concrete : b.outer;
+    // An upper floor has a row of windows in its outer walls, like the storey below (brick and concrete).
+    g.noWindows_ = basement;
     g.building(r, outer, inner, zone, basement ? g.range(330, 400) : g.range(260, 330), 0, 0, true, 0);
+    g.noWindows_ = true;
     const IRect hole{stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60};
     g.carve(hole);
     g.reserved_.push_back(hole);

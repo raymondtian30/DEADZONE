@@ -316,8 +316,8 @@ int Game::wallAt(double px, double py, double minHeight) const {
     int k = cellY(py) * gridW + cellX(px);
     for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
         int i = gridItems[j];
-        if (wallHeight[i] < minHeight || (wallTint[i] & kTintStep)) {
-            continue;   // a stair tread is walked on, never bumped into
+        if (wallHeight[i] < minHeight || (wallTint[i] & (kTintStep | kTintVoid))) {
+            continue;   // a stair tread is walked on, never bumped into; the air outside an upper floor is shot through
         }
         if (px >= wallX0[i] && px < wallX1[i] && py >= wallY0[i] && py < wallY1[i]) {
             return i;
@@ -379,8 +379,8 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist, double mi
     traverseGrid(x, y, ca, sa, best, gridW, gridH, [&](int k, double, double tExit) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             int i = gridItems[j];
-            if (i == skipWall) {
-                continue;
+            if (i == skipWall || (wallTint[i] & kTintVoid)) {
+                continue;   // the open air round an upper floor: seen and shot through
             }
             double t = rayBoxEntry(x, y, ca, sa, walls[i]);
             // Stair pieces are drawn, never hit: however low the bar is set, a tread is scenery.
@@ -432,7 +432,7 @@ bool Game::los(double x1, double y1, double x2, double y2, double minHeight) con
     traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             const int wi = gridItems[j];
-            if (wallHeight[wi] >= minHeight && !(wallTint[wi] & kTintStep)
+            if (wallHeight[wi] >= minHeight && !(wallTint[wi] & (kTintStep | kTintVoid))
                 && segmentHitsBox(x1, y1, ca, sa, distance, walls[wi])) {
                 // Sight goes through a window with no glass in it.
                 if (!brokenPanes.empty() && isWindowWall(wi)) {
@@ -542,12 +542,12 @@ bool Game::lineHits(const Bullet& bullet, const Enemy& enemy) const {
 // Vertical (Y) hit check in crosshair-relative screen space. Uses the same
 // calibrated projection as walls and enemies so a round aimed at the
 // crosshair hits what the crosshair is on.
-bool Game::bulletHitsEnemyY(int bulletScreenY, double distance) const {
+bool Game::bulletHitsEnemyY(int bulletScreenY, double distance, double drop) const {
     double horizon = cameraHorizon();
     double wallH = projScale() / std::max(1.0, distance);
     wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
     double projectedHeight = wallH * 0.52;
-    int feetY = static_cast<int>(horizon) + static_cast<int>(wallH * eyeFrac());
+    int feetY = static_cast<int>(horizon) + static_cast<int>(wallH * (eyeFrac() + drop));
     int bodyH = std::max(24, static_cast<int>(projectedHeight));
     int headR = std::max(9, bodyH / 7);
     int bodyY = feetY - bodyH;
@@ -561,12 +561,12 @@ bool Game::bulletHitsEnemyY(int bulletScreenY, double distance) const {
 // Rounds fly over cover lower than their height.
 // Is the bullet's screen height inside the soldier model's head (helmet top
 // to chin)? The model is 0.52 of wall height tall, head centred near 0.9 of it.
-bool Game::headshotY(int bulletScreenY, double distance) const {
+bool Game::headshotY(int bulletScreenY, double distance, double drop) const {
     double horizon = cameraHorizon();
     double wallH = projScale() / std::max(1.0, distance);
     wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
     double H = wallH * 0.52;
-    double feetY = horizon + wallH * eyeFrac();
+    double feetY = horizon + wallH * (eyeFrac() + drop);
     return bulletScreenY >= feetY - H * 1.0 - 10 && bulletScreenY <= feetY - H * 0.81;
 }
 
@@ -580,6 +580,42 @@ bool Game::hitsWall(const Bullet& bullet) const {
         }
     }
     return false;
+}
+
+double Game::groundWallHit(double x0, double y0, double x1, double y1, double hGround) const {
+    if (!groundBelow()) {
+        return -1;
+    }
+    const LevelData& g = levels[0];
+    const double dx = x1 - x0, dy = y1 - y0;
+    const double len = std::hypot(dx, dy);
+    if (len < 1e-6) {
+        return -1;
+    }
+    const double ca = dx / len, sa = dy / len;
+    double best = -1;
+    for (size_t i = 0; i < g.walls.size(); i++) {
+        const uint8_t tint = g.wallTint[i];
+        if (tint & kTintStep) {
+            continue;
+        }
+        const double top = g.wallHeight[i] * ((tint & kTintStorey) ? 2.0 : 1.0);
+        if (top <= hGround) {
+            continue;   // the round passes over it
+        }
+        const IRect& r = g.walls[i];
+        if (levelFootprint.contains(r.x + r.width / 2.0, r.y + r.height / 2.0)) {
+            continue;   // this building: the floor you are on stands on it
+        }
+        if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
+            continue;
+        }
+        const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
+        if (best < 0 || t < best) {
+            best = t;
+        }
+    }
+    return best;
 }
 
 // ---- windows ----

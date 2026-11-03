@@ -444,8 +444,20 @@ private:
     void buildZoneGrid();
     ZoneType zoneAt(double x, double y) const;
     bool lineHits(const Bullet& bullet, const Enemy& enemy) const;
-    bool bulletHitsEnemyY(int bulletScreenY, double distance) const;
-    bool headshotY(int bulletScreenY, double distance) const;
+    // `drop`: how many storeys below the player the soldier stands (1: on the ground, seen from an upper floor).
+    bool bulletHitsEnemyY(int bulletScreenY, double distance, double drop = 0) const;
+    bool headshotY(int bulletScreenY, double distance, double drop = 0) const;
+    // ---- an upper floor's windows (GameLevels.cpp) ----
+    // On an upper floor the soldiers on the ground outside are seen and shot through broken windows.
+    bool groundBelow() const { return levelKind == 1 && curLevel > 0 && !levels.empty(); }
+    bool outsideBuilding(double x, double y) const { return !levelFootprint.contains(x, y); }
+    // The first ground-floor wall (outside this building) a round crosses between two points at a height above the
+    // ground of hGround wall heights: the distance along the segment, or -1.
+    double groundWallHit(double x0, double y0, double x1, double y1, double hGround) const;
+    // A round from up here strikes a soldier on the ground (index into the ground floor's enemies).
+    void strikeGroundEnemy(size_t idx, double damage, bool head);
+    // A loud noise up here with the windows broken: soldiers outside on the ground who hear it come up the stairs.
+    void hearThroughWindows(double x, double y, double db);
     bool hitsWall(const Bullet& bullet) const;
     // ---- windows ----
     bool isWindowWall(int wallIdx) const;
@@ -652,6 +664,7 @@ private:
     void renderWorldPixels(int horizon);
     // ---- GameWorld3D.cpp: the world as real 3D geometry on the GPU ----
     bool renderWorldGpu();                          // false: no GPU renderer, use the raycaster
+    void buildBelowMesh();                          // upper floor: the ground level below its windows
     void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
     void buildDynamicMesh(w3d::MeshData& m) const;  // doors
     uint64_t worldSignature() const;
@@ -688,7 +701,7 @@ private:
     // ---- GameActorRender.cpp ----
     bool partlyVisible(Vec2 from, double x, double y) const;
     void drawEnemies(Canvas& g);
-    void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy);
+    void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy, double drop = 0);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;
     void drawSoldierShadow(Canvas& g, const SoldierPose& pose) const;
     // The 3D soldier standing at world point (wx, wy), feet `feetDrop` units below the eye, facing `facing`; place
@@ -922,6 +935,16 @@ private:
     std::unique_ptr<w3d::Renderer> gpu;
     uint64_t gpuSignature = 0;
     w3d::MeshData gpuStatic, gpuDynamic;
+    // Upper floor: the ground level sunk a storey, seen out of the windows (buildBelowMesh). belowLevel is the
+    // level it was built for (-1: build it again, e.g. after coming back up).
+    w3d::MeshData belowMesh;
+    int belowLevel = -1;
+    bool gpuWorldFrame = false;   // this frame's world came from the GPU (only it draws the ground below a window)
+    bool groundSwap = false;   // the ground floor is swapped in for a moment (strikeGroundEnemy)
+    // Soldiers on the ground who heard gunfire out of an upper window: their id and the seconds before they set off
+    // for the stairs (they look up first, so the one you are aiming at does not vanish mid-shot).
+    std::vector<std::pair<int, double>> windowCallers;
+    void updateWindowCallers(double dt);
     std::vector<uint32_t> gpuPaint, gpuZones;
     std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;

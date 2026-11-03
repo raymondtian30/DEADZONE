@@ -69,12 +69,27 @@ void Game::drawEnemies(Canvas& g) {
         double distance;
         int screenX;
         const Enemy* enemy;
+        double drop;
     };
     std::vector<Item> list;
 
     const Vec2 e = eye();
     const double fov = viewFov();
+    // Up on an upper floor, the soldiers on the ground outside are seen through a window with no glass left in it.
+    std::vector<std::pair<const Enemy*, double>> who;
+    who.reserve(enemies.size());
     for (const Enemy& enemy : enemies) {
+        who.push_back({&enemy, 0.0});
+    }
+    if (groundBelow() && !brokenPanes.empty() && gpuWorldFrame) {   // the raycaster has no street below to stand them on
+        for (const Enemy& enemy : levels[0].enemies) {
+            if (outsideBuilding(enemy.x, enemy.y)) {
+                who.push_back({&enemy, 1.0});
+            }
+        }
+    }
+    for (const auto& [ep, drop] : who) {
+        const Enemy& enemy = *ep;
         double dx = enemy.x - e.x;
         double dy = enemy.y - e.y;
         double distance = std::hypot(dx, dy);
@@ -93,18 +108,18 @@ void Game::drawEnemies(Canvas& g) {
         // A body is wide on screen: keep one whose middle is just outside the view (see enemyCullAngle).
         if (std::fabs(angle) < std::min(1.4, fov / 2 + enemyCullAngle(distance))) {
             int sx = static_cast<int>(std::lround(screenXOfAngle(angle)));
-            list.push_back({distance * std::cos(angle), sx, &enemy});
+            list.push_back({distance * std::cos(angle), sx, &enemy, drop});
         }
     }
 
     // Far enemies first.
     std::sort(list.begin(), list.end(), [](const Item& a, const Item& b) { return a.distance > b.distance; });
     for (const Item& item : list) {
-        drawOneEnemy(g, item.distance, item.screenX, *item.enemy);
+        drawOneEnemy(g, item.distance, item.screenX, *item.enemy, item.drop);
     }
 }
 
-void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy) {
+void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy, double drop) {
     static const SoldierLook kLooks[3] = {
         // Woodland, desert, urban.
         {RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56), RGBA(70, 78, 58),
@@ -119,7 +134,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         // Drawing the zoomed lens: a soldier whose body misses the round window belongs to the all-round view. The test
         // is on the body's own rectangle, not on the horizon: close up at high zoom the body hangs far below the
         // horizon, and a horizon test dropped soldiers that were right in the middle of the lens.
-        if (!bodyInLens(screenX, cameraHorizon() + wallH * eyeFrac(), wallH * 0.52, lensClipR)) {
+        if (!bodyInLens(screenX, cameraHorizon() + wallH * (eyeFrac() + drop), wallH * 0.52, lensClipR)) {
             return;
         }
     }
@@ -133,7 +148,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 
     SoldierPose pose;
     pose.x = screenX;
-    pose.feetY = cameraHorizon() + wallH * eyeFrac();
+    pose.feetY = cameraHorizon() + wallH * (eyeFrac() + drop);
     pose.height = wallH * 0.52;
     pose.dir = std::cos(enemy.facing) * rightX + std::sin(enemy.facing) * rightY >= 0 ? 1 : -1;
     pose.front = enemy.dead ? 1.0 : std::cos(rel);
@@ -221,7 +236,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         const double bounce = u >= 1.0 ? 0.05 * std::exp(-(t - 0.74) * 7.0) * std::sin((t - 0.74) * 22.0) : 0.0;
         theta = side * (1.47 * topple + bounce);   // ends lying flat, never past it
     }
-    drawSoldier3D(g, pose, look, enemy.x, enemy.y, eyeFrac() * WALL_WORLD_HEIGHT, enemy.facing, theta, buckle);
+    drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop) * WALL_WORLD_HEIGHT, enemy.facing, theta, buckle);
 
     if (!enemy.dead && !occluded(screenX, distance)) {
         drawAlertMarker(g, screenX, static_cast<int>(pose.feetY - pose.height) - 8, static_cast<int>(pose.height),

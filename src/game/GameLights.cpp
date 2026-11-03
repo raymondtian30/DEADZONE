@@ -221,8 +221,8 @@ void Game::buildShading() {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             const int wi = gridItems[j];
             const uint8_t tint = wallTint[static_cast<size_t>(wi)];
-            if (tint & kTintStep) {
-                continue;   // stair treads are walked over, not built on
+            if (tint & (kTintStep | kTintVoid)) {
+                continue;   // stair treads are walked over, not built on; the air round an upper floor casts nothing
             }
             if (walls[static_cast<size_t>(wi)].contains(x, y)) {
                 // A two-storey facade is twice as tall as it is drawn in plan, so its shadow reaches twice

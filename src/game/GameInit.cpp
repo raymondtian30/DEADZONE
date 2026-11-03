@@ -61,6 +61,7 @@ void Game::loadLevel(int layout) {
 
 void Game::onMapBuilt() {
     brokenPanes.clear();
+    belowLevel = -1;
     initWallHp();
     buildWallGrid();
     rebuildDoorCache();

@@ -3,8 +3,15 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: soldier animation (v11.1.0). `make` clean, `make test` **201 tests, 97037 checks, 0 failures**.
+- Phase: upper-floor windows (v11.2.0). `make` clean, `make test` **204 tests, 199668 checks, 0 failures**.
 - Branch: main.
+
+## Upper-floor windows (v11.2.0)
+- `makeFloor` gives upper floors windowed shells; the four blocks round the footprint carry `kTintVoid` (block bodies/nav, skipped by `wallAt`/`raycast`/`los`/shading/mesh); upper `baseZone` is Street (outdoor outside the footprint).
+- `buildBelowMesh` swaps the ground level in, builds its mesh (this building's storey tint cleared), drops flat faces inside the footprint and sinks it `kH + 0.5`; appended in `buildWorldMesh` while `belowLevel == curLevel` (reset on `switchLevel`/`onMapBuilt`).
+- Ground soldiers outside are drawn with `drop = 1` when panes are broken; rounds outside the footprint may fall to -1, stop at ground walls (`groundWallHit`) and hit ground soldiers via `strikeGroundEnemy` (swap ground in, `damageEnemy`, swap back; `groundSwap` blocks floor hearing meanwhile).
+- `hearThroughWindows` queues up to 3 ground soldiers outside per loud shot (`windowCallers`, ~2 s) then sends them up the stairs; `hearAcrossFloors` no longer pulls soldiers who are outside the building.
+- Tests: generator (windows/void/baseZone), los/isFree/mesh through a broken upper pane, shooting a ground soldier and callers. Not seen on screen (no display).
 
 ## Soldier animation (v11.1.0)
 `buildSoldierModel` now animates by `SoldierPose::walk` (gait phase, one cycle per two steps), `run` (0..1) and `idle` (seconds, offset per enemy id).
