@@ -2455,6 +2455,27 @@ TEST(environment_looks_are_ordered) {
     CHECK(look({NIGHT, STORM}).sight < night.sight);   // the effects stack
 }
 
+TEST(soldiers_fade_into_fog_like_the_world) {
+    using namespace env;
+    Look fog = look({DAY, FOG});
+    Look day = look({DAY, CLEAR});
+    // Same curve the world shader uses: 0 at the eye, grows with distance, capped, thicker in fog.
+    CHECK(fog.fogAmount(0) == 0);
+    CHECK(fog.fogAmount(400) > day.fogAmount(400));
+    CHECK(fog.fogAmount(800) > fog.fogAmount(400));
+    CHECK(std::fabs(fog.fogAmount(1e6) - 235.0 / 255.0) < 1e-9);
+    CHECK(std::fabs(day.fogAmount(1e6) - 190.0 / 255.0) < 1e-9);
+    // A drawn soldier pixel moves toward the fog colour; empty pixels stay empty; alpha is kept.
+    std::vector<uint32_t> px = {0xFF000000u, 0x00000000u, 0x80204060u};
+    m3::fogPixels(px, 1.0, 200, 100, 50);
+    CHECK(px[0] == 0xFF3264C8u);
+    CHECK(px[1] == 0u);
+    CHECK((px[2] >> 24) == 0x80 && (px[2] & 0xFF) == 200);
+    std::vector<uint32_t> half = {0xFF000000u};
+    m3::fogPixels(half, 0.5, 200, 0, 0);
+    CHECK((half[0] & 0xFF) == 100);
+}
+
 TEST(random_environment_resolves_every_combination) {
     GameTest t;
     t.setMap({});

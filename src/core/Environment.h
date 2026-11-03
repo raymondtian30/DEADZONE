@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 #include "core/Rgba.h"
@@ -48,6 +49,12 @@ struct Look {
     double sight = 1.0;                    // multiplies how far enemies see
     double detect = 1.0;                   // multiplies how fast they spot the player
     double hearingDb = 0.0;                // added to every enemy's hearing threshold
+
+    // How much of the fog colour covers something `dist` world units from the eye (0..1). The world renderers and
+    // the soldiers all use this, so a figure fades into the haze exactly like the wall behind it.
+    double fogMaxAmount() const { return (fogScale < 0.4 ? 235.0 : 190.0) / 255.0; }
+    double fogPerUnit() const { return 0.038 / fogScale / 255.0; }
+    double fogAmount(double dist) const { return std::min(fogMaxAmount(), std::max(0.0, dist) * fogPerUnit()); }
 };
 
 inline const char* timeName(int t) {

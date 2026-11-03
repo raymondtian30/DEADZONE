@@ -390,4 +390,21 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
     return any.load();
 }
 
+void fogPixels(std::vector<uint32_t>& rgba, double amount, uint8_t fogR, uint8_t fogG, uint8_t fogB) {
+    const int k = static_cast<int>(std::lround(std::max(0.0, std::min(1.0, amount)) * 256));
+    if (k <= 0) {
+        return;
+    }
+    const int keep = 256 - k;
+    for (uint32_t& px : rgba) {
+        if ((px >> 24) == 0) {
+            continue;
+        }
+        const uint32_t r = ((px & 0xFF) * keep + fogR * k) >> 8;
+        const uint32_t g = (((px >> 8) & 0xFF) * keep + fogG * k) >> 8;
+        const uint32_t b = (((px >> 16) & 0xFF) * keep + fogB * k) >> 8;
+        px = (px & 0xFF000000u) | (b << 16) | (g << 8) | r;
+    }
+}
+
 } // namespace m3

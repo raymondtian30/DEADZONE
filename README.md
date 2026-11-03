@@ -355,7 +355,7 @@ The rain is a synthesised noise loop (indoors the falling rain is hidden and the
 ## How it renders
 
 - **World** (floor, ceiling, walls, doors, windows, props): **real 3D polygons on the GPU** (OpenGL 3.3, [src/gfx/World3D.cpp](src/gfx/World3D.cpp)), built from the map by [src/game/GameWorld3D.cpp](src/game/GameWorld3D.cpp). Every surface has a procedural texture and a normal map (20 materials), lit by the sun with a 2048x2048 shadow map (soft 3x3 filtered edges), sky light, up to 32 nearby lamps, the flashlight, specular highlights and distance fog; glass and puddles reflect the sky. The frame is drawn at twice the resolution and averaged down, so edges are smooth. The scene is rebuilt only when the world changes (a prop destroyed, a pane broken, a lamp shot out); doors move every frame. Colour and depth are read back so sprites, effects and night vision draw over it exactly as before. The old CPU raycaster is still there (`--classic`), and the game uses it if the GPU path cannot start. Sight, sound and bullets still use the exact DDA grid traversal on the CPU.
-- **Soldiers and civilians**: 3D models (`buildSoldierModel` in [src/game/SoldierModel.cpp](src/game/SoldierModel.cpp)) drawn by a depth-buffered software rasteriser ([src/gfx/Raster3D.cpp](src/gfx/Raster3D.cpp)) through the same camera as the walls. Every pixel keeps its nearest surface, so limbs, rifle and vest overlap correctly from any side; each pixel is also tested against the world's depth buffer, so a soldier half behind a wall or crate is cut exactly. Edges are supersampled 2x2.
+- **Soldiers and civilians**: 3D models (`buildSoldierModel` in [src/game/SoldierModel.cpp](src/game/SoldierModel.cpp)) drawn by a depth-buffered software rasteriser ([src/gfx/Raster3D.cpp](src/gfx/Raster3D.cpp)) through the same camera as the walls. Every pixel keeps its nearest surface, so limbs, rifle and vest overlap correctly from any side; each pixel is also tested against the world's depth buffer, so a soldier half behind a wall or crate is cut exactly. Edges are supersampled 2x2. Soldiers fade into the distance fog by the same curve as the walls (`env::Look::fogAmount`), so in fog a far figure goes grey with the street behind it instead of standing out as a dark cut-out; his shadow fades with the ground.
 - **Everything else** (particles, tracers, gun, HUD, menus): anti-aliased vector geometry on the GPU through `Canvas`, at native resolution on HiDPI/Retina screens.
 
 ## Project structure
@@ -398,4 +398,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.2.0
+version 11.2.1

@@ -167,8 +167,9 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.headShake = enemy.headShakeT > 0 ? std::sin(enemy.headShakeT * 22.0) : 0.0;
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
-    // Soldiers stay readable at night but are clearly dimmer (and bluer-grey in fog).
-    pose.brightness = static_cast<int>(std::max(65.0, 230 * (1 - distance / 2800)) * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(enemy.x, enemy.y))));
+    // Soldiers stay readable at night but are clearly dimmer. Distance no longer darkens them: drawSoldier3D fades
+    // them into the fog colour like the walls, and darkening as well turned far soldiers into black cut-outs.
+    pose.brightness = static_cast<int>(230 * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(enemy.x, enemy.y))));
     pose.flash = enemy.flash > 0;
     if (flashlightOn()) {
         const double rel = normAng(std::atan2(enemy.y - cam.y, enemy.x - cam.x) - player.angle);
@@ -183,6 +184,11 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         pose.shadowDx = lateral * len;
         pose.shadowDy = -away * len * 0.3;
         pose.shadowA = static_cast<int>(95 * envLook.sunStrength * std::min(1.0, shadeAt(enemy.x, enemy.y) / 0.8));
+    }
+    // The ground under a far soldier is fogged too, so his shadow fades with it (never to 0: that means the blob).
+    const double groundFog = envLook.fogAmount(std::hypot(enemy.x - cam.x, enemy.y - cam.y));
+    if (pose.shadowA > 0) {
+        pose.shadowA = std::max(1, static_cast<int>(pose.shadowA * (1.0 - groundFog)));
     }
 
     if (enemy.dead) {
@@ -318,6 +324,10 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     }
     static thread_local m3::RasterOut out;
     if (m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, pixDepth.data(), 1.0, out, clip)) {
+        // Fade into the haze by the same rule as the world, measured from the eye to the middle of the body.
+        const double dz = feetDrop - tall * 0.5;
+        m3::fogPixels(out.rgba, envLook.fogAmount(std::sqrt(dx * dx + dy * dy + dz * dz)), envLook.fog.r, envLook.fog.g,
+                      envLook.fog.b);
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, leanRoll() != 0);
     }
 }

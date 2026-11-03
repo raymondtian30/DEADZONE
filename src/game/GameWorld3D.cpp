@@ -611,8 +611,8 @@ void Game::fillWorldView(w3d::View& v) const {
     toF(E.skyTop, v.skyTop);
     toF(E.skyHorizon, v.skyHorizon);
     toF(E.fog, v.fog);
-    v.fogPerUnit = static_cast<float>(0.038 / E.fogScale / 255.0);
-    v.fogMax = static_cast<float>((E.fogScale < 0.4 ? 235.0 : 190.0) / 255.0);
+    v.fogPerUnit = static_cast<float>(E.fogPerUnit());
+    v.fogMax = static_cast<float>(E.fogMaxAmount());
     v.stars = E.stars;
     v.sunDisc = !E.stars && E.sunStrength > 0.3 && !E.rain;
     v.wet = E.wet;
