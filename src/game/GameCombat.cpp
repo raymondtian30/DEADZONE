@@ -1004,6 +1004,7 @@ void Game::updateGame(double dt) {
     updateGrenades(dt);
     updateTransits(dt);
     updateWindowCallers(dt);
+    updateWellFire(dt);
     updateEnemies(dt);
     updateStages(dt);
     updateProjectiles(dt);

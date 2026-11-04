@@ -259,9 +259,6 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     player.y = arrive.y;
     if (!seamless) {
         velX = velY = 0;
-        const Vec2 free = freeSpotNear(arrive, 20);
-        player.x = free.x;
-        player.y = free.y;
     }
     bullets.clear();
     enemyBullets.clear();
@@ -397,7 +394,7 @@ void Game::updateTransits(double dt) {
 // A loud noise near a stairwell carries to the floor at the other end: soldiers there
 // who are near enough come to see what it was.
 void Game::hearAcrossFloors(double x, double y, double db) {
-    if (levels.size() < 2 || db < 75 || groundSwap) {
+    if (levels.size() < 2 || db < 75 || groundSwap || noFloorHearing) {
         return;
     }
     const double reach = sound::audibleRadius(db - 24, bal::HEARING_FLOOR_DB);
@@ -616,4 +613,87 @@ bool Game::flyWellRound(Bullet& bullet) {
         return false;
     }
     return wallT < 0;
+}
+
+bool Game::seesThroughWell(const Enemy& e, int level, int dz, const Stair& s) const {
+    const double pz = eyeFrac();                       // your eye, in storeys over this floor
+    const double ez = dz + 0.8;                        // theirs (standing)
+    const double plane = dz > 0 ? 1.0 : 0.0;           // this floor's ceiling (up) or floor (down): the well is in it
+    if ((pz - plane) * (ez - plane) >= 0) {
+        return false;
+    }
+    const double t = (plane - pz) / (ez - pz);
+    const double cx = player.x + (e.x - player.x) * t, cy = player.y + (e.y - player.y) * t;
+    const IRect& r = s.rect;
+    if (cx < r.x + 3 || cx > r.x + r.width - 3 || cy < r.y + 3 || cy > r.y + r.height - 3) {
+        return false;   // the line goes through the floor or ceiling, not the opening
+    }
+    if (!los(player.x, player.y, cx, cy, 0.6)) {
+        return false;   // a wall on this floor between you and the opening
+    }
+    return otherFloorWallHit(level, cx, cy, e.x, e.y, 0.5) < 0;   // and none on theirs
+}
+
+void Game::updateWellFire(double dt) {
+    if (levels.size() < 2 || player.health <= 0) {
+        return;
+    }
+    for (const Stair& s : stairs) {
+        const Vec2 c = stairCentre(s);
+        if (std::hypot(c.x - player.x, c.y - player.y) > 1400 || s.toLevel < 0 || s.toLevel >= static_cast<int>(levels.size())) {
+            continue;
+        }
+        const int dz = s.up ? 1 : -1;
+        std::vector<Enemy>& there = levels[static_cast<size_t>(s.toLevel)].enemies;
+        for (Enemy& e : there) {
+            e.muzzleT = std::max(0.0, e.muzzleT - dt);   // that floor is not running: the flash fades here
+            if (e.dead || e.civilian || e.surrendered || std::hypot(e.x - c.x, e.y - c.y) > 1600) {
+                continue;
+            }
+            if (!seesThroughWell(e, s.toLevel, dz, s)) {
+                e.wellSeen = std::max(0.0, e.wellSeen - dt * 0.5);
+                continue;
+            }
+            e.wellSeen += dt;
+            e.facing = std::atan2(player.y - e.y, player.x - e.x);
+            // A moment to react (shorter once they know you are about), then aimed fire, a round at a time.
+            const double react = e.aw.atLeast(AwareState::Alert) ? 0.35 : 0.8;
+            if (e.wellSeen < react) {
+                continue;
+            }
+            e.aw.state = AwareState::Combat;
+            e.wellShotT -= dt;
+            if (e.wellShotT > 0 || e.stun > 0) {
+                continue;
+            }
+            e.wellShotT = 0.45 + rand.nextDouble() * 0.35;
+            e.muzzleT = 0.08;
+            const double d = std::hypot(e.x - player.x, e.y - player.y);
+            enemyShotSound(e);
+            pings.emplace_back(e.x, e.y);
+            // Odds of a hit: worse far away, against a moving target, and against a crouched one.
+            double p = 0.5 - d / 4000.0;
+            if (std::hypot(velX, velY) > 120) {
+                p *= 0.6;
+            }
+            if (player.crouched) {
+                p *= 0.75;
+            }
+            p = std::max(0.08, std::min(0.55, p));
+            if (rand.nextDouble() >= p) {
+                continue;
+            }
+            const bool wasAlive = player.health > 0;
+            const double dmg = bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN);
+            player.health = std::max(0.0, player.health - dmg * (1.0 - profile_.armor()));
+            damageDirs.push_back({std::atan2(e.y - player.y, e.x - player.x), 1.3});
+            if (damageDirs.size() > 6) {
+                damageDirs.erase(damageDirs.begin());
+            }
+            if (wasAlive && player.health <= 0) {
+                deathCause = "SHOT";
+                return;
+            }
+        }
+    }
 }

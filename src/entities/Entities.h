@@ -122,6 +122,8 @@ struct Enemy {
     double walk;               // walk-cycle phase (rendering)
     double flash = 0;
     double muzzleT = 0;
+    double wellSeen = 0;    // on another floor: how long the player has been in sight through a stairwell
+    double wellShotT = 0;   // ...and the time to the next shot down (or up) it
     double raise = 0;
     double stun = 0;
     double blindT = 0;         // flashbanged: cannot see, stumbles, fires blind

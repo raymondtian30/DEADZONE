@@ -1211,13 +1211,29 @@ void MapGenerator::stairGeometry(const IRect& stair, bool up) {
 // Where you stand on stepping off a flight onto a floor: just past its low end on the floor it goes up from, just
 // past its high end on the floor it arrives at from below.
 static Vec2 stairExit(const IRect& stair, bool upHere) {
-    constexpr double kOff = 34;
+    constexpr double kOff = 60;   // well onto the landing, clear of the flight
     const bool alongX = stair.width > stair.height;
     const double cx = stair.x + stair.width / 2.0, cy = stair.y + stair.height / 2.0;
     if (alongX) {
         return {upHere ? stair.x - kOff : stair.x + stair.width + kOff, cy};
     }
     return {cx, upHere ? stair.y - kOff : stair.y + stair.height + kOff};
+}
+
+// The floor a flight needs kept clear round it: a landing beyond each end (where you step on and off) and the
+// strips along its sides where its rails stand.
+static std::vector<IRect> stairClearance(const IRect& r) {
+    constexpr int kLanding = 100, kSide = 14;
+    if (r.width > r.height) {
+        return {{r.x - kLanding, r.y - kSide, kLanding, r.height + 2 * kSide},
+                {r.x + r.width, r.y - kSide, kLanding, r.height + 2 * kSide},
+                {r.x, r.y - kSide, r.width, kSide},
+                {r.x, r.y + r.height, r.width, kSide}};
+    }
+    return {{r.x - kSide, r.y - kLanding, r.width + 2 * kSide, kLanding},
+            {r.x - kSide, r.y + r.height, r.width + 2 * kSide, kLanding},
+            {r.x - kSide, r.y, kSide, r.height},
+            {r.x + r.width, r.y, kSide, r.height}};
 }
 
 // A clear patch of floor inside a building, away from its doorways and cover.
@@ -1250,6 +1266,19 @@ bool MapGenerator::findStairSpot(const BuildingInfo& b, IRect& out) {
             }
             for (const Door& d : L.doors) {
                 ok = ok && !d.rect().intersects({e.x - 30, e.y - 30, e.width + 60, e.height + 60});
+            }
+        }
+        // Whatever else gives way in a tight building, the landings at both ends and the strips for the rails stay
+        // clear: nothing may stand where you step on or off.
+        for (const IRect& c : stairClearance(r)) {
+            for (const IRect& w : L.walls) {
+                ok = ok && !w.intersects(c);
+            }
+            for (const Door& d : L.doors) {
+                ok = ok && !d.rect().intersects({c.x - 10, c.y - 10, c.width + 20, c.height + 20});
+            }
+            for (const IRect& a : L.arches) {
+                ok = ok && !a.intersects(c);   // nor across a doorless opening
             }
         }
         if (!clash && ok) {
@@ -1300,6 +1329,9 @@ void MapGenerator::addFloors() {
             paintRect(stair, basement ? kPaintStairDown : kPaintStairUp);
             stairGeometry(stair, !basement);
             reserved_.push_back({stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60});
+            for (const IRect& c : stairClearance(stair)) {
+                reserved_.push_back(c);   // nothing placed later may block a landing
+            }
             if (!basement) {
                 // A building with an upper floor looks like one from outside: mark its exterior walls.
                 for (size_t wi = 0; wi < L.walls.size(); wi++) {
@@ -1325,57 +1357,123 @@ void MapGenerator::addFloors() {
     }
 }
 
+// Whether the landing at the end of a flight where you step off (on a floor it arrives at) reaches most of that
+// floor's open area: a flood over a 20-unit grid inside the footprint, walls and the flight itself blocking, doors
+// open.
+static bool landingOpens(const MapLayout& L, const IRect& stair, bool upHere) {
+    constexpr int kCell = 20;
+    const IRect f = L.footprint;
+    const int gw = f.width / kCell, gh = f.height / kCell;
+    if (gw <= 0 || gh <= 0) {
+        return true;
+    }
+    std::vector<uint8_t> blocked(static_cast<size_t>(gw) * gh, 0), seen(blocked.size(), 0);
+    for (int y = 0; y < gh; y++) {
+        for (int x = 0; x < gw; x++) {
+            // Room for a body (about 22 units round) centred on the cell.
+            const IRect c{f.x + x * kCell + kCell / 2 - 22, f.y + y * kCell + kCell / 2 - 22, 44, 44};
+            bool b = c.intersects(stair);
+            for (size_t w = 0; w < L.walls.size() && !b; w++) {
+                b = !(L.wallTint[w] & kTintStep) && L.walls[w].intersects(c);
+            }
+            blocked[static_cast<size_t>(y) * gw + x] = b;
+        }
+    }
+    const Vec2 from = stairExit(stair, upHere);
+    const int sx = static_cast<int>((from.x - f.x) / kCell), sy = static_cast<int>((from.y - f.y) / kCell);
+    if (sx < 0 || sy < 0 || sx >= gw || sy >= gh || blocked[static_cast<size_t>(sy) * gw + sx]) {
+        return false;
+    }
+    std::vector<int> stack{sy * gw + sx};
+    seen[static_cast<size_t>(sy) * gw + sx] = 1;
+    int reached = 0;
+    while (!stack.empty()) {
+        const int k = stack.back();
+        stack.pop_back();
+        reached++;
+        const int x = k % gw, y = k / gw;
+        const int nb[4][2] = {{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}};
+        for (const auto& n : nb) {
+            if (n[0] < 0 || n[1] < 0 || n[0] >= gw || n[1] >= gh) {
+                continue;
+            }
+            const size_t j = static_cast<size_t>(n[1]) * gw + n[0];
+            if (!blocked[j] && !seen[j]) {
+                seen[j] = 1;
+                stack.push_back(n[1] * gw + n[0]);
+            }
+        }
+    }
+    int open = 0;
+    for (uint8_t b : blocked) {
+        open += !b;
+    }
+    return reached * 10 >= open * 7;
+}
+
 std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool basement, const IRect& stair,
                                                    int /*groundIdx*/, Vec2 groundArrive) {
-    MapGenerator g(rand_);
-    g.mapW_ = mapW_;
-    g.mapH_ = mapH_;
-    g.noWindows_ = true;
-    g.L.name = L.name;
-    g.L.level = basement ? -1 : 1;
-    g.L.footprint = b.r;
-    g.L.width = mapW_;
-    g.L.height = mapH_;
-    g.L.baseZone = basement ? ZoneType::Basement : ZoneType::Interior;
-    g.L.paint.assign(static_cast<size_t>(mapW_ / PAINT_CELL) * (mapH_ / PAINT_CELL), kPaintNone);
+    // Its rooms are laid out afresh until the head of the flight opens onto the rest of the floor: you must never
+    // step off the stairs into a room with no way out.
+    for (int attempt = 0;; attempt++) {
+        MapGenerator g(rand_);
+        g.mapW_ = mapW_;
+        g.mapH_ = mapH_;
+        g.noWindows_ = true;
+        g.L.name = L.name;
+        g.L.level = basement ? -1 : 1;
+        g.L.footprint = b.r;
+        g.L.width = mapW_;
+        g.L.height = mapH_;
+        g.L.baseZone = basement ? ZoneType::Basement : ZoneType::Interior;
+        g.L.paint.assign(static_cast<size_t>(mapW_ / PAINT_CELL) * (mapH_ / PAINT_CELL), kPaintNone);
 
-    // Solid ground all round the building: this level is only the footprint. Round an upper floor it is open
-    // air one storey up: it still stops bodies and paths, but sight and shots pass it (kTintVoid), and the
-    // level outside the building counts as out of doors, so the street seen through a window is lit by the sky.
-    const IRect r = b.r;
-    const uint8_t around = basement ? 0 : kTintVoid;
-    g.wall({0, 0, mapW_, r.y}, WallMat::Concrete, around);
-    g.wall({0, r.y + r.height, mapW_, mapH_ - r.y - r.height}, WallMat::Concrete, around);
-    g.wall({0, r.y, r.x, r.height}, WallMat::Concrete, around);
-    g.wall({r.x + r.width, r.y, mapW_ - r.x - r.width, r.height}, WallMat::Concrete, around);
-    if (!basement) {
-        g.L.baseZone = ZoneType::Street;
-    }
+        // Solid ground all round the building: this level is only the footprint. Round an upper floor it is open
+        // air one storey up: it still stops bodies and paths, but sight and shots pass it (kTintVoid), and the
+        // level outside the building counts as out of doors, so the street seen through a window is lit by the sky.
+        const IRect r = b.r;
+        const uint8_t around = basement ? 0 : kTintVoid;
+        g.wall({0, 0, mapW_, r.y}, WallMat::Concrete, around);
+        g.wall({0, r.y + r.height, mapW_, mapH_ - r.y - r.height}, WallMat::Concrete, around);
+        g.wall({0, r.y, r.x, r.height}, WallMat::Concrete, around);
+        g.wall({r.x + r.width, r.y, mapW_ - r.x - r.width, r.height}, WallMat::Concrete, around);
+        if (!basement) {
+            g.L.baseZone = ZoneType::Street;
+        }
 
-    const ZoneType zone = basement ? ZoneType::Basement : ZoneType::Interior;
-    const WallMat inner = basement ? WallMat::Concrete : WallMat::Plaster;
-    const WallMat outer = basement ? WallMat::Concrete : b.outer;
-    // An upper floor has a row of windows in its outer walls, like the storey below (brick and concrete).
-    g.noWindows_ = basement;
-    g.building(r, outer, inner, zone, basement ? g.range(330, 400) : g.range(260, 330), 0, 0, true, 0);
-    g.noWindows_ = true;
-    const IRect hole{stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60};
-    g.carve(hole);
-    g.reserved_.push_back(hole);
+        const ZoneType zone = basement ? ZoneType::Basement : ZoneType::Interior;
+        const WallMat inner = basement ? WallMat::Concrete : WallMat::Plaster;
+        const WallMat outer = basement ? WallMat::Concrete : b.outer;
+        // An upper floor has a row of windows in its outer walls, like the storey below (brick and concrete).
+        g.noWindows_ = basement;
+        g.building(r, outer, inner, zone, basement ? g.range(330, 400) : g.range(260, 330), 0, 0, true, 0);
+        g.noWindows_ = true;
+        const IRect hole{stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60};
+        g.carve(hole);
+        g.reserved_.push_back(hole);
+        // The landings up here too: partitions and doors there are taken out, and furniture keeps off. (The flight
+        // stands well inside the shell, so a landing never reaches the outer walls.)
+        for (const IRect& c : stairClearance(stair)) {
+            g.carve(c);
+            g.reserved_.push_back(c);
+        }
 
-    g.furnishRooms();
-    const IRect inside{r.x + kOuterT, r.y + kOuterT, r.width - 2 * kOuterT, r.height - 2 * kOuterT};
-    if (basement) {
-        g.scatter(inside, g.range(9, 13), g.kCrates | g.kBoxes | g.kBarrel | g.kBarrier, 90);
-    } else {
-        g.scatter(inside, g.range(2, 4), g.kBoxes | g.kCooler, 100);
+        g.furnishRooms();
+        const IRect inside{r.x + kOuterT, r.y + kOuterT, r.width - 2 * kOuterT, r.height - 2 * kOuterT};
+        if (basement) {
+            g.scatter(inside, g.range(9, 13), g.kCrates | g.kBoxes | g.kBarrel | g.kBarrier, 90);
+        } else {
+            g.scatter(inside, g.range(2, 4), g.kBoxes | g.kCooler, 100);
+        }
+        g.paintRect(stair, basement ? kPaintStairUp : kPaintStairDown);
+        g.stairGeometry(stair, basement);
+        g.L.stairs.push_back({stair, 0, groundArrive, basement});
+        g.L.spawn = stairExit(stair, basement);
+        for (Door& d : g.L.doors) {
+            d.locked = rand_.nextDouble() < 0.3;
+        }
+        if (attempt >= 11 || landingOpens(g.L, stair, basement)) {
+            return std::make_shared<MapLayout>(std::move(g.L));
+        }
     }
-    g.paintRect(stair, basement ? kPaintStairUp : kPaintStairDown);
-    g.stairGeometry(stair, basement);
-    g.L.stairs.push_back({stair, 0, groundArrive, basement});
-    g.L.spawn = stairExit(stair, basement);
-    for (Door& d : g.L.doors) {
-        d.locked = rand_.nextDouble() < 0.3;
-    }
-    return std::make_shared<MapLayout>(std::move(g.L));
 }

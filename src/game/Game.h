@@ -488,6 +488,10 @@ private:
     double otherFloorWallHit(int level, double x0, double y0, double x1, double y1, double h) const;
     // A player round flying in the floor up or down the stairwell: false when it stopped.
     bool flyWellRound(Bullet& bullet);
+    // Soldiers on the floor up or down a stairwell who can see you through it shoot at you.
+    void updateWellFire(double dt);
+    // Whether soldier e on `level` (a storey up, dz +1, or down, -1, through flight s) has a clear line to your eye.
+    bool seesThroughWell(const Enemy& e, int level, int dz, const Stair& s) const;
     // A loud noise up here with the windows broken: soldiers outside on the ground who hear it come up the stairs.
     void hearThroughWindows(double x, double y, double db);
     bool hitsWall(const Bullet& bullet) const;
@@ -994,7 +998,8 @@ private:
     int otherLevel = -1, otherDz = 0;
     std::pair<int, int> wantedOtherFloor() const;
     bool gpuWorldFrame = false;   // this frame's world came from the GPU (only it draws the ground below a window)
-    bool groundSwap = false;   // the ground floor is swapped in for a moment (strikeGroundEnemy)
+    bool groundSwap = false;
+    bool noFloorHearing = false;   // tests: noise does not call soldiers from other floors   // the ground floor is swapped in for a moment (strikeGroundEnemy)
     // Soldiers on the ground who heard gunfire out of an upper window: their id and the seconds before they set off
     // for the stairs (they look up first, so the one you are aiming at does not vanish mid-shot).
     std::vector<std::pair<int, double>> windowCallers;

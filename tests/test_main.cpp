@@ -214,6 +214,14 @@ struct GameTest {
     void kill(Enemy& e) { game.killEnemy(e, false); }
     Player& player() { return game.player; }
     void setAngle(double a) { game.player.angle = a; }
+    void setNoFloorHearing(bool v) { game.noFloorHearing = v; }
+    void clearAllSoldiers() {   // every floor's (and transits)
+        game.enemies.clear();
+        game.transits.clear();
+        for (auto& l : game.levels) {
+            l.enemies.clear();
+        }
+    }
     double eyeFrac() const { return game.eyeFrac(); }
     bool enemyFree(double x, double y, double m) const { return game.enemyFree(x, y, m); }
 
@@ -3283,6 +3291,41 @@ TEST(staircases_are_built_as_steps_you_can_walk_through) {
     CHECK(withTreads > flightsUp / 2 && flightsUp > 0);
 }
 
+// Nothing stands where you step onto a flight or off it: the landing at its foot (on the floor it goes up from) and
+// at its head (on the floor it arrives at) is clear on every map, and so is the spot you are put down at.
+TEST(stair_landings_are_never_blocked) {
+    int checked = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            std::vector<const MapLayout*> levels{&m};
+            for (const auto& f : m.floors) {
+                levels.push_back(f.get());
+            }
+            for (const MapLayout* L : levels) {
+                for (const Stair& st : L->stairs) {
+                    const IRect& r = st.rect;
+                    const bool alongX = r.width > r.height;
+                    // The end you walk on from on this floor: the foot of a flight going up, the head of a well.
+                    IRect landing = alongX ? IRect{st.up ? r.x - 90 : r.x + r.width, r.y, 90, r.height}
+                                           : IRect{r.x, st.up ? r.y - 90 : r.y + r.height, r.width, 90};
+                    for (size_t w = 0; w < L->walls.size(); w++) {
+                        CHECK_MSG(!L->walls[w].intersects(landing) || (L->wallTint[w] & kTintStep),
+                                  "layout %d seed %d level %d: something stands on a stair landing", layout,
+                                  static_cast<int>(seed), L->level);
+                    }
+                    for (const Door& d : L->doors) {
+                        CHECK(!d.rect().intersects(landing));
+                    }
+                    checked++;
+                }
+            }
+        }
+    }
+    CHECK(checked > 20);
+}
+
 TEST(stairs_do_not_block_movement_or_paths) {
     GameTest* tp = nullptr;
     CHECK(findMapWithFloors(tp));
@@ -3325,7 +3368,8 @@ TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
         CHECK(t->level() == st.toLevel);
         CHECK(t->levelKind() != 0);
         // We are on the flight (soldiers keep off it); stepping off it puts us somewhere reachable.
-        CHECK(t->onMainFloorArea(st.arrive.x, st.arrive.y));
+        CHECK_MSG(t->onMainFloorArea(st.arrive.x, st.arrive.y), "arrive %.0f,%.0f rect %d,%d %dx%d up %d free %d", st.arrive.x, st.arrive.y,
+                  st.rect.x, st.rect.y, st.rect.width, st.rect.height, st.up, t->isFree(st.arrive.x, st.arrive.y, 20));
         CHECK(t->stairs().size() == 1 && t->stairs()[0].toLevel == 0);          // the way back
         CHECK(t->wallCount() != groundWalls);
         // The enemies up here are on this floor's walkable area too.
@@ -3537,12 +3581,15 @@ TEST(you_can_shoot_up_and_down_a_stairwell) {
     t.addEnemyOn(above, target.x, target.y, fwd + cfg::kPi);
     const Vec2 me = at(0.25, 0);
     t.placePlayer(me.x, me.y, fwd);
+    t.setNoFloorHearing(true);   // the soldiers stay put to be shot at (a shot by the stairs would call them over)
     t.run(0.02);
     CHECK(t.level() != above);
     bool hit = false;
     for (double pitch = 0.3; pitch < 0.95 && !hit; pitch += 0.04) {
         t.enemiesOn(above).back().health = 1000;
         t.setPitch(pitch);
+        t.player().mag[t.player().weapon] = 30;
+        t.player().health = 1e6;
         t.shoot();
         t.run(0.6);
         hit = t.enemiesOn(above).back().health < 1000;
@@ -3562,6 +3609,8 @@ TEST(you_can_shoot_up_and_down_a_stairwell) {
     for (double pitch = -0.2; pitch > -1.0 && !hit; pitch -= 0.04) {
         t.enemiesOn(below).back().health = 1000;
         t.setPitch(pitch);
+        t.player().mag[t.player().weapon] = 30;
+        t.player().health = 1e6;   // the floor's own garrison may be shooting at us meanwhile
         t.shoot();
         t.run(0.6);
         hit = t.enemiesOn(below).back().health < 1000;
@@ -3646,6 +3695,74 @@ TEST(stair_exits_are_clear_and_soldiers_keep_off_the_flights) {
         }
         CHECK(!onFlight);
     }
+}
+
+// Soldiers on the floor above shoot down the stairwell at you when they can see you through it, and soldiers below
+// shoot up it; out of the line through the opening they cannot.
+TEST(soldiers_shoot_up_and_down_a_stairwell) {
+    GameTest t(3, 3, true);
+    Stair st{};
+    bool found = false;
+    for (const Stair& s : t.stairs()) {
+        if (s.up && !found) {
+            st = s;
+            found = true;
+        }
+    }
+    CHECK(found);
+    if (!found) {
+        return;
+    }
+    const bool alongX = st.rect.width > st.rect.height;
+    const double len = alongX ? st.rect.width : st.rect.height;
+    const double cx = st.rect.x + st.rect.width / 2.0, cy = st.rect.y + st.rect.height / 2.0;
+    auto at = [&](double p, double beyond) {
+        const double a = p * len + beyond;
+        return alongX ? Vec2{st.rect.x + a, cy} : Vec2{cx, st.rect.y + a};
+    };
+    const double fwd = alongX ? 0.0 : cfg::kPi / 2;
+    t.setNoFloorHearing(true);
+    t.clearAllSoldiers();   // only the one we place shoots
+    // Upstairs, a soldier at the head of the flight; you a third of the way up it, below him.
+    const int above = st.toLevel;
+    const Vec2 sp = at(1.0, 70);
+    Enemy& up = t.addEnemyOn(above, sp.x, sp.y, fwd + cfg::kPi);
+    up.stun = 0;
+    up.aw.state = AwareState::Alert;
+    const Vec2 me = at(0.3, 0);
+    t.placePlayer(me.x, me.y, fwd);
+    t.player().health = 1000;
+    t.run(4.0);
+    CHECK_MSG(t.player().health < 1000, "the soldier upstairs never hit you through the well");
+    CHECK(t.level() != above);
+    // Step back off the foot of the flight and round out of the line: nothing gets through the ceiling.
+    GameTest u(3, 3, true);
+    u.setNoFloorHearing(true);
+    u.clearAllSoldiers();
+    Enemy& up2 = u.addEnemyOn(above, sp.x, sp.y, fwd + cfg::kPi);
+    up2.stun = 0;
+    up2.aw.state = AwareState::Alert;
+    const Vec2 off = at(0.0, -70);
+    const Vec2 side = alongX ? Vec2{off.x, off.y + 160} : Vec2{off.x + 160, off.y};
+    u.placePlayer(u.isFree(side.x, side.y, 22) ? side.x : off.x, u.isFree(side.x, side.y, 22) ? side.y : off.y, fwd);
+    u.player().health = 1000;
+    u.run(4.0);
+    CHECK(u.player().health == 1000);
+    // Down: you at the head of the well upstairs, a soldier on the floor below past the foot of the flight.
+    t.player().health = 1000;
+    t.climb(st);
+    CHECK(t.level() == above);
+    const int below = t.stairs()[0].toLevel;
+    t.clearAllSoldiers();
+    const Vec2 low = at(0.0, -90);
+    Enemy& dn = t.addEnemyOn(below, low.x, low.y, fwd);
+    dn.stun = 0;
+    dn.aw.state = AwareState::Alert;
+    const Vec2 top = at(0.8, 0);
+    t.placePlayer(top.x, top.y, fwd + cfg::kPi);
+    t.player().health = 1000;
+    t.run(4.0);
+    CHECK_MSG(t.player().health < 1000, "the soldier downstairs never hit you up the well");
 }
 
 TEST(enemies_hunting_you_follow_you_up_the_stairs) {

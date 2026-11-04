@@ -6,6 +6,10 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 - Phase: medkit + shotgun reload (v11.3.0). `make` clean, `make test` **207 tests, 199702 checks, 0 failures**.
 - Branch: main.
 
+## Clear landings, fire through the well (v11.7.0)
+- `stairClearance` (MapGenerator): 100-unit landings at both ends plus rail strips must be free of walls, doors and arches in `findStairSpot`, are reserved on the ground, and carved + reserved on the floor above. `makeFloor` re-rolls the floor's rooms (up to 12 times) until `landingOpens` (body-size flood from the exit) reaches 70% of the floor. Exit point 60 past the end. No nudging of the player on arrival.
+- `updateWellFire`/`seesThroughWell` (GameLevels): soldiers on the floor up or down a nearby flight with a line to your eye through the opening (crossing point inside the rect, `los` on this floor, `otherFloorWallHit` on theirs) react (0.35-0.8 s), go Combat and fire every 0.45-0.8 s with a hit roll. `noFloorHearing` test switch.
+
 ## Continuous stairs (v11.6.0)
 - Flights climb a whole storey (`kStairClimb` 1.0, 8 treads); `updateStairs` sets `stairRise` = p (up-level) or p-1 (down-level) storeys and switches floors in place at p 0.52 / 0.48 (`switchLevel(..., seamless)`: no fade, velocity kept). `Stair::arrive` is now the exit point at the end of the flight on the destination floor (`stairExit` in MapGenerator). Invisible kTintVoid rails stop side entry and falling into the well; 0.55 guard rails round the well.
 - Mesh: stair rects cut out of ceilings (flights going up) and floors (flights coming up); `buildBelowMesh` now builds any other floor (`wantedOtherFloor`): an upper floor always shows the ground; the ground/basement shows the nearest stair's floor within 900 units. The ground building's painted storey is suppressed while its real upper floor is drawn. Rebuild ~1 ms.
