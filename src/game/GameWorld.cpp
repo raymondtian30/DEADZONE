@@ -760,7 +760,7 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
         // (A round that began this frame already inside the door was counted when it went in.)
         if (h.door >= 0 && !doorBoxes[static_cast<size_t>(h.door)].r.contains(bullet.px, bullet.py) && std::none_of(path.doorHits.begin(), path.doorHits.end(),
                                         [&](const BulletPath::DoorHit& d) { return d.door == h.door; })) {
-            path.doorHits.push_back({h.door, bullet.doorDmg, h.hx, h.hy});
+            path.doorHits.push_back({h.door, bullet.damage, h.hx, h.hy});   // the door takes the round's damage
         }
         if (h.idx >= 0 && materials::hitPoints(wallMat[static_cast<size_t>(h.idx)]) > 0) {
             path.struck.push_back({h.idx, bullet.damage, h.hx, h.hy});

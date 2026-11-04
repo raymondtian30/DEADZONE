@@ -9,6 +9,7 @@
 // owns and wears. Stored as a tiny text file.
 struct Profile {
     int money = 0;
+    int xp = 0;                   // experience: every point scored adds to it (never below zero)
     int uniform = 0;
     int helmet = 0;
     int nvg = 0;                  // equipped night vision (0 = none)

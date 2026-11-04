@@ -1828,6 +1828,12 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
         panel(g, WIDTH - 50 - w, 40, w, 40, 20, 190);
         g.setColor(RGBA(120, 230, 140));
         g.drawString(m, WIDTH - 50 - w + 20, 67);
+        // Experience chip beside it.
+        const std::string x = "XP " + std::to_string(profile.xp);
+        const double xw = g.stringWidth(x) + 40;
+        panel(g, WIDTH - 60 - w - xw, 40, xw, 40, 20, 190);
+        g.setColor(kGold);
+        g.drawString(x, WIDTH - 60 - w - xw + 20, 67);
     }
 
     // Tabs.

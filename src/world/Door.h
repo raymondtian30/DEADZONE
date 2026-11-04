@@ -12,9 +12,9 @@ struct Door {
     bool locked = false;
     bool sealed = false;   // a stage gate: shut until its section is cleared; cannot be picked or kicked
     bool manual = false;   // a stage gate once cleared: unlocked, but only the player opens it (soldiers will not)
-    float damage = 0;      // door damage taken from gunfire; at kBreakDamage it breaks
+    float damage = 0;      // hit points lost (gunfire, melee, blasts); at kHitPoints it breaks
     bool broken = false;
-    static constexpr float kBreakDamage = 12;   // normal bullets (a shotgun shell counts as 6)
+    static constexpr float kHitPoints = 150;   // any damage counts: rounds by their damage, melee, explosions
     bool kicked = false;  // bangs against its stop when fully open  // needs a lockpick (quiet, slow) or a kick (loud, fast)
 
     Door(double x_, double y_, double w_, double h_, double slideX_, double slideY_)

@@ -335,7 +335,8 @@ void Game::intimidate() {
     e.vx = e.vy = 0;
     surrenders++;
     if (!innocent) {
-        player.score += bal::SURRENDER_SCORE;   // a bystander is no prize; no caption either way, the hands say it
+        addPoints(bal::SURRENDER_SCORE);
+        saveProfile();   // a bystander is no prize; no caption either way, the hands say it
     }
 }
 
@@ -1193,8 +1194,10 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
         return;
     }
     if (e.health <= 0) {
+        if (!e.wasCivilian) {
+            addPoints(100);   // before killEnemy, which saves the profile (a surrendered civilian earns nothing)
+        }
         killEnemy(e, headshot);
-        player.score += 100;
         return;
     }
     if (e.voiceCd <= 0.5 && rand.nextDouble() < 0.75) {
@@ -1236,10 +1239,10 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     spillBlood(enemy.x, enemy.y, player.x, player.y, headshot ? 1.6 : 1.0, true);
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
     if (enemy.civilian || enemy.wasCivilian) {
-        // Shooting a bystander: no reward, a score and money penalty.
+        // Shooting a bystander: no reward and a points penalty (which comes off your experience too; money is
+        // untouched).
         civiliansKilled++;
-        player.score -= bal::PENALTY_CIVILIAN_SCORE;
-        profile_.money = std::max(0, profile_.money - bal::PENALTY_CIVILIAN_MONEY);
+        addPoints(-bal::PENALTY_CIVILIAN_SCORE);
         saveProfile();
         civilianNoticeT = 5.0;   // the only thing said: a note in the bottom corner
         // A soldier who sees the body gets suspicious: a dead bystander is a reason to look around, so there

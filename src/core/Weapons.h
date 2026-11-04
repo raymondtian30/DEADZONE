@@ -196,11 +196,11 @@ struct MeleeDef {
 
 inline const MeleeDef& melee(int id) {
     static const MeleeDef kMelee[MELEE_COUNT] = {
-        {"COMBAT KNIFE", "Fast and nearly silent. From behind on someone who has not noticed you it kills outright.",
+        {"COMBAT KNIFE", "Fast and nearly silent. Every hit that lands kills.",
          45, 108, 0.42, 40, 0.3},
-        {"MACHETE", "Heavy chop, longer reach. Two hits kill; a bit louder.", 70, 132, 0.72, 48, 0.5},
-        {"CROWBAR", "Staggers whoever it hits for a couple of seconds, but it clangs.", 50, 122, 0.85, 70, 2.0},
-        {"TOMAHAWK", "Quick, hard hit with decent reach. Breaks crates in one swing.", 58, 116, 0.55, 45, 0.6},
+        {"MACHETE", "Heavy chop, longer reach; a bit louder. Kills in one hit.", 70, 132, 0.72, 48, 0.5},
+        {"CROWBAR", "Kills in one hit, but it is slow and it clangs.", 50, 122, 0.85, 70, 2.0},
+        {"TOMAHAWK", "Quick, hard hit with decent reach. Kills in one hit and breaks crates in one swing.", 58, 116, 0.55, 45, 0.6},
     };
     return kMelee[id];
 }

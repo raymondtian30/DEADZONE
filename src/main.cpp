@@ -538,6 +538,7 @@ int main(int argc, char** argv) {
                     if (a == MenuAction::Resume) {
                         enterPlay();
                     } else if (a == MenuAction::Restart) {
+                        game.saveProfile();
                         game.regenerateMap();
                         enterPlay();
                     } else if (a == MenuAction::Loadout) {
@@ -547,6 +548,7 @@ int main(int argc, char** argv) {
                         settingsFrom = Screen::Paused;
                         enterMenu(Screen::Settings);
                     } else if (a == MenuAction::MainMenu) {
+                        game.saveProfile();
                         game.newLevel(mainMenu.layout());
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
@@ -604,6 +606,7 @@ int main(int argc, char** argv) {
                 break;
             }
         }
+        game.saveProfile();   // points scored since the last save count as experience
     }
 
     canvas.shutdown();

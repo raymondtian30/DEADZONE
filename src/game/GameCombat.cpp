@@ -147,7 +147,8 @@ void Game::kickDoor() {
     playerNoise(bal::NOISE_DOOR_KICK, sound::Category::Door, "DOOR KICK");
     muzzle = 0.05;
     recoil = std::min(14.0, recoil + 2);
-    player.score += 5;
+    addPoints(5);
+    saveProfile();
 
     // Blast cone behind the door: stagger + damage campers.
     double bx = door.centerX() + fx * 60;
@@ -263,7 +264,6 @@ void Game::shootOne() {
         bullet.damage = wd.damage * (suppressedNow() ? 0.85 : 1.0);
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
-        bullet.doorDmg = wd.pellets > 1 ? 6.0 / wd.pellets : 1.0;
         if (pellet == 0) {
             createMuzzleSmoke(bullet.x, bullet.y);
         }
@@ -375,8 +375,7 @@ void Game::updateMelee(double dt) {
     }
 }
 
-// The blow lands: the nearest soldier in front within reach, or a prop. From behind on someone who
-// has not noticed you, a blade kills outright.
+// The blow lands: the nearest soldier in front within reach (killed outright), props, a door, windows.
 void Game::strikeMelee() {
     const loadout::MeleeDef& md = loadout::melee(player.melee);
     Enemy* best = nullptr;
@@ -400,10 +399,8 @@ void Game::strikeMelee() {
     bool hit = false;
     if (best != nullptr) {
         Enemy& e = *best;
-        const bool behind = std::fabs(normAng(std::atan2(player.y - e.y, player.x - e.x) - e.facing)) > 2.0;
-        const bool unaware = e.aw.state <= AwareState::Suspicious;
-        const bool backstab = behind && unaware && player.melee != loadout::CROWBAR;
-        damageEnemy(e, md.damage * (backstab ? 5.0 : 1.0), player.x, player.y, false);
+        // Any melee hit that lands kills outright.
+        damageEnemy(e, std::max(md.damage, e.health + 1.0), player.x, player.y, false);
         if (!e.dead) {
             e.stun = std::max(e.stun, md.stun);
             e.burstLeft = 0;
@@ -428,6 +425,17 @@ void Game::strikeMelee() {
         }
         damageWall(static_cast<int>(i), md.damage * (player.melee == loadout::TOMAHAWK ? 2.0 : 1.2), nx, ny);
         hit = true;
+    }
+    // A closed door in reach takes the blow (the same damage the weapon does to props).
+    {
+        const RayHit dh = raycast(player.x, player.y, player.angle, md.reach, 0.5);
+        if (dh.door >= 0) {   // raycast reports a door only when it is nearer than any wall, within reach
+            const Door& door = doors[static_cast<size_t>(dh.door)];
+            if (!door.broken && !door.sealed && door.closed()) {
+                damageDoor(dh.door, md.damage * (player.melee == loadout::TOMAHAWK ? 2.0 : 1.2), dh.hx, dh.hy);
+                hit = true;
+            }
+        }
     }
     // Windows in reach shatter (three rays across the swing).
     for (const double off : {-0.25, 0.0, 0.25}) {
@@ -1429,6 +1437,25 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
         }
     }
     damageWallsNear(x, y, radius, damage * 1.5);
+    // Closed doors in the blast take damage like the walls round them: measured to the nearest point of the door,
+    // and only with a clear line to it (not through a wall).
+    for (size_t i = 0; i < doors.size(); i++) {
+        const Door& d = doors[i];
+        if (d.broken || d.sealed || !d.closed()) {
+            continue;
+        }
+        const double nx = std::max<double>(d.x, std::min<double>(x, d.x + d.w));
+        const double ny = std::max<double>(d.y, std::min<double>(y, d.y + d.h));
+        const double dd = std::hypot(nx - x, ny - y);
+        if (dd >= radius) {
+            continue;
+        }
+        const double tx = nx + (dd > 0 ? (x - nx) / dd * 6 : 0), ty = ny + (dd > 0 ? (y - ny) / dd * 6 : 0);
+        if (dd > 8 && !los(x, y, tx, ty, 0.7)) {
+            continue;
+        }
+        damageDoor(static_cast<int>(i), damage * 1.5 * (1 - dd / radius), nx, ny);
+    }
     breakLightsNear(x, y, radius * 0.9);
 }
 
@@ -2001,7 +2028,7 @@ void Game::shatterEveryOtherPane() {
     }
 }
 
-// Gunfire wears a door down; it bursts off its hinges when the damage adds up (12 plain rounds, or 2 shotgun shells).
+// Damage wears a door down (rounds by their damage, melee, blasts); it bursts off its hinges at Door::kHitPoints.
 void Game::damageDoor(int doorIdx, double units, double x, double y) {
     if (doorIdx < 0 || doorIdx >= static_cast<int>(doors.size())) {
         return;
@@ -2012,7 +2039,7 @@ void Game::damageDoor(int doorIdx, double units, double x, double y) {
     }
     d.damage += static_cast<float>(units);
     createWallDebris(x, y, 0.5);
-    if (d.damage + 1e-4f < Door::kBreakDamage) {
+    if (d.damage + 1e-4f < Door::kHitPoints) {
         return;
     }
     d.broken = true;

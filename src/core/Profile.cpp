@@ -83,6 +83,9 @@ bool Profile::load(const std::string& path) {
         if (!(ls >> key >> value)) {
             continue;
         }
+        if (key == "xp") {
+            xp = static_cast<int>(std::max(0LL, std::min(value, 999999999LL)));
+        }
         if (key == "money") {
             money = static_cast<int>(std::max(0LL, std::min(value, 99999999LL)));
         } else if (key == "uniform") {
@@ -196,6 +199,7 @@ bool Profile::save(const std::string& path) const {
         return false;
     }
     out << "money " << money << "\n"
+        << "xp " << xp << "\n"
         << "uniform " << uniform << "\n"
         << "helmet " << helmet << "\n"
         << "nvg " << nvg << "\n"

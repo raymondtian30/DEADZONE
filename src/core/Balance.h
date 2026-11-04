@@ -215,7 +215,6 @@ inline constexpr double GUNSHOT_VOLUME = 0.5;
 
 // ---- civilians ----
 inline constexpr int PENALTY_CIVILIAN_SCORE = 500;
-inline constexpr int PENALTY_CIVILIAN_MONEY = 150;
 
 // ---- medkits ----
 inline constexpr double MEDKIT_TIME = 2.0;        // seconds to use one

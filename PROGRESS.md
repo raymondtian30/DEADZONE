@@ -6,6 +6,11 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 - Phase: medkit + shotgun reload (v11.3.0). `make` clean, `make test` **207 tests, 199702 checks, 0 failures**.
 - Branch: main.
 
+## XP, one-shot melee, door hit points (v11.5.0)
+- `Profile::xp` (saved as `xp`); `Game::addPoints` adds to score and XP (floored at 0). Civilian kill: -500 points/XP, money untouched (`PENALTY_CIVILIAN_MONEY` removed). Kill points awarded before `killEnemy` saves; none for a surrendered civilian. Profile saved on pause Restart/MainMenu and at exit. XP chip next to money in the menu (not seen on screen).
+- Melee: any hit kills (`strikeMelee`). Doors: `Door::kHitPoints` 150, rounds by `bullet.damage`, melee swings and blasts (LOS-checked, nearest point) damage closed doors. Enemy rounds still do not damage doors.
+- Stairs (requested: continuous flights, shoot up/down the stairwell, no teleport) not started yet.
+
 ## Gun detail and visible reloads (v11.4.0)
 - Viewmodel, melee and gunsmith preview use `m3::rasterize` (`Game::drawHeldModel`; `Light::perPixel`, `RasterClip::alwaysSupersample`) instead of the painter's `m3::render`. Hands no longer forced over the gun (real depth).
 - `Model::bevel` (B sets 3.2 mm) makes boxes `bevelBox`; `Model::prism` extrudes concave outlines (ear clipping); cylinder caps are fans; `B::cyl` raises side counts; `finish()` sets gloss.

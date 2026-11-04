@@ -367,7 +367,7 @@ void Game::drawHUD(Canvas& g) {
     // A civilian was shot: the one note about it, in the bottom-right corner.
     if (civilianNoticeT > 0) {
         const std::string head = "YOU KILLED A NON-HOSTILE";
-        const std::string tail = "-" + std::to_string(bal::PENALTY_CIVILIAN_SCORE) + " POINTS   -$" + std::to_string(bal::PENALTY_CIVILIAN_MONEY);
+        const std::string tail = "-" + std::to_string(bal::PENALTY_CIVILIAN_SCORE) + " POINTS";
         const double fade = std::min(1.0, civilianNoticeT / 1.0);
         g.setFont(15, true);
         const int w = std::max(g.stringWidth(head), g.stringWidth(tail)) + 28;

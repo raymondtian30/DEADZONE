@@ -342,6 +342,11 @@ public:
     void dropDemoGrenade();
     void moveToCenter();
     void skipFade() { fadeIn = 0; }
+    // Points scored this round; every point also counts as experience in the profile, which never drops below 0.
+    void addPoints(int pts) {
+        player.score += pts;
+        profile_.xp = std::max(0, profile_.xp + pts);
+    }
     // Screenshots: empty the magazine and freeze-frame a reload at `frac` of the way through (add --frames 2).
     void startReloadAt(double frac) {
         player.mag[player.weapon] = 0;

@@ -115,6 +115,7 @@ struct GameTest {
         game.invalidateWindowRows();
     }
     windows::Row windowRow(int wall) const { return game.windowRow(wall); }
+    void blastAt(double x, double y, double radius, double damage) { game.blast(x, y, radius, damage, "test"); }
     void setWallMat(size_t wall, WallMat m) {
         game.wallMat[wall] = m;
         game.invalidateWindowRows();
@@ -2038,8 +2039,11 @@ TEST(a_melee_swing_breaks_a_window_in_reach) {
     CHECK(t.paneBroken(key));
 }
 
-TEST(doors_break_after_two_shotgun_shells_or_twelve_plain_rounds) {
+// A door has 150 hit points and every round takes its damage off them: six M4 rounds (25), two shotgun shells
+// (9 pellets x 13).
+TEST(doors_have_150_hit_points_and_break_from_damage) {
     using namespace loadout;
+    CHECK(Door::kHitPoints == 150);
     for (int weapon : {SHOTGUN, M4}) {
         GameTest t;
         t.setMap({}, {Door(1700, 940, 30, 140, 0, 140)});
@@ -2048,7 +2052,8 @@ TEST(doors_break_after_two_shotgun_shells_or_twelve_plain_rounds) {
         t.applyKit(k);
         t.select(0);
         t.placePlayer(1560, 1010, 0);   // close: every pellet lands on the door
-        const int need = weapon == SHOTGUN ? 2 : 12;
+        const int need = static_cast<int>(std::ceil(Door::kHitPoints / (def(weapon).damage * def(weapon).pellets) - 1e-9));
+        CHECK(need == (weapon == SHOTGUN ? 2 : 6));
         for (int i = 0; i < need; i++) {
             CHECK_MSG(!t.door(0).broken, "weapon %d broke early at shot %d dmg %.2f", weapon, i, t.door(0).damage);
             t.shoot();
@@ -2059,6 +2064,36 @@ TEST(doors_break_after_two_shotgun_shells_or_twelve_plain_rounds) {
         t.run(1.0);
         CHECK(!t.door(0).closed());   // it has swung out of the way
     }
+}
+
+// Melee swings and explosions damage doors too.
+TEST(melee_and_blasts_break_doors) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({}, {Door(1700, 940, 30, 140, 0, 140)});
+    t.setMelee(TOMAHAWK);
+    t.placePlayer(1655, 1010, 0);
+    int swings = 0;
+    while (!t.door(0).broken && swings < 20) {
+        const float before = t.door(0).damage;
+        t.melee();
+        t.run(1.0);
+        CHECK(t.door(0).broken || t.door(0).damage > before);   // every swing takes hit points off
+        swings++;
+    }
+    CHECK(t.door(0).broken);
+    CHECK(swings == static_cast<int>(std::ceil(Door::kHitPoints / (melee(TOMAHAWK).damage * 2.0) - 1e-9)));
+    GameTest g;
+    g.setMap({}, {Door(1700, 940, 30, 140, 0, 140)});
+    g.placePlayer(800, 1010, 0);
+    g.blastAt(1650, 1010, 260, 120);
+    CHECK(g.door(0).damage > 0);
+    // Not through a wall: the same blast behind a wall leaves the door alone.
+    GameTest w;
+    w.setMap({{1600, 700, 30, 700}}, {Door(1700, 940, 30, 140, 0, 140)});
+    w.placePlayer(800, 1010, 0);
+    w.blastAt(1560, 1010, 260, 120);
+    CHECK(w.door(0).damage == 0);
 }
 
 TEST(aimed_rounds_hit_far_away_enemies_despite_the_slight_drop) {
@@ -2429,6 +2464,7 @@ TEST(profile_saves_and_loads_what_you_own) {
     const std::string path = "build/test_profile.txt";
     Profile a;
     a.money = 777;
+    a.xp = 12345;
     a.uniform = 3;
     a.buyOrEquipHelmet(0);
     a.helmetsOwned |= (1u << 2) | (1u << 4);
@@ -2438,7 +2474,7 @@ TEST(profile_saves_and_loads_what_you_own) {
     CHECK(a.save(path));
     Profile b;
     CHECK(b.load(path));
-    CHECK(b.money == 777 && b.uniform == 3 && b.helmet == 4 && b.nvg == 1);
+    CHECK(b.money == 777 && b.xp == 12345 && b.uniform == 3 && b.helmet == 4 && b.nvg == 1);
     CHECK(b.ownsHelmet(2) && b.ownsHelmet(4) && !b.ownsHelmet(5));
     CHECK(b.ownsNvg(1) && !b.ownsNvg(2));
     std::remove(path.c_str());
@@ -3608,27 +3644,29 @@ TEST(melee_weapons_are_defined_sensibly) {
     CHECK(melee(CROWBAR).stun > melee(KNIFE).stun);
 }
 
-TEST(a_knife_in_the_back_of_someone_who_has_not_noticed_you_kills_outright) {
-    auto swing = [](bool fromBehind, bool aware, int kind) {
+// Every melee hit that lands kills, whichever weapon, from the front or behind, aware or not.
+TEST(every_melee_hit_kills_outright) {
+    auto swing = [](bool fromBehind, bool aware, int kind, double health) {
         GameTest t;
         t.setMap({});
         t.setMelee(kind);
         t.placePlayer(1000, 1000, 0);
         Enemy& e = t.addEnemy(1050, 1000, fromBehind ? 0.0 : cfg::kPi, bal::Personality::Cautious);
         e.stun = 1000;
+        e.health = health;
         if (aware) {
             e.aw.state = AwareState::Alert;
         }
         t.melee();
         t.run(1.0);
-        return t.enemy(0).dead ? 60.0 : 60.0 - t.enemy(0).health;
+        return t.enemy(0).dead;
     };
-    CHECK(swing(true, false, loadout::KNIFE) >= 60);          // from behind, unaware: dead
-    CHECK(swing(false, false, loadout::KNIFE) < 60);          // face to face: a hurt man, not a dead one
-    CHECK(swing(false, false, loadout::KNIFE) > 30);
-    CHECK(swing(true, true, loadout::KNIFE) < 60);            // he knows you are there: no silent kill
-    CHECK(swing(true, false, loadout::CROWBAR) < 60);         // a crowbar is not a blade
-    CHECK(swing(false, false, loadout::MACHETE) > swing(false, false, loadout::KNIFE));
+    for (int kind = 0; kind < loadout::MELEE_COUNT; kind++) {
+        for (int k = 0; k < 4; k++) {
+            CHECK_MSG(swing(k & 1, k & 2, kind, 60), "melee %d, case %d", kind, k);
+        }
+        CHECK_MSG(swing(false, true, kind, 1000), "melee %d against a very tough soldier", kind);
+    }
 }
 
 TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
@@ -3646,7 +3684,7 @@ TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
     t.run(1.2);
     CHECK(t.enemy(0).health == 60);                                   // missed: too far
     CHECK(t.swingT() == 0);
-    // Close enough: it hurts, staggers, and the whole neighbourhood hears the clang.
+    // Close enough: it kills, and the whole neighbourhood hears the clang.
     GameTest u;
     u.setMap({});
     u.setMelee(loadout::CROWBAR);
@@ -3656,8 +3694,7 @@ TEST(melee_has_reach_stuns_makes_noise_and_cannot_be_spammed) {
     u.sounds().clear();
     u.melee();
     u.run(0.6);
-    CHECK(u.enemy(0).health < 60);
-    CHECK(u.enemy(0).stun > 0.5);
+    CHECK(u.enemy(0).dead);
     double loudest = 0;
     for (const SoundEvent& e : u.sounds()) {
         loudest = std::max(loudest, e.db);
@@ -4383,9 +4420,41 @@ TEST(civilians_wander_cost_points_when_shot_and_hidden_gunmen_draw) {
     t.enemy(0).civilian = true;
     t.enemy(0).civvies = true;
     const int score = t.player().score;
+    t.profile().money = 400;
+    t.profile().xp = 2000;
     t.damage(0, 1000);
     CHECK(t.enemy(0).dead && t.player().score == score - bal::PENALTY_CIVILIAN_SCORE);
     CHECK(t.killCount() == 0);                      // not counted as a kill
+    CHECK(t.profile().money == 400);                // money is untouched
+    CHECK(t.profile().xp == 2000 - bal::PENALTY_CIVILIAN_SCORE);   // the points come off experience
+    // Experience never goes below zero.
+    GameTest z;
+    z.setMap({});
+    z.placePlayer(1000, 1800, 0);
+    z.addEnemy(1800, 1800, cfg::kPi, bal::Personality::Cautious);
+    z.enemy(0).civilian = true;
+    z.profile().xp = 100;
+    z.damage(0, 1000);
+    CHECK(z.profile().xp == 0);
+    // Points scored count as experience too.
+    GameTest k;
+    k.setMap({});
+    k.placePlayer(1000, 1800, 0);
+    k.addEnemy(1800, 1800, cfg::kPi, bal::Personality::Cautious);
+    k.profile().xp = 0;
+    const int before = k.player().score;
+    k.damage(0, 1000);
+    CHECK(k.player().score > before && k.profile().xp == k.player().score - before);
+    // Killing a civilian who had surrendered earns nothing: only the penalty.
+    GameTest s2;
+    s2.setMap({});
+    s2.placePlayer(1000, 1800, 0);
+    s2.addEnemy(1800, 1800, cfg::kPi, bal::Personality::Cautious);
+    s2.enemy(0).wasCivilian = true;
+    s2.profile().xp = 5000;
+    const int sb = s2.player().score;
+    s2.damage(0, 1000);
+    CHECK(s2.player().score == sb - bal::PENALTY_CIVILIAN_SCORE && s2.profile().xp == 5000 - bal::PENALTY_CIVILIAN_SCORE);
     // Nobody turns hostile just for being close to the player.
     GameTest h;
     h.setMap({});

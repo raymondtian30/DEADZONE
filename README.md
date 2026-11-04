@@ -60,7 +60,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | R | Reload |
 | Z | Melee swing |
 | F | Context key. With a door in front of the crosshair it opens it quietly (**hold** to pick a locked door). Otherwise it **intimidates**: shout at whoever your crosshair is on (within about 15 m). Only **half** of those shouted at give up: an unaware or suspicious soldier, or a civilian, drops their weapon and surrenders (hands up, then a soldier is gone while a civilian kneels with hands on head until you have been out of sight beyond about 15 m for a few seconds, then gets up; roughly one in three goes for a loose gun within reach if there is one, otherwise they just carry on as a bystander) (the crosshair turns green when the shout would reach someone, and a hint names the key for the first few seconds); +100 points for a soldier, nothing for a civilian, and shooting a surrendering civilian still costs the civilian penalty). The other half refuse. A soldier who refuses **shakes his head** and either opens fire a moment later or **runs and radios for backup** (an even split); a civilian who refuses just runs. A soldier who is already alert never surrenders and always fights. There are no captions for any of it: you read the hands and the head. The shout is loud |
-| (shoot a door) | Doors can be shot to pieces: 12 normal rounds, or 2 shotgun shells (a shell counts as 6 rounds). Sealed gates cannot |
+| (damage a door) | A door has **150 hit points**. Every round takes its damage off them (6 M4 rounds, 2 shotgun shells), and so do melee swings and explosions; at zero it bursts off its hinges. Sealed gates cannot be broken |
 | J | Laser sight on / off (a laser that is off also drops its hip-fire bonus) |
 | Y | Flashlight on / off |
 | N | Night vision on / off (if goggles are fitted) |
@@ -141,13 +141,13 @@ Press the key of the gun in hand (**1** or **2**) again to put it away (or **0**
 
 ### Melee
 
-Press **Z** to swing the blade or bar on your belt (pick it in the Loadout tab). Hits land in the middle of the swing on the nearest soldier in front of you within reach, and break any breakable props there too. You cannot fire mid-swing. Back-stabbing a soldier who has not noticed you (unaware or only suspicious) with any blade kills outright.
+Press **Z** to swing the blade or bar on your belt (pick it in the Loadout tab). Hits land in the middle of the swing on the nearest soldier in front of you within reach, and break any breakable props there too. You cannot fire mid-swing. **Every melee hit that lands kills outright**, from the front or behind; the weapons differ in reach, speed and noise. The damage column is what they do to props and doors.
 
 | Melee | Damage | Reach | Swing | Noise | Notes |
 |---|---|---|---|---|---|
 | Combat knife | 45 | short | 0.42 s | 40 dB | Nearly silent |
-| Machete | 70 | long | 0.72 s | 48 dB | Two hits kill |
-| Crowbar | 50 | long | 0.85 s | 70 dB | Staggers for 2 s, no back-stab; clangs |
+| Machete | 70 | long | 0.72 s | 48 dB | A bit louder |
+| Crowbar | 50 | long | 0.85 s | 70 dB | Slow, and it clangs |
 | Tomahawk | 58 | medium | 0.55 s | 45 dB | Smashes props twice as hard |
 
 Numbers in `melee()` in [src/core/Weapons.h](src/core/Weapons.h).
@@ -265,7 +265,7 @@ Maps carry more detail: street lamps that glow at night, windows that light up, 
 
 ## Civilians
 
-Some streets and sections have **civilians**: people in ordinary clothes (a jacket, a cap or beanie, no vest, no weapon in sight) who wander near where they were found and run when shots ring out or you aim at them. **Shooting one costs 500 points and $150** and gets no kill reward, so look before you fire. Killing a hostile adds an ENEMY KILLED line to the kill feed under the minimap in the top-right corner; a civilian turning hostile raises no alert or message at all, and killing a civilian puts "YOU KILLED A NON-HOSTILE" in the bottom-right corner. Shooting a bystander also sends the other bystanders nearby running, and a soldier who sees the body becomes suspicious. Bystanders never count toward clearing a section, so a gate can always be opened without hurting an innocent. **Civilians are never hostile on their own, and running scared does not change that.** The only way one turns hostile is a **gun lying on the floor**: a hostile soldier has a 10% chance (`bal::GUN_DROP_CHANCE`) of dropping a gun where he dies, and a civilian within about 3.5 m (`bal::CIVILIAN_GUN_RANGE`) with a clear line to it walks over, picks it up and fights like any soldier (killing them carries no civilian penalty). A dropped gun shows as a dark pistol shape on the floor; keep the area clear of bystanders, or stay away from them, when you shoot a soldier. Numbers are in `bal::PENALTY_CIVILIAN_*` in [src/core/Balance.h](src/core/Balance.h).
+Some streets and sections have **civilians**: people in ordinary clothes (a jacket, a cap or beanie, no vest, no weapon in sight) who wander near where they were found and run when shots ring out or you aim at them. **Shooting one costs 500 points** (your money is untouched) and gets no kill reward, so look before you fire. Points also count as **experience (XP)**: every point you score adds to the XP shown next to your money in the menu, and lost points come off it, but XP never goes below zero. Killing a hostile adds an ENEMY KILLED line to the kill feed under the minimap in the top-right corner; a civilian turning hostile raises no alert or message at all, and killing a civilian puts "YOU KILLED A NON-HOSTILE" in the bottom-right corner. Shooting a bystander also sends the other bystanders nearby running, and a soldier who sees the body becomes suspicious. Bystanders never count toward clearing a section, so a gate can always be opened without hurting an innocent. **Civilians are never hostile on their own, and running scared does not change that.** The only way one turns hostile is a **gun lying on the floor**: a hostile soldier has a 10% chance (`bal::GUN_DROP_CHANCE`) of dropping a gun where he dies, and a civilian within about 3.5 m (`bal::CIVILIAN_GUN_RANGE`) with a clear line to it walks over, picks it up and fights like any soldier (killing them carries no civilian penalty). A dropped gun shows as a dark pistol shape on the floor; keep the area clear of bystanders, or stay away from them, when you shoot a soldier. The number is `bal::PENALTY_CIVILIAN_SCORE` in [src/core/Balance.h](src/core/Balance.h).
 
 Soldiers of a section you have not reached yet neither see nor hear you, and are not alerted by radio or a squad mate's death, so one firefight does not wake the whole map. Alerts also do not carry across open ground: a soldier more than about 32 m from your shot (22 m from a squad mate's) with no line to it only turns suspicious and goes to look, so killing one enemy no longer sends the whole map charging. Staged maps also have slightly smaller garrisons (at most 11 per section). Soldiers wear a black and crimson shoulder flag, you wear red, white and blue. Dead soldiers fall as ragdolls. Grenades and exploding barrels now show a fireball and smoke and shake the screen (more the closer you are).
 
@@ -398,4 +398,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.4.1
+version 11.5.0
