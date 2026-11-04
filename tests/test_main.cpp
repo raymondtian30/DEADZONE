@@ -404,6 +404,16 @@ struct GameTest {
     void kick() { game.kickDoor(); }
     void unsealGate(size_t i) { game.doors[static_cast<size_t>(game.stages[i].gate)].sealed = false; }
     int slotLaserSide(int slot) { return game.slotFit[slot].laserSide; }
+    void setTilt(bool on) { game.tiltCam = on; }
+    void setGpuFailed(bool on) { game.gpuFailed = on; }
+    double pitchMax() { return game.pitchMax(); }
+    bool tiltPt(double x, double y, double& ox, double& oy, double& k) { return game.tiltPoint(x, y, ox, oy, &k); }
+    double tiltDepthAt(double x, double y, double d) { return game.tiltDepth(x, y, d); }
+    double camFocal() { return game.focal(); }
+    double camHorizon() { return game.cameraHorizon(); }
+    void setPitchRaw(double p) { game.player.pitch = p; }
+    double eyeHeightUnits() { return game.eyeFrac() * cfg::WALL_WORLD_HEIGHT; }
+    Projection projectAt(double d, double h) { return game.projectHeight(d, h); }
     void melee() { game.meleeKey(); }
     void jumpKey() { game.jump(); }
     void medkit() { game.useMedkit(); }
@@ -3010,7 +3020,7 @@ TEST(attachment_rules_fit_the_right_guns) {
         for (int w = 0; w < WEAPON_COUNT; w++) {
             fitsAny += attach::fits(w, id);
         }
-        CHECK_MSG(fitsAny > 0, "%s fits nothing", attach::def(id).name);
+        CHECK_MSG(fitsAny > 0 || id == attach::RAIL_KIT, "%s fits nothing", attach::def(id).name);   // the kit is retired: rails are on every gun
         CHECK_MSG(attach::def(id).price > 0, "%s is free", attach::def(id).name);
     }
     CHECK(!attach::fits(M4, attach::RED_DOT));            // the M4 already wears one
@@ -4146,138 +4156,164 @@ TEST(melee_breaks_props_in_front_of_you) {
     CHECK(u.hp(4) > 0);
 }
 
-TEST(rails_let_you_slide_the_optic_and_move_the_laser) {
+TEST(every_gun_wears_rails_and_the_rail_kit_is_no_longer_a_choice) {
     using namespace loadout;
-    auto build = [](attach::Fit f) {
-        gunmodel::Params p;
-        p.weapon = AK;
-        p.fit = f;
-        return gunmodel::build(p);
-    };
-    attach::Fit base;
-    base[attach::OPTIC] = attach::HOLO;
-    base[attach::LASER] = attach::LASER_RED;
-    const gunmodel::Result plain = build(base);
-    // Mounts are ignored until the rail kit is on.
-    attach::Fit slid = base;
-    slid.opticSlide = 5;
-    slid.laserSlide = 4;
-    slid.laserSide = 1;
-    slid.clampMounts();
-    CHECK(slid.opticSlide == 0 && slid.laserSlide == 0 && slid.laserSide == 0);
-    const gunmodel::Result ignored = build(slid);
-    CHECK(std::fabs(ignored.laserLens.z - plain.laserLens.z) < 1e-9 && std::fabs(ignored.opticMid.z - plain.opticMid.z) < 1e-9);
-    // With rails: the optic slides forward along the top (and the gun comes with it so the eye relief holds),
-    // the laser slides and changes side.
-    base[attach::RAIL] = attach::RAIL_KIT;
-    const gunmodel::Result railed = build(base);
-    CHECK(railed.model.polys.size() > plain.model.polys.size() + 20);          // there are rails to see
-    attach::Fit m = base;
-    m.opticSlide = 5;
-    m.laserSlide = 4;
-    m.laserSide = 1;
-    m.clampMounts();
-    const gunmodel::Result moved = build(m);
-    CHECK(std::fabs(moved.opticMid.z - railed.opticMid.z - 0.05) < 1e-6);
-    CHECK(std::fabs(moved.adsDepth - (railed.adsDepth - 0.05)) < 1e-6);
-    CHECK(std::fabs(moved.laserLens.z - railed.laserLens.z - 0.04) < 1e-6);
-    CHECK(moved.laserLens.x < 0 && railed.laserLens.x > 0);                    // right side -> left side
-    attach::Fit top = base;
-    top.laserSide = 2;
-    CHECK(build(top).laserLens.y > railed.laserLens.y + 0.03);
-    // The sight line still sits on the aim line wherever the optic is.
-    CHECK(std::fabs(moved.sight.y - moved.sightHeight) < 1e-6);
-    // The rails can be clicked: four spots on a railed gun, none otherwise, all on the gun.
-    for (int i = 0; i < 4; i++) {
-        CHECK(plain.railSpot[i].x == 0 && plain.railSpot[i].y == 0 && plain.railSpot[i].z == 0);
-        CHECK(railed.railSpot[i].z != 0 || railed.railSpot[i].y != 0);
-    }
-    CHECK(railed.railSpot[0].y > railed.railSpot[3].y + 0.1);             // top rail above the under rail
-    CHECK(railed.railSpot[2].x > 0.03);                                    // the side rail is out to the side
-    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        CHECK(!attach::fits(w, attach::RAIL_KIT));
         gunmodel::Params rp;
         rp.weapon = w;
-        rp.fit[attach::RAIL] = attach::RAIL_KIT;
         const gunmodel::Result r = gunmodel::build(rp);
         for (int i = 0; i < 4; i++) {
-            CHECK_MSG(std::fabs(r.railSpot[i].z) < 0.6 && std::fabs(r.railSpot[i].y) < 0.12, "%s rail %d", loadout::def(w).name, i);
+            CHECK_MSG(r.railSpot[i].z != 0 || r.railSpot[i].y != 0, "%s rail %d", def(w).name, i);
+            CHECK_MSG(std::fabs(r.railSpot[i].z) < 0.6 && std::fabs(r.railSpot[i].y) < 0.12, "%s rail %d", def(w).name, i);
+        }
+        CHECK(r.railSpot[0].y > r.railSpot[3].y + 0.05);                       // top rail above the under rail
+        CHECK(r.railSpot[1].x > 0.02 && r.railSpot[2].x < -0.02);              // right and left rails
+        // The default places of a laser, a light and a grip are all on the rails and clear of each other.
+        attach::Fit f;
+        for (int id : {attach::LASER_RED, attach::FLASHLIGHT, attach::VERTICAL_GRIP}) {
+            if (attach::fits(w, id)) {
+                f[attach::def(id).slot] = id;
+            }
+        }
+        const attach::Fit before = f;
+        f.clampMounts(w);
+        for (int slot : {attach::LASER, attach::LIGHT, attach::GRIP}) {
+            CHECK_MSG(f[slot] == before[slot], "%s slot %d", def(w).name, slot);
+            if (f[slot] != attach::NONE) {
+                CHECK_MSG(f.spotFree(w, slot, f.sideOf(slot), f.slideOf(slot)), "%s slot %d", def(w).name, slot);
+            }
         }
     }
-    // Limits.
-    attach::Fit far = base;
-    far.opticSlide = 99;
-    far.laserSlide = -99;
-    far.laserSide = 9;
-    far.clampMounts();
-    CHECK(far.opticSlide == attach::Fit::kSlideMax && far.laserSlide < 0 && far.laserSide == 3);
+    // An old profile with the kit fitted loads without it, and its parts keep their places.
+    const std::string path = "build/test_profile_oldrails.txt";
+    {
+        std::ofstream out(path);
+        out << "att_owned " << ((1u << attach::RAIL_KIT) | (1u << attach::LASER_RED)) << "\n"
+            << "fit_0_" << attach::RAIL << " " << attach::RAIL_KIT << "\nfit_0_" << attach::LASER << " " << attach::LASER_RED
+            << "\nmount_0_1 -3\nmount_0_2 2\nmount_0_9 5\n";
+    }
+    Profile p;
+    CHECK(p.load(path));
+    CHECK(p.fit[M4][attach::RAIL] == attach::NONE && p.fit[M4][attach::LASER] == attach::LASER_RED);
+    CHECK(p.fit[M4].laserSide == attach::SIDE_RIGHT && p.fit[M4].laserSlide == -3);   // the top is no longer a laser rail
+    std::remove(path.c_str());
 }
 
-TEST(parts_at_their_stock_position_stay_on_when_the_rails_come_off_and_the_foregrip_slides) {
+TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     using namespace loadout;
+    attach::Fit f;
+    f[attach::LASER] = attach::LASER_GREEN;
+    f[attach::LIGHT] = attach::FLASHLIGHT;
+    f[attach::GRIP] = attach::VERTICAL_GRIP;
+    f.clampMounts(AK);
+    for (int side : {attach::SIDE_RIGHT, attach::SIDE_LEFT, attach::SIDE_BOTTOM}) {
+        CHECK(f.spotFree(AK, attach::LASER, side, -8) || f.spotFree(AK, attach::LASER, side, -12));
+    }
+    CHECK(!f.spotFree(AK, attach::LASER, attach::SIDE_TOP, 0));
+    CHECK(!f.spotFree(AK, attach::GRIP, attach::SIDE_RIGHT, 0) && !f.spotFree(AK, attach::GRIP, attach::SIDE_LEFT, 0));
+    CHECK(f.spotFree(AK, attach::GRIP, attach::SIDE_BOTTOM, f.gripSlide));
+    // Put the laser on the left rail and the light under it: the model follows.
+    CHECK(f.place(AK, attach::LASER, attach::SIDE_LEFT) && f.place(AK, attach::LIGHT, attach::SIDE_BOTTOM));
+    gunmodel::Params gp;
+    gp.weapon = AK;
+    gp.fit = f;
+    const gunmodel::Result r = gunmodel::build(gp);
+    CHECK(r.laserLens.x < -0.03 && r.lightLens.y < -0.04 && std::fabs(r.lightLens.x) < 1e-6);
+    // The light shares the under rail with the grip without touching it.
+    CHECK(!attach::partSpan(AK, attach::FLASHLIGHT, f.lightSlide).overlaps(attach::partSpan(AK, attach::VERTICAL_GRIP, f.gripSlide)));
+    // Sliding the light into the grip stops it against the grip.
+    f.slideTo(AK, attach::LIGHT, f.gripSlide < f.lightSlide ? -40 : 40);
+    CHECK(f.spotFree(AK, attach::LIGHT, attach::SIDE_BOTTOM, f.lightSlide));
+    const attach::Span light = attach::partSpan(AK, attach::FLASHLIGHT, f.lightSlide);
+    const attach::Span grip = attach::partSpan(AK, attach::VERTICAL_GRIP, f.gripSlide);
+    CHECK(std::min(std::fabs(light.z1 - grip.z0), std::fabs(grip.z1 - light.z0)) < 1.01);
+    // The LMG's own folded bipod takes the front of its under rail; a saved slide far off the rail still finds a place.
+    attach::Fit lf;
+    lf[attach::LIGHT] = attach::FLASHLIGHT;
+    lf[attach::GRIP] = attach::VERTICAL_GRIP;
+    lf.lightSide = attach::SIDE_BOTTOM;
+    lf.gripSlide = 100;
+    lf.clampMounts(LMG);
+    CHECK(lf[attach::GRIP] == attach::VERTICAL_GRIP && attach::partSpan(LMG, attach::VERTICAL_GRIP, lf.gripSlide).z1 <= 44 + 1e-9);
+    CHECK(lf.lightSide != attach::SIDE_BOTTOM || attach::partSpan(LMG, attach::FLASHLIGHT, lf.lightSlide).z1 <= 44 + 1e-9);
+    // A pistol's under rail is too short for both a laser and a light.
+    attach::Fit pf;
+    pf[attach::LASER] = attach::LASER_RED;
+    pf[attach::LIGHT] = attach::FLASHLIGHT;
+    pf.clampMounts(M9);
+    CHECK(pf.place(M9, attach::LASER, attach::SIDE_BOTTOM));
+    CHECK(!pf.place(M9, attach::LIGHT, attach::SIDE_BOTTOM) && pf.lightSide != attach::SIDE_BOTTOM);
+}
+
+TEST(a_rail_carries_several_parts_when_they_fit_and_a_full_rail_refuses_more) {
+    using namespace loadout;
+    // The M4's right rail takes a laser and a light one behind the other.
+    attach::Fit f;
+    f[attach::LASER] = attach::LASER_RED;
+    f[attach::LIGHT] = attach::FLASHLIGHT;
+    f.clampMounts(M4);
+    CHECK(f.place(M4, attach::LIGHT, attach::SIDE_RIGHT));
+    CHECK(f.laserSide == attach::SIDE_RIGHT && f.lightSide == attach::SIDE_RIGHT);
+    CHECK(!attach::partSpan(M4, attach::LASER_RED, f.laserSlide).overlaps(attach::partSpan(M4, attach::FLASHLIGHT, f.lightSlide)));
+    // Two parts saved on top of each other are pulled apart on load.
+    attach::Fit clash;
+    clash[attach::LASER] = attach::LASER_RED;
+    clash[attach::LIGHT] = attach::FLASHLIGHT;
+    clash.lightSide = attach::SIDE_RIGHT;
+    clash.clampMounts(M4);
+    CHECK(clash[attach::LIGHT] == attach::FLASHLIGHT
+          && (clash.lightSide != clash.laserSide
+              || !attach::partSpan(M4, attach::LASER_RED, clash.laserSlide).overlaps(attach::partSpan(M4, attach::FLASHLIGHT, clash.lightSlide))));
+    // Fill the under rail with a laser and a light so no foregrip fits between them: buying one is refused, unpaid.
     Profile p;
     p.money = 3000;
-    CHECK(p.buyOrFit(M4, attach::HOLO) && p.buyOrFit(M4, attach::LASER_RED) && p.buyOrFit(M4, attach::VERTICAL_GRIP)
-          && p.buyOrFit(M4, attach::RAIL_KIT));
-    p.fit[M4].gripSlide = 4;                                                   // optic and laser left where the gun puts them
-    gunmodel::Params gp;
-    gp.weapon = M4;
-    gp.fit = p.fit[M4];
-    const gunmodel::Result a = gunmodel::build(gp);
-    gp.fit.gripSlide = -3;
-    const gunmodel::Result b = gunmodel::build(gp);
-    CHECK(a.gripMid.z > b.gripMid.z + 0.06);                                   // the grip handle follows the slide
-    gp.fit.gripSlide = 99;
-    gp.fit.clampMounts();
-    CHECK(gp.fit.gripSlide == attach::Fit::kSlideMax);
-    const std::string path = "build/test_profile_grip.txt";
-    CHECK(p.save(path));
-    Profile q;
-    CHECK(q.load(path) && q.fit[M4].gripSlide == 4);
-    std::remove(path.c_str());
-    CHECK(p.buyOrFit(M4, attach::RAIL_KIT));                                   // rails off
-    CHECK(p.railPartsOff == 1 && p.fit[M4][attach::GRIP] == attach::NONE);     // the slid grip came off
-    CHECK(p.fit[M4][attach::OPTIC] == attach::HOLO && p.fit[M4][attach::LASER] == attach::LASER_RED);   // stock mounts stay
-    // With the grip off there is no handle to drag.
-    gp.fit = p.fit[M4];
-    const gunmodel::Result plain = gunmodel::build(gp);
-    CHECK(plain.gripMid.x == 0 && plain.gripMid.y == 0 && plain.gripMid.z == 0);   // no grip fitted: nothing to drag
-}
-
-TEST(rail_positions_are_saved_and_reset_when_the_rails_come_off) {
-    using namespace loadout;
-    Profile p;
-    p.money = 2000;
-    CHECK(p.buyOrFit(M4, attach::HOLO) && p.buyOrFit(M4, attach::LASER_GREEN) && p.buyOrFit(M4, attach::RAIL_KIT));
+    CHECK(p.buyOrFit(M4, attach::LASER_RED) && p.buyOrFit(M4, attach::FLASHLIGHT));
+    p.fit[M4].laserSide = p.fit[M4].lightSide = attach::SIDE_BOTTOM;
+    p.fit[M4].laserSlide = -12;   // 28 .. 34.5 of a rail running 28 .. 51
+    p.fit[M4].lightSlide = -3;    // 37 .. 46.6: gaps of 2.5 and 4.4 cm, a grip needs 5.2
+    p.fit[M4].clampMounts(M4);
+    CHECK(p.fit[M4].laserSlide == -12 && p.fit[M4].lightSlide == -3);
+    const int money = p.money;
+    CHECK(!p.buyOrFit(M4, attach::VERTICAL_GRIP) && p.noRoom && p.money == money && p.fit[M4][attach::GRIP] == attach::NONE);
+    // Move the light to the side rail and the grip goes on.
+    CHECK(p.fit[M4].place(M4, attach::LIGHT, attach::SIDE_LEFT));
+    CHECK(p.buyOrFit(M4, attach::VERTICAL_GRIP) && !p.noRoom && p.fit[M4][attach::GRIP] == attach::VERTICAL_GRIP);
+    CHECK(p.fit[M4].spotFree(M4, attach::GRIP, attach::SIDE_BOTTOM, p.fit[M4].gripSlide));
+    // Every mount is saved and read back.
     p.fit[M4].opticSlide = 3;
-    p.fit[M4].laserSlide = -5;
-    p.fit[M4].laserSide = 2;
     const std::string path = "build/test_profile_rails.txt";
     CHECK(p.save(path));
     Profile q;
     CHECK(q.load(path));
-    CHECK(q.fit[M4].hasRails() && q.fit[M4].opticSlide == 3 && q.fit[M4].laserSlide == -5 && q.fit[M4].laserSide == 2);
+    const attach::Fit& a = p.fit[M4];
+    const attach::Fit& b = q.fit[M4];
+    CHECK(b.opticSlide == 3 && b.laserSlide == a.laserSlide && b.laserSide == a.laserSide && b.gripSlide == a.gripSlide
+          && b.lightSlide == a.lightSlide && b.lightSide == a.lightSide && b[attach::GRIP] == attach::VERTICAL_GRIP);
     std::remove(path.c_str());
-    CHECK(p.buyOrFit(M4, attach::RAIL_KIT));                                   // click again: rails off
-    CHECK(!p.fit[M4].hasRails() && p.fit[M4].opticSlide == 0 && p.fit[M4].laserSide == 0);
-    CHECK(p.railPartsOff == 2 && p.fit[M4][attach::OPTIC] == attach::NONE && p.fit[M4][attach::LASER] == attach::NONE);   // the parts that sat on the rails came off with them
-    // A file with mounts but no rails cannot move anything.
-    {
-        std::ofstream out(path);
-        out << "att_owned 0\nmount_0_0 5\nmount_0_2 3\n";
-    }
-    Profile r;
-    CHECK(r.load(path) && r.fit[M4].opticSlide == 0 && r.fit[M4].laserSide == 0);
-    std::remove(path.c_str());
+    // The optic still slides along the top within its travel, and the gun comes with it so the eye relief holds.
+    attach::Fit o;
+    o[attach::OPTIC] = attach::HOLO;
+    gunmodel::Params gp;
+    gp.weapon = AK;
+    gp.fit = o;
+    const gunmodel::Result r0 = gunmodel::build(gp);
+    gp.fit.opticSlide = 5;
+    const gunmodel::Result r5 = gunmodel::build(gp);
+    CHECK(std::fabs(r5.opticMid.z - r0.opticMid.z - 0.05) < 1e-6 && std::fabs(r5.adsDepth - (r0.adsDepth - 0.05)) < 1e-6);
+    CHECK(std::fabs(r5.sight.y - r5.sightHeight) < 1e-6);
+    o.opticSlide = 99;
+    o.clampMounts(AK);
+    CHECK(o.opticSlide == attach::Fit::kSlideMax);
     // And a mission uses the saved mounts.
     GameTest t;
     t.setMap({});
     t.profile().money = 2000;
     t.profile().buyOrFit(M4, attach::LASER_RED);
-    t.profile().buyOrFit(M4, attach::RAIL_KIT);
-    t.profile().fit[M4].laserSide = 1;
+    t.profile().fit[M4].place(M4, attach::LASER, attach::SIDE_LEFT);
     Loadout k;
     t.applyKit(k);
-    CHECK(t.slotLaserSide(0) == 1);
+    CHECK(t.slotLaserSide(0) == attach::SIDE_LEFT);
 }
 
 TEST(every_building_in_town_has_a_second_storey) {
@@ -6579,4 +6615,59 @@ int main(int argc, char** argv) {
     }
     std::printf("\n%d tests, %d checks, %d failures\n", run, g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
+}
+
+TEST(the_tilted_camera_maps_sprites_where_the_tilted_world_and_soldiers_are) {
+    GameTest t;
+    t.setMap({});
+    CHECK(std::fabs(t.pitchMax() - cfg::PITCH_MAX_TILT) < 1e-12);     // the GPU camera tilts, up to about 80 degrees, from the first frame
+    t.setGpuFailed(true);
+    CHECK(std::fabs(t.pitchMax() - cfg::PITCH_MAX) < 1e-12);          // the raycaster slides, up to 0.7
+    t.setGpuFailed(false);
+    t.setTilt(true);
+    const double W = cfg::WIDTH, H = cfg::HEIGHT;
+    for (double p : {-1.3, -0.8, -0.2, 0.4, 1.0, 1.35}) {
+        t.setPitchRaw(p);
+        const double f = t.camFocal(), hz = t.camHorizon();
+        double ox, oy, k;
+        // The crosshair is the crosshair in both pictures, and the horizon stays where it was.
+        CHECK(t.tiltPt(W / 2, H / 2, ox, oy, k) && std::fabs(ox - W / 2) < 1e-6 && std::fabs(oy - H / 2) < 1e-6);
+        CHECK(std::fabs(k - std::cos(p)) < 1e-9);
+        if (std::fabs(hz) < 1e5) {
+            CHECK(t.tiltPt(W / 2 + 200, hz, ox, oy, k) && std::fabs(oy - hz) < 1e-6);
+        }
+        // Points round the view: the slid picture's point, mapped, lands where the soldiers' camera (rotX(-pitch),
+        // centred) puts the same direction, and the depth matches the tilted axis.
+        for (double r : {-0.6, 0.0, 0.5}) {
+            for (double u : {-3.0, -0.7, 0.0, 0.6, 2.5}) {
+                const m3::V3 v = m3::Mat3::rotX(-p).mul(m3::V3{r, u, 1.0});
+                if (v.z < 0.05) {
+                    CHECK(!t.tiltPt(W / 2 + f * r, hz - f * u, ox, oy, k) || v.z > 0.019);
+                    continue;
+                }
+                CHECK(t.tiltPt(W / 2 + f * r, hz - f * u, ox, oy, k));
+                CHECK_MSG(std::fabs(ox - (W / 2 + f * v.x / v.z)) < 1e-6 && std::fabs(oy - (H / 2 - f * v.y / v.z)) < 1e-6,
+                          "p %.2f r %.2f u %.2f", p, r, u);
+                CHECK(std::fabs(t.tiltDepthAt(W / 2 + f * r, hz - f * u, 100.0) - 100.0 * v.z) < 1e-6);
+            }
+        }
+    }
+    // A point on the floor right under a steep look (closer than the slid picture's size cap) maps exactly too.
+    t.setPitchRaw(-1.3);
+    {
+        const double f = t.camFocal();
+        const double eyeH = t.eyeHeightUnits();
+        for (double d : {25.0, 40.0, 70.0}) {
+            const Projection pr = t.projectAt(d, 0.0);
+            double ox, oy, k;
+            CHECK(t.tiltPt(cfg::WIDTH / 2.0, pr.y, ox, oy, k));
+            const m3::V3 v = m3::Mat3::rotX(1.3).mul(m3::V3{0.0, -eyeH, d});
+            CHECK_MSG(std::fabs(oy - (cfg::HEIGHT / 2.0 - f * v.y / v.z)) < 2.0, "d %.0f: %.1f vs %.1f", d, oy,
+                      cfg::HEIGHT / 2.0 - f * v.y / v.z);
+        }
+    }
+    // Without the tilt nothing moves.
+    t.setTilt(false);
+    double ox, oy, k;
+    CHECK(t.tiltPt(123, 456, ox, oy, k) && ox == 123 && oy == 456 && k == 1);
 }

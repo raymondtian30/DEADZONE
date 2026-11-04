@@ -31,7 +31,8 @@ inline constexpr double FOV = kPi / 2.4;
 
 inline constexpr double MOUSE_SENS = 0.0065;
 inline constexpr double MOUSE_Y_SENS = 0.0045;
-inline constexpr double PITCH_MAX = 0.7;   // about 40 degrees up or down. The view is a shifted-lens projection (the horizon slides), so very steep angles stretch the edges of the picture
+inline constexpr double PITCH_MAX = 0.7;   // about 40 degrees up or down with the classic raycaster: its view is a shifted-lens projection (the horizon slides), so very steep angles stretch the edges of the picture
+inline constexpr double PITCH_MAX_TILT = 1.40;   // about 80 degrees with the GPU renderer, whose camera really tilts (walls lean in perspective)
 // Height of a full wall in world units (about 4 m at 43 units per metre). The camera is a pinhole: one focal length
 // in pixels serves both axes, so a wall is drawn exactly as tall for its distance as it is wide. Walls, doors,
 // soldiers, projectiles and sun shadows all use it, or sprites detach from walls.

@@ -3,6 +3,7 @@
 
 #include "core/Parallel.h"
 #include "game/Game.h"
+#include "game/TiltScope.h"
 #include "gfx/Canvas.h"
 
 using namespace cfg;
@@ -25,7 +26,7 @@ void Game::render(Canvas& g) {
     const double realAngle = player.angle, realPitch = player.pitch;
     if (thirdPerson) {
         player.angle += orbitYaw;
-        player.pitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, player.pitch + orbitPitch));
+        player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch + orbitPitch));
     }
     renderWorld(g);
     player.angle = realAngle;
@@ -154,6 +155,8 @@ void Game::renderScene(Canvas& g) {
 
 void Game::renderWorldPixels(int horizon) {
     gpuWorldFrame = renderWorldGpu();
+    tiltCam = gpuWorldFrame;   // only the GPU world really tilts; the raycaster slides its picture
+    gpuFailed = !gpuWorldFrame && !options.classicRenderer;
     if (gpuWorldFrame) {
         if (!(nvgOn && profile_.nvg > 0)) {
             return;
@@ -659,6 +662,26 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
 // Re-draws scenery that is nearer than a sprite over it: per-pixel depth
 // clipping for vector sprites (walls, door frames, low cover in front).
 void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double fy1, double depthLimit) {
+    if (tiltCam) {
+        // The rectangle and depth come from the slid picture: take them into the tilted one (pixDepth's frame).
+        depthLimit = tiltDepth((fx0 + fx1) / 2, (fy0 + fy1) / 2, depthLimit);
+        double bx0 = 1e18, by0 = 1e18, bx1 = -1e18, by1 = -1e18;
+        const double xs[2] = {fx0, fx1}, ys[2] = {fy0, fy1};
+        for (double cx : xs) {
+            for (double cy : ys) {
+                double ox, oy;
+                tiltPoint(cx, cy, ox, oy);   // a corner behind the view keeps its slid place: clip too much, not too little
+                bx0 = std::min(bx0, ox);
+                by0 = std::min(by0, oy);
+                bx1 = std::max(bx1, ox);
+                by1 = std::max(by1, oy);
+            }
+        }
+        fx0 = bx0;
+        fy0 = by0;
+        fx1 = bx1;
+        fy1 = by1;
+    }
     int x0 = std::max(0, static_cast<int>(std::floor(fx0)));
     int y0 = std::max(0, static_cast<int>(std::floor(fy0)));
     int x1 = std::min(WIDTH, static_cast<int>(std::ceil(fx1)));
@@ -703,6 +726,10 @@ void Game::drawFireballs(Canvas& g) const {
         const double rise = wallH * 0.5 * f.size * std::min(1.0, f.t / 1.2);   // the smoke lifts
         const double cx = sx;
         const double cy = projectHeight(std::max(1.0, depth), 0.22).y - rise * 0.5;
+        TiltScope tilt(g, *this, cx, cy);
+        if (!tilt.ok) {
+            continue;
+        }
         // Smoke, growing and fading over the whole life.
         const double smokeA = std::max(0.0, 1.0 - f.t / 1.6);
         for (int k = 0; k < 4; k++) {
@@ -753,14 +780,23 @@ void Game::drawParticles(Canvas& g) const {
             int psx;
             double pdepth;
             if (worldToScreen(bx, by, psx, pdepth)) {
-                const int py = projectHeight(std::max(1.0, pdepth), p.height01 - p.vz * 0.035).y;
+                int py = projectHeight(std::max(1.0, pdepth), p.height01 - p.vz * 0.035).y;
+                int hx = sx, hy = y;
+                if (!tiltXY(psx, py) || !tiltXY(hx, hy)) {
+                    continue;
+                }
                 g.setStroke(std::max(1.0, sz * 0.7), Cap::Round);
-                g.drawLine(psx, py, sx, y);
+                g.drawLine(psx, py, hx, hy);
                 g.setStroke(1);
                 continue;
             }
         }
-        g.fillOval(sx - sz / 2, y - sz / 2, sz, sz);
+        double ox = sx, oy = y, k = 1;
+        if (!tiltPoint(sx, y, ox, oy, &k)) {
+            continue;
+        }
+        const double szk = std::max(1.0, sz * k);
+        g.fillOval(ox - szk / 2, oy - szk / 2, szk, szk);
     }
 }
 
@@ -806,11 +842,17 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     pose.brightness = static_cast<int>(230 * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(player.x, player.y))));
     SoldierLook look = lookFromProfile(profile_);
     look.nvgDown = nvgOn;
-    drawSoldierShadow(g, pose);
+    {
+        TiltScope tilt(g, *this, pose.x, pose.feetY);
+        if (tilt.ok) {
+            drawSoldierShadow(g, pose);
+        }
+    }
     restoreNearer(g, pose.x - pose.height * 0.6, pose.feetY - pose.height * 0.2, pose.x + pose.height * 0.6,
                   pose.feetY + pose.height * 0.06, depth);
     drawSoldier3D(g, pose, look, player.x, player.y, standEyeFrac() * WALL_WORLD_HEIGHT, player.angle - orbitYaw, 0, 1);
     if (player.meleeT > 0) {
+        TiltScope tilt(g, *this, pose.x, pose.feetY);
         // The swing in third person: a bright arc cutting across in front of the soldier.
         const double t = meleeProgress();
         const double a0 = -2.2 + 3.6 * std::min(1.0, t / 0.7);
@@ -842,7 +884,11 @@ void Game::drawDoorHints(Canvas& g) const {
         return;
     }
     int wallHRef = static_cast<int>(projScale() / std::max(1.0, depth));
-    int hintY = std::min(HEIGHT - 190, static_cast<int>(cameraHorizon()) + static_cast<int>(wallHRef * eyeFrac()) + 8);
+    int hintY = static_cast<int>(cameraHorizon()) + static_cast<int>(wallHRef * eyeFrac()) + 8;
+    if (!tiltXY(screenX, hintY)) {
+        return;
+    }
+    hintY = std::max(70, std::min(HEIGHT - 190, hintY));
     g.setFont(15, true);
     const std::string hint = door.sealed ? "SEALED  -  CLEAR THE AREA" : door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
                                          : "X  OPEN  (QUIET)     F  KICK  (LOUD)";
@@ -876,6 +922,10 @@ void Game::drawGunDrops(Canvas& g) const {
         }
         const double r = std::max(4.0, std::min(46.0, 3000.0 * zoomK() / std::max(40.0, depth)));
         const int floorY = projectHeight(std::max(1.0, depth), 0).y;
+        TiltScope tilt(g, *this, sx, floorY);
+        if (!tilt.ok) {
+            continue;
+        }
         g.setColor(RGBA(0, 0, 0, 80));
         g.fillOval(sx - r * 1.1, floorY - r * 0.25, r * 2.2, std::max(2.0, r * 0.45));
         g.setColor(RGBA(34, 36, 40));
@@ -896,6 +946,10 @@ void Game::drawGrenades(Canvas& g) const {
         double r = std::max(5.0, std::min(60.0, 4200.0 * zoomK() / std::max(40.0, depth)));
         int floorY = projectHeight(std::max(1.0, depth), 0).y;
         int y = projectHeight(std::max(1.0, depth), gr.h).y;
+        TiltScope tilt(g, *this, sx, floorY);
+        if (!tilt.ok) {
+            continue;
+        }
         double air = std::max(0.0, gr.h - 0.06);
         g.setColor(RGBA(0, 0, 0, static_cast<int>(90 - std::min(60.0, air * 100))));
         g.fillOval(sx - r * 1.1, floorY - r * 0.28, r * 2.2, std::max(2.0, r * 0.5));
@@ -906,6 +960,15 @@ void Game::drawGrenades(Canvas& g) const {
             blink = gr.fuse <= 0 && std::sin(timeNow * 14) > 0 ? 1.0 : 0.0;
         } else if (gr.kind == loadout::UTIL_FLASH) {
             blink = gr.fuse < 0.35 ? 0.8 : 0.0;
+        }
+        if (tilted()) {
+            // In the air the body is not at the shadow's spot in a tilted view: put it where its own point goes.
+            double bx, by, k;
+            g.setTransform(tilt.saved);
+            if (tiltPoint(sx, y - r, bx, by, &k)) {
+                drawGrenadeSprite(g, bx, by, r * k, roll, blink, gr.kind);
+            }
+            continue;
         }
         drawGrenadeSprite(g, sx, y - r, r, roll, blink, gr.kind);
     }

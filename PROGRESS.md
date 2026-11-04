@@ -3,8 +3,16 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: medkit + shotgun reload (v11.3.0). `make` clean, `make test` **207 tests, 199702 checks, 0 failures**.
+- Phase: camera tilt (v11.9.0), rails (v11.8.0). `make` clean, `make test` **226 tests, 2 failures: the sound-asset test, because assets/gunshot.wav and gun-reload.wav were deleted from the working tree (not by this cycle; deletion left unstaged)**.
 - Branch: main.
+
+## Real camera tilt (v11.9.0)
+- GPU view pitches (`w3d::View::pitch`, cy = H/2); pitch limit `pitchMax()` = `PITCH_MAX_TILT` 1.40 when `tiltCam` (set from `gpuWorldFrame` each frame), `PITCH_MAX` 0.7 with `--classic`/no GPU. Soldiers: `drawSoldier3D` rotates view space by `rotX(-pitch)`, sun dir too.
+- 2D sprites still worked out in the slid picture (cameraHorizon/worldToScreen/projectHeight, so hit tests are unchanged) and mapped by `Game::tiltPoint`/`tiltDepth` (exact homography, same eye); `TiltScope` (game/TiltScope.h) moves+scales sprite drawing about an anchor; lines map both ends. `restoreNearer` maps its rect and depth. `worldToScreen` reaches wider when tilted (los check outside the columns; `occluded` false off-screen).
+- Test `the_tilted_camera_maps_sprites_where_the_tilted_world_and_soldiers_are`. Seen on screen: level, pitch +0.5, -0.3, -1.2 on layout 3 seed 2; down the well from the upper floor (-1.25) and up through it (+1.0).
+
+## Rails on every gun (v11.8.0)
+- `RAIL_KIT` retired (fits nothing; old profiles load without it, top laser -> right rail). `attach::railGeom` (matches GunModels `specFor`), `Fit::spotFree/place/placeAnywhere/slideTo/clampMounts(weapon)`; laser and light each have side + slide (mount_<w>_4/5); grip bottom only; built-in bipod ends the LMG/sniper under rail; shotgun rails on the forend only. `Profile::buyOrFit` checks room before charging (`noRoom`). Gunsmith: + spots top/right/left/under, per-rail menus with take-off entries, light drag handle. Seen on screen: M4, AK rail menu, M9 left-rail menu.
 
 ## Review fixes (v11.7.1)
 - Other floors: flash, stun, blindT, reloadT, muzzleT, deathT tick (`updateWellFire`), so a soldier wounded through the well fights on and bodies fall. Well sight uses perceive's range, cone, visibility and `aw.see` (sets sinceSeen, lkp); ammo and reloads; gunfire SoundEvent at the stair; `wellSeen`/`wellShotT` reset on switching floors; solid doors block `otherFloorWallHit`. `MapGenerator::landingOpens` public, tested on every generated floor. Camera tilt request recorded in KNOWN_ISSUES (not started, per user).

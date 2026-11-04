@@ -238,9 +238,9 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
     }
 }
 
-// A laser module: a boxy body with a coloured lens. (x, y, z) is the middle of the back of it.
-void addLaser(B& b, int laser, double x, double y, double z, Result& out) {
-    out.laserLens = B::v(x, y, z + 6.6);
+// A laser module (or, laser 4, a flashlight): a boxy body with a coloured lens. (x, y, z) is the middle of the back
+// of it. Returns the front of the lens, where the beam starts.
+V3 addLaser(B& b, int laser, double x, double y, double z) {
     const RGBA body(30, 31, 36);
     const RGBA lens = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : laser == 4 ? RGBA(255, 250, 225)
                                                                                            : RGBA(150, 80, 220);
@@ -252,8 +252,7 @@ void addLaser(B& b, int laser, double x, double y, double z, Result& out) {
         b.cyl(x, y, z + 9.3, x, y, z + 9.6, 1.45, 1.45, 10, lens);                        // lens
         b.box(sx4 > 0 ? x - 1.5 : x + 0.2, y - 1.0, z + 1.0, sx4 > 0 ? x - 0.2 : x + 1.5, y + 1.0, z + 5.6, kMetal);   // clamp
         b.box(x - 0.45, y + 1.3, z + 2.0, x + 0.45, y + 1.8, z + 3.2, RGBA(70, 72, 80));  // switch
-        out.laserLens = B::v(x, y, z + 9.6);
-        return;
+        return B::v(x, y, z + 9.6);
     }
     const double sx = x < 0 ? -1.0 : 1.0;
     b.box(x - 1.0, y - 1.1, z, x + 1.0, y + 1.1, z + 6.2, body);
@@ -264,6 +263,7 @@ void addLaser(B& b, int laser, double x, double y, double z, Result& out) {
     } else {
         b.box(x - 0.5, y + 1.1, z + 1.2, x + 0.5, y + 1.5, z + 2.2, lens);                  // the switch glows
     }
+    return B::v(x, y, z + 6.6);
 }
 
 // ---- hands ----
@@ -421,8 +421,9 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
     const int laserId = fitted(p, attach::LASER);
     const int lightId = fitted(p, attach::LIGHT);
-    const bool rails = p.fit.hasRails();
-    const int opticSlide = rails ? p.fit.opticSlide : 0;
+    const bool rails = true;   // every gun wears the rail kit
+    const int opticSlide = p.fit.opticSlide;
+    const attach::RailGeom rg = attach::railGeom(p.weapon);
     double aimH = s.sightH;   // height of the sight picture above the bore
     const bool wood = s.wood;
     const RGBA body = st == loadout::GunStyle::Lmg ? RGBA(70, 76, 68) : kMetal;
@@ -867,7 +868,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
 
     // ---- foregrip ----
     if (gripId != attach::NONE) {
-        const double gz = s.handZ + 7.5 + (rails ? p.fit.gripSlide : 0);   // with rails it slides along the handguard
+        const double gz = rg.gripRef + p.fit.gripSlide;   // it slides along the under rail
         out.gripMid = B::v(0, gripId == attach::BIPOD ? -4.0 : -6.5, gripId == attach::BIPOD ? gz + 8.0 : gz + (gripId == attach::VERTICAL_GRIP ? 0.0 : 1.8));
         if (gripId == attach::BIPOD) {
             // Legs folded flat against the handguard, pivot just ahead of the hand.
@@ -943,7 +944,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     if (rails) {
         // Rails round the handguard: sides, top and underneath, with cross-slots.
         const RGBA rail(28, 29, 33), teeth(20, 21, 24);
-        const double r0 = s.guardStart + 3.0, r1 = s.guardEnd - 1.0;
+        const double r0 = rg.r0, r1 = rg.r1;   // attach::railGeom: the same rails the placement rules use
         b.box(3.5, -0.9, r0, 4.3, 0.9, r1, rail);
         b.box(-4.3, -0.9, r0, -3.5, 0.9, r1, rail);
         b.box(-0.9, 3.5, r0, 0.9, 4.3, r1, rail);
@@ -961,29 +962,25 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
                 b.boxR(sx * 2.7, sy * 2.7, mid, 0.55, 0.8, half, 0, 0, sx * sy * 45.0, rail);
             }
         }
+        // Clickable spots: top rail, right rail, left rail (further forward, so it does not sit on the right one in
+        // a side view), under rail.
         out.railSpot[0] = B::v(0, 7.4, 6.0);
-        out.railSpot[1] = B::v(0, 5.6, mid + 6);
-        out.railSpot[2] = B::v(5.4, 0.4, mid - 6);
-        out.railSpot[3] = B::v(0, -5.6, mid + 4);
+        out.railSpot[1] = B::v(5.4, 0.4, mid - 9);
+        out.railSpot[2] = B::v(-5.4, 1.6, mid + 7);
+        out.railSpot[3] = B::v(0, -5.6, mid - 7);
     }
-    if (laserId != attach::NONE) {
-        // On the right side of the handguard, a few centimetres back from its end, unless rails let you put it
-        // on another side and slide it.
+    {
+        // Lasers and flashlights clamp to the right, left or under rail of the handguard, wherever they were put.
         static const double sideX[4] = {5.2, -5.2, 0.0, 0.0};
         static const double sideY[4] = {0.4, 0.4, 5.4, -5.6};
-        const int side = rails ? p.fit.laserSide : 0;
-        const double lx = rails ? sideX[side] : 3.8;
-        const double ly = rails ? sideY[side] : 0.4;
-        const double lz = s.guardEnd - 12.0 + (rails ? p.fit.laserSlide : 0);
-        addLaser(b, attach::def(laserId).laser, lx, ly, lz, out);
-    }
-    if (lightId != attach::NONE) {
-        // The flashlight rides the other side of the handguard from the laser (left, or right if the laser is there).
-        const m3::V3 keep = out.laserLens;
-        const bool laserLeft = laserId != attach::NONE && rails && p.fit.laserSide == 1;
-        addLaser(b, 4, laserLeft ? 3.8 : -3.8, 0.4, s.guardEnd - 12.0, out);
+        auto side = [](int v) { return std::max(0, std::min(3, v)); };
         if (laserId != attach::NONE) {
-            out.laserLens = keep;   // the laser's beam and drag handle stay with the laser
+            const int sd = side(p.fit.laserSide);
+            out.laserLens = addLaser(b, attach::def(laserId).laser, sideX[sd], sideY[sd], rg.partRef + p.fit.laserSlide);
+        }
+        if (lightId != attach::NONE) {
+            const int sd = side(p.fit.lightSide);
+            out.lightLens = addLaser(b, 4, sideX[sd], sideY[sd], rg.partRef + p.fit.lightSlide);
         }
     }
     if (!p.suppressor && muzzleId != attach::NONE) {
@@ -1140,29 +1137,24 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         const auto m = gripAt(gripLen, 0);        // a revolver's butt cap
         b.boxR(0, m.first, m.second, 1.85, 0.5, 2.9, -14, 0, 0, kWoodDark);
     }
-    if (p.fit.hasRails()) {
-        out.railSpot[0] = B::v(0, revolver ? 5.0 : 6.0, revolver ? 0.0 : -1.0);
-        out.railSpot[1] = B::v(0, revolver ? 3.2 : 3.4, revolver ? 18.0 : 12.0);
-        out.railSpot[2] = B::v(2.8, -1.0, revolver ? 8.0 : 5.0);
-        out.railSpot[3] = B::v(0, -4.6, revolver ? 8.0 : 6.0);
-    }
-    if (laserId != attach::NONE) {
-        // Under the frame, ahead of the trigger guard (or, with rails, on any side).
+    const attach::RailGeom rg = attach::railGeom(p.weapon);
+    out.railSpot[0] = B::v(0, revolver ? 5.0 : 6.0, revolver ? 0.0 : -1.0);
+    out.railSpot[1] = B::v(2.8, -1.0, rg.partRef + 1.0);
+    out.railSpot[2] = B::v(-2.8, 0.2, rg.partRef + 6.0);
+    out.railSpot[3] = B::v(0, -4.6, rg.partRef + 3.0);
+    {
+        // Lasers and flashlights clamp to the right, left or under rail of the frame, wherever they were put.
         static const double sideX[4] = {2.5, -2.5, 0.0, 0.0};
-        static const double sideY[4] = {-1.6, -1.6, 2.8, -3.9};
-        const bool rails = p.fit.hasRails();
-        const int side = rails ? p.fit.laserSide : 3;
-        const double lz = (revolver ? 6.0 : 3.5) + (rails ? p.fit.laserSlide * 0.5 : 0.0);
-        addLaser(b, attach::def(laserId).laser, rails ? sideX[side] : 0.0,
-                 rails ? sideY[side] : (revolver ? -2.6 : -3.9), lz, out);
-    }
-    if (lightId != attach::NONE) {
-        // Under the frame like a laser would sit; with a laser fitted too, on the left of the frame.
-        const m3::V3 keep = out.laserLens;
-        const bool both = laserId != attach::NONE;
-        addLaser(b, 4, both ? -2.5 : 0.0, both ? -1.6 : (revolver ? -2.6 : -3.9), revolver ? 6.0 : 3.5, out);
-        if (both) {
-            out.laserLens = keep;
+        const double underY = revolver ? -2.6 : -3.9;
+        const double sideY[4] = {-1.6, -1.6, 2.8, underY};
+        auto side = [](int v) { return std::max(0, std::min(3, v)); };
+        if (laserId != attach::NONE) {
+            const int sd = side(p.fit.laserSide);
+            out.laserLens = addLaser(b, attach::def(laserId).laser, sideX[sd], sideY[sd], rg.partRef + p.fit.laserSlide);
+        }
+        if (lightId != attach::NONE) {
+            const int sd = side(p.fit.lightSide);
+            out.lightLens = addLaser(b, 4, sideX[sd], sideY[sd], rg.partRef + p.fit.lightSlide);
         }
     }
     // Pins, release and lanyard ring.

@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "game/Game.h"
+#include "game/TiltScope.h"
 #include "gfx/Canvas.h"
 
 using namespace cfg;
@@ -193,10 +194,18 @@ void Game::drawLastEnemies(Canvas& g) const {
         char txt[16];
         std::snprintf(txt, sizeof txt, "%d m", static_cast<int>(dist / 43.0));
         g.setFont(12, true);
-        if (std::fabs(rel) < half) {
-            const double x = screenXOfAngle(rel);
+        double mx = screenXOfAngle(rel), mtop = 0;
+        bool onScreen = std::fabs(rel) < half;
+        if (onScreen) {
             const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
-            const double top = std::max(70.0, cameraHorizon() + wallH * eyeFrac() - wallH * 0.52 * 1.15 - 22);
+            mtop = cameraHorizon() + wallH * eyeFrac() - wallH * 0.52 * 1.15 - 22;
+            onScreen = tiltXY(mx, mtop) && mx > -20 && mx < WIDTH + 20;   // looking steeply it may be out of the view: edge arrow
+        }
+        if (onScreen) {
+            double x = mx;
+            const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
+            (void)wallH;
+            const double top = std::max(70.0, std::min(HEIGHT - 60.0, mtop));
             g.setColor(red);
             const double xs[3] = {x - 11, x + 11, x};
             const double ys[3] = {top - 4, top - 4, top + 14};
@@ -234,10 +243,16 @@ void Game::drawExtractionMarker(Canvas& g) const {
     std::snprintf(txt, sizeof txt, "EXTRACTION  %d m", static_cast<int>(dist / 43.0));
     g.setFont(13, true);
     if (std::fabs(rel) < half) {
-        const double x = screenXOfAngle(rel);
+        double x = screenXOfAngle(rel);
         const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
-        const double base = cameraHorizon() + wallH * eyeFrac();
-        const double top = std::max(130.0, base - wallH * 2.5);
+        double base = cameraHorizon() + wallH * eyeFrac();
+        double top = base - wallH * 2.5;
+        double topX = x;
+        if (!tiltXY(x, base) || !tiltXY(topX, top)) {
+            return;
+        }
+        x = (x + topX) / 2;   // the beam is drawn upright, between where its foot and its top land
+        top = std::max(130.0, std::min(base, top));
         const double bw = std::max(3.0, std::min(40.0, wallH * 0.22));
         g.setColor(RGBA(70, 220, 255, static_cast<int>(60 + 50 * pulse)));
         g.fillRect(x - bw / 2, top, bw, std::max(1.0, base - top));

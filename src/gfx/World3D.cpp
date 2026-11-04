@@ -942,8 +942,10 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut) {
     I.ensureTargets(v.w, v.h);
 
     // ---- camera: x right, y up, z along the view; a pinhole whose axis meets the screen at (cx, cy)
+    // A tilted camera turns forward and up about the right axis (pitch + looks up).
     const float ca = static_cast<float>(std::cos(v.yaw)), sa = static_cast<float>(std::sin(v.yaw));
-    const float fwd[3] = {ca, sa, 0}, right[3] = {-sa, ca, 0}, up[3] = {0, 0, 1};
+    const float cp = static_cast<float>(std::cos(v.pitch)), sp = static_cast<float>(std::sin(v.pitch));
+    const float fwd[3] = {ca * cp, sa * cp, sp}, right[3] = {-sa, ca, 0}, up[3] = {-ca * sp, -sa * sp, cp};
     const float ex = static_cast<float>(v.ex), ey = static_cast<float>(v.ey), ez = static_cast<float>(v.ez);
     const float f = static_cast<float>(v.focal), W = static_cast<float>(v.w), H = static_cast<float>(v.h);
     const float n = static_cast<float>(v.nearZ), fa = static_cast<float>(v.farZ);
@@ -982,7 +984,7 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut) {
         }
     }
     const float lu[3] = {lr[1] * lf[2] - lr[2] * lf[1], lr[2] * lf[0] - lr[0] * lf[2], lr[0] * lf[1] - lr[1] * lf[0]};
-    const float centre[3] = {ex + fwd[0] * kShadowHalf * 0.5f, ey + fwd[1] * kShadowHalf * 0.5f, 0};
+    const float centre[3] = {ex + ca * kShadowHalf * 0.5f, ey + sa * kShadowHalf * 0.5f, 0};
     const float texel = 2 * kShadowHalf / kShadowSize;
     const float cxl = std::floor(dot3(lr, centre) / texel) * texel, cyl = std::floor(dot3(lu, centre) / texel) * texel;
     const float czl = dot3(lf, centre);

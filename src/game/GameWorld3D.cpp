@@ -680,7 +680,8 @@ void Game::fillWorldView(w3d::View& v) const {
     v.yaw = player.angle;
     v.focal = focal();
     v.cx = WIDTH / 2.0;
-    v.cy = cameraHorizon();
+    v.pitch = player.pitch;   // a real tilt: the view axis meets the middle of the screen
+    v.cy = HEIGHT / 2.0;
     v.mapW = static_cast<float>(mapW);
     v.mapH = static_cast<float>(mapH);
     v.time = static_cast<float>(timeNow);

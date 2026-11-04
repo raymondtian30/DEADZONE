@@ -38,10 +38,11 @@ struct Result {
     m3::Model model;
     m3::V3 muzzle;      // tip of the barrel / can
     m3::V3 sight;       // where the eye lines up when aiming
-    m3::V3 railSpot[4];  // where the rails are, for clicking: top, handguard top, handguard side, underneath (zero: none)
+    m3::V3 railSpot[4];  // where the rails are, for clicking: top, right, left, underneath
     m3::V3 opticMid;    // the middle of a fitted optic (a handle for dragging it along the rail)
     m3::V3 gripMid;     // the middle of a fitted foregrip (a handle for dragging it along the handguard)
     m3::V3 laserLens;   // the front of a fitted laser module (the beam starts here); zero when none
+    m3::V3 lightLens;   // the front of a fitted flashlight (a handle for dragging it); zero when none
     m3::V3 eject;       // ejection port
     double sightHeight = 0.06;   // metres above the bore the sight picture sits
     double adsDepth = 0.30;      // how far from the eye the gun sits when aimed

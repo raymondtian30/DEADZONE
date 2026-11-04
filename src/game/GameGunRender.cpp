@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "game/Game.h"
+#include "game/TiltScope.h"
 #include "gfx/Canvas.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
@@ -92,6 +93,10 @@ void Game::drawTracers(Canvas& g) const {
         int centerY = projectHeight(std::max(1.0, depth), impact.height01).y
                 - static_cast<int>(impact.vSpread * 300);
 
+        TiltScope tilt(g, *this, sx, centerY);
+        if (!tilt.ok) {
+            continue;
+        }
         double f = std::max(0.0, std::min(1.0, 1.0 - impact.age / 0.25));
         int glowA = static_cast<int>(220 * f) + 35;
 
@@ -144,8 +149,11 @@ void Game::drawTracers(Canvas& g) const {
             continue;
         }
         const double tailH = bullet.height01 - bullet.vVel * (len / bullet.speed);
-        const int headY = projectHeight(std::max(1.0, headDepth), bullet.height01).y - static_cast<int>(bullet.verticalSpread * 300);
-        const int tailY = projectHeight(std::max(1.0, tailDepth), tailH).y - static_cast<int>(bullet.verticalSpread * 300);
+        int headY = projectHeight(std::max(1.0, headDepth), bullet.height01).y - static_cast<int>(bullet.verticalSpread * 300);
+        int tailY = projectHeight(std::max(1.0, tailDepth), tailH).y - static_cast<int>(bullet.verticalSpread * 300);
+        if (!tiltXY(headX, headY) || !tiltXY(tailX, tailY)) {
+            continue;
+        }
         const double fade = std::max(0.35, std::min(1.0, 900.0 / (headDepth + 300)));
         g.setStroke(4, Cap::Round);
         g.setColor(RGBA(255, 170, 30, static_cast<int>(90 * fade)));
@@ -166,8 +174,11 @@ void Game::drawTracers(Canvas& g) const {
         if (!headOk || !tailOk || occluded(headX, tailDepth)) {
             continue;
         }
-        const int headY = projectHeight(std::max(1.0, headDepth), bullet.height01).y;
-        const int tailY = projectHeight(std::max(1.0, tailDepth), bullet.height01).y;
+        int headY = projectHeight(std::max(1.0, headDepth), bullet.height01).y;
+        int tailY = projectHeight(std::max(1.0, tailDepth), bullet.height01).y;
+        if (!tiltXY(headX, headY) || !tiltXY(tailX, tailY)) {
+            continue;
+        }
         g.setStroke(5, Cap::Round);
         g.setColor(RGBA(255, 70, 35, 150));
         g.drawLine(tailX, tailY, headX, headY);
@@ -367,14 +378,19 @@ void Game::drawTrajectory(Canvas& g) const {
             continue;
         }
         double sy = projectHeight(std::max(1.0, depth), traj[i].h).y;
+        double fx = sx;
+        if (!tiltXY(fx, sy)) {
+            havePrev = false;
+            continue;
+        }
         double fadeIn = 1.0 - static_cast<double>(i) / traj.size() * 0.45;
         if (havePrev) {
             g.setColor(col.withAlpha(static_cast<int>(200 * fadeIn)));
             g.setStroke(2.5);
-            g.drawLine(px, py, sx, sy);
+            g.drawLine(px, py, fx, sy);
             g.setStroke(1);
         }
-        px = sx;
+        px = fx;
         py = sy;
         havePrev = true;
     }
@@ -610,6 +626,10 @@ Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, doubl
     if (isSet(gun.laserLens)) {
         handles.hasLaser = true;
         handles.laser = screen(gun.laserLens);
+    }
+    if (isSet(gun.lightLens)) {
+        handles.hasLight = true;
+        handles.light = screen(gun.lightLens);
     }
     for (int i = 0; i < 4; i++) {
         if (isSet(gun.railSpot[i])) {

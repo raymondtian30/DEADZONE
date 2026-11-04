@@ -27,7 +27,7 @@
 //   --pitch RADIANS                 look up (+) or down (-)
 //   --shatter                       break every other window pane (screenshots)
 //   --attach W A B C D E F          fit six attachment ids (0 = none) to weapon W
-//   --mount S L SIDE                optic slide, laser slide (cm) and laser side 0-3, with --attach and a rail kit (screenshots) (screenshots; core/Attachments.h)
+//   --mount S L SIDE                optic slide, laser slide (cm) and laser side (0 right, 1 left, 3 under), with --attach (screenshots; core/Attachments.h)
 //   --money N                       money in the profile (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
 //   --third-person                  start in the shoulder camera
@@ -373,7 +373,7 @@ int main(int argc, char** argv) {
                 f.opticSlide = mountShot[0];
                 f.laserSlide = mountShot[1];
                 f.laserSide = mountShot[2];
-                f.clampMounts();
+                f.clampMounts(attachWeapon);
                 game.newLevel(options.layout);   // pick the parts up
             }
             if (nvgOnShot) game.toggleNvg();

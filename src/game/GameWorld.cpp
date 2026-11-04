@@ -545,7 +545,7 @@ bool Game::lineHits(const Bullet& bullet, const Enemy& enemy) const {
 bool Game::bulletHitsEnemyY(int bulletScreenY, double distance, double drop) const {
     double horizon = cameraHorizon();
     double wallH = projScale() / std::max(1.0, distance);
-    wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
+    wallH = std::max(24.0, std::min(projCap(), wallH));
     double projectedHeight = wallH * 0.52;
     int feetY = static_cast<int>(horizon) + static_cast<int>(wallH * (eyeFrac() + drop));
     int bodyH = std::max(24, static_cast<int>(projectedHeight));
@@ -564,7 +564,7 @@ bool Game::bulletHitsEnemyY(int bulletScreenY, double distance, double drop) con
 bool Game::headshotY(int bulletScreenY, double distance, double drop) const {
     double horizon = cameraHorizon();
     double wallH = projScale() / std::max(1.0, distance);
-    wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
+    wallH = std::max(24.0, std::min(projCap(), wallH));
     double H = wallH * 0.52;
     double feetY = horizon + wallH * (eyeFrac() + drop);
     return bulletScreenY >= feetY - H * 1.0 - 10 && bulletScreenY <= feetY - H * 0.81;
@@ -843,6 +843,45 @@ double Game::cameraHorizon() const {
     return HEIGHT / 2.0 + focal() * std::tan(player.pitch);
 }
 
+bool Game::tiltPoint(double x, double y, double& ox, double& oy, double* scale) const {
+    if (!tiltCam || player.pitch == 0) {
+        ox = x;
+        oy = y;
+        if (scale) {
+            *scale = 1;
+        }
+        return true;
+    }
+    // Slid picture: right r and up u per unit of level depth. Tilted: turn (forward, up) about the right axis.
+    const double f = focal(), cp = std::cos(player.pitch), sp = std::sin(player.pitch);
+    const double r = (x - WIDTH / 2.0) / f, u = (cameraHorizon() - y) / f;
+    const double fwd = cp + u * sp;
+    if (fwd < 0.02) {
+        ox = x;
+        oy = y;
+        if (scale) {
+            *scale = 1;
+        }
+        return false;
+    }
+    const double up = u * cp - sp;
+    ox = WIDTH / 2.0 + f * r / fwd;
+    oy = HEIGHT / 2.0 - f * up / fwd;
+    if (scale) {
+        *scale = 1.0 / fwd;
+    }
+    return true;
+}
+
+double Game::tiltDepth(double x, double y, double depth) const {
+    if (!tiltCam || player.pitch == 0) {
+        return depth;
+    }
+    const double u = (cameraHorizon() - y) / focal();
+    return depth * std::max(0.02, std::cos(player.pitch) + u * std::sin(player.pitch));
+}
+
+
 // Sideways eye offset (world units) from leaning. Q leans left so the eye
 // moves left, E leans right so the eye moves right.
 // The lean the eye can actually reach: leaning into a wall stops where the wall is (the head rests against it)
@@ -980,7 +1019,7 @@ Vec2 Game::sceneFromScreen(double x, double y) const {
 Projection Game::projectHeight(double dist, double height01) const {
     int horizon = static_cast<int>(cameraHorizon());
     double wallH = projScale() / std::max(1.0, dist);
-    wallH = std::max(24.0, std::min(HEIGHT * 2.0, wallH));
+    wallH = std::max(24.0, std::min(projCap(), wallH));
     int feetY = horizon + static_cast<int>(wallH * eyeFrac());
     int y = feetY - static_cast<int>(wallH * height01);
     return Projection{horizon, feetY, static_cast<int>(wallH), y};
@@ -999,8 +1038,14 @@ bool Game::worldToScreen(double x, double y, int& screenX, double& distance) con
         return false;
     }
     double angle = normAng(std::atan2(dy, dx) - player.angle);
-    if (std::fabs(angle) >= viewFov() / 2 + 0.15) {
+    // A steeply tilted view takes in more to the sides at its top or bottom (round your feet looking down).
+    const double reach = viewFov() / 2 + 0.15 + (tiltCam ? std::min(1.2, 1.4 * std::fabs(std::sin(player.pitch))) : 0.0);
+    if (std::fabs(angle) >= std::min(1.45, std::max(viewFov() / 2 + 0.15, reach))) {
         distance = d;
+        return false;
+    }
+    if (tiltCam && std::fabs(angle) >= viewFov() / 2 && !los(e.x, e.y, x, y)) {
+        distance = d;   // outside the level view's columns there is no depth per column: ask the walls directly
         return false;
     }
     screenX = static_cast<int>(std::lround(screenXOfAngle(angle)));
@@ -1009,6 +1054,9 @@ bool Game::worldToScreen(double x, double y, int& screenX, double& distance) con
 }
 
 bool Game::occluded(int screenX, double distance) const {
+    if (tiltCam && (screenX < 0 || screenX >= WIDTH)) {
+        return false;   // a tilted view's wider sides: worldToScreen already checked them against the walls
+    }
     int index = static_cast<int>(screenX * NUM_RAYS / static_cast<double>(WIDTH));
     index = std::max(0, std::min(NUM_RAYS - 1, index));
     return zbuffer[index] < distance - 25;

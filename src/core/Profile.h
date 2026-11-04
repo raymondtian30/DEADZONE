@@ -29,9 +29,9 @@ struct Profile {
     bool ownsAttachment(int id) const { return id > 0 && id < attach::COUNT && ((attOwned >> id) & 1u); }
     // Buy (if affordable and not yet owned) and fit to the gun, replacing what was in that slot.
     // Fitting what is already fitted takes it off again. Returns false when the money is not there
-    // or the part does not fit.
+    // or the part does not fit, or there is no room for it on the rails.
     bool buyOrFit(int weapon, int id);
-    int railPartsOff = 0;   // set by buyOrFit: how many parts came off along with a rail kit (not saved)
+    bool noRoom = false;    // set by buyOrFit: the laser, light or grip found no free place on the rails (not saved)
 
     bool ownsHelmet(int i) const { return (helmetsOwned >> i) & 1u; }
     bool ownsNvg(int i) const { return (nvgOwned >> i) & 1u; }

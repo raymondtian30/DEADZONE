@@ -52,8 +52,9 @@ struct View {
     int w = 1200, h = 800;           // output size (pixels)
     double ex = 0, ey = 0, ez = 0;   // the eye
     double yaw = 0;                  // view direction in the map plane
+    double pitch = 0;                // real tilt of the camera (radians, + up); use with cy at the middle of the screen
     double focal = 800;              // pixels
-    double cx = 600, cy = 400;       // where the view axis meets the screen (cy is the horizon: pitch shifts it)
+    double cx = 600, cy = 400;       // where the view axis meets the screen (with pitch 0 a shifted cy slides the view instead)
     double nearZ = 2, farZ = 9000;
 
     float sunDir[3] = {0.4f, 0.3f, 0.85f};   // towards the sun (or moon)

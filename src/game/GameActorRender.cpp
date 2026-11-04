@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "game/Game.h"
+#include "game/TiltScope.h"
 #include "gfx/Canvas.h"
 #include "gfx/Raster3D.h"
 
@@ -123,7 +124,8 @@ void Game::drawEnemies(Canvas& g) {
         }
         double angle = normAng(std::atan2(dy, dx) - player.angle);
         // A body is wide on screen: keep one whose middle is just outside the view (see enemyCullAngle).
-        if (std::fabs(angle) < std::min(1.4, fov / 2 + enemyCullAngle(distance))) {
+        const double tiltReach = tiltCam ? std::min(1.2, 1.4 * std::fabs(std::sin(player.pitch))) : 0.0;   // see worldToScreen
+        if (std::fabs(angle) < std::min(1.4, fov / 2 + enemyCullAngle(distance) + tiltReach)) {
             int sx = static_cast<int>(std::lround(screenXOfAngle(angle)));
             list.push_back({distance * std::cos(angle), sx, &enemy, drop});
         }
@@ -151,7 +153,9 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         // Drawing the zoomed lens: a soldier whose body misses the round window belongs to the all-round view. The test
         // is on the body's own rectangle, not on the horizon: close up at high zoom the body hangs far below the
         // horizon, and a horizon test dropped soldiers that were right in the middle of the lens.
-        if (!bodyInLens(screenX, cameraHorizon() + wallH * (eyeFrac() + drop), wallH * 0.52, lensClipR)) {
+        double lx = screenX, ly = cameraHorizon() + wallH * (eyeFrac() + drop), k = 1;
+        tiltPoint(lx, ly, lx, ly, &k);
+        if (!bodyInLens(lx, ly, wallH * 0.52 * k, lensClipR)) {
             return;
         }
     }
@@ -208,6 +212,8 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         pose.shadowA = std::max(1, static_cast<int>(pose.shadowA * (1.0 - groundFog)));
     }
 
+    // The flat work on the ground (shadow, blood) is drawn in the slid picture and carried into a tilted one.
+    std::unique_ptr<TiltScope> groundTilt = std::make_unique<TiltScope>(g, *this, pose.x, pose.feetY);
     if (enemy.dead) {
         // The shadow stays flat on the ground: drawn here, before the body topples, not inside the rotated figure.
         g.setColor(RGBA(0, 0, 0, 70));
@@ -235,7 +241,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         look.skin = pal::White;
     }
 
-    if (enemy.dead && settings_.gore) {
+    if (enemy.dead && settings_.gore && groundTilt->ok) {
         // A pool spreading under the body for the first few seconds.
         const double grow = std::min(1.0, enemy.deathT / 4.0);
         const double w = pose.height * (0.18 + 0.5 * std::sqrt(grow));
@@ -244,7 +250,10 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         g.setColor(RGBA(130, 14, 16, 120));
         g.fillOval(pose.x - w * 0.7, pose.feetY - w * 0.1, w * 1.4, w * 0.2);
     }
-    drawSoldierShadow(g, pose);
+    if (groundTilt->ok) {
+        drawSoldierShadow(g, pose);
+    }
+    groundTilt.reset();
     restoreNearer(g, pose.x - pose.height * 0.9, pose.feetY - pose.height * 0.2, pose.x + pose.height * 0.9,
                   pose.feetY + pose.height * 0.12, distance);
     double theta = 0, buckle = 1;
@@ -262,8 +271,10 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop) * WALL_WORLD_HEIGHT, enemy.facing, theta, buckle);
 
     if (!enemy.dead && !occluded(screenX, distance)) {
-        drawAlertMarker(g, screenX, static_cast<int>(pose.feetY - pose.height) - 8, static_cast<int>(pose.height),
-                        enemy);
+        double ox, oy, k;
+        if (tiltPoint(screenX, pose.feetY - pose.height - 8, ox, oy, &k)) {
+            drawAlertMarker(g, static_cast<int>(ox), static_cast<int>(oy), static_cast<int>(pose.height * k), enemy);
+        }
     }
 }
 
@@ -301,7 +312,9 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     const double rx = -sa, ry = ca;   // the camera's right
     const double dx = wx - e.x, dy = wy - e.y;
     const double camZ = dx * ca + dy * sa;
-    if (camZ < 4) {
+    // A tilted camera turns the view about its right axis (pitch + up): (y, z) -> (y cos - z sin, z cos + y sin).
+    const double tp = tiltCam ? player.pitch : 0.0, tc = std::cos(tp), ts = std::sin(tp);
+    if (camZ < 4 && !tiltCam) {
         return;
     }
     const double tall = 0.52 * WALL_WORLD_HEIGHT;
@@ -322,6 +335,15 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     cam.f = focal();
     cam.cx = WIDTH / 2.0;
     cam.cy = cameraHorizon();
+    if (tiltCam) {
+        const m3::Mat3 tilt = m3::Mat3::rotX(-tp);   // rotX(a) maps (y, z) to (y cos a + z sin a, z cos a - y sin a)
+        xf.r = tilt * xf.r;
+        xf.t = tilt.mul(xf.t);
+        cam.cy = HEIGHT / 2.0;
+        if (xf.t.z + tall < 4) {
+            return;   // the whole body is behind the tilted view
+        }
+    }
     cam.nearZ = 2;
     m3::Light light;
     light.ambient = 0.5;
@@ -331,6 +353,9 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         // Out of doors the key light is the sun, turned into the camera's frame.
         const double sx = std::cos(envLook.sunAz), sy = std::sin(envLook.sunAz), ce = std::cos(envLook.sunElev);
         light.dir = {(sx * rx + sy * ry) * ce, std::sin(envLook.sunElev), (sx * ca + sy * sa) * ce};
+        if (tiltCam) {
+            light.dir = m3::Mat3::rotX(-tp).mul(light.dir);   // the sun stays put in the world as the view tilts
+        }
     } else {
         light.dir = {-0.3, 0.85, -0.45};
     }

@@ -376,7 +376,7 @@ void Game::toggleHolster() {
 void Game::addOrbit(double dx, double dy) {
     orbitHeld = true;
     orbitYaw += dx * MOUSE_SENS * settings_.mouseSens;
-    orbitPitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, orbitPitch - dy * MOUSE_Y_SENS * settings_.mouseSens));
+    orbitPitch = std::max(-pitchMax(), std::min(pitchMax(), orbitPitch - dy * MOUSE_Y_SENS * settings_.mouseSens));
 }
 
 void Game::selectWeapon(int weapon) {
@@ -452,7 +452,8 @@ void Game::setLoadout(const loadout::Loadout& l) {
 
 // The utility as it leaves the hand: position, velocity and arc follow the view.
 Grenade Game::makeThrown(int type) const {
-    double power = 1050 + std::max(0.0, -player.pitch) * 900;   // a hard, long throw
+    const double down = std::min(cfg::PITCH_MAX, std::max(0.0, -player.pitch));   // past 40 degrees down no harder throw
+    double power = 1050 + down * 900;   // a hard, long throw
     double sx = player.x + std::cos(player.angle) * 30;
     double sy = player.y + std::sin(player.angle) * 30;
     if (!isFree(sx, sy, 6)) {
@@ -462,7 +463,7 @@ Grenade Game::makeThrown(int type) const {
     Grenade gr(sx, sy, std::cos(player.angle) * power + velX * 0.5, std::sin(player.angle) * power + velY * 0.5,
                loadout::utilDef(type).fuse);
     gr.kind = type;
-    gr.vh = 1.5 + std::max(0.0, -player.pitch) * 1.6;   // more loft, so more time in the air
+    gr.vh = 1.5 + down * 1.6;   // more loft, so more time in the air
     return gr;
 }
 

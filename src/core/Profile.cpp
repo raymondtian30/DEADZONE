@@ -41,19 +41,23 @@ bool Profile::buyOrEquipNvg(int i) {
 }
 
 bool Profile::buyOrFit(int weapon, int id) {
+    noRoom = false;
     if (weapon < 0 || weapon >= loadout::WEAPON_COUNT || !attach::fits(weapon, id)) {
         return false;
     }
-    railPartsOff = 0;
     const attach::Def& a = attach::def(id);
-    int& slot = fit[weapon][a.slot];
-    if (slot == id) {
-        fit[weapon].clearPart(a.slot);
-        if (a.slot == attach::RAIL) {
-            railPartsOff = fit[weapon].releaseRailParts();   // parts that sat on the rails come off with them
-        }
-        fit[weapon].clampMounts();
+    attach::Fit& f = fit[weapon];
+    if (f[a.slot] == id) {
+        f.clearPart(a.slot);
+        f.clampMounts(weapon);
         return true;
+    }
+    // A laser, flashlight or grip needs room on a rail before any money changes hands.
+    attach::Fit next = f;
+    next[a.slot] = id;
+    if (attach::Fit::railSlot(a.slot) && !next.placeAnywhere(weapon, a.slot)) {
+        noRoom = true;
+        return false;
     }
     if (!ownsAttachment(id)) {
         if (money < a.price) {
@@ -62,7 +66,7 @@ bool Profile::buyOrFit(int weapon, int id) {
         money -= a.price;
         attOwned |= 1u << id;
     }
-    slot = id;
+    f = next;
     return true;
 }
 
@@ -132,11 +136,13 @@ bool Profile::load(const std::string& path) {
                 oldSupp[w] = true;
             }
         } else if (key.rfind("mount_", 0) == 0) {
-            // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side | 3 grip slide> <value>
+            // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side | 3 grip slide | 4 light slide | 5 light side>
             int w = -1, k = -1;
-            if (std::sscanf(key.c_str(), "mount_%d_%d", &w, &k) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && k >= 0 && k <= 3) {
+            if (std::sscanf(key.c_str(), "mount_%d_%d", &w, &k) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && k >= 0 && k <= 5) {
                 const int v = static_cast<int>(std::max(-100LL, std::min(100LL, value)));
-                (k == 0 ? fit[w].opticSlide : k == 1 ? fit[w].laserSlide : k == 2 ? fit[w].laserSide : fit[w].gripSlide) = v;
+                attach::Fit& f = fit[w];
+                int* const fields[6] = {&f.opticSlide, &f.laserSlide, &f.laserSide, &f.gripSlide, &f.lightSlide, &f.lightSide};
+                *fields[k] = v;
             }
         } else if (key.rfind("fit_", 0) == 0) {
             // fit_<weapon>_<slot> <attachment id>
@@ -182,7 +188,7 @@ bool Profile::load(const std::string& path) {
                 fit[w][s] = attach::NONE;
             }
         }
-        fit[w].clampMounts();
+        fit[w].clampMounts(w);
     }
     return true;
 }
@@ -230,12 +236,12 @@ bool Profile::save(const std::string& path) const {
         }
     }
     for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
-        if (fit[w].hasRails()) {
-            out << "mount_" << w << "_0 " << fit[w].opticSlide << "\n"
-                << "mount_" << w << "_1 " << fit[w].laserSlide << "\n"
-                << "mount_" << w << "_2 " << fit[w].laserSide << "\n"
-                << "mount_" << w << "_3 " << fit[w].gripSlide << "\n";
-        }
+        out << "mount_" << w << "_0 " << fit[w].opticSlide << "\n"
+            << "mount_" << w << "_1 " << fit[w].laserSlide << "\n"
+            << "mount_" << w << "_2 " << fit[w].laserSide << "\n"
+            << "mount_" << w << "_3 " << fit[w].gripSlide << "\n"
+            << "mount_" << w << "_4 " << fit[w].lightSlide << "\n"
+            << "mount_" << w << "_5 " << fit[w].lightSide << "\n";
     }
     out.close();
     if (!out) {

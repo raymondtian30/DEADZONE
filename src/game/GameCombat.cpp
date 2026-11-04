@@ -254,7 +254,11 @@ void Game::shootOne() {
     Vec2 aimHit = crosshairWorldHit();
     double baseAim = std::atan2(aimHit.y - by0, aimHit.x - bx0);
     const double baseVert = std::min(BULLET_VERTICAL_SPREAD, wd.spread);
-    const double muzzleH = (player.crouched ? 0.41 : 0.47) + (eyeFrac() - standEyeFrac());   // jumps and stairs lift the gun with the eye
+    double muzzleH = (player.crouched ? 0.41 : 0.47) + (eyeFrac() - standEyeFrac());   // jumps and stairs lift the gun with the eye
+    // Looking steeply up or down the round meets floor or ceiling long before it could climb to the crosshair line:
+    // start it on that line (at the eye's height) instead, so it lands where the crosshair is.
+    const double steep = steepAim();
+    muzzleH += (eyeFrac() - muzzleH) * steep;
     const double convergeDist = 700.0;
 
     for (int pellet = 0; pellet < wd.pellets; pellet++) {
@@ -274,7 +278,7 @@ void Game::shootOne() {
         // horizon, so a round goes where the crosshair is: down at a crate, up at a ceiling light.
         bullet.height01 = muzzleH;
         bullet.vVel = aimSlope() * bullet.speed + cfg::BULLET_DROP * 0.5 * (cfg::BULLET_ZERO_RANGE / bullet.speed);
-        bullet.vConv = (0.52 - muzzleH) / convergeDist * bullet.speed;
+        bullet.vConv = (0.52 - muzzleH) / convergeDist * bullet.speed * (1.0 - steep);
         bullet.convDist = convergeDist;
         double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
         bullet.verticalSpread = (rand.nextDouble() * 2.0 - 1.0) * vert * adsTighten;
@@ -785,14 +789,16 @@ Vec2 Game::barrelWorld() const {
         ox = player.x;
         oy = player.y;
     }
-    const double gunSide = (player.weapon == 0 ? 14 : 10) * (1 - ads01 * 0.8);
+    // Looking steeply up or down the round leaves from the line of the eye, so it lands under the crosshair
+    // (from the hip the gun is off to the side and would put it beside the spot at short range).
+    const double gunSide = (player.weapon == 0 ? 14 : 10) * (1 - ads01 * 0.8) * (1.0 - steepAim());
     const double sideX = std::cos(player.angle + kPi / 2) * gunSide;
     const double sideY = std::sin(player.angle + kPi / 2) * gunSide;
     const double sx = ox + sideX;
     const double sy = oy + sideY;
     // Free run ahead of the gun at muzzle height.
     const double reach = raycast(sx, sy, player.angle, 52, 0.47).dist;
-    const double fwd = std::max(0.0, std::min(52.0, reach - 6));
+    const double fwd = std::max(0.0, std::min(52.0, reach - 6)) * std::cos(player.pitch);   // pointing down, the muzzle is not out ahead
     return {sx + std::cos(player.angle) * fwd, sy + std::sin(player.angle) * fwd};
 }
 
@@ -872,7 +878,7 @@ void Game::updateGame(double dt) {
     sensScale *= settings_.mouseSens * (1.0 + ads01 * (settings_.aimSens - 1.0));
     player.angle += look * MOUSE_SENS * sensScale;
     player.pitch += (settings_.invertY ? pitchMove : -pitchMove) * MOUSE_Y_SENS * sensScale;
-    player.pitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, player.pitch));
+    player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch));
 
     // Mouse flick adds a touch of gun sway (decays below).
     swayX = std::max(-14.0, std::min(14.0, swayX + look * 0.05));
@@ -1658,18 +1664,32 @@ void Game::updateProjectiles(double dt) {
             double bDist = std::hypot(probe.x - e.x, probe.y - e.y);
             int bulletScreenY = projectHeight(bDist, bullet.height01).y
                     - static_cast<int>(bullet.verticalSpread * 300);
+            // Height gained per unit of ground covered (a steep round changes height a lot within one frame's leg).
+            const double slope = (bullet.vVel + (bullet.age * bullet.speed < bullet.convDist ? bullet.vConv : 0.0))
+                    / std::max(1.0, bullet.speed);
+            const double legLen = std::hypot(probe.x - probe.px, probe.y - probe.py);
             for (Enemy& enemy : enemies) {
                 if (enemy.dead) {
                     continue;
                 }
                 double enemyDistance = std::hypot(enemy.x - player.x, enemy.y - player.y);
+                // The round's height where it passes the soldier, not at the end of the leg.
+                double hAt = bullet.height01;
+                const bool clamped = std::fabs(bullet.height01 - 0.05) < 1e-4 || std::fabs(bullet.height01) >= 1.1999;   // skimming the floor or ceiling
+                if (legLen > 1e-6 && !clamped) {
+                    const double t = std::max(0.0, std::min(1.0, ((enemy.x - probe.px) * (probe.x - probe.px)
+                                                                + (enemy.y - probe.py) * (probe.y - probe.py)) / (legLen * legLen)));
+                    hAt = bullet.height01 - slope * legLen * (1.0 - t);
+                    bulletScreenY = projectHeight(std::max(1.0, enemyDistance), hAt).y
+                            - static_cast<int>(bullet.verticalSpread * 300);
+                }
                 if (std::fabs(bullet.verticalSpread) < 0.09
-                        && std::fabs(bullet.height01 - 0.52) < 0.30
+                        && std::fabs(hAt - 0.52) < 0.30
                         && lineHits(probe, enemy)
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance)) {
                     hitSound();
                     Impact fleshImpact(enemy.x, enemy.y, bullet.verticalSpread);
-                    fleshImpact.height01 = bullet.height01;
+                    fleshImpact.height01 = hAt;
                     impacts.push_back(fleshImpact);
                     createHitParticles(enemy.x, enemy.y);
                     const bool head = headshotY(bulletScreenY, enemyDistance);
@@ -1982,7 +2002,7 @@ void Game::updateViewmodel(double dt) {
         player.pitch -= back * 0.6;
         climbed -= back;
     }
-    player.pitch = std::max(-PITCH_MAX, std::min(PITCH_MAX, player.pitch));
+    player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch));
     slideKick = std::max(0.0, slideKick - dt * 5);
     if (shellT < 2) {
         shellT += dt;

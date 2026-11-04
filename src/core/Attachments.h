@@ -21,7 +21,7 @@ enum Id {
     EXTENDED_MAG,                           // magazines
     // Added later (the ids above are in saved profiles, so new ones go on the end):
     SCOPE4, MUZZLE_BRAKE, BIPOD, LASER_RED, LASER_GREEN, LASER_IR,
-    RAIL_KIT,                               // rails round the handguard: lets you slide optics and lasers about
+    RAIL_KIT,                               // retired: every gun has rails now (kept so saved ids stay put)
     FLASHLIGHT,                             // a white light in its own slot (toggled with the laser key)
     SUPPRESSOR,                             // muzzle slot: quiet shots, softer flash, a little less punch
     COUNT
@@ -127,6 +127,7 @@ inline bool fits(int weapon, int id) {
         case LASER_IR:
             return st != GunStyle::Sniper;
         case RAIL_KIT:
+            return false;   // the rails come on every gun now; the old kit is never offered or fitted
         case FLASHLIGHT:
             return true;
         case SCOPE8:
@@ -146,60 +147,222 @@ inline bool fits(int weapon, int id) {
     }
 }
 
-// What is fitted to one gun: an attachment id per slot (NONE = stock).
+// Where the handguard rails run on each gun and where rail parts sit by default (model space, cm along the bore,
+// as in gfx/GunModels). `partRef` is the back of a laser or flashlight at slide 0; `gripRef` the middle of a foregrip
+// at slide 0. Every gun wears the rails: the top one carries the optic, the right, left and under rails of the
+// handguard carry a laser and a flashlight, and the under rail also takes the foregrip.
+struct RailGeom {
+    double r0, r1;      // the handguard rails run from r0 to r1
+    double partRef;     // laser / flashlight back at slide 0
+    double gripRef;     // foregrip middle at slide 0
+    double u1 = 0;      // the under rail ends here when a built-in folded bipod takes its front (0: at r1)
+    double underEnd() const { return u1 > 0 ? u1 : r1; }
+};
+
+inline RailGeom railGeom(int weapon) {
+    using loadout::GunStyle;
+    switch (loadout::def(weapon).style) {
+        case GunStyle::Ak: return {23, 54, 43, 45.5};
+        case GunStyle::Smg: return {15, 35, 24, 31.5};
+        case GunStyle::Shotgun: return {39, 59, 48, 51.5};   // on the forend only, not over the bare barrel
+        case GunStyle::Sniper: return {21, 55, 44, 45.5, 42};
+        case GunStyle::Lmg: return {23, 57, 46, 47.5, 44};
+        case GunStyle::Pistol:
+        case GunStyle::MachinePistol: return {1.0, 12.5, 3.5, 6.0};
+        case GunStyle::Revolver: return {4.0, 18.0, 6.0, 8.0};
+        default: return {28, 51, 40, 43.5};   // carbine
+    }
+}
+
+// The sides of the handguard. TOP is only read from old profiles (a laser could sit there once); handguard parts
+// now go on the right, left or under rail.
+enum Side { SIDE_RIGHT = 0, SIDE_LEFT = 1, SIDE_TOP = 2, SIDE_BOTTOM = 3 };
+
+// The stretch of rail (cm along the bore) a part covers at a slide. Zero length for anything that is not a rail part.
+struct Span {
+    double z0 = 0, z1 = 0;
+    bool overlaps(const Span& o) const { return z0 < o.z1 - 1e-9 && o.z0 < z1 - 1e-9; }
+};
+inline Span partSpan(int weapon, int id, int slide) {
+    const RailGeom g = railGeom(weapon);
+    if (id <= NONE || id >= COUNT) {
+        return {};
+    }
+    const Slot slot = def(id).slot;
+    if (slot == LASER) {
+        return {g.partRef + slide, g.partRef + slide + 6.5};
+    }
+    if (slot == LIGHT) {
+        return {g.partRef + slide, g.partRef + slide + 9.6};
+    }
+    if (slot == GRIP) {
+        const double gz = g.gripRef + slide;
+        if (id == BIPOD) {
+            return {gz - 3.0, gz + 18.0};   // the folded legs lie along the under rail ahead of the clamp
+        }
+        if (id == ANGLED_GRIP) {
+            return {gz - 2.0, gz + 3.6};
+        }
+        return {gz - 2.6, gz + 2.6};
+    }
+    return {};
+}
+// The part of a span that must sit on the rail (a bipod's legs may reach past its end).
+inline Span clampSpan(int weapon, int id, int slide) {
+    Span s = partSpan(weapon, id, slide);
+    if (id == BIPOD) {
+        s.z1 = s.z0 + 4.0;
+    }
+    return s;
+}
+
+// What is fitted to one gun: an attachment id per slot (NONE = stock), and where the rail parts sit.
 struct Fit {
     int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE, NONE, NONE, NONE};
-    // Where the optic and the laser sit on the rails (only with a rail kit fitted).
     int opticSlide = 0;     // cm along the top rail
     int laserSlide = 0;     // cm along the handguard
-    int laserSide = 0;      // 0 right, 1 left, 2 top, 3 bottom
-    int gripSlide = 0;      // cm along the handguard
-    static constexpr int kSlideMin = -6, kSlideMax = 8;
-    bool hasRails() const { return id[RAIL] == RAIL_KIT; }
-    // Without rails everything sits where the gun puts it.
-    void clampMounts() {
-        if (!hasRails()) {
-            opticSlide = laserSlide = laserSide = gripSlide = 0;
+    int laserSide = SIDE_RIGHT;
+    int gripSlide = 0;      // cm along the under rail
+    int lightSlide = 0;     // cm along the handguard
+    int lightSide = SIDE_LEFT;
+    static constexpr int kSlideMin = -6, kSlideMax = 8;   // the optic's travel on the top rail
+    static constexpr int kSearch = 40;                     // how far (cm) a rail part is looked for a free place
+
+    static bool railSlot(int slot) { return slot == LASER || slot == LIGHT || slot == GRIP; }
+    int sideOf(int slot) const { return slot == LASER ? laserSide : slot == LIGHT ? lightSide : SIDE_BOTTOM; }
+    int slideOf(int slot) const { return slot == LASER ? laserSlide : slot == LIGHT ? lightSlide : gripSlide; }
+    void setMount(int slot, int side, int slide) {
+        if (slot == LASER) {
+            laserSide = side;
+            laserSlide = slide;
+        } else if (slot == LIGHT) {
+            lightSide = side;
+            lightSlide = slide;
+        } else if (slot == GRIP) {
+            gripSlide = slide;
+        }
+    }
+    // Can the part in `slot` sit on this side at this slide: on the rail, on a side it may use, and clear of the
+    // other rail parts on that side? (The part must be fitted and fit the gun.)
+    bool spotFree(int weapon, int slot, int side, int slide) const {
+        const int part = id[slot];
+        if (!railSlot(slot) || part == NONE || !fits(weapon, part)) {
+            return false;
+        }
+        if (slot == GRIP ? side != SIDE_BOTTOM : side != SIDE_RIGHT && side != SIDE_LEFT && side != SIDE_BOTTOM) {
+            return false;
+        }
+        const RailGeom g = railGeom(weapon);
+        const Span c = clampSpan(weapon, part, slide);
+        if (c.z0 < g.r0 - 1e-9 || c.z1 > (side == SIDE_BOTTOM ? g.underEnd() : g.r1) + 1e-9) {
+            return false;
+        }
+        const Span body = partSpan(weapon, part, slide);
+        for (int other : {LASER, LIGHT, GRIP}) {
+            if (other == slot || id[other] == NONE || !fits(weapon, id[other]) || sideOf(other) != side) {
+                continue;
+            }
+            if (body.overlaps(partSpan(weapon, id[other], slideOf(other)))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    // Put the part in `slot` on one rail, as near its present slide as there is room (or the default place when it
+    // is new to that rail). False, and nothing moved, when that rail is full.
+    bool place(int weapon, int slot, int side) {
+        const int from = sideOf(slot) == side ? slideOf(slot) : 0;
+        for (int d = 0; d <= kSearch; d++) {
+            for (int s : {from + d, from - d}) {
+                if (spotFree(weapon, slot, side, s)) {
+                    setMount(slot, side, s);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    // Wherever there is room: its present rail first, then the others (a laser prefers the right, a light the left).
+    bool placeAnywhere(int weapon, int slot) {
+        if (place(weapon, slot, sideOf(slot))) {
+            return true;
+        }
+        if (slot == GRIP) {
+            return false;
+        }
+        const int order[2][3] = {{SIDE_RIGHT, SIDE_LEFT, SIDE_BOTTOM}, {SIDE_LEFT, SIDE_RIGHT, SIDE_BOTTOM}};
+        for (int side : order[slot == LIGHT ? 1 : 0]) {
+            if (place(weapon, slot, side)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    // Slide a rail part toward `want`, stopping where the rail ends or another part is in the way.
+    void slideTo(int weapon, int slot, int want) {
+        int s = slideOf(slot);
+        const int side = sideOf(slot);
+        if (!spotFree(weapon, slot, side, s)) {
             return;
         }
-        opticSlide = std::max(kSlideMin, std::min(kSlideMax, opticSlide));
-        laserSlide = std::max(kSlideMin - 4, std::min(kSlideMax, laserSlide));
-        laserSide = std::max(0, std::min(3, laserSide));
-        gripSlide = std::max(kSlideMin, std::min(kSlideMax, gripSlide));
+        const int step = want > s ? 1 : -1;
+        while (s != want && spotFree(weapon, slot, side, s + step)) {
+            s += step;
+        }
+        setMount(slot, side, s);
     }
-    // Taking the rail kit off: a part that only sat where it does because of the rails (slid along them, or on
-    // another side than the gun's own mount) comes off with it rather than snapping to a position it never had.
-    // Returns how many parts came off.
-    // A part taken off forgets where it sat, so it goes back on at the gun's own mount.
+    // Make the mounts valid for this gun: the optic within its travel, every rail part on the rail and clear of
+    // the others (moved to the nearest free place, or taken off if the rails are full), parts that are off back
+    // at their default places. The old rail-kit slot is emptied: the rails are part of every gun now.
+    void clampMounts(int weapon) {
+        opticSlide = std::max(kSlideMin, std::min(kSlideMax, opticSlide));
+        id[RAIL] = NONE;
+        laserSide = std::max(0, std::min(3, laserSide));
+        lightSide = std::max(0, std::min(3, lightSide));
+        // A wild saved slide is brought near the rail first, so the search for a free place can reach it.
+        for (int* sl : {&laserSlide, &lightSlide, &gripSlide}) {
+            *sl = std::max(-kSearch / 2, std::min(kSearch / 2, *sl));
+        }
+        const int order[3] = {GRIP, LASER, LIGHT};
+        int held[3];
+        for (int k = 0; k < 3; k++) {
+            held[k] = id[order[k]];
+            id[order[k]] = NONE;
+        }
+        for (int k = 0; k < 3; k++) {
+            const int slot = order[k];
+            id[slot] = held[k];
+            if (held[k] == NONE || !fits(weapon, held[k])) {
+                if (held[k] == NONE) {
+                    setMount(slot, slot == LIGHT ? SIDE_LEFT : SIDE_RIGHT, 0);
+                }
+                continue;
+            }
+            int side = sideOf(slot);
+            if (side == SIDE_TOP) {
+                side = SIDE_RIGHT;
+            }
+            if (spotFree(weapon, slot, side, slideOf(slot))) {
+                setMount(slot, side, slideOf(slot));
+            } else if (!placeAnywhere(weapon, slot)) {
+                clearPart(slot);
+            }
+        }
+    }
+    // A part taken off forgets where it sat, so it goes back on at the default place.
     void clearPart(int slot) {
         id[slot] = NONE;
         if (slot == OPTIC) {
             opticSlide = 0;
         } else if (slot == LASER) {
-            laserSlide = laserSide = 0;
+            laserSlide = 0;
+            laserSide = SIDE_RIGHT;
+        } else if (slot == LIGHT) {
+            lightSlide = 0;
+            lightSide = SIDE_LEFT;
         } else if (slot == GRIP) {
             gripSlide = 0;
         }
-    }
-    int releaseRailParts() {
-        if (hasRails()) {
-            return 0;
-        }
-        int off = 0;
-        if (opticSlide != 0 && id[OPTIC] != NONE) {
-            id[OPTIC] = NONE;
-            off++;
-        }
-        if ((laserSlide != 0 || laserSide != 0) && id[LASER] != NONE) {
-            id[LASER] = NONE;
-            off++;
-        }
-        if (gripSlide != 0 && id[GRIP] != NONE) {
-            id[GRIP] = NONE;
-            off++;
-        }
-        clampMounts();
-        return off;
     }
     int& operator[](int slot) { return id[slot]; }
     int operator[](int slot) const { return id[slot]; }

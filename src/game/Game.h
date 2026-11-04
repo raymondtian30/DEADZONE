@@ -263,10 +263,10 @@ public:
     void saveSettings() const { settings_.save(options.settingsPath); }
     // Where the draggable parts of a previewed gun are on screen (for sliding them along the rails).
     struct PreviewHandles {
-        bool hasOptic = false, hasLaser = false, hasGrip = false;
-        Vec2 optic, laser, grip;
+        bool hasOptic = false, hasLaser = false, hasGrip = false, hasLight = false;
+        Vec2 optic, laser, grip, light;
         bool hasSpots = false;
-        Vec2 spot[4];          // the rails you can click: top, handguard top, handguard side, underneath
+        Vec2 spot[4];          // the rails you can click: top, right, left, underneath
         double pxPerCm = 1;    // screen pixels per centimetre along the barrel (side-on)
     };
     // `still` turns the gun side-on and stops it turning, so handles stay put under the mouse.
@@ -358,6 +358,7 @@ public:
 
 private:
     friend struct GameTest;
+    friend struct TiltScope;
 
     // ---- GameInit.cpp ----
     void loadLevel(int layout);
@@ -522,6 +523,30 @@ private:
     void sweepBullet(Bullet& bullet, BulletPath& path) const;
     bool lineHitsPlayer(const Bullet& bullet) const;
     double cameraHorizon() const;
+    // ---- the tilted camera ----
+    // With the GPU renderer the camera really pitches (up to PITCH_MAX_TILT); the classic raycaster slides its picture
+    // instead (up to PITCH_MAX). Sprites are still worked out in the slid picture (cameraHorizon(), worldToScreen,
+    // projectHeight: the same maths for drawing and for hit tests) and then mapped into the tilted one: both pictures
+    // are seen from the same eye, so the mapping is exact for every point in front of the eye.
+    // The limit does not wait for the first frame: the GPU camera is assumed until it fails or --classic is asked for.
+    double pitchMax() const { return options.classicRenderer || gpuFailed ? cfg::PITCH_MAX : cfg::PITCH_MAX_TILT; }
+    // The largest projected wall height used for sprites: the slid picture's cap distorts close points, so a tilted
+    // view (which maps them exactly) has none.
+    double projCap() const { return tiltCam ? 1e7 : cfg::HEIGHT * 2.0; }
+    bool tilted() const { return tiltCam; }
+    // Slid-picture point -> tilted screen point. False when the point is behind the tilted view. scale: how much
+    // smaller a thing there is drawn (1 / its depth along the tilted axis per unit of slid depth).
+    bool tiltPoint(double x, double y, double& ox, double& oy, double* scale = nullptr) const;
+    // Depth along the slid (level) view axis at a slid-picture point -> depth along the tilted axis (pixDepth).
+    double tiltDepth(double x, double y, double depth) const;
+    // tiltPoint in place on a pair of ints or doubles; false when behind the tilted view.
+    template <class T> bool tiltXY(T& x, T& y) const {
+        double ox, oy;
+        const bool ok = tiltPoint(x, y, ox, oy);
+        x = static_cast<T>(ox);
+        y = static_cast<T>(oy);
+        return ok;
+    }
     double leanReach() const;   // player.lean, cut short where a wall stops the head
     double leanEyeX() const;
     double leanEyeY() const;
@@ -649,6 +674,8 @@ private:
     // Height (in walls) gained per world unit of flight along the crosshair line: the centre of the view looks
     // tan(pitch) up, and a wall is WALL_WORLD_HEIGHT units tall.
     double aimSlope() const { return std::tan(player.pitch) / cfg::WALL_WORLD_HEIGHT; }
+    // 0 level .. 1 looking 50 degrees or more up or down: how far the round's start moves onto the eye's line.
+    double steepAim() const { return std::max(0.0, std::min(1.0, (std::fabs(player.pitch) - 0.35) / 0.5)); }
     Vec2 crosshairWorldHit() const;
     Vec2 barrelToScreen() const;
     void updateProjectiles(double dt);
@@ -997,6 +1024,8 @@ private:
     // floor its nearest staircase leads to while you are near one, seen through the stairwell.
     int otherLevel = -1, otherDz = 0;
     std::pair<int, int> wantedOtherFloor() const;
+    bool tiltCam = false;         // the camera really tilts this frame (GPU world, not --classic)
+    bool gpuFailed = false;       // the GPU renderer could not draw: the raycaster's slid view (and its pitch limit)
     bool gpuWorldFrame = false;   // this frame's world came from the GPU (only it draws the ground below a window)
     bool groundSwap = false;
     bool noFloorHearing = false;   // tests: noise does not call soldiers from other floors   // the ground floor is swapped in for a moment (strikeGroundEnemy)
