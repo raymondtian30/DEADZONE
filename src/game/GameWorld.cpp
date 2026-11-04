@@ -646,6 +646,14 @@ double Game::otherFloorWallHit(int level, double x0, double y0, double x1, doubl
             best = t;
         }
     }
+    for (const DoorBox& d : g.doorBoxes) {   // a shut door over there stops it too
+        if (d.solid && segmentHitsBox(x0, y0, ca, sa, len, d.r)) {
+            const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, d.r));
+            if (best < 0 || t < best) {
+                best = t;
+            }
+        }
+    }
     return best;
 }
 

@@ -254,6 +254,10 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     restoreFrom(levels[static_cast<size_t>(to)]);
     belowLevel = -1;   // the ground may have changed since the view from up here was last built
     windowCallers.clear();   // back on the ground they hunt for themselves
+    for (Enemy& e : enemies) {
+        e.wellSeen = 0;      // a fresh look when you next meet through a stairwell
+        e.wellShotT = 0;
+    }
 
     player.x = arrive.x;
     player.y = arrive.y;
@@ -635,7 +639,30 @@ bool Game::seesThroughWell(const Enemy& e, int level, int dz, const Stair& s) co
 }
 
 void Game::updateWellFire(double dt) {
-    if (levels.size() < 2 || player.health <= 0) {
+    if (levels.size() < 2) {
+        return;
+    }
+    // The other floors are not run, but what fades with time still fades there: a hit flash, a stagger, a blinding,
+    // a muzzle flash, a body falling (the ground below an upper floor is looked after with the ragdolls).
+    for (size_t li = 0; li < levels.size(); li++) {
+        if (static_cast<int>(li) == curLevel || (li == 0 && groundBelow())) {
+            continue;
+        }
+        for (Enemy& e : levels[li].enemies) {
+            e.muzzleT = std::max(0.0, e.muzzleT - dt);
+            e.flash = std::max(0.0, e.flash - dt);
+            e.stun = std::max(0.0, e.stun - dt);
+            e.blindT = std::max(0.0, e.blindT - dt);
+            e.reloadT = std::max(0.0, e.reloadT - dt);
+            if (e.reloadT <= 0 && e.ammo <= 0) {
+                e.ammo = bal::ENEMY_MAG;
+            }
+            if (e.dead) {
+                e.deathT = std::min(13.0, e.deathT + dt);
+            }
+        }
+    }
+    if (player.health <= 0) {
         return;
     }
     for (const Stair& s : stairs) {
@@ -646,30 +673,63 @@ void Game::updateWellFire(double dt) {
         const int dz = s.up ? 1 : -1;
         std::vector<Enemy>& there = levels[static_cast<size_t>(s.toLevel)].enemies;
         for (Enemy& e : there) {
-            e.muzzleT = std::max(0.0, e.muzzleT - dt);   // that floor is not running: the flash fades here
             if (e.dead || e.civilian || e.surrendered || std::hypot(e.x - c.x, e.y - c.y) > 1600) {
                 continue;
             }
-            if (!seesThroughWell(e, s.toLevel, dz, s)) {
-                e.wellSeen = std::max(0.0, e.wellSeen - dt * 0.5);
+            // The same eyes as on your own floor (perceive): no sight while blinded or not yet reached, a range
+            // that night and fog shorten, a cone to look through, and how much of you shows.
+            const double d = std::hypot(e.x - player.x, e.y - player.y);
+            const bool alert = e.aw.atLeast(AwareState::Alert);
+            const double range = (alert ? bal::VIEW_RANGE_ALERT : bal::VIEW_RANGE_UNAWARE) * envLook.sight;
+            const double fovDeg = e.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
+                    : e.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG : bal::FOV_ALERT_DEG;
+            const double rel = std::fabs(normAng(std::atan2(player.y - e.y, player.x - e.x) - e.facing));
+            const bool sees = e.blindT <= 0 && !dormant(e) && spawnGraceT <= 0 && d < range
+                    && (rel < toRadians(fovDeg) / 2 || d < bal::NEAR_SENSE) && seesThroughWell(e, s.toLevel, dz, s);
+            if (!sees) {
+                e.wellSeen = 0;
+                e.aw.notSeeing(dt);
                 continue;
+            }
+            if (e.wellSeen == 0) {
+                e.reaction = (alert ? bal::REACTION_ALERT : bal::REACTION_UNAWARE) * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3);
             }
             e.wellSeen += dt;
-            e.facing = std::atan2(player.y - e.y, player.x - e.x);
-            // A moment to react (shorter once they know you are about), then aimed fire, a round at a time.
-            const double react = e.aw.atLeast(AwareState::Alert) ? 0.35 : 0.8;
-            if (e.wellSeen < react) {
+            e.reaction -= dt;
+            double vis = (1.0 - 0.75 * d / range) * e.prof().sight * envLook.detect;
+            if (player.crouched) {
+                vis *= bal::VIS_CROUCH;
+            }
+            if (player.sprinting) {
+                vis *= bal::VIS_SPRINT;
+            }
+            const double detect = e.aw.state == AwareState::Unaware ? bal::DETECT_TIME_UNAWARE
+                    : e.aw.state == AwareState::Suspicious ? bal::DETECT_TIME_SUSPICIOUS : bal::DETECT_TIME_ALERT;
+            e.aw.see(vis / detect, dt);
+            if (e.aw.atLeast(AwareState::Suspicious)) {
+                const double want = std::atan2(player.y - e.y, player.x - e.x);
+                const double rate = alert ? bal::TURN_RATE_ALERT : bal::TURN_RATE_CALM;
+                e.facing = normAng(e.facing + std::max(-rate * dt, std::min(rate * dt, normAng(want - e.facing))));
+            }
+            if (e.aw.state != AwareState::Combat) {
                 continue;
             }
-            e.aw.state = AwareState::Combat;
+            e.hasLkp = true;
+            e.lkp = {player.x, player.y};
+            e.lkpAge = 0;
             e.wellShotT -= dt;
-            if (e.wellShotT > 0 || e.stun > 0) {
+            if (e.reaction > 0 || e.wellShotT > 0 || e.stun > 0 || e.reloadT > 0) {
                 continue;
             }
+            if (e.ammo <= 0) {
+                e.reloadT = bal::ENEMY_RELOAD_TIME;
+                continue;
+            }
+            e.ammo--;
             e.wellShotT = 0.45 + rand.nextDouble() * 0.35;
             e.muzzleT = 0.08;
-            const double d = std::hypot(e.x - player.x, e.y - player.y);
             enemyShotSound(e);
+            emitSound(c.x, c.y, bal::NOISE_ENEMY_GUNFIRE, sound::Category::Gunfire, -1, 0.6);   // heard on this floor
             pings.emplace_back(e.x, e.y);
             // Odds of a hit: worse far away, against a moving target, and against a crouched one.
             double p = 0.5 - d / 4000.0;

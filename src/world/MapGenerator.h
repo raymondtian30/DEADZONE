@@ -25,6 +25,9 @@ public:
 
     // layout < 0 picks one at random.
     static MapLayout generate(Rng& rand, int layout = -1);
+    // Whether the landing where you step off flight `stair` on floor L (upHere: the flight goes up from L) opens onto
+    // most of that floor (used to re-roll a floor's rooms; tests check it holds).
+    static bool landingOpens(const MapLayout& L, const IRect& stair, bool upHere);
 
 private:
     struct Gap {

@@ -1360,7 +1360,7 @@ void MapGenerator::addFloors() {
 // Whether the landing at the end of a flight where you step off (on a floor it arrives at) reaches most of that
 // floor's open area: a flood over a 20-unit grid inside the footprint, walls and the flight itself blocking, doors
 // open.
-static bool landingOpens(const MapLayout& L, const IRect& stair, bool upHere) {
+bool MapGenerator::landingOpens(const MapLayout& L, const IRect& stair, bool upHere) {
     constexpr int kCell = 20;
     const IRect f = L.footprint;
     const int gw = f.width / kCell, gh = f.height / kCell;

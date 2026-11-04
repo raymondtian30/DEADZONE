@@ -192,7 +192,6 @@ struct GameTest {
         addEnemy(x, y, facing, bal::Personality::Cautious);
         Enemy e = game.enemies.back();
         game.enemies.pop_back();
-        e.stun = 1000;
         game.levels[static_cast<size_t>(level)].enemies.push_back(e);
         return game.levels[static_cast<size_t>(level)].enemies.back();
     }
@@ -215,7 +214,9 @@ struct GameTest {
     Player& player() { return game.player; }
     void setAngle(double a) { game.player.angle = a; }
     void setNoFloorHearing(bool v) { game.noFloorHearing = v; }
-    void clearAllSoldiers() {   // every floor's (and transits)
+    void strikeOn(int level, size_t i, double dmg) { game.strikeOtherEnemy(level, i, dmg, false); }
+    void clearAllSoldiers() {   // every floor's (and transits); also ends the spawn grace so they can see
+        game.spawnGraceT = 0;
         game.enemies.clear();
         game.transits.clear();
         for (auto& l : game.levels) {
@@ -3326,6 +3327,26 @@ TEST(stair_landings_are_never_blocked) {
     CHECK(checked > 20);
 }
 
+// The head of every flight on every floor above or below opens onto most of that floor (never a closed room).
+TEST(every_floor_landing_opens_onto_the_floor) {
+    int floors = 0, open = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            for (const auto& f : m.floors) {
+                for (const Stair& st : f->stairs) {
+                    floors++;
+                    const bool ok = MapGenerator::landingOpens(*f, st.rect, st.up);
+                    open += ok;
+                    CHECK_MSG(ok, "layout %d seed %d: a floor's landing is shut in", layout, static_cast<int>(seed));
+                }
+            }
+        }
+    }
+    CHECK(floors > 10);
+}
+
 TEST(stairs_do_not_block_movement_or_paths) {
     GameTest* tp = nullptr;
     CHECK(findMapWithFloors(tp));
@@ -3727,7 +3748,6 @@ TEST(soldiers_shoot_up_and_down_a_stairwell) {
     const int above = st.toLevel;
     const Vec2 sp = at(1.0, 70);
     Enemy& up = t.addEnemyOn(above, sp.x, sp.y, fwd + cfg::kPi);
-    up.stun = 0;
     up.aw.state = AwareState::Alert;
     const Vec2 me = at(0.3, 0);
     t.placePlayer(me.x, me.y, fwd);
@@ -3735,12 +3755,18 @@ TEST(soldiers_shoot_up_and_down_a_stairwell) {
     t.run(4.0);
     CHECK_MSG(t.player().health < 1000, "the soldier upstairs never hit you through the well");
     CHECK(t.level() != above);
+    // Wounded through the well, he keeps fighting (the stagger wears off on his floor too).
+    t.strikeOn(above, t.enemiesOn(above).size() - 1, 20);
+    CHECK(!t.enemiesOn(above).back().dead);
+    t.run(1.0);
+    t.player().health = 1000;
+    t.run(4.0);
+    CHECK_MSG(t.player().health < 1000, "a wounded soldier stopped firing");
     // Step back off the foot of the flight and round out of the line: nothing gets through the ceiling.
     GameTest u(3, 3, true);
     u.setNoFloorHearing(true);
     u.clearAllSoldiers();
     Enemy& up2 = u.addEnemyOn(above, sp.x, sp.y, fwd + cfg::kPi);
-    up2.stun = 0;
     up2.aw.state = AwareState::Alert;
     const Vec2 off = at(0.0, -70);
     const Vec2 side = alongX ? Vec2{off.x, off.y + 160} : Vec2{off.x + 160, off.y};
@@ -3748,6 +3774,16 @@ TEST(soldiers_shoot_up_and_down_a_stairwell) {
     u.player().health = 1000;
     u.run(4.0);
     CHECK(u.player().health == 1000);
+    // Unaware and looking the other way, he does not notice you and does not fire.
+    GameTest w(3, 3, true);
+    w.setNoFloorHearing(true);
+    w.clearAllSoldiers();
+    Enemy& calm = w.addEnemyOn(above, sp.x, sp.y, fwd);   // facing away from the flight
+    calm.aw.state = AwareState::Unaware;
+    w.placePlayer(me.x, me.y, fwd);
+    w.player().health = 1000;
+    w.run(4.0);
+    CHECK(w.player().health == 1000);
     // Down: you at the head of the well upstairs, a soldier on the floor below past the foot of the flight.
     t.player().health = 1000;
     t.climb(st);
@@ -3756,7 +3792,6 @@ TEST(soldiers_shoot_up_and_down_a_stairwell) {
     t.clearAllSoldiers();
     const Vec2 low = at(0.0, -90);
     Enemy& dn = t.addEnemyOn(below, low.x, low.y, fwd);
-    dn.stun = 0;
     dn.aw.state = AwareState::Alert;
     const Vec2 top = at(0.8, 0);
     t.placePlayer(top.x, top.y, fwd + cfg::kPi);

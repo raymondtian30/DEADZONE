@@ -6,6 +6,9 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 - Phase: medkit + shotgun reload (v11.3.0). `make` clean, `make test` **207 tests, 199702 checks, 0 failures**.
 - Branch: main.
 
+## Review fixes (v11.7.1)
+- Other floors: flash, stun, blindT, reloadT, muzzleT, deathT tick (`updateWellFire`), so a soldier wounded through the well fights on and bodies fall. Well sight uses perceive's range, cone, visibility and `aw.see` (sets sinceSeen, lkp); ammo and reloads; gunfire SoundEvent at the stair; `wellSeen`/`wellShotT` reset on switching floors; solid doors block `otherFloorWallHit`. `MapGenerator::landingOpens` public, tested on every generated floor. Camera tilt request recorded in KNOWN_ISSUES (not started, per user).
+
 ## Clear landings, fire through the well (v11.7.0)
 - `stairClearance` (MapGenerator): 100-unit landings at both ends plus rail strips must be free of walls, doors and arches in `findStairSpot`, are reserved on the ground, and carved + reserved on the floor above. `makeFloor` re-rolls the floor's rooms (up to 12 times) until `landingOpens` (body-size flood from the exit) reaches 70% of the floor. Exit point 60 past the end. No nudging of the player on arrival.
 - `updateWellFire`/`seesThroughWell` (GameLevels): soldiers on the floor up or down a nearby flight with a line to your eye through the opening (crossing point inside the rect, `los` on this floor, `otherFloorWallHit` on theirs) react (0.35-0.8 s), go Combat and fire every 0.45-0.8 s with a hit roll. `noFloorHearing` test switch.
