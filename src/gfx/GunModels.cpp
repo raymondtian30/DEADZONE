@@ -812,7 +812,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         b.box(-0.55, 3.6, fz, 0.55, top, fz + 1.2, kBlack);                                      // front post
         b.box(-1.3, 3.6, fz - 0.2, -0.75, top - 1.2, fz + 1.4, kBlack);                          // ears
         b.box(0.75, 3.6, fz - 0.2, 1.3, top - 1.2, fz + 1.4, kBlack);
-        b.box(-0.2, top - 0.5, fz + 0.2, 0.2, top, fz + 1.0, RGBA(200, 255, 200));            // tritium dot
+        b.box(-0.2, top - 0.55, fz - 0.06, 0.2, top - 0.05, fz + 0.4, RGBA(200, 255, 200));   // tritium dot, proud of the post's back
     }
     if (s.optic == 1 && !s.pump && opticId == attach::NONE) {
         // Rear aperture: a ring with its hole on the aim line, so the front post tip
@@ -1229,7 +1229,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             b.box(-1.55, -2.4, 6 + k * 2.2, 1.55, -1.8, 7.0 + k * 2.2, kBlack);
         }
         b.box(-1.45, -1.0, sz0, 1.45, 3.6, sz1, slide);                               // slide
-        b.box(-1.5, 1.8, sz0, 1.5, 3.6, sz1, B::tone(slide, 1.25));                   // lit top
+        b.box(-1.5, 1.8, sz0, 1.5, 3.62, sz1, B::tone(slide, 1.25));                  // lit top (just above the slide: no shared face)
         for (int k = 0; k < 6; k++) {
             b.box(1.46, -0.5, sz0 + 0.8 + k * 0.6, 1.5, 3.0, sz0 + 1.1 + k * 0.6, kBlack);       // rear serrations
             b.box(1.46, -0.5, sz1 - 4.8 + k * 0.6, 1.5, 3.0, sz1 - 4.5 + k * 0.6, kBlack);       // front serrations
@@ -1243,10 +1243,10 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             b.box(0.4, 3.6, sz0 + 0.2, 1.0, 5.0, sz0 + 2.2, kBlack);                  // rear sight, right
         }
         b.box(-0.25, 3.6, sz1 - 1.6, 0.25, 4.7, sz1 - 0.6, kBlack);                   // front sight
-        b.box(-0.18, 4.3, sz1 - 1.3, 0.18, 4.7, sz1 - 0.9, RGBA(190, 255, 180));
+        b.box(-0.18, 4.25, sz1 - 1.66, 0.18, 4.65, sz1 - 1.3, RGBA(190, 255, 180));   // front dot, on the face you see
         if (opticId == attach::NONE) {
-            b.box(-0.9, 4.2, sz0 + 0.8, -0.5, 4.8, sz0 + 1.1, RGBA(190, 255, 180));
-            b.box(0.5, 4.2, sz0 + 0.8, 0.9, 4.8, sz0 + 1.1, RGBA(190, 255, 180));
+            b.box(-0.9, 4.2, sz0 + 0.14, -0.5, 4.8, sz0 + 0.5, RGBA(190, 255, 180));   // rear dots, proud of the back face
+            b.box(0.5, 4.2, sz0 + 0.14, 0.9, 4.8, sz0 + 0.5, RGBA(190, 255, 180));
         }
         if (machine) {
             for (int k = 0; k < 3; k++) {
@@ -1361,7 +1361,7 @@ void finish(m3::Model& m) {
             continue;
         }
         const RGBA c = q.color;
-        if (q.layer >= 1) {
+        if (q.layer != 0) {   // hands and sleeves (layer -1 when drawn under an aimed gun)
             q.gloss = 0.06f;
         } else if (c.r > c.g + 25 && c.r > c.b + 40) {
             q.gloss = 0.2f;   // wood

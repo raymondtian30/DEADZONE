@@ -79,10 +79,16 @@ void Canvas::shutdown() {
 }
 
 void Canvas::setClip(double x, double y, double w, double h) {
-    BeginScissorMode(static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h));
+    clipOn_ = true;
+    clipX_ = static_cast<int>(x);
+    clipY_ = static_cast<int>(y);
+    clipW_ = static_cast<int>(w);
+    clipH_ = static_cast<int>(h);
+    BeginScissorMode(clipX_, clipY_, clipW_, clipH_);
 }
 
 void Canvas::clearClip() {
+    clipOn_ = false;
     EndScissorMode();
 }
 

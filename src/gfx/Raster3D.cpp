@@ -330,9 +330,11 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
                                 * light.brightness;
                         double spec = 0, fres = 0;
                         if (p.gloss > 0) {
-                            const double nh = std::max(0.0, dot(n, normalized(L + view)));
-                            const double e = 10.0 + p.gloss * 70.0;
-                            spec = p.gloss * std::pow(nh, e) * (0.6 + 0.6 * p.gloss) * diff * light.brightness * 255.0;
+                            const double nh = diff > 0 ? dot(n, normalized(L + view)) : 0.0;
+                            if (nh > 0.6) {   // below this the highlight is invisible: skip the pow
+                                const double e = 10.0 + p.gloss * 70.0;
+                                spec = p.gloss * std::pow(nh, e) * (0.6 + 0.6 * p.gloss) * diff * light.brightness * 255.0;
+                            }
                             const double rim = 1.0 - nv;
                             fres = p.gloss * rim * rim * rim * 0.45 * light.brightness * (0.5 + 0.5 * std::max(0.0, n.y + 0.4));
                         }

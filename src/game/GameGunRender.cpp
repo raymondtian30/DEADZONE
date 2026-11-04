@@ -627,6 +627,13 @@ void Game::drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf,
     light.perPixel = true;
     m3::RasterClip clip;
     clip.alwaysSupersample = true;
+    int cx, cy, cw, ch;
+    if (g.clipRect(cx, cy, cw, ch)) {   // the gunsmith stage: no need to shade what the scissor throws away
+        clip.x0 = cx;
+        clip.y0 = cy;
+        clip.x1 = cx + cw;
+        clip.y1 = cy + ch;
+    }
     static thread_local m3::RasterOut out;
     if (m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out, clip)) {
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);

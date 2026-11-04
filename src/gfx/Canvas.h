@@ -91,6 +91,14 @@ public:
     // Everything drawn until clearClip() is cut off outside this screen rectangle (no transform applied).
     void setClip(double x, double y, double w, double h);
     void clearClip();
+    // The rectangle set by setClip, if one is active (so pixel renderers can skip what would be cut off).
+    bool clipRect(int& x, int& y, int& w, int& h) const {
+        x = clipX_;
+        y = clipY_;
+        w = clipW_;
+        h = clipH_;
+        return clipOn_;
+    }
 
     // ---- per-vertex coloured triangles (current transform applies) ----
     void beginTriangles();
@@ -116,6 +124,8 @@ private:
                        double rx, double ry, int k) const;
 
     Affine xf_;
+    bool clipOn_ = false;
+    int clipX_ = 0, clipY_ = 0, clipW_ = 0, clipH_ = 0;
     RGBA color_{255, 255, 255};
     double strokeW_ = 1;
     Cap cap_ = Cap::Square;

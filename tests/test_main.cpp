@@ -1629,6 +1629,32 @@ TEST(reload_turns_the_magazine_well_into_view) {
     }
 }
 
+// Night-sight dots are not buried in their posts: aimed down the iron sights, the depth-buffered render shows them.
+TEST(iron_sight_dots_show_when_aiming) {
+    m3::Camera cam;
+    cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
+    cam.cx = 600;
+    cam.cy = 400;
+    for (int w : {loadout::AK, loadout::M9}) {
+        gunmodel::Params p;
+        p.weapon = w;
+        const gunmodel::Result gun = gunmodel::build(p);
+        const gunmodel::Pose ap = gunmodel::adsPose(w, gun);
+        m3::Xform xf;
+        xf.t = ap.pos;
+        m3::Light light;
+        light.perPixel = true;
+        m3::RasterOut out;
+        CHECK(m3::rasterize(gun.model, xf, cam, light, 1200, 800, nullptr, 1.0, out));
+        int dots = 0;
+        for (uint32_t c : out.rgba) {
+            const int r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+            dots += (c >> 24) > 200 && g > 200 && g > r + 30 && g > b + 30;
+        }
+        CHECK_MSG(dots > 0, "%s: no sight dot on screen", loadout::def(w).name);
+    }
+}
+
 // The fresh magazine carries rounds you can see at its top until it is seated.
 TEST(fresh_magazine_shows_its_rounds) {
     auto brass = [](double t) {
