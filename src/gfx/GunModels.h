@@ -49,7 +49,7 @@ struct Result {
 };
 
 Result build(const Params& p);
-// Does this gun come from model files in assets/models/<gun>/ (read once per run)? Set FPS_MODELS=off to use the
+// Does this gun come from model files in assets/models/guns/<gun>/ (read once per run)? Set FPS_MODELS=off to use the
 // built-in models, or FPS_MODELS=<dir> to read them from elsewhere.
 bool hasModelFiles(int weapon);
 

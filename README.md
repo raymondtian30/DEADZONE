@@ -79,18 +79,18 @@ Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [
 
 | Primary | Notes |
 |---|---|
-| M4 carbine | Balanced; auto, burst or semi |
+| M4A1 | Balanced; auto, burst or semi |
 | AK-74 | Harder hitting, more recoil |
-| MP5 SMG | Very fast, light, quieter, accurate on the move |
-| Pump shotgun | 9 pellets, deadly up close, very loud (takes a suppressor) |
-| Sniper rifle | 95 damage, heavy zoom, slow cycling, poor from the hip |
-| LMG | 100 rounds, auto only, heavy and loud |
+| MP5A3 | Very fast, light, quieter, accurate on the move |
+| Remington 870 (pump shotgun) | 9 pellets, deadly up close, very loud (takes a suppressor) |
+| M24 SWS (bolt-action sniper rifle) | 95 damage, heavy zoom, slow cycling, poor from the hip |
+| M249 (light machine gun) | 100 rounds, auto only, heavy and loud |
 
 | Secondary | Notes |
 |---|---|
-| M9 pistol | Accurate sidearm |
-| .357 revolver | 70 damage, six rounds, very loud |
-| Machine pistol | Fully automatic, 20 rounds |
+| Beretta M9 | Accurate sidearm |
+| S&W 686 (.357 revolver) | 70 damage, six rounds, very loud |
+| Glock 18 (machine pistol) | Fully automatic, 20 rounds |
 
 Guns and soldiers carry more detail than before: M-LOK slots, a gas tube, pins, release buttons and sling swivels on rifles; a takedown pin, release and lanyard ring on pistols; and on soldiers a radio and antenna, shoulder flag patch, name tape, hydration tube, thigh holster, dump pouch, chin strap, boom microphone and laced boots.
 
@@ -207,7 +207,7 @@ How the floors are generated is in `addFloors()` and `makeFloor()` in [src/world
 
 Rounds follow the crosshair vertically as well as sideways: look down to hit waist-high cover, up to hit something overhead. Before this, pitch was only a view tilt and every round flew at chest height.
 
-**Guns from model files.** A gun can be drawn from glTF models (`.gltf` or `.glb`) put in `assets/models/<gun>/`, one file per part (see `assets/models/README.md`): the body, the magazine, the charging handle (or bolt carrier) and the trigger. The files are found by name (`ak-body.gltf`, `ak-Mag.gltf`, `mag.glb` all work), read once, turned into the game's axes, scaled from whatever units they were made in (metres, centimetres, millimetres or inches) and lined up on the bore with the trigger in the hand; the sight line comes from the top of the front sight. The magazine drops out and goes back in with the reload, and the charging handle racks back at the end of a reload and kicks with each shot. An `align.txt` in the folder can override the fit (`scale_cm`, `bore_y`, `trigger_z`, `sight_y`, `hand_z`, in the model's units). A gun with no files keeps its built-in model; `FPS_MODELS=off` turns them all off. The AK-74 is the first.
+**Guns from model files.** A gun can be drawn from glTF models (`.gltf` or `.glb`) put in `assets/models/guns/<gun>/`, one file per part (see `assets/models/README.md`): the body, the magazine, the charging handle (or bolt carrier) and the trigger. The files are found by name (`ak-body.gltf`, `ak-Mag.gltf`, `mag.glb` all work), read once, turned into the game's axes, scaled from whatever units they were made in (metres, centimetres, millimetres or inches) and lined up on the bore with the trigger in the hand; the sight line comes from the top of the front sight. The magazine drops out and goes back in with the reload, and the charging handle racks back at the end of a reload and kicks with each shot. An `align.txt` in the folder can override the fit (`scale_cm`, `bore_y`, `trigger_z`, `sight_y`, `hand_z`, in the model's units). A gun with no files keeps its built-in model; `FPS_MODELS=off` turns them all off. The AK-74 is the first.
 
 **The camera really tilts.** You can look up and down about 80 degrees. The camera pitches like a real one: walls lean in toward the top or bottom of the screen in perspective, the floor at your feet and the ceiling overhead come into view, and you can look straight down a stairwell at the floor below or up through it at the floor above. Soldiers, their shadows, blood, muzzle impacts, tracers, grenades, the grenade arc, blasts, dropped guns, door prompts and the section markers are all drawn with the same tilt, and rounds still go exactly where the crosshair is. With the old raycaster (`--classic`) the view slides instead of tilting, up to about 40 degrees.
 
@@ -401,4 +401,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.10.2
+version 11.11.0

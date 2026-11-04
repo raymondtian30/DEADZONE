@@ -1,7 +1,8 @@
 # Gun models
 
-Each gun has its own folder here, with a `PARTS.md` that lists the files it needs. A gun with no files keeps
-its built-in model. Once files are in a folder, the game needs a loader for them (not written yet).
+Each gun has its own folder under `guns/`, named after the real gun it is, with a `PARTS.md` that lists the files
+it needs: `m4a1`, `ak74`, `mp5a3`, `remington870`, `m24` (M24 SWS), `m249`, `beretta_m9`, `sw686` (S&W 686) and
+`glock18`. A gun with no files keeps its built-in model. Attachments are under `attachments/` (their own README).
 
 ## Exporting
 

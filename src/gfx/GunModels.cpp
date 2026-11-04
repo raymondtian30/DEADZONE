@@ -426,7 +426,7 @@ Spec specFor(loadout::GunStyle st) {
     }
 }
 
-// ---- guns made from model files (assets/models/<gun>/) ----
+// ---- guns made from model files (assets/models/guns/<gun>/) ----
 //
 // A folder of glTF files, one per part (see assets/models/README.md), replaces the built-in body of that gun. The
 // parts are read once, mirrored into the game's axes (glTF's +X is the gun's left), scaled from whatever units they
@@ -443,8 +443,8 @@ struct CustomGun {
 };
 
 const char* modelFolder(int weapon) {
-    static const char* kFolders[loadout::WEAPON_COUNT] = {"m4", "ak74", "mp5", "shotgun", "sniper", "lmg", "m9", "revolver",
-                                                          "machine_pistol"};
+    static const char* kFolders[loadout::WEAPON_COUNT] = {"m4a1", "ak74", "mp5a3", "remington870", "m24", "m249", "beretta_m9",
+                                                          "sw686", "glock18"};
     return weapon >= 0 && weapon < loadout::WEAPON_COUNT ? kFolders[weapon] : "";
 }
 
@@ -475,7 +475,7 @@ std::string modelDir(int weapon) {
         }
         return std::string(env) + "/" + modelFolder(weapon);
     }
-    return std::string("assets/models/") + modelFolder(weapon);
+    return std::string("assets/models/guns/") + modelFolder(weapon);
 }
 
 std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {

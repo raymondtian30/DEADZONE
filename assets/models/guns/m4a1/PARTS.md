@@ -1,4 +1,4 @@
-# M4 CARBINE: parts to put in this folder
+# M4A1 carbine: parts to put in this folder
 
 One file per part, named exactly as below (`.glb` or `.gltf`).
 Parts marked optional can be left out: they then stay fixed as part of the body.
