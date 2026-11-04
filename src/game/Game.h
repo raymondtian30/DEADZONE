@@ -44,6 +44,7 @@ struct GameOptions {
     int layout = -1;       // -1 = random map layout each time
     uint64_t seed = 0;     // 0 = random
     bool enemies = true;
+    bool traffic = true;      // cars drive the roads of the maps that have them
     bool classicRenderer = false;   // draw the world with the old CPU raycaster instead of the GPU 3D renderer
 };
 
@@ -277,6 +278,7 @@ public:
                                   double zoom = 1) const;
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
+    void toggleAim();   // E: aim down the sights / scope until pressed again (or the gun changes, or you sprint)
 
     // ---- time of day and weather ----
     void setEnvChoice(const env::Setting& s) { envChoice = s; }
@@ -322,6 +324,7 @@ public:
     void standByStairs(bool onTheFloor);
     // Screenshots: stand out in the street looking at a building that has an upper floor.
     void standOutsideStoreyBuilding();
+    void standByTraffic();   // screenshots: at the roadside, a car coming toward you
     void killNearestForShot() {
         Enemy* best = nullptr;
         for (Enemy& e : enemies) {
@@ -368,6 +371,12 @@ private:
     void stashInto(LevelData& out);
     void restoreFrom(LevelData& in);
     void spawnFloorEnemies();
+    // ---- traffic (GameTraffic.cpp) ----
+    void spawnCars();
+    void updateCars(double dt);
+    void carPose(Car& c) const;
+    bool carPathBlocked(const Car& c) const;
+    void carHits(Car& c);
     // Change floors. seamless: walked across on a staircase, so you keep your place, speed and view (no fade).
     void switchLevel(int to, Vec2 arrive, bool seamless = false);
     void updateStairs(double dt);
@@ -729,7 +738,9 @@ private:
     void breakLightsNear(double x, double y, double radius);
     // ---- destructible props ----
     void initWallHp();
-    void damageWall(int wallIdx, double damage, double x, double y);
+    // A bullet (bullet = true) only pocks a prop with holes; blasts and blades wear it down until it breaks.
+    void damageWall(int wallIdx, double damage, double x, double y, bool bullet = false);
+    void addBulletHole(double x, double y, double height01);
     void destroyWall(int wallIdx);
     void damageWallsNear(double x, double y, double radius, double damage);
     // Blast damage to everyone with a line of sight to (x, y), and to props around it.
@@ -886,6 +897,12 @@ private:
     double sinceShot = 9;       // seconds since the last round left the barrel
     int burstShots = 0;         // rounds in the current burst: recoil builds up
     double bob = 0;
+    bool aimLatched = false;   // E pressed: aiming until E again (see toggleAim)
+    struct BulletHole {
+        float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
+        int wall;
+    };
+    std::vector<BulletHole> bulletHoles;   // drawn on the 3D world, oldest dropped first
     double gait = 0;   // the third-person body's leg phase (see gaitRate)
     double bobX = 0;
     double bobY = 0;
@@ -1142,7 +1159,12 @@ private:
         std::vector<SoundEvent> soundEvents;
         std::vector<Grenade> grenades;
         std::vector<GunDrop> gunDrops;
+        std::vector<Road> roads;
+        std::vector<Car> cars;
+        std::vector<BulletHole> bulletHoles;
     };
+    std::vector<Road> roads;         // this level's roads (ground floor only)
+    std::vector<Car> cars;
     std::vector<LevelData> levels;   // index 0 is the ground floor; the active slot is an empty shell
     int curLevel = 0;
     std::vector<Transit> transits;

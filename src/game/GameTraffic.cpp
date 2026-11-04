@@ -1,0 +1,255 @@
+#include <algorithm>
+#include <cmath>
+
+#include "game/Game.h"
+
+using namespace cfg;
+
+// Traffic: a few cars drive the roads of the maps that have them (COMPOUND and TOWN). Each keeps to the
+// right-hand lane of one straight road, turns round at its end or in front of a road block, brakes behind
+// another car, and throws anyone it runs into sideways, out of the road.
+
+namespace {
+
+double laneOffset(const Road& r) { return std::max(40.0, r.half * 0.45); }
+
+void roadAxis(const Road& r, double& ux, double& uy, double& len) {
+    const double dx = r.b.x - r.a.x, dy = r.b.y - r.a.y;
+    len = std::max(1.0, std::hypot(dx, dy));
+    ux = dx / len;
+    uy = dy / len;
+}
+
+} // namespace
+
+void Game::carPose(Car& c) const {
+    const Road& r = roads[static_cast<size_t>(c.road)];
+    double ux, uy, len;
+    roadAxis(r, ux, uy, len);
+    const double lane = laneOffset(r);
+    const double fx = ux * c.dir, fy = uy * c.dir;   // forward
+    const double sx = -fy, sy = fx;                  // toward this car's lane
+    const double cx = r.a.x + ux * c.along, cy = r.a.y + uy * c.along;
+    if (c.turn < 0) {
+        c.x = cx + sx * lane;
+        c.y = cy + sy * lane;
+        c.heading = std::atan2(fy, fx);
+        return;
+    }
+    // Half a circle round the point on the centre line, from this lane into the other.
+    const double phi = kPi * c.turn;
+    c.x = cx + lane * (std::cos(phi) * sx + std::sin(phi) * fx);
+    c.y = cy + lane * (std::cos(phi) * sy + std::sin(phi) * fy);
+    c.heading = std::atan2(-std::sin(phi) * sy + std::cos(phi) * fy, -std::sin(phi) * sx + std::cos(phi) * fx);
+}
+
+// Something solid in the lane ahead (a road block, a parked car, a wall).
+bool Game::carPathBlocked(const Car& c) const {
+    const double hx = std::cos(c.heading), hy = std::sin(c.heading);
+    for (double d = 120; d <= 270; d += 30) {
+        for (double side : {-30.0, 0.0, 30.0}) {
+            const double px = c.x + hx * d - hy * side, py = c.y + hy * d + hx * side;
+            if (wallAt(px, py) >= 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void Game::spawnCars() {
+    cars.clear();
+    if (!options.traffic || levelKind != 0 || roads.empty()) {
+        return;
+    }
+    Rng cr(static_cast<uint64_t>(mapW) * 7919u + walls.size() * 131u + options.seed);
+    const int want = std::max(2, static_cast<int>(roads.size()) / 2);
+    for (int attempt = 0; attempt < want * 30 && static_cast<int>(cars.size()) < want; attempt++) {
+        Car c;
+        c.road = cr.nextInt(static_cast<int>(roads.size()));
+        double ux, uy, len;
+        roadAxis(roads[static_cast<size_t>(c.road)], ux, uy, len);
+        if (len < 900) {
+            continue;
+        }
+        c.along = 400 + cr.nextDouble() * (len - 800);
+        c.dir = cr.nextBoolean() ? 1 : -1;
+        c.paint = static_cast<uint8_t>(cr.nextInt(5));
+        carPose(c);
+        bool ok = std::hypot(c.x - player.x, c.y - player.y) > 700 && !carPathBlocked(c);
+        for (double d = -bal::CAR_LEN / 2; d <= bal::CAR_LEN / 2 && ok; d += 22) {
+            ok = wallAt(c.x + std::cos(c.heading) * d, c.y + std::sin(c.heading) * d) < 0;
+        }
+        for (const Car& o : cars) {
+            ok = ok && std::hypot(o.x - c.x, o.y - c.y) > 500;
+        }
+        if (ok) {
+            c.speed = bal::CAR_SPEED * 0.6;
+            cars.push_back(c);
+        }
+    }
+}
+
+// Anyone in the car's way: a moving car hurts and throws them clear of the road; a standing one just
+// pushes them out of its body.
+void Game::carHits(Car& c) {
+    const Road& r = roads[static_cast<size_t>(c.road)];
+    double ux, uy, len;
+    roadAxis(r, ux, uy, len);
+    const double hx = std::cos(c.heading), hy = std::sin(c.heading);
+    const double moving = c.speed / bal::CAR_SPEED;
+    auto overlap = [&](double px, double py, double rad, double& lx, double& ly) {
+        lx = (px - c.x) * hx + (py - c.y) * hy;
+        ly = -(px - c.x) * hy + (py - c.y) * hx;
+        return std::fabs(lx) < bal::CAR_LEN / 2 + rad && std::fabs(ly) < bal::CAR_WID / 2 + rad;
+    };
+    // Out of the road: across it, to whichever side the body is already on.
+    auto throwClear = [&](double px, double py, double ly, double& vx, double& vy) {
+        const double nx = -uy, ny = ux;
+        double off = (px - r.a.x) * nx + (py - r.a.y) * ny;
+        double sgn = off >= 0 ? 1.0 : -1.0;
+        if (std::fabs(off) < 8) {
+            sgn = ((-hy) * nx + hx * ny) * ly >= 0 ? 1.0 : -1.0;   // dead centre: away from the car
+        }
+        const double need = std::max(70.0, r.half + 55 - std::fabs(off));
+        const double v = need * bal::CAR_KNOCK_DECAY;
+        vx = nx * sgn * v + hx * c.speed * 0.25;
+        vy = ny * sgn * v + hy * c.speed * 0.25;
+    };
+    double lx, ly;
+    if (player.health > 0 && player.jumpH < 0.5 && overlap(player.x, player.y, 16, lx, ly)) {
+        if (moving > 0.15 && player.carHitT <= 0) {
+            throwClear(player.x, player.y, ly, player.knockVX, player.knockVY);
+            player.carHitT = 1.0;
+            c.speed *= 0.3;   // the driver stands on the brakes
+            const bool wasAlive = player.health > 0;
+            player.health = std::max(0.0, player.health - bal::CAR_HIT_DAMAGE * std::min(1.0, moving));
+            damageDirs.push_back({c.heading + kPi, 1.3});
+            if (damageDirs.size() > 6) {
+                damageDirs.erase(damageDirs.begin());
+            }
+            shake = std::max(shake, 9.0);
+            playAt(sfx.doorKick, player.x, player.y, 0.9, 1500, 0.8);
+            if (wasAlive && player.health <= 0) {
+                deathCause = "HIT BY A CAR";
+            }
+        } else if (moving <= 0.15 || player.carHitT > 0) {
+            const double push = (bal::CAR_WID / 2 + 17 - std::fabs(ly)) * (ly >= 0 ? 1 : -1);
+            const double nx = player.x - hy * push, ny = player.y + hx * push;
+            if (isFree(nx, ny, 22)) {
+                player.x = nx;
+                player.y = ny;
+            }
+        }
+    }
+    for (Enemy& e : enemies) {
+        if (e.dead || !overlap(e.x, e.y, e.radius, lx, ly)) {
+            continue;
+        }
+        if (moving > 0.15 && e.carHitT <= 0) {
+            throwClear(e.x, e.y, ly, e.knockVX, e.knockVY);
+            e.carHitT = 1.0;
+            c.speed *= 0.3;
+            // Knocked flat and winded, but nobody dies under a wheel: no kill to credit or blame.
+            e.health = std::max(1.0, e.health - bal::CAR_HIT_DAMAGE * std::min(1.0, moving));
+            e.flash = 0.12;
+            e.stun = std::max(e.stun, 1.4);
+            if (e.civilian) {
+                e.panicT = std::max(e.panicT, 8.0);
+            }
+            playAt(sfx.doorKick, e.x, e.y, 0.9, 1500, 0.8);
+        }
+    }
+}
+
+void Game::updateCars(double dt) {
+    for (size_t i = 0; i < cars.size(); i++) {
+        Car& c = cars[i];
+        const Road& r = roads[static_cast<size_t>(c.road)];
+        double ux, uy, len;
+        roadAxis(r, ux, uy, len);
+        const double lane = laneOffset(r);
+        if (c.turn >= 0) {
+            c.speed = bal::CAR_TURN_SPEED;
+            c.turn += dt * bal::CAR_TURN_SPEED / (kPi * lane);
+            if (c.turn >= 1) {
+                c.turn = -1;
+                c.dir = -c.dir;
+            }
+        } else {
+            const double left = c.dir > 0 ? len - c.along : c.along;
+            double target = bal::CAR_SPEED;
+            // Another car ahead in this lane: hang back.
+            for (size_t j = 0; j < cars.size(); j++) {
+                const Car& o = cars[j];
+                if (j == i || o.road != c.road) {
+                    continue;
+                }
+                const double ahead = (o.along - c.along) * c.dir;
+                if (ahead > 0 && ahead < 330 && (o.dir == c.dir || o.turn >= 0)) {
+                    target = 0;
+                }
+            }
+            if (left < lane + 160 || (target > 0 && carPathBlocked(c))) {
+                c.turn = 0;   // the end of the road, or a block across it: turn round
+            } else {
+                c.speed += std::clamp(target - c.speed, -900 * dt, 260 * dt);
+                c.along += c.dir * c.speed * dt;
+            }
+        }
+        carPose(c);
+        carHits(c);
+    }
+    // Bodies thrown by a car slide to a stop, and walls stop them.
+    const double decay = std::exp(-bal::CAR_KNOCK_DECAY * dt);
+    auto slide = [&](double& x, double& y, double& vx, double& vy, double margin) {
+        if (vx == 0 && vy == 0) {
+            return;
+        }
+        if (isFree(x + vx * dt, y, margin)) {
+            x += vx * dt;
+        } else {
+            vx = 0;
+        }
+        if (isFree(x, y + vy * dt, margin)) {
+            y += vy * dt;
+        } else {
+            vy = 0;
+        }
+        vx *= decay;
+        vy *= decay;
+        if (std::hypot(vx, vy) < 6) {
+            vx = vy = 0;
+        }
+    };
+    slide(player.x, player.y, player.knockVX, player.knockVY, 22);
+    player.carHitT = std::max(0.0, player.carHitT - dt);
+    for (Enemy& e : enemies) {
+        e.carHitT = std::max(0.0, e.carHitT - dt);
+        if (!e.dead) {
+            slide(e.x, e.y, e.knockVX, e.knockVY, e.radius);
+        }
+    }
+}
+
+void Game::standByTraffic() {
+    if (cars.empty()) {
+        return;
+    }
+    const Car& c = cars[0];
+    const Road& r = roads[static_cast<size_t>(c.road)];
+    const double hx = std::cos(c.heading), hy = std::sin(c.heading);
+    // On the far edge of the road, a little way ahead of the car, looking back at it.
+    for (double ahead : {650.0, 500.0, 800.0, 400.0}) {
+        for (double side : {-1.0, 1.0}) {
+            const double off = (laneOffset(r) + r.half * 0.9) * side;
+            const double px = c.x + hx * ahead - hy * off, py = c.y + hy * ahead + hx * off;
+            if (isFree(px, py, 22)) {
+                player.x = px;
+                player.y = py;
+                player.angle = std::atan2(c.y - py, c.x - px);
+                return;
+            }
+        }
+    }
+}

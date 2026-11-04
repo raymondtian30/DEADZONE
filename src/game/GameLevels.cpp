@@ -31,6 +31,8 @@ void Game::adoptLayout(MapLayout& m) {
     baseZone = m.baseZone;
     chokepoints = std::move(m.chokepoints);
     stairs = std::move(m.stairs);
+    roads = m.roads;
+    cars.clear();
     levelKind = m.level;
     levelFootprint = m.footprint;
     levelName = m.level == 1 ? "UPPER FLOOR" : m.level == -1 ? "BASEMENT" : "GROUND FLOOR";
@@ -39,6 +41,7 @@ void Game::adoptLayout(MapLayout& m) {
     gunDrops.clear();
     soundEvents.clear();
     radioQueue.clear();
+    bulletHoles.clear();
 }
 
 void Game::stashInto(LevelData& out) {
@@ -46,6 +49,8 @@ void Game::stashInto(LevelData& out) {
     out.kind = levelKind;
     out.footprint = levelFootprint;
     out.stairs = std::move(stairs);
+    out.roads = std::move(roads);
+    out.cars = std::move(cars);
     out.walls = std::move(walls);
     out.brokenPanes = std::move(brokenPanes);
     out.wallMat = std::move(wallMat);
@@ -79,6 +84,7 @@ void Game::stashInto(LevelData& out) {
     out.soundEvents = std::move(soundEvents);
     out.grenades = std::move(grenades);
     out.gunDrops = std::move(gunDrops);
+    out.bulletHoles = std::move(bulletHoles);
 }
 
 void Game::restoreFrom(LevelData& in) {
@@ -86,6 +92,8 @@ void Game::restoreFrom(LevelData& in) {
     levelKind = in.kind;
     levelFootprint = in.footprint;
     stairs = std::move(in.stairs);
+    roads = std::move(in.roads);
+    cars = std::move(in.cars);
     walls = std::move(in.walls);
     invalidateWindowRows();
     brokenPanes = std::move(in.brokenPanes);
@@ -120,6 +128,7 @@ void Game::restoreFrom(LevelData& in) {
     soundEvents = std::move(in.soundEvents);
     grenades = std::move(in.grenades);
     gunDrops = std::move(in.gunDrops);
+    bulletHoles = std::move(in.bulletHoles);
 }
 
 void Game::standByStairs(bool onTheFloor) {
@@ -241,6 +250,7 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
                 Transit tr{e, to, d / 200.0 + 0.9, used->arrive, used->arrive, true};
                 tr.enemy.hasGoal = false;
                 tr.enemy.path.clear();
+                tr.enemy.knockVX = tr.enemy.knockVY = 0;
                 transits.push_back(tr);
                 enemies.erase(enemies.begin() + static_cast<std::ptrdiff_t>(i));
             } else {
@@ -261,6 +271,7 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
 
     player.x = arrive.x;
     player.y = arrive.y;
+    player.knockVX = player.knockVY = 0;
     if (!seamless) {
         velX = velY = 0;
     }

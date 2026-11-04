@@ -27,6 +27,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v11.12.0 (user batch, ported onto upstream stairs): E toggles aim, lean right on T; HUD slot bar 1-5; bullets pock props with holes instead of bursting them; tall cover on every outdoor map and 10 soldiers; moving cars on Compound/Town roads that throw people out of the road; see-through glass; rounder close-up soldiers with the detailed M4.
 - v11.4.0 Guns drawn through the depth rasteriser with per-pixel light/specular, bevelled boxes, profile prisms (stocks, lower, grip, trigger guard, AK receiver, tube red dot, pistol grips); reloads swing the gun about the grip so the magazine change and the fresh rounds are on screen.
 - v11.3.1 Whole windows centred per wall (no half windows at corners, doors, partitions).
 - v11.1.0: walking and running animation, rifle weight and idle breathing/weight shifting on the 3D soldier (user request).

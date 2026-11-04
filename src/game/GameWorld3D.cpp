@@ -59,6 +59,107 @@ uint32_t floorRgb(ZoneType z, bool patch) {
     return 0x808080;
 }
 
+// A six-sided solid from its eight corners (bottom four then top four, both counter-clockwise from above).
+void hexa(w3d::MeshData& m, const float c[8][3], uint32_t rgb, w3d::Mat mat, float glow = 0) {
+    static const int faces[6][4] = {{0, 3, 7, 4}, {1, 2, 6, 5}, {0, 1, 5, 4}, {3, 2, 6, 7}, {4, 5, 6, 7}, {0, 1, 2, 3}};
+    float mid[3] = {0, 0, 0};
+    for (int i = 0; i < 8; i++) {
+        for (int k = 0; k < 3; k++) {
+            mid[k] += c[i][k] / 8;
+        }
+    }
+    for (const auto& f : faces) {
+        const float* a = c[f[0]];
+        const float* b = c[f[1]];
+        const float* d = c[f[3]];
+        float n[3] = {(b[1] - a[1]) * (d[2] - a[2]) - (b[2] - a[2]) * (d[1] - a[1]),
+                      (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]),
+                      (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])};
+        const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (len < 1e-6f) {
+            continue;
+        }
+        float fc[3] = {0, 0, 0};
+        for (int k = 0; k < 4; k++) {
+            for (int j = 0; j < 3; j++) {
+                fc[j] += c[f[k]][j] / 4;
+            }
+        }
+        const float out = (fc[0] - mid[0]) * n[0] + (fc[1] - mid[1]) * n[1] + (fc[2] - mid[2]) * n[2];
+        for (float& v : n) {
+            v /= (out < 0 ? -len : len);
+        }
+        m.quad(c[f[0]], c[f[1]], c[f[2]], c[f[3]], n, rgb, mat, glow);
+    }
+}
+
+// A car in its own frame: x along its length (front at +x), y across, centred on the origin, z up from the road.
+void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint) {
+    using namespace w3d;
+    const float L = len / 2, W = wid / 2;
+    const float wheelR = std::min(top * 0.25f, wid * 0.23f);
+    const float sill = wheelR * 0.5f, belt = top * 0.52f;
+    // Lower body: the bonnet and boot slope down a little at the ends.
+    const float body[8][3] = {{-L, -W, sill}, {L, -W, sill}, {L, W, sill}, {-L, W, sill},
+                              {-L + 3, -W, belt - 3}, {L - 6, -W, belt - 4}, {L - 6, W, belt - 4}, {-L + 3, W, belt - 3}};
+    hexa(m, body, paint, kPlastic);
+    m.box(-L + 2, -W + 3, sill - 2, L - 2, W - 3, sill + 0.5f, 0x1a1b1e, kRubber);   // sills and floor pan
+    // Bumpers, grille, number plates.
+    m.box(L - 3, -W + 1, sill + 1, L + 2, W - 1, sill + 9, 0x2a2b2e, kPlastic, 0, false);
+    m.box(-L - 2, -W + 1, sill + 1, -L + 3, W - 1, sill + 9, 0x2a2b2e, kPlastic, 0, false);
+    m.box(L - 2, -W * 0.45f, sill + 11, L + 0.6f, W * 0.45f, belt - 9, 0x16171a, kDiamond, 0, false);
+    m.box(L + 0.5f, -9, sill + 2, L + 2.6f, 9, sill + 8, 0xf2f0e6, kPlastic, 0, false);
+    m.box(-L - 2.6f, -9, sill + 10, -L - 0.5f, 9, sill + 16, 0xf2f0e6, kPlastic, 0, false);
+    // Lights: white at the front, red at the back.
+    for (float sy : {-1.0f, 1.0f}) {
+        m.box(L - 4, sy * W * 0.62f - 6, belt - 12, L + 0.8f, sy * W * 0.62f + 6, belt - 6, 0xfff4d0, kGlass, 0.6f, false);
+        m.box(-L - 0.8f, sy * W * 0.66f - 6, belt - 13, -L + 3, sy * W * 0.66f + 6, belt - 6, 0xd02020, kGlass, 0.4f, false);
+    }
+    // Cabin: raked windscreen and rear window, tinted glass, pillars and a painted roof.
+    const float c0 = -L + len * 0.18f, c1 = L - len * 0.22f, inset = wid * 0.07f, roof = top - 3;
+    const float rake = len * 0.12f;
+    const float glass[8][3] = {{c0, -W + inset, belt - 1}, {c1, -W + inset, belt - 1}, {c1, W - inset, belt - 1}, {c0, W - inset, belt - 1},
+                               {c0 + rake * 0.7f, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
+                               {c1 - rake, W - inset - 4, roof}, {c0 + rake * 0.7f, W - inset - 4, roof}};
+    hexa(m, glass, 0x24303c, kGlass);
+    m.box(c0 + rake * 0.7f - 1, -W + inset + 3, roof, c1 - rake + 1, W - inset - 3, top, paint, kPlastic, 0, false);
+    const float mx = (c0 + c1) * 0.5f;
+    for (float sy : {-1.0f, 1.0f}) {
+        const float y0 = sy * (W - inset) - 1.2f, y1 = y0 + 2.4f;
+        m.box(mx - 2.5f, std::min(y0, y1), belt - 1, mx + 2.5f, std::max(y0, y1), roof, paint, kPlastic, 0, false);   // B pillar
+        m.box(c1 - 6, sy > 0 ? W - 2 : -W - 6, belt - 2, c1 - 1, sy > 0 ? W + 6 : -W + 2, belt + 5, 0x1e1f22, kPlastic, 0, false);   // mirror
+        m.box(-L + len * 0.3f, sy > 0 ? W - 0.5f : -W - 1.2f, belt - 12, -L + len * 0.3f + 8, sy > 0 ? W + 1.2f : -W + 0.5f,
+              belt - 10, 0xb8bcc0, kPlastic, 0, false);   // door handle, rear
+        m.box(len * 0.06f, sy > 0 ? W - 0.5f : -W - 1.2f, belt - 12, len * 0.06f + 8, sy > 0 ? W + 1.2f : -W + 0.5f,
+              belt - 10, 0xb8bcc0, kPlastic, 0, false);   // door handle, front
+    }
+    // Wheels in their arches: tyre, then a pale hub.
+    for (int w = 0; w < 4; w++) {
+        const float along = w < 2 ? -L + len * 0.19f : L - len * 0.2f;
+        const float acr = (w % 2 == 0) ? -W + 5 : W - 5;
+        m.wheel(along, acr, wheelR, wheelR, 6, true, 20, 0x18181a, kRubber);
+        m.wheel(along, acr + (w % 2 == 0 ? -1.2f : 1.2f), wheelR, wheelR * 0.55f, 5.2f, true, 16, 0xa8acb0, kPlastic);
+    }
+}
+
+// Appends src to m turned by angle (about z) and moved to (x, y).
+void placeMesh(w3d::MeshData& m, const w3d::MeshData& src, float x, float y, float angle) {
+    const float c = std::cos(angle), s = std::sin(angle);
+    const uint32_t base = static_cast<uint32_t>(m.v.size());
+    for (w3d::Vert v : src.v) {
+        const float px = v.x * c - v.y * s, py = v.x * s + v.y * c;
+        const float nx = v.nx * c - v.ny * s, ny = v.nx * s + v.ny * c;
+        v.x = px + x;
+        v.y = py + y;
+        v.nx = nx;
+        v.ny = ny;
+        m.v.push_back(v);
+    }
+    for (uint32_t i : src.idx) {
+        m.idx.push_back(base + i);
+    }
+}
+
 } // namespace
 
 uint64_t Game::worldSignature() const {
@@ -324,32 +425,9 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 m.box(x0 - 1, y0 - 1, top - 6, x1 + 1, y1 + 1, top + 0.5f, 0x7c5430, kPlanks);
                 break;
             case WallMat::Car: {
-                const uint32_t paint = pickColour(kCars, 5, tint % 5);
-                const float len = alongX ? x1 - x0 : y1 - y0, wid = alongX ? y1 - y0 : x1 - x0;
-                const float wheelR = std::min(top * 0.26f, wid * 0.24f);
-                const float body0 = wheelR * 0.55f, body1 = top * 0.55f;
-                seg(A0, A1, body0, body1, paint, kPlastic);
-                // Cabin: tinted glass, set in from the ends and sides, with a painted roof.
-                const float c0 = A0 + len * 0.22f, c1 = A1 - len * 0.18f, inset = wid * 0.08f;
-                if (alongX) {
-                    m.box(c0, y0 + inset, body1, c1, y1 - inset, top - 4, 0x2a3440, kGlass);
-                    m.box(c0 - 2, y0 + inset - 1, top - 4, c1 + 2, y1 - inset + 1, top, paint, kPlastic);
-                } else {
-                    m.box(x0 + inset, c0, body1, x1 - inset, c1, top - 4, 0x2a3440, kGlass);
-                    m.box(x0 + inset - 1, c0 - 2, top - 4, x1 - inset + 1, c1 + 2, top, paint, kPlastic);
-                }
-                for (int w = 0; w < 4; w++) {
-                    const float along = (w < 2 ? A0 + len * 0.2f : A1 - len * 0.2f);
-                    const float acr = (w % 2 == 0) ? (alongX ? y0 : x0) + 4 : (alongX ? y1 : x1) - 4;
-                    if (alongX) {
-                        m.wheel(along, acr, wheelR, wheelR, 6, true, 14, 0x1c1c1e, kRubber);
-                    } else {
-                        m.wheel(acr, along, wheelR, wheelR, 6, false, 14, 0x1c1c1e, kRubber);
-                    }
-                }
-                // Lights: white at the front, red at the back.
-                seg(A1 - 1, A1 + 1, body1 - 14, body1 - 6, 0xfff4d0, kPlastic, -wid * 0.3f, 0.6f);
-                seg(A0 - 1, A0 + 1, body1 - 14, body1 - 6, 0xd02020, kPlastic, -wid * 0.3f, 0.4f);
+                MeshData car;
+                carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top, pickColour(kCars, 5, tint % 5));
+                placeMesh(m, car, cxw, cyw, alongX ? 0.0f : 1.5707963f);
                 break;
             }
             case WallMat::Sandbag:
@@ -644,6 +722,26 @@ void Game::buildBelowMesh() {
 
 void Game::buildDynamicMesh(w3d::MeshData& m) const {
     m.clear();
+    static const uint32_t kCarPaints[] = {0xc0262a, 0x2a56a8, 0xe8e8e4, 0x2c2e34, 0xd8b030};
+    for (const Car& c : cars) {
+        w3d::MeshData car;
+        carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, kCarPaints[c.paint % 5]);
+        placeMesh(m, car, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
+    }
+    // Bullet holes: a dark pit in a ring of chipped, paler surface.
+    for (const BulletHole& h : bulletHoles) {
+        const float n[3] = {h.nx, h.ny, 0};
+        const float tx = -h.ny, ty = h.nx;   // along the face
+        auto ring = [&](float r, float off, uint32_t rgb) {
+            const float cx = h.x + h.nx * off, cy = h.y + h.ny * off;
+            const float p0[3] = {cx - tx * r, cy - ty * r, h.z - r}, p1[3] = {cx + tx * r, cy + ty * r, h.z - r};
+            const float p2[3] = {cx + tx * r, cy + ty * r, h.z + r}, p3[3] = {cx - tx * r, cy - ty * r, h.z + r};
+            m.quad(p0, p1, p2, p3, n, rgb, w3d::kConcrete);
+        };
+        const uint32_t hs = hash2(static_cast<int>(h.x * 7), static_cast<int>(h.z * 13));
+        ring(3.2f + (hs & 3) * 0.4f, 0.35f, 0x8a8478);
+        ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, 0x0c0b0a);
+    }
     for (const Door& d : doors) {
         if (d.broken) {
             continue;

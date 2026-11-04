@@ -33,17 +33,17 @@ const char* actionName(int a) {
         "MOVE FORWARD", "MOVE BACK", "MOVE LEFT", "MOVE RIGHT", "CROUCH", "SPRINT", "LEAN LEFT", "LEAN RIGHT",
         "JUMP", "OPEN DOOR / INTIMIDATE", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "MELEE",
         "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "UTILITY 1", "UTILITY 2", "MEDKIT",
-        "LASER", "FLASHLIGHT", "NIGHT VISION", "CAMERA", "BIG MAP", "LOAD MAGAZINES", "BACKPACK"};
+        "LASER", "FLASHLIGHT", "NIGHT VISION", "CAMERA", "BIG MAP", "LOAD MAGAZINES", "BACKPACK", "AIM (TOGGLE)"};
     return names[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
 // Raylib codes: letters and digits are their ASCII value, 32 is space, 340 left shift. kKeyNone: unbound.
 int defaultKey(int a) {
     static const int keys[ACTION_COUNT] = {
-        'W', 'S', 'A', 'D', 'C', 340, 'Q', 'E',
+        'W', 'S', 'A', 'D', 'C', 340, 'Q', 'T',
         32, 'F', 'X', kMouseBase + 0, kKeyNone, kMouseBase + 1, 'R', 'Z', 'V',
         '1', '2', '0', '3', '4', '5', 'J', 'Y',
-        'N', 'P', 'M', 'U', 'G'};
+        'N', 'P', 'M', 'U', 'G', 'E'};
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 

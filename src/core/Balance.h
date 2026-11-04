@@ -274,7 +274,13 @@ inline constexpr double LIGHTNING_MAX_GAP = 17.0;
 inline constexpr double LIGHTNING_SIGHT_BOOST = 1.6; // a flash lights the scene for an instant
 
 // ---- level ----
-inline constexpr int ENEMY_COUNT = 16;
+inline constexpr int ENEMY_COUNT = 10;
+// ---- traffic ----
+inline constexpr double CAR_SPEED = 420;       // units per second on a clear road (the player walks at 230)
+inline constexpr double CAR_TURN_SPEED = 190;  // through a U-turn
+inline constexpr double CAR_LEN = 176, CAR_WID = 82;
+inline constexpr double CAR_HIT_DAMAGE = 30;   // at full speed; less when slower
+inline constexpr double CAR_KNOCK_DECAY = 6;   // how fast a knocked body slides to a stop (per second)
 inline constexpr double GRENADE_FUSE = 2.2;
 inline constexpr double GRENADE_RADIUS = 370;
 inline constexpr double GRENADE_DAMAGE = 140;

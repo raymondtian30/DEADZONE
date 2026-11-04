@@ -468,6 +468,13 @@ struct GameTest {
     }
     void setGrace(double s) { game.spawnGraceT = s; }
     size_t enemyCount() { return game.enemies.size(); }
+    size_t holeCount() const { return game.bulletHoles.size(); }
+    size_t carCount() const { return game.cars.size(); }
+    size_t roadCount() const { return game.roads.size(); }
+    const Car& car(size_t i) const { return game.cars[i]; }
+    Player& me() { return game.player; }
+    void aimToggle() { game.toggleAim(); }
+    bool aimLatched() const { return game.aimLatched; }
     void laserKey() { game.toggleLaser(); }
     double jumpH() { return game.player.jumpH; }
     size_t paneAgeCount() { return game.paneAge.size(); }
@@ -4399,7 +4406,7 @@ TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
             continue;
         }
         for (size_t s = 0; s < 3; s++) {
-            CHECK_MSG(t.stageLeft(static_cast<int>(s)) >= 6, "layout %d stage %zu has %d soldiers", layout, s, t.stageLeft(static_cast<int>(s)));
+            CHECK_MSG(t.stageLeft(static_cast<int>(s)) >= 4, "layout %d stage %zu has %d soldiers", layout, s, t.stageLeft(static_cast<int>(s)));
             CHECK(!t.stageDone(s));
             if (s < 2) {
                 CHECK(t.gateSealed(s) && t.gateLocked(s));
@@ -4737,35 +4744,108 @@ TEST(maps_have_breakable_props) {
     CHECK(cardboard > 10 && coolers > 3 && crates > 20 && explosive > 2);
 }
 
-TEST(shooting_a_crate_wears_it_down_and_then_it_is_gone) {
+TEST(shooting_a_crate_pocks_it_with_holes_but_never_blows_it_apart) {
     GameTest t;
     placeProp(t, WallMat::Crate, {1700, 1000, 90, 90});
     t.placePlayer(1200, 1045, 0);
     CHECK(!t.isFree(1745, 1045, 20));            // solid
-    int shots = 0;
-    while (t.hp(4) > 0 && shots < 12) {
+    for (int shots = 0; shots < 12; shots++) {
         aimLow(t, 500);
         t.shoot();
         t.run(0.3);
-        shots++;
     }
-    CHECK(shots >= 2 && shots <= 5);                   // 70 hit points, 25 a round (a little less, the sights wander)
-    CHECK(t.hp(4) <= 0);
-    CHECK(t.isFree(1745, 1045, 20));             // you can walk through where it stood
-    CHECK(t.los(1200, 1045, 2200, 1045));
-    CHECK(t.wallH(4) == 0.0f);
+    CHECK(t.hp(4) > 0);                          // still standing after a dozen rounds
+    CHECK(!t.isFree(1745, 1045, 20));
+    CHECK(t.wallH(4) > 0.0f);
+    CHECK(t.holeCount() > 0);                    // but full of holes
+    // A grenade still breaks it apart.
+    t.explodeAt(1745, 1045);
     t.run(0.1);
-    CHECK(t.navWalkable(1745, 1045));         // and so can the enemy: the nav grid was rebuilt
+    CHECK(t.hp(4) <= 0);
+    CHECK(t.isFree(1745, 1045, 20));
+    CHECK(t.holeCount() == 0);                   // its holes went with it
 }
 
-TEST(cardboard_goes_in_one_shot_and_desks_take_a_lot) {
+TEST(every_map_has_tall_cover_and_the_street_maps_have_roads) {
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 2; seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            int tall = 0;
+            for (size_t i = 0; i < m.walls.size(); i++) {
+                const WallMat mat = m.wallMat[i];
+                if ((mat == WallMat::Barrier || mat == WallMat::Crate || mat == WallMat::Container) && m.wallHeight[i] >= 0.6f
+                    && m.wallHeight[i] < 1.0f) {
+                    tall++;
+                }
+            }
+            if (layout == 2) {
+                continue;   // OFFICE is one building: its cover is furniture
+            }
+            CHECK_MSG(tall >= 6, "layout %d seed %llu: only %d tall pieces", layout, static_cast<unsigned long long>(seed), tall);
+        }
+    }
+    Rng a(31), b(34);
+    CHECK(!MapGenerator::generate(a, 0).roads.empty());   // COMPOUND
+    CHECK(!MapGenerator::generate(b, 3).roads.empty());   // TOWN
+}
+
+TEST(a_car_drives_its_road_and_throws_you_out_of_it) {
+    GameTest t(0, 1, false);
+    CHECK(t.carCount() >= 2 && t.roadCount() > 0);
+    bool tried = false;
+    for (size_t i = 0; i < t.carCount() && !tried; i++) {
+        const Car c = t.car(i);
+        const double px = c.x + std::cos(c.heading) * 260, py = c.y + std::sin(c.heading) * 260;
+        const double far = c.x + std::cos(c.heading) * 900, farY = c.y + std::sin(c.heading) * 900;
+        if (!t.isFree(px, py, 22) || !t.isFree(far, farY, 22)) {
+            continue;
+        }
+        tried = true;
+        t.placePlayer(px, py, c.heading + cfg::kPi);
+        const double hp0 = t.me().health;
+        t.run(2.5);
+        CHECK(t.me().health < hp0);                     // it hurt
+        CHECK(t.me().health >= hp0 - bal::CAR_HIT_DAMAGE - 0.01);   // once, not every frame it touches you
+        const double moved = std::hypot(t.me().x - px, t.me().y - py);
+        CHECK_MSG(moved > 60, "only thrown %.0f", moved);   // and you are out of its lane
+        CHECK(t.me().knockVX == 0 && t.me().knockVY == 0);  // and slid to a stop
+    }
+    CHECK(tried);
+    GameTest office(2, 1, false);
+    CHECK(office.carCount() == 0);                      // no roads indoors
+}
+
+TEST(e_latches_aim_until_pressed_again_or_you_sprint) {
+    GameTest t;
+    t.placePlayer(1200, 1045, 0);
+    t.aimToggle();
+    CHECK(t.aimLatched());
+    t.run(0.5);
+    CHECK(t.adsNow() > 0.9);
+    t.aimToggle();
+    t.run(0.5);
+    CHECK(!t.aimLatched() && t.adsNow() < 0.1);
+    t.aimToggle();
+    InputState sprint;
+    sprint.forward = true;
+    sprint.sprint = true;
+    t.run(0.3, sprint);
+    CHECK(!t.aimLatched());    t.run(0.5);
+    t.aimToggle();
+    CHECK(t.aimLatched());
+    t.selectKey(1);                                     // changing guns lowers it too
+    CHECK(!t.aimLatched());
+}
+
+TEST(cardboard_and_desks_shrug_off_rounds) {
     GameTest t;
     placeProp(t, WallMat::Cardboard, {1700, 1000, 60, 60});
     t.placePlayer(1200, 1030, 0);
     aimLow(t, 500);
     t.shoot();
     t.run(0.4);
-    CHECK(t.hp(4) <= 0);
+    CHECK(t.hp(4) > 0);
     GameTest d;
     placeProp(d, WallMat::Desk, {1700, 1000, 130, 60});
     d.placePlayer(1200, 1030, 0);
@@ -4798,7 +4878,8 @@ TEST(a_red_drum_explodes_and_hurts_what_is_next_to_it) {
             t.shoot();
             t.run(0.3);
         }
-        CHECK(t.hp(4) <= 0);
+        if (tint == 0) CHECK(t.hp(4) <= 0);     // red goes up
+        else CHECK(t.hp(4) > 0);                // blue only takes holes
         return 1000 - t.enemy(0).health;
     };
     CHECK(run(0) > 40);       // red: a blast catches the man standing beside it (the barrel's own round misses him)
@@ -6251,10 +6332,10 @@ TEST(default_bindings_match_the_documented_layout) {
     Settings s;
     const struct { Action a; int key; } expect[] = {
         {ACT_FORWARD, 'W'}, {ACT_BACK, 'S'}, {ACT_LEFT, 'A'}, {ACT_RIGHT, 'D'}, {ACT_SPRINT, 340}, {ACT_CROUCH, 'C'},
-        {ACT_LEAN_LEFT, 'Q'}, {ACT_LEAN_RIGHT, 'E'}, {ACT_JUMP, 32}, {ACT_INTERACT, 'F'}, {ACT_FIRE, kMouseBase},
+        {ACT_LEAN_LEFT, 'Q'}, {ACT_LEAN_RIGHT, 'T'}, {ACT_JUMP, 32}, {ACT_INTERACT, 'F'}, {ACT_FIRE, kMouseBase},
         {ACT_FIRE_ALT, kKeyNone}, {ACT_AIM, kMouseBase + 1}, {ACT_RELOAD, 'R'}, {ACT_MELEE, 'Z'}, {ACT_FIRE_MODE, 'V'},
         {ACT_PRIMARY, '1'}, {ACT_SECONDARY, '2'}, {ACT_UTIL1, '3'}, {ACT_UTIL2, '4'}, {ACT_MEDKIT, '5'},
-        {ACT_LASER, 'J'}, {ACT_FLASHLIGHT, 'Y'}, {ACT_NVG, 'N'}, {ACT_INVENTORY, 'G'},
+        {ACT_LASER, 'J'}, {ACT_FLASHLIGHT, 'Y'}, {ACT_NVG, 'N'}, {ACT_INVENTORY, 'G'}, {ACT_AIM_TOGGLE, 'E'},
     };
     for (const auto& e : expect) {
         CHECK_MSG(s.keys[e.a] == e.key, "%s is %d, expected %d", actionName(e.a), s.keys[e.a], e.key);

@@ -66,6 +66,7 @@ public:
     // Stamped on every polygon added while set (camouflage on clothing).
     int pattern = 0;
     RGBA patternA, patternB;
+    int detail = 1;   // multiplies the sides of every cylinder and ellipsoid made (close-ups)
     // Stamped on every polygon added while set: how shiny it is (see Poly3::gloss).
     float gloss = 0;
     // Edge chamfer (model units) for box() and boxRot(): when above zero, boxes get bevelled, smoothly shaded edges

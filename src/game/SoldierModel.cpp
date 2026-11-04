@@ -3,6 +3,7 @@
 
 #include "core/Cosmetics.h"
 #include "game/Game.h"
+#include "gfx/GunModels.h"
 
 using m3::Mat3;
 using m3::Model;
@@ -46,10 +47,41 @@ void cloth(Model& m, RGBA base, bool camo) {
 
 void plain(Model& m) { m.pattern = 0; }
 
+// The first-person M4, every part of it, shrunk into the soldier's rifle frame (built once).
+const Model& fullRifle() {
+    static const Model m = [] {
+        gunmodel::Params gp;
+        gp.weapon = loadout::M4;
+        gp.firingHand = false;
+        const gunmodel::Result g = gunmodel::build(gp);
+        Model parts;
+        double zMin = 1e9, zMax = -1e9;
+        for (const m3::Poly3& q : g.model.polys) {
+            if (q.layer != 0) {
+                continue;   // the hands
+            }
+            parts.polys.push_back(q);
+            for (int i = 0; i < q.n; i++) {
+                zMin = std::min(zMin, q.p[i].z);
+                zMax = std::max(zMax, q.p[i].z);
+            }
+        }
+        const double k = 0.575 / std::max(0.1, zMax - zMin);
+        Model out;
+        out.appendXf(parts, Mat3::scale(k, k, k), {0, 0, -zMin * k});
+        return out;
+    }();
+    return m;
+}
+
 // The rifle in its own frame: butt at the origin, barrel along +z, top up.
 Model buildRifle(bool muzzle, bool detail) {
     Model r;
+    if (detail) {
+        r = fullRifle();
+    }
     const RGBA gun(30, 31, 35), gunLight(62, 64, 70), furniture(54, 52, 46), optic(18, 20, 22);
+    if (!detail) {
     r.box({-0.014, -0.042, 0.0}, {0.014, 0.012, 0.12}, gun);                      // stock
     r.box({-0.016, -0.02, 0.12}, {0.016, 0.024, 0.29}, gun);                      // receiver
     r.boxRot({0, -0.047, 0.165}, {0.011, 0.03, 0.013}, Mat3::rotX(-0.35), gun);   // pistol grip
@@ -59,8 +91,6 @@ Model buildRifle(bool muzzle, bool detail) {
     r.box({-0.013, 0.028, 0.165}, {0.013, 0.055, 0.235}, optic);                  // optic
     r.cylinder({0, 0, 0.45}, {0, 0, 0.545}, 0.0075, 0.0075, 6, gun);              // barrel
     r.cylinder({0, 0, 0.535}, {0, 0, 0.575}, 0.011, 0.011, 6, gun);               // flash hider
-    if (detail) {
-        r.box({-0.0135, 0.033, 0.234}, {0.0135, 0.05, 0.236}, RGBA(90, 150, 170), 0);   // lens glint
     }
     if (muzzle) {
         const RGBA outer(255, 176, 60, 200), core(255, 246, 210, 245);
@@ -74,6 +104,7 @@ Model buildRifle(bool muzzle, bool detail) {
 // The head in its own frame (origin at the centre of the skull), with face gear and headgear.
 Model buildHead(const SoldierLook& lk, bool detail) {
     Model h;
+    h.detail = detail ? 2 : 1;
     const RGBA skin = lk.skin;
     const RGBA wrap = lk.face == 1 ? lk.gear : skin;   // balaclava
     h.ellipsoid({0, 0, 0}, {0.056, 0.068, 0.062}, 12, 8, wrap);
@@ -196,6 +227,7 @@ double gaitRate(double speed, double run) {
 
 Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail) {
     Model body;
+    body.detail = detail ? 2 : 1;
     const bool camo = !lk.civilian;
     const double sp = std::max(0.0, std::min(1.0, p.speed01));
     const double crouch = std::max(0.0, std::min(1.0, p.crouch));
@@ -274,6 +306,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
 
     // ---- upper body (pelvis frame: y up from the hips) ----
     Model up;
+    up.detail = detail ? 2 : 1;
     const double raise = std::max(0.0, std::min(1.0, p.raise));
     cloth(up, lk.uniform, camo);
     up.box({-0.088, 0.03, -0.056}, {0.088, 0.135, 0.058}, lk.uniform);    // belly

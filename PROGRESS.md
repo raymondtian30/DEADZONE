@@ -3,8 +3,16 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: camera tilt (v11.9.0), rails (v11.8.0). `make` clean, `make test` **226 tests, 2 failures: the sound-asset test, because assets/gunshot.wav and gun-reload.wav were deleted from the working tree (not by this cycle; deletion left unstaged)**.
+- Phase: user batch ported onto upstream stairs (v11.12.0). `make` clean, `make test` **231 tests, only failure is the sound-asset test (upstream commit 4af2dbe deleted assets/gunshot.wav and gun-reload.wav)**.
+- Previous: camera tilt (v11.9.0), rails (v11.8.0). `make` clean, `make test` **226 tests, 2 failures: the sound-asset test, because assets/gunshot.wav and gun-reload.wav were deleted from the working tree (not by this cycle; deletion left unstaged)**.
 - Branch: main.
+
+## User batch on upstream (v11.12.0)
+- Upstream's stairs (v11.6–11.9) kept; my own stairs rewrite was dropped. Ported: E aim toggle (`aimLatched`, `toggleAim`; cleared on sprint, holster, utility, medkit, weapon key), lean right on T, `kSettingsVersion` 4; HUD slot bar (drawStatusCard); bullets only pock props (`damageWall(..., bullet)`, `addBulletHole`, 400 cap, cleared with the wall); tall cover (`MapGenerator::tallCover`, `kTall`; floor-to-ceiling containers are 0.99 so their roof never sits on an upper floor's plane); `ENEMY_COUNT` 10; cars (`MapLayout::roads`, `GameTraffic.cpp`, `Car`, knockback with a 1 s `carHitT` cooldown and braking after a hit, knock cleared on `switchLevel`); see-through glass pass (World3D); soldier detail (Model3D `detail`, M4 from `gunmodel::build`).
+- Not ported: my gun-material/pattern work (clashes with upstream glTF guns).
+- Tests: tall cover per map, car hits once and throws you clear, E latch, props pocked not destroyed.
+- Seen on screen: `--car` on layout 0 seed 1 (a blue car passing, slot bar, hint line with E Aim and Q/T Lean).
+- Backup of the original batch: branch `stairs-batch-backup` and `stash@{0}`.
 
 ## Real camera tilt (v11.9.0)
 - GPU view pitches (`w3d::View::pitch`, cy = H/2); pitch limit `pitchMax()` = `PITCH_MAX_TILT` 1.40 when `tiltCam` (set from `gpuWorldFrame` each frame), `PITCH_MAX` 0.7 with `--classic`/no GPU. Soldiers: `drawSoldier3D` rotates view space by `rotX(-pitch)`, sun dir too.

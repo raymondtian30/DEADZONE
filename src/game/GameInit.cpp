@@ -74,12 +74,14 @@ void Game::onMapBuilt() {
 }
 
 void Game::resetRound() {
+    aimLatched = false;
     paneAge.clear();
     bullets.clear();
     enemyBullets.clear();
     tracers.clear();
     particles.clear();
     impacts.clear();
+    bulletHoles.clear();
     pings.clear();
     soundEvents.clear();
     radioQueue.clear();
@@ -117,6 +119,9 @@ void Game::resetRound() {
     pickDoor = -1;
     pickProgress = 0;
     placePlayerAtSpawn(levelSpawn);
+    player.knockVX = player.knockVY = 0;
+    player.carHitT = 0;
+    spawnCars();
     if (options.enemies) {
         // Bigger maps have bigger garrisons.
         if (stages.empty()) {
@@ -281,6 +286,7 @@ void Game::selectKey(int slot) {
     if (player.health <= 0) {
         return;
     }
+    aimLatched = false;
     if (!player.holstered && !utilEquipped && !medEquipped && player.weapon == slot) {
         toggleHolster();   // the key of the gun in hand puts it away
         return;
@@ -293,6 +299,7 @@ void Game::utilityKey(int idx) {
         return;
     }
     const int type = kit.util[idx];
+    aimLatched = false;
     if (utilEquipped && player.utilSel == type) {
         unequipUtility();
         shootMsg("GUN READY");
@@ -556,6 +563,14 @@ void Game::dropDemoGrenade() {
 void Game::moveToCenter() {
     placePlayerAtSpawn({mapW / 2.0, mapH / 2.0});
     player.angle = 0.6;
+}
+
+void Game::toggleAim() {
+    if (player.health <= 0 || player.holstered || utilEquipped || medEquipped) {
+        aimLatched = false;
+        return;
+    }
+    aimLatched = !aimLatched;
 }
 
 // B: flip the night-vision goggles down / up (if any are fitted).

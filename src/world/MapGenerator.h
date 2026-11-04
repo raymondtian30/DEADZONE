@@ -54,6 +54,7 @@ private:
         kLamp = 1024,
         kBoxes = 2048,
         kCooler = 4096,
+        kTall = 8192,    // blast wall, crate stack or stacked containers: hides a standing man
     };
     struct Room {
         IRect r;
@@ -116,6 +117,7 @@ private:
     bool canPlace(const IRect& r, int clearance) const;
     int scatter(const IRect& area, int count, int kinds, int clearance = 95);
     bool placeCover(int kind, int x, int y, int clearance);
+    void tallCover();   // tall pieces across the open ground (never on a road)
 
     int range(int lo, int hi) { return lo + rand_.nextInt(std::max(1, hi - lo + 1)); }
 

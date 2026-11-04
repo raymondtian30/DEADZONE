@@ -348,7 +348,7 @@ void Game::drawHUD(Canvas& g) {
                                  " Utility  " + k(ACT_MEDKIT) + " Medkit  " + k(ACT_INVENTORY) + " Backpack  " +
                                  k(ACT_FIRE_MODE) + " Fire mode  " + k(ACT_RELOAD) + " Reload  " + k(ACT_MELEE) + " Melee  " +
                                  k(ACT_INTERACT) + " Door/Shout  " + k(ACT_LASER) + " Laser  " + k(ACT_FLASHLIGHT) +
-                                 " Light  " + k(ACT_JUMP) + " Jump  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) +
+                                 " Light  " + k(ACT_JUMP) + " Jump  " + k(ACT_AIM_TOGGLE) + " Aim  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) +
                                  " Lean  " + k(ACT_BIG_MAP) + " Map  Esc Menu";
         g.drawString(hint, 14, HEIGHT - 14);
     }
@@ -483,6 +483,53 @@ void Game::drawStatusCard(Canvas& g) {
         hudFont(g);
         g.setColor(pal::Yellow);
         g.drawString("PRESS R", cardX + 130, cardY + 22);
+    }
+
+    // Slot bar along the bottom: the keys for both guns, both utilities and the medkit, what is in each, and
+    // which one is in hand.
+    {
+        using namespace settings;
+        static const Action kKeys[5] = {ACT_PRIMARY, ACT_SECONDARY, ACT_UTIL1, ACT_UTIL2, ACT_MEDKIT};
+        const int boxW = 104, boxH = 46, gap = 6;
+        const int x0 = WIDTH / 2 - (5 * boxW + 4 * gap) / 2, y0 = HEIGHT - boxH - 26;
+        for (int i = 0; i < 5; i++) {
+            std::string name, count;
+            bool active = false, empty = false;
+            if (i < 2) {
+                name = slotDef[i].name;
+                count = std::to_string(player.mag[i]) + " / " + std::to_string(player.reserve[i]);
+                active = !player.holstered && !utilEquipped && !medEquipped && player.weapon == i;
+                empty = player.mag[i] + player.reserve[i] == 0;
+            } else if (i < 4) {
+                const int type = kit.util[i - 2];
+                name = loadout::utilDef(type).name;
+                count = "x" + std::to_string(player.util[type]);
+                active = utilEquipped && player.utilSel == type;
+                empty = player.util[type] <= 0;
+            } else {
+                name = "MEDKIT";
+                count = "x" + std::to_string(player.medkits);
+                active = medEquipped;
+                empty = player.medkits <= 0;
+            }
+            const int x = x0 + i * (boxW + gap);
+            g.setColor(active ? RGBA(255, 214, 90, 70) : RGBA(10, 12, 16, 120));
+            g.fillRoundRect(x, y0, boxW, boxH, 8, 8);
+            g.setColor(active ? RGBA(255, 214, 90, 230) : RGBA(255, 255, 255, 50));
+            g.setStroke(active ? 2.0 : 1.0);
+            g.drawRoundRect(x, y0, boxW, boxH, 8, 8);
+            g.setFont(12, true);
+            g.setColor(active ? RGBA(255, 220, 110) : RGBA(255, 255, 255, 170));
+            g.drawString(keyName(settings_.keys[kKeys[i]]), x + 7, y0 + 15);
+            g.setFont(11, false);
+            g.setColor(RGBA(255, 255, 255, empty ? 70 : 210));
+            while (name.size() > 3 && g.stringWidth(name) > boxW - 14) {
+                name.pop_back();
+            }
+            g.drawString(name, x + 7, y0 + 38);
+            g.setFont(12, true);
+            g.drawString(count, x + boxW - 7 - g.stringWidth(count), y0 + 15);
+        }
     }
 
     // Score chip bottom-right (quiet, out of the way).

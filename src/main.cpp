@@ -16,6 +16,7 @@
 //   --menu                          screenshot the start menu instead
 //   --stairs / --floor              stand by the first staircase / on the floor it leads to (screenshots)
 //   --outside                       stand in the street facing a building with an upper floor (screenshots)
+//   --car                           stand at the roadside with a car coming (COMPOUND / TOWN; screenshots)
 //   --pos X Y                       start at a map position (screenshots; combine with --yaw)
 //   --darken                        put out every other light (screenshots)
 //   --holster / --orbit RAD         hands empty / swing the third-person camera round by RAD (screenshots)
@@ -140,6 +141,7 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
     if (pressed(ACT_CAMERA)) game.toggleCamera();
     if (pressed(ACT_KICK)) game.kickDoor();
     if (pressed(ACT_NVG)) game.toggleNvg();
+    if (pressed(ACT_AIM_TOGGLE)) game.toggleAim();
     if (pressed(ACT_INTERACT)) game.interactKey();
     if (pressed(ACT_FIRE)) game.pressTrigger();
     if (bindReleased(s.keys[ACT_FIRE])) game.releaseTrigger();
@@ -170,6 +172,7 @@ int main(int argc, char** argv) {
     double orbitShot = 0;
     int stairsShot = 0;   // 1: by the first staircase, 2: after climbing it
     bool outsideShot = false;   // stand in the street facing a two-storey building
+    bool carShot = false;       // stand at the roadside with a car coming
     int attachWeapon = -1;
     int attachIds[attach::SLOT_COUNT] = {0, 0, 0, 0};
     int moneyShot = -1;
@@ -249,6 +252,8 @@ int main(int argc, char** argv) {
             hasPos = true;
         } else if (std::strcmp(argv[i], "--outside") == 0) {
             outsideShot = true;
+        } else if (std::strcmp(argv[i], "--car") == 0) {
+            carShot = true;
         } else if (std::strcmp(argv[i], "--stairs") == 0) {
             stairsShot = 1;
         } else if (std::strcmp(argv[i], "--floor") == 0) {
@@ -395,6 +400,9 @@ int main(int argc, char** argv) {
         }
         if (outsideShot) {
             game.standOutsideStoreyBuilding();
+        }
+        if (carShot) {
+            game.standByTraffic();
         }
         if (shatterShot) {
             game.shatterEveryOtherPane();

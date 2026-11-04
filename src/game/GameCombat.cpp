@@ -1012,6 +1012,7 @@ void Game::updateGame(double dt) {
     updateWindowCallers(dt);
     updateWellFire(dt);
     updateEnemies(dt);
+    updateCars(dt);
     updateStages(dt);
     updateProjectiles(dt);
     if (navDirty) {
@@ -1054,7 +1055,10 @@ void Game::updateGame(double dt) {
     }
 
     // ---- ADS ----
-    double adsTarget = input.aimHeld && player.health > 0 && !player.holstered ? 1 : 0;
+    if (player.sprinting || player.holstered || utilEquipped || medEquipped || player.health <= 0) {
+        aimLatched = false;
+    }
+    double adsTarget = (input.aimHeld || aimLatched) && player.health > 0 && !player.holstered ? 1 : 0;
     ads01 += (adsTarget - ads01) * std::min(1.0, dt * 10 * wdef().adsSpeed);
     if (std::fabs(adsTarget - ads01) < 0.002) {
         ads01 = adsTarget;
@@ -1477,9 +1481,16 @@ void Game::initWallHp() {
     }
 }
 
-void Game::damageWall(int wallIdx, double damage, double x, double y) {
+void Game::damageWall(int wallIdx, double damage, double x, double y, bool bullet) {
     float& hp = wallHp[static_cast<size_t>(wallIdx)];
     if (hp <= 0) {
+        return;
+    }
+    const size_t i = static_cast<size_t>(wallIdx);
+    if (bullet && !materials::explosive(wallMat[i], wallTint[i])) {
+        // Rounds punch holes and knock out splinters; it takes a blast to break the thing apart.
+        hp = std::max(1.0f, hp - static_cast<float>(damage));
+        createWallDebris(x, y, 0.3);
         return;
     }
     hp -= static_cast<float>(damage);
@@ -1488,6 +1499,61 @@ void Game::damageWall(int wallIdx, double damage, double x, double y) {
     } else {
         createWallDebris(x, y, 0.3);
     }
+}
+
+// A hole where a round struck a wall or prop: put on the face nearest the point, at the round's height.
+void Game::addBulletHole(double x, double y, double height01) {
+    int best = -1;
+    double bestD = 6;
+    for (size_t i = 0; i < walls.size(); i++) {
+        const IRect& r = walls[i];
+        if (wallHeight[i] <= 0 || (wallTint[i] & (kTintStep | kTintVoid)) || x < r.x - 6 || x > r.x + r.width + 6 || y < r.y - 6
+            || y > r.y + r.height + 6) {
+            continue;
+        }
+        const double dx = std::max({r.x - x, 0.0, x - (r.x + r.width)}), dy = std::max({r.y - y, 0.0, y - (r.y + r.height)});
+        const double d = std::hypot(dx, dy);
+        if (d < bestD) {
+            bestD = d;
+            best = static_cast<int>(i);
+        }
+    }
+    if (best < 0) {
+        return;
+    }
+    const size_t i = static_cast<size_t>(best);
+    const IRect& r = walls[i];
+    const double z = height01 * WALL_WORLD_HEIGHT;
+    const double top = wallHeight[i] * WALL_WORLD_HEIGHT * ((wallTint[i] & kTintStorey) ? 2.0 : 1.0);
+    if (z < 2 || z > top - 2) {
+        return;
+    }
+    // The face the point is nearest to.
+    const double toL = std::fabs(x - r.x), toR = std::fabs(x - (r.x + r.width));
+    const double toT = std::fabs(y - r.y), toB = std::fabs(y - (r.y + r.height));
+    const double m = std::min({toL, toR, toT, toB});
+    BulletHole h{};
+    h.x = static_cast<float>(std::max<double>(r.x, std::min<double>(x, r.x + r.width)));
+    h.y = static_cast<float>(std::max<double>(r.y, std::min<double>(y, r.y + r.height)));
+    if (m == toL) {
+        h.x = static_cast<float>(r.x);
+        h.nx = -1;
+    } else if (m == toR) {
+        h.x = static_cast<float>(r.x + r.width);
+        h.nx = 1;
+    } else if (m == toT) {
+        h.y = static_cast<float>(r.y);
+        h.ny = -1;
+    } else {
+        h.y = static_cast<float>(r.y + r.height);
+        h.ny = 1;
+    }
+    h.z = static_cast<float>(z);
+    h.wall = best;
+    if (bulletHoles.size() >= 400) {
+        bulletHoles.erase(bulletHoles.begin());
+    }
+    bulletHoles.push_back(h);
 }
 
 // Props within the blast's reach (and not hidden behind a real wall) take damage.
@@ -1522,6 +1588,8 @@ void Game::destroyWall(int wallIdx) {
     const double cx = r.x + r.width / 2.0;
     const double cy = r.y + r.height / 2.0;
     wallHp[i] = -1;
+    bulletHoles.erase(std::remove_if(bulletHoles.begin(), bulletHoles.end(), [&](const BulletHole& h) { return h.wall == wallIdx; }),
+                      bulletHoles.end());
 
     RGBA chip(170, 120, 70);
     int db = 80;
@@ -1632,7 +1700,8 @@ void Game::updateProjectiles(double dt) {
             breakPane(gl.key, gl.x, gl.y);
         }
         for (const BulletPath::Struck& st : path.struck) {
-            damageWall(st.wall, st.damage, st.x, st.y);
+            damageWall(st.wall, st.damage, st.x, st.y, true);
+            addBulletHole(st.x, st.y, bullet.height01);
         }
         for (const BulletPath::DoorHit& dh : path.doorHits) {
             damageDoor(dh.door, dh.units, dh.x, dh.y);
@@ -1645,6 +1714,7 @@ void Game::updateProjectiles(double dt) {
             Impact holeImpact(hole.x, hole.y, bullet.verticalSpread);
             holeImpact.height01 = bullet.height01;
             impacts.push_back(holeImpact);
+            addBulletHole(hole.x, hole.y, bullet.height01);
             createWallDebris(hole.x, hole.y, bullet.height01);
         }
         if (!path.holes.empty()) {
@@ -1795,6 +1865,7 @@ void Game::updateProjectiles(double dt) {
             Impact wallImpact(bullet.x, bullet.y, bullet.verticalSpread);
             wallImpact.height01 = bullet.height01;
             impacts.push_back(wallImpact);
+            addBulletHole(bullet.x, bullet.y, bullet.height01);
             createWallDebris(bullet.x, bullet.y, bullet.height01);
             // The round smacking into the wall is a noise of its own; with a
             // suppressor it can draw attention away from the shooter.
@@ -1821,7 +1892,8 @@ void Game::updateProjectiles(double dt) {
             breakPane(gl.key, gl.x, gl.y);
         }
         for (const BulletPath::Struck& st : path.struck) {
-            damageWall(st.wall, st.damage, st.x, st.y);
+            damageWall(st.wall, st.damage, st.x, st.y, true);
+            addBulletHole(st.x, st.y, bullet.height01);
         }
         for (const Vec2& hole : path.holes) {
             impacts.emplace_back(hole.x, hole.y);

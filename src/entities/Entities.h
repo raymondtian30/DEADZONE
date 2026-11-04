@@ -75,6 +75,8 @@ struct Player {
     int melee = loadout::KNIFE;   // the blade or bar on your belt
     double meleeT = 0;            // seconds left in the swing
     bool meleeStruck = false;     // this swing has already hit (or missed)
+    double knockVX = 0, knockVY = 0;   // thrown sideways by a car (decays)
+    double carHitT = 0;                // just hit by a car: no second hit until this runs out
 };
 
 // What an enemy is currently trying to do. The awareness state says how
@@ -130,6 +132,8 @@ struct Enemy {
     bool dead = false;
     double deathT = 0;
     double ragdollVX = 0, ragdollVY = 0, ragdollAngle = 0;
+    double knockVX = 0, knockVY = 0;   // thrown sideways by a car (decays)
+    double carHitT = 0;                // just hit by a car: no second hit until this runs out
 
     // ---- perception ----
     Awareness aw;
@@ -207,6 +211,19 @@ struct Enemy {
     }
 
     const bal::Profile& prof() const { return bal::profile(personality); }
+};
+
+// A car driving a road (world/MapLayout.h Road) up and down: it keeps to the right-hand lane, turns round at
+// the end of the road or in front of a road block, brakes behind another car, and throws anyone it runs into
+// sideways out of the road.
+struct Car {
+    int road = 0;
+    double along = 0;       // distance from the road's start along its centre line
+    int dir = 1;            // +1 toward the road's end, -1 back toward its start
+    double speed = 0;
+    double turn = -1;       // U-turn progress 0..1 (-1: driving straight)
+    double x = 0, y = 0, heading = 0;   // where it is now (from the above)
+    uint8_t paint = 0;
 };
 
 struct Bullet {

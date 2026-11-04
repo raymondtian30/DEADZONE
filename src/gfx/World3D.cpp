@@ -98,6 +98,7 @@ uniform vec4 uLP[32];
 uniform vec3 uLC[32];
 uniform float uScale[20];
 uniform float uShadowTexel;
+uniform int uGlassPass;
 out vec4 frag;
 
 float shadowAt() {
@@ -192,6 +193,12 @@ void main() {
     col += alb * vGlow * 1.7;
     float dist = length(vPos - uEye);
     col = mix(col, uFog, min(uFogMax, dist * uFogK));
+    if (uGlassPass == 1) {
+        // A pane: mostly clear head-on, more of a mirror at a glancing angle (the blend keeps the alpha below).
+        float fres = pow(1.0 - max(dot(Np, V), 0.0), 3.0);
+        frag = vec4(col, clamp(0.22 + 0.6 * fres + vGlow * 0.5, 0.0, 0.92));
+        return;
+    }
     // Alpha 0 marks the ground: it reads back as far away, so sprites standing on it are never cut off.
     frag = vec4(col, ground ? 0.0 : 1.0);
 }
@@ -711,7 +718,7 @@ struct Renderer::Impl {
     GLuint paintTex = 0, zoneTex = 0;
     int paintW = 0, paintH = 0, zoneW = 0, zoneH = 0;
     float paintCell = 1, zoneCell = 1;
-    GpuMesh stat, dyn;
+    GpuMesh stat, dyn, glass;   // glass: the static mesh's panes, drawn last and see-through
     std::vector<uint32_t> readColor;
     std::vector<float> readDepth;
 
@@ -879,7 +886,16 @@ void Renderer::setStatic(const MeshData& m) {
     rlDrawRenderBatchActive();
     GLint vao = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-    impl_->stat.upload(m, false);
+    // Panes go in a mesh of their own: drawn after everything else, blended, so the scene behind shows through.
+    MeshData solid, panes;
+    solid.v = m.v;
+    panes.v = m.v;
+    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
+        MeshData& to = static_cast<int>(m.v[m.idx[t]].mat + 0.5f) == kGlass ? panes : solid;
+        to.idx.insert(to.idx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});
+    }
+    impl_->stat.upload(solid, false);
+    impl_->glass.upload(panes, false);
     glBindVertexArray(static_cast<GLuint>(vao));
 }
 
@@ -1097,8 +1113,19 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut) {
             glUniform4fv(I.loc(p, "uLP"), nl, lp);
             glUniform3fv(I.loc(p, "uLC"), nl, lc);
         }
+        glUniform1i(I.loc(p, "uGlassPass"), 0);
         I.stat.draw();
         I.dyn.draw();
+        // Glass last: blended over what is behind it, without hiding it from the depth read back (so a soldier
+        // behind a window still shows), and leaving the alpha that marks the ground alone.
+        glUniform1i(I.loc(p, "uGlassPass"), 1);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        glDepthMask(GL_FALSE);
+        I.glass.draw();
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        glUniform1i(I.loc(p, "uGlassPass"), 0);
     }
 
     // ---- average the big frame down (2x2 per pixel), copy depth, read both back

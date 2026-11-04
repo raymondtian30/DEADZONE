@@ -214,6 +214,8 @@ void Model::bevelBox(V3 mn, V3 mx, double b, RGBA c, int layer) {
 }
 
 void Model::ellipsoid(V3 c, V3 r, int nLon, int nLat, RGBA col, double lat0, double lat1) {
+    nLon *= detail;
+    nLat *= detail;
     auto at = [&](int i, int j, V3* nrm) {
         const double lon = 6.283185307179586 * i / nLon;
         const double lat = lat0 + (lat1 - lat0) * j / nLat;
@@ -239,6 +241,7 @@ void Model::ellipsoid(V3 c, V3 r, int nLon, int nLat, RGBA col, double lat0, dou
 }
 
 void Model::cylinder(V3 a, V3 b, double ra, double rb, int n, RGBA c, int layer, bool caps) {
+    n *= detail;
     V3 axis = normalized(b - a);
     V3 up = std::fabs(axis.y) < 0.9 ? V3{0, 1, 0} : V3{1, 0, 0};
     V3 u = normalized(cross(up, axis));

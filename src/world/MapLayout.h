@@ -75,6 +75,12 @@ struct Stair {
     bool up = true;
 };
 
+// A straight stretch of road that cars drive along: the centre line from a to b, and half its width.
+struct Road {
+    Vec2 a, b;
+    double half = 110;
+};
+
 // A section of a staged map. Its garrison has to be cleared to open the gate to the next section; when
 // the last section is clear you go to the extraction point.
 struct Stage {
@@ -96,6 +102,7 @@ struct MapLayout {
     ZoneType baseZone = ZoneType::Street;
     std::vector<Zone> zones;         // painted in order over baseZone
     std::vector<Vec2> chokepoints;   // doorways / gaps: ambush targets
+    std::vector<Road> roads;         // where traffic drives (ground floor only)
     Vec2 spawn{0, 0};                // player insertion point
     std::vector<uint8_t> paint;      // Paint per PAINT_CELL cell (row-major)
 
