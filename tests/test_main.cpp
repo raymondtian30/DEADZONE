@@ -30,6 +30,7 @@
 #include "core/ListScroll.h"
 #include "game/Game.h"
 #include "raylib.h"
+#include "gfx/GltfLoader.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
 #include "gfx/Raster3D.h"
@@ -1716,7 +1717,7 @@ TEST(every_gun_model_is_3d_points_forward_and_stays_on_screen) {
         gunmodel::Params p;
         p.weapon = w;
         gunmodel::Result gun = gunmodel::build(p);
-        CHECK_MSG(gun.model.polys.size() > 150 && gun.model.polys.size() < 7000, "%s: %zu polys", def(w).name,
+        CHECK_MSG(gun.model.polys.size() > 150 && gun.model.polys.size() < (gunmodel::hasModelFiles(w) ? 20000u : 7000u), "%s: %zu polys", def(w).name,
                   gun.model.polys.size());
         const GunStyle st = def(w).style;
         const bool handgun = st == GunStyle::Pistol || st == GunStyle::Revolver || st == GunStyle::MachinePistol;
@@ -3171,7 +3172,8 @@ TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_li
             gunmodel::Params p = base;
             p.fit[attach::def(id).slot] = id;
             const gunmodel::Result gun = gunmodel::build(p);
-            CHECK_MSG(gun.model.polys.size() >= stock.model.polys.size() - 400 && gun.model.polys.size() < 9000,
+            const size_t budget = gunmodel::hasModelFiles(w) ? 20000 : 9000;   // a model-file gun brings its own mesh
+            CHECK_MSG(gun.model.polys.size() >= stock.model.polys.size() - 400 && gun.model.polys.size() < budget,
                       "%s + %s: %zu polys", def(w).name, attach::def(id).name, gun.model.polys.size());
             CHECK_MSG(std::fabs(gun.sight.y - gun.sightHeight) < 1e-6, "%s + %s: sight point off the aim line",
                       def(w).name, attach::def(id).name);
@@ -6670,4 +6672,101 @@ TEST(the_tilted_camera_maps_sprites_where_the_tilted_world_and_soldiers_are) {
     t.setTilt(false);
     double ox, oy, k;
     CHECK(t.tiltPt(123, 456, ox, oy, k) && ox == 123 && oy == 456 && k == 1);
+}
+
+TEST(gltf_models_load_with_their_node_transforms_and_normals) {
+    // A one-triangle .gltf with an embedded buffer, under a node moved 2 up and turned 90 degrees about y.
+    const float pos[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    const float nrm[9] = {0, 0, 1, 0, 0, 1, 0, 0, 1};
+    std::string bytes(reinterpret_cast<const char*>(pos), sizeof pos);
+    bytes.append(reinterpret_cast<const char*>(nrm), sizeof nrm);
+    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string b64;
+    for (size_t i = 0; i < bytes.size(); i += 3) {
+        uint32_t v = static_cast<uint8_t>(bytes[i]) << 16;
+        if (i + 1 < bytes.size()) v |= static_cast<uint8_t>(bytes[i + 1]) << 8;
+        if (i + 2 < bytes.size()) v |= static_cast<uint8_t>(bytes[i + 2]);
+        b64 += k[(v >> 18) & 63];
+        b64 += k[(v >> 12) & 63];
+        b64 += i + 1 < bytes.size() ? k[(v >> 6) & 63] : '=';
+        b64 += i + 2 < bytes.size() ? k[v & 63] : '=';
+    }
+    const std::string path = "build/test_tri.gltf";
+    {
+        std::ofstream out(path);
+        out << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+            << R"("nodes":[{"mesh":0,"translation":[0,2,0],"rotation":[0,0.7071068,0,0.7071068]}],)"
+            << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"material":0}]}],)"
+            << R"("materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0.5,0,1]}}],)"
+            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+            << R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}],)"
+            << R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36}],)"
+            << R"("buffers":[{"byteLength":72,"uri":"data:application/octet-stream;base64,)" << b64 << R"("}]})";
+    }
+    std::vector<gltf::Tri> tris;
+    std::string err;
+    CHECK_MSG(gltf::load(path, tris, &err), "%s", err.c_str());
+    CHECK(tris.size() == 1);
+    if (tris.size() == 1) {
+        const gltf::Tri& t = tris[0];
+        // (1, 0, 0) turned 90 degrees about y goes to (0, 0, -1), then up 2.
+        CHECK(std::fabs(t.p[1].x) < 1e-5 && std::fabs(t.p[1].y - 2) < 1e-5 && std::fabs(t.p[1].z + 1) < 1e-5);
+        CHECK(t.hasNormals && std::fabs(t.n[0].x - 1) < 1e-5);   // the normal turns with it
+        CHECK(t.color.r == 255 && t.color.g == 128 && t.color.b == 0);
+    }
+    std::remove(path.c_str());
+    CHECK(!gltf::load("build/no_such_model.gltf", tris, &err));
+}
+
+TEST(a_gun_from_model_files_moves_its_magazine_and_charging_handle) {
+    if (!gunmodel::hasModelFiles(loadout::AK)) {
+        return;   // nothing in assets/models/ak74: the built-in AK is used
+    }
+    gunmodel::Params p;
+    p.weapon = loadout::AK;
+    const gunmodel::Result rest = gunmodel::build(p);
+    // Laid out like the game's guns: muzzle well ahead on the bore axis, the sight line a few cm over the bore.
+    CHECK(rest.muzzle.z > 0.4 && std::fabs(rest.muzzle.y) < 0.01);
+    CHECK(rest.sightHeight > 0.02 && rest.sightHeight < 0.12);
+    auto lowest = [](const gunmodel::Result& r) {
+        double y = 1e9;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer == 0) {
+                for (int i = 0; i < q.n; i++) {
+                    y = std::min(y, q.p[i].y);
+                }
+            }
+        }
+        return y;
+    };
+    auto rearmost = [](const gunmodel::Result& r, double xMin) {   // the right-hand side, where the handle is
+        double z = 1e9;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer == 0) {
+                for (int i = 0; i < q.n; i++) {
+                    if (q.p[i].x > xMin && q.p[i].y > -0.01) {
+                        z = std::min(z, q.p[i].z);
+                    }
+                }
+            }
+        }
+        return z;
+    };
+    p.reload = 0.45;   // the old magazine on its way out
+    CHECK(lowest(gunmodel::build(p)) < lowest(rest) - 0.05);
+    p.reload = 0.9;    // racking the handle: the magazine is home again, only the handle has moved (back along the bore)
+    const gunmodel::Result racked = gunmodel::build(p);
+    std::vector<const m3::Poly3*> a, b;
+    for (const m3::Poly3& q : rest.model.polys) if (q.layer == 0) a.push_back(&q);
+    for (const m3::Poly3& q : racked.model.polys) if (q.layer == 0) b.push_back(&q);
+    CHECK(a.size() == b.size());
+    int moved = 0, wrong = 0;
+    for (size_t i = 0; i < std::min(a.size(), b.size()); i++) {
+        const double dz = b[i]->p[0].z - a[i]->p[0].z, dy = b[i]->p[0].y - a[i]->p[0].y, dx = b[i]->p[0].x - a[i]->p[0].x;
+        if (std::fabs(dz) > 1e-6 || std::fabs(dy) > 1e-6 || std::fabs(dx) > 1e-6) {
+            moved++;
+            wrong += !(dz < -0.01 && std::fabs(dy) < 1e-6 && std::fabs(dx) < 1e-6 && a[i]->p[0].x > 0.0);   // back, on the right
+        }
+    }
+    CHECK_MSG(moved > 20 && wrong == 0, "moved %d, wrong %d", moved, wrong);
 }

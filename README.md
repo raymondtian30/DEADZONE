@@ -207,6 +207,8 @@ How the floors are generated is in `addFloors()` and `makeFloor()` in [src/world
 
 Rounds follow the crosshair vertically as well as sideways: look down to hit waist-high cover, up to hit something overhead. Before this, pitch was only a view tilt and every round flew at chest height.
 
+**Guns from model files.** A gun can be drawn from glTF models (`.gltf` or `.glb`) put in `assets/models/<gun>/`, one file per part (see `assets/models/README.md`): the body, the magazine, the charging handle (or bolt carrier) and the trigger. The files are found by name (`ak-body.gltf`, `ak-Mag.gltf`, `mag.glb` all work), read once, turned into the game's axes, scaled from whatever units they were made in (metres, centimetres, millimetres or inches) and lined up on the bore with the trigger in the hand; the sight line comes from the top of the front sight. The magazine drops out and goes back in with the reload, and the charging handle racks back at the end of a reload and kicks with each shot. An `align.txt` in the folder can override the fit (`scale_cm`, `bore_y`, `trigger_z`, `sight_y`, `hand_z`, in the model's units). A gun with no files keeps its built-in model; `FPS_MODELS=off` turns them all off. The AK-74 is the first.
+
 **The camera really tilts.** You can look up and down about 80 degrees. The camera pitches like a real one: walls lean in toward the top or bottom of the screen in perspective, the floor at your feet and the ceiling overhead come into view, and you can look straight down a stairwell at the floor below or up through it at the floor above. Soldiers, their shadows, blood, muzzle impacts, tracers, grenades, the grenade arc, blasts, dropped guns, door prompts and the section markers are all drawn with the same tilt, and rounds still go exactly where the crosshair is. With the old raycaster (`--classic`) the view slides instead of tilting, up to about 40 degrees.
 
 | Utility | Effect |
@@ -399,4 +401,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.9.1
+version 11.10.0

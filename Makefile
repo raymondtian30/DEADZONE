@@ -18,6 +18,7 @@ TEST_SRCS   := $(shell find tests -name '*.cpp' 2>/dev/null)
 TEST_OBJS   := $(TEST_SRCS:tests/%.cpp=build/obj/tests/%.o)
 LIB_OBJS    := $(filter-out build/obj/main.o,$(OBJS))
 DEPS        += $(TEST_OBJS:.o=.d)
+DEPS        += $(patsubst tools/%.cpp,build/obj/tools/%.d,$(wildcard tools/*.cpp))   # the viewers follow header changes too
 
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++17 -Wall -Wextra -MMD -MP

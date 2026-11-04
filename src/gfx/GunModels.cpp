@@ -1,9 +1,21 @@
 #include "gfx/GunModels.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <map>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
 
 #include "core/Weapons.h"
+#include "gfx/GltfLoader.h"
 
 namespace gunmodel {
 
@@ -412,6 +424,227 @@ Spec specFor(loadout::GunStyle st) {
         case GunStyle::Lmg: return {-38, 4, 26, 20, 58, 66, 72, 3, 3, false, false, true, false, 4, 40, 0, 10.4};
         default: return {-40, 0, 25, 25, 52, 66, 70, 0, 0, false, false, false, false, 0, 36, 51, 9.85};
     }
+}
+
+// ---- guns made from model files (assets/models/<gun>/) ----
+//
+// A folder of glTF files, one per part (see assets/models/README.md), replaces the built-in body of that gun. The
+// parts are read once, mirrored into the game's axes (glTF's +X is the gun's left), scaled from whatever units they
+// were made in to centimetres, and lined up: bore on the axis, trigger where the built-in trigger is. A file
+// `align.txt` next to them can override what is worked out (raw model units): scale_cm, bore_y, trigger_z, sight_y,
+// hand_z.
+
+struct CustomGun {
+    m3::Model body, mag, handle, trigger;
+    bool hasMag = false, hasHandle = false;
+    double aimH = 5;           // sight line above the bore, cm
+    double frontZ = 50;        // where the front sight's top is along the bore, cm (game axes)
+    double butt = -37, muzzle = 60, handZ = 30;   // cm, game axes
+};
+
+const char* modelFolder(int weapon) {
+    static const char* kFolders[loadout::WEAPON_COUNT] = {"m4", "ak74", "mp5", "shotgun", "sniper", "lmg", "m9", "revolver",
+                                                          "machine_pistol"};
+    return weapon >= 0 && weapon < loadout::WEAPON_COUNT ? kFolders[weapon] : "";
+}
+
+// Which part a file is, from its name: "ak-Mag.gltf", "mag.glb" and "AK_mag.gltf" are all the magazine.
+// 0 body, 1 magazine, 2 charging handle / bolt carrier, 3 trigger, -1 not a part.
+int partOfFile(const std::string& file) {
+    std::string n;
+    for (char c : file.substr(0, file.rfind('.'))) {
+        if (std::isalnum(static_cast<unsigned char>(c))) {
+            n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+    }
+    auto ends = [&](const char* t) {
+        const size_t l = std::strlen(t);
+        return n.size() >= l && n.compare(n.size() - l, l, t) == 0;
+    };
+    if (ends("body") || ends("frame")) return 0;
+    if (ends("mag") || ends("magazine")) return 1;
+    if (ends("charginghandle") || ends("boltcarrier") || ends("handle") || ends("bolt") || ends("slide")) return 2;
+    if (ends("trigger")) return 3;
+    return -1;
+}
+
+std::string modelDir(int weapon) {
+    if (const char* env = std::getenv("FPS_MODELS")) {
+        if (std::string(env) == "off") {
+            return std::string();
+        }
+        return std::string(env) + "/" + modelFolder(weapon);
+    }
+    return std::string("assets/models/") + modelFolder(weapon);
+}
+
+std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
+    namespace fs = std::filesystem;
+    const std::string dir = modelDir(weapon);
+    std::error_code ec;
+    if (dir.empty() || !fs::is_directory(dir, ec)) {
+        return nullptr;
+    }
+    std::vector<gltf::Tri> parts[4];
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        const std::string name = entry.path().filename().string();
+        std::string ext = entry.path().extension().string();
+        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const int part = partOfFile(name);
+        if (part < 0 || (ext != ".gltf" && ext != ".glb")) {
+            continue;
+        }
+        gltf::load(entry.path().string(), parts[part]);   // a file that cannot be read is left out
+    }
+    if (parts[0].empty()) {
+        return nullptr;   // no body: keep the built-in gun
+    }
+    std::map<std::string, double> over;
+    {
+        std::ifstream in(dir + "/align.txt");
+        std::string key;
+        double v;
+        while (in >> key >> v) {
+            over[key] = v;
+        }
+    }
+    // Raw extents of the body.
+    double zMin = 1e18, zMax = -1e18;
+    for (const gltf::Tri& t : parts[0]) {
+        for (const m3::V3& q : t.p) {
+            zMin = std::min(zMin, q.z);
+            zMax = std::max(zMax, q.z);
+        }
+    }
+    const double len = std::max(1e-9, zMax - zMin);
+    // Units: whichever of metres, centimetres, millimetres or inches makes the gun the length of the built-in one.
+    double scale = 1;
+    if (over.count("scale_cm")) {
+        scale = over["scale_cm"];
+    } else {
+        const double want = s.muzzleEnd - s.butt, units[4] = {100.0, 1.0, 0.1, 2.54};
+        double best = 1e18;
+        for (double u : units) {
+            const double err = std::fabs(std::log(len * u / want));
+            if (err < best) {
+                best = err;
+                scale = u;
+            }
+        }
+    }
+    // The bore: at the muzzle the barrel is round, so its axis sits one half-width above its lowest point.
+    double boreY = 0;
+    if (over.count("bore_y")) {
+        boreY = over["bore_y"];
+    } else {
+        double yLo = 1e18, xLo = 1e18, xHi = -1e18;
+        for (const gltf::Tri& t : parts[0]) {
+            for (const m3::V3& q : t.p) {
+                if (q.z > zMax - 0.02 * len) {
+                    yLo = std::min(yLo, q.y);
+                    xLo = std::min(xLo, q.x);
+                    xHi = std::max(xHi, q.x);
+                }
+            }
+        }
+        boreY = yLo + (xHi - xLo) / 2;
+    }
+    // Lengthwise: the trigger goes where the built-in trigger is; without one, the butt where the built-in butt is.
+    double shiftZ = 0;   // added after scaling, cm
+    if (over.count("trigger_z")) {
+        shiftZ = -3.0 - over["trigger_z"] * scale;
+    } else if (!parts[3].empty()) {
+        double a = 1e18, b2 = -1e18;
+        for (const gltf::Tri& t : parts[3]) {
+            for (const m3::V3& q : t.p) {
+                a = std::min(a, q.z);
+                b2 = std::max(b2, q.z);
+            }
+        }
+        shiftZ = -3.0 - (a + b2) / 2 * scale;
+    } else {
+        shiftZ = s.butt - zMin * scale;
+    }
+    // The sight line: the top of the front sight, near the muzzle and on the centre line.
+    double sightY = boreY + 5.0 / scale;
+    double frontRawZ = zMax - 0.05 * len;
+    if (over.count("sight_y")) {
+        sightY = over["sight_y"];
+    } else {
+        double top = -1e18;
+        for (const gltf::Tri& t : parts[0]) {
+            for (const m3::V3& q : t.p) {
+                if (q.z > zMax - 0.2 * len && q.z < zMax - 0.02 * len && std::fabs(q.x) < 0.006 * len && q.y > top) {
+                    top = q.y;
+                    frontRawZ = q.z;
+                }
+            }
+        }
+        if (top > boreY) {
+            sightY = top;
+        }
+    }
+    auto toGame = [&](m3::V3 q) { return m3::V3{-q.x * scale * kCm, (q.y - boreY) * scale * kCm, (q.z * scale + shiftZ) * kCm}; };
+    static const RGBA kPartColor[4] = {RGBA(46, 47, 52), RGBA(70, 52, 40), RGBA(120, 122, 128), RGBA(90, 92, 98)};
+    auto convert = [&](const std::vector<gltf::Tri>& tris, int part, m3::Model& m) {
+        bool oneColour = true;
+        for (const gltf::Tri& t : tris) {
+            oneColour = oneColour && t.color == tris.front().color;
+        }
+        for (const gltf::Tri& t : tris) {
+            m3::Poly3 q;
+            q.n = 3;
+            // Mirroring x turns the winding round: take the corners in reverse so the faces still point out.
+            for (int c = 0; c < 3; c++) {
+                q.p[c] = toGame(t.p[2 - c]);
+                q.uv[c] = q.p[c];
+            }
+            const m3::V3 face = m3::cross(q.p[1] - q.p[0], q.p[2] - q.p[0]);
+            if (m3::length(face) < 1e-14) {
+                continue;
+            }
+            if (t.hasNormals) {
+                m3::V3 avg{0, 0, 0};
+                for (int c = 0; c < 3; c++) {
+                    const m3::V3 nn = t.n[2 - c];
+                    q.vn[c] = m3::normalized({-nn.x, nn.y, nn.z});
+                    avg = avg + q.vn[c];
+                }
+                q.smooth = true;
+                // The stored normals say which way the face looks, whatever order the corners came in.
+                q.normal = m3::dot(avg, face) >= 0 ? m3::normalized(face) : m3::normalized(face) * -1.0;
+            } else {
+                q.normal = m3::normalized(face);
+                q.twoSided = true;
+            }
+            q.color = oneColour ? kPartColor[part] : t.color;
+            m.polys.push_back(q);
+        }
+    };
+    auto cg = std::make_unique<CustomGun>();
+    convert(parts[0], 0, cg->body);
+    convert(parts[1], 1, cg->mag);
+    convert(parts[2], 2, cg->handle);
+    convert(parts[3], 3, cg->trigger);
+    cg->hasMag = !parts[1].empty();
+    cg->hasHandle = !parts[2].empty();
+    cg->aimH = (sightY - boreY) * scale;
+    cg->frontZ = frontRawZ * scale + shiftZ;
+    cg->butt = zMin * scale + shiftZ;
+    cg->muzzle = zMax * scale + shiftZ;
+    cg->handZ = over.count("hand_z") ? over["hand_z"] * scale + shiftZ : -3.0 + 0.53 * (cg->muzzle + 3.0);
+    return cg;
+}
+
+// The model-file version of a gun, or nullptr when it has none. Read once per run.
+const CustomGun* customGun(int weapon) {
+    if (weapon < 0 || weapon >= loadout::WEAPON_COUNT) {
+        return nullptr;
+    }
+    static std::once_flag once[loadout::WEAPON_COUNT];
+    static std::unique_ptr<CustomGun> guns[loadout::WEAPON_COUNT];
+    std::call_once(once[weapon], [&]() { guns[weapon] = loadCustomGun(weapon, specFor(loadout::def(weapon).style)); });
+    return guns[weapon].get();
 }
 
 void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Result& out) {
@@ -830,6 +1063,24 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         b.box(-0.8, 3.6, 2, 0.8, s.sightH - 0.5, 14, kMetalLight);                                // ventilated rib
     }
 
+    // ---- a gun made from model files: its parts replace everything built above ----
+    const CustomGun* cg = customGun(p.weapon);
+    if (cg) {
+        b.M.polys.clear();
+        b.M.append(cg->body);
+        if (cg->hasMag && mr.magShown) {
+            b.M.appendXf(cg->mag, Mat3{}, B::v(0, -md, 0));   // drops out and goes back in with the reloading hand
+        }
+        if (cg->hasHandle) {
+            // Racked back at the end of a reload, and kicked back by each shot.
+            b.M.appendXf(cg->handle, Mat3{}, B::v(0, 0, -(reloadRack(p.reload) * 7.0 + p.slide)));
+        }
+        b.M.append(cg->trigger);
+        // A tritium dot on the front post, as on the built-in iron sights (the post's top is the aim line).
+        const double top = cg->aimH, fz = cg->frontZ;
+        b.box(-0.2, top - 0.55, fz - 0.9, 0.2, top - 0.05, fz - 0.5, RGBA(200, 255, 200));   // proud of the post's back
+    }
+
     // ---- optics ----
     if (opticId != attach::NONE) {
         const bool sniperLong = st == loadout::GunStyle::Sniper;
@@ -860,7 +1111,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     }
 
     // ---- bipod (folded) ----
-    if (s.bipod) {
+    if (s.bipod && !cg) {
         b.box(-1.8, -3.6, s.guardEnd - 14, 1.8, -2.4, s.guardEnd - 2, kMetal);
         b.cyl(-1.6, -3.4, s.guardEnd - 12, -2.4, -3.5, s.guardEnd + 8, 0.4, 0.4, 6, kMetalLight);
         b.cyl(1.6, -3.4, s.guardEnd - 12, 2.4, -3.5, s.guardEnd + 8, 0.4, 0.4, 6, kMetalLight);
@@ -905,7 +1156,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.cyl(0, 0, zz, 0, 0, zz + 0.9, 2.12, 2.12, 10, RGBA(68, 70, 78));
         }
         tip = z1;
-    } else {
+    } else if (!cg) {
         switch (s.muzzle) {
             case 1:
                 b.cyl(0, 0, s.barrelEnd, 0, 0, s.muzzleEnd, 1.5, 1.4, 8, RGBA(24, 25, 28));
@@ -942,7 +1193,8 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         }
     }
     if (rails) {
-        // Rails round the handguard: sides, top and underneath, with cross-slots.
+        // Rails round the handguard: sides, top and underneath, with cross-slots (a model-file gun has its own).
+        const size_t railPolys = b.M.polys.size();
         const RGBA rail(28, 29, 33), teeth(20, 21, 24);
         const double r0 = rg.r0, r1 = rg.r1;   // attach::railGeom: the same rails the placement rules use
         b.box(3.5, -0.9, r0, 4.3, 0.9, r1, rail);
@@ -968,6 +1220,9 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         out.railSpot[1] = B::v(5.4, 0.4, mid - 9);
         out.railSpot[2] = B::v(-5.4, 1.6, mid + 7);
         out.railSpot[3] = B::v(0, -5.6, mid - 7);
+        if (cg) {
+            b.M.polys.resize(railPolys);   // the spots stay, the drawn rails go
+        }
     }
     {
         // Lasers and flashlights clamp to the right, left or under rail of the handguard, wherever they were put.
@@ -1365,6 +1620,8 @@ void finish(m3::Model& m) {
     }
 }
 
+bool hasModelFiles(int weapon) { return customGun(weapon) != nullptr; }
+
 Result build(const Params& p) {
     Result out;
     B b;
@@ -1375,6 +1632,14 @@ Result build(const Params& p) {
         buildPistol(b, p, wd.style, out);
     } else {
         Spec s = specFor(wd.style);
+        if (const CustomGun* cg = customGun(p.weapon)) {
+            // The model's own length, muzzle, sight line and handguard.
+            s.butt = cg->butt;
+            s.muzzleEnd = cg->muzzle;
+            s.barrelEnd = cg->muzzle - 1.0;
+            s.handZ = cg->handZ;
+            s.sightH = cg->aimH;
+        }
         out.adsDepth = wd.style == loadout::GunStyle::Sniper ? 0.38 : 0.30;   // an optic may move it
         buildLong(b, p, s, wd.style, out);
     }
