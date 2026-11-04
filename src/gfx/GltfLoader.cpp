@@ -1,5 +1,6 @@
 #include "gfx/GltfLoader.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -7,6 +8,8 @@
 #include <map>
 #include <memory>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace gltf {
 namespace {
@@ -182,16 +185,19 @@ private:
 };
 
 std::vector<uint8_t> base64(const std::string& s) {
-    static int8_t table[256];
-    static bool init = false;
-    if (!init) {
-        std::memset(table, -1, sizeof table);
-        const char* a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        for (int k = 0; k < 64; k++) {
-            table[static_cast<uint8_t>(a[k])] = static_cast<int8_t>(k);
+    // Built once, thread-safely (models are read on the preload thread and the main thread at the same time).
+    struct Table {
+        int8_t v[256];
+        Table() {
+            std::memset(v, -1, sizeof v);
+            const char* a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            for (int k = 0; k < 64; k++) {
+                v[static_cast<uint8_t>(a[k])] = static_cast<int8_t>(k);
+            }
         }
-        init = true;
-    }
+    };
+    static const Table kTable;
+    const int8_t* table = kTable.v;
     std::vector<uint8_t> out;
     out.reserve(s.size() * 3 / 4);
     uint32_t acc = 0;
@@ -493,6 +499,114 @@ bool load(const std::string& path, std::vector<Tri>& out, std::string* error) {
         return fail("no triangles found");
     }
     return true;
+}
+
+size_t simplify(std::vector<Tri>& tris, size_t budget) {
+    if (tris.size() <= budget || tris.empty()) {
+        return tris.size();
+    }
+    // Wind every face the way its stored normals look, so the merged faces keep pointing out.
+    bool anyNormals = false;
+    for (Tri& t : tris) {
+        anyNormals = anyNormals || t.hasNormals;
+        if (t.hasNormals) {
+            const m3::V3 face = m3::cross(t.p[1] - t.p[0], t.p[2] - t.p[0]);
+            if (m3::dot(face, t.n[0] + t.n[1] + t.n[2]) < 0) {
+                std::swap(t.p[1], t.p[2]);
+                std::swap(t.n[1], t.n[2]);
+            }
+        }
+    }
+    m3::V3 lo = tris[0].p[0], hi = lo;
+    for (const Tri& t : tris) {
+        for (const m3::V3& q : t.p) {
+            lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+            hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+        }
+    }
+    const double ext = std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1e-12});
+    struct Face {
+        uint32_t c[3];
+        RGBA color;
+    };
+    std::vector<m3::V3> pos;
+    std::vector<Face> faces;
+    // At most 128^3 = 2^21 cells, so three cluster indices fit the 63-bit face key below.
+    for (int g = 128; g >= 4; g = g * 4 / 5) {
+        std::unordered_map<uint64_t, uint32_t> cell;
+        std::vector<m3::V3> sum;
+        std::vector<int> count;
+        auto clusterOf = [&](const m3::V3& q) {
+            auto ix = [&](double v, double l) {
+                return static_cast<uint64_t>(std::min<double>(g - 1, std::max(0.0, std::floor((v - l) / ext * g))));
+            };
+            const uint64_t key = (ix(q.x, lo.x) * 512 + ix(q.y, lo.y)) * 512 + ix(q.z, lo.z);
+            auto it = cell.emplace(key, static_cast<uint32_t>(sum.size()));
+            if (it.second) {
+                sum.push_back({0, 0, 0});
+                count.push_back(0);
+            }
+            sum[it.first->second] = sum[it.first->second] + q;
+            count[it.first->second]++;
+            return it.first->second;
+        };
+        faces.clear();
+        std::unordered_set<uint64_t> seen;
+        for (const Tri& t : tris) {
+            Face f{{clusterOf(t.p[0]), clusterOf(t.p[1]), clusterOf(t.p[2])}, t.color};
+            if (f.c[0] == f.c[1] || f.c[1] == f.c[2] || f.c[0] == f.c[2]) {
+                continue;
+            }
+            // The same three clusters in the same turning order is one face (the reverse order is its back).
+            int r = 0;
+            if (f.c[1] < f.c[r]) r = 1;
+            if (f.c[2] < f.c[r]) r = 2;
+            const uint64_t key = (static_cast<uint64_t>(f.c[r]) << 42) | (static_cast<uint64_t>(f.c[(r + 1) % 3]) << 21)
+                    | f.c[(r + 2) % 3];
+            if (seen.insert(key).second) {
+                faces.push_back(f);
+            }
+        }
+        pos.resize(sum.size());
+        for (size_t i = 0; i < sum.size(); i++) {
+            pos[i] = sum[i] * (1.0 / count[i]);
+        }
+        if (faces.size() <= budget) {
+            break;
+        }
+    }
+    // Smooth normals per merged corner, from the area-weighted faces round it.
+    std::vector<m3::V3> vn(pos.size(), m3::V3{0, 0, 0});
+    std::vector<m3::V3> fn(faces.size());
+    for (size_t i = 0; i < faces.size(); i++) {
+        const Face& f = faces[i];
+        fn[i] = m3::cross(pos[f.c[1]] - pos[f.c[0]], pos[f.c[2]] - pos[f.c[0]]);
+        for (uint32_t c : f.c) {
+            vn[c] = vn[c] + fn[i];
+        }
+    }
+    std::vector<Tri> out;
+    out.reserve(faces.size());
+    for (size_t i = 0; i < faces.size(); i++) {
+        const double len = m3::length(fn[i]);
+        if (len < 1e-30) {
+            continue;
+        }
+        const m3::V3 n = fn[i] * (1.0 / len);
+        Tri t;
+        t.color = faces[i].color;
+        t.hasNormals = anyNormals;   // without normals the winding is a guess: the faces stay two-sided
+        for (int k = 0; k < 3; k++) {
+            const uint32_t c = faces[i].c[k];
+            t.p[k] = pos[c];
+            const double l = m3::length(vn[c]);
+            const m3::V3 s = l > 1e-30 ? vn[c] * (1.0 / l) : n;
+            t.n[k] = m3::dot(s, n) > 0.7 ? s : n;
+        }
+        out.push_back(t);
+    }
+    tris.swap(out);
+    return tris.size();
 }
 
 } // namespace gltf

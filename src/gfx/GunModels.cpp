@@ -15,6 +15,7 @@
 #include <string>
 
 #include "core/Weapons.h"
+#include "gfx/AttachModels.h"
 #include "gfx/GltfLoader.h"
 
 namespace gunmodel {
@@ -138,6 +139,26 @@ struct B {
 
 const RGBA kMetal(48, 50, 56);
 const RGBA kMetalLight(128, 133, 144);
+
+// Attachment models from assets/models/attachments (see AttachModels.h). Off while building the soldiers' rifle,
+// which is drawn small and many times over.
+thread_local bool tFileAttachments = true;
+
+const attachmodel::Part* fileAttach(int id) { return tFileAttachments ? attachmodel::get(id) : nullptr; }
+
+// Adds an attachment model turned by r and moved to (x, y, z) cm.
+void addPart(B& b, const attachmodel::Part& part, const Mat3& r, double x, double y, double z) {
+    const V3 at = B::v(x, y, z);
+    for (m3::Poly3 q : part.model.polys) {
+        for (int c = 0; c < q.n; c++) {
+            q.p[c] = r.mul(q.p[c]) + at;
+            q.uv[c] = q.p[c];
+            q.vn[c] = r.mul(q.vn[c]);
+        }
+        q.normal = r.mul(q.normal);
+        b.M.polys.push_back(q);
+    }
+}
 const RGBA kBlack(30, 31, 36);
 const RGBA kPoly(70, 73, 82);
 const RGBA kWood(150, 96, 52);
@@ -158,6 +179,21 @@ struct OpticFit {
 
 OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, bool mini = false) {
     const RGBA fr(52, 54, 62);
+    if (const attachmodel::Part* part = mini ? nullptr : fileAttach(optic)) {
+        // A model file: its mount on the rail, its middle where the built-in sight's middle is.
+        const bool scope = optic == attach::SCOPE4 || optic == attach::SCOPE6 || optic == attach::SCOPE8;
+        const double zc = z0 + (scope ? 16.0 : 6.0);
+        addPart(b, *part, Mat3{}, 0, baseY, zc);
+        const double aim = baseY + part->sightY;
+        if (optic == attach::RED_DOT || optic == attach::HOLO) {
+            const double zd = zc + part->length * 0.3;   // the dot, seen down the tube
+            b.emissive(-0.25, aim - 0.25, zd, 0.25, aim - 0.25, zd, 0.25, aim + 0.25, zd, -0.25, aim + 0.25, zd,
+                       RGBA(255, 70, 60));
+        }
+        const double depth = optic == attach::RED_DOT ? 0.30 : optic == attach::HOLO ? 0.29 : optic == attach::ACOG ? 0.34
+                : sniperLong ? 0.40 : optic == attach::SCOPE4 ? 0.35 : 0.37;
+        return {aim, depth};
+    }
     switch (optic) {
         case attach::RED_DOT: {
             if (mini) {
@@ -256,6 +292,20 @@ V3 addLaser(B& b, int laser, double x, double y, double z) {
     const RGBA body(30, 31, 36);
     const RGBA lens = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : laser == 4 ? RGBA(255, 250, 225)
                                                                                            : RGBA(150, 80, 220);
+    if (const attachmodel::Part* part = fileAttach(laser == 4 ? attach::FLASHLIGHT : attach::LASER_RED)) {
+        // A model file, made as if clamped on top of a rail: turned so its top faces away from the rail it is on,
+        // its clamp on the rail face (1.1 cm in from where the built-in body's middle is).
+        const double ang = std::fabs(x) > 0.1 ? (x > 0 ? -90.0 : 90.0) : (y > 0 ? 0.0 : 180.0);
+        const Mat3 r = Mat3::rotZ(ang * kDeg);
+        const V3 out = r.mul(V3{0, 1, 0});
+        const double fx = x - out.x * 1.1, fy = y - out.y * 1.1;
+        addPart(b, *part, r, fx, fy, z);
+        const V3 at = r.mul(part->lens) + B::v(fx, fy, z);
+        const double lx = at.x / kCm, ly = at.y / kCm, lz = at.z / kCm + 0.05;   // a tinted lens on the front face
+        b.emissive(lx - 0.35, ly - 0.35, lz, lx + 0.35, ly - 0.35, lz, lx + 0.35, ly + 0.35, lz, lx - 0.35, ly + 0.35,
+                   lz, lens);
+        return B::v(lx, ly, lz);
+    }
     if (laser == 4) {
         // A tactical flashlight: a fatter, longer body with a reflector head and a pressure switch.
         const double sx4 = x < 0 ? -1.0 : 1.0;
@@ -1144,7 +1194,12 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
 
     // ---- muzzle device or suppressor ----
     double tip = s.muzzleEnd;
-    if (p.suppressor) {
+    if (const attachmodel::Part* can = p.suppressor ? fileAttach(attach::SUPPRESSOR) : nullptr) {
+        // The can's model, threaded on at the barrel's end (turning as it goes on).
+        const double z0 = s.barrelEnd - 1.0 + p.canOff * 34;
+        addPart(b, *can, Mat3::rotZ(p.canSpin), 0, 0, z0);
+        tip = z0 + can->length;
+    } else if (p.suppressor) {
         double off = p.canOff * 34;
         double z0 = s.barrelEnd - 3 + off;
         double z1 = z0 + 20.5;
@@ -1240,7 +1295,10 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     }
     if (!p.suppressor && muzzleId != attach::NONE) {
         const double z0 = s.barrelEnd - 1.0;
-        if (muzzleId == attach::MUZZLE_BRAKE) {
+        if (const attachmodel::Part* dev = fileAttach(muzzleId)) {
+            addPart(b, *dev, Mat3{}, 0, 0, z0);
+            tip = z0 + dev->length;
+        } else if (muzzleId == attach::MUZZLE_BRAKE) {
             tip = s.muzzleEnd + 4.6;
             b.cyl(0, 0, z0, 0, 0, tip, 1.9, 1.9, 8, RGBA(22, 23, 27));
             for (int k = 0; k < 3; k++) {                                                    // side ports, both sides
@@ -1517,7 +1575,11 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             out.muzzle = B::v(0, 0.9, sz1 + 4.0 + p.slide);
         }
         out.eject = B::v(1.6, 1.6, sz0 + 8);
-        if (p.suppressor) {
+        if (const attachmodel::Part* can = p.suppressor ? fileAttach(attach::SUPPRESSOR) : nullptr) {
+            const double z0 = sz1 - 1.0 + p.canOff * 30;
+            addPart(b, *can, Mat3::rotZ(p.canSpin), 0, 0.9, z0);
+            out.muzzle = B::v(0, 0.9, z0 + can->length + p.slide);   // as the built-in can
+        } else if (p.suppressor) {
             // A can threaded onto the muzzle (sliding on or off with the fit animation).
             const double z0 = sz1 - 1.0 + p.canOff * 30;
             const double z1 = z0 + (machine ? 16.0 : 15.0);
@@ -1625,6 +1687,7 @@ bool hasModelFiles(int weapon) { return customGun(weapon) != nullptr; }
 Result build(const Params& p) {
     Result out;
     B b;
+    tFileAttachments = p.fileAttachments;
     const loadout::WeaponDef& wd = loadout::def(p.weapon);
     const bool pistol = wd.style == loadout::GunStyle::Pistol || wd.style == loadout::GunStyle::Revolver
             || wd.style == loadout::GunStyle::MachinePistol;

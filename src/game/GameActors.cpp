@@ -297,10 +297,15 @@ void Game::intimidate() {
     }
     Enemy& e = *target;
     const bool alert = !e.civilian && e.aw.atLeast(AwareState::Alert);
-    // Not everyone gives up: an alert soldier never does, anyone else only half the time.
-    if (alert || rand.nextDouble() >= bal::SURRENDER_CHANCE) {
+    // Not everyone gives up: an alert soldier never does, anyone else only half the time (a bystander who already
+    // ran from a shout, less often).
+    const double chance = e.fledShout ? bal::FLED_SURRENDER_CHANCE : bal::SURRENDER_CHANCE;
+    if (alert || rand.nextDouble() >= chance) {
         if (e.civilian) {
-            e.panicT = std::max(e.panicT, 6.0);   // a bystander who will not put his hands up simply runs
+            // A bystander who will not put their hands up runs, and is hostile from then on, whatever happens:
+            // shooting them is a kill, not a civilian casualty. Shouting again may still make them give up.
+            e.fledShout = true;
+            e.panicT = std::max(e.panicT, 6.0);
             e.waitT = 0;
             return;
         }
@@ -324,7 +329,7 @@ void Game::intimidate() {
         }
         return;
     }
-    const bool innocent = e.civilian;
+    const bool innocent = e.civilian && !e.fledShout;   // one who ran gives up like a soldier: points, then gone
     e.surrendered = true;
     e.wasCivilian = innocent;
     e.surrenderT = bal::SURRENDER_TIME;
@@ -1187,6 +1192,9 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
             }
         }
         if (e.health <= 0) {
+            if (e.fledShout) {
+                addPoints(100);   // ran from a shout: hostile, so a kill like any other (before killEnemy saves)
+            }
             killEnemy(e, headshot);
         } else {
             enemyCry(e, sfx.pain, false, 0.85, 1200, 1.15);
@@ -1238,7 +1246,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     enemy.ragdollVY = (rand.nextDouble() - 0.5) * 40;
     spillBlood(enemy.x, enemy.y, player.x, player.y, headshot ? 1.6 : 1.0, true);
     enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
-    if (enemy.civilian || enemy.wasCivilian) {
+    if ((enemy.civilian || enemy.wasCivilian) && !enemy.fledShout) {
         // Shooting a bystander: no reward and a points penalty (which comes off your experience too; money is
         // untouched).
         civiliansKilled++;
@@ -1274,7 +1282,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
         return;
     }
     kills++;
-    if (rand.nextDouble() < bal::GUN_DROP_CHANCE) {
+    if (!enemy.civilian && !enemy.fledShout && rand.nextDouble() < bal::GUN_DROP_CHANCE) {   // a bystander who ran had no gun
         gunDrops.push_back({enemy.x, enemy.y});   // a loose gun on the floor: a bystander nearby may take it
     }
     // Money: a base reward, a headshot bonus, and a bonus if the enemy

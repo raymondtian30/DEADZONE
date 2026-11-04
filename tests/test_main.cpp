@@ -30,6 +30,7 @@
 #include "core/ListScroll.h"
 #include "game/Game.h"
 #include "raylib.h"
+#include "gfx/AttachModels.h"
 #include "gfx/GltfLoader.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
@@ -548,6 +549,7 @@ struct GameTest {
     double intimidateCd() { return game.intimidateCd; }
     void seedRand(uint64_t sd) { game.rand.seed(sd); }
     // Seed the generator so the next two draws are (first, second) on the given sides of the chance thresholds.
+    void clearShoutCooldown() { game.intimidateCd = 0; }
     void rigShout(bool surrender, bool run = false) {
         for (uint64_t sd = 1;; sd++) {
             Rng r(sd);
@@ -1724,8 +1726,11 @@ TEST(every_gun_model_is_3d_points_forward_and_stays_on_screen) {
         gunmodel::Params p;
         p.weapon = w;
         gunmodel::Result gun = gunmodel::build(p);
-        CHECK_MSG(gun.model.polys.size() > 150 && gun.model.polys.size() < (gunmodel::hasModelFiles(w) ? 20000u : 7000u), "%s: %zu polys", def(w).name,
-                  gun.model.polys.size());
+        // The carbine's own red dot comes from a model file when there is one.
+        const attachmodel::Part* dot = def(w).style == GunStyle::Carbine ? attachmodel::get(attach::RED_DOT) : nullptr;
+        const size_t ownSight = dot ? dot->model.polys.size() : 0;
+        CHECK_MSG(gun.model.polys.size() > 150 && gun.model.polys.size() < (gunmodel::hasModelFiles(w) ? 20000u : 7000u) + ownSight,
+                  "%s: %zu polys", def(w).name, gun.model.polys.size());
         const GunStyle st = def(w).style;
         const bool handgun = st == GunStyle::Pistol || st == GunStyle::Revolver || st == GunStyle::MachinePistol;
         CHECK_MSG(gun.muzzle.z > (handgun ? 0.15 : 0.20), "%s: muzzle at %.3f m", def(w).name, gun.muzzle.z);  // the barrel is in front of the receiver
@@ -3179,15 +3184,23 @@ TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_li
             gunmodel::Params p = base;
             p.fit[attach::def(id).slot] = id;
             const gunmodel::Result gun = gunmodel::build(p);
-            const size_t budget = gunmodel::hasModelFiles(w) ? 20000 : 9000;   // a model-file gun brings its own mesh
-            CHECK_MSG(gun.model.polys.size() >= stock.model.polys.size() - 400 && gun.model.polys.size() < budget,
+            // A model-file gun brings its own mesh, and so does each attachment with a file (the carbine's own red dot
+            // too, which a fitted optic replaces).
+            auto filePolys = [](int a) {
+                const attachmodel::Part* part = attachmodel::get(a);
+                return part ? part->model.polys.size() : size_t(0);
+            };
+            const size_t ownSight = def(w).style == GunStyle::Carbine ? filePolys(attach::RED_DOT) : 0;
+            const size_t budget = (gunmodel::hasModelFiles(w) ? 20000 : 9000) + ownSight + filePolys(id);
+            const size_t floorPolys = stock.model.polys.size() - 400 - (attach::def(id).slot == attach::OPTIC ? ownSight : 0);
+            CHECK_MSG(gun.model.polys.size() >= floorPolys && gun.model.polys.size() < budget,
                       "%s + %s: %zu polys", def(w).name, attach::def(id).name, gun.model.polys.size());
             CHECK_MSG(std::fabs(gun.sight.y - gun.sightHeight) < 1e-6, "%s + %s: sight point off the aim line",
                       def(w).name, attach::def(id).name);
             if (attach::def(id).slot == attach::OPTIC) {
                 CHECK_MSG(gun.sightHeight > 0.03, "%s + %s", def(w).name, attach::def(id).name);
                 // The optic is the highest thing out front once it is on, so it never hides the target.
-                CHECK_MSG(gun.model.polys.size() > stock.model.polys.size() - 400, "%s + %s", def(w).name,
+                CHECK_MSG(gun.model.polys.size() > floorPolys, "%s + %s", def(w).name,
                           attach::def(id).name);
             }
             if (attach::def(id).slot == attach::MUZZLE) {
@@ -5347,6 +5360,64 @@ TEST(half_of_those_shouted_at_refuse_and_a_soldier_who_refuses_runs_and_radios_o
     CHECK(gave > 60 && gave < 140);
 }
 
+TEST(a_bystander_who_runs_from_a_shout_is_hostile_and_more_shouts_may_make_them_give_up) {
+    // They run, and from then on they are hostile: shooting them is a kill, with no civilian penalty.
+    GameTest c;
+    c.setMap({});
+    c.placePlayer(1000, 1800, 0);
+    const size_t civ = c.addCivilian(1300, 1800);
+    c.rigShout(false);
+    c.game.intimidate();
+    CHECK(c.enemy(civ).fledShout && c.enemy(civ).civilian && c.panic(civ) > 3.0);
+    c.run(2.0);
+    CHECK(c.enemy(civ).fledShout);                                  // still hostile while running, whatever happens
+    const int score = c.player().score;
+    c.damage(c.enemy(civ), 1000, false);
+    CHECK(c.enemy(civ).dead && c.killCount() == 1 && c.player().score == score + 100);
+    // A bystander who never ran still costs the penalty.
+    GameTest n;
+    n.setMap({});
+    n.placePlayer(1000, 1800, 0);
+    const size_t calm = n.addCivilian(1300, 1800);
+    const int ns = n.player().score;
+    n.damage(n.enemy(calm), 1000, false);
+    CHECK(n.killCount() == 0 && n.player().score == ns - bal::PENALTY_CIVILIAN_SCORE);
+    // Shouting again at one who ran: some of them put their hands up, and give up like a soldier (points, not kneeling).
+    int gave = 0, tries = 0;
+    for (int i = 0; i < 120; i++) {
+        GameTest g;
+        g.setMap({});
+        g.placePlayer(1000, 1800, 0);
+        const size_t r = g.addCivilian(1300, 1800);
+        g.enemy(r).fledShout = true;
+        g.seedRand(500 + i);
+        const int before = g.player().score;
+        g.clearShoutCooldown();
+        g.game.intimidate();
+        tries++;
+        if (g.enemy(r).surrendered) {
+            gave++;
+            CHECK(!g.enemy(r).wasCivilian && g.player().score == before + bal::SURRENDER_SCORE);
+        } else {
+            CHECK(g.enemy(r).fledShout && g.panic(r) > 3.0);       // still running, still hostile
+        }
+    }
+    CHECK(gave > tries * bal::FLED_SURRENDER_CHANCE * 0.5 && gave < tries * bal::FLED_SURRENDER_CHANCE * 1.5);
+    // One who ran never leaves a gun behind, even shot after giving up.
+    for (int i = 0; i < 40; i++) {
+        GameTest d;
+        d.setMap({});
+        d.placePlayer(1000, 1800, 0);
+        const size_t r = d.addCivilian(1300, 1800);
+        d.enemy(r).fledShout = true;
+        d.enemy(r).surrendered = true;
+        d.enemy(r).civilian = false;
+        d.seedRand(900 + i);
+        d.damage(d.enemy(r), 1000, false);
+        CHECK(d.enemy(r).dead && d.gunDropCount() == 0);
+    }
+}
+
 TEST(a_surrendered_bystander_kneels_while_the_player_is_near_and_is_not_a_target) {
     GameTest c;
     c.setMap({});
@@ -6681,6 +6752,106 @@ TEST(a_soldier_standing_still_is_never_frozen) {
 }
 
 // ============================================================
+
+
+TEST(simplify_cuts_a_heavy_model_to_its_budget_and_keeps_its_shape) {
+    // A finely cut sphere of radius 1: 2 * 120 * 240 triangles.
+    std::vector<gltf::Tri> tris;
+    const int nu = 240, nv = 120;
+    auto at = [&](int i, int j) {
+        const double u = i * 2 * cfg::kPi / nu, v = j * cfg::kPi / nv - cfg::kPi / 2;
+        return m3::V3{std::cos(v) * std::cos(u), std::sin(v), std::cos(v) * std::sin(u)};
+    };
+    for (int i = 0; i < nu; i++) {
+        for (int j = 0; j < nv; j++) {
+            gltf::Tri a, b;
+            a.p[0] = at(i, j); a.p[1] = at(i, j + 1); a.p[2] = at(i + 1, j + 1);
+            b.p[0] = at(i, j); b.p[1] = at(i + 1, j + 1); b.p[2] = at(i + 1, j);
+            for (int c = 0; c < 3; c++) {
+                a.n[c] = a.p[c];   // a unit sphere's normals are its points
+                b.n[c] = b.p[c];
+            }
+            a.hasNormals = b.hasNormals = true;
+            tris.push_back(a);
+            tris.push_back(b);
+        }
+    }
+    const size_t kept = gltf::simplify(tris, 2000);
+    CHECK(kept > 300 && kept <= 2000 && kept == tris.size());
+    double rMin = 9, rMax = 0;
+    for (const gltf::Tri& t : tris) {
+        CHECK(t.hasNormals);
+        for (const m3::V3& q : t.p) {
+            rMin = std::min(rMin, m3::length(q));
+            rMax = std::max(rMax, m3::length(q));
+        }
+    }
+    CHECK(rMin > 0.9 && rMax < 1.01);                               // still a sphere
+    // A model without normals keeps reporting none (its faces stay two-sided).
+    std::vector<gltf::Tri> bare = tris;
+    for (int k = 0; k < 4; k++) bare.insert(bare.end(), bare.begin(), bare.end());
+    for (gltf::Tri& t : bare) t.hasNormals = false;
+    gltf::simplify(bare, 1000);
+    CHECK(!bare.empty() && !bare[0].hasNormals);
+    std::vector<gltf::Tri> small(tris.begin(), tris.begin() + 10);
+    CHECK(gltf::simplify(small, 2000) == 10);                       // under budget: left alone
+}
+
+TEST(attachment_model_files_are_turned_scaled_and_placed_on_the_gun) {
+    using attachmodel::Part;
+    // The suppressor: back end at z = 0 on the bore, about 12 cm long, cut down from 35,000 triangles.
+    const Part* can = attachmodel::get(attach::SUPPRESSOR);
+    CHECK(can != nullptr);
+    if (can == nullptr) return;
+    auto box = [](const Part& p, m3::V3& lo, m3::V3& hi) {
+        lo = {1e9, 1e9, 1e9};
+        hi = {-1e9, -1e9, -1e9};
+        for (const m3::Poly3& q : p.model.polys) {
+            for (int c = 0; c < q.n; c++) {
+                lo = {std::min(lo.x, q.p[c].x), std::min(lo.y, q.p[c].y), std::min(lo.z, q.p[c].z)};
+                hi = {std::max(hi.x, q.p[c].x), std::max(hi.y, q.p[c].y), std::max(hi.z, q.p[c].z)};
+            }
+        }
+    };
+    m3::V3 lo, hi;
+    box(*can, lo, hi);
+    CHECK(can->length > 10 && can->length < 15 && can->model.polys.size() <= 4000 && can->fileTriangles > 30000);
+    CHECK(std::fabs(lo.z) < 1e-4 && std::fabs(lo.x + hi.x) < 1e-3 && std::fabs(lo.y + hi.y) < 1e-3);
+    // The AN/PEQ-15 (turned with rotate_x -90): a flat box, longer than it is tall, clamp at y = 0, beam at the front.
+    const Part* peq = attachmodel::get(attach::LASER_GREEN);
+    CHECK(peq != nullptr && peq == attachmodel::get(attach::LASER_RED));   // one model for all three lasers
+    if (peq != nullptr) {
+        box(*peq, lo, hi);
+        CHECK(std::fabs(lo.y) < 1e-4 && hi.y - lo.y < 0.045 && hi.z - lo.z > 0.07);
+        CHECK(std::fabs(peq->lens.z - hi.z) < 1e-4);
+    }
+    // The ACOG (turned round with rotate_y 180): the objective, the wider end, faces forward.
+    const Part* acog = attachmodel::get(attach::ACOG);
+    CHECK(acog != nullptr);
+    if (acog != nullptr) {
+        box(*acog, lo, hi);
+        double frontW = 0, backW = 0;
+        for (const m3::Poly3& q : acog->model.polys) {
+            for (int c = 0; c < q.n; c++) {
+                if (q.p[c].y > acog->sightY * 0.01 * 0.6) {   // the scope body, not the mount
+                    if (q.p[c].z > hi.z - 0.015) frontW = std::max(frontW, std::fabs(q.p[c].x));
+                    if (q.p[c].z < lo.z + 0.015) backW = std::max(backW, std::fabs(q.p[c].x));
+                }
+            }
+        }
+        CHECK(frontW > backW);
+        CHECK(acog->sightY > 3 && acog->sightY < 7 && acog->model.polys.size() <= 4000);
+    }
+    // On the gun: a model can moves the muzzle out to its own front end.
+    gunmodel::Params p;
+    p.weapon = loadout::AK;
+    p.suppressor = true;
+    const gunmodel::Result withFile = gunmodel::build(p);
+    p.fileAttachments = false;
+    const gunmodel::Result builtIn = gunmodel::build(p);
+    CHECK(withFile.model.polys.size() > builtIn.model.polys.size() + 1000);
+    CHECK(withFile.muzzle.z > 0.3);
+}
 
 int main(int argc, char** argv) {
     SetTraceLogLevel(LOG_WARNING);

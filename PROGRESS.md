@@ -7,6 +7,12 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 - Previous: camera tilt (v11.9.0), rails (v11.8.0). `make` clean, `make test` **226 tests, 2 failures: the sound-asset test, because assets/gunshot.wav and gun-reload.wav were deleted from the working tree (not by this cycle; deletion left unstaged)**.
 - Branch: main.
 
+## Attachment model files, fled bystanders (v11.13.0)
+- Review fixes: thread-safe base64 table, simplify capped at 128^3 cells, keeps "no normals", empty result rejected, no gun drop from a fled bystander. Open: per-frame cost of file attachments (build() runs per frame and per tracer), FPS_MODELS=<dir> not applied to attachments, killing fled bystanders is a farmable +100 and money (by the user's rule).
+- `attachmodel` (gfx/AttachModels): one .gltf/.glb per folder in assets/models/attachments, `align.txt` rotate_x/y/z, scale_cm, sight_y; `gltf::simplify` (vertex clustering, 3000 tris); origin per slot group; `preload()` thread from main; Part* leaked on purpose. GunModels: `fileAttach`/`addPart`, used by fitOptic (not mini), addLaser (rotZ off the rail), rifle/pistol suppressor, muzzle devices; `Params::fileAttachments` false for the soldiers' rifle. Orientations confirmed by the user: ACOG and suppressor rotate_y 180, PEQ-15 rotate_x -90, red dot as is.
+- `Enemy::fledShout`: a bystander who refuses a shout is hostile for good (kill +100, money, no penalty, no gun drop); more shouts roll `FLED_SURRENDER_CHANCE` 0.35 and surrender like a soldier.
+- Seen on screen: AK with ACOG + can + PEQ hip and ADS, M4 ADS through the file red dot; gunview side/top renders. ACOG is lumpy at 3000 tris; the AK has no top rail, so optics float over it (old issue).
+
 ## Keys (v11.12.1)
 - E leans right again; aim toggle moved to B (Z/X/C are melee, kick, crouch). `kSettingsVersion` 5 so v4 files take the new keys. Seen on screen: hint line "B Aim  Q/E Lean".
 

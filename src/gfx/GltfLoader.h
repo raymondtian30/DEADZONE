@@ -21,4 +21,10 @@ struct Tri {
 // Reads every triangle of the default scene, in the file's own units and axes. False (with a reason) on failure.
 bool load(const std::string& path, std::vector<Tri>& out, std::string* error = nullptr);
 
+// Cuts a heavy model down to at most `budget` triangles by vertex clustering: corners that fall in the same cell of a
+// grid over the model's box are merged, and the grid is made coarser until few enough triangles are left. Faces are
+// wound to match their stored normals first, and smooth normals are rebuilt from the merged faces (creases over about
+// 45 degrees stay sharp; a model that came without normals still reports none, as its winding is unknown). A model already under budget is left alone. Returns the number of triangles kept.
+size_t simplify(std::vector<Tri>& tris, size_t budget);
+
 } // namespace gltf

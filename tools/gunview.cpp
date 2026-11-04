@@ -2,7 +2,8 @@
 // PNG files (software rasteriser, no window needed).
 //
 //   make gunview && build/gunview out_dir [--fit optic,muzzle,grip,mag] [weapon_id ...]
-//   (--bare drops the hands; --fit takes attachment ids from core/Attachments.h, 0 = stock)
+//   (--bare drops the hands; --fit takes attachment ids from core/Attachments.h, 0 = stock; --can fits the
+//   suppressor in every view)
 
 #include <algorithm>
 #include <cmath>
@@ -88,6 +89,7 @@ int main(int argc, char** argv) {
     attach::Fit fit;
     double reloadT = -1;
     bool bare = false;   // leave the hands and arms out so the gun itself can be checked
+    bool can = false;    // --can: the suppressor on in every view
     for (int i = 2; i < argc; i++) {
         if (std::string(argv[i]) == "--bare") {
             bare = true;
@@ -95,6 +97,10 @@ int main(int argc, char** argv) {
         }
         if (std::string(argv[i]) == "--reload" && i + 1 < argc) {
             reloadT = std::atof(argv[++i]);   // reload progress 0..1: shows the hand and magazine mid-reload
+            continue;
+        }
+        if (std::string(argv[i]) == "--can") {
+            can = true;
             continue;
         }
         if (std::string(argv[i]) == "--fit" && i + 1 < argc) {
@@ -125,7 +131,7 @@ int main(int argc, char** argv) {
             p.weapon = id;
             p.fit = fit;
             p.reload = reloadT;
-            p.suppressor = view == 1 && id == loadout::M4;
+            p.suppressor = can || (view == 1 && id == loadout::M4);
             gunmodel::Result gun = gunmodel::build(p);
             if (bare) {
                 auto& ps = gun.model.polys;

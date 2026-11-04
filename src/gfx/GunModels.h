@@ -30,6 +30,7 @@ struct Params {
     bool firingHand = true;       // false while that hand is throwing a grenade
     double hammer = 0;            // revolver hammer drawn back 0..1
     attach::Fit fit;              // attachments (ones that do not fit this gun are ignored)
+    bool fileAttachments = true;  // draw attachments from assets/models/attachments where a file is there
     RGBA glove{52, 54, 60};
     RGBA sleeve{70, 82, 64};
 };

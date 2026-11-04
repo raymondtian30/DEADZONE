@@ -53,6 +53,7 @@ const Model& fullRifle() {
         gunmodel::Params gp;
         gp.weapon = loadout::M4;
         gp.firingHand = false;
+        gp.fileAttachments = false;   // the built-in red dot: a file model is far too many triangles at this size
         const gunmodel::Result g = gunmodel::build(gp);
         Model parts;
         double zMin = 1e9, zMax = -1e9;

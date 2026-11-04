@@ -52,6 +52,7 @@
 #include "audio/Audio.h"
 #include "core/Config.h"
 #include "game/Game.h"
+#include "gfx/AttachModels.h"
 #include "gfx/Canvas.h"
 #include "raylib.h"
 #include "ui/InventoryScreen.h"
@@ -150,6 +151,7 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
 } // namespace
 
 int main(int argc, char** argv) {
+    attachmodel::preload();   // attachment model files load in the background while the window opens
     const char* screenshotPath = nullptr;
     int screenshotFrames = 120;
     GameOptions options;
