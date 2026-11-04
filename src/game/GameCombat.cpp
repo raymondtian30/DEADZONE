@@ -763,14 +763,7 @@ double Game::reloadDip() const {
         return std::max(0.0, std::min({1.0, player.reloadT / std::max(1e-6, sp.start),
                                           (player.reloadTotal - player.reloadT) / std::max(1e-6, sp.end)}));
     }
-    double t = player.reloadT / player.reloadTotal;
-    if (t < 0.25) {
-        return t / 0.25;
-    }
-    if (t > 0.75) {
-        return (1 - t) / 0.25;
-    }
-    return 1;
+    return gunmodel::magReloadDip(player.reloadT / std::max(1e-6, player.reloadTotal));
 }
 
 // World position of the barrel tip the bullet leaves from. The gun moves

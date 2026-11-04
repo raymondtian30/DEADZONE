@@ -1554,6 +1554,99 @@ TEST(iron_sights_line_up_on_the_aim_line) {
     }
 }
 
+// A bevelled box is closed and every face points outward.
+TEST(bevel_box_is_closed_and_faces_out) {
+    m3::Model m;
+    m.bevelBox({-1, -2, -3}, {1, 2, 3}, 0.2, RGBA(1, 2, 3));
+    CHECK(m.polys.size() == 26);   // 6 faces, 12 edge chamfers, 8 corners
+    for (const m3::Poly3& q : m.polys) {
+        m3::V3 c{0, 0, 0};
+        for (int i = 0; i < q.n; i++) {
+            c = c + q.p[i];
+        }
+        c = c * (1.0 / q.n);
+        CHECK(m3::dot(q.normal, c) > 0);
+        // Counter-clockwise from outside, agreeing with the normal.
+        CHECK(m3::dot(m3::cross(q.p[1] - q.p[0], q.p[2] - q.p[0]), q.normal) > 0);
+    }
+    // The model's bevel setting turns plain boxes into bevelled ones, but not ones too thin to carry it.
+    m3::Model b;
+    b.bevel = 0.1;
+    b.box({0, 0, 0}, {1, 1, 1}, RGBA(1, 2, 3));
+    CHECK(b.polys.size() == 26);
+    m3::Model thin;
+    thin.bevel = 0.1;
+    thin.box({0, 0, 0}, {1, 1, 0.01}, RGBA(1, 2, 3));
+    CHECK(thin.polys.size() == 6);
+}
+
+// A concave outline (an L) extruded into a slab: the end faces cover exactly the outline's area.
+TEST(prism_triangulates_a_concave_outline) {
+    m3::Model m;
+    const std::vector<std::pair<double, double>> L{{0, 0}, {0, 3}, {1, 3}, {1, 1}, {2, 1}, {2, 0}};   // (y, z)
+    m.prism(L, -0.5, 0.5, RGBA(1, 2, 3));
+    double right = 0, left = 0;
+    int sides = 0;
+    for (const m3::Poly3& q : m.polys) {
+        if (q.n == 3) {
+            const double a = 0.5 * m3::length(m3::cross(q.p[1] - q.p[0], q.p[2] - q.p[0]));
+            (q.normal.x > 0 ? right : left) += a;
+            CHECK(std::fabs(q.p[0].x) > 0.49);
+        } else {
+            sides++;
+        }
+    }
+    CHECK(sides == 6);
+    CHECK(std::fabs(right - 4.0) < 1e-9 && std::fabs(left - 4.0) < 1e-9);   // area of the L
+}
+
+// Reloading turns the gun so the magazine well is on screen; at rest the pose is untouched.
+TEST(reload_turns_the_magazine_well_into_view) {
+    using namespace loadout;
+    CHECK(gunmodel::magReloadDip(-1) == 0 && gunmodel::magReloadDip(0) == 0 && gunmodel::magReloadDip(0.5) == 1);
+    CHECK(gunmodel::magReloadDip(1.0) == 0);
+    m3::Camera cam;
+    cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
+    cam.cx = 600;
+    cam.cy = 400;
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        const gunmodel::Pose hp = gunmodel::hipPose(w);
+        const m3::Xform rest = gunmodel::tiltedPose(hp.pitch, hp.yaw, 0, hp.pos, gunmodel::reloadTilt(w, 0));
+        const m3::Xform plain = gunmodel::tiltedPose(hp.pitch, hp.yaw, 0, hp.pos, gunmodel::ReloadTilt{});
+        CHECK(m3::length(rest.t - plain.t) < 1e-12);
+        if (def(w).style == GunStyle::Shotgun || def(w).style == GunStyle::Revolver) {
+            continue;   // loaded through a port / the cylinder, not a magazine well
+        }
+        const bool handgun = def(w).style == GunStyle::Pistol || def(w).style == GunStyle::MachinePistol;
+        const m3::V3 well = handgun ? m3::V3{0, -0.145, -0.05} : m3::V3{0, -0.105, 0.055};   // bottom of the well
+        const m3::Xform mid = gunmodel::tiltedPose(hp.pitch, hp.yaw, 0, hp.pos, gunmodel::reloadTilt(w, 1));
+        bool vis = false;
+        const m3::V3 sp = m3::project(mid.apply(well), cam, &vis);
+        CHECK_MSG(vis && sp.x > 0 && sp.x < 1200 && sp.y > 0 && sp.y < 800, "%s: well at %.0f,%.0f", def(w).name, sp.x, sp.y);
+        bool before = false;
+        const m3::V3 sp0 = m3::project(rest.apply(well), cam, &before);
+        CHECK_MSG(sp.y < sp0.y, "%s: the well rises into view", def(w).name);
+    }
+}
+
+// The fresh magazine carries rounds you can see at its top until it is seated.
+TEST(fresh_magazine_shows_its_rounds) {
+    auto brass = [](double t) {
+        gunmodel::Params p;
+        p.weapon = loadout::M4;
+        p.reload = t;
+        int n = 0;
+        for (const m3::Poly3& q : gunmodel::build(p).model.polys) {
+            n += q.color.r == 201 && q.color.g == 158 && q.color.b == 74;
+        }
+        return n;
+    };
+    CHECK(brass(-1) == 0);
+    CHECK(brass(0.3) == 0);    // the old magazine on its way out
+    CHECK(brass(0.72) > 0);    // the new one on its way in
+    CHECK(brass(0.95) == 0);   // seated: the rounds are inside the gun
+}
+
 TEST(every_gun_model_is_3d_points_forward_and_stays_on_screen) {
     using namespace loadout;
     m3::Camera cam;

@@ -27,9 +27,10 @@ namespace {
 constexpr double kCm = 0.01;
 constexpr double kDeg = 3.14159265358979 / 180.0;
 
-// Builder with centimetre coordinates.
+// Builder with centimetre coordinates. Boxes come out with small bevelled edges (machined parts, not blocks).
 struct B {
     m3::Model M;
+    B() { M.bevel = 0.0032; }
 
     static V3 v(double x, double y, double z) { return {x * kCm, y * kCm, z * kCm}; }
     static RGBA tone(RGBA c, double k) {
@@ -70,6 +71,22 @@ struct B {
     // with a thin rib across it every `pitch` cm (0 = none), starting `ribFrom` cm in.
     void tube(double x, const std::vector<std::pair<double, double>>& pts, double hx, double hd, RGBA c, RGBA rib,
               double pitch, double ribFrom = 1.2) {
+        // The body: one smooth slab following the path (its outline offset hd each side of the centre line).
+        if (pts.size() >= 2) {
+            std::vector<std::pair<double, double>> fwd, back;
+            for (size_t i = 0; i < pts.size(); i++) {
+                const auto& a = pts[i == 0 ? 0 : i - 1];
+                const auto& e = pts[i + 1 < pts.size() ? i + 1 : i];
+                const double dy = e.first - a.first, dz = e.second - a.second;
+                const double len = std::max(1e-6, std::hypot(dy, dz));
+                const double ny = -dz / len, nz = dy / len;   // square to the path in (y, z)
+                fwd.push_back({pts[i].first + ny * hd, pts[i].second + nz * hd});
+                back.push_back({pts[i].first - ny * hd, pts[i].second - nz * hd});
+            }
+            std::vector<std::pair<double, double>> outline(fwd);
+            outline.insert(outline.end(), back.rbegin(), back.rend());
+            prism(x - hx, x + hx, outline, c);
+        }
         double run = 0, nextRib = ribFrom;
         for (size_t i = 0; i + 1 < pts.size(); i++) {
             const double dy = pts[i + 1].first - pts[i].first, dz = pts[i + 1].second - pts[i].second;
@@ -77,9 +94,6 @@ struct B {
             if (len < 1e-6) {
                 continue;
             }
-            const double ey = dy / len * 0.25, ez = dz / len * 0.25;   // overlap into the next leg
-            const bool last = i + 2 == pts.size();
-            strip(x, pts[i].first, pts[i].second, pts[i + 1].first + (last ? 0 : ey), pts[i + 1].second + (last ? 0 : ez), hx, hd, c);
             while (pitch > 0 && nextRib < run + len - 0.3) {
                 const double t = (nextRib - run) / len;
                 const double ry = pts[i].first + dy * t, rz = pts[i].second + dz * t;
@@ -89,8 +103,19 @@ struct B {
             run += len;
         }
     }
+    // An outline (y, z) in cm extruded across x0..x1: stocks, grips, receivers with real silhouettes.
+    void prism(double x0, double x1, std::vector<std::pair<double, double>> pts, RGBA c, int layer = 0) {
+        for (auto& q : pts) {
+            q.first *= kCm;
+            q.second *= kCm;
+        }
+        M.prism(pts, x0 * kCm, x1 * kCm, c, layer);
+    }
     void cyl(double ax, double ay, double az, double bx, double by, double bz, double ra, double rb, int n, RGBA c,
              int layer = 0, bool caps = true) {
+        // Round parts are drawn round: enough sides for smooth shading to hide the facets.
+        const double r = std::max(ra, rb);
+        n = std::max(n, r > 2.5 ? 20 : r > 0.9 ? 16 : r > 0.4 ? 10 : n);
         M.cylinder(v(ax, ay, az), v(bx, by, bz), ra * kCm, rb * kCm, n, c, layer, caps);
     }
     void emissive(double x0, double y0, double z0, double x1, double y1, double z1, double x2, double y2, double z2,
@@ -99,7 +124,7 @@ struct B {
     }
 };
 
-const RGBA kMetal(62, 64, 72);
+const RGBA kMetal(48, 50, 56);
 const RGBA kMetalLight(128, 133, 144);
 const RGBA kBlack(30, 31, 36);
 const RGBA kPoly(70, 73, 82);
@@ -138,15 +163,25 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
                            -0.2, aimMini + 0.2, z0 + 7.25, RGBA(255, 70, 60));
                 return {aimMini, 0.30};
             }
-            b.box(-1.5, baseY, z0 + 1.5, 1.5, baseY + 1.2, z0 + 10.5, kBlack);                   // mount
+            // A tube red dot on a riser: round body with rims, an elevation turret on top and a windage one on the
+            // right, a lens at the front. The tube is open, so you look through it when aiming.
             const double y0 = baseY + 1.2;
-            b.box(-2.3, y0, z0, 2.3, y0 + 1.0, z0 + 11.6, fr);                                  // base plate
-            b.box(-2.3, y0 + 4.2, z0, 2.3, y0 + 5.2, z0 + 11.6, fr);                            // hood
-            b.box(-2.3, y0 + 1.0, z0, -1.7, y0 + 4.2, z0 + 11.6, fr);                           // pillars
-            b.box(1.7, y0 + 1.0, z0, 2.3, y0 + 4.2, z0 + 11.6, fr);
-            b.emissive(-1.7, y0 + 1.0, z0 + 12.0, 1.7, y0 + 1.0, z0 + 12.0, 1.7, y0 + 4.2, z0 + 12.0, -1.7, y0 + 4.2,
-                       z0 + 12.0, RGBA(80, 150, 210, 44));
             const double aim = y0 + 2.6;
+            b.prism(-1.5, 1.5, {{baseY, z0 + 1.2}, {baseY, z0 + 10.8}, {y0 + 0.9, z0 + 9.6}, {y0 + 0.9, z0 + 2.4}}, kBlack);   // riser
+            b.box(-2.2, baseY - 0.1, z0 + 4.4, 2.2, baseY + 0.7, z0 + 7.2, kBlack);                       // clamp
+            b.cyl(2.2, baseY + 0.3, z0 + 5.8, 2.7, baseY + 0.3, z0 + 5.8, 0.55, 0.55, 10, kMetalLight);  // clamp knob
+            const size_t tube0 = b.M.polys.size();
+            b.cyl(0, aim, z0 + 1.0, 0, aim, z0 + 10.6, 2.05, 2.05, 24, fr, 0, false);                     // body
+            b.cyl(0, aim, z0, 0, aim, z0 + 1.2, 2.35, 2.3, 24, kBlack, 0, false);                        // rear rim
+            b.cyl(0, aim, z0 + 10.4, 0, aim, z0 + 11.8, 2.3, 2.4, 24, kBlack, 0, false);                 // front rim
+            for (size_t i = tube0; i < b.M.polys.size(); i++) {
+                b.M.polys[i].twoSided = true;   // the inside of the tube shows when you look down it
+            }
+            b.cyl(0, aim + 1.9, z0 + 5.8, 0, aim + 3.0, z0 + 5.8, 1.05, 1.05, 16, kBlack);               // turrets
+            b.cyl(1.9, aim, z0 + 5.8, 3.0, aim, z0 + 5.8, 1.05, 1.05, 16, kBlack);
+            b.cyl(-1.9, aim, z0 + 3.4, -2.7, aim, z0 + 3.4, 0.75, 0.75, 12, kBlack);                     // brightness dial
+            b.emissive(-1.45, aim - 1.45, z0 + 11.0, 1.45, aim - 1.45, z0 + 11.0, 1.45, aim + 1.45, z0 + 11.0, -1.45,
+                       aim + 1.45, z0 + 11.0, RGBA(80, 150, 210, 44));
             b.emissive(-0.25, aim - 0.25, z0 + 12.05, 0.25, aim - 0.25, z0 + 12.05, 0.25, aim + 0.25, z0 + 12.05, -0.25,
                        aim + 0.25, z0 + 12.05, RGBA(255, 70, 60));
             return {aim, 0.30};
@@ -257,6 +292,8 @@ void hand(B& b, V3 /*unused*/, double cx, double cy, double cz, double spread, d
 void forearm(B& b, V3 /*unused*/, double wx, double wy, double wz, double ex, double ey, double ez, double r0, double r1,
              RGBA sleeve, RGBA glove, int layer) {
     b.cyl(wx, wy, wz, ex, ey, ez, r0, r1, 8, sleeve, layer);
+    // The upper arm carries on past the elbow, so the sleeve never ends in a cut-off stump on screen.
+    b.cyl(ex, ey, ez, ex + (ex - wx) * 0.9, ey + (ey - wy) * 0.9 - 12.0, ez + (ez - wz) * 0.9, r1, r1 * 1.15, 8, sleeve, layer);
     // Folded cuff and a shaded band of fabric.
     b.cyl(wx, wy, wz, wx + (ex - wx) * 0.16, wy + (ey - wy) * 0.16, wz + (ez - wz) * 0.16, r0 + 0.35, r0 + 0.45, 8,
           glove, layer);
@@ -389,24 +426,31 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     double aimH = s.sightH;   // height of the sight picture above the bore
     const bool wood = s.wood;
     const RGBA body = st == loadout::GunStyle::Lmg ? RGBA(70, 76, 68) : kMetal;
-    const RGBA upper = st == loadout::GunStyle::Sniper ? RGBA(78, 90, 80) : RGBA(78, 81, 90);
+    const RGBA upper = st == loadout::GunStyle::Sniper ? RGBA(70, 80, 70) : RGBA(56, 58, 64);
 
     // ---- stock ----
     switch (s.stock) {
         case 0:
-            b.cyl(0, -1.0, -28, 0, -1.0, -12, 1.7, 1.7, 8, kMetal);
-            b.box(-2.4, -7.5, -40, 2.4, 2.8, -26, kPoly);
-            b.box(-1.8, 2.8, -37, 1.8, 4.4, -28, B::tone(kPoly, 1.1));
-            b.box(-2.7, -8.2, -41.4, 2.7, 3.4, -40, RGBA(14, 15, 17));
-            b.box(-0.7, -9.2, -35, 0.7, -7.5, -30, kBlack);                  // adjustment lever
+            // Buffer tube, castle nut, and a collapsible stock with a cheek rest, a sloped toe and a rubber pad.
+            b.cyl(0, -1.0, -30, 0, -1.0, -12, 1.55, 1.55, 16, kMetal);
+            b.cyl(0, -1.0, -13.4, 0, -1.0, -11.8, 1.95, 1.95, 12, kBlack);
+            b.prism(-2.15, 2.15, {{2.0, -25.6}, {3.0, -27.4}, {3.5, -33.0}, {4.1, -37.0}, {4.0, -40.4}, {-7.6, -40.4},
+                                  {-7.9, -39.2}, {-6.9, -36.0}, {-3.6, -29.6}, {-2.7, -26.4}, {-1.9, -25.6}}, kPoly);
+            b.prism(-1.55, 1.55, {{-2.7, -26.2}, {-3.5, -29.4}, {-6.4, -35.0}, {-6.4, -26.2}}, B::tone(kPoly, 0.75));   // hollow underside
+            b.prism(-2.45, 2.45, {{4.3, -40.2}, {4.2, -41.6}, {-8.0, -41.6}, {-8.2, -40.2}}, RGBA(14, 15, 17));   // butt pad
+            b.prism(-2.2, 2.2, {{3.6, -32.6}, {4.2, -36.6}, {4.15, -38.0}, {3.7, -38.0}, {3.3, -32.8}}, B::tone(kPoly, 1.15));
+            b.box(-0.6, -4.9, -31.5, 0.6, -3.3, -28.0, kBlack);              // adjustment lever
+            b.cyl(-2.2, -4.6, -38.5, 2.2, -4.6, -38.5, 0.55, 0.55, 10, kBlack);   // sling slot
             break;
         case 1:
-            b.box(-2.3, -8.6, -35.5, 2.3, 3.6, -22, kWood);
-            b.box(-2.1, -6.6, -26, 2.1, 2.4, -12.5, kWood);
-            b.box(-2.7, -9.4, -37.4, 2.7, 4.4, -35.5, kWoodDark);           // butt plate
-            for (int k = 0; k < 4; k++) {
-                b.box(-2.32, -2.0 - k * 1.4, -34 + k * 2, 2.32, -1.6 - k * 1.4, -24 + k * 2, kWoodDark);
+            // A wooden stock: slim wrist behind the receiver, the comb dropping toward the butt, a deeper heel.
+            b.prism(-2.1, 2.1, {{0.2, -12.4}, {2.4, -13.6}, {2.8, -18.0}, {2.4, -26.0}, {1.9, -35.6}, {-9.2, -35.6},
+                                {-8.4, -30.0}, {-6.0, -21.0}, {-5.0, -16.0}, {-6.2, -12.4}}, kWood);
+            b.prism(-2.3, 2.3, {{2.1, -35.4}, {2.0, -37.3}, {-9.4, -37.3}, {-9.4, -35.4}}, kWoodDark);   // butt plate
+            for (int k = 0; k < 3; k++) {
+                b.cyl(-2.35, 0.6 - k * 3.4, -36.36, 2.35, 0.6 - k * 3.4, -36.36, 0.32, 0.32, 8, kMetalLight);   // its screws
             }
+            b.prism(-2.18, 2.18, {{-1.2, -13.4}, {-4.2, -13.8}, {-4.0, -15.8}, {-1.0, -15.6}}, kWoodDark);   // tang
             break;
         case 2:
             b.cyl(-1.7, -1.0, -11, -1.7, -1.5, -30, 0.38, 0.38, 6, kMetalLight);
@@ -416,28 +460,52 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.cyl(1.7, -1.5, -30, 1.7, 1.6, -31.5, 0.38, 0.38, 6, kMetalLight);
             break;
         case 3:
-            b.box(-2.4, -8.8, -42, 2.4, 3.6, -26, upper);
-            b.box(-2.1, -5.4, -28, 2.1, 1.0, -12, upper);
-            b.box(-1.7, 3.6, -36, 1.7, 7.0, -24, B::tone(upper, 1.25));     // tall cheek riser
-            b.box(-2.7, -9.6, -43.5, 2.7, 4.0, -42, RGBA(16, 17, 18));
-            b.box(-2.5, -9.0, -42.6, 2.5, 3.0, -42, RGBA(70, 74, 70));      // spacer
+            // A precision stock: straight comb with an adjustable cheek piece, a thumb hole behind the grip and a
+            // monopod hook under the butt.
+            b.prism(-2.4, 2.4, {{0.6, -12.0}, {2.6, -13.0}, {3.6, -24.0}, {3.6, -42.0}, {-9.0, -42.0}, {-9.2, -39.6},
+                                {-7.4, -38.6}, {-7.6, -35.6}, {-9.0, -34.6}, {-8.6, -30.0}, {-5.4, -24.0},
+                                {-1.6, -24.6}, {-1.0, -21.0}, {-4.6, -17.4}, {-6.0, -12.0}}, upper);
+            b.prism(-1.8, 1.8, {{3.6, -24.4}, {6.6, -25.4}, {7.0, -35.2}, {3.6, -36.6}}, B::tone(upper, 1.25));   // cheek piece
+            b.cyl(-1.9, 5.1, -27.0, -1.9, 3.4, -27.0, 0.35, 0.35, 8, kMetalLight);                 // its posts
+            b.cyl(-1.9, 5.1, -34.0, -1.9, 3.4, -34.0, 0.35, 0.35, 8, kMetalLight);
+            b.prism(-2.7, 2.7, {{4.0, -42.0}, {4.0, -43.5}, {-9.6, -43.5}, {-9.6, -42.0}}, RGBA(16, 17, 18));   // pad
+            b.prism(-2.5, 2.5, {{3.2, -42.0}, {3.2, -42.6}, {-9.0, -42.6}, {-9.0, -42.0}}, RGBA(70, 74, 70));  // spacer
             break;
         default:
-            b.box(-2.7, -10.0, -39, 2.7, 3.6, -22, RGBA(38, 42, 38));
-            b.box(-2.4, -7.0, -26, 2.4, 1.6, -12, RGBA(38, 42, 38));
-            b.box(-3.0, -10.8, -40.6, 3.0, 4.2, -39, RGBA(14, 15, 16));
+            // A machine-gun skeleton stock: a closed frame with an open middle, a sling loop and a thick pad.
+            b.prism(-2.6, 2.6, {{1.6, -12.0}, {3.6, -18.0}, {3.6, -39.0}, {-10.0, -39.0}, {-10.0, -35.6}, {-3.4, -35.6},
+                                {-3.4, -21.0}, {-6.4, -21.0}, {-6.6, -12.0}}, RGBA(38, 42, 38));
+            b.prism(-2.0, 2.0, {{-3.4, -35.6}, {-3.4, -23.0}, {-7.2, -31.0}, {-10.0, -35.6}}, RGBA(30, 33, 30));   // web
+            b.prism(-3.0, 3.0, {{4.2, -39.0}, {4.2, -40.6}, {-10.8, -40.6}, {-10.8, -39.0}}, RGBA(14, 15, 16));
             break;
     }
 
     // ---- lower receiver, trigger guard, grip ----
-    b.box(-2.3, -6.6, -13, 2.3, 0.2, 13, body);
-    b.box(-2.55, -9.8, 0.5, 2.55, -6.6, 9.8, B::tone(body, 0.9));        // magwell
-    b.box(-0.45, -9.4, 10.2, 0.45, -6.6, 11.2, kBlack);                  // trigger guard front
-    b.box(-0.45, -9.8, 3.0, 0.45, -8.9, 11.2, kBlack);                   // trigger guard bottom
-    b.box(-0.4, -8.2, 4.6, 0.4, -6.6, 5.5, kMetalLight);                 // trigger
-    // The pistol grip leans back; its texture ribs follow its slope.
-    b.tube(0, {{-6.0, -8.18}, {-17.72, -11.99}}, 1.95, 2.5, wood && st == loadout::GunStyle::Ak ? kWoodDark : kBlack,
-           B::tone(kPoly, 1.5), 2.0, 1.8);
+    // Lower receiver in one piece with a flared magwell (for box magazines that go into one).
+    const bool magwell = s.mag == 0 || s.mag == 2 || s.mag == 4;
+    if (magwell) {
+        b.prism(-2.3, 2.3, {{0.2, -13}, {0.2, 13}, {-2.2, 13}, {-4.4, 11.6}, {-6.6, 10.4}, {-9.4, 10.2}, {-10.1, 10.8},
+                            {-10.5, 10.4}, {-10.5, 0.0}, {-10.1, -0.5}, {-9.4, 0.4}, {-6.6, 0.4}, {-6.6, -10.4},
+                            {-5.0, -12.6}, {-2.6, -13.0}}, body);
+        b.box(-2.34, -9.9, 1.2, 2.34, -7.4, 9.6, B::tone(body, 0.86));   // magwell side panel
+    } else {
+        b.prism(-2.3, 2.3, {{0.2, -13}, {0.2, 13}, {-2.2, 13}, {-4.6, 11.4}, {-6.6, 10}, {-6.6, -10.4}, {-5.0, -12.6},
+                            {-2.6, -13.0}}, body);
+    }
+    // Trigger guard: a loop from under the magwell back to the front of the grip, and a curved trigger in it.
+    b.prism(-0.5, 0.5, {{-6.4, 0.6}, {-8.8, 0.3}, {-9.8, -0.8}, {-9.9, -5.4}, {-9.2, -6.6}, {-8.6, -6.2}, {-9.0, -5.3},
+                        {-9.0, -1.2}, {-8.4, -0.4}, {-6.4, -0.3}}, kBlack);
+    b.prism(-0.38, 0.38, {{-6.5, -2.3}, {-6.5, -3.4}, {-7.6, -3.6}, {-8.5, -3.3}, {-8.6, -2.8}, {-8.1, -3.0},
+                          {-7.4, -2.9}, {-6.9, -2.5}}, kMetalLight);
+    // The pistol grip leans back: a finger groove at the front, a hump at the backstrap, a flared base.
+    {
+        const RGBA gc = wood && st == loadout::GunStyle::Ak ? kWoodDark : kBlack;
+        b.prism(-1.7, 1.7, {{-6.2, -5.6}, {-9.2, -6.7}, {-10.9, -6.5}, {-12.4, -7.5}, {-16.8, -9.2}, {-17.7, -9.6},
+                            {-18.1, -10.8}, {-17.8, -13.9}, {-16.9, -14.4}, {-9.4, -12.4}, {-7.4, -11.9}, {-6.0, -11.0}},
+                gc);
+        // Stippled side panels (slightly proud, a shade lighter).
+        b.prism(-1.78, 1.78, {{-8.6, -7.4}, {-15.8, -10.0}, {-16.2, -13.0}, {-9.4, -11.2}}, B::tone(gc, 1.35));
+    }
     b.box(-2.34, -5.2, -12.4, 2.34, -4.2, -6, kMetalLight);              // selector plate
     b.box(2.3, -4.6, -4.2, 3.0, -3.2, -1.4, kBlack);                     // selector lever (right side)
 
@@ -498,6 +566,19 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.cyl(0, -3.6, s.guardEnd + 5, 0, -3.6, s.guardEnd + 6.6, 1.35, 1.35, 8, kBlack);
             break;
     }
+    // The fresh magazine is full: the top rounds show at its feed lips (brass case, copper bullet pointing
+    // forward) until it is seated in the well.
+    if (p.reload >= 0.5 && md > 0.6 && s.mag != 3 && s.mag != 5) {
+        const double topY = -6.6 - md + 0.35;
+        const double zc = s.mag == 1 ? 4.6 : s.mag == 2 ? 4.5 : s.mag == 4 ? 4.8 : 5.4;
+        const double caseLen = s.mag == 4 ? 5.2 : s.mag == 2 ? 2.0 : 4.0;
+        const double r = s.mag == 2 ? 0.45 : s.mag == 4 ? 0.55 : 0.46;
+        for (int k = 0; k < 2; k++) {
+            const double x = k == 0 ? -0.5 : 0.5, y = topY - k * 0.75, z0 = zc - caseLen * 0.55 - k * 0.25;
+            b.cyl(x, y, z0, x, y, z0 + caseLen, r, r, 12, RGBA(201, 158, 74));                        // case
+            b.cyl(x, y, z0 + caseLen, x, y, z0 + caseLen + caseLen * 0.42, r * 0.92, r * 0.25, 12, RGBA(178, 98, 58));   // bullet
+        }
+    }
     if (extMag) {
         const RGBA ext(34, 36, 42);
         switch (s.mag) {
@@ -508,22 +589,45 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     }
 
     // ---- upper receiver ----
-    b.box(-2.3, 0.2, -13, 2.3, 5.2, s.recFront, upper);
-    b.box(-2.34, 0.8, -12.8, 2.34, 4.6, -8.6, B::tone(upper, 0.82));
-    if (s.mag == 5) {
+    const bool ak = st == loadout::GunStyle::Ak;
+    if (ak) {
+        // Stamped receiver with a ribbed, rounded dust cover; the bolt carrier handle and the long safety lever on
+        // the right.
+        const RGBA steel(40, 41, 45);
+        b.box(-2.3, 0.2, -13, 2.3, 3.4, s.recFront, steel);
+        b.cyl(0, 3.0, -12.0, 0, 3.0, s.recFront - 1.0, 2.25, 2.25, 24, B::tone(steel, 1.12));   // dust cover
+        b.prism(-0.9, 0.9, {{4.6, -13.4}, {5.6, -13.4}, {5.4, -12.0}, {4.6, -12.0}}, steel);       // its rear tab
+        for (double z = -9.0; z < s.recFront - 4; z += 6.0) {
+            b.box(-1.0, 5.15, z, 1.0, 5.4, z + 2.2, B::tone(steel, 0.9));                           // stamped ribs
+        }
+        b.box(2.31, 1.4, 0.0, 2.37, 4.2, 9.0, kBlack);                                                // ejection port
+        const double rack = reloadRack(p.reload) * 7.0;
+        b.box(2.0, 2.0, 5.0 - rack, 2.5, 3.0, 13.0 - rack, kMetal);                                 // carrier
+        b.cyl(2.4, 2.5, 6.0 - rack, 4.2, 2.5, 6.0 - rack, 0.55, 0.65, 12, kMetal);                   // handle
+        b.prism(2.3, 2.6, {{1.0, -12.4}, {3.2, -12.4}, {3.0, 4.0}, {2.0, 8.6}, {1.4, 8.4}, {1.8, 3.6}}, kMetal);   // safety
+    } else {
+        // Upper receiver: slightly narrower over the top, a sloped back plate, then the body.
+        b.prism(-2.3, 2.3, {{0.2, -13}, {4.4, -13}, {5.2, -12.2}, {5.2, s.recFront}, {0.2, s.recFront}}, upper);
+        b.box(-2.34, 0.8, -12.8, 2.34, 4.6, -8.6, B::tone(upper, 0.82));
+    }
+    if (ak) {
+    } else if (s.mag == 5) {
         // Shotgun: smooth receiver with a loading port and a red shell visible.
         b.box(2.31, 0.8, -2, 2.37, 4.4, 9, kBlack);
         b.box(2.375, 1.4, 1.2, 2.4, 2.6, 6.8, RGBA(150, 40, 36));
     } else {
         b.box(2.31, 1.0, 0.5, 2.37, 4.4, 10.5, kBlack);                  // ejection port
+        b.box(2.2, 1.3, 1.1, 2.45, 4.1, 9.9, B::tone(upper, 0.7));       // bolt carrier seen in the port
         b.box(2.375, 1.0, -2.0, 2.4, 4.6, 0.3, B::tone(upper, 1.3));     // dust cover hinge
-        b.box(2.3, 1.6, -6.2, 3.5, 3.2, -3.0, B::tone(upper, 1.1));       // forward assist
+        b.prism(2.3, 3.4, {{1.6, -2.4}, {4.8, -2.4}, {4.8, -0.6}, {2.4, -0.4}}, upper);   // brass deflector
+        b.prism(2.0, 3.2, {{1.4, -7.6}, {4.0, -7.6}, {3.6, -3.0}, {1.6, -3.0}}, B::tone(upper, 1.05));   // forward assist housing
+        b.cyl(3.0, 2.6, -6.6, 4.1, 2.6, -6.6, 0.95, 0.95, 16, kMetal);  // forward assist plunger
     }
     if (s.bolt) {
         b.cyl(2.3, 3.0, 2, 6.6, 3.8, 1, 0.45, 0.45, 6, kMetalLight);
         b.cyl(6.4, 3.8, 0.4, 6.8, 3.8, 1.6, 1.1, 1.1, 8, kMetal);
         // The bolt handle visibly drops back a touch with the shot.
-    } else if (s.mag != 5) {
+    } else if (s.mag != 5 && !ak) {
         const double ch = -reloadRack(p.reload) * 5.5;                   // racked back at the end of a reload
         b.box(-1.5, 5.2, -13 + ch, 1.5, 6.5, -8.5 + ch, kBlack);         // charging handle
         b.box(-2.5, 5.6, -11 + ch, 2.5, 6.4, -9.4 + ch, kMetalLight);
@@ -617,7 +721,9 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         b.box(2.3, -5.2, 3.2, 2.95, -3.8, 4.6, kMetalLight);                                   // magazine release
         b.box(2.3, -3.6, 8.0, 2.8, -2.8, 10.6, kMetalLight);                                   // bolt catch
     }
-    b.box(-0.3, -1.4, s.butt + 1.0, 0.3, -0.4, s.butt + 2.4, kMetalLight);                     // sling swivel, stock
+    if (s.stock != 0) {
+        b.box(-0.3, -1.4, s.butt + 1.0, 0.3, -0.4, s.butt + 2.4, kMetalLight);                 // sling swivel, stock
+    }
     b.box(-0.3, -4.6, s.guardEnd - 6.0, 0.3, -3.6, s.guardEnd - 4.6, kMetalLight);             // and handguard
 
     // ---- fine detail: screws, panel seams, magwell flare, barrel rings, muzzle crown, butt pad ----
@@ -631,9 +737,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             }
             b.box(xa, 0.15, -13, xb, 0.3, s.recFront, seam);                       // upper / lower receiver seam
             b.box(xa, 2.7, -8.6, xb, 2.85, -8.4, seam);                            // panel line
-            b.box(xa, -6.7, -12.6, xb, -6.55, 12.4, seam);                         // magwell seam
         }
-        b.box(-2.95, -10.35, 0.2, 2.95, -9.8, 10.2, B::tone(body, 0.8));             // flared magwell
         b.box(-2.3, -3.2, -12.9, -2.36, -1.9, -9.6, RGBA(150, 154, 160));           // stamped marking plate, left
         if (s.mag != 5) {
             for (double z = s.guardEnd + 3.0; z < s.barrelEnd - 7.0; z += 5.5) {
@@ -649,11 +753,13 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
                 b.cyl(0, 0, s.barrelEnd - 0.4, 0, 0, s.barrelEnd, 0.5, 0.5, 8, RGBA(6, 6, 8));         // the bore
             }
         }
-        b.box(-2.55, -9.4, s.butt, 2.55, 3.0, s.butt + 0.6, RGBA(10, 10, 12));                          // rubber pad rim
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < 4 && s.stock != 0; k++) {
             b.box(-2.4, -8.0 + k * 2.6, s.butt - 0.1, 2.4, -7.7 + k * 2.6, s.butt + 0.15, RGBA(26, 26, 30));   // pad ridges
         }
-        b.cyl(-2.45, -0.6, s.butt + 3.0, -3.0, -0.6, s.butt + 3.0, 0.6, 0.6, 6, kMetalLight);             // sling socket
+        if (s.stock != 0) {
+            b.box(-2.55, -9.4, s.butt, 2.55, 3.0, s.butt + 0.6, RGBA(10, 10, 12));                      // rubber pad rim
+            b.cyl(-2.45, -0.6, s.butt + 3.0, -3.0, -0.6, s.butt + 3.0, 0.6, 0.6, 6, kMetalLight);         // sling socket
+        }
     }
 
     // ---- more detail: vents, fluting, side-saddle, feed lips, rail markings ----
@@ -734,16 +840,10 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         out.opticMid = B::v(0, of.aimH + 1.2, z0 + 6.0);
         out.sight = B::v(0, aimH, -4);
     } else if (s.optic == 0) {
-        b.box(-1.5, 6.0, 0.5, 1.5, 7.2, 9.5, kBlack);                      // mount
-        // Housing as an open frame around a glass window (you aim through it).
-        const RGBA fr(52, 54, 62);
-        b.box(-2.3, 7.2, -1.0, 2.3, 8.2, 10.6, fr);                        // base plate
-        b.box(-2.3, 11.4, -1.0, 2.3, 12.4, 10.6, fr);                      // hood
-        b.box(-2.3, 8.2, -1.0, -1.7, 11.4, 10.6, fr);                      // left pillar
-        b.box(1.7, 8.2, -1.0, 2.3, 11.4, 10.6, fr);                        // right pillar
-        b.emissive(-1.7, 8.2, 11.0, 1.7, 8.2, 11.0, 1.7, 11.4, 11.0, -1.7, 11.4, 11.0, RGBA(80, 150, 210, 44));   // glass
-        b.emissive(-0.25, 9.6, 11.05, 0.25, 9.6, 11.05, 0.25, 10.1, 11.05, -0.25, 10.1, 11.05, RGBA(255, 70, 60)); // dot
-        out.sight = B::v(0, 9.85, 0);
+        // The carbine's own red dot: the same tube sight as the attachment.
+        const OpticFit of = fitOptic(b, attach::RED_DOT, 6.0, -1.0, false);
+        aimH = of.aimH;
+        out.sight = B::v(0, aimH, 0);
     } else if (s.optic == 2) {
         b.box(-1.2, 5.8, 0, 1.2, 7.6, 3, kBlack);                           // rings
         b.box(-1.2, 5.8, 34, 1.2, 7.6, 37, kBlack);
@@ -932,8 +1032,10 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         const double hz0 = hz;
         // Reloading: the hand leaves the handguard for the magazine (or, on the shotgun, goes to the belt for shells).
         double hdx = 0, hdy = 0, hdz = 0;
+        double away = 0;   // 0 hand on the gun .. 1 hand off it (working the magazine or the port)
         if (p.reload >= 0 && s.mag == 5) {
             const ShellReload sr = shellReload(p.reload, p.shells, p.shellFrom, p.shellTo, p.shellBack);
+            away = sr.hand;
             const double px = -1.0, py = -13.0, pz = 5.0;   // palm at the loading port
             hdx = sr.hand * (px + sr.px + 1.2);
             hdy = sr.hand * (py + sr.py + 4.4);
@@ -945,6 +1047,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             }
         } else if (p.reload >= 0) {
             const MagReload mr2 = magReload(p.reload);
+            away = mr2.hand;
             const double magZ = s.mag == 3 ? 5.0 : s.mag == 2 ? 4.5 : s.mag == 4 ? 4.8 : s.mag == 1 ? 8.0 : 6.5;
             hdx = mr2.hand * 2.4;
             hdy = mr2.hand * (-13.0 - mr2.drop + 4.4);
@@ -960,7 +1063,11 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.boxR(hx - 3.0, hy + 5.9, fz, 0.76, 0.9, 0.78, 0, 0, 60, B::tone(gl, 1.15), sLayer);
         }
         b.boxR(hx + 3.6, hy + 1.8, hz - 1.0, 0.9, 1.0, 2.8, 0, 14, 0, gl, sLayer);   // thumb on the far side
-        forearm(b, {}, hx - 1.0, hy - 1.2, hz - 5.4, -14.0, -16.0, hz0 - 38.0, 2.5, 3.5, sl, gl, sLayer);
+        // The elbow: under the handguard normally; with the hand off the gun the forearm hangs down and back from
+        // the hand instead (the gun is turned during a reload, so a fixed elbow would point at the camera).
+        const double ex = -14.0 + (hx - 8.0 + 14.0) * away, ey = -16.0 + (hy - 24.0 + 16.0) * away;
+        const double ez = hz0 - 38.0 + (hz - 22.0 - (hz0 - 38.0)) * away;
+        forearm(b, {}, hx - 1.0, hy - 1.2, hz - 5.4, ex, ey, ez, 2.5, 3.5, sl, gl, sLayer);
     }
 }
 
@@ -994,7 +1101,22 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     const double gripLen = 12.4;
     const double magLen = machine ? 9.5 : (extMag ? 4.8 : 0.0);   // the magazine below the grip: a machine pistol's long stick, or the extended one
     const std::pair<double, double> gBottom = gripAt(gripLen, 0);
-    b.tube(0, {gripAt(0, 0), gBottom}, 1.75, 2.7, gripC, gripC, 0);
+    {
+        // A contoured grip: finger grooves down the front strap, a hump at the backstrap, a beavertail at the top
+        // and a flared base. (u down the grip, v forward of its axis.)
+        static const double kGrip[][2] = {{-0.4, 2.6}, {2.4, 2.9}, {4.2, 2.45}, {5.4, 2.95}, {6.9, 2.5}, {8.3, 2.95},
+                                          {9.9, 2.55}, {12.0, 2.85}, {12.4, 2.4}, {12.4, -2.8}, {11.9, -3.1},
+                                          {6.5, -2.85}, {3.2, -3.25}, {1.0, -3.5}, {-0.2, -4.3}, {-0.9, -4.0},
+                                          {-0.6, -2.7}};
+        std::vector<std::pair<double, double>> outline;
+        for (const auto& q : kGrip) {
+            outline.push_back(gripAt(revolver ? q[0] * 0.98 : q[0], q[1]));
+        }
+        b.prism(-1.75, 1.75, outline, gripC);
+        // Stippled (or chequered wood) side panels, a little proud and lighter.
+        std::vector<std::pair<double, double>> panel{gripAt(2.4, 1.9), gripAt(10.6, 1.9), gripAt(10.6, -2.1), gripAt(2.4, -2.3)};
+        b.prism(-1.84, 1.84, panel, revolver ? kWoodDark : B::tone(gripC, 1.6));
+    }
     // Reloading: the magazine slides out of the bottom of the grip, is dropped, and a fresh one is pushed home.
     const MagReload mr = revolver ? MagReload{} : magReload(p.reload);
     const double pd = mr.drop;
@@ -1017,11 +1139,6 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     } else {
         const auto m = gripAt(gripLen, 0);        // a revolver's butt cap
         b.boxR(0, m.first, m.second, 1.85, 0.5, 2.9, -14, 0, 0, kWoodDark);
-    }
-    // Front-strap ridges and the checkered side panels.
-    for (int k = 0; k < 5; k++) {
-        const auto r = gripAt(3.0 + k * 1.6, 2.7);
-        b.boxR(0, r.first, r.second, 1.5, 0.3, 0.1, -14, 0, 0, revolver ? kWoodDark : B::tone(kPoly, 1.4));
     }
     if (p.fit.hasRails()) {
         out.railSpot[0] = B::v(0, revolver ? 5.0 : 6.0, revolver ? 0.0 : -1.0);
@@ -1056,10 +1173,11 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         b.boxR(0, l.first, l.second, 0.3, 0.9, 0.6, -14, 0, 0, kMetalLight);
         b.boxR(0, l.first, l.second - 0.6, 0.3, 0.9, 0.12, -14, 0, 0, kBlack);
     }
-    // Trigger guard and trigger.
-    b.box(-0.4, -5.2, 1.8, 0.4, -1.0, 2.6, kBlack);
-    b.box(-0.4, -5.6, -1.0, 0.4, -4.8, 2.6, kBlack);
-    b.box(-0.35, -4.2, 0.2, 0.35, -1.0, 1.0, kMetalLight);
+    // Trigger guard (a rounded loop with a squared front for the support finger) and a curved trigger.
+    b.prism(-0.42, 0.42, {{-1.0, 1.9}, {-1.0, 2.7}, {-4.6, 2.9}, {-5.6, 2.3}, {-5.7, -1.4}, {-4.9, -1.2}, {-4.9, 1.7},
+                          {-4.4, 2.1}}, revolver ? kMetal : frame);
+    b.prism(-0.34, 0.34, {{-1.0, 0.3}, {-1.0, 1.1}, {-2.4, 1.3}, {-3.9, 0.9}, {-4.2, 0.4}, {-3.6, 0.5}, {-2.4, 0.6}},
+            kMetalLight);
 
     if (revolver) {
         b.box(-1.5, -3.4, -4, 1.5, 1.8, 3, RGBA(62, 64, 72));                        // frame
@@ -1175,18 +1293,13 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     // Fine detail: checkered grip panels, grip screw, backstrap and frame seams.
     for (int side = -1; side <= 1; side += 2) {
         const double x = side * 1.78;
-        for (int r = 0; r < 4; r++) {
-            for (int c = 0; c < 3; c++) {
-                const auto d = gripAt(3.0 + r * 1.5, -1.4 + c * 1.4);
-                b.boxR(x, d.first, d.second, 0.06, 0.4, 0.4, -14, 0, 0, RGBA(10, 10, 12));
-            }
-        }
+        (void)x;
         const auto sc = gripAt(4.5, 0.0);
         b.cyl(side * 1.7, sc.first, sc.second, side * 1.95, sc.first, sc.second, 0.35, 0.35, 6, kMetalLight);     // grip screw
     }
     {
-        const auto bk = gripAt(gripLen / 2, -2.75);
-        b.boxR(0, bk.first, bk.second, 0.5, gripLen / 2, 0.1, -14, 0, 0, B::tone(frame, 1.5));                     // backstrap
+        const auto bk = gripAt(gripLen / 2 + 1.0, -2.9);
+        b.boxR(0, bk.first, bk.second, 0.6, gripLen / 2 - 1.6, 0.1, -14, 0, 0, B::tone(frame, 1.5));               // backstrap
     }
     if (!revolver) {
         b.box(-1.55, -3.3, -4, -1.5, -3.15, 12.5, RGBA(10, 10, 12));                              // frame seam
@@ -1241,6 +1354,25 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
 
 } // namespace
 
+// How shiny each part is: blued steel and polymer catch a highlight, wood a softer one, gloves and sleeves hardly any.
+void finish(m3::Model& m) {
+    for (m3::Poly3& q : m.polys) {
+        if (q.gloss > 0 || q.emissive) {
+            continue;
+        }
+        const RGBA c = q.color;
+        if (q.layer >= 1) {
+            q.gloss = 0.06f;
+        } else if (c.r > c.g + 25 && c.r > c.b + 40) {
+            q.gloss = 0.2f;   // wood
+        } else if (c.r + c.g + c.b > 330) {
+            q.gloss = 0.7f;   // bright steel
+        } else {
+            q.gloss = 0.42f;
+        }
+    }
+}
+
 Result build(const Params& p) {
     Result out;
     B b;
@@ -1255,12 +1387,55 @@ Result build(const Params& p) {
         buildLong(b, p, s, wd.style, out);
     }
     out.model = std::move(b.M);
+    finish(out.model);
     return out;
 }
 
 } // namespace gunmodel
 
 namespace gunmodel {
+
+double magReloadDip(double t) {
+    if (t < 0 || t >= 1) {
+        return 0;
+    }
+    const double in = std::min(1.0, t / 0.2), out = std::min(1.0, (1 - t) / 0.16);
+    const double d = std::min(in, out);
+    return d * d * (3 - 2 * d);
+}
+
+m3::Xform tiltedPose(double pitch, double yaw, double roll, m3::V3 pos, const ReloadTilt& tilt) {
+    using m3::Mat3;
+    const Mat3 before = Mat3::rotZ(roll) * Mat3::rotY(yaw) * Mat3::rotX(pitch);
+    m3::Xform x;
+    x.r = Mat3::rotZ(roll + tilt.roll) * Mat3::rotY(yaw + tilt.yaw) * Mat3::rotX(pitch + tilt.pitch);
+    // Keep the pivot where it was, then move.
+    x.t = pos + before.mul(tilt.pivot) - x.r.mul(tilt.pivot) + tilt.move;
+    return x;
+}
+
+ReloadTilt reloadTilt(int weapon, double dip) {
+    ReloadTilt r;
+    const loadout::GunStyle st = loadout::def(weapon).style;
+    const bool handgun = st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver
+            || st == loadout::GunStyle::MachinePistol;
+    if (handgun) {
+        r.move = {-0.04 * dip, 0.13 * dip, 0.08 * dip};
+        r.pitch = 0.3 * dip;
+        r.yaw = -0.7 * dip;
+        r.roll = -0.2 * dip;
+        r.pivot = {0.0, -0.06, -0.02};
+    } else {
+        // Swung round about the grip to show the left side, raised and pushed out so the magazine well and the
+        // magazine below it are on screen.
+        r.move = {0.0, 0.13 * dip, 0.16 * dip};
+        r.pitch = 0.12 * dip;
+        r.yaw = -0.6 * dip;
+        r.roll = -0.12 * dip;
+        r.pivot = {0.0, -0.05, -0.12};
+    }
+    return r;
+}
 
 Pose hipPose(int weapon) {
     switch (loadout::def(weapon).style) {
@@ -1334,7 +1509,9 @@ m3::Model buildMelee(int kind, RGBA glove, RGBA sleeve) {
     }
     b.boxR(2.6, -0.4, -2.2, 0.9, 1.0, 2.4, 0, 10, 0, glove, 1);
     forearm(b, {}, 0.2, -1.6, -8.5, 3.4, -11.0, -32.0, 2.5, 3.4, sleeve, glove, 1);
-    return std::move(b.M);
+    m3::Model m = std::move(b.M);
+    finish(m);
+    return m;
 }
 
 } // namespace gunmodel

@@ -57,6 +57,7 @@ struct Poly3 {
     V3 uv[6];                // where each corner was when the part was made: the pattern sticks to the part
     int pattern = 0;         // 0 plain, 1 camouflage blotches in color2 / color3 over color
     RGBA color2, color3;
+    float gloss = 0;         // 0 matte .. 1 polished: specular highlight strength (per-pixel lighting only)
 };
 
 class Model {
@@ -65,9 +66,17 @@ public:
     // Stamped on every polygon added while set (camouflage on clothing).
     int pattern = 0;
     RGBA patternA, patternB;
+    // Stamped on every polygon added while set: how shiny it is (see Poly3::gloss).
+    float gloss = 0;
+    // Edge chamfer (model units) for box() and boxRot(): when above zero, boxes get bevelled, smoothly shaded edges
+    // instead of sharp ones, so machined parts catch the light along their edges. Clamped to a third of the box's
+    // smallest side.
+    double bevel = 0;
 
     // Axis-aligned box.
     void box(V3 mn, V3 mx, RGBA c, int layer = 0);
+    // Box with chamfered edges and corners (b: chamfer size), edge normals blended so the bevel shades round.
+    void bevelBox(V3 mn, V3 mx, double b, RGBA c, int layer = 0);
     // Box with a centre, half sizes and a rotation about its own centre.
     void boxRot(V3 center, V3 half, const Mat3& rot, RGBA c, int layer = 0);
     // Cylinder / frustum between two points (n sides, end caps included).
@@ -75,6 +84,9 @@ public:
     // Ellipsoid (or a band of it between two latitudes, in radians from the equator), smoothly shaded.
     void ellipsoid(V3 c, V3 r, int nLon, int nLat, RGBA col, double lat0 = -1.5707963267948966,
                    double lat1 = 1.5707963267948966);
+    // A slab: the outline pts (y, z) in the side plane, any simple polygon (concave is fine), extruded from x0 to
+    // x1. Side walls follow the outline (smooth across gentle bends, sharp at corners); the faces are triangulated.
+    void prism(const std::vector<std::pair<double, double>>& pts, double x0, double x1, RGBA c, int layer = 0);
     // One flat face, optionally lit from both sides.
     void quad(V3 a, V3 b, V3 c, V3 d, RGBA col, int layer = 0, bool twoSided = false, bool emissive = false);
     void append(const Model& other);
@@ -104,6 +116,9 @@ struct Light {
     double ambient = 0.62;
     double brightness = 1.0;     // overall scene light (night, rain ...)
     double flash = 0;            // 0..1: every surface mixed towards white (a hit)
+    // Raster3D only: light every pixel from its interpolated normal, with Blinn specular from Poly3::gloss and a
+    // soft sky reflection (used for the first-person gun, which fills a lot of the screen).
+    bool perPixel = false;
 };
 
 // Transform, cull, light and project. Output is sorted back to front.

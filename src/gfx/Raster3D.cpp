@@ -24,6 +24,7 @@ struct Vtx {
 struct SV {
     double x, y, iz, s;
     V3 uvz;
+    V3 nz, pz;   // normal and view-space position over depth (per-pixel lighting)
 };
 
 struct Prepared {
@@ -179,6 +180,8 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
             s.y = cam.cy - cam.f * c[k].v.y * s.iz;
             s.s = shadeOf(c[k].n, p, L, light) * s.iz;
             s.uvz = c[k].uv * s.iz;
+            s.nz = c[k].n * s.iz;
+            s.pz = c[k].v * s.iz;
             minX = std::min(minX, s.x);
             maxX = std::max(maxX, s.x);
             minY = std::min(minY, s.y);
@@ -196,7 +199,7 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
     if (x1 <= x0 || y1 <= y0) {
         return false;
     }
-    const int ss = (x1 - x0) * (y1 - y0) > kSSMaxPixels ? 1 : kSS;
+    const int ss = (x1 - x0) * (y1 - y0) > kSSMaxPixels && !clip.alwaysSupersample ? 1 : kSS;
     const int sw = (x1 - x0) * ss;
     const int sh = (y1 - y0) * ss;
     const double flash = std::max(0.0, std::min(1.0, light.flash));
@@ -309,15 +312,42 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
                             continue;
                         }
                     }
-                    const double s = (w0 * a.s + w1 * b.s + w2 * c.s) * z;
                     RGBA base = p.color;
                     if (p.pattern == 1) {
                         const int band = camoBand((a.uvz * w0 + b.uvz * w1 + c.uvz * w2) * z);
                         base = band == 1 ? p.color2 : band == 2 ? p.color3 : p.color;
                     }
-                    const uint32_t r = static_cast<uint32_t>(clamp255(base.r * s + (255 - base.r * s) * flash));
-                    const uint32_t g = static_cast<uint32_t>(clamp255(base.g * s + (255 - base.g * s) * flash));
-                    const uint32_t bl = static_cast<uint32_t>(clamp255(base.b * s + (255 - base.b * s) * flash));
+                    double cr, cg, cb;
+                    if (light.perPixel && !p.emissive) {
+                        V3 n = normalized((a.nz * w0 + b.nz * w1 + c.nz * w2) * z);
+                        const V3 view = normalized((a.pz * w0 + b.pz * w1 + c.pz * w2) * -z);
+                        if (p.twoSided && dot(n, view) < 0) {
+                            n = n * -1.0;
+                        }
+                        const double nv = std::max(0.0, dot(n, view));
+                        const double diff = std::max(0.0, dot(n, L));
+                        const double s = std::max(0.0, light.ambient + (1.15 - light.ambient) * diff + 0.10 * n.y)
+                                * light.brightness;
+                        double spec = 0, fres = 0;
+                        if (p.gloss > 0) {
+                            const double nh = std::max(0.0, dot(n, normalized(L + view)));
+                            const double e = 10.0 + p.gloss * 70.0;
+                            spec = p.gloss * std::pow(nh, e) * (0.6 + 0.6 * p.gloss) * diff * light.brightness * 255.0;
+                            const double rim = 1.0 - nv;
+                            fres = p.gloss * rim * rim * rim * 0.45 * light.brightness * (0.5 + 0.5 * std::max(0.0, n.y + 0.4));
+                        }
+                        cr = base.r * s + spec + fres * 175;
+                        cg = base.g * s + spec + fres * 190;
+                        cb = base.b * s + spec + fres * 210;
+                    } else {
+                        const double s = (w0 * a.s + w1 * b.s + w2 * c.s) * z;
+                        cr = base.r * s;
+                        cg = base.g * s;
+                        cb = base.b * s;
+                    }
+                    const uint32_t r = static_cast<uint32_t>(clamp255(cr + (255 - cr) * flash));
+                    const uint32_t g = static_cast<uint32_t>(clamp255(cg + (255 - cg) * flash));
+                    const uint32_t bl = static_cast<uint32_t>(clamp255(cb + (255 - cb) * flash));
                     if (!t.blend) {
                         zbuf[idx] = static_cast<float>(iz);
                         cbuf[idx] = (r << 16) | (g << 8) | bl;

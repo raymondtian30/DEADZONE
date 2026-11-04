@@ -3,6 +3,7 @@
 Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Backlog (open)
+- Guns: the upper receiver of the SMG/sniper/LMG/shotgun is still the M4 slab, the shotgun has the M4 lower; revolver frame and pistol slides are bevelled boxes; flat prism sides on wooden stocks could take a gentle curve.
 - GPU renderer follow-ups (v11.0.0 review): PBO/async readback and an R32F linear-depth target; dirty flag for paint uploads; cached uniform locations; consistent box winding so back faces can be culled; glass in its own mesh (no full rebuild per pane) with falling shards; car/rack/desk silhouettes vs collision; free GL objects before `CloseWindow`; lightning in the sky shader; whiteboards, prints and rain streaks as decals; fade the shadow-map edge.
 000. **[P2] Waiting for the user**: which clothing items need rework (uniform, helmets, NVG, vest, gloves, pack, face gear, skin?) and what looks wrong; which gun/view shows the unaligned barrel (side and top views of the M4 look aligned; the first-person hip view angles the gun toward the crosshair by design).
 00b. **[P3] Gunsmith**: grip slide range is not per-gun (at the extremes it can sit in the support hand or push bipod legs past the handguard); check each railed gun in `gunview --bare`.
@@ -26,6 +27,8 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v11.4.0 Guns drawn through the depth rasteriser with per-pixel light/specular, bevelled boxes, profile prisms (stocks, lower, grip, trigger guard, AK receiver, tube red dot, pistol grips); reloads swing the gun about the grip so the magazine change and the fresh rounds are on screen.
+- v11.3.1 Whole windows centred per wall (no half windows at corners, doors, partitions).
 - v11.1.0: walking and running animation, rifle weight and idle breathing/weight shifting on the 3D soldier (user request).
 - v11.0.0: the world is real textured 3D on the GPU with sun shadows (user request: "actually 3D, like Roblox, with shadows").
 - User batch (v10.36.0): staircases are modelled geometry (8 treads per flight, darker risers, a kerb round a down stairwell, all tagged `kTintStep` so they never block movement, paths, shots or sight); a building with an upper floor is drawn two storeys tall from outside (second window row, cornice, plinth) and casts a shadow twice as long; the suppressor became a $300 MUZZLE attachment (the side toggles in the gunsmith and the loadout tab are gone, old profiles migrate); the 8x scope tube is 40 % shorter; enemies are sharper (wider FOV, longer sight, faster identification, slower decay, longer alert hold) without touching what they can hear; the stair camera eases instead of snapping. New screenshot flag `--outside`.

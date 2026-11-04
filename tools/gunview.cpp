@@ -15,6 +15,7 @@
 #include "core/Weapons.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
+#include "gfx/Raster3D.h"
 #include "raylib.h"
 
 namespace {
@@ -140,8 +141,21 @@ int main(int argc, char** argv) {
             m3::Xform xf;
             if (view == 0) {
                 gunmodel::Pose hp = gunmodel::hipPose(id);
-                xf.r = m3::Mat3::rotY(hp.yaw) * m3::Mat3::rotX(hp.pitch);
-                xf.t = hp.pos;
+                // Mid-reload the gun is turned the way the game turns it (gunmodel::reloadTilt).
+                gunmodel::ReloadTilt rt = gunmodel::reloadTilt(id, gunmodel::magReloadDip(reloadT));
+                if (const char* tune = std::getenv("GV_TILT")) {   // "mx,my,mz,pitch,yaw,roll" at full dip, for tuning
+                    const double d = gunmodel::magReloadDip(reloadT);
+                    double v[6] = {0, 0, 0, 0, 0, 0};
+                    std::sscanf(tune, "%lf,%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+                    rt.move = {v[0] * d, v[1] * d, v[2] * d};
+                    rt.pitch = v[3] * d;
+                    rt.yaw = v[4] * d;
+                    rt.roll = v[5] * d;
+                    if (const char* pv = std::getenv("GV_PIVOT")) {
+                        std::sscanf(pv, "%lf,%lf,%lf", &rt.pivot.x, &rt.pivot.y, &rt.pivot.z);
+                    }
+                }
+                xf = gunmodel::tiltedPose(hp.pitch, hp.yaw, 0, hp.pos, rt);
             } else if (view == 1) {
                 gunmodel::Pose ap = gunmodel::adsPose(id, gun);
                 xf.r = m3::Mat3();
@@ -160,14 +174,22 @@ int main(int argc, char** argv) {
                     xf.t.y = 0.03;   // the handguns hang below the bore: centre them
                 }
             }
-            std::vector<m3::Poly2> polys;
-            m3::render(gun.model, xf, cam, light, polys);
-            for (const m3::Poly2& q : polys) {
-                fillPoly(img, q);
-                if (true) {
-                    for (int i = 0; i < q.n; i++) {
-                        int j = (i + 1) % q.n;
-                        edge(img, q.x[i], q.y[i], q.x[j], q.y[j], RGBA(0, 0, 0, 60));
+            light.perPixel = true;
+            m3::RasterClip clip;
+            clip.alwaysSupersample = true;
+            m3::RasterOut ro;
+            if (m3::rasterize(gun.model, xf, cam, light, img.w, img.h, nullptr, 1.0, ro, clip)) {
+                for (int y = 0; y < ro.h; y++) {
+                    for (int x = 0; x < ro.w; x++) {
+                        const uint32_t c = ro.rgba[static_cast<size_t>(y) * ro.w + x];
+                        const int al = static_cast<int>(c >> 24);
+                        if (al == 0) {
+                            continue;
+                        }
+                        unsigned char* d = &img.px[(static_cast<size_t>(ro.y0 + y) * img.w + ro.x0 + x) * 4];
+                        d[0] = static_cast<unsigned char>(((c & 255) * al + d[0] * (255 - al)) / 255);
+                        d[1] = static_cast<unsigned char>((((c >> 8) & 255) * al + d[1] * (255 - al)) / 255);
+                        d[2] = static_cast<unsigned char>((((c >> 16) & 255) * al + d[2] * (255 - al)) / 255);
                     }
                 }
             }
@@ -186,7 +208,7 @@ int main(int argc, char** argv) {
             char name[256];
             std::snprintf(name, sizeof name, "%s/gun_%d_%s%s.png", dir.c_str(), id, view == 0 ? "hip" : view == 1 ? "ads" : view == 2 ? "side" : view == 3 ? "top" : "back", reloadT >= 0 ? ("_rl" + std::to_string(static_cast<int>(reloadT * 100))).c_str() : "");
             save(img, name);
-            std::printf("%s  polys %zu  muzzle screen %.0f,%.0f\n", name, polys.size(), mp.x, mp.y);
+            std::printf("%s  polys %zu  muzzle screen %.0f,%.0f\n", name, gun.model.polys.size(), mp.x, mp.y);
         }
     }
     return 0;

@@ -19,6 +19,7 @@
 //   --pos X Y                       start at a map position (screenshots; combine with --yaw)
 //   --darken                        put out every other light (screenshots)
 //   --holster / --orbit RAD         hands empty / swing the third-person camera round by RAD (screenshots)
+//   --reload F                      empty the magazine and show the reload F (0..1) of the way through (add --frames 2)
 //   --melee K                       start a swing of melee weapon K (use --frames to pick the moment; screenshots)
 //   --kill                          down the nearest soldier (with --frame-enemy, --frames 30)
 //   --blast                         a grenade fireball ahead (use --frames 20)
@@ -163,6 +164,7 @@ int main(int argc, char** argv) {
     bool aimShot = false;
     bool shatterShot = false;
     int meleeShot = -1;
+    double reloadShot = -1;
     int railMenuShot = -1;
     bool holsterShot = false;
     double orbitShot = 0;
@@ -257,6 +259,8 @@ int main(int argc, char** argv) {
             holsterShot = true;
         } else if (std::strcmp(argv[i], "--orbit") == 0 && i + 1 < argc) {
             orbitShot = std::atof(argv[++i]);
+        } else if (std::strcmp(argv[i], "--reload") == 0 && i + 1 < argc) {
+            reloadShot = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--melee") == 0 && i + 1 < argc) {
             meleeShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--darken") == 0) {
@@ -381,6 +385,10 @@ int main(int argc, char** argv) {
             game.newLevel(options.layout);
             game.skipFade();
             game.meleeKey();   // start swinging: pick the frame with --frames
+        }
+        if (reloadShot >= 0) {
+            game.skipFade();
+            game.startReloadAt(reloadShot);   // with --frames 2 the frame shows this moment of the reload
         }
         if (stairsShot > 0) {
             game.standByStairs(stairsShot == 2);

@@ -6,6 +6,12 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 - Phase: medkit + shotgun reload (v11.3.0). `make` clean, `make test` **207 tests, 199702 checks, 0 failures**.
 - Branch: main.
 
+## Gun detail and visible reloads (v11.4.0)
+- Viewmodel, melee and gunsmith preview use `m3::rasterize` (`Game::drawHeldModel`; `Light::perPixel`, `RasterClip::alwaysSupersample`) instead of the painter's `m3::render`. Hands no longer forced over the gun (real depth).
+- `Model::bevel` (B sets 3.2 mm) makes boxes `bevelBox`; `Model::prism` extrudes concave outlines (ear clipping); cylinder caps are fans; `B::cyl` raises side counts; `finish()` sets gloss.
+- Reload pose: `gunmodel::reloadTilt` + `tiltedPose` (turn about the grip, pivot `(0,-0.05,-0.12)`), shared by the game and gunview; `magReloadDip`. Support elbow follows the hand while it is off the gun. Fresh magazine shows two rounds. `--reload F` screenshot flag (with `--frames 2`); `GV_TILT`/`GV_PIVOT` env in gunview for tuning.
+- Seen: gunview offline renders (all guns side-on, M4/AK/LMG/M9/shotgun/revolver reload sequences) and in-game hip/ADS frames before the reload pose change. **Not seen in game:** the reload swing (display went away mid-session; gunview reproduces the pose).
+
 ## Whole windows (v11.3.1)
 - `windows::Row` / `rowFor` (Windows.h): whole windows at 260 pitch, centred on each wall with a 36-unit margin, max 31. `Game::computeWindowRow` drops a window that a Brick/Concrete/Plaster full-height wall meets mid-wall (not at its ends). Rows cached in `windowRows_` (key walls.data()+size; refreshed at the start of `updateGame`/`render` and after the floor swaps in `strikeGroundEnemy`/`buildBelowMesh`; invalidated by adoptLayout/restoreFrom/onMapBuilt/prop destruction). Stale cache falls back to direct computation (thread-safe). `paneAge` cleared on level change. Seen on screen: town facades, GPU and `--classic`.
 

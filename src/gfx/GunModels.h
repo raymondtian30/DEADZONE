@@ -59,6 +59,18 @@ struct Pose {
     double pitch = 0;   // positive drops the muzzle, negative raises it
 };
 Pose hipPose(int weapon);
+// How far a reload brings the gun round (dip 0 normal .. 1 fully turned): toward the middle of the screen, muzzle up
+// and canted so the magazine well (or loading port) faces you and the new rounds can be seen going in.
+struct ReloadTilt {
+    m3::V3 move;
+    double pitch = 0, yaw = 0, roll = 0;
+    m3::V3 pivot;   // the turn is about this model point (the butt, at the shoulder), not the receiver
+};
+// Applies a tilt to a gun placed by rotation r and translation t (r = rotZ(roll) * rotY(yaw) * rotX(pitch) order).
+m3::Xform tiltedPose(double pitch, double yaw, double roll, m3::V3 pos, const ReloadTilt& tilt);
+ReloadTilt reloadTilt(int weapon, double dip);
+// The dip for a magazine reload at progress t (0..1): turned in over the first quarter, out over the last.
+double magReloadDip(double t);
 Pose adsPose(int weapon, const Result& gun);
 
 } // namespace gunmodel

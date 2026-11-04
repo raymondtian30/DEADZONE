@@ -5,6 +5,7 @@
 #include "gfx/Canvas.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
+#include "gfx/Raster3D.h"
 
 using namespace cfg;
 
@@ -500,19 +501,17 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     pitch += recoil * 0.0048;   // +pitch lifts the muzzle (y' = y cos + z sin), so the front of the gun climbs, not the stock
     pos.y += recoil * 0.0008;
 
-    // Reload / equipping a utility: the gun drops away and tips.
-    // A reload only tips and lowers the gun a little: it stays in view so the magazine change shows.
-    pos.y -= 0.20 * throwDip() + 0.05 * reloadDip();
-    pitch += 0.55 * throwDip() + 0.20 * reloadDip();
-    roll += 0.30 * reloadDip();   // canted so the magazine well shows
+    // Equipping a utility: the gun drops away and tips. A reload brings it round toward the middle of the screen,
+    // canted, so the magazine well or loading port faces you and the rounds can be seen going in.
+    pos.y -= 0.20 * throwDip();
+    pitch += 0.55 * throwDip();
+
     // The gun sits lower in a crouch, but down the sights it must stay lined up with the crosshair, so the
     // drop fades out as the sights come up (the lowered eye already comes from the camera).
     pos.y -= player.crouchAmount * 0.05 * (1.0 - ads01) + player.jumpH * 0.12;
 
-    Xform x;
-    x.r = Mat3::rotZ(roll) * Mat3::rotY(yaw) * Mat3::rotX(pitch);
-    x.t = pos;
-    return x;
+    const gunmodel::ReloadTilt rt = gunmodel::reloadTilt(player.slotWeapon[player.weapon], reloadDip() * (1.0 - a));
+    return gunmodel::tiltedPose(pitch, yaw, roll, pos, rt);
 }
 
 // The melee swing: ready, windup back and up, a fast cut across and down, recover.
@@ -553,23 +552,7 @@ void Game::drawMelee(Canvas& g) const {
     const Camera cam = viewmodelCamera();
     Light light;
     light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
-    std::vector<Poly2> polys;
-    m3::render(model, xf, cam, light, polys);
-    g.setStroke(1);
-    for (const Poly2& q : polys) {
-        double xs[8], ys[8];
-        for (int i = 0; i < q.n; i++) {
-            xs[i] = q.x[i];
-            ys[i] = q.y[i];
-        }
-        g.setColor(q.color);
-        g.fillPolygon(xs, ys, q.n);
-        g.setColor(RGBA(0, 0, 0, 58));
-        for (int i = 0; i < q.n; i++) {
-            const int j = (i + 1) % q.n;
-            g.drawLine(xs[i], ys[i], xs[j], ys[j]);
-        }
-    }
+    drawHeldModel(g, model, xf, cam, light);
 }
 
 // A gun with its attachments, turning slowly side-on, for the gunsmith. (cx, cy) is the middle of it
@@ -609,23 +592,7 @@ Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, doubl
     const m3::V3 mid = xf.r.mul({0.0, 0.0, (zMin + zMax) / 2});
     xf.t = {-mid.x, 0.015 - mid.y, dist - mid.z};
     m3::Light light;
-    std::vector<m3::Poly2> polys;
-    m3::render(model, xf, cam, light, polys);
-    g.setStroke(1);
-    for (const m3::Poly2& q : polys) {
-        double xs[8], ys[8];
-        for (int i = 0; i < q.n; i++) {
-            xs[i] = q.x[i];
-            ys[i] = q.y[i];
-        }
-        g.setColor(q.color);
-        g.fillPolygon(xs, ys, q.n);
-        g.setColor(RGBA(0, 0, 0, 58));
-        for (int i = 0; i < q.n; i++) {
-            const int j = (i + 1) % q.n;
-            g.drawLine(xs[i], ys[i], xs[j], ys[j]);
-        }
-    }
+    drawHeldModel(g, model, xf, cam, light);
     // Handles for the parts that slide on the rails.
     auto screen = [&](const m3::V3& p) {
         const m3::V3 s = m3::project(xf.apply(p), cam);
@@ -655,6 +622,17 @@ Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, doubl
     return handles;
 }
 
+void Game::drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf, const m3::Camera& cam,
+                         m3::Light light) const {
+    light.perPixel = true;
+    m3::RasterClip clip;
+    clip.alwaysSupersample = true;
+    static thread_local m3::RasterOut out;
+    if (m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out, clip)) {
+        g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
+    }
+}
+
 // The gun in perspective, pointing down the view, with the player's gloved
 // hands and sleeves. Built each frame (a few hundred polygons).
 void Game::drawViewmodel(Canvas& g) const {
@@ -664,8 +642,6 @@ void Game::drawViewmodel(Canvas& g) const {
     const m3::Camera cam = viewmodelCamera();
     m3::Light light;
     light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
-    std::vector<m3::Poly2> polys;
-    m3::render(gun.model, xf, cam, light, polys);
     // Muzzle flash at the projected tip. Aiming down the sights the muzzle is beyond the gun, so the flash is
     // painted first and the gun's own body stays in front of it; from the hip it goes on top.
     const m3::V3 tipView = xf.apply(gun.muzzle);
@@ -695,21 +671,7 @@ void Game::drawViewmodel(Canvas& g) const {
         drawFlash();
     }
     g.setStroke(1);
-    for (const m3::Poly2& q : polys) {
-        double xs[8], ys[8];
-        for (int i = 0; i < q.n; i++) {
-            xs[i] = q.x[i];
-            ys[i] = q.y[i];
-        }
-        g.setColor(q.color);
-        g.fillPolygon(xs, ys, q.n);
-        // A faint dark outline keeps the small parts readable.
-        g.setColor(RGBA(0, 0, 0, 58));
-        for (int i = 0; i < q.n; i++) {
-            int j = (i + 1) % q.n;
-            g.drawLine(xs[i], ys[i], xs[j], ys[j]);
-        }
-    }
+    drawHeldModel(g, gun.model, xf, cam, light);
     if (!flashBehind) {
         drawFlash();
     }

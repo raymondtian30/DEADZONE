@@ -342,6 +342,14 @@ public:
     void dropDemoGrenade();
     void moveToCenter();
     void skipFade() { fadeIn = 0; }
+    // Screenshots: empty the magazine and freeze-frame a reload at `frac` of the way through (add --frames 2).
+    void startReloadAt(double frac) {
+        player.mag[player.weapon] = 0;
+        startReload();
+        if (player.reloading) {
+            player.reloadT = std::max(0.0, std::min(0.999, frac)) * player.reloadTotal;
+        }
+    }
 
 private:
     friend struct GameTest;
