@@ -57,6 +57,7 @@ void Game::loadSounds() {
     };
     sfx.shotgunPump = realOr("shotgun_pump", "shotgun_pump", 2);
     sfx.shotgunReload = realOr("shotgun_reload", "shotgun_reload", 2);
+    sfx.shotgunShell = audio.hasFile("sounds/real/shotgun_shell") ? audio.loadSample("sounds/real/shotgun_shell", 3) : -1;
     sfx.reloadPistol = audio.hasFile("sounds/real/reload_pistol") ? audio.loadSample("sounds/real/reload_pistol", 2) : -1;
     sfx.flashbang = audio.loadSample("sounds/flashbang", 3);
     sfx.thunderFar = audio.loadSample("sounds/thunder_far", 2);
@@ -267,6 +268,15 @@ void Game::kickSound(double x, double y) {
     }
     audio.playTone(70 + rand.nextDouble() * 15, 160, 0.9);
     audio.playTone(300 + rand.nextDouble() * 60, 90, 0.35, 30);
+}
+
+void Game::shellInSound() {
+    if (audio.valid(sfx.shotgunShell)) {
+        playLocal(sfx.shotgunShell, 0.8, 0.96 + rand.nextDouble() * 0.08);
+        return;
+    }
+    audio.playTone(540 + rand.nextDouble() * 60, 40, 0.18);
+    audio.playTone(260, 60, 0.2, 60);
 }
 
 void Game::reloadSound() {

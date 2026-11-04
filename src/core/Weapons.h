@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include "core/Balance.h"
 #include "core/Config.h"
 
@@ -216,5 +218,26 @@ struct Loadout {
     int mags[2] = {4, 2};                   // spare full magazines
     int boxes[2] = {0, 0};                  // ammo boxes
 };
+
+// A pump shotgun is loaded one shell at a time through the port, so a reload takes longer the emptier
+// the tube is. The phases scale with the gun's reload time (2.5 s stock): lift, one slot per shell,
+// a rack when the gun was empty (nothing chambered), then the gun comes back up.
+struct ShellPlan {
+    double start, each, rack, end;   // seconds
+    int shells;                      // shells to load
+    bool racks;                      // the gun was empty: rack once the shells are in
+    double total() const { return start + each * shells + (racks ? rack : 0) + end; }
+    double shellsDone() const { return start + each * shells; }   // when the last shell is in
+};
+inline ShellPlan shellPlan(double reloadTime, int inGun, int magSize, int spare) {
+    ShellPlan p;
+    p.start = reloadTime * 0.16;
+    p.each = reloadTime * 0.20;
+    p.rack = reloadTime * 0.20;
+    p.end = reloadTime * 0.12;
+    p.shells = std::max(0, std::min(magSize - inGun, spare));
+    p.racks = inGun <= 0;
+    return p;
+}
 
 } // namespace loadout

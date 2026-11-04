@@ -38,7 +38,7 @@ is required; credit is given anyway. All output is mono 16-bit 44.1 kHz WAV.
 | `step_wood_1..5` (cut from one walking recording) | https://opengameart.org/content/steps-in-wood-floor | mikeask | CC0 |
 | `step_puddle_1..2` (water splashes, used as puddle steps) | https://opengameart.org/content/water-splash-and-sand-footsteps | peludo | CC0 |
 | `reload_pistol` (pistol, machine pistol and SMG reloads: magazine out, magazine in, slide racked) | https://opengameart.org/content/handgun-reload-sound-effect (`reload.wav`) | zer0_sol | CC0 |
-| `shotgun_pump` (Rack) and `shotgun_reload` (Shell in Chamber), replacing the toy-shotgun clips | https://opengameart.org/content/shotgun-reload-sound-effects (`shotgunsounds.zip`) | zer0_sol | CC0 |
+| `shotgun_pump` (Rack) and `shotgun_reload` (Shell in Chamber), replacing the toy-shotgun clips; `shotgun_shell` is the first 0.38 s of `shotgun_reload` (one shell going in) | https://opengameart.org/content/shotgun-reload-sound-effects (`shotgunsounds.zip`) | zer0_sol | CC0 |
 
 Gun source clips per class (library file names): rifle AR-15 `D_32P`/`D_24P` and SKS `U_14P`/`U_19P`; lmg AK-47 `C_28P`/`C_31P`;
 smg Carl Gustav M45 `G_31P`/`G_20P` and PPSh `P_30P`/`P_16P`; pistol Walther PPQ `X_39P`/`X_31P` and 1911 `A_42P`/`A_34P`;

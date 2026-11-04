@@ -1647,6 +1647,85 @@ TEST(reload_animation_moves_the_hand_and_the_magazine) {
     }
 }
 
+TEST(shotgun_reload_time_depends_on_the_shells_it_takes) {
+    using namespace loadout;
+    const double rt = def(SHOTGUN).reloadTime;
+    const ShellPlan one = loadout::shellPlan(rt, 5, 6, 30);
+    const ShellPlan four = loadout::shellPlan(rt, 2, 6, 30);
+    const ShellPlan empty = loadout::shellPlan(rt, 0, 6, 30);
+    CHECK(one.shells == 1 && four.shells == 4 && empty.shells == 6);
+    CHECK(!one.racks && !four.racks && empty.racks);           // only an empty gun is racked
+    CHECK(one.total() < four.total() && four.total() < empty.total());
+    CHECK(one.total() < rt && empty.total() > rt);              // topping up is quick, a dry tube slow
+    CHECK(loadout::shellPlan(rt, 2, 6, 2).shells == 2);         // never more than are carried
+}
+
+TEST(shotgun_loads_shell_by_shell_and_firing_stops_the_reload) {
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.primary = loadout::SHOTGUN;
+    t.applyKit(k);
+    Player& p = t.player();
+    const double rt = loadout::def(loadout::SHOTGUN).reloadTime;
+    // Two shells fired: two go back in, one at a time.
+    p.mag[0] = 4;
+    const int spare = p.reserve[0];
+    t.game.startReload();
+    CHECK(p.reloading && p.shellReload && p.reloadShells == 2);
+    const loadout::ShellPlan sp = loadout::shellPlan(rt, 4, 6, spare);
+    CHECK(std::fabs(p.reloadTotal - sp.total()) < 1e-9);
+    t.run(sp.start + sp.each * 0.5);
+    CHECK(p.mag[0] == 4);
+    t.run(sp.each);
+    CHECK(p.mag[0] == 5 && p.reserve[0] == spare - 1);          // first shell in
+    t.run(sp.each);
+    CHECK(p.mag[0] == 6 && p.reserve[0] == spare - 2);
+    t.run(sp.end + 0.1);
+    CHECK(!p.reloading);
+    // From empty: shells, then a rack. Pulling the trigger after two shells cuts to the rack.
+    p.mag[0] = 0;
+    const loadout::ShellPlan dry = loadout::shellPlan(rt, 0, 6, p.reserve[0]);
+    t.game.startReload();
+    CHECK(p.reloadRacks && std::fabs(p.reloadTotal - dry.total()) < 1e-9);
+    t.run(dry.start + dry.each * 2 + 0.05);
+    CHECK(p.mag[0] == 2);
+    t.shoot();
+    CHECK(p.mag[0] == 2 && p.reloading && p.reloadShells == 2);   // no shot yet: the gun is racked first
+    t.run(dry.rack + dry.end + 0.1);
+    CHECK(!p.reloading && p.mag[0] == 2);
+    // Not empty: pulling the trigger between shells fires straight away.
+    t.game.startReload();
+    t.run(sp.start + sp.each + 0.05);
+    CHECK(p.mag[0] == 3);
+    t.shoot();
+    CHECK(!p.reloading && p.mag[0] == 2);
+    // Nothing in yet: the press is ignored and loading goes on.
+    t.game.startReload();
+    t.run(0.05);
+    t.shoot();
+    CHECK(p.reloading && p.mag[0] == 2);
+    t.run(rt * 3);
+    // Shells dropped from the pack mid-reload: the reload ends after the ones already in.
+    p.mag[0] = 0;
+    p.reserve[0] = 10;
+    t.game.startReload();
+    t.run(dry.start + dry.each + 0.05);
+    CHECK(p.mag[0] == 1);
+    p.reserve[0] = 0;
+    t.run(0.05);
+    CHECK(p.reloadShells == 1 && p.reloadTotal < dry.total());
+    t.run(dry.rack + dry.end + 0.1);
+    CHECK(!p.reloading && p.mag[0] == 1);
+    // Switching guns mid-reload keeps the shells already in.
+    p.mag[0] = 2;
+    p.reserve[0] = 10;
+    t.game.startReload();
+    t.run(sp.start + sp.each + 0.05);
+    t.select(1);
+    CHECK(!p.reloading && p.mag[0] == 3 && p.reserve[0] == 9);
+}
+
 TEST(reload_rack_comes_after_the_magazine_is_seated) {
     CHECK(gunmodel::reloadRack(-1) == 0 && gunmodel::reloadRack(0.5) == 0 && gunmodel::reloadRack(0.84) == 0);
     CHECK(gunmodel::reloadRack(0.92) > 0.99);
@@ -3921,7 +4000,7 @@ TEST(crouched_shots_hit_at_every_range_like_standing_ones) {
     }
 }
 
-TEST(a_medkit_heals_you_over_a_few_seconds_and_can_be_interrupted) {
+TEST(a_medkit_heals_you_over_a_few_seconds_and_getting_hit_does_not_stop_it) {
     GameTest t;
     t.setMap({});
     t.placePlayer(1000, 1000, 0);
@@ -3943,16 +4022,31 @@ TEST(a_medkit_heals_you_over_a_few_seconds_and_can_be_interrupted) {
     t.setHealth(40);
     t.medkit();
     CHECK(t.healT() == 0);                              // none left
-    // Getting hit breaks it off and keeps the medkit.
+    // Getting hit does not break it off: the full 75 lands on what is left (50, hit down to 10, ends at 85).
     GameTest u;
     u.setMap({});
     u.placePlayer(1000, 1000, 0);
-    u.setHealth(40);
+    u.setHealth(50);
     u.medkit();
     u.run(1.0);
-    u.hit(10);
+    u.setHealth(10);
     u.run(0.3);
-    CHECK(u.healT() == 0 && u.medkits() == 2 && u.player().health < 40);
+    CHECK(u.healT() > 0 && u.medkits() == 2);
+    u.run(1.0);
+    CHECK(u.healT() == 0 && u.medkits() == 1 && std::fabs(u.player().health - 85) < 1e-9);
+    // A real round mid-treatment does not stop it either.
+    GameTest h;
+    h.setMap({});
+    h.placePlayer(1000, 1000, 0);
+    h.setHealth(40);
+    h.medkit();
+    h.run(1.0);
+    h.hit(10);
+    h.run(0.3);
+    CHECK(h.healT() > 0 && h.player().health < 40);
+    const double left = h.player().health;
+    h.run(1.0);
+    CHECK(h.healT() == 0 && h.medkits() == 1 && std::fabs(h.player().health - std::min(100.0, left + bal::MEDKIT_HEAL)) < 1e-9);
     // While treating: no firing, slow walking.
     GameTest v;
     v.setMap({});

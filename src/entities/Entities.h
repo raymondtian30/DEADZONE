@@ -59,13 +59,18 @@ struct Player {
     bool suppressors[2] = {false, false};   // a can fitted to the primary / the secondary (a muzzle attachment)
     bool reloading = false;
     double reloadT = 0;
+    double reloadTotal = 1;       // length of this reload (a shotgun's depends on how many shells go in)
+    bool shellReload = false;     // this reload loads shells one at a time (pump shotgun)
+    int reloadShells = 0;         // shotgun: shells to load this reload
+    int reloadLoaded = 0;         // shotgun: shells pushed in so far
+    bool reloadRacks = false;     // shotgun: the gun was empty, so it is racked once the shells are in
+    bool reloadRackDone = false;  // shotgun: the rack has been worked this reload
     double jumpH = 0;             // how high off the floor (0 = standing)
     double jumpV = 0;
     bool laserOn = true;          // a fitted laser sight is switched on
     bool flashOn = true;          // a fitted flashlight is switched on
     int medkits = 2;
     double healT = 0;             // seconds left using a medkit (0: not healing)
-    double healLastHp = 100;      // health last frame: taking a hit interrupts the treatment
     bool holstered = false;       // hands empty: no gun in hand
     int melee = loadout::KNIFE;   // the blade or bar on your belt
     double meleeT = 0;            // seconds left in the swing

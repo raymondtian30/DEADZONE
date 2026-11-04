@@ -484,7 +484,7 @@ void Game::drawStatusCard(Canvas& g) {
 
     if (player.reloading || player.loadT > 0) {
         int barW = cardW - 28;
-        const double frac = player.reloading ? player.reloadT / wd.reloadTime : 1.0 - player.loadT / player.loadTotal;
+        const double frac = player.reloading ? player.reloadT / player.reloadTotal : 1.0 - player.loadT / player.loadTotal;
         int filled = static_cast<int>(barW * std::min(1.0, frac));
         g.setColor(pal::DarkGray);
         g.fillRect(cardX + 14, cardY + cardH - 12, barW, 5);

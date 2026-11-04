@@ -190,6 +190,12 @@ void Game::shootOne() {
     if (now - lastShot < wd.fireDelay) {
         return;
     }
+    if (player.reloading && triggerEdge && !utilEquipped && !medEquipped) {
+        if (!stopShellReload()) {
+            triggerEdge = false;   // the press went into stopping the reload
+            return;
+        }
+    }
     if (player.reloading || utilEquipped || medEquipped) {
         return;
     }
@@ -455,22 +461,21 @@ void Game::useMedkit() {
     player.loadT = 0;
     player.burstLeft = 0;
     player.healT = bal::MEDKIT_TIME;
-    player.healLastHp = player.health;
-    shootMsg("HEALING...  (DON'T GET HIT)");
+    shootMsg("HEALING...");
     playerNoise(36, sound::Category::Reload, "MEDKIT");
     audio.playTone(420, 50, 0.08);
 }
 
-// Treatment takes a few seconds, slowly, with the gun down. Getting hit or swinging a blade interrupts it.
+// Treatment takes a few seconds, slowly, with the gun down. Taking hits does not stop it: the full amount is
+// added on top of whatever health is left when it ends. Swinging a blade breaks it off (on death the update
+// stops running, and respawning clears it).
 void Game::updateHeal(double dt) {
     if (player.healT <= 0) {
-        player.healLastHp = player.health;
         return;
     }
-    if (player.health < player.healLastHp - 0.01 || player.meleeT > 0 || player.health <= 0) {
+    if (player.meleeT > 0 || player.health <= 0) {
         player.healT = 0;
         shootMsg("TREATMENT INTERRUPTED");
-        player.healLastHp = player.health;
         return;
     }
     player.healT = std::max(0.0, player.healT - dt);
@@ -481,7 +486,6 @@ void Game::updateHeal(double dt) {
         audio.playTone(660, 90, 0.14);
         audio.playTone(990, 140, 0.14, 100);
     }
-    player.healLastHp = player.health;
 }
 
 double Game::carryKg() const {
@@ -628,10 +632,59 @@ void Game::startReload() {
     if (player.mag[player.weapon] >= wd.magSize || player.reserve[player.weapon] <= 0) {
         return;
     }
-    reloadSound();
     playerNoise(bal::NOISE_RELOAD, sound::Category::Reload, "RELOADING");
     player.reloading = true;
     player.reloadT = 0;
+    player.shellReload = wd.style == loadout::GunStyle::Shotgun;
+    if (player.shellReload) {
+        const loadout::ShellPlan sp = loadout::shellPlan(wd.reloadTime, player.mag[player.weapon], wd.magSize,
+                                                         player.reserve[player.weapon]);
+        player.reloadShells = sp.shells;
+        player.reloadLoaded = 0;
+        player.reloadRacks = sp.racks;
+        player.reloadTotal = sp.total();
+        player.reloadRackDone = false;
+    } else {
+        player.reloadTotal = wd.reloadTime;
+        reloadSound();
+    }
+}
+
+// The shell plan of the reload in progress (or, before one starts, of a reload from the gun's state now).
+loadout::ShellPlan Game::shellPlan() const {
+    const loadout::WeaponDef& wd = wdef();
+    if (player.reloading && player.shellReload) {
+        loadout::ShellPlan sp = loadout::shellPlan(wd.reloadTime, 1, wd.magSize, 0);
+        sp.shells = player.reloadShells;
+        sp.racks = player.reloadRacks;
+        return sp;
+    }
+    return loadout::shellPlan(wd.reloadTime, player.mag[player.weapon], wd.magSize, player.reserve[player.weapon]);
+}
+
+// Firing during a shotgun reload stops loading after the shells already in. An empty gun is racked first.
+// Returns true when the shot may go off now.
+bool Game::stopShellReload() {
+    if (!player.reloading || !player.shellReload) {
+        return false;
+    }
+    if (player.reloadLoaded <= 0) {
+        return false;   // nothing in the tube yet: keep loading
+    }
+    loadout::ShellPlan sp = shellPlan();
+    if (player.reloadRacks) {
+        if (player.reloadT < sp.shellsDone()) {
+            // Cut the plan to the shells already in and go straight to the rack.
+            player.reloadShells = player.reloadLoaded;
+            sp.shells = player.reloadLoaded;
+            player.reloadTotal = sp.total();
+            player.reloadT = sp.shellsDone();
+        }
+        return false;
+    }
+    player.reloading = false;
+    player.reloadT = 0;
+    return true;
 }
 
 void Game::updateReload(double dt) {
@@ -640,11 +693,44 @@ void Game::updateReload(double dt) {
     }
     const loadout::WeaponDef& wd = wdef();
     player.reloadT += dt;
-    if (player.reloadT < wd.reloadTime) {
-        return;
-    }
     int& mag = player.mag[player.weapon];
     int& reserve = player.reserve[player.weapon];
+    if (player.shellReload) {
+        // One shell goes in at the end of each slot; the rack (if the gun was empty) follows the last one.
+        const loadout::ShellPlan sp = shellPlan();
+        const int due = std::min(sp.shells, static_cast<int>(std::floor((player.reloadT - sp.start) / std::max(1e-6, sp.each) + 1e-9)));
+        while (player.reloadLoaded < due && reserve > 0 && mag < wd.magSize) {
+            mag++;
+            reserve--;
+            player.reloadLoaded++;
+            shellInSound();
+            playerNoise(bal::NOISE_RELOAD - 8, sound::Category::Reload, "RELOADING");
+        }
+        if (reserve <= 0 && player.reloadLoaded < player.reloadShells) {
+            // Out of shells (dropped from the pack mid-reload): stop after the ones already in.
+            if (player.reloadLoaded == 0) {
+                player.reloading = false;
+                player.reloadT = 0;
+                return;
+            }
+            player.reloadShells = player.reloadLoaded;
+            loadout::ShellPlan cut = sp;
+            cut.shells = player.reloadLoaded;
+            player.reloadTotal = cut.total();
+        }
+        if (sp.racks && !player.reloadRackDone && player.reloadT >= sp.shellsDone() + sp.rack * 0.4) {
+            player.reloadRackDone = true;
+            playLocal(sfx.shotgunPump, 0.7);
+        }
+        if (player.reloadT >= player.reloadTotal) {
+            player.reloading = false;
+            player.reloadT = 0;
+        }
+        return;
+    }
+    if (player.reloadT < player.reloadTotal) {
+        return;
+    }
     // Swap in a spare magazine: the rounds left in the old one go back into the spares.
     const int pool = mag + reserve;
     mag = std::min(wd.magSize, pool);
@@ -671,7 +757,13 @@ double Game::reloadDip() const {
     if (!player.reloading) {
         return 0;
     }
-    double t = player.reloadT / wdef().reloadTime;
+    if (player.shellReload) {
+        // Down while the lift happens, held down for every shell and the rack, up in the last phase.
+        const loadout::ShellPlan sp = shellPlan();
+        return std::max(0.0, std::min({1.0, player.reloadT / std::max(1e-6, sp.start),
+                                          (player.reloadTotal - player.reloadT) / std::max(1e-6, sp.end)}));
+    }
+    double t = player.reloadT / player.reloadTotal;
     if (t < 0.25) {
         return t / 0.25;
     }

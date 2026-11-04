@@ -396,6 +396,7 @@ private:
     Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
     void kickSound(double x, double y);
     void reloadSound();
+    void shellInSound();   // one shell pushed into a shotgun's tube
     void playerStepSound();
     void enemyStepSound(const Enemy& enemy);
     void enemyVoice(Enemy& enemy, Voice line, bool force = false);
@@ -550,6 +551,8 @@ private:
     void shootMsg(const std::string& text);
     void shootOne();
     void updateReload(double dt);
+    loadout::ShellPlan shellPlan() const;
+    bool stopShellReload();
     double reloadDip() const;
     double throwDip() const;
     void unequipUtility();
@@ -991,7 +994,7 @@ private:
     // ---- audio ----
     struct Sfx {
         SampleId rifle = -1, pistol = -1, suppressed = -1, rifleFar = -1, explosion = -1;
-        SampleId smg = -1, shotgun = -1, sniper = -1, revolver = -1, shotgunPump = -1, shotgunReload = -1;
+        SampleId smg = -1, shotgun = -1, sniper = -1, revolver = -1, shotgunPump = -1, shotgunReload = -1, shotgunShell = -1;
         SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1;
         SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload

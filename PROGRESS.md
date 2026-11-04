@@ -3,8 +3,13 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: upper-floor windows (v11.2.0). `make` clean, `make test` **204 tests, 199668 checks, 0 failures**.
+- Phase: medkit + shotgun reload (v11.3.0). `make` clean, `make test` **207 tests, 199702 checks, 0 failures**.
 - Branch: main.
+
+## Medkit and shotgun reload (v11.3.0)
+- Medkit: hits no longer interrupt treatment; MEDKIT_HEAL is added at the end on current health (`updateHeal`). Melee still breaks it off. `healLastHp` removed.
+- Pump shotgun loads shell by shell: `loadout::ShellPlan` (Weapons.h; start 0.16, each 0.20, rack 0.20 only from empty, end 0.12 x reloadTime). `Player::reloadTotal` replaces `wd.reloadTime` for progress (HUD, viewmodel, dip). Trigger during reload: fires if shells are in and gun was not empty; from empty it cuts to the rack; before the first shell it is ignored (`stopShellReload`). Running out of reserve mid-reload cuts the plan. Viewmodel: `shellReload(t, shells, from, to, back)` plus a pump rack only from empty. Per-shell sound `assets/sounds/real/shotgun_shell.wav` (first 0.38 s of shotgun_reload). Not seen or heard (no display check run).
+- game-reviewer fixes applied: reserve drop cuts the reload, README wording, divide guards. Not done: an ease-out when a stop fires (the gun snaps up).
 
 ## Upper-floor windows (v11.2.0)
 - `makeFloor` gives upper floors windowed shells; the four blocks round the footprint carry `kTintVoid` (block bodies/nav, skipped by `wallAt`/`raycast`/`los`/shading/mesh); upper `baseZone` is Street (outdoor outside the footprint).

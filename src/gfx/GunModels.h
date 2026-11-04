@@ -23,6 +23,10 @@ struct Params {
     double supportBlend = 0;      // 0 support hand on the handguard .. 1 on the suppressor can
     bool supportBehind = false;   // aimed: the support hand is drawn under the gun, not over it
     double reload = -1;           // reload progress 0..1 (-1: not reloading): old magazine out, new one in
+    // Shotgun shell loading, as fractions of the reload: the hand reaches the port by shellFrom, works
+    // `shells` shells between shellFrom and shellTo, then is back on the forend shellBack later.
+    int shells = 3;
+    double shellFrom = 0.1, shellTo = 0.9, shellBack = 0.1;
     bool firingHand = true;       // false while that hand is throwing a grenade
     double hammer = 0;            // revolver hammer drawn back 0..1
     attach::Fit fit;              // attachments (ones that do not fit this gun are ignored)

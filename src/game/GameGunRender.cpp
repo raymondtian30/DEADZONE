@@ -413,8 +413,23 @@ gunmodel::Params Game::viewmodelParams() const {
         p.pump = (phase > 0.2 && phase < 0.85) ? std::sin((phase - 0.2) / 0.65 * kPi) * 11.0 : 0.0;
     }
     p.supportBehind = ads01 > 0.5 && !player.reloading;
-    p.reload = player.reloading ? std::min(1.0, player.reloadT / std::max(0.01, wd.reloadTime)) : -1.0;
-    if (p.reload >= 0) {
+    p.reload = player.reloading ? std::min(1.0, player.reloadT / std::max(0.01, player.reloadTotal)) : -1.0;
+    if (p.reload >= 0 && player.shellReload) {
+        // Shell by shell: the hand goes to the port, feeds each shell, returns to the forend and racks if
+        // the gun was empty.
+        const loadout::ShellPlan sp = shellPlan();
+        const double tot = std::max(0.01, player.reloadTotal);
+        p.shells = sp.shells;
+        p.shellFrom = sp.start / tot;
+        p.shellTo = sp.shellsDone() / tot;
+        p.shellBack = (sp.racks ? sp.rack * 0.4 : sp.end * 0.6) / tot;
+        if (sp.racks) {
+            const double k = (player.reloadT - sp.shellsDone() - sp.rack * 0.4) / std::max(1e-6, sp.rack * 0.6);
+            if (k > 0 && k < 1) {
+                p.pump = std::max(p.pump, std::sin(k * kPi) * 11.0);
+            }
+        }
+    } else if (p.reload >= 0) {
         const double rack = gunmodel::reloadRack(p.reload);
         if (pistolLike) {
             p.slide = std::max(p.slide, rack * 3.2);   // the slide is racked to chamber a round

@@ -310,30 +310,31 @@ struct ShellReload {
     double shellPush = 0; // shell pushed up into the port, cm
 };
 
-ShellReload shellReload(double t) {
+ShellReload shellReload(double t, int shells, double from, double to, double back) {
     ShellReload r;
     if (t < 0) {
         return r;
     }
-    r.hand = lerpStep(t, 0.0, 0.1, 0, 1) * (1.0 - lerpStep(t, 0.9, 1.0, 0, 1));
-    const double u = std::max(0.0, std::min(0.9999, (t - 0.1) / 0.8)) * 3.0;
-    const double ph = u - std::floor(u);
-    double at;   // 0 at the port, 1 at the belt
-    if (ph < 0.4) {
-        at = lerpStep(ph, 0.0, 0.4, 0, 1);
-    } else if (ph < 0.45) {
-        at = 1;
-        r.shell = true;
-    } else if (ph < 0.8) {
-        at = 1.0 - lerpStep(ph, 0.45, 0.8, 0, 1);
-        r.shell = true;
-    } else {
-        at = 0;
-        r.shell = ph < 0.97;
-        r.shellPush = lerpStep(ph, 0.8, 0.95, 0, 3.2);
-    }
-    if (t < 0.1 || t > 0.9) {
-        at = 0.0;
+    from = std::max(0.001, from);
+    back = std::max(0.001, back);
+    r.hand = lerpStep(t, 0.0, from, 0, 1) * (1.0 - lerpStep(t, to, std::min(1.0, to + back), 0, 1));
+    double at = 0;   // 0 at the port, 1 at the belt
+    if (shells > 0 && t >= from && t <= to && to > from) {
+        const double u = std::max(0.0, std::min(0.9999, (t - from) / (to - from))) * shells;
+        const double ph = u - std::floor(u);
+        if (ph < 0.4) {
+            at = lerpStep(ph, 0.0, 0.4, 0, 1);
+        } else if (ph < 0.45) {
+            at = 1;
+            r.shell = true;
+        } else if (ph < 0.8) {
+            at = 1.0 - lerpStep(ph, 0.45, 0.8, 0, 1);
+            r.shell = true;
+        } else {
+            at = 0;
+            r.shell = ph < 0.97;
+            r.shellPush = lerpStep(ph, 0.8, 0.95, 0, 3.2);
+        }
     }
     // From the port (below the receiver) to the belt (low, back and to the left).
     r.px = -9.0 * at;
@@ -932,7 +933,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         // Reloading: the hand leaves the handguard for the magazine (or, on the shotgun, goes to the belt for shells).
         double hdx = 0, hdy = 0, hdz = 0;
         if (p.reload >= 0 && s.mag == 5) {
-            const ShellReload sr = shellReload(p.reload);
+            const ShellReload sr = shellReload(p.reload, p.shells, p.shellFrom, p.shellTo, p.shellBack);
             const double px = -1.0, py = -13.0, pz = 5.0;   // palm at the loading port
             hdx = sr.hand * (px + sr.px + 1.2);
             hdy = sr.hand * (py + sr.py + 4.4);
