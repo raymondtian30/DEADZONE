@@ -220,11 +220,11 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     // frame and a centre bar, and glass in every pane that is still whole.
                     const float zLow = static_cast<float>((1.0 - windows::kBottom) * kH);
                     const float zHigh = static_cast<float>((1.0 - windows::kTop) * kH);
-                    const float W = static_cast<float>(windows::kWidth), P = static_cast<float>(windows::kPitch);
-                    const float off = static_cast<float>(windows::kOffset), fr = static_cast<float>(windows::kFrame);
+                    const float W = static_cast<float>(windows::kWidth);
+                    const float fr = static_cast<float>(windows::kFrame);
+                    const windows::Row row = windowRow(idx);
                     float cursor = A0;
-                    const int k0 = static_cast<int>(std::floor((A0 + off) / P)), k1 = static_cast<int>(std::floor((A1 + off) / P));
-                    // Windows cut by the wall's end are cut here too: gameplay (windows::paneAt) has them.
+                    // Only whole windows (windows::rowFor keeps them clear of the ends); clipping stays as a guard.
                     auto clipSeg = [&](float a0, float a1, float z0, float z1, uint32_t c, Mat mt, float grow = 0, float glow = 0) {
                         a0 = std::max(a0, A0);
                         a1 = std::min(a1, A1);
@@ -232,11 +232,11 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                             seg(a0, a1, z0, z1, c, mt, grow, glow);
                         }
                     };
-                    for (int k = k0; k <= k1; k++) {
-                        const float ws = k * P - off, we = ws + W;
-                        if (we <= A0 || ws >= A1) {
+                    for (int k = 0; k < row.count; k++) {
+                        if (!row.has(k)) {
                             continue;
                         }
+                        const float ws = static_cast<float>(row.windowStart(k)), we = ws + W;
                         clipSeg(cursor, ws, 0, top, rgb, mat);
                         clipSeg(ws, we, 0, zLow, rgb, mat);
                         clipSeg(ws, we, zHigh, top, rgb, mat);
@@ -516,6 +516,7 @@ void Game::buildBelowMesh() {
     wallTint = std::move(savedTint);
     stashInto(levels[0]);
     restoreFrom(levels[static_cast<size_t>(here)]);
+    refreshWindowRows();   // main thread, before any render threads read the rows
 
     const float drop = kH + 0.5f;   // half a unit more, so this building's ceiling below never fights the floor above
     const float fx0 = static_cast<float>(f.x) - 0.5f, fy0 = static_cast<float>(f.y) - 0.5f;

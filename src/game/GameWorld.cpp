@@ -624,19 +624,72 @@ bool Game::isWindowWall(int wallIdx) const {
     return (wallTint[static_cast<size_t>(wallIdx)] & kTintWindows) && wallHeight[static_cast<size_t>(wallIdx)] > 0.99f;
 }
 
-// The wall's face is textured along whichever axis the struck face runs.
+// Windows run along the wall's long axis.
 double Game::windowAlong(int wallIdx, double hx, double hy) const {
     const IRect& r = walls[static_cast<size_t>(wallIdx)];
-    const double toX = std::min(std::fabs(hx - r.x), std::fabs(hx - (r.x + r.width)));
-    const double toY = std::min(std::fabs(hy - r.y), std::fabs(hy - (r.y + r.height)));
-    return toX < toY ? hy : hx;
+    return r.width >= r.height ? hx : hy;
+}
+
+windows::Row Game::computeWindowRow(int wallIdx) const {
+    const IRect& r = walls[static_cast<size_t>(wallIdx)];
+    const bool alongX = r.width >= r.height;
+    const double a0 = alongX ? r.x : r.y, a1 = a0 + (alongX ? r.width : r.height);
+    windows::Row row = windows::rowFor(a0, a1);
+    // A partition (or any full-height wall) that meets this wall from either side takes out the windows it
+    // would cut: no half window in a room's corner.
+    for (size_t j = 0; j < walls.size() && row.count > 0; j++) {
+        const WallMat jm = wallMat[j];
+        if (static_cast<int>(j) == wallIdx || wallHeight[j] <= 0.99f || (wallTint[j] & (kTintStep | kTintVoid))
+            || (jm != WallMat::Brick && jm != WallMat::Concrete && jm != WallMat::Plaster)) {
+            continue;   // props and furniture against the wall do not take a window out
+        }
+        const IRect& o = walls[j];
+        if (o.x > r.x + r.width + 1 || o.x + o.width < r.x - 1 || o.y > r.y + r.height + 1 || o.y + o.height < r.y - 1) {
+            continue;
+        }
+        const double o0 = alongX ? o.x : o.y, o1 = o0 + (alongX ? o.width : o.height);
+        if (o0 <= a0 + 1 || o1 >= a1 - 1) {
+            continue;   // a corner or a neighbouring run meeting this wall at its end: the margin already keeps clear
+        }
+        for (int k = 0; k < row.count; k++) {
+            const double ws = row.windowStart(k), we = ws + windows::kWidth;
+            if (o1 > ws - 10 && o0 < we + 10) {
+                row.blocked |= 1u << k;
+            }
+        }
+    }
+    return row;
+}
+
+void Game::refreshWindowRows() {
+    if (windowRowsKey_ == walls.data() && windowRowsSize_ == walls.size() && windowRows_.size() == walls.size()) {
+        return;
+    }
+    windowRows_.assign(walls.size(), windows::Row{});
+    for (size_t i = 0; i < walls.size(); i++) {
+        if (isWindowWall(static_cast<int>(i))) {
+            windowRows_[i] = computeWindowRow(static_cast<int>(i));
+        }
+    }
+    windowRowsKey_ = walls.data();
+    windowRowsSize_ = walls.size();
+}
+
+windows::Row Game::windowRow(int wallIdx) const {
+    if (wallIdx < 0 || wallIdx >= static_cast<int>(walls.size())) {
+        return windows::Row{};
+    }
+    if (windowRowsKey_ == walls.data() && windowRowsSize_ == walls.size() && windowRows_.size() == walls.size()) {
+        return windowRows_[static_cast<size_t>(wallIdx)];
+    }
+    return isWindowWall(wallIdx) ? computeWindowRow(wallIdx) : windows::Row{};
 }
 
 int Game::paneKey(int wallIdx, double hx, double hy) const {
     if (!isWindowWall(wallIdx)) {
         return -1;
     }
-    const int pane = windows::paneAt(windowAlong(wallIdx, hx, hy));
+    const int pane = windows::paneAt(windowRow(wallIdx), windowAlong(wallIdx, hx, hy));
     return pane < 0 ? -1 : wallIdx * 64 + pane;
 }
 

@@ -6,6 +6,9 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 - Phase: medkit + shotgun reload (v11.3.0). `make` clean, `make test` **207 tests, 199702 checks, 0 failures**.
 - Branch: main.
 
+## Whole windows (v11.3.1)
+- `windows::Row` / `rowFor` (Windows.h): whole windows at 260 pitch, centred on each wall with a 36-unit margin, max 31. `Game::computeWindowRow` drops a window that a Brick/Concrete/Plaster full-height wall meets mid-wall (not at its ends). Rows cached in `windowRows_` (key walls.data()+size; refreshed at the start of `updateGame`/`render` and after the floor swaps in `strikeGroundEnemy`/`buildBelowMesh`; invalidated by adoptLayout/restoreFrom/onMapBuilt/prop destruction). Stale cache falls back to direct computation (thread-safe). `paneAge` cleared on level change. Seen on screen: town facades, GPU and `--classic`.
+
 ## Medkit and shotgun reload (v11.3.0)
 - Medkit: hits no longer interrupt treatment; MEDKIT_HEAL is added at the end on current health (`updateHeal`). Melee still breaks it off. `healLastHp` removed.
 - Pump shotgun loads shell by shell: `loadout::ShellPlan` (Weapons.h; start 0.16, each 0.20, rack 0.20 only from empty, end 0.12 x reloadTime). `Player::reloadTotal` replaces `wd.reloadTime` for progress (HUD, viewmodel, dip). Trigger during reload: fires if shells are in and gun was not empty; from empty it cuts to the rack; before the first shell it is ignored (`stopShellReload`). Running out of reserve mid-reload cuts the plan. Viewmodel: `shellReload(t, shells, from, to, back)` plus a pump rack only from empty. Per-shell sound `assets/sounds/real/shotgun_shell.wav` (first 0.38 s of shotgun_reload). Not seen or heard (no display check run).

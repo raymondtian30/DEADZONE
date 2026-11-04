@@ -20,6 +20,7 @@ bool plainConcreteSeams(WallMat m) {
 // ============================================================
 
 void Game::render(Canvas& g) {
+    refreshWindowRows();
     // Orbiting the camera in third person: draw as if the player had turned, then put the real aim back.
     const double realAngle = player.angle, realPitch = player.pitch;
     if (thirdPerson) {
@@ -532,7 +533,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
         if (it == paneAge.end()) {
             return false;
         }
-        const double centre = windows::paneCentre(pane % 64);
+        const double centre = windows::paneCentre(windowRow(pane / 64), pane % 64);
         const double u = (texturePosition - (centre - 26.5)) / 53.0;
         const double v = ((y - sy) / static_cast<double>(wallHeight) - windows::kTop) / (windows::kBottom - windows::kTop);
         return paneHasPiece(pane, u, v, it->second);

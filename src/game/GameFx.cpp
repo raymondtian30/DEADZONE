@@ -528,12 +528,14 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
     const WallMat mat = wallMat[wallIdx];
     const IRect& wr = walls[wallIdx];
     // Windows on exterior walls: dark glass reflecting a bit of sky, in a
-    // light frame with a sill. Two panes per window, every 260 units along
-    // the wall (world/Windows.h, which the bullet code shares).
+    // light frame with a sill. Two panes per window, whole windows centred on
+    // each wall (world/Windows.h, which the bullet code shares).
     if ((wallTint[wallIdx] & kTintWindows) && wallHeight[wallIdx] > 0.99f && v01 > windows::kTop - 0.04
         && v01 < windows::kSill + 0.06) {
-        double u = std::fmod(std::fabs(along) + windows::kOffset, windows::kPitch);
-        if (u < windows::kWidth) {
+        const bool longFace = xFace != (wr.width >= wr.height);   // an x face runs along y
+        int winK = 0;
+        double u = 0;
+        if (longFace && windows::windowAt(windowRow(wallIdx), along, winK, u)) {
             bool frame = u < windows::kFrame || u > windows::kWidth - windows::kFrame || v01 < windows::kTop
                     || (v01 > windows::kBottom && v01 < windows::kSill) || std::fabs(u - windows::kWidth / 2) < 3;
             if (v01 >= windows::kSill) {
@@ -544,7 +546,7 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
             }
             const double t = (v01 - windows::kTop) / (windows::kBottom - windows::kTop);
             // At dusk and night a share of the windows are lit from inside.
-            if (envLook.lampsOn && (materialNoise(static_cast<int>(std::floor((std::fabs(along) + windows::kOffset) / windows::kPitch)), wallIdx) >> 29) < 3) {
+            if (envLook.lampsOn && (materialNoise(winK, wallIdx) >> 29) < 3) {
                 int glow = static_cast<int>(40 * (0.5 - std::fabs(t - 0.5)));
                 return 0x1000000 | ((232 + glow) << 16) | ((178 + glow) << 8) | 98;
             }

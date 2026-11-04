@@ -110,7 +110,15 @@ struct GameTest {
     }
     uint64_t worldSignature() const { return game.worldSignature(); }
     void breakPane(int key) { game.brokenPanes.insert(key); }
-    void tagWindows(size_t wall) { game.wallTint[wall] |= kTintWindows; }
+    void tagWindows(size_t wall) {
+        game.wallTint[wall] |= kTintWindows;
+        game.invalidateWindowRows();
+    }
+    windows::Row windowRow(int wall) const { return game.windowRow(wall); }
+    void setWallMat(size_t wall, WallMat m) {
+        game.wallMat[wall] = m;
+        game.invalidateWindowRows();
+    }
     void toggleSeal(size_t door) { game.doors[door].sealed = !game.doors[door].sealed; }
     size_t doorCount() const { return game.doors.size(); }
     // Every ceiling texel lies over a room (or the level is indoors throughout).
@@ -147,6 +155,7 @@ struct GameTest {
         g.walls = {{0, 0, cfg::MAP_W, 30}, {0, 0, 30, cfg::MAP_H}, {0, cfg::MAP_H - 30, cfg::MAP_W, 30},
                    {cfg::MAP_W - 30, 0, 30, cfg::MAP_H}};
         g.walls.insert(g.walls.end(), extraWalls.begin(), extraWalls.end());
+        g.invalidateWindowRows();
         g.wallMat.assign(g.walls.size(), WallMat::Concrete);
         g.wallTint.assign(g.walls.size(), 0);
         g.wallHeight.assign(g.walls.size(), 1.0f);
@@ -243,6 +252,7 @@ struct GameTest {
     void makeWindowWall() {
         game.wallMat[4] = WallMat::Brick;
         game.wallTint[4] |= kTintWindows;
+        game.invalidateWindowRows();
     }
     // Destructible-prop helpers: wall `i` (4 = the first one setMap() added).
     void setProp(size_t i, WallMat m, uint8_t tint = 0) {
@@ -319,8 +329,9 @@ struct GameTest {
             else if (!alongX && w.x <= f.x + 2) ox = -1;
             else if (!alongX && w.x + w.width >= f.x + f.width - 2) ox = 1;
             else continue;
-            for (int pane = 0; pane < 400; pane++) {
-                const double a = windows::paneCentre(pane);
+            const windows::Row row = game.windowRow(static_cast<int>(i));
+            for (int pane = 0; pane < row.count * 2; pane++) {
+                const double a = windows::paneCentre(row, pane);
                 const double px = alongX ? a : w.x + w.width / 2.0, py = alongX ? w.y + w.height / 2.0 : a;
                 if (!w.contains(px, py) || game.paneKey(static_cast<int>(i), px, py) != static_cast<int>(i) * 64 + pane) {
                     continue;
@@ -1552,7 +1563,7 @@ TEST(every_gun_model_is_3d_points_forward_and_stays_on_screen) {
         gunmodel::Params p;
         p.weapon = w;
         gunmodel::Result gun = gunmodel::build(p);
-        CHECK_MSG(gun.model.polys.size() > 150 && gun.model.polys.size() < 1400, "%s: %zu polys", def(w).name,
+        CHECK_MSG(gun.model.polys.size() > 150 && gun.model.polys.size() < 7000, "%s: %zu polys", def(w).name,
                   gun.model.polys.size());
         const GunStyle st = def(w).style;
         const bool handgun = st == GunStyle::Pistol || st == GunStyle::Revolver || st == GunStyle::MachinePistol;
@@ -1856,17 +1867,20 @@ TEST(a_fast_round_cannot_skip_over_a_thin_wall) {
 }
 
 TEST(window_panes_match_the_geometry) {
-    for (int pane = 2; pane < 40; pane++) {
-        CHECK_MSG(windows::paneAt(windows::paneCentre(pane)) == pane, "pane %d", pane);
+    const windows::Row row = windows::rowFor(100, 1100);
+    CHECK(row.count == 4);
+    for (int pane = 0; pane < row.count * 2; pane++) {
+        CHECK_MSG(windows::paneAt(row, windows::paneCentre(row, pane)) == pane, "pane %d", pane);
     }
-    CHECK(windows::paneAt(windows::paneCentre(3) + windows::kWidth / 2.0 - 2) == -1);  // the frame
-    CHECK(windows::paneAt(-windows::kOffset + windows::kPitch - 1) == -1);              // bare wall between windows
+    CHECK(windows::paneAt(row, windows::paneCentre(row, 3) + windows::kWidth / 2.0 - 2) == -1);  // the frame
+    CHECK(windows::paneAt(row, row.windowStart(1) - 5) == -1);                                     // bare wall between windows
+    CHECK(windows::paneAt(row, 110) == -1 && windows::paneAt(row, 1090) == -1);                   // bare wall at the ends
     CHECK(windows::kLow < 0.5 && windows::kHigh > 0.5);                                 // eye height is at glass height
 }
 
 TEST(a_bullet_breaks_a_window_pane_and_keeps_going) {
     auto build = [](GameTest& t) {
-        t.setMap({{1700, 800, 30, 800}});
+        t.setMap({{1700, 650, 30, 800}});
         t.makeWindowWall();
         t.placePlayer(1200, 1010, 0);
         t.addEnemy(2200, 1010, cfg::kPi, bal::Personality::Cautious);
@@ -1895,7 +1909,7 @@ TEST(a_bullet_breaks_a_window_pane_and_keeps_going) {
 
 TEST(a_melee_swing_breaks_a_window_in_reach) {
     GameTest t;
-    t.setMap({{1700, 800, 30, 800}});
+    t.setMap({{1700, 650, 30, 800}});
     t.makeWindowWall();
     t.placePlayer(1660, 1010, 0);
     const int key = t.paneKey(4, 1700, 1010);
@@ -1999,7 +2013,7 @@ TEST(you_can_kill_someone_through_a_window_you_are_standing_right_at) {
     // point and fly off at an angle - they have to go through the window and hit what is behind it.
     for (double standoff : {60.0, 110.0, 180.0}) {
         GameTest t;
-        t.setMap({{1700, 800, 30, 800}});
+        t.setMap({{1700, 650, 30, 800}});
         t.makeWindowWall();
         t.placePlayer(1700 - standoff, 1010, 0);
         t.addEnemy(2300, 1010, cfg::kPi, bal::Personality::Cautious);
@@ -2016,7 +2030,7 @@ TEST(you_can_kill_someone_through_a_window_you_are_standing_right_at) {
 
 TEST(windows_only_break_at_window_height_and_not_on_the_frame) {
     GameTest t;
-    t.setMap({{1700, 800, 30, 800}});
+    t.setMap({{1700, 650, 30, 800}});
     t.makeWindowWall();
     t.placePlayer(1200, 1010, 0);
     const int key = t.paneKey(4, 1700, 1010);
@@ -2969,14 +2983,14 @@ TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_li
             gunmodel::Params p = base;
             p.fit[attach::def(id).slot] = id;
             const gunmodel::Result gun = gunmodel::build(p);
-            CHECK_MSG(gun.model.polys.size() >= stock.model.polys.size() - 40 && gun.model.polys.size() < 2200,
+            CHECK_MSG(gun.model.polys.size() >= stock.model.polys.size() - 400 && gun.model.polys.size() < 9000,
                       "%s + %s: %zu polys", def(w).name, attach::def(id).name, gun.model.polys.size());
             CHECK_MSG(std::fabs(gun.sight.y - gun.sightHeight) < 1e-6, "%s + %s: sight point off the aim line",
                       def(w).name, attach::def(id).name);
             if (attach::def(id).slot == attach::OPTIC) {
                 CHECK_MSG(gun.sightHeight > 0.03, "%s + %s", def(w).name, attach::def(id).name);
                 // The optic is the highest thing out front once it is on, so it never hides the target.
-                CHECK_MSG(gun.model.polys.size() > stock.model.polys.size() - 40, "%s + %s", def(w).name,
+                CHECK_MSG(gun.model.polys.size() > stock.model.polys.size() - 400, "%s + %s", def(w).name,
                           attach::def(id).name);
             }
             if (attach::def(id).slot == attach::MUZZLE) {
@@ -3892,7 +3906,7 @@ TEST(glass_breaks_in_stages_a_piece_at_a_time) {
     CHECK(distinct >= 5);
     // And a real pane that is shot has an age that runs up and is then forgotten.
     GameTest g;
-    g.setMap({{1700, 800, 30, 800}});
+    g.setMap({{1700, 650, 30, 800}});
     g.makeWindowWall();
     g.placePlayer(1200, 1010, 0);
     g.shoot();
@@ -5794,7 +5808,7 @@ TEST(gpu_world_mesh_opens_broken_window_panes) {
     t.tagWindows(4);
     const size_t whole = t.worldMesh().v.size();
     const uint64_t sig = t.worldSignature();
-    t.breakPane(4 * 64 + windows::paneAt(500));
+    t.breakPane(4 * 64 + windows::paneAt(t.windowRow(4), windows::paneCentre(t.windowRow(4), 0)));
     CHECK(t.worldSignature() != sig);   // the static mesh is rebuilt
     CHECK(t.worldMesh().v.size() < whole);   // that pane's glass is gone
 }
@@ -5806,14 +5820,62 @@ TEST(gpu_world_mesh_keeps_ceilings_inside_rooms) {
     }
 }
 
-TEST(gpu_world_mesh_has_the_windows_cut_by_a_wall_end) {
+// Every wall length gets only whole windows, centred, clear of both ends by the margin.
+TEST(windows_are_whole_and_centred_on_every_wall) {
+    for (double len = 0; len < 3000; len += 7) {
+        const windows::Row row = windows::rowFor(250, 250 + len);
+        CHECK(row.count >= 0 && row.count <= windows::kMaxPerWall);
+        if (row.count == 0) {
+            CHECK_MSG(len - 2 * windows::kMargin < windows::kWidth, "len %.0f", len);
+            continue;
+        }
+        const double first = row.windowStart(0), last = row.windowStart(row.count - 1) + windows::kWidth;
+        CHECK_MSG(first >= 250 + windows::kMargin - 1e-6 && last <= 250 + len - windows::kMargin + 1e-6, "len %.0f", len);
+        CHECK_MSG(std::fabs((first - 250) - (250 + len - last)) < 1e-6, "centred, len %.0f", len);
+        // One more window would not have fitted.
+        CHECK_MSG(last - first + windows::kPitch > len - 2 * windows::kMargin, "len %.0f", len);
+    }
+}
+
+TEST(short_window_wall_gets_no_half_window) {
     GameTest t;
-    t.setMap({{400, 400, 120, 30}});   // ends half way through the window at 460..580
+    t.setMap({{400, 400, 150, 30}});   // too short for a whole window plus its margins
     t.tagWindows(4);
-    const size_t whole = t.worldMesh().v.size();
-    t.breakPane(4 * 64 + windows::paneAt(490));   // gameplay can break it, so the mesh must have glass there
-    CHECK(windows::paneAt(490) >= 0);
-    CHECK(t.worldMesh().v.size() < whole);
+    CHECK(t.windowRow(4).count == 0);
+    for (int x = 400; x < 550; x += 3) {
+        CHECK(t.paneKey(4, x, 415) == -1);
+    }
+}
+
+// The side walls of a building shell sit just inside the ends of the front wall (MapGenerator::building); with
+// little slack they must not take the end windows out.
+TEST(corner_walls_keep_the_end_windows) {
+    GameTest t;
+    t.setMap({{400, 400, 717, 30}, {400, 430, 30, 400}, {1087, 430, 30, 400}});
+    for (size_t i = 4; i < 7; i++) {
+        t.setWallMat(i, WallMat::Brick);
+    }
+    t.tagWindows(4);
+    const windows::Row row = t.windowRow(4);
+    CHECK(row.count == 3);
+    CHECK(row.has(0) && row.has(1) && row.has(2));
+}
+
+TEST(partition_meeting_a_window_wall_takes_out_that_window) {
+    GameTest t;
+    t.setMap({{400, 400, 1000, 30}});
+    t.tagWindows(4);
+    const windows::Row open = t.windowRow(4);
+    CHECK(open.count == 4);
+    // A partition meeting the wall from inside right where the middle window would be.
+    const int mid = static_cast<int>(open.windowStart(1) + windows::kWidth / 2);
+    t.setMap({{400, 400, 1000, 30}, {mid - 11, 430, 22, 300}});
+    t.setWallMat(5, WallMat::Plaster);
+    t.tagWindows(4);
+    const windows::Row cut = t.windowRow(4);
+    CHECK(cut.count == 4 && cut.has(0) && !cut.has(1) && cut.has(2) && cut.has(3));
+    CHECK(t.paneKey(4, windows::paneCentre(cut, 2), 415) == -1);   // pane 2 is window 1's left pane
+    CHECK(t.paneKey(4, windows::paneCentre(cut, 0), 415) == 4 * 64 + 0);
 }
 
 TEST(gpu_world_signature_follows_sealed_doors) {

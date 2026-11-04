@@ -827,6 +827,7 @@ Vec2 Game::barrelToScreen() const {
 // ============================================================
 
 void Game::updateGame(double dt) {
+    refreshWindowRows();
     timeNow += dt;
     fadeIn = std::max(0.0, fadeIn - dt * 1.6);
     hitMarkerT = std::max(0.0, hitMarkerT - dt);
@@ -1521,6 +1522,7 @@ void Game::destroyWall(int wallIdx) {
     wallX0[i] = wallY0[i] = 100000000;
     wallX1[i] = wallY1[i] = -100000000;
     wallHeight[i] = 0.0f;
+    invalidateWindowRows();
     navDirty = true;
 
     if (materials::explosive(mat, tint)) {
@@ -1822,10 +1824,13 @@ void Game::updateEffects(double dt) {
         for (double stageT : {0.14, 0.3, 0.46}) {
             if (before < stageT && it->second >= stageT) {
                 const int wall = it->first / 64, pane = it->first % 64;
+                if (wall < 0 || wall >= static_cast<int>(walls.size())) {
+                    continue;
+                }
                 const IRect& r = walls[static_cast<size_t>(wall)];
-                const double along = windows::paneCentre(pane);
-                const double px = r.width > r.height ? along : r.x + r.width / 2.0;
-                const double py = r.width > r.height ? r.y + r.height / 2.0 : along;
+                const double along = windows::paneCentre(windowRow(wall), pane);
+                const double px = r.width >= r.height ? along : r.x + r.width / 2.0;
+                const double py = r.width >= r.height ? r.y + r.height / 2.0 : along;
                 for (int k = 0; k < 7; k++) {
                     const double a = rand.nextDouble() * kPi * 2;
                     const double sp = 30 + rand.nextDouble() * 110;
@@ -1994,12 +1999,10 @@ void Game::shatterEveryOtherPane() {
         if (!isWindowWall(static_cast<int>(i))) {
             continue;
         }
-        const IRect& r = walls[i];
-        const double len = r.width > r.height ? r.width : r.height;
-        const double base = r.width > r.height ? r.x : r.y;
-        for (int pane = 0; windows::paneCentre(pane) < base + len; pane += 2) {
-            if (windows::paneCentre(pane) >= base && pane / 2 < 31) {
-                brokenPanes.insert(static_cast<int>(i) * 64 + pane);
+        const windows::Row row = windowRow(static_cast<int>(i));
+        for (int k = 0; k < row.count; k++) {
+            if (row.has(k)) {
+                brokenPanes.insert(static_cast<int>(i) * 64 + k * 2);
             }
         }
     }

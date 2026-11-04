@@ -20,6 +20,7 @@ void Game::adoptLayout(MapLayout& m) {
     mapW = m.width;
     mapH = m.height;
     walls = std::move(m.walls);
+    invalidateWindowRows();
     wallMat = std::move(m.wallMat);
     wallTint = std::move(m.wallTint);
     wallHeight = std::move(m.wallHeight);
@@ -86,6 +87,7 @@ void Game::restoreFrom(LevelData& in) {
     levelFootprint = in.footprint;
     stairs = std::move(in.stairs);
     walls = std::move(in.walls);
+    invalidateWindowRows();
     brokenPanes = std::move(in.brokenPanes);
     wallMat = std::move(in.wallMat);
     wallHp = std::move(in.wallHp);
@@ -203,6 +205,7 @@ void Game::switchLevel(int to, Vec2 arrive) {
     if (to == curLevel || to < 0 || to >= static_cast<int>(levels.size())) {
         return;
     }
+    paneAge.clear();   // keys are wall indices of this level: glass still falling here must not land on the next one
     // Who follows: anyone alert who is close enough to see you go.
     const Stair* used = nullptr;
     for (const Stair& s : stairs) {
@@ -424,6 +427,7 @@ void Game::strikeGroundEnemy(size_t idx, double damage, bool head) {
     curLevel = here;
     stashInto(levels[0]);
     restoreFrom(levels[static_cast<size_t>(here)]);
+    refreshWindowRows();
     radioQueue = std::move(radio);   // radio calls made down there are for soldiers who are not running
 }
 

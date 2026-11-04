@@ -462,8 +462,18 @@ private:
     bool hitsWall(const Bullet& bullet) const;
     // ---- windows ----
     bool isWindowWall(int wallIdx) const;
-    // Coordinate along the wall's face that was struck at (hx, hy): what the pane lookup uses.
+    // Coordinate along the wall's long axis at (hx, hy): what the pane lookup uses.
     double windowAlong(int wallIdx, double hx, double hy) const;
+    // The whole windows of a window wall (world/Windows.h): centred between its ends, none where a partition meets
+    // it. Cached per map; refreshWindowRows() (called at the start of each update and render) rebuilds the cache
+    // when the walls change, and a stale cache is bypassed (computed directly) so it is safe from render threads.
+    windows::Row windowRow(int wallIdx) const;
+    windows::Row computeWindowRow(int wallIdx) const;
+    void refreshWindowRows();
+    void invalidateWindowRows() { windowRowsKey_ = nullptr; }
+    std::vector<windows::Row> windowRows_;
+    const void* windowRowsKey_ = nullptr;
+    size_t windowRowsSize_ = 0;
     int paneKey(int wallIdx, double hx, double hy) const;   // -1 when not on a pane
     bool paneBroken(int key) const { return !brokenPanes.empty() && brokenPanes.count(key) > 0; }
     void breakPane(int key, double x, double y);
@@ -718,6 +728,9 @@ private:
     void aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gun) const;
     m3::Xform viewmodelPose(const gunmodel::Result& gun) const;
     void drawViewmodel(Canvas& g) const;
+    // A held gun, knife or gunsmith model through the depth-buffered rasteriser: per-pixel light, highlights,
+    // smooth edges.
+    void drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf, const m3::Camera& cam, m3::Light light) const;
     void drawShell(Canvas& g) const;
     void drawGunVignette(Canvas& g) const;
 

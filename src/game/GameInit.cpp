@@ -60,6 +60,8 @@ void Game::loadLevel(int layout) {
 }
 
 void Game::onMapBuilt() {
+    invalidateWindowRows();
+    paneAge.clear();
     brokenPanes.clear();
     belowLevel = -1;
     initWallHp();
@@ -72,6 +74,7 @@ void Game::onMapBuilt() {
 }
 
 void Game::resetRound() {
+    paneAge.clear();
     bullets.clear();
     enemyBullets.clear();
     tracers.clear();
