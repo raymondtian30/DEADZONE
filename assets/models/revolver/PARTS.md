@@ -1,6 +1,6 @@
 # .357 REVOLVER: parts to put in this folder
 
-One file per part, named exactly as below (`.glb` preferred; `.gltf`, `.obj` or `.stl` also work).
+One file per part, named exactly as below (`.glb` or `.gltf`).
 Parts marked optional can be left out: they then stay fixed as part of the body.
 
 | File | What it is |
