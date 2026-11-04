@@ -131,7 +131,25 @@ void Game::standByStairs(bool onTheFloor) {
         switchLevel(s.toLevel, s.arrive);
         stairLatch = true;
     }
-    const Vec2 c = stairCentre(stairs[0]);
+    // At the end of the flight you would step on from, looking along it: up the treads into the well above, or
+    // down the open well to the floor below.
+    const Stair& s = stairs[0];
+    const Vec2 c = stairCentre(s);
+    const bool alongX = s.rect.width > s.rect.height;
+    const double len = alongX ? s.rect.width : s.rect.height;
+    const double dir = s.up ? 1.0 : -1.0;   // which way along the flight you walk onto it
+    for (double back : {90.0, 60.0, 40.0, 140.0}) {
+        const double off = len / 2.0 + back;
+        const double x = alongX ? c.x - dir * off : c.x, y = alongX ? c.y : c.y - dir * off;
+        if (isFree(x, y, 24)) {
+            player.x = x;
+            player.y = y;
+            player.angle = alongX ? (dir > 0 ? 0.0 : kPi) : (dir > 0 ? kPi / 2 : -kPi / 2);
+            player.pitch = s.up ? 0.32 : -0.42;
+            stairLatch = true;
+            return;
+        }
+    }
     for (double d : {200.0, 260.0, 150.0}) {
         for (int k = 0; k < 8; k++) {
             const double a = k * kPi / 4;
@@ -201,7 +219,7 @@ void Game::standOutsideStoreyBuilding() {
 }
 
 // Enemies that were hunting you near the stairs come after you.
-void Game::switchLevel(int to, Vec2 arrive) {
+void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     if (to == curLevel || to < 0 || to >= static_cast<int>(levels.size())) {
         return;
     }
@@ -219,7 +237,8 @@ void Game::switchLevel(int to, Vec2 arrive) {
             Enemy& e = enemies[i];
             const double d = std::hypot(e.x - here.x, e.y - here.y);
             if (!e.dead && e.aw.atLeast(AwareState::Alert) && d < 1300 && los(e.x, e.y, player.x, player.y, 0.0)) {
-                Transit tr{e, to, d / 200.0 + 0.9, arrive, arrive, true};
+                // They step off the flight on the other floor (not where you are standing on it).
+                Transit tr{e, to, d / 200.0 + 0.9, used->arrive, used->arrive, true};
                 tr.enemy.hasGoal = false;
                 tr.enemy.path.clear();
                 transits.push_back(tr);
@@ -238,7 +257,12 @@ void Game::switchLevel(int to, Vec2 arrive) {
 
     player.x = arrive.x;
     player.y = arrive.y;
-    velX = velY = 0;
+    if (!seamless) {
+        velX = velY = 0;
+        const Vec2 free = freeSpotNear(arrive, 20);
+        player.x = free.x;
+        player.y = free.y;
+    }
     bullets.clear();
     enemyBullets.clear();
     tracers.clear();
@@ -248,6 +272,9 @@ void Game::switchLevel(int to, Vec2 arrive) {
     impacts.clear();
     pings.clear();
     traj.clear();
+    if (seamless) {
+        return;   // walked: no fade, no chime, the flight carries on under your feet
+    }
     fadeIn = 1.0;
     stairT = 0;
     stairLatch = true;
@@ -260,21 +287,27 @@ void Game::switchLevel(int to, Vec2 arrive) {
     audio.playTone(250, 70, 0.1, 320);
 }
 
-// A staircase is walked: it runs along the long side of its patch, rising from the low-coordinate end to the
-// high one (a down staircase on the floor above is the same flight seen from the top, so you enter it at the
-// high end). The eye rises or sinks with how far along you are, walking back undoes it, and reaching the far
-// end puts you on the other floor.
+// A staircase is walked: one flight climbs a whole storey along the long side of its patch, from the low-coordinate
+// end to the high one. On the floor it goes up from you stand on its treads; on the floor above it is the open
+// well, the same flight seen from the top. The eye follows the treads, and half way up (or down) you are simply on
+// the other floor, in the same place: nothing jumps, and through the well you see (and can shoot) the floor you
+// are leaving or coming to.
 namespace {
-constexpr double kStairArrive = 0.97;   // progress along the flight at which you are on the next floor
-constexpr double kStairStart = 0.12;    // where on the new floor's flight you stand after arriving
+constexpr double kStairSwitchUp = 0.52;     // past this far along, the floor above is the one you are on...
+constexpr double kStairSwitchDown = 0.48;   // ...and below this, the floor below (a little apart, so it never flickers)
 
-// 0 at the end you step on from, 1 at the end you step off at.
-double stairProgress(const Stair& s, double x, double y) {
+// 0 at the flight's low end, 1 at its high end.
+double stairAlong(const Stair& s, double x, double y) {
     const bool alongX = s.rect.width > s.rect.height;
     const double len = alongX ? s.rect.width : s.rect.height;
     const double p = ((alongX ? x - s.rect.x : y - s.rect.y)) / len;
-    return std::max(0.0, std::min(1.0, s.up ? p : 1.0 - p));
+    return std::max(0.0, std::min(1.0, p));
 }
+}
+
+double Game::stairRiseAt(const Stair& s, double x, double y) {
+    const double p = stairAlong(s, x, y);
+    return s.up ? p : p - 1.0;   // storeys over this floor
 }
 
 void Game::updateStairs(double dt) {
@@ -285,39 +318,23 @@ void Game::updateStairs(double dt) {
         }
     }
     stairLatch = false;
-    const double settle = std::min(1.0, dt * 6.0);
     if (on < 0) {
+        onStairs = false;
         stairT = 0;
-        stairRise -= stairRise * settle;
+        stairRise -= stairRise * std::min(1.0, dt * 12.0);
         return;
     }
     stairT += dt;
+    onStairs = true;
     const Stair s = stairs[static_cast<size_t>(on)];
-    const double dir = s.up ? 1.0 : -1.0;
-    const double prog = stairProgress(s, player.x, player.y);
-    // Eased towards the step you are on rather than snapped to it, so the camera glides up a flight
-    // instead of ticking tread by tread.
-    const double target = dir * 0.5 * prog;
-    stairRise += (target - stairRise) * std::min(1.0, dt * 14.0);
-    if (prog < kStairArrive) {
-        return;
+    const double p = stairAlong(s, player.x, player.y);
+    stairRise = stairRiseAt(s, player.x, player.y);
+    if ((s.up && p > kStairSwitchUp) || (!s.up && p < kStairSwitchDown)) {
+        switchLevel(s.toLevel, {player.x, player.y}, true);
+        // The same flight on the new floor: the eye is where it was, measured from this floor.
+        stairRise += s.up ? -1.0 : 1.0;
+        onStairs = true;
     }
-    // Where the same flight starts on the other floor, keeping the sideways position.
-    double nx = s.arrive.x, ny = s.arrive.y;
-    const bool alongX = s.rect.width > s.rect.height;
-    const double len = alongX ? s.rect.width : s.rect.height;
-    const bool partnerUp = !s.up;
-    const double along = (partnerUp ? kStairStart : 1.0 - kStairStart) * len;
-    if (alongX) {
-        nx = s.rect.x + along;
-        ny = std::max<double>(s.rect.y + 16, std::min<double>(s.rect.y + s.rect.height - 16, player.y));
-    } else {
-        ny = s.rect.y + along;
-        nx = std::max<double>(s.rect.x + 16, std::min<double>(s.rect.x + s.rect.width - 16, player.x));
-    }
-    switchLevel(s.toLevel, {nx, ny});
-    stairRise = -dir * 0.5 * kStairStart;
-    stairT = 0;
 }
 
 // Soldiers on the stairs reach the other floor.
@@ -331,8 +348,14 @@ void Game::updateTransits(double dt) {
         }
         Enemy e = t.enemy;
         const double a = rand.nextDouble() * kPi * 2;
-        e.x = t.arrive.x + std::cos(a) * 30;
-        e.y = t.arrive.y + std::sin(a) * 30;
+        // Off the flight and clear of walls: arrivals are placed on the floor they arrive at, which may not be the
+        // one being played (so the check uses this floor's walls only when it is).
+        Vec2 spot{t.arrive.x + std::cos(a) * 30, t.arrive.y + std::sin(a) * 30};
+        if (t.toLevel == curLevel) {
+            spot = freeSpotNear(spot, 20);
+        }
+        e.x = spot.x;
+        e.y = spot.y;
         e.vx = e.vy = 0;
         e.hasGoal = false;
         e.path.clear();
@@ -395,7 +418,7 @@ void Game::hearAcrossFloors(double x, double y, double db) {
                 i++;
                 continue;
             }
-            transits.push_back({e, curLevel, d2 / 180.0 + 1.5, here, {x, y}, false});
+            transits.push_back({e, curLevel, d2 / 180.0 + 1.5, stairExitHere(s), {x, y}, false});   // step off the flight here
             other.erase(other.begin() + static_cast<std::ptrdiff_t>(i));
         }
     }
@@ -412,20 +435,28 @@ void Game::hearAcrossFloors(double x, double y, double db) {
 // outside who hear it come up the stairs to find you.
 
 void Game::strikeGroundEnemy(size_t idx, double damage, bool head) {
-    if (!groundBelow() || idx >= levels[0].enemies.size()) {
+    if (!groundBelow()) {
+        return;
+    }
+    strikeOtherEnemy(0, idx, damage, head);
+}
+
+void Game::strikeOtherEnemy(int level, size_t idx, double damage, bool head) {
+    if (level < 0 || level >= static_cast<int>(levels.size()) || level == curLevel
+        || idx >= levels[static_cast<size_t>(level)].enemies.size()) {
         return;
     }
     const int here = curLevel;
     std::vector<RadioMsg> radio = std::move(radioQueue);
     radioQueue.clear();
     stashInto(levels[static_cast<size_t>(here)]);
-    restoreFrom(levels[0]);
-    curLevel = 0;
+    restoreFrom(levels[static_cast<size_t>(level)]);
+    curLevel = level;
     groundSwap = true;
     damageEnemy(enemies[idx], damage, player.x, player.y, head);
     groundSwap = false;
     curLevel = here;
-    stashInto(levels[0]);
+    stashInto(levels[static_cast<size_t>(level)]);
     restoreFrom(levels[static_cast<size_t>(here)]);
     refreshWindowRows();
     radioQueue = std::move(radio);   // radio calls made down there are for soldiers who are not running
@@ -482,7 +513,7 @@ void Game::updateWindowCallers(double dt) {
                 continue;
             }
             const double walk = std::hypot(e.x - s.arrive.x, e.y - s.arrive.y);
-            Transit tr{e, curLevel, walk / 180.0 + 1.0, stairCentre(s), e.heardPos, false};
+            Transit tr{e, curLevel, walk / 180.0 + 1.0, stairExitHere(s), e.heardPos, false};
             tr.enemy.hasGoal = false;
             tr.enemy.path.clear();
             transits.push_back(tr);
@@ -490,4 +521,99 @@ void Game::updateWindowCallers(double dt) {
             break;
         }
     }
+}
+
+// ============================================================
+// SHOOTING UP AND DOWN A STAIRWELL
+// ============================================================
+
+bool Game::onStairFlight(double x, double y, double margin) const {
+    const IRect r{static_cast<int>(x - margin), static_cast<int>(y - margin), static_cast<int>(margin * 2), static_cast<int>(margin * 2)};
+    for (const Stair& st : stairs) {
+        if (st.rect.intersects(r)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Vec2 Game::stairExitHere(const Stair& s) const {
+    // The other floor's matching stair knows where it puts you down here.
+    if (s.toLevel >= 0 && s.toLevel < static_cast<int>(levels.size())) {
+        for (const Stair& o : levels[static_cast<size_t>(s.toLevel)].stairs) {
+            if (o.toLevel == curLevel && o.rect.x == s.rect.x && o.rect.y == s.rect.y) {
+                return o.arrive;
+            }
+        }
+    }
+    return stairCentre(s);
+}
+
+Vec2 Game::freeSpotNear(Vec2 p, double margin) const {
+    if (enemyFree(p.x, p.y, margin)) {
+        return p;
+    }
+    for (double r = 16; r <= 160; r += 16) {
+        for (int k = 0; k < 12; k++) {
+            const double a = k * kPi / 6;
+            const double x = p.x + std::cos(a) * r, y = p.y + std::sin(a) * r;
+            if (enemyFree(x, y, margin)) {
+                return {x, y};
+            }
+        }
+    }
+    return p;
+}
+
+int Game::wellAt(double x, double y, int* toLevel) const {
+    for (const Stair& st : stairs) {
+        if (st.rect.contains(x, y)) {
+            if (toLevel != nullptr) {
+                *toLevel = st.toLevel;
+            }
+            return st.up ? 1 : -1;
+        }
+    }
+    return 0;
+}
+
+bool Game::flyWellRound(Bullet& bullet) {
+    const int level = bullet.storeyLevel;
+    if (level < 0 || level >= static_cast<int>(levels.size()) || level == curLevel) {
+        return false;   // no floor that way to fly in
+    }
+    const double h = bullet.height01 - bullet.storey;   // over the other floor's own floor
+    // Back through the well it came up (or down) by: it is on this floor again.
+    const int well = wellAt(bullet.x, bullet.y);
+    if ((bullet.storey > 0 && h < 0 && well > 0) || (bullet.storey < 0 && h > 1 && well < 0)) {
+        bullet.storey = 0;
+        return true;
+    }
+    // Into that floor's floor or ceiling (the floor is open over the well itself).
+    const bool overWell = bullet.storey > 0 && well > 0;
+    if ((h <= 0.02 && !overWell) || h >= 1.0 || h < -1.0) {
+        return false;
+    }
+    const double legLen = std::hypot(bullet.x - bullet.px, bullet.y - bullet.py);
+    const double wallT = otherFloorWallHit(level, bullet.px, bullet.py, bullet.x, bullet.y, h);
+    Bullet probe = bullet;
+    if (wallT >= 0) {
+        probe.x = bullet.px + (bullet.x - bullet.px) * wallT / std::max(1e-6, legLen);
+        probe.y = bullet.py + (bullet.y - bullet.py) * wallT / std::max(1e-6, legLen);
+    }
+    std::vector<Enemy>& there = levels[static_cast<size_t>(level)].enemies;
+    for (size_t i = 0; i < there.size(); i++) {
+        const Enemy& enemy = there[i];
+        if (enemy.dead || h < 0.1 || h > 0.95 || !lineHits(probe, enemy)) {
+            continue;
+        }
+        const bool head = h > 0.74;
+        hitSound();
+        strikeOtherEnemy(level, i, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
+        shotsHit++;
+        hitMarkerT = 0.22;
+        hitMarkerKill = levels[static_cast<size_t>(level)].enemies[i].dead;
+        return false;
+    }
+    return wallT < 0;
 }

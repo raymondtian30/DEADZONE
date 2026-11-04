@@ -6,10 +6,15 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 - Phase: medkit + shotgun reload (v11.3.0). `make` clean, `make test` **207 tests, 199702 checks, 0 failures**.
 - Branch: main.
 
+## Continuous stairs (v11.6.0)
+- Flights climb a whole storey (`kStairClimb` 1.0, 8 treads); `updateStairs` sets `stairRise` = p (up-level) or p-1 (down-level) storeys and switches floors in place at p 0.52 / 0.48 (`switchLevel(..., seamless)`: no fade, velocity kept). `Stair::arrive` is now the exit point at the end of the flight on the destination floor (`stairExit` in MapGenerator). Invisible kTintVoid rails stop side entry and falling into the well; 0.55 guard rails round the well.
+- Mesh: stair rects cut out of ceilings (flights going up) and floors (flights coming up); `buildBelowMesh` now builds any other floor (`wantedOtherFloor`): an upper floor always shows the ground; the ground/basement shows the nearest stair's floor within 900 units. The ground building's painted storey is suppressed while its real upper floor is drawn. Rebuild ~1 ms.
+- Soldiers on that floor near a stair are drawn through the well (depth-occluded). Player rounds that rise above the ceiling inside a well, or drop below the floor inside one, fly on in that floor (`flyWellRound`, `otherFloorWallHit`, `strikeOtherEnemy`).
+- Seen on screen: the flight from its foot with the upper floor through the ceiling opening, the view from mid-flight into the upper floor, the well from above. Not seen: soldiers through the well, rounds crossing. The other floor's soldiers stay frozen (no return fire across the well).
+
 ## XP, one-shot melee, door hit points (v11.5.0)
 - `Profile::xp` (saved as `xp`); `Game::addPoints` adds to score and XP (floored at 0). Civilian kill: -500 points/XP, money untouched (`PENALTY_CIVILIAN_MONEY` removed). Kill points awarded before `killEnemy` saves; none for a surrendered civilian. Profile saved on pause Restart/MainMenu and at exit. XP chip next to money in the menu (not seen on screen).
 - Melee: any hit kills (`strikeMelee`). Doors: `Door::kHitPoints` 150, rounds by `bullet.damage`, melee swings and blasts (LOS-checked, nearest point) damage closed doors. Enemy rounds still do not damage doors.
-- Stairs (requested: continuous flights, shoot up/down the stairwell, no teleport) not started yet.
 
 ## Gun detail and visible reloads (v11.4.0)
 - Viewmodel, melee and gunsmith preview use `m3::rasterize` (`Game::drawHeldModel`; `Light::perPixel`, `RasterClip::alwaysSupersample`) instead of the painter's `m3::render`. Hands no longer forced over the gun (real depth).

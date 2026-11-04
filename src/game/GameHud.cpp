@@ -197,17 +197,6 @@ void Game::drawHUD(Canvas& g) {
         centered(g, line, cx, cy + 46);
     }
 
-    // Standing on a staircase: it takes a moment.
-    if (!stairLatch && stairT > 0) {
-        for (const Stair& st : stairs) {
-            if (st.rect.contains(player.x, player.y)) {
-                const std::string text = st.up ? "GOING UP" : "GOING DOWN";
-                g.setFont(18, true);
-                g.setColor(RGBA(255, 214, 90, 230));
-                g.drawString(text, cx - g.stringWidth(text) / 2, cy + 74);
-            }
-        }
-    }
     if (!hudMsg.empty()) {
         hudFont(g);
         int mw = g.stringWidth(hudMsg);

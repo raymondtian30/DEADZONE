@@ -29,7 +29,13 @@ void Game::buildNav() {
     for (const Door& d : doors) {
         doorRects.push_back(d.rect());
     }
-    nav.build(mapW, mapH, [this](const IRect& r) { return wallsIntersect(r); }, doorRects);
+    nav.build(mapW, mapH, [this](const IRect& r) {
+        bool flight = false;
+        for (const Stair& st : stairs) {
+            flight = flight || st.rect.intersects(r);
+        }
+        return flight || wallsIntersect(r);
+    }, doorRects);
 }
 
 Enemy* Game::enemyById(int id) {
@@ -123,7 +129,7 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
             }
             Vec2 target = enemy.path[enemy.pathIdx];
             if (enemy.pathIdx + 1 == enemy.path.size()) {
-                target = isFree(enemy.goal.x, enemy.goal.y, margin) ? enemy.goal : target;
+                target = enemyFree(enemy.goal.x, enemy.goal.y, margin) ? enemy.goal : target;
             }
 
             // Doors on the route: open them (it makes noise), then go through.
@@ -184,14 +190,14 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
         double step = speed * dt;
         double ex = enemy.x + dirX * step;
         double ey = enemy.y + dirY * step;
-        if (isFree(ex, ey, margin)) {
+        if (enemyFree(ex, ey, margin)) {
             enemy.x = ex;
             enemy.y = ey;
             moved = true;
-        } else if (isFree(ex, enemy.y, margin)) {
+        } else if (enemyFree(ex, enemy.y, margin)) {
             enemy.x = ex;
             moved = true;
-        } else if (isFree(enemy.x, ey, margin)) {
+        } else if (enemyFree(enemy.x, ey, margin)) {
             enemy.y = ey;
             moved = true;
         }

@@ -1578,11 +1578,46 @@ void Game::updateProjectiles(double dt) {
         // Bullet climbs toward the crosshair line as it flies (matches the
         // vVel set at spawn). Spread only decides the final height.
         const double flown = bullet.age * bullet.speed;   // age was advanced by update() above
+        const double h0 = bullet.height01;                // height at the start of this step
         bullet.vVel -= cfg::BULLET_DROP * dt;             // gravity
         bullet.height01 += (bullet.vVel + (flown < bullet.convDist ? bullet.vConv : 0.0)) * dt;
-        // Out of an upper floor's window the ground is a storey below: a round can drop to it.
+        // Gone up or down a stairwell: it flies in the floor there.
+        if (bullet.storey != 0) {
+            if (flyWellRound(bullet)) {
+                bullets[keep++] = bullet;
+            }
+            continue;
+        }
+        // Out of an upper floor's window the ground is a storey below: a round can drop to it. Over a flight going
+        // up there is no ceiling, and round a flight coming up from below no floor: a round goes on up or down the
+        // well into the floor there.
         const bool overGround = groundBelow() && outsideBuilding(bullet.x, bullet.y);
-        bullet.height01 = std::max(overGround ? -1.0 : 0.05, std::min(1.2, bullet.height01));
+        // Where along this step the round passes this floor's ceiling (or floor) inside a well: it is cut there, the
+        // part before is flown here as usual, and from that point on it flies in the floor up (or down) the well.
+        int enterWell = 0, enterLevel = -1;
+        {
+            const double h1 = bullet.height01;
+            for (const Stair& st : stairs) {
+                const double plane = st.up ? 1.0 : 0.0;
+                if ((st.up && !(h0 <= plane && h1 > plane)) || (!st.up && !(h0 >= plane && h1 < plane))) {
+                    continue;
+                }
+                const double f = (plane - h0) / (h1 - h0);
+                const double cx = bullet.px + (bullet.x - bullet.px) * f, cy = bullet.py + (bullet.y - bullet.py) * f;
+                if (st.rect.contains(cx, cy)) {
+                    enterWell = st.up ? 1 : -1;
+                    enterLevel = st.toLevel;
+                    bullet.x = cx;
+                    bullet.y = cy;
+                    bullet.height01 = st.up ? 0.999 : 0.001;
+                    break;
+                }
+            }
+        }
+        const int well = wellAt(bullet.x, bullet.y);
+        if (enterWell == 0) {
+            bullet.height01 = std::max(overGround || well < 0 ? -1.2 : 0.05, std::min(1.2, bullet.height01));
+        }
 
         BulletPath path;
         sweepBullet(bullet, path);
@@ -1705,6 +1740,14 @@ void Game::updateProjectiles(double dt) {
                     break;
                 }
             }
+        }
+        // Into the well: from here on it flies in the floor up or down it.
+        if (!hit && !path.stopped && enterWell != 0) {
+            bullet.storey = enterWell;
+            bullet.storeyLevel = enterLevel;
+            bullet.height01 = enterWell > 0 ? 1.001 : -0.001;
+            bullets[keep++] = bullet;
+            continue;
         }
         // A round aimed at the ceiling: it puts out a light it passes under, and stops at the ceiling.
         if (!hit && !path.stopped && bullet.height01 >= 0.9) {

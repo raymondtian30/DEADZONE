@@ -1146,46 +1146,78 @@ void MapGenerator::carve(const IRect& hole) {
                    L.arches.end());
 }
 
-// Real geometry for a staircase patch. An up flight gets a tread per step, each one a little taller than the
-// last, climbing kStairClimb over the length of the flight: from across the room it reads as a staircase
-// rather than a painted pad. A down flight is a hole in the floor, which this renderer cannot cut, so it gets
-// the kerb across its head and the two side stringers instead. Every piece is tagged kTintStep, so none of it
-// blocks movement, paths, shots or sight.
+// Real geometry for a staircase patch: one flight climbing a whole storey, from the patch's low-coordinate end
+// (where you step on, down below) to its high end (where you step off, up above). On the floor where the flight
+// goes up it is a tread per step, each a little taller than the last, up to the ceiling; on the floor above (or
+// below) the same patch is the open stairwell, with a guard rail along its two sides and across its low end. The
+// treads and rails are scenery (kTintStep): they never block movement, paths, shots or sight. Invisible rails
+// (kTintVoid) just outside the long sides, and across the low end of the opening, keep bodies from stepping on or
+// off the flight sideways or falling into the well; shots and sight pass them.
 void MapGenerator::stairGeometry(const IRect& stair, bool up) {
     constexpr int kSteps = 8;
-    constexpr int kRail = 13;          // thickness of a stairwell kerb
+    constexpr int kRail = 8;           // a guard rail's thickness
     const bool alongX = stair.width > stair.height;
     const int len = alongX ? stair.width : stair.height;
     const int wide = alongX ? stair.height : stair.width;
     if (len < kSteps * 6 || wide < 3 * kRail) {
         return;                        // too small a patch to read as steps
     }
-    const uint8_t tint = static_cast<uint8_t>(kTintStep);
+    const uint8_t step = static_cast<uint8_t>(kTintStep);
+    const uint8_t block = static_cast<uint8_t>(kTintVoid);
+    // Side rails, just outside the long sides of the patch (bodies only).
+    if (alongX) {
+        wall({stair.x, stair.y - kRail, len, kRail}, WallMat::Concrete, block);
+        wall({stair.x, stair.y + wide, len, kRail}, WallMat::Concrete, block);
+    } else {
+        wall({stair.x - kRail, stair.y, kRail, len}, WallMat::Concrete, block);
+        wall({stair.x + wide, stair.y, kRail, len}, WallMat::Concrete, block);
+    }
     if (!up) {
-        // A stairwell going down: a kerb round the opening, since the floor cannot be cut away.
+        // The stairwell: a waist-high guard rail round the opening, open at its high end where the flight arrives.
         if (alongX) {
-            wall({stair.x, stair.y, len, kRail}, WallMat::Concrete, tint, 0.1f);
-            wall({stair.x, stair.y + wide - kRail, len, kRail}, WallMat::Concrete, tint, 0.1f);
-            wall({stair.x + len - kRail, stair.y + kRail, kRail, wide - 2 * kRail}, WallMat::Concrete, tint, 0.1f);
+            wall({stair.x, stair.y - kRail, len, kRail}, WallMat::Concrete, step, 0.55f);
+            wall({stair.x, stair.y + wide, len, kRail}, WallMat::Concrete, step, 0.55f);
+            wall({stair.x - kRail, stair.y - kRail, kRail, wide + 2 * kRail}, WallMat::Concrete, step, 0.55f);
+            wall({stair.x - kRail, stair.y - kRail, kRail, wide + 2 * kRail}, WallMat::Concrete, block);
         } else {
-            wall({stair.x, stair.y, kRail, len}, WallMat::Concrete, tint, 0.1f);
-            wall({stair.x + wide - kRail, stair.y, kRail, len}, WallMat::Concrete, tint, 0.1f);
-            wall({stair.x + kRail, stair.y + len - kRail, wide - 2 * kRail, kRail}, WallMat::Concrete, tint, 0.1f);
+            wall({stair.x - kRail, stair.y, kRail, len}, WallMat::Concrete, step, 0.55f);
+            wall({stair.x + wide, stair.y, kRail, len}, WallMat::Concrete, step, 0.55f);
+            wall({stair.x - kRail, stair.y - kRail, wide + 2 * kRail, kRail}, WallMat::Concrete, step, 0.55f);
+            wall({stair.x - kRail, stair.y - kRail, wide + 2 * kRail, kRail}, WallMat::Concrete, block);
         }
         return;
     }
-    // Treads, the full width of the flight, lowest at the end you step on from (its low-coordinate end).
+    // Nobody walks onto the flight from its top end down here: there it is a storey high.
+    if (alongX) {
+        wall({stair.x + len, stair.y - kRail, kRail, wide + 2 * kRail}, WallMat::Concrete, block);
+    } else {
+        wall({stair.x - kRail, stair.y + len, wide + 2 * kRail, kRail}, WallMat::Concrete, block);
+    }
+    // Treads, the full width of the flight, lowest at the end you step on from (its low-coordinate end), the last
+    // one level with the floor above.
     const int tread = len / kSteps;
     for (int k = 0; k < kSteps; k++) {
         const int a = k * tread;
         const int d = (k == kSteps - 1 ? len - a : tread);
         const float h = static_cast<float>(kStairClimb * (k + 1) / kSteps);
         if (alongX) {
-            wall({stair.x + a, stair.y, d, wide}, WallMat::Concrete, tint, h);
+            wall({stair.x + a, stair.y, d, wide}, WallMat::Concrete, step, h);
         } else {
-            wall({stair.x, stair.y + a, wide, d}, WallMat::Concrete, tint, h);
+            wall({stair.x, stair.y + a, wide, d}, WallMat::Concrete, step, h);
         }
     }
+}
+
+// Where you stand on stepping off a flight onto a floor: just past its low end on the floor it goes up from, just
+// past its high end on the floor it arrives at from below.
+static Vec2 stairExit(const IRect& stair, bool upHere) {
+    constexpr double kOff = 34;
+    const bool alongX = stair.width > stair.height;
+    const double cx = stair.x + stair.width / 2.0, cy = stair.y + stair.height / 2.0;
+    if (alongX) {
+        return {upHere ? stair.x - kOff : stair.x + stair.width + kOff, cy};
+    }
+    return {cx, upHere ? stair.y - kOff : stair.y + stair.height + kOff};
 }
 
 // A clear patch of floor inside a building, away from its doorways and cover.
@@ -1260,9 +1292,11 @@ void MapGenerator::addFloors() {
                 continue;
             }
             const int idx = static_cast<int>(L.floors.size());
-            const Vec2 groundArrive{stair.x + stair.width / 2.0, stair.y + stair.height / 2.0};
+            // The flight goes up from the ground floor to an upper floor, and up from a basement to the ground floor.
+            const Vec2 groundArrive = stairExit(stair, !basement);   // stepping off onto the ground floor
+            const Vec2 floorArrive = stairExit(stair, basement);     // stepping off onto the other floor
             L.floors.push_back(makeFloor(b, basement, stair, idx, groundArrive));
-            L.stairs.push_back({stair, idx + 1, groundArrive, !basement});   // the floor's patch is the same spot
+            L.stairs.push_back({stair, idx + 1, floorArrive, !basement});   // the floor's patch is the same spot
             paintRect(stair, basement ? kPaintStairDown : kPaintStairUp);
             stairGeometry(stair, !basement);
             reserved_.push_back({stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60});
@@ -1339,7 +1373,7 @@ std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool b
     g.paintRect(stair, basement ? kPaintStairUp : kPaintStairDown);
     g.stairGeometry(stair, basement);
     g.L.stairs.push_back({stair, 0, groundArrive, basement});
-    g.L.spawn = {stair.x + stair.width / 2.0, stair.y + stair.height / 2.0};
+    g.L.spawn = stairExit(stair, basement);
     for (Door& d : g.L.doors) {
         d.locked = rand_.nextDouble() < 0.3;
     }

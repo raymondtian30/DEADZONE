@@ -178,7 +178,7 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
         for (int t = 0; t < 300; t++) {
             const double x = area->x + 60 + rand.nextDouble() * std::max(1, area->width - 120);
             const double y = area->y + 60 + rand.nextDouble() * std::max(1, area->height - 120);
-            if (isFree(x, y, 40)) {
+            if (enemyFree(x, y, 40)) {
                 return Vec2{x, y};
             }
         }
@@ -607,6 +607,37 @@ double Game::groundWallHit(double x0, double y0, double x1, double y1, double hG
         if (levelFootprint.contains(r.x + r.width / 2.0, r.y + r.height / 2.0)) {
             continue;   // this building: the floor you are on stands on it
         }
+        if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
+            continue;
+        }
+        const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
+        if (best < 0 || t < best) {
+            best = t;
+        }
+    }
+    return best;
+}
+
+double Game::otherFloorWallHit(int level, double x0, double y0, double x1, double y1, double h) const {
+    if (level < 0 || level >= static_cast<int>(levels.size()) || level == curLevel) {
+        return -1;
+    }
+    const LevelData& g = levels[static_cast<size_t>(level)];
+    const double dx = x1 - x0, dy = y1 - y0;
+    const double len = std::hypot(dx, dy);
+    if (len < 1e-6) {
+        return -1;
+    }
+    const double ca = dx / len, sa = dy / len;
+    double best = -1;
+    for (size_t i = 0; i < g.walls.size(); i++) {
+        if (g.wallTint[i] & (kTintStep | kTintVoid)) {
+            continue;
+        }
+        if (g.wallHeight[i] <= h) {
+            continue;   // over it
+        }
+        const IRect& r = g.walls[i];
         if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
             continue;
         }

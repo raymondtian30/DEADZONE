@@ -34,7 +34,7 @@ inline constexpr uint8_t kTintVoid = 0x80;
 
 // How high a flight of steps climbs, in wall heights. It matches the eye rise of walking one (see
 // Game::updateStairs), so the treads stay under the player's feet.
-inline constexpr double kStairClimb = 0.30;
+inline constexpr double kStairClimb = 1.0;   // a flight climbs a whole storey
 
 // Floor paint (decals) on a PAINT_CELL grid.
 enum Paint : uint8_t {

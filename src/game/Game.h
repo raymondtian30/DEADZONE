@@ -367,7 +367,8 @@ private:
     void stashInto(LevelData& out);
     void restoreFrom(LevelData& in);
     void spawnFloorEnemies();
-    void switchLevel(int to, Vec2 arrive);
+    // Change floors. seamless: walked across on a staircase, so you keep your place, speed and view (no fade).
+    void switchLevel(int to, Vec2 arrive, bool seamless = false);
     void updateStairs(double dt);
     void updateTransits(double dt);
     void hearAcrossFloors(double x, double y, double db);
@@ -385,6 +386,7 @@ private:
     void drawObjective(Canvas& g) const;
     void drawExtractionMarker(Canvas& g) const;   // beam, distance and an edge arrow toward the extraction point
     void drawLastEnemies(Canvas& g) const;   // marks the final few soldiers of the section, through walls
+    static double stairRiseAt(const Stair& s, double x, double y);   // eye height on a flight, storeys over this floor
     Vec2 stairCentre(const Stair& s) const { return {s.rect.x + s.rect.width / 2.0, s.rect.y + s.rect.height / 2.0}; }
     void onMapBuilt();
     void placePlayerAtSpawn(const Vec2& preferred);
@@ -470,6 +472,22 @@ private:
     double groundWallHit(double x0, double y0, double x1, double y1, double hGround) const;
     // A round from up here strikes a soldier on the ground (index into the ground floor's enemies).
     void strikeGroundEnemy(size_t idx, double damage, bool head);
+    // The same for a soldier on any other floor (level index), e.g. up or down a stairwell.
+    void strikeOtherEnemy(int level, size_t idx, double damage, bool head);
+    // +1 inside the well over a flight going up from here (no ceiling), -1 inside the well of a flight coming up from
+    // below (no floor), 0 elsewhere.
+    int wellAt(double x, double y, int* toLevel = nullptr) const;
+    // Soldiers keep off stair flights (they change floors by transit): a box round (x, y) touching a flight.
+    bool onStairFlight(double x, double y, double margin) const;
+    bool enemyFree(double x, double y, double margin) const { return isFree(x, y, margin) && !onStairFlight(x, y, margin); }
+    // Where you stand after taking stair s off this floor... and the free spot nearest p (for arrivals).
+    Vec2 stairExitHere(const Stair& s) const;
+    Vec2 freeSpotNear(Vec2 p, double margin) const;
+    // First wall of another floor (not steps or open air) that a round at hGround wall heights over that floor's own
+    // floor meets between two points: the distance along the segment, or -1.
+    double otherFloorWallHit(int level, double x0, double y0, double x1, double y1, double h) const;
+    // A player round flying in the floor up or down the stairwell: false when it stopped.
+    bool flyWellRound(Bullet& bullet);
     // A loud noise up here with the windows broken: soldiers outside on the ground who hear it come up the stairs.
     void hearThroughWindows(double x, double y, double db);
     bool hitsWall(const Bullet& bullet) const;
@@ -617,7 +635,9 @@ private:
     // the floor and ceiling.
     double standEyeFrac() const { return 0.5 - player.crouchAmount * 0.17; }
     double eyeFrac() const {
-        return std::max(0.1, std::min(0.86, standEyeFrac() + player.jumpH * 0.5 + stairRise * 0.6));
+        const double e = standEyeFrac() + player.jumpH * 0.5 + stairRise;
+        // On a flight the eye travels a whole storey: below this floor or above its ceiling, seen through the well.
+        return onStairs ? std::max(-0.35, std::min(1.35, e)) : std::max(0.1, std::min(0.86, e));
     }
     double projScale() const { return focal() * cfg::WALL_WORLD_HEIGHT; }
     void drawThrowHand(Canvas& g) const;
@@ -968,6 +988,11 @@ private:
     // level it was built for (-1: build it again, e.g. after coming back up).
     w3d::MeshData belowMesh;
     int belowLevel = -1;
+    // The other floor drawn with this one (belowMesh): otherLevel (-1 none) a storey above (otherDz +1) or below (-1).
+    // An upper floor always has the ground below it (windows and its stairwell); the ground or a basement gets the
+    // floor its nearest staircase leads to while you are near one, seen through the stairwell.
+    int otherLevel = -1, otherDz = 0;
+    std::pair<int, int> wantedOtherFloor() const;
     bool gpuWorldFrame = false;   // this frame's world came from the GPU (only it draws the ground below a window)
     bool groundSwap = false;   // the ground floor is swapped in for a moment (strikeGroundEnemy)
     // Soldiers on the ground who heard gunfire out of an upper window: their id and the seconds before they set off
@@ -1098,7 +1123,8 @@ private:
     std::string levelName;           // "GROUND FLOOR", "SECOND FLOOR", "BASEMENT"
     int levelKind = 0;
     IRect levelFootprint;
-    double stairRise = 0;            // eye height offset while climbing or descending a staircase (-0.5..0.5)
+    double stairRise = 0;            // eye height on a staircase, in storeys over this floor (-1..1)
+    bool onStairs = false;           // standing on a flight (the eye may be below this floor or above its ceiling)
     double stairT = 0;               // time spent standing on a staircase patch
     bool stairLatch = false;         // just arrived: step off the patch before it works again
 };

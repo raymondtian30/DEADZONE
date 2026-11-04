@@ -212,6 +212,8 @@ struct Bullet {
     double angle;
     double verticalSpread = 0;
     double height01 = 0.52;
+    int storey = 0;          // a player round gone up (+1) or down (-1) a stairwell: it flies in the floor there...
+    int storeyLevel = -1;    // ...which is this level
     double vVel = 0.0;      // height gained per second from where the crosshair points (looking up / down)
     double vConv = 0.0;     // extra climb per second until the round reaches the crosshair line...
     double convDist = 0.0;  // ...this many units from the muzzle; after that it flies level with that line

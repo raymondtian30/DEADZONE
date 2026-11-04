@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <set>
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -186,6 +187,16 @@ struct GameTest {
         g.onMapBuilt();
     }
 
+    // A soldier standing on another floor (not the one being played).
+    Enemy& addEnemyOn(int level, double x, double y, double facing) {
+        addEnemy(x, y, facing, bal::Personality::Cautious);
+        Enemy e = game.enemies.back();
+        game.enemies.pop_back();
+        e.stun = 1000;
+        game.levels[static_cast<size_t>(level)].enemies.push_back(e);
+        return game.levels[static_cast<size_t>(level)].enemies.back();
+    }
+    std::vector<Enemy>& enemiesOn(int level) { return game.levels[static_cast<size_t>(level)].enemies; }
     Enemy& addEnemy(double x, double y, double facing, bal::Personality p, bool guard = true) {
         Enemy e(x, y, game.rand);
         e.id = game.nextEnemyId++;
@@ -202,6 +213,9 @@ struct GameTest {
     Enemy& enemy(size_t i) { return game.enemies[i]; }
     void kill(Enemy& e) { game.killEnemy(e, false); }
     Player& player() { return game.player; }
+    void setAngle(double a) { game.player.angle = a; }
+    double eyeFrac() const { return game.eyeFrac(); }
+    bool enemyFree(double x, double y, double m) const { return game.enemyFree(x, y, m); }
 
     void placePlayer(double x, double y, double angle) {
         game.player.x = x;
@@ -3182,9 +3196,11 @@ TEST(maps_get_upper_floors_and_basements_joined_by_stairs) {
                 // Basements have closed shells with no windows; an upper floor of brick or concrete has a row of windows in
                 // its outer walls, and the ground round it is open air (out of doors, seen and shot through).
                 int windowWalls = 0, voids = 0;
-                for (uint8_t t : f.wallTint) {
+                for (size_t w = 0; w < f.walls.size(); w++) {
+                    const uint8_t t = f.wallTint[w];
                     windowWalls += (t & kTintWindows) != 0;
-                    voids += (t & kTintVoid) != 0;
+                    // Open air round the building (not the thin invisible rails along a stair flight).
+                    voids += (t & kTintVoid) != 0 && std::min(f.walls[w].width, f.walls[w].height) > 20;
                 }
                 if (f.level == -1) {
                     CHECK(windowWalls == 0 && voids == 0);
@@ -3220,7 +3236,7 @@ static bool findMapWithFloors(GameTest*& out, int minFloors = 1) {
 }
 
 TEST(staircases_are_built_as_steps_you_can_walk_through) {
-    int flights = 0, withTreads = 0;
+    int flights = 0, flightsUp = 0, withTreads = 0;
     for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
         for (uint64_t seed = 1; seed <= 6; seed++) {
             Rng rng(seed * 17 + layout);
@@ -3244,6 +3260,11 @@ TEST(staircases_are_built_as_steps_you_can_walk_through) {
                         lowest = std::min(lowest, L->wallHeight[w]);
                         highest = std::max(highest, L->wallHeight[w]);
                     }
+                    if (!st.up) {
+                        CHECK(treads == 0);   // the stairwell is open: its rails stand round it, not on it
+                        continue;
+                    }
+                    flightsUp++;
                     if (treads == 0) {
                         continue;   // a patch too small to build steps on
                     }
@@ -3253,15 +3274,13 @@ TEST(staircases_are_built_as_steps_you_can_walk_through) {
                         CHECK(treads >= 8);
                         CHECK(lowest < static_cast<float>(kStairClimb) * 0.5f);
                         CHECK(highest >= static_cast<float>(kStairClimb) - 0.01f);
-                    } else {
-                        CHECK(treads >= 2);   // the stringers and the kerb round the stairwell
                     }
                 }
             }
         }
     }
     std::printf("    %d flights, %d with built steps\n", flights, withTreads);
-    CHECK(withTreads > flights / 2);
+    CHECK(withTreads > flightsUp / 2 && flightsUp > 0);
 }
 
 TEST(stairs_do_not_block_movement_or_paths) {
@@ -3273,10 +3292,11 @@ TEST(stairs_do_not_block_movement_or_paths) {
     std::unique_ptr<GameTest> t(tp);
     CHECK(!t->stairs().empty());
     const Stair st = t->stairs()[0];
-    // Every point of the flight is walkable: the treads are scenery, not obstacles.
-    for (int k = 1; k < 10; k++) {
-        const double x = st.rect.x + st.rect.width * k / 10.0;
-        const double y = st.rect.y + st.rect.height * k / 10.0;
+    // Every point along the middle of the flight is walkable: the treads are scenery, not obstacles.
+    const bool alongX = st.rect.width > st.rect.height;
+    for (int k = 2; k < 9; k++) {
+        const double x = alongX ? st.rect.x + st.rect.width * k / 10.0 : st.rect.x + st.rect.width / 2.0;
+        const double y = alongX ? st.rect.y + st.rect.height / 2.0 : st.rect.y + st.rect.height * k / 10.0;
         CHECK_MSG(t->isFree(x, y, 22), "blocked at %.0f,%.0f", x, y);
     }
 }
@@ -3304,7 +3324,8 @@ TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
         t->climb(st);
         CHECK(t->level() == st.toLevel);
         CHECK(t->levelKind() != 0);
-        CHECK(t->onMainFloorArea(t->player().x, t->player().y));                 // we arrive somewhere reachable
+        // We are on the flight (soldiers keep off it); stepping off it puts us somewhere reachable.
+        CHECK(t->onMainFloorArea(st.arrive.x, st.arrive.y));
         CHECK(t->stairs().size() == 1 && t->stairs()[0].toLevel == 0);          // the way back
         CHECK(t->wallCount() != groundWalls);
         // The enemies up here are on this floor's walkable area too.
@@ -3370,17 +3391,261 @@ TEST(stairs_are_climbed_gradually_and_walking_back_undoes_it) {
     }
     CHECK(rises >= 3);                             // many small steps, not one jump
     CHECK(t->level() == st.toLevel);
-    // Back off before the top: the eye comes back down and you stay on the same floor.
+    // Back off before half way: the eye comes back down and you stay on the same floor.
     t->climb(t->stairs()[0]);                      // down again, to the ground floor
-    t->placePlayer(alongX ? st.rect.x + st.rect.width * 0.7 : st.rect.x + st.rect.width / 2.0,
-                   alongX ? st.rect.y + st.rect.height / 2.0 : st.rect.y + st.rect.height * 0.7, 0);
+    t->placePlayer(alongX ? st.rect.x + st.rect.width * 0.45 : st.rect.x + st.rect.width / 2.0,
+                   alongX ? st.rect.y + st.rect.height / 2.0 : st.rect.y + st.rect.height * 0.45, 0);
     t->run(0.05);
     const double high = t->stairRise();
-    t->placePlayer(alongX ? st.rect.x + st.rect.width * 0.3 : st.rect.x + st.rect.width / 2.0,
-                   alongX ? st.rect.y + st.rect.height / 2.0 : st.rect.y + st.rect.height * 0.3, 0);
+    t->placePlayer(alongX ? st.rect.x + st.rect.width * 0.2 : st.rect.x + st.rect.width / 2.0,
+                   alongX ? st.rect.y + st.rect.height / 2.0 : st.rect.y + st.rect.height * 0.2, 0);
     t->run(0.05);
     CHECK(t->stairRise() < high);
     CHECK(t->level() == 0);
+}
+
+// Walking a flight changes floors half way up without moving you: the position and the eye's height in the world
+// carry on smoothly, and walking back down returns you to the floor below the same way.
+TEST(stairs_change_floors_in_place_without_a_jump) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    const Stair st = t->stairs()[0];
+    const bool alongX = st.rect.width > st.rect.height;
+    const int ground = t->level();
+    const double floorH = st.up ? 0.0 : -1.0;   // world height of the flight's lower floor, in storeys (basement: -1)
+    (void)floorH;
+    const double sx = alongX ? (st.up ? st.rect.x + 6 : st.rect.x + st.rect.width - 6) : st.rect.x + st.rect.width / 2.0;
+    const double sy = alongX ? st.rect.y + st.rect.height / 2.0 : (st.up ? st.rect.y + 6 : st.rect.y + st.rect.height - 6);
+    const double ang = alongX ? (st.up ? 0.0 : cfg::kPi) : (st.up ? cfg::kPi / 2 : -cfg::kPi / 2);
+    t->placePlayer(sx, sy, ang);
+    InputState fwd;
+    fwd.forward = true;
+    double lastX = t->player().x, lastY = t->player().y;
+    auto worldEye = [&]() { return (t->levelKind() == -1 ? -1.0 : t->levelKind() == 1 ? 1.0 : 0.0) + t->stairRise(); };
+    double lastEye = worldEye();
+    bool changed = false;
+    for (int i = 0; i < 120 && !changed; i++) {
+        t->run(0.05, fwd);
+        const double step = std::hypot(t->player().x - lastX, t->player().y - lastY);
+        CHECK_MSG(step < 30, "jumped %.0f units", step);
+        CHECK_MSG(std::fabs(worldEye() - lastEye) < 0.12, "eye jumped from %.2f to %.2f", lastEye, worldEye());
+        changed = t->level() != ground;
+        lastX = t->player().x;
+        lastY = t->player().y;
+        lastEye = worldEye();
+    }
+    CHECK(changed);
+    CHECK(st.rect.contains(t->player().x, t->player().y));   // still on the flight, not put somewhere else
+    // Turn round and walk back: back on the first floor, again without a jump.
+    t->setAngle(ang + cfg::kPi);
+    bool back = false;
+    for (int i = 0; i < 120 && !back; i++) {
+        t->run(0.05, fwd);
+        CHECK(std::fabs(worldEye() - lastEye) < 0.12);
+        lastEye = worldEye();
+        back = t->level() == ground;
+    }
+    CHECK(back);
+}
+
+// The stairwell is a real opening: the ceiling over a flight is cut away, and the floor round it is open, with the
+// floor at the other end of the flight drawn through it (its treads included).
+TEST(stairwells_are_open_and_show_the_other_floor) {
+    GameTest t(3, 3, true);   // a town: every building has an upper floor
+    if (t.levelCount() < 2) {
+        CHECK(false);
+        return;
+    }
+    const Stair st = t.stairs()[0];
+    auto insideWell = [&](const w3d::Vert& v) {
+        return v.x >= st.rect.x - 0.5f && v.x <= st.rect.x + st.rect.width + 0.5f && v.y >= st.rect.y - 0.5f
+                && v.y <= st.rect.y + st.rect.height + 0.5f;
+    };
+    auto strictlyInside = [&](const w3d::Vert& v) {
+        return v.x > st.rect.x + 2 && v.x < st.rect.x + st.rect.width - 2 && v.y > st.rect.y + 2 && v.y < st.rect.y + st.rect.height - 2;
+    };
+    const float H = static_cast<float>(cfg::WALL_WORLD_HEIGHT);
+    // Down here: no ceiling over the flight.
+    t.standOn(st);
+    t.run(0.05);
+    const w3d::MeshData down = t.meshWithGroundBelow();
+    int ceilingOver = 0, aboveVerts = 0;
+    for (const w3d::Vert& v : down.v) {
+        ceilingOver += strictlyInside(v) && v.nz < -0.5f && std::fabs(v.z - H) < 1.0f;
+        aboveVerts += v.z > H + 1.0f;
+    }
+    CHECK(ceilingOver == 0);
+    CHECK(aboveVerts > 0);   // the floor above is drawn (seen up the stairwell)
+    int treadsHere = 0;
+    for (const w3d::Vert& v : down.v) {
+        treadsHere += insideWell(v) && v.nz > 0.5f && v.z > 2.0f && v.z < H + 1.0f;
+    }
+    CHECK(treadsHere >= 8 * 4);   // eight treads climbing to the floor above
+    // Up there: no floor over the well, and the treads below show through it.
+    t.climb(st);
+
+    CHECK(t.level() == st.toLevel);
+    const w3d::MeshData up = t.meshWithGroundBelow();
+    int floorOver = 0, treadTops = 0;
+    for (const w3d::Vert& v : up.v) {
+        floorOver += strictlyInside(v) && v.nz > 0.5f && std::fabs(v.z) < 0.6f;
+        treadTops += insideWell(v) && v.nz > 0.5f && v.z < -2.0f && v.z > -H - 1.0f;
+    }
+    CHECK(floorOver == 0);
+    // Eight tread tops at eight heights down the well (not just the floor at the bottom).
+    std::set<int> heights;
+    for (const w3d::Vert& v : up.v) {
+        if (insideWell(v) && v.nz > 0.5f && v.z < -0.2f && v.z > -H + 1.0f) {
+            heights.insert(static_cast<int>(std::lround(v.z)));
+        }
+    }
+    CHECK_MSG(heights.size() >= 7, "%zu tread heights under the well", heights.size());
+    CHECK_MSG(treadTops >= 8, "only %d tread-top vertices under the well", treadTops);
+}
+
+// Rounds go up and down a stairwell: from the flight you can hit a soldier on the floor above, and from the top of
+// the well one on the floor below.
+TEST(you_can_shoot_up_and_down_a_stairwell) {
+    GameTest t(3, 3, true);
+    Stair st{};
+    bool found = false;
+    for (const Stair& s : t.stairs()) {
+        if (s.up && !found) {
+            st = s;
+            found = true;
+        }
+    }
+    CHECK(found);
+    if (!found) {
+        return;
+    }
+    const bool alongX = st.rect.width > st.rect.height;
+    const double len = alongX ? st.rect.width : st.rect.height;
+    const double cx = st.rect.x + st.rect.width / 2.0, cy = st.rect.y + st.rect.height / 2.0;
+    auto at = [&](double p, double beyond) {   // a point p along the flight (0 low end .. 1 high end), plus `beyond`
+        const double a = p * len + beyond;
+        return alongX ? Vec2{st.rect.x + a, cy} : Vec2{cx, st.rect.y + a};
+    };
+    const double fwd = alongX ? 0.0 : cfg::kPi / 2;
+    // Up: a quarter of the way up the flight, a soldier on the landing above, past its high end.
+    const int above = st.toLevel;
+    const Vec2 target = at(1.0, 60);
+    t.addEnemyOn(above, target.x, target.y, fwd + cfg::kPi);
+    const Vec2 me = at(0.25, 0);
+    t.placePlayer(me.x, me.y, fwd);
+    t.run(0.02);
+    CHECK(t.level() != above);
+    bool hit = false;
+    for (double pitch = 0.3; pitch < 0.95 && !hit; pitch += 0.04) {
+        t.enemiesOn(above).back().health = 1000;
+        t.setPitch(pitch);
+        t.shoot();
+        t.run(0.6);
+        hit = t.enemiesOn(above).back().health < 1000;
+    }
+    CHECK_MSG(hit, "no round reached the soldier upstairs");
+    // Down: walk up into the floor above, stand near the top of the well, a soldier below past its low end.
+    t.climb(st);
+    CHECK(t.level() == above);
+    const int below = t.stairs()[0].toLevel;
+    const Vec2 low = at(0.0, -60);
+    t.addEnemyOn(below, low.x, low.y, fwd);
+    const Vec2 top = at(0.9, 0);
+    t.placePlayer(top.x, top.y, fwd + cfg::kPi);
+    t.run(0.02);
+    CHECK(t.level() == above);
+    hit = false;
+    for (double pitch = -0.2; pitch > -1.0 && !hit; pitch -= 0.04) {
+        t.enemiesOn(below).back().health = 1000;
+        t.setPitch(pitch);
+        t.shoot();
+        t.run(0.6);
+        hit = t.enemiesOn(below).back().health < 1000;
+    }
+    CHECK_MSG(hit, "no round reached the soldier downstairs");
+}
+
+// Crouched, the eye still carries on smoothly across the floor change (it is not held at a clamp and then let go).
+TEST(a_crouched_climb_has_no_jump_in_the_eye) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    const Stair st = t->stairs()[0];
+    const bool alongX = st.rect.width > st.rect.height;
+    const double sx = alongX ? (st.up ? st.rect.x + 6 : st.rect.x + st.rect.width - 6) : st.rect.x + st.rect.width / 2.0;
+    const double sy = alongX ? st.rect.y + st.rect.height / 2.0 : (st.up ? st.rect.y + 6 : st.rect.y + st.rect.height - 6);
+    t->placePlayer(sx, sy, alongX ? (st.up ? 0.0 : cfg::kPi) : (st.up ? cfg::kPi / 2 : -cfg::kPi / 2));
+    InputState in;
+    in.forward = true;
+    in.crouch = true;
+    t->run(0.3, InputState{false, false, false, false, false, true});
+    auto world = [&]() { return (t->levelKind() == -1 ? -1.0 : t->levelKind() == 1 ? 1.0 : 0.0) + t->eyeFrac(); };
+    const int from = t->level();
+    double last = world();
+    bool changed = false;
+    for (int i = 0; i < 200 && !changed; i++) {
+        t->run(0.05, in);
+        CHECK_MSG(std::fabs(world() - last) < 0.08, "eye jumped from %.3f to %.3f", last, world());
+        last = world();
+        changed = t->level() != from;
+    }
+    CHECK(changed);
+}
+
+// A flight is entered at its foot: walking at it from its top end on the floor below, you are kept off it (it stands
+// a storey high there) and stay on your floor.
+TEST(you_cannot_step_onto_a_flight_from_its_top_end) {
+    GameTest t(3, 3, true);
+    Stair st{};
+    bool found = false;
+    for (const Stair& s : t.stairs()) {
+        if (s.up && !found) {
+            st = s;
+            found = true;
+        }
+    }
+    CHECK(found);
+    if (!found) {
+        return;
+    }
+    const bool alongX = st.rect.width > st.rect.height;
+    const double x = alongX ? st.rect.x + st.rect.width + 50 : st.rect.x + st.rect.width / 2.0;
+    const double y = alongX ? st.rect.y + st.rect.height / 2.0 : st.rect.y + st.rect.height + 50;
+    if (!t.isFree(x, y, 22)) {
+        return;   // a wall right behind the flight: nothing to walk in from
+    }
+    t.placePlayer(x, y, alongX ? cfg::kPi : -cfg::kPi / 2);
+    const int from = t.level();
+    InputState fwd;
+    fwd.forward = true;
+    t.run(2.0, fwd);
+    CHECK(t.level() == from);
+    CHECK(!st.rect.contains(t.player().x, t.player().y));
+}
+
+// Where you step off a flight, and where soldiers coming by the stairs are put, is clear floor, and soldiers keep
+// off the flights themselves.
+TEST(stair_exits_are_clear_and_soldiers_keep_off_the_flights) {
+    GameTest t(3, 3, true);
+    CHECK(t.levelCount() > 1);
+    for (const Stair& s : t.stairs()) {
+        const Vec2 c{s.rect.x + s.rect.width / 2.0, s.rect.y + s.rect.height / 2.0};
+        CHECK(!t.enemyFree(c.x, c.y, 20));   // the flight itself is off limits to soldiers
+    }
+    for (size_t i = 0; i < t.enemyCount(); i++) {
+        bool onFlight = false;
+        for (const Stair& s : t.stairs()) {
+            onFlight = onFlight || s.rect.contains(t.enemy(i).x, t.enemy(i).y);
+        }
+        CHECK(!onFlight);
+    }
 }
 
 TEST(enemies_hunting_you_follow_you_up_the_stairs) {

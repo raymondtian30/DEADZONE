@@ -88,8 +88,25 @@ void Game::drawEnemies(Canvas& g) {
             }
         }
     }
-    for (const auto& [ep, drop] : who) {
-        const Enemy& enemy = *ep;
+    // Soldiers on the floor up or down the stairwell beside you: drawn a storey up or down, hidden by this floor's
+    // ceiling and floor except where the well opens (the scene depth does that, so no wall test for them).
+    const size_t ownAndWindow = who.size();
+    if (otherLevel >= 0 && otherLevel < static_cast<int>(levels.size()) && belowLevel == curLevel && gpuWorldFrame) {
+        for (const Enemy& enemy : levels[static_cast<size_t>(otherLevel)].enemies) {
+            const bool inThisBuilding = levelKind != 1 || levelFootprint.contains(enemy.x, enemy.y);
+            bool nearWell = false;
+            for (const Stair& st : stairs) {
+                nearWell = nearWell || std::hypot(enemy.x - stairCentre(st).x, enemy.y - stairCentre(st).y) < 1100;
+            }
+            if (inThisBuilding && nearWell) {
+                who.push_back({&enemy, -static_cast<double>(otherDz)});
+            }
+        }
+    }
+    for (size_t wi = 0; wi < who.size(); wi++) {
+        const Enemy& enemy = *who[wi].first;
+        const double drop = who[wi].second;
+        const bool viaWell = wi >= ownAndWindow;
         double dx = enemy.x - e.x;
         double dy = enemy.y - e.y;
         double distance = std::hypot(dx, dy);
@@ -97,7 +114,7 @@ void Game::drawEnemies(Canvas& g) {
         // Skip an enemy only if every part of them is behind a wall. A pole or a corner that hides
         // their middle must not hide the whole body, so look along several lines across their width;
         // restoreNearer then clips away exactly the pixels the scenery covers.
-        if (distance <= 5 || !partlyVisible(e, enemy.x, enemy.y)) {
+        if (distance <= 5 || (!viaWell && !partlyVisible(e, enemy.x, enemy.y))) {
             continue;
         }
         // A body underfoot would be drawn enormous across the bottom of the view; drop it once it is that close.

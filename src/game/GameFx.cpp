@@ -895,9 +895,12 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
         flashCone[static_cast<size_t>(x)] = flash ? flashlightCone(a - player.angle) : 0.0;
     }
 
-    const double projection = projScale() * 0.96 * eyeFrac();
+    // On a stair flight the eye can be below this floor or above its ceiling (the GPU view shows the well); this old
+    // raycaster keeps floor and ceiling on their own sides of the eye.
+    const double eyeCast = std::max(0.05, std::min(0.95, eyeFrac()));
+    const double projection = projScale() * 0.96 * eyeCast;
     // The ceiling is (1 - eyeFrac) of a wall height above the eye, so crouching must push it further away, not nearer.
-    const double ceilProjection = projScale() * 0.96 * (1.0 - eyeFrac());
+    const double ceilProjection = projScale() * 0.96 * (1.0 - eyeCast);
     const bool hasFloorTex = !floorTexture.empty();
     const int ftW = floorTexture.width;
     const int ftH = floorTexture.height;

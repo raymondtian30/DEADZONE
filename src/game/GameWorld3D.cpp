@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <cstdint>
 
@@ -94,7 +95,31 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
     m.clear();
     using namespace w3d;
 
-    // ---- floors and ceilings: one strip per run of same-zone cells
+    // ---- floors and ceilings: one strip per run of same-zone cells, with the stairwells cut out (the ceiling over
+    // a flight going up, the floor round a flight coming up from below)
+    std::vector<IRect> floorHoles, ceilHoles;
+    for (const Stair& st : stairs) {
+        (st.up ? ceilHoles : floorHoles).push_back(st.rect);
+    }
+    // A flat quad with the holes cut out of it: split round each hole it overlaps.
+    std::function<void(float, float, float, float, float, bool, uint32_t, Mat, const std::vector<IRect>&, size_t)> holed;
+    holed = [&](float x0, float y0, float x1, float y1, float z, bool up, uint32_t rgb, Mat mat, const std::vector<IRect>& holes,
+                size_t from) {
+        for (size_t k = from; k < holes.size(); k++) {
+            const float hx0 = static_cast<float>(holes[k].x), hy0 = static_cast<float>(holes[k].y);
+            const float hx1 = hx0 + static_cast<float>(holes[k].width), hy1 = hy0 + static_cast<float>(holes[k].height);
+            if (hx1 <= x0 || hx0 >= x1 || hy1 <= y0 || hy0 >= y1) {
+                continue;
+            }
+            if (hy0 > y0) holed(x0, y0, x1, hy0, z, up, rgb, mat, holes, k + 1);                  // below the hole
+            if (hy1 < y1) holed(x0, hy1, x1, y1, z, up, rgb, mat, holes, k + 1);                  // above it
+            const float my0 = std::max(y0, hy0), my1 = std::min(y1, hy1);
+            if (hx0 > x0) holed(x0, my0, hx0, my1, z, up, rgb, mat, holes, k + 1);                // left of it
+            if (hx1 < x1) holed(hx1, my0, x1, my1, z, up, rgb, mat, holes, k + 1);                // right of it
+            return;
+        }
+        floorQuad(m, x0, y0, x1, y1, z, up, rgb, mat);
+    };
     const int gw = gridW, gh = gridH;
     auto patchAt = [&](int gx, int gy) { return (hash2(gx / 2, gy / 2) & 7) == 0; };
     for (int gy = 0; gy < gh; gy++) {
@@ -121,7 +146,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     continue;
                 }
             }
-            floorQuad(m, x0, y0, x1, y1, 0, true, floorRgb(z, patch), floorMat(z, patch));
+            holed(x0, y0, x1, y1, 0, true, floorRgb(z, patch), floorMat(z, patch), floorHoles, 0);
             if (!outdoor(z)) {
                 // Cells are marked by any room that touches them, so the ceiling follows the rooms themselves
                 // and does not hang out over the street.
@@ -136,12 +161,12 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     const float cx0 = std::max(x0, static_cast<float>(zn.r.x)), cx1 = std::min(x1, static_cast<float>(zn.r.x + zn.r.width));
                     const float cy0 = std::max(y0, static_cast<float>(zn.r.y)), cy1 = std::min(y1, static_cast<float>(zn.r.y + zn.r.height));
                     if (cx1 > cx0 && cy1 > cy0) {
-                        floorQuad(m, cx0, cy0, cx1, cy1, kH, false, rgb, mat);
+                        holed(cx0, cy0, cx1, cy1, kH, false, rgb, mat, ceilHoles, 0);
                         clipped = true;
                     }
                 }
                 if (!clipped) {
-                    floorQuad(m, x0, y0, x1, y1, kH, false, rgb, mat);   // the level's own base zone
+                    holed(x0, y0, x1, y1, kH, false, rgb, mat, ceilHoles, 0);   // the level's own base zone
                 }
             }
             gx = end;
@@ -174,7 +199,8 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             : wallMat[i] == WallMat::Plaster ? pickColour(kPlasters, 4, h) : pickColour(kConcretes, 3, h);
         if (wallTint[i] & kTintStep) {
             mat = kConcrete;
-            rgb = 0xa8a49a;
+            // Alternate treads a shade apart, so a flight reads as steps even from straight above.
+            rgb = ((r.x + r.y) / std::max(1, std::min(r.width, r.height)) & 1) ? 0xb6b2a8 : 0x96928a;
         }
     };
     for (size_t i = 0; i < walls.size(); i++) {
@@ -189,7 +215,9 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         const bool alongX = r.width >= r.height;
         const uint8_t tint = wallTint[i];
         const bool full = hgt > 0.99f;
-        const bool storey = full && (tint & kTintStorey);
+        // While the real floor above is drawn (seen up the stairwell), it stands in for this building's upper storey.
+        const bool storey = full && (tint & kTintStorey) && !(otherDz > 0 && otherLevel > 0 && levels[static_cast<size_t>(otherLevel)].kind == 1
+                                                              && levels[static_cast<size_t>(otherLevel)].footprint.contains(r.x + r.width / 2, r.y + r.height / 2));
         float top = hgt * kH;
         if (storey) {
             top = 2 * kH;
@@ -475,12 +503,20 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         const bool shed = zoneAt(l.x, l.y) == ZoneType::Warehouse;
         const float hx = shed ? 22.0f : 30.0f, hy = shed ? 22.0f : 11.0f;
         const float lx = static_cast<float>(l.x), ly = static_cast<float>(l.y);
+        bool overWell = false;
+        for (const IRect& h : ceilHoles) {
+            overWell = overWell || h.intersects({static_cast<int>(lx - hx), static_cast<int>(ly - hy), static_cast<int>(2 * hx), static_cast<int>(2 * hy)});
+        }
+        if (overWell) {
+            continue;
+        }
         floorQuad(m, lx - hx, ly - hy, lx + hx, ly + hy, kH - 0.6f, false, l.broken ? 0x202226 : 0xf4f8ff, kPlastic,
                   l.broken ? 0.0f : 1.0f);
     }
 
-    // ---- an upper floor: the ground level below, seen out of the windows
-    if (levelKind == 1 && belowLevel == curLevel && !belowMesh.v.empty()) {
+    // ---- the other floor: the ground below an upper floor's windows and stairwell, or the floor up or down the
+    // nearest staircase
+    if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
         const uint32_t base = static_cast<uint32_t>(m.v.size());
         m.v.insert(m.v.end(), belowMesh.v.begin(), belowMesh.v.end());
         m.idx.reserve(m.idx.size() + belowMesh.idx.size());
@@ -490,51 +526,115 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
     }
 }
 
-// Upper floor: the ground level as it looks from a storey up, for the view out of the windows. It is built from the
-// ground floor's own data (swapped in for the moment) and sunk one storey. This building's floor and ceiling below
-// are left out (the floor you stand on covers them) and its facade below is one storey tall: the storey above it is
-// the floor you are on, with its own windows.
+std::pair<int, int> Game::wantedOtherFloor() const {
+    if (levels.empty()) {
+        return {-1, 0};
+    }
+    if (levelKind == 1 && curLevel > 0) {
+        return {0, -1};   // an upper floor: the ground, out of the windows and down the stairwell
+    }
+    int best = -1;
+    double bestD = 900;
+    // Keep the floor already drawn while its stair is still fairly near (no rebuilding back and forth at the edge).
+    for (size_t i = 0; i < stairs.size(); i++) {
+        const Vec2 c = stairCentre(stairs[i]);
+        if (stairs[i].toLevel == otherLevel && belowLevel == curLevel && std::hypot(c.x - player.x, c.y - player.y) < 1150) {
+            return {otherLevel, stairs[i].up ? 1 : -1};
+        }
+    }
+    for (size_t i = 0; i < stairs.size(); i++) {
+        const Vec2 c = stairCentre(stairs[i]);
+        const double d = std::hypot(c.x - player.x, c.y - player.y);
+        if (d < bestD && stairs[i].toLevel >= 0 && stairs[i].toLevel < static_cast<int>(levels.size())) {
+            best = static_cast<int>(i);
+            bestD = d;
+        }
+    }
+    if (best < 0) {
+        return {-1, 0};
+    }
+    const Stair& s = stairs[static_cast<size_t>(best)];
+    return {s.toLevel, s.up ? 1 : -1};
+}
+
+// The other floor as it looks from this one, built from that floor's own data (swapped in for the moment) and moved a
+// storey up or down. What would sit on top of this floor's own floor or ceiling is left out:
+// - the ground below an upper floor: this building's ceilings below (the floor you stand on covers the rest; the
+//   floor below shows through the stairwell). Its facade below is one storey tall: the storey above is this floor.
+// - a basement below the ground: everything at its ceiling (the solid ground round it, its ceilings).
+// - a floor above: its floors (this floor's ceiling is there; you look up at it through the stairwell).
 void Game::buildBelowMesh() {
     belowMesh.clear();
     belowLevel = curLevel;
-    if (levelKind != 1 || curLevel <= 0 || levels.empty()) {
+    const std::pair<int, int> want = wantedOtherFloor();
+    otherLevel = want.first;
+    otherDz = want.second;
+    if (otherLevel < 0 || otherLevel == curLevel || otherLevel >= static_cast<int>(levels.size())) {
+        otherLevel = -1;
+        otherDz = 0;
         return;
     }
     const IRect f = levelFootprint;
     const int here = curLevel;
+    const int there = otherLevel;
+    const bool upperHere = levelKind == 1;
     stashInto(levels[static_cast<size_t>(here)]);
-    restoreFrom(levels[0]);
+    restoreFrom(levels[static_cast<size_t>(there)]);
+    const int otherKind = levelKind;
     std::vector<uint8_t> savedTint = wallTint;
-    for (size_t i = 0; i < walls.size(); i++) {
-        const IRect& w = walls[i];
-        if (w.x >= f.x - 2 && w.y >= f.y - 2 && w.x + w.width <= f.x + f.width + 2 && w.y + w.height <= f.y + f.height + 2) {
-            wallTint[i] = static_cast<uint8_t>(wallTint[i] & ~kTintStorey);
+    if (upperHere) {
+        for (size_t i = 0; i < walls.size(); i++) {
+            const IRect& w = walls[i];
+            if (w.x >= f.x - 2 && w.y >= f.y - 2 && w.x + w.width <= f.x + f.width + 2 && w.y + w.height <= f.y + f.height + 2) {
+                wallTint[i] = static_cast<uint8_t>(wallTint[i] & ~kTintStorey);
+            }
         }
     }
-    w3d::MeshData ground;
-    buildWorldMesh(ground);   // levelKind is the ground floor's here
+    const int keepOther = otherLevel, keepDz = otherDz;
+    otherLevel = -1;   // while building that floor, it has no other floor of its own
+    otherDz = 0;
+    w3d::MeshData other;
+    buildWorldMesh(other);
+    otherLevel = keepOther;
+    otherDz = keepDz;
     wallTint = std::move(savedTint);
-    stashInto(levels[0]);
+    stashInto(levels[static_cast<size_t>(there)]);
     restoreFrom(levels[static_cast<size_t>(here)]);
     refreshWindowRows();   // main thread, before any render threads read the rows
 
-    const float drop = kH + 0.5f;   // half a unit more, so this building's ceiling below never fights the floor above
+    // Half a unit more than a storey, so the other floor's floor or ceiling never fights this one's.
+    const float shift = otherDz > 0 ? kH + 0.5f : -(kH + 0.5f);
+    auto onFlight = [&](const w3d::Vert& v) {
+        for (const Stair& st : stairs) {
+            if (v.x >= st.rect.x - 0.5f && v.x <= st.rect.x + st.rect.width + 0.5f && v.y >= st.rect.y - 0.5f
+                && v.y <= st.rect.y + st.rect.height + 0.5f) {
+                return true;
+            }
+        }
+        return false;
+    };
     const float fx0 = static_cast<float>(f.x) - 0.5f, fy0 = static_cast<float>(f.y) - 0.5f;
     const float fx1 = static_cast<float>(f.x + f.width) + 0.5f, fy1 = static_cast<float>(f.y + f.height) + 0.5f;
-    auto flatInside = [&](const w3d::Vert& v) {
-        return std::fabs(v.nz) > 0.5f && v.x >= fx0 && v.x <= fx1 && v.y >= fy0 && v.y <= fy1;
+    auto dropped = [&](const w3d::Vert& v) {
+        if (otherDz > 0) {
+            return false;   // all of it: from the top of a flight you see over its floor (this ceiling hides it below)
+        }
+        if (otherKind == -1) {
+            return v.z > kH - 1.0f && !onFlight(v);              // a basement's ceiling and the earth round it
+        }
+        return v.nz < -0.5f && v.x >= fx0 && v.x <= fx1 && v.y >= fy0 && v.y <= fy1;   // ceilings under this building
     };
-    std::vector<uint32_t> remap(ground.v.size(), UINT32_MAX);
-    for (size_t t = 0; t + 2 < ground.idx.size(); t += 3) {
-        const uint32_t a = ground.idx[t], b = ground.idx[t + 1], c = ground.idx[t + 2];
-        if (flatInside(ground.v[a]) && flatInside(ground.v[b]) && flatInside(ground.v[c])) {
+    std::vector<uint32_t> remap(other.v.size(), UINT32_MAX);
+    for (size_t t = 0; t + 2 < other.idx.size(); t += 3) {
+        const uint32_t a = other.idx[t], b = other.idx[t + 1], c = other.idx[t + 2];
+        if (dropped(other.v[a]) && dropped(other.v[b]) && dropped(other.v[c])) {
             continue;
         }
         for (uint32_t k : {a, b, c}) {
             if (remap[k] == UINT32_MAX) {
                 remap[k] = static_cast<uint32_t>(belowMesh.v.size());
-                w3d::Vert v = ground.v[k];
-                v.z -= drop;
+                w3d::Vert v = other.v[k];
+                v.z += shift;
                 belowMesh.v.push_back(v);
             }
             belowMesh.idx.push_back(remap[k]);
@@ -663,7 +763,7 @@ bool Game::renderWorldGpu() {
         return false;
     }
     const uint64_t sig = worldSignature();
-    if (levelKind == 1 && belowLevel != curLevel) {
+    if (belowLevel != curLevel || wantedOtherFloor().first != otherLevel) {
         buildBelowMesh();
         gpuSignature = 0;
     }
