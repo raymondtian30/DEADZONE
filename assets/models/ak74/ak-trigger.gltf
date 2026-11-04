@@ -1,0 +1,141 @@
+{
+    "accessors": [
+        {
+            "bufferView": 0,
+            "componentType": 5126,
+            "count": 126,
+            "max": [
+                0.18870000541210175,
+                0.7803000211715698,
+                2.5501999855041504
+            ],
+            "min": [
+                -0.24860000610351563,
+                -0.25450000166893005,
+                2.0938000679016113
+            ],
+            "name": "mesh0_coord_accessor",
+            "type": "VEC3"
+        },
+        {
+            "bufferView": 1,
+            "componentType": 5126,
+            "count": 126,
+            "max": [
+                1.0,
+                0.6387400031089783,
+                0.9874678254127502
+            ],
+            "min": [
+                -1.0,
+                -0.8495913743972778,
+                -0.9986264109611511
+            ],
+            "name": "mesh0_norm_accessor",
+            "type": "VEC3"
+        },
+        {
+            "bufferView": 2,
+            "componentType": 5125,
+            "count": 126,
+            "max": [
+                125
+            ],
+            "min": [
+                0
+            ],
+            "name": "mesh0_idx_accessor",
+            "type": "SCALAR"
+        }
+    ],
+    "asset": {
+        "generator": "ONSHAPE BY PTC INC, 1.223",
+        "version": "2.0"
+    },
+    "bufferViews": [
+        {
+            "buffer": 0,
+            "byteLength": 1512,
+            "name": "mesh0_coord_bufferView",
+            "target": 34962
+        },
+        {
+            "buffer": 0,
+            "byteLength": 1512,
+            "byteOffset": 1512,
+            "name": "mesh0_norm_bufferView",
+            "target": 34962
+        },
+        {
+            "buffer": 0,
+            "byteLength": 504,
+            "byteOffset": 3024,
+            "name": "mesh0_idx_bufferView",
+            "target": 34963
+        }
+    ],
+    "buffers": [
+        {
+            "byteLength": 3528,
+            "name": "Total_buffer",
+            "uri": "data:application/octet-stream;base64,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"
+        }
+    ],
+    "extensionsUsed": [
+        "PTC_onshape_metadata"
+    ],
+    "materials": [
+        {
+            "doubleSided": true,
+            "name": "0.910000_0.910000_0.910000_0.000000_0.000000",
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [
+                    0.9100000262260437,
+                    0.9100000262260437,
+                    0.9100000262260437,
+                    1.0
+                ],
+                "metallicFactor": 0.0
+            }
+        }
+    ],
+    "meshes": [
+        {
+            "name": "mesh0_mesh",
+            "primitives": [
+                {
+                    "attributes": {
+                        "NORMAL": 1,
+                        "POSITION": 0
+                    },
+                    "indices": 2,
+                    "material": 0
+                }
+            ]
+        }
+    ],
+    "nodes": [
+        {
+            "extensions": {
+                "PTC_onshape_metadata": {
+                    "entity_type": "Body",
+                    "id": [
+                        "KFrC"
+                    ],
+                    "onshape_body_id": "56"
+                }
+            },
+            "mesh": 0,
+            "name": "weapon (29)"
+        }
+    ],
+    "scene": 0,
+    "scenes": [
+        {
+            "name": "Root",
+            "nodes": [
+                0
+            ]
+        }
+    ]
+}
