@@ -50,9 +50,9 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | WASD / mouse | Move / look |
 | Left mouse | Fire (with a gun in hand). With a utility in hand: **hold** to aim (the arc shows after a moment), **release** to throw. With a medkit in hand: click to use it |
 | Right mouse | Aim down sights (hold) |
-| E | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
+| B | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
 | Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
-| Q / T | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
+| Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
 | Space | Jump (clears waist-high cover; no jumping from a crouch) |
 | 1 / 2 | Take out the primary / secondary. Pressing the key of the gun already in hand **holsters** it (hands empty); pressing a gun key with empty hands draws that gun |
 | 3 / 4 | Take out your first / second utility (as picked in the Loadout tab); the same key again, or a gun key, puts it away |
@@ -408,4 +408,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.12.0
+version 11.12.1

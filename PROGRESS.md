@@ -7,6 +7,9 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 - Previous: camera tilt (v11.9.0), rails (v11.8.0). `make` clean, `make test` **226 tests, 2 failures: the sound-asset test, because assets/gunshot.wav and gun-reload.wav were deleted from the working tree (not by this cycle; deletion left unstaged)**.
 - Branch: main.
 
+## Keys (v11.12.1)
+- E leans right again; aim toggle moved to B (Z/X/C are melee, kick, crouch). `kSettingsVersion` 5 so v4 files take the new keys. Seen on screen: hint line "B Aim  Q/E Lean".
+
 ## User batch on upstream (v11.12.0)
 - Upstream's stairs (v11.6–11.9) kept; my own stairs rewrite was dropped. Ported: E aim toggle (`aimLatched`, `toggleAim`; cleared on sprint, holster, utility, medkit, weapon key), lean right on T, `kSettingsVersion` 4; HUD slot bar (drawStatusCard); bullets only pock props (`damageWall(..., bullet)`, `addBulletHole`, 400 cap, cleared with the wall); tall cover (`MapGenerator::tallCover`, `kTall`; floor-to-ceiling containers are 0.99 so their roof never sits on an upper floor's plane); `ENEMY_COUNT` 10; cars (`MapLayout::roads`, `GameTraffic.cpp`, `Car`, knockback with a 1 s `carHitT` cooldown and braking after a hit, knock cleared on `switchLevel`); see-through glass pass (World3D); soldier detail (Model3D `detail`, M4 from `gunmodel::build`).
 - Not ported: my gun-material/pattern work (clashes with upstream glTF guns).

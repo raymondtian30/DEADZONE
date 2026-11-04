@@ -4816,7 +4816,7 @@ TEST(a_car_drives_its_road_and_throws_you_out_of_it) {
     CHECK(office.carCount() == 0);                      // no roads indoors
 }
 
-TEST(e_latches_aim_until_pressed_again_or_you_sprint) {
+TEST(b_latches_aim_until_pressed_again_or_you_sprint) {
     GameTest t;
     t.placePlayer(1200, 1045, 0);
     t.aimToggle();
@@ -6332,10 +6332,10 @@ TEST(default_bindings_match_the_documented_layout) {
     Settings s;
     const struct { Action a; int key; } expect[] = {
         {ACT_FORWARD, 'W'}, {ACT_BACK, 'S'}, {ACT_LEFT, 'A'}, {ACT_RIGHT, 'D'}, {ACT_SPRINT, 340}, {ACT_CROUCH, 'C'},
-        {ACT_LEAN_LEFT, 'Q'}, {ACT_LEAN_RIGHT, 'T'}, {ACT_JUMP, 32}, {ACT_INTERACT, 'F'}, {ACT_FIRE, kMouseBase},
+        {ACT_LEAN_LEFT, 'Q'}, {ACT_LEAN_RIGHT, 'E'}, {ACT_JUMP, 32}, {ACT_INTERACT, 'F'}, {ACT_FIRE, kMouseBase},
         {ACT_FIRE_ALT, kKeyNone}, {ACT_AIM, kMouseBase + 1}, {ACT_RELOAD, 'R'}, {ACT_MELEE, 'Z'}, {ACT_FIRE_MODE, 'V'},
         {ACT_PRIMARY, '1'}, {ACT_SECONDARY, '2'}, {ACT_UTIL1, '3'}, {ACT_UTIL2, '4'}, {ACT_MEDKIT, '5'},
-        {ACT_LASER, 'J'}, {ACT_FLASHLIGHT, 'Y'}, {ACT_NVG, 'N'}, {ACT_INVENTORY, 'G'}, {ACT_AIM_TOGGLE, 'E'},
+        {ACT_LASER, 'J'}, {ACT_FLASHLIGHT, 'Y'}, {ACT_NVG, 'N'}, {ACT_INVENTORY, 'G'}, {ACT_AIM_TOGGLE, 'B'},
     };
     for (const auto& e : expect) {
         CHECK_MSG(s.keys[e.a] == e.key, "%s is %d, expected %d", actionName(e.a), s.keys[e.a], e.key);

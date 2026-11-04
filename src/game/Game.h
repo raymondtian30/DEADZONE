@@ -278,7 +278,7 @@ public:
                                   double zoom = 1) const;
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
-    void toggleAim();   // E: aim down the sights / scope until pressed again (or the gun changes, or you sprint)
+    void toggleAim();   // B: aim down the sights / scope until pressed again (or the gun changes, or you sprint)
 
     // ---- time of day and weather ----
     void setEnvChoice(const env::Setting& s) { envChoice = s; }
@@ -897,7 +897,7 @@ private:
     double sinceShot = 9;       // seconds since the last round left the barrel
     int burstShots = 0;         // rounds in the current burst: recoil builds up
     double bob = 0;
-    bool aimLatched = false;   // E pressed: aiming until E again (see toggleAim)
+    bool aimLatched = false;   // B pressed: aiming until B again (see toggleAim)
     struct BulletHole {
         float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
         int wall;
