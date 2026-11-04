@@ -1,0 +1,13 @@
+# SNIPER RIFLE: parts to put in this folder
+
+One file per part, named exactly as below (`.glb` preferred; `.gltf`, `.obj` or `.stl` also work).
+Parts marked optional can be left out: they then stay fixed as part of the body.
+
+| File | What it is |
+|---|---|
+| `body.glb` | Receiver, stock, barrel, scope mount: everything that never moves. |
+| `bolt.glb` | Bolt with its handle. Lifts (turns about the bore) then slides back. Pivot (origin) on the bore axis. |
+| `mag.glb` | Box magazine. |
+| `trigger.glb` | Optional. Pivot (origin) at the trigger pin. |
+
+See `assets/models/README.md` for how to export them so they line up.
