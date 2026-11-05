@@ -431,15 +431,18 @@ void Game::explosionSound(double x, double y) {
 void Game::applyVignette(Canvas& g) const {
     constexpr int rings = 24;
     constexpr int segments = 128;
-    constexpr double r0 = 0.62;
-    constexpr double r1 = 1.38;
+    // Down the sights the dark edge closes in and gets stronger (not behind a scope lens, which has its own ring).
+    const double aim = lensRadius() > 4 || thirdPerson ? 0.0 : ads01;
+    const double r0 = 0.62 - 0.24 * aim;
+    const double r1 = 1.38 - 0.25 * aim;
+    const double maxAlpha = 120 + 70 * aim;
     constexpr double rMax = 1.45;  // past the screen corners (sqrt 2)
 
-    auto alphaAt = [](double r) {
+    auto alphaAt = [&](double r) {
         double t = (r - r0) / (r1 - r0);
         t = t < 0 ? 0 : (t > 1 ? 1 : t);
         t = t * t * (3 - 2 * t);
-        return RGBA(0, 0, 0, static_cast<int>(t * 120));
+        return RGBA(0, 0, 0, static_cast<int>(t * maxAlpha));
     };
 
     const double cx = WIDTH / 2.0;

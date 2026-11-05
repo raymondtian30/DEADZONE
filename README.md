@@ -51,6 +51,8 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Left mouse | Fire (with a gun in hand). With a utility in hand: **hold** to aim (the arc shows after a moment), **release** to throw. With a medkit in hand: click to use it |
 | Right mouse | Aim down sights (hold) |
 | B | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
+
+Aiming looks like looking down the gun: the gun sits closer to your eye so the receiver and rails fill the view around the sights, the world outside the sight picture goes soft (blurred) and the screen edges darken more the further the sights are up. Behind a scope lens the lens ring is unchanged.
 | Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
 | Space | Jump (clears waist-high cover; no jumping from a crouch) |
@@ -412,4 +414,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.16.0
+version 11.17.0

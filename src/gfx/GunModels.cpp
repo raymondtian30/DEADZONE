@@ -2195,7 +2195,10 @@ Pose hipPose(int weapon) {
 // Aimed: the sight picture sits on the view axis, a little way from the eye.
 Pose adsPose(int weapon, const Result& gun) {
     (void)weapon;
-    return {{0.0, -gun.sightHeight, gun.adsDepth}, 0.0, 0.0};
+    // Cheek down on the stock: the eye is closer to the sights than the model's nominal sight distance, so the
+    // receiver, rails and stock fill more of the picture around the sight line.
+    constexpr double kEyeCloser = 0.80;
+    return {{0.0, -gun.sightHeight, gun.adsDepth * kEyeCloser}, 0.0, 0.0};
 }
 
 } // namespace gunmodel

@@ -131,6 +131,7 @@ void Game::renderScene(Canvas& g) {
     // The world pass (floor, ceiling, walls, doors) is rendered on the CPU
     // into worldPx, uploaded once, and drawn through the lean transform.
     renderWorldPixels(horizon);
+    applyAimFocus();
     g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
 
     drawThirdPersonPlayer(g);
@@ -151,6 +152,96 @@ void Game::renderScene(Canvas& g) {
     drawTracers(g);
 
     g.setTransform(sceneTransform);
+}
+
+// Down the sights the eye holds the middle of the picture sharp and the rest of the view goes soft: the world
+// outside the sight picture is blurred in worldRgba, more the further out and the more the sights are up.
+// Not used behind a scope lens (the lens has its own ring) or in third person.
+void Game::applyAimFocus() {
+    if (ads01 < 0.04 || ambientView || thirdPerson || lensRadius() > 4) {
+        return;
+    }
+    constexpr int S = 4;
+    constexpr int sw = WIDTH / S, sh = HEIGHT / S;
+    static std::vector<uint32_t> small, tmp;
+    small.assign(static_cast<size_t>(sw) * sh, 0u);
+    tmp.assign(static_cast<size_t>(sw) * sh, 0u);
+    auto ch = [](uint32_t c, int k) { return static_cast<int>((c >> (8 * k)) & 255u); };
+    // Down to a quarter size by averaging 4x4 blocks.
+    parallelFor(0, sh, [&](int yBegin, int yEnd) {
+        for (int y = yBegin; y < yEnd; y++) {
+            for (int x = 0; x < sw; x++) {
+                int sum[3] = {0, 0, 0};
+                for (int j = 0; j < S; j++) {
+                    const uint32_t* row = &worldRgba[static_cast<size_t>(y * S + j) * WIDTH + x * S];
+                    for (int i = 0; i < S; i++) {
+                        for (int k = 0; k < 3; k++) {
+                            sum[k] += ch(row[i], k);
+                        }
+                    }
+                }
+                small[static_cast<size_t>(y) * sw + x] = 0xFF000000u | (static_cast<uint32_t>(sum[2] / (S * S)) << 16)
+                        | (static_cast<uint32_t>(sum[1] / (S * S)) << 8) | static_cast<uint32_t>(sum[0] / (S * S));
+            }
+        }
+    });
+    // Two box passes each way: a soft blur about 10 px wide at full size.
+    auto box = [&](const std::vector<uint32_t>& in, std::vector<uint32_t>& out, bool horizontal) {
+        parallelFor(0, sh, [&](int yBegin, int yEnd) {
+            for (int y = yBegin; y < yEnd; y++) {
+                for (int x = 0; x < sw; x++) {
+                    int sum[3] = {0, 0, 0};
+                    for (int d = -1; d <= 1; d++) {
+                        const int xx = std::max(0, std::min(sw - 1, x + (horizontal ? d : 0)));
+                        const int yy = std::max(0, std::min(sh - 1, y + (horizontal ? 0 : d)));
+                        const uint32_t c = in[static_cast<size_t>(yy) * sw + xx];
+                        for (int k = 0; k < 3; k++) {
+                            sum[k] += ch(c, k);
+                        }
+                    }
+                    out[static_cast<size_t>(y) * sw + x] = 0xFF000000u | (static_cast<uint32_t>(sum[2] / 3) << 16)
+                            | (static_cast<uint32_t>(sum[1] / 3) << 8) | static_cast<uint32_t>(sum[0] / 3);
+                }
+            }
+        });
+    };
+    for (int pass = 0; pass < 2; pass++) {
+        box(small, tmp, true);
+        box(tmp, small, false);
+    }
+    // Blend the soft copy over the sharp picture, by distance from the middle.
+    const double strength = ads01 * 0.9;
+    parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
+        for (int y = yBegin; y < yEnd; y++) {
+            const double ny = (y + 0.5 - HEIGHT / 2.0) / (HEIGHT / 2.0);
+            const double fy = std::max(0.0, std::min(sh - 1.001, (y + 0.5) / S - 0.5));
+            const int y0 = static_cast<int>(fy);
+            const double ty = fy - y0;
+            for (int x = 0; x < WIDTH; x++) {
+                const double nx = (x + 0.5 - WIDTH / 2.0) / (WIDTH / 2.0);
+                double t = (std::sqrt(nx * nx + ny * ny) - 0.22) / 0.5;
+                if (t <= 0) {
+                    continue;
+                }
+                t = std::min(1.0, t);
+                const double w = t * t * (3 - 2 * t) * strength;
+                const double fx = std::max(0.0, std::min(sw - 1.001, (x + 0.5) / S - 0.5));
+                const int x0 = static_cast<int>(fx);
+                const double tx = fx - x0;
+                const uint32_t c00 = small[static_cast<size_t>(y0) * sw + x0], c10 = small[static_cast<size_t>(y0) * sw + x0 + 1];
+                const uint32_t c01 = small[static_cast<size_t>(y0 + 1) * sw + x0], c11 = small[static_cast<size_t>(y0 + 1) * sw + x0 + 1];
+                uint32_t& px = worldRgba[static_cast<size_t>(y) * WIDTH + x];
+                uint32_t out = 0xFF000000u;
+                for (int k = 0; k < 3; k++) {
+                    const double soft = (ch(c00, k) * (1 - tx) + ch(c10, k) * tx) * (1 - ty)
+                            + (ch(c01, k) * (1 - tx) + ch(c11, k) * tx) * ty;
+                    const double v = ch(px, k) * (1 - w) + soft * w;
+                    out |= static_cast<uint32_t>(v) << (8 * k);
+                }
+                px = out;
+            }
+        }
+    });
 }
 
 void Game::renderWorldPixels(int horizon) {

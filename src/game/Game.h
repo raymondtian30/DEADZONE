@@ -434,6 +434,7 @@ private:
     // ---- GameFx.cpp: visuals ----
     void loadVisualAssets();
     void applyVignette(Canvas& g) const;
+    void applyAimFocus();   // blurs the world outside the sight picture while aiming
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
                         double tr = 1.0, double tg = 1.0, double tb = 1.0) const;
     int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
