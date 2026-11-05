@@ -584,7 +584,11 @@ void Game::toggleNvg() {
     }
     nvgOn = !nvgOn;
     shootMsg(nvgOn ? "NIGHT VISION ON" : "NIGHT VISION OFF");
-    audio.playTone(nvgOn ? 5200 : 3200, 160, 0.10);
+    if (audio.valid(sfx.nvg)) {
+        playLocal(sfx.nvg, 0.5, nvgOn ? 1.0 : 0.8);   // the same power-up clip, slowed for "off"
+    } else {
+        audio.playTone(nvgOn ? 5200 : 3200, 160, 0.10);
+    }
 }
 
 // ============================================================

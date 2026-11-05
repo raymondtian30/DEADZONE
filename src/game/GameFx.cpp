@@ -67,7 +67,7 @@ void Game::loadSounds() {
     sfx.steps = many("step_", 6, 3);
     for (int c = 0; c < kGunClassCount; c++) {
         const std::string base = std::string("gun_") + gunClassName(static_cast<GunClass>(c));
-        // Recorded CC0 clips (assets/sounds/real, see CREDITS.md) win; the synthesised set is the fallback.
+        // Recorded CC0 / CC-BY clips (assets/sounds/real, see CREDITS.md) win; the synthesised set is the fallback.
         sfx.guns[c].in = many(("real/" + base + "_in_").c_str(), 3, 4);
         sfx.guns[c].out = many(("real/" + base + "_out_").c_str(), 3, 4);
         sfx.guns[c].far = many(("real/" + base + "_far_").c_str(), 2, 3);
@@ -85,6 +85,13 @@ void Game::loadSounds() {
     sfx.glass = many("glass_", 3, 3);
     sfx.lockClick = many("lock_click_", 3, 2);
     sfx.lockOpen = audio.loadSample("sounds/lock_open", 2);
+    auto optional = [&](const char* rel, int voices) {
+        return audio.hasFile(rel) ? audio.loadSample(rel, voices) : -1;
+    };
+    sfx.uiClick = optional("sounds/ui_click", 2);
+    sfx.nvg = optional("sounds/nvg_toggle", 1);
+    sfx.medkit = optional("sounds/medkit", 1);
+    sfx.stageClear = optional("sounds/stage_clear", 1);
     sfx.pain = many("pain_", 4, 2);
     sfx.death = many("death_", 2, 2);
     sfx.enemyReload = many("enemy_reload_", 2, 2);
@@ -258,6 +265,10 @@ void Game::enemyShotSound(const Enemy& enemy) {
 }
 
 void Game::clickSound() {
+    if (audio.valid(sfx.uiClick)) {
+        playLocal(sfx.uiClick, 0.5);
+        return;
+    }
     audio.playTone(1200, 25, 0.18);
 }
 

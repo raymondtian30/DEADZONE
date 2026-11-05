@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Build the recorded gunshots in assets/sounds/real/ with a layered "modern shooter" mix.
 
-usage: python3 -I tools/make_punchy_guns.py <ffsl-dir> <freesound-dir> <out-dir> [<before-dir> <synth-dir>]
+usage: python3 -I tools/make_punchy_guns.py - <freesound-dir> <out-dir> [<before-dir> <synth-dir>]
 
-<ffsl-dir>       the extracted "Prepared SFX Library" folder of The Free Firearm Sound Library (CC0, OpenGameArt)
-<freesound-dir>  any folder tree holding the CC0 freesound downloads named <sound id>.<ext> (see CREDITS.md)
+-                unused (was the Free Firearm Sound Library folder; every take now comes from Openverse)
+<freesound-dir>  folder holding the freesound downloads named <sound id>.<ext> (tools/openverse/dl, made by
+                 tools/fetch_openverse_sounds.py --dl-only)
 <out-dir>        where gun_<class>_<in|out|far>_<n>.wav are written (normally assets/sounds/real)
 <before-dir>     optional: the previous real/ files; each new file is gain-matched to the loudness of the
                  file it replaces (new names match the class average), so the game is not louder than before
@@ -312,39 +313,44 @@ CLASS = {
                         rt=0.32, lens=(0.4, 0.6, 0), hcut=4800),
 }
 
-L = "lib"  # source key for the Free Firearm Sound Library
-# class -> in takes, out takes, far takes; each (source, file or id, shot index)
+# class -> in takes, out takes, far takes; each (source, freesound id, shot index). Every source is a freesound
+# recording found through api.openverse.org and downloaded by tools/fetch_openverse_sounds.py (see
+# assets/sounds/OPENVERSE_CREDITS.md). The shot index counts shots at least GAP[id] seconds apart.
+F = "fs"
 TAKES = {
-    "rifle": ([(L, "AR-15/D_32P", 0), (L, "SKS/U_14P", 0), (L, "AR-15/D_32P", 1)],
-              [(L, "AR-15/D_24P", 0), (L, "SKS/U_19P", 0), (L, "AR-15/D_24P", 1)],
-              [(L, "AR-15/D_24P", 0), ("fs", "427597", 0)]),
-    "lmg": ([(L, "AK-47/C_28P", 0), (L, "AK-47/C_28P", 1), (L, "AK-47/C_28P", 2)],
-            [(L, "AK-47/C_31P", 0), (L, "AK-47/C_34P", 0), (L, "AK-47/C_34P", 1)],
-            [(L, "AK-47/C_31P", 0), ("fs", "427597", 0)]),
-    "smg": ([(L, "Carl Gustav M45/G_31P", 0), (L, "PPSh/P_30P", 0), (L, "Carl Gustav M45/G_31P", 1)],
-            [(L, "Carl Gustav M45/G_20P", 0), (L, "PPSh/P_16P", 0), (L, "Carl Gustav M45/G_20P", 1)],
-            [(L, "Carl Gustav M45/G_20P", 0), (L, "PPSh/P_16P", 0)]),
-    "pistol": ([(L, "Walther PPQ/X_39P", 0), (L, "1911/A_42P", 0), (L, "Bersa/F_47P", 0)],
-               [(L, "Walther PPQ/X_31P", 0), (L, "1911/A_34P", 0), (L, "Bersa/F_41P", 0)],
-               [(L, "Walther PPQ/X_31P", 0), (L, "1911/A_34P", 0)]),
-    "revolver": ([(L, "Smith & Wesson 642/V_27P", 0), (L, "Ruger Single Six/S_14P", 0), (L, "Smith & Wesson 642/V_27P", 1)],
-                 [(L, "Smith & Wesson 642/V_22P", 0), (L, "Ruger Single Six/S_11P", 0), (L, "Smith & Wesson 642/V_22P", 1)],
-                 [(L, "Smith & Wesson 642/V_22P", 0), (L, "Ruger Single Six/S_11P", 0)]),
-    "shotgun": ([(L, "Nova/O_21P", 0), (L, "Model 12/K_22P", 0), (L, "CD/H_21P", 0)],
-                [(L, "Nova/O_17P", 0), (L, "Model 12/K_17P", 0), (L, "CD/H_16P", 0)],
-                [(L, "Nova/O_17P", 0), (L, "Model 12/K_17P", 0)]),
-    "sniper": ([(L, "Tikka/W_29P", 0), (L, "Mosin Nagant/M_21P", 0), (L, "1917/B_24P", 0)],
-               [(L, "Tikka/W_24P", 0), (L, "Mosin Nagant/M_26P", 0), (L, "1917/B_16P", 0)],
-               [(L, "Tikka/W_24P", 0), (L, "Mosin Nagant/M_26P", 0)]),
-    # real suppressed recordings (freesound, CC0); shot index counts shots >= gap apart
-    "supp_pistol": ([("fs", "828790", 0), ("fs", "827945", 0), ("fs", "828790", 1)],
-                    [("fs", "828790", 2), ("fs", "693855", 0), ("fs", "675677", 0)], []),
-    "supp_rifle": ([("fs", "732250", 0), ("fs", "182815", 0), ("fs", "184360", 4)],
-                   [("fs", "732250", 1), ("fs", "182815", 1), ("fs", "184360", 7)], []),
+    # 710084 / 709873: felix.blume rifle, one shot; 259758 / 360607: M4 bursts (first shot only)
+    "rifle": ([(F, "710084", 0), (F, "709873", 0), (F, "259758", 0)],
+              [(F, "709873", 0), (F, "710084", 0), (F, "360607", 0)],
+              [(F, "710084", 0), (F, "709873", 0)]),
+    # 136399: AK-47 close recording in a shooting range, one shot per index
+    "lmg": ([(F, "136399", 0), (F, "136399", 1), (F, "136399", 2)],
+            [(F, "136399", 3), (F, "136399", 4), (F, "136399", 5)],
+            [(F, "136399", 6), (F, "136399", 7)]),
+    # MP5 single shots (smill.and.welson, CC-BY)
+    "smg": ([(F, "698869", 0), (F, "698868", 0), (F, "698867", 0)],
+            [(F, "698863", 0), (F, "698857", 0), (F, "698868", 0)],
+            [(F, "698863", 0), (F, "698857", 0)]),
+    "pistol": ([(F, "244138", 0), (F, "371440", 0), (F, "687398", 0)],
+               [(F, "391328", 0), (F, "385811", 0), (F, "391846", 0)],
+               [(F, "391328", 0), (F, "385811", 0)]),
+    # 541818 revolver shots; 232750 .357 Magnum outdoors
+    "revolver": ([(F, "541818", 0), (F, "541818", 1), (F, "232750", 0)],
+                 [(F, "232750", 1), (F, "232750", 2), (F, "232750", 3)],
+                 [(F, "232750", 4), (F, "232750", 5)]),
+    "shotgun": ([(F, "523091", 0), (F, "687399", 0), (F, "486055", 0)],
+                [(F, "486059", 0), (F, "486059", 2), (F, "486060", 0)],
+                [(F, "486059", 0), (F, "675673", 0)]),
+    "sniper": ([(F, "351777", 0), (F, "514228", 0), (F, "369782", 0)],
+               [(F, "558194", 0), (F, "632821", 0), (F, "351777", 1)],
+               [(F, "558194", 0), (F, "351777", 0)]),
+    "supp_pistol": ([(F, "489069", 0), (F, "532286", 0), (F, "675677", 0)],
+                    [(F, "248204", 0), (F, "248204", 1), (F, "675678", 0)], []),
+    "supp_rifle": ([(F, "182815", 0), (F, "182815", 1), (F, "182815", 2)],
+                   [(F, "182815", 1), (F, "182815", 2), (F, "182815", 3)], []),
 }
-GAP = {"828790": 0.5, "675677": 0.5, "732250": 0.5, "182815": 1.5, "184360": 0.8}
-# bolt / action clacks: (freesound id, onset seconds)
-CLACKS = [("370345", 0.85), ("370345", 2.25), ("370345", 4.30), ("370345", 6.47), ("675628", 0.19), ("675628", 0.74)]
+GAP = {"136399": 0.5}
+# bolt / action clacks: (freesound id, onset seconds); 508747 is a bolt action rifle being cycled
+CLACKS = [("508747", 1.35), ("508747", 3.10), ("508747", 3.55), ("508747", 15.7), ("508747", 18.64), ("508747", 20.15)]
 
 
 class Sources:
@@ -354,14 +360,10 @@ class Sources:
     def get(self, src, name):
         key = (src, name)
         if key not in self.cache:
-            if src == L:
-                path = os.path.join(self.lib, name + ".wav")
-            else:
-                hits = sorted(glob.glob(os.path.join(self.fsdir, "**", name + ".*"), recursive=True))
-                if not hits:
-                    raise SystemExit("missing freesound %s in %s" % (name, self.fsdir))
-                path = hits[0]
-            self.cache[key] = decode(path)
+            hits = sorted(glob.glob(os.path.join(self.fsdir, "**", name + ".*"), recursive=True))
+            if not hits:
+                raise SystemExit("missing freesound %s in %s" % (name, self.fsdir))
+            self.cache[key] = decode(hits[0])
         return self.cache[key]
 
     def clacks(self):

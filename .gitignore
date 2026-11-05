@@ -3,3 +3,7 @@ build/
 .claude/last-snapshot.md
 
 .claude/worktrees/
+
+# Openverse search cache and downloads
+tools/openverse/cache/
+tools/openverse/dl/

@@ -3,8 +3,16 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
+- v11.16.0: every sound replaced from api.openverse.org (see section below). `make test` **238 tests, 0 failures** (the sound-asset test bounds were loosened for the shorter, quieter recorded files).
 - Phase: generated models for everything (v11.15.0). `make` clean, `make test` **238 tests, only failure is the sound-asset test (assets/gunshot.wav and gun-reload.wav deleted upstream in 4af2dbe)**.
 - Branch: main.
+
+## Sounds from Openverse (v11.16.0)
+- User asked for sound files for every sound, accurate, from api.openverse.org; answers: replace everything (guns through the existing make_punchy_guns mix), CC0 plus CC-BY, accuracy by title/tags/length/spectrum, replace in place, keep Kenney voice lines, add file samples and code hooks for the in-code tones, `brew install ffmpeg` (done).
+- Tools: `tools/openverse_search.py` (role queries, cache in tools/openverse/cache, writes candidates.md for the roles you pass; 20/min, 200/day), `tools/fetch_openverse_sounds.py` (PICKS/STEPS/GUN_SOURCES with freesound ids, `--dl-only`, `--report`, `--derive`, name prefix; writes assets/sounds/OPENVERSE_CREDITS.md), `tools/make_punchy_guns.py` TAKES/CLACKS/GAP now all freesound ids (run: `make_punchy_guns.py - tools/openverse/dl assets/sounds/real <copy of old real/> assets/sounds`). uv runs them: `uv run --no-project --with numpy python -I ...`.
+- Game hooks (each falls back to the old tone): `sfx.uiClick/nvg/medkit/stageClear` (GameFx loadSounds, clickSound, GameInit nvg, GameCombat medkit done, GameStages clear and mission), rain loop loaded from `sounds/rain_loop.wav` in `Audio::setRain` (ends faded 0.14 s, `rainLen` from the file).
+- Not hooked: nothing for an alarm (there is no alarm tone in code). Writing files: the Write tool needs the real folder name with the narrow no-break space or it makes a stray folder.
+- Not heard by ear: see KNOWN_ISSUES.
 
 ## Generated models, no Blender (v11.15.0)
 - `tools/modelgen/` (README there): build123d (OpenCascade) scripts per asset in `assets/<group>/<name>.py`, `mg/` library (shapes, gunbits, asset writer: per-material tessellation, budget coarsening then fast-simplification with crease split, xatlas UVs, baked numpy textures, GLB per part, align.txt, _generated.json). `tools/modelgen/run.sh [names|group]` bootstraps uv + Python 3.12 venv (gitignored). User chose: replace their Onshape files, colours now + UVs ready, extended mags + melee + grenades included.

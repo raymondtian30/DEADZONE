@@ -37,6 +37,7 @@ struct Audio::Impl {
     bool rainOn = false;
     float rainVol = 0.2f;
     double rainLen = 3.0;
+    double rainOverlap = 0.14;   // seconds two plays of the buffer overlap (0 for the recorded, already seamless loop)
     double rainNext = 0;
     int rainFlip = 0;
 
@@ -154,7 +155,7 @@ void Audio::update() {
         SetSoundVolume(s, impl_->rainVol);
         PlaySound(s);
         impl_->rainFlip ^= 1;
-        impl_->rainNext = GetTime() + impl_->rainLen - 0.14;  // overlap the faded ends
+        impl_->rainNext = GetTime() + impl_->rainLen - impl_->rainOverlap;  // overlap the faded ends
     }
 }
 
@@ -357,6 +358,12 @@ void Audio::setRain(bool on, float volume) {
         return;
     }
     impl_->rainVol = std::max(0.0f, std::min(1.0f, volume));
+    if (on && impl_->rainOn && impl_->rainBuilt) {
+        // Already raining: only the level changes. Restarting the buffer every frame would chop the bed.
+        SetSoundVolume(impl_->rain[0], impl_->rainVol);
+        SetSoundVolume(impl_->rain[1], impl_->rainVol);
+        return;
+    }
     if (!on) {
         if (impl_->rainOn && impl_->rainBuilt) {
             StopSound(impl_->rain[0]);
@@ -364,6 +371,24 @@ void Audio::setRain(bool on, float volume) {
         }
         impl_->rainOn = false;
         return;
+    }
+    if (!impl_->rainBuilt) {
+        // A recorded loop (assets/sounds/rain_loop.wav, made by tools/fetch_openverse_sounds.py) wins over the synthesised bed.
+        const std::string rainFile = impl_->assetsDir + "/sounds/rain_loop.wav";
+        if (FileExists(rainFile.c_str())) {
+            Wave rw = LoadWave(rainFile.c_str());
+            if (IsWaveValid(rw)) {
+                WaveFormat(&rw, rw.sampleRate, 16, 1);
+                const int rn = static_cast<int>(rw.frameCount);
+                // the file is already a seamless loop (end cross-faded into its start): no fade, no overlap
+                impl_->rainOverlap = 0.0;
+                impl_->rainLen = static_cast<double>(rn) / rw.sampleRate;
+                impl_->rain[0] = LoadSoundFromWave(rw);
+                impl_->rain[1] = LoadSoundAlias(impl_->rain[0]);
+                impl_->rainBuilt = IsSoundValid(impl_->rain[0]);
+            }
+            UnloadWave(rw);
+        }
     }
     if (!impl_->rainBuilt) {
         const int rate = 22050;

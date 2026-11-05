@@ -495,8 +495,12 @@ void Game::updateHeal(double dt) {
         player.health = std::min(100.0, player.health + bal::MEDKIT_HEAL);
         player.medkits--;
         shootMsg("+" + std::to_string(static_cast<int>(bal::MEDKIT_HEAL)) + " HP   MEDKITS LEFT: " + std::to_string(player.medkits));
-        audio.playTone(660, 90, 0.14);
-        audio.playTone(990, 140, 0.14, 100);
+        if (audio.valid(sfx.medkit)) {
+            playLocal(sfx.medkit, 0.6);
+        } else {
+            audio.playTone(660, 90, 0.14);
+            audio.playTone(990, 140, 0.14, 100);
+        }
     }
 }
 

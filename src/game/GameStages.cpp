@@ -104,9 +104,13 @@ void Game::completeStage(int stage) {
     banner = last ? "ALL CLEAR  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$" + std::to_string(reward)
                   : "STAGE CLEARED  -  OPEN THE GATE TO CONTINUE   +$" + std::to_string(reward);
     bannerT = 5.0;
-    audio.playTone(660, 120, 0.2);
-    audio.playTone(880, 160, 0.2, 130);
-    audio.playTone(1320, 220, 0.2, 280);
+    if (audio.valid(sfx.stageClear)) {
+        playLocal(sfx.stageClear, 0.55);
+    } else {
+        audio.playTone(660, 120, 0.2);
+        audio.playTone(880, 160, 0.2, 130);
+        audio.playTone(1320, 220, 0.2, 280);
+    }
 }
 
 void Game::updateStages(double dt) {
@@ -127,10 +131,14 @@ void Game::updateStages(double dt) {
         saveProfile();
         banner = "MISSION COMPLETE   +$" + std::to_string(reward);
         bannerT = 9.0;
-        audio.playTone(523, 160, 0.22);
-        audio.playTone(659, 160, 0.22, 170);
-        audio.playTone(784, 160, 0.22, 340);
-        audio.playTone(1046, 320, 0.22, 510);
+        if (audio.valid(sfx.stageClear)) {
+            playLocal(sfx.stageClear, 0.7, 1.12);   // the stage jingle, a little higher for the whole mission
+        } else {
+            audio.playTone(523, 160, 0.22);
+            audio.playTone(659, 160, 0.22, 170);
+            audio.playTone(784, 160, 0.22, 340);
+            audio.playTone(1046, 320, 0.22, 510);
+        }
     }
 }
 

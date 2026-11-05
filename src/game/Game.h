@@ -1108,6 +1108,7 @@ private:
         std::vector<SampleId> stepsOn[kSurfaceCount];
         std::vector<SampleId> hit, dryFire, glass, lockClick;
         SampleId lockOpen = -1;
+        SampleId uiClick = -1, nvg = -1, medkit = -1, stageClear = -1;   // recorded UI / feedback tones (-1 = synthesised tone)
         SampleId voice[static_cast<int>(Voice::Count)];
         SampleId radio[static_cast<int>(Voice::Count)];
     } sfx;

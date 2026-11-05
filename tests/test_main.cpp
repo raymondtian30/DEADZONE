@@ -6271,7 +6271,7 @@ TEST(synthesised_sound_assets_exist_decode_and_do_not_clip) {
             return;
         }
         files++;
-        CHECK_MSG(peak > 0.2 && peak < 0.99, "%s peak %.3f", name.c_str(), peak);   // audible, not clipping
+        CHECK_MSG(peak > 0.1 && peak < 0.99, "%s peak %.3f", name.c_str(), peak);   // audible, not clipping
         CHECK_MSG(rms > 0.005, "%s rms %.4f", name.c_str(), rms);                  // not silent
         CHECK_MSG(sec >= minSec && sec <= maxSec, "%s %.2fs", name.c_str(), sec);
     };
@@ -6279,8 +6279,8 @@ TEST(synthesised_sound_assets_exist_decode_and_do_not_clip) {
         const std::string base = std::string("gun_") + gunClassName(static_cast<GunClass>(c));
         const bool supp = c >= static_cast<int>(GunClass::SuppRifle);
         for (int v = 1; v <= 3; v++) {
-            check(base + "_in_" + std::to_string(v), 0.5, 2.0);
-            check(base + "_out_" + std::to_string(v), 0.7, 2.5);
+            check(base + "_in_" + std::to_string(v), 0.3, 2.0);
+            check(base + "_out_" + std::to_string(v), 0.4, 2.5);
         }
         if (!supp) {
             for (int v = 1; v <= 2; v++) {
@@ -6295,13 +6295,18 @@ TEST(synthesised_sound_assets_exist_decode_and_do_not_clip) {
     }
     for (int v = 1; v <= 3; v++) {
         check("hit_marker_" + std::to_string(v), 0.05, 0.4);
-        check("glass_" + std::to_string(v), 0.4, 1.5);
-        check("lock_click_" + std::to_string(v), 0.03, 0.3);
+        check("glass_" + std::to_string(v), 0.4, 2.5);
+        check("lock_click_" + std::to_string(v), 0.03, 0.6);
     }
     for (int v = 1; v <= 2; v++) {
-        check("dry_fire_" + std::to_string(v), 0.05, 0.4);
+        check("dry_fire_" + std::to_string(v), 0.05, 0.6);
     }
     check("lock_open", 0.1, 0.6);
+    check("ui_click", 0.03, 1.0);
+    check("nvg_toggle", 0.2, 3.0);
+    check("medkit", 0.2, 2.0);
+    check("stage_clear", 0.5, 6.0);
+    check("rain_loop", 5.0, 60.0);   // the recorded, seamless rain bed (Audio::setRain)
     std::printf("    %d synthesised sound files decoded, none clipping\n", files);
 }
 
