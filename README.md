@@ -51,8 +51,6 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Left mouse | Fire (with a gun in hand). With a utility in hand: **hold** to aim (the arc shows after a moment), **release** to throw. With a medkit in hand: click to use it |
 | Right mouse | Aim down sights (hold) |
 | B | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
-
-Aiming looks like looking down the gun: the gun sits closer to your eye so the receiver and rails fill the view around the sights, the world outside the sight picture goes soft (blurred) and the screen edges darken more the further the sights are up. Behind a scope lens the lens ring is unchanged.
 | Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
 | Space | Jump (clears waist-high cover; no jumping from a crouch) |
@@ -207,6 +205,8 @@ How the floors are generated is in `addFloors()` and `makeFloor()` in [src/world
 - **Props.** Wooden crates, desks, cardboard stacks, water coolers and oil drums have hit points (see `hitPoints` in [src/world/Materials.h](src/world/Materials.h)). **Bullets no longer blow them apart:** every round leaves a bullet hole (a dark pit in a ring of chipped surface, on the face it struck, at the height it struck) and knocks out splinters, and the prop stays where it is. Walls get the same holes. It takes a grenade or a bursting neighbour to break a prop apart; when one is gone it stops blocking movement, sight and bullets, and the enemies' navigation updates to match. Stone planters, containers, cars, sandbags and barriers are indestructible.
 - **Red drums explode** (yellow band across the middle): a blast that hurts whoever is near, and sets off the next drum. Other colours are just drums.
 - **Lights.** Every room has ceiling lights and every street lamp is a light (lamps only matter after dark). Aim up and shoot a fixture, or catch it in a grenade or drum blast, and it goes out: the spot it lit gets darker, with the scene dimmed there, and standing in it makes you a little harder to spot (enemy sight range 8% shorter and detection 15% slower at the darkest). Light is blocked by walls, and a map with every light working looks exactly as it always did. Tuning: `SHADOW_RANGE` and `SHADOW_DETECT` in [src/core/Balance.h](src/core/Balance.h).
+
+**Aiming down sights.** The gun sits closer to your eye so the receiver and rails fill the view around the sights, the world outside the sight picture goes soft (blurred) and the screen edges darken more the further the sights are up. Behind a scope lens the lens ring is unchanged.
 
 ### Aiming up and down
 
@@ -414,4 +414,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.17.0
+version 11.17.1
