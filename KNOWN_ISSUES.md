@@ -38,3 +38,10 @@
 - Profile/settings could be left half-written by a crash (atomic save now).
 
 - Staged maps: a long divider wall can cross a doorway of a building standing beside it (seen as a 3330-unit concrete wall over an opening on layout 5, seed 1 in the arch test). Not fixed.
+
+## Generated models (v11.15.0)
+- Grenade models (drawGrenadeSprite) use a default light: no scene brightness, fog or depth test, and the blink glow stays at a fixed spot while the model rolls.
+- Melee and grenade loaders honour `FPS_MODELS=off` but not `FPS_MODELS=<dir>`.
+- The real-length rails hold fewer parts than the old oversized built-in rails (e.g. AK: a laser and a light do not fit on one side rail; light under goes behind the grip). Old saved slides are re-placed by clampMounts.
+- Revolver cylinder does not spin per shot (no parameter for it); M24 bolt slides but does not lift.
+- Shotgun ADS: the stock fills the lower left of the view (as before).

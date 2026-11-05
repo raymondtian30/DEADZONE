@@ -1,0 +1,12 @@
+{
+ "name": "m249",
+ "kind": "gun",
+ "parts": {
+  "body": 5302,
+  "muzzle": 332,
+  "mag": 164,
+  "mag_extended": 164,
+  "charging_handle": 498,
+  "trigger": 20
+ }
+}

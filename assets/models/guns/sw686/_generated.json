@@ -1,0 +1,11 @@
+{
+ "name": "sw686",
+ "kind": "gun",
+ "parts": {
+  "frame": 956,
+  "rear_sight": 28,
+  "cylinder": 1512,
+  "hammer": 20,
+  "trigger": 24
+ }
+}

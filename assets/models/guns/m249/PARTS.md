@@ -1,15 +1,16 @@
-# M249 SAW light machine gun: parts to put in this folder
+# M249: model parts
 
-One file per part, named exactly as below (`.glb` or `.gltf`).
-Parts marked optional can be left out: they then stay fixed as part of the body.
+One `.glb` (or `.gltf`) per part, named as below. Parts marked optional can be left out.
 
 | File | What it is |
 |---|---|
-| `body.glb` | Receiver, stock, barrel, bipod: everything that never moves. |
-| `box.glb` | 200-round ammunition box (or soft pouch) under the left side. Swapped on reload. |
-| `feed_cover.glb` | Top cover over the belt. Hinges open on reload. Pivot (origin) at its hinge. |
-| `charging_handle.glb` | On the right side of the receiver. Slides back at the end of a reload. |
-| `belt.glb` | Optional. The short length of belt between box and feed tray. |
-| `trigger.glb` | Optional. Pivot (origin) at the trigger pin. |
+| `body.glb` | Receiver, feed cover with rail, stock, barrel, carry handle, handguard, folded bipod. |
+| `mag.glb` | 200-round box under the receiver. Swapped on reload. |
+| `mag_extended.glb` | Optional. The larger box. |
+| `charging_handle.glb` | Right side. Racks on reload. |
+| `muzzle.glb` | Optional. Flash hider; taken off when another device or the suppressor is fitted. |
+| `trigger.glb` | Optional. Lines the gun up lengthwise. |
 
-See `assets/models/README.md` for how to export them so they line up.
+See `assets/models/README.md` for axes, units, `align.txt` keys and how parts line up. The files here are made by
+`tools/modelgen/assets/guns/m249.py` (run `tools/modelgen/run.sh m249`); to use a file of your own, put it in place
+of the generated one (two files for the same part are drawn together).

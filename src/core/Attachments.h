@@ -159,7 +159,16 @@ struct RailGeom {
     double underEnd() const { return u1 > 0 ? u1 : r1; }
 };
 
-inline RailGeom railGeom(int weapon) {
+// A gun drawn from model files has its own handguard rail: gfx installs this hook (at start-up, before main) and it
+// fills in that rail, so the rules place parts on it in real centimetres. Returns false for a built-in gun.
+using RailHook = bool (*)(int weapon, RailGeom& out);
+inline RailHook& railHook() {
+    static RailHook hook = nullptr;
+    return hook;
+}
+
+// The built-in gun's rail, whatever model is drawn.
+inline RailGeom builtinRailGeom(int weapon) {
     using loadout::GunStyle;
     switch (loadout::def(weapon).style) {
         case GunStyle::Ak: return {23, 54, 43, 45.5};
@@ -172,6 +181,14 @@ inline RailGeom railGeom(int weapon) {
         case GunStyle::Revolver: return {4.0, 18.0, 6.0, 8.0};
         default: return {28, 51, 40, 43.5};   // carbine
     }
+}
+
+inline RailGeom railGeom(int weapon) {
+    RailGeom g{0, 0, 0, 0};
+    if (railHook() != nullptr && weapon >= 0 && weapon < loadout::WEAPON_COUNT && railHook()(weapon, g)) {
+        return g;
+    }
+    return builtinRailGeom(weapon);
 }
 
 // The sides of the handguard. TOP is only read from old profiles (a laser could sit there once); handguard parts

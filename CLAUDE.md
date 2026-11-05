@@ -7,6 +7,7 @@ A first-person shooter in C++17 + raylib: a CPU raycaster (walls, floors, sprite
 - `make` builds `build/fpsgame`. `make test` builds and runs the headless suite (`tests/test_main.cpp`, one file, `GameTest` is the only friend of `Game`, so tests that touch private state need a wrapper method on `GameTest`).
 - Screenshots (need a display; fail with "no display available" otherwise): `build/fpsgame --screenshot out.png [--layout N --seed N --frames N --frame-enemy --kill --blast --aim --crouch --pitch R --time 0|1|2 --weather 0..3 --primary N --secondary N --stairs ...]`. The full flag list is in the comment at the top of `src/main.cpp`.
 - The project folder name contains a narrow no-break space before "AM". Use `cd ~/Downloads/FPS*/` instead of typing the path.
+- 3D models: `tools/modelgen/run.sh [name]` regenerates `assets/models/` from the Python scripts in `tools/modelgen/assets/` (see its README). New model work goes there, not by hand.
 - Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. `src/core/` and the simulation are platform independent. `src/game/Game.h` is the central class; `Enemy`/`Player` are in `src/entities/Entities.h`; balance numbers are in `src/core/Balance.h`; weapons in `src/core/Weapons.h`.
 
 ## Rules for this repo

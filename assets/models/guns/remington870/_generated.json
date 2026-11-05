@@ -1,0 +1,9 @@
+{
+ "name": "remington870",
+ "kind": "gun",
+ "parts": {
+  "body": 2636,
+  "pump": 872,
+  "trigger": 20
+ }
+}

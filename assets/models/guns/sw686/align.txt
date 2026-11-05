@@ -1,0 +1,4 @@
+hammer_y 0.002
+hammer_z -0.03
+cyl_y -0.005
+chamber_r 0.0125

@@ -1,0 +1,7 @@
+{
+ "name": "laser",
+ "kind": "attachment",
+ "parts": {
+  "laser": 1440
+ }
+}

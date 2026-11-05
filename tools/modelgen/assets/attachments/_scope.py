@@ -1,0 +1,30 @@
+"""Shared riflescope builder for scope_4x / scope_6x / scope_8x (files starting with _ are not run on their own)."""
+from mg import *
+
+
+def scope(name, length, obj_r, axis=42.0, parallax=False):
+    a = Asset("attachment", name, f"assets/models/attachments/{name}")
+    p = a.part(name, budget=3000)
+    half = length / 2
+    prof = [(-half, 21), (-half + 40, 21), (-half + 56, 15), (half - 70, 15), (half - 44, obj_r), (half, obj_r)]
+    body = lathe(prof, z=axis)
+    body = cut(body, tube(-half - 1, -half + 3, 17, z=axis))               # eyepiece recess
+    body = cut(body, tube(half - 3, half + 1, obj_r - 3, z=axis))          # objective recess
+    p.add(body, "alu_black")
+    for k in range(5):
+        x = -half + 6 + k * 6
+        p.add(tube(x, x + 3, 21.6, z=axis), "rubber")                       # diopter ring grip
+    p.add(tube(-half + 0.5, -half + 2, 17, z=axis), "glass")
+    p.add(tube(half - 2, half - 0.5, obj_r - 3, z=axis), "glass")
+    p.add(tube(-12, 12, 18.5, z=axis), "alu_black")                         # turret saddle
+    p.add(cyl((0, 0, axis + 15), (0, 0, axis + 30), 11.0), "alu_black")    # elevation
+    p.add(cyl((0, -15, axis), (0, -30, axis), 11.0), "alu_black")          # windage
+    if parallax:
+        p.add(cyl((0, 15, axis), (0, 26, axis), 9.0), "alu_black")
+    for x in (-38, 38):                                                     # rings and bases
+        p.add(cut(tube(x - 8, x + 8, 19.5, z=axis), tube(x - 9, x + 9, 15.2, z=axis)), "steel_black")
+        p.add(box(x - 8, x + 8, -9, 9, 4, axis - 15), "steel_black")
+        p.add(cut(box(x - 12, x + 12, -14, 14, 0, 10), box(x - 13, x + 13, -6, 6, -1, 4)), "steel_black")
+        p.add(cyl((x, -14, 6), (x, -20, 6), 4.5), "steel_black")
+    a.align = {"sight_y": axis / 1000}
+    return a

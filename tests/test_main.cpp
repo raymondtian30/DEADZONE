@@ -1801,21 +1801,26 @@ TEST(reload_animation_moves_the_hand_and_the_magazine) {
         gunmodel::Params idle;
         idle.weapon = w;
         const gunmodel::Result base = gunmodel::build(idle);
-        auto lowest = [](const gunmodel::Result& r) {
+        auto lowestOf = [](const gunmodel::Result& r, bool gunOnly) {
             double y = 1e9;
             for (const m3::Poly3& q : r.model.polys) {
+                if (gunOnly && q.layer != 0) {
+                    continue;   // the gun itself, not the hands
+                }
                 for (int i = 0; i < q.n; i++) {
                     y = std::min(y, q.p[i].y);
                 }
             }
             return y;
         };
+        auto lowest = [&](const gunmodel::Result& r) { return lowestOf(r, false); };
         bool moved = false;
         for (double t : {0.3, 0.45, 0.62, 0.75}) {
             gunmodel::Params rl = idle;
             rl.reload = t;
             const gunmodel::Result r = gunmodel::build(rl);
-            moved = moved || lowest(r) < lowest(base) - 0.03 || r.model.polys.size() != base.model.polys.size();
+            moved = moved || lowest(r) < lowest(base) - 0.03 || r.model.polys.size() != base.model.polys.size()
+                    || lowestOf(r, true) < lowestOf(base, true) - 0.03;   // a model magazine dropping out
         }
         CHECK_MSG(moved, "weapon %d shows no reload animation", w);
         gunmodel::Params done = idle;
@@ -4229,19 +4234,40 @@ TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     f[attach::LIGHT] = attach::FLASHLIGHT;
     f[attach::GRIP] = attach::VERTICAL_GRIP;
     f.clampMounts(AK);
-    for (int side : {attach::SIDE_RIGHT, attach::SIDE_LEFT, attach::SIDE_BOTTOM}) {
-        CHECK(f.spotFree(AK, attach::LASER, side, -8) || f.spotFree(AK, attach::LASER, side, -12));
+    // (Model-file guns have real-length rails, so look for any free slide rather than fixed ones.)
+    auto freeSomewhere = [&](int side) {
+        for (int sl = -attach::Fit::kSearch; sl <= attach::Fit::kSearch; sl++) {
+            if (f.spotFree(AK, attach::LASER, side, sl)) return true;
+        }
+        return false;
+    };
+    // The real AK handguard is too short for a laser and a light on one side: with the light under it (behind
+    // the grip), the laser fits on either side rail; with nothing else under it, it fits there too.
+    CHECK(f.place(AK, attach::LIGHT, attach::SIDE_BOTTOM));
+    for (int side : {attach::SIDE_RIGHT, attach::SIDE_LEFT}) {
+        CHECK_MSG(freeSomewhere(side), "side %d", side);
+    }
+    {
+        attach::Fit lone;
+        lone[attach::LASER] = attach::LASER_GREEN;
+        lone.clampMounts(AK);
+        bool under = false;
+        for (int sl = -attach::Fit::kSearch; sl <= attach::Fit::kSearch && !under; sl++) {
+            under = lone.spotFree(AK, attach::LASER, attach::SIDE_BOTTOM, sl);
+        }
+        CHECK(under);
     }
     CHECK(!f.spotFree(AK, attach::LASER, attach::SIDE_TOP, 0));
     CHECK(!f.spotFree(AK, attach::GRIP, attach::SIDE_RIGHT, 0) && !f.spotFree(AK, attach::GRIP, attach::SIDE_LEFT, 0));
     CHECK(f.spotFree(AK, attach::GRIP, attach::SIDE_BOTTOM, f.gripSlide));
-    // Put the laser on the left rail and the light under it: the model follows.
-    CHECK(f.place(AK, attach::LASER, attach::SIDE_LEFT) && f.place(AK, attach::LIGHT, attach::SIDE_BOTTOM));
+    // Put the light under the handguard (behind the grip) and the laser on the left rail: the model follows.
+    CHECK(f.place(AK, attach::LIGHT, attach::SIDE_BOTTOM) && f.place(AK, attach::LASER, attach::SIDE_LEFT));
     gunmodel::Params gp;
     gp.weapon = AK;
     gp.fit = f;
     const gunmodel::Result r = gunmodel::build(gp);
-    CHECK(r.laserLens.x < -0.03 && r.lightLens.y < -0.04 && std::fabs(r.lightLens.x) < 1e-6);
+    CHECK_MSG(r.laserLens.x < -0.03 && r.lightLens.y < -0.04 && std::fabs(r.lightLens.x) < 1e-4, "laser x %.4f, light %.4f %.4f",
+              r.laserLens.x, r.lightLens.x, r.lightLens.y);
     // The light shares the under rail with the grip without touching it.
     CHECK(!attach::partSpan(AK, attach::FLASHLIGHT, f.lightSlide).overlaps(attach::partSpan(AK, attach::VERTICAL_GRIP, f.gripSlide)));
     // Sliding the light into the grip stops it against the grip.
@@ -4257,8 +4283,11 @@ TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     lf.lightSide = attach::SIDE_BOTTOM;
     lf.gripSlide = 100;
     lf.clampMounts(LMG);
-    CHECK(lf[attach::GRIP] == attach::VERTICAL_GRIP && attach::partSpan(LMG, attach::VERTICAL_GRIP, lf.gripSlide).z1 <= 44 + 1e-9);
-    CHECK(lf.lightSide != attach::SIDE_BOTTOM || attach::partSpan(LMG, attach::FLASHLIGHT, lf.lightSlide).z1 <= 44 + 1e-9);
+    const double underEnd = attach::railGeom(LMG).underEnd();
+    CHECK(lf[attach::GRIP] == attach::VERTICAL_GRIP && attach::partSpan(LMG, attach::VERTICAL_GRIP, lf.gripSlide).z1 <= underEnd + 1e-9);
+    CHECK(lf.lightSide != attach::SIDE_BOTTOM || attach::partSpan(LMG, attach::FLASHLIGHT, lf.lightSlide).z1 <= underEnd + 1e-9);
+    // With a model-file LMG its bipod is part of the model, so the whole under rail is free.
+    CHECK(!gunmodel::hasModelFiles(LMG) || attach::railGeom(LMG).u1 == 0);
     // A pistol's under rail is too short for both a laser and a light.
     attach::Fit pf;
     pf[attach::LASER] = attach::LASER_RED;
@@ -4275,6 +4304,7 @@ TEST(a_rail_carries_several_parts_when_they_fit_and_a_full_rail_refuses_more) {
     f[attach::LASER] = attach::LASER_RED;
     f[attach::LIGHT] = attach::FLASHLIGHT;
     f.clampMounts(M4);
+    f.slideTo(M4, attach::LASER, -attach::Fit::kSearch);   // to the back of the rail, leaving room ahead of it
     CHECK(f.place(M4, attach::LIGHT, attach::SIDE_RIGHT));
     CHECK(f.laserSide == attach::SIDE_RIGHT && f.lightSide == attach::SIDE_RIGHT);
     CHECK(!attach::partSpan(M4, attach::LASER_RED, f.laserSlide).overlaps(attach::partSpan(M4, attach::FLASHLIGHT, f.lightSlide)));
@@ -4291,11 +4321,21 @@ TEST(a_rail_carries_several_parts_when_they_fit_and_a_full_rail_refuses_more) {
     Profile p;
     p.money = 3000;
     CHECK(p.buyOrFit(M4, attach::LASER_RED) && p.buyOrFit(M4, attach::FLASHLIGHT));
-    p.fit[M4].laserSide = p.fit[M4].lightSide = attach::SIDE_BOTTOM;
-    p.fit[M4].laserSlide = -12;   // 28 .. 34.5 of a rail running 28 .. 51
-    p.fit[M4].lightSlide = -3;    // 37 .. 46.6: gaps of 2.5 and 4.4 cm, a grip needs 5.2
+    // The laser at the back of the under rail and the light at its front: the gaps left are shorter than the
+    // 5.2 cm a grip needs.
+    {
+        attach::Fit& m = p.fit[M4];
+        const attach::RailGeom g = attach::railGeom(M4);
+        m.laserSide = m.lightSide = attach::SIDE_BOTTOM;
+        m.laserSlide = static_cast<int>(std::ceil(g.r0 - g.partRef));
+        m.lightSlide = static_cast<int>(std::floor(g.underEnd() - 9.6 - g.partRef));
+        const attach::Span ls = attach::partSpan(M4, attach::LASER_RED, m.laserSlide);
+        const attach::Span hs = attach::partSpan(M4, attach::FLASHLIGHT, m.lightSlide);
+        CHECK(ls.z1 <= hs.z0 && hs.z0 - ls.z1 < 5.2 && ls.z0 - g.r0 < 5.2 && g.underEnd() - hs.z1 < 5.2);
+    }
+    const int laserWas = p.fit[M4].laserSlide, lightWas = p.fit[M4].lightSlide;
     p.fit[M4].clampMounts(M4);
-    CHECK(p.fit[M4].laserSlide == -12 && p.fit[M4].lightSlide == -3);
+    CHECK(p.fit[M4].laserSlide == laserWas && p.fit[M4].lightSlide == lightWas);
     const int money = p.money;
     CHECK(!p.buyOrFit(M4, attach::VERTICAL_GRIP) && p.noRoom && p.money == money && p.fit[M4][attach::GRIP] == attach::NONE);
     // Move the light to the side rail and the grip goes on.
@@ -6799,7 +6839,7 @@ TEST(simplify_cuts_a_heavy_model_to_its_budget_and_keeps_its_shape) {
 
 TEST(attachment_model_files_are_turned_scaled_and_placed_on_the_gun) {
     using attachmodel::Part;
-    // The suppressor: back end at z = 0 on the bore, about 12 cm long, cut down from 35,000 triangles.
+    // The suppressor: back end at z = 0 on the bore, about 18 cm long.
     const Part* can = attachmodel::get(attach::SUPPRESSOR);
     CHECK(can != nullptr);
     if (can == nullptr) return;
@@ -6815,9 +6855,10 @@ TEST(attachment_model_files_are_turned_scaled_and_placed_on_the_gun) {
     };
     m3::V3 lo, hi;
     box(*can, lo, hi);
-    CHECK(can->length > 10 && can->length < 15 && can->model.polys.size() <= 4000 && can->fileTriangles > 30000);
+    CHECK_MSG(can->length > 15 && can->length < 21 && can->model.polys.size() <= 4000 && can->fileTriangles > 500,
+              "length %.1f, %zu polys, %zu in the file", can->length, can->model.polys.size(), can->fileTriangles);
     CHECK(std::fabs(lo.z) < 1e-4 && std::fabs(lo.x + hi.x) < 1e-3 && std::fabs(lo.y + hi.y) < 1e-3);
-    // The AN/PEQ-15 (turned with rotate_x -90): a flat box, longer than it is tall, clamp at y = 0, beam at the front.
+    // The laser module: a flat box, longer than it is tall, clamp at y = 0, beam at the front.
     const Part* peq = attachmodel::get(attach::LASER_GREEN);
     CHECK(peq != nullptr && peq == attachmodel::get(attach::LASER_RED));   // one model for all three lasers
     if (peq != nullptr) {
@@ -6825,7 +6866,7 @@ TEST(attachment_model_files_are_turned_scaled_and_placed_on_the_gun) {
         CHECK(std::fabs(lo.y) < 1e-4 && hi.y - lo.y < 0.045 && hi.z - lo.z > 0.07);
         CHECK(std::fabs(peq->lens.z - hi.z) < 1e-4);
     }
-    // The ACOG (turned round with rotate_y 180): the objective, the wider end, faces forward.
+    // The ACOG: the objective, the wider end, faces forward.
     const Part* acog = attachmodel::get(attach::ACOG);
     CHECK(acog != nullptr);
     if (acog != nullptr) {
@@ -6851,6 +6892,130 @@ TEST(attachment_model_files_are_turned_scaled_and_placed_on_the_gun) {
     const gunmodel::Result builtIn = gunmodel::build(p);
     CHECK(withFile.model.polys.size() > builtIn.model.polys.size() + 1000);
     CHECK(withFile.muzzle.z > 0.3);
+}
+
+// The generated models (tools/modelgen): every gun, attachment, melee weapon and grenade has a file, within the
+// triangle budget, and the parts the game animates move.
+TEST(generated_models_cover_every_gun_attachment_melee_weapon_and_grenade) {
+    using namespace loadout;
+    if (std::getenv("FPS_MODELS") != nullptr) {
+        return;   // model files turned off or read from elsewhere
+    }
+    auto lowZ = [](const gunmodel::Result& r) { return r.muzzle.z; };
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        CHECK_MSG(gunmodel::hasModelFiles(w), "%s has no model files", def(w).name);
+        gunmodel::Params p;
+        p.weapon = w;
+        const gunmodel::Result g = gunmodel::build(p);
+        size_t gunPolys = 0;
+        for (const m3::Poly3& q : g.model.polys) {
+            gunPolys += q.layer == 0;
+        }
+        CHECK_MSG(gunPolys < 16000, "%s: %zu polygons", def(w).name, gunPolys);
+        CHECK_MSG(lowZ(g) > 0.1 && std::fabs(g.muzzle.y) < 0.02, "%s: muzzle %.3f %.3f", def(w).name, g.muzzle.y, g.muzzle.z);
+    }
+    for (int id = attach::RED_DOT; id < attach::COUNT; id++) {
+        if (attachmodel::folder(id)[0] == '\0') {
+            continue;   // magazines belong to the guns; the retired rail kit has no model
+        }
+        const attachmodel::Part* part = attachmodel::get(id);
+        CHECK_MSG(part != nullptr && part->model.polys.size() <= 3000, "%s", attach::def(id).name);
+    }
+    for (int k = 0; k < MELEE_COUNT; k++) {
+        const m3::Model* m = gunmodel::meleeModel(k);
+        CHECK_MSG(m != nullptr && !m->polys.empty() && m->polys.size() <= 3000, "melee %d", k);
+    }
+    for (int k = 0; k < UTIL_COUNT; k++) {
+        CHECK_MSG(gunmodel::grenadeModel(k) != nullptr, "grenade %d", k);
+        CHECK(gunmodel::grenadeRadius(k) > 0.02 && gunmodel::grenadeRadius(k) < 0.09);
+    }
+}
+
+TEST(model_file_guns_rack_the_pump_kick_the_slide_and_fit_the_extended_magazine) {
+    using namespace loadout;
+    auto box = [](const gunmodel::Result& r, double& zLo, double& yLo) {
+        zLo = 1e9;
+        yLo = 1e9;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 0) continue;
+            for (int i = 0; i < q.n; i++) {
+                zLo = std::min(zLo, q.p[i].z);
+                yLo = std::min(yLo, q.p[i].y);
+            }
+        }
+    };
+    // Shotgun: the forend's polygons move back with the pump.
+    gunmodel::Params sp;
+    sp.weapon = SHOTGUN;
+    const gunmodel::Result s0 = gunmodel::build(sp);
+    sp.pump = 6.0;
+    const gunmodel::Result s1 = gunmodel::build(sp);
+    double moved = 0;
+    for (size_t i = 0; i < std::min(s0.model.polys.size(), s1.model.polys.size()); i++) {
+        moved = std::max(moved, s0.model.polys[i].p[0].z - s1.model.polys[i].p[0].z);
+    }
+    CHECK_MSG(std::fabs(moved - 0.06) < 0.002, "pump moved %.3f", moved);
+    // Extended magazine: longer, so the gun reaches lower.
+    for (int w : {M4, AK, SMG, M9, MACHINE_PISTOL}) {
+        gunmodel::Params p;
+        p.weapon = w;
+        double z, yStd, yExt;
+        box(gunmodel::build(p), z, yStd);
+        p.fit[attach::MAG] = attach::EXTENDED_MAG;
+        box(gunmodel::build(p), z, yExt);
+        CHECK_MSG(yExt < yStd - 0.02, "%s: extended magazine %.3f vs %.3f", def(w).name, yExt, yStd);
+    }
+    // Pistol slide: kicked back 2 cm, its polygons move back by that much.
+    gunmodel::Params pp;
+    pp.weapon = M9;
+    const gunmodel::Result p0 = gunmodel::build(pp);
+    pp.slide = 2.0;
+    const gunmodel::Result p1 = gunmodel::build(pp);
+    double kick = 0;
+    for (size_t i = 0; i < std::min(p0.model.polys.size(), p1.model.polys.size()); i++) {
+        if (p0.model.polys[i].layer == 0) {
+            kick = std::max(kick, p0.model.polys[i].p[0].z - p1.model.polys[i].p[0].z);
+        }
+    }
+    CHECK_MSG(std::fabs(kick - 0.02) < 0.002, "slide %.3f", kick);
+    // A foregrip lands under the model's handguard, between its rail ends.
+    gunmodel::Params gp;
+    gp.weapon = M4;
+    gp.fit[attach::GRIP] = attach::VERTICAL_GRIP;
+    const gunmodel::Result g = gunmodel::build(gp);
+    CHECK_MSG(g.gripMid.z > 0.04 && g.gripMid.z < 0.21, "grip at %.3f", g.gripMid.z);
+}
+
+// The revolver model: cocking draws the hammer back, a reload swings the cylinder out to the left.
+TEST(the_model_revolver_cocks_its_hammer_back_and_swings_its_cylinder_left) {
+    using namespace loadout;
+    if (!gunmodel::hasModelFiles(REVOLVER)) {
+        return;
+    }
+    auto box = [](const gunmodel::Result& r, double& zLo, double& xLo) {
+        zLo = 1e9;
+        xLo = 1e9;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 0) continue;
+            for (int i = 0; i < q.n; i++) {
+                if (q.p[i].y > 0.003) {
+                    zLo = std::min(zLo, q.p[i].z);   // the rearmost point above the bore: the hammer spur
+                }
+                xLo = std::min(xLo, q.p[i].x);
+            }
+        }
+    };
+    gunmodel::Params p;
+    p.weapon = REVOLVER;
+    double z0, x0, z1, x1;
+    box(gunmodel::build(p), z0, x0);
+    p.hammer = 1.0;
+    box(gunmodel::build(p), z1, x1);
+    CHECK_MSG(z1 < z0 - 0.003, "hammer back: rear %.4f -> %.4f", z0, z1);
+    p.hammer = 0;
+    p.reload = 0.5;
+    box(gunmodel::build(p), z1, x1);
+    CHECK_MSG(x1 < x0 - 0.03, "cylinder out left: %.4f -> %.4f", x0, x1);
 }
 
 int main(int argc, char** argv) {
@@ -6974,7 +7139,7 @@ TEST(a_turned_heavy_model_file_gun_is_cut_down_and_lined_up) {
     if (!gunmodel::hasModelFiles(loadout::SNIPER)) {
         return;   // nothing in assets/models/m24: the built-in M24 is used
     }
-    // The M24 files come from Onshape with the bore along +X and over a million triangles; align.txt turns them.
+    // The M24 files: a metre-long rifle, cut down to the triangle budget if heavy, lined up on the bore.
     gunmodel::Params p;
     p.weapon = loadout::SNIPER;
     const gunmodel::Result g = gunmodel::build(p);

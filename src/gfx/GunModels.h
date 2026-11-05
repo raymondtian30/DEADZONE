@@ -31,6 +31,7 @@ struct Params {
     double hammer = 0;            // revolver hammer drawn back 0..1
     attach::Fit fit;              // attachments (ones that do not fit this gun are ignored)
     bool fileAttachments = true;  // draw attachments from assets/models/attachments where a file is there
+    bool fileModels = true;       // draw the gun from assets/models/guns where it has files (false: the built-in model)
     RGBA glove{52, 54, 60};
     RGBA sleeve{70, 82, 64};
 };
@@ -58,6 +59,13 @@ void preload();
 
 // A melee weapon in the hand: origin at the grip, +z toward the tip. Glove and sleeve are layer 1.
 m3::Model buildMelee(int meleeKind, RGBA glove, RGBA sleeve);
+// Melee weapons and grenades from model files: assets/models/melee/<knife|machete|crowbar|tomahawk>/ and
+// assets/models/grenades/<frag|flashbang|decoy>/ (the first .glb or .gltf in the folder; nullptr when there is none,
+// and the built-in model or sprite is drawn). Melee files are made in the built-in knife's frame (metres, +Z along
+// the blade, +Y the spine side, grip middle near z = -0.04); grenades centred on the origin, +Y up. Read once.
+const m3::Model* meleeModel(int meleeKind);
+const m3::Model* grenadeModel(int utilKind);
+double grenadeRadius(int utilKind);   // the grenade model's largest distance from its centre, metres
 
 // Where the gun sits in the view (metres) and how it is turned, hip and aimed.
 struct Pose {

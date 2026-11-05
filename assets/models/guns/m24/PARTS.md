@@ -1,14 +1,15 @@
-# M24 SWS bolt-action sniper rifle (Remington 700 action): parts to put in this folder
+# M24 SWS: model parts
 
-One file per part, named exactly as below (`.glb` or `.gltf`).
-Parts marked optional can be left out: they then stay fixed as part of the body.
+One `.glb` (or `.gltf`) per part, named as below. Parts marked optional can be left out.
 
 | File | What it is |
 |---|---|
-| `body.glb` | Receiver, stock, barrel, scope mount: everything that never moves. |
-| `bolt.glb` | Remington 700 bolt with its handle. Lifts (turns about the bore) then slides back. Pivot (origin) on the bore axis. |
-| `mag.glb` | Box magazine. |
-| `trigger.glb` | Optional. Pivot (origin) at the trigger pin. |
-| `mag_extended.glb` | Optional. The extended magazine, placed like `mag`. |
+| `body.glb` | Action, scope rail, barrel, stock, folded bipod. The scope is drawn by the game on the rail. |
+| `bolt.glb` | Bolt shroud and handle. Slides back on reload and when cycling. |
+| `mag.glb` | Five-round box magazine. |
+| `mag_extended.glb` | Optional. Ten-round magazine. |
+| `trigger.glb` | Optional. Lines the gun up lengthwise. |
 
-See `assets/models/README.md` for how to export them so they line up.
+See `assets/models/README.md` for axes, units, `align.txt` keys and how parts line up. The files here are made by
+`tools/modelgen/assets/guns/m24.py` (run `tools/modelgen/run.sh m24`); to use a file of your own, put it in place
+of the generated one (two files for the same part are drawn together).

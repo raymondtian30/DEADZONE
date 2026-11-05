@@ -1,0 +1,12 @@
+{
+ "name": "m4a1",
+ "kind": "gun",
+ "parts": {
+  "body": 5476,
+  "muzzle": 324,
+  "mag": 376,
+  "mag_extended": 388,
+  "charging_handle": 152,
+  "trigger": 16
+ }
+}

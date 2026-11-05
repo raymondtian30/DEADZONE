@@ -1,0 +1,7 @@
+{
+ "name": "frag",
+ "kind": "grenade",
+ "parts": {
+  "frag": 1440
+ }
+}

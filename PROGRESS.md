@@ -3,9 +3,16 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: M24 model files (v11.14.0). Before: user batch ported onto upstream stairs (v11.12.0). `make` clean, `make test` **231 tests, only failure is the sound-asset test (upstream commit 4af2dbe deleted assets/gunshot.wav and gun-reload.wav)**.
-- Previous: camera tilt (v11.9.0), rails (v11.8.0). `make` clean, `make test` **226 tests, 2 failures: the sound-asset test, because assets/gunshot.wav and gun-reload.wav were deleted from the working tree (not by this cycle; deletion left unstaged)**.
+- Phase: generated models for everything (v11.15.0). `make` clean, `make test` **238 tests, only failure is the sound-asset test (assets/gunshot.wav and gun-reload.wav deleted upstream in 4af2dbe)**.
 - Branch: main.
+
+## Generated models, no Blender (v11.15.0)
+- `tools/modelgen/` (README there): build123d (OpenCascade) scripts per asset in `assets/<group>/<name>.py`, `mg/` library (shapes, gunbits, asset writer: per-material tessellation, budget coarsening then fast-simplification with crease split, xatlas UVs, baked numpy textures, GLB per part, align.txt, _generated.json). `tools/modelgen/run.sh [names|group]` bootstraps uv + Python 3.12 venv (gitignored). User chose: replace their Onshape files, colours now + UVs ready, extended mags + melee + grenades included.
+- 40 assets: 9 guns (long guns in a real-size frame, trigger at x 0; handguns in the built-in pistol frame, `_pistol.py`), 15 attachments, 4 melee, 3 grenades. Old Onshape files deleted (in git history).
+- GunModels: long-gun slots mag_extended / pump / muzzle; `trisToModel` extracted; colour rule only recolours CAD grey; align keys rail_z0/z1/side/under/top; `attach::railHook` (core) installed by gfx so the placement rules run on the model's real rail (laser/light ref carried in whole cm, grip ref near the front, no u1); `Params::fileModels` (soldier rifle stays built-in); HandGun loader (frame, slide, mag, mag_extended, hammer, trigger, cylinder, rear_sight) swapped in after the built-in pistol body, keeping attachments, night-sight dots and reload brass (`keep` ranges); handguns use the compact built-in laser/light; revolver rounds from align cyl_y / chamber_r, optic ahead of the hammer; meleeModel / grenadeModel (+ cached grenadeRadius); drawGrenadeSprite rasterizes the grenade model.
+- Tests: updated for the replaced files and real rail lengths; new: generated models cover everything, pump/slide/ext mag/grip placement, revolver hammer back + cylinder left.
+- Review (game-reviewer) fixes applied: rail squeeze (now real rails), hammer direction (test confirms +rotX is back), revolver rounds/rear sight/optic, soldier rifle cost, hand target to model mag, bore_y on rail keys, hasModelFiles by style. Left open: KNOWN_ISSUES.
+- Seen on screen: gunview side/hip/ADS of every gun and attachment combos; in game: all 9 weapons hip, AK/870/M249 ADS, M4/870/686 reload, 4 melee swings, grenades on the ground and in the loadout menu, close soldier, kitted M4. Frame time equal to built-in models (~20 ms).
 
 ## M24 from model files (v11.14.0)
 - User's Onshape export in assets/models/guns/m24: body 1.45M tris (62 MB), bolt 94k, trigger 744. Body and bolt line up (bore along +X, bolt handle +Z = right); `align.txt` `rotate_y -90`. Trigger was exported in its own frame (1.8 m off, flat), so it is dropped.

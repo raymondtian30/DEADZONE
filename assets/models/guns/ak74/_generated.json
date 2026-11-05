@@ -1,0 +1,12 @@
+{
+ "name": "ak74",
+ "kind": "gun",
+ "parts": {
+  "body": 3100,
+  "muzzle": 654,
+  "mag": 368,
+  "mag_extended": 404,
+  "charging_handle": 664,
+  "trigger": 20
+ }
+}

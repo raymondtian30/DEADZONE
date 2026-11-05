@@ -1,14 +1,16 @@
-# H&K MP5A3: parts to put in this folder
+# MP5A3: model parts
 
-One file per part, named exactly as below (`.glb` or `.gltf`).
-Parts marked optional can be left out: they then stay fixed as part of the body.
+One `.glb` (or `.gltf`) per part, named as below. Parts marked optional can be left out.
 
 | File | What it is |
 |---|---|
-| `body.glb` | Receiver, stock, barrel, handguard: everything that never moves. |
-| `mag.glb` | Curved magazine. |
-| `charging_handle.glb` | Cocking lever in the tube above the handguard (left side), the MP5 "HK slap" handle. Slides back on reload. |
-| `trigger.glb` | Optional. Pivot (origin) at the trigger pin. |
-| `mag_extended.glb` | Optional. The extended magazine, placed like `mag`. |
+| `body.glb` | Receiver, stock, barrel, cocking tube, handguard, sights. |
+| `mag.glb` | Curved 9 mm magazine. |
+| `mag_extended.glb` | Optional. Longer magazine for the extended-magazine attachment. |
+| `charging_handle.glb` | Cocking lever at the front of the tube. Racks on reload. |
+| `muzzle.glb` | Optional. Three-lug barrel tip; taken off when a device or the suppressor is fitted. |
+| `trigger.glb` | Optional. Lines the gun up lengthwise. |
 
-See `assets/models/README.md` for how to export them so they line up.
+See `assets/models/README.md` for axes, units, `align.txt` keys and how parts line up. The files here are made by
+`tools/modelgen/assets/guns/mp5a3.py` (run `tools/modelgen/run.sh mp5a3`); to use a file of your own, put it in place
+of the generated one (two files for the same part are drawn together).

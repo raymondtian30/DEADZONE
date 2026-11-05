@@ -1,0 +1,7 @@
+{
+ "name": "muzzle_brake",
+ "kind": "attachment",
+ "parts": {
+  "muzzle_brake": 768
+ }
+}

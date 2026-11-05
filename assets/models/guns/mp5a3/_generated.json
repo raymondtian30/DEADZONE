@@ -1,0 +1,12 @@
+{
+ "name": "mp5a3",
+ "kind": "gun",
+ "parts": {
+  "body": 2764,
+  "muzzle": 340,
+  "mag": 364,
+  "mag_extended": 376,
+  "charging_handle": 520,
+  "trigger": 20
+ }
+}

@@ -1,0 +1,2 @@
+hammer_y 0.012
+hammer_z -0.04

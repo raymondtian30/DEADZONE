@@ -1,0 +1,95 @@
+"""MP5A3: round stamped receiver with the cocking tube over the barrel, drum rear sight and hooded front sight,
+slim handguard, polymer trigger group, retractable two-strut stock, curved 30-round 9 mm magazine.
+
+Frame: mm, +X muzzle, +Y left, +Z up, bore on the X axis, trigger blade at x = 0.
+"""
+
+from mg import *
+
+REC_R, REC_F = -95.0, 150.0
+RC_Z, RC_R = 10.0, 21.0     # receiver tube centre height and radius
+
+
+def build():
+    a = Asset("gun", "mp5a3", "assets/models/guns/mp5a3")
+    body = a.part("body", budget=8000)
+
+    # ---- receiver: a rounded box over the bore, a flat for the claw mounts on top ----
+    rec = slab_yz([(-RC_R, RC_Z - 12), (-RC_R, RC_Z + 6), (-RC_R + 6, RC_Z + RC_R), (RC_R - 6, RC_Z + RC_R),
+                   (RC_R, RC_Z + 6), (RC_R, RC_Z - 12), (RC_R - 4, RC_Z - 20), (-RC_R + 4, RC_Z - 20)], REC_R, REC_F)
+    rec = rounded(rec, 2.0, axis="x")
+    rec = cut(rec, box(0, 44, -RC_R - 2, -RC_R + 4, -2, 12))              # ejection port
+    body.add(rec, "steel_black")
+    body.add(box(-60, 20, -10, 10, RC_Z + RC_R - 1, RC_Z + RC_R + 3), "steel_black")   # top weld seam
+    for x in (-40, 50):
+        body.add(box(x, x + 16, -RC_R - 1.5, RC_R + 1.5, RC_Z + RC_R - 3, RC_Z + RC_R + 5), "steel_black")  # claw notches
+    # Magazine well (narrow 9 mm) with its paddle release.
+    mw = slab([(18, -8), (62, -8), (64, -40), (16, -40)], -13, 13)
+    mw = cut(mw, box(22, 58, -9.5, 9.5, -44, -6))
+    body.add(rounded(mw, 2.0, axis="z"), "steel_black")
+    body.add(box(10, 18, -6, 6, -40, -34), "steel_black")                   # paddle
+    # Trigger group (polymer lower) and pistol grip.
+    tg = slab([(-70, -8), (8, -8), (14, -18), (14, -24), (-2, -46), (-38, -46), (-46, -30), (-70, -22)], -13, 13)
+    tg = cut(tg, slab([(-14, -22), (8, -22), (-2, -40), (-14, -40)], -14, 14))     # trigger guard opening
+    body.add(rounded(tg, 3.0, axis="y"), "polymer")
+    grip = slab([(-22, -36), (-52, -30), (-80, -110), (-74, -116), (-50, -116), (-24, -60)], -14, 14)
+    body.add(rounded(grip, 4.5, axis="y"), "polymer")
+    body.add(cyl((-30, -14.5, -14), (-30, -16.5, -14), 5), "steel_black")  # selector
+    body.add(box(-36, -24, -16.5, -14, -14, -6), "steel_black")
+    for x in (-64, 2):
+        body.add(cyl((x, -14, -16), (x, 14, -16), 2.2), "steel")            # trigger group pins
+    # Drum rear sight.
+    body.add(box(-92, -66, -12, 12, RC_Z + RC_R, RC_Z + RC_R + 8), "steel_black")
+    body.add(cyl((-82, -12, 44), (-82, 12, 44), 9.0), "steel_black")       # rotary drum, top at 53 mm
+    body.add(cut(box(-84, -80, -2.5, 2.5, 50, 56), box(-86, -78, -1.0, 1.0, 50, 57)), "steel_black")
+
+    # ---- cocking tube, barrel, handguard, front sight ----
+    body.add(tube(REC_F - 20, 288, 11.0, z=RC_Z + 8), "steel_black")       # cocking tube over the barrel
+    body.add(lathe([(REC_F - 10, 10.5), (REC_F + 10, 10.5), (REC_F + 10, 8.0), (272, 8.0)]), "steel_black")
+    hg = slab_yz([(-17, 16), (17, 16), (19, -2), (14, -18), (-14, -18), (-19, -2)], REC_F + 4, 262)
+    hg = rounded(hg, 5.0, axis="x")
+    for k in range(5):
+        hg = cut(hg, box(180 + k * 14, 186 + k * 14, -21, 21, -14, -4))     # grip ribs
+    body.add(hg, "polymer")
+    # Hooded front sight: a ring with the post inside, sight line at 53 mm.
+    fs = slab([(262, 8), (290, 8), (290, 30), (262, 30)], -9, 9)
+    body.add(fs, "steel_black")
+    hood = cut(cyl((270, 0, 47), (284, 0, 47), 13), cyl((268, 0, 47), (286, 0, 47), 10))
+    hood = cut(union(hood, box(270, 284, -6, 6, 28, 38)), box(260, 300, -20, 20, 52.8, 70))   # open top, under the post
+    body.add(hood, "steel_black")
+    body.add(box(275, 279, -1.0, 1.0, 36, 53), "steel_black")
+    body.add(tube(282, 296, 9.5, z=RC_Z + 8), "steel_black")              # tube cap
+
+    muzzle = a.part("muzzle", budget=500)
+    m = tube(272, 296, 10.0, rin=4.5)
+    for k in range(3):
+        m = union(m, rot(box(274, 284, -2, 2, 9, 12.5), "x", 120 * k))     # three-lug adapter
+    muzzle.add(m, "steel_black")
+
+    # ---- retractable stock ----
+    body.add(box(REC_R - 10, REC_R, -16, 16, -14, 28), "steel_black")       # end cap
+    for side in (-1, 1):
+        body.add(box(-250, REC_R - 8, side * 14 - 3, side * 14 + 3, 12, 22), "steel_black")   # struts
+    butt = slab([(-262, 30), (-246, 30), (-246, -86), (-262, -92)], -18, 18)
+    butt = cut(butt, box(-270, -240, -10, 10, -40, 14))
+    body.add(rounded(butt, 4.0, axis="y"), "steel_black")
+    body.add(box(-270, -260, -19, 19, -94, 32), "rubber")
+
+    # ---- moving parts ----
+    mag = a.part("mag", budget=1200)
+    mb, ribs, plate = curved_mag(58, 22, -20, 150, 9.5, 34, ribs=2)
+    mag.add(mb, "steel_black").add(ribs, "steel_black").add(plate, "steel_black")
+    ext = a.part("mag_extended", budget=1200)
+    eb, eribs, eplate = curved_mag(58, 22, -20, 200, 9.5, 52, ribs=3)
+    ext.add(eb, "steel_dark").add(eribs, "steel_dark").add(eplate, "polymer")
+
+    ch = a.part("charging_handle", budget=500)                             # cocking lever, front left of the tube
+    ch.add(box(236, 252, RC_Z + 8 - 4, RC_Z + 8 + 4, RC_Z + 8 - 4, RC_Z + 8 + 4), "steel_black")
+    ch.add(cyl((244, 8, RC_Z + 8), (250, 30, RC_Z + 10), 3.2), "steel_black")
+    ch.add(sphere((250, 31, RC_Z + 10), 5.0), "polymer")
+
+    trig = a.part("trigger", budget=300)
+    trig.add(slab([(-4, -20), (2, -20), (0, -30), (-4, -36), (-8, -38), (-7, -30)], -2.5, 2.5), "steel_black")
+
+    a.align = {"bore_y": 0, "rail_top": 0.034, "sight_y": 0.053, "rail_z0": 0.156, "rail_z1": 0.26, "rail_side": 0.019, "rail_under": -0.018}
+    return a

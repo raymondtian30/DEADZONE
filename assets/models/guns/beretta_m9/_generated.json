@@ -1,0 +1,13 @@
+{
+ "name": "beretta_m9",
+ "kind": "gun",
+ "parts": {
+  "frame": 772,
+  "slide": 672,
+  "rear_sight": 28,
+  "hammer": 20,
+  "trigger": 24,
+  "mag": 152,
+  "mag_extended": 152
+ }
+}

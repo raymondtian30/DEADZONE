@@ -195,6 +195,31 @@ void Game::drawTracers(Canvas& g) const {
 // ============================================================
 
 void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind) {
+    if (const m3::Model* gm = gunmodel::grenadeModel(kind)) {
+        // The grenade's model, turned by the roll and tipped toward the viewer, filling the sprite's size.
+        m3::Camera cam;
+        cam.cx = cx;
+        cam.cy = cy;
+        const double depth = cam.f * gunmodel::grenadeRadius(kind) / std::max(1.0, r * 1.25);
+        m3::Xform xf;
+        xf.r = m3::Mat3::rotZ(roll) * m3::Mat3::rotX(-0.35) * m3::Mat3::rotY(0.6);
+        xf.t = {0, 0, depth};
+        m3::Light light;
+        light.perPixel = r > 12;
+        static thread_local m3::RasterOut out;
+        if (m3::rasterize(*gm, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
+            g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
+        }
+        if (blink > 0) {
+            // The fuse light (or the flashbang's glint) pulsing on top.
+            const bool flash = kind == loadout::UTIL_FLASH;
+            g.setColor(flash ? RGBA(255, 255, 220, static_cast<int>(170 * blink)) : RGBA(255, 70, 40, static_cast<int>(190 * blink)));
+            g.fillOval(cx - r * 0.18, cy - r * 1.0, r * 0.36, r * 0.36);
+            g.setColor(flash ? RGBA(255, 255, 220, static_cast<int>(60 * blink)) : RGBA(255, 90, 50, static_cast<int>(60 * blink)));
+            g.fillOval(cx - r * 0.5, cy - r * 1.32, r, r);
+        }
+        return;
+    }
     if (kind == loadout::UTIL_FLASH) {
         // Flashbang: grey aluminium canister with a black cap, vent holes, lever and pin.
         g.setColor(RGBA(24, 25, 28));

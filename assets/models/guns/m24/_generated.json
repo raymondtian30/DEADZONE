@@ -1,0 +1,11 @@
+{
+ "name": "m24",
+ "kind": "gun",
+ "parts": {
+  "body": 4182,
+  "bolt": 776,
+  "trigger": 20,
+  "mag": 152,
+  "mag_extended": 152
+ }
+}

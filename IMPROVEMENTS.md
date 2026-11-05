@@ -27,6 +27,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v11.15.0 Generated 3D models (tools/modelgen, no Blender) for every gun, attachment, extended magazine, melee weapon and grenade, wired into the game.
 - v11.12.1 (user request): E leans right again; aim toggle on B.
 - v11.12.0 (user batch, ported onto upstream stairs): E toggles aim, lean right on T; HUD slot bar 1-5; bullets pock props with holes instead of bursting them; tall cover on every outdoor map and 10 soldiers; moving cars on Compound/Town roads that throw people out of the road; see-through glass; rounder close-up soldiers with the detailed M4.
 - v11.4.0 Guns drawn through the depth rasteriser with per-pixel light/specular, bevelled boxes, profile prisms (stocks, lower, grip, trigger guard, AK receiver, tube red dot, pistol grips); reloads swing the gun about the grip so the magazine change and the fresh rounds are on screen.
