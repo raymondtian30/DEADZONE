@@ -3,9 +3,15 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
-- Phase: user batch ported onto upstream stairs (v11.12.0). `make` clean, `make test` **231 tests, only failure is the sound-asset test (upstream commit 4af2dbe deleted assets/gunshot.wav and gun-reload.wav)**.
+- Phase: M24 model files (v11.14.0). Before: user batch ported onto upstream stairs (v11.12.0). `make` clean, `make test` **231 tests, only failure is the sound-asset test (upstream commit 4af2dbe deleted assets/gunshot.wav and gun-reload.wav)**.
 - Previous: camera tilt (v11.9.0), rails (v11.8.0). `make` clean, `make test` **226 tests, 2 failures: the sound-asset test, because assets/gunshot.wav and gun-reload.wav were deleted from the working tree (not by this cycle; deletion left unstaged)**.
 - Branch: main.
+
+## M24 from model files (v11.14.0)
+- User's Onshape export in assets/models/guns/m24: body 1.45M tris (62 MB), bolt 94k, trigger 744. Body and bolt line up (bore along +X, bolt handle +Z = right); `align.txt` `rotate_y -90`. Trigger was exported in its own frame (1.8 m off, flat), so it is dropped.
+- GunModels `prepareParts`: rotate_x/y/z for guns (same order as attachments, applied to raw parts so other align keys are in turned units), drop parts whose box centre is outside the body box + 10%, `gltf::simplify` body 12000 / parts 3000. `gunmodel::preload()` thread from main (CustomGun* leaked like attachments). Light neutral grey (CAD default) faces take the part colour. `CustomGun::topH` (receiver top over the action) is the mount height for attachment optics and the built-in sniper scope (`dy`), and the scope branch now sets aimH (was the model's front-post height).
+- Test `a_turned_heavy_model_file_gun_is_cut_down_and_lined_up`. `make test` 235 tests, only the sound-asset failure.
+- Seen on screen: gunview M24 side/hip/ADS, AK with ACOG (now on the dust cover), in game M24 hip and through the scope (layout 1 seed 2).
 
 ## Attachment model files, fled bystanders (v11.13.0)
 - Review fixes: thread-safe base64 table, simplify capped at 128^3 cells, keeps "no normals", empty result rejected, no gun drop from a fled bystander. Open: per-frame cost of file attachments (build() runs per frame and per tracer), FPS_MODELS=<dir> not applied to attachments, killing fled bystanders is a farmable +100 and money (by the user's rule).

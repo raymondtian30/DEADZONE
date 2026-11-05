@@ -53,6 +53,7 @@
 #include "core/Config.h"
 #include "game/Game.h"
 #include "gfx/AttachModels.h"
+#include "gfx/GunModels.h"
 #include "gfx/Canvas.h"
 #include "raylib.h"
 #include "ui/InventoryScreen.h"
@@ -152,6 +153,7 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
 
 int main(int argc, char** argv) {
     attachmodel::preload();   // attachment model files load in the background while the window opens
+    gunmodel::preload();      // and so do the gun model files
     const char* screenshotPath = nullptr;
     int screenshotFrames = 120;
     GameOptions options;

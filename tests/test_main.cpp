@@ -6970,6 +6970,35 @@ TEST(gltf_models_load_with_their_node_transforms_and_normals) {
     CHECK(!gltf::load("build/no_such_model.gltf", tris, &err));
 }
 
+TEST(a_turned_heavy_model_file_gun_is_cut_down_and_lined_up) {
+    if (!gunmodel::hasModelFiles(loadout::SNIPER)) {
+        return;   // nothing in assets/models/m24: the built-in M24 is used
+    }
+    // The M24 files come from Onshape with the bore along +X and over a million triangles; align.txt turns them.
+    gunmodel::Params p;
+    p.weapon = loadout::SNIPER;
+    const gunmodel::Result g = gunmodel::build(p);
+    CHECK_MSG(g.model.polys.size() < 20000u, "%zu polys", g.model.polys.size());
+    double lo[3] = {1e9, 1e9, 1e9}, hi[3] = {-1e9, -1e9, -1e9};
+    for (const m3::Poly3& q : g.model.polys) {
+        if (q.layer != 0) {
+            continue;
+        }
+        for (int i = 0; i < q.n; i++) {
+            const double v[3] = {q.p[i].x, q.p[i].y, q.p[i].z};
+            for (int k = 0; k < 3; k++) {
+                lo[k] = std::min(lo[k], v[k]);
+                hi[k] = std::max(hi[k], v[k]);
+            }
+        }
+    }
+    CHECK(hi[2] - lo[2] > 1.0 && hi[0] - lo[0] < 0.2);   // a metre-long rifle along the bore, not across it
+    CHECK(g.muzzle.z > 0.5 && std::fabs(g.muzzle.y) < 0.01);
+    CHECK(hi[0] > -lo[0] + 0.02);                          // the bolt handle sticks out on the right
+    // The scope sits on the model's rail, so its sight line is a few cm over the bore, not floating high above it.
+    CHECK_MSG(g.sightHeight > 0.04 && g.sightHeight < 0.09, "%.3f", g.sightHeight);
+}
+
 TEST(a_gun_from_model_files_moves_its_magazine_and_charging_handle) {
     if (!gunmodel::hasModelFiles(loadout::AK)) {
         return;   // nothing in assets/models/ak74: the built-in AK is used

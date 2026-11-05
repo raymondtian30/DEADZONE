@@ -13,6 +13,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include "core/Weapons.h"
 #include "gfx/AttachModels.h"
@@ -484,12 +485,17 @@ Spec specFor(loadout::GunStyle st) {
 // `align.txt` next to them can override what is worked out (raw model units): scale_cm, bore_y, trigger_z, sight_y,
 // hand_z.
 
+// Triangle budgets for a gun made from model files (CAD exports often come with a million or more).
+constexpr size_t kGunBodyTriangles = 12000;
+constexpr size_t kGunPartTriangles = 3000;
+
 struct CustomGun {
     m3::Model body, mag, handle, trigger;
     bool hasMag = false, hasHandle = false;
     double aimH = 5;           // sight line above the bore, cm
     double frontZ = 50;        // where the front sight's top is along the bore, cm (game axes)
     double butt = -37, muzzle = 60, handZ = 30;   // cm, game axes
+    double topH = 6.0;         // top of the receiver above the bore, cm: where optics sit
 };
 
 const char* modelFolder(int weapon) {
@@ -528,6 +534,58 @@ std::string modelDir(int weapon) {
     return std::string("assets/models/guns/") + modelFolder(weapon);
 }
 
+// Readies the raw parts of a model-file gun, in place: turned by align.txt's rotate_x/y/z (degrees, applied x, then y,
+// then z, as for attachments) so the muzzle is +Z and +Y up; a part that does not sit on the body (exported in its own
+// frame rather than where it goes on the assembly) is left out with a note on stderr; heavy parts are cut down to a
+// triangle budget. Values in align.txt other than the rotation are in the turned file's units.
+void prepareParts(std::vector<gltf::Tri> (&parts)[4], std::map<std::string, double>& over, const std::string& dir) {
+    constexpr double kDegree = 3.14159265358979323846 / 180.0;
+    if (over["rotate_x"] != 0 || over["rotate_y"] != 0 || over["rotate_z"] != 0) {
+        const Mat3 rot = Mat3::rotZ(over["rotate_z"] * kDegree) * Mat3::rotY(over["rotate_y"] * kDegree)
+                * Mat3::rotX(over["rotate_x"] * kDegree);
+        for (auto& part : parts) {
+            for (gltf::Tri& t : part) {
+                for (int c = 0; c < 3; c++) {
+                    t.p[c] = rot.mul(t.p[c]);
+                    t.n[c] = rot.mul(t.n[c]);
+                }
+            }
+        }
+    }
+    auto box = [](const std::vector<gltf::Tri>& tris, V3& lo, V3& hi) {
+        lo = {1e18, 1e18, 1e18};
+        hi = {-1e18, -1e18, -1e18};
+        for (const gltf::Tri& t : tris) {
+            for (const V3& q : t.p) {
+                lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+                hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+            }
+        }
+    };
+    V3 blo, bhi;
+    box(parts[0], blo, bhi);
+    const double margin = 0.1 * std::max({bhi.x - blo.x, bhi.y - blo.y, bhi.z - blo.z});
+    static const char* kPartName[4] = {"body", "magazine", "bolt / charging handle", "trigger"};
+    for (int k = 1; k < 4; k++) {
+        if (parts[k].empty()) {
+            continue;
+        }
+        V3 lo, hi;
+        box(parts[k], lo, hi);
+        const V3 mid = (lo + hi) * 0.5;
+        if (mid.x < blo.x - margin || mid.x > bhi.x + margin || mid.y < blo.y - margin || mid.y > bhi.y + margin
+                || mid.z < blo.z - margin || mid.z > bhi.z + margin) {
+            std::fprintf(stderr, "%s: the %s file is not where it goes on the body (export it from the assembly); left out\n",
+                    dir.c_str(), kPartName[k]);
+            parts[k].clear();
+        }
+    }
+    gltf::simplify(parts[0], kGunBodyTriangles);
+    for (int k = 1; k < 4; k++) {
+        gltf::simplify(parts[k], kGunPartTriangles);
+    }
+}
+
 std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
     namespace fs = std::filesystem;
     const std::string dir = modelDir(weapon);
@@ -558,6 +616,7 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
             over[key] = v;
         }
     }
+    prepareParts(parts, over, dir);
     // Raw extents of the body.
     double zMin = 1e18, zMax = -1e18;
     for (const gltf::Tri& t : parts[0]) {
@@ -641,6 +700,10 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
         for (const gltf::Tri& t : tris) {
             oneColour = oneColour && t.color == tris.front().color;
         }
+        // CAD programs give unpainted faces a light neutral grey (Onshape: 230, 230, 230): those take the part's colour.
+        auto unpainted = [](RGBA c) {
+            return c.r >= 200 && c.g >= 200 && c.b >= 200 && std::max({c.r, c.g, c.b}) - std::min({c.r, c.g, c.b}) < 12;
+        };
         for (const gltf::Tri& t : tris) {
             m3::Poly3 q;
             q.n = 3;
@@ -667,7 +730,7 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
                 q.normal = m3::normalized(face);
                 q.twoSided = true;
             }
-            q.color = oneColour ? kPartColor[part] : t.color;
+            q.color = oneColour || unpainted(t.color) ? kPartColor[part] : t.color;
             m.polys.push_back(q);
         }
     };
@@ -683,6 +746,19 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
     cg->butt = zMin * scale + shiftZ;
     cg->muzzle = zMax * scale + shiftZ;
     cg->handZ = over.count("hand_z") ? over["hand_z"] * scale + shiftZ : -3.0 + 0.53 * (cg->muzzle + 3.0);
+    // The receiver's top, over the action (on the centre line, a hand either side of the trigger).
+    double top = -1e18;
+    for (const m3::Poly3& q : cg->body.polys) {
+        for (int c = 0; c < 3; c++) {
+            const V3 v = q.p[c] * (1.0 / kCm);
+            if (std::fabs(v.x) < 2.0 && v.z > -12.0 && v.z < 12.0) {
+                top = std::max(top, v.y);
+            }
+        }
+    }
+    if (top > 0) {
+        cg->topH = top;
+    }
     return cg;
 }
 
@@ -692,9 +768,9 @@ const CustomGun* customGun(int weapon) {
         return nullptr;
     }
     static std::once_flag once[loadout::WEAPON_COUNT];
-    static std::unique_ptr<CustomGun> guns[loadout::WEAPON_COUNT];
-    std::call_once(once[weapon], [&]() { guns[weapon] = loadCustomGun(weapon, specFor(loadout::def(weapon).style)); });
-    return guns[weapon].get();
+    static CustomGun* guns[loadout::WEAPON_COUNT] = {};   // never freed: the preload thread may still be writing at exit
+    std::call_once(once[weapon], [&]() { guns[weapon] = loadCustomGun(weapon, specFor(loadout::def(weapon).style)).release(); });
+    return guns[weapon];
 }
 
 void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Result& out) {
@@ -1126,16 +1202,19 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.M.appendXf(cg->handle, Mat3{}, B::v(0, 0, -(reloadRack(p.reload) * 7.0 + p.slide)));
         }
         b.M.append(cg->trigger);
-        // A tritium dot on the front post, as on the built-in iron sights (the post's top is the aim line).
-        const double top = cg->aimH, fz = cg->frontZ;
-        b.box(-0.2, top - 0.55, fz - 0.9, 0.2, top - 0.05, fz - 0.5, RGBA(200, 255, 200));   // proud of the post's back
+        if (opticId == attach::NONE && s.optic == 1) {
+            // A tritium dot on the front post, as on the built-in iron sights (the post's top is the aim line).
+            const double top = cg->aimH, fz = cg->frontZ;
+            b.box(-0.2, top - 0.55, fz - 0.9, 0.2, top - 0.05, fz - 0.5, RGBA(200, 255, 200));   // proud of the post's back
+        }
     }
+    const double railTop = cg ? cg->topH : 6.0;   // where an optic's mount sits
 
     // ---- optics ----
     if (opticId != attach::NONE) {
         const bool sniperLong = st == loadout::GunStyle::Sniper;
         const double z0 = (s.optic == 2 ? -2.0 : 0.5) + opticSlide;
-        const OpticFit of = fitOptic(b, opticId, 6.0, z0, sniperLong);
+        const OpticFit of = fitOptic(b, opticId, railTop, z0, sniperLong);
         aimH = of.aimH;
         // Slid forward or back, the optic keeps the same distance from the eye: the gun comes with it.
         out.adsDepth = of.adsDepth - opticSlide * 0.01;
@@ -1147,15 +1226,17 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         aimH = of.aimH;
         out.sight = B::v(0, aimH, 0);
     } else if (s.optic == 2) {
-        b.box(-1.2, 5.8, 0, 1.2, 7.6, 3, kBlack);                           // rings
-        b.box(-1.2, 5.8, 34, 1.2, 7.6, 37, kBlack);
-        b.cyl(0, 9.2, -6, 0, 9.2, 46, 2.3, 2.3, 8, RGBA(24, 26, 30));       // main tube
-        b.cyl(0, 9.2, 46, 0, 9.2, 54, 3.5, 3.5, 8, RGBA(18, 19, 22));       // objective bell
-        b.cyl(0, 9.2, -6, 0, 9.2, -10, 3.0, 2.4, 8, RGBA(18, 19, 22));      // eyepiece
-        b.box(-0.8, 11.5, 14, 0.8, 13.4, 17, kMetal);                       // elevation turret
-        b.box(2.3, 8.4, 14, 4.0, 10.0, 17, kMetal);                         // windage turret
-        b.emissive(-2.8, 6.4, 54.1, 2.8, 6.4, 54.1, 2.8, 12.0, 54.1, -2.8, 12.0, 54.1, RGBA(80, 150, 210));
-        out.sight = B::v(0, 9.2, -10);
+        const double dy = railTop - 6.0;   // a model-file gun's rail may sit higher or lower than the built-in one
+        b.box(-1.2, 5.8 + dy, 0, 1.2, 7.6 + dy, 3, kBlack);                           // rings
+        b.box(-1.2, 5.8 + dy, 34, 1.2, 7.6 + dy, 37, kBlack);
+        b.cyl(0, 9.2 + dy, -6, 0, 9.2 + dy, 46, 2.3, 2.3, 8, RGBA(24, 26, 30));       // main tube
+        b.cyl(0, 9.2 + dy, 46, 0, 9.2 + dy, 54, 3.5, 3.5, 8, RGBA(18, 19, 22));       // objective bell
+        b.cyl(0, 9.2 + dy, -6, 0, 9.2 + dy, -10, 3.0, 2.4, 8, RGBA(18, 19, 22));      // eyepiece
+        b.box(-0.8, 11.5 + dy, 14, 0.8, 13.4 + dy, 17, kMetal);                       // elevation turret
+        b.box(2.3, 8.4 + dy, 14, 4.0, 10.0 + dy, 17, kMetal);                         // windage turret
+        b.emissive(-2.8, 6.4 + dy, 54.1, 2.8, 6.4 + dy, 54.1, 2.8, 12.0 + dy, 54.1, -2.8, 12.0 + dy, 54.1, RGBA(80, 150, 210));
+        aimH = 9.2 + dy;   // the scope's centre line (a model-file gun's own sight height is its front post)
+        out.sight = B::v(0, aimH, -10);
     } else {
         out.sight = B::v(0, s.sightH, -10);
     }
@@ -1683,6 +1764,14 @@ void finish(m3::Model& m) {
 }
 
 bool hasModelFiles(int weapon) { return customGun(weapon) != nullptr; }
+
+void preload() {
+    std::thread([] {
+        for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+            customGun(w);
+        }
+    }).detach();
+}
 
 Result build(const Params& p) {
     Result out;

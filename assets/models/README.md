@@ -23,9 +23,14 @@ it needs: `m4a1`, `ak74`, `mp5a3`, `remington870`, `m24` (M24 SWS), `m249`, `ber
 - **Pivots:** a part that turns (trigger, hammer, cylinder, crane, feed cover, sniper bolt) should have its
   origin at the point it turns about. Parts that only slide (magazine, charging handle, slide, pump) can have
   it anywhere.
-- **Axes and units:** metres, +Y up, muzzle toward +Z, bore along the Z axis. If yours differ (Onshape often
-  exports millimetres), say so and it will be scaled or turned on loading.
-- **Size:** about 2,000 to 10,000 triangles for the whole gun. Colours come from the materials' base colour;
+- **Axes and units:** metres, +Y up, muzzle toward +Z, bore along the Z axis. Units are worked out from the length.
+  If the bore runs along another axis, put an `align.txt` in the gun's folder with `rotate_x`, `rotate_y` and/or
+  `rotate_z` in degrees (one `key value` per line, no comments), e.g. `rotate_y -90` for a muzzle toward +X.
+- **Parts must line up with the body.** A part file that is not on the body (exported from its own part studio
+  rather than from the assembly) is left out, with a note on the console.
+- **Size:** about 2,000 to 10,000 triangles for the whole gun. Heavier files still work: the body is cut down to
+  12,000 triangles and each other part to 3,000 when read (a 60 MB file takes about a second, in the background).
+  Faces in a CAD program's default light grey take the part's colour. Colours come from the materials' base colour;
   textures are not used yet.
 - **Licence:** keep a note of where each model came from and its licence (CC-BY needs a credit) in
   `assets/models/CREDITS.md`.

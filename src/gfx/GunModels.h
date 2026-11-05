@@ -53,6 +53,8 @@ Result build(const Params& p);
 // Does this gun come from model files in assets/models/guns/<gun>/ (read once per run)? Set FPS_MODELS=off to use the
 // built-in models, or FPS_MODELS=<dir> to read them from elsewhere.
 bool hasModelFiles(int weapon);
+// Reads every gun's model files on a background thread, so the first draw of a gun does not wait for them.
+void preload();
 
 // A melee weapon in the hand: origin at the grip, +z toward the tip. Glove and sleeve are layer 1.
 m3::Model buildMelee(int meleeKind, RGBA glove, RGBA sleeve);
