@@ -5287,6 +5287,22 @@ TEST(a_bystander_who_runs_scared_stays_a_bystander) {
     CHECK(t.enemy(witness).civilian);
 }
 
+TEST(a_bystander_who_runs_away_at_all_is_hostile_from_then_on) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const size_t calm = t.addCivilian(1800, 1800);
+    const size_t witness = t.addCivilian(1600, 1850);
+    t.run(0.2);
+    CHECK(!t.enemy(calm).fledShout && !t.enemy(witness).fledShout);   // standing about: innocent
+    t.enemy(witness).panicT = 3.0;                                   // something scares them
+    t.run(0.1);
+    CHECK(t.enemy(witness).fledShout);
+    t.run(8.0);
+    CHECK(t.enemy(witness).fledShout && t.enemy(witness).civilian);   // still hostile after they calm down
+    CHECK(!t.enemy(calm).fledShout);
+}
+
 TEST(a_bystander_near_a_loose_gun_picks_it_up_and_turns_hostile) {
     GameTest t;
     t.setMap({});

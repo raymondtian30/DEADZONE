@@ -167,6 +167,9 @@ void Game::updateCivilian(Enemy& e, double dt) {
     if (shooting || aimedAt) {
         e.panicT = 7.0;
     }
+    if (e.panicT > 0) {
+        e.fledShout = true;   // a bystander who runs at all is hostile from then on (shooting them is a kill)
+    }
     if (awake && !e.gunShy) {
         // The nearest loose gun in reach: walk to it, and pick it up on arrival.
         size_t best = gunDrops.size();
@@ -1181,9 +1184,13 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.stun = std::max(e.stun, 0.12);
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.civilian) {
-        // A bystander hit: they scream and run, and the other bystanders nearby run with them.
+        // A bystander hit: they scream and run (and so are hostile from then on), and the other bystanders nearby run
+        // with them.
         e.panicT = 9.0;
         e.waitT = 0;
+        if (e.health > 0) {
+            e.fledShout = true;
+        }
         for (Enemy& o : enemies) {
             if (&o != &e && !o.dead && o.civilian
                     && std::hypot(o.x - e.x, o.y - e.y) < 800 && los(o.x, o.y, e.x, e.y)) {

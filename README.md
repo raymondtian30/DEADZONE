@@ -233,6 +233,9 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 
 **Carrying utilities.** The Loadout tab sets how many of each you bring (left-click a card for one more, right-click for one fewer, up to 12 of each). The first three go on your **belt**, one item a slot, for free; each one beyond those sits in the backpack and takes one slot. In the Backpack (**G**) drag a utility from the bag onto a belt slot (what was there goes back in the bag), drag a belt item back to the bag area to take it off the belt, or drop it. Throwing one empties its belt slot: nothing refills it, so open the backpack and drag the next one in.
 
+**Bystanders who run are hostile.** A bystander who runs away at all (from a shout, gunfire, a gun pointed at them, a car, or being hit) is hostile from then on: shooting them is a kill like any other (+$100 score, money, no civilian penalty), though shouting at them again can still bring their hands up.
+
+**Rounds land on the crosshair up close.** The round's climb from the muzzle to the crosshair line is finished by the distance of whatever the crosshair points at, so shooting a wall or prop a few metres away no longer lands low.
 ## Money and character
 
 Missions pay money: **$30** per kill, **+$10** for a headshot (which also does double damage), and **+$5** if the enemy never saw you. Money, purchases and what you wear are saved in `~/.fpsgame_profile.txt`.
@@ -421,4 +424,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.19.0
+version 11.20.0
