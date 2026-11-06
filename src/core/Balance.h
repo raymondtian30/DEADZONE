@@ -221,6 +221,7 @@ inline constexpr int PENALTY_CIVILIAN_SCORE = 500;
 inline constexpr double MEDKIT_TIME = 2.0;        // seconds to use one
 inline constexpr double MEDKIT_HEAL = 75;
 inline constexpr double MEDKIT_MOVE = 0.75;       // walking speed while healing
+inline constexpr double PERCH_MAX = 0.62;          // tallest prop (in walls) a jump can land on and stand on
 
 // ---- backpack, magazines, ammo boxes and carry weight (core/Pack.h) ----
 // Space is counted in slots. A magazine costs magSlots(magSize); an ammo box holds BOX_MAGS magazines' worth

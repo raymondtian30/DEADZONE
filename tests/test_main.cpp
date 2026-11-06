@@ -4878,6 +4878,47 @@ TEST(jumping_clears_low_cover_but_not_walls_and_crouching_goes_lower) {
     CHECK(c.jumpH() == 0);
 }
 
+TEST(a_jump_lands_on_top_of_low_props_and_you_can_crouch_and_walk_off) {
+    GameTest t;
+    t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.4f});
+    t.placePlayer(1000, 1000, 0);
+    InputState go;
+    go.forward = true;
+    t.jumpKey();
+    t.run(0.35, go);                       // up and over the near edge of the crate
+    InputState none;
+    t.run(1.5, none);
+    CHECK(t.player().x > 1078);            // on the crate, not pushed back
+    CHECK(t.player().x < 1220);
+    CHECK(std::fabs(t.jumpH() - 0.4) < 0.01);   // standing on top (height of the prop), not sunk to the ground
+    InputState duck;
+    duck.crouch = true;
+    t.run(0.5, duck);
+    CHECK(t.player().crouched);
+    CHECK(std::fabs(t.jumpH() - 0.4) < 0.01);   // crouching up there keeps the height
+    t.run(0.5, none);
+    t.jumpKey();                           // and a jump from the top works
+    t.run(0.1, none);
+    CHECK(t.jumpH() > 0.42);
+    t.run(1.5, none);
+    CHECK(std::fabs(t.jumpH() - 0.4) < 0.01);
+    t.run(2.0, go);                        // walking on off the far edge drops to the ground
+    CHECK(t.player().x > 1260);
+    CHECK(t.jumpH() == 0);
+}
+
+TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
+    GameTest t;
+    t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});
+    t.placePlayer(1000, 1000, 0);
+    InputState go;
+    go.forward = true;
+    t.jumpKey();
+    t.run(1.5, go);
+    CHECK(t.player().x < 1090);
+    CHECK(t.jumpH() == 0);
+}
+
 TEST(the_laser_can_be_switched_off_and_grenades_go_further) {
     using namespace loadout;
     GameTest t;

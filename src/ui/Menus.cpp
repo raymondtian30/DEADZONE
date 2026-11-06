@@ -90,131 +90,6 @@ std::string money(int v) {
     return "$" + s;
 }
 
-// Side-view silhouette of a gun for the menu, facing right. (x, y) is the
-// centre; k scales the authored geometry (about 380 units long).
-void gunIcon(Canvas& g, GunStyle st, double cx, double cy, double k, RGBA tint) {
-    auto R = [&](double x0, double y0, double x1, double y1, RGBA c) {
-        g.setColor(c);
-        g.fillRect(cx + x0 * k, cy + y0 * k, (x1 - x0) * k, (y1 - y0) * k);
-    };
-    auto P = [&](const double (&xs)[4], const double (&ys)[4], RGBA c) {
-        double X[4], Y[4];
-        for (int i = 0; i < 4; i++) {
-            X[i] = cx + xs[i] * k;
-            Y[i] = cy + ys[i] * k;
-        }
-        g.setColor(c);
-        g.fillPolygon(X, Y, 4);
-    };
-    const RGBA body(46, 48, 54);
-    const RGBA dark(24, 25, 29);
-    const RGBA light(96, 100, 110);
-    const RGBA wood(122, 78, 44);
-    const RGBA col = RGBA((body.r + tint.r) / 2, (body.g + tint.g) / 2, (body.b + tint.b) / 2);
-
-    switch (st) {
-        case GunStyle::Pistol:
-        case GunStyle::MachinePistol: {
-            const bool mp = st == GunStyle::MachinePistol;
-            R(-30, -34, 130, -4, col);                    // slide
-            R(-30, -34, 130, -30, light);
-            R(130, -26, 176, -12, dark);                   // barrel
-            double gx[4] = {-30, 6, -4, -44};
-            double gy[4] = {-4, -4, 74, 74};
-            P(gx, gy, dark);                               // grip
-            if (mp) {
-                R(-44, 70, -2, 118, RGBA(30, 31, 36));     // extended mag
-            }
-            R(20, -6, 70, 4, dark);                        // trigger guard
-            break;
-        }
-        case GunStyle::Revolver: {
-            R(-30, -30, 24, 6, RGBA(60, 62, 70));          // frame
-            R(16, -40, 80, 14, RGBA(86, 88, 98));          // cylinder
-            for (int i = 0; i < 4; i++) {
-                R(24 + i * 14, -38, 27 + i * 14, 12, RGBA(40, 42, 48));
-            }
-            R(80, -26, 230, -10, RGBA(70, 72, 80));        // barrel
-            R(60, -10, 200, 4, RGBA(54, 56, 64));          // underlug
-            double gx[4] = {-30, 6, -8, -52};
-            double gy[4] = {6, 6, 80, 80};
-            P(gx, gy, wood);
-            R(-34, -44, -12, -30, RGBA(48, 50, 56));       // hammer
-            break;
-        }
-        default: {
-            const bool ak = st == GunStyle::Ak;
-            const bool smg = st == GunStyle::Smg;
-            const bool sg = st == GunStyle::Shotgun;
-            const bool sn = st == GunStyle::Sniper;
-            const bool lmg = st == GunStyle::Lmg;
-            const double butt = smg ? -150 : -190;
-            const double muzzle = smg ? 190 : sn ? 280 : 250;
-            // stock
-            if (smg) {
-                R(butt, -22, butt + 6, 22, dark);
-                R(butt, -20, -70, -14, light);
-                R(butt, 14, -70, 20, light);
-            } else {
-                double sx[4] = {butt, -76, -76, butt + 6};
-                double sy[4] = {-30, -26, 22, 40};
-                P(sx, sy, ak || sg ? wood : dark);
-            }
-            // receiver
-            R(-76, -32, 70, 14, col);
-            R(-76, -32, 70, -26, light);
-            // handguard / forend
-            R(70, -22, smg ? 150 : 190, 12, ak || sg ? wood : RGBA(34, 36, 40));
-            if (sg) {
-                R(60, 14, 196, 24, RGBA(34, 36, 40));       // tube magazine
-            }
-            // barrel + muzzle
-            R(smg ? 150 : 190, -8, muzzle, 4, dark);
-            if (lmg) {
-                R(190, -14, muzzle - 24, 10, RGBA(28, 30, 28));
-            }
-            // magazine
-            if (!sg) {
-                double mx[4] = {-6, 28, ak ? 66.0 : 38.0, ak ? 34.0 : 6.0};
-                double my[4] = {14, 14, 100, 100};
-                if (lmg) {
-                    R(-14, 14, 56, 84, RGBA(44, 50, 40));
-                } else if (smg) {
-                    R(-2, 14, 28, 110, dark);
-                } else if (sn) {
-                    R(-2, 14, 30, 44, dark);
-                } else {
-                    P(mx, my, ak ? RGBA(70, 52, 38) : dark);
-                }
-            }
-            // grip
-            double gx[4] = {-60, -32, -22, -50};
-            double gy[4] = {14, 14, 80, 80};
-            P(gx, gy, ak ? wood : dark);
-            // sights / optics
-            if (sn) {
-                R(-20, -62, 150, -40, RGBA(22, 24, 28));    // scope
-                R(150, -68, 176, -38, RGBA(18, 19, 22));
-                R(-6, -40, 4, -32, dark);
-                R(100, -40, 110, -32, dark);
-                R(40, -42, 56, -30, dark);                  // bolt handle
-                R(190, 12, 230, 20, RGBA(22, 23, 26));      // bipod
-            } else if (!ak && !sg && !lmg && !smg) {
-                R(-20, -60, 36, -34, RGBA(22, 24, 28));     // red dot
-                R(34, -56, 38, -40, RGBA(90, 160, 210));
-            } else {
-                R(-30, -42, -22, -32, dark);                // rear sight
-                R(muzzle - 70, -44, muzzle - 64, -26, dark);   // front sight
-            }
-            if (lmg) {
-                R(-10, -48, 70, -32, RGBA(34, 38, 32));     // feed cover
-                R(190, 12, 232, 20, RGBA(22, 23, 26));      // bipod
-            }
-            break;
-        }
-    }
-}
-
 void statBar(Canvas& g, double x, double y, double w, const std::string& label, double v, RGBA col) {
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 170));
@@ -1380,7 +1255,7 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     }
 }
 
-void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile) const {
+void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, const Game& game) const {
     const std::vector<int> prim = group(true);
     const std::vector<int> sec = group(false);
     const int focus = hoverWeapon_ >= 0 ? hoverWeapon_ : kit_.primary;
@@ -1403,7 +1278,10 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile) co
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 140));
         g.drawString(wd.kind, kColL + 16, y + 33);
-        gunIcon(g, wd.style, kColL + kColLW - 66, y + 20, 0.17, RGBA(120, 124, 134));
+        // The same shaded gun model the gunsmith shows (with the parts fitted), side-on, cut to the row.
+        g.setClip(kColL + 2, y + 1, kColLW - 4, kRowH - 2);
+        game.drawGunPreview(g, kColL + kColLW - 72, y + 21, 112, id, profile.fit[id], time, true);
+        g.clearClip();
     };
 
     // What the gunsmith put on the muzzle of the gun in a slot: a badge, not a switch.
@@ -1444,7 +1322,9 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile) co
     centered(g, wd.kind, kColC + kColCW / 2.0, 220);
     g.setColor(RGBA(255, 255, 255, 14));
     g.fillRoundRect(kColC + 20, 240, kColCW - 40, 128, 10, 10);
-    gunIcon(g, wd.style, kColC + kColCW / 2.0 - 8, 300, 0.68, RGBA(150, 154, 164));
+    g.setClip(kColC + 20, 240, kColCW - 40, 128);
+    game.drawGunPreview(g, kColC + kColCW / 2.0, 304, 300, focus, profile.fit[focus], time, true);
+    g.clearClip();
 
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
@@ -1839,7 +1719,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
 
     switch (tab_) {
         case 0: drawMapTab(g, time); break;
-        case 1: drawLoadoutTab(g, time, profile); break;
+        case 1: drawLoadoutTab(g, time, profile, game); break;
         case 2: drawCharacterTab(g, time, profile, game); break;
         default: drawGunsmithTab(g, time, profile, game); break;
     }
