@@ -92,6 +92,9 @@ void Game::drawTracers(Canvas& g) const {
 
         int centerY = projectHeight(std::max(1.0, depth), impact.height01).y
                 - static_cast<int>(impact.vSpread * 300);
+        if (pixelHidden(sx, centerY, depth)) {
+            continue;   // the far face of a wall it went through, or under the sill of a broken window
+        }
 
         TiltScope tilt(g, *this, sx, centerY);
         if (!tilt.ok) {

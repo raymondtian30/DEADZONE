@@ -105,6 +105,7 @@ struct BulletPath {
     struct Struck {
         int wall;              // a destructible prop it hit (before the hit slowed it)
         double damage, x, y;
+        double h01 = 0.52;     // the round's height there
     };
     std::vector<Struck> struck;
     struct DoorHit {
@@ -448,6 +449,9 @@ private:
     void switchLevel(int to, Vec2 arrive, bool seamless = false);
     void updateStairs(double dt);
     void updateTransits(double dt);
+    // A soldier coming to this floor walks the flight in the last seconds of his transit: where he is on it (out), how
+    // far up (+) or down (-) from this floor his feet are, in storeys. False while he is not on it yet.
+    bool transitOnFlight(const Transit& t, Enemy& out, double& rise) const;
     void hearAcrossFloors(double x, double y, double db);
     // ---- stages (GameStages.cpp) ----
     int stageAt(double x, double y) const;
@@ -628,7 +632,9 @@ private:
     RayHit raycastBeyond(const RayHit& through, double angle, double maxDist, LowHits* low, double minHeight = 0.999) const;
     // Sweeps the round from its last position to its current one, punching through
     // walls it has the power for (damage and power drop) and stopping in the rest.
-    void sweepBullet(Bullet& bullet, BulletPath& path) const;
+    // h0: the round's height at the start of this step (bullet.px, py); its height where it meets a wall is worked out
+    // along the step from there to bullet.height01 (the end). Left out, the round is level.
+    void sweepBullet(Bullet& bullet, BulletPath& path, double h0 = -100) const;
     bool lineHitsPlayer(const Bullet& bullet) const;
     double cameraHorizon() const;
     // ---- the tilted camera ----
@@ -894,6 +900,15 @@ private:
 
     // ---- GameActorRender.cpp ----
     bool partlyVisible(Vec2 from, double x, double y) const;
+    // Glass a ray from the eye (world direction, z up) goes through before it has covered maxDist over the ground: a
+    // car's cabin with its windows in, or a window pane still in its frame. 0 for none, else the glass colour
+    // (0xRRGGBB) with its opacity (0..255) in the top byte. `only`: the walls to look at (all when null).
+    uint32_t glassOnRay(double dx, double dy, double dz, double maxDist, const std::vector<int>* only = nullptr) const;
+    // Tints the pixels of a soldier drawn at (wx, wy) that are seen through such glass (rgba: the rasterised figure).
+    void tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, int h, const m3::Camera& cam, double tilt,
+                         double wx, double wy) const;
+    // A point sprite at slid-picture (x, y) and depth lies behind scenery drawn nearer at that pixel (GPU frames).
+    bool pixelHidden(double x, double y, double depth) const;
     void drawEnemies(Canvas& g);
     void drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy, double drop = 0);
     void drawAlertMarker(Canvas& g, int screenX, int topY, int size, const Enemy& enemy) const;

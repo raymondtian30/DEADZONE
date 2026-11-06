@@ -274,6 +274,13 @@ struct GameTest {
     Vec2 barrelToScreen() { return game.barrelToScreen(); }
     Vec2 barrelWorld() { return game.barrelWorld(); }
     void sweep(Bullet& b, BulletPath& p) { game.sweepBullet(b, p); }
+    void sweepFrom(Bullet& b, BulletPath& p, double h0) { game.sweepBullet(b, p, h0); }
+    std::vector<Impact>& impacts() { return game.impacts; }
+    void setTint(size_t wall, uint8_t tint) { game.wallTint[wall] = tint; game.invalidateWindowRows(); }
+    uint32_t glassOnRay(double dx, double dy, double dz, double maxDist) { return game.glassOnRay(dx, dy, dz, maxDist); }
+    std::vector<Transit>& transits() { return game.transits; }
+    bool transitOnFlight(const Transit& tr, Enemy& out, double& rise) { return game.transitOnFlight(tr, out, rise); }
+    Vec2 stairExitHere(const Stair& st) { return game.stairExitHere(st); }
     int paneKey(int wall, double x, double y) { return game.paneKey(wall, x, y); }
     bool paneBroken(int key) { return game.paneBroken(key); }
     Door& door(size_t i) { return game.doors[i]; }
@@ -2386,6 +2393,123 @@ TEST(you_can_kill_someone_through_a_window_you_are_standing_right_at) {
     }
 }
 
+TEST(right_at_a_window_a_round_aimed_a_little_up_or_down_still_breaks_the_glass) {
+    // A frame's step is 160 units: judged at the end of it, a round aimed slightly down was already under the sill
+    // when it reached the glass a few units away (and one aimed up over the top of it), so nothing broke.
+    for (int ads = 0; ads < 2; ads++) {
+        for (double pitch : {-0.3, -0.15, 0.15, 0.3}) {
+            for (double ang : {0.0, 0.8}) {
+                for (double standoff : {22.5, 30.0}) {
+                    GameTest t;
+                    t.setMap({{1700, 650, 30, 800}});
+                    t.makeWindowWall();
+                    t.placePlayer(1700 - standoff, 1010, ang);
+                    InputState in;
+                    in.aimHeld = ads != 0;
+                    t.run(0.6, in);
+                    t.setPitchRaw(pitch);
+                    t.shoot();
+                    t.run(0.3, in);
+                    int broken = 0;
+                    for (int p = 0; p < 64; p++) {
+                        broken += t.paneBroken(4 * 64 + p);
+                    }
+                    CHECK_MSG(broken == 1, "ads %d pitch %.2f angle %.1f standoff %.1f: %d panes broken", ads, pitch, ang,
+                              standoff, broken);
+                }
+            }
+        }
+    }
+    // The height is taken where the round meets the wall: level at the glass, under the sill by the end of the step.
+    GameTest t;
+    t.setMap({{1700, 650, 30, 800}});
+    t.makeWindowWall();
+    Bullet b(1690, 1010, 0);
+    b.x = 1850;
+    b.height01 = 0.2;   // the end of the step
+    BulletPath path;
+    t.sweepFrom(b, path, 0.5);
+    CHECK(path.glass.size() == 1);
+}
+
+TEST(you_can_shoot_out_of_a_window_and_be_shot_through_one) {
+    GameTest t;
+    t.setMap({{1700, 650, 30, 800}});
+    t.makeWindowWall();
+    t.placePlayer(1700 - 24, 1010, 0);
+    t.addEnemy(2130, 1010, cfg::kPi, bal::Personality::Cautious);
+    t.enemy(0).health = 1000;
+    t.enemy(0).stun = 1000;
+    InputState in;
+    in.aimHeld = true;
+    t.run(0.5, in);
+    // Up against the glass, aimed down a little at his chest.
+    t.setPitchRaw(std::atan((0.42 - t.eyeFrac()) * cfg::WALL_WORLD_HEIGHT / 430.0));
+    for (int i = 0; i < 3; i++) {
+        t.shoot();
+        t.run(0.4, in);
+    }
+    CHECK(t.paneBroken(t.paneKey(4, 1700, 1010)));
+    CHECK_MSG(t.enemy(0).health < 1000 - 40, "enemy took %.1f", 1000 - t.enemy(0).health);
+    // His rounds come in through the gap.
+    const double before = t.player().health;
+    Bullet shot = Bullet::enemyShot(2100, 1010, cfg::kPi);
+    shot.damage = 10;
+    t.enemyBullets().push_back(shot);
+    t.run(0.6, in);
+    CHECK(t.player().health < before);
+}
+
+TEST(one_round_makes_one_impact_flash) {
+    // Through two overlapping thin partitions into the far wall: four holes and a stop, but one flash.
+    GameTest t;
+    t.setMap({{1500, 600, 16, 800}, {1508, 600, 16, 800}});
+    t.setWallMat(4, WallMat::Plaster);
+    t.setWallMat(5, WallMat::Plaster);
+    Bullet probe(1300, 1010, 0);
+    probe.x = 1700;
+    BulletPath path;
+    t.sweep(probe, path);
+    CHECK(path.holes.size() >= 4);   // the case that used to flash four times
+    t.placePlayer(1300, 1010, 0);
+    t.run(0.2);
+    t.impacts().clear();
+    t.shoot();
+    size_t flashes = 0;
+    for (int f = 0; f < 40; f++) {
+        const size_t n0 = t.impacts().size();
+        t.run(1.0 / 60);
+        flashes += t.impacts().size() > n0 ? t.impacts().size() - n0 : 0;
+    }
+    CHECK_MSG(flashes == 1, "%zu flashes", flashes);
+}
+
+TEST(glass_between_the_eye_and_a_soldier_is_found_for_tinting) {
+    GameTest t;
+    // A parked car side-on across the line of sight, and a window wall further on.
+    t.setMap({{1500, 970, 82, 176}, {1900, 650, 30, 800}}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.setWallMat(4, WallMat::Car);
+    t.setWallMat(5, WallMat::Brick);
+    t.setTint(5, kTintWindows);
+    t.placePlayer(1300, 1058, 0);
+    t.run(0.1);
+    // Level through the cabin: the car's dark glass.
+    CHECK((t.glassOnRay(1, 0, 0, 400) & 0xFFFFFF) == 0x24303c);
+    // Low through the doors: no glass. Short of the car: nothing.
+    CHECK(t.glassOnRay(1, 0, -0.3, 400) == 0);
+    CHECK(t.glassOnRay(1, 0, 0, 150) == 0);
+    // Windows shot out: clear.
+    t.setTint(4, kTintCarGlassOut);
+    const uint32_t past = t.glassOnRay(1, 0, 0, 400);
+    CHECK(past == 0);
+    // On to the window wall: an intact pane tints, a broken one does not.
+    const int key = t.paneKey(5, 1900, 1058);
+    CHECK(key >= 0);
+    CHECK(t.glassOnRay(1, 0, 0, 900) != 0);
+    t.breakPane(key);
+    CHECK(t.glassOnRay(1, 0, 0, 900) == 0);
+}
+
 TEST(windows_only_break_at_window_height_and_not_on_the_frame) {
     GameTest t;
     t.setMap({{1700, 650, 30, 800}});
@@ -3535,6 +3659,62 @@ static bool findMapWithFloors(GameTest*& out, int minFloors = 1) {
         }
     }
     return false;
+}
+
+TEST(a_soldier_coming_down_or_up_the_stairs_is_seen_walking_the_flight) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            // Upstairs: he comes up the well from below.
+            const Stair up = t->stairs()[0];
+            t->climb(up);
+            CHECK(t->level() != 0);
+        }
+        CHECK(!t->stairs().empty());
+        const Stair st = t->stairs()[0];
+        Rng rng(5);
+        Transit tr{Enemy(0, 0, rng), t->level(), 30, {0, 0}, {0, 0}, false};
+        tr.arrive = t->stairExitHere(st);
+        tr.t = 30;
+        Enemy w = tr.enemy;
+        double rise = 0;
+        CHECK(!t->transitOnFlight(tr, w, rise));   // still far away on the other floor
+        // Walk the last seconds: he moves steadily along the flight, his feet going from a storey away to this floor.
+        double lastRise = 0, lastX = 0, lastY = 0;
+        int seen = 0;
+        bool smooth = true, monotonic = true;
+        for (double left = 10; left >= 0; left -= 0.05) {
+            tr.t = left;
+            if (!t->transitOnFlight(tr, w, rise)) {
+                continue;
+            }
+            if (seen > 0) {
+                smooth = smooth && std::hypot(w.x - lastX, w.y - lastY) < 20;
+                monotonic = monotonic && std::fabs(rise) <= std::fabs(lastRise) + 1e-9;
+            } else {
+                CHECK_MSG(std::fabs(rise) > 0.9, "first seen %.2f storeys away", rise);
+                CHECK((rise > 0) == st.up);   // down the treads from above, or up the well from below
+            }
+            lastRise = rise;
+            lastX = w.x;
+            lastY = w.y;
+            seen++;
+        }
+        CHECK(seen > 20);
+        CHECK(smooth && monotonic);
+        CHECK(std::fabs(lastRise) < 1e-6);
+        CHECK_MSG(std::hypot(lastX - tr.arrive.x, lastY - tr.arrive.y) < 40, "ends %.0f from where he steps off",
+                  std::hypot(lastX - tr.arrive.x, lastY - tr.arrive.y));
+        // Bound for another floor: not on this one's flight.
+        tr.toLevel = t->level() == 0 ? 1 : 0;
+        tr.t = 0.5;
+        CHECK(!t->transitOnFlight(tr, w, rise));
+    }
 }
 
 TEST(staircases_are_built_as_steps_you_can_walk_through) {
