@@ -258,6 +258,7 @@ struct Bullet {
     double life = cfg::PLAYER_BULLET_LIFE;
     bool enemy = false;
     bool whizzed = false;   // already made its flyby sound past the player
+    bool flashed = false;   // its one impact flash is shown (where it first struck): one shot, one flash
     double damage = 25;
     double power = 70;   // wall penetration left (world/Materials.h)
 

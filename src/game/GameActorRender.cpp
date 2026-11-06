@@ -98,6 +98,24 @@ void Game::drawEnemies(Canvas& g) {
             }
         }
     }
+    // Soldiers on their way to this floor: seen walking the flight (up from below through the well, or down the
+    // treads from above) at the height of the steps under them, instead of appearing at the foot of it from nowhere.
+    std::vector<Enemy> walkers;
+    std::vector<double> walkerRise;
+    if (gpuWorldFrame) {
+        walkers.reserve(transits.size());
+        for (const Transit& t : transits) {
+            Enemy w = t.enemy;
+            double rise = 0;
+            if (transitOnFlight(t, w, rise)) {
+                walkers.push_back(w);
+                walkerRise.push_back(rise);
+            }
+        }
+        for (size_t k = 0; k < walkers.size(); k++) {
+            who.push_back({&walkers[k], -walkerRise[k]});
+        }
+    }
     for (size_t wi = 0; wi < who.size(); wi++) {
         const Enemy& enemy = *who[wi].first;
         const double drop = who[wi].second;
@@ -350,7 +368,128 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         const double dz = feetDrop - tall * 0.5;
         m3::fogPixels(out.rgba, envLook.fogAmount(std::sqrt(dx * dx + dy * dy + dz * dz)), envLook.fog.r, envLook.fog.g,
                       envLook.fog.b);
+        tintBehindGlass(out.rgba, out.x0, out.y0, out.w, out.h, cam, tp, wx, wy);
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, leanRoll() != 0);
+    }
+}
+
+namespace {
+// Where a ray from (x, y) along (ca, sa) enters and leaves a box, as distances; false when it misses.
+bool rayBox(double x, double y, double ca, double sa, const IRect& r, double& t0, double& t1) {
+    t0 = -1e18;
+    t1 = 1e18;
+    const double lo[2] = {static_cast<double>(r.x), static_cast<double>(r.y)};
+    const double hi[2] = {static_cast<double>(r.x + r.width), static_cast<double>(r.y + r.height)};
+    const double o[2] = {x, y}, d[2] = {ca, sa};
+    for (int k = 0; k < 2; k++) {
+        if (std::fabs(d[k]) < 1e-12) {
+            if (o[k] < lo[k] || o[k] > hi[k]) {
+                return false;
+            }
+            continue;
+        }
+        const double a = (lo[k] - o[k]) / d[k], b = (hi[k] - o[k]) / d[k];
+        t0 = std::max(t0, std::min(a, b));
+        t1 = std::min(t1, std::max(a, b));
+    }
+    return t1 >= std::max(0.0, t0);
+}
+}
+
+uint32_t Game::glassOnRay(double dx, double dy, double dz, double maxDist, const std::vector<int>* only) const {
+    const double hl = std::hypot(dx, dy);
+    if (hl < 1e-9) {
+        return 0;
+    }
+    const Vec2 e = eye();
+    const double ca = dx / hl, sa = dy / hl, rise = dz / hl;   // height gained per unit over the ground
+    const double eyeZ = eyeFrac() * WALL_WORLD_HEIGHT;
+    const size_t n = only ? only->size() : walls.size();
+    for (size_t k = 0; k < n; k++) {
+        const int i = only ? (*only)[k] : static_cast<int>(k);
+        const size_t si = static_cast<size_t>(i);
+        const bool car = wallMat[si] == WallMat::Car && !(wallTint[si] & kTintCarGlassOut);
+        if (!car && !isWindowWall(i)) {
+            continue;
+        }
+        double t0, t1;
+        if (!rayBox(e.x, e.y, ca, sa, walls[si], t0, t1) || t0 < 0 || t0 >= maxDist) {
+            continue;
+        }
+        const IRect& r = walls[si];
+        if (car) {
+            // The cabin (carBody): between the waist and the roof, from a little behind the bonnet to ahead of the boot.
+            const double top = wallHeight[si] * WALL_WORLD_HEIGHT;
+            const bool alongX = r.width >= r.height;
+            const double a0 = alongX ? r.x : r.y, len = alongX ? r.width : r.height;
+            for (double t : {t0, std::min(t1, maxDist), (t0 + std::min(t1, maxDist)) * 0.5}) {
+                const double z = eyeZ + rise * t;
+                const double along = (alongX ? e.x + ca * t : e.y + sa * t) - a0;
+                if (z >= top * 0.52 - 1 && z <= top - 3 && along >= len * 0.15 && along <= len * 0.8) {
+                    return 0xA0000000u | 0x24303c;   // dark tinted car glass
+                }
+            }
+        } else {
+            const double z = eyeZ + rise * t0;
+            const int key = paneKey(i, e.x + ca * t0, e.y + sa * t0);
+            if (key >= 0 && !paneBroken(key) && z >= windows::kLow * WALL_WORLD_HEIGHT && z <= windows::kHigh * WALL_WORLD_HEIGHT) {
+                return 0x60000000u | 0x7d9ab4;   // a window pane
+            }
+        }
+    }
+    return 0;
+}
+
+void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, int h, const m3::Camera& cam, double tilt,
+                           double wx, double wy) const {
+    const Vec2 e = eye();
+    const double dist = std::hypot(wx - e.x, wy - e.y);
+    if (dist < 1 || w <= 0 || h <= 0) {
+        return;
+    }
+    // Only glass near the line to him can be in front of him.
+    std::vector<int> near;
+    const double ux = (wx - e.x) / dist, uy = (wy - e.y) / dist;
+    for (size_t i = 0; i < walls.size(); i++) {
+        if (!(wallMat[i] == WallMat::Car && !(wallTint[i] & kTintCarGlassOut)) && !isWindowWall(static_cast<int>(i))) {
+            continue;
+        }
+        const IRect& r = walls[i];
+        const IRect grown{r.x - 40, r.y - 40, r.width + 80, r.height + 80};
+        double t0, t1;
+        if (rayBox(e.x, e.y, ux, uy, grown, t0, t1) && t0 < dist) {
+            near.push_back(static_cast<int>(i));
+        }
+    }
+    if (near.empty()) {
+        return;
+    }
+    const double ca = std::cos(player.angle), sa = std::sin(player.angle);
+    const double tc = std::cos(tilt), ts = std::sin(tilt);
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            uint32_t& px = rgba[static_cast<size_t>(y) * w + x];
+            if ((px >> 24) == 0) {
+                continue;
+            }
+            // The pixel's ray in the camera (x right, y up, z ahead), turned back out of the tilt into the world.
+            const double cx = (x0 + x + 0.5 - cam.cx) / cam.f, cy = (cam.cy - (y0 + y + 0.5)) / cam.f;
+            const double ly = tc * cy + ts, lz = -ts * cy + tc;
+            const double dx = ca * lz - sa * cx, dy = sa * lz + ca * cx;
+            const double hl = std::hypot(dx, dy);
+            // He is about this far along this ray over the ground (the figure is a few units deep).
+            const double reach = dist * (hl > 1e-9 ? (dx * ux + dy * uy) / hl : 1.0) - 8;
+            const uint32_t g = glassOnRay(dx, dy, ly, std::max(0.0, reach), &near);
+            if (g == 0) {
+                continue;
+            }
+            const uint32_t k = g >> 24, keep = 255 - k;
+            const uint32_t gr = (g >> 16) & 0xFF, gg = (g >> 8) & 0xFF, gb = g & 0xFF;
+            const uint32_t r = ((px & 0xFF) * keep + gr * k) / 255;
+            const uint32_t gn = (((px >> 8) & 0xFF) * keep + gg * k) / 255;
+            const uint32_t b = (((px >> 16) & 0xFF) * keep + gb * k) / 255;
+            px = (px & 0xFF000000u) | (b << 16) | (gn << 8) | r;
+        }
     }
 }
 

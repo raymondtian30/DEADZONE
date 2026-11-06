@@ -458,6 +458,52 @@ void Game::updateTransits(double dt) {
     }
 }
 
+bool Game::transitOnFlight(const Transit& t, Enemy& out, double& rise) const {
+    if (t.toLevel != curLevel) {
+        return false;
+    }
+    // The flight he comes by: the one by the spot he steps off at (a flight's patch is the same on both floors).
+    const Stair* s = nullptr;
+    double best = 600;
+    for (const Stair& st : stairs) {
+        const Vec2 c = stairCentre(st);
+        const double d = std::hypot(c.x - t.arrive.x, c.y - t.arrive.y);
+        if (d < best) {
+            best = d;
+            s = &st;
+        }
+    }
+    if (s == nullptr) {
+        return false;
+    }
+    constexpr double kSpeed = 150;   // a steady walk on the treads
+    const bool alongX = s->rect.width > s->rect.height;
+    const double len = alongX ? s->rect.width : s->rect.height;
+    const double lo = alongX ? s->rect.x : s->rect.y;
+    const double across = alongX ? s->rect.y + s->rect.height / 2.0 : s->rect.x + s->rect.width / 2.0;
+    // From the far end (a storey up for a flight that climbs from here, a storey down for a well) to this floor's
+    // end, then on to where he steps off.
+    const double from = s->up ? lo + len : lo;
+    const double dir = s->up ? -1.0 : 1.0;
+    const double to = alongX ? t.arrive.x : t.arrive.y;
+    const double run = std::max(len, (to - from) * dir);
+    const double walkT = run / kSpeed;
+    if (t.t >= walkT) {
+        return false;
+    }
+    const double along = from + dir * run * std::max(0.0, std::min(1.0, 1.0 - t.t / walkT));
+    out = t.enemy;
+    out.x = alongX ? along : across;
+    out.y = alongX ? across : along;
+    out.facing = alongX ? (dir > 0 ? 0.0 : kPi) : (dir > 0 ? kPi / 2 : -kPi / 2);
+    out.vx = std::cos(out.facing) * kSpeed;
+    out.vy = std::sin(out.facing) * kSpeed;
+    out.walk = (walkT - t.t) * gaitRate(kSpeed, runBlend(kSpeed));
+    out.dead = false;
+    rise = stairRiseAt(*s, out.x, out.y);
+    return true;
+}
+
 // A loud noise near a stairwell carries to the floor at the other end: soldiers there
 // who are near enough come to see what it was.
 void Game::hearAcrossFloors(double x, double y, double db) {

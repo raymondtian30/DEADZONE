@@ -817,14 +817,24 @@ bool Game::grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const {
     return true;
 }
 
-void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
+void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
     const double ca = std::cos(bullet.angle);
     const double sa = std::sin(bullet.angle);
     double x = bullet.px;
     double y = bullet.py;
     double remaining = std::hypot(bullet.x - bullet.px, bullet.y - bullet.py);
+    // A step is a long way (160 units a frame): a round aimed a little up or down changes height a lot along it, so
+    // what it meets is judged at its height where it gets there, not at the end of the step (from right at a window,
+    // looking slightly down, the end of the step is under the sill and the glass was never hit).
+    const double h1 = bullet.height01;
+    const double hStart = h0 < -50 ? h1 : h0;
+    const double total = remaining;
+    auto heightAt = [&](double along) {
+        return total > 1e-9 ? hStart + (h1 - hStart) * std::max(0.0, std::min(1.0, along / total)) : h1;
+    };
     for (int pass = 0; pass < 8 && remaining > 0; pass++) {
-        const RayHit h = raycast(x, y, bullet.angle, remaining, bullet.height01);
+        const double done = total - remaining;
+        const RayHit h = raycast(x, y, bullet.angle, remaining, std::min(heightAt(done), h1));
         if (h.idx < 0 && h.door < 0) {
             path.legs.push_back({x, y, x + ca * remaining, y + sa * remaining});
             return;
@@ -833,9 +843,18 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
         const IRect& box = h.idx >= 0 ? walls[static_cast<size_t>(h.idx)] : doorBoxes[static_cast<size_t>(h.door)].r;
         const double exitT = rayBoxExit(x, y, ca, sa, box);
         const double thickness = std::max(0.0, exitT - h.dist);
+        const double hAt = heightAt(done + h.dist);   // the round's height where it meets this wall
+        // A low prop the round, climbing along the step, is already over when it gets there.
+        if (h.idx >= 0 && wallHeight[static_cast<size_t>(h.idx)] < hAt) {
+            const double advance = exitT + 0.5;
+            x += ca * advance;
+            y += sa * advance;
+            remaining -= advance;
+            continue;
+        }
         // Glass: a round at window height goes straight through, shattering an intact pane
         // (a little slower) and sailing through the gap of a broken one.
-        if (h.idx >= 0 && bullet.height01 >= windows::kLow && bullet.height01 <= windows::kHigh) {
+        if (h.idx >= 0 && hAt >= windows::kLow && hAt <= windows::kHigh) {
             const int key = paneKey(h.idx, h.hx, h.hy);
             if (key >= 0) {
                 if (!paneBroken(key)) {
@@ -853,7 +872,7 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
         const double resist = h.idx >= 0 ? materials::resist(wallMat[static_cast<size_t>(h.idx)])
                                          : materials::kDoorResist;
         const double cost = thickness * resist;
-        if (h.idx >= 0 && wallMat[static_cast<size_t>(h.idx)] == WallMat::Lamp && bullet.height01 >= 0.6
+        if (h.idx >= 0 && wallMat[static_cast<size_t>(h.idx)] == WallMat::Lamp && hAt >= 0.6
             && wallLight[static_cast<size_t>(h.idx)] >= 0) {
             path.lamps.push_back(wallLight[static_cast<size_t>(h.idx)]);   // a hit on the lamp head
         }
@@ -863,11 +882,12 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
             path.doorHits.push_back({h.door, bullet.damage, h.hx, h.hy});   // the door takes the round's damage
         }
         if (h.idx >= 0 && materials::hitPoints(wallMat[static_cast<size_t>(h.idx)]) > 0) {
-            path.struck.push_back({h.idx, bullet.damage, h.hx, h.hy});
+            path.struck.push_back({h.idx, bullet.damage, h.hx, h.hy, hAt});
         }
         if (bullet.power - cost < bullet.power * materials::kMinPowerLeft) {
             bullet.x = h.hx;
             bullet.y = h.hy;
+            bullet.height01 = hAt;   // it stops where it struck, at that height
             path.stopped = true;
             return;
         }

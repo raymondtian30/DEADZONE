@@ -266,7 +266,10 @@ void Game::shootOne() {
     for (int pellet = 0; pellet < wd.pellets; pellet++) {
         // Pellets scatter in a cone; single rounds jitter inside the spread.
         double angle = baseAim + (rand.nextDouble() * 2.0 - 1.0) * shotSpread;
-        Bullet bullet(bx0 + std::cos(angle) * 8, by0 + std::sin(angle) * 8, angle);
+        // From the muzzle itself: barrelWorld() keeps it clear of what the gun is pressed against, and the first step is
+        // swept from here, so glass a hand's width in front is met at its face (8 units on it started inside the wall,
+        // and up against a window at an angle the glass was looked for on the frame).
+        Bullet bullet(bx0, by0, angle);
         bullet.damage = wd.damage * (suppressedNow() ? 0.85 : 1.0);
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
@@ -1827,19 +1830,19 @@ void Game::updateProjectiles(double dt) {
         }
 
         BulletPath path;
-        sweepBullet(bullet, path);
+        sweepBullet(bullet, path, h0);
         for (const BulletPath::Glass& gl : path.glass) {
             breakPane(gl.key, gl.x, gl.y);
         }
         for (const BulletPath::Struck& st : path.struck) {
             const size_t sw = static_cast<size_t>(st.wall);
             if (wallMat[sw] == WallMat::Car && wallHp[sw] > 0 && !(wallTint[sw] & kTintCarGlassOut)
-                && bullet.height01 >= wallHeight[sw] * 0.52 && bullet.height01 <= wallHeight[sw] * 1.1) {
+                && st.h01 >= wallHeight[sw] * 0.52 && st.h01 <= wallHeight[sw] * 1.1) {
                 wallTint[sw] |= kTintCarGlassOut;   // a round through the cabin: the windows go
                 shatterCarGlass(st.x, st.y);
             }
             damageWall(st.wall, st.damage, st.x, st.y, true);
-            addBulletHole(st.x, st.y, bullet.height01);
+            addBulletHole(st.x, st.y, st.h01);
         }
         for (const BulletPath::DoorHit& dh : path.doorHits) {
             damageDoor(dh.door, dh.units, dh.x, dh.y);
@@ -1847,13 +1850,20 @@ void Game::updateProjectiles(double dt) {
         for (int lamp : path.lamps) {
             breakLight(lamp);
         }
-        // Holes where it went in and out of walls.
-        for (const Vec2& hole : path.holes) {
-            Impact holeImpact(hole.x, hole.y, bullet.verticalSpread);
-            holeImpact.height01 = bullet.height01;
-            impacts.push_back(holeImpact);
+        // Holes where it went in and out of walls. The flash is shown once, where the round first strikes: a wall
+        // made of overlapping pieces, or a thin one whose far face is drawn too, gave one shot four flashes.
+        for (size_t hi = 0; hi < path.holes.size(); hi++) {
+            const Vec2& hole = path.holes[hi];
+            if (!bullet.flashed) {
+                Impact holeImpact(hole.x, hole.y, bullet.verticalSpread);
+                holeImpact.height01 = bullet.height01;
+                impacts.push_back(holeImpact);
+                bullet.flashed = true;
+            }
             addBulletHole(hole.x, hole.y, bullet.height01);
-            createWallDebris(hole.x, hole.y, bullet.height01);
+            if (hi == 0) {
+                createWallDebris(hole.x, hole.y, bullet.height01);
+            }
         }
         if (!path.holes.empty()) {
             emitSound(path.holes[0].x - std::cos(bullet.angle) * 20, path.holes[0].y - std::sin(bullet.angle) * 20, 70,
@@ -1970,9 +1980,11 @@ void Game::updateProjectiles(double dt) {
             }
         }
         if (!hit && path.stopped) {
-            Impact wallImpact(bullet.x, bullet.y, bullet.verticalSpread);
-            wallImpact.height01 = bullet.height01;
-            impacts.push_back(wallImpact);
+            if (!bullet.flashed) {
+                Impact wallImpact(bullet.x, bullet.y, bullet.verticalSpread);
+                wallImpact.height01 = bullet.height01;
+                impacts.push_back(wallImpact);
+            }
             addBulletHole(bullet.x, bullet.y, bullet.height01);
             createWallDebris(bullet.x, bullet.y, bullet.height01);
             // The round smacking into the wall is a noise of its own; with a
@@ -2003,8 +2015,9 @@ void Game::updateProjectiles(double dt) {
             damageWall(st.wall, st.damage, st.x, st.y, true);
             addBulletHole(st.x, st.y, bullet.height01);
         }
-        for (const Vec2& hole : path.holes) {
-            impacts.emplace_back(hole.x, hole.y);
+        if (!path.holes.empty() && !bullet.flashed) {   // one flash a round, where it first strikes
+            impacts.emplace_back(path.holes[0].x, path.holes[0].y);
+            bullet.flashed = true;
         }
         bool hitsPlayer = false;
         for (const BulletLeg& leg : path.legs) {
@@ -2032,7 +2045,9 @@ void Game::updateProjectiles(double dt) {
             }
         }
         if (!hitsPlayer && path.stopped) {
-            impacts.emplace_back(bullet.x, bullet.y);
+            if (!bullet.flashed) {
+                impacts.emplace_back(bullet.x, bullet.y);
+            }
             continue;
         }
         if (hitsPlayer) {

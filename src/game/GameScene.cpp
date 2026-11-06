@@ -723,6 +723,24 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
     }
 }
 
+bool Game::pixelHidden(double x, double y, double depth) const {
+    if (!gpuWorldFrame || pixDepth.size() != static_cast<size_t>(WIDTH) * HEIGHT) {
+        return false;
+    }
+    double ox = x, oy = y;
+    if (tiltCam) {
+        if (!tiltPoint(x, y, ox, oy)) {
+            return false;
+        }
+        depth = tiltDepth(x, y, depth);
+    }
+    const int ix = static_cast<int>(std::floor(ox)), iy = static_cast<int>(std::floor(oy));
+    if (ix < 0 || iy < 0 || ix >= WIDTH || iy >= HEIGHT) {
+        return false;
+    }
+    return pixDepth[static_cast<size_t>(iy) * WIDTH + ix] < depth - 10;
+}
+
 // Re-draws scenery that is nearer than a sprite over it: per-pixel depth
 // clipping for vector sprites (walls, door frames, low cover in front).
 const float* Game::depthFor(bool otherFloor) const {
@@ -847,6 +865,9 @@ void Game::drawParticles(Canvas& g) const {
             continue;
         }
         int y = projectHeight(std::max(1.0, depth), p.height01).y;
+        if (pixelHidden(sx, y, depth)) {
+            continue;
+        }
         double f = 1.0 - p.age / std::max(0.01, p.life);
         f = std::max(0.0, std::min(1.0, f));
         double scale = std::max(0.4, std::min(1.8, 420.0 / (d + 150)));
@@ -1001,6 +1022,10 @@ void Game::drawGunDrops(Canvas& g) const {
         }
         const double r = std::max(4.0, std::min(46.0, 3000.0 * zoomK() / std::max(40.0, depth)));
         const int floorY = projectHeight(std::max(1.0, depth), 0).y;
+        // The column test lets a whole column through a broken window: the wall under the sill still hides it.
+        if (pixelHidden(sx, floorY - r * 0.3, depth)) {
+            continue;
+        }
         TiltScope tilt(g, *this, sx, floorY);
         if (!tilt.ok) {
             continue;
@@ -1027,6 +1052,9 @@ void Game::drawItemDrops(Canvas& g) const {
         }
         const double r = std::max(4.0, std::min(46.0, 3000.0 * zoomK() / std::max(40.0, depth)));
         const int floorY = projectHeight(std::max(1.0, depth), 0).y;
+        if (pixelHidden(sx, floorY - r * 0.3, depth)) {
+            continue;   // behind the wall under a broken window, or a thin wall the column test lets through
+        }
         TiltScope tilt(g, *this, sx, floorY);
         if (!tilt.ok) {
             continue;
@@ -1085,6 +1113,9 @@ void Game::drawGrenades(Canvas& g) const {
         double r = std::max(5.0, std::min(60.0, 4200.0 * zoomK() / std::max(40.0, depth)));
         int floorY = projectHeight(std::max(1.0, depth), 0).y;
         int y = projectHeight(std::max(1.0, depth), gr.h).y;
+        if (pixelHidden(sx, y - r, depth)) {
+            continue;
+        }
         TiltScope tilt(g, *this, sx, floorY);
         if (!tilt.ok) {
             continue;
