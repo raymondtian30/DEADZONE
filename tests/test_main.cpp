@@ -8823,7 +8823,8 @@ TEST(rounds_and_blasts_that_reach_the_hull_hurt_the_heli) {
         t.player().angle = std::atan2(h.y - e.y, h.x - e.x);
     });
     CHECK_MSG(h.health < hp, "heli health %.0f of %.0f", h.health, hp);
-=======
+}
+
 TEST(parallel_for_runs_every_index_once_even_nested_or_from_two_threads) {
     for (int n : {1, 2, 7, 64, 1000, 4097}) {
         std::vector<int> hits(static_cast<size_t>(n), 0);
