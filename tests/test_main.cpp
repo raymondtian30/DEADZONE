@@ -7509,3 +7509,108 @@ TEST(a_gun_from_model_files_moves_its_magazine_and_charging_handle) {
     }
     CHECK_MSG(moved > 20 && wrong == 0, "moved %d, wrong %d", moved, wrong);
 }
+
+TEST(rail_parts_slide_to_any_fraction_and_stop_exactly_where_another_part_is) {
+    using namespace loadout;
+    attach::Fit f;
+    f[attach::GRIP] = attach::VERTICAL_GRIP;
+    f[attach::LIGHT] = attach::FLASHLIGHT;
+    f.clampMounts(AK);
+    CHECK(f.place(AK, attach::LIGHT, attach::SIDE_BOTTOM));
+    // A light nudged by a fraction of a centimetre lands there (when it is free), not on a whole one.
+    attach::Fit g = f;
+    const double start = g.lightSlide;
+    g.slideTo(AK, attach::LIGHT, start + 0.3);
+    CHECK(!g.spotFree(AK, attach::LIGHT, attach::SIDE_BOTTOM, start + 0.3) || std::fabs(g.lightSlide - (start + 0.3)) < 1e-9);
+    // Dragged hard at the grip (or the rail's end) it stops flush: free where it is, blocked a hair further on.
+    for (double want : {-60.0, 60.0}) {
+        attach::Fit h = f;
+        h.slideTo(AK, attach::LIGHT, want);
+        CHECK(h.spotFree(AK, attach::LIGHT, attach::SIDE_BOTTOM, h.lightSlide));
+        const double dir = want > 0 ? 1 : -1;
+        CHECK(!h.spotFree(AK, attach::LIGHT, attach::SIDE_BOTTOM, h.lightSlide + dir * 0.05));
+    }
+    // The optic slides freely inside its travel.
+    attach::Fit o;
+    o[attach::OPTIC] = attach::HOLO;
+    o.opticSlide = 2.37;
+    o.clampMounts(AK);
+    CHECK(std::fabs(o.opticSlide - 2.37) < 1e-9);
+}
+
+TEST(a_fractional_mount_saves_and_loads_and_whole_number_files_still_load) {
+    using namespace loadout;
+    Profile p;
+    p.attOwned |= (1u << attach::HOLO) | (1u << attach::VERTICAL_GRIP) | (1u << attach::LASER_RED);
+    p.fit[M4][attach::OPTIC] = attach::HOLO;
+    p.fit[M4][attach::GRIP] = attach::VERTICAL_GRIP;
+    p.fit[M4].opticSlide = 3.25;
+    p.fit[M4].gripSlide = -1.5;
+    const std::string path = "build/test_profile_fracmount.txt";
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path));
+    CHECK(std::fabs(q.fit[M4].opticSlide - 3.25) < 1e-6 && std::fabs(q.fit[M4].gripSlide + 1.5) < 1e-6);
+    {
+        std::ofstream out(path);
+        out << "att_owned " << ((1u << attach::HOLO) | (1u << attach::VERTICAL_GRIP) | (1u << attach::LASER_RED))
+            << "\nfit_0_" << attach::OPTIC << " " << attach::HOLO << "\nfit_0_" << attach::GRIP << " " << attach::VERTICAL_GRIP
+            << "\nfit_0_" << attach::LASER << " " << attach::LASER_RED << "\nmount_0_0 4\nmount_0_3 -2\nmount_0_2 1\nmount_0_1 5\n";
+    }
+    Profile r;
+    CHECK(r.load(path));
+    CHECK(r.fit[M4].opticSlide == 4 && r.fit[M4].gripSlide == -2 && r.fit[M4].laserSide == 1);
+    std::remove(path.c_str());
+}
+
+TEST(where_a_part_sits_on_its_rail_changes_the_handling_a_little) {
+    using namespace loadout;
+    attach::Fit f;
+    f[attach::OPTIC] = attach::HOLO;
+    f[attach::GRIP] = attach::VERTICAL_GRIP;
+    f[attach::LASER] = attach::LASER_RED;
+    const WeaponDef home = attach::effective(AK, f);
+    attach::Fit fwd = f;
+    fwd.opticSlide = 6;
+    fwd.gripSlide = 4;
+    fwd.laserSlide = 4;
+    const WeaponDef moved = attach::effective(AK, fwd);
+    CHECK(moved.adsFov > home.adsFov);        // further from the eye: a narrower view
+    CHECK(moved.adsSpeed < home.adsSpeed);    // slower to line up and to bring round
+    CHECK(moved.recoil < home.recoil);        // the foregrip further forward steadies the gun
+    attach::Fit back = f;
+    back.gripSlide = -4;
+    CHECK(attach::effective(AK, back).recoil > home.recoil);
+    // A part left at its default place changes nothing beyond its own numbers.
+    attach::Fit stock;
+    stock[attach::OPTIC] = attach::HOLO;
+    CHECK(std::fabs(attach::effective(AK, stock).adsFov - loadout::def(AK).adsFov * attach::def(attach::HOLO).adsFov) < 1e-9);
+}
+
+TEST(handgun_red_dot_is_the_small_generated_model_and_the_gunsmith_spots_exist_for_every_gun) {
+    using namespace loadout;
+    const attachmodel::Part* micro = attachmodel::micro();
+    CHECK(micro != nullptr);
+    if (micro != nullptr) {
+        CHECK(micro->length > 3.0 && micro->length < 6.0);   // a slide-sized sight, not the 7+ cm rifle one
+        CHECK(micro->sightY > 1.0 && micro->sightY < 2.5);
+        for (int w : {M9, MACHINE_PISTOL, REVOLVER}) {
+            gunmodel::Params gp;
+            gp.weapon = w;
+            gp.fit[attach::OPTIC] = attach::RED_DOT;
+            const gunmodel::Result with = gunmodel::build(gp);
+            gp.fileAttachments = false;
+            const gunmodel::Result builtin = gunmodel::build(gp);
+            CHECK_MSG(with.model.polys.size() != builtin.model.polys.size(), "gun %d", w);
+            CHECK_MSG(with.sight.y > 0.03 && with.sight.y < 0.08, "gun %d sight %.3f", w, with.sight.y);
+        }
+    }
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        gunmodel::Params gp;
+        gp.weapon = w;
+        const gunmodel::Result r = gunmodel::build(gp);
+        const bool muzzleSet = r.muzzleSpot.x != 0 || r.muzzleSpot.y != 0 || r.muzzleSpot.z != 0;
+        const bool magSet = r.magSpot.x != 0 || r.magSpot.y != 0 || r.magSpot.z != 0;
+        CHECK_MSG(muzzleSet && magSet, "gun %d", w);
+    }
+}

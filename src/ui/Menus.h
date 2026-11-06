@@ -89,7 +89,6 @@ private:
     int hoverCharTab_ = -1;
     int smithWeapon_ = 0;         // gunsmith: the gun on the bench
     int hoverSmithWeapon_ = -1;
-    int hoverAtt_ = -1;           // gunsmith: attachment id under the mouse
     // Gunsmith rails: where the draggable handles were drawn last frame, and what is being dragged.
     // The gunsmith's view of the gun: right-drag turns it, middle-drag moves it, the wheel zooms.
     double smithYaw_ = 0, smithPitch_ = 0, smithZoom_ = 1, smithPanX_ = 0, smithPanY_ = 0;
@@ -99,15 +98,16 @@ private:
     mutable double lightHx_ = 0, lightHy_ = 0;
     int dragMount_ = 0;           // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight
     double dragStartX_ = 0;
-    int dragStartSlide_ = 0;
+    double dragStartSlide_ = 0;
     bool hoverStrip_ = false;
     // Gunsmith rail menu: click a rail on the gun and pick what goes on it.
-    int railMenu_ = -1;           // which rail's menu is open (0..3), or -1
+    int railMenu_ = -1;           // which spot's menu is open (0..3 rails, 4 muzzle, 5 magazine), or -1
     double railMenuX_ = 0, railMenuY_ = 0;
     int hoverRailEntry_ = -1;
     int hoverSpot_ = -1;
     mutable bool hasSpots_ = false;
-    mutable double spotX_[4] = {0, 0, 0, 0}, spotY_[4] = {0, 0, 0, 0};
+    mutable double spotX_[6] = {0, 0, 0, 0, 0, 0}, spotY_[6] = {0, 0, 0, 0, 0, 0};
+    mutable bool spotShown_[6] = {false, false, false, false, false, false};   // a spot is only there if something fits it
     std::string notice_;
     double noticeT_ = 0;
 };

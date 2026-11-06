@@ -42,6 +42,8 @@ struct Result {
     m3::V3 muzzle;      // tip of the barrel / can
     m3::V3 sight;       // where the eye lines up when aiming
     m3::V3 railSpot[4];  // where the rails are, for clicking: top, right, left, underneath
+    m3::V3 muzzleSpot;  // where the muzzle device is clicked (gunsmith)
+    m3::V3 magSpot;     // where the magazine is clicked (gunsmith)
     m3::V3 opticMid;    // the middle of a fitted optic (a handle for dragging it along the rail)
     m3::V3 gripMid;     // the middle of a fitted foregrip (a handle for dragging it along the handguard)
     m3::V3 laserLens;   // the front of a fitted laser module (the beam starts here); zero when none

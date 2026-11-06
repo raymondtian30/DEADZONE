@@ -261,8 +261,25 @@ const Part* get(int id) {
     return parts[id];
 }
 
+const Part* micro() {
+    static std::once_flag once;
+    static Part* part = nullptr;   // never freed, as above
+    std::call_once(once, [&]() {
+        const std::string base = baseDir();
+        if (base.empty()) {
+            return;
+        }
+        auto p = std::make_unique<Part>();
+        if (loadFrom(base + "/micro_dot", attach::RED_DOT, *p)) {
+            part = p.release();
+        }
+    });
+    return part;
+}
+
 void preload() {
     std::thread([] {
+        micro();
         for (int id = 1; id < attach::COUNT; id++) {
             get(id);
         }

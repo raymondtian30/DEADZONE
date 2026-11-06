@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/Balance.h"
 #include "core/Weapons.h"
 
 // Weapon attachments you buy in the gunsmith. Each one fits a slot on a gun
@@ -200,7 +201,7 @@ struct Span {
     double z0 = 0, z1 = 0;
     bool overlaps(const Span& o) const { return z0 < o.z1 - 1e-9 && o.z0 < z1 - 1e-9; }
 };
-inline Span partSpan(int weapon, int id, int slide) {
+inline Span partSpan(int weapon, int id, double slide) {
     const RailGeom g = railGeom(weapon);
     if (id <= NONE || id >= COUNT) {
         return {};
@@ -225,7 +226,7 @@ inline Span partSpan(int weapon, int id, int slide) {
     return {};
 }
 // The part of a span that must sit on the rail (a bipod's legs may reach past its end).
-inline Span clampSpan(int weapon, int id, int slide) {
+inline Span clampSpan(int weapon, int id, double slide) {
     Span s = partSpan(weapon, id, slide);
     if (id == BIPOD) {
         s.z1 = s.z0 + 4.0;
@@ -236,19 +237,20 @@ inline Span clampSpan(int weapon, int id, int slide) {
 // What is fitted to one gun: an attachment id per slot (NONE = stock), and where the rail parts sit.
 struct Fit {
     int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE, NONE, NONE, NONE};
-    int opticSlide = 0;     // cm along the top rail
-    int laserSlide = 0;     // cm along the handguard
+    double opticSlide = 0;  // cm along the top rail (any value in the travel: the part slides freely, not in notches)
+    double laserSlide = 0;  // cm along the handguard
     int laserSide = SIDE_RIGHT;
-    int gripSlide = 0;      // cm along the under rail
-    int lightSlide = 0;     // cm along the handguard
+    double gripSlide = 0;   // cm along the under rail
+    double lightSlide = 0;  // cm along the handguard
     int lightSide = SIDE_LEFT;
-    static constexpr int kSlideMin = -6, kSlideMax = 8;   // the optic's travel on the top rail
-    static constexpr int kSearch = 40;                     // how far (cm) a rail part is looked for a free place
+    static constexpr double kSlideMin = -6, kSlideMax = 8;   // the optic's travel on the top rail
+    static constexpr double kSearch = 40;                     // how far (cm) a rail part is looked for a free place
+    static constexpr double kSlideEps = 0.01;                 // a drag settles to this precision (cm)
 
     static bool railSlot(int slot) { return slot == LASER || slot == LIGHT || slot == GRIP; }
     int sideOf(int slot) const { return slot == LASER ? laserSide : slot == LIGHT ? lightSide : SIDE_BOTTOM; }
-    int slideOf(int slot) const { return slot == LASER ? laserSlide : slot == LIGHT ? lightSlide : gripSlide; }
-    void setMount(int slot, int side, int slide) {
+    double slideOf(int slot) const { return slot == LASER ? laserSlide : slot == LIGHT ? lightSlide : gripSlide; }
+    void setMount(int slot, int side, double slide) {
         if (slot == LASER) {
             laserSide = side;
             laserSlide = slide;
@@ -261,7 +263,7 @@ struct Fit {
     }
     // Can the part in `slot` sit on this side at this slide: on the rail, on a side it may use, and clear of the
     // other rail parts on that side? (The part must be fitted and fit the gun.)
-    bool spotFree(int weapon, int slot, int side, int slide) const {
+    bool spotFree(int weapon, int slot, int side, double slide) const {
         const int part = id[slot];
         if (!railSlot(slot) || part == NONE || !fits(weapon, part)) {
             return false;
@@ -288,9 +290,9 @@ struct Fit {
     // Put the part in `slot` on one rail, as near its present slide as there is room (or the default place when it
     // is new to that rail). False, and nothing moved, when that rail is full.
     bool place(int weapon, int slot, int side) {
-        const int from = sideOf(slot) == side ? slideOf(slot) : 0;
-        for (int d = 0; d <= kSearch; d++) {
-            for (int s : {from + d, from - d}) {
+        const double from = sideOf(slot) == side ? slideOf(slot) : 0;
+        for (double d = 0; d <= kSearch; d += 0.5) {
+            for (double s : {from + d, from - d}) {
                 if (spotFree(weapon, slot, side, s)) {
                     setMount(slot, side, s);
                     return true;
@@ -315,16 +317,29 @@ struct Fit {
         }
         return false;
     }
-    // Slide a rail part toward `want`, stopping where the rail ends or another part is in the way.
-    void slideTo(int weapon, int slot, int want) {
-        int s = slideOf(slot);
+    // Slide a rail part toward `want` (cm, any fraction), stopping exactly where the rail ends or another part is in
+    // the way: the free stretch is walked in coarse steps, then the edge is found to kSlideEps.
+    void slideTo(int weapon, int slot, double want) {
+        double s = slideOf(slot);
         const int side = sideOf(slot);
         if (!spotFree(weapon, slot, side, s)) {
             return;
         }
-        const int step = want > s ? 1 : -1;
-        while (s != want && spotFree(weapon, slot, side, s + step)) {
-            s += step;
+        if (spotFree(weapon, slot, side, want)) {
+            setMount(slot, side, want);
+            return;
+        }
+        const double dir = want > s ? 1.0 : -1.0;
+        double step = 0.5;
+        while (std::fabs(want - s) > 1e-9) {
+            const double next = dir > 0 ? std::min(want, s + step) : std::max(want, s - step);
+            if (spotFree(weapon, slot, side, next)) {
+                s = next;
+            } else if (step > kSlideEps) {
+                step *= 0.5;   // blocked inside this step: close in on the edge
+            } else {
+                break;
+            }
         }
         setMount(slot, side, s);
     }
@@ -337,7 +352,7 @@ struct Fit {
         laserSide = std::max(0, std::min(3, laserSide));
         lightSide = std::max(0, std::min(3, lightSide));
         // A wild saved slide is brought near the rail first, so the search for a free place can reach it.
-        for (int* sl : {&laserSlide, &lightSlide, &gripSlide}) {
+        for (double* sl : {&laserSlide, &lightSlide, &gripSlide}) {
             *sl = std::max(-kSearch / 2, std::min(kSearch / 2, *sl));
         }
         const int order[3] = {GRIP, LASER, LIGHT};
@@ -419,6 +434,28 @@ inline loadout::WeaponDef effective(int weapon, const Fit& fit) {
         if (a.scopeStyle >= 0) {
             w.scoped = true;
             w.scopeStyle = a.scopeStyle;
+        }
+    }
+    // Where the parts sit on their rails matters a little. An optic slid forward is further from the eye (a narrower
+    // view, a slower sight picture), and one slid either way from where the eye lines up is slower to find. A foregrip
+    // further forward gives more leverage on recoil but is slower to bring round, and a laser or light out at the
+    // front adds weight at the end of the gun.
+    auto usable = [&](int slot) { return fit[slot] != NONE && fits(weapon, fit[slot]) && def(fit[slot]).slot == slot; };
+    if (usable(OPTIC)) {
+        const double o = std::max(Fit::kSlideMin, std::min(Fit::kSlideMax, fit.opticSlide));
+        w.adsFov = std::max(0.05, w.adsFov * (1.0 + bal::OPTIC_RELIEF_FOV_PER_CM * o));
+        w.adsSpeed /= 1.0 + bal::OPTIC_ALIGN_SLOW_PER_CM * std::fabs(o);
+    }
+    if (usable(GRIP)) {
+        const double g = std::max(-bal::MOUNT_EFFECT_REACH, std::min(bal::MOUNT_EFFECT_REACH, fit.gripSlide));
+        w.recoil *= 1.0 - bal::GRIP_RECOIL_PER_CM * g;
+        w.recoilPitch *= 1.0 - bal::GRIP_RECOIL_PER_CM * g;
+        w.adsSpeed *= 1.0 - bal::GRIP_ADS_SLOW_PER_CM * g;
+    }
+    for (int slot : {LASER, LIGHT}) {
+        if (usable(slot)) {
+            const double z = std::max(-bal::MOUNT_EFFECT_REACH, std::min(bal::MOUNT_EFFECT_REACH, fit.slideOf(slot)));
+            w.adsSpeed *= 1.0 - bal::FRONT_MASS_ADS_PER_CM * z;
         }
     }
     return w;

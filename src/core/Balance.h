@@ -319,4 +319,12 @@ inline const Profile& profile(Personality p) {
     return kProfiles[static_cast<int>(p)];
 }
 
+// ---- where an attachment sits on its rail (gunsmith: parts slide freely; position changes handling a little) ----
+inline constexpr double OPTIC_RELIEF_FOV_PER_CM = 0.012;   // optic slid forward: eye relief grows, view narrows (per cm)
+inline constexpr double OPTIC_ALIGN_SLOW_PER_CM = 0.015;   // sight slower to line up per cm off the eye's best spot
+inline constexpr double GRIP_RECOIL_PER_CM = 0.006;        // foregrip further forward: less recoil (leverage), per cm
+inline constexpr double GRIP_ADS_SLOW_PER_CM = 0.004;      // ... but slower to bring up
+inline constexpr double FRONT_MASS_ADS_PER_CM = 0.003;     // laser or light further forward: slower to bring up, per cm
+inline constexpr double MOUNT_EFFECT_REACH = 12;           // the effect stops growing this far (cm) from the default spot
+
 } // namespace bal
