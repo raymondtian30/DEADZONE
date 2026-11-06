@@ -122,6 +122,18 @@ Model buildHead(const SoldierLook& lk, bool detail) {
         h.box({-0.05, -0.016, 0.044}, {-0.018, -0.004, 0.06}, RGBA(28, 34, 22));
         h.box({0.018, -0.016, 0.044}, {0.05, -0.004, 0.06}, RGBA(28, 34, 22));
     }
+    // Ears, and for ordinary people hair under the hat, eyebrows and a mouth.
+    for (int s = -1; s <= 1; s += 2) {
+        h.ellipsoid({s * 0.054, -0.004, 0.004}, {0.01, 0.022, 0.016}, 6, 4, scaled(skin, 0.93));
+    }
+    if (lk.civilian) {
+        const RGBA hair = lk.gear;
+        h.ellipsoid({0, 0.012, -0.03}, {0.059, 0.062, 0.05}, 10, 6, hair);   // the back and sides of the head
+        h.ellipsoid({0, 0.05, 0.004}, {0.056, 0.03, 0.058}, 10, 5, hair);    // fringe
+        h.box({-0.04, 0.026, 0.056}, {-0.014, 0.031, 0.064}, scaled(hair, 0.9));   // brows
+        h.box({0.014, 0.026, 0.056}, {0.04, 0.031, 0.064}, scaled(hair, 0.9));
+        h.box({-0.014, -0.03, 0.054}, {0.014, -0.025, 0.06}, scaled(skin, 0.7));   // mouth
+    }
     const bool nvgDown = lk.nvgType > 0 && lk.nvgDown && lk.helmetStyle != 1 && lk.helmetStyle != 5;
     if (!nvgDown) {
         if (lk.civilian && lk.face != 3) {
@@ -301,6 +313,11 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
         return hips;
     }(), Mat3::rotZ(hipTilt * 2.2), {shiftX, pelvisY, 0});   // hips
     plain(body);
+    if (lk.civilian && detail) {
+        body.box({-0.094, pelvisY - 0.02, 0.066}, {-0.03, pelvisY + 0.04, 0.074}, scaled(lk.pants, 0.82));   // front pockets
+        body.box({0.03, pelvisY - 0.02, 0.066}, {0.094, pelvisY + 0.04, 0.074}, scaled(lk.pants, 0.82));
+        body.box({-0.008, pelvisY - 0.06, 0.066}, {0.008, pelvisY + 0.05, 0.073}, scaled(lk.pants, 0.7));   // fly seam
+    }
     if (!lk.civilian && detail) {
         body.box({0.098 + shiftX, pelvisY - 0.17, -0.03}, {0.13 + shiftX, pelvisY - 0.05, 0.04}, gear);   // thigh holster
         body.box({0.1 + shiftX, pelvisY - 0.12, -0.002}, {0.132 + shiftX, pelvisY - 0.1, 0.042}, scaled(gear, 0.7));
@@ -358,6 +375,14 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
         }
     } else {
         up.cylinder({0, 0.282, 0.0}, {0, 0.31, 0.0}, 0.05, 0.045, 10, scaled(lk.uniform, 0.85));   // collar
+        if (detail) {
+            const RGBA dk = scaled(lk.uniformDark, 0.9);
+            up.box({-0.006, 0.05, 0.05}, {0.006, 0.285, 0.073}, dk);   // zip or placket down the front
+            up.box({-0.096, 0.14, 0.066}, {-0.04, 0.2, 0.076}, dk);    // pockets
+            up.box({0.04, 0.14, 0.066}, {0.096, 0.2, 0.076}, dk);
+            up.box({-0.112, 0.03, -0.062}, {0.112, 0.055, 0.064}, scaled(lk.uniform, 0.8));   // hem
+            up.box({-0.04, 0.27, -0.068}, {0.04, 0.29, -0.06}, dk);   // yoke seam at the back
+        }
     }
     up.cylinder({0, 0.29, 0.0}, {0, 0.372, 0.008}, 0.033, 0.03, 8, scaled(lk.skin, 0.88));   // neck
 
@@ -380,6 +405,9 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
         up.ellipsoid(elbow, {0.032, 0.032, 0.032}, 6, 4, lk.uniform);
         up.cylinder(elbow, hand, 0.032, 0.026, 8, lk.uniform);
         plain(up);
+        if (lk.civilian && detail) {
+            up.cylinder(lerp(elbow, hand, 0.8), lerp(elbow, hand, 0.96), 0.031, 0.029, 8, scaled(lk.uniform, 0.78));   // cuff
+        }
         up.ellipsoid(hand, {0.024, 0.03, 0.027}, 8, 4, lk.civilian ? lk.skin : gear);   // glove
         if (side < 0 && !lk.civilian && detail) {
             // Shoulder flag patch on the upper arm: yours red, white and blue; the other side black and crimson.

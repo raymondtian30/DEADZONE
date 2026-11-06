@@ -36,6 +36,11 @@ struct MeshData {
              bool skipBottom = true);
     // Upright cylinder (n sides) with a top cap.
     void cylinder(float cx, float cy, float z0, float z1, float r, int n, uint32_t rgb, Mat m, float glow = 0);
+    // Ellipsoid (smooth normals), radii rx, ry, rz, `seg` slices round and `rings` from pole to pole.
+    void ellipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int seg, int rings, uint32_t rgb, Mat m,
+                   float glow = 0);
+    // Upright cone frustum: radius r0 at z0 and r1 at z1 (smooth sides, a cap at each end that has a radius).
+    void frustum(float cx, float cy, float z0, float z1, float r0, float r1, int n, uint32_t rgb, Mat m, float glow = 0);
     // Cylinder lying along x or y (wheels).
     void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m);
     // One flat quad, corners in order, with its normal.

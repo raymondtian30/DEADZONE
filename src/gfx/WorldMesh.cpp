@@ -93,6 +93,84 @@ void MeshData::cylinder(float cx, float cy, float z0, float z1, float r, int n, 
     }
 }
 
+void MeshData::ellipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int seg, int rings, uint32_t rgb, Mat m,
+                         float glow) {
+    if (seg < 3 || rings < 2 || rx <= 0 || ry <= 0 || rz <= 0) {
+        return;
+    }
+    const float kPi = 3.14159265f;
+    const uint32_t base = static_cast<uint32_t>(v.size());
+    for (int j = 0; j <= rings; j++) {
+        for (int i = 0; i <= seg; i++) {
+            const float th = kPi * j / rings, ph = 2 * kPi * i / seg;
+            const float nx = std::sin(th) * std::cos(ph), ny = std::sin(th) * std::sin(ph), nz = std::cos(th);
+            // The normal of an ellipsoid follows the gradient: the unit normal over the radii.
+            float g[3] = {nx / rx, ny / ry, nz / rz};
+            const float gl = std::sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+            for (float& c : g) {
+                c /= gl;
+            }
+            v.push_back(makeVert(cx + rx * nx, cy + ry * ny, cz + rz * nz, g, rgb, 255, m, glow));
+        }
+    }
+    const uint32_t row = static_cast<uint32_t>(seg + 1);
+    for (int j = 0; j < rings; j++) {
+        for (int i = 0; i < seg; i++) {
+            const uint32_t a = base + static_cast<uint32_t>(j) * row + static_cast<uint32_t>(i), b = a + 1, c = a + row, d = c + 1;
+            if (j > 0) {
+                idx.insert(idx.end(), {a, c, b});
+            }
+            if (j < rings - 1) {
+                idx.insert(idx.end(), {b, c, d});
+            }
+        }
+    }
+}
+
+void MeshData::frustum(float cx, float cy, float z0, float z1, float r0, float r1, int n, uint32_t rgb, Mat m, float glow) {
+    if (n < 3 || z1 <= z0 || (r0 <= 0 && r1 <= 0)) {
+        return;
+    }
+    const float kTwoPi = 6.2831853f;
+    const float slope = (r0 - r1) / (z1 - z0);   // the side normal tilts up as the cone narrows
+    const float l = std::sqrt(1 + slope * slope);
+    const uint32_t base = static_cast<uint32_t>(v.size());
+    for (int i = 0; i <= n; i++) {
+        const float a = kTwoPi * i / n, c = std::cos(a), s = std::sin(a);
+        const float nr[3] = {c / l, s / l, slope / l};
+        v.push_back(makeVert(cx + r0 * c, cy + r0 * s, z0, nr, rgb, 255, m, glow));
+        v.push_back(makeVert(cx + r1 * c, cy + r1 * s, z1, nr, rgb, 255, m, glow));
+    }
+    for (int i = 0; i < n; i++) {
+        const uint32_t a = base + static_cast<uint32_t>(i) * 2;
+        idx.insert(idx.end(), {a, a + 2, a + 3, a, a + 3, a + 1});
+    }
+    auto cap = [&](float z, float r, bool up) {
+        if (r <= 0) {
+            return;
+        }
+        const float nr[3] = {0, 0, up ? 1.0f : -1.0f};
+        const uint32_t centre = static_cast<uint32_t>(v.size());
+        v.push_back(makeVert(cx, cy, z, nr, rgb, 255, m, glow));
+        for (int i = 0; i < n; i++) {
+            const float a = kTwoPi * i / n;
+            v.push_back(makeVert(cx + r * std::cos(a), cy + r * std::sin(a), z, nr, rgb, 255, m, glow));
+        }
+        for (int i = 0; i < n; i++) {
+            const uint32_t p = centre + 1 + static_cast<uint32_t>(i), q = centre + 1 + static_cast<uint32_t>((i + 1) % n);
+            if (up) {
+                idx.insert(idx.end(), {centre, p, q});
+            } else {
+                idx.insert(idx.end(), {centre, q, p});
+            }
+        }
+    };
+    cap(z1, r1, true);
+    if (z0 > 0.5f) {
+        cap(z0, r0, false);
+    }
+}
+
 void MeshData::wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m) {
     const float kTwoPi = 6.2831853f;
     // The axle runs across the car: along y for a car lying along x.

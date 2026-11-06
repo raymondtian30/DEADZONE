@@ -93,6 +93,12 @@ void hexa(w3d::MeshData& m, const float c[8][3], uint32_t rgb, w3d::Mat mat, flo
     }
 }
 
+// A colour scaled toward black (k < 1) or white-ish (k > 1), channels clamped.
+uint32_t shade32(uint32_t c, float k) {
+    auto ch = [&](int sh) { return std::min(255u, static_cast<uint32_t>(std::max(0.0f, static_cast<float>((c >> sh) & 255) * k))); };
+    return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
 // A car in its own frame: x along its length (front at +x), y across, centred on the origin, z up from the road.
 void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut = false) {
     using namespace w3d;
@@ -145,13 +151,27 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
         m.box(len * 0.06f, sy > 0 ? W - 0.5f : -W - 1.2f, belt - 12, len * 0.06f + 8, sy > 0 ? W + 1.2f : -W + 0.5f,
               belt - 10, 0xb8bcc0, kPlastic, 0, false);   // door handle, front
     }
-    // Wheels in their arches: tyre, then a pale hub.
+    // Wheels in their arches: tyre, then a pale hub, with a dark arch behind each, a painted flare over it, a hub
+    // cap and a ring of wheel nuts.
     for (int w = 0; w < 4; w++) {
         const float along = w < 2 ? -L + len * 0.19f : L - len * 0.2f;
         const float acr = (w % 2 == 0) ? -W + 5 : W - 5;
+        const float side = (w % 2 == 0) ? -1.0f : 1.0f;
         m.wheel(along, acr, wheelR, wheelR, 6, true, 20, 0x18181a, kRubber);
-        m.wheel(along, acr + (w % 2 == 0 ? -1.2f : 1.2f), wheelR, wheelR * 0.55f, 5.2f, true, 16, 0xa8acb0, kPlastic);
+        m.wheel(along, acr + side * 1.2f, wheelR, wheelR * 0.55f, 5.2f, true, 16, 0xa8acb0, kPlastic);
+        m.wheel(along, acr + side * 6.6f, wheelR, wheelR * 0.16f, 0.8f, true, 8, 0x5a5e64, kPlastic);   // hub cap
+        for (int k = 0; k < 5; k++) {
+            const float a = 6.2831853f * k / 5;
+            m.wheel(along + std::cos(a) * wheelR * 0.3f, acr + side * 6.4f, wheelR + std::sin(a) * wheelR * 0.3f, wheelR * 0.05f, 0.7f, true, 6,
+                    0x303236, kPlastic);   // wheel nuts
+        }
+        m.box(along - wheelR - 2, side * (W - 0.6f) - 0.6f, sill + 1, along + wheelR + 2, side * (W - 0.6f) + 0.6f, wheelR * 2 + 2, shade32(paint, 0.6f),
+              kPlastic, 0, false);   // arch lip
     }
+    // Exhaust tail pipe, number-plate light and a roof aerial.
+    m.box(-L - 5, W * 0.55f - 1.6f, sill + 1.4f, -L - 1, W * 0.55f + 1.6f, sill + 4.6f, 0x7c8084, kPlastic, 0, false);
+    m.box(-L - 3.2f, -3, sill + 17, -L - 0.5f, 3, sill + 18.4f, 0x2a2b2e, kPlastic, 0, false);
+    m.box(-L + len * 0.3f, -0.6f, top, -L + len * 0.3f + 1.2f, 0.6f, top + 10, 0x1e1f22, kPlastic, 0, false);
 }
 
 // Appends src to m turned by angle (about z) and moved to (x, y).
@@ -428,16 +448,67 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 if (full && !(tint & kTintStep)) {
                     seg(A0, A1, top - 5, top, wallMat[i] == WallMat::Plaster ? 0xf2efe8 : 0xcfc6b4, kConcrete, 2);   // coping
                 }
+                // Skirting along the foot of a wall and, on plaster, a few notices and a picture rail: rooms less bare.
+                if (full && !(tint & kTintStep) && (A1 - A0) > 24) {
+                    seg(A0, A1, 0, 5, wallMat[i] == WallMat::Brick ? 0x6a4a3c : 0x7a7870, kConcrete, 0.6f);
+                    if (wallMat[i] == WallMat::Plaster && !isWindowWall(idx)) {
+                        seg(A0, A1, top - 12, top - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
+                        const float len = A1 - A0;
+                        const uint32_t hp = hash2(idx, 313);
+                        static const uint32_t kPoster[] = {0xc24a3a, 0x3a6cb0, 0xe0b840, 0x4a9a5a, 0xe8e4d8};
+                        const int count = len > 260 ? 3 : len > 140 ? 2 : len > 70 ? 1 : 0;
+                        for (int k = 0; k < count; k++) {
+                            const uint32_t hq = hash2(idx * 11 + k, 7);
+                            if ((hq & 3) == 0) {
+                                continue;
+                            }
+                            const float at = A0 + len * (k + 0.5f) / count + static_cast<float>((hq >> 4) & 15) - 7;
+                            const float pw = 9 + static_cast<float>((hq >> 8) & 7), ph = 13 + static_cast<float>((hq >> 12) & 7);
+                            const float pz = top * 0.42f + static_cast<float>((hp >> (k * 3)) & 7);
+                            seg(at - pw / 2 - 0.8f, at + pw / 2 + 0.8f, pz - 0.8f, pz + ph + 0.8f, 0x2e2a26, kPlastic, 0.35f);   // frame
+                            seg(at - pw / 2, at + pw / 2, pz, pz + ph, kPoster[(hq >> 16) % 5], kPlastic, 0.55f);
+                            seg(at - pw / 2 + 2, at + pw / 2 - 2, pz + ph * 0.5f, pz + ph - 2, 0xf0ece0, kPlastic, 0.7f);
+                        }
+                    }
+                }
                 break;
             }
-            case WallMat::Container:
-                m.box(x0, y0, 0, x1, y1, top, pickColour(kContainers, 5, tint % 5), kCorrugated);
+            case WallMat::Container: {
+                const uint32_t cc = pickColour(kContainers, 5, tint % 5);
+                m.box(x0, y0, 0, x1, y1, top, cc, kCorrugated);
                 m.box(x0 - 1, y0 - 1, top - 4, x1 + 1, y1 + 1, top + 0.5f, 0x3a3c40, kDiamond);
+                m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 4, 0x34363a, kPlastic);   // base rail
+                // Corner castings and the door end's locking rods and handles.
+                for (int c = 0; c < 4; c++) {
+                    const float px = (c & 1) ? x1 - 5 : x0 - 1, py = (c & 2) ? y1 - 5 : y0 - 1;
+                    m.box(px, py, 0, px + 6, py + 6, top, shade32(cc, 0.62f), kPlastic);
+                }
+                {
+                    const float endA = alongX ? x1 : y1;   // the door end
+                    for (int k = 0; k < 4; k++) {
+                        const float off = (alongX ? (y1 - y0) : (x1 - x0)) * (0.2f + 0.2f * k);
+                        const float rod = (alongX ? y0 : x0) + off;
+                        if (alongX) {
+                            m.box(endA, rod - 0.8f, 6, endA + 1.2f, rod + 0.8f, top - 6, 0xaeb2b6, kPlastic);
+                            m.box(endA, rod - 2.5f, top * 0.42f, endA + 2.2f, rod + 2.5f, top * 0.42f + 3, 0x7a7e84, kPlastic);
+                        } else {
+                            m.box(rod - 0.8f, endA, 6, rod + 0.8f, endA + 1.2f, top - 6, 0xaeb2b6, kPlastic);
+                            m.box(rod - 2.5f, endA, top * 0.42f, rod + 2.5f, endA + 2.2f, top * 0.42f + 3, 0x7a7e84, kPlastic);
+                        }
+                    }
+                }
                 break;
+            }
             case WallMat::Crate:
                 m.box(x0, y0, 0, x1, y1, top, 0xb57d45, kPlanks);
                 m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 6, 0x7c5430, kPlanks);
                 m.box(x0 - 1, y0 - 1, top - 6, x1 + 1, y1 + 1, top + 0.5f, 0x7c5430, kPlanks);
+                // Corner posts and a middle batten on each face, so it reads as a nailed frame.
+                for (int c = 0; c < 4; c++) {
+                    const float px = (c & 1) ? x1 - 3 : x0 - 1, py = (c & 2) ? y1 - 3 : y0 - 1;
+                    m.box(px, py, 6, px + 4, py + 4, top - 6, 0x7c5430, kPlanks);
+                }
+                m.box(x0 - 0.8f, y0 - 0.8f, top * 0.5f - 2, x1 + 0.8f, y1 + 0.8f, top * 0.5f + 2, 0x8e623a, kPlanks);
                 break;
             case WallMat::Car: {
                 MeshData car;
@@ -448,11 +519,36 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Sandbag:
-                m.box(x0, y0, 0, x1, y1, top, 0xb39c6c, kFabric);
+            {
+                // Courses of rounded bags laid in a running bond over a core box.
+                const float thick = alongX ? y1 - y0 : x1 - x0;
+                m.box(x0 + 1, y0 + 1, 0, x1 - 1, y1 - 1, top, 0xa89462, kFabric);
+                const int courses = std::max(1, static_cast<int>(top / 9.0f));
+                const float ch = top / courses, bagL = 22;
+                for (int c = 0; c < courses; c++) {
+                    const float start = A0 - ((c & 1) ? bagL * 0.5f : 0.0f);
+                    for (float a = start; a < A1; a += bagL) {
+                        const float a0 = std::max(a, A0), a1 = std::min(a + bagL, A1);
+                        if (a1 - a0 < 3) {
+                            continue;
+                        }
+                        const uint32_t hb = hash2(static_cast<int>(a) + c * 17, idx);
+                        const float sh = 0.92f + 0.14f * ((hb & 7) / 7.0f);
+                        const float am = (a0 + a1) * 0.5f, rl = (a1 - a0) * 0.5f;
+                        const float cz = (c + 0.5f) * ch;
+                        if (alongX) {
+                            m.ellipsoid(am, cyw, cz, rl, thick * 0.5f + 0.6f, ch * 0.62f, 8, 5, shade32(0xb39c6c, sh), kFabric);
+                        } else {
+                            m.ellipsoid(cxw, am, cz, thick * 0.5f + 0.6f, rl, ch * 0.62f, 8, 5, shade32(0xb39c6c, sh), kFabric);
+                        }
+                    }
+                }
                 break;
+            }
             case WallMat::Desk: {
                 const float legs = 4;
                 m.box(x0, y0, top - 5, x1, y1, top, 0xa57b4f, kPlanks, 0, false);
+                m.box(x0 - 0.5f, y0 - 0.5f, top - 1.2f, x1 + 0.5f, y1 + 0.5f, top, 0xb88c5c, kPlanks, 0, false);   // edge band
                 m.box(x0 + 2, y0 + 2, 0, x0 + 2 + legs, y0 + 2 + legs, top - 5, 0x3c3c40, kPlastic);
                 m.box(x1 - 2 - legs, y0 + 2, 0, x1 - 2, y0 + 2 + legs, top - 5, 0x3c3c40, kPlastic);
                 m.box(x0 + 2, y1 - 2 - legs, 0, x0 + 2 + legs, y1 - 2, top - 5, 0x3c3c40, kPlastic);
@@ -462,16 +558,90 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 } else {
                     m.box(x0 + 4, y1 - (y1 - y0) * 0.3f, 0, x1 - 4, y1 - 4, top - 5, 0x55565a, kPlastic);
                 }
+                // Drawer fronts with handles on the pedestal.
+                {
+                    const float pLen = (alongX ? x1 - x0 : y1 - y0) * 0.3f;
+                    const float pa0 = (alongX ? x1 : y1) - pLen, pa1 = (alongX ? x1 : y1) - 4;
+                    for (int d = 0; d < 3; d++) {
+                        const float dz0 = 3 + d * (top - 11) / 3.0f, dz1 = dz0 + (top - 11) / 3.0f - 1.2f;
+                        const float hm = (pa0 + pa1) * 0.5f, hz = (dz0 + dz1) * 0.5f;
+                        if (alongX) {
+                            m.box(pa0 + 2, y0 + 3.2f, dz0, pa1 - 2, y0 + 4.4f, dz1, 0x6a6c70, kPlastic);
+                            m.box(hm - 3, y0 + 2.4f, hz - 0.6f, hm + 3, y0 + 3.4f, hz + 0.6f, 0xc4c6ca, kPlastic);
+                        } else {
+                            m.box(x0 + 3.2f, pa0 + 2, dz0, x0 + 4.4f, pa1 - 2, dz1, 0x6a6c70, kPlastic);
+                            m.box(x0 + 2.4f, hm - 3, hz - 0.6f, x0 + 3.4f, hm + 3, hz + 0.6f, 0xc4c6ca, kPlastic);
+                        }
+                    }
+                }
+                // Things on the desk: a monitor on a foot, a keyboard, a paper stack and a mug (varies by desk).
+                {
+                    const uint32_t hb = hash2(idx, 77);
+                    const float u0 = alongX ? x0 : y0, u1 = alongX ? x1 : y1, w0 = alongX ? y0 : x0, w1 = alongX ? y1 : x1;
+                    const float um = u0 + (u1 - u0) * (0.25f + 0.2f * ((hb & 3) / 3.0f)), wm = (w0 + w1) * 0.5f;
+                    auto on = [&](float ua0, float wa0, float za0, float ua1, float wa1, float za1, uint32_t c, Mat mt) {
+                        if (alongX) {
+                            m.box(ua0, wa0, za0, ua1, wa1, za1, c, mt, 0, false);
+                        } else {
+                            m.box(wa0, ua0, za0, wa1, ua1, za1, c, mt, 0, false);
+                        }
+                    };
+                    if (w1 - w0 > 30 && (hb & 12) != 12) {
+                        on(um - 1.5f, wm - 3, top, um + 1.5f, wm + 3, top + 1.2f, 0x2a2b2e, kPlastic);   // foot
+                        on(um - 0.8f, wm - 0.8f, top + 1, um + 0.8f, wm + 0.8f, top + 5, 0x2a2b2e, kPlastic);   // neck
+                        on(um - 1, wm - 8, top + 4, um + 1, wm + 8, top + 14, 0x1a1c20, kPlastic);   // screen
+                        on(um - 1.2f, wm - 8.8f, top + 3.4f, um - 0.9f, wm + 8.8f, top + 14.6f, 0x2e3036, kPlastic);   // bezel
+                        on(um + 6, wm - 6, top, um + 11, wm + 6, top + 0.9f, 0x3a3c40, kPlastic);   // keyboard
+                    }
+                    if ((hb & 48) != 0 && u1 - u0 > 50) {
+                        const float pu = u0 + (u1 - u0) * 0.78f;
+                        on(pu, wm - 3, top, pu + 5, wm + 3, top + 1.4f, 0xe8e6de, kPlastic);   // paper
+                        on(pu + 8, wm + 3, top, pu + 11, wm + 6, top + 4, 0xc23a30, kPlastic);   // mug
+                    }
+                }
                 break;
             }
             case WallMat::Planter:
                 m.box(x0, y0, 0, x1, y1, top * 0.8f, 0xb0a99c, kConcrete);
-                m.box(x0 + 5, y0 + 5, top * 0.6f, x1 - 5, y1 - 5, top * 1.25f, 0x4f8f3a, kLeaves);
+                m.box(x0 - 1, y0 - 1, top * 0.74f, x1 + 1, y1 + 1, top * 0.8f, 0xc6c0b4, kConcrete);   // coping
+                m.box(x0 + 3, y0 + 3, top * 0.8f, x1 - 3, y1 - 3, top * 0.84f, 0x4a3a2a, kGravel);   // soil
+                // A bank of rounded foliage, a few lumps of different size.
+                {
+                    const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
+                    const int lumps = std::max(1, static_cast<int>(wlen / 24));
+                    for (int k = 0; k < lumps; k++) {
+                        const uint32_t hb = hash2(idx * 5 + k, 91);
+                        const float ac = A0 + wlen * (k + 0.5f) / lumps;
+                        const float rr = thick * (0.36f + 0.12f * ((hb & 7) / 7.0f)), hh = top * (0.28f + 0.14f * (((hb >> 3) & 7) / 7.0f));
+                        const uint32_t leaf = ((hb >> 6) & 1) ? 0x4f8f3a : 0x5f9f44;
+                        if (alongX) {
+                            m.ellipsoid(ac, cyw, top * 0.84f + hh * 0.5f, rr * 1.15f, rr, hh, 8, 5, leaf, kLeaves);
+                        } else {
+                            m.ellipsoid(cxw, ac, top * 0.84f + hh * 0.5f, rr, rr * 1.15f, hh, 8, 5, leaf, kLeaves);
+                        }
+                    }
+                }
                 break;
             case WallMat::Barrier:
-                m.box(x0, y0, 0, x1, y1, top, 0xc2beb4, kConcrete);
-                m.box(x0 - 0.6f, y0 - 0.6f, top * 0.62f, x1 + 0.6f, y1 + 0.6f, top * 0.78f, 0xe2a62a, kPlastic);
+            {
+                // Sloped faces: a foot, a haunch and a narrower top (inset across the barrier's thin side).
+                const float t = alongX ? y1 - y0 : x1 - x0, sh = t * 0.18f, tp = t * 0.3f;
+                m.box(x0, y0, 0, x1, y1, top * 0.18f, 0xc2beb4, kConcrete);
+                const float lo = top * 0.18f, mid = top * 0.55f;
+                auto slope = [&](float zA, float zB, float inA, float inB) {
+                    const float ax = alongX ? 0 : 1, ay = alongX ? 1 : 0;
+                    const float c[8][3] = {{x0 + ax * inA, y0 + ay * inA, zA}, {x1 - ax * inA, y0 + ay * inA, zA},
+                                           {x1 - ax * inA, y1 - ay * inA, zA}, {x0 + ax * inA, y1 - ay * inA, zA},
+                                           {x0 + ax * inB, y0 + ay * inB, zB}, {x1 - ax * inB, y0 + ay * inB, zB},
+                                           {x1 - ax * inB, y1 - ay * inB, zB}, {x0 + ax * inB, y1 - ay * inB, zB}};
+                    hexa(m, c, 0xc2beb4, kConcrete);
+                };
+                slope(lo, mid, 0, sh);
+                slope(mid, top, sh, tp);
+                m.box(x0 + (alongX ? 0 : sh * 0.8f), y0 + (alongX ? sh * 0.8f : 0), top * 0.42f, x1 - (alongX ? 0 : sh * 0.8f),
+                      y1 - (alongX ? sh * 0.8f : 0), top * 0.52f, 0xe2a62a, kPlastic);   // hazard stripe
                 break;
+            }
             case WallMat::Lamp: {
                 const bool on = envLook.lampsOn && !(wallLight[i] >= 0 && lights[static_cast<size_t>(wallLight[i])].broken);
                 m.cylinder(cxw, cyw, 0, top, 3.5f, 10, 0x46484e, kPlastic);
@@ -483,31 +653,73 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             case WallMat::Barrel: {
                 const uint32_t c = pickColour(kDrums, 5, tint % 5);
                 const float rad = std::min(x1 - x0, y1 - y0) * 0.48f;
-                m.cylinder(cxw, cyw, 0, top, rad, 16, c, kPlastic);
+                m.cylinder(cxw, cyw, 0, top, rad, 20, c, kPlastic);
                 if (materials::explosive(WallMat::Barrel, tint)) {
-                    m.cylinder(cxw, cyw, top * 0.27f, top * 0.41f, rad + 0.4f, 16, 0xf0c430, kPlastic);
+                    m.cylinder(cxw, cyw, top * 0.27f, top * 0.41f, rad + 0.4f, 20, 0xf0c430, kPlastic);
                 }
                 for (float hz : {0.16f, 0.5f, 0.84f}) {
-                    m.cylinder(cxw, cyw, top * hz - 1.5f, top * hz + 1.5f, rad + 0.8f, 16, 0x505258, kPlastic);
+                    m.cylinder(cxw, cyw, top * hz - 1.5f, top * hz + 1.5f, rad + 0.8f, 20, 0x505258, kPlastic);
                 }
+                // Rolled rims at both ends, a lid with two bungs.
+                m.frustum(cxw, cyw, top - 1.5f, top + 1.2f, rad + 0.9f, rad + 0.3f, 20, 0x5c5e64, kPlastic);
+                m.frustum(cxw, cyw, 0.3f, 2.0f, rad + 0.9f, rad + 0.9f, 20, 0x5c5e64, kPlastic);
+                m.cylinder(cxw - rad * 0.4f, cyw, top + 0.2f, top + 1.6f, rad * 0.14f, 8, 0x2a2b2e, kPlastic);
+                m.cylinder(cxw + rad * 0.3f, cyw + rad * 0.2f, top + 0.2f, top + 1.4f, rad * 0.1f, 8, 0x2a2b2e, kPlastic);
                 break;
             }
             case WallMat::Dumpster: {
                 const uint32_t c = (tint & 1) ? 0x2e5288 : 0x2f6e40;
-                m.box(x0, y0, 0, x1, y1, top - 5, c, kCorrugated);
-                m.box(x0 - 2, y0 - 2, top - 5, x1 + 2, y1 + 2, top, 0x222426, kPlastic);
+                m.box(x0, y0, 6, x1, y1, top - 5, c, kCorrugated);
+                m.box(x0 + 3, y0 + 3, 2, x1 - 3, y1 - 3, 6.5f, 0x1e2022, kPlastic);   // chassis
+                m.box(x0 - 2, y0 - 2, top - 5, x1 + 2, y1 + 2, top - 1, 0x222426, kPlastic);   // lid rim
+                m.box(x0 - 1, y0 - 1, top - 1.2f, x1 + 1, y1 + 1, top, 0x2b2d30, kDiamond);
+                // Fork pockets on the sides, wheels under the corners.
+                for (float fa : {0.22f, 0.78f}) {
+                    const float at = A0 + (A1 - A0) * fa;
+                    seg(at - 4, at + 4, 8, 14, 0x161719, kPlastic, 0.8f);
+                }
+                for (int wv = 0; wv < 4; wv++) {
+                    const float wa = (wv & 1) ? A1 - 6 : A0 + 6, wc = (wv & 2) ? (alongX ? y1 : x1) - 2 : (alongX ? y0 : x0) + 2;
+                    if (alongX) {
+                        m.wheel(wa, wc, 3.2f, 3.2f, 1.4f, true, 10, 0x111214, kRubber);
+                    } else {
+                        m.wheel(wc, wa, 3.2f, 3.2f, 1.4f, false, 10, 0x111214, kRubber);
+                    }
+                }
                 break;
             }
             case WallMat::Hedge:
-                m.box(x0, y0, 0, x1, y1, top, 0x46873a, kLeaves);
+            {
+                const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
+                m.box(x0, y0, 0, x1, y1, top * 0.78f, 0x46873a, kLeaves);
+                const int lumps = std::max(1, static_cast<int>(wlen / 16));
+                for (int k = 0; k < lumps; k++) {
+                    const uint32_t hb = hash2(idx * 3 + k, 123);
+                    const float ac = A0 + wlen * (k + 0.5f) / lumps;
+                    const float rr = thick * 0.62f, hh = top * (0.2f + 0.08f * ((hb & 7) / 7.0f));
+                    const uint32_t leaf = ((hb >> 4) & 1) ? 0x46873a : 0x3e7a34;
+                    if (alongX) {
+                        m.ellipsoid(ac, cyw, top * 0.78f, wlen / lumps * 0.62f, rr, hh, 8, 4, leaf, kLeaves);
+                    } else {
+                        m.ellipsoid(cxw, ac, top * 0.78f, rr, wlen / lumps * 0.62f, hh, 8, 4, leaf, kLeaves);
+                    }
+                }
                 break;
+            }
             case WallMat::Cardboard:
                 m.box(x0, y0, 0, x1, y1, top, 0xc29a62, kPlastic);
+                m.box(x0 - 0.3f, y0 - 0.3f, top * 0.5f - 2, x1 + 0.3f, y1 + 0.3f, top * 0.5f + 2, 0xd9c08a, kPlastic);   // packing tape
                 seg(A0 - 0.3f, A1 + 0.3f, top - 0.1f, top + 0.4f, 0xe0c890, kPlastic, -(alongX ? (y1 - y0) : (x1 - x0)) * 0.4f);
                 break;
             case WallMat::Cooler: {
+                const float cr = std::min(x1 - x0, y1 - y0) * 0.36f;
                 m.box(x0, y0, 0, x1, y1, top * 0.6f, 0xe6eaec, kPlastic);
-                m.cylinder(cxw, cyw, top * 0.6f, top, std::min(x1 - x0, y1 - y0) * 0.36f, 14, 0x6aa6e0, kGlass);
+                m.box(x0 + 1.5f, y0 + 1.5f, 0, x1 - 1.5f, y1 - 1.5f, 3, 0x9aa0a4, kPlastic);   // plinth
+                m.box(cxw - 3, y0 - 0.5f, top * 0.34f, cxw + 3, y0 + 0.4f, top * 0.4f, 0x2a6ac8, kPlastic);   // cold tap
+                m.box(cxw + 5, y0 - 0.5f, top * 0.34f, cxw + 11, y0 + 0.4f, top * 0.4f, 0xc83a2a, kPlastic);   // hot tap
+                m.frustum(cxw, cyw, top * 0.6f, top * 0.64f, cr * 1.05f, cr * 1.05f, 16, 0xcfd4d8, kPlastic);   // collar
+                m.cylinder(cxw, cyw, top * 0.64f, top * 0.86f, cr, 16, 0x6aa6e0, kGlass);
+                m.ellipsoid(cxw, cyw, top * 0.86f, cr, cr, top * 0.1f, 14, 4, 0x6aa6e0, kGlass);   // rounded bottle shoulder
                 break;
             }
             case WallMat::Water:
