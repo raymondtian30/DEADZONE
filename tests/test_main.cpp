@@ -441,6 +441,8 @@ struct GameTest {
     }
     void addGunDrop(double x, double y) { game.gunDrops.push_back({x, y}); }
     size_t gunDropCount() { return game.gunDrops.size(); }
+    std::vector<ItemDrop>& itemDrops() { return game.itemDrops; }
+    void interact() { game.interactKey(); }
     void kill(size_t i) { game.killEnemy(game.enemies[i], false); }
     double panic(size_t i) { return game.enemies[i].panicT; }
     double spawnGrace() { return game.spawnGraceT; }
@@ -2107,6 +2109,94 @@ TEST(a_bullet_breaks_a_window_pane_and_keeps_going) {
     t.shoot();
     t.run(0.6);
     CHECK(1000 - t.enemy(0).health > firstHit - 0.01);
+}
+
+TEST(a_thrown_grenade_breaks_a_window_and_flies_through) {
+    GameTest t;
+    t.setMap({{1700, 650, 30, 800}});
+    t.makeWindowWall();
+    t.placePlayer(1200, 1010, 0);
+    const int key = t.paneKey(4, 1700, 1010);
+    CHECK(key >= 0 && !t.paneBroken(key));
+    Grenade& g = t.addGrenade(loadout::UTIL_FRAG, 1500, 1010, 30);
+    g.h = 0.5;
+    g.vh = 0;
+    g.vx = 1500;
+    t.run(1.0);
+    CHECK(t.paneBroken(key));                  // the pane went
+    CHECK(t.grenades()[0].x > 1730);           // and the grenade is outside
+    // A second one through the open gap: no more glass, still through.
+    Grenade& h = t.addGrenade(loadout::UTIL_FRAG, 1500, 1010, 30);
+    h.h = 0.5;
+    h.vh = 0;
+    h.vx = 1500;
+    t.run(1.0);
+    CHECK(t.grenades()[1].x > 1730);
+}
+
+TEST(a_grenade_low_on_the_floor_bounces_off_a_window_wall) {
+    GameTest t;
+    t.setMap({{1700, 650, 30, 800}});
+    t.makeWindowWall();
+    t.placePlayer(1200, 1010, 0);
+    const int key = t.paneKey(4, 1700, 1010);
+    Grenade& g = t.addGrenade(loadout::UTIL_FRAG, 1500, 1010, 30);   // below the sill: h 0.04
+    g.vx = 500;
+    t.run(1.0);
+    CHECK(!t.paneBroken(key) && t.grenades()[0].x < 1700);
+}
+
+TEST(dropped_backpack_items_land_on_the_floor_and_can_be_picked_up) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    Player& p = t.player();
+    p.medkits = 2;
+    p.magsHeld[0] = 4;
+    p.reserve[0] = 4 * t.game.backpackBag().s[0].magSize;
+    inv::Bag b = t.game.backpackBag();
+    inv::dropItem(b, {inv::Kind::Medkit, 0, 0});
+    inv::dropItem(b, {inv::Kind::Mag, 0, 0});
+    CHECK(b.dropped.size() == 2 && b.dropped[1].rounds == b.s[0].magSize);
+    t.game.setBackpackBag(b);
+    CHECK(b.dropped.empty());                      // handed to the world once
+    CHECK(t.itemDrops().size() == 2 && p.medkits == 1 && p.magsHeld[0] == 3);
+    t.game.setBackpackBag(b);
+    CHECK(t.itemDrops().size() == 2);              // not again on the next update
+    t.interact();                                  // F with them at your feet
+    t.interact();
+    CHECK(t.itemDrops().empty() && p.medkits == 2 && p.magsHeld[0] == 4);
+    t.interact();                                  // nothing left: only a shout
+    CHECK(t.itemDrops().empty());
+}
+
+TEST(a_dropped_item_out_of_reach_or_without_a_gun_stays_put) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.itemDrops().push_back({1000 + bal::ITEM_PICKUP_RANGE + 40, 1000, static_cast<int>(inv::Kind::Medkit), 0, 0, 0});
+    t.player().medkits = 0;
+    t.interact();
+    CHECK(t.itemDrops().size() == 1 && t.player().medkits == 0);   // too far
+    t.itemDrops()[0] = {1000, 1000, static_cast<int>(inv::Kind::Mag), loadout::SHOTGUN, 8, 0};
+    t.interact();
+    CHECK(t.itemDrops().size() == 1);   // no 12-gauge gun carried
+}
+
+TEST(inventory_pickup_rules) {
+    inv::Bag b;
+    b.s[0] = inv::makeStock(loadout::M4, 30, 60, 2, 0, 0);
+    b.s[1] = inv::makeStock(loadout::M9, 12, 24, 2, 0, 0);
+    inv::Drop box;
+    box.kind = static_cast<int>(inv::Kind::Box);
+    box.gun = loadout::M4;
+    box.rounds = 90;
+    CHECK(inv::pickUp(b, box) && b.s[0].loose == 90 && b.s[0].boxes >= 1);
+    CHECK(inv::ammoSlotFor(b, loadout::M9) == 1);
+    inv::Drop med;
+    med.kind = static_cast<int>(inv::Kind::Medkit);
+    b.medkits = bal::MAX_MEDKITS;
+    CHECK(!inv::pickUp(b, med));
 }
 
 TEST(a_melee_swing_breaks_a_window_in_reach) {

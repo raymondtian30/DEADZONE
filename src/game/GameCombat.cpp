@@ -536,7 +536,70 @@ inv::Bag Game::backpackBag() const {
     return b;
 }
 
-void Game::setBackpackBag(const inv::Bag& b) {
+// Where a dropped item lands: a step ahead of the player when that spot is free, else at their feet; a little
+// scatter so a few drops do not sit on one point.
+void Game::spillDroppedItems(const std::vector<inv::Drop>& items) {
+    for (const inv::Drop& d : items) {
+        double x = player.x + std::cos(player.angle) * 60 + (rand.nextDouble() - 0.5) * 26;
+        double y = player.y + std::sin(player.angle) * 60 + (rand.nextDouble() - 0.5) * 26;
+        if (!isFree(x, y, 6) || !los(player.x, player.y, x, y)) {
+            x = player.x + (rand.nextDouble() - 0.5) * 16;
+            y = player.y + (rand.nextDouble() - 0.5) * 16;
+        }
+        itemDrops.push_back({x, y, d.kind, d.gun, d.rounds, d.util});
+    }
+}
+
+std::string Game::itemDropName(const ItemDrop& it) {
+    switch (static_cast<inv::Kind>(it.kind)) {
+        case inv::Kind::Mag: return std::string(loadout::def(it.gun).name) + " MAGAZINE " + std::to_string(it.rounds);
+        case inv::Kind::Box: return "AMMO BOX " + std::to_string(it.rounds) + " ROUNDS";
+        case inv::Kind::Medkit: return "MEDKIT";
+        default: return loadout::utilDef(it.util).name;
+    }
+}
+
+int Game::nearestItemDrop() const {
+    int best = -1;
+    double bd = bal::ITEM_PICKUP_RANGE;
+    for (size_t i = 0; i < itemDrops.size(); i++) {
+        const double d = std::hypot(itemDrops[i].x - player.x, itemDrops[i].y - player.y);
+        if (d <= bd) {
+            bd = d;
+            best = static_cast<int>(i);
+        }
+    }
+    return best;
+}
+
+// F near something dropped: it goes back in the backpack (if the bag has room for it).
+void Game::pickUpItem() {
+    const int i = nearestItemDrop();
+    if (i < 0) {
+        return;
+    }
+    const ItemDrop it = itemDrops[static_cast<size_t>(i)];
+    inv::Bag b = backpackBag();
+    inv::Drop d;
+    d.kind = it.kind;
+    d.gun = it.gun;
+    d.rounds = it.rounds;
+    d.util = it.util;
+    if (!inv::pickUp(b, d)) {
+        const bool ammo = it.kind == static_cast<int>(inv::Kind::Mag) || it.kind == static_cast<int>(inv::Kind::Box);
+        shootMsg(ammo && inv::ammoSlotFor(b, it.gun) < 0 ? "NO GUN HERE TAKES THAT AMMO" : "NO ROOM FOR THAT");
+        return;
+    }
+    setBackpackBag(b);
+    itemDrops.erase(itemDrops.begin() + i);
+    shootMsg("PICKED UP " + itemDropName(it));
+}
+
+void Game::setBackpackBag(inv::Bag& b) {
+    if (!b.dropped.empty()) {
+        spillDroppedItems(b.dropped);
+        b.dropped.clear();
+    }
     for (int i = 0; i < 2; i++) {
         player.reserve[i] = b.s[i].reserve();
         player.magsHeld[i] = static_cast<int>(b.s[i].mags.size());
@@ -1169,7 +1232,7 @@ void Game::updatePlayerMovement(double moved) {
 
 // Arc: height rises then falls; on the floor it rolls with friction. Shared
 // by the live grenades and the trajectory preview.
-void Game::stepGrenadeBody(Grenade& gr, double dt, bool* hardBounce) const {
+void Game::stepGrenadeBody(Grenade& gr, double dt, bool* hardBounce, int* glassKey) const {
     gr.vh -= 3.2 * dt;
     gr.h += gr.vh * dt;
     if (gr.h <= 0.04) {
@@ -1183,6 +1246,9 @@ void Game::stepGrenadeBody(Grenade& gr, double dt, bool* hardBounce) const {
     }
     double nx = gr.x + gr.vx * dt;
     double ny = gr.y + gr.vy * dt;
+    if (!isFree(nx, ny, 5) && grenadeThroughGlass(gr, dt, glassKey)) {
+        return;
+    }
     if (!isFree(nx, gr.y, 5)) {
         gr.vx = -gr.vx * 0.45;
         nx = gr.x;
@@ -1219,7 +1285,11 @@ void Game::updateGrenades(double dt) {
             gr.fuse -= dt;
         }
         bool hard = false;
-        stepGrenadeBody(gr, dt, &hard);
+        int glass = -1;
+        stepGrenadeBody(gr, dt, &hard, &glass);
+        if (glass >= 0) {
+            breakPane(glass, gr.x, gr.y);
+        }
         if (hard) {
             emitSound(gr.x, gr.y, bal::NOISE_GRENADE_BOUNCE, sound::Category::Impact, -1, 0.3);
             meterNoise(bal::NOISE_GRENADE_BOUNCE, "GRENADE BOUNCE");

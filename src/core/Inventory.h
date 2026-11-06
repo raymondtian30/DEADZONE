@@ -55,7 +55,16 @@ struct Stock {
     void fixBoxes() { boxes = loose <= 0 ? 0 : (loose + perBox() - 1) / perBox(); }
 };
 
+// One thing dropped out of the bag: what it was, so the world can lay it on the floor and the player can take it back.
+struct Drop {
+    int kind = 0;    // a Kind: Mag, Box, Medkit or Util (a belt item is dropped as a Util)
+    int gun = 0;     // Mag / Box: the weapon id the ammo is for
+    int rounds = 0;  // Mag / Box: rounds in it
+    int util = 0;    // Util: loadout::UtilType
+};
+
 struct Bag {
+    std::vector<Drop> dropped;   // filled by dropItem(); the Game takes these into the world (setBackpackBag)
     Stock s[2];
     int medkits = 0;
     int backpack = pack::SMALL;
@@ -145,26 +154,79 @@ inline int loadMag(Bag& b, const Ref& box, const Ref& mag) {
 // Takes the item out of the bag for good (a magazine goes with its rounds, a box with what is in it).
 inline bool dropItem(Bag& b, const Ref& r) {
     if (!valid(b, r)) return false;
+    Drop d;
+    d.kind = static_cast<int>(r.kind == Kind::Equip ? Kind::Util : r.kind);
     if (r.kind == Kind::Util) {
-        b.util[utilTypeAt(b, r.idx)]--;
+        d.util = utilTypeAt(b, r.idx);
+        b.util[d.util]--;
+        b.dropped.push_back(d);
         return true;
     }
     if (r.kind == Kind::Equip) {
+        d.util = b.equipped[r.idx];
         b.equipped[r.idx] = -1;
+        b.dropped.push_back(d);
         return true;
     }
     if (r.kind == Kind::Medkit) {
         b.medkits--;
+        b.dropped.push_back(d);
         return true;
     }
     Stock& st = b.s[r.slot];
+    d.gun = st.gun;
     if (r.kind == Kind::Mag) {
+        d.rounds = st.mags[static_cast<size_t>(r.idx)];
         st.mags.erase(st.mags.begin() + r.idx);
     } else {
-        st.loose -= st.boxContent(r.idx);
+        d.rounds = st.boxContent(r.idx);
+        st.loose -= d.rounds;
         st.fixBoxes();
     }
+    b.dropped.push_back(d);
     return true;
+}
+
+// Which gun slot an item of weapon `gun`'s ammo goes to: the slot holding that gun, else one of the same calibre; -1 for none.
+inline int ammoSlotFor(const Bag& b, int gun) {
+    for (int i = 0; i < 2; i++) {
+        if (b.s[i].gun == gun) return i;
+    }
+    for (int i = 0; i < 2; i++) {
+        if (calibreOf(b.s[i].gun) == calibreOf(gun)) return i;
+    }
+    return -1;
+}
+
+// Puts a dropped item back in the bag. False (nothing changes) when no gun here takes that ammo, or the bag already
+// holds bal::MAX_MAGS magazines, bal::MAX_MEDKITS medkits or bal::MAX_UTILS of that utility.
+inline bool pickUp(Bag& b, const Drop& d) {
+    const Kind k = static_cast<Kind>(d.kind);
+    if (k == Kind::Medkit) {
+        if (b.medkits >= bal::MAX_MEDKITS) return false;
+        b.medkits++;
+        return true;
+    }
+    if (k == Kind::Util) {
+        if (d.util < 0 || d.util >= loadout::UTIL_COUNT) return false;
+        if (b.util[d.util] >= bal::MAX_UTILS) return false;
+        b.util[d.util]++;
+        return true;
+    }
+    const int slot = ammoSlotFor(b, d.gun);
+    if (slot < 0) return false;
+    Stock& st = b.s[slot];
+    if (k == Kind::Mag) {
+        if (static_cast<int>(st.mags.size()) >= bal::MAX_MAGS) return false;
+        st.mags.push_back(std::max(0, std::min(st.magSize, d.rounds)));
+        return true;
+    }
+    if (k == Kind::Box) {
+        st.loose += d.rounds;
+        st.fixBoxes();
+        return true;
+    }
+    return false;
 }
 
 // Puts a utility from the bag on belt slot `slot` (whatever was there goes back in the bag).

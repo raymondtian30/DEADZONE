@@ -39,6 +39,7 @@ void Game::adoptLayout(MapLayout& m) {
     enemies.clear();
     grenades.clear();
     gunDrops.clear();
+    itemDrops.clear();
     soundEvents.clear();
     radioQueue.clear();
     bulletHoles.clear();
@@ -84,6 +85,7 @@ void Game::stashInto(LevelData& out) {
     out.soundEvents = std::move(soundEvents);
     out.grenades = std::move(grenades);
     out.gunDrops = std::move(gunDrops);
+    out.itemDrops = std::move(itemDrops);
     out.bulletHoles = std::move(bulletHoles);
 }
 
@@ -128,6 +130,7 @@ void Game::restoreFrom(LevelData& in) {
     soundEvents = std::move(in.soundEvents);
     grenades = std::move(in.grenades);
     gunDrops = std::move(in.gunDrops);
+    itemDrops = std::move(in.itemDrops);
     bulletHoles = std::move(in.bulletHoles);
 }
 

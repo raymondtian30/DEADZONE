@@ -244,7 +244,7 @@ public:
     void updateLoad(double dt);
     double carryKg() const;    // weight of the pack and everything in it
     inv::Bag backpackBag() const;                // the backpack screen (G) works on a copy of what is carried
-    void setBackpackBag(const inv::Bag& bag);    // ... and hands the changes back
+    void setBackpackBag(inv::Bag& bag);    // ... and hands the changes back
     void jump();               // Space
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
@@ -648,7 +648,13 @@ private:
     double throwDip() const;
     void unequipUtility();
     Grenade makeThrown(int type) const;
-    void stepGrenadeBody(Grenade& gr, double dt, bool* hardBounce) const;
+    // glassKey: set to the pane key when the body flew through an intact window pane (the caller breaks it).
+    void stepGrenadeBody(Grenade& gr, double dt, bool* hardBounce, int* glassKey = nullptr) const;
+    bool grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const;   // a throw at a window pane: through it
+    int nearestItemDrop() const;       // the dropped item within reach of the player, or -1
+    void pickUpItem();                 // F: take it back into the backpack
+    static std::string itemDropName(const ItemDrop& it);
+    void spillDroppedItems(const std::vector<inv::Drop>& items);
     void updateTrajectory();
     void drawTrajectory(Canvas& g) const;
     // Zoom: narrowing the field of view must scale the vertical projection
@@ -795,6 +801,7 @@ private:
     void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;
     void drawGunDrops(Canvas& g) const;
+    void drawItemDrops(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
 
     // ---- GameActorRender.cpp ----
@@ -870,6 +877,7 @@ private:
     std::vector<Enemy> enemies;
     std::vector<Grenade> grenades;
     std::vector<GunDrop> gunDrops;
+    std::vector<ItemDrop> itemDrops;   // things dropped from the backpack, on the floor
     int nextEnemyId = 1;
     std::vector<Ping> pings;
     std::vector<Bullet> bullets;
@@ -1177,6 +1185,7 @@ private:
         std::vector<SoundEvent> soundEvents;
         std::vector<Grenade> grenades;
         std::vector<GunDrop> gunDrops;
+        std::vector<ItemDrop> itemDrops;
         std::vector<Road> roads;
         std::vector<Car> cars;
         std::vector<BulletHole> bulletHoles;

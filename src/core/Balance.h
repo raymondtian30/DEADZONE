@@ -238,6 +238,7 @@ inline constexpr double BOX_SPACE = 0.6;           // ... in this share of the s
 inline constexpr int MAX_MAGS = 12;                // per gun, in the loadout screen
 inline constexpr int MAX_BOXES = 4;
 inline constexpr int MAX_MEDKITS = 3;
+inline constexpr double ITEM_PICKUP_RANGE = 110;   // how close you stand to take back something you dropped
 inline constexpr int MAX_UTILS = 12;               // of each utility type
 inline constexpr int UTIL_EQUIP_SLOTS = 3;         // utilities on the belt (free); the rest ride in the backpack, a slot each
 inline constexpr double MAG_BODY_KG = 0.1;         // an empty magazine
