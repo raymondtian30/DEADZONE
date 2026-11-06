@@ -7,6 +7,8 @@
 // device) on small hand-built maps and on every generated layout.
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <chrono>
 #include <cmath>
 #include <set>
@@ -18,6 +20,7 @@
 #include <vector>
 
 #include "core/VoiceLimiter.h"
+#include "core/Parallel.h"
 #include "ai/Awareness.h"
 #include "ai/NavGrid.h"
 #include "ai/SoundModel.h"
@@ -8312,7 +8315,7 @@ TEST(handgun_red_dot_is_the_small_generated_model_and_the_gunsmith_spots_exist_f
     }
 }
 
-// ============================================================
+// =====================================================
 // CIVILIANS WHO RUN, TOUGHER SOLDIERS, ENEMY TYPES, MACHINE-GUN NESTS
 // ============================================================
 
@@ -8820,4 +8823,77 @@ TEST(rounds_and_blasts_that_reach_the_hull_hurt_the_heli) {
         t.player().angle = std::atan2(h.y - e.y, h.x - e.x);
     });
     CHECK_MSG(h.health < hp, "heli health %.0f of %.0f", h.health, hp);
+=======
+TEST(parallel_for_runs_every_index_once_even_nested_or_from_two_threads) {
+    for (int n : {1, 2, 7, 64, 1000, 4097}) {
+        std::vector<int> hits(static_cast<size_t>(n), 0);
+        parallelFor(0, n, [&](int b, int e) {
+            for (int i = b; i < e; i++) {
+                hits[static_cast<size_t>(i)]++;
+            }
+        });
+        CHECK_MSG(std::all_of(hits.begin(), hits.end(), [](int h) { return h == 1; }), "n %d", n);
+    }
+    // A call from inside a body (the pool is busy) runs in the caller, still covering everything.
+    std::vector<std::atomic<int>> grid(64 * 64);
+    parallelFor(0, 64, [&](int b, int e) {
+        for (int y = b; y < e; y++) {
+            parallelFor(0, 64, [&](int xb, int xe) {
+                for (int x = xb; x < xe; x++) {
+                    grid[static_cast<size_t>(y * 64 + x)]++;
+                }
+            });
+        }
+    });
+    CHECK(std::all_of(grid.begin(), grid.end(), [](const std::atomic<int>& h) { return h.load() == 1; }));
+    // Two threads at once.
+    std::vector<int> a(5000, 0), b(5000, 0);
+    std::thread other([&] {
+        for (int k = 0; k < 50; k++) {
+            parallelFor(0, 5000, [&](int s, int e) {
+                for (int i = s; i < e; i++) {
+                    b[static_cast<size_t>(i)]++;
+                }
+            });
+        }
+    });
+    for (int k = 0; k < 50; k++) {
+        parallelFor(0, 5000, [&](int s, int e) {
+            for (int i = s; i < e; i++) {
+                a[static_cast<size_t>(i)]++;
+            }
+        });
+    }
+    other.join();
+    CHECK(std::all_of(a.begin(), a.end(), [](int h) { return h == 50; }));
+    CHECK(std::all_of(b.begin(), b.end(), [](int h) { return h == 50; }));
+}
+
+TEST(rasterising_a_gun_gives_the_same_pixels_whatever_was_rasterised_before) {
+    // The rasteriser keeps its sample buffers between calls (not cleared): what an earlier, different model left in
+    // them must not show through.
+    m3::Camera cam;
+    cam.f = 782;
+    cam.cx = 600;
+    cam.cy = 400;
+    m3::Light light;
+    light.perPixel = true;
+    m3::RasterClip clip;
+    clip.alwaysSupersample = true;
+    auto shot = [&](int weapon) {
+        gunmodel::Params p;
+        p.weapon = weapon;
+        const gunmodel::Result gun = gunmodel::build(p);
+        const gunmodel::Pose hp = gunmodel::hipPose(weapon);
+        const m3::Xform xf = gunmodel::tiltedPose(hp.pitch, hp.yaw, 0, hp.pos, gunmodel::reloadTilt(weapon, 0));
+        m3::RasterOut out;
+        m3::rasterize(gun.model, xf, cam, light, 1200, 800, nullptr, 1.0, out, clip);
+        return out;
+    };
+    const m3::RasterOut first = shot(loadout::M4);
+    shot(loadout::M9);
+    const m3::RasterOut again = shot(loadout::M4);
+    CHECK(first.w > 0 && first.h > 0);
+    CHECK(first.x0 == again.x0 && first.y0 == again.y0 && first.w == again.w && first.h == again.h);
+    CHECK(first.rgba == again.rgba);
 }

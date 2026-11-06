@@ -138,5 +138,9 @@ private:
 
     struct ScreenTexture;
     std::unique_ptr<ScreenTexture> screen_;
-    std::unique_ptr<ScreenTexture> overlay_;
+    // Sprite regions go through a ring of textures: rewriting the one texture the GPU has yet to draw from made
+    // the driver wait for it on every soldier, gun and restored patch of scenery.
+    static constexpr int kOverlayRing = 16;
+    std::unique_ptr<ScreenTexture> overlays_[kOverlayRing];
+    int overlayNext_ = 0;
 };

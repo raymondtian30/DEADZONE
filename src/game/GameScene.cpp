@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "core/Parallel.h"
+#include "core/PerfStats.h"
 #include "game/Game.h"
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
@@ -21,6 +22,8 @@ bool plainConcreteSeams(WallMat m) {
 // ============================================================
 
 void Game::render(Canvas& g) {
+    renderSerial++;
+    hudThisFrame = true;
     refreshWindowRows();
     // Orbiting the camera in third person: draw as if the player had turned, then put the real aim back.
     const double realAngle = player.angle, realPitch = player.pitch;
@@ -29,6 +32,7 @@ void Game::render(Canvas& g) {
         player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch + orbitPitch));
     }
     renderWorld(g);
+    hudThisFrame = false;
     player.angle = realAngle;
     player.pitch = realPitch;
 }
@@ -36,10 +40,17 @@ void Game::render(Canvas& g) {
 void Game::renderWorld(Canvas& g) {
     // Behind a scope the whole picture is magnified (the field of view narrows, see viewFov); the scope itself is the 3D
     // model in the view (drawViewmodel): one smooth picture, like looking through a red dot with more zoom.
-    renderScene(g);
-    applyVignette(g);
-    drawWeather(g);
-    drawNvgOverlay(g);
+    {
+        PERF_SCOPE("renderScene");
+        renderScene(g);
+    }
+    {
+        PERF_SCOPE("vignette+weather+nvg");
+        applyVignette(g);
+        drawWeather(g);
+        drawNvgOverlay(g);
+    }
+    PERF_SCOPE("drawHUD");
     drawHUD(g);
 }
 
@@ -102,14 +113,27 @@ void Game::renderScene(Canvas& g) {
 
     // The world pass (floor, ceiling, walls, doors) is rendered on the CPU
     // into worldPx, uploaded once, and drawn through the lean transform.
-    renderWorldPixels(horizon);
-    applyAimFocus();
-    g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+    {
+        PERF_SCOPE("renderWorldPixels");
+        renderWorldPixels(horizon);
+    }
+    {
+        PERF_SCOPE("applyAimFocus");
+        applyAimFocus();
+    }
+    {
+        PERF_SCOPE("drawPixels upload");
+        g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
+    }
 
     drawThirdPersonPlayer(g);
     drawHeli(g);    // the reinforcement helicopter (GameHeli.cpp), then its ropes and the men on them
     drawRopes(g);
-    drawEnemies(g);
+    {
+        PERF_SCOPE("drawEnemies");
+        drawEnemies(g);
+    }
+    PERF_SCOPE("scene sprites+fx");
     drawGunDrops(g);
     drawItemDrops(g);
     drawGrenades(g);
@@ -185,25 +209,56 @@ void Game::applyAimFocus() {
         box(small, tmp, true);
         box(tmp, small, false);
     }
-    // Blend the soft copy over the sharp picture, by distance from the middle.
-    const double strength = ads01 * 0.6;
-    parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
-        for (int y = yBegin; y < yEnd; y++) {
-            const double ny = (y + 0.5 - HEIGHT / 2.0) / (HEIGHT / 2.0);
+    // Blend the soft copy over the sharp picture, by distance from the middle. The falloff and the sample positions
+    // depend only on the pixel, so they are worked out once (tables), not per frame.
+    struct FocusTables {
+        std::vector<double> fall;   // smoothstep of the distance from the middle per pixel; < 0: sharp, skip
+        std::vector<int> x0, y0;
+        std::vector<double> tx, ty;
+    };
+    static const FocusTables tab = [] {
+        FocusTables f;
+        f.fall.resize(static_cast<size_t>(WIDTH) * HEIGHT);
+        f.x0.resize(WIDTH);
+        f.tx.resize(WIDTH);
+        f.y0.resize(HEIGHT);
+        f.ty.resize(HEIGHT);
+        for (int x = 0; x < WIDTH; x++) {
+            const double fx = std::max(0.0, std::min(sw - 1.001, (x + 0.5) / S - 0.5));
+            f.x0[static_cast<size_t>(x)] = static_cast<int>(fx);
+            f.tx[static_cast<size_t>(x)] = fx - f.x0[static_cast<size_t>(x)];
+        }
+        for (int y = 0; y < HEIGHT; y++) {
             const double fy = std::max(0.0, std::min(sh - 1.001, (y + 0.5) / S - 0.5));
-            const int y0 = static_cast<int>(fy);
-            const double ty = fy - y0;
+            f.y0[static_cast<size_t>(y)] = static_cast<int>(fy);
+            f.ty[static_cast<size_t>(y)] = fy - f.y0[static_cast<size_t>(y)];
+            const double ny = (y + 0.5 - HEIGHT / 2.0) / (HEIGHT / 2.0);
             for (int x = 0; x < WIDTH; x++) {
                 const double nx = (x + 0.5 - WIDTH / 2.0) / (WIDTH / 2.0);
                 double t = (std::sqrt(nx * nx + ny * ny) - 0.3) / 0.55;
-                if (t <= 0) {
+                double fall = -1;
+                if (t > 0) {
+                    t = std::min(1.0, t);
+                    fall = t * t * (3 - 2 * t);
+                }
+                f.fall[static_cast<size_t>(y) * WIDTH + x] = fall;
+            }
+        }
+        return f;
+    }();
+    const double strength = ads01 * 0.6;
+    parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
+        for (int y = yBegin; y < yEnd; y++) {
+            const int y0 = tab.y0[static_cast<size_t>(y)];
+            const double ty = tab.ty[static_cast<size_t>(y)];
+            const double* fallRow = &tab.fall[static_cast<size_t>(y) * WIDTH];
+            for (int x = 0; x < WIDTH; x++) {
+                if (fallRow[x] < 0) {
                     continue;
                 }
-                t = std::min(1.0, t);
-                const double w = t * t * (3 - 2 * t) * strength;
-                const double fx = std::max(0.0, std::min(sw - 1.001, (x + 0.5) / S - 0.5));
-                const int x0 = static_cast<int>(fx);
-                const double tx = fx - x0;
+                const double w = fallRow[x] * strength;
+                const int x0 = tab.x0[static_cast<size_t>(x)];
+                const double tx = tab.tx[static_cast<size_t>(x)];
                 const uint32_t c00 = small[static_cast<size_t>(y0) * sw + x0], c10 = small[static_cast<size_t>(y0) * sw + x0 + 1];
                 const uint32_t c01 = small[static_cast<size_t>(y0 + 1) * sw + x0], c11 = small[static_cast<size_t>(y0 + 1) * sw + x0 + 1];
                 uint32_t& px = worldRgba[static_cast<size_t>(y) * WIDTH + x];
@@ -221,10 +276,14 @@ void Game::applyAimFocus() {
 }
 
 void Game::renderWorldPixels(int horizon) {
+    floorDepthFresh = false;   // a new pixDepth / groundDepth this frame, whichever renderer draws it
     gpuWorldFrame = renderWorldGpu();
     tiltCam = gpuWorldFrame;   // only the GPU world really tilts; the raycaster slides its picture
     gpuFailed = !gpuWorldFrame && !options.classicRenderer;
     if (gpuWorldFrame) {
+        // While the GPU draws the world, rasterise the gun in hand (it does not need the world's pixels).
+        prepareViewmodel();
+        finishWorldGpu();
         if (!(nvgOn && profile_.nvg > 0)) {
             return;
         }

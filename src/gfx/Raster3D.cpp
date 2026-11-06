@@ -207,7 +207,7 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
     std::vector<uint32_t>& cbuf = tColor;
     std::vector<uint8_t>& abuf = tAlpha;
     zbuf.assign(static_cast<size_t>(sw) * sh, 0.0f);   // 1/z: bigger is nearer
-    cbuf.assign(static_cast<size_t>(sw) * sh, 0u);
+    cbuf.resize(static_cast<size_t>(sw) * sh);   // no clear: a sample is read only once abuf marks it written
     abuf.assign(static_cast<size_t>(sw) * sh, 0);
 
     // Each triangle is set up once, so every row can be cut to exactly the samples the triangle covers.
@@ -386,6 +386,13 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
     bool found = false;
     for (int y = rowBegin; y < rowEnd; y++) {
         for (int x = 0; x < out.w; x++) {
+            if (ss == 2) {
+                // Most of the box is empty: skip a pixel whose four samples are all uncovered in one test.
+                const size_t i0 = static_cast<size_t>(y * 2) * sw + x * 2;
+                if ((abuf[i0] | abuf[i0 + 1] | abuf[i0 + sw] | abuf[i0 + sw + 1]) == 0) {
+                    continue;
+                }
+            }
             uint32_t ra = 0, ga = 0, ba = 0, asum = 0;
             for (int sy = 0; sy < ss; sy++) {
                 for (int sx = 0; sx < ss; sx++) {

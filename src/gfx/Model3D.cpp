@@ -9,12 +9,6 @@ V3 cross(V3 a, V3 b) {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
-double length(V3 v) { return std::sqrt(dot(v, v)); }
-
-V3 normalized(V3 v) {
-    double l = length(v);
-    return l < 1e-12 ? V3{0, 0, 0} : v * (1.0 / l);
-}
 
 V3 Mat3::mul(V3 v) const {
     return {m[0] * v.x + m[1] * v.y + m[2] * v.z, m[3] * v.x + m[4] * v.y + m[5] * v.z,

@@ -1,4 +1,6 @@
 #include "gfx/World3D.h"
+#include "core/Parallel.h"
+#include "core/PerfStats.h"
 
 #include <algorithm>
 #include <cmath>
@@ -731,6 +733,13 @@ struct Renderer::Impl {
     GpuMesh stat, dyn, glass;   // glass: the static mesh's panes, drawn last and see-through
     std::vector<uint32_t> readColor;
     std::vector<float> readDepth;
+    // The last submitted frame, read back in finish() once its fence has passed.
+    GLsync fence = nullptr;
+    GLuint timer = 0;     // --perf GPU timer query
+    bool timing = false;
+    bool pending = false;
+    int pendW = 0, pendH = 0;
+    float pendA = 0, pendBz = 0;
 
     bool init();
     void buildMaterials();
@@ -958,6 +967,11 @@ void Renderer::setZones(const uint32_t* rgba, int w, int h, float cell) {
 }
 
 void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut, float* groundOut) {
+    submit(v);
+    finish(rgbaOut, depthOut, groundOut);
+}
+
+void Renderer::submit(const View& v) {
     if (!ready()) {
         return;
     }
@@ -1021,6 +1035,14 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut, float* 
                                {0, 0, 0, 1}};
     const M4 sunVP = fromRows(srows);
 
+    // --perf: GPU time of the world pass, read back in finish() (the fence has passed by then).
+    if (perf::enabled()) {
+        if (I.timer == 0) {
+            glGenQueries(1, &I.timer);
+        }
+        glBeginQuery(GL_TIME_ELAPSED, I.timer);
+        I.timing = true;
+    }
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
@@ -1047,10 +1069,10 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut, float* 
     glViewport(0, 0, v.w * kSS, v.h * kSS);
     glClearColor(v.skyHorizon[0], v.skyHorizon[1], v.skyHorizon[2], 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glUseProgram(I.skyProg);
-    {
+    // Drawn after the solid surfaces, only where none was drawn (the depth is still clear): its clouds are too
+    // costly to shade over the whole frame and then cover up.
+    auto drawSky = [&] {
+        glUseProgram(I.skyProg);
         const GLuint p = I.skyProg;
         glUniform3fv(I.loc(p, "uRight"), 1, right);
         glUniform3fv(I.loc(p, "uUp"), 1, up);
@@ -1068,7 +1090,7 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut, float* 
         glUniform1f(I.loc(p, "uTime"), v.time);
         glBindVertexArray(I.skyVao);
         glDrawArrays(GL_TRIANGLES, 0, 3);
-    }
+    };
 
     // ---- the world
     glEnable(GL_DEPTH_TEST);
@@ -1127,6 +1149,11 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut, float* 
         glUniform1i(I.loc(p, "uGlassPass"), 0);
         I.stat.draw();
         I.dyn.draw();
+        glDepthFunc(GL_LEQUAL);   // the sky lies at the far plane: it passes only where the depth was left clear
+        glDepthMask(GL_FALSE);
+        drawSky();
+        glDepthFunc(GL_LESS);
+        glUseProgram(p);
         // Glass last: blended over what is behind it, without hiding it from the depth read back (so a soldier
         // behind a window still shows), and leaving the alpha that marks the ground alone.
         glUniform1i(I.loc(p, "uGlassPass"), 1);
@@ -1144,31 +1171,82 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut, float* 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, I.loFbo);
     glBlitFramebuffer(0, 0, v.w * kSS, v.h * kSS, 0, 0, v.w, v.h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     glBlitFramebuffer(0, 0, v.w * kSS, v.h * kSS, 0, 0, v.w, v.h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, I.loFbo);
-    const size_t count = static_cast<size_t>(v.w) * v.h;
-    I.readColor.resize(count);
-    I.readDepth.resize(count);
-    glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glReadPixels(0, 0, v.w, v.h, GL_RGBA, GL_UNSIGNED_BYTE, I.readColor.data());
-    glReadPixels(0, 0, v.w, v.h, GL_DEPTH_COMPONENT, GL_FLOAT, I.readDepth.data());
+    // A fence behind the frame: finish() waits on it and only then reads the pixels back. (glReadPixels itself
+    // blocks until the GPU is done, even into a pixel buffer on macOS, so it must not be issued here.)
+    if (I.fence != nullptr) {
+        glDeleteSync(I.fence);
+    }
+    if (I.timing) {
+        glEndQuery(GL_TIME_ELAPSED);
+    }
+    I.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     saved.restore();
+    glFlush();   // start the GPU now, not at the next batch flush
+    I.pending = true;
+    I.pendW = v.w;
+    I.pendH = v.h;
+    I.pendA = A;
+    I.pendBz = Bz;
+}
 
-    // GL rows run bottom-up; depth goes back to distance along the view axis.
-    for (int y = 0; y < v.h; y++) {
-        const size_t src = static_cast<size_t>(v.h - 1 - y) * v.w, dst = static_cast<size_t>(y) * v.w;
-        for (int x = 0; x < v.w; x++) {
-            const uint32_t c = I.readColor[src + x];
-            rgbaOut[dst + x] = c | 0xFF000000u;
-            const float d = I.readDepth[src + x];
-            const bool solid = d < 0.99999f;
-            const float dist = solid ? Bz / ((2 * d - 1) - A) : 1e9f;
-            const bool groundPx = (c >> 24) < 128;
-            depthOut[dst + x] = groundPx ? 1e9f : dist;
-            if (groundOut) {
-                groundOut[dst + x] = groundPx ? dist : 1e9f;
-            }
+bool Renderer::finish(uint32_t* rgbaOut, float* depthOut, float* groundOut) {
+    if (!impl_ || !impl_->pending) {
+        return false;
+    }
+    Impl& I = *impl_;
+    I.pending = false;
+    const int w = I.pendW, h = I.pendH;
+    const float A = I.pendA, Bz = I.pendBz;
+    const size_t count = static_cast<size_t>(w) * h;
+    {
+        PERF_SCOPE("w3d wait for GPU");
+        if (I.fence != nullptr) {
+            glClientWaitSync(I.fence, GL_SYNC_FLUSH_COMMANDS_BIT, 2000000000ull);   // 2 s at most
+            glDeleteSync(I.fence);
+            I.fence = nullptr;
         }
     }
+    if (I.timing) {
+        I.timing = false;
+        GLuint64 ns = 0;
+        glGetQueryObjectui64v(I.timer, GL_QUERY_RESULT, &ns);
+        perf::add("gpu-side world pass (GPU ms)", ns / 1e6);
+    }
+    {
+        PERF_SCOPE("w3d glReadPixels");
+        GLint readFbo = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, I.loFbo);
+        I.readColor.resize(count);
+        I.readDepth.resize(count);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, I.readColor.data());
+        glReadPixels(0, 0, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, I.readDepth.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+    }
+
+    PERF_SCOPE("w3d flip+depth convert");
+    // GL rows run bottom-up; depth goes back to distance along the view axis.
+    const uint32_t* color = I.readColor.data();
+    const float* depth = I.readDepth.data();
+    parallelFor(0, h, [&](int yBegin, int yEnd) {
+        for (int y = yBegin; y < yEnd; y++) {
+            const size_t src = static_cast<size_t>(h - 1 - y) * w, dst = static_cast<size_t>(y) * w;
+            for (int x = 0; x < w; x++) {
+                const uint32_t c = color[src + x];
+                rgbaOut[dst + x] = c | 0xFF000000u;
+                const float d = depth[src + x];
+                const bool solid = d < 0.99999f;
+                const float dist = solid ? Bz / ((2 * d - 1) - A) : 1e9f;
+                const bool groundPx = (c >> 24) < 128;
+                depthOut[dst + x] = groundPx ? 1e9f : dist;
+                if (groundOut) {
+                    groundOut[dst + x] = groundPx ? dist : 1e9f;
+                }
+            }
+        }
+    });
+    return true;
 }
 
 } // namespace w3d

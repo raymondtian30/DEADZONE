@@ -72,8 +72,11 @@ void Canvas::shutdown() {
     if (screen_ && screen_->tex.id != 0) {
         UnloadTexture(screen_->tex);
     }
-    if (overlay_ && overlay_->tex.id != 0) {
-        UnloadTexture(overlay_->tex);
+    for (auto& o : overlays_) {
+        if (o && o->tex.id != 0) {
+            UnloadTexture(o->tex);
+        }
+        o.reset();
     }
     screen_.reset();
 }
@@ -482,10 +485,12 @@ void Canvas::drawPixelsRegion(const uint32_t* region, int rx, int ry, int rw, in
     if (rw <= 0 || rh <= 0) {
         return;
     }
-    if (!overlay_) {
-        overlay_ = std::make_unique<ScreenTexture>();
+    std::unique_ptr<ScreenTexture>& slot = overlays_[overlayNext_];
+    overlayNext_ = (overlayNext_ + 1) % kOverlayRing;
+    if (!slot) {
+        slot = std::make_unique<ScreenTexture>();
     }
-    ScreenTexture& s = *overlay_;
+    ScreenTexture& s = *slot;
     if (s.w != fullW || s.h != fullH) {
         if (s.tex.id != 0) {
             UnloadTexture(s.tex);

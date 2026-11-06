@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/PerfStats.h"
 #include "game/Game.h"
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
@@ -692,11 +693,27 @@ Game::PreviewHandles Game::gunPreview(Canvas* g, double cx, double cy, double le
     return handles;
 }
 
+namespace {
+// The held gun, hands or blade through the software rasteriser: lit per pixel, always supersampled.
+bool rasterHeld(const m3::Model& model, const m3::Xform& xf, const m3::Camera& cam, m3::Light light, m3::RasterClip clip,
+                m3::RasterOut& out) {
+    PERF_SCOPE("held model raster");
+    light.perPixel = true;
+    clip.alwaysSupersample = true;
+    return m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out, clip);
+}
+} // namespace
+
+struct Game::ViewmodelPrep {
+    unsigned long serial = ~0ul;   // the render() it was made for
+    ViewmodelSetup setup;
+    m3::RasterOut out;
+    bool drawn = false;
+};
+
 void Game::drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf, const m3::Camera& cam,
                          m3::Light light) const {
-    light.perPixel = true;
     m3::RasterClip clip;
-    clip.alwaysSupersample = true;
     int cx, cy, cw, ch;
     if (g.clipRect(cx, cy, cw, ch)) {   // the gunsmith stage: no need to shade what the scissor throws away
         clip.x0 = cx;
@@ -705,20 +722,51 @@ void Game::drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf,
         clip.y1 = cy + ch;
     }
     static thread_local m3::RasterOut out;
-    if (m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out, clip)) {
+    if (rasterHeld(model, xf, cam, light, clip, out)) {
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
     }
+}
+
+Game::ViewmodelSetup Game::viewmodelSetup() const {
+    ViewmodelSetup vs;
+    vs.gun = gunmodel::build(viewmodelParams());
+    vs.xf = viewmodelPose(vs.gun);
+    vs.cam = viewmodelCamera();
+    vs.light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
+    return vs;
+}
+
+// Builds and rasterises the gun in hand for this frame's drawViewmodel ahead of time, so the work overlaps the GPU
+// drawing the world. Only when the HUD is going to draw the gun (the same test as drawHUD).
+void Game::prepareViewmodel() {
+    if (!hudThisFrame || thirdPerson || (player.holstered && player.meleeT <= 0) || player.meleeT > 0 || meleeEquipped) {
+        return;
+    }
+    PERF_SCOPE("prepare viewmodel");
+    if (!vmPrep) {
+        vmPrep = std::make_shared<ViewmodelPrep>();
+    }
+    vmPrep->setup = viewmodelSetup();
+    vmPrep->drawn = rasterHeld(vmPrep->setup.gun.model, vmPrep->setup.xf, vmPrep->setup.cam, vmPrep->setup.light,
+                               m3::RasterClip(), vmPrep->out);
+    vmPrep->serial = renderSerial;
 }
 
 // The gun in perspective, pointing down the view, with the player's gloved
 // hands and sleeves. Built each frame (a few hundred polygons).
 void Game::drawViewmodel(Canvas& g) const {
-    const gunmodel::Params params = viewmodelParams();
-    const gunmodel::Result gun = gunmodel::build(params);
-    const m3::Xform xf = viewmodelPose(gun);
-    const m3::Camera cam = viewmodelCamera();
-    m3::Light light;
-    light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
+    // Usually built and rasterised already this frame, while the GPU drew the world (prepareViewmodel).
+    int clipX, clipY, clipW, clipH;
+    const bool usePrep = vmPrep && vmPrep->serial == renderSerial && !g.clipRect(clipX, clipY, clipW, clipH);
+    ViewmodelSetup fresh;
+    if (!usePrep) {
+        fresh = viewmodelSetup();
+    }
+    const ViewmodelSetup& vs = usePrep ? vmPrep->setup : fresh;
+    const gunmodel::Result& gun = vs.gun;
+    const m3::Xform& xf = vs.xf;
+    const m3::Camera& cam = vs.cam;
+    const m3::Light& light = vs.light;
     // Muzzle flash at the projected tip. Aiming down the sights the muzzle is beyond the gun, so the flash is
     // painted first and the gun's own body stays in front of it; from the hip it goes on top.
     const m3::V3 tipView = xf.apply(gun.muzzle);
@@ -748,7 +796,14 @@ void Game::drawViewmodel(Canvas& g) const {
         drawFlash();
     }
     g.setStroke(1);
-    drawHeldModel(g, gun.model, xf, cam, light);
+    if (usePrep) {
+        if (vmPrep->drawn) {
+            const m3::RasterOut& out = vmPrep->out;
+            g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
+        }
+    } else {
+        drawHeldModel(g, gun.model, xf, cam, light);
+    }
     if (!flashBehind) {
         drawFlash();
     }

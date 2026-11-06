@@ -105,6 +105,10 @@ public:
     // groundOut (optional) gets the depth of the pixels depthOut leaves at 1e9 because they show the ground (and 1e9
     // for everything else), so something drawn on another floor can still be hidden by this floor.
     void render(const View& view, uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr);
+    // render() in two halves: submit() queues the frame and its read-back and returns at once, so the CPU can work
+    // while the GPU draws; finish() waits for the pixels and fills the buffers (false: nothing was submitted).
+    void submit(const View& view);
+    bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr);
 
 private:
     struct Impl;
