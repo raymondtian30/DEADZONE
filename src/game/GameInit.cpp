@@ -15,6 +15,7 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     worldPx.assign(static_cast<size_t>(WIDTH) * HEIGHT, 0);
     worldRgba.assign(static_cast<size_t>(WIDTH) * HEIGHT, 0xFF000000u);
     pixDepth.assign(static_cast<size_t>(WIDTH) * HEIGHT, 1e9f);
+    groundDepth.assign(static_cast<size_t>(WIDTH) * HEIGHT, 1e9f);
     viewDirX.assign(WIDTH, 0);
     viewInvCos.assign(WIDTH, 1);
     viewDirY.assign(WIDTH, 0);

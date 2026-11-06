@@ -424,6 +424,7 @@ private:
     void enemyShotSound(const Enemy& enemy);
     void clickSound();
     void selectorClick();                       // fire-mode switch / laser toggle: a small mechanical click
+    void shatterCarGlass(double x, double y);    // car windows going: glass, fx and sound (the caller sets the flag)
     void glassSound(double x, double y);        // a window pane or a lamp breaking
     void lockSound(bool opened);
     bool gunReport(GunClass cls, double x, double y, bool positional, double volume, double pitch, bool far);
@@ -781,7 +782,7 @@ private:
     void drawLowCover(int ray, int horizon, double ex, double ey, double rayAngle, const LowHits& low, double limit,
                       int clipY0 = 0, int clipY1 = cfg::HEIGHT);
     int capRgb(int wallIdx, int wx, int wy) const;
-    void restoreNearer(Canvas& g, double x0, double y0, double x1, double y1, double depth);
+    void restoreNearer(Canvas& g, double x0, double y0, double x1, double y1, double depth, bool otherFloor = false);
     void drawParticles(Canvas& g) const;
 public:
     // Height on screen a wall-high thing at this depth would have. Grows like the walls do all the way in, so a
@@ -805,7 +806,7 @@ private:
     // The 3D soldier standing at world point (wx, wy), feet `feetDrop` units below the eye, facing `facing`; place
     // adds a topple (dead) as rotZ and a squash. Hidden by nearer scenery pixel by pixel.
     void drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& look, double wx, double wy,
-                       double feetDrop, double facing, double topple, double squash) const;
+                       double feetDrop, double facing, double topple, double squash, bool otherFloor = false) const;
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
@@ -1039,6 +1040,10 @@ private:
     std::vector<uint32_t> worldPx;    // 0x00RRGGBB, written by the raycaster
     std::vector<uint32_t> worldRgba;  // RGBA8 copy uploaded to the GPU
     std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)
+    std::vector<float> groundDepth;   // depth of the pixels pixDepth leaves open because they show this floor's ground
+    mutable std::vector<float> floorDepth;   // pixDepth with the ground in it: hides a soldier on another floor
+    mutable bool floorDepthFresh = false;
+    const float* depthFor(bool otherFloor) const;   // pixDepth, or floorDepth for a soldier on another floor
     std::unique_ptr<w3d::Renderer> gpu;
     uint64_t gpuSignature = 0;
     w3d::MeshData gpuStatic, gpuDynamic;

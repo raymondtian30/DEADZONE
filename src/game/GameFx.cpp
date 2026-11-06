@@ -693,7 +693,7 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
         }
         case WallMat::Car: {
             static const int kPaint[5][3] = {{160, 30, 32}, {40, 70, 130}, {200, 200, 196}, {40, 42, 46}, {170, 150, 60}};
-            const int* t = kPaint[wallTint[wallIdx] % 5];
+            const int* t = kPaint[(wallTint[wallIdx] & 7) % 5];
             r = t[0]; g = t[1]; b = t[2];
             bool wheel = v01 > 0.66 && ((rel > 18 && rel < 52) || (rel > len - 52 && rel < len - 18));
             if (v01 < 0.42) {
@@ -852,7 +852,7 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
         }
         case WallMat::Car: {
             static const int kPaint[5][3] = {{160, 30, 32}, {40, 70, 130}, {200, 200, 196}, {40, 42, 46}, {170, 150, 60}};
-            const int* t = kPaint[wallTint[wallIdx] % 5];
+            const int* t = kPaint[(wallTint[wallIdx] & 7) % 5];
             const IRect& w = walls[wallIdx];
             double along = w.width > w.height ? (wx - w.x) / static_cast<double>(w.width)
                                               : (wy - w.y) / static_cast<double>(w.height);

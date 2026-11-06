@@ -220,6 +220,22 @@ void Game::wreckParkedCar(int wallIdx) {
     blast(cx, cy, bal::CAR_BLAST_RADIUS, bal::CAR_BLAST_DAMAGE, "BLOWN UP BY A CAR");
 }
 
+void Game::shatterCarGlass(double x, double y) {
+    for (int i = 0; i < 18; i++) {
+        const double a = rand.nextDouble() * kPi * 2;
+        const double sp = 40 + rand.nextDouble() * 170;
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.5 + rand.nextDouble() * 0.5,
+                   RGBA(185 + rand.nextInt(50), 220 + rand.nextInt(30), 240, 215), 2 + rand.nextInt(3));
+        p.vz = -0.2 + rand.nextDouble() * 1.2;
+        p.height01 = 0.2 + rand.nextDouble() * 0.15;
+        particles.push_back(p);
+    }
+    emitSound(x, y, 90, sound::Category::Impact, -1, 0.8);
+    if (std::hypot(x - player.x, y - player.y) < 1800) {
+        glassSound(x, y);
+    }
+}
+
 // Did this frame's flight of a player round meet a driving car (a low target: the body is about a third of
 // the wall height)? The round is spent on it.
 bool Game::bulletHitsCar(const Bullet& bullet, const BulletPath& path) {
@@ -263,6 +279,10 @@ bool Game::bulletHitsCar(const Bullet& bullet, const BulletPath& path) {
             spark.height01 = bullet.height01;
             impacts.push_back(spark);
             emitSound(hitX, hitY, 70, sound::Category::Impact, -1, 0.3);
+            if (!cars[i].glassOut && !cars[i].wrecked && bullet.height01 >= 0.19) {
+                cars[i].glassOut = true;   // a round through the cabin: the windows go
+                shatterCarGlass(hitX, hitY);
+            }
             damageCar(i, bullet.damage, hitX, hitY);
             return true;
         }

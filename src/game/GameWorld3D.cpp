@@ -94,7 +94,7 @@ void hexa(w3d::MeshData& m, const float c[8][3], uint32_t rgb, w3d::Mat mat, flo
 }
 
 // A car in its own frame: x along its length (front at +x), y across, centred on the origin, z up from the road.
-void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint) {
+void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, bool glassOut = false) {
     using namespace w3d;
     const float L = len / 2, W = wid / 2;
     const float wheelR = std::min(top * 0.25f, wid * 0.23f);
@@ -121,7 +121,19 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint) 
     const float glass[8][3] = {{c0, -W + inset, belt - 1}, {c1, -W + inset, belt - 1}, {c1, W - inset, belt - 1}, {c0, W - inset, belt - 1},
                                {c0 + rake * 0.7f, -W + inset + 4, roof}, {c1 - rake, -W + inset + 4, roof},
                                {c1 - rake, W - inset - 4, roof}, {c0 + rake * 0.7f, W - inset - 4, roof}};
-    hexa(m, glass, 0x24303c, kGlass);
+    if (glassOut) {
+        // Shot out: no pane, just the dark inside of the cabin showing through the frame.
+        const float in = 3.0f;
+        const float cab[8][3] = {{c0 + in, -W + inset + in, belt}, {c1 - in, -W + inset + in, belt}, {c1 - in, W - inset - in, belt},
+                                 {c0 + in, W - inset - in, belt}, {c0 + rake * 0.7f + in, -W + inset + 4 + in, roof - 1},
+                                 {c1 - rake - in, -W + inset + 4 + in, roof - 1}, {c1 - rake - in, W - inset - 4 - in, roof - 1},
+                                 {c0 + rake * 0.7f + in, W - inset - 4 - in, roof - 1}};
+        hexa(m, cab, 0x0c0d0f, kPlastic);
+        // Glass left in the corners of the frame.
+        m.box(c0 + rake * 0.7f, -W + inset + 3, roof - 4, c0 + rake * 0.7f + 3, -W + inset + 7, roof - 1, 0x24303c, kPlastic, 0, false);
+    } else {
+        hexa(m, glass, 0x24303c, kGlass);
+    }
     m.box(c0 + rake * 0.7f - 1, -W + inset + 3, roof, c1 - rake + 1, W - inset - 3, top, paint, kPlastic, 0, false);
     const float mx = (c0 + c1) * 0.5f;
     for (float sy : {-1.0f, 1.0f}) {
@@ -430,7 +442,8 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             case WallMat::Car: {
                 MeshData car;
                 const bool wreck = i < wallHp.size() && wallHp[i] < 0;
-                carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top, wreck ? 0x1c1b1a : pickColour(kCars, 5, tint % 5));
+                carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top, wreck ? 0x1c1b1a : pickColour(kCars, 5, (tint & 7) % 5),
+                        (tint & kTintCarGlassOut) != 0);
                 placeMesh(m, car, cxw, cyw, alongX ? 0.0f : 1.5707963f);
                 break;
             }
@@ -717,6 +730,7 @@ void Game::buildBelowMesh() {
                 remap[k] = static_cast<uint32_t>(belowMesh.v.size());
                 w3d::Vert v = other.v[k];
                 v.z += shift;
+                v.mat += 64.0f;   // marks the other floor: it reads its own paint and zone rows (World3D)
                 belowMesh.v.push_back(v);
             }
             belowMesh.idx.push_back(remap[k]);
@@ -729,7 +743,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
     static const uint32_t kCarPaints[] = {0xc0262a, 0x2a56a8, 0xe8e8e4, 0x2c2e34, 0xd8b030};
     for (const Car& c : cars) {
         w3d::MeshData car;
-        carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, c.wrecked ? 0x1c1b1a : kCarPaints[c.paint % 5]);
+        carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, c.wrecked ? 0x1c1b1a : kCarPaints[c.paint % 5], c.glassOut);
         placeMesh(m, car, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
     }
     // Bullet holes: a dark pit in a ring of chipped, paler surface.
@@ -774,6 +788,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
 void Game::fillWorldView(w3d::View& v) const {
     const env::Look& E = envLook;
     const Vec2 e = eye();
+    v.storey = kH + 0.5f;
     v.w = WIDTH;
     v.h = HEIGHT;
     v.ex = e.x;
@@ -878,57 +893,84 @@ bool Game::renderWorldGpu() {
     buildDynamicMesh(gpuDynamic);
     gpu->setDynamic(gpuDynamic);
 
-    // Floor paint, one texel per paint cell.
+    // Floor paint and zones, one texel per cell: this floor's grid, then (stacked below it) the grid of the other
+    // floor drawn with it (belowMesh), so that floor keeps its own carpets, tiles and lighting when seen from here.
+    const bool haveOther = belowLevel == curLevel && otherLevel >= 0 && otherLevel < static_cast<int>(levels.size());
+    const LevelData* oth = haveOther ? &levels[static_cast<size_t>(otherLevel)] : nullptr;
     const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
     if (paint.empty() || pw <= 0 || ph <= 0) {
-        const uint32_t none = 0;
-        gpu->setPaint(&none, 1, 1, static_cast<float>(std::max(mapW, mapH)));
+        const uint32_t none[2] = {0, 0};
+        gpu->setPaint(none, 1, 2, static_cast<float>(std::max(mapW, mapH)));
     } else {
-        gpuPaint.resize(static_cast<size_t>(pw) * ph);
-        for (int cy = 0; cy < ph; cy++) {
-            for (int cx = 0; cx < pw; cx++) {
-                uint32_t c = 0;   // 0xAABBGGRR
-                auto rgba = [](int r, int g, int b, int a) {
-                    return static_cast<uint32_t>(a) << 24 | static_cast<uint32_t>(b) << 16 | static_cast<uint32_t>(g) << 8 | static_cast<uint32_t>(r);
-                };
-                switch (paint[static_cast<size_t>(cy) * pw + cx]) {
-                    case kPaintWhite: c = rgba(230, 230, 222, 235); break;
-                    case kPaintYellow: c = rgba(236, 196, 52, 235); break;
-                    case kPaintCarpetBlue: c = rgba(64, 80, 120, 255); break;
-                    case kPaintCarpetSand: c = rgba(150, 128, 98, 255); break;
-                    case kPaintStain: c = rgba(10, 10, 12, 90); break;
-                    case kPaintHazard: c = ((cx + cy) & 1) ? rgba(236, 190, 40, 255) : rgba(30, 30, 30, 255); break;
-                    case kPaintStairUp: c = rgba(214, 208, 196, 255); break;
-                    case kPaintStairDown: c = rgba(60, 60, 58, 255); break;
-                    case kPaintCrack: c = rgba(20, 20, 20, 110); break;
-                    case kPaintManhole: c = rgba(76, 76, 82, 255); break;
-                    case kPaintDrain: c = rgba(36, 36, 40, 255); break;
-                    case kPaintScuff: c = rgba(10, 10, 10, 40); break;
-                    case kPaintBlood: c = rgba(120, 10, 14, 225); break;
-                    default: break;
-                }
-                gpuPaint[static_cast<size_t>(cy) * pw + cx] = c;
+        gpuPaint.assign(static_cast<size_t>(pw) * ph * 2, 0);
+        auto fill = [&](const std::vector<uint8_t>& src, size_t offset) {
+            if (src.size() < static_cast<size_t>(pw) * ph) {
+                return;
             }
+            for (int cy = 0; cy < ph; cy++) {
+                for (int cx = 0; cx < pw; cx++) {
+                    uint32_t c = 0;   // 0xAABBGGRR
+                    auto rgba = [](int r, int g, int b, int a) {
+                        return static_cast<uint32_t>(a) << 24 | static_cast<uint32_t>(b) << 16 | static_cast<uint32_t>(g) << 8 | static_cast<uint32_t>(r);
+                    };
+                    switch (src[static_cast<size_t>(cy) * pw + cx]) {
+                        case kPaintWhite: c = rgba(230, 230, 222, 235); break;
+                        case kPaintYellow: c = rgba(236, 196, 52, 235); break;
+                        case kPaintCarpetBlue: c = rgba(64, 80, 120, 255); break;
+                        case kPaintCarpetSand: c = rgba(150, 128, 98, 255); break;
+                        case kPaintStain: c = rgba(10, 10, 12, 90); break;
+                        case kPaintHazard: c = ((cx + cy) & 1) ? rgba(236, 190, 40, 255) : rgba(30, 30, 30, 255); break;
+                        case kPaintStairUp: c = rgba(214, 208, 196, 255); break;
+                        case kPaintStairDown: c = rgba(60, 60, 58, 255); break;
+                        case kPaintCrack: c = rgba(20, 20, 20, 110); break;
+                        case kPaintManhole: c = rgba(76, 76, 82, 255); break;
+                        case kPaintDrain: c = rgba(36, 36, 40, 255); break;
+                        case kPaintScuff: c = rgba(10, 10, 10, 40); break;
+                        case kPaintBlood: c = rgba(120, 10, 14, 225); break;
+                        default: break;
+                    }
+                    gpuPaint[offset + static_cast<size_t>(cy) * pw + cx] = c;
+                }
+            }
+        };
+        fill(paint, 0);
+        if (oth) {
+            fill(oth->paint, static_cast<size_t>(pw) * ph);
         }
-        gpu->setPaint(gpuPaint.data(), pw, ph, static_cast<float>(PAINT_CELL));
+        gpu->setPaint(gpuPaint.data(), pw, ph * 2, static_cast<float>(PAINT_CELL));
     }
 
     // Indoors / out of doors and how lit, per grid cell.
-    gpuZones.resize(static_cast<size_t>(gridW) * gridH);
-    for (int i = 0; i < gridW * gridH; i++) {
-        const ZoneType z = static_cast<ZoneType>(zoneGrid[static_cast<size_t>(i)]);
-        const bool open = outdoor(z);
-        const int dark = darkGrid.empty() ? 0 : darkGrid[static_cast<size_t>(i)];
-        const int lit = open && !envLook.lampsOn ? 255 : 255 - dark * 102 / 255;
-        const int dim = z == ZoneType::Basement ? 205 : 255;
-        gpuZones[static_cast<size_t>(i)] = 0xFF000000u | static_cast<uint32_t>(dim) << 16 | static_cast<uint32_t>(lit) << 8
-                                         | (open ? 0u : 255u);
+    const size_t cells = static_cast<size_t>(gridW) * gridH;
+    gpuZones.assign(cells * 2, 0xFFFFFF00u);
+    auto zoneFill = [&](const std::vector<uint8_t>& zg, const std::vector<uint8_t>& dg, size_t offset) {
+        if (zg.size() < cells) {
+            return;
+        }
+        for (size_t i = 0; i < cells; i++) {
+            const ZoneType z = static_cast<ZoneType>(zg[i]);
+            const bool open = outdoor(z);
+            const int dark = dg.size() < cells ? 0 : dg[i];
+            const int lit = open && !envLook.lampsOn ? 255 : 255 - dark * 102 / 255;
+            const int dim = z == ZoneType::Basement ? 205 : 255;
+            gpuZones[offset + i] = 0xFF000000u | static_cast<uint32_t>(dim) << 16 | static_cast<uint32_t>(lit) << 8
+                                 | (open ? 0u : 255u);
+        }
+    };
+    zoneFill(zoneGrid, darkGrid, 0);
+    if (oth && oth->gridW == gridW && oth->gridH == gridH) {
+        zoneFill(oth->zoneGrid, oth->darkGrid, cells);
+    } else {
+        for (size_t i = 0; i < cells; i++) {
+            gpuZones[cells + i] = gpuZones[i];
+        }
     }
-    gpu->setZones(gpuZones.data(), gridW, gridH, static_cast<float>(GRID_CELL));
+    gpu->setZones(gpuZones.data(), gridW, gridH * 2, static_cast<float>(GRID_CELL));
 
     w3d::View view;
     fillWorldView(view);
-    gpu->render(view, worldRgba.data(), pixDepth.data());
+    floorDepthFresh = false;
+    gpu->render(view, worldRgba.data(), pixDepth.data(), groundDepth.data());
 
     // Sprites still ask each screen column how far the first full wall is.
     const Vec2 e = eye();
