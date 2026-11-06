@@ -1,6 +1,7 @@
 #include "core/Profile.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -150,10 +151,23 @@ bool Profile::load(const std::string& path) {
             // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side | 3 grip slide | 4 light slide | 5 light side>
             int w = -1, k = -1;
             if (std::sscanf(key.c_str(), "mount_%d_%d", &w, &k) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && k >= 0 && k <= 5) {
-                const int v = static_cast<int>(std::max(-100LL, std::min(100LL, value)));
+                // Slides may carry a fraction (any place on the rail); old files hold whole centimetres.
+                double v = static_cast<double>(std::max(-100LL, std::min(100LL, value)));
+                const size_t at = line.find(key);
+                if (at != std::string::npos) {
+                    char* endp = nullptr;
+                    const double d = std::strtod(line.c_str() + at + key.size(), &endp);
+                    if (endp != line.c_str() + at + key.size() && std::isfinite(d)) {
+                        v = std::max(-100.0, std::min(100.0, d));
+                    }
+                }
                 attach::Fit& f = fit[w];
-                int* const fields[6] = {&f.opticSlide, &f.laserSlide, &f.laserSide, &f.gripSlide, &f.lightSlide, &f.lightSide};
-                *fields[k] = v;
+                if (k == 2 || k == 5) {
+                    (k == 2 ? f.laserSide : f.lightSide) = static_cast<int>(std::lround(v));
+                } else {
+                    double* const fields[4] = {&f.opticSlide, &f.laserSlide, &f.gripSlide, &f.lightSlide};
+                    *fields[k == 0 ? 0 : k == 1 ? 1 : k == 3 ? 2 : 3] = v;
+                }
             }
         } else if (key.rfind("fit_", 0) == 0) {
             // fit_<weapon>_<slot> <attachment id>

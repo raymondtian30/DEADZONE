@@ -663,6 +663,8 @@ Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, doubl
             handles.spot[i] = screen(gun.railSpot[i]);
         }
     }
+    handles.spot[4] = screen(gun.muzzleSpot);
+    handles.spot[5] = screen(gun.magSpot);
     const Vec2 a = screen({0, 0, 0.0}), b2 = screen({0, 0, 0.01});
     handles.pxPerCm = std::max(0.5, std::hypot(b2.x - a.x, b2.y - a.y));
     return handles;

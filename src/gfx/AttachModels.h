@@ -29,6 +29,9 @@ const char* folder(int id);
 // The model for an attachment, or nullptr when its folder has no file (the built-in model is drawn). Read on first
 // use; FPS_MODELS=off turns every file model off.
 const Part* get(int id);
+// The handgun's own red dot (folder micro_dot): small enough for a slide, which the rifle-sized red_dot is not. Read
+// on first use; nullptr when there is no file.
+const Part* micro();
 // Starts reading every attachment model on a background thread, so the first gunsmith visit does not stall.
 void preload();
 // Reads one attachment model from a folder (for get() and the tests). False when there is no readable file.

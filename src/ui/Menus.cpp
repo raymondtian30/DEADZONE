@@ -601,47 +601,13 @@ MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) 
 namespace {
 
 constexpr double kSmithListX = 50, kSmithListY = 188, kSmithListW = 250, kSmithRowH = 54;
-constexpr double kSmithStageX = 316, kSmithStageW = 420;
-constexpr double kSmithRightX = 750, kSmithRightW = 400, kSmithOptH = 30;
-constexpr double kSmithColW = 182, kSmithColStep = 194;
+constexpr double kSmithStageX = 316, kSmithStageW = 834;
 
-struct SmithRow {
-    int id;      // attachment, or -(slot + 1) for a slot heading
-    double y;
-    int col;     // two columns of slots
-};
-
-// The right-hand list for a gun: a heading per slot that has anything that fits, then the parts.
-// Optics and magazines go down the left column, the rest down the right.
-std::vector<SmithRow> smithRows(int weapon) {
-    std::vector<SmithRow> rows;
-    double y[2] = {176, 176};
-    for (int slot = 0; slot < attach::SLOT_COUNT; slot++) {
-        const int col = slot == attach::OPTIC || slot == attach::MAG ? 0 : 1;
-        bool any = false;
-        for (int id = 1; id < attach::COUNT; id++) {
-            if (attach::def(id).slot == slot && attach::fits(weapon, id)) {
-                if (!any) {
-                    rows.push_back({-(slot + 1), y[col], col});
-                    y[col] += 22;
-                    any = true;
-                }
-                rows.push_back({id, y[col], col});
-                y[col] += kSmithOptH + 4;
-            }
-        }
-        if (any) {
-            y[col] += 12;
-        }
-    }
-    return rows;
-}
-
-const char* const kSlotNames[attach::SLOT_COUNT] = {"OPTIC", "MUZZLE", "GRIP", "MAGAZINE", "LASER", "RAILS", "FLASHLIGHT"};
-const char* const kRailNames[4] = {"TOP RAIL", "RIGHT RAIL", "LEFT RAIL", "UNDER RAIL"};
+const char* const kRailNames[6] = {"TOP RAIL", "RIGHT RAIL", "LEFT RAIL", "UNDER RAIL", "MUZZLE", "MAGAZINE"};
 constexpr double kRailRowH = 26, kRailMenuW = 250;
 // The handguard side each clickable rail is (the top rail carries the optic).
-constexpr int kSpotSide[4] = {-1, attach::SIDE_RIGHT, attach::SIDE_LEFT, attach::SIDE_BOTTOM};
+constexpr int kSpotSide[6] = {-1, attach::SIDE_RIGHT, attach::SIDE_LEFT, attach::SIDE_BOTTOM, -1, -1};
+constexpr int kSpotCount = 6;
 
 // What can go on each rail: id > 0 a part to put there, id 0 take off what is in `slot`.
 struct RailEntry {
@@ -664,6 +630,14 @@ std::vector<RailEntry> railEntries(int weapon, int spot, const attach::Fit& fit)
         parts(attach::OPTIC);
         return out;
     }
+    if (spot == 4 || spot == 5) {
+        const attach::Slot slot = spot == 4 ? attach::MUZZLE : attach::MAG;
+        if (fit[slot] != attach::NONE) {
+            out.push_back({std::string("TAKE OFF ") + attach::def(fit[slot]).name, 0, slot});
+        }
+        parts(slot);
+        return out;
+    }
     const int side = kSpotSide[spot];
     for (int slot : {attach::LASER, attach::LIGHT, attach::GRIP}) {
         if (fit[slot] != attach::NONE && fit.sideOf(slot) == side) {
@@ -682,15 +656,9 @@ std::vector<RailEntry> railEntries(int weapon, int spot, const attach::Fit& fit)
 
 MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     hoverSmithWeapon_ = -1;
-    hoverAtt_ = -1;
     for (int i = 0; i < WEAPON_COUNT; i++) {
         if (inside(mx, my, kSmithListX, kSmithListY + i * kSmithRowH, kSmithListW, kSmithRowH - 6)) {
             hoverSmithWeapon_ = i;
-        }
-    }
-    for (const SmithRow& r : smithRows(smithWeapon_)) {
-        if (r.id > 0 && inside(mx, my, kSmithRightX + 12 + r.col * kSmithColStep, r.y, kSmithColW, kSmithOptH)) {
-            hoverAtt_ = r.id;
         }
     }
     // ---- rails: drag the parts along them; click a rail to put a part on it ----
@@ -699,8 +667,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     hoverRailEntry_ = -1;
     hoverSpot_ = -1;
     if (hasSpots_) {
-        for (int i = 0; i < 4; i++) {
-            if (std::hypot(mx - spotX_[i], my - spotY_[i]) < 14) {
+        for (int i = 0; i < kSpotCount; i++) {
+            if (spotShown_[i] && std::hypot(mx - spotX_[i], my - spotY_[i]) < 14) {
                 hoverSpot_ = i;
             }
         }
@@ -727,7 +695,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
                     // Room on this rail first, then the money.
                     attach::Fit next = fitNow;
                     next[e.slot] = e.id;
-                    const bool room = e.slot == attach::OPTIC || next.place(smithWeapon_, e.slot, kSpotSide[railMenu_]);
+                    const bool room = !attach::Fit::railSlot(e.slot) || next.place(smithWeapon_, e.slot, kSpotSide[railMenu_]);
                     const attach::Def& d = attach::def(e.id);
                     if (!room) {
                         notice_ = "NO ROOM ON THAT RAIL";
@@ -768,7 +736,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverSpot_ >= 0) {
         railMenu_ = hoverSpot_;
         railMenuX_ = std::min(spotX_[hoverSpot_] + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
-        railMenuY_ = std::max(120.0, std::min(spotY_[hoverSpot_] - 20, 760.0 - 24 - 9 * kRailRowH));
+        const double rows = static_cast<double>(railEntries(smithWeapon_, hoverSpot_, fitNow).size());
+        railMenuY_ = std::max(120.0, std::min(spotY_[hoverSpot_] - 20, 740.0 - 30 - rows * kRailRowH));
         return MenuAction::None;
     }
     // The view of the gun: right-drag turns it, middle-drag moves it, the wheel zooms, and a button resets.
@@ -803,7 +772,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     auto dragSlot = [](int mount) { return mount == 2 ? attach::LASER : mount == 3 ? attach::GRIP : attach::LIGHT; };
     if (dragMount_ != 0) {
         if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-            const int slide = dragStartSlide_ + static_cast<int>(std::lround((mx - dragStartX_) / pxPerCm_));
+            // Any place on the rail (to 0.05 cm), not whole centimetres.
+            const double slide = std::round((dragStartSlide_ + (mx - dragStartX_) / pxPerCm_) * 20.0) / 20.0;
             const attach::Fit before = fitNow;
             if (dragMount_ == 1) {
                 fitNow.opticSlide = slide;
@@ -852,13 +822,6 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     if (hoverSmithWeapon_ >= 0) {
         railMenu_ = -1;
         smithWeapon_ = hoverSmithWeapon_;
-    } else if (hoverAtt_ > 0) {
-        if (!profile.buyOrFit(smithWeapon_, hoverAtt_)) {
-            notice_ = profile.noRoom ? "NO ROOM ON THE RAILS: TAKE A PART OFF FIRST" : "NOT ENOUGH MONEY";
-            noticeT_ = profile.noRoom ? 2.2 : 1.6;
-            return MenuAction::None;
-        }
-        return MenuAction::ProfileChanged;
     }
     return MenuAction::None;
 }
@@ -912,7 +875,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     g.setColor(RGBA(255, 255, 255, 140));
     g.drawString(base.blurb, kSmithStageX + 24, 226);
     g.setColor(RGBA(0, 0, 0, 90));
-    g.fillOval(kSmithStageX + 70, 410, 280, 26);
+    g.fillOval(kSmithStageX + kSmithStageW / 2.0 - 190, 428, 380, 26);
     {
         // Take everything off the gun in one go.
         bool any = false;
@@ -940,7 +903,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     const bool turned = std::fabs(smithYaw_) > 1e-3 || std::fabs(smithPitch_) > 1e-3;
     g.setClip(kSmithStageX + 4, 256, kSmithStageW - 8, 430);   // a zoomed or moved gun stays inside its stage
     const Game::PreviewHandles hd = game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0 + smithPanX_, 345 + smithPanY_,
-                                                         370, smithWeapon_, fit, time, rails, smithYaw_, smithPitch_,
+                                                         540, smithWeapon_, fit, time, rails, smithYaw_, smithPitch_,
                                                          smithZoom_);
     g.clearClip();
     // The slide handles only line up with a side-on view, so turning the gun hides them until it is reset.
@@ -958,13 +921,30 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     laserHy_ = hd.laser.y;
     pxPerCm_ = hd.pxPerCm;
     hasSpots_ = rails && hd.hasSpots;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < kSpotCount; i++) {
         spotX_[i] = hd.spot[i].x;
         spotY_[i] = hd.spot[i].y;
     }
+    // The rails always; the muzzle and the magazine when something fits there. Turned, the spots stay (they follow the gun).
+    auto anyFits = [&](attach::Slot slot) {
+        for (int id = 1; id < attach::COUNT; id++) {
+            if (attach::def(id).slot == slot && attach::fits(smithWeapon_, id)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (int i = 0; i < 4; i++) {
+        spotShown_[i] = true;
+    }
+    spotShown_[4] = anyFits(attach::MUZZLE);
+    spotShown_[5] = anyFits(attach::MAG);
     if (hasSpots_) {
-        // The rails you can click.
-        for (int i = 0; i < 4; i++) {
+        // The places you can click.
+        for (int i = 0; i < kSpotCount; i++) {
+            if (!spotShown_[i]) {
+                continue;
+            }
             const bool hot = hoverSpot_ == i || railMenu_ == i;
             g.setColor(RGBA(255, 196, 60, hot ? 200 : 110));
             g.fillRoundRect(spotX_[i] - 11, spotY_[i] - 11, 22, 22, 6, 6);
@@ -1005,17 +985,17 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 140));
         if (hasOpticHandle_ || hasLaserHandle_ || hasGripHandle_ || hasLightHandle_) {
-            g.drawString("DRAG THE DOTS ALONG THE RAILS", kSmithStageX + 24, 428);
+            g.drawString("DRAG THE DOTS ALONG THE RAILS", kSmithStageX + 24, 472);
         }
         if (hasSpots_) {
-            g.drawString("CLICK A + TO PUT A LASER, LIGHT OR GRIP ON THAT RAIL", kSmithStageX + 24, 446);
+            g.drawString("CLICK A + ON THE GUN TO SEE WHAT FITS THERE", kSmithStageX + 24, 490);
         }
     }
 
     // What the fitted parts change.
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("EFFECT OF THE PARTS", kSmithStageX + 24, 474);
+    g.drawString("EFFECT OF THE PARTS", kSmithStageX + 24, 520);
     struct Line {
         std::string label, value;
         int good;   // +1 better, -1 worse, 0 unchanged
@@ -1051,17 +1031,17 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     if (lines.empty()) {
         g.setFont(13, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString("Nothing fitted. Pick a part on the right.", kSmithStageX + 24, 502);
+        g.drawString("Nothing fitted. Click a + on the gun to pick a part.", kSmithStageX + 24, 546);
     }
     for (size_t i = 0; i < lines.size() && i < 9; i++) {
-        const double x = kSmithStageX + 24 + (i % 2) * 200;
-        const double y = 500 + (i / 2) * 26;
+        const double x = kSmithStageX + 24 + (i % 3) * 270;
+        const double y = 546 + (i / 3) * 26;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 170));
         g.drawString(lines[i].label, x, y);
         g.setFont(13, true);
         g.setColor(lines[i].good > 0 ? RGBA(120, 230, 140) : lines[i].good < 0 ? RGBA(255, 130, 100) : pal::White);
-        rightAligned(g, lines[i].value, x + 176, y);
+        rightAligned(g, lines[i].value, x + 240, y);
     }
     if (lines.size() > 9) {
         g.setFont(11, false);
@@ -1069,42 +1049,6 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         g.drawString("...", kSmithStageX + 24, 640);
     }
 
-    // The parts.
-    panel(g, kSmithRightX, 160, kSmithRightW, 530, 16, 170);
-    for (const SmithRow& r : smithRows(smithWeapon_)) {
-        if (r.id < 0) {
-            g.setFont(13, true);
-            g.setColor(kGold);
-            g.drawString(kSlotNames[-r.id - 1], kSmithRightX + 16 + r.col * kSmithColStep, r.y + 12);
-            continue;
-        }
-        const attach::Def& a = attach::def(r.id);
-        const bool worn = fit[a.slot] == r.id;
-        const bool owned = profile.ownsAttachment(r.id);
-        const bool hot = hoverAtt_ == r.id;
-        const double rx = kSmithRightX + 12 + r.col * kSmithColStep;
-        panel(g, rx, r.y, kSmithColW, kSmithOptH, 8, worn ? 215 : hot ? 195 : 140);
-        if (worn) {
-            g.setColor(kGold);
-            g.setStroke(2);
-            g.drawRoundRect(rx, r.y, kSmithColW, kSmithOptH, 8, 8);
-            g.setStroke(1);
-        }
-        g.setFont(11, true);
-        g.setColor(worn ? RGBA(255, 214, 90) : pal::White);
-        g.drawString(a.name, rx + 9, r.y + 20);
-        g.setFont(11, true);
-        if (worn) {
-            g.setColor(kGold);
-            rightAligned(g, "FITTED", rx + kSmithColW - 9, r.y + 20);
-        } else if (owned) {
-            g.setColor(RGBA(120, 230, 140));
-            rightAligned(g, "OWNED", rx + kSmithColW - 9, r.y + 20);
-        } else {
-            g.setColor(profile.money >= a.price ? RGBA(255, 255, 255) : RGBA(255, 110, 90));
-            rightAligned(g, money(a.price), rx + kSmithColW - 9, r.y + 20);
-        }
-    }
     if (railMenu_ >= 0) {
         const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fit);
         panel(g, railMenuX_, railMenuY_, kRailMenuW, 30 + entries.size() * kRailRowH, 10, 245);
@@ -1120,7 +1064,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
                 g.fillRoundRect(railMenuX_ + 4, y, kRailMenuW - 8, kRailRowH - 2, 6, 6);
             }
             const bool here = e.id > 0 && fit[e.slot] == e.id
-                    && (e.slot == attach::OPTIC || fit.sideOf(e.slot) == kSpotSide[railMenu_]);
+                    && (!attach::Fit::railSlot(e.slot) || fit.sideOf(e.slot) == kSpotSide[railMenu_]);
             g.setFont(11, true);
             g.setColor(here ? RGBA(255, 214, 90) : e.id <= 0 ? RGBA(255, 255, 255, 160) : pal::White);
             g.drawString(e.label, railMenuX_ + 12, y + 17);
@@ -1139,14 +1083,14 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
             }
         }
     }
-    if (hoverAtt_ > 0) {
-        g.setFont(12, false);
-        g.setColor(RGBA(255, 255, 255, 190));
-        g.drawString(attach::def(hoverAtt_).blurb, kSmithRightX + 16, 676);
-    } else if (smithRows(smithWeapon_).empty()) {
-        g.setFont(13, false);
-        g.setColor(RGBA(255, 255, 255, 130));
-        g.drawString("Nothing fits this gun.", kSmithRightX + 16, 200);
+    if (railMenu_ >= 0 && hoverRailEntry_ >= 0) {
+        // What the part under the pointer is, below the menu's gun.
+        const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fit);
+        if (static_cast<size_t>(hoverRailEntry_) < entries.size() && entries[static_cast<size_t>(hoverRailEntry_)].id > 0) {
+            g.setFont(12, false);
+            g.setColor(RGBA(255, 255, 255, 200));
+            g.drawString(attach::def(entries[static_cast<size_t>(hoverRailEntry_)].id).blurb, kSmithStageX + 24, 652);
+        }
     }
 }
 

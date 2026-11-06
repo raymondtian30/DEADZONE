@@ -254,7 +254,10 @@ struct OpticFit {
 
 OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, bool mini = false, bool aimed = false) {
     const RGBA fr(52, 54, 62);
-    if (const attachmodel::Part* part = mini ? nullptr : fileAttach(optic)) {
+    // A handgun's red dot is the small slide-mounted model (micro_dot); any other optic on a handgun keeps the built-in one.
+    const attachmodel::Part* filePart = mini ? (optic == attach::RED_DOT && tFileAttachments ? attachmodel::micro() : nullptr)
+                                             : fileAttach(optic);
+    if (const attachmodel::Part* part = filePart) {
         // A model file: its mount on the rail, its middle where the built-in sight's middle is.
         const bool scope = optic == attach::SCOPE4 || optic == attach::SCOPE6 || optic == attach::SCOPE8;
         // A scope keeps its eyepiece where it always was (about z0 - 1), whatever its length; a sight is centred.
@@ -1084,7 +1087,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     const int laserId = fitted(p, attach::LASER);
     const int lightId = fitted(p, attach::LIGHT);
     const bool rails = true;   // every gun wears the rail kit
-    const int opticSlide = p.fit.opticSlide;
+    const double opticSlide = p.fit.opticSlide;
     // The model's rail when this gun is drawn from model files, the built-in one otherwise (the soldiers' rifle).
     const attach::RailGeom rg = customGun(p.weapon) ? attach::railGeom(p.weapon) : attach::builtinRailGeom(p.weapon);
     double aimH = s.sightH;   // height of the sight picture above the bore
@@ -1754,6 +1757,11 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         }
     }
     out.muzzle = B::v(0, 0, tip);
+    {
+        // The gunsmith's click spots for the magazine (a model-file gun's own magazine, else by magazine kind).
+        static const double kMagY[6] = {-14, -14, -14, -14, -10, -3.6}, kMagZ[6] = {6.5, 8, 4.5, 5, 5, 0};
+        out.magSpot = cg && cg->hasMag ? B::v(0, cg->magTopY - 7.5, cg->magTopZ) : B::v(0, kMagY[s.mag], s.mag == 5 ? s.guardEnd - 6 : kMagZ[s.mag]);
+    }
     out.eject = B::v(2.4, 2.6, 4);
     out.sightHeight = aimH * kCm;
 
@@ -1894,6 +1902,10 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     out.railSpot[1] = B::v(2.8, -1.0, rg.partRef + 1.0);
     out.railSpot[2] = B::v(-2.8, 0.2, rg.partRef + 6.0);
     out.railSpot[3] = B::v(0, -4.6, rg.partRef + 3.0);
+    {
+        const auto mg = gripAt(gripLen * 0.55, 0);   // the magazine in the grip
+        out.magSpot = B::v(0, mg.first, mg.second);
+    }
     {
         // Lasers and flashlights clamp to the right, left or under rail of the frame, wherever they were put.
         static const double sideX[4] = {2.5, -2.5, 0.0, 0.0};
@@ -2220,6 +2232,8 @@ Result build(const Params& p) {
         out.adsDepth = wd.style == loadout::GunStyle::Sniper ? 0.38 : 0.30;   // an optic may move it
         buildLong(b, p, s, wd.style, out);
     }
+    // Where the muzzle device is clicked: just above the barrel near its end (the fitted device moves the tip).
+    out.muzzleSpot = out.muzzle + B::v(0, 3.4, -3.0);
     out.model = std::move(b.M);
     finish(out.model);
     return out;

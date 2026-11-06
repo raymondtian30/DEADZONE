@@ -268,7 +268,7 @@ public:
         bool hasOptic = false, hasLaser = false, hasGrip = false, hasLight = false;
         Vec2 optic, laser, grip, light;
         bool hasSpots = false;
-        Vec2 spot[4];          // the rails you can click: top, right, left, underneath
+        Vec2 spot[6];          // what you can click: top, right, left, underneath rails, then the muzzle and the magazine
         double pxPerCm = 1;    // screen pixels per centimetre along the barrel (side-on)
     };
     // `still` turns the gun side-on and stops it turning, so handles stay put under the mouse.
