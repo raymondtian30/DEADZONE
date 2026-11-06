@@ -5027,6 +5027,31 @@ TEST(a_suppressed_shot_is_95_db_for_every_gun) {
     }
 }
 
+// A round climbs from the muzzle to the crosshair line over its flight; near a wall or a tall prop that climb has to be
+// finished by the time the round gets there, or it lands far under the crosshair.
+static double heightAtDistance(const Bullet& b, double d) {
+    return b.height01 + (b.vVel * d + b.vConv * std::min(d, b.convDist)) / b.speed;
+}
+
+TEST(rounds_near_a_wall_land_on_the_crosshair_not_under_it) {
+    for (const double wallAt : {60.0, 120.0, 300.0}) {
+        for (const bool crouch : {false, true}) {
+            GameTest t;
+            t.setMap({{1000 + static_cast<int>(wallAt), 1700, 40, 400}});
+            t.placePlayer(1000, 1800, 0);
+            t.player().pitch = 0;
+            t.player().crouched = crouch;
+            t.shoot();
+            CHECK(!t.bullets().empty());
+            const Bullet& b = t.bullets()[0];
+            const double d = std::max(10.0, wallAt - 14);   // from the muzzle to the wall face
+            const double h = heightAtDistance(b, d);
+            CHECK_MSG(std::fabs(h - 0.52) < 0.015, "wall %.0f away%s: round at %.3f of the wall height, crosshair line 0.52", wallAt,
+                      crouch ? " crouched" : "", h);
+        }
+    }
+}
+
 TEST(b_latches_aim_until_pressed_again_or_you_sprint) {
     GameTest t;
     t.placePlayer(1200, 1045, 0);

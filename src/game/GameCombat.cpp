@@ -259,7 +259,9 @@ void Game::shootOne() {
     // start it on that line (at the eye's height) instead, so it lands where the crosshair is.
     const double steep = steepAim();
     muzzleH += (eyeFrac() - muzzleH) * steep;
-    const double convergeDist = 700.0;
+    // The round finishes its climb to the crosshair line where the crosshair is: at a wall or tall prop up close that is
+    // a few units away, so a fixed 700 would leave the round far under the crosshair when it hits.
+    const double convergeDist = std::max(20.0, std::min(700.0, std::hypot(aimHit.x - bx0, aimHit.y - by0)));
 
     for (int pellet = 0; pellet < wd.pellets; pellet++) {
         // Pellets scatter in a cone; single rounds jitter inside the spread.
