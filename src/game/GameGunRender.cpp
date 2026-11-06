@@ -508,14 +508,6 @@ void Game::aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gu
     }
 }
 
-namespace {
-constexpr double kScopeGunDrop = 0.27;
-double smoothstep01(double x) {
-    x = std::max(0.0, std::min(1.0, x));
-    return x * x * (3 - 2 * x);
-}
-} // namespace
-
 m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     using namespace m3;
     gunmodel::Pose hip = gunmodel::hipPose(player.slotWeapon[player.weapon]);
@@ -526,11 +518,6 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     double yaw = hip.yaw + (ads.yaw - hip.yaw) * a;
     double pitch = hip.pitch + (ads.pitch - hip.pitch) * a;
     double roll = 0;
-
-    // Looking through a scope lens the gun drops below it instead of covering the picture.
-    if (wdef().scoped) {
-        pos.y -= kScopeGunDrop * smoothstep01((a - 0.15) / 0.5);
-    }
 
     // Walk bob, mouse sway (both calmer while aiming).
     const double amp = 1 - a * 0.85;
@@ -551,7 +538,17 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     // drop fades out as the sights come up (the lowered eye already comes from the camera).
     pos.y -= player.crouchAmount * 0.05 * (1.0 - ads01) + player.jumpH * 0.12;
 
-    const gunmodel::ReloadTilt rt = gunmodel::reloadTilt(player.slotWeapon[player.weapon], reloadDip() * (1.0 - a));
+    gunmodel::ReloadTilt rt = gunmodel::reloadTilt(player.slotWeapon[player.weapon], reloadDip() * (1.0 - a));
+    if (inspectT >= 0) {
+        const gunmodel::ReloadTilt it = gunmodel::inspectTilt(player.slotWeapon[player.weapon], inspectT / bal::INSPECT_TIME);
+        rt.move = {rt.move.x + it.move.x, rt.move.y + it.move.y, rt.move.z + it.move.z};
+        rt.pitch += it.pitch;
+        rt.yaw += it.yaw;
+        rt.roll += it.roll;
+        if (it.pitch != 0 || it.yaw != 0) {
+            rt.pivot = it.pivot;
+        }
+    }
     return gunmodel::tiltedPose(pitch, yaw, roll, pos, rt);
 }
 

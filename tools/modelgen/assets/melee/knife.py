@@ -16,4 +16,10 @@ def build():
     edge = slab([(14, -16), (120, -16), (150, -10), (166, 2), (160, 1), (146, -8), (120, -12.5), (14, -12.5)], -2.7, 2.7)
     p.add(edge, "steel_bright")
     p.add(slab([(20, 4), (100, 4), (100, 7), (20, 7)], -2.6, 2.6), "steel_dark")                 # fuller
+    # ---- extra detail ----
+
+    for x in (-60, -30):
+        p.add(cyl((x, -15.4, 0), (x, 15.4, 0), 2.4), "steel")                               # handle pins
+    p.add(box(10, 18, -2.6, 2.6, -10, 10), "steel_bright")                                   # ricasso plate
+
     return a

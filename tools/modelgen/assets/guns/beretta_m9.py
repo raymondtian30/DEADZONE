@@ -47,5 +47,14 @@ def build():
     ext = a.part("mag_extended", budget=800)
     eb, ep = stick_mag(10, 172)
     ext.add(eb, "steel_dark").add(ep, "polymer_dark")
+    # ---- extra detail ----
+
+    # Grip checkering, slide front serrations, takedown and hammer pins, lanyard loop.
+    for sd in (1, -1):
+        frame.add(grip_ridges(lambda z: grip_at(20, -22)[0] - (z + 25) * 0.2, lambda z: grip_at(20, 20)[0] - (z + 25) * 0.2,
+                              [-44, -52, -60, -68, -76, -84, -92, -100, -108], sd * 18.4, side=sd), "polymer")
+        frame.add(screw_heads([(-18, -24)], sd * 15.0, side=sd, r=2.0), "steel")
+    frame.add(swivel(-52, -118), "steel")
+
     a.align = {"hammer_y": 0.012, "hammer_z": -0.040}
     return a

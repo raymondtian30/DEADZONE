@@ -40,6 +40,7 @@ def pick(out, fsid, **o):
     PICKS.append((out, str(fsid), o))
 
 
+pick("bullet_whiz", 90783, len=0.3, fade=0.08, peak=-4)                 # "Bullet_Flyby_3.wav" (kMoon, CC-BY)
 # --- player rifle shot and reload (assets/ itself, not sounds/)
 pick("../gun-reload", 256912, len=3.5, fade=0.05)                     # "Assault Rifle Reload" (Kodack, AK)
 # --- enemy reloads

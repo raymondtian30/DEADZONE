@@ -637,6 +637,7 @@ void Game::toggleFlashlight() {
 }
 
 void Game::startReload() {
+    inspectT = -1;
     if (player.holstered || player.healT > 0 || player.loadT > 0) {
         return;
     }
@@ -1058,6 +1059,15 @@ void Game::updateGame(double dt) {
         }
     }
 
+    // ---- gun inspection (H): runs its course, and anything that needs the gun ends it ----
+    if (inspectT >= 0) {
+        inspectT += dt;
+        if (inspectT >= bal::INSPECT_TIME || inspectSlot != player.weapon || input.fireHeld || input.aimHeld || input.sprint
+            || player.reloading || player.holstered || utilEquipped || medEquipped || player.health <= 0
+            || player.meleeT > 0 || throwT > 0 || timeNow - firedT < 0.25) {
+            inspectT = -1;
+        }
+    }
     // ---- ADS ----
     if (player.sprinting || player.holstered || utilEquipped || medEquipped || player.health <= 0) {
         aimLatched = false;
@@ -1452,6 +1462,12 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
         }
     }
     damageWallsNear(x, y, radius, damage * 1.5);
+    for (size_t ci = 0; ci < cars.size(); ci++) {
+        const double cd = std::hypot(cars[ci].x - x, cars[ci].y - y);
+        if (!cars[ci].wrecked && cd < radius + bal::CAR_LEN / 2) {
+            damageCar(ci, damage * 3.0 * (1 - std::min(1.0, cd / (radius + bal::CAR_LEN / 2))), cars[ci].x, cars[ci].y);
+        }
+    }
     // Closed doors in the blast take damage like the walls round them: measured to the nearest point of the door,
     // and only with a clear line to it (not through a wall).
     for (size_t i = 0; i < doors.size(); i++) {
@@ -1491,6 +1507,15 @@ void Game::damageWall(int wallIdx, double damage, double x, double y, bool bulle
         return;
     }
     const size_t i = static_cast<size_t>(wallIdx);
+    if (wallMat[i] == WallMat::Car) {
+        hp -= static_cast<float>(damage);
+        if (hp <= 0) {
+            wreckParkedCar(wallIdx);
+        } else {
+            createWallDebris(x, y, 0.3);
+        }
+        return;
+    }
     if (bullet && !materials::explosive(wallMat[i], wallTint[i])) {
         // Rounds punch holes and knock out splinters; it takes a blast to break the thing apart.
         hp = std::max(1.0f, hp - static_cast<float>(damage));
@@ -1779,6 +1804,9 @@ void Game::updateProjectiles(double dt) {
                 break;
             }
         }
+        if (!hit && bulletHitsCar(bullet, path)) {
+            hit = true;
+        }
         // Out of an upper floor's window: soldiers on the ground below, and the buildings and ground in the way.
         if (!hit && !path.stopped && groundBelow()) {
             for (const BulletLeg& leg : path.legs) {
@@ -1912,6 +1940,19 @@ void Game::updateProjectiles(double dt) {
             if (lineHitsPlayer(probe)) {
                 hitsPlayer = true;
                 break;
+            }
+        }
+        // A round that goes by close but misses: the crack of it passing.
+        if (!hitsPlayer && !bullet.whizzed && audio.valid(sfx.bulletWhiz)) {
+            for (const BulletLeg& leg : path.legs) {
+                const double dx = leg.x1 - leg.x0, dy = leg.y1 - leg.y0, l2 = dx * dx + dy * dy;
+                const double t = l2 > 0 ? std::max(0.0, std::min(1.0, ((player.x - leg.x0) * dx + (player.y - leg.y0) * dy) / l2)) : 0.0;
+                const double cx = leg.x0 + t * dx, cy = leg.y0 + t * dy;
+                if (std::hypot(player.x - cx, player.y - cy) < bal::BULLET_WHIZ_RANGE) {
+                    bullet.whizzed = true;
+                    playAt(sfx.bulletWhiz, cx, cy, 0.9, 600, 0.9 + rand.nextDouble() * 0.25);
+                    break;
+                }
             }
         }
         if (!hitsPlayer && path.stopped) {

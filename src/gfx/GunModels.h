@@ -84,6 +84,8 @@ struct ReloadTilt {
 // Applies a tilt to a gun placed by rotation r and translation t (r = rotZ(roll) * rotY(yaw) * rotX(pitch) order).
 m3::Xform tiltedPose(double pitch, double yaw, double roll, m3::V3 pos, const ReloadTilt& tilt);
 ReloadTilt reloadTilt(int weapon, double dip);
+// The turn of the gun for the H inspection at progress t (0..1): brought up and in, shown left side then right, put back.
+ReloadTilt inspectTilt(int weapon, double t);
 // The dip for a magazine reload at progress t (0..1): turned in over the first quarter, out over the last.
 double magReloadDip(double t);
 Pose adsPose(int weapon, const Result& gun);

@@ -16,4 +16,11 @@ def build():
     p.add(slab([(352, 52), (370, 52), (370, 80), (330, 78), (330, 72), (360, 72)], -6.8, 6.8), "steel_bright")   # edge
     spike = slab([(244, -16), (300, -16), (284, -30), (258, -48)], -5, 5)
     p.add(spike, "steel_black")
+    # ---- extra detail ----
+
+    for x in (250, 262):
+        p.add(ellipse_tube(x, x + 4, 12.2, 14.7), "steel_dark")                             # head wedge rings
+    p.add(ellipse_tube(280, 292, 11.6, 14.1), "steel_black")                                # collar below the head
+    p.add(cyl((-112, 0, 0), (-96, 0, 0), 3.0), "steel_dark")                                # lanyard pin
+
     return a

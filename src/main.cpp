@@ -31,6 +31,7 @@
 //   --mount S L SIDE                optic slide, laser slide (cm) and laser side (0 right, 1 left, 3 under), with --attach (screenshots; core/Attachments.h)
 //   --money N                       money in the profile (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
+//   --inspect F                     freeze-frame the H gun inspection F (0..1) of the way through (use --frames 2; screenshots)
 //   --third-person                  start in the shoulder camera
 //   --grenade                       drop a live grenade just ahead
 //   --primary N --secondary N       weapon ids (see core/Weapons.h) (screenshots)
@@ -144,6 +145,7 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
     if (pressed(ACT_KICK)) game.kickDoor();
     if (pressed(ACT_NVG)) game.toggleNvg();
     if (pressed(ACT_AIM_TOGGLE)) game.toggleAim();
+    if (pressed(ACT_INSPECT)) game.inspectGun();
     if (pressed(ACT_INTERACT)) game.interactKey();
     if (pressed(ACT_FIRE)) game.pressTrigger();
     if (bindReleased(s.keys[ACT_FIRE])) game.releaseTrigger();
@@ -171,6 +173,7 @@ int main(int argc, char** argv) {
     bool shatterShot = false;
     int meleeShot = -1;
     double reloadShot = -1;
+    double inspectShot = -1;
     int railMenuShot = -1;
     bool holsterShot = false;
     double orbitShot = 0;
@@ -270,6 +273,8 @@ int main(int argc, char** argv) {
             orbitShot = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--reload") == 0 && i + 1 < argc) {
             reloadShot = std::atof(argv[++i]);
+        } else if (std::strcmp(argv[i], "--inspect") == 0 && i + 1 < argc) {
+            inspectShot = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--melee") == 0 && i + 1 < argc) {
             meleeShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--darken") == 0) {
@@ -398,6 +403,10 @@ int main(int argc, char** argv) {
         if (reloadShot >= 0) {
             game.skipFade();
             game.startReloadAt(reloadShot);   // with --frames 2 the frame shows this moment of the reload
+        }
+        if (inspectShot >= 0) {
+            game.skipFade();
+            game.inspectAt(inspectShot);   // freeze-frame the H inspection at this fraction (with --frames 2)
         }
         if (stairsShot > 0) {
             game.standByStairs(stairsShot == 2);

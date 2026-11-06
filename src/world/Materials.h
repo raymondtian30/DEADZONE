@@ -42,6 +42,7 @@ inline float hitPoints(WallMat m) {
         case WallMat::Desk: return 120;
         case WallMat::Cardboard: return 14;
         case WallMat::Cooler: return 25;
+        case WallMat::Car: return 500;   // bullets wear a car down too; at zero it burns out and stays as a wreck
         default: return 0;
     }
 }

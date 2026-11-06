@@ -90,5 +90,19 @@ def build():
     trig = a.part("trigger", budget=300)
     trig.add(slab([(-1, -40), (5, -40), (3, -48), (0, -56), (-4, -58), (-3, -50)], -2.5, 2.5), "steel_black")
 
+    # ---- extra detail ----
+
+    # Ammunition belt across the feed tray, carry handle grip rings, stock texture, sling loop, gas tube bands.
+    body.add(belt(156, W + 1, W + 17, 20.0, 6, 9.0), "brass")
+    for k in range(6):
+        body.add(box(152 + k * 9 + 3, 152 + k * 9 + 6, W + 1, W + 17, 15.5, 17.5), "steel_dark")   # links
+    for k in range(8):
+        body.add(box(296 + k * 10, 301 + k * 10, -7.2, 7.2, 49.0, 63.0), "rubber")
+    for sd in (1, -1):
+        body.add(ridges(-414, -392, -112, -28, sd * 22.0, 8, side=sd, along="x"), "polymer")
+        body.add(screw_heads([(-30, 0), (180, -8)], sd * W, side=sd, r=2.4), "steel")
+    body.add(swivel(-405, -128), "steel")
+    body.add(ring_marks(REC_F + 20, 500, 8.8, 4, z=-26, width=3.0), "steel_black")
+
     a.align = {"bore_y": 0, "rail_top": 0.0494, "sight_y": 0.064, "rail_z0": 0.236, "rail_z1": 0.376, "rail_side": 0.024, "rail_under": -0.054}
     return a

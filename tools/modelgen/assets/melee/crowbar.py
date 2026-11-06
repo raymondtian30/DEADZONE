@@ -23,4 +23,10 @@ def build():
     claw = slab([(x - 8, z), (x + 10, z + 4), (x + 4, z + 26), (x - 4, z + 22)], -12, 12)
     claw = cut(claw, box(x - 12, x + 14, -2.5, 2.5, z + 8, z + 30))                # nail slot
     p.add(claw, "steel_dark")
+    # ---- extra detail ----
+
+    for k in range(5):
+        p.add(slab_yz([(y * 1.12, z * 1.12) for y, z in hexa], 40 + k * 70, 46 + k * 70), "red_paint")   # raised bands
+    p.add(slab_yz([(y * 1.06, z * 1.06) for y, z in hexa], 396, 404), "steel_dark")                 # claw collar
+
     return a

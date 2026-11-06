@@ -246,7 +246,16 @@ void Game::drawHUD(Canvas& g) {
         if (player.meleeT > 0) {
             drawMelee(g);   // the blade replaces the gun for the length of the swing
         } else {
+            // Behind a scope lens the gun sits as it does behind a red dot (eye on the sight line), but the lens is
+            // the glass in front of your eye: only the part of the gun below its rim, the back of the gun, shows.
+            const double lensR = wdef().scoped ? lensRadius() : 0.0;
+            if (lensR > 4) {
+                g.setClip(0, HEIGHT / 2.0 + lensR - 3, WIDTH, HEIGHT);
+            }
             drawViewmodel(g);
+            if (lensR > 4) {
+                g.clearClip();
+            }
             drawThrowHand(g);
         }
     }

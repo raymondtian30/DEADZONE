@@ -91,5 +91,16 @@ def build():
     trig = a.part("trigger", budget=300)
     trig.add(slab([(-4, -20), (2, -20), (0, -30), (-4, -36), (-8, -38), (-7, -30)], -2.5, 2.5), "steel_black")
 
+    # ---- extra detail ----
+
+    # Cocking tube bands, grip and stock texture, drum knurl, receiver screws.
+    body.add(ring_marks(REC_F - 16, 280, 11.7, 5, z=RC_Z + 8, width=2.0), "steel_black")
+    for sd in (1, -1):
+        body.add(grip_ridges(lambda z: -52 + (z + 30) * 0.3625 + 5, lambda z: -24 + (z + 60) * 0.46 - 4,
+                             [-62, -70, -78, -86, -94, -102], sd * 14.0, side=sd), "polymer")
+        body.add(screw_heads([(-60, RC_Z - 8), (110, RC_Z - 8)], sd * RC_R, side=sd, r=1.9), "steel")
+    body.add(cyl((-82, -9.5, 44), (-82, 9.5, 44), 9.6), "steel_dark")              # drum sight face
+    body.add(swivel(REC_F + 8, -22), "steel")                                       # front sling loop
+
     a.align = {"bore_y": 0, "rail_top": 0.034, "sight_y": 0.053, "rail_z0": 0.156, "rail_z1": 0.26, "rail_side": 0.019, "rail_under": -0.018}
     return a

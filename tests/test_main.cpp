@@ -473,8 +473,12 @@ struct GameTest {
     size_t carCount() const { return game.cars.size(); }
     size_t roadCount() const { return game.roads.size(); }
     const Car& car(size_t i) const { return game.cars[i]; }
+    void hurtCar(size_t i, double d) { game.damageCar(i, d, game.cars[i].x, game.cars[i].y); }
+    void hurtWall(int i, double d) { game.damageWall(i, d, 0, 0, true); }
     Player& me() { return game.player; }
     void aimToggle() { game.toggleAim(); }
+    void inspectKey() { game.inspectGun(); }
+    bool inspecting() const { return game.inspectT >= 0; }
     bool aimLatched() const { return game.aimLatched; }
     void laserKey() { game.toggleLaser(); }
     double jumpH() { return game.player.jumpH; }
@@ -4869,6 +4873,61 @@ TEST(a_car_drives_its_road_and_throws_you_out_of_it) {
     CHECK(office.carCount() == 0);                      // no roads indoors
 }
 
+TEST(a_car_has_500_hp_then_burns_out_blows_up_and_stays) {
+    GameTest t(0, 1, false);
+    CHECK(t.car(0).hp == 500);
+    t.hurtCar(0, 499);
+    CHECK(!t.car(0).wrecked);
+    const double x0 = t.car(0).x, y0 = t.car(0).y;
+    t.hurtCar(0, 5);
+    CHECK(t.car(0).wrecked && t.car(0).speed == 0);
+    t.run(2.0);
+    CHECK(std::hypot(t.car(0).x - x0, t.car(0).y - y0) < 1.0);   // it stays where it burnt out
+    // A parked car prop: 500 hp, rounds count, and the shell stays (still blocks).
+    GameTest p;
+    placeProp(p, WallMat::Car, {1700, 1000, 176, 82});
+    CHECK(p.hp(4) == 500);
+    p.hurtWall(4, 300);
+    CHECK(p.hp(4) == 200);
+    p.hurtWall(4, 250);
+    CHECK(p.hp(4) < 0 && !p.isFree(1780, 1040, 20));
+}
+
+TEST(h_inspects_the_gun_and_firing_aiming_or_a_swap_ends_it) {
+    GameTest t;
+    t.placePlayer(1200, 1045, 0);
+    CHECK(!t.inspecting());
+    t.inspectKey();
+    CHECK(t.inspecting());
+    t.run(1.0);
+    CHECK(t.inspecting());
+    t.run(bal::INSPECT_TIME);                       // it ends by itself
+    CHECK(!t.inspecting());
+    t.inspectKey();
+    t.inspectKey();                                 // H again puts it back
+    CHECK(!t.inspecting());
+    t.inspectKey();
+    t.selectKey(1);
+    t.run(0.1);
+    CHECK(!t.inspecting());                         // a swap ends it
+    t.inspectKey();
+    InputState aim;
+    aim.aimHeld = true;
+    t.run(0.1, aim);
+    CHECK(!t.inspecting());                         // so does aiming
+    t.aimToggle();
+    t.inspectKey();
+    CHECK(!t.inspecting());                         // and you cannot start while aiming
+}
+
+TEST(a_suppressed_shot_is_95_db_for_every_gun) {
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        if (loadout::def(w).suppressedDb > 0) {
+            CHECK_MSG(loadout::def(w).suppressedDb == 95, "weapon %d is %.0f dB", w, loadout::def(w).suppressedDb);
+        }
+    }
+}
+
 TEST(b_latches_aim_until_pressed_again_or_you_sprint) {
     GameTest t;
     t.placePlayer(1200, 1045, 0);
@@ -6451,7 +6510,7 @@ TEST(default_bindings_match_the_documented_layout) {
         {ACT_LEAN_LEFT, 'Q'}, {ACT_LEAN_RIGHT, 'E'}, {ACT_JUMP, 32}, {ACT_INTERACT, 'F'}, {ACT_FIRE, kMouseBase},
         {ACT_FIRE_ALT, kKeyNone}, {ACT_AIM, kMouseBase + 1}, {ACT_RELOAD, 'R'}, {ACT_MELEE, 'Z'}, {ACT_FIRE_MODE, 'V'},
         {ACT_PRIMARY, '1'}, {ACT_SECONDARY, '2'}, {ACT_UTIL1, '3'}, {ACT_UTIL2, '4'}, {ACT_MEDKIT, '5'},
-        {ACT_LASER, 'J'}, {ACT_FLASHLIGHT, 'Y'}, {ACT_NVG, 'N'}, {ACT_INVENTORY, 'G'}, {ACT_AIM_TOGGLE, 'B'},
+        {ACT_LASER, 'J'}, {ACT_FLASHLIGHT, 'Y'}, {ACT_NVG, 'N'}, {ACT_INVENTORY, 'G'}, {ACT_AIM_TOGGLE, 'B'}, {ACT_INSPECT, 'H'},
     };
     for (const auto& e : expect) {
         CHECK_MSG(s.keys[e.a] == e.key, "%s is %d, expected %d", actionName(e.a), s.keys[e.a], e.key);

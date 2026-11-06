@@ -3,6 +3,7 @@
 _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
 
 ## Status
+- v11.18.0 (user batch): ADS blur less; scopes keep gun back visible (clip below lens, no drop); optics centred on lens; M24 built-in and 4x/6x/8x scopes shortened; H inspect (`inspectT`, `gunmodel::inspectTilt`, `--inspect F`); bullet whiz (`BULLET_WHIZ_RANGE`, assets/sounds/bullet_whiz.wav from Openverse 90783); suppressed 95 dB for all guns; cars 500 HP (`Car::hp/wrecked`, parked `WallMat::Car` hp 500, wreck stays dark, blast); extra detail on every gun and melee (tools/modelgen/mg/detail.py). `make test` 241 tests, 0 failures. Open: red dot/holo alignment judged by screenshots only.
 - v11.16.0: every sound replaced from api.openverse.org (see section below). `make test` **238 tests, 0 failures** (the sound-asset test bounds were loosened for the shorter, quieter recorded files).
 - Phase: generated models for everything (v11.15.0). `make` clean, `make test` **238 tests, only failure is the sound-asset test (assets/gunshot.wav and gun-reload.wav deleted upstream in 4af2dbe)**.
 - Branch: main.

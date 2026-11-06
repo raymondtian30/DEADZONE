@@ -163,6 +163,22 @@ bool loadFrom(const std::string& dir, int id, Part& out) {
     } else if (slot == attach::GRIP) {
         origin = {(lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2};
     }
+    if (slot == attach::OPTIC) {
+        // The sight line is the middle of the rear lens, not the middle of everything: a turret or a clamp on one side
+        // must not pull the tube off the line the reticle sits on.
+        double sx0 = 1e18, sx1 = -1e18;
+        for (const gltf::Tri& t : tris) {
+            for (const m3::V3& q : t.p) {
+                if (q.z < lo.z + 0.04 * (hi.z - lo.z)) {
+                    sx0 = std::min(sx0, q.x);
+                    sx1 = std::max(sx1, q.x);
+                }
+            }
+        }
+        if (sx1 > sx0) {
+            origin.x = (sx0 + sx1) / 2;
+        }
+    }
     auto toCm = [&](m3::V3 q) { return (q - origin) * scale; };
     const double lenCm = (hi.z - lo.z) * scale;
     out.length = lenCm;

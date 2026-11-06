@@ -226,6 +226,8 @@ struct Car {
     double turn = -1;       // U-turn progress 0..1 (-1: driving straight)
     double x = 0, y = 0, heading = 0;   // where it is now (from the above)
     uint8_t paint = 0;
+    double hp = bal::CAR_HP;
+    bool wrecked = false;   // burnt out: stands where it is, dark, as cover
 };
 
 struct Bullet {
@@ -242,6 +244,7 @@ struct Bullet {
     double speed = cfg::PLAYER_BULLET_SPEED;
     double life = cfg::PLAYER_BULLET_LIFE;
     bool enemy = false;
+    bool whizzed = false;   // already made its flyby sound past the player
     double damage = 25;
     double power = 70;   // wall penetration left (world/Materials.h)
 

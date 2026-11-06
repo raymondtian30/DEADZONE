@@ -75,6 +75,7 @@ void Game::onMapBuilt() {
 
 void Game::resetRound() {
     aimLatched = false;
+    inspectT = -1;
     paneAge.clear();
     bullets.clear();
     enemyBullets.clear();
@@ -251,6 +252,7 @@ void Game::addMouseLook(double dx, double dy) {
 }
 
 void Game::pressTrigger() {
+    inspectT = -1;
     if (medEquipped) {
         useMedkit();      // click uses the medkit in hand
         return;
@@ -565,7 +567,21 @@ void Game::moveToCenter() {
     player.angle = 0.6;
 }
 
+void Game::inspectGun() {
+    if (inspectT >= 0) {
+        inspectT = -1;   // H again puts it back
+        return;
+    }
+    if (player.health <= 0 || player.holstered || utilEquipped || medEquipped || player.reloading || player.healT > 0
+        || player.meleeT > 0 || throwT > 0 || ads01 > 0.05 || aimLatched) {
+        return;
+    }
+    inspectT = 0;
+    inspectSlot = player.weapon;
+}
+
 void Game::toggleAim() {
+    inspectT = -1;
     if (player.health <= 0 || player.holstered || utilEquipped || medEquipped) {
         aimLatched = false;
         return;

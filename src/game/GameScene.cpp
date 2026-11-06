@@ -210,7 +210,7 @@ void Game::applyAimFocus() {
         box(tmp, small, false);
     }
     // Blend the soft copy over the sharp picture, by distance from the middle.
-    const double strength = ads01 * 0.9;
+    const double strength = ads01 * 0.6;
     parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {
         for (int y = yBegin; y < yEnd; y++) {
             const double ny = (y + 0.5 - HEIGHT / 2.0) / (HEIGHT / 2.0);
@@ -219,7 +219,7 @@ void Game::applyAimFocus() {
             const double ty = fy - y0;
             for (int x = 0; x < WIDTH; x++) {
                 const double nx = (x + 0.5 - WIDTH / 2.0) / (WIDTH / 2.0);
-                double t = (std::sqrt(nx * nx + ny * ny) - 0.22) / 0.5;
+                double t = (std::sqrt(nx * nx + ny * ny) - 0.3) / 0.55;
                 if (t <= 0) {
                     continue;
                 }

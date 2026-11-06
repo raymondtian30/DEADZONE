@@ -97,5 +97,18 @@ def build():
     trig = a.part("trigger", budget=300)
     trig.add(slab([(-1, -28), (5, -28), (4, -34), (0, -42), (-4, -46), (-3, -38)], -2.5, 2.5), "steel_black")
 
+    # ---- extra detail ----
+
+    # Gas tube clamps, cleaning rod knob, stock and grip texture, receiver screws.
+    body.add(ring_marks(200, 266, 10.6, 2, z=22.0, width=5.0), "steel_black")
+    body.add(sphere((516, 0, -14), 3.9), "steel")
+    for sd in (1, -1):
+        body.add(ridges(-372, -346, -104, -28, sd * 18.0, 8, side=sd, along="x"), "wood_dark")
+        body.add(grip_ridges(lambda z: -46 + (z + 28) * 0.405 + 5, lambda z: -24 + (z + 60) * 0.414 - 4,
+                             [-66, -74, -82, -90, -98, -106], sd * 14.0, side=sd), "plum")
+        body.add(screw_heads([(-70, -4), (60, -4)], sd * W, side=sd, r=1.8), "steel")
+    body.add(box(REC_F + 4, REC_F + 24, -3, 3, 33, 38), "steel_black")              # rear sight leaf slider
+    body.add(ring_marks(444, 476, 11.7, 3, width=2.0), "steel_black")
+
     a.align = {"bore_y": 0, "rail_top": 0.021, "sight_y": 0.048, "rail_z0": 0.146, "rail_z1": 0.304, "rail_side": 0.019, "rail_under": -0.022}
     return a

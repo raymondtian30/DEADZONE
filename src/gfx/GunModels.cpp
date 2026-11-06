@@ -185,7 +185,8 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
     if (const attachmodel::Part* part = mini ? nullptr : fileAttach(optic)) {
         // A model file: its mount on the rail, its middle where the built-in sight's middle is.
         const bool scope = optic == attach::SCOPE4 || optic == attach::SCOPE6 || optic == attach::SCOPE8;
-        const double zc = z0 + (scope ? 16.0 : 6.0);
+        // A scope keeps its eyepiece where it always was (about z0 - 1), whatever its length; a sight is centred.
+        const double zc = scope ? z0 - 1.0 + part->length * 0.5 : z0 + 6.0;
         addPart(b, *part, Mat3{}, 0, baseY, zc);
         const double aim = baseY + part->sightY;
         if (optic == attach::RED_DOT || optic == attach::HOLO) {
@@ -1466,14 +1467,15 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         out.sight = B::v(0, aimH, 0);
     } else if (s.optic == 2) {
         const double dy = railTop - 6.0;   // a model-file gun's rail may sit higher or lower than the built-in one
+        // A compact variable scope, about 28 cm from eyepiece to objective (it used to be 64 cm).
         b.box(-1.2, 5.8 + dy, 0, 1.2, 7.6 + dy, 3, kBlack);                           // rings
-        b.box(-1.2, 5.8 + dy, 34, 1.2, 7.6 + dy, 37, kBlack);
-        b.cyl(0, 9.2 + dy, -6, 0, 9.2 + dy, 46, 2.3, 2.3, 8, RGBA(24, 26, 30));       // main tube
-        b.cyl(0, 9.2 + dy, 46, 0, 9.2 + dy, 54, 3.5, 3.5, 8, RGBA(18, 19, 22));       // objective bell
+        b.box(-1.2, 5.8 + dy, 12, 1.2, 7.6 + dy, 15, kBlack);
+        b.cyl(0, 9.2 + dy, -6, 0, 9.2 + dy, 11, 2.3, 2.3, 8, RGBA(24, 26, 30));       // main tube
+        b.cyl(0, 9.2 + dy, 11, 0, 9.2 + dy, 18, 3.5, 3.5, 8, RGBA(18, 19, 22));       // objective bell
         b.cyl(0, 9.2 + dy, -6, 0, 9.2 + dy, -10, 3.0, 2.4, 8, RGBA(18, 19, 22));      // eyepiece
-        b.box(-0.8, 11.5 + dy, 14, 0.8, 13.4 + dy, 17, kMetal);                       // elevation turret
-        b.box(2.3, 8.4 + dy, 14, 4.0, 10.0 + dy, 17, kMetal);                         // windage turret
-        b.emissive(-2.8, 6.4 + dy, 54.1, 2.8, 6.4 + dy, 54.1, 2.8, 12.0 + dy, 54.1, -2.8, 12.0 + dy, 54.1, RGBA(80, 150, 210));
+        b.box(-0.8, 11.5 + dy, 4, 0.8, 13.4 + dy, 7, kMetal);                         // elevation turret
+        b.box(2.3, 8.4 + dy, 4, 4.0, 10.0 + dy, 7, kMetal);                           // windage turret
+        b.emissive(-2.8, 6.4 + dy, 18.1, 2.8, 6.4 + dy, 18.1, 2.8, 12.0 + dy, 18.1, -2.8, 12.0 + dy, 18.1, RGBA(80, 150, 210));
         aimH = 9.2 + dy;   // the scope's centre line (a model-file gun's own sight height is its front post)
         out.sight = B::v(0, aimH, -10);
     } else {
@@ -2171,6 +2173,29 @@ ReloadTilt reloadTilt(int weapon, double dip) {
         r.roll = -0.12 * dip;
         r.pivot = {0.0, -0.05, -0.12};
     }
+    return r;
+}
+
+ReloadTilt inspectTilt(int weapon, double t) {
+    ReloadTilt r;
+    if (t <= 0 || t >= 1) {
+        return r;
+    }
+    auto ss = [](double a, double b, double x) {
+        x = std::max(0.0, std::min(1.0, (x - a) / (b - a)));
+        return x * x * (3 - 2 * x);
+    };
+    const double up = ss(0.0, 0.16, t) * (1.0 - ss(0.88, 1.0, t));   // brought up and in, then lowered
+    const double u = std::max(0.0, std::min(1.0, (t - 0.16) / 0.72));
+    const double turn = std::sin(u * 2.0 * 3.14159265358979);                         // left side, back through the middle, right side
+    const loadout::GunStyle st = loadout::def(weapon).style;
+    const bool handgun = st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver
+            || st == loadout::GunStyle::MachinePistol;
+    r.move = {-0.05 * up, 0.075 * up, handgun ? 0.07 * up : 0.12 * up};
+    r.pitch = 0.2 * up - 0.12 * std::fabs(turn) * up;
+    r.yaw = -1.05 * turn * up;
+    r.roll = 0.16 * turn * up;
+    r.pivot = handgun ? m3::V3{0.0, -0.06, -0.02} : m3::V3{0.0, -0.05, -0.12};
     return r;
 }
 

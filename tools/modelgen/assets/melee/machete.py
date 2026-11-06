@@ -16,4 +16,11 @@ def build():
     p.add(blade, "steel_black")
     p.add(slab([(10, -24), (300, -30), (380, -26), (440, 6), (430, 4), (372, -21), (300, -25), (10, -20)], -2.5, 2.5),
           "steel_bright")
+    # ---- extra detail ----
+
+    p.add(cyl((-100, -12.6, 0), (-100, 12.6, 0), 3.0), "brass")                              # third rivet
+    p.add(box(2, 40, -2.6, 2.6, -22, 20), "steel_bright")                                    # ricasso
+    for k in range(7):
+        p.add(box(60 + k * 36, 64 + k * 36, -2.7, 2.7, 22.0, 24.0), "steel_dark")           # spine nicks
+
     return a

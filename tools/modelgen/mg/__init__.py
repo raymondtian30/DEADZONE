@@ -8,3 +8,4 @@ written as binary glTF (.glb) into assets/models/. See tools/modelgen/README.md.
 from .shapes import *  # noqa: F401,F403
 from .asset import Asset, Part, MATERIALS  # noqa: F401
 from .gunbits import *  # noqa: F401,F403
+from .detail import *  # noqa: F401,F403

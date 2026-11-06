@@ -64,5 +64,14 @@ def build():
     trig = a.part("trigger", budget=300)
     trig.add(slab([(0, -38), (6, -38), (4, -48), (0, -58), (-4, -60), (-3, -50)], -2.5, 2.5), "steel_black")
 
+    # ---- extra detail ----
+
+    # Checkering on the wrist and forend-side of the stock, receiver details, magazine tube bands.
+    for sd in (1, -1):
+        body.add(checker(-190, -128, -62, -26, sd * 19.0, side=sd, nx=9, nz=6), "wood_dark")
+        body.add(screw_heads([(-52, -30), (120, -30)], sd * W, side=sd, r=2.2), "steel")
+    body.add(ring_marks(REC_F + 20, 500, 12.8, 3, z=TUBE_Z, width=3.0), "steel_black")
+    body.add(box(60, 90, W - 0.4, W + 1.0, -14, -4), "steel_dark")                   # loading gate (left)
+
     a.align = {"bore_y": 0, "rail_top": 0.017, "sight_y": 0.019, "hand_z": 0.30, "rail_z0": 0.224, "rail_z1": 0.376, "rail_side": 0.021, "rail_under": -0.042}
     return a

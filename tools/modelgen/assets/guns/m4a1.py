@@ -100,5 +100,17 @@ def build():
     trig = a.part("trigger", budget=300)
     trig.add(slab([(-3, -20), (3, -20), (2, -30), (-2, -40), (-6, -44), (-5, -36), (-4, -28)], -2.5, 2.5), "steel_black")
 
+    # ---- extra detail ----
+
+    # Buffer tube adjustment notches, stock and grip texture, lower receiver screws, gas block ring.
+    body.add(ring_marks(-256, -198, 15.9, 7, z=2.0), "alu_black")
+    for sd in (1, -1):
+        body.add(ridges(-302, -284, -62, -22, sd * 17.0, 6, side=sd, along="x"), "polymer")
+        body.add(screw_heads([(-60, -26), (70, -19)], sd * W_LO, side=sd, r=1.8), "steel")
+        body.add(grip_ridges(lambda z: -42 + (z + 27) * 0.41 + 5, lambda z: -26 - max(0.0, -66 - z) * 0.38 - 4,
+                             [-62, -70, -78, -86, -94, -102], sd * 13.5, side=sd), "polymer")
+    body.add(ring_marks(UP_F + 190, 246, 7.8, 3, width=2.2), "steel_black")        # barrel under the rails: clamps
+    body.add(box(UP_R - 10, UP_R - 2, -W_LO + 0.5, W_LO - 0.5, 0.0, 9.0), "steel_dark")   # buffer retainer pin housing
+
     a.align = {"bore_y": 0, "rail_top": 0.0294, "sight_y": 0.066, "rail_z0": 0.080, "rail_z1": 0.250, "rail_side": 0.026, "rail_under": -0.026}
     return a

@@ -62,5 +62,16 @@ def build():
     ext.add(rounded(box(12, 84, -11, 11, -44, -104), 2.0, axis="y"), "steel_black")
     ext.add(box(10, 86, -12, 12, -104, -110), "polymer_dark")
 
+    # ---- extra detail ----
+
+    # Stock screws, forend stipple, barrel thread protector, cocking indicator.
+    for sd in (1, -1):
+        body.add(screw_heads([(-340, 2), (-300, 2), (-260, 2)], sd * 20.0, side=sd, r=2.4), "steel")
+        body.add(checker(200, 330, -42, -12, sd * 20.0, side=sd, nx=9, nz=4), "polymer_od")
+        body.add(checker(-110, -80, -92, -66, sd * 20.0, side=sd, nx=4, nz=4), "polymer_od")
+    body.add(tube(704, 727, 11.8), "steel_dark")
+    body.add(ring_marks(706, 724, 12.2, 3, width=1.6), "steel_black")
+    body.add(cyl((-74, 0, 6), (-88, 0, 6), 3.2), "steel_bright")
+
     a.align = {"bore_y": 0, "rail_top": 0.0264, "sight_y": 0.058, "rail_z0": 0.19, "rail_z1": 0.33, "rail_side": 0.02, "rail_under": -0.048}
     return a

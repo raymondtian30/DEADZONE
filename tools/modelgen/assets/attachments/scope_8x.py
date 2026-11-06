@@ -1,4 +1,4 @@
-"""Riflescope, scope_8x: 330 mm long, 30 mm objective radius, rings on the rail. Frame: mm, +X forward, +Z up,
+"""Riflescope, scope_8x: 235 mm long, 30 mm objective radius, rings on the rail. Frame: mm, +X forward, +Z up,
 mount bottom at z = 0. Seen through the game's scope overlay when aiming."""
 import os
 import sys
@@ -8,4 +8,4 @@ from _scope import scope  # noqa: E402
 
 
 def build():
-    return scope("scope_8x", 330, 30, axis=46, parallax=True)
+    return scope("scope_8x", 235, 30, axis=46, parallax=True)

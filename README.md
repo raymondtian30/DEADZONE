@@ -51,6 +51,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Left mouse | Fire (with a gun in hand). With a utility in hand: **hold** to aim (the arc shows after a moment), **release** to throw. With a medkit in hand: click to use it |
 | Right mouse | Aim down sights (hold) |
 | B | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
+| H | Inspect gun: the gun is brought up and turned to show both sides (about 4 s). Firing, aiming, reloading, a swap, a swing or sprinting ends it; H again puts it back |
 | Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
 | Space | Jump (clears waist-high cover; no jumping from a crouch) |
@@ -206,7 +207,11 @@ How the floors are generated is in `addFloors()` and `makeFloor()` in [src/world
 - **Red drums explode** (yellow band across the middle): a blast that hurts whoever is near, and sets off the next drum. Other colours are just drums.
 - **Lights.** Every room has ceiling lights and every street lamp is a light (lamps only matter after dark). Aim up and shoot a fixture, or catch it in a grenade or drum blast, and it goes out: the spot it lit gets darker, with the scene dimmed there, and standing in it makes you a little harder to spot (enemy sight range 8% shorter and detection 15% slower at the darkest). Light is blocked by walls, and a map with every light working looks exactly as it always did. Tuning: `SHADOW_RANGE` and `SHADOW_DETECT` in [src/core/Balance.h](src/core/Balance.h).
 
-**Aiming down sights.** The gun sits closer to your eye so the receiver and rails fill the view around the sights, the world outside the sight picture goes soft (blurred) and the screen edges darken more the further the sights are up. Behind a scope lens the lens ring is unchanged.
+**Aiming down sights.** The gun sits closer to your eye so the receiver and rails fill the view around the sights, the world outside the sight picture goes soft (blurred) and the screen edges darken more the further the sights are up. Behind a scope lens the lens ring is unchanged. Scopes work the same way: your eye is on the sight line, the lens ring is the glass in front of it, and the back of the gun shows below the rim. The 4x, 6x and 8x scopes and the sniper's own scope are now short (about 19 to 28 cm), and optics are centred on the sight line so the reticle sits in the middle of the window.
+
+**Bullets whizzing past.** A soldier's round that misses you by less than 1.3 m makes the supersonic flyby crack (once per round, from where it passed). Sound: Bullet_Flyby_3 by kMoon (CC-BY, see [assets/sounds/OPENVERSE_CREDITS.md](assets/sounds/OPENVERSE_CREDITS.md)).
+
+**Cars have 500 HP.** Every car, driving or parked, takes damage from your rounds (`CAR_HP` in [src/core/Balance.h](src/core/Balance.h)) and from blasts. At zero it blows up (a blast of 260 units radius that hurts you and soldiers, and sets off cars next to it) and the burnt-out shell stays where it stands, dark and smoking, as cover. Traffic turns round rather than wait behind a wreck.
 
 ### Aiming up and down
 
@@ -291,7 +296,7 @@ hear it.
 |---|---|
 | Crouch step / walk step / sprint step | 35 / 50 / 84 |
 | Lockpick click / quiet door / reload | 26 / 34 / 58 |
-| Suppressed rifle shot | 118 |
+| Suppressed shot (every gun) | 95 |
 | Door kick | 88 |
 | Pistol / rifle | 155 / 158 |
 | Grenade / flashbang | 175 / 172 |
@@ -414,4 +419,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.17.1
+version 11.18.0

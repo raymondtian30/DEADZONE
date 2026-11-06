@@ -172,6 +172,9 @@ uint64_t Game::worldSignature() const {
         add(static_cast<uint64_t>(static_cast<uint32_t>(r.x)) << 32 | static_cast<uint32_t>(r.y));
         add(static_cast<uint64_t>(static_cast<uint32_t>(r.width)) << 32 | static_cast<uint32_t>(r.height));
         add(static_cast<uint64_t>(wallHeight[i] * 1000) << 16 | wallTint[i] << 8 | static_cast<uint8_t>(wallMat[i]));
+        if (wallMat[i] == WallMat::Car && i < wallHp.size() && wallHp[i] < 0) {
+            add(9);   // a burnt-out parked car draws dark
+        }
     }
     add(brokenPanes.size());
     uint64_t panes = 0;
@@ -426,7 +429,8 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             case WallMat::Car: {
                 MeshData car;
-                carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top, pickColour(kCars, 5, tint % 5));
+                const bool wreck = i < wallHp.size() && wallHp[i] < 0;
+                carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top, wreck ? 0x1c1b1a : pickColour(kCars, 5, tint % 5));
                 placeMesh(m, car, cxw, cyw, alongX ? 0.0f : 1.5707963f);
                 break;
             }
@@ -725,7 +729,7 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
     static const uint32_t kCarPaints[] = {0xc0262a, 0x2a56a8, 0xe8e8e4, 0x2c2e34, 0xd8b030};
     for (const Car& c : cars) {
         w3d::MeshData car;
-        carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, kCarPaints[c.paint % 5]);
+        carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, c.wrecked ? 0x1c1b1a : kCarPaints[c.paint % 5]);
         placeMesh(m, car, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
     }
     // Bullet holes: a dark pit in a ring of chipped, paler surface.

@@ -19,7 +19,7 @@ inline constexpr double NOISE_SPRINT_STEP = 84;
 inline constexpr double NOISE_RELOAD = 58;
 inline constexpr double NOISE_RIFLE = 158;
 inline constexpr double NOISE_PISTOL = 155;
-inline constexpr double NOISE_RIFLE_SUPPRESSED = 118;
+inline constexpr double NOISE_RIFLE_SUPPRESSED = 95;    // every suppressed shot, whatever the gun
 inline constexpr double NOISE_EXPLOSION = 175;
 inline constexpr double NOISE_DOOR_KICK = 88;
 inline constexpr double NOISE_DOOR_OPEN = 50;         // enemies barging through
@@ -280,6 +280,10 @@ inline constexpr int ENEMY_COUNT = 10;
 inline constexpr double CAR_SPEED = 420;       // units per second on a clear road (the player walks at 230)
 inline constexpr double CAR_TURN_SPEED = 190;  // through a U-turn
 inline constexpr double CAR_LEN = 176, CAR_WID = 82;
+inline constexpr double BULLET_WHIZ_RANGE = 130;   // a soldier's round that misses by less than this whizzes past you
+inline constexpr double INSPECT_TIME = 4.2;   // seconds the H gun inspection takes
+inline constexpr double CAR_HP = 500;          // a car burns out and blows up at zero
+inline constexpr double CAR_BLAST_RADIUS = 260, CAR_BLAST_DAMAGE = 80;
 inline constexpr double CAR_HIT_DAMAGE = 30;   // at full speed; less when slower
 inline constexpr double CAR_KNOCK_DECAY = 6;   // how fast a knocked body slides to a stop (per second)
 inline constexpr double GRENADE_FUSE = 2.2;

@@ -278,6 +278,7 @@ public:
                                   double zoom = 1) const;
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
+    void inspectGun();   // H: turn the gun in front of you to look it over (ends on firing, aiming, reloading, a swap or sprint)
     void toggleAim();   // B: aim down the sights / scope until pressed again (or the gun changes, or you sprint)
 
     // ---- time of day and weather ----
@@ -350,6 +351,10 @@ public:
         player.score += pts;
         profile_.xp = std::max(0, profile_.xp + pts);
     }
+    void inspectAt(double frac) {
+        inspectGun();
+        inspectT = std::max(0.0, std::min(0.999, frac)) * bal::INSPECT_TIME;
+    }
     // Screenshots: empty the magazine and freeze-frame a reload at `frac` of the way through (add --frames 2).
     void startReloadAt(double frac) {
         player.mag[player.weapon] = 0;
@@ -377,6 +382,9 @@ private:
     void carPose(Car& c) const;
     bool carPathBlocked(const Car& c) const;
     void carHits(Car& c);
+    void damageCar(size_t i, double damage, double x, double y);   // a round or blast on a driving car; at 0 hp it blows up
+    bool bulletHitsCar(const Bullet& bullet, const BulletPath& path);
+    void wreckParkedCar(int wallIdx);   // a parked car prop at 0 hp: blast, and it stays as a burnt-out shell
     // Change floors. seamless: walked across on a staircase, so you keep your place, speed and view (no fade).
     void switchLevel(int to, Vec2 arrive, bool seamless = false);
     void updateStairs(double dt);
@@ -898,6 +906,8 @@ private:
     double sinceShot = 9;       // seconds since the last round left the barrel
     int burstShots = 0;         // rounds in the current burst: recoil builds up
     double bob = 0;
+    double inspectT = -1;      // seconds into the gun inspection, -1 when not inspecting
+    int inspectSlot = -1;
     bool aimLatched = false;   // B pressed: aiming until B again (see toggleAim)
     struct BulletHole {
         float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
@@ -1099,7 +1109,7 @@ private:
         SampleId rifle = -1, pistol = -1, suppressed = -1, rifleFar = -1, explosion = -1;
         SampleId smg = -1, shotgun = -1, sniper = -1, revolver = -1, shotgunPump = -1, shotgunReload = -1, shotgunShell = -1;
         SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
-        SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1;
+        SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1, bulletWhiz = -1;
         SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload
         std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
         // Synthesised sets (tools/make_gun_sounds.py, tools/make_step_sounds.py). Empty = fall back to the old samples.

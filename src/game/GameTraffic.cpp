@@ -162,9 +162,129 @@ void Game::carHits(Car& c) {
     }
 }
 
+// A round or blast on a driving car. At zero hit points it blows up: a blast that hurts whoever is near, and the
+// shell stays where it stands, dark and smoking, as cover.
+void Game::damageCar(size_t i, double damage, double x, double y) {
+    Car& c = cars[i];
+    if (c.wrecked) {
+        return;
+    }
+    c.hp -= damage;
+    for (int k = 0; k < 4; k++) {
+        const double a = rand.nextDouble() * kPi * 2;
+        Particle p(x, y, std::cos(a) * 90, std::sin(a) * 90, 0.2 + rand.nextDouble() * 0.2, RGBA(255, 210, 120), 2);
+        p.vz = 0.3 + rand.nextDouble();
+        p.height01 = 0.2;
+        particles.push_back(p);
+    }
+    if (c.hp > 0) {
+        return;
+    }
+    c.hp = 0;
+    c.wrecked = true;
+    c.speed = 0;
+    c.turn = c.turn >= 0 ? c.turn : -1;
+    addBlastEffect(c.x, c.y, 1.0);
+    explosionSound(c.x, c.y);
+    emitSound(c.x, c.y, bal::NOISE_EXPLOSION - 4, sound::Category::Explosion, -1, 1.0);
+    for (int k = 0; k < 36; k++) {
+        const double a = rand.nextDouble() * kPi * 2;
+        const double sp = 100 + rand.nextDouble() * 380;
+        Particle p(c.x, c.y, std::cos(a) * sp, std::sin(a) * sp, 0.3 + rand.nextDouble() * 0.6,
+                   k < 14 ? RGBA(255, 170 + rand.nextInt(60), 70) : RGBA(60, 58, 56, 210), 3 + rand.nextInt(5));
+        p.vz = 0.4 + rand.nextDouble() * 1.5;
+        p.height01 = 0.2;
+        particles.push_back(p);
+    }
+    blast(c.x, c.y, bal::CAR_BLAST_RADIUS, bal::CAR_BLAST_DAMAGE, "BLOWN UP BY A CAR");
+}
+
+// The same for a parked car (a prop in the wall list): the wall stays, flagged by wallHp < 0.
+void Game::wreckParkedCar(int wallIdx) {
+    const size_t i = static_cast<size_t>(wallIdx);
+    const IRect r = walls[i];
+    const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
+    wallHp[i] = -1;
+    addBlastEffect(cx, cy, 1.0);
+    explosionSound(cx, cy);
+    emitSound(cx, cy, bal::NOISE_EXPLOSION - 4, sound::Category::Explosion, -1, 1.0);
+    for (int k = 0; k < 36; k++) {
+        const double a = rand.nextDouble() * kPi * 2;
+        const double sp = 100 + rand.nextDouble() * 380;
+        Particle p(cx, cy, std::cos(a) * sp, std::sin(a) * sp, 0.3 + rand.nextDouble() * 0.6,
+                   k < 14 ? RGBA(255, 170 + rand.nextInt(60), 70) : RGBA(60, 58, 56, 210), 3 + rand.nextInt(5));
+        p.vz = 0.4 + rand.nextDouble() * 1.5;
+        p.height01 = 0.2;
+        particles.push_back(p);
+    }
+    blast(cx, cy, bal::CAR_BLAST_RADIUS, bal::CAR_BLAST_DAMAGE, "BLOWN UP BY A CAR");
+}
+
+// Did this frame's flight of a player round meet a driving car (a low target: the body is about a third of
+// the wall height)? The round is spent on it.
+bool Game::bulletHitsCar(const Bullet& bullet, const BulletPath& path) {
+    if (bullet.height01 > 0.38 || bullet.height01 < 0.0) {
+        return false;
+    }
+    for (const BulletLeg& leg : path.legs) {
+        for (size_t i = 0; i < cars.size(); i++) {
+            const Car& c = cars[i];
+            const double hx = std::cos(c.heading), hy = std::sin(c.heading);
+            auto local = [&](double px, double py, double& lx, double& ly) {
+                lx = (px - c.x) * hx + (py - c.y) * hy;
+                ly = -(px - c.x) * hy + (py - c.y) * hx;
+            };
+            double ax, ay, bx, by;
+            local(leg.x0, leg.y0, ax, ay);
+            local(leg.x1, leg.y1, bx, by);
+            // Slab test of the segment against the car's box.
+            double t0 = 0, t1 = 1;
+            const double lo[2] = {-bal::CAR_LEN / 2, -bal::CAR_WID / 2}, hi[2] = {bal::CAR_LEN / 2, bal::CAR_WID / 2};
+            const double a[2] = {ax, ay}, d[2] = {bx - ax, by - ay};
+            bool ok = true;
+            for (int k = 0; k < 2 && ok; k++) {
+                if (std::fabs(d[k]) < 1e-9) {
+                    ok = a[k] >= lo[k] && a[k] <= hi[k];
+                } else {
+                    double ta = (lo[k] - a[k]) / d[k], tb = (hi[k] - a[k]) / d[k];
+                    if (ta > tb) {
+                        std::swap(ta, tb);
+                    }
+                    t0 = std::max(t0, ta);
+                    t1 = std::min(t1, tb);
+                    ok = t0 <= t1;
+                }
+            }
+            if (!ok) {
+                continue;
+            }
+            const double hitX = leg.x0 + (leg.x1 - leg.x0) * t0, hitY = leg.y0 + (leg.y1 - leg.y0) * t0;
+            Impact spark(hitX, hitY, bullet.verticalSpread);
+            spark.height01 = bullet.height01;
+            impacts.push_back(spark);
+            emitSound(hitX, hitY, 70, sound::Category::Impact, -1, 0.3);
+            damageCar(i, bullet.damage, hitX, hitY);
+            return true;
+        }
+    }
+    return false;
+}
+
 void Game::updateCars(double dt) {
     for (size_t i = 0; i < cars.size(); i++) {
         Car& c = cars[i];
+        if (c.wrecked) {
+            carPose(c);
+            carHits(c);
+            if (rand.nextDouble() < dt * 5) {   // smoke
+                Particle p(c.x, c.y, (rand.nextDouble() - 0.5) * 30, (rand.nextDouble() - 0.5) * 30, 0.9 + rand.nextDouble() * 0.7,
+                           RGBA(50, 48, 46, 170), 5 + rand.nextInt(4));
+                p.vz = 0.5 + rand.nextDouble() * 0.6;
+                p.height01 = 0.3;
+                particles.push_back(p);
+            }
+            continue;
+        }
         const Road& r = roads[static_cast<size_t>(c.road)];
         double ux, uy, len;
         roadAxis(r, ux, uy, len);
@@ -179,6 +299,7 @@ void Game::updateCars(double dt) {
         } else {
             const double left = c.dir > 0 ? len - c.along : c.along;
             double target = bal::CAR_SPEED;
+            bool wreckAhead = false;
             // Another car ahead in this lane: hang back.
             for (size_t j = 0; j < cars.size(); j++) {
                 const Car& o = cars[j];
@@ -188,9 +309,10 @@ void Game::updateCars(double dt) {
                 const double ahead = (o.along - c.along) * c.dir;
                 if (ahead > 0 && ahead < 330 && (o.dir == c.dir || o.turn >= 0)) {
                     target = 0;
+                    wreckAhead = wreckAhead || o.wrecked;   // no waiting behind a burnt-out car: turn round
                 }
             }
-            if (left < lane + 160 || (target > 0 && carPathBlocked(c))) {
+            if (left < lane + 160 || wreckAhead || (target > 0 && carPathBlocked(c))) {
                 c.turn = 0;   // the end of the road, or a block across it: turn round
             } else {
                 c.speed += std::clamp(target - c.speed, -900 * dt, 260 * dt);

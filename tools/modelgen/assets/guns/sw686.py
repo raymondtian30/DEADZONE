@@ -48,5 +48,14 @@ def build():
 
     trig = a.part("trigger", budget=300)
     trig.add(trigger_blade(), "stainless")
+    # ---- extra detail ----
+
+    # Grip checkering, frame screws, front sight insert.
+    for sd in (1, -1):
+        frame.add(grip_ridges(lambda z: grip_at(20, -22)[0] - (z + 25) * 0.2, lambda z: grip_at(20, 18)[0] - (z + 25) * 0.2,
+                              [-44, -52, -60, -68, -76, -84, -92, -100], sd * 18.0, side=sd), "wood")
+        frame.add(screw_heads([(-24, -14), (6, -24)], sd * 15.0, side=sd, r=2.0), "steel")
+    frame.add(box(246, 249, -1.0, 1.0, 26, 34), "red")                               # front sight insert
+
     a.align = {"hammer_y": 0.002, "hammer_z": -0.030, "cyl_y": CYL_Z / 1000, "chamber_r": 0.0125}
     return a
