@@ -37,6 +37,11 @@ inline int boxRounds(int magSize) {
 
 inline int slotsUsed(const loadout::Loadout& k) {
     int used = k.medkits * bal::MEDKIT_SLOTS;
+    int utilTotal = 0;
+    for (int n : k.utils) {
+        utilTotal += n;
+    }
+    used += std::max(0, utilTotal - bal::UTIL_EQUIP_SLOTS);   // the first three are on the belt
     const int guns[2] = {k.primary, k.secondary};
     for (int s = 0; s < 2; s++) {
         const int ms = loadout::def(guns[s]).magSize;
@@ -52,8 +57,8 @@ inline bool fits(const loadout::Loadout& k) {
 }
 
 inline bool sameKit(const loadout::Loadout& a, const loadout::Loadout& b) {
-    return a.primary == b.primary && a.secondary == b.secondary && a.util[0] == b.util[0] && a.util[1] == b.util[1]
-        && a.melee == b.melee && a.medkits == b.medkits && a.backpack == b.backpack && a.mags[0] == b.mags[0]
+    return a.primary == b.primary && a.secondary == b.secondary && a.utils[0] == b.utils[0] && a.utils[1] == b.utils[1]
+        && a.utils[2] == b.utils[2] && a.melee == b.melee && a.medkits == b.medkits && a.backpack == b.backpack && a.mags[0] == b.mags[0]
         && a.mags[1] == b.mags[1] && a.boxes[0] == b.boxes[0] && a.boxes[1] == b.boxes[1];
 }
 
@@ -66,10 +71,21 @@ inline void sanitize(loadout::Loadout& k) {
         k.mags[s] = std::max(0, std::min(bal::MAX_MAGS, k.mags[s]));
         k.boxes[s] = std::max(0, std::min(bal::MAX_BOXES, k.boxes[s]));
     }
+    for (int& n : k.utils) {
+        n = std::max(0, std::min(bal::MAX_UTILS, n));
+    }
     int* order[] = {&k.boxes[1], &k.boxes[0], &k.mags[1], &k.mags[0], &k.medkits};
-    for (int* n : order) {
-        while (*n > 0 && !fits(k)) {
-            (*n)--;
+    for (int i = 0; i < 5; i++) {
+        // Utilities go after the boxes, but only those in the backpack: the three on the belt take no room.
+        if (i == 2) {
+            for (int t = loadout::UTIL_COUNT - 1; t >= 0; t--) {
+                while (k.utils[t] > 0 && !fits(k) && k.utils[0] + k.utils[1] + k.utils[2] > bal::UTIL_EQUIP_SLOTS) {
+                    k.utils[t]--;
+                }
+            }
+        }
+        while (*order[i] > 0 && !fits(k)) {
+            (*order[i])--;
         }
     }
 }

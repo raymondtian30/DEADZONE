@@ -191,13 +191,13 @@ void Game::shootOne() {
     if (now - lastShot < wd.fireDelay) {
         return;
     }
-    if (player.reloading && triggerEdge && !utilEquipped && !medEquipped) {
+    if (player.reloading && triggerEdge && !utilEquipped && !medEquipped && !meleeEquipped) {
         if (!stopShellReload()) {
             triggerEdge = false;   // the press went into stopping the reload
             return;
         }
     }
-    if (player.reloading || utilEquipped || medEquipped) {
+    if (player.reloading || utilEquipped || medEquipped || meleeEquipped) {
         return;
     }
 
@@ -349,7 +349,9 @@ void Game::meleeKey() {
     player.reloading = false;
     player.reloadT = 0;
     player.burstLeft = 0;
+    const bool inHand = meleeEquipped;   // a swing with the blade out leaves it out
     unequipUtility();
+    meleeEquipped = inHand;
     const loadout::MeleeDef& md = loadout::melee(player.melee);
     player.meleeT = md.time;
     player.meleeStruck = false;
@@ -520,6 +522,15 @@ inv::Bag Game::backpackBag() const {
     }
     b.medkits = player.medkits;
     b.backpack = player.backpack;
+    for (int t = 0; t < loadout::UTIL_COUNT; t++) {
+        b.util[t] = player.util[t];
+    }
+    for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+        b.equipped[i] = player.utilSlot[i];
+        if (player.utilSlot[i] >= 0) {
+            b.util[player.utilSlot[i]]--;   // the bag holds only what is not on the belt
+        }
+    }
     return b;
 }
 
@@ -531,6 +542,18 @@ void Game::setBackpackBag(const inv::Bag& b) {
         player.boxes[i] = b.s[i].boxes;
     }
     player.medkits = b.medkits;
+    for (int t = 0; t < loadout::UTIL_COUNT; t++) {
+        player.util[t] = b.util[t];
+    }
+    for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+        player.utilSlot[i] = b.equipped[i];
+        if (b.equipped[i] >= 0) {
+            player.util[b.equipped[i]]++;
+        }
+    }
+    if (utilEquipped && (player.utilHeld < 0 || player.utilSlot[player.utilHeld] != player.utilSel)) {
+        unequipUtility();   // the one in hand was moved or dropped
+    }
     if (player.healT > 0 && player.medkits <= 0) {
         player.healT = 0;   // the last medkit was dropped mid-treatment
     }
@@ -1063,13 +1086,13 @@ void Game::updateGame(double dt) {
     if (inspectT >= 0) {
         inspectT += dt;
         if (inspectT >= bal::INSPECT_TIME || inspectSlot != player.weapon || input.fireHeld || input.aimHeld || input.sprint
-            || player.reloading || player.holstered || utilEquipped || medEquipped || player.health <= 0
+            || player.reloading || player.holstered || utilEquipped || medEquipped || meleeEquipped || player.health <= 0
             || player.meleeT > 0 || throwT > 0 || timeNow - firedT < 0.25) {
             inspectT = -1;
         }
     }
     // ---- ADS ----
-    if (player.sprinting || player.holstered || utilEquipped || medEquipped || player.health <= 0) {
+    if (player.sprinting || player.holstered || utilEquipped || medEquipped || meleeEquipped || player.health <= 0) {
         aimLatched = false;
     }
     double adsTarget = (input.aimHeld || aimLatched) && player.health > 0 && !player.holstered ? 1 : 0;
@@ -2092,7 +2115,7 @@ void Game::updateEffects(double dt) {
 // Recoil, ejected shell, procedural bob and sway.
 void Game::updateViewmodel(double dt) {
     muzzle = std::max(0.0, muzzle - dt * 6.0);
-    equipAnim += ((utilEquipped || medEquipped ? 1.0 : 0.0) - equipAnim) * std::min(1.0, dt * 10.0);
+    equipAnim += ((utilEquipped || medEquipped || meleeEquipped ? 1.0 : 0.0) - equipAnim) * std::min(1.0, dt * 10.0);
     if (gDown) {
         gDownT += dt;
     }

@@ -31,8 +31,8 @@ RGBA flashColorRgb(int c) {
 const char* actionName(int a) {
     static const char* const names[ACTION_COUNT] = {
         "MOVE FORWARD", "MOVE BACK", "MOVE LEFT", "MOVE RIGHT", "CROUCH", "SPRINT", "LEAN LEFT", "LEAN RIGHT",
-        "JUMP", "OPEN DOOR / INTIMIDATE", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "MELEE",
-        "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "UTILITY 1", "UTILITY 2", "MEDKIT",
+        "JUMP", "OPEN DOOR / INTIMIDATE", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "EQUIP MELEE",
+        "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "UTILITY (NEXT)", "UTILITY (BACK)", "MEDKIT",
         "LASER", "FLASHLIGHT", "NIGHT VISION", "CAMERA", "BIG MAP", "LOAD MAGAZINES", "BACKPACK", "AIM (TOGGLE)", "INSPECT GUN"};
     return names[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
@@ -41,8 +41,8 @@ const char* actionName(int a) {
 int defaultKey(int a) {
     static const int keys[ACTION_COUNT] = {
         'W', 'S', 'A', 'D', 'C', 340, 'Q', 'E',
-        32, 'F', 'X', kMouseBase + 0, kKeyNone, kMouseBase + 1, 'R', 'Z', 'V',
-        '1', '2', '0', '3', '4', '5', 'J', 'Y',
+        32, 'F', 'X', kMouseBase + 0, kKeyNone, kMouseBase + 1, 'R', '3', 'V',
+        '1', '2', '0', '4', kKeyNone, '5', 'J', 'Y',
         'N', 'P', 'M', 'U', 'G', 'B', 'H'};
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }

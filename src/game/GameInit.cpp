@@ -260,6 +260,10 @@ void Game::pressTrigger() {
     if (player.holstered) {
         return;
     }
+    if (meleeEquipped) {
+        meleeKey();       // click swings the blade in hand
+        return;
+    }
     if (utilEquipped) {
         if (!gDown) {     // hold to aim (the arc shows after a moment), release throws
             gDown = true;
@@ -289,36 +293,75 @@ void Game::selectKey(int slot) {
         return;
     }
     aimLatched = false;
-    if (!player.holstered && !utilEquipped && !medEquipped && player.weapon == slot) {
+    if (!player.holstered && !utilEquipped && !medEquipped && !meleeEquipped && player.weapon == slot) {
         toggleHolster();   // the key of the gun in hand puts it away
         return;
     }
     selectWeapon(slot);
 }
 
-void Game::utilityKey(int idx) {
-    if (player.health <= 0 || throwT > 0 || idx < 0 || idx > 1) {
+void Game::utilityKey(int dir) {
+    if (player.health <= 0 || throwT > 0) {
         return;
     }
-    const int type = kit.util[idx];
+    // The belt slots that hold something, in order.
+    std::vector<int> have;
+    for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+        if (player.utilSlot[i] >= 0) {
+            have.push_back(i);
+        }
+    }
     aimLatched = false;
-    if (utilEquipped && player.utilSel == type) {
+    if (have.empty()) {
         unequipUtility();
-        shootMsg("GUN READY");
+        shootMsg("NO UTILITIES ON YOUR BELT  -  DRAG SOME IN THE BACKPACK");
         return;
     }
-    player.utilSel = type;
+    int pos = -1;   // where the one in hand is in that list
+    if (utilEquipped) {
+        for (size_t k = 0; k < have.size(); k++) {
+            if (have[k] == player.utilHeld) {
+                pos = static_cast<int>(k);
+            }
+        }
+    }
+    int next = dir >= 0 ? pos + 1 : (pos < 0 ? static_cast<int>(have.size()) - 1 : pos - 1);
     unequipUtility();
-    if (player.util[type] <= 0) {
-        shootMsg(std::string("NO ") + loadout::utilDef(type).name);
+    if (next < 0 || next >= static_cast<int>(have.size())) {
+        shootMsg("GUN READY");   // past the last one: put it away
         return;
     }
+    const int slot = have[static_cast<size_t>(next)];
+    const int type = player.utilSlot[slot];
+    player.utilHeld = slot;
+    player.utilSel = type;
     utilEquipped = true;
     player.holstered = false;
     player.reloading = false;
     player.reloadT = 0;
     player.burstLeft = 0;
+    inspectT = -1;
     shootMsg(std::string(loadout::utilDef(type).name) + " READY  -  HOLD CLICK TO AIM, RELEASE TO THROW");
+}
+
+void Game::equipMeleeKey() {
+    if (player.health <= 0 || player.meleeT > 0 || throwT > 0) {
+        return;
+    }
+    aimLatched = false;
+    if (meleeEquipped) {
+        unequipUtility();
+        shootMsg("GUN READY");
+        return;
+    }
+    unequipUtility();
+    meleeEquipped = true;
+    player.holstered = false;
+    player.reloading = false;
+    player.reloadT = 0;
+    player.burstLeft = 0;
+    inspectT = -1;
+    shootMsg(std::string(loadout::melee(player.melee).name) + " READY  -  CLICK TO SWING");
 }
 
 void Game::medkitKey() {
@@ -426,10 +469,30 @@ void Game::applyLoadout() {
     for (int& n : player.util) {
         n = 0;
     }
-    for (int t : kit.util) {
-        player.util[t] = loadout::utilDef(t).count;
+    for (int& sl : player.utilSlot) {
+        sl = -1;
     }
-    player.utilSel = kit.util[0];
+    for (int t = 0; t < loadout::UTIL_COUNT; t++) {
+        player.util[t] = pk.utils[t];
+    }
+    // The first three go on the belt, grenades first; the rest ride in the backpack.
+    {
+        int slot = 0;
+        for (int t = 0; t < loadout::UTIL_COUNT; t++) {
+            for (int k = 0; k < pk.utils[t] && slot < bal::UTIL_EQUIP_SLOTS; k++) {
+                player.utilSlot[slot++] = t;
+            }
+        }
+    }
+    player.utilHeld = -1;
+    player.utilSel = loadout::UTIL_FRAG;
+    for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+        if (player.utilSlot[i] >= 0) {
+            player.utilSel = player.utilSlot[i];
+            break;
+        }
+    }
+    meleeEquipped = false;
     // The suppressor is a muzzle part fitted in the gunsmith: the gun deploys with whatever is on it.
     for (int slot = 0; slot < 2; slot++) {
         player.suppressors[slot] = attach::suppressorFitted(player.slotWeapon[slot], slotFit[slot])
@@ -479,6 +542,7 @@ Grenade Game::makeThrown(int type) const {
 void Game::unequipUtility() {
     utilEquipped = false;
     medEquipped = false;
+    meleeEquipped = false;
     gDown = false;
     traj.clear();
 }
@@ -489,12 +553,13 @@ void Game::throwUtility() {
     if (player.health <= 0 || throwT > 0) {
         return;
     }
-    if (player.util[type] <= 0) {
+    if (player.util[type] <= 0 || player.utilHeld < 0 || player.utilSlot[player.utilHeld] != type) {
         shootMsg(std::string("NO ") + loadout::utilDef(type).name);
         unequipUtility();
         return;
     }
     player.util[type]--;
+    player.utilSlot[player.utilHeld] = -1;   // one item a slot: the next one has to be dragged in from the backpack
     throwT = 0.5;
     throwKind = type;
     grenades.push_back(makeThrown(type));
@@ -572,7 +637,7 @@ void Game::inspectGun() {
         inspectT = -1;   // H again puts it back
         return;
     }
-    if (player.health <= 0 || player.holstered || utilEquipped || medEquipped || player.reloading || player.healT > 0
+    if (player.health <= 0 || player.holstered || utilEquipped || medEquipped || meleeEquipped || player.reloading || player.healT > 0
         || player.meleeT > 0 || throwT > 0 || ads01 > 0.05 || aimLatched) {
         return;
     }
@@ -582,7 +647,7 @@ void Game::inspectGun() {
 
 void Game::toggleAim() {
     inspectT = -1;
-    if (player.health <= 0 || player.holstered || utilEquipped || medEquipped) {
+    if (player.health <= 0 || player.holstered || utilEquipped || medEquipped || meleeEquipped) {
         aimLatched = false;
         return;
     }

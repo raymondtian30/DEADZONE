@@ -243,8 +243,8 @@ void Game::drawHUD(Canvas& g) {
 
     // The gun stays in view while aiming (sights lined up on the crosshair; behind a scope lens it sits below it).
     if (!thirdPerson && !(player.holstered && player.meleeT <= 0)) {
-        if (player.meleeT > 0) {
-            drawMelee(g);   // the blade replaces the gun for the length of the swing
+        if (player.meleeT > 0 || meleeEquipped) {
+            drawMelee(g);   // the blade replaces the gun for the length of the swing, and while it is out
         } else {
             // Behind a scope lens the gun sits as it does behind a red dot (eye on the sight line), but the lens is
             // the glass in front of your eye: only the part of the gun below its rim, the back of the gun, shows.
@@ -353,9 +353,9 @@ void Game::drawHUD(Canvas& g) {
         using namespace settings;
         const Settings& s = settings_;
         auto k = [&](Action a) { return keyName(s.keys[a]); };
-        const std::string hint = k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_UTIL1) + "/" + k(ACT_UTIL2) +
+        const std::string hint = k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_MELEE) + " Melee  " + k(ACT_UTIL1) +
                                  " Utility  " + k(ACT_MEDKIT) + " Medkit  " + k(ACT_INVENTORY) + " Backpack  " +
-                                 k(ACT_FIRE_MODE) + " Fire mode  " + k(ACT_RELOAD) + " Reload  " + k(ACT_MELEE) + " Melee  " +
+                                 k(ACT_FIRE_MODE) + " Fire mode  " + k(ACT_RELOAD) + " Reload  " +
                                  k(ACT_INTERACT) + " Door/Shout  " + k(ACT_LASER) + " Laser  " + k(ACT_FLASHLIGHT) +
                                  " Light  " + k(ACT_JUMP) + " Jump  " + k(ACT_AIM_TOGGLE) + " Aim  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) +
                                  " Lean  " + k(ACT_BIG_MAP) + " Map  Esc Menu";
@@ -476,9 +476,16 @@ void Game::drawStatusCard(Canvas& g) {
         g.setColor(RGBA(120, 230, 140));
         g.drawString("+" + std::to_string(player.medkits) + " MEDKIT", cardX + 92, hpBarY - 5);
     }
-    const std::string util = std::string(kShort[player.utilSel]) + " x" + std::to_string(player.util[player.utilSel]);
-    g.setColor(player.util[player.utilSel] > 0 ? RGBA(255, 255, 255, 210) : RGBA(255, 255, 255, 80));
-    g.drawString(util, cardX + cardW - 14 - g.stringWidth(util), hpBarY - 5);
+    {
+        // How many utilities are on the belt.
+        int onBelt = 0;
+        for (int sl : player.utilSlot) {
+            onBelt += sl >= 0 ? 1 : 0;
+        }
+        const std::string util = onBelt > 0 ? "UTIL x" + std::to_string(onBelt) : "NO UTIL";
+        g.setColor(onBelt > 0 ? RGBA(255, 255, 255, 210) : RGBA(255, 255, 255, 80));
+        g.drawString(util, cardX + cardW - 14 - g.stringWidth(util), hpBarY - 5);
+    }
 
     if (player.reloading || player.loadT > 0) {
         int barW = cardW - 28;
@@ -494,11 +501,11 @@ void Game::drawStatusCard(Canvas& g) {
         g.drawString("PRESS R", cardX + 130, cardY + 22);
     }
 
-    // Slot bar along the bottom: the keys for both guns, both utilities and the medkit, what is in each, and
-    // which one is in hand.
+    // Slot bar along the bottom: the keys for both guns, the melee weapon, the utility belt and the medkit, what is in
+    // each, and which one is in hand.
     {
         using namespace settings;
-        static const Action kKeys[5] = {ACT_PRIMARY, ACT_SECONDARY, ACT_UTIL1, ACT_UTIL2, ACT_MEDKIT};
+        static const Action kKeys[5] = {ACT_PRIMARY, ACT_SECONDARY, ACT_MELEE, ACT_UTIL1, ACT_MEDKIT};
         const int boxW = 104, boxH = 46, gap = 6;
         const int x0 = WIDTH / 2 - (5 * boxW + 4 * gap) / 2, y0 = HEIGHT - boxH - 26;
         for (int i = 0; i < 5; i++) {
@@ -507,14 +514,24 @@ void Game::drawStatusCard(Canvas& g) {
             if (i < 2) {
                 name = slotDef[i].name;
                 count = std::to_string(player.mag[i]) + " / " + std::to_string(player.reserve[i]);
-                active = !player.holstered && !utilEquipped && !medEquipped && player.weapon == i;
+                active = !player.holstered && !utilEquipped && !medEquipped && !meleeEquipped && player.weapon == i;
                 empty = player.mag[i] + player.reserve[i] == 0;
-            } else if (i < 4) {
-                const int type = kit.util[i - 2];
-                name = loadout::utilDef(type).name;
-                count = "x" + std::to_string(player.util[type]);
-                active = utilEquipped && player.utilSel == type;
-                empty = player.util[type] <= 0;
+            } else if (i == 2) {
+                name = loadout::melee(player.melee).name;
+                active = meleeEquipped;
+            } else if (i == 3) {
+                int onBelt = 0;
+                for (int sl : player.utilSlot) {
+                    onBelt += sl >= 0 ? 1 : 0;
+                }
+                if (utilEquipped) {
+                    name = loadout::utilDef(player.utilSel).name;
+                } else {
+                    name = onBelt > 0 ? "UTILITY" : "NO UTILITY";
+                }
+                count = std::to_string(onBelt) + "/" + std::to_string(bal::UTIL_EQUIP_SLOTS);
+                active = utilEquipped;
+                empty = onBelt == 0;
             } else {
                 name = "MEDKIT";
                 count = "x" + std::to_string(player.medkits);
@@ -538,6 +555,15 @@ void Game::drawStatusCard(Canvas& g) {
             g.drawString(name, x + 7, y0 + 38);
             g.setFont(12, true);
             g.drawString(count, x + boxW - 7 - g.stringWidth(count), y0 + 15);
+            if (i == 3) {
+                // The three belt slots as little pips: filled for an item, bright for the one in hand.
+                for (int k = 0; k < bal::UTIL_EQUIP_SLOTS; k++) {
+                    const bool full = player.utilSlot[k] >= 0;
+                    const bool held = utilEquipped && player.utilHeld == k;
+                    g.setColor(held ? RGBA(255, 220, 110) : full ? RGBA(255, 255, 255, 190) : RGBA(255, 255, 255, 50));
+                    g.fillRoundRect(x + boxW - 41 + k * 11, y0 + 24, 8, 8, 3, 3);
+                }
+            }
         }
     }
 
@@ -797,6 +823,39 @@ void Game::drawScopeOverlay(Canvas& g) const {
     const int R = static_cast<int>(lensRadius());
     const double k = std::max(0.0, std::min(1.0, R / (combat ? 185.0 : 290.0)));
     const int a255 = static_cast<int>(255 * k);
+
+    // The whole screen is magnified; outside the lens it fades, very softly, toward the dark of the scope tube. The
+    // fade runs from just inside the rim out past the screen corners, so there is no edge to see.
+    {
+        constexpr int rings = 28, segments = 96;
+        const double r0 = R * 0.95, span = R * 2.2, rMax = 740.0;
+        const double maxA = 205.0 * k;
+        auto alphaAt = [&](double r) {
+            double t = std::max(0.0, std::min(1.0, (r - r0) / span));
+            t = t * t * (3 - 2 * t);
+            return RGBA(0, 0, 0, static_cast<int>(t * maxA));
+        };
+        g.beginTriangles();
+        for (int i = 0; i < rings; i++) {
+            const double fa = static_cast<double>(i) / rings, fb = static_cast<double>(i + 1) / rings;
+            const double ra = r0 + (rMax - r0) * fa * fa, rb = r0 + (rMax - r0) * fb * fb;   // finer near the rim
+            const RGBA ca = alphaAt(ra), cb = alphaAt(rb);
+            for (int sgm = 0; sgm < segments; sgm++) {
+                const double t0 = kPi * 2 * sgm / segments, t1 = kPi * 2 * (sgm + 1) / segments;
+                const double ax0 = cx + std::cos(t0) * ra, ay0 = cy + std::sin(t0) * ra;
+                const double ax1 = cx + std::cos(t1) * ra, ay1 = cy + std::sin(t1) * ra;
+                const double bx0 = cx + std::cos(t0) * rb, by0 = cy + std::sin(t0) * rb;
+                const double bx1 = cx + std::cos(t1) * rb, by1 = cy + std::sin(t1) * rb;
+                g.vertex(ax0, ay0, ca);
+                g.vertex(bx0, by0, cb);
+                g.vertex(bx1, by1, cb);
+                g.vertex(ax0, ay0, ca);
+                g.vertex(bx1, by1, cb);
+                g.vertex(ax1, ay1, ca);
+            }
+        }
+        g.endTriangles();
+    }
 
     // Everything outside the window is the normal view, so you still see what is around you.
 

@@ -209,7 +209,9 @@ inline const MeleeDef& melee(int id) {
 struct Loadout {
     int primary = M4;
     int secondary = M9;
-    int util[2] = {UTIL_FRAG, UTIL_FLASH};  // two utility types (they may not match)
+    // How many of each utility you take (bal::MAX_UTILS each). The first three are on your belt, equipped; every one
+    // beyond those is carried in the backpack and takes a slot (core/Pack.h).
+    int utils[UTIL_COUNT] = {2, 1, 0};
     int melee = KNIFE;
     int medkits = 2;                        // brought with you: K uses one
     // Backpack and what goes in it (see core/Pack.h). Spare magazines come full; ammo boxes hold loose

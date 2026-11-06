@@ -23,6 +23,13 @@ constexpr int kPerRow = static_cast<int>((kColW + kGap) / (kTileW + kGap));
 constexpr double kMagY = kPanelY + 140;      // first row of magazines
 constexpr double kBoxY = kPanelY + 350;      // first row of ammo boxes
 constexpr double kMedY = kPanelY + 500;
+// Utilities: the bag's items as small tiles in the left column; the belt's three slots and the medkits on the right.
+constexpr double kUtilTile = 42, kUtilGap = 4, kUtilY = kMedY;
+constexpr int kUtilPerRow = static_cast<int>((kColW + kUtilGap) / (kUtilTile + kUtilGap));
+constexpr int kUtilRows = 3;
+constexpr double kBeltY = kPanelY + 448, kBeltTile = 64, kBeltGap = 12;
+constexpr double kMedRightY = kPanelY + 540;
+const char* const kUtilShortName[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY"};
 constexpr double kDropX = kPanelX + kPanelW - 250, kDropY = kPanelY + kPanelH - 100, kDropW = 220, kDropH = 76;
 
 struct Rect {
@@ -31,11 +38,18 @@ struct Rect {
 };
 
 Rect tileRect(const Ref& r) {
+    if (r.kind == Kind::Util) {
+        return {kColX[0] + (r.idx % kUtilPerRow) * (kUtilTile + kUtilGap), kUtilY + (r.idx / kUtilPerRow) * (kUtilTile + kUtilGap),
+                kUtilTile, kUtilTile};
+    }
+    if (r.kind == Kind::Equip) {
+        return {kColX[1] + r.idx * (kBeltTile + kBeltGap), kBeltY, kBeltTile, kBeltTile};
+    }
     const int row = r.idx / kPerRow, col = r.idx % kPerRow;
     double x, y;
     if (r.kind == Kind::Medkit) {
-        x = kColX[0] + col * (kTileW + kGap);
-        y = kMedY + row * (kTileH + kGap);
+        x = kColX[1] + col * (kTileW + kGap);
+        y = kMedRightY + row * (kTileH + kGap);
     } else {
         x = kColX[r.slot] + col * (kTileW + kGap);
         y = (r.kind == Kind::Mag ? kMagY : kBoxY) + row * (kTileH + kGap);
@@ -68,7 +82,36 @@ bool pick(const Bag& b, double mx, double my, Ref& out) {
             return true;
         }
     }
+    for (int i = 0; i < std::min(inv::utilInBag(b), kUtilPerRow * kUtilRows); i++) {
+        const Ref r{Kind::Util, 0, i};
+        if (tileRect(r).has(mx, my)) {
+            out = r;
+            return true;
+        }
+    }
+    for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+        const Ref r{Kind::Equip, 0, i};
+        if (b.equipped[i] >= 0 && tileRect(r).has(mx, my)) {
+            out = r;
+            return true;
+        }
+    }
     return false;
+}
+
+// The belt slot under the mouse (empty or not), or -1.
+int beltSlotAt(double mx, double my) {
+    for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+        if (tileRect(Ref{Kind::Equip, 0, i}).has(mx, my)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The bag's utility area (where an equipped one is dragged to take it off the belt).
+bool overUtilBag(double mx, double my) {
+    return Rect{kColX[0] - 6, kUtilY - 30, kColW + 12, kUtilTile * kUtilRows + kUtilGap * 2 + 36}.has(mx, my);
 }
 
 bool outsidePanel(double mx, double my) {
@@ -82,6 +125,8 @@ std::string kgText(double kg) {
 }
 
 std::string describe(const Bag& b, const Ref& r) {
+    if (r.kind == Kind::Util) return loadout::utilDef(inv::utilTypeAt(b, r.idx)).name;
+    if (r.kind == Kind::Equip) return loadout::utilDef(b.equipped[r.idx]).name;
     if (r.kind == Kind::Medkit) return "MEDKIT";
     const inv::Stock& st = b.s[r.slot];
     if (r.kind == Kind::Mag) return "MAGAZINE " + std::to_string(st.mags[r.idx]) + "/" + std::to_string(st.magSize);
@@ -120,6 +165,21 @@ InventoryScreen::Result InventoryScreen::update(Bag& bag, bool closeKey) {
         Ref target;
         if (!inv::valid(bag, drag_)) {
             // stale reference: nothing to do
+        } else if (drag_.kind == Kind::Util && beltSlotAt(m.x, m.y) >= 0) {
+            const std::string what = describe(bag, drag_);
+            inv::equipUtil(bag, drag_, beltSlotAt(m.x, m.y));
+            notice_ = "ON YOUR BELT: " + what;
+            res = Result::Changed;
+        } else if (drag_.kind == Kind::Equip && beltSlotAt(m.x, m.y) >= 0) {
+            if (inv::swapEquip(bag, drag_.idx, beltSlotAt(m.x, m.y))) {
+                notice_ = "MOVED ON THE BELT";
+                res = Result::Changed;
+            }
+        } else if (drag_.kind == Kind::Equip && overUtilBag(m.x, m.y)) {
+            const std::string what = describe(bag, drag_);
+            inv::unequipUtil(bag, drag_.idx);
+            notice_ = "BACK IN THE BAG: " + what;
+            res = Result::Changed;
         } else if (drag_.kind == Kind::Box && pick(bag, m.x, m.y, target) && target.kind == Kind::Mag) {
             const bool sameCalibre = inv::calibreOf(bag.s[drag_.slot].gun) == inv::calibreOf(bag.s[target.slot].gun);
             const int n = inv::loadMag(bag, drag_, target);
@@ -161,7 +221,7 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
     g.drawString(wt, kPanelX + kPanelW - 30 - g.stringWidth(wt), kPanelY + 44);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 140));
-    g.drawString("DRAG AN AMMO BOX ONTO A MAGAZINE TO LOAD IT.  DRAG AN ITEM OFF THE PACK, OR RIGHT-CLICK, TO DROP IT.",
+    g.drawString("DRAG AN AMMO BOX ONTO A MAGAZINE TO LOAD IT.  DRAG A UTILITY ONTO A BELT SLOT.  DRAG AN ITEM OFF THE PACK, OR RIGHT-CLICK, TO DROP IT.",
                  kPanelX + 30, kPanelY + 72);
 
     // Highlights while dragging an ammo box.
@@ -234,7 +294,7 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
 
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 150));
-    g.drawString("MEDKITS  " + std::to_string(bag.medkits), kColX[0], kMedY - 8);
+    g.drawString("MEDKITS  " + std::to_string(bag.medkits), kColX[1], kMedRightY - 8);
     for (int i = 0; i < bag.medkits; i++) {
         const Ref r{Kind::Medkit, 0, i};
         const Rect t = tileRect(r);
@@ -244,6 +304,63 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
         g.setColor(pal::White);
         g.fillRect(t.x + t.w / 2 - 4, t.y + 18, 8, 28);
         g.fillRect(t.x + t.w / 2 - 14, t.y + 28, 28, 8);
+    }
+
+    // Utilities in the bag: a small tile each, one slot apiece.
+    g.setFont(13, false);
+    g.setColor(RGBA(255, 255, 255, 150));
+    g.drawString("UTILITIES IN THE BAG  " + std::to_string(inv::utilInBag(bag)), kColX[0], kUtilY - 8);
+    const RGBA utilCol[loadout::UTIL_COUNT] = {RGBA(86, 104, 66), RGBA(190, 190, 196), RGBA(70, 96, 130)};
+    for (int i = 0; i < std::min(inv::utilInBag(bag), kUtilPerRow * kUtilRows); i++) {
+        const Ref r{Kind::Util, 0, i};
+        const Rect t = tileRect(r);
+        const int type = inv::utilTypeAt(bag, i);
+        const bool beingDragged = dragging_ && drag_.kind == Kind::Util && drag_.idx == i;
+        g.setColor(utilCol[type].withAlpha(beingDragged ? 60 : 220));
+        g.fillRoundRect(t.x, t.y, t.w, t.h, 8, 8);
+        g.setFont(10, true);
+        g.setColor(type == 1 ? RGBA(20, 20, 24) : pal::White);
+        g.drawString(kUtilShortName[type], t.x + (t.w - g.stringWidth(kUtilShortName[type])) / 2, t.y + t.h / 2 + 4);
+        if (hasHover && hover.kind == Kind::Util && hover.idx == i && !dragging_) {
+            g.setColor(RGBA(255, 255, 255, 160));
+            g.setStroke(1);
+            g.drawRoundRect(t.x, t.y, t.w, t.h, 8, 8);
+        }
+    }
+    if (inv::utilInBag(bag) > kUtilPerRow * kUtilRows) {
+        g.setFont(12, true);
+        g.setColor(RGBA(255, 255, 255, 150));
+        g.drawString("+" + std::to_string(inv::utilInBag(bag) - kUtilPerRow * kUtilRows) + " MORE", kColX[0] + 330, kUtilY - 8);
+    }
+    // The belt: three single-item slots (the 4 key cycles through them in the mission).
+    g.setFont(13, false);
+    g.setColor(RGBA(255, 255, 255, 150));
+    g.drawString("BELT  (KEY 4 CYCLES, DRAG A UTILITY HERE)", kColX[1], kBeltY - 8);
+    for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+        const Ref r{Kind::Equip, 0, i};
+        const Rect t = tileRect(r);
+        const bool over = dragging_ && (drag_.kind == Kind::Util || drag_.kind == Kind::Equip) && beltSlotAt(m.x, m.y) == i;
+        g.setColor(RGBA(255, 255, 255, over ? 60 : 22));
+        g.fillRoundRect(t.x, t.y, t.w, t.h, 10, 10);
+        g.setColor(over ? RGBA(90, 255, 130, 230) : RGBA(255, 255, 255, 90));
+        g.setStroke(over ? 2 : 1);
+        g.drawRoundRect(t.x, t.y, t.w, t.h, 10, 10);
+        g.setFont(11, true);
+        g.setColor(RGBA(255, 255, 255, 140));
+        g.drawString(std::to_string(i + 1), t.x + 6, t.y + 14);
+        if (bag.equipped[i] >= 0) {
+            const int type = bag.equipped[i];
+            const bool beingDragged = dragging_ && drag_.kind == Kind::Equip && drag_.idx == i;
+            g.setColor(utilCol[type].withAlpha(beingDragged ? 60 : 230));
+            g.fillRoundRect(t.x + 10, t.y + 18, t.w - 20, t.h - 28, 8, 8);
+            g.setFont(11, true);
+            g.setColor(type == 1 ? RGBA(20, 20, 24) : pal::White);
+            g.drawString(kUtilShortName[type], t.x + (t.w - g.stringWidth(kUtilShortName[type])) / 2, t.y + t.h / 2 + 8);
+        } else {
+            g.setFont(11, false);
+            g.setColor(RGBA(255, 255, 255, 80));
+            g.drawString("EMPTY", t.x + (t.w - g.stringWidth("EMPTY")) / 2, t.y + t.h / 2 + 8);
+        }
     }
 
     // Drop zone.
@@ -277,7 +394,9 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
         g.fillRoundRect(m.x - 24, m.y - 30, 48, 60, 8, 8);
         g.setFont(11, true);
         g.setColor(RGBA(10, 10, 10));
-        const std::string d = drag_.kind == Kind::Medkit ? "MED" : drag_.kind == Kind::Box ? "BOX" : "MAG";
+        const std::string d = drag_.kind == Kind::Medkit ? "MED" : drag_.kind == Kind::Box ? "BOX"
+                : drag_.kind == Kind::Util ? kUtilShortName[inv::utilTypeAt(bag, drag_.idx)]
+                : drag_.kind == Kind::Equip ? kUtilShortName[bag.equipped[drag_.idx]] : "MAG";
         g.drawString(d, m.x - g.stringWidth(d) / 2.0, m.y + 4);
     }
 }

@@ -554,9 +554,12 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
 
 // The melee swing: ready, windup back and up, a fast cut across and down, recover.
 void Game::drawMelee(Canvas& g) const {
-    const double t = meleeProgress();
+    double t = meleeProgress();
     if (t < 0) {
-        return;
+        if (!meleeEquipped) {
+            return;
+        }
+        t = 0;   // out and ready between swings
     }
     using namespace m3;
     const cosmetics::UniformDef& u = cosmetics::uniform(profile_.uniform);

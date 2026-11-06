@@ -34,37 +34,9 @@ void Game::render(Canvas& g) {
 }
 
 void Game::renderWorld(Canvas& g) {
-    const double lens = lensRadius();
-    if (lens > 4) {
-        // Round the scope: the whole view at the normal field of view, so you do not lose the room...
-        ambientView = true;
-        renderScene(g);
-        ambientView = false;
-        scopeAmbient = worldRgba;
-        // ...and the magnified picture inside the lens window, a square that is then trimmed round: the corners
-        // get the all-round picture back.
-        g.setClip(WIDTH / 2.0 - lens, HEIGHT / 2.0 - lens, lens * 2, lens * 2);
-        lensClipR = lens;
-        renderScene(g);
-        lensClipR = 0;
-        g.clearClip();
-        const int x0 = std::max(0, static_cast<int>(WIDTH / 2.0 - lens)), y0 = std::max(0, static_cast<int>(HEIGHT / 2.0 - lens));
-        const int w = std::min(WIDTH - x0, static_cast<int>(lens * 2)), h = std::min(HEIGHT - y0, static_cast<int>(lens * 2));
-        overlayBuf.resize(static_cast<size_t>(w) * h);
-        const double r2 = lens * lens;
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                const double dx = x0 + x + 0.5 - WIDTH / 2.0, dy = y0 + y + 0.5 - HEIGHT / 2.0;
-                overlayBuf[static_cast<size_t>(y) * w + x] = dx * dx + dy * dy > r2 ? scopeAmbient[static_cast<size_t>(y0 + y) * WIDTH + x0 + x] : 0u;
-            }
-        }
-        const Affine before = g.getTransform();
-        applyLeanRoll(g);
-        g.drawPixelsRegion(overlayBuf.data(), x0, y0, w, h, WIDTH, HEIGHT, leanRoll() != 0);
-        g.setTransform(before);
-    } else {
-        renderScene(g);
-    }
+    // Behind a scope the whole picture is magnified (the field of view narrows, see viewFov) and the scope is drawn over
+    // it (drawScopeOverlay): one smooth picture, no cut between a zoomed lens and the rest of the view.
+    renderScene(g);
     applyVignette(g);
     drawWeather(g);
     drawNvgOverlay(g);

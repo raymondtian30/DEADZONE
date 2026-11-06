@@ -23,7 +23,7 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 - **Map:** pick one of eight layouts (four standard, four large, all in one scrolling strip: mouse wheel, left/right arrows or drag the scrollbar), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
-- **Loadout:** choose a primary, a secondary and two utilities, plus a backpack with spare magazines, ammo boxes and medkits. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A badge beside the PRIMARY and SECONDARY headings reports what the Gunsmith put on the muzzle of the chosen gun: SUPPRESSOR FITTED, NO CAN FITTED, or NO SUPPRESSOR for a gun that cannot take one.
+- **Loadout:** choose a primary, a secondary, how many of each utility to bring (as many as you like: the first three ride on your belt, every one after that takes a backpack slot), plus a backpack with spare magazines, ammo boxes and medkits. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A badge beside the PRIMARY and SECONDARY headings reports what the Gunsmith put on the muzzle of the chosen gun: SUPPRESSOR FITTED, NO CAN FITTED, or NO SUPPRESSOR for a gun that cannot take one.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below).
 
@@ -56,11 +56,11 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
 | Space | Jump (clears waist-high cover; no jumping from a crouch) |
 | 1 / 2 | Take out the primary / secondary. Pressing the key of the gun already in hand **holsters** it (hands empty); pressing a gun key with empty hands draws that gun |
-| 3 / 4 | Take out your first / second utility (as picked in the Loadout tab); the same key again, or a gun key, puts it away |
+| 3 | Take out the melee weapon (as picked in the Loadout tab); **click swings** it and it stays out; the key again, or a gun key, puts it away. Z does nothing |
+| 4 | Take out the next utility on your belt, cycling through the (up to three) you carry on it; past the last one it puts the utility away. Hold click to aim the throw, release to throw. The back-cycle key is unbound by default (Settings > Keybinds) |
 | 5 | Take out a medkit (needs one and less than full health); click to use it, press 5 again to put it away |
 | V | Fire mode (the modes your gun allows) |
 | R | Reload |
-| Z | Melee swing |
 | F | Context key. With a door in front of the crosshair it opens it quietly (**hold** to pick a locked door). Otherwise it **intimidates**: shout at whoever your crosshair is on (within about 15 m). Only **half** of those shouted at give up: an unaware or suspicious soldier, or a civilian, drops their weapon and surrenders (hands up, then a soldier is gone while a civilian kneels with hands on head until you have been out of sight beyond about 15 m for a few seconds, then gets up; roughly one in three goes for a loose gun within reach if there is one, otherwise they just carry on as a bystander) (the crosshair turns green when the shout would reach someone, and a hint names the key for the first few seconds); +100 points for a soldier, nothing for a civilian, and shooting a surrendering civilian still costs the civilian penalty). The other half refuse. A soldier who refuses **shakes his head** and either opens fire a moment later or **runs and radios for backup** (an even split). A civilian who refuses just runs, and from then on counts as **hostile** whatever they do: shooting them is an ordinary kill (+100 points and the kill money, no civilian penalty). Keep shouting at one who ran and each shout has about a **one in three** chance of making them give up, like a soldier (+100 points, then gone). A soldier who is already alert never surrenders and always fights. There are no captions for any of it: you read the hands and the head. The shout is loud |
 | (damage a door) | A door has **150 hit points**. Every round takes its damage off them (6 M4 rounds, 2 shotgun shells), and so do melee swings and explosions; at zero it bursts off its hinges. Sealed gates cannot be broken |
 | J | Laser sight on / off (a laser that is off also drops its hip-fire bonus) |
@@ -73,7 +73,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 
 Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever is behind it), **P** first / third-person camera, **0** holster (an extra key; 1 / 2 also toggle it) and **U** load magazines (thumb loose rounds from an ammo box into an empty magazine, see Backpack). **Fire (alt)** is a second fire key that is unbound by default (bind it under Settings > KEYBINDS); unbound actions show as UNBOUND, and Backspace on a row restores its default. The suppressor has no key: it is a muzzle attachment, bought and fitted in the Gunsmith (below), and the gun deploys wearing it.
 
-**Slot bar.** Along the bottom of the screen a row of small boxes shows what is on each key: **1** primary (with its rounds), **2** secondary, **3** and **4** your two utilities (with how many are left) and **5** medkits. The one in your hands is lit.
+**Slot bar.** Along the bottom of the screen a row of small boxes shows what is on each key: **1** primary (with its rounds), **2** secondary, **3** your melee weapon, **4** your utility belt (three little pips show the slots; the one in hand is bright) and **5** medkits. The one in your hands is lit.
 
 **Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from before the current version keeps its sensitivity, volume and comfort options but takes the new default keys (its old bindings used a different action list).
 
@@ -144,7 +144,7 @@ Press the key of the gun in hand (**1** or **2**) again to put it away (or **0**
 
 ### Melee
 
-Press **Z** to swing the blade or bar on your belt (pick it in the Loadout tab). Hits land in the middle of the swing on the nearest soldier in front of you within reach, and break any breakable props there too. You cannot fire mid-swing. **Every melee hit that lands kills outright**, from the front or behind; the weapons differ in reach, speed and noise. The damage column is what they do to props and doors.
+Press **3** to take out the blade or bar (pick it in the Loadout tab) and **click** to swing it; it stays out between swings. Hits land in the middle of the swing on the nearest soldier in front of you within reach, and break any breakable props there too. You cannot fire mid-swing. **Every melee hit that lands kills outright**, from the front or behind; the weapons differ in reach, speed and noise. The damage column is what they do to props and doors.
 
 | Melee | Damage | Reach | Swing | Noise | Notes |
 |---|---|---|---|---|---|
@@ -207,7 +207,7 @@ How the floors are generated is in `addFloors()` and `makeFloor()` in [src/world
 - **Red drums explode** (yellow band across the middle): a blast that hurts whoever is near, and sets off the next drum. Other colours are just drums.
 - **Lights.** Every room has ceiling lights and every street lamp is a light (lamps only matter after dark). Aim up and shoot a fixture, or catch it in a grenade or drum blast, and it goes out: the spot it lit gets darker, with the scene dimmed there, and standing in it makes you a little harder to spot (enemy sight range 8% shorter and detection 15% slower at the darkest). Light is blocked by walls, and a map with every light working looks exactly as it always did. Tuning: `SHADOW_RANGE` and `SHADOW_DETECT` in [src/core/Balance.h](src/core/Balance.h).
 
-**Aiming down sights.** The gun sits closer to your eye so the receiver and rails fill the view around the sights, the world outside the sight picture goes soft (blurred) and the screen edges darken more the further the sights are up. Behind a scope lens the lens ring is unchanged. Scopes work the same way: your eye is on the sight line, the lens ring is the glass in front of it, and the back of the gun shows below the rim. The 4x, 6x and 8x scopes and the sniper's own scope are now short (about 19 to 28 cm), and optics are centred on the sight line so the reticle sits in the middle of the window.
+**Aiming down sights.** The gun sits closer to your eye so the receiver and rails fill the view around the sights, the world outside the sight picture goes soft (blurred) and the screen edges darken more the further the sights are up. Behind a magnifying scope the **whole screen is magnified** and the scope is drawn over it: a lens ring with the reticle, and outside it a very soft fade toward the dark of the tube, so there is no cut between a zoomed circle and the rest of the view. Your eye is on the sight line and the back of the gun shows below the rim. The red dot's dot is small. The 4x, 6x and 8x scopes and the sniper's own scope are now short (about 19 to 28 cm), and optics are centred on the sight line so the reticle sits in the middle of the window.
 
 **Bullets whizzing past.** A soldier's round that misses you by less than 1.3 m makes the supersonic flyby crack (once per round, from where it passed). Sound: Bullet_Flyby_3 by kMoon (CC-BY, see [assets/sounds/OPENVERSE_CREDITS.md](assets/sounds/OPENVERSE_CREDITS.md)).
 
@@ -227,9 +227,11 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 
 | Utility | Effect |
 |---|---|
-| Frag grenade (x2) | Lethal blast (blast radius about 8.5 m); enemies who see it land run |
-| Flashbang (x3) | A 172 dB bang. Anyone with a line of sight is blinded (worst if looking at it) and deafened, **including you**. Blinded enemies stumble and fire blind |
-| Decoy (x2) | Lands and beeps for about nine seconds; enemies go and check it without learning where you are |
+| Frag grenade | Lethal blast (blast radius about 8.5 m); enemies who see it land run |
+| Flashbang | A 172 dB bang. Anyone with a line of sight is blinded (worst if looking at it) and deafened, **including you**. Blinded enemies stumble and fire blind |
+| Decoy | Lands and beeps for about nine seconds; enemies go and check it without learning where you are |
+
+**Carrying utilities.** The Loadout tab sets how many of each you bring (left-click a card for one more, right-click for one fewer, up to 12 of each). The first three go on your **belt**, one item a slot, for free; each one beyond those sits in the backpack and takes one slot. In the Backpack (**G**) drag a utility from the bag onto a belt slot (what was there goes back in the bag), drag a belt item back to the bag area to take it off the belt, or drop it. Throwing one empties its belt slot: nothing refills it, so open the backpack and drag the next one in.
 
 ## Money and character
 
@@ -419,4 +421,4 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.18.0
+version 11.19.0

@@ -79,6 +79,7 @@ bool Profile::load(const std::string& path) {
         return false;
     }
     std::string line;
+    bool oldUtilSeen = false;
     bool oldSupp[loadout::WEAPON_COUNT] = {};   // "supp_<gun> 1" from a profile written before the can was a part
     while (std::getline(in, line)) {
         std::istringstream ls(line);
@@ -113,8 +114,18 @@ bool Profile::load(const std::string& path) {
             const int n = loadout::WEAPON_COUNT;
             if (key == "kit_primary") kit.primary = std::max(0, std::min(n - 1, v));
             else if (key == "kit_secondary") kit.secondary = std::max(0, std::min(n - 1, v));
-            else if (key == "kit_util0") kit.util[0] = std::max(0, std::min(loadout::UTIL_COUNT - 1, v));
-            else if (key == "kit_util1") kit.util[1] = std::max(0, std::min(loadout::UTIL_COUNT - 1, v));
+            else if (key == "kit_frag") kit.utils[loadout::UTIL_FRAG] = std::max(0, std::min(bal::MAX_UTILS, v));
+            else if (key == "kit_flash") kit.utils[loadout::UTIL_FLASH] = std::max(0, std::min(bal::MAX_UTILS, v));
+            else if (key == "kit_decoy") kit.utils[loadout::UTIL_DECOY] = std::max(0, std::min(bal::MAX_UTILS, v));
+            else if (key == "kit_util0" || key == "kit_util1") {
+                // An older profile picked two utility types: they come with their old counts, the third type with none.
+                if (!oldUtilSeen) {
+                    for (int& u : kit.utils) u = 0;
+                    oldUtilSeen = true;
+                }
+                const int t = std::max(0, std::min(loadout::UTIL_COUNT - 1, v));
+                kit.utils[t] = loadout::utilDef(t).count;
+            }
             else if (key == "kit_melee") kit.melee = std::max(0, std::min(loadout::MELEE_COUNT - 1, v));
             else if (key == "kit_medkits") kit.medkits = v;
             else if (key == "kit_pack") kit.backpack = v;
@@ -219,8 +230,9 @@ bool Profile::save(const std::string& path) const {
         << "att_owned " << attOwned << "\n"
         << "kit_primary " << kit.primary << "\n"
         << "kit_secondary " << kit.secondary << "\n"
-        << "kit_util0 " << kit.util[0] << "\n"
-        << "kit_util1 " << kit.util[1] << "\n"
+        << "kit_frag " << kit.utils[loadout::UTIL_FRAG] << "\n"
+        << "kit_flash " << kit.utils[loadout::UTIL_FLASH] << "\n"
+        << "kit_decoy " << kit.utils[loadout::UTIL_DECOY] << "\n"
         << "kit_melee " << kit.melee << "\n"
         << "kit_medkits " << kit.medkits << "\n"
         << "kit_pack " << kit.backpack << "\n"

@@ -280,10 +280,9 @@ void MainMenu::randomizeLoadout() {
     }
     kit_.primary = prim[static_cast<size_t>(rng.nextInt(static_cast<int>(prim.size())))];
     kit_.secondary = sec[static_cast<size_t>(rng.nextInt(static_cast<int>(sec.size())))];
-    kit_.util[0] = rng.nextInt(UTIL_COUNT);
-    do {
-        kit_.util[1] = rng.nextInt(UTIL_COUNT);
-    } while (kit_.util[1] == kit_.util[0]);
+    for (int& u : kit_.utils) {
+        u = rng.nextInt(4);
+    }
     kit_.backpack = rng.nextInt(pack::COUNT);
     kit_.medkits = rng.nextInt(bal::MAX_MEDKITS + 1);
     kit_.mags[0] = 1 + rng.nextInt(6);
@@ -498,25 +497,18 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile&) {
         } else if (hoverMelee_ >= 0) {
             kit_.melee = hoverMelee_;
         } else if (hoverUtil_ >= 0) {
-            // Toggle a utility into the two slots (the oldest pick drops out).
-            int t = hoverUtil_;
-            if (kit_.util[0] == t || kit_.util[1] == t) {
-                // Keep two: swap the clicked one for the unused type.
-                int other = kit_.util[0] == t ? kit_.util[1] : kit_.util[0];
-                for (int c = 0; c < UTIL_COUNT; c++) {
-                    if (c != t && c != other) {
-                        kit_.util[0] = other;
-                        kit_.util[1] = c;
-                        break;
-                    }
-                }
-            } else {
-                kit_.util[1] = kit_.util[0];
-                kit_.util[0] = t;
+            // One more of that utility (right-click: one fewer). Past the first three, each takes a backpack slot.
+            loadout::Loadout t = kit_;
+            t.utils[hoverUtil_] = std::min(bal::MAX_UTILS, t.utils[hoverUtil_] + 1);
+            if (pack::fits(t)) {
+                kit_ = t;
             }
         } else if (hoverRandom_) {
             randomizeLoadout();
         }
+    }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && hoverUtil_ >= 0) {
+        kit_.utils[hoverUtil_] = std::max(0, kit_.utils[hoverUtil_] - 1);
     }
     pack::sanitize(kit_);   // a new gun can change what a magazine takes, a smaller pack holds less
     return MenuAction::None;
@@ -1544,11 +1536,17 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile) co
     // ---- right: utilities ----
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("UTILITIES  (PICK TWO)", kColR, 170);
+    {
+        int total = 0;
+        for (int n : kit_.utils) total += n;
+        const int beltN = std::min(total, bal::UTIL_EQUIP_SLOTS);
+        g.drawString("UTILITIES  " + std::to_string(total) + "  (" + std::to_string(beltN) + " ON BELT, " +
+                         std::to_string(total - beltN) + " IN PACK)", kColR, 170);
+    }
     for (int i = 0; i < UTIL_COUNT; i++) {
         const UtilDef& ud = utilDef(i);
         const double y = kUtilY + i * kUtilStep;
-        const bool sel = kit_.util[0] == i || kit_.util[1] == i;
+        const bool sel = kit_.utils[i] > 0;
         const bool hot = hoverUtil_ == i;
         panel(g, kColR, y, kColRW, kUtilH, 14, sel ? 210 : hot ? 190 : 140);
         if (sel) {
@@ -1582,13 +1580,17 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile) co
         }
         g.setFont(13, true);
         g.setColor(sel ? kGold : RGBA(255, 255, 255, 120));
-        g.drawString("x" + std::to_string(ud.count), kColR + 120, y + kUtilH - 12);
+        const std::string cnt = "x" + std::to_string(kit_.utils[i]);
+        g.drawString(cnt, kColR + 120, y + kUtilH - 12);
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, hot ? 200 : 110));
+        g.drawString("CLICK +1   RIGHT-CLICK -1", kColR + 120 + g.stringWidth(cnt) + 14, y + kUtilH - 12);
     }
 
     // ---- melee ----
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("MELEE  (Z IN MISSION)", kColR, kMeleeY - 10);
+    g.drawString("MELEE  (KEY 3 IN MISSION)", kColR, kMeleeY - 10);
     for (int i = 0; i < MELEE_COUNT; i++) {
         const double x = kColR + (i % 2) * (kMeleeW + 8);
         const double y = kMeleeY + (i / 2) * kMeleeStep;
@@ -1612,9 +1614,17 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile) co
     g.drawString("YOUR KIT", 68, 658);
     g.setFont(15, true);
     g.setColor(pal::White);
+    std::string utilText;
+    for (int t = 0; t < UTIL_COUNT; t++) {
+        if (kit_.utils[t] > 0) {
+            utilText += (utilText.empty() ? "" : "   ") + std::string(kUtilShort[t]) + " x" + std::to_string(kit_.utils[t]);
+        }
+    }
+    if (utilText.empty()) {
+        utilText = "NO UTILITY";
+    }
     std::string kit = std::string(def(kit_.primary).name) + "   +   " + def(kit_.secondary).name + "   +   "
-            + kUtilShort[kit_.util[0]] + " x" + std::to_string(utilDef(kit_.util[0]).count) + "   "
-            + kUtilShort[kit_.util[1]] + " x" + std::to_string(utilDef(kit_.util[1]).count);
+            + utilText;
     g.drawString(kit, 68, 678);
     panel(g, kColR, 636, kColRW, 54, 12, hoverRandom_ ? 200 : 150);
     g.setFont(15, true);

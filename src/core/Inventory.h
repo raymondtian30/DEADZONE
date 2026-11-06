@@ -59,7 +59,24 @@ struct Bag {
     Stock s[2];
     int medkits = 0;
     int backpack = pack::SMALL;
+    // Utilities: the ones carried in the bag by type, and the three on the belt (a type each, -1 when empty).
+    int util[loadout::UTIL_COUNT] = {0, 0, 0};
+    int equipped[bal::UTIL_EQUIP_SLOTS] = {-1, -1, -1};
 };
+
+inline int utilInBag(const Bag& b) {
+    int n = 0;
+    for (int u : b.util) n += u;
+    return n;
+}
+// The type of the i-th utility in the bag (grenades first, then flashbangs, then decoys).
+inline int utilTypeAt(const Bag& b, int i) {
+    for (int t = 0; t < loadout::UTIL_COUNT; t++) {
+        if (i < b.util[t]) return t;
+        i -= b.util[t];
+    }
+    return -1;
+}
 
 // Spare magazines are filled one after another (full ones first), the way reloading uses them.
 inline Stock makeStock(int gun, int magSize, int reserve, int magsHeld, int loose, int boxes) {
@@ -87,7 +104,7 @@ inline double weightKg(const Bag& b) {
     return pack::weightKg(b.backpack, b.medkits, magsHeld, rounds, boxes);
 }
 
-enum class Kind { Mag, Box, Medkit };
+enum class Kind { Mag, Box, Medkit, Util, Equip };   // Util: idx is the item's place in the bag; Equip: idx is the belt slot
 struct Ref {
     Kind kind = Kind::Mag;
     int slot = 0;   // which gun (0 primary, 1 secondary); unused for a medkit
@@ -95,6 +112,8 @@ struct Ref {
 };
 
 inline bool valid(const Bag& b, const Ref& r) {
+    if (r.kind == Kind::Util) return r.idx >= 0 && r.idx < utilInBag(b);
+    if (r.kind == Kind::Equip) return r.idx >= 0 && r.idx < bal::UTIL_EQUIP_SLOTS && b.equipped[r.idx] >= 0;
     if (r.kind == Kind::Medkit) return b.medkits > 0 && r.idx >= 0 && r.idx < b.medkits;
     if (r.slot < 0 || r.slot > 1) return false;
     const Stock& st = b.s[r.slot];
@@ -126,6 +145,14 @@ inline int loadMag(Bag& b, const Ref& box, const Ref& mag) {
 // Takes the item out of the bag for good (a magazine goes with its rounds, a box with what is in it).
 inline bool dropItem(Bag& b, const Ref& r) {
     if (!valid(b, r)) return false;
+    if (r.kind == Kind::Util) {
+        b.util[utilTypeAt(b, r.idx)]--;
+        return true;
+    }
+    if (r.kind == Kind::Equip) {
+        b.equipped[r.idx] = -1;
+        return true;
+    }
     if (r.kind == Kind::Medkit) {
         b.medkits--;
         return true;
@@ -137,6 +164,30 @@ inline bool dropItem(Bag& b, const Ref& r) {
         st.loose -= st.boxContent(r.idx);
         st.fixBoxes();
     }
+    return true;
+}
+
+// Puts a utility from the bag on belt slot `slot` (whatever was there goes back in the bag).
+inline bool equipUtil(Bag& b, const Ref& item, int slot) {
+    if (item.kind != Kind::Util || !valid(b, item) || slot < 0 || slot >= bal::UTIL_EQUIP_SLOTS) return false;
+    const int type = utilTypeAt(b, item.idx);
+    const int old = b.equipped[slot];
+    b.util[type]--;
+    if (old >= 0) b.util[old]++;
+    b.equipped[slot] = type;
+    return true;
+}
+// Takes the utility on a belt slot off the belt, into the bag.
+inline bool unequipUtil(Bag& b, int slot) {
+    if (slot < 0 || slot >= bal::UTIL_EQUIP_SLOTS || b.equipped[slot] < 0) return false;
+    b.util[b.equipped[slot]]++;
+    b.equipped[slot] = -1;
+    return true;
+}
+// Swaps two belt slots.
+inline bool swapEquip(Bag& b, int a, int c) {
+    if (a < 0 || c < 0 || a >= bal::UTIL_EQUIP_SLOTS || c >= bal::UTIL_EQUIP_SLOTS || a == c) return false;
+    std::swap(b.equipped[a], b.equipped[c]);
     return true;
 }
 

@@ -417,6 +417,8 @@ struct GameTest {
     double eyeHeightUnits() { return game.eyeFrac() * cfg::WALL_WORLD_HEIGHT; }
     Projection projectAt(double d, double h) { return game.projectHeight(d, h); }
     void melee() { game.meleeKey(); }
+    void equipMelee() { game.equipMeleeKey(); }
+    bool meleeOut() const { return game.meleeEquipped; }
     void jumpKey() { game.jump(); }
     void medkit() { game.useMedkit(); }
     int medkits() { return game.player.medkits; }
@@ -584,6 +586,8 @@ struct GameTest {
     void throwKind(int kind) {
         game.player.utilSel = kind;
         game.player.util[kind] = std::max(1, game.player.util[kind]);
+        game.player.utilSlot[0] = kind;   // in hand from the first belt slot
+        game.player.utilHeld = 0;
         game.throwT = 0;
         game.throwUtility();
     }
@@ -1485,14 +1489,17 @@ TEST(loadout_is_applied_to_ammo_fire_modes_and_utilities) {
     loadout::Loadout k;
     k.primary = loadout::SHOTGUN;
     k.secondary = loadout::REVOLVER;
-    k.util[0] = loadout::UTIL_FLASH;
-    k.util[1] = loadout::UTIL_DECOY;
+    k.utils[loadout::UTIL_FRAG] = 0;
+    k.utils[loadout::UTIL_FLASH] = 3;
+    k.utils[loadout::UTIL_DECOY] = 2;
     t.applyKit(k);
     Player& p = t.player();
     CHECK(p.mag[0] == 6 && p.reserve[0] == 24);   // default kit: 4 spare magazines of 6
     CHECK(p.mag[1] == 6 && p.reserve[1] == 12);
     CHECK(p.util[loadout::UTIL_FLASH] == 3 && p.util[loadout::UTIL_DECOY] == 2 && p.util[loadout::UTIL_FRAG] == 0);
     CHECK(p.utilSel == loadout::UTIL_FLASH);
+    // The first three go on the belt (grenades first): three flashbangs here; the decoys ride in the bag.
+    CHECK(p.utilSlot[0] == loadout::UTIL_FLASH && p.utilSlot[1] == loadout::UTIL_FLASH && p.utilSlot[2] == loadout::UTIL_FLASH);
     CHECK(t.mode() == loadout::SEMI);  // the shotgun only allows semi
     t.cycleMode();
     CHECK(t.mode() == loadout::SEMI);
@@ -2262,42 +2269,134 @@ TEST(windows_only_break_at_window_height_and_not_on_the_frame) {
     CHECK(!midPath.stopped && midPath.holes.empty());   // glass leaves no bullet holes, it just breaks
 }
 
-TEST(utility_key_equips_hold_click_aims_and_release_throws) {
+TEST(utility_key_cycles_the_belt_hold_click_aims_and_release_throws) {
     GameTest t;
     t.setMap({});
     t.placePlayer(1000, 1800, 0);
     int before = t.player().util[loadout::UTIL_FRAG];
     CHECK(before > 0);
-    // Key 3: the first utility is in hand and the gun cannot fire.
-    t.utilKey(0);
-    CHECK(t.equipped() && t.player().utilSel == t.game.currentLoadout().util[0]);
+    // The default kit puts frag, frag, flash on the belt. Key 4: the first one is in hand and the gun cannot fire.
+    CHECK(t.player().utilSlot[0] == loadout::UTIL_FRAG && t.player().utilSlot[2] == loadout::UTIL_FLASH);
+    t.utilKey(1);
+    CHECK(t.equipped() && t.player().utilHeld == 0 && t.player().utilSel == loadout::UTIL_FRAG);
     int mag = t.player().mag[0];
     t.shoot();
     CHECK(t.player().mag[0] == mag);
-    // The same key again puts it away.
-    t.utilKey(0);
+    // The key again goes on to the next, then the third, and past the last it puts the utility away.
+    t.utilKey(1);
+    CHECK(t.equipped() && t.player().utilHeld == 1);
+    t.utilKey(1);
+    CHECK(t.equipped() && t.player().utilHeld == 2 && t.player().utilSel == loadout::UTIL_FLASH);
+    t.utilKey(1);
     CHECK(!t.equipped());
     // Equip, then click and release: throws it and the gun comes back. A bare press does not throw yet.
-    t.utilKey(0);
+    t.utilKey(1);
     t.click();
     CHECK(t.equipped() && t.grenades().empty());
     t.release();
     CHECK(!t.equipped() && t.grenades().size() == 1);
     CHECK(t.player().util[loadout::UTIL_FRAG] == before - 1);
+    CHECK(t.player().utilSlot[0] == -1);            // one item a slot: nothing refills it
     t.run(0.6);
     t.shoot();
     CHECK(t.player().mag[0] == mag - 1);            // shooting works again
-    // Key 4 takes out the second utility, and releasing LMB with a gun in hand throws nothing.
+    // The cycle skips the empty slot; the back key goes the other way round.
     t.run(0.3);
     t.utilKey(1);
-    CHECK(t.equipped() && t.player().utilSel == t.game.currentLoadout().util[1]);
-    t.utilKey(0);
-    CHECK(t.equipped() && t.player().utilSel == t.game.currentLoadout().util[0]);   // switching straight over
+    CHECK(t.equipped() && t.player().utilHeld == 1);
+    t.utilKey(-1);
+    CHECK(!t.equipped());                           // back past the first one: put away
+    t.utilKey(-1);
+    CHECK(t.equipped() && t.player().utilHeld == 2);
     t.selectKey(0);
     CHECK(!t.equipped());
     const size_t thrown = t.grenades().size();
     t.release();
     CHECK(t.grenades().size() == thrown);
+}
+
+TEST(key_3_takes_out_the_melee_weapon_and_a_click_swings_it) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    CHECK(!t.meleeOut());
+    t.equipMelee();
+    CHECK(t.meleeOut());
+    int mag = t.player().mag[0];
+    t.shoot();
+    CHECK(t.player().mag[0] == mag);                // the gun is lowered
+    CHECK(t.player().meleeT <= 0);
+    t.click();
+    CHECK(t.player().meleeT > 0 && t.meleeOut());   // a click swings and the blade stays out
+    t.run(1.2);
+    CHECK(t.player().meleeT <= 0 && t.meleeOut());
+    t.equipMelee();
+    CHECK(!t.meleeOut());                           // the key again puts it away
+    t.equipMelee();
+    t.utilKey(1);
+    CHECK(!t.meleeOut() && t.equipped());           // taking out a utility lowers it
+    settings::Settings s;
+    CHECK(s.keys[settings::ACT_MELEE] == '3' && s.keys[settings::ACT_UTIL1] == '4');
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        CHECK(s.keys[a] != 'Z');                    // Z does nothing
+    }
+}
+
+TEST(utilities_in_the_loadout_take_a_pack_slot_each_beyond_the_three_on_the_belt) {
+    loadout::Loadout k;
+    k.medkits = 0;
+    k.mags[0] = k.mags[1] = 0;
+    k.boxes[0] = k.boxes[1] = 0;
+    k.backpack = pack::NONE;
+    k.utils[0] = 3;
+    k.utils[1] = 0;
+    k.utils[2] = 0;
+    CHECK(pack::slotsUsed(k) == 0);                 // the belt is free
+    k.utils[1] = 4;
+    CHECK(pack::slotsUsed(k) == 4);                 // seven in all: four in the pack
+    k.utils[1] = 40;
+    pack::sanitize(k);
+    CHECK(k.utils[1] <= bal::MAX_UTILS && pack::fits(k));
+    CHECK(pack::slotsUsed(k) == pack::capacity(k.backpack));   // as many as the pack takes, no more
+}
+
+TEST(backpack_belt_slots_take_equip_unequip_swap_and_drop) {
+    inv::Bag b;
+    b.util[loadout::UTIL_FRAG] = 2;
+    b.util[loadout::UTIL_FLASH] = 1;
+    CHECK(inv::utilInBag(b) == 3);
+    CHECK(inv::utilTypeAt(b, 0) == loadout::UTIL_FRAG && inv::utilTypeAt(b, 2) == loadout::UTIL_FLASH);
+    CHECK(inv::equipUtil(b, {inv::Kind::Util, 0, 2}, 1));      // the flashbang onto belt slot 1
+    CHECK(b.equipped[1] == loadout::UTIL_FLASH && inv::utilInBag(b) == 2);
+    CHECK(inv::equipUtil(b, {inv::Kind::Util, 0, 0}, 1));      // a grenade over it: the flashbang goes back in the bag
+    CHECK(b.equipped[1] == loadout::UTIL_FRAG && b.util[loadout::UTIL_FLASH] == 1);
+    CHECK(inv::swapEquip(b, 1, 0) && b.equipped[0] == loadout::UTIL_FRAG && b.equipped[1] == -1);
+    CHECK(inv::unequipUtil(b, 0) && b.equipped[0] == -1 && b.util[loadout::UTIL_FRAG] == 2);
+    CHECK(!inv::unequipUtil(b, 0));                            // nothing there
+    CHECK(inv::equipUtil(b, {inv::Kind::Util, 0, 0}, 2));
+    CHECK(inv::dropItem(b, {inv::Kind::Equip, 0, 2}) && b.equipped[2] == -1);   // dropped off the belt for good
+    CHECK(inv::dropItem(b, {inv::Kind::Util, 0, 0}) && inv::utilInBag(b) == 1);
+}
+
+TEST(an_old_profile_with_two_utility_types_keeps_them_and_the_kit_round_trips) {
+    const std::string path = "build/test_profile_utils.txt";
+    {
+        std::ofstream out(path);
+        out << "money 100\nkit_pack 2\nkit_util0 1\nkit_util1 2\n";
+    }
+    Profile p;
+    CHECK(p.load(path));
+    CHECK(p.kit.utils[loadout::UTIL_FRAG] == 0 && p.kit.utils[loadout::UTIL_FLASH] == loadout::utilDef(loadout::UTIL_FLASH).count
+          && p.kit.utils[loadout::UTIL_DECOY] == loadout::utilDef(loadout::UTIL_DECOY).count);
+    p.kit.backpack = pack::LARGE;
+    p.kit.utils[0] = 7;
+    p.kit.utils[1] = 0;
+    p.kit.utils[2] = 5;
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path));
+    CHECK(q.kit.utils[0] == 7 && q.kit.utils[1] == 0 && q.kit.utils[2] == 5);
+    std::remove(path.c_str());
 }
 
 TEST(holding_lmb_with_a_utility_previews_the_real_flight_and_releasing_throws) {
@@ -2317,7 +2416,7 @@ TEST(holding_lmb_with_a_utility_previews_the_real_flight_and_releasing_throws) {
     t.release();                                    // release: throws
     CHECK(t.grenades().size() == before + 1);
     Vec2 last{0, 0};
-    t.run(loadout::utilDef(t.game.currentLoadout().util[0]).fuse + 0.5, {}, [&] {
+    t.run(loadout::utilDef(loadout::UTIL_FRAG).fuse + 0.5, {}, [&] {
         if (!t.grenades().empty()) {
             last = {t.grenades()[0].x, t.grenades()[0].y};
         }
@@ -2627,7 +2726,7 @@ TEST(loadout_applies_backpack_mags_and_boxes) {
     // A kit too big for its pack is trimmed rather than trusted.
     k.backpack = pack::NONE;
     t.applyKit(k);
-    CHECK(pack::fits(loadout::Loadout{k.primary, k.secondary, {k.util[0], k.util[1]}, k.melee, p.medkits, p.backpack,
+    CHECK(pack::fits(loadout::Loadout{k.primary, k.secondary, {k.utils[0], k.utils[1], k.utils[2]}, k.melee, p.medkits, p.backpack,
                                       {p.magsHeld[0], p.magsHeld[1]}, {p.boxes[0], p.boxes[1]}}));
 }
 
@@ -6508,8 +6607,8 @@ TEST(default_bindings_match_the_documented_layout) {
     const struct { Action a; int key; } expect[] = {
         {ACT_FORWARD, 'W'}, {ACT_BACK, 'S'}, {ACT_LEFT, 'A'}, {ACT_RIGHT, 'D'}, {ACT_SPRINT, 340}, {ACT_CROUCH, 'C'},
         {ACT_LEAN_LEFT, 'Q'}, {ACT_LEAN_RIGHT, 'E'}, {ACT_JUMP, 32}, {ACT_INTERACT, 'F'}, {ACT_FIRE, kMouseBase},
-        {ACT_FIRE_ALT, kKeyNone}, {ACT_AIM, kMouseBase + 1}, {ACT_RELOAD, 'R'}, {ACT_MELEE, 'Z'}, {ACT_FIRE_MODE, 'V'},
-        {ACT_PRIMARY, '1'}, {ACT_SECONDARY, '2'}, {ACT_UTIL1, '3'}, {ACT_UTIL2, '4'}, {ACT_MEDKIT, '5'},
+        {ACT_FIRE_ALT, kKeyNone}, {ACT_AIM, kMouseBase + 1}, {ACT_RELOAD, 'R'}, {ACT_MELEE, '3'}, {ACT_FIRE_MODE, 'V'},
+        {ACT_PRIMARY, '1'}, {ACT_SECONDARY, '2'}, {ACT_UTIL1, '4'}, {ACT_UTIL2, kKeyNone}, {ACT_MEDKIT, '5'},
         {ACT_LASER, 'J'}, {ACT_FLASHLIGHT, 'Y'}, {ACT_NVG, 'N'}, {ACT_INVENTORY, 'G'}, {ACT_AIM_TOGGLE, 'B'}, {ACT_INSPECT, 'H'},
     };
     for (const auto& e : expect) {

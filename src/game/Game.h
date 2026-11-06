@@ -233,7 +233,8 @@ public:
     void toggleHolster();
     void releaseTrigger();     // left mouse button went up: throws a utility held ready
     void selectKey(int slot);  // 1 / 2: take that gun out; the same key again holsters it
-    void utilityKey(int idx);  // 3 / 4: take out the loadout's first / second utility (again: put it away)
+    void utilityKey(int dir);  // 4: take out the next utility on the belt, cycling (past the last: put it away); dir -1 goes back
+    void equipMeleeKey();      // 3: take out the melee weapon (click swings); again puts it away
     void medkitKey();          // 5: take a medkit out (click uses it; again puts it away)
     void interactKey();        // F: a door in front is handled by the held key; otherwise shout
     void toggleFlashlight();
@@ -933,7 +934,6 @@ private:
     // Over-the-shoulder camera. Gameplay still belongs to the player
     // position; only the rendering camera moves behind the operator.
     bool thirdPerson = false;
-    std::vector<uint32_t> scopeAmbient;   // the all-round picture, to put back round the lens
     double lensClipR = 0;                 // > 0 while drawing the lens: sprites outside the circle are left out
     double orbitYaw = 0, orbitPitch = 0;   // third-person camera swing
     bool orbitHeld = false;                // being dragged this frame
@@ -993,6 +993,7 @@ private:
     // ---- equipped utility / trajectory preview ----
     bool utilEquipped = false;
     bool gDown = false;
+    bool meleeEquipped = false;   // the melee weapon is in hand (click swings)
     bool medEquipped = false;   // a medkit is in hand (click uses it)
     double gDownT = 0;
     double equipAnim = 0;     // 0 gun up .. 1 grenade up

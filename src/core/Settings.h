@@ -30,7 +30,7 @@ enum Action {
 constexpr int kMouseBase = 1000;
 constexpr int kKeyNone = 0;
 // Bumped whenever default bindings change; older files are migrated on load (see Settings::load).
-constexpr int kSettingsVersion = 5;   // 5: B toggles aiming, E leans right again (older files keep their other settings but get the new keys)
+constexpr int kSettingsVersion = 6;   // 6: 3 equips the melee weapon, 4 cycles utilities, Z is free; 5: B toggles aiming, E leans right again (older files keep their other settings but get the new keys)
 
 const char* actionName(int a);
 int defaultKey(int a);

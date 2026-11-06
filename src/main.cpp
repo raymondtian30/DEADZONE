@@ -31,6 +31,8 @@
 //   --mount S L SIDE                optic slide, laser slide (cm) and laser side (0 right, 1 left, 3 under), with --attach (screenshots; core/Attachments.h)
 //   --money N                       money in the profile (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
+//   --melee-ready                   take the melee weapon out (key 3) (screenshots)
+//   --pack                          screenshot the backpack screen (G) instead
 //   --inspect F                     freeze-frame the H gun inspection F (0..1) of the way through (use --frames 2; screenshots)
 //   --third-person                  start in the shoulder camera
 //   --grenade                       drop a live grenade just ahead
@@ -128,7 +130,7 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
     auto pressed = [&](Action a) { return bindPressed(s.keys[a]); };
     if (pressed(ACT_FIRE_ALT)) game.pressSpaceTrigger();
     if (pressed(ACT_RELOAD)) game.startReload();
-    if (pressed(ACT_MELEE)) game.meleeKey();
+    if (pressed(ACT_MELEE)) game.equipMeleeKey();
     if (pressed(ACT_MEDKIT)) game.medkitKey();
     if (pressed(ACT_LOAD_MAGS)) game.loadMagazines();
     if (pressed(ACT_JUMP)) game.jump();
@@ -139,8 +141,8 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
     if (pressed(ACT_FIRE_MODE)) game.cycleFireMode();
     if (pressed(ACT_PRIMARY)) game.selectKey(0);
     if (pressed(ACT_SECONDARY)) game.selectKey(1);
-    if (pressed(ACT_UTIL1)) game.utilityKey(0);
-    if (pressed(ACT_UTIL2)) game.utilityKey(1);
+    if (pressed(ACT_UTIL1)) game.utilityKey(1);
+    if (pressed(ACT_UTIL2)) game.utilityKey(-1);
     if (pressed(ACT_CAMERA)) game.toggleCamera();
     if (pressed(ACT_KICK)) game.kickDoor();
     if (pressed(ACT_NVG)) game.toggleNvg();
@@ -169,6 +171,8 @@ int main(int argc, char** argv) {
     bool frameEnemy = false;
     bool menuShot = false;
     bool settingsShot = false;
+    bool packShot = false;
+    bool meleeReady = false;
     bool aimShot = false;
     bool shatterShot = false;
     int meleeShot = -1;
@@ -273,6 +277,10 @@ int main(int argc, char** argv) {
             orbitShot = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--reload") == 0 && i + 1 < argc) {
             reloadShot = std::atof(argv[++i]);
+        } else if (std::strcmp(argv[i], "--melee-ready") == 0) {
+            meleeReady = true;
+        } else if (std::strcmp(argv[i], "--pack") == 0) {
+            packShot = true;
         } else if (std::strcmp(argv[i], "--inspect") == 0 && i + 1 < argc) {
             inspectShot = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--melee") == 0 && i + 1 < argc) {
@@ -335,6 +343,9 @@ int main(int argc, char** argv) {
         if (settingsShot) {
             screen = Screen::Settings;
         }
+        if (packShot) {
+            screen = Screen::Inventory;
+        }
         MainMenu mainMenu;
         mainMenu.openTab(tabShot);
         if (railMenuShot >= 0) {
@@ -346,6 +357,11 @@ int main(int argc, char** argv) {
         inv::Bag bag;
         Screen settingsFrom = Screen::Menu;   // where BACK returns to
         Game game(audio, assets, options);
+        if (packShot) {
+            bag = game.backpackBag();
+            bag.util[loadout::UTIL_FLASH] += 3;   // a few spare ones to show
+            bag.util[loadout::UTIL_DECOY] += 2;
+        }
         if (frameEnemy) {
             game.frameNearestEnemy();
         }
@@ -355,8 +371,9 @@ int main(int argc, char** argv) {
             if (primaryShot >= 0) kit.primary = primaryShot;
             if (secondaryShot >= 0) kit.secondary = secondaryShot;
             if (utilA >= 0 && utilB >= 0) {
-                kit.util[0] = utilA;
-                kit.util[1] = utilB;
+                for (int& u : kit.utils) u = 0;
+                kit.utils[utilA] = loadout::utilDef(utilA).count;
+                kit.utils[utilB] = loadout::utilDef(utilB).count;
             }
             if (primaryShot >= 0 || secondaryShot >= 0 || utilA >= 0) {
                 game.setLoadout(kit);
@@ -403,6 +420,10 @@ int main(int argc, char** argv) {
         if (reloadShot >= 0) {
             game.skipFade();
             game.startReloadAt(reloadShot);   // with --frames 2 the frame shows this moment of the reload
+        }
+        if (meleeReady) {
+            game.skipFade();
+            game.equipMeleeKey();   // key 3: the melee weapon out and ready (screenshots)
         }
         if (inspectShot >= 0) {
             game.skipFade();

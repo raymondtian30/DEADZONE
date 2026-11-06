@@ -191,8 +191,8 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
         const double aim = baseY + part->sightY;
         if (optic == attach::RED_DOT || optic == attach::HOLO) {
             const double zd = zc + part->length * 0.3;   // the dot, seen down the tube
-            b.emissive(-0.25, aim - 0.25, zd, 0.25, aim - 0.25, zd, 0.25, aim + 0.25, zd, -0.25, aim + 0.25, zd,
-                       RGBA(255, 70, 60));
+            const double dr = optic == attach::RED_DOT ? 0.11 : 0.25;   // a red dot's dot is small (about 2 MOA of glass)
+            b.emissive(-dr, aim - dr, zd, dr, aim - dr, zd, dr, aim + dr, zd, -dr, aim + dr, zd, RGBA(255, 70, 60));
         }
         const double depth = optic == attach::RED_DOT ? 0.30 : optic == attach::HOLO ? 0.29 : optic == attach::ACOG ? 0.34
                 : sniperLong ? 0.40 : optic == attach::SCOPE4 ? 0.35 : 0.37;
@@ -234,8 +234,8 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
             b.cyl(-1.9, aim, z0 + 3.4, -2.7, aim, z0 + 3.4, 0.75, 0.75, 12, kBlack);                     // brightness dial
             b.emissive(-1.45, aim - 1.45, z0 + 11.0, 1.45, aim - 1.45, z0 + 11.0, 1.45, aim + 1.45, z0 + 11.0, -1.45,
                        aim + 1.45, z0 + 11.0, RGBA(80, 150, 210, 44));
-            b.emissive(-0.25, aim - 0.25, z0 + 12.05, 0.25, aim - 0.25, z0 + 12.05, 0.25, aim + 0.25, z0 + 12.05, -0.25,
-                       aim + 0.25, z0 + 12.05, RGBA(255, 70, 60));
+            b.emissive(-0.11, aim - 0.11, z0 + 12.05, 0.11, aim - 0.11, z0 + 12.05, 0.11, aim + 0.11, z0 + 12.05, -0.11,
+                       aim + 0.11, z0 + 12.05, RGBA(255, 70, 60));
             return {aim, 0.30};
         }
         case attach::HOLO: {
