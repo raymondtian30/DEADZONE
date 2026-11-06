@@ -6840,6 +6840,31 @@ TEST(gpu_world_mesh_is_a_valid_triangle_list) {
     CHECK(inRange);
 }
 
+TEST(mesh_ellipsoid_and_frustum_are_closed_valid_solids) {
+    w3d::MeshData m;
+    m.ellipsoid(0, 0, 10, 5, 4, 3, 8, 5, 0xffffff, w3d::kPlastic);
+    m.frustum(20, 0, 1, 9, 4, 2, 12, 0xffffff, w3d::kPlastic);
+    CHECK(!m.idx.empty() && m.idx.size() % 3 == 0);
+    bool inRange = true, unit = true;
+    for (uint32_t i : m.idx) {
+        inRange = inRange && i < m.v.size();
+    }
+    for (const w3d::Vert& v : m.v) {
+        const float l = std::sqrt(v.nx * v.nx + v.ny * v.ny + v.nz * v.nz);
+        unit = unit && std::fabs(l - 1.0f) < 1e-3f;
+    }
+    CHECK(inRange);
+    CHECK(unit);
+}
+
+TEST(gpu_world_mesh_stays_within_triangle_budget) {
+    for (int layout = 0; layout < 4; layout++) {
+        GameTest t(layout, 3);
+        const w3d::MeshData m = t.worldMesh();
+        CHECK(m.idx.size() / 3 < 400000);   // detail on props must not blow up the frame
+    }
+}
+
 TEST(gpu_world_mesh_opens_broken_window_panes) {
     GameTest t;
     t.setMap({{400, 400, 600, 30}});
