@@ -28,6 +28,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Civilians and the F shout / surrender removed (backlog items 0b and 2 are obsolete); soldiers stay drawn while the player stands on a crate (the prop underfoot blocked `partlyVisible`); men on the heli's fast ropes can be shot and blasted (`roperHitAlong`, `damageRoper`).
 - v11.15.0 Generated 3D models (tools/modelgen, no Blender) for every gun, attachment, extended magazine, melee weapon and grenade, wired into the game.
 - v11.12.1 (user request): E leans right again; aim toggle on B.
 - v11.12.0 (user batch, ported onto upstream stairs): E toggles aim, lean right on T; HUD slot bar 1-5; bullets pock props with holes instead of bursting them; tall cover on every outdoor map and 10 soldiers; moving cars on Compound/Town roads that throw people out of the road; see-through glass; rounder close-up soldiers with the detailed M4.

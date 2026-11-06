@@ -1227,7 +1227,6 @@ void Game::updateGame(double dt) {
 
     if (hudMsgT > 0) {
         hudMsgT -= dt;
-        civilianNoticeT = std::max(0.0, civilianNoticeT - dt);
         if (hudMsgT <= 0) {
             hudMsg.clear();
         }
@@ -1883,6 +1882,27 @@ void Game::updateProjectiles(double dt) {
         if (bullet.storey == 0 && curLevel == 0 && outdoor(zoneAt(bullet.px, bullet.py))) {
             const double along = heliHitAlong(bullet.px, bullet.py, sky0 * cfg::WALL_WORLD_HEIGHT, bullet.x, bullet.y,
                                               bullet.skyH * cfg::WALL_WORLD_HEIGHT);
+            // A soldier still sliding down a fast rope is a target too (he is not in enemies until he lands).
+            double rAlong = 0, rZ = 0;
+            const int roper = heli_.ropers.empty() ? -1
+                    : roperHitAlong(bullet.px, bullet.py, sky0 * cfg::WALL_WORLD_HEIGHT, bullet.x, bullet.y,
+                                    bullet.skyH * cfg::WALL_WORLD_HEIGHT, rAlong, rZ);
+            if (roper >= 0 && (along < 0 || rAlong <= along)) {
+                const double rx = bullet.px + (bullet.x - bullet.px) * rAlong;
+                const double ry = bullet.py + (bullet.y - bullet.py) * rAlong;
+                const double rh = sky0 + (bullet.skyH - sky0) * rAlong;
+                if (rh > 1.05 || los(bullet.px, bullet.py, rx, ry, std::max(0.05, std::min(0.95, rh)))) {
+                    const bool head = rZ > 0.85;
+                    hitSound();
+                    Impact fleshImpact(rx, ry, bullet.verticalSpread);
+                    fleshImpact.height01 = rh;
+                    impacts.push_back(fleshImpact);
+                    hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
+                    hitMarkerT = 0.22;
+                    shotsHit++;
+                    continue;
+                }
+            }
             const double hx = bullet.px + (bullet.x - bullet.px) * std::max(0.0, along);
             const double hy = bullet.py + (bullet.y - bullet.py) * std::max(0.0, along);
             const double hz = sky0 + (bullet.skyH - sky0) * std::max(0.0, along);
@@ -2213,7 +2233,7 @@ void Game::updateProjectiles(double dt) {
         enemy.ragdollVY *= std::max(0.0, 1 - dt * 9.0);
     }
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
-                                 [](const Enemy& en) { return (en.dead && en.deathT > 14.0) || (en.surrendered && !en.wasCivilian && en.surrenderT <= 0); }),
+                                 [](const Enemy& en) { return en.dead && en.deathT > 14.0; }),
                   enemies.end());
 }
 

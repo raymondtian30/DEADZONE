@@ -31,7 +31,7 @@ int Game::stageEnemiesLeft(int stage) const {
     int n = 0;
     auto count = [&](const std::vector<Enemy>& list) {
         for (const Enemy& e : list) {
-            n += !e.dead && !e.civilian && !e.surrendered && e.stage == stage;
+            n += !e.dead && e.stage == stage;
         }
     };
     count(enemies);
@@ -39,7 +39,7 @@ int Game::stageEnemiesLeft(int stage) const {
         count(l.enemies);
     }
     for (const Transit& t : transits) {
-        n += !t.enemy.dead && !t.enemy.civilian && !t.enemy.surrendered && t.enemy.stage == stage;
+        n += !t.enemy.dead && t.enemy.stage == stage;
     }
     n += heliPending(stage);   // still aboard the reinforcement helicopter, or on its ropes
     return n;
@@ -80,7 +80,6 @@ void Game::setupStages(const MapLayout& layout) {
 void Game::spawnStageEnemies() {
     enemies.clear();
     grenades.clear();
-    gunDrops.clear();
     itemDrops.clear();
     for (size_t i = 0; i < stages.size(); i++) {
         const IRect& a = stages[i].area;
@@ -194,7 +193,7 @@ void Game::drawLastEnemies(Canvas& g) const {
     const Vec2 e = eye();
     const double pulse = 0.6 + 0.4 * std::sin(timeNow * 6.0);
     for (const Enemy& enemy : enemies) {
-        if (enemy.dead || enemy.civilian || enemy.surrendered || enemy.stage != cur) {   // never mark a bystander
+        if (enemy.dead || enemy.stage != cur) {
             continue;
         }
         const double dist = std::hypot(enemy.x - e.x, enemy.y - e.y);

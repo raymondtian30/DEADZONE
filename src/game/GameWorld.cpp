@@ -167,7 +167,6 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
     if (!append) {
         enemies.clear();
         grenades.clear();
-        gunDrops.clear();
         itemDrops.clear();
     }
     const int main = nav.largestComponent();
@@ -232,42 +231,6 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
     }
     assignPosts(first, area);
     spawnEnemyPatrols();
-    // Bystanders: a few on the open ground, a couple in each section of a staged map, fewer inside buildings.
-    spawnCivilians(stage == -2 ? (rand.nextDouble() < 0.4 ? 1 : 0) : area != nullptr ? 2 : 4, area, stage);
-}
-
-void Game::spawnCivilians(int count, const IRect* area, int stage) {
-    const int main = nav.largestComponent();
-    for (int i = 0; i < count; i++) {
-        Vec2 p{0, 0};
-        bool ok = false;
-        for (int t = 0; t < 120 && !ok; t++) {
-            if (area == nullptr) {
-                p = freeSpot(40);
-            } else {
-                p = {area->x + 60 + rand.nextDouble() * std::max(1, area->width - 120),
-                     area->y + 60 + rand.nextDouble() * std::max(1, area->height - 120)};
-                if (!isFree(p.x, p.y, 40)) {
-                    continue;
-                }
-            }
-            ok = nav.componentAt(p.x, p.y) == main && std::hypot(p.x - player.x, p.y - player.y) > 900;
-        }
-        if (!ok) {
-            continue;
-        }
-        Enemy c(p.x, p.y, rand);
-        c.id = nextEnemyId++;
-        c.stage = stage == -2 ? stageAt(p.x, p.y) : stage;
-        c.civilian = true;
-        c.civvies = true;
-        c.health = c.maxHealth = 40;
-        c.personality = bal::Personality::Cautious;
-        c.post = p;
-        c.patrol.clear();
-        c.tactic = Tactic::Patrol;
-        enemies.push_back(c);
-    }
 }
 
 // ============================================================

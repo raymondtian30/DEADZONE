@@ -137,7 +137,6 @@ void Game::renderScene(Canvas& g) {
         drawEnemies(g);
     }
     PERF_SCOPE("scene sprites+fx");
-    drawGunDrops(g);
     drawItemDrops(g);
     drawGrenades(g);
     drawTrajectory(g);
@@ -1158,34 +1157,6 @@ void Game::drawDoorHints(Canvas& g) const {
         g.fillRoundRect(screenX - bw / 2, hintY + 34, bw, 8, 4, 4);
         g.setColor(RGBA(150, 215, 255));
         g.fillRoundRect(screenX - bw / 2, hintY + 34, bw * pickProgress, 8, 4, 4);
-    }
-}
-
-// A dark pistol shape lying on the floor, with a soft shadow, so it reads as something to pick up.
-void Game::drawGunDrops(Canvas& g) const {
-    for (const GunDrop& gd : gunDrops) {
-        int sx;
-        double depth;
-        if (!worldToScreen(gd.x, gd.y, sx, depth) || occluded(sx, depth)) {
-            continue;
-        }
-        const double r = std::max(4.0, std::min(46.0, 3000.0 * zoomK() / std::max(40.0, depth)));
-        const int floorY = projectHeight(std::max(1.0, depth), 0).y;
-        // The column test lets a whole column through a broken window: the wall under the sill still hides it.
-        if (pixelHidden(sx, floorY - r * 0.3, depth)) {
-            continue;
-        }
-        TiltScope tilt(g, *this, sx, floorY);
-        if (!tilt.ok) {
-            continue;
-        }
-        g.setColor(RGBA(0, 0, 0, 80));
-        g.fillOval(sx - r * 1.1, floorY - r * 0.25, r * 2.2, std::max(2.0, r * 0.45));
-        g.setColor(RGBA(34, 36, 40));
-        g.fillRect(sx - r, floorY - r * 0.55, r * 1.5, r * 0.3);     // slide
-        g.fillRect(sx - r * 0.1, floorY - r * 0.3, r * 0.4, r * 0.5);   // grip
-        g.setColor(RGBA(120, 124, 130));
-        g.fillRect(sx - r, floorY - r * 0.55, r * 1.5, std::max(1.0, r * 0.07));   // highlight
     }
 }
 

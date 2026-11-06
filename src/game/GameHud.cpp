@@ -161,8 +161,6 @@ void Game::drawHUD(Canvas& g) {
     double gap = (8 + muzzle * 30 + recoil * 0.8) * (1 - ads01 * 0.6);
     int spread = static_cast<int>(std::min(26.0, gap));
     const bool shotFlash = crossFlashT > 0;
-    // A shoutable target under the crosshair tints it green; the first few times, the key is named.
-    const bool canShout = !player.holstered && intimidateCd <= 0 && intimidateTarget() != nullptr;
 
     const bool scoped = wdef().scoped;
     if (scoped && ads01 > 0.7) {
@@ -181,21 +179,11 @@ void Game::drawHUD(Canvas& g) {
         g.setColor(RGBA(0, 0, 0, 140));
         g.setStroke(4, Cap::Round);
         ticks();
-        g.setColor(shotFlash ? pal::Yellow : canShout ? RGBA(120, 255, 150) : pal::White);
+        g.setColor(shotFlash ? pal::Yellow : pal::White);
         g.setStroke(2, Cap::Round);
         ticks();
         g.fillOval(cx - 2, cy - 2, 4, 4);
         g.setStroke(1);
-    }
-
-    if (canShout && intimidateHints < 400 && !scoped) {   // about 7 s of showing in total, then the player knows
-        intimidateHints++;
-        smallFont(g);
-        const std::string line = "[" + keyName(settings_.keys[settings::ACT_INTERACT]) + "] ORDER HANDS UP";
-        g.setColor(RGBA(0, 0, 0, 170));
-        centered(g, line, cx + 1, cy + 47);
-        g.setColor(RGBA(120, 255, 150, 220));
-        centered(g, line, cx, cy + 46);
     }
 
     if (!hudMsg.empty()) {
@@ -352,27 +340,10 @@ void Game::drawHUD(Canvas& g) {
         const std::string hint = k(ACT_PRIMARY) + "/" + k(ACT_SECONDARY) + " Weapon  " + k(ACT_MELEE) + " Melee  " + k(ACT_UTIL1) +
                                  " Utility  " + k(ACT_MEDKIT) + " Medkit  " + k(ACT_INVENTORY) + " Backpack  " +
                                  k(ACT_FIRE_MODE) + " Fire mode  " + k(ACT_RELOAD) + " Reload  " +
-                                 k(ACT_INTERACT) + " Door/Shout  " + k(ACT_LASER) + " Laser  " + k(ACT_FLASHLIGHT) +
+                                 k(ACT_INTERACT) + " Door  " + k(ACT_LASER) + " Laser  " + k(ACT_FLASHLIGHT) +
                                  " Light  " + k(ACT_JUMP) + " Jump  " + k(ACT_AIM_TOGGLE) + " Aim  " + k(ACT_LEAN_LEFT) + "/" + k(ACT_LEAN_RIGHT) +
                                  " Lean  " + k(ACT_BIG_MAP) + " Map  Esc Menu";
         g.drawString(hint, 14, HEIGHT - 14);
-    }
-
-    // A civilian was shot: the one note about it, in the bottom-right corner.
-    if (civilianNoticeT > 0) {
-        const std::string head = "YOU KILLED A NON-HOSTILE";
-        const std::string tail = "-" + std::to_string(bal::PENALTY_CIVILIAN_SCORE) + " POINTS";
-        const double fade = std::min(1.0, civilianNoticeT / 1.0);
-        g.setFont(15, true);
-        const int w = std::max(g.stringWidth(head), g.stringWidth(tail)) + 28;
-        const int x = WIDTH - 16 - w, y = HEIGHT - 112;
-        g.setColor(RGBA(0, 0, 0, static_cast<int>(150 * fade)));
-        g.fillRoundRect(x, y, w, 46, 10, 10);
-        g.setColor(RGBA(255, 70, 60, static_cast<int>(255 * fade)));
-        g.drawString(head, x + 14, y + 20);
-        g.setFont(12, false);
-        g.setColor(RGBA(255, 255, 255, static_cast<int>(210 * fade)));
-        g.drawString(tail, x + 14, y + 38);
     }
 
     // Kill feed under the minimap.

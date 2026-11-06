@@ -38,8 +38,12 @@ bool Game::partlyVisible(Vec2 from, double x, double y) const {
     if (d < 1) {
         return true;
     }
+    // Standing on a prop (a crate, a car roof), the eye is over it: anything no taller than what is underfoot
+    // cannot hide a soldier. Without this the prop under the player blocked every line out of it, and no soldier
+    // was drawn until the player stepped down.
+    const double minH = std::max(0.45, player.jumpH + 0.01);
     for (double off : {0.0, -13.0, 13.0, -26.0, 26.0}) {
-        if (los(from.x, from.y, x - dy / d * off, y + dx / d * off)) {
+        if (los(from.x, from.y, x - dy / d * off, y + dx / d * off, minH)) {
             return true;
         }
     }
@@ -185,10 +189,6 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         pose.run = 0;
         pose.idle = enemy.id * 7.31;
     }
-    pose.armed = !enemy.civilian && !enemy.surrendered;   // civilians carry nothing; a surrendering man has dropped his gun
-    pose.handsUp = enemy.surrendered;
-    pose.kneel = enemy.surrendered && enemy.wasCivilian && enemy.surrenderT <= 0;   // after the hands-up moment: kneeling, hands on head
-    pose.headShake = enemy.headShakeT > 0 ? std::sin(enemy.headShakeT * 22.0) : 0.0;
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
     pose.weapon = static_cast<int>(enemy.type);
@@ -246,20 +246,6 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Boonie);
         look.face = 4;
         look.pack = 3;
-    }
-    if (enemy.civvies) {
-        // Ordinary clothes: a jacket and trousers, a cap or beanie, no vest, no flag, nothing in the hands.
-        static const SoldierLook kCivs[6] = {
-            {RGBA(150, 62, 52), RGBA(110, 44, 38), RGBA(52, 62, 92), RGBA(150, 62, 52), RGBA(40, 44, 60), RGBA(36, 30, 28), pal::Skin, 5},
-            {RGBA(56, 96, 132), RGBA(40, 70, 98), RGBA(70, 66, 58), RGBA(56, 96, 132), RGBA(210, 210, 214), RGBA(30, 30, 34), RGBA(198, 150, 112), 1},
-            {RGBA(196, 176, 112), RGBA(150, 132, 84), RGBA(54, 58, 80), RGBA(196, 176, 112), RGBA(120, 96, 60), RGBA(44, 36, 30), RGBA(170, 126, 96), 5},
-            {RGBA(88, 90, 98), RGBA(62, 64, 72), RGBA(48, 52, 70), RGBA(88, 90, 98), RGBA(50, 52, 58), RGBA(26, 26, 30), pal::Skin, 1},
-            {RGBA(70, 122, 82), RGBA(50, 90, 60), RGBA(100, 88, 66), RGBA(70, 122, 82), RGBA(34, 60, 40), RGBA(40, 34, 28), RGBA(120, 88, 66), 5},
-            {RGBA(138, 112, 164), RGBA(100, 80, 124), RGBA(44, 48, 66), RGBA(138, 112, 164), RGBA(236, 230, 220), RGBA(34, 30, 34), RGBA(198, 150, 112), 1},
-        };
-        look = kCivs[enemy.variant % 6];
-        look.hostile = false;
-        look.civilian = true;
     }
     if (pose.flash) {
         look.skin = pal::White;

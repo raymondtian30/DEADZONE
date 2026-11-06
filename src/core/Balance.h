@@ -183,30 +183,6 @@ inline constexpr double FAR_GUNFIRE_AT = 1300;    // switch to the muffled sampl
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
 
-// ---- intimidate ----
-// The intimidate key shouts at whoever you are looking at: anyone unaware (or a bystander) surrenders and is
-// gone a moment later for a few points (half the time; otherwise a soldier runs and calls backup, or shoots, and a
-// bystander runs); a soldier who is already alert shoots instead.
-inline constexpr double GUN_DROP_CHANCE = 0.10;         // chance a dead hostile soldier drops a gun
-inline constexpr double CIVILIAN_GUN_RANGE = 350;       // a bystander this close to a loose gun goes for it (about 3.5 m)
-inline constexpr double GUN_PICKUP_RADIUS = 45;         // close enough to pick it up
-inline constexpr double HEAD_SHAKE_TIME = 0.9;   // a refusal to surrender: shake the head, then fire
-inline constexpr double SURRENDER_CHANCE = 0.5;   // an unaware soldier or a bystander gives up this often; an alert soldier never does
-inline constexpr double REFUSE_RUN_CHANCE = 0.5;  // of the soldiers who refuse: run (and radio for backup) rather than fight
-inline constexpr double FLED_SURRENDER_CHANCE = 0.35;   // each further shout at a bystander who ran: hands up this often
-inline constexpr double CIVILIAN_FLEE_HOSTILE_TIME = 0.3;   // a bystander who has run from real danger this long is hostile
-inline constexpr double INTIMIDATE_RANGE = 650;
-inline constexpr double INTIMIDATE_COOLDOWN = 1.2;
-inline constexpr double INTIMIDATE_NOISE = 72;     // dB of the shout: anyone close by hears it
-inline constexpr double SURRENDER_TIME = 1.4;      // seconds with hands up before they leave
-inline constexpr int SURRENDER_SCORE = 100;
-// A surrendered bystander kneels with hands on head while the player is around. Once the player has been
-// out of sight and further than KNEEL_AREA_RADIUS for KNEEL_AWAY_TIME, they get up; some of them (once, by
-// chance) go for a loose gun if one is within CIVILIAN_GUN_RANGE, the rest go back to being bystanders.
-inline constexpr double KNEEL_AREA_RADIUS = 1500;   // about 15 m
-inline constexpr double KNEEL_AWAY_TIME = 4.0;
-inline constexpr double KNEEL_ARM_CHANCE = 0.35;
-
 // ---- the start of a round ----
 inline constexpr double SPAWN_GRACE = 8.0;        // seconds after spawning in which soldiers cannot see you
 inline constexpr double SPAWN_CLEAR_DIST = 1600;  // no soldier this close to the start point
@@ -216,9 +192,6 @@ inline constexpr double SPAWN_CLEAR_SIGHT = 2200; // and none with a clear line 
 // Gunshots played to the player (their own and the soldiers') are scaled by this, so they are not
 // deafening. It changes only what you hear; how far a shot carries to the AI is the dB model.
 inline constexpr double GUNSHOT_VOLUME = 0.5;
-
-// ---- civilians ----
-inline constexpr int PENALTY_CIVILIAN_SCORE = 500;
 
 // ---- medkits ----
 inline constexpr double MEDKIT_TIME = 2.0;        // seconds to use one

@@ -141,7 +141,6 @@ struct SoldierLook {
     int helmetStyle = 0;   // cosmetics::HelmetStyle
     int nvgType = 0;       // 0 none, otherwise a mounted night-vision set
     bool nvgDown = false;  // tubes flipped down over the eyes
-    bool civilian = false; // ordinary clothes: no radio, patch or tape
     int face = 0;          // cosmetics::faceName: 0 bare .. 4 face paint
     int pack = 0;          // cosmetics::packName: 0 assault .. 3 none
     bool hostile = false;  // wears the enemy side's shoulder flag instead of yours
@@ -157,9 +156,7 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
 
 struct SoldierPose {
     bool armed = true;     // false: arms hang loose, no rifle
-    bool handsUp = false;  // surrendering: both hands raised
-    bool kneel = false;    // a surrendered bystander waiting it out: kneeling, both hands on the head
-    double headShake = 0;  // -1..1: the head turning side to side (a refusal)
+    bool handsUp = false;  // both hands raised (holding the fast rope)
     double x = 0;
     double feetY = 0;
     double height = 100;   // pixels, feet to helmet top
@@ -261,6 +258,7 @@ public:
             double t = 0;            // seconds on the rope
             Vec2 top, ground;        // where the rope hangs from (map) and where he lands
             double topZ = 0;         // height of the rope's top
+            double health = 0;       // set from his type when he takes the rope; rounds and blasts hurt him on the way down
         };
         Phase phase = Phase::None;
         double t = 0;                // seconds in this phase (Waiting: left to wait)
@@ -299,7 +297,7 @@ public:
     void utilityKey(int dir);  // 4: take out the next utility on the belt, cycling (past the last: put it away); dir -1 goes back
     void equipMeleeKey();      // 3: take out the melee weapon (click swings); again puts it away
     void medkitKey();          // 5: take a medkit out (click uses it; again puts it away)
-    void interactKey();        // F: a door in front is handled by the held key; otherwise shout
+    void interactKey();        // F: a door in front is handled by the held key
     void toggleFlashlight();
     void useMedkit();          // click with a medkit in hand
     void updateHeal(double dt);
@@ -536,7 +534,6 @@ private:
     bool isFree(double x, double y, double margin, float ignoreBelow = 0.0f) const;
     Vec2 freeSpot(double margin);
     void spawnEnemies(int count, const IRect* area = nullptr, int stage = -1, bool append = false);
-    void spawnCivilians(int count, const IRect* area, int stage);
     void applyEnemyType(Enemy& e, EnemyType type);   // stats, look and personality of the type
     EnemyType rollEnemyType(int stage);              // the garrison mix (more gunners and snipers later on)
     void setupPost(Enemy& e);                        // a posted soldier: Guard at his spot, facing the longest view (or the nest's gun)
@@ -559,19 +556,19 @@ private:
     // Where (0..1 along the segment) a round from (x0, y0, z0) to (x1, y1, z1) (world units, z up) meets the hull;
     // negative when it misses.
     double heliHitAlong(double x0, double y0, double z0, double x1, double y1, double z1) const;
+    // A soldier on a fast rope: where his feet are now (map and height in world units) and his body as a capsule.
+    void roperPlace(const Heli::Roper& r, Vec2& at, double& feetZ) const;
+    // The first roper a segment (world units, z up) passes through: his index, or -1; along (0..1) and the hit
+    // height (walls) are filled in.
+    int roperHitAlong(double x0, double y0, double z0, double x1, double y1, double z1, double& along, double& hitZ) const;
+    // Hurts roper i; at zero health he falls dead under the rope (a kill like any other). True if he died.
+    bool damageRoper(size_t i, double damage, bool headshot);
     void heliBlast(double x, double y, double radius, double damage);
     Vec2 heliLocal(double fwd, double left) const;   // a point in the heli's frame (model metres) on the map
     void drawHeli(Canvas& g) const;
     void drawRopes(Canvas& g) const;
-    double intimidateCd = 0;
-    int surrenders = 0;
-    int intimidateHints = 0;   // times the intimidate hint has been shown this session
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
-    void updateCivilian(Enemy& e, double dt);
-    void scareCivilian(Enemy& e, double t);   // real danger: run for t seconds, and turn hostile after running a moment
-    void armCivilian(Enemy& e);
-    void updateKneeling(Enemy& e, double dt);
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();
@@ -792,8 +789,6 @@ public:
         double suspicion = 0;
     };
     CompoundState compoundState() const;
-    const Enemy* intimidateTarget() const;   // who the shout would reach: nearest in front, in range, in sight
-    void intimidate();   // the shout (F when no door is in front): surrender or gunfire, see Balance.h
     void adjustScopeZoom(int dir) {
         if (wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5) {
             scopeStep = std::max(0, std::min(2, scopeStep - dir));
@@ -924,7 +919,6 @@ private:
     void drawSmoke(Canvas& g) const;   // the smoke clouds, as puffs in the sprite pass, and a grey veil from inside one
     void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;
-    void drawGunDrops(Canvas& g) const;
     void drawItemDrops(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
 
@@ -1024,7 +1018,6 @@ private:
     std::vector<Enemy> enemies;
     std::vector<Grenade> grenades;
     std::vector<SmokeCloud> smokes;   // every floor's (each knows its level); they run out on their own
-    std::vector<GunDrop> gunDrops;
     std::vector<ItemDrop> itemDrops;   // things dropped from the backpack, on the floor
     int nextEnemyId = 1;
     std::vector<Ping> pings;
@@ -1185,8 +1178,6 @@ private:
     };
     std::vector<FeedItem> killFeed;
     int kills = 0;
-    int civiliansKilled = 0;
-    double civilianNoticeT = 0;   // seconds left of the "you killed a non-hostile" note
     int shotsFired = 0;
     int shotsHit = 0;
     double aliveTime = 0;
@@ -1345,8 +1336,7 @@ private:
         std::vector<Enemy> enemies;
         std::vector<SoundEvent> soundEvents;
         std::vector<Grenade> grenades;
-        std::vector<GunDrop> gunDrops;
-        std::vector<ItemDrop> itemDrops;
+            std::vector<ItemDrop> itemDrops;
         std::vector<Road> roads;
         std::vector<Car> cars;
         std::vector<BulletHole> bulletHoles;

@@ -1,4 +1,4 @@
-// Offline animation sheet: renders the soldier model through a walk cycle, a run cycle, a civilian running and
+// Offline animation sheet: renders the soldier model through a walk cycle, a run cycle, running unarmed and
 // a few seconds of standing still, with the game's own software rasteriser (no window needed).
 //
 //   make soldierview && build/soldierview out.png [yaw]
@@ -29,9 +29,6 @@ int main(int argc, char** argv) {
 
     SoldierLook soldier{RGBA(120, 112, 84), RGBA(84, 78, 58), RGBA(110, 104, 80), RGBA(96, 90, 66), RGBA(104, 98, 74),
                         RGBA(52, 50, 44), RGBA(198, 150, 112)};
-    SoldierLook civ{RGBA(56, 96, 132), RGBA(40, 70, 98), RGBA(70, 66, 58), RGBA(56, 96, 132), RGBA(210, 210, 214),
-                    RGBA(30, 30, 34), RGBA(198, 150, 112), 1};
-    civ.civilian = true;
 
     for (int r = 0; r < rows; r++) {
         for (int c = 0; c < cols; c++) {
@@ -58,12 +55,11 @@ int main(int argc, char** argv) {
                     p.raise = 1;
                     p.idle = 3.0;
                     break;
-                case 3:   // a civilian running
+                case 3:   // running unarmed
                     p.walk = t * 2 * 3.14159265;
                     p.speed01 = 1;
                     p.run = runBlend(178);
                     p.armed = false;
-                    lk = civ;
                     break;
                 default:   // standing still for 24 seconds: breathing, sway, weight shifting from leg to leg
                     p.idle = c * 3.0;

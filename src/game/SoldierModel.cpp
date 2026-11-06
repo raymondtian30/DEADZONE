@@ -177,34 +177,21 @@ Model buildHead(const SoldierLook& lk, bool detail) {
         h.box({-0.05, -0.016, 0.044}, {-0.018, -0.004, 0.06}, RGBA(28, 34, 22));
         h.box({0.018, -0.016, 0.044}, {0.05, -0.004, 0.06}, RGBA(28, 34, 22));
     }
-    // Ears, and for ordinary people hair under the hat, eyebrows and a mouth.
+    // Ears.
     for (int s = -1; s <= 1; s += 2) {
         h.ellipsoid({s * 0.054, -0.004, 0.004}, {0.01, 0.022, 0.016}, 6, 4, scaled(skin, 0.93));
     }
-    if (lk.civilian) {
-        const RGBA hair = lk.gear;
-        h.ellipsoid({0, 0.012, -0.03}, {0.059, 0.062, 0.05}, 10, 6, hair);   // the back and sides of the head
-        h.ellipsoid({0, 0.05, 0.004}, {0.056, 0.03, 0.058}, 10, 5, hair);    // fringe
-        h.box({-0.04, 0.026, 0.056}, {-0.014, 0.031, 0.064}, scaled(hair, 0.9));   // brows
-        h.box({0.014, 0.026, 0.056}, {0.04, 0.031, 0.064}, scaled(hair, 0.9));
-        h.box({-0.014, -0.03, 0.054}, {0.014, -0.025, 0.06}, scaled(skin, 0.7));   // mouth
-    }
     const bool nvgDown = lk.nvgType > 0 && lk.nvgDown && lk.helmetStyle != 1 && lk.helmetStyle != 5;
     if (!nvgDown) {
-        if (lk.civilian && lk.face != 3) {
-            h.box({-0.034, 0.008, 0.052}, {-0.016, 0.018, 0.06}, RGBA(30, 24, 22));   // eyes
-            h.box({0.016, 0.008, 0.052}, {0.034, 0.018, 0.06}, RGBA(30, 24, 22));
-        } else {
-            // Shooting glasses (or the darker sunglasses): a wraparound band across the eyes.
-            const RGBA lens = lk.face == 3 ? RGBA(6, 6, 9) : RGBA(16, 24, 28);
-            h.box({-0.05, 0.0, 0.05}, {0.05, 0.026, 0.066}, lens);
-            if (detail) {
-                h.box({-0.044, 0.016, 0.0661}, {-0.012, 0.022, 0.0665}, RGBA(90, 128, 136));   // glint
-            }
+        // Shooting glasses (or the darker sunglasses): a wraparound band across the eyes.
+        const RGBA lens = lk.face == 3 ? RGBA(6, 6, 9) : RGBA(16, 24, 28);
+        h.box({-0.05, 0.0, 0.05}, {0.05, 0.026, 0.066}, lens);
+        if (detail) {
+            h.box({-0.044, 0.016, 0.0661}, {-0.012, 0.022, 0.0665}, RGBA(90, 128, 136));   // glint
         }
     }
     const bool hat = lk.helmetStyle == 1 || lk.helmetStyle == 5;
-    if (!lk.civilian && !hat) {
+    if (!hat) {
         // Headset ear cups and the boom microphone.
         for (int s = -1; s <= 1; s += 2) {
             h.ellipsoid({s * 0.062, -0.002, 0.0}, {0.018, 0.032, 0.03}, 8, 5, lk.gear);
@@ -219,7 +206,7 @@ Model buildHead(const SoldierLook& lk, bool detail) {
     const RGBA hc = lk.helmet, hd = scaled(lk.helmet, 0.72);
     switch (lk.helmetStyle) {
         case 1: {   // boonie hat: soft crown and a wide brim
-            cloth(h, hc, !lk.civilian);
+            cloth(h, hc, true);
             h.ellipsoid({0, 0.028, 0}, {0.064, 0.052, 0.068}, 12, 5, hc, 0.0, kPi / 2);
             const int n = 14;
             for (int i = 0; i < n; i++) {
@@ -297,16 +284,15 @@ double gaitRate(double speed, double run) {
 Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail) {
     Model body;
     body.detail = detail ? 2 : 1;
-    const bool camo = !lk.civilian;
+    const bool camo = true;
     const double sp = std::max(0.0, std::min(1.0, p.speed01));
     const double crouch = std::max(0.0, std::min(1.0, p.crouch));
-    const bool kneel = p.kneel;
     const RGBA gear = lk.gear;
 
     const double run = std::max(0.0, std::min(1.0, p.run)) * sp;
     const double w = p.walk;
     // Standing still: breathing, a slow sway, and the weight drifting from one leg to the other.
-    const double still = (1 - sp) * (1 - crouch) * (kneel ? 0.0 : 1.0);
+    const double still = (1 - sp) * (1 - crouch);
     const double breath = std::sin(p.idle * 1.7);
     const double weightSide = std::sin(p.idle * 0.13 + 0.8);   // +1: on the right leg
     const double hipTilt = weightSide * 0.011 * still;
@@ -315,7 +301,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
     // Walking the hips ride highest as the legs pass; running they sink into each landing and rise in flight.
     const double passing = std::fabs(std::cos(w)) - 0.5;
     const double bob = lerp(passing * 0.024, -passing * 0.05, run) * sp;
-    const double pelvisY = kneel ? 0.31 : 0.49 + bob - 0.2 * crouch - 0.025 * run;
+    const double pelvisY = 0.49 + bob - 0.2 * crouch - 0.025 * run;
     // The hips carry the weight over the foot on the ground.
     const double shiftX = std::cos(w) * 0.013 * sp * (1 - 0.5 * run) + weightSide * 0.016 * still;
     const double stride = lerp(kStrideWalk, kStrideRun, run) * sp;
@@ -330,30 +316,20 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
         const double relaxed = still * std::max(0.0, -s * weightSide);
         V3 ankle{s * (0.07 + 0.012 * relaxed), 0.045 + lift, swing + crouch * 0.05 + 0.035 * relaxed};
         V3 knee, foot;
-        if (kneel && s > 0) {   // knee on the ground, shin laid back
-            knee = {s * 0.07, 0.04, 0.03};
-            foot = {s * 0.07, 0.05, -0.22};
-        } else {
-            if (kneel) {
-                ankle = {s * 0.07, 0.045, 0.2};
-            }
-            knee = bend(hip, ankle, 0.222, 0.222, V3{0, 0, 1}, &foot);   // standing, the leg is nearly straight
-        }
+        knee = bend(hip, ankle, 0.222, 0.222, V3{0, 0, 1}, &foot);   // standing, the leg is nearly straight
         cloth(body, lk.pants, camo);
         body.cylinder(hip, knee, 0.054, 0.043, 8, lk.pants);
         body.ellipsoid(knee, {0.043, 0.043, 0.043}, 8, 4, lk.pants);
         body.cylinder(knee, foot, 0.041, 0.031, 8, lk.pants);
         plain(body);
-        if (!lk.civilian) {
-            // Knee pad on the front of the bend (thigh minus shin points out of the knee).
-            const V3 f = m3::normalized(knee - hip) - m3::normalized(foot - knee);
-            const V3 out = m3::length(f) < 0.2 ? V3{0, 0, 1} : m3::normalized(f + V3{0, 0, 0.3});
-            body.ellipsoid(knee + out * 0.034, {0.036, 0.042, 0.026}, 8, 4, gear);
-        }
-        // Boot: toe forward (laid back on the kneeling leg), tipped toe-down as the foot leaves the ground.
-        const double toe = kneel && s > 0 ? -1.0 : 1.0;
-        const RGBA boot = lk.civilian ? scaled(gear, 1.1) : mix(gear, RGBA(120, 104, 80), 0.35);
-        const double tip = kneel ? 0.0 : (lift > 0.01 ? -0.5 * std::min(1.0, lift / 0.1) * (std::sin(ph) < 0 ? 1.0 : -0.4) : 0.0);
+        // Knee pad on the front of the bend (thigh minus shin points out of the knee).
+        const V3 f = m3::normalized(knee - hip) - m3::normalized(foot - knee);
+        const V3 out = m3::length(f) < 0.2 ? V3{0, 0, 1} : m3::normalized(f + V3{0, 0, 0.3});
+        body.ellipsoid(knee + out * 0.034, {0.036, 0.042, 0.026}, 8, 4, gear);
+        // Boot: toe forward, tipped toe-down as the foot leaves the ground.
+        const double toe = 1.0;
+        const RGBA boot = mix(gear, RGBA(120, 104, 80), 0.35);
+        const double tip = lift > 0.01 ? -0.5 * std::min(1.0, lift / 0.1) * (std::sin(ph) < 0 ? 1.0 : -0.4) : 0.0;
         Model bootM;
         bootM.box({-0.034, -0.048, -(toe > 0 ? 0.045 : 0.09)}, {0.034, 0.03, toe > 0 ? 0.09 : 0.045}, boot);
         if (detail) {
@@ -368,12 +344,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
         return hips;
     }(), Mat3::rotZ(hipTilt * 2.2), {shiftX, pelvisY, 0});   // hips
     plain(body);
-    if (lk.civilian && detail) {
-        body.box({-0.094, pelvisY - 0.02, 0.066}, {-0.03, pelvisY + 0.04, 0.074}, scaled(lk.pants, 0.82));   // front pockets
-        body.box({0.03, pelvisY - 0.02, 0.066}, {0.094, pelvisY + 0.04, 0.074}, scaled(lk.pants, 0.82));
-        body.box({-0.008, pelvisY - 0.06, 0.066}, {0.008, pelvisY + 0.05, 0.073}, scaled(lk.pants, 0.7));   // fly seam
-    }
-    if (!lk.civilian && detail) {
+    if (detail) {
         body.box({0.098 + shiftX, pelvisY - 0.17, -0.03}, {0.13 + shiftX, pelvisY - 0.05, 0.04}, gear);   // thigh holster
         body.box({0.1 + shiftX, pelvisY - 0.12, -0.002}, {0.132 + shiftX, pelvisY - 0.1, 0.042}, scaled(gear, 0.7));
     }
@@ -393,60 +364,48 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
     if (detail) {
         up.box({-0.014, 0.05, 0.067}, {0.014, 0.075, 0.072}, RGBA(120, 116, 100));   // buckle
     }
-    if (!lk.civilian) {
-        // Plate carrier: front and back plates, cummerbund, shoulder straps, mag pouches, radio.
-        cloth(up, lk.vest, true);
-        up.box({-0.102, 0.12, 0.062}, {0.102, 0.29, 0.094}, lk.vest);
-        up.box({-0.102, 0.12, -0.098}, {0.102, 0.29, -0.062}, lk.vest);
-        up.box({-0.112, 0.1, -0.078}, {0.112, 0.17, 0.08}, scaled(lk.vest, 0.9));
-        for (int s = -1; s <= 1; s += 2) {
-            up.box({s * 0.07 - 0.026, 0.288, -0.074}, {s * 0.07 + 0.026, 0.306, 0.078}, lk.vest);
-        }
-        for (int k = -1; k <= 1; k++) {
-            const double cx = k * 0.063;
-            up.box({cx - 0.026, 0.124, 0.094}, {cx + 0.026, 0.205, 0.121}, scaled(lk.vest, 0.92));
-            up.box({cx - 0.028, 0.19, 0.092}, {cx + 0.028, 0.212, 0.125}, scaled(lk.vest, 0.8));   // flap
-        }
-        plain(up);
-        up.box({-0.098, 0.212, 0.094}, {-0.06, 0.272, 0.114}, scaled(gear, 0.8));   // radio
-        if (detail) {
-            up.cylinder({-0.08, 0.272, 0.104}, {-0.098, 0.43, 0.08}, 0.004, 0.003, 4, RGBA(26, 26, 28));   // antenna
-            up.box({-0.04, 0.255, 0.094}, {0.04, 0.27, 0.098}, scaled(lk.vest, 0.55));                    // name tape
-            up.cylinder({0.05, 0.3, 0.07}, {0.04, 0.2, 0.1}, 0.005, 0.005, 4, scaled(lk.vest, 0.5));         // hydration tube
-        }
-        for (int s = -1; s <= 1; s += 2) {   // belt pouches
-            up.box({s * 0.1 - 0.02, 0.0, -0.035}, {s * 0.1 + 0.02, 0.075, 0.04}, scaled(gear, 1.1));
-        }
-        if (lk.pack != 3) {
-            const double pw = lk.pack == 1 ? 0.092 : lk.pack == 2 ? 0.075 : 0.085;
-            const double depth = lk.pack == 2 ? 0.035 : 0.055;
-            const double bottom = lk.pack == 2 ? 0.16 : 0.09;
-            const RGBA pc = lk.pack == 1 ? lk.uniformDark : gear;
-            up.box({-pw, bottom, -0.098 - depth}, {pw, 0.31, -0.098}, pc);
-            up.box({-pw * 0.85, 0.27, -0.102 - depth}, {pw * 0.85, 0.32, -0.096}, scaled(pc, 1.25));   // lid
-            if (lk.pack == 1) {
-                up.cylinder({pw * 0.6, 0.31, -0.13}, {pw * 0.75, 0.52, -0.15}, 0.004, 0.003, 4, RGBA(26, 26, 28));
-            }
-        }
-    } else {
-        up.cylinder({0, 0.282, 0.0}, {0, 0.31, 0.0}, 0.05, 0.045, 10, scaled(lk.uniform, 0.85));   // collar
-        if (detail) {
-            const RGBA dk = scaled(lk.uniformDark, 0.9);
-            up.box({-0.006, 0.05, 0.05}, {0.006, 0.285, 0.073}, dk);   // zip or placket down the front
-            up.box({-0.096, 0.14, 0.066}, {-0.04, 0.2, 0.076}, dk);    // pockets
-            up.box({0.04, 0.14, 0.066}, {0.096, 0.2, 0.076}, dk);
-            up.box({-0.112, 0.03, -0.062}, {0.112, 0.055, 0.064}, scaled(lk.uniform, 0.8));   // hem
-            up.box({-0.04, 0.27, -0.068}, {0.04, 0.29, -0.06}, dk);   // yoke seam at the back
+    // Plate carrier: front and back plates, cummerbund, shoulder straps, mag pouches, radio.
+    cloth(up, lk.vest, true);
+    up.box({-0.102, 0.12, 0.062}, {0.102, 0.29, 0.094}, lk.vest);
+    up.box({-0.102, 0.12, -0.098}, {0.102, 0.29, -0.062}, lk.vest);
+    up.box({-0.112, 0.1, -0.078}, {0.112, 0.17, 0.08}, scaled(lk.vest, 0.9));
+    for (int s = -1; s <= 1; s += 2) {
+        up.box({s * 0.07 - 0.026, 0.288, -0.074}, {s * 0.07 + 0.026, 0.306, 0.078}, lk.vest);
+    }
+    for (int k = -1; k <= 1; k++) {
+        const double cx = k * 0.063;
+        up.box({cx - 0.026, 0.124, 0.094}, {cx + 0.026, 0.205, 0.121}, scaled(lk.vest, 0.92));
+        up.box({cx - 0.028, 0.19, 0.092}, {cx + 0.028, 0.212, 0.125}, scaled(lk.vest, 0.8));   // flap
+    }
+    plain(up);
+    up.box({-0.098, 0.212, 0.094}, {-0.06, 0.272, 0.114}, scaled(gear, 0.8));   // radio
+    if (detail) {
+        up.cylinder({-0.08, 0.272, 0.104}, {-0.098, 0.43, 0.08}, 0.004, 0.003, 4, RGBA(26, 26, 28));   // antenna
+        up.box({-0.04, 0.255, 0.094}, {0.04, 0.27, 0.098}, scaled(lk.vest, 0.55));                    // name tape
+        up.cylinder({0.05, 0.3, 0.07}, {0.04, 0.2, 0.1}, 0.005, 0.005, 4, scaled(lk.vest, 0.5));         // hydration tube
+    }
+    for (int s = -1; s <= 1; s += 2) {   // belt pouches
+        up.box({s * 0.1 - 0.02, 0.0, -0.035}, {s * 0.1 + 0.02, 0.075, 0.04}, scaled(gear, 1.1));
+    }
+    if (lk.pack != 3) {
+        const double pw = lk.pack == 1 ? 0.092 : lk.pack == 2 ? 0.075 : 0.085;
+        const double depth = lk.pack == 2 ? 0.035 : 0.055;
+        const double bottom = lk.pack == 2 ? 0.16 : 0.09;
+        const RGBA pc = lk.pack == 1 ? lk.uniformDark : gear;
+        up.box({-pw, bottom, -0.098 - depth}, {pw, 0.31, -0.098}, pc);
+        up.box({-pw * 0.85, 0.27, -0.102 - depth}, {pw * 0.85, 0.32, -0.096}, scaled(pc, 1.25));   // lid
+        if (lk.pack == 1) {
+            up.cylinder({pw * 0.6, 0.31, -0.13}, {pw * 0.75, 0.52, -0.15}, 0.004, 0.003, 4, RGBA(26, 26, 28));
         }
     }
     up.cylinder({0, 0.29, 0.0}, {0, 0.372, 0.008}, 0.033, 0.03, 8, scaled(lk.skin, 0.88));   // neck
 
-    // Head, turned by a refusing shake of the head.
+    // Head.
     const Model head = buildHead(lk, detail);
-    const double leanFwd = 0.05 + crouch * 0.32 + (kneel ? 0.04 : 0.0) + 0.24 * run + 0.06 * raise * (1 - run)
+    const double leanFwd = 0.05 + crouch * 0.32 + 0.24 * run + 0.06 * raise * (1 - run)
                          - 0.035 * (1 - raise) * (1 - run) + (breath * 0.008 + std::sin(p.idle * 0.83 + 1.3) * 0.01) * still;
     // The eyes stay level: the head takes back most of the lean.
-    up.appendXf(head, Mat3::rotY(p.headShake * 0.45) * Mat3::rotX(-0.06 * raise + leanFwd * 0.6), {0, 0.416, 0.01});
+    up.appendXf(head, Mat3::rotX(-0.06 * raise + leanFwd * 0.6), {0, 0.416, 0.01});
 
     // ---- arms ----
     const double l1 = 0.185, l2 = 0.185;   // shoulder to wrist plus the hand
@@ -460,11 +419,8 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
         up.ellipsoid(elbow, {0.032, 0.032, 0.032}, 6, 4, lk.uniform);
         up.cylinder(elbow, hand, 0.032, 0.026, 8, lk.uniform);
         plain(up);
-        if (lk.civilian && detail) {
-            up.cylinder(lerp(elbow, hand, 0.8), lerp(elbow, hand, 0.96), 0.031, 0.029, 8, scaled(lk.uniform, 0.78));   // cuff
-        }
-        up.ellipsoid(hand, {0.024, 0.03, 0.027}, 8, 4, lk.civilian ? lk.skin : gear);   // glove
-        if (side < 0 && !lk.civilian && detail) {
+        up.ellipsoid(hand, {0.024, 0.03, 0.027}, 8, 4, gear);   // glove
+        if (side < 0 && detail) {
             // Shoulder flag patch on the upper arm: yours red, white and blue; the other side black and crimson.
             const RGBA bands[2][3] = {{RGBA(190, 40, 48), RGBA(240, 240, 236), RGBA(40, 70, 160)},
                                       {RGBA(22, 22, 24), RGBA(176, 30, 34), RGBA(22, 22, 24)}};
@@ -503,10 +459,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
     } else {
         for (int s = -1; s <= 1; s += 2) {
             V3 target, pole;
-            if (kneel) {   // hands laced on top of the head
-                target = {s * 0.035, 0.49, 0.0};
-                pole = {s * 1.0, 0.1, 0.3};
-            } else if (p.handsUp) {
+            if (p.handsUp) {
                 target = {s * 0.2, 0.6, 0.04};
                 pole = {s * 1.0, -0.4, 0.0};
             } else {   // hanging, swinging against the stride

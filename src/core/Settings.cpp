@@ -31,7 +31,7 @@ RGBA flashColorRgb(int c) {
 const char* actionName(int a) {
     static const char* const names[ACTION_COUNT] = {
         "MOVE FORWARD", "MOVE BACK", "MOVE LEFT", "MOVE RIGHT", "CROUCH", "SPRINT", "LEAN LEFT", "LEAN RIGHT",
-        "JUMP", "OPEN DOOR / INTIMIDATE", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "EQUIP MELEE",
+        "JUMP", "OPEN DOOR / PICK UP", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "EQUIP MELEE",
         "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "UTILITY (NEXT)", "UTILITY (BACK)", "MEDKIT",
         "LASER", "FLASHLIGHT", "NIGHT VISION", "CAMERA", "BIG MAP", "LOAD MAGAZINES", "BACKPACK", "AIM (TOGGLE)", "INSPECT GUN"};
     return names[std::max(0, std::min(a, ACTION_COUNT - 1))];

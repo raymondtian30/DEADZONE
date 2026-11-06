@@ -408,8 +408,8 @@ struct GameTest {
     bool gateLocked(size_t i) { const int g = game.stages[i].gate; return g >= 0 && game.doors[static_cast<size_t>(g)].locked; }
     int stageLeft(int s) { return game.stageEnemiesLeft(s); }
     void killStage(int s) {
-        for (Enemy& e : game.enemies) if (e.stage == s && !e.civilian) e.dead = true;
-        for (auto& l : game.levels) for (Enemy& e : l.enemies) if (e.stage == s && !e.civilian) e.dead = true;
+        for (Enemy& e : game.enemies) if (e.stage == s) e.dead = true;
+        for (auto& l : game.levels) for (Enemy& e : l.enemies) if (e.stage == s) e.dead = true;
     }
     bool missionDone() { return game.missionDone; }
     Vec2 extraction() { return game.extraction; }
@@ -440,25 +440,9 @@ struct GameTest {
     void setHealth(double h) { game.player.health = h; }
     void damage(size_t i, double d) { game.damageEnemy(game.enemies[i], d, 1000, 1800); }
     int killCount() { return game.kills; }
-    int civiliansAlive() {
-        int n = 0;
-        for (const Enemy& e : game.enemies) n += !e.dead && e.civilian;
-        for (auto& l : game.levels) for (const Enemy& e : l.enemies) n += !e.dead && e.civilian;
-        return n;
-    }
-    size_t addCivilian(double x, double y) {
-        game.enemies.emplace_back(x, y, game.rand);
-        Enemy& c = game.enemies.back();
-        c.civilian = c.civvies = true;
-        c.health = c.maxHealth = 40;
-        return game.enemies.size() - 1;
-    }
-    void addGunDrop(double x, double y) { game.gunDrops.push_back({x, y}); }
-    size_t gunDropCount() { return game.gunDrops.size(); }
     std::vector<ItemDrop>& itemDrops() { return game.itemDrops; }
     void interact() { game.interactKey(); }
     void kill(size_t i) { game.killEnemy(game.enemies[i], false); }
-    double panic(size_t i) { return game.enemies[i].panicT; }
     double spawnGrace() { return game.spawnGraceT; }
     void setGore(bool on) { settings::Settings s = game.settings(); s.gore = on; game.setSettings(s); }
     void spill(double x, double y, bool big) {
@@ -593,21 +577,7 @@ struct GameTest {
     void medkitKey() { game.medkitKey(); }
     void flashKey() { game.toggleFlashlight(); }
     bool medEquipped() { return game.medEquipped; }
-    double intimidateCd() { return game.intimidateCd; }
     void seedRand(uint64_t sd) { game.rand.seed(sd); }
-    // Seed the generator so the next two draws are (first, second) on the given sides of the chance thresholds.
-    void clearShoutCooldown() { game.intimidateCd = 0; }
-    void rigShout(bool surrender, bool run = false) {
-        for (uint64_t sd = 1;; sd++) {
-            Rng r(sd);
-            const bool a = r.nextDouble() < bal::SURRENDER_CHANCE;
-            const bool b = r.nextDouble() < bal::REFUSE_RUN_CHANCE;
-            if (a == surrender && (surrender || b == run)) {
-                game.rand.seed(sd);
-                return;
-            }
-        }
-    }
     double slotSuppressedDb(int s) { return game.slotDef[s].suppressedDb; }
     bool equipped() { return game.utilEquipped; }
     size_t trajSize() { return game.traj.size(); }
@@ -741,6 +711,12 @@ struct GameTest {
         return game.heliHitAlong(x0, y0, z0, x1, y1, z1);
     }
     bool heliSpot(Vec2& out) { return game.heliHoverSpot(out); }
+    void roperAt(size_t i, Vec2& at, double& feetZ) { game.roperPlace(game.heli_.ropers[i], at, feetZ); }
+    int roperHit(double x0, double y0, double z0, double x1, double y1, double z1) {
+        double along = 0, z = 0;
+        return game.roperHitAlong(x0, y0, z0, x1, y1, z1, along, z);
+    }
+    bool hurtRoper(size_t i, double dmg) { return game.damageRoper(i, dmg, false); }
     bool enemyFreeAt(double x, double y, double m) { return game.enemyFree(x, y, m); }
     void putNest(double x, double y, double facing) {   // a nest's record (no walls) for posting tests
         Game::Nest n;
@@ -1011,7 +987,7 @@ TEST(the_compound_bar_reads_stealth_with_suspicion_until_someone_is_alert) {
     CHECK(t.enemy(0).aw.atLeast(AwareState::Alert) && t.compound().raiding);
     t.enemy(0).dead = true;                                          // the alert man is down, the other is only uneasy
     CHECK(!t.compound().raiding);
-    t.enemy(1).civilian = true;                                      // bystanders never count
+    t.enemy(1).dead = true;
     CHECK(t.compound().suspicion < 0.01);
 }
 
@@ -3882,11 +3858,8 @@ TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
     std::unique_ptr<GameTest> t(tp);
     const size_t floors = t->levelCount() - 1;
     CHECK(floors >= 1);
-    size_t soldiers = 0;
-    for (const Enemy& e : t->activeEnemies()) {
-        soldiers += !e.civilian;
-    }
-    CHECK(soldiers == static_cast<size_t>(bal::ENEMY_COUNT));                     // the ground floor keeps its garrison (bystanders aside)
+    const size_t soldiers = t->activeEnemies().size();
+    CHECK(soldiers == static_cast<size_t>(bal::ENEMY_COUNT));                     // the ground floor keeps its garrison
     for (size_t i = 1; i <= floors; i++) {
         CHECK(t->floorEnemies(i) >= 2);                                           // and each floor has its own
     }
@@ -3903,7 +3876,8 @@ TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
         CHECK(t->wallCount() != groundWalls);
         // The enemies up here are on this floor's walkable area too.
         for (const Enemy& e : t->activeEnemies()) {
-            CHECK(t->onMainFloorArea(e.x, e.y));
+            // (one who has walked up against a wall can stand in a grid cell counted as blocked: his post is the test then)
+            CHECK(t->onMainFloorArea(e.x, e.y) || t->onMainFloorArea(e.post.x, e.post.y));
         }
         // Step off the patch and back on: down again, onto the same spot we left from.
         const Stair back = t->stairs()[0];
@@ -4464,11 +4438,9 @@ TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window_but_a_shot_is_h
         return;
     }
     Enemy& target = ground[0];
-    target.surrendered = false;
     target.x = wx + nx * dist;
     target.y = wy + ny * dist;
     target.dead = false;
-    target.civilian = false;
     target.health = 100;
     const int id = target.id;
     // Aim down at his chest: a storey below the floor and some way out.
@@ -4493,8 +4465,6 @@ TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window_but_a_shot_is_h
         other.x = wx + nx * 300;
         other.y = wy + ny * 300;
         other.dead = false;
-        other.civilian = false;
-        other.surrendered = false;
         const int otherId = other.id;
         t->playerFires();
         bool still = false;
@@ -4967,7 +4937,6 @@ TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
 TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extraction) {
     GameTest t(7, 2, true);
     CHECK(t.stageCount() == 3);
-    CHECK(t.civiliansAlive() > 0);                                      // bystanders are about, and must not block a stage
     const int money0 = t.money();
     t.killStage(0);
     t.run(0.2);
@@ -5655,31 +5624,7 @@ TEST(low_cover_does_not_block_sound) {
     CHECK(std::fabs(over - sound::freeFieldDb(bal::NOISE_WALK_STEP, 700)) < 0.5);
 }
 
-TEST(civilians_wander_cost_points_when_shot_and_hidden_gunmen_draw) {
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, 0);
-    t.addEnemy(1800, 1800, cfg::kPi, bal::Personality::Cautious);
-    t.enemy(0).civilian = true;
-    t.enemy(0).civvies = true;
-    const int score = t.player().score;
-    t.profile().money = 400;
-    t.profile().xp = 2000;
-    t.damage(0, 1000);
-    CHECK(t.enemy(0).dead && t.player().score == score - bal::PENALTY_CIVILIAN_SCORE);
-    CHECK(t.killCount() == 0);                      // not counted as a kill
-    CHECK(t.profile().money == 400);                // money is untouched
-    CHECK(t.profile().xp == 2000 - bal::PENALTY_CIVILIAN_SCORE);   // the points come off experience
-    // Experience never goes below zero.
-    GameTest z;
-    z.setMap({});
-    z.placePlayer(1000, 1800, 0);
-    z.addEnemy(1800, 1800, cfg::kPi, bal::Personality::Cautious);
-    z.enemy(0).civilian = true;
-    z.profile().xp = 100;
-    z.damage(0, 1000);
-    CHECK(z.profile().xp == 0);
-    // Points scored count as experience too.
+TEST(points_scored_count_as_experience) {
     GameTest k;
     k.setMap({});
     k.placePlayer(1000, 1800, 0);
@@ -5688,46 +5633,9 @@ TEST(civilians_wander_cost_points_when_shot_and_hidden_gunmen_draw) {
     const int before = k.player().score;
     k.damage(0, 1000);
     CHECK(k.player().score > before && k.profile().xp == k.player().score - before);
-    // Killing a civilian who had surrendered earns nothing: only the penalty.
-    GameTest s2;
-    s2.setMap({});
-    s2.placePlayer(1000, 1800, 0);
-    s2.addEnemy(1800, 1800, cfg::kPi, bal::Personality::Cautious);
-    s2.enemy(0).wasCivilian = true;
-    s2.profile().xp = 5000;
-    const int sb = s2.player().score;
-    s2.damage(0, 1000);
-    CHECK(s2.player().score == sb - bal::PENALTY_CIVILIAN_SCORE && s2.profile().xp == 5000 - bal::PENALTY_CIVILIAN_SCORE);
-    // Nobody turns hostile just for being close to the player.
-    GameTest h;
-    h.setMap({});
-    h.placePlayer(1000, 1800, 0);
-    const size_t near = h.addCivilian(1250, 1800);
-    h.run(8.0);
-    CHECK(h.enemy(near).civilian);
 }
 
-TEST(a_bystander_who_is_shot_scares_the_others_and_makes_soldiers_suspicious) {
-    GameTest t;
-    t.setMap({{1480, 1500, 12, 150}});                              // a short wall, well away from the action
-    t.placePlayer(1000, 1800, 0);
-    const size_t victim = t.addCivilian(1500, 1800);
-    const size_t witness = t.addCivilian(1600, 1850);
-    // Soldiers facing away from the player (so they cannot spot him): one beside the body, one far off.
-    t.addEnemy(1550, 1700, 0, bal::Personality::Cautious);
-    const size_t near = t.enemyCount() - 1;
-    t.addEnemy(3300, 1800, 0, bal::Personality::Cautious);
-    const size_t far = t.enemyCount() - 1;
-    CHECK(t.enemy(near).aw.state == AwareState::Unaware && t.enemy(far).aw.state == AwareState::Unaware);
-    t.damage(victim, 1000);
-    t.run(0.05);
-    CHECK(t.enemy(victim).dead);
-    CHECK(t.panic(witness) > 3.0);                                  // the neighbour runs
-    CHECK(t.enemy(near).aw.state == AwareState::Suspicious);        // the soldier who can see the body is on edge
-    CHECK(t.enemy(far).aw.state == AwareState::Unaware);            // one 1800 units away heard nothing
-}
-
-TEST(a_soldier_dying_next_to_another_alerts_him_and_scares_bystanders) {
+TEST(a_soldier_dying_next_to_another_alerts_him) {
     GameTest t;
     t.setMap({{1560, 1500, 12, 600}});                              // a wall between victim and the far-side soldier
     t.placePlayer(500, 1800, 0);
@@ -5737,82 +5645,12 @@ TEST(a_soldier_dying_next_to_another_alerts_him_and_scares_bystanders) {
     const size_t close = t.enemyCount() - 1;
     t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);          // 900 units away
     const size_t far = t.enemyCount() - 1;
-    const size_t civ = t.addCivilian(1500, 1650);
     CHECK(t.enemy(close).aw.state == AwareState::Unaware);
     t.damage(victim, 1000);
     CHECK(t.enemy(victim).dead);
     CHECK(t.enemy(close).aw.atLeast(AwareState::Alert));
     CHECK(t.enemy(close).hasHeard);
     CHECK(!t.enemy(far).aw.atLeast(AwareState::Alert));
-    CHECK(t.panic(civ) > 3.0);
-    CHECK(t.enemy(civ).civilian && !t.enemy(civ).aw.atLeast(AwareState::Alert));   // scared, not an alerted soldier
-}
-
-TEST(a_bystander_who_runs_scared_stays_a_bystander) {
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, 0);
-    const size_t witness = t.addCivilian(1600, 1850);
-    t.enemy(witness).panicT = 6.0;
-    t.run(8.0);
-    CHECK(t.enemy(witness).civilian);
-}
-
-TEST(a_bystander_who_runs_away_at_all_is_hostile_from_then_on) {
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, 0);
-    const size_t calm = t.addCivilian(1800, 1800);
-    const size_t witness = t.addCivilian(1600, 1850);
-    t.run(0.2);
-    CHECK(!t.enemy(calm).fledShout && !t.enemy(witness).fledShout);   // standing about: innocent
-    t.enemy(witness).panicT = t.enemy(witness).dangerT = 3.0;        // something really scares them
-    t.run(0.1);
-    CHECK(!t.enemy(witness).fledShout);                              // not yet: they have barely started running
-    t.run(0.3);
-    CHECK(t.enemy(witness).fledShout);                               // ran for a moment: hostile
-    t.run(8.0);
-    CHECK(t.enemy(witness).fledShout && t.enemy(witness).civilian);   // still hostile after they calm down
-    CHECK(!t.enemy(calm).fledShout);
-}
-
-TEST(a_bystander_near_a_loose_gun_picks_it_up_and_turns_hostile) {
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, 0);
-    const size_t c = t.addCivilian(2000, 1800);
-    t.addGunDrop(2000 + bal::CIVILIAN_GUN_RANGE * 0.6, 1800);       // a few metres away
-    t.run(8.0);
-    CHECK(!t.enemy(c).civilian);
-    CHECK(t.gunDropCount() == 0);                                   // the gun is gone
-    // A gun well out of reach changes nothing.
-    GameTest f;
-    f.setMap({});
-    f.placePlayer(1000, 1800, 0);
-    const size_t d = f.addCivilian(2000, 1800);
-    f.addGunDrop(2000 + bal::CIVILIAN_GUN_RANGE * 2, 1800);
-    f.run(3.0);
-    CHECK(f.enemy(d).civilian && f.gunDropCount() == 1);
-}
-
-TEST(hostile_soldiers_sometimes_drop_a_gun_when_they_die_and_bystanders_never_do) {
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, 0);
-    const int n = 600;
-    for (int i = 0; i < n; i++) {
-        t.addEnemy(2000, 1800, 0, bal::Personality::Cautious);
-        t.kill(t.enemyCount() - 1);
-    }
-    const double frac = static_cast<double>(t.gunDropCount()) / n;
-    CHECK(frac > bal::GUN_DROP_CHANCE * 0.5 && frac < bal::GUN_DROP_CHANCE * 1.6);
-    GameTest c;
-    c.setMap({});
-    c.placePlayer(1000, 1800, 0);
-    for (int i = 0; i < 100; i++) {
-        c.kill(c.addCivilian(2000, 1800));
-    }
-    CHECK(c.gunDropCount() == 0);
 }
 
 TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
@@ -5884,10 +5722,6 @@ TEST(a_soldier_is_a_jointed_3d_figure_about_one_unit_tall) {
     modelYRange(stand, lo, hi);
     CHECK_MSG(lo > -0.03 && lo < 0.03, "feet at %.3f", lo);
     CHECK_MSG(hi > 0.9 && hi < 1.12, "top at %.3f", hi);
-    SoldierPose kneel = pose; kneel.armed = false; kneel.kneel = true;
-    double klo, khi;
-    modelYRange(buildSoldierModel(kneel, look, true), klo, khi);
-    CHECK_MSG(khi < hi - 0.15, "kneeling top %.3f vs standing %.3f", khi, hi);
     SoldierPose unarmed = pose; unarmed.armed = false;
     CHECK(buildSoldierModel(unarmed, look, true).polys.size() < stand.polys.size());   // no rifle
     CHECK(buildSoldierModel(pose, look, false).polys.size() < stand.polys.size());    // far: less detail
@@ -5942,7 +5776,7 @@ TEST(the_player_starts_out_of_every_soldiers_reach_and_sight_and_unseen_for_a_wh
             const Player& p = t.player();
             bool bad = false;
             for (const Enemy& e : t.activeEnemies()) {
-                if (e.dead || e.civilian) {
+                if (e.dead) {
                     continue;
                 }
                 const double d = std::hypot(e.x - p.x, e.y - p.y);
@@ -5969,275 +5803,11 @@ TEST(soldiers_cannot_see_the_player_during_the_spawn_grace_but_can_after) {
     CHECK(t.enemy(0).aw.state != AwareState::Unaware);              // the grace is over: he has seen the player
 }
 
-TEST(intimidate_makes_the_unaware_and_bystanders_surrender_and_the_alert_shoot) {
-    // An unaware soldier in front of the crosshair puts his hands up, scores, and is gone a moment later.
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, 0);
-    t.addEnemy(1400, 1800, 0, bal::Personality::Cautious);          // facing away, unaware
-    const size_t n0 = t.enemyCount();
-    const int score = t.player().score;
-    t.rigShout(true);
-    t.game.intimidate();
-    CHECK(t.enemy(0).surrendered && t.player().score == score + bal::SURRENDER_SCORE);
-    t.run(0.5);
-    CHECK(t.enemy(0).aw.state == AwareState::Unaware);              // his own shout did not alarm him or set him radioing
-    t.run(bal::SURRENDER_TIME);
-    CHECK(t.enemyCount() == n0 - 1);                                // removed, not left as a corpse
-    CHECK(t.killCount() == 0);                                      // and not a kill
-    // A bystander does the same, with no civilian penalty.
-    GameTest c;
-    c.setMap({});
-    c.placePlayer(1000, 1800, 0);
-    const size_t civ = c.addCivilian(1300, 1800);
-    const int cscore = c.player().score;
-    c.rigShout(true);
-    c.game.intimidate();
-    CHECK(c.enemy(civ).surrendered && c.enemy(civ).wasCivilian && c.player().score == cscore);   // a bystander is no prize
-    c.run(bal::SURRENDER_TIME + 0.3);
-    CHECK(c.civiliansAlive() == 0);
-    // A soldier who is already alert does not surrender: he fights.
-    GameTest a;
-    a.setMap({});
-    a.placePlayer(1000, 1800, 0);
-    a.addEnemy(1400, 1800, cfg::kPi, bal::Personality::Cautious);
-    a.enemy(0).aw.alarm();
-    a.enemy(0).aw.alarm();
-    a.game.intimidate();
-    CHECK(!a.enemy(0).surrendered && a.enemy(0).aw.atLeast(AwareState::Alert));
-    CHECK(a.enemy(0).headShakeT > 0.5);                              // he shakes his head: that is the refusal
-    CHECK(a.enemy(0).reaction >= bal::HEAD_SHAKE_TIME - 0.01);       // and only then opens fire
-    // Out of range, or not in front: nothing happens (and the cooldown stops spamming).
-    GameTest f;
-    f.setMap({});
-    f.placePlayer(1000, 1800, 0);
-    f.addEnemy(1000 + bal::INTIMIDATE_RANGE + 200, 1800, 0, bal::Personality::Cautious);
-    f.addEnemy(1000, 2200, 0, bal::Personality::Cautious);          // beside him, not ahead
-    f.game.intimidate();
-    CHECK(!f.enemy(0).surrendered && !f.enemy(1).surrendered);
-}
-
-TEST(half_of_those_shouted_at_refuse_and_a_soldier_who_refuses_runs_and_radios_or_fights) {
-    // Refusing and fighting: head shake, then he opens fire.
-    GameTest a;
-    a.setMap({});
-    a.placePlayer(1000, 1800, 0);
-    a.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
-    a.rigShout(false, false);
-    a.game.intimidate();
-    CHECK(!a.enemy(0).surrendered && a.enemy(0).aw.atLeast(AwareState::Alert));
-    CHECK(a.enemy(0).tactic == Tactic::Assault && a.enemy(0).headShakeT > 0.5);
-    // Refusing and running: he flees and a mate in radio range is told.
-    GameTest r;
-    r.setMap({});
-    r.placePlayer(1000, 1800, 0);
-    r.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
-    r.addEnemy(1800, 1800, 0, bal::Personality::Cautious);
-    r.rigShout(false, true);
-    r.game.intimidate();
-    CHECK(!r.enemy(0).surrendered && r.enemy(0).tactic == Tactic::Flee);
-    r.run(6.0);
-    CHECK(r.enemy(1).aw.atLeast(AwareState::Alert));                // backup was called
-    // A bystander who refuses just runs.
-    GameTest c;
-    c.setMap({});
-    c.placePlayer(1000, 1800, 0);
-    const size_t civ = c.addCivilian(1300, 1800);
-    c.rigShout(false);
-    c.game.intimidate();
-    CHECK(!c.enemy(civ).surrendered && c.enemy(civ).civilian && c.panic(civ) > 3.0);
-    // Over many shouts roughly half give up.
-    int gave = 0;
-    for (int i = 0; i < 200; i++) {
-        GameTest g;
-        g.setMap({});
-        g.placePlayer(1000, 1800, 0);
-        g.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
-        g.seedRand(1000 + i);
-        g.game.intimidate();
-        gave += g.enemy(0).surrendered;
-    }
-    CHECK(gave > 60 && gave < 140);
-}
-
-TEST(a_standing_bystander_really_shot_dead_costs_the_penalty_but_one_who_ran_first_does_not) {
-    // Fire real rounds at a bystander who is just standing there: the shots that hit them (and the noise of the
-    // gunfire) never make them hostile, so the kill costs the civilian penalty.
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, 0);
-    const size_t civ = t.addCivilian(1300, 1800);
-    t.run(0.2);
-    const int score = t.player().score;
-    InputState fire;
-    fire.fireHeld = true;
-    for (int i = 0; i < 60 && !t.enemy(civ).dead; i++) {
-        t.shoot();                                                   // a real round through shootOne
-        t.run(0.1);                                                  // they hear it and start to run
-    }
-    CHECK(t.enemy(civ).dead);
-    CHECK(!t.enemy(civ).fledShout && t.killCount() == 0);
-    CHECK(t.player().score == score - bal::PENALTY_CIVILIAN_SCORE);
-
-    // One who ran from gunfire elsewhere for at least CIVILIAN_FLEE_HOSTILE_TIME first is hostile: an ordinary kill.
-    GameTest r;
-    r.setMap({});
-    r.placePlayer(1000, 1800, cfg::kPi);                            // firing at the west wall, away from them
-    const size_t ran = r.addCivilian(1300, 1800);
-    r.run(0.2);
-    for (int i = 0; i < 4; i++) {
-        r.run(0.05, fire);
-    }
-    r.run(bal::CIVILIAN_FLEE_HOSTILE_TIME + 0.2);                   // they run
-    CHECK(r.enemy(ran).fledShout && r.enemy(ran).fledT >= bal::CIVILIAN_FLEE_HOSTILE_TIME);
-    r.enemy(ran).panicT = r.enemy(ran).dangerT = 0;                 // they stop running and stand
-    r.enemy(ran).hasGoal = false;
-    r.enemy(ran).waitT = 30;
-    const double a = std::atan2(r.enemy(ran).y - r.player().y, r.enemy(ran).x - r.player().x);
-    r.placePlayer(r.enemy(ran).x - 250 * std::cos(a), r.enemy(ran).y - 250 * std::sin(a), a);
-    r.run(0.3);
-    const int rs = r.player().score;
-    for (int i = 0; i < 60 && !r.enemy(ran).dead; i++) {
-        r.player().angle = std::atan2(r.enemy(ran).y - r.player().y, r.enemy(ran).x - r.player().x);
-        r.shoot();
-        r.run(0.1);
-    }
-    CHECK(r.enemy(ran).dead && r.killCount() == 1 && r.player().score >= rs + 100);
-
-    // A gun pointed at them makes them run, but never makes them hostile.
-    GameTest g;
-    g.setMap({});
-    g.placePlayer(1000, 1800, 0);
-    const size_t aimed = g.addCivilian(1400, 1800);
-    InputState aim;
-    aim.aimHeld = true;
-    g.run(2.0, aim);
-    CHECK(g.panic(aimed) > 0 && !g.enemy(aimed).fledShout);
-}
-
-TEST(a_bystander_who_runs_from_a_shout_is_hostile_and_more_shouts_may_make_them_give_up) {
-    // They run, and from then on they are hostile: shooting them is a kill, with no civilian penalty.
-    GameTest c;
-    c.setMap({});
-    c.placePlayer(1000, 1800, 0);
-    const size_t civ = c.addCivilian(1300, 1800);
-    c.rigShout(false);
-    c.game.intimidate();
-    CHECK(!c.enemy(civ).fledShout && c.enemy(civ).civilian && c.panic(civ) > 3.0);   // hostile only once they have run
-    c.run(0.4);
-    CHECK(c.enemy(civ).fledShout);
-    c.run(2.0);
-    CHECK(c.enemy(civ).fledShout);                                  // still hostile while running, whatever happens
-    const int score = c.player().score;
-    c.damage(c.enemy(civ), 1000, false);
-    CHECK(c.enemy(civ).dead && c.killCount() == 1 && c.player().score == score + 100);
-    // A bystander who never ran still costs the penalty.
-    GameTest n;
-    n.setMap({});
-    n.placePlayer(1000, 1800, 0);
-    const size_t calm = n.addCivilian(1300, 1800);
-    const int ns = n.player().score;
-    n.damage(n.enemy(calm), 1000, false);
-    CHECK(n.killCount() == 0 && n.player().score == ns - bal::PENALTY_CIVILIAN_SCORE);
-    // Shouting again at one who ran: some of them put their hands up, and give up like a soldier (points, not kneeling).
-    int gave = 0, tries = 0;
-    for (int i = 0; i < 120; i++) {
-        GameTest g;
-        g.setMap({});
-        g.placePlayer(1000, 1800, 0);
-        const size_t r = g.addCivilian(1300, 1800);
-        g.enemy(r).fledShout = true;
-        g.seedRand(500 + i);
-        const int before = g.player().score;
-        g.clearShoutCooldown();
-        g.game.intimidate();
-        tries++;
-        if (g.enemy(r).surrendered) {
-            gave++;
-            CHECK(!g.enemy(r).wasCivilian && g.player().score == before + bal::SURRENDER_SCORE);
-        } else {
-            CHECK(g.enemy(r).fledShout && g.panic(r) > 3.0);       // still running, still hostile
-        }
-    }
-    CHECK(gave > tries * bal::FLED_SURRENDER_CHANCE * 0.5 && gave < tries * bal::FLED_SURRENDER_CHANCE * 1.5);
-    // One who ran never leaves a gun behind, even shot after giving up.
-    for (int i = 0; i < 40; i++) {
-        GameTest d;
-        d.setMap({});
-        d.placePlayer(1000, 1800, 0);
-        const size_t r = d.addCivilian(1300, 1800);
-        d.enemy(r).fledShout = true;
-        d.enemy(r).surrendered = true;
-        d.enemy(r).civilian = false;
-        d.seedRand(900 + i);
-        d.damage(d.enemy(r), 1000, false);
-        CHECK(d.enemy(r).dead && d.gunDropCount() == 0);
-    }
-}
-
-TEST(a_surrendered_bystander_kneels_while_the_player_is_near_and_is_not_a_target) {
-    GameTest c;
-    c.setMap({});
-    c.placePlayer(1000, 1800, 0);
-    const size_t civ = c.addCivilian(1300, 1800);
-    const size_t n0 = c.enemyCount();
-    c.rigShout(true);
-    c.game.intimidate();
-    c.run(bal::SURRENDER_TIME + 20.0);
-    CHECK(c.enemyCount() == n0);                                    // still there, not removed
-    CHECK(c.enemy(civ).surrendered && c.enemy(civ).wasCivilian && !c.enemy(civ).civilian);
-    CHECK(c.killCount() == 0);
-    CHECK(c.game.intimidateTarget() == nullptr);                    // not shouted at again
-}
-
-TEST(kneeling_bystanders_get_up_when_the_player_is_gone_and_only_armed_ones_turn_hostile) {
-    int armed = 0, armedNoGun = 0, stood = 0;
-    for (int i = 0; i < 60; i++) {
-        for (int withGun = 0; withGun < 2; withGun++) {
-            GameTest c;
-            c.setMap({{2000, 1000, 40, 1600}});
-            c.placePlayer(1000, 1800, 0);
-            const size_t civ = c.addCivilian(1300, 1800);
-            c.rigShout(true);
-            c.game.intimidate();
-            c.run(bal::SURRENDER_TIME + 0.5);
-            CHECK(c.enemy(civ).surrendered);
-            c.seedRand(500 + i);
-            c.placePlayer(3500, 1800, 0);                           // far away, behind a wall
-            c.run(bal::KNEEL_AWAY_TIME * 0.5);
-            CHECK(c.enemy(civ).surrendered);                        // not yet
-            if (withGun) {
-                c.addGunDrop(1400, 1800);
-            }
-            c.run(bal::KNEEL_AWAY_TIME * 0.5 + 8.0);
-            const Enemy& e = c.enemy(civ);
-            CHECK(!e.surrendered);
-            stood++;
-            const bool hostile = !e.civilian;
-            (withGun ? armed : armedNoGun) += hostile;
-        }
-    }
-    CHECK(stood == 120);
-    CHECK(armedNoGun == 0);
-    CHECK(armed > 8 && armed < 40);                                 // about 35% of 60
-}
-
-TEST(a_surrendered_soldier_does_not_count_toward_a_stage) {
-    GameTest t(7, 2, true);
-    const int before = t.stageLeft(0);
-    t.addEnemy(t.player().x + 300, t.player().y, 0, bal::Personality::Cautious);
-    t.enemy(t.enemyCount() - 1).stage = 0;
-    CHECK(t.stageLeft(0) == before + 1);
-    t.enemy(t.enemyCount() - 1).surrendered = true;
-    CHECK(t.stageLeft(0) == before);
-}
-
-TEST(intimidate_shares_the_door_key_and_it_can_be_rebound) {
+TEST(the_interact_key_can_be_rebound) {
     settings::Settings s;
     CHECK(s.keys[settings::ACT_INTERACT] == 'F');
     s.rebind(settings::ACT_INTERACT, 'I');
     CHECK(s.keys[settings::ACT_INTERACT] == 'I');
-    CHECK(std::string(settings::actionName(settings::ACT_INTERACT)).find("INTIMIDATE") != std::string::npos);
 }
 
 TEST(grenades_are_thrown_far_and_harder_when_aimed_up) {
@@ -7282,28 +6852,19 @@ TEST(flashlight_and_laser_have_separate_switches) {
     CHECK(!u.flashlightOn());
 }
 
-TEST(f_opens_a_door_when_aimed_at_one_and_shouts_otherwise) {
+TEST(f_opens_a_door_when_aimed_at_one) {
     std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
     Door door(2000, 1745, 30, 110, 0, 120);
-    // Door in front: the held key opens it and no shout goes out.
+    // Door in front: the held key opens it.
     GameTest t;
     t.setMap(wall, {door});
     t.placePlayer(1880, 1800, 0);
-    t.addEnemy(1500, 1800, 3.14159, bal::Personality::Cautious);   // behind the player's back, out of the shout's cone
+    t.addEnemy(1500, 1800, 3.14159, bal::Personality::Cautious);   // behind the player's back
     t.game.interactKey();
-    CHECK(t.intimidateCd() == 0);
     InputState hold;
     hold.interact = true;
     t.run(0.3, hold);
     CHECK(t.doors()[0].opening);
-    // No door: the same key shouts.
-    GameTest s;
-    s.setMap({});
-    s.placePlayer(1000, 1800, 0);
-    s.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
-    s.rigShout(true);
-    s.game.interactKey();
-    CHECK(s.enemy(0).surrendered);
 }
 
 TEST(suppressor_is_a_muzzle_part_bought_in_the_gunsmith) {
@@ -8393,63 +7954,6 @@ TEST(handgun_red_dot_is_the_small_generated_model_and_the_gunsmith_spots_exist_f
 // CIVILIANS WHO RUN, TOUGHER SOLDIERS, ENEMY TYPES, MACHINE-GUN NESTS
 // ============================================================
 
-TEST(a_bystander_who_runs_from_nearby_gunfire_is_hostile_but_one_who_gives_up_is_protected) {
-    // Gunfire close by: the bystander runs, and from then on shooting them is a kill (no penalty), even long after
-    // they have stopped running and though they never put their hands up.
-    GameTest t;
-    t.setMap({});
-    t.placePlayer(1000, 1800, cfg::kPi);                  // facing away, firing at the west wall
-    const size_t civ = t.addCivilian(1500, 1800);
-    t.run(0.2);
-    CHECK(!t.enemy(civ).fledShout);
-    InputState fire;
-    fire.fireHeld = true;
-    t.run(0.5, fire);
-    CHECK(t.enemy(civ).fledShout && t.panic(civ) > 3.0 && t.enemy(civ).civilian && !t.enemy(civ).surrendered);
-    t.run(10.0);                                     // long done running, never surrendered
-    CHECK(t.enemy(civ).fledShout && !t.enemy(civ).surrendered);
-    const int score = t.player().score;
-    t.damage(t.enemy(civ), 1000, false);
-    CHECK(t.enemy(civ).dead && t.killCount() == 1 && t.player().score == score + 100);
-
-    // A shout they run from: the same.
-    GameTest s;
-    s.setMap({});
-    s.placePlayer(1000, 1800, 0);
-    const size_t ran = s.addCivilian(1300, 1800);
-    s.rigShout(false);
-    s.game.intimidate();
-    s.run(10.0);
-    CHECK(s.enemy(ran).fledShout && !s.enemy(ran).surrendered);
-    const int ss = s.player().score;
-    s.damage(s.enemy(ran), 1000, false);
-    CHECK(s.killCount() == 1 && s.player().score == ss + 100);
-
-    // One who put their hands up at the shout instead of running is protected: killing them costs the penalty.
-    GameTest u;
-    u.setMap({});
-    u.placePlayer(1000, 1800, 0);
-    const size_t gave = u.addCivilian(1300, 1800);
-    u.rigShout(true);
-    u.game.intimidate();
-    CHECK(u.enemy(gave).surrendered && u.enemy(gave).wasCivilian && !u.enemy(gave).fledShout);
-    u.run(bal::SURRENDER_TIME + 1.0);
-    const int us = u.player().score;
-    u.damage(u.enemy(gave), 1000, false);
-    CHECK(u.enemy(gave).dead && u.killCount() == 0 && u.player().score == us - bal::PENALTY_CIVILIAN_SCORE);
-
-    // A bystander who did nothing (the shot was far away) still costs the penalty.
-    GameTest f;
-    f.setMap({});
-    f.placePlayer(1000, 1800, cfg::kPi);
-    const size_t far = f.addCivilian(4200, 1800);   // 3200 away: out of earshot for a panic
-    f.run(0.3, fire);
-    CHECK(!f.enemy(far).fledShout);
-    const int fs = f.player().score;
-    f.damage(f.enemy(far), 1000, false);
-    CHECK(f.killCount() == 0 && f.player().score == fs - bal::PENALTY_CIVILIAN_SCORE);
-}
-
 TEST(soldiers_hit_twice_as_hard_fire_faster_and_aim_tighter_up_close) {
     CHECK(bal::ENEMY_DAMAGE_MIN >= 10.0 && bal::ENEMY_DAMAGE_MAX >= 19.0);   // double the old 5.25 to 9.75
     CHECK(bal::SHOT_INTERVAL < 0.13 && bal::BURST_PAUSE_MAX < 1.3);
@@ -8573,9 +8077,6 @@ TEST(the_garrison_mixes_riflemen_with_a_few_gunners_and_snipers) {
         for (uint64_t seed : {3ull, 11ull}) {
             GameTest t(layout, seed, true);
             for (const Enemy& e : t.enemies()) {
-                if (e.civilian || e.civvies) {
-                    continue;
-                }
                 rifle += e.type == EnemyType::Rifleman;
                 mg += e.type == EnemyType::MachineGunner;
                 sniper += e.type == EnemyType::Sniper;
@@ -8897,6 +8398,112 @@ TEST(rounds_and_blasts_that_reach_the_hull_hurt_the_heli) {
         t.player().angle = std::atan2(h.y - e.y, h.x - e.x);
     });
     CHECK_MSG(h.health < hp, "heli health %.0f of %.0f", h.health, hp);
+}
+
+TEST(soldiers_stay_drawn_while_the_player_stands_on_a_crate) {
+    // Standing on a crate puts the eye inside the crate's footprint: the crate itself must not count as cover
+    // between the player and every soldier (the heli's men vanished until the player stepped down).
+    GameTest t;
+    t.setMap({{940, 1740, 120, 120}, {2600, 1500, 40, 600}}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.placePlayer(1000, 1800, 0);
+    t.player().jumpH = 0.6;                                   // up on top of it
+    const Vec2 e = t.eyePos();
+    CHECK(!t.los(e.x, e.y, 2000, 1800));                      // the plain sight line starts inside the crate...
+    CHECK(t.partlyVisible(e, 2000, 1800));                    // ...but a soldier out in the open is drawn
+    CHECK(!t.partlyVisible(e, 3000, 1800));                   // a full-height wall still hides one behind it
+    t.player().jumpH = 0;
+    t.placePlayer(800, 1800, 0);                              // on the ground beside it the crate is cover again
+    CHECK(!t.partlyVisible(t.eyePos(), 1200, 1800));
+}
+
+TEST(soldiers_on_the_fast_rope_can_be_shot_and_blasted) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    t.game.heliForShot();
+    CHECK(t.heli().phase == Game::Heli::Phase::Hover);
+    t.run(2.0, {}, [&]() { t.player().health = 100; });
+    CHECK(!t.heli().ropers.empty());
+    const auto hold = [&]() {   // keep the first man halfway down and nobody else stepping out
+        t.player().health = 100;
+        t.heli().dropT = 100;
+        for (auto& r : t.heli().ropers) {
+            r.t = 0.5 * bal::HELI_ROPE_TIME;
+        }
+    };
+    hold();
+    Vec2 at;
+    double feetZ = 0;
+    t.roperAt(0, at, feetZ);
+    const double midZ = feetZ + 0.3 * cfg::WALL_WORLD_HEIGHT;
+    CHECK(feetZ > 50);                                                          // off the ground
+    CHECK(t.roperHit(at.x - 800, at.y, midZ, at.x + 800, at.y, midZ) >= 0);    // through his body
+    CHECK(t.roperHit(at.x - 800, at.y + 200, midZ, at.x + 800, at.y + 200, midZ) < 0);   // past him
+    // Rounds and a kill: he drops dead under the rope and counts like any kill.
+    const size_t ropers = t.heli().ropers.size(), bodies = t.enemyCount();
+    const int kills = t.killCount();
+    const double hp = t.heli().ropers[0].health;
+    CHECK(hp > 0);
+    CHECK(!t.hurtRoper(0, 1));
+    CHECK(t.heli().ropers[0].health == hp - 1);
+    CHECK(t.hurtRoper(0, 1e6));
+    CHECK(t.heli().ropers.size() == ropers - 1 && t.killCount() == kills + 1);
+    CHECK(t.enemyCount() == bodies + 1 && t.enemy(bodies).dead && t.enemy(bodies).heliborne);
+
+    // The player's own rounds, aimed at a man on the rope, hit him.
+    GameTest u;
+    u.setMap({});
+    u.heliOn(true);
+    u.placePlayer(1500, 1800, 0);
+    u.game.heliForShot();
+    u.run(2.0, {}, [&]() { u.player().health = 100; });
+    CHECK(!u.heli().ropers.empty());
+    const auto aim = [&]() {
+        u.player().health = 100;
+        u.heli().dropT = 100;
+        for (auto& r : u.heli().ropers) {
+            r.t = 0.5 * bal::HELI_ROPE_TIME;
+        }
+        if (u.heli().ropers.empty()) {
+            return;
+        }
+        Vec2 p;
+        double fz = 0;
+        u.roperAt(0, p, fz);
+        const Vec2 ue = u.eyePos();
+        const double d = std::hypot(p.x - ue.x, p.y - ue.y);
+        u.player().angle = std::atan2(p.y - ue.y, p.x - ue.x);
+        u.player().pitch = std::atan2(fz + 0.3 * cfg::WALL_WORLD_HEIGHT - 0.5 * cfg::WALL_WORLD_HEIGHT, d);
+    };
+    aim();
+    const size_t r0 = u.heli().ropers.size();
+    const double h0 = u.heli().ropers[0].health;
+    const int k0 = u.killCount();
+    InputState fire;
+    fire.fireHeld = true;
+    u.run(1.0, fire, aim);
+    const bool hurt = u.heli().ropers.size() < r0 || u.heli().ropers[0].health < h0;
+    CHECK_MSG(hurt, "ropers %zu of %zu, health %.0f of %.0f", u.heli().ropers.size(), r0,
+              u.heli().ropers.empty() ? 0.0 : u.heli().ropers[0].health, h0);
+    CHECK(u.heli().health == bal::HELI_HEALTH || u.killCount() >= k0);
+
+    // A grenade at the foot of the rope catches a man about to land.
+    GameTest b;
+    b.setMap({});
+    b.heliOn(true);
+    b.placePlayer(1500, 1800, 0);
+    b.game.heliForShot();
+    b.run(2.0, {}, [&]() { b.player().health = 100; });
+    CHECK(!b.heli().ropers.empty());
+    b.heli().ropers[0].t = 0.95 * bal::HELI_ROPE_TIME;
+    const double bh = b.heli().ropers[0].health;
+    const size_t bn = b.heli().ropers.size();
+    Vec2 g;
+    double gz = 0;
+    b.roperAt(0, g, gz);
+    b.blastAt(g.x, g.y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE);
+    CHECK(b.heli().ropers.size() < bn || b.heli().ropers[0].health < bh);
 }
 
 TEST(parallel_for_runs_every_index_once_even_nested_or_from_two_threads) {

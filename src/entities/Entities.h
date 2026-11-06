@@ -11,11 +11,6 @@
 #include "core/Random.h"
 #include "core/Weapons.h"
 
-// A gun lying on the floor where a hostile soldier died. A nearby bystander may pick it up (and turn hostile).
-struct GunDrop {
-    double x, y;
-};
-
 // Something the player dropped from the backpack, lying on the floor: F picks it up again.
 struct ItemDrop {
     double x, y;
@@ -126,22 +121,6 @@ struct Enemy {
     int nest = -1;             // the machine-gun nest (Game::nests) this gunner mans (-1: none)
     double aimT = 0;           // sniper: seconds the aim has been held on the target (the glint / laser grow)
     bool heliborne = false;    // came in on the reinforcement helicopter (Game::heliLand)
-    // Civilians wear ordinary clothes and carry nothing in view. Most are harmless, and shooting one costs
-    // points and money; they only turn hostile by picking up a dropped gun (Game::updateCivilian).
-    bool civilian = false;     // currently counts as a harmless civilian
-    bool civvies = false;      // wears civilian clothes (even after drawing a gun)
-    double headShakeT = 0;     // seconds left shaking their head (refusing to surrender)
-    bool wasCivilian = false;  // a bystander who was ordered to put their hands up: shooting them still costs
-    bool surrendered = false;  // hands up, weapon dropped; removed when surrenderT runs out
-    double surrenderT = 0;
-    double kneelAwayT = 0;     // a kneeling bystander (wasCivilian, surrenderT <= 0): seconds the player has been away
-    bool gunShy = false;       // got up from kneeling without wanting a gun: ignores loose guns for good
-    double panicT = 0;         // seconds left running from danger
-    bool fledShout = false;    // a bystander who ran (from a shout, gunfire, a car or a hit nearby) for CIVILIAN_FLEE_HOSTILE_TIME: hostile from
-                               // then on (shooting them costs nothing, it is a kill), though another shout may still bring their hands up
-    double dangerT = 0;        // seconds left of a real scare (not a gun merely pointed at them); running while it lasts counts as fleeing
-    double fledT = 0;          // seconds spent running from a real scare (fledShout once it reaches CIVILIAN_FLEE_HOSTILE_TIME)
-    bool hurtInnocent = false; // hit by a round while still innocent: stays innocent, running from it never makes them hostile
 
     // ---- body ----
     double x, y;
@@ -242,7 +221,7 @@ struct Enemy {
     const bal::Profile& prof() const { return bal::profile(personality); }
     const bal::TypeStats& stats() const { return bal::typeStats(static_cast<int>(type)); }
     // Machine gunners and snipers hold their post: no flanking, pushing or searching away from it.
-    bool posted() const { return type != EnemyType::Rifleman && !civilian && !civvies; }
+    bool posted() const { return type != EnemyType::Rifleman; }
 };
 
 // A car driving a road (world/MapLayout.h Road) up and down: it keeps to the right-hand lane, turns round at

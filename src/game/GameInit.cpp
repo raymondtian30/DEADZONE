@@ -91,16 +91,11 @@ void Game::resetRound() {
     radioQueue.clear();
     grenades.clear();
     smokes.clear();
-    gunDrops.clear();
     itemDrops.clear();
     fireballs.clear();
     shake = 0;
-    civilianNoticeT = 0;
-    civiliansKilled = 0;
     scopeStep = 0;
     stairRise = 0;
-    intimidateCd = 0;
-    surrenders = 0;
     for (uint8_t& cell : paint) {
         if (cell == kPaintBlood) {
             cell = kPaintNone;   // a fresh round starts on a clean floor
@@ -154,7 +149,7 @@ void Game::ensureSafeSpawn() {
         double nearest = 1e9;
         double score = 0;
         for (const Enemy& e : enemies) {
-            if (e.dead || e.civilian) {
+            if (e.dead) {
                 continue;
             }
             const double d = std::hypot(e.x - p.x, e.y - p.y);
@@ -167,7 +162,7 @@ void Game::ensureSafeSpawn() {
     };
     auto safeEnough = [&](Vec2 p) {
         for (const Enemy& e : enemies) {
-            if (e.dead || e.civilian) {
+            if (e.dead) {
                 continue;
             }
             const double d = std::hypot(e.x - p.x, e.y - p.y);
@@ -401,9 +396,7 @@ void Game::interactKey() {
     }
     if (nearestItemDrop() >= 0) {
         pickUpItem();   // something you dropped is at your feet
-        return;
     }
-    intimidate();
 }
 
 void Game::pressSpaceTrigger() {

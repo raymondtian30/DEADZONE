@@ -502,6 +502,7 @@ void Game::heliDropOne() {
         }
     }
     r.top = heliLocal(hm.ropeX, r.side * hm.ropeY);
+    r.health = bal::typeStats(static_cast<int>(r.type)).health;
     r.topZ = heli_.z + hm.ropeZ * bal::HELI_SCALE;
     // He lands under the rope, or on the nearest free ground (never inside a prop or on a flight of stairs).
     r.ground = freeSpotNear(r.top, 40);
@@ -528,6 +529,55 @@ void Game::heliLand(const Heli::Roper& r) {
 }
 
 // ---- damage ----
+
+void Game::roperPlace(const Heli::Roper& r, Vec2& at, double& feetZ) const {
+    const double k = std::pow(std::min(1.0, r.t / bal::HELI_ROPE_TIME), 1.4);
+    feetZ = std::max(0.0, (r.topZ - 0.52 * WALL_WORLD_HEIGHT) * (1 - k));
+    at = {r.top.x + (r.ground.x - r.top.x) * k, r.top.y + (r.ground.y - r.top.y) * k};
+}
+
+int Game::roperHitAlong(double x0, double y0, double z0, double x1, double y1, double z1, double& along, double& hitZ) const {
+    const double tall = 0.52 * WALL_WORLD_HEIGHT;
+    const m3::V3 p0{x0, y0, z0}, p1{x1, y1, z1};
+    int best = -1;
+    for (size_t i = 0; i < heli_.ropers.size(); i++) {
+        Vec2 at;
+        double feetZ = 0;
+        roperPlace(heli_.ropers[i], at, feetZ);
+        double s = 0;
+        // The body as an upright capsule: the same width a standing soldier is hit across on the ground.
+        const double d = segSegDist(p0, p1, {at.x, at.y, feetZ + 12}, {at.x, at.y, feetZ + tall - 8}, s);
+        if (d < 18 && (best < 0 || s < along)) {
+            best = static_cast<int>(i);
+            along = s;
+            hitZ = (z0 + (z1 - z0) * s - feetZ) / tall;   // 0 feet .. 1 top of the head
+        }
+    }
+    return best;
+}
+
+bool Game::damageRoper(size_t i, double damage, bool headshot) {
+    if (i >= heli_.ropers.size() || damage <= 0) {
+        return false;
+    }
+    Heli::Roper& r = heli_.ropers[i];
+    r.health -= damage;
+    Vec2 at;
+    double feetZ = 0;
+    roperPlace(r, at, feetZ);
+    spillBlood(at.x, at.y, player.x, player.y, headshot ? 1.7 : 1.0, false);
+    if (r.health > 0) {
+        return false;
+    }
+    // He lets go and drops: a body on the ground under the rope, counted, paid and alerting like any kill.
+    const Heli::Roper dead = r;
+    heli_.ropers.erase(heli_.ropers.begin() + static_cast<std::ptrdiff_t>(i));
+    Enemy& e = spawnEnemy(dead.type, dead.ground, heli_.stage);
+    e.heliborne = true;
+    addPoints(100);   // before killEnemy, which saves the profile
+    killEnemy(e, headshot);
+    return true;
+}
 
 double Game::heliHitAlong(double x0, double y0, double z0, double x1, double y1, double z1) const {
     if (!heli_.flying()) {
@@ -573,6 +623,16 @@ void Game::heliBlast(double x, double y, double radius, double damage) {
     }
     if (nearest < radius) {
         damageHeli((damage * (1 - nearest / radius) + 15) * bal::HELI_BLAST_MULT);
+    }
+    // Men still on the ropes near the ground are caught by it too.
+    for (size_t i = heli_.ropers.size(); i-- > 0;) {
+        Vec2 at;
+        double feetZ = 0;
+        roperPlace(heli_.ropers[i], at, feetZ);
+        const double d = std::sqrt((at.x - x) * (at.x - x) + (at.y - y) * (at.y - y) + feetZ * feetZ);
+        if (d < radius) {
+            damageRoper(i, damage * (1 - d / radius), false);
+        }
     }
 }
 
@@ -807,9 +867,10 @@ void Game::drawRopes(Canvas& g) const {
     static const SoldierLook kLook{RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56),
                                    RGBA(70, 78, 58), RGBA(30, 33, 28), RGBA(214, 170, 134)};
     for (const Heli::Roper& r : heli_.ropers) {
-        const double k = std::pow(std::min(1.0, r.t / bal::HELI_ROPE_TIME), 1.4);
-        const double feetZ = std::max(0.0, (r.topZ - 0.52 * WALL_WORLD_HEIGHT) * (1 - k));
-        const double wx = r.top.x + (r.ground.x - r.top.x) * k, wy = r.top.y + (r.ground.y - r.top.y) * k;
+        Vec2 at;
+        double feetZ = 0;
+        roperPlace(r, at, feetZ);
+        const double wx = at.x, wy = at.y;
         SoldierPose pose;
         pose.height = 100;
         pose.handsUp = true;   // both hands up on the rope

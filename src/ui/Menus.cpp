@@ -1301,7 +1301,7 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     const char* const keys[10][2] = {
         {"WASD / MOUSE", "Move / look"}, {"SHIFT / C", "Sprint / crouch"}, {"LMB / RMB", "Fire / aim"},
         {"1 / 2", "Gun / holster"}, {"3 / 4", "Utility (hold, release)"}, {"5", "Medkit (click)"},
-        {"F", "Open door / shout"},      {"G", "Backpack"},                {"J / Y / N", "Laser / light / NVG"},
+        {"F", "Open door / pick up"},    {"G", "Backpack"},                {"J / Y / N", "Laser / light / NVG"},
         {"ESC", "Pause"},
     };
     for (int k = 0; k < 10; k++) {

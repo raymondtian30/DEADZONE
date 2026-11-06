@@ -154,9 +154,6 @@ void Game::carHits(Car& c) {
             e.health = std::max(1.0, e.health - bal::CAR_HIT_DAMAGE * std::min(1.0, moving));
             e.flash = 0.12;
             e.stun = std::max(e.stun, 1.4);
-            if (e.civilian) {
-                scareCivilian(e, 8.0);
-            }
             playAt(sfx.doorKick, e.x, e.y, 0.9, 1500, 0.8);
         }
     }

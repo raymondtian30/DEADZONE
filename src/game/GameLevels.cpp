@@ -38,7 +38,6 @@ void Game::adoptLayout(MapLayout& m) {
     levelName = m.level == 1 ? "UPPER FLOOR" : m.level == -1 ? "BASEMENT" : "GROUND FLOOR";
     enemies.clear();
     grenades.clear();
-    gunDrops.clear();
     itemDrops.clear();
     soundEvents.clear();
     radioQueue.clear();
@@ -84,7 +83,6 @@ void Game::stashInto(LevelData& out) {
     out.enemies = std::move(enemies);
     out.soundEvents = std::move(soundEvents);
     out.grenades = std::move(grenades);
-    out.gunDrops = std::move(gunDrops);
     out.itemDrops = std::move(itemDrops);
     out.bulletHoles = std::move(bulletHoles);
 }
@@ -129,7 +127,6 @@ void Game::restoreFrom(LevelData& in) {
     enemies = std::move(in.enemies);
     soundEvents = std::move(in.soundEvents);
     grenades = std::move(in.grenades);
-    gunDrops = std::move(in.gunDrops);
     itemDrops = std::move(in.itemDrops);
     bulletHoles = std::move(in.bulletHoles);
 }
@@ -524,7 +521,7 @@ void Game::hearAcrossFloors(double x, double y, double db) {
             // Up on an upper floor, soldiers out in the street hear you through the windows, not the stairwell
             // (hearThroughWindows).
             const bool outside = levelKind == 1 && s.toLevel == 0 && outsideBuilding(e.x, e.y);
-            if (e.dead || e.civilian || outside || d1 + d2 >= reach) {
+            if (e.dead || outside || d1 + d2 >= reach) {
                 i++;
                 continue;
             }
@@ -586,7 +583,7 @@ void Game::hearThroughWindows(double x, double y, double db) {
         if (sent >= 3) {
             break;
         }
-        if (e.dead || e.civilian || e.surrendered || !outsideBuilding(e.x, e.y) || std::hypot(e.x - x, e.y - y) >= reach) {
+        if (e.dead || !outsideBuilding(e.x, e.y) || std::hypot(e.x - x, e.y - y) >= reach) {
             continue;
         }
         const bool queued = std::any_of(windowCallers.begin(), windowCallers.end(),
@@ -619,7 +616,7 @@ void Game::updateWindowCallers(double dt) {
         windowCallers.erase(windowCallers.begin() + static_cast<std::ptrdiff_t>(k));
         for (size_t i = 0; i < below.size(); i++) {
             Enemy& e = below[i];
-            if (e.id != id || e.dead || e.surrendered) {
+            if (e.id != id || e.dead) {
                 continue;
             }
             const double walk = std::hypot(e.x - s.arrive.x, e.y - s.arrive.y);
@@ -773,7 +770,7 @@ void Game::updateWellFire(double dt) {
         const int dz = s.up ? 1 : -1;
         std::vector<Enemy>& there = levels[static_cast<size_t>(s.toLevel)].enemies;
         for (Enemy& e : there) {
-            if (e.dead || e.civilian || e.surrendered || std::hypot(e.x - c.x, e.y - c.y) > 1600) {
+            if (e.dead || std::hypot(e.x - c.x, e.y - c.y) > 1600) {
                 continue;
             }
             // The same eyes as on your own floor (perceive): no sight while blinded or not yet reached, a range

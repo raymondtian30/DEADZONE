@@ -110,7 +110,7 @@ void Game::deliverSound(const SoundEvent& ev) {
     // Spatial filter: only enemies that could possibly hear it.
     std::vector<Enemy*> listeners;
     for (Enemy& enemy : enemies) {
-        if (enemy.dead || enemy.civilian || enemy.surrendered || enemy.id == ev.source || dormant(enemy)) {   // bystanders only react to the player (updateCivilian)
+        if (enemy.dead || enemy.id == ev.source || dormant(enemy)) {
             continue;
         }
         if (std::hypot(enemy.x - ev.x, enemy.y - ev.y) <= ev.radius) {
