@@ -23,7 +23,7 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 - **Map:** pick one of eight layouts (four standard, four large, all in one scrolling strip: mouse wheel, left/right arrows or drag the scrollbar), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
-- **Loadout:** choose a primary, a secondary, how many of each utility to bring (as many as you like: the first three ride on your belt, every one after that takes a backpack slot), plus a backpack with spare magazines, ammo boxes and medkits. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A badge beside the PRIMARY and SECONDARY headings reports what the Gunsmith put on the muzzle of the chosen gun: SUPPRESSOR FITTED, NO CAN FITTED, or NO SUPPRESSOR for a gun that cannot take one.
+- **Loadout:** choose a primary, a secondary, how many of each utility to bring (as many as you like: the first three ride on your belt, every one after that takes a backpack slot), plus a backpack with spare magazines, ammo boxes and medkits. Every weapon row and the centre panel show the same shaded 3D gun model as the Gunsmith, with the parts you fitted. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A badge beside the PRIMARY and SECONDARY headings reports what the Gunsmith put on the muzzle of the chosen gun: SUPPRESSOR FITTED, NO CAN FITTED, or NO SUPPRESSOR for a gun that cannot take one.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below).
 
@@ -54,7 +54,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | H | Inspect gun: the gun is brought up and turned to show both sides (about 4 s). Firing, aiming, reloading, a swap, a swing or sprinting ends it; H again puts it back |
 | Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
-| Space | Jump (clears waist-high cover; no jumping from a crouch) |
+| Space | Jump (lands on top of low cover up to 0.62 of a wall - crates, barriers, sandbags, car roofs - and you stand there, can crouch, jump again or walk off the edge and drop; taller walls stay solid; no jumping from a crouch) |
 | 1 / 2 | Take out the primary / secondary. Pressing the key of the gun already in hand **holsters** it (hands empty); pressing a gun key with empty hands draws that gun |
 | 3 | Take out the melee weapon (as picked in the Loadout tab); **click swings** it and it stays out; the key again, or a gun key, puts it away. Z does nothing |
 | 4 | Take out the next utility on your belt, cycling through the (up to three) you carry on it; past the last one it puts the utility away. Hold click to aim the throw, release to throw. The back-cycle key is unbound by default (Settings > Keybinds) |

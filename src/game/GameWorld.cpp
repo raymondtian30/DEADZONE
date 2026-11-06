@@ -349,6 +349,30 @@ bool Game::wallsIntersect(const IRect& r, float ignoreBelow) const {
     return false;
 }
 
+double Game::supportAt(double x, double y, double margin) const {
+    const int rx0 = static_cast<int>(x - margin);
+    const int ry0 = static_cast<int>(y - margin);
+    const int rx1 = rx0 + static_cast<int>(margin * 2);
+    const int ry1 = ry0 + static_cast<int>(margin * 2);
+    double top = 0;
+    for (int cy = cellY(ry0); cy <= cellY(ry1); cy++) {
+        for (int cx = cellX(rx0); cx <= cellX(rx1); cx++) {
+            const int k = cy * gridW + cx;
+            for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
+                const int i = gridItems[j];
+                const double h = wallHeight[i];
+                if (h <= 0 || h > bal::PERCH_MAX || (wallTint[i] & (kTintStep | kTintVoid))) {
+                    continue;
+                }
+                if (rx0 < wallX1[i] && rx1 > wallX0[i] && ry0 < wallY1[i] && ry1 > wallY0[i]) {
+                    top = std::max(top, h);
+                }
+            }
+        }
+    }
+    return top;
+}
+
 // ============================================================
 // RAYCASTING
 // ============================================================

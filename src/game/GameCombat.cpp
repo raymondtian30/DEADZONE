@@ -633,11 +633,12 @@ void Game::updateLoad(double dt) {
 }
 
 void Game::jump() {
-    if (player.health <= 0 || player.jumpH > 0 || player.crouched) {
+    if (player.health <= 0 || player.jumpH > supportAt(player.x, player.y, 22) + 1e-6 || player.jumpV > 0
+            || player.crouched) {
         return;
     }
     player.jumpV = 3.0;
-    player.jumpH = 0.001;
+    player.jumpH += 0.001;   // from the ground or from the top of a prop
     playerNoise(52, sound::Category::Footstep, "JUMP");
 }
 
@@ -994,7 +995,8 @@ void Game::updateGame(double dt) {
     double nextX = player.x + velX * dt;
     double nextY = player.y + velY * dt;
     // In the air you clear anything waist-high or lower: low walls, crates, sandbags.
-    const float over = player.jumpH > 0.12 ? 0.45f : 0.0f;
+    // Props no taller than the feet are walked over (and stood on).
+    const float over = player.jumpH > 0.12 ? static_cast<float>(player.jumpH + 0.01) : 0.0f;
     if (isFree(nextX, nextY, 22, over)) {
         player.x = nextX;
         player.y = nextY;
@@ -1010,21 +1012,26 @@ void Game::updateGame(double dt) {
             velY = 0;
         }
     }
-    // The jump itself.
-    if (player.jumpH > 0 || player.jumpV > 0) {
-        player.jumpV -= 7.0 * dt;
-        player.jumpH += player.jumpV * dt;
-        if (player.jumpH <= 0) {
-            const double impact = -player.jumpV;
-            player.jumpH = 0;
-            player.jumpV = 0;
-            playerNoise(48 + std::min(22.0, impact * 10), sound::Category::Footstep, "LANDING");
-            recoil = std::min(14.0, recoil + 3);
-            if (!isFree(player.x, player.y, 22)) {
-                // Came down on top of a prop: step back out of it.
-                player.x = oldX;
-                player.y = oldY;
+    // The jump itself: a fall ends on the ground or on top of the prop underfoot, and walking off an edge drops you.
+    {
+        const double support = supportAt(player.x, player.y, 22);
+        if (player.jumpV > 0 || player.jumpH > support + 1e-6) {
+            player.jumpV -= 7.0 * dt;
+            player.jumpH += player.jumpV * dt;
+            if (player.jumpV <= 0 && player.jumpH <= support) {
+                const double impact = -player.jumpV;
+                player.jumpH = support;
+                player.jumpV = 0;
+                playerNoise(48 + std::min(22.0, impact * 10), sound::Category::Footstep, "LANDING");
+                recoil = std::min(14.0, recoil + 3);
+                if (!isFree(player.x, player.y, 22, player.jumpH > 0.12 ? static_cast<float>(player.jumpH + 0.01) : 0.0f)) {
+                    // Came down inside something too tall to stand on: step back out of it.
+                    player.x = oldX;
+                    player.y = oldY;
+                }
             }
+        } else if (player.jumpH < support && support > 0) {
+            player.jumpH = support;   // a prop moved under standing feet
         }
     }
 

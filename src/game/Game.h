@@ -470,6 +470,9 @@ private:
     void rebuildDoorCache();
     int wallAt(double px, double py, double minHeight = 0.0) const;
     bool wallsIntersect(const IRect& r, float ignoreBelow = 0.0f) const;
+    // Top (in walls) of the tallest low prop under a body of this radius that can be stood on (crates, barriers,
+    // sandbags, car roofs); 0 on open ground. Taller walls are never stood on.
+    double supportAt(double x, double y, double margin) const;
     // Walls lower than minHeight are ignored (or reported in low, if given).
     RayHit raycast(double x, double y, double angle, double maxDist = 3000, double minHeight = 0.0,
                    LowHits* low = nullptr, int skipWall = -1) const;
