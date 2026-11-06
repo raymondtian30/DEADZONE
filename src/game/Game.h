@@ -178,6 +178,7 @@ struct SoldierPose {
     double lean = 0;       // -1..1: the upper body tilts left / right
     double aimPitch = 0;   // radians up of the shouldered rifle
     int weapon = 0;        // 0 rifle, 1 machine gun, 2 scoped sniper rifle (EnemyType)
+    double alpha = 1;      // 0..1 opacity of the figure (a body fading out before it is cleared)
 };
 
 // The soldier as a 3D figure, one unit tall with the feet at the origin, facing +z (x to his right, y up):
@@ -268,6 +269,7 @@ public:
         double health = 0;
         Vec2 hover;                  // where it hovers to unload
         int cargo = 0;               // soldiers still aboard
+        int spotTries = 0;           // failed looks for an open hover spot while Waiting
         int stage = -1;              // the stage it reinforces (-1: none)
         int dropped = 0;             // soldiers who have reached the ground
         int nextSide = 1;
@@ -547,7 +549,6 @@ private:
     // ---- the reinforcement helicopter (GameHeli.cpp) ----
     Heli heli_;
     std::vector<int> heliCalled_;   // stages (and -1 for an open map) that have had their heli this round
-    bool heliRaid_ = false;         // last frame's compoundState().raiding
     // ---- the compound's alert bar (GameActors.cpp) ----
     double alertBar_ = 0;           // 0..1; full turns stealth into a raid
     double alertQuietT_ = 0;        // seconds since anything last raised it

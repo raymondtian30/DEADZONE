@@ -124,6 +124,7 @@ struct GameTest {
     }
     windows::Row windowRow(int wall) const { return game.windowRow(wall); }
     void blastAt(double x, double y, double radius, double damage) { game.blast(x, y, radius, damage, "test"); }
+    void setCurLevel(int level) { game.curLevel = level; }
     void setWallMat(size_t wall, WallMat m) {
         game.wallMat[wall] = m;
         game.invalidateWindowRows();
@@ -8700,6 +8701,61 @@ TEST(rounds_and_blasts_that_reach_the_hull_hurt_the_heli) {
     CHECK_MSG(h.health < hp, "heli health %.0f of %.0f", h.health, hp);
 }
 
+TEST(a_blast_on_another_floor_or_indoors_does_not_reach_the_heli) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    t.game.heliForShot();
+    const Game::Heli& h = t.heli();
+    CHECK(h.phase == Game::Heli::Phase::Hover);
+    t.setCurLevel(1);   // the same spot on an upper floor's map
+    t.blastAt(h.x, h.y, bal::GRENADE_RADIUS * 2, bal::GRENADE_DAMAGE);
+    CHECK(h.health == bal::HELI_HEALTH);
+    t.setCurLevel(0);
+    t.blastAt(h.x, h.y, bal::GRENADE_RADIUS * 2, bal::GRENADE_DAMAGE);
+    CHECK(h.health < bal::HELI_HEALTH);
+}
+
+TEST(a_heli_with_nowhere_to_hover_keeps_looking_then_frees_its_stage) {
+    GameTest t;
+    t.setMap({}, {}, ZoneType::Interior);   // all indoors: no hover spot anywhere
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    t.game.callHeli(true);
+    CHECK(t.heli().phase == Game::Heli::Phase::Waiting && t.heliCalls().size() == 1);
+    t.run(3.0, {}, [&]() { t.player().health = 100; });
+    CHECK(t.heli().phase == Game::Heli::Phase::Waiting);   // still trying a few seconds in
+    t.heliOn(false);   // no new call from the raid once it gives up
+    t.run(7.0, {}, [&]() { t.player().health = 100; });
+    CHECK(t.heli().phase == Game::Heli::Phase::Gone && t.heliCalls().empty());   // gave up, stage freed
+}
+
+TEST(a_body_fades_out_over_its_last_seconds) {
+    CHECK(bal::bodyFade(0, 100) == 1.0);
+    CHECK(bal::bodyFade(100 - bal::BODY_FADE_TIME, 100) == 1.0);
+    CHECK(std::fabs(bal::bodyFade(100 - bal::BODY_FADE_TIME / 2, 100) - 0.5) < 1e-9);
+    CHECK(bal::bodyFade(100, 100) == 0.0 && bal::bodyFade(120, 100) == 0.0);
+}
+
+TEST(a_part_held_in_the_gunsmith_is_put_back_when_the_tab_changes) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 1000000;
+    prof.fit[M4] = attach::Fit{};
+    MainMenu menu;
+    menu.gunsmithFrameForTest(t.game, prof, M4, 0, 0, false, false);
+    double cx = 0, cy = 0;
+    CHECK(menu.smithChip(attach::HOLO, cx, cy));
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, false, false);
+    CHECK(menu.smithHeldPart() == attach::HOLO);
+    menu.openTab(0);
+    CHECK(menu.smithHeldPart() == 0 && prof.fit[M4][attach::OPTIC] == attach::NONE);
+}
+
 TEST(soldiers_stay_drawn_while_the_player_stands_on_a_crate) {
     // Standing on a crate puts the eye inside the crate's footprint: the crate itself must not count as cover
     // between the player and every soldier (the heli's men vanished until the player stepped down).
@@ -8747,7 +8803,11 @@ TEST(soldiers_on_the_fast_rope_can_be_shot_and_blasted) {
     CHECK(hp > 0);
     CHECK(!t.hurtRoper(0, 1));
     CHECK(t.heli().ropers[0].health == hp - 1);
+    const int moneyBefore = t.money(), scoreBefore = t.player().score;
     CHECK(t.hurtRoper(0, 1e6));
+    // Paid once, with no undetected bonus: he saw you on the way down.
+    CHECK_MSG(t.money() == moneyBefore + bal::REWARD_KILL, "money +%d", t.money() - moneyBefore);
+    CHECK(t.player().score == scoreBefore + 100);
     CHECK(t.heli().ropers.size() == ropers - 1 && t.killCount() == kills + 1);
     CHECK(t.enemyCount() == bodies + 1 && t.enemy(bodies).dead && t.enemy(bodies).heliborne);
 

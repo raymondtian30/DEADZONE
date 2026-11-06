@@ -188,6 +188,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         pose.speed01 = 0;
         pose.run = 0;
         pose.idle = enemy.id * 7.31;
+        pose.alpha = bal::bodyFade(enemy.deathT, enemy.bodyLife);   // fades out over its last seconds instead of vanishing
     }
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
@@ -220,7 +221,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     std::unique_ptr<TiltScope> groundTilt = std::make_unique<TiltScope>(g, *this, pose.x, pose.feetY);
     if (enemy.dead) {
         // The shadow stays flat on the ground: drawn here, before the body topples, not inside the rotated figure.
-        g.setColor(RGBA(0, 0, 0, 70));
+        g.setColor(RGBA(0, 0, 0, static_cast<int>(70 * pose.alpha)));
         g.fillOval(pose.x - pose.height * 0.4, pose.feetY - pose.height * 0.03, pose.height * 0.8, pose.height * 0.08);
         pose.shadowA = -1;
     }
@@ -255,9 +256,9 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         // A pool spreading under the body for the first few seconds.
         const double grow = std::min(1.0, enemy.deathT / 4.0);
         const double w = pose.height * (0.18 + 0.5 * std::sqrt(grow));
-        g.setColor(RGBA(96, 8, 10, 200));
+        g.setColor(RGBA(96, 8, 10, static_cast<int>(200 * pose.alpha)));
         g.fillOval(pose.x - w, pose.feetY - w * 0.14, w * 2, w * 0.3);
-        g.setColor(RGBA(130, 14, 16, 120));
+        g.setColor(RGBA(130, 14, 16, static_cast<int>(120 * pose.alpha)));
         g.fillOval(pose.x - w * 0.7, pose.feetY - w * 0.1, w * 1.4, w * 0.2);
     }
     if (groundTilt->ok) {
@@ -402,6 +403,12 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         m3::fogPixels(out.rgba, envLook.fogAmount(std::sqrt(dx * dx + dy * dy + dz * dz)), envLook.fog.r, envLook.fog.g,
                       envLook.fog.b);
         tintBehindGlass(out.rgba, out.x0, out.y0, out.w, out.h, cam, tp, wx, wy);
+        if (pose.alpha < 1) {
+            const uint32_t a = static_cast<uint32_t>(std::lround(std::max(0.0, pose.alpha) * 255));
+            for (uint32_t& px : out.rgba) {
+                px = (px & 0x00FFFFFFu) | ((((px >> 24) * a) / 255) << 24);
+            }
+        }
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, leanRoll() != 0);
     }
 }

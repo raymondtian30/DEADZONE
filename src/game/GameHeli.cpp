@@ -23,6 +23,9 @@ using namespace cfg;
 
 namespace {
 
+constexpr double kHeliSpotRetry = 0.5;    // seconds between looks for an open hover spot
+constexpr double kHeliSpotGiveUp = 8.0;   // ...and how long it keeps looking before it turns back
+
 using Heli = Game::Heli;
 using Phase = Game::Heli::Phase;
 
@@ -304,8 +307,16 @@ void Game::updateHeli(double dt) {
         }
         Vec2 hv;
         if (!heliHoverSpot(hv)) {
-            heli_.phase = Phase::Gone;   // nowhere open to unload (an indoor map)
-            heli_.cargo = 0;
+            // Nowhere open to unload right now (the player is deep indoors): look again shortly, and give up only
+            // after a while, freeing the stage so a later raid can call it again.
+            heli_.spotTries++;
+            if (heli_.spotTries * kHeliSpotRetry >= kHeliSpotGiveUp) {
+                heli_.phase = Phase::Gone;
+                heli_.cargo = 0;
+                heliCalled_.erase(std::remove(heliCalled_.begin(), heliCalled_.end(), heli_.stage), heliCalled_.end());
+            } else {
+                heli_.t = kHeliSpotRetry;
+            }
             return;
         }
         heli_.hover = hv;
@@ -574,7 +585,8 @@ bool Game::damageRoper(size_t i, double damage, bool headshot) {
     heli_.ropers.erase(heli_.ropers.begin() + static_cast<std::ptrdiff_t>(i));
     Enemy& e = spawnEnemy(dead.type, dead.ground, heli_.stage);
     e.heliborne = true;
-    addPoints(100);   // before killEnemy, which saves the profile
+    e.aw.sinceSeen = 0;   // he saw you coming in on the rope: no undetected bonus
+    addPoints(100);       // before killEnemy, which saves the profile
     killEnemy(e, headshot);
     return true;
 }
@@ -610,7 +622,8 @@ bool Game::damageHeli(double damage) {
 }
 
 void Game::heliBlast(double x, double y, double radius, double damage) {
-    if (!heli_.flying()) {
+    // Only an outdoor blast on the ground floor's map reaches it (same rule as the bullet path).
+    if (!heli_.flying() || curLevel != 0 || !outdoor(zoneAt(x, y))) {
         return;
     }
     const double s = bal::HELI_SCALE;

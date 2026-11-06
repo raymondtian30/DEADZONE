@@ -1365,7 +1365,17 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     }
 }
 
+// A part held in the gunsmith is put back when the tab changes or the menu hands over to another screen.
 MenuAction MainMenu::update(Profile& profile) {
+    const int tabBefore = tab_;
+    const MenuAction a = updateFrame(profile);
+    if (tab_ != tabBefore || a == MenuAction::Play || a == MenuAction::Settings || a == MenuAction::Quit) {
+        cancelHeld();
+    }
+    return a;
+}
+
+MenuAction MainMenu::updateFrame(Profile& profile) {
     Vector2 m = GetMousePosition();
     noticeT_ = std::max(0.0, noticeT_ - GetFrameTime());
     hoverButton_ = -1;

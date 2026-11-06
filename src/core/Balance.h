@@ -352,6 +352,12 @@ inline constexpr double ALERT_COOLDOWN = 8;               // seconds of quiet be
 inline constexpr double ALERT_DECAY = 0.04;               // ...then this much per second (25 s from full to empty)
 // Dead soldiers lie this long (seconds, picked per body) before they are cleared away.
 inline constexpr double BODY_DESPAWN_MIN = 90, BODY_DESPAWN_MAX = 120;
+inline constexpr double BODY_FADE_TIME = 2;               // ...fading out over their last seconds
+// A body's opacity: 1 until the last BODY_FADE_TIME seconds of its life, then down to 0 as it is cleared.
+inline double bodyFade(double deathT, double bodyLife) {
+    const double left = bodyLife - deathT;
+    return left >= BODY_FADE_TIME ? 1.0 : left <= 0 ? 0.0 : left / BODY_FADE_TIME;
+}
 inline constexpr double BODY_SPOT_RANGE = 1300;           // a soldier sees a body on the floor this far (scaled by the weather's sight)
 
 // ---- the reinforcement helicopter (Game::updateHeli, GameHeli.cpp) ----

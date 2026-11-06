@@ -35,7 +35,12 @@ public:
     env::Setting environment() const {
         return {timeSel_ >= env::TIME_COUNT ? -1 : timeSel_, weatherSel_ >= env::WEATHER_COUNT ? -1 : weatherSel_};
     }
-    void openTab(int tab) { tab_ = tab; }
+    void openTab(int tab) {
+        if (tab != tab_) {
+            cancelHeld();   // a part picked up in the gunsmith does not follow you to another tab
+        }
+        tab_ = tab;
+    }
     // Screenshots: show the gunsmith with a gun on the bench and one rail menu open.
     void previewRailMenu(int weapon, int spot) {
         smithWeapon_ = weapon;
@@ -83,6 +88,7 @@ private:
     int hoverPack_ = -1;         // 0..2 backpack, 10/11 mags -/+ (+2 per slot), 20+ boxes, 30+ medkit rows
     MenuAction updateCharacterTab(double mx, double my, Profile& profile);
     MenuAction updateGunsmithTab(double mx, double my, Profile& profile);
+    MenuAction updateFrame(Profile& profile);   // update() without the held-part cleanup
     void randomizeLoadout();
 
     std::vector<Card> cards_;
