@@ -833,6 +833,27 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
             }
             break;
         }
+        case WallMat::Rock: {
+            const uint32_t h = materialNoise(static_cast<int>(along * 0.12), static_cast<int>(v01 * 14));
+            const int n = static_cast<int>(h >> 27) - 16;
+            const bool earth = (wallTint[wallIdx] & 7) == 7;
+            r = (earth ? 110 : 134) + n; g = (earth ? 90 : 128) + n; b = (earth ? 62 : 116) + n;
+            if (v01 > 0.85) {
+                r -= 20; g -= 20; b -= 18;   // shaded foot
+            }
+            break;
+        }
+        case WallMat::Tree: {
+            const bool crown = v01 < 0.45;
+            const uint32_t h = materialNoise(static_cast<int>(along * 0.3), static_cast<int>(v01 * 30));
+            const int n = static_cast<int>(h >> 28) - 8;
+            if (crown) {
+                r = 54 + n; g = 104 + n * 2; b = 46 + n;
+            } else {
+                r = 90 + n; g = 66 + n; b = 46 + n;
+            }
+            break;
+        }
         case WallMat::Barrier: {
             r = 164; g = 160; b = 150;
             if (v01 > 0.12 && v01 < 0.22) {
@@ -907,6 +928,8 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
         }
         case WallMat::Plaster: r = 186; g = 182; b = 172; break;
         case WallMat::Rack: r = 60; g = 62; b = 66; break;
+        case WallMat::Rock: r = 140; g = 134; b = 122; break;
+        case WallMat::Tree: r = 50; g = 100; b = 44; break;
         default: r = 150; g = 148; b = 140; break;
     }
     return (clamp255(r + grain) << 16) | (clamp255(g + grain) << 8) | clamp255(b + grain);
@@ -1052,6 +1075,16 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                             r = 88 + grain + speck * 3;
                             g = 80 + grain + speck * 3;
                             b = 66 + grain + speck * 2;
+                            break;
+                        }
+                        case ZoneType::Field: {
+                            const uint32_t patch = materialNoise(wx >> 7, wy >> 7);
+                            const int blade = static_cast<int>((materialNoise(wx >> 1, wy >> 1) >> 28) & 7) - 3;
+                            if ((patch >> 29) == 0) {
+                                r = 112 + grain + blade; g = 98 + grain + blade; b = 72 + grain;   // bare dirt
+                            } else {
+                                r = 70 + grain + blade; g = 104 + grain + blade * 2; b = 50 + grain / 2;   // grass
+                            }
                             break;
                         }
                         default: {

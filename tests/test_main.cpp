@@ -709,6 +709,8 @@ struct GameTest {
     std::vector<Stair>& stairList() { return game.stairs; }
     std::vector<IRect>& archList() { return game.arches; }
     Vec2 spawnPoint() { return game.levelSpawn; }
+    IRect compoundRect() { return game.compound; }
+    double headHeight() { return game.playerHeadHeight(); }
     void setupPost(size_t i) { game.setupPost(game.enemies[i]); }
     static bool rackOpen(double along, double v01) { return Game::rackOpen(along, v01); }
     EnemyType rollType(int stage) { return game.rollEnemyType(stage); }
@@ -2415,7 +2417,7 @@ TEST(dropped_backpack_items_land_on_the_floor_and_can_be_picked_up) {
     t.interact();                                  // F with them at your feet
     t.interact();
     CHECK(t.itemDrops().empty() && p.medkits == 2 && p.magsHeld[0] == 4);
-    t.interact();                                  // nothing left: only a shout
+    t.interact();                                  // nothing left to pick up
     CHECK(t.itemDrops().empty());
 }
 
@@ -4077,7 +4079,11 @@ TEST(floors_have_soldiers_and_every_stair_leads_somewhere_walkable) {
     std::unique_ptr<GameTest> t(tp);
     const size_t floors = t->levelCount() - 1;
     CHECK(floors >= 1);
-    const size_t soldiers = t->activeEnemies().size();
+    size_t soldiers = 0;
+    const IRect walled = t->compoundRect();
+    for (const Enemy& e : t->activeEnemies()) {
+        soldiers += walled.contains(e.x, e.y);   // the perimeter guards outside are extra
+    }
     CHECK(soldiers == static_cast<size_t>(bal::ENEMY_COUNT));                     // the ground floor keeps its garrison
     for (size_t i = 1; i <= floors; i++) {
         CHECK(t->floorEnemies(i) >= 2);                                           // and each floor has its own
@@ -4470,7 +4476,8 @@ TEST(soldiers_shoot_up_and_down_a_stairwell) {
     Enemy& up2 = u.addEnemyOn(above, sp.x, sp.y, fwd + cfg::kPi);
     up2.aw.state = AwareState::Alert;
     const Vec2 off = at(0.0, -70);
-    const Vec2 side = alongX ? Vec2{off.x, off.y + 160} : Vec2{off.x + 160, off.y};
+    const double aside = (alongX ? st.rect.height : st.rect.width) + 200.0;   // clear of the opening's line on a short flight too
+    const Vec2 side = alongX ? Vec2{off.x, off.y + aside} : Vec2{off.x + aside, off.y};
     u.placePlayer(u.isFree(side.x, side.y, 22) ? side.x : off.x, u.isFree(side.x, side.y, 22) ? side.y : off.y, fwd);
     u.player().health = 1000;
     u.run(4.0);
@@ -5144,8 +5151,11 @@ TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
                 CHECK(t.gateSealed(s) && t.gateLocked(s));
             }
         }
-        // Everyone is inside their own section.
+        // Everyone is inside their own section (the perimeter guards outside the wall belong to none).
         for (const Enemy& e : t.activeEnemies()) {
+            if (e.stage == -1 && !t.compoundRect().contains(e.x, e.y)) {
+                continue;
+            }
             CHECK(t.stageOf(e.x, e.y) == e.stage);
         }
         // The player starts in the first section.
@@ -6550,6 +6560,7 @@ TEST(building_shells_are_closed) {
                 if (z.type != ZoneType::Interior && z.type != ZoneType::Warehouse) continue;
                 const IRect b = z.r;
                 if (layout == 6 && b.width == 2800 && b.height == 4200) continue;   // the refinery plant: a zone, not a building
+                if (b.x == m.compound.x && b.y == m.compound.y && b.width == m.compound.width) continue;   // the compound's own ground
                 for (int side = 0; side < 4; side++) {
                     auto gaps = shellGaps(m, b, side);
                     int big = 0;
@@ -6585,7 +6596,8 @@ TEST(buildings_do_not_overlap) {
             std::vector<IRect> bs;
             for (const Zone& z : m.zones) {
                 const bool plant = layout == 6 && z.r.width == 2800 && z.r.height == 4200;
-                if ((z.type == ZoneType::Interior || z.type == ZoneType::Warehouse) && !plant) {
+                const bool walled = z.r.x == m.compound.x && z.r.y == m.compound.y && z.r.width == m.compound.width;   // the compound's own ground
+                if ((z.type == ZoneType::Interior || z.type == ZoneType::Warehouse) && !plant && !walled) {
                     bs.push_back(z.r);
                 }
             }
@@ -8236,7 +8248,7 @@ TEST(handgun_red_dot_is_the_small_generated_model_and_the_gunsmith_spots_exist_f
 }
 
 // =====================================================
-// CIVILIANS WHO RUN, TOUGHER SOLDIERS, ENEMY TYPES, MACHINE-GUN NESTS
+// TOUGHER SOLDIERS, ENEMY TYPES, MACHINE-GUN NESTS
 // ============================================================
 
 TEST(soldiers_hit_twice_as_hard_fire_faster_and_aim_tighter_up_close) {
@@ -8429,7 +8441,7 @@ TEST(machine_gun_nests_are_sandbag_cover_that_never_blocks_doors_stairs_or_paths
                     const double py[4] = {y0 - m, y1 + m, y0 - m + (y1 - y0 + 2 * m) * u, y0 - m + (y1 - y0 + 2 * m) * u};
                     for (int k = 0; k < 4; k++) {
                         int qx, qy;
-                        CHECK(t.nav().nearestWalkable(px[k], py[k], 1, qx, qy) && t.nav().component(qx, qy) == main);
+                        CHECK_MSG(t.nav().nearestWalkable(px[k], py[k], 1, qx, qy) && t.nav().component(qx, qy) == main, "layout %d seed %d at %.0f,%.0f", layout, (int)seed, px[k], py[k]);
                     }
                 }
                 // Partial cover: the bags stop a low line (a crouched man, a low round) but not a line at head height.
@@ -8867,3 +8879,137 @@ TEST(rasterising_a_gun_gives_the_same_pixels_whatever_was_rasterised_before) {
     CHECK(first.x0 == again.x0 && first.y0 == again.y0 && first.w == again.w && first.h == again.h);
     CHECK(first.rgba == again.rgba);
 }
+
+// ============================================================
+// THE OUTSIDE
+// ============================================================
+
+TEST(outside_surrounds_every_layout) {
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed : {1ull, 6ull}) {
+            Rng r1(seed), r2(seed);
+            const MapLayout L = MapGenerator::generate(r1, layout);
+            const MapLayout L2 = MapGenerator::generate(r2, layout);
+            // Same seed, same map.
+            CHECK(L.walls.size() == L2.walls.size() && L.spawn.x == L2.spawn.x && L.spawn.y == L2.spawn.y);
+            const IRect& c = L.compound;
+            CHECK_MSG(c.width > 0 && c.height > 0, "layout %d", layout);
+            // Open country on every side, and a deep field on one.
+            CHECK(c.x >= 1000 && c.y >= 1000 && L.width - c.x - c.width >= 1000 && L.height - c.y - c.height >= 1000);
+            const int margins[4] = {c.y, L.width - c.x - c.width, L.height - c.y - c.height, c.x};
+            CHECK_MSG(margins[L.fieldSide] > 2000, "layout %d field %d", layout, L.fieldSide);
+            CHECK(L.baseZone == ZoneType::Field && !L.zones.empty() && L.zones[0].r.x == c.x && L.zones[0].r.width == c.width);
+            // The start is outside, out in the field half of the map.
+            CHECK_MSG(!c.contains(L.spawn.x, L.spawn.y), "layout %d", layout);
+            const double toField[4] = {L.spawn.y, L.width - L.spawn.x, L.height - L.spawn.y, L.spawn.x};
+            CHECK_MSG(toField[L.fieldSide] < 1000, "layout %d spawn %.0f %.0f", layout, L.spawn.x, L.spawn.y);
+            // A staged map's first section takes in the start.
+            if (!L.stages.empty()) {
+                CHECK_MSG(L.stages[0].area.contains(L.spawn.x, L.spawn.y), "layout %d", layout);
+            }
+            // Mountains seal the whole map edge: tall rock over every point a few units in.
+            auto rockAt = [&](double x, double y) {
+                for (size_t i = 0; i < L.walls.size(); i++) {
+                    if (L.wallMat[i] == WallMat::Rock && L.wallHeight[i] >= 1.4f && L.walls[i].contains(x, y)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            bool sealed = true;
+            for (int x = 5; x < L.width - 5 && sealed; x += 97) {
+                sealed = rockAt(x, 5) && rockAt(x, L.height - 6);
+            }
+            for (int y = 5; y < L.height - 5 && sealed; y += 97) {
+                sealed = sealed && rockAt(5, y) && rockAt(L.width - 6, y);
+            }
+            CHECK_MSG(sealed, "layout %d", layout);
+            // Cover out in the country: bushes, trees and rocks; and at least two vantage ledges you can jump up on.
+            int bushes = 0, trees = 0, ledges = 0;
+            for (size_t i = 0; i < L.walls.size(); i++) {
+                const IRect& w = L.walls[i];
+                if (c.intersects(w)) {
+                    continue;
+                }
+                bushes += L.wallMat[i] == WallMat::Hedge;
+                trees += L.wallMat[i] == WallMat::Tree;
+                ledges += L.wallMat[i] == WallMat::Rock && L.wallHeight[i] >= 0.55f && L.wallHeight[i] <= bal::PERCH_MAX;
+            }
+            CHECK_MSG(bushes > 20 && trees > 5 && ledges >= 2, "layout %d: %d bushes %d trees %d ledges", layout, bushes, trees, ledges);
+            // Nothing out there blocks a body right against the perimeter: a walk all round the outside.
+            const IRect band{c.x - 300, c.y - 300, c.width + 600, c.height + 600};
+            for (size_t i = 0; i < L.walls.size(); i++) {
+                const IRect& w = L.walls[i];
+                if (!c.intersects(w) && band.intersects(w)) {
+                    CHECK_MSG(false, "layout %d: wall %zu crowds the perimeter", layout, i);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+TEST(perimeter_wall_cannot_be_jumped_but_ledges_see_over_it) {
+    Rng r(3);
+    const MapLayout L = MapGenerator::generate(r, 0);
+    const IRect& c = L.compound;
+    int perimeter = 0;
+    for (size_t i = 0; i < L.walls.size(); i++) {
+        const IRect& w = L.walls[i];
+        if (L.wallMat[i] == WallMat::Concrete && ((w.y == c.y && w.height == 30) || (w.x == c.x && w.width == 30))) {
+            perimeter++;
+            // A standing jump peaks at 3^2 / (2 * 7) of a wall: the perimeter is higher than that.
+            CHECK(L.wallHeight[i] > 9.0 / 14.0);
+            // From a ledge (PERCH_MAX) the gun clears it.
+            CHECK(0.47 + bal::PERCH_MAX * 0.5 + 0.03 > L.wallHeight[i] || L.wallHeight[i] > 0.99f);
+        }
+    }
+    CHECK(perimeter >= 4);
+}
+
+TEST(outside_start_reaches_the_compound_and_guards_walk_the_wall) {
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        GameTest t(layout, 4, true);
+        const IRect c = t.compoundRect();
+        CHECK(c.width > 0);
+        const Player& p = t.player();
+        CHECK_MSG(!c.contains(p.x, p.y), "layout %d: starts inside the compound", layout);
+        NavGrid& nav = t.nav();
+        const int main = nav.largestComponent();
+        CHECK_MSG(nav.componentAt(p.x, p.y) == main, "layout %d", layout);
+        // The compound's open floor is on the same walkable area as the start: you can walk in.
+        int inside = 0, insideMain = 0;
+        for (int x = c.x + 100; x < c.x + c.width - 100; x += 211) {
+            for (int y = c.y + 100; y < c.y + c.height - 100; y += 211) {
+                if (t.isFree(x, y, 30)) {
+                    inside++;
+                    insideMain += nav.componentAt(x, y) == main;
+                }
+            }
+        }
+        CHECK_MSG(insideMain * 2 > inside, "layout %d: %d of %d", layout, insideMain, inside);
+        // Soldiers: the garrison inside, a few guards outside on no stage.
+        int in = 0, out = 0;
+        for (const Enemy& e : t.enemies()) {
+            if (e.dead) {
+                continue;
+            }
+            if (c.contains(e.x, e.y)) {
+                in++;
+            } else {
+                out++;
+                CHECK(e.stage == -1);
+            }
+        }
+        CHECK_MSG(in >= bal::ENEMY_COUNT && out >= 1 && out <= 6, "layout %d: %d in %d out", layout, in, out);
+    }
+}
+
+TEST(standing_on_a_ledge_shows_your_head_over_low_cover) {
+    GameTest t;
+    t.setMap({});
+    const double ground = t.headHeight();
+    t.player().jumpH = 0.6;
+    CHECK(t.headHeight() > ground + 0.5);
+}
+

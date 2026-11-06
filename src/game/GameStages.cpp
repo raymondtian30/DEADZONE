@@ -24,9 +24,7 @@ int Game::stageAt(double x, double y) const {
     return -1;
 }
 
-// Soldiers still alive in a stage, wherever they are: on this floor, on another, or on the stairs. Bystanders
-// do not count (a section must be clearable without shooting an innocent); a bystander who picks up a
-// loose gun turns hostile and then counts like any soldier.
+// Soldiers still alive in a stage, wherever they are: on this floor, on another, or on the stairs.
 int Game::stageEnemiesLeft(int stage) const {
     int n = 0;
     auto count = [&](const std::vector<Enemy>& list) {
@@ -82,7 +80,15 @@ void Game::spawnStageEnemies() {
     grenades.clear();
     itemDrops.clear();
     for (size_t i = 0; i < stages.size(); i++) {
-        const IRect& a = stages[i].area;
+        IRect a = stages[i].area;
+        if (compound.width > 0) {
+            // The first section reaches out over the field to the start; its garrison stays inside the wall.
+            const int x0 = std::max(a.x, compound.x), y0 = std::max(a.y, compound.y);
+            const int x1 = std::min(a.x + a.width, compound.x + compound.width), y1 = std::min(a.y + a.height, compound.y + compound.height);
+            if (x1 > x0 && y1 > y0) {
+                a = {x0, y0, x1 - x0, y1 - y0};
+            }
+        }
         const int count = std::max(4, std::min(7, static_cast<int>(static_cast<double>(a.width) * a.height / 1300000.0)));
         spawnEnemies(count, &a, static_cast<int>(i), true);
         stageStart[i] = count;

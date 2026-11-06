@@ -46,6 +46,7 @@ inline Surface classifySurface(ZoneType zone, uint8_t paint, uint32_t patchNoise
     switch (zone) {
         case ZoneType::Courtyard: return (patchNoise >> 29) == 0 ? Surface::Grass : Surface::Concrete;
         case ZoneType::Yard: return Surface::Gravel;
+        case ZoneType::Field: return (patchNoise >> 30) == 0 ? Surface::Gravel : Surface::Grass;
         case ZoneType::Interior: return levelKind > 0 ? Surface::Wood : Surface::Tile;
         case ZoneType::Warehouse: return paint == kPaintHazard ? Surface::Metal : Surface::Concrete;
         case ZoneType::Street:

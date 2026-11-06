@@ -41,6 +41,7 @@ w3d::Mat floorMat(ZoneType z, bool patch) {
         case ZoneType::Street: return w3d::kAsphalt;
         case ZoneType::Courtyard: return patch ? w3d::kGrass : w3d::kPavers;
         case ZoneType::Yard: return w3d::kGravel;
+        case ZoneType::Field: return patch ? w3d::kGravel : w3d::kGrass;
         case ZoneType::Interior: return w3d::kTiles;
         case ZoneType::Warehouse: return w3d::kConcrete;
         case ZoneType::Basement: return w3d::kConcrete;
@@ -53,6 +54,7 @@ uint32_t floorRgb(ZoneType z, bool patch) {
         case ZoneType::Street: return 0x56585e;
         case ZoneType::Courtyard: return patch ? 0x5f9a3c : 0xc2b49a;
         case ZoneType::Yard: return 0x9a8c74;
+        case ZoneType::Field: return patch ? 0x8a7a5c : 0x5e8a3a;
         case ZoneType::Interior: return 0xc9c3b6;
         case ZoneType::Warehouse: return 0x9a9890;
         case ZoneType::Basement: return 0x7a7a74;
@@ -263,10 +265,10 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         int gx = 0;
         while (gx < gw) {
             const ZoneType z = static_cast<ZoneType>(zoneGrid[static_cast<size_t>(gy) * gw + gx]);
-            const bool patch = z == ZoneType::Courtyard && patchAt(gx, gy);
+            const bool patch = (z == ZoneType::Courtyard || z == ZoneType::Field) && patchAt(gx, gy);
             int end = gx + 1;
             while (end < gw && static_cast<ZoneType>(zoneGrid[static_cast<size_t>(gy) * gw + end]) == z
-                   && (z != ZoneType::Courtyard || patchAt(end, gy) == patch)) {
+                   && ((z != ZoneType::Courtyard && z != ZoneType::Field) || patchAt(end, gy) == patch)) {
                 end++;
             }
             float x0 = static_cast<float>(gx * GRID_CELL), x1 = static_cast<float>(std::min(mapW, end * GRID_CELL));
@@ -744,6 +746,47 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             case WallMat::Water:
                 m.box(x0, y0, 0, x1, y1, std::max(2.0f, top), 0x3a7aa4, kWater);
                 break;
+            case WallMat::Rock: {
+                // Weathered stone in tiers that step back as they rise: a crag, a ledge or a boulder. Tint 6 is a
+                // ledge you can stand on (flat top), 7 an earth bank; the rest are shades of grey-brown rock.
+                static const uint32_t kStone[6] = {0xbab2a2, 0xa8a090, 0xc6bca8, 0x9a9488, 0xb4a68c, 0xccc4b4};
+                const uint32_t h = hash2(idx, 77);
+                const uint8_t tn = tint & 7;
+                const uint32_t rgb = tn == 7 ? 0x9a7c54 : tn == 6 ? 0xbcb09a : kStone[tn % 6];
+                const float w = x1 - x0, d = y1 - y0;
+                if (tn >= 6 || hgt < 0.7f) {
+                    m.box(x0, y0, 0, x1, y1, top * 0.8f, rgb, kConcrete);
+                    const float in = std::min(w, d) * 0.08f;
+                    m.box(x0 + in, y0 + in, top * 0.8f, x1 - in, y1 - in, top, rgb, kConcrete);
+                } else {
+                    const int tiers = 3;
+                    float z = 0;
+                    for (int k = 0; k < tiers; k++) {
+                        const float f = 0.13f * k;
+                        const float z1 = top * (k + 1) / tiers;
+                        const float jx = (((h >> (k * 4)) & 15) / 15.0f - 0.5f) * 0.08f * w;
+                        const float jy = (((h >> (k * 4 + 2)) & 15) / 15.0f - 0.5f) * 0.08f * d;
+                        const uint32_t shade = k == 1 ? (rgb & 0xfefefe) - 0x080808 : rgb;
+                        m.box(x0 + w * f + std::max(0.0f, jx), y0 + d * f + std::max(0.0f, jy), z,
+                              x1 - w * f + std::min(0.0f, jx), y1 - d * f + std::min(0.0f, jy), z1, shade, kConcrete);
+                        z = z1;
+                    }
+                }
+                break;
+            }
+            case WallMat::Tree: {
+                // A trunk (all that blocks) under a wide crown of leaves.
+                const uint32_t h = hash2(idx, 91);
+                const float r = (x1 - x0) * 0.5f;
+                m.frustum(cxw, cyw, 0, top * 0.55f, r, r * 0.7f, 8, 0x5a4230, kPlanks);
+                static const uint32_t kLeaf[4] = {0x3e7a34, 0x467f36, 0x36702e, 0x527f3a};
+                const uint32_t leaf = kLeaf[tint & 3];
+                const float cr = r * (3.6f + ((h & 7) / 7.0f) * 1.4f);
+                m.ellipsoid(cxw, cyw, top * 0.68f, cr, cr, top * 0.26f, 10, 5, leaf, kLeaves);
+                m.ellipsoid(cxw + cr * 0.25f, cyw - cr * 0.2f, top * 0.88f, cr * 0.7f, cr * 0.7f, top * 0.18f, 9, 4,
+                            (leaf & 0xfefefe) + 0x060a04, kLeaves);
+                break;
+            }
             case WallMat::Rack: {
                 const float post = 6;
                 const uint32_t orange = 0xd8781e, blue = 0x2c56a6;

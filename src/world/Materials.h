@@ -29,6 +29,8 @@ inline double resist(WallMat m) {
         case WallMat::Cardboard: return 0.2;
         case WallMat::Cooler: return 0.5;
         case WallMat::Water: return 0.0;       // you can shoot over it
+        case WallMat::Rock: return 4.0;        // solid stone: nothing goes through a boulder
+        case WallMat::Tree: return 1.4;        // a trunk
     }
     return 1.0;
 }

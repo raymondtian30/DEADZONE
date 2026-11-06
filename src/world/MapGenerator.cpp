@@ -52,6 +52,7 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
     for (Door& d : gen.L.doors) {
         d.locked = rand.nextDouble() < 0.4;
     }
+    gen.addOutside();
     gen.addFloors();
     gen.addGroundDetail();
     gen.L.width = gen.mapW_;
@@ -688,11 +689,15 @@ void MapGenerator::addGroundDetail() {
         return true;
     };
     auto put = [&](int cx, int cy, uint8_t p) { L.paint[static_cast<size_t>(cy) * pw + cx] = p; };
-    const int area = pw * ph;
+    // Only in the compound: the open country round it is grass and dirt, not worn paving.
+    const bool walled = compound_.width > 0;
+    const int bx = walled ? compound_.x / PAINT_CELL : 0, by = walled ? compound_.y / PAINT_CELL : 0;
+    const int bw = walled ? compound_.width / PAINT_CELL : pw, bh = walled ? compound_.height / PAINT_CELL : ph;
+    const int area = bw * bh;
 
     // Cracks: short wandering lines of cells.
     for (int n = 0; n < area / 900; n++) {
-        int cx = range(3, pw - 4), cy = range(3, ph - 4);
+        int cx = bx + range(3, bw - 4), cy = by + range(3, bh - 4);
         int dx = rand_.nextInt(3) - 1, dy = rand_.nextInt(3) - 1;
         if (dx == 0 && dy == 0) {
             dx = 1;
@@ -715,14 +720,14 @@ void MapGenerator::addGroundDetail() {
     }
     // Manhole covers and drains out of doors; tyre marks and stains under cover.
     for (int n = 0; n < area / 1500; n++) {
-        const int cx = range(3, pw / 3 - 3) * 3, cy = range(3, ph / 3 - 3) * 3;   // 3x3-aligned for the circle
+        const int cx = (bx / 3 + range(3, bw / 3 - 3)) * 3, cy = (by / 3 + range(3, bh / 3 - 3)) * 3;   // 3x3-aligned for the circle
         const ZoneType z = zoneAtCell(cx + 1, cy + 1);
         if (outdoor(z) && free(cx, cy, 3, 3)) {
             paintRect({cx * PAINT_CELL, cy * PAINT_CELL, 3 * PAINT_CELL, 3 * PAINT_CELL}, kPaintManhole);
         }
     }
     for (int n = 0; n < area / 1100; n++) {
-        const int cx = range(3, pw - 4), cy = range(3, ph - 4);
+        const int cx = bx + range(3, bw - 4), cy = by + range(3, bh - 4);
         const ZoneType z = zoneAtCell(cx, cy);
         if (outdoor(z) && free(cx, cy, 2, 1)) {
             put(cx, cy, kPaintDrain);
@@ -730,7 +735,7 @@ void MapGenerator::addGroundDetail() {
         }
     }
     for (int n = 0; n < area / 700; n++) {
-        const int cx = range(3, pw - 10), cy = range(3, ph - 4);
+        const int cx = bx + range(3, bw - 10), cy = by + range(3, bh - 4);
         const int len = range(4, 9);
         const ZoneType z = zoneAtCell(cx, cy);
         const bool horiz = rand_.nextInt(2) == 0;
@@ -1384,7 +1389,7 @@ void MapGenerator::addFloors() {
             std::swap(pool[0], pool[i]);   // the featured building always gets its floors
         }
     }
-    const size_t take = everyBuildingHasUpper_ ? pool.size() : std::min<size_t>(pool.size(), mapW_ * mapH_ > 20000000 ? 6 : 4);
+    const size_t take = everyBuildingHasUpper_ ? pool.size() : std::min<size_t>(pool.size(), innerArea_ > 20000000 ? 6 : 4);
     for (size_t k = 0; k < take; k++) {
         const BuildingInfo& b = pool[k];
         const bool isFeatured = featured_.width > 0 && b.r.x == featured_.x && b.r.y == featured_.y;

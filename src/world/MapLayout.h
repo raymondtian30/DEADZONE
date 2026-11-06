@@ -13,7 +13,9 @@
 // Surface look of a wall block (raycaster material).
 enum class WallMat : uint8_t {
     Concrete, Brick, Plaster, Rack, Container, Crate, Car, Sandbag, Desk, Planter, Barrier,
-    Lamp, Barrel, Dumpster, Hedge, Cardboard, Cooler, Water
+    Lamp, Barrel, Dumpster, Hedge, Cardboard, Cooler, Water,
+    Rock,   // boulders, outcrops and the mountain walls round the outside of a map
+    Tree    // a tree trunk (the canopy is drawn over it; only the trunk blocks)
 };
 
 // wallTint bit: exterior wall with a row of windows.
@@ -58,10 +60,11 @@ enum Paint : uint8_t {
 inline constexpr int PAINT_CELL = 16;
 
 // What a floor area is: decides floor / ceiling / sky and wall lighting.
-enum class ZoneType : uint8_t { Interior, Warehouse, Street, Courtyard, Yard, Basement };
+// Field: the open country round the outside of the compound (grass and dirt).
+enum class ZoneType : uint8_t { Interior, Warehouse, Street, Courtyard, Yard, Basement, Field };
 
 inline bool outdoor(ZoneType z) {
-    return z == ZoneType::Street || z == ZoneType::Courtyard || z == ZoneType::Yard;
+    return z == ZoneType::Street || z == ZoneType::Courtyard || z == ZoneType::Yard || z == ZoneType::Field;
 }
 
 struct Zone {
@@ -106,6 +109,10 @@ struct MapLayout {
     std::vector<Vec2> chokepoints;   // doorways / gaps: ambush targets
     std::vector<Road> roads;         // where traffic drives (ground floor only)
     Vec2 spawn{0, 0};                // player insertion point
+    // Ground floor: the walled compound (the layout proper) inside the open country round it. Everything outside
+    // it is the outside: a field, ridges and mountains, where the player starts. Empty on a hand-built map.
+    IRect compound{0, 0, 0, 0};
+    int fieldSide = 0;               // which side the open field (and the start) is on: 0 north, 1 east, 2 south, 3 west
     std::vector<uint8_t> paint;      // Paint per PAINT_CELL cell (row-major)
 
     // ---- stages (the large maps) ----
