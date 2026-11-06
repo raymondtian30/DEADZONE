@@ -4418,6 +4418,13 @@ TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     const attach::Span light = attach::partSpan(AK, attach::FLASHLIGHT, f.lightSlide);
     const attach::Span grip = attach::partSpan(AK, attach::VERTICAL_GRIP, f.gripSlide);
     CHECK(std::min(std::fabs(light.z1 - grip.z0), std::fabs(grip.z1 - light.z0)) < 1.01);
+    // A big drag never carries the light through the grip: every target keeps the light on the side it started.
+    const bool lightBehindGrip = f.lightSlide < f.gripSlide;
+    for (double want = -40; want <= 40; want += 1.5) {
+        f.slideTo(AK, attach::LIGHT, want);
+        CHECK((f.lightSlide < f.gripSlide) == lightBehindGrip);
+        CHECK(f.spotFree(AK, attach::LIGHT, attach::SIDE_BOTTOM, f.lightSlide));
+    }
     // The LMG's own folded bipod takes the front of its under rail; a saved slide far off the rail still finds a place.
     attach::Fit lf;
     lf[attach::LIGHT] = attach::FLASHLIGHT;

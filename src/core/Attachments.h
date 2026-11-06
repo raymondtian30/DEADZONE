@@ -325,10 +325,6 @@ struct Fit {
         if (!spotFree(weapon, slot, side, s)) {
             return;
         }
-        if (spotFree(weapon, slot, side, want)) {
-            setMount(slot, side, want);
-            return;
-        }
         const double dir = want > s ? 1.0 : -1.0;
         double step = 0.5;
         while (std::fabs(want - s) > 1e-9) {

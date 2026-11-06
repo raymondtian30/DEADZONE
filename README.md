@@ -100,7 +100,7 @@ Guns and soldiers carry more detail than before: M-LOK slots, a gas tube, pins, 
 
 ### Gunsmith
 
-Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the left, click a part on the right to buy and fit it (click a fitted part to take it off; a part you own can go on any gun it suits, and each gun remembers what it wears). The middle shows the gun on the bench with the parts on it and what they change. **Right-drag** turns the gun to any angle, **middle-drag** moves it, the **mouse wheel** zooms (about 0.7x to 3x), and **RESET VIEW** puts it back; the rail slide handles are only shown in the side-on view, so turning the gun hides them until you reset. Parts take effect when you deploy.
+Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the left and click a **+** on the gun's rails, muzzle or magazine: a popup at that spot lists the parts that fit (with a TAKE OFF entry; a part you own can go on any gun it suits, and each gun remembers what it wears). Rail parts drag smoothly along their rail and stop against the next part or the end of the rail; where a part sits changes the stats a little (optic position changes ADS view and sight speed, a foregrip or laser further forward is slower to aim). Pistols take a new micro red dot. The middle shows the gun on the bench with the parts on it and what they change. **Right-drag** turns the gun to any angle, **middle-drag** moves it, the **mouse wheel** zooms (about 0.7x to 3x), and **RESET VIEW** puts it back; the rail slide handles are only shown in the side-on view, so turning the gun hides them until you reset. Parts take effect when you deploy.
 
 | Slot | Part | Price | Effect |
 |---|---|---|---|
@@ -424,4 +424,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.21.0
+version 11.22.0
+
+
+**v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props, walls and civilians have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears and hair).

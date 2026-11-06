@@ -3,6 +3,7 @@
 Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Backlog (open)
+- Cache the per-frame paint/zone texture rebuild by a change signature (v11.22.0 review).
 - Guns: the upper receiver of the SMG/sniper/LMG/shotgun is still the M4 slab, the shotgun has the M4 lower; revolver frame and pistol slides are bevelled boxes; flat prism sides on wooden stocks could take a gentle curve.
 - GPU renderer follow-ups (v11.0.0 review): PBO/async readback and an R32F linear-depth target; dirty flag for paint uploads; cached uniform locations; consistent box winding so back faces can be culled; glass in its own mesh (no full rebuild per pane) with falling shards; car/rack/desk silhouettes vs collision; free GL objects before `CloseWindow`; lightning in the sky shader; whiteboards, prints and rain streaks as decals; fade the shadow-map edge.
 000. **[P2] Waiting for the user**: which clothing items need rework (uniform, helmets, NVG, vest, gloves, pack, face gear, skin?) and what looks wrong; which gun/view shows the unaligned barrel (side and top views of the M4 look aligned; the first-person hip view angles the gun toward the crosshair by design).
