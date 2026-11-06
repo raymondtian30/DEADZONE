@@ -287,7 +287,7 @@ public:
     const env::Setting& envNow() const { return envResolved; }
     const env::Look& envLookNow() const { return envLook; }
     void drawNvgOverlay(Canvas& g) const;
-    void drawScopeOverlay(Canvas& g) const;
+    void drawScopeReadouts(Canvas& g) const;
     void drawWeather(Canvas& g) const;
     void applyEnvironment();
     void updateEnvironment(double dt);
@@ -577,7 +577,6 @@ private:
     // ---- scope lens ----
     // Aiming through a scope draws the scene twice: all round at the normal field of view (so you keep
     // your surroundings), then the zoomed picture inside a round window in the middle.
-    double lensRadius() const;   // 0 when not looking through a scope
     void applyLeanRoll(Canvas& g) const;
     Vec2 sceneFromScreen(double x, double y) const;
     Projection projectHeight(double dist, double height01) const;
@@ -788,7 +787,6 @@ public:
     static double enemyWallHeight(double projScale, double depth);
     static double enemyCullAngle(double distance);   // margin past the view edge for drawing a soldier (testable)
     // Does a soldier's body (middle at screenX, feet at feetY, this tall) reach into the round scope window of radius lensR?
-    static bool bodyInLens(double screenX, double feetY, double height, double lensR);
 private:
     void drawFireballs(Canvas& g) const;
     void drawThirdPersonPlayer(Canvas& g);
@@ -934,10 +932,8 @@ private:
     // Over-the-shoulder camera. Gameplay still belongs to the player
     // position; only the rendering camera moves behind the operator.
     bool thirdPerson = false;
-    double lensClipR = 0;                 // > 0 while drawing the lens: sprites outside the circle are left out
     double orbitYaw = 0, orbitPitch = 0;   // third-person camera swing
     bool orbitHeld = false;                // being dragged this frame
-    bool ambientView = false;   // drawing the all-round pass behind a scope lens: no zoom
 
     // ---- door interaction ----
     int pickDoor = -1;

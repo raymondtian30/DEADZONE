@@ -59,12 +59,6 @@ double Game::enemyCullAngle(double distance) {
     return 0.2 + std::min(0.35, 40.0 / std::max(1.0, distance));
 }
 
-bool Game::bodyInLens(double screenX, double feetY, double height, double lensR) {
-    const double nx = std::max(screenX - height * 0.9, std::min(WIDTH / 2.0, screenX + height * 0.9));
-    const double ny = std::max(feetY - height * 1.08, std::min(HEIGHT / 2.0, feetY + height * 0.08));
-    return std::hypot(nx - WIDTH / 2.0, ny - HEIGHT / 2.0) <= lensR * 1.02;
-}
-
 void Game::drawEnemies(Canvas& g) {
     struct Item {
         double distance;
@@ -149,17 +143,6 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
          RGBA(26, 28, 32), RGBA(170, 126, 96)},
     };
     const double wallH = enemyWallHeight(projScale(), distance);
-    if (lensClipR > 0) {
-        // Drawing the zoomed lens: a soldier whose body misses the round window belongs to the all-round view. The test
-        // is on the body's own rectangle, not on the horizon: close up at high zoom the body hangs far below the
-        // horizon, and a horizon test dropped soldiers that were right in the middle of the lens.
-        double lx = screenX, ly = cameraHorizon() + wallH * (eyeFrac() + drop), k = 1;
-        tiltPoint(lx, ly, lx, ly, &k);
-        if (!bodyInLens(lx, ly, wallH * 0.52 * k, lensClipR)) {
-            return;
-        }
-    }
-
     // Facing relative to the camera: front / side / back view and which
     // side of the screen the weapon points to.
     const Vec2 cam = eye();
@@ -360,10 +343,6 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         light.dir = {-0.3, 0.85, -0.45};
     }
     m3::RasterClip clip;
-    if (lensClipR > 0) {
-        const int r = static_cast<int>(std::ceil(lensClipR)) + 2;
-        clip = {WIDTH / 2 - r, HEIGHT / 2 - r, WIDTH / 2 + r, HEIGHT / 2 + r};
-    }
     static thread_local m3::RasterOut out;
     if (m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, pixDepth.data(), 1.0, out, clip)) {
         // Fade into the haze by the same rule as the world, measured from the eye to the middle of the body.

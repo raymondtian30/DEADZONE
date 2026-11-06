@@ -162,6 +162,78 @@ void addPart(B& b, const attachmodel::Part& part, const Mat3& r, double x, doubl
         b.M.polys.push_back(q);
     }
 }
+// Aimed, the eye is this much closer to the sights than the model's nominal sight distance (see adsPose).
+constexpr double kEyeCloser = 0.80;
+
+// A scope or combat sight seen from the eye when aimed. The tube is hollow only at the ocular end, so everything that
+// would sit in the picture (tube, rings, bell, glass) is left out: you look through the eyepiece at the world, and only
+// what stands outside the picture (the ocular's own rim, turrets, mount, the gun) is drawn. zOc: the model's rear (cm).
+void addScopeThrough(B& b, const attachmodel::Part& part, int optic, double y, double zc, double aimCm, double relief,
+                     double boreR, double boreLen) {
+    const V3 at = B::v(0, y, zc);
+    const double zOc = zc - part.length * 0.5;
+    const double zb = zOc + boreLen - 0.2;
+    const double tanCut = 2.0 * boreR / (relief + boreLen);
+    (void)optic;
+    for (m3::Poly3 q : part.model.polys) {
+        double zmin = 1e9, ratio = 0;
+        for (int c = 0; c < q.n; c++) {
+            const V3 w = q.p[c] + at;
+            const double cx = w.x / kCm, cy = w.y / kCm, cz = w.z / kCm;
+            zmin = std::min(zmin, cz);
+            ratio = std::max(ratio, std::hypot(cx, cy - aimCm) / std::max(0.5, cz - (zOc - relief)));
+        }
+        if (zmin >= zb && ratio <= tanCut) {
+            continue;
+        }
+        for (int c = 0; c < q.n; c++) {
+            q.p[c] = q.p[c] + at;
+            q.uv[c] = q.p[c];
+        }
+        b.M.polys.push_back(q);
+    }
+}
+
+// The reticle, drawn on the glass at the front of the ocular bore: flat dark lines (style 0: heavy posts, a fine centre
+// and mil dots; style 1: a red chevron with a fine cross). Sized to the bore, so it scales with the picture.
+void addReticle(B& b, int style, double zr, double aim, double R) {
+    const RGBA ink(8, 8, 10);
+    auto bar = [&](double x0, double x1, double y0, double y1, RGBA c) {
+        b.emissive(x0, aim + y0, zr, x1, aim + y0, zr, x1, aim + y1, zr, x0, aim + y1, zr, c);
+    };
+    const double fine = 0.016, heavy = 0.05;
+    if (style == 1) {
+        bar(-R, R, -fine, fine, ink);
+        bar(-fine, fine, -R, R, ink);
+        const RGBA red(255, 60, 50);
+        for (int k = 0; k < 12; k++) {   // the chevron: two arms stepping down and out from the tip
+            const double d = 0.035 * k;
+            bar(-d - 0.04, -d + 0.02, -0.04 - d, -0.04 - d + 0.045, red);
+            bar(d - 0.02, d + 0.04, -0.04 - d, -0.04 - d + 0.045, red);
+        }
+        return;
+    }
+    const double gap = 0.2, fineEnd = R * 0.62;
+    bar(-R, -fineEnd, -heavy, heavy, ink);
+    bar(fineEnd, R, -heavy, heavy, ink);
+    bar(-heavy, heavy, fineEnd, R, ink);
+    bar(-heavy, heavy, -R, -fineEnd, ink);
+    bar(-fineEnd, -gap, -fine, fine, ink);
+    bar(gap, fineEnd, -fine, fine, ink);
+    bar(-fine, fine, gap, fineEnd, ink);
+    bar(-fine, fine, -fineEnd, -gap, ink);
+    for (int i = 1; i <= 3; i++) {   // mil dots
+        const double d = gap + i * 0.2;
+        if (d > fineEnd - 0.05) {
+            break;
+        }
+        for (double s : {-1.0, 1.0}) {
+            bar(s * d - 0.03, s * d + 0.03, -0.03, 0.03, ink);
+            bar(-0.03, 0.03, s * d - 0.03, s * d + 0.03, ink);
+        }
+    }
+    bar(-0.025, 0.025, -0.025, 0.025, RGBA(255, 60, 50));
+}
 const RGBA kBlack(30, 31, 36);
 const RGBA kPoly(70, 73, 82);
 const RGBA kWood(150, 96, 52);
@@ -180,15 +252,29 @@ struct OpticFit {
     double adsDepth;
 };
 
-OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, bool mini = false) {
+OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, bool mini = false, bool aimed = false) {
     const RGBA fr(52, 54, 62);
     if (const attachmodel::Part* part = mini ? nullptr : fileAttach(optic)) {
         // A model file: its mount on the rail, its middle where the built-in sight's middle is.
         const bool scope = optic == attach::SCOPE4 || optic == attach::SCOPE6 || optic == attach::SCOPE8;
         // A scope keeps its eyepiece where it always was (about z0 - 1), whatever its length; a sight is centred.
         const double zc = scope ? z0 - 1.0 + part->length * 0.5 : z0 + 6.0;
-        addPart(b, *part, Mat3{}, 0, baseY, zc);
         const double aim = baseY + part->sightY;
+        const bool looksThrough = scope || optic == attach::ACOG;
+        if (looksThrough) {
+            // Aimed, the eye sits a fixed distance behind the ocular, so the gun is placed to put it there.
+            const double relief = optic == attach::ACOG ? 10.0 : 11.0;   // cm
+            const double boreR = optic == attach::ACOG ? 1.2 : 1.7, boreLen = optic == attach::ACOG ? 3.3 : 4.0;
+            const double zOc = zc - part->length * 0.5;
+            if (aimed) {
+                addScopeThrough(b, *part, optic, baseY, zc, aim, relief, boreR, boreLen);
+                addReticle(b, attach::def(optic).scopeStyle, zOc + boreLen - 0.1, aim, boreR * 0.96);
+            } else {
+                addPart(b, *part, Mat3{}, 0, baseY, zc);
+            }
+            return {aim, (relief - zOc) * 0.01 / kEyeCloser};
+        }
+        addPart(b, *part, Mat3{}, 0, baseY, zc);
         if (optic == attach::RED_DOT || optic == attach::HOLO) {
             const double zd = zc + part->length * 0.3;   // the dot, seen down the tube
             const double dr = optic == attach::RED_DOT ? 0.11 : 0.25;   // a red dot's dot is small (about 2 MOA of glass)
@@ -1454,10 +1540,13 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     if (opticId != attach::NONE) {
         const bool sniperLong = st == loadout::GunStyle::Sniper;
         const double z0 = (s.optic == 2 ? -2.0 : 0.5) + opticSlide;
-        const OpticFit of = fitOptic(b, opticId, railTop, z0, sniperLong);
+        const OpticFit of = fitOptic(b, opticId, railTop, z0, sniperLong, false, p.aimedScope);
         aimH = of.aimH;
-        // Slid forward or back, the optic keeps the same distance from the eye: the gun comes with it.
-        out.adsDepth = of.adsDepth - opticSlide * 0.01;
+        // Slid forward or back, the optic keeps the same distance from the eye: the gun comes with it. (A scope or combat
+        // sight is placed by its ocular, which z0 already includes.)
+        const bool byOcular = opticId == attach::ACOG || opticId == attach::SCOPE4 || opticId == attach::SCOPE6
+                || opticId == attach::SCOPE8;
+        out.adsDepth = of.adsDepth - (byOcular && fileAttach(opticId) ? 0.0 : opticSlide * 0.01);
         out.opticMid = B::v(0, of.aimH + 1.2, z0 + 6.0);
         out.sight = B::v(0, aimH, -4);
     } else if (s.optic == 0) {
@@ -1465,6 +1554,12 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         const OpticFit of = fitOptic(b, attach::RED_DOT, railTop, -1.0, false);   // on the model's own rail
         aimH = of.aimH;
         out.sight = B::v(0, aimH, 0);
+    } else if (s.optic == 2 && fileAttach(attach::SCOPE8)) {
+        // The sniper's own scope is the 8x model, set on the rail the same way.
+        const OpticFit of = fitOptic(b, attach::SCOPE8, railTop, -2.0, true, false, p.aimedScope);
+        aimH = of.aimH;
+        out.adsDepth = of.adsDepth;
+        out.sight = B::v(0, aimH, -4);
     } else if (s.optic == 2) {
         const double dy = railTop - 6.0;   // a model-file gun's rail may sit higher or lower than the built-in one
         // A compact variable scope, about 28 cm from eyepiece to objective (it used to be 64 cm).
@@ -2222,7 +2317,6 @@ Pose adsPose(int weapon, const Result& gun) {
     (void)weapon;
     // Cheek down on the stock: the eye is closer to the sights than the model's nominal sight distance, so the
     // receiver, rails and stock fill more of the picture around the sight line.
-    constexpr double kEyeCloser = 0.80;
     return {{0.0, -gun.sightHeight, gun.adsDepth * kEyeCloser}, 0.0, 0.0};
 }
 

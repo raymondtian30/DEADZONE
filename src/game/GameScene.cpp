@@ -34,8 +34,8 @@ void Game::render(Canvas& g) {
 }
 
 void Game::renderWorld(Canvas& g) {
-    // Behind a scope the whole picture is magnified (the field of view narrows, see viewFov) and the scope is drawn over
-    // it (drawScopeOverlay): one smooth picture, no cut between a zoomed lens and the rest of the view.
+    // Behind a scope the whole picture is magnified (the field of view narrows, see viewFov); the scope itself is the 3D
+    // model in the view (drawViewmodel): one smooth picture, like looking through a red dot with more zoom.
     renderScene(g);
     applyVignette(g);
     drawWeather(g);
@@ -130,7 +130,7 @@ void Game::renderScene(Canvas& g) {
 // outside the sight picture is blurred in worldRgba, more the further out and the more the sights are up.
 // Not used behind a scope lens (the lens has its own ring) or in third person.
 void Game::applyAimFocus() {
-    if (ads01 < 0.04 || ambientView || thirdPerson || lensRadius() > 4) {
+    if (ads01 < 0.04 || thirdPerson) {
         return;
     }
     constexpr int S = 4;

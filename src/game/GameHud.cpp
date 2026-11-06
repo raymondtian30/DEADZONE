@@ -164,8 +164,8 @@ void Game::drawHUD(Canvas& g) {
     const bool canShout = !player.holstered && intimidateCd <= 0 && intimidateTarget() != nullptr;
 
     const bool scoped = wdef().scoped;
-    if (scoped && lensRadius() > 4) {
-        drawScopeOverlay(g);
+    if (scoped && ads01 > 0.7) {
+        drawScopeReadouts(g);   // the reticle is in the 3D scope; no screen crosshair
     } else if (ads01 > 0.35) {
         // Aiming through the gun's own sights: just a tiny dot, the sight picture is the reticle.
         g.setColor(RGBA(255, 255, 255, static_cast<int>(180 * std::min(1.0, (ads01 - 0.35) / 0.3))));
@@ -241,21 +241,12 @@ void Game::drawHUD(Canvas& g) {
         g.setStroke(1);
     }
 
-    // The gun stays in view while aiming (sights lined up on the crosshair; behind a scope lens it sits below it).
+    // The gun stays in view while aiming (sights lined up on the crosshair; behind a scope you look through its ocular).
     if (!thirdPerson && !(player.holstered && player.meleeT <= 0)) {
         if (player.meleeT > 0 || meleeEquipped) {
             drawMelee(g);   // the blade replaces the gun for the length of the swing, and while it is out
         } else {
-            // Behind a scope lens the gun sits as it does behind a red dot (eye on the sight line), but the lens is
-            // the glass in front of your eye: only the part of the gun below its rim, the back of the gun, shows.
-            const double lensR = wdef().scoped ? lensRadius() : 0.0;
-            if (lensR > 4) {
-                g.setClip(0, HEIGHT / 2.0 + lensR - 3, WIDTH, HEIGHT);
-            }
             drawViewmodel(g);
-            if (lensR > 4) {
-                g.clearClip();
-            }
             drawThrowHand(g);
         }
     }
@@ -813,145 +804,38 @@ void Game::drawNoiseMeter(Canvas& g) {
 // SNIPER SCOPE
 // ============================================================
 
-// A real scope picture: the zoomed world seen through a round lens with dark
-// edges, a mil-dot reticle, the magnification and a rangefinder. (The zoom
-// itself is the field of view shrinking on both axes; see zoomK.)
-void Game::drawScopeOverlay(Canvas& g) const {
+// Behind a scope the picture is the 3D scope itself (see GunModels: the ocular, the reticle on its glass). What is left
+// for the screen is a small readout under it: magnification, range to the crosshair and steadiness.
+void Game::drawScopeReadouts(Canvas& g) const {
     const int cx = WIDTH / 2;
     const int cy = HEIGHT / 2;
-    const bool combat = wdef().scopeStyle == 1;   // a short combat scope: smaller lens, chevron reticle
-    const int R = static_cast<int>(lensRadius());
-    const double k = std::max(0.0, std::min(1.0, R / (combat ? 185.0 : 290.0)));
-    const int a255 = static_cast<int>(255 * k);
-
-    // The whole screen is magnified; outside the lens it fades, very softly, toward the dark of the scope tube. The
-    // fade runs from just inside the rim out past the screen corners, so there is no edge to see.
-    {
-        constexpr int rings = 28, segments = 96;
-        const double r0 = R * 0.95, span = R * 2.2, rMax = 740.0;
-        const double maxA = 205.0 * k;
-        auto alphaAt = [&](double r) {
-            double t = std::max(0.0, std::min(1.0, (r - r0) / span));
-            t = t * t * (3 - 2 * t);
-            return RGBA(0, 0, 0, static_cast<int>(t * maxA));
-        };
-        g.beginTriangles();
-        for (int i = 0; i < rings; i++) {
-            const double fa = static_cast<double>(i) / rings, fb = static_cast<double>(i + 1) / rings;
-            const double ra = r0 + (rMax - r0) * fa * fa, rb = r0 + (rMax - r0) * fb * fb;   // finer near the rim
-            const RGBA ca = alphaAt(ra), cb = alphaAt(rb);
-            for (int sgm = 0; sgm < segments; sgm++) {
-                const double t0 = kPi * 2 * sgm / segments, t1 = kPi * 2 * (sgm + 1) / segments;
-                const double ax0 = cx + std::cos(t0) * ra, ay0 = cy + std::sin(t0) * ra;
-                const double ax1 = cx + std::cos(t1) * ra, ay1 = cy + std::sin(t1) * ra;
-                const double bx0 = cx + std::cos(t0) * rb, by0 = cy + std::sin(t0) * rb;
-                const double bx1 = cx + std::cos(t1) * rb, by1 = cy + std::sin(t1) * rb;
-                g.vertex(ax0, ay0, ca);
-                g.vertex(bx0, by0, cb);
-                g.vertex(bx1, by1, cb);
-                g.vertex(ax0, ay0, ca);
-                g.vertex(bx1, by1, cb);
-                g.vertex(ax1, ay1, ca);
-            }
-        }
-        g.endTriangles();
-    }
-
-    // Everything outside the window is the normal view, so you still see what is around you.
-
-    // Lens falloff: the picture darkens toward the rim (stacked translucent rings).
-    for (int i = 0; i < 16; i++) {
-        double t = i / 15.0;
-        g.setColor(RGBA(0, 0, 0, static_cast<int>(12 + 70 * t * t) * k));
-        g.setStroke(6);
-        g.drawOval(cx - (R - 3 - i * 6), cy - (R - 3 - i * 6), (R - 3 - i * 6) * 2, (R - 3 - i * 6) * 2);
-    }
-    // Scope tube rim and a soft glint on the glass.
-    g.setColor(RGBA(18, 18, 22, a255));
-    g.setStroke(8);
-    g.drawOval(cx - R, cy - R, R * 2, R * 2);
-    g.setColor(RGBA(90, 120, 150, static_cast<int>(40 * k)));
-    g.setStroke(3);
-    g.drawOval(cx - R + 12, cy - R + 12, (R - 12) * 2, (R - 12) * 2);
-    g.setColor(RGBA(150, 190, 230, static_cast<int>(26 * k)));
-    g.fillOval(cx - R * 0.62, cy - R * 0.74, R * 0.5, R * 0.22);
-    g.setStroke(1);
-
-    // Duplex / mil-dot reticle: heavy posts at the edge, a fine centre, dots every 0.5 mil.
-    const RGBA ink(8, 8, 10, a255);
-    if (combat) {
-        // Illuminated chevron with a fine cross: aim with the tip.
-        g.setColor(ink);
-        g.setStroke(3);
-        g.drawLine(cx - R * 0.97, cy, cx - R * 0.45, cy);
-        g.drawLine(cx + R * 0.45, cy, cx + R * 0.97, cy);
-        g.drawLine(cx, cy + R * 0.97, cx, cy + R * 0.45);
-        g.setStroke(1.2);
-        g.drawLine(cx - R * 0.45, cy, cx + R * 0.45, cy);
-        g.drawLine(cx, cy - R * 0.45, cx, cy + R * 0.45);
-        g.setColor(RGBA(255, 60, 50, static_cast<int>(235 * k)));
-        g.setStroke(3);
-        g.drawLine(cx - 22, cy + 24, cx, cy + 4);
-        g.drawLine(cx + 22, cy + 24, cx, cy + 4);
-        g.setStroke(1);
-        char txt[16];
-        std::snprintf(txt, sizeof txt, "x%.1f", zoomK());
-        g.setFont(15, true);
-        g.setColor(RGBA(230, 235, 240, static_cast<int>(200 * k)));
-        g.drawString(txt, cx + R * 0.52, cy + R * 0.62);
+    const double k = std::max(0.0, std::min(1.0, (ads01 - 0.7) / 0.25));
+    if (k <= 0) {
         return;
     }
-    const double gap = 22;
-    const double fine = R * 0.60;
-    g.setColor(ink);
-    g.setStroke(4);
-    g.drawLine(cx - R * 0.97, cy, cx - fine, cy);
-    g.drawLine(cx + fine, cy, cx + R * 0.97, cy);
-    g.drawLine(cx, cy - R * 0.97, cx, cy - fine);
-    g.drawLine(cx, cy + fine, cx, cy + R * 0.97);
-    g.setStroke(1.5);
-    g.drawLine(cx - fine, cy, cx - gap, cy);
-    g.drawLine(cx + gap, cy, cx + fine, cy);
-    g.drawLine(cx, cy - fine, cx, cy - gap);
-    g.drawLine(cx, cy + gap, cx, cy + fine);
-    // First-focal-plane reticle: it grows with the magnification, so the dots always subtend the same angle.
-    const double dotStep = 36.0 * std::max(0.55, zoomK() / 2.6);
-    for (int i = 1; i <= 7; i++) {
-        double d = gap + i * dotStep;
-        if (d > fine - 6) {
-            break;
-        }
-        g.fillOval(cx - d - 2.5, cy - 2.5, 5, 5);
-        g.fillOval(cx + d - 2.5, cy - 2.5, 5, 5);
-        g.fillOval(cx - 2.5, cy - d - 2.5, 5, 5);
-        g.fillOval(cx - 2.5, cy + d - 2.5, 5, 5);
-    }
-    g.setColor(RGBA(255, 60, 50, static_cast<int>(210 * k)));   // illuminated centre dot
-    g.fillOval(cx - 1.6, cy - 1.6, 3.2, 3.2);
-    g.setStroke(1);
-
-    // Readouts inside the lens: magnification, range to the crosshair, steadiness.
     const Vec2 e = eye();
     const RayHit hit = raycast(e.x, e.y, player.angle, 6000, 0.5);
     char text[48];
     std::snprintf(text, sizeof text, "x%.1f", zoomK());
     g.setFont(15, true);
     g.setColor(RGBA(230, 235, 240, static_cast<int>(200 * k)));
-    g.drawString(text, cx + R * 0.52, cy + R * 0.62);
+    g.drawString(text, cx + 178, cy + 5);
     if (hit.idx >= 0 || hit.door >= 0) {
         std::snprintf(text, sizeof text, "RNG %d m", static_cast<int>(hit.dist / 43.0));
     } else {
         std::snprintf(text, sizeof text, "RNG --");
     }
     g.setFont(13, false);
-    g.drawString(text, cx - R * 0.78, cy + R * 0.62);
-    // Breath bar.
-    const double bw = 110;
-    g.setColor(RGBA(255, 255, 255, static_cast<int>(40 * k)));
-    g.fillRoundRect(cx - bw / 2, cy + R * 0.82, bw, 6, 3, 3);
-    g.setColor((breathHeld ? RGBA(120, 220, 140) : RGBA(255, 255, 255)).withAlpha(static_cast<int>(180 * k)));
-    g.fillRoundRect(cx - bw / 2, cy + R * 0.82, bw * std::max(0.0, breathLeft / 3.0), 6, 3, 3);
-    g.setFont(11, false);
-    g.setColor(RGBA(255, 255, 255, static_cast<int>(150 * k)));
-    g.drawString("HOLD SHIFT TO STEADY", cx - 62, cy + R * 0.82 + 20);
+    g.drawString(text, cx - 178 - g.stringWidth(text), cy + 5);
+    if (wdef().scopeStyle == 0) {
+        // Breath bar (the long scopes drift; hold Shift to steady).
+        const double bw = 110;
+        g.setColor(RGBA(255, 255, 255, static_cast<int>(40 * k)));
+        g.fillRoundRect(cx + 178, cy + 18, bw * 0.75, 5, 3, 3);
+        g.setColor((breathHeld ? RGBA(120, 220, 140) : RGBA(255, 255, 255)).withAlpha(static_cast<int>(180 * k)));
+        g.fillRoundRect(cx + 178, cy + 18, bw * 0.75 * std::max(0.0, breathLeft / 3.0), 5, 3, 3);
+        g.setFont(11, false);
+        g.setColor(RGBA(255, 255, 255, static_cast<int>(150 * k)));
+        g.drawString("SHIFT: STEADY", cx + 178, cy + 38);
+    }
 }

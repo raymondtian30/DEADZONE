@@ -30,6 +30,7 @@ struct Params {
     bool firingHand = true;       // false while that hand is throwing a grenade
     double hammer = 0;            // revolver hammer drawn back 0..1
     attach::Fit fit;              // attachments (ones that do not fit this gun are ignored)
+    bool aimedScope = false;      // aimed through a scope: its tube is left out so you look through the ocular, and a reticle sits in it
     bool fileAttachments = true;  // draw attachments from assets/models/attachments where a file is there
     bool fileModels = true;       // draw the gun from assets/models/guns where it has files (false: the built-in model)
     RGBA glove{52, 54, 60};
