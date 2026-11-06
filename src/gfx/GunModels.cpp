@@ -1333,9 +1333,10 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         b.cyl(3.0, 2.6, -6.6, 4.1, 2.6, -6.6, 0.95, 0.95, 16, kMetal);  // forward assist plunger
     }
     if (s.bolt) {
-        b.cyl(2.3, 3.0, 2, 6.6, 3.8, 1, 0.45, 0.45, 6, kMetalLight);
-        b.cyl(6.4, 3.8, 0.4, 6.8, 3.8, 1.6, 1.1, 1.1, 8, kMetal);
-        // The bolt handle visibly drops back a touch with the shot.
+        // The bolt handle: turned up and drawn back while the bolt is worked.
+        const double bz = -p.boltBack, by = p.boltLift * 2.6, bx = -p.boltLift * 2.2;
+        b.cyl(2.3, 3.0 + by * 0.4, 2 + bz, 6.6 + bx, 3.8 + by, 1 + bz, 0.45, 0.45, 6, kMetalLight);
+        b.cyl(6.4 + bx, 3.8 + by, 0.4 + bz, 6.8 + bx, 3.8 + by, 1.6 + bz, 1.1, 1.1, 8, kMetal);
     } else if (s.mag != 5 && !ak) {
         const double ch = -reloadRack(p.reload) * 5.5;                   // racked back at the end of a reload
         b.box(-1.5, 5.2, -13 + ch, 1.5, 6.5, -8.5 + ch, kBlack);         // charging handle
@@ -1565,8 +1566,10 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.M.append(cg->muzzleDev);   // the gun's own flash hider or brake, unless something else is on the barrel
         }
         if (cg->hasHandle) {
-            // Racked back at the end of a reload, and kicked back by each shot.
-            b.M.appendXf(cg->handle, Mat3{}, B::v(0, 0, -(reloadRack(p.reload) * 7.0 + p.slide)));
+            // Racked back at the end of a reload, and kicked back by each shot. A bolt action's handle turns up about
+            // the bore (unlocking the lugs) before the bolt comes back, and down again once it is home.
+            const Mat3 lift = s.bolt ? Mat3::rotZ(p.boltLift * 62.0 * kDeg) : Mat3{};
+            b.M.appendXf(cg->handle, lift, B::v(0, 0, -(reloadRack(p.reload) * 7.0 + p.slide + p.boltBack)));
         }
         b.M.append(cg->trigger);
         if (opticId == attach::NONE && s.optic == 1) {
@@ -1885,6 +1888,51 @@ double sz0Detail(const Params& p, bool /*machine*/) {
     return -4.4 - p.slide;
 }
 
+// The revolver's reload from its progress (Params::reload) and plan (shells, shellFrom, shellTo, liveRounds): the
+// cylinder swings out on its crane, the ejector punches out the spent cases, a round goes into each empty chamber in
+// turn, and the cylinder swings shut. Chambers 0..live-1 keep their live rounds; the next `shells` get fresh ones.
+struct RevolverReload {
+    static constexpr double kPivotX = -1.3, kPivotY = -2.3;   // the crane's hinge, cm (left of and below the bore)
+    double swing = 0;      // 0 shut .. 1 swung right out
+    double eject = 0;      // ejector stroke 0..1
+    double caseFall = 1;   // the spent cases: 0 in their chambers .. 1 gone (1 = none to show)
+    int live = 6, loaded = 0, loading = -1;
+    double loadF = 0;      // the round going in now: 0 in the hand .. 1 seated
+    double swingAngle() const { return swing * 95.0 * kDeg; }
+    // Where a point of the cylinder (x, y cm, shut) is once swung.
+    std::pair<double, double> swingPoint(double x, double y) const {
+        const double a = swingAngle(), c = std::cos(a), s = std::sin(a);
+        const double dx = x - kPivotX, dy = y - kPivotY;
+        return {kPivotX + dx * c - dy * s, kPivotY + dx * s + dy * c};
+    }
+};
+RevolverReload revolverReload(const Params& p) {
+    RevolverReload r;
+    const double t = p.reload;
+    if (t < 0) {
+        return r;
+    }
+    const int shells = std::max(0, std::min(6, p.shells));
+    r.live = std::max(0, std::min(6 - shells, p.liveRounds));
+    const double from = std::max(0.05, p.shellFrom), to = std::max(from, std::min(0.97, p.shellTo));
+    const double openEnd = from * loadout::kRevolverOpenShare;
+    const double closeA = to + (1 - to) * 0.05, closeB = to + (1 - to) * 0.55;
+    r.swing = lerpStep(t, 0.0, openEnd, 0, 1) * (1.0 - lerpStep(t, closeA, closeB, 0, 1));
+    const double e0 = openEnd, e1 = from;
+    r.eject = lerpStep(t, e0, e0 + (e1 - e0) * 0.35, 0, 1) * (1.0 - lerpStep(t, e0 + (e1 - e0) * 0.55, e1, 0, 1));
+    r.caseFall = t < e0 + (e1 - e0) * 0.35 ? 0.0 : lerpStep(t, e0 + (e1 - e0) * 0.35, e1, 0, 1);
+    if (shells > 0 && t >= from) {
+        const double each = (to - from) / shells;
+        const double k = (t - from) / std::max(1e-6, each);
+        r.loaded = std::min(shells, static_cast<int>(std::floor(k)));
+        if (r.loaded < shells) {
+            r.loading = r.live + r.loaded;
+            r.loadF = k - r.loaded;
+        }
+    }
+    return r;
+}
+
 void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
     const int opticId = fitted(p, attach::OPTIC);
     const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
@@ -2004,30 +2052,60 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
 
     if (revolver) {
         b.box(-1.5, -3.4, -4, 1.5, 1.8, 3, RGBA(62, 64, 72));                        // frame
-        // Reloading: the cylinder swings out to the left, the spent cases fall, fresh rounds go in, it swings shut.
-        const double rt = p.reload;
-        const double open = rt < 0 ? 0.0 : lerpStep(rt, 0.1, 0.25, 0, 1) * (1.0 - lerpStep(rt, 0.8, 0.92, 0, 1));
-        const double cx0 = -5.5 * open;
-        b.cyl(cx0, 0.6, 3, cx0, 0.6, 10.5, 2.9, 2.9, 8, RGBA(80, 82, 92));           // cylinder
-        const RGBA brass(196, 160, 70);
+        // Reloading: the cylinder swings out to the left on its crane, the ejector rod is pushed and the spent cases
+        // come out of their chambers and fall, a fresh round goes into each empty chamber one at a time, and the
+        // cylinder swings shut (revolverReload).
+        const RevolverReload rr = revolverReload(p);
+        const double ringY = hgun ? hgun->cylY : 0.6, ringR = hgun ? hgun->chamberR : 2.65;
+        auto swung = [&](double x, double y) { return rr.swingPoint(x, y); };
+        {
+            const auto c = swung(0, 0.6);
+            b.cyl(c.first, c.second, 3, c.first, c.second, 10.5, 2.9, 2.9, 8, RGBA(80, 82, 92));   // cylinder
+        }
+        const RGBA brass(196, 160, 70), spentBrass(150, 118, 56), lead(150, 150, 156);
         for (int k = 0; k < 6; k++) {
-            double a = k * 3.14159 / 3;
+            const double a = k * 3.14159265 / 3;
             // On a model-file revolver the rounds sit in its own chambers (align.txt cyl_y / chamber_r).
-            const double ringY = hgun ? hgun->cylY : 0.6, ringR = hgun ? hgun->chamberR : 2.65;
-            const double fx = cx0 + ringR * std::cos(a) * (hgun ? 1.0 : 0.98), fy = ringY + ringR * 1.02 * std::sin(a);
-            b.box(fx - 0.4, fy - 0.4, 3, fx + 0.4, fy + 0.4, 10.4, RGBA(36, 38, 44));   // flutes
+            const double cxk = ringR * std::cos(a) * (hgun ? 1.0 : 0.98), cyk = ringY + ringR * 1.02 * std::sin(a);
+            {
+                const auto f = swung(ringR * std::cos(a) * 0.98, 0.6 + ringR * 1.02 * std::sin(a));
+                b.box(f.first - 0.4, f.second - 0.4, 3, f.first + 0.4, f.second + 0.4, 10.4, RGBA(36, 38, 44));   // flutes
+            }
+            if (p.reload < 0 || (rr.swing <= 0 && rr.loading < 0)) {
+                continue;   // shut, the rounds are inside it (the gun is as it is out of a reload)
+            }
+            const auto ch = swung(cxk, cyk);
             keep([&] {
-                if (rt >= 0.3 && rt < 0.5) {
-                    const double fall = (rt - 0.3) / 0.2 * 26.0;   // the spent cases drop out
-                    b.box(fx - 0.4, fy - 0.4 - fall, 4.5, fx + 0.4, fy + 0.4 - fall, 8.5, brass, 1);
-                } else if (rt >= 0.5 && rt < 0.8) {
-                    const double rise = 9.0 * (1.0 - lerpStep(rt, 0.5, 0.72, 0, 1));   // fresh rounds come up out of the hand
-                    b.box(fx - 0.4, fy - 0.4 - rise, 4.5, fx + 0.4, fy + 0.4 - rise, 8.5, brass, 1);
+                // A case (and, for a live round, its bullet) lying along the bore with its head at z.
+                auto round = [&](double x, double y, double z, bool live, int layer) {
+                    b.cyl(x, y, z, x, y, z + 3.3, 0.48, 0.48, 10, live ? brass : spentBrass, layer);
+                    b.cyl(x, y, z - 0.12, x, y, z, 0.56, 0.56, 10, live ? brass : spentBrass, layer);   // rim
+                    if (live) {
+                        b.cyl(x, y, z + 3.3, x, y, z + 4.1, 0.45, 0.2, 10, lead, layer);
+                    }
+                };
+                const double seat = 3.05;   // the case head just proud of the cylinder's back face
+                if (k < rr.live) {
+                    round(ch.first, ch.second, seat - rr.eject * 0.3, true, 0);   // live rounds stay put
+                } else if (k < rr.live + rr.loaded) {
+                    round(ch.first, ch.second, seat, true, 0);                     // loaded this reload
+                } else if (k == rr.loading) {
+                    // In from the hand below and behind, lined up with the chamber, then pushed home.
+                    const double up = lerpStep(rr.loadF, 0.0, 0.6, 0, 1), in = lerpStep(rr.loadF, 0.55, 1.0, 0, 1);
+                    round(ch.first - 1.5 * (1 - up), ch.second - 7.0 * (1 - up), seat - 4.5 * (1 - in), true, 1);
+                } else if (rr.caseFall < 1) {
+                    // A spent case: pushed back out of its chamber by the ejector star, then dropping away.
+                    const double fall = rr.caseFall;
+                    round(ch.first - fall * 1.5, ch.second - fall * fall * 24.0, seat - rr.eject * 2.4 - fall * 2.0, false,
+                          fall > 0 ? 1 : 0);
                 }
             });
         }
         b.cyl(0, 0.9, 10.5, 0, 0.9, 25.5, 0.95, 0.95, 8, RGBA(76, 78, 88));          // barrel
-        b.cyl(0, -0.6, 10.5, 0, -0.6, 22, 0.8, 0.8, 8, RGBA(56, 58, 66));            // ejector rod
+        {
+            const auto r = swung(0, -0.6);                                           // ejector rod, on the crane
+            b.cyl(r.first, r.second, 10.5 - rr.eject * 2.4, r.first, r.second, 22 - rr.eject * 2.4, 0.8, 0.8, 8, RGBA(56, 58, 66));
+        }
         b.box(-0.9, -1.8, 9, 0.9, 0.0, 24, RGBA(58, 60, 68));                         // underlug
         // The aim line is the front sight's tip (3.6 cm over the bore); the rear sight
         // is a notch either side of it.
@@ -2172,10 +2250,11 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             b.M.appendXf(hgun->part[kHammer], r, pin - r.mul(pin));
         }
         if (revolver) {
-            // The cylinder swings out to the left for a reload, as the built-in one does.
-            const double rt = p.reload;
-            const double open = rt < 0 ? 0.0 : lerpStep(rt, 0.1, 0.25, 0, 1) * (1.0 - lerpStep(rt, 0.8, 0.92, 0, 1));
-            b.M.appendXf(hgun->part[kCylinder], Mat3{}, B::v(-5.5 * open, 0, 0));
+            // The cylinder swings out to the left on its crane for a reload, as the built-in one does.
+            const RevolverReload rr = revolverReload(p);
+            const Mat3 r = Mat3::rotZ(rr.swingAngle());
+            const V3 pivot = B::v(RevolverReload::kPivotX, RevolverReload::kPivotY, 0);
+            b.M.appendXf(hgun->part[kCylinder], r, pivot - r.mul(pivot));
         } else if (mr.magShown) {
             const int mk = extMag && hgun->has[kHMagExt] ? kHMagExt : kHMag;
             b.M.appendXf(hgun->part[mk], Mat3{}, B::v(0, -pd * std::cos(kLean), -pd * std::sin(kLean)));   // down the grip
@@ -2213,6 +2292,12 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             hdx = h * -2.9;
             hdy = h * 7.9;
             hdz = h * 7.4;
+            // For each round: down to the belt for it, then up to the chamber with it.
+            const RevolverReload rr = revolverReload(p);
+            if (rr.loading >= 0) {
+                hdy -= 3.5 * std::sin(std::min(1.0, rr.loadF / 0.6) * 3.14159265);
+                hdz -= 2.0 * std::sin(std::min(1.0, rr.loadF / 0.6) * 3.14159265);
+            }
         } else {
             const auto tgt = gripAt(gripLen + 1.5 + pd, 0);
             hdx = h * 1.6;
@@ -2450,7 +2535,7 @@ std::unique_ptr<m3::Model> loadFileModel(const std::string& dir, RGBA fallback) 
 }
 
 const char* kMeleeFolder[loadout::MELEE_COUNT] = {"knife", "machete", "crowbar", "tomahawk"};
-const char* kGrenadeFolder[loadout::UTIL_COUNT] = {"frag", "flashbang", "decoy"};
+const char* kGrenadeFolder[loadout::UTIL_COUNT] = {"frag", "flashbang", "decoy", "smoke"};
 
 } // namespace
 

@@ -43,8 +43,22 @@ public:
         railMenuX_ = 560;
         railMenuY_ = 330;
     }
+    // Tests: one gunsmith frame (gun `weapon` on the bench) with the mouse at (mx, my) and the left button pressed
+    // this frame / held, the handles placed where drawGunsmithTab puts them. The real mouse is not read.
+    MenuAction gunsmithFrameForTest(const Game& game, Profile& profile, int weapon, double mx, double my, bool pressed,
+                                    bool down);
+    int smithDragMount() const { return dragMount_; }   // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight
+    int smithRailMenu() const { return railMenu_; }
+    // Where the gunsmith shows a part's drag handle (1 optic .. 4 flashlight), from the last frame; false if none.
+    bool smithHandle(int mount, double& x, double& y) const;
 
 private:
+    // The gunsmith's left button: the real mouse, or the test's.
+    bool lmbPressed() const;
+    bool lmbDown() const;
+    template <class Handles>
+    void takeSmithHandles(const Handles& hd) const;
+    bool testMouse_ = false, testPressed_ = false, testDown_ = false;
     struct Card {
         std::string name;
         std::vector<std::string> blurb;
@@ -96,6 +110,9 @@ private:
     mutable bool hasOpticHandle_ = false, hasLaserHandle_ = false, hasGripHandle_ = false, hasLightHandle_ = false;
     mutable double opticHx_ = 0, opticHy_ = 0, laserHx_ = 0, laserHy_ = 0, gripHx_ = 0, gripHy_ = 0, pxPerCm_ = 1;
     mutable double lightHx_ = 0, lightHy_ = 0;
+    // Each part's length on screen (index 1 optic .. 4 flashlight): a press anywhere along it picks the part up.
+    mutable double partAx_[5] = {}, partAy_[5] = {}, partBx_[5] = {}, partBy_[5] = {};
+    double partDist(int mount, double mx, double my) const;   // pixels from the mouse to the part (1e9 when none)
     int dragMount_ = 0;           // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight
     double dragStartX_ = 0, dragStartY_ = 0;
     double dragStartSlide_ = 0;

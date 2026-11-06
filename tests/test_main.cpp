@@ -29,6 +29,7 @@
 #include "world/Materials.h"
 #include "core/ListScroll.h"
 #include "game/Game.h"
+#include "ui/Menus.h"
 #include "raylib.h"
 #include "gfx/AttachModels.h"
 #include "gfx/GltfLoader.h"
@@ -650,6 +651,12 @@ struct GameTest {
         game.enemyBullets.push_back(b);
     }
     double recoilPitch() { return game.recoilPitch; }
+    bool boltOwed() { return game.boltOwed[game.player.weapon]; }
+    gunmodel::Params viewParams() { return game.viewmodelParams(); }
+    double ads() { return game.ads01; }
+    // Smoke clouds and the soldiers' line of sight through them.
+    std::vector<SmokeCloud>& smokes() { return game.smokes; }
+    bool sightClear(double x1, double y1, double x2, double y2) { return game.sightLos(x1, y1, x2, y2); }
     void shoot() {
         game.lastShot = -10;
         game.triggerEdge = true;
@@ -2642,6 +2649,22 @@ TEST(backpack_belt_slots_take_equip_unequip_swap_and_drop) {
     CHECK(inv::equipUtil(b, {inv::Kind::Util, 0, 0}, 2));
     CHECK(inv::dropItem(b, {inv::Kind::Equip, 0, 2}) && b.equipped[2] == -1);   // dropped off the belt for good
     CHECK(inv::dropItem(b, {inv::Kind::Util, 0, 0}) && inv::utilInBag(b) == 1);
+}
+
+// Shift-click in the backpack: a utility goes onto the first empty belt slot; with the belt full nothing moves.
+TEST(shift_click_puts_a_utility_on_the_first_empty_belt_slot) {
+    inv::Bag b;
+    b.util[loadout::UTIL_FRAG] = 1;
+    b.util[loadout::UTIL_SMOKE] = 3;
+    b.equipped[0] = loadout::UTIL_FLASH;   // slot 0 taken, 1 and 2 empty
+    const int smokeIdx = 1;                // the bag lists frags first, then the smokes
+    CHECK(inv::utilTypeAt(b, smokeIdx) == loadout::UTIL_SMOKE);
+    CHECK(inv::quickEquipUtil(b, {inv::Kind::Util, 0, smokeIdx}) == 1);
+    CHECK(b.equipped[1] == loadout::UTIL_SMOKE && b.util[loadout::UTIL_SMOKE] == 2 && b.equipped[0] == loadout::UTIL_FLASH);
+    CHECK(inv::quickEquipUtil(b, {inv::Kind::Util, 0, 0}) == 2 && b.equipped[2] == loadout::UTIL_FRAG);
+    CHECK(inv::quickEquipUtil(b, {inv::Kind::Util, 0, 0}) == -1);                   // belt full
+    CHECK(b.util[loadout::UTIL_SMOKE] == 2 && b.equipped[0] == loadout::UTIL_FLASH);  // nothing swapped out
+    CHECK(inv::quickEquipUtil(b, {inv::Kind::Equip, 0, 1}) == -1);                  // only bag utilities
 }
 
 TEST(an_old_profile_with_two_utility_types_keeps_them_and_the_kit_round_trips) {
@@ -7946,6 +7969,270 @@ TEST(rail_parts_slide_to_any_fraction_and_stop_exactly_where_another_part_is) {
     o.opticSlide = 2.37;
     o.clampMounts(AK);
     CHECK(std::fabs(o.opticSlide - 2.37) < 1e-9);
+}
+
+// The gunsmith with a mouse: press on a part's handle, drag along the gun, let go. Each long gun with a laser on the
+// right rail and a light on the left (where they go by default) lets both be dragged both ways, and the optic too.
+TEST(gunsmith_drag_slides_parts_along_the_rails_with_the_mouse) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 1000000;
+    for (int id = 1; id < attach::COUNT; id++) {
+        prof.attOwned |= 1u << id;
+    }
+    // Drag handle `mount` by dx pixels in small steps; returns the slide it ends at (NaN when there is no handle).
+    auto drag = [&](MainMenu& menu, int w, int mount, double dx) {
+        menu.gunsmithFrameForTest(t.game, prof, w, 0, 0, false, false);   // a frame to place the handles
+        double hx = 0, hy = 0;
+        if (!menu.smithHandle(mount, hx, hy)) {
+            return std::nan("");
+        }
+        menu.gunsmithFrameForTest(t.game, prof, w, hx, hy, true, true);   // press on it
+        CHECK_MSG(menu.smithDragMount() == mount, "%s: pressed on handle %d, dragging %d", def(w).name, mount, menu.smithDragMount());
+        for (int k = 1; k <= 12; k++) {
+            menu.gunsmithFrameForTest(t.game, prof, w, hx + dx * k / 12.0, hy + (k % 3) - 1, false, true);
+        }
+        menu.gunsmithFrameForTest(t.game, prof, w, hx + dx, hy, false, false);   // let go
+        CHECK(menu.smithDragMount() == 0 && menu.smithRailMenu() < 0);         // a drag, not a click: no menu
+        const attach::Fit& f = prof.fit[w];
+        return mount == 1 ? f.opticSlide : f.slideOf(mount == 2 ? attach::LASER : mount == 3 ? attach::GRIP : attach::LIGHT);
+    };
+    for (int w : {M4, AK, SMG, LMG}) {
+        attach::Fit& f = prof.fit[w];
+        f = attach::Fit{};
+        f[attach::LASER] = attach::LASER_RED;
+        f[attach::LIGHT] = attach::FLASHLIGHT;
+        f[attach::OPTIC] = attach::fits(w, attach::HOLO) ? attach::HOLO : attach::NONE;
+        f.clampMounts(w);
+        CHECK(f.laserSide == attach::SIDE_RIGHT && f.lightSide == attach::SIDE_LEFT);
+        for (int mount : {1, 2, 4}) {
+            if (mount == 1 && f[attach::OPTIC] == attach::NONE) {
+                continue;
+            }
+            for (double dx : {-160.0, 160.0}) {
+                MainMenu menu;
+                const double before = mount == 1 ? f.opticSlide : f.slideOf(mount == 2 ? attach::LASER : attach::LIGHT);
+                const double after = drag(menu, w, mount, dx);
+                CHECK_MSG(!std::isnan(after), "%s: no handle %d", def(w).name, mount);
+                // It moves the way the mouse went (160 px is several cm), or as far as there is room that way.
+                const int slot = mount == 2 ? attach::LASER : attach::LIGHT;
+                const double dir = dx > 0 ? 1 : -1;
+                const bool flush = mount == 1 ? std::fabs(after - (dx > 0 ? attach::Fit::kSlideMax : attach::Fit::kSlideMin)) < 1e-9
+                                              : !f.spotFree(w, slot, f.sideOf(slot), after + dir * 0.05);
+                CHECK_MSG((after - before) * dir > 0.3 || (flush && (after - before) * dir >= 0),
+                          "%s handle %d dragged %+.0f px: %.2f -> %.2f", def(w).name, mount, dx, before, after);
+            }
+        }
+    }
+    // A press and release without moving is a click: it opens the part's menu instead.
+    MainMenu menu;
+    menu.gunsmithFrameForTest(t.game, prof, M4, 0, 0, false, false);
+    double hx = 0, hy = 0;
+    CHECK(menu.smithHandle(2, hx, hy));
+    menu.gunsmithFrameForTest(t.game, prof, M4, hx, hy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, M4, hx + 1, hy, false, false);
+    CHECK(menu.smithRailMenu() == 10 + attach::LASER);
+    // The handle is at the laser's lens; a press on the back of the module (30 px behind it) picks the laser up too.
+    MainMenu m2;
+    m2.gunsmithFrameForTest(t.game, prof, M4, 0, 0, false, false);
+    CHECK(m2.smithHandle(2, hx, hy));
+    m2.gunsmithFrameForTest(t.game, prof, M4, hx - 30, hy, true, true);
+    CHECK(m2.smithDragMount() == 2);
+}
+
+// The M24 is a bolt action: after a shot the bolt must be worked (lifted, drawn back, pushed home) before the next one,
+// the model shows it, and a swap stops the stroke (it starts over with the rifle back in hand).
+TEST(the_bolt_action_rifle_works_its_bolt_after_every_shot) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Loadout k;
+    k.primary = SNIPER;
+    t.applyKit(k);
+    Player& p = t.player();
+    t.select(0);
+    const int full = p.mag[0];
+    t.shoot();
+    CHECK(p.mag[0] == full - 1 && t.boltOwed());
+    t.shoot();   // straight away: nothing chambered
+    CHECK(p.mag[0] == full - 1);
+    // Part-way through the stroke the handle is up and back in the model too.
+    double maxBack = 0, maxLift = 0;
+    bool shotDuring = false;
+    gunmodel::Params mid;
+    for (double s = 0; s < bal::BOLT_DELAY + bal::BOLT_CYCLE - 0.05; s += 0.02) {
+        t.run(0.02);
+        const gunmodel::Params vp = t.viewParams();
+        if (vp.boltBack > maxBack) {
+            maxBack = vp.boltBack;
+            mid = vp;
+        }
+        maxLift = std::max(maxLift, vp.boltLift);
+        const int before = p.mag[0];
+        t.shoot();
+        shotDuring = shotDuring || p.mag[0] != before;
+    }
+    CHECK(!shotDuring);
+    CHECK_MSG(maxBack > bal::BOLT_TRAVEL * 0.9 && maxLift > 0.95, "back %.2f lift %.2f", maxBack, maxLift);
+    {
+        gunmodel::Params rest;
+        rest.weapon = SNIPER;
+        rest.fit = mid.fit;
+        auto handleRear = [](const gunmodel::Result& r) {
+            double zLo = 1e9;
+            for (const m3::Poly3& q : r.model.polys) {
+                if (q.layer != 0) continue;
+                for (int i = 0; i < q.n; i++) {
+                    if (q.p[i].x > 0.03) zLo = std::min(zLo, q.p[i].z);   // the handle sticks out on the right
+                }
+            }
+            return zLo;
+        };
+        gunmodel::Params back = rest;
+        back.boltBack = mid.boltBack;
+        back.boltLift = mid.boltLift;
+        const double z0 = handleRear(gunmodel::build(rest)), z1 = handleRear(gunmodel::build(back));
+        CHECK_MSG(z1 < z0 - 0.04, "bolt handle back: %.4f -> %.4f", z0, z1);
+    }
+    t.run(0.2);
+    CHECK(!t.boltOwed());
+    t.shoot();
+    CHECK(p.mag[0] == full - 2);
+    // A swap mid-stroke: back in hand, the stroke runs again from the top before the rifle fires.
+    t.run(0.1);
+    t.select(1);
+    t.run(1.0);
+    t.select(0);
+    CHECK(t.boltOwed());
+    t.shoot();
+    CHECK(p.mag[0] == full - 2);   // the stroke was cut short by the swap: still nothing chambered
+    t.run(bal::BOLT_DELAY + bal::BOLT_CYCLE + 0.1);
+    CHECK(!t.boltOwed());
+    // Other guns have no bolt to work.
+    k.primary = M4;
+    t.applyKit(k);
+    t.select(0);
+    t.shoot();
+    CHECK(!t.boltOwed());
+}
+
+// The revolver: the cylinder swings out, the spent cases come out, one round per empty chamber, then it swings shut.
+TEST(the_revolver_loads_round_by_round_and_can_be_stopped_to_fire) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Loadout k;
+    k.secondary = REVOLVER;
+    t.applyKit(k);
+    t.select(1);
+    Player& p = t.player();
+    const double rt = def(REVOLVER).reloadTime;
+    const ShellPlan full = loadout::revolverPlan(rt, 0, 6, 30);
+    const ShellPlan two = loadout::revolverPlan(rt, 4, 6, 30);
+    CHECK(std::fabs(full.total() - rt) < 1e-9 && two.total() < full.total() && !full.racks);
+    p.mag[1] = 4;
+    const int spare = p.reserve[1];
+    t.game.startReload();
+    CHECK(p.reloading && p.shellReload && p.reloadShells == 2 && std::fabs(p.reloadTotal - two.total()) < 1e-9);
+    t.run(two.start * 0.9);
+    CHECK(p.mag[1] == 4);                                  // still swinging it out and punching the cases out
+    t.run(two.start * 0.1 + two.each + 0.02);
+    CHECK(p.mag[1] == 5 && p.reserve[1] == spare - 1);    // one round in
+    t.run(two.each);
+    CHECK(p.mag[1] == 6);
+    t.run(two.end + 0.05);
+    CHECK(!p.reloading);
+    // From empty, firing after two rounds stops the loading: the cylinder is shut first, then it fires.
+    p.mag[1] = 0;
+    t.game.startReload();
+    t.run(full.start + full.each * 2 + 0.02);
+    CHECK(p.mag[1] == 2);
+    t.shoot();
+    CHECK(p.mag[1] == 2 && p.reloading && p.reloadShells == 2);
+    t.run(full.end + 0.05);
+    CHECK(!p.reloading && p.mag[1] == 2);
+    t.shoot();
+    CHECK(p.mag[1] == 1);
+    // The model: swung out to the left mid-reload, a spent case drops, a fresh round rises into its chamber.
+    gunmodel::Params gp;
+    gp.weapon = REVOLVER;
+    gp.shells = 2;
+    gp.liveRounds = 4;
+    gp.shellFrom = two.start / two.total();
+    gp.shellTo = two.shellsDone() / two.total();
+    auto lowestLoose = [](const gunmodel::Result& r) {   // the loose rounds and cases are drawn with the hands
+        double y = 1e9;
+        int n = 0;
+        for (const m3::Poly3& q : r.model.polys) {
+            if (q.layer != 1 || q.color.r < 140 || q.color.b > 90) continue;   // brass
+            n++;
+            for (int i = 0; i < q.n; i++) y = std::min(y, q.p[i].y);
+        }
+        return n > 0 ? y : 1e9;
+    };
+    gp.reload = gp.shellFrom * 0.92;   // the cases falling out
+    CHECK(lowestLoose(gunmodel::build(gp)) < -0.05);
+    gp.reload = gp.shellFrom + (gp.shellTo - gp.shellFrom) * 0.15;   // the first fresh round on its way up
+    CHECK(lowestLoose(gunmodel::build(gp)) < 0.0);
+    gp.reload = gp.shellTo + 0.001;   // all in, about to close: nothing loose
+    CHECK(lowestLoose(gunmodel::build(gp)) > 1e8);
+}
+
+// Smoke: the grenade pops into a cloud that soldiers cannot see through (or out of), that spreads, hangs for about
+// fifteen seconds and thins away; a line that only grazes its edge still sees.
+TEST(smoke_grenades_make_a_cloud_that_blocks_soldiers_sight) {
+    using namespace loadout;
+    CHECK(UTIL_SMOKE < UTIL_COUNT && std::string(utilDef(UTIL_SMOKE).name) == "SMOKE GRENADE");
+    GameTest t;
+    t.setMap({});
+    t.clearAllSoldiers();
+    t.placePlayer(1000, 1000, 0);
+    // The cloud's maths on its own.
+    SmokeCloud c;
+    c.x = 500;
+    c.y = 500;
+    c.age = bal::SMOKE_GROW + 1;
+    const std::vector<SmokeCloud> one = {c};
+    CHECK(smoke::blocks(one, 200, 500, 800, 500));                                     // straight through the middle
+    CHECK(smoke::blocks(one, 500, 500, 900, 500));                                     // from inside, looking out
+    CHECK(!smoke::blocks(one, 200, 500 + bal::SMOKE_RADIUS * 0.97, 800, 500 + bal::SMOKE_RADIUS * 0.97));   // grazing the rim
+    CHECK(!smoke::blocks(one, 200, 900, 800, 900));                                    // nowhere near it
+    // A thrown smoke grenade goes off into a cloud after its fuse; soldiers lose sight of the player behind it.
+    Enemy& e = t.addEnemy(1700, 1000, cfg::kPi, bal::Personality::Cautious);
+    CHECK(t.sightClear(e.x, e.y, 1000, 1000));
+    t.addGrenade(UTIL_SMOKE, 1350, 1000, 0.2);
+    t.run(0.3);
+    CHECK(t.grenades().empty() && t.smokes().size() == 1);
+    t.run(bal::SMOKE_GROW);
+    CHECK(!t.sightClear(e.x, e.y, 1000, 1000));
+    CHECK(t.sightClear(e.x, e.y + 600, 1000, 1000 + 600));   // a line well clear of it is not
+    t.run(1.0);
+    CHECK(e.visibleFor == 0);                                 // the soldier facing the player through it does not see him
+    // It thins and is gone after its time. (The soldier goes: alerted by the pop he might shoot blind and end the run.)
+    t.clearAllSoldiers();
+    t.player().health = 100;
+    // (Game time, read from the cloud's own clock: a long test run can be stepped coarser than wall seconds.)
+    double lastAge = 0, lastDensity = 1, fadeSeen = 1;
+    for (int i = 0; i < 400 && !t.smokes().empty(); i++) {
+        lastAge = t.smokes()[0].age;
+        lastDensity = t.smokes()[0].density();
+        if (lastAge > bal::SMOKE_DURATION - bal::SMOKE_FADE * 0.5) fadeSeen = std::min(fadeSeen, lastDensity);
+        t.run(0.1);
+    }
+    CHECK_MSG(t.smokes().empty() && lastAge > bal::SMOKE_DURATION - 0.3, "last age %.2f", lastAge);
+    CHECK(fadeSeen < 0.6);   // thinned out before it went
+    CHECK(t.sightClear(1700, 1000, 1000, 1000));
+    // The utility is in the kit and the profile keeps how many you take.
+    Profile prof;
+    prof.kit.utils[UTIL_SMOKE] = 2;
+    const std::string path = "build/test_profile_smoke.txt";
+    CHECK(prof.save(path));
+    Profile back;
+    CHECK(back.load(path) && back.kit.utils[UTIL_SMOKE] == 2);
+    std::remove(path.c_str());
+    CHECK(gunmodel::grenadeModel(UTIL_SMOKE) != nullptr);
 }
 
 TEST(a_fractional_mount_saves_and_loads_and_whole_number_files_still_load) {

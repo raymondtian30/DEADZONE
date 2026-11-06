@@ -116,6 +116,7 @@ void Game::renderScene(Canvas& g) {
     drawTrajectory(g);
     drawParticles(g);
     drawFireballs(g);
+    drawSmoke(g);
 
     // Fine blue haze at the vanishing point hides the transition between
     // distant panels and geometry and gives the space volume.
@@ -859,6 +860,85 @@ void Game::drawFireballs(Canvas& g) const {
     }
 }
 
+// Smoke clouds: soft grey puffs scattered through each cloud (drawn far to near among the other sprites, hidden behind
+// walls like them), slowly rolling, and a grey veil over everything when the eye is inside one.
+void Game::drawSmoke(Canvas& g) const {
+    if (smokes.empty()) {
+        return;
+    }
+    struct Puff {
+        double depth;
+        int sx;
+        double h, r;   // height (fraction of a wall) and radius (world units)
+        double a;      // opacity 0..1
+        int shade;
+    };
+    static thread_local std::vector<Puff> puffs;
+    puffs.clear();
+    const Vec2 e = eye();
+    double veil = 0;
+    for (const SmokeCloud& c : smokes) {
+        if (c.level != curLevel) {
+            continue;
+        }
+        const double dens = c.density();
+        const double R = c.radius();
+        if (dens <= 0.01) {
+            continue;
+        }
+        const double inside = 1.0 - std::hypot(e.x - c.x, e.y - c.y) / R;
+        veil = std::max(veil, dens * std::sqrt(std::max(0.0, inside)));
+        unsigned s = c.seed * 2654435761u + 12345u;
+        auto rnd = [&]() {
+            s = s * 1664525u + 1013904223u;
+            return static_cast<double>((s >> 8) & 0xffffff) / 16777216.0;
+        };
+        constexpr int kPuffs = 26;
+        for (int k = 0; k < kPuffs; k++) {
+            // Spread over the disc (more toward the middle), turning slowly and rising a little as it ages.
+            const double ang = rnd() * 2 * kPi + c.age * (0.05 + 0.04 * rnd());
+            const double rad = R * 0.82 * std::sqrt(rnd());
+            const double px = c.x + std::cos(ang) * rad, py = c.y + std::sin(ang) * rad;
+            const double h = 0.12 + 0.62 * rnd() + 0.04 * std::sin(c.age * 0.4 + k);
+            const double pr = R * (0.32 + 0.22 * rnd());
+            const double alpha = dens * (0.55 + 0.25 * rnd());
+            const int shade = static_cast<int>(rnd() * 22);
+            int sx;
+            double depth;
+            if (!worldToScreen(px, py, sx, depth) || depth < 25 || occluded(sx, depth)) {
+                continue;
+            }
+            puffs.push_back({depth, sx, h, pr, alpha, shade});
+        }
+    }
+    std::sort(puffs.begin(), puffs.end(), [](const Puff& a, const Puff& b) { return a.depth > b.depth; });
+    for (const Puff& p : puffs) {
+        const double pxPerUnit = projScale() / std::max(1.0, p.depth) / cfg::WALL_WORLD_HEIGHT;
+        const double r = std::min(static_cast<double>(HEIGHT) * 1.5, p.r * pxPerUnit);
+        const double cx = p.sx;
+        const double cy = projectHeight(std::max(1.0, p.depth), p.h).y;
+        TiltScope tilt(g, *this, cx, cy);
+        if (!tilt.ok) {
+            continue;
+        }
+        // Near puffs are thinner, so the cloud does not slap a solid disc over the screen on the way in.
+        const double nearK = std::min(1.0, p.depth / 140.0);
+        const int base = 150 + p.shade;
+        // Rings of falling opacity, so a puff has a soft edge rather than a disc's hard one.
+        const double ring[4] = {1.0, 0.82, 0.62, 0.42};
+        const int alpha[4] = {40, 52, 64, 76};
+        for (int k = 0; k < 4; k++) {
+            const int sh = base - 22 + k * 8;
+            g.setColor(RGBA(sh, sh + 2, sh + 6, static_cast<int>(alpha[k] * p.a * nearK)));
+            g.fillOval(cx - r * ring[k], cy - r * 0.86 * ring[k], r * 2 * ring[k], r * 1.72 * ring[k]);
+        }
+    }
+    if (veil > 0.01) {
+        g.setColor(RGBA(156, 159, 164, static_cast<int>(std::min(235.0, 250 * veil))));
+        g.fillRect(-WIDTH, -HEIGHT, WIDTH * 3, HEIGHT * 3);
+    }
+}
+
 void Game::drawParticles(Canvas& g) const {
     const Vec2 e = eye();
     for (const Particle& p : particles) {
@@ -1137,6 +1217,8 @@ void Game::drawGrenades(Canvas& g) const {
             blink = gr.fuse <= 0 && std::sin(timeNow * 14) > 0 ? 1.0 : 0.0;
         } else if (gr.kind == loadout::UTIL_FLASH) {
             blink = gr.fuse < 0.35 ? 0.8 : 0.0;
+        } else if (gr.kind == loadout::UTIL_SMOKE) {
+            blink = 0;   // no fuse light on a smoke canister
         }
         if (tilted()) {
             // In the air the body is not at the shadow's spot in a tilted view: put it where its own point goes.

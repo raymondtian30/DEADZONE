@@ -1,0 +1,7 @@
+{
+ "name": "smoke",
+ "kind": "grenade",
+ "parts": {
+  "smoke": 1656
+ }
+}

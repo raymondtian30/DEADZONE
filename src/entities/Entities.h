@@ -60,7 +60,7 @@ struct Player {
     int score = 0;
     // Utilities carried, by type (bag and belt together). The belt has three single-item slots (a type each, -1 empty);
     // utilHeld is the belt slot in hand and utilSel its type.
-    int util[loadout::UTIL_COUNT] = {0, 0, 0};
+    int util[loadout::UTIL_COUNT] = {0, 0, 0, 0};
     int utilSlot[bal::UTIL_EQUIP_SLOTS] = {-1, -1, -1};
     int utilHeld = -1;
     int utilSel = loadout::UTIL_FRAG;

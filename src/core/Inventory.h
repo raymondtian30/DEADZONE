@@ -69,7 +69,7 @@ struct Bag {
     int medkits = 0;
     int backpack = pack::SMALL;
     // Utilities: the ones carried in the bag by type, and the three on the belt (a type each, -1 when empty).
-    int util[loadout::UTIL_COUNT] = {0, 0, 0};
+    int util[loadout::UTIL_COUNT] = {0, 0, 0, 0};
     int equipped[bal::UTIL_EQUIP_SLOTS] = {-1, -1, -1};
 };
 
@@ -238,6 +238,17 @@ inline bool equipUtil(Bag& b, const Ref& item, int slot) {
     if (old >= 0) b.util[old]++;
     b.equipped[slot] = type;
     return true;
+}
+// Shift-click: a utility from the bag goes onto the first empty belt slot. Returns that slot, or -1 (nothing moves)
+// when the belt is full or the item is not a utility in the bag.
+inline int quickEquipUtil(Bag& b, const Ref& item) {
+    if (item.kind != Kind::Util || !valid(b, item)) return -1;
+    for (int slot = 0; slot < bal::UTIL_EQUIP_SLOTS; slot++) {
+        if (b.equipped[slot] < 0) {
+            return equipUtil(b, item, slot) ? slot : -1;
+        }
+    }
+    return -1;
 }
 // Takes the utility on a belt slot off the belt, into the bag.
 inline bool unequipUtil(Bag& b, int slot) {

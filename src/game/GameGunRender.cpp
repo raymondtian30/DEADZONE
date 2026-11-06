@@ -395,7 +395,7 @@ void Game::drawTrajectory(Canvas& g) const {
     }
     const int kind = player.utilSel;
     const RGBA col = kind == loadout::UTIL_FRAG ? RGBA(255, 96, 70) : kind == loadout::UTIL_FLASH ? RGBA(255, 236, 140)
-                                                                                                    : RGBA(120, 230, 140);
+                     : kind == loadout::UTIL_SMOKE ? RGBA(200, 204, 210) : RGBA(120, 230, 140);
     bool havePrev = false;
     double px = 0, py = 0;
     for (size_t i = 0; i < traj.size(); i++) {
@@ -454,6 +454,10 @@ gunmodel::Params Game::viewmodelParams() const {
     const bool pistolLike = wd.style == loadout::GunStyle::Pistol || wd.style == loadout::GunStyle::MachinePistol;
     p.slide = pistolLike ? slideKick * 3.2 : 0.0;
     p.hammer = wd.style == loadout::GunStyle::Revolver ? slideKick : 0.0;
+    if (boltAction()) {
+        p.boltLift = boltLift();
+        p.boltBack = boltBack();
+    }
     if (wd.style == loadout::GunStyle::Shotgun && pumpT > 0) {
         double phase = 1.0 - pumpT / std::max(0.01, wd.fireDelay * 0.9);
         p.pump = (phase > 0.2 && phase < 0.85) ? std::sin((phase - 0.2) / 0.65 * kPi) * 11.0 : 0.0;
@@ -466,6 +470,7 @@ gunmodel::Params Game::viewmodelParams() const {
         const loadout::ShellPlan sp = shellPlan();
         const double tot = std::max(0.01, player.reloadTotal);
         p.shells = sp.shells;
+        p.liveRounds = revolverLive;
         p.shellFrom = sp.start / tot;
         p.shellTo = sp.shellsDone() / tot;
         p.shellBack = (sp.racks ? sp.rack * 0.4 : sp.end * 0.6) / tot;
@@ -477,6 +482,9 @@ gunmodel::Params Game::viewmodelParams() const {
         }
     } else if (p.reload >= 0) {
         const double rack = gunmodel::reloadRack(p.reload);
+        if (boltAction()) {
+            p.boltLift = std::max(p.boltLift, std::min(1.0, rack * 4.0));   // the handle goes up before it comes back
+        }
         if (pistolLike) {
             p.slide = std::max(p.slide, rack * 3.2);   // the slide is racked to chamber a round
         } else if (wd.style == loadout::GunStyle::Shotgun) {
@@ -602,9 +610,9 @@ void Game::drawMelee(Canvas& g) const {
 
 // A gun with its attachments, turning slowly side-on, for the gunsmith. (cx, cy) is the middle of it
 // and `length` how long it should look on screen.
-Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon,
-                                          const attach::Fit& fit, double time, bool still, double viewYaw,
-                                          double viewPitch, double zoom) const {
+Game::PreviewHandles Game::gunPreview(Canvas* g, double cx, double cy, double length, int weapon,
+                                      const attach::Fit& fit, double time, bool still, double viewYaw,
+                                      double viewPitch, double zoom) const {
     PreviewHandles handles;
     gunmodel::Params params;
     params.weapon = weapon;
@@ -636,29 +644,40 @@ Game::PreviewHandles Game::drawGunPreview(Canvas& g, double cx, double cy, doubl
                   : m3::Mat3::rotY(still ? 1.35 : 1.35 + 0.22 * std::sin(time * 0.7)) * m3::Mat3::rotX(still ? 0.0 : 0.12);
     const m3::V3 mid = xf.r.mul({0.0, 0.0, (zMin + zMax) / 2});
     xf.t = {-mid.x, 0.015 - mid.y, dist - mid.z};
-    m3::Light light;
-    drawHeldModel(g, model, xf, cam, light);
+    if (g != nullptr) {
+        m3::Light light;
+        drawHeldModel(*g, model, xf, cam, light);
+    }
     // Handles for the parts that slide on the rails.
     auto screen = [&](const m3::V3& p) {
         const m3::V3 s = m3::project(xf.apply(p), cam);
         return Vec2{s.x, s.y};
     };
     auto isSet = [&](const m3::V3& p) { return p.x != 0 || p.y != 0 || p.z != 0; };
+    auto along = [](const m3::V3& p, double cm) { return m3::V3{p.x, p.y, p.z + cm * 0.01}; };
     if (isSet(gun.opticMid)) {
         handles.hasOptic = true;
         handles.optic = screen(gun.opticMid);
+        handles.opticA = screen(along(gun.opticMid, -7.0));
+        handles.opticB = screen(along(gun.opticMid, 7.0));
     }
     if (isSet(gun.gripMid)) {
         handles.hasGrip = true;
         handles.grip = screen(gun.gripMid);
+        handles.gripA = screen(along(gun.gripMid, -2.6));
+        handles.gripB = screen(along(gun.gripMid, 2.6));
     }
     if (isSet(gun.laserLens)) {
         handles.hasLaser = true;
         handles.laser = screen(gun.laserLens);
+        handles.laserA = screen(along(gun.laserLens, -6.5));   // the lens is the front of the module
+        handles.laserB = handles.laser;
     }
     if (isSet(gun.lightLens)) {
         handles.hasLight = true;
         handles.light = screen(gun.lightLens);
+        handles.lightA = screen(along(gun.lightLens, -9.6));
+        handles.lightB = handles.light;
     }
     for (int i = 0; i < 4; i++) {
         if (isSet(gun.railSpot[i])) {

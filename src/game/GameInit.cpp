@@ -90,6 +90,7 @@ void Game::resetRound() {
     soundEvents.clear();
     radioQueue.clear();
     grenades.clear();
+    smokes.clear();
     gunDrops.clear();
     itemDrops.clear();
     fireballs.clear();
@@ -461,6 +462,7 @@ void Game::applyLoadout() {
     player.backpack = pk.backpack;
     player.loadT = 0;
     for (int slot = 0; slot < 2; slot++) {
+        boltOwed[slot] = false;   // a fresh gun comes with a round chambered
         slotFit[slot] = profile_.fit[player.slotWeapon[slot]];
         slotDef[slot] = attach::effective(player.slotWeapon[slot], slotFit[slot]);
         const loadout::WeaponDef& wd = slotDef[slot];
@@ -632,6 +634,11 @@ void Game::dropDemoGrenade() {
             return;
         }
     }
+}
+
+void Game::dropDemoSmoke(double dist) {
+    popSmoke(player.x + std::cos(player.angle) * dist, player.y + std::sin(player.angle) * dist);
+    smokes.back().age = bal::SMOKE_GROW + 0.5;
 }
 
 // Screenshot helper: stand in the open middle of the map.

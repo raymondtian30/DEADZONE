@@ -29,6 +29,9 @@ struct Params {
     double shellFrom = 0.1, shellTo = 0.9, shellBack = 0.1;
     bool firingHand = true;       // false while that hand is throwing a grenade
     double hammer = 0;            // revolver hammer drawn back 0..1
+    double boltLift = 0;          // bolt action: handle turned up 0..1 (it unlocks before it can come back)
+    double boltBack = 0;          // bolt action: bolt drawn back (cm)
+    int liveRounds = 0;           // revolver reload: live rounds kept in the cylinder (the rest are spent cases)
     attach::Fit fit;              // attachments (ones that do not fit this gun are ignored)
     bool aimedScope = false;      // aimed through a scope: its tube is left out so you look through the ocular, and a reticle sits in it
     bool fileAttachments = true;  // draw attachments from assets/models/attachments where a file is there

@@ -418,7 +418,7 @@ void Game::perceive(Enemy& e, double dt) {
     const double rel = std::fabs(normAng(std::atan2(dy, dx) - e.facing));
     const bool inCone = rel < fov / 2 || d < bal::NEAR_SENSE;
 
-    if (d >= range || !inCone || !los(e.x, e.y, player.x, player.y, playerHeadHeight())) {
+    if (d >= range || !inCone || !sightLos(e.x, e.y, player.x, player.y, playerHeadHeight())) {
         e.visibleFor = 0;
         e.aw.notSeeing(dt);
         return;
@@ -1229,7 +1229,7 @@ void Game::enemyWeapon(Enemy& e, double dt) {
     if (e.prof().suppresses && e.aw.atLeast(AwareState::Alert) && !e.canSee && e.hasLkp && !e.suppressed
             && e.lostSightT > 0.25 && e.lostSightT < st.suppressWindow && e.shotT <= 0
             && e.aw.sinceSeen < st.suppressWindow + 0.3 && e.lkpAge >= e.aw.sinceSeen - 0.3   // they saw it themselves
-            && std::hypot(e.lkp.x - e.x, e.lkp.y - e.y) < (mg ? 1600 : 1000) && facingOk(e.lkp) && los(e.x, e.y, e.lkp.x, e.lkp.y)) {
+            && std::hypot(e.lkp.x - e.x, e.lkp.y - e.y) < (mg ? 1600 : 1000) && facingOk(e.lkp) && sightLos(e.x, e.y, e.lkp.x, e.lkp.y)) {
         if (e.burstLeft <= 0) {
             e.burstLeft = mg ? 6 + rand.nextInt(4) : 3;
             enemyVoice(e, Voice::SuppressingFire);
@@ -1275,7 +1275,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
         }
         for (Enemy& o : enemies) {
             if (&o != &e && !o.dead && o.civilian
-                    && std::hypot(o.x - e.x, o.y - e.y) < 800 && los(o.x, o.y, e.x, e.y)) {
+                    && std::hypot(o.x - e.x, o.y - e.y) < 800 && sightLos(o.x, o.y, e.x, e.y)) {
                 o.panicT = 6.0;
                 o.waitT = 0;
             }
@@ -1349,7 +1349,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
                 continue;
             }
             const double od = std::hypot(o.x - enemy.x, o.y - enemy.y);
-            if (od >= 900 || !los(o.x, o.y, enemy.x, enemy.y)) {
+            if (od >= 900 || !sightLos(o.x, o.y, enemy.x, enemy.y)) {
                 continue;
             }
             if (o.civilian && od < 900) {
@@ -1418,7 +1418,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     // A squad mate who sees the body calls it out.
     for (Enemy& other : enemies) {
         if (!other.dead && !other.civilian && !dormant(other) && std::hypot(other.x - enemy.x, other.y - enemy.y) < 900
-                && los(other.x, other.y, enemy.x, enemy.y)) {
+                && sightLos(other.x, other.y, enemy.x, enemy.y)) {
             enemyVoice(other, Voice::Medic);
             const AwareState before = other.aw.state;
             other.aw.alarm();
