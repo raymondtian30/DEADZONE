@@ -287,7 +287,7 @@ void Game::heliForShot() {
 // ---- the flight ----
 
 void Game::updateHeli(double dt) {
-    // Called in by the first raid of each stage (of the round, on an open map).
+    // Called in by the first raid of each stage (of the round, on an open map): only a full alert bar makes one.
     if (options.reinforcements && !heli_.active() && heli_.phase != Phase::Leaving && heli_.phase != Phase::Falling) {
         const int stage = stages.empty() ? -1 : currentStage();
         if (std::find(heliCalled_.begin(), heliCalled_.end(), stage) == heliCalled_.end() && compoundState().raiding) {

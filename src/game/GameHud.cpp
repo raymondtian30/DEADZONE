@@ -131,7 +131,7 @@ void Game::drawHUD(Canvas& g) {
         centered(g, effect, WIDTH / 2, compassY + 72);
     }
 
-    // How the compound stands: STEALTH with a suspicion bar, or RAIDING once anyone is alert.
+    // How the compound stands: STEALTH with the alert bar, or RAIDING once the bar has filled.
     {
         const CompoundState st = compoundState();
         const int bw = 300, bx = WIDTH / 2 - bw / 2, by = compassY + 84;
@@ -143,7 +143,7 @@ void Game::drawHUD(Canvas& g) {
             centered(g, "YOU ARE RAIDING THE COMPOUND", WIDTH / 2, by + 25);
         } else {
             g.setColor(RGBA(150, 235, 160));
-            centered(g, "STEALTH", WIDTH / 2, by + 17);
+            centered(g, "STEALTH  -  ALERT " + std::to_string(static_cast<int>(st.suspicion * 100)) + "%", WIDTH / 2, by + 17);
             const int tx = bx + 16, tw = bw - 32, ty = by + 26;
             g.setColor(RGBA(255, 255, 255, 40));
             g.fillRoundRect(tx, ty, tw, 7, 4, 4);

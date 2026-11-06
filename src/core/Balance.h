@@ -354,8 +354,27 @@ inline constexpr double NEST_DOOR_CLEAR = 320;     // nor a doorway or stair thi
 inline constexpr double NEST_SPAWN_CLEAR = 2200;   // nor the player's start
 inline constexpr double NEST_SPACING = 1400;       // between two nests
 
+// ---- the compound's alert bar (Game::addAlert / updateAlert, GameActors.cpp) ----
+// One bar (0..1) for the whole garrison. Gunfire, blasts, found bodies and being seen fill it; it drains once
+// nothing has happened for a while. Only a FULL bar turns stealth into a raid (and calls the heli).
+// A shot or blast adds its amount scaled by how close the nearest awake soldier is: the full amount right on top of
+// him, falling off linearly to nothing at the radius. Soldiers inside the radius hear it, turn alert and go to look.
+inline constexpr double ALERT_SHOT_LOUD = 0.34;           // an unsuppressed shot right next to a soldier (3 fill the bar)
+inline constexpr double ALERT_SHOT_LOUD_RADIUS = 1800;    // ...and how far (about 18 m) one is heard
+inline constexpr double ALERT_SHOT_SUPPRESSED = 0.04;     // a suppressed shot right next to a soldier
+inline constexpr double ALERT_SHOT_SUPPRESSED_RADIUS = 450;
+inline constexpr double ALERT_BLAST = 0.5;                // a grenade or explosion near a soldier
+inline constexpr double ALERT_BLAST_RADIUS = 2400;
+inline constexpr double ALERT_BODY_FOUND = 0.5;           // a soldier finds a body: two found bodies fill the bar
+inline constexpr double ALERT_SEEN_RATE = 0.35;           // per second while any soldier is in combat with you
+inline constexpr double ALERT_COOLDOWN = 8;               // seconds of quiet before the bar starts to drain...
+inline constexpr double ALERT_DECAY = 0.04;               // ...then this much per second (25 s from full to empty)
+// Dead soldiers lie this long (seconds, picked per body) before they are cleared away.
+inline constexpr double BODY_DESPAWN_MIN = 90, BODY_DESPAWN_MAX = 120;
+inline constexpr double BODY_SPOT_RANGE = 1300;           // a soldier sees a body on the floor this far (scaled by the weather's sight)
+
 // ---- the reinforcement helicopter (Game::updateHeli, GameHeli.cpp) ----
-// The first time a stage (or an open map) goes from stealth to a raid, a transport is called in: it flies over the
+// The first time a stage (or an open map) goes from stealth to a raid (the alert bar fills), a transport is called in: it flies over the
 // map, hovers over open ground near you and its soldiers fast-rope down one at a time. Shoot it down (bullets,
 // grenades) and everyone still aboard dies with it.
 inline constexpr double HELI_HEALTH = 1750;
