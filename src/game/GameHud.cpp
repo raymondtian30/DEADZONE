@@ -5,6 +5,7 @@
 
 #include "game/Game.h"
 #include "core/Pack.h"
+#include "core/PerfStats.h"
 #include "gfx/Canvas.h"
 #include "ui/Menus.h"
 
@@ -246,6 +247,7 @@ void Game::drawHUD(Canvas& g) {
         if (player.meleeT > 0 || meleeEquipped) {
             drawMelee(g);   // the blade replaces the gun for the length of the swing, and while it is out
         } else {
+            PERF_SCOPE("hud viewmodel");
             drawViewmodel(g);
             drawThrowHand(g);
         }
@@ -282,7 +284,10 @@ void Game::drawHUD(Canvas& g) {
         }
     }
     drawNoiseMeter(g);
-    drawMinimap(g);
+    {
+        PERF_SCOPE("hud minimap");
+        drawMinimap(g);
+    }
 
     // Death screen.
     if (player.health <= 0) {

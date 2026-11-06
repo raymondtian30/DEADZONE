@@ -45,6 +45,7 @@
 //   --center                        start in the open middle of the map (screenshots)
 //   --classic                       draw the world with the old CPU raycaster instead of the GPU 3D renderer
 //   --weapon N                      start with weapon 0 rifle / 1 pistol (screenshots)
+//   --perf                          with --screenshot: print average ms per frame of each frame section (after 30 warm-up frames)
 
 #include <algorithm>
 #include <chrono>
@@ -55,6 +56,7 @@
 
 #include "audio/Audio.h"
 #include "core/Config.h"
+#include "core/PerfStats.h"
 #include "game/Game.h"
 #include "gfx/AttachModels.h"
 #include "gfx/GunModels.h"
@@ -240,6 +242,8 @@ int main(int argc, char** argv) {
             throwShot = true;
         } else if (std::strcmp(argv[i], "--center") == 0) {
             centerShot = true;
+        } else if (std::strcmp(argv[i], "--perf") == 0) {
+            perf::enabled() = true;
         } else if (std::strcmp(argv[i], "--classic") == 0) {
             options.classicRenderer = true;
         } else if (std::strcmp(argv[i], "--weapon") == 0 && i + 1 < argc) {
@@ -505,11 +509,18 @@ int main(int argc, char** argv) {
         }
 
         int frame = 0;
+        int perfFrames = 0;
+        const int perfWarmup = screenshotFrames > 60 ? 30 : 0;
         double cpuMs = 0;
         double menuTime = 0;
         bool quit = false;
         while (!quit && !WindowShouldClose()) {
+            if (scripted && perf::enabled() && frame == perfWarmup) {
+                perf::reset();
+                perfFrames = 0;
+            }
             const auto t0 = std::chrono::steady_clock::now();
+            perf::Scope perfFrame("frame (wall)");
             double dt = std::min(0.05, static_cast<double>(GetFrameTime()));
             menuTime += dt;
 
@@ -569,7 +580,10 @@ int main(int argc, char** argv) {
                         aim.aimHeld = true;
                         game.setInput(aim);
                     }
-                    game.updateGame(dt);
+                    {
+                        PERF_SCOPE("updateGame");
+                        game.updateGame(dt);
+                    }
                     break;
                 case Screen::Inventory: {
                     const InventoryScreen::Result r =
@@ -633,6 +647,7 @@ int main(int argc, char** argv) {
                     mainMenu.draw(canvas, menuTime, game.profile(), game);
                 }
             } else {
+                PERF_SCOPE("render");
                 game.render(canvas);
                 if (screen == Screen::Paused) {
                     pauseMenu.draw(canvas, game.currentMapName());
@@ -644,7 +659,11 @@ int main(int argc, char** argv) {
                 settingsMenu.draw(canvas, game.settings());
             }
             cpuMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-            EndDrawing();
+            {
+                PERF_SCOPE("EndDrawing (GPU+swap)");
+                EndDrawing();
+            }
+            perfFrames++;
 
             if (scripted && ++frame >= screenshotFrames) {
                 Image shot = LoadImageFromScreen();
@@ -652,6 +671,9 @@ int main(int argc, char** argv) {
                 UnloadImage(shot);
                 std::printf("%s %s | %d frames | avg CPU update+render %.2f ms\n",
                             ok ? "saved" : "FAILED to save", screenshotPath, frame, cpuMs / frame);
+                if (perf::enabled()) {
+                    perf::report(perfFrames);
+                }
                 break;
             }
         }

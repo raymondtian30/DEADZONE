@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "core/PerfStats.h"
 #include "game/Game.h"
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
@@ -345,6 +346,7 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     }
     m3::RasterClip clip;
     static thread_local m3::RasterOut out;
+    PERF_SCOPE("soldier raster+upload");
     if (m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, depthFor(otherFloor), 1.0, out, clip)) {
         // Fade into the haze by the same rule as the world, measured from the eye to the middle of the body.
         const double dz = feetDrop - tall * 0.5;

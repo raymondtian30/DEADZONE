@@ -773,6 +773,8 @@ private:
     void renderWorldPixels(int horizon);
     // ---- GameWorld3D.cpp: the world as real 3D geometry on the GPU ----
     bool renderWorldGpu();                          // false: no GPU renderer, use the raycaster
+    void uploadFloorGrids();                        // paint + zone textures for the GPU renderer, when they changed
+    void finishWorldGpu();                          // waits for the frame renderWorldGpu submitted: worldRgba, pixDepth
     void buildBelowMesh();                          // upper floor: the ground level below its windows
     void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
     void buildDynamicMesh(w3d::MeshData& m) const;  // doors
@@ -823,6 +825,20 @@ private:
     gunmodel::Params viewmodelParams() const;
     void aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gun) const;
     m3::Xform viewmodelPose(const gunmodel::Result& gun) const;
+    // What drawViewmodel draws: the gun built for this moment, its pose, camera and light.
+    struct ViewmodelSetup {
+        gunmodel::Result gun;
+        m3::Xform xf;
+        m3::Camera cam;
+        m3::Light light;
+    };
+    ViewmodelSetup viewmodelSetup() const;
+    // The gun in hand rasterised ahead of drawViewmodel, while the GPU draws the world (see prepareViewmodel).
+    struct ViewmodelPrep;
+    std::shared_ptr<ViewmodelPrep> vmPrep;
+    unsigned long renderSerial = 0;   // counts render() calls: a prepared gun belongs to one
+    bool hudThisFrame = false;        // render() (with the HUD) is drawing, not the menu backdrop
+    void prepareViewmodel();
     void drawViewmodel(Canvas& g) const;
     // A held gun, knife or gunsmith model through the depth-buffered rasteriser: per-pixel light, highlights,
     // smooth edges.
@@ -1079,6 +1095,7 @@ private:
     std::vector<std::pair<int, double>> windowCallers;
     void updateWindowCallers(double dt);
     std::vector<uint32_t> gpuPaint, gpuZones;
+    std::vector<uint8_t> gpuPaintKey, gpuZoneKey, gpuKeyScratch;   // the inputs gpuPaint / gpuZones were last built from
     std::vector<uint32_t> overlayBuf;
     std::vector<double> viewDirX;
     std::vector<double> viewAngle;    // per screen column: absolute bearing of its ray

@@ -1,36 +1,141 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
-// Split [begin, end) into one contiguous chunk per hardware thread and run
-// body(chunkBegin, chunkEnd) on each. The calling thread takes the first
-// chunk. Chunks must touch disjoint memory.
+// Split [begin, end) into contiguous chunks and run body(chunkBegin, chunkEnd) on each, spread over a pool of
+// worker threads that lives for the whole run (starting threads on every call cost more than many of the loops
+// themselves). The calling thread works on chunks too. Chunks must touch disjoint memory. A call made while the
+// pool is already busy (from inside a body, or from a second thread) runs serially in the caller: same result.
+
+namespace par_detail {
+
+class Pool {
+public:
+    static Pool& get() {
+        static Pool* pool = new Pool();   // never destroyed: workers may still be parked at exit
+        return *pool;
+    }
+
+    int threads() const { return workers_ + 1; }
+
+    // Runs task(ctx, chunk) for every chunk in [0, chunks). False (nothing run) when the pool is busy.
+    bool run(int chunks, void (*task)(void*, int), void* ctx) {
+        std::unique_lock<std::mutex> busy(busy_, std::try_to_lock);
+        if (!busy.owns_lock()) {
+            return false;
+        }
+        Job job;
+        job.task = task;
+        job.ctx = ctx;
+        job.chunks = chunks;
+        {
+            std::lock_guard<std::mutex> lk(m_);
+            job_ = &job;
+            generation_++;
+        }
+        wake_.notify_all();
+        work(job);
+        // No new worker may join once job_ is cleared; the ones inside finish their chunks and leave.
+        std::unique_lock<std::mutex> lk(m_);
+        job_ = nullptr;
+        left_.wait(lk, [&] { return inside_ == 0; });
+        return true;
+    }
+
+private:
+    struct Job {
+        void (*task)(void*, int) = nullptr;
+        void* ctx = nullptr;
+        int chunks = 0;
+        std::atomic<int> next{0};
+    };
+
+    Pool() {
+        workers_ = std::max(1, static_cast<int>(std::thread::hardware_concurrency())) - 1;
+        for (int i = 0; i < workers_; i++) {
+            std::thread([this] { loop(); }).detach();
+        }
+    }
+
+    static void work(Job& job) {
+        for (;;) {
+            const int c = job.next.fetch_add(1, std::memory_order_relaxed);
+            if (c >= job.chunks) {
+                return;
+            }
+            job.task(job.ctx, c);
+        }
+    }
+
+    void loop() {
+        unsigned long seen = 0;
+        for (;;) {
+            Job* job = nullptr;
+            {
+                std::unique_lock<std::mutex> lk(m_);
+                wake_.wait(lk, [&] { return generation_ != seen; });
+                seen = generation_;
+                job = job_;
+                if (job == nullptr) {
+                    continue;
+                }
+                inside_++;
+            }
+            work(*job);
+            {
+                std::lock_guard<std::mutex> lk(m_);
+                if (--inside_ == 0) {
+                    left_.notify_all();
+                }
+            }
+        }
+    }
+
+    int workers_ = 0;
+    std::mutex busy_;
+    std::mutex m_;
+    std::condition_variable wake_;
+    std::condition_variable left_;
+    unsigned long generation_ = 0;
+    Job* job_ = nullptr;
+    int inside_ = 0;
+};
+
+} // namespace par_detail
+
 template <class Body>
 void parallelFor(int begin, int end, Body&& body) {
-    static const int hw = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
-    int n = end - begin;
+    const int n = end - begin;
     if (n <= 0) {
         return;
     }
-    int workers = std::min(hw, n);
-    if (workers <= 1) {
+    par_detail::Pool& pool = par_detail::Pool::get();
+    // A few chunks per thread, handed out as threads come free: uneven rows (a gun in one corner) still balance.
+    const int chunks = std::min(n, pool.threads() <= 1 ? 1 : pool.threads() * 4);
+    if (chunks <= 1) {
         body(begin, end);
         return;
     }
-    int chunk = (n + workers - 1) / workers;
-    std::vector<std::thread> threads;
-    threads.reserve(workers - 1);
-    for (int w = 1; w < workers; w++) {
-        int b = begin + w * chunk;
-        int e = std::min(end, b + chunk);
+    const int size = (n + chunks - 1) / chunks;
+    struct Ctx {
+        std::remove_reference_t<Body>* body;
+        int begin, end, size;
+    } ctx{&body, begin, end, size};
+    auto task = [](void* p, int c) {
+        const Ctx& k = *static_cast<const Ctx*>(p);
+        const int b = k.begin + c * k.size;
+        const int e = std::min(k.end, b + k.size);
         if (b < e) {
-            threads.emplace_back([&body, b, e] { body(b, e); });
+            (*k.body)(b, e);
         }
-    }
-    body(begin, std::min(end, begin + chunk));
-    for (std::thread& t : threads) {
-        t.join();
+    };
+    if (!pool.run(chunks, task, &ctx)) {
+        body(begin, end);
     }
 }

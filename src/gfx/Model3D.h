@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <vector>
 
 #include "core/Rgba.h"
@@ -23,8 +24,12 @@ inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline V3 operator*(V3 a, double s) { return {a.x * s, a.y * s, a.z * s}; }
 inline double dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 V3 cross(V3 a, V3 b);
-V3 normalized(V3 v);
-double length(V3 v);
+// Inline: the software rasteriser calls these for every sample it lights.
+inline double length(V3 v) { return std::sqrt(dot(v, v)); }
+inline V3 normalized(V3 v) {
+    double l = length(v);
+    return l < 1e-12 ? V3{0, 0, 0} : v * (1.0 / l);
+}
 
 struct Mat3 {
     double m[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
