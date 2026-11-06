@@ -248,7 +248,7 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
         for (size_t i = 0; i < enemies.size();) {
             Enemy& e = enemies[i];
             const double d = std::hypot(e.x - here.x, e.y - here.y);
-            if (!e.dead && e.aw.atLeast(AwareState::Alert) && d < 1300 && los(e.x, e.y, player.x, player.y, 0.0)) {
+            if (!e.dead && e.aw.atLeast(AwareState::Alert) && d < 1300 && sightLos(e.x, e.y, player.x, player.y, 0.0)) {
                 // They step off the flight on the other floor (not where you are standing on it).
                 Transit tr{e, to, d / 200.0 + 0.9, used->arrive, used->arrive, true};
                 tr.enemy.hasGoal = false;

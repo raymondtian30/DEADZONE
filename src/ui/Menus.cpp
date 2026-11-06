@@ -102,7 +102,7 @@ void statBar(Canvas& g, double x, double y, double w, const std::string& label, 
     g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::max(0.0, std::min(1.0, v))), 10, 5, 5);
 }
 
-const char* const kUtilShort[UTIL_COUNT] = {"FRAG", "FLASH", "DECOY"};
+const char* const kUtilShort[UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE"};
 
 } // namespace
 
@@ -175,7 +175,7 @@ constexpr double kColR = 820, kColRW = 330;
 constexpr double kRowH = 40, kRowStep = 44;
 constexpr double kPrimY = 178;
 constexpr double kSecY = 480;
-constexpr double kUtilY = 178, kUtilH = 112, kUtilStep = 118;
+constexpr double kUtilY = 178, kUtilH = 86, kUtilStep = 90;   // four cards above the melee row
 // Supplies under the stat bars: backpack, medkits, spare magazines, ammo boxes, then a summary line.
 constexpr double kPackY = 512, kMedkitY = 536, kMagY = 560, kBoxY = 584, kSupplyInfoY = 612, kMedkitH = 22;
 constexpr double kPackChipW = 72, kPackChipStep = 78;
@@ -546,6 +546,99 @@ std::vector<RailEntry> railEntries(int weapon, int spot, const attach::Fit& fit)
 
 } // namespace
 
+bool MainMenu::lmbPressed() const { return testMouse_ ? testPressed_ : IsMouseButtonPressed(MOUSE_BUTTON_LEFT); }
+bool MainMenu::lmbDown() const { return testMouse_ ? testDown_ : IsMouseButtonDown(MOUSE_BUTTON_LEFT); }
+
+// Where the gun preview put the drag handles and the rail spots this frame (read by the next update).
+template <class Handles>
+void MainMenu::takeSmithHandles(const Handles& hd) const {
+    const bool rails = true;   // every gun wears the rails
+    const bool turned = std::fabs(smithYaw_) > 1e-3 || std::fabs(smithPitch_) > 1e-3;
+    // The slide handles only line up with a side-on view, so turning the gun hides them until it is reset.
+    hasOpticHandle_ = rails && !turned && hd.hasOptic;
+    hasLaserHandle_ = rails && !turned && hd.hasLaser;
+    hasGripHandle_ = rails && !turned && hd.hasGrip;
+    hasLightHandle_ = rails && !turned && hd.hasLight;
+    lightHx_ = hd.light.x;
+    lightHy_ = hd.light.y;
+    gripHx_ = hd.grip.x;
+    gripHy_ = hd.grip.y;
+    opticHx_ = hd.optic.x;
+    opticHy_ = hd.optic.y;
+    laserHx_ = hd.laser.x;
+    laserHy_ = hd.laser.y;
+    const decltype(hd.optic)* const ends[5][2] = {{nullptr, nullptr}, {&hd.opticA, &hd.opticB}, {&hd.laserA, &hd.laserB},
+                                                  {&hd.gripA, &hd.gripB}, {&hd.lightA, &hd.lightB}};
+    for (int k = 1; k < 5; k++) {
+        partAx_[k] = ends[k][0]->x;
+        partAy_[k] = ends[k][0]->y;
+        partBx_[k] = ends[k][1]->x;
+        partBy_[k] = ends[k][1]->y;
+    }
+    pxPerCm_ = hd.pxPerCm;
+    hasSpots_ = rails && hd.hasSpots;
+    for (int i = 0; i < kSpotCount; i++) {
+        spotX_[i] = hd.spot[i].x;
+        spotY_[i] = hd.spot[i].y;
+    }
+    // The rails always; the muzzle and the magazine when something fits there. Turned, the spots stay (they follow the gun).
+    auto anyFits = [&](attach::Slot slot) {
+        for (int id = 1; id < attach::COUNT; id++) {
+            if (attach::def(id).slot == slot && attach::fits(smithWeapon_, id)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (int i = 0; i < 4; i++) {
+        spotShown_[i] = true;
+    }
+    spotShown_[4] = anyFits(attach::MUZZLE);
+    spotShown_[5] = anyFits(attach::MAG);
+}
+
+// The gunsmith's stage: where drawGunsmithTab draws the gun.
+constexpr double kSmithGunY = 345, kSmithGunLen = 540;
+
+MenuAction MainMenu::gunsmithFrameForTest(const Game& game, Profile& profile, int weapon, double mx, double my,
+                                          bool pressed, bool down) {
+    tab_ = 3;
+    smithWeapon_ = weapon;
+    const Game::PreviewHandles hd = game.gunPreviewHandles(kSmithStageX + kSmithStageW / 2.0 + smithPanX_, kSmithGunY + smithPanY_,
+                                                           kSmithGunLen, smithWeapon_, profile.fit[smithWeapon_], 0, true,
+                                                           smithYaw_, smithPitch_, smithZoom_);
+    takeSmithHandles(hd);
+    testMouse_ = true;
+    testPressed_ = pressed;
+    testDown_ = down;
+    const MenuAction r = updateGunsmithTab(mx, my, profile);
+    testMouse_ = false;
+    return r;
+}
+
+double MainMenu::partDist(int mount, double mx, double my) const {
+    double hx = 0, hy = 0;
+    if (!smithHandle(mount, hx, hy)) {
+        return 1e9;
+    }
+    // The nearer of its handle and the line along the part.
+    const double ax = partAx_[mount], ay = partAy_[mount], bx = partBx_[mount], by = partBy_[mount];
+    const double vx = bx - ax, vy = by - ay, len2 = vx * vx + vy * vy;
+    const double u = len2 > 1e-9 ? std::max(0.0, std::min(1.0, ((mx - ax) * vx + (my - ay) * vy) / len2)) : 0.0;
+    return std::min(std::hypot(mx - hx, my - hy), std::hypot(mx - (ax + vx * u), my - (ay + vy * u)));
+}
+
+bool MainMenu::smithHandle(int mount, double& x, double& y) const {
+    const bool has[5] = {false, hasOpticHandle_, hasLaserHandle_, hasGripHandle_, hasLightHandle_};
+    const double hx[5] = {0, opticHx_, laserHx_, gripHx_, lightHx_}, hy[5] = {0, opticHy_, laserHy_, gripHy_, lightHy_};
+    if (mount < 1 || mount > 4 || !has[mount]) {
+        return false;
+    }
+    x = hx[mount];
+    y = hy[mount];
+    return true;
+}
+
 MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     hoverSmithWeapon_ = -1;
     for (int i = 0; i < WEAPON_COUNT; i++) {
@@ -578,7 +671,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             railMenu_ = -1;
             return MenuAction::None;
         }
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (lmbPressed()) {
             if (hoverRailEntry_ >= 0) {
                 const RailEntry& e = entries[static_cast<size_t>(hoverRailEntry_)];
                 if (e.skin >= 0) {
@@ -626,11 +719,15 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         auto closer = [&](bool has, double hx, double hy) { return has && std::hypot(mx - hx, my - hy) < std::min(18.0, ds + 0.01); };
         handleCloser = closer(hasOpticHandle_, opticHx_, opticHy_) || closer(hasLaserHandle_, laserHx_, laserHy_)
                 || closer(hasGripHandle_, gripHx_, gripHy_) || closer(hasLightHandle_, lightHx_, lightHy_);
+        // On the body of a part, clearly nearer it than the "+": the part.
+        for (int k = 1; k <= 4; k++) {
+            handleCloser = handleCloser || partDist(k, mx, my) < std::min(10.0, ds - 3.0);
+        }
         if (handleCloser) {
             hoverSpot_ = -1;
         }
     }
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverSpot_ >= 0) {
+    if (lmbPressed() && hoverSpot_ >= 0) {
         railMenu_ = hoverSpot_;
         railMenuX_ = std::min(spotX_[hoverSpot_] + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
         const double rows = static_cast<double>(railEntries(smithWeapon_, hoverSpot_, fitNow).size());
@@ -654,13 +751,13 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             smithPanY_ = std::max(-160.0, std::min(160.0, smithPanY_ + d.y));
         }
     }
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverViewReset_) {
+    if (lmbPressed() && hoverViewReset_) {
         smithYaw_ = smithPitch_ = 0;
         smithZoom_ = 1;
         smithPanX_ = smithPanY_ = 0;
     }
     hoverStrip_ = inside(mx, my, kSmithStageX + kSmithStageW - 150, 190, 130, 28);
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverStrip_) {
+    if (lmbPressed() && hoverStrip_) {
         fitNow = attach::Fit{};   // every part off, mounts back to where the gun puts them
         if (attach::fits(smithWeapon_, attach::IRON_SIGHTS)) {
             fitNow[attach::OPTIC] = attach::IRON_SIGHTS;   // the M4 and the sniper rifle go back to their open sights
@@ -671,7 +768,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     // Which slot each drag handle moves (1 optic, 2 laser, 3 foregrip, 4 flashlight).
     auto dragSlot = [](int mount) { return mount == 2 ? attach::LASER : mount == 3 ? attach::GRIP : attach::LIGHT; };
     if (dragMount_ != 0) {
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        if (lmbDown()) {
             // Any place on the rail (to 0.05 cm), not whole centimetres.
             const double slide = std::round((dragStartSlide_ + (mx - dragStartX_) / pxPerCm_) * 20.0) / 20.0;
             const attach::Fit before = fitNow;
@@ -696,21 +793,18 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         dragMount_ = 0;
         return MenuAction::ProfileChanged;
     }
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        // Whichever handle is nearest the mouse (within reach) is the one picked up.
+    if (lmbPressed()) {
+        // Whichever part is nearest the mouse (within reach) is the one picked up: its handle, or anywhere along it
+        // (the handle sits at a laser's or light's lens, so a press on the back of the module missed it before).
         int pick = 0;
         double best = 26;   // a generous reach: the part itself is clicked, not only its dot
-        auto consider = [&](bool has, double hx, double hy, int which) {
-            const double d = std::hypot(mx - hx, my - hy);
-            if (has && d < best) {
+        for (int k = 1; k <= 4; k++) {
+            const double d = partDist(k, mx, my);
+            if (d < best) {
                 best = d;
-                pick = which;
+                pick = k;
             }
-        };
-        consider(hasOpticHandle_, opticHx_, opticHy_, 1);
-        consider(hasLaserHandle_, laserHx_, laserHy_, 2);
-        consider(hasGripHandle_, gripHx_, gripHy_, 3);
-        consider(hasLightHandle_, lightHx_, lightHy_, 4);
+        }
         if (pick != 0) {
             dragMount_ = pick;
             dragStartX_ = mx;
@@ -725,7 +819,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
         smithWeapon_ = (smithWeapon_ + 1) % WEAPON_COUNT;
     }
-    if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    if (!lmbPressed()) {
         return MenuAction::None;
     }
     if (hoverSmithWeapon_ >= 0) {
@@ -810,45 +904,12 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         centered(g, "RIGHT-DRAG TURN    MIDDLE-DRAG MOVE    WHEEL ZOOM", kSmithStageX + kSmithStageW / 2.0, 676);
     }
     const bool rails = true;   // every gun wears the rails
-    const bool turned = std::fabs(smithYaw_) > 1e-3 || std::fabs(smithPitch_) > 1e-3;
     g.setClip(kSmithStageX + 4, 256, kSmithStageW - 8, 430);   // a zoomed or moved gun stays inside its stage
-    const Game::PreviewHandles hd = game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0 + smithPanX_, 345 + smithPanY_,
-                                                         540, smithWeapon_, fit, time, rails, smithYaw_, smithPitch_,
+    const Game::PreviewHandles hd = game.drawGunPreview(g, kSmithStageX + kSmithStageW / 2.0 + smithPanX_, kSmithGunY + smithPanY_,
+                                                         kSmithGunLen, smithWeapon_, fit, time, rails, smithYaw_, smithPitch_,
                                                          smithZoom_);
     g.clearClip();
-    // The slide handles only line up with a side-on view, so turning the gun hides them until it is reset.
-    hasOpticHandle_ = rails && !turned && hd.hasOptic;
-    hasLaserHandle_ = rails && !turned && hd.hasLaser;
-    hasGripHandle_ = rails && !turned && hd.hasGrip;
-    hasLightHandle_ = rails && !turned && hd.hasLight;
-    lightHx_ = hd.light.x;
-    lightHy_ = hd.light.y;
-    gripHx_ = hd.grip.x;
-    gripHy_ = hd.grip.y;
-    opticHx_ = hd.optic.x;
-    opticHy_ = hd.optic.y;
-    laserHx_ = hd.laser.x;
-    laserHy_ = hd.laser.y;
-    pxPerCm_ = hd.pxPerCm;
-    hasSpots_ = rails && hd.hasSpots;
-    for (int i = 0; i < kSpotCount; i++) {
-        spotX_[i] = hd.spot[i].x;
-        spotY_[i] = hd.spot[i].y;
-    }
-    // The rails always; the muzzle and the magazine when something fits there. Turned, the spots stay (they follow the gun).
-    auto anyFits = [&](attach::Slot slot) {
-        for (int id = 1; id < attach::COUNT; id++) {
-            if (attach::def(id).slot == slot && attach::fits(smithWeapon_, id)) {
-                return true;
-            }
-        }
-        return false;
-    };
-    for (int i = 0; i < 4; i++) {
-        spotShown_[i] = true;
-    }
-    spotShown_[4] = anyFits(attach::MUZZLE);
-    spotShown_[5] = anyFits(attach::MAG);
+    takeSmithHandles(hd);
     if (hasSpots_) {
         // The places you can click.
         for (int i = 0; i < kSpotCount; i++) {
@@ -1430,35 +1491,35 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
             g.setStroke(1);
         }
         g.setColor(RGBA(255, 255, 255, 12));
-        g.fillRoundRect(kColR + 12, y + 14, 96, 106, 10, 10);
-        drawGrenadeSprite(g, kColR + 60, y + 70, 30, time * 0.7 + i, 0, i);
-        g.setFont(15, true);
+        g.fillRoundRect(kColR + 12, y + 8, 96, kUtilH - 16, 10, 10);
+        drawGrenadeSprite(g, kColR + 60, y + kUtilH / 2 + 4, 24, time * 0.7 + i, 0, i);
+        g.setFont(14, true);
         g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
-        g.drawString(ud.name, kColR + 120, y + 30);
-        g.setFont(12, false);
+        g.drawString(ud.name, kColR + 120, y + 22);
+        g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 170));
         std::string text = ud.blurb;
         int line1 = 0;
         size_t pos = 0;
-        while (pos < text.size() && line1 < 4) {
-            size_t end = std::min(text.size(), pos + 26);
+        while (pos < text.size() && line1 < 3) {
+            size_t end = std::min(text.size(), pos + 32);
             if (end < text.size()) {
                 size_t sp = text.rfind(' ', end);
                 if (sp != std::string::npos && sp > pos) {
                     end = sp;
                 }
             }
-            g.drawString(text.substr(pos, end - pos), kColR + 120, y + 52 + line1 * 16);
+            g.drawString(text.substr(pos, end - pos), kColR + 120, y + 38 + line1 * 13);
             pos = end + 1;
             line1++;
         }
         g.setFont(13, true);
         g.setColor(sel ? kGold : RGBA(255, 255, 255, 120));
         const std::string cnt = "x" + std::to_string(kit_.utils[i]);
-        g.drawString(cnt, kColR + 120, y + kUtilH - 12);
+        g.drawString(cnt, kColR + 120, y + kUtilH - 6);
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, hot ? 200 : 110));
-        g.drawString("CLICK +1   RIGHT-CLICK -1", kColR + 120 + g.stringWidth(cnt) + 14, y + kUtilH - 12);
+        g.drawString("CLICK +1   RIGHT-CLICK -1", kColR + 120 + g.stringWidth(cnt) + 14, y + kUtilH - 6);
     }
 
     // ---- melee ----

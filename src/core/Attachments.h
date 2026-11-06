@@ -388,13 +388,16 @@ struct Fit {
     }
     // Slide a rail part toward `want` (cm, any fraction), stopping exactly where the rail ends or another part is in
     // the way: the free stretch is walked in coarse steps, then the edge is found to kSlideEps.
+    // Only parts on the same rail are in the way. (Treating the right and left rails as one lane here, as placing a
+    // new part does, packed a laser and a light end to end across the two side rails, so neither could be dragged
+    // at all: the gunsmith's "cannot slide" bug.)
     void slideTo(int weapon, int slot, double want) {
         double s = slideOf(slot);
         const int side = sideOf(slot);
         if (!spotFree(weapon, slot, side, s)) {
             return;
         }
-        const bool lanes = spotFree(weapon, slot, side, s, true);   // dragged parts do not slide over each other
+        const bool lanes = false;
         const double dir = want > s ? 1.0 : -1.0;
         double step = 0.5;
         while (std::fabs(want - s) > 1e-9) {
@@ -440,7 +443,9 @@ struct Fit {
             if (side == SIDE_TOP) {
                 side = SIDE_RIGHT;
             }
-            if (spotFree(weapon, slot, side, slideOf(slot), true)) {
+            // Clear of the parts on its own rail is enough to stay put: a part dragged level with one on the other
+            // side rail keeps the place it was dragged to (on the next load and after any other change too).
+            if (spotFree(weapon, slot, side, slideOf(slot))) {
                 setMount(slot, side, slideOf(slot));
             } else if (!placeAnywhere(weapon, slot)) {
                 clearPart(slot);

@@ -20,6 +20,7 @@
 #include "core/MathUtil.h"
 #include "core/Profile.h"
 #include "core/Settings.h"
+#include "core/Smoke.h"
 #include "core/VoiceLimiter.h"
 #include "core/Random.h"
 #include "effects/Effects.h"
@@ -267,6 +268,8 @@ public:
     struct PreviewHandles {
         bool hasOptic = false, hasLaser = false, hasGrip = false, hasLight = false;
         Vec2 optic, laser, grip, light;
+        // Each part's length on screen, back to front: a press anywhere on the part picks it up, not only on its dot.
+        Vec2 opticA, opticB, laserA, laserB, gripA, gripB, lightA, lightB;
         bool hasSpots = false;
         Vec2 spot[6];          // what you can click: top, right, left, underneath rails, then the muzzle and the magazine
         double pxPerCm = 1;    // screen pixels per centimetre along the barrel (side-on)
@@ -276,7 +279,17 @@ public:
     // any turn stops the idle sway.
     PreviewHandles drawGunPreview(Canvas& g, double cx, double cy, double length, int weapon, const attach::Fit& fit,
                                   double time, bool still = false, double viewYaw = 0, double viewPitch = 0,
-                                  double zoom = 1) const;
+                                  double zoom = 1) const {
+        return gunPreview(&g, cx, cy, length, weapon, fit, time, still, viewYaw, viewPitch, zoom);
+    }
+    // The same handles without drawing anything (tests drive the gunsmith's mouse with them).
+    PreviewHandles gunPreviewHandles(double cx, double cy, double length, int weapon, const attach::Fit& fit,
+                                     double time, bool still = false, double viewYaw = 0, double viewPitch = 0,
+                                     double zoom = 1) const {
+        return gunPreview(nullptr, cx, cy, length, weapon, fit, time, still, viewYaw, viewPitch, zoom);
+    }
+    PreviewHandles gunPreview(Canvas* g, double cx, double cy, double length, int weapon, const attach::Fit& fit,
+                              double time, bool still, double viewYaw, double viewPitch, double zoom) const;
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
     void inspectGun();   // H: turn the gun in front of you to look it over (ends on firing, aiming, reloading, a swap or sprint)
@@ -345,6 +358,7 @@ public:
     void setCrouchForShot(double c) { player.crouched = c > 0; player.crouchAmount = c; }
     void frameNearestEnemy();
     void dropDemoGrenade();
+    void dropDemoSmoke(double dist);   // screenshots: a spread smoke cloud `dist` units ahead
     void moveToCenter();
     void skipFade() { fadeIn = 0; }
     // Points scored this round; every point also counts as experience in the profile, which never drops below 0.
@@ -726,6 +740,12 @@ private:
     double meleeProgress() const;   // 0..1 through the swing, or -1 when not swinging
     void drawMelee(Canvas& g) const;
     void flashbangAt(double x, double y);
+    void popSmoke(double x, double y);   // a smoke grenade goes off: a cloud starts to spread there
+    void updateSmoke(double dt);
+    // A soldier's line of sight: los() and not through thick smoke.
+    bool sightLos(double x1, double y1, double x2, double y2, double minHeight = 0.45) const {
+        return los(x1, y1, x2, y2, minHeight) && !smoke::blocks(smokes, x1, y1, x2, y2, curLevel);
+    }
     void particlesFlash(double x, double y);
     double blindMax = 1.0;
     void decoyBeep(const Grenade& gr);
@@ -801,6 +821,7 @@ public:
     // Does a soldier's body (middle at screenX, feet at feetY, this tall) reach into the round scope window of radius lensR?
 private:
     void drawFireballs(Canvas& g) const;
+    void drawSmoke(Canvas& g) const;   // the smoke clouds, as puffs in the sprite pass, and a grey veil from inside one
     void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;
     void drawGunDrops(Canvas& g) const;
@@ -879,6 +900,7 @@ private:
     Vec2 levelSpawn;
     std::vector<Enemy> enemies;
     std::vector<Grenade> grenades;
+    std::vector<SmokeCloud> smokes;   // every floor's (each knows its level); they run out on their own
     std::vector<GunDrop> gunDrops;
     std::vector<ItemDrop> itemDrops;   // things dropped from the backpack, on the floor
     int nextEnemyId = 1;
@@ -1015,6 +1037,18 @@ private:
     std::string deathCause;
     double pumpT = 0;   // shotgun pump cycle (seconds left)
     bool pumpSoundDone = true;
+    // Bolt action: boltOwed[slot] after a shot until the bolt has been worked; boltT seconds into the stroke (counting
+    // from -BOLT_DELAY; 0 = not running). A swap or a reload stops the stroke; it starts again with the gun in hand.
+    bool boltOwed[2] = {false, false};
+    int revolverLive = 0;    // revolver reload: live rounds left in the cylinder when it was opened
+    int revolverStage = 0;   // revolver reload: 1 swung out, 2 cases out, 3 swung shut (for the clicks)
+    double boltT = 0;
+    int boltStage = 0;   // sounds and the case already done this stroke
+    bool boltAction() const { return wdef().style == loadout::GunStyle::Sniper; }
+    bool boltCycling() const { return boltAction() && boltOwed[player.weapon]; }
+    void updateBolt(double dt);
+    double boltLift() const;   // handle turned up 0..1
+    double boltBack() const;   // cm drawn back
     double hitMarkerT = 0;
     bool hitMarkerKill = false;
     struct DamageDir {

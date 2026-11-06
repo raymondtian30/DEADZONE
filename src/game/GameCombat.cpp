@@ -191,6 +191,9 @@ void Game::shootOne() {
     if (now - lastShot < wd.fireDelay) {
         return;
     }
+    if (boltCycling()) {
+        return;   // the bolt is still being worked: nothing in the chamber yet
+    }
     if (player.reloading && triggerEdge && !utilEquipped && !medEquipped && !meleeEquipped) {
         if (!stopShellReload()) {
             triggerEdge = false;   // the press went into stopping the reload
@@ -322,7 +325,12 @@ void Game::shootOne() {
     recoilPitch = std::min(0.08, recoilPitch + wd.recoilPitch * kick * stance * ramp);
     recoilYawV += (rand.nextDouble() - 0.5 + 0.35 * std::sin(burstShots * 0.8)) * wd.recoilPitch * 1.1 * stance * ramp;
     slideKick = 1.0;
-    if (wd.style != loadout::GunStyle::Shotgun) {
+    if (boltAction()) {
+        // The case stays in the chamber until the bolt is drawn back (updateBolt throws it out then).
+        boltOwed[player.weapon] = true;
+        boltT = 0;
+        boltStage = 0;
+    } else if (wd.style != loadout::GunStyle::Shotgun) {
         shellT = 0;
         shellX = player.weapon == 0 ? WIDTH - 300 : 700;
         shellY = player.weapon == 0 ? HEIGHT - 120 : HEIGHT - 110;
@@ -739,12 +747,14 @@ void Game::startReload() {
         return;
     }
     playerNoise(bal::NOISE_RELOAD, sound::Category::Reload, "RELOADING");
+    const loadout::ShellPlan sp = shellPlan();   // (from the gun's state, before the reload is marked as running)
     player.reloading = true;
     player.reloadT = 0;
-    player.shellReload = wd.style == loadout::GunStyle::Shotgun;
+    // A pump gun takes shells through the port and a revolver rounds into its cylinder, one at a time.
+    player.shellReload = wd.style == loadout::GunStyle::Shotgun || wd.style == loadout::GunStyle::Revolver;
     if (player.shellReload) {
-        const loadout::ShellPlan sp = loadout::shellPlan(wd.reloadTime, player.mag[player.weapon], wd.magSize,
-                                                         player.reserve[player.weapon]);
+        revolverLive = player.mag[player.weapon];   // the live rounds stay in; the spent cases come out
+        revolverStage = 0;
         player.reloadShells = sp.shells;
         player.reloadLoaded = 0;
         player.reloadRacks = sp.racks;
@@ -759,13 +769,14 @@ void Game::startReload() {
 // The shell plan of the reload in progress (or, before one starts, of a reload from the gun's state now).
 loadout::ShellPlan Game::shellPlan() const {
     const loadout::WeaponDef& wd = wdef();
+    auto plan = wd.style == loadout::GunStyle::Revolver ? loadout::revolverPlan : loadout::shellPlan;
     if (player.reloading && player.shellReload) {
-        loadout::ShellPlan sp = loadout::shellPlan(wd.reloadTime, 1, wd.magSize, 0);
+        loadout::ShellPlan sp = plan(wd.reloadTime, 1, wd.magSize, 0);
         sp.shells = player.reloadShells;
         sp.racks = player.reloadRacks;
         return sp;
     }
-    return loadout::shellPlan(wd.reloadTime, player.mag[player.weapon], wd.magSize, player.reserve[player.weapon]);
+    return plan(wd.reloadTime, player.mag[player.weapon], wd.magSize, player.reserve[player.weapon]);
 }
 
 // Firing during a shotgun reload stops loading after the shells already in. An empty gun is racked first.
@@ -778,6 +789,16 @@ bool Game::stopShellReload() {
         return false;   // nothing in the tube yet: keep loading
     }
     loadout::ShellPlan sp = shellPlan();
+    if (wdef().style == loadout::GunStyle::Revolver) {
+        // The cylinder has to be swung shut before it can fire: stop loading after the rounds already in, then close.
+        if (player.reloadT < sp.shellsDone()) {
+            player.reloadShells = player.reloadLoaded;
+            sp.shells = player.reloadLoaded;
+            player.reloadTotal = sp.total();
+            player.reloadT = sp.shellsDone();
+        }
+        return false;
+    }
     if (player.reloadRacks) {
         if (player.reloadT < sp.shellsDone()) {
             // Cut the plan to the shells already in and go straight to the rack.
@@ -805,11 +826,32 @@ void Game::updateReload(double dt) {
         // One shell goes in at the end of each slot; the rack (if the gun was empty) follows the last one.
         const loadout::ShellPlan sp = shellPlan();
         const int due = std::min(sp.shells, static_cast<int>(std::floor((player.reloadT - sp.start) / std::max(1e-6, sp.each) + 1e-9)));
+        const bool revolver = wd.style == loadout::GunStyle::Revolver;
+        if (revolver) {
+            // The cylinder swings out with a click and the ejector punches the empties out; it clicks shut at the end.
+            const double openAt = sp.start * loadout::kRevolverOpenShare;
+            if (revolverStage == 0 && player.reloadT >= openAt * 0.6) {
+                revolverStage = 1;
+                playLocal(sfx.magClick, 0.5, 1.2);
+            }
+            if (revolverStage == 1 && player.reloadT >= openAt + (sp.start - openAt) * 0.5) {
+                revolverStage = 2;
+                playLocal(sfx.magClick, 0.35, 1.7);   // the cases tinkle out
+            }
+            if (revolverStage == 2 && player.reloadT >= sp.shellsDone() + sp.end * 0.35) {
+                revolverStage = 3;
+                playLocal(sfx.magClick, 0.6, 0.9);
+            }
+        }
         while (player.reloadLoaded < due && reserve > 0 && mag < wd.magSize) {
             mag++;
             reserve--;
             player.reloadLoaded++;
-            shellInSound();
+            if (revolver) {
+                playLocal(sfx.shotgunShell, 0.45, 1.45);   // a round pushed into its chamber
+            } else {
+                shellInSound();
+            }
             playerNoise(bal::NOISE_RELOAD - 8, sound::Category::Reload, "RELOADING");
         }
         if (reserve <= 0 && player.reloadLoaded < player.reloadShells) {
@@ -844,6 +886,7 @@ void Game::updateReload(double dt) {
     playerNoise(bal::NOISE_RELOAD - 4, sound::Category::Reload, "RELOADING");
     player.reloading = false;
     player.reloadT = 0;
+    boltOwed[player.weapon] = false;   // a bolt gun's reload ends with the bolt worked (the rack chambers a round)
 }
 
 // 0 -> 1 -> 0 envelope that lowers the gun during a reload.
@@ -1108,6 +1151,7 @@ void Game::updateGame(double dt) {
     updateEnvironment(dt);
     updateDoorInteraction(dt);
     updateGrenades(dt);
+    updateSmoke(dt);
     updateTransits(dt);
     updateWindowCallers(dt);
     updateWellFire(dt);
@@ -1169,6 +1213,9 @@ void Game::updateGame(double dt) {
         aimLatched = false;
     }
     double adsTarget = (input.aimHeld || aimLatched) && player.health > 0 && !player.holstered ? 1 : 0;
+    if (boltCycling() && boltT > 0) {
+        adsTarget = 0;   // the eye comes off the scope to work the bolt, and goes back once it is home
+    }
     ads01 += (adsTarget - ads01) * std::min(1.0, dt * 10 * wdef().adsSpeed);
     if (std::fabs(adsTarget - ads01) < 0.002) {
         ads01 = adsTarget;
@@ -1309,7 +1356,7 @@ void Game::updateGrenades(double dt) {
                     continue;
                 }
                 double d = std::hypot(e.x - gr.x, e.y - gr.y);
-                if (d > bal::GRENADE_FLEE_RADIUS || !los(e.x, e.y, gr.x, gr.y)) {
+                if (d > bal::GRENADE_FLEE_RADIUS || !sightLos(e.x, e.y, gr.x, gr.y)) {
                     continue;
                 }
                 double ax = (e.x - gr.x) / std::max(1.0, d);
@@ -1349,8 +1396,33 @@ void Game::updateGrenades(double dt) {
             explode(gr.x, gr.y);
         } else if (gr.kind == loadout::UTIL_FLASH) {
             flashbangAt(gr.x, gr.y);
+        } else if (gr.kind == loadout::UTIL_SMOKE) {
+            popSmoke(gr.x, gr.y);
         }
     }
+}
+
+// Smoke grenade: a pop and a hiss, and a cloud that swells where it lies. Soldiers hear the pop; what they cannot do
+// is see through the cloud (sightLos).
+void Game::popSmoke(double x, double y) {
+    SmokeCloud c;
+    c.x = x;
+    c.y = y;
+    c.level = curLevel;
+    c.seed = static_cast<unsigned>(rand.nextDouble() * 1e9);
+    smokes.push_back(c);
+    emitSound(x, y, bal::NOISE_SMOKE_POP, sound::Category::Impact, -1, 0.4);
+    meterNoise(bal::NOISE_SMOKE_POP, "SMOKE");
+    if (audio.valid(sfx.whoosh)) {
+        playAt(sfx.whoosh, x, y, 0.9, 1600, 0.55);   // the hiss of the burning filler
+    }
+}
+
+void Game::updateSmoke(double dt) {
+    for (SmokeCloud& c : smokes) {
+        c.age += dt;
+    }
+    smokes.erase(std::remove_if(smokes.begin(), smokes.end(), [](const SmokeCloud& c) { return c.done(); }), smokes.end());
 }
 
 // Decoy: a noise on the floor that enemies go and check out.
@@ -2165,6 +2237,75 @@ void Game::updateEffects(double dt) {
     }
 }
 
+// The bolt stroke after a shot: lift, back (the case flies out), forward, down. It runs only with the rifle up in
+// hand; a swap, a reload, a sprint or a melee swing stops it, and it starts over when the gun is back.
+void Game::updateBolt(double dt) {
+    if (!boltCycling()) {
+        boltT = 0;
+        return;
+    }
+    if (player.reloading || player.holstered || utilEquipped || medEquipped || meleeEquipped || player.meleeT > 0
+        || player.healT > 0 || player.health <= 0) {
+        boltT = 0;
+        boltStage = 0;
+        return;
+    }
+    if (boltT == 0) {
+        boltT = -bal::BOLT_DELAY;   // the recoil settles first (and a restarted stroke starts from the top)
+        boltStage = 0;
+    }
+    boltT += dt;
+    const double u = boltT / bal::BOLT_CYCLE;
+    if (boltStage == 0 && u > 0.02) {
+        boltStage = 1;
+        playLocal(sfx.magClick, 0.35, 1.35);   // the handle turned up
+    }
+    if (boltStage == 1 && u > 0.42) {
+        boltStage = 2;
+        playLocal(sfx.shotgunPump, 0.5, 1.3);  // drawn back: the spent case comes out
+        shellT = 0;
+        shellX = player.weapon == 0 ? WIDTH - 300 : 700;
+        shellY = player.weapon == 0 ? HEIGHT - 120 : HEIGHT - 110;
+        shellVX = 220 + rand.nextDouble() * 120;
+        shellVY = -300 - rand.nextDouble() * 120;
+    }
+    if (boltStage == 2 && u > 0.72) {
+        boltStage = 3;
+        playLocal(sfx.magClick, 0.45, 1.0);    // home and locked
+    }
+    if (u >= 1.0) {
+        boltOwed[player.weapon] = false;
+        boltT = 0;
+        boltStage = 0;
+    }
+}
+
+namespace {
+double boltStep(double t, double a, double b, double v0, double v1) {
+    if (t <= a) return v0;
+    if (t >= b) return v1;
+    const double f = (t - a) / (b - a);
+    return v0 + (v1 - v0) * f * f * (3 - 2 * f);
+}
+} // namespace
+
+// Where the bolt is in its stroke: lifted 0..1 and drawn back in cm.
+double Game::boltLift() const {
+    if (!boltCycling() || boltT <= 0) {
+        return 0;
+    }
+    const double u = boltT / bal::BOLT_CYCLE;
+    return boltStep(u, 0.0, 0.16, 0, 1) * (1.0 - boltStep(u, 0.74, 0.9, 0, 1));
+}
+
+double Game::boltBack() const {
+    if (!boltCycling() || boltT <= 0) {
+        return 0;
+    }
+    const double u = boltT / bal::BOLT_CYCLE;
+    return bal::BOLT_TRAVEL * boltStep(u, 0.16, 0.42, 0, 1) * (1.0 - boltStep(u, 0.46, 0.72, 0, 1));
+}
+
 // Recoil, ejected shell, procedural bob and sway.
 void Game::updateViewmodel(double dt) {
     muzzle = std::max(0.0, muzzle - dt * 6.0);
@@ -2173,6 +2314,7 @@ void Game::updateViewmodel(double dt) {
         gDownT += dt;
     }
     updateTrajectory();
+    updateBolt(dt);
     if (pumpT > 0) {
         pumpT -= dt;
         if (!pumpSoundDone && pumpT < wdef().fireDelay * 0.55) {

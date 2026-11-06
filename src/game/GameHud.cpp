@@ -461,7 +461,7 @@ void Game::drawStatusCard(Canvas& g) {
     smallFont(g);
     g.setColor(pal::White);
     g.drawString("HP " + std::to_string(static_cast<int>(player.health)), cardX + 14, hpBarY - 5);
-    static const char* const kShort[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY"};
+    static const char* const kShort[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE"};
     if (player.medkits > 0 || player.healT > 0) {
         smallFont(g);
         g.setColor(RGBA(120, 230, 140));

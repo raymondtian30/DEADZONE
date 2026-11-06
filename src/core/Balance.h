@@ -286,6 +286,21 @@ inline constexpr double CAR_TURN_SPEED = 190;  // through a U-turn
 inline constexpr double CAR_LEN = 176, CAR_WID = 82;
 inline constexpr double BULLET_WHIZ_RANGE = 130;   // a soldier's round that misses by less than this whizzes past you
 inline constexpr double INSPECT_TIME = 4.2;   // seconds the H gun inspection takes
+// Bolt action (the M24): after each shot the bolt is lifted, drawn back (the case flies out), pushed home and turned
+// down. BOLT_DELAY after the shot (the recoil settles), then BOLT_CYCLE for the whole stroke; no shot until it is done.
+inline constexpr double BOLT_DELAY = 0.12;
+inline constexpr double BOLT_CYCLE = 0.78;
+inline constexpr double BOLT_TRAVEL = 9.0;    // cm the handle comes back
+// Smoke grenade: pops a moment after it lands, a cloud swells to SMOKE_RADIUS (world units, 43 = 1 m) over SMOKE_GROW
+// seconds and hangs for SMOKE_DURATION, thinning over the last SMOKE_FADE. Soldiers cannot see through a thick enough
+// stretch of it.
+inline constexpr double SMOKE_RADIUS = 190;
+inline constexpr double SMOKE_GROW = 2.2;
+inline constexpr double SMOKE_DURATION = 15.0;
+inline constexpr double SMOKE_FADE = 4.0;
+inline constexpr double SMOKE_DENSITY = 0.03;     // optical depth per world unit through full-density smoke
+inline constexpr double SMOKE_OPAQUE = 0.9;       // opacity at which a line of sight is blocked
+inline constexpr double NOISE_SMOKE_POP = 70;
 inline constexpr double CAR_HP = 500;          // a car burns out and blows up at zero
 inline constexpr double CAR_BLAST_RADIUS = 260, CAR_BLAST_DAMAGE = 80;
 inline constexpr double CAR_HIT_DAMAGE = 30;   // at full speed; less when slower

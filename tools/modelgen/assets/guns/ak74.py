@@ -48,12 +48,22 @@ def build():
     body.add(rounded(grip, 4.5, axis="y"), "plum")
 
     # ---- buttstock ----
-    stock = slab([(REC_R + 4, 8), (REC_R - 28, 6), (-380, -16), (-386, -16), (-386, -124), (-380, -124),
-                  (REC_R - 18, -34), (REC_R + 4, -30)], -18, 18)
-    stock = rounded(stock, 6.0, axis="y")
+    # The fixed laminated-wood AK-74 stock: a slim wrist from the receiver tang, the comb falling about 40 mm below the
+    # bore by the heel (the AK's characteristic drop; the old one was a near-level plank), a slightly hollow belly down
+    # to a tall butt (about 115 mm), the lightening groove along each side, and a steel butt plate with a trap door.
+    profile = [(REC_R + 4, 8), (REC_R - 22, 4), (-200, -12), (-300, -26), (-366, -36), (-378, -40), (-384, -46),
+               (-384, -156), (-376, -160), (-352, -156), (-300, -134), (-250, -110), (-200, -84), (-160, -60),
+               (REC_R - 26, -40), (REC_R + 4, -30)]
+    stock = rounded(slab(profile, -16, 16), 6.0, axis="y")
+    for sd in (1, -1):                                                       # lightening grooves along each side
+        groove = slab([(-340, -66), (-182, -48), (-178, -58), (-336, -84)], 13.5 if sd > 0 else -17,
+                      17 if sd > 0 else -13.5)
+        stock = cut(stock, groove)
     body.add(stock, "wood")
-    body.add(box(-394, -384, -19, 19, -126, -14), "steel_black")            # butt plate
-    body.add(swivel(-300, -92), "steel")
+    plate = slab([(-384, -44), (-392, -47), (-392, -160), (-384, -158)], -17, 17)
+    body.add(rounded(plate, 2.0, axis="y"), "steel_black")                   # butt plate
+    body.add(box(-393, -391, -8, 8, -112, -70), "steel")                     # its trap door
+    body.add(swivel(-300, -110), "steel")
 
     # ---- barrel, gas system, handguards ----
     body.add(lathe([(REC_F, 12), (REC_F + 22, 12), (REC_F + 22, 8.0), (520, 8.0)]), "steel_black")
@@ -103,7 +113,6 @@ def build():
     body.add(ring_marks(200, 266, 10.6, 2, z=22.0, width=5.0), "steel_black")
     body.add(sphere((516, 0, -14), 3.9), "steel")
     for sd in (1, -1):
-        body.add(ridges(-372, -346, -104, -28, sd * 18.0, 8, side=sd, along="x"), "wood_dark")
         body.add(grip_ridges(lambda z: -46 + (z + 28) * 0.405 + 5, lambda z: -24 + (z + 60) * 0.414 - 4,
                              [-66, -74, -82, -90, -98, -106], sd * 14.0, side=sd), "plum")
         body.add(screw_heads([(-70, -4), (60, -4)], sd * W, side=sd, r=1.8), "steel")

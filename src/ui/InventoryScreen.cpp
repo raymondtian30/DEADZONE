@@ -29,7 +29,7 @@ constexpr int kUtilPerRow = static_cast<int>((kColW + kUtilGap) / (kUtilTile + k
 constexpr int kUtilRows = 3;
 constexpr double kBeltY = kPanelY + 448, kBeltTile = 64, kBeltGap = 12;
 constexpr double kMedRightY = kPanelY + 540;
-const char* const kUtilShortName[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY"};
+const char* const kUtilShortName[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE"};
 constexpr double kDropX = kPanelX + kPanelW - 250, kDropY = kPanelY + kPanelH - 100, kDropW = 220, kDropH = 76;
 
 struct Rect {
@@ -152,7 +152,19 @@ InventoryScreen::Result InventoryScreen::update(Bag& bag, bool closeKey) {
     }
     const Vector2 m = GetMousePosition();
     Result res = Result::None;
-    if (!dragging_ && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && pick(bag, m.x, m.y, drag_)) {
+    const bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    Ref clicked;
+    if (!dragging_ && shift && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && pick(bag, m.x, m.y, clicked)
+        && clicked.kind == Kind::Util) {
+        // Shift-click a utility in the bag: straight onto the first empty belt slot.
+        const std::string what = describe(bag, clicked);
+        if (inv::quickEquipUtil(bag, clicked) >= 0) {
+            notice_ = "ON YOUR BELT: " + what;
+            res = Result::Changed;
+        } else {
+            notice_ = "BELT FULL  -  DRAG IT ONTO A SLOT TO SWAP";
+        }
+    } else if (!dragging_ && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && pick(bag, m.x, m.y, drag_)) {
         dragging_ = true;
     } else if (!dragging_ && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
         Ref r;
@@ -221,7 +233,7 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
     g.drawString(wt, kPanelX + kPanelW - 30 - g.stringWidth(wt), kPanelY + 44);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 140));
-    g.drawString("DRAG AN AMMO BOX ONTO A MAGAZINE TO LOAD IT.  DRAG A UTILITY ONTO A BELT SLOT.  DRAG AN ITEM OFF THE PACK, OR RIGHT-CLICK, TO DROP IT.",
+    g.drawString("DRAG AN AMMO BOX ONTO A MAGAZINE TO LOAD IT.  DRAG OR SHIFT-CLICK A UTILITY TO THE BELT.  DRAG OFF THE PACK OR RIGHT-CLICK TO DROP.",
                  kPanelX + 30, kPanelY + 72);
 
     // Highlights while dragging an ammo box.
@@ -310,7 +322,7 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 150));
     g.drawString("UTILITIES IN THE BAG  " + std::to_string(inv::utilInBag(bag)), kColX[0], kUtilY - 8);
-    const RGBA utilCol[loadout::UTIL_COUNT] = {RGBA(86, 104, 66), RGBA(190, 190, 196), RGBA(70, 96, 130)};
+    const RGBA utilCol[loadout::UTIL_COUNT] = {RGBA(86, 104, 66), RGBA(190, 190, 196), RGBA(70, 96, 130), RGBA(128, 132, 138)};
     for (int i = 0; i < std::min(inv::utilInBag(bag), kUtilPerRow * kUtilRows); i++) {
         const Ref r{Kind::Util, 0, i};
         const Rect t = tileRect(r);

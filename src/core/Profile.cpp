@@ -118,6 +118,7 @@ bool Profile::load(const std::string& path) {
             else if (key == "kit_frag") kit.utils[loadout::UTIL_FRAG] = std::max(0, std::min(bal::MAX_UTILS, v));
             else if (key == "kit_flash") kit.utils[loadout::UTIL_FLASH] = std::max(0, std::min(bal::MAX_UTILS, v));
             else if (key == "kit_decoy") kit.utils[loadout::UTIL_DECOY] = std::max(0, std::min(bal::MAX_UTILS, v));
+            else if (key == "kit_smoke") kit.utils[loadout::UTIL_SMOKE] = std::max(0, std::min(bal::MAX_UTILS, v));
             else if (key == "kit_util0" || key == "kit_util1") {
                 // An older profile picked two utility types: they come with their old counts, the third type with none.
                 if (!oldUtilSeen) {
@@ -257,6 +258,7 @@ bool Profile::save(const std::string& path) const {
         << "kit_frag " << kit.utils[loadout::UTIL_FRAG] << "\n"
         << "kit_flash " << kit.utils[loadout::UTIL_FLASH] << "\n"
         << "kit_decoy " << kit.utils[loadout::UTIL_DECOY] << "\n"
+        << "kit_smoke " << kit.utils[loadout::UTIL_SMOKE] << "\n"
         << "kit_melee " << kit.melee << "\n"
         << "kit_medkits " << kit.medkits << "\n"
         << "kit_pack " << kit.backpack << "\n"

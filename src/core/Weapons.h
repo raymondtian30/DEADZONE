@@ -162,7 +162,7 @@ inline const WeaponDef& def(int id) {
 
 // ---- utilities ----
 
-enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_COUNT };
+enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_SMOKE, UTIL_COUNT };
 
 struct UtilDef {
     const char* name;
@@ -176,6 +176,7 @@ inline const UtilDef& utilDef(int t) {
         {"FRAG GRENADE", "Lethal blast. Loud, and the explosion gives your position away.", 2, bal::GRENADE_FUSE},
         {"FLASHBANG", "Blinds and deafens everyone who sees it go off, you included.", 3, 1.6},
         {"DECOY", "Lands and makes noise for several seconds. Pulls enemies to it.", 2, 0.8},
+        {"SMOKE GRENADE", "15 seconds of thick smoke. Nobody sees through it, you included.", 2, 1.4},
     };
     return kUtils[t];
 }
@@ -211,7 +212,7 @@ struct Loadout {
     int secondary = M9;
     // How many of each utility you take (bal::MAX_UTILS each). The first three are on your belt, equipped; every one
     // beyond those is carried in the backpack and takes a slot (core/Pack.h).
-    int utils[UTIL_COUNT] = {2, 1, 0};
+    int utils[UTIL_COUNT] = {2, 1, 0, 0};
     int melee = KNIFE;
     int medkits = 2;                        // brought with you: K uses one
     // Backpack and what goes in it (see core/Pack.h). Spare magazines come full; ammo boxes hold loose
@@ -231,6 +232,20 @@ struct ShellPlan {
     double total() const { return start + each * shells + (racks ? rack : 0) + end; }
     double shellsDone() const { return start + each * shells; }   // when the last shell is in
 };
+// A revolver is the same shape of reload: swing the cylinder out and punch out the spent cases (`start`), a round into
+// each empty chamber (`each`), swing it shut and bring the gun up (`end`). It never racks. A full reload (six rounds)
+// takes the gun's reload time; topping up two is much quicker. `start` is opening then ejecting: openShare of it opens.
+inline constexpr double kRevolverOpenShare = 0.46;
+inline ShellPlan revolverPlan(double reloadTime, int inGun, int magSize, int spare) {
+    ShellPlan p;
+    p.start = reloadTime * 0.25;
+    p.each = reloadTime * 0.615 / std::max(1, magSize);
+    p.rack = 0;
+    p.end = reloadTime * 0.135;
+    p.shells = std::max(0, std::min(magSize - inGun, spare));
+    p.racks = false;
+    return p;
+}
 inline ShellPlan shellPlan(double reloadTime, int inGun, int magSize, int spare) {
     ShellPlan p;
     p.start = reloadTime * 0.16;

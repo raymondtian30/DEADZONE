@@ -37,8 +37,9 @@
 //   --inspect F                     freeze-frame the H gun inspection F (0..1) of the way through (use --frames 2; screenshots)
 //   --third-person                  start in the shoulder camera
 //   --grenade                       drop a live grenade just ahead
+//   --smoke D                       a spread smoke cloud D units ahead (0: around you) (screenshots)
 //   --primary N --secondary N       weapon ids (see core/Weapons.h) (screenshots)
-//   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy
+//   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke
 //   --uniform N --helmet N --nvg N  wear cosmetics without saving (screenshots)
 //   --nvg-on                        start with night vision on (screenshots)
 //   --throw                         throw a grenade at start (screenshots)
@@ -197,6 +198,7 @@ int main(int argc, char** argv) {
     bool grenadeShot = false;
     bool centerShot = false;
     bool throwShot = false;
+    double smokeShot = -1;   // --smoke D: a spread smoke cloud D units ahead
     int primaryShot = -1, secondaryShot = -1, utilA = -1, utilB = -1;
     int uniformShot = -1, helmetShot = -1, nvgShot = -1;
     bool nvgOnShot = false;
@@ -246,6 +248,8 @@ int main(int argc, char** argv) {
             weaponShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--grenade") == 0) {
             grenadeShot = true;
+        } else if (std::strcmp(argv[i], "--smoke") == 0 && i + 1 < argc) {
+            smokeShot = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--menu") == 0) {
             menuShot = true;
         } else if (std::strcmp(argv[i], "--attach") == 0 && i + 6 < argc) {
@@ -488,6 +492,9 @@ int main(int argc, char** argv) {
         }
         if (grenadeShot) {
             game.dropDemoGrenade();
+        }
+        if (smokeShot >= 0) {
+            game.dropDemoSmoke(smokeShot);
         }
         auto enterPlay = [&] {
             screen = Screen::Playing;
