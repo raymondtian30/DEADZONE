@@ -41,6 +41,7 @@ int Game::stageEnemiesLeft(int stage) const {
     for (const Transit& t : transits) {
         n += !t.enemy.dead && !t.enemy.civilian && !t.enemy.surrendered && t.enemy.stage == stage;
     }
+    n += heliPending(stage);   // still aboard the reinforcement helicopter, or on its ropes
     return n;
 }
 

@@ -24,6 +24,7 @@
 //   --melee K                       start a swing of melee weapon K (use --frames to pick the moment; screenshots)
 //   --kill                          down the nearest soldier (with --frame-enemy, --frames 30)
 //   --blast                         a grenade fireball ahead (use --frames 20)
+//   --heli                          the reinforcement helicopter hovering near you, unloading (use --frames 60)
 //   --crouch                        crouched
 //   --pitch RADIANS                 look up (+) or down (-)
 //   --shatter                       break every other window pane (screenshots)
@@ -169,6 +170,7 @@ int main(int argc, char** argv) {
     bool crouchShot = false;
     bool blastShot = false;
     bool killShot = false;
+    bool heliShot = false;
     bool frameEnemy = false;
     bool menuShot = false;
     bool settingsShot = false;
@@ -305,6 +307,8 @@ int main(int argc, char** argv) {
             killShot = true;
         } else if (std::strcmp(argv[i], "--blast") == 0) {
             blastShot = true;
+        } else if (std::strcmp(argv[i], "--heli") == 0) {
+            heliShot = true;
         } else if (std::strcmp(argv[i], "--crouch") == 0) {
             crouchShot = true;
         } else if (std::strcmp(argv[i], "--pitch") == 0 && i + 1 < argc) {
@@ -462,6 +466,9 @@ int main(int argc, char** argv) {
         }
         if (blastShot) {
             game.demoBlast();
+        }
+        if (heliShot) {
+            game.heliForShot();
         }
         if (crouchShot) {
             game.setCrouchForShot(1.0);

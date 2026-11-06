@@ -42,6 +42,10 @@ void Game::spawnEnemyPatrols() {
         if (e.civilian) {
             continue;
         }
+        if (e.posted()) {
+            setupPost(e);   // a machine gunner at his nest or a sniper at his spot
+            continue;
+        }
         e.post = {e.x, e.y};
         e.patrol.clear();
         if (e.personality == bal::Personality::Sentry) {
@@ -560,6 +564,18 @@ void Game::thinkCalm(Enemy& e) {
 // Heard or glimpsed something: stop, turn, then go and look - or, for
 // stalkers, quietly follow a noise that is moving away.
 void Game::thinkSuspicious(Enemy& e) {
+    if (e.posted()) {
+        // A gunner or a sniper does not leave the post to look: he turns to the noise and watches it.
+        if (e.tactic == Tactic::Flee) {
+            setTactic(e, Tactic::Guard);
+        }
+        e.hasFocus = true;
+        e.focus = e.heardPos;
+        if (dist({e.x, e.y}, e.post) > 40) {
+            setGoal(e, e.post, 2);
+        }
+        return;
+    }
     if (e.tactic == Tactic::Patrol || e.tactic == Tactic::Guard || e.tactic == Tactic::Flee) {
         setTactic(e, Tactic::Investigate);
         clearGoal(e);
@@ -637,6 +653,19 @@ void Game::pursueStep(Enemy& e) {
 void Game::thinkAlert(Enemy& e) {
     const Vec2 self{e.x, e.y};
     const Vec2 target = e.hasLkp && e.lkpAge < 45 ? e.lkp : e.heardPos;
+    if (e.posted()) {
+        // Holds the post and covers the threat from it.
+        setTactic(e, Tactic::Ambush);
+        e.duty = 1;
+        if (dist(self, e.post) > 40) {
+            setGoal(e, e.post, 3);
+        } else if (!e.hasGoal) {
+            e.gait = 0;
+        }
+        e.focus = target;
+        e.hasFocus = true;
+        return;
+    }
 
     switch (e.tactic) {
         case Tactic::Pursue:
@@ -757,6 +786,19 @@ void Game::thinkAlert(Enemy& e) {
 // Player identified: fight with a personality-dependent stance and keep
 // moving so they are never a static target.
 void Game::thinkCombat(Enemy& e) {
+    if (e.posted()) {
+        // Fights from the post: back to it if pushed off, and keeps the gun on where the target was last seen.
+        setTactic(e, Tactic::Cover);
+        if (dist({e.x, e.y}, e.post) > 40) {
+            setGoal(e, e.post, 4);
+        } else {
+            clearGoal(e);
+            e.gait = 0;
+        }
+        e.focus = e.lkp;
+        e.hasFocus = !e.canSee && e.hasLkp;
+        return;
+    }
     if (!e.canSee) {
         // Briefly hold the angle (suppressive fire happens in enemyWeapon),
         // then push to where the player was last seen.
@@ -843,7 +885,7 @@ bool Game::squadActive(const Enemy& self) const {
 }
 
 bool Game::holdsPosition(const Enemy& e) const {
-    return e.duty == 1 || e.personality == bal::Personality::Sentry;
+    return e.duty == 1 || e.personality == bal::Personality::Sentry || e.posted();
 }
 
 // How many alerted soldiers are nearer to the target than this one: 0 and 1 are the pair who go and check it.
@@ -921,7 +963,7 @@ void Game::updateSquad(double) {
     int side = rand.nextBoolean() ? 1 : -1;
     for (Enemy* e : hunters) {
         if (e == anchor || e->roleT < bal::ROLE_MIN_TIME || e->tactic == Tactic::Flank
-                || e->tactic == Tactic::Ambush || e->tactic == Tactic::Flee) {
+                || e->tactic == Tactic::Ambush || e->tactic == Tactic::Flee || e->posted()) {
             continue;
         }
         const bool wantsFlank = e->prof().flanks
@@ -1073,7 +1115,7 @@ void Game::updateFacing(Enemy& e, double dt) {
         desired = e.postFacing + std::sin(e.lookT * 0.8) * (scanning ? 1.4 : 0.9);
     }
 
-    double rate = e.aw.atLeast(AwareState::Alert) ? bal::TURN_RATE_ALERT : bal::TURN_RATE_CALM;
+    double rate = (e.aw.atLeast(AwareState::Alert) ? bal::TURN_RATE_ALERT : bal::TURN_RATE_CALM) * e.stats().turn;
     double diff = normAng(desired - e.facing);
     e.facing = normAng(e.facing + std::max(-rate * dt, std::min(rate * dt, diff)));
 }
@@ -1085,7 +1127,13 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     Bullet b = Bullet::enemyShot(e.x + std::cos(angle) * 25, e.y + std::sin(angle) * 25, angle);
     // Aimed at the chest: waist-high cover stops it if the player crouches.
     b.height01 = player.crouched ? 0.22 : 0.38;
-    b.damage = bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN);
+    b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
+    if (e.type == EnemyType::Sniper) {
+        // A full-power rifle round: fast enough to reach across the map, and through more cover.
+        b.speed = 2600;
+        b.life = 1.4;
+        b.power = 110;
+    }
     enemyBullets.push_back(b);
     e.ammo--;
     e.muzzleT = 0.08;
@@ -1095,16 +1143,18 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
 }
 
 void Game::enemyWeapon(Enemy& e, double dt) {
+    const bal::TypeStats& st = e.stats();
     e.shotT -= dt;
     if (e.reloadT > 0) {
+        e.aimT = 0;
         e.reloadT -= dt;
         if (e.reloadT <= 0) {
-            e.ammo = bal::ENEMY_MAG;
+            e.ammo = st.mag;
         }
         return;
     }
     if (e.ammo <= 0) {
-        e.reloadT = bal::ENEMY_RELOAD_TIME;
+        e.reloadT = st.reload;
         e.burstLeft = 0;
         playAt(pick(sfx.enemyReload), e.x, e.y, 0.6, 700);
         if (rand.nextDouble() < 0.6) {
@@ -1113,6 +1163,7 @@ void Game::enemyWeapon(Enemy& e, double dt) {
         return;
     }
     if (e.stun > 0) {
+        e.aimT = 0;   // a hit throws a sniper off his aim
         return;
     }
 
@@ -1128,13 +1179,35 @@ void Game::enemyWeapon(Enemy& e, double dt) {
     auto facingOk = [&](Vec2 t) { return std::fabs(normAng(angleTo(e, t) - e.facing)) < bal::FACING_TOLERANCE; };
     const Vec2 p{player.x, player.y};
     const double d = std::hypot(p.x - e.x, p.y - e.y);
+    const bool onTarget = e.aw.state == AwareState::Combat && e.canSee && e.reaction <= 0 && d < st.range && facingOk(p);
 
-    if (e.aw.state == AwareState::Combat && e.canSee && e.reaction <= 0 && d < bal::ENEMY_RANGE && facingOk(p)) {
+    if (e.type == EnemyType::Sniper) {
+        // One aimed shot at a time: the aim builds while he holds the target in his scope (the glint and the laser
+        // show it), then a single heavy round; losing sight lets the aim fade.
+        if (onTarget && e.shotT <= 0) {
+            e.aimT += dt;
+            if (e.aimT >= bal::SNIPER_AIM_TIME) {
+                const double spread = bal::AIM_SPREAD * e.prof().aim * st.aim
+                        * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED)
+                        * (e.flash > 0 ? 2.2 : 1.0);
+                fireEnemyShot(e, p, spread);
+                e.aimT = 0;
+                e.shotT = bal::SNIPER_CYCLE;
+            }
+        } else {
+            e.aimT = std::max(0.0, e.aimT - dt * 2.0);
+        }
+        return;
+    }
+
+    if (onTarget) {
         if (e.burstLeft <= 0 && e.shotT <= 0) {
-            e.burstLeft = bal::BURST_MIN + rand.nextInt(bal::BURST_MAX - bal::BURST_MIN + 1);
+            e.burstLeft = st.burstMin + rand.nextInt(st.burstMax - st.burstMin + 1);
         }
         if (e.burstLeft > 0 && e.shotT <= 0) {
-            double spread = bal::AIM_SPREAD * e.prof().aim
+            // Up close the aim tightens: rushing a soldier gets you shot.
+            const double close = d < bal::AIM_CLOSE_RANGE ? bal::AIM_CLOSE_MULT + (1.0 - bal::AIM_CLOSE_MULT) * d / bal::AIM_CLOSE_RANGE : 1.0;
+            double spread = bal::AIM_SPREAD * e.prof().aim * st.aim * close
                     * (e.moveSpeed > 10 ? bal::AIM_SPREAD_MOVING : 1.0)
                     * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED)
                     * (d > 900 ? 1.3 : 1.0)
@@ -1142,8 +1215,8 @@ void Game::enemyWeapon(Enemy& e, double dt) {
                     * (e.flash > 0 || e.stun > 0 ? 2.2 : 1.0);   // flinching from a hit
             fireEnemyShot(e, p, spread);
             e.burstLeft--;
-            e.shotT = e.burstLeft > 0 ? bal::SHOT_INTERVAL * (0.9 + rand.nextDouble() * 0.3)
-                    : bal::BURST_PAUSE_MIN + rand.nextDouble() * (bal::BURST_PAUSE_MAX - bal::BURST_PAUSE_MIN);
+            e.shotT = e.burstLeft > 0 ? bal::SHOT_INTERVAL * st.shotInterval * (0.9 + rand.nextDouble() * 0.3)
+                    : st.pauseMin + rand.nextDouble() * (st.pauseMax - st.pauseMin);
         }
         return;
     }
@@ -1151,20 +1224,22 @@ void Game::enemyWeapon(Enemy& e, double dt) {
     // Suppressive fire: just lost the player behind cover - pin the spot
     // they vanished at (only if that spot itself is in view, so rounds
     // hit the corner rather than passing through walls).
+    // A machine gunner keeps hammering the spot in long bursts for several seconds; a rifleman fires one burst.
+    const bool mg = e.type == EnemyType::MachineGunner;
     if (e.prof().suppresses && e.aw.atLeast(AwareState::Alert) && !e.canSee && e.hasLkp && !e.suppressed
-            && e.lostSightT > 0.25 && e.lostSightT < bal::SUPPRESS_WINDOW && e.shotT <= 0
-            && e.aw.sinceSeen < bal::SUPPRESS_WINDOW + 0.3 && e.lkpAge >= e.aw.sinceSeen - 0.3   // they saw it themselves
-            && std::hypot(e.lkp.x - e.x, e.lkp.y - e.y) < 1000 && facingOk(e.lkp) && los(e.x, e.y, e.lkp.x, e.lkp.y)) {
+            && e.lostSightT > 0.25 && e.lostSightT < st.suppressWindow && e.shotT <= 0
+            && e.aw.sinceSeen < st.suppressWindow + 0.3 && e.lkpAge >= e.aw.sinceSeen - 0.3   // they saw it themselves
+            && std::hypot(e.lkp.x - e.x, e.lkp.y - e.y) < (mg ? 1600 : 1000) && facingOk(e.lkp) && los(e.x, e.y, e.lkp.x, e.lkp.y)) {
         if (e.burstLeft <= 0) {
-            e.burstLeft = 3;
+            e.burstLeft = mg ? 6 + rand.nextInt(4) : 3;
             enemyVoice(e, Voice::SuppressingFire);
         }
-        fireEnemyShot(e, e.lkp, bal::AIM_SPREAD_SUPPRESS);
+        fireEnemyShot(e, e.lkp, bal::AIM_SPREAD_SUPPRESS * (mg ? 1.3 : 1.0));
         e.burstLeft--;
-        e.shotT = bal::SHOT_INTERVAL * 1.3;
+        e.shotT = bal::SHOT_INTERVAL * st.shotInterval * 1.3;
         if (e.burstLeft <= 0) {
-            e.suppressed = true;
-            e.shotT = bal::BURST_PAUSE_MAX;
+            e.suppressed = !mg;
+            e.shotT = mg ? st.pauseMin : bal::BURST_PAUSE_MAX;
         }
         return;
     }

@@ -171,6 +171,7 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
         itemDrops.clear();
     }
     const int main = nav.largestComponent();
+    const size_t first = enemies.size();
     std::vector<Vec2> placed;
     auto spot = [&]() {
         if (area == nullptr) {
@@ -216,8 +217,20 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
                 : r < 0.55 ? bal::Personality::Cautious
                 : r < 0.8 ? bal::Personality::Flanker
                 : bal::Personality::Sentry;
+        // The mix: mostly riflemen, a few machine gunners and snipers (more in later sections), each kind capped.
+        EnemyType type = rollEnemyType(enemy.stage);
+        const int cap = std::max(1, static_cast<int>(count * bal::POSTED_TYPE_CAP));
+        int same = 0;
+        for (size_t k = first; k < enemies.size(); k++) {
+            same += enemies[k].type == type;
+        }
+        if (type != EnemyType::Rifleman && same >= cap) {
+            type = EnemyType::Rifleman;
+        }
+        applyEnemyType(enemy, type);
         enemies.push_back(enemy);
     }
+    assignPosts(first, area);
     spawnEnemyPatrols();
     // Bystanders: a few on the open ground, a couple in each section of a staged map, fewer inside buildings.
     spawnCivilians(stage == -2 ? (rand.nextDouble() < 0.4 ? 1 : 0) : area != nullptr ? 2 : 4, area, stage);
@@ -254,6 +267,346 @@ void Game::spawnCivilians(int count, const IRect* area, int stage) {
         c.patrol.clear();
         c.tactic = Tactic::Patrol;
         enemies.push_back(c);
+    }
+}
+
+// ============================================================
+// ENEMY TYPES AND POSTS
+// ============================================================
+
+void Game::applyEnemyType(Enemy& e, EnemyType type) {
+    e.type = type;
+    const bal::TypeStats& st = e.stats();
+    e.health = e.maxHealth = st.health;
+    e.ammo = st.mag;
+    e.aimT = 0;
+    if (type != EnemyType::Rifleman) {
+        e.personality = bal::Personality::Sentry;   // holds the post, keen ears, keeps an angle
+    }
+}
+
+EnemyType Game::rollEnemyType(int stage) {
+    const int s = std::max(0, stage);
+    const double mg = std::min(bal::POSTED_TYPE_CAP, bal::MG_CHANCE + bal::MG_CHANCE_PER_STAGE * s);
+    const double sn = std::min(bal::POSTED_TYPE_CAP, bal::SNIPER_CHANCE + bal::SNIPER_CHANCE_PER_STAGE * s);
+    const double r = rand.nextDouble();
+    return r < mg ? EnemyType::MachineGunner : r < mg + sn ? EnemyType::Sniper : EnemyType::Rifleman;
+}
+
+Enemy& Game::spawnEnemy(EnemyType type, Vec2 pos, int stage) {
+    Enemy e(pos.x, pos.y, rand);
+    e.id = nextEnemyId++;
+    e.stage = stage == -2 ? stageAt(pos.x, pos.y) : stage;
+    if (type == EnemyType::Rifleman) {
+        const double r = rand.nextDouble();
+        e.personality = r < 0.4 ? bal::Personality::Aggressive : r < 0.7 ? bal::Personality::Flanker : bal::Personality::Cautious;
+    }
+    applyEnemyType(e, type);
+    e.post = pos;
+    if (e.posted()) {
+        setupPost(e);
+    } else {
+        e.patrol.push_back(e.post);
+        for (int k = 0; k < 3; k++) {
+            Vec2 p;
+            if (randomReachableNear(e.post, 250, 800, p)) {
+                e.patrol.push_back(p);
+            }
+        }
+        e.tactic = Tactic::Patrol;
+    }
+    enemies.push_back(e);
+    return enemies.back();
+}
+
+// A posted soldier guards his spot: a gunner looks down his gun, anyone else along the longest open view.
+void Game::setupPost(Enemy& e) {
+    e.post = {e.x, e.y};
+    e.patrol.clear();
+    if (e.nest >= 0 && e.nest < static_cast<int>(nests.size())) {
+        e.postFacing = nests[static_cast<size_t>(e.nest)].facing;
+    } else {
+        double bestLen = -1;
+        for (int k = 0; k < 8; k++) {
+            const double a = k * kPi / 4;
+            const RayHit hit = raycast(e.x, e.y, a, 3000, 0.5);
+            if (hit.dist > bestLen) {
+                bestLen = hit.dist;
+                e.postFacing = a;
+            }
+        }
+    }
+    e.facing = e.postFacing;
+    e.tactic = Tactic::Guard;
+}
+
+// A far-seeing spot near `from` (a sniper's post): the longest clear view, well away from the player.
+bool Game::sniperSpot(Vec2 from, const IRect* area, Vec2& out) {
+    const int main = nav.largestComponent();
+    double best = -1;
+    for (int t = 0; t < 36; t++) {
+        Vec2 s;
+        if (!randomReachableNear(from, 0, 1200, s, 6)) {
+            continue;
+        }
+        if ((area != nullptr && !area->contains(static_cast<int>(s.x), static_cast<int>(s.y))) || nav.componentAt(s.x, s.y) != main
+                || !enemyFree(s.x, s.y, 30) || std::hypot(s.x - player.x, s.y - player.y) < bal::SPAWN_CLEAR_DIST) {
+            continue;
+        }
+        double longest = 0, sum = 0;
+        for (int k = 0; k < 8; k++) {
+            const double len = raycast(s.x, s.y, k * kPi / 4, 3200, 0.5).dist;
+            longest = std::max(longest, len);
+            sum += len;
+        }
+        const double score = longest + sum * 0.1;
+        if (score > best) {
+            best = score;
+            out = s;
+        }
+    }
+    return best > 0;
+}
+
+// The soldiers spawned from `first` on: each free nest in reach gets a machine gunner (a rifleman is handed the gun
+// when no gunner was rolled, as long as a few riflemen are left), moved behind its sandbags; snipers move to a spot
+// with a long view.
+void Game::assignPosts(size_t first, const IRect* area) {
+    if (levelKind == 0 && enemies.size() > first) {
+        for (size_t n = 0; n < nests.size(); n++) {
+            const Nest& nest = nests[n];
+            if (area != nullptr ? !area->contains(static_cast<int>(nest.spot.x), static_cast<int>(nest.spot.y)) : !stages.empty()) {
+                continue;
+            }
+            bool manned = false;
+            for (const Enemy& e : enemies) {
+                manned = manned || (!e.dead && e.nest == static_cast<int>(n));
+            }
+            if (manned) {
+                continue;
+            }
+            int riflemen = 0;
+            for (size_t k = first; k < enemies.size(); k++) {
+                riflemen += enemies[k].type == EnemyType::Rifleman;
+            }
+            Enemy* pick = nullptr;
+            double bd = 1e18;
+            for (int pass = 0; pass < 2 && pick == nullptr; pass++) {
+                const EnemyType want = pass == 0 ? EnemyType::MachineGunner : EnemyType::Rifleman;
+                if (pass == 1 && riflemen < 3) {
+                    break;
+                }
+                for (size_t k = first; k < enemies.size(); k++) {
+                    Enemy& e = enemies[k];
+                    if (e.type != want || e.nest >= 0) {
+                        continue;
+                    }
+                    const double d = std::hypot(e.x - nest.spot.x, e.y - nest.spot.y);
+                    if (d < bd) {
+                        bd = d;
+                        pick = &e;
+                    }
+                }
+            }
+            if (pick == nullptr) {
+                continue;
+            }
+            applyEnemyType(*pick, EnemyType::MachineGunner);
+            pick->nest = static_cast<int>(n);
+            pick->x = nest.spot.x;
+            pick->y = nest.spot.y;
+        }
+    }
+    for (size_t k = first; k < enemies.size(); k++) {
+        Enemy& e = enemies[k];
+        Vec2 s;
+        if (e.type == EnemyType::Sniper && sniperSpot({e.x, e.y}, area, s)) {
+            e.x = s.x;
+            e.y = s.y;
+        }
+    }
+}
+
+// Does a nest with these walls, its gunner at `spot`, keep out of everyone's way? Open ground all round (no wall,
+// door, arch or stair close by, off the roads), on the main walkable area, well away from the start and the exit.
+bool Game::nestFits(const IRect (&r)[3], Vec2 spot) const {
+    int x0 = r[0].x, y0 = r[0].y, x1 = r[0].x + r[0].width, y1 = r[0].y + r[0].height;
+    for (const IRect& w : r) {
+        x0 = std::min(x0, w.x);
+        y0 = std::min(y0, w.y);
+        x1 = std::max(x1, w.x + w.width);
+        y1 = std::max(y1, w.y + w.height);
+    }
+    const int c = static_cast<int>(bal::NEST_CLEARANCE);
+    const IRect box{x0 - c, y0 - c, x1 - x0 + 2 * c, y1 - y0 + 2 * c};
+    if (box.x < 100 || box.y < 100 || box.x + box.width > mapW - 100 || box.y + box.height > mapH - 100 || wallsIntersect(box)) {
+        return false;
+    }
+    for (const DoorBox& d : doorBoxes) {
+        if (d.r.intersects(box)) {
+            return false;
+        }
+    }
+    const double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
+    auto nearRect = [&](const IRect& q, double clear) {
+        const double dx = std::max({static_cast<double>(q.x) - cx, 0.0, cx - (q.x + q.width)});
+        const double dy = std::max({static_cast<double>(q.y) - cy, 0.0, cy - (q.y + q.height)});
+        return std::hypot(dx, dy) < clear;
+    };
+    for (const Door& d : doors) {
+        if (nearRect(d.rect(), bal::NEST_DOOR_CLEAR)) {
+            return false;
+        }
+    }
+    for (const IRect& a : arches) {
+        if (nearRect(a, bal::NEST_DOOR_CLEAR)) {
+            return false;
+        }
+    }
+    for (const Stair& st : stairs) {
+        if (nearRect(st.rect, bal::NEST_DOOR_CLEAR)) {
+            return false;
+        }
+    }
+    for (const Road& rd : roads) {
+        const double vx = rd.b.x - rd.a.x, vy = rd.b.y - rd.a.y;
+        const double t = std::max(0.0, std::min(1.0, ((cx - rd.a.x) * vx + (cy - rd.a.y) * vy) / std::max(1e-9, vx * vx + vy * vy)));
+        if (std::hypot(cx - (rd.a.x + vx * t), cy - (rd.a.y + vy * t)) < rd.half + bal::NEST_CLEARANCE + (x1 - x0) / 2.0) {
+            return false;
+        }
+    }
+    if (std::hypot(cx - levelSpawn.x, cy - levelSpawn.y) < bal::NEST_SPAWN_CLEAR
+            || (!stages.empty() && std::hypot(cx - extraction.x, cy - extraction.y) < bal::NEST_DOOR_CLEAR + 200)) {
+        return false;
+    }
+    for (const Nest& o : nests) {
+        if (std::hypot(o.spot.x - spot.x, o.spot.y - spot.y) < bal::NEST_SPACING) {
+            return false;
+        }
+    }
+    return nav.componentAt(spot.x, spot.y) == nav.largestComponent() && outdoor(zoneAt(spot.x, spot.y));
+}
+
+// Machine-gun nests for the ground floor: one or two on an open map, one in most sections of a staged map (not
+// the first, where the player starts). Each is a U of sandbags open at the back, its gun pointing down the
+// longest open line. Placed with dice seeded by the map itself, so the round's own dice are untouched. A nest is
+// only kept if the main walkable area loses no more than the ground the nest itself stands on (no path is cut).
+void Game::buildNests() {
+    nests.clear();
+    if (levelKind != 0) {
+        return;
+    }
+    uint64_t seed = 1469598103934665603ull ^ (static_cast<uint64_t>(mapW) * 31) ^ (static_cast<uint64_t>(mapH) * 131);
+    for (const IRect& w : walls) {
+        seed = (seed ^ static_cast<uint64_t>(w.x * 7 + w.y * 13 + w.width * 17 + w.height)) * 1099511628211ull;
+    }
+    Rng nr(seed);
+    std::vector<std::pair<IRect, int>> regions;   // where to look, and the stage it belongs to
+    if (stages.empty()) {
+        const double area = static_cast<double>(mapW) * mapH / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
+        const int want = area > 1.5 ? 2 : 1;
+        for (int k = 0; k < want; k++) {
+            regions.push_back({IRect{0, 0, mapW, mapH}, -1});
+        }
+    } else {
+        for (size_t i = 1; i < stages.size(); i++) {
+            if (nr.nextDouble() < 0.75) {
+                regions.push_back({stages[i].area, static_cast<int>(i)});
+            }
+        }
+    }
+    auto mainCells = [&]() {
+        const int main = nav.largestComponent();
+        int n = 0;
+        for (int cy = 0; cy < nav.height(); cy++) {
+            for (int cx = 0; cx < nav.width(); cx++) {
+                n += nav.component(cx, cy) == main;
+            }
+        }
+        return n;
+    };
+    int cellsBefore = mainCells();
+    const int F = bal::NEST_FRONT, S = bal::NEST_SIDE, T = bal::NEST_THICK;
+    bool added = false;
+    for (const auto& reg : regions) {
+        const IRect& a = reg.first;
+        int navTries = 0;
+        for (int t = 0; t < 2500 && navTries < 6; t++) {
+            const Vec2 spot{a.x + 200 + nr.nextDouble() * std::max(1, a.width - 400), a.y + 200 + nr.nextDouble() * std::max(1, a.height - 400)};
+            if (!outdoor(zoneAt(spot.x, spot.y)) || !isFree(spot.x, spot.y, 60)) {
+                continue;
+            }
+            // The gun covers the longest open line from here (axis directions only: the bags are laid square).
+            int dir = 0;
+            double longest = -1;
+            for (int k = 0; k < 4; k++) {
+                const double len = raycast(spot.x, spot.y, k * kPi / 2, 3000, 0.5).dist;
+                if (len > longest) {
+                    longest = len;
+                    dir = k;
+                }
+            }
+            if (longest < 800) {
+                continue;   // nothing to cover
+            }
+            const int du = dir == 0 ? 1 : dir == 2 ? -1 : 0, dv = dir == 1 ? 1 : dir == 3 ? -1 : 0;   // the gun's direction
+            // Local (u along the gun, v across it) to a world rectangle.
+            auto rect = [&](int u0, int u1, int v0, int v1) {
+                const int sx = static_cast<int>(spot.x), sy = static_cast<int>(spot.y);
+                const int ax = sx + du * u0 - dv * v0, ay = sy + dv * u0 + du * v0;
+                const int bx = sx + du * u1 - dv * v1, by = sy + dv * u1 + du * v1;
+                return IRect{std::min(ax, bx), std::min(ay, by), std::abs(bx - ax), std::abs(by - ay)};
+            };
+            const IRect r[3] = {rect(40, 40 + T, -F / 2, F / 2), rect(40 + T - S, 40 + T, -F / 2, -F / 2 + T),
+                                rect(40 + T - S, 40 + T, F / 2 - T, F / 2)};
+            if (!nestFits(r, spot)) {
+                continue;
+            }
+            const size_t base = walls.size();
+            for (int k = 0; k < 3; k++) {
+                walls.push_back(r[k]);
+                wallMat.push_back(WallMat::Sandbag);
+                wallTint.push_back(static_cast<uint8_t>(k == 0 ? 1 + dir : 0));   // tint 1..4: the front wall carries the gun (pointing dir)
+                wallHeight.push_back(bal::NEST_HEIGHT);
+            }
+            buildWallGrid();
+            buildNav();
+            navTries++;
+            // The ground the nest and a soldier's width round it cover is all the walkable area may lose.
+            const int c = static_cast<int>(bal::NEST_CLEARANCE);
+            int x0 = r[0].x, y0 = r[0].y, x1 = r[0].x + r[0].width, y1 = r[0].y + r[0].height;
+            for (const IRect& w : r) {
+                x0 = std::min(x0, w.x);
+                y0 = std::min(y0, w.y);
+                x1 = std::max(x1, w.x + w.width);
+                y1 = std::max(y1, w.y + w.height);
+            }
+            const int allowed = ((x1 - x0 + 2 * c) / NavGrid::CELL + 1) * ((y1 - y0 + 2 * c) / NavGrid::CELL + 1);
+            const int cellsAfter = mainCells();
+            if (cellsBefore - cellsAfter > allowed || nav.componentAt(spot.x, spot.y) != nav.largestComponent()) {
+                walls.resize(base);
+                wallMat.resize(base);
+                wallTint.resize(base);
+                wallHeight.resize(base);
+                buildWallGrid();
+                buildNav();
+                continue;
+            }
+            cellsBefore = cellsAfter;
+            Nest n;
+            n.spot = spot;
+            n.facing = dir * kPi / 2;
+            n.stage = reg.second;
+            for (int k = 0; k < 3; k++) {
+                n.walls[k] = static_cast<int>(base) + k;
+            }
+            nests.push_back(n);
+            added = true;
+            break;
+        }
+    }
+    if (added) {
+        onMapBuilt();
     }
 }
 
@@ -457,7 +810,9 @@ bool Game::los(double x1, double y1, double x2, double y2, double minHeight) con
     traverseGrid(x1, y1, ca, sa, distance, gridW, gridH, [&](int k, double, double) {
         for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
             const int wi = gridItems[j];
-            if (wallHeight[wi] >= minHeight && !(wallTint[wi] & (kTintStep | kTintVoid))
+            // Shelving racks are open frames: sight passes between the shelves (they still block movement, and
+            // rounds hit them as before).
+            if (wallHeight[wi] >= minHeight && !(wallTint[wi] & (kTintStep | kTintVoid)) && wallMat[wi] != WallMat::Rack
                 && segmentHitsBox(x1, y1, ca, sa, distance, walls[wi])) {
                 // Sight goes through a window with no glass in it.
                 if (!brokenPanes.empty() && isWindowWall(wi)) {

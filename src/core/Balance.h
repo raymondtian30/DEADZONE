@@ -104,15 +104,17 @@ inline constexpr double AIM_SPREAD = 0.05;         // radians, 1 sigma-ish
 inline constexpr double AIM_SPREAD_MOVING = 1.5;   // multiplier while the shooter moves
 inline constexpr double AIM_SPREAD_TARGET_SPEED = 1.0 / 420.0;  // per unit/s of player speed
 inline constexpr double AIM_SPREAD_SUPPRESS = 0.14;
+inline constexpr double AIM_CLOSE_RANGE = 500;     // inside this the spread tightens (point-blank rushes get punished)
+inline constexpr double AIM_CLOSE_MULT = 0.72;     // ...to this share at the muzzle, easing back to 1 at AIM_CLOSE_RANGE
 inline constexpr int BURST_MIN = 2;
 inline constexpr int BURST_MAX = 5;
-inline constexpr double SHOT_INTERVAL = 0.13;
-inline constexpr double BURST_PAUSE_MIN = 0.55;
-inline constexpr double BURST_PAUSE_MAX = 1.3;
+inline constexpr double SHOT_INTERVAL = 0.11;      // was 0.13
+inline constexpr double BURST_PAUSE_MIN = 0.45;    // was 0.55
+inline constexpr double BURST_PAUSE_MAX = 1.1;     // was 1.3
 inline constexpr int ENEMY_MAG = 24;
 inline constexpr double ENEMY_RELOAD_TIME = 2.3;
-inline constexpr double ENEMY_DAMAGE_MIN = 5.25;   // 25 % below the old 7 to 13
-inline constexpr double ENEMY_DAMAGE_MAX = 9.75;
+inline constexpr double ENEMY_DAMAGE_MIN = 10.5;   // twice the old 5.25 to 9.75: running straight at a rifle is no longer a plan
+inline constexpr double ENEMY_DAMAGE_MAX = 19.5;
 inline constexpr double ENEMY_RANGE = 1500;
 inline constexpr double SUPPRESS_WINDOW = 1.4;     // s after losing sight
 inline constexpr double FACING_TOLERANCE = 0.22;   // must face the target this closely to fire
@@ -293,6 +295,81 @@ inline constexpr double CAR_KNOCK_DECAY = 6;   // how fast a knocked body slides
 inline constexpr double GRENADE_FUSE = 2.2;
 inline constexpr double GRENADE_RADIUS = 370;
 inline constexpr double GRENADE_DAMAGE = 140;
+
+// ---- enemy types (Entities.h EnemyType) ----
+// Each type scales the shared rifle numbers above. Machine gunners and snipers hold posts (sandbag nests,
+// far or high spots) and fight from them instead of manoeuvring.
+struct TypeStats {
+    const char* name;
+    double health;
+    double damage;         // multiplier on ENEMY_DAMAGE_MIN..MAX
+    double shotInterval;   // multiplier on SHOT_INTERVAL
+    int burstMin, burstMax;
+    double pauseMin, pauseMax;   // seconds between bursts
+    double aim;            // spread multiplier on top of the personality's
+    double range;          // firing range
+    double turn;           // turn-rate multiplier
+    int mag;
+    double reload;         // seconds
+    double suppressWindow; // seconds after losing sight during which suppressive bursts go on
+};
+
+inline const TypeStats& typeStats(int type) {
+    static const TypeStats kTypes[] = {
+        // name           hp   dmg  int   burst  pause       aim   range turn  mag  reload supp
+        {"RIFLEMAN",      60,  1.0, 1.0,  BURST_MIN, BURST_MAX, BURST_PAUSE_MIN, BURST_PAUSE_MAX, 0.9, ENEMY_RANGE, 1.0, ENEMY_MAG, ENEMY_RELOAD_TIME, SUPPRESS_WINDOW},
+        {"MACHINE GUNNER", 160, 0.85, 0.6, 7, 13, 0.8, 1.5,   1.25, 1700, 0.35, 100, 5.0,  4.5},
+        {"SNIPER",        50,  3.6, 1.0,  1, 1,  0.0, 0.0,  0.18, 3200, 0.7,  5,   3.0,  0.0},
+    };
+    return kTypes[type < 0 || type > 2 ? 0 : type];
+}
+inline constexpr double SNIPER_AIM_TIME = 1.6;     // seconds on target (the glint and laser show) before the shot
+inline constexpr double SNIPER_CYCLE = 2.4;        // bolt work between shots
+inline constexpr double SNIPER_GLINT_MIN = 0.35;   // the glint shows once the aim has built this far (share of the aim time)
+// How a garrison is mixed: chances per soldier, growing with the stage of a staged map.
+inline constexpr double MG_CHANCE = 0.07, MG_CHANCE_PER_STAGE = 0.03;
+inline constexpr double SNIPER_CHANCE = 0.07, SNIPER_CHANCE_PER_STAGE = 0.03;
+inline constexpr double POSTED_TYPE_CAP = 0.2;     // at most this share of each kind, however late the stage
+// Machine-gun nests (Game::buildNests): a U of sandbags with the gun on the front wall.
+inline constexpr int NEST_FRONT = 210, NEST_SIDE = 140, NEST_THICK = 44;
+inline constexpr float NEST_HEIGHT = 0.34f;
+inline constexpr double NEST_CLEARANCE = 70;       // free ground kept all round a nest (no wall this close: a soldier walks round it)
+inline constexpr double NEST_DOOR_CLEAR = 320;     // nor a doorway or stair this close
+inline constexpr double NEST_SPAWN_CLEAR = 2200;   // nor the player's start
+inline constexpr double NEST_SPACING = 1400;       // between two nests
+
+// ---- the reinforcement helicopter (Game::updateHeli, GameHeli.cpp) ----
+// The first time a stage (or an open map) goes from stealth to a raid, a transport is called in: it flies over the
+// map, hovers over open ground near you and its soldiers fast-rope down one at a time. Shoot it down (bullets,
+// grenades) and everyone still aboard dies with it.
+inline constexpr double HELI_HEALTH = 1750;
+inline constexpr int HELI_CAPACITY = 25;           // soldiers it can carry
+inline constexpr int HELI_CARGO_FIRST = 10;        // aboard on the first stage of a staged map...
+inline constexpr int HELI_CARGO_PER_STAGE = 7;     // ...and this many more per later stage
+inline constexpr int HELI_CARGO_OPEN = 15;         // on a map without stages
+inline int heliCargo(int stage) {
+    const int n = stage < 0 ? HELI_CARGO_OPEN : HELI_CARGO_FIRST + HELI_CARGO_PER_STAGE * stage;
+    return n < 1 ? 1 : n > HELI_CAPACITY ? HELI_CAPACITY : n;
+}
+inline constexpr double HELI_DELAY_MIN = 8, HELI_DELAY_MAX = 15;   // seconds from the alarm to the heli coming in
+inline constexpr double HELI_SCALE = 48;           // world units per metre of the model
+inline constexpr double HELI_APPROACH = 4200;      // it starts this far out, beyond the hover point
+inline constexpr double HELI_SPEED = 560;          // cruise speed (units/s), slowing into the hover
+inline constexpr double HELI_CRUISE_Z = 900;       // flying height of its belly (units; a storey is 170)
+inline constexpr double HELI_HOVER_Z = 430;        // hovering height of its belly
+inline constexpr double HELI_TURN = 1.1;           // rad/s turning to face you in the hover
+inline constexpr double HELI_HOVER_MIN = 350, HELI_HOVER_MAX = 1200;   // hover point distance from you...
+inline constexpr double HELI_HOVER_FAR = 2600;     // ...searched out to this before giving up on "near"
+inline constexpr double HELI_SPOT_CLEAR = 150;     // no wall or prop this close to the hover point
+inline constexpr double HELI_DROP_MIN = 0.5, HELI_DROP_MAX = 0.8;   // seconds between two soldiers leaving
+inline constexpr double HELI_ROPE_TIME = 1.3;      // seconds sliding down the rope
+inline constexpr double HELI_LEAVE_AFTER = 2.0;    // seconds it lingers once empty, then flies off
+inline constexpr double HELI_BLAST_MULT = 2.0;     // explosions hurt it this much more than a soldier
+inline constexpr double HELI_FALL_G = 420;         // units/s^2 when shot down
+inline constexpr double HELI_WRECK_RADIUS = 260;   // the crash only hurts what is this close
+inline constexpr double HELI_WRECK_DAMAGE = 120;
+inline constexpr double HELI_WRECK_BURN = 40;      // seconds the wreck burns
+inline constexpr int HELI_REWARD = 250;            // money for shooting it down
 
 // ---- personalities ----
 enum class Personality { Aggressive, Cautious, Flanker, Sentry };

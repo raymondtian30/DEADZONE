@@ -57,6 +57,7 @@ void Game::loadLevel(int layout) {
     levelSpawn = level.spawn;
     onMapBuilt();
     setupStages(level);
+    buildNests();   // machine-gun nests (sandbags) on the ground floor, clear of doors, stairs and paths
     resetRound();
 }
 
@@ -76,6 +77,7 @@ void Game::onMapBuilt() {
 
 void Game::resetRound() {
     aimLatched = false;
+    resetHeli();
     inspectT = -1;
     paneAge.clear();
     bullets.clear();

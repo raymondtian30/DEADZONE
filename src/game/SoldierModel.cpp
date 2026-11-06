@@ -76,8 +76,66 @@ const Model& fullRifle() {
     return m;
 }
 
+// A muzzle flash at distance z along the barrel.
+void muzzleFlash(Model& r, double z) {
+    const RGBA outer(255, 176, 60, 200), core(255, 246, 210, 245);
+    r.quad({-0.05, 0, z}, {0.05, 0, z}, {0.02, 0, z + 0.105}, {-0.02, 0, z + 0.105}, outer, 0, true, true);
+    r.quad({0, -0.05, z}, {0, 0.05, z}, {0, 0.02, z + 0.105}, {0, -0.02, z + 0.105}, outer, 0, true, true);
+    r.quad({-0.02, -0.02, z + 0.005}, {0.02, -0.02, z + 0.005}, {0.02, 0.02, z + 0.005}, {-0.02, 0.02, z + 0.005}, core, 0, true, true);
+}
+
+// A belt-fed machine gun (the machine gunner's): heavy receiver, ammo box on the left, perforated barrel shroud,
+// carry handle and a folded bipod. Same frame as the rifle; grip and handguard where the hands expect them.
+Model buildMachineGun(bool muzzle) {
+    Model r;
+    const RGBA gun(28, 29, 32), gunLight(60, 62, 66), box(70, 78, 52), belt(176, 140, 64);
+    r.box({-0.016, -0.046, 0.0}, {0.016, 0.016, 0.13}, gun);                       // stock
+    r.box({-0.024, -0.026, 0.12}, {0.024, 0.034, 0.32}, gun);                      // receiver
+    r.boxRot({0, -0.05, 0.165}, {0.011, 0.03, 0.013}, Mat3::rotX(-0.35), gun);     // pistol grip
+    r.box({-0.074, -0.082, 0.18}, {-0.026, -0.008, 0.27}, box);                     // ammo box
+    r.box({-0.03, -0.012, 0.2}, {-0.022, 0.02, 0.25}, belt);                       // belt into the feed tray
+    r.box({-0.02, -0.024, 0.29}, {0.02, 0.022, 0.42}, gunLight);                   // handguard
+    r.cylinder({0, 0, 0.42}, {0, 0, 0.62}, 0.014, 0.014, 8, gun);                  // barrel shroud
+    r.cylinder({0, 0, 0.62}, {0, 0, 0.7}, 0.009, 0.009, 6, gun);                   // barrel
+    r.box({-0.006, 0.034, 0.17}, {0.006, 0.062, 0.3}, gun);                        // carry handle
+    r.cylinder({0.0, -0.014, 0.6}, {0.034, -0.03, 0.42}, 0.004, 0.004, 4, gunLight);    // bipod legs, folded
+    r.cylinder({0.0, -0.014, 0.6}, {-0.034, -0.03, 0.42}, 0.004, 0.004, 4, gunLight);
+    if (muzzle) {
+        muzzleFlash(r, 0.7);
+    }
+    return r;
+}
+
+// A bolt-action sniper rifle (the sniper's): long thin barrel, a big scope with a bright objective lens, cheek pad.
+Model buildSniperRifle(bool muzzle) {
+    Model r;
+    const RGBA stock(66, 74, 50), gun(26, 27, 30), scope(16, 17, 19), lens(150, 200, 230);
+    r.box({-0.015, -0.05, 0.0}, {0.015, 0.014, 0.16}, stock);                      // stock
+    r.box({-0.016, 0.014, 0.04}, {0.016, 0.03, 0.13}, stock);                      // cheek pad
+    r.box({-0.017, -0.026, 0.16}, {0.017, 0.022, 0.42}, stock);                    // fore-end
+    r.boxRot({0, -0.05, 0.18}, {0.011, 0.03, 0.013}, Mat3::rotX(-0.35), stock);    // grip
+    r.box({-0.012, -0.004, 0.17}, {0.012, 0.026, 0.3}, gun);                       // action
+    r.box({0.012, 0.01, 0.22}, {0.034, 0.016, 0.228}, gun);                        // bolt handle
+    r.cylinder({0, 0.006, 0.3}, {0, 0.006, 0.76}, 0.007, 0.006, 6, gun);           // barrel
+    r.cylinder({0, 0.006, 0.76}, {0, 0.006, 0.8}, 0.011, 0.011, 6, gun);           // muzzle brake
+    r.cylinder({0, 0.058, 0.13}, {0, 0.058, 0.36}, 0.016, 0.016, 8, scope);        // scope tube
+    r.cylinder({0, 0.058, 0.33}, {0, 0.058, 0.4}, 0.016, 0.024, 8, scope);         // objective bell
+    r.cylinder({0, 0.058, 0.4}, {0, 0.058, 0.402}, 0.021, 0.021, 8, lens);         // the lens that glints
+    r.box({-0.006, 0.026, 0.2}, {0.006, 0.044, 0.29}, scope);                      // scope mounts
+    if (muzzle) {
+        muzzleFlash(r, 0.8);
+    }
+    return r;
+}
+
 // The rifle in its own frame: butt at the origin, barrel along +z, top up.
-Model buildRifle(bool muzzle, bool detail) {
+Model buildRifle(bool muzzle, bool detail, int kind = 0) {
+    if (kind == 1) {
+        return buildMachineGun(muzzle);
+    }
+    if (kind == 2) {
+        return buildSniperRifle(muzzle);
+    }
     Model r;
     if (detail) {
         r = fullRifle();
@@ -95,10 +153,7 @@ Model buildRifle(bool muzzle, bool detail) {
     r.cylinder({0, 0, 0.535}, {0, 0, 0.575}, 0.011, 0.011, 6, gun);               // flash hider
     }
     if (muzzle) {
-        const RGBA outer(255, 176, 60, 200), core(255, 246, 210, 245);
-        r.quad({-0.05, 0, 0.575}, {0.05, 0, 0.575}, {0.02, 0, 0.68}, {-0.02, 0, 0.68}, outer, 0, true, true);
-        r.quad({0, -0.05, 0.575}, {0, 0.05, 0.575}, {0, 0.02, 0.68}, {0, -0.02, 0.68}, outer, 0, true, true);
-        r.quad({-0.02, -0.02, 0.58}, {0.02, -0.02, 0.58}, {0.02, 0.02, 0.58}, {-0.02, 0.02, 0.58}, core, 0, true, true);
+        muzzleFlash(r, 0.575);
     }
     return r;
 }
@@ -444,7 +499,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
         butt = butt + (reach - support);
         arm(shoulderL, butt + R.mul(supportLocal), V3{-0.6, -1, 0}, -1);
         arm(shoulderR, butt + R.mul(gripLocal), V3{1, -0.7, -0.4}, 1);
-        up.appendXf(buildRifle(p.muzzle, detail), R, butt);
+        up.appendXf(buildRifle(p.muzzle, detail, p.weapon), R, butt);
     } else {
         for (int s = -1; s <= 1; s += 2) {
             V3 target, pole;

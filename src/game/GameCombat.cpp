@@ -1113,6 +1113,7 @@ void Game::updateGame(double dt) {
     updateWellFire(dt);
     simulateOtherFloors(dt);
     updateEnemies(dt);
+    updateHeli(dt);
     updateCars(dt);
     updateStages(dt);
     updateProjectiles(dt);
@@ -1565,6 +1566,7 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
         }
     }
     damageWallsNear(x, y, radius, damage * 1.5);
+    heliBlast(x, y, radius, damage);   // the reinforcement helicopter, if the blast reaches up to its hull
     for (size_t ci = 0; ci < cars.size(); ci++) {
         const double cd = std::hypot(cars[ci].x - x, cars[ci].y - y);
         if (!cars[ci].wrecked && cd < radius + bal::CAR_LEN / 2) {
@@ -1786,8 +1788,32 @@ void Game::updateProjectiles(double dt) {
         // vVel set at spawn). Spread only decides the final height.
         const double flown = bullet.age * bullet.speed;   // age was advanced by update() above
         const double h0 = bullet.height01;                // height at the start of this step
+        const double sky0 = bullet.skyH > -1e8 ? bullet.skyH : h0;
         bullet.vVel -= cfg::BULLET_DROP * dt;             // gravity
-        bullet.height01 += (bullet.vVel + (flown < bullet.convDist ? bullet.vConv : 0.0)) * dt;
+        const double climb = (bullet.vVel + (flown < bullet.convDist ? bullet.vConv : 0.0)) * dt;
+        bullet.height01 += climb;
+        bullet.skyH = sky0 + climb;
+        // Up at the reinforcement helicopter: out of doors a round climbs freely (the clamp below is only the
+        // floor and ceiling of this storey), so its hull is tested against the unclamped flight.
+        if (bullet.storey == 0 && curLevel == 0 && outdoor(zoneAt(bullet.px, bullet.py))) {
+            const double along = heliHitAlong(bullet.px, bullet.py, sky0 * cfg::WALL_WORLD_HEIGHT, bullet.x, bullet.y,
+                                              bullet.skyH * cfg::WALL_WORLD_HEIGHT);
+            const double hx = bullet.px + (bullet.x - bullet.px) * std::max(0.0, along);
+            const double hy = bullet.py + (bullet.y - bullet.py) * std::max(0.0, along);
+            const double hz = sky0 + (bullet.skyH - sky0) * std::max(0.0, along);
+            if (along >= 0 && (hz > 1.05 || los(bullet.px, bullet.py, hx, hy, std::max(0.05, std::min(0.95, hz))))) {
+                damageHeli(bullet.damage);
+                hitSound();
+                hitMarkerT = 0.22;
+                hitMarkerKill = !heli_.flying();
+                shotsHit++;
+                Particle spark(hx, hy, (rand.nextDouble() - 0.5) * 120, (rand.nextDouble() - 0.5) * 120, 0.25,
+                               RGBA(255, 220, 150), 3);
+                spark.height01 = hz;
+                particles.push_back(spark);
+                continue;
+            }
+        }
         // Gone up or down a stairwell: it flies in the floor there.
         if (bullet.storey != 0) {
             if (flyWellRound(bullet)) {

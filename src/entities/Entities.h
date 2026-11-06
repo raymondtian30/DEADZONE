@@ -108,12 +108,24 @@ enum class Tactic : uint8_t {
 
 const char* tacticName(Tactic t);
 
+// What kind of soldier (bal::typeStats has the numbers). Machine gunners and snipers hold a post.
+enum class EnemyType : uint8_t {
+    Rifleman,       // the standard soldier: accurate at mid range, manoeuvres
+    MachineGunner,  // long suppressive bursts, slow to turn, tough; fights from a sandbag nest or a fixed post
+    Sniper,         // one slow, heavy shot after a visible aim (scope glint, laser); stays in place
+};
+inline constexpr int kEnemyTypeCount = 3;
+
 struct Enemy {
     // ---- identity ----
     int id = 0;
     bal::Personality personality = bal::Personality::Aggressive;
     int variant;
     int stage = -1;            // the section of a staged map this soldier belongs to (-1: none)
+    EnemyType type = EnemyType::Rifleman;
+    int nest = -1;             // the machine-gun nest (Game::nests) this gunner mans (-1: none)
+    double aimT = 0;           // sniper: seconds the aim has been held on the target (the glint / laser grow)
+    bool heliborne = false;    // came in on the reinforcement helicopter (Game::heliLand)
     // Civilians wear ordinary clothes and carry nothing in view. Most are harmless, and shooting one costs
     // points and money; they only turn hostile by picking up a dropped gun (Game::updateCivilian).
     bool civilian = false;     // currently counts as a harmless civilian
@@ -225,6 +237,9 @@ struct Enemy {
     }
 
     const bal::Profile& prof() const { return bal::profile(personality); }
+    const bal::TypeStats& stats() const { return bal::typeStats(static_cast<int>(type)); }
+    // Machine gunners and snipers hold their post: no flanking, pushing or searching away from it.
+    bool posted() const { return type != EnemyType::Rifleman && !civilian && !civvies; }
 };
 
 // A car driving a road (world/MapLayout.h Road) up and down: it keeps to the right-hand lane, turns round at
@@ -253,6 +268,7 @@ struct Bullet {
     double vVel = 0.0;      // height gained per second from where the crosshair points (looking up / down)
     double vConv = 0.0;     // extra climb per second until the round reaches the crosshair line...
     double convDist = 0.0;  // ...this many units from the muzzle; after that it flies level with that line
+    double skyH = -1e9;     // player round: its height without the floor / ceiling clamp (up at a helicopter); unset below -1e8
     double age = 0;
     double speed = cfg::PLAYER_BULLET_SPEED;
     double life = cfg::PLAYER_BULLET_LIFE;

@@ -514,6 +514,25 @@ int Game::texturedWallRgb(int albedo, double lit, double fog, bool highlight, bo
     return (clamp255(r) << 16) | (clamp255(g) << 8) | clamp255(b);
 }
 
+// Is this point of a shelving rack's face open (an empty bay, or the space between a shelf's cartons and the beam
+// above)? Uprights, beams and cartons are solid. `along` runs along the rack, v01 from its top (0) to the floor (1).
+// The raycaster draws nothing there, so whatever stands behind the rack shows through.
+bool Game::rackOpen(double along, double v01) {
+    const double bay = std::fmod(std::fabs(along), 170.0);
+    const double shelf = std::max(0.0, std::min(3.999, v01 * 4));
+    const int shelfI = static_cast<int>(shelf);
+    const double fs = shelf - shelfI;
+    if (bay < 12 || fs < 0.07) {
+        return false;   // an upright or a beam
+    }
+    const uint32_t h = materialNoise(static_cast<int>(std::floor(along / 170.0)), shelfI);
+    if ((h >> 28) < 4) {
+        return true;    // an empty bay
+    }
+    const double carton = 0.5 + 0.4 * ((h >> 20) & 7) / 7.0;   // share of the shelf's height the cartons fill
+    return fs < 1.0 - carton;
+}
+
 // Per-material wall albedo (0xRRGGBB, before lighting and fog). Concrete
 // uses the photo texture; the rest are procedural patterns that borrow the
 // photo's luminance as grit so they do not look flat.
@@ -652,7 +671,7 @@ int Game::materialRgbBase(int wallIdx, bool xFace, double along, double v01, int
                 r = 42; g = 78; b = 148;   // blue beam
             } else {
                 uint32_t h = materialNoise(static_cast<int>(std::floor(along / 170.0)), shelfI);
-                if ((h >> 28) < 4) {
+                if ((h >> 28) < 4 || rackOpen(along, v01)) {   // (the raycaster leaves these see-through)
                     r = 26; g = 27; b = 30;  // empty bay
                 } else {
                     int v = static_cast<int>(h >> 27 & 15) - 7;

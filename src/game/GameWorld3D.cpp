@@ -543,6 +543,24 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                         }
                     }
                 }
+                if (tint >= 1 && tint <= 4) {
+                    // The front wall of a machine-gun nest (Game::buildNests): a gun on a low tripod on top, its barrel
+                    // pointing out (tint - 1: 0 east, 1 south, 2 west, 3 north).
+                    const int dir = tint - 1;
+                    const float fx = dir == 0 ? 1.0f : dir == 2 ? -1.0f : 0.0f, fy = dir == 1 ? 1.0f : dir == 3 ? -1.0f : 0.0f;
+                    auto at = [&](float u0, float u1, float v0, float v1, float z0, float z1, uint32_t rgb) {
+                        const float ax = cxw + fx * u0 - fy * v0, ay = cyw + fy * u0 + fx * v0;
+                        const float bx = cxw + fx * u1 - fy * v1, by = cyw + fy * u1 + fx * v1;
+                        m.box(std::min(ax, bx), std::min(ay, by), z0, std::max(ax, bx), std::max(ay, by), z1, rgb, kPlastic);
+                    };
+                    const uint32_t steel = 0x222326, olive = 0x4a5234;
+                    at(-6, 6, -5, -4, top, top + 7, steel);                    // tripod legs
+                    at(-6, 6, 4, 5, top, top + 7, steel);
+                    at(-14, 10, -3, 3, top + 7, top + 13, steel);              // receiver
+                    at(-12, -2, -10, -3, top + 4, top + 11, olive);            // ammo box
+                    at(10, 38, -1.2f, 1.2f, top + 9, top + 11.4f, steel);      // barrel
+                    at(-22, -14, -2, 2, top + 6, top + 11, steel);             // stock
+                }
                 break;
             }
             case WallMat::Desk: {
