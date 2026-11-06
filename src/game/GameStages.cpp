@@ -80,6 +80,7 @@ void Game::spawnStageEnemies() {
     enemies.clear();
     grenades.clear();
     gunDrops.clear();
+    itemDrops.clear();
     for (size_t i = 0; i < stages.size(); i++) {
         const IRect& a = stages[i].area;
         const int count = std::max(4, std::min(7, static_cast<int>(static_cast<double>(a.width) * a.height / 1300000.0)));

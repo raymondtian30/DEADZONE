@@ -16,6 +16,15 @@ struct GunDrop {
     double x, y;
 };
 
+// Something the player dropped from the backpack, lying on the floor: F picks it up again.
+struct ItemDrop {
+    double x, y;
+    int kind;    // inv::Kind: Mag, Box, Medkit or Util
+    int gun;     // Mag / Box: the weapon id the ammo is for
+    int rounds;
+    int util;    // Util: loadout::UtilType
+};
+
 struct Player {
     double x = 0;
     double y = 0;

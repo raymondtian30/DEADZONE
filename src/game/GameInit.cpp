@@ -89,6 +89,7 @@ void Game::resetRound() {
     radioQueue.clear();
     grenades.clear();
     gunDrops.clear();
+    itemDrops.clear();
     fireballs.clear();
     shake = 0;
     civilianNoticeT = 0;
@@ -394,6 +395,10 @@ void Game::medkitKey() {
 void Game::interactKey() {
     if (player.health <= 0 || doorInFront() >= 0) {
         return;   // a door is in front: the held interact key opens it (or picks the lock)
+    }
+    if (nearestItemDrop() >= 0) {
+        pickUpItem();   // something you dropped is at your feet
+        return;
     }
     intimidate();
 }

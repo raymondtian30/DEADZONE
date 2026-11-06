@@ -109,6 +109,7 @@ void Game::renderScene(Canvas& g) {
     drawThirdPersonPlayer(g);
     drawEnemies(g);
     drawGunDrops(g);
+    drawItemDrops(g);
     drawGrenades(g);
     drawTrajectory(g);
     drawParticles(g);
@@ -1011,6 +1012,66 @@ void Game::drawGunDrops(Canvas& g) const {
         g.fillRect(sx - r * 0.1, floorY - r * 0.3, r * 0.4, r * 0.5);   // grip
         g.setColor(RGBA(120, 124, 130));
         g.fillRect(sx - r, floorY - r * 0.55, r * 1.5, std::max(1.0, r * 0.07));   // highlight
+    }
+}
+
+// Things dropped from the backpack, lying on the floor with a soft shadow; the nearest one in reach gets a prompt.
+void Game::drawItemDrops(Canvas& g) const {
+    const int near = nearestItemDrop();
+    for (size_t i = 0; i < itemDrops.size(); i++) {
+        const ItemDrop& it = itemDrops[i];
+        int sx;
+        double depth;
+        if (!worldToScreen(it.x, it.y, sx, depth) || occluded(sx, depth)) {
+            continue;
+        }
+        const double r = std::max(4.0, std::min(46.0, 3000.0 * zoomK() / std::max(40.0, depth)));
+        const int floorY = projectHeight(std::max(1.0, depth), 0).y;
+        TiltScope tilt(g, *this, sx, floorY);
+        if (!tilt.ok) {
+            continue;
+        }
+        g.setColor(RGBA(0, 0, 0, 80));
+        g.fillOval(sx - r * 1.1, floorY - r * 0.25, r * 2.2, std::max(2.0, r * 0.45));
+        const double bx = sx - r * 0.6, by = floorY - r * 0.7;
+        switch (static_cast<inv::Kind>(it.kind)) {
+            case inv::Kind::Mag:
+                g.setColor(RGBA(46, 48, 54));
+                g.fillRect(bx, by, r * 1.2, r * 0.7);
+                g.setColor(RGBA(190, 160, 70));
+                g.fillRect(bx + r * 0.1, by + r * 0.05, r * 0.25, std::max(1.0, r * 0.12));   // the top round
+                g.setColor(RGBA(120, 124, 130));
+                g.fillRect(bx, by, r * 1.2, std::max(1.0, r * 0.08));
+                break;
+            case inv::Kind::Box:
+                g.setColor(RGBA(84, 96, 58));
+                g.fillRect(bx, by, r * 1.2, r * 0.7);
+                g.setColor(RGBA(210, 190, 90));
+                g.fillRect(bx + r * 0.15, by + r * 0.2, r * 0.9, std::max(1.0, r * 0.14));
+                g.setColor(RGBA(40, 48, 28));
+                g.drawRect(bx, by, r * 1.2, r * 0.7);
+                break;
+            case inv::Kind::Medkit:
+                g.setColor(RGBA(238, 238, 236));
+                g.fillRect(bx, by, r * 1.2, r * 0.75);
+                g.setColor(RGBA(200, 30, 30));
+                g.fillRect(sx - r * 0.1, by + r * 0.1, r * 0.2, r * 0.55);
+                g.fillRect(sx - r * 0.3, by + r * 0.27, r * 0.6, r * 0.2);
+                break;
+            default:
+                drawGrenadeSprite(g, sx, floorY - r * 0.55, r * 0.55, (it.x + it.y) * 0.04, 0.0, it.util);
+                break;
+        }
+        if (static_cast<int>(i) == near) {
+            g.setFont(15, true);
+            const std::string hint = "F  PICK UP  " + itemDropName(it);
+            const int hw = g.stringWidth(hint);
+            const int hy = std::max(70, std::min(HEIGHT - 190, static_cast<int>(floorY - r * 2.4 - 34)));
+            g.setColor(RGBA(0, 0, 0, 150));
+            g.fillRoundRect(sx - hw / 2 - 14, hy, hw + 28, 28, 14, 14);
+            g.setColor(pal::White);
+            g.drawString(hint, sx - hw / 2, hy + 19);
+        }
     }
 }
 

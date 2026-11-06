@@ -168,6 +168,7 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
         enemies.clear();
         grenades.clear();
         gunDrops.clear();
+        itemDrops.clear();
     }
     const int main = nav.largestComponent();
     std::vector<Vec2> placed;
@@ -754,6 +755,42 @@ RayHit Game::raycastBeyond(const RayHit& through, double angle, double maxDist, 
         }
     }
     return far;
+}
+
+// A grenade that meets a window pane at window height goes through it (the pane of an intact window breaks) and
+// carries on outside; false when there is no pane there or no room on the far side.
+bool Game::grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const {
+    if (gr.h < windows::kLow || gr.h > windows::kHigh) {
+        return false;
+    }
+    const double speed = std::hypot(gr.vx, gr.vy);
+    if (speed < 1) {
+        return false;
+    }
+    const double ca = gr.vx / speed, sa = gr.vy / speed;
+    const RayHit h = raycast(gr.x, gr.y, std::atan2(gr.vy, gr.vx), speed * dt + 8, gr.h);
+    if (h.idx < 0) {
+        return false;
+    }
+    const int key = paneKey(h.idx, h.hx, h.hy);
+    if (key < 0) {
+        return false;
+    }
+    const double exitT = rayBoxExit(gr.x, gr.y, ca, sa, walls[static_cast<size_t>(h.idx)]);
+    const double nx = gr.x + ca * (exitT + 7), ny = gr.y + sa * (exitT + 7);
+    if (!isFree(nx, ny, 5)) {
+        return false;
+    }
+    const bool intact = !paneBroken(key);
+    if (intact && glassKey != nullptr) {
+        *glassKey = key;
+    }
+    const double keep = intact ? 0.75 : 0.95;
+    gr.x = nx;
+    gr.y = ny;
+    gr.vx *= keep;
+    gr.vy *= keep;
+    return true;
 }
 
 void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
