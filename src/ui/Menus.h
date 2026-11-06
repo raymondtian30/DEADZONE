@@ -46,7 +46,12 @@ public:
     // Tests: one gunsmith frame (gun `weapon` on the bench) with the mouse at (mx, my) and the left button pressed
     // this frame / held, the handles placed where drawGunsmithTab puts them. The real mouse is not read.
     MenuAction gunsmithFrameForTest(const Game& game, Profile& profile, int weapon, double mx, double my, bool pressed,
-                                    bool down);
+                                    bool down, bool rightPressed = false);
+    int smithHeldPart() const { return heldPart_; }      // the part picked up from the tray (attach id), 0 none
+    const std::string& smithNotice() const { return notice_; }
+    // Where the tray shows part `id` for the bench gun (its middle), from the last frame; false if it is not there.
+    bool smithChip(int id, double& x, double& y) const;
+    bool smithSpot(int spot, double& x, double& y) const;   // a "+" on the gun (0 top rail .. 5 magazine)
     int smithDragMount() const { return dragMount_; }   // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight
     int smithRailMenu() const { return railMenu_; }
     // Where the gunsmith shows a part's drag handle (1 optic .. 4 flashlight), from the last frame; false if none.
@@ -58,7 +63,8 @@ private:
     bool lmbDown() const;
     template <class Handles>
     void takeSmithHandles(const Handles& hd) const;
-    bool testMouse_ = false, testPressed_ = false, testDown_ = false;
+    bool rmbPressed() const;
+    bool testMouse_ = false, testPressed_ = false, testDown_ = false, testRight_ = false;
     struct Card {
         std::string name;
         std::vector<std::string> blurb;
@@ -127,6 +133,19 @@ private:
     mutable bool spotShown_[6] = {false, false, false, false, false, false};   // a spot is only there if something fits it
     std::string notice_;
     double noticeT_ = 0;
+    // Gunsmith parts tray: pick a part up (drag it, or click it) and drop it on a glowing "+" on the gun.
+    std::vector<int> trayParts() const;                   // the parts that fit the bench gun, in tray order
+    bool spotTakes(int spot, int id) const;               // does this "+" take that part
+    int spotNear(double mx, double my, double reach) const;   // the shown "+" under the mouse, or -1
+    void cancelHeld();
+    MenuAction dropHeld(int spot, Profile& profile);      // try to fit the held part on that "+"
+    MenuAction fitPart(Profile& profile, int spot, int id);   // buy if needed and fit; sets notice_ when it cannot
+    int hoverChip_ = 0;           // the tray part under the mouse (attach id), 0 none
+    int heldPart_ = 0;            // picked up from the tray, 0 none
+    bool heldDrag_ = false;       // the button is still down from picking it up (a drag); false: carried (click to drop)
+    bool heldMoved_ = false;      // the mouse moved since the pick (so a release is a drop, not a click)
+    double heldX_ = 0, heldY_ = 0, heldPressX_ = 0, heldPressY_ = 0;
+    int dropSpot_ = -1;           // the "+" under the held part
 };
 
 // In-game pause overlay (Esc).

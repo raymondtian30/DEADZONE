@@ -58,6 +58,7 @@ struct Grenade {
     double active = 0; // decoys: seconds of noise left
     double beepT = 0;
     bool warned = false;  // an enemy has shouted about it
+    double stepAcc = 0;   // time not yet simulated (the flight runs in fixed bal::GRENADE_STEP steps)
 
     Grenade(double x_, double y_, double vx_, double vy_, double fuse_)
         : x(x_), y(y_), vx(vx_), vy(vy_), fuse(fuse_) {}
