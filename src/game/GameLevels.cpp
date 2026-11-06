@@ -349,6 +349,55 @@ void Game::updateStairs(double dt) {
     }
 }
 
+// The floors you are not on keep running, a step at a time: swapped in, the soldiers there hear and move and
+// search as they would anywhere, but the player is not on that floor, so nobody sees them and nobody shoots them.
+void Game::simulateOtherFloors(double dt) {
+    if (levels.size() < 2 || groundSwap || offFloorSim) {
+        return;
+    }
+    offFloorT.resize(levels.size(), 0.0);
+    offSquadT.resize(levels.size(), 0.0);
+    const double step = 0.1;   // swapping floors is not free: run each in chunks, not every frame
+    for (size_t li = 0; li < levels.size(); li++) {
+        if (static_cast<int>(li) == curLevel) {
+            offFloorT[li] = 0;
+            continue;
+        }
+        offFloorT[li] = std::min(0.5, offFloorT[li] + dt);
+        if (offFloorT[li] < step) {
+            continue;
+        }
+        bool anyone = false;
+        for (const Enemy& e : levels[li].enemies) {
+            anyone = anyone || !e.dead;
+        }
+        const double t = offFloorT[li];
+        offFloorT[li] = 0;
+        if (!anyone) {
+            continue;
+        }
+        const int here = curLevel;
+        std::vector<RadioMsg> radio = std::move(radioQueue);
+        radioQueue.clear();
+        stashInto(levels[static_cast<size_t>(here)]);
+        restoreFrom(levels[li]);
+        curLevel = static_cast<int>(li);
+        groundSwap = true;
+        offFloorSim = true;
+        std::swap(squadT, offSquadT[li]);
+        pathBudget = bal::PATHS_PER_FRAME;
+        simulateEnemies(t);
+        std::swap(squadT, offSquadT[li]);
+        offFloorSim = false;
+        groundSwap = false;
+        curLevel = here;
+        stashInto(levels[li]);
+        restoreFrom(levels[static_cast<size_t>(here)]);
+        refreshWindowRows();
+        radioQueue = std::move(radio);
+    }
+}
+
 // Soldiers on the stairs reach the other floor.
 void Game::updateTransits(double dt) {
     for (size_t i = 0; i < transits.size();) {
@@ -653,21 +702,12 @@ void Game::updateWellFire(double dt) {
     if (levels.size() < 2) {
         return;
     }
-    // The other floors are not run, but what fades with time still fades there: a hit flash, a stagger, a blinding,
-    // a muzzle flash, a body falling (the ground below an upper floor is looked after with the ragdolls).
+    // The other floors are run (simulateOtherFloors); a body there still has to fall and settle.
     for (size_t li = 0; li < levels.size(); li++) {
         if (static_cast<int>(li) == curLevel || (li == 0 && groundBelow())) {
             continue;
         }
         for (Enemy& e : levels[li].enemies) {
-            e.muzzleT = std::max(0.0, e.muzzleT - dt);
-            e.flash = std::max(0.0, e.flash - dt);
-            e.stun = std::max(0.0, e.stun - dt);
-            e.blindT = std::max(0.0, e.blindT - dt);
-            e.reloadT = std::max(0.0, e.reloadT - dt);
-            if (e.reloadT <= 0 && e.ammo <= 0) {
-                e.ammo = bal::ENEMY_MAG;
-            }
             if (e.dead) {
                 e.deathT = std::min(13.0, e.deathT + dt);
             }

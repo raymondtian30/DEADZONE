@@ -610,6 +610,8 @@ private:
     // ---- GameActors.cpp: perception + decisions ----
     void spawnEnemyPatrols();
     void updateEnemies(double dt);
+    void simulateEnemies(double dt);
+    void simulateOtherFloors(double dt);   // the floors you are not on keep running (soldiers hear, patrol, search)
     void perceive(Enemy& enemy, double dt);
     void think(Enemy& enemy);
     void thinkCalm(Enemy& enemy);
@@ -1052,6 +1054,8 @@ private:
     bool tiltCam = false;         // the camera really tilts this frame (GPU world, not --classic)
     bool gpuFailed = false;       // the GPU renderer could not draw: the raycaster's slid view (and its pitch limit)
     bool gpuWorldFrame = false;   // this frame's world came from the GPU (only it draws the ground below a window)
+    bool offFloorSim = false;           // a floor other than the one played is being run: the player is not on it
+    std::vector<double> offFloorT, offSquadT;   // per level: time not yet simulated, and its own squad timer
     bool groundSwap = false;
     bool noFloorHearing = false;   // tests: noise does not call soldiers from other floors   // the ground floor is swapped in for a moment (strikeGroundEnemy)
     // Soldiers on the ground who heard gunfire out of an upper window: their id and the seconds before they set off

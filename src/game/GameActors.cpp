@@ -87,6 +87,12 @@ void Game::updateEnemies(double dt) {
         stepsInWindow = 0;
     }
 
+    simulateEnemies(dt);
+}
+
+// The soldiers' own thinking for one floor (the one swapped into Game's members): hearing, radio, squads, sight,
+// movement, shooting. Floors the player is not on run this too (simulateOtherFloors), with offFloorSim set.
+void Game::simulateEnemies(double dt) {
     processSoundEvents(dt);
     updateRadio(dt);
     squadT -= dt;
@@ -220,7 +226,7 @@ void Game::updateCivilian(Enemy& e, double dt) {
 void Game::updateKneeling(Enemy& e, double dt) {
     e.surrenderT = 0;
     const double d = std::hypot(player.x - e.x, player.y - e.y);
-    const bool inArea = player.health > 0 && (d < bal::KNEEL_AREA_RADIUS || los(e.x, e.y, player.x, player.y));
+    const bool inArea = player.health > 0 && !offFloorSim && (d < bal::KNEEL_AREA_RADIUS || los(e.x, e.y, player.x, player.y));
     if (inArea) {
         e.kneelAwayT = 0;
         if (player.health > 0) {
@@ -386,7 +392,7 @@ void Game::perceive(Enemy& e, double dt) {
         e.aw.notSeeing(dt);
         return;
     }
-    if (player.health <= 0) {
+    if (player.health <= 0 || offFloorSim) {   // (off the floor being played, the player is not here to be seen)
         e.visibleFor = 0;
         e.aw.notSeeing(dt);
         return;
@@ -979,7 +985,8 @@ void Game::radioReport(Enemy& reporter) {
         RadioMsg msg;
         msg.to = allies[i]->id;
         msg.delay = bal::RADIO_DELAY_MIN + rand.nextDouble() * (bal::RADIO_DELAY_MAX - bal::RADIO_DELAY_MIN) + i * 0.25;
-        msg.pos = {player.x + std::cos(a) * r, player.y + std::sin(a) * r};
+        const Vec2 around = offFloorSim ? (reporter.hasLkp ? reporter.lkp : Vec2{reporter.x, reporter.y}) : Vec2{player.x, player.y};
+        msg.pos = {around.x + std::cos(a) * r, around.y + std::sin(a) * r};
         // The nearest pair (not sentries, not too far) go and look; everyone else holds and covers a lane.
         const bool near = std::hypot(allies[i]->x - reporter.x, allies[i]->y - reporter.y) < bal::RADIO_CHECK_RANGE;
         if (near && checkers < bal::RADIO_CHECKERS && allies[i]->personality != bal::Personality::Sentry) {

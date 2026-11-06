@@ -4064,7 +4064,7 @@ TEST(an_upper_floor_window_once_broken_looks_out_but_does_not_let_you_out) {
     CHECK(strayFloor == 0);
 }
 
-TEST(a_soldier_on_the_ground_can_be_shot_from_an_upper_window_and_others_come_up) {
+TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window_but_a_shot_is_heard_below) {
     double wx = 0, wy = 0, nx = 0, ny = 0;
     std::unique_ptr<GameTest> t = upstairsAtBrokenWindow(wx, wy, nx, ny, 800);
     CHECK(t != nullptr);
@@ -4114,27 +4114,11 @@ TEST(a_soldier_on_the_ground_can_be_shot_from_an_upper_window_and_others_come_up
             struck = struck || (e.id == id && (e.health < 100 || e.dead));
         }
     }
-    CHECK(struck);
-    // Finish him from up here: he dies down there (the swap leaves this floor as it was), and the blood stays below.
-    const IRect fpBefore = t->footprint();
-    const size_t upstairsBefore = t->activeEnemies().size();
-    for (Enemy& e : t->groundEnemies()) {
-        if (e.id == id) {
-            e.health = 1;
-        }
+    CHECK(!struck);   // another floor: a window is for looking and listening, not for shooting through
+    for (const Enemy& e : t->groundEnemies()) {
+        CHECK(e.id != id || (e.health >= 100 && !e.dead));
     }
-    bool killed = false;
-    for (int shot = 0; shot < 12 && !killed; shot++) {
-        t->shoot();
-        t->run(0.4);
-        for (const Enemy& e : t->groundEnemies()) {
-            killed = killed || (e.id == id && e.dead);
-        }
-    }
-    CHECK(killed);
     CHECK(t->levelKind() == 1);
-    CHECK(t->footprint().x == fpBefore.x && t->footprint().width == fpBefore.width);
-    CHECK(t->activeEnemies().size() <= upstairsBefore + 3);   // nobody from the street was dropped on this floor
     // A shot out of the window is heard down there: soldiers outside within earshot head for the stairs.
     if (ground.size() >= 2) {
         Enemy& other = t->groundEnemies()[1];
@@ -4157,6 +4141,33 @@ TEST(a_soldier_on_the_ground_can_be_shot_from_an_upper_window_and_others_come_up
         }
         CHECK(left);                                  // then off to the stairs (or already up here)
     }
+}
+
+TEST(floors_you_are_not_on_keep_running) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->setNoFloorHearing(true);
+    t->player().health = 1000;
+    // On the ground floor; the upper floor's soldiers are not in the active list. They must still move about.
+    std::vector<Vec2> before;
+    for (const Enemy& e : t->enemiesOn(1)) {
+        before.push_back({e.x, e.y});
+    }
+    CHECK(!before.empty());
+    t->run(25.0);
+    CHECK(t->level() == 0);
+    double moved = 0;
+    const std::vector<Enemy>& now = t->enemiesOn(1);
+    for (size_t i = 0; i < now.size() && i < before.size(); i++) {
+        moved = std::max(moved, std::hypot(now[i].x - before[i].x, now[i].y - before[i].y));
+    }
+    std::printf("    most a soldier on the other floor moved: %.0f\n", moved);
+    CHECK(moved > 20);
+    CHECK(t->player().health >= 1000);   // nobody up there can see (or shoot) you from the ground floor
 }
 
 TEST(an_enemy_partly_behind_a_pole_or_corner_is_still_seen) {

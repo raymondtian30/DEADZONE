@@ -1041,6 +1041,7 @@ void Game::updateGame(double dt) {
     updateTransits(dt);
     updateWindowCallers(dt);
     updateWellFire(dt);
+    simulateOtherFloors(dt);
     updateEnemies(dt);
     updateCars(dt);
     updateStages(dt);
@@ -1832,7 +1833,8 @@ void Game::updateProjectiles(double dt) {
         if (!hit && bulletHitsCar(bullet, path)) {
             hit = true;
         }
-        // Out of an upper floor's window: soldiers on the ground below, and the buildings and ground in the way.
+        // Out of an upper floor's window: only the buildings and ground below stop a round. Soldiers on another floor
+        // cannot be shot through a window (only down a stairwell, flyWellRound).
         if (!hit && !path.stopped && groundBelow()) {
             for (const BulletLeg& leg : path.legs) {
                 if (!outsideBuilding(leg.x0, leg.y0) && !outsideBuilding(leg.x1, leg.y1)) {
@@ -1846,40 +1848,6 @@ void Game::updateProjectiles(double dt) {
                 probe.py = leg.y0;
                 probe.x = wallT >= 0 ? leg.x0 + (leg.x1 - leg.x0) * wallT / std::max(1e-6, legLen) : leg.x1;
                 probe.y = wallT >= 0 ? leg.y0 + (leg.y1 - leg.y0) * wallT / std::max(1e-6, legLen) : leg.y1;
-                const double bDist = std::hypot(probe.x - e.x, probe.y - e.y);
-                const int bulletScreenY = projectHeight(bDist, bullet.height01).y - static_cast<int>(bullet.verticalSpread * 300);
-                std::vector<Enemy>& below = levels[0].enemies;
-                for (size_t gi = 0; gi < below.size(); gi++) {
-                    const Enemy& enemy = below[gi];
-                    if (enemy.dead || !outsideBuilding(enemy.x, enemy.y)) {
-                        continue;
-                    }
-                    const double enemyDistance = std::hypot(enemy.x - player.x, enemy.y - player.y);
-                    if (std::fabs(bullet.verticalSpread) < 0.09 && std::fabs(hGround - 0.52) < 0.30 && lineHits(probe, enemy)
-                            && bulletHitsEnemyY(bulletScreenY, enemyDistance, 1.0)) {
-                        hitSound();
-                        Impact fleshImpact(enemy.x, enemy.y, bullet.verticalSpread);
-                        fleshImpact.height01 = bullet.height01;
-                        impacts.push_back(fleshImpact);
-                        const size_t firstParticle = particles.size();
-                        createHitParticles(enemy.x, enemy.y);
-                        const bool head = headshotY(bulletScreenY, enemyDistance, 1.0);
-                        strikeGroundEnemy(gi, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
-                        // The spray and blood belong down on the street, a storey below this floor.
-                        for (size_t pi = firstParticle; pi < particles.size(); pi++) {
-                            particles[pi].height01 -= 1.0;
-                            particles[pi].floorAt = -1.0;
-                        }
-                        shotsHit++;
-                        hitMarkerT = 0.22;
-                        hitMarkerKill = levels[0].enemies[gi].dead;
-                        hit = true;
-                        break;
-                    }
-                }
-                if (hit) {
-                    break;
-                }
                 if (wallT >= 0 || bullet.height01 <= -0.98) {
                     // Into a building down there, or into the street.
                     bullet.x = probe.x;
