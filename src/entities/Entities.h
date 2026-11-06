@@ -137,8 +137,11 @@ struct Enemy {
     double kneelAwayT = 0;     // a kneeling bystander (wasCivilian, surrenderT <= 0): seconds the player has been away
     bool gunShy = false;       // got up from kneeling without wanting a gun: ignores loose guns for good
     double panicT = 0;         // seconds left running from danger
-    bool fledShout = false;    // a bystander who ran (from a shout, a shot, a gun, a car or a hit): hostile from then on (shooting them costs nothing,
-                               // it is a kill), though another shout may still bring their hands up
+    bool fledShout = false;    // a bystander who ran (from a shout, gunfire, a car or a hit nearby) for CIVILIAN_FLEE_HOSTILE_TIME: hostile from
+                               // then on (shooting them costs nothing, it is a kill), though another shout may still bring their hands up
+    double dangerT = 0;        // seconds left of a real scare (not a gun merely pointed at them); running while it lasts counts as fleeing
+    double fledT = 0;          // seconds spent running from a real scare (fledShout once it reaches CIVILIAN_FLEE_HOSTILE_TIME)
+    bool hurtInnocent = false; // hit by a round while still innocent: stays innocent, running from it never makes them hostile
 
     // ---- body ----
     double x, y;

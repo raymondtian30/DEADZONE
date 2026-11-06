@@ -26,9 +26,14 @@ public:
 
     // Runs task(ctx, chunk) for every chunk in [0, chunks). False (nothing run) when the pool is busy.
     bool run(int chunks, void (*task)(void*, int), void* ctx) {
+        // A call from inside a body: on a worker, or on the thread that already holds busy_ (try_lock on a mutex
+        // the thread owns is undefined behaviour), so it is caught here before touching the mutex.
+        if (inPool()) {
+            return false;
+        }
         std::unique_lock<std::mutex> busy(busy_, std::try_to_lock);
         if (!busy.owns_lock()) {
-            return false;
+            return false;   // another thread's job is running
         }
         Job job;
         job.task = task;
@@ -40,11 +45,21 @@ public:
             generation_++;
         }
         wake_.notify_all();
-        work(job);
+        // Cleared on the way out even if a body throws: no worker may be left holding a pointer to this stack job.
         // No new worker may join once job_ is cleared; the ones inside finish their chunks and leave.
-        std::unique_lock<std::mutex> lk(m_);
-        job_ = nullptr;
-        left_.wait(lk, [&] { return inside_ == 0; });
+        struct Done {
+            Pool& p;
+            ~Done() {
+                std::unique_lock<std::mutex> lk(p.m_);
+                p.job_ = nullptr;
+                p.left_.wait(lk, [&] { return p.inside_ == 0; });
+            }
+        } done{*this};
+        struct InPool {
+            InPool() { inPool() = true; }
+            ~InPool() { inPool() = false; }
+        } mark;
+        work(job);
         return true;
     }
 
@@ -63,6 +78,11 @@ private:
         }
     }
 
+    static bool& inPool() {
+        static thread_local bool in = false;   // this thread is running chunks of a job (a worker always is)
+        return in;
+    }
+
     static void work(Job& job) {
         for (;;) {
             const int c = job.next.fetch_add(1, std::memory_order_relaxed);
@@ -74,6 +94,7 @@ private:
     }
 
     void loop() {
+        inPool() = true;
         unsigned long seen = 0;
         for (;;) {
             Job* job = nullptr;

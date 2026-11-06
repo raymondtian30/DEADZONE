@@ -513,29 +513,57 @@ void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, i
     }
     const double ca = std::cos(player.angle), sa = std::sin(player.angle);
     const double tc = std::cos(tilt), ts = std::sin(tilt);
-    for (int y = 0; y < h; y++) {
-        for (int x = 0; x < w; x++) {
-            uint32_t& px = rgba[static_cast<size_t>(y) * w + x];
-            if ((px >> 24) == 0) {
+    // The glass over pixel (x, y) of the sprite.
+    auto glassAt = [&](int x, int y) {
+        // The pixel's ray in the camera (x right, y up, z ahead), turned back out of the tilt into the world.
+        const double cx = (x0 + x + 0.5 - cam.cx) / cam.f, cy = (cam.cy - (y0 + y + 0.5)) / cam.f;
+        const double ly = tc * cy + ts, lz = -ts * cy + tc;
+        const double dx = ca * lz - sa * cx, dy = sa * lz + ca * cx;
+        const double hl = std::hypot(dx, dy);
+        // He is about this far along this ray over the ground (the figure is a few units deep).
+        const double reach = dist * (hl > 1e-9 ? (dx * ux + dy * uy) / hl : 1.0) - 8;
+        return glassOnRay(dx, dy, ly, std::max(0.0, reach), &near);
+    };
+    auto blend = [](uint32_t& px, uint32_t g) {
+        const uint32_t k = g >> 24, keep = 255 - k;
+        const uint32_t gr = (g >> 16) & 0xFF, gg = (g >> 8) & 0xFF, gb = g & 0xFF;
+        const uint32_t r = ((px & 0xFF) * keep + gr * k) / 255;
+        const uint32_t gn = (((px >> 8) & 0xFF) * keep + gg * k) / 255;
+        const uint32_t b = (((px >> 16) & 0xFF) * keep + gb * k) / 255;
+        px = (px & 0xFF000000u) | (b << 16) | (gn << 8) | r;
+    };
+    // Tracing every pixel's ray through the glass was the cost of a close figure behind a window: sample the
+    // corners of 4 px blocks instead, and fill a block whose four corners agree with that answer. Only blocks a
+    // pane's edge crosses (the corners disagree) are traced pixel by pixel, so the edge stays sharp.
+    constexpr int B = 4;
+    const int gw = (w + B - 1) / B + 1, gh = (h + B - 1) / B + 1;
+    std::vector<uint32_t> grid(static_cast<size_t>(gw) * gh);
+    for (int gy = 0; gy < gh; gy++) {
+        for (int gx = 0; gx < gw; gx++) {
+            grid[static_cast<size_t>(gy) * gw + gx] = glassAt(std::min(gx * B, w - 1), std::min(gy * B, h - 1));
+        }
+    }
+    for (int by = 0; by + 1 < gh; by++) {
+        for (int bx = 0; bx + 1 < gw; bx++) {
+            const uint32_t c00 = grid[static_cast<size_t>(by) * gw + bx], c10 = grid[static_cast<size_t>(by) * gw + bx + 1];
+            const uint32_t c01 = grid[static_cast<size_t>(by + 1) * gw + bx], c11 = grid[static_cast<size_t>(by + 1) * gw + bx + 1];
+            const bool same = c00 == c10 && c00 == c01 && c00 == c11;
+            if (same && c00 == 0) {
                 continue;
             }
-            // The pixel's ray in the camera (x right, y up, z ahead), turned back out of the tilt into the world.
-            const double cx = (x0 + x + 0.5 - cam.cx) / cam.f, cy = (cam.cy - (y0 + y + 0.5)) / cam.f;
-            const double ly = tc * cy + ts, lz = -ts * cy + tc;
-            const double dx = ca * lz - sa * cx, dy = sa * lz + ca * cx;
-            const double hl = std::hypot(dx, dy);
-            // He is about this far along this ray over the ground (the figure is a few units deep).
-            const double reach = dist * (hl > 1e-9 ? (dx * ux + dy * uy) / hl : 1.0) - 8;
-            const uint32_t g = glassOnRay(dx, dy, ly, std::max(0.0, reach), &near);
-            if (g == 0) {
-                continue;
+            const int ye = std::min(h, (by + 1) * B), xe = std::min(w, (bx + 1) * B);
+            for (int y = by * B; y < ye; y++) {
+                for (int x = bx * B; x < xe; x++) {
+                    uint32_t& px = rgba[static_cast<size_t>(y) * w + x];
+                    if ((px >> 24) == 0) {
+                        continue;
+                    }
+                    const uint32_t g = same ? c00 : glassAt(x, y);
+                    if (g != 0) {
+                        blend(px, g);
+                    }
+                }
             }
-            const uint32_t k = g >> 24, keep = 255 - k;
-            const uint32_t gr = (g >> 16) & 0xFF, gg = (g >> 8) & 0xFF, gb = g & 0xFF;
-            const uint32_t r = ((px & 0xFF) * keep + gr * k) / 255;
-            const uint32_t gn = (((px >> 8) & 0xFF) * keep + gg * k) / 255;
-            const uint32_t b = (((px >> 16) & 0xFF) * keep + gb * k) / 255;
-            px = (px & 0xFF000000u) | (b << 16) | (gn << 8) | r;
         }
     }
 }

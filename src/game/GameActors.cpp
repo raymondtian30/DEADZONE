@@ -162,23 +162,37 @@ void Game::simulateEnemies(double dt) {
     }
 }
 
+void Game::scareCivilian(Enemy& e, double t) {
+    e.panicT = std::max(e.panicT, t);
+    e.dangerT = std::max(e.dangerT, t);
+}
+
 // Bystanders wander near where they were found, and bolt when shots ring out or a gun is pointed at them.
 // They only ever turn hostile by getting to a loose gun (one a dead soldier dropped) within a few metres.
 void Game::updateCivilian(Enemy& e, double dt) {
     e.panicT = std::max(0.0, e.panicT - dt);
+    e.dangerT = std::min(e.panicT, std::max(0.0, e.dangerT - dt));
     const Vec2 p{player.x, player.y};
     const double d = std::hypot(p.x - e.x, p.y - e.y);
     // People in a section the player has not reached yet go about their day: they neither notice nor react.
     const bool awake = !dormant(e);
-    const bool sees = awake && d < 1300 && player.health > 0 && los(e.x, e.y, p.x, p.y);
+    const bool sees = awake && d < 1300 && player.health > 0 && sightLos(e.x, e.y, p.x, p.y);
     const bool shooting = awake && meterPeak > 100 && d < 1600;
     const bool aimedAt = sees && ads01 > 0.5 && d < 600
             && std::fabs(normAng(std::atan2(e.y - player.y, e.x - player.x) - player.angle)) < 0.2;
-    if (shooting || aimedAt) {
-        e.panicT = 7.0;
+    if (shooting) {
+        scareCivilian(e, 7.0);
+    } else if (aimedAt) {
+        e.panicT = std::max(e.panicT, 7.0);   // a gun pointed at them: they run, but that alone never makes them hostile
     }
-    if (e.panicT > 0) {
-        e.fledShout = true;   // a bystander who runs at all is hostile from then on (shooting them is a kill)
+    // A bystander who has actually run from real danger for a moment is hostile from then on (shooting them is a
+    // kill). The round that hits them never counts: it lands before they have had time to run, and one who was hit
+    // while innocent stays innocent.
+    if (e.dangerT > 0 && !e.hurtInnocent && !e.fledShout) {
+        e.fledT += dt;
+        if (e.fledT >= bal::CIVILIAN_FLEE_HOSTILE_TIME) {
+            e.fledShout = true;
+        }
     }
     if (awake && !e.gunShy) {
         // The nearest loose gun in reach: walk to it, and pick it up on arrival.
@@ -317,8 +331,7 @@ void Game::intimidate() {
         if (e.civilian) {
             // A bystander who will not put their hands up runs, and is hostile from then on, whatever happens:
             // shooting them is a kill, not a civilian casualty. Shouting again may still make them give up.
-            e.fledShout = true;
-            e.panicT = std::max(e.panicT, 6.0);
+            scareCivilian(e, 6.0);   // hostile once they have run a moment (updateCivilian)
             e.waitT = 0;
             return;
         }
@@ -347,7 +360,7 @@ void Game::intimidate() {
     e.wasCivilian = innocent;
     e.surrenderT = bal::SURRENDER_TIME;
     e.civilian = false;
-    e.panicT = 0;
+    e.panicT = e.dangerT = 0;
     e.burstLeft = 0;
     clearGoal(e);
     e.vx = e.vy = 0;
@@ -1266,17 +1279,17 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.stun = std::max(e.stun, 0.12);
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.civilian) {
-        // A bystander hit: they scream and run (and so are hostile from then on), and the other bystanders nearby run
-        // with them.
+        // A bystander hit: they scream and run, and the other bystanders nearby run with them. Being hit never makes
+        // them hostile: one who was innocent when the round landed stays innocent (killing them costs the penalty).
         e.panicT = 9.0;
         e.waitT = 0;
-        if (e.health > 0) {
-            e.fledShout = true;
+        if (!e.fledShout) {
+            e.hurtInnocent = true;
         }
         for (Enemy& o : enemies) {
             if (&o != &e && !o.dead && o.civilian
                     && std::hypot(o.x - e.x, o.y - e.y) < 800 && sightLos(o.x, o.y, e.x, e.y)) {
-                o.panicT = 6.0;
+                scareCivilian(o, 6.0);
                 o.waitT = 0;
             }
         }
@@ -1353,7 +1366,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
                 continue;
             }
             if (o.civilian && od < 900) {
-                o.panicT = std::max(o.panicT, 6.0);
+                scareCivilian(o, 6.0);
                 o.waitT = 0;
             } else if (!o.civilian && !dormant(o) && od < 900) {
                 const AwareState before = o.aw.state;
@@ -1401,7 +1414,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
             continue;
         }
         if (o.civilian) {
-            o.panicT = std::max(o.panicT, 6.0);
+            scareCivilian(o, 6.0);
             o.waitT = 0;
         } else if (!dormant(o)) {
             const AwareState before = o.aw.state;

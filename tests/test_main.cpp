@@ -488,6 +488,11 @@ struct GameTest {
     void setGrace(double s) { game.spawnGraceT = s; }
     size_t enemyCount() { return game.enemies.size(); }
     size_t holeCount() const { return game.bulletHoles.size(); }
+    size_t holesOn(int wall) const {
+        size_t n = 0;
+        for (const auto& h : game.bulletHoles) n += h.wall == wall;
+        return n;
+    }
     size_t carCount() const { return game.cars.size(); }
     size_t roadCount() const { return game.roads.size(); }
     const Car& car(size_t i) const { return game.cars[i]; }
@@ -2471,7 +2476,8 @@ TEST(you_can_shoot_out_of_a_window_and_be_shot_through_one) {
 }
 
 TEST(one_round_makes_one_impact_flash) {
-    // Through two overlapping thin partitions into the far wall: four holes and a stop, but one flash.
+    // Through two overlapping thin partitions into the far wall: one flash, and one entry and one exit hole for the
+    // pair (the faces inside the overlap are hidden), plus the hole where it stops in the far wall.
     GameTest t;
     t.setMap({{1500, 600, 16, 800}, {1508, 600, 16, 800}});
     t.setWallMat(4, WallMat::Plaster);
@@ -2480,7 +2486,9 @@ TEST(one_round_makes_one_impact_flash) {
     probe.x = 1700;
     BulletPath path;
     t.sweep(probe, path);
-    CHECK(path.holes.size() >= 4);   // the case that used to flash four times
+    CHECK_MSG(path.holes.size() == 2, "%zu holes", path.holes.size());   // used to be four, at the hidden faces too
+    CHECK(path.holes[0].x < 1501 && path.holes[1].x > 1523);
+    const size_t decals0 = t.holeCount();
     t.placePlayer(1300, 1010, 0);
     t.run(0.2);
     t.impacts().clear();
@@ -2492,6 +2500,7 @@ TEST(one_round_makes_one_impact_flash) {
         flashes += t.impacts().size() > n0 ? t.impacts().size() - n0 : 0;
     }
     CHECK_MSG(flashes == 1, "%zu flashes", flashes);
+    CHECK_MSG(t.holeCount() - decals0 == 3, "%zu decals", t.holeCount() - decals0);   // in, out, and the far wall
 }
 
 TEST(glass_between_the_eye_and_a_soldier_is_found_for_tinting) {
@@ -5324,7 +5333,13 @@ TEST(shooting_a_crate_pocks_it_with_holes_but_never_blows_it_apart) {
     placeProp(t, WallMat::Crate, {1700, 1000, 90, 90});
     t.placePlayer(1200, 1045, 0);
     CHECK(!t.isFree(1745, 1045, 20));            // solid
-    for (int shots = 0; shots < 12; shots++) {
+    // One round leaves one hole going in and one coming out the far side: never a decal for the strike on top of
+    // the entry hole, or a second strike from the next frame starting inside the crate.
+    aimLow(t, 500);
+    t.shoot();
+    t.run(0.3);
+    CHECK_MSG(t.holesOn(4) == 2, "%zu decals on the crate from one round", t.holesOn(4));
+    for (int shots = 1; shots < 12; shots++) {
         aimLow(t, 500);
         t.shoot();
         t.run(0.3);
@@ -5332,13 +5347,13 @@ TEST(shooting_a_crate_pocks_it_with_holes_but_never_blows_it_apart) {
     CHECK(t.hp(4) > 0);                          // still standing after a dozen rounds
     CHECK(!t.isFree(1745, 1045, 20));
     CHECK(t.wallH(4) > 0.0f);
-    CHECK(t.holeCount() > 0);                    // but full of holes
+    CHECK(t.holesOn(4) > 0);                     // but full of holes
     // A grenade still breaks it apart.
     t.explodeAt(1745, 1045);
     t.run(0.1);
     CHECK(t.hp(4) <= 0);
     CHECK(t.isFree(1745, 1045, 20));
-    CHECK(t.holeCount() == 0);                   // its holes went with it
+    CHECK(t.holesOn(4) == 0);                    // its holes went with it
 }
 
 TEST(every_map_has_tall_cover_and_the_street_maps_have_roads) {
@@ -5751,9 +5766,11 @@ TEST(a_bystander_who_runs_away_at_all_is_hostile_from_then_on) {
     const size_t witness = t.addCivilian(1600, 1850);
     t.run(0.2);
     CHECK(!t.enemy(calm).fledShout && !t.enemy(witness).fledShout);   // standing about: innocent
-    t.enemy(witness).panicT = 3.0;                                   // something scares them
+    t.enemy(witness).panicT = t.enemy(witness).dangerT = 3.0;        // something really scares them
     t.run(0.1);
-    CHECK(t.enemy(witness).fledShout);
+    CHECK(!t.enemy(witness).fledShout);                              // not yet: they have barely started running
+    t.run(0.3);
+    CHECK(t.enemy(witness).fledShout);                               // ran for a moment: hostile
     t.run(8.0);
     CHECK(t.enemy(witness).fledShout && t.enemy(witness).civilian);   // still hostile after they calm down
     CHECK(!t.enemy(calm).fledShout);
@@ -6043,6 +6060,61 @@ TEST(half_of_those_shouted_at_refuse_and_a_soldier_who_refuses_runs_and_radios_o
     CHECK(gave > 60 && gave < 140);
 }
 
+TEST(a_standing_bystander_really_shot_dead_costs_the_penalty_but_one_who_ran_first_does_not) {
+    // Fire real rounds at a bystander who is just standing there: the shots that hit them (and the noise of the
+    // gunfire) never make them hostile, so the kill costs the civilian penalty.
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const size_t civ = t.addCivilian(1300, 1800);
+    t.run(0.2);
+    const int score = t.player().score;
+    InputState fire;
+    fire.fireHeld = true;
+    for (int i = 0; i < 60 && !t.enemy(civ).dead; i++) {
+        t.shoot();                                                   // a real round through shootOne
+        t.run(0.1);                                                  // they hear it and start to run
+    }
+    CHECK(t.enemy(civ).dead);
+    CHECK(!t.enemy(civ).fledShout && t.killCount() == 0);
+    CHECK(t.player().score == score - bal::PENALTY_CIVILIAN_SCORE);
+
+    // One who ran from gunfire elsewhere for at least CIVILIAN_FLEE_HOSTILE_TIME first is hostile: an ordinary kill.
+    GameTest r;
+    r.setMap({});
+    r.placePlayer(1000, 1800, cfg::kPi);                            // firing at the west wall, away from them
+    const size_t ran = r.addCivilian(1300, 1800);
+    r.run(0.2);
+    for (int i = 0; i < 4; i++) {
+        r.run(0.05, fire);
+    }
+    r.run(bal::CIVILIAN_FLEE_HOSTILE_TIME + 0.2);                   // they run
+    CHECK(r.enemy(ran).fledShout && r.enemy(ran).fledT >= bal::CIVILIAN_FLEE_HOSTILE_TIME);
+    r.enemy(ran).panicT = r.enemy(ran).dangerT = 0;                 // they stop running and stand
+    r.enemy(ran).hasGoal = false;
+    r.enemy(ran).waitT = 30;
+    const double a = std::atan2(r.enemy(ran).y - r.player().y, r.enemy(ran).x - r.player().x);
+    r.placePlayer(r.enemy(ran).x - 250 * std::cos(a), r.enemy(ran).y - 250 * std::sin(a), a);
+    r.run(0.3);
+    const int rs = r.player().score;
+    for (int i = 0; i < 60 && !r.enemy(ran).dead; i++) {
+        r.player().angle = std::atan2(r.enemy(ran).y - r.player().y, r.enemy(ran).x - r.player().x);
+        r.shoot();
+        r.run(0.1);
+    }
+    CHECK(r.enemy(ran).dead && r.killCount() == 1 && r.player().score >= rs + 100);
+
+    // A gun pointed at them makes them run, but never makes them hostile.
+    GameTest g;
+    g.setMap({});
+    g.placePlayer(1000, 1800, 0);
+    const size_t aimed = g.addCivilian(1400, 1800);
+    InputState aim;
+    aim.aimHeld = true;
+    g.run(2.0, aim);
+    CHECK(g.panic(aimed) > 0 && !g.enemy(aimed).fledShout);
+}
+
 TEST(a_bystander_who_runs_from_a_shout_is_hostile_and_more_shouts_may_make_them_give_up) {
     // They run, and from then on they are hostile: shooting them is a kill, with no civilian penalty.
     GameTest c;
@@ -6051,7 +6123,9 @@ TEST(a_bystander_who_runs_from_a_shout_is_hostile_and_more_shouts_may_make_them_
     const size_t civ = c.addCivilian(1300, 1800);
     c.rigShout(false);
     c.game.intimidate();
-    CHECK(c.enemy(civ).fledShout && c.enemy(civ).civilian && c.panic(civ) > 3.0);
+    CHECK(!c.enemy(civ).fledShout && c.enemy(civ).civilian && c.panic(civ) > 3.0);   // hostile only once they have run
+    c.run(0.4);
+    CHECK(c.enemy(civ).fledShout);
     c.run(2.0);
     CHECK(c.enemy(civ).fledShout);                                  // still hostile while running, whatever happens
     const int score = c.player().score;
@@ -8330,7 +8404,7 @@ TEST(a_bystander_who_runs_from_nearby_gunfire_is_hostile_but_one_who_gives_up_is
     CHECK(!t.enemy(civ).fledShout);
     InputState fire;
     fire.fireHeld = true;
-    t.run(0.3, fire);
+    t.run(0.5, fire);
     CHECK(t.enemy(civ).fledShout && t.panic(civ) > 3.0 && t.enemy(civ).civilian && !t.enemy(civ).surrendered);
     t.run(10.0);                                     // long done running, never surrendered
     CHECK(t.enemy(civ).fledShout && !t.enemy(civ).surrendered);

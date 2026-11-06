@@ -1172,6 +1172,18 @@ bool Game::grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const {
     return true;
 }
 
+// Strictly inside a wall or prop (more than a unit from every face), so not on any face a decal could sit on.
+bool Game::insideSolid(double px, double py) const {
+    for (size_t i = 0; i < walls.size(); i++) {
+        const IRect& r = walls[i];
+        if (wallHeight[i] > 0 && !(wallTint[i] & (kTintStep | kTintVoid)) && px > r.x + 1 && px < r.x + r.width - 1
+            && py > r.y + 1 && py < r.y + r.height - 1) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
     const double ca = std::cos(bullet.angle);
     const double sa = std::sin(bullet.angle);
@@ -1248,12 +1260,26 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
         }
         bullet.damage *= (bullet.power - cost) / bullet.power;
         bullet.power -= cost;
-        path.holes.push_back({h.hx, h.hy});
-        path.holes.push_back({x + ca * exitT, y + sa * exitT});
+        // A hole only where the round crosses an open face: where pieces overlap, the points inside another piece
+        // (or the odd hit reported inside the piece itself) are hidden, so a thick wall built of pieces gets one
+        // entry and one exit, not a decal for every piece.
+        const double ox = x + ca * exitT, oy = y + sa * exitT;
+        if (!insideSolid(h.hx, h.hy)) {
+            path.holes.push_back({h.hx, h.hy, hAt});
+        }
+        if (!insideSolid(ox, oy)) {
+            path.holes.push_back({ox, oy, heightAt(done + exitT)});
+        }
         const double advance = exitT + 0.5;
         x += ca * advance;
         y += sa * advance;
         remaining -= advance;
+        if (remaining < 0) {
+            // The step ended inside the wall it has already gone through: put the round out the far side, or next
+            // frame starts inside it and strikes it again (a second hole for the same shot).
+            bullet.x = x;
+            bullet.y = y;
+        }
     }
 }
 

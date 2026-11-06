@@ -127,8 +127,11 @@ void Game::renderScene(Canvas& g) {
     }
 
     drawThirdPersonPlayer(g);
-    drawHeli(g);    // the reinforcement helicopter (GameHeli.cpp), then its ropes and the men on them
-    drawRopes(g);
+    {
+        PERF_SCOPE("drawHeli+ropes");
+        drawHeli(g);    // the reinforcement helicopter (GameHeli.cpp), then its ropes and the men on them
+        drawRopes(g);
+    }
     {
         PERF_SCOPE("drawEnemies");
         drawEnemies(g);

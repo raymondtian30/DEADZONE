@@ -1711,6 +1711,16 @@ void Game::damageWall(int wallIdx, double damage, double x, double y, bool bulle
 }
 
 // A hole where a round struck a wall or prop: put on the face nearest the point, at the round's height.
+// A struck prop whose hole is already made by a punched-through entry or exit at that point.
+bool Game::holeCovered(const BulletPath& path, double x, double y) const {
+    for (const BulletPath::Hole& hole : path.holes) {
+        if (std::hypot(hole.x - x, hole.y - y) < 4) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Game::addBulletHole(double x, double y, double height01) {
     int best = -1;
     double bestD = 6;
@@ -1940,7 +1950,10 @@ void Game::updateProjectiles(double dt) {
                 shatterCarGlass(st.x, st.y);
             }
             damageWall(st.wall, st.damage, st.x, st.y, true);
-            addBulletHole(st.x, st.y, st.h01);
+            const bool restsHere = path.stopped && std::hypot(bullet.x - st.x, bullet.y - st.y) < 4;
+            if (!restsHere && !holeCovered(path, st.x, st.y)) {   // the stopped round's decal is made below
+                addBulletHole(st.x, st.y, st.h01);
+            }
         }
         for (const BulletPath::DoorHit& dh : path.doorHits) {
             damageDoor(dh.door, dh.units, dh.x, dh.y);
@@ -1951,16 +1964,16 @@ void Game::updateProjectiles(double dt) {
         // Holes where it went in and out of walls. The flash is shown once, where the round first strikes: a wall
         // made of overlapping pieces, or a thin one whose far face is drawn too, gave one shot four flashes.
         for (size_t hi = 0; hi < path.holes.size(); hi++) {
-            const Vec2& hole = path.holes[hi];
+            const BulletPath::Hole& hole = path.holes[hi];
             if (!bullet.flashed) {
                 Impact holeImpact(hole.x, hole.y, bullet.verticalSpread);
-                holeImpact.height01 = bullet.height01;
+                holeImpact.height01 = hole.h01;
                 impacts.push_back(holeImpact);
                 bullet.flashed = true;
             }
-            addBulletHole(hole.x, hole.y, bullet.height01);
+            addBulletHole(hole.x, hole.y, hole.h01);
             if (hi == 0) {
-                createWallDebris(hole.x, hole.y, bullet.height01);
+                createWallDebris(hole.x, hole.y, hole.h01);
             }
         }
         if (!path.holes.empty()) {
@@ -2111,10 +2124,17 @@ void Game::updateProjectiles(double dt) {
         }
         for (const BulletPath::Struck& st : path.struck) {
             damageWall(st.wall, st.damage, st.x, st.y, true);
-            addBulletHole(st.x, st.y, bullet.height01);
+            if (!holeCovered(path, st.x, st.y)) {
+                addBulletHole(st.x, st.y, st.h01);
+            }
+        }
+        for (const BulletPath::Hole& hole : path.holes) {
+            addBulletHole(hole.x, hole.y, hole.h01);
         }
         if (!path.holes.empty() && !bullet.flashed) {   // one flash a round, where it first strikes
-            impacts.emplace_back(path.holes[0].x, path.holes[0].y);
+            Impact holeImpact(path.holes[0].x, path.holes[0].y);
+            holeImpact.height01 = path.holes[0].h01;
+            impacts.push_back(holeImpact);
             bullet.flashed = true;
         }
         bool hitsPlayer = false;

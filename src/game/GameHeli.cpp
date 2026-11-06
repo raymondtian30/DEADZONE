@@ -92,16 +92,18 @@ const HeliModel& heliModel(const std::string& assetsDir) {
     const std::string dir = assetsDir + "/models/vehicles/heli/";
     const double s = bal::HELI_SCALE;
     std::vector<gltf::Tri> tris;
-    auto part = [&](const char* name, m3::Model& m) {
+    // Triangle budgets for the CPU rasteriser: the hull carries the detail; the rotors are a blur of thin blades
+    // (and the tail rotor a few pixels across), so they get far fewer.
+    auto part = [&](const char* name, m3::Model& m, size_t budget) {
         tris.clear();
         if (gltf::load(dir + name + ".glb", tris)) {
-            gltf::simplify(tris, 9000);
+            gltf::simplify(tris, budget);
             addTris(tris, s, m);
         }
     };
-    part("body", hm.body);
-    part("rotor", hm.rotor);
-    part("tail_rotor", hm.tail);
+    part("body", hm.body, 9000);
+    part("rotor", hm.rotor, 1500);
+    part("tail_rotor", hm.tail, 600);
     std::map<std::string, double> al;
     {
         std::ifstream in(dir + "align.txt");
@@ -647,32 +649,6 @@ void Game::drawHeli(Canvas& g) const {
     const double s = bal::HELI_SCALE;
     const bool wreck = heli_.phase == Phase::Wreck;
 
-    // Body, then the rotors turned to this frame's angles (kept in one model, so the depth sorts them together).
-    static thread_local m3::Model scene;
-    static thread_local const m3::Model* sceneBase = nullptr;
-    const m3::Model& base = wreck ? hm.wreck : hm.body;
-    if (sceneBase != &base) {
-        scene.polys = base.polys;
-        sceneBase = &base;
-    }
-    scene.polys.resize(base.polys.size());
-    auto addPart = [&](const m3::Model& part, const m3::Mat3& r, m3::V3 t) {
-        for (const m3::Poly3& p : part.polys) {
-            m3::Poly3 q = p;
-            for (int c = 0; c < q.n; c++) {
-                q.p[c] = r.mul(p.p[c]) + t;
-                q.vn[c] = r.mul(p.vn[c]);
-            }
-            q.normal = r.mul(p.normal);
-            if (wreck) {
-                q.color = RGBA(20, 19, 18);
-            }
-            scene.polys.push_back(q);
-        }
-    };
-    addPart(hm.rotor, m3::Mat3::rotY(wreck ? 0.4 : heli_.rotor), {0, hm.rotorZ * s, hm.rotorX * s});
-    addPart(hm.tail, m3::Mat3::rotX(wreck ? 0.3 : heli_.tailRotor), {-hm.tailY * s, hm.tailZ * s, hm.tailX * s});
-
     const Vec2 e = eye();
     const double ca = std::cos(player.angle), sa = std::sin(player.angle);
     const double rx = -sa, ry = ca;
@@ -715,6 +691,43 @@ void Game::drawHeli(Canvas& g) const {
         }
     } else {
         light.dir = {-0.3, 0.85, -0.45};
+    }
+    // Body, then the rotors turned to this frame's angles (kept in one model, so the depth sorts them together).
+    // The buffer lives between frames: the hull is copied in once, and the rotor polygons are rewritten in place
+    // (no allocation), and not at all while the angles have not moved (the wreck, a paused game).
+    static thread_local m3::Model scene;
+    static thread_local const m3::Model* sceneBase = nullptr;
+    static thread_local double sceneRotor = -1e9, sceneTail = -1e9;
+    const m3::Model& base = wreck ? hm.wreck : hm.body;
+    const double rotorA = wreck ? 0.4 : heli_.rotor, tailA = wreck ? 0.3 : heli_.tailRotor;
+    const size_t nb = base.polys.size(), nr = hm.rotor.polys.size(), nt = hm.tail.polys.size();
+    if (sceneBase != &base || scene.polys.size() != nb + nr + nt) {
+        scene.polys = base.polys;
+        scene.polys.resize(nb + nr + nt);
+        sceneBase = &base;
+        sceneRotor = sceneTail = -1e9;
+    }
+    auto setPart = [&](const m3::Model& part, size_t at, const m3::Mat3& r, m3::V3 t) {
+        for (const m3::Poly3& p : part.polys) {
+            m3::Poly3& q = scene.polys[at++];
+            q = p;
+            for (int c = 0; c < q.n; c++) {
+                q.p[c] = r.mul(p.p[c]) + t;
+                q.vn[c] = r.mul(p.vn[c]);
+            }
+            q.normal = r.mul(p.normal);
+            if (wreck) {
+                q.color = RGBA(20, 19, 18);
+            }
+        }
+    };
+    if (rotorA != sceneRotor) {
+        setPart(hm.rotor, nb, m3::Mat3::rotY(rotorA), {0, hm.rotorZ * s, hm.rotorX * s});
+        sceneRotor = rotorA;
+    }
+    if (tailA != sceneTail) {
+        setPart(hm.tail, nb + nr, m3::Mat3::rotX(tailA), {-hm.tailY * s, hm.tailZ * s, hm.tailX * s});
+        sceneTail = tailA;
     }
     static thread_local m3::RasterOut out;
     if (m3::rasterize(scene, xf, cam, light, WIDTH, HEIGHT, depthFor(false), 1.0, out, m3::RasterClip{})) {

@@ -97,7 +97,11 @@ struct BulletLeg {
 };
 struct BulletPath {
     std::vector<BulletLeg> legs;
-    std::vector<Vec2> holes;   // entry and exit point of every wall it punched through
+    struct Hole {
+        double x, y;
+        double h01;            // the round's height there
+    };
+    std::vector<Hole> holes;   // entry and exit point of every wall it punched through (one pair for overlapping pieces)
     struct Glass {
         int key;               // window pane it shattered
         double x, y;
@@ -565,6 +569,7 @@ private:
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     void updateCivilian(Enemy& e, double dt);
+    void scareCivilian(Enemy& e, double t);   // real danger: run for t seconds, and turn hostile after running a moment
     void armCivilian(Enemy& e);
     void updateKneeling(Enemy& e, double dt);
     int cellX(double v) const;
@@ -649,6 +654,8 @@ private:
     // h0: the round's height at the start of this step (bullet.px, py); its height where it meets a wall is worked out
     // along the step from there to bullet.height01 (the end). Left out, the round is level.
     void sweepBullet(Bullet& bullet, BulletPath& path, double h0 = -100) const;
+    bool holeCovered(const BulletPath& path, double x, double y) const;
+    bool insideSolid(double px, double py) const;   // strictly inside a wall or prop: no face there for a decal   // a decal for that struck point is made elsewhere
     bool lineHitsPlayer(const Bullet& bullet) const;
     double cameraHorizon() const;
     // ---- the tilted camera ----
