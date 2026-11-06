@@ -284,6 +284,14 @@ inline constexpr double CAR_KNOCK_DECAY = 6;   // how fast a knocked body slides
 inline constexpr double GRENADE_FUSE = 2.2;
 inline constexpr double GRENADE_RADIUS = 370;
 inline constexpr double GRENADE_DAMAGE = 140;
+// Thrown utility flight (Game::stepGrenadeBody): one fixed step shared by the live grenade and the throw preview,
+// so the preview is exactly the path the real one takes.
+inline constexpr double GRENADE_STEP = 1.0 / 60.0;
+inline constexpr double GRENADE_GRAVITY = 3.2;        // wall heights per second squared
+inline constexpr double GRENADE_SMALL_PROP = 56;      // props narrower than this (both sides) never deflect a throw
+inline constexpr double GRENADE_CEILING = 0.94;       // indoors a throw bounces off the ceiling here
+inline constexpr double GRENADE_PREVIEW_MAX_T = 6.0;  // longest flight the preview draws (seconds)
+inline constexpr double GRENADE_PREVIEW_MAX_LEN = 3200;   // and longest path (units)
 
 // ---- enemy types (Entities.h EnemyType) ----
 // Each type scales the shared rifle numbers above. Machine gunners and snipers hold posts (sandbag nests,

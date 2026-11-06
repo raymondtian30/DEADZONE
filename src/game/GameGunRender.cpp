@@ -389,7 +389,8 @@ void Game::drawThrowHand(Canvas& g) const {
     finger(g, {x + r * 0.9, y + r * 0.6}, {x + r * 0.75, y - r * 0.35}, r * 0.3, glove);
 }
 
-// The throw path (a line, no markers) while G is held with a utility in hand.
+// The throw path while G is held with a utility in hand: the arc (from the same simulation the thrown one runs), a
+// dot where it bounces and a ring where it ends up.
 void Game::drawTrajectory(Canvas& g) const {
     if (traj.size() < 2) {
         return;
@@ -422,6 +423,53 @@ void Game::drawTrajectory(Canvas& g) const {
         px = fx;
         py = sy;
         havePrev = true;
+    }
+    // World point to screen (false when behind the view or hidden by a wall).
+    auto toScreen = [&](double wx, double wy, double h, double& ox, double& oy) {
+        int sx;
+        double depth;
+        if (!worldToScreen(wx, wy, sx, depth) || depth < 30 || occluded(sx, depth)) {
+            return false;
+        }
+        oy = projectHeight(std::max(1.0, depth), h).y;
+        ox = sx;
+        return tiltXY(ox, oy);
+    };
+    for (const TrajPt& b : trajBounces) {
+        double bx, by;
+        if (toScreen(b.x, b.y, b.h, bx, by)) {
+            g.setColor(RGBA(20, 20, 22, 170));
+            g.fillOval(bx - 5, by - 5, 10, 10);
+            g.setColor(col.withAlpha(230));
+            g.fillOval(bx - 3.5, by - 3.5, 7, 7);
+        }
+    }
+    // Landing ring on the floor (or the prop top) it comes to rest on.
+    const int n = 20;
+    const double ringR = 26;
+    double lx = 0, ly = 0;
+    bool haveL = false;
+    g.setStroke(2);
+    for (int k = 0; k <= n; k++) {
+        const double a = k * 2 * kPi / n;
+        double rx, ry;
+        if (!toScreen(trajLanding.x + std::cos(a) * ringR, trajLanding.y + std::sin(a) * ringR, trajLandingH, rx, ry)) {
+            haveL = false;
+            continue;
+        }
+        if (haveL) {
+            g.setColor(col.withAlpha(220));
+            g.drawLine(lx, ly, rx, ry);
+        }
+        lx = rx;
+        ly = ry;
+        haveL = true;
+    }
+    g.setStroke(1);
+    double cx, cy;
+    if (toScreen(trajLanding.x, trajLanding.y, trajLandingH, cx, cy)) {
+        g.setColor(col.withAlpha(240));
+        g.fillOval(cx - 2.5, cy - 2.5, 5, 5);
     }
 }
 

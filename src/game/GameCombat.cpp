@@ -1290,38 +1290,175 @@ void Game::updatePlayerMovement(double moved) {
 // GRENADES
 // ============================================================
 
-// Arc: height rises then falls; on the floor it rolls with friction. Shared
-// by the live grenades and the trajectory preview.
-void Game::stepGrenadeBody(Grenade& gr, double dt, bool* hardBounce, int* glassKey) const {
-    gr.vh -= 3.2 * dt;
+namespace {
+
+// Building fabric: a full-height piece of it is a wall all the way up (a throw never sails over a building).
+bool structuralMat(WallMat m) {
+    return m == WallMat::Concrete || m == WallMat::Brick || m == WallMat::Plaster || m == WallMat::Container;
+}
+
+constexpr double kAllTheWayUp = 1e9;
+
+} // namespace
+
+bool Game::grenadeSolid(size_t i) const {
+    if (wallHeight[i] <= 0 || (wallTint[i] & kTintStep)) {
+        return false;   // gone, or a stair tread
+    }
+    if ((wallTint[i] & kTintVoid) || structuralMat(wallMat[i])) {
+        return true;
+    }
+    const WallMat m = wallMat[i];
+    if (m == WallMat::Lamp || m == WallMat::Cardboard || m == WallMat::Cooler || m == WallMat::Barrel) {
+        return false;   // small props and decor: a throw goes past them
+    }
+    const IRect& r = walls[i];
+    return std::max(r.width, r.height) >= bal::GRENADE_SMALL_PROP;
+}
+
+bool Game::grenadeBlocked(double x, double y, double h) const {
+    if (x <= 0 || x >= mapW || y <= 0 || y >= mapH) {
+        return true;
+    }
+    const int rx0 = static_cast<int>(x - 5), ry0 = static_cast<int>(y - 5);
+    const int rx1 = rx0 + 10, ry1 = ry0 + 10;
+    for (int cy = cellY(ry0); cy <= cellY(ry1); cy++) {
+        for (int cx = cellX(rx0); cx <= cellX(rx1); cx++) {
+            const int k = cy * gridW + cx;
+            for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
+                const int i = gridItems[j];
+                if (!(rx0 < wallX1[i] && rx1 > wallX0[i] && ry0 < wallY1[i] && ry1 > wallY0[i])) {
+                    continue;
+                }
+                if (!grenadeSolid(static_cast<size_t>(i))) {
+                    continue;
+                }
+                const bool fullWall = (wallTint[i] & kTintVoid) || (structuralMat(wallMat[i]) && wallHeight[i] >= 0.99f);
+                const double top = fullWall ? kAllTheWayUp : wallHeight[i];
+                if (h < top) {
+                    return true;   // below its top: the side of it
+                }
+            }
+        }
+    }
+    const IRect box{rx0, ry0, 10, 10};
+    for (const DoorBox& door : doorBoxes) {
+        if (door.solid && door.r.intersects(box)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+double Game::grenadeFloor(double x, double y, double h) const {
+    if (x <= 0 || x >= mapW || y <= 0 || y >= mapH) {
+        return 0;
+    }
+    double top = 0;
+    const int px = static_cast<int>(x), py = static_cast<int>(y);
+    const int k = cellY(py) * gridW + cellX(px);
+    for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
+        const int i = gridItems[j];
+        if (!(px >= wallX0[i] && px < wallX1[i] && py >= wallY0[i] && py < wallY1[i])) {
+            continue;
+        }
+        if (!grenadeSolid(static_cast<size_t>(i)) || (wallTint[i] & kTintVoid)) {
+            continue;
+        }
+        const double t = wallHeight[i];
+        if (t <= h + 0.06) {
+            top = std::max(top, t);   // it came down on top of this prop
+        }
+    }
+    return top;
+}
+
+// Arc: height rises then falls; on a floor (the ground or a large prop's top) it bounces low and rolls with friction;
+// it bounces off walls, doors, large props and (indoors) the ceiling. Shared by the live grenades and the preview.
+Game::GrenadeStep Game::stepGrenadeBody(Grenade& gr) const {
+    GrenadeStep out;
+    const double dt = bal::GRENADE_STEP;
+    const double ground = grenadeFloor(gr.x, gr.y, gr.h) + 0.04;
+    gr.vh -= bal::GRENADE_GRAVITY * dt;
     gr.h += gr.vh * dt;
-    if (gr.h <= 0.04) {
-        gr.h = 0.04;
-        if (gr.vh < -0.4 && hardBounce) {
-            *hardBounce = true;
+    if (gr.h <= ground) {
+        gr.h = ground;
+        if (gr.vh < -0.4) {
+            out.hard = true;
+        }
+        if (gr.vh < -0.3) {
+            out.bounced = true;
         }
         gr.vh = std::fabs(gr.vh) * 0.35;
         gr.vx *= 0.6;
         gr.vy *= 0.6;
     }
+    if (gr.vh > 0 && gr.h > bal::GRENADE_CEILING && !zoneGrid.empty() && !outdoor(zoneAt(gr.x, gr.y))) {
+        gr.h = bal::GRENADE_CEILING;
+        gr.vh = -gr.vh * 0.4;
+        out.bounced = true;
+    }
     double nx = gr.x + gr.vx * dt;
     double ny = gr.y + gr.vy * dt;
-    if (!isFree(nx, ny, 5) && grenadeThroughGlass(gr, dt, glassKey)) {
-        return;
+    if (grenadeBlocked(nx, ny, gr.h)) {
+        int glass = -1;
+        if (grenadeThroughGlass(gr, dt, &glass)) {
+            out.glass = glass;
+            return out;
+        }
     }
-    if (!isFree(nx, gr.y, 5)) {
+    const bool hitX = grenadeBlocked(nx, gr.y, gr.h);
+    const bool hitY = grenadeBlocked(gr.x, ny, gr.h);
+    bool hit = hitX || hitY;
+    if (hitX) {
         gr.vx = -gr.vx * 0.45;
         nx = gr.x;
     }
-    if (!isFree(gr.x, ny, 5)) {
+    if (hitY) {
         gr.vy = -gr.vy * 0.45;
         ny = gr.y;
     }
+    if (!hit && grenadeBlocked(nx, ny, gr.h)) {   // straight into a corner
+        gr.vx = -gr.vx * 0.45;
+        gr.vy = -gr.vy * 0.45;
+        nx = gr.x;
+        ny = gr.y;
+        hit = true;
+    }
+    if (hit && std::hypot(gr.vx, gr.vy) > 30) {
+        out.bounced = true;
+    }
     gr.x = nx;
     gr.y = ny;
-    double friction = gr.h <= 0.05 ? std::max(0.0, 1 - dt * 2.5) : 1.0;
+    double friction = gr.h <= ground + 0.01 ? std::max(0.0, 1 - dt * 2.5) : 1.0;
     gr.vx *= friction;
     gr.vy *= friction;
+    return out;
+}
+
+void Game::simulateThrow(Grenade g, std::vector<TrajPt>& path, std::vector<TrajPt>& bounces, TrajPt& end) const {
+    path.clear();
+    bounces.clear();
+    const double maxT = std::min(g.fuse, bal::GRENADE_PREVIEW_MAX_T);
+    const int steps = static_cast<int>(maxT / bal::GRENADE_STEP);
+    path.push_back({g.x, g.y, g.h});
+    double len = 0;
+    for (int i = 1; i <= steps; i++) {
+        const double ox = g.x, oy = g.y;
+        const GrenadeStep st = stepGrenadeBody(g);
+        len += std::hypot(g.x - ox, g.y - oy);
+        if (st.bounced) {
+            bounces.push_back({g.x, g.y, g.h});
+        }
+        const bool resting = std::hypot(g.vx, g.vy) < 3 && std::fabs(g.vh) < 0.2 && g.h <= grenadeFloor(g.x, g.y, g.h) + 0.05;
+        if (i % 2 == 0 || st.bounced || resting || i == steps) {
+            path.push_back({g.x, g.y, g.h});
+        }
+        if (resting || len > bal::GRENADE_PREVIEW_MAX_LEN) {
+            break;   // it has come to rest (or the line is long enough): that is where it goes off
+        }
+    }
+    end = {g.x, g.y, g.h};
 }
 
 void Game::updateGrenades(double dt) {
@@ -1346,7 +1483,15 @@ void Game::updateGrenades(double dt) {
         }
         bool hard = false;
         int glass = -1;
-        stepGrenadeBody(gr, dt, &hard, &glass);
+        gr.stepAcc += dt;
+        while (gr.stepAcc >= bal::GRENADE_STEP) {   // fixed steps: the same flight the preview drew
+            gr.stepAcc -= bal::GRENADE_STEP;
+            const GrenadeStep st = stepGrenadeBody(gr);
+            hard = hard || st.hard;
+            if (st.glass >= 0) {
+                glass = st.glass;
+            }
+        }
         if (glass >= 0) {
             breakPane(glass, gr.x, gr.y);
         }

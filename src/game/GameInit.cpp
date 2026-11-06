@@ -579,17 +579,10 @@ void Game::updateTrajectory() {
     if (!utilEquipped || !gDown || gDownT < 0.22 || player.util[player.utilSel] <= 0 || player.health <= 0) {
         return;
     }
-    Grenade g = makeThrown(player.utilSel);
-    const double dt = 1.0 / 60.0;
-    const int steps = static_cast<int>(g.fuse / dt);
-    traj.push_back({g.x, g.y, g.h});
-    for (int i = 1; i <= steps; i++) {
-        stepGrenadeBody(g, dt, nullptr);
-        if (i % 3 == 0) {
-            traj.push_back({g.x, g.y, g.h});
-        }
-    }
-    trajLanding = {g.x, g.y};
+    TrajPt end{0, 0, 0};
+    simulateThrow(makeThrown(player.utilSel), traj, trajBounces, end);
+    trajLanding = {end.x, end.y};
+    trajLandingH = end.h;
 }
 
 // Screenshot helper: stand a few metres in front of the nearest enemy with

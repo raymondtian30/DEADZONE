@@ -768,8 +768,19 @@ private:
     double throwDip() const;
     void unequipUtility();
     Grenade makeThrown(int type) const;
-    // glassKey: set to the pane key when the body flew through an intact window pane (the caller breaks it).
-    void stepGrenadeBody(Grenade& gr, double dt, bool* hardBounce, int* glassKey = nullptr) const;
+    // One fixed step (bal::GRENADE_STEP) of a thrown utility's flight. The ONE simulation behind both the live
+    // grenades and the throw preview. It bounces only off walls, floors, ceilings, doors and large solid props; small
+    // props, decor, bodies and people never deflect it. glass: the pane key when it flew through an intact window
+    // pane (the caller breaks it).
+    struct GrenadeStep {
+        bool bounced = false;   // hit a wall, prop side, ceiling or (hard enough) the floor this step
+        bool hard = false;      // a floor hit loud enough to be heard
+        int glass = -1;
+    };
+    GrenadeStep stepGrenadeBody(Grenade& gr) const;
+    bool grenadeSolid(size_t wall) const;                       // a wall or large prop a throw bounces off
+    bool grenadeBlocked(double x, double y, double h) const;    // a throw at this spot and height hits something
+    double grenadeFloor(double x, double y, double h) const;    // what it lands on: the ground or a large prop's top
     bool grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const;   // a throw at a window pane: through it
     int nearestItemDrop() const;       // the dropped item within reach of the player, or -1
     void pickUpItem();                 // F: take it back into the backpack
@@ -1163,7 +1174,12 @@ private:
         double x, y, h;
     };
     std::vector<TrajPt> traj;
+    std::vector<TrajPt> trajBounces;   // where the previewed throw bounces
     Vec2 trajLanding{0, 0};
+    double trajLandingH = 0;
+    // Run a throw to the end of its fuse (or the preview limits) with stepGrenadeBody; the path every few steps,
+    // the bounce points, and where it ends up.
+    void simulateThrow(Grenade g, std::vector<TrajPt>& path, std::vector<TrajPt>& bounces, TrajPt& end) const;
     std::string deathCause;
     double pumpT = 0;   // shotgun pump cycle (seconds left)
     bool pumpSoundDone = true;

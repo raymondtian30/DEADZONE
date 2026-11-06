@@ -466,7 +466,7 @@ struct GameTest {
     double throwDistance(double pitch) {   // how far a frag lands from the player over its fuse
         game.player.pitch = pitch;
         Grenade g = game.makeThrown(0);
-        for (int i = 0; i < static_cast<int>(g.fuse * 60); i++) game.stepGrenadeBody(g, 1.0 / 60.0, nullptr);
+        for (int i = 0; i < static_cast<int>(g.fuse * 60); i++) game.stepGrenadeBody(g);
         return std::hypot(g.x - game.player.x, g.y - game.player.y);
     }
     void setGrace(double s) { game.spawnGraceT = s; }
@@ -611,6 +611,15 @@ struct GameTest {
         return game.grenades.back();
     }
     std::vector<Grenade>& grenades() { return game.grenades; }
+    bool stepGrenade(Grenade& g) { return game.stepGrenadeBody(g).bounced; }   // true: it bounced this step
+    // The throw preview's simulation: how many bounces, and where it ends up.
+    size_t previewThrow(const Grenade& g, Vec2& end) {
+        std::vector<Game::TrajPt> path, bounces;
+        Game::TrajPt e{0, 0, 0};
+        game.simulateThrow(g, path, bounces, e);
+        end = {e.x, e.y};
+        return bounces.size();
+    }
     void flash(double x, double y) { game.flashbangAt(x, y); }
     bool headshotY(int y, double d) { return game.headshotY(y, d); }
     void nvgToggle() { game.toggleNvg(); }
@@ -2275,6 +2284,103 @@ TEST(a_thrown_grenade_breaks_a_window_and_flies_through) {
     h.vx = 1500;
     t.run(1.0);
     CHECK(t.grenades()[1].x > 1730);
+}
+
+// The thrown utility's flight (Game::stepGrenadeBody) is the one simulation behind the live grenade and the preview.
+TEST(a_thrown_grenade_bounces_straight_back_off_a_wall) {
+    GameTest t;
+    t.setMap({{2000, 1000, 30, 800}});
+    t.placePlayer(1000, 1400, 0);
+    Grenade g(1800, 1400, 900, 0, 3);
+    g.h = 0.5;
+    g.vh = 0;
+    bool bounced = false;
+    double maxX = 0;
+    for (int i = 0; i < 60; i++) {
+        bounced = t.stepGrenade(g) && g.vx < 0 ? true : bounced;
+        maxX = std::max(maxX, g.x);
+    }
+    CHECK(bounced);
+    CHECK(g.vx < 0);              // coming back
+    CHECK(maxX < 2000 - 4);       // never inside the wall
+    CHECK(std::fabs(g.y - 1400) < 1e-6);   // straight back: no sideways kick
+    Vec2 end;
+    CHECK(t.previewThrow(Grenade(1800, 1400, 900, 0, 3), end) >= 1);
+    CHECK(end.x < 2000);
+}
+
+TEST(a_thrown_grenade_bounces_off_the_floor_lower_each_time) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1400, 0);
+    Grenade g(1500, 1400, 0, 0, 3);
+    g.h = 0.8;
+    g.vh = 0;
+    int bounces = 0;
+    double lowest = 1;
+    for (int i = 0; i < 120; i++) {
+        const double vhBefore = g.vh;
+        if (t.stepGrenade(g)) {
+            bounces++;
+            CHECK(vhBefore < 0 && g.vh > 0);   // it was coming down and goes back up
+        }
+        lowest = std::min(lowest, g.h);
+    }
+    CHECK(bounces >= 1);
+    CHECK(lowest >= 0.04 - 1e-9);   // never through the floor
+    CHECK(g.h < 0.06);              // and it settles on it
+}
+
+TEST(a_thrown_grenade_ignores_small_props_but_bounces_off_large_ones) {
+    GameTest t;
+    // A barrel in the lane (small prop), a crate wall further on (large prop), both lower than the throw's top.
+    t.setMap({{1700, 1380, 40, 40}, {1900, 1300, 80, 200}}, {}, ZoneType::Street, {0.3f, 0.6f});
+    t.setWallMat(4, WallMat::Barrel);
+    t.setWallMat(5, WallMat::Crate);
+    t.placePlayer(1000, 1400, 0);
+    Grenade g(1500, 1400, 900, 0, 3);
+    g.h = 0.2;   // low: below both tops all the way
+    g.vh = 0.5;
+    double topAtBarrel = 0;
+    for (int i = 0; i < 30; i++) {
+        t.stepGrenade(g);
+        if (g.x > 1690 && g.x < 1750) topAtBarrel = std::max(topAtBarrel, g.h);
+    }
+    CHECK(topAtBarrel > 0 && topAtBarrel < 0.3);   // it went by the barrel below the barrel's top
+    CHECK(g.x > 1760);                             // straight past it
+    for (int i = 0; i < 60; i++) {
+        t.stepGrenade(g);
+    }
+    CHECK(g.x < 1900 && g.vx < 0);   // but the crate sends it back
+    // High over the top of a large but low prop: no bounce at all.
+    Grenade hi(1800, 1400, 900, 0, 3);
+    hi.h = 0.9;
+    hi.vh = 0.6;
+    for (int i = 0; i < 40; i++) {
+        t.stepGrenade(hi);
+    }
+    CHECK(hi.x > 2000 && hi.vx > 0);
+}
+
+TEST(the_throw_preview_ends_where_the_live_grenade_does) {
+    GameTest t;
+    t.setMap({{2000, 1000, 30, 800}, {1600, 1450, 80, 80}}, {}, ZoneType::Street, {1.0f, 0.5f});
+    t.setWallMat(5, WallMat::Crate);
+    t.placePlayer(1000, 1400, 0);
+    Grenade g(1300, 1400, 1100, 160, 2.0);
+    g.h = 0.45;
+    g.vh = 1.2;
+    Vec2 predicted;
+    t.previewThrow(g, predicted);
+    t.grenades().push_back(g);
+    Vec2 last{0, 0};
+    t.run(2.5, {}, [&] {
+        if (!t.grenades().empty()) {
+            last = {t.grenades()[0].x, t.grenades()[0].y};
+        }
+    });
+    std::printf("    preview %.1f,%.1f  live %.1f,%.1f\n", predicted.x, predicted.y, last.x, last.y);
+    CHECK(std::hypot(predicted.x - last.x, predicted.y - last.y) < 3);
 }
 
 TEST(a_grenade_low_on_the_floor_bounces_off_a_window_wall) {
@@ -7791,6 +7897,72 @@ TEST(gunsmith_drag_slides_parts_along_the_rails_with_the_mouse) {
     CHECK(m2.smithHandle(2, hx, hy));
     m2.gunsmithFrameForTest(t.game, prof, M4, hx - 30, hy, true, true);
     CHECK(m2.smithDragMount() == 2);
+}
+
+// The gunsmith parts tray: drag a part onto a glowing +, or click the part and then the +. A drop that does not fit
+// says so; right click puts the part back.
+TEST(gunsmith_tray_parts_go_on_by_drag_or_click_then_click) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 1000000;
+    prof.fit[M4] = attach::Fit{};
+    MainMenu menu;
+    menu.gunsmithFrameForTest(t.game, prof, M4, 0, 0, false, false);   // a frame to place the tray and the spots
+    double cx = 0, cy = 0, sx = 0, sy = 0;
+    // 1. Drag the red laser from the tray onto the under rail.
+    CHECK(menu.smithChip(attach::LASER_RED, cx, cy));
+    CHECK(menu.smithSpot(3, sx, sy));
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
+    CHECK(menu.smithHeldPart() == attach::LASER_RED);
+    for (int k = 1; k <= 10; k++) {
+        menu.gunsmithFrameForTest(t.game, prof, M4, cx + (sx - cx) * k / 10, cy + (sy - cy) * k / 10, false, true);
+    }
+    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, false, false);   // let go on the +
+    CHECK(menu.smithHeldPart() == 0);
+    CHECK(prof.fit[M4][attach::LASER] == attach::LASER_RED && prof.fit[M4].laserSide == attach::SIDE_BOTTOM);
+    CHECK(prof.ownsAttachment(attach::LASER_RED));
+    // 2. Click the holographic sight, then click the top rail.
+    CHECK(menu.smithChip(attach::HOLO, cx, cy));
+    CHECK(menu.smithSpot(0, sx, sy));
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, false, false);   // released without moving: carried
+    CHECK(menu.smithHeldPart() == attach::HOLO);
+    menu.gunsmithFrameForTest(t.game, prof, M4, (cx + sx) / 2, (cy + sy) / 2, false, false);
+    CHECK(menu.smithHeldPart() == attach::HOLO);   // still in hand while the mouse moves
+    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, false, false);
+    CHECK(prof.fit[M4][attach::OPTIC] == attach::HOLO && menu.smithHeldPart() == 0);
+    // 3. A foregrip dropped on the top rail does not fit: nothing changes and the notice says why.
+    CHECK(menu.smithChip(attach::VERTICAL_GRIP, cx, cy));
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
+    for (int k = 1; k <= 10; k++) {
+        menu.gunsmithFrameForTest(t.game, prof, M4, cx + (sx - cx) * k / 10, cy + (sy - cy) * k / 10, false, true);
+    }
+    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, false, false);
+    CHECK(prof.fit[M4][attach::GRIP] == attach::NONE && prof.fit[M4][attach::OPTIC] == attach::HOLO);
+    CHECK(menu.smithNotice().find("DOES NOT GO ON") != std::string::npos);
+    CHECK(menu.smithHeldPart() == attach::VERTICAL_GRIP);   // still in hand to try a glowing + instead
+    // 4. Right click puts it back.
+    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, false, false, true);
+    CHECK(menu.smithHeldPart() == 0 && prof.fit[M4][attach::GRIP] == attach::NONE);
+    // 5. A drag let go over nothing: back in the tray, with a hint.
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx + 40, cy - 60, false, true);
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx + 40, cy - 60, false, false);
+    CHECK(menu.smithHeldPart() == 0 && prof.fit[M4][attach::GRIP] == attach::NONE);
+    CHECK(menu.smithNotice().find("GLOWING") != std::string::npos);
+    // 6. Not enough money: the part stays off and the notice says so.
+    prof.money = 0;
+    prof.attOwned &= ~(1u << attach::SUPPRESSOR);
+    CHECK(menu.smithChip(attach::SUPPRESSOR, cx, cy));
+    CHECK(menu.smithSpot(4, sx, sy));
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, false, false);
+    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, true, true);
+    CHECK(prof.fit[M4][attach::MUZZLE] == attach::NONE);
+    CHECK(menu.smithNotice() == "NOT ENOUGH MONEY");
 }
 
 // The M24 is a bolt action: after a shot the bolt must be worked (lifted, drawn back, pushed home) before the next one,

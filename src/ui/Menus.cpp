@@ -548,6 +548,7 @@ std::vector<RailEntry> railEntries(int weapon, int spot, const attach::Fit& fit)
 
 bool MainMenu::lmbPressed() const { return testMouse_ ? testPressed_ : IsMouseButtonPressed(MOUSE_BUTTON_LEFT); }
 bool MainMenu::lmbDown() const { return testMouse_ ? testDown_ : IsMouseButtonDown(MOUSE_BUTTON_LEFT); }
+bool MainMenu::rmbPressed() const { return testMouse_ ? testRight_ : IsMouseButtonPressed(MOUSE_BUTTON_RIGHT); }
 
 // Where the gun preview put the drag handles and the rail spots this frame (read by the next update).
 template <class Handles>
@@ -601,7 +602,7 @@ void MainMenu::takeSmithHandles(const Handles& hd) const {
 constexpr double kSmithGunY = 345, kSmithGunLen = 540;
 
 MenuAction MainMenu::gunsmithFrameForTest(const Game& game, Profile& profile, int weapon, double mx, double my,
-                                          bool pressed, bool down) {
+                                          bool pressed, bool down, bool rightPressed) {
     tab_ = 3;
     smithWeapon_ = weapon;
     const Game::PreviewHandles hd = game.gunPreviewHandles(kSmithStageX + kSmithStageW / 2.0 + smithPanX_, kSmithGunY + smithPanY_,
@@ -611,6 +612,7 @@ MenuAction MainMenu::gunsmithFrameForTest(const Game& game, Profile& profile, in
     testMouse_ = true;
     testPressed_ = pressed;
     testDown_ = down;
+    testRight_ = rightPressed;
     const MenuAction r = updateGunsmithTab(mx, my, profile);
     testMouse_ = false;
     return r;
@@ -637,6 +639,144 @@ bool MainMenu::smithHandle(int mount, double& x, double& y) const {
     x = hx[mount];
     y = hy[mount];
     return true;
+}
+
+// ---- the parts tray ----
+namespace {
+constexpr double kTrayX = kSmithStageX + 24, kTrayY = 430, kChipW = 108, kChipH = 20, kChipGap = 4;
+constexpr int kChipsPerRow = 7, kTrayRows = 3;
+constexpr double kDropReach = 24;   // how near a "+" a dropped part has to be
+void chipPos(size_t i, double& x, double& y) {
+    x = kTrayX + static_cast<double>(i % kChipsPerRow) * (kChipW + kChipGap);
+    y = kTrayY + static_cast<double>(i / kChipsPerRow) * (kChipH + kChipGap);
+}
+} // namespace
+
+std::vector<int> MainMenu::trayParts() const {
+    std::vector<int> out;
+    // Optics, muzzle, magazine, then the rail parts: the same order as the spots on the gun.
+    for (attach::Slot slot : {attach::OPTIC, attach::MUZZLE, attach::MAG, attach::LASER, attach::LIGHT, attach::GRIP}) {
+        for (int id = 1; id < attach::COUNT; id++) {
+            if (id != attach::RAIL_KIT && attach::def(id).slot == slot && attach::fits(smithWeapon_, id)
+                && out.size() < static_cast<size_t>(kChipsPerRow * kTrayRows)) {
+                out.push_back(id);
+            }
+        }
+    }
+    return out;
+}
+
+bool MainMenu::smithChip(int id, double& x, double& y) const {
+    const std::vector<int> parts = trayParts();
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (parts[i] == id) {
+            chipPos(i, x, y);
+            x += kChipW / 2;
+            y += kChipH / 2;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MainMenu::smithSpot(int spot, double& x, double& y) const {
+    if (!hasSpots_ || spot < 0 || spot >= kSpotCount || !spotShown_[spot]) {
+        return false;
+    }
+    x = spotX_[spot];
+    y = spotY_[spot];
+    return true;
+}
+
+bool MainMenu::spotTakes(int spot, int id) const {
+    if (id <= attach::NONE || id >= attach::COUNT || !attach::fits(smithWeapon_, id) || spot < 0 || spot >= kSpotCount) {
+        return false;
+    }
+    switch (attach::def(id).slot) {
+        case attach::OPTIC: return spot == 0;
+        case attach::MUZZLE: return spot == 4;
+        case attach::MAG: return spot == 5;
+        case attach::GRIP: return spot == 3;   // a foregrip goes under the handguard only
+        case attach::LASER:
+        case attach::LIGHT: return spot >= 1 && spot <= 3;
+        default: return false;
+    }
+}
+
+int MainMenu::spotNear(double mx, double my, double reach) const {
+    int best = -1;
+    double bestD = reach;
+    if (!hasSpots_) {
+        return -1;
+    }
+    for (int i = 0; i < kSpotCount; i++) {
+        const double d = std::hypot(mx - spotX_[i], my - spotY_[i]);
+        if (spotShown_[i] && d < bestD) {
+            bestD = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+void MainMenu::cancelHeld() {
+    heldPart_ = 0;
+    heldDrag_ = heldMoved_ = false;
+    dropSpot_ = -1;
+}
+
+MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
+    attach::Fit& fitNow = profile.fit[smithWeapon_];
+    const attach::Def& d = attach::def(id);
+    // Room on this rail first, then the money.
+    attach::Fit next = fitNow;
+    if (next[d.slot] != id) {
+        next.skin[d.slot] = 0;   // a new part comes as made
+    }
+    next[d.slot] = id;
+    const bool room = !attach::Fit::railSlot(d.slot) || next.place(smithWeapon_, d.slot, kSpotSide[spot]);
+    if (!room) {
+        notice_ = "NO ROOM ON THAT RAIL";
+        noticeT_ = 1.8;
+        return MenuAction::None;
+    }
+    if (!profile.ownsAttachment(id)) {
+        if (profile.money < d.price) {
+            notice_ = "NOT ENOUGH MONEY";
+            noticeT_ = 1.6;
+            return MenuAction::None;
+        }
+        profile.money -= d.price;
+        profile.attOwned |= 1u << id;
+    }
+    fitNow = next;
+    fitNow.clampMounts(smithWeapon_);
+    return MenuAction::ProfileChanged;
+}
+
+MenuAction MainMenu::dropHeld(int spot, Profile& profile) {
+    const int id = heldPart_;
+    if (spot < 0) {
+        notice_ = std::string(attach::def(id).name) + ": DROP IT ON A GLOWING +";
+        noticeT_ = 2.0;
+        cancelHeld();
+        return MenuAction::None;
+    }
+    if (!spotTakes(spot, id)) {
+        notice_ = std::string(attach::def(id).name) + " DOES NOT GO ON THE " + kRailNames[spot];
+        noticeT_ = 2.2;
+        heldDrag_ = heldMoved_ = false;   // still in hand: click a glowing + (or cancel)
+        return MenuAction::None;
+    }
+    const MenuAction r = fitPart(profile, spot, id);
+    if (r == MenuAction::ProfileChanged) {
+        notice_.clear();
+        noticeT_ = 0;
+        cancelHeld();
+    } else {
+        heldDrag_ = heldMoved_ = false;   // no room or no money: keep it in hand, the notice says why
+    }
+    return r;
 }
 
 MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
@@ -678,30 +818,8 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
                     fitNow.skin[e.slot] = e.skin;   // repaint the part
                 } else if (e.id == 0) {
                     fitNow.clearPart(e.slot);
-                } else {
-                    // Room on this rail first, then the money.
-                    attach::Fit next = fitNow;
-                    if (next[e.slot] != e.id) {
-                        next.skin[e.slot] = 0;   // a new part comes as made
-                    }
-                    next[e.slot] = e.id;
-                    const bool room = !attach::Fit::railSlot(e.slot) || next.place(smithWeapon_, e.slot, kSpotSide[railMenu_]);
-                    const attach::Def& d = attach::def(e.id);
-                    if (!room) {
-                        notice_ = "NO ROOM ON THAT RAIL";
-                        noticeT_ = 1.8;
-                        return MenuAction::None;
-                    }
-                    if (!profile.ownsAttachment(e.id)) {
-                        if (profile.money < d.price) {
-                            notice_ = "NOT ENOUGH MONEY";
-                            noticeT_ = 1.6;
-                            return MenuAction::None;
-                        }
-                        profile.money -= d.price;
-                        profile.attOwned |= 1u << e.id;
-                    }
-                    fitNow = next;
+                } else if (fitPart(profile, railMenu_, e.id) != MenuAction::ProfileChanged) {
+                    return MenuAction::None;   // no room or no money (the notice says which)
                 }
                 fitNow.clampMounts(smithWeapon_);
                 railMenu_ = -1;
@@ -710,6 +828,69 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             railMenu_ = -1;   // a click anywhere else shuts it
             return MenuAction::None;
         }
+        return MenuAction::None;
+    }
+    // ---- the parts tray: pick a part up and drop it on a glowing "+" (drag it there, or click it then click the +) ----
+    hoverChip_ = 0;
+    {
+        const std::vector<int> parts = trayParts();
+        for (size_t i = 0; i < parts.size(); i++) {
+            double cx, cy;
+            chipPos(i, cx, cy);
+            if (inside(mx, my, cx, cy, kChipW, kChipH)) {
+                hoverChip_ = parts[i];
+            }
+        }
+    }
+    if (heldPart_ != 0) {
+        heldX_ = mx;
+        heldY_ = my;
+        dropSpot_ = spotNear(mx, my, kDropReach);
+        if (rmbPressed() || !attach::fits(smithWeapon_, heldPart_)) {
+            cancelHeld();   // right click puts it back (so does changing gun)
+            return MenuAction::None;
+        }
+        if (heldDrag_) {
+            if (lmbDown()) {
+                heldMoved_ = heldMoved_ || std::hypot(mx - heldPressX_, my - heldPressY_) > 4.0;
+                return MenuAction::None;
+            }
+            if (!heldMoved_) {
+                heldDrag_ = false;   // it was a click on the part: carry it until a + is clicked
+                return MenuAction::None;
+            }
+            return dropHeld(dropSpot_, profile);   // let go after a drag
+        }
+        if (lmbPressed()) {
+            if (hoverChip_ == heldPart_) {
+                cancelHeld();   // click it again: put it back
+                return MenuAction::None;
+            }
+            if (hoverChip_ != 0) {
+                heldPart_ = hoverChip_;   // swap for another part
+                heldDrag_ = true;
+                heldMoved_ = false;
+                heldPressX_ = mx;
+                heldPressY_ = my;
+                return MenuAction::None;
+            }
+            if (dropSpot_ >= 0) {
+                return dropHeld(dropSpot_, profile);
+            }
+            cancelHeld();   // a click on nothing in particular puts it back (and still does what it would)
+        } else {
+            return MenuAction::None;
+        }
+    }
+    if (lmbPressed() && hoverChip_ != 0) {
+        heldPart_ = hoverChip_;
+        heldDrag_ = true;
+        heldMoved_ = false;
+        heldPressX_ = heldX_ = mx;
+        heldPressY_ = heldY_ = my;
+        dropSpot_ = -1;
+        notice_.clear();
+        noticeT_ = 0;
         return MenuAction::None;
     }
     // A drag handle sitting on or near a rail's "+" wins the click, otherwise the rail menu would always open instead.
@@ -917,7 +1098,25 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
                 continue;
             }
             const bool hot = hoverSpot_ == i || railMenu_ == i;
-            g.setColor(RGBA(255, 196, 60, hot ? 200 : 110));
+            if (heldPart_ != 0) {
+                // A part in hand: the places it fits pulse green, the rest fade out.
+                if (spotTakes(i, heldPart_)) {
+                    const double pulse = 0.5 + 0.5 * std::sin(time * 7.0);
+                    const bool target = dropSpot_ == i;
+                    const double rr = 15 + pulse * 6 + (target ? 4 : 0);
+                    g.setColor(RGBA(110, 255, 140, static_cast<int>((target ? 120 : 60) + pulse * 60)));
+                    g.fillOval(spotX_[i] - rr, spotY_[i] - rr, rr * 2, rr * 2);
+                    g.setColor(RGBA(150, 255, 170, 230));
+                    g.setStroke(target ? 3 : 2);
+                    g.drawOval(spotX_[i] - rr, spotY_[i] - rr, rr * 2, rr * 2);
+                    g.setStroke(1);
+                    g.setColor(RGBA(120, 240, 140, 240));
+                } else {
+                    g.setColor(RGBA(140, 140, 140, dropSpot_ == i ? 120 : 50));
+                }
+            } else {
+                g.setColor(RGBA(255, 196, 60, hot ? 200 : 110));
+            }
             g.fillRoundRect(spotX_[i] - 11, spotY_[i] - 11, 22, 22, 6, 6);
             g.setColor(RGBA(20, 18, 12));
             g.setStroke(2);
@@ -925,7 +1124,15 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
             g.drawLine(spotX_[i], spotY_[i] - 5, spotX_[i], spotY_[i] + 5);
             g.setStroke(1);
         }
-        if (hoverSpot_ >= 0 && railMenu_ < 0) {
+        if (heldPart_ != 0) {
+            for (int i = 0; i < kSpotCount; i++) {
+                if (spotShown_[i] && spotTakes(i, heldPart_)) {
+                    g.setFont(10, true);
+                    g.setColor(RGBA(170, 255, 180, dropSpot_ == i ? 255 : 170));
+                    g.drawString(kRailNames[i], spotX_[i] + 18, spotY_[i] - 10);
+                }
+            }
+        } else if (hoverSpot_ >= 0 && railMenu_ < 0) {
             g.setFont(11, true);
             g.setColor(RGBA(255, 255, 255, 220));
             g.drawString(kRailNames[hoverSpot_], spotX_[hoverSpot_] + 16, spotY_[hoverSpot_] + 4);
@@ -953,13 +1160,57 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         if (hasLightHandle_) {
             handle(lightHx_, lightHy_, RGBA(255, 236, 160), dragMount_ == 4);
         }
-        g.setFont(11, false);
-        g.setColor(RGBA(255, 255, 255, 140));
-        if (hasOpticHandle_ || hasLaserHandle_ || hasGripHandle_ || hasLightHandle_) {
-            g.drawString("DRAG A PART ALONG ITS RAIL    CLICK IT TO REMOVE OR REPAINT IT", kSmithStageX + 24, 472);
+    }
+    // The parts tray: every part that fits this gun. Drag one onto a glowing +, or click it and then click the +.
+    {
+        const std::vector<int> parts = trayParts();
+        for (size_t i = 0; i < parts.size(); i++) {
+            const int id = parts[i];
+            double cx, cy;
+            chipPos(i, cx, cy);
+            const attach::Def& d = attach::def(id);
+            const bool held = heldPart_ == id;
+            const bool fitted = fit[d.slot] == id;
+            const bool hot = hoverChip_ == id;
+            g.setColor(held ? RGBA(110, 255, 140, 60) : RGBA(255, 255, 255, hot ? 46 : 20));
+            g.fillRoundRect(cx, cy, kChipW, kChipH, 7, 7);
+            if (held || fitted || hot) {
+                g.setColor(held ? RGBA(130, 255, 150) : fitted ? kGold : RGBA(255, 255, 255, 120));
+                g.setStroke(held ? 2 : 1);
+                g.drawRoundRect(cx, cy, kChipW, kChipH, 7, 7);
+                g.setStroke(1);
+            }
+            // A dot for what is already yours (green) or what it costs (none: the price shows on hover).
+            if (profile.ownsAttachment(id) || d.price == 0) {
+                g.setColor(RGBA(120, 230, 140));
+                g.fillOval(cx + 6, cy + kChipH / 2 - 2.5, 5, 5);
+            }
+            g.setFont(10, true);
+            g.setColor(held ? RGBA(255, 255, 255, 110) : fitted ? RGBA(255, 214, 90) : pal::White);
+            centered(g, d.name, cx + kChipW / 2 + 3, cy + 14);
         }
-        if (hasSpots_) {
-            g.drawString("CLICK A + ON THE GUN TO SEE WHAT FITS THERE", kSmithStageX + 24, 490);
+        // What to do next, in words.
+        std::string hint;
+        RGBA hintCol(255, 255, 255, 150);
+        if (heldPart_ != 0) {
+            hint = heldDrag_ && heldMoved_ ? std::string("DROP ") + attach::def(heldPart_).name + " ON A GLOWING +"
+                                           : std::string("CLICK A GLOWING + TO FIT ") + attach::def(heldPart_).name;
+            hint += "      RIGHT CLICK / ESC TO CANCEL";
+            hintCol = RGBA(150, 255, 170);
+        } else if (hoverChip_ != 0) {
+            const attach::Def& d = attach::def(hoverChip_);
+            hint = std::string(d.name) + "   " + (profile.ownsAttachment(hoverChip_) || d.price == 0 ? "OWNED" : money(d.price))
+                    + "      DRAG IT ONTO A SLOT, OR CLICK IT THEN CLICK A SLOT";
+        } else {
+            hint = "DRAG A PART ONTO A SLOT, OR CLICK A PART THEN CLICK A SLOT.   DRAG A FITTED PART ALONG ITS RAIL, CLICK IT TO REMOVE";
+        }
+        g.setFont(11, true);
+        g.setColor(hintCol);
+        g.drawString(hint, kSmithStageX + 24, 250);
+        if (noticeT_ > 0 && !notice_.empty()) {
+            g.setFont(13, true);
+            g.setColor(RGBA(255, 110, 90, static_cast<int>(255 * std::min(1.0, noticeT_))));
+            g.drawString(notice_, kSmithStageX + 24, 270);
         }
     }
 
@@ -1002,7 +1253,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     if (lines.empty()) {
         g.setFont(13, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString("Nothing fitted. Click a + on the gun to pick a part.", kSmithStageX + 24, 546);
+        g.drawString("Nothing fitted. Drag a part from the tray onto a + on the gun.", kSmithStageX + 24, 546);
     }
     for (size_t i = 0; i < lines.size() && i < 9; i++) {
         const double x = kSmithStageX + 24 + (i % 3) * 270;
@@ -1078,6 +1329,39 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
             g.drawString(attach::def(entries[static_cast<size_t>(hoverRailEntry_)].id).blurb, kSmithStageX + 24, 652);
         }
     }
+    if (railMenu_ < 0 && heldPart_ == 0 && hoverChip_ != 0) {
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 200));
+        g.drawString(attach::def(hoverChip_).blurb, kSmithStageX + 24, 652);
+    }
+    if (heldPart_ != 0) {
+        // The part in hand follows the pointer; over a + that takes it, a line snaps it there.
+        const bool ok = dropSpot_ >= 0 && spotTakes(dropSpot_, heldPart_);
+        const bool bad = dropSpot_ >= 0 && !ok;
+        if (ok) {
+            g.setColor(RGBA(150, 255, 170, 200));
+            g.setStroke(2);
+            g.drawLine(heldX_, heldY_, spotX_[dropSpot_], spotY_[dropSpot_]);
+            g.setStroke(1);
+        }
+        const double gx = heldX_ + 14, gy = heldY_ + 10;
+        g.setColor(RGBA(0, 0, 0, 90));
+        g.fillRoundRect(gx + 3, gy + 4, kChipW + 10, kChipH + 4, 8, 8);
+        g.setColor(ok ? RGBA(60, 140, 80, 220) : bad ? RGBA(150, 60, 50, 220) : RGBA(40, 44, 50, 210));
+        g.fillRoundRect(gx, gy, kChipW + 10, kChipH + 4, 8, 8);
+        g.setColor(ok ? RGBA(170, 255, 190) : bad ? RGBA(255, 140, 120) : RGBA(255, 255, 255, 200));
+        g.setStroke(2);
+        g.drawRoundRect(gx, gy, kChipW + 10, kChipH + 4, 8, 8);
+        g.setStroke(1);
+        g.setFont(11, true);
+        g.setColor(pal::White);
+        centered(g, attach::def(heldPart_).name, gx + (kChipW + 10) / 2, gy + 17);
+        if (bad) {
+            g.setFont(10, true);
+            g.setColor(RGBA(255, 150, 130));
+            g.drawString("DOES NOT FIT HERE", gx, gy + kChipH + 18);
+        }
+    }
 }
 
 MenuAction MainMenu::update(Profile& profile) {
@@ -1115,6 +1399,11 @@ MenuAction MainMenu::update(Profile& profile) {
 
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
         return MenuAction::Play;
+    }
+    if (IsKeyPressed(KEY_ESCAPE) && tab_ == 3 && (heldPart_ != 0 || railMenu_ >= 0)) {
+        cancelHeld();   // Esc in the gunsmith first puts the part back / shuts the menu
+        railMenu_ = -1;
+        return MenuAction::None;
     }
     if (IsKeyPressed(KEY_ESCAPE)) {
         return MenuAction::Quit;
