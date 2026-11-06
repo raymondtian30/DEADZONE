@@ -28,6 +28,7 @@
 //   --pitch RADIANS                 look up (+) or down (-)
 //   --shatter                       break every other window pane (screenshots)
 //   --attach W A B C D E F          fit six attachment ids (0 = none) to weapon W
+//   --skin N                        finish N (core/Attachments.h kSkins) on every part fitted with --attach (screenshots)
 //   --mount S L SIDE                optic slide, laser slide (cm) and laser side (0 right, 1 left, 3 under), with --attach (screenshots; core/Attachments.h)
 //   --money N                       money in the profile (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
@@ -188,6 +189,7 @@ int main(int argc, char** argv) {
     int attachIds[attach::SLOT_COUNT] = {0, 0, 0, 0};
     int moneyShot = -1;
     int mountShot[3] = {0, 0, 0};
+    int skinShot = 0;
     bool darkenShot = false;
     bool hasPos = false;
     double posX = 0, posY = 0;
@@ -251,6 +253,8 @@ int main(int argc, char** argv) {
             for (int s = 0; s < 6; s++) {   // optic, muzzle, grip, mag, laser, rails (the flashlight slot is not on the command line)
                 attachIds[s] = std::atoi(argv[++i]);
             }
+        } else if (std::strcmp(argv[i], "--skin") == 0 && i + 1 < argc) {
+            skinShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--mount") == 0 && i + 3 < argc) {
             for (int& v : mountShot) {
                 v = std::atoi(argv[++i]);
@@ -401,6 +405,9 @@ int main(int argc, char** argv) {
                     }
                 }
                 attach::Fit& f = pr.fit[attachWeapon];
+                for (int sl = 0; sl < attach::SLOT_COUNT; sl++) {
+                    f.skin[sl] = f[sl] != attach::NONE ? skinShot : 0;
+                }
                 f.opticSlide = mountShot[0];
                 f.laserSlide = mountShot[1];
                 f.laserSide = mountShot[2];

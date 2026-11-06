@@ -26,7 +26,9 @@ struct Profile {
     attach::Fit fit[loadout::WEAPON_COUNT];   // what each gun is wearing (the suppressor is a muzzle part)
     loadout::Loadout kit;                     // the last loadout built: guns, utilities, backpack and its contents
 
-    bool ownsAttachment(int id) const { return id > 0 && id < attach::COUNT && ((attOwned >> id) & 1u); }
+    bool ownsAttachment(int id) const {
+        return id == attach::IRON_SIGHTS || (id > 0 && id < attach::COUNT && ((attOwned >> id) & 1u));   // the open sights are free
+    }
     // Buy (if affordable and not yet owned) and fit to the gun, replacing what was in that slot.
     // Fitting what is already fitted takes it off again. Returns false when the money is not there
     // or the part does not fit, or there is no room for it on the rails.

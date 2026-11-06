@@ -162,6 +162,46 @@ void addPart(B& b, const attachmodel::Part& part, const Mat3& r, double x, doubl
         b.M.polys.push_back(q);
     }
 }
+// Gives every solid polygon made while it lives the finish chosen for that slot (Fit::skin): a plain one recolours the
+// part and keeps its light and dark, a camouflage one paints blotches over it. Lenses and glowing dots are left alone.
+void applySkin(B& b, const Params& p, int slot, size_t from) {
+    const int idx = p.fit.skin[slot];
+    if (idx <= 0 || idx >= attach::kSkinCount) {
+        return;
+    }
+    const attach::Skin& k = attach::skinDef(idx);
+    auto rgb = [](unsigned c, double f) {
+        auto ch = [&](unsigned v) { return static_cast<int>(std::max(0.0, std::min(255.0, v * f))); };
+        return RGBA(ch((c >> 16) & 255), ch((c >> 8) & 255), ch(c & 255));
+    };
+    for (size_t i = from; i < b.M.polys.size(); i++) {
+        m3::Poly3& q = b.M.polys[i];
+        if (q.emissive) {
+            continue;
+        }
+        const double lum = (q.color.r + q.color.g + q.color.b) / 3.0;
+        const double f = std::max(0.55, std::min(1.25, 0.55 + lum / 120.0));   // the part's own light and dark
+        q.color = rgb(k.base, f);
+        if (k.camo) {
+            q.pattern = 1;
+            q.color2 = rgb(k.a, f);
+            q.color3 = rgb(k.b, f);
+        } else {
+            q.pattern = 0;
+        }
+    }
+}
+struct SkinScope {
+    B& b;
+    const Params& p;
+    int slot;
+    size_t from;
+    SkinScope(B& bb, const Params& pp, int sl) : b(bb), p(pp), slot(sl), from(bb.M.polys.size()) {}
+    SkinScope(const SkinScope&) = delete;
+    SkinScope& operator=(const SkinScope&) = delete;
+    ~SkinScope() { applySkin(b, p, slot, from); }
+};
+
 // Aimed, the eye is this much closer to the sights than the model's nominal sight distance (see adsPose).
 constexpr double kEyeCloser = 0.80;
 
@@ -1080,7 +1120,9 @@ const HandGun* handGun(int weapon) {
 }
 
 void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Result& out) {
-    const int opticId = fitted(p, attach::OPTIC);
+    // The open sights stand in for the stock red dot or scope: no optic is built, and `s.optic` is already 1 (build()).
+    const bool iron = fitted(p, attach::OPTIC) == attach::IRON_SIGHTS;
+    const int opticId = iron ? attach::NONE : fitted(p, attach::OPTIC);
     const int muzzleId = fitted(p, attach::MUZZLE);
     const int gripId = fitted(p, attach::GRIP);
     const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
@@ -1531,6 +1573,16 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             // A tritium dot on the front post, as on the built-in iron sights (the post's top is the aim line).
             const double top = cg->aimH, fz = cg->frontZ;
             b.box(-0.2, top - 0.55, fz - 0.9, 0.2, top - 0.05, fz - 0.5, RGBA(200, 255, 200));   // proud of the post's back
+            if (iron) {
+                // The model has no rear sight of its own where its optic would go: a rear aperture on the rail, its
+                // hole on the aim line so the front post's tip shows in the middle of it.
+                const double L = cg->aimH, rz0 = -10.5, rz1 = -10.0, hole = 0.45, w = 0.35, hw = hole + w, base = cg->topH;
+                b.box(-0.4, base, rz0, 0.4, L - hole - w, rz1, kBlack);
+                b.box(-hw, L - hole - w, rz0, hw, L - hole, rz1, kBlack);
+                b.box(-hw, L + hole, rz0, hw, L + hole + w, rz1, kBlack);
+                b.box(-hw, L - hole, rz0, -hole, L + hole, rz1, kBlack);
+                b.box(hole, L - hole, rz0, hw, L + hole, rz1, kBlack);
+            }
         }
     }
     const double railTop = cg ? cg->topH : 6.0;   // where an optic's mount sits
@@ -1541,6 +1593,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
 
     // ---- optics ----
     if (opticId != attach::NONE) {
+        SkinScope skin(b, p, attach::OPTIC);
         const bool sniperLong = st == loadout::GunStyle::Sniper;
         const double z0 = (s.optic == 2 ? -2.0 : 0.5) + opticSlide;
         const OpticFit of = fitOptic(b, opticId, railTop, z0, sniperLong, false, p.aimedScope);
@@ -1589,6 +1642,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
 
     // ---- foregrip ----
     if (gripId != attach::NONE) {
+        SkinScope skin(b, p, attach::GRIP);
         const double gz = rz(rg.gripRef + p.fit.gripSlide);   // it slides along the under rail
         out.gripMid = B::v(0, gripId == attach::BIPOD ? -4.0 : -6.5, gripId == attach::BIPOD ? gz + 8.0 : gz + (gripId == attach::VERTICAL_GRIP ? 0.0 : 1.8));
         if (const attachmodel::Part* part = fileAttach(gripId)) {
@@ -1621,10 +1675,12 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     double tip = s.muzzleEnd;
     if (const attachmodel::Part* can = p.suppressor ? fileAttach(attach::SUPPRESSOR) : nullptr) {
         // The can's model, threaded on at the barrel's end (turning as it goes on).
+        SkinScope skin(b, p, attach::MUZZLE);
         const double z0 = s.barrelEnd - 1.0 + p.canOff * 34;
         addPart(b, *can, Mat3::rotZ(p.canSpin), 0, 0, z0);
         tip = z0 + can->length;
     } else if (p.suppressor) {
+        SkinScope skin(b, p, attach::MUZZLE);
         double off = p.canOff * 34;
         double z0 = s.barrelEnd - 3 + off;
         double z1 = z0 + 20.5;
@@ -1718,15 +1774,18 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
                                  modelRail ? cg->railUnder - 1.1 : -5.6};
         auto side = [](int v) { return std::max(0, std::min(3, v)); };
         if (laserId != attach::NONE) {
+            SkinScope skin(b, p, attach::LASER);
             const int sd = side(p.fit.laserSide);
             out.laserLens = addLaser(b, attach::def(laserId).laser, sideX[sd], sideY[sd], rz(rg.partRef + p.fit.laserSlide));
         }
         if (lightId != attach::NONE) {
+            SkinScope skin(b, p, attach::LIGHT);
             const int sd = side(p.fit.lightSide);
             out.lightLens = addLaser(b, 4, sideX[sd], sideY[sd], rz(rg.partRef + p.fit.lightSlide));
         }
     }
     if (!p.suppressor && muzzleId != attach::NONE) {
+        SkinScope skin(b, p, attach::MUZZLE);
         const double z0 = cg ? s.barrelEnd - 0.2 : s.barrelEnd - 1.0;   // a model's barrel ends where its own device began
         if (const attachmodel::Part* dev = fileAttach(muzzleId)) {
             addPart(b, *dev, Mat3{}, 0, 0, z0);
@@ -1917,10 +1976,12 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             const bool files = tFileAttachments;
             tFileAttachments = false;
             if (laserId != attach::NONE) {
+                SkinScope skin(b, p, attach::LASER);
                 const int sd = side(p.fit.laserSide);
                 out.laserLens = addLaser(b, attach::def(laserId).laser, sideX[sd], sideY[sd], rg.partRef + p.fit.laserSlide);
             }
             if (lightId != attach::NONE) {
+                SkinScope skin(b, p, attach::LIGHT);
                 const int sd = side(p.fit.lightSide);
                 out.lightLens = addLaser(b, 4, sideX[sd], sideY[sd], rg.partRef + p.fit.lightSlide);
             }
@@ -1982,6 +2043,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         out.sightHeight = 0.036;
         if (opticId != attach::NONE) {
             keep([&] {
+                SkinScope skin(b, p, attach::OPTIC);
                 // A model's top strap, ahead of its hammer.
                 const OpticFit of = fitOptic(b, opticId, hgun ? 2.2 : 1.8, hgun ? 0.0 : -4.0, false, true);
                 out.sight = B::v(0, of.aimH, -2.0);
@@ -2030,6 +2092,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         out.sightHeight = 0.047;
         if (opticId != attach::NONE) {
             keep([&] {
+                SkinScope skin(b, p, attach::OPTIC);
                 const OpticFit of = fitOptic(b, opticId, 3.6, sz0 + 2.0, false, true);
                 out.sight = B::v(0, of.aimH, sz0 + 2.0);
                 out.sightHeight = of.aimH * kCm;
@@ -2045,10 +2108,12 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         }
         out.eject = B::v(1.6, 1.6, sz0 + 8);
         if (const attachmodel::Part* can = p.suppressor ? fileAttach(attach::SUPPRESSOR) : nullptr) {
+            SkinScope skin(b, p, attach::MUZZLE);
             const double z0 = sz1 - 1.0 + p.canOff * 30;
             addPart(b, *can, Mat3::rotZ(p.canSpin), 0, 0.9, z0);
             out.muzzle = B::v(0, 0.9, z0 + can->length + p.slide);   // as the built-in can
         } else if (p.suppressor) {
+            SkinScope skin(b, p, attach::MUZZLE);
             // A can threaded onto the muzzle (sliding on or off with the fit animation).
             const double z0 = sz1 - 1.0 + p.canOff * 30;
             const double z1 = z0 + (machine ? 16.0 : 15.0);
@@ -2228,6 +2293,9 @@ Result build(const Params& p) {
             s.barrelEnd = cg->barrelEnd;
             s.handZ = cg->handZ;
             s.sightH = cg->aimH;
+        }
+        if (fitted(p, attach::OPTIC) == attach::IRON_SIGHTS) {
+            s.optic = 1;   // open sights instead of the stock red dot or scope
         }
         out.adsDepth = wd.style == loadout::GunStyle::Sniper ? 0.38 : 0.30;   // an optic may move it
         buildLong(b, p, s, wd.style, out);

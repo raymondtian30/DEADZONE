@@ -25,6 +25,7 @@ enum Id {
     RAIL_KIT,                               // retired: every gun has rails now (kept so saved ids stay put)
     FLASHLIGHT,                             // a white light in its own slot (toggled with the laser key)
     SUPPRESSOR,                             // muzzle slot: quiet shots, softer flash, a little less punch
+    IRON_SIGHTS,                            // optic slot, free: the open sights on a gun that comes with a red dot or scope
     COUNT
 };
 
@@ -92,6 +93,8 @@ inline const Def& def(int id) {
         {"SUPPRESSOR", "A can over the muzzle: a quiet, flash-free report that hides where you are shooting from. "
                        "Slightly slower to raise and a little less punch downrange.",
          MUZZLE, 300, 1, 0.96, 1, 1, 1, 1, 0.99, 0, 1, -1},
+        {"IRON SIGHTS", "Open sights in place of the stock red dot or scope: quick to raise, no magnification.", OPTIC, 0,
+         1, 1.1, 1.05, 1, 1, 1, 1, 0, 1, -1},
     };
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
@@ -133,6 +136,8 @@ inline bool fits(int weapon, int id) {
             return true;
         case SCOPE8:
             return st == GunStyle::Sniper;
+        case IRON_SIGHTS:
+            return st == GunStyle::Carbine || st == GunStyle::Sniper;   // the guns that come with a red dot or a scope
         case COMPENSATOR:
             return st != GunStyle::Shotgun && st != GunStyle::Revolver && st != GunStyle::Pistol;
         case FLASH_HIDER:
@@ -234,9 +239,32 @@ inline Span clampSpan(int weapon, int id, double slide) {
     return s;
 }
 
+// Finishes for a fitted part. Plain ones recolour it (the part's own light and dark is kept); camouflage ones paint
+// blotches. Colours are 0xRRGGBB: `base`, and for camouflage the two blotch colours.
+struct Skin {
+    const char* name;
+    bool camo;
+    unsigned base, a, b;
+};
+inline constexpr int kSkinCount = 8;
+inline const Skin& skinDef(int i) {
+    static const Skin k[kSkinCount] = {
+        {"AS MADE", false, 0, 0, 0},
+        {"BLACK", false, 0x1c1d20, 0, 0},
+        {"WOODLAND CAMO", true, 0x4f5a36, 0x2c3620, 0x7a7048},
+        {"DESERT CAMO", true, 0xb39a68, 0x8a7448, 0xd2bf90},
+        {"URBAN CAMO", true, 0x77797d, 0x4a4c50, 0xa4a6aa},
+        {"ARCTIC CAMO", true, 0xe2e6ea, 0xa9b3bd, 0xf7f9fb},
+        {"TAN", false, 0xb59b6a, 0, 0},
+        {"OLIVE DRAB", false, 0x5a6240, 0, 0},
+    };
+    return k[std::max(0, std::min(i, kSkinCount - 1))];
+}
+
 // What is fitted to one gun: an attachment id per slot (NONE = stock), and where the rail parts sit.
 struct Fit {
     int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE, NONE, NONE, NONE};
+    int skin[SLOT_COUNT] = {0, 0, 0, 0, 0, 0, 0};   // finish of the part in each slot (kSkins index, 0 = as made)
     double opticSlide = 0;  // cm along the top rail (any value in the travel: the part slides freely, not in notches)
     double laserSlide = 0;  // cm along the handguard
     int laserSide = SIDE_RIGHT;
@@ -261,9 +289,16 @@ struct Fit {
             gripSlide = slide;
         }
     }
+    // Two parts share a lane when they would be in each other's way: on the same rail, or on the right and left rails,
+    // which look like one rail from the side (the gunsmith's view), so a laser and a light there must not be level.
+    static bool sameLane(int a, int b) {
+        const bool sides = (a == SIDE_RIGHT || a == SIDE_LEFT) && (b == SIDE_RIGHT || b == SIDE_LEFT);
+        return a == b || sides;
+    }
     // Can the part in `slot` sit on this side at this slide: on the rail, on a side it may use, and clear of the
     // other rail parts on that side? (The part must be fitted and fit the gun.)
-    bool spotFree(int weapon, int slot, int side, double slide) const {
+    // `lanes`: also keep clear of parts on the other side rail that would look level with it from the side.
+    bool spotFree(int weapon, int slot, int side, double slide, bool lanes = false) const {
         const int part = id[slot];
         if (!railSlot(slot) || part == NONE || !fits(weapon, part)) {
             return false;
@@ -278,7 +313,7 @@ struct Fit {
         }
         const Span body = partSpan(weapon, part, slide);
         for (int other : {LASER, LIGHT, GRIP}) {
-            if (other == slot || id[other] == NONE || !fits(weapon, id[other]) || sideOf(other) != side) {
+            if (other == slot || id[other] == NONE || !fits(weapon, id[other]) || (lanes ? !sameLane(sideOf(other), side) : sideOf(other) != side)) {
                 continue;
             }
             if (body.overlaps(partSpan(weapon, id[other], slideOf(other)))) {
@@ -291,11 +326,13 @@ struct Fit {
     // is new to that rail). False, and nothing moved, when that rail is full.
     bool place(int weapon, int slot, int side) {
         const double from = sideOf(slot) == side ? slideOf(slot) : 0;
-        for (double d = 0; d <= kSearch; d += 0.5) {
-            for (double s : {from + d, from - d}) {
-                if (spotFree(weapon, slot, side, s)) {
-                    setMount(slot, side, s);
-                    return true;
+        for (bool lanes : {true, false}) {   // clear of the other side rail first, then (if that is full) only of its own
+            for (double d = 0; d <= kSearch; d += 0.5) {
+                for (double s : {from + d, from - d}) {
+                    if (spotFree(weapon, slot, side, s, lanes)) {
+                        setMount(slot, side, s);
+                        return true;
+                    }
                 }
             }
         }
@@ -303,16 +340,48 @@ struct Fit {
     }
     // Wherever there is room: its present rail first, then the others (a laser prefers the right, a light the left).
     bool placeAnywhere(int weapon, int slot) {
-        if (place(weapon, slot, sideOf(slot))) {
+        if (slot == GRIP) {
+            return placeOn(weapon, slot, SIDE_BOTTOM, true) || placeOn(weapon, slot, SIDE_BOTTOM, false);
+        }
+        // The side rails first (the present one, then the other), clear of the other side's parts and then not; the
+        // under rail last, because that is where the foregrip lives.
+        const int cur = sideOf(slot);
+        const int first = cur == SIDE_LEFT || cur == SIDE_RIGHT ? cur : slot == LIGHT ? SIDE_LEFT : SIDE_RIGHT;
+        const int second = first == SIDE_LEFT ? SIDE_RIGHT : SIDE_LEFT;
+        if (cur == SIDE_BOTTOM && (placeOn(weapon, slot, SIDE_BOTTOM, true) || placeOn(weapon, slot, SIDE_BOTTOM, false))) {
             return true;
         }
-        if (slot == GRIP) {
-            return false;
+        if (placeOn(weapon, slot, first, true) || placeOn(weapon, slot, second, true)) {
+            return true;
         }
-        const int order[2][3] = {{SIDE_RIGHT, SIDE_LEFT, SIDE_BOTTOM}, {SIDE_LEFT, SIDE_RIGHT, SIDE_BOTTOM}};
-        for (int side : order[slot == LIGHT ? 1 : 0]) {
-            if (place(weapon, slot, side)) {
-                return true;
+        // No room beside the other side-rail part where it is: slide that one along to make room.
+        const int other = slot == LASER ? LIGHT : LASER;
+        if (id[other] != NONE && fits(weapon, id[other]) && (sideOf(other) == SIDE_LEFT || sideOf(other) == SIDE_RIGHT)) {
+            for (double d = 0.5; d <= kSearch; d += 0.5) {
+                for (double s : {slideOf(other) + d, slideOf(other) - d}) {
+                    Fit trial = *this;
+                    trial.setMount(other, sideOf(other), s);
+                    if (trial.spotFree(weapon, other, sideOf(other), s, true)
+                        && (trial.placeOn(weapon, slot, first, true) || trial.placeOn(weapon, slot, second, true))) {
+                        *this = trial;
+                        return true;
+                    }
+                }
+            }
+        }
+        if (placeOn(weapon, slot, first, false) || placeOn(weapon, slot, second, false)) {
+            return true;
+        }
+        return placeOn(weapon, slot, SIDE_BOTTOM, true) || placeOn(weapon, slot, SIDE_BOTTOM, false);
+    }
+    bool placeOn(int weapon, int slot, int side, bool lanes) {
+        const double from = sideOf(slot) == side ? slideOf(slot) : 0;
+        for (double d = 0; d <= kSearch; d += 0.5) {
+            for (double s : {from + d, from - d}) {
+                if (spotFree(weapon, slot, side, s, lanes)) {
+                    setMount(slot, side, s);
+                    return true;
+                }
             }
         }
         return false;
@@ -325,11 +394,12 @@ struct Fit {
         if (!spotFree(weapon, slot, side, s)) {
             return;
         }
+        const bool lanes = spotFree(weapon, slot, side, s, true);   // dragged parts do not slide over each other
         const double dir = want > s ? 1.0 : -1.0;
         double step = 0.5;
         while (std::fabs(want - s) > 1e-9) {
             const double next = dir > 0 ? std::min(want, s + step) : std::max(want, s - step);
-            if (spotFree(weapon, slot, side, next)) {
+            if (spotFree(weapon, slot, side, next, lanes)) {
                 s = next;
             } else if (step > kSlideEps) {
                 step *= 0.5;   // blocked inside this step: close in on the edge
@@ -370,7 +440,7 @@ struct Fit {
             if (side == SIDE_TOP) {
                 side = SIDE_RIGHT;
             }
-            if (spotFree(weapon, slot, side, slideOf(slot))) {
+            if (spotFree(weapon, slot, side, slideOf(slot), true)) {
                 setMount(slot, side, slideOf(slot));
             } else if (!placeAnywhere(weapon, slot)) {
                 clearPart(slot);
@@ -380,6 +450,7 @@ struct Fit {
     // A part taken off forgets where it sat, so it goes back on at the default place.
     void clearPart(int slot) {
         id[slot] = NONE;
+        skin[slot] = 0;
         if (slot == OPTIC) {
             opticSlide = 0;
         } else if (slot == LASER) {
@@ -437,7 +508,13 @@ inline loadout::WeaponDef effective(int weapon, const Fit& fit) {
     // further forward gives more leverage on recoil but is slower to bring round, and a laser or light out at the
     // front adds weight at the end of the gun.
     auto usable = [&](int slot) { return fit[slot] != NONE && fits(weapon, fit[slot]) && def(fit[slot]).slot == slot; };
-    if (usable(OPTIC)) {
+    if (usable(OPTIC) && fit[OPTIC] == IRON_SIGHTS) {
+        // Open sights on the sniper rifle: no scope to look through, and the view of an ordinary rifle.
+        if (w.style == loadout::GunStyle::Sniper) {
+            w.scoped = false;
+            w.adsFov = std::max(w.adsFov, cfg::kPi / 3.2);
+        }
+    } else if (usable(OPTIC)) {
         const double o = std::max(Fit::kSlideMin, std::min(Fit::kSlideMax, fit.opticSlide));
         w.adsFov = std::max(0.05, w.adsFov * (1.0 + bal::OPTIC_RELIEF_FOV_PER_CM * o));
         w.adsSpeed /= 1.0 + bal::OPTIC_ALIGN_SLOW_PER_CM * std::fabs(o);

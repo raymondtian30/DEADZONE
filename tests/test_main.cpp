@@ -3170,7 +3170,7 @@ TEST(attachment_rules_fit_the_right_guns) {
             fitsAny += attach::fits(w, id);
         }
         CHECK_MSG(fitsAny > 0 || id == attach::RAIL_KIT, "%s fits nothing", attach::def(id).name);   // the kit is retired: rails are on every gun
-        CHECK_MSG(attach::def(id).price > 0, "%s is free", attach::def(id).name);
+        CHECK_MSG(attach::def(id).price > 0 || id == attach::IRON_SIGHTS, "%s is free", attach::def(id).name);   // the open sights cost nothing
     }
     CHECK(!attach::fits(M4, attach::RED_DOT));            // the M4 already wears one
     CHECK(attach::fits(AK, attach::RED_DOT));
@@ -3316,6 +3316,9 @@ TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_li
         for (int id = 1; id < attach::COUNT; id++) {
             if (!attach::fits(w, id)) {
                 continue;
+            }
+            if (id == attach::IRON_SIGHTS) {
+                continue;   // takes a sight away rather than adding one: see the iron sights test
             }
             gunmodel::Params p = base;
             p.fit[attach::def(id).slot] = id;
@@ -4442,6 +4445,7 @@ TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     pf[attach::LASER] = attach::LASER_RED;
     pf[attach::LIGHT] = attach::FLASHLIGHT;
     pf.clampMounts(M9);
+    pf.setMount(attach::LIGHT, attach::SIDE_LEFT, 0);   // the light parked on the left rail: the under rail is for the laser
     CHECK(pf.place(M9, attach::LASER, attach::SIDE_BOTTOM));
     CHECK(!pf.place(M9, attach::LIGHT, attach::SIDE_BOTTOM) && pf.lightSide != attach::SIDE_BOTTOM);
 }
@@ -7316,6 +7320,62 @@ TEST(the_model_revolver_cocks_its_hammer_back_and_swings_its_cylinder_left) {
     p.reload = 0.5;
     box(gunmodel::build(p), z1, x1);
     CHECK_MSG(x1 < x0 - 0.03, "cylinder out left: %.4f -> %.4f", x0, x1);
+}
+
+TEST(iron_sights_replace_the_stock_red_dot_and_scope_and_a_finish_is_kept_per_part) {
+    using namespace loadout;
+    // Only the guns that come with a red dot or a scope have open sights to go back to; they are free and always owned.
+    CHECK(attach::fits(M4, attach::IRON_SIGHTS) && attach::fits(SNIPER, attach::IRON_SIGHTS));
+    CHECK(!attach::fits(AK, attach::IRON_SIGHTS) && !attach::fits(M9, attach::IRON_SIGHTS));
+    Profile p;
+    CHECK(p.ownsAttachment(attach::IRON_SIGHTS) && attach::def(attach::IRON_SIGHTS).price == 0);
+    // The sniper rifle loses its scope: no scope view, and the view of an ordinary rifle.
+    attach::Fit iron;
+    iron[attach::OPTIC] = attach::IRON_SIGHTS;
+    const WeaponDef stockSniper = attach::effective(SNIPER, attach::Fit{});
+    const WeaponDef openSniper = attach::effective(SNIPER, iron);
+    CHECK(stockSniper.scoped && !openSniper.scoped && openSniper.adsFov > stockSniper.adsFov * 2.0);
+    CHECK(!attach::effective(M4, iron).scoped);
+    // The model has no red dot or scope on top, and the sight line is the open sight's.
+    gunmodel::Params gp;
+    gp.weapon = M4;
+    const gunmodel::Result stock = gunmodel::build(gp);
+    gp.fit = iron;
+    const gunmodel::Result open = gunmodel::build(gp);
+    CHECK(open.model.polys.size() != stock.model.polys.size());
+    CHECK(std::fabs(open.sight.y - open.sightHeight) < 1e-6 && open.sightHeight > 0.03);
+    // Saved and loaded without owning anything; and a finish survives saving, and goes when the part does.
+    Profile q;
+    q.fit[M4] = iron;
+    q.fit[M4][attach::LASER] = attach::LASER_GREEN;
+    q.attOwned |= 1u << attach::LASER_GREEN;
+    q.fit[M4].skin[attach::LASER] = 2;
+    q.fit[M4].clampMounts(M4);
+    const std::string path = "build/test_profile_skin.txt";
+    CHECK(q.save(path));
+    Profile r;
+    CHECK(r.load(path));
+    CHECK(r.fit[M4][attach::OPTIC] == attach::IRON_SIGHTS);
+    CHECK(r.fit[M4][attach::LASER] == attach::LASER_GREEN && r.fit[M4].skin[attach::LASER] == 2);
+    r.fit[M4].clearPart(attach::LASER);
+    CHECK(r.fit[M4].skin[attach::LASER] == 0);
+    std::remove(path.c_str());
+    // A laser and a light on the two side rails are not level with each other (they would look like one part from the
+    // side) where the rail is long enough for both, and neither takes the under rail the foregrip wants.
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        const attach::RailGeom rg = attach::railGeom(w);
+        attach::Fit f;
+        f[attach::LASER] = attach::LASER_RED;
+        f[attach::LIGHT] = attach::FLASHLIGHT;
+        f.clampMounts(w);
+        CHECK_MSG(f[attach::LASER] != attach::NONE && f[attach::LIGHT] != attach::NONE, "%s", def(w).name);
+        const bool room = rg.r1 - rg.r0 > 6.5 + 9.6 + 0.01;
+        if (room) {
+            CHECK_MSG(!attach::partSpan(w, attach::LASER_RED, f.laserSlide).overlaps(attach::partSpan(w, attach::FLASHLIGHT, f.lightSlide)),
+                      "%s: laser and light level with each other", def(w).name);
+            CHECK_MSG(f.laserSide != attach::SIDE_BOTTOM && f.lightSide != attach::SIDE_BOTTOM, "%s", def(w).name);
+        }
+    }
 }
 
 int main(int argc, char** argv) {

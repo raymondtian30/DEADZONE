@@ -97,7 +97,7 @@ private:
     mutable double opticHx_ = 0, opticHy_ = 0, laserHx_ = 0, laserHy_ = 0, gripHx_ = 0, gripHy_ = 0, pxPerCm_ = 1;
     mutable double lightHx_ = 0, lightHy_ = 0;
     int dragMount_ = 0;           // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight
-    double dragStartX_ = 0;
+    double dragStartX_ = 0, dragStartY_ = 0;
     double dragStartSlide_ = 0;
     bool hoverStrip_ = false;
     // Gunsmith rail menu: click a rail on the gun and pick what goes on it.

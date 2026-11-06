@@ -169,6 +169,13 @@ bool Profile::load(const std::string& path) {
                     *fields[k == 0 ? 0 : k == 1 ? 1 : k == 3 ? 2 : 3] = v;
                 }
             }
+        } else if (key.rfind("partskin_", 0) == 0) {
+            // partskin_<weapon>_<slot> <finish index>
+            int w = -1, s = -1;
+            if (std::sscanf(key.c_str(), "partskin_%d_%d", &w, &s) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && s >= 0
+                && s < attach::SLOT_COUNT) {
+                fit[w].skin[s] = static_cast<int>(std::max(0LL, std::min<long long>(value, attach::kSkinCount - 1)));
+            }
         } else if (key.rfind("fit_", 0) == 0) {
             // fit_<weapon>_<slot> <attachment id>
             int w = -1, s = -1;
@@ -211,6 +218,9 @@ bool Profile::load(const std::string& path) {
             const int id = fit[w][s];
             if (id != attach::NONE && (!ownsAttachment(id) || !attach::fits(w, id) || attach::def(id).slot != s)) {
                 fit[w][s] = attach::NONE;
+            }
+            if (fit[w][s] == attach::NONE) {
+                fit[w].skin[s] = 0;
             }
         }
         fit[w].clampMounts(w);
@@ -258,6 +268,9 @@ bool Profile::save(const std::string& path) const {
         for (int s = 0; s < attach::SLOT_COUNT; s++) {
             if (fit[w][s] != attach::NONE) {
                 out << "fit_" << w << "_" << s << " " << fit[w][s] << "\n";
+                if (fit[w].skin[s] != 0) {
+                    out << "partskin_" << w << "_" << s << " " << fit[w].skin[s] << "\n";
+                }
             }
         }
     }
