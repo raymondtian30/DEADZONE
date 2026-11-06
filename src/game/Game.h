@@ -546,6 +546,14 @@ private:
     Heli heli_;
     std::vector<int> heliCalled_;   // stages (and -1 for an open map) that have had their heli this round
     bool heliRaid_ = false;         // last frame's compoundState().raiding
+    // ---- the compound's alert bar (GameActors.cpp) ----
+    double alertBar_ = 0;           // 0..1; full turns stealth into a raid
+    double alertQuietT_ = 0;        // seconds since anything last raised it
+    bool raid_ = false;             // the bar has filled: a raid until the next stage (or round)
+    int alertStage_ = -1;           // the stage the bar belongs to (a new stage starts it over)
+    void resetAlert();
+    void updateAlert(double dt);
+    void spotBodies();              // soldiers who see a body nobody has found yet raise the alarm
     void resetHeli();
     void updateHeli(double dt);
     bool heliHoverSpot(Vec2& out) const;   // open outdoor ground near the player, clear of walls round it
@@ -782,13 +790,19 @@ private:
         return wdef().scoped && wdef().scopeStyle == 0 ? kMul[scopeStep] : 1.0;
     }
 public:
-    // How the compound stands toward the player: raiding once any soldier is alert or has seen them, otherwise
-    // stealth with the strongest suspicion any soldier has built up (0..1).
+    // How the compound stands toward the player: raiding once the alert bar has filled, otherwise stealth with the
+    // bar's level (0..1) as the suspicion.
     struct CompoundState {
         bool raiding = false;
         double suspicion = 0;
     };
     CompoundState compoundState() const;
+    double alertLevel() const { return alertBar_; }
+    // Raises the alert bar by `amount` (0..1 of it) and restarts its cool-down; a full bar starts the raid.
+    void addAlert(double amount);
+    // A shot or blast at (x, y): the bar rises by `amount` scaled by how near the closest awake soldier is (nothing
+    // beyond `radius`), and every soldier inside the radius hears it, turns alert and goes to look.
+    void alertNoise(double x, double y, double amount, double radius);
     void adjustScopeZoom(int dir) {
         if (wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5) {
             scopeStep = std::max(0, std::min(2, scopeStep - dir));

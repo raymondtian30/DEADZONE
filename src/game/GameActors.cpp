@@ -141,22 +141,135 @@ void Game::simulateEnemies(double dt) {
         enemyAudio(e, dt);
         e.raise = e.aw.atLeast(AwareState::Alert) ? 1 : 0;
     }
+    spotBodies();
 }
+
+// ============================================================
+// THE ALERT BAR
+// ============================================================
+//
+// One bar for the whole garrison. Gunfire and blasts near soldiers, bodies they find and fights they are in fill it;
+// after ALERT_COOLDOWN seconds of quiet it drains. Only a full bar turns stealth into a raid, and only a raid calls
+// the reinforcement helicopter (updateHeli). A raid lasts until the next stage (or round) starts the bar over.
 
 Game::CompoundState Game::compoundState() const {
     CompoundState st;
-    for (const Enemy& e : enemies) {
+    st.raiding = raid_;
+    st.suspicion = raid_ ? 1.0 : std::max(0.0, std::min(1.0, alertBar_));
+    return st;
+}
+
+void Game::resetAlert() {
+    alertBar_ = 0;
+    alertQuietT_ = 0;
+    raid_ = false;
+    alertStage_ = stages.empty() ? -1 : currentStage();
+}
+
+void Game::addAlert(double amount) {
+    if (amount <= 0) {
+        return;
+    }
+    alertQuietT_ = 0;
+    alertBar_ = std::min(1.0, alertBar_ + amount);
+    if (alertBar_ >= 1.0) {
+        raid_ = true;
+    }
+}
+
+void Game::alertNoise(double x, double y, double amount, double radius) {
+    double nearest = 1e18;
+    for (Enemy& e : enemies) {
         if (e.dead || dormant(e)) {
             continue;
         }
-        if (e.aw.atLeast(AwareState::Alert)) {
-            st.raiding = true;
+        const double d = std::hypot(e.x - x, e.y - y);
+        if (d > radius) {
+            continue;
         }
-        const double level = e.aw.state == AwareState::Unaware ? e.aw.suspicion / 100.0 : std::max(e.aw.suspicion / 100.0, 0.5);
-        st.suspicion = std::max(st.suspicion, std::max(level, e.aw.sight));
+        nearest = std::min(nearest, d);
+        // Heard it: alert, and off to where it came from (placed less precisely the farther off it was).
+        const AwareState before = e.aw.state;
+        const double err = 25 + d * 0.12;
+        const double a = rand.nextDouble() * kPi * 2;
+        e.prevHeardPos = e.heardPos;
+        e.heardPos = {x + std::cos(a) * err * rand.nextDouble(), y + std::sin(a) * err * rand.nextDouble()};
+        e.hasHeard = true;
+        e.heardAge = 0;
+        e.aw.alarm();
+        if (e.aw.state > before) {
+            onEnemyStateRaised(e, before);
+        } else {
+            e.thinkT = 0;   // retarget the search
+        }
     }
-    st.suspicion = std::min(1.0, st.suspicion);
-    return st;
+    if (nearest <= radius) {
+        addAlert(amount * (1.0 - nearest / radius));
+    }
+}
+
+void Game::updateAlert(double dt) {
+    const int stage = stages.empty() ? -1 : currentStage();
+    if (stage != alertStage_) {
+        resetAlert();   // a new section: its garrison has not heard any of it
+    }
+    // A soldier fighting you is the loudest alarm of all.
+    for (const Enemy& e : enemies) {
+        if (!e.dead && !dormant(e) && e.aw.state == AwareState::Combat) {
+            addAlert(bal::ALERT_SEEN_RATE * dt);
+            break;
+        }
+    }
+    if (raid_) {
+        alertBar_ = 1.0;
+        return;
+    }
+    alertQuietT_ += dt;
+    if (alertQuietT_ > bal::ALERT_COOLDOWN) {
+        alertBar_ = std::max(0.0, alertBar_ - bal::ALERT_DECAY * dt);
+    }
+}
+
+// A body nobody has found yet, in a soldier's view cone, range and line of sight: he calls it out, turns alert and
+// goes to look, and the bar jumps by ALERT_BODY_FOUND. Each body is found once.
+void Game::spotBodies() {
+    for (Enemy& body : enemies) {
+        if (!body.dead || body.bodyFound) {
+            continue;
+        }
+        for (Enemy& o : enemies) {
+            if (o.dead || dormant(o) || o.blindT > 0) {
+                continue;
+            }
+            const double dx = body.x - o.x, dy = body.y - o.y;
+            const double d = std::hypot(dx, dy);
+            if (d > bal::BODY_SPOT_RANGE * envLook.sight) {
+                continue;
+            }
+            const double fovDeg = o.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
+                    : o.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG
+                    : bal::FOV_ALERT_DEG;
+            const double rel = std::fabs(normAng(std::atan2(dy, dx) - o.facing));
+            if ((rel >= toRadians(fovDeg) / 2 && d >= bal::NEAR_SENSE) || !sightLos(o.x, o.y, body.x, body.y, 0.2)) {
+                continue;
+            }
+            body.bodyFound = true;
+            enemyVoice(o, Voice::Medic);
+            const AwareState before = o.aw.state;
+            o.aw.alarm();
+            o.hasHeard = true;
+            o.prevHeardPos = o.heardPos;
+            o.heardPos = {body.x, body.y};
+            o.heardAge = 0;
+            if (o.aw.state > before) {
+                onEnemyStateRaised(o, before);
+            } else {
+                o.thinkT = 0;
+            }
+            addAlert(bal::ALERT_BODY_FOUND);
+            break;
+        }
+    }
 }
 
 // ============================================================
@@ -1082,6 +1195,8 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     enemy.vy = 0;
     enemy.health = 0;
     enemy.deathT = 0;
+    enemy.bodyLife = bal::BODY_DESPAWN_MIN + rand.nextDouble() * (bal::BODY_DESPAWN_MAX - bal::BODY_DESPAWN_MIN);
+    enemy.bodyFound = false;
     // They crumple where they stand: only a small stagger from the blow.
     enemy.ragdollVX = (rand.nextDouble() - 0.5) * 40;
     enemy.ragdollVY = (rand.nextDouble() - 0.5) * 40;
@@ -1125,21 +1240,5 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
             }
         }
     }
-
-    // A squad mate who sees the body calls it out.
-    for (Enemy& other : enemies) {
-        if (!other.dead && !dormant(other) && std::hypot(other.x - enemy.x, other.y - enemy.y) < 900
-                && sightLos(other.x, other.y, enemy.x, enemy.y)) {
-            enemyVoice(other, Voice::Medic);
-            const AwareState before = other.aw.state;
-            other.aw.alarm();
-            other.hasHeard = true;
-            other.heardPos = {enemy.x, enemy.y};
-            other.heardAge = 0;
-            if (other.aw.state > before) {
-                onEnemyStateRaised(other, before);
-            }
-            break;
-        }
-    }
+    // A squad mate who sees the body calls it out: spotBodies, next frame (view cone, range, line of sight).
 }

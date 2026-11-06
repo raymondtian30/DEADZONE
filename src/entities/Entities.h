@@ -139,6 +139,8 @@ struct Enemy {
     double blindT = 0;         // flashbanged: cannot see, stumbles, fires blind
     bool dead = false;
     double deathT = 0;
+    double bodyLife = bal::BODY_DESPAWN_MIN;   // dead: seconds the body lies before it is cleared (BODY_DESPAWN_MIN..MAX, set on death)
+    bool bodyFound = false;    // dead: a soldier has found this body (it raises the alert bar only once)
     double ragdollVX = 0, ragdollVY = 0, ragdollAngle = 0;
     double knockVX = 0, knockVY = 0;   // thrown sideways by a car (decays)
     double carHitT = 0;                // just hit by a car: no second hit until this runs out

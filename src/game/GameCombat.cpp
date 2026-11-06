@@ -233,8 +233,10 @@ void Game::shootOne() {
 
     if (suppressedNow()) {
         playerNoise(wd.suppressedDb, sound::Category::SuppressedFire, "SUPPRESSED SHOT");
+        alertNoise(player.x, player.y, bal::ALERT_SHOT_SUPPRESSED, bal::ALERT_SHOT_SUPPRESSED_RADIUS);
     } else {
         playerNoise(wd.noiseDb, sound::Category::Gunfire, "GUNFIRE");
+        alertNoise(player.x, player.y, bal::ALERT_SHOT_LOUD, bal::ALERT_SHOT_LOUD_RADIUS);
     }
     firedT = timeNow;
 
@@ -1160,6 +1162,7 @@ void Game::updateGame(double dt) {
     updateWellFire(dt);
     simulateOtherFloors(dt);
     updateEnemies(dt);
+    updateAlert(dt);
     updateHeli(dt);
     updateCars(dt);
     updateStages(dt);
@@ -1600,6 +1603,7 @@ void Game::explode(double x, double y) {
     explosionSound(x, y);
     emitSound(x, y, bal::NOISE_EXPLOSION, sound::Category::Explosion, -1, 1.2);
     meterNoise(bal::NOISE_EXPLOSION, "GRENADE");
+    alertNoise(x, y, bal::ALERT_BLAST, bal::ALERT_BLAST_RADIUS);
     for (int i = 0; i < 40; i++) {
         double a = rand.nextDouble() * kPi * 2;
         double sp = 120 + rand.nextDouble() * 420;
@@ -2233,7 +2237,7 @@ void Game::updateProjectiles(double dt) {
         enemy.ragdollVY *= std::max(0.0, 1 - dt * 9.0);
     }
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
-                                 [](const Enemy& en) { return en.dead && en.deathT > 14.0; }),
+                                 [](const Enemy& en) { return en.dead && en.deathT > en.bodyLife; }),
                   enemies.end());
 }
 

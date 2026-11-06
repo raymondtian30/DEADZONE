@@ -707,6 +707,11 @@ struct GameTest {
     Game::Heli& heli() { return game.heli_; }
     void heliOn(bool on) { game.options.reinforcements = on; }
     const std::vector<int>& heliCalls() { return game.heliCalled_; }
+    // The compound's alert bar.
+    double alertBar() const { return game.alertLevel(); }
+    void setAlertBar(double v) { game.alertBar_ = v; game.alertQuietT_ = 0; }
+    void alertNoise(double x, double y, double amount, double radius) { game.alertNoise(x, y, amount, radius); }
+    std::vector<Enemy>& soldiers() { return game.enemies; }
     double heliHit(double x0, double y0, double z0, double x1, double y1, double z1) {
         return game.heliHitAlong(x0, y0, z0, x1, y1, z1);
     }
@@ -971,24 +976,132 @@ TEST(crouching_with_the_gun_away_makes_no_footstep_noise_at_all) {
     CHECK(loud.enemy(0).hasHeard || loud.heardT() > 0);
 }
 
-TEST(the_compound_bar_reads_stealth_with_suspicion_until_someone_is_alert) {
+TEST(the_compound_bar_reads_stealth_with_the_alert_bar_until_it_fills) {
     GameTest t;
     t.setMap({});
     t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);
-    t.addEnemy(3000, 1800, 0, bal::Personality::Cautious);
     t.placePlayer(1000, 1800, 0);
     CHECK(!t.compound().raiding && t.compound().suspicion < 0.01);
-    t.enemy(0).aw.suspicion = 40;                                    // a noise has made one man uneasy
+    t.enemy(0).aw.alarm();                                           // one alert soldier is not a raid any more
+    CHECK(!t.compound().raiding && t.compound().suspicion < 0.01);
+    t.game.addAlert(0.4);
     CHECK(!t.compound().raiding && std::fabs(t.compound().suspicion - 0.4) < 0.01);
-    t.enemy(1).aw.suspicion = 70;
-    CHECK(std::fabs(t.compound().suspicion - 0.7) < 0.01);           // the worst of them
-    t.enemy(0).aw.alarm();
-    t.enemy(0).aw.alarm();
-    CHECK(t.enemy(0).aw.atLeast(AwareState::Alert) && t.compound().raiding);
-    t.enemy(0).dead = true;                                          // the alert man is down, the other is only uneasy
+    t.game.addAlert(0.7);                                            // full (capped at 1): the raid is on
+    CHECK(t.compound().raiding && t.alertBar() == 1.0);
+}
+
+TEST(a_shot_raises_the_alert_bar_by_how_close_the_nearest_soldier_is_and_alerts_those_in_range) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.addEnemy(1000 + bal::ALERT_SHOT_LOUD_RADIUS * 0.5, 1800, cfg::kPi, bal::Personality::Cautious);   // half the radius off
+    t.addEnemy(1000 + bal::ALERT_SHOT_LOUD_RADIUS + 400, 1800, cfg::kPi, bal::Personality::Cautious);   // out of earshot
+    t.alertNoise(1000, 1800, bal::ALERT_SHOT_LOUD, bal::ALERT_SHOT_LOUD_RADIUS);
+    CHECK_MSG(std::fabs(t.alertBar() - bal::ALERT_SHOT_LOUD * 0.5) < 1e-6, "bar %.3f", t.alertBar());
+    CHECK(t.enemy(0).aw.atLeast(AwareState::Alert) && t.enemy(0).hasHeard);   // heard it: alert, off to look
+    CHECK(std::hypot(t.enemy(0).heardPos.x - 1000, t.enemy(0).heardPos.y - 1800) < 25 + bal::ALERT_SHOT_LOUD_RADIUS * 0.5 * 0.12 + 1);
+    CHECK(t.enemy(1).aw.state == AwareState::Unaware);              // too far: never heard it
+
+    // Closer is worse; nobody in range adds nothing; suppressed adds far less than loud from the same spot.
+    GameTest near;
+    near.setMap({});
+    near.placePlayer(1000, 1800, 0);
+    near.addEnemy(1100, 1800, cfg::kPi, bal::Personality::Cautious);
+    near.alertNoise(1000, 1800, bal::ALERT_SHOT_LOUD, bal::ALERT_SHOT_LOUD_RADIUS);
+    const double loud = near.alertBar();
+    CHECK(loud > bal::ALERT_SHOT_LOUD * 0.9 && loud > t.alertBar());
+    GameTest quiet;
+    quiet.setMap({});
+    quiet.placePlayer(1000, 1800, 0);
+    quiet.addEnemy(1100, 1800, cfg::kPi, bal::Personality::Cautious);
+    quiet.alertNoise(1000, 1800, bal::ALERT_SHOT_SUPPRESSED, bal::ALERT_SHOT_SUPPRESSED_RADIUS);
+    CHECK(quiet.alertBar() > 0 && quiet.alertBar() < loud * 0.2);
+    quiet.setAlertBar(0);
+    quiet.alertNoise(5000, 1800, bal::ALERT_SHOT_SUPPRESSED, bal::ALERT_SHOT_SUPPRESSED_RADIUS);
+    CHECK(quiet.alertBar() == 0);
+
+    // Through the real trigger: an unsuppressed shot near a soldier.
+    GameTest fire;
+    fire.setMap({});
+    fire.placePlayer(1000, 1800, 0);
+    fire.addEnemy(1600, 1800, cfg::kPi, bal::Personality::Cautious);
+    fire.game.pressTrigger();
+    fire.run(0.1);
+    CHECK_MSG(fire.alertBar() > 0.05, "bar after a shot %.3f", fire.alertBar());
+}
+
+TEST(the_alert_bar_waits_out_its_cooldown_then_drains_and_a_raid_holds_it_full) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.game.addAlert(0.5);
+    t.run(bal::ALERT_COOLDOWN - 1.0);
+    CHECK_MSG(std::fabs(t.alertBar() - 0.5) < 1e-6, "still in the cooldown %.3f", t.alertBar());
+    t.run(6.0);
+    CHECK(t.alertBar() < 0.5 - bal::ALERT_DECAY * 3 && t.alertBar() > 0);
+    t.run(30.0);
+    CHECK(t.alertBar() == 0);
+    t.game.addAlert(1.0);
+    t.run(60.0);
+    CHECK(t.alertBar() == 1.0 && t.compound().raiding);             // once full, the raid stays on
+}
+
+TEST(a_dead_body_lies_ninety_to_a_hundred_and_twenty_seconds) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    double lo = 1e9, hi = 0;
+    for (int i = 0; i < 40; i++) {
+        Enemy& e = t.addEnemy(4000, 300 + i * 10.0, 0, bal::Personality::Cautious);
+        t.kill(e);
+        lo = std::min(lo, e.bodyLife);
+        hi = std::max(hi, e.bodyLife);
+    }
+    CHECK_MSG(lo >= bal::BODY_DESPAWN_MIN && hi <= bal::BODY_DESPAWN_MAX && hi - lo > 5, "life %.1f..%.1f", lo, hi);
+    t.soldiers().clear();
+    Enemy& e = t.addEnemy(4000, 3000, 0, bal::Personality::Cautious);
+    t.kill(e);
+    const double life = t.enemy(0).bodyLife;
+    t.run(life - 2.0);
+    CHECK(t.soldiers().size() == 1 && t.enemy(0).dead);           // still lying there
+    t.run(3.0);
+    CHECK(t.soldiers().empty());                                   // cleared away
+}
+
+TEST(a_patrol_that_sees_a_body_turns_alert_goes_to_it_and_raises_the_bar_once) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 500, 0);
+    t.addEnemy(2000, 1800, 0, bal::Personality::Cautious);           // faces +x, toward the body
+    t.addEnemy(2700, 1800, 0, bal::Personality::Cautious);           // the one who will lie there
+    t.addEnemy(2000, 3000, cfg::kPi, bal::Personality::Cautious);    // faces away from it
+    t.kill(t.enemy(1));
+    t.setAlertBar(0);
+    t.run(0.2);
+    CHECK(t.enemy(1).bodyFound);
+    CHECK(t.enemy(0).aw.atLeast(AwareState::Alert));
+    CHECK(std::hypot(t.enemy(0).heardPos.x - t.enemy(1).x, t.enemy(0).heardPos.y - t.enemy(1).y) < 30.0);   // off to the body
+    CHECK_MSG(std::fabs(t.alertBar() - bal::ALERT_BODY_FOUND) < 0.02, "bar %.3f", t.alertBar());
+    t.run(1.0);
+    CHECK(t.alertBar() <= bal::ALERT_BODY_FOUND + 0.001);            // found once: no second rise
     CHECK(!t.compound().raiding);
-    t.enemy(1).dead = true;
-    CHECK(t.compound().suspicion < 0.01);
+    // A second body found fills the bar: the raid is on.
+    t.addEnemy(2600, 1500, cfg::kPi / 2, bal::Personality::Cautious);   // in front of the same man
+    t.kill(t.enemy(3));
+    t.run(0.2);
+    CHECK(t.compound().raiding);
+
+    // A body behind a wall, or behind his back, is not found.
+    GameTest hid;
+    hid.setMap({{2300, 1600, 30, 400}});
+    hid.placePlayer(500, 500, 0);
+    hid.addEnemy(2000, 1800, 0, bal::Personality::Cautious);
+    hid.addEnemy(2700, 1800, 0, bal::Personality::Cautious);
+    hid.addEnemy(1700, 1800, cfg::kPi, bal::Personality::Cautious);   // faces away, west
+    hid.kill(hid.enemy(1));
+    hid.setAlertBar(0);
+    hid.run(1.0);
+    CHECK(!hid.enemy(1).bodyFound && hid.alertBar() < 0.01);
 }
 
 TEST(leaning_into_a_wall_stops_at_the_wall_instead_of_snapping_back) {
@@ -8237,27 +8350,30 @@ TEST(the_reinforcement_heli_has_1750_hp_and_carries_10_to_25_by_stage) {
     }
 }
 
-TEST(a_raid_calls_the_heli_once_per_stage_and_stealth_never_does) {
+TEST(a_full_alert_bar_calls_the_heli_exactly_once_and_stealth_never_does) {
     GameTest t;
     t.setMap({});
     t.heliOn(true);
     t.placePlayer(1500, 1800, 0);
     t.addEnemy(3500, 1800, cfg::kPi, bal::Personality::Cautious);
     t.run(1.0);
-    CHECK(t.heli().phase == Game::Heli::Phase::None && t.heliCalls().empty());   // nobody alert: no heli
-    t.enemy(0).aw.alarm();
+    CHECK(t.heli().phase == Game::Heli::Phase::None && t.heliCalls().empty());   // quiet: no heli
+    t.enemy(0).aw.alarm();                                                        // an alert soldier alone calls nothing
+    t.game.addAlert(0.9);                                                         // nor does an almost full bar
+    t.run(0.5);
+    CHECK(t.heli().phase == Game::Heli::Phase::None && t.heliCalls().empty());
+    t.game.addAlert(0.2);                                                         // full
     t.run(0.2);
     CHECK(t.heli().phase == Game::Heli::Phase::Waiting && t.heliCalls().size() == 1);
     CHECK(t.heli().t >= bal::HELI_DELAY_MIN - 0.3 && t.heli().t <= bal::HELI_DELAY_MAX);
     CHECK(t.heli().cargo == bal::heliCargo(-1) && t.heli().health == bal::HELI_HEALTH);
-    // Calm again, then a second raid: still the one heli.
-    t.enemy(0).aw = Awareness{};
-    t.run(0.2);
-    t.enemy(0).aw.alarm();
+    // More alarms on a full bar: still the one heli.
+    t.game.addAlert(1.0);
     t.run(0.2);
     CHECK(t.heliCalls().size() == 1);
     // Even once it has been and gone, this map (no stages) gets no second one.
     t.heli().phase = Game::Heli::Phase::Gone;
+    t.game.addAlert(1.0);
     t.run(0.5);
     CHECK(t.heli().phase == Game::Heli::Phase::Gone && t.heliCalls().size() == 1);
     t.game.callHeli(true);
@@ -8268,7 +8384,7 @@ TEST(a_raid_calls_the_heli_once_per_stage_and_stealth_never_does) {
     off.setMap({});
     off.placePlayer(1500, 1800, 0);
     off.addEnemy(3500, 1800, cfg::kPi, bal::Personality::Cautious);
-    off.enemy(0).aw.alarm();
+    off.game.addAlert(1.0);
     off.run(0.5);
     CHECK(off.heli().phase == Game::Heli::Phase::None);
 }

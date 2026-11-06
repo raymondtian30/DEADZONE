@@ -78,6 +78,7 @@ void Game::onMapBuilt() {
 void Game::resetRound() {
     aimLatched = false;
     resetHeli();
+    resetAlert();
     inspectT = -1;
     paneAge.clear();
     bullets.clear();
