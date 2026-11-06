@@ -776,7 +776,7 @@ void Game::updateWellFire(double dt) {
                 continue;
             }
             if (e.ammo <= 0) {
-                e.reloadT = bal::ENEMY_RELOAD_TIME;
+                e.reloadT = e.stats().reload;
                 continue;
             }
             e.ammo--;
@@ -798,7 +798,7 @@ void Game::updateWellFire(double dt) {
                 continue;
             }
             const bool wasAlive = player.health > 0;
-            const double dmg = bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN);
+            const double dmg = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
             player.health = std::max(0.0, player.health - dmg * (1.0 - profile_.armor()));
             damageDirs.push_back({std::atan2(e.y - player.y, e.x - player.x), 1.3});
             if (damageDirs.size() > 6) {

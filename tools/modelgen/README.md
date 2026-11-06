@@ -7,7 +7,7 @@ chamfer, boolean cuts), and the pipeline turns it into game-ready binary glTF (`
 ```
 tools/modelgen/run.sh                  # build every model
 tools/modelgen/run.sh m4a1 acog        # only these scripts
-tools/modelgen/run.sh guns             # one group: guns, attachments, melee, grenades
+tools/modelgen/run.sh guns             # one group: guns, attachments, melee, grenades, vehicles
 tools/modelgen/run.sh --list           # what exists
 ```
 

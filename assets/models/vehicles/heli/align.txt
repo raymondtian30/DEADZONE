@@ -1,0 +1,8 @@
+rotor_x 0
+rotor_z 3450
+tail_x -9650
+tail_y -330
+tail_z 3150
+rope_x -250
+rope_y 1700
+rope_z 2250

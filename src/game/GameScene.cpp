@@ -107,6 +107,8 @@ void Game::renderScene(Canvas& g) {
     g.drawPixels(worldRgba.data(), WIDTH, HEIGHT, leanRoll() != 0);
 
     drawThirdPersonPlayer(g);
+    drawHeli(g);    // the reinforcement helicopter (GameHeli.cpp), then its ropes and the men on them
+    drawRopes(g);
     drawEnemies(g);
     drawGunDrops(g);
     drawItemDrops(g);
@@ -688,8 +690,10 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         const double ctB = outdoor(z) ? envLook.tintB : 1.0;
         int texU = textured ? floorMod(static_cast<int>(tp * 1.35), wallTexture.width) : 0;
 
+        // Shelving is open: its top and the gaps in its face are not drawn, so soldiers behind it show through.
+        const bool rack = wallMat[idx] == WallMat::Rack;
         // Top surface (seen from above).
-        for (int y = std::max(clipY0, top1); y < std::min(clipY1, top0); y++) {
+        for (int y = std::max(clipY0, top1); y < std::min(clipY1, rack ? clipY0 : top0); y++) {
             double dy = y - horizon;
             double dist = std::fabs(dy) > 0.5 ? projScale() * (eyeFrac() - h) / dy - 1 : d1;
             dist = std::max(d0, std::min(d1, dist));
@@ -709,6 +713,9 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         const int shadeFrom = floor0 - std::max(1, faceH / 7);
         for (int y = std::max(clipY0, top0); y < std::min(clipY1, floor0); y++) {
             double v01 = (y - top0) / static_cast<double>(faceH);
+            if (rack && rackOpen(tp, v01)) {
+                continue;
+            }
             int texV = textured ? std::min(wallTexture.height - 1,
                                            static_cast<int>((1.0 - h + h * v01) * wallTexture.height)) : 0;
             int albedo = materialRgb(idx, xFace, tp, v01, texU, texV);

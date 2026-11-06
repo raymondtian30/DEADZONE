@@ -100,6 +100,7 @@ struct GameTest {
         o.layout = layout;
         o.seed = seed;
         o.enemies = enemies;
+        o.reinforcements = false;   // no helicopter turning up in tests that are about something else (heliOn)
         return o;
     }
 
@@ -186,6 +187,8 @@ struct GameTest {
         g.stageDone.clear();
         g.stageStart.clear();
         g.enemyBullets.clear();
+        g.nests.clear();
+        g.resetHeli();
         g.onMapBuilt();
     }
 
@@ -694,6 +697,35 @@ struct GameTest {
     void refreshDoors() { game.rebuildDoorCache(); }
     const std::string& mapName() { return game.mapName; }
     double heardT() { return game.heardT; }
+    // Enemy types, posts and machine-gun nests.
+    const std::vector<Game::Nest>& nests() { return game.nests; }
+    Enemy& spawnType(EnemyType type, double x, double y) { return game.spawnEnemy(type, {x, y}, -1); }
+    void fireAt(size_t i, double x, double y, double spread) { game.fireEnemyShot(game.enemies[i], {x, y}, spread); }
+    std::vector<Bullet>& enemyRounds() { return game.enemyBullets; }
+    bool losAt(double x1, double y1, double x2, double y2, double minH) { return game.los(x1, y1, x2, y2, minH); }
+    std::vector<float>& wallHeights() { return game.wallHeight; }
+    std::vector<WallMat>& wallMats() { return game.wallMat; }
+    std::vector<Stair>& stairList() { return game.stairs; }
+    std::vector<IRect>& archList() { return game.arches; }
+    Vec2 spawnPoint() { return game.levelSpawn; }
+    void setupPost(size_t i) { game.setupPost(game.enemies[i]); }
+    static bool rackOpen(double along, double v01) { return Game::rackOpen(along, v01); }
+    EnemyType rollType(int stage) { return game.rollEnemyType(stage); }
+    // The reinforcement helicopter.
+    Game::Heli& heli() { return game.heli_; }
+    void heliOn(bool on) { game.options.reinforcements = on; }
+    const std::vector<int>& heliCalls() { return game.heliCalled_; }
+    double heliHit(double x0, double y0, double z0, double x1, double y1, double z1) {
+        return game.heliHitAlong(x0, y0, z0, x1, y1, z1);
+    }
+    bool heliSpot(Vec2& out) { return game.heliHoverSpot(out); }
+    bool enemyFreeAt(double x, double y, double m) { return game.enemyFree(x, y, m); }
+    void putNest(double x, double y, double facing) {   // a nest's record (no walls) for posting tests
+        Game::Nest n;
+        n.spot = {x, y};
+        n.facing = facing;
+        game.nests.push_back(n);
+    }
 };
 
 namespace {
@@ -7811,4 +7843,514 @@ TEST(handgun_red_dot_is_the_small_generated_model_and_the_gunsmith_spots_exist_f
         const bool magSet = r.magSpot.x != 0 || r.magSpot.y != 0 || r.magSpot.z != 0;
         CHECK_MSG(muzzleSet && magSet, "gun %d", w);
     }
+}
+
+// ============================================================
+// CIVILIANS WHO RUN, TOUGHER SOLDIERS, ENEMY TYPES, MACHINE-GUN NESTS
+// ============================================================
+
+TEST(a_bystander_who_runs_from_nearby_gunfire_is_hostile_but_one_who_gives_up_is_protected) {
+    // Gunfire close by: the bystander runs, and from then on shooting them is a kill (no penalty), even long after
+    // they have stopped running and though they never put their hands up.
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, cfg::kPi);                  // facing away, firing at the west wall
+    const size_t civ = t.addCivilian(1500, 1800);
+    t.run(0.2);
+    CHECK(!t.enemy(civ).fledShout);
+    InputState fire;
+    fire.fireHeld = true;
+    t.run(0.3, fire);
+    CHECK(t.enemy(civ).fledShout && t.panic(civ) > 3.0 && t.enemy(civ).civilian && !t.enemy(civ).surrendered);
+    t.run(10.0);                                     // long done running, never surrendered
+    CHECK(t.enemy(civ).fledShout && !t.enemy(civ).surrendered);
+    const int score = t.player().score;
+    t.damage(t.enemy(civ), 1000, false);
+    CHECK(t.enemy(civ).dead && t.killCount() == 1 && t.player().score == score + 100);
+
+    // A shout they run from: the same.
+    GameTest s;
+    s.setMap({});
+    s.placePlayer(1000, 1800, 0);
+    const size_t ran = s.addCivilian(1300, 1800);
+    s.rigShout(false);
+    s.game.intimidate();
+    s.run(10.0);
+    CHECK(s.enemy(ran).fledShout && !s.enemy(ran).surrendered);
+    const int ss = s.player().score;
+    s.damage(s.enemy(ran), 1000, false);
+    CHECK(s.killCount() == 1 && s.player().score == ss + 100);
+
+    // One who put their hands up at the shout instead of running is protected: killing them costs the penalty.
+    GameTest u;
+    u.setMap({});
+    u.placePlayer(1000, 1800, 0);
+    const size_t gave = u.addCivilian(1300, 1800);
+    u.rigShout(true);
+    u.game.intimidate();
+    CHECK(u.enemy(gave).surrendered && u.enemy(gave).wasCivilian && !u.enemy(gave).fledShout);
+    u.run(bal::SURRENDER_TIME + 1.0);
+    const int us = u.player().score;
+    u.damage(u.enemy(gave), 1000, false);
+    CHECK(u.enemy(gave).dead && u.killCount() == 0 && u.player().score == us - bal::PENALTY_CIVILIAN_SCORE);
+
+    // A bystander who did nothing (the shot was far away) still costs the penalty.
+    GameTest f;
+    f.setMap({});
+    f.placePlayer(1000, 1800, cfg::kPi);
+    const size_t far = f.addCivilian(4200, 1800);   // 3200 away: out of earshot for a panic
+    f.run(0.3, fire);
+    CHECK(!f.enemy(far).fledShout);
+    const int fs = f.player().score;
+    f.damage(f.enemy(far), 1000, false);
+    CHECK(f.killCount() == 0 && f.player().score == fs - bal::PENALTY_CIVILIAN_SCORE);
+}
+
+TEST(soldiers_hit_twice_as_hard_fire_faster_and_aim_tighter_up_close) {
+    CHECK(bal::ENEMY_DAMAGE_MIN >= 10.0 && bal::ENEMY_DAMAGE_MAX >= 19.0);   // double the old 5.25 to 9.75
+    CHECK(bal::SHOT_INTERVAL < 0.13 && bal::BURST_PAUSE_MAX < 1.3);
+    CHECK(bal::AIM_CLOSE_MULT < 1.0 && bal::AIM_CLOSE_RANGE > 0);
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.addEnemy(1600, 1800, cfg::kPi, bal::Personality::Cautious);
+    for (int i = 0; i < 40; i++) {
+        t.fireAt(0, 1000, 1800, 0);
+    }
+    double lo = 1e9, hi = 0;
+    for (const Bullet& b : t.enemyRounds()) {
+        lo = std::min(lo, b.damage);
+        hi = std::max(hi, b.damage);
+    }
+    CHECK(lo >= bal::ENEMY_DAMAGE_MIN - 1e-9 && hi <= bal::ENEMY_DAMAGE_MAX + 1e-9 && hi > lo);
+    // Rushing an alert rifleman across open ground: he puts you down before you reach him.
+    GameTest r;
+    r.setMap({});
+    r.placePlayer(1000, 1800, 0);
+    r.addEnemy(1900, 1800, cfg::kPi, bal::Personality::Aggressive);
+    r.enemy(0).aw.alarm();
+    InputState rush;
+    rush.forward = true;
+    rush.sprint = true;
+    r.run(1.5, {}, nullptr);                            // he sees you and opens up
+    r.run(2.5, rush);
+    CHECK(r.player().health < 60);
+}
+
+TEST(enemy_types_have_their_own_stats_and_spawnEnemy_sets_them_up) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Enemy& rifle = t.spawnType(EnemyType::Rifleman, 2400, 1800);
+    CHECK(rifle.type == EnemyType::Rifleman && !rifle.posted() && rifle.health == bal::typeStats(0).health);
+    CHECK(rifle.tactic == Tactic::Patrol && rifle.ammo == bal::ENEMY_MAG && rifle.id > 0);
+    Enemy& mg = t.spawnType(EnemyType::MachineGunner, 2400, 1200);
+    CHECK(mg.type == EnemyType::MachineGunner && mg.posted() && mg.tactic == Tactic::Guard);
+    CHECK(mg.health == bal::typeStats(1).health && mg.health > 2 * bal::typeStats(0).health && mg.ammo == bal::typeStats(1).mag);
+    Enemy& sn = t.spawnType(EnemyType::Sniper, 2400, 2400);
+    CHECK(sn.type == EnemyType::Sniper && sn.posted() && sn.tactic == Tactic::Guard);
+    CHECK(t.enemyCount() == 3 && t.enemy(0).id != t.enemy(1).id && t.enemy(1).id != t.enemy(2).id);
+    // The gunner fires faster and in longer bursts, turns slower; the sniper hits hardest and reaches furthest.
+    const bal::TypeStats &R = bal::typeStats(0), &M = bal::typeStats(1), &S = bal::typeStats(2);
+    CHECK(M.shotInterval < R.shotInterval && M.burstMin > R.burstMax && M.turn < R.turn && M.suppressWindow > R.suppressWindow);
+    CHECK(S.damage > 3 * R.damage && S.range > R.range && S.aim < R.aim && S.burstMax == 1);
+    // A sniper's round flies fast and hits hard.
+    GameTest d;
+    d.setMap({});
+    d.placePlayer(1000, 1800, 0);
+    d.spawnType(EnemyType::Sniper, 2400, 1800);
+    d.fireAt(0, 1000, 1800, 0);
+    CHECK(d.enemyRounds().back().damage >= bal::ENEMY_DAMAGE_MIN * S.damage - 1e-9 && d.enemyRounds().back().speed > 2000);
+}
+
+TEST(a_sniper_aims_with_a_visible_glint_before_one_heavy_shot) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Enemy& s = t.spawnType(EnemyType::Sniper, 2600, 1800);
+    s.facing = s.postFacing = cfg::kPi;
+    s.aw.alarm();
+    double maxAim = 0;
+    size_t firstShot = 0;
+    int frame = 0, shotFrame = -1;
+    t.run(4.0, {}, [&] {
+        frame++;
+        maxAim = std::max(maxAim, t.enemy(0).aimT);
+        if (shotFrame < 0 && t.enemyShots() > 0) {
+            shotFrame = frame;
+            firstShot = t.enemyShots();
+        }
+    });
+    CHECK(shotFrame > 0);
+    CHECK(shotFrame / 60.0 >= bal::SNIPER_AIM_TIME);              // never before the aim has built up
+    CHECK(maxAim >= bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN); // long enough for the glint to show
+    CHECK(firstShot == 1);                                         // one round, not a burst
+    CHECK(std::hypot(t.enemy(0).x - 2600, t.enemy(0).y - 1800) < 50);   // and he stays where he is
+    // Out of sight the aim fades.
+    GameTest o;
+    o.setMap({{1700, 300, 40, 3000}});   // a wall between them
+    o.placePlayer(1000, 1800, 0);
+    o.spawnType(EnemyType::Sniper, 2600, 1800);
+    o.enemy(0).aimT = 1.0;
+    o.run(1.0);
+    CHECK(o.enemy(0).aimT < 0.2 && o.enemyShots() == 0);
+}
+
+TEST(a_machine_gunner_holds_his_post_and_fires_long_bursts) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.putNest(2200, 1800, cfg::kPi);
+    Enemy& g = t.spawnType(EnemyType::MachineGunner, 2200, 1800);
+    g.nest = 0;
+    t.setupPost(0);
+    CHECK(std::fabs(normAng(t.enemy(0).postFacing - cfg::kPi)) < 1e-9);   // looks down the nest's gun
+    t.enemy(0).aw.alarm();
+    size_t most = 0;
+    t.run(1.6, {}, [&] { most = std::max(most, t.enemyShots()); });
+    CHECK(most >= static_cast<size_t>(bal::typeStats(1).burstMin));   // a long burst in well under two seconds
+    t.setHealth(100000);                                              // keep the player alive and watching
+    t.run(6.0);
+    CHECK(std::hypot(t.enemy(0).x - 2200, t.enemy(0).y - 1800) < 50); // still at the nest
+    // Shot and alerted out of sight, he still does not leave to hunt.
+    GameTest h;
+    h.setMap({{1600, 1300, 40, 1000}});
+    h.placePlayer(1000, 1800, 0);
+    h.spawnType(EnemyType::MachineGunner, 2200, 1800);
+    h.damage(0, 10);
+    h.run(8.0);
+    CHECK(h.enemy(0).aw.atLeast(AwareState::Alert));
+    CHECK(std::hypot(h.enemy(0).x - 2200, h.enemy(0).y - 1800) < 50);
+}
+
+TEST(the_garrison_mixes_riflemen_with_a_few_gunners_and_snipers) {
+    int rifle = 0, mg = 0, sniper = 0, manned = 0, nestsSeen = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed : {3ull, 11ull}) {
+            GameTest t(layout, seed, true);
+            for (const Enemy& e : t.enemies()) {
+                if (e.civilian || e.civvies) {
+                    continue;
+                }
+                rifle += e.type == EnemyType::Rifleman;
+                mg += e.type == EnemyType::MachineGunner;
+                sniper += e.type == EnemyType::Sniper;
+                if (e.nest >= 0) {
+                    const Game::Nest& n = t.nests()[static_cast<size_t>(e.nest)];
+                    CHECK(e.type == EnemyType::MachineGunner && std::hypot(e.x - n.spot.x, e.y - n.spot.y) < 50);
+                    manned++;
+                }
+            }
+            nestsSeen += static_cast<int>(t.nests().size());
+        }
+    }
+    CHECK(rifle > 3 * (mg + sniper));          // riflemen are the bulk
+    CHECK(mg > 0 && sniper > 0);
+    CHECK(nestsSeen > 0 && manned > 0);
+    // Later sections of a staged map field more of the posted types.
+    GameTest t;
+    t.setMap({});
+    t.seedRand(7);
+    int early = 0, late = 0;
+    for (int i = 0; i < 4000; i++) {
+        early += t.rollType(0) != EnemyType::Rifleman;
+        late += t.rollType(3) != EnemyType::Rifleman;
+    }
+    CHECK(late > early * 1.3);
+}
+
+TEST(machine_gun_nests_are_sandbag_cover_that_never_blocks_doors_stairs_or_paths) {
+    int total = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed : {1ull, 5ull, 9ull}) {
+            GameTest t(layout, seed, false);
+            for (const Game::Nest& n : t.nests()) {
+                total++;
+                int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+                for (int w : n.walls) {
+                    CHECK(w >= 0 && w < static_cast<int>(t.walls().size()));
+                    const IRect& r = t.walls()[static_cast<size_t>(w)];
+                    CHECK(t.wallMats()[static_cast<size_t>(w)] == WallMat::Sandbag);
+                    CHECK(std::fabs(t.wallHeights()[static_cast<size_t>(w)] - bal::NEST_HEIGHT) < 1e-6);
+                    CHECK(!t.isFree(r.x + r.width / 2.0, r.y + r.height / 2.0, 4));   // solid: blocks movement
+                    x0 = std::min(x0, r.x);
+                    y0 = std::min(y0, r.y);
+                    x1 = std::max(x1, r.x + r.width);
+                    y1 = std::max(y1, r.y + r.height);
+                }
+                const double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
+                // Nowhere near a doorway, an arch or a staircase.
+                for (const Door& d : t.doors()) {
+                    CHECK(std::hypot(d.centerX() - cx, d.centerY() - cy) > bal::NEST_DOOR_CLEAR);
+                }
+                for (const IRect& a : t.archList()) {
+                    CHECK(!a.intersects(IRect{x0 - 100, y0 - 100, x1 - x0 + 200, y1 - y0 + 200}));
+                }
+                for (const Stair& st : t.stairList()) {
+                    CHECK(std::hypot(st.rect.x + st.rect.width / 2.0 - cx, st.rect.y + st.rect.height / 2.0 - cy) > bal::NEST_DOOR_CLEAR);
+                }
+                CHECK(std::hypot(cx - t.spawnPoint().x, cy - t.spawnPoint().y) > bal::NEST_SPAWN_CLEAR);
+                // Walkable ground all round it, all one connected area with the gunner's spot.
+                const int main = t.nav().largestComponent();
+                CHECK(t.nav().componentAt(n.spot.x, n.spot.y) == main);
+                const double m = bal::NEST_CLEARANCE * 0.8;
+                for (double u = 0; u <= 1.0; u += 0.125) {
+                    const double px[4] = {x0 - m + (x1 - x0 + 2 * m) * u, x0 - m + (x1 - x0 + 2 * m) * u, x0 - m, x1 + m};
+                    const double py[4] = {y0 - m, y1 + m, y0 - m + (y1 - y0 + 2 * m) * u, y0 - m + (y1 - y0 + 2 * m) * u};
+                    for (int k = 0; k < 4; k++) {
+                        int qx, qy;
+                        CHECK(t.nav().nearestWalkable(px[k], py[k], 1, qx, qy) && t.nav().component(qx, qy) == main);
+                    }
+                }
+                // Partial cover: the bags stop a low line (a crouched man, a low round) but not a line at head height.
+                const IRect& front = t.walls()[static_cast<size_t>(n.walls[0])];
+                const double fx = front.x + front.width / 2.0, fy = front.y + front.height / 2.0;
+                const double ox = std::cos(n.facing) * 85, oy = std::sin(n.facing) * 85;   // just across the bags, within the nest's clear ground
+                CHECK(!t.losAt(fx - ox, fy - oy, fx + ox, fy + oy, 0.2));
+                CHECK(t.losAt(fx - ox, fy - oy, fx + ox, fy + oy, 0.45));
+            }
+            // Take the nests away again: the main walkable area grows back by no more than the ground they stood on,
+            // so they never cut anywhere off.
+            if (!t.nests().empty()) {
+                auto mainCells = [&]() {
+                    int c = 0;
+                    for (int cy = 0; cy < t.nav().height(); cy++) {
+                        for (int cx = 0; cx < t.nav().width(); cx++) {
+                            c += t.nav().component(cx, cy) == t.nav().largestComponent();
+                        }
+                    }
+                    return c;
+                };
+                const int with = mainCells();
+                int footprint = 0;
+                for (const Game::Nest& n : t.nests()) {
+                    for (int w : n.walls) {
+                        IRect& r = t.walls()[static_cast<size_t>(w)];
+                        footprint += (r.width / NavGrid::CELL + 4) * (r.height / NavGrid::CELL + 4);
+                        r = IRect{2, 2, 10, 10};   // tucked into the map's corner, inside the border wall
+                    }
+                }
+                t.rebuild();
+                CHECK(mainCells() - with <= footprint);
+            }
+            for (size_t a = 0; a < t.nests().size(); a++) {
+                for (size_t b = a + 1; b < t.nests().size(); b++) {
+                    CHECK(std::hypot(t.nests()[a].spot.x - t.nests()[b].spot.x, t.nests()[a].spot.y - t.nests()[b].spot.y) >= bal::NEST_SPACING);
+                }
+            }
+        }
+    }
+    CHECK(total >= 10);   // most maps get one
+}
+
+TEST(shelving_racks_are_seen_through_both_ways_but_still_block_movement) {
+    GameTest t;
+    t.setMap({{1500, 1500, 60, 600}}, {}, ZoneType::Street, {0.82f});   // a warehouse rack between the two
+    t.setWallMat(4, WallMat::Rack);
+    t.rebuild();
+    t.placePlayer(1000, 1800, 0);
+    t.addEnemy(2000, 1800, cfg::kPi, bal::Personality::Cautious);
+    CHECK(t.los(1000, 1800, 2000, 1800));                     // sight through the gaps, at any height
+    CHECK(t.losAt(1000, 1800, 2000, 1800, 0.2));
+    CHECK(t.partlyVisible({1000, 1800}, 2000, 1800));     // so the soldier behind it is drawn
+    CHECK(!t.isFree(1530, 1800, 10));                          // but nobody walks through it
+    t.run(2.0);
+    CHECK(t.enemy(0).aw.atLeast(AwareState::Suspicious));      // and he can see you through it too
+    // The face has both open spots (empty bays, the space over the cartons) and solid ones (uprights, beams).
+    int open = 0, solid = 0;
+    for (double a = 0; a < 1700; a += 7) {
+        for (double v = 0.01; v < 1.0; v += 0.05) {
+            (GameTest::rackOpen(a, v) ? open : solid)++;
+        }
+    }
+    CHECK(open > 0 && solid > 0);
+    CHECK(!GameTest::rackOpen(5, 0.5));                            // an upright
+    // A solid wall of the same height still blocks.
+    GameTest c;
+    c.setMap({{1500, 1500, 60, 600}}, {}, ZoneType::Street, {0.82f});
+    CHECK(!c.los(1000, 1800, 2000, 1800));
+}
+
+// ============================================================
+// THE REINFORCEMENT HELICOPTER
+// ============================================================
+
+TEST(the_reinforcement_heli_has_1750_hp_and_carries_10_to_25_by_stage) {
+    CHECK(bal::HELI_HEALTH == 1750 && bal::HELI_CAPACITY == 25);
+    CHECK(bal::heliCargo(0) == 10 && bal::heliCargo(1) > bal::heliCargo(0) && bal::heliCargo(2) > bal::heliCargo(1));
+    CHECK(bal::heliCargo(-1) >= 10 && bal::heliCargo(-1) <= 25);
+    for (int s = -1; s < 20; s++) {
+        CHECK_MSG(bal::heliCargo(s) >= 1 && bal::heliCargo(s) <= bal::HELI_CAPACITY, "stage %d", s);
+    }
+    CHECK(bal::heliCargo(9) == 25);
+    CHECK(bal::HELI_DELAY_MIN >= 8 && bal::HELI_DELAY_MAX <= 15 && bal::HELI_DROP_MIN >= 0.5 && bal::HELI_DROP_MAX <= 0.8);
+    // The generated model: a body, a main rotor and a tail rotor, light enough to draw in software.
+    for (const char* part : {"body", "rotor", "tail_rotor"}) {
+        std::vector<gltf::Tri> tris;
+        const bool ok = gltf::load(std::string("assets/models/vehicles/heli/") + part + ".glb", tris);
+        CHECK_MSG(ok && !tris.empty() && tris.size() <= 9000, "heli part %s: %zu triangles", part, tris.size());
+    }
+}
+
+TEST(a_raid_calls_the_heli_once_per_stage_and_stealth_never_does) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    t.addEnemy(3500, 1800, cfg::kPi, bal::Personality::Cautious);
+    t.run(1.0);
+    CHECK(t.heli().phase == Game::Heli::Phase::None && t.heliCalls().empty());   // nobody alert: no heli
+    t.enemy(0).aw.alarm();
+    t.run(0.2);
+    CHECK(t.heli().phase == Game::Heli::Phase::Waiting && t.heliCalls().size() == 1);
+    CHECK(t.heli().t >= bal::HELI_DELAY_MIN - 0.3 && t.heli().t <= bal::HELI_DELAY_MAX);
+    CHECK(t.heli().cargo == bal::heliCargo(-1) && t.heli().health == bal::HELI_HEALTH);
+    // Calm again, then a second raid: still the one heli.
+    t.enemy(0).aw = Awareness{};
+    t.run(0.2);
+    t.enemy(0).aw.alarm();
+    t.run(0.2);
+    CHECK(t.heliCalls().size() == 1);
+    // Even once it has been and gone, this map (no stages) gets no second one.
+    t.heli().phase = Game::Heli::Phase::Gone;
+    t.run(0.5);
+    CHECK(t.heli().phase == Game::Heli::Phase::Gone && t.heliCalls().size() == 1);
+    t.game.callHeli(true);
+    CHECK(t.heli().phase == Game::Heli::Phase::Gone);
+
+    // Switched off (the tests' default), a raid calls nothing.
+    GameTest off;
+    off.setMap({});
+    off.placePlayer(1500, 1800, 0);
+    off.addEnemy(3500, 1800, cfg::kPi, bal::Personality::Cautious);
+    off.enemy(0).aw.alarm();
+    off.run(0.5);
+    CHECK(off.heli().phase == Game::Heli::Phase::None);
+}
+
+TEST(the_heli_flies_in_hovers_over_open_ground_and_ropes_its_soldiers_down_onto_free_spots) {
+    GameTest t;
+    // A few walls round about: the hover point must keep clear of them.
+    t.setMap({{2200, 1500, 60, 600}, {800, 1300, 500, 60}, {1700, 2400, 60, 400}});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    Vec2 spot;
+    CHECK(t.heliSpot(spot));
+    CHECK(t.enemyFreeAt(spot.x, spot.y, bal::HELI_SPOT_CLEAR));
+    const double sd = std::hypot(spot.x - 1500, spot.y - 1800);
+    CHECK(sd >= bal::HELI_HOVER_MIN - 1 && sd <= bal::HELI_HOVER_MAX + 1);
+
+    t.game.callHeli(true);
+    t.heli().cargo = 6;   // a short load keeps the test quick
+    std::vector<Vec2> landed;
+    std::vector<int> seen;
+    bool hovered = false;
+    int stillAboardAtHover = -1;
+    t.run(30.0, {}, [&]() {
+        t.player().health = 100;   // they shoot back: keep the player standing
+        if (t.heli().phase == Game::Heli::Phase::Hover && !hovered) {
+            hovered = true;
+            stillAboardAtHover = t.heli().cargo;
+            CHECK(std::hypot(t.heli().x - t.heli().hover.x, t.heli().y - t.heli().hover.y) < 1.0);
+            CHECK(t.heli().z > 300);   // up in the air, over the rooftops
+        }
+        for (size_t i = 0; i < t.enemyCount(); i++) {
+            const Enemy& e = t.enemy(i);
+            if (e.heliborne && std::find(seen.begin(), seen.end(), e.id) == seen.end()) {
+                seen.push_back(e.id);
+                landed.push_back({e.x, e.y});
+                CHECK(e.aw.atLeast(AwareState::Alert));   // they come in knowing the fight is on
+            }
+        }
+    });
+    CHECK(hovered && stillAboardAtHover == 6);   // nobody gets out before the hover
+    CHECK_MSG(landed.size() == 6 && t.heli().dropped == 6, "landed %zu", landed.size());
+    CHECK(t.heli().cargo == 0 && t.heli().ropers.empty());
+    for (const Vec2& p : landed) {
+        CHECK_MSG(t.enemyFreeAt(p.x, p.y, 30), "landed in a wall at %.0f %.0f", p.x, p.y);
+        CHECK(std::hypot(p.x - t.heli().hover.x, p.y - t.heli().hover.y) < 400);
+    }
+    // Empty, it lingers a moment and flies off.
+    CHECK(t.heli().phase == Game::Heli::Phase::Leaving || t.heli().phase == Game::Heli::Phase::Gone);
+    t.run(15.0, {}, [&]() { t.player().health = 100; });
+    CHECK(t.heli().phase == Game::Heli::Phase::Gone);
+}
+
+TEST(shooting_down_the_heli_kills_everyone_still_aboard_and_the_wreck_spawns_nobody) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    t.game.heliForShot();
+    CHECK(t.heli().phase == Game::Heli::Phase::Hover);
+    const int aboard = t.heli().cargo;
+    CHECK(aboard == bal::heliCargo(-1));
+    const int money = t.money(), score = t.player().score, kills = t.killCount();
+    const size_t before = t.enemyCount();
+    CHECK(t.game.damageHeli(bal::HELI_HEALTH - 1));
+    CHECK(t.heli().phase == Game::Heli::Phase::Hover && t.heli().health > 0);
+    CHECK(t.game.damageHeli(5));
+    CHECK(t.heli().phase == Game::Heli::Phase::Falling && t.heli().cargo == 0 && t.heli().ropers.empty());
+    CHECK(t.killCount() == kills + aboard);                 // they count as kills...
+    CHECK(t.money() == money + bal::HELI_REWARD && t.player().score >= score);   // ...and nothing is taken off
+    CHECK(!t.game.damageHeli(100));                         // already going down
+    t.run(6.0, {}, [&]() { t.player().health = 100; });
+    CHECK(t.heli().phase == Game::Heli::Phase::Wreck && t.heli().z == 0);
+    CHECK(t.enemyCount() == before);                        // no one got out
+    CHECK(t.game.heliPending(-1) == 0);
+
+    // Soldiers already on the ground stay; only those still aboard or on a rope die.
+    GameTest u;
+    u.setMap({});
+    u.heliOn(true);
+    u.placePlayer(1500, 1800, 0);
+    u.game.heliForShot();
+    u.run(4.0, {}, [&]() { u.player().health = 100; });
+    int down = 0;
+    for (size_t i = 0; i < u.enemyCount(); i++) {
+        down += u.enemy(i).heliborne && !u.enemy(i).dead;
+    }
+    CHECK(down >= 2 && u.heli().cargo > 0);
+    const int left = u.heli().cargo + static_cast<int>(u.heli().ropers.size());
+    const int k0 = u.killCount();
+    u.game.damageHeli(bal::HELI_HEALTH);
+    CHECK(u.killCount() == k0 + left);
+    int stillUp = 0;
+    for (size_t i = 0; i < u.enemyCount(); i++) {
+        stillUp += u.enemy(i).heliborne && !u.enemy(i).dead;
+    }
+    CHECK(stillUp == down);
+}
+
+TEST(rounds_and_blasts_that_reach_the_hull_hurt_the_heli) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    t.game.heliForShot();
+    const Game::Heli& h = t.heli();
+    const double cz = h.z + 1.5 * bal::HELI_SCALE;
+    CHECK(t.heliHit(h.x - 2000, h.y, cz, h.x + 2000, h.y, cz) >= 0);          // straight through the cabin
+    CHECK(t.heliHit(h.x - 2000, h.y, cz + 600, h.x + 2000, h.y, cz + 600) < 0);   // well over the rotor
+    CHECK(t.heliHit(h.x - 2000, h.y, 60, h.x + 2000, h.y, 60) < 0);           // along the ground under it
+    // A grenade far off does nothing; one going off right under it does.
+    t.blastAt(h.x + 2000, h.y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE);
+    CHECK(h.health == bal::HELI_HEALTH);
+    t.blastAt(h.x, h.y, bal::GRENADE_RADIUS * 2, bal::GRENADE_DAMAGE);
+    CHECK(h.health < bal::HELI_HEALTH);
+
+    // The player's own rounds, aimed up at it, take hit points off.
+    const double hp = h.health;
+    const Vec2 e = t.eyePos();
+    const double d = std::hypot(h.x - e.x, h.y - e.y);
+    t.player().angle = std::atan2(h.y - e.y, h.x - e.x);
+    t.player().pitch = std::atan2(cz - 0.5 * cfg::WALL_WORLD_HEIGHT, d);
+    InputState fire;
+    fire.fireHeld = true;
+    t.run(0.6, fire, [&]() {
+        t.player().health = 100;
+        t.player().pitch = std::atan2(cz - 0.5 * cfg::WALL_WORLD_HEIGHT, d);
+        t.player().angle = std::atan2(h.y - e.y, h.x - e.x);
+    });
+    CHECK_MSG(h.health < hp, "heli health %.0f of %.0f", h.health, hp);
 }

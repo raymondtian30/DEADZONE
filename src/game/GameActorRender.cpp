@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Cosmetics.h"
 #include "game/Game.h"
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
@@ -171,6 +172,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.headShake = enemy.headShakeT > 0 ? std::sin(enemy.headShakeT * 22.0) : 0.0;
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
+    pose.weapon = static_cast<int>(enemy.type);
     // Soldiers stay readable at night but are clearly dimmer. Distance no longer darkens them: drawSoldier3D fades
     // them into the fog colour like the walls, and darkening as well turned far soldiers into black cut-outs.
     pose.brightness = static_cast<int>(230 * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(enemy.x, enemy.y))));
@@ -206,6 +208,26 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 
     SoldierLook look = kLooks[enemy.variant % 3];
     look.hostile = true;
+    if (enemy.type == EnemyType::MachineGunner) {
+        // Heavy: dark fatigues, the visored helmet, a big pack for the belts.
+        look.uniform = RGBA(58, 60, 54);
+        look.uniformDark = RGBA(38, 40, 36);
+        look.pants = RGBA(48, 50, 46);
+        look.vest = RGBA(34, 36, 34);
+        look.helmet = RGBA(44, 48, 42);
+        look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Heavy);
+        look.pack = 0;
+    } else if (enemy.type == EnemyType::Sniper) {
+        // Ghillie greens, a boonie hat, face paint, no pack.
+        look.uniform = RGBA(84, 98, 58);
+        look.uniformDark = RGBA(58, 70, 40);
+        look.pants = RGBA(74, 84, 52);
+        look.vest = RGBA(92, 96, 64);
+        look.helmet = RGBA(96, 104, 66);
+        look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Boonie);
+        look.face = 4;
+        look.pack = 3;
+    }
     if (enemy.civvies) {
         // Ordinary clothes: a jacket and trousers, a cap or beanie, no vest, no flag, nothing in the hands.
         static const SoldierLook kCivs[6] = {
@@ -252,6 +274,29 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         theta = side * (1.47 * topple + bounce);   // ends lying flat, never past it
     }
     drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop) * WALL_WORLD_HEIGHT, enemy.facing, theta, buckle, drop != 0);
+
+    // A sniper taking aim: his scope glints and a thin laser reaches out toward you, brighter as the shot nears.
+    if (enemy.type == EnemyType::Sniper && !enemy.dead && enemy.aimT > bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN
+            && drop == 0 && !occluded(screenX, distance)) {
+        const double k = std::min(1.0, enemy.aimT / bal::SNIPER_AIM_TIME);
+        double gx, gy, gk;
+        if (tiltPoint(screenX, pose.feetY - pose.height * 0.86, gx, gy, &gk)) {
+            const double pulse = 0.75 + 0.25 * std::sin(timeNow * 18.0);
+            const int a = static_cast<int>(255 * k * pulse);
+            g.setStroke(1.2);
+            g.setColor(RGBA(255, 40, 30, static_cast<int>(110 * k)));
+            g.drawLine(gx, gy, WIDTH * 0.5 + (gx - WIDTH * 0.5) * 0.15, HEIGHT * 0.62);
+            const double r = std::max(3.0, pose.height * gk * 0.07) * (0.6 + 0.8 * k) * pulse;
+            g.setColor(RGBA(255, 250, 225, a));
+            g.fillOval(gx - r * 0.5, gy - r * 0.5, r, r);
+            const double xs[4] = {gx - r * 2.2, gx, gx + r * 2.2, gx};
+            const double ys[4] = {gy, gy - r * 0.18, gy, gy + r * 0.18};
+            g.fillPolygon(xs, ys, 4);
+            const double xs2[4] = {gx, gx - r * 0.18, gx, gx + r * 0.18};
+            const double ys2[4] = {gy - r * 1.6, gy, gy + r * 1.6, gy};
+            g.fillPolygon(xs2, ys2, 4);
+        }
+    }
 
     // No marker over a soldier on another floor: it is drawn flat on the screen, with no floor to hide it.
     if (!enemy.dead && drop == 0 && !occluded(screenX, distance)) {

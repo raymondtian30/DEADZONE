@@ -1,0 +1,9 @@
+{
+ "name": "heli",
+ "kind": "vehicle",
+ "parts": {
+  "body": 4142,
+  "rotor": 296,
+  "tail_rotor": 172
+ }
+}

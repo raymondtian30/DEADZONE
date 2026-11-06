@@ -46,6 +46,7 @@ struct GameOptions {
     bool enemies = true;
     bool traffic = true;      // cars drive the roads of the maps that have them
     bool classicRenderer = false;   // draw the world with the old CPU raycaster instead of the GPU 3D renderer
+    bool reinforcements = true;     // a raid calls in the reinforcement helicopter (GameHeli.cpp)
 };
 
 // Enemy voice lines (Kenney voiceover pack); each also has a radio version.
@@ -173,6 +174,7 @@ struct SoldierPose {
     double crouch = 0;     // 0..1: hips down, knees bent, leaning into it
     double lean = 0;       // -1..1: the upper body tilts left / right
     double aimPitch = 0;   // radians up of the shouldered rifle
+    int weapon = 0;        // 0 rifle, 1 machine gun, 2 scoped sniper rifle (EnemyType)
 };
 
 // The soldier as a 3D figure, one unit tall with the feet at the origin, facing +z (x to his right, y up):
@@ -225,6 +227,61 @@ public:
     void updateGame(double dt);
     void render(Canvas& g);
     void renderWorld(Canvas& g);
+
+    // ---- spawning soldiers ----
+    // One soldier of the given type at `pos` on the floor in play, ready to act: type stats applied, a patrol
+    // (rifleman) or a post facing the longest view (machine gunner, sniper). `stage` -2 works the section out from
+    // the spot. Returned reference is valid until the enemy list next grows.
+    Enemy& spawnEnemy(EnemyType type, Vec2 pos, int stage = -2);
+    // A machine-gun nest: a U of sandbag walls (indices into the ground floor's walls) open at the back, the gun
+    // on the front wall, and the spot the gunner stands at.
+    struct Nest {
+        Vec2 spot;            // where the gunner stands (behind the front wall)
+        double facing = 0;    // the way the gun points
+        int stage = -1;       // the section of a staged map it is in (-1: none)
+        int walls[3] = {-1, -1, -1};   // front, left, right
+    };
+    const std::vector<Nest>& machineGunNests() const { return nests; }
+
+    // ---- the reinforcement helicopter (GameHeli.cpp) ----
+    // Called in once per stage (once per round on an open map) when it goes from stealth to a raid: after a short
+    // delay it flies in over the map, hovers over open ground near the player and its soldiers fast-rope down one at a
+    // time (spawnEnemy at the foot of the rope). It can be shot down; anyone still aboard then dies with it.
+    struct Heli {
+        enum class Phase : uint8_t { None, Waiting, Inbound, Hover, Leaving, Falling, Wreck, Gone };
+        struct Roper {               // a soldier on the way down a rope
+            EnemyType type = EnemyType::Rifleman;
+            int side = 1;            // +1 the left door, -1 the right
+            double t = 0;            // seconds on the rope
+            Vec2 top, ground;        // where the rope hangs from (map) and where he lands
+            double topZ = 0;         // height of the rope's top
+        };
+        Phase phase = Phase::None;
+        double t = 0;                // seconds in this phase (Waiting: left to wait)
+        double x = 0, y = 0, z = 0;  // the model's origin: under the mast, at the height of its wheels
+        double vx = 0, vy = 0, vz = 0;
+        double heading = 0;          // where the nose points
+        double health = 0;
+        Vec2 hover;                  // where it hovers to unload
+        int cargo = 0;               // soldiers still aboard
+        int stage = -1;              // the stage it reinforces (-1: none)
+        int dropped = 0;             // soldiers who have reached the ground
+        int nextSide = 1;
+        double dropT = 0;            // seconds to the next soldier leaving
+        double rotor = 0, tailRotor = 0;   // blade angles
+        double beatT = 0;            // seconds to the next rotor thump
+        double burnT = 0;            // the wreck: seconds of fire left
+        std::vector<Roper> ropers;
+        bool active() const { return phase == Phase::Waiting || phase == Phase::Inbound || phase == Phase::Hover; }
+        bool flying() const { return phase == Phase::Inbound || phase == Phase::Hover || phase == Phase::Leaving; }
+    };
+    const Heli& heli() const { return heli_; }
+    // Soldiers aboard (or on a rope) who will join `stage`: they count toward the soldiers left there.
+    int heliPending(int stage) const;
+    // Calls the heli now for the stage in play (normally a raid does it); the delay is skipped when `now`.
+    void callHeli(bool now = false);
+    // Damage to the heli (shots, blasts). Past zero it falls, killing everyone aboard. True if it was hit.
+    bool damageHeli(double damage);
 
     // ---- discrete actions (key / button presses) ----
     void pressTrigger();       // left mouse button went down
@@ -341,6 +398,7 @@ public:
         }
     }
     void setPitchForShot(double p) { player.pitch = p; }
+    void heliForShot();   // screenshots: the reinforcement helicopter already hovering near you, in view
     void demoBlast() { addBlastEffect(player.x + std::cos(player.angle) * 420, player.y + std::sin(player.angle) * 420, 1.0); }
     void setCrouchForShot(double c) { player.crouched = c > 0; player.crouchAmount = c; }
     void frameNearestEnemy();
@@ -448,6 +506,7 @@ private:
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
                         double tr = 1.0, double tg = 1.0, double tb = 1.0) const;
     int materialRgb(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
+    static bool rackOpen(double along, double v01);   // a see-through spot on a shelving rack's face
     int materialRgbBase(int wallIdx, bool xFace, double along, double v01, int texU, int texV) const;
     void renderGroundAndCeiling(int horizon, double ex, double ey);
 
@@ -456,6 +515,32 @@ private:
     Vec2 freeSpot(double margin);
     void spawnEnemies(int count, const IRect* area = nullptr, int stage = -1, bool append = false);
     void spawnCivilians(int count, const IRect* area, int stage);
+    void applyEnemyType(Enemy& e, EnemyType type);   // stats, look and personality of the type
+    EnemyType rollEnemyType(int stage);              // the garrison mix (more gunners and snipers later on)
+    void setupPost(Enemy& e);                        // a posted soldier: Guard at his spot, facing the longest view (or the nest's gun)
+    void assignPosts(size_t first, const IRect* area);   // gunners to free nests in reach, snipers to far-seeing spots
+    bool sniperSpot(Vec2 from, const IRect* area, Vec2& out);
+    void buildNests();                               // ground floor, after the map is built (rebuilds it if any were placed)
+    bool nestFits(const IRect (&r)[3], Vec2 spot) const;
+    std::vector<Nest> nests;
+    // ---- the reinforcement helicopter (GameHeli.cpp) ----
+    Heli heli_;
+    std::vector<int> heliCalled_;   // stages (and -1 for an open map) that have had their heli this round
+    bool heliRaid_ = false;         // last frame's compoundState().raiding
+    void resetHeli();
+    void updateHeli(double dt);
+    bool heliHoverSpot(Vec2& out) const;   // open outdoor ground near the player, clear of walls round it
+    void heliDropOne();                    // the next soldier leaves by the rope
+    void heliLand(const Heli::Roper& r);   // ...and reaches the ground: a soldier in play
+    void heliShotDown();
+    void heliCrash();
+    // Where (0..1 along the segment) a round from (x0, y0, z0) to (x1, y1, z1) (world units, z up) meets the hull;
+    // negative when it misses.
+    double heliHitAlong(double x0, double y0, double z0, double x1, double y1, double z1) const;
+    void heliBlast(double x, double y, double radius, double damage);
+    Vec2 heliLocal(double fwd, double left) const;   // a point in the heli's frame (model metres) on the map
+    void drawHeli(Canvas& g) const;
+    void drawRopes(Canvas& g) const;
     double intimidateCd = 0;
     int surrenders = 0;
     int intimidateHints = 0;   // times the intimidate hint has been shown this session

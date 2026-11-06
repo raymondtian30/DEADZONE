@@ -325,6 +325,24 @@ Squad tactics are re-evaluated every second. One enemy keeps you busy while up t
 
 There are four personalities, each with its own hearing, sight, aim, speed, range and tactics: **Aggressive**, **Cautious**, **Flanker** and **Sentry**.
 
+**They hit hard.** A soldier's round does 10.5 to 19.5 damage (twice what it used to), they fire a little faster, and up close their aim tightens (down to about 70% of the spread at point blank, easing back out by 5 m), so running straight at a rifle across open ground gets you killed. Use cover and angles.
+
+**Three kinds of soldier** (`EnemyType` in [src/entities/Entities.h](src/entities/Entities.h), numbers in `bal::typeStats` in [src/core/Balance.h](src/core/Balance.h)):
+
+- **Rifleman**: the standard soldier, accurate at mid range, and the one who flanks, pushes and searches.
+- **Machine gunner**: dark fatigues, a visored heavy helmet and a belt-fed gun with an ammo box. 160 HP, long fast bursts (7 to 13 rounds), keeps suppressing the corner you vanished behind for several seconds, but turns slowly. He holds a **post** and never leaves it to hunt: usually a sandbag nest.
+- **Sniper**: ghillie greens, a boonie hat and face paint, a long scoped rifle. He stays where he is (a spot with a long open view) and takes one heavy shot (about 38 to 70 damage) after holding you in his scope for 1.6 s. While he aims, his **scope glints** and a thin **red laser** reaches toward you, brighter as the shot nears: break line of sight and the aim fades; hitting him throws it off. He hears and sees like anyone else.
+
+Most of a garrison are riflemen; each soldier has about a 7% chance of being a machine gunner and 7% of being a sniper, rising by 3% per stage on the staged maps (capped at 20% of a group each).
+
+**Machine-gun nests.** Open maps get one or two and most sections of a staged map (not the first) one: a U of sandbags with a gun on a tripod on the front wall, its open back away from the gun, which points down the longest open line. The bags are solid (you cannot walk through), chest high, and stop low rounds: crouch behind them and they are cover, but a head above them can be hit (and can see over). Each nest is manned by a machine gunner who stays at it when alerted and keeps firing from it. Nests are placed outdoors on open ground, well clear of doors, arches, stairs, roads, the start and the extraction, and a nest that would cut off any walkable ground is not built.
+
+**Shelving is see-through.** Warehouse racks are open frames: you see soldiers between the shelves (over the cartons, through empty bays), and they see you the same way. Racks still block movement, and rounds hit them as before.
+
+**Reinforcements come by helicopter.** The first time a stage (or, on a map without stages, the round) goes from stealth to a raid, a transport helicopter is called in. About 8 to 15 seconds later (you hear its rotor thumping closer, and "ENEMY HELICOPTER INBOUND" shows) it flies in over the map from beyond you, comes down to hover over open ground near you, out of doors and clear of walls, turns its nose toward you and its soldiers **fast-rope down** from both side doors, one every 0.5 to 0.8 s. Each one who reaches the ground joins the fight already alert, with the usual mix (mostly riflemen, some machine gunners and snipers). It carries 10 on the first stage, 7 more on each later one, up to its full **25** (15 on an open map); soldiers still aboard count toward the stage's "LEFT". Empty, it lingers a moment and flies off. Only one comes per stage, however often the alarm goes up.
+
+It has **1750 HP** and can be shot down: rounds that reach its hull and grenade blasts close enough to it count (it is up about two and a half storeys, so a grenade has to go off nearly under it). Shot down, it bursts into flame and **everyone still aboard or on a rope dies** with it (they count as kills; you get +$250 and nothing is taken off). It falls, spinning, and explodes where it hits the ground, which only hurts what is right there, and the wreck burns. Soldiers who already made it down stay. The helicopter only comes and goes while you are on the ground floor's map (it waits while you are upstairs or below). The model is generated like the guns ([tools/modelgen/assets/vehicles/heli.py](tools/modelgen/assets/vehicles/heli.py)); all its numbers are under `HELI_` in [src/core/Balance.h](src/core/Balance.h).
+
 Navigation uses A* on a 40-unit grid, with a per-frame path budget, string-pulled paths and stuck recovery. Enemies open doors on their route, which is audible.
 
 All stealth and AI tuning (dB levels, hearing, reaction times, ranges, squad sizes, suppressor, rewards, flashbang) lives in [src/core/Balance.h](src/core/Balance.h); weapons are in [src/core/Weapons.h](src/core/Weapons.h) and cosmetics in [src/core/Cosmetics.h](src/core/Cosmetics.h).
