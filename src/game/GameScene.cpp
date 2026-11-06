@@ -724,7 +724,21 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
 
 // Re-draws scenery that is nearer than a sprite over it: per-pixel depth
 // clipping for vector sprites (walls, door frames, low cover in front).
-void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double fy1, double depthLimit) {
+const float* Game::depthFor(bool otherFloor) const {
+    if (!otherFloor) {
+        return pixDepth.data();
+    }
+    if (!floorDepthFresh || floorDepth.size() != pixDepth.size()) {
+        floorDepth.resize(pixDepth.size());
+        for (size_t i = 0; i < pixDepth.size(); i++) {
+            floorDepth[i] = std::min(pixDepth[i], groundDepth[i]);
+        }
+        floorDepthFresh = true;
+    }
+    return floorDepth.data();
+}
+
+void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double fy1, double depthLimit, bool otherFloor) {
     if (tiltCam) {
         // The rectangle and depth come from the slid picture: take them into the tilted one (pixDepth's frame).
         depthLimit = tiltDepth((fx0 + fx1) / 2, (fy0 + fy1) / 2, depthLimit);
@@ -756,12 +770,13 @@ void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double f
     const int h = y1 - y0;
     overlayBuf.resize(static_cast<size_t>(w) * h);
     const float limit = static_cast<float>(depthLimit - 10);
+    const float* dep = depthFor(otherFloor);
     bool any = false;
     for (int y = 0; y < h; y++) {
         const int row = (y0 + y) * WIDTH + x0;
         uint32_t* out = overlayBuf.data() + static_cast<size_t>(y) * w;
         for (int x = 0; x < w; x++) {
-            bool nearer = pixDepth[row + x] < limit;
+            bool nearer = dep[row + x] < limit;
             out[x] = nearer ? worldRgba[row + x] : 0u;
             any = any || nearer;
         }

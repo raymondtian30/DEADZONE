@@ -67,6 +67,7 @@ struct View {
     float fog[3] = {0.59f, 0.65f, 0.71f};
     float fogPerUnit = 0.00015f;              // fog fraction per unit of distance
     float fogMax = 0.75f;
+    float storey = 0;                         // height of one storey (where the other floor's floor sits)
     bool stars = false;
     bool sunDisc = true;
     bool wet = false;
@@ -90,13 +91,15 @@ public:
     void setStatic(const MeshData& m);    // the level: rebuilt only when it changes
     void setDynamic(const MeshData& m);   // things that move (doors), every frame
     // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
-    void setPaint(const uint32_t* rgba, int w, int h, float cell);
+    void setPaint(const uint32_t* rgba, int w, int h, float cell);   // h rows of this floor, then h rows of the other floor
     // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).
-    void setZones(const uint32_t* rgba, int w, int h, float cell);
+    void setZones(const uint32_t* rgba, int w, int h, float cell);   // stacked the same way: this floor, then the other
 
     // Draws a frame. rgbaOut gets view.w * view.h RGBA8 pixels (0xAABBGGRR, top row first); depthOut the distance
     // along the view axis of each pixel (1e9 for sky).
-    void render(const View& view, uint32_t* rgbaOut, float* depthOut);
+    // groundOut (optional) gets the depth of the pixels depthOut leaves at 1e9 because they show the ground (and 1e9
+    // for everything else), so something drawn on another floor can still be hidden by this floor.
+    void render(const View& view, uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr);
 
 private:
     struct Impl;

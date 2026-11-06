@@ -230,6 +230,7 @@ struct Car {
     double x = 0, y = 0, heading = 0;   // where it is now (from the above)
     uint8_t paint = 0;
     double hp = bal::CAR_HP;
+    bool glassOut = false;  // windows shot out (stays so)
     bool wrecked = false;   // burnt out: stands where it is, dark, as cover
 };
 

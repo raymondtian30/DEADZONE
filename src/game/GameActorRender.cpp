@@ -238,7 +238,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     }
     groundTilt.reset();
     restoreNearer(g, pose.x - pose.height * 0.9, pose.feetY - pose.height * 0.2, pose.x + pose.height * 0.9,
-                  pose.feetY + pose.height * 0.12, distance);
+                  pose.feetY + pose.height * 0.12, distance, drop != 0);
     double theta = 0, buckle = 1;
     if (enemy.dead) {
         // Crumple: the knees give, the body buckles, then it topples to one side about the feet with a small
@@ -251,9 +251,10 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         const double bounce = u >= 1.0 ? 0.05 * std::exp(-(t - 0.74) * 7.0) * std::sin((t - 0.74) * 22.0) : 0.0;
         theta = side * (1.47 * topple + bounce);   // ends lying flat, never past it
     }
-    drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop) * WALL_WORLD_HEIGHT, enemy.facing, theta, buckle);
+    drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop) * WALL_WORLD_HEIGHT, enemy.facing, theta, buckle, drop != 0);
 
-    if (!enemy.dead && !occluded(screenX, distance)) {
+    // No marker over a soldier on another floor: it is drawn flat on the screen, with no floor to hide it.
+    if (!enemy.dead && drop == 0 && !occluded(screenX, distance)) {
         double ox, oy, k;
         if (tiltPoint(screenX, pose.feetY - pose.height - 8, ox, oy, &k)) {
             drawAlertMarker(g, static_cast<int>(ox), static_cast<int>(oy), static_cast<int>(pose.height * k), enemy);
@@ -289,7 +290,7 @@ void Game::drawSoldierShadow(Canvas& g, const SoldierPose& p) const {
 }
 
 void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& look, double wx, double wy,
-                         double feetDrop, double facing, double topple, double squash) const {
+                         double feetDrop, double facing, double topple, double squash, bool otherFloor) const {
     const Vec2 e = eye();
     const double ca = std::cos(player.angle), sa = std::sin(player.angle);
     const double rx = -sa, ry = ca;   // the camera's right
@@ -344,7 +345,7 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     }
     m3::RasterClip clip;
     static thread_local m3::RasterOut out;
-    if (m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, pixDepth.data(), 1.0, out, clip)) {
+    if (m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, depthFor(otherFloor), 1.0, out, clip)) {
         // Fade into the haze by the same rule as the world, measured from the eye to the middle of the body.
         const double dz = feetDrop - tall * 0.5;
         m3::fogPixels(out.rgba, envLook.fogAmount(std::sqrt(dx * dx + dy * dy + dz * dz)), envLook.fog.r, envLook.fog.g,

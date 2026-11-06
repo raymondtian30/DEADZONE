@@ -31,6 +31,8 @@ inline constexpr uint8_t kTintStep = 0x40;
 // a body and a path, but it is not there for sight, shots or drawing: through a broken upper window you see,
 // and shoot at, the ground level below (see Game::belowMesh and Game::groundTargetsVisible).
 inline constexpr uint8_t kTintVoid = 0x80;
+// A parked car (WallMat::Car) whose windows have been shot out. Bits 0..2 are its paint.
+inline constexpr uint8_t kTintCarGlassOut = 0x08;
 
 // How high a flight of steps climbs, in wall heights. It matches the eye rise of walking one (see
 // Game::updateStairs), so the treads stay under the player's feet.

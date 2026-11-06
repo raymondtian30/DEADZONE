@@ -51,14 +51,14 @@ uniform mat4 uSunVP;
 out vec3 vPos;
 out vec3 vNrm;
 out vec4 vCol;
-flat out int vMat;
+flat out int vMatRaw;
 out float vGlow;
 out vec4 vSun;
 void main() {
     vPos = aPos;
     vNrm = aNrm;
     vCol = aCol;
-    vMat = int(aMat + 0.5);
+    vMatRaw = int(aMat + 0.5);
     vGlow = aGlow;
     vSun = uSunVP * vec4(aPos + aNrm * 2.0, 1.0);
     gl_Position = uVP * vec4(aPos, 1.0);
@@ -69,8 +69,9 @@ const char* kMainFs = R"(#version 330 core
 in vec3 vPos;
 in vec3 vNrm;
 in vec4 vCol;
-flat in int vMat;
+flat in int vMatRaw;
 in float vGlow;
+uniform float uStorey;   // a storey up or down: where the other floor's own floor lies
 in vec4 vSun;
 uniform sampler2DArray uAlb;
 uniform sampler2DArray uNrm;
@@ -119,6 +120,10 @@ vec3 skyAt(vec3 d) {
 }
 
 void main() {
+    // Mats 64 and up belong to the other floor drawn with this one: it gets its own paint and zone rows.
+    int vMat = vMatRaw & 63;
+    bool otherFloor = vMatRaw >= 64;
+    float rowBase = otherFloor ? 0.5 : 0.0;
     vec3 N = normalize(vNrm);
     vec3 a = abs(N);
     vec2 uv;
@@ -141,12 +146,17 @@ void main() {
 
     // Floor paint: road lines, carpets, stairs, blood.
     bool ground = N.z > 0.7 && vPos.z < 1.0;
-    if (ground && vPos.z > -0.1) {
-        vec4 p = texture(uPaint, vPos.xy / uPaintSize);
+    bool otherGround = otherFloor && N.z > 0.7 && abs(abs(vPos.z) - uStorey) < 1.0;
+    if ((ground && vPos.z > -0.1 && !otherFloor) || otherGround) {
+        vec2 pu = vPos.xy / uPaintSize;
+        pu.y = clamp(pu.y, 0.0, 0.9999) * 0.5 + rowBase;
+        vec4 p = texture(uPaint, pu);
         alb = mix(alb, p.rgb * (0.82 + 0.18 * tex.r), p.a);
     }
 
-    vec4 zone = texture(uZone, (vPos.xy + N.xy * 8.0) / uZoneSize);
+    vec2 zu = (vPos.xy + N.xy * 8.0) / uZoneSize;
+    zu.y = clamp(zu.y, 0.0, 0.9999) * 0.5 + rowBase;
+    vec4 zone = texture(uZone, zu);
     float indoor = zone.r;
     float lit = zone.g;
     float dim = zone.b;
@@ -891,7 +901,7 @@ void Renderer::setStatic(const MeshData& m) {
     solid.v = m.v;
     panes.v = m.v;
     for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
-        MeshData& to = static_cast<int>(m.v[m.idx[t]].mat + 0.5f) == kGlass ? panes : solid;
+        MeshData& to = (static_cast<int>(m.v[m.idx[t]].mat + 0.5f) & 63) == kGlass ? panes : solid;
         to.idx.insert(to.idx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});
     }
     impl_->stat.upload(solid, false);
@@ -947,7 +957,7 @@ void Renderer::setZones(const uint32_t* rgba, int w, int h, float cell) {
     impl_->zoneCell = cell;
 }
 
-void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut) {
+void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut, float* groundOut) {
     if (!ready()) {
         return;
     }
@@ -1083,8 +1093,9 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut) {
         glUniform1i(I.loc(p, "uShadow"), 3);
         glUniform1i(I.loc(p, "uPaint"), 4);
         glUniform1i(I.loc(p, "uZone"), 5);
-        glUniform2f(I.loc(p, "uPaintSize"), I.paintW * I.paintCell, I.paintH * I.paintCell);
-        glUniform2f(I.loc(p, "uZoneSize"), I.zoneW * I.zoneCell, I.zoneH * I.zoneCell);
+        glUniform2f(I.loc(p, "uPaintSize"), I.paintW * I.paintCell, std::max(1, I.paintH / 2) * I.paintCell);   // two stacked grids
+        glUniform2f(I.loc(p, "uZoneSize"), I.zoneW * I.zoneCell, std::max(1, I.zoneH / 2) * I.zoneCell);
+        glUniform1f(I.loc(p, "uStorey"), v.storey);
         glUniform3fv(I.loc(p, "uSunDir"), 1, L);
         glUniform3fv(I.loc(p, "uSunCol"), 1, v.sunCol);
         glUniform1f(I.loc(p, "uSunShadow"), v.sunShadow);
@@ -1149,7 +1160,13 @@ void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut) {
             const uint32_t c = I.readColor[src + x];
             rgbaOut[dst + x] = c | 0xFF000000u;
             const float d = I.readDepth[src + x];
-            depthOut[dst + x] = d >= 0.99999f || (c >> 24) < 128 ? 1e9f : Bz / ((2 * d - 1) - A);
+            const bool solid = d < 0.99999f;
+            const float dist = solid ? Bz / ((2 * d - 1) - A) : 1e9f;
+            const bool groundPx = (c >> 24) < 128;
+            depthOut[dst + x] = groundPx ? 1e9f : dist;
+            if (groundOut) {
+                groundOut[dst + x] = groundPx ? dist : 1e9f;
+            }
         }
     }
 }

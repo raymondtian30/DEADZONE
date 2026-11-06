@@ -792,7 +792,7 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path) const {
         const double resist = h.idx >= 0 ? materials::resist(wallMat[static_cast<size_t>(h.idx)])
                                          : materials::kDoorResist;
         const double cost = thickness * resist;
-        if (h.idx >= 0 && wallMat[static_cast<size_t>(h.idx)] == WallMat::Lamp && bullet.height01 >= 0.8
+        if (h.idx >= 0 && wallMat[static_cast<size_t>(h.idx)] == WallMat::Lamp && bullet.height01 >= 0.6
             && wallLight[static_cast<size_t>(h.idx)] >= 0) {
             path.lamps.push_back(wallLight[static_cast<size_t>(h.idx)]);   // a hit on the lamp head
         }

@@ -475,6 +475,26 @@ struct GameTest {
     size_t carCount() const { return game.cars.size(); }
     size_t roadCount() const { return game.roads.size(); }
     const Car& car(size_t i) const { return game.cars[i]; }
+    bool carGlassOut(size_t i) const { return game.cars[i].glassOut; }
+    bool roundThroughCar(size_t i, double height01) {
+        const Car& c = game.cars[i];
+        Bullet b(c.x, c.y, 0.0);
+        b.height01 = height01;
+        b.damage = 10;
+        BulletPath path;
+        path.legs.push_back({c.x - 200, c.y - 200, c.x + 200, c.y + 200});
+        return game.bulletHitsCar(b, path);
+    }
+    uint8_t wallTintOf(size_t i) const { return game.wallTint[i]; }
+    // Depth the soldiers on another floor are hidden by: the ground counts there (see Game::depthFor).
+    float floorDepthAt(bool otherFloor, size_t px, float wall, float ground) {
+        game.pixDepth.assign(game.pixDepth.size(), 1e9f);
+        game.groundDepth.assign(game.pixDepth.size(), 1e9f);
+        game.pixDepth[px] = wall;
+        game.groundDepth[px + 1] = ground;
+        game.floorDepthFresh = false;
+        return game.depthFor(otherFloor)[otherFloor ? px + 1 : px + 1];
+    }
     void hurtCar(size_t i, double d) { game.damageCar(i, d, game.cars[i].x, game.cars[i].y); }
     void hurtWall(int i, double d) { game.damageWall(i, d, 0, 0, true); }
     Player& me() { return game.player; }
@@ -3130,6 +3150,14 @@ TEST(street_lamps_only_matter_after_dark_and_go_out_when_shot_in_the_head) {
     l.shoot();
     l.run(0.5);
     CHECK(!l.lightBroken(0));
+    // Anywhere up the upper post does it.
+    GameTest u;
+    build(u, env::NIGHT);
+    u.placePlayer(1200, 1013, 0);
+    u.player().pitch = pitchFor(0.68, 500);
+    u.shoot();
+    u.run(0.5);
+    CHECK(u.lightBroken(0));
 }
 
 // ---- attachments ----
@@ -5001,6 +5029,43 @@ TEST(a_car_has_500_hp_then_burns_out_blows_up_and_stays) {
     CHECK(p.hp(4) == 200);
     p.hurtWall(4, 250);
     CHECK(p.hp(4) < 0 && !p.isFree(1780, 1040, 20));
+}
+
+TEST(shooting_through_the_cabin_shoots_out_a_parked_cars_windows_for_good) {
+    GameTest low;
+    placeProp(low, WallMat::Car, {1700, 1000, 176, 82});
+    low.placePlayer(1200, 1041, 0);
+    low.player().pitch = pitchFor(0.08, 500);
+    low.shoot();
+    low.run(0.5);
+    CHECK(!(low.wallTintOf(4) & kTintCarGlassOut));      // a round into the sill leaves the glass alone
+    GameTest t;
+    placeProp(t, WallMat::Car, {1700, 1000, 176, 82});
+    t.placePlayer(1200, 1041, 0);
+    t.player().pitch = pitchFor(0.28, 500);
+    t.shoot();
+    t.run(0.5);
+    CHECK(t.wallTintOf(4) & kTintCarGlassOut);
+    CHECK(t.hp(4) < 500);
+    t.run(5.0);
+    CHECK(t.wallTintOf(4) & kTintCarGlassOut);           // and it stays out
+}
+
+TEST(shooting_through_the_cabin_shoots_out_a_driving_cars_windows) {
+    GameTest t(0, 1, false);
+    CHECK(!t.carGlassOut(0));
+    CHECK(t.roundThroughCar(0, 0.08) && !t.carGlassOut(0));   // into the sill: the glass stays
+    CHECK(t.roundThroughCar(0, 0.28) && t.carGlassOut(0));
+    CHECK(t.car(0).hp < 500);
+    t.run(3.0);
+    CHECK(t.carGlassOut(0));                                  // and it stays out
+}
+
+TEST(a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it) {
+    GameTest t;
+    // Ground pixels read as far away for the sprites standing on them; a soldier a storey down needs the ground.
+    CHECK(t.floorDepthAt(true, 10, 900.0f, 300.0f) == 300.0f);
+    CHECK(t.floorDepthAt(false, 10, 900.0f, 300.0f) == 1e9f);
 }
 
 TEST(h_inspects_the_gun_and_firing_aiming_or_a_swap_ends_it) {

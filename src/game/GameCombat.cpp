@@ -1755,6 +1755,12 @@ void Game::updateProjectiles(double dt) {
             breakPane(gl.key, gl.x, gl.y);
         }
         for (const BulletPath::Struck& st : path.struck) {
+            const size_t sw = static_cast<size_t>(st.wall);
+            if (wallMat[sw] == WallMat::Car && wallHp[sw] > 0 && !(wallTint[sw] & kTintCarGlassOut)
+                && bullet.height01 >= wallHeight[sw] * 0.52 && bullet.height01 <= wallHeight[sw] * 1.1) {
+                wallTint[sw] |= kTintCarGlassOut;   // a round through the cabin: the windows go
+                shatterCarGlass(st.x, st.y);
+            }
             damageWall(st.wall, st.damage, st.x, st.y, true);
             addBulletHole(st.x, st.y, bullet.height01);
         }
