@@ -537,6 +537,8 @@ private:
     Vec2 freeSpot(double margin);
     void spawnEnemies(int count, const IRect* area = nullptr, int stage = -1, bool append = false);
     void spawnCivilians(int count, const IRect* area, int stage);
+    // A few riflemen walking the outside of the compound's perimeter wall (GameWorld.cpp).
+    void spawnPerimeterGuards(int count);
     void applyEnemyType(Enemy& e, EnemyType type);   // stats, look and personality of the type
     EnemyType rollEnemyType(int stage);              // the garrison mix (more gunners and snipers later on)
     void setupPost(Enemy& e);                        // a posted soldier: Guard at his spot, facing the longest view (or the nest's gun)
@@ -586,7 +588,8 @@ private:
                    LowHits* low = nullptr, int skipWall = -1) const;
     // Line of sight at a height: only walls at least minHeight tall block it.
     bool los(double x1, double y1, double x2, double y2, double minHeight = 0.45) const;
-    double playerHeadHeight() const { return player.crouched ? 0.28 : 0.48; }
+    // Standing on a rock or a ledge lifts the head too: up there you are seen over low cover.
+    double playerHeadHeight() const { return (player.crouched ? 0.28 : 0.48) + player.jumpH; }
     void occluders(double x1, double y1, double x2, double y2, int& wallsCrossed, int& doorsCrossed) const;
     bool segmentWalkable(double x1, double y1, double x2, double y2, double margin) const;
     void buildZoneGrid();
@@ -1021,6 +1024,8 @@ private:
     std::vector<uint8_t> zoneGrid;  // ZoneType per GRID_CELL cell
     std::vector<Vec2> chokepoints;
     Vec2 levelSpawn;
+    // The walled compound inside the open country (MapLayout::compound); empty on a hand-built map.
+    IRect compound{};
     std::vector<Enemy> enemies;
     std::vector<Grenade> grenades;
     std::vector<SmokeCloud> smokes;   // every floor's (each knows its level); they run out on their own

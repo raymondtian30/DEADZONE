@@ -59,6 +59,7 @@ RGBA zoneColor(ZoneType z, int alpha) {
         case ZoneType::Courtyard: return RGBA(44, 66, 44, alpha);
         case ZoneType::Yard: return RGBA(66, 58, 44, alpha);
         case ZoneType::Basement: return RGBA(54, 56, 60, alpha);
+        case ZoneType::Field: return RGBA(52, 66, 40, alpha);
     }
     return RGBA(0, 0, 0, alpha);
 }

@@ -55,6 +55,7 @@ void Game::loadLevel(int layout) {
     }
     adoptLayout(level);
     levelSpawn = level.spawn;
+    compound = level.compound;
     onMapBuilt();
     setupStages(level);
     buildNests();   // machine-gun nests (sandbags) on the ground floor, clear of doors, stairs and paths
@@ -130,11 +131,17 @@ void Game::resetRound() {
     spawnCars();
     if (options.enemies) {
         // Bigger maps have bigger garrisons.
+        // The garrison goes by the size of the compound, not of the country round it.
+        const bool walled = compound.width > 0 && levelKind == 0;
+        const double groundArea = walled ? static_cast<double>(compound.width) * compound.height : static_cast<double>(mapW) * mapH;
         if (stages.empty()) {
-            const double area = static_cast<double>(mapW) * mapH / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
+            const double area = groundArea / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
             spawnEnemies(std::max(bal::ENEMY_COUNT, static_cast<int>(std::lround(bal::ENEMY_COUNT * area))));
         } else {
             spawnStageEnemies();
+        }
+        if (walled) {
+            spawnPerimeterGuards(groundArea > 20000000.0 ? 4 : 3);
         }
         spawnFloorEnemies();
         ensureSafeSpawn();
@@ -197,7 +204,8 @@ void Game::ensureSafeSpawn() {
     double bestScore = safety(start);
     for (int i = 0; i < 500; i++) {
         const Vec2 s = freeSpot(40);
-        if (nav.componentAt(s.x, s.y) != main || (!stages.empty() && stageAt(s.x, s.y) != 0) || nearStairs(s)) {
+        if (nav.componentAt(s.x, s.y) != main || (!stages.empty() && stageAt(s.x, s.y) != 0) || nearStairs(s)
+            || (compound.width > 0 && levelKind == 0 && compound.contains(s.x, s.y))) {   // the start stays outside
             continue;
         }
         const double sc = safety(s);

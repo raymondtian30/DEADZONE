@@ -173,6 +173,12 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
     const int main = nav.largestComponent();
     const size_t first = enemies.size();
     std::vector<Vec2> placed;
+    // On a map with an outside, the garrison is in the compound (a few guards walk the perimeter, see
+    // spawnPerimeterGuards).
+    const bool wholeMap = area == nullptr;
+    if (area == nullptr && compound.width > 0 && levelKind == 0) {
+        area = &compound;
+    }
     auto spot = [&]() {
         if (area == nullptr) {
             return freeSpot(40);
@@ -208,6 +214,9 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
                 best = s;
             }
         }
+        for (int k = 0; k < 400 && nav.componentAt(best.x, best.y) != main; k++) {
+            best = spot();   // nowhere good turned up: anywhere on the main walkable area will do
+        }
         placed.push_back(best);
         Enemy enemy(best.x, best.y, rand);
         enemy.id = nextEnemyId++;
@@ -233,7 +242,49 @@ void Game::spawnEnemies(int count, const IRect* area, int stage, bool append) {
     assignPosts(first, area);
     spawnEnemyPatrols();
     // Bystanders: a few on the open ground, a couple in each section of a staged map, fewer inside buildings.
-    spawnCivilians(stage == -2 ? (rand.nextDouble() < 0.4 ? 1 : 0) : area != nullptr ? 2 : 4, area, stage);
+    spawnCivilians(stage == -2 ? (rand.nextDouble() < 0.4 ? 1 : 0) : !wholeMap ? 2 : 4, area, stage);
+}
+
+// Riflemen walking the outside of the perimeter wall, each up and down his own stretch of it. They belong to no
+// stage (a staged map's sections are cleared without them), and they start well away from the player and out of
+// his sight.
+void Game::spawnPerimeterGuards(int count) {
+    if (compound.width <= 0 || levelKind != 0) {
+        return;
+    }
+    const int main = nav.largestComponent();
+    const IRect& c = compound;
+    const double off = 170;   // out from the wall
+    int placed = 0;
+    for (int t = 0; t < 400 && placed < count; t++) {
+        const int side = rand.nextInt(4);
+        const bool horiz = side == 0 || side == 2;
+        const double a = (horiz ? c.x : c.y) + 300 + rand.nextDouble() * std::max(1, (horiz ? c.width : c.height) - 600);
+        const double b = side == 0 ? c.y - off : side == 2 ? c.y + c.height + off : side == 3 ? c.x - off : c.x + c.width + off;
+        const Vec2 p = horiz ? Vec2{a, b} : Vec2{b, a};
+        if (!enemyFree(p.x, p.y, 40) || nav.componentAt(p.x, p.y) != main
+            || std::hypot(p.x - player.x, p.y - player.y) < 1800 || los(p.x, p.y, player.x, player.y)) {
+            continue;
+        }
+        bool spaced = true;
+        for (const Enemy& e : enemies) {
+            spaced = spaced && (e.dead || std::hypot(e.x - p.x, e.y - p.y) > 900);
+        }
+        if (!spaced) {
+            continue;
+        }
+        Enemy& e = spawnEnemy(EnemyType::Rifleman, p, -1);
+        e.patrol.clear();
+        e.patrol.push_back(p);
+        for (double d : {650.0, -650.0}) {
+            const Vec2 q = horiz ? Vec2{a + d, b} : Vec2{b, a + d};
+            if (isFree(q.x, q.y, 30) && nav.componentAt(q.x, q.y) == main) {
+                e.patrol.push_back(q);
+            }
+        }
+        e.tactic = Tactic::Patrol;
+        placed++;
+    }
 }
 
 void Game::spawnCivilians(int count, const IRect* area, int stage) {
@@ -439,7 +490,14 @@ bool Game::nestFits(const IRect (&r)[3], Vec2 spot) const {
     }
     const int c = static_cast<int>(bal::NEST_CLEARANCE);
     const IRect box{x0 - c, y0 - c, x1 - x0 + 2 * c, y1 - y0 + 2 * c};
-    if (box.x < 100 || box.y < 100 || box.x + box.width > mapW - 100 || box.y + box.height > mapH - 100 || wallsIntersect(box)) {
+    // (Walls keep a body's width further off still, so the ground round the bags is really walkable.)
+    if (box.x < 100 || box.y < 100 || box.x + box.width > mapW - 100 || box.y + box.height > mapH - 100
+        || wallsIntersect(IRect{box.x - 40, box.y - 40, box.width + 80, box.height + 80})) {
+        return false;
+    }
+    // Inside the compound, clear of its perimeter wall.
+    if (compound.width > 0 && (box.x < compound.x + 100 || box.y < compound.y + 100 || box.x + box.width > compound.x + compound.width - 100
+                               || box.y + box.height > compound.y + compound.height - 100)) {
         return false;
     }
     for (const DoorBox& d : doorBoxes) {
@@ -503,10 +561,11 @@ void Game::buildNests() {
     Rng nr(seed);
     std::vector<std::pair<IRect, int>> regions;   // where to look, and the stage it belongs to
     if (stages.empty()) {
-        const double area = static_cast<double>(mapW) * mapH / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
+        const double ground = compound.width > 0 ? static_cast<double>(compound.width) * compound.height : static_cast<double>(mapW) * mapH;
+        const double area = ground / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
         const int want = area > 1.5 ? 2 : 1;
         for (int k = 0; k < want; k++) {
-            regions.push_back({IRect{0, 0, mapW, mapH}, -1});
+            regions.push_back({compound.width > 0 ? compound : IRect{0, 0, mapW, mapH}, -1});
         }
     } else {
         for (size_t i = 1; i < stages.size(); i++) {

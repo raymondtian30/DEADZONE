@@ -78,6 +78,17 @@ private:
     void buildRefinery();
     void buildBorder();
     void hedgeMaze(const IRect& area);
+    // The outside (see MapGeneratorOutside.cpp): moves the finished layout into the middle of a bigger map, walls
+    // it in with a perimeter that has gaps to sneak through, and fills the open country round it with mountains,
+    // vantage ledges, a field, bushes, trees, rocks and ditches. The player starts at the far edge of the field.
+    void addOutside();
+    void shiftLayout(int dx, int dy);
+    void perimeter(int fieldSide, bool lowWall);
+    void mountains();
+    void vantageLedges(int fieldSide);
+    void fieldCover();
+    void ditch(int x0, int y0, int len, bool alongX);
+    Vec2 outsideSpawn(int fieldSide);
     // Returns the index of the gate door. Pass it to addStage() for the section on its near side.
     int divider(int x0, int y0, int x1, int y1, int gatePos, WallMat m = WallMat::Concrete);
     void addStage(const IRect& area, const char* title, int gate) { L.stages.push_back({area, title, gate}); }
@@ -128,6 +139,8 @@ private:
     std::vector<Room> rooms_;
     std::vector<BuildingInfo> buildings_;   // every building shell put up (candidates for upper floors / basements)
     int mapW_ = cfg::MAP_W, mapH_ = cfg::MAP_H;   // this map's size (most are the standard 4800 x 3600)
+    IRect compound_{};                     // the layout proper, once the outside has been put round it
+    int innerArea_ = cfg::MAP_W * cfg::MAP_H;   // the layout's own area (densities that should not grow with the outside)
     IRect featured_{};                     // the one building that gets an upper floor and a basement for sure
     bool everyBuildingHasUpper_ = false;   // town: all of the buildings are two storeys
     bool noWindows_ = false;               // floors above and below ground have no windows

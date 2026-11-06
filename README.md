@@ -181,6 +181,14 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 | **Refinery** | 7200 x 4800 | A tank farm with bund walls, pipe racks and reactors, clusters of drums (the red ones explode), pump houses, and a control building with a bunker |
 | **Border** | 9600 x 3600 | A long crossing in three sections: a checkpoint of barrier chicanes and booths, a two-storey village with a square, and a fortified compound with barracks and a bunker |
 
+The sizes above are the compound itself. **Every map now sits in open country**, so the whole map is bigger: about 1000 units of outside on three sides and a 2400-unit **open field** on the fourth (a standard map is about 6850 x 7050 or 8250 x 5650 overall, depending on which side the field is on). **You start outside**, at the far edge of the field, and have to get into the compound yourself:
+
+- **Perimeter.** The old map edge is now the compound's wall, about 2.9 m high (too high to jump), with **gaps** in it: three on the field side, fewer on the others. Each one opens onto open floor inside. On the Office the perimeter is the building's outer wall, with windows, and the gaps are doors. On a staged map only the first section's stretch of wall has gaps, so you still go through the sealed gates in order. A few **perimeter guards** (riflemen) walk up and down outside the wall. They do not belong to any stage, so you do not have to kill them to clear a section.
+- **Mountains** run all round the map edge: tall rock that cannot be climbed. At their foot are **rock ledges with a step in front**. Jump up on one (or on one of the outcrops in the field) and you look out over the bushes and over the perimeter wall into the compound, so you can snipe from there. Standing up there also lifts your head into view: soldiers can see you over low cover.
+- **Cover for sneaking:** clumps of **bushes** (they hide you crouched, or standing behind a tall one), **trees**, **boulders** and **ditches** (a trench between two low earth banks with breaks in them; crouch in it and you are out of sight). A strip along the outside of the wall is kept clear, so you can walk all the way round.
+
+The garrison size still goes by the compound's area, not the whole map, and machine-gun nests stay inside. The outside is built in [src/world/MapGeneratorOutside.cpp](src/world/MapGeneratorOutside.cpp).
+
 ### Stages
 
 The four large maps are staged operations. Each is cut into three sections by walls with **sealed gates** (they show red on the big map and cannot be opened, picked or kicked). Every section has its own garrison, including the soldiers on the floors of its buildings. The line under the weather chip says where you are: `STAGE 1/3  BREAK THE CHECKPOINT  (14 LEFT)`, counting soldiers. When three or fewer are left they are marked in red through walls, with their distance (an arrow at the screen edge if they are off to the side). Kill every soldier in the section and its gate is **unsealed, but stays shut**: walk up and open it yourself with the interact key (soldiers will not open it for you, so nobody rushes through) (the count and the red markers cover soldiers only; civilians are not counted, and a civilian who has armed himself counts as a soldier from then on), paying **$150 x the stage number**. When the last section is clear, go to the **extraction point**. A cyan beam and diamond with `EXTRACTION  N m` stands there in the world (visible through walls), an arrow at the screen edge points the way when it is off to the side or behind you, the objective line shows the distance, and it is also a cyan marker on the corner map and the big map. (If you are upstairs or in a basement the objective line tells you to go back to the ground floor.) for **$500** and "MISSION COMPLETE". The standard maps stay free-roam. Stage logic is in [src/game/GameStages.cpp](src/game/GameStages.cpp).
@@ -413,7 +421,7 @@ src/
 │   ├── Awareness         #   unaware / suspicious / alert / combat state machine
 │   └── NavGrid           #   walkability, A*, sound flood, cover cells
 ├── core/                 # Config, Balance, Weapons, Attachments, Cosmetics, Profile and Settings (save files), math, RNG
-├── world/                # IRect, Door, MapLayout, MapGenerator (4 layouts)
+├── world/                # IRect, Door, MapLayout, MapGenerator (8 layouts, and the outside round them)
 ├── entities/             # Player, Enemy (+ tactics), Bullet
 ├── effects/              # Impact, Particle, Ping, Tracer, Grenade
 ├── audio/                # Sample bank (voices, pan, pitch, muffled copies) + tones
