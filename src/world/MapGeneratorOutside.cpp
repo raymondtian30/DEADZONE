@@ -402,20 +402,44 @@ void MapGenerator::vantageLedges(int fieldSide) {
     }
 }
 
-// Terraced hills out in the open: a wide earth base, a terrace on it and a flat top, each a jump above the one
-// below, with a few trees round the foot. From the top (0.6 of a wall, like a vantage ledge) you look over the
-// field cover and the perimeter wall into the compound: places to snipe from. Two or three in the field, one or
-// two in the side margins.
+// Hills out in the open: rings of rock each a small step (bal::STEP_UP) above the one below, rising to a flat top at
+// 0.6 of a wall (as high as a vantage ledge), so you walk up them without jumping, with a few trees round the foot.
+// From the top you look over the field cover and the perimeter wall into the compound: places to snipe from. Big
+// ones in the field, smaller ones in the side margins.
 void MapGenerator::hills() {
-    const IRect keep{compound_.x - kKeepOff - 200, compound_.y - kKeepOff - 200, compound_.width + 2 * (kKeepOff + 200),
-                     compound_.height + 2 * (kKeepOff + 200)};
-    const int want = range(4, 5);
-    for (int n = 0, tries = 0; n < want && tries < 400; tries++) {
-        const int w = range(560, 760), h = range(520, 720);
-        const int x = range(kMountMax + 80, mapW_ - kMountMax - 80 - w), y = range(kMountMax + 80, mapH_ - kMountMax - 80 - h);
+    // Clear of the walk round the perimeter with room to pass between a hill and it (a hill never closes a margin).
+    const IRect keep{compound_.x - kKeepOff - 220, compound_.y - kKeepOff - 220, compound_.width + 2 * (kKeepOff + 220),
+                     compound_.height + 2 * (kKeepOff + 220)};
+    const int want = range(5, 6);
+    constexpr int kRings = 10;
+    int sidesDone = 0;   // bit per side margin that has its small hill
+    for (int n = 0, tries = 0; n < want && tries < 900; tries++) {
+        // First a small hill in each side margin (the bands between the mountains and the walk round the perimeter),
+        // then big ones anywhere (the field).
+        int side = -1;
+        for (int sd = 0; sd < 4 && side < 0; sd++) {
+            if (sd != L.fieldSide && !(sidesDone & (1 << sd)) && tries < 360) {
+                side = sd;
+            }
+        }
+        if (tries >= 120 * (__builtin_popcount(static_cast<unsigned>(sidesDone)) + 1) && side >= 0) {
+            sidesDone |= 1 << side;   // this margin has no room: move on
+            continue;
+        }
+        const bool small = side >= 0;
+        const int w = small ? range(300, 380) : range(620, 820), h = small ? range(300, 380) : range(580, 780);
+        int x = range(kMountMax + 60, mapW_ - kMountMax - 60 - w), y = range(kMountMax + 60, mapH_ - kMountMax - 60 - h);
+        if (small) {
+            // Somewhere in that margin's band, along its whole length.
+            const int lo = 260, hi = kSideMargin - kKeepOff - 220;   // from the map edge
+            if (side == 0) y = range(lo, std::max(lo, hi - h));
+            if (side == 2) y = mapH_ - range(lo, std::max(lo, hi - h)) - h;
+            if (side == 3) x = range(lo, std::max(lo, hi - w));
+            if (side == 1) x = mapW_ - range(lo, std::max(lo, hi - w)) - w;
+        }
         const IRect base{x, y, w, h};
         if (keep.intersects(base) || std::hypot(L.spawn.x - (x + w / 2.0), L.spawn.y - (y + h / 2.0)) < 700
-            || !canPlace({x - 60, y - 60, w + 120, h + 120}, 40)) {
+            || !(small ? canPlace(base, 30) : canPlace({x - 60, y - 60, w + 120, h + 120}, 40))) {
             continue;
         }
         bool clear = true;
@@ -425,10 +449,12 @@ void MapGenerator::hills() {
         if (!clear) {
             continue;
         }
-        const int t1 = range(110, 140), t2 = t1 + range(110, 140);
-        wall(base, WallMat::Rock, 7, 0.2f);
-        wall({x + t1, y + t1, w - 2 * t1, h - 2 * t1}, WallMat::Rock, 7, 0.4f);
-        wall({x + t2, y + t2, w - 2 * t2, h - 2 * t2}, WallMat::Rock, 6, 0.6f);
+        const int step = std::min(w, h) * 3 / (8 * kRings);   // each ring inset this much: the top is a quarter of the base
+        for (int k = 0; k < kRings; k++) {
+            const int in = k * step;
+            wall({x + in, y + in, w - 2 * in, h - 2 * in}, WallMat::Rock, static_cast<uint8_t>(k == kRings - 1 ? 6 : 7),
+                 static_cast<float>(0.06 * (k + 1)));
+        }
         reserved_.push_back({x - 140, y - 140, w + 280, h + 280});
         // A few trees round the foot (never on the slopes: they would block the climb).
         const int trees = range(2, 5);
@@ -443,6 +469,9 @@ void MapGenerator::hills() {
             if (!keep.intersects(r)) {
                 wall(r, WallMat::Tree, static_cast<uint8_t>(rand_.nextInt(4)), static_cast<float>(1.8 + rand_.nextDouble() * 0.6));
             }
+        }
+        if (small) {
+            sidesDone |= 1 << side;
         }
         n++;
     }

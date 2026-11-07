@@ -197,6 +197,7 @@ inline constexpr double GUNSHOT_VOLUME = 0.5;
 inline constexpr double MEDKIT_TIME = 2.0;        // seconds to use one
 inline constexpr double MEDKIT_HEAL = 75;
 inline constexpr double MEDKIT_MOVE = 0.75;       // walking speed while healing
+inline constexpr double STEP_UP = 0.07;           // a step (in walls) you walk up onto without jumping: gentle slopes, low kerbs
 inline constexpr double PERCH_MAX = 0.62;          // tallest prop (in walls) a jump can land on and stand on
 
 // ---- backpack, magazines, ammo boxes and carry weight (core/Pack.h) ----

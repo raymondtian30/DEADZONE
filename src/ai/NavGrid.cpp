@@ -151,7 +151,7 @@ bool NavGrid::findPath(Vec2 from, Vec2 to, std::vector<Vec2>& out,
                        const std::function<double(int, int)>& extraCost, int maxExpand) const {
     out.clear();
     int sx, sy, gx, gy;
-    if (!nearestWalkable(from.x, from.y, 2, sx, sy) || !nearestWalkable(to.x, to.y, 4, gx, gy)) {
+    if (!nearestWalkable(from.x, from.y, 2, sx, sy) || !nearestWalkable(to.x, to.y, 10, gx, gy)) {
         return false;
     }
     if (comp_[index(sx, sy)] != comp_[index(gx, gy)]) {

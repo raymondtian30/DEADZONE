@@ -125,8 +125,8 @@ struct BulletPath {
 // Low cover a render ray passes over before its full-height hit.
 struct LowHits {
     // A ray down a flight of steps crosses a tread per step plus the two stringers, so this has to be
-    // deeper than the two or three pieces of cover a ray used to cross.
-    static constexpr int kMax = 14;
+    // deeper than the two or three pieces of cover a ray used to cross. A hill is ten rings, and a ray can cross two.
+    static constexpr int kMax = 24;
     struct Hit {
         double t0, t1;  // entry / exit distance along the ray
         int idx;
@@ -606,6 +606,8 @@ private:
     // Top (in walls) of the tallest low prop under a body of this radius that can be stood on (crates, barriers,
     // sandbags, car roofs); 0 on open ground. Taller walls are never stood on.
     double supportAt(double x, double y, double margin) const;
+    // Walls lower than this do not stop the player: what is underfoot plus a low step, or, in a jump, anything below the feet.
+    float footClear() const;
     // Walls lower than minHeight are ignored (or reported in low, if given).
     RayHit raycast(double x, double y, double angle, double maxDist = 3000, double minHeight = 0.0,
                    LowHits* low = nullptr, int skipWall = -1) const;

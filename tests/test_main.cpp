@@ -538,6 +538,7 @@ struct GameTest {
     void reloadKey() { game.startReload(); }
     double viewPump() { return game.viewmodelParams().pump; }
     double jumpH() { return game.player.jumpH; }
+    const std::string& noiseLabel() const { return game.meterLabel; }
     double viewmodelDrop() { return game.viewmodelDrop(); }
     size_t paneAgeCount() { return game.paneAge.size(); }
     double horizon() { return game.cameraHorizon(); }
@@ -1464,12 +1465,19 @@ TEST(being_seen_alerts_the_squad_but_only_roughly) {
     t.addEnemy(3300, 2200, cfg::kPi, bal::Personality::Flanker);
     t.placePlayer(2700, 1800, cfg::kPi);
     InputState still;
-    t.run(3.0, still);
+    // (The radio call goes out on the dice: give it time, and note whether each mate was handed a spot.
+    // The spotter is shooting all the while: keep the player standing, or the round ends before the call lands.)
+    bool gotLkp[3] = {false, false, false};
+    for (int step = 0; step < 45; step++) {
+        t.setHealth(100);
+        t.run(0.1, still);
+        for (size_t i = 1; i < 3; i++) gotLkp[i] = gotLkp[i] || t.enemy(i).hasLkp;
+    }
     CHECK(t.enemy(0).aw.state == AwareState::Combat);
     for (size_t i = 1; i < 3; i++) {
         Enemy& e = t.enemy(i);
         CHECK_MSG(e.aw.atLeast(AwareState::Alert), "mate %zu state %s", i, awareName(e.aw.state));
-        CHECK(e.hasLkp);
+        CHECK(gotLkp[i]);
         CHECK(!e.canSee);
     }
 }
@@ -6142,32 +6150,37 @@ TEST(the_outside_is_twice_as_big_with_terraced_hills_to_snipe_from) {
         const int extraW = t.mapWidth() - c.width, extraH = t.mapHeight() - c.height;
         CHECK_MSG(extraW >= 3200 && extraH >= 3200 && std::max(extraW, extraH) >= 1600 + 3584, "layout %d: %d x %d", layout,
                   extraW, extraH);
-        // Hills: a 0.6 top on a 0.4 terrace on a 0.2 base, each inside the one below (every step a jump up).
+        // Hills: a 0.6 top inside rings of rock each a small step lower (walked up, not jumped), some of them in the
+        // side margins, not only in the field.
         const std::vector<IRect>& w = t.walls();
         const std::vector<float>& h = t.wallHeights();
         const std::vector<WallMat>& m = t.wallMats();
         auto within = [](const IRect& in, const IRect& out) {
             return in.x > out.x && in.y > out.y && in.x + in.width < out.x + out.width && in.y + in.height < out.y + out.height;
         };
-        int hills = 0;
+        int hills = 0, sideHills = 0;
         for (size_t top = 0; top < w.size(); top++) {
             if (m[top] != WallMat::Rock || std::fabs(h[top] - 0.6f) > 1e-3f) {
                 continue;
             }
-            bool mid = false, base = false;
+            int rings = 0;
             for (size_t k = 0; k < w.size(); k++) {
-                if (m[k] != WallMat::Rock) {
-                    continue;
-                }
-                mid = mid || (std::fabs(h[k] - 0.4f) < 1e-3f && within(w[top], w[k]));
-                base = base || (std::fabs(h[k] - 0.2f) < 1e-3f && within(w[top], w[k]));
+                rings += m[k] == WallMat::Rock && h[k] < 0.59f && within(w[top], w[k]) && h[k] > 0.0f;
             }
-            hills += mid && base;
-            if (mid && base) {
+            if (rings >= 6) {
+                hills++;
                 CHECK_MSG(!c.intersects(w[top]), "layout %d: a hill inside the compound", layout);
+                // The field is on the side with the widest margin.
+                const int mt = c.y, mb = t.mapHeight() - c.y - c.height, ml = c.x, mr = t.mapWidth() - c.x - c.width;
+                const int fs = std::max({mt, mb, ml, mr}) == mt ? 0 : std::max({mb, ml, mr}) == mb ? 2 : std::max(ml, mr) == ml ? 3 : 1;
+                const bool field = fs == 0 ? w[top].y + w[top].height < c.y
+                                 : fs == 2 ? w[top].y > c.y + c.height
+                                 : fs == 3 ? w[top].x + w[top].width < c.x : w[top].x > c.x + c.width;
+                sideHills += field ? 0 : 1;
             }
         }
-        CHECK_MSG(hills >= 3, "layout %d: %d hills", layout, hills);
+        CHECK_MSG(hills >= 4, "layout %d: %d hills", layout, hills);
+        CHECK_MSG(sideHills >= 1, "layout %d: no hill in the side margins", layout);
     }
 }
 
@@ -6331,6 +6344,73 @@ TEST(batch_3_last_attachments_and_the_drum) {
     lp.fit[LIGHT] = LIGHT_XL;
     lp.fit.clampMounts(M4);
     CHECK(lp.fit[LIGHT] == LIGHT_XL && gunmodel::build(lp).model.polys.size() != small);
+}
+
+TEST(you_walk_up_low_steps_and_gentle_slopes_without_jumping) {
+    GameTest t;
+    // A gentle slope: rings of rock each a small step above the last, up to a vantage height.
+    std::vector<IRect> rings;
+    std::vector<float> heights;
+    for (int k = 0; k < 8; k++) {
+        rings.push_back({1100 + k * 40, 700, 1000 - k * 80, 600});
+        heights.push_back(0.06f * (k + 1));
+    }
+    t.setMap(rings, {}, ZoneType::Field, heights);
+    t.placePlayer(1000, 1000, 0);
+    InputState go;
+    go.forward = true;
+    t.run(3.0, go);                        // walk straight up it, no jump
+    CHECK_MSG(t.jumpH() > 0.45, "only up to %.2f", t.jumpH());
+    // A step too tall to walk up (a crate) still needs a jump.
+    GameTest c;
+    c.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.2f});
+    c.placePlayer(1000, 1000, 0);
+    c.run(1.5, go);
+    CHECK(c.player().x < 1090 && c.jumpH() == 0);
+}
+
+TEST(you_walk_down_a_slope_without_stalling_or_loud_landings) {
+    GameTest t;
+    std::vector<IRect> rings;
+    std::vector<float> heights;
+    for (int k = 0; k < 8; k++) {
+        rings.push_back({1100 + k * 40, 700, 1000 - k * 80, 600});
+        heights.push_back(0.06f * (k + 1));
+    }
+    t.setMap(rings, {}, ZoneType::Field, heights);
+    t.placePlayer(1600, 1000, cfg::kPi);   // on the top ring, facing down the slope
+    InputState still;
+    t.run(0.2, still);
+    CHECK(t.jumpH() > 0.47);
+    InputState go;
+    go.forward = true;
+    go.crouch = true;
+    double lastX = t.player().x;
+    int stuck = 0;
+    bool landed = false;
+    for (int i = 0; i < 300 && t.player().x > 1000; i++) {
+        t.run(1.0 / 30, go);
+        if (i > 10 && t.player().x >= lastX - 0.5) {
+            stuck++;
+        }
+        landed = landed || t.noiseLabel() == "LANDING";
+        lastX = t.player().x;
+    }
+    CHECK_MSG(stuck == 0, "stalled %d frames", stuck);
+    CHECK(!landed);
+    CHECK(t.jumpH() < 0.07);
+}
+
+TEST(water_is_never_walked_onto_even_though_it_is_low) {
+    GameTest t;
+    t.setMap({{1100, 700, 600, 600}}, {}, ZoneType::Street, {0.05f});
+    t.setWallMat(4, WallMat::Water);
+    t.placePlayer(1000, 1000, 0);
+    InputState go;
+    go.forward = true;
+    t.run(1.5, go);
+    CHECK(t.player().x < 1090);
+    CHECK(t.jumpH() == 0);
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
@@ -7257,7 +7337,7 @@ TEST(generated_layouts_are_connected_and_navigable) {
             for (int k = 0; k < 30; k++) {
                 Vec2 a = nav.centerOf(mainIdx[r.nextInt(static_cast<int>(mainIdx.size()))]);
                 Vec2 b = nav.centerOf(mainIdx[r.nextInt(static_cast<int>(mainIdx.size()))]);
-                ok += nav.findPath(a, b, path, nullptr, 40000) ? 1 : 0;
+                ok += nav.findPath(a, b, path, nullptr, 120000) ? 1 : 0;   // (the bigger outside with hills: longer detours)
             }
             CHECK_MSG(ok == 30, "%s: %d/30 paths", t.mapName().c_str(), ok);
             // Player and every enemy start on that space, enemies away from the player.

@@ -929,7 +929,7 @@ double Game::reloadDip() const {
 Vec2 Game::barrelWorld() const {
     double ox = player.x + leanEyeX();
     double oy = player.y + leanEyeY();
-    if (!isFree(ox, oy, 22)) {
+    if (!isFree(ox, oy, 22, footClear())) {
         ox = player.x;
         oy = player.y;
     }
@@ -1109,7 +1109,8 @@ void Game::updateGame(double dt) {
     double nextY = player.y + velY * dt;
     // In the air you clear anything waist-high or lower: low walls, crates, sandbags.
     // Props no taller than the feet are walked over (and stood on).
-    const float over = player.jumpH > 0.12 ? static_cast<float>(player.jumpH + 0.01) : 0.0f;
+    // A step no higher than STEP_UP above your feet is walked up onto (a slope of low rings).
+    const float over = footClear();
     if (isFree(nextX, nextY, 22, over)) {
         player.x = nextX;
         player.y = nextY;
@@ -1128,7 +1129,9 @@ void Game::updateGame(double dt) {
     // The jump itself: a fall ends on the ground or on top of the prop underfoot, and walking off an edge drops you.
     {
         const double support = supportAt(player.x, player.y, 22);
-        if (player.jumpV > 0 || player.jumpH > support + 1e-6) {
+        if (player.jumpV == 0 && player.jumpH > support && player.jumpH <= support + bal::STEP_UP + 1e-6) {
+            player.jumpH = support;   // walking down a low step: no fall, no landing
+        } else if (player.jumpV > 0 || player.jumpH > support + 1e-6) {
             player.jumpV -= 7.0 * dt;
             player.jumpH += player.jumpV * dt;
             if (player.jumpV <= 0 && player.jumpH <= support) {
@@ -1137,7 +1140,7 @@ void Game::updateGame(double dt) {
                 player.jumpV = 0;
                 playerNoise(48 + std::min(22.0, impact * 10), sound::Category::Footstep, "LANDING");
                 recoil = std::min(14.0, recoil + 3);
-                if (!isFree(player.x, player.y, 22, player.jumpH > 0.12 ? static_cast<float>(player.jumpH + 0.01) : 0.0f)) {
+                if (!isFree(player.x, player.y, 22, footClear())) {
                     // Came down inside something too tall to stand on: step back out of it.
                     player.x = oldX;
                     player.y = oldY;

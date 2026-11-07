@@ -712,8 +712,8 @@ bool Game::wallsIntersect(const IRect& r, float ignoreBelow) const {
             int k = cy * gridW + cx;
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 int i = gridItems[j];
-                if (wallHeight[i] < ignoreBelow || (wallTint[i] & kTintStep)) {
-                    continue;   // low enough to jump over, or a step you walk up
+                if ((wallHeight[i] < ignoreBelow && wallMat[i] != WallMat::Water) || (wallTint[i] & kTintStep)) {
+                    continue;   // low enough to jump over, or a step you walk up (water is never walked on)
                 }
                 if (r.x < wallX1[i] && rx1 > wallX0[i] && r.y < wallY1[i] && ry1 > wallY0[i]) {
                     return true;
@@ -722,6 +722,11 @@ bool Game::wallsIntersect(const IRect& r, float ignoreBelow) const {
         }
     }
     return false;
+}
+
+float Game::footClear() const {
+    const double base = std::max(player.jumpH, supportAt(player.x, player.y, 22));
+    return static_cast<float>(std::max(player.jumpH > 0.12 ? player.jumpH + 0.01 : 0.0, base + bal::STEP_UP));
 }
 
 double Game::supportAt(double x, double y, double margin) const {
@@ -736,7 +741,7 @@ double Game::supportAt(double x, double y, double margin) const {
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 const int i = gridItems[j];
                 const double h = wallHeight[i];
-                if (h <= 0 || h > bal::PERCH_MAX || (wallTint[i] & (kTintStep | kTintVoid))) {
+                if (h <= 0 || h > bal::PERCH_MAX || (wallTint[i] & (kTintStep | kTintVoid)) || wallMat[i] == WallMat::Water) {
                     continue;
                 }
                 if (rx0 < wallX1[i] && rx1 > wallX0[i] && ry0 < wallY1[i] && ry1 > wallY0[i]) {
@@ -1376,7 +1381,7 @@ double Game::leanReach() const {
     const double px = std::cos(player.angle + kPi / 2), py = std::sin(player.angle + kPi / 2);
     for (int k = 12; k > 0; k--) {
         const double r = k / 12.0;
-        if (isFree(player.x + px * player.lean * LEAN_EYE_SHIFT * r, player.y + py * player.lean * LEAN_EYE_SHIFT * r, 22)) {
+        if (isFree(player.x + px * player.lean * LEAN_EYE_SHIFT * r, player.y + py * player.lean * LEAN_EYE_SHIFT * r, 22, footClear())) {
             return player.lean * r;
         }
     }
@@ -1404,13 +1409,13 @@ Vec2 Game::eye() const {
     // inside the player, so the character vanished against any wall).
     if (thirdPerson) {
         while (back > 110 && !isFree(player.x - std::cos(player.angle) * back + sideX,
-                                     player.y - std::sin(player.angle) * back + sideY, 22)) {
+                                     player.y - std::sin(player.angle) * back + sideY, 22, footClear())) {
             back -= 20;
         }
     }
     double ex = player.x - std::cos(player.angle) * back + sideX;
     double ey = player.y - std::sin(player.angle) * back + sideY;
-    if (isFree(ex, ey, 22)) {
+    if (isFree(ex, ey, 22, footClear())) {
         return {ex, ey};
     }
     return {player.x, player.y};
