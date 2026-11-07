@@ -131,13 +131,23 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Optic | 6x scope | $750 | Heavy zoom for rifles (about 2.7x the normal view); drifts like a sniper scope (hold Shift to steady) |
 | Optic | 4x scope | $580 | Marksman scope: good reach, light on your feet |
 | Optic | 8x scope | $520 | Sniper rifle only: even more zoom, in a short, stubby tube |
+| Optic | Micro red dot | $130 | Tiny and light: the fastest sight to raise; a magnifier fits behind it |
+| Optic | 1-6x LPVO | $640 | Low-power variable scope for rifles and machine guns |
+| Magnifier | 3x magnifier | $340 | Behind a red dot, holo or micro dot; middle mouse flips it in while aiming |
 | Muzzle | Compensator | $200 | Much less muzzle climb, slightly louder |
 | Muzzle | Flash hider | $160 | Shooting gives you away less |
 | Muzzle | Muzzle brake | $240 | Strongest recoil control; loud |
+| Muzzle | Linear comp | $190 | Throws the blast forward: less flash seen from the side, a bit less kick |
 | Grip | Vertical grip | $180 | Less kick and sway |
 | Grip | Angled grip | $180 | Faster to the shoulder |
 | Grip | Bipod | $210 | Steadier aim and recoil, a bit heavier |
+| Grip | Hand stop | $90 | A little quicker on target, a little less kick |
+| Grip | Stubby grip | $150 | Most of a foregrip's control, less weight |
 | Magazine | Extended mag | $220 | 50% more rounds, a little slower reload |
+| Magazine | Drum magazine | $380 | Twice the rounds (rifles and SMGs), heavy and slow to change |
+| Magazine | Coupled mags | $240 | About 28% quicker reloads |
+| Laser | PEQ-15 | $320 | A laser box (green and IR): steadier hip fire, a little weight up front |
+| Mount | Optic mount / handguard rail | $120 / $90 | Give a gun without rails a top rail / side and under rails |
 | Laser | Red / green / IR laser | $140 / $210 / $260 | Tighter fire from the hip, with a visible beam and dot (IR only shows through night vision) |
 | Flashlight | Flashlight | $120 | A white beam in its own slot (so a laser can go with it), on every gun: lights walls, floor and soldiers in a cone in front of you (a big help at night). Switch it with Y (a laser is switched with J). It also makes you easier to spot (about 40%) |
 
@@ -472,7 +482,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.35.0
+version 11.36.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

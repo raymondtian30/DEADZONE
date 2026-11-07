@@ -30,6 +30,11 @@ enum Id {
     IRON_SIGHTS,                            // optic slot, free: the open sights on a gun that comes with a red dot or scope
     MAGNIFIER_3X,                           // flips in behind a red dot or holo sight (middle mouse while aiming)
     OPTIC_MOUNT,                            // a side-rail or claw mount that gives a gun without one a top rail
+    MICRO_DOT, LPVO,                        // optics: a tiny red dot, a 1-6x variable scope
+    PEQ15,                                  // laser box
+    HANDSTOP, STUBBY_GRIP,                  // under-rail grips
+    LINEAR_COMP,                            // muzzle
+    DRUM_MAG, FAST_MAG,                     // magazines
     COUNT
 };
 
@@ -102,6 +107,22 @@ inline const Def& def(int id) {
         {"3X MAGNIFIER", "Sits behind a red dot or holo. Middle mouse while aiming flips it in for 3x, and out again.",
          MAGNIFIER, 340, 1, 0.95, 1, 1, 1, 1, 0.995, 0, 1, -1},
         {"OPTIC MOUNT", "A mount that clamps on and gives the gun a top rail for an optic.", MOUNT, 120},
+        {"MICRO RED DOT", "Tiny and light: the fastest sight to raise.", OPTIC, 130,
+         1.0, 1.15, 0.98, 1, 1, 1, 1, 0, 1, -1},
+        {"1-6X LPVO", "Variable low-power scope: quick up close, 6x when you need it.", OPTIC, 640,
+         0.44, 0.84, 0.89, 1, 1, 1, 0.99, 0, 1, 1},
+        {"PEQ-15", "A laser box with green and IR beams: steadier hip fire, a little weight up front.", LASER, 320,
+         1, 0.98, 1, 1, 1, 1, 0.995, 0, 1, -1, 0.70, 2},
+        {"HAND STOP", "Something to push against: a little quicker on target, a little less kick.", GRIP, 90,
+         1, 1.08, 0.98, 0.94, 1, 1, 1, 0, 1, -1},
+        {"STUBBY GRIP", "Half a foregrip: most of the control, less of the weight.", GRIP, 150,
+         1, 1.02, 0.97, 0.90, 1, 1, 1, 0, 1, -1},
+        {"LINEAR COMP", "Throws the blast forward: less flash seen from the side, a bit less kick.", MUZZLE, 190,
+         1, 1, 1, 0.88, 1, 1, 1, 1, 0.75, -1},
+        {"DRUM MAGAZINE", "Twice the rounds, but heavy and slow to change.", MAG, 380,
+         1, 0.94, 1, 1, 1.4, 2.0, 0.96, 0, 1, -1},
+        {"COUPLED MAGS", "Two magazines clamped together: much quicker reloads.", MAG, 240,
+         1, 0.98, 1, 1, 0.72, 1, 0.99, 0, 1, -1},
     };
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
@@ -146,6 +167,21 @@ inline bool fits(int weapon, int id) {
         case RAIL_KIT:
         case OPTIC_MOUNT:
             return mountable(weapon);   // guns with no rails of their own that take a mount
+        case MICRO_DOT:
+            return loadout::traits(weapon).stockOptic != 2;
+        case LPVO:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Lmg;
+        case PEQ15:
+            return !handgun && st != GunStyle::Sniper;
+        case HANDSTOP:
+        case STUBBY_GRIP:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg;
+        case LINEAR_COMP:
+            return st != GunStyle::Shotgun && st != GunStyle::Revolver && st != GunStyle::Pistol;
+        case DRUM_MAG:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg;
+        case FAST_MAG:
+            return st != GunStyle::Revolver && st != GunStyle::Shotgun && st != GunStyle::Lmg;
         case MAGNIFIER_3X:
             return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg
                     || st == GunStyle::Shotgun;
@@ -211,6 +247,8 @@ inline bool magnifies(int id) {
 inline double opticLength(int weapon, int id) {
     switch (id) {
         case RED_DOT: return 4;
+        case MICRO_DOT: return 3;
+        case LPVO: return 27;
         case HOLO: return 9;
         case ACOG: return 14;
         case SCOPE4: return 20;
@@ -399,7 +437,7 @@ struct Fit {
     }
     // A sight the magnifier can sit behind: a red dot or holo, or the M4's own red dot.
     bool plainSight(int weapon) const {
-        return id[OPTIC] == RED_DOT || id[OPTIC] == HOLO
+        return id[OPTIC] == RED_DOT || id[OPTIC] == HOLO || id[OPTIC] == MICRO_DOT
                 || (id[OPTIC] == NONE && loadout::traits(weapon).stockOptic == 1);
     }
     // Can this part go on this gun as it is fitted now (the rails it needs are there, no second magnifying optic)?

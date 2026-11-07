@@ -71,6 +71,12 @@ const char* folder(int id) {
         case attach::LASER_GREEN:
         case attach::LASER_IR: return "laser";
         case attach::FLASHLIGHT: return "flashlight";
+        case attach::MICRO_DOT: return "micro_dot";
+        case attach::LPVO: return "lpvo";
+        case attach::PEQ15: return "peq";
+        case attach::HANDSTOP: return "handstop";
+        case attach::STUBBY_GRIP: return "stubby_grip";
+        case attach::LINEAR_COMP: return "linear_comp";
         default: return "";
     }
 }

@@ -299,7 +299,7 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
                                              : fileAttach(optic);
     if (const attachmodel::Part* part = filePart) {
         // A model file: its mount on the rail, its middle where the built-in sight's middle is.
-        const bool scope = optic == attach::SCOPE4 || optic == attach::SCOPE6 || optic == attach::SCOPE8;
+        const bool scope = optic == attach::SCOPE4 || optic == attach::SCOPE6 || optic == attach::SCOPE8 || optic == attach::LPVO;
         // A scope keeps its eyepiece where it always was (about z0 - 1), whatever its length; a sight is centred.
         const double zc = scope ? z0 - 1.0 + part->length * 0.5 : z0 + 6.0;
         const double aim = baseY + part->sightY;
@@ -318,12 +318,12 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
             return {aim, (relief - zOc) * 0.01 / kEyeCloser};
         }
         addPart(b, *part, Mat3{}, 0, baseY, zc);
-        if (optic == attach::RED_DOT || optic == attach::HOLO) {
+        if (optic == attach::RED_DOT || optic == attach::HOLO || optic == attach::MICRO_DOT) {
             const double zd = zc + part->length * 0.3;   // the dot, seen down the tube
-            const double dr = optic == attach::RED_DOT ? 0.11 : 0.25;   // a red dot's dot is small (about 2 MOA of glass)
+            const double dr = optic == attach::HOLO ? 0.25 : 0.11;   // a red dot's dot is small (about 2 MOA of glass)
             b.emissive(-dr, aim - dr, zd, dr, aim - dr, zd, dr, aim + dr, zd, -dr, aim + dr, zd, RGBA(255, 70, 60));
         }
-        const double depth = optic == attach::RED_DOT ? 0.30 : optic == attach::HOLO ? 0.29 : optic == attach::ACOG ? 0.34
+        const double depth = optic == attach::RED_DOT || optic == attach::MICRO_DOT ? 0.30 : optic == attach::HOLO ? 0.29 : optic == attach::ACOG ? 0.34
                 : sniperLong ? 0.40 : optic == attach::SCOPE4 ? 0.35 : 0.37;
         return {aim, depth};
     }
@@ -421,11 +421,11 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
 
 // A laser module (or, laser 4, a flashlight): a boxy body with a coloured lens. (x, y, z) is the middle of the back
 // of it. Returns the front of the lens, where the beam starts.
-V3 addLaser(B& b, int laser, double x, double y, double z) {
+V3 addLaser(B& b, int laser, double x, double y, double z, int modelId = attach::LASER_RED) {
     const RGBA body(30, 31, 36);
     const RGBA lens = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : laser == 4 ? RGBA(255, 250, 225)
                                                                                            : RGBA(150, 80, 220);
-    if (const attachmodel::Part* part = fileAttach(laser == 4 ? attach::FLASHLIGHT : attach::LASER_RED)) {
+    if (const attachmodel::Part* part = fileAttach(laser == 4 ? attach::FLASHLIGHT : modelId)) {
         // A model file, made as if clamped on top of a rail: turned so its top faces away from the rail it is on,
         // its clamp on the rail face (1.1 cm in from where the built-in body's middle is).
         const double ang = std::fabs(x) > 0.1 ? (x > 0 ? -90.0 : 90.0) : (y > 0 ? 0.0 : 180.0);
@@ -1143,7 +1143,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     const int opticId = iron ? attach::NONE : fitted(p, attach::OPTIC);
     const int muzzleId = fitted(p, attach::MUZZLE);
     const int gripId = fitted(p, attach::GRIP);
-    const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG;
+    const bool extMag = fitted(p, attach::MAG) == attach::EXTENDED_MAG || fitted(p, attach::MAG) == attach::DRUM_MAG;
     const int laserId = fitted(p, attach::LASER);
     const int lightId = fitted(p, attach::LIGHT);
     const bool rails = true;   // every gun wears the rail kit
@@ -1622,7 +1622,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         // Slid forward or back, the optic keeps the same distance from the eye: the gun comes with it. (A scope or combat
         // sight is placed by its ocular, which z0 already includes.)
         const bool byOcular = opticId == attach::ACOG || opticId == attach::SCOPE4 || opticId == attach::SCOPE6
-                || opticId == attach::SCOPE8;
+                || opticId == attach::SCOPE8 || opticId == attach::LPVO;
         out.adsDepth = of.adsDepth - (byOcular && fileAttach(opticId) ? 0.0 : opticSlide * 0.01);
         out.opticMid = B::v(0, of.aimH + 1.2, z0 + 6.0);
         out.sight = B::v(0, aimH, -4);
@@ -1861,7 +1861,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         if (laserId != attach::NONE) {
             SkinScope skin(b, p, attach::LASER);
             const int sd = side(p.fit.laserSide);
-            out.laserLens = addLaser(b, attach::def(laserId).laser, sideX[sd], sideY[sd], rz(rg.partRef + p.fit.laserSlide));
+            out.laserLens = addLaser(b, attach::def(laserId).laser, sideX[sd], sideY[sd], rz(rg.partRef + p.fit.laserSlide), laserId);
         }
         if (lightId != attach::NONE) {
             SkinScope skin(b, p, attach::LIGHT);
@@ -2109,7 +2109,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             if (laserId != attach::NONE) {
                 SkinScope skin(b, p, attach::LASER);
                 const int sd = side(p.fit.laserSide);
-                out.laserLens = addLaser(b, attach::def(laserId).laser, sideX[sd], sideY[sd], rg.partRef + p.fit.laserSlide);
+                out.laserLens = addLaser(b, attach::def(laserId).laser, sideX[sd], sideY[sd], rg.partRef + p.fit.laserSlide, laserId);
             }
             if (lightId != attach::NONE) {
                 SkinScope skin(b, p, attach::LIGHT);

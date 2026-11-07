@@ -6090,6 +6090,41 @@ TEST(gun_parts_shine_by_their_material) {
     CHECK(lo < 0.06f);   // the rubber butt pad and the polymer stock barely shine
 }
 
+TEST(the_new_attachments_fit_where_they_should_and_change_the_gun) {
+    using namespace attach;
+    using loadout::M4; using loadout::AK; using loadout::SMG; using loadout::LMG; using loadout::M9;
+    using loadout::MACHINE_PISTOL; using loadout::SNIPER;
+    // Optics.
+    CHECK(def(MICRO_DOT).slot == OPTIC && !magnifies(MICRO_DOT) && def(MICRO_DOT).adsSpeed > def(RED_DOT).adsSpeed);
+    CHECK(def(LPVO).slot == OPTIC && magnifies(LPVO) && def(LPVO).adsFov < def(ACOG).adsFov);
+    CHECK(Fit{}.canFit(LMG, MICRO_DOT) && Fit{}.canFit(LMG, LPVO) && !Fit{}.canFit(M9, LPVO));
+    Fit mag;
+    mag[OPTIC] = MICRO_DOT;                      // a magnifier goes behind a micro dot too
+    CHECK(mag.canFit(LMG, MAGNIFIER_3X));
+    // Laser, grips, muzzle, magazines.
+    CHECK(def(PEQ15).slot == LASER && def(PEQ15).laser > 0 && fits(M4, PEQ15) && !fits(MACHINE_PISTOL, PEQ15));
+    CHECK(def(HANDSTOP).slot == GRIP && def(STUBBY_GRIP).slot == GRIP && fits(M4, HANDSTOP) && fits(SMG, STUBBY_GRIP));
+    CHECK(def(LINEAR_COMP).slot == MUZZLE && fits(M4, LINEAR_COMP) && def(LINEAR_COMP).firingVis < 1);
+    CHECK(def(DRUM_MAG).slot == MAG && def(FAST_MAG).slot == MAG && fits(AK, DRUM_MAG) && !fits(SNIPER, DRUM_MAG));
+    Fit drum;
+    drum[MAG] = DRUM_MAG;
+    CHECK(effective(AK, drum).magSize == 60 && effective(AK, drum).reloadTime > loadout::def(AK).reloadTime);
+    Fit fast;
+    fast[MAG] = FAST_MAG;
+    CHECK(effective(AK, fast).reloadTime < loadout::def(AK).reloadTime * 0.85 && effective(AK, fast).magSize == loadout::def(AK).magSize);
+    // Every new part with a model file loads it and adds geometry on the gun.
+    for (int id : {MICRO_DOT, LPVO, PEQ15, HANDSTOP, STUBBY_GRIP, LINEAR_COMP}) {
+        CHECK_MSG(attachmodel::get(id) != nullptr, "%s model", def(id).name);
+        gunmodel::Params gp;
+        gp.weapon = M4;
+        const size_t before = gunmodel::build(gp).model.polys.size();
+        gp.fit[def(id).slot] = id;
+        gp.fit.clampMounts(M4);
+        CHECK_MSG(gp.fit[def(id).slot] == id, "%s placed", def(id).name);
+        CHECK_MSG(gunmodel::build(gp).model.polys.size() > before + 20 || def(id).slot == OPTIC, "%s drawn", def(id).name);
+    }
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});
