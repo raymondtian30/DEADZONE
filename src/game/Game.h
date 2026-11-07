@@ -831,6 +831,16 @@ public:
     // A shot or blast at (x, y): the bar rises by `amount` scaled by how near the closest awake soldier is (nothing
     // beyond `radius`), and every soldier inside the radius hears it, turns alert and goes to look.
     void alertNoise(double x, double y, double amount, double radius);
+    // A fitted magnifier flips in (3x through the sight) or out, while aiming down the sights in first person.
+    void toggleMagnifier() {
+        const int w = player.weapon;
+        if (thirdPerson || ads01 < 0.3 || slotFit[w][attach::MAGNIFIER] == attach::NONE) {
+            return;
+        }
+        magIn[w] = !magIn[w];
+        slotDef[w] = attach::effective(player.slotWeapon[w], slotFit[w], magIn[w]);
+    }
+    bool magnifierFlippedIn() const { return magIn[player.weapon]; }
     void adjustScopeZoom(int dir) {
         if (wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5) {
             scopeStep = std::max(0, std::min(2, scopeStep - dir));
@@ -1173,6 +1183,7 @@ private:
     Profile profile_;
     attach::Fit slotFit[2];   // what each slot wears this mission (taken from the profile at deployment)
     loadout::WeaponDef slotDef[2] = {loadout::def(loadout::M4), loadout::def(loadout::M9)};   // with attachments
+    bool magIn[2] = {false, false};   // each slot's magnifier is flipped in (slotDef already includes its zoom)
     settings::Settings settings_;
     bool nvgOn = false;
     int lastReward = 0;

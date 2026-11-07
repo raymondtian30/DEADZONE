@@ -531,6 +531,7 @@ struct GameTest {
     bool inspecting() const { return game.inspectT >= 0; }
     bool aimLatched() const { return game.aimLatched; }
     void laserKey() { game.toggleLaser(); }
+    void magnifierKey() { game.toggleMagnifier(); }
     double jumpH() { return game.player.jumpH; }
     double viewmodelDrop() { return game.viewmodelDrop(); }
     size_t paneAgeCount() { return game.paneAge.size(); }
@@ -5823,6 +5824,33 @@ TEST(the_magnifier_and_mounts_add_geometry) {
     CHECK(std::fabs(in.magnifierMid.x) < 1e-6 && std::fabs(in.magnifierMid.y - in.sight.y) < 0.004);   // on the sight line
     gp.magnifierView = true;                         // looking through it: its tube is not drawn
     CHECK(gunmodel::build(gp).model.polys.size() < in.model.polys.size());
+}
+
+TEST(middle_mouse_flips_the_magnifier_while_aiming) {
+    using namespace loadout;
+    CHECK(settings::defaultKey(settings::ACT_MAGNIFIER) == settings::kMouseBase + 2);   // middle mouse, rebindable
+    GameTest t;
+    t.setMap({});
+    t.profile().attOwned |= uint64_t{1} << attach::MAGNIFIER_3X;
+    t.profile().fit[M4] = attach::Fit{};
+    t.profile().fit[M4][attach::MAGNIFIER] = attach::MAGNIFIER_3X;   // behind the M4's own red dot
+    t.profile().fit[M4].clampMounts(M4);
+    CHECK(t.profile().fit[M4][attach::MAGNIFIER] == attach::MAGNIFIER_3X);
+    Loadout k;
+    t.applyKit(k);
+    const double out = t.wdef().adsFov;
+    t.setAds(0);
+    t.magnifierKey();                      // not aiming: nothing happens
+    CHECK(t.wdef().adsFov == out && !t.game.magnifierFlippedIn());
+    t.setAds(1);
+    t.magnifierKey();                      // aiming: flipped in, 3x
+    CHECK(t.game.magnifierFlippedIn() && t.wdef().adsFov < out * 0.5);
+    t.magnifierKey();                      // and out again
+    CHECK(!t.game.magnifierFlippedIn() && t.wdef().adsFov == out);
+    // A gun without one: the key does nothing.
+    t.select(1);
+    t.magnifierKey();
+    CHECK(!t.game.magnifierFlippedIn());
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {

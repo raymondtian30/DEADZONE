@@ -466,6 +466,7 @@ void Game::applyLoadout() {
     for (int slot = 0; slot < 2; slot++) {
         boltOwed[slot] = false;   // a fresh gun comes with a round chambered
         slotFit[slot] = profile_.fit[player.slotWeapon[slot]];
+        magIn[slot] = false;   // a magnifier starts flipped out
         slotDef[slot] = attach::effective(player.slotWeapon[slot], slotFit[slot]);
         const loadout::WeaponDef& wd = slotDef[slot];
         player.mag[slot] = wd.magSize;

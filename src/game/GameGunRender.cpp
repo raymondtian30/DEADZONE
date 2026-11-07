@@ -500,6 +500,8 @@ gunmodel::Params Game::viewmodelParams() const {
     const loadout::WeaponDef& wd = wdef();
     p.suppressor = suppressedNow();
     p.aimedScope = wdef().scoped && ads01 > 0.7 && !thirdPerson;   // looking through the ocular: no tube in the picture
+    p.magnifierIn = magIn[player.weapon];
+    p.magnifierView = p.magnifierIn && ads01 > 0.7 && !thirdPerson;   // looking through the magnifier: its tube is left out
     const bool pistolLike = wd.style == loadout::GunStyle::Pistol || wd.style == loadout::GunStyle::MachinePistol;
     p.slide = pistolLike ? slideKick * 3.2 : 0.0;
     p.hammer = wd.style == loadout::GunStyle::Revolver ? slideKick : 0.0;

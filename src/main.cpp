@@ -154,6 +154,7 @@ void handleActionKeys(Game& game, const settings::Settings& s) {
     if (pressed(ACT_NVG)) game.toggleNvg();
     if (pressed(ACT_AIM_TOGGLE)) game.toggleAim();
     if (pressed(ACT_INSPECT)) game.inspectGun();
+    if (pressed(ACT_MAGNIFIER)) game.toggleMagnifier();   // flips a fitted magnifier in or out while aiming
     if (pressed(ACT_INTERACT)) game.interactKey();
     if (pressed(ACT_FIRE)) game.pressTrigger();
     if (bindReleased(s.keys[ACT_FIRE])) game.releaseTrigger();
