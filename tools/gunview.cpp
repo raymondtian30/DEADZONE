@@ -177,10 +177,25 @@ int main(int argc, char** argv) {
                 xf.r = m3::Mat3::rotY(0.0);      // down the bore from behind
                 xf.t = {0.0, -0.02, 0.5};
             } else {
+                const loadout::GunStyle st = loadout::def(id).style;
+                const bool handgun = st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver
+                        || st == loadout::GunStyle::MachinePistol;
                 xf.r = m3::Mat3::rotY(bare ? 1.5708 : 1.35) * m3::Mat3::rotX(bare ? 0.0 : 0.12);
-                xf.t = {0.0, -0.02, bare ? (id >= loadout::M9 ? 0.42 : 0.8) : 1.1};
-                if (bare && id >= loadout::M9) {
-                    xf.t.y = 0.03;   // the handguns hang below the bore: centre them
+                xf.t = {0.0, -0.02, bare ? (handgun ? 0.42 : 0.8) : 1.1};
+                if (bare) {
+                    // Framed by its own length: centred along the bore, far enough back to fit.
+                    double z0 = 1e9, z1 = -1e9;
+                    for (const m3::Poly3& q : gun.model.polys) {
+                        for (int k = 0; k < q.n; k++) {
+                            z0 = std::min(z0, q.p[k].z);
+                            z1 = std::max(z1, q.p[k].z);
+                        }
+                    }
+                    xf.t.x = -(z0 + z1) / 2;
+                    xf.t.z = std::max(handgun ? 0.42 : 0.6, (z1 - z0) * 0.85);
+                    if (handgun) {
+                        xf.t.y = 0.03;   // the handguns hang below the bore: centre them
+                    }
                 }
             }
             light.perPixel = true;

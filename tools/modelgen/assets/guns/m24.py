@@ -25,20 +25,22 @@ def build():
     body.add(box(-4, 62, -REC_RAD + 4, -REC_RAD + 6, -1, 9), "steel")    # bolt body seen through the port
 
     # ---- stock ----
-    stock = slab([(REC_F + 180, -4), (REC_F + 190, -10), (REC_F + 190, -42), (REC_F + 150, -48), (60, -48),
-                  (40, -44), (-30, -44), (-46, -58), (-60, -112), (-90, -116), (-110, -64), (-170, -56),
-                  (-560, -150), (-572, -150), (-572, 30), (-400, 30), (-380, 16), (-200, 14), (-160, 4),
-                  (REC_R - 4, 0), (REC_F + 40, -2)], -20, 20)
+    # (Matched to a reference photo: an H-S Precision stock with a near-vertical wrist, a straight comb level with the
+    # top of the action, a butt about 130 mm tall and a 14 in length of pull.)
+    stock = slab([(REC_F + 180, -16), (REC_F + 190, -20), (REC_F + 190, -40), (REC_F + 150, -48), (60, -50),
+                  (40, -48), (-24, -48), (-34, -74), (-40, -108), (-56, -114), (-80, -112), (-90, -72),
+                  (-180, -78), (-300, -94), (-368, -108), (-380, -110), (-380, -6), (-220, -6), (-160, -10),
+                  (REC_R - 4, -14), (REC_F + 40, -16)], -20, 20)
     stock = rounded(stock, 6.0, axis="y")
     stock = cut(stock, tube(REC_F, REC_F + 200, 15.5))                    # barrel channel (free floated)
     body.add(stock, "polymer_od")
-    body.add(box(-584, -572, -21, 21, -152, 32), "rubber")                # recoil pad
+    body.add(box(-392, -380, -21, 21, -112, -4), "rubber")                # recoil pad
     for k in range(4):
-        body.add(box(-70 - k * 7, -66 - k * 7, -20.6, 20.6, -104 + k * 2, -60), "polymer_od")   # wrist stipple ribs
+        body.add(box(-50 - k * 7, -46 - k * 7, -20.6, 20.6, -94 + k * 2, -54), "polymer_od")   # wrist stipple ribs
     guard = slab([(-28, -44), (44, -44), (40, -54), (24, -64), (-20, -64), (-30, -54)], -5, 5)
     guard = cut(guard, slab([(-24, -44), (36, -44), (22, -58), (-18, -58)], -6, 6))
     body.add(guard, "steel_black")
-    body.add(swivel(-420, -112), "steel")
+    body.add(swivel(-320, -92), "steel")
     body.add(swivel(REC_F + 140, -48), "steel")
 
     # ---- barrel ----
@@ -66,9 +68,9 @@ def build():
 
     # Stock screws, forend stipple, barrel thread protector, cocking indicator.
     for sd in (1, -1):
-        body.add(screw_heads([(-340, 2), (-300, 2), (-260, 2)], sd * 20.0, side=sd, r=2.4), "steel")
+        body.add(screw_heads([(-300, -20), (-270, -20), (-240, -20)], sd * 20.0, side=sd, r=2.4), "steel")
         body.add(checker(200, 330, -42, -12, sd * 20.0, side=sd, nx=9, nz=4), "polymer_od")
-        body.add(checker(-110, -80, -92, -66, sd * 20.0, side=sd, nx=4, nz=4), "polymer_od")
+        body.add(checker(-82, -46, -94, -60, sd * 20.0, side=sd, nx=4, nz=4), "polymer_od")
     body.add(tube(704, 727, 11.8), "steel_dark")
     body.add(ring_marks(706, 724, 12.2, 3, width=1.6), "steel_black")
     body.add(cyl((-74, 0, 6), (-88, 0, 6), 3.2), "steel_bright")

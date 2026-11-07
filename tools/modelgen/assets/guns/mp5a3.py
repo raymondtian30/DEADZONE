@@ -6,7 +6,7 @@ Frame: mm, +X muzzle, +Y left, +Z up, bore on the X axis, trigger blade at x = 0
 
 from mg import *
 
-REC_R, REC_F = -95.0, 150.0
+REC_R, REC_F = -95.0, 100.0   # (matched to a reference photo: the slim handguard starts right ahead of the magazine well)
 RC_Z, RC_R = 10.0, 21.0     # receiver tube centre height and radius
 
 
@@ -46,10 +46,10 @@ def build():
     # ---- cocking tube, barrel, handguard, front sight ----
     body.add(tube(REC_F - 20, 288, 11.0, z=RC_Z + 8), "steel_black")       # cocking tube over the barrel
     body.add(lathe([(REC_F - 10, 10.5), (REC_F + 10, 10.5), (REC_F + 10, 8.0), (272, 8.0)]), "steel_black")
-    hg = slab_yz([(-17, 16), (17, 16), (19, -2), (14, -18), (-14, -18), (-19, -2)], REC_F + 4, 262)
+    hg = slab_yz([(-17, 16), (17, 16), (19, -2), (14, -18), (-14, -18), (-19, -2)], 68, 262)
     hg = rounded(hg, 5.0, axis="x")
-    for k in range(5):
-        hg = cut(hg, box(180 + k * 14, 186 + k * 14, -21, 21, -14, -4))     # grip ribs
+    for k in range(9):
+        hg = cut(hg, box(110 + k * 16, 116 + k * 16, -21, 21, -14, -4))     # grip ribs
     body.add(hg, "polymer")
     # Hooded front sight: a ring with the post inside, sight line at 53 mm.
     fs = slab([(262, 8), (290, 8), (290, 30), (262, 30)], -9, 9)
