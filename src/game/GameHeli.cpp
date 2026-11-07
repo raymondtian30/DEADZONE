@@ -195,6 +195,7 @@ constexpr Capsule kHull[] = {
 
 void Game::resetHeli() {
     heli_ = Heli{};
+    buildHeliPads();
     heliCalled_.clear();
 }
 
@@ -226,6 +227,87 @@ Vec2 Game::heliLocal(double fwd, double left) const {
     const double s = bal::HELI_SCALE, c = std::cos(heli_.heading), n = std::sin(heli_.heading);
     // The model's +x (its right) lies at heading + 90 degrees on the map (see drawHeli), so its left at heading - 90.
     return {heli_.x + (fwd * c + left * n) * s, heli_.y + (fwd * n - left * c) * s};
+}
+
+// Helipads: open outdoor ground with room for the rotor disc, spread over the map by farthest-point sampling (no
+// randomness, so a seed keeps its pads). Built with each round, after the map.
+void Game::buildHeliPads() {
+    heliPads_.clear();
+    if (curLevel != 0) {
+        return;
+    }
+    std::vector<Vec2> cand;
+    for (double y = 300; y <= mapH - 300; y += 100) {
+        for (double x = 300; x <= mapW - 300; x += 100) {
+            if (outdoor(zoneAt(x, y)) && enemyFree(x, y, bal::HELI_PAD_CLEAR)) {
+                cand.push_back({x, y});
+            }
+        }
+    }
+    if (cand.empty()) {
+        return;
+    }
+    // Start from the candidate nearest the map's centre, then keep taking the one farthest from every pad so far.
+    size_t first = 0;
+    double bestD = 1e18;
+    for (size_t i = 0; i < cand.size(); i++) {
+        const double d = std::hypot(cand[i].x - mapW * 0.5, cand[i].y - mapH * 0.5);
+        if (d < bestD) {
+            bestD = d;
+            first = i;
+        }
+    }
+    heliPads_.push_back(cand[first]);
+    while (static_cast<int>(heliPads_.size()) < bal::HELI_PAD_MAX) {
+        size_t pick = cand.size();
+        double far = bal::HELI_PAD_SPACING;
+        for (size_t i = 0; i < cand.size(); i++) {
+            double nearest = 1e18;
+            for (const Vec2& p : heliPads_) {
+                nearest = std::min(nearest, std::hypot(cand[i].x - p.x, cand[i].y - p.y));
+            }
+            if (nearest > far) {
+                far = nearest;
+                pick = i;
+            }
+        }
+        if (pick == cand.size()) {
+            break;
+        }
+        heliPads_.push_back(cand[pick]);
+    }
+}
+
+// The pad to land on: reachable on foot from the player and in their stage; the nearest one at least
+// HELI_PAD_MIN_DIST away, else the farthest there is.
+bool Game::heliPadSpot(Vec2& out) const {
+    const int comp = nav.componentAt(player.x, player.y);
+    const int stage = stages.empty() ? -1 : stageAt(player.x, player.y);
+    double bestNear = 1e18, bestFar = -1;
+    bool haveNear = false, haveFar = false;
+    Vec2 near{}, far{};
+    for (const Vec2& p : heliPads_) {
+        if ((comp >= 0 && nav.componentAt(p.x, p.y) != comp) || (stage >= 0 && stageAt(p.x, p.y) != stage)
+            || !enemyFree(p.x, p.y, bal::HELI_PAD_CLEAR)) {
+            continue;
+        }
+        const double d = std::hypot(p.x - player.x, p.y - player.y);
+        if (d >= bal::HELI_PAD_MIN_DIST && d < bestNear) {
+            bestNear = d;
+            near = p;
+            haveNear = true;
+        }
+        if (d > bestFar) {
+            bestFar = d;
+            far = p;
+            haveFar = true;
+        }
+    }
+    if (haveNear || haveFar) {
+        out = haveNear ? near : far;
+        return true;
+    }
+    return false;
 }
 
 // Open ground near the player: out of doors, nothing within HELI_SPOT_CLEAR, reachable on foot from where they
@@ -306,7 +388,9 @@ void Game::updateHeli(double dt) {
             return;   // it comes in over the ground floor's map: wait for the player to be on it
         }
         Vec2 hv;
-        if (!heliHoverSpot(hv)) {
+        // It sets down on a helipad away from the player; with no usable pad it hovers over open ground near them.
+        const bool pad = heliPadSpot(hv);
+        if (!pad && !heliHoverSpot(hv)) {
             // Nowhere open to unload right now (the player is deep indoors): look again shortly, and give up only
             // after a while, freeing the stage so a later raid can call it again.
             heli_.spotTries++;
@@ -320,6 +404,7 @@ void Game::updateHeli(double dt) {
             return;
         }
         heli_.hover = hv;
+        heli_.landing = pad;
         double dx = hv.x - player.x, dy = hv.y - player.y;
         const double d = std::hypot(dx, dy);
         if (d < 1) {
@@ -378,6 +463,9 @@ void Game::updateHeli(double dt) {
                 turnTo(std::atan2(dy, dx), 0.8);
             }
             heli_.z = bal::HELI_HOVER_Z + (bal::HELI_CRUISE_Z - bal::HELI_HOVER_Z) * smoothStep01((d - 150) / 1500.0);
+            if (heli_.landing && d < 600) {
+                heli_.z = bal::HELI_HOVER_Z * (d / 600.0);   // settles on the pad as it arrives
+            }
             if (d - step < 6) {
                 heli_.x = heli_.hover.x;
                 heli_.y = heli_.hover.y;
@@ -388,8 +476,17 @@ void Game::updateHeli(double dt) {
             break;
         }
         case Phase::Hover: {
-            heli_.z = bal::HELI_HOVER_Z + std::sin(timeNow * 1.4) * 6.0;
-            const double off = turnTo(std::atan2(player.y - heli_.y, player.x - heli_.x), bal::HELI_TURN);
+            double off = 0;
+            if (heli_.landing) {
+                heli_.z = std::max(bal::HELI_LAND_Z, heli_.z - bal::HELI_DESCEND * dt);
+                if (!heli_.landed()) {
+                    heli_.t = 0;
+                    break;
+                }
+            } else {
+                heli_.z = bal::HELI_HOVER_Z + std::sin(timeNow * 1.4) * 6.0;
+                off = turnTo(std::atan2(player.y - heli_.y, player.x - heli_.x), bal::HELI_TURN);
+            }
             if (heli_.cargo > 0 && off < 0.35) {
                 heli_.dropT -= dt;
                 if (heli_.dropT <= 0) {
@@ -477,7 +574,7 @@ void Game::updateHeli(double dt) {
     // Soldiers on the ropes slide down and join the fight at the bottom.
     for (size_t i = 0; i < heli_.ropers.size();) {
         heli_.ropers[i].t += dt;
-        if (heli_.ropers[i].t >= bal::HELI_ROPE_TIME) {
+        if (heli_.ropers[i].t >= heli_.ropers[i].dur) {
             const Heli::Roper r = heli_.ropers[i];
             heli_.ropers.erase(heli_.ropers.begin() + static_cast<std::ptrdiff_t>(i));
             heliLand(r);
@@ -515,6 +612,11 @@ void Game::heliDropOne() {
     r.top = heliLocal(hm.ropeX, r.side * hm.ropeY);
     r.health = bal::typeStats(static_cast<int>(r.type)).health;
     r.topZ = heli_.z + hm.ropeZ * bal::HELI_SCALE;
+    {   // from a heli on the ground it is a hop, not a slide
+        const double tall = 0.52 * WALL_WORLD_HEIGHT;
+        const double fullDrop = bal::HELI_HOVER_Z + hm.ropeZ * bal::HELI_SCALE - tall;
+        r.dur = bal::HELI_ROPE_TIME * std::max(0.3, std::min(1.0, (r.topZ - tall) / fullDrop));
+    }
     // He lands under the rope, or on the nearest free ground (never inside a prop or on a flight of stairs).
     r.ground = freeSpotNear(r.top, 40);
     if (!enemyFree(r.ground.x, r.ground.y, 40)) {
@@ -542,7 +644,7 @@ void Game::heliLand(const Heli::Roper& r) {
 // ---- damage ----
 
 void Game::roperPlace(const Heli::Roper& r, Vec2& at, double& feetZ) const {
-    const double k = std::pow(std::min(1.0, r.t / bal::HELI_ROPE_TIME), 1.4);
+    const double k = std::pow(std::min(1.0, r.t / r.dur), 1.4);
     feetZ = std::max(0.0, (r.topZ - 0.52 * WALL_WORLD_HEIGHT) * (1 - k));
     at = {r.top.x + (r.ground.x - r.top.x) * k, r.top.y + (r.ground.y - r.top.y) * k};
 }
@@ -813,7 +915,7 @@ void Game::drawHeli(Canvas& g) const {
 
 // The fast ropes hanging from both doors while it unloads, and the soldiers sliding down them.
 void Game::drawRopes(Canvas& g) const {
-    if (curLevel != 0 || heli_.phase != Phase::Hover) {
+    if (curLevel != 0 || heli_.phase != Phase::Hover || heli_.landed()) {
         return;
     }
     if (!gpuWorldFrame && !outdoor(zoneAt(player.x, player.y))) {

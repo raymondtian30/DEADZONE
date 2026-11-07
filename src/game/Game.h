@@ -259,6 +259,7 @@ public:
             double t = 0;            // seconds on the rope
             Vec2 top, ground;        // where the rope hangs from (map) and where he lands
             double topZ = 0;         // height of the rope's top
+            double dur = 1.3;        // seconds the descent takes (short from a heli on the ground)
             double health = 0;       // set from his type when he takes the rope; rounds and blasts hurt him on the way down
         };
         Phase phase = Phase::None;
@@ -267,7 +268,9 @@ public:
         double vx = 0, vy = 0, vz = 0;
         double heading = 0;          // where the nose points
         double health = 0;
-        Vec2 hover;                  // where it hovers to unload
+        Vec2 hover;                  // where it hovers (or, when landing, sets down) to unload
+        bool landing = false;        // it sets down on a helipad and the soldiers step out
+        bool landed() const { return landing && z <= 8; }
         int cargo = 0;               // soldiers still aboard
         int spotTries = 0;           // failed looks for an open hover spot while Waiting
         int stage = -1;              // the stage it reinforces (-1: none)
@@ -282,6 +285,7 @@ public:
         bool flying() const { return phase == Phase::Inbound || phase == Phase::Hover || phase == Phase::Leaving; }
     };
     const Heli& heli() const { return heli_; }
+    const std::vector<Vec2>& heliPads() const { return heliPads_; }
     // Soldiers aboard (or on a rope) who will join `stage`: they count toward the soldiers left there.
     int heliPending(int stage) const;
     // Calls the heli now for the stage in play (normally a raid does it); the delay is skipped when `now`.
@@ -548,6 +552,7 @@ private:
     std::vector<Nest> nests;
     // ---- the reinforcement helicopter (GameHeli.cpp) ----
     Heli heli_;
+    std::vector<Vec2> heliPads_;    // open ground it can set down on, picked once the map is built
     std::vector<int> heliCalled_;   // stages (and -1 for an open map) that have had their heli this round
     // ---- the compound's alert bar (GameActors.cpp) ----
     double alertBar_ = 0;           // 0..1; full turns stealth into a raid
@@ -559,6 +564,8 @@ private:
     void spotBodies();              // soldiers who see a body nobody has found yet raise the alarm
     void resetHeli();
     void updateHeli(double dt);
+    void buildHeliPads();                  // open spots spread over the ground floor's map
+    bool heliPadSpot(Vec2& out) const;     // the pad it lands on: reachable, in the player's stage, not near them
     bool heliHoverSpot(Vec2& out) const;   // open outdoor ground near the player, clear of walls round it
     void heliDropOne();                    // the next soldier leaves by the rope
     void heliLand(const Heli::Roper& r);   // ...and reaches the ground: a soldier in play

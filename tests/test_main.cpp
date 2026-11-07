@@ -728,6 +728,8 @@ struct GameTest {
         return game.heliHitAlong(x0, y0, z0, x1, y1, z1);
     }
     bool heliSpot(Vec2& out) { return game.heliHoverSpot(out); }
+    void buildPads() { game.buildHeliPads(); }
+    const std::vector<Vec2>& pads() { return game.heliPads(); }
     void roperAt(size_t i, Vec2& at, double& feetZ) { game.roperPlace(game.heli_.ropers[i], at, feetZ); }
     int roperHit(double x0, double y0, double z0, double x1, double y1, double z1) {
         double along = 0, z = 0;
@@ -8770,6 +8772,33 @@ TEST(soldiers_stay_drawn_while_the_player_stands_on_a_crate) {
     t.player().jumpH = 0;
     t.placePlayer(800, 1800, 0);                              // on the ground beside it the crate is cover again
     CHECK(!t.partlyVisible(t.eyePos(), 1200, 1800));
+}
+
+TEST(the_heli_lands_on_a_helipad_away_from_the_player_and_its_soldiers_step_out) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.buildPads();
+    CHECK(t.pads().size() >= 2);
+    t.placePlayer(1500, 1800, 0);
+    t.game.callHeli(true);
+    t.heli().cargo = 3;
+    bool grounded = false;
+    t.run(40.0, {}, [&]() {
+        t.player().health = 100;
+        if (t.heli().landed() && !grounded) {
+            grounded = true;
+            const Vec2 h = t.heli().hover;
+            bool onPad = false;
+            for (const Vec2& p : t.pads()) {
+                onPad |= std::hypot(p.x - h.x, p.y - h.y) < 1.0;
+            }
+            CHECK(onPad);
+            CHECK(std::hypot(h.x - 1500, h.y - 1800) >= bal::HELI_PAD_MIN_DIST - 1);
+        }
+    });
+    CHECK(grounded);
+    CHECK(t.heli().dropped == 3);
 }
 
 TEST(soldiers_on_the_fast_rope_can_be_shot_and_blasted) {

@@ -383,6 +383,12 @@ inline constexpr double HELI_TURN = 1.1;           // rad/s turning to face you 
 inline constexpr double HELI_HOVER_MIN = 350, HELI_HOVER_MAX = 1200;   // hover point distance from you...
 inline constexpr double HELI_HOVER_FAR = 2600;     // ...searched out to this before giving up on "near"
 inline constexpr double HELI_SPOT_CLEAR = 150;     // no wall or prop this close to the hover point
+inline constexpr double HELI_PAD_CLEAR = 330;      // a landing pad: no wall or prop this close (the rotor disc is ~280 wide)
+inline constexpr double HELI_PAD_SPACING = 1800;   // helipads lie at least this far apart
+inline constexpr int HELI_PAD_MAX = 5;             // helipads per map
+inline constexpr double HELI_PAD_MIN_DIST = 1500;  // it lands at the nearest pad at least this far from you
+inline constexpr double HELI_LAND_Z = 0;           // belly height on the ground (the model's origin is at wheel height)
+inline constexpr double HELI_DESCEND = 150;        // units/s sinking onto the pad
 inline constexpr double HELI_DROP_MIN = 0.5, HELI_DROP_MAX = 0.8;   // seconds between two soldiers leaving
 inline constexpr double HELI_ROPE_TIME = 1.3;      // seconds sliding down the rope
 inline constexpr double HELI_LEAVE_AFTER = 2.0;    // seconds it lingers once empty, then flies off
