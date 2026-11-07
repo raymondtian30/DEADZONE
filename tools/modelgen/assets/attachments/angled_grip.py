@@ -12,4 +12,5 @@ def build():
         w = cut(w, box(-4 + k * 10, 2 + k * 10, -15, -13, -22, -4), box(-4 + k * 10, 2 + k * 10, 13, 15, -22, -4))
     p.add(w, "polymer")
     p.add(cyl((20, -14, -5), (20, -19, -5), 3.5), "steel_black")
+    p.add(rounded(slab([(-50, -40), (-42, -44), (-36, -50), (-46, -52), (-56, -46)], -12, 12), 2.0, axis="y"), "polymer")   # thumb ledge
     return a

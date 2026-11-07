@@ -26,5 +26,17 @@ def scope(name, length, obj_r, axis=42.0, parallax=False):
         p.add(box(x - 8, x + 8, -9, 9, 4, axis - 15), "steel_black")
         p.add(cut(box(x - 12, x + 12, -14, 14, 0, 10), box(x - 13, x + 13, -6, 6, -1, 4)), "steel_black")
         p.add(cyl((x, -14, 6), (x, -20, 6), 4.5), "steel_black")
+    # Flip-up caps, open (swung up out of the view), the screws on the rings, and the power ring knurl.
+    for x, sgn in ((-half, -1), (half, 1)):
+        r0 = 21 if sgn < 0 else obj_r
+        p.add(cyl((x, 0, axis + r0), (x + sgn * 4, 0, axis + r0), 3.0), "polymer_dark")
+        cap = cyl((x, 0, axis + r0 + r0), (x + sgn * 3, 0, axis + r0 + r0), r0 - 1)
+        p.add(rot(cap, "y", sgn * -70, about=(x, 0, axis + r0)), "polymer_dark")
+    for x in (-38, 38):
+        for y in (-1, 1):
+            p.add(cyl((x - 4, y * 12, axis + 17), (x - 4, y * 12, axis + 20), 2.2), "steel")
+            p.add(cyl((x + 4, y * 12, axis + 17), (x + 4, y * 12, axis + 20), 2.2), "steel")
+    for k in range(8):
+        p.add(cut(tube(-half + 44 + k * 1.6, -half + 44.8 + k * 1.6, 15.7, z=axis), tube(-half + 43, -half + 46 + k * 1.6, 15.0, z=axis)), "alu_black")
     a.align = {"sight_y": axis / 1000}
     return a
