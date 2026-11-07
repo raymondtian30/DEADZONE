@@ -1,0 +1,12 @@
+{
+ "name": "saiga12",
+ "kind": "gun",
+ "parts": {
+  "body": 5312,
+  "muzzle": 800,
+  "mag": 364,
+  "mag_extended": 376,
+  "charging_handle": 664,
+  "trigger": 20
+ }
+}

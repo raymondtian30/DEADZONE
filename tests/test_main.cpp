@@ -5871,7 +5871,7 @@ TEST(gun_behaviour_comes_from_its_data_not_its_class) {
     CHECK(std::string(traits(M4).folder) == "m4a1" && std::string(traits(MACHINE_PISTOL).folder) == "glock18");
     // Mounts go where the real gun takes them.
     for (int w = 0; w < WEAPON_COUNT; w++) {
-        CHECK_MSG(attach::mountable(w) == (w == AK || w == SMG || w == SHOTGUN || w == AKM), "%s", def(w).name);
+        CHECK_MSG(attach::mountable(w) == (w == AK || w == SMG || w == SHOTGUN || w == AKM || w == SAIGA12 || w == PKM || w == RPK), "%s", def(w).name);
         CHECK(attach::fits(w, attach::OPTIC_MOUNT) == attach::mountable(w));
     }
 }
@@ -5988,6 +5988,33 @@ TEST(the_new_marksman_and_sniper_rifles_are_in_with_their_own_numbers) {
     for (int w = 0; w < WEAPON_COUNT; w++) {
         CHECK_MSG(attach::fits(w, attach::IRON_SIGHTS) == (w == M4 || w == SNIPER), "%s", def(w).name);
     }
+}
+
+TEST(the_new_shotguns_and_machine_guns_are_in_with_their_own_numbers) {
+    using namespace loadout;
+    struct Want { int id; const char* name; int mag; GunStyle style; bool shellFed; int calibre; unsigned rails; bool mount; };
+    const Want want[] = {
+        {M1014, "BENELLI M1014", 7, GunStyle::Shotgun, true, inv::C_12G, attach::RAIL_TOP, false},
+        {SAIGA12, "SAIGA-12", 8, GunStyle::Shotgun, false, inv::C_12G, 0u, true},
+        {PKM, "PKM", 100, GunStyle::Lmg, false, inv::C_762X54R, 0u, true},
+        {RPK, "RPK", 75, GunStyle::Lmg, false, inv::C_762X39, 0u, true},
+    };
+    for (const Want& w : want) {
+        const WeaponDef& d = def(w.id);
+        CHECK_MSG(std::string(d.name) == w.name && d.primary && d.style == w.style, "%s", d.name);
+        CHECK_MSG(d.magSize == w.mag && traits(w.id).shellFed == w.shellFed && traits(w.id).action == Action::SelfLoading,
+                  "%s", d.name);
+        CHECK_MSG(inv::calibreOf(w.id) == w.calibre && attach::nativeRails(w.id) == w.rails && attach::mountable(w.id) == w.mount,
+                  "%s", d.name);
+        CHECK_MSG(gunmodel::hasModelFiles(w.id), "%s model", d.name);
+        for (int o = 0; o < WEAPON_COUNT; o++) {
+            CHECK_MSG(o == w.id || def(o).damage != d.damage || def(o).fireDelay != d.fireDelay || def(o).magSize != d.magSize,
+                      "%s same as %s", d.name, def(o).name);
+        }
+    }
+    // The semi-auto shotguns cycle far faster than the pump; the Saiga reloads a whole magazine.
+    CHECK(def(M1014).fireDelay < def(SHOTGUN).fireDelay * 0.5 && def(SAIGA12).pellets > 1 && def(M1014).pellets > 1);
+    CHECK(def(PKM).damage > def(LMG).damage && def(PKM).moveSpeed < def(RPK).moveSpeed);
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {

@@ -1,0 +1,12 @@
+{
+ "name": "rpk",
+ "kind": "gun",
+ "parts": {
+  "body": 7628,
+  "muzzle": 256,
+  "mag": 516,
+  "mag_extended": 428,
+  "charging_handle": 664,
+  "trigger": 20
+ }
+}

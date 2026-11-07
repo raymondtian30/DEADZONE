@@ -108,7 +108,8 @@ inline const Def& def(int id) {
 
 // Guns with no rails of their own that take an optic mount and a handguard rail kit, like the real ones.
 inline bool mountable(int weapon) {
-    return weapon == loadout::AK || weapon == loadout::SMG || weapon == loadout::SHOTGUN || weapon == loadout::AKM;
+    return weapon == loadout::AK || weapon == loadout::SMG || weapon == loadout::SHOTGUN || weapon == loadout::AKM
+            || weapon == loadout::SAIGA12 || weapon == loadout::PKM || weapon == loadout::RPK;
 }
 
 // Does this attachment fit this gun? (Optics also depend on what the gun comes with.)
@@ -190,6 +191,7 @@ inline unsigned nativeRails(int weapon) {
         case loadout::SVD:                    // its scope mount, treated as a top rail
         case loadout::M82: return RAIL_TOP;
         case loadout::AWM: return RAIL_TOP | RAIL_UNDER;
+        case loadout::M1014: return RAIL_TOP;
         case loadout::SNIPER: return RAIL_TOP | RAIL_UNDER;
         case loadout::MACHINE_PISTOL: return RAIL_UNDER;
         default: return 0u;

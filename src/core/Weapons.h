@@ -40,6 +40,10 @@ enum WeaponId {
     MK14,
     AWM,
     M82,
+    M1014,
+    SAIGA12,
+    PKM,
+    RPK,
     WEAPON_COUNT
 };
 
@@ -256,6 +260,30 @@ inline const WeaponDef& def(int id) {
          cfg::toRadians(0.08), 3.2, 22, 0.05, 2.6,
          bal::NOISE_RIFLE + 8, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 11.0, 0.85, 1.22,
          1.00, 0.16, 0.92, 0.10, 0.05},
+        {"BENELLI M1014", "SEMI-AUTO SHOTGUN", true, GunStyle::Shotgun, Report::Shotgun,
+         "Semi-auto 12 gauge: as fast as you can pull the trigger, loaded shell by shell.",
+         12, 8, 0.30, kSemi, 7, 42, 2.6,
+         cfg::toRadians(3.2), 1.4, 13, 0.026, 0.42,
+         bal::NOISE_RIFLE + 6, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.2, 0.98, 1.05,
+         0.88, 0.45, 0.28, 0.32, 0.10},
+        {"SAIGA-12", "SEMI-AUTO SHOTGUN", true, GunStyle::Shotgun, Report::Shotgun,
+         "A 12 gauge on the AK action: eight-shell box magazines, quick to reload. Takes a mount.",
+         11, 8, 0.28, kSemi, 8, 40, 2.4,
+         cfg::toRadians(3.4), 1.4, 14, 0.028, 0.42,
+         bal::NOISE_RIFLE + 6, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.2, 0.97, 1.06,
+         0.84, 0.48, 0.26, 0.28, 0.10},
+        {"PKM", "MACHINE GUN", true, GunStyle::Lmg, Report::Rifle,
+         "7.62x54R belt-fed: 100 rounds of heavy fire. The heaviest gun to carry.",
+         34, 1, 0.092, kAuto, 100, 200, 5.0,
+         cfg::toRadians(1.15), 1.5, 9, 0.016, 1.6,
+         bal::NOISE_RIFLE + 5, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.4, 0.85, 1.12,
+         0.78, 0.72, 0.46, 0.34, 0.10},
+        {"RPK", "LIGHT MACHINE GUN", true, GunStyle::Lmg, Report::Rifle,
+         "The AK's machine gun: a long heavy barrel and a 75-round drum. Takes a mount.",
+         33, 1, 0.10, kAuto | kSemi, 75, 150, 4.0,
+         cfg::toRadians(0.95), 1.3, 8, 0.014, 1.5,
+         bal::NOISE_RIFLE + 3, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.3, 0.90, 1.10,
+         0.74, 0.62, 0.56, 0.44, 0.20},
     };
     return kDefs[id];
 }
@@ -296,6 +324,10 @@ inline const Traits& traits(int id) {
         {Action::SelfLoading, 2, false, "mk14", 5},       // .308
         {Action::Bolt, 2, false, "awm", 11},              // .338 Lapua
         {Action::SelfLoading, 2, false, "m82", 12},       // .50 BMG
+        {Action::SelfLoading, 0, true, "m1014"},          // semi-auto, loaded shell by shell
+        {Action::SelfLoading, 0, false, "saiga12"},       // box magazines
+        {Action::SelfLoading, 0, false, "pkm", 10},       // 7.62x54R
+        {Action::SelfLoading, 0, false, "rpk", 6},        // 7.62x39
     };
     return kTraits[id < 0 || id >= WEAPON_COUNT ? 0 : id];
 }
