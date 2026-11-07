@@ -25,6 +25,12 @@ enum WeaponId {
     M9,
     REVOLVER,
     MACHINE_PISTOL,
+    // Added later (saved kits hold these ids, so new guns go on the end):
+    HK416,
+    SCAR_H,
+    G36C,
+    AKM,
+    AUG,
     WEAPON_COUNT
 };
 
@@ -156,6 +162,37 @@ inline const WeaponDef& def(int id) {
          0.0045, 0.9, 5.5, 0.010, 1.5,
          bal::NOISE_PISTOL - 4, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.8, 1.04, 0.95,
          0.22, 1.00, 0.35, 0.50, 0.55},
+        // ---- added primaries ----
+        {"HK416", "ASSAULT RIFLE", true, GunStyle::Carbine, Report::Rifle,
+         "Piston-driven AR: runs fast and clean, a long rail for everything. Flip-up iron sights.",
+         25, 1, 0.0706, kAuto | kSemi, 30, 240, 1.7,
+         cfg::toRadians(0.68), 1.0, 6.2, 0.0105, 1.5,
+         bal::NOISE_RIFLE, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.0, 0.99, 1.02,
+         0.55, 0.82, 0.70, 0.62, 0.35},
+        {"SCAR-H", "BATTLE RIFLE", true, GunStyle::Carbine, Report::Rifle,
+         "7.62 NATO: hits like a hammer and reaches far, 20 rounds, heavy kick.",
+         38, 1, 0.10, kAuto | kSemi, 20, 160, 1.9,
+         cfg::toRadians(0.60), 1.15, 9.5, 0.0165, 1.6,
+         bal::NOISE_RIFLE + 3, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.2, 0.96, 1.08,
+         0.85, 0.58, 0.76, 0.42, 0.28},
+        {"G36C", "COMPACT RIFLE", true, GunStyle::Carbine, Report::Rifle,
+         "Short and light: quickest to the shoulder of the rifles, a little less reach.",
+         23, 1, 0.08, kAuto | kBurst | kSemi, 30, 240, 1.5,
+         cfg::toRadians(0.85), 0.9, 5.6, 0.0095, 1.35,
+         bal::NOISE_RIFLE - 1, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.95, 1.03, 0.92,
+         0.50, 0.75, 0.62, 0.70, 0.38},
+        {"AKM", "ASSAULT RIFLE", true, GunStyle::Ak, Report::Rifle,
+         "7.62x39: heavier hitting than the AK-74, and it climbs harder. No rails without a mount.",
+         36, 1, 0.10, kAuto | kSemi, 30, 210, 1.9,
+         cfg::toRadians(0.90), 1.2, 9.0, 0.0158, 1.45,
+         bal::NOISE_RIFLE + 3, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.2, 0.99, 1.02,
+         0.80, 0.58, 0.52, 0.40, 0.28},
+        {"STEYR AUG", "BULLPUP RIFLE", true, GunStyle::Carbine, Report::Rifle,
+         "Bullpup: a long barrel in a short gun. Very accurate, the magazine sits behind the grip.",
+         26, 1, 0.088, kAuto | kSemi, 30, 240, 2.0,
+         cfg::toRadians(0.55), 1.0, 5.8, 0.0100, 1.6,
+         bal::NOISE_RIFLE, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.1, 1.0, 0.95,
+         0.58, 0.68, 0.82, 0.66, 0.35},
     };
     return kDefs[id];
 }
@@ -169,6 +206,7 @@ struct Traits {
     int stockOptic;
     bool shellFed;
     const char* folder;
+    int calibre = -1;   // inv::Calibre of its rounds (-1: the usual one for its class)
 };
 inline const Traits& traits(int id) {
     static const Traits kTraits[WEAPON_COUNT] = {
@@ -181,6 +219,11 @@ inline const Traits& traits(int id) {
         {Action::SelfLoading, 0, false, "beretta_m9"},
         {Action::SelfLoading, 0, true, "sw686"},
         {Action::SelfLoading, 0, false, "glock18"},
+        {Action::SelfLoading, 0, false, "hk416"},
+        {Action::SelfLoading, 0, false, "scar_h", 5},     // .308 (inv::C_308)
+        {Action::SelfLoading, 1, false, "g36c"},           // no iron sights: comes with a red dot
+        {Action::SelfLoading, 0, false, "akm", 6},        // 7.62x39 (inv::C_762X39)
+        {Action::SelfLoading, 1, false, "aug"},            // the A3 has no iron sights: comes with a red dot
     };
     return kTraits[id < 0 || id >= WEAPON_COUNT ? 0 : id];
 }

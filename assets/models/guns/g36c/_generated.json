@@ -1,0 +1,12 @@
+{
+ "name": "g36c",
+ "kind": "gun",
+ "parts": {
+  "body": 4216,
+  "muzzle": 314,
+  "mag": 376,
+  "mag_extended": 392,
+  "charging_handle": 152,
+  "trigger": 20
+ }
+}

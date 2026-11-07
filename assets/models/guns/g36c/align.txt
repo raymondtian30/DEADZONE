@@ -1,0 +1,7 @@
+bore_y 0
+rail_top 0.033
+sight_y 0.06
+rail_z0 0.16
+rail_z1 0.232
+rail_side 0.021
+rail_under -0.022

@@ -29,6 +29,7 @@ MATERIALS = {
     "polymer_dark": ((22, 23, 26), 0.0, 0.80, "stipple"),
     "polymer_od": ((74, 78, 58), 0.0, 0.75, "stipple"),         # olive drab
     "polymer_tan": ((138, 118, 86), 0.0, 0.75, "stipple"),      # flat dark earth
+    "alu_tan": ((134, 116, 84), 0.6, 0.50, "anodized"),         # FDE anodized aluminium (SCAR)
     "plum": ((92, 48, 36), 0.0, 0.6, "stipple"),                # AK-74 plum polymer
     "bakelite": ((112, 52, 32), 0.0, 0.55, "stipple"),
     "wood": ((140, 88, 48), 0.0, 0.6, "wood"),

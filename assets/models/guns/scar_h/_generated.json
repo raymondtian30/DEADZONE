@@ -1,0 +1,12 @@
+{
+ "name": "scar_h",
+ "kind": "gun",
+ "parts": {
+  "body": 4384,
+  "muzzle": 344,
+  "mag": 372,
+  "mag_extended": 388,
+  "charging_handle": 600,
+  "trigger": 20
+ }
+}

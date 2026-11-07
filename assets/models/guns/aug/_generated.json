@@ -1,0 +1,12 @@
+{
+ "name": "aug",
+ "kind": "gun",
+ "parts": {
+  "body": 3652,
+  "muzzle": 306,
+  "mag": 364,
+  "mag_extended": 376,
+  "charging_handle": 502,
+  "trigger": 16
+ }
+}

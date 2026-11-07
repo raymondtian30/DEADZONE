@@ -1,0 +1,12 @@
+{
+ "name": "akm",
+ "kind": "gun",
+ "parts": {
+  "body": 5324,
+  "muzzle": 402,
+  "mag": 416,
+  "mag_extended": 428,
+  "charging_handle": 664,
+  "trigger": 20
+ }
+}

@@ -12,9 +12,12 @@
 // drag / load / drop behaviour is testable headlessly. The Game converts to and from its Player fields.
 namespace inv {
 
-enum Calibre { C_556 = 0, C_545, C_9MM, C_357, C_12G, C_308, CALIBRE_COUNT };
+enum Calibre { C_556 = 0, C_545, C_9MM, C_357, C_12G, C_308, C_762X39, CALIBRE_COUNT };   // new ones on the end
 
 inline int calibreOf(int weaponId) {
+    if (loadout::traits(weaponId).calibre >= 0) {
+        return loadout::traits(weaponId).calibre;
+    }
     switch (loadout::def(weaponId).style) {
         case loadout::GunStyle::Carbine: return C_556;
         case loadout::GunStyle::Lmg: return C_556;
@@ -29,7 +32,7 @@ inline int calibreOf(int weaponId) {
     return C_556;
 }
 inline const char* calibreName(int c) {
-    static const char* const n[CALIBRE_COUNT] = {"5.56", "5.45", "9MM", ".357", "12GA", ".308"};
+    static const char* const n[CALIBRE_COUNT] = {"5.56", "5.45", "9MM", ".357", "12GA", ".308", "7.62X39"};
     return n[std::max(0, std::min(c, CALIBRE_COUNT - 1))];
 }
 

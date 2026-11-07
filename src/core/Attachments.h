@@ -108,7 +108,7 @@ inline const Def& def(int id) {
 
 // Guns with no rails of their own that take an optic mount and a handguard rail kit, like the real ones.
 inline bool mountable(int weapon) {
-    return weapon == loadout::AK || weapon == loadout::SMG || weapon == loadout::SHOTGUN;
+    return weapon == loadout::AK || weapon == loadout::SMG || weapon == loadout::SHOTGUN || weapon == loadout::AKM;
 }
 
 // Does this attachment fit this gun? (Optics also depend on what the gun comes with.)
@@ -176,7 +176,11 @@ enum RailBit : unsigned { RAIL_TOP = 1u, RAIL_SIDES = 2u, RAIL_UNDER = 4u };
 inline unsigned nativeRails(int weapon) {
     switch (weapon) {
         case loadout::M4:
-        case loadout::LMG: return RAIL_TOP | RAIL_SIDES | RAIL_UNDER;
+        case loadout::LMG:
+        case loadout::HK416:
+        case loadout::SCAR_H:
+        case loadout::G36C: return RAIL_TOP | RAIL_SIDES | RAIL_UNDER;
+        case loadout::AUG: return RAIL_TOP;   // the A3's receiver rail; its foregrip is built in
         case loadout::SNIPER: return RAIL_TOP | RAIL_UNDER;
         case loadout::MACHINE_PISTOL: return RAIL_UNDER;
         default: return 0u;

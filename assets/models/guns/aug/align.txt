@@ -1,0 +1,4 @@
+bore_y 0
+rail_top 0.0394
+sight_y 0.06
+hand_z 0.11

@@ -1786,8 +1786,8 @@ TEST(suppressor_only_on_guns_that_allow_it) {
 TEST(iron_sights_line_up_on_the_aim_line) {
     using namespace loadout;
     for (int w = 0; w < WEAPON_COUNT; w++) {
-        if (w == M4 || w == SNIPER) {
-            continue;  // a red dot and a scope: their own sight pictures
+        if (traits(w).stockOptic != 0) {
+            continue;  // a red dot or a scope as standard: their own sight pictures
         }
         gunmodel::Params p;
         p.weapon = w;
@@ -4899,7 +4899,7 @@ TEST(rail_parts_go_on_the_rails_each_gun_has) {
     using namespace loadout;
     for (int w = 0; w < WEAPON_COUNT; w++) {
         // The handguard rail kit is only offered for a gun without rails of its own.
-        CHECK(attach::fits(w, attach::RAIL_KIT) == (w == AK || w == SMG || w == SHOTGUN));
+        CHECK(attach::fits(w, attach::RAIL_KIT) == attach::mountable(w));
         gunmodel::Params rp;
         rp.weapon = w;
         const gunmodel::Result r = gunmodel::build(rp);
@@ -4925,10 +4925,12 @@ TEST(rail_parts_go_on_the_rails_each_gun_has) {
         f.clampMounts(w);
         const unsigned rails = f.rails(w);
         for (int slot : {attach::LASER, attach::LIGHT, attach::GRIP}) {
-            if (rails == 0) {
-                CHECK_MSG(f[slot] == attach::NONE, "%s slot %d", def(w).name, slot);
-            } else if (w != MACHINE_PISTOL || slot != attach::LIGHT) {
-                CHECK_MSG(f[slot] == before[slot], "%s slot %d", def(w).name, slot);
+            const attach::RailGeom g = attach::railGeom(w);
+            const bool longRails = g.r1 - g.r0 > 6.5 + 9.6 + 1;   // a laser and a light both fit along it
+            if (!(rails & (attach::RAIL_SIDES | attach::RAIL_UNDER))) {
+                CHECK_MSG(f[slot] == attach::NONE, "%s slot %d", def(w).name, slot);   // no handguard rails at all
+            } else if (slot != attach::LIGHT || longRails) {
+                CHECK_MSG(f[slot] == before[slot], "%s slot %d", def(w).name, slot);   // (a short rail drops the light)
             }
             if (f[slot] != attach::NONE) {
                 CHECK_MSG(f.spotFree(w, slot, f.sideOf(slot), f.slideOf(slot)), "%s slot %d", def(w).name, slot);
@@ -5867,7 +5869,7 @@ TEST(gun_behaviour_comes_from_its_data_not_its_class) {
     CHECK(std::string(traits(M4).folder) == "m4a1" && std::string(traits(MACHINE_PISTOL).folder) == "glock18");
     // Mounts go where the real gun takes them.
     for (int w = 0; w < WEAPON_COUNT; w++) {
-        CHECK_MSG(attach::mountable(w) == (w == AK || w == SMG || w == SHOTGUN), "%s", def(w).name);
+        CHECK_MSG(attach::mountable(w) == (w == AK || w == SMG || w == SHOTGUN || w == AKM), "%s", def(w).name);
         CHECK(attach::fits(w, attach::OPTIC_MOUNT) == attach::mountable(w));
     }
 }
@@ -5892,6 +5894,39 @@ TEST(every_gun_can_be_reached_in_the_scrolling_gun_lists) {
     few.scrollGunList(1, 5, 3);   // three secondaries fit: no scrolling
     double y = 0;
     CHECK(few.gunRowShown(1, 0, y) && few.gunRowShown(1, 2, y));
+}
+
+TEST(the_new_rifles_are_in_with_their_own_numbers) {
+    using namespace loadout;
+    struct Want { int id; const char* name; int mag; double rpm; int calibre; unsigned rails; bool mount; };
+    const Want want[] = {
+        {HK416, "HK416", 30, 850, inv::C_556, attach::RAIL_TOP | attach::RAIL_SIDES | attach::RAIL_UNDER, false},
+        {SCAR_H, "SCAR-H", 20, 600, inv::C_308, attach::RAIL_TOP | attach::RAIL_SIDES | attach::RAIL_UNDER, false},
+        {G36C, "G36C", 30, 750, inv::C_556, attach::RAIL_TOP | attach::RAIL_SIDES | attach::RAIL_UNDER, false},
+        {AKM, "AKM", 30, 600, inv::C_762X39, 0u, true},
+        {AUG, "STEYR AUG", 30, 680, inv::C_556, attach::RAIL_TOP, false},
+    };
+    for (const Want& w : want) {
+        const WeaponDef& d = def(w.id);
+        CHECK_MSG(std::string(d.name) == w.name && d.primary, "%s", d.name);
+        CHECK_MSG(d.magSize == w.mag, "%s mag %d", d.name, d.magSize);
+        CHECK_MSG(std::fabs(60.0 / d.fireDelay - w.rpm) < 15, "%s %.0f rpm", d.name, 60.0 / d.fireDelay);
+        CHECK_MSG(inv::calibreOf(w.id) == w.calibre, "%s calibre", d.name);
+        CHECK_MSG(attach::nativeRails(w.id) == w.rails && attach::mountable(w.id) == w.mount, "%s rails", d.name);
+        CHECK_MSG(gunmodel::hasModelFiles(w.id), "%s model", d.name);
+        gunmodel::Params gp;
+        gp.weapon = w.id;
+        CHECK_MSG(gunmodel::build(gp).model.polys.size() > 2000, "%s model detail", d.name);
+        for (int o = 0; o < WEAPON_COUNT; o++) {   // its own numbers: no two guns alike
+            CHECK_MSG(o == w.id || def(o).damage != d.damage || def(o).fireDelay != d.fireDelay || def(o).magSize != d.magSize,
+                      "%s same as %s", d.name, def(o).name);
+        }
+    }
+    // The 7.62 rifles hit harder and kick more than the 5.56 ones.
+    CHECK(def(SCAR_H).damage > def(HK416).damage && def(SCAR_H).recoil > def(HK416).recoil);
+    CHECK(def(AKM).damage > def(AK).damage && def(AKM).recoil > def(AK).recoil);
+    // The compact G36C comes up fastest; the AUG's long barrel is the most accurate of them.
+    CHECK(def(AUG).spread < def(HK416).spread && def(AUG).spread < def(G36C).spread);
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
@@ -8149,11 +8184,14 @@ TEST(iron_sights_replace_the_stock_red_dot_and_scope_and_a_finish_is_kept_per_pa
         }
         f.clampMounts(w);
         if (!(f.rails(w) & attach::RAIL_SIDES)) {
-            continue;   // no side rails (M24, the pistols): not both
+            continue;   // no side rails (M24, AUG, the pistols): not both
         }
-        CHECK_MSG(f[attach::LASER] != attach::NONE && f[attach::LIGHT] != attach::NONE, "%s", def(w).name);
+        // Fitted the way the gunsmith fits them: each placed where there is room, the light clear of the laser.
+        f.placeAnywhere(w, attach::LASER);
+        f.placeAnywhere(w, attach::LIGHT);
         const bool room = rg.r1 - rg.r0 > 6.5 + 9.6 + 0.01;
         if (room) {
+            CHECK_MSG(f[attach::LASER] != attach::NONE && f[attach::LIGHT] != attach::NONE, "%s", def(w).name);
             CHECK_MSG(!attach::partSpan(w, attach::LASER_RED, f.laserSlide).overlaps(attach::partSpan(w, attach::FLASHLIGHT, f.lightSlide)),
                       "%s: laser and light level with each other", def(w).name);
             CHECK_MSG(f.laserSide != attach::SIDE_BOTTOM && f.lightSide != attach::SIDE_BOTTOM, "%s", def(w).name);
