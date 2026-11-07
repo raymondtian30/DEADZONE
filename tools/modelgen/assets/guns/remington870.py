@@ -32,12 +32,13 @@ def build():
     body.add(box(38, 52, -5, 5, -46, -38), "steel_black")                 # action release
 
     # ---- stock (walnut, sporting wrist) ----
-    stock = slab([(REC_R + 2, 13), (REC_R - 40, 8), (-400, -20), (-404, -20), (-404, -150), (-398, -150),
-                  (-200, -90), (-110, -68), (-80, -56), (REC_R + 2, -40)], -19, 19)
+    # (Matched to a reference photo: the comb drops only a little from the receiver; the butt is about 130 mm tall.)
+    stock = slab([(REC_R + 2, 13), (REC_R - 40, 10), (-400, -4), (-404, -6), (-404, -134), (-398, -136),
+                  (-200, -86), (-110, -64), (-80, -54), (REC_R + 2, -40)], -19, 19)
     stock = rounded(stock, 7.0, axis="y")
     body.add(stock, "wood")
-    body.add(box(-416, -404, -20, 20, -152, -18), "rubber")               # recoil pad
-    body.add(swivel(-330, -128), "steel")
+    body.add(box(-416, -404, -20, 20, -138, -4), "rubber")                # recoil pad
+    body.add(swivel(-330, -118), "steel")
 
     # ---- barrel, rib, magazine tube ----
     body.add(lathe([(REC_F - 6, 13.0), (REC_F + 26, 13.0), (REC_F + 26, 11.0), (620, 10.5)]), "steel_black")
@@ -53,13 +54,13 @@ def build():
 
     # ---- pump forend on the tube, with the action bars ----
     pump = a.part("pump", budget=1500)
-    fe = slab_yz([(-17, -2), (17, -2), (21, -18), (17, -42), (-17, -42), (-21, -18)], 220, 380)
+    fe = slab_yz([(-17, -2), (17, -2), (21, -18), (17, -42), (-17, -42), (-21, -18)], 200, 420)
     fe = rounded(fe, 6.0, axis="x")
-    for k in range(9):
-        fe = cut(fe, box(234 + k * 15, 240 + k * 15, -23, 23, -36, -6))   # grip grooves
+    for k in range(12):
+        fe = cut(fe, box(216 + k * 16, 222 + k * 16, -23, 23, -36, -6))   # grip grooves
     pump.add(fe, "wood")
     for side in (-1, 1):
-        pump.add(box(REC_F - 20, 222, side * 12 - 1.2, side * 12 + 1.2, -36, -30), "steel")   # action bars
+        pump.add(box(REC_F - 20, 202, side * 12 - 1.2, side * 12 + 1.2, -36, -30), "steel")   # action bars
 
     trig = a.part("trigger", budget=300)
     trig.add(slab([(0, -38), (6, -38), (4, -48), (0, -58), (-4, -60), (-3, -50)], -2.5, 2.5), "steel_black")
