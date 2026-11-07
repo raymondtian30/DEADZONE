@@ -54,7 +54,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | H | Inspect gun: the gun is brought up and turned to show both sides (about 4 s). Firing, aiming, reloading, a swap, a swing or sprinting ends it; H again puts it back |
 | Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
-| Space | Jump (lands on top of low cover up to 0.62 of a wall - crates, barriers, sandbags, car roofs - and you stand there, can crouch, jump again or walk off the edge and drop; taller walls stay solid; no jumping from a crouch). Soldiers stay drawn while you stand up there: the prop under you never hides them |
+| Space | Jump (lands on top of low cover up to 0.62 of a wall - crates, barriers, sandbags, car roofs - and you stand there, can crouch, jump again or walk off the edge and drop; taller walls stay solid; no jumping from a crouch). Soldiers stay drawn while you stand up there: the prop under you never hides them. Up there, and in mid-jump, aiming down the sights keeps the sight on the crosshair (the gun only dips in the air when fired from the hip) |
 | 1 / 2 | Take out the primary / secondary. Pressing the key of the gun already in hand **holsters** it (hands empty); pressing a gun key with empty hands draws that gun |
 | 3 | Take out the melee weapon (as picked in the Loadout tab); **click swings** it and it stays out; the key again, or a gun key, puts it away. Z does nothing |
 | 4 | Take out the next utility on your belt, cycling through the (up to three) you carry on it; past the last one it puts the utility away. Hold click to aim the throw, release to throw. The back-cycle key is unbound by default (Settings > Keybinds) |
@@ -449,7 +449,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.26.0
+version 11.26.1
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

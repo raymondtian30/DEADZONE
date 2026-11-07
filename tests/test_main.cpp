@@ -510,6 +510,7 @@ struct GameTest {
     bool aimLatched() const { return game.aimLatched; }
     void laserKey() { game.toggleLaser(); }
     double jumpH() { return game.player.jumpH; }
+    double viewmodelDrop() { return game.viewmodelDrop(); }
     size_t paneAgeCount() { return game.paneAge.size(); }
     double horizon() { return game.cameraHorizon(); }
     int floorRow(double dist) { return game.projectHeight(dist, 0).feetY; }
@@ -5353,6 +5354,29 @@ TEST(a_jump_lands_on_top_of_low_props_and_you_can_crouch_and_walk_off) {
     t.run(2.0, go);                        // walking on off the far edge drops to the ground
     CHECK(t.player().x > 1260);
     CHECK(t.jumpH() == 0);
+}
+
+TEST(the_gun_stays_on_the_crosshair_on_a_crate_and_through_a_jump) {
+    GameTest t;
+    t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.4f});
+    t.placePlayer(1000, 1000, 0);
+    InputState go;
+    go.forward = true;
+    t.jumpKey();
+    t.run(0.35, go);
+    InputState none;
+    t.run(1.5, none);
+    CHECK(std::fabs(t.jumpH() - 0.4) < 0.01);      // standing on the crate
+    t.setAds(0);
+    CHECK(t.viewmodelDrop() < 1e-9);                // on a crate the gun does not sink (it is not in the air)
+    t.setAds(1);
+    CHECK(t.viewmodelDrop() < 1e-9);
+    t.jumpKey();                                    // a jump from the top
+    t.run(0.1, none, [&] { t.setAds(1); });
+    CHECK(t.jumpH() > 0.42);
+    CHECK(t.viewmodelDrop() < 1e-9);                // down the sights: the sight stays put mid-jump
+    t.setAds(0);
+    CHECK(t.viewmodelDrop() > 0.001);               // from the hip the gun still lags in the air
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {

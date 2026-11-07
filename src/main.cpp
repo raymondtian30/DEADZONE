@@ -26,6 +26,7 @@
 //   --blast                         a grenade fireball ahead (use --frames 20)
 //   --heli                          the reinforcement helicopter hovering near you, unloading (use --frames 60)
 //   --crouch                        crouched
+//   --air H                         held H (game units, 0.4 = a crate) off the ground every frame, as if mid-jump (screenshots)
 //   --pitch RADIANS                 look up (+) or down (-)
 //   --shatter                       break every other window pane (screenshots)
 //   --attach W A B C D E F          fit six attachment ids (0 = none) to weapon W
@@ -171,6 +172,7 @@ int main(int argc, char** argv) {
     double pitchShot = 0;
     bool hasPitch = false;
     bool crouchShot = false;
+    double airShot = -1;
     bool blastShot = false;
     bool killShot = false;
     bool heliShot = false;
@@ -319,6 +321,8 @@ int main(int argc, char** argv) {
             heliShot = true;
         } else if (std::strcmp(argv[i], "--crouch") == 0) {
             crouchShot = true;
+        } else if (std::strcmp(argv[i], "--air") == 0 && i + 1 < argc) {
+            airShot = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--pitch") == 0 && i + 1 < argc) {
             pitchShot = std::atof(argv[++i]);
             hasPitch = true;
@@ -593,6 +597,9 @@ int main(int argc, char** argv) {
                         InputState aim;
                         aim.aimHeld = true;
                         game.setInput(aim);
+                    }
+                    if (scripted && airShot >= 0) {
+                        game.setAirForShot(airShot);
                     }
                     {
                         PERF_SCOPE("updateGame");

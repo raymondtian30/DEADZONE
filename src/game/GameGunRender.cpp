@@ -569,6 +569,14 @@ void Game::aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gu
     }
 }
 
+// How far the gun sits below its usual place: lower in a crouch, and lagging while in the air. Only the height
+// above what you stand on counts (on a crate jumpH is the crate's height, and the gun must not sink there), and
+// down the sights the drop fades out so the sight stays on the crosshair through a jump.
+double Game::viewmodelDrop() const {
+    const double air = std::max(0.0, player.jumpH - supportAt(player.x, player.y, 22));
+    return (player.crouchAmount * 0.05 + air * 0.12) * (1.0 - ads01);
+}
+
 m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     using namespace m3;
     gunmodel::Pose hip = gunmodel::hipPose(player.slotWeapon[player.weapon]);
@@ -597,7 +605,7 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
 
     // The gun sits lower in a crouch, but down the sights it must stay lined up with the crosshair, so the
     // drop fades out as the sights come up (the lowered eye already comes from the camera).
-    pos.y -= player.crouchAmount * 0.05 * (1.0 - ads01) + player.jumpH * 0.12;
+    pos.y -= viewmodelDrop();
 
     gunmodel::ReloadTilt rt = gunmodel::reloadTilt(player.slotWeapon[player.weapon], reloadDip() * (1.0 - a));
     if (inspectT >= 0) {

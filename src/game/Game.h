@@ -423,6 +423,7 @@ public:
     void heliForShot();   // screenshots: the reinforcement helicopter already hovering near you, in view
     void demoBlast() { addBlastEffect(player.x + std::cos(player.angle) * 420, player.y + std::sin(player.angle) * 420, 1.0); }
     void setCrouchForShot(double c) { player.crouched = c > 0; player.crouchAmount = c; }
+    void setAirForShot(double h) { player.jumpH = h; player.jumpV = 0; }
     void frameNearestEnemy();
     void dropDemoGrenade();
     void dropDemoSmoke(double dist);   // screenshots: a spread smoke cloud `dist` units ahead
@@ -983,6 +984,7 @@ private:
     gunmodel::Params viewmodelParams() const;
     void aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gun) const;
     m3::Xform viewmodelPose(const gunmodel::Result& gun) const;
+    double viewmodelDrop() const;
     // What drawViewmodel draws: the gun built for this moment, its pose, camera and light.
     struct ViewmodelSetup {
         gunmodel::Result gun;
