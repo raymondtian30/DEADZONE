@@ -267,19 +267,15 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     groundTilt.reset();
     restoreNearer(g, pose.x - pose.height * 0.9, pose.feetY - pose.height * 0.2, pose.x + pose.height * 0.9,
                   pose.feetY + pose.height * 0.12, distance, drop != 0);
-    double theta = 0, buckle = 1;
-    if (enemy.dead) {
-        // Crumple: the knees give, the body buckles, then it topples to one side about the feet with a small
-        // bounce as it lands.
-        const double t = enemy.deathT;
-        const double side = 1.0;   // replaced by the skeleton (Task 3)
-        buckle = 1.0 - 0.2 * std::sin(std::min(1.0, t / 0.28) * kPi / 2);
-        const double u = std::max(0.0, std::min(1.0, (t - 0.12) / 0.62));
-        const double topple = 1.0 - std::pow(1.0 - u, 2.4);
-        const double bounce = u >= 1.0 ? 0.05 * std::exp(-(t - 0.74) * 7.0) * std::sin((t - 0.74) * 22.0) : 0.0;
-        theta = side * (1.47 * topple + bounce);   // ends lying flat, never past it
+    double facing = enemy.facing;
+    m3::V3 joints[rag::POINT_COUNT];
+    if (enemy.dead && enemy.rag.active) {
+        // A body is drawn as its physics skeleton lies (crumpled, slumped against a wall, draped over cover).
+        ragdollToModel(enemy.rag, enemy.x, enemy.y, 0.52 * WALL_WORLD_HEIGHT, joints);
+        pose.rag = joints;
+        facing = 0;
     }
-    drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop) * WALL_WORLD_HEIGHT, enemy.facing, theta, buckle, drop != 0);
+    drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop) * WALL_WORLD_HEIGHT, facing, 0, 1, drop != 0);
 
     // A sniper taking aim: his scope glints and a thin laser reaches out toward you, brighter as the shot nears.
     if (enemy.type == EnemyType::Sniper && !enemy.dead && enemy.aimT > bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN
@@ -353,7 +349,8 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         return;
     }
     const double tall = 0.52 * WALL_WORLD_HEIGHT;
-    const m3::Model model = buildSoldierModel(pose, look, pose.height > 60);
+    const m3::Model model = pose.rag != nullptr ? buildSoldierRagdollModel(pose.rag, look, pose.height > 60, pose.weapon)
+                                                : buildSoldierModel(pose, look, pose.height > 60);
     const m3::Mat3 body = m3::Mat3::rotZ(topple) * m3::Mat3::scale(tall, tall * squash, tall);
     double lift = 0;   // a body toppling about its feet would sink its far shoulder into the floor
     if (topple != 0) {

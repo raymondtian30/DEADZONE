@@ -5498,6 +5498,30 @@ TEST(a_grenade_throws_a_lying_body) {
     CHECK(std::hypot(t.enemies()[0].x - before.x, t.enemies()[0].y - before.y) > 20);
 }
 
+TEST(the_ragdoll_model_lies_where_the_skeleton_lies) {
+    rag::Ragdoll r;
+    r.start(1000, 1000, 0, 0.7, 88.4, 0);
+    FlatWorld w;
+    settle(r, w, 5);
+    m3::V3 j[rag::POINT_COUNT];
+    ragdollToModel(r, r.pelvis().x, r.pelvis().y, 88.4, j);
+    SoldierLook look;
+    const m3::Model m = buildSoldierRagdollModel(j, look, true, 0);
+    CHECK(!m.polys.empty());
+    double x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, y1 = -1e9;
+    for (const m3::Poly3& p : m.polys) {
+        for (int i = 0; i < p.n; i++) {
+            x0 = std::min(x0, p.p[i].x);
+            x1 = std::max(x1, p.p[i].x);
+            z0 = std::min(z0, p.p[i].z);
+            z1 = std::max(z1, p.p[i].z);
+            y1 = std::max(y1, p.p[i].y);
+        }
+    }
+    CHECK(y1 < 0.35);                                  // lying, not standing (a standing soldier is 1 tall)
+    CHECK(std::max(x1 - x0, z1 - z0) > 0.6);           // stretched out along the ground
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});

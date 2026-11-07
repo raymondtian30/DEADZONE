@@ -179,12 +179,19 @@ struct SoldierPose {
     double aimPitch = 0;   // radians up of the shouldered rifle
     int weapon = 0;        // 0 rifle, 1 machine gun, 2 scoped sniper rifle (EnemyType)
     double alpha = 1;      // 0..1 opacity of the figure (a body fading out before it is cleared)
+    const m3::V3* rag = nullptr;   // a body: rag::POINT_COUNT joints in model space (ragdollToModel) instead of a pose
 };
 
 // The soldier as a 3D figure, one unit tall with the feet at the origin, facing +z (x to his right, y up):
 // jointed legs and arms (the hands stay on the rifle), plate carrier with pouches, helmet, face gear, pack, and
 // camouflage on the clothes. Colours are unlit; the rasteriser lights them.
 m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, bool detail);
+// A body lying where its physics skeleton lies: `j` holds rag::POINT_COUNT joints in model space (one unit is the
+// soldier's height, y up, the feet's floor at y = 0). `weapon` as SoldierPose::weapon.
+m3::Model buildSoldierRagdollModel(const m3::V3* j, const SoldierLook& look, bool detail, int weapon);
+// A skeleton's world points in the model space of a soldier drawn at (ox, oy) facing 0 (world +x is model +z, world
+// +y is model +x), `tall` world units to one model unit.
+void ragdollToModel(const rag::Ragdoll& r, double ox, double oy, double tall, m3::V3* out);
 // How a soldier moving at this many units a second steps: 0 walking .. 1 running, and the gait phase covered per
 // second at that speed and gait (matched to the model's stride, so planted feet keep their place).
 double runBlend(double speed);

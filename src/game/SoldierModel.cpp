@@ -281,6 +281,58 @@ double gaitRate(double speed, double run) {
     return 2 * kPi * speed / cycle;
 }
 
+// The torso in the pelvis frame (y up from the hips): uniform, belt, plate carrier with pouches and radio, pack, neck.
+static void addTorso(Model& up, const SoldierLook& lk, bool detail) {
+    const bool camo = true;
+    const RGBA gear = lk.gear;
+    cloth(up, lk.uniform, camo);
+    up.box({-0.088, 0.03, -0.056}, {0.088, 0.135, 0.058}, lk.uniform);    // belly
+    up.box({-0.114, 0.12, -0.066}, {0.114, 0.29, 0.07}, lk.uniform);      // chest
+    for (int s = -1; s <= 1; s += 2) {
+        up.ellipsoid({s * 0.118, 0.272, 0.0}, {0.052, 0.046, 0.058}, 8, 5, lk.uniform);   // shoulders
+    }
+    plain(up);
+    up.box({-0.1, 0.045, -0.067}, {0.1, 0.08, 0.067}, gear);   // belt
+    if (detail) {
+        up.box({-0.014, 0.05, 0.067}, {0.014, 0.075, 0.072}, RGBA(120, 116, 100));   // buckle
+    }
+    // Plate carrier: front and back plates, cummerbund, shoulder straps, mag pouches, radio.
+    cloth(up, lk.vest, true);
+    up.box({-0.102, 0.12, 0.062}, {0.102, 0.29, 0.094}, lk.vest);
+    up.box({-0.102, 0.12, -0.098}, {0.102, 0.29, -0.062}, lk.vest);
+    up.box({-0.112, 0.1, -0.078}, {0.112, 0.17, 0.08}, scaled(lk.vest, 0.9));
+    for (int s = -1; s <= 1; s += 2) {
+        up.box({s * 0.07 - 0.026, 0.288, -0.074}, {s * 0.07 + 0.026, 0.306, 0.078}, lk.vest);
+    }
+    for (int k = -1; k <= 1; k++) {
+        const double cx = k * 0.063;
+        up.box({cx - 0.026, 0.124, 0.094}, {cx + 0.026, 0.205, 0.121}, scaled(lk.vest, 0.92));
+        up.box({cx - 0.028, 0.19, 0.092}, {cx + 0.028, 0.212, 0.125}, scaled(lk.vest, 0.8));   // flap
+    }
+    plain(up);
+    up.box({-0.098, 0.212, 0.094}, {-0.06, 0.272, 0.114}, scaled(gear, 0.8));   // radio
+    if (detail) {
+        up.cylinder({-0.08, 0.272, 0.104}, {-0.098, 0.43, 0.08}, 0.004, 0.003, 4, RGBA(26, 26, 28));   // antenna
+        up.box({-0.04, 0.255, 0.094}, {0.04, 0.27, 0.098}, scaled(lk.vest, 0.55));                    // name tape
+        up.cylinder({0.05, 0.3, 0.07}, {0.04, 0.2, 0.1}, 0.005, 0.005, 4, scaled(lk.vest, 0.5));         // hydration tube
+    }
+    for (int s = -1; s <= 1; s += 2) {   // belt pouches
+        up.box({s * 0.1 - 0.02, 0.0, -0.035}, {s * 0.1 + 0.02, 0.075, 0.04}, scaled(gear, 1.1));
+    }
+    if (lk.pack != 3) {
+        const double pw = lk.pack == 1 ? 0.092 : lk.pack == 2 ? 0.075 : 0.085;
+        const double depth = lk.pack == 2 ? 0.035 : 0.055;
+        const double bottom = lk.pack == 2 ? 0.16 : 0.09;
+        const RGBA pc = lk.pack == 1 ? lk.uniformDark : gear;
+        up.box({-pw, bottom, -0.098 - depth}, {pw, 0.31, -0.098}, pc);
+        up.box({-pw * 0.85, 0.27, -0.102 - depth}, {pw * 0.85, 0.32, -0.096}, scaled(pc, 1.25));   // lid
+        if (lk.pack == 1) {
+            up.cylinder({pw * 0.6, 0.31, -0.13}, {pw * 0.75, 0.52, -0.15}, 0.004, 0.003, 4, RGBA(26, 26, 28));
+        }
+    }
+    up.cylinder({0, 0.29, 0.0}, {0, 0.372, 0.008}, 0.033, 0.03, 8, scaled(lk.skin, 0.88));   // neck
+}
+
 Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail) {
     Model body;
     body.detail = detail ? 2 : 1;
@@ -353,52 +405,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
     Model up;
     up.detail = detail ? 2 : 1;
     const double raise = std::max(0.0, std::min(1.0, p.raise));
-    cloth(up, lk.uniform, camo);
-    up.box({-0.088, 0.03, -0.056}, {0.088, 0.135, 0.058}, lk.uniform);    // belly
-    up.box({-0.114, 0.12, -0.066}, {0.114, 0.29, 0.07}, lk.uniform);      // chest
-    for (int s = -1; s <= 1; s += 2) {
-        up.ellipsoid({s * 0.118, 0.272, 0.0}, {0.052, 0.046, 0.058}, 8, 5, lk.uniform);   // shoulders
-    }
-    plain(up);
-    up.box({-0.1, 0.045, -0.067}, {0.1, 0.08, 0.067}, gear);   // belt
-    if (detail) {
-        up.box({-0.014, 0.05, 0.067}, {0.014, 0.075, 0.072}, RGBA(120, 116, 100));   // buckle
-    }
-    // Plate carrier: front and back plates, cummerbund, shoulder straps, mag pouches, radio.
-    cloth(up, lk.vest, true);
-    up.box({-0.102, 0.12, 0.062}, {0.102, 0.29, 0.094}, lk.vest);
-    up.box({-0.102, 0.12, -0.098}, {0.102, 0.29, -0.062}, lk.vest);
-    up.box({-0.112, 0.1, -0.078}, {0.112, 0.17, 0.08}, scaled(lk.vest, 0.9));
-    for (int s = -1; s <= 1; s += 2) {
-        up.box({s * 0.07 - 0.026, 0.288, -0.074}, {s * 0.07 + 0.026, 0.306, 0.078}, lk.vest);
-    }
-    for (int k = -1; k <= 1; k++) {
-        const double cx = k * 0.063;
-        up.box({cx - 0.026, 0.124, 0.094}, {cx + 0.026, 0.205, 0.121}, scaled(lk.vest, 0.92));
-        up.box({cx - 0.028, 0.19, 0.092}, {cx + 0.028, 0.212, 0.125}, scaled(lk.vest, 0.8));   // flap
-    }
-    plain(up);
-    up.box({-0.098, 0.212, 0.094}, {-0.06, 0.272, 0.114}, scaled(gear, 0.8));   // radio
-    if (detail) {
-        up.cylinder({-0.08, 0.272, 0.104}, {-0.098, 0.43, 0.08}, 0.004, 0.003, 4, RGBA(26, 26, 28));   // antenna
-        up.box({-0.04, 0.255, 0.094}, {0.04, 0.27, 0.098}, scaled(lk.vest, 0.55));                    // name tape
-        up.cylinder({0.05, 0.3, 0.07}, {0.04, 0.2, 0.1}, 0.005, 0.005, 4, scaled(lk.vest, 0.5));         // hydration tube
-    }
-    for (int s = -1; s <= 1; s += 2) {   // belt pouches
-        up.box({s * 0.1 - 0.02, 0.0, -0.035}, {s * 0.1 + 0.02, 0.075, 0.04}, scaled(gear, 1.1));
-    }
-    if (lk.pack != 3) {
-        const double pw = lk.pack == 1 ? 0.092 : lk.pack == 2 ? 0.075 : 0.085;
-        const double depth = lk.pack == 2 ? 0.035 : 0.055;
-        const double bottom = lk.pack == 2 ? 0.16 : 0.09;
-        const RGBA pc = lk.pack == 1 ? lk.uniformDark : gear;
-        up.box({-pw, bottom, -0.098 - depth}, {pw, 0.31, -0.098}, pc);
-        up.box({-pw * 0.85, 0.27, -0.102 - depth}, {pw * 0.85, 0.32, -0.096}, scaled(pc, 1.25));   // lid
-        if (lk.pack == 1) {
-            up.cylinder({pw * 0.6, 0.31, -0.13}, {pw * 0.75, 0.52, -0.15}, 0.004, 0.003, 4, RGBA(26, 26, 28));
-        }
-    }
-    up.cylinder({0, 0.29, 0.0}, {0, 0.372, 0.008}, 0.033, 0.03, 8, scaled(lk.skin, 0.88));   // neck
+    addTorso(up, lk, detail);
 
     // Head.
     const Model head = buildHead(lk, detail);
@@ -477,5 +484,112 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
     const double tilt = -hipTilt * 2.6 + std::sin(p.idle * 0.55) * 0.012 * still;
     body.appendXf(up, Mat3::rotZ(-p.lean * 0.22 + tilt) * Mat3::rotX(-leanFwd) * Mat3::rotY(twist),
                   {shiftX * 0.8, pelvisY + breath * 0.003 * still, 0});
+    return body;
+}
+
+// ---- the body as its physics skeleton lies ----
+
+namespace {
+
+// A rotation whose columns are the model's right, up and forward axes.
+Mat3 frame(V3 right, V3 up, V3 fwd) {
+    Mat3 m;
+    m.m[0] = right.x; m.m[1] = up.x; m.m[2] = fwd.x;
+    m.m[3] = right.y; m.m[4] = up.y; m.m[5] = fwd.y;
+    m.m[6] = right.z; m.m[7] = up.z; m.m[8] = fwd.z;
+    return m;
+}
+
+// Up along `up`, right as near `rightHint` as it can be while square to it.
+Mat3 frameUp(V3 up, V3 rightHint) {
+    up = m3::normalized(up);
+    V3 right = rightHint - up * m3::dot(rightHint, up);
+    if (m3::length(right) < 1e-6) {
+        right = std::fabs(up.x) < 0.9 ? V3{1, 0, 0} : V3{0, 0, 1};
+        right = m3::normalized(right - up * m3::dot(right, up));
+    } else {
+        right = m3::normalized(right);
+    }
+    return frame(right, up, m3::cross(right, up));
+}
+
+} // namespace
+
+void ragdollToModel(const rag::Ragdoll& r, double ox, double oy, double tall, V3* out) {
+    for (int i = 0; i < rag::POINT_COUNT; i++) {
+        out[i] = {(r.p[i].y - oy) / tall, r.p[i].z / tall, (r.p[i].x - ox) / tall};
+    }
+}
+
+Model buildSoldierRagdollModel(const V3* j, const SoldierLook& lk, bool detail, int weapon) {
+    Model body;
+    body.detail = detail ? 2 : 1;
+    const bool camo = true;
+    const RGBA gear = lk.gear;
+    // The torso's frame: up the spine, right across the shoulders.
+    const V3 right = j[rag::R_SHOULDER] - j[rag::L_SHOULDER];
+    const Mat3 torso = frameUp(j[rag::NECK] - j[rag::PELVIS], right);
+    const V3 fwd{torso.m[2], torso.m[5], torso.m[8]};
+
+    // Legs.
+    for (int s = -1; s <= 1; s += 2) {
+        const V3 hip = j[s < 0 ? rag::L_HIP : rag::R_HIP];
+        const V3 knee = j[s < 0 ? rag::L_KNEE : rag::R_KNEE];
+        const V3 foot = j[s < 0 ? rag::L_FOOT : rag::R_FOOT];
+        cloth(body, lk.pants, camo);
+        body.cylinder(hip, knee, 0.054, 0.043, 8, lk.pants);
+        body.ellipsoid(knee, {0.043, 0.043, 0.043}, 8, 4, lk.pants);
+        body.cylinder(knee, foot, 0.041, 0.031, 8, lk.pants);
+        plain(body);
+        const V3 f = m3::normalized(knee - hip) - m3::normalized(foot - knee);
+        const V3 out = m3::length(f) < 0.2 ? fwd : m3::normalized(f);
+        body.ellipsoid(knee + out * 0.034, {0.036, 0.042, 0.026}, 8, 4, gear);   // knee pad
+        // Boot: along the body's forward, square to the shin.
+        const RGBA boot = mix(gear, RGBA(120, 104, 80), 0.35);
+        Model bootM;
+        bootM.box({-0.034, -0.048, -0.045}, {0.034, 0.03, 0.09}, boot);
+        if (detail) {
+            bootM.box({-0.036, -0.05, -0.047}, {0.036, -0.038, 0.092}, scaled(boot, 0.45));   // sole
+        }
+        const Mat3 shin = frameUp(knee - foot, right);
+        body.appendXf(bootM, shin, foot);
+    }
+    // Hips and torso.
+    cloth(body, lk.pants, camo);
+    {
+        Model hips;
+        hips.box({-0.096, -0.05, -0.062}, {0.096, 0.07, 0.062}, lk.pants);
+        body.appendXf(hips, torso, j[rag::PELVIS]);
+    }
+    plain(body);
+    Model up;
+    up.detail = body.detail;
+    addTorso(up, lk, detail);
+    body.appendXf(up, torso, j[rag::PELVIS]);
+    // Head: up from the neck, turned with the shoulders.
+    body.appendXf(buildHead(lk, detail), frameUp(j[rag::HEAD] - j[rag::NECK], right), j[rag::HEAD]);
+    // Arms, limp.
+    for (int s = -1; s <= 1; s += 2) {
+        const V3 sh = j[s < 0 ? rag::L_SHOULDER : rag::R_SHOULDER];
+        const V3 el = j[s < 0 ? rag::L_ELBOW : rag::R_ELBOW];
+        const V3 hand = j[s < 0 ? rag::L_HAND : rag::R_HAND];
+        cloth(body, lk.uniform, camo);
+        body.cylinder(sh, el, 0.038, 0.032, 8, lk.uniform);
+        body.ellipsoid(el, {0.032, 0.032, 0.032}, 6, 4, lk.uniform);
+        body.cylinder(el, hand, 0.032, 0.026, 8, lk.uniform);
+        plain(body);
+        body.ellipsoid(hand, {0.024, 0.03, 0.027}, 8, 4, gear);   // glove
+    }
+    // The dropped rifle: butt at its point, barrel toward the muzzle point, lying on its side.
+    {
+        const V3 along = m3::normalized(j[rag::GUN_MUZZLE] - j[rag::GUN_BUTT]);
+        V3 side = m3::cross(V3{0, 1, 0}, along);
+        if (m3::length(side) < 1e-6) {
+            side = {1, 0, 0};
+        }
+        side = m3::normalized(side);
+        const V3 upv = m3::cross(along, side);
+        body.appendXf(buildRifle(false, detail, weapon), frame(upv, side * -1.0, along), j[rag::GUN_BUTT]);
+    }
     return body;
 }
