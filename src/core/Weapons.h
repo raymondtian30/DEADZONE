@@ -35,6 +35,11 @@ enum WeaponId {
     UMP45,
     P90,
     VECTOR,
+    M110,
+    SVD,
+    MK14,
+    AWM,
+    M82,
     WEAPON_COUNT
 };
 
@@ -221,6 +226,36 @@ inline const WeaponDef& def(int id) {
          cfg::toRadians(1.05), 0.55, 2.6, 0.005, 1.2,
          bal::NOISE_RIFLE - 13, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.95, 1.06, 0.82,
          0.42, 1.00, 0.58, 0.92, 0.64},
+        {"M110 SASS", "MARKSMAN RIFLE", true, GunStyle::Sniper, Report::Sniper,
+         "Semi-auto 7.62 marksman rifle: shot after shot without working a bolt, a lighter scope than the M24.",
+         70, 1, 0.25, kSemi, 20, 100, 2.3,
+         cfg::toRadians(0.15), 2.4, 10, 0.022, 2.0,
+         bal::NOISE_RIFLE + 3, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 8.0, 0.95, 1.10,
+         0.80, 0.30, 0.90, 0.45, 0.30},
+        {"SVD DRAGUNOV", "MARKSMAN RIFLE", true, GunStyle::Sniper, Report::Sniper,
+         "7.62x54R semi-auto with a PSO scope: ten rounds, long reach, a stiff kick.",
+         75, 1, 0.30, kSemi, 10, 60, 2.4,
+         cfg::toRadians(0.18), 2.6, 11, 0.024, 2.0,
+         bal::NOISE_RIFLE + 4, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 7.5, 0.95, 1.12,
+         0.84, 0.24, 0.86, 0.40, 0.28},
+        {"MK 14 EBR", "MARKSMAN RIFLE", true, GunStyle::Sniper, Report::Sniper,
+         "An M14 in a railed chassis: the quickest of the scoped rifles, 20 rounds, low power scope.",
+         66, 1, 0.20, kSemi, 20, 120, 2.2,
+         cfg::toRadians(0.20), 2.2, 11, 0.023, 1.9,
+         bal::NOISE_RIFLE + 3, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 7.0, 0.93, 1.06,
+         0.76, 0.38, 0.84, 0.42, 0.30},
+        {"AWM", "SNIPER RIFLE", true, GunStyle::Sniper, Report::Sniper,
+         ".338 Lapua bolt action: one shot from very far, five rounds, a slow bolt.",
+         120, 1, 1.2, kSemi, 5, 30, 3.0,
+         cfg::toRadians(0.04), 3.0, 15, 0.032, 2.4,
+         bal::NOISE_RIFLE + 6, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 12.0, 0.92, 1.16,
+         1.00, 0.06, 1.00, 0.24, 0.22},
+        {"BARRETT M82", "ANTI-MATERIEL RIFLE", true, GunStyle::Sniper, Report::Sniper,
+         ".50 BMG semi-auto: nothing stops it. Huge kick, very loud, heavy to carry.",
+         160, 1, 0.5, kSemi, 10, 40, 3.4,
+         cfg::toRadians(0.08), 3.2, 22, 0.05, 2.6,
+         bal::NOISE_RIFLE + 8, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 11.0, 0.85, 1.22,
+         1.00, 0.16, 0.92, 0.10, 0.05},
     };
     return kDefs[id];
 }
@@ -256,6 +291,11 @@ inline const Traits& traits(int id) {
         {Action::SelfLoading, 0, false, "ump45", 8},      // .45 ACP
         {Action::SelfLoading, 1, false, "p90", 9},        // 5.7x28; its ring sight
         {Action::SelfLoading, 0, false, "vector", 8},     // .45 ACP
+        {Action::SelfLoading, 2, false, "m110", 5},       // .308
+        {Action::SelfLoading, 2, false, "svd", 10},       // 7.62x54R
+        {Action::SelfLoading, 2, false, "mk14", 5},       // .308
+        {Action::Bolt, 2, false, "awm", 11},              // .338 Lapua
+        {Action::SelfLoading, 2, false, "m82", 12},       // .50 BMG
     };
     return kTraits[id < 0 || id >= WEAPON_COUNT ? 0 : id];
 }

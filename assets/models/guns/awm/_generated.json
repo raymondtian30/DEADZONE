@@ -1,0 +1,11 @@
+{
+ "name": "awm",
+ "kind": "gun",
+ "parts": {
+  "body": 7592,
+  "bolt": 776,
+  "trigger": 20,
+  "mag": 152,
+  "mag_extended": 152
+ }
+}

@@ -45,6 +45,7 @@ struct Params {
 struct Result {
     m3::Model model;
     m3::V3 muzzle;      // tip of the barrel / can
+    double barrelZ = 0; // where the bare barrel ends (a long gun: a muzzle device starts there), metres along the bore
     m3::V3 sight;       // where the eye lines up when aiming
     m3::V3 railSpot[4];  // where the rails are, for clicking: top, right, left, underneath
     m3::V3 muzzleSpot;  // where the muzzle device is clicked (gunsmith)

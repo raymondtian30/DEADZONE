@@ -1,0 +1,12 @@
+{
+ "name": "m82",
+ "kind": "gun",
+ "parts": {
+  "body": 6760,
+  "muzzle": 900,
+  "mag": 152,
+  "mag_extended": 140,
+  "charging_handle": 400,
+  "trigger": 20
+ }
+}

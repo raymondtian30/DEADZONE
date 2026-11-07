@@ -1,0 +1,12 @@
+{
+ "name": "svd",
+ "kind": "gun",
+ "parts": {
+  "body": 6572,
+  "muzzle": 476,
+  "mag": 364,
+  "mag_extended": 376,
+  "charging_handle": 664,
+  "trigger": 20
+ }
+}

@@ -68,7 +68,7 @@ def build():
                   (-260, -28), (UP_R - 14, -18)], -15, 15)
     stock = cut(stock, slab([(-190, 4), (-310, 8), (-340, 6), (-344, -70), (-310, -52), (-190, -12)], -17, 17))
     body.add(rounded(stock, 4.0, axis="y"), "polymer_tan")
-    body.add(box(-330, -230, -16, 16, 30, 40), "polymer_tan")             # cheek riser
+    body.add(box(-330, -230, -14, 14, 19, 31), "polymer_tan")             # cheek riser, on the stock's top
     body.add(box(-390, -380, -17, 17, -106, 32), "rubber")                # butt pad
 
     # ---- moving parts ----

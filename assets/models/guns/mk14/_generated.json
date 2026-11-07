@@ -1,0 +1,12 @@
+{
+ "name": "mk14",
+ "kind": "gun",
+ "parts": {
+  "body": 5316,
+  "muzzle": 700,
+  "mag": 372,
+  "mag_extended": 388,
+  "charging_handle": 600,
+  "trigger": 20
+ }
+}

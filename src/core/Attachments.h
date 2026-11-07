@@ -153,7 +153,7 @@ inline bool fits(int weapon, int id) {
         case SCOPE8:
             return st == GunStyle::Sniper;
         case IRON_SIGHTS:
-            return loadout::traits(weapon).stockOptic != 0;   // the guns that come with a red dot or a scope
+            return weapon == loadout::M4 || weapon == loadout::SNIPER;   // the guns with open sights under their stock optic
         case COMPENSATOR:
             return st != GunStyle::Shotgun && st != GunStyle::Revolver && st != GunStyle::Pistol;
         case FLASH_HIDER:
@@ -185,6 +185,11 @@ inline unsigned nativeRails(int weapon) {
         case loadout::MP7:                    // its foregrip folds out from under: no under rail
         case loadout::P90: return RAIL_TOP | RAIL_SIDES;
         case loadout::VECTOR: return RAIL_TOP | RAIL_UNDER;
+        case loadout::M110:
+        case loadout::MK14: return RAIL_TOP | RAIL_SIDES | RAIL_UNDER;
+        case loadout::SVD:                    // its scope mount, treated as a top rail
+        case loadout::M82: return RAIL_TOP;
+        case loadout::AWM: return RAIL_TOP | RAIL_UNDER;
         case loadout::SNIPER: return RAIL_TOP | RAIL_UNDER;
         case loadout::MACHINE_PISTOL: return RAIL_UNDER;
         default: return 0u;

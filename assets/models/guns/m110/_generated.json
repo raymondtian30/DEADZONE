@@ -1,0 +1,12 @@
+{
+ "name": "m110",
+ "kind": "gun",
+ "parts": {
+  "body": 8992,
+  "muzzle": 332,
+  "mag": 376,
+  "mag_extended": 388,
+  "charging_handle": 152,
+  "trigger": 16
+ }
+}

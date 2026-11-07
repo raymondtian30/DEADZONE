@@ -3855,7 +3855,8 @@ TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_li
                           attach::def(id).name);
             }
             if (attach::def(id).slot == attach::MUZZLE) {
-                CHECK_MSG(gun.muzzle.z > stock.muzzle.z - 1e-6, "%s + %s: muzzle moved back", def(w).name,
+                // Never behind the barrel's end (it may be shorter than a big stock brake it replaces).
+                CHECK_MSG(gun.muzzle.z > gun.barrelZ + 0.005, "%s + %s: muzzle behind the barrel", def(w).name,
                           attach::def(id).name);
             }
         }
@@ -5955,6 +5956,38 @@ TEST(the_new_smgs_are_in_with_their_own_numbers) {
     CHECK(def(VECTOR).recoil < def(UMP45).recoil);            // the Vector's recoil system
     CHECK(def(UMP45).noiseDb < def(MP7).noiseDb);             // subsonic .45
     CHECK(def(P90).magSize > def(SMG).magSize);
+}
+
+TEST(the_new_marksman_and_sniper_rifles_are_in_with_their_own_numbers) {
+    using namespace loadout;
+    struct Want { int id; const char* name; int mag; Action action; int calibre; unsigned rails; };
+    const Want want[] = {
+        {M110, "M110 SASS", 20, Action::SelfLoading, inv::C_308, attach::RAIL_TOP | attach::RAIL_SIDES | attach::RAIL_UNDER},
+        {SVD, "SVD DRAGUNOV", 10, Action::SelfLoading, inv::C_762X54R, attach::RAIL_TOP},
+        {MK14, "MK 14 EBR", 20, Action::SelfLoading, inv::C_308, attach::RAIL_TOP | attach::RAIL_SIDES | attach::RAIL_UNDER},
+        {AWM, "AWM", 5, Action::Bolt, inv::C_338, attach::RAIL_TOP | attach::RAIL_UNDER},
+        {M82, "BARRETT M82", 10, Action::SelfLoading, inv::C_50BMG, attach::RAIL_TOP},
+    };
+    for (const Want& w : want) {
+        const WeaponDef& d = def(w.id);
+        CHECK_MSG(std::string(d.name) == w.name && d.primary && d.style == GunStyle::Sniper, "%s", d.name);
+        CHECK_MSG(d.magSize == w.mag && traits(w.id).action == w.action, "%s", d.name);
+        CHECK_MSG(inv::calibreOf(w.id) == w.calibre && attach::nativeRails(w.id) == w.rails, "%s", d.name);
+        CHECK_MSG(traits(w.id).stockOptic == 2 && attach::effective(w.id, attach::Fit{}).scoped, "%s scope", d.name);
+        CHECK_MSG(gunmodel::hasModelFiles(w.id), "%s model", d.name);
+        CHECK_MSG(!attach::fits(w.id, attach::IRON_SIGHTS), "%s: no iron sights modelled", d.name);
+        for (int o = 0; o < WEAPON_COUNT; o++) {
+            CHECK_MSG(o == w.id || def(o).damage != d.damage || def(o).fireDelay != d.fireDelay || def(o).magSize != d.magSize,
+                      "%s same as %s", d.name, def(o).name);
+        }
+    }
+    // The semi-autos fire faster than the bolt guns; the .338 and .50 hit hardest.
+    CHECK(def(M110).fireDelay < def(SNIPER).fireDelay && def(MK14).fireDelay < def(AWM).fireDelay);
+    CHECK(def(AWM).damage > def(SNIPER).damage && def(M82).damage > def(AWM).damage && def(M82).recoil > def(AWM).recoil);
+    // Iron sights are only offered on guns that have them modelled.
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        CHECK_MSG(attach::fits(w, attach::IRON_SIGHTS) == (w == M4 || w == SNIPER), "%s", def(w).name);
+    }
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
@@ -8211,8 +8244,8 @@ TEST(iron_sights_replace_the_stock_red_dot_and_scope_and_a_finish_is_kept_per_pa
             f[attach::RAIL] = attach::RAIL_KIT;   // a gun without rails wears the handguard rail here
         }
         f.clampMounts(w);
-        if (!(f.rails(w) & attach::RAIL_SIDES)) {
-            continue;   // no side rails (M24, AUG, the pistols): not both
+        if (!(f.rails(w) & attach::RAIL_SIDES) || !attach::fits(w, attach::LASER_RED)) {
+            continue;   // no side rails (M24, AUG, the pistols), or no laser for it (the scoped rifles): not both
         }
         // Fitted the way the gunsmith fits them: each placed where there is room, the light clear of the laser.
         f.placeAnywhere(w, attach::LASER);

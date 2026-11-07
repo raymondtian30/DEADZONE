@@ -1897,6 +1897,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         }
     }
     out.muzzle = B::v(0, 0, tip);
+    out.barrelZ = B::v(0, 0, s.barrelEnd).z;
     {
         // The gunsmith's click spots for the magazine (a model-file gun's own magazine, else by magazine kind).
         static const double kMagY[6] = {-14, -14, -14, -14, -10, -3.6}, kMagZ[6] = {6.5, 8, 4.5, 5, 5, 0};
