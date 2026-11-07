@@ -132,20 +132,27 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Optic | 4x scope | $580 | Marksman scope: good reach, light on your feet |
 | Optic | 8x scope | $520 | Sniper rifle only: even more zoom, in a short, stubby tube |
 | Optic | Micro red dot | $130 | Tiny and light: the fastest sight to raise; a magnifier fits behind it |
+| Optic | Reflex sight | $170 | Open reflex sight on a low riser: wide view, very quick; a magnifier fits behind it |
+| Optic | 2x prism | $360 | Short prism scope with an etched reticle: a little zoom, light on the gun |
 | Optic | 1-6x LPVO | $640 | Variable scope for rifles and machine guns: starts at no zoom, the mouse wheel steps it up to full power (just under the 6x) while aiming |
 | Magnifier | 3x magnifier | $340 | Behind a red dot, holo or micro dot; middle mouse flips it in while aiming |
 | Muzzle | Compensator | $200 | Much less muzzle climb, slightly louder |
 | Muzzle | Flash hider | $160 | Shooting gives you away less |
 | Muzzle | Muzzle brake | $240 | Strongest recoil control; loud |
+| Muzzle | Triple-port brake | $230 | Strong recoil control; loud and flashy to the sides |
 | Muzzle | Linear comp | $190 | Throws the blast forward: less flash seen from the side, a bit less kick |
 | Grip | Vertical grip | $180 | Less kick and sway |
 | Grip | Angled grip | $180 | Faster to the shoulder |
 | Grip | Bipod | $210 | Steadier aim and recoil, a bit heavier |
+| Grip | Folding grip | $170 | Less kick, a little quicker than a fixed foregrip |
 | Grip | Hand stop | $90 | A little quicker on target, a little less kick |
 | Grip | Stubby grip | $150 | Most of a foregrip's control, less weight |
 | Magazine | Extended mag | $220 | 50% more rounds, a little slower reload |
-| Magazine | Drum magazine | $380 | Twice the rounds (rifles and SMGs), heavy and slow to change |
+| Magazine | Drum magazine | $380 | Twice the rounds (rifles and SMGs), heavy and slow to change; drawn as a real drum under the magazine well |
+| Magazine | Polymer magazine | $120 | Lighter: a touch quicker to reload and carry |
 | Magazine | Coupled mags | $240 | About 28% quicker reloads |
+| Laser | LAM | $260 | A laser and a light in one box: red beam, tighter hip fire |
+| Flashlight | High-output light | $190 | A long, very bright weapon light; heavier up front |
 | Laser | PEQ-15 | $320 | A laser box with a green beam: steadier hip fire, a little weight up front |
 | Mount | Optic mount / handguard rail | $120 / $90 | Give a gun without rails a top rail / side and under rails |
 | Laser | Red / green / IR laser | $140 / $210 / $260 | Tighter fire from the hip, with a visible beam and dot (IR only shows through night vision) |
@@ -263,7 +270,7 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 
 **Attachments, melee weapons and grenades from model files.** Every attachment has a model in a folder under `assets/models/attachments/`: the red dot (a hollow tube you look through), holographic sight, ACOG, 4x, 6x and 8x scopes, compensator, flash hider, muzzle brake, suppressor, vertical and angled foregrips, folded bipod, laser module (one model for red, green and IR) and weapon light. Each is read once in the background, cut down to at most 3,000 triangles and placed on the rail or the bore; an `align.txt` next to it can turn it, and set `scale_cm` or `sight_y`. The knife, machete, crowbar and tomahawk (`assets/models/melee/`) are drawn from their models in the swing, and the frag grenade, flashbang, decoy and smoke grenade (`assets/models/grenades/`) are drawn as 3D models wherever a grenade shows: in the throwing hand, in flight, on the ground and in the loadout menu. Pistols take no optics except the Desert Eagle (its barrel rail takes a red dot).
 
-**Material shine and texture.** Each part shines by its own material from the model file (metallic and roughness): bright steel pins and bolts catch a sharp highlight, anodised aluminium a softer sheen, polymer, wood and rubber hardly any. Each part also has a surface texture drawn per pixel by the renderer: steel is brushed in fine streaks along the gun, aluminium has a faint anodised grain, polymer and rubber are stippled, and wood shows its grain.
+**Material shine and texture.** Each part shines by its own material from the model file (metallic and roughness): bright steel pins and bolts catch a sharp highlight, anodised aluminium a softer sheen, polymer, wood and rubber hardly any. The red dot, holographic sight and laser were rebuilt in more detail (flip-up lens caps and ribs on the red dot, an arched hood with side cut-outs and a battery cap on the holo, a slim laser module with a recessed emitter and adjusters). Each part also has a surface texture drawn per pixel by the renderer: steel is brushed in fine streaks along the gun, aluminium has a faint anodised grain, polymer and rubber are stippled, and wood shows its grain.
 
 **Remodelled from photos.** The guns are being rebuilt against real reference photographs, compared side by side with a render of the model: so far the M4A1 (taller receiver, long curved 30-round magazine, SOPMOD-style stock, vented quad rail), the AK-74 (near-level stock of the right height, deeper receiver), the MP5A3 (slim handguard from the magazine well to the front sight) the M24 (H-S Precision stock with a vertical wrist, the action and barrel sitting on it), the M249 (deep receiver and grip, shorter stock and barrel), the S&W 686 (4 in barrel, black rubber round-butt grip) the M9 (the slide drops into its open-top arch over the barrel) the Remington 870 (a stock that drops only a little, a longer pump forend), and of the newer guns the HK416 and M110 (the deeper AR lower and curved magazine), the AKM, Saiga-12 and RPK (the near-level AK stock), the SCAR-H and Mk 14 (tall upper, deep lower, solid stock), the UMP45 (deeper receiver), the P90 (its thumbhole and trigger loops, the magazine set into the top), the AWM (thumbhole stock with the action sitting on it), the PKM (deeper receiver) and all six pistols (grips about 35 mm shorter, so they stand as tall as the real ones, and a full-size trigger guard joined to the grip).
 
@@ -487,7 +494,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.44.0
+version 11.45.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

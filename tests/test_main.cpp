@@ -6299,6 +6299,40 @@ TEST(gun_surfaces_have_texture_by_material) {
     CHECK(brushed && stipple);
 }
 
+TEST(batch_3_last_attachments_and_the_drum) {
+    using namespace attach;
+    using loadout::M4; using loadout::AK; using loadout::LMG; using loadout::SNIPER;
+    CHECK(def(REFLEX).slot == OPTIC && !magnifies(REFLEX) && def(REFLEX).adsSpeed > 1.05);
+    CHECK(def(PRISM_2X).slot == OPTIC && magnifies(PRISM_2X) && def(PRISM_2X).adsFov > def(ACOG).adsFov);
+    CHECK(def(FOLDING_GRIP).slot == GRIP && def(TRIPLE_BRAKE).slot == MUZZLE && def(LIGHT_XL).slot == LIGHT);
+    CHECK(def(POLYMER_MAG).slot == MAG && def(LAM).slot == LASER && def(LIGHT_XL).laser == 4 && def(LAM).laser == 1);
+    CHECK(Fit{}.canFit(LMG, REFLEX) && Fit{}.canFit(LMG, PRISM_2X) && !fits(SNIPER, PRISM_2X));
+    Fit dot;
+    dot[OPTIC] = REFLEX;
+    CHECK(dot.canFit(LMG, MAGNIFIER_3X));   // a magnifier goes behind a reflex sight too
+    Fit poly;
+    poly[MAG] = POLYMER_MAG;
+    CHECK(effective(AK, poly).reloadTime < loadout::def(AK).reloadTime && effective(AK, poly).magSize == loadout::def(AK).magSize);
+    for (int id : {REFLEX, PRISM_2X, FOLDING_GRIP, TRIPLE_BRAKE, LIGHT_XL, LAM, DRUM_MAG}) {
+        CHECK_MSG(attachmodel::get(id) != nullptr, "%s model", def(id).name);
+    }
+    // The drum is drawn in place of the gun's own magazine.
+    gunmodel::Params gp;
+    gp.weapon = AK;
+    const size_t plain = gunmodel::build(gp).model.polys.size();
+    gp.fit[MAG] = DRUM_MAG;
+    CHECK(gunmodel::build(gp).model.polys.size() > plain + 200);
+    // The high-output light is drawn with its own model.
+    gunmodel::Params lp;
+    lp.weapon = M4;
+    lp.fit[LIGHT] = FLASHLIGHT;
+    lp.fit.clampMounts(M4);
+    const size_t small = gunmodel::build(lp).model.polys.size();
+    lp.fit[LIGHT] = LIGHT_XL;
+    lp.fit.clampMounts(M4);
+    CHECK(lp.fit[LIGHT] == LIGHT_XL && gunmodel::build(lp).model.polys.size() != small);
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});

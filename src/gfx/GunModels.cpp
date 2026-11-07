@@ -303,11 +303,12 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
         // A scope keeps its eyepiece where it always was (about z0 - 1), whatever its length; a sight is centred.
         const double zc = scope ? z0 - 1.0 + part->length * 0.5 : z0 + 6.0;
         const double aim = baseY + part->sightY;
-        const bool looksThrough = scope || optic == attach::ACOG;
+        const bool looksThrough = scope || optic == attach::ACOG || optic == attach::PRISM_2X;
         if (looksThrough) {
             // Aimed, the eye sits a fixed distance behind the ocular, so the gun is placed to put it there.
-            const double relief = optic == attach::ACOG ? 10.0 : 11.0;   // cm
-            const double boreR = optic == attach::ACOG ? 1.2 : 1.7, boreLen = optic == attach::ACOG ? 3.3 : 4.0;
+            const bool combat = optic == attach::ACOG || optic == attach::PRISM_2X;
+            const double relief = combat ? 10.0 : 11.0;   // cm
+            const double boreR = combat ? 1.2 : 1.7, boreLen = combat ? 3.3 : 4.0;
             const double zOc = zc - part->length * 0.5;
             if (aimed) {
                 addScopeThrough(b, *part, optic, baseY, zc, aim, relief, boreR, boreLen);
@@ -318,12 +319,12 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
             return {aim, (relief - zOc) * 0.01 / kEyeCloser};
         }
         addPart(b, *part, Mat3{}, 0, baseY, zc);
-        if (optic == attach::RED_DOT || optic == attach::HOLO || optic == attach::MICRO_DOT) {
+        if (optic == attach::RED_DOT || optic == attach::HOLO || optic == attach::MICRO_DOT || optic == attach::REFLEX) {
             const double zd = zc + part->length * 0.3;   // the dot, seen down the tube
             const double dr = optic == attach::HOLO ? 0.25 : 0.11;   // a red dot's dot is small (about 2 MOA of glass)
             b.emissive(-dr, aim - dr, zd, dr, aim - dr, zd, dr, aim + dr, zd, -dr, aim + dr, zd, RGBA(255, 70, 60));
         }
-        const double depth = optic == attach::RED_DOT || optic == attach::MICRO_DOT ? 0.30 : optic == attach::HOLO ? 0.29 : optic == attach::ACOG ? 0.34
+        const double depth = optic == attach::RED_DOT || optic == attach::MICRO_DOT || optic == attach::REFLEX ? 0.30 : optic == attach::HOLO ? 0.29 : optic == attach::ACOG ? 0.34
                 : sniperLong ? 0.40 : optic == attach::SCOPE4 ? 0.35 : 0.37;
         return {aim, depth};
     }
@@ -426,7 +427,7 @@ V3 addLaser(B& b, int laser, double x, double y, double z, int modelId = attach:
     const RGBA body(30, 31, 36);
     const RGBA lens = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : laser == 4 ? RGBA(255, 250, 225)
                                                                                            : RGBA(150, 80, 220);
-    if (const attachmodel::Part* part = fileAttach(laser == 4 ? attach::FLASHLIGHT : modelId)) {
+    if (const attachmodel::Part* part = fileAttach(laser == 4 && modelId == attach::LASER_RED ? attach::FLASHLIGHT : modelId)) {
         // A model file, made as if clamped on top of a rail: turned so its top faces away from the rail it is on,
         // its clamp on the rail face (1.1 cm in from where the built-in body's middle is).
         const double ang = std::fabs(x) > 0.1 ? (x > 0 ? -90.0 : 90.0) : (y > 0 ? 0.0 : 180.0);
@@ -1564,7 +1565,12 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     if (cg) {
         b.M.polys.clear();
         b.M.append(cg->body);
-        if (mr.magShown && (cg->hasMag || cg->hasMagExt)) {
+        const attachmodel::Part* drum = fitted(p, attach::MAG) == attach::DRUM_MAG ? fileAttach(attach::DRUM_MAG) : nullptr;
+        if (mr.magShown && drum != nullptr && cg->hasMag) {
+            // A drum: its feed tower in the well (its top at the magazine's feed lips), dropping out the same way.
+            SkinScope skin(b, p, attach::MAG);
+            addPart(b, *drum, Mat3{}, 0, cg->magTopY - md, cg->magTopZ);
+        } else if (mr.magShown && (cg->hasMag || cg->hasMagExt)) {
             // Drops out and goes back in with the reloading hand; the extended one when it is fitted and modelled.
             b.M.appendXf(extMag && cg->hasMagExt ? cg->magExt : cg->mag, Mat3{}, B::v(0, -md, 0));
             if (p.reload >= 0.5 && md > 0.6 && cg->hasMag) {
@@ -1624,7 +1630,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         // Slid forward or back, the optic keeps the same distance from the eye: the gun comes with it. (A scope or combat
         // sight is placed by its ocular, which z0 already includes.)
         const bool byOcular = opticId == attach::ACOG || opticId == attach::SCOPE4 || opticId == attach::SCOPE6
-                || opticId == attach::SCOPE8 || opticId == attach::LPVO;
+                || opticId == attach::SCOPE8 || opticId == attach::LPVO || opticId == attach::PRISM_2X;
         out.adsDepth = of.adsDepth - (byOcular && fileAttach(opticId) ? 0.0 : opticSlide * 0.01);
         out.opticMid = B::v(0, of.aimH + 1.2, z0 + 6.0);
         out.sight = B::v(0, aimH, -4);
@@ -1868,7 +1874,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         if (lightId != attach::NONE) {
             SkinScope skin(b, p, attach::LIGHT);
             const int sd = side(p.fit.lightSide);
-            out.lightLens = addLaser(b, 4, sideX[sd], sideY[sd], rz(rg.partRef + p.fit.lightSlide));
+            out.lightLens = addLaser(b, 4, sideX[sd], sideY[sd], rz(rg.partRef + p.fit.lightSlide), lightId);
         }
     }
     if (!p.suppressor && muzzleId != attach::NONE) {
@@ -2116,7 +2122,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             if (lightId != attach::NONE) {
                 SkinScope skin(b, p, attach::LIGHT);
                 const int sd = side(p.fit.lightSide);
-                out.lightLens = addLaser(b, 4, sideX[sd], sideY[sd], rg.partRef + p.fit.lightSlide);
+                out.lightLens = addLaser(b, 4, sideX[sd], sideY[sd], rg.partRef + p.fit.lightSlide, lightId);
             }
             tFileAttachments = files;
         });

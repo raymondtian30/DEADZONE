@@ -35,6 +35,8 @@ enum Id {
     HANDSTOP, STUBBY_GRIP,                  // under-rail grips
     LINEAR_COMP,                            // muzzle
     DRUM_MAG, FAST_MAG,                     // magazines
+    REFLEX, PRISM_2X,                       // optics: an open reflex sight, a 2x prism
+    FOLDING_GRIP, TRIPLE_BRAKE, LIGHT_XL, POLYMER_MAG, LAM,
     COUNT
 };
 
@@ -123,6 +125,20 @@ inline const Def& def(int id) {
          1, 0.94, 1, 1, 1.4, 2.0, 0.96, 0, 1, -1},
         {"COUPLED MAGS", "Two magazines clamped together: much quicker reloads.", MAG, 240,
          1, 0.98, 1, 1, 0.72, 1, 0.99, 0, 1, -1},
+        {"REFLEX SIGHT", "An open reflex sight on a low riser: wide view, very quick to raise.", OPTIC, 170,
+         1.0, 1.12, 0.98, 1, 1, 1, 1, 0, 1, -1},
+        {"2X PRISM", "A short prism scope: a little zoom, an etched reticle, light on the gun.", OPTIC, 360,
+         0.66, 0.92, 0.94, 1, 1, 1, 1, 0, 1, 1},
+        {"FOLDING GRIP", "A foregrip that folds away: less kick, a little quicker than a fixed one.", GRIP, 170,
+         1, 1.0, 0.97, 0.88, 1, 1, 1, 0, 1, -1},
+        {"TRIPLE-PORT BRAKE", "Big side ports: strong recoil control, loud and flashy to the sides.", MUZZLE, 230,
+         1, 1, 1, 0.68, 1, 1, 1, 3, 1.1, -1},
+        {"HIGH-OUTPUT LIGHT", "A long, very bright weapon light: lights deep into dark rooms, heavier up front.", LIGHT, 190,
+         1, 0.97, 1, 1, 1, 1, 0.995, 0, 1, -1, 1.0, 4},
+        {"POLYMER MAGAZINE", "Lighter magazines: a touch quicker to reload and to carry.", MAG, 120,
+         1, 1.02, 1, 1, 0.92, 1, 1.01, 0, 1, -1},
+        {"LAM", "A laser and a light in one box: a red beam for tighter hip fire.", LASER, 260,
+         1, 0.97, 1, 1, 1, 1, 0.995, 0, 1, -1, 0.78, 1},
     };
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
@@ -168,7 +184,20 @@ inline bool fits(int weapon, int id) {
         case OPTIC_MOUNT:
             return mountable(weapon);   // guns with no rails of their own that take a mount
         case MICRO_DOT:
+        case REFLEX:
             return loadout::traits(weapon).stockOptic != 2;
+        case PRISM_2X:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg;
+        case FOLDING_GRIP:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg;
+        case TRIPLE_BRAKE:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Lmg || st == GunStyle::Sniper;
+        case LIGHT_XL:
+            return !handgun;
+        case POLYMER_MAG:
+            return st != GunStyle::Revolver && st != GunStyle::Shotgun && st != GunStyle::Lmg;
+        case LAM:
+            return st != GunStyle::Sniper;
         case LPVO:
             return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Lmg;
         case PEQ15:
@@ -248,6 +277,8 @@ inline double opticLength(int weapon, int id) {
     switch (id) {
         case RED_DOT: return 4;
         case MICRO_DOT: return 3;
+        case REFLEX: return 3;
+        case PRISM_2X: return 10;
         case LPVO: return 27;
         case HOLO: return 9;
         case ACOG: return 14;
@@ -437,7 +468,7 @@ struct Fit {
     }
     // A sight the magnifier can sit behind: a red dot or holo, or the M4's own red dot.
     bool plainSight(int weapon) const {
-        return id[OPTIC] == RED_DOT || id[OPTIC] == HOLO || id[OPTIC] == MICRO_DOT
+        return id[OPTIC] == RED_DOT || id[OPTIC] == HOLO || id[OPTIC] == MICRO_DOT || id[OPTIC] == REFLEX
                 || (id[OPTIC] == NONE && loadout::traits(weapon).stockOptic == 1);
     }
     // Can this part go on this gun as it is fitted now (the rails it needs are there, no second magnifying optic)?

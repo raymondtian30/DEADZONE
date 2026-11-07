@@ -77,6 +77,13 @@ const char* folder(int id) {
         case attach::HANDSTOP: return "handstop";
         case attach::STUBBY_GRIP: return "stubby_grip";
         case attach::LINEAR_COMP: return "linear_comp";
+        case attach::DRUM_MAG: return "drum";
+        case attach::REFLEX: return "reflex";
+        case attach::PRISM_2X: return "prism";
+        case attach::FOLDING_GRIP: return "folding_grip";
+        case attach::TRIPLE_BRAKE: return "triple_brake";
+        case attach::LIGHT_XL: return "light_xl";
+        case attach::LAM: return "lam";
         default: return "";
     }
 }
@@ -168,6 +175,8 @@ bool loadFrom(const std::string& dir, int id, Part& out) {
         origin = {(lo.x + hi.x) / 2, lo.y, lo.z};
     } else if (slot == attach::GRIP) {
         origin = {(lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2};
+    } else if (slot == attach::MAG) {
+        origin = {(lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2};   // a drum hangs from the top of its feed tower
     }
     if (slot == attach::OPTIC) {
         // The sight line is the middle of the rear lens, not the middle of everything: a turret or a clamp on one side
