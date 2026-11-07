@@ -1985,6 +1985,18 @@ void Game::destroyWall(int wallIdx) {
     wallX0[i] = wallY0[i] = 100000000;
     wallX1[i] = wallY1[i] = -100000000;
     wallHeight[i] = 0.0f;
+    // A body lying on (or against) the prop that just went loses its support: it falls again.
+    for (Enemy& e : enemies) {
+        if (!e.dead || !e.rag.active) {
+            continue;
+        }
+        for (const rag::P3& q : e.rag.p) {
+            if (q.x > r.x - 12 && q.x < r.x + r.width + 12 && q.y > r.y - 12 && q.y < r.y + r.height + 12) {
+                e.rag.push(rag::PELVIS, 0, 0, 0);   // wakes it
+                break;
+            }
+        }
+    }
     invalidateWindowRows();
     navDirty = true;
 
@@ -2369,7 +2381,7 @@ void Game::updateProjectiles(double dt) {
             enemy.flash = std::max(0.0, enemy.flash - dt);
             if (enemy.dead) {
                 enemy.deathT = std::min(13.0, enemy.deathT + dt);
-                stepBody(enemy, dt, true);
+                stepBody(enemy, dt, &levels[0]);
             }
         }
     }
@@ -2378,31 +2390,83 @@ void Game::updateProjectiles(double dt) {
             continue;
         }
         enemy.deathT += dt;
-        stepBody(enemy, dt, false);
+        stepBody(enemy, dt);
     }
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
                                  [](const Enemy& en) { return en.dead && en.deathT > en.bodyLife; }),
                   enemies.end());
 }
 
-void Game::stepBody(Enemy& enemy, double dt, bool flat) {
+// The world a body falls in, read from a floor's walls: the one being played (the Game itself) or a stored one
+// (Game::LevelData), which keep their walls under the same names. Mirrors supportAt (what you can stand on) and
+// isFree / wallsIntersect (what you cannot pass).
+template <class L>
+struct BodyWorld : rag::World {
+    const L& l;
+    explicit BodyWorld(const L& level) : l(level) {}
+    int cell(double v, int n) const {
+        const int c = static_cast<int>(std::floor(v / GRID_CELL));
+        return c < 0 ? 0 : (c >= n ? n - 1 : c);
+    }
+    template <class F>
+    void wallsAt(double x, double y, double m, F&& f) const {
+        if (l.gridStart.empty()) {
+            return;
+        }
+        for (int cy = cell(y - m, l.gridH); cy <= cell(y + m, l.gridH); cy++) {
+            for (int cx = cell(x - m, l.gridW); cx <= cell(x + m, l.gridW); cx++) {
+                const int k = cy * l.gridW + cx;
+                for (int j = l.gridStart[k]; j < l.gridStart[k + 1]; j++) {
+                    const int i = l.gridItems[j];
+                    if (x - m < l.wallX1[i] && x + m > l.wallX0[i] && y - m < l.wallY1[i] && y + m > l.wallY0[i]) {
+                        f(i);
+                    }
+                }
+            }
+        }
+    }
+    double floorAt(double x, double y) const override {
+        double top = 0;
+        wallsAt(x, y, 2, [&](int i) {
+            const double h = l.wallHeight[i];
+            if (h > 0 && h <= bal::PERCH_MAX && !(l.wallTint[i] & (kTintStep | kTintVoid))) {
+                top = std::max(top, h);
+            }
+        });
+        return top * WALL_WORLD_HEIGHT;
+    }
+    bool solid(double x, double y, double z) const override {
+        const double h = std::max(0.0, z) / WALL_WORLD_HEIGHT;
+        bool hit = false;
+        wallsAt(x, y, 1, [&](int i) {
+            hit = hit || (l.wallHeight[i] >= h && !(l.wallTint[i] & kTintStep));
+        });
+        if (hit) {
+            return true;
+        }
+        for (const Game::DoorBox& door : l.doorBoxes) {
+            if (door.solid && x > door.r.x - 1 && x < door.r.x + door.r.width + 1 && y > door.r.y - 1
+                && y < door.r.y + door.r.height + 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+void Game::stepBody(Enemy& enemy, double dt, const LevelData* level) {
     if (!enemy.rag.active || enemy.rag.asleep) {
         return;
     }
-    // The world the body falls in: the floor under it (crate and low-cover tops included) and what it cannot pass.
-    struct LevelWorld : rag::World {
-        const Game& g;
-        bool flat;
-        LevelWorld(const Game& game, bool f) : g(game), flat(f) {}
-        double floorAt(double x, double y) const override {
-            return flat ? 0.0 : g.supportAt(x, y, 2) * WALL_WORLD_HEIGHT;
+    // Floors are run in chunks (simulateOtherFloors): step a long dt in pieces so the body does not fall slowly.
+    for (double left = dt; left > 1e-9 && !enemy.rag.asleep; left -= 1.0 / 15) {
+        const double d = std::min(left, 1.0 / 15);
+        if (level != nullptr) {
+            enemy.rag.step(d, BodyWorld<LevelData>(*level));
+        } else {
+            enemy.rag.step(d, BodyWorld<Game>(*this));
         }
-        bool solid(double x, double y, double z) const override {
-            return !flat && !g.isFree(x, y, 1, static_cast<float>(std::max(0.0, z) / WALL_WORLD_HEIGHT));
-        }
-    };
-    const LevelWorld world(*this, flat);
-    enemy.rag.step(dt, world);
+    }
     enemy.x = enemy.rag.pelvis().x;
     enemy.y = enemy.rag.pelvis().y;
 }

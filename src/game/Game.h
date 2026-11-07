@@ -774,8 +774,11 @@ private:
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
     void killEnemy(Enemy& enemy, bool headshot = false);
-    // A dead soldier's body falls and settles (flat: on another floor, where this level's walls do not apply).
-    void stepBody(Enemy& enemy, double dt, bool flat);
+    // A dead soldier's body falls and settles, against the walls and props of the floor it lies on: `level` is that
+    // floor's stored data when it is not the one being played (nullptr: this one).
+    struct LevelData;
+    void stepBody(Enemy& enemy, double dt, const LevelData* level = nullptr);
+    template <class L> friend struct BodyWorld;
 
     // ---- GameCombat.cpp ----
     void shootMsg(const std::string& text);

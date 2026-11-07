@@ -250,7 +250,7 @@ void Game::spotBodies() {
                     : o.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG
                     : bal::FOV_ALERT_DEG;
             const double rel = std::fabs(normAng(std::atan2(dy, dx) - o.facing));
-            if ((rel >= toRadians(fovDeg) / 2 && d >= bal::NEAR_SENSE) || !sightLos(o.x, o.y, body.x, body.y, 0.2)) {
+            if ((rel >= toRadians(fovDeg) / 2 && d >= bal::NEAR_SENSE) || !sightLos(o.x, o.y, body.x, body.y, std::max(0.2, supportAt(body.x, body.y, 4) + 0.05))) {
                 continue;
             }
             body.bodyFound = true;

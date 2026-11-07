@@ -30,6 +30,9 @@ double radius(int i) {
     if (i == GUN_BUTT || i == GUN_MUZZLE) {
         return 3.0;
     }
+    if (i == CHEST || i == PELVIS) {
+        return 11.0;   // the plates, pouches and pack stand off the spine: the torso must not sink into what it lies on
+    }
     return 5.0;
 }
 
@@ -218,17 +221,17 @@ void Ragdoll::step(double dt, const World& w) {
         const P3 c = p[PELVIS];
         if (!w.solid(c.x, c.y, c.z)) {
             for (int i = 0; i < POINT_COUNT; i++) {
-                if (!w.solid(p[i].x, p[i].y, p[i].z)) {
-                    continue;
-                }
-                double lo = 0, hi = 1;   // fraction of the way from the pelvis to the point
-                for (int k = 0; k < 12; k++) {
-                    const double m = (lo + hi) * 0.5;
+                // March out from the pelvis in short steps and stop before the first solid sample, so a point past
+                // the far side of a thin wall is caught too (testing only the end would leave it straddling the wall).
+                const double len = dist(p[i], c);
+                const int steps = std::max(1, static_cast<int>(std::ceil(len / 3.0)));
+                double lo = 0;
+                for (int k = 1; k <= steps; k++) {
+                    const double m = static_cast<double>(k) / steps;
                     if (w.solid(c.x + (p[i].x - c.x) * m, c.y + (p[i].y - c.y) * m, c.z + (p[i].z - c.z) * m)) {
-                        hi = m;
-                    } else {
-                        lo = m;
+                        break;
                     }
+                    lo = m;
                 }
                 const P3 vel{p[i].x - prev[i].x, p[i].y - prev[i].y, p[i].z - prev[i].z};
                 p[i] = {c.x + (p[i].x - c.x) * lo, c.y + (p[i].y - c.y) * lo, c.z + (p[i].z - c.z) * lo};

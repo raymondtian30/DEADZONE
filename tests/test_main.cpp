@@ -222,6 +222,27 @@ struct GameTest {
 
     Enemy& enemy(size_t i) { return game.enemies[i]; }
     void kill(Enemy& e) { game.killEnemy(e, false); }
+    void destroyWallAt(int i) { game.destroyWall(i); }
+    int wallCount() const { return static_cast<int>(game.walls.size()); }
+    // A copy of the map being played (stashInto moves it out, so it is put straight back).
+    Game::LevelData mapCopy() {
+        Game::LevelData here;
+        game.stashInto(here);
+        Game::LevelData copy = here;
+        game.restoreFrom(here);
+        return copy;
+    }
+    void setLevelData(size_t level, const Game::LevelData& d) {
+        if (game.levels.size() <= level) {
+            game.levels.resize(level + 1);
+        }
+        game.levels[level] = d;
+    }
+    void playMap(const Game::LevelData& d) {
+        Game::LevelData c = d;
+        game.restoreFrom(c);
+    }
+    void stepBodyOn(size_t level, Enemy& e, double dt) { game.stepBody(e, dt, &game.levels[level]); }
     Player& player() { return game.player; }
     void setAngle(double a) { game.player.angle = a; }
     void setNoFloorHearing(bool v) { game.noFloorHearing = v; }
@@ -5418,6 +5439,7 @@ TEST(ragdoll_crumples_and_settles_on_flat_ground) {
         CHECK(r.p[i].z < 30 && r.p[i].z >= -0.5);
     }
     CHECK(r.pelvis().z < 20);
+    CHECK(r.pelvis().z > 10.5 && r.p[rag::CHEST].z > 10.5);   // the torso (plates, pack) never sinks into the floor
     CHECK(std::fabs(bone(r, rag::L_HIP, rag::L_KNEE) / thigh - 1) < 0.1);
     CHECK(std::fabs(bone(r, rag::L_KNEE, rag::L_FOOT) / shin - 1) < 0.1);
     CHECK(std::fabs(bone(r, rag::R_SHOULDER, rag::R_ELBOW) / upper - 1) < 0.1);
@@ -5520,6 +5542,69 @@ TEST(the_ragdoll_model_lies_where_the_skeleton_lies) {
     }
     CHECK(y1 < 0.35);                                  // lying, not standing (a standing soldier is 1 tall)
     CHECK(std::max(x1 - x0, z1 - z0) > 0.6);           // stretched out along the ground
+}
+
+TEST(ragdoll_rifle_never_ends_beyond_a_thin_wall) {
+    struct ThinWall : rag::World {   // an inner wall 22 thick at x 1030..1052
+        double floorAt(double, double) const override { return 0; }
+        bool solid(double x, double, double) const override { return x > 1030 && x < 1052; }
+    };
+    rag::Ragdoll r;
+    r.start(1012, 1000, 0, 0, 88.4, 0);   // flush against it and facing it: the muzzle starts past the far side
+    ThinWall w;
+    settle(r, w, 5);
+    for (int i = 0; i < rag::POINT_COUNT; i++) {
+        CHECK(r.p[i].x <= 1030);
+    }
+}
+
+TEST(a_body_on_another_floor_stays_out_of_that_floors_walls) {
+    GameTest t;
+    t.setMap({});
+    const auto open = t.mapCopy();       // the floor being played: no wall
+    t.setMap({{1030, 900, 200, 200}});
+    const auto walled = t.mapCopy();     // floor 1: a wall just ahead of him
+    t.setLevelData(0, open);
+    t.setLevelData(1, walled);
+    t.playMap(open);
+    t.placePlayer(500, 1000, 0);
+    Enemy& e = t.addEnemy(1012, 1000, 0, bal::Personality::Aggressive);
+    t.kill(e);                            // pushed toward +x, into where floor 1's wall is
+    Enemy body = t.enemies()[0];
+    for (int k = 0; k < 300; k++) {
+        t.stepBodyOn(1, body, 1.0 / 60);
+    }
+    for (int i = 0; i < rag::POINT_COUNT; i++) {
+        CHECK_MSG(body.rag.p[i].x <= 1030, "point %d at %.1f %.1f %.1f", i, body.rag.p[i].x, body.rag.p[i].y, body.rag.p[i].z);
+    }
+}
+
+TEST(destroying_the_cover_under_a_body_wakes_it) {
+    GameTest t;
+    t.setMap({{960, 940, 120, 120}}, {}, ZoneType::Street, {0.235f});
+    t.placePlayer(500, 1000, 0);
+    Enemy& e = t.addEnemy(1020, 1000, 0, bal::Personality::Aggressive);
+    t.kill(e);                            // killed standing on the cover: he falls on top of it
+    t.run(5.0);
+    CHECK(t.enemies()[0].rag.asleep);
+    CHECK(t.enemies()[0].rag.pelvis().z > 30);
+    t.destroyWallAt(t.wallCount() - 1);
+    CHECK(!t.enemies()[0].rag.asleep);
+    t.run(3.0);
+    CHECK(t.enemies()[0].rag.pelvis().z < 20);   // down on the floor, not floating where the cover was
+}
+
+TEST(a_body_lying_on_cover_is_still_found) {
+    GameTest t;
+    t.setMap({{2640, 1740, 120, 120}}, {}, ZoneType::Street, {0.235f});
+    t.placePlayer(500, 500, 0);
+    t.addEnemy(2000, 1800, 0, bal::Personality::Cautious);   // faces +x, toward the body
+    t.addEnemy(2700, 1800, 0, bal::Personality::Cautious);   // standing on the cover
+    t.kill(t.enemy(1));
+    t.setAlertBar(0);
+    t.run(3.0);
+    CHECK(t.enemy(1).rag.pelvis().z > 30);                   // lying on top of it
+    CHECK(t.enemy(1).bodyFound);
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
