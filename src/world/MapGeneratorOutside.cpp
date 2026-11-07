@@ -524,7 +524,8 @@ void MapGenerator::outsideDetail() {
             }
             const WallMat mat = kind == 0 ? WallMat::Crate : kind == 1 ? WallMat::Barrel : WallMat::Rock;
             const float h = kind == 0 ? 0.08f : kind == 1 ? 0.12f : static_cast<float>(0.06 + rand_.nextDouble() * 0.1);
-            wall(r, mat, static_cast<uint8_t>(kind == 2 ? 7 : rand_.nextInt(4)), h);
+            // (a tyre is a drum with a non-zero tint: tint 0 drums are the explosive ones)
+            wall(r, mat, static_cast<uint8_t>(kind == 2 ? 7 : 1 + rand_.nextInt(3)), h);
             placed = true;
         }
         n += placed ? 1 : 0;
@@ -534,7 +535,15 @@ void MapGenerator::outsideDetail() {
     for (int corner = 0; corner < 4; corner++) {
         const int x = corner % 2 == 0 ? compound_.x - off : compound_.x + compound_.width + off - 10;
         const int y = corner / 2 == 0 ? compound_.y - off : compound_.y + compound_.height + off - 10;
-        wall({x, y, 10, 10}, WallMat::Lamp, 0, 1.0f);
+        // Where the corner spot is taken (a bush, a boulder), the nearest free spot a little further out.
+        const int sx = corner % 2 == 0 ? -1 : 1, sy = corner / 2 == 0 ? -1 : 1;
+        for (int d = 0; d <= 360; d += 30) {
+            const IRect r{x + sx * d, y + sy * (d / 2), 10, 10};
+            if (canPlace(r, 20)) {
+                wall(r, WallMat::Lamp, 0, 1.0f);
+                break;
+            }
+        }
     }
 }
 

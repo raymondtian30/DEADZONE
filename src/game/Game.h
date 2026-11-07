@@ -180,6 +180,7 @@ struct SoldierPose {
     int weapon = 0;        // 0 rifle, 1 machine gun, 2 scoped sniper rifle (EnemyType)
     double alpha = 1;      // 0..1 opacity of the figure (a body fading out before it is cleared)
     const m3::V3* rag = nullptr;   // a body: rag::POINT_COUNT joints in model space (ragdollToModel) instead of a pose
+    int maxDetail = 2;     // the most detail it may be drawn with (close-up detail only for the nearest soldiers)
 };
 
 // The soldier as a 3D figure, one unit tall with the feet at the origin, facing +z (x to his right, y up):
@@ -818,6 +819,12 @@ private:
     // A variable-power scope (the sniper's) steps through three magnifications with the mouse wheel.
     double scopeFovMul() const {
         static const double kMul[3] = {1.0, 1.6, 2.5};
+        if (slotFit[player.weapon][attach::OPTIC] == attach::LPVO) {
+            // The LPVO: full power, half way, and no zoom at all (its view as wide as plain sights).
+            const double low = 1.0 / std::max(0.05, wdef().adsFov);
+            const double mul[3] = {1.0, std::sqrt(low), low};
+            return mul[lpvoStep];
+        }
         return wdef().scoped && wdef().scopeStyle == 0 ? kMul[scopeStep] : 1.0;
     }
 public:
@@ -845,6 +852,10 @@ public:
     }
     bool magnifierFlippedIn() const { return magIn[player.weapon]; }
     void adjustScopeZoom(int dir) {
+        if (slotFit[player.weapon][attach::OPTIC] == attach::LPVO && ads01 > 0.5) {
+            lpvoStep = std::max(0, std::min(2, lpvoStep - dir));
+            return;
+        }
         if (wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5) {
             scopeStep = std::max(0, std::min(2, scopeStep - dir));
         }
@@ -1196,6 +1207,8 @@ private:
     bool breathHeld = false;
     double scopeSwayX = 0, scopeSwayY = 0;
     int scopeStep = 0;   // variable scope: 0 highest magnification, 1 and 2 progressively lower
+    mutable double closeDetailDist_ = 1e18;   // drawEnemies: soldiers no further than this get close-up detail
+    int lpvoStep = 2;    // the LPVO's power: starts at the low end (2: no zoom), the wheel turns it up
     int throwKind = 0;
     // ---- equipped utility / trajectory preview ----
     bool utilEquipped = false;

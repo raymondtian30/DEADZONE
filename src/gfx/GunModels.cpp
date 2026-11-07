@@ -295,7 +295,7 @@ struct OpticFit {
 OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, bool mini = false, bool aimed = false) {
     const RGBA fr(52, 54, 62);
     // A handgun's red dot is the small slide-mounted model (micro_dot); any other optic on a handgun keeps the built-in one.
-    const attachmodel::Part* filePart = mini ? (optic == attach::RED_DOT && tFileAttachments ? attachmodel::micro() : nullptr)
+    const attachmodel::Part* filePart = mini ? ((optic == attach::RED_DOT || optic == attach::MICRO_DOT) && tFileAttachments ? attachmodel::micro() : nullptr)
                                              : fileAttach(optic);
     if (const attachmodel::Part* part = filePart) {
         // A model file: its mount on the rail, its middle where the built-in sight's middle is.
@@ -328,6 +328,7 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
         return {aim, depth};
     }
     switch (optic) {
+        case attach::MICRO_DOT:
         case attach::RED_DOT: {
             if (mini) {
                 // A slide-mounted micro red dot: a small open frame.

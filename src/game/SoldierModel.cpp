@@ -132,7 +132,7 @@ Model buildSniperRifle(bool muzzle) {
 }
 
 // The rifle in its own frame: butt at the origin, barrel along +z, top up.
-Model buildRifle(bool muzzle, bool detail, int kind = 0) {
+Model buildRifle(bool muzzle, int detail, int kind = 0) {
     if (kind == 1) {
         return buildMachineGun(muzzle);
     }
@@ -140,11 +140,11 @@ Model buildRifle(bool muzzle, bool detail, int kind = 0) {
         return buildSniperRifle(muzzle);
     }
     Model r;
-    if (detail) {
+    if (detail >= 2) {
         r = fullRifle();
     }
     const RGBA gun(30, 31, 35), gunLight(62, 64, 70), furniture(54, 52, 46), optic(18, 20, 22);
-    if (!detail) {
+    if (detail < 2) {
     r.box({-0.014, -0.042, 0.0}, {0.014, 0.012, 0.12}, gun);                      // stock
     r.box({-0.016, -0.02, 0.12}, {0.016, 0.024, 0.29}, gun);                      // receiver
     r.boxRot({0, -0.047, 0.165}, {0.011, 0.03, 0.013}, Mat3::rotX(-0.35), gun);   // pistol grip

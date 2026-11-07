@@ -736,6 +736,8 @@ struct GameTest {
     bool losAt(double x1, double y1, double x2, double y2, double minH) { return game.los(x1, y1, x2, y2, minH); }
     std::vector<float>& wallHeights() { return game.wallHeight; }
     std::vector<WallMat>& wallMats() { return game.wallMat; }
+    std::vector<uint8_t>& wallTints() { return game.wallTint; }
+    double scopeMul() const { return game.scopeFovMul(); }
     int mapWidth() const { return game.mapW; }
     int paintCount(uint8_t kind) const { return static_cast<int>(std::count(game.paint.begin(), game.paint.end(), kind)); }
     int mapHeight() const { return game.mapH; }
@@ -6211,6 +6213,48 @@ TEST(the_outside_has_ground_detail_clutter_and_lamps) {
     }
 }
 
+TEST(batch_3_4_review_fixes) {
+    using namespace loadout;
+    // A micro red dot on a Desert Eagle is the small slide sight, not a rifle scope.
+    gunmodel::Params gp;
+    gp.weapon = DEAGLE;
+    gp.fit[attach::OPTIC] = attach::MICRO_DOT;
+    const gunmodel::Result r = gunmodel::build(gp);
+    CHECK_MSG(r.sightHeight < 0.08, "sight %.3f", r.sightHeight);
+    // The LPVO steps through its powers with the wheel and starts at the low end; at full power it is below the 6x.
+    CHECK(attach::def(attach::LPVO).adsFov > attach::def(attach::SCOPE6).adsFov);
+    GameTest t;
+    t.setMap({});
+    t.profile().attOwned |= uint64_t{1} << attach::LPVO;
+    t.profile().fit[M4] = attach::Fit{};
+    t.profile().fit[M4][attach::OPTIC] = attach::LPVO;
+    Loadout k;
+    t.applyKit(k);
+    t.setAds(1);
+    const double low = t.scopeMul();
+    t.game.adjustScopeZoom(1);
+    t.game.adjustScopeZoom(1);
+    const double high = t.scopeMul();
+    CHECK_MSG(low > high * 1.5 && t.wdef().adsFov * low >= 0.99, "low %.2f high %.2f", low, high);
+    // Middle-distance soldiers carry the plain rifle, not the first-person model.
+    SoldierPose armed;
+    armed.raise = 1;
+    SoldierPose bare = armed;
+    bare.armed = false;
+    const SoldierLook look = lookFromProfile(Profile{});
+    CHECK(buildSoldierModel(armed, look, 1).polys.size() - buildSoldierModel(bare, look, 1).polys.size() < 400);
+    // Clutter tyres never explode.
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        GameTest g(layout, 9, false);
+        const IRect c = g.compoundRect();
+        for (size_t i = 0; i < g.walls().size(); i++) {
+            if (!c.intersects(g.walls()[i]) && g.wallMats()[i] == WallMat::Barrel && g.wallHeights()[i] < 0.2f) {
+                CHECK_MSG(!materials::explosive(WallMat::Barrel, g.wallTints()[i]), "layout %d: an explosive tyre", layout);
+            }
+        }
+    }
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});
@@ -6837,7 +6881,7 @@ TEST(a_3d_soldier_has_a_different_silhouette_from_the_side_and_hides_behind_wall
 
 TEST(a_soldier_right_in_your_face_or_through_a_15x_scope_is_drawn_safely_and_quickly) {
     SoldierPose pose;
-    const m3::Model m = buildSoldierModel(pose, lookFromProfile(Profile{}), true);
+    const m3::Model m = buildSoldierModel(pose, lookFromProfile(Profile{}), 2);
     const auto t0 = std::chrono::steady_clock::now();
     for (double f : {cfg::focalPx(cfg::FOV), cfg::focalPx(cfg::FOV) * 15}) {
         for (double z : {2.5, 12.0, 40.0}) {   // the nearest at the near plane, partly cut by it

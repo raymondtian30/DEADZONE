@@ -151,6 +151,8 @@ void Game::drawEnemies(Canvas& g) {
 
     // Far enemies first.
     std::sort(list.begin(), list.end(), [](const Item& a, const Item& b) { return a.distance > b.distance; });
+    // Close-up detail costs a lot: only the two nearest soldiers get it.
+    closeDetailDist_ = list.size() >= 2 ? list[list.size() - 2].distance : 1e18;
     for (const Item& item : list) {
         drawOneEnemy(g, item.distance, item.screenX, *item.enemy, item.drop);
     }
@@ -177,6 +179,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     SoldierPose pose;
     pose.x = screenX;
     pose.feetY = cameraHorizon() + wallH * (eyeFrac() + drop);
+    pose.maxDetail = distance <= closeDetailDist_ + 1e-9 ? 2 : 1;
     pose.height = wallH * 0.52;
     pose.dir = std::cos(enemy.facing) * rightX + std::sin(enemy.facing) * rightY >= 0 ? 1 : -1;
     pose.front = enemy.dead ? 1.0 : std::cos(rel);
@@ -349,7 +352,7 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         return;
     }
     const double tall = 0.52 * WALL_WORLD_HEIGHT;
-    const int lod = soldierDetailFor(pose.height);
+    const int lod = std::min(soldierDetailFor(pose.height), pose.maxDetail);
     const m3::Model model = pose.rag != nullptr ? buildSoldierRagdollModel(pose.rag, look, lod, pose.weapon)
                                                 : buildSoldierModel(pose, look, lod);
     const m3::Mat3 body = m3::Mat3::rotZ(topple) * m3::Mat3::scale(tall, tall * squash, tall);

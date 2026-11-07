@@ -362,7 +362,7 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
             if (pbr && (pbr->get("metallicFactor") || pbr->get("roughnessFactor"))) {
                 const double metal = std::max(0.0, std::min(1.0, pbr->numOr("metallicFactor", 1.0)));
                 const double rough = std::max(0.0, std::min(1.0, pbr->numOr("roughnessFactor", 1.0)));
-                gloss = static_cast<float>(std::max(0.02, std::pow(1.0 - rough, 1.5) * (0.35 + 0.65 * metal) * 1.25));
+                gloss = static_cast<float>(std::max(0.02, std::min(1.0, std::pow(1.0 - rough, 1.5) * (0.35 + 0.65 * metal) * 1.25)));
             }
         }
         const size_t count = static_cast<size_t>(posAcc.numOr("count", 0));
