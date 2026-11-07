@@ -6167,6 +6167,21 @@ TEST(the_outside_is_twice_as_big_with_terraced_hills_to_snipe_from) {
     }
 }
 
+TEST(close_soldiers_are_far_more_detailed_and_far_ones_cheap) {
+    SoldierPose pose;
+    pose.raise = 1;
+    pose.armed = false;   // the figure itself (the rifle is its own model, detailed already)
+    const SoldierLook look = lookFromProfile(Profile{});
+    const size_t far = buildSoldierModel(pose, look, 0).polys.size();
+    const size_t mid = buildSoldierModel(pose, look, 1).polys.size();
+    const size_t near = buildSoldierModel(pose, look, 2).polys.size();
+    std::printf("    soldier polys: far %zu, mid %zu, near %zu\n", far, mid, near);
+    CHECK(near >= mid * 6);        // close up: many times the polygons of the old close-up figure
+    CHECK(mid > far && far < near / 10);   // and the far one stays cheap
+    // The level is picked by size on screen.
+    CHECK(soldierDetailFor(40) == 0 && soldierDetailFor(100) == 1 && soldierDetailFor(220) == 2);
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});

@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
             light.dir = {-0.45, 0.75, -0.5};
             light.ambient = 0.5;
             m3::RasterOut out;
-            if (!m3::rasterize(buildSoldierModel(p, lk, true), xf, cam, light, W, H, nullptr, 1.0, out)) {
+            if (!m3::rasterize(buildSoldierModel(p, lk, 2), xf, cam, light, W, H, nullptr, 1.0, out)) {
                 continue;
             }
             for (int y = 0; y < out.h; y++) {

@@ -23,6 +23,9 @@ RGBA mix(RGBA a, RGBA b, double t) {
 }
 
 double lerp(double a, double b, double t) { return a + (b - a) * t; }
+
+// How many times the sides of every round part: far 1, middle 2, close up 6.
+int lodSides(int detail) { return detail >= 2 ? 6 : detail >= 1 ? 2 : 1; }
 V3 lerp(V3 a, V3 b, double t) { return a + (b - a) * t; }
 
 // Elbow or knee of a two-bone limb reaching from root toward target, bent toward pole. *end is where the limb
@@ -159,9 +162,10 @@ Model buildRifle(bool muzzle, bool detail, int kind = 0) {
 }
 
 // The head in its own frame (origin at the centre of the skull), with face gear and headgear.
-Model buildHead(const SoldierLook& lk, bool detail) {
+Model buildHead(const SoldierLook& lk, int detail) {
     Model h;
-    h.detail = detail ? 2 : 1;
+    h.detail = lodSides(detail);
+    h.bevel = detail >= 2 ? 0.004 : 0.0;
     const RGBA skin = lk.skin;
     const RGBA wrap = lk.face == 1 ? lk.gear : skin;   // balaclava
     h.ellipsoid({0, 0, 0}, {0.056, 0.068, 0.062}, 12, 8, wrap);
@@ -282,7 +286,7 @@ double gaitRate(double speed, double run) {
 }
 
 // The torso in the pelvis frame (y up from the hips): uniform, belt, plate carrier with pouches and radio, pack, neck.
-static void addTorso(Model& up, const SoldierLook& lk, bool detail) {
+static void addTorso(Model& up, const SoldierLook& lk, int detail) {
     const bool camo = true;
     const RGBA gear = lk.gear;
     cloth(up, lk.uniform, camo);
@@ -333,9 +337,10 @@ static void addTorso(Model& up, const SoldierLook& lk, bool detail) {
     up.cylinder({0, 0.29, 0.0}, {0, 0.372, 0.008}, 0.033, 0.03, 8, scaled(lk.skin, 0.88));   // neck
 }
 
-Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail) {
+Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail) {
     Model body;
-    body.detail = detail ? 2 : 1;
+    body.detail = lodSides(detail);
+    body.bevel = detail >= 2 ? 0.004 : 0.0;
     const bool camo = true;
     const double sp = std::max(0.0, std::min(1.0, p.speed01));
     const double crouch = std::max(0.0, std::min(1.0, p.crouch));
@@ -387,6 +392,11 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
         if (detail) {
             bootM.box({-0.036, -0.05, -(toe > 0 ? 0.047 : 0.092)}, {0.036, -0.038, toe > 0 ? 0.092 : 0.047}, scaled(boot, 0.45));   // sole
         }
+        if (detail >= 2) {
+            for (int k = 0; k < 4; k++) {   // laces across the boot's tongue
+                bootM.box({-0.02, 0.026 - k * 0.002, 0.02 + k * 0.014}, {0.02, 0.031 - k * 0.002, 0.026 + k * 0.014}, scaled(boot, 0.6));
+            }
+        }
         body.appendXf(bootM, Mat3::rotX(tip), foot);
     }
     cloth(body, lk.pants, camo);
@@ -403,7 +413,8 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
 
     // ---- upper body (pelvis frame: y up from the hips) ----
     Model up;
-    up.detail = detail ? 2 : 1;
+    up.detail = lodSides(detail);
+    up.bevel = detail >= 2 ? 0.004 : 0.0;
     const double raise = std::max(0.0, std::min(1.0, p.raise));
     addTorso(up, lk, detail);
 
@@ -427,6 +438,15 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, bool detail
         up.cylinder(elbow, hand, 0.032, 0.026, 8, lk.uniform);
         plain(up);
         up.ellipsoid(hand, {0.024, 0.03, 0.027}, 8, 4, gear);   // glove
+        if (detail >= 2) {
+            // Close up: four fingers and a thumb curled round whatever the hand holds.
+            const V3 fwd = m3::normalized(hand - elbow);
+            for (int f = 0; f < 4; f++) {
+                const V3 base = hand + fwd * 0.018 + V3{(f - 1.5) * 0.009, -0.006, 0.0};
+                up.cylinder(base, base + fwd * 0.022 + V3{0, -0.012, 0}, 0.0055, 0.0045, 6, scaled(gear, 0.92));
+            }
+            up.cylinder(hand + V3{side * 0.014, 0.004, 0}, hand + V3{side * 0.024, -0.008, 0.016}, 0.006, 0.005, 6, scaled(gear, 0.92));
+        }
         if (side < 0 && detail) {
             // Shoulder flag patch on the upper arm: yours red, white and blue; the other side black and crimson.
             const RGBA bands[2][3] = {{RGBA(190, 40, 48), RGBA(240, 240, 236), RGBA(40, 70, 160)},
@@ -521,9 +541,10 @@ void ragdollToModel(const rag::Ragdoll& r, double ox, double oy, double tall, V3
     }
 }
 
-Model buildSoldierRagdollModel(const V3* j, const SoldierLook& lk, bool detail, int weapon) {
+Model buildSoldierRagdollModel(const V3* j, const SoldierLook& lk, int detail, int weapon) {
     Model body;
-    body.detail = detail ? 2 : 1;
+    body.detail = lodSides(detail);
+    body.bevel = detail >= 2 ? 0.004 : 0.0;
     const bool camo = true;
     const RGBA gear = lk.gear;
     // The torso's frame: up the spine, right across the shoulders.

@@ -185,10 +185,13 @@ struct SoldierPose {
 // The soldier as a 3D figure, one unit tall with the feet at the origin, facing +z (x to his right, y up):
 // jointed legs and arms (the hands stay on the rifle), plate carrier with pouches, helmet, face gear, pack, and
 // camouflage on the clothes. Colours are unlit; the rasteriser lights them.
-m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, bool detail);
+// `detail`: 0 far (plain), 1 middle distance, 2 close up (six times the sides on every round part, bevelled edges,
+// fingers, laces, straps). soldierDetailFor picks it from the figure's height on screen in pixels.
+m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, int detail);
+inline int soldierDetailFor(double heightPx) { return heightPx > 160 ? 2 : heightPx > 60 ? 1 : 0; }
 // A body lying where its physics skeleton lies: `j` holds rag::POINT_COUNT joints in model space (one unit is the
 // soldier's height, y up, the feet's floor at y = 0). `weapon` as SoldierPose::weapon.
-m3::Model buildSoldierRagdollModel(const m3::V3* j, const SoldierLook& look, bool detail, int weapon);
+m3::Model buildSoldierRagdollModel(const m3::V3* j, const SoldierLook& look, int detail, int weapon);
 // A skeleton's world points in the model space of a soldier drawn at (ox, oy) facing 0 (world +x is model +z, world
 // +y is model +x), `tall` world units to one model unit.
 void ragdollToModel(const rag::Ragdoll& r, double ox, double oy, double tall, m3::V3* out);

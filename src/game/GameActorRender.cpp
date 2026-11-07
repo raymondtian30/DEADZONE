@@ -349,8 +349,9 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
         return;
     }
     const double tall = 0.52 * WALL_WORLD_HEIGHT;
-    const m3::Model model = pose.rag != nullptr ? buildSoldierRagdollModel(pose.rag, look, pose.height > 60, pose.weapon)
-                                                : buildSoldierModel(pose, look, pose.height > 60);
+    const int lod = soldierDetailFor(pose.height);
+    const m3::Model model = pose.rag != nullptr ? buildSoldierRagdollModel(pose.rag, look, lod, pose.weapon)
+                                                : buildSoldierModel(pose, look, lod);
     const m3::Mat3 body = m3::Mat3::rotZ(topple) * m3::Mat3::scale(tall, tall * squash, tall);
     double lift = 0;   // a body toppling about its feet would sink its far shoulder into the floor
     if (topple != 0) {
@@ -579,7 +580,7 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
     light.ambient = 0.5;
     light.brightness = 1.05;
     m3::RasterOut out;
-    if (m3::rasterize(buildSoldierModel(pose, look, true), xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
+    if (m3::rasterize(buildSoldierModel(pose, look, 2), xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
     }
 }
