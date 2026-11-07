@@ -240,6 +240,7 @@ bool loadFrom(const std::string& dir, int id, Part& out) {
         // A file with no colours of its own (the loader's light grey) is drawn in dark gun metal.
         q.color = oneColour && t.color == RGBA(230, 230, 230) ? RGBA(44, 46, 52) : t.color;
         q.gloss = t.gloss > 0 ? t.gloss : 0.25f;   // the material's own shine, where the file has one
+        q.surface = t.surface;
         out.model.polys.push_back(q);
     }
     return !out.model.polys.empty();

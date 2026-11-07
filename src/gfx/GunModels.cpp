@@ -792,6 +792,7 @@ void trisToModel(const std::vector<gltf::Tri>& tris, RGBA partColor, const std::
         // A file with no colours of its own (one CAD grey everywhere) takes the part's colour; a painted one keeps its own.
         q.color = unpainted(t.color) || (oneColour && unpainted(tris.front().color)) ? partColor : t.color;
         q.gloss = t.gloss;   // the material's own shine (finish() guesses one where the file has none)
+        q.surface = t.surface;
         m.polys.push_back(q);
     }
 }

@@ -6255,6 +6255,50 @@ TEST(batch_3_4_review_fixes) {
     }
 }
 
+TEST(gun_surfaces_have_texture_by_material) {
+    // A flat panel facing the camera: plain is one colour; brushed, stippled, wood and anodised are not.
+    auto spread = [](int surface) {
+        m3::Model m;
+        m.box({-0.05, -0.05, 0.0}, {0.05, 0.05, 0.01}, RGBA(120, 120, 120));
+        for (m3::Poly3& q : m.polys) {
+            q.surface = static_cast<uint8_t>(surface);
+        }
+        m3::Xform xf;
+        xf.t = {0, 0, 0.3};
+        m3::Camera cam;
+        cam.f = 600;
+        cam.cx = 200;
+        cam.cy = 200;
+        m3::Light light;
+        light.perPixel = true;
+        m3::RasterOut out;
+        CHECK(m3::rasterize(m, xf, cam, light, 400, 400, nullptr, 1.0, out));
+        int lo = 255, hi = 0;
+        for (uint32_t px : out.rgba) {
+            if ((px >> 24) == 255) {
+                const int r = static_cast<int>(px & 255);
+                lo = std::min(lo, r);
+                hi = std::max(hi, r);
+            }
+        }
+        return hi - lo;
+    };
+    const int plain = spread(0);
+    CHECK_MSG(plain <= 6, "plain %d", plain);
+    for (int s = 1; s <= 4; s++) {
+        CHECK_MSG(spread(s) > plain + 8, "surface %d spread %d", s, spread(s));
+    }
+    // The model files say which surface each part has.
+    std::vector<gltf::Tri> tris;
+    CHECK(gltf::load("assets/models/guns/m4a1/body.glb", tris));
+    bool brushed = false, stipple = false;
+    for (const gltf::Tri& t : tris) {
+        brushed = brushed || t.surface == 1;
+        stipple = stipple || t.surface == 2;
+    }
+    CHECK(brushed && stipple);
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});

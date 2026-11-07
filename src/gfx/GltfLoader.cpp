@@ -350,9 +350,20 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
         const Json* nrmAcc = na >= 0 && static_cast<size_t>(na) < accs->arr.size() ? &accs->arr[static_cast<size_t>(na)] : nullptr;
         RGBA col(230, 230, 230);
         float gloss = 0;
+        uint8_t surface = 0;
         const int mi = prim.intOr("material", -1);
         if (materials && mi >= 0 && static_cast<size_t>(mi) < materials->arr.size()) {
-            const Json* pbr = materials->arr[static_cast<size_t>(mi)].get("pbrMetallicRoughness");
+            const Json& mat = materials->arr[static_cast<size_t>(mi)];
+            const Json* pbr = mat.get("pbrMetallicRoughness");
+            // The surface texture from the material's name (the model generator names materials by what they are).
+            if (const Json* nm = mat.get("name")) {
+                const std::string n = nm->str;
+                auto has = [&](const char* w) { return n.find(w) != std::string::npos; };
+                surface = has("wood") ? 3
+                        : has("alu") || has("grey_paint") ? 4
+                        : has("steel") || has("stainless") || has("brass") || has("copper") ? 1
+                        : has("polymer") || has("rubber") || has("plum") || has("bakelite") || has("od_paint") ? 2 : 0;
+            }
             const Json* bc = pbr ? pbr->get("baseColorFactor") : nullptr;
             if (bc && bc->arr.size() >= 3) {
                 auto ch = [&](size_t k) { return static_cast<int>(std::lround(std::max(0.0, std::min(1.0, bc->arr[k].num)) * 255)); };
@@ -402,6 +413,7 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
             Tri t;
             t.color = col;
             t.gloss = gloss;
+            t.surface = surface;
             t.hasNormals = nrmAcc != nullptr;
             for (int c = 0; c < 3; c++) {
                 t.p[c] = pos[idx[k + c]];

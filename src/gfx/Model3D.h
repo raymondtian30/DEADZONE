@@ -63,6 +63,9 @@ struct Poly3 {
     int pattern = 0;         // 0 plain, 1 camouflage blotches in color2 / color3 over color
     RGBA color2, color3;
     float gloss = 0;         // 0 matte .. 1 polished: specular highlight strength (per-pixel lighting only)
+    // Surface texture drawn per pixel from uv (per-pixel lighting only): 0 none, 1 brushed metal, 2 stippled polymer,
+    // 3 wood grain, 4 anodised aluminium.
+    uint8_t surface = 0;
 };
 
 class Model {

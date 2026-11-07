@@ -107,6 +107,40 @@ Mat3 normalMatrix(const Mat3& a) {
 
 } // namespace
 
+// Surface texture: a brightness factor near 1 for a point on a part (uv: model space, metres; the bore along z).
+inline uint32_t hash3(int x, int y, int z) {
+    uint32_t h = static_cast<uint32_t>(x) * 0x8da6b343u ^ static_cast<uint32_t>(y) * 0xd8163841u ^ static_cast<uint32_t>(z) * 0xcb1ab31fu;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    return h ^ (h >> 15);
+}
+inline double rnd(int x, int y, int z) { return (hash3(x, y, z) & 1023) / 1023.0; }
+double surfaceShade(int surface, V3 uv) {
+    switch (surface) {
+        case 1: {   // brushed: fine streaks running along the part (z), each a few cm long
+            const double n = rnd(static_cast<int>(std::floor(uv.x * 2500)), static_cast<int>(std::floor(uv.y * 2500)),
+                                 static_cast<int>(std::floor(uv.z * 40)));
+            return 0.93 + 0.14 * n;
+        }
+        case 2: {   // stippled polymer: fine grain
+            const double n = rnd(static_cast<int>(std::floor(uv.x * 1400)), static_cast<int>(std::floor(uv.y * 1400)),
+                                 static_cast<int>(std::floor(uv.z * 1400)));
+            return 0.90 + 0.20 * n;
+        }
+        case 3: {   // wood: grain lines along the part, wavering
+            const double wav = rnd(static_cast<int>(std::floor(uv.z * 25)), 7, 3) * 2.0;
+            const double g = std::sin((uv.y * 700.0 + uv.x * 300.0) + wav + uv.z * 20.0);
+            return 0.86 + 0.14 * (0.5 + 0.5 * g) + 0.06 * rnd(static_cast<int>(std::floor(uv.y * 900)), 1, 1);
+        }
+        case 4: {   // anodised: a faint even grain
+            const double n = rnd(static_cast<int>(std::floor(uv.x * 900)), static_cast<int>(std::floor(uv.y * 900)),
+                                 static_cast<int>(std::floor(uv.z * 900)));
+            return 0.94 + 0.12 * n;
+        }
+        default: return 1.0;
+    }
+}
+
 int camoBand(V3 uv) {
     const double gx = uv.x * 100, gy = uv.y * 100, gz = uv.z * 100;
     const double fx = std::floor(gx), fy = std::floor(gy), fz = std::floor(gz);
@@ -316,6 +350,11 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
                     if (p.pattern == 1) {
                         const int band = camoBand((a.uvz * w0 + b.uvz * w1 + c.uvz * w2) * z);
                         base = band == 1 ? p.color2 : band == 2 ? p.color3 : p.color;
+                    }
+                    if (p.surface != 0 && light.perPixel) {
+                        const double k = surfaceShade(p.surface, (a.uvz * w0 + b.uvz * w1 + c.uvz * w2) * z);
+                        base = RGBA(static_cast<int>(clamp255(base.r * k)), static_cast<int>(clamp255(base.g * k)),
+                                    static_cast<int>(clamp255(base.b * k)), base.a);
                     }
                     double cr, cg, cb;
                     if (light.perPixel && !p.emissive) {
