@@ -17,8 +17,13 @@ GRIP = [(-0.4, 2.6), (2.4, 2.9), (4.2, 2.45), (5.4, 2.95), (6.9, 2.5), (8.3, 2.9
         (-0.6, -2.7)]
 
 
+# Grip length scale: matched to reference photos (the built-in grip made every pistol about 35 mm too tall).
+U_SCALE = 0.82
+
+
 def grip_at(u, v):
     """A point on the grip, u mm down its axis and v mm forward of it, as (x, z)."""
+    u = u * U_SCALE
     z = G_TOP_Z - u * math.cos(LEAN) - v * math.sin(LEAN)
     x = G_TOP_X - u * math.sin(LEAN) + v * math.cos(LEAN)
     return (x, z)
@@ -43,8 +48,12 @@ def stick_mag(u_top, u_bottom, v0=-22, v1=20, half_w=12.0, plate=True):
 
 
 def trigger_guard(half_w=4.2):
-    pts = [(-1.0, 1.9), (-1.0, 2.7), (-4.6, 2.9), (-5.6, 2.3), (-5.7, -1.4), (-4.9, -1.2), (-4.9, 1.7), (-4.4, 2.1)]
-    return slab([(z * 10, y * 10) for y, z in pts], -half_w, half_w)
+    """The trigger guard (matched to reference photos: a big loop reaching well forward under the frame) and the frame
+    web that joins it to the grip."""
+    outer = slab([(-14, -30), (40, -30), (44, -38), (40, -52), (30, -58), (-10, -58), (-16, -50)], -half_w, half_w)
+    inner = slab([(-9, -33), (34, -33), (37, -40), (32, -51), (24, -53), (-6, -53), (-9, -46)], -half_w - 1, half_w + 1)
+    web = slab([(-44, -30), (-12, -30), (-14, -46), (-30, -50), (-44, -40)], -half_w - 6, half_w + 6)
+    return union(cut(outer, inner), web)
 
 
 def trigger_blade(half_w=3.4):

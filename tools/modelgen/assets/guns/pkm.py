@@ -16,7 +16,8 @@ def build():
     a = Asset("gun", "pkm", "assets/models/guns/pkm")
     body = a.part("body", budget=9000)
 
-    rec = slab([(REC_R, -30), (REC_F, -30), (REC_F, 18), (REC_R, 18)], -W, W)
+    # (Matched to a reference photo: a deeper receiver.)
+    rec = slab([(REC_R, -42), (REC_F, -42), (REC_F, 18), (REC_R, 18)], -W, W)
     rec = cut(rounded(rec, 2.0, axis="x"), box(-20, 80, -W - 1, -W + 3, -24, -4))   # feed / ejection (right side)
     body.add(rec, "steel_black")
     cover = slab_yz([(-W + 1, 18), (W - 1, 18), (W - 2, 28), (-W + 2, 28)], REC_R + 20, 140)
@@ -25,17 +26,17 @@ def build():
     body.add(box(-60, -20, -8, 8, 28, 36), "steel_black")
     body.add(cut(box(-48, -40, -8, 8, 36, SIGHT + 6), box(-50, -38, -1.4, 1.4, SIGHT - 2, SIGHT + 8)), "steel_black")
     body.add(box(160, 230, -W - 3, -W, -8, 4), "steel_black")              # side mount rail (dovetail)
-    guard = slab([(-30, -30), (34, -30), (30, -42), (14, -50), (-28, -50)], -4.5, 4.5)
-    body.add(cut(guard, slab([(-26, -32), (28, -32), (12, -44), (-24, -44)], -5, 5)), "steel_black")
-    grip = slab([(-22, -30), (-56, -30), (-84, -118), (-76, -124), (-50, -124), (-34, -70)], -14, 14)
+    guard = slab([(-30, -42), (34, -42), (30, -54), (14, -62), (-28, -62)], -4.5, 4.5)
+    body.add(cut(guard, slab([(-26, -44), (28, -44), (12, -56), (-24, -56)], -5, 5)), "steel_black")
+    grip = slab([(-22, -42), (-58, -42), (-88, -132), (-80, -138), (-52, -138), (-34, -84)], -15, 15)
     body.add(rounded(grip, 4.5, axis="y"), "polymer")
 
     # ---- skeleton stock ----
-    frame = slab([(REC_R, 14), (-470, 6), (-490, 4), (-500, 4), (-500, -126), (-484, -128), (-400, -90),
-                  (REC_R, -26)], -12, 12)
-    frame = cut(frame, slab([(-200, 0), (-450, -10), (-474, -12), (-474, -104), (-410, -78), (-200, -14)], -14, 14))
+    frame = slab([(REC_R, 14), (-430, 10), (-450, 8), (-460, 8), (-460, -130), (-444, -132), (-370, -96),
+                  (REC_R, -38)], -12, 12)
+    frame = cut(frame, slab([(-200, 0), (-410, -6), (-432, -8), (-432, -104), (-380, -82), (-200, -18)], -14, 14))
     body.add(rounded(frame, 3.0, axis="y"), "polymer")
-    body.add(box(-512, -500, -14, 14, -130, 8), "rubber")
+    body.add(box(-472, -460, -14, 14, -134, 12), "rubber")
 
     # ---- barrel, gas tube, carry handle folded to the left, front sight ----
     barrel = lathe([(REC_F, 14.0), (REC_F + 24, 14.0), (REC_F + 24, 11.0), (740, 10.0)])
@@ -58,22 +59,20 @@ def build():
 
     # ---- moving parts: the belt box and the cocking handle ----
     mag = a.part("mag", budget=900)
-    mag.add(rounded(box(-10, 110, -W - 70, -W - 2, -30, -140), 3.0, axis="z"), "od_paint")   # 100-round box (right)
-    mag.add(box(20, 80, -W - 72, -W, -20, -30), "steel_dark")               # its clip on the receiver
+    mag.add(rounded(box(-10, 110, -W - 70, -W - 2, -42, -152), 3.0, axis="z"), "od_paint")   # 100-round box (right)
+    mag.add(box(20, 80, -W - 72, -W, -32, -42), "steel_dark")               # its clip on the receiver
     mag.add(box(10, 100, -W - 4, -W, -30, -6), "brass")                     # the belt going in
     ext = a.part("mag_extended", budget=900)
-    ext.add(rounded(box(-30, 130, -W - 90, -W - 2, -30, -170), 3.0, axis="z"), "od_paint")   # 200-round box
+    ext.add(rounded(box(-30, 130, -W - 90, -W - 2, -42, -182), 3.0, axis="z"), "od_paint")   # 200-round box
 
     ch = a.part("charging_handle", budget=400)
     ch.add(box(40, 70, -W - 2, -W, -16, -6), "steel_black")
     ch.add(rounded(cyl((55, -W, -11), (55, -W - 24, -11), 5.5), 1.0), "steel_black")
 
     trig = a.part("trigger", budget=300)
-    trig.add(slab([(-3, -30), (3, -30), (2, -38), (-2, -46), (-6, -48), (-5, -40)], -2.5, 2.5), "steel_black")
+    trig.add(slab([(-3, -42), (3, -42), (2, -50), (-2, -58), (-6, -60), (-5, -52)], -2.5, 2.5), "steel_black")
 
     for sd in (1, -1):
-        body.add(grip_ridges(lambda z: -56 + (z + 30) * 0.32 + 5, lambda z: -34 - max(0.0, -70 - z) * 0.3 - 4,
-                             [-78, -88, -98, -108, -118], sd * 14.0, side=sd), "polymer")
         body.add(screw_heads([(-140, -10), (-90, -10), (100, -10), (200, -10)], sd * W, side=sd, r=2.0), "steel")
 
     a.align = {"bore_y": 0, "rail_top": 0.028, "sight_y": SIGHT / 1000.0, "hand_z": 0.30}

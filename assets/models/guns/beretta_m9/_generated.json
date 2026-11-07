@@ -2,7 +2,7 @@
  "name": "beretta_m9",
  "kind": "gun",
  "parts": {
-  "frame": 1084,
+  "frame": 1140,
   "slide": 684,
   "rear_sight": 28,
   "hammer": 20,

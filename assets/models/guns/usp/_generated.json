@@ -2,7 +2,7 @@
  "name": "usp",
  "kind": "gun",
  "parts": {
-  "frame": 496,
+  "frame": 552,
   "slide": 444,
   "rear_sight": 28,
   "trigger": 24,

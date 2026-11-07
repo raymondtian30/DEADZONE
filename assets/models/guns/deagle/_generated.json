@@ -2,7 +2,7 @@
  "name": "deagle",
  "kind": "gun",
  "parts": {
-  "frame": 1572,
+  "frame": 1628,
   "slide": 432,
   "rear_sight": 28,
   "trigger": 24,

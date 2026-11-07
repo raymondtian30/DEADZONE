@@ -2,7 +2,7 @@
  "name": "pkm",
  "kind": "gun",
  "parts": {
-  "body": 4912,
+  "body": 4788,
   "muzzle": 384,
   "mag": 164,
   "mag_extended": 140,
