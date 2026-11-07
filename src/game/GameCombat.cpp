@@ -335,7 +335,7 @@ void Game::shootOne() {
         boltOwed[player.weapon] = true;
         boltT = 0;
         boltStage = 0;
-    } else if (wd.style != loadout::GunStyle::Shotgun) {
+    } else if (loadout::traits(player.slotWeapon[player.weapon]).action != loadout::Action::Pump) {
         shellT = 0;
         shellX = player.weapon == 0 ? WIDTH - 300 : 700;
         shellY = player.weapon == 0 ? HEIGHT - 120 : HEIGHT - 110;
@@ -756,7 +756,7 @@ void Game::startReload() {
     player.reloading = true;
     player.reloadT = 0;
     // A pump gun takes shells through the port and a revolver rounds into its cylinder, one at a time.
-    player.shellReload = wd.style == loadout::GunStyle::Shotgun || wd.style == loadout::GunStyle::Revolver;
+    player.shellReload = loadout::traits(player.slotWeapon[player.weapon]).shellFed;
     if (player.shellReload) {
         revolverLive = player.mag[player.weapon];   // the live rounds stay in; the spent cases come out
         revolverStage = 0;

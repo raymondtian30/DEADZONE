@@ -609,6 +609,22 @@ Spec specFor(loadout::GunStyle st) {
     }
 }
 
+// The spec for one gun: its class's, with how it works and the sight it comes with taken from its own data.
+Spec specFor(int weapon) {
+    Spec s = specFor(loadout::def(weapon).style);
+    const loadout::Traits& t = loadout::traits(weapon);
+    s.pump = t.action == loadout::Action::Pump;
+    s.bolt = t.action == loadout::Action::Bolt;
+    if (t.stockOptic == 1) {
+        s.optic = 0;
+    } else if (t.stockOptic == 2) {
+        s.optic = 2;
+    } else if (s.optic == 0 || s.optic == 2) {
+        s.optic = 1;   // open sights
+    }
+    return s;
+}
+
 // ---- guns made from model files (assets/models/guns/<gun>/) ----
 //
 // A folder of glTF files, one per part (see assets/models/README.md), replaces the built-in body of that gun. The
@@ -642,9 +658,7 @@ struct CustomGun {
 };
 
 const char* modelFolder(int weapon) {
-    static const char* kFolders[loadout::WEAPON_COUNT] = {"m4a1", "ak74", "mp5a3", "remington870", "m24", "m249", "beretta_m9",
-                                                          "sw686", "glock18"};
-    return weapon >= 0 && weapon < loadout::WEAPON_COUNT ? kFolders[weapon] : "";
+    return weapon >= 0 && weapon < loadout::WEAPON_COUNT ? loadout::traits(weapon).folder : "";
 }
 
 // Which part a file is, from its name: "ak-Mag.gltf", "mag.glb" and "AK_mag.gltf" are all the magazine.
@@ -999,7 +1013,7 @@ const CustomGun* loadedGun(int weapon) {
     }
     static std::once_flag once[loadout::WEAPON_COUNT];
     static CustomGun* guns[loadout::WEAPON_COUNT] = {};   // never freed: the preload thread may still be writing at exit
-    std::call_once(once[weapon], [&]() { guns[weapon] = loadCustomGun(weapon, specFor(loadout::def(weapon).style)).release(); });
+    std::call_once(once[weapon], [&]() { guns[weapon] = loadCustomGun(weapon, specFor(weapon)).release(); });
     return guns[weapon];
 }
 
@@ -2434,7 +2448,7 @@ Result build(const Params& p) {
     if (pistol) {
         buildPistol(b, p, wd.style, out);
     } else {
-        Spec s = specFor(wd.style);
+        Spec s = specFor(p.weapon);
         if (const CustomGun* cg = customGun(p.weapon)) {
             // The model's own length, muzzle, sight line and handguard.
             s.butt = cg->butt;

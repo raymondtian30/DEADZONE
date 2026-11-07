@@ -53,6 +53,11 @@ public:
     MenuAction gunsmithFrameForTest(const Game& game, Profile& profile, int weapon, double mx, double my, bool pressed,
                                     bool down, bool rightPressed = false);
     const std::string& smithNotice() const { return notice_; }
+    // The scrolling gun lists (0 primaries, 1 secondaries, 2 gunsmith): scroll by rows, bring a row into view, and where
+    // row `idx` is drawn (false when scrolled out of view).
+    void scrollGunList(int list, double rows, int count);
+    void showGunRow(int list, int idx, int count);
+    bool gunRowShown(int list, int idx, double& y) const;
     bool smithSpot(int spot, double& x, double& y) const;   // a dot on the gun (0 top rail .. 5 magazine), if shown
     int smithDragMount() const { return dragMount_; }   // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight, 5 magnifier
     int smithRailMenu() const { return railMenu_; }
@@ -117,6 +122,7 @@ private:
     int hoverCosmetic_ = -1;      // 0..5 uniform, 100+ helmet, 200+ nvg, 300+ look options
     int charPage_ = 0;            // 0 gear (uniform, helmet, night vision), 1 look (skin, face, vest, gloves, pack)
     int hoverCharTab_ = -1;
+    double listScroll_[3] = {0, 0, 0};   // pixels each gun list is scrolled down
     int smithWeapon_ = 0;         // gunsmith: the gun on the bench
     int hoverSmithWeapon_ = -1;
     // Gunsmith rails: where the draggable handles were drawn last frame, and what is being dragged.

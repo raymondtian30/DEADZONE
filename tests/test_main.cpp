@@ -5853,6 +5853,47 @@ TEST(middle_mouse_flips_the_magnifier_while_aiming) {
     CHECK(!t.game.magnifierFlippedIn());
 }
 
+TEST(gun_behaviour_comes_from_its_data_not_its_class) {
+    using namespace loadout;
+    CHECK(traits(SNIPER).action == Action::Bolt && traits(SHOTGUN).action == Action::Pump);
+    for (int w : {M4, AK, SMG, LMG, M9, REVOLVER, MACHINE_PISTOL}) {
+        CHECK_MSG(traits(w).action == Action::SelfLoading, "%s", def(w).name);
+    }
+    CHECK(traits(SHOTGUN).shellFed && traits(REVOLVER).shellFed && !traits(M4).shellFed && !traits(MACHINE_PISTOL).shellFed);
+    CHECK(traits(M4).stockOptic == 1 && traits(SNIPER).stockOptic == 2);
+    for (int w : {AK, SMG, SHOTGUN, LMG, M9, REVOLVER, MACHINE_PISTOL}) {
+        CHECK_MSG(traits(w).stockOptic == 0, "%s", def(w).name);
+    }
+    CHECK(std::string(traits(M4).folder) == "m4a1" && std::string(traits(MACHINE_PISTOL).folder) == "glock18");
+    // Mounts go where the real gun takes them.
+    for (int w = 0; w < WEAPON_COUNT; w++) {
+        CHECK_MSG(attach::mountable(w) == (w == AK || w == SMG || w == SHOTGUN), "%s", def(w).name);
+        CHECK(attach::fits(w, attach::OPTIC_MOUNT) == attach::mountable(w));
+    }
+}
+
+TEST(every_gun_can_be_reached_in_the_scrolling_gun_lists) {
+    for (int list = 0; list < 3; list++) {
+        MainMenu menu;
+        const int count = 24;   // more guns than fit
+        double y = 0;
+        CHECK(menu.gunRowShown(list, 0, y) && !menu.gunRowShown(list, count - 1, y));
+        menu.scrollGunList(list, 1000, count);                 // the wheel, a long way down: stops at the end
+        CHECK_MSG(menu.gunRowShown(list, count - 1, y), "list %d", list);
+        CHECK(!menu.gunRowShown(list, 0, y));
+        menu.scrollGunList(list, -1000, count);
+        CHECK(menu.gunRowShown(list, 0, y));
+        menu.showGunRow(list, count - 1, count);               // keys: the picked row comes into view
+        CHECK(menu.gunRowShown(list, count - 1, y));
+        menu.showGunRow(list, 0, count);
+        CHECK(menu.gunRowShown(list, 0, y));
+    }
+    MainMenu few;
+    few.scrollGunList(1, 5, 3);   // three secondaries fit: no scrolling
+    double y = 0;
+    CHECK(few.gunRowShown(1, 0, y) && few.gunRowShown(1, 2, y));
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});

@@ -190,8 +190,16 @@ double suppChipX() { return kColL + kColLW - kSuppW; }
 double suppChipY(int slot) { return slot == 0 ? 152 : kSecY - 28; }
 constexpr double kMeleeY = 556, kMeleeH = 34, kMeleeStep = 38, kMeleeW = 161;   // two by two under the utilities
 
-double primaryRowY(int idx) { return kPrimY + idx * kRowStep; }
-double secondaryRowY(int idx) { return kSecY + idx * kRowStep; }
+// The gun lists scroll when there are more guns than fit: list 0 primaries, 1 secondaries, 2 the gunsmith's guns.
+// Each shows rows from its top down to its bottom (pixels); rows outside are not drawn or clicked.
+constexpr double kListTop[3] = {kPrimY, kSecY, 188};
+constexpr double kListBottom[3] = {kSecY - 36, 700, 684};
+constexpr double kListStep[3] = {kRowStep, kRowStep, 54};
+double listRowY(int list, int idx, double scroll) { return kListTop[list] + idx * kListStep[list] - scroll; }
+bool listRowShown(int list, double y, double h) { return y >= kListTop[list] - 0.5 && y + h <= kListBottom[list] + 0.5; }
+double listMaxScroll(int list, int count) {
+    return std::max(0.0, count * kListStep[list] - (kListBottom[list] - kListTop[list]) - (kListStep[list] - (list == 2 ? 48 : kRowH)));
+}
 
 // Weapon ids of each group, in table order.
 std::vector<int> group(bool primary) {
@@ -312,14 +320,17 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile&) {
         }
     }
     hoverRandom_ = inside(mx, my, kColR, 636, kColRW, 54) ? 1 : 0;
-    for (size_t i = 0; i < prim.size(); i++) {
-        if (inside(mx, my, kColL, primaryRowY(static_cast<int>(i)), kColLW, kRowH)) {
-            hoverWeapon_ = prim[i];
+    for (int list : {0, 1}) {
+        const std::vector<int>& ids = list == 0 ? prim : sec;
+        // The wheel over a list scrolls it a row at a time.
+        if (inside(mx, my, kColL, kListTop[list], kColLW, kListBottom[list] - kListTop[list])) {
+            scrollGunList(list, testMouse_ ? 0.0 : -GetMouseWheelMove(), static_cast<int>(ids.size()));
         }
-    }
-    for (size_t i = 0; i < sec.size(); i++) {
-        if (inside(mx, my, kColL, secondaryRowY(static_cast<int>(i)), kColLW, kRowH)) {
-            hoverWeapon_ = sec[i];
+        for (size_t i = 0; i < ids.size(); i++) {
+            const double y = listRowY(list, static_cast<int>(i), listScroll_[list]);
+            if (listRowShown(list, y, kRowH) && inside(mx, my, kColL, y, kColLW, kRowH)) {
+                hoverWeapon_ = ids[i];
+            }
         }
     }
     for (int i = 0; i < UTIL_COUNT; i++) {
@@ -567,6 +578,29 @@ bool spotUsable(int weapon, int spot, const attach::Fit& fit) {
 
 } // namespace
 
+void MainMenu::scrollGunList(int list, double rows, int count) {
+    if (list < 0 || list > 2) {
+        return;
+    }
+    listScroll_[list] = std::clamp(listScroll_[list] + rows * kListStep[list], 0.0, listMaxScroll(list, count));
+}
+
+void MainMenu::showGunRow(int list, int idx, int count) {
+    const double h = list == 2 ? kSmithRowH - 6 : kRowH;
+    const double y = listRowY(list, idx, listScroll_[list]);
+    if (y < kListTop[list]) {
+        listScroll_[list] -= kListTop[list] - y;
+    } else if (y + h > kListBottom[list]) {
+        listScroll_[list] += y + h - kListBottom[list];
+    }
+    listScroll_[list] = std::clamp(listScroll_[list], 0.0, listMaxScroll(list, count));
+}
+
+bool MainMenu::gunRowShown(int list, int idx, double& y) const {
+    y = listRowY(list, idx, listScroll_[list]);
+    return listRowShown(list, y, list == 2 ? kSmithRowH - 6 : kRowH);
+}
+
 bool MainMenu::lmbPressed() const { return testMouse_ ? testPressed_ : IsMouseButtonPressed(MOUSE_BUTTON_LEFT); }
 bool MainMenu::lmbDown() const { return testMouse_ ? testDown_ : IsMouseButtonDown(MOUSE_BUTTON_LEFT); }
 bool MainMenu::rmbPressed() const { return testMouse_ ? testRight_ : IsMouseButtonPressed(MOUSE_BUTTON_RIGHT); }
@@ -767,8 +801,12 @@ MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
 
 MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     hoverSmithWeapon_ = -1;
+    if (inside(mx, my, kSmithListX, kListTop[2], kSmithListW, kListBottom[2] - kListTop[2])) {
+        scrollGunList(2, testMouse_ ? 0.0 : -GetMouseWheelMove(), WEAPON_COUNT);
+    }
     for (int i = 0; i < WEAPON_COUNT; i++) {
-        if (inside(mx, my, kSmithListX, kSmithListY + i * kSmithRowH, kSmithListW, kSmithRowH - 6)) {
+        const double y = listRowY(2, i, listScroll_[2]);
+        if (listRowShown(2, y, kSmithRowH - 6) && inside(mx, my, kSmithListX, y, kSmithListW, kSmithRowH - 6)) {
             hoverSmithWeapon_ = i;
         }
     }
@@ -969,9 +1007,11 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
     }
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
         smithWeapon_ = (smithWeapon_ + WEAPON_COUNT - 1) % WEAPON_COUNT;
+        showGunRow(2, smithWeapon_, WEAPON_COUNT);
     }
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
         smithWeapon_ = (smithWeapon_ + 1) % WEAPON_COUNT;
+        showGunRow(2, smithWeapon_, WEAPON_COUNT);
     }
     if (!lmbPressed()) {
         return MenuAction::None;
@@ -994,7 +1034,10 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     g.setColor(kGold);
     g.drawString("GUNS", kSmithListX + 8, 180);
     for (int i = 0; i < WEAPON_COUNT; i++) {
-        const double y = kSmithListY + i * kSmithRowH;
+        const double y = listRowY(2, i, listScroll_[2]);
+        if (!listRowShown(2, y, kSmithRowH - 6)) {
+            continue;
+        }
         const bool sel = i == smithWeapon_;
         const bool hot = i == hoverSmithWeapon_;
         panel(g, kSmithListX, y, kSmithListW, kSmithRowH - 6, 10, sel ? 215 : hot ? 190 : 130);
@@ -1571,14 +1614,20 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     g.drawString("PRIMARY", kColL, 170);
     suppChip(0);
     for (size_t i = 0; i < prim.size(); i++) {
-        weaponRow(prim[i], primaryRowY(static_cast<int>(i)));
+        const double y = listRowY(0, static_cast<int>(i), listScroll_[0]);
+        if (listRowShown(0, y, kRowH)) {
+            weaponRow(prim[i], y);
+        }
     }
     g.setFont(13, true);
     g.setColor(kGold);
     g.drawString("SECONDARY", kColL, kSecY - 10);
     suppChip(1);
     for (size_t i = 0; i < sec.size(); i++) {
-        weaponRow(sec[i], secondaryRowY(static_cast<int>(i)));
+        const double y = listRowY(1, static_cast<int>(i), listScroll_[1]);
+        if (listRowShown(1, y, kRowH)) {
+            weaponRow(sec[i], y);
+        }
     }
 
     // ---- centre: details of the focused weapon ----

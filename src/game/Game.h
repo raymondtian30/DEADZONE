@@ -1221,7 +1221,7 @@ private:
     int revolverStage = 0;   // revolver reload: 1 swung out, 2 cases out, 3 swung shut (for the clicks)
     double boltT = 0;
     int boltStage = 0;   // sounds and the case already done this stroke
-    bool boltAction() const { return wdef().style == loadout::GunStyle::Sniper; }
+    bool boltAction() const { return loadout::traits(player.slotWeapon[player.weapon]).action == loadout::Action::Bolt; }
     bool boltCycling() const { return boltAction() && boltOwed[player.weapon]; }
     void updateBolt(double dt);
     double boltLift() const;   // handle turned up 0..1

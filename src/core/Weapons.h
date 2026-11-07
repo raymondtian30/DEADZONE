@@ -160,6 +160,31 @@ inline const WeaponDef& def(int id) {
     return kDefs[id];
 }
 
+// How each gun works and where its model lives: what used to be guessed from its class. `action`: how a round is
+// chambered after a shot; `stockOptic`: the sight it comes with (0 open sights, 1 red dot, 2 scope); `shellFed`:
+// reloaded one round at a time (tube shotguns, revolvers); `folder`: assets/models/guns/<folder>.
+enum class Action { SelfLoading, Bolt, Pump };
+struct Traits {
+    Action action;
+    int stockOptic;
+    bool shellFed;
+    const char* folder;
+};
+inline const Traits& traits(int id) {
+    static const Traits kTraits[WEAPON_COUNT] = {
+        {Action::SelfLoading, 1, false, "m4a1"},
+        {Action::SelfLoading, 0, false, "ak74"},
+        {Action::SelfLoading, 0, false, "mp5a3"},
+        {Action::Pump, 0, true, "remington870"},
+        {Action::Bolt, 2, false, "m24"},
+        {Action::SelfLoading, 0, false, "m249"},
+        {Action::SelfLoading, 0, false, "beretta_m9"},
+        {Action::SelfLoading, 0, true, "sw686"},
+        {Action::SelfLoading, 0, false, "glock18"},
+    };
+    return kTraits[id < 0 || id >= WEAPON_COUNT ? 0 : id];
+}
+
 // ---- utilities ----
 
 enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_SMOKE, UTIL_COUNT };

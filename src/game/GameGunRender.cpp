@@ -509,7 +509,7 @@ gunmodel::Params Game::viewmodelParams() const {
         p.boltLift = boltLift();
         p.boltBack = boltBack();
     }
-    if (wd.style == loadout::GunStyle::Shotgun && pumpT > 0) {
+    if (loadout::traits(p.weapon).action == loadout::Action::Pump && pumpT > 0) {
         double phase = 1.0 - pumpT / std::max(0.01, wd.fireDelay * 0.9);
         p.pump = (phase > 0.2 && phase < 0.85) ? std::sin((phase - 0.2) / 0.65 * kPi) * 11.0 : 0.0;
     }

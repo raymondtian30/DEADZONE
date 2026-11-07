@@ -106,6 +106,11 @@ inline const Def& def(int id) {
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
 
+// Guns with no rails of their own that take an optic mount and a handguard rail kit, like the real ones.
+inline bool mountable(int weapon) {
+    return weapon == loadout::AK || weapon == loadout::SMG || weapon == loadout::SHOTGUN;
+}
+
 // Does this attachment fit this gun? (Optics also depend on what the gun comes with.)
 inline bool fits(int weapon, int id) {
     if (id <= NONE || id >= COUNT) {
@@ -116,9 +121,9 @@ inline bool fits(int weapon, int id) {
     const bool handgun = st == GunStyle::Pistol || st == GunStyle::Revolver || st == GunStyle::MachinePistol;
     switch (id) {
         case RED_DOT:
-            return st != GunStyle::Carbine && st != GunStyle::Sniper;      // the M4 already wears one
+            return loadout::traits(weapon).stockOptic == 0;   // not on a gun that comes with a red dot or scope
         case HOLO:
-            return !handgun && st != GunStyle::Sniper;
+            return !handgun && loadout::traits(weapon).stockOptic != 2;
         case ACOG:
             return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg;
         case SCOPE6:
@@ -139,7 +144,7 @@ inline bool fits(int weapon, int id) {
             return st != GunStyle::Sniper;
         case RAIL_KIT:
         case OPTIC_MOUNT:
-            return st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Shotgun;   // guns with no rails of their own
+            return mountable(weapon);   // guns with no rails of their own that take a mount
         case MAGNIFIER_3X:
             return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg
                     || st == GunStyle::Shotgun;
@@ -148,7 +153,7 @@ inline bool fits(int weapon, int id) {
         case SCOPE8:
             return st == GunStyle::Sniper;
         case IRON_SIGHTS:
-            return st == GunStyle::Carbine || st == GunStyle::Sniper;   // the guns that come with a red dot or a scope
+            return loadout::traits(weapon).stockOptic != 0;   // the guns that come with a red dot or a scope
         case COMPENSATOR:
             return st != GunStyle::Shotgun && st != GunStyle::Revolver && st != GunStyle::Pistol;
         case FLASH_HIDER:
@@ -193,7 +198,7 @@ inline double opticLength(int weapon, int id) {
         case SCOPE4: return 20;
         case SCOPE6: return 26;
         case SCOPE8: return 30;
-        case NONE: return loadout::def(weapon).style == loadout::GunStyle::Carbine ? 4 : 0;
+        case NONE: return loadout::traits(weapon).stockOptic == 1 ? 4 : 0;
         default: return 0;
     }
 }
@@ -377,7 +382,7 @@ struct Fit {
     // A sight the magnifier can sit behind: a red dot or holo, or the M4's own red dot.
     bool plainSight(int weapon) const {
         return id[OPTIC] == RED_DOT || id[OPTIC] == HOLO
-                || (id[OPTIC] == NONE && loadout::def(weapon).style == loadout::GunStyle::Carbine);
+                || (id[OPTIC] == NONE && loadout::traits(weapon).stockOptic == 1);
     }
     // Can this part go on this gun as it is fitted now (the rails it needs are there, no second magnifying optic)?
     bool canFit(int weapon, int part) const {
@@ -663,7 +668,7 @@ inline bool suppressorFitted(int weapon, const Fit& fit) {
 // `magnified`: a fitted magnifier is flipped in (middle mouse while aiming).
 inline loadout::WeaponDef effective(int weapon, const Fit& fit, bool magnified = false) {
     loadout::WeaponDef w = loadout::def(weapon);
-    w.scoped = w.style == loadout::GunStyle::Sniper;
+    w.scoped = loadout::traits(weapon).stockOptic == 2;
     for (int slot = 0; slot < SLOT_COUNT; slot++) {
         const int id = fit[slot];
         if (id == NONE || !fits(weapon, id) || def(id).slot != slot) {
@@ -702,7 +707,7 @@ inline loadout::WeaponDef effective(int weapon, const Fit& fit, bool magnified =
     }
     if (usable(OPTIC) && fit[OPTIC] == IRON_SIGHTS) {
         // Open sights on the sniper rifle: no scope to look through, and the view of an ordinary rifle.
-        if (w.style == loadout::GunStyle::Sniper) {
+        if (loadout::traits(weapon).stockOptic == 2) {
             w.scoped = false;
             w.adsFov = std::max(w.adsFov, cfg::kPi / 3.2);
         }
