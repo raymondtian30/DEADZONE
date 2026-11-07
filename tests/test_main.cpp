@@ -161,6 +161,9 @@ struct GameTest {
                 ZoneType base = ZoneType::Street, const std::vector<float>& heights = {}) {
         Game& g = game;
         g.spawnGraceT = 0;   // tests that stage a detection must not start inside the spawn grace
+        g.compound = IRect{};   // a custom map has no walled compound (the generated one's would lie across it)
+        g.roads.clear();        // nor the generated map's roads and traffic, which would drive through it
+        g.cars.clear();
         g.mapW = cfg::MAP_W;
         g.mapH = cfg::MAP_H;
         g.walls = {{0, 0, cfg::MAP_W, 30}, {0, 0, 30, cfg::MAP_H}, {0, cfg::MAP_H - 30, cfg::MAP_W, 30},
@@ -733,6 +736,8 @@ struct GameTest {
     bool losAt(double x1, double y1, double x2, double y2, double minH) { return game.los(x1, y1, x2, y2, minH); }
     std::vector<float>& wallHeights() { return game.wallHeight; }
     std::vector<WallMat>& wallMats() { return game.wallMat; }
+    int mapWidth() const { return game.mapW; }
+    int mapHeight() const { return game.mapH; }
     std::vector<Stair>& stairList() { return game.stairs; }
     std::vector<IRect>& archList() { return game.arches; }
     Vec2 spawnPoint() { return game.levelSpawn; }
@@ -6122,6 +6127,43 @@ TEST(the_new_attachments_fit_where_they_should_and_change_the_gun) {
         gp.fit.clampMounts(M4);
         CHECK_MSG(gp.fit[def(id).slot] == id, "%s placed", def(id).name);
         CHECK_MSG(gunmodel::build(gp).model.polys.size() > before + 20 || def(id).slot == OPTIC, "%s drawn", def(id).name);
+    }
+}
+
+TEST(the_outside_is_twice_as_big_with_terraced_hills_to_snipe_from) {
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        GameTest t(layout, 7, false);
+        const IRect c = t.compoundRect();
+        // The margins round the compound: 1600 on three sides, a 3584-deep field on the fourth.
+        const int extraW = t.mapWidth() - c.width, extraH = t.mapHeight() - c.height;
+        CHECK_MSG(extraW >= 3200 && extraH >= 3200 && std::max(extraW, extraH) >= 1600 + 3584, "layout %d: %d x %d", layout,
+                  extraW, extraH);
+        // Hills: a 0.6 top on a 0.4 terrace on a 0.2 base, each inside the one below (every step a jump up).
+        const std::vector<IRect>& w = t.walls();
+        const std::vector<float>& h = t.wallHeights();
+        const std::vector<WallMat>& m = t.wallMats();
+        auto within = [](const IRect& in, const IRect& out) {
+            return in.x > out.x && in.y > out.y && in.x + in.width < out.x + out.width && in.y + in.height < out.y + out.height;
+        };
+        int hills = 0;
+        for (size_t top = 0; top < w.size(); top++) {
+            if (m[top] != WallMat::Rock || std::fabs(h[top] - 0.6f) > 1e-3f) {
+                continue;
+            }
+            bool mid = false, base = false;
+            for (size_t k = 0; k < w.size(); k++) {
+                if (m[k] != WallMat::Rock) {
+                    continue;
+                }
+                mid = mid || (std::fabs(h[k] - 0.4f) < 1e-3f && within(w[top], w[k]));
+                base = base || (std::fabs(h[k] - 0.2f) < 1e-3f && within(w[top], w[k]));
+            }
+            hills += mid && base;
+            if (mid && base) {
+                CHECK_MSG(!c.intersects(w[top]), "layout %d: a hill inside the compound", layout);
+            }
+        }
+        CHECK_MSG(hills >= 3, "layout %d: %d hills", layout, hills);
     }
 }
 

@@ -215,6 +215,8 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 The sizes above are the compound itself. **Every map now sits in open country**, so the whole map is bigger: about 1000 units of outside on three sides and a 2400-unit **open field** on the fourth (a standard map is about 6850 x 7050 or 8250 x 5650 overall, depending on which side the field is on). **You start outside**, at the far edge of the field, and have to get into the compound yourself:
 
 - **Perimeter.** The old map edge is now the compound's wall, about 2.9 m high (too high to jump), with **gaps** in it: three on the field side, fewer on the others. Each one opens onto open floor inside. On the Office the perimeter is the building's outer wall, with windows, and the gaps are doors. On a staged map only the first section's stretch of wall has gaps, so you still go through the sealed gates in order. A few **perimeter guards** (riflemen) walk up and down outside the wall. They do not belong to any stage, so you do not have to kill them to clear a section.
+- **Bigger outside.** The open ground round the compound is about twice as big: 1600 units (about 37 m) on three sides and a field about 83 m deep on the fourth.
+- **Terraced hills.** Four or five hills stand out in the open country: a wide earth base, a terrace on it and a flat top, each a jump up from the one below, with trees round the foot. From the top (as high as a vantage ledge) you look over the cover and the perimeter wall into the compound: places to snipe from, and to be seen on.
 - **Mountains** run all round the map edge: tall rock that cannot be climbed. At their foot are **rock ledges with a step in front**. Jump up on one (or on one of the outcrops in the field) and you look out over the bushes and over the perimeter wall into the compound, so you can snipe from there. Standing up there also lifts your head into view: soldiers can see you over low cover.
 - **Cover for sneaking:** clumps of **bushes** (they hide you crouched, or standing behind a tall one), **trees**, **boulders** and **ditches** (a trench between two low earth banks with breaks in them; crouch in it and you are out of sight). A strip along the outside of the wall is kept clear, so you can walk all the way round.
 
@@ -482,7 +484,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.36.0
+version 11.37.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

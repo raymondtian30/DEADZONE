@@ -86,6 +86,7 @@ private:
     void perimeter(int fieldSide, bool lowWall);
     void mountains();
     void vantageLedges(int fieldSide);
+    void hills();
     void fieldCover();
     void ditch(int x0, int y0, int len, bool alongX);
     Vec2 outsideSpawn(int fieldSide);

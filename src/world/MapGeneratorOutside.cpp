@@ -24,8 +24,8 @@
 namespace {
 
 constexpr int kBorderT = 30;        // the old map border, now the compound's perimeter (as thick)
-constexpr int kSideMargin = 1024;   // the outside on three sides (multiples of 64 keep the zone grid in line)
-constexpr int kFieldDepth = 2432;   // the open field on the fourth side
+constexpr int kSideMargin = 1600;   // the outside on three sides (multiples of 64 keep the zone grid in line)
+constexpr int kFieldDepth = 3584;   // the open field on the fourth side
 constexpr float kPerimeterH = 0.72f;  // a compound wall: higher than a jump, low enough to see over from a ledge
 constexpr int kKeepOff = 340;       // open ground kept along the outside of the perimeter (no hopping it off a rock)
 constexpr int kMountMin = 260, kMountMax = 500;   // depth of the mountain band at the map edge
@@ -92,6 +92,7 @@ void MapGenerator::addOutside() {
     mountains();
     L.spawn = outsideSpawn(side);
     vantageLedges(side);
+    hills();
     fieldCover();
 }
 
@@ -397,6 +398,52 @@ void MapGenerator::vantageLedges(int fieldSide) {
                 break;
             }
         }
+    }
+}
+
+// Terraced hills out in the open: a wide earth base, a terrace on it and a flat top, each a jump above the one
+// below, with a few trees round the foot. From the top (0.6 of a wall, like a vantage ledge) you look over the
+// field cover and the perimeter wall into the compound: places to snipe from. Two or three in the field, one or
+// two in the side margins.
+void MapGenerator::hills() {
+    const IRect keep{compound_.x - kKeepOff - 200, compound_.y - kKeepOff - 200, compound_.width + 2 * (kKeepOff + 200),
+                     compound_.height + 2 * (kKeepOff + 200)};
+    const int want = range(4, 5);
+    for (int n = 0, tries = 0; n < want && tries < 400; tries++) {
+        const int w = range(560, 760), h = range(520, 720);
+        const int x = range(kMountMax + 80, mapW_ - kMountMax - 80 - w), y = range(kMountMax + 80, mapH_ - kMountMax - 80 - h);
+        const IRect base{x, y, w, h};
+        if (keep.intersects(base) || std::hypot(L.spawn.x - (x + w / 2.0), L.spawn.y - (y + h / 2.0)) < 700
+            || !canPlace({x - 60, y - 60, w + 120, h + 120}, 40)) {
+            continue;
+        }
+        bool clear = true;
+        for (const IRect& r : reserved_) {
+            clear = clear && !r.intersects(base);
+        }
+        if (!clear) {
+            continue;
+        }
+        const int t1 = range(110, 140), t2 = t1 + range(110, 140);
+        wall(base, WallMat::Rock, 7, 0.2f);
+        wall({x + t1, y + t1, w - 2 * t1, h - 2 * t1}, WallMat::Rock, 7, 0.4f);
+        wall({x + t2, y + t2, w - 2 * t2, h - 2 * t2}, WallMat::Rock, 6, 0.6f);
+        reserved_.push_back({x - 140, y - 140, w + 280, h + 280});
+        // A few trees round the foot (never on the slopes: they would block the climb).
+        const int trees = range(2, 5);
+        for (int k = 0; k < trees; k++) {
+            const int s = range(26, 36);
+            const int side = rand_.nextInt(4);
+            const int along = range(0, (side % 2 == 0 ? w : h) - s);
+            IRect r = side == 0 ? IRect{x + along, y - s - range(30, 90), s, s}
+                    : side == 1 ? IRect{x + w + range(30, 90), y + along, s, s}
+                    : side == 2 ? IRect{x + along, y + h + range(30, 90), s, s}
+                                : IRect{x - s - range(30, 90), y + along, s, s};
+            if (!keep.intersects(r)) {
+                wall(r, WallMat::Tree, static_cast<uint8_t>(rand_.nextInt(4)), static_cast<float>(1.8 + rand_.nextDouble() * 0.6));
+            }
+        }
+        n++;
     }
 }
 
