@@ -659,6 +659,16 @@ bool MainMenu::smithHandle(int mount, double& x, double& y) const {
 
 // ---- the dropdown and the purchase question ----
 namespace {
+// What was fitted before and is not now (taken off by the rules: no rail, no sight for the magnifier), for a notice.
+std::string partsLost(const attach::Fit& before, const attach::Fit& after, int except) {
+    std::string out;
+    for (int s = 0; s < attach::SLOT_COUNT; s++) {
+        if (s != except && before[s] != attach::NONE && before[s] != attach::IRON_SIGHTS && after[s] != before[s]) {
+            out += (out.empty() ? "" : ", ") + std::string(attach::def(before[s]).name);
+        }
+    }
+    return out.empty() ? out : out + " CAME OFF (STILL OWNED)";
+}
 constexpr double kConfirmW = 360, kConfirmH = 118;
 constexpr double kConfirmX = kSmithStageX + kSmithStageW / 2.0 - kConfirmW / 2, kConfirmY = 330;
 constexpr double kConfirmBtnW = 130, kConfirmBtnH = 32;
@@ -744,8 +754,14 @@ MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
         profile.money -= d.price;
         profile.attOwned |= uint64_t{1} << id;
     }
+    const attach::Fit before = fitNow;
     fitNow = next;
     fitNow.clampMounts(smithWeapon_);
+    const std::string lost = partsLost(before, fitNow, d.slot);
+    if (!lost.empty()) {
+        notice_ = lost;
+        noticeT_ = 2.6;
+    }
     return MenuAction::ProfileChanged;
 }
 
@@ -827,7 +843,14 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
                 }
                 fitNow.skin[e.slot] = e.skin;   // repaint the part
             } else if (e.id == 0) {
+                const attach::Fit before = fitNow;
                 fitNow.clearPart(e.slot);
+                fitNow.clampMounts(smithWeapon_);
+                const std::string lost = partsLost(before, fitNow, e.slot);
+                if (!lost.empty()) {
+                    notice_ = lost;
+                    noticeT_ = 2.6;
+                }
             } else if (!profile.ownsAttachment(e.id) && attach::def(e.id).price > 0) {
                 confirmId_ = e.id;          // not yet bought: ask first
                 confirmSkin_ = -1;
@@ -1144,7 +1167,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     if (lines.empty()) {
         g.setFont(13, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString("Nothing fitted. Drag a part from the tray onto a + on the gun.", kSmithStageX + 24, 546);
+        g.drawString("Nothing fitted. Click a gold dot on the gun to fit a part.", kSmithStageX + 24, 546);
     }
     for (size_t i = 0; i < lines.size() && i < 9; i++) {
         const double x = kSmithStageX + 24 + (i % 3) * 270;
@@ -1251,7 +1274,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     }
 }
 
-// A part held in the gunsmith is put back when the tab changes or the menu hands over to another screen.
+// An open gunsmith dropdown or purchase question is shut when the tab changes or the menu hands over to another screen.
 MenuAction MainMenu::update(Profile& profile) {
     const int tabBefore = tab_;
     const MenuAction a = updateFrame(profile);
@@ -2167,7 +2190,7 @@ double backX(bool keys) { return keys ? WIDTH / 2.0 - kButtonW - 10 : WIDTH / 2.
 double keysBtnX() { return WIDTH / 2.0 - kButtonW / 2.0; }
 double resetX(bool keys) { return keys ? WIDTH / 2.0 + 10 : WIDTH / 2.0 + kButtonW * 0.5 + 20; }
 
-constexpr int kKeyRows = 16;                      // actions per column on the keybinds page
+constexpr int kKeyRows = (settings::ACTION_COUNT + 1) / 2;   // actions per column on the keybinds page (two columns)
 constexpr double kKeyRowH = 31;
 constexpr double kKeyColW = 330;
 double keyColX(int a) { return kPanelX + 36 + (a / kKeyRows) * (kKeyColW + 24); }
@@ -2175,6 +2198,15 @@ double keyRowY(int a) { return 128 + (a % kKeyRows) * kKeyRowH; }
 constexpr double kKeyBoxW = 120;
 
 } // namespace
+
+bool SettingsMenu::keyLayoutFits() {
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        if (keyColX(a) + kKeyColW > kPanelX + kPanelW + 1e-9 || keyRowY(a) + kKeyRowH > kPanelY + 664 - 1e-9) {
+            return false;
+        }
+    }
+    return true;
+}
 
 std::string keyName(int code) {
     if (code == settings::kKeyNone) {

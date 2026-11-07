@@ -409,7 +409,7 @@ int main(int argc, char** argv) {
                 // Screw a can onto the gun in hand and redeploy with it.
                 const int gun = game.currentLoadout().primary;
                 if (attach::fits(gun, attach::SUPPRESSOR)) {
-                    pr.attOwned |= 1u << attach::SUPPRESSOR;
+                    pr.attOwned |= uint64_t{1} << attach::SUPPRESSOR;
                     pr.fit[gun][attach::MUZZLE] = attach::SUPPRESSOR;
                     game.newLevel(options.layout);
                 }
@@ -417,7 +417,7 @@ int main(int argc, char** argv) {
             if (attachWeapon >= 0 && attachWeapon < loadout::WEAPON_COUNT) {
                 for (int id : attachIds) {
                     if (attach::fits(attachWeapon, id)) {
-                        pr.attOwned |= 1u << id;
+                        pr.attOwned |= uint64_t{1} << id;
                         pr.fit[attachWeapon][attach::def(id).slot] = id;
                     }
                 }

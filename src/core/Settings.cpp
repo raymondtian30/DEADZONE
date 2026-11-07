@@ -98,6 +98,7 @@ bool Settings::load(const std::string& path) {
         return false;
     }
     int version = 1;
+    bool inFile[ACTION_COUNT] = {};
     std::string line;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
@@ -121,6 +122,20 @@ bool Settings::load(const std::string& path) {
             // Files from before the current version used another action list: their keys are not carried over.
             if (version >= kSettingsVersion && a >= 0 && a < ACTION_COUNT && v >= 0) {
                 keys[a] = static_cast<int>(v);
+                inFile[a] = true;
+            }
+        }
+    }
+    // An action added since the file was written keeps its default key, unless the player already gave that key to
+    // something else: then it starts unbound (two actions never share a key).
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        if (inFile[a] || keys[a] == kKeyNone) {
+            continue;
+        }
+        for (int o = 0; o < ACTION_COUNT; o++) {
+            if (o != a && inFile[o] && keys[o] == keys[a]) {
+                keys[a] = kKeyNone;
+                break;
             }
         }
     }

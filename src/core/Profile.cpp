@@ -159,7 +159,7 @@ bool Profile::load(const std::string& path) {
         } else if (key == "nvg_owned") {
             nvgOwned = static_cast<unsigned>(value) | 1u;
         } else if (key == "att_owned") {
-            attOwned = static_cast<uint64_t>(value) & ((uint64_t{1} << attach::COUNT) - 1u) & ~uint64_t{1};
+            attOwned = static_cast<uint64_t>(value) & (attach::COUNT >= 64 ? ~uint64_t{0} : (uint64_t{1} << attach::COUNT) - 1u) & ~uint64_t{1};
         } else if (key.rfind("supp_", 0) == 0) {
             // Older profiles kept the suppressor as a per-gun switch; it is a muzzle attachment now, so the
             // switch becomes a can owned and screwed on (free: it was free before).

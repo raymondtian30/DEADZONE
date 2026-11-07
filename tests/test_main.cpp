@@ -4939,7 +4939,7 @@ TEST(rail_parts_go_on_the_rails_each_gun_has) {
     const std::string path = "build/test_profile_oldrails.txt";
     {
         std::ofstream out(path);
-        out << "att_owned " << ((1u << attach::RAIL_KIT) | (1u << attach::LASER_RED)) << "\n"
+        out << "att_owned " << ((uint64_t{1} << attach::RAIL_KIT) | (uint64_t{1} << attach::LASER_RED)) << "\n"
             << "fit_0_" << attach::RAIL << " " << attach::RAIL_KIT << "\nfit_0_" << attach::LASER << " " << attach::LASER_RED
             << "\nmount_0_1 -3\nmount_0_2 2\nmount_0_9 5\n";
     }
@@ -8084,7 +8084,7 @@ TEST(iron_sights_replace_the_stock_red_dot_and_scope_and_a_finish_is_kept_per_pa
     Profile q;
     q.fit[M4] = iron;
     q.fit[M4][attach::LASER] = attach::LASER_GREEN;
-    q.attOwned |= 1u << attach::LASER_GREEN;
+    q.attOwned |= uint64_t{1} << attach::LASER_GREEN;
     q.fit[M4].skin[attach::LASER] = 2;
     q.fit[M4].clampMounts(M4);
     const std::string path = "build/test_profile_skin.txt";
@@ -8742,7 +8742,7 @@ TEST(smoke_grenades_make_a_cloud_that_blocks_soldiers_sight) {
 TEST(mounts_save_and_load_on_whole_notches) {
     using namespace loadout;
     Profile p;
-    p.attOwned |= (1u << attach::HOLO) | (1u << attach::VERTICAL_GRIP) | (1u << attach::LASER_RED);
+    p.attOwned |= (uint64_t{1} << attach::HOLO) | (uint64_t{1} << attach::VERTICAL_GRIP) | (uint64_t{1} << attach::LASER_RED);
     p.fit[M4][attach::OPTIC] = attach::HOLO;
     p.fit[M4][attach::GRIP] = attach::VERTICAL_GRIP;
     p.fit[M4].opticSlide = 3.25;
@@ -8754,7 +8754,7 @@ TEST(mounts_save_and_load_on_whole_notches) {
     CHECK(q.fit[M4].opticSlide == 3 && q.fit[M4].gripSlide == -2);   // onto whole notches
     {
         std::ofstream out(path);
-        out << "att_owned " << ((1u << attach::HOLO) | (1u << attach::VERTICAL_GRIP) | (1u << attach::LASER_RED))
+        out << "att_owned " << ((uint64_t{1} << attach::HOLO) | (uint64_t{1} << attach::VERTICAL_GRIP) | (uint64_t{1} << attach::LASER_RED))
             << "\nfit_0_" << attach::OPTIC << " " << attach::HOLO << "\nfit_0_" << attach::GRIP << " " << attach::VERTICAL_GRIP
             << "\nfit_0_" << attach::LASER << " " << attach::LASER_RED << "\nmount_0_0 4\nmount_0_3 -2\nmount_0_2 1\nmount_0_1 5\n";
     }
@@ -9318,6 +9318,71 @@ TEST(a_purchase_question_in_the_gunsmith_is_dropped_when_the_tab_changes) {
     CHECK(menu.smithConfirming() == attach::HOLO);
     menu.openTab(0);
     CHECK(menu.smithConfirming() == 0 && prof.fit[M4][attach::OPTIC] == attach::NONE && prof.money == 1000000);
+}
+
+TEST(every_keybind_fits_on_the_keybinds_page) {
+    CHECK(SettingsMenu::keyLayoutFits());   // the last action (FLIP MAGNIFIER) is inside the panel, not off screen
+}
+
+TEST(an_old_settings_file_never_leaves_two_actions_on_one_key) {
+    const std::string path = "build/test_settings_magdup.txt";
+    {
+        std::ofstream out(path);
+        out << "settings_version " << settings::kSettingsVersion << "\n";
+        for (int a = 0; a < settings::ACT_MAGNIFIER; a++) {   // a file from before the magnifier action
+            const int k = a == settings::ACT_LASER ? settings::kMouseBase + 2 : settings::defaultKey(a);
+            out << "key_" << a << " " << k << "\n";
+        }
+    }
+    settings::Settings st;
+    CHECK(st.load(path));
+    CHECK(st.keys[settings::ACT_LASER] == settings::kMouseBase + 2);       // the player's own binding stays
+    CHECK(st.keys[settings::ACT_MAGNIFIER] == settings::kKeyNone);         // the new action's default would clash
+    std::remove(path.c_str());
+}
+
+TEST(picking_a_scope_takes_the_magnifier_off_and_says_so) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.attOwned |= (uint64_t{1} << attach::MAGNIFIER_3X) | (uint64_t{1} << attach::ACOG);
+    prof.fit[M4] = attach::Fit{};
+    prof.fit[M4][attach::MAGNIFIER] = attach::MAGNIFIER_3X;
+    prof.fit[M4].clampMounts(M4);
+    MainMenu menu;
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::ACOG));            // offered, not hidden
+    CHECK(prof.fit[M4][attach::OPTIC] == attach::ACOG && prof.fit[M4][attach::MAGNIFIER] == attach::NONE);
+    CHECK(prof.ownsAttachment(attach::MAGNIFIER_3X));
+    CHECK(menu.smithNotice().find("3X MAGNIFIER CAME OFF") != std::string::npos);
+}
+
+TEST(taking_off_a_mount_says_what_came_off_with_it) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.attOwned |= (uint64_t{1} << attach::OPTIC_MOUNT) | (uint64_t{1} << attach::HOLO);
+    prof.fit[AK] = attach::Fit{};
+    prof.fit[AK][attach::MOUNT] = attach::OPTIC_MOUNT;
+    prof.fit[AK][attach::OPTIC] = attach::HOLO;
+    prof.fit[AK].clampMounts(AK);
+    MainMenu menu;
+    // The top dot's TAKE OFF row has code 0 (as NO OPTIC does): it is the last row.
+    menu.gunsmithFrameForTest(t.game, prof, AK, 5, 5, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, AK, 5, 5, false, false);
+    double sx, sy;
+    CHECK(menu.smithSpot(0, sx, sy));
+    menu.gunsmithFrameForTest(t.game, prof, AK, sx, sy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, AK, sx, sy, false, false);
+    const std::vector<int> ids = menu.smithMenuIds();
+    CHECK(!ids.empty());
+    double ex, ey;
+    CHECK(menu.smithMenuEntry(ids.size() - 1, ex, ey));
+    menu.gunsmithFrameForTest(t.game, prof, AK, ex, ey, false, false);
+    menu.gunsmithFrameForTest(t.game, prof, AK, ex, ey, true, true);
+    CHECK(prof.fit[AK][attach::MOUNT] == attach::NONE && prof.fit[AK][attach::OPTIC] == attach::NONE);
+    CHECK(menu.smithNotice().find("HOLOGRAPHIC CAME OFF") != std::string::npos);
 }
 
 TEST(soldiers_stay_drawn_while_the_player_stands_on_a_crate) {

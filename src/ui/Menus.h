@@ -175,6 +175,7 @@ class SettingsMenu {
 public:
     MenuAction update(settings::Settings& s);
     void draw(Canvas& g, const settings::Settings& s) const;
+    static bool keyLayoutFits();   // every action's row sits inside the keybinds panel (tests)
 
 private:
     int rowAt(double mx, double my) const;

@@ -390,7 +390,7 @@ struct Fit {
                 if (part == IRON_SIGHTS) {
                     return true;
                 }
-                return (r & RAIL_TOP) != 0 && !(magnifies(part) && id[MAGNIFIER] != NONE);
+                return (r & RAIL_TOP) != 0;   // a scope or ACOG fitted over a magnifier takes the magnifier off
             case MAGNIFIER: return (r & RAIL_TOP) != 0 && plainSight(weapon);
             case LASER:
             case LIGHT: return (r & (RAIL_SIDES | RAIL_UNDER)) != 0;
