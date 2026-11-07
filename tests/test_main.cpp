@@ -3841,7 +3841,7 @@ TEST(every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_li
                 const attachmodel::Part* part = attachmodel::get(a);
                 return part ? part->model.polys.size() : size_t(0);
             };
-            const size_t ownSight = def(w).style == GunStyle::Carbine ? filePolys(attach::RED_DOT) : 0;
+            const size_t ownSight = traits(w).stockOptic == 1 ? filePolys(attach::RED_DOT) : 0;
             const size_t budget = (gunmodel::hasModelFiles(w) ? 20000 : 9000) + ownSight + filePolys(id);
             const size_t floorPolys = stock.model.polys.size() - 400 - (attach::def(id).slot == attach::OPTIC ? ownSight : 0);
             CHECK_MSG(gun.model.polys.size() >= floorPolys && gun.model.polys.size() < budget,
@@ -4927,9 +4927,10 @@ TEST(rail_parts_go_on_the_rails_each_gun_has) {
         for (int slot : {attach::LASER, attach::LIGHT, attach::GRIP}) {
             const attach::RailGeom g = attach::railGeom(w);
             const bool longRails = g.r1 - g.r0 > 6.5 + 9.6 + 1;   // a laser and a light both fit along it
-            if (!(rails & (attach::RAIL_SIDES | attach::RAIL_UNDER))) {
-                CHECK_MSG(f[slot] == attach::NONE, "%s slot %d", def(w).name, slot);   // no handguard rails at all
-            } else if (slot != attach::LIGHT || longRails) {
+            const bool full = (rails & attach::RAIL_SIDES) && (rails & attach::RAIL_UNDER);
+            if (!(rails & (attach::RAIL_SIDES | attach::RAIL_UNDER)) || (slot == attach::GRIP && !(rails & attach::RAIL_UNDER))) {
+                CHECK_MSG(f[slot] == attach::NONE, "%s slot %d", def(w).name, slot);   // no rail for it
+            } else if (full && (slot != attach::LIGHT || longRails)) {
                 CHECK_MSG(f[slot] == before[slot], "%s slot %d", def(w).name, slot);   // (a short rail drops the light)
             }
             if (f[slot] != attach::NONE) {
@@ -5927,6 +5928,33 @@ TEST(the_new_rifles_are_in_with_their_own_numbers) {
     CHECK(def(AKM).damage > def(AK).damage && def(AKM).recoil > def(AK).recoil);
     // The compact G36C comes up fastest; the AUG's long barrel is the most accurate of them.
     CHECK(def(AUG).spread < def(HK416).spread && def(AUG).spread < def(G36C).spread);
+}
+
+TEST(the_new_smgs_are_in_with_their_own_numbers) {
+    using namespace loadout;
+    struct Want { int id; const char* name; int mag; double rpm; int calibre; unsigned rails; int optic; };
+    const Want want[] = {
+        {MP7, "MP7A1", 30, 950, inv::C_46X30, attach::RAIL_TOP | attach::RAIL_SIDES, 0},
+        {UMP45, "UMP45", 25, 600, inv::C_45ACP, attach::RAIL_TOP | attach::RAIL_SIDES | attach::RAIL_UNDER, 0},
+        {P90, "P90", 50, 900, inv::C_57X28, attach::RAIL_TOP | attach::RAIL_SIDES, 1},
+        {VECTOR, "KRISS VECTOR", 25, 1200, inv::C_45ACP, attach::RAIL_TOP | attach::RAIL_UNDER, 0},
+    };
+    for (const Want& w : want) {
+        const WeaponDef& d = def(w.id);
+        CHECK_MSG(std::string(d.name) == w.name && d.primary && d.style == GunStyle::Smg, "%s", d.name);
+        CHECK_MSG(d.magSize == w.mag, "%s mag %d", d.name, d.magSize);
+        CHECK_MSG(std::fabs(60.0 / d.fireDelay - w.rpm) < 15, "%s %.0f rpm", d.name, 60.0 / d.fireDelay);
+        CHECK_MSG(inv::calibreOf(w.id) == w.calibre, "%s calibre", d.name);
+        CHECK_MSG(attach::nativeRails(w.id) == w.rails && traits(w.id).stockOptic == w.optic, "%s rails", d.name);
+        CHECK_MSG(gunmodel::hasModelFiles(w.id), "%s model", d.name);
+        for (int o = 0; o < WEAPON_COUNT; o++) {
+            CHECK_MSG(o == w.id || def(o).damage != d.damage || def(o).fireDelay != d.fireDelay || def(o).magSize != d.magSize,
+                      "%s same as %s", d.name, def(o).name);
+        }
+    }
+    CHECK(def(VECTOR).recoil < def(UMP45).recoil);            // the Vector's recoil system
+    CHECK(def(UMP45).noiseDb < def(MP7).noiseDb);             // subsonic .45
+    CHECK(def(P90).magSize > def(SMG).magSize);
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {

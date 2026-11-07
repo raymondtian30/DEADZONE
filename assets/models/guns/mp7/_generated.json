@@ -1,0 +1,12 @@
+{
+ "name": "mp7",
+ "kind": "gun",
+ "parts": {
+  "body": 2868,
+  "muzzle": 256,
+  "mag": 304,
+  "mag_extended": 316,
+  "charging_handle": 24,
+  "trigger": 20
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "name": "vector",
+ "kind": "gun",
+ "parts": {
+  "body": 3080,
+  "muzzle": 256,
+  "mag": 364,
+  "mag_extended": 376,
+  "charging_handle": 152,
+  "trigger": 20
+ }
+}

@@ -181,6 +181,10 @@ inline unsigned nativeRails(int weapon) {
         case loadout::SCAR_H:
         case loadout::G36C: return RAIL_TOP | RAIL_SIDES | RAIL_UNDER;
         case loadout::AUG: return RAIL_TOP;   // the A3's receiver rail; its foregrip is built in
+        case loadout::UMP45: return RAIL_TOP | RAIL_SIDES | RAIL_UNDER;
+        case loadout::MP7:                    // its foregrip folds out from under: no under rail
+        case loadout::P90: return RAIL_TOP | RAIL_SIDES;
+        case loadout::VECTOR: return RAIL_TOP | RAIL_UNDER;
         case loadout::SNIPER: return RAIL_TOP | RAIL_UNDER;
         case loadout::MACHINE_PISTOL: return RAIL_UNDER;
         default: return 0u;

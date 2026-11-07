@@ -31,6 +31,10 @@ enum WeaponId {
     G36C,
     AKM,
     AUG,
+    MP7,
+    UMP45,
+    P90,
+    VECTOR,
     WEAPON_COUNT
 };
 
@@ -193,6 +197,30 @@ inline const WeaponDef& def(int id) {
          cfg::toRadians(0.55), 1.0, 5.8, 0.0100, 1.6,
          bal::NOISE_RIFLE, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.1, 1.0, 0.95,
          0.58, 0.68, 0.82, 0.66, 0.35},
+        {"MP7A1", "PDW", true, GunStyle::Smg, Report::Smg,
+         "4.6 mm PDW: tiny, fast and flat-shooting, punches through vests better than a 9 mm.",
+         18, 1, 0.0632, kAuto | kSemi, 30, 240, 1.6,
+         cfg::toRadians(0.95), 0.5, 3.2, 0.0055, 1.3,
+         bal::NOISE_RIFLE - 10, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.9, 1.07, 0.78,
+         0.30, 0.96, 0.62, 0.86, 0.58},
+        {"UMP45", "SUBMACHINE GUN", true, GunStyle::Smg, Report::Smg,
+         ".45: slow and heavy-hitting for an SMG, and quiet. 25 rounds.",
+         24, 1, 0.10, kAuto | kBurst | kSemi, 25, 200, 1.6,
+         cfg::toRadians(1.0), 0.5, 4.2, 0.0075, 1.3,
+         bal::NOISE_RIFLE - 13, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.95, 1.05, 0.88,
+         0.45, 0.58, 0.60, 0.74, 0.66},
+        {"P90", "PDW", true, GunStyle::Smg, Report::Smg,
+         "Bullpup PDW with a 50-round magazine on top and a ring sight built in.",
+         19, 1, 0.0667, kAuto | kSemi, 50, 300, 2.4,
+         cfg::toRadians(0.9), 0.5, 3.4, 0.006, 1.3,
+         bal::NOISE_RIFLE - 9, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.0, 1.05, 0.80,
+         0.32, 0.92, 0.64, 0.82, 0.55},
+        {"KRISS VECTOR", "SUBMACHINE GUN", true, GunStyle::Smg, Report::Smg,
+         ".45 at 1200 rounds a minute with almost no muzzle climb. Empties fast.",
+         22, 1, 0.05, kAuto | kBurst | kSemi, 25, 200, 1.5,
+         cfg::toRadians(1.05), 0.55, 2.6, 0.005, 1.2,
+         bal::NOISE_RIFLE - 13, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.95, 1.06, 0.82,
+         0.42, 1.00, 0.58, 0.92, 0.64},
     };
     return kDefs[id];
 }
@@ -224,6 +252,10 @@ inline const Traits& traits(int id) {
         {Action::SelfLoading, 1, false, "g36c"},           // no iron sights: comes with a red dot
         {Action::SelfLoading, 0, false, "akm", 6},        // 7.62x39 (inv::C_762X39)
         {Action::SelfLoading, 1, false, "aug"},            // the A3 has no iron sights: comes with a red dot
+        {Action::SelfLoading, 0, false, "mp7", 7},        // 4.6x30
+        {Action::SelfLoading, 0, false, "ump45", 8},      // .45 ACP
+        {Action::SelfLoading, 1, false, "p90", 9},        // 5.7x28; its ring sight
+        {Action::SelfLoading, 0, false, "vector", 8},     // .45 ACP
     };
     return kTraits[id < 0 || id >= WEAPON_COUNT ? 0 : id];
 }
