@@ -33,6 +33,8 @@ struct Params {
     double boltBack = 0;          // bolt action: bolt drawn back (cm)
     int liveRounds = 0;           // revolver reload: live rounds kept in the cylinder (the rest are spent cases)
     attach::Fit fit;              // attachments (ones that do not fit this gun are ignored)
+    bool magnifierIn = false;     // a fitted magnifier is flipped in behind the sight (else swung aside)
+    bool magnifierView = false;   // aimed through the flipped-in magnifier: its tube is left out of the picture
     bool aimedScope = false;      // aimed through a scope: its tube is left out so you look through the ocular, and a reticle sits in it
     bool fileAttachments = true;  // draw attachments from assets/models/attachments where a file is there
     bool fileModels = true;       // draw the gun from assets/models/guns where it has files (false: the built-in model)
@@ -49,6 +51,7 @@ struct Result {
     m3::V3 magSpot;     // where the magazine is clicked (gunsmith)
     m3::V3 opticMid;    // the middle of a fitted optic (a handle for dragging it along the rail)
     m3::V3 gripMid;     // the middle of a fitted foregrip (a handle for dragging it along the handguard)
+    m3::V3 magnifierMid;   // the middle of a fitted magnifier (a handle for dragging it); zero when none
     m3::V3 laserLens;   // the front of a fitted laser module (the beam starts here); zero when none
     m3::V3 lightLens;   // the front of a fitted flashlight (a handle for dragging it); zero when none
     m3::V3 eject;       // ejection port

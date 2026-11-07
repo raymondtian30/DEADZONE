@@ -1,7 +1,8 @@
 // Offline model viewer: renders each weapon with the game's 3D code into
 // PNG files (software rasteriser, no window needed).
 //
-//   make gunview && build/gunview out_dir [--fit optic,muzzle,grip,mag] [weapon_id ...]
+//   make gunview && build/gunview out_dir [--fit optic,muzzle,grip,mag,laser,rail,light,magnifier,mount] [weapon_id ...]
+//   (GV_MAGIN=1 shows a fitted magnifier flipped in)
 //   (--bare drops the hands; --fit takes attachment ids from core/Attachments.h, 0 = stock; --can fits the
 //   suppressor in every view)
 
@@ -130,6 +131,8 @@ int main(int argc, char** argv) {
             gunmodel::Params p;
             p.weapon = id;
             p.fit = fit;
+            p.fit.clampMounts(id);   // what the game would allow on this gun (real rails, mounts, magnifier rules)
+            p.magnifierIn = std::getenv("GV_MAGIN") != nullptr;
             p.reload = reloadT;
             p.suppressor = can || (view == 1 && id == loadout::M4);
             gunmodel::Result gun = gunmodel::build(p);

@@ -1636,6 +1636,70 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         out.sight = B::v(0, s.sightH, -10);
     }
 
+    // ---- mounts that add rails, and the magnifier ----
+    {
+        const RGBA railCol(30, 31, 35), ribCol(44, 46, 52);
+        // A Picatinny strip along z from z0 to z1: a flat bar with a cross slot at every notch. `rot` turns it to face
+        // up (top), sideways or down; (x, y) is where its base sits.
+        auto strip = [&](double x, double y, double z0, double z1, int face) {
+            const double w = 1.05, h = 0.7;
+            for (int k = 0; k <= static_cast<int>((z1 - z0) / attach::kNotch); k++) {
+                const double z = z0 + k * attach::kNotch;
+                const double zb = std::min(z1, z + attach::kNotch * 0.55);
+                if (face == 0) {        // up
+                    b.box(x - w, y, z, x + w, y + h, zb, railCol);
+                } else if (face == 1) { // out to the right (+x) or left (-x) by the sign of x
+                    const double sx = x > 0 ? 1 : -1;
+                    b.box(std::min(x, x + sx * h), y - w, z, std::max(x, x + sx * h), y + w, zb, railCol);
+                } else {                // down
+                    b.box(x - w, y - h, z, x + w, y, zb, railCol);
+                }
+            }
+            // the solid spine under the teeth
+            if (face == 0) {
+                b.box(x - w * 0.8, y - 0.35, z0, x + w * 0.8, y + 0.05, z1, ribCol);
+            } else if (face == 2) {
+                b.box(x - w * 0.8, y - 0.05, z0, x + w * 0.8, y + 0.35, z1, ribCol);
+            }
+        };
+        if (fitted(p, attach::MOUNT) == attach::OPTIC_MOUNT) {
+            SkinScope skin(b, p, attach::MOUNT);
+            // A side-rail mount: a bracket clamped to the left of the receiver, reaching over the top, with a rail on it.
+            const double y0 = railTop - 1.4;
+            b.box(-3.1, -0.6, -6.0, -2.1, y0, 6.0, railCol);                 // bracket on the receiver's side
+            b.box(-3.1, y0 - 0.4, -6.0, 1.3, y0 + 0.7, 6.0, railCol);        // arm over the top
+            strip(0, railTop - 0.7, attach::Fit::kTopRear + 0.5, attach::Fit::kSlideMax + 14.0, 0);
+            b.cyl(-3.1, 1.2, -1.0, -4.0, 1.2, -1.0, 0.7, 0.7, 6, ribCol);   // clamp lever
+        }
+        if (fitted(p, attach::RAIL) == attach::RAIL_KIT) {
+            SkinScope skin(b, p, attach::RAIL);
+            const double side = modelRail ? cg->railSide : 4.3, under = modelRail ? cg->railUnder : -4.3;
+            strip(side, 0.4, rg.r0, rg.r1, 1);
+            strip(-side, 0.4, rg.r0, rg.r1, 1);
+            strip(0, under, rg.r0, rg.underEnd(), 2);
+            // the clamp bands round the handguard that hold the rails on
+            for (double z : {rg.r0 + 1.0, rg.r1 - 2.0}) {
+                b.box(-side - 0.2, under - 0.2, z, side + 0.2, 1.4, z + 1.0, ribCol);
+            }
+        }
+        if (fitted(p, attach::MAGNIFIER) == attach::MAGNIFIER_3X && !(p.magnifierIn && p.magnifierView)) {
+            SkinScope skin(b, p, attach::MAGNIFIER);
+            const double z0 = 0.5 + p.fit.magnifierSlide, z1 = z0 + attach::kMagnifierLength;
+            const double cy = aimH;   // in line with the sight ahead of it
+            // The flip mount: a base on the rail and a hinge on the left; the tube swings over to the left when out.
+            b.box(-1.4, railTop, z0 + 2.0, 1.4, railTop + 0.9, z1 - 2.0, railCol);
+            b.box(-2.6, railTop, z0 + 2.5, -1.4, cy - 0.4, z1 - 2.5, railCol);   // hinge post
+            const double tx = p.magnifierIn ? 0.0 : -3.9, ty = p.magnifierIn ? cy : railTop + 1.4;
+            const RGBA tube(26, 27, 31), bell(20, 21, 24);
+            b.cyl(tx, ty, z0, tx, ty, z0 + 2.0, 1.75, 1.75, 12, bell);           // eyepiece
+            b.cyl(tx, ty, z0 + 2.0, tx, ty, z1 - 1.5, 1.45, 1.45, 12, tube);     // body
+            b.cyl(tx, ty, z1 - 1.5, tx, ty, z1, 1.6, 1.6, 12, bell);             // objective
+            b.emissive(tx - 1.1, ty - 1.1, z1 + 0.01, tx + 1.1, ty - 1.1, z1 + 0.01, tx + 1.1, ty + 1.1, z1 + 0.01,
+                       tx - 1.1, ty + 1.1, z1 + 0.01, RGBA(70, 110, 140));                    // lens
+            out.magnifierMid = B::v(tx, ty, (z0 + z1) / 2);
+        }
+    }
+
     // ---- bipod (folded) ----
     if (s.bipod && !cg) {
         b.box(-1.8, -3.6, s.guardEnd - 14, 1.8, -2.4, s.guardEnd - 2, kMetal);

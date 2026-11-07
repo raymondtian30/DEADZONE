@@ -5802,6 +5802,29 @@ TEST(an_old_profile_loads_onto_the_real_rails) {
     std::remove(path.c_str());
 }
 
+TEST(the_magnifier_and_mounts_add_geometry) {
+    using namespace loadout;
+    gunmodel::Params gp;
+    gp.weapon = AK;
+    const size_t bare = gunmodel::build(gp).model.polys.size();
+    gp.fit[attach::MOUNT] = attach::OPTIC_MOUNT;
+    gp.fit[attach::RAIL] = attach::RAIL_KIT;
+    const size_t mounted = gunmodel::build(gp).model.polys.size();
+    CHECK(mounted > bare + 40);                      // a mount with a notched rail, and rails round the handguard
+    gp.fit[attach::OPTIC] = attach::HOLO;
+    gp.fit[attach::MAGNIFIER] = attach::MAGNIFIER_3X;
+    gp.fit.clampMounts(AK);
+    CHECK(gp.fit[attach::MAGNIFIER] == attach::MAGNIFIER_3X);
+    const gunmodel::Result out = gunmodel::build(gp);
+    CHECK(out.magnifierMid.z < out.opticMid.z);      // behind the sight
+    CHECK(out.magnifierMid.x < -0.02);               // swung aside to the left
+    gp.magnifierIn = true;
+    const gunmodel::Result in = gunmodel::build(gp);
+    CHECK(std::fabs(in.magnifierMid.x) < 1e-6 && std::fabs(in.magnifierMid.y - in.sight.y) < 0.004);   // on the sight line
+    gp.magnifierView = true;                         // looking through it: its tube is not drawn
+    CHECK(gunmodel::build(gp).model.polys.size() < in.model.polys.size());
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});
