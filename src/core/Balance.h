@@ -432,6 +432,7 @@ inline constexpr double OPTIC_ALIGN_SLOW_PER_CM = 0.015;   // sight slower to li
 inline constexpr double GRIP_RECOIL_PER_CM = 0.006;        // foregrip further forward: less recoil (leverage), per cm
 inline constexpr double GRIP_ADS_SLOW_PER_CM = 0.004;      // ... but slower to bring up
 inline constexpr double FRONT_MASS_ADS_PER_CM = 0.003;     // laser or light further forward: slower to bring up, per cm
+inline constexpr int SKIN_PRICE = 250;                     // an attachment camo or finish, bought once per attachment type
 inline constexpr double MOUNT_EFFECT_REACH = 12;           // the effect stops growing this far (cm) from the default spot
 
 } // namespace bal

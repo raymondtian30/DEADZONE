@@ -12,7 +12,9 @@
 // one muzzle device or the other, never both.
 namespace attach {
 
-enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, LASER, RAIL, LIGHT, SLOT_COUNT };   // LIGHT: the flashlight, apart from the laser
+// LIGHT: the flashlight, apart from the laser. RAIL: the handguard rail kit; MOUNT: an optic mount (both add rails to a
+// gun that has none of its own). MAGNIFIER: a flip magnifier behind the sight. New slots go on the end (saved profiles).
+enum Slot { OPTIC = 0, MUZZLE, GRIP, MAG, LASER, RAIL, LIGHT, MAGNIFIER, MOUNT, SLOT_COUNT };
 
 enum Id {
     NONE = 0,
@@ -26,6 +28,8 @@ enum Id {
     FLASHLIGHT,                             // a white light in its own slot (toggled with the laser key)
     SUPPRESSOR,                             // muzzle slot: quiet shots, softer flash, a little less punch
     IRON_SIGHTS,                            // optic slot, free: the open sights on a gun that comes with a red dot or scope
+    MAGNIFIER_3X,                           // flips in behind a red dot or holo sight (middle mouse while aiming)
+    OPTIC_MOUNT,                            // a side-rail or claw mount that gives a gun without one a top rail
     COUNT
 };
 
@@ -84,7 +88,7 @@ inline const Def& def(int id) {
          1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 0.72, 2},
         {"IR LASER", "Invisible without night vision; tight hip fire for the careful.", LASER, 260,
          1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 0.76, 3},
-        {"RAIL KIT", "Rails all round the handguard: slide the optic along the top and put the laser where you like it.",
+        {"HANDGUARD RAIL", "Rails on the handguard's sides and underneath: room for a laser, a light and a foregrip.",
          RAIL, 90},
         {"FLASHLIGHT", "A bright white beam for dark rooms and nights. It lights what you look at, and shows them where you are.",
          LIGHT, 120, 1, 1, 1, 1, 1, 1, 1, 0, 1, -1, 1.0, 4},
@@ -95,6 +99,9 @@ inline const Def& def(int id) {
          MUZZLE, 300, 1, 0.96, 1, 1, 1, 1, 0.99, 0, 1, -1},
         {"IRON SIGHTS", "Open sights in place of the stock red dot or scope: quick to raise, no magnification.", OPTIC, 0,
          1, 1.1, 1.05, 1, 1, 1, 1, 0, 1, -1},
+        {"3X MAGNIFIER", "Sits behind a red dot or holo. Middle mouse while aiming flips it in for 3x, and out again.",
+         MAGNIFIER, 340, 1, 0.95, 1, 1, 1, 1, 0.995, 0, 1, -1},
+        {"OPTIC MOUNT", "A mount that clamps on and gives the gun a top rail for an optic.", MOUNT, 120},
     };
     return kDefs[std::max(0, std::min(id, COUNT - 1))];
 }
@@ -131,7 +138,11 @@ inline bool fits(int weapon, int id) {
         case LASER_IR:
             return st != GunStyle::Sniper;
         case RAIL_KIT:
-            return false;   // the rails come on every gun now; the old kit is never offered or fitted
+        case OPTIC_MOUNT:
+            return st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Shotgun;   // guns with no rails of their own
+        case MAGNIFIER_3X:
+            return st == GunStyle::Carbine || st == GunStyle::Ak || st == GunStyle::Smg || st == GunStyle::Lmg
+                    || st == GunStyle::Shotgun;
         case FLASHLIGHT:
             return true;
         case SCOPE8:
@@ -152,6 +163,42 @@ inline bool fits(int weapon, int id) {
             return false;
     }
 }
+
+// The rails a gun has as it comes, like the real gun: the M4 and the M249 have them all round, the M24 a scope base
+// and a fore-end rail, the Glock 18 a rail under its frame, the rest none (the AK-74, MP5 and 870 take an optic mount
+// and a handguard rail kit as attachments).
+enum RailBit : unsigned { RAIL_TOP = 1u, RAIL_SIDES = 2u, RAIL_UNDER = 4u };
+inline unsigned nativeRails(int weapon) {
+    switch (weapon) {
+        case loadout::M4:
+        case loadout::LMG: return RAIL_TOP | RAIL_SIDES | RAIL_UNDER;
+        case loadout::SNIPER: return RAIL_TOP | RAIL_UNDER;
+        case loadout::MACHINE_PISTOL: return RAIL_UNDER;
+        default: return 0u;
+    }
+}
+
+// Does this optic magnify? Two that do never go on one gun (a magnifier only goes behind a red dot or a holo).
+inline bool magnifies(int id) {
+    return id == MAGNIFIER_3X || (id > NONE && id < COUNT && def(id).slot == OPTIC && def(id).scopeStyle >= 0);
+}
+
+// Length (cm) along the top rail of a sight, from its back (slide 0 is where the gun puts it). The M4's own red dot
+// counts as one.
+inline double opticLength(int weapon, int id) {
+    switch (id) {
+        case RED_DOT: return 4;
+        case HOLO: return 9;
+        case ACOG: return 14;
+        case SCOPE4: return 20;
+        case SCOPE6: return 26;
+        case SCOPE8: return 30;
+        case NONE: return loadout::def(weapon).style == loadout::GunStyle::Carbine ? 4 : 0;
+        default: return 0;
+    }
+}
+inline constexpr double kMagnifierLength = 9;   // cm along the top rail
+inline constexpr double kNotch = 1.0;           // cm between rail notches: every part sits on a whole notch
 
 // Where the handguard rails run on each gun and where rail parts sit by default (model space, cm along the bore,
 // as in gfx/GunModels). `partRef` is the back of a laser or flashlight at slide 0; `gripRef` the middle of a foregrip
@@ -261,25 +308,46 @@ inline const Skin& skinDef(int i) {
     return k[std::max(0, std::min(i, kSkinCount - 1))];
 }
 
-// What is fitted to one gun: an attachment id per slot (NONE = stock), and where the rail parts sit.
+// What is fitted to one gun: an attachment id per slot (NONE = stock), and where the rail parts sit. One part of
+// each kind (one sight, one magnifier, one laser, one light, one grip...), each on a rail side at a whole notch.
+// Slides are in cm: the optic and magnifier from where the gun puts the optic's back, handguard parts from the
+// rail's reference points (RailGeom).
 struct Fit {
-    int id[SLOT_COUNT] = {NONE, NONE, NONE, NONE, NONE, NONE, NONE};
-    int skin[SLOT_COUNT] = {0, 0, 0, 0, 0, 0, 0};   // finish of the part in each slot (kSkins index, 0 = as made)
-    double opticSlide = 0;  // cm along the top rail (any value in the travel: the part slides freely, not in notches)
-    double laserSlide = 0;  // cm along the handguard
+    int id[SLOT_COUNT] = {};
+    int skin[SLOT_COUNT] = {};   // finish of the part in each slot (kSkins index, 0 = as made)
+    double opticSlide = 0;       // cm along the top rail
+    double laserSlide = 0;       // cm along the handguard
     int laserSide = SIDE_RIGHT;
-    double gripSlide = 0;   // cm along the under rail
-    double lightSlide = 0;  // cm along the handguard
+    double gripSlide = 0;        // cm along the under rail
+    double lightSlide = 0;       // cm along the handguard
     int lightSide = SIDE_LEFT;
+    double magnifierSlide = kDefaultMagnifier;   // cm along the top rail (its back)
     static constexpr double kSlideMin = -6, kSlideMax = 8;   // the optic's travel on the top rail
+    static constexpr double kTopRear = -16;                  // the back of the top rail (a magnifier stops there)
+    static constexpr double kDefaultMagnifier = -kMagnifierLength - 1;   // just behind the optic
     static constexpr double kSearch = 40;                     // how far (cm) a rail part is looked for a free place
-    static constexpr double kSlideEps = 0.01;                 // a drag settles to this precision (cm)
 
     static bool railSlot(int slot) { return slot == LASER || slot == LIGHT || slot == GRIP; }
-    int sideOf(int slot) const { return slot == LASER ? laserSide : slot == LIGHT ? lightSide : SIDE_BOTTOM; }
-    double slideOf(int slot) const { return slot == LASER ? laserSlide : slot == LIGHT ? lightSlide : gripSlide; }
+    static bool topSlot(int slot) { return slot == OPTIC || slot == MAGNIFIER; }
+    static bool laneSlot(int slot) { return railSlot(slot) || topSlot(slot); }
+    int sideOf(int slot) const {
+        return topSlot(slot) ? SIDE_TOP : slot == LASER ? laserSide : slot == LIGHT ? lightSide : SIDE_BOTTOM;
+    }
+    double slideOf(int slot) const {
+        switch (slot) {
+            case OPTIC: return opticSlide;
+            case MAGNIFIER: return magnifierSlide;
+            case LASER: return laserSlide;
+            case LIGHT: return lightSlide;
+            default: return gripSlide;
+        }
+    }
     void setMount(int slot, int side, double slide) {
-        if (slot == LASER) {
+        if (slot == OPTIC) {
+            opticSlide = slide;
+        } else if (slot == MAGNIFIER) {
+            magnifierSlide = slide;
+        } else if (slot == LASER) {
             laserSide = side;
             laserSlide = slide;
         } else if (slot == LIGHT) {
@@ -289,18 +357,93 @@ struct Fit {
             gripSlide = slide;
         }
     }
+
+    // The rails on this gun now: its own plus what the fitted mounts add.
+    unsigned rails(int weapon) const {
+        unsigned r = nativeRails(weapon);
+        if (id[MOUNT] == OPTIC_MOUNT && fits(weapon, OPTIC_MOUNT)) {
+            r |= RAIL_TOP;
+        }
+        if (id[RAIL] == RAIL_KIT && fits(weapon, RAIL_KIT)) {
+            r |= RAIL_SIDES | RAIL_UNDER;
+        }
+        return r;
+    }
+    static bool sideOnRails(int side, unsigned r) {
+        return side == SIDE_TOP ? (r & RAIL_TOP) != 0
+             : side == SIDE_BOTTOM ? (r & RAIL_UNDER) != 0
+             : (r & RAIL_SIDES) != 0;
+    }
+    // A sight the magnifier can sit behind: a red dot or holo, or the M4's own red dot.
+    bool plainSight(int weapon) const {
+        return id[OPTIC] == RED_DOT || id[OPTIC] == HOLO
+                || (id[OPTIC] == NONE && loadout::def(weapon).style == loadout::GunStyle::Carbine);
+    }
+    // Can this part go on this gun as it is fitted now (the rails it needs are there, no second magnifying optic)?
+    bool canFit(int weapon, int part) const {
+        if (!fits(weapon, part)) {
+            return false;
+        }
+        const unsigned r = rails(weapon);
+        switch (def(part).slot) {
+            case OPTIC:
+                if (part == IRON_SIGHTS) {
+                    return true;
+                }
+                return (r & RAIL_TOP) != 0 && !(magnifies(part) && id[MAGNIFIER] != NONE);
+            case MAGNIFIER: return (r & RAIL_TOP) != 0 && plainSight(weapon);
+            case LASER:
+            case LIGHT: return (r & (RAIL_SIDES | RAIL_UNDER)) != 0;
+            case GRIP: return (r & RAIL_UNDER) != 0;
+            case MOUNT: return (nativeRails(weapon) & RAIL_TOP) == 0;
+            case RAIL: return (nativeRails(weapon) & (RAIL_SIDES | RAIL_UNDER)) == 0;
+            default: return true;
+        }
+    }
+
+    // The stretch of rail (cm) the part in `slot` covers at `slide`. Top parts: from the optic's place; the rest as
+    // partSpan.
+    Span spanAt(int weapon, int slot, double slide) const {
+        if (slot == OPTIC) {
+            return {slide, slide + opticLength(weapon, id[OPTIC])};
+        }
+        if (slot == MAGNIFIER) {
+            return {slide, slide + kMagnifierLength};
+        }
+        return partSpan(weapon, id[slot], slide);
+    }
     // Two parts share a lane when they would be in each other's way: on the same rail, or on the right and left rails,
     // which look like one rail from the side (the gunsmith's view), so a laser and a light there must not be level.
     static bool sameLane(int a, int b) {
         const bool sides = (a == SIDE_RIGHT || a == SIDE_LEFT) && (b == SIDE_RIGHT || b == SIDE_LEFT);
         return a == b || sides;
     }
-    // Can the part in `slot` sit on this side at this slide: on the rail, on a side it may use, and clear of the
-    // other rail parts on that side? (The part must be fitted and fit the gun.)
-    // `lanes`: also keep clear of parts on the other side rail that would look level with it from the side.
+    bool fitted(int weapon, int slot) const { return id[slot] != NONE && fits(weapon, id[slot]); }
+    // Can the part in `slot` sit on this side at this slide: on a rail the gun has, within the rail, clear of the
+    // other parts on that rail (and a magnifier behind the sight)? `lanes`: also keep clear of parts on the other
+    // side rail that would look level with it from the side.
     bool spotFree(int weapon, int slot, int side, double slide, bool lanes = false) const {
+        if (!laneSlot(slot)) {
+            return false;
+        }
+        const unsigned r = rails(weapon);
+        if (topSlot(slot)) {
+            if (side != SIDE_TOP || !(r & RAIL_TOP)) {
+                return false;
+            }
+            if (slot == OPTIC) {
+                if (slide < kSlideMin - 1e-9 || slide > kSlideMax + 1e-9) {
+                    return false;
+                }
+                return !fitted(weapon, MAGNIFIER) || magnifierSlide + kMagnifierLength <= slide + 1e-9;
+            }
+            if (!fitted(weapon, MAGNIFIER)) {
+                return false;
+            }
+            return slide >= kTopRear - 1e-9 && slide + kMagnifierLength <= opticSlide + 1e-9;
+        }
         const int part = id[slot];
-        if (!railSlot(slot) || part == NONE || !fits(weapon, part)) {
+        if (part == NONE || !fits(weapon, part) || !sideOnRails(side, r)) {
             return false;
         }
         if (slot == GRIP ? side != SIDE_BOTTOM : side != SIDE_RIGHT && side != SIDE_LEFT && side != SIDE_BOTTOM) {
@@ -313,7 +456,7 @@ struct Fit {
         }
         const Span body = partSpan(weapon, part, slide);
         for (int other : {LASER, LIGHT, GRIP}) {
-            if (other == slot || id[other] == NONE || !fits(weapon, id[other]) || (lanes ? !sameLane(sideOf(other), side) : sideOf(other) != side)) {
+            if (other == slot || !fitted(weapon, other) || (lanes ? !sameLane(sideOf(other), side) : sideOf(other) != side)) {
                 continue;
             }
             if (body.overlaps(partSpan(weapon, id[other], slideOf(other)))) {
@@ -322,24 +465,26 @@ struct Fit {
         }
         return true;
     }
-    // Put the part in `slot` on one rail, as near its present slide as there is room (or the default place when it
-    // is new to that rail). False, and nothing moved, when that rail is full.
-    bool place(int weapon, int slot, int side) {
-        const double from = sideOf(slot) == side ? slideOf(slot) : 0;
-        for (bool lanes : {true, false}) {   // clear of the other side rail first, then (if that is full) only of its own
-            for (double d = 0; d <= kSearch; d += 0.5) {
-                for (double s : {from + d, from - d}) {
-                    if (spotFree(weapon, slot, side, s, lanes)) {
-                        setMount(slot, side, s);
-                        return true;
-                    }
+    // Put the part in `slot` on one rail, as near its present notch as there is room (or the default place when it is
+    // new to that rail). False, and nothing moved, when that rail is full.
+    bool placeOn(int weapon, int slot, int side, bool lanes) {
+        const double from = sideOf(slot) == side ? std::round(slideOf(slot)) : 0;
+        for (double d = 0; d <= kSearch; d += kNotch) {
+            for (double s : {from + d, from - d}) {
+                if (spotFree(weapon, slot, side, s, lanes)) {
+                    setMount(slot, side, s);
+                    return true;
                 }
             }
         }
         return false;
     }
+    bool place(int weapon, int slot, int side) { return placeOn(weapon, slot, side, true) || placeOn(weapon, slot, side, false); }
     // Wherever there is room: its present rail first, then the others (a laser prefers the right, a light the left).
     bool placeAnywhere(int weapon, int slot) {
+        if (topSlot(slot)) {
+            return placeOn(weapon, slot, SIDE_TOP, false);
+        }
         if (slot == GRIP) {
             return placeOn(weapon, slot, SIDE_BOTTOM, true) || placeOn(weapon, slot, SIDE_BOTTOM, false);
         }
@@ -356,8 +501,8 @@ struct Fit {
         }
         // No room beside the other side-rail part where it is: slide that one along to make room.
         const int other = slot == LASER ? LIGHT : LASER;
-        if (id[other] != NONE && fits(weapon, id[other]) && (sideOf(other) == SIDE_LEFT || sideOf(other) == SIDE_RIGHT)) {
-            for (double d = 0.5; d <= kSearch; d += 0.5) {
+        if (fitted(weapon, other) && (sideOf(other) == SIDE_LEFT || sideOf(other) == SIDE_RIGHT)) {
+            for (double d = kNotch; d <= kSearch; d += kNotch) {
                 for (double s : {slideOf(other) + d, slideOf(other) - d}) {
                     Fit trial = *this;
                     trial.setMount(other, sideOf(other), s);
@@ -374,55 +519,85 @@ struct Fit {
         }
         return placeOn(weapon, slot, SIDE_BOTTOM, true) || placeOn(weapon, slot, SIDE_BOTTOM, false);
     }
-    bool placeOn(int weapon, int slot, int side, bool lanes) {
-        const double from = sideOf(slot) == side ? slideOf(slot) : 0;
-        for (double d = 0; d <= kSearch; d += 0.5) {
-            for (double s : {from + d, from - d}) {
-                if (spotFree(weapon, slot, side, s, lanes)) {
-                    setMount(slot, side, s);
-                    return true;
+    // Move the part in `slot` one notch (dir +1 forward, -1 back). A part in the way on the same rail is shoved along
+    // first if it has room (and so on down the rail); if anything cannot move, nothing does.
+    bool shove(int weapon, int slot, double dir, int depth = 0) {
+        const int side = sideOf(slot);
+        const double next = slideOf(slot) + dir * kNotch;
+        if (spotFree(weapon, slot, side, next)) {
+            setMount(slot, side, next);
+            return true;
+        }
+        if (depth >= 4) {
+            return false;
+        }
+        Fit trial = *this;
+        bool pushed = false;
+        const Span moving = spanAt(weapon, slot, next);
+        for (int other : {OPTIC, MAGNIFIER, LASER, LIGHT, GRIP}) {
+            if (other == slot || !fitted(weapon, other) || sideOf(other) != side) {
+                continue;
+            }
+            const Span there = trial.spanAt(weapon, other, trial.slideOf(other));
+            if (moving.overlaps(there) || (topSlot(slot) && moving.z1 > there.z0 - 1e-9 && moving.z0 < there.z1 + 1e-9)) {
+                if (!trial.shove(weapon, other, dir, depth + 1)) {
+                    return false;
                 }
+                pushed = true;
             }
         }
-        return false;
+        if (!pushed || !trial.spotFree(weapon, slot, side, next)) {
+            return false;
+        }
+        trial.setMount(slot, side, next);
+        *this = trial;
+        return true;
     }
-    // Slide a rail part toward `want` (cm, any fraction), stopping exactly where the rail ends or another part is in
-    // the way: the free stretch is walked in coarse steps, then the edge is found to kSlideEps.
-    // Only parts on the same rail are in the way. (Treating the right and left rails as one lane here, as placing a
-    // new part does, packed a laser and a light end to end across the two side rails, so neither could be dragged
-    // at all: the gunsmith's "cannot slide" bug.)
+    // Slide a part toward `want` notch by notch, shoving what is in the way, stopping at the rail's end or where
+    // nothing more can give.
     void slideTo(int weapon, int slot, double want) {
-        double s = slideOf(slot);
-        const int side = sideOf(slot);
-        if (!spotFree(weapon, slot, side, s)) {
+        want = std::round(want / kNotch) * kNotch;
+        if (!laneSlot(slot) || !spotFree(weapon, slot, sideOf(slot), slideOf(slot))) {
             return;
         }
-        const bool lanes = false;
-        const double dir = want > s ? 1.0 : -1.0;
-        double step = 0.5;
-        while (std::fabs(want - s) > 1e-9) {
-            const double next = dir > 0 ? std::min(want, s + step) : std::max(want, s - step);
-            if (spotFree(weapon, slot, side, next, lanes)) {
-                s = next;
-            } else if (step > kSlideEps) {
-                step *= 0.5;   // blocked inside this step: close in on the edge
-            } else {
+        const double dir = want > slideOf(slot) ? 1.0 : -1.0;
+        for (int guard = 0; guard < 200 && std::fabs(want - slideOf(slot)) > 1e-9; guard++) {
+            if (!shove(weapon, slot, dir)) {
                 break;
             }
         }
-        setMount(slot, side, s);
     }
-    // Make the mounts valid for this gun: the optic within its travel, every rail part on the rail and clear of
-    // the others (moved to the nearest free place, or taken off if the rails are full), parts that are off back
-    // at their default places. The old rail-kit slot is emptied: the rails are part of every gun now.
+    // Make the fit valid for this gun: parts that cannot be there come off (stay owned), slides go to whole notches,
+    // every rail part on a rail the gun has and clear of the others (moved to the nearest free place, or taken off
+    // if there is no room), a magnifier only behind a plain sight.
     void clampMounts(int weapon) {
+        for (double* sl : {&opticSlide, &laserSlide, &lightSlide, &gripSlide, &magnifierSlide}) {
+            *sl = std::round(*sl / kNotch) * kNotch;
+        }
         opticSlide = std::max(kSlideMin, std::min(kSlideMax, opticSlide));
-        id[RAIL] = NONE;
         laserSide = std::max(0, std::min(3, laserSide));
         lightSide = std::max(0, std::min(3, lightSide));
         // A wild saved slide is brought near the rail first, so the search for a free place can reach it.
         for (double* sl : {&laserSlide, &lightSlide, &gripSlide}) {
             *sl = std::max(-kSearch / 2, std::min(kSearch / 2, *sl));
+        }
+        // Mounts first (they decide the rails), then the sight, then everything that sits on rails.
+        for (int slot : {MOUNT, RAIL, OPTIC}) {
+            if (id[slot] != NONE && !canFit(weapon, id[slot])) {
+                clearPart(slot);
+            }
+        }
+        if (id[MAGNIFIER] != NONE) {
+            Fit without = *this;
+            without.id[MAGNIFIER] = NONE;
+            if (!without.canFit(weapon, id[MAGNIFIER])) {
+                clearPart(MAGNIFIER);
+            } else if (!spotFree(weapon, MAGNIFIER, SIDE_TOP, magnifierSlide)) {
+                magnifierSlide = std::min(opticSlide - kMagnifierLength, kDefaultMagnifier + opticSlide);
+                if (!spotFree(weapon, MAGNIFIER, SIDE_TOP, magnifierSlide) && !placeOn(weapon, MAGNIFIER, SIDE_TOP, false)) {
+                    clearPart(MAGNIFIER);
+                }
+            }
         }
         const int order[3] = {GRIP, LASER, LIGHT};
         int held[3];
@@ -433,8 +608,10 @@ struct Fit {
         for (int k = 0; k < 3; k++) {
             const int slot = order[k];
             id[slot] = held[k];
-            if (held[k] == NONE || !fits(weapon, held[k])) {
-                if (held[k] == NONE) {
+            if (held[k] == NONE || !canFit(weapon, held[k])) {
+                if (held[k] != NONE) {
+                    clearPart(slot);
+                } else {
                     setMount(slot, slot == LIGHT ? SIDE_LEFT : SIDE_RIGHT, 0);
                 }
                 continue;
@@ -458,6 +635,8 @@ struct Fit {
         skin[slot] = 0;
         if (slot == OPTIC) {
             opticSlide = 0;
+        } else if (slot == MAGNIFIER) {
+            magnifierSlide = kDefaultMagnifier;
         } else if (slot == LASER) {
             laserSlide = 0;
             laserSide = SIDE_RIGHT;
@@ -472,13 +651,17 @@ struct Fit {
     int operator[](int slot) const { return id[slot]; }
 };
 
+// The stretch of top rail a sight or magnifier covers where it sits now.
+inline Span topSpan(const Fit& f, int slot, int weapon = loadout::M4) { return f.spanAt(weapon, slot, f.slideOf(slot)); }
+
 // Is a suppressor fitted to this gun (and can the gun take one)?
 inline bool suppressorFitted(int weapon, const Fit& fit) {
     return fit[MUZZLE] == SUPPRESSOR && fits(weapon, SUPPRESSOR);
 }
 
 // The gun as it handles with these attachments.
-inline loadout::WeaponDef effective(int weapon, const Fit& fit) {
+// `magnified`: a fitted magnifier is flipped in (middle mouse while aiming).
+inline loadout::WeaponDef effective(int weapon, const Fit& fit, bool magnified = false) {
     loadout::WeaponDef w = loadout::def(weapon);
     w.scoped = w.style == loadout::GunStyle::Sniper;
     for (int slot = 0; slot < SLOT_COUNT; slot++) {
@@ -513,6 +696,10 @@ inline loadout::WeaponDef effective(int weapon, const Fit& fit) {
     // further forward gives more leverage on recoil but is slower to bring round, and a laser or light out at the
     // front adds weight at the end of the gun.
     auto usable = [&](int slot) { return fit[slot] != NONE && fits(weapon, fit[slot]) && def(fit[slot]).slot == slot; };
+    if (magnified && usable(MAGNIFIER)) {
+        w.adsFov = std::max(0.05, w.adsFov / 3.0);   // 3x through the sight ahead of it
+        w.adsSpeed *= 0.9;
+    }
     if (usable(OPTIC) && fit[OPTIC] == IRON_SIGHTS) {
         // Open sights on the sniper rifle: no scope to look through, and the view of an ordinary rifle.
         if (w.style == loadout::GunStyle::Sniper) {

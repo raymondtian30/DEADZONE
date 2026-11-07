@@ -3739,6 +3739,12 @@ TEST(attachments_change_how_the_gun_handles) {
 TEST(buying_and_fitting_attachments_uses_money_and_survives_saving) {
     using namespace loadout;
     Profile p;
+    // The AK-74 and MP5 have no rails of their own: they wear an optic mount and a handguard rail here.
+    p.attOwned |= (uint64_t{1} << attach::OPTIC_MOUNT) | (uint64_t{1} << attach::RAIL_KIT);
+    for (int w : {AK, SMG}) {
+        p.fit[w][attach::MOUNT] = attach::OPTIC_MOUNT;
+        p.fit[w][attach::RAIL] = attach::RAIL_KIT;
+    }
     p.money = 500;
     CHECK(p.buyOrFit(AK, attach::HOLO));                       // $260
     CHECK(p.money == 240 && p.ownsAttachment(attach::HOLO) && p.fit[AK][attach::OPTIC] == attach::HOLO);
@@ -3775,12 +3781,13 @@ TEST(buying_and_fitting_attachments_uses_money_and_survives_saving) {
     // A hand-edited file cannot give you parts you do not own or that do not fit.
     {
         std::ofstream out(path);
-        out << "money 5\natt_owned 4\nfit_0_0 8\nfit_1_0 2\nfit_99_1 3\nfit_4_0 5\n";
+        out << "money 5\natt_owned " << (4 | (uint64_t{1} << attach::OPTIC_MOUNT)) << "\nfit_0_0 8\nfit_1_0 2\nfit_1_"
+            << attach::MOUNT << " " << attach::OPTIC_MOUNT << "\nfit_99_1 3\nfit_4_0 5\n";
     }
     Profile r;
     CHECK(r.load(path));
     CHECK(r.fit[M4][attach::OPTIC] == attach::NONE);           // a vertical grip is not an optic, and not owned
-    CHECK(r.fit[AK][attach::OPTIC] == attach::HOLO);           // owned (bit 2) and fits: kept
+    CHECK(r.fit[AK][attach::OPTIC] == attach::HOLO);           // owned (bit 2) and fits on its mount: kept
     CHECK(r.fit[SNIPER][attach::OPTIC] == attach::NONE);       // the 8x scope was not owned
     std::remove(path.c_str());
 }
@@ -3792,13 +3799,13 @@ TEST(a_deployed_gun_uses_its_attachments) {
     t.profile().money = 5000;
     CHECK(t.profile().buyOrFit(M4, attach::EXTENDED_MAG));
     CHECK(t.profile().buyOrFit(M4, attach::ACOG));
-    CHECK(t.profile().buyOrFit(M9, attach::RED_DOT));
+    CHECK(!t.profile().buyOrFit(M9, attach::RED_DOT));   // the M9 has no rail for one
     Loadout k;
     t.applyKit(k);
     CHECK(t.player().mag[0] == 45);
     CHECK(t.wdef().scoped && t.wdef().adsFov < def(M4).adsFov * 0.6);
     t.select(1);
-    CHECK(!t.wdef().scoped && t.wdef().adsSpeed > 1.0);
+    CHECK(!t.wdef().scoped);
     // Aiming through the scope zooms the view in far more than the plain sights do.
     GameTest plain;
     plain.setMap({});
@@ -4887,10 +4894,11 @@ TEST(melee_breaks_props_in_front_of_you) {
     CHECK(u.hp(4) > 0);
 }
 
-TEST(every_gun_wears_rails_and_the_rail_kit_is_no_longer_a_choice) {
+TEST(rail_parts_go_on_the_rails_each_gun_has) {
     using namespace loadout;
     for (int w = 0; w < WEAPON_COUNT; w++) {
-        CHECK(!attach::fits(w, attach::RAIL_KIT));
+        // The handguard rail kit is only offered for a gun without rails of its own.
+        CHECK(attach::fits(w, attach::RAIL_KIT) == (w == AK || w == SMG || w == SHOTGUN));
         gunmodel::Params rp;
         rp.weapon = w;
         const gunmodel::Result r = gunmodel::build(rp);
@@ -4901,7 +4909,12 @@ TEST(every_gun_wears_rails_and_the_rail_kit_is_no_longer_a_choice) {
         CHECK(r.railSpot[0].y > r.railSpot[3].y + 0.05);                       // top rail above the under rail
         CHECK(r.railSpot[1].x > 0.02 && r.railSpot[2].x < -0.02);              // right and left rails
         // The default places of a laser, a light and a grip are all on the rails and clear of each other.
+        // With a kit on a gun that takes one, every rail part that suits it finds a place; on a gun with no rails none
+        // stays; the Glock's one short under rail takes a laser or a light, not both.
         attach::Fit f;
+        if (attach::fits(w, attach::RAIL_KIT)) {
+            f[attach::RAIL] = attach::RAIL_KIT;
+        }
         for (int id : {attach::LASER_RED, attach::FLASHLIGHT, attach::VERTICAL_GRIP}) {
             if (attach::fits(w, id)) {
                 f[attach::def(id).slot] = id;
@@ -4909,8 +4922,13 @@ TEST(every_gun_wears_rails_and_the_rail_kit_is_no_longer_a_choice) {
         }
         const attach::Fit before = f;
         f.clampMounts(w);
+        const unsigned rails = f.rails(w);
         for (int slot : {attach::LASER, attach::LIGHT, attach::GRIP}) {
-            CHECK_MSG(f[slot] == before[slot], "%s slot %d", def(w).name, slot);
+            if (rails == 0) {
+                CHECK_MSG(f[slot] == attach::NONE, "%s slot %d", def(w).name, slot);
+            } else if (w != MACHINE_PISTOL || slot != attach::LIGHT) {
+                CHECK_MSG(f[slot] == before[slot], "%s slot %d", def(w).name, slot);
+            }
             if (f[slot] != attach::NONE) {
                 CHECK_MSG(f.spotFree(w, slot, f.sideOf(slot), f.slideOf(slot)), "%s slot %d", def(w).name, slot);
             }
@@ -4934,6 +4952,7 @@ TEST(every_gun_wears_rails_and_the_rail_kit_is_no_longer_a_choice) {
 TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     using namespace loadout;
     attach::Fit f;
+    f[attach::RAIL] = attach::RAIL_KIT;   // the AK-74's wooden handguard has no rails of its own
     f[attach::LASER] = attach::LASER_GREEN;
     f[attach::LIGHT] = attach::FLASHLIGHT;
     f[attach::GRIP] = attach::VERTICAL_GRIP;
@@ -4953,6 +4972,7 @@ TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     }
     {
         attach::Fit lone;
+        lone[attach::RAIL] = attach::RAIL_KIT;
         lone[attach::LASER] = attach::LASER_GREEN;
         lone.clampMounts(AK);
         bool under = false;
@@ -4999,14 +5019,17 @@ TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     CHECK(lf.lightSide != attach::SIDE_BOTTOM || attach::partSpan(LMG, attach::FLASHLIGHT, lf.lightSlide).z1 <= underEnd + 1e-9);
     // With a model-file LMG its bipod is part of the model, so the whole under rail is free.
     CHECK(!gunmodel::hasModelFiles(LMG) || attach::railGeom(LMG).u1 == 0);
-    // A pistol's under rail is too short for both a laser and a light.
+    // The Glock's under rail is too short for both a laser and a light (and the M9 has no rail at all).
     attach::Fit pf;
     pf[attach::LASER] = attach::LASER_RED;
     pf[attach::LIGHT] = attach::FLASHLIGHT;
-    pf.clampMounts(M9);
-    pf.setMount(attach::LIGHT, attach::SIDE_LEFT, 0);   // the light parked on the left rail: the under rail is for the laser
-    CHECK(pf.place(M9, attach::LASER, attach::SIDE_BOTTOM));
-    CHECK(!pf.place(M9, attach::LIGHT, attach::SIDE_BOTTOM) && pf.lightSide != attach::SIDE_BOTTOM);
+    pf.clampMounts(MACHINE_PISTOL);
+    CHECK(pf[attach::LASER] == attach::LASER_RED && pf.laserSide == attach::SIDE_BOTTOM);
+    CHECK(pf[attach::LIGHT] == attach::NONE);
+    attach::Fit m9;
+    m9[attach::LASER] = attach::LASER_RED;
+    m9.clampMounts(M9);
+    CHECK(m9[attach::LASER] == attach::NONE);
 }
 
 TEST(a_rail_carries_several_parts_when_they_fit_and_a_full_rail_refuses_more) {
@@ -5067,6 +5090,7 @@ TEST(a_rail_carries_several_parts_when_they_fit_and_a_full_rail_refuses_more) {
     std::remove(path.c_str());
     // The optic still slides along the top within its travel, and the gun comes with it so the eye relief holds.
     attach::Fit o;
+    o[attach::MOUNT] = attach::OPTIC_MOUNT;   // the AK-74 takes an optic on a mount
     o[attach::OPTIC] = attach::HOLO;
     gunmodel::Params gp;
     gp.weapon = AK;
@@ -5605,6 +5629,177 @@ TEST(a_body_lying_on_cover_is_still_found) {
     t.run(3.0);
     CHECK(t.enemy(1).rag.pelvis().z > 30);                   // lying on top of it
     CHECK(t.enemy(1).bodyFound);
+}
+
+// ---- real rails, notches, mounts, magnifier, skins (core/Attachments.h, core/Profile) ----
+TEST(real_rails_decide_what_fits) {
+    using namespace attach;
+    CHECK(nativeRails(loadout::M4) == (RAIL_TOP | RAIL_SIDES | RAIL_UNDER));
+    CHECK(nativeRails(loadout::AK) == 0u);
+    CHECK(nativeRails(loadout::SMG) == 0u);
+    CHECK(nativeRails(loadout::SHOTGUN) == 0u);
+    CHECK(nativeRails(loadout::SNIPER) == (RAIL_TOP | RAIL_UNDER));
+    CHECK(nativeRails(loadout::LMG) == (RAIL_TOP | RAIL_SIDES | RAIL_UNDER));
+    CHECK(nativeRails(loadout::M9) == 0u);
+    CHECK(nativeRails(loadout::REVOLVER) == 0u);
+    CHECK(nativeRails(loadout::MACHINE_PISTOL) == RAIL_UNDER);
+    Fit ak;
+    CHECK(!ak.canFit(loadout::AK, ACOG));          // no top rail on an AK-74
+    CHECK(!ak.canFit(loadout::AK, LASER_RED));     // nor rails on its wooden handguard
+    CHECK(!ak.canFit(loadout::AK, VERTICAL_GRIP));
+    CHECK(ak.canFit(loadout::AK, OPTIC_MOUNT));
+    CHECK(ak.canFit(loadout::AK, RAIL_KIT));
+    CHECK(ak.canFit(loadout::AK, SUPPRESSOR) == fits(loadout::AK, SUPPRESSOR));   // the muzzle needs no rail
+    Fit m4;
+    CHECK(!m4.canFit(loadout::M4, OPTIC_MOUNT));   // it has rails of its own
+    CHECK(!m4.canFit(loadout::M4, RAIL_KIT));
+    Fit m9, glock;
+    CHECK(!m9.canFit(loadout::M9, LASER_RED));
+    CHECK(glock.canFit(loadout::MACHINE_PISTOL, LASER_RED));
+    CHECK(!glock.canFit(loadout::MACHINE_PISTOL, RED_DOT));
+}
+
+TEST(mounts_add_rails_and_take_their_parts_with_them) {
+    using namespace attach;
+    Fit f;
+    f[MOUNT] = OPTIC_MOUNT;
+    f[RAIL] = RAIL_KIT;
+    CHECK(f.rails(loadout::AK) == (RAIL_TOP | RAIL_SIDES | RAIL_UNDER));
+    CHECK(f.canFit(loadout::AK, ACOG) && f.canFit(loadout::AK, LASER_RED) && f.canFit(loadout::AK, VERTICAL_GRIP));
+    f[OPTIC] = ACOG;
+    f[LASER] = LASER_RED;
+    CHECK(f.placeAnywhere(loadout::AK, LASER));
+    f.clampMounts(loadout::AK);
+    CHECK(f[OPTIC] == ACOG && f[LASER] == LASER_RED);
+    f.clearPart(MOUNT);
+    f.clampMounts(loadout::AK);
+    CHECK(f[OPTIC] == NONE);                        // no mount, no top rail, no scope
+    CHECK(f[LASER] == LASER_RED);
+    f.clearPart(RAIL);
+    f.clampMounts(loadout::AK);
+    CHECK(f[LASER] == NONE);
+}
+
+TEST(parts_snap_to_whole_notches) {
+    using namespace attach;
+    const RailGeom g = railGeom(loadout::M4);
+    Fit f;
+    f[LASER] = LASER_RED;
+    f.laserSide = SIDE_RIGHT;
+    f.laserSlide = (g.r0 - g.partRef) + 1.4;   // near the back of the rail, between notches
+    f.opticSlide = -1.4;
+    f.clampMounts(loadout::M4);
+    CHECK_MSG(f.laserSlide == (g.r0 - g.partRef) + 1.0 || f.laserSlide == std::round((g.r0 - g.partRef) + 1.4),
+              "laser %.2f", f.laserSlide);
+    CHECK(f.laserSlide == std::round(f.laserSlide) && f.opticSlide == -1.0);
+    f.slideTo(loadout::M4, LASER, f.laserSlide + 2.3);
+    CHECK(f.laserSlide == std::round(f.laserSlide));
+}
+
+TEST(dragging_a_part_pushes_its_neighbour_when_there_is_room) {
+    using namespace attach;
+    // A laser at the back of the M4's under rail with the foregrip just ahead of it.
+    const RailGeom g = railGeom(loadout::M4);
+    const double back = std::ceil(g.r0 - g.partRef);
+    const double grip0 = std::ceil((g.partRef + back + 6.5) - g.gripRef + 2.6);   // the grip's back clear of the laser
+    Fit f;
+    f[LASER] = LASER_RED;
+    f[GRIP] = VERTICAL_GRIP;
+    f.laserSide = SIDE_BOTTOM;
+    f.laserSlide = back;
+    f.gripSlide = grip0;
+    f.clampMounts(loadout::M4);
+    CHECK_MSG(f.laserSlide == back && f.laserSide == SIDE_BOTTOM && f.gripSlide == grip0, "laser %.1f side %d grip %.1f",
+              f.laserSlide, f.laserSide, f.gripSlide);
+    f.slideTo(loadout::M4, LASER, back + 2);
+    CHECK(f.laserSlide == back + 2);                // it moved...
+    CHECK(f.gripSlide == grip0 + 2);                // ...and shoved the grip along
+    CHECK(!partSpan(loadout::M4, LASER_RED, f.laserSlide).overlaps(partSpan(loadout::M4, VERTICAL_GRIP, f.gripSlide)));
+    // At the front of the rail there is no room left: the grip cannot go further, so neither can the laser.
+    f.slideTo(loadout::M4, LASER, 100);
+    const double laserEnd = f.laserSlide, gripEnd = f.gripSlide;
+    CHECK(laserEnd > back + 2 && gripEnd > grip0 + 2);
+    f.slideTo(loadout::M4, LASER, laserEnd + 1);
+    CHECK(f.laserSlide == laserEnd && f.gripSlide == gripEnd);
+    CHECK(f.spotFree(loadout::M4, LASER, SIDE_BOTTOM, f.laserSlide) && f.spotFree(loadout::M4, GRIP, SIDE_BOTTOM, f.gripSlide));
+}
+
+TEST(a_magnifier_needs_a_red_dot_or_holo_ahead_of_it) {
+    using namespace attach;
+    CHECK(magnifies(ACOG) && magnifies(SCOPE4) && magnifies(MAGNIFIER_3X));
+    CHECK(!magnifies(RED_DOT) && !magnifies(HOLO));
+    Fit f;
+    f[OPTIC] = RED_DOT;
+    CHECK(f.canFit(loadout::AK, MAGNIFIER_3X) == false);   // no top rail yet
+    CHECK(f.canFit(loadout::LMG, MAGNIFIER_3X));
+    f[MAGNIFIER] = MAGNIFIER_3X;
+    f.clampMounts(loadout::LMG);
+    CHECK(f[MAGNIFIER] == MAGNIFIER_3X);
+    CHECK(topSpan(f, MAGNIFIER).z1 <= topSpan(f, OPTIC).z0 + 1e-9);   // behind the sight
+    Fit stock;                                       // the M4's own red dot counts
+    CHECK(stock.canFit(loadout::M4, MAGNIFIER_3X));
+    f[OPTIC] = ACOG;                                 // two magnifying optics: the magnifier comes off
+    f.clampMounts(loadout::LMG);
+    CHECK(f[MAGNIFIER] == NONE);
+    Fit g;
+    g[OPTIC] = HOLO;
+    g[MAGNIFIER] = MAGNIFIER_3X;
+    g.clampMounts(loadout::LMG);
+    g.clearPart(OPTIC);                              // the sight goes: so does the magnifier
+    g.clampMounts(loadout::LMG);
+    CHECK(g[MAGNIFIER] == NONE);
+    Fit sniper;
+    CHECK(!sniper.canFit(loadout::SNIPER, MAGNIFIER_3X));   // it already wears a scope
+}
+
+TEST(the_magnifier_zooms_only_when_flipped_in) {
+    using namespace attach;
+    Fit f;
+    f[OPTIC] = RED_DOT;
+    f[MAGNIFIER] = MAGNIFIER_3X;
+    f.clampMounts(loadout::LMG);
+    const double out = effective(loadout::LMG, f, false).adsFov;
+    const double in = effective(loadout::LMG, f, true).adsFov;
+    CHECK(in < out * 0.5);
+    Fit plain;
+    plain[OPTIC] = RED_DOT;
+    CHECK(std::fabs(effective(loadout::LMG, plain, true).adsFov - effective(loadout::LMG, plain, false).adsFov) < 1e-12);
+}
+
+TEST(skins_cost_250_once_per_attachment) {
+    Profile p;
+    p.money = 600;
+    CHECK(bal::SKIN_PRICE == 250);
+    CHECK(p.ownsSkin(attach::ACOG, 0));              // as made: free
+    CHECK(!p.ownsSkin(attach::ACOG, 2));
+    CHECK(p.buySkin(attach::ACOG, 2));
+    CHECK(p.money == 350 && p.ownsSkin(attach::ACOG, 2));
+    CHECK(p.buySkin(attach::ACOG, 2) && p.money == 350);   // owned: no second charge
+    CHECK(!p.ownsSkin(attach::RED_DOT, 2));          // per attachment type
+    CHECK(p.buySkin(attach::RED_DOT, 3) && p.money == 100);
+    CHECK(!p.buySkin(attach::HOLO, 4) && p.money == 100 && !p.ownsSkin(attach::HOLO, 4));   // not enough money
+}
+
+TEST(an_old_profile_loads_onto_the_real_rails) {
+    const std::string path = "build/test_profile_rails.txt";
+    {
+        std::ofstream out(path);
+        const unsigned long long owned = (1ull << attach::ACOG) | (1ull << attach::LASER_RED);
+        out << "money 100\natt_owned " << owned << "\n";
+        out << "fit_" << loadout::AK << "_" << attach::OPTIC << " " << attach::ACOG << "\n";
+        out << "fit_" << loadout::AK << "_" << attach::LASER << " " << attach::LASER_RED << "\n";
+        out << "fit_" << loadout::AK << "_" << attach::OPTIC << " " << attach::ACOG << "\n";
+        out << "partskin_" << loadout::AK << "_" << attach::OPTIC << " 2\n";
+        out << "mount_" << loadout::M4 << "_0 2.6\n";
+    }
+    Profile p;
+    CHECK(p.load(path));
+    CHECK(p.fit[loadout::AK][attach::OPTIC] == attach::NONE);       // off the AK: it has no top rail
+    CHECK(p.fit[loadout::AK][attach::LASER] == attach::NONE);
+    CHECK(p.ownsAttachment(attach::ACOG) && p.ownsAttachment(attach::LASER_RED));   // still owned
+    CHECK(p.ownsSkin(attach::ACOG, 2));                             // a finish worn before skins cost money is kept
+    CHECK(p.fit[loadout::M4].opticSlide == 3.0);                    // onto a whole notch
+    std::remove(path.c_str());
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
@@ -7857,7 +8052,13 @@ TEST(iron_sights_replace_the_stock_red_dot_and_scope_and_a_finish_is_kept_per_pa
         attach::Fit f;
         f[attach::LASER] = attach::LASER_RED;
         f[attach::LIGHT] = attach::FLASHLIGHT;
+        if (attach::fits(w, attach::RAIL_KIT)) {
+            f[attach::RAIL] = attach::RAIL_KIT;   // a gun without rails wears the handguard rail here
+        }
         f.clampMounts(w);
+        if (!(f.rails(w) & attach::RAIL_SIDES)) {
+            continue;   // no side rails (M24, the pistols): not both
+        }
         CHECK_MSG(f[attach::LASER] != attach::NONE && f[attach::LIGHT] != attach::NONE, "%s", def(w).name);
         const bool room = rg.r1 - rg.r0 > 6.5 + 9.6 + 0.01;
         if (room) {
@@ -8067,32 +8268,36 @@ TEST(a_gun_from_model_files_moves_its_magazine_and_charging_handle) {
     CHECK_MSG(moved > 20 && wrong == 0, "moved %d, wrong %d", moved, wrong);
 }
 
-TEST(rail_parts_slide_to_any_fraction_and_stop_exactly_where_another_part_is) {
+TEST(rail_parts_slide_notch_by_notch_and_stop_flush_where_another_part_is) {
     using namespace loadout;
     attach::Fit f;
+    f[attach::RAIL] = attach::RAIL_KIT;   // the AK-74's handguard rail
     f[attach::GRIP] = attach::VERTICAL_GRIP;
     f[attach::LIGHT] = attach::FLASHLIGHT;
     f.clampMounts(AK);
     CHECK(f.place(AK, attach::LIGHT, attach::SIDE_BOTTOM));
-    // A light nudged by a fraction of a centimetre lands there (when it is free), not on a whole one.
+    // A light nudged by a fraction of a centimetre stays on a whole notch.
     attach::Fit g = f;
     const double start = g.lightSlide;
     g.slideTo(AK, attach::LIGHT, start + 0.3);
-    CHECK(!g.spotFree(AK, attach::LIGHT, attach::SIDE_BOTTOM, start + 0.3) || std::fabs(g.lightSlide - (start + 0.3)) < 1e-9);
-    // Dragged hard at the grip (or the rail's end) it stops flush: free where it is, blocked a hair further on.
+    CHECK(g.lightSlide == start);
+    // Dragged hard at the grip (or the rail's end) it stops flush: free where it is, blocked a notch further on
+    // (the grip has no room left to be shoved either way).
     for (double want : {-60.0, 60.0}) {
         attach::Fit h = f;
         h.slideTo(AK, attach::LIGHT, want);
         CHECK(h.spotFree(AK, attach::LIGHT, attach::SIDE_BOTTOM, h.lightSlide));
-        const double dir = want > 0 ? 1 : -1;
-        CHECK(!h.spotFree(AK, attach::LIGHT, attach::SIDE_BOTTOM, h.lightSlide + dir * 0.05));
+        CHECK(h.lightSlide == std::round(h.lightSlide));
+        attach::Fit k = h;
+        CHECK(!k.shove(AK, attach::LIGHT, want > 0 ? 1 : -1));
     }
-    // The optic slides freely inside its travel.
+    // The optic, on its mount, moves along the top in whole notches.
     attach::Fit o;
+    o[attach::MOUNT] = attach::OPTIC_MOUNT;
     o[attach::OPTIC] = attach::HOLO;
     o.opticSlide = 2.37;
     o.clampMounts(AK);
-    CHECK(std::fabs(o.opticSlide - 2.37) < 1e-9);
+    CHECK(o.opticSlide == 2);
 }
 
 // The gunsmith with a mouse: press on a part's handle, drag along the gun, let go. Each long gun with a laser on the
@@ -8104,7 +8309,7 @@ TEST(gunsmith_drag_slides_parts_along_the_rails_with_the_mouse) {
     Profile& prof = t.profile();
     prof.money = 1000000;
     for (int id = 1; id < attach::COUNT; id++) {
-        prof.attOwned |= 1u << id;
+        prof.attOwned |= uint64_t{1} << id;
     }
     // Drag handle `mount` by dx pixels in small steps; returns the slide it ends at (NaN when there is no handle).
     auto drag = [&](MainMenu& menu, int w, int mount, double dx) {
@@ -8126,6 +8331,10 @@ TEST(gunsmith_drag_slides_parts_along_the_rails_with_the_mouse) {
     for (int w : {M4, AK, SMG, LMG}) {
         attach::Fit& f = prof.fit[w];
         f = attach::Fit{};
+        if (attach::fits(w, attach::RAIL_KIT)) {
+            f[attach::RAIL] = attach::RAIL_KIT;       // the AK and MP5 wear a handguard rail and an optic mount here
+            f[attach::MOUNT] = attach::OPTIC_MOUNT;
+        }
         f[attach::LASER] = attach::LASER_RED;
         f[attach::LIGHT] = attach::FLASHLIGHT;
         f[attach::OPTIC] = attach::fits(w, attach::HOLO) ? attach::HOLO : attach::NONE;
@@ -8144,7 +8353,7 @@ TEST(gunsmith_drag_slides_parts_along_the_rails_with_the_mouse) {
                 const int slot = mount == 2 ? attach::LASER : attach::LIGHT;
                 const double dir = dx > 0 ? 1 : -1;
                 const bool flush = mount == 1 ? std::fabs(after - (dx > 0 ? attach::Fit::kSlideMax : attach::Fit::kSlideMin)) < 1e-9
-                                              : !f.spotFree(w, slot, f.sideOf(slot), after + dir * 0.05);
+                                              : !attach::Fit(f).shove(w, slot, dir);
                 CHECK_MSG((after - before) * dir > 0.3 || (flush && (after - before) * dir >= 0),
                           "%s handle %d dragged %+.0f px: %.2f -> %.2f", def(w).name, mount, dx, before, after);
             }
@@ -8425,7 +8634,7 @@ TEST(smoke_grenades_make_a_cloud_that_blocks_soldiers_sight) {
     CHECK(gunmodel::grenadeModel(UTIL_SMOKE) != nullptr);
 }
 
-TEST(a_fractional_mount_saves_and_loads_and_whole_number_files_still_load) {
+TEST(mounts_save_and_load_on_whole_notches) {
     using namespace loadout;
     Profile p;
     p.attOwned |= (1u << attach::HOLO) | (1u << attach::VERTICAL_GRIP) | (1u << attach::LASER_RED);
@@ -8437,7 +8646,7 @@ TEST(a_fractional_mount_saves_and_loads_and_whole_number_files_still_load) {
     CHECK(p.save(path));
     Profile q;
     CHECK(q.load(path));
-    CHECK(std::fabs(q.fit[M4].opticSlide - 3.25) < 1e-6 && std::fabs(q.fit[M4].gripSlide + 1.5) < 1e-6);
+    CHECK(q.fit[M4].opticSlide == 3 && q.fit[M4].gripSlide == -2);   // onto whole notches
     {
         std::ofstream out(path);
         out << "att_owned " << ((1u << attach::HOLO) | (1u << attach::VERTICAL_GRIP) | (1u << attach::LASER_RED))

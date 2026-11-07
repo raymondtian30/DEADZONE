@@ -774,11 +774,6 @@ private:
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
     void killEnemy(Enemy& enemy, bool headshot = false);
-    // A dead soldier's body falls and settles, against the walls and props of the floor it lies on: `level` is that
-    // floor's stored data when it is not the one being played (nullptr: this one).
-    struct LevelData;
-    void stepBody(Enemy& enemy, double dt, const LevelData* level = nullptr);
-    template <class L> friend struct BodyWorld;
 
     // ---- GameCombat.cpp ----
     void shootMsg(const std::string& text);
@@ -1396,6 +1391,10 @@ private:
         std::vector<Car> cars;
         std::vector<BulletHole> bulletHoles;
     };
+    // A dead soldier's body falls and settles, against the walls and props of the floor it lies on: `level` is that
+    // floor's stored data when it is not the one being played (nullptr: this one).
+    void stepBody(Enemy& enemy, double dt, const LevelData* level = nullptr);
+    template <class L> friend struct BodyWorld;
     std::vector<Road> roads;         // this level's roads (ground floor only)
     std::vector<Car> cars;
     std::vector<LevelData> levels;   // index 0 is the ground floor; the active slot is an empty shell

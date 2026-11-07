@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "core/Attachments.h"
@@ -22,13 +23,19 @@ struct Profile {
     unsigned helmetsOwned = 1u;   // bit per helmet; the issue helmet is always owned
     unsigned nvgOwned = 1u;       // bit per nvg; "none" is always owned
 
-    unsigned attOwned = 0;        // bit per attachment id (bought once, fits any gun it suits)
+    uint64_t attOwned = 0;        // bit per attachment id (bought once, fits any gun it suits)
+    uint16_t skinsOwned[attach::COUNT] = {};   // per attachment type: bit per finish (attach::skinDef) bought for it
     attach::Fit fit[loadout::WEAPON_COUNT];   // what each gun is wearing (the suppressor is a muzzle part)
     loadout::Loadout kit;                     // the last loadout built: guns, utilities, backpack and its contents
 
     bool ownsAttachment(int id) const {
         return id == attach::IRON_SIGHTS || (id > 0 && id < attach::COUNT && ((attOwned >> id) & 1u));   // the open sights are free
     }
+    // A finish for one attachment type: "as made" is free; the others cost bal::SKIN_PRICE each, once.
+    bool ownsSkin(int id, int skin) const {
+        return skin == 0 || (id > 0 && id < attach::COUNT && skin > 0 && skin < attach::kSkinCount && ((skinsOwned[id] >> skin) & 1u));
+    }
+    bool buySkin(int id, int skin);
     // Buy (if affordable and not yet owned) and fit to the gun, replacing what was in that slot.
     // Fitting what is already fitted takes it off again. Returns false when the money is not there
     // or the part does not fit, or there is no room for it on the rails.

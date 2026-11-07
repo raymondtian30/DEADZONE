@@ -53,21 +53,40 @@ bool Profile::buyOrFit(int weapon, int id) {
         f.clampMounts(weapon);
         return true;
     }
-    // A laser, flashlight or grip needs room on a rail before any money changes hands.
+    if (!f.canFit(weapon, id)) {
+        return false;   // no rail for it (fit a mount first), or a second magnifying optic
+    }
+    // A laser, flashlight, grip or magnifier needs room on a rail before any money changes hands.
     attach::Fit next = f;
     next[a.slot] = id;
-    if (attach::Fit::railSlot(a.slot) && !next.placeAnywhere(weapon, a.slot)) {
+    if (attach::Fit::laneSlot(a.slot) && a.slot != attach::OPTIC && !next.placeAnywhere(weapon, a.slot)) {
         noRoom = true;
         return false;
     }
+    next.clampMounts(weapon);
     if (!ownsAttachment(id)) {
         if (money < a.price) {
             return false;
         }
         money -= a.price;
-        attOwned |= 1u << id;
+        attOwned |= uint64_t{1} << id;
     }
     f = next;
+    return true;
+}
+
+bool Profile::buySkin(int id, int skin) {
+    if (id <= attach::NONE || id >= attach::COUNT || skin < 0 || skin >= attach::kSkinCount) {
+        return false;
+    }
+    if (ownsSkin(id, skin)) {
+        return true;
+    }
+    if (money < bal::SKIN_PRICE) {
+        return false;
+    }
+    money -= bal::SKIN_PRICE;
+    skinsOwned[id] = static_cast<uint16_t>(skinsOwned[id] | (1u << skin));
     return true;
 }
 
@@ -140,7 +159,7 @@ bool Profile::load(const std::string& path) {
         } else if (key == "nvg_owned") {
             nvgOwned = static_cast<unsigned>(value) | 1u;
         } else if (key == "att_owned") {
-            attOwned = static_cast<unsigned>(value) & ((1u << attach::COUNT) - 1u) & ~1u;
+            attOwned = static_cast<uint64_t>(value) & ((uint64_t{1} << attach::COUNT) - 1u) & ~uint64_t{1};
         } else if (key.rfind("supp_", 0) == 0) {
             // Older profiles kept the suppressor as a per-gun switch; it is a muzzle attachment now, so the
             // switch becomes a can owned and screwed on (free: it was free before).
@@ -151,7 +170,7 @@ bool Profile::load(const std::string& path) {
         } else if (key.rfind("mount_", 0) == 0) {
             // mount_<weapon>_<0 optic slide | 1 laser slide | 2 laser side | 3 grip slide | 4 light slide | 5 light side>
             int w = -1, k = -1;
-            if (std::sscanf(key.c_str(), "mount_%d_%d", &w, &k) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && k >= 0 && k <= 5) {
+            if (std::sscanf(key.c_str(), "mount_%d_%d", &w, &k) == 2 && w >= 0 && w < loadout::WEAPON_COUNT && k >= 0 && k <= 6) {
                 // Slides may carry a fraction (any place on the rail); old files hold whole centimetres.
                 double v = static_cast<double>(std::max(-100LL, std::min(100LL, value)));
                 const size_t at = line.find(key);
@@ -163,12 +182,20 @@ bool Profile::load(const std::string& path) {
                     }
                 }
                 attach::Fit& f = fit[w];
-                if (k == 2 || k == 5) {
+                if (k == 6) {
+                    f.magnifierSlide = v;
+                } else if (k == 2 || k == 5) {
                     (k == 2 ? f.laserSide : f.lightSide) = static_cast<int>(std::lround(v));
                 } else {
                     double* const fields[4] = {&f.opticSlide, &f.laserSlide, &f.gripSlide, &f.lightSlide};
                     *fields[k == 0 ? 0 : k == 1 ? 1 : k == 3 ? 2 : 3] = v;
                 }
+            }
+        } else if (key.rfind("skins_", 0) == 0) {
+            // skins_<attachment id> <bit per finish owned>
+            int id = -1;
+            if (std::sscanf(key.c_str(), "skins_%d", &id) == 1 && id > 0 && id < attach::COUNT) {
+                skinsOwned[id] = static_cast<uint16_t>(value & ((1 << attach::kSkinCount) - 1) & ~1);
             }
         } else if (key.rfind("partskin_", 0) == 0) {
             // partskin_<weapon>_<slot> <finish index>
@@ -194,7 +221,7 @@ bool Profile::load(const std::string& path) {
     // The old suppressor switches, applied after the whole file is read (att_owned may come after them).
     for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
         if (oldSupp[w] && attach::fits(w, attach::SUPPRESSOR)) {
-            attOwned |= 1u << attach::SUPPRESSOR;
+            attOwned |= uint64_t{1} << attach::SUPPRESSOR;
             fit[w][attach::MUZZLE] = attach::SUPPRESSOR;
         }
     }
@@ -222,6 +249,9 @@ bool Profile::load(const std::string& path) {
             }
             if (fit[w][s] == attach::NONE) {
                 fit[w].skin[s] = 0;
+            } else if (fit[w].skin[s] != 0 && !ownsSkin(fit[w][s], fit[w].skin[s])) {
+                // Worn before finishes cost money: keep it, as bought.
+                skinsOwned[fit[w][s]] = static_cast<uint16_t>(skinsOwned[fit[w][s]] | (1u << fit[w].skin[s]));
             }
         }
         fit[w].clampMounts(w);
@@ -266,6 +296,11 @@ bool Profile::save(const std::string& path) const {
         << "kit_mags1 " << kit.mags[1] << "\n"
         << "kit_boxes0 " << kit.boxes[0] << "\n"
         << "kit_boxes1 " << kit.boxes[1] << "\n";
+    for (int id = 1; id < attach::COUNT; id++) {
+        if (skinsOwned[id] != 0) {
+            out << "skins_" << id << " " << skinsOwned[id] << "\n";
+        }
+    }
     for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
         for (int s = 0; s < attach::SLOT_COUNT; s++) {
             if (fit[w][s] != attach::NONE) {
@@ -282,7 +317,8 @@ bool Profile::save(const std::string& path) const {
             << "mount_" << w << "_2 " << fit[w].laserSide << "\n"
             << "mount_" << w << "_3 " << fit[w].gripSlide << "\n"
             << "mount_" << w << "_4 " << fit[w].lightSlide << "\n"
-            << "mount_" << w << "_5 " << fit[w].lightSide << "\n";
+            << "mount_" << w << "_5 " << fit[w].lightSide << "\n"
+            << "mount_" << w << "_6 " << fit[w].magnifierSlide << "\n";
     }
     out.close();
     if (!out) {
