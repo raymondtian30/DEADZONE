@@ -8,6 +8,7 @@
 #include "core/Balance.h"
 #include "core/Config.h"
 #include "core/MathUtil.h"
+#include "core/Ragdoll.h"
 #include "core/Random.h"
 #include "core/Weapons.h"
 
@@ -141,7 +142,7 @@ struct Enemy {
     double deathT = 0;
     double bodyLife = bal::BODY_DESPAWN_MIN;   // dead: seconds the body lies before it is cleared (BODY_DESPAWN_MIN..MAX, set on death)
     bool bodyFound = false;    // dead: a soldier has found this body (it raises the alert bar only once)
-    double ragdollVX = 0, ragdollVY = 0, ragdollAngle = 0;
+    rag::Ragdoll rag;          // dead: the body as a physics skeleton (x, y follow its pelvis)
     double knockVX = 0, knockVY = 0;   // thrown sideways by a car (decays)
     double carHitT = 0;                // just hit by a car: no second hit until this runs out
 

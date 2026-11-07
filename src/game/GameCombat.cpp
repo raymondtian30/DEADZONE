@@ -1766,15 +1766,16 @@ void Game::explode(double x, double y) {
 
 void Game::blast(double x, double y, double radius, double damage, const char* cause) {
     for (Enemy& e : enemies) {
-        if (e.dead) {
-            continue;
-        }
         double d = std::hypot(e.x - x, e.y - y);
         if (d < radius && los(x, y, e.x, e.y)) {
-            double dmg = damage * (1 - d / radius) + 15;
-            e.ragdollVX = (e.x - x) / std::max(1.0, d) * 300;
-            e.ragdollVY = (e.y - y) / std::max(1.0, d) * 300;
-            damageEnemy(e, dmg, player.x, player.y);
+            if (!e.dead) {
+                damageEnemy(e, damage * (1 - d / radius) + 15, player.x, player.y);
+            }
+            if (e.dead && e.rag.active) {
+                // Thrown away from the blast (a body already lying there too), harder the nearer it was.
+                const double k = 300 * (1 - 0.6 * d / radius);
+                e.rag.pushAll((e.x - x) / std::max(1.0, d) * k, (e.y - y) / std::max(1.0, d) * k, 150 * (1 - d / radius));
+            }
         }
     }
     // The blast hurts you exactly like it hurts them: point blank is lethal.
@@ -2368,6 +2369,7 @@ void Game::updateProjectiles(double dt) {
             enemy.flash = std::max(0.0, enemy.flash - dt);
             if (enemy.dead) {
                 enemy.deathT = std::min(13.0, enemy.deathT + dt);
+                stepBody(enemy, dt, true);
             }
         }
     }
@@ -2376,14 +2378,33 @@ void Game::updateProjectiles(double dt) {
             continue;
         }
         enemy.deathT += dt;
-        enemy.x += enemy.ragdollVX * dt;
-        enemy.y += enemy.ragdollVY * dt;
-        enemy.ragdollVX *= std::max(0.0, 1 - dt * 9.0);
-        enemy.ragdollVY *= std::max(0.0, 1 - dt * 9.0);
+        stepBody(enemy, dt, false);
     }
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
                                  [](const Enemy& en) { return en.dead && en.deathT > en.bodyLife; }),
                   enemies.end());
+}
+
+void Game::stepBody(Enemy& enemy, double dt, bool flat) {
+    if (!enemy.rag.active || enemy.rag.asleep) {
+        return;
+    }
+    // The world the body falls in: the floor under it (crate and low-cover tops included) and what it cannot pass.
+    struct LevelWorld : rag::World {
+        const Game& g;
+        bool flat;
+        LevelWorld(const Game& game, bool f) : g(game), flat(f) {}
+        double floorAt(double x, double y) const override {
+            return flat ? 0.0 : g.supportAt(x, y, 2) * WALL_WORLD_HEIGHT;
+        }
+        bool solid(double x, double y, double z) const override {
+            return !flat && !g.isFree(x, y, 1, static_cast<float>(std::max(0.0, z) / WALL_WORLD_HEIGHT));
+        }
+    };
+    const LevelWorld world(*this, flat);
+    enemy.rag.step(dt, world);
+    enemy.x = enemy.rag.pelvis().x;
+    enemy.y = enemy.rag.pelvis().y;
 }
 
 bool Game::paneHasPiece(int pane, double u, double v, double age) {

@@ -1197,11 +1197,16 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     enemy.deathT = 0;
     enemy.bodyLife = bal::BODY_DESPAWN_MIN + rand.nextDouble() * (bal::BODY_DESPAWN_MAX - bal::BODY_DESPAWN_MIN);
     enemy.bodyFound = false;
-    // They crumple where they stand: only a small stagger from the blow.
-    enemy.ragdollVX = (rand.nextDouble() - 0.5) * 40;
-    enemy.ragdollVY = (rand.nextDouble() - 0.5) * 40;
+    // They crumple where they stand: the knees give and the body folds down, the round only nudging it away
+    // from you (a blast throws it harder: see blast()).
+    enemy.rag.start(enemy.x, enemy.y, supportAt(enemy.x, enemy.y, 10) * WALL_WORLD_HEIGHT, enemy.facing,
+                    0.52 * WALL_WORLD_HEIGHT, 0);
+    {
+        const double d = std::max(1.0, std::hypot(enemy.x - player.x, enemy.y - player.y));
+        const double k = 40 + rand.nextDouble() * 50;
+        enemy.rag.push(headshot ? rag::HEAD : rag::CHEST, (enemy.x - player.x) / d * k, (enemy.y - player.y) / d * k, 0);
+    }
     spillBlood(enemy.x, enemy.y, player.x, player.y, headshot ? 1.6 : 1.0, true);
-    enemy.ragdollAngle = (rand.nextBoolean() ? 1 : -1) * (0.15 + rand.nextDouble() * 0.25);
     kills++;
     // Money: a base reward, a headshot bonus, and a bonus if the enemy
     // never saw the player.

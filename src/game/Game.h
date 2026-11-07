@@ -414,8 +414,6 @@ public:
             }
         }
         if (best != nullptr) {
-            best->ragdollVX = (best->x - player.x) * 0.6;
-            best->ragdollVY = (best->y - player.y) * 0.6;
             killEnemy(*best, false);
         }
     }
@@ -769,6 +767,8 @@ private:
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
     void killEnemy(Enemy& enemy, bool headshot = false);
+    // A dead soldier's body falls and settles (flat: on another floor, where this level's walls do not apply).
+    void stepBody(Enemy& enemy, double dt, bool flat);
 
     // ---- GameCombat.cpp ----
     void shootMsg(const std::string& text);

@@ -756,6 +756,7 @@ void Game::updateWellFire(double dt) {
         for (Enemy& e : levels[li].enemies) {
             if (e.dead) {
                 e.deathT = std::min(13.0, e.deathT + dt);
+                stepBody(e, dt, true);
             }
         }
     }

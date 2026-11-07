@@ -272,7 +272,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         // Crumple: the knees give, the body buckles, then it topples to one side about the feet with a small
         // bounce as it lands.
         const double t = enemy.deathT;
-        const double side = enemy.ragdollAngle >= 0 ? 1.0 : -1.0;
+        const double side = 1.0;   // replaced by the skeleton (Task 3)
         buckle = 1.0 - 0.2 * std::sin(std::min(1.0, t / 0.28) * kPi / 2);
         const double u = std::max(0.0, std::min(1.0, (t - 0.12) / 0.62));
         const double topple = 1.0 - std::pow(1.0 - u, 2.4);

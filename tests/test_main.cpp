@@ -5468,6 +5468,36 @@ TEST(ragdoll_wakes_when_pushed) {
     CHECK(std::hypot(r.pelvis().x - before.x, r.pelvis().y - before.y) > 20);
 }
 
+TEST(a_killed_soldier_crumples_and_his_body_rests) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(800, 1000, 0);
+    Enemy& e = t.addEnemy(1000, 1000, 3.1, bal::Personality::Aggressive);
+    t.kill(e);
+    CHECK(e.rag.active && !e.rag.asleep);
+    t.run(4.0, {});
+    Enemy& body = t.enemies()[0];
+    CHECK(body.dead && body.rag.asleep);
+    CHECK(std::fabs(body.x - body.rag.pelvis().x) < 1e-6 && std::fabs(body.y - body.rag.pelvis().y) < 1e-6);
+    CHECK(body.rag.pelvis().z < 20);
+    CHECK(std::hypot(body.x - 1000, body.y - 1000) < 60);   // crumpled where he stood
+}
+
+TEST(a_grenade_throws_a_lying_body) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(600, 1000, 0);
+    Enemy& e = t.addEnemy(1000, 1000, 3.1, bal::Personality::Aggressive);
+    t.kill(e);
+    t.run(4.0, {});
+    CHECK(t.enemies()[0].rag.asleep);
+    const rag::P3 before = t.enemies()[0].rag.pelvis();
+    t.blastAt(970, 1000, 200, 50);
+    CHECK(!t.enemies()[0].rag.asleep);
+    t.run(2.0, {});
+    CHECK(std::hypot(t.enemies()[0].x - before.x, t.enemies()[0].y - before.y) > 20);
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});
