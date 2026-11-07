@@ -44,6 +44,9 @@ enum WeaponId {
     SAIGA12,
     PKM,
     RPK,
+    DEAGLE,
+    FIVESEVEN,
+    USP,
     WEAPON_COUNT
 };
 
@@ -284,6 +287,25 @@ inline const WeaponDef& def(int id) {
          cfg::toRadians(0.95), 1.3, 8, 0.014, 1.5,
          bal::NOISE_RIFLE + 3, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.3, 0.90, 1.10,
          0.74, 0.62, 0.56, 0.44, 0.20},
+        // ---- added secondaries ----
+        {"DESERT EAGLE", ".50 AE PISTOL", false, GunStyle::Pistol, Report::Revolver,
+         ".50 AE: drops anyone in one or two, seven rounds, a brutal kick. Takes a red dot on its rail.",
+         75, 1, 0.35, kSemi, 7, 42, 1.8,
+         0.0022, 1.1, 16, 0.034, 1.5,
+         bal::NOISE_PISTOL + 8, 0, cfg::kPi / 3.0, 1.0, 1.15,
+         0.90, 0.25, 0.80, 0.20, 0.10},
+        {"FIVE-SEVEN", "PISTOL", false, GunStyle::Pistol, Report::Pistol,
+         "5.7x28: twenty light, fast rounds that go through armour; barely kicks.",
+         28, 1, 0.16, kSemi, 20, 120, 1.5,
+         0.0018, 0.9, 6, 0.011, 1.5,
+         bal::NOISE_PISTOL - 1, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.8, 1.04, 1.0,
+         0.40, 0.60, 0.88, 0.80, 0.48},
+        {"USP45", "PISTOL", false, GunStyle::Pistol, Report::Pistol,
+         ".45: hits harder than the M9, quiet with a can, twelve rounds.",
+         40, 1, 0.24, kSemi, 12, 72, 1.6,
+         0.0015, 1.0, 9, 0.016, 1.5,
+         bal::NOISE_PISTOL + 1, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.8, 1.02, 1.02,
+         0.55, 0.38, 0.92, 0.62, 0.50},
     };
     return kDefs[id];
 }
@@ -328,6 +350,9 @@ inline const Traits& traits(int id) {
         {Action::SelfLoading, 0, false, "saiga12"},       // box magazines
         {Action::SelfLoading, 0, false, "pkm", 10},       // 7.62x54R
         {Action::SelfLoading, 0, false, "rpk", 6},        // 7.62x39
+        {Action::SelfLoading, 0, false, "deagle", 13},    // .50 AE
+        {Action::SelfLoading, 0, false, "fiveseven", 9},  // 5.7x28
+        {Action::SelfLoading, 0, false, "usp", 8},        // .45 ACP
     };
     return kTraits[id < 0 || id >= WEAPON_COUNT ? 0 : id];
 }

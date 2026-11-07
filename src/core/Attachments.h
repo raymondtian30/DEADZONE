@@ -192,6 +192,9 @@ inline unsigned nativeRails(int weapon) {
         case loadout::M82: return RAIL_TOP;
         case loadout::AWM: return RAIL_TOP | RAIL_UNDER;
         case loadout::M1014: return RAIL_TOP;
+        case loadout::DEAGLE: return RAIL_TOP | RAIL_UNDER;   // the Mark XIX's barrel rail, and one under the frame
+        case loadout::FIVESEVEN:
+        case loadout::USP: return RAIL_UNDER;
         case loadout::SNIPER: return RAIL_TOP | RAIL_UNDER;
         case loadout::MACHINE_PISTOL: return RAIL_UNDER;
         default: return 0u;

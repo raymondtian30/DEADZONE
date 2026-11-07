@@ -4,6 +4,7 @@ _A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `
 
 ## Status
 - **Overnight run (user asleep, approved 2026-11-06):** go through all batches without stopping; push each item as its own version; log own calls under "Overnight calls" below. Order: batch 1 rails + gunsmith (spec docs/superpowers/specs/2026-11-06-batch1-ragdoll-rails-gunsmith-design.md), batch 2 ~21 new guns, batch 3 remodel 9 guns + attachments, batch 4 soldiers + outside 2x + map detail (docs/superpowers/specs/2026-11-06-batches2-4-design.md).
+- v11.34.0 (batch 2 cycle 2.5, batch 2 done): Desert Eagle, Five-seveN, USP45 (ids 27-29, `inv::C_50AE`). 30 guns in all. Next: batch 3 (remodel the original 9 from published dimensions + better attachments + ~15 new attachments) per docs/superpowers/specs/2026-11-06-batches2-4-design.md.
 - v11.33.0 (batch 2 cycle 2.4): Benelli M1014 (semi, shell-fed), Saiga-12 (box mags), PKM, RPK (drum) (ids 23-26), mountable for Saiga/PKM/RPK. Next: cycle 2.5 pistols Desert Eagle, Five-seveN, USP.
 - v11.32.0 (batch 2 cycle 2.3): M110, SVD, Mk 14 EBR, AWM (bolt), Barrett M82 (ids 18-22, calibres 7.62x54R/.338/.50), all with stock scopes; IRON SIGHTS only on M4 and M24 (fixes it being offered on G36C/AUG/P90); `gunmodel::Result::barrelZ`. Next: cycle 2.4 M1014, Saiga-12, PKM, RPK.
 - v11.31.0 (batch 2 cycle 2.2): MP7A1, UMP45, P90, KRISS Vector (ids 14-17, calibres 4.6x30/.45/5.7x28), modelgen mp7/ump45/p90/vector, gunview checked. Next: cycle 2.3 M110, SVD, Mk14 EBR, AWM, Barrett M82.

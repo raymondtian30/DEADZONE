@@ -1,0 +1,12 @@
+{
+ "name": "deagle",
+ "kind": "gun",
+ "parts": {
+  "frame": 1572,
+  "slide": 432,
+  "rear_sight": 28,
+  "trigger": 24,
+  "mag": 152,
+  "mag_extended": 152
+ }
+}

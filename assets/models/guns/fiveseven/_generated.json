@@ -1,0 +1,12 @@
+{
+ "name": "fiveseven",
+ "kind": "gun",
+ "parts": {
+  "frame": 428,
+  "slide": 400,
+  "rear_sight": 28,
+  "trigger": 24,
+  "mag": 152,
+  "mag_extended": 152
+ }
+}

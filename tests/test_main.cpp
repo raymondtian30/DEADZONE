@@ -6017,6 +6017,33 @@ TEST(the_new_shotguns_and_machine_guns_are_in_with_their_own_numbers) {
     CHECK(def(PKM).damage > def(LMG).damage && def(PKM).moveSpeed < def(RPK).moveSpeed);
 }
 
+TEST(the_new_pistols_are_in_with_their_own_numbers) {
+    using namespace loadout;
+    struct Want { int id; const char* name; int mag; int calibre; unsigned rails; };
+    const Want want[] = {
+        {DEAGLE, "DESERT EAGLE", 7, inv::C_50AE, attach::RAIL_TOP | attach::RAIL_UNDER},
+        {FIVESEVEN, "FIVE-SEVEN", 20, inv::C_57X28, attach::RAIL_UNDER},
+        {USP, "USP45", 12, inv::C_45ACP, attach::RAIL_UNDER},
+    };
+    for (const Want& w : want) {
+        const WeaponDef& d = def(w.id);
+        CHECK_MSG(std::string(d.name) == w.name && !d.primary && d.style == GunStyle::Pistol, "%s", d.name);
+        CHECK_MSG(d.magSize == w.mag && inv::calibreOf(w.id) == w.calibre && attach::nativeRails(w.id) == w.rails, "%s", d.name);
+        CHECK_MSG(gunmodel::hasModelFiles(w.id), "%s model", d.name);
+        gunmodel::Params gp;
+        gp.weapon = w.id;
+        const gunmodel::Result r = gunmodel::build(gp);
+        CHECK_MSG(std::fabs(r.sight.y - r.sightHeight) < 1e-6, "%s sight line", d.name);
+        for (int o = 0; o < WEAPON_COUNT; o++) {
+            CHECK_MSG(o == w.id || def(o).damage != d.damage || def(o).fireDelay != d.fireDelay || def(o).magSize != d.magSize,
+                      "%s same as %s", d.name, def(o).name);
+        }
+    }
+    CHECK(def(DEAGLE).damage > def(REVOLVER).damage && def(DEAGLE).recoil > def(REVOLVER).recoil);
+    CHECK(attach::Fit{}.canFit(DEAGLE, attach::RED_DOT));       // its top rail takes a red dot
+    CHECK(!attach::Fit{}.canFit(USP, attach::RED_DOT));
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});
