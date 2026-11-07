@@ -2,7 +2,7 @@
  "name": "m110",
  "kind": "gun",
  "parts": {
-  "body": 8992,
+  "body": 8994,
   "muzzle": 332,
   "mag": 376,
   "mag_extended": 388,

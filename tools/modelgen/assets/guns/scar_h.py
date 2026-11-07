@@ -18,7 +18,7 @@ def build():
     body = a.part("body", budget=9000)
 
     # ---- upper receiver: one long aluminium extrusion ----
-    upper = slab([(UP_R, -10), (UP_F, -10), (UP_F, RAIL_Z), (UP_R, RAIL_Z)], -W, W)
+    upper = slab([(UP_R, -22), (UP_F, -22), (UP_F, RAIL_Z), (UP_R, RAIL_Z)], -W, W)
     upper = rounded(upper, 3.0, axis="x")
     upper = cut(upper, box(-40, 26, -W - 1, -W + 3, -6, 10))               # ejection port (right)
     upper = cut(upper, box(-10, 150, W - 2, W + 1, 2, 10))                  # charging handle slot (left)
@@ -35,19 +35,20 @@ def build():
     body.add(box(UP_F - 19, UP_F - 13, -1.2, 1.2, RAIL_Z + 18, 66), "steel_black")
 
     # ---- lower receiver (polymer) ----
-    lower = slab([(UP_R + 4, -10), (100, -10), (100, -24), (40, -30), (12, -26), (-24, -24), (-44, -34),
-                  (-80, -34), (-110, -24), (UP_R + 4, -22)], -W + 1, W - 1)
+    # (Matched to a reference photo: a deep lower under a tall upper, a chunky solid stock.)
+    lower = slab([(UP_R + 4, -22), (100, -22), (100, -48), (40, -54), (12, -52), (-24, -50), (-44, -60),
+                  (-80, -60), (-110, -48), (UP_R + 4, -46)], -W + 1, W - 1)
     body.add(rounded(lower, 2.5, axis="y"), "polymer_tan")
-    well = slab([(32, -22), (100, -22), (104, -50), (28, -50)], -15, 15)
-    well = cut(well, box(36, 96, -12.5, 12.5, -54, -18))
+    well = slab([(32, -42), (100, -42), (104, -76), (28, -76)], -15, 15)
+    well = cut(well, box(36, 96, -12.5, 12.5, -80, -38))
     body.add(rounded(well, 2.0, axis="z"), "polymer_tan")
-    guard = slab([(-30, -30), (26, -30), (24, -40), (10, -50), (-26, -50), (-32, -42)], -4.5, 4.5)
-    guard = cut(guard, slab([(-26, -32), (20, -32), (8, -44), (-22, -44)], -5, 5))
+    guard = slab([(-30, -52), (26, -52), (24, -62), (10, -74), (-26, -74), (-32, -66)], -4.5, 4.5)
+    guard = cut(guard, slab([(-26, -54), (20, -54), (8, -68), (-22, -68)], -5, 5))
     body.add(guard, "polymer_tan")
-    grip = slab([(-22, -26), (-56, -26), (-88, -114), (-82, -120), (-56, -120), (-34, -66)], -14, 14)
+    grip = slab([(-22, -50), (-58, -50), (-92, -144), (-86, -150), (-58, -150), (-36, -92)], -15, 15)
     body.add(rounded(grip, 4.5, axis="y"), "polymer_tan")
-    body.add(box(-40, -26, W - 1, W + 1.5, -18, -8), "steel_black")       # selector (left)
-    body.add(box(10, 28, -W - 1.5, -W + 1, -16, -8), "steel_black")       # bolt release (right)
+    body.add(box(-40, -26, W - 1, W + 1.5, -30, -20), "steel_black")       # selector (left)
+    body.add(box(10, 28, -W - 1.5, -W + 1, -28, -20), "steel_black")       # bolt release (right)
 
     # ---- barrel, gas block, flash hider ----
     body.add(lathe([(UP_F, 11.0), (UP_F + 12, 11.0), (UP_F + 12, 9.0), (430, 9.0), (430, 8.0), (444, 8.0)]),
@@ -64,19 +65,19 @@ def build():
     # ---- folding stock, open, with cheek riser ----
     hinge = box(UP_R - 14, UP_R + 2, -18, 18, -20, 20)
     body.add(rounded(hinge, 3.0, axis="y"), "polymer_tan")
-    stock = slab([(UP_R - 14, 18), (-330, 22), (-370, 30), (-380, 30), (-380, -102), (-362, -104), (-320, -60),
-                  (-260, -28), (UP_R - 14, -18)], -15, 15)
-    stock = cut(stock, slab([(-190, 4), (-310, 8), (-340, 6), (-344, -70), (-310, -52), (-190, -12)], -17, 17))
+    stock = slab([(UP_R - 14, 24), (-330, 26), (-370, 30), (-380, 30), (-380, -110), (-362, -112), (-320, -76),
+                  (-260, -48), (UP_R - 14, -36)], -17, 17)
+    stock = cut(stock, slab([(-250, -12), (-330, -10), (-336, -60), (-280, -44)], -19, 19))   # a small grip hole
     body.add(rounded(stock, 4.0, axis="y"), "polymer_tan")
     body.add(box(-330, -230, -14, 14, 19, 31), "polymer_tan")             # cheek riser, on the stock's top
-    body.add(box(-390, -380, -17, 17, -106, 32), "rubber")                # butt pad
+    body.add(box(-390, -380, -18, 18, -114, 32), "rubber")                # butt pad
 
     # ---- moving parts ----
     mag = a.part("mag", budget=1400)
-    mb, ribs, plate = curved_mag(92, 40, -24, 140, 12.5, 16, ribs=3)
+    mb, ribs, plate = curved_mag(92, 40, -42, 150, 12.5, 18, ribs=3)
     mag.add(mb, "steel_dark").add(ribs, "steel_dark").add(plate, "polymer")
     ext = a.part("mag_extended", budget=1400)
-    eb, eribs, eplate = curved_mag(92, 40, -24, 190, 12.5, 24, ribs=4)
+    eb, eribs, eplate = curved_mag(92, 40, -42, 196, 12.5, 26, ribs=4)
     ext.add(eb, "polymer_dark").add(eribs, "polymer_dark").add(eplate, "polymer_dark")
 
     ch = a.part("charging_handle", budget=600)
@@ -84,12 +85,10 @@ def build():
     ch.add(rounded(cyl((60, W + 4, 6), (60, W + 20, 6), 5.0), 1.0), "polymer_dark")
 
     trig = a.part("trigger", budget=300)
-    trig.add(slab([(-3, -28), (3, -28), (2, -36), (-2, -44), (-6, -48), (-5, -38)], -2.5, 2.5), "steel_black")
+    trig.add(slab([(-3, -52), (3, -52), (2, -60), (-2, -68), (-6, -72), (-5, -62)], -2.5, 2.5), "steel_black")
 
     # ---- extra detail ----
     for sd in (1, -1):
-        body.add(grip_ridges(lambda z: -56 + (z + 26) * 0.36 + 5, lambda z: -34 - max(0.0, -66 - z) * 0.40 - 4,
-                             [-66, -76, -86, -96, -106], sd * 14.0, side=sd), "polymer_tan")
         body.add(screw_heads([(-100, -14), (80, -14), (200, 0)], sd * W, side=sd, r=2.0), "steel")
     body.add(ridges(-370, -330, -90, 10, 15.5, 5, side=1, along="z"), "polymer_tan")
 

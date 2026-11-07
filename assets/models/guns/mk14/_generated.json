@@ -2,9 +2,9 @@
  "name": "mk14",
  "kind": "gun",
  "parts": {
-  "body": 5316,
+  "body": 5496,
   "muzzle": 700,
-  "mag": 372,
+  "mag": 376,
   "mag_extended": 388,
   "charging_handle": 600,
   "trigger": 20

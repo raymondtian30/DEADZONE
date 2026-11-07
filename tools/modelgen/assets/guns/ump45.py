@@ -17,8 +17,9 @@ def build():
     a = Asset("gun", "ump45", "assets/models/guns/ump45")
     body = a.part("body", budget=8000)
 
-    rec = slab([(REC_R, -26), (REC_R, RAIL_Z), (REC_F, RAIL_Z), (REC_F, -22), (120, -30), (40, -30),
-                (-40, -26)], -W, W)
+    # (Matched to a reference photo: a deeper box receiver.)
+    rec = slab([(REC_R, -38), (REC_R, RAIL_Z), (REC_F, RAIL_Z), (REC_F, -30), (120, -42), (40, -42),
+                (-40, -38)], -W, W)
     rec = rounded(rec, 3.0, axis="x")
     rec = cut(rec, box(-20, 30, -W - 1, -W + 3, -4, 12))
     for k in range(4):
@@ -36,11 +37,11 @@ def build():
     body.add(hood, "polymer_dark")
     body.add(box(REC_F - 16, REC_F - 14, -0.9, 0.9, RAIL_Z, SIGHT), "steel_black")
 
-    well = slab([(28, -28), (92, -28), (94, -50), (26, -50)], -14, 14)
-    body.add(rounded(cut(well, box(32, 88, -11, 11, -54, -24)), 2.0, axis="z"), "polymer_dark")
-    guard = slab([(-30, -28), (24, -28), (22, -40), (8, -48), (-28, -48)], -4.5, 4.5)
-    body.add(cut(guard, slab([(-26, -30), (18, -30), (6, -42), (-24, -42)], -5, 5)), "polymer_dark")
-    grip = slab([(-22, -26), (-58, -26), (-86, -114), (-78, -120), (-52, -120), (-34, -64)], -14, 14)
+    well = slab([(28, -40), (92, -40), (94, -62), (26, -62)], -14, 14)
+    body.add(rounded(cut(well, box(32, 88, -11, 11, -66, -36)), 2.0, axis="z"), "polymer_dark")
+    guard = slab([(-30, -40), (24, -40), (22, -52), (8, -60), (-28, -60)], -4.5, 4.5)
+    body.add(cut(guard, slab([(-26, -42), (18, -42), (6, -54), (-24, -54)], -5, 5)), "polymer_dark")
+    grip = slab([(-22, -38), (-58, -38), (-88, -128), (-80, -134), (-54, -134), (-34, -76)], -14, 14)
     body.add(rounded(grip, 4.5, axis="y"), "polymer_dark")
     body.add(box(-40, -26, W, W + 2, -18, -8), "steel_black")
 
@@ -58,10 +59,10 @@ def build():
     body.add(box(REC_R - 10, REC_R + 2, -18, 18, -22, 18), "polymer_dark")
 
     mag = a.part("mag", budget=900)
-    mb, ribs, plate = curved_mag(88, 32, -28, 150, 11.5, 6, ribs=2)
+    mb, ribs, plate = curved_mag(88, 32, -40, 160, 11.5, 6, ribs=2)
     mag.add(mb, "polymer_dark").add(ribs, "polymer").add(plate, "polymer")
     ext = a.part("mag_extended", budget=900)
-    eb, eribs, eplate = curved_mag(88, 32, -28, 200, 11.5, 8, ribs=3)
+    eb, eribs, eplate = curved_mag(88, 32, -40, 206, 11.5, 8, ribs=3)
     ext.add(eb, "polymer_dark").add(eribs, "polymer").add(eplate, "polymer")
 
     ch = a.part("charging_handle", budget=400)
@@ -69,11 +70,9 @@ def build():
     ch.add(rounded(box(170, 182, W, W + 16, 2, 14), 2.0, axis="y"), "polymer_dark")
 
     trig = a.part("trigger", budget=300)
-    trig.add(slab([(-3, -28), (3, -28), (2, -36), (-2, -44), (-6, -46), (-5, -38)], -2.5, 2.5), "steel_black")
+    trig.add(slab([(-3, -40), (3, -40), (2, -48), (-2, -56), (-6, -58), (-5, -50)], -2.5, 2.5), "steel_black")
 
     for sd in (1, -1):
-        body.add(grip_ridges(lambda z: -58 + (z + 26) * 0.32 + 5, lambda z: -34 - max(0.0, -64 - z) * 0.32 - 4,
-                             [-70, -80, -90, -100, -110], sd * 14.0, side=sd), "polymer")
         body.add(screw_heads([(-120, 0), (60, 4), (180, -10)], sd * W, side=sd, r=2.0), "steel")
 
     a.align = {"bore_y": 0, "rail_top": 0.031, "sight_y": SIGHT / 1000.0, "rail_z0": 0.130, "rail_z1": 0.208,

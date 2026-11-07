@@ -2,7 +2,7 @@
  "name": "hk416",
  "kind": "gun",
  "parts": {
-  "body": 8994,
+  "body": 8996,
   "muzzle": 324,
   "mag": 376,
   "mag_extended": 388,

@@ -15,7 +15,7 @@ def build():
     body = a.part("body", budget=9000)
 
     # ---- receiver ----
-    rec = slab([(REC_R, -30), (REC_F, -30), (REC_F, 12), (REC_R, 12)], -W, W)
+    rec = slab([(REC_R, -38), (REC_F, -38), (REC_F, 12), (REC_R, 12)], -W, W)
     rec = rounded(rec, 2.0, axis="x")
     rec = cut(rec, box(10, 100, -W - 1, -W + 2, -2, 10))                  # ejection port
     body.add(rec, "steel_black")
@@ -51,14 +51,15 @@ def build():
     # The fixed laminated-wood AK-74 stock: a slim wrist from the receiver tang, the comb falling about 40 mm below the
     # bore by the heel (the AK's characteristic drop; the old one was a near-level plank), a slightly hollow belly down
     # to a tall butt (about 115 mm), the lightening groove along each side, and a steel butt plate with a trap door.
-    profile = [(REC_R + 4, 8), (REC_R - 22, 4), (-200, -12), (-300, -26), (-366, -36), (-378, -40), (-384, -46),
-               (-384, -156), (-376, -160), (-352, -156), (-300, -134), (-250, -110), (-200, -84), (-160, -60),
-               (REC_R - 26, -40), (REC_R + 4, -30)]
+    # (Matched to reference photos: the comb runs almost level with the receiver; the butt is about 110 mm tall.)
+    profile = [(REC_R + 4, 8), (REC_R - 22, 6), (-200, 0), (-300, -6), (-370, -10), (-382, -12), (-388, -18),
+               (-388, -126), (-380, -130), (-352, -126), (-300, -110), (-250, -94), (-200, -78), (-160, -62),
+               (REC_R - 26, -44), (REC_R + 4, -38)]
     stock = rounded(slab(profile, -16, 16), 6.0, axis="y")
     body.add(stock, "wood_dark")
-    plate = slab([(-384, -44), (-392, -47), (-392, -160), (-384, -158)], -17, 17)
+    plate = slab([(-388, -16), (-396, -19), (-396, -130), (-388, -128)], -17, 17)
     body.add(rounded(plate, 2.0, axis="y"), "steel_black")                   # butt plate
-    body.add(box(-393, -391, -8, 8, -112, -70), "steel")                     # its trap door
+    body.add(box(-397, -395, -8, 8, -100, -50), "steel")                     # its trap door
     body.add(swivel(-300, -110), "steel")
 
     # ---- barrel, gas system, handguards ----

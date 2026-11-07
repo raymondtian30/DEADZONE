@@ -2,7 +2,7 @@
  "name": "p90",
  "kind": "gun",
  "parts": {
-  "body": 1836,
+  "body": 1860,
   "muzzle": 324,
   "mag": 164,
   "mag_extended": 140,

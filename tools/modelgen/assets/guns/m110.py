@@ -18,7 +18,7 @@ def build():
     body = a.part("body", budget=9000)
 
     # ---- upper receiver ----
-    upper = slab([(UP_R, -14), (UP_F, -14), (UP_F, RAIL_Z), (UP_R, RAIL_Z)], -W_UP, W_UP)
+    upper = slab([(UP_R, -16), (UP_F, -16), (UP_F, RAIL_Z), (UP_R, RAIL_Z)], -W_UP, W_UP)
     upper = rounded(upper, 2.5, axis="x")
     upper = cut(upper, box(-40, 20, -W_UP - 1, -W_UP + 3, -6, 8))          # ejection port (right side is -Y)
     body.add(upper, "alu_black")
@@ -30,12 +30,13 @@ def build():
     body.add(picatinny(UP_R + 4, UP_F, RAIL_Z), "alu_black")
 
     # ---- lower receiver ----
-    lower = slab([(UP_R + 2, -14), (UP_F - 6, -14), (UP_F - 6, -22), (90, -26), (90, -33), (20, -33), (14, -26),
-                  (-10, -22), (-38, -32), (-72, -32), (-98, -21), (UP_R + 2, -21)], -W_LO, W_LO)
+    # (Proportioned from reference photos: the lower sits well below the bore.)
+    lower = slab([(UP_R + 2, -16), (UP_F - 6, -16), (UP_F - 6, -26), (92, -32), (92, -50), (18, -50), (12, -38),
+                  (-10, -32), (-38, -44), (-74, -44), (-100, -28), (UP_R + 2, -28)], -W_LO, W_LO)
     lower = rounded(lower, 2.0, axis="y")
-    lower = cut(lower, box(22, 86, -10.5, 10.5, -40, -15))
+    lower = cut(lower, box(22, 86, -10.5, 10.5, -56, -15))
     body.add(lower, "alu_black")
-    flare = cut(slab([(18, -24), (92, -24), (95, -38), (15, -38)], -13.2, 13.2), box(22, 86, -10.5, 10.5, -40, -15))
+    flare = cut(slab([(18, -34), (92, -34), (96, -54), (14, -54)], -13.2, 13.2), box(22, 86, -10.5, 10.5, -58, -15))
     body.add(rounded(flare, 1.5, axis="z"), "alu_black")
     body.add(box(8, 20, W_LO - 0.2, W_LO + 1.8, -18, -6), "steel_black")              # bolt catch (left)
     body.add(cyl((14, -W_LO + 1, -24), (14, -W_LO - 2.5, -24), 4.5), "steel_black")  # mag release (right)
@@ -44,12 +45,12 @@ def build():
     sel = slab([(-44, -13), (-30, -13), (-30, -19), (-44, -19)], W_LO, W_LO + 1.6)    # safety selector
     body.add(sel, "steel_black")
 
-    guard = slab([(-28, -32), (24, -32), (24, -38), (16, -48), (-26, -48), (-30, -44)], -4, 4)
-    guard = cut(guard, slab([(-24, -32), (18, -32), (12, -44), (-22, -44)], -5, 5))
+    guard = slab([(-28, -42), (24, -42), (24, -48), (16, -60), (-26, -60), (-30, -56)], -4, 4)
+    guard = cut(guard, slab([(-24, -42), (18, -42), (12, -56), (-22, -56)], -5, 5))
     body.add(guard, "alu_black")
 
-    grip = slab([(-14, -27), (-42, -27), (-76, -110), (-72, -116), (-46, -118), (-30, -84), (-26, -66), (-18, -52)],
-                -13.5, 13.5)
+    grip = slab([(-14, -36), (-44, -36), (-82, -128), (-78, -134), (-50, -136), (-32, -98), (-28, -78), (-18, -62)],
+                -14.0, 14.0)
     grip = rounded(grip, 4.0, axis="y")
     body.add(grip, "polymer")
 
@@ -88,10 +89,10 @@ def build():
 
     # ---- moving parts ----
     mag = a.part("mag", budget=1400)
-    mb, ribs, plate = curved_mag(92, 24, -24, 110, 13.0, 8)
+    mb, ribs, plate = curved_mag(92, 24, -30, 120, 13.0, 10)
     mag.add(mb, "steel_dark").add(ribs, "steel_dark").add(plate, "polymer")
     ext = a.part("mag_extended", budget=1400)
-    eb, eribs, eplate = curved_mag(92, 24, -24, 150, 13.0, 12, ribs=4)
+    eb, eribs, eplate = curved_mag(92, 24, -30, 160, 13.0, 14, ribs=4)
     ext.add(eb, "polymer_dark").add(eribs, "polymer_dark").add(eplate, "polymer_dark")
 
     ch = a.part("charging_handle", budget=600)
@@ -100,7 +101,7 @@ def build():
     ch.add(rounded(latch, 2.0, axis="z"), "alu_black")
 
     trig = a.part("trigger", budget=300)
-    trig.add(slab([(-3, -20), (3, -20), (2, -30), (-2, -40), (-6, -44), (-5, -36), (-4, -28)], -2.5, 2.5), "steel_black")
+    trig.add(slab([(-3, -30), (3, -30), (2, -40), (-2, -50), (-6, -54), (-5, -46), (-4, -38)], -2.5, 2.5), "steel_black")
 
     # ---- extra detail ----
 
@@ -108,9 +109,9 @@ def build():
     body.add(ring_marks(-256, -198, 15.9, 7, z=2.0), "alu_black")
     for sd in (1, -1):
         body.add(ridges(-302, -284, -62, -22, sd * 17.0, 6, side=sd, along="x"), "polymer")
-        body.add(screw_heads([(-60, -26), (70, -19)], sd * W_LO, side=sd, r=1.8), "steel")
-        body.add(grip_ridges(lambda z: -42 + (z + 27) * 0.41 + 5, lambda z: -26 - max(0.0, -66 - z) * 0.38 - 4,
-                             [-62, -70, -78, -86, -94, -102], sd * 13.5, side=sd), "polymer")
+        body.add(screw_heads([(-60, -36), (70, -24)], sd * W_LO, side=sd, r=1.8), "steel")
+        body.add(grip_ridges(lambda z: -44 + (z + 36) * 0.41 + 5, lambda z: -28 - max(0.0, -78 - z) * 0.38 - 4,
+                             [-74, -82, -90, -98, -106, -114], sd * 14.0, side=sd), "polymer")
     body.add(ring_marks(UP_F + 196, 300, 8.8, 3, width=2.2), "steel_black")        # gas block under the rails
     body.add(box(UP_R - 10, UP_R - 2, -W_LO + 0.5, W_LO - 0.5, 0.0, 9.0), "steel_dark")   # buffer retainer pin housing
 

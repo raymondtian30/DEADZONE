@@ -1,4 +1,4 @@
 bore_y 0
-rail_top 0.071
-sight_y 0.095
+rail_top 0.061
+sight_y 0.085
 hand_z 0.08

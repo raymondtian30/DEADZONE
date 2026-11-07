@@ -8,8 +8,8 @@ from mg import *
 
 W = 26.0
 BUTT, NOSE = -260.0, 186.0
-MAG_Z = 26.0        # bottom of the magazine on top of the body
-RAIL_Z = 64.0       # the rail over the magazine (the sight sits on it)
+MAG_Z = 14.0        # bottom of the magazine, set into the top of the body
+RAIL_Z = 54.0       # the rail over the magazine (the sight sits on it)
 
 
 def build():
@@ -17,13 +17,16 @@ def build():
     body = a.part("body", budget=8000)
 
     # One rounded body: butt, thumbhole grip, and the trigger group, all one moulding.
-    shell = slab([(BUTT, -96), (BUTT, 26), (NOSE - 30, 26), (NOSE, 10), (NOSE, -30), (110, -46), (60, -104),
-                  (24, -104), (10, -60), (-40, -46), (-80, -100), (-190, -110), (BUTT + 20, -110)], -W, W)
+    # (Matched to a reference photo: the butt, a big thumbhole loop under the middle and the trigger-guard loop ahead
+    # of it, all one rounded moulding under the flat top that carries the magazine.)
+    shell = slab([(BUTT, -60), (BUTT, 26), (NOSE - 30, 26), (NOSE, 10), (NOSE, -30), (120, -44), (96, -98),
+                  (70, -104), (30, -104), (12, -84), (-6, -104), (-60, -110), (-110, -104), (-130, -80), (-170, -64),
+                  (BUTT + 20, -64)], -W, W)
     shell = rounded(shell, 8.0, axis="x")
-    shell = cut(shell, slab([(-30, -54), (0, -54), (16, -96), (-12, -98), (-60, -94)], -W - 1, W + 1))   # thumbhole
-    shell = cut(shell, slab([(26, -50), (96, -40), (60, -94), (34, -94)], -W - 1, W + 1))               # trigger loop
+    shell = cut(shell, slab([(-104, -46), (-30, -46), (-12, -60), (-26, -92), (-70, -96), (-104, -82)], -W - 1, W + 1))   # thumbhole
+    shell = cut(shell, slab([(26, -46), (100, -46), (84, -90), (40, -92), (26, -70)], -W - 1, W + 1))                    # trigger loop
     body.add(shell, "polymer_dark")
-    body.add(box(BUTT - 8, BUTT, -W, W, -110, 26), "rubber")
+    body.add(box(BUTT - 8, BUTT, -W, W, -62, 26), "rubber")
     # The sight rail stands on a bridge over the magazine.
     body.add(box(40, 130, -12, 12, MAG_Z, RAIL_Z), "polymer_dark")
     body.add(picatinny(10, 150, RAIL_Z, height=7.0), "polymer_dark")
@@ -53,10 +56,10 @@ def build():
         ch.add(box(130, 150, sd * W, sd * (W + 6), -6, 4), "polymer_dark")
 
     trig = a.part("trigger", budget=300)
-    trig.add(slab([(34, -52), (40, -52), (40, -62), (36, -72), (32, -74), (32, -62)], -2.5, 2.5), "polymer_dark")
+    trig.add(slab([(34, -48), (40, -48), (40, -60), (36, -70), (32, -72), (32, -60)], -2.5, 2.5), "polymer_dark")
 
     for sd in (1, -1):
-        body.add(ridges(-240, -150, -90, 0, sd * W, 6, side=sd, along="z"), "polymer")
+        body.add(ridges(-240, -150, -56, 10, sd * W, 6, side=sd, along="z"), "polymer")
 
-    a.align = {"bore_y": 0, "rail_top": (RAIL_Z + 7.0) / 1000.0, "sight_y": 0.095, "hand_z": 0.08}
+    a.align = {"bore_y": 0, "rail_top": (RAIL_Z + 7.0) / 1000.0, "sight_y": 0.085, "hand_z": 0.08}
     return a
