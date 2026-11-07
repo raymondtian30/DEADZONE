@@ -16,9 +16,10 @@ def build():
     body = a.part("body", budget=10000)
 
     # ---- receiver and feed cover ----
-    rec = slab([(REC_R, -40), (REC_F, -40), (REC_F, 24), (REC_R, 24)], -W, W)
+    # (Matched to a reference photo: a deep receiver, about a fifth as tall as the gun is long with the grip.)
+    rec = slab([(REC_R, -54), (REC_F, -54), (REC_F, 24), (REC_R, 24)], -W, W)
     rec = rounded(rec, 3.0, axis="x")
-    rec = cut(rec, box(40, 130, -W - 1, -W + 3, -32, -14))                # ejection port, right underside
+    rec = cut(rec, box(40, 130, -W - 1, -W + 3, -46, -24))                # ejection port, right underside
     body.add(rec, "steel_black")
     cover = slab([(-50, 24), (150, 24), (150, 34), (130, 40), (-36, 40), (-50, 34)], -W + 1, W - 1)
     body.add(rounded(cover, 3.0, axis="y"), "steel_black")
@@ -32,23 +33,23 @@ def build():
     body.add(box(-28, -12, -8, 8, 49, 60), "steel_black")
     body.add(cut(box(-24, -16, -6, 6, 60, 64), box(-26, -14, -1.2, 1.2, 61, 66)), "steel_black")
 
-    guard = slab([(-30, -40), (38, -40), (34, -50), (20, -60), (-24, -60), (-34, -50)], -5, 5)
-    guard = cut(guard, slab([(-26, -40), (30, -40), (18, -54), (-20, -54)], -6, 6))
+    guard = slab([(-30, -54), (38, -54), (34, -64), (20, -74), (-24, -74), (-34, -64)], -5, 5)
+    guard = cut(guard, slab([(-26, -54), (30, -54), (18, -68), (-20, -68)], -6, 6))
     body.add(guard, "steel_black")
-    grip = slab([(-14, -38), (-48, -38), (-80, -120), (-74, -126), (-48, -126), (-24, -70)], -14, 14)
+    grip = slab([(-14, -52), (-50, -52), (-86, -146), (-80, -152), (-52, -152), (-26, -86)], -15, 15)
     body.add(rounded(grip, 4.5, axis="y"), "polymer")
     body.add(cyl((-30, -W, -10), (-30, W, -10), 4.0), "steel")            # push-button safety
 
     # ---- stock ----
-    stock = slab([(REC_R + 4, 20), (-420, 14), (-430, 14), (-430, -130), (-420, -130), (-250, -84), (-150, -64),
-                  (REC_R + 4, -40)], -22, 22)
+    stock = slab([(REC_R + 4, 22), (-310, 24), (-320, 28), (-320, -146), (-306, -148), (-220, -100), (-140, -76),
+                  (REC_R + 4, -54)], -24, 24)
     stock = rounded(stock, 6.0, axis="y")
-    stock = cut(stock, slab([(-150, -10), (-330, -10), (-330, -52), (-200, -52)], -24, 24))   # skeleton cutout
+    stock = cut(stock, slab([(-130, -8), (-250, -8), (-250, -60), (-170, -60)], -26, 26))   # skeleton cutout
     body.add(stock, "polymer")
-    body.add(box(-440, -430, -23, 23, -132, 16), "rubber")
+    body.add(box(-330, -320, -25, 25, -150, 30), "rubber")
 
     # ---- barrel, handle, gas system, handguard ----
-    body.add(lathe([(REC_F - 6, 15.0), (REC_F + 30, 15.0), (REC_F + 30, 10.0), (690, 9.0)]), "steel_black")
+    body.add(lathe([(REC_F - 6, 15.0), (REC_F + 30, 15.0), (REC_F + 30, 10.5), (640, 9.5)]), "steel_black")
     body.add(tube(REC_F + 30, 300, 13.0), "steel_black")                  # barrel socket
     handle = slab([(270, 10), (290, 10), (290, 50), (380, 50), (380, 62), (262, 62)], -6, 6)
     body.add(rounded(handle, 3.0, axis="y"), "polymer")
@@ -60,25 +61,25 @@ def build():
         hg = cut(hg, box(250 + k * 22, 262 + k * 22, -26, 26, -46, -20))  # vents
     body.add(hg, "polymer")
     # Front sight on the barrel near the muzzle, sight line at 64 mm.
-    fs = slab([(626, 0), (650, 0), (646, 30), (630, 30)], -8, 8)
+    fs = slab([(590, 0), (614, 0), (610, 30), (594, 30)], -8, 8)
     body.add(fs, "steel_black")
-    body.add(box(636, 640, -1.2, 1.2, 30, 64), "steel_black")
-    body.add(tube(624, 652, 12.0), "steel_black")
+    body.add(box(600, 604, -1.2, 1.2, 30, 64), "steel_black")
+    body.add(tube(588, 616, 12.0), "steel_black")
     # Bipod folded back under the handguard.
     clamp, legs = folded_bipod(520, -38, length=-180, spread=14)
     body.add(clamp, "steel_black").add(legs, "steel_black")
 
     muzzle = a.part("muzzle", budget=700)
-    muzzle.add(a2_flash_hider(690, length=46, r=11.0), "steel_black")
+    muzzle.add(a2_flash_hider(640, length=46, r=11.0), "steel_black")
 
     # ---- moving parts ----
     mag = a.part("mag", budget=1200)
-    box_mag = rounded(box(30, 150, -18, 64, -40, -152), 6.0, axis="x")
+    box_mag = rounded(box(30, 150, -18, 64, -54, -166), 6.0, axis="x")
     mag.add(box_mag, "polymer_od")
-    mag.add(box(42, 138, -19, 65, -96, -104), "polymer_dark")             # strap band
-    mag.add(box(70, 110, 20, 40, -38, -30), "polymer_od")                 # feed chute
+    mag.add(box(42, 138, -19, 65, -110, -118), "polymer_dark")            # strap band
+    mag.add(box(70, 110, 20, 40, -52, -30), "polymer_od")                 # feed chute
     ext = a.part("mag_extended", budget=1200)
-    ext.add(rounded(box(22, 158, -20, 72, -40, -190), 6.0, axis="x"), "polymer_od")
+    ext.add(rounded(box(22, 158, -20, 72, -54, -204), 6.0, axis="x"), "polymer_od")
     ext.add(box(34, 146, -21, 73, -110, -118), "polymer_dark")
     ext.add(box(70, 110, 20, 40, -38, -30), "polymer_od")
 

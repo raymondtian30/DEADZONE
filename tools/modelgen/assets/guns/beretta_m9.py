@@ -22,7 +22,8 @@ def build():
     frame.add(cut(tube(146, 154, 8.0, z=9), tube(140, 160, 4.5, z=9)), "steel_dark")
 
     slide = a.part("slide", budget=2500)
-    s = slab([(-44, -10), (152, -10), (152, 30), (146, 36), (-44, 36)], -14.5, 14.5)
+    # (Matched to a reference photo: the slide drops in front of the breech, an open-top arch over the barrel.)
+    s = slab([(-44, -10), (152, -10), (152, 24), (144, 29), (50, 30), (42, 36), (-44, 36)], -14.5, 14.5)
     s = rounded(s, 2.0, axis="x")
     s = cut(s, box(46, 132, -9.5, 9.5, 18, 40))                                     # the open top over the barrel
     s = cut(s, box(14, 44, -16, -10, 6, 26))                                        # ejection port (right)
@@ -31,7 +32,7 @@ def build():
     slide.add(s, "steel_black")
     rear = a.part("rear_sight", budget=200)                                         # off when an optic is fitted
     rear.add(cut(box(-42, -22, -10, 10, 36, 50), box(-44, -20, -4, 4, 44, 52)), "steel_black")
-    slide.add(box(136, 146, -2.5, 2.5, 34, 47), "steel_black")                      # front sight: tip at 47
+    slide.add(box(136, 146, -2.5, 2.5, 27, 47), "steel_black")                      # front sight: tip at 47
     for y in (1, -1):
         slide.add(cyl((-30, y * 14.5, 22), (-30, y * 20, 22), 4.5), "steel_black")   # safety / decocker levers
 

@@ -265,7 +265,7 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 
 **Material shine and texture.** Each part shines by its own material from the model file (metallic and roughness): bright steel pins and bolts catch a sharp highlight, anodised aluminium a softer sheen, polymer, wood and rubber hardly any. Each part also has a surface texture drawn per pixel by the renderer: steel is brushed in fine streaks along the gun, aluminium has a faint anodised grain, polymer and rubber are stippled, and wood shows its grain.
 
-**Remodelled from photos.** The guns are being rebuilt against real reference photographs, compared side by side with a render of the model: so far the M4A1 (taller receiver, long curved 30-round magazine, SOPMOD-style stock, vented quad rail), the AK-74 (near-level stock of the right height, deeper receiver), the MP5A3 (slim handguard from the magazine well to the front sight) and the M24 (H-S Precision stock with a vertical wrist, the action and barrel sitting on it).
+**Remodelled from photos.** The guns are being rebuilt against real reference photographs, compared side by side with a render of the model: so far the M4A1 (taller receiver, long curved 30-round magazine, SOPMOD-style stock, vented quad rail), the AK-74 (near-level stock of the right height, deeper receiver), the MP5A3 (slim handguard from the magazine well to the front sight) the M24 (H-S Precision stock with a vertical wrist, the action and barrel sitting on it), the M249 (deep receiver and grip, shorter stock and barrel), the S&W 686 (4 in barrel, black rubber round-butt grip) and the M9 (the slide drops into its open-top arch over the barrel).
 
 **Model generator.** All of these models are made without Blender by Python scripts in [tools/modelgen/](tools/modelgen/README.md): solid modelling with build123d (OpenCascade), real-world dimensions, one file per moving part, UV-unwrapped with a small baked texture each, kept to a triangle budget, written as `.glb`. `tools/modelgen/run.sh` rebuilds them all (it sets up its own Python the first time); `tools/modelgen/run.sh m4a1` rebuilds one. The game itself needs none of it.
 
@@ -487,7 +487,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.41.0
+version 11.42.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).
