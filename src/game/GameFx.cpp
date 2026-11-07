@@ -1224,6 +1224,22 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                                 r = yellow ? 206 : 34; g = yellow ? 168 : 32; b = yellow ? 40 : 30;
                                 break;
                             }
+                            case kPaintGrass:
+                                r = r * 80 / 100; g = std::min(255, g * 112 / 100); b = b * 76 / 100;
+                                break;
+                            case kPaintGravel:
+                                if (((wx * 3 + wy * 5) & 7) < 4) {
+                                    r = std::min(255, r + 26); g = std::min(255, g + 24); b = std::min(255, b + 22);
+                                } else {
+                                    r = r * 86 / 100; g = g * 86 / 100; b = b * 86 / 100;
+                                }
+                                break;
+                            case kPaintPuddle:
+                                r = r * 50 / 100 + 20; g = g * 56 / 100 + 26; b = b * 62 / 100 + 34;
+                                break;
+                            case kPaintPath:
+                                r = (r * 6 + 122 * 4) / 10; g = (g * 6 + 98 * 4) / 10; b = (b * 6 + 70 * 4) / 10;
+                                break;
                             default: break;
                         }
                     }

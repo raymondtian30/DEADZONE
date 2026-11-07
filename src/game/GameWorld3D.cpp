@@ -1203,6 +1203,10 @@ void Game::uploadFloorGrids() {
                             case kPaintDrain: c = rgba(36, 36, 40, 255); break;
                             case kPaintScuff: c = rgba(10, 10, 10, 40); break;
                             case kPaintBlood: c = rgba(120, 10, 14, 225); break;
+                            case kPaintGrass: c = ((cx * 7 + cy * 3) % 5) < 3 ? rgba(70, 104, 46, 150) : rgba(52, 84, 36, 120); break;
+                            case kPaintGravel: c = ((cx * 5 + cy * 11) % 3) == 0 ? rgba(150, 146, 138, 170) : rgba(112, 108, 100, 150); break;
+                            case kPaintPuddle: c = rgba(40, 52, 62, 170); break;
+                            case kPaintPath: c = rgba(122, 98, 70, 150); break;
                             default: break;
                         }
                         gpuPaint[offset + static_cast<size_t>(cy) * pw + cx] = c;

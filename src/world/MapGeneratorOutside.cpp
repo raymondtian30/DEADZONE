@@ -94,6 +94,7 @@ void MapGenerator::addOutside() {
     vantageLedges(side);
     hills();
     fieldCover();
+    outsideDetail();
 }
 
 void MapGenerator::shiftLayout(int dx, int dy) {
@@ -444,6 +445,96 @@ void MapGenerator::hills() {
             }
         }
         n++;
+    }
+}
+
+// The small things that make open country look lived in: tufts of grass, gravel and puddles on the ground, a dirt
+// track worn from the start toward the compound, pallets, tyres and rubble lying about, and a lamp post off each
+// corner of the compound (lit at night).
+void MapGenerator::outsideDetail() {
+    // Paint may run up to the wall; anything solid keeps off the walk round the outside of the perimeter.
+    auto outsideCompound = [&](const IRect& r) {
+        const IRect keep{compound_.x - 40, compound_.y - 40, compound_.width + 80, compound_.height + 80};
+        return !keep.intersects(r);
+    };
+    auto clearOfPerimeter = [&](const IRect& r) {
+        const IRect keep{compound_.x - kKeepOff - 30, compound_.y - kKeepOff - 30, compound_.width + 2 * (kKeepOff + 30),
+                         compound_.height + 2 * (kKeepOff + 30)};
+        return !keep.intersects(r);
+    };
+    auto blob = [&](int cx, int cy, int radius, uint8_t kind) {
+        for (int dy = -radius; dy <= radius; dy += PAINT_CELL) {
+            for (int dx = -radius; dx <= radius; dx += PAINT_CELL) {
+                if (dx * dx + dy * dy > radius * radius || rand_.nextDouble() < 0.25) {
+                    continue;
+                }
+                const IRect cell{cx + dx, cy + dy, PAINT_CELL, PAINT_CELL};
+                if (outsideCompound(cell) && cell.x > 0 && cell.y > 0 && cell.x + PAINT_CELL < mapW_ && cell.y + PAINT_CELL < mapH_) {
+                    paintRect(cell, kind);
+                }
+            }
+        }
+    };
+    const double outside = static_cast<double>(mapW_) * mapH_ - static_cast<double>(compound_.width) * compound_.height;
+    // Ground: grass tufts everywhere, gravel and puddles here and there.
+    const int tufts = static_cast<int>(outside / 90000.0);
+    for (int k = 0; k < tufts; k++) {
+        blob(range(kMountMax, mapW_ - kMountMax), range(kMountMax, mapH_ - kMountMax), range(16, 40), kPaintGrass);
+    }
+    for (int k = 0; k < tufts / 8 + 3; k++) {
+        blob(range(kMountMax, mapW_ - kMountMax), range(kMountMax, mapH_ - kMountMax), range(40, 90), kPaintGravel);
+    }
+    for (int k = 0; k < tufts / 12 + 3; k++) {
+        blob(range(kMountMax, mapW_ - kMountMax), range(kMountMax, mapH_ - kMountMax), range(30, 70), kPaintPuddle);
+    }
+    // A dirt track from the start toward the middle of the compound's nearest side, wandering a little.
+    {
+        const double cx = compound_.x + compound_.width / 2.0, cy = compound_.y + compound_.height / 2.0;
+        double x = L.spawn.x, y = L.spawn.y;
+        double wobble = 0;
+        for (int step = 0; step < 600; step++) {
+            const double dx = cx - x, dy = cy - y, d = std::hypot(dx, dy);
+            if (d < 40) {
+                break;
+            }
+            wobble += (rand_.nextDouble() - 0.5) * 0.3;
+            wobble = std::max(-0.5, std::min(0.5, wobble));
+            const double a = std::atan2(dy, dx) + wobble;
+            x += std::cos(a) * 24;
+            y += std::sin(a) * 24;
+            const IRect cell{static_cast<int>(x) - 24, static_cast<int>(y) - 24, 48, 48};
+            if (!outsideCompound(cell)) {
+                break;   // up to the compound, not through its wall
+            }
+            paintRect(cell, kPaintPath);
+        }
+    }
+    // Clutter: pallets (low crates), tyres (low drums) and rubble, alone or in twos and threes.
+    const int piles = static_cast<int>(outside / 1100000.0) + 8;
+    for (int n = 0, tries = 0; n < piles && tries < piles * 30; tries++) {
+        const int x = range(kMountMax + 60, mapW_ - kMountMax - 60), y = range(kMountMax + 60, mapH_ - kMountMax - 60);
+        const int kind = rand_.nextInt(3);
+        const int count = range(1, 3);
+        bool placed = false;
+        for (int k = 0; k < count; k++) {
+            const int s = kind == 0 ? range(44, 60) : kind == 1 ? range(26, 34) : range(20, 40);
+            const IRect r{x + k * (s + range(6, 30)), y + range(-20, 20), s, kind == 0 ? range(36, 50) : s};
+            if (!clearOfPerimeter(r) || !canPlace(r, 30)) {
+                continue;
+            }
+            const WallMat mat = kind == 0 ? WallMat::Crate : kind == 1 ? WallMat::Barrel : WallMat::Rock;
+            const float h = kind == 0 ? 0.08f : kind == 1 ? 0.12f : static_cast<float>(0.06 + rand_.nextDouble() * 0.1);
+            wall(r, mat, static_cast<uint8_t>(kind == 2 ? 7 : rand_.nextInt(4)), h);
+            placed = true;
+        }
+        n += placed ? 1 : 0;
+    }
+    // Lamp posts off the compound's corners.
+    const int off = kKeepOff + 60;
+    for (int corner = 0; corner < 4; corner++) {
+        const int x = corner % 2 == 0 ? compound_.x - off : compound_.x + compound_.width + off - 10;
+        const int y = corner / 2 == 0 ? compound_.y - off : compound_.y + compound_.height + off - 10;
+        wall({x, y, 10, 10}, WallMat::Lamp, 0, 1.0f);
     }
 }
 

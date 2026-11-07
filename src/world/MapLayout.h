@@ -56,6 +56,10 @@ enum Paint : uint8_t {
     kPaintDrain,     // slotted floor drain
     kPaintScuff,     // tyre marks and scrapes
     kPaintBlood,     // blood on the ground (gore setting)
+    kPaintGrass,     // a tuft of taller, greener grass out in the field
+    kPaintGravel,    // a patch of loose stones
+    kPaintPuddle,    // standing water after rain
+    kPaintPath,      // a worn dirt track
 };
 inline constexpr int PAINT_CELL = 16;
 

@@ -1691,7 +1691,7 @@ void Game::stainBlood(double wx, double wy, int spread) {
             return;
         }
         uint8_t& cell = paint[static_cast<size_t>(cy) * pw + cx];
-        if (cell == kPaintNone || cell == kPaintStain || cell == kPaintScuff || cell == kPaintCrack) {
+        if (cell == kPaintNone || cell == kPaintStain || cell == kPaintScuff || cell == kPaintCrack || cell >= kPaintGrass) {
             cell = kPaintBlood;
         }
     };
