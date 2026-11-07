@@ -26,6 +26,7 @@
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
 #include "core/Balance.h"
+#include "core/Ragdoll.h"
 #include "core/Inventory.h"
 #include "core/Pack.h"
 #include "core/Settings.h"
@@ -5377,6 +5378,94 @@ TEST(the_gun_stays_on_the_crosshair_on_a_crate_and_through_a_jump) {
     CHECK(t.viewmodelDrop() < 1e-9);                // down the sights: the sight stays put mid-jump
     t.setAds(0);
     CHECK(t.viewmodelDrop() > 0.001);               // from the hip the gun still lags in the air
+}
+
+// ---- ragdoll (core/Ragdoll.h) ----
+namespace {
+struct FlatWorld : rag::World {
+    double floorAt(double, double) const override { return 0; }
+    bool solid(double, double, double) const override { return false; }
+};
+struct WallWorld : rag::World {   // a tall wall for x > 1030
+    double floorAt(double, double) const override { return 0; }
+    bool solid(double x, double, double) const override { return x > 1030; }
+};
+struct CrateWorld : rag::World {   // low cover 40 high (waist height) for x in [1020, 1080]
+    double floorAt(double x, double) const override { return x >= 1020 && x <= 1080 ? 40 : 0; }
+    bool solid(double x, double, double z) const override { return x >= 1020 && x <= 1080 && z < 40; }
+};
+double bone(const rag::Ragdoll& r, int a, int b) {
+    const double dx = r.p[a].x - r.p[b].x, dy = r.p[a].y - r.p[b].y, dz = r.p[a].z - r.p[b].z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+void settle(rag::Ragdoll& r, const rag::World& w, double seconds) {
+    for (double t = 0; t < seconds; t += 1.0 / 60) {
+        r.step(1.0 / 60, w);
+    }
+}
+}
+
+TEST(ragdoll_crumples_and_settles_on_flat_ground) {
+    rag::Ragdoll r;
+    r.start(1000, 1000, 0, 0.3, 88.4, 0);
+    const double thigh = bone(r, rag::L_HIP, rag::L_KNEE), shin = bone(r, rag::L_KNEE, rag::L_FOOT);
+    const double upper = bone(r, rag::R_SHOULDER, rag::R_ELBOW), spine = bone(r, rag::CHEST, rag::PELVIS);
+    CHECK(r.active && r.p[rag::HEAD].z > 75);
+    FlatWorld w;
+    settle(r, w, 5);
+    CHECK(r.asleep);
+    for (int i = 0; i < rag::POINT_COUNT; i++) {
+        CHECK(r.p[i].z < 30 && r.p[i].z >= -0.5);
+    }
+    CHECK(r.pelvis().z < 20);
+    CHECK(std::fabs(bone(r, rag::L_HIP, rag::L_KNEE) / thigh - 1) < 0.1);
+    CHECK(std::fabs(bone(r, rag::L_KNEE, rag::L_FOOT) / shin - 1) < 0.1);
+    CHECK(std::fabs(bone(r, rag::R_SHOULDER, rag::R_ELBOW) / upper - 1) < 0.1);
+    CHECK(std::fabs(bone(r, rag::CHEST, rag::PELVIS) / spine - 1) < 0.1);
+    // Crumpled, not flung: the pelvis ends near where he stood.
+    CHECK(std::hypot(r.pelvis().x - 1000, r.pelvis().y - 1000) < 60);
+}
+
+TEST(ragdoll_never_ends_inside_a_wall) {
+    rag::Ragdoll r;
+    r.start(1012, 1000, 0, 0, 88.4, 0);   // facing +x, the wall just ahead
+    r.push(rag::CHEST, 90, 0, 0);
+    WallWorld w;
+    for (double t = 0; t < 5; t += 1.0 / 60) {
+        r.step(1.0 / 60, w);
+        for (int i = 0; i < rag::POINT_COUNT; i++) {
+            CHECK(r.p[i].x <= 1030);
+        }
+    }
+    CHECK(r.asleep);
+}
+
+TEST(ragdoll_drapes_over_a_crate_edge) {
+    rag::Ragdoll r;
+    r.start(1005, 1000, 0, 0, 88.4, 0);
+    r.push(rag::CHEST, 70, 0, 0);
+    CrateWorld w;
+    settle(r, w, 6);
+    bool high = false, low = false;
+    for (int i = 0; i < rag::POINT_COUNT; i++) {
+        high = high || r.p[i].z > 35;   // on top of the cover
+        low = low || r.p[i].z < 25;
+        CHECK(r.p[i].z >= w.floorAt(r.p[i].x, r.p[i].y) - 0.5);
+    }
+    CHECK(high && low);
+}
+
+TEST(ragdoll_wakes_when_pushed) {
+    rag::Ragdoll r;
+    r.start(1000, 1000, 0, 0, 88.4, 0);
+    FlatWorld w;
+    settle(r, w, 5);
+    CHECK(r.asleep);
+    const rag::P3 before = r.pelvis();
+    r.pushAll(200, 0, 120);
+    CHECK(!r.asleep);
+    settle(r, w, 1);
+    CHECK(std::hypot(r.pelvis().x - before.x, r.pelvis().y - before.y) > 20);
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
