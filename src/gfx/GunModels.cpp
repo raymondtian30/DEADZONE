@@ -622,6 +622,9 @@ Spec specFor(int weapon) {
     } else if (s.optic == 0 || s.optic == 2) {
         s.optic = 1;   // open sights
     }
+    if (!t.shellFed && s.mag == 5) {
+        s.mag = 1;     // a shotgun with box magazines (the Saiga-12): reloaded like an AK, not shell by shell
+    }
     return s;
 }
 
@@ -1915,7 +1918,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     }
     {
         double canCenter = s.barrelEnd - 3 + p.canOff * 34 + 10;
-        double hz = s.handZ - (st == loadout::GunStyle::Shotgun ? p.pump : 0)
+        double hz = s.handZ - (s.pump ? p.pump : 0)
                 + (p.suppressor ? (canCenter - s.handZ) * p.supportBlend : 0.0);
         const int sLayer = p.supportBehind ? -1 : 1;
         const double hz0 = hz;
@@ -2716,5 +2719,7 @@ m3::Model buildMelee(int kind, RGBA glove, RGBA sleeve) {
     finish(m);
     return m;
 }
+
+int specMagKind(int weapon) { return specFor(weapon).mag; }
 
 } // namespace gunmodel

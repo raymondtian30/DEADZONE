@@ -532,6 +532,8 @@ struct GameTest {
     bool aimLatched() const { return game.aimLatched; }
     void laserKey() { game.toggleLaser(); }
     void magnifierKey() { game.toggleMagnifier(); }
+    void reloadKey() { game.startReload(); }
+    double viewPump() { return game.viewmodelParams().pump; }
     double jumpH() { return game.player.jumpH; }
     double viewmodelDrop() { return game.viewmodelDrop(); }
     size_t paneAgeCount() { return game.paneAge.size(); }
@@ -6042,6 +6044,38 @@ TEST(the_new_pistols_are_in_with_their_own_numbers) {
     CHECK(def(DEAGLE).damage > def(REVOLVER).damage && def(DEAGLE).recoil > def(REVOLVER).recoil);
     CHECK(attach::Fit{}.canFit(DEAGLE, attach::RED_DOT));       // its top rail takes a red dot
     CHECK(!attach::Fit{}.canFit(USP, attach::RED_DOT));
+}
+
+TEST(the_saiga_reloads_a_magazine_and_only_pump_guns_pump) {
+    using namespace loadout;
+    CHECK(gunmodel::specMagKind(SAIGA12) != 5);          // a box magazine, not a tube
+    CHECK(gunmodel::specMagKind(SHOTGUN) == 5 && gunmodel::specMagKind(M1014) == 5);
+    GameTest t;
+    t.setMap({});
+    Loadout k;
+    k.primary = SAIGA12;
+    t.applyKit(k);
+    t.me().mag[0] = 0;
+    t.reloadKey();
+    t.run(0.6, {});
+    CHECK(!t.me().shellReload);                          // a magazine change, not shell by shell
+    CHECK(t.viewPump() == 0);                            // and no pump stroke on a gun without one
+}
+
+TEST(the_picked_loadout_gun_stays_in_view) {
+    using namespace loadout;
+    MainMenu menu;
+    Loadout k;
+    k.primary = RPK;                                     // far down the primary list
+    k.secondary = USP;
+    menu.setKitForTest(k);
+    menu.keepKitInView();
+    const std::vector<int> prim = [] { std::vector<int> v; for (int i = 0; i < WEAPON_COUNT; i++) if (def(i).primary) v.push_back(i); return v; }();
+    const std::vector<int> sec = [] { std::vector<int> v; for (int i = 0; i < WEAPON_COUNT; i++) if (!def(i).primary) v.push_back(i); return v; }();
+    const int pi = static_cast<int>(std::find(prim.begin(), prim.end(), RPK) - prim.begin());
+    const int si = static_cast<int>(std::find(sec.begin(), sec.end(), USP) - sec.begin());
+    double y = 0;
+    CHECK(menu.gunRowShown(0, pi, y) && menu.gunRowShown(1, si, y));
 }
 
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {

@@ -104,7 +104,7 @@ Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [
 | AWM (bolt-action sniper rifle) | .338 Lapua: 120 damage, five rounds, slow bolt, heaviest zoom |
 | Barrett M82 (anti-materiel rifle) | .50 BMG semi-auto: 160 damage, huge kick, very loud, slows you down |
 | Benelli M1014 (semi-auto shotgun) | 12 gauge as fast as you pull the trigger; loaded shell by shell; top rail |
-| Saiga-12 (semi-auto shotgun) | 12 gauge on the AK action with eight-shell box magazines; takes a mount |
+| Saiga-12 (semi-auto shotgun) | 12 gauge on the AK action with eight-shell box magazines (reloaded like an AK, no pump); takes a mount |
 | PKM (machine gun) | 7.62x54R belt-fed, 100-round box, heaviest to carry; takes a mount |
 | RPK (light machine gun) | The AK's machine gun: long heavy barrel, 75-round drum; takes a mount |
 
@@ -470,7 +470,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.34.0
+version 11.34.1
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

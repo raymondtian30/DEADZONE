@@ -100,4 +100,7 @@ ReloadTilt inspectTilt(int weapon, double t);
 double magReloadDip(double t);
 Pose adsPose(int weapon, const Result& gun);
 
+// Tests: the magazine kind the model uses for this gun (5: a tube loaded shell by shell).
+int specMagKind(int weapon);
+
 } // namespace gunmodel

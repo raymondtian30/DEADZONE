@@ -873,7 +873,9 @@ void Game::updateReload(double dt) {
         }
         if (sp.racks && !player.reloadRackDone && player.reloadT >= sp.shellsDone() + sp.rack * 0.4) {
             player.reloadRackDone = true;
-            playLocal(sfx.shotgunPump, 0.7);
+            if (loadout::traits(player.slotWeapon[player.weapon]).action == loadout::Action::Pump) {
+                playLocal(sfx.shotgunPump, 0.7);   // (a semi-auto chambers with its bolt release instead)
+            }
         }
         if (player.reloadT >= player.reloadTotal) {
             player.reloading = false;

@@ -83,7 +83,7 @@ struct WeaponDef {
     double bulletLife;      // seconds a round flies (shotgun pellets fall off sooner)
 
     double noiseDb;
-    double suppressedDb;    // 0 = cannot take a suppressor (only the revolver, whose cylinder gap leaks the blast)
+    double suppressedDb;    // 0 = cannot take a suppressor (the revolver, whose cylinder gap leaks the blast; the Desert Eagle)
     double adsFov;          // zoom when aiming (smaller = more zoom)
     double moveSpeed;       // walking speed multiplier (heavy guns slow you)
     double viewLen;         // on-screen length of the viewmodel (1 = rifle)
@@ -210,7 +210,7 @@ inline const WeaponDef& def(int id) {
          bal::NOISE_RIFLE, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.1, 1.0, 0.95,
          0.58, 0.68, 0.82, 0.66, 0.35},
         {"MP7A1", "PDW", true, GunStyle::Smg, Report::Smg,
-         "4.6 mm PDW: tiny, fast and flat-shooting, punches through vests better than a 9 mm.",
+         "4.6 mm PDW: tiny, very fast and flat-shooting, with almost no kick.",
          18, 1, 0.0632, kAuto | kSemi, 30, 240, 1.6,
          cfg::toRadians(0.95), 0.5, 3.2, 0.0055, 1.3,
          bal::NOISE_RIFLE - 10, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.9, 1.07, 0.78,
@@ -235,7 +235,7 @@ inline const WeaponDef& def(int id) {
          0.42, 1.00, 0.58, 0.92, 0.64},
         {"M110 SASS", "MARKSMAN RIFLE", true, GunStyle::Sniper, Report::Sniper,
          "Semi-auto 7.62 marksman rifle: shot after shot without working a bolt, a lighter scope than the M24.",
-         70, 1, 0.25, kSemi, 20, 100, 2.3,
+         72, 1, 0.25, kSemi, 20, 100, 2.3,
          cfg::toRadians(0.15), 2.4, 10, 0.022, 2.0,
          bal::NOISE_RIFLE + 3, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 8.0, 0.95, 1.10,
          0.80, 0.30, 0.90, 0.45, 0.30},
@@ -247,7 +247,7 @@ inline const WeaponDef& def(int id) {
          0.84, 0.24, 0.86, 0.40, 0.28},
         {"MK 14 EBR", "MARKSMAN RIFLE", true, GunStyle::Sniper, Report::Sniper,
          "An M14 in a railed chassis: the quickest of the scoped rifles, 20 rounds, low power scope.",
-         66, 1, 0.20, kSemi, 20, 120, 2.2,
+         71, 1, 0.20, kSemi, 20, 120, 2.2,
          cfg::toRadians(0.20), 2.2, 11, 0.023, 1.9,
          bal::NOISE_RIFLE + 3, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 7.0, 0.93, 1.06,
          0.76, 0.38, 0.84, 0.42, 0.30},
@@ -279,7 +279,7 @@ inline const WeaponDef& def(int id) {
          "7.62x54R belt-fed: 100 rounds of heavy fire. The heaviest gun to carry.",
          34, 1, 0.092, kAuto, 100, 200, 5.0,
          cfg::toRadians(1.15), 1.5, 9, 0.016, 1.6,
-         bal::NOISE_RIFLE + 5, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.4, 0.85, 1.12,
+         bal::NOISE_RIFLE + 5, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 3.4, 0.84, 1.12,
          0.78, 0.72, 0.46, 0.34, 0.10},
         {"RPK", "LIGHT MACHINE GUN", true, GunStyle::Lmg, Report::Rifle,
          "The AK's machine gun: a long heavy barrel and a 75-round drum. Takes a mount.",
@@ -295,7 +295,7 @@ inline const WeaponDef& def(int id) {
          bal::NOISE_PISTOL + 8, 0, cfg::kPi / 3.0, 1.0, 1.15,
          0.90, 0.25, 0.80, 0.20, 0.10},
         {"FIVE-SEVEN", "PISTOL", false, GunStyle::Pistol, Report::Pistol,
-         "5.7x28: twenty light, fast rounds that go through armour; barely kicks.",
+         "5.7x28: twenty light, fast rounds; barely kicks.",
          28, 1, 0.16, kSemi, 20, 120, 1.5,
          0.0018, 0.9, 6, 0.011, 1.5,
          bal::NOISE_PISTOL - 1, bal::NOISE_RIFLE_SUPPRESSED, cfg::kPi / 2.8, 1.04, 1.0,

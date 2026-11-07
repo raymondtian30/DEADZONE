@@ -525,7 +525,7 @@ gunmodel::Params Game::viewmodelParams() const {
         p.shellFrom = sp.start / tot;
         p.shellTo = sp.shellsDone() / tot;
         p.shellBack = (sp.racks ? sp.rack * 0.4 : sp.end * 0.6) / tot;
-        if (sp.racks) {
+        if (sp.racks && loadout::traits(p.weapon).action == loadout::Action::Pump) {
             const double k = (player.reloadT - sp.shellsDone() - sp.rack * 0.4) / std::max(1e-6, sp.rack * 0.6);
             if (k > 0 && k < 1) {
                 p.pump = std::max(p.pump, std::sin(k * kPi) * 11.0);
@@ -538,7 +538,7 @@ gunmodel::Params Game::viewmodelParams() const {
         }
         if (pistolLike) {
             p.slide = std::max(p.slide, rack * 3.2);   // the slide is racked to chamber a round
-        } else if (wd.style == loadout::GunStyle::Shotgun) {
+        } else if (loadout::traits(p.weapon).action == loadout::Action::Pump) {
             p.pump = std::max(p.pump, rack * 11.0);
         }
     }

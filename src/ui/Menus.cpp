@@ -359,6 +359,9 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile&) {
     if (IsKeyPressed(KEY_R)) {
         randomizeLoadout();
     }
+    if (kit_.primary != shownPrimary_ || kit_.secondary != shownSecondary_) {
+        keepKitInView();   // a gun picked by key, at random or from a saved kit is scrolled into view
+    }
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         if (hoverWeapon_ >= 0) {
@@ -577,6 +580,19 @@ bool spotUsable(int weapon, int spot, const attach::Fit& fit) {
 }
 
 } // namespace
+
+void MainMenu::keepKitInView() {
+    for (int list : {0, 1}) {
+        const std::vector<int> ids = group(list == 0);
+        const int want = list == 0 ? kit_.primary : kit_.secondary;
+        const auto it = std::find(ids.begin(), ids.end(), want);
+        if (it != ids.end()) {
+            showGunRow(list, static_cast<int>(it - ids.begin()), static_cast<int>(ids.size()));
+        }
+    }
+    shownPrimary_ = kit_.primary;
+    shownSecondary_ = kit_.secondary;
+}
 
 void MainMenu::scrollGunList(int list, double rows, int count) {
     if (list < 0 || list > 2) {

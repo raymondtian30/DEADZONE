@@ -292,7 +292,8 @@ void Game::shellInSound() {
 }
 
 void Game::reloadSound() {
-    if (wdef().style == loadout::GunStyle::Shotgun && audio.valid(sfx.shotgunReload)) {
+    if (loadout::traits(player.slotWeapon[player.weapon]).shellFed && wdef().style == loadout::GunStyle::Shotgun
+        && audio.valid(sfx.shotgunReload)) {
         playLocal(sfx.shotgunReload, 0.8);
         return;
     }
