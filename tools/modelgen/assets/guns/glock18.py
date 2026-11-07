@@ -49,10 +49,7 @@ def build():
     ext.add(eb, "polymer_dark").add(ep, "polymer_dark")
     # ---- extra detail ----
 
-    # Grip stippling ridges, trigger safety, slide cover plate, lanyard loop.
-    for sd in (1, -1):
-        frame.add(grip_ridges(lambda z: grip_at(20, -22)[0] - (z + 25) * 0.2, lambda z: grip_at(20, 20)[0] - (z + 25) * 0.2,
-                              [-44, -52, -60, -68, -76, -84, -92, -100, -108], sd * 18.0, side=sd), "polymer_dark")
+    # Trigger safety, lanyard loop.
     frame.add(box(-10, 4, -1.2, 1.2, -42, -36), "polymer")                          # trigger safety lever
     frame.add(swivel(-52, -118), "steel")
 

@@ -6078,6 +6078,18 @@ TEST(the_picked_loadout_gun_stays_in_view) {
     CHECK(menu.gunRowShown(0, pi, y) && menu.gunRowShown(1, si, y));
 }
 
+TEST(gun_parts_shine_by_their_material) {
+    std::vector<gltf::Tri> tris;
+    CHECK(gltf::load("assets/models/guns/m4a1/body.glb", tris));
+    float lo = 1, hi = 0;
+    for (const gltf::Tri& t : tris) {
+        lo = std::min(lo, t.gloss);
+        hi = std::max(hi, t.gloss);
+    }
+    CHECK(hi > 0.4f);    // bright steel pins catch a sharp highlight
+    CHECK(lo < 0.06f);   // the rubber butt pad and the polymer stock barely shine
+}
+
 TEST(a_prop_too_tall_to_stand_on_blocks_the_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.9f});

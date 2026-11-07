@@ -250,6 +250,8 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 
 **Attachments, melee weapons and grenades from model files.** Every attachment has a model in a folder under `assets/models/attachments/`: the red dot (a hollow tube you look through), holographic sight, ACOG, 4x, 6x and 8x scopes, compensator, flash hider, muzzle brake, suppressor, vertical and angled foregrips, folded bipod, laser module (one model for red, green and IR) and weapon light. Each is read once in the background, cut down to at most 3,000 triangles and placed on the rail or the bore; an `align.txt` next to it can turn it, and set `scale_cm` or `sight_y`. The knife, machete, crowbar and tomahawk (`assets/models/melee/`) are drawn from their models in the swing, and the frag grenade, flashbang, decoy and smoke grenade (`assets/models/grenades/`) are drawn as 3D models wherever a grenade shows: in the throwing hand, in flight, on the ground and in the loadout menu. Pistols take no optics except the Desert Eagle (its barrel rail takes a red dot).
 
+**Material shine.** Each part shines by its own material from the model file (metallic and roughness): bright steel pins and bolts catch a sharp highlight, anodised aluminium a softer sheen, polymer, wood and rubber hardly any.
+
 **Model generator.** All of these models are made without Blender by Python scripts in [tools/modelgen/](tools/modelgen/README.md): solid modelling with build123d (OpenCascade), real-world dimensions, one file per moving part, UV-unwrapped with a small baked texture each, kept to a triangle budget, written as `.glb`. `tools/modelgen/run.sh` rebuilds them all (it sets up its own Python the first time); `tools/modelgen/run.sh m4a1` rebuilds one. The game itself needs none of it.
 
 **The camera really tilts.** You can look up and down about 80 degrees. The camera pitches like a real one: walls lean in toward the top or bottom of the screen in perspective, the floor at your feet and the ceiling overhead come into view, and you can look straight down a stairwell at the floor below or up through it at the floor above. Soldiers, their shadows, blood, muzzle impacts, tracers, grenades, the grenade arc, blasts, dropped guns, door prompts and the section markers are all drawn with the same tilt, and rounds still go exactly where the crosshair is. With the old raycaster (`--classic`) the view slides instead of tilting, up to about 40 degrees.
@@ -470,7 +472,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.34.1
+version 11.35.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

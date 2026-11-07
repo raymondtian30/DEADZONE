@@ -16,6 +16,7 @@ struct Tri {
     m3::V3 n[3];
     bool hasNormals = false;
     RGBA color{230, 230, 230};
+    float gloss = 0;   // from the material's metallic / roughness factors (0: the file gives none)
 };
 
 // Reads every triangle of the default scene, in the file's own units and axes. False (with a reason) on failure.
