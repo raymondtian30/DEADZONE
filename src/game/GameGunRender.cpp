@@ -736,6 +736,12 @@ Game::PreviewHandles Game::gunPreview(Canvas* g, double cx, double cy, double le
         handles.lightA = screen(along(gun.lightLens, -9.6));
         handles.lightB = handles.light;
     }
+    if (isSet(gun.magnifierMid)) {
+        handles.hasMag = true;
+        handles.mag = screen(gun.magnifierMid);
+        handles.magA = screen(along(gun.magnifierMid, -attach::kMagnifierLength / 2));
+        handles.magB = screen(along(gun.magnifierMid, attach::kMagnifierLength / 2));
+    }
     for (int i = 0; i < 4; i++) {
         if (isSet(gun.railSpot[i])) {
             handles.hasSpots = true;

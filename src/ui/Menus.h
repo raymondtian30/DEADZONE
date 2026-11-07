@@ -37,7 +37,7 @@ public:
     }
     void openTab(int tab) {
         if (tab != tab_) {
-            cancelHeld();   // a part picked up in the gunsmith does not follow you to another tab
+            cancelHeld();   // an open gunsmith menu or question does not follow you to another tab
         }
         tab_ = tab;
     }
@@ -52,22 +52,26 @@ public:
     // this frame / held, the handles placed where drawGunsmithTab puts them. The real mouse is not read.
     MenuAction gunsmithFrameForTest(const Game& game, Profile& profile, int weapon, double mx, double my, bool pressed,
                                     bool down, bool rightPressed = false);
-    int smithHeldPart() const { return heldPart_; }      // the part picked up from the tray (attach id), 0 none
     const std::string& smithNotice() const { return notice_; }
-    // Where the tray shows part `id` for the bench gun (its middle), from the last frame; false if it is not there.
-    bool smithChip(int id, double& x, double& y) const;
-    bool smithSpot(int spot, double& x, double& y) const;   // a "+" on the gun (0 top rail .. 5 magazine)
-    int smithDragMount() const { return dragMount_; }   // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight
+    bool smithSpot(int spot, double& x, double& y) const;   // a dot on the gun (0 top rail .. 5 magazine), if shown
+    int smithDragMount() const { return dragMount_; }   // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight, 5 magnifier
     int smithRailMenu() const { return railMenu_; }
-    // Where the gunsmith shows a part's drag handle (1 optic .. 4 flashlight), from the last frame; false if none.
+    // Where the gunsmith shows a part's drag handle (1 optic .. 5 magnifier), from the last frame; false if none.
     bool smithHandle(int mount, double& x, double& y) const;
+    // The open dropdown: one code per row (attachment id, 0 take off, 1000 + finish), and where row i is (its middle).
+    std::vector<int> smithMenuIds() const;
+    bool smithMenuEntry(size_t i, double& x, double& y) const;
+    // A purchase waiting for BUY / CANCEL: the attachment (0 none) and, for a finish, which one (-1: the part itself).
+    int smithConfirming() const { return confirmId_; }
+    int smithConfirmSkin() const { return confirmSkin_; }
+    bool smithConfirmButton(bool buy, double& x, double& y) const;
 
 private:
     // The gunsmith's left button: the real mouse, or the test's.
     bool lmbPressed() const;
     bool lmbDown() const;
     template <class Handles>
-    void takeSmithHandles(const Handles& hd) const;
+    void takeSmithHandles(const Handles& hd, const attach::Fit& fit) const;
     bool rmbPressed() const;
     bool testMouse_ = false, testPressed_ = false, testDown_ = false, testRight_ = false;
     struct Card {
@@ -120,12 +124,14 @@ private:
     double smithYaw_ = 0, smithPitch_ = 0, smithZoom_ = 1, smithPanX_ = 0, smithPanY_ = 0;
     bool hoverViewReset_ = false;
     mutable bool hasOpticHandle_ = false, hasLaserHandle_ = false, hasGripHandle_ = false, hasLightHandle_ = false;
+    mutable bool hasMagHandle_ = false;
+    mutable double magHx_ = 0, magHy_ = 0;
     mutable double opticHx_ = 0, opticHy_ = 0, laserHx_ = 0, laserHy_ = 0, gripHx_ = 0, gripHy_ = 0, pxPerCm_ = 1;
     mutable double lightHx_ = 0, lightHy_ = 0;
     // Each part's length on screen (index 1 optic .. 4 flashlight): a press anywhere along it picks the part up.
-    mutable double partAx_[5] = {}, partAy_[5] = {}, partBx_[5] = {}, partBy_[5] = {};
+    mutable double partAx_[6] = {}, partAy_[6] = {}, partBx_[6] = {}, partBy_[6] = {};
     double partDist(int mount, double mx, double my) const;   // pixels from the mouse to the part (1e9 when none)
-    int dragMount_ = 0;           // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight
+    int dragMount_ = 0;           // 0 none, 1 optic, 2 laser, 3 foregrip, 4 flashlight, 5 magnifier
     double dragStartX_ = 0, dragStartY_ = 0;
     double dragStartSlide_ = 0;
     bool hoverStrip_ = false;
@@ -139,19 +145,15 @@ private:
     mutable bool spotShown_[6] = {false, false, false, false, false, false};   // a spot is only there if something fits it
     std::string notice_;
     double noticeT_ = 0;
-    // Gunsmith parts tray: pick a part up (drag it, or click it) and drop it on a glowing "+" on the gun.
-    std::vector<int> trayParts() const;                   // the parts that fit the bench gun, in tray order
-    bool spotTakes(int spot, int id) const;               // does this "+" take that part
-    int spotNear(double mx, double my, double reach) const;   // the shown "+" under the mouse, or -1
-    void cancelHeld();
-    MenuAction dropHeld(int spot, Profile& profile);      // try to fit the held part on that "+"
-    MenuAction fitPart(Profile& profile, int spot, int id);   // buy if needed and fit; sets notice_ when it cannot
-    int hoverChip_ = 0;           // the tray part under the mouse (attach id), 0 none
-    int heldPart_ = 0;            // picked up from the tray, 0 none
-    bool heldDrag_ = false;       // the button is still down from picking it up (a drag); false: carried (click to drop)
-    bool heldMoved_ = false;      // the mouse moved since the pick (so a release is a drop, not a click)
-    double heldX_ = 0, heldY_ = 0, heldPressX_ = 0, heldPressY_ = 0;
-    int dropSpot_ = -1;           // the "+" under the held part
+    void cancelHeld();   // shut the dropdown and any purchase question
+    MenuAction fitPart(Profile& profile, int spot, int id);   // fit (buying if needed); sets notice_ when it cannot
+    // A purchase question: BUY <part> FOR $X? (or a finish for a part). Nothing is paid until BUY.
+    int confirmId_ = 0;           // attachment id waiting, 0 none
+    int confirmSkin_ = -1;        // >= 0: buying this finish for the part in confirmSlot_
+    int confirmSlot_ = -1;
+    int confirmSpot_ = -1;        // the dot it was picked from (where it goes)
+    int hoverConfirm_ = 0;        // 1 BUY, 2 CANCEL under the mouse
+    mutable attach::Fit menuFit_;   // the bench gun's fit as the last frame saw it (the dropdown's rows come from it)
 };
 
 // In-game pause overlay (Esc).

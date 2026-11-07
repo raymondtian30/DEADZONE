@@ -8398,70 +8398,124 @@ TEST(gunsmith_drag_slides_parts_along_the_rails_with_the_mouse) {
     CHECK(m2.smithDragMount() == 2);
 }
 
-// The gunsmith parts tray: drag a part onto a glowing +, or click the part and then the +. A drop that does not fit
-// says so; right click puts the part back.
-TEST(gunsmith_tray_parts_go_on_by_drag_or_click_then_click) {
+// The gunsmith without a parts tray: a dot on each rail (and the muzzle and magazine) opens a dropdown of what fits there;
+// a part not yet owned asks before money changes hands.
+namespace {
+// Click dot `spot`, then the dropdown entry whose code is `code` (attachment id, or 1000 + finish). False if not offered.
+bool pickFromDot(MainMenu& menu, GameTest& t, Profile& prof, int w, int spot, int code) {
+    menu.gunsmithFrameForTest(t.game, prof, w, 0, 0, false, false);
+    if (menu.smithRailMenu() >= 0) {   // a dropdown left open: a click on nothing shuts it
+        menu.gunsmithFrameForTest(t.game, prof, w, 5, 5, true, true);
+        menu.gunsmithFrameForTest(t.game, prof, w, 5, 5, false, false);
+    }
+    double sx = 0, sy = 0;
+    if (!menu.smithSpot(spot, sx, sy)) {
+        return false;
+    }
+    menu.gunsmithFrameForTest(t.game, prof, w, sx, sy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, w, sx, sy, false, false);
+    const std::vector<int> ids = menu.smithMenuIds();
+    for (size_t i = 0; i < ids.size(); i++) {
+        if (ids[i] == code) {
+            double ex = 0, ey = 0;
+            CHECK(menu.smithMenuEntry(i, ex, ey));
+            menu.gunsmithFrameForTest(t.game, prof, w, ex, ey, false, false);   // hover
+            menu.gunsmithFrameForTest(t.game, prof, w, ex, ey, true, true);
+            menu.gunsmithFrameForTest(t.game, prof, w, ex, ey, false, false);
+            return true;
+        }
+    }
+    return false;
+}
+void pressConfirm(MainMenu& menu, GameTest& t, Profile& prof, int w, bool buy) {
+    double bx = 0, by = 0;
+    CHECK(menu.smithConfirmButton(buy, bx, by));
+    menu.gunsmithFrameForTest(t.game, prof, w, bx, by, false, false);
+    menu.gunsmithFrameForTest(t.game, prof, w, bx, by, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, w, bx, by, false, false);
+}
+}
+
+TEST(gunsmith_dots_show_only_where_something_can_go) {
     using namespace loadout;
     GameTest t;
     t.setMap({});
     Profile& prof = t.profile();
-    prof.money = 1000000;
+    MainMenu menu;
+    double x, y;
+    menu.gunsmithFrameForTest(t.game, prof, M9, 0, 0, false, false);
+    for (int i = 0; i < 4; i++) {
+        CHECK_MSG(!menu.smithSpot(i, x, y), "M9 rail dot %d", i);   // no rails and no mounts for the M9
+    }
+    menu.gunsmithFrameForTest(t.game, prof, AK, 0, 0, false, false);
+    CHECK(menu.smithSpot(0, x, y) && menu.smithSpot(1, x, y) && menu.smithSpot(3, x, y));   // where a mount or kit goes
+    menu.gunsmithFrameForTest(t.game, prof, MACHINE_PISTOL, 0, 0, false, false);
+    CHECK(menu.smithSpot(3, x, y) && !menu.smithSpot(0, x, y) && !menu.smithSpot(1, x, y));
+}
+
+TEST(the_ak_top_dot_offers_an_optic_mount_and_then_optics) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 5000;
+    prof.fit[AK] = attach::Fit{};
+    MainMenu menu;
+    CHECK(!pickFromDot(menu, t, prof, AK, 0, attach::HOLO));      // no top rail: no sights offered
+    CHECK(pickFromDot(menu, t, prof, AK, 0, attach::OPTIC_MOUNT));
+    pressConfirm(menu, t, prof, AK, true);
+    CHECK(prof.fit[AK][attach::MOUNT] == attach::OPTIC_MOUNT && prof.money == 5000 - attach::def(attach::OPTIC_MOUNT).price);
+    CHECK(pickFromDot(menu, t, prof, AK, 0, attach::HOLO));
+}
+
+TEST(picking_an_unowned_part_asks_before_buying) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 1000;
     prof.fit[M4] = attach::Fit{};
     MainMenu menu;
-    menu.gunsmithFrameForTest(t.game, prof, M4, 0, 0, false, false);   // a frame to place the tray and the spots
-    double cx = 0, cy = 0, sx = 0, sy = 0;
-    // 1. Drag the red laser from the tray onto the under rail.
-    CHECK(menu.smithChip(attach::LASER_RED, cx, cy));
-    CHECK(menu.smithSpot(3, sx, sy));
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
-    CHECK(menu.smithHeldPart() == attach::LASER_RED);
-    for (int k = 1; k <= 10; k++) {
-        menu.gunsmithFrameForTest(t.game, prof, M4, cx + (sx - cx) * k / 10, cy + (sy - cy) * k / 10, false, true);
-    }
-    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, false, false);   // let go on the +
-    CHECK(menu.smithHeldPart() == 0);
-    CHECK(prof.fit[M4][attach::LASER] == attach::LASER_RED && prof.fit[M4].laserSide == attach::SIDE_BOTTOM);
-    CHECK(prof.ownsAttachment(attach::LASER_RED));
-    // 2. Click the holographic sight, then click the top rail.
-    CHECK(menu.smithChip(attach::HOLO, cx, cy));
-    CHECK(menu.smithSpot(0, sx, sy));
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, false, false);   // released without moving: carried
-    CHECK(menu.smithHeldPart() == attach::HOLO);
-    menu.gunsmithFrameForTest(t.game, prof, M4, (cx + sx) / 2, (cy + sy) / 2, false, false);
-    CHECK(menu.smithHeldPart() == attach::HOLO);   // still in hand while the mouse moves
-    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, true, true);
-    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, false, false);
-    CHECK(prof.fit[M4][attach::OPTIC] == attach::HOLO && menu.smithHeldPart() == 0);
-    // 3. A foregrip dropped on the top rail does not fit: nothing changes and the notice says why.
-    CHECK(menu.smithChip(attach::VERTICAL_GRIP, cx, cy));
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
-    for (int k = 1; k <= 10; k++) {
-        menu.gunsmithFrameForTest(t.game, prof, M4, cx + (sx - cx) * k / 10, cy + (sy - cy) * k / 10, false, true);
-    }
-    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, false, false);
-    CHECK(prof.fit[M4][attach::GRIP] == attach::NONE && prof.fit[M4][attach::OPTIC] == attach::HOLO);
-    CHECK(menu.smithNotice().find("DOES NOT GO ON") != std::string::npos);
-    CHECK(menu.smithHeldPart() == attach::VERTICAL_GRIP);   // still in hand to try a glowing + instead
-    // 4. Right click puts it back.
-    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, false, false, true);
-    CHECK(menu.smithHeldPart() == 0 && prof.fit[M4][attach::GRIP] == attach::NONE);
-    // 5. A drag let go over nothing: back in the tray, with a hint.
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx + 40, cy - 60, false, true);
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx + 40, cy - 60, false, false);
-    CHECK(menu.smithHeldPart() == 0 && prof.fit[M4][attach::GRIP] == attach::NONE);
-    CHECK(menu.smithNotice().find("GLOWING") != std::string::npos);
-    // 6. Not enough money: the part stays off and the notice says so.
-    prof.money = 0;
-    prof.attOwned &= ~(1u << attach::SUPPRESSOR);
-    CHECK(menu.smithChip(attach::SUPPRESSOR, cx, cy));
-    CHECK(menu.smithSpot(4, sx, sy));
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, false, false);
-    menu.gunsmithFrameForTest(t.game, prof, M4, sx, sy, true, true);
-    CHECK(prof.fit[M4][attach::MUZZLE] == attach::NONE);
-    CHECK(menu.smithNotice() == "NOT ENOUGH MONEY");
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::HOLO));
+    CHECK(menu.smithConfirming() == attach::HOLO);                  // asked, nothing paid or fitted yet
+    CHECK(prof.money == 1000 && prof.fit[M4][attach::OPTIC] == attach::NONE);
+    pressConfirm(menu, t, prof, M4, false);                         // cancel
+    CHECK(menu.smithConfirming() == 0 && prof.money == 1000 && prof.fit[M4][attach::OPTIC] == attach::NONE);
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::HOLO));
+    pressConfirm(menu, t, prof, M4, true);                          // buy
+    CHECK(prof.money == 1000 - attach::def(attach::HOLO).price && prof.fit[M4][attach::OPTIC] == attach::HOLO);
+    CHECK(prof.ownsAttachment(attach::HOLO));
+    // Owned: no question the next time.
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::ACOG) && menu.smithConfirming() == attach::ACOG);
+    pressConfirm(menu, t, prof, M4, false);
+    prof.fit[M4][attach::OPTIC] = attach::NONE;
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::HOLO));
+    CHECK(menu.smithConfirming() == 0 && prof.fit[M4][attach::OPTIC] == attach::HOLO);
+    // Not enough money: refused at the question, with a notice.
+    prof.money = 10;
+    CHECK(pickFromDot(menu, t, prof, M4, 4, attach::SUPPRESSOR));
+    pressConfirm(menu, t, prof, M4, true);
+    CHECK(prof.fit[M4][attach::MUZZLE] == attach::NONE && prof.money == 10 && menu.smithNotice() == "NOT ENOUGH MONEY");
+}
+
+TEST(a_skin_is_bought_from_the_part_menu) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 400;
+    prof.attOwned |= uint64_t{1} << attach::SUPPRESSOR;
+    prof.fit[M4] = attach::Fit{};
+    prof.fit[M4][attach::MUZZLE] = attach::SUPPRESSOR;
+    MainMenu menu;
+    CHECK(pickFromDot(menu, t, prof, M4, 4, 1000 + 2));             // the muzzle dot: a finish for the can
+    CHECK(menu.smithConfirming() == attach::SUPPRESSOR && menu.smithConfirmSkin() == 2);
+    pressConfirm(menu, t, prof, M4, true);
+    CHECK(prof.money == 400 - bal::SKIN_PRICE && prof.ownsSkin(attach::SUPPRESSOR, 2) && prof.fit[M4].skin[attach::MUZZLE] == 2);
+    CHECK(pickFromDot(menu, t, prof, M4, 4, 1000 + 0));             // back to as made: free, no question
+    CHECK(menu.smithConfirming() == 0 && prof.fit[M4].skin[attach::MUZZLE] == 0);
+    CHECK(pickFromDot(menu, t, prof, M4, 4, 1000 + 2));             // owned now: no question, no charge
+    CHECK(menu.smithConfirming() == 0 && prof.fit[M4].skin[attach::MUZZLE] == 2 && prof.money == 400 - bal::SKIN_PRICE);
 }
 
 // The M24 is a bolt action: after a shot the bolt must be worked (lifted, drawn back, pushed home) before the next one,
@@ -9224,7 +9278,7 @@ TEST(a_body_fades_out_over_its_last_seconds) {
     CHECK(bal::bodyFade(100, 100) == 0.0 && bal::bodyFade(120, 100) == 0.0);
 }
 
-TEST(a_part_held_in_the_gunsmith_is_put_back_when_the_tab_changes) {
+TEST(a_purchase_question_in_the_gunsmith_is_dropped_when_the_tab_changes) {
     using namespace loadout;
     GameTest t;
     t.setMap({});
@@ -9232,14 +9286,10 @@ TEST(a_part_held_in_the_gunsmith_is_put_back_when_the_tab_changes) {
     prof.money = 1000000;
     prof.fit[M4] = attach::Fit{};
     MainMenu menu;
-    menu.gunsmithFrameForTest(t.game, prof, M4, 0, 0, false, false);
-    double cx = 0, cy = 0;
-    CHECK(menu.smithChip(attach::HOLO, cx, cy));
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, true, true);
-    menu.gunsmithFrameForTest(t.game, prof, M4, cx, cy, false, false);
-    CHECK(menu.smithHeldPart() == attach::HOLO);
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::HOLO));
+    CHECK(menu.smithConfirming() == attach::HOLO);
     menu.openTab(0);
-    CHECK(menu.smithHeldPart() == 0 && prof.fit[M4][attach::OPTIC] == attach::NONE);
+    CHECK(menu.smithConfirming() == 0 && prof.fit[M4][attach::OPTIC] == attach::NONE && prof.money == 1000000);
 }
 
 TEST(soldiers_stay_drawn_while_the_player_stands_on_a_crate) {
