@@ -64,6 +64,8 @@ void Game::loadLevel(int layout) {
 }
 
 void Game::onMapBuilt() {
+    belowCache_.clear();   // (floor numbers are the new map's now)
+    uppers_.clear();
     invalidateWindowRows();
     paneAge.clear();
     brokenPanes.clear();

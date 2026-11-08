@@ -85,6 +85,9 @@ void Game::stashInto(LevelData& out) {
     out.grenades = std::move(grenades);
     out.itemDrops = std::move(itemDrops);
     out.bulletHoles = std::move(bulletHoles);
+    out.windowRows = std::move(windowRows_);   // (a moved vector keeps its buffer, so the walls.data() key stays good)
+    out.windowRowsKey = windowRowsKey_;
+    out.windowRowsSize = windowRowsSize_;
 }
 
 void Game::restoreFrom(LevelData& in) {
@@ -129,6 +132,9 @@ void Game::restoreFrom(LevelData& in) {
     grenades = std::move(in.grenades);
     itemDrops = std::move(in.itemDrops);
     bulletHoles = std::move(in.bulletHoles);
+    windowRows_ = std::move(in.windowRows);
+    windowRowsKey_ = in.windowRowsKey;
+    windowRowsSize_ = in.windowRowsSize;
 }
 
 void Game::standByStairs(bool onTheFloor) {
@@ -246,16 +252,11 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
             Enemy& e = enemies[i];
             const double d = std::hypot(e.x - here.x, e.y - here.y);
             if (!e.dead && e.aw.atLeast(AwareState::Alert) && d < 1300 && sightLos(e.x, e.y, player.x, player.y, 0.0)) {
-                // They step off the flight on the other floor (not where you are standing on it).
-                Transit tr{e, to, d / 200.0 + 0.9, used->arrive, used->arrive, true};
-                tr.enemy.hasGoal = false;
-                tr.enemy.path.clear();
-                tr.enemy.knockVX = tr.enemy.knockVY = 0;
-                transits.push_back(tr);
-                enemies.erase(enemies.begin() + static_cast<std::ptrdiff_t>(i));
-            } else {
-                i++;
+                // They run to the flight after you (this floor keeps running) and step off it on the other floor.
+                const double flight = std::max(used->rect.width, used->rect.height);
+                headForStairs(e, to, stairExitHere(*used), used->arrive, flight, used->arrive, true);
             }
+            i++;
         }
     }
 
@@ -351,32 +352,81 @@ void Game::updateStairs(double dt) {
 
 // The floors you are not on keep running, a step at a time: swapped in, the soldiers there hear and move and
 // search as they would anywhere, but the player is not on that floor, so nobody sees them and nobody shoots them.
+void Game::headForStairs(Enemy& e, int to, Vec2 entry, Vec2 arrive, double flightLen, Vec2 look, bool chase) {
+    e.stairTo = to;
+    e.stairEntry = entry;
+    e.stairArrive = arrive;
+    e.stairLook = look;
+    e.stairLen = flightLen;
+    e.stairChase = chase;
+    e.knockVX = e.knockVY = 0;
+    e.hasGoal = false;   // (setGoal keeps an old goal within 30 units: start clean)
+    setGoal(e, entry, chase ? 4 : 3);
+}
+
+void Game::stairArrivals() {
+    for (size_t i = 0; i < enemies.size();) {
+        Enemy& e = enemies[i];
+        if (e.dead || e.stairTo < 0 || std::hypot(e.x - e.stairEntry.x, e.y - e.stairEntry.y) > 60) {
+            i++;
+            continue;
+        }
+        // At the foot of the flight: up (or down) it, seen on the treads at the other end (transitOnFlight).
+        // (as long as transitOnFlight's walk: the flight, and on to where he steps off over there)
+        const double run = std::max(e.stairLen, std::hypot(e.stairArrive.x - e.stairEntry.x, e.stairArrive.y - e.stairEntry.y));
+        Transit tr{e, e.stairTo, run / 150.0 + 0.05, e.stairArrive, e.stairLook, e.stairChase};
+        tr.enemy.stairTo = -1;
+        tr.enemy.hasGoal = false;
+        tr.enemy.path.clear();
+        transits.push_back(tr);
+        enemies.erase(enemies.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
+bool Game::levelLive(size_t li) const {
+    if (li >= levels.size()) {
+        return false;
+    }
+    const LevelData& l = levels[li];
+    if (l.kind == 0) {
+        return true;   // the ground: the building you are in stands on it (its streets, its traffic)
+    }
+    // Your building, or another within 40 m of you.
+    const IRect& f = l.footprint;
+    const double dx = std::max({f.x - player.x, 0.0, player.x - (f.x + f.width)});
+    const double dy = std::max({f.y - player.y, 0.0, player.y - (f.y + f.height)});
+    return std::hypot(dx, dy) <= bal::LIVE_FLOOR_RANGE;
+}
+
 void Game::simulateOtherFloors(double dt) {
     if (levels.size() < 2 || groundSwap || offFloorSim) {
         return;
     }
     offFloorT.resize(levels.size(), 0.0);
     offSquadT.resize(levels.size(), 0.0);
-    const double step = 0.1;   // swapping floors is not free: run each in chunks, not every frame
+    const double chunk = 0.1;   // swapping floors is not free: far floors run in chunks
     for (size_t li = 0; li < levels.size(); li++) {
         if (static_cast<int>(li) == curLevel) {
             offFloorT[li] = 0;
             continue;
         }
         offFloorT[li] = std::min(0.5, offFloorT[li] + dt);
-        if (offFloorT[li] < step) {
+        const bool live = levelLive(li);   // near you: every frame, and everything on it runs (not only soldiers)
+        if (!live && offFloorT[li] < chunk) {
             continue;
         }
         bool anyone = false;
         for (const Enemy& e : levels[li].enemies) {
             anyone = anyone || !e.dead;
         }
+        const bool busy = !levels[li].grenades.empty() || (levels[li].kind == 0 && !levels[li].cars.empty());
         const double t = offFloorT[li];
         offFloorT[li] = 0;
-        if (!anyone) {
+        if (!anyone && !busy) {
             continue;
         }
         const int here = curLevel;
+        playerLevel_ = here;
         std::vector<RadioMsg> radio = std::move(radioQueue);
         radioQueue.clear();
         stashInto(levels[static_cast<size_t>(here)]);
@@ -388,6 +438,10 @@ void Game::simulateOtherFloors(double dt) {
         pathBudget = bal::PATHS_PER_FRAME;
         longPathBudget = 1;
         simulateEnemies(t);
+        updateGrenades(t);          // their grenades fly, roll and go off (far floors too, in coarser steps)
+        if (live && levelKind == 0) {
+            updateCars(t);          // the street keeps moving under you
+        }
         std::swap(squadT, offSquadT[li]);
         offFloorSim = false;
         groundSwap = false;
@@ -526,8 +580,9 @@ void Game::hearAcrossFloors(double x, double y, double db) {
                 i++;
                 continue;
             }
-            transits.push_back({e, curLevel, d2 / 180.0 + 1.5, stairExitHere(s), {x, y}, false});   // step off the flight here
-            other.erase(other.begin() + static_cast<std::ptrdiff_t>(i));
+            // He walks to the flight on his floor (s.arrive is its foot over there) and steps off it here.
+            headForStairs(e, curLevel, s.arrive, stairExitHere(s), std::max(s.rect.width, s.rect.height), {x, y}, false);
+            i++;
         }
     }
 }
@@ -584,7 +639,21 @@ void Game::hearThroughWindows(double x, double y, double db) {
         if (sent >= 3) {
             break;
         }
-        if (e.dead || !outsideBuilding(e.x, e.y) || std::hypot(e.x - x, e.y - y) >= reach) {
+        // Out through the nearest broken pane: the sound goes from the shot to the opening, then out to him.
+        double via = 1e18;
+        for (int key : brokenPanes) {
+            const int wi = key / 64, k = (key % 64) / 2, pane = key % 2;
+            if (wi < 0 || wi >= static_cast<int>(walls.size()) || !isWindowWall(wi)) {
+                continue;
+            }
+            const IRect& r = walls[static_cast<size_t>(wi)];
+            const windows::Row row = windowRow(wi);
+            const double a = row.windowStart(k) + windows::kWidth * (pane == 0 ? 0.25 : 0.75);
+            const bool alongX = r.width >= r.height;
+            const double px = alongX ? a : r.x + r.width / 2.0, py = alongX ? r.y + r.height / 2.0 : a;
+            via = std::min(via, std::hypot(px - x, py - y) + std::hypot(e.x - px, e.y - py));
+        }
+        if (e.dead || !outsideBuilding(e.x, e.y) || via >= reach) {
             continue;
         }
         const bool queued = std::any_of(windowCallers.begin(), windowCallers.end(),
@@ -620,12 +689,7 @@ void Game::updateWindowCallers(double dt) {
             if (e.id != id || e.dead) {
                 continue;
             }
-            const double walk = std::hypot(e.x - s.arrive.x, e.y - s.arrive.y);
-            Transit tr{e, curLevel, walk / 180.0 + 1.0, stairExitHere(s), e.heardPos, false};
-            tr.enemy.hasGoal = false;
-            tr.enemy.path.clear();
-            transits.push_back(tr);
-            below.erase(below.begin() + static_cast<std::ptrdiff_t>(i));
+            headForStairs(e, curLevel, s.arrive, stairExitHere(s), std::max(s.rect.width, s.rect.height), e.heardPos, false);
             break;
         }
     }
@@ -830,29 +894,16 @@ void Game::updateWellFire(double dt) {
             enemyShotSound(e);
             emitSound(c.x, c.y, bal::NOISE_ENEMY_GUNFIRE, sound::Category::Gunfire, -1, 0.6);   // heard on this floor
             pings.emplace_back(e.x, e.y);
-            // Odds of a hit: worse far away, against a moving target, and against a crouched one.
-            double p = 0.5 - d / 4000.0;
-            if (std::hypot(velX, velY) > 120) {
-                p *= 0.6;
-            }
-            if (player.crouched) {
-                p *= 0.75;
-            }
-            p = std::max(0.08, std::min(0.55, p));
-            if (rand.nextDouble() >= p) {
-                continue;
-            }
-            const bool wasAlive = player.health > 0;
-            const double dmg = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
-            player.health = std::max(0.0, player.health - dmg * (1.0 - profile_.armor()));
-            damageDirs.push_back({std::atan2(e.y - player.y, e.x - player.x), 1.3});
-            if (damageDirs.size() > 6) {
-                damageDirs.erase(damageDirs.begin());
-            }
-            if (wasAlive && player.health <= 0) {
-                deathCause = "SHOT";
-                return;
-            }
+            // A real round down (or up) the well, along the line he sees you by (seesThroughWell: his eye to yours
+            // through the opening). It flies in this floor's frame, so it can miss, hit cover or hit you.
+            const double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * bal::AIM_SPREAD * e.prof().aim * e.stats().aim * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED);
+            const double ang = std::atan2(player.y - e.y, player.x - e.x) + err;
+            Bullet b = Bullet::enemyShot(e.x, e.y, ang);
+            b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
+            b.height01 = dz + 0.8;
+            b.vVel = (eyeFrac() - b.height01) / std::max(1.0, d) * b.speed;
+            b.groundH = std::min(0.0, static_cast<double>(dz)) - 0.05;
+            enemyBullets.push_back(b);
         }
     }
 }

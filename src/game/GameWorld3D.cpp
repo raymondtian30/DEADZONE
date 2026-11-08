@@ -560,7 +560,9 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         const uint8_t tint = wallTint[i];
         const bool full = hgt > 0.99f;
         // While the real floor above is drawn (seen up the stairwell), it stands in for this building's upper storey.
-        const bool storey = full && (tint & kTintStorey) && !(otherDz > 0 && otherLevel > 0 && levels[static_cast<size_t>(otherLevel)].kind == 1
+        // (So does an upper floor drawn for real from the street: refreshUpperMeshes.)
+        const bool upperReal = (tint & kTintStorey) && upperDrawnOver(r.x + r.width / 2.0, r.y + r.height / 2.0);
+        const bool storey = full && (tint & kTintStorey) && !upperReal && !(otherDz > 0 && otherLevel > 0 && levels[static_cast<size_t>(otherLevel)].kind == 1
                                                               && levels[static_cast<size_t>(otherLevel)].footprint.contains(r.x + r.width / 2, r.y + r.height / 2));
         float top = hgt * kH;
         if (storey) {
@@ -650,7 +652,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     }
                     clipSeg(cursor, A1, 0, top, rgb, mat);
                 }
-                if (storey) {
+                if (storey || (full && upperReal)) {
                     seg(A0, A1, kH - 4, kH + 6, 0xcfc6b4, kConcrete, 4);   // belt course between the storeys
                 }
                 if (full && !(tint & kTintStep)) {
@@ -1113,6 +1115,146 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             m.idx.push_back(base + k);
         }
     }
+    // ---- the upper floors of the buildings near you, for real (refreshUpperMeshes)
+    if (curLevel == 0) {
+        for (const UpperMesh& u : uppers_) {
+            const uint32_t base = static_cast<uint32_t>(m.v.size());
+            m.v.insert(m.v.end(), u.mesh.v.begin(), u.mesh.v.end());
+            m.idx.reserve(m.idx.size() + u.mesh.idx.size());
+            for (uint32_t k : u.mesh.idx) {
+                m.idx.push_back(base + k);
+            }
+        }
+    }
+}
+
+uint64_t Game::levelLookSignature(size_t li) const {
+    const LevelData& l = levels[li];
+    uint64_t h = 1469598103934665603ull;
+    auto add = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    add(l.walls.size());
+    for (size_t i = 0; i < l.wallHeight.size(); i++) {
+        add(static_cast<uint64_t>(l.wallHeight[i] * 1000));
+        if (i < l.wallMat.size() && l.wallMat[i] == WallMat::Car && i < l.wallHp.size() && l.wallHp[i] < 0) {
+            add(9);   // a burnt-out parked car draws dark
+        }
+    }
+    add(l.brokenPanes.size());
+    uint64_t panes = 0;
+    for (int k : l.brokenPanes) {
+        panes += mix32(static_cast<uint32_t>(k));
+    }
+    add(panes);
+    for (const LightFixture& f : l.lights) {
+        add(f.broken ? 1 : 2);
+    }
+    for (const Door& d : l.doors) {
+        add(d.sealed ? 5 : 6);
+    }
+    add(envLook.lampsOn ? 3 : 4);
+    return h;
+}
+
+bool Game::upperDrawnOver(double x, double y) const {
+    if (curLevel != 0) {
+        return false;
+    }
+    for (const UpperMesh& u : uppers_) {
+        if (u.footprint.contains(static_cast<int>(x), static_cast<int>(y))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Game::refreshUpperMeshes() {
+    std::vector<int> want;
+    if (curLevel == 0 && levelKind == 0) {
+        for (size_t li = 1; li < levels.size(); li++) {
+            // (the floor up the stairwell beside you is drawn already, as belowMesh)
+            if (levels[li].kind == 1 && levelLive(li) && !(otherDz > 0 && otherLevel == static_cast<int>(li))) {
+                want.push_back(static_cast<int>(li));
+            }
+        }
+    }
+    bool changed = false;
+    // Drop the ones no longer wanted.
+    for (size_t k = 0; k < uppers_.size();) {
+        if (std::find(want.begin(), want.end(), uppers_[k].level) == want.end()) {
+            uppers_.erase(uppers_.begin() + static_cast<std::ptrdiff_t>(k));
+            changed = true;
+        } else {
+            k++;
+        }
+    }
+    for (int li : want) {
+        const uint64_t sig = levelLookSignature(static_cast<size_t>(li));
+        UpperMesh* u = nullptr;
+        for (UpperMesh& c : uppers_) {
+            if (c.level == li) {
+                u = &c;
+            }
+        }
+        if (u != nullptr && u->sig == sig) {
+            continue;
+        }
+        if (u == nullptr) {
+            uppers_.push_back({});
+            u = &uppers_.back();
+        }
+        u->level = li;
+        u->sig = sig;
+        u->footprint = levels[static_cast<size_t>(li)].footprint;
+        u->mesh.clear();
+        // That floor's own mesh, built with its data swapped in (as buildBelowMesh does), then a storey up.
+        const int here = curLevel;
+        const int keepOther = otherLevel, keepDz = otherDz, keepBelow = belowLevel;
+        std::vector<UpperMesh> keepUppers = std::move(uppers_);
+        uppers_.clear();
+        stashInto(levels[static_cast<size_t>(here)]);
+        restoreFrom(levels[static_cast<size_t>(li)]);
+        curLevel = li;
+        otherLevel = -1;
+        otherDz = 0;
+        w3d::MeshData other;
+        buildWorldMesh(other);
+        curLevel = here;
+        stashInto(levels[static_cast<size_t>(li)]);
+        restoreFrom(levels[static_cast<size_t>(here)]);
+        refreshWindowRows();
+        otherLevel = keepOther;
+        otherDz = keepDz;
+        belowLevel = keepBelow;
+        uppers_ = std::move(keepUppers);
+        for (UpperMesh& c : uppers_) {
+            if (c.level == li) {
+                u = &c;
+            }
+        }
+        // Only the building itself (the floor's map-wide extras, if any, stay on the ground's mesh).
+        const IRect f = u->footprint;
+        const float fx0 = static_cast<float>(f.x) - 40, fy0 = static_cast<float>(f.y) - 40;
+        const float fx1 = static_cast<float>(f.x + f.width) + 40, fy1 = static_cast<float>(f.y + f.height) + 40;
+        auto inside = [&](const w3d::Vert& v) { return v.x >= fx0 && v.x <= fx1 && v.y >= fy0 && v.y <= fy1; };
+        std::vector<uint32_t> remap(other.v.size(), UINT32_MAX);
+        for (size_t t = 0; t + 2 < other.idx.size(); t += 3) {
+            const uint32_t a = other.idx[t], b = other.idx[t + 1], c = other.idx[t + 2];
+            if (!inside(other.v[a]) || !inside(other.v[b]) || !inside(other.v[c])) {
+                continue;
+            }
+            for (uint32_t k : {a, b, c}) {
+                if (remap[k] == UINT32_MAX) {
+                    remap[k] = static_cast<uint32_t>(u->mesh.v.size());
+                    w3d::Vert v = other.v[k];
+                    v.z += kH + 0.5f;   // (half a unit over the storey line, as belowMesh)
+                    u->mesh.v.push_back(v);
+                }
+                u->mesh.idx.push_back(remap[k]);
+            }
+        }
+        changed = true;
+    }
+    return changed;
 }
 
 std::pair<int, int> Game::wantedOtherFloor() const {
@@ -1163,6 +1305,22 @@ void Game::buildBelowMesh() {
         otherDz = 0;
         return;
     }
+    // Built before for this pair, and that floor still looks the same: take it from the cache.
+    const std::pair<int, int> cacheKey{curLevel, otherLevel};
+    const uint64_t otherSig = levelLookSignature(static_cast<size_t>(otherLevel)) ^ (static_cast<uint64_t>(otherDz + 2) << 60);
+    {
+        auto it = belowCache_.find(cacheKey);
+        if (it != belowCache_.end() && it->second.first == otherSig) {
+            belowMesh = it->second.second;
+            return;
+        }
+    }
+    struct StoreBelow {   // (whichever way it returns from here, what was built goes into the cache)
+        Game& g;
+        std::pair<int, int> key;
+        uint64_t sig;
+        ~StoreBelow() { g.belowCache_[key] = {sig, g.belowMesh}; }
+    } storeBelow{*this, cacheKey, otherSig};
     const IRect f = levelFootprint;
     const int here = curLevel;
     const int there = otherLevel;
@@ -1182,8 +1340,15 @@ void Game::buildBelowMesh() {
     const int keepOther = otherLevel, keepDz = otherDz;
     otherLevel = -1;   // while building that floor, it has no other floor of its own
     otherDz = 0;
+    // ...nor the upper floors drawn from the street (they belong to the ground's mesh, not to a floor seen up a
+    // stairwell): that floor is the one being built.
+    std::vector<UpperMesh> keepUppers = std::move(uppers_);
+    uppers_.clear();
+    curLevel = there;
     w3d::MeshData other;
     buildWorldMesh(other);
+    curLevel = here;
+    uppers_ = std::move(keepUppers);
     otherLevel = keepOther;
     otherDz = keepDz;
     wallTint = std::move(savedTint);
@@ -1567,6 +1732,9 @@ bool Game::renderWorldGpu() {
     const uint64_t sig = worldSignature();
     if (belowLevel != curLevel || wantedOtherFloor().first != otherLevel) {
         buildBelowMesh();
+        gpuSignature = 0;
+    }
+    if (refreshUpperMeshes()) {
         gpuSignature = 0;
     }
     if (sig != gpuSignature) {

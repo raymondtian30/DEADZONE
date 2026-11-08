@@ -131,8 +131,12 @@ void Game::simulateEnemies(double dt) {
             e.markerT = 0;
         }
 
+        if (e.stairTo >= 0 && (e.canSee || !e.hasGoal)) {
+            e.stairTo = -1;   // you showed up on his own floor (or the way to the flight failed): back to fighting here
+            e.thinkT = 0;
+        }
         e.thinkT -= dt;
-        if (e.thinkT <= 0) {
+        if (e.thinkT <= 0 && e.stairTo < 0) {   // (on his way to the stairs he just goes)
             think(e);
             e.thinkT = bal::THINK_INTERVAL * (0.8 + rand.nextDouble() * 0.4);
         }
@@ -143,6 +147,7 @@ void Game::simulateEnemies(double dt) {
         e.raise = e.aw.atLeast(AwareState::Alert) ? 1 : 0;
     }
     spotBodies();
+    stairArrivals();
 }
 
 // ============================================================
@@ -290,7 +295,7 @@ void Game::perceive(Enemy& e, double dt) {
         e.aw.notSeeing(dt);
         return;
     }
-    if (player.health <= 0 || offFloorSim) {   // (off the floor being played, the player is not here to be seen)
+    if (player.health <= 0) {
         e.visibleFor = 0;
         e.aw.notSeeing(dt);
         return;
@@ -317,7 +322,12 @@ void Game::perceive(Enemy& e, double dt) {
     // two end heights (cover next to you still hides you; low things near him do not).
     const double ez = standZ(e);
     bool seen = true;
-    if (ez > 0) {
+    if (offFloorSim) {
+        // On another floor than you: only through windows (out of his building, into yours: crossFloorLine).
+        const int kp = playerLevel_ >= 0 && playerLevel_ < static_cast<int>(levels.size()) ? levels[static_cast<size_t>(playerLevel_)].kind : 0;
+        seen = d < range && inCone && crossFloorLine(curLevel, e.x, e.y, levelKind + ez + 0.8, playerLevel_, player.x, player.y,
+                                           kp + playerHeadHeight(), nullptr);
+    } else if (ez > 0) {
         const double h0 = std::min(0.95, ez + 0.45), h1 = playerHeadHeight();
         for (int k = 0; k < 4 && seen; k++) {
             const double a = k / 4.0, b = (k + 1) / 4.0;
@@ -466,8 +476,11 @@ void Game::thinkCalm(Enemy& e) {
         return;
     }
     e.pausing = false;
+    if (e.patrol.empty()) {
+        e.patrol.push_back({e.x, e.y});   // (a soldier with no round to walk keeps to where he is)
+    }
     e.patrolIdx = (e.patrolIdx + 1) % static_cast<int>(e.patrol.size());
-    setGoal(e, e.patrol[e.patrolIdx], 3);
+    setGoal(e, e.patrol[static_cast<size_t>(e.patrolIdx)], 3);
 }
 
 // Heard or glimpsed something: stop, turn, then go and look - or, for
@@ -1044,8 +1057,28 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     // Aimed at the chest: waist-high cover stops it if the player crouches. The round leaves his gun (up a hill, up
     // there) and runs straight to the chest (on a crate or a hill the player's chest is up with him). (After the
     // speed is set: the slope per second depends on it.)
-    const double chest = (player.crouched ? 0.22 : 0.38) + player.jumpH;
-    b.height01 = standZ(e) + 0.38;
+    double chest = (player.crouched ? 0.22 : 0.38) + player.jumpH;
+    double up = 0;   // his floor over yours, in storeys
+    if (offFloorSim) {
+        // Fired from another floor than yours (through a window: perceive found the line): the round flies in your
+        // floor's frame, so his height is put over (or under) yours; aimed at your head, which shows in the window.
+        // Glass on his floor along the way breaks now (yours breaks as the round flies through it).
+        const int kp = playerLevel_ >= 0 && playerLevel_ < static_cast<int>(levels.size()) ? levels[static_cast<size_t>(playerLevel_)].kind : 0;
+        up = levelKind - kp;
+        chest = playerHeadHeight();   // (the very line perceive saw you by: eye to head)
+        b.height01 = standZ(e) + 0.8 + up;   // along the line he sees you by (from his gun at 0.38 it clips the sill)
+        b.groundH = -kp;
+        std::vector<CrossPane> panes;
+        crossFloorLine(curLevel, e.x, e.y, levelKind + standZ(e) + 0.8, playerLevel_, target.x, target.y, kp + chest, &panes);
+        for (const CrossPane& p : panes) {
+            if (p.level == curLevel) {
+                breakPane(p.key, p.x, p.y);
+            }
+        }
+    }
+    if (!offFloorSim) {
+        b.height01 = standZ(e) + 0.38;
+    }
     const double reach = std::max(1.0, std::hypot(target.x - e.x, target.y - e.y));
     b.vVel = (chest - b.height01) / reach * b.speed;
     enemyBullets.push_back(b);

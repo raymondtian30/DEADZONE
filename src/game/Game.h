@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+#include <map>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -643,7 +645,9 @@ private:
     RayHit raycast(double x, double y, double angle, double maxDist = 3000, double minHeight = 0.0,
                    LowHits* low = nullptr, int skipWall = -1) const;
     // Line of sight at a height: only walls at least minHeight tall block it.
-    bool los(double x1, double y1, double x2, double y2, double minHeight = 0.45) const;
+    // glassClear: a window pane, intact or not, does not block (eyes see through glass; rounds and blasts do not
+    // go through it unbroken, so they use los without it).
+    bool los(double x1, double y1, double x2, double y2, double minHeight = 0.45, bool glassClear = false) const;
     // Standing on a rock or a ledge lifts the head too: up there you are seen over low cover.
     double playerHeadHeight() const { return (player.crouched ? 0.28 : 0.48) + player.jumpH; }
     void occluders(double x1, double y1, double x2, double y2, int& wallsCrossed, int& doorsCrossed) const;
@@ -794,7 +798,61 @@ private:
     void spawnEnemyPatrols();
     void updateEnemies(double dt);
     void simulateEnemies(double dt);
-    void simulateOtherFloors(double dt);   // the floors you are not on keep running (soldiers hear, patrol, search)
+    void simulateOtherFloors(double dt);
+    bool levelLive(size_t level) const;   // near enough to the player to run every frame (his building + 40 m)
+    // Sends a soldier (on the floor he is stored with) to the foot of a flight, to go to floor `to` by it.
+    void headForStairs(Enemy& e, int to, Vec2 entry, Vec2 arrive, double flightLen, Vec2 look, bool chase);
+    void stairArrivals();   // soldiers of the floor swapped in who reached their flight start up (or down) it
+    // ---- lines between floors (GameFloors.cpp) ----
+    struct DoorBox;
+    // A read-only look at one floor's walls, whether it is the one swapped in or one stored in levels.
+    struct FloorView {
+        int level = -1;
+        int kind = 0;   // 0 ground, +1 upper floor, -1 basement
+        IRect footprint;
+        const std::vector<IRect>* walls = nullptr;
+        const std::vector<float>* height = nullptr;
+        const std::vector<uint8_t>* tint = nullptr;
+        const std::vector<WallMat>* mat = nullptr;
+        const std::vector<DoorBox>* doors = nullptr;
+        const std::vector<int>* gridStart = nullptr;
+        const std::vector<int>* gridItems = nullptr;
+        const std::unordered_set<int>* broken = nullptr;
+        int gridW = 1, gridH = 1;
+    };
+    FloorView floorView(int level) const;
+    // Is a sloped line on that floor (heights over its own floor, in walls) blocked by a wall or a shut door? The
+    // facade wall at the window the line goes through is skipped (skipNear: that point, or NaN for none).
+    bool viewBlocked(const FloorView& v, double x0, double y0, double h0, double x1, double y1, double h1, bool sight,
+                     double skipX, double skipY, double skip2X = std::numeric_limits<double>::quiet_NaN(),
+                     double skip2Y = std::numeric_limits<double>::quiet_NaN()) const;
+    // The pane of a window in the facade of floor v at (x, y), height h over that floor, or -1.
+    int viewPaneAt(const FloorView& v, double x, double y, double h) const;
+    // Room for a body of radius r at (x, y) on floor `level` (walls and shut doors; the air round an upper floor and
+    // stair treads do not count).
+    bool floorFree(int level, double x, double y, double r) const;
+    struct CrossPane {
+        int level = -1, key = -1;
+        double x = 0, y = 0;
+    };
+    // A line from a point on floor la (height za, in storeys over the ground) to one on floor lb, out of and into
+    // buildings by their windows: clear of walls on both floors and on the ground between? For sight glass is
+    // clear; for a shot (panes != nullptr) the panes it goes through are listed.
+    bool crossFloorLine(int la, double ax, double ay, double za, int lb, double bx, double by, double zb,
+                        std::vector<CrossPane>* panes) const;
+    int playerLevel_ = 0;   // the floor the player is on (while another floor is swapped in to run)
+    // While another floor runs: how many storeys it is over the player's (effects made there are drawn that high).
+    double offFloorRise() const {
+        if (!offFloorSim || playerLevel_ < 0 || playerLevel_ >= static_cast<int>(levels.size())) {
+            return 0.0;
+        }
+        return levelKind - levels[static_cast<size_t>(playerLevel_)].kind;
+    }
+    // A pane of a floor that is not swapped in breaks (shards at height z over this floor, in storeys of walls).
+    void breakPaneOn(int level, int key, double x, double y, double z);
+    // A player round in the street climbing into a building's upper storey: through a window it flies on in that
+    // floor (as a round up a stairwell does), into the wall it stops. False when it stopped.
+    bool roundIntoUpperFloor(Bullet& bullet, double sky0);   // the floors you are not on keep running (soldiers hear, patrol, search)
     void perceive(Enemy& enemy, double dt);
     void think(Enemy& enemy);
     void thinkCalm(Enemy& enemy);
@@ -951,7 +1009,7 @@ private:
     void updateSmoke(double dt);
     // A soldier's line of sight: los() and not through thick smoke.
     bool sightLos(double x1, double y1, double x2, double y2, double minHeight = 0.45) const {
-        return los(x1, y1, x2, y2, minHeight) && !smoke::blocks(smokes, x1, y1, x2, y2, curLevel);
+        return los(x1, y1, x2, y2, minHeight, true) && !smoke::blocks(smokes, x1, y1, x2, y2, curLevel);
     }
     void particlesFlash(double x, double y);
     double blindMax = 1.0;
@@ -1014,6 +1072,11 @@ private:
     void uploadFloorGrids();                        // paint + zone textures for the GPU renderer, when they changed
     void finishWorldGpu();                          // waits for the frame renderWorldGpu submitted: worldRgba, pixDepth
     void buildBelowMesh();                          // upper floor: the ground level below its windows
+    // On the ground: the upper floors of the buildings near you, drawn for real (walls, windows, rooms) a storey up
+    // in place of their painted second storey. Cached per floor; returns whether any changed.
+    bool refreshUpperMeshes();
+    uint64_t levelLookSignature(size_t level) const;   // what changes how a stored floor looks (panes, doors, walls)
+    bool upperDrawnOver(double x, double y) const;      // building at (x, y) has its upper floor drawn for real
     void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
     void addAtmosphere(w3d::MeshData& m) const;
     void addFacadeDetail(w3d::MeshData& m, size_t wall, uint32_t rgb, float top, bool storey) const;
@@ -1358,6 +1421,16 @@ private:
     // Upper floor: the ground level sunk a storey, seen out of the windows (buildBelowMesh). belowLevel is the
     // level it was built for (-1: build it again, e.g. after coming back up).
     w3d::MeshData belowMesh;
+    struct UpperMesh {
+        int level = -1;
+        uint64_t sig = 0;
+        IRect footprint;
+        w3d::MeshData mesh;
+    };
+    std::vector<UpperMesh> uppers_;   // (on the ground only; see refreshUpperMeshes)
+    // buildBelowMesh's results by (this floor, the other floor): the other floor's look signature and the mesh, so
+    // walking up and down a flight does not rebuild it every time.
+    std::map<std::pair<int, int>, std::pair<uint64_t, w3d::MeshData>> belowCache_;
     int belowLevel = -1;
     // The other floor drawn with this one (belowMesh): otherLevel (-1 none) a storey above (otherDz +1) or below (-1).
     // An upper floor always has the ground below it (windows and its stairwell); the ground or a basement gets the
@@ -1461,6 +1534,9 @@ private:
         std::string name;
         int kind = 0;                          // 0 ground, +1 upper floor, -1 basement
         IRect footprint;
+        std::vector<windows::Row> windowRows;  // its window row cache (kept with it: floors are swapped every frame)
+        const void* windowRowsKey = nullptr;
+        size_t windowRowsSize = 0;
         std::vector<Stair> stairs;
         std::vector<IRect> walls;
         std::unordered_set<int> brokenPanes;

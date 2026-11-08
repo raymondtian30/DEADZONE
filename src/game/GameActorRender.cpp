@@ -104,6 +104,18 @@ void Game::drawEnemies(Canvas& g) {
             }
         }
     }
+    // In the street: soldiers on the upper floors drawn for real (refreshUpperMeshes), a storey up; the scene depth
+    // hides them behind those walls and shows them in the windows.
+    if (curLevel == 0 && gpuWorldFrame) {
+        for (const UpperMesh& u : uppers_) {
+            if (u.level == otherLevel && otherDz > 0) {
+                continue;
+            }
+            for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) {
+                who.push_back({&enemy, -1.0});
+            }
+        }
+    }
     // Soldiers on their way to this floor: seen walking the flight (up from below through the well, or down the
     // treads from above) at the height of the steps under them, instead of appearing at the foot of it from nowhere.
     std::vector<Enemy> walkers;

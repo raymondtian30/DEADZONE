@@ -3,122 +3,13 @@
 #include <limits>
 
 #include "game/Game.h"
+#include "game/RayMath.h"
 #include "gfx/Canvas.h"
 #include "world/Materials.h"
 
 using namespace cfg;
 
-namespace {
-
-// Entry distance of a ray into a half-open box, or -1 when it misses.
-// The Java ray marcher took its first sample at d = 4, so nothing closer
-// than that counts as a hit.
-double rayBoxEntry(double x, double y, double ca, double sa, const IRect& r) {
-    const double inf = std::numeric_limits<double>::infinity();
-    double tmin = -inf;
-    double tmax = inf;
-    if (std::fabs(ca) < 1e-12) {
-        if (x < r.x || x >= r.x + r.width) {
-            return -1;
-        }
-    } else {
-        double t1 = (r.x - x) / ca;
-        double t2 = (r.x + r.width - x) / ca;
-        tmin = std::max(tmin, std::min(t1, t2));
-        tmax = std::min(tmax, std::max(t1, t2));
-    }
-    if (std::fabs(sa) < 1e-12) {
-        if (y < r.y || y >= r.y + r.height) {
-            return -1;
-        }
-    } else {
-        double t1 = (r.y - y) / sa;
-        double t2 = (r.y + r.height - y) / sa;
-        tmin = std::max(tmin, std::min(t1, t2));
-        tmax = std::min(tmax, std::max(t1, t2));
-    }
-    double t = std::max(tmin, 4.0);
-    return t <= tmax ? t : -1;
-}
-
-// Exit distance of a ray from a box (call only after a hit).
-double rayBoxExit(double x, double y, double ca, double sa, const IRect& r) {
-    const double inf = std::numeric_limits<double>::infinity();
-    double tmax = inf;
-    if (std::fabs(ca) >= 1e-12) {
-        tmax = std::min(tmax, std::max((r.x - x) / ca, (r.x + r.width - x) / ca));
-    }
-    if (std::fabs(sa) >= 1e-12) {
-        tmax = std::min(tmax, std::max((r.y - y) / sa, (r.y + r.height - y) / sa));
-    }
-    return tmax;
-}
-
-// Does the segment [0, len] along (ca, sa) from (x, y) pass through r?
-bool segmentHitsBox(double x, double y, double ca, double sa, double len, const IRect& r) {
-    double tmin = 0;
-    double tmax = len;
-    if (std::fabs(ca) < 1e-12) {
-        if (x < r.x || x >= r.x + r.width) {
-            return false;
-        }
-    } else {
-        double t1 = (r.x - x) / ca;
-        double t2 = (r.x + r.width - x) / ca;
-        tmin = std::max(tmin, std::min(t1, t2));
-        tmax = std::min(tmax, std::max(t1, t2));
-    }
-    if (std::fabs(sa) < 1e-12) {
-        if (y < r.y || y >= r.y + r.height) {
-            return false;
-        }
-    } else {
-        double t1 = (r.y - y) / sa;
-        double t2 = (r.y + r.height - y) / sa;
-        tmin = std::max(tmin, std::min(t1, t2));
-        tmax = std::min(tmax, std::max(t1, t2));
-    }
-    return tmin < tmax;
-}
-
-// Visits the wall-grid cells a ray crosses, in order, as (cell, tEnter,
-// tExit) until visit returns true or maxT is reached (Amanatides-Woo DDA).
-template <class Visit>
-void traverseGrid(double x, double y, double ca, double sa, double maxT, int gridW, int gridH, Visit&& visit) {
-    const double cell = cfg::GRID_CELL;
-    int cx = std::max(0, std::min(gridW - 1, static_cast<int>(std::floor(x / cell))));
-    int cy = std::max(0, std::min(gridH - 1, static_cast<int>(std::floor(y / cell))));
-    const int stepX = ca > 0 ? 1 : -1;
-    const int stepY = sa > 0 ? 1 : -1;
-    const double inf = std::numeric_limits<double>::infinity();
-    double tMaxX = std::fabs(ca) < 1e-12 ? inf : ((cx + (stepX > 0 ? 1 : 0)) * cell - x) / ca;
-    double tMaxY = std::fabs(sa) < 1e-12 ? inf : ((cy + (stepY > 0 ? 1 : 0)) * cell - y) / sa;
-    const double tDeltaX = std::fabs(ca) < 1e-12 ? inf : cell / std::fabs(ca);
-    const double tDeltaY = std::fabs(sa) < 1e-12 ? inf : cell / std::fabs(sa);
-    double tEnter = 0;
-    while (tEnter <= maxT) {
-        double tExit = std::min(tMaxX, tMaxY);
-        if (visit(cy * gridW + cx, tEnter, std::min(tExit, maxT))) {
-            return;
-        }
-        tEnter = tExit;
-        if (tMaxX < tMaxY) {
-            cx += stepX;
-            tMaxX += tDeltaX;
-            if (cx < 0 || cx >= gridW) {
-                return;
-            }
-        } else {
-            cy += stepY;
-            tMaxY += tDeltaY;
-            if (cy < 0 || cy >= gridH) {
-                return;
-            }
-        }
-    }
-}
-
-} // namespace
+using namespace raymath;
 
 // ============================================================
 // COLLISION
@@ -864,7 +755,7 @@ RayHit Game::raycast(double x, double y, double angle, double maxDist, double mi
     return RayHit{maxDist, -1, -1, x + ca * maxDist, y + sa * maxDist};
 }
 
-bool Game::los(double x1, double y1, double x2, double y2, double minHeight) const {
+bool Game::los(double x1, double y1, double x2, double y2, double minHeight, bool glassClear) const {
     double dx = x2 - x1;
     double dy = y2 - y1;
     double distance = std::hypot(dx, dy);
@@ -887,10 +778,15 @@ bool Game::los(double x1, double y1, double x2, double y2, double minHeight) con
             // rounds hit them as before).
             if (wallHeight[wi] >= minHeight && !(wallTint[wi] & (kTintStep | kTintVoid)) && wallMat[wi] != WallMat::Rack
                 && segmentHitsBox(x1, y1, ca, sa, distance, walls[wi])) {
-                // Sight goes through a window with no glass in it.
-                if (!brokenPanes.empty() && isWindowWall(wi)) {
+                // A window with no glass in it lets anything through; an intact one only an eye, at window height.
+                const bool glassHeight = minHeight >= windows::kLow && minHeight <= windows::kHigh;
+                if ((!brokenPanes.empty() || (glassClear && glassHeight)) && isWindowWall(wi)) {
                     const double t = rayBoxEntry(x1, y1, ca, sa, walls[wi]);
-                    if (t >= 0 && paneBroken(paneKey(wi, x1 + ca * t, y1 + sa * t))) {
+                    const int key = t >= 0 ? paneKey(wi, x1 + ca * t, y1 + sa * t) : -1;
+                    // (For an eye the line's height is known: under the sill or over the lintel it meets wall, broken
+                    // pane or not. Other callers pass a threshold, not a height, and keep "broken lets through".)
+                    // (A threshold of nothing, "any part of you", still goes through an empty frame.)
+                    if (key >= 0 && (glassClear ? (glassHeight || (minHeight < 0.05 && paneBroken(key))) : paneBroken(key))) {
                         continue;
                     }
                 }
@@ -1042,32 +938,38 @@ double Game::groundWallHit(double x0, double y0, double x1, double y1, double hG
     const LevelData& g = levels[0];
     const double dx = x1 - x0, dy = y1 - y0;
     const double len = std::hypot(dx, dy);
-    if (len < 1e-6) {
+    if (len < 1e-6 || g.gridStart.empty()) {
         return -1;
     }
     const double ca = dx / len, sa = dy / len;
     double best = -1;
-    for (size_t i = 0; i < g.walls.size(); i++) {
-        const uint8_t tint = g.wallTint[i];
-        if (tint & kTintStep) {
-            continue;
+    // Along the ground floor's wall grid (it used to test every wall of the ground floor): the first cell with a
+    // hit in it, as far as that cell reaches, holds the nearest one.
+    traverseGrid(x0, y0, ca, sa, len, g.gridW, g.gridH, [&](int cell, double, double tExit) {
+        for (int j = g.gridStart[static_cast<size_t>(cell)]; j < g.gridStart[static_cast<size_t>(cell) + 1]; j++) {
+            const size_t i = static_cast<size_t>(g.gridItems[static_cast<size_t>(j)]);
+            const uint8_t tint = g.wallTint[i];
+            if (tint & kTintStep) {
+                continue;
+            }
+            const double top = g.wallHeight[i] * ((tint & kTintStorey) ? 2.0 : 1.0);
+            if (top <= hGround) {
+                continue;   // the round passes over it
+            }
+            const IRect& r = g.walls[i];
+            if (levelFootprint.contains(r.x + r.width / 2.0, r.y + r.height / 2.0)) {
+                continue;   // this building: the floor you are on stands on it
+            }
+            if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
+                continue;
+            }
+            const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
+            if (best < 0 || t < best) {
+                best = t;
+            }
         }
-        const double top = g.wallHeight[i] * ((tint & kTintStorey) ? 2.0 : 1.0);
-        if (top <= hGround) {
-            continue;   // the round passes over it
-        }
-        const IRect& r = g.walls[i];
-        if (levelFootprint.contains(r.x + r.width / 2.0, r.y + r.height / 2.0)) {
-            continue;   // this building: the floor you are on stands on it
-        }
-        if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
-            continue;
-        }
-        const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
-        if (best < 0 || t < best) {
-            best = t;
-        }
-    }
+        return best >= 0 && best <= tExit;
+    });
     return best;
 }
 
@@ -1093,6 +995,9 @@ double Game::otherFloorWallHit(int level, double x0, double y0, double x1, doubl
         const IRect& r = g.walls[i];
         if (!segmentHitsBox(x0, y0, ca, sa, len, r)) {
             continue;
+        }
+        if (x0 >= r.x && x0 <= r.x + r.width && y0 >= r.y && y0 <= r.y + r.height) {
+            continue;   // it starts inside this one (a round just in through a window): on its way out of it
         }
         const double t = std::max(0.0, rayBoxEntry(x0, y0, ca, sa, r));
         if (best < 0 || t < best) {
@@ -1230,7 +1135,9 @@ bool Game::grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const {
     }
     const double exitT = rayBoxExit(gr.x, gr.y, ca, sa, walls[static_cast<size_t>(h.idx)]);
     const double nx = gr.x + ca * (exitT + 7), ny = gr.y + sa * (exitT + 7);
-    if (!isFree(nx, ny, 5)) {
+    // (Out of an upper floor's window is open air: the street is a storey down.)
+    const bool outOfUpper = levelKind == 1 && !levelFootprint.contains(static_cast<int>(nx), static_cast<int>(ny));
+    if (!outOfUpper && !isFree(nx, ny, 5)) {
         return false;
     }
     const bool intact = !paneBroken(key);

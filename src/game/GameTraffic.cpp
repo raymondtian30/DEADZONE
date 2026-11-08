@@ -117,7 +117,7 @@ void Game::carHits(Car& c) {
         vy = ny * sgn * v + hy * c.speed * 0.25;
     };
     double lx, ly;
-    if (player.health > 0 && player.jumpH < 0.5 && overlap(player.x, player.y, 16, lx, ly)) {
+    if (!offFloorSim && player.health > 0 && player.jumpH < 0.5 && overlap(player.x, player.y, 16, lx, ly)) {
         if (moving > 0.15 && player.carHitT <= 0) {
             throwClear(player.x, player.y, ly, player.knockVX, player.knockVY);
             player.carHitT = 1.0;
@@ -392,7 +392,7 @@ void Game::updateCars(double dt) {
                 const double lx = (px - c.x) * hx + (py - c.y) * hy, ly = -(px - c.x) * hy + (py - c.y) * hx;
                 return lx > bal::CAR_LEN / 2 - 10 && lx < bal::CAR_LEN / 2 + reach + extraLen && std::fabs(ly) < halfW;
             };
-            bool person = player.health > 0 && player.jumpH < 0.5 && ahead(player.x, player.y, 0, bal::CAR_WID / 2 + 26);
+            bool person = !offFloorSim && player.health > 0 && player.jumpH < 0.5 && ahead(player.x, player.y, 0, bal::CAR_WID / 2 + 26);
             for (const Enemy& e : enemies) {
                 person = person || (!e.dead && ahead(e.x, e.y, 0, bal::CAR_WID / 2 + e.radius + 10));
             }
@@ -472,8 +472,10 @@ void Game::updateCars(double dt) {
             vx = vy = 0;
         }
     };
-    slide(player.x, player.y, player.knockVX, player.knockVY, 22, false);
-    player.carHitT = std::max(0.0, player.carHitT - dt);
+    if (!offFloorSim) {
+        slide(player.x, player.y, player.knockVX, player.knockVY, 22, false);
+        player.carHitT = std::max(0.0, player.carHitT - dt);
+    }
     for (Enemy& e : enemies) {
         e.carHitT = std::max(0.0, e.carHitT - dt);
         if (!e.dead) {

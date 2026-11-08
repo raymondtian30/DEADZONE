@@ -84,6 +84,7 @@ struct Player {
     double meleeT = 0;            // seconds left in the swing
     bool meleeStruck = false;     // this swing has already hit (or missed)
     double knockVX = 0, knockVY = 0;   // thrown sideways by a car (decays)
+    bool fallHurts = false;            // out of an upper window: the landing hurts (an ordinary drop does not)
     double carHitT = 0;                // just hit by a car: no second hit until this runs out
 };
 
@@ -191,6 +192,13 @@ struct Enemy {
     double repathT = 0;
     bool needPath = false;
     bool needLong = false;     // the quick path search failed: the next try goes straight to the long one
+    // ---- going to another floor: he walks to the foot of the flight on his own floor, then up or down it ----
+    int stairTo = -1;          // the floor he is going to, or -1
+    Vec2 stairEntry{0, 0};     // the foot of the flight here
+    Vec2 stairArrive{0, 0};    // where he steps off over there
+    Vec2 stairLook{0, 0};      // what he goes to see (or where the player went)
+    double stairLen = 0;       // the flight's length
+    bool stairChase = false;
     double moveSpeed = 0;
     int gait = 0;              // 0 still, 1 sneak, 2 cautious, 3 walk, 4 run
     Vec2 progressPos;
@@ -258,6 +266,7 @@ struct Bullet {
     double vConv = 0.0;     // extra climb per second until the round reaches the crosshair line...
     double convDist = 0.0;  // ...this many units from the muzzle; after that it flies level with that line
     double skyH = -1e9;     // player round: its height without the floor / ceiling clamp (up at a helicopter); unset below -1e8
+    double groundH = 0;     // enemy round: the street's height in the frame it flies in (-1 from the street up at an upper floor)
     double age = 0;
     double speed = cfg::PLAYER_BULLET_SPEED;
     double life = cfg::PLAYER_BULLET_LIFE;

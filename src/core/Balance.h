@@ -130,6 +130,7 @@ inline constexpr double TURN_RATE_ALERT = 7.6;
 // ---- AI scheduling / navigation ----
 inline constexpr double THINK_INTERVAL = 0.16;
 inline constexpr int PATHS_PER_FRAME = 4;
+inline constexpr double LIVE_FLOOR_RANGE = 1720;   // 40 m: floors of buildings this near (and yours) run every frame
 inline constexpr int PATH_EXPAND_QUICK = 9000;  // every search tries this first (most routes need far less)
 inline constexpr int MAX_PATH_EXPAND = 60000;   // one search a frame may go this far: 9000 failed a fifth to a third of
                                                 // cross-map routes on the large maps (worst about 4.6 ms, ESTATE's maze)
@@ -200,6 +201,8 @@ inline constexpr double MEDKIT_TIME = 2.0;        // seconds to use one
 inline constexpr double MEDKIT_HEAL = 75;
 inline constexpr double MEDKIT_MOVE = 0.75;       // walking speed while healing
 inline constexpr double STEP_UP = 0.07;           // a step (in walls) you walk up onto without jumping: gentle slopes, low kerbs
+inline constexpr double FALL_DAMAGE = 30;         // a storey's drop out of an upper window
+inline constexpr double FALL_HURT_SPEED = 4.6;    // ...and 10 more per unit of landing speed over this
 inline constexpr double PERCH_MAX = 0.62;          // tallest prop (in walls) a jump can land on and stand on
 
 // ---- backpack, magazines, ammo boxes and carry weight (core/Pack.h) ----

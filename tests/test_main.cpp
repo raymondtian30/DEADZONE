@@ -376,7 +376,58 @@ struct GameTest {
     // ---- upper-floor windows ----
     IRect footprint() { return game.levelFootprint; }
     bool windowWall(int i) { return game.isWindowWall(i); }
+    windows::Row windowRowOf(int i) { return game.windowRow(i); }
+    std::vector<int> brokenHere() const { return std::vector<int>(game.brokenPanes.begin(), game.brokenPanes.end()); }
+    void breakPaneHere(int key) { game.brokenPanes.insert(key); }
+    bool levelHasWindows(int li) {
+        if (li <= 0 || li >= static_cast<int>(game.levels.size()) || game.levels[static_cast<size_t>(li)].kind != 1) {
+            return false;
+        }
+        const auto& l = game.levels[static_cast<size_t>(li)];
+        for (size_t i = 0; i < l.walls.size(); i++) {
+            if ((l.wallTint[i] & kTintWindows) && l.wallHeight[i] > 0.99f) {
+                return true;
+            }
+        }
+        return false;
+    }
+    bool paneIsBroken(int level, int key) {
+        return level == game.curLevel ? game.paneBroken(key) : game.levels[static_cast<size_t>(level)].brokenPanes.count(key) > 0;
+    }
+    // A window of the floor being played on its building's outside wall: the middle of its glass, a point outside
+    // it (`out` units out) and the pane key of its first pane.
+    bool outerWindow(Vec2& glass, Vec2& outward, int& key, double out) {
+        const IRect f = game.levelFootprint;
+        for (size_t i = 0; i < game.walls.size(); i++) {
+            if (!game.isWindowWall(static_cast<int>(i))) {
+                continue;
+            }
+            const IRect& r = game.walls[i];
+            const bool alongX = r.width >= r.height;
+            const bool onEdge = alongX ? (r.y <= f.y + 2 || r.y + r.height >= f.y + f.height - 2)
+                                       : (r.x <= f.x + 2 || r.x + r.width >= f.x + f.width - 2);
+            if (!onEdge) {
+                continue;
+            }
+            const windows::Row row = game.windowRow(static_cast<int>(i));
+            for (int k = 0; k < row.count; k++) {
+                if (!row.has(k)) {
+                    continue;
+                }
+                const double a = row.windowStart(k) + windows::kWidth * 0.25;
+                const double cx = alongX ? a : r.x + r.width / 2.0, cy = alongX ? r.y + r.height / 2.0 : a;
+                const double sx = alongX ? 0 : (cx < f.x + f.width / 2.0 ? -1 : 1), sy = alongX ? (cy < f.y + f.height / 2.0 ? -1 : 1) : 0;
+                glass = {cx, cy};
+                outward = {cx + sx * out, cy + sy * out};
+                key = game.paneKey(static_cast<int>(i), cx, cy);
+                return key >= 0;
+            }
+        }
+        return false;
+    }
     std::vector<Enemy>& groundEnemies() { return game.levels[0].enemies; }
+    std::vector<Grenade>& groundGrenades() { return game.levels[0].grenades; }
+    std::vector<Car>& groundCars() { return game.levels[0].cars; }
     double groundWallHit(double x0, double y0, double x1, double y1, double h) { return game.groundWallHit(x0, y0, x1, y1, h); }
     void setPitch(double p) { game.player.pitch = p; }
     std::vector<Bullet>& playerBullets() { return game.bullets; }
@@ -448,6 +499,7 @@ struct GameTest {
     int stageOf(double x, double y) { return game.stageAt(x, y); }
     auto lastMarks(int stage) const { return game.lastEnemyMarks(stage); }
     int levelKindOf(int li) const { return game.levels[static_cast<size_t>(li)].kind; }
+    IRect levelFootprintOf(int li) const { return game.levels[static_cast<size_t>(li)].footprint; }
     size_t levelCount() const { return game.levels.size(); }
     IRect gateRect(size_t i) { return game.doors[static_cast<size_t>(game.stages[i].gate)].rect(); }
     bool gateClosed(size_t i) { return game.doors[static_cast<size_t>(game.stages[i].gate)].closed(); }
@@ -684,6 +736,7 @@ struct GameTest {
         return game.grenades.back();
     }
     std::vector<Grenade>& grenades() { return game.grenades; }
+    std::vector<Grenade>& grenadesOn(int li) { return game.levels[static_cast<size_t>(li)].grenades; }
     bool stepGrenade(Grenade& g) { return game.stepGrenadeBody(g).bounced; }   // true: it bounced this step
     // The throw preview's simulation: how many bounces, and where it ends up.
     size_t previewThrow(const Grenade& g, Vec2& end) {
@@ -4257,6 +4310,23 @@ TEST(maps_get_upper_floors_and_basements_joined_by_stairs) {
 }
 
 // A real generated map that has an upper floor or basement.
+// A map with an upper floor whose outside walls have windows (a street building), and the stair up to it.
+static bool findUpperWithWindows(GameTest*& out, Stair& upOut) {
+    for (int layout : {3, 0, 1, 5, 4}) {
+        for (uint64_t seed = 1; seed <= 8; seed++) {
+            auto t = std::make_unique<GameTest>(layout, seed, true);
+            for (const Stair& s : t->stairs()) {
+                if (s.up && t->levelHasWindows(s.toLevel)) {
+                    upOut = s;
+                    out = t.release();
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 static bool findMapWithFloors(GameTest*& out, int minFloors = 1) {
     for (int layout = 2; layout >= 0; layout--) {
         for (uint64_t seed = 1; seed <= 12; seed++) {
@@ -4268,6 +4338,426 @@ static bool findMapWithFloors(GameTest*& out, int minFloors = 1) {
         }
     }
     return false;
+}
+
+TEST(the_ground_floor_keeps_running_while_you_are_upstairs) {
+    // Upstairs: a grenade lying in the street below goes off on time, killing the soldier beside it; the soldiers
+    // below still move, and the traffic too.
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    Stair up{};
+    for (const Stair& s : t->stairs()) {
+        if (s.up) {
+            up = s;
+        }
+    }
+    t->climb(up);
+    CHECK(t->level() != 0 && t->levelKind() == 1);
+    const IRect f = t->footprint();
+    const Vec2 spot{f.x - 400.0, f.y + f.height / 2.0};
+    t->groundEnemies().clear();
+    Rng rng(3);
+    Enemy victim(spot.x + 40, spot.y, rng);
+    victim.health = 40;
+    t->groundEnemies().push_back(victim);
+    Grenade g(spot.x, spot.y, 0, 0, 0.5);
+    g.h = 0.04;
+    g.vh = 0;
+    t->groundGrenades().push_back(g);
+    const size_t cars = t->groundCars().size();
+    std::vector<double> along;
+    for (const Car& c : t->groundCars()) {
+        along.push_back(c.along);
+    }
+    t->run(1.2, {}, [&]() { t->player().health = 100; });
+    CHECK(t->groundGrenades().empty());              // it went off down there
+    CHECK(!t->groundEnemies().empty() && t->groundEnemies()[0].dead);
+    CHECK(t->player().health == 100);                // and not through the floor at you
+    bool moved = cars == 0;
+    for (size_t i = 0; i < cars && i < t->groundCars().size(); i++) {
+        moved = moved || t->groundCars()[i].along != along[i];
+    }
+    CHECK(moved);
+}
+
+TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
+    GameTest* tp = nullptr;
+    Stair up{};
+    CHECK(findUpperWithWindows(tp, up));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->climb(up);
+    CHECK(t->levelKind() == 1);
+    Vec2 glass, outside;
+    int key = -1;
+    CHECK(t->outerWindow(glass, outside, key, 700));
+    if (key < 0) {
+        return;
+    }
+    // You stand just inside the window; a soldier in the street 7 m out looks up at it.
+    const double ix = glass.x - (outside.x - glass.x) / 700 * 40, iy = glass.y - (outside.y - glass.y) / 700 * 40;
+    t->placePlayer(ix, iy, std::atan2(outside.y - iy, outside.x - ix));
+    t->enemies().clear();   // (nobody up here: only the street can shoot)
+    t->groundEnemies().clear();
+    Rng rng(9);
+    Enemy e(outside.x, outside.y, rng);
+    e.facing = std::atan2(iy - outside.y, ix - outside.x);
+    e.aw.alarm();
+    e.stage = -1;
+    t->groundEnemies().push_back(e);
+    t->setGrace(0);
+    double low = 100;
+    t->run(6.0, {}, [&]() { low = std::min(low, t->player().health); t->player().health = std::max(t->player().health, 30.0); });
+    CHECK_MSG(low < 100, "never hit (health %.0f)", low);
+    CHECK(t->paneIsBroken(t->level(), key));   // his rounds came in through the glass
+}
+
+TEST(a_soldier_at_an_upper_window_sees_you_in_the_street_and_shoots) {
+    GameTest* tp = nullptr;
+    Stair up{};
+    CHECK(findUpperWithWindows(tp, up));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->climb(up);
+    const int upper = t->level();
+    Vec2 glass, outside;
+    int key = -1;
+    CHECK(t->outerWindow(glass, outside, key, 600));
+    if (key < 0) {
+        return;
+    }
+    t->enemies().clear();
+    Stair down{};
+    for (const Stair& s : t->stairs()) {
+        if (!s.up) {
+            down = s;
+        }
+    }
+    t->climb(down);
+    CHECK(t->level() == 0);
+    t->enemies().clear();
+    for (size_t li = 1; li < t->levelCount(); li++) {
+        t->enemiesOn(static_cast<int>(li)).clear();
+    }
+    // You in the street 6 m out; a soldier just inside the window above, looking down at you.
+    t->placePlayer(outside.x, outside.y, 0);
+    const double ix = glass.x - (outside.x - glass.x) / 600 * 40, iy = glass.y - (outside.y - glass.y) / 600 * 40;
+    Enemy& e = t->addEnemyOn(upper, ix, iy, std::atan2(outside.y - iy, outside.x - ix));
+    e.aw.alarm();
+    e.stage = -1;
+    t->setGrace(0);
+    double low = 100;
+    t->run(6.0, {}, [&]() { low = std::min(low, t->player().health); t->player().health = std::max(t->player().health, 30.0); });
+    CHECK_MSG(low < 100, "never hit (health %.0f)", low);
+    CHECK(t->paneIsBroken(upper, key));   // out through his own window's glass
+}
+
+TEST(a_soldier_sees_you_through_intact_glass_but_not_below_the_sill) {
+    GameTest t;
+    t.setMap({{1500, 600, 30, 1200}});
+    t.setTint(4, kTintWindows);
+    const windows::Row row = t.windowRowOf(4);
+    CHECK(row.count > 0);
+    const double wy = row.windowStart(0) + windows::kWidth * 0.25;
+    Enemy& e = t.addEnemy(1100, wy, 0, bal::Personality::Cautious);
+    e.aw.alarm();
+    t.placePlayer(1600, wy, cfg::kPi);
+    t.setGrace(0);
+    t.run(0.3, {}, [&]() { t.player().health = 100; });
+    CHECK(t.enemy(0).canSee);                      // standing: his head is in the glass
+    InputState crouch;
+    crouch.crouch = true;
+    t.run(0.6, crouch, [&]() { t.player().health = 100; });
+    CHECK(!t.enemy(0).canSee);                     // crouched under the sill
+}
+
+TEST(from_the_street_a_round_goes_in_at_an_upper_window_and_hits_whoever_is_behind_it) {
+    GameTest* tp = nullptr;
+    Stair up{};
+    CHECK(findUpperWithWindows(tp, up));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->climb(up);
+    const int upper = t->level();
+    Vec2 glass, outside;
+    int key = -1;
+    CHECK(t->outerWindow(glass, outside, key, 300));
+    if (key < 0) {
+        return;
+    }
+    t->enemies().clear();
+    Stair down{};
+    for (const Stair& s : t->stairs()) {
+        if (!s.up) {
+            down = s;
+        }
+    }
+    t->climb(down);
+    t->enemies().clear();
+    for (size_t li = 1; li < t->levelCount(); li++) {
+        t->enemiesOn(static_cast<int>(li)).clear();
+    }
+    const double ix = glass.x - (outside.x - glass.x) / 300 * 30, iy = glass.y - (outside.y - glass.y) / 300 * 30;
+    Enemy& e = t->addEnemyOn(upper, ix, iy, 0);
+    e.health = 1e6;
+    e.aw.state = AwareState::Unaware;
+    t->placePlayer(outside.x, outside.y, std::atan2(glass.y - outside.y, glass.x - outside.x));
+    t->run(0.6, {}, [&]() { t->player().health = 100; });   // (off the flight: the eye settles back to standing)
+    CHECK(t->eyeFrac() < 0.6);   // (standing in the street, not up on something)
+    const double d = 300;
+    t->player().pitch = std::atan2((1.0 + 0.55 - t->eyeFrac()) * cfg::WALL_WORLD_HEIGHT, d);
+    t->setGrace(0);
+    const double h0 = t->enemiesOn(upper)[0].health;
+    for (int i = 0; i < 6; i++) {
+        t->shoot();
+        t->run(0.3, {}, [&]() { t->player().health = 100; });
+    }
+    CHECK(t->paneIsBroken(upper, key));
+    CHECK_MSG(t->enemiesOn(upper)[0].health < h0, "not hit behind the window");
+}
+
+TEST(a_grenade_goes_out_of_an_upper_window_and_off_in_the_street_and_one_comes_in) {
+    GameTest* tp = nullptr;
+    Stair up{};
+    CHECK(findUpperWithWindows(tp, up));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->climb(up);
+    const int upper = t->level();
+    Vec2 glass, outside;
+    int key = -1;
+    CHECK(t->outerWindow(glass, outside, key, 200));
+    if (key < 0) {
+        return;
+    }
+    t->enemies().clear();
+    t->groundEnemies().clear();
+    // A soldier in the street under the window; a grenade lobbed out of it at window height.
+    Rng rng(4);
+    const double ux0 = (outside.x - glass.x) / 200, uy0 = (outside.y - glass.y) / 200;
+    Enemy below(glass.x + ux0 * 280, glass.y + uy0 * 280, rng);   // about where it comes down
+    below.health = 60;
+    below.stun = 30;   // (held there: a soldier who sees it coming runs)
+    t->groundEnemies().push_back(below);
+    const double ux = (outside.x - glass.x) / 200, uy = (outside.y - glass.y) / 200;
+    const Vec2 inside{glass.x - ux * 60, glass.y - uy * 60};
+    t->placePlayer(inside.x - ux * 100, inside.y - uy * 100, std::atan2(uy, ux));
+    Grenade g(inside.x, inside.y, ux * 260, uy * 260, 2.0);
+    g.h = 0.55;
+    g.vh = 0.3;
+    t->grenades().push_back(g);
+    t->run(2.6, {}, [&]() { t->player().health = 100; });
+    CHECK(t->paneIsBroken(upper, key));                      // out through the glass
+    CHECK(t->grenades().empty());
+    CHECK_MSG(!t->groundEnemies().empty() && t->groundEnemies()[0].dead, "the man below was not caught");
+    // Back down in the street: one thrown up in at a window goes off up there.
+    Stair down{};
+    for (const Stair& s : t->stairs()) {
+        if (!s.up) {
+            down = s;
+        }
+    }
+    t->climb(down);
+    t->enemies().clear();
+    t->enemiesOn(upper).clear();
+    Vec2 g2, o2;
+    int key2 = -1;
+    // (another window: the first one is broken)
+    Enemy inner(glass.x - ux * 300, glass.y - uy * 300, rng);   // about where it comes to rest inside
+    inner.health = 60;
+    inner.stun = 30;
+    t->enemiesOn(upper).push_back(inner);
+    t->placePlayer(outside.x, outside.y, 0);
+    t->run(0.6, {}, [&]() { t->player().health = 100; });
+    Grenade up2(outside.x, outside.y, -ux * 420, -uy * 420, 2.5);
+    up2.h = 1.5;
+    up2.vh = 0.9;
+    t->grenades().push_back(up2);
+    t->run(3.0, {}, [&]() { t->player().health = 100; });
+    (void)g2; (void)o2; (void)key2;
+    CHECK(t->grenades().empty());
+    CHECK_MSG(!t->enemiesOn(upper).empty() && t->enemiesOn(upper)[0].dead, "the man upstairs was not caught");
+}
+
+TEST(a_blast_throws_men_out_of_an_upper_window_dead_or_alive) {
+    GameTest* tp = nullptr;
+    Stair up{};
+    CHECK(findUpperWithWindows(tp, up));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->climb(up);
+    Vec2 glass, outside;
+    int key = -1;
+    CHECK(t->outerWindow(glass, outside, key, 200));
+    if (key < 0) {
+        return;
+    }
+    const double ux = (outside.x - glass.x) / 200, uy = (outside.y - glass.y) / 200;
+    for (int pass = 0; pass < 2; pass++) {
+        t->enemies().clear();
+        t->groundEnemies().clear();
+        Rng rng(6);
+        Enemy e(glass.x - ux * 45, glass.y - uy * 45, rng);
+        e.health = pass == 0 ? 1000 : 5;   // a tough one lives through it, the other does not
+        e.stun = 30;
+        e.stage = -1;
+        t->enemies().push_back(e);
+        t->placePlayer(glass.x - ux * 600, glass.y - uy * 600, 0);
+        t->explodeAt(glass.x - ux * 120, glass.y - uy * 120);
+        CHECK(t->enemies().empty());                       // gone out of the window
+        CHECK(t->groundEnemies().size() == 1);
+        if (t->groundEnemies().empty()) {
+            continue;
+        }
+        const Enemy& o = t->groundEnemies()[0];
+        CHECK(std::hypot(o.x - glass.x, o.y - glass.y) > 30 && (o.x - glass.x) * ux + (o.y - glass.y) * uy > 0);
+        CHECK((pass == 1) == o.dead);
+        if (pass == 0) {
+            CHECK(o.health < 1000 - 35 + 1e-6 && o.stun >= 2.0);   // hurt by the blast and the fall
+        }
+    }
+}
+
+TEST(you_can_jump_out_of_a_broken_upper_window_and_the_fall_hurts) {
+    GameTest* tp = nullptr;
+    Stair up{};
+    CHECK(findUpperWithWindows(tp, up));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->climb(up);
+    Vec2 glass, outside;
+    int key = -1;
+    CHECK(t->outerWindow(glass, outside, key, 200));
+    if (key < 0) {
+        return;
+    }
+    t->enemies().clear();
+    t->groundEnemies().clear();
+    const double ux = (outside.x - glass.x) / 200, uy = (outside.y - glass.y) / 200;
+    // An intact pane: a jump at it is stopped.
+    t->placePlayer(glass.x - ux * 60, glass.y - uy * 60, std::atan2(uy, ux));
+    t->run(0.6);
+    InputState go;
+    go.forward = true;
+    t->run(0.1, go);
+    t->jumpKey();
+    t->run(0.7, go);
+    CHECK(t->level() != 0);
+    // Broken: through it and down into the street, hurt by the fall.
+    t->breakPaneHere(key);
+    t->placePlayer(glass.x - ux * 60, glass.y - uy * 60, std::atan2(uy, ux));
+    t->run(0.6);
+    const double hp = t->player().health;
+    t->run(0.1, go);
+    t->jumpKey();
+    t->run(0.7, go);
+    t->run(1.5);
+    CHECK(t->level() == 0);
+    CHECK((t->player().x - glass.x) * ux + (t->player().y - glass.y) * uy > 20);   // outside, under the window
+    CHECK(t->player().health < hp && t->player().health > 0);
+}
+
+TEST(a_grenade_on_a_far_floor_still_goes_off) {
+    GameTest* tp = nullptr;
+    Stair up{};
+    CHECK(findUpperWithWindows(tp, up));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    const int li = up.toLevel;
+    const IRect f = t->levelFootprintOf(li);
+    t->placePlayer(f.x - 2500.0 > 100 ? f.x - 2500.0 : f.x + f.width + 2500.0, f.y + f.height / 2.0, 0);   // well over 40 m off
+    Grenade g(f.x + f.width / 2.0, f.y + f.height / 2.0, 0, 0, 0.6);
+    g.h = 0.04;
+    g.vh = 0;
+    t->grenadesOn(li).push_back(g);
+    t->run(2.0, {}, [&]() { t->player().health = 100; });
+    CHECK(t->grenadesOn(li).empty());
+}
+
+TEST(a_wall_between_floors_still_hides_you) {
+    GameTest* tp = nullptr;
+    Stair up{};
+    CHECK(findUpperWithWindows(tp, up));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->climb(up);
+    const IRect f = t->footprint();
+    // In the middle of the building, a soldier outside: walls all round, no window between.
+    t->placePlayer(f.x + f.width / 2.0, f.y + f.height / 2.0, 0);
+    t->enemies().clear();
+    t->groundEnemies().clear();
+    Rng rng(9);
+    Enemy e(f.x - 900.0, f.y + f.height / 2.0, rng);
+    e.facing = 0;
+    e.aw.alarm();
+    t->groundEnemies().push_back(e);
+    t->setGrace(0);
+    double low = 100;
+    t->run(4.0, {}, [&]() { low = std::min(low, t->player().health); });
+    (void)low;
+    CHECK(!t->groundEnemies().empty() && !t->groundEnemies()[0].canSee);
+}
+
+TEST(a_soldier_on_the_stairs_can_be_shot) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->enemies().clear();
+    const Stair st = t->stairs()[0];
+    Rng rng(5);
+    Transit tr{Enemy(0, 0, rng), t->level(), 30, {0, 0}, {0, 0}, false};
+    tr.arrive = t->stairExitHere(st);
+    // Find the moment he is a third of the way down the flight toward this floor.
+    Enemy w = tr.enemy;
+    double rise = 0;
+    double when = -1;
+    for (double left = 10; left >= 0; left -= 0.05) {
+        tr.t = left;
+        if (t->transitOnFlight(tr, w, rise) && std::fabs(rise) < 0.67) {
+            when = left;
+            break;
+        }
+    }
+    CHECK(when > 0);
+    if (when < 0) {
+        return;
+    }
+    tr.enemy.health = 1e6;
+    t->transits().push_back(tr);
+    t->transits().back().t = when;
+    t->transitOnFlight(t->transits().back(), w, rise);
+    // Stand back from the foot of the flight, aim at his chest, fire.
+    const Vec2 foot = tr.arrive;
+    const double ang = std::atan2(w.y - foot.y, w.x - foot.x);
+    t->placePlayer(foot.x - std::cos(ang) * 120, foot.y - std::sin(ang) * 120, ang);
+    const double d = std::hypot(w.x - t->player().x, w.y - t->player().y);
+    t->player().pitch = std::atan2((rise + 0.5 - t->eyeFrac()) * cfg::WALL_WORLD_HEIGHT, d);
+    t->shoot();
+    t->run(0.1, {}, [&]() { if (!t->transits().empty()) t->transits().back().t = when; });   // (held on the treads)
+    CHECK_MSG(!t->transits().empty() && t->transits().back().enemy.health < 1e6, "not hit on the stairs");
 }
 
 TEST(a_soldier_coming_down_or_up_the_stairs_is_seen_walking_the_flight) {
@@ -4918,8 +5408,7 @@ TEST(enemies_hunting_you_follow_you_up_the_stairs) {
     chaser->dead = false;
     t->climb(st);
     CHECK(t->level() == st.toLevel);
-    CHECK(t->transitCount() >= 1);                    // it is on the stairs behind us
-    bool gone = true, arrived = false;
+    bool gone = true, arrived = false;                // it runs for the stairs behind us (on the floor below)
     for (const Enemy& e : t->activeEnemies()) {
         gone = gone && e.id != id;
     }
@@ -4949,8 +5438,11 @@ TEST(a_loud_noise_by_the_stairs_brings_down_soldiers_from_the_floor_above) {
     t->emit(cx + 60, cy, 60);                         // a footstep-level noise: too quiet to carry upstairs
     CHECK(t->floorEnemies(toLevel) == before);
     t->emit(cx + 60, cy, 118);                        // a gunshot
-    CHECK(t->transitCount() >= 1);
-    CHECK(t->floorEnemies(toLevel) < before);
+    int going = 0;                                    // up there, somebody heads for the flight down
+    for (const Enemy& e : t->enemiesOn(static_cast<int>(toLevel))) {
+        going += e.stairTo == t->level();
+    }
+    CHECK(going >= 1);
     t->run(12.0);
     // Somebody who was upstairs is now down here, looking into it.
     bool down = false;
@@ -5078,9 +5570,9 @@ TEST(a_soldier_on_the_ground_cannot_be_shot_from_an_upper_window_but_a_shot_is_h
         t->run(4.0);
         bool left = true;
         for (const Enemy& e : t->groundEnemies()) {
-            left = left && e.id != otherId;
+            left = left && (e.id != otherId || e.stairTo >= 0);
         }
-        CHECK(left);                                  // then off to the stairs (or already up here)
+        CHECK(left);                                  // then off to the stairs (walking there, on them, or up here)
     }
 }
 

@@ -2,11 +2,13 @@
 #include <cmath>
 
 #include "game/Game.h"
+#include "game/RayMath.h"
 #include "core/Pack.h"
 #include "world/Materials.h"
 #include "gfx/Canvas.h"
 
 using namespace cfg;
+using raymath::rayBoxExit;
 
 // ============================================================
 // SHOOTING / RELOADING
@@ -997,6 +999,7 @@ Vec2 Game::barrelToScreen() const {
 
 void Game::updateGame(double dt) {
     flushProfile();   // what the last frame earned, written once
+    playerLevel_ = curLevel;
     smoothGov_.step(dt, settings_.smoothing);
     refreshWindowRows();
     timeNow += dt;
@@ -1153,6 +1156,29 @@ void Game::updateGame(double dt) {
             }
         }
     }
+    // Out of an upper floor's broken window: jumping into the opening (feet up at the sill) carries you out, and
+    // you drop a storey to the street (the ground floor takes over; the fall hurts on landing).
+    if (levelKind == 1 && curLevel > 0 && player.jumpH >= windows::kLow - 0.08) {
+        const double mx = nextX - oldX, my = nextY - oldY, ml = std::hypot(mx, my);
+        if (ml > 0.5 && std::hypot(player.x - oldX, player.y - oldY) < ml * 0.5) {
+            const double ca = mx / ml, sa = my / ml;
+            const RayHit h = raycast(player.x, player.y, std::atan2(sa, ca), 45, player.jumpH + 0.05);
+            if (h.idx >= 0 && isWindowWall(h.idx)) {
+                const int key = paneKey(h.idx, h.hx, h.hy);
+                const double exitT = rayBoxExit(player.x, player.y, ca, sa, walls[static_cast<size_t>(h.idx)]);
+                const double ox = player.x + ca * (exitT + 26), oy = player.y + sa * (exitT + 26);
+                if (key >= 0 && paneBroken(key) && !levelFootprint.contains(static_cast<int>(ox), static_cast<int>(oy))
+                    && floorFree(0, ox, oy, 22)) {   // (somewhere to land: not on top of a wall or a car down there)
+                    const double feet = player.jumpH;
+                    switchLevel(0, {ox, oy}, true);
+                    player.jumpH = 1.0 + feet;   // a storey over the street, falling
+                    player.jumpV = 0;
+                    player.fallHurts = true;
+                    shootMsg("OUT OF THE WINDOW");   // (the jump below takes it from here: you fall)
+                }
+            }
+        }
+    }
     // The jump itself: a fall ends on the ground or on top of the prop underfoot, and walking off an edge drops you.
     {
         const double support = supportAt(player.x, player.y, 22);
@@ -1165,6 +1191,17 @@ void Game::updateGame(double dt) {
                 const double impact = -player.jumpV;
                 player.jumpH = support;
                 player.jumpV = 0;
+                // A storey's drop out of a window hurts (about a third of your health); jumping off a ledge, a hill or
+                // a crate does not.
+                if (player.fallHurts) {
+                    player.fallHurts = false;
+                    const bool wasAlive = player.health > 0;
+                    player.health = std::max(0.0, player.health - bal::FALL_DAMAGE - std::max(0.0, impact - bal::FALL_HURT_SPEED) * 10);
+                    shake = std::max(shake, 10.0);
+                    if (wasAlive && player.health <= 0) {
+                        deathCause = "FELL";
+                    }
+                }
                 playerNoise(48 + std::min(22.0, impact * 10), sound::Category::Footstep, "LANDING");
                 recoil = std::min(14.0, recoil + 3);
                 if (!isFree(player.x, player.y, 22, footClear())) {
@@ -1337,7 +1374,13 @@ bool Game::grenadeSolid(size_t i) const {
     if (wallHeight[i] <= 0 || (wallTint[i] & kTintStep)) {
         return false;   // gone, or a stair tread
     }
-    if ((wallTint[i] & kTintVoid) || structuralMat(wallMat[i])) {
+    if (wallTint[i] & kTintVoid) {
+        // The air round an upper floor: a throw out of a window falls through it. (Void inside the building, the
+        // rail round a stair opening, still turns a throw back.)
+        const IRect& v = walls[i];
+        return !(levelKind == 1 && !levelFootprint.contains(v.x + v.width / 2, v.y + v.height / 2));
+    }
+    if (structuralMat(wallMat[i])) {
         return true;
     }
     const WallMat m = wallMat[i];
@@ -1450,6 +1493,9 @@ bool Game::grenadeBlocked(double x, double y, double h) const {
 double Game::grenadeFloor(double x, double y, double h) const {
     if (x <= 0 || x >= mapW || y <= 0 || y >= mapH) {
         return 0;
+    }
+    if (levelKind == 1 && !levelFootprint.contains(static_cast<int>(x), static_cast<int>(y))) {
+        return -1.0;   // out of an upper floor's window: the street is a storey down
     }
     double top = 0;
     const int px = static_cast<int>(x), py = static_cast<int>(y);
@@ -1585,8 +1631,34 @@ void Game::updateGrenades(double dt) {
         bool hard = false;
         int glass = -1;
         gr.stepAcc += dt;
-        while (gr.stepAcc >= bal::GRENADE_STEP) {   // fixed steps: the same flight the preview drew
+        while (gr.stepAcc >= bal::GRENADE_STEP && gr.toLevel < 0) {   // fixed steps: the same flight the preview drew
             gr.stepAcc -= bal::GRENADE_STEP;
+            // From the street up into a building's upper storey: through a window it goes on in that floor.
+            if (levelKind == 0 && gr.h > 1.0) {
+                const double nx = gr.x + gr.vx * bal::GRENADE_STEP, ny = gr.y + gr.vy * bal::GRENADE_STEP;
+                for (size_t li = 1; li < levels.size() && gr.toLevel < 0; li++) {
+                    // (its box meets the facade 5 units before its middle does: grown by that much)
+                    const IRect& f0 = levels[li].footprint;
+                    const IRect f{f0.x - 6, f0.y - 6, f0.width + 12, f0.height + 12};
+                    if (levels[li].kind != 1 || f.contains(static_cast<int>(gr.x), static_cast<int>(gr.y))
+                        || !f.contains(static_cast<int>(nx), static_cast<int>(ny))) {
+                        continue;
+                    }
+                    const double sp = std::max(1e-6, std::hypot(gr.vx, gr.vy));
+                    const int key = viewPaneAt(floorView(static_cast<int>(li)), nx + gr.vx / sp * 12, ny + gr.vy / sp * 12, gr.h - 1.0);
+                    if (key >= 0) {
+                        breakPaneOn(static_cast<int>(li), key, nx, ny, gr.h);
+                        // Through: set down just inside the glass (past the wall's thickness).
+                        const double in = 40;
+                        gr.x = nx + gr.vx / sp * in;
+                        gr.y = ny + gr.vy / sp * in;
+                        gr.toLevel = static_cast<int>(li);
+                    }
+                }
+                if (gr.toLevel >= 0) {
+                    break;
+                }
+            }
             const GrenadeStep st = stepGrenadeBody(gr);
             hard = hard || st.hard;
             if (st.glass >= 0) {
@@ -1633,6 +1705,24 @@ void Game::updateGrenades(double dt) {
                     }
                 }
             }
+        }
+    }
+    // Through a window to another floor: out of an upper floor into the street below, or in from the street.
+    for (size_t i = 0; i < grenades.size();) {
+        Grenade& g = grenades[i];
+        const bool out = levelKind == 1 && !levelFootprint.contains(static_cast<int>(g.x), static_cast<int>(g.y))
+                && !levels.empty() && curLevel != 0;
+        if (!out && g.toLevel < 0) {
+            i++;
+            continue;
+        }
+        Grenade moved = g;
+        const int to = out ? 0 : g.toLevel;
+        moved.h += out ? 1.0 : -1.0;   // (heights are over the floor it flies in)
+        moved.toLevel = -1;
+        grenades.erase(grenades.begin() + static_cast<std::ptrdiff_t>(i));
+        if (to >= 0 && to < static_cast<int>(levels.size()) && to != curLevel) {
+            levels[static_cast<size_t>(to)].grenades.push_back(moved);
         }
     }
     for (size_t i = 0; i < grenades.size();) {
@@ -1717,8 +1807,8 @@ void Game::flashbangAt(double x, double y) {
         }
     }
 
-    // The player.
-    double d = std::hypot(player.x - x, player.y - y);
+    // The player (not through a floor: a flashbang on another floor is only heard).
+    double d = offFloorSim ? 1e9 : std::hypot(player.x - x, player.y - y);
     if (d < bal::FLASH_RADIUS && los(x, y, player.x, player.y, 0.0)) {
         double rel = std::fabs(normAng(std::atan2(y - player.y, x - player.x) - player.angle));
         double facing = rel < kPi / 2 ? 1.0 - rel / kPi : bal::FLASH_BEHIND_FACTOR;
@@ -1812,6 +1902,17 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
     if (!settings_.gore) {
         return;
     }
+    if (offFloorSim) {
+        // On another floor: no droplets (they fly in your floor's frame), only the pool where he fell.
+        if (big) {
+            const Vec2 at{x, y};
+            for (int k = 0; k < 30; k++) {
+                const double a = rand.nextDouble() * kPi * 2, r = PAINT_CELL * 2.0 * std::sqrt(rand.nextDouble());
+                stainBlood(x + std::cos(a) * r, y + std::sin(a) * r, 0, &at);
+            }
+        }
+        return;
+    }
     const double base = std::atan2(y - fromY, x - fromX);
     const int drops = static_cast<int>(7 + amount * (big ? 16 : 8));
     for (int i = 0; i < drops; i++) {
@@ -1861,7 +1962,7 @@ void Game::explode(double x, double y) {
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.35 + rand.nextDouble() * 0.5,
                    i < 14 ? RGBA(255, 190 + rand.nextInt(50), 90) : RGBA(90, 86, 80, 200), 3 + rand.nextInt(5));
         p.vz = 0.4 + rand.nextDouble() * 1.6;
-        p.height01 = 0.12;
+        p.height01 = 0.12 + offFloorRise();   // (gone off on another floor: drawn at its height from yours)
         particles.push_back(p);
     }
     blast(x, y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE, "BLOWN UP BY YOUR OWN GRENADE");
@@ -1884,9 +1985,58 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
             }
         }
     }
+    // Up on an upper floor, a man thrown at a window goes out of it (the glass with him), dead or alive, and lands in
+    // the street a storey down: a body falls there, a living man is hurt by the fall, stunned, and fights on below.
+    if (levelKind == 1 && !levels.empty() && curLevel != 0) {
+        for (size_t i = enemies.size(); i-- > 0;) {
+            Enemy& e = enemies[i];
+            const double d = std::hypot(e.x - x, e.y - y);
+            if (d >= radius * 0.7 || d < 1 || !los(x, y, e.x, e.y)) {
+                continue;
+            }
+            const double ca = (e.x - x) / d, sa = (e.y - y) / d;
+            const RayHit h = raycast(e.x, e.y, std::atan2(sa, ca), 110, 0.5);
+            if (h.idx < 0 || !isWindowWall(h.idx)) {
+                continue;
+            }
+            const int key = paneKey(h.idx, h.hx, h.hy);
+            const double exitT = rayBoxExit(e.x, e.y, ca, sa, walls[static_cast<size_t>(h.idx)]);
+            const double ox = e.x + ca * (exitT + 40), oy = e.y + sa * (exitT + 40);
+            if (key < 0 || levelFootprint.contains(static_cast<int>(ox), static_cast<int>(oy)) || !floorFree(0, ox, oy, e.radius)) {
+                continue;   // a wall between rooms, not out of the building, or nowhere to land below
+            }
+            breakPane(key, h.hx, h.hy);
+            Enemy out = e;
+            out.x = ox;
+            out.y = oy;
+            out.knockVX = out.knockVY = 0;
+            out.hasGoal = false;
+            out.path.clear();
+            out.stairTo = -1;
+            const double k = 300 * (1 - 0.6 * d / radius);
+            if (!out.dead) {
+                out.health -= 35;   // the fall
+                out.stun = std::max(out.stun, 2.0);
+                out.flash = 0.12;
+                if (out.health <= 0) {
+                    killEnemy(e, false);   // (credited here, where the blast was)
+                    out = e;
+                    out.x = ox;
+                    out.y = oy;
+                }
+            }
+            if (out.dead) {
+                // The body starts a storey up over the street and falls (stepped with the ground floor).
+                out.rag.start(ox, oy, WALL_WORLD_HEIGHT, out.facing, 0.52 * WALL_WORLD_HEIGHT, 0);
+                out.rag.pushAll(ca * k, sa * k, 60);
+            }
+            levels[0].enemies.push_back(out);
+            enemies.erase(enemies.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
     // The blast hurts you exactly like it hurts them: point blank is lethal.
     double pd = std::hypot(player.x - x, player.y - y);
-    if (pd < radius && los(x, y, player.x, player.y)) {
+    if (!offFloorSim && pd < radius && los(x, y, player.x, player.y)) {   // (a blast on another floor: not through it)
         double dmg = damage * (1 - pd / radius) + 15;
         const bool wasAlive = player.health > 0;
         player.health = std::max(0.0, player.health - dmg);
@@ -2241,6 +2391,10 @@ void Game::updateProjectiles(double dt) {
                 continue;
             }
         }
+        // Up into a building's upper storey from the street: through a window into that floor, or into its wall.
+        if (bullet.storey == 0 && curLevel == 0 && bullet.skyH > 1.0 && !roundIntoUpperFloor(bullet, sky0)) {
+            continue;
+        }
         // Gone up or down a stairwell: it flies in the floor there.
         if (bullet.storey != 0) {
             if (flyWellRound(bullet)) {
@@ -2375,6 +2529,48 @@ void Game::updateProjectiles(double dt) {
                 break;
             }
         }
+        // A soldier on a flight of stairs (between floors: a Transit, drawn on the treads) can be shot there too.
+        for (size_t ti = 0; !hit && ti < transits.size(); ti++) {
+            Enemy walker = transits[ti].enemy;   // (placed on the treads by transitOnFlight)
+            double rise = 0;
+            if (!transitOnFlight(transits[ti], walker, rise)) {
+                continue;
+            }
+            for (const BulletLeg& leg : path.legs) {
+                Bullet probe = bullet;
+                probe.px = leg.x0;
+                probe.py = leg.y0;
+                probe.x = leg.x1;
+                probe.y = leg.y1;
+                const double rel = bullet.height01 - rise;   // the round's height over the tread he is on
+                if (std::fabs(rel - 0.52) >= 0.32 || !lineHits(probe, walker)) {
+                    continue;
+                }
+                const bool head = rel > 0.74;
+                hitSound();
+                Impact flesh(walker.x, walker.y, bullet.verticalSpread);
+                flesh.height01 = bullet.height01;
+                impacts.push_back(flesh);
+                shotsHit++;
+                hitMarkerT = 0.22;
+                Transit& tr = transits[ti];
+                tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
+                tr.enemy.flash = 0.12;
+                if (tr.enemy.health <= 0) {
+                    // Down on the flight: he falls where he was, on this floor.
+                    Enemy body = tr.enemy;
+                    body.x = walker.x;
+                    body.y = walker.y;
+                    body.health = 1;
+                    transits.erase(transits.begin() + static_cast<std::ptrdiff_t>(ti));
+                    enemies.push_back(body);
+                    killEnemy(enemies.back(), head);
+                    hitMarkerKill = true;
+                }
+                hit = true;
+                break;
+            }
+        }
         if (!hit && bulletHitsCar(bullet, path, h0)) {
             hit = true;
         }
@@ -2461,8 +2657,8 @@ void Game::updateProjectiles(double dt) {
         }
         const double eh0 = bullet.height01;   // (a round from a hill comes down along its flight)
         bullet.height01 += bullet.vVel * dt;
-        if (bullet.height01 <= 0.0) {
-            // Into the ground (a miss fired down a hill): it stops there.
+        if (bullet.height01 <= bullet.groundH) {
+            // Into the ground (a miss fired down a hill, or down from a window): it stops there.
             Impact dirt(bullet.x, bullet.y);
             dirt.height01 = 0.02;
             impacts.push_back(dirt);
