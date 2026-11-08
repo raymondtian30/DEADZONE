@@ -17,7 +17,8 @@ constexpr int kDoorW = 135;
 constexpr int kOpenW = 170;
 constexpr int kTintCount = 5;
 
-const char* const kLayoutNames[MapGenerator::kLayoutCount] = {"COMPOUND", "WAREHOUSE", "OFFICE", "TOWN", "HARBOR", "ESTATE", "REFINERY", "BORDER"};
+const char* const kLayoutNames[MapGenerator::kLayoutCount] = {
+        "COMPOUND", "WAREHOUSE", "OFFICE", "TOWN", "HARBOR", "ESTATE", "REFINERY", "BORDER", "COMPLEX"};
 
 enum Side { kTop = 1, kBottom = 2, kLeft = 4, kRight = 8 };
 
@@ -32,7 +33,7 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
     // The large maps are bigger than the standard 4800 x 3600.
     static const int kSizes[MapGenerator::kLayoutCount][2] = {
         {cfg::MAP_W, cfg::MAP_H}, {cfg::MAP_W, cfg::MAP_H}, {cfg::MAP_W, cfg::MAP_H}, {cfg::MAP_W, cfg::MAP_H},
-        {7200, 4800}, {7200, 5400}, {7200, 4800}, {9600, 3600}};
+        {7200, 4800}, {7200, 5400}, {7200, 4800}, {9600, 3600}, {cfg::MAP_W, cfg::MAP_H}};
     gen.mapW_ = kSizes[layout][0];
     gen.mapH_ = kSizes[layout][1];
     gen.L.paint.assign(static_cast<size_t>(gen.mapW_ / PAINT_CELL) * (gen.mapH_ / PAINT_CELL), kPaintNone);
@@ -45,7 +46,8 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         case 4: gen.buildHarbor(); break;
         case 5: gen.buildEstate(); break;
         case 6: gen.buildRefinery(); break;
-        default: gen.buildBorder(); break;
+        case 7: gen.buildBorder(); break;
+        default: gen.buildComplex(); break;
     }
     gen.tallCover();
     gen.furnishRooms();
@@ -329,6 +331,76 @@ void MapGenerator::buildOffice() {
 
 }
 
+// One building, nothing else: a 4x3 of wings around a hallway grid. Each wing
+// is a different kind of room (offices, cubicles, stores, a mess, barracks,
+// a server room, a briefing hall, lockers), so a kill in one room is walls
+// away from the next. Corridors run to the outer wall so the perimeter doors
+// open onto hall, not into a room.
+void MapGenerator::buildComplex() {
+    L.baseZone = ZoneType::Interior;
+    const int half = 100;   // 200-wide halls
+    const int cx[3] = {1200 + range(-80, 80), 2400 + range(-80, 80), 3600 + range(-80, 80)};
+    const int cy[2] = {1200 + range(-70, 70), 2400 + range(-70, 70)};
+    const int bx[5] = {kBorder, cx[0], cx[1], cx[2], mapW_ - kBorder};
+    const int by[4] = {kBorder, cy[0], cy[1], mapH_ - kBorder};
+    L.spawn = {static_cast<double>(cx[1]), static_cast<double>(cy[0])};
+
+    // 0 offices, 1 cubicles, 2 storage, 3 mess, 4 server, 5 barracks, 6 briefing, 7 lockers
+    std::vector<int> types = {0, 0, 1, 2, 2, 3, 4, 5, 5, 6, 7, 1};
+    for (size_t i = types.size(); i > 1; i--) {
+        std::swap(types[i - 1], types[rand_.nextInt(static_cast<int>(i))]);
+    }
+
+    int t = 0;
+    for (int row = 0; row < 3; row++) {
+        for (int col = 0; col < 4; col++) {
+            const int x0 = bx[col] + (col > 0 ? half : 0);
+            const int x1 = bx[col + 1] - (col < 3 ? half : 0);
+            const int y0 = by[row] + (row > 0 ? half : 0);
+            const int y1 = by[row + 1] - (row < 2 ? half : 0);
+            const IRect block{x0, y0, x1 - x0, y1 - y0};
+            const int sides = (row > 0 ? kTop : 0) | (row < 2 ? kBottom : 0) | (col > 0 ? kLeft : 0) | (col < 3 ? kRight : 0);
+            const int type = types[static_cast<size_t>(t++)];
+            const IRect inner{block.x + kOuterT, block.y + kOuterT, block.width - 2 * kOuterT, block.height - 2 * kOuterT};
+            if (type == 1) {
+                building(block, WallMat::Plaster, WallMat::Plaster, ZoneType::Interior, 0, sides, 3, false);
+                cubicles(inner);
+            } else if (type == 2) {
+                building(block, WallMat::Plaster, WallMat::Plaster, ZoneType::Warehouse, 0, sides, 3, false);
+                warehouseRacks(inner);
+                scatter(inner, range(4, 6), kCrates | kBoxes | kBarrel, 90);
+            } else if (type == 3) {
+                building(block, WallMat::Plaster, WallMat::Plaster, ZoneType::Interior, 0, sides, 3, false);
+                paintRect({inner.x + 20, inner.y + 20, inner.width - 40, inner.height - 40}, kPaintCarpetSand);
+                scatter(inner, range(8, 11), kBoxes | kCooler | kPillar, 90);
+            } else if (type == 4) {
+                building(block, WallMat::Plaster, WallMat::Plaster, ZoneType::Interior, range(300, 360), sides, 3);
+                scatter(inner, range(4, 6), kCooler | kBoxes, 90);
+            } else if (type == 6) {
+                building(block, WallMat::Plaster, WallMat::Plaster, ZoneType::Interior, 0, sides, 3, false);
+                scatter(inner, range(4, 6), kPillar | kBoxes, 110);
+            } else if (type == 7) {
+                building(block, WallMat::Plaster, WallMat::Plaster, ZoneType::Interior, range(200, 240), sides, 3);
+            } else {
+                // Offices (0) and barracks (5): smaller rooms in the barracks.
+                building(block, WallMat::Plaster, WallMat::Plaster, ZoneType::Interior,
+                         type == 5 ? range(220, 270) : range(280, 330), sides, 3);
+                if (featured_.width == 0) {
+                    featured_ = block;
+                }
+            }
+        }
+    }
+
+    // A crate or cooler in a hallway now and then: cover without blocking a door.
+    for (int i = 0; i < 3; i++) {
+        scatter({cx[i] - half, kBorder + 80, 2 * half, mapH_ - 2 * kBorder - 160}, 2, kBoxes | kCooler, 140);
+    }
+    for (int i = 0; i < 2; i++) {
+        scatter({kBorder + 80, cy[i] - half, mapW_ - 2 * kBorder - 160, 2 * half}, 2, kBoxes | kCooler, 140);
+    }
+}
+
 // Town: a 4x3 street grid. Blocks are one or two brick buildings (with an
 // alley between), a plaza, or a car park.
 void MapGenerator::buildTown() {
@@ -587,7 +659,7 @@ void MapGenerator::warehouseRacks(const IRect& in) {
             // Some bays are crate stacks instead of racking.
             if (rand_.nextDouble() < 0.2) {
                 for (int x = rack.x; x + 80 <= rack.x + rack.width; x += 84) {
-                    wall({x, y - 22, 80, 80}, WallMat::Crate, 0, rand_.nextDouble() < 0.5 ? 0.3f : 0.6f);
+                    wall({x, y - 22, 80, 80}, WallMat::Crate, 0, rand_.nextDouble() < 0.5 ? 0.3f : 0.80f);
                 }
             } else {
                 wall(rack, WallMat::Rack, 0, 0.82f);
@@ -928,7 +1000,8 @@ bool MapGenerator::canPlace(const IRect& r, int clearance) const {
 
 // Cover pieces at believable heights (fraction of floor-to-ceiling):
 // waist-high crates, sandbags and jersey barriers (~0.3) shield a crouched
-// body; shipping containers (~0.72) and pillars (1.0) hide a standing one.
+// body; hedges, blast walls and stacked crates sit well above a standing man
+// (0.52) so a kill behind them is out of the next soldier's sight.
 bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
     switch (kind) {
         case kCrates: {
@@ -940,7 +1013,7 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
                 return false;
             }
             auto crate = [&](int cx, int cy) {
-                wall({cx, cy, s, s}, WallMat::Crate, 0, rand_.nextDouble() < 0.45 ? 0.6f : 0.3f);
+                wall({cx, cy, s, s}, WallMat::Crate, 0, rand_.nextDouble() < 0.45 ? 0.80f : 0.3f);
             };
             crate(x, y);
             if (pattern >= 1) {
@@ -963,7 +1036,7 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             }
             // Occasionally two stacked: floor to ceiling.
             wall(r, WallMat::Container, static_cast<uint8_t>(rand_.nextInt(kTintCount)),
-                 rand_.nextDouble() < 0.45 ? 0.99f : 0.72f);
+                 rand_.nextDouble() < 0.45 ? 0.99f : 0.82f);
             return true;
         }
         case kPillar: {
@@ -1059,7 +1132,7 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
             if (!canPlace(r, std::min(clearance, 80))) {
                 return false;
             }
-            wall(r, WallMat::Hedge, 0, rand_.nextBoolean() ? 0.62f : 0.32f);   // low box hedge or a tall privet
+            wall(r, WallMat::Hedge, 0, static_cast<float>(0.80 + rand_.nextDouble() * 0.14));   // taller than a standing man
             return true;
         }
         case kTall: {
@@ -1072,7 +1145,7 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
                 if (!canPlace(r, clearance)) {
                     return false;
                 }
-                wall(r, WallMat::Barrier, 1, 0.82f);
+                wall(r, WallMat::Barrier, 1, 0.92f);
                 return true;
             }
             if (pick == 1) {
@@ -1082,8 +1155,8 @@ bool MapGenerator::placeCover(int kind, int x, int y, int clearance) {
                 if (!canPlace(r, clearance)) {
                     return false;
                 }
-                wall({x, y, s, s}, WallMat::Crate, 0, rand_.nextBoolean() ? 0.9f : 0.62f);
-                wall(horiz ? IRect{x + s, y, s, s} : IRect{x, y + s, s, s}, WallMat::Crate, 0, 0.62f);
+                wall({x, y, s, s}, WallMat::Crate, 0, rand_.nextBoolean() ? 0.92f : 0.80f);
+                wall(horiz ? IRect{x + s, y, s, s} : IRect{x, y + s, s, s}, WallMat::Crate, 0, 0.80f);
                 return true;
             }
             const int len = range(220, 280);
@@ -1126,7 +1199,7 @@ int MapGenerator::scatter(const IRect& area, int count, int kinds, int clearance
     return placed;
 }
 
-// Open ground gets roughly one tall piece per 0.6 million square units, so a man on his feet can always find
+// Open ground gets roughly one tall piece per 0.4 million square units, so a man on his feet can always find
 // something to stand behind. Roads stay clear for the traffic.
 void MapGenerator::tallCover() {
     for (const Road& rd : L.roads) {
@@ -1134,7 +1207,7 @@ void MapGenerator::tallCover() {
         const int y0 = static_cast<int>(std::min(rd.a.y, rd.b.y) - rd.half), y1 = static_cast<int>(std::max(rd.a.y, rd.b.y) + rd.half);
         reserved_.push_back({x0, y0, x1 - x0, y1 - y0});
     }
-    const int want = static_cast<int>(static_cast<double>(mapW_) * mapH_ / 600000.0);
+    const int want = static_cast<int>(static_cast<double>(mapW_) * mapH_ / 400000.0);
     int placed = 0;
     for (int attempt = 0; attempt < want * 40 && placed < want; attempt++) {
         const int x = kBorder + 60 + rand_.nextInt(std::max(1, mapW_ - 2 * kBorder - 400));

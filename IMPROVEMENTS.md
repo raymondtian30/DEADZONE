@@ -28,6 +28,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v11.49.0: hedges, field bushes, blast walls and stacked crates sit well above a standing man (~0.80–0.92 of a wall); new COMPLEX layout (one building, hallway grid, mixed room types) so a kill does not swarm the whole map.
 - Civilians and the F shout / surrender removed (backlog items 0b and 2 are obsolete); soldiers stay drawn while the player stands on a crate (the prop underfoot blocked `partlyVisible`); men on the heli's fast ropes can be shot and blasted (`roperHitAlong`, `damageRoper`).
 - v11.15.0 Generated 3D models (tools/modelgen, no Blender) for every gun, attachment, extended magazine, melee weapon and grenade, wired into the game.
 - v11.12.1 (user request): E leans right again; aim toggle on B.

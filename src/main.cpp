@@ -6,7 +6,8 @@
 //   fpsgame                         play
 //   fpsgame --screenshot out.png    render ~2 s without input, save a frame,
 //           [--frames N]            print timing, and quit (for testing)
-//   --layout N                      0 compound, 1 warehouse, 2 office, 3 town
+//   --layout N                      0 compound, 1 warehouse, 2 office, 3 town,
+//                                   4 harbor, 5 estate, 6 refinery, 7 border, 8 complex
 //   --seed N                        reproducible map / AI randomness
 //   --yaw RAD                       starting view direction (screenshots)
 //   --frame-enemy                   start facing the nearest enemy (screenshots)

@@ -22,7 +22,7 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
-- **Map:** pick one of eight layouts (four standard, four large, all in one scrolling strip: mouse wheel, left/right arrows or drag the scrollbar), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
+- **Map:** pick one of nine layouts (five standard, four large, all in one scrolling strip: mouse wheel, left/right arrows or drag the scrollbar), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random.
 - **Loadout:** choose a primary, a secondary, how many of each utility to bring (as many as you like: the first three ride on your belt, every one after that takes a backpack slot), plus a backpack with spare magazines, ammo boxes and medkits. Every weapon row and the centre panel show the same shaded 3D gun model as the Gunsmith, with the parts you fitted. Each weapon shows stat bars, magazine, rate of fire and whether it takes a suppressor. A badge beside the PRIMARY and SECONDARY headings reports what the Gunsmith put on the muzzle of the chosen gun: SUPPRESSOR FITTED, NO CAN FITTED, or NO SUPPRESSOR for a gun that cannot take one.
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below). The gun lists in the Loadout and the Gunsmith scroll with the mouse wheel when there are more guns than fit (Up / Down in the Gunsmith keeps the picked gun in view).
@@ -34,7 +34,7 @@ Screenshot and testing flags skip the menu:
 | Flag | Effect |
 |---|---|
 | `--screenshot out.png [--frames N]` | Render N frames without input, save the last one, print CPU time per frame, exit |
-| `--layout N` | 0 compound, 1 warehouse, 2 office, 3 town |
+| `--layout N` | 0 compound, 1 warehouse, 2 office, 3 town, 4 harbor, 5 estate, 6 refinery, 7 border, 8 complex |
 | `--seed N` | Reproducible map and AI randomness |
 | `--yaw RAD`, `--frame-enemy`, `--fit-suppressor`, `--outside`, `--menu` | Camera / scene setup for screenshots |
 | `--classic` | Draw the world with the old CPU raycaster instead of the 3D renderer |
@@ -400,14 +400,16 @@ All stealth and AI tuning (dB levels, hearing, reaction times, ranges, squad siz
 
 ## Maps
 
-There are four randomised layouts, each built from buildings with several entrances, rooms split so every room is reachable, and cover placed with clearance from doorways.
+There are nine randomised layouts, each built from buildings with several entrances, rooms split so every room is reachable, and cover placed with clearance from doorways.
 
 - **Compound:** a walled base. A parade ground, offices, barracks, a warehouse and motor pools are laid out on a ring road.
 - **Warehouse:** a racked hall with long aisles and cross aisles, a staging area, an office annex, a container yard and a gate checkpoint.
 - **Office:** a corridor grid with furnished offices, cubicle floors and an open-air atrium.
 - **Town:** a street grid of brick buildings with alleys, plazas, car parks and zebra crossings.
+- **Harbor / Estate / Refinery / Border:** the four large maps (quay, manor grounds, tank farm, long crossing).
+- **Complex:** one building. Hallways on a 4×3 grid of wings, each a different kind of room (offices, cubicles, stores, a mess, barracks, a server room, a briefing hall, lockers). A kill in one room is walls away from the next, so soldiers do not swarm you across an open yard.
 
-**Tall cover and fewer soldiers.** Every map has more cover a standing man can hide behind: concrete blast walls (T-walls, taller than a man), crates stacked two or three high, and tall privet hedges, about one tall piece per 0.6 million square units of open ground (roads are kept clear). The standard maps have **10 soldiers** instead of 16 (`ENEMY_COUNT` in [src/core/Balance.h](src/core/Balance.h)), plus two or three on each extra floor.
+**Tall cover and fewer soldiers.** Hedges, field bushes, blast walls and stacked crates sit well above a standing man (about 0.80–0.92 of a wall; a soldier is 0.52), so you can break line of sight after a kill. Outdoor maps also scatter extra tall pieces, about one per 0.4 million square units of open ground (roads stay clear). The standard maps have **10 soldiers** instead of 16 (`ENEMY_COUNT` in [src/core/Balance.h](src/core/Balance.h)), plus two or three on each extra floor.
 
 **Moving cars.** On maps with roads (Compound and Town) a few cars drive: each keeps to the right-hand lane of one road, brakes behind another car (and hard after hitting someone), and turns round at the end of the road or in front of a road block. Anyone a car runs into is thrown sideways out of the road and hurt, up to 30 damage at full speed: you can be killed by one ("HIT BY A CAR"), while a soldier is knocked flat and stunned for a moment but never killed (`CAR_*` in [src/core/Balance.h](src/core/Balance.h)); the traffic is in [src/game/GameTraffic.cpp](src/game/GameTraffic.cpp).
 
@@ -415,11 +417,13 @@ The raycaster supports **variable-height obstacles**, and you can see their top 
 
 | Obstacle | Height (fraction of floor to ceiling) |
 |---|---|
-| Crates, sandbags, jersey barriers | 0.3 |
+| Crates, sandbags, jersey barriers | 0.3 (some crate stacks 0.80) |
 | Cars | 0.36 |
 | Cubicle partitions | 0.4 |
+| Hedges and field bushes | 0.80–0.94 |
 | Pallet racks | 0.82 |
-| Shipping containers | 0.72 (some stacked to full height) |
+| Blast walls (T-walls) | 0.92 |
+| Shipping containers | 0.82 (some stacked to full height) |
 
 Low cover blocks bullets and sight only below its height. Crouching behind waist-high cover hides and protects you; standing does not. **Blade sneak:** crouch with the gun away (0, melee ready) and your footsteps make no noise at all and you are far harder to pick out (sight cut to a quarter): only a soldier who actually sees you can find you.
 
@@ -465,7 +469,7 @@ src/
 │   ├── Awareness         #   unaware / suspicious / alert / combat state machine
 │   └── NavGrid           #   walkability, A*, sound flood, cover cells
 ├── core/                 # Config, Balance, Weapons, Attachments, Cosmetics, Profile and Settings (save files), math, RNG
-├── world/                # IRect, Door, MapLayout, MapGenerator (8 layouts, and the outside round them)
+├── world/                # IRect, Door, MapLayout, MapGenerator (9 layouts, and the outside round them)
 ├── entities/             # Player, Enemy (+ tactics), Bullet
 ├── effects/              # Impact, Particle, Ping, Tracer, Grenade
 ├── audio/                # Sample bank (voices, pan, pitch, muffled copies) + tones
@@ -495,7 +499,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.48.0
+version 11.49.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

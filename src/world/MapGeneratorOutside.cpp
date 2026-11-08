@@ -696,7 +696,7 @@ void MapGenerator::fieldCover() {
             const int x = static_cast<int>(c.x) + range(-200, 200), y = static_cast<int>(c.y) + range(-200, 200);
             const IRect r{x, y, w, h};
             if (canPlace(r, 50)) {
-                wall(r, WallMat::Hedge, 1, static_cast<float>(0.34 + rand_.nextDouble() * 0.22));
+                wall(r, WallMat::Hedge, 1, static_cast<float>(0.80 + rand_.nextDouble() * 0.14));
             }
         }
     }

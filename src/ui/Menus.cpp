@@ -122,6 +122,7 @@ MainMenu::MainMenu() {
         {"Walled grounds, a hedge", "maze, and a manor with", "a basement."},
         {"Tank farm, pipe racks,", "drums that go up, and", "a control bunker."},
         {"A long crossing: check-", "point, village, then a", "fortified compound."},
+        {"One building: hallways,", "offices, stores, a mess,", "barracks and lockers."},
     };
     for (int i = 0; i < MapGenerator::kLayoutCount; i++) {
         Rng rng(1000 + i * 77);

@@ -6725,13 +6725,17 @@ TEST(every_map_has_tall_cover_and_the_street_maps_have_roads) {
             int tall = 0;
             for (size_t i = 0; i < m.walls.size(); i++) {
                 const WallMat mat = m.wallMat[i];
-                if ((mat == WallMat::Barrier || mat == WallMat::Crate || mat == WallMat::Container) && m.wallHeight[i] >= 0.6f
-                    && m.wallHeight[i] < 1.0f) {
+                const float h = m.wallHeight[i];
+                if ((mat == WallMat::Barrier || mat == WallMat::Crate || mat == WallMat::Container) && h >= 0.6f
+                    && h < 1.0f) {
+                    tall++;
+                }
+                if (mat == WallMat::Hedge && h >= 0.75f) {
                     tall++;
                 }
             }
-            if (layout == 2) {
-                continue;   // OFFICE is one building: its cover is furniture
+            if (layout == 2 || layout == 8) {
+                continue;   // OFFICE and COMPLEX are indoor: their cover is furniture
             }
             CHECK_MSG(tall >= 6, "layout %d seed %llu: only %d tall pieces", layout, static_cast<unsigned long long>(seed), tall);
         }
@@ -6739,6 +6743,51 @@ TEST(every_map_has_tall_cover_and_the_street_maps_have_roads) {
     Rng a(31), b(34);
     CHECK(!MapGenerator::generate(a, 0).roads.empty());   // COMPOUND
     CHECK(!MapGenerator::generate(b, 3).roads.empty());   // TOWN
+}
+
+TEST(hedges_and_tall_cover_stand_above_a_man) {
+    constexpr float kMan = 0.52f;      // standing soldier height, in walls
+    constexpr float kHide = 0.75f;     // must clear the head by a decent amount
+    int hedges = 0, tall = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 2; seed++) {
+            Rng rng(seed * 41 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            for (size_t i = 0; i < m.walls.size(); i++) {
+                if (m.wallMat[i] == WallMat::Hedge) {
+                    hedges++;
+                    CHECK_MSG(m.wallHeight[i] >= kHide, "layout %d hedge %.2f", layout, m.wallHeight[i]);
+                    CHECK(m.wallHeight[i] > kMan);
+                }
+                if (m.wallMat[i] == WallMat::Barrier && m.wallHeight[i] >= 0.7f && m.wallHeight[i] < 1.0f) {
+                    tall++;
+                    CHECK_MSG(m.wallHeight[i] >= kHide, "layout %d blast wall %.2f", layout, m.wallHeight[i]);
+                }
+            }
+        }
+    }
+    CHECK(hedges > 20);
+    CHECK(tall > 8);
+}
+
+TEST(the_complex_is_one_building_of_halls_and_rooms) {
+    for (uint64_t seed = 1; seed <= 4; seed++) {
+        Rng rng(seed * 19);
+        MapLayout m = MapGenerator::generate(rng, 8);
+        CHECK(m.name == std::string("COMPLEX"));
+        CHECK(m.roads.empty());
+        int interior = 0, warehouse = 0;
+        for (const Zone& z : m.zones) {
+            interior += z.type == ZoneType::Interior;
+            warehouse += z.type == ZoneType::Warehouse;
+        }
+        CHECK_MSG(interior >= 8, "seed %llu: %d interior wings", static_cast<unsigned long long>(seed), interior);
+        CHECK_MSG(warehouse >= 1, "seed %llu: no stores", static_cast<unsigned long long>(seed));
+        CHECK_MSG(m.doors.size() >= 20, "seed %llu: %zu doors", static_cast<unsigned long long>(seed), m.doors.size());
+        CHECK_MSG(m.chokepoints.size() >= 24, "seed %llu: %zu hall openings", static_cast<unsigned long long>(seed),
+                  m.chokepoints.size());
+        CHECK(m.compound.width > 0);
+    }
 }
 
 TEST(a_car_drives_its_road_and_throws_you_out_of_it) {

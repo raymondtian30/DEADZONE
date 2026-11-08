@@ -15,13 +15,15 @@
 //   OFFICE     office floor: corridor grid, room blocks, open-plan areas,
 //              and an open-air atrium in the middle
 //   TOWN       street grid of brick buildings, alleys, plazas and car parks
+//   COMPLEX    one indoor building: a hallway grid of mixed rooms (offices,
+//              stores, a mess, barracks, a briefing hall, lockers)
 //
 // Every building has several entrances and its rooms are split by a BSP
 // whose walls always keep an opening, so every room is reachable. Cover
 // is only placed where it keeps clearance from walls and doorways.
 class MapGenerator {
 public:
-    static constexpr int kLayoutCount = 8;
+    static constexpr int kLayoutCount = 9;
 
     // layout < 0 picks one at random.
     static MapLayout generate(Rng& rand, int layout = -1);
@@ -54,7 +56,7 @@ private:
         kLamp = 1024,
         kBoxes = 2048,
         kCooler = 4096,
-        kTall = 8192,    // blast wall, crate stack or stacked containers: hides a standing man
+        kTall = 8192,    // blast wall, crate stack or stacked containers: well above a standing man
     };
     struct Room {
         IRect r;
@@ -72,6 +74,7 @@ private:
     void buildWarehouse();
     void buildOffice();
     void buildTown();
+    void buildComplex();   // one building: hallways and mixed rooms (offices, stores, mess, barracks)
     // The larger maps (see MapGeneratorLarge.cpp).
     void buildHarbor();
     void buildEstate();
