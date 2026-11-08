@@ -190,6 +190,7 @@ struct Enemy {
     size_t pathIdx = 0;
     double repathT = 0;
     bool needPath = false;
+    bool needLong = false;     // the quick path search failed: the next try goes straight to the long one
     double moveSpeed = 0;
     int gait = 0;              // 0 still, 1 sneak, 2 cautious, 3 walk, 4 run
     Vec2 progressPos;
@@ -236,6 +237,9 @@ struct Car {
     int dir = 1;            // +1 toward the road's end, -1 back toward its start
     double speed = 0;
     double turn = -1;       // U-turn progress 0..1 (-1: driving straight)
+    int waitFor = -1;       // the car (index) this one is giving way to at a crossing this frame, or -1
+    double engineT = 0;     // seconds to the next replay of its engine sound
+    double blockedT = 0;    // seconds stopped for someone standing in its lane (it turns round after a while)
     double x = 0, y = 0, heading = 0;   // where it is now (from the above)
     uint8_t paint = 0;
     double hp = bal::CAR_HP;

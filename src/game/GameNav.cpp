@@ -34,7 +34,7 @@ void Game::buildNav() {
         for (const Stair& st : stairs) {
             flight = flight || st.rect.intersects(r);
         }
-        return flight || wallsIntersect(r);
+        return flight || wallsIntersect(r, 0.0f, true);   // hills are walked over
     }, doorRects);
 }
 
@@ -59,6 +59,7 @@ void Game::setGoal(Enemy& enemy, Vec2 goal, int gait) {
     enemy.goal = goal;
     enemy.hasGoal = true;
     enemy.needPath = true;
+    enemy.needLong = false;   // a new goal: the quick search first
     enemy.stuckT = 0;
 }
 
@@ -87,27 +88,45 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
                 pathBudget--;
                 enemy.needPath = false;
                 enemy.repathT = bal::REPATH_INTERVAL;
-                bool ok;
-                if (enemy.tactic == Tactic::Flank || enemy.tactic == Tactic::Ambush) {
-                    // Keep out of the player's sight on the way: cells the
-                    // last known position can see cost extra.
-                    const Vec2 threat = enemy.lkp;
-                    std::vector<int8_t> memo(static_cast<size_t>(nav.cells()), -1);
-                    ok = nav.findPath({enemy.x, enemy.y}, enemy.goal, enemy.path,
-                                      [&](int cx, int cy) -> double {
-                                          int8_t& m = memo[static_cast<size_t>(nav.index(cx, cy))];
-                                          if (m < 0) {
-                                              Vec2 c = nav.center(cx, cy);
-                                              m = dist(c, threat) < 1100 && los(c.x, c.y, threat.x, threat.y) ? 1 : 0;
-                                          }
-                                          return m ? 240.0 : 0.0;
-                                      },
-                                      bal::MAX_PATH_EXPAND);
-                } else {
-                    ok = nav.findPath({enemy.x, enemy.y}, enemy.goal, enemy.path, nullptr, bal::MAX_PATH_EXPAND);
+                bool ok = false;
+                // A quick search first; a long route gets the one long search of the frame (or waits for the next).
+                bool waitLong = false;
+                for (int pass = enemy.needLong ? 1 : 0; pass < 2; pass++) {
+                    const int expand = pass == 0 ? bal::PATH_EXPAND_QUICK : bal::MAX_PATH_EXPAND;
+                    if (pass == 1) {
+                        if (ok) {
+                            break;
+                        }
+                        if (longPathBudget <= 0) {
+                            waitLong = true;
+                            break;
+                        }
+                        longPathBudget--;
+                    }
+                    if (enemy.tactic == Tactic::Flank || enemy.tactic == Tactic::Ambush) {
+                        // Keep out of the player's sight on the way: cells the
+                        // last known position can see cost extra.
+                        const Vec2 threat = enemy.lkp;
+                        std::vector<int8_t> memo(static_cast<size_t>(nav.cells()), -1);
+                        ok = nav.findPath({enemy.x, enemy.y}, enemy.goal, enemy.path,
+                                          [&](int cx, int cy) -> double {
+                                              int8_t& m = memo[static_cast<size_t>(nav.index(cx, cy))];
+                                              if (m < 0) {
+                                                  Vec2 c = nav.center(cx, cy);
+                                                  m = dist(c, threat) < 1100 && los(c.x, c.y, threat.x, threat.y) ? 1 : 0;
+                                              }
+                                              return m ? 240.0 : 0.0;
+                                          },
+                                          expand);
+                    } else {
+                        ok = nav.findPath({enemy.x, enemy.y}, enemy.goal, enemy.path, nullptr, expand);
+                    }
                 }
                 enemy.pathIdx = 0;
-                if (!ok) {
+                enemy.needLong = waitLong;
+                if (waitLong) {
+                    enemy.needPath = true;   // try again next frame, with the long search (the quick one failed)
+                } else if (!ok) {
                     clearGoal(enemy);
                     enemy.thinkT = 0;
                 }
@@ -129,7 +148,7 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
             }
             Vec2 target = enemy.path[enemy.pathIdx];
             if (enemy.pathIdx + 1 == enemy.path.size()) {
-                target = enemyFree(enemy.goal.x, enemy.goal.y, margin) ? enemy.goal : target;
+                target = walkerFree(enemy.goal.x, enemy.goal.y, margin) ? enemy.goal : target;
             }
 
             // Doors on the route: open them (it makes noise), then go through.
@@ -190,14 +209,14 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
         double step = speed * dt;
         double ex = enemy.x + dirX * step;
         double ey = enemy.y + dirY * step;
-        if (enemyFree(ex, ey, margin)) {
+        if (walkerFree(ex, ey, margin)) {
             enemy.x = ex;
             enemy.y = ey;
             moved = true;
-        } else if (enemyFree(ex, enemy.y, margin)) {
+        } else if (walkerFree(ex, enemy.y, margin)) {
             enemy.x = ex;
             moved = true;
-        } else if (enemyFree(enemy.x, ey, margin)) {
+        } else if (walkerFree(enemy.x, ey, margin)) {
             enemy.y = ey;
             moved = true;
         }
@@ -409,6 +428,13 @@ void Game::buildSearch(Enemy& enemy, Vec2 center) {
             score += 200;
         }
         cands.push_back({score, p});
+    }
+    // Now and then a hilltop near the search: a look round from up there.
+    for (const Vec2& h : hilltops()) {
+        if (dist(h, center) < bal::SEARCH_RADIUS * 1.5 && rand.nextDouble() < 0.35 && nav.componentAt(h.x, h.y) == nav.componentAt(center.x, center.y)) {
+            cands.push_back({400.0, h});
+            break;
+        }
     }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.score > b.score; });
     enemy.searchPts.clear();

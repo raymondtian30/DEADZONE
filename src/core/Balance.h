@@ -130,7 +130,9 @@ inline constexpr double TURN_RATE_ALERT = 7.6;
 // ---- AI scheduling / navigation ----
 inline constexpr double THINK_INTERVAL = 0.16;
 inline constexpr int PATHS_PER_FRAME = 4;
-inline constexpr int MAX_PATH_EXPAND = 9000;
+inline constexpr int PATH_EXPAND_QUICK = 9000;  // every search tries this first (most routes need far less)
+inline constexpr int MAX_PATH_EXPAND = 60000;   // one search a frame may go this far: 9000 failed a fifth to a third of
+                                                // cross-map routes on the large maps (worst about 4.6 ms, ESTATE's maze)
 inline constexpr double REPATH_INTERVAL = 1.0;
 inline constexpr double STUCK_CHECK = 0.6;
 inline constexpr double STUCK_REPATH = 1.2;
@@ -284,7 +286,13 @@ inline constexpr double SMOKE_OPAQUE = 0.9;       // opacity at which a line of 
 inline constexpr double NOISE_SMOKE_POP = 70;
 inline constexpr double CAR_HP = 500;          // a car burns out and blows up at zero
 inline constexpr double CAR_BLAST_RADIUS = 260, CAR_BLAST_DAMAGE = 80;
-inline constexpr double CAR_HIT_DAMAGE = 30;   // at full speed; less when slower
+inline constexpr double CAR_HIT_DAMAGE = 150;  // at full speed, falling with the square of the speed (a bump at a
+                                               // fifth of it does 6): a fast car kills, a slow one knocks you down
+inline constexpr double CAR_BRAKE = 900;       // units/s^2 a driver brakes at
+inline constexpr double CAR_REACT = 0.25;      // seconds before the brakes bite: someone stepping out late is hit
+inline constexpr double CAR_GIVE_UP = 4.0;     // seconds stopped for someone in the lane before the driver turns round
+inline constexpr double CAR_MASK_DB = 16;      // a passing car's engine over footsteps, beside it at full speed
+inline constexpr double CAR_MASK_NEAR = 250, CAR_MASK_FAR = 1100;   // full masking within, none beyond
 inline constexpr double CAR_KNOCK_DECAY = 6;   // how fast a knocked body slides to a stop (per second)
 inline constexpr double GRENADE_FUSE = 2.2;
 inline constexpr double GRENADE_RADIUS = 370;

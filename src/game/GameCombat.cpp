@@ -1130,20 +1130,27 @@ void Game::updateGame(double dt) {
     // In the air you clear anything waist-high or lower: low walls, crates, sandbags.
     // Props no taller than the feet are walked over (and stood on).
     // A step no higher than STEP_UP above your feet is walked up onto (a slope of low rings).
-    const float over = footClear();
-    if (isFree(nextX, nextY, 22, over)) {
-        player.x = nextX;
-        player.y = nextY;
-    } else {
-        if (isFree(nextX, player.y, 22, over)) {
-            player.x = nextX;
+    // In pieces of at most 8 units: at a low frame rate a sprint step would cross two of a small hill's 11-unit
+    // rings at once (a rise of two steps, more than STEP_UP) and stop dead, a stutter going up hills.
+    const int pieces = std::max(1, static_cast<int>(std::ceil(std::hypot(nextX - player.x, nextY - player.y) / 8.0)));
+    const double stepX = (nextX - player.x) / pieces, stepY = (nextY - player.y) / pieces;
+    for (int piece = 0; piece < pieces; piece++) {
+        const float over = footClear();
+        const double tx = player.x + (velX != 0 ? stepX : 0), ty = player.y + (velY != 0 ? stepY : 0);
+        if (isFree(tx, ty, 22, over)) {
+            player.x = tx;
+            player.y = ty;
         } else {
-            velX = 0;
-        }
-        if (isFree(player.x, nextY, 22, over)) {
-            player.y = nextY;
-        } else {
-            velY = 0;
+            if (isFree(tx, player.y, 22, over)) {
+                player.x = tx;
+            } else {
+                velX = 0;
+            }
+            if (isFree(player.x, ty, 22, over)) {
+                player.y = ty;
+            } else {
+                velY = 0;
+            }
         }
     }
     // The jump itself: a fall ends on the ground or on top of the prop underfoot, and walking off an edge drops you.
@@ -2274,6 +2281,7 @@ void Game::updateProjectiles(double dt) {
 
         BulletPath path;
         sweepBullet(bullet, path, h0);
+        clipPathAtCar(bullet, path, h0);   // a driving car takes the round: nothing beyond it (soldiers, walls, glass)
         for (const BulletPath::Glass& gl : path.glass) {
             breakPane(gl.key, gl.x, gl.y);
         }
@@ -2345,15 +2353,16 @@ void Game::updateProjectiles(double dt) {
                     hAt = bullet.height01 - slope * legLen * (1.0 - t);
                     bulletScreenY = projectHeight(std::max(1.0, enemyDistance), hAt).y;
                 }
-                if (std::fabs(hAt - 0.52) < 0.30
+                const double ez = standZ(enemy);   // up on a hill: his body is that much higher
+                if (std::fabs(hAt - ez - 0.52) < 0.30
                         && lineHits(probe, enemy)
-                        && bulletHitsEnemyY(bulletScreenY, enemyDistance)) {
+                        && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez)) {
                     hitSound();
                     Impact fleshImpact(enemy.x, enemy.y, bullet.verticalSpread);
                     fleshImpact.height01 = hAt;
                     impacts.push_back(fleshImpact);
                     createHitParticles(enemy.x, enemy.y);
-                    const bool head = headshotY(bulletScreenY, enemyDistance);
+                    const bool head = headshotY(bulletScreenY, enemyDistance, -ez);
                     damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
                     shotsHit++;
                     hitMarkerT = 0.22;
@@ -2366,7 +2375,7 @@ void Game::updateProjectiles(double dt) {
                 break;
             }
         }
-        if (!hit && bulletHitsCar(bullet, path)) {
+        if (!hit && bulletHitsCar(bullet, path, h0)) {
             hit = true;
         }
         // Out of an upper floor's window: only the buildings and ground below stop a round. Soldiers on another floor
@@ -2450,8 +2459,42 @@ void Game::updateProjectiles(double dt) {
         if (!bullet.update(dt)) {
             continue;
         }
+        const double eh0 = bullet.height01;   // (a round from a hill comes down along its flight)
+        bullet.height01 += bullet.vVel * dt;
+        if (bullet.height01 <= 0.0) {
+            // Into the ground (a miss fired down a hill): it stops there.
+            Impact dirt(bullet.x, bullet.y);
+            dirt.height01 = 0.02;
+            impacts.push_back(dirt);
+            continue;
+        }
         BulletPath path;
-        sweepBullet(bullet, path);
+        sweepBullet(bullet, path, eh0);
+        // A driving car before you on its path takes the round (you can hide behind traffic): nothing beyond it is hit.
+        {
+            double cx = 0, cy = 0, carAlong = 0;
+            if (firstCarHit(bullet, path, cx, cy, carAlong, eh0) >= 0) {
+                double playerAlong = 1e18, walked = 0;
+                for (const BulletLeg& leg : path.legs) {
+                    Bullet probe = bullet;
+                    probe.px = leg.x0;
+                    probe.py = leg.y0;
+                    probe.x = leg.x1;
+                    probe.y = leg.y1;
+                    const double dx = leg.x1 - leg.x0, dy = leg.y1 - leg.y0, l2 = dx * dx + dy * dy;
+                    if (lineHitsPlayer(probe)) {
+                        const double t = l2 > 0 ? std::clamp(((player.x - leg.x0) * dx + (player.y - leg.y0) * dy) / l2, 0.0, 1.0) : 0.0;
+                        playerAlong = walked + std::sqrt(l2) * t;
+                        break;
+                    }
+                    walked += std::sqrt(l2);
+                }
+                if (carAlong < playerAlong) {
+                    bulletHitsCar(bullet, path, eh0);
+                    continue;
+                }
+            }
+        }
         for (const BulletPath::Glass& gl : path.glass) {
             breakPane(gl.key, gl.x, gl.y);
         }
@@ -2482,6 +2525,7 @@ void Game::updateProjectiles(double dt) {
                 break;
             }
         }
+
         // A round that goes by close but misses: the crack of it passing.
         if (!hitsPlayer && !bullet.whizzed && audio.valid(sfx.bulletWhiz)) {
             for (const BulletLeg& leg : path.legs) {

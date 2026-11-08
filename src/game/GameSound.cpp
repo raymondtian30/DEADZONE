@@ -77,6 +77,19 @@ void Game::processSoundEvents(double dt) {
                       soundEvents.end());
 }
 
+double Game::carMaskDb(double x, double y) const {
+    double mask = 0;
+    for (const Car& c : cars) {
+        if (c.wrecked || c.speed <= 1) {
+            continue;
+        }
+        const double d = std::hypot(c.x - x, c.y - y);
+        const double near = std::clamp(1.0 - (d - bal::CAR_MASK_NEAR) / (bal::CAR_MASK_FAR - bal::CAR_MASK_NEAR), 0.0, 1.0);
+        mask = std::max(mask, bal::CAR_MASK_DB * near * std::min(1.0, c.speed / bal::CAR_SPEED));
+    }
+    return mask;
+}
+
 double Game::hearingThreshold(const Enemy& enemy) const {
     double t = bal::HEARING_THRESHOLD_DB + enemy.prof().hearingDb;
     if (enemy.aw.atLeast(AwareState::Alert)) {
@@ -125,6 +138,9 @@ void Game::deliverSound(const SoundEvent& ev) {
               bal::CLOSED_DOOR_EXTRA_DIST, soundField);
     for (Enemy* enemy : listeners) {
         double margin = perceivedDb(ev, enemy->x, enemy->y) - hearingThreshold(*enemy);
+        if (ev.cat == sound::Category::Footstep) {
+            margin -= carMaskDb(enemy->x, enemy->y);   // a passing engine covers footsteps (not shots or voices)
+        }
         if (margin > 0) {
             enemyHears(*enemy, ev, margin);
         }

@@ -676,7 +676,8 @@ struct SavedState {
 struct GpuMesh {
     GLuint vao = 0, vbo = 0, ebo = 0;
     GLsizei count = 0;
-    void upload(const MeshData& m, bool stream) {
+    void upload(const MeshData& m, bool stream) { upload(m.v, m.idx, stream); }
+    void upload(const std::vector<Vert>& verts, const std::vector<uint32_t>& idx, bool stream) {
         if (vao == 0) {
             glGenVertexArrays(1, &vao);
             glGenBuffers(1, &vbo);
@@ -698,11 +699,11 @@ struct GpuMesh {
         }
         glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m.v.size() * sizeof(Vert)), m.v.data(),
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(Vert)), verts.data(),
                      stream ? GL_STREAM_DRAW : GL_STATIC_DRAW);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(m.idx.size() * sizeof(uint32_t)), m.idx.data(),
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(idx.size() * sizeof(uint32_t)), idx.data(),
                      stream ? GL_STREAM_DRAW : GL_STATIC_DRAW);
-        count = static_cast<GLsizei>(m.idx.size());
+        count = static_cast<GLsizei>(idx.size());
     }
     void draw() const {
         if (count == 0) {
@@ -916,15 +917,28 @@ void Renderer::setStatic(const MeshData& m) {
     rlDrawRenderBatchActive();
     GLint vao = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-    // Panes go in a mesh of their own: drawn after everything else, blended, so the scene behind shows through.
-    MeshData solid, panes;
-    solid.v = m.v;
-    panes.v = m.v;
+    // Panes go in a mesh of their own: drawn after everything else, blended, so the scene behind shows through. The
+    // solid triangles index the full vertex list (uploaded once, straight from m); the panes keep only the vertices
+    // they use (they used to carry a second copy of the whole list).
+    std::vector<uint32_t> solidIdx;
+    MeshData panes;
+    std::vector<uint32_t> remap(m.v.size(), UINT32_MAX);
+    solidIdx.reserve(m.idx.size());
     for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
-        MeshData& to = (static_cast<int>(m.v[m.idx[t]].mat + 0.5f) & 63) == kGlass ? panes : solid;
-        to.idx.insert(to.idx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});
+        if ((static_cast<int>(m.v[m.idx[t]].mat + 0.5f) & 63) != kGlass) {
+            solidIdx.insert(solidIdx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});
+            continue;
+        }
+        for (int k = 0; k < 3; k++) {
+            uint32_t& r = remap[m.idx[t + k]];
+            if (r == UINT32_MAX) {
+                r = static_cast<uint32_t>(panes.v.size());
+                panes.v.push_back(m.v[m.idx[t + k]]);
+            }
+            panes.idx.push_back(r);
+        }
     }
-    impl_->stat.upload(solid, false);
+    impl_->stat.upload(m.v, solidIdx, false);
     impl_->glass.upload(panes, false);
     glBindVertexArray(static_cast<GLuint>(vao));
 }

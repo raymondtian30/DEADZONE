@@ -1,5 +1,6 @@
 #include "core/PerfStats.h"
 #include <algorithm>
+#include <map>
 #include <functional>
 #include <cmath>
 #include <cstdint>
@@ -1299,10 +1300,19 @@ void Game::addAtmosphere(w3d::MeshData& m) const {
 void Game::buildDynamicMesh(w3d::MeshData& m) const {
     m.clear();
     static const uint32_t kCarPaints[] = {0xc0262a, 0x2a56a8, 0xe8e8e4, 0x2c2e34, 0xd8b030};
+    // A driving car's body depends only on its paint, its glass and whether it is burnt out: built once per look and
+    // placed every frame (it used to be rebuilt for every car, every frame).
+    static std::map<uint32_t, w3d::MeshData> bodies;
     for (const Car& c : cars) {
-        w3d::MeshData car;
-        carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, c.wrecked ? 0x1c1b1a : kCarPaints[c.paint % 5], c.glassOut);
-        placeMesh(m, car, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
+        const uint32_t rgb = c.wrecked ? 0x1c1b1au : kCarPaints[c.paint % 5];
+        const uint32_t key = (rgb << 1) | (c.glassOut ? 1u : 0u);
+        auto it = bodies.find(key);
+        if (it == bodies.end()) {
+            w3d::MeshData car;
+            carBody(car, static_cast<float>(bal::CAR_LEN), static_cast<float>(bal::CAR_WID), kH * 0.36f, rgb, c.glassOut);
+            it = bodies.emplace(key, std::move(car)).first;
+        }
+        placeMesh(m, it->second, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
     }
     // Bullet holes: a dark pit in a ring of chipped, paler surface.
     for (const BulletHole& h : bulletHoles) {

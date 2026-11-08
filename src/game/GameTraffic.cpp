@@ -123,7 +123,8 @@ void Game::carHits(Car& c) {
             player.carHitT = 1.0;
             c.speed *= 0.3;   // the driver stands on the brakes
             const bool wasAlive = player.health > 0;
-            player.health = std::max(0.0, player.health - bal::CAR_HIT_DAMAGE * std::min(1.0, moving));
+            const double m = std::min(1.0, moving);
+            player.health = std::max(0.0, player.health - bal::CAR_HIT_DAMAGE * m * m);
             damageDirs.push_back({c.heading + kPi, 1.3});
             if (damageDirs.size() > 6) {
                 damageDirs.erase(damageDirs.begin());
@@ -150,11 +151,15 @@ void Game::carHits(Car& c) {
             throwClear(e.x, e.y, ly, e.knockVX, e.knockVY);
             e.carHitT = 1.0;
             c.speed *= 0.3;
-            // Knocked flat and winded, but nobody dies under a wheel: no kill to credit or blame.
-            e.health = std::max(1.0, e.health - bal::CAR_HIT_DAMAGE * std::min(1.0, moving));
+            // Knocked flat: a slow bump winds him, a fast car can kill him (nobody's kill: nothing is paid).
+            const double m = std::min(1.0, moving);
+            e.health -= bal::CAR_HIT_DAMAGE * m * m;
             e.flash = 0.12;
             e.stun = std::max(e.stun, 1.4);
             playAt(sfx.doorKick, e.x, e.y, 0.9, 1500, 0.8);
+            if (e.health <= 0) {
+                killEnemy(e, false, true);
+            }
         }
     }
 }
@@ -235,11 +240,21 @@ void Game::shatterCarGlass(double x, double y) {
 
 // Did this frame's flight of a player round meet a driving car (a low target: the body is about a third of
 // the wall height)? The round is spent on it.
-bool Game::bulletHitsCar(const Bullet& bullet, const BulletPath& path) {
-    if (bullet.height01 > 0.38 || bullet.height01 < 0.0) {
-        return false;
+int Game::firstCarHit(const Bullet& bullet, const BulletPath& path, double& hitX, double& hitY, double& along,
+                      double hStart) const {
+    const double h1 = bullet.height01, h0 = hStart < -50 ? h1 : hStart;
+    if (std::min(h0, h1) > 0.38 || std::max(h0, h1) < 0.0) {
+        return -1;
     }
+    double total = 0;
     for (const BulletLeg& leg : path.legs) {
+        total += std::hypot(leg.x1 - leg.x0, leg.y1 - leg.y0);
+    }
+    double done = 0;
+    for (const BulletLeg& leg : path.legs) {
+        const double legLen = std::hypot(leg.x1 - leg.x0, leg.y1 - leg.y0);
+        int best = -1;
+        double bestT = 2;
         for (size_t i = 0; i < cars.size(); i++) {
             const Car& c = cars[i];
             const double hx = std::cos(c.heading), hy = std::sin(c.heading);
@@ -268,23 +283,75 @@ bool Game::bulletHitsCar(const Bullet& bullet, const BulletPath& path) {
                     ok = t0 <= t1;
                 }
             }
-            if (!ok) {
-                continue;
+            const double hAt = h0 + (h1 - h0) * ((done + legLen * t0) / std::max(1e-9, total));   // its height there
+            if (ok && t0 < bestT && hAt <= 0.38 && hAt >= 0.0) {
+                bestT = t0;
+                best = static_cast<int>(i);
             }
-            const double hitX = leg.x0 + (leg.x1 - leg.x0) * t0, hitY = leg.y0 + (leg.y1 - leg.y0) * t0;
-            Impact spark(hitX, hitY, bullet.verticalSpread);
-            spark.height01 = bullet.height01;
-            impacts.push_back(spark);
-            emitSound(hitX, hitY, 70, sound::Category::Impact, -1, 0.3);
-            if (!cars[i].glassOut && !cars[i].wrecked && bullet.height01 >= 0.19) {
-                cars[i].glassOut = true;   // a round through the cabin: the windows go
-                shatterCarGlass(hitX, hitY);
-            }
-            damageCar(i, bullet.damage, hitX, hitY);
-            return true;
         }
+        if (best >= 0) {
+            hitX = leg.x0 + (leg.x1 - leg.x0) * bestT;
+            hitY = leg.y0 + (leg.y1 - leg.y0) * bestT;
+            along = done + legLen * bestT;
+            return best;
+        }
+        done += legLen;
     }
-    return false;
+    return -1;
+}
+
+bool Game::clipPathAtCar(const Bullet& bullet, BulletPath& path, double hStart) const {
+    double hitX = 0, hitY = 0, along = 0;
+    if (path.legs.empty() || firstCarHit(bullet, path, hitX, hitY, along, hStart) < 0) {
+        return false;
+    }
+    const double x0 = path.legs[0].x0, y0 = path.legs[0].y0;
+    const double ca = std::cos(bullet.angle), sa = std::sin(bullet.angle);
+    auto beyond = [&](double x, double y) { return (x - x0) * ca + (y - y0) * sa > along + 0.5; };
+    std::vector<BulletLeg> legs;
+    double done = 0;
+    for (const BulletLeg& leg : path.legs) {
+        const double len = std::hypot(leg.x1 - leg.x0, leg.y1 - leg.y0);
+        if (done + len <= along) {
+            legs.push_back(leg);
+        } else {
+            if (along > done) {
+                legs.push_back({leg.x0, leg.y0, hitX, hitY});
+            }
+            break;
+        }
+        done += len;
+    }
+    if (legs.empty()) {
+        legs.push_back({x0, y0, hitX, hitY});
+    }
+    path.legs = std::move(legs);
+    path.holes.erase(std::remove_if(path.holes.begin(), path.holes.end(), [&](const BulletPath::Hole& h) { return beyond(h.x, h.y); }), path.holes.end());
+    path.glass.erase(std::remove_if(path.glass.begin(), path.glass.end(), [&](const BulletPath::Glass& g) { return beyond(g.x, g.y); }), path.glass.end());
+    path.struck.erase(std::remove_if(path.struck.begin(), path.struck.end(), [&](const BulletPath::Struck& st) { return beyond(st.x, st.y); }), path.struck.end());
+    path.doorHits.erase(std::remove_if(path.doorHits.begin(), path.doorHits.end(), [&](const BulletPath::DoorHit& d) { return beyond(d.x, d.y); }), path.doorHits.end());
+    path.lamps.clear();   // (a lamp head is up over a car's roof line anyway)
+    path.stopped = false;
+    return true;
+}
+
+bool Game::bulletHitsCar(const Bullet& bullet, const BulletPath& path, double hStart) {
+    double hitX = 0, hitY = 0, along = 0;
+    const int hit = firstCarHit(bullet, path, hitX, hitY, along, hStart);
+    if (hit < 0) {
+        return false;
+    }
+    const size_t i = static_cast<size_t>(hit);
+    Impact spark(hitX, hitY, bullet.verticalSpread);
+    spark.height01 = bullet.height01;
+    impacts.push_back(spark);
+    emitSound(hitX, hitY, 70, sound::Category::Impact, -1, 0.3);
+    if (!cars[i].glassOut && !cars[i].wrecked && bullet.height01 >= 0.19) {
+        cars[i].glassOut = true;   // a round through the cabin: the windows go
+        shatterCarGlass(hitX, hitY);
+    }
+    damageCar(i, bullet.damage, hitX, hitY);
+    return true;
 }
 
 void Game::updateCars(double dt) {
@@ -317,6 +384,40 @@ void Game::updateCars(double dt) {
             const double left = c.dir > 0 ? len - c.along : c.along;
             double target = bal::CAR_SPEED;
             bool wreckAhead = false;
+            c.waitFor = -1;
+            // In the lane ahead within stopping distance (after a moment to react): the driver brakes for it.
+            const double hx = std::cos(c.heading), hy = std::sin(c.heading);
+            const double reach = 60 + c.speed * bal::CAR_REACT + c.speed * c.speed / (2 * bal::CAR_BRAKE);
+            auto ahead = [&](double px, double py, double extraLen, double halfW) {
+                const double lx = (px - c.x) * hx + (py - c.y) * hy, ly = -(px - c.x) * hy + (py - c.y) * hx;
+                return lx > bal::CAR_LEN / 2 - 10 && lx < bal::CAR_LEN / 2 + reach + extraLen && std::fabs(ly) < halfW;
+            };
+            bool person = player.health > 0 && player.jumpH < 0.5 && ahead(player.x, player.y, 0, bal::CAR_WID / 2 + 26);
+            for (const Enemy& e : enemies) {
+                person = person || (!e.dead && ahead(e.x, e.y, 0, bal::CAR_WID / 2 + e.radius + 10));
+            }
+            if (person) {
+                target = 0;
+            }
+            // Someone standing in the road for good (a guard on his post, you): after a while the driver turns round.
+            c.blockedT = person && c.speed < 5 ? c.blockedT + dt : 0.0;
+            // A car of another road in the crossing ahead: give way to it (the first one in goes; two at once, the
+            // one listed first goes).
+            for (size_t j = 0; j < cars.size(); j++) {
+                const Car& o = cars[j];
+                if (j == i || o.road == c.road || !ahead(o.x, o.y, bal::CAR_LEN / 2, bal::CAR_WID / 2 + bal::CAR_LEN / 2)) {
+                    continue;
+                }
+                if (o.wrecked) {
+                    wreckAhead = true;
+                    continue;
+                }
+                if (o.waitFor == static_cast<int>(i) && i < j) {
+                    continue;   // it is already waiting for me
+                }
+                target = 0;
+                c.waitFor = static_cast<int>(j);
+            }
             // Another car ahead in this lane: hang back.
             for (size_t j = 0; j < cars.size(); j++) {
                 const Car& o = cars[j];
@@ -329,28 +430,38 @@ void Game::updateCars(double dt) {
                     wreckAhead = wreckAhead || o.wrecked;   // no waiting behind a burnt-out car: turn round
                 }
             }
-            if (left < lane + 160 || wreckAhead || (target > 0 && carPathBlocked(c))) {
+            if (left < lane + 160 || wreckAhead || (target > 0 && carPathBlocked(c)) || c.blockedT > bal::CAR_GIVE_UP) {
+                c.blockedT = 0;
                 c.turn = 0;   // the end of the road, or a block across it: turn round
             } else {
-                c.speed += std::clamp(target - c.speed, -900 * dt, 260 * dt);
+                c.speed += std::clamp(target - c.speed, -bal::CAR_BRAKE * dt, 260 * dt);
                 c.along += c.dir * c.speed * dt;
             }
         }
         carPose(c);
         carHits(c);
+        // The engine: a short run of it replayed under the car, louder and higher as it goes faster.
+        c.engineT -= dt;
+        if (c.engineT <= 0) {
+            c.engineT = 1.25 + rand.nextDouble() * 0.05;
+            const double k = std::min(1.0, c.speed / bal::CAR_SPEED);
+            playAt(sfx.carEngine, c.x, c.y, 0.25 + 0.45 * k, 1600, 0.8 + 0.45 * k);
+        }
     }
     // Bodies thrown by a car slide to a stop, and walls stop them.
     const double decay = std::exp(-bal::CAR_KNOCK_DECAY * dt);
-    auto slide = [&](double& x, double& y, double& vx, double& vy, double margin) {
+    auto slide = [&](double& x, double& y, double& vx, double& vy, double margin, bool soldier) {
         if (vx == 0 && vy == 0) {
             return;
         }
-        if (isFree(x + vx * dt, y, margin)) {
+        // (A soldier is thrown over a hill's rings, as he walks over them.)
+        auto free = [&](double px, double py) { return soldier ? walkerFree(px, py, margin) : isFree(px, py, margin); };
+        if (free(x + vx * dt, y)) {
             x += vx * dt;
         } else {
             vx = 0;
         }
-        if (isFree(x, y + vy * dt, margin)) {
+        if (free(x, y + vy * dt)) {
             y += vy * dt;
         } else {
             vy = 0;
@@ -361,12 +472,12 @@ void Game::updateCars(double dt) {
             vx = vy = 0;
         }
     };
-    slide(player.x, player.y, player.knockVX, player.knockVY, 22);
+    slide(player.x, player.y, player.knockVX, player.knockVY, 22, false);
     player.carHitT = std::max(0.0, player.carHitT - dt);
     for (Enemy& e : enemies) {
         e.carHitT = std::max(0.0, e.carHitT - dt);
         if (!e.dead) {
-            slide(e.x, e.y, e.knockVX, e.knockVY, e.radius);
+            slide(e.x, e.y, e.knockVX, e.knockVY, e.radius, true);
         }
     }
 }

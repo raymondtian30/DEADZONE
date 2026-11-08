@@ -458,7 +458,7 @@ void MapGenerator::hills() {
         const int step = std::min(w, h) * 3 / (8 * kRings);   // each ring inset this much: the top is a quarter of the base
         for (int k = 0; k < kRings; k++) {
             const int in = k * step;
-            wall({x + in, y + in, w - 2 * in, h - 2 * in}, WallMat::Rock, static_cast<uint8_t>(k == kRings - 1 ? 6 : 7),
+            wall({x + in, y + in, w - 2 * in, h - 2 * in}, WallMat::Rock, static_cast<uint8_t>((k == kRings - 1 ? 6 : 7) | kTintSlope),
                  static_cast<float>(0.06 * (k + 1)));
         }
         reserved_.push_back({x - 140, y - 140, w + 280, h + 280});

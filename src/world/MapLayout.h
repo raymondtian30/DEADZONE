@@ -35,6 +35,10 @@ inline constexpr uint8_t kTintStep = 0x40;
 inline constexpr uint8_t kTintVoid = 0x80;
 // A parked car (WallMat::Car) whose windows have been shot out. Bits 0..2 are its paint.
 inline constexpr uint8_t kTintCarGlassOut = 0x08;
+// The same bit on WallMat::Rock: one ring of a hill, a step of a slope that soldiers walk up and down like the player
+// (it is open to the nav grid and to their movement; it still blocks sight and rounds below its top). Bits 0..2 are
+// the rock's look (6 ledge, 7 earth bank).
+inline constexpr uint8_t kTintSlope = 0x08;
 
 // How high a flight of steps climbs, in wall heights. It matches the eye rise of walking one (see
 // Game::updateStairs), so the treads stay under the player's feet.

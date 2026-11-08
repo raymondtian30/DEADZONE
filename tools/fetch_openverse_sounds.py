@@ -41,6 +41,7 @@ def pick(out, fsid, **o):
 
 
 pick("bullet_whiz", 90783, len=0.3, fade=0.08, peak=-4)                 # "Bullet_Flyby_3.wav" (kMoon, CC-BY)
+pick("car_engine", 349170, t0=1.5, len=1.6, loop=0.2, peak=-8)           # "Car engine idle" (Iridiuss, CC0): replayed per car
 # --- player rifle shot and reload (assets/ itself, not sounds/)
 pick("../gun-reload", 256912, len=3.5, fade=0.05)                     # "Assault Rifle Reload" (Kodack, AK)
 # --- enemy reloads

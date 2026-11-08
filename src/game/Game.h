@@ -493,7 +493,14 @@ private:
     bool carPathBlocked(const Car& c) const;
     void carHits(Car& c);
     void damageCar(size_t i, double damage, double x, double y);   // a round or blast on a driving car; at 0 hp it blows up
-    bool bulletHitsCar(const Bullet& bullet, const BulletPath& path);
+    bool bulletHitsCar(const Bullet& bullet, const BulletPath& path, double hStart = -100);
+    // The first driving car on a round's path at its height: its index, where, and how far along the path; -1 if none.
+    // hStart: the round's height where this step began (it climbs or falls to bullet.height01 along it).
+    int firstCarHit(const Bullet& bullet, const BulletPath& path, double& hitX, double& hitY, double& along,
+                    double hStart = -100) const;
+    // Cuts a round's path at the first driving car on it (legs, holes, glass, props, doors beyond are dropped);
+    // returns whether a car is there (bulletHitsCar on the cut path then does its damage).
+    bool clipPathAtCar(const Bullet& bullet, BulletPath& path, double hStart = -100) const;
     void wreckParkedCar(int wallIdx);   // a parked car prop at 0 hp: blast, and it stays as a burnt-out shell
     // Change floors. seamless: walked across on a staircase, so you keep your place, speed and view (no fade).
     void switchLevel(int to, Vec2 arrive, bool seamless = false);
@@ -570,7 +577,8 @@ private:
     void renderGroundAndCeiling(int horizon, double ex, double ey);
 
     // ---- GameWorld.cpp ----
-    bool isFree(double x, double y, double margin, float ignoreBelow = 0.0f) const;
+    // slopesOpen: a hill's rings (kTintSlope) do not block (soldiers walk up and down them).
+    bool isFree(double x, double y, double margin, float ignoreBelow = 0.0f, bool slopesOpen = false) const;
     Vec2 freeSpot(double margin);
     void spawnEnemies(int count, const IRect* area = nullptr, int stage = -1, bool append = false);
     // A few riflemen walking the outside of the compound's perimeter wall (GameWorld.cpp).
@@ -625,7 +633,7 @@ private:
     void buildWallGrid();
     void rebuildDoorCache();
     int wallAt(double px, double py, double minHeight = 0.0) const;
-    bool wallsIntersect(const IRect& r, float ignoreBelow = 0.0f) const;
+    bool wallsIntersect(const IRect& r, float ignoreBelow = 0.0f, bool slopesOpen = false) const;
     // Top (in walls) of the tallest low prop under a body of this radius that can be stood on (crates, barriers,
     // sandbags, car roofs); 0 on open ground. Taller walls are never stood on.
     double supportAt(double x, double y, double margin) const;
@@ -663,6 +671,14 @@ private:
     // Soldiers keep off stair flights (they change floors by transit): a box round (x, y) touching a flight.
     bool onStairFlight(double x, double y, double margin) const;
     bool enemyFree(double x, double y, double margin) const { return isFree(x, y, margin) && !onStairFlight(x, y, margin); }
+    // Where a soldier may walk: as enemyFree, but up and over hills (enemyFree stays strict for helipads and spots).
+    bool walkerFree(double x, double y, double margin) const {
+        return isFree(x, y, margin, 0.0f, true) && !onStairFlight(x, y, margin);
+    }
+    bool isSlope(size_t wall) const { return wallMat[wall] == WallMat::Rock && (wallTint[wall] & kTintSlope); }
+    double slopeHeightAt(double x, double y) const;   // the hill ground under a point (wall heights; 0 off a hill)
+    std::vector<Vec2> hilltops() const;               // the middle of each hill's top ring (a place to watch from)
+    double standZ(const Enemy& e) const { return slopeHeightAt(e.x, e.y); }   // how high a soldier stands (on a hill)
     // Where you stand after taking stair s off this floor... and the free spot nearest p (for arrivals).
     Vec2 stairExitHere(const Stair& s) const;
     Vec2 freeSpotNear(Vec2 p, double margin) const;
@@ -802,7 +818,8 @@ private:
     void updateRadio(double dt);
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
-    void killEnemy(Enemy& enemy, bool headshot = false);
+    void killEnemy(Enemy& enemy, bool headshot = false, bool byCar = false);   // byCar: no reward
+    double carMaskDb(double x, double y) const;   // how far passing cars' engines raise the footstep threshold here
 
     // ---- GameCombat.cpp ----
     void shootMsg(const std::string& text);
@@ -1381,6 +1398,7 @@ private:
     // ---- AI: navigation, sound events, squad radio ----
     NavGrid nav;
     int pathBudget = 0;
+    int longPathBudget = 0;   // searches this frame that may run to MAX_PATH_EXPAND (one)
     std::vector<SoundEvent> soundEvents;
     std::vector<float> soundField;
     double squadT = 0;
@@ -1408,6 +1426,7 @@ private:
         SampleId smg = -1, shotgun = -1, sniper = -1, revolver = -1, shotgunPump = -1, shotgunReload = -1, shotgunShell = -1;
         SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1, bulletWhiz = -1;
+        SampleId carEngine = -1;   // a 1.4 s engine run, replayed per driving car
         SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload
         std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
         // Synthesised sets (tools/make_gun_sounds.py, tools/make_step_sounds.py). Empty = fall back to the old samples.

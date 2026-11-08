@@ -124,10 +124,10 @@ void traverseGrid(double x, double y, double ca, double sa, double maxT, int gri
 // COLLISION
 // ============================================================
 
-bool Game::isFree(double x, double y, double margin, float ignoreBelow) const {
+bool Game::isFree(double x, double y, double margin, float ignoreBelow, bool slopesOpen) const {
     IRect r{static_cast<int>(x - margin), static_cast<int>(y - margin),
             static_cast<int>(margin * 2), static_cast<int>(margin * 2)};
-    if (wallsIntersect(r, ignoreBelow)) {
+    if (wallsIntersect(r, ignoreBelow, slopesOpen)) {
         return false;
     }
     for (const DoorBox& door : doorBoxes) {
@@ -340,9 +340,10 @@ void Game::setupPost(Enemy& e) {
         e.postFacing = nests[static_cast<size_t>(e.nest)].facing;
     } else {
         double bestLen = -1;
+        const double eyeH = std::min(0.95, standZ(e) + 0.5);   // (on a hilltop: the view from up there)
         for (int k = 0; k < 8; k++) {
             const double a = k * kPi / 4;
-            const RayHit hit = raycast(e.x, e.y, a, 3000, 0.5);
+            const RayHit hit = raycast(e.x, e.y, a, 3000, eyeH);
             if (hit.dist > bestLen) {
                 bestLen = hit.dist;
                 e.postFacing = a;
@@ -357,22 +358,42 @@ void Game::setupPost(Enemy& e) {
 bool Game::sniperSpot(Vec2 from, const IRect* area, Vec2& out) {
     const int main = nav.largestComponent();
     double best = -1;
-    for (int t = 0; t < 36; t++) {
+    // Random spots in reach, and every hilltop in reach (a sniper likes the high ground).
+    std::vector<Vec2> tops;
+    for (const Vec2& h : hilltops()) {
+        if (std::hypot(h.x - from.x, h.y - from.y) < 1200) {
+            tops.push_back(h);
+        }
+    }
+    for (int t = 0; t < 36 + static_cast<int>(tops.size()); t++) {
         Vec2 s;
-        if (!randomReachableNear(from, 0, 1200, s, 6)) {
+        if (t >= 36) {
+            s = tops[static_cast<size_t>(t - 36)];
+        } else if (!randomReachableNear(from, 0, 1200, s, 6)) {
             continue;
         }
         if ((area != nullptr && !area->contains(static_cast<int>(s.x), static_cast<int>(s.y))) || nav.componentAt(s.x, s.y) != main
-                || !enemyFree(s.x, s.y, 30) || std::hypot(s.x - player.x, s.y - player.y) < bal::SPAWN_CLEAR_DIST) {
+                || !walkerFree(s.x, s.y, 30) || std::hypot(s.x - player.x, s.y - player.y) < bal::SPAWN_CLEAR_DIST) {
             continue;
         }
+        bool taken = false;   // another sniper already there (two would stand on the same hilltop point)
+        for (const Enemy& o : enemies) {
+            taken = taken || (!o.dead && o.type == EnemyType::Sniper && (o.x != from.x || o.y != from.y)
+                              && std::hypot(o.x - s.x, o.y - s.y) < 150);
+        }
+        if (taken) {
+            continue;
+        }
+        // The view from there: from a hilltop it is over the low things round about.
+        const double z = slopeHeightAt(s.x, s.y);
+        const double eyeH = std::min(0.95, z + 0.5);
         double longest = 0, sum = 0;
         for (int k = 0; k < 8; k++) {
-            const double len = raycast(s.x, s.y, k * kPi / 4, 3200, 0.5).dist;
+            const double len = raycast(s.x, s.y, k * kPi / 4, 3200, eyeH).dist;
             longest = std::max(longest, len);
             sum += len;
         }
-        const double score = longest + sum * 0.1;
+        const double score = longest + sum * 0.1 + z * 2500;
         if (score > best) {
             best = score;
             out = s;
@@ -701,7 +722,7 @@ int Game::wallAt(double px, double py, double minHeight) const {
     return -1;
 }
 
-bool Game::wallsIntersect(const IRect& r, float ignoreBelow) const {
+bool Game::wallsIntersect(const IRect& r, float ignoreBelow, bool slopesOpen) const {
     if (r.width <= 0 || r.height <= 0) {
         return false;
     }
@@ -712,8 +733,9 @@ bool Game::wallsIntersect(const IRect& r, float ignoreBelow) const {
             int k = cy * gridW + cx;
             for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
                 int i = gridItems[j];
-                if ((wallHeight[i] < ignoreBelow && wallMat[i] != WallMat::Water) || (wallTint[i] & kTintStep)) {
-                    continue;   // low enough to jump over, or a step you walk up (water is never walked on)
+                if ((wallHeight[i] < ignoreBelow && wallMat[i] != WallMat::Water) || (wallTint[i] & kTintStep)
+                    || (slopesOpen && isSlope(static_cast<size_t>(i)))) {
+                    continue;   // low enough to jump over, a step you walk up (water is never walked on), or a hill
                 }
                 if (r.x < wallX1[i] && rx1 > wallX0[i] && r.y < wallY1[i] && ry1 > wallY0[i]) {
                     return true;
@@ -727,6 +749,31 @@ bool Game::wallsIntersect(const IRect& r, float ignoreBelow) const {
 float Game::footClear() const {
     const double base = std::max(player.jumpH, supportAt(player.x, player.y, 22));
     return static_cast<float>(std::max(player.jumpH > 0.12 ? player.jumpH + 0.01 : 0.0, base + bal::STEP_UP));
+}
+
+double Game::slopeHeightAt(double x, double y) const {
+    if (gridStart.empty() || x <= 0 || y <= 0 || x >= mapW || y >= mapH) {
+        return 0;
+    }
+    const int k = cellY(y) * gridW + cellX(x);
+    double top = 0;
+    for (int j = gridStart[k]; j < gridStart[k + 1]; j++) {
+        const int i = gridItems[j];
+        if (isSlope(static_cast<size_t>(i)) && x >= wallX0[i] && x < wallX1[i] && y >= wallY0[i] && y < wallY1[i]) {
+            top = std::max(top, static_cast<double>(wallHeight[i]));
+        }
+    }
+    return top;
+}
+
+std::vector<Vec2> Game::hilltops() const {
+    std::vector<Vec2> tops;
+    for (size_t i = 0; i < walls.size(); i++) {
+        if (isSlope(i) && (wallTint[i] & 7) == 6 && wallHeight[i] > 0) {
+            tops.push_back({walls[i].x + walls[i].width / 2.0, walls[i].y + walls[i].height / 2.0});
+        }
+    }
+    return tops;
 }
 
 double Game::supportAt(double x, double y, double margin) const {
@@ -901,7 +948,7 @@ bool Game::segmentWalkable(double x1, double y1, double x2, double y2, double ma
     int steps = std::max(1, static_cast<int>(d / 12));
     for (int i = 1; i <= steps; i++) {
         double t = i / static_cast<double>(steps);
-        if (!isFree(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, margin)) {
+        if (!isFree(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, margin, 0.0f, true)) {   // (soldiers: hills are open)
             return false;
         }
     }

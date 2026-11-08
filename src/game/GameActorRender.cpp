@@ -178,7 +178,9 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
 
     SoldierPose pose;
     pose.x = screenX;
-    pose.feetY = cameraHorizon() + wallH * (eyeFrac() + drop);
+    // Up on a hill the soldier stands that much higher (drop != 0 is the other-floor case, kept as its own flag).
+    const double lift = drop == 0 && !(enemy.dead && enemy.rag.active) ? standZ(enemy) : 0.0;
+    pose.feetY = cameraHorizon() + wallH * (eyeFrac() + drop - lift);
     pose.maxDetail = distance <= closeDetailDist_ + 1e-9 ? 2 : 1;
     pose.height = wallH * 0.52;
     pose.dir = std::cos(enemy.facing) * rightX + std::sin(enemy.facing) * rightY >= 0 ? 1 : -1;
@@ -278,7 +280,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         pose.rag = joints;
         facing = 0;
     }
-    drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop) * WALL_WORLD_HEIGHT, facing, 0, 1, drop != 0);
+    drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop - lift) * WALL_WORLD_HEIGHT, facing, 0, 1, drop != 0);
 
     // A sniper taking aim: his scope glints and a thin laser reaches out toward you, brighter as the shot nears.
     if (enemy.type == EnemyType::Sniper && !enemy.dead && enemy.aimT > bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN

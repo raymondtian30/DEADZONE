@@ -526,6 +526,28 @@ struct GameTest {
     size_t carCount() const { return game.cars.size(); }
     size_t roadCount() const { return game.roads.size(); }
     const Car& car(size_t i) const { return game.cars[i]; }
+    Car& carRef(size_t i) { return game.cars[i]; }
+    // A road from a to b with one car on it, `along` from a, driving toward b (dir +1) or a (-1).
+    size_t addCar(Vec2 a, Vec2 b, double along, int dir, double speed) {
+        game.roads.push_back({a, b, 110});
+        Car c;
+        c.road = static_cast<int>(game.roads.size()) - 1;
+        c.along = along;
+        c.dir = dir;
+        c.speed = speed;
+        game.carPose(c);
+        game.cars.push_back(c);
+        return game.cars.size() - 1;
+    }
+    double carMask(double x, double y) const { return game.carMaskDb(x, y); }
+    bool clipPath(const Bullet& b, BulletPath& p) const { return game.clipPathAtCar(b, p); }
+    void setMapKeepCars(const std::vector<IRect>& extra) {   // setMap, but keep the roads and cars already placed
+        auto roads = game.roads;
+        auto cars = game.cars;
+        setMap(extra);
+        game.roads = roads;
+        game.cars = cars;
+    }
     bool carGlassOut(size_t i) const { return game.cars[i].glassOut; }
     bool roundThroughCar(size_t i, double height01) {
         const Car& c = game.cars[i];
@@ -742,6 +764,17 @@ struct GameTest {
     }
     NavGrid& nav() { return game.nav; }
     bool isFree(double x, double y, double m) { return game.isFree(x, y, m); }
+    bool walkerFree(double x, double y, double m) const { return game.walkerFree(x, y, m); }
+    void rebuildMap() { game.onMapBuilt(); }
+    void runAt(double seconds, double fps, const InputState& in) {
+        game.setInput(in);
+        for (int i = 0; i < static_cast<int>(seconds * fps); i++) {
+            game.updateGame(1.0 / fps);
+        }
+    }
+    bool sniperSpot(Vec2 from, Vec2& out) { return game.sniperSpot(from, nullptr, out); }
+    void goTo(Enemy& e, Vec2 p, int gait) { game.setGoal(e, p, gait); }
+    double standZ(const Enemy& e) const { return game.standZ(e); }
     bool los(double x1, double y1, double x2, double y2) { return game.los(x1, y1, x2, y2); }
     size_t enemyShots() { return game.enemyBullets.size(); }
     std::vector<Enemy>& enemies() { return game.enemies; }
@@ -2927,6 +2960,113 @@ TEST(blood_does_not_fly_through_a_wall) {
     }
     CHECK(t.bloodCells() > 0);
     CHECK_MSG(t.bloodCellsRightOf(1530) == 0, "%d stained cells past the wall", t.bloodCellsRightOf(1530));
+}
+
+// A hill as the generator makes it: ten rings, each 0.06 higher and stepped in, tagged as a slope.
+static void addHill(GameTest& t, int x, int y, int size) {
+    std::vector<IRect> rings;
+    std::vector<float> heights;
+    const int step = size * 3 / 80;
+    for (int k = 0; k < 10; k++) {
+        rings.push_back({x + k * step, y + k * step, size - 2 * k * step, size - 2 * k * step});
+        heights.push_back(static_cast<float>(0.06 * (k + 1)));
+    }
+    t.setMap(rings, {}, ZoneType::Street, heights);
+    for (size_t i = 4; i < 14; i++) {
+        t.setWallMat(i, WallMat::Rock);
+        t.setTint(i, static_cast<uint8_t>((i == 13 ? 6 : 7) | kTintSlope));
+    }
+    t.rebuildMap();   // the nav grid again, with the rings tagged
+}
+
+TEST(soldiers_walk_up_a_hill_and_stand_on_it) {
+    GameTest t;
+    addHill(t, 1000, 1000, 800);
+    const Vec2 top{1400, 1400};
+    Enemy& e = t.addEnemy(700, 1400, 0, bal::Personality::Cautious, false);
+    t.placePlayer(3000, 3000, 0);
+    t.setGrace(0);
+    t.run(14.0, {}, [&]() {
+        Enemy& s = t.enemy(0);
+        s.aw.state = AwareState::Unaware;
+        t.goTo(s, top, 3);
+    });
+    const Enemy& up = t.enemy(0);
+    CHECK_MSG(std::hypot(up.x - top.x, up.y - top.y) < 60, "stopped at %.0f,%.0f", up.x, up.y);
+    CHECK(std::fabs(t.standZ(up) - 0.6) < 1e-4);   // on the top ring
+    (void)e;
+}
+
+TEST(sprinting_up_a_small_hill_at_a_low_frame_rate_does_not_stall) {
+    // A small hill's rings are 11 units deep: at 20 fps a sprint step crosses two at once.
+    GameTest t;
+    addHill(t, 1000, 1000, 300);
+    t.placePlayer(900, 1150, 0);
+    InputState go;
+    go.forward = true;
+    go.sprint = true;
+    t.runAt(1.0, 20, go);
+    CHECK_MSG(t.player().x > 1150, "stuck at x %.0f", t.player().x);   // past the middle, over the top
+}
+
+TEST(a_round_from_a_hilltop_comes_down_to_the_chest_at_any_speed) {
+    // Rifleman and sniper (a faster round) on the top ring: both arrive at the player's chest height, 0.38.
+    for (int sniper = 0; sniper < 2; sniper++) {
+        GameTest t;
+        addHill(t, 1000, 1000, 800);
+        Enemy& e = t.addEnemy(1400, 1400, 0, bal::Personality::Cautious);
+        if (sniper) {
+            e.type = EnemyType::Sniper;
+        }
+        t.placePlayer(2600, 1400, cfg::kPi);
+        t.enemyBullets().clear();
+        t.fireAt(0, 2600, 1400, 0.0);
+        CHECK(t.enemyBullets().size() == 1);
+        Bullet b = t.enemyBullets()[0];
+        CHECK(std::fabs(b.height01 - 0.98) < 1e-6);   // from his gun, up on the hill
+        const double secs = (2600 - b.x) / b.speed;
+        CHECK_MSG(std::fabs(b.height01 + b.vVel * secs - 0.38) < 0.02, "type %d arrives at %.2f", sniper, b.height01 + b.vVel * secs);
+    }
+}
+
+TEST(a_car_stopped_for_someone_in_the_road_turns_round_after_a_while) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, bal::CAR_SPEED);
+    const Car& c = t.car(ci);
+    t.placePlayer(c.x + 400, c.y + 40, cfg::kPi);   // standing in its lane
+    const int dir0 = c.dir;
+    t.run(bal::CAR_GIVE_UP + 4.0);
+    CHECK(t.car(ci).dir == -dir0);   // gave up and went back the way it came
+    CHECK(t.me().health == 100);
+}
+
+TEST(a_sniper_takes_the_hilltop) {
+    GameTest t;
+    addHill(t, 1000, 1000, 800);
+    t.placePlayer(4000, 3000, 0);
+    Vec2 s;
+    CHECK(t.sniperSpot({900, 1400}, s));
+    CHECK_MSG(std::hypot(s.x - 1400, s.y - 1400) < 1, "picked %.0f,%.0f", s.x, s.y);
+}
+
+TEST(a_soldier_on_a_hilltop_is_hit_up_there) {
+    GameTest t;
+    addHill(t, 1000, 1000, 800);
+    Enemy& e = t.addEnemy(1400, 1400, cfg::kPi, bal::Personality::Cautious);
+    e.health = 1e6;
+    t.placePlayer(2600, 1400, cfg::kPi);
+    t.setGrace(0);
+    t.run(0.1);
+    const double h0 = t.enemy(0).health;
+    // Aimed at his chest, 0.6 up: the round climbs from the eye, clears the rings in front, and hits him.
+    const double d = 1200;
+    t.player().pitch = std::atan2((0.6 + 0.4) * cfg::WALL_WORLD_HEIGHT - t.eyeFrac() * cfg::WALL_WORLD_HEIGHT, d);
+    for (int i = 0; i < 6; i++) {
+        t.shoot();
+        t.run(0.4, {}, [&]() { t.player().health = 100; });
+    }
+    CHECK_MSG(t.enemy(0).health < h0, "health %.0f of %.0f", t.enemy(0).health, h0);
 }
 
 TEST(glass_between_the_eye_and_a_soldier_is_found_for_tinting) {
@@ -6965,20 +7105,104 @@ TEST(a_car_drives_its_road_and_throws_you_out_of_it) {
             continue;
         }
         tried = true;
+        // Standing well ahead in its lane: the driver sees you and stops short.
         t.placePlayer(px, py, c.heading + cfg::kPi);
+        const double hpSeen = t.me().health;
+        t.run(2.5);
+        CHECK(t.me().health == hpSeen);
+        CHECK_MSG(t.car(i).speed < 1, "still doing %.0f", t.car(i).speed);
+        // Stepping out right in front of it at speed: too late to stop (at 70% it hurts, 73, without killing).
+        Car& fast = t.carRef(i);
+        fast.speed = bal::CAR_SPEED * 0.7;
+        const double sx = fast.x + std::cos(fast.heading) * (bal::CAR_LEN / 2 + 30), sy = fast.y + std::sin(fast.heading) * (bal::CAR_LEN / 2 + 30);
+        t.placePlayer(sx, sy, fast.heading + cfg::kPi);
         const double hp0 = t.me().health;
         t.run(2.5);
-        CHECK(t.me().health < hp0);                     // it hurt
-        CHECK(t.me().health >= hp0 - bal::CAR_HIT_DAMAGE - 0.01);   // once, not every frame it touches you
-        const double moved = std::hypot(t.me().x - px, t.me().y - py);
+        CHECK(t.me().health < hp0 && t.me().health > 0);   // it hurt
+        CHECK(t.me().health >= hp0 - bal::CAR_HIT_DAMAGE * 0.49 - 0.01);   // once, not every frame it touches you
+        const double moved = std::hypot(t.me().x - sx, t.me().y - sy);
         // Out of its lane, or thrown against something that stopped you short.
-        const double ux = (t.me().x - px) / std::max(1.0, moved), uy = (t.me().y - py) / std::max(1.0, moved);
+        const double ux = (t.me().x - sx) / std::max(1.0, moved), uy = (t.me().y - sy) / std::max(1.0, moved);
         CHECK_MSG(moved > 60 || !t.isFree(t.me().x + ux * 30, t.me().y + uy * 30, 22), "only thrown %.0f", moved);
         CHECK(t.me().knockVX == 0 && t.me().knockVY == 0);  // and slid to a stop
     }
     CHECK(tried);
     GameTest office(2, 1, false);
     CHECK(office.carCount() == 0);                      // no roads indoors
+}
+
+TEST(a_driving_car_stops_rounds_both_ways) {
+    // A car crossing between a soldier and you: his rounds hit the car, and yours do not reach him.
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({1500, 400}, {1500, 3200}, 1400, 1, 0);   // standing still across the line
+    Enemy& e = t.addEnemy(1000, 1800, 0, bal::Personality::Cautious);
+    e.health = 1e6;
+    t.placePlayer(2000, 1800, cfg::kPi);
+    t.setGrace(0);
+    t.run(0.05);
+    const double carHp = t.car(ci).hp;
+    for (int k = 0; k < 10; k++) {
+        t.fireAt(0, 2000, 1800, 0.0);
+    }
+    t.run(0.6, {}, [&]() { t.carRef(ci).speed = 0; });
+    CHECK(t.me().health == 100);
+    CHECK(t.car(ci).hp < carHp);
+    // A low round of yours (under the roof line, 0.36) toward him and the wall behind him: cut at the car, so neither
+    // the soldier nor the wall is reached. (A round at chest height goes over the roof, as it should.)
+    t.setMapKeepCars({{700, 1500, 30, 600}});
+    Bullet low(2000, 1800, cfg::kPi);
+    low.x = 600;
+    low.height01 = 0.3;
+    BulletPath path;
+    t.sweep(low, path);
+    CHECK(!path.holes.empty() || path.stopped);   // the wall is on the uncut path
+    CHECK(t.clipPath(low, path));
+    CHECK(path.holes.empty() && path.struck.empty());
+    CHECK(path.legs.back().x1 > 1500 - bal::CAR_WID / 2 - 1);   // ends at the car's near side
+}
+
+TEST(cars_give_way_at_a_crossing_instead_of_driving_through_each_other) {
+    GameTest t;
+    t.setMap({});
+    // Two roads crossing at (2400, 1800); one car on each, the same distance from the middle.
+    const size_t a = t.addCar({600, 1800}, {4200, 1800}, 1100, 1, bal::CAR_SPEED);
+    const size_t b = t.addCar({2400, 200}, {2400, 3400}, 900, 1, bal::CAR_SPEED);
+    t.placePlayer(600, 3300, 0);
+    int overlaps = 0;
+    t.run(8.0, {}, [&]() {
+        const Car& p = t.car(a);
+        const Car& q = t.car(b);
+        overlaps += std::fabs(p.x - q.x) < (bal::CAR_LEN + bal::CAR_WID) / 2 && std::fabs(p.y - q.y) < (bal::CAR_LEN + bal::CAR_WID) / 2;
+    });
+    CHECK_MSG(overlaps == 0, "%d frames on top of each other", overlaps);
+    CHECK(t.car(a).x > 2600 || t.car(b).y > 2000);   // and one of them got through
+}
+
+TEST(a_fast_car_can_kill_a_soldier_and_nobody_is_paid) {
+    GameTest t;
+    t.setMap({});
+    const size_t ci = t.addCar({600, 1800}, {4200, 1800}, 1000, 1, bal::CAR_SPEED);
+    const Car& c = t.car(ci);
+    Enemy& e = t.addEnemy(c.x + bal::CAR_LEN / 2 + 20, c.y, cfg::kPi / 2, bal::Personality::Cautious);
+    e.health = 100;
+    t.placePlayer(600, 3300, 0);
+    const int money0 = t.money();
+    t.run(1.0);
+    CHECK(t.enemy(0).dead);
+    CHECK(t.money() == money0);
+}
+
+TEST(a_passing_car_covers_footsteps_near_it) {
+    GameTest t;
+    t.setMap({});
+    t.addCar({600, 1800}, {4200, 1800}, 1000, 1, bal::CAR_SPEED);
+    t.run(0.02);
+    const Car& c = t.car(0);
+    CHECK(t.carMask(c.x, c.y + 150) > bal::CAR_MASK_DB * 0.9);
+    CHECK(t.carMask(c.x, c.y + 2000) == 0);
+    t.carRef(0).speed = 0;
+    CHECK(t.carMask(c.x, c.y + 150) == 0);   // a car standing still is quiet
 }
 
 TEST(a_car_has_500_hp_then_burns_out_blows_up_and_stays) {
@@ -7702,7 +7926,7 @@ TEST(generated_layouts_are_connected_and_navigable) {
             for (int k = 0; k < 30; k++) {
                 Vec2 a = nav.centerOf(mainIdx[r.nextInt(static_cast<int>(mainIdx.size()))]);
                 Vec2 b = nav.centerOf(mainIdx[r.nextInt(static_cast<int>(mainIdx.size()))]);
-                ok += nav.findPath(a, b, path, nullptr, 120000) ? 1 : 0;   // (the bigger outside with hills: longer detours)
+                ok += nav.findPath(a, b, path, nullptr, bal::MAX_PATH_EXPAND) ? 1 : 0;   // the game's own search limit
             }
             CHECK_MSG(ok == 30, "%s: %d/30 paths", t.mapName().c_str(), ok);
             // Player and every enemy start on that space, enemies away from the player.
@@ -7734,7 +7958,7 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
         const auto t0 = std::chrono::steady_clock::now();
         t.run(40.0, {}, [&] {
             for (Enemy& e : t.enemies()) {
-                if (!e.dead && !t.isFree(e.x, e.y, e.radius - 1)) {
+                if (!e.dead && !t.walkerFree(e.x, e.y, e.radius - 1)) {   // (walking over a hill is not clipping)
                     clipped++;
                 }
             }

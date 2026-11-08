@@ -46,6 +46,7 @@ void Game::loadSounds() {
     sfx.doorKick = audio.loadSample("sounds/door_kick", 2);
     sfx.doorSlam = audio.loadSample("sounds/door_slam", 2);
     sfx.bulletWhiz = audio.loadSample("sounds/bullet_whiz", 4);
+    sfx.carEngine = audio.loadSample("sounds/car_engine", 8);
     sfx.magClick = audio.loadSample("sounds/mag_click", 2);
     sfx.smg = audio.loadSample("sounds/smg_shot", 6);
     sfx.shotgun = audio.loadSample("sounds/shotgun_shot", 3);

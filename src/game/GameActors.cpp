@@ -78,6 +78,7 @@ void Game::spawnEnemyPatrols() {
 
 void Game::updateEnemies(double dt) {
     pathBudget = bal::PATHS_PER_FRAME;
+    longPathBudget = 1;
     spawnGraceT = std::max(0.0, spawnGraceT - dt);
     voiceGlobalCd = std::max(0.0, voiceGlobalCd - dt);
     voiceLimiter.update(dt);
@@ -250,7 +251,8 @@ void Game::spotBodies() {
                     : o.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG
                     : bal::FOV_ALERT_DEG;
             const double rel = std::fabs(normAng(std::atan2(dy, dx) - o.facing));
-            if ((rel >= toRadians(fovDeg) / 2 && d >= bal::NEAR_SENSE) || !sightLos(o.x, o.y, body.x, body.y, std::max(0.2, supportAt(body.x, body.y, 4) + 0.05))) {
+            if ((rel >= toRadians(fovDeg) / 2 && d >= bal::NEAR_SENSE) || !sightLos(o.x, o.y, body.x, body.y, std::max(std::max(0.2, supportAt(body.x, body.y, 4) + 0.05),
+                                                                                                         standZ(o) > 0 ? std::min(0.95, standZ(o) + 0.45) : 0.0))) {
                 continue;
             }
             body.bodyFound = true;
@@ -310,7 +312,22 @@ void Game::perceive(Enemy& e, double dt) {
     const double rel = std::fabs(normAng(std::atan2(dy, dx) - e.facing));
     const bool inCone = rel < fov / 2 || d < bal::NEAR_SENSE;
 
-    if (d >= range || !inCone || !sightLos(e.x, e.y, player.x, player.y, playerHeadHeight())) {
+    // From a hilltop he looks over low things between (not over a full-height wall).
+    // From a hilltop his line runs down from his eye to your head: judged in four pieces, each at the lower of its
+    // two end heights (cover next to you still hides you; low things near him do not).
+    const double ez = standZ(e);
+    bool seen = true;
+    if (ez > 0) {
+        const double h0 = std::min(0.95, ez + 0.45), h1 = playerHeadHeight();
+        for (int k = 0; k < 4 && seen; k++) {
+            const double a = k / 4.0, b = (k + 1) / 4.0;
+            const double ha = h0 + (h1 - h0) * a, hb = h0 + (h1 - h0) * b;
+            seen = sightLos(e.x + dx * a, e.y + dy * a, e.x + dx * b, e.y + dy * b, std::min(ha, hb));
+        }
+    } else {
+        seen = sightLos(e.x, e.y, player.x, player.y, playerHeadHeight());
+    }
+    if (d >= range || !inCone || !seen) {
         e.visibleFor = 0;
         e.aw.notSeeing(dt);
         return;
@@ -1017,8 +1034,6 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * spread;
     double angle = angleTo(e, target) + err;
     Bullet b = Bullet::enemyShot(e.x + std::cos(angle) * 25, e.y + std::sin(angle) * 25, angle);
-    // Aimed at the chest: waist-high cover stops it if the player crouches.
-    b.height01 = player.crouched ? 0.22 : 0.38;
     b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
     if (e.type == EnemyType::Sniper) {
         // A full-power rifle round: fast enough to reach across the map, and through more cover.
@@ -1026,6 +1041,13 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
         b.life = 1.4;
         b.power = 110;
     }
+    // Aimed at the chest: waist-high cover stops it if the player crouches. The round leaves his gun (up a hill, up
+    // there) and runs straight to the chest (on a crate or a hill the player's chest is up with him). (After the
+    // speed is set: the slope per second depends on it.)
+    const double chest = (player.crouched ? 0.22 : 0.38) + player.jumpH;
+    b.height01 = standZ(e) + 0.38;
+    const double reach = std::max(1.0, std::hypot(target.x - e.x, target.y - e.y));
+    b.vVel = (chest - b.height01) / reach * b.speed;
     enemyBullets.push_back(b);
     e.ammo--;
     e.muzzleT = 0.08;
@@ -1186,7 +1208,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.thinkT = 0;
 }
 
-void Game::killEnemy(Enemy& enemy, bool headshot) {
+void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
     if (enemy.dead) {
         return;
     }
@@ -1201,13 +1223,18 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     // from you (a blast throws it harder: see blast()).
     enemy.rag.start(enemy.x, enemy.y, supportAt(enemy.x, enemy.y, 10) * WALL_WORLD_HEIGHT, enemy.facing,
                     0.52 * WALL_WORLD_HEIGHT, 0);
+    // Pushed away from what killed him: you, or (run over) back along the way the car threw him.
+    const double kv = std::hypot(enemy.knockVX, enemy.knockVY);
+    const Vec2 from = byCar && kv > 1 ? Vec2{enemy.x - enemy.knockVX / kv * 100, enemy.y - enemy.knockVY / kv * 100} : Vec2{player.x, player.y};
     {
-        const double d = std::max(1.0, std::hypot(enemy.x - player.x, enemy.y - player.y));
+        const double d = std::max(1.0, std::hypot(enemy.x - from.x, enemy.y - from.y));
         const double k = 40 + rand.nextDouble() * 50;
-        enemy.rag.push(headshot ? rag::HEAD : rag::CHEST, (enemy.x - player.x) / d * k, (enemy.y - player.y) / d * k, 0);
+        enemy.rag.push(headshot ? rag::HEAD : rag::CHEST, (enemy.x - from.x) / d * k, (enemy.y - from.y) / d * k, 0);
     }
-    spillBlood(enemy.x, enemy.y, player.x, player.y, headshot ? 1.6 : 1.0, true);
-    kills++;
+    spillBlood(enemy.x, enemy.y, from.x, from.y, headshot ? 1.6 : 1.0, true);
+    if (!byCar) {
+        kills++;   // (yours: a car's kill is nobody's)
+    }
     // Money: a base reward, a headshot bonus, and a bonus if the enemy
     // never saw the player.
     const bool undetected = enemy.aw.sinceSeen > 1e8;
@@ -1218,11 +1245,14 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     if (undetected) {
         reward += bal::REWARD_UNDETECTED;
     }
+    if (byCar) {
+        reward = 0;   // run over by traffic: nobody's kill, nothing paid
+    }
     profile_.money += reward;
     lastReward = reward;
     requestProfileSave();
     // Kill feed under the minimap (top-right corner).
-    killFeed.push_back({headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
+    killFeed.push_back({byCar ? "ENEMY KILLED  -  HIT BY A CAR" : headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
     if (killFeed.size() > 4) {
         killFeed.erase(killFeed.begin());
     }

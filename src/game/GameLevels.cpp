@@ -386,6 +386,7 @@ void Game::simulateOtherFloors(double dt) {
         offFloorSim = true;
         std::swap(squadT, offSquadT[li]);
         pathBudget = bal::PATHS_PER_FRAME;
+        longPathBudget = 1;
         simulateEnemies(t);
         std::swap(squadT, offSquadT[li]);
         offFloorSim = false;

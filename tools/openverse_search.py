@@ -80,6 +80,7 @@ ROLES = {
     "nvg_toggle":   (["night vision on", "device power on beep", "electronic power up"], ["night vision", "power", "on", "activate", "electronic", "beep", "whine"], ["music", "game over", "voice"], 0.2, 5),
     "medkit":       (["healing chime", "pickup chime", "bandage heal"], ["heal", "chime", "bandage", "pickup", "bell", "medical"], ["music", "game over", "voice"], 0.2, 6),
     "stage_clear":  (["success jingle", "level complete jingle", "short victory fanfare"], ["success", "complete", "win", "victory", "fanfare", "jingle", "clear"], ["music", "song", "voice"], 0.5, 8),
+    "car_engine":   (["car engine idle", "car engine running", "car driving by", "car engine loop"], ["car", "engine", "idle", "motor", "running", "drive", "pass"], ["music", "game", "horn", "crash", "alarm", "race", "formula", "motorcycle", "truck", "toy", "start"], 1, 30),
     "bullet_whiz":  (["bullet whiz by", "bullet flyby whizz", "bullet passing close whistle", "bullet ricochet whiz"], ["bullet", "whiz", "whizz", "flyby", "fly-by", "pass", "whistle", "zip", "supersonic"], ["music", "game over", "voice", "loop", "gunshot only"], 0.1, 4),
     "alarm":        (["alarm siren", "security alarm beep", "building alarm"], ["alarm", "siren", "beep", "security", "alert"], ["music", "clock", "voice", "fire truck"], 1, 20),
 }
