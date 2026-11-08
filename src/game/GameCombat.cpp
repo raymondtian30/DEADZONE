@@ -148,7 +148,7 @@ void Game::kickDoor() {
     muzzle = 0.05;
     recoil = std::min(14.0, recoil + 2);
     addPoints(5);
-    saveProfile();
+    requestProfileSave();
 
     // Blast cone behind the door: stagger + damage campers.
     double bx = door.centerX() + fx * 60;
@@ -258,6 +258,21 @@ void Game::shootOne() {
     double by0 = muzzlePos.y;
     Vec2 aimHit = crosshairWorldHit();
     double baseAim = std::atan2(aimHit.y - by0, aimHit.x - bx0);
+    // The gun sits off to the side of the eye. By a corner or a door frame the line from the muzzle to the
+    // crosshair spot can meet a wall the crosshair line does not: then the round leaves from the eye, along the
+    // crosshair line, so it lands where you aimed (glass on the muzzle line does not count: the round breaks it).
+    {
+        const Vec2 ep = eye();
+        const double toAim = std::hypot(aimHit.x - bx0, aimHit.y - by0);
+        const RayHit mh = raycast(bx0, by0, baseAim, toAim, 0.5);
+        const bool blocked = (mh.idx >= 0 || mh.door >= 0) && mh.dist < toAim - 8
+                && !(mh.idx >= 0 && paneKey(mh.idx, mh.hx, mh.hy) >= 0);
+        if (blocked && std::hypot(aimHit.x - ep.x, aimHit.y - ep.y) > 1.0) {
+            bx0 = ep.x;
+            by0 = ep.y;
+            baseAim = std::atan2(aimHit.y - by0, aimHit.x - bx0);
+        }
+    }
     const double baseVert = std::min(BULLET_VERTICAL_SPREAD, wd.spread);
     double muzzleH = (player.crouched ? 0.41 : 0.47) + (eyeFrac() - standEyeFrac());   // jumps and stairs lift the gun with the eye
     // Looking steeply up or down the round meets floor or ceiling long before it could climb to the crosshair line:
@@ -279,7 +294,7 @@ void Game::shootOne() {
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
         if (pellet == 0) {
-            createMuzzleSmoke(bullet.x, bullet.y);
+            createMuzzleSmoke(muzzlePos.x, muzzlePos.y);   // (at the gun even when the round leaves from the eye)
         }
 
         // Vertical aim: the round starts slightly below eye level (muzzle
@@ -291,7 +306,10 @@ void Game::shootOne() {
         bullet.vConv = (0.52 - muzzleH) / convergeDist * bullet.speed * (1.0 - steep);
         bullet.convDist = convergeDist;
         double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
-        bullet.verticalSpread = (rand.nextDouble() * 2.0 - 1.0) * vert * adsTighten;
+        // Vertical spread is a real tilt of the round's flight, so the tracer, the flash, a hit and the hole all
+        // agree. It is sized so a soldier is hit as often as before, when it was a 300 px nudge on screen.
+        bullet.verticalSpread = (rand.nextDouble() * 2.0 - 1.0) * vert * adsTighten * (300.0 / focal());
+        bullet.vVel += bullet.verticalSpread / cfg::WALL_WORLD_HEIGHT * bullet.speed;
         bullets.push_back(bullet);
 
         // Barrel -> crosshair tracer (a few for a shotgun blast): tail on the
@@ -978,6 +996,7 @@ Vec2 Game::barrelToScreen() const {
 // ============================================================
 
 void Game::updateGame(double dt) {
+    flushProfile();   // what the last frame earned, written once
     smoothGov_.step(dt, settings_.smoothing);
     refreshWindowRows();
     timeNow += dt;
@@ -1322,6 +1341,54 @@ bool Game::grenadeSolid(size_t i) const {
     return std::max(r.width, r.height) >= bal::GRENADE_SMALL_PROP;
 }
 
+int Game::grenadeParts(size_t i, GrenadePart out[3]) const {
+    const IRect& r = walls[i];
+    const double x0 = r.x, y0 = r.y, x1 = r.x + r.width, y1 = r.y + r.height;
+    const double top = wallHeight[i];
+    const bool alongX = r.width >= r.height;
+    // Inset a box by fa of its length and fw of its width (fractions of the long and short side).
+    auto inset = [&](double fa, double fw, double z0, double z1) {
+        const double a = (alongX ? r.width : r.height) * fa, w = (alongX ? r.height : r.width) * fw;
+        return alongX ? GrenadePart{x0 + a, y0 + w, x1 - a, y1 - w, z0, z1} : GrenadePart{x0 + w, y0 + a, x1 - w, y1 - a, z0, z1};
+    };
+    switch (wallMat[i]) {
+        case WallMat::Rock: {
+            const uint8_t tn = wallTint[i] & 7;
+            if (tn >= 6 || top < 0.7f) {   // a ledge, a bank or a low rock: a slab and a slightly narrower cap
+                out[0] = {x0, y0, x1, y1, 0, top * 0.8};
+                const double in = std::min(r.width, r.height) * 0.08;
+                out[1] = {x0 + in, y0 + in, x1 - in, y1 - in, top * 0.8, top};
+                return 2;
+            }
+            for (int k = 0; k < 3; k++) {  // a crag: three tiers, each stepped in (see GameWorld3D, WallMat::Rock)
+                const double fx = r.width * 0.13 * k, fy = r.height * 0.13 * k;
+                out[k] = {x0 + fx, y0 + fy, x1 - fx, y1 - fy, top * k / 3.0, top * (k + 1) / 3.0};
+            }
+            return 3;
+        }
+        case WallMat::Car:                 // the body to the waist, the cabin above it set back from both ends
+            out[0] = {x0, y0, x1, y1, 0, top * 0.52};
+            out[1] = inset(0.18, 0.07, top * 0.52, top);
+            if (alongX) {
+                out[1].x1 = x1 - r.width * 0.22;
+            } else {
+                out[1].y1 = y1 - r.height * 0.22;
+            }
+            return 2;
+        case WallMat::Desk:                // the top: a throw rolls under it, between the legs
+            out[0] = {x0, y0, x1, y1, std::max(0.0, top - 5.0 / cfg::WALL_WORLD_HEIGHT), top};
+            return 1;
+        case WallMat::Tree: {              // the trunk (it tapers into the crown, which a throw goes through)
+            const double cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, hr = r.width * 0.5 * 0.8;
+            out[0] = {cx - hr, cy - hr, cx + hr, cy + hr, 0, top * 0.55};
+            return 1;
+        }
+        default:
+            out[0] = {x0, y0, x1, y1, 0, top};
+            return 1;
+    }
+}
+
 bool Game::grenadeBlocked(double x, double y, double h) const {
     if (x <= 0 || x >= mapW || y <= 0 || y >= mapH) {
         return true;
@@ -1340,9 +1407,26 @@ bool Game::grenadeBlocked(double x, double y, double h) const {
                     continue;
                 }
                 const bool fullWall = (wallTint[i] & kTintVoid) || (structuralMat(wallMat[i]) && wallHeight[i] >= 0.99f);
-                const double top = fullWall ? kAllTheWayUp : wallHeight[i];
-                if (h < top) {
-                    return true;   // below its top: the side of it
+                if (fullWall) {
+                    if (h < kAllTheWayUp) {
+                        return true;
+                    }
+                    continue;
+                }
+                // Against the prop's shape as drawn, not its bounding box: no bouncing off the air over a car's bonnet,
+                // beside a crag's upper tiers or under a desk.
+                GrenadePart parts[3];
+                const int n = grenadeParts(static_cast<size_t>(i), parts);
+                // A hill's rings, an earth bank or a ledge (rock tint 6, 7), or a kerb-high step: within a hand of the
+                // top a throw rides up over the edge, as grenadeFloor lands it on anything up to 0.06 above. Not a
+                // desk's thin top, a car's waist or a low wall: those still turn it back.
+                const bool bank = wallMat[i] == WallMat::Rock && (wallTint[i] & 7) >= 6;
+                for (int p = 0; p < n; p++) {
+                    const GrenadePart& g = parts[p];
+                    const double ride = bank ? 0.05 : g.z1 <= 0.15 ? std::min(0.05, (g.z1 - g.z0) * 0.5) : 0.0;
+                    if (rx0 < g.x1 && rx1 > g.x0 && ry0 < g.y1 && ry1 > g.y0 && h >= g.z0 && h < g.z1 - ride) {
+                        return true;   // the side of it
+                    }
                 }
             }
         }
@@ -1371,9 +1455,13 @@ double Game::grenadeFloor(double x, double y, double h) const {
         if (!grenadeSolid(static_cast<size_t>(i)) || (wallTint[i] & kTintVoid)) {
             continue;
         }
-        const double t = wallHeight[i];
-        if (t <= h + 0.06) {
-            top = std::max(top, t);   // it came down on top of this prop
+        GrenadePart parts[3];
+        const int n = grenadeParts(static_cast<size_t>(i), parts);
+        for (int p = 0; p < n; p++) {
+            const GrenadePart& g = parts[p];
+            if (x >= g.x0 && x < g.x1 && y >= g.y0 && y < g.y1 && g.z1 <= h + 0.06) {
+                top = std::max(top, g.z1);   // it came down on top of this part (a tier, a bonnet, a desk)
+            }
         }
     }
     return top;
@@ -1684,15 +1772,19 @@ void Game::addBlastEffect(double x, double y, double size) {
 
 // Stains the floor cell under a world point, sometimes spilling into a neighbour, so a landing droplet leaves
 // an irregular mark rather than one square. `spread` is how many extra neighbour chances it gets.
-void Game::stainBlood(double wx, double wy, int spread) {
+void Game::stainBlood(double wx, double wy, int spread, const Vec2* from) {
     if (paint.empty()) {
         return;
     }
     const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
+    const Vec2 src = from ? *from : Vec2{wx, wy};
     auto one = [&](double x, double y) {
         const int cx = static_cast<int>(x / PAINT_CELL), cy = static_cast<int>(y / PAINT_CELL);
         if (cx < 0 || cy < 0 || cx >= pw || cy >= ph || !isFree(x, y, 1.0)) {
             return;
+        }
+        if ((std::fabs(x - src.x) > 0.5 || std::fabs(y - src.y) > 0.5) && !los(src.x, src.y, x, y, 0.02)) {
+            return;   // the other side of a wall
         }
         uint8_t& cell = paint[static_cast<size_t>(cy) * pw + cx];
         if (cell == kPaintNone || cell == kPaintStain || cell == kPaintScuff || cell == kPaintCrack || cell >= kPaintGrass) {
@@ -1744,7 +1836,8 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
         for (int k = 0; k < 40; k++) {
             const double a = rand.nextDouble() * kPi * 2;
             const double r = radius * std::sqrt(rand.nextDouble()) * (0.7 + 0.5 * rand.nextDouble());
-            stainBlood(x + std::cos(a) * r, y + std::sin(a) * r, 0);
+            const Vec2 at{x, y};
+            stainBlood(x + std::cos(a) * r, y + std::sin(a) * r, 0, &at);
         }
     }
 }
@@ -1876,10 +1969,26 @@ bool Game::holeCovered(const BulletPath& path, double x, double y) const {
     return false;
 }
 
-void Game::addBulletHole(double x, double y, double height01) {
+void Game::addBulletHole(double x, double y, double height01, int wall) {
+    if (wall == -1) {
+        return;   // a door, or a wall not on this floor
+    }
     int best = -1;
     double bestD = 6;
-    for (size_t i = 0; i < walls.size(); i++) {
+    // The wall the round struck, when known: guessing the nearest one put holes on the wrong wall at corners,
+    // door frames and where pieces meet.
+    if (wall >= 0 && static_cast<size_t>(wall) < walls.size() && wallHeight[static_cast<size_t>(wall)] > 0) {
+        const IRect& r = walls[static_cast<size_t>(wall)];
+        const double dx = std::max({r.x - x, 0.0, x - (r.x + r.width)}), dy = std::max({r.y - y, 0.0, y - (r.y + r.height)});
+        if (std::hypot(dx, dy) < 6 && !(wallTint[static_cast<size_t>(wall)] & (kTintStep | kTintVoid))) {
+            best = wall;
+        }
+    }
+    if (wall >= 0 && best < 0) {
+        return;   // the wall it struck is gone (this round broke it) or the point is not on it: no hole elsewhere
+    }
+    const bool known = best >= 0;
+    for (size_t i = 0; i < walls.size() && !known; i++) {
         const IRect& r = walls[i];
         if (wallHeight[i] <= 0 || (wallTint[i] & (kTintStep | kTintVoid)) || x < r.x - 6 || x > r.x + r.width + 6 || y < r.y - 6
             || y > r.y + r.height + 6) {
@@ -1896,31 +2005,69 @@ void Game::addBulletHole(double x, double y, double height01) {
         return;
     }
     const size_t i = static_cast<size_t>(best);
-    const IRect& r = walls[i];
     const double z = height01 * WALL_WORLD_HEIGHT;
     const double top = wallHeight[i] * WALL_WORLD_HEIGHT * ((wallTint[i] & kTintStorey) ? 2.0 : 1.0);
     if (z < 2 || z > top - 2) {
         return;
     }
-    // The face the point is nearest to.
-    const double toL = std::fabs(x - r.x), toR = std::fabs(x - (r.x + r.width));
-    const double toT = std::fabs(y - r.y), toB = std::fabs(y - (r.y + r.height));
-    const double m = std::min({toL, toR, toT, toB});
+    const WallMat mat = wallMat[i];
+    if (mat == WallMat::Hedge || mat == WallMat::Tree) {
+        return;   // leaves, and a round trunk: a box-face decal would hang in the air beside them
+    }
     BulletHole h{};
-    h.x = static_cast<float>(std::max<double>(r.x, std::min<double>(x, r.x + r.width)));
-    h.y = static_cast<float>(std::max<double>(r.y, std::min<double>(y, r.y + r.height)));
-    if (m == toL) {
-        h.x = static_cast<float>(r.x);
-        h.nx = -1;
-    } else if (m == toR) {
-        h.x = static_cast<float>(r.x + r.width);
-        h.nx = 1;
-    } else if (m == toT) {
-        h.y = static_cast<float>(r.y);
-        h.ny = -1;
+    if (mat == WallMat::Barrel) {
+        // Round: on the drum's surface, facing out from its axis.
+        const IRect& r = walls[i];
+        const double cx = r.x + r.width * 0.5, cy = r.y + r.height * 0.5, rad = std::min(r.width, r.height) * 0.5;
+        double dx = x - cx, dy = y - cy;
+        const double d = std::hypot(dx, dy);
+        if (d < 1e-6) {
+            return;
+        }
+        dx /= d;
+        dy /= d;
+        h.x = static_cast<float>(cx + dx * rad);
+        h.y = static_cast<float>(cy + dy * rad);
+        h.nx = static_cast<float>(dx);
+        h.ny = static_cast<float>(dy);
     } else {
-        h.y = static_cast<float>(r.y + r.height);
-        h.ny = 1;
+        // The part of the prop as drawn that the point is on (a car's body or cabin, a crag's tier): a point in the
+        // air over a bonnet or beside a stepped-in tier gets no hole.
+        GrenadePart parts[3];
+        const int np = grenadeParts(i, parts);
+        const GrenadePart* part = nullptr;
+        for (int p = 0; p < np && !part; p++) {
+            const GrenadePart& g = parts[p];
+            const bool fullHeight = p == np - 1 && g.z1 >= wallHeight[i] - 1e-6;   // the top part runs to the drawn top
+            const double zLo = g.z0 * WALL_WORLD_HEIGHT - 1, zHi = fullHeight ? top : g.z1 * WALL_WORLD_HEIGHT + 1;
+            const double ox = std::max({g.x0 - x, 0.0, x - g.x1}), oy = std::max({g.y0 - y, 0.0, y - g.y1});
+            if (z >= zLo && z <= zHi && std::hypot(ox, oy) < 6) {
+                part = &g;
+            }
+        }
+        if (!part) {
+            return;
+        }
+        const double x0 = part->x0, y0 = part->y0, x1 = part->x1, y1 = part->y1;
+        // The face the point is nearest to.
+        const double toL = std::fabs(x - x0), toR = std::fabs(x - x1);
+        const double toT = std::fabs(y - y0), toB = std::fabs(y - y1);
+        const double m = std::min({toL, toR, toT, toB});
+        h.x = static_cast<float>(std::max(x0, std::min(x, x1)));
+        h.y = static_cast<float>(std::max(y0, std::min(y, y1)));
+        if (m == toL) {
+            h.x = static_cast<float>(x0);
+            h.nx = -1;
+        } else if (m == toR) {
+            h.x = static_cast<float>(x1);
+            h.nx = 1;
+        } else if (m == toT) {
+            h.y = static_cast<float>(y0);
+            h.ny = -1;
+        } else {
+            h.y = static_cast<float>(y1);
+            h.ny = 1;
+        }
     }
     h.z = static_cast<float>(z);
     h.wall = best;
@@ -2140,7 +2287,7 @@ void Game::updateProjectiles(double dt) {
             damageWall(st.wall, st.damage, st.x, st.y, true);
             const bool restsHere = path.stopped && std::hypot(bullet.x - st.x, bullet.y - st.y) < 4;
             if (!restsHere && !holeCovered(path, st.x, st.y)) {   // the stopped round's decal is made below
-                addBulletHole(st.x, st.y, st.h01);
+                addBulletHole(st.x, st.y, st.h01, st.wall);
             }
         }
         for (const BulletPath::DoorHit& dh : path.doorHits) {
@@ -2159,7 +2306,7 @@ void Game::updateProjectiles(double dt) {
                 impacts.push_back(holeImpact);
                 bullet.flashed = true;
             }
-            addBulletHole(hole.x, hole.y, hole.h01);
+            addBulletHole(hole.x, hole.y, hole.h01, hole.wall);
             if (hi == 0) {
                 createWallDebris(hole.x, hole.y, hole.h01);
             }
@@ -2179,8 +2326,7 @@ void Game::updateProjectiles(double dt) {
             // Screen-space Y of this bullet from its real 3D height, so hits
             // line up with the rendered tracer and crosshair.
             double bDist = std::hypot(probe.x - e.x, probe.y - e.y);
-            int bulletScreenY = projectHeight(bDist, bullet.height01).y
-                    - static_cast<int>(bullet.verticalSpread * 300);
+            int bulletScreenY = projectHeight(bDist, bullet.height01).y;
             // Height gained per unit of ground covered (a steep round changes height a lot within one frame's leg).
             const double slope = (bullet.vVel + (bullet.age * bullet.speed < bullet.convDist ? bullet.vConv : 0.0))
                     / std::max(1.0, bullet.speed);
@@ -2197,11 +2343,9 @@ void Game::updateProjectiles(double dt) {
                     const double t = std::max(0.0, std::min(1.0, ((enemy.x - probe.px) * (probe.x - probe.px)
                                                                 + (enemy.y - probe.py) * (probe.y - probe.py)) / (legLen * legLen)));
                     hAt = bullet.height01 - slope * legLen * (1.0 - t);
-                    bulletScreenY = projectHeight(std::max(1.0, enemyDistance), hAt).y
-                            - static_cast<int>(bullet.verticalSpread * 300);
+                    bulletScreenY = projectHeight(std::max(1.0, enemyDistance), hAt).y;
                 }
-                if (std::fabs(bullet.verticalSpread) < 0.09
-                        && std::fabs(hAt - 0.52) < 0.30
+                if (std::fabs(hAt - 0.52) < 0.30
                         && lineHits(probe, enemy)
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance)) {
                     hitSound();
@@ -2245,6 +2389,7 @@ void Game::updateProjectiles(double dt) {
                     bullet.x = probe.x;
                     bullet.y = probe.y;
                     path.stopped = true;
+                    path.stopWall = -1;   // a wall of the floor below: no hole on this floor's walls
                     break;
                 }
             }
@@ -2284,7 +2429,7 @@ void Game::updateProjectiles(double dt) {
                 wallImpact.height01 = bullet.height01;
                 impacts.push_back(wallImpact);
             }
-            addBulletHole(bullet.x, bullet.y, bullet.height01);
+            addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
             createWallDebris(bullet.x, bullet.y, bullet.height01);
             // The round smacking into the wall is a noise of its own; with a
             // suppressor it can draw attention away from the shooter.
@@ -2313,11 +2458,11 @@ void Game::updateProjectiles(double dt) {
         for (const BulletPath::Struck& st : path.struck) {
             damageWall(st.wall, st.damage, st.x, st.y, true);
             if (!holeCovered(path, st.x, st.y)) {
-                addBulletHole(st.x, st.y, st.h01);
+                addBulletHole(st.x, st.y, st.h01, st.wall);
             }
         }
         for (const BulletPath::Hole& hole : path.holes) {
-            addBulletHole(hole.x, hole.y, hole.h01);
+            addBulletHole(hole.x, hole.y, hole.h01, hole.wall);
         }
         if (!path.holes.empty() && !bullet.flashed) {   // one flash a round, where it first strikes
             Impact holeImpact(path.holes[0].x, path.holes[0].y);
@@ -2533,8 +2678,16 @@ void Game::updateEffects(double dt) {
 
     for (Particle& p : particles) {
         p.age += dt;
+        const double ox = p.x, oy = p.y;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
+        // A droplet that meets a wall (or a prop taller than it is high) stops against it and runs down this side:
+        // it used to fly on through and stain the floor of the next room.
+        if (p.blood && (p.vx != 0 || p.vy != 0) && !los(ox, oy, p.x, p.y, std::max(0.02, std::min(0.98, p.height01)))) {
+            p.x = ox;
+            p.y = oy;
+            p.vx = p.vy = 0;
+        }
         p.vz -= p.gravity * dt;
         p.height01 += p.vz * dt;
         if (p.blood && p.height01 <= p.floorAt + 0.03) {

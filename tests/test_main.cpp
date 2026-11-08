@@ -446,6 +446,9 @@ struct GameTest {
     Vec2 extraction() { return game.extraction; }
     int money() { return game.profile().money; }
     int stageOf(double x, double y) { return game.stageAt(x, y); }
+    auto lastMarks(int stage) const { return game.lastEnemyMarks(stage); }
+    int levelKindOf(int li) const { return game.levels[static_cast<size_t>(li)].kind; }
+    size_t levelCount() const { return game.levels.size(); }
     IRect gateRect(size_t i) { return game.doors[static_cast<size_t>(game.stages[i].gate)].rect(); }
     bool gateClosed(size_t i) { return game.doors[static_cast<size_t>(game.stages[i].gate)].closed(); }
     void kick() { game.kickDoor(); }
@@ -481,6 +484,14 @@ struct GameTest {
         game.spillBlood(x, y, x - 200, y, 1.0, big);
     }
     int bloodCells() { int n = 0; for (uint8_t c : game.paint) n += c == kPaintBlood; return n; }
+    int bloodCellsRightOf(double wx) {   // blood-painted floor cells whose left edge is at or past wx
+        const int pw = game.mapW / PAINT_CELL;
+        int n = 0;
+        for (size_t k = 0; k < game.paint.size(); k++) {
+            n += game.paint[k] == kPaintBlood && static_cast<int>(k % pw) * PAINT_CELL >= wx;
+        }
+        return n;
+    }
     size_t bloodDroplets() { size_t n = 0; for (const Particle& p : game.particles) n += p.blood; return n; }
     void fitLaserKind(int kind) {   // 4 = flashlight (its own slot, apart from the laser)
         game.slotDef[game.player.weapon].light = kind == 4;
@@ -503,6 +514,10 @@ struct GameTest {
     void setGrace(double s) { game.spawnGraceT = s; }
     size_t enemyCount() { return game.enemies.size(); }
     size_t holeCount() const { return game.bulletHoles.size(); }
+    bool grenadeBlockedAt(double x, double y, double h) const { return game.grenadeBlocked(x, y, h); }
+    double grenadeFloorAt(double x, double y, double h) const { return game.grenadeFloor(x, y, h); }
+    void addHole(double x, double y, double h01, int wall) { game.addBulletHole(x, y, h01, wall); }
+    const std::vector<Game::BulletHole>& holes() const { return game.bulletHoles; }
     size_t holesOn(int wall) const {
         size_t n = 0;
         for (const auto& h : game.bulletHoles) n += h.wall == wall;
@@ -2771,6 +2786,147 @@ TEST(one_round_makes_one_impact_flash) {
     }
     CHECK_MSG(flashes == 1, "%zu flashes", flashes);
     CHECK_MSG(t.holeCount() - decals0 == 3, "%zu decals", t.holeCount() - decals0);   // in, out, and the far wall
+}
+
+TEST(a_bullet_hole_goes_on_the_wall_the_round_struck) {
+    // Two walls meeting at a point: the round's own wall gets the hole, not whichever is listed first.
+    GameTest t;
+    t.setMap({{1500, 600, 30, 800}, {1530, 1000, 200, 30}});
+    const size_t h0 = t.holeCount();
+    t.addHole(1530, 1010, 0.5, 5);
+    CHECK(t.holesOn(5) == 1 && t.holesOn(4) == 0);
+    CHECK(t.holes().back().nx < 0);   // on the face the round came at (B's left face)
+    // A door, or a wall that is not on this floor: no hole at all (it used to go on the wall beside it).
+    t.addHole(1530, 1010, 0.5, -1);
+    CHECK(t.holeCount() == h0 + 1);
+    // A wall named but not where the point is (or broken by this round): no hole, and not on a neighbour either.
+    t.addHole(1530, 1010, 0.5, 4 + 0 * 1);   // on wall 4's face: fine
+    t.addHole(1700, 1010, 0.5, 4);           // 170 units off wall 4
+    CHECK(t.holeCount() == h0 + 2 && t.holesOn(5) == 1);
+}
+
+TEST(bullet_holes_sit_on_props_as_they_are_drawn) {
+    // A barrel (4), a parked car (5) and a hedge (6).
+    GameTest t;
+    t.setMap({{1000, 1000, 40, 40}, {1400, 1000, 176, 82}, {1800, 1000, 200, 30}}, {}, ZoneType::Street, {0.5f, 0.6f, 0.9f});
+    t.setWallMat(4, WallMat::Barrel);
+    t.setWallMat(5, WallMat::Car);
+    t.setWallMat(6, WallMat::Hedge);
+    // The barrel's corner: the hole goes on the drum, facing out from its middle, not on the box corner.
+    t.addHole(1001, 1001, 0.3, 4);
+    CHECK(t.holesOn(4) == 1);
+    const auto& b = t.holes().back();
+    CHECK(std::fabs(std::hypot(b.x - 1020.0, b.y - 1020.0) - 20.0) < 0.01);
+    CHECK(b.nx < -0.6 && b.ny < -0.6);
+    // The car: on the door below the waist, yes; in the air over the bonnet, no.
+    t.addHole(1410, 1000, 0.2, 5);
+    t.addHole(1410, 1000, 0.45, 5);
+    CHECK(t.holesOn(5) == 1);
+    // The hedge: leaves take no decal.
+    t.addHole(1900, 1000, 0.4, 6);
+    CHECK(t.holesOn(6) == 0);
+}
+
+TEST(a_round_from_beside_a_door_frame_lands_under_the_crosshair) {
+    // From the hip the muzzle is off to the right of the eye. A wall edge just right of the crosshair line blocks
+    // the muzzle's line to the far wall but not the eye's: the round still goes where the crosshair points.
+    GameTest t;
+    t.setMap({{1020, 1005, 40, 100}, {1600, 600, 30, 800}});
+    t.placePlayer(1000, 1000, 0);
+    t.run(0.2);
+    for (int i = 0; i < 6; i++) {
+        t.shoot();
+        t.run(0.5);
+    }
+    CHECK_MSG(t.holesOn(4) == 0, "%zu holes on the frame", t.holesOn(4));
+    CHECK_MSG(t.holesOn(5) >= 5, "%zu holes on the far wall", t.holesOn(5));
+}
+
+TEST(vertical_spread_moves_the_round_and_its_hole) {
+    // Spread is a real tilt of the flight: holes scatter in height around the crosshair, and each wall flash is at
+    // its hole's height (they used to be drawn 300 px apart at most).
+    GameTest t;
+    t.setMap({{1600, 400, 30, 1200}});
+    t.placePlayer(1000, 1000, 0);
+    t.run(0.2);
+    std::vector<double> zs;
+    for (int i = 0; i < 24; i++) {
+        t.impacts().clear();
+        const size_t n0 = t.holeCount();
+        t.shoot();
+        std::vector<double> flashes;
+        for (int f = 0; f < 36; f++) {
+            t.run(1.0 / 60);
+            for (const Impact& im : t.impacts()) {
+                flashes.push_back(im.height01 * cfg::WALL_WORLD_HEIGHT);
+            }
+        }
+        if (t.holeCount() == n0 + 1) {
+            const double z = t.holes().back().z;
+            zs.push_back(z);
+            bool flashAtHole = false;
+            for (double fz : flashes) {
+                flashAtHole = flashAtHole || std::fabs(fz - z) < 0.01;
+            }
+            CHECK(flashAtHole);
+        }
+    }
+    CHECK(zs.size() >= 20);
+    const auto mm = std::minmax_element(zs.begin(), zs.end());
+    CHECK_MSG(*mm.second - *mm.first > 0.3, "heights %.2f..%.2f", *mm.first, *mm.second);
+    for (double z : zs) {
+        CHECK_MSG(std::fabs(z / cfg::WALL_WORLD_HEIGHT - 0.52) < 0.15, "hole at %.2f", z / cfg::WALL_WORLD_HEIGHT);
+    }
+}
+
+TEST(a_throw_meets_props_as_they_are_drawn) {
+    // A parked car (4), a desk (5), a crag (6) and a hill's two lowest rings (7, 8).
+    GameTest t;
+    t.setMap({{1000, 1000, 176, 82}, {1400, 1000, 120, 60}, {1800, 1000, 300, 300}, {1000, 2000, 600, 600}, {1030, 2030, 540, 540}},
+             {}, ZoneType::Street, {0.6f, 0.45f, 1.5f, 0.06f, 0.12f});
+    t.setWallMat(4, WallMat::Car);
+    t.setWallMat(5, WallMat::Desk);
+    t.setWallMat(6, WallMat::Rock);
+    t.setWallMat(7, WallMat::Rock);
+    t.setWallMat(8, WallMat::Rock);
+    t.setTint(7, 7);
+    t.setTint(8, 7);
+    // Car: over the bonnet, above the waist, is open air; the cabin there is solid.
+    CHECK(t.grenadeBlockedAt(1010, 1041, 0.2));     // the body
+    CHECK(!t.grenadeBlockedAt(1010, 1041, 0.45));   // over the bonnet
+    CHECK(t.grenadeBlockedAt(1088, 1041, 0.45));    // the cabin
+    CHECK(std::fabs(t.grenadeFloorAt(1010, 1041, 0.45) - 0.6 * 0.52) < 1e-4);   // lands on the bonnet
+    // Desk: rolls under it, its top turns a throw back, and one coming down lands on it.
+    CHECK(!t.grenadeBlockedAt(1460, 1030, 0.05));
+    CHECK(t.grenadeBlockedAt(1460, 1030, 0.43));
+    CHECK(std::fabs(t.grenadeFloorAt(1460, 1030, 0.46) - 0.45) < 1e-4);
+    CHECK(t.grenadeFloorAt(1460, 1030, 0.3) == 0);
+    // A car's waist and a low wall do not let a throw skim up onto them.
+    CHECK(t.grenadeBlockedAt(1010, 1041, 0.29));
+    // Crag: its top tier is stepped in, so the air beside it is open.
+    CHECK(t.grenadeBlockedAt(1805, 1150, 0.2));
+    CHECK(!t.grenadeBlockedAt(1805, 1150, 1.3));
+    CHECK(t.grenadeBlockedAt(1950, 1150, 1.3));
+    // Hill: rolling on the first ring it rides up onto the second instead of bouncing off its edge.
+    const double onFirst = t.grenadeFloorAt(1010, 2300, 0.2) + 0.04;
+    CHECK(!t.grenadeBlockedAt(1030, 2300, onFirst));
+    CHECK(std::fabs(t.grenadeFloorAt(1100, 2300, onFirst) - 0.12) < 1e-4);
+    // A wall is still a wall.
+    CHECK(t.grenadeBlockedAt(15, 1500, 3.0));
+}
+
+TEST(blood_does_not_fly_through_a_wall) {
+    // A wound a hand from a wall, shot from the far side of the room: the spray goes toward the wall, and none of it
+    // may stain the floor of the room beyond.
+    GameTest t;
+    t.setMap({{1500, 600, 30, 900}});
+    t.setGore(true);
+    for (int k = 0; k < 8; k++) {
+        t.spill(1490, 1000 + k * 40, true);
+        t.run(1.5);
+    }
+    CHECK(t.bloodCells() > 0);
+    CHECK_MSG(t.bloodCellsRightOf(1530) == 0, "%d stained cells past the wall", t.bloodCellsRightOf(1530));
 }
 
 TEST(glass_between_the_eye_and_a_soldier_is_found_for_tinting) {
@@ -5239,7 +5395,7 @@ TEST(the_third_person_camera_swings_freely_with_empty_hands_and_drifts_back_with
 // ---- stages ----
 
 TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
-    for (int layout = 4; layout < MapGenerator::kLayoutCount; layout++) {
+    for (int layout = 4; layout <= 7; layout++) {   // HARBOR, ESTATE, REFINERY, BORDER (COMPLEX, 8, is standard size)
         GameTest t(layout, 3, true);
         CHECK_MSG(t.stageCount() == 3, "layout %d has %zu stages", layout, t.stageCount());
         if (t.stageCount() != 3) {
@@ -7804,8 +7960,7 @@ TEST(doorless_openings_are_recorded_so_the_wall_above_them_is_drawn) {
                     arches++;
                     CHECK(a.width > 0 && a.height > 0);
                     // An opening is not filled by a full-height wall (low furniture may stand in it) or a door.
-                    // (The staged maps' long divider walls may cross a doorway of a building next to them.)
-                    for (size_t w = 0; w < L->walls.size() && layout < 4; w++) {
+                    for (size_t w = 0; w < L->walls.size(); w++) {
                         CHECK_MSG(!L->walls[w].intersects(a) || L->wallHeight[w] < 0.99f || (L->wallTint[w] & kTintStep),
                                   "layout %d seed %d: wall mat %d at %d,%d %dx%d in opening %d,%d %dx%d", layout,
                                   static_cast<int>(seed), static_cast<int>(L->wallMat[w]), L->walls[w].x, L->walls[w].y,
@@ -7820,6 +7975,96 @@ TEST(doorless_openings_are_recorded_so_the_wall_above_them_is_drawn) {
     }
     std::printf("    %d doorless openings over the sample\n", arches);
     CHECK(arches > 50);
+}
+
+TEST(every_door_on_the_large_maps_opens_onto_floor_on_both_sides) {
+    // The stage dividers are long walls laid over the finished map: none may sit across a building's doorway.
+    for (int layout = 4; layout <= 7; layout++) {
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            for (const Door& d : m.doors) {
+                const IRect r = d.rect();
+                const bool alongX = r.width >= r.height;   // the leaf runs along x: you go through it in y
+                const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
+                const double reach = (alongX ? r.height : r.width) / 2.0 + 30;
+                for (int side = -1; side <= 1; side += 2) {
+                    const double px = alongX ? cx : cx + side * reach, py = alongX ? cy + side * reach : cy;
+                    for (size_t w = 0; w < m.walls.size(); w++) {
+                        const IRect& b = m.walls[w];
+                        const bool in = px >= b.x && px < b.x + b.width && py >= b.y && py < b.y + b.height;
+                        CHECK_MSG(!in || m.wallHeight[w] < 0.99f || (m.wallTint[w] & kTintStep),
+                                  "layout %d seed %d: door at %d,%d %dx%d opens into wall %d,%d %dx%d", layout,
+                                  static_cast<int>(seed), r.x, r.y, r.width, r.height, b.x, b.y, b.width, b.height);
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(the_last_soldiers_are_marked_on_other_floors_too) {
+    // A soldier of the current section upstairs (or in a basement) gets a marker, with which way he is.
+    GameTest t(5, 1, true);
+    CHECK(t.levelCount() > 1);
+    if (t.levelCount() < 2) {
+        return;
+    }
+    int other = -1;
+    for (int li = 1; li < static_cast<int>(t.levelCount()) && other < 0; li++) {
+        if (t.levelKindOf(li) != 0) {
+            other = li;
+        }
+    }
+    CHECK(other > 0);
+    if (other < 0) {
+        return;
+    }
+    Enemy& e = t.addEnemyOn(other, 1234, 2345, 0);
+    e.stage = 0;
+    bool found = false;
+    for (const auto& m : t.lastMarks(0)) {
+        if (m.x == 1234 && m.y == 2345) {
+            found = true;
+            CHECK(m.dz == (t.levelKindOf(other) > 0 ? 1 : -1));
+        }
+    }
+    CHECK(found);
+}
+
+TEST(a_multi_kill_writes_the_profile_once_next_frame) {
+    GameTest t;
+    t.setMap({});
+    t.addEnemy(1500, 1500, 0, bal::Personality::Cautious);
+    t.addEnemy(1600, 1500, 0, bal::Personality::Cautious);
+    t.addEnemy(1700, 1500, 0, bal::Personality::Cautious);
+    t.run(0.02);
+    CHECK(!t.game.profileDirty());
+    t.kill(0);
+    t.kill(1);
+    t.kill(2);
+    CHECK(t.game.profileDirty());   // three kills, nothing written yet
+    t.run(1.0 / 60);
+    CHECK(!t.game.profileDirty());  // one write at the start of the next frame
+}
+
+TEST(fps_models_dir_is_honoured_for_melee_and_grenades) {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "fps_models_test";
+    std::error_code ec;
+    fs::create_directories(root / "grenades" / "frag", ec);
+    const char* old = std::getenv("FPS_MODELS");
+    const std::string keep = old ? old : "";
+    setenv("FPS_MODELS", root.string().c_str(), 1);
+    CHECK(gunmodel::grenadeModelDir(0) == (root / "grenades" / "frag").string());   // there: read from it
+    CHECK(gunmodel::meleeModelDir(0).rfind("assets/models/melee/", 0) == 0);      // not there: the game's own
+    if (old) {
+        setenv("FPS_MODELS", keep.c_str(), 1);
+    } else {
+        unsetenv("FPS_MODELS");
+    }
+    CHECK(gunmodel::grenadeModelDir(0) == "assets/models/grenades/frag");
+    fs::remove_all(root, ec);
 }
 
 TEST(building_shells_are_closed) {
@@ -10307,14 +10552,21 @@ TEST(soldiers_on_the_fast_rope_can_be_shot_and_blasted) {
     };
     aim();
     const size_t r0 = u.heli().ropers.size();
-    const double h0 = u.heli().ropers[0].health;
+    // Two men on the same door's rope hang at the same spot here: a round may take either one.
+    const auto ropeHealth = [&]() {
+        double sum = 0;
+        for (const auto& r : u.heli().ropers) {
+            sum += r.health;
+        }
+        return sum;
+    };
+    const double h0 = ropeHealth();
     const int k0 = u.killCount();
     InputState fire;
     fire.fireHeld = true;
     u.run(1.0, fire, aim);
-    const bool hurt = u.heli().ropers.size() < r0 || u.heli().ropers[0].health < h0;
-    CHECK_MSG(hurt, "ropers %zu of %zu, health %.0f of %.0f", u.heli().ropers.size(), r0,
-              u.heli().ropers.empty() ? 0.0 : u.heli().ropers[0].health, h0);
+    const bool hurt = u.heli().ropers.size() < r0 || ropeHealth() < h0;
+    CHECK_MSG(hurt, "ropers %zu of %zu, health %.0f of %.0f", u.heli().ropers.size(), r0, ropeHealth(), h0);
     CHECK(u.heli().health == bal::HELI_HEALTH || u.killCount() >= k0);
 
     // A grenade at the foot of the rope catches a man about to land.

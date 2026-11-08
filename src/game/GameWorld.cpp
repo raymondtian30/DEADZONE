@@ -1282,6 +1282,7 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
             bullet.y = h.hy;
             bullet.height01 = hAt;   // it stops where it struck, at that height
             path.stopped = true;
+            path.stopWall = h.idx;
             return;
         }
         bullet.damage *= (bullet.power - cost) / bullet.power;
@@ -1291,10 +1292,10 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
         // entry and one exit, not a decal for every piece.
         const double ox = x + ca * exitT, oy = y + sa * exitT;
         if (!insideSolid(h.hx, h.hy)) {
-            path.holes.push_back({h.hx, h.hy, hAt});
+            path.holes.push_back({h.hx, h.hy, hAt, h.idx});
         }
         if (!insideSolid(ox, oy)) {
-            path.holes.push_back({ox, oy, heightAt(done + exitT)});
+            path.holes.push_back({ox, oy, heightAt(done + exitT), h.idx});
         }
         const double advance = exitT + 0.5;
         x += ca * advance;

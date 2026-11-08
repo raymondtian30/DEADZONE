@@ -2628,7 +2628,28 @@ std::unique_ptr<m3::Model> loadFileModel(const std::string& dir, RGBA fallback) 
 const char* kMeleeFolder[loadout::MELEE_COUNT] = {"knife", "machete", "crowbar", "tomahawk"};
 const char* kGrenadeFolder[loadout::UTIL_COUNT] = {"frag", "flashbang", "decoy", "smoke"};
 
+// Where a one-piece model's folder is: with FPS_MODELS=<dir>, <dir>/<sub>/<name> when that folder exists (the guns
+// read <dir>/<gun>), otherwise assets/models/<sub>/<name>.
+std::string onePieceDir(const char* sub, const char* name) {
+    if (const char* env = std::getenv("FPS_MODELS")) {
+        const std::string mine = std::string(env) + "/" + sub + "/" + name;
+        std::error_code ec;
+        if (std::string(env) != "off" && std::filesystem::is_directory(mine, ec)) {
+            return mine;
+        }
+    }
+    return std::string("assets/models/") + sub + "/" + name;
+}
+
 } // namespace
+
+std::string meleeModelDir(int kind) {
+    return kind >= 0 && kind < loadout::MELEE_COUNT ? onePieceDir("melee", kMeleeFolder[kind]) : std::string();
+}
+
+std::string grenadeModelDir(int kind) {
+    return kind >= 0 && kind < loadout::UTIL_COUNT ? onePieceDir("grenades", kGrenadeFolder[kind]) : std::string();
+}
 
 const m3::Model* meleeModel(int kind) {
     if (kind < 0 || kind >= loadout::MELEE_COUNT) {
@@ -2637,7 +2658,7 @@ const m3::Model* meleeModel(int kind) {
     static std::once_flag once[loadout::MELEE_COUNT];
     static m3::Model* models[loadout::MELEE_COUNT] = {};
     std::call_once(once[kind], [&]() {
-        models[kind] = loadFileModel(std::string("assets/models/melee/") + kMeleeFolder[kind], RGBA(168, 174, 184)).release();
+        models[kind] = loadFileModel(meleeModelDir(kind), RGBA(168, 174, 184)).release();
     });
     return models[kind];
 }
@@ -2649,7 +2670,7 @@ const m3::Model* grenadeModel(int kind) {
     static std::once_flag once[loadout::UTIL_COUNT];
     static m3::Model* models[loadout::UTIL_COUNT] = {};
     std::call_once(once[kind], [&]() {
-        models[kind] = loadFileModel(std::string("assets/models/grenades/") + kGrenadeFolder[kind], RGBA(72, 80, 56)).release();
+        models[kind] = loadFileModel(grenadeModelDir(kind), RGBA(72, 80, 56)).release();
     });
     return models[kind];
 }

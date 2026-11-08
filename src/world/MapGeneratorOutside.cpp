@@ -163,9 +163,15 @@ void MapGenerator::perimeter(int fieldSide, bool lowWall) {
         if (hi <= lo) {
             return gaps;
         }
-        for (int tries = 0; tries < 400 && static_cast<int>(gaps.size()) < want; tries++) {
+        const std::vector<int>& hints = gapHints_[s];
+        const int origin = (s == 0 || s == 2) ? c.x : c.y;
+        for (int tries = 0; tries < 400 + static_cast<int>(hints.size()) && static_cast<int>(gaps.size()) < want; tries++) {
             const int gw = lowWall ? range(150, 200) : 135;
-            const int p = lo + rand_.nextInt(std::max(1, hi - lo));
+            const bool hinted = tries < static_cast<int>(hints.size());
+            const int p = hinted ? origin + hints[static_cast<size_t>(tries)] : lo + rand_.nextInt(std::max(1, hi - lo));
+            if (hinted && (p < lo || p > hi)) {
+                continue;
+            }
             bool spaced = true;
             for (const Gap& g : gaps) {
                 spaced = spaced && std::abs(g.pos - p) > 700;

@@ -338,12 +338,21 @@ void MapGenerator::buildOffice() {
 // open onto hall, not into a room.
 void MapGenerator::buildComplex() {
     L.baseZone = ZoneType::Interior;
-    const int half = 100;   // 200-wide halls
+    const int half = 120;   // 240-wide halls (a perimeter door needs 215 of clear floor behind it)
     const int cx[3] = {1200 + range(-80, 80), 2400 + range(-80, 80), 3600 + range(-80, 80)};
     const int cy[2] = {1200 + range(-70, 70), 2400 + range(-70, 70)};
     const int bx[5] = {kBorder, cx[0], cx[1], cx[2], mapW_ - kBorder};
     const int by[4] = {kBorder, cy[0], cy[1], mapH_ - kBorder};
     L.spawn = {static_cast<double>(cx[1]), static_cast<double>(cy[0])};
+    // The halls run out to the border: that is where the building's outside doors go.
+    for (int x : cx) {
+        gapHints_[0].push_back(x);
+        gapHints_[2].push_back(x);
+    }
+    for (int y : cy) {
+        gapHints_[1].push_back(y);
+        gapHints_[3].push_back(y);
+    }
 
     // 0 offices, 1 cubicles, 2 storage, 3 mess, 4 server, 5 barracks, 6 briefing, 7 lockers
     std::vector<int> types = {0, 0, 1, 2, 2, 3, 4, 5, 5, 6, 7, 1};
@@ -394,10 +403,11 @@ void MapGenerator::buildComplex() {
 
     // A crate or cooler in a hallway now and then: cover without blocking a door.
     for (int i = 0; i < 3; i++) {
-        scatter({cx[i] - half, kBorder + 80, 2 * half, mapH_ - 2 * kBorder - 160}, 2, kBoxes | kCooler, 140);
+        // (clear of the hall ends, where the outside doors open in)
+        scatter({cx[i] - half, kBorder + 320, 2 * half, mapH_ - 2 * kBorder - 640}, 2, kBoxes | kCooler, 140);
     }
     for (int i = 0; i < 2; i++) {
-        scatter({kBorder + 80, cy[i] - half, mapW_ - 2 * kBorder - 160, 2 * half}, 2, kBoxes | kCooler, 140);
+        scatter({kBorder + 320, cy[i] - half, mapW_ - 2 * kBorder - 640, 2 * half}, 2, kBoxes | kCooler, 140);
     }
 }
 

@@ -100,7 +100,7 @@ void Game::completeStage(int stage) {
     const Stage& s = stages[static_cast<size_t>(stage)];
     const int reward = 150 * (stage + 1);
     profile_.money += reward;
-    saveProfile();
+    requestProfileSave();
     if (s.gate >= 0) {
         // The gate may be on the ground floor while we are upstairs somewhere.
         Door& d = curLevel == 0 ? doors[static_cast<size_t>(s.gate)] : levels[0].doors[static_cast<size_t>(s.gate)];
@@ -135,7 +135,7 @@ void Game::updateStages(double dt) {
         missionDone = true;
         const int reward = 500;
         profile_.money += reward;
-        saveProfile();
+        requestProfileSave();
         banner = "MISSION COMPLETE   +$" + std::to_string(reward);
         bannerT = 9.0;
         if (audio.valid(sfx.stageClear)) {
@@ -184,6 +184,37 @@ void Game::drawObjective(Canvas& g) const {
 
 // When three or fewer soldiers are left in the current section they are picked out with a pulsing
 // marker and their distance, visible through walls; one off screen gets an arrow at the screen edge.
+// The last soldiers of a section, wherever they are: this floor, another floor (or on the stairs between two), with
+// which way they are from here.
+std::vector<Game::LastMark> Game::lastEnemyMarks(int cur) const {
+    std::vector<LastMark> marks;
+    for (const Enemy& enemy : enemies) {
+        if (!enemy.dead && enemy.stage == cur) {
+            marks.push_back({enemy.x, enemy.y, 0});
+        }
+    }
+    auto dzOf = [&](int li) {
+        const int k = li >= 0 && li < static_cast<int>(levels.size()) ? levels[static_cast<size_t>(li)].kind : 0;
+        return li == curLevel ? 0 : k > levelKind ? 1 : k < levelKind ? -1 : 0;
+    };
+    for (size_t li = 0; li < levels.size(); li++) {
+        if (static_cast<int>(li) == curLevel) {
+            continue;
+        }
+        for (const Enemy& enemy : levels[li].enemies) {
+            if (!enemy.dead && enemy.stage == cur) {
+                marks.push_back({enemy.x, enemy.y, dzOf(static_cast<int>(li))});
+            }
+        }
+    }
+    for (const Transit& t : transits) {
+        if (!t.enemy.dead && t.enemy.stage == cur) {
+            marks.push_back({t.arrive.x, t.arrive.y, dzOf(t.toLevel)});
+        }
+    }
+    return marks;
+}
+
 void Game::drawLastEnemies(Canvas& g) const {
     if (stages.empty() || missionDone || player.health <= 0) {
         return;
@@ -198,16 +229,14 @@ void Game::drawLastEnemies(Canvas& g) const {
     }
     const Vec2 e = eye();
     const double pulse = 0.6 + 0.4 * std::sin(timeNow * 6.0);
-    for (const Enemy& enemy : enemies) {
-        if (enemy.dead || enemy.stage != cur) {
-            continue;
-        }
+    const std::vector<LastMark> marks = lastEnemyMarks(cur);
+    for (const LastMark& enemy : marks) {
         const double dist = std::hypot(enemy.x - e.x, enemy.y - e.y);
         const double rel = normAng(std::atan2(enemy.y - e.y, enemy.x - e.x) - player.angle);
         const double half = viewFov() / 2;
         const RGBA red(255, 70, 60, static_cast<int>(120 + 135 * pulse));
-        char txt[16];
-        std::snprintf(txt, sizeof txt, "%d m", static_cast<int>(dist / 43.0));
+        char txt[24];
+        std::snprintf(txt, sizeof txt, "%d m%s", static_cast<int>(dist / 43.0), enemy.dz > 0 ? " UP" : enemy.dz < 0 ? " DOWN" : "");
         g.setFont(12, true);
         double mx = screenXOfAngle(rel), mtop = 0;
         bool onScreen = std::fabs(rel) < half;

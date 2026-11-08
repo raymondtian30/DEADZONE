@@ -101,6 +101,7 @@ struct BulletPath {
     struct Hole {
         double x, y;
         double h01;            // the round's height there
+        int wall = -1;         // the wall or prop it is on (-1: a door, no hole)
     };
     std::vector<Hole> holes;   // entry and exit point of every wall it punched through (one pair for overlapping pieces)
     struct Glass {
@@ -121,6 +122,7 @@ struct BulletPath {
     std::vector<DoorHit> doorHits;   // closed doors the round struck
     std::vector<int> lamps;    // street lamps it hit near the head: light indices
     bool stopped = false;      // ended inside a wall (the bullet's x, y is that point)
+    int stopWall = -1;         // ...that wall or prop (-1: a door, or a wall on the floor below: no hole)
 };
 
 // Low cover a render ray passes over before its full-height hit.
@@ -337,7 +339,20 @@ public:
     // ---- profile (money, uniform, helmet, night vision) ----
     Profile& profile() { return profile_; }
     const Profile& profile() const { return profile_; }
-    void saveProfile() const { profile_.save(options.profilePath); }
+    void saveProfile() const {
+        profileDirty_ = false;
+        profile_.save(options.profilePath);
+    }
+    // In play: mark the profile changed; updateGame writes it once at the start of the next frame (a multi-kill
+    // used to write the file once per kill, synchronously, in the same frame).
+    void requestProfileSave() { profileDirty_ = true; }
+    void flushProfile() {
+        if (profileDirty_) {
+            saveProfile();
+        }
+    }
+    bool profileDirty() const { return profileDirty_; }
+    mutable bool profileDirty_ = false;
 
     // ---- settings (sensitivity, volume, flash colour, ...) ----
     const settings::Settings& settings() const { return settings_; }
@@ -494,7 +509,12 @@ private:
     int currentStage() const;
     // Soldiers of a section the player has not reached yet neither see nor hear them, and are not alerted by
     // radios or by a mate's death: the fight stays in the section you are clearing.
-    bool dormant(const Enemy& e) const { return e.stage > currentStage(); }      // the first one not cleared, or the number of stages when all are
+    bool dormant(const Enemy& e) const { return e.stage > currentStage(); }
+    struct LastMark {
+        double x, y;
+        int dz;   // +1 on a floor above the one played, -1 below, 0 on it
+    };
+    std::vector<LastMark> lastEnemyMarks(int stage) const;   // where the section's soldiers are (drawLastEnemies)      // the first one not cleared, or the number of stages when all are
     void setupStages(const MapLayout& layout);
     void spawnStageEnemies();
     void updateStages(double dt);
@@ -805,6 +825,12 @@ private:
     };
     GrenadeStep stepGrenadeBody(Grenade& gr) const;
     bool grenadeSolid(size_t wall) const;                       // a wall or large prop a throw bounces off
+    // The solid parts of wall i as drawn, for a throw (a crag's tiers, a car's body and cabin, a desk's top, a tree's
+    // trunk): boxes in map units with a height band in wall heights. Returns how many (at most 3).
+    struct GrenadePart {
+        double x0, y0, x1, y1, z0, z1;
+    };
+    int grenadeParts(size_t wall, GrenadePart out[3]) const;
     bool grenadeBlocked(double x, double y, double h) const;    // a throw at this spot and height hits something
     double grenadeFloor(double x, double y, double h) const;    // what it lands on: the ground or a large prop's top
     bool grenadeThroughGlass(Grenade& gr, double dt, int* glassKey) const;   // a throw at a window pane: through it
@@ -953,7 +979,10 @@ private:
     void initWallHp();
     // A bullet (bullet = true) only pocks a prop with holes; blasts and blades wear it down until it breaks.
     void damageWall(int wallIdx, double damage, double x, double y, bool bullet = false);
-    void addBulletHole(double x, double y, double height01);
+    // wall: the wall or prop it struck when the caller knows it (-1: a door or nothing on this floor: no hole), or kHoleNearest to
+    // put it on the nearest wall face.
+    static constexpr int kHoleNearest = -2;
+    void addBulletHole(double x, double y, double height01, int wall = kHoleNearest);
     void destroyWall(int wallIdx);
     void damageWallsNear(double x, double y, double radius, double damage);
     // Blast damage to everyone with a line of sight to (x, y), and to props around it.
@@ -1121,7 +1150,9 @@ private:
     double shake = 0;                  // screen shake amplitude in pixels, dying away
     void addBlastEffect(double x, double y, double size);
     void spillBlood(double x, double y, double fromX, double fromY, double amount, bool big);   // gore setting
-    void stainBlood(double wx, double wy, int spread);   // stain the floor cell at a world point (and sometimes a neighbour)
+    // Stain the floor cell at a world point (and sometimes a neighbour). Only cells in sight of `from` along the floor
+    // are stained (default: the point itself), so blood never spreads under a wall into the next room.
+    void stainBlood(double wx, double wy, int spread, const Vec2* from = nullptr);
     std::vector<Impact> impacts;
     std::string mapName;
 

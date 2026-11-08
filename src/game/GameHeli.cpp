@@ -764,7 +764,7 @@ void Game::heliShotDown() {
     heli_.vy = std::sin(heli_.heading) * 90;
     profile_.money += bal::HELI_REWARD;
     lastReward = bal::HELI_REWARD;
-    saveProfile();
+    requestProfileSave();
     killFeed.push_back({lost > 0 ? "HELICOPTER DOWN  -  " + std::to_string(lost) + " ABOARD KILLED" : std::string("HELICOPTER DOWN"), 5.0});
     if (killFeed.size() > 4) {
         killFeed.erase(killFeed.begin());

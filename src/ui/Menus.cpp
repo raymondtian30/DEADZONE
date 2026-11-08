@@ -1361,20 +1361,21 @@ MenuAction MainMenu::updateFrame(Profile& profile) {
             hoverTab_ = i;
         }
     }
+    // (Through openTab: an open gunsmith menu or question shuts when you leave the tab.)
     if (IsKeyPressed(KEY_TAB)) {
-        tab_ = (tab_ + 1) % 4;
+        openTab((tab_ + 1) % 4);
     }
     if (IsKeyPressed(KEY_ONE)) {
-        tab_ = 0;
+        openTab(0);
     }
     if (IsKeyPressed(KEY_TWO)) {
-        tab_ = 1;
+        openTab(1);
     }
     if (IsKeyPressed(KEY_THREE)) {
-        tab_ = 2;
+        openTab(2);
     }
     if (IsKeyPressed(KEY_FOUR)) {
-        tab_ = 3;
+        openTab(3);
     }
 
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
@@ -1390,7 +1391,7 @@ MenuAction MainMenu::updateFrame(Profile& profile) {
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         if (hoverTab_ >= 0) {
-            tab_ = hoverTab_;
+            openTab(hoverTab_);
             return MenuAction::None;
         }
         if (hoverButton_ == 0) {

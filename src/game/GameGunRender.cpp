@@ -91,8 +91,7 @@ void Game::drawTracers(Canvas& g) const {
         double sizeScale = std::max(0.3, std::min(2.0, 500.0 / (impactDist + 200)));
         radius = std::max(2, static_cast<int>(radius * sizeScale));
 
-        int centerY = projectHeight(std::max(1.0, depth), impact.height01).y
-                - static_cast<int>(impact.vSpread * 300);
+        int centerY = projectHeight(std::max(1.0, depth), impact.height01).y;   // (spread is in the real height now)
         if (pixelHidden(sx, centerY, depth)) {
             continue;   // the far face of a wall it went through, or under the sill of a broken window
         }
@@ -153,8 +152,8 @@ void Game::drawTracers(Canvas& g) const {
             continue;
         }
         const double tailH = bullet.height01 - bullet.vVel * (len / bullet.speed);
-        int headY = projectHeight(std::max(1.0, headDepth), bullet.height01).y - static_cast<int>(bullet.verticalSpread * 300);
-        int tailY = projectHeight(std::max(1.0, tailDepth), tailH).y - static_cast<int>(bullet.verticalSpread * 300);
+        int headY = projectHeight(std::max(1.0, headDepth), bullet.height01).y;   // (spread is in the real height now)
+        int tailY = projectHeight(std::max(1.0, tailDepth), tailH).y;
         if (!tiltXY(headX, headY) || !tiltXY(tailX, tailY)) {
             continue;
         }

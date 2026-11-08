@@ -236,7 +236,9 @@ void MapGenerator::buildEstate() {
     placeCover(kCar, garage.x + 120, garage.y + 100, 20);
     placeCover(kCar, garage.x + 560, garage.y + 100, 20);
     placeCover(kCar, garage.x + 1000, garage.y + 100, 20);
-    const IRect gate{mapW_ / 2 - 1100, mapH_ - 1000, 760, 520};
+    // (Its top wall is kept 140 clear of the divider at y 4400: built flush under it, its doorways opened onto the
+    // divider's concrete.)
+    const IRect gate{mapW_ / 2 - 1100, mapH_ - 840, 760, 520};
     building(gate, WallMat::Brick, WallMat::Plaster, ZoneType::Interior, 0, kTop | kRight, 2, false);
 
     // The hedge maze in the east garden; lawns and planters elsewhere.

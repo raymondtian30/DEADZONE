@@ -1220,7 +1220,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot) {
     }
     profile_.money += reward;
     lastReward = reward;
-    saveProfile();
+    requestProfileSave();
     // Kill feed under the minimap (top-right corner).
     killFeed.push_back({headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
     if (killFeed.size() > 4) {

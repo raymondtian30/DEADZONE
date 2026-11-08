@@ -147,6 +147,10 @@ private:
     IRect compound_{};                     // the layout proper, once the outside has been put round it
     int innerArea_ = cfg::MAP_W * cfg::MAP_H;   // the layout's own area (densities that should not grow with the outside)
     IRect featured_{};                     // the one building that gets an upper floor and a basement for sure
+    // Where perimeter gaps should go, per side (0 top, 1 right, 2 bottom, 3 left), as a position along that side
+    // measured from the layout's own origin. perimeter() tries these before random spots: a layout whose rooms
+    // run up to its border (COMPLEX) has open floor behind the border only at its hallway ends.
+    std::vector<int> gapHints_[4];
     bool everyBuildingHasUpper_ = false;   // town: all of the buildings are two storeys
     bool noWindows_ = false;               // floors above and below ground have no windows
     uint8_t runTint_ = 0;      // tint applied by runX / runY (exterior windows)

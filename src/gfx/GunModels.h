@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "core/Attachments.h"
 #include "core/Rgba.h"
 #include "gfx/Model3D.h"
@@ -73,8 +75,12 @@ m3::Model buildMelee(int meleeKind, RGBA glove, RGBA sleeve);
 // assets/models/grenades/<frag|flashbang|decoy>/ (the first .glb or .gltf in the folder; nullptr when there is none,
 // and the built-in model or sprite is drawn). Melee files are made in the built-in knife's frame (metres, +Z along
 // the blade, +Y the spine side, grip middle near z = -0.04); grenades centred on the origin, +Y up. Read once.
+// FPS_MODELS=off turns them off; FPS_MODELS=<dir> reads <dir>/melee/<kind>/ and <dir>/grenades/<kind>/ where those
+// folders exist.
 const m3::Model* meleeModel(int meleeKind);
 const m3::Model* grenadeModel(int utilKind);
+std::string meleeModelDir(int meleeKind);    // the folder meleeModel reads
+std::string grenadeModelDir(int utilKind);   // the folder grenadeModel reads
 double grenadeRadius(int utilKind);   // the grenade model's largest distance from its centre, metres
 
 // Where the gun sits in the view (metres) and how it is turned, hip and aimed.
