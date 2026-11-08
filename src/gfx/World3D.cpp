@@ -29,7 +29,7 @@ namespace w3d {
 
 namespace {
 
-constexpr int kSS = 2;            // the frame is drawn this many times larger each way, then averaged down
+constexpr int kSSMax = 2;         // the frame is drawn up to this many times larger each way, then averaged down (setSupersample)
 constexpr int kTex = 256;         // material texture size
 constexpr int kShadowSize = 2048;
 constexpr float kShadowHalf = 1900;   // shadow map covers this far around the eye
@@ -733,7 +733,8 @@ struct Renderer::Impl {
     GLuint albTex = 0, nrmTex = 0;
     GLuint shadowFbo = 0, shadowTex = 0;
     GLuint hiFbo = 0, hiColor = 0, hiDepth = 0, loFbo = 0, loColor = 0, loDepth = 0;
-    int fboW = 0, fboH = 0;
+    int fboW = 0, fboH = 0, fboSS = 0;
+    int ss = kSSMax;   // samples per pixel each way (setSupersample)
     GLuint paintTex = 0, zoneTex = 0;
     int paintW = 0, paintH = 0, zoneW = 0, zoneH = 0;
     float paintCell = 1, zoneCell = 1;
@@ -853,7 +854,7 @@ void Renderer::Impl::buildMaterials() {
 }
 
 void Renderer::Impl::ensureTargets(int w, int h) {
-    if (w == fboW && h == fboH && hiFbo != 0) {
+    if (w == fboW && h == fboH && ss == fboSS && hiFbo != 0) {
         return;
     }
     if (hiFbo != 0) {
@@ -864,6 +865,8 @@ void Renderer::Impl::ensureTargets(int w, int h) {
     }
     fboW = w;
     fboH = h;
+    fboSS = ss;
+    const int kSS = ss;
     auto makeRb = [](GLenum fmt, int rw, int rh) {
         GLuint rb = 0;
         glGenRenderbuffers(1, &rb);
@@ -937,6 +940,10 @@ void Renderer::setDynamic(const MeshData& m) {
     glBindVertexArray(static_cast<GLuint>(vao));
 }
 
+void Renderer::setSupersample(int ss) {
+    impl_->ss = std::max(1, std::min(kSSMax, ss));   // the targets are remade on the next frame
+}
+
 void Renderer::setVeil(const MeshData& m) {
     if (!ready()) {
         return;
@@ -999,6 +1006,7 @@ void Renderer::submit(const View& v) {
     SavedState saved;
     saved.save();
     I.ensureTargets(v.w, v.h);
+    const int kSS = I.ss;
 
     // ---- camera: x right, y up, z along the view; a pinhole whose axis meets the screen at (cx, cy)
     // A tilted camera turns forward and up about the right axis (pitch + looks up).

@@ -791,9 +791,46 @@ void Game::drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf,
     }
 }
 
+namespace {
+// Every field of the parameters, packed (no padding), so two builds can be told apart byte for byte.
+void gunKey(const gunmodel::Params& p, std::vector<uint8_t>& k) {
+    k.clear();
+    auto put = [&k](const auto& v) {
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(&v);
+        k.insert(k.end(), b, b + sizeof v);
+    };
+    put(p.weapon); put(p.suppressor); put(p.canOff); put(p.canSpin); put(p.slide); put(p.pump); put(p.supportBlend);
+    put(p.supportBehind); put(p.reload); put(p.shells); put(p.shellFrom); put(p.shellTo); put(p.shellBack);
+    put(p.firingHand); put(p.hammer); put(p.boltLift); put(p.boltBack); put(p.liveRounds);
+    for (int s = 0; s < attach::SLOT_COUNT; s++) {
+        put(p.fit.id[s]);
+        put(p.fit.skin[s]);
+    }
+    put(p.fit.opticSlide); put(p.fit.laserSlide); put(p.fit.laserSide); put(p.fit.gripSlide); put(p.fit.lightSlide);
+    put(p.fit.lightSide); put(p.fit.magnifierSlide);
+    put(p.magnifierIn); put(p.magnifierView); put(p.aimedScope); put(p.fileAttachments); put(p.fileModels);
+    put(p.glove.r); put(p.glove.g); put(p.glove.b); put(p.glove.a);
+    put(p.sleeve.r); put(p.sleeve.g); put(p.sleeve.b); put(p.sleeve.a);
+}
+} // namespace
+
+// The gun in hand is built again only when something about it changed (most frames nothing has: the pose and the
+// camera move it, not its parts).
+const gunmodel::Result& Game::heldGun() const {
+    const gunmodel::Params p = viewmodelParams();
+    gunKey(p, gunKeyScratch_);
+    if (!heldGunValid_ || gunKeyScratch_ != heldGunKey_) {
+        PERF_SCOPE("held gun build");
+        heldGun_ = gunmodel::build(p);
+        heldGunKey_.swap(gunKeyScratch_);
+        heldGunValid_ = true;
+    }
+    return heldGun_;
+}
+
 Game::ViewmodelSetup Game::viewmodelSetup() const {
     ViewmodelSetup vs;
-    vs.gun = gunmodel::build(viewmodelParams());
+    vs.gun = heldGun();
     vs.xf = viewmodelPose(vs.gun);
     vs.cam = viewmodelCamera();
     vs.light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));

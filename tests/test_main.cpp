@@ -676,6 +676,9 @@ struct GameTest {
     double recoilPitch() { return game.recoilPitch; }
     bool boltOwed() { return game.boltOwed[game.player.weapon]; }
     gunmodel::Params viewParams() { return game.viewmodelParams(); }
+    size_t heldGunPolys() { return game.heldGun().model.polys.size(); }
+    const void* heldGunAddr() { return &game.heldGun().model.polys; }
+    size_t freshGunPolys() { return gunmodel::build(game.viewmodelParams()).model.polys.size(); }
     double ads() { return game.ads01; }
     // Smoke clouds and the soldiers' line of sight through them.
     std::vector<SmokeCloud>& smokes() { return game.smokes; }
@@ -6220,7 +6223,7 @@ TEST(close_soldiers_are_far_more_detailed_and_far_ones_cheap) {
     CHECK(near >= mid * 6);        // close up: many times the polygons of the old close-up figure
     CHECK(mid > far && far < near / 10);   // and the far one stays cheap
     // The level is picked by size on screen.
-    CHECK(soldierDetailFor(40) == 0 && soldierDetailFor(100) == 1 && soldierDetailFor(220) == 2);
+    CHECK(soldierDetailFor(40) == 0 && soldierDetailFor(100) == 1 && soldierDetailFor(220) == 1 && soldierDetailFor(420) == 2);
 }
 
 TEST(the_outside_has_ground_detail_clutter_and_lamps) {
@@ -7124,6 +7127,57 @@ TEST(saving_the_profile_and_settings_goes_through_a_temporary_file) {
     settings::Settings s2;
     CHECK(s2.load(spath) && std::fabs(s2.mouseSens - 1.7) < 1e-9);
     CHECK(!s.save("build/no_such_directory/settings.txt"));         // an unwritable place fails cleanly
+}
+
+TEST(edge_smoothing_auto_drops_on_long_frames_and_comes_back_when_there_is_room) {
+    SmoothGovernor g;
+    CHECK(g.step(1.0 / 60, settings::SMOOTH_AUTO) == 2);
+    for (int i = 0; i < 120; i++) {
+        g.step(1.0 / 60, settings::SMOOTH_AUTO);
+    }
+    CHECK(g.scale == 2);                        // steady 60 fps: stays smooth
+    for (int i = 0; i < 60; i++) {
+        g.step(1.0 / 30, settings::SMOOTH_AUTO);
+    }
+    CHECK(g.scale == 1);                        // a second and more of 30 fps: drops
+    double waited = 0;
+    while (g.scale == 1 && waited < 40) {
+        g.step(1.0 / 120, settings::SMOOTH_AUTO);
+        waited += 1.0 / 120;
+    }
+    CHECK_MSG(g.scale == 2 && waited > 15, "back up after %.1f s", waited);   // lots of room for a long while: tries again
+    for (int i = 0; i < 60; i++) {
+        g.step(1.0 / 30, settings::SMOOTH_AUTO);
+    }
+    CHECK(g.scale == 1);                        // slow again at once: back down ...
+    for (int i = 0; i < 120 * 30; i++) {
+        g.step(1.0 / 120, settings::SMOOTH_AUTO);
+    }
+    CHECK(g.scale == 1);                        // ... and it holds off a good while before trying again
+    CHECK(g.step(1.0 / 20, settings::SMOOTH_HIGH) == 2);
+    CHECK(g.step(1.0 / 200, settings::SMOOTH_OFF) == 1);
+    // The choice is saved with the other settings.
+    settings::Settings s;
+    s.smoothing = settings::SMOOTH_OFF;
+    CHECK(s.save("build/test_settings_smoothing.txt"));
+    settings::Settings s2;
+    CHECK(s2.load("build/test_settings_smoothing.txt") && s2.smoothing == settings::SMOOTH_OFF);
+    CHECK(settings::Settings().smoothing == settings::SMOOTH_AUTO);
+}
+
+TEST(the_held_gun_is_built_again_only_when_it_changes) {
+    GameTest t;
+    t.setMap({});
+    const void* first = t.heldGunAddr();
+    const size_t polys = t.heldGunPolys();
+    CHECK(polys == t.freshGunPolys());
+    CHECK(t.heldGunPolys() == polys);
+    InputState aim;
+    aim.aimHeld = true;
+    t.run(0.6, aim);                                // aimed: the support hand goes under the gun, which changed
+    CHECK(t.viewParams().supportBehind);
+    CHECK(t.heldGunPolys() == t.freshGunPolys());   // rebuilt to match
+    CHECK(t.heldGunAddr() == first);                // (in the same slot)
 }
 
 TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {

@@ -15,6 +15,10 @@ enum FlashColor { FLASH_WHITE = 0, FLASH_GRAY, FLASH_AMBER, FLASH_BLUE, FLASH_BL
 // How strongly lightning lights the scene (and flickers the screen).
 enum Lightning { LIGHTNING_FULL = 0, LIGHTNING_SOFT, LIGHTNING_OFF, LIGHTNING_COUNT };
 
+// Edge smoothing of the 3D world (core/Smoothing.h): AUTO lowers it while frames run long.
+enum Smoothing { SMOOTH_AUTO = 0, SMOOTH_HIGH, SMOOTH_OFF, SMOOTH_COUNT };
+const char* smoothingName(int s);
+
 const char* flashColorName(int c);
 const char* lightningName(int l);
 RGBA flashColorRgb(int c);
@@ -47,6 +51,7 @@ struct Settings {
     double flashStrength = 1.0; // 0.1..1: peak opacity of the flashbang screen
     int lightning = LIGHTNING_FULL;
     bool gore = true;           // blood sprays, pools and stains
+    int smoothing = SMOOTH_AUTO;
 
     int keys[ACTION_COUNT];
 

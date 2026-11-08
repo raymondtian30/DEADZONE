@@ -99,7 +99,8 @@ public:
 
     void setStatic(const MeshData& m);    // the level: rebuilt only when it changes
     void setDynamic(const MeshData& m);   // things that move (doors), every frame
-    void setVeil(const MeshData& m);      // see-through mist and dust, every frame: blended in, casting no shadow
+    void setVeil(const MeshData& m);
+    void setSupersample(int ss);          // 2: drawn twice the size each way and averaged down (smooth edges), 1: not      // see-through mist and dust, every frame: blended in, casting no shadow
     // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
     void setPaint(const uint32_t* rgba, int w, int h, float cell);   // h rows of this floor, then h rows of the other floor
     // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).

@@ -1578,6 +1578,7 @@ bool Game::renderWorldGpu() {
     w3d::View view;
     fillWorldView(view);
     floorDepthFresh = false;
+    gpu->setSupersample(smoothGov_.scale);
     gpu->submit(view);   // the GPU draws while the CPU works on; finishWorldGpu() collects the pixels
     PERF_SCOPE("gpu zbuffer raycasts");
 

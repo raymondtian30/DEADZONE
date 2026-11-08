@@ -978,6 +978,7 @@ Vec2 Game::barrelToScreen() const {
 // ============================================================
 
 void Game::updateGame(double dt) {
+    smoothGov_.step(dt, settings_.smoothing);
     refreshWindowRows();
     timeNow += dt;
     fadeIn = std::max(0.0, fadeIn - dt * 1.6);

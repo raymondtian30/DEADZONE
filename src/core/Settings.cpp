@@ -13,6 +13,11 @@ const char* flashColorName(int c) {
     return names[std::max(0, std::min(c, FLASH_COLOR_COUNT - 1))];
 }
 
+const char* smoothingName(int s) {
+    static const char* const names[SMOOTH_COUNT] = {"AUTO", "HIGH", "OFF"};
+    return names[std::max(0, std::min(s, SMOOTH_COUNT - 1))];
+}
+
 const char* lightningName(int l) {
     static const char* const names[LIGHTNING_COUNT] = {"FULL", "SOFT", "OFF"};
     return names[std::max(0, std::min(l, LIGHTNING_COUNT - 1))];
@@ -83,6 +88,7 @@ void Settings::clamp() {
     flashStrength = std::max(kFlashMin, std::min(1.0, flashStrength));
     flashColor = std::max(0, std::min(flashColor, FLASH_COLOR_COUNT - 1));
     lightning = std::max(0, std::min(lightning, LIGHTNING_COUNT - 1));
+    smoothing = std::max(0, std::min(smoothing, SMOOTH_COUNT - 1));
 }
 
 double Settings::lightningScale() const {
@@ -116,6 +122,7 @@ bool Settings::load(const std::string& path) {
         else if (key == "flash_color") flashColor = static_cast<int>(v);
         else if (key == "flash_strength") flashStrength = v;
         else if (key == "lightning") lightning = static_cast<int>(v);
+        else if (key == "smoothing") smoothing = static_cast<int>(v);
         else if (key == "gore") gore = v != 0;
         else if (key.compare(0, 4, "key_") == 0) {
             const int a = std::atoi(key.c_str() + 4);
@@ -163,6 +170,7 @@ bool Settings::save(const std::string& path) const {
         << "flash_color " << flashColor << "\n"
         << "flash_strength " << flashStrength << "\n"
         << "lightning " << lightning << "\n"
+        << "smoothing " << smoothing << "\n"
         << "gore " << (gore ? 1 : 0) << "\n";
     for (int a = 0; a < ACTION_COUNT; a++) {
         out << "key_" << a << " " << keys[a] << "\n";

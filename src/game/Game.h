@@ -23,6 +23,7 @@
 #include "core/Smoke.h"
 #include "core/VoiceLimiter.h"
 #include "core/Random.h"
+#include "core/Smoothing.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
 #include "game/SoundKinds.h"
@@ -189,7 +190,9 @@ struct SoldierPose {
 // `detail`: 0 far (plain), 1 middle distance, 2 close up (six times the sides on every round part, bevelled edges,
 // fingers, laces, straps). soldierDetailFor picks it from the figure's height on screen in pixels.
 m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, int detail);
-inline int soldierDetailFor(double heightPx) { return heightPx > 160 ? 2 : heightPx > 60 ? 1 : 0; }
+// Close-up detail (some 30k polygons) only once a figure stands about half the screen tall: below that its extra
+// parts are a pixel or two across and cost ten times the frame time of the mid level.
+inline int soldierDetailFor(double heightPx) { return heightPx > 380 ? 2 : heightPx > 60 ? 1 : 0; }
 // A body lying where its physics skeleton lies: `j` holds rag::POINT_COUNT joints in model space (one unit is the
 // soldier's height, y up, the feet's floor at y = 0). `weapon` as SoldierPose::weapon.
 m3::Model buildSoldierRagdollModel(const m3::V3* j, const SoldierLook& look, int detail, int weapon);
@@ -1035,6 +1038,7 @@ private:
         m3::Light light;
     };
     ViewmodelSetup viewmodelSetup() const;
+    const gunmodel::Result& heldGun() const;
     // The gun in hand rasterised ahead of drawViewmodel, while the GPU draws the world (see prepareViewmodel).
     struct ViewmodelPrep;
     std::shared_ptr<ViewmodelPrep> vmPrep;
@@ -1222,7 +1226,12 @@ private:
     bool breathHeld = false;
     double scopeSwayX = 0, scopeSwayY = 0;
     int scopeStep = 0;   // variable scope: 0 highest magnification, 1 and 2 progressively lower
-    mutable double closeDetailDist_ = 1e18;   // drawEnemies: soldiers no further than this get close-up detail
+    SmoothGovernor smoothGov_;   // edge smoothing of the GPU world (core/Smoothing.h)
+    mutable double closeDetailDist_ = 1e18;
+    // The held gun's last build and the parameters it was built from (heldGun, GameGunRender.cpp).
+    mutable gunmodel::Result heldGun_;
+    mutable std::vector<uint8_t> heldGunKey_, gunKeyScratch_;
+    mutable bool heldGunValid_ = false;   // drawEnemies: soldiers no further than this get close-up detail
     int lpvoStep = 2;    // the LPVO's power: starts at the low end (2: no zoom), the wheel turns it up
     int throwKind = 0;
     // ---- equipped utility / trajectory preview ----

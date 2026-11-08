@@ -2155,7 +2155,7 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_SMOOTH, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2167,6 +2167,7 @@ const SettingsRow kRows[R_COUNT] = {
     {"FLASHBANG STRENGTH", RowKind::Slider, 0, 2},
     {"LIGHTNING FLASHES", RowKind::Choice, settings::LIGHTNING_COUNT, 2},
     {"GORE", RowKind::Choice, 2, 2},
+    {"EDGE SMOOTHING", RowKind::Choice, settings::SMOOTH_COUNT, 2},
 };
 
 constexpr double kPanelW = 760;
@@ -2224,6 +2225,7 @@ int choiceValue(const Settings& s, int row) {
         case R_INVERT: return s.invertY ? 1 : 0;
         case R_GORE: return s.gore ? 1 : 0;
         case R_FLASH_COLOR: return s.flashColor;
+        case R_SMOOTH: return s.smoothing;
         default: return s.lightning;
     }
 }
@@ -2232,6 +2234,7 @@ void setChoice(Settings& s, int row, int v) {
         case R_INVERT: s.invertY = v != 0; break;
         case R_GORE: s.gore = v != 0; break;
         case R_FLASH_COLOR: s.flashColor = v; break;
+        case R_SMOOTH: s.smoothing = v; break;
         default: s.lightning = v; break;
     }
     s.clamp();
@@ -2239,6 +2242,7 @@ void setChoice(Settings& s, int row, int v) {
 const char* choiceName(int row, int i) {
     if (row == R_INVERT || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
+    if (row == R_SMOOTH) return settings::smoothingName(i);
     return settings::lightningName(i);
 }
 
@@ -2407,7 +2411,8 @@ MenuAction SettingsMenu::update(Settings& s) {
     const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens ||
                          before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
                          before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
-                         before.flashStrength != s.flashStrength || before.lightning != s.lightning || before.gore != s.gore;
+                         before.flashStrength != s.flashStrength || before.lightning != s.lightning || before.gore != s.gore ||
+                         before.smoothing != s.smoothing;
     return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
 }
 

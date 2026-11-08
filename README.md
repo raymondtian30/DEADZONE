@@ -308,6 +308,7 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 | Flashbang color | What the screen turns into when you are flashed: white, gray, amber, blue or black |
 | Flashbang strength | 10% to 100% opacity of that screen, for sensitive eyes |
 | Lightning flashes | Full, soft (dimmed) or off. Enemies still see by lightning either way |
+| Edge smoothing | Auto (default), high or off. High draws the 3D world twice as large each way and averages it down (smooth edges); off draws it at screen size (faster on a slow graphics chip). Auto starts high and drops to off while frames run long, trying high again after a while |
 
 The defaults are the original behaviour; **Reset defaults** restores them.
 
@@ -500,7 +501,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.50.0
+version 11.51.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

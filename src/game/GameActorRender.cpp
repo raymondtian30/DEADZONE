@@ -353,8 +353,12 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     }
     const double tall = 0.52 * WALL_WORLD_HEIGHT;
     const int lod = std::min(soldierDetailFor(pose.height), pose.maxDetail);
-    const m3::Model model = pose.rag != nullptr ? buildSoldierRagdollModel(pose.rag, look, lod, pose.weapon)
-                                                : buildSoldierModel(pose, look, lod);
+    m3::Model model;
+    {
+        PERF_SCOPE("soldier model build");
+        model = pose.rag != nullptr ? buildSoldierRagdollModel(pose.rag, look, lod, pose.weapon)
+                                    : buildSoldierModel(pose, look, lod);
+    }
     const m3::Mat3 body = m3::Mat3::rotZ(topple) * m3::Mat3::scale(tall, tall * squash, tall);
     double lift = 0;   // a body toppling about its feet would sink its far shoulder into the floor
     if (topple != 0) {
