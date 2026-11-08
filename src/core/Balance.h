@@ -232,6 +232,10 @@ inline constexpr double LOAD_NOISE_DB = 24;        // quiet, but not silent
 
 // ---- light and shadow ----
 inline constexpr double SHADOW_RANGE = 0.08;     // enemy sight range lost standing in a fully darkened spot
+inline constexpr double MIST_DENSITY = 0.55;     // share of detection lost looking right through one mist bank's middle
+inline constexpr double MIST_MAX = 0.7;          // most a run of mist banks can take away
+inline constexpr double MIST_TOP = 0.3;          // the mist lies below this (in walls): from higher up you look down over it
+inline constexpr double MIST_FADE = 0.85;        // how far a soldier seen through that mist fades into it
 inline constexpr double SHADOW_DETECT = 0.15;    // ... and the share of detection speed lost
 
 // ---- flashbang / decoy ----

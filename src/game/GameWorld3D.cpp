@@ -665,6 +665,18 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             }
             case WallMat::Lamp: {
                 const bool on = envLook.lampsOn && !(wallLight[i] >= 0 && lights[static_cast<size_t>(wallLight[i])].broken);
+                if (tint & 1) {
+                    // A floodlight mast: a thicker pole on a footing, a cross arm with two square lamp heads.
+                    m.box(cxw - 9, cyw - 9, 0, cxw + 9, cyw + 9, 6, 0x9a968c, kConcrete);
+                    m.cylinder(cxw, cyw, 6, top, 5.0f, 12, 0x5a5c60, kPlastic);
+                    m.box(cxw - 22, cyw - 3, top - 3, cxw + 22, cyw + 3, top + 1, 0x4a4c50, kPlastic);
+                    for (float sx : {-14.0f, 14.0f}) {
+                        m.box(cxw + sx - 8, cyw - 8, top + 1, cxw + sx + 8, cyw + 8, top + 13, 0x34363a, kPlastic);
+                        m.box(cxw + sx - 6.5f, cyw - 6.5f, top + 0.4f, cxw + sx + 6.5f, cyw + 6.5f, top + 1.2f,
+                              on ? 0xf4f6ff : 0xd8d8cc, kPlastic, on ? 1.0f : 0.0f, false);
+                    }
+                    break;
+                }
                 m.cylinder(cxw, cyw, 0, top, 3.5f, 10, 0x46484e, kPlastic);
                 m.box(cxw - 10, cyw - 10, top - 2, cxw + 10, cyw + 10, top + 4, 0x3a3c42, kPlastic);
                 m.box(cxw - 8, cyw - 8, top - 5, cxw + 8, cyw + 8, top - 2, on ? 0xffe6a8 : 0xd8d8cc, kPlastic, on ? 1.0f : 0.0f,
@@ -1012,6 +1024,71 @@ void Game::buildBelowMesh() {
     }
 }
 
+// Mist banks and dust in the lamplight: see-through veils (vertex alpha is the cover) the renderer blends in.
+void Game::addAtmosphere(w3d::MeshData& m) const {
+    const Vec2 e = eye();
+    const float t = static_cast<float>(timeNow);
+    if (mistShows()) {
+        // Lit like the haze round it: the fog colour, a little paler, dimmer at night.
+        const double amb = std::clamp(envLook.ambient, 0.25, 1.0);
+        const auto ch = [&](uint8_t fog) {
+            return static_cast<uint32_t>(std::clamp(fog * 0.55 + 190 * amb * 0.45, 0.0, 255.0));
+        };
+        const uint32_t rgb = (ch(envLook.fog.r) << 16) | (ch(envLook.fog.g) << 8) | ch(envLook.fog.b);
+        for (size_t i = 0; i < mist.size(); i++) {
+            const MistBank& b = mist[i];
+            if (std::hypot(b.x - e.x, b.y - e.y) > 4200 + b.r) {
+                continue;
+            }
+            // Layers, thinner and smaller as they rise, each drifting its rim on its own.
+            static const float kZ[4] = {3, 14, 28, 44};
+            static const float kR[4] = {1.0f, 0.92f, 0.78f, 0.58f};
+            static const uint8_t kA[4] = {95, 78, 60, 40};
+            for (int k = 0; k < 4; k++) {
+                const float drift = std::sin(t * 0.07f + static_cast<float>(i) * 1.7f + static_cast<float>(k)) * 18.0f;
+                m.veilDisc(static_cast<float>(b.x) + drift, static_cast<float>(b.y) - drift * 0.6f, kZ[k],
+                           static_cast<float>(b.r) * kR[k], 20, rgb, kA[k], 0.12f, t * 0.05f + static_cast<float>(i * 3 + k));
+            }
+        }
+    }
+    // Dust in the light of the nearest working ceiling lamps: specks drifting slowly, catching the light.
+    struct Lit {
+        double d;
+        const LightFixture* l;
+    };
+    std::vector<Lit> near;
+    for (const LightFixture& l : lights) {
+        const double d = std::hypot(l.x - e.x, l.y - e.y);
+        if (!l.street && !l.broken && d < 700 && los(l.x, l.y, e.x, e.y)) {
+            near.push_back({d, &l});
+        }
+    }
+    std::sort(near.begin(), near.end(), [](const Lit& a, const Lit& b) { return a.d < b.d; });
+    const float n[3] = {0, 0, 1};
+    for (size_t li = 0; li < near.size() && li < 4; li++) {
+        const LightFixture& l = *near[li].l;
+        for (int k = 0; k < 22; k++) {
+            const uint32_t h = hash2(static_cast<int>(l.x) * 31 + k, static_cast<int>(l.y) * 17 + k * 7);
+            const float ph = static_cast<float>(h & 1023) / 163.0f;
+            const float ox = (static_cast<float>((h >> 10) & 255) / 255.0f - 0.5f) * 220.0f;
+            const float oy = (static_cast<float>((h >> 18) & 255) / 255.0f - 0.5f) * 220.0f;
+            const float x = static_cast<float>(l.x) + ox + std::sin(t * 0.21f + ph) * 14.0f;
+            const float y = static_cast<float>(l.y) + oy + std::cos(t * 0.17f + ph * 1.3f) * 14.0f;
+            if (!los(l.x, l.y, x, y)) {
+                continue;   // would sit in the next room
+            }
+            const float z = kH * (0.25f + 0.6f * static_cast<float>((h >> 26) & 63) / 63.0f) + std::sin(t * 0.13f + ph * 2.1f) * 12.0f;
+            // Faces the eye; flickers as it turns in the light.
+            const float a = std::atan2(y - static_cast<float>(e.y), x - static_cast<float>(e.x));
+            const float rx = -std::sin(a) * 0.45f, ry = std::cos(a) * 0.45f;
+            const float p0[3] = {x - rx, y - ry, z - 0.45f}, p1[3] = {x + rx, y + ry, z - 0.45f};
+            const float p2[3] = {x + rx, y + ry, z + 0.45f}, p3[3] = {x - rx, y - ry, z + 0.45f};
+            const uint8_t alpha = static_cast<uint8_t>(90 + 80 * (0.5f + 0.5f * std::sin(t * 1.3f + ph * 4.0f)));
+            m.quad(p0, p1, p2, p3, n, 0xfff0d2, w3d::kPlastic, 0.6f, alpha);
+        }
+    }
+}
+
 void Game::buildDynamicMesh(w3d::MeshData& m) const {
     m.clear();
     static const uint32_t kCarPaints[] = {0xc0262a, 0x2a56a8, 0xe8e8e4, 0x2c2e34, 0xd8b030};
@@ -1129,6 +1206,10 @@ void Game::fillWorldView(w3d::View& v) const {
             p.z = kH * 0.9f;
             p.radius = static_cast<float>(l.radius * 1.15);
             p.r = 1.0f; p.g = 0.8f; p.b = 0.52f;
+            if (l.flood) {
+                p.z = kH * 0.98f;
+                p.r = 1.25f; p.g = 1.2f; p.b = 1.08f;   // a hard, whiter light
+            }
         } else {
             p.z = kH - 14;
             p.radius = -static_cast<float>(l.radius * 1.25);   // negative: a room light (see the shader)
@@ -1281,6 +1362,9 @@ bool Game::renderWorldGpu() {
         PERF_SCOPE("gpu dynamic mesh");
         buildDynamicMesh(gpuDynamic);
         gpu->setDynamic(gpuDynamic);
+        gpuVeil.clear();
+        addAtmosphere(gpuVeil);
+        gpu->setVeil(gpuVeil);
     }
     uploadFloorGrids();
 

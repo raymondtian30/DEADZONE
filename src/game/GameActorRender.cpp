@@ -401,8 +401,10 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     if (m3::rasterize(model, xf, cam, light, WIDTH, HEIGHT, depthFor(otherFloor), 1.0, out, clip)) {
         // Fade into the haze by the same rule as the world, measured from the eye to the middle of the body.
         const double dz = feetDrop - tall * 0.5;
-        m3::fogPixels(out.rgba, envLook.fogAmount(std::sqrt(dx * dx + dy * dy + dz * dz)), envLook.fog.r, envLook.fog.g,
-                      envLook.fog.b);
+        // Mist between the eye and him hides him the way it slows his eye on you.
+        const double haze = 1.0 - (1.0 - envLook.fogAmount(std::sqrt(dx * dx + dy * dy + dz * dz)))
+                                      * (1.0 - bal::MIST_FADE * mistCover(e.x, e.y, wx, wy));
+        m3::fogPixels(out.rgba, haze, envLook.fog.r, envLook.fog.g, envLook.fog.b);
         tintBehindGlass(out.rgba, out.x0, out.y0, out.w, out.h, cam, tp, wx, wy);
         if (pose.alpha < 1) {
             const uint32_t a = static_cast<uint32_t>(std::lround(std::max(0.0, pose.alpha) * 255));

@@ -164,6 +164,7 @@ struct GameTest {
         g.compound = IRect{};   // a custom map has no walled compound (the generated one's would lie across it)
         g.roads.clear();        // nor the generated map's roads and traffic, which would drive through it
         g.cars.clear();
+        g.mist.clear();         // nor its banks of mist
         g.mapW = cfg::MAP_W;
         g.mapH = cfg::MAP_H;
         g.walls = {{0, 0, cfg::MAP_W, 30}, {0, 0, 30, cfg::MAP_H}, {0, cfg::MAP_H - 30, cfg::MAP_W, 30},
@@ -746,6 +747,25 @@ struct GameTest {
     std::vector<IRect>& archList() { return game.arches; }
     Vec2 spawnPoint() { return game.levelSpawn; }
     IRect compoundRect() { return game.compound; }
+    void addMist(double x, double y, double r) { game.mist.push_back({x, y, r}); }
+    int floodLights() {
+        int n = 0;
+        for (const Game::LightFixture& l : game.lights) {
+            n += l.flood && l.street && l.radius > 800 ? 1 : 0;
+        }
+        return n;
+    }
+    size_t veilVerts() {
+        w3d::MeshData m;
+        game.addAtmosphere(m);
+        size_t n = 0;
+        for (const w3d::Vert& v : m.v) {
+            n += v.a < 255 ? 1 : 0;
+        }
+        return n;
+    }
+    const std::vector<Game::MistBank>& mist() { return game.mist; }
+    double mistCover(double ax, double ay, double bx, double by) { return game.mistCover(ax, ay, bx, by); }
     double headHeight() { return game.playerHeadHeight(); }
     void setupPost(size_t i) { game.setupPost(game.enemies[i]); }
     static bool rackOpen(double along, double v01) { return Game::rackOpen(along, v01); }
@@ -6367,6 +6387,88 @@ TEST(you_walk_up_low_steps_and_gentle_slopes_without_jumping) {
     c.placePlayer(1000, 1000, 0);
     c.run(1.5, go);
     CHECK(c.player().x < 1090 && c.jumpH() == 0);
+}
+
+TEST(mist_hides_you_only_when_it_is_out_and_only_on_lines_through_it) {
+    GameTest t;
+    t.setMap({});
+    t.addMist(2000, 1500, 300);
+    t.setEnv(env::DAY, env::CLEAR);
+    CHECK(t.mistCover(1500, 1500, 2600, 1500) == 0);          // a clear day burns it off
+    t.setEnv(env::NIGHT, env::CLEAR);
+    const double middle = t.mistCover(1500, 1500, 2600, 1500);
+    const double edge = t.mistCover(1500, 1760, 2600, 1760);
+    CHECK_MSG(middle > 0.45 && middle <= bal::MIST_MAX, "through the middle %.2f", middle);
+    CHECK(edge > 0 && edge < middle);
+    CHECK(t.mistCover(1500, 1900, 2600, 1900) == 0);           // passes by it
+    CHECK(t.mistCover(1500, 1500, 1650, 1500) == 0);           // stops short of it
+    const double half = t.mistCover(1500, 1500, 2000, 1500);   // ends in its middle
+    CHECK(half > 0 && half < middle);
+    t.setEnv(env::DAY, env::FOG);
+    CHECK(t.mistCover(1500, 1500, 2600, 1500) > 0.45);
+}
+
+TEST(mist_is_drawn_as_soft_layers_only_when_it_is_out) {
+    w3d::MeshData d;
+    d.veilDisc(100, 100, 5, 50, 12, 0xc0c0c0, 60);
+    CHECK(d.v.size() == 1 + 12 * 2 && d.idx.size() == 12 * 9);
+    CHECK(d.v[0].a == 60 && d.v[1].a == 60 && d.v[2].a == 0);   // full cover inside, nothing at the rim
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.addMist(1500, 1000, 300);
+    t.setEnv(env::DAY, env::CLEAR);
+    CHECK(t.veilVerts() == 0);
+    t.setEnv(env::NIGHT, env::CLEAR);
+    CHECK(t.veilVerts() >= 4 * 41);
+}
+
+TEST(a_soldier_looking_through_mist_is_slower_to_spot_you) {
+    auto spotTime = [](bool withMist, bool high = false) {
+        GameTest t;
+        if (high) {
+            t.setMap({{1660, 960, 80, 80}}, {}, ZoneType::Field, {0.4f});   // a crate to stand on, above the mist
+        } else {
+            t.setMap({});
+        }
+        t.setEnv(env::DUSK, env::CLEAR);
+        if (withMist) {
+            t.addMist(1350, 1000, 220);
+        }
+        t.addEnemy(1000, 1000, 0, bal::Personality::Cautious);
+        t.placePlayer(1700, 1000, cfg::kPi);
+        InputState still;
+        double s = 0;
+        while (s < 12 && !t.enemy(0).aw.atLeast(AwareState::Alert)) {
+            t.setHealth(100);
+            t.run(0.05, still);
+            s += 0.05;
+        }
+        return s;
+    };
+    const double clear = spotTime(false), misty = spotTime(true);
+    CHECK_MSG(misty > clear * 1.3, "clear %.2f s, through mist %.2f s", clear, misty);
+    // Standing up on something above the mist, you are as plain to see as on a clear night.
+    const double highClear = spotTime(false, true), highMisty = spotTime(true, true);
+    CHECK_MSG(std::fabs(highMisty - highClear) < 0.3, "high: clear %.2f s, mist %.2f s", highClear, highMisty);
+}
+
+TEST(generated_open_country_has_mist_banks_and_floodlights_round_the_compound) {
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        GameTest t(layout, 7, false);
+        const IRect c = t.compoundRect();
+        if (c.width <= 0) {
+            continue;
+        }
+        CHECK_MSG(t.mist().size() >= 4, "layout %d: %zu banks", layout, t.mist().size());
+        CHECK_MSG(t.floodLights() >= 3, "layout %d: %d floodlights", layout, t.floodLights());
+        for (const auto& m : t.mist()) {
+            const double cx = std::clamp(m.x, double(c.x), double(c.x + c.width));
+            const double cy = std::clamp(m.y, double(c.y), double(c.y + c.height));
+            CHECK(std::hypot(m.x - cx, m.y - cy) >= m.r);
+            CHECK(m.x - m.r > 0 && m.y - m.r > 0 && m.x + m.r < t.mapWidth() && m.y + m.r < t.mapHeight());
+        }
+    }
 }
 
 TEST(you_walk_down_a_slope_without_stalling_or_loud_landings) {

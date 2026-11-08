@@ -122,6 +122,13 @@ vec3 skyAt(vec3 d) {
 }
 
 void main() {
+    if (uGlassPass == 2) {
+        // A veil (mist, dust in a lamp's light): the colour comes lit from the game, the vertex alpha is its cover.
+        float d = length(vPos - uEye);
+        vec3 c = mix(vCol.rgb * (1.0 + vGlow), uFog, min(uFogMax, d * uFogK));
+        frag = vec4(c, vCol.a);
+        return;
+    }
     // Mats 64 and up belong to the other floor drawn with this one: it gets its own paint and zone rows.
     int vMat = vMatRaw & 63;
     bool otherFloor = vMatRaw >= 64;
@@ -731,6 +738,7 @@ struct Renderer::Impl {
     int paintW = 0, paintH = 0, zoneW = 0, zoneH = 0;
     float paintCell = 1, zoneCell = 1;
     GpuMesh stat, dyn, glass;   // glass: the static mesh's panes, drawn last and see-through
+    GpuMesh veil;               // see-through mist and dust (vertex alpha is the cover), drawn blended before the glass
     std::vector<uint32_t> readColor;
     std::vector<float> readDepth;
     // The last submitted frame, read back in finish() once its fence has passed.
@@ -926,6 +934,17 @@ void Renderer::setDynamic(const MeshData& m) {
     GLint vao = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
     impl_->dyn.upload(m, true);
+    glBindVertexArray(static_cast<GLuint>(vao));
+}
+
+void Renderer::setVeil(const MeshData& m) {
+    if (!ready()) {
+        return;
+    }
+    rlDrawRenderBatchActive();
+    GLint vao = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+    impl_->veil.upload(m, true);
     glBindVertexArray(static_cast<GLuint>(vao));
 }
 
@@ -1156,10 +1175,13 @@ void Renderer::submit(const View& v) {
         glUseProgram(p);
         // Glass last: blended over what is behind it, without hiding it from the depth read back (so a soldier
         // behind a window still shows), and leaving the alpha that marks the ground alone.
-        glUniform1i(I.loc(p, "uGlassPass"), 1);
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
         glDepthMask(GL_FALSE);
+        // Veils (mist, dust) first, so mist outside a window is seen through the pane.
+        glUniform1i(I.loc(p, "uGlassPass"), 2);
+        I.veil.draw();
+        glUniform1i(I.loc(p, "uGlassPass"), 1);
         I.glass.draw();
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);

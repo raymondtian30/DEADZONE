@@ -41,6 +41,10 @@ struct MeshData {
                    float glow = 0);
     // Upright cone frustum: radius r0 at z0 and r1 at z1 (smooth sides, a cap at each end that has a radius).
     void frustum(float cx, float cy, float z0, float z1, float r0, float r1, int n, uint32_t rgb, Mat m, float glow = 0);
+    // A flat, see-through disc facing up (mist): `alpha` over its inner part, fading to nothing at the rim, which
+    // wobbles in and out by up to `wobble` of the radius (phase moves it). Drawn in the veil pass.
+    void veilDisc(float cx, float cy, float z, float r, int n, uint32_t rgb, uint8_t alpha, float wobble = 0,
+                  float phase = 0);
     // Cylinder lying along x or y (wheels).
     void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m);
     // One flat quad, corners in order, with its normal.
@@ -95,6 +99,7 @@ public:
 
     void setStatic(const MeshData& m);    // the level: rebuilt only when it changes
     void setDynamic(const MeshData& m);   // things that move (doors), every frame
+    void setVeil(const MeshData& m);      // see-through mist and dust, every frame: blended in, casting no shadow
     // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
     void setPaint(const uint32_t* rgba, int w, int h, float cell);   // h rows of this floor, then h rows of the other floor
     // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).

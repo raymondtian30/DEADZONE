@@ -22,6 +22,7 @@ constexpr int kWarehouseSpacing = 620;
 constexpr double kInteriorReach = 430;
 constexpr double kWarehouseReach = 720;
 constexpr double kStreetReach = 520;
+constexpr double kFloodReach = 900;
 
 // Full strength inside a bit over half the reach, fading to nothing at the edge.
 double falloff(double d, double reach) {
@@ -42,8 +43,9 @@ void Game::buildLights() {
     for (size_t i = 0; i < walls.size(); i++) {
         if (wallMat[i] == WallMat::Lamp) {
             wallLight[i] = static_cast<int>(lights.size());
-            lights.push_back({walls[i].x + walls[i].width / 2.0, walls[i].y + walls[i].height / 2.0, kStreetReach, true,
-                              static_cast<int>(i), false});
+            const bool flood = (wallTint[i] & 1) != 0;
+            lights.push_back({walls[i].x + walls[i].width / 2.0, walls[i].y + walls[i].height / 2.0,
+                              flood ? kFloodReach : kStreetReach, true, static_cast<int>(i), false, flood});
         }
     }
 
@@ -302,4 +304,83 @@ double Game::shadeAt(double x, double y) const {
     const double v = (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy)
             + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
     return v / 255.0;
+}
+
+// ============================================================
+// MIST
+// ============================================================
+//
+// A few low banks of ground mist lie in the open country round the compound. They are only out at dusk, at night
+// and in bad weather (a clear day burns them off). A soldier looking through one is slower to pick you out.
+
+void Game::buildMist() {
+    mist.clear();
+    if (compound.width <= 0) {
+        return;   // no open country
+    }
+    // Their own dice (from the map's shape), so the game's dice and everything built from them stay as they were.
+    Rng r(0x6d697374ULL ^ (static_cast<uint64_t>(compound.x) * 73856093ULL) ^ (static_cast<uint64_t>(compound.y) * 19349663ULL)
+          ^ (static_cast<uint64_t>(mapW) << 20));
+    const int want = 6 + r.nextInt(4);
+    for (int tries = 0; tries < 600 && static_cast<int>(mist.size()) < want; tries++) {
+        const double rad = 220 + r.nextDouble() * 200;
+        const double x = 150 + rad + r.nextDouble() * std::max(1.0, mapW - 300 - 2 * rad);
+        const double y = 150 + rad + r.nextDouble() * std::max(1.0, mapH - 300 - 2 * rad);
+        // Out in the open: clear of the compound (and its wall) by a margin.
+        const double cx = std::clamp(x, static_cast<double>(compound.x), static_cast<double>(compound.x + compound.width));
+        const double cy = std::clamp(y, static_cast<double>(compound.y), static_cast<double>(compound.y + compound.height));
+        if (std::hypot(x - cx, y - cy) < rad + 120) {
+            continue;
+        }
+        // On open ground: not across a hill, a mountain or anything else standing above the mist.
+        bool open = true;
+        for (size_t i = 0; i < walls.size() && open; i++) {
+            const IRect& w = walls[i];
+            if (wallHeight[i] <= bal::MIST_TOP * 0.9 || std::min(w.width, w.height) < 90) {
+                continue;   // low, or slim (a tree, a post, a fence): the mist lies round it
+            }
+            const double nx = std::clamp(x, static_cast<double>(w.x), static_cast<double>(w.x + w.width));
+            const double ny = std::clamp(y, static_cast<double>(w.y), static_cast<double>(w.y + w.height));
+            open = std::hypot(x - nx, y - ny) >= rad * 0.85;
+        }
+        if (!open) {
+            continue;
+        }
+        bool apart = true;
+        for (const MistBank& m : mist) {
+            apart = apart && std::hypot(m.x - x, m.y - y) > (m.r + rad) * 0.8;
+        }
+        if (apart) {
+            mist.push_back({x, y, rad});
+        }
+    }
+}
+
+bool Game::mistShows() const {
+    return levelKind == 0 && !mist.empty()
+        && (envResolved.time != env::DAY || envResolved.weather != env::CLEAR);
+}
+
+double Game::mistCover(double ax, double ay, double bx, double by) const {
+    if (!mistShows()) {
+        return 0;
+    }
+    const double dx = bx - ax, dy = by - ay;
+    const double len2 = dx * dx + dy * dy;
+    double clear = 1.0;
+    for (const MistBank& m : mist) {
+        // The length of the sight line inside the bank (a chord), as a share of the bank's width.
+        const double t = len2 > 0 ? ((m.x - ax) * dx + (m.y - ay) * dy) / len2 : 0.0;   // nearest point on the line
+        const double off = std::hypot(ax + dx * t - m.x, ay + dy * t - m.y);
+        if (off >= m.r) {
+            continue;
+        }
+        const double half = std::sqrt(m.r * m.r - off * off);
+        // Only the part of the chord between the two ends counts (one end may stand inside the bank).
+        const double along = std::sqrt(len2);
+        const double tc = t * along;
+        const double inside = std::max(0.0, std::min(along, tc + half) - std::max(0.0, tc - half));
+        clear *= 1.0 - bal::MIST_DENSITY * std::min(1.0, inside / (2 * m.r));
+    }
+    return std::min(bal::MIST_MAX, 1.0 - clear);
 }

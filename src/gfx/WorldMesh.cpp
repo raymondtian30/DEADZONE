@@ -39,6 +39,28 @@ void MeshData::quad(const float* p0, const float* p1, const float* p2, const flo
     }
 }
 
+void MeshData::veilDisc(float cx, float cy, float z, float r, int n, uint32_t rgb, uint8_t alpha, float wobble,
+                        float phase) {
+    if (n < 3 || r <= 0 || alpha == 0) {
+        return;
+    }
+    const float up[3] = {0, 0, 1};
+    const uint32_t base = static_cast<uint32_t>(v.size());
+    v.push_back(makeVert(cx, cy, z, up, rgb, alpha, kPlastic, 0));
+    for (int k = 0; k < n; k++) {
+        const float a = 6.2831853f * static_cast<float>(k) / static_cast<float>(n);
+        const float rr = r * (1.0f + wobble * std::sin(a * 3.0f + phase) * std::cos(a * 2.0f - phase * 0.7f));
+        // The inner ring keeps the full cover; the rim fades it out.
+        v.push_back(makeVert(cx + std::cos(a) * rr * 0.55f, cy + std::sin(a) * rr * 0.55f, z, up, rgb, alpha, kPlastic, 0));
+        v.push_back(makeVert(cx + std::cos(a) * rr, cy + std::sin(a) * rr, z, up, rgb, 0, kPlastic, 0));
+    }
+    for (int k = 0; k < n; k++) {
+        const uint32_t i0 = base + 1 + static_cast<uint32_t>(k) * 2, o0 = i0 + 1;
+        const uint32_t i1 = base + 1 + static_cast<uint32_t>((k + 1) % n) * 2, o1 = i1 + 1;
+        idx.insert(idx.end(), {base, i0, i1, i0, o0, o1, i0, o1, i1});
+    }
+}
+
 void MeshData::box(float x0, float y0, float z0, float x1, float y1, float z1, uint32_t rgb, Mat m, float glow,
                    bool skipBottom) {
     if (x1 <= x0 || y1 <= y0 || z1 <= z0) {

@@ -574,6 +574,31 @@ void MapGenerator::outsideDetail() {
             }
         }
     }
+    // Floodlight masts outside the perimeter wall, a third of the way along each side (clear of a gate in the
+    // middle), lighting the ground outside it after dark. Tint 1 marks a floodlight.
+    for (int side = 0; side < 4; side++) {
+        const bool alongX = side < 2;
+        const int out = kKeepOff + 60;
+        for (int d = 0; d <= 240; d += 40) {
+            bool placed = false;
+            for (int sgn : {1, -1}) {
+                const int shift = d * sgn;
+                const int x = alongX ? compound_.x + compound_.width / 3 + shift
+                                     : (side == 2 ? compound_.x - out - 14 : compound_.x + compound_.width + out);
+                const int y = alongX ? (side == 0 ? compound_.y - out - 14 : compound_.y + compound_.height + out)
+                                     : compound_.y + compound_.height / 3 + shift;
+                const IRect r{x, y, 14, 14};
+                if (canPlace(r, 24)) {
+                    wall(r, WallMat::Lamp, 1, 1.0f);
+                    placed = true;
+                    break;
+                }
+            }
+            if (placed) {
+                break;
+            }
+        }
+    }
 }
 
 // A trench between two low earth banks, cut through every few metres: crouch in it and you are out of sight.

@@ -56,6 +56,7 @@ void Game::loadLevel(int layout) {
     adoptLayout(level);
     levelSpawn = level.spawn;
     compound = level.compound;
+    buildMist();
     onMapBuilt();
     setupStages(level);
     buildNests();   // machine-gun nests (sandbags) on the ground floor, clear of doors, stairs and paths

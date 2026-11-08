@@ -327,7 +327,7 @@ void Game::perceive(Enemy& e, double dt) {
     e.reaction -= dt;
 
     double vis = (1.0 - 0.75 * d / range) * e.prof().sight * envLook.detect * (lit ? 1.3 : 1.0)
-            * (1.0 - bal::SHADOW_DETECT * shadow);
+            * (1.0 - bal::SHADOW_DETECT * shadow) * (1.0 - (player.jumpH > bal::MIST_TOP ? 0.0 : mistCover(e.x, e.y, player.x, player.y)));
     if (flashlightOn()) {
         vis *= 1.4;   // a torch beam shows them where you are
     }

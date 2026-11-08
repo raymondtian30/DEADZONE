@@ -935,6 +935,14 @@ private:
     double lightCoverAt(int cx, int cy, bool includeBroken) const;
     void recomputeDarkness(double x, double y, double radius);
     double darkness(double x, double y) const;
+    // ---- mist (GameLights.cpp): low banks of ground mist in the open country, out at dusk, night and in bad weather ----
+    struct MistBank {
+        double x, y, r;
+    };
+    void buildMist();
+    bool mistShows() const;   // the banks are out (ground floor, not a clear day)
+    // How much of a soldier's chance to pick you out the mist between (ax, ay) and (bx, by) takes away (0..MIST_MAX).
+    double mistCover(double ax, double ay, double bx, double by) const;
     double litFactor(double x, double y) const { return 1.0 - 0.4 * darkness(x, y); }
     void breakLight(int index);
     void breakLightsNear(double x, double y, double radius);
@@ -958,6 +966,7 @@ private:
     void finishWorldGpu();                          // waits for the frame renderWorldGpu submitted: worldRgba, pixDepth
     void buildBelowMesh();                          // upper floor: the ground level below its windows
     void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
+    void addAtmosphere(w3d::MeshData& m) const;
     void buildDynamicMesh(w3d::MeshData& m) const;  // doors
     uint64_t worldSignature() const;
     void fillWorldView(w3d::View& v) const;
@@ -1066,6 +1075,7 @@ private:
         bool street;    // a lamp on a post (lit only after dark); otherwise a ceiling light
         int wall;       // the lamp's wall, or -1
         bool broken;
+        bool flood = false;   // a floodlight mast by the compound: further reach, whiter light
     };
     std::vector<LightFixture> lights;
     std::vector<int> lightCell;         // per wall-grid cell: the ceiling light drawn in it, or -1
@@ -1086,6 +1096,7 @@ private:
     Vec2 levelSpawn;
     // The walled compound inside the open country (MapLayout::compound); empty on a hand-built map.
     IRect compound{};
+    std::vector<MistBank> mist;
     std::vector<Enemy> enemies;
     std::vector<Grenade> grenades;
     std::vector<SmokeCloud> smokes;   // every floor's (each knows its level); they run out on their own
@@ -1284,7 +1295,7 @@ private:
     const float* depthFor(bool otherFloor) const;   // pixDepth, or floorDepth for a soldier on another floor
     std::unique_ptr<w3d::Renderer> gpu;
     uint64_t gpuSignature = 0;
-    w3d::MeshData gpuStatic, gpuDynamic;
+    w3d::MeshData gpuStatic, gpuDynamic, gpuVeil;
     // Upper floor: the ground level sunk a storey, seen out of the windows (buildBelowMesh). belowLevel is the
     // level it was built for (-1: build it again, e.g. after coming back up).
     w3d::MeshData belowMesh;
