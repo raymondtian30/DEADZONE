@@ -230,6 +230,210 @@ uint64_t Game::worldSignature() const {
     return h;
 }
 
+// The out-of-doors face of a building wall: a gutter under the coping, a drainpipe down one end, a lintel over each
+// window with a rain streak under its sill, and now and then an air-conditioning unit, a sign or a crack. Only
+// walls with a room on one side and the open air on the other get them, and only on the open-air face; the
+// pieces stand out a few units at most (less than a body's width), so they never need to block anything.
+int Game::outdoorFace(size_t i) const {
+    const IRect& r = walls[i];
+    const bool alongX = r.width >= r.height;
+    const float A0 = static_cast<float>(alongX ? r.x : r.y), len = static_cast<float>(alongX ? r.width : r.height);
+    const float c0 = static_cast<float>(alongX ? r.y : r.x), c1 = c0 + static_cast<float>(alongX ? r.height : r.width);
+    // From the zone rectangles themselves (the zone grid's cells are coarser than a wall is thick).
+    auto outsideAt = [&](float along, float across) {
+        const int px = static_cast<int>(alongX ? along : across), py = static_cast<int>(alongX ? across : along);
+        ZoneType z = baseZone;
+        for (const Zone& zr : zones) {
+            if (zr.r.contains(px, py)) {
+                z = zr.type;   // later zones win, as in the zone grid
+            }
+        }
+        return outdoor(z);
+    };
+    // A quarter, half and three quarters along: all three must agree.
+    int face = 0;
+    for (float f : {0.25f, 0.5f, 0.75f}) {
+        const float a = A0 + len * f;
+        const bool lowOut = outsideAt(a, c0 - 24), highOut = outsideAt(a, c1 + 24);
+        const int here = lowOut == highOut ? 0 : highOut ? 1 : -1;
+        if (f > 0.3f && here != face) {
+            return 0;
+        }
+        face = here;
+    }
+    return face;
+}
+
+void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, bool storey) const {
+    using namespace w3d;
+    const IRect& r = walls[i];
+    const bool alongX = r.width >= r.height;
+    const float x0 = static_cast<float>(r.x), y0 = static_cast<float>(r.y);
+    const float x1 = static_cast<float>(r.x + r.width), y1 = static_cast<float>(r.y + r.height);
+    const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1;
+    const float len = A1 - A0;
+    if (len < 60) {
+        return;
+    }
+    const float c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
+    const int faceSide = outdoorFace(i);
+    if (faceSide == 0) {
+        return;   // a room on both sides, or a free-standing wall out of doors
+    }
+    const bool highOut = faceSide > 0;
+    const float side = highOut ? 1.0f : -1.0f;
+    const float face = highOut ? c1 : c0;
+    // A box on the outside face: along a0..a1, height z0..z1, standing out d0..d1 from the face.
+    auto out = [&](float a0, float a1, float z0, float z1, float d0, float d1, uint32_t c, Mat mt, float glow = 0) {
+        a0 = std::max(a0, A0);
+        a1 = std::min(a1, A1);
+        if (a1 - a0 < 0.2f) {
+            return;
+        }
+        const float e0 = std::min(face + side * d0, face + side * d1), e1 = std::max(face + side * d0, face + side * d1);
+        if (alongX) {
+            m.box(a0, e0, z0, a1, e1, z1, c, mt, glow);
+        } else {
+            m.box(e0, a0, z0, e1, a1, z1, c, mt, glow);
+        }
+    };
+    const int idx = static_cast<int>(i);
+    // Seeded by where the wall stands (not its index), so the ground floor and the floor above pick alike.
+    const uint32_t h = hash2(r.x * 3 + r.y, r.width + r.height * 7);
+    const bool brick = wallMat[i] == WallMat::Brick;
+    const uint32_t stone = 0xd2ccc0;
+    // A full-height wall running on past an end (a building's corner): how far, up to a wall's thickness.
+    const float midC = (c0 + c1) * 0.5f;
+    auto cornerPast = [&](float from, float dir) {
+        float d = 0;
+        while (d < 40) {
+            const float a = from + dir * (d + 1);
+            const int px = static_cast<int>(alongX ? a : midC), py = static_cast<int>(alongX ? midC : a);
+            if (!wallsIntersect(IRect{px - 1, py - 1, 2, 2}, 0.99f)) {
+                break;
+            }
+            d += 2;
+        }
+        return d;
+    };
+    const float past0 = cornerPast(A0, -1), past1 = cornerPast(A1, 1);
+
+    // Gutter under the coping (a channel with a lip), carried round a corner wall's end; the drainpipe down one end
+    // that meets a corner (not beside a doorway), with brackets and, on the ground, a shoe.
+    auto outFree = [&](float a0, float a1, float z0, float z1, float d0, float d1, uint32_t c) {
+        const float e0 = std::min(face + side * d0, face + side * d1), e1 = std::max(face + side * d0, face + side * d1);
+        if (alongX) {
+            m.box(a0, e0, z0, a1, e1, z1, c, kPlastic);
+        } else {
+            m.box(e0, a0, z0, e1, a1, z1, c, kPlastic);
+        }
+    };
+    if (!((wallTint[i] & kTintStorey) && !storey)) {   // (with the real floor above shown, its roof has the gutter)
+        outFree(A0 - past0, A1 + past1, top - 10, top - 5, 0, 5, 0x55595e);
+        outFree(A0 - past0, A1 + past1, top - 7, top - 5, 5, 6, 0x6a6e72);
+    }
+    if (len > 90 && (past0 > 0 || past1 > 0)) {
+        const bool atStart = past0 > 0 && (past1 == 0 || (h & 1));
+        const float a = atStart ? A0 + 9 : A1 - 9;
+        const float zFoot = levelKind == 1 ? 0.0f : 5.0f;   // upstairs it runs on down into the pipe below
+        out(a - 2.6f, a + 2.6f, zFoot, top - 9, 1.5f, 6.7f, 0x4c5054, kPlastic);
+        for (float z = 26; z < top - 14; z += 44) {
+            out(a - 4, a + 4, z, z + 2.2f, 0, 7.5f, 0x3a3d40, kPlastic);
+        }
+        if (levelKind != 1) {
+            out(a - 3, a + 3, 0, 5, 1.5f, 10, 0x4c5054, kPlastic);   // the shoe, turned out at the foot
+        }
+    }
+
+    // Windows: a stone lintel over each and a darker streak where the rain runs off the sill.
+    const float zLow = static_cast<float>((1.0 - windows::kBottom) * kH);
+    const float zHigh = static_cast<float>((1.0 - windows::kTop) * kH);
+    const float W = static_cast<float>(windows::kWidth);
+    std::vector<float> spans;   // window starts, kept clear by the unit and the sign
+    if (isWindowWall(idx)) {
+        const windows::Row row = windowRow(idx);
+        for (int k = 0; k < row.count; k++) {
+            if (!row.has(k)) {
+                continue;
+            }
+            const float ws = static_cast<float>(row.windowStart(k)), we = ws + W;
+            spans.push_back(ws);
+            out(ws - 5, we + 5, zHigh, zHigh + 6, 0, 2.5f, brick ? 0xb8b0a2 : stone, kConcrete);
+            out(ws + 3, we - 3, std::max(6.0f, zLow - 34), zLow - 5, 0, 0.6f, shade32(rgb, 0.86f), brick ? kBrick : kPlaster);
+            if (storey) {
+                out(ws - 5, we + 5, kH + zHigh, kH + zHigh + 6, 0, 2.5f, brick ? 0xb8b0a2 : stone, kConcrete);
+            }
+        }
+    }
+    auto clearOfWindows = [&](float a0, float a1) {
+        for (float ws : spans) {
+            if (a1 > ws - 6 && a0 < ws + W + 6) {
+                return false;
+            }
+        }
+        return a0 > A0 + 16 && a1 < A1 - 16;   // and of the drainpipe at either end
+    };
+
+    // An air-conditioning unit on brackets, with its grille, a fan and a drip pipe down the wall.
+    if (len > 140 && h % 3 == 0) {
+        float a = A0 + len * (0.3f + 0.4f * static_cast<float>((h >> 4) & 255) / 255.0f);
+        float z = kH * 0.47f;
+        if (!spans.empty()) {
+            a = spans[(h >> 12) % spans.size()] + W * 0.5f;   // under a window
+            z = zLow - 34;
+        }
+        if (z > 20 && (spans.empty() ? clearOfWindows(a - 15, a + 15) : true)) {
+            out(a - 15, a + 15, z, z + 19, 0.5f, 13, 0xd6d6d0, kPlastic);
+            for (int k = 0; k < 4; k++) {
+                out(a - 12, a + 1, z + 3 + k * 3.6f, z + 4.4f + k * 3.6f, 13, 13.7f, 0x3a3c40, kPlastic);
+            }
+            out(a + 3, a + 12, z + 4, z + 15, 13, 13.4f, 0x2a2c2e, kPlastic);       // the fan behind its guard
+            out(a + 6.5f, a + 8.5f, z + 4, z + 15, 13.4f, 13.9f, 0x8a8c90, kPlastic);
+            out(a - 14, a - 12, z - 7, z, 0, 12, 0x34363a, kPlastic);               // brackets
+            out(a + 12, a + 14, z - 7, z, 0, 12, 0x34363a, kPlastic);
+            out(a + 9, a + 10.2f, 2, z, 1, 2.2f, 0x6a6c70, kPlastic);               // drip pipe
+            out(a - 6, a + 6, 0.2f, z, 0, 0.5f, shade32(rgb, 0.9f), brick ? kBrick : kPlaster);   // its stain
+        }
+    }
+
+    // A sign board on some walls: a frame, a coloured panel and two lines of lettering.
+    if (len > 120 && (h >> 8) % 5 == 1) {
+        static const uint32_t kSigns[] = {0x2a5a9a, 0xb03228, 0x2e7a46, 0xe0b030, 0x2c2e34};
+        const float sw = std::min(60.0f, len * 0.3f);
+        const float a = A0 + len * (0.35f + 0.3f * static_cast<float>((h >> 16) & 255) / 255.0f);
+        const float z = kH * 0.66f;
+        if (clearOfWindows(a - sw / 2, a + sw / 2) || (spans.empty() && a - sw / 2 > A0 + 16 && a + sw / 2 < A1 - 16)) {
+            const uint32_t col = kSigns[(h >> 20) % 5];
+            out(a - sw / 2 - 1.5f, a + sw / 2 + 1.5f, z - 1.5f, z + 19.5f, 0, 1.8f, 0x222326, kPlastic);
+            out(a - sw / 2, a + sw / 2, z, z + 18, 1.8f, 2.4f, col, kPlastic);
+            const uint32_t ink = col == 0xe0b030 ? 0x222326 : 0xf0ece0;
+            out(a - sw * 0.38f, a + sw * 0.38f, z + 10, z + 14, 2.4f, 2.7f, ink, kPlastic);
+            out(a - sw * 0.3f, a + sw * 0.18f, z + 4, z + 7, 2.4f, 2.7f, ink, kPlastic);
+        }
+    }
+
+    // A crack or two in render and concrete: a thin dark line stepping down the wall.
+    if (!brick && (h >> 24) % 3 == 0) {
+        const int cracks = 1 + static_cast<int>((h >> 27) & 1);
+        for (int c = 0; c < cracks; c++) {
+            const uint32_t hc = hash2(idx * 13 + c, 91);
+            float a = A0 + 20 + static_cast<float>(hc % 1000) / 1000.0f * std::max(1.0f, len - 40);
+            float z = top * (0.55f + 0.35f * static_cast<float>((hc >> 10) & 63) / 63.0f);
+            for (int k = 0; k < 6 && z > 8; k++) {
+                const float step = std::min(7 + static_cast<float>((hc >> (k * 2)) & 3) * 2, z - 6);
+                const float shift = ((hc >> (16 + k)) & 1) ? 2.5f : -2.5f;
+                if (clearOfWindows(a - 1, a + 1) || spans.empty()) {
+                    out(a - 0.6f, a + 0.6f, z - step, z, 0, 0.7f, shade32(rgb, 0.45f), kConcrete);
+                    out(std::min(a, a + shift) - 0.6f, std::max(a, a + shift) + 0.6f, z - step - 0.6f, z - step + 0.6f,
+                        0, 0.7f, shade32(rgb, 0.45f), kConcrete);
+                }
+                a += shift;
+                z -= step;
+            }
+        }
+    }
+}
+
 void Game::buildWorldMesh(w3d::MeshData& m) const {
     m.clear();
     using namespace w3d;
@@ -449,12 +653,15 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     seg(A0, A1, kH - 4, kH + 6, 0xcfc6b4, kConcrete, 4);   // belt course between the storeys
                 }
                 if (full && !(tint & kTintStep)) {
+                    addFacadeDetail(m, i, rgb, top, storey);
+                }
+                if (full && !(tint & kTintStep)) {
                     seg(A0, A1, top - 5, top, wallMat[i] == WallMat::Plaster ? 0xf2efe8 : 0xcfc6b4, kConcrete, 2);   // coping
                 }
                 // Skirting along the foot of a wall and, on plaster, a few notices and a picture rail: rooms less bare.
                 if (full && !(tint & kTintStep) && (A1 - A0) > 24) {
                     seg(A0, A1, 0, 5, wallMat[i] == WallMat::Brick ? 0x6a4a3c : 0x7a7870, kConcrete, 0.6f);
-                    if (wallMat[i] == WallMat::Plaster && !isWindowWall(idx)) {
+                    if (wallMat[i] == WallMat::Plaster && !isWindowWall(idx) && outdoorFace(i) == 0) {   // (room dressing: not on a facade)
                         seg(A0, A1, top - 12, top - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
                         const float len = A1 - A0;
                         const uint32_t hp = hash2(idx, 313);

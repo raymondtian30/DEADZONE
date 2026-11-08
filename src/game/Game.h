@@ -967,6 +967,8 @@ private:
     void buildBelowMesh();                          // upper floor: the ground level below its windows
     void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
     void addAtmosphere(w3d::MeshData& m) const;
+    void addFacadeDetail(w3d::MeshData& m, size_t wall, uint32_t rgb, float top, bool storey) const;
+    int outdoorFace(size_t wall) const;   // which face is out of doors: +1 the high side, -1 the low side, 0 neither or both
     void buildDynamicMesh(w3d::MeshData& m) const;  // doors
     uint64_t worldSignature() const;
     void fillWorldView(w3d::View& v) const;

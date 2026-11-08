@@ -118,6 +118,10 @@ struct GameTest {
         return m;
     }
     uint64_t worldSignature() const { return game.worldSignature(); }
+    void addZone(const IRect& r, ZoneType z) {
+        game.zones.push_back({r, z});
+        game.buildZoneGrid();
+    }
     void breakPane(int key) { game.brokenPanes.insert(key); }
     void tagWindows(size_t wall) {
         game.wallTint[wall] |= kTintWindows;
@@ -8383,11 +8387,50 @@ TEST(mesh_ellipsoid_and_frustum_are_closed_valid_solids) {
 }
 
 TEST(gpu_world_mesh_stays_within_triangle_budget) {
-    for (int layout = 0; layout < 4; layout++) {
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
         GameTest t(layout, 3);
         const w3d::MeshData m = t.worldMesh();
         CHECK(m.idx.size() / 3 < 400000);   // detail on props must not blow up the frame
     }
+}
+
+TEST(building_walls_carry_gutters_pipes_and_lintels_on_their_outside_face_only) {
+    // Count mesh points standing clear of a wall's two faces (more than 4.5 units out) along its length.
+    auto standOut = [](const w3d::MeshData& m, float faceLo, float faceHi, float a0, float a1) {
+        int lo = 0, hi = 0;
+        for (const w3d::Vert& v : m.v) {
+            if (v.x < a0 || v.x > a1 || v.z < 1) {
+                continue;
+            }
+            lo += v.y < faceLo - 4.5f && v.y > faceLo - 20 ? 1 : 0;   // (sills stand 4 out on both sides)
+            hi += v.y > faceHi + 4.5f && v.y < faceHi + 20 ? 1 : 0;
+        }
+        return std::make_pair(lo, hi);
+    };
+    // A room below y = 1000 (the wall 985..1000 is its north wall): the street is on the low side.
+    GameTest t;
+    t.setMap({{1000, 985, 600, 15}}, {}, ZoneType::Street);
+    t.setWallMat(4, WallMat::Brick);
+    const auto bare = standOut(t.worldMesh(), 985, 1000, 1000, 1600);
+    CHECK(bare.first == 0 && bare.second == 0);   // out in the open on both sides: a free-standing wall, no detail
+    t.addZone({1000, 1000, 600, 500}, ZoneType::Interior);
+    const auto room = standOut(t.worldMesh(), 985, 1000, 1000, 1600);
+    CHECK_MSG(room.first >= 8 * 4, "outside face: %d points", room.first);   // gutter, pipe, its brackets and shoe
+    CHECK_MSG(room.second == 0, "inside face: %d points", room.second);
+    // The same wall with windows: a lintel over each, still nothing on the room side.
+    t.tagWindows(4);
+    const w3d::MeshData wm = t.worldMesh();
+    int lintelOut = 0, lintelIn = 0;   // faces 2.5 units proud of the wall
+    for (const w3d::Vert& v : wm.v) {
+        if (v.x >= 1000 && v.x <= 1600) {
+            lintelOut += std::fabs(v.y - (985 - 2.5f)) < 0.01f ? 1 : 0;
+            lintelIn += std::fabs(v.y - (1000 + 2.5f)) < 0.01f ? 1 : 0;
+        }
+    }
+    CHECK(t.windowRow(4).count > 0);
+    CHECK_MSG(lintelOut >= 8 * t.windowRow(4).count, "%d lintel points outside", lintelOut);
+    CHECK(lintelIn == 0);
+    CHECK(standOut(wm, 985, 1000, 1000, 1600).second == 0);
 }
 
 TEST(gpu_world_mesh_opens_broken_window_panes) {
