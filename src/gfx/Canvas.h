@@ -6,7 +6,10 @@
 #include <string>
 #include <vector>
 
+#include "core/Lens.h"
 #include "core/Rgba.h"
+
+class LensPass;
 
 // 2D affine transform with java.awt.geom.AffineTransform conventions:
 //   x' = a*x + c*y + e
@@ -100,6 +103,12 @@ public:
         return clipOn_;
     }
 
+    // ---- lens (gfx/LensPass.h) ----
+    // Everything drawn until endLens() is seen through the lens: it goes to an offscreen picture, and endLens() puts
+    // that on the screen through the lens shader. false: the lens is unavailable; draw on, nothing is redirected.
+    bool beginLens();
+    void endLens(const lens::Params& p);
+
     // ---- per-vertex coloured triangles (current transform applies) ----
     void beginTriangles();
     void vertex(double x, double y, RGBA c);
@@ -143,4 +152,5 @@ private:
     static constexpr int kOverlayRing = 16;
     std::unique_ptr<ScreenTexture> overlays_[kOverlayRing];
     int overlayNext_ = 0;
+    std::unique_ptr<LensPass> lens_;
 };

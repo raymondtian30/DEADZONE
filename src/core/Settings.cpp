@@ -89,6 +89,7 @@ void Settings::clamp() {
     flashColor = std::max(0, std::min(flashColor, FLASH_COLOR_COUNT - 1));
     lightning = std::max(0, std::min(lightning, LIGHTNING_COUNT - 1));
     smoothing = std::max(0, std::min(smoothing, SMOOTH_COUNT - 1));
+    lens = std::max(0, std::min(lens, lens::LENS_COUNT - 1));
 }
 
 double Settings::lightningScale() const {
@@ -124,6 +125,7 @@ bool Settings::load(const std::string& path) {
         else if (key == "lightning") lightning = static_cast<int>(v);
         else if (key == "smoothing") smoothing = static_cast<int>(v);
         else if (key == "gore") gore = v != 0;
+        else if (key == "lens") lens = static_cast<int>(v);
         else if (key.compare(0, 4, "key_") == 0) {
             const int a = std::atoi(key.c_str() + 4);
             // Files from before the current version used another action list: their keys are not carried over.
@@ -171,7 +173,8 @@ bool Settings::save(const std::string& path) const {
         << "flash_strength " << flashStrength << "\n"
         << "lightning " << lightning << "\n"
         << "smoothing " << smoothing << "\n"
-        << "gore " << (gore ? 1 : 0) << "\n";
+        << "gore " << (gore ? 1 : 0) << "\n"
+        << "lens " << lens << "\n";
     for (int a = 0; a < ACTION_COUNT; a++) {
         out << "key_" << a << " " << keys[a] << "\n";
     }

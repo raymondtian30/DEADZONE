@@ -1,4 +1,6 @@
 #include "gfx/Canvas.h"
+#include "core/Config.h"
+#include "gfx/LensPass.h"
 
 #include <algorithm>
 #include <cmath>
@@ -62,6 +64,8 @@ Canvas::~Canvas() = default;
 void Canvas::init(const std::string& assetsDir, float dpiScale) {
     assetsDir_ = assetsDir;
     dpiScale_ = std::max(1.0f, dpiScale);
+    lens_ = std::make_unique<LensPass>();
+    lens_->preload();
 }
 
 void Canvas::shutdown() {
@@ -79,6 +83,23 @@ void Canvas::shutdown() {
         o.reset();
     }
     screen_.reset();
+    if (lens_) {
+        lens_->shutdown();
+        lens_.reset();
+    }
+}
+
+bool Canvas::beginLens() {
+    if (!lens_) {
+        lens_ = std::make_unique<LensPass>();
+    }
+    return lens_->begin(cfg::WIDTH, cfg::HEIGHT);
+}
+
+void Canvas::endLens(const lens::Params& p) {
+    if (lens_) {
+        lens_->end(p);
+    }
 }
 
 void Canvas::setClip(double x, double y, double w, double h) {
@@ -87,6 +108,10 @@ void Canvas::setClip(double x, double y, double w, double h) {
     clipY_ = static_cast<int>(y);
     clipW_ = static_cast<int>(w);
     clipH_ = static_cast<int>(h);
+    if (lens_ && lens_->active()) {
+        lens_->scissor(clipX_, clipY_, clipW_, clipH_);   // the offscreen picture is window size, not logical size
+        return;
+    }
     BeginScissorMode(clipX_, clipY_, clipW_, clipH_);
 }
 

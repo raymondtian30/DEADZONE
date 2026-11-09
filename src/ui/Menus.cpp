@@ -2156,7 +2156,7 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_SMOOTH, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_SMOOTH, R_LENS, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2169,6 +2169,7 @@ const SettingsRow kRows[R_COUNT] = {
     {"LIGHTNING FLASHES", RowKind::Choice, settings::LIGHTNING_COUNT, 2},
     {"GORE", RowKind::Choice, 2, 2},
     {"EDGE SMOOTHING", RowKind::Choice, settings::SMOOTH_COUNT, 2},
+    {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
 };
 
 constexpr double kPanelW = 760;
@@ -2178,10 +2179,10 @@ constexpr double kSetRowH = 36;
 constexpr double kControlX = kPanelX + 300;
 constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
 constexpr double kTrackW = kControlW - 84;        // room for the value text
-constexpr double kSettingsButtonY = 650;
+constexpr double kSettingsButtonY = 694;
 
 double rowY(int i) {
-    return 166 + i * 42 + kRows[i].section * 32;
+    return 146 + i * 40 + kRows[i].section * 30;
 }
 
 double sliderMin(int row) {
@@ -2227,6 +2228,7 @@ int choiceValue(const Settings& s, int row) {
         case R_GORE: return s.gore ? 1 : 0;
         case R_FLASH_COLOR: return s.flashColor;
         case R_SMOOTH: return s.smoothing;
+        case R_LENS: return s.lens;
         default: return s.lightning;
     }
 }
@@ -2236,6 +2238,7 @@ void setChoice(Settings& s, int row, int v) {
         case R_GORE: s.gore = v != 0; break;
         case R_FLASH_COLOR: s.flashColor = v; break;
         case R_SMOOTH: s.smoothing = v; break;
+        case R_LENS: s.lens = v; break;
         default: s.lightning = v; break;
     }
     s.clamp();
@@ -2244,6 +2247,7 @@ const char* choiceName(int row, int i) {
     if (row == R_INVERT || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
     if (row == R_SMOOTH) return settings::smoothingName(i);
+    if (row == R_LENS) return lens::modeName(i);
     return settings::lightningName(i);
 }
 
@@ -2413,7 +2417,7 @@ MenuAction SettingsMenu::update(Settings& s) {
                          before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
                          before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
                          before.flashStrength != s.flashStrength || before.lightning != s.lightning || before.gore != s.gore ||
-                         before.smoothing != s.smoothing;
+                         before.smoothing != s.smoothing || before.lens != s.lens;
     return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
 }
 
@@ -2424,7 +2428,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
     }
     g.setColor(RGBA(0, 0, 0, 170));
     g.fillRect(0, 0, WIDTH, HEIGHT);
-    panel(g, kPanelX, kPanelY, kPanelW, 664, 18, 215);
+    panel(g, kPanelX, kPanelY, kPanelW, kSettingsButtonY + kButtonH + 22 - kPanelY, 18, 215);
 
     g.setFont(32, true);
     g.setColor(pal::White);
@@ -2499,7 +2503,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
 
     // What the flash will look like at the chosen colour and strength.
     {
-        const double y = rowY(R_GORE) + 50;
+        const double y = rowY(R_COUNT - 1) + kSetRowH + 22;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 120));
         g.drawString("Lower the strength or pick a darker color if flashbangs hurt your eyes.", kPanelX + 36, y);
@@ -2597,7 +2601,7 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
 void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
     g.setColor(RGBA(0, 0, 0, 170));
     g.fillRect(0, 0, WIDTH, HEIGHT);
-    panel(g, kPanelX, kPanelY, kPanelW, 664, 18, 215);
+    panel(g, kPanelX, kPanelY, kPanelW, kSettingsButtonY + kButtonH + 22 - kPanelY, 18, 215);
 
     g.setFont(32, true);
     g.setColor(pal::White);

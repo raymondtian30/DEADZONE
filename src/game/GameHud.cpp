@@ -70,6 +70,33 @@ RGBA zoneColor(ZoneType z, int alpha) {
 // HUD
 // ============================================================
 
+// What is in your hands: the gun, the blade or the medkit. Part of the view (seen through the lens), not the HUD.
+void Game::drawHeldItems(Canvas& g) {
+    // The gun stays in view while aiming (sights lined up on the crosshair; behind a scope you look through its ocular).
+    if (!thirdPerson && !(player.holstered && player.meleeT <= 0)) {
+        if (player.meleeT > 0 || meleeEquipped) {
+            drawMelee(g);   // the blade replaces the gun for the length of the swing, and while it is out
+        } else {
+            PERF_SCOPE("hud viewmodel");
+            drawViewmodel(g);
+            drawThrowHand(g);
+        }
+    }
+    if (player.healT > 0 || medEquipped) {
+        const double k = player.healT > 0 ? 1.0 - player.healT / bal::MEDKIT_TIME : 0.0;
+        const double bx = WIDTH - 330 + 40 * (1 - std::min(1.0, k * 6));
+        g.setColor(RGBA(0, 0, 0, 70));
+        g.fillOval(bx - 10, HEIGHT - 70, 140, 16);
+        g.setColor(RGBA(236, 238, 240));
+        g.fillRoundRect(bx, HEIGHT - 190, 120, 90, 12, 12);
+        g.setColor(RGBA(196, 200, 206));
+        g.fillRect(bx, HEIGHT - 150, 120, 4);
+        g.setColor(RGBA(210, 40, 36));
+        g.fillRect(bx + 48, HEIGHT - 176, 24, 62);
+        g.fillRect(bx + 29, HEIGHT - 157, 62, 24);
+    }
+}
+
 void Game::drawHUD(Canvas& g) {
     hudFont(g);
 
@@ -231,34 +258,20 @@ void Game::drawHUD(Canvas& g) {
         g.setStroke(1);
     }
 
-    // The gun stays in view while aiming (sights lined up on the crosshair; behind a scope you look through its ocular).
-    if (!thirdPerson && !(player.holstered && player.meleeT <= 0)) {
-        if (player.meleeT > 0 || meleeEquipped) {
-            drawMelee(g);   // the blade replaces the gun for the length of the swing, and while it is out
-        } else {
-            PERF_SCOPE("hud viewmodel");
-            drawViewmodel(g);
-            drawThrowHand(g);
-        }
+    {
+        // The door prompt is HUD (not seen through the lens), drawn at the door with the view's lean roll.
+        const Affine hudTransform = g.getTransform();
+        applyLeanRoll(g);
+        drawDoorHints(g);
+        g.setTransform(hudTransform);
     }
-
     drawStatusCard(g);
     drawObjective(g);
     drawLastEnemies(g);
     drawExtractionMarker(g);
     if (player.healT > 0 || medEquipped) {
-        // The medkit in hand (and a progress bar once it is in use).
+        // The progress bar once the medkit in hand (drawHeldItems) is in use.
         const double k = player.healT > 0 ? 1.0 - player.healT / bal::MEDKIT_TIME : 0.0;
-        const double bx = WIDTH - 330 + 40 * (1 - std::min(1.0, k * 6));
-        g.setColor(RGBA(0, 0, 0, 70));
-        g.fillOval(bx - 10, HEIGHT - 70, 140, 16);
-        g.setColor(RGBA(236, 238, 240));
-        g.fillRoundRect(bx, HEIGHT - 190, 120, 90, 12, 12);
-        g.setColor(RGBA(196, 200, 206));
-        g.fillRect(bx, HEIGHT - 150, 120, 4);
-        g.setColor(RGBA(210, 40, 36));
-        g.fillRect(bx + 48, HEIGHT - 176, 24, 62);
-        g.fillRect(bx + 29, HEIGHT - 157, 62, 24);
         const int cxp = WIDTH / 2;
         g.setFont(13, true);
         if (player.healT > 0) {

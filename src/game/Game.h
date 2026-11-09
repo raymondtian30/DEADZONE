@@ -250,6 +250,8 @@ public:
     void updateGame(double dt);
     void render(Canvas& g);
     void renderWorld(Canvas& g);
+    void drawHeldItems(Canvas& g);   // gun, blade or medkit in hand: part of the view, seen through the lens
+    lens::Params lensParams() const;
 
     // ---- spawning soldiers ----
     // One soldier of the given type at `pos` on the floor in play, ready to act: type stats applied, a patrol
@@ -399,7 +401,15 @@ public:
     const env::Look& envLookNow() const { return envLook; }
     void drawNvgOverlay(Canvas& g) const;
     void drawScopeReadouts(Canvas& g) const;
-    void drawWeather(Canvas& g) const;
+    void drawWeather(Canvas& g, bool withFlash = true) const;
+    void drawLightningFlash(Canvas& g) const;   // the white of a lightning flash over the whole screen
+    // Moves a point from where the camera puts it to where the lens shows it (HUD marks on lensed things).
+    template <class T> void lensXY(T& x, T& y) const {
+        double dx = x, dy = y;
+        lens::toScreen(lensParams(), cfg::WIDTH, cfg::HEIGHT, dx, dy);
+        x = static_cast<T>(dx);
+        y = static_cast<T>(dy);
+    }
     void applyEnvironment();
     void updateEnvironment(double dt);
     // Lightning as drawn: the settings can soften or remove it. The AI keeps using flashLevel.

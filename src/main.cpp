@@ -45,6 +45,7 @@
 //   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke
 //   --uniform N --helmet N --nvg N  wear cosmetics without saving (screenshots)
 //   --nvg-on                        start with night vision on (screenshots)
+//   --lens N                        lens effects 0 off / 1 subtle / 2 full (screenshots; default: the saved setting)
 //   --throw                         throw a grenade at start (screenshots)
 //   --center                        start in the open middle of the map (screenshots)
 //   --classic                       draw the world with the old CPU raycaster instead of the GPU 3D renderer
@@ -210,6 +211,7 @@ int main(int argc, char** argv) {
     int primaryShot = -1, secondaryShot = -1, utilA = -1, utilB = -1;
     int uniformShot = -1, helmetShot = -1, nvgShot = -1;
     bool nvgOnShot = false;
+    int lensShot = -1;
     int tabShot = 0;
     int timeShot = -2, weatherShot = -2;
     int weaponShot = 0;
@@ -244,6 +246,8 @@ int main(int argc, char** argv) {
             weatherShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--tab") == 0 && i + 1 < argc) {
             tabShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--lens") == 0 && i + 1 < argc) {
+            lensShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--nvg-on") == 0) {
             nvgOnShot = true;
         } else if (std::strcmp(argv[i], "--throw") == 0) {
@@ -433,6 +437,12 @@ int main(int argc, char** argv) {
                 game.newLevel(options.layout);   // pick the parts up
             }
             if (nvgOnShot) game.toggleNvg();
+            if (lensShot >= 0) {
+                settings::Settings s = game.settings();
+                s.lens = lensShot;
+                s.clamp();
+                game.setSettings(s);
+            }
         }
         if (meleeShot >= 0) {
             loadout::Loadout kit = game.currentLoadout();

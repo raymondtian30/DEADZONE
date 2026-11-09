@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "core/Lens.h"
 #include "core/Rgba.h"
 
 // Player preferences: controls, audio and comfort options. Stored as a tiny
@@ -52,6 +53,7 @@ struct Settings {
     int lightning = LIGHTNING_FULL;
     bool gore = true;           // blood sprays, pools and stains
     int smoothing = SMOOTH_AUTO;
+    int lens = lens::LENS_FULL;  // the view through a visor / body camera (core/Lens.h): OFF, SUBTLE or FULL
 
     int keys[ACTION_COUNT];
 

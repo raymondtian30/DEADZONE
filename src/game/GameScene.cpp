@@ -40,18 +40,33 @@ void Game::render(Canvas& g) {
 void Game::renderWorld(Canvas& g) {
     // Behind a scope the whole picture is magnified (the field of view narrows, see viewFov); the scope itself is the 3D
     // model in the view (drawViewmodel): one smooth picture, like looking through a red dot with more zoom.
+    // The world and what is in your hands are seen through the lens (core/Lens.h); the HUD is drawn over it.
+    const lens::Params lp = lensParams();
+    const bool lensOn = lp.on && g.beginLens();
     {
         PERF_SCOPE("renderScene");
         renderScene(g);
     }
     {
         PERF_SCOPE("vignette+weather+nvg");
-        applyVignette(g);
-        drawWeather(g);
+        if (!lensOn) {
+            applyVignette(g);   // the lens has its own
+        }
+        drawWeather(g, !lensOn);
         drawNvgOverlay(g);
+    }
+    drawHeldItems(g);
+    if (lensOn) {
+        PERF_SCOPE("lens");
+        g.endLens(lp);
+        drawLightningFlash(g);   // after the lens, so its glare does not amplify the flash past LIGHTNING SOFT
     }
     PERF_SCOPE("drawHUD");
     drawHUD(g);
+}
+
+lens::Params Game::lensParams() const {
+    return lens::params(settings_.lens, ads01, thirdPerson, timeNow);
 }
 
 // Night vision: tinted wash and a round binocular view with black corners.
@@ -151,7 +166,6 @@ void Game::renderScene(Canvas& g) {
     // (Unclamped: off the top or bottom of the screen the canvas clips it, and the fade keeps its slope.)
     g.fillVerticalGradient(0, horizon - 46, WIDTH, 46, RGBA(80, 112, 132, 0), RGBA(80, 112, 132, 34));
     g.fillVerticalGradient(0, horizon, WIDTH, 78, RGBA(80, 112, 132, 34), RGBA(80, 112, 132, 0));
-    drawDoorHints(g);
     drawTracers(g);
 
     g.setTransform(sceneTransform);
@@ -1137,6 +1151,7 @@ void Game::drawDoorHints(Canvas& g) const {
     if (!tiltXY(screenX, hintY)) {
         return;
     }
+    lensXY(screenX, hintY);
     hintY = std::max(70, std::min(HEIGHT - 190, hintY));
     g.setFont(15, true);
     const std::string hint = door.sealed ? "SEALED  -  CLEAR THE AREA" : door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
@@ -1270,7 +1285,7 @@ void Game::drawGrenades(Canvas& g) const {
 }
 
 // Rain streaks and the white of a lightning flash, over the finished scene.
-void Game::drawWeather(Canvas& g) const {
+void Game::drawWeather(Canvas& g, bool withFlash) const {
     if (envLook.rain && rainIndoor < 0.5) {
         const int count = static_cast<int>(120 + 220 * envLook.rainDensity);
         g.setStroke(1.3);
@@ -1287,6 +1302,12 @@ void Game::drawWeather(Canvas& g) const {
         }
         g.setStroke(1);
     }
+    if (withFlash) {
+        drawLightningFlash(g);
+    }
+}
+
+void Game::drawLightningFlash(Canvas& g) const {
     if (flashVisual() > 0) {
         g.setColor(RGBA(235, 240, 255, static_cast<int>(flashVisual() * 130)));
         g.fillRect(0, 0, WIDTH, HEIGHT);

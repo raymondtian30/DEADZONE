@@ -8514,6 +8514,113 @@ TEST(settings_clamp_roundtrip_and_defaults) {
     CHECK(settings::flashColorRgb(settings::FLASH_BLACK).r == 0 && settings::flashColorRgb(settings::FLASH_WHITE).r > 240);
 }
 
+TEST(lens_setting_defaults_clamps_and_saves) {
+    settings::Settings s;
+    CHECK(s.lens == lens::LENS_FULL);
+    s.lens = 9;
+    s.clamp();
+    CHECK(s.lens == lens::LENS_COUNT - 1);
+    s.lens = -3;
+    s.clamp();
+    CHECK(s.lens == lens::LENS_OFF);
+    s.lens = lens::LENS_SUBTLE;
+    const std::string path = "build/test_settings_lens.txt";
+    CHECK(s.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && b.lens == lens::LENS_SUBTLE);
+    std::remove(path.c_str());
+    CHECK(std::string(lens::modeName(lens::LENS_OFF)) == "OFF" && std::string(lens::modeName(99)) == "?");
+}
+
+TEST(lens_params_off_subtle_full_and_aim_vignette) {
+    const lens::Params off = lens::params(lens::LENS_OFF, 0, false, 0);
+    CHECK(!off.on && off.distortion == 0 && off.glare == 0 && off.dirt == 0);
+    const lens::Params sub = lens::params(lens::LENS_SUBTLE, 0, false, 0);
+    const lens::Params full = lens::params(lens::LENS_FULL, 0, false, 0);
+    CHECK(sub.on && full.on);
+    CHECK(sub.distortion > 0 && full.distortion > sub.distortion && full.distortion < 0.06f);   // subtle, even at FULL
+    CHECK(full.aberration > sub.aberration && full.glare >= sub.glare && full.dirt > sub.dirt);
+    // The off vignette is the one the screen always had (GameFx applyVignette): 120/255 at the hip.
+    CHECK(std::fabs(off.vigMax - 120 / 255.0f) < 1e-4f && std::fabs(off.vigR0 - 0.62f) < 1e-5f);
+    // Down the sights it closes in and darkens; not in third person.
+    const lens::Params aimed = lens::params(lens::LENS_FULL, 1, false, 0);
+    CHECK(aimed.vigR0 < full.vigR0 && aimed.vigR1 < full.vigR1 && aimed.vigMax > full.vigMax);
+    const lens::Params third = lens::params(lens::LENS_FULL, 1, true, 0);
+    CHECK(third.vigR0 == full.vigR0 && third.vigMax == full.vigMax);
+}
+
+TEST(lens_warp_is_barrel_and_keeps_middle_and_side_edges) {
+    const double aspect = 1.5, k = lens::params(lens::LENS_FULL, 0, false, 0).distortion;
+    double sx, sy;
+    lens::warp(0, 0, aspect, k, sx, sy);
+    CHECK(sx == 0 && sy == 0);   // the aim point does not move
+    lens::warp(1, 0, aspect, k, sx, sy);
+    CHECK(std::fabs(sx - 1) < 1e-12 && sy == 0);   // nor do the left and right edges
+    lens::warp(-1, 0, aspect, k, sx, sy);
+    CHECK(std::fabs(sx + 1) < 1e-12);
+    // Barrel: the middle is magnified a little (samples nearer the centre), the edges squeezed.
+    lens::warp(0.1, 0, aspect, k, sx, sy);
+    CHECK(sx < 0.1 && sx > 0.09);
+    lens::warp(0, 1, aspect, k, sx, sy);
+    CHECK(sy < 1 && sy > 0.9);   // the top and bottom edges show a sliver less
+    // The far corners reach only just past the picture (the housing darkens that sliver).
+    lens::warp(1, 1, aspect, k, sx, sy);
+    CHECK(sx > 1 && sx < 1.05 && sy > 1 && sy < 1.05);
+    // unwarp undoes warp, so HUD marks land on what the lens shows.
+    const double pts[3][2] = {{0.3, -0.2}, {-0.9, 0.85}, {0.75, 0.5}};
+    for (const auto& q : pts) {
+        double wx, wy, ux, uy;
+        lens::warp(q[0], q[1], aspect, k, wx, wy);
+        lens::unwarp(wx, wy, aspect, k, ux, uy);
+        CHECK(std::fabs(ux - q[0]) < 1e-6 && std::fabs(uy - q[1]) < 1e-6);
+    }
+    // In pixels: the screen middle stays, a point off to the side is shown further out (barrel), OFF changes nothing.
+    const lens::Params full = lens::params(lens::LENS_FULL, 0, false, 0);
+    double x = 600, y = 400;
+    lens::toScreen(full, 1200, 800, x, y);
+    CHECK(std::fabs(x - 600) < 1e-9 && std::fabs(y - 400) < 1e-9);
+    x = 900;
+    y = 400;
+    lens::toScreen(full, 1200, 800, x, y);
+    CHECK(x > 905 && x < 930);
+    x = 900;
+    lens::toScreen(lens::params(lens::LENS_OFF, 0, false, 0), 1200, 800, x, y);
+    CHECK(x == 900);
+    // k = 0 is no lens at all.
+    lens::warp(0.37, -0.81, aspect, 0, sx, sy);
+    CHECK(std::fabs(sx - 0.37) < 1e-12 && std::fabs(sy + 0.81) < 1e-12);
+}
+
+TEST(lens_dirt_map_is_deterministic_sparse_and_has_all_three_layers) {
+    const int w = 320, h = 214;
+    const std::vector<uint8_t> a = lens::dirtMap(w, h, 1234), b = lens::dirtMap(w, h, 1234), c = lens::dirtMap(w, h, 99);
+    CHECK(a.size() == static_cast<size_t>(w) * h * 4);
+    CHECK(a == b && a != c);
+    size_t dust = 0, scratch = 0, smear = 0, opaque = 0, centreDust = 0, edgeDust = 0;
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            const size_t i = (static_cast<size_t>(y) * w + x) * 4;
+            dust += a[i] > 20;
+            scratch += a[i + 1] > 20;
+            smear += a[i + 2] > 10;
+            opaque += a[i + 3] == 255;
+            const double nx = x * 2.0 / w - 1, ny = y * 2.0 / h - 1;
+            const double r = std::sqrt(nx * nx + ny * ny);
+            if (a[i] > 20) {
+                (r < 0.4 ? centreDust : edgeDust) += 1;
+            }
+        }
+    }
+    const size_t n = static_cast<size_t>(w) * h;
+    CHECK(opaque == n);
+    CHECK(dust > 0 && scratch > 0 && smear > 0);
+    // Mostly clean glass: dust on well under a third of it, scratches on a few percent at most.
+    CHECK(dust < n / 3 && scratch < n / 25);
+    // Thinner in the middle, where the eye rests (per unit area: the centre disc is about a sixth of the screen).
+    CHECK(centreDust * 4 < edgeDust);
+    CHECK(lens::dirtMap(0, 0, 1).size() == 4);   // degenerate sizes still give a pixel
+}
+
 TEST(settings_keybinds_swap_and_roundtrip) {
     settings::Settings s;
     CHECK(s.keys[settings::ACT_FORWARD] == 'W' && s.keys[settings::ACT_AIM] == settings::kMouseBase + 1);

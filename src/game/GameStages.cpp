@@ -243,7 +243,8 @@ void Game::drawLastEnemies(Canvas& g) const {
         if (onScreen) {
             const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
             mtop = cameraHorizon() + wallH * eyeFrac() - wallH * 0.52 * 1.15 - 22;
-            onScreen = tiltXY(mx, mtop) && mx > -20 && mx < WIDTH + 20;   // looking steeply it may be out of the view: edge arrow
+            onScreen = tiltXY(mx, mtop) && mx > -20 && mx < WIDTH + 20;
+            lensXY(mx, mtop);   // looking steeply it may be out of the view: edge arrow
         }
         if (onScreen) {
             double x = mx;
@@ -295,6 +296,10 @@ void Game::drawExtractionMarker(Canvas& g) const {
         if (!tiltXY(x, base) || !tiltXY(topX, top)) {
             return;
         }
+        double baseX = x;
+        lensXY(baseX, base);
+        lensXY(topX, top);
+        x = baseX;
         x = (x + topX) / 2;   // the beam is drawn upright, between where its foot and its top land
         top = std::max(130.0, std::min(base, top));
         const double bw = std::max(3.0, std::min(40.0, wallH * 0.22));
