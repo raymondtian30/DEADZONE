@@ -1,6 +1,13 @@
 # KNOWN ISSUES
 
 ## Open
+- **Everything else not finished, verified or reviewed (2026-11-09, v11.52.0 to v11.56.1)** (the per-batch entries below hold the detail):
+  - **Process gaps:** v11.56.1 (rail popup clamp, support hand off under-rail parts, doorway gutter) and the CLAUDE.md branch rule were committed without the two-reviewer pass. A display was only available for part of the session: the batches' visual changes were checked by screenshot only where noted, never in an interactive game. Nothing was played; AI, traffic, floors and sound were checked by tests.
+  - **Design shortcuts to revisit:** `kTintSlope` reuses tint bit 0x08, which means `kTintCarGlassOut` on cars (safe today: every reader checks the material first). A soldier's hill height is the top of the ring under his centre. Cross-floor sight is a line through windows only. Cross-floor rounds fly in the player's floor frame, so another building's upper storey does not stop them. Triggers move as a slide, not a pivot.
+  - **Unchecked ideas the user raised:** none open. (The "usage tab" and "OpenAI/DeepSeek/KIMI model dropdown" messages were for another session and were not done here.)
+  - **Gun models:** under-rail parts slid far back may still sit under the support hand on guns whose hand holds the front of the rail (a reverted rule; needs a look in game); the shotgun's under rail sits close to the magazine tube; a left-rail part's drag handle shows through the gun in the side view; the AK needed no triangle cut (its body is 5.4k) so `body_tris` is unused in the data files.
+  - **Rendering not done:** flat sprites when the camera tilts; upper floors from the street have no floor paint or lamp light; feet clipping; AC units and signs may not match the real upper floor; the haze fix, soft blood, grenade lighting and the real upper storey were seen on screen, the doorway gutter and later shader edits were not.
+  - **Sound not heard:** flashbang, hit markers, far suppressed shots, car engine loop (a seam every 1.25 s may be audible).
 - v11.57.0 (lens pass): never seen on screen and the shaders never compiled (no display). To check on a display: shaders build; picture upright and not offset on a Retina and a non-Retina screen; glare not overpowering on a clear day (bright-pass threshold 0.80 in `LensPass::end`); the dust only shows near bright light; the sniper scope picture and the settings page with its new row (rows re-spaced, buttons at y 694). The lens target has no MSAA, so on a non-Retina screen vector shapes inside it (particles, smoke) lose their 4x edge smoothing.
 - **Still open after v11.56.1 (summary, 2026-11-09):**
   - Flat sprites (shadows, blood droplets) keep their level-view shape when the camera tilts.
