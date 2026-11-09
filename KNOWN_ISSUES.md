@@ -1,6 +1,7 @@
 # KNOWN ISSUES
 
 ## Open
+- v11.58.0 (injury cues): never seen or heard (no display, sounds synthesised and not listened to). To check: drops on the correct side and round (not stretched), refraction not too strong, blood readable but not covering the view, blur cost at Retina size (scene mipmaps per frame while hurt), breathing not annoying.
 - **Everything else not finished, verified or reviewed (2026-11-09, v11.52.0 to v11.56.1)** (the per-batch entries below hold the detail):
   - **Process gaps:** v11.56.1 (rail popup clamp, support hand off under-rail parts, doorway gutter) and the CLAUDE.md branch rule were committed without the two-reviewer pass. A display was only available for part of the session: the batches' visual changes were checked by screenshot only where noted, never in an interactive game. Nothing was played; AI, traffic, floors and sound were checked by tests.
   - **Design shortcuts to revisit:** `kTintSlope` reuses tint bit 0x08, which means `kTintCarGlassOut` on cars (safe today: every reader checks the material first). A soldier's hill height is the top of the ring under his centre. Cross-floor sight is a line through windows only. Cross-floor rounds fly in the player's floor frame, so another building's upper storey does not stop them. Triggers move as a slide, not a pivot.

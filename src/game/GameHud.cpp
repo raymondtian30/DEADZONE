@@ -237,26 +237,7 @@ void Game::drawHUD(Canvas& g) {
         g.setStroke(1);
     }
 
-    // Incoming fire: a red arc on the side the shot came from.
-    for (const DamageDir& dd : damageDirs) {
-        double rel = normAng(dd.angle - player.angle);
-        double a = std::min(1.0, dd.t / 0.6);
-        g.setColor(RGBA(255, 50, 40, static_cast<int>(200 * a)));
-        g.setStroke(7, Cap::Round);
-        const double radius = 150;
-        double prevX = 0, prevY = 0;
-        for (int k = 0; k <= 10; k++) {
-            double t = rel - 0.3 + 0.6 * k / 10.0 - kPi / 2;
-            double x = cx + std::cos(t) * radius;
-            double y = cy + std::sin(t) * radius;
-            if (k > 0) {
-                g.drawLine(prevX, prevY, x, y);
-            }
-            prevX = x;
-            prevY = y;
-        }
-        g.setStroke(1);
-    }
+    // (Incoming fire shows as blood on the lens on the side it came from: lensDrops, core/Injury.h.)
 
     {
         // The door prompt is HUD (not seen through the lens), drawn at the door with the view's lean roll.
@@ -283,6 +264,10 @@ void Game::drawHUD(Canvas& g) {
         } else {
             g.setColor(RGBA(120, 230, 140));
             g.drawString("CLICK TO USE", cxp - g.stringWidth("CLICK TO USE") / 2, HEIGHT / 2 + 64);
+            // With the kit in hand you look yourself over: a rough word, not a number.
+            const char* w = injury::woundWord(player.health);
+            g.setColor(RGBA(255, 255, 255, 190));
+            g.drawString(w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84);
         }
     }
     drawNoiseMeter(g);
@@ -332,15 +317,6 @@ void Game::drawHUD(Canvas& g) {
         g.setColor(RGBA(255, 214, 60));
         const std::string hint = "ESC  MENU  (RESTART MAP)";
         g.drawString(hint, WIDTH / 2 - g.stringWidth(hint) / 2, y + h - 30);
-    }
-
-    // Damage vignette.
-    if (player.health < 55 && player.health > 0) {
-        double a = std::min(0.40, (55 - player.health) / 55.0 * 0.40);
-        g.setColor(RGBA(200, 20, 20, static_cast<int>(a * 255)));
-        g.setStroke(46);
-        g.drawRect(23, 23, WIDTH - 46, HEIGHT - 46);
-        g.setStroke(1);
     }
 
     // Controls hint (single dim line).
@@ -439,23 +415,13 @@ void Game::drawStatusCard(Canvas& g) {
         g.fillRect(cardX + 14 + i * pipW, cardY + 72, pipW - 2, 6);
     }
 
-    // Health: label sits clearly above its own bar.
+    // No health bar: how hurt you are shows in the view and what you hear (core/Injury.h).
     int hpBarY = cardY + 102;
-    g.setColor(RGBA(255, 255, 255, 40));
-    g.fillRoundRect(cardX + 14, hpBarY, cardW - 28, 9, 5, 5);
-    RGBA hpCol = player.health >= 60 ? pal::Green : player.health >= 30 ? pal::Yellow : pal::Red;
-    int hpW = static_cast<int>((cardW - 28) * std::max(0.0, player.health) / 100.0);
-    g.setColor(hpCol);
-    g.fillRoundRect(cardX + 14, hpBarY, hpW, 9, 5, 5);
-
-    smallFont(g);
-    g.setColor(pal::White);
-    g.drawString("HP " + std::to_string(static_cast<int>(player.health)), cardX + 14, hpBarY - 5);
     static const char* const kShort[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE"};
     if (player.medkits > 0 || player.healT > 0) {
         smallFont(g);
         g.setColor(RGBA(120, 230, 140));
-        g.drawString("+" + std::to_string(player.medkits) + " MEDKIT", cardX + 92, hpBarY - 5);
+        g.drawString("+" + std::to_string(player.medkits) + " MEDKIT", cardX + 14, hpBarY - 5);
     }
     {
         // How many utilities are on the belt.

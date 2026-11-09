@@ -164,7 +164,7 @@ The M4 already wears a red dot, the sniper rifle a scope. What fits what is in `
 
 ### Medkits
 
-You bring **medkits** (0 to 3, pick them under the stat bars in the Loadout tab; two by default). Press **5** to take one out (you must be hurt) and click to use it: it takes two seconds, restores 75 health (never past 100), slows your walk to about three quarters, and you cannot fire, reload or sprint while you do it. Getting hit does not stop it: the full 75 is added to whatever health you have left when it ends (start at 50, get shot down to 10 while treating, finish at 85). Swinging a blade breaks off the treatment, and the medkit is kept. The count shows on the status card. Numbers in `bal::MEDKIT_*` in [src/core/Balance.h](src/core/Balance.h).
+You bring **medkits** (0 to 3, pick them under the stat bars in the Loadout tab; two by default). Press **5** to take one out (you must be hurt) and click to use it: it takes two seconds, restores 75 health (never past 100), slows your walk to about three quarters, and you cannot fire, reload or sprint while you do it. Getting hit does not stop it: the full 75 is added to whatever health you have left when it ends (start at 50, get shot down to 10 while treating, finish at 85). Swinging a blade breaks off the treatment, and the medkit is kept. The count shows on the status card. Your health itself is not shown as a number: see Being hurt. Numbers in `bal::MEDKIT_*` in [src/core/Balance.h](src/core/Balance.h).
 
 ### Backpack, magazines and ammo boxes
 
@@ -290,6 +290,19 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 **Carrying utilities.** The Loadout tab sets how many of each you bring (left-click a card for one more, right-click for one fewer, up to 12 of each). The first three go on your **belt**, one item a slot, for free; each one beyond those sits in the backpack and takes one slot. In the Backpack (**G**) drag a utility from the bag onto a belt slot (what was there goes back in the bag), or **shift-click** it to put it on the first empty belt slot (with the belt full it says so and nothing moves), drag a belt item back to the bag area to take it off the belt, or drop it. Throwing one empties its belt slot: nothing refills it, so open the backpack and drag the next one in.
 
 **Rounds land on the crosshair up close.** The round's climb from the muzzle to the crosshair line is finished by the distance of whatever the crosshair points at, so shooting a wall or prop a few metres away no longer lands low.
+## Being hurt
+
+There is no health bar and no red damage overlay. How hurt you are shows only in what you see and hear:
+
+- **Blood on the lens, on the side the hit came from.** Ahead is the top edge and right is the right edge, as with the old red arcs. Behind lands in the lower corners, clear of the slot bar. A harder hit throws more drops. Each drop is a small lens of its own: the picture behind it is shrunk and flipped, with a dark rim and a highlight that catches the light. Heavy drops run down in fits, leaving a thin streak, and they dry up within 5 to 9 seconds. With **Gore** off the splash is dark grime instead of blood. A fall hurts without a splash.
+- **The picture changes as your health drops.** It starts losing colour a little below about 92 health, so even light wounds leave a trace, and it is nearly grey near death. It goes soft toward the edges below about 55. Near death the view also closes in from the edges, beating with your heart. Right after a hit everything goes soft and dims for a moment.
+- **You hear it.** Heavy breathing starts when you are badly hurt, or for a while after a hard hit, and gets quicker and louder the worse it is. Your heartbeat becomes audible once it races (about 95 beats a minute and up). After twenty seconds without a hit both settle into the background, so you can hear footsteps again.
+- **Sweat.** After a long sprint, beads of sweat run down from the top of the lens and you breathe hard for a while.
+
+- **Checking yourself.** With a medkit in hand you look yourself over: a rough word (unhurt, light wounds, wounded, badly wounded, critical) shows under CLICK TO USE, never a number.
+
+These effects show even with LENS EFFECTS off, and in the shoulder camera too. The colour comes back when a medkit treatment ends. If the lens shader cannot start, plain overlays stand in for it (a grey wash, darker edges, dark spots for the drops). The numbers are in [src/core/Injury.cpp](src/core/Injury.cpp). The breathing and heartbeat sounds are synthesised by [tools/make_injury_sounds.py](tools/make_injury_sounds.py) and have not been checked by ear.
+
 ## Money and character
 
 Missions pay money: **$30** per kill, **+$10** for a headshot (which also does double damage), and **+$5** if the enemy never saw you. Money, purchases and what you wear are saved in `~/.fpsgame_profile.txt`.
@@ -503,7 +516,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.57.0
+version 11.58.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

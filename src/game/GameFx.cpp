@@ -65,6 +65,11 @@ void Game::loadSounds() {
     sfx.thunderFar = audio.loadSample("sounds/thunder_far", 2);
     sfx.thunderClose = audio.loadSample("sounds/thunder_close", 2);
     sfx.tinnitus = audio.loadSample("sounds/tinnitus", 1);
+    sfx.heartbeat = audio.loadSample("sounds/heartbeat", 2);
+    for (int i = 0; i < 2; i++) {
+        sfx.breathIn[i] = audio.loadSample("sounds/breath_in_" + std::to_string(i + 1), 1);
+        sfx.breathOut[i] = audio.loadSample("sounds/breath_out_" + std::to_string(i + 1), 1);
+    }
     sfx.whoosh = audio.loadSample("sounds/throw_whoosh", 3);
     sfx.steps = many("step_", 6, 3);
     for (int c = 0; c < kGunClassCount; c++) {

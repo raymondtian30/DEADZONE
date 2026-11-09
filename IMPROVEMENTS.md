@@ -29,6 +29,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v11.58.0: injury cues (realistic UI system 2 of 5): no health bar; blood on the lens toward the hit, colour loss, edge blur, tunnel vision on the heartbeat, breathing and heartbeat sounds, sweat after sprints.
 - v11.57.0: lens pass (realistic UI system 1 of 5; plan in PROGRESS.md): barrel distortion, chromatic aberration, glare/ghost/veil from a mipmapped bright pass, dust and scratches lit by glare, optical vignette; LENS EFFECTS setting.
 - v11.49.0: hedges, field bushes, blast walls and stacked crates sit well above a standing man (~0.80–0.92 of a wall); new COMPLEX layout (one building, hallway grid, mixed room types) so a kill does not swarm the whole map.
 - Civilians and the F shout / surrender removed (backlog items 0b and 2 are obsolete); soldiers stay drawn while the player stands on a crate (the prop underfoot blocked `partlyVisible`); men on the heli's fast ropes can be shot and blasted (`roperHitAlong`, `damageRoper`).

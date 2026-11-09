@@ -21,6 +21,17 @@ struct Params {
     float glare = 0;        // bloom round bright things in view (lamps, muzzle flash, sky, fire)
     float dirt = 0;         // how much the dust and scratches light up in that glow
     float time = 0;         // seconds (unused by the optics today; kept for animated effects to come)
+
+    // Being hurt (core/Injury.h). These work with the optics OFF too: the pass runs when either is needed.
+    float desat = 0, blur = 0, tunnel = 0, dim = 0;
+    static constexpr int kMaxDrops = 24;
+    int drops = 0;
+    // Per drop, in shader space (x scaled by aspect, y up, half-height units): {x, y, radius, alpha} and
+    // {trail length upward, kind (0 blood, 1 sweat, 2 grime), 0, 0}.
+    float dropA[kMaxDrops * 4] = {};
+    float dropB[kMaxDrops * 4] = {};
+    bool injured() const { return desat > 0.005f || blur > 0.005f || tunnel > 0.005f || dim > 0.005f || drops > 0; }
+    bool needed() const { return on || injured(); }
 };
 
 // What the lens does this frame. ads01: 0 hip .. 1 aimed (the vignette closes in down the sights, as the old

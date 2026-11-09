@@ -42,20 +42,23 @@ void Game::renderWorld(Canvas& g) {
     // model in the view (drawViewmodel): one smooth picture, like looking through a red dot with more zoom.
     // The world and what is in your hands are seen through the lens (core/Lens.h); the HUD is drawn over it.
     const lens::Params lp = lensParams();
-    const bool lensOn = lp.on && g.beginLens();
+    const bool lensOn = lp.needed() && g.beginLens();
     {
         PERF_SCOPE("renderScene");
         renderScene(g);
     }
     {
         PERF_SCOPE("vignette+weather+nvg");
-        if (!lensOn) {
-            applyVignette(g);   // the lens has its own
+        if (!lensOn || !lp.on) {
+            applyVignette(g);   // the lens optics have their own (the pass may run for injury alone)
         }
         drawWeather(g, !lensOn);
         drawNvgOverlay(g);
     }
     drawHeldItems(g);
+    if (!lensOn && lp.injured()) {
+        drawInjuryFallback(g, lp);   // the lens shader is unavailable: plain overlays, so hits still show
+    }
     if (lensOn) {
         PERF_SCOPE("lens");
         g.endLens(lp);
@@ -66,7 +69,35 @@ void Game::renderWorld(Canvas& g) {
 }
 
 lens::Params Game::lensParams() const {
-    return lens::params(settings_.lens, ads01, thirdPerson, timeNow);
+    lens::Params p = lens::params(settings_.lens, ads01, thirdPerson, timeNow);
+    if (!p.on) {
+        p.vigMax = 0;   // optics off: the canvas draws the old vignette under the gun, as before
+    }
+    // Being hurt (GameInjury.cpp): seen even with the lens optics OFF, and in the shoulder camera (a lens too).
+    {
+        const double bpm = injury::heartRate(player.health, strain);
+        const injury::Look look = injury::look(player.health, hurtPulse, injury::beatEnvelope(heartPhase * 60.0 / bpm));
+        p.desat = look.desat;
+        p.blur = look.blur;
+        p.tunnel = look.tunnel;
+        p.dim = look.dim;
+        const double aspect = static_cast<double>(WIDTH) / HEIGHT;
+        for (const injury::Drop& d : lensDrops.drops()) {
+            if (p.drops >= lens::Params::kMaxDrops) {
+                break;
+            }
+            float* a = &p.dropA[p.drops * 4];
+            float* b = &p.dropB[p.drops * 4];
+            a[0] = static_cast<float>(d.x * aspect);
+            a[1] = -d.y;   // the shader's y runs up
+            a[2] = d.r;
+            a[3] = d.alpha();
+            b[0] = d.trail;
+            b[1] = static_cast<float>(d.kind);
+            p.drops++;
+        }
+    }
+    return p;
 }
 
 // Night vision: tinted wash and a round binocular view with black corners.

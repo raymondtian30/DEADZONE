@@ -1005,11 +1005,7 @@ void Game::updateGame(double dt) {
     timeNow += dt;
     fadeIn = std::max(0.0, fadeIn - dt * 1.6);
     hitMarkerT = std::max(0.0, hitMarkerT - dt);
-    for (DamageDir& dd : damageDirs) {
-        dd.t -= dt;
-    }
-    damageDirs.erase(std::remove_if(damageDirs.begin(), damageDirs.end(), [](const DamageDir& x) { return x.t <= 0; }),
-                     damageDirs.end());
+    updateInjury(dt);
     for (FeedItem& f : killFeed) {
         f.t -= dt;
     }
@@ -1196,7 +1192,9 @@ void Game::updateGame(double dt) {
                 if (player.fallHurts) {
                     player.fallHurts = false;
                     const bool wasAlive = player.health > 0;
-                    player.health = std::max(0.0, player.health - bal::FALL_DAMAGE - std::max(0.0, impact - bal::FALL_HURT_SPEED) * 10);
+                    const double fallDmg = bal::FALL_DAMAGE + std::max(0.0, impact - bal::FALL_HURT_SPEED) * 10;
+                    player.health = std::max(0.0, player.health - fallDmg);
+                    playerHurt(fallDmg, 0, false);
                     shake = std::max(shake, 10.0);
                     if (wasAlive && player.health <= 0) {
                         deathCause = "FELL";
@@ -2043,7 +2041,9 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
         double dmg = damage * (1 - pd / radius) + 15;
         const bool wasAlive = player.health > 0;
         player.health = std::max(0.0, player.health - dmg);
-        damageDirs.push_back({std::atan2(y - player.y, x - player.x), 1.0});
+        if (wasAlive) {
+            playerHurt(dmg, std::atan2(y - player.y, x - player.x), true);
+        }
         if (wasAlive && player.health <= 0) {
             deathCause = cause;
         }
@@ -2746,10 +2746,10 @@ void Game::updateProjectiles(double dt) {
         }
         if (hitsPlayer) {
             bool wasAlive = player.health > 0;
-            player.health = std::max(0.0, player.health - bullet.damage * (1.0 - profile_.armor()));
-            damageDirs.push_back({bullet.angle + kPi, 1.3});
-            if (damageDirs.size() > 6) {
-                damageDirs.erase(damageDirs.begin());
+            const double taken = bullet.damage * (1.0 - profile_.armor());
+            player.health = std::max(0.0, player.health - taken);
+            if (wasAlive) {
+                playerHurt(taken, bullet.angle + kPi, true);   // (rounds into a body already down: nothing)
             }
             impacts.emplace_back(player.x, player.y);
             if (wasAlive && player.health <= 0) {

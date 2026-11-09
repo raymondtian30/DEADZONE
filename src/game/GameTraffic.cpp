@@ -125,9 +125,8 @@ void Game::carHits(Car& c) {
             const bool wasAlive = player.health > 0;
             const double m = std::min(1.0, moving);
             player.health = std::max(0.0, player.health - bal::CAR_HIT_DAMAGE * m * m);
-            damageDirs.push_back({c.heading + kPi, 1.3});
-            if (damageDirs.size() > 6) {
-                damageDirs.erase(damageDirs.begin());
+            if (wasAlive) {
+                playerHurt(bal::CAR_HIT_DAMAGE * m * m, c.heading + kPi, true);
             }
             shake = std::max(shake, 9.0);
             playAt(sfx.doorKick, player.x, player.y, 0.9, 1500, 0.8);

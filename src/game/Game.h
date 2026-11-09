@@ -18,6 +18,7 @@
 #include "core/Balance.h"
 #include "core/Config.h"
 #include "core/Environment.h"
+#include "core/Injury.h"
 #include "core/Inventory.h"
 #include "core/MathUtil.h"
 #include "core/Profile.h"
@@ -252,6 +253,12 @@ public:
     void renderWorld(Canvas& g);
     void drawHeldItems(Canvas& g);   // gun, blade or medkit in hand: part of the view, seen through the lens
     lens::Params lensParams() const;
+    // You were hurt for dmg; bearing is the world direction toward what hurt you (directional: a shot, a blast,
+    // a car), so the splash lands on that side of the lens. A fall is not directional.
+    void playerHurt(double dmg, double bearing, bool directional);
+    void updateInjury(double dt);   // drops, pulse, sweat, breathing and the heartbeat
+    void drawInjuryFallback(Canvas& g, const lens::Params& p) const;   // without the lens shader
+    double sinceHurt = 1e9;   // seconds since the last hit (the breathing and heart settle into the background)
 
     // ---- spawning soldiers ----
     // One soldier of the given type at `pos` on the floor in play, ready to act: type stats applied, a patrol
@@ -406,7 +413,7 @@ public:
     // Moves a point from where the camera puts it to where the lens shows it (HUD marks on lensed things).
     template <class T> void lensXY(T& x, T& y) const {
         double dx = x, dy = y;
-        lens::toScreen(lensParams(), cfg::WIDTH, cfg::HEIGHT, dx, dy);
+        lens::toScreen(lens::params(settings_.lens, ads01, thirdPerson, 0), cfg::WIDTH, cfg::HEIGHT, dx, dy);
         x = static_cast<T>(dx);
         y = static_cast<T>(dy);
     }
@@ -1390,11 +1397,16 @@ private:
     double boltBack() const;   // cm drawn back
     double hitMarkerT = 0;
     bool hitMarkerKill = false;
-    struct DamageDir {
-        double angle;  // world bearing from the player toward the shooter
-        double t;
-    };
-    std::vector<DamageDir> damageDirs;
+    // Being hurt, shown without a health bar (core/Injury.h): drops on the lens, the look, breathing and heart.
+    injury::LensDrops lensDrops;
+    double hurtPulse = 0;   // 1 right after a hit, decaying
+    double strain = 0;      // how hard and how recently you were hurt, decaying over seconds
+    double exertion = 0;    // 0..1, builds while sprinting
+    double sweatT = 0;      // seconds to the next bead of sweat
+    double heartPhase = 0;  // 0..1 through the current beat
+    double breathT = 0;     // seconds into the current breath
+    bool breathOut = false; // the next breath sound is the exhale
+    int breathPick = 0;
     struct FeedItem {
         std::string text;
         double t;
@@ -1508,6 +1520,7 @@ private:
     struct Sfx {
         SampleId rifle = -1, pistol = -1, suppressed = -1, rifleFar = -1, explosion = -1;
         SampleId smg = -1, shotgun = -1, sniper = -1, revolver = -1, shotgunPump = -1, shotgunReload = -1, shotgunShell = -1;
+        SampleId heartbeat = -1, breathIn[2] = {-1, -1}, breathOut[2] = {-1, -1};
         SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1, bulletWhiz = -1;
         SampleId carEngine = -1;   // a 1.4 s engine run, replayed per driving car

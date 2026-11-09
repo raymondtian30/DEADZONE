@@ -123,6 +123,12 @@ struct GameTest {
         game.buildZoneGrid();
     }
     void breakPane(int key) { game.brokenPanes.insert(key); }
+    // Being hurt (GameInjury.cpp).
+    void hurt(double dmg, double bearing, bool directional) { game.playerHurt(dmg, bearing, directional); }
+    const injury::LensDrops& lensDrops() const { return game.lensDrops; }
+    double hurtPulse() const { return game.hurtPulse; }
+    lens::Params lensParams() const { return game.lensParams(); }
+    void stepInjury(double dt) { game.updateInjury(dt); }
     void tagWindows(size_t wall) {
         game.wallTint[wall] |= kTintWindows;
         game.invalidateWindowRows();
@@ -8589,6 +8595,136 @@ TEST(lens_warp_is_barrel_and_keeps_middle_and_side_edges) {
     // k = 0 is no lens at all.
     lens::warp(0.37, -0.81, aspect, 0, sx, sy);
     CHECK(std::fabs(sx - 0.37) < 1e-12 && std::fabs(sy + 0.81) < 1e-12);
+}
+
+TEST(injury_hit_side_maps_to_the_lens_edge_like_the_old_arcs) {
+    double x, y;
+    injury::LensDrops::edgePoint(0, x, y);
+    CHECK(std::fabs(x) < 1e-9 && y == -1);   // ahead: top
+    injury::LensDrops::edgePoint(1.5707963, x, y);
+    CHECK(x == 1 && std::fabs(y) < 1e-6);    // right: right edge
+    injury::LensDrops::edgePoint(3.1415926, x, y);
+    CHECK(y == 0.55 && std::fabs(x) >= 0.85); // behind: a lower corner, clear of the slot bar
+    injury::LensDrops::edgePoint(2.4, x, y);
+    CHECK(y <= 0.55 && x > 0.8);             // behind-right: the lower right
+    injury::LensDrops::edgePoint(-0.7853981, x, y);
+    CHECK(x < -0.99 && y < -0.99);           // ahead-left: top-left corner
+}
+
+TEST(injury_drops_splash_on_the_hit_side_run_down_dry_and_are_capped) {
+    injury::LensDrops d;
+    d.splash(1.5707963, 1.0);   // from the right
+    CHECK(d.drops().size() >= 6 && d.drops().size() <= 12);
+    for (const injury::Drop& p : d.drops()) {
+        CHECK(p.x > 0.4 && p.kind == injury::BLOOD && p.alpha() == 1.0f && p.r > 0.005f && p.r < 0.08f);
+    }
+    // A harder hit throws more.
+    injury::LensDrops big;
+    big.splash(0, 2.0);
+    CHECK(big.drops().size() > d.drops().size());
+    // The heavy ones run down and leave a streak; all of them dry up within ten seconds.
+    float startY[24];
+    for (size_t i = 0; i < big.drops().size(); i++) startY[i] = big.drops()[i].y;
+    for (int i = 0; i < 60; i++) big.update(1.0 / 30);
+    bool ran = false;
+    for (size_t i = 0; i < big.drops().size(); i++) {
+        CHECK(big.drops()[i].y >= startY[i]);
+        ran = ran || big.drops()[i].trail > 0.01f;
+    }
+    CHECK(ran);
+    for (int i = 0; i < 300; i++) big.update(1.0 / 30);
+    CHECK(big.drops().empty());
+    // Never more than the shader takes.
+    for (int i = 0; i < 20; i++) d.splash(i * 0.3, 1.5, injury::GRIME);
+    CHECK(static_cast<int>(d.drops().size()) == injury::LensDrops::kMax);
+    d.sweatBead();
+    CHECK(static_cast<int>(d.drops().size()) == injury::LensDrops::kMax);
+    injury::LensDrops s;
+    s.sweatBead();
+    CHECK(s.drops().size() == 1 && s.drops()[0].kind == injury::SWEAT && s.drops()[0].y < -0.85f);
+}
+
+TEST(injury_look_heart_and_breath_grow_as_health_falls) {
+    const injury::Look fine = injury::look(100, 0, 0);
+    CHECK(fine.desat == 0 && fine.blur == 0 && fine.tunnel == 0 && fine.dim == 0);
+    const injury::Look mid = injury::look(45, 0, 0), low = injury::look(12, 0, 0);
+    CHECK(mid.desat > 0 && low.desat > mid.desat && low.blur > mid.blur && low.tunnel > mid.tunnel);
+    CHECK(low.desat <= 1 && low.blur <= 1 && low.tunnel <= 1);
+    // A fresh hit at full health: a moment of blur and dimming, no lasting colour loss.
+    const injury::Look hit = injury::look(100, 1, 0);
+    CHECK(hit.blur > 0.4f && hit.dim > 0 && hit.desat > 0);
+    CHECK(injury::look(100, 0, 0).desat == 0);
+    // Tunnel vision beats with the heart near death.
+    CHECK(injury::look(8, 0, 1).tunnel > injury::look(8, 0, 0).tunnel);
+    CHECK(injury::heartRate(100, 0) == 70 && injury::heartRate(10, 0) > 140 && injury::heartRate(100, 1) > 100);
+    CHECK(injury::breathing(100, 0, 0) == 0 && injury::breathing(20, 0, 0) > 0.7 && injury::breathing(100, 0, 1) == 1);
+    // Seconds after the beat: lub at once, dub 0.17 s later (as heartbeat.wav), quiet after.
+    CHECK(injury::beatEnvelope(0.025) > 0.95 && injury::beatEnvelope(0.195) > 0.5 && injury::beatEnvelope(0.11) < 0.2);
+    CHECK(injury::beatEnvelope(0.6) < 0.01);
+    // Light wounds leave a trace; the wound check words.
+    CHECK(injury::look(80, 0, 0).desat > 0 && injury::look(95, 0, 0).desat == 0);
+    CHECK(std::string(injury::woundWord(100)) == "UNHURT" && std::string(injury::woundWord(80)) == "LIGHT WOUNDS");
+    CHECK(std::string(injury::woundWord(5)) == "CRITICAL");
+}
+
+TEST(game_hit_from_the_right_bloodies_the_right_of_the_lens_and_reaches_the_shader) {
+    GameTest t;
+    CHECK(t.lensDrops().drops().empty() && !t.lensParams().injured());
+    const double right = t.player().angle + 1.5707963;   // world bearing toward the shooter
+    t.hurt(30, right, true);
+    CHECK(!t.lensDrops().drops().empty() && t.hurtPulse() > 0.5);
+    for (const injury::Drop& d : t.lensDrops().drops()) CHECK(d.x > 0.4 && d.kind == injury::BLOOD);
+    const lens::Params p = t.lensParams();
+    CHECK(p.needed() && p.drops == static_cast<int>(t.lensDrops().drops().size()) && p.blur > 0);
+    CHECK(p.dropA[0] > 0 && p.dropB[1] == 0);   // shader space: x to the right, kind blood
+    // From ahead: the top of the lens, which is +y in shader space.
+    GameTest a;
+    a.hurt(25, a.player().angle, true);
+    CHECK(a.lensParams().drops > 0 && a.lensParams().dropA[1] > 0);
+    // A fall hurts without a splash; gore off splashes grime, not blood.
+    GameTest f;
+    f.hurt(20, 0, false);
+    CHECK(f.lensDrops().drops().empty() && f.hurtPulse() > 0);
+    f.setGore(false);
+    f.hurt(20, f.player().angle, true);
+    CHECK(!f.lensDrops().drops().empty() && f.lensDrops().drops()[0].kind == injury::GRIME);
+    // Lens optics OFF but hurt: the pass runs for the injury alone, without the optics or a second vignette.
+    {
+        GameTest o;
+        settings::Settings st = o.game.settings();
+        st.lens = lens::LENS_OFF;
+        o.game.setSettings(st);
+        o.player().health = 30;
+        const lens::Params q = o.lensParams();
+        CHECK(!q.on && q.needed() && q.desat > 0 && q.vigMax == 0 && q.distortion == 0 && q.glare == 0);
+        o.player().health = 100;
+        CHECK(!o.lensParams().needed());
+    }
+    // The pulse fades and the drops dry.
+    for (int i = 0; i < 400; i++) t.stepInjury(1.0 / 30);
+    CHECK(t.hurtPulse() == 0 && t.lensDrops().drops().empty());
+}
+
+TEST(game_blast_to_the_left_splashes_the_left_and_nothing_lands_on_a_body) {
+    GameTest t;
+    t.player().health = 100;
+    const double left = t.player().angle - 1.5707963;
+    const double bx = t.player().x + std::cos(left) * 60, by = t.player().y + std::sin(left) * 60;
+    t.blastAt(bx, by, 200, 30);
+    CHECK(t.player().health < 100 && !t.lensDrops().drops().empty());
+    for (const injury::Drop& d : t.lensDrops().drops()) CHECK(d.x < -0.4);
+    // Dead: further blasts add nothing to the lens.
+    GameTest dead;
+    dead.player().health = 0;
+    dead.blastAt(dead.player().x + 40, dead.player().y, 200, 30);
+    CHECK(dead.lensDrops().drops().empty());
+    // Sweat after a long sprint; in the shoulder camera the drops and the hit still show.
+    GameTest r;
+    r.player().sprinting = true;
+    for (int i = 0; i < 30 * 20; i++) r.stepInjury(1.0 / 30);
+    bool sweat = false;
+    for (const injury::Drop& d : r.lensDrops().drops()) sweat = sweat || d.kind == injury::SWEAT;
+    CHECK(sweat);
 }
 
 TEST(lens_dirt_map_is_deterministic_sparse_and_has_all_three_layers) {

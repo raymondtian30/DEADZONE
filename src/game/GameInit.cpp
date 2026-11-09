@@ -120,7 +120,12 @@ void Game::resetRound() {
     equipAnim = 0;
     aliveTime = 0;
     fadeIn = 1.0;
-    damageDirs.clear();
+    lensDrops.clear();
+    lensDrops.seed(static_cast<uint32_t>(options.seed * 2654435761ull) ^ static_cast<uint32_t>(renderSerial));
+    sinceHurt = 1e9;
+    hurtPulse = strain = exertion = 0;
+    sweatT = heartPhase = breathT = 0;
+    breathOut = false;
     killFeed.clear();
     pickDoor = -1;
     pickProgress = 0;
