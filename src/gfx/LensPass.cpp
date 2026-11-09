@@ -42,11 +42,16 @@ uniform float uDesat;
 uniform float uBlur;
 uniform float uTunnel;
 uniform float uDim;
+uniform float uGrain;
+uniform float uTime;
+uniform vec2 uRes;           // the logical size (grain is one logical pixel)
 uniform float uLodBias;       // log2(window pixels per logical pixel): the blur is as wide on any screen
 uniform int uDropCount;
-uniform vec4 uDropA[24];      // x, y (aspect-scaled, y up, half-height units), radius, alpha
-uniform vec4 uDropB[24];      // trail length upward, kind (0 blood, 1 sweat, 2 grime)
+uniform vec4 uDropA[40];      // x, y (aspect-scaled, y up, half-height units), radius, alpha
+uniform vec4 uDropB[40];      // trail length upward, kind (0 blood, 1 sweat, 2 grime)
 out vec4 finalColor;
+
+bool sweat0(float kind) { return kind > 0.5 && kind < 1.5; }
 
 // Same as lens::warp (core/Lens.cpp): barrel distortion, the left and right edge midpoints stay put.
 vec2 warp(vec2 uv, float k) {
@@ -59,28 +64,47 @@ vec2 warp(vec2 uv, float k) {
 void main() {
     vec2 uv = fragTexCoord;
 
-    // Drops on the outside of the lens: each is a little lens of its own (the picture behind it is seen
-    // shrunk and turned round), tinted by what it is, with a dark rim and a highlight.
+    // Drops on the outside of the lens. Blood and grime are mostly opaque domes (light through them is absorbed,
+    // more where they are thick); sweat is clear, a little lens of its own (the picture behind it seen shrunk and
+    // turned round). Ragged edges (each drop its own), a thin streak where it ran, a dark rim and a highlight.
     vec2 qp = (uv * 2.0 - 1.0) * vec2(uAspect, 1.0);
     vec2 refrQ = vec2(0.0);
     float blood = 0.0, grime = 0.0, rim = 0.0, spec = 0.0;
-    for (int i = 0; i < 24; i++) {
+    for (int i = 0; i < 40; i++) {
         if (i >= uDropCount) break;
         vec4 a = uDropA[i];
         vec4 b = uDropB[i];
-        float ty = b.x > 0.0005 ? clamp((qp.y - a.y) / b.x, 0.0, 1.0) : 0.0;
-        vec2 c = vec2(a.x, a.y + ty * b.x);
-        float rr = a.z * mix(1.0, 0.32, ty);
-        float d = length(qp - c) / rr;
-        if (d < 1.0) {
-            float body = ty < 0.02 ? 1.0 : 0.5;          // the streak is thinner and fainter than the bead
-            float h = sqrt(1.0 - d * d);                 // dome height
-            float w = a.w * body * (1.0 - smoothstep(0.8, 1.0, d));
-            refrQ += (c - qp) * 1.4 * h * w;
-            if (b.y < 0.5) blood = max(blood, w); else if (b.y > 1.5) grime = max(grime, w);
-            rim = max(rim, w * smoothstep(0.55, 0.95, d));
-            spec = max(spec, a.w * body * (1.0 - smoothstep(0.0, 0.38, length(qp - (c + vec2(-0.32, 0.36) * rr)) / rr)));
+        if (abs(qp.x - a.x) > a.z * 1.3 || qp.y < a.y - a.z * 1.3 || qp.y > a.y + b.x + a.z * 1.3) continue;
+        vec2 dv = qp - a.xy;
+        float fi = float(i);
+        // Splatter is stretched outward, the way it was flung (away from the middle), by up to half again.
+        vec2 rad = length(a.xy) > 0.001 ? normalize(a.xy) : vec2(0.0, 1.0);
+        float stretch = sweat0(b.y) ? 1.0 : 1.0 + 0.5 * fract(fi * 0.618);
+        dv = vec2(dot(dv, rad) / stretch, dot(dv, vec2(-rad.y, rad.x)));
+        float ang = atan(dv.y, dv.x);
+        float wob = 1.0 + 0.05 * sin(3.0 * ang + fi * 1.7) + 0.035 * sin(7.0 * ang + fi * 2.9) + 0.02 * sin(13.0 * ang + fi * 0.6);
+        float d = length(dv) / (a.z * wob);
+        float h = d < 1.0 ? sqrt(1.0 - d * d) : 0.0;
+        float edge = 1.0 - smoothstep(0.85, 1.0, d);
+        if (b.x > 0.0005 && qp.y > a.y && qp.y < a.y + b.x) {
+            float ty = (qp.y - a.y) / b.x;
+            float dt = abs(qp.x - a.x) / (a.z * mix(0.42, 0.15, ty));
+            float th = dt < 1.0 ? (1.0 - dt * dt) * 0.5 * (1.0 - 0.6 * ty) : 0.0;
+            if (th > h) {
+                h = th;
+                edge = 1.0 - smoothstep(0.7, 1.0, dt);
+                d = dt;
+            }
         }
+        if (h <= 0.0) continue;
+        float w = a.w * edge;
+        bool sweat = b.y > 0.5 && b.y < 1.5;
+        refrQ += (a.xy - qp) * (sweat ? 1.4 : 0.25) * h * w;
+        float thick = pow(h, 1.6) * w;   // thin and see-through at the edge, deep in the middle
+        if (b.y < 0.5) blood = max(blood, thick); else if (b.y > 1.5) grime = max(grime, thick);
+        float shine = sweat ? 1.0 : 0.6;
+        rim = max(rim, w * smoothstep(0.6, 0.97, d) * shine);
+        spec = max(spec, a.w * shine * (1.0 - smoothstep(0.0, 0.35, length(qp - (a.xy + vec2(-0.30, 0.34) * a.z)) / a.z)));
     }
     uv += refrQ / vec2(uAspect, 1.0) * 0.5;
 
@@ -117,33 +141,47 @@ void main() {
     vec3 g2 = textureLod(uBright, uvG, 3.0).rgb;
     vec3 g3 = textureLod(uBright, uvG, 5.0).rgb;
     vec3 g4 = textureLod(uBright, uvG, 6.5).rgb;
-    col += (g1 * 0.18 + g2 * 0.30 + g3 * 0.32 + g4 * 0.25) * (0.5 * uGlare);
+    col += (g1 * 0.18 + g2 * 0.30 + g3 * 0.32 + g4 * 0.18) * (0.5 * uGlare);
     // A faint ghost of bright things mirrored through the middle (a reflection between lens surfaces).
     col += textureLod(uBright, vec2(1.0) - uvG, 4.5).rgb * vec3(0.45, 0.65, 1.0) * (0.10 * uGlare);
     // Veiling glare: a view full of bright sky lifts the shadows a little.
     avg = textureLod(uBright, vec2(0.5), 12.0).rgb;
-    col += avg * (0.10 * uGlare);
+    col += avg * (0.05 * uGlare);
 
     // Dust and scratches on the lens itself (they do not bend with the picture) catch the light near them.
-    float dirt = d.r + d.g * 0.9 + d.b * 0.6;
-    vec3 nearGlow = textureLod(uBright, uvG, 4.0).rgb * 0.7 + textureLod(uBright, uvG, 6.0).rgb * 0.8 + avg * 0.2;
-    col += dirt * nearGlow * (1.5 * uDirtAmt);
+    // Only a compact light (a lamp, a flash, the sun) lights them up, not a bright sky or a white wall.
+    float dust = d.r + d.b * 0.5;
+    vec3 local = textureLod(uBright, uvG, 3.5).rgb;
+    vec3 wide = textureLod(uBright, uvG, 7.0).rgb;
+    vec3 pointy = max(local - wide, vec3(0.0));
+    pointy = pointy * pointy * 3.0;   // strong lights count, the edge of a cloud hardly
+    col += (dust * (pointy * 1.6 + wide * 0.12) + d.g * pointy * 1.4) * uDirtAmt;
     col *= 1.0 - 0.035 * uDirtAmt * d.r;   // a speck blocks a little light everywhere
     } else {
         avg = vec3(0.25);   // no bright pass (optics off): a fixed light level for the drops' highlights
     }
 
-    // What is on the lens: blood (dark red, thick), grime (dark brown), sweat (clear: only rim and highlight).
-    col = mix(col, col * vec3(0.40, 0.035, 0.03) + vec3(0.09, 0.0, 0.0), blood * 0.85);
-    col = mix(col, col * vec3(0.30, 0.26, 0.22), grime * 0.8);
-    col *= 1.0 - rim * 0.4;
-    col += spec * (0.18 + avg * 0.8) * vec3(1.0, 0.97, 0.94);
+    // What is on the lens. Blood: light through it is absorbed by its thickness (thin: pink-red, thick: deep
+    // red to black), plus a little of its own colour. Grime: brown and dull. Sweat: only its rim and highlight.
+    col = col * exp(-blood * vec3(0.7, 5.0, 5.6)) + vec3(0.11, 0.008, 0.006) * smoothstep(0.0, 0.3, blood);
+    col = mix(col, col * vec3(0.30, 0.26, 0.22) + vec3(0.02, 0.018, 0.015), clamp(grime * 1.6, 0.0, 0.9));
+    col *= 1.0 - rim * 0.35;
+    col += spec * (0.12 + avg * 0.8) * vec3(1.0, 0.97, 0.94);
 
     // Hurt: colour drains away, a moment of dimming after a hit, the view closing in on the heartbeat.
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = mix(col, vec3(lum) * vec3(1.0, 0.98, 0.96), uDesat);
     col *= 1.0 - uDim;
     col *= 1.0 - uTunnel * smoothstep(0.25, 1.15, rEdge);
+
+    // Sensor grain in the dark (24 new patterns a second), none in bright light.
+    if (uGrain > 0.0) {
+        float lumG = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        vec2 pix = floor(fragTexCoord * uRes);
+        float tq = mod(floor(uTime * 24.0), 97.0);
+        float n = fract(sin(dot(pix + vec2(tq * 17.0, tq * 31.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        col += n * 0.05 * uGrain * (1.0 - smoothstep(0.04, 0.45, lumG));
+    }
 
     // Optical vignette (ellipse fitted to the screen, as the old overlay).
     float r = length(uv * 2.0 - 1.0);
@@ -187,7 +225,7 @@ struct LensPass::Impl {
     int locThreshold = -1;
     int locDesat = -1, locBlur = -1, locTunnel = -1, locDim = -1, locDropCount = -1, locDropA = -1, locDropB = -1;
     int sceneMips = 1;
-    int locLodBias = -1;
+    int locLodBias = -1, locGrain = -1, locTime = -1, locRes = -1;
     int locAspect = -1, locDistort = -1, locAberr = -1, locGlare = -1, locDirtAmt = -1, locVig = -1, locBright = -1,
         locDirt = -1;
     Matrix savedProj{}, savedView{};
@@ -216,6 +254,9 @@ struct LensPass::Impl {
         locDirt = GetShaderLocation(lensSh, "uDirt");
         locDesat = GetShaderLocation(lensSh, "uDesat");
         locLodBias = GetShaderLocation(lensSh, "uLodBias");
+        locGrain = GetShaderLocation(lensSh, "uGrain");
+        locTime = GetShaderLocation(lensSh, "uTime");
+        locRes = GetShaderLocation(lensSh, "uRes");
         locBlur = GetShaderLocation(lensSh, "uBlur");
         locTunnel = GetShaderLocation(lensSh, "uTunnel");
         locDim = GetShaderLocation(lensSh, "uDim");
@@ -360,6 +401,10 @@ void LensPass::end(const lens::Params& p) {
     SetShaderValue(I.lensSh, I.locDesat, &p.desat, SHADER_UNIFORM_FLOAT);
     const float lodBias = std::log2(std::max(1.0f, static_cast<float>(I.rw) / I.lw));
     SetShaderValue(I.lensSh, I.locLodBias, &lodBias, SHADER_UNIFORM_FLOAT);
+    const float res[2] = {static_cast<float>(I.lw), static_cast<float>(I.lh)};
+    SetShaderValue(I.lensSh, I.locGrain, &p.grain, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(I.lensSh, I.locTime, &p.time, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(I.lensSh, I.locRes, res, SHADER_UNIFORM_VEC2);
     SetShaderValue(I.lensSh, I.locBlur, &p.blur, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locTunnel, &p.tunnel, SHADER_UNIFORM_FLOAT);
     SetShaderValue(I.lensSh, I.locDim, &p.dim, SHADER_UNIFORM_FLOAT);

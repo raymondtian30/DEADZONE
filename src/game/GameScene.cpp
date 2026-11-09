@@ -68,6 +68,13 @@ void Game::renderWorld(Canvas& g) {
     drawHUD(g);
 }
 
+void Game::renderWorldCpu(std::vector<uint32_t>& rgbaOut) {
+    refreshWindowRows();
+    const int horizon = std::max(-HEIGHT, std::min(HEIGHT * 2, static_cast<int>(cameraHorizon())));
+    renderWorldPixels(horizon);
+    rgbaOut = worldRgba;
+}
+
 lens::Params Game::lensParams() const {
     lens::Params p = lens::params(settings_.lens, ads01, thirdPerson, timeNow);
     if (!p.on) {

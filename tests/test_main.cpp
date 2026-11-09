@@ -8614,17 +8614,21 @@ TEST(injury_hit_side_maps_to_the_lens_edge_like_the_old_arcs) {
 TEST(injury_drops_splash_on_the_hit_side_run_down_dry_and_are_capped) {
     injury::LensDrops d;
     d.splash(1.5707963, 1.0);   // from the right
-    CHECK(d.drops().size() >= 6 && d.drops().size() <= 12);
+    // Drops and a finer mist (radius under 0.007), all on the right half and fresh.
+    CHECK(d.drops().size() >= 12 && d.drops().size() <= 24);
+    int mist = 0;
     for (const injury::Drop& p : d.drops()) {
-        CHECK(p.x > 0.4 && p.kind == injury::BLOOD && p.alpha() == 1.0f && p.r > 0.005f && p.r < 0.08f);
+        CHECK(p.x > 0.2 && p.kind == injury::BLOOD && p.alpha() == 1.0f && p.r > 0.002f && p.r < 0.09f);
+        mist += p.r < 0.007f;
     }
+    CHECK(mist >= 4);
     // A harder hit throws more.
     injury::LensDrops big;
     big.splash(0, 2.0);
     CHECK(big.drops().size() > d.drops().size());
     // The heavy ones run down and leave a streak; all of them dry up within ten seconds.
-    float startY[24];
-    for (size_t i = 0; i < big.drops().size(); i++) startY[i] = big.drops()[i].y;
+    std::vector<float> startY;
+    for (const injury::Drop& p : big.drops()) startY.push_back(p.y);
     for (int i = 0; i < 60; i++) big.update(1.0 / 30);
     bool ran = false;
     for (size_t i = 0; i < big.drops().size(); i++) {

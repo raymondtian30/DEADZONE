@@ -24,7 +24,7 @@ struct Drop {
 
 class LensDrops {
 public:
-    static constexpr int kMax = 24;   // the shader takes this many
+    static constexpr int kMax = 40;   // the shader takes this many (lens::Params::kMaxDrops)
 
     // A hit from a bearing relative to the view (radians, 0 = ahead, + = to the right, as the old red arcs):
     // blood spatters onto the lens edge on that side (top = ahead, right = right, bottom = behind).

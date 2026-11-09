@@ -251,6 +251,14 @@ public:
     void updateGame(double dt);
     void render(Canvas& g);
     void renderWorld(Canvas& g);
+    // Tools without a window (tools/lensview.cpp): the world drawn by the CPU raycaster (needs
+    // GameOptions::classicRenderer), RGBA8 WIDTH x HEIGHT. No sprites, gun or HUD.
+    void renderWorldCpu(std::vector<uint32_t>& rgbaOut);
+    // Points the view (radians; 1e9 leaves that one as it is). For tools.
+    void setViewForTools(double yaw, double pitch) {
+        if (yaw < 1e8) player.angle = yaw;
+        if (pitch < 1e8) player.pitch = pitch;
+    }
     void drawHeldItems(Canvas& g);   // gun, blade or medkit in hand: part of the view, seen through the lens
     lens::Params lensParams() const;
     // You were hurt for dmg; bearing is the world direction toward what hurt you (directional: a shot, a blast,

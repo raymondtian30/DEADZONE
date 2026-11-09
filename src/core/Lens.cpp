@@ -25,13 +25,15 @@ Params params(int mode, double ads01, bool thirdPerson, double time) {
             p.aberration = 0.0012f;
             p.glare = 0.55f;
             p.dirt = 0.5f;
+            p.grain = 0.5f;
             break;
         case LENS_FULL:
             p.on = true;
             p.distortion = 0.025f;   // the middle is magnified about 6 %
-            p.aberration = 0.0025f;  // about 3 px of fringe at the side edges, 5 at the corners
+            p.aberration = 0.0018f;  // about 2 px of fringe at the side edges, 3.5 at the corners
             p.glare = 1.0f;
             p.dirt = 1.0f;
+            p.grain = 1.0f;
             break;
         default:
             break;

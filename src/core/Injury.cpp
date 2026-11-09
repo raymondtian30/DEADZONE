@@ -76,10 +76,26 @@ void LensDrops::splash(double relBearing, double severity, int kind) {
         d.x = static_cast<float>(std::max(-1.0, std::min(1.0, ex + tX * along + inX * in)));
         d.y = static_cast<float>(std::max(-1.0, std::min(1.0, ey + tY * along + inY * in)));
         const double big = unit();
-        d.r = static_cast<float>(0.008 + (big * big) * (0.035 + 0.015 * severity));
+        d.r = static_cast<float>(0.010 + std::pow(big, 1.6) * (0.045 + 0.02 * severity));
         d.vy = 0;
         d.kind = kind;
         d.maxLife = static_cast<float>(5.0 + unit() * 4.0);
+        d.life = d.maxLife;
+        add(d);
+    }
+    // A fine mist of tiny droplets thrown wider (they never run).
+    const int mist = 4 + static_cast<int>(std::lround(severity * 6));
+    for (int i = 0; i < mist; i++) {
+        Drop d;
+        const double len = std::hypot(ex, ey);
+        const double inX = -ex / len, inY = -ey / len;
+        const double along = (unit() * 2 - 1) * (0.45 + 0.25 * severity);
+        const double in = unit() * (0.3 + 0.15 * severity);
+        d.x = static_cast<float>(std::max(-1.0, std::min(1.0, ex - inY * along + inX * in)));
+        d.y = static_cast<float>(std::max(-1.0, std::min(1.0, ey + inX * along + inY * in)));
+        d.r = static_cast<float>(0.0025 + unit() * 0.004);
+        d.kind = kind;
+        d.maxLife = static_cast<float>(4.0 + unit() * 4.0);
         d.life = d.maxLife;
         add(d);
     }

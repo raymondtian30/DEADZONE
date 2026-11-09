@@ -45,7 +45,7 @@ ifeq ($(filter clean,$(MAKECMDGOALS)),)
 endif
 
 .DEFAULT_GOAL := all
-.PHONY: all run test gunview soldierview clean
+.PHONY: all run test gunview soldierview lensview clean
 
 # Offline model viewer: build/gunview <dir> [weapon ids] writes PNGs of the 3D guns.
 GUNVIEW := build/gunview
@@ -57,6 +57,12 @@ build/obj/tools/%.o: tools/%.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 gunview: $(GUNVIEW)
+
+# Offline lens preview: build/lensview out.png [options] runs a CPU-drawn frame through a copy of the lens shader.
+LENSVIEW := build/lensview
+$(LENSVIEW): build/obj/tools/lensview.o $(LIB_OBJS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+lensview: $(LENSVIEW)
 
 # Offline animation sheet: build/soldierview out.png [yaw] renders walk, run and idle poses of the soldier.
 SOLDIERVIEW := build/soldierview

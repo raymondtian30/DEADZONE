@@ -19,12 +19,13 @@ struct Params {
     float vigR1 = 1.38f;    // and is at full strength here
     float vigMax = 0.47f;   // 0..1 darkening at full strength
     float glare = 0;        // bloom round bright things in view (lamps, muzzle flash, sky, fire)
-    float dirt = 0;         // how much the dust and scratches light up in that glow
+    float dirt = 0;         // how much the dust and scratches light up near compact bright lights
+    float grain = 0;        // sensor noise in the dark (a body camera's low-light grain)
     float time = 0;         // seconds (unused by the optics today; kept for animated effects to come)
 
     // Being hurt (core/Injury.h). These work with the optics OFF too: the pass runs when either is needed.
     float desat = 0, blur = 0, tunnel = 0, dim = 0;
-    static constexpr int kMaxDrops = 24;
+    static constexpr int kMaxDrops = 40;
     int drops = 0;
     // Per drop, in shader space (x scaled by aspect, y up, half-height units): {x, y, radius, alpha} and
     // {trail length upward, kind (0 blood, 1 sweat, 2 grime), 0, 0}.
