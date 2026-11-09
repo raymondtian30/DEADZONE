@@ -940,7 +940,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
         railMenu_ = hoverSpot_;
         railMenuX_ = std::min(spotX_[hoverSpot_] + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
         const double rows = static_cast<double>(railEntries(smithWeapon_, hoverSpot_, fitNow).size());
-        railMenuY_ = std::max(120.0, std::min(spotY_[hoverSpot_] - 20, 740.0 - 30 - rows * kRailRowH));
+        railMenuY_ = std::max(60.0, std::min(spotY_[hoverSpot_] - 20, 790.0 - 30 - rows * kRailRowH));   // (on screen: 60..790)
         return MenuAction::None;
     }
     // The view of the gun: right-drag turns it, middle-drag moves it, the wheel zooms, and a button resets.
@@ -997,7 +997,7 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             railMenu_ = kPartMenu + slot;
             railMenuX_ = std::min(mx + 16, static_cast<double>(WIDTH) - kRailMenuW - 10);
             const double rows = static_cast<double>(railEntries(smithWeapon_, railMenu_, fitNow).size());
-            railMenuY_ = std::max(120.0, std::min(my - 20, 740.0 - 30 - rows * kRailRowH));
+            railMenuY_ = std::max(60.0, std::min(my - 20, 790.0 - 30 - rows * kRailRowH));
         }
         dragMount_ = 0;
         return MenuAction::ProfileChanged;

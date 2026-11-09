@@ -1040,6 +1040,30 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         }
     }
 
+    // The gutter carried across a doorway or an opening in a building's facade: on the open-air face of the
+    // neighbouring wall, under its coping, so the gutter does not stop either side of the gap.
+    auto gutterAcross = [&](const IRect& gap, bool alongX, size_t wi) {
+        const int face = outdoorFace(wi);
+        if (face == 0 || ((wallTint[wi] & kTintStorey) && upperDrawnOver(walls[wi].x + walls[wi].width / 2.0, walls[wi].y + walls[wi].height / 2.0))) {
+            return;
+        }
+        const IRect& w = walls[wi];
+        const float top = (wallTint[wi] & kTintStorey) ? 2 * kH : kH;
+        const float side = face > 0 ? 1.0f : -1.0f;
+        const float f = static_cast<float>(alongX ? (face > 0 ? w.y + w.height : w.y) : (face > 0 ? w.x + w.width : w.x));
+        const float a0 = static_cast<float>(alongX ? gap.x : gap.y), a1 = static_cast<float>(alongX ? gap.x + gap.width : gap.y + gap.height);
+        auto bar = [&](float z0, float z1, float d0, float d1, uint32_t c) {
+            const float e0 = std::min(f + side * d0, f + side * d1), e1 = std::max(f + side * d0, f + side * d1);
+            if (alongX) {
+                m.box(a0, e0, z0, a1, e1, z1, c, kPlastic);
+            } else {
+                m.box(e0, a0, z0, e1, a1, z1, c, kPlastic);
+            }
+        };
+        bar(top - 10, top - 5, 0, 5, 0x55595e);
+        bar(top - 7, top - 5, 5, 6, 0x6a6e72);
+    };
+
     // ---- the frame over every doorway (the leaves move, see buildDynamicMesh)
     for (const Door& d : doors) {
         m.box(static_cast<float>(d.x), static_cast<float>(d.y), kDoorH, static_cast<float>(d.x + d.w),
@@ -1058,6 +1082,13 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 wallLook(static_cast<size_t>(wi), mat, rgb);
                 m.box(static_cast<float>(d.x), static_cast<float>(d.y), kH, static_cast<float>(d.x + d.w),
                       static_cast<float>(d.y + d.h), 2 * kH, rgb, mat);
+                break;
+            }
+        }
+        for (const auto& pr : probe) {
+            const int wi = wallAt(pr[0], pr[1], 0.99);
+            if (wi >= 0) {
+                gutterAcross(dr, alongX, static_cast<size_t>(wi));
                 break;
             }
         }
@@ -1082,6 +1113,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             const float top = (wallTint[static_cast<size_t>(wi)] & kTintStorey) ? 2 * kH : kH;
             m.box(static_cast<float>(r.x), static_cast<float>(r.y), kH * 0.78f, static_cast<float>(r.x + r.width),
                   static_cast<float>(r.y + r.height), top, rgb, mat);
+            gutterAcross(r, alongX, static_cast<size_t>(wi));
             break;
         }
     }

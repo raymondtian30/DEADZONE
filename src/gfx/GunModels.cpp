@@ -1943,6 +1943,25 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         double hz = s.handZ - (s.pump ? p.pump : 0)
                 + (p.suppressor ? (canCenter - s.handZ) * p.supportBlend : 0.0);
         const int sLayer = p.supportBehind ? -1 : 1;
+        // A laser or light on the under rail where the hand would close: the hand takes the bare rail beside it
+        // instead (behind it if there is room, else in front), so the part is not lost in the fingers.
+        if (fitted(p, attach::GRIP) == attach::NONE) {
+            const attach::RailGeom rgH = attach::railGeom(p.weapon);
+            for (int pass = 0; pass < 2; pass++) {
+                for (int slot : {attach::LASER, attach::LIGHT}) {
+                    const int id = fitted(p, slot);
+                    const int side = slot == attach::LASER ? p.fit.laserSide : p.fit.lightSide;
+                    if (id == attach::NONE || side != attach::SIDE_BOTTOM) {
+                        continue;
+                    }
+                    const attach::Span sp = attach::partSpan(p.weapon, id, slot == attach::LASER ? p.fit.laserSlide : p.fit.lightSlide);
+                    const double z0 = rz(sp.z0), z1 = rz(sp.z1), half = 4.5;
+                    if (hz + half > z0 && hz - half < z1) {
+                        hz = z0 - half >= rz(rgH.r0) ? z0 - half : z1 + half;
+                    }
+                }
+            }
+        }
         const double hz0 = hz;
         // Reloading: the hand leaves the handguard for the magazine (or, on the shotgun, goes to the belt for shells).
         double hdx = 0, hdy = 0, hdz = 0;

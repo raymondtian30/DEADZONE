@@ -100,6 +100,17 @@ int main(int argc, char** argv) {
             reloadT = std::atof(argv[++i]);   // reload progress 0..1: shows the hand and magazine mid-reload
             continue;
         }
+        if (std::string(argv[i]) == "--slide" && i + 3 < argc) {
+            // --slide SLOT SIDE CM: slide a fitted laser (4) / light (6) / grip (2) to CM on side SIDE (0 right,
+            // 1 left, 3 under)
+            const int slot = std::atoi(argv[++i]);
+            const int side = std::atoi(argv[++i]);
+            const double cm = std::atof(argv[++i]);
+            if (slot == attach::LASER) { fit.laserSide = side; fit.laserSlide = cm; }
+            if (slot == attach::LIGHT) { fit.lightSide = side; fit.lightSlide = cm; }
+            if (slot == attach::GRIP) { fit.gripSlide = cm; }
+            continue;
+        }
         if (std::string(argv[i]) == "--can") {
             can = true;
             continue;
