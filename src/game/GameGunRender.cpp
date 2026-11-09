@@ -197,7 +197,7 @@ void Game::drawTracers(Canvas& g) const {
 // GRENADE
 // ============================================================
 
-void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind) {
+void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind, double lit) {
     if (const m3::Model* gm = gunmodel::grenadeModel(kind)) {
         // The grenade's model, turned by the roll and tipped toward the viewer, filling the sprite's size.
         m3::Camera cam;
@@ -209,17 +209,19 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
         xf.t = {0, 0, depth};
         m3::Light light;
         light.perPixel = r > 12;
+        light.brightness = std::clamp(lit, 0.25, 1.1);   // lit like a soldier standing there (it was always daylight)
         static thread_local m3::RasterOut out;
         if (m3::rasterize(*gm, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
             g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
         }
         if (blink > 0) {
-            // The fuse light (or the flashbang's glint) pulsing on top.
+            // The fuse light (or the flashbang's glint) pulsing on top: the top turns with the grenade as it rolls.
             const bool flash = kind == loadout::UTIL_FLASH;
+            const double tx = cx + std::sin(roll) * r * 0.82, ty = cy - std::cos(roll) * r * 0.82;
             g.setColor(flash ? RGBA(255, 255, 220, static_cast<int>(170 * blink)) : RGBA(255, 70, 40, static_cast<int>(190 * blink)));
-            g.fillOval(cx - r * 0.18, cy - r * 1.0, r * 0.36, r * 0.36);
+            g.fillOval(tx - r * 0.18, ty - r * 0.18, r * 0.36, r * 0.36);
             g.setColor(flash ? RGBA(255, 255, 220, static_cast<int>(60 * blink)) : RGBA(255, 90, 50, static_cast<int>(60 * blink)));
-            g.fillOval(cx - r * 0.5, cy - r * 1.32, r, r);
+            g.fillOval(tx - r * 0.5, ty - r * 0.5, r, r);
         }
         return;
     }

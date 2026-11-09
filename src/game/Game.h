@@ -157,7 +157,8 @@ SoldierLook lookFromProfile(const Profile& p);
 // Frag grenade sprite (M67 style): shaded sphere with fragmentation grid,
 // fuze, spoon lever and pin ring. roll spins the grid; blink > 0 lights the
 // fuze when the fuse is nearly out.
-void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind = 0);
+// lit: how bright the spot is (1 in daylight, less in the dark), as a soldier standing there is lit.
+void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind = 0, double lit = 1.0);
 
 struct SoldierPose {
     bool armed = true;     // false: arms hang loose, no rifle

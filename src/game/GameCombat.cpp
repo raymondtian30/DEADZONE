@@ -1884,7 +1884,10 @@ void Game::stainBlood(double wx, double wy, int spread, const Vec2* from) {
             return;   // the other side of a wall
         }
         uint8_t& cell = paint[static_cast<size_t>(cy) * pw + cx];
-        if (cell == kPaintNone || cell == kPaintStain || cell == kPaintScuff || cell == kPaintCrack || cell >= kPaintGrass) {
+        // A pool under a body (from given) spreads over carpet, road paint and stripes too; droplets keep to bare floor.
+        const bool pool = from != nullptr;
+        if (cell == kPaintNone || cell == kPaintStain || cell == kPaintScuff || cell == kPaintCrack || cell >= kPaintGrass
+            || (pool && cell != kPaintStairUp && cell != kPaintStairDown)) {
             cell = kPaintBlood;
         }
     };

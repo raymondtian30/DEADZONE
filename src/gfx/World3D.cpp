@@ -121,6 +121,16 @@ vec3 skyAt(vec3 d) {
     return mix(uSkyH, uSkyT, t);
 }
 
+// Blood on the paint grid is drawn as soft, ragged pools, not as the grid's 16-unit squares (road lines and
+// carpets keep their crisp edges): whether each of the four nearest cells holds blood, blended, roughed up by noise.
+float pHash(vec2 q) { q = mod(q, 289.0); return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }   // (wrapped: sin of huge numbers is blocky)
+float pNoise(vec2 q) {
+    vec2 i = floor(q), f = fract(q);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(pHash(i), pHash(i + vec2(1, 0)), f.x), mix(pHash(i + vec2(0, 1)), pHash(i + vec2(1, 1)), f.x), f.y);
+}
+bool isBlood(vec4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
+
 void main() {
     if (uGlassPass == 2) {
         // A veil (mist, dust in a lamp's light): the colour comes lit from the game, the vertex alpha is its cover.
@@ -160,7 +170,34 @@ void main() {
         vec2 pu = vPos.xy / uPaintSize;
         pu.y = clamp(pu.y, 0.0, 0.9999) * 0.5 + rowBase;
         vec4 p = texture(uPaint, pu);
-        alb = mix(alb, p.rgb * (0.82 + 0.18 * tex.r), p.a);
+        if (!isBlood(p)) {
+            alb = mix(alb, p.rgb * (0.82 + 0.18 * tex.r), p.a);
+        }
+        ivec2 tsz = textureSize(uPaint, 0);
+        vec2 tc = pu * vec2(tsz) - 0.5;
+        ivec2 c0 = ivec2(floor(tc));
+        vec2 fr = fract(tc);
+        float bl = 0.0;
+        vec3 bc = vec3(0.0);
+        for (int j = 0; j < 2; j++) {
+            for (int i = 0; i < 2; i++) {
+                // (only this floor's half of the stacked texture: the other floor's blood must not bleed in)
+                int halfH = tsz.y / 2, y0 = int(rowBase * float(tsz.y) + 0.5);
+                ivec2 at = c0 + ivec2(i, j);
+                at = ivec2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, y0, y0 + halfH - 1));
+                vec4 q = texelFetch(uPaint, at, 0);
+                float w = (i == 1 ? fr.x : 1.0 - fr.x) * (j == 1 ? fr.y : 1.0 - fr.y);
+                if (isBlood(q)) {
+                    bl += w;
+                    bc += q.rgb * w;
+                }
+            }
+        }
+        if (bl > 0.0) {
+            float rough = pNoise(vPos.xy * 0.07) * 0.55 + pNoise(vPos.xy * 0.23) * 0.3 + pNoise(vPos.xy * 0.61) * 0.15;
+            float m = smoothstep(0.32, 0.62, bl + (rough - 0.5) * 0.85);
+            alb = mix(alb, (bc / bl) * (0.9 + 0.1 * tex.r), m * 0.92);   // (wet: the floor's grain shows through little)
+        }
     }
 
     vec2 zu = (vPos.xy + N.xy * 8.0) / uZoneSize;

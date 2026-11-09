@@ -338,7 +338,7 @@ Maps carry more detail: street lamps that glow at night, windows that light up, 
 
 - **Shadows:** the sun casts real shadows from a shadow map: buildings, walls, cars, drums, crates and dumpsters shade the street and each other, long at dusk, faint by moonlight, and faces turned away from the sun are in shade. Ceiling lights light the rooms they are in and street lamps light the street at night (a room light does not shine out onto the street, or a lamp in through a wall). Soldiers cast a shadow along the sun's direction. The 3D renderer is in [src/gfx/World3D.cpp](src/gfx/World3D.cpp); the old raycaster's shading (`--classic`) is `buildShading` in [src/game/GameLights.cpp](src/game/GameLights.cpp).
 - **Scopes:** the sniper's scope has three magnifications (mouse wheel while aiming), a reticle that grows with the zoom so the dots always mean the same angle, a picture that drifts with your pulse (hold Shift to steady it), and a black ring that closes in when you move or lean. The muzzle flash stays behind the gun when you aim.
-- **Gore** (Settings > GORE, on by default): a hit throws a fan of blood droplets that arc under gravity (drawn as streaks) and stain the floor where they actually land, with a fine mist at the wound; a kill adds a heavier burst and an irregular pool under the body. Soldiers crumple where they stand (see Bodies). Turn it off in Settings and none of it is drawn.
+- **Gore** (Settings > GORE, on by default): a hit throws a fan of blood droplets that arc under gravity (drawn as streaks) and stain the floor where they actually land, with a fine mist at the wound; a kill adds a heavier burst and an irregular pool under the body. Blood on the floor is drawn as soft, ragged pools and spatters (not as the floor grid's squares). Droplets stop at walls and never stain the room beyond. Soldiers crumple where they stand (see Bodies). Turn it off in Settings and none of it is drawn.
 
 ## Sections you have not reached
 
@@ -501,7 +501,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.54.0
+version 11.55.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

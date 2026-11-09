@@ -1128,6 +1128,34 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
     }
 }
 
+// The doors of a floor (leaves and handles), at height dz: the floor you are on draws its own every frame (they
+// move), an upper floor seen from the street carries its doors in its cached mesh (refreshUpperMeshes).
+static void doorsMesh(w3d::MeshData& m, const std::vector<Door>& ds, float dz) {
+    for (const Door& d : ds) {
+        if (d.broken) {
+            continue;
+        }
+        const IRect r = d.rect();
+        // Inset across the thickness: an open leaf slides into the wall and must not share its faces.
+        const bool thinX = r.width < r.height;
+        const float x0 = static_cast<float>(r.x) + (thinX ? 0.75f : 0), y0 = static_cast<float>(r.y) + (thinX ? 0 : 0.75f);
+        const float x1 = static_cast<float>(r.x + r.width) - (thinX ? 0.75f : 0), y1 = static_cast<float>(r.y + r.height) - (thinX ? 0 : 0.75f);
+        if (d.sealed) {
+            m.box(x0, y0, dz, x1, y1, dz + kDoorH, 0xa02a22, w3d::kDiamond);
+        } else {
+            m.box(x0, y0, dz, x1, y1, dz + kDoorH, d.locked ? 0x7a4a2a : 0x96643a, w3d::kPlanks);
+            // A handle on both faces.
+            const bool alongX = r.width >= r.height;
+            const float hz = dz + kDoorH * 0.5f;
+            if (alongX) {
+                m.box(x1 - 16, y0 - 2, hz - 2, x1 - 8, y1 + 2, hz + 2, 0xc8c8c0, w3d::kPlastic);
+            } else {
+                m.box(x0 - 2, y1 - 16, hz - 2, x1 + 2, y1 - 8, hz + 2, 0xc8c8c0, w3d::kPlastic);
+            }
+        }
+    }
+}
+
 uint64_t Game::levelLookSignature(size_t li) const {
     const LevelData& l = levels[li];
     uint64_t h = 1469598103934665603ull;
@@ -1493,27 +1521,12 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
         ring(3.2f + (hs & 3) * 0.4f, 0.35f, 0x8a8478);
         ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, 0x0c0b0a);
     }
-    for (const Door& d : doors) {
-        if (d.broken) {
-            continue;
-        }
-        const IRect r = d.rect();
-        // Inset across the thickness: an open leaf slides into the wall and must not share its faces.
-        const bool thinX = r.width < r.height;
-        const float x0 = static_cast<float>(r.x) + (thinX ? 0.75f : 0), y0 = static_cast<float>(r.y) + (thinX ? 0 : 0.75f);
-        const float x1 = static_cast<float>(r.x + r.width) - (thinX ? 0.75f : 0), y1 = static_cast<float>(r.y + r.height) - (thinX ? 0 : 0.75f);
-        if (d.sealed) {
-            m.box(x0, y0, 0, x1, y1, kDoorH, 0xa02a22, w3d::kDiamond);
-        } else {
-            m.box(x0, y0, 0, x1, y1, kDoorH, d.locked ? 0x7a4a2a : 0x96643a, w3d::kPlanks);
-            // A handle on both faces.
-            const bool alongX = r.width >= r.height;
-            const float hz = kDoorH * 0.5f;
-            if (alongX) {
-                m.box(x1 - 16, y0 - 2, hz - 2, x1 - 8, y1 + 2, hz + 2, 0xc8c8c0, w3d::kPlastic);
-            } else {
-                m.box(x0 - 2, y1 - 16, hz - 2, x1 + 2, y1 - 8, hz + 2, 0xc8c8c0, w3d::kPlastic);
-            }
+    doorsMesh(m, doors, 0);
+    // The doors of the upper floors drawn from the street: moving things, so drawn here every frame (baked into
+    // their cached meshes, a door opening would rebuild one, and a closing door stayed drawn open).
+    if (curLevel == 0) {
+        for (const UpperMesh& u : uppers_) {
+            doorsMesh(m, levels[static_cast<size_t>(u.level)].doors, kH + 0.5f);
         }
     }
 }

@@ -146,10 +146,11 @@ void Game::renderScene(Canvas& g) {
 
     // Fine blue haze at the vanishing point hides the transition between
     // distant panels and geometry and gives the space volume.
-    int hazeTop = std::max(0, horizon - 46);
-    int hazeBottom = std::min(HEIGHT, horizon + 78);
-    g.fillVerticalGradient(0, hazeTop, WIDTH, std::max(1, hazeBottom - hazeTop),
-                           RGBA(28, 48, 68, 0), RGBA(80, 112, 132, 34));
+    // Thickest at the horizon and fading out both ways: it used to run from nothing above to its full strength at
+    // its lower edge and stop there, a hard band across the view (darker below it), plainest at dusk, night and in fog.
+    // (Unclamped: off the top or bottom of the screen the canvas clips it, and the fade keeps its slope.)
+    g.fillVerticalGradient(0, horizon - 46, WIDTH, 46, RGBA(80, 112, 132, 0), RGBA(80, 112, 132, 34));
+    g.fillVerticalGradient(0, horizon, WIDTH, 78, RGBA(80, 112, 132, 34), RGBA(80, 112, 132, 0));
     drawDoorHints(g);
     drawTracers(g);
 
@@ -1207,7 +1208,8 @@ void Game::drawItemDrops(Canvas& g) const {
                 g.fillRect(sx - r * 0.3, by + r * 0.27, r * 0.6, r * 0.2);
                 break;
             default:
-                drawGrenadeSprite(g, sx, floorY - r * 0.55, r * 0.55, (it.x + it.y) * 0.04, 0.0, it.util);
+                drawGrenadeSprite(g, sx, floorY - r * 0.55, r * 0.55, (it.x + it.y) * 0.04, 0.0, it.util,
+                                  0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(it.x, it.y)));
                 break;
         }
         if (static_cast<int>(i) == near) {
@@ -1244,6 +1246,7 @@ void Game::drawGrenades(Canvas& g) const {
         g.setColor(RGBA(0, 0, 0, static_cast<int>(90 - std::min(60.0, air * 100))));
         g.fillOval(sx - r * 1.1, floorY - r * 0.28, r * 2.2, std::max(2.0, r * 0.5));
         double roll = (gr.x + gr.y) * 0.04 + (gr.h > 0.06 ? timeNow * 9 : 0);
+        const double lit = 0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(gr.x, gr.y));
         double blink = gr.fuse < 0.8 ? (std::sin(timeNow * 28) > 0 ? 1.0 : 0.0)
                 : (std::sin(timeNow * 8) > 0.6 ? 0.8 : 0.0);
         if (gr.kind == loadout::UTIL_DECOY) {
@@ -1258,11 +1261,11 @@ void Game::drawGrenades(Canvas& g) const {
             double bx, by, k;
             g.setTransform(tilt.saved);
             if (tiltPoint(sx, y - r, bx, by, &k)) {
-                drawGrenadeSprite(g, bx, by, r * k, roll, blink, gr.kind);
+                drawGrenadeSprite(g, bx, by, r * k, roll, blink, gr.kind, lit);
             }
             continue;
         }
-        drawGrenadeSprite(g, sx, y - r, r, roll, blink, gr.kind);
+        drawGrenadeSprite(g, sx, y - r, r, roll, blink, gr.kind, lit);
     }
 }
 

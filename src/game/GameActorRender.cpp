@@ -269,8 +269,9 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         look.skin = pal::White;
     }
 
-    if (enemy.dead && settings_.gore && groundTilt->ok) {
-        // A pool spreading under the body for the first few seconds.
+    if (enemy.dead && settings_.gore && groundTilt->ok && !gpuWorldFrame) {
+        // A pool spreading under the body for the first few seconds. (The GPU floor draws the real pool, soft-edged,
+        // from the paint grid: this flat oval on top of it was a pixelated second pool.)
         const double grow = std::min(1.0, enemy.deathT / 4.0);
         const double w = pose.height * (0.18 + 0.5 * std::sqrt(grow));
         g.setColor(RGBA(96, 8, 10, static_cast<int>(200 * pose.alpha)));

@@ -3,7 +3,7 @@
 Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Backlog (open)
-- **[P1] KNOWN_ISSUES batches (user plan, 2026-11-07)**: 1 combat bugs (done, v11.52.0); 2 navigation and traffic (done, v11.53.0); 3 live multi-floor world (done, v11.54.0) (all floors active unless far, stairs walked, outside-shootable upper windows, throwing through windows); 4 rendering (needs a display); 5 guns, models, sound. Each batch: two reviewers (one with context, one fresh), then bump, commit, push.
+- **[P1] KNOWN_ISSUES batches (user plan, 2026-11-07)**: 1 combat bugs (done, v11.52.0); 2 navigation and traffic (done, v11.53.0); 3 live multi-floor world (done, v11.54.0); 4 rendering (done, v11.55.0) (all floors active unless far, stairs walked, outside-shootable upper windows, throwing through windows); 4 rendering (needs a display); 5 guns, models, sound. Each batch: two reviewers (one with context, one fresh), then bump, commit, push.
 - Cache the per-frame paint/zone texture rebuild by a change signature (v11.22.0 review).
 - Guns: the upper receiver of the SMG/sniper/LMG/shotgun is still the M4 slab, the shotgun has the M4 lower; revolver frame and pistol slides are bevelled boxes; flat prism sides on wooden stocks could take a gentle curve.
 - GPU renderer follow-ups (v11.0.0 review): PBO/async readback and an R32F linear-depth target; dirty flag for paint uploads; cached uniform locations; consistent box winding so back faces can be culled; glass in its own mesh (no full rebuild per pane) with falling shards; car/rack/desk silhouettes vs collision; free GL objects before `CloseWindow`; lightning in the sky shader; whiteboards, prints and rain streaks as decals; fade the shadow-map edge.
