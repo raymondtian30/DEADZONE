@@ -55,11 +55,11 @@ pick("shotgun_reload", 500293, len=2.7, fade=0.05)                    # "Shotgun
 pick("mag_click", 441807, t0=0.65, len=0.5, fade=0.05)                 # rifle suppressor being screwed on (cc-by)
 pick("dry_fire_1", 674568, len=0.3, fade=0.03)                        # "9mm Handgun Being Dry Fired"
 pick("dry_fire_2", 725402, len=0.5, fade=0.03)                        # "A rifle being dry fired once"
-for i, p in enumerate((1.0, 0.94, 1.07), 1):                          # "Hitmarker Sound Effect", 3 pitches
-    pick("hit_marker_%d" % i, 322640, len=0.4, fade=0.03, pitch=p)
+for i, fs in enumerate((185611, 185610, 185609), 1):                  # "Metal tick 1/2/3" (kubawolanin, CC0): three takes
+    pick("hit_marker_%d" % i, fs, len=0.2, fade=0.02)
 # --- explosions and weather
 pick("explosion", 67474, len=1.6, fade=0.2)                           # "m67 fragmentation grenade explosion 4"
-pick("flashbang", 165911, len=3.6, fade=0.4, hp=60)                   # placeholder source, see PROGRESS (no real flashbang found)
+pick("flashbang", 609588, len=2.3, fade=0.4)                          # "Firecracker Explosion" (unfa, CC0): a sharp bang with echo
 pick("tinnitus", 541328, len=6.0, fade=1.5)                           # "After Explosion Ears Ringing"
 pick("throw_whoosh", 427823, len=0.8, fade=0.1)                       # "Whoosh #1"
 pick("thunder_far", 581124, len=8.0, fade=1.0)                        # "Distant Thunder 3"

@@ -18,7 +18,7 @@ Used for column says so.
 | dry_fire_2 | A rifle being dry fired once | serøtōnin | cc0 1.0 | https://freesound.org/people/ser%C3%B8t%C5%8Dnin/sounds/725402 |
 | enemy_reload_2 | Machine gun reload | SamsterBirdies | cc0 1.0 | https://freesound.org/people/SamsterBirdies/sounds/363168 |
 | explosion | m67_fragmentation_grenade_explosion_4.flac | qubodup | cc0 1.0 | https://freesound.org/people/qubodup/sounds/67474 |
-| flashbang | Explosion 1.wav | Deganoth | cc0 1.0 | https://freesound.org/people/Deganoth/sounds/165911 |
+| flashbang | Firecracker Explosion | unfa | cc0 1.0 | https://freesound.org/people/unfa/sounds/609588 |
 | glass_1 | Breaking Glass Window.wav | krnash | cc0 1.0 | https://freesound.org/people/krnash/sounds/389793 |
 | glass_2 | Glass Break 1.wav | mccormick_iain | cc0 1.0 | https://freesound.org/people/mccormick_iain/sounds/371094 |
 | glass_3 | window breaking | RangoAnimations | cc0 1.0 | https://freesound.org/people/RangoAnimations/sounds/613879 |
@@ -61,7 +61,9 @@ Used for column says so.
 | gun sources | Silenced Gun Firing - gunshots | fireballuke | cc0 1.0 | https://freesound.org/people/fireballuke/sounds/166493 |
 | gun sources | Silenced Sniper Rifle.flac | qubodup | cc0 1.0 | https://freesound.org/people/qubodup/sounds/182815 |
 | gun sources | Bolt Action Rifle Reload | AugustSandberg | cc0 1.0 | https://freesound.org/people/AugustSandberg/sounds/508747 |
-| hit_marker_1, hit_marker_2, hit_marker_3 | Hitmarker Sound Effect.mp3 | aruscio28 | cc0 1.0 | https://freesound.org/people/aruscio28/sounds/322640 |
+| hit_marker_1 | Metal tick 1 | kubawolanin | cc0 1.0 | https://freesound.org/people/kubawolanin/sounds/185611 |
+| hit_marker_2 | Metal tick 2 | kubawolanin | cc0 1.0 | https://freesound.org/people/kubawolanin/sounds/185610 |
+| hit_marker_3 | Metal tick 3 | kubawolanin | cc0 1.0 | https://freesound.org/people/kubawolanin/sounds/185609 |
 | lock_click_1 | jp_tinypadlock01.flac | JPolito | cc0 1.0 | https://freesound.org/people/JPolito/sounds/391704 |
 | lock_click_2 | jp_tinypadlock03.flac | JPolito | cc0 1.0 | https://freesound.org/people/JPolito/sounds/391702 |
 | lock_click_3 | Inserting a key into a steel padlock (Take A) | ani_music | cc0 1.0 | https://freesound.org/people/ani_music/sounds/632483 |

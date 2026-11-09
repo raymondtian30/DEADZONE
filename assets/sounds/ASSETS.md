@@ -20,10 +20,10 @@ The game also builds a low-pass ("muffled") copy of every sample when it loads. 
 
 | File(s) | Used for |
 |---|---|
-| `real/gun_<class>_in_1..3`, `_out_1..3`, `_far_1..2` | Gunfire by class (`rifle`, `lmg`, `smg`, `pistol`, `revolver`, `shotgun`, `sniper`, `supp_rifle`, `supp_pistol`) with room (in), open-air (out) or distant (far) tails; the suppressed classes have no far set |
+| `real/gun_<class>_in_1..3`, `_out_1..3`, `_far_1..2` | Gunfire by class (`rifle`, `lmg`, `smg`, `pistol`, `revolver`, `shotgun`, `sniper`, `supp_rifle`, `supp_pistol`) with room (in), open-air (out) or distant (far) tails; the suppressed classes' far set is made from their `out_1..2` by `tools/make_supp_far.py` |
 | `gun_<class>_*` (top level), `pistol_shot`, `smg_shot`, `shotgun_shot`, `sniper_shot`, `revolver_shot`, `suppressed_shot`, `gunshot_far`, `step_1..6`, `../gunshot` | Fallbacks, copies of the `real/` files (`--derive` re-copies them) |
-| `../gun-reload`, `enemy_reload_1..2`, `real/reload_pistol`, `shotgun_reload`, `real/shotgun_pump`, `shotgun_pump`, `real/shotgun_shell`, `mag_click`, `dry_fire_1..2`, `hit_marker_1..3` | Gun handling and hit feedback (`hit_marker` is one recording at three pitches) |
-| `explosion`, `flashbang`, `tinnitus`, `throw_whoosh`, `thunder_far`, `thunder_close`, `rain_loop` | Grenades, flashbang (a placeholder explosion), the ringing after it, throws, weather. `rain_loop` is a seamless loop that replaces the synthesised rain bed |
+| `../gun-reload`, `enemy_reload_1..2`, `real/reload_pistol`, `shotgun_reload`, `real/shotgun_pump`, `shotgun_pump`, `real/shotgun_shell`, `mag_click`, `dry_fire_1..2`, `hit_marker_1..3` | Gun handling and hit feedback (`hit_marker_1..3` are three metal-tick recordings) |
+| `explosion`, `flashbang`, `tinnitus`, `throw_whoosh`, `thunder_far`, `thunder_close`, `rain_loop` | Grenades, flashbang (a firecracker bang with echo: no real flashbang recording found), the ringing after it, throws, weather. `rain_loop` is a seamless loop that replaces the synthesised rain bed |
 | `door_open`, `door_kick`, `door_slam`, `glass_1..3`, `lock_click_1..3`, `lock_open` | Doors, breaking glass and lamps, lockpicking |
 | `pain_1..4`, `death_1..2`, `radio_static_1..3` | Enemy cries and radio squelch |
 | `real/step_<surface>_1..5` | Footsteps on `concrete`, `gravel`, `grass`, `wood`, `metal`, `carpet`, `tile`, `puddle` |
