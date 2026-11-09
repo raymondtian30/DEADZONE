@@ -33,11 +33,12 @@ def build():
 
     # ---- stock (walnut, sporting wrist) ----
     # (Matched to a reference photo: the comb drops only a little from the receiver; the butt is about 130 mm tall.)
-    stock = slab([(REC_R + 2, 13), (REC_R - 40, 10), (-400, -4), (-404, -6), (-404, -134), (-398, -136),
+    # (The comb drops away from the sight line: level with it, its top filled the view when aiming down the rib.)
+    stock = slab([(REC_R + 2, 13), (REC_R - 40, 4), (-400, -16), (-404, -18), (-404, -134), (-398, -136),
                   (-200, -86), (-110, -64), (-80, -54), (REC_R + 2, -40)], -19, 19)
     stock = rounded(stock, 7.0, axis="y")
     body.add(stock, "wood")
-    body.add(box(-416, -404, -20, 20, -138, -4), "rubber")                # recoil pad
+    body.add(box(-416, -404, -20, 20, -138, -16), "rubber")               # recoil pad
     body.add(swivel(-330, -118), "steel")
 
     # ---- barrel, rib, magazine tube ----

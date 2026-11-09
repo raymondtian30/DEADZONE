@@ -236,8 +236,8 @@ inline bool fits(int weapon, int id) {
 }
 
 // The rails a gun has as it comes, like the real gun: the M4 and the M249 have them all round, the M24 a scope base
-// and a fore-end rail, the Glock 18 a rail under its frame, the rest none (the AK-74, MP5 and 870 take an optic mount
-// and a handguard rail kit as attachments).
+// and a fore-end rail, the Glock 18, USP, Five-seveN, Desert Eagle and M9 (an M9A3-style dust cover) a rail under the
+// frame, the revolver none (the AK-74, MP5 and 870 take an optic mount and a handguard rail kit as attachments).
 enum RailBit : unsigned { RAIL_TOP = 1u, RAIL_SIDES = 2u, RAIL_UNDER = 4u };
 inline unsigned nativeRails(int weapon) {
     switch (weapon) {
@@ -262,6 +262,7 @@ inline unsigned nativeRails(int weapon) {
         case loadout::USP: return RAIL_UNDER;
         case loadout::SNIPER: return RAIL_TOP | RAIL_UNDER;
         case loadout::MACHINE_PISTOL: return RAIL_UNDER;
+        case loadout::M9: return RAIL_UNDER;            // an M9A3-style dust-cover rail: a light or a laser under it
         default: return 0u;
     }
 }

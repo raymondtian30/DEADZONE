@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
             p.magnifierIn = std::getenv("GV_MAGIN") != nullptr;
             p.reload = reloadT;
             p.suppressor = can || (view == 1 && id == loadout::M4);
+            p.supportBehind = view == 1;   // aimed, as the game sets it
             gunmodel::Result gun = gunmodel::build(p);
             if (bare) {
                 auto& ps = gun.model.polys;

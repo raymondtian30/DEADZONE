@@ -31,6 +31,8 @@ struct Params {
     double shellFrom = 0.1, shellTo = 0.9, shellBack = 0.1;
     bool firingHand = true;       // false while that hand is throwing a grenade
     double hammer = 0;            // revolver hammer drawn back 0..1
+    double cylinderTurn = 0;      // revolver: how far the cylinder has turned (radians; a chamber is 60 degrees)
+    double triggerPull = 0;       // 0 forward .. 1 squeezed back (a shot)
     double boltLift = 0;          // bolt action: handle turned up 0..1 (it unlocks before it can come back)
     double boltBack = 0;          // bolt action: bolt drawn back (cm)
     int liveRounds = 0;           // revolver reload: live rounds kept in the cylinder (the rest are spent cases)

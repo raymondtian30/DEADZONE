@@ -506,6 +506,14 @@ gunmodel::Params Game::viewmodelParams() const {
     const bool pistolLike = wd.style == loadout::GunStyle::Pistol || wd.style == loadout::GunStyle::MachinePistol;
     p.slide = pistolLike ? slideKick * 3.2 : 0.0;
     p.hammer = wd.style == loadout::GunStyle::Revolver ? slideKick : 0.0;
+    // Squeezed for the shot, let forward as the kick dies: in quarter steps, so automatic fire does not rebuild the
+    // held gun every frame (the trigger is part of the model's cache key).
+    p.triggerPull = std::round(std::clamp(slideKick * 1.6, 0.0, 1.0) * 4.0) / 4.0;
+    if (wd.style == loadout::GunStyle::Revolver && !player.reloading) {   // (a reload steps the chambers itself)
+        // A chamber (60 degrees) a shot, turning as the hammer comes back down after it.
+        const int fired = std::max(0, wd.magSize - player.mag[player.weapon]);
+        p.cylinderTurn = (fired - std::clamp(slideKick, 0.0, 1.0)) * (kPi / 3.0);
+    }
     if (boltAction()) {
         p.boltLift = boltLift();
         p.boltBack = boltBack();
@@ -803,6 +811,7 @@ void gunKey(const gunmodel::Params& p, std::vector<uint8_t>& k) {
     put(p.weapon); put(p.suppressor); put(p.canOff); put(p.canSpin); put(p.slide); put(p.pump); put(p.supportBlend);
     put(p.supportBehind); put(p.reload); put(p.shells); put(p.shellFrom); put(p.shellTo); put(p.shellBack);
     put(p.firingHand); put(p.hammer); put(p.boltLift); put(p.boltBack); put(p.liveRounds);
+    put(p.cylinderTurn); put(p.triggerPull);   // (a shot turns the cylinder and pulls the trigger: rebuild for them)
     for (int s = 0; s < attach::SLOT_COUNT; s++) {
         put(p.fit.id[s]);
         put(p.fit.skin[s]);

@@ -5868,7 +5868,11 @@ TEST(lasers_and_lights_go_on_any_handguard_rail_and_grips_only_underneath) {
     attach::Fit m9;
     m9[attach::LASER] = attach::LASER_RED;
     m9.clampMounts(M9);
-    CHECK(m9[attach::LASER] == attach::NONE);
+    CHECK(m9[attach::LASER] == attach::LASER_RED && m9.laserSide == attach::SIDE_BOTTOM);   // its under rail
+    attach::Fit rev;
+    rev[attach::LASER] = attach::LASER_RED;
+    rev.clampMounts(REVOLVER);
+    CHECK(rev[attach::LASER] == attach::NONE);   // a revolver has no rail at all
 }
 
 TEST(a_rail_carries_several_parts_when_they_fit_and_a_full_rail_refuses_more) {
@@ -6479,7 +6483,7 @@ TEST(real_rails_decide_what_fits) {
     CHECK(nativeRails(loadout::SHOTGUN) == 0u);
     CHECK(nativeRails(loadout::SNIPER) == (RAIL_TOP | RAIL_UNDER));
     CHECK(nativeRails(loadout::LMG) == (RAIL_TOP | RAIL_SIDES | RAIL_UNDER));
-    CHECK(nativeRails(loadout::M9) == 0u);
+    CHECK(nativeRails(loadout::M9) == RAIL_UNDER);   // an M9A3-style dust-cover rail
     CHECK(nativeRails(loadout::REVOLVER) == 0u);
     CHECK(nativeRails(loadout::MACHINE_PISTOL) == RAIL_UNDER);
     Fit ak;
@@ -6493,7 +6497,7 @@ TEST(real_rails_decide_what_fits) {
     CHECK(!m4.canFit(loadout::M4, OPTIC_MOUNT));   // it has rails of its own
     CHECK(!m4.canFit(loadout::M4, RAIL_KIT));
     Fit m9, glock;
-    CHECK(!m9.canFit(loadout::M9, LASER_RED));
+    CHECK(m9.canFit(loadout::M9, LASER_RED) && !m9.canFit(loadout::M9, VERTICAL_GRIP) && !m9.canFit(loadout::M9, RED_DOT));
     CHECK(glock.canFit(loadout::MACHINE_PISTOL, LASER_RED));
     CHECK(!glock.canFit(loadout::MACHINE_PISTOL, RED_DOT));
 }
@@ -8783,6 +8787,95 @@ TEST(fps_models_dir_is_honoured_for_melee_and_grenades) {
     fs::remove_all(root, ec);
 }
 
+TEST(a_shotguns_rails_and_laser_rack_back_with_the_pump) {
+    gunmodel::Params p;
+    p.weapon = loadout::SHOTGUN;
+    p.fit[attach::RAIL] = attach::RAIL_KIT;
+    p.fit[attach::LASER] = attach::LASER_RED;
+    p.fit.clampMounts(loadout::SHOTGUN);
+    CHECK(p.fit[attach::LASER] == attach::LASER_RED);
+    const m3::V3 at = gunmodel::build(p).laserLens;
+    p.pump = 6;
+    const m3::V3 back = gunmodel::build(p).laserLens;
+    CHECK_MSG(std::fabs((at.z - back.z) - 0.06) < 0.006, "laser moved %.3f m", at.z - back.z);   // 6 cm, with the forend (model in metres)
+}
+
+TEST(the_revolver_cylinder_turns_a_chamber_a_shot) {
+    // The cylinder's geometry: a sixth of a turn changes it, a whole turn puts it back.
+    auto sum = [](const gunmodel::Result& r) {
+        double s = 0;
+        for (const m3::Poly3& q : r.model.polys) {
+            for (int k = 0; k < q.n; k++) {
+                s += q.p[k].x * 1.7 + q.p[k].y * 3.1;
+            }
+        }
+        return s;
+    };
+    gunmodel::Params p;
+    p.weapon = loadout::REVOLVER;
+    const double a = sum(gunmodel::build(p));
+    p.cylinderTurn = cfg::kPi / 3;
+    const double b = sum(gunmodel::build(p));
+    p.cylinderTurn = 2 * cfg::kPi;
+    const double c = sum(gunmodel::build(p));
+    CHECK(std::fabs(a - b) > 1e-4);
+    CHECK(std::fabs(a - c) < 1e-6 * std::max(1.0, std::fabs(a)));
+}
+
+TEST(a_triggers_goes_back_on_a_shot) {
+    // A model-file gun's trigger: squeezed, the model changes (the trigger slides back); let go, it is back.
+    auto sum = [](const gunmodel::Result& r) {
+        double s = 0;
+        for (const m3::Poly3& q : r.model.polys) {
+            for (int k = 0; k < q.n; k++) {
+                s += q.p[k].z;
+            }
+        }
+        return s;
+    };
+    for (int w : {loadout::M4, loadout::M9}) {
+        gunmodel::Params p;
+        p.weapon = w;
+        const double a = sum(gunmodel::build(p));
+        p.triggerPull = 1;
+        const double b = sum(gunmodel::build(p));
+        CHECK_MSG(b < a - 1e-6, "weapon %d trigger did not move", w);
+    }
+}
+
+TEST(the_m9s_rail_shows_and_an_aimed_shotgun_leaves_its_stock_out) {
+    // The M9 (model file, plain dust cover) gets a rail strip drawn under the frame: more polygons than a revolver-like
+    // bare frame would have, and they survive the model's own parts replacing the built-in ones.
+    gunmodel::Params m9;
+    m9.weapon = loadout::M9;
+    size_t low = 0;
+    for (const m3::Poly3& q : gunmodel::build(m9).model.polys) {
+        bool in = q.n > 0;
+        for (int k = 0; k < q.n && in; k++) {   // wholly inside the rail's teeth (metres): under the dust cover
+            in = q.p[k].y >= -0.0395 && q.p[k].y <= -0.0325 && std::fabs(q.p[k].x) <= 0.0096;
+        }
+        low += in;
+    }
+    CHECK_MSG(low >= 10, "%zu polygons in the rail band", low);
+    // Aimed, a shotgun's body has nothing left more than 12 cm behind the trigger; from the hip the stock is there.
+    gunmodel::Params sg;
+    sg.weapon = loadout::SHOTGUN;
+    auto behind = [](const gunmodel::Result& r) {
+        size_t n = 0;
+        for (const m3::Poly3& q : r.model.polys) {
+            bool all = q.layer == 0;
+            for (int k = 0; k < q.n && all; k++) {
+                all = q.p[k].z < -0.12;
+            }
+            n += all;
+        }
+        return n;
+    };
+    CHECK(behind(gunmodel::build(sg)) > 20);
+    sg.supportBehind = true;
+    CHECK(behind(gunmodel::build(sg)) == 0);
+}
+
 TEST(building_shells_are_closed) {
     int checked = 0, bad = 0;
     for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
@@ -10245,10 +10338,12 @@ TEST(gunsmith_dots_show_only_where_something_can_go) {
     Profile& prof = t.profile();
     MainMenu menu;
     double x, y;
-    menu.gunsmithFrameForTest(t.game, prof, M9, 0, 0, false, false);
+    menu.gunsmithFrameForTest(t.game, prof, REVOLVER, 0, 0, false, false);
     for (int i = 0; i < 4; i++) {
-        CHECK_MSG(!menu.smithSpot(i, x, y), "M9 rail dot %d", i);   // no rails and no mounts for the M9
+        CHECK_MSG(!menu.smithSpot(i, x, y), "revolver rail dot %d", i);   // no rails and no mounts for the revolver
     }
+    menu.gunsmithFrameForTest(t.game, prof, M9, 0, 0, false, false);
+    CHECK(menu.smithSpot(3, x, y));   // the M9's under rail
     menu.gunsmithFrameForTest(t.game, prof, AK, 0, 0, false, false);
     CHECK(menu.smithSpot(0, x, y) && menu.smithSpot(1, x, y) && menu.smithSpot(3, x, y));   // where a mount or kit goes
     menu.gunsmithFrameForTest(t.game, prof, MACHINE_PISTOL, 0, 0, false, false);

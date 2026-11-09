@@ -45,6 +45,7 @@ constexpr double kDeg = 3.14159265358979 / 180.0;
 // Builder with centimetre coordinates. Boxes come out with small bevelled edges (machined parts, not blocks).
 struct B {
     m3::Model M;
+    size_t bodyEnd = SIZE_MAX;   // a model-file long gun: its body's polygons are M.polys[0, bodyEnd)
     B() { M.bevel = 0.0032; }
 
     static V3 v(double x, double y, double z) { return {x * kCm, y * kCm, z * kCm}; }
@@ -747,7 +748,16 @@ void prepareParts(std::vector<gltf::Tri> (&parts)[kGunPartCount], std::map<std::
             parts[k].clear();
         }
     }
-    gltf::simplify(parts[0], kGunBodyTriangles);
+    // (align.txt body_tris: a lighter budget for a body whose detail costs more frame time than it shows)
+    size_t bodyBudget = kGunBodyTriangles;
+    if (over.count("body_tris")) {
+        if (over["body_tris"] > 500) {
+            bodyBudget = static_cast<size_t>(over["body_tris"]);
+        } else {
+            std::fprintf(stderr, "%s: body_tris %.0f is too low (over 500 wanted); kept %zu\n", dir.c_str(), over["body_tris"], kGunBodyTriangles);
+        }
+    }
+    gltf::simplify(parts[0], bodyBudget);
     for (int k = 1; k < kGunPartCount; k++) {
         gltf::simplify(parts[k], kGunPartTriangles);
     }
@@ -1565,6 +1575,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     if (cg) {
         b.M.polys.clear();
         b.M.append(cg->body);
+        b.bodyEnd = b.M.polys.size();
         const attachmodel::Part* drum = fitted(p, attach::MAG) == attach::DRUM_MAG ? fileAttach(attach::DRUM_MAG) : nullptr;
         if (mr.magShown && drum != nullptr && cg->hasMag) {
             // A drum: its feed tower in the well (its top at the magazine's feed lips), dropping out the same way.
@@ -1597,7 +1608,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             const Mat3 lift = s.bolt ? Mat3::rotZ(p.boltLift * 62.0 * kDeg) : Mat3{};
             b.M.appendXf(cg->handle, lift, B::v(0, 0, -(reloadRack(p.reload) * 7.0 + p.slide + p.boltBack)));
         }
-        b.M.append(cg->trigger);
+        b.M.appendXf(cg->trigger, Mat3{}, B::v(0, 0, -0.6 * p.triggerPull));   // squeezed back a little on a shot
         if (opticId == attach::NONE && s.optic == 1) {
             // A tritium dot on the front post, as on the built-in iron sights (the post's top is the aim line).
             const double top = cg->aimH, fz = cg->frontZ;
@@ -1618,7 +1629,9 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     // Handguard rails: on a model-file gun attach::railGeom already gives the model's own rail (setRailGeom), so the
     // rule positions are used as they are; only the rail faces' distance from the bore comes from the model.
     const bool modelRail = cg && cg->hasRail;
-    auto rz = [](double z) { return z; };
+    // On a pump gun the handguard rails are on the forend: they (and what is clamped to them) rack back with it.
+    const double pumpShift = (s.pump && fitted(p, attach::RAIL) == attach::RAIL_KIT) ? -p.pump : 0.0;
+    auto rz = [pumpShift](double z) { return z + pumpShift; };
 
     // ---- optics ----
     if (opticId != attach::NONE) {
@@ -1700,11 +1713,11 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         if (fitted(p, attach::RAIL) == attach::RAIL_KIT) {
             SkinScope skin(b, p, attach::RAIL);
             const double side = modelRail ? cg->railSide : 4.3, under = modelRail ? cg->railUnder : -4.3;
-            strip(side, 0.4, rg.r0, rg.r1, 1);
-            strip(-side, 0.4, rg.r0, rg.r1, 1);
-            strip(0, under, rg.r0, rg.underEnd(), 2);
+            strip(side, 0.4, rz(rg.r0), rz(rg.r1), 1);
+            strip(-side, 0.4, rz(rg.r0), rz(rg.r1), 1);
+            strip(0, under, rz(rg.r0), rz(rg.underEnd()), 2);
             // the clamp bands round the handguard that hold the rails on
-            for (double z : {rg.r0 + 1.0, rg.r1 - 2.0}) {
+            for (double z : {rz(rg.r0 + 1.0), rz(rg.r1 - 2.0)}) {
                 b.box(-side - 0.2, under - 0.2, z, side + 0.2, 1.4, z + 1.0, ribCol);
             }
         }
@@ -2104,6 +2117,22 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         const auto mg = gripAt(gripLen * 0.55, 0);   // the magazine in the grip
         out.magSpot = B::v(0, mg.first, mg.second);
     }
+    // A handgun with an under rail shows it: a short Picatinny strip under the dust cover, where a light or a laser
+    // clamps (they used to sit on the bare frame).
+    // (Kept through a model-file frame, whose polygons replace the built-in ones; only where the model has no rail of
+    // its own: the M9's file has a plain dust cover, the Glock, USP, Five-seveN and Desert Eagle files have rails.)
+    if ((attach::nativeRails(p.weapon) & attach::RAIL_UNDER) && (hgun == nullptr || p.weapon == loadout::M9)) {
+        keep([&] {
+            const double y = (revolver ? -2.6 : -3.9) + 0.6;
+            const double z0 = rg.r1 > rg.r0 ? rg.r0 : rg.partRef - 0.5, z1 = rg.r1 > rg.r0 ? rg.r1 : rg.partRef + 5.0;
+            const RGBA railCol(30, 31, 35), ribCol(44, 46, 52);
+            for (int k = 0; k <= static_cast<int>((z1 - z0) / attach::kNotch); k++) {
+                const double z = z0 + k * attach::kNotch;
+                b.box(-0.95, y - 0.6, z, 0.95, y, std::min(z1, z + attach::kNotch * 0.55), railCol);
+            }
+            b.box(-0.8, y - 0.05, z0, 0.8, y + 0.35, z1, ribCol);
+        });
+    }
     {
         // Lasers and flashlights clamp to the right, left or under rail of the frame, wherever they were put.
         static const double sideX[4] = {2.5, -2.5, 0.0, 0.0};
@@ -2329,7 +2358,7 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
         }
         b.M.polys.clear();
         b.M.append(hgun->part[kFrame]);
-        b.M.append(hgun->part[kHTrigger]);
+        b.M.appendXf(hgun->part[kHTrigger], Mat3{}, B::v(0, 0, -0.45 * p.triggerPull));   // squeezed back on a shot
         b.M.appendXf(hgun->part[kSlide], Mat3{}, B::v(0, 0, -p.slide));
         if (opticId == attach::NONE) {
             b.M.appendXf(hgun->part[kRearSight], Mat3{}, B::v(0, 0, revolver ? 0.0 : -p.slide));
@@ -2345,7 +2374,11 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             const RevolverReload rr = revolverReload(p);
             const Mat3 r = Mat3::rotZ(rr.swingAngle());
             const V3 pivot = B::v(RevolverReload::kPivotX, RevolverReload::kPivotY, 0);
-            b.M.appendXf(hgun->part[kCylinder], r, pivot - r.mul(pivot));
+            // First the turn of the cylinder about its own axis (a chamber a shot), then the swing out on the crane.
+            const Mat3 spin = Mat3::rotZ(p.cylinderTurn);
+            const V3 axis = B::v(0, hgun->cylY, 0);
+            const V3 spinT = axis - spin.mul(axis);
+            b.M.appendXf(hgun->part[kCylinder], r * spin, r.mul(spinT) + pivot - r.mul(pivot));
         } else if (mr.magShown) {
             const int mk = extMag && hgun->has[kHMagExt] ? kHMagExt : kHMag;
             b.M.appendXf(hgun->part[mk], Mat3{}, B::v(0, -pd * std::cos(kLean), -pd * std::sin(kLean)));   // down the grip
@@ -2478,7 +2511,26 @@ Result build(const Params& p) {
     }
     // Where the muzzle device is clicked: just above the barrel near its end (the fitted device moves the tip).
     out.muzzleSpot = out.muzzle + B::v(0, 3.4, -3.0);
+    const size_t bodyEnd = std::min(b.bodyEnd, b.M.polys.size());
     out.model = std::move(b.M);
+    if (p.supportBehind && (wd.style == loadout::GunStyle::Shotgun) && bodyEnd > 0 && bodyEnd != SIZE_MAX) {
+        // Aiming down a shotgun's low rib the eye is just over the stock, which ran from under it to the receiver
+        // and filled the lower half of the view: the stock behind the wrist is left out (the hands stay).
+        const double cut = -12.0 * kCm;
+        auto& polys = out.model.polys;
+        // (only the body's own polygons: a magnifier slid back over the wrist keeps its eyepiece)
+        polys.erase(std::remove_if(polys.begin(), polys.begin() + static_cast<std::ptrdiff_t>(bodyEnd), [&](const m3::Poly3& q) {
+            if (q.layer != 0) {
+                return false;
+            }
+            for (int k = 0; k < q.n; k++) {
+                if (q.p[k].z >= cut) {
+                    return false;
+                }
+            }
+            return true;
+        }), polys.begin() + static_cast<std::ptrdiff_t>(bodyEnd));
+    }
     finish(out.model);
     return out;
 }
