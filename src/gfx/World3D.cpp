@@ -45,7 +45,13 @@ constexpr float kScale[kMatCount] = {256, 128, 112, 300, 160, 200, 260, 64, 96, 
 const char* const kMatName[kMatCount] = {"plastic", "studs", "brick", "concrete", "planks", "grass", "asphalt",
                                          "diamond", "corrugated", "fabric", "tiles", "carpet", "gravel", "leaves",
                                          "ceiling", "glass", "pavers", "water", "rubber", "plaster"};
-constexpr float kPhotoScale[kMatCount] = {0, 0, 40, 90, 90, 90, 100, 50, 70, 30, 80, 100, 50, 0, 155, 0, 60, 0, 60, 120};
+constexpr float kPhotoScale[kMatCount] = {0, 0, 62, 90, 90, 90, 100, 50, 70, 30, 80, 100, 50, 0, 155, 0, 60, 0, 60, 120};
+// 1: the game colours this material itself (painted plaster, concrete, carpet, sheet metal): the photo becomes grey
+// detail under that colour. 0: the photo keeps its own colour (brick, wood, grass, asphalt ...).
+constexpr int kPhotoPainted[kMatCount] = {0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1};
+// 1: random-looking, so a second, larger sample may be mixed in to hide the repeat; 0: a pattern (bricks, tiles,
+// planks ...) whose second sample would draw a ghost grid over the first.
+constexpr float kDetile[kMatCount] = {0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1};
 float gScale[kMatCount];   // what the shader is given: kScale, or kPhotoScale where a photo loaded
 std::string gTextureDir;
 
@@ -112,6 +118,7 @@ uniform int uNL;
 uniform vec4 uLP[32];
 uniform vec3 uLC[32];
 uniform float uScale[20];
+uniform float uDetile[20];
 uniform float uShadowTexel;
 uniform int uGlassPass;
 out vec4 frag;
@@ -198,7 +205,7 @@ void main() {
     // light/dark variation, so a texture tiled across a big wall or a street does not show its grid.
     float macro = pNoise((vPos.xy + vec2(vPos.z * 0.7, -vPos.z * 0.4)) * 0.0045);
     vec4 tex2 = texture(uAlb, vec3(uv * 0.41 + vec2(0.37, 0.61), float(vMat)));
-    tex.rgb = mix(tex.rgb, tex2.rgb, 0.45 * smoothstep(0.3, 0.8, macro));
+    tex.rgb = mix(tex.rgb, tex2.rgb, 0.45 * smoothstep(0.3, 0.8, macro) * uDetile[vMat]);
     tex.rgb *= 0.88 + 0.24 * pNoise((vPos.xy - vec2(vPos.z, vPos.z * 0.6)) * 0.0021);
     vec3 alb = mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
 
@@ -934,7 +941,7 @@ bool Renderer::Impl::init() {
 // itself (tint, e.g. painted plaster), the photo is turned to grey detail around a light mean so that colour shows.
 void setTextureDir(const std::string& dir) { gTextureDir = dir; }
 
-static bool loadPhotoMaterial(Mat m, float tint, uint8_t* a, uint8_t* n) {
+static bool loadPhotoMaterial(Mat m, uint8_t* a, uint8_t* n) {
     gScale[m] = kScale[m];
     if (kPhotoScale[m] <= 0 || gTextureDir.empty()) {
         return false;
@@ -960,17 +967,18 @@ static bool loadPhotoMaterial(Mat m, float tint, uint8_t* a, uint8_t* n) {
             mean += (c[i * 4] * 0.2126 + c[i * 4 + 1] * 0.7152 + c[i * 4 + 2] * 0.0722) / 255.0;
         }
         mean = std::max(0.05, mean / static_cast<double>(count));
-        const bool grey = tint > 0.35f;
+        const bool grey = kPhotoPainted[m] != 0;
+        const float k = static_cast<float>(std::min(0.82 / mean, 1.5));   // contrast kept, a dark photo not blown out
         for (size_t i = 0; i < count; i++) {
             float rr = c[i * 4] / 255.0f, gg = c[i * 4 + 1] / 255.0f, bb = c[i * 4 + 2] / 255.0f;
             if (grey) {
-                const float l = static_cast<float>((rr * 0.2126f + gg * 0.7152f + bb * 0.0722f) / mean * 0.82);
+                const float l = 0.82f + (rr * 0.2126f + gg * 0.7152f + bb * 0.0722f - static_cast<float>(mean)) * k;
                 rr = gg = bb = l;
             }
             a[i * 4 + 0] = static_cast<uint8_t>(clamp01(rr) * 255);
             a[i * 4 + 1] = static_cast<uint8_t>(clamp01(gg) * 255);
             a[i * 4 + 2] = static_cast<uint8_t>(clamp01(bb) * 255);
-            a[i * 4 + 3] = static_cast<uint8_t>(clamp01(grey ? tint : 0.0f) * 255);
+            a[i * 4 + 3] = grey ? 255 : 0;   // how much the game's colour tints it
             n[i * 4 + 0] = q[i * 4 + 0];
             n[i * 4 + 1] = q[i * 4 + 1];
             n[i * 4 + 2] = q[i * 4 + 2];
@@ -992,9 +1000,11 @@ void Renderer::Impl::buildMaterials() {
     for (int m = 0; m < kMatCount; m++) {
         uint8_t* a = alb.data() + static_cast<size_t>(m) * kTex * kTex * 4;
         uint8_t* n = nrm.data() + static_cast<size_t>(m) * kTex * kTex * 4;
-        // The procedural texture (always made: it gives the material's tint too).
+        if (loadPhotoMaterial(static_cast<Mat>(m), a, n)) {
+            continue;
+        }
+        // No photo: the procedural texture.
         std::vector<float> gloss(static_cast<size_t>(kProc) * kProc);
-        double tintSum = 0;
         for (int y = 0; y < kProc; y++) {
             for (int x = 0; x < kProc; x++) {
                 const Texel t = texelOf(static_cast<Mat>(m), x, y);
@@ -1005,7 +1015,6 @@ void Renderer::Impl::buildMaterials() {
                 pa[i * 4 + 3] = static_cast<uint8_t>(clamp01(t.tint) * 255);
                 height[i] = t.height;
                 gloss[i] = t.gloss;
-                tintSum += t.tint;
             }
         }
         const float k = kBump[m];
@@ -1023,10 +1032,6 @@ void Renderer::Impl::buildMaterials() {
                 pn[i * 4 + 2] = static_cast<uint8_t>((1 / len * 0.5f + 0.5f) * 255);
                 pn[i * 4 + 3] = static_cast<uint8_t>(clamp01(gloss[i]) * 255);
             }
-        }
-        const float tint = static_cast<float>(tintSum / (static_cast<double>(kProc) * kProc));
-        if (loadPhotoMaterial(static_cast<Mat>(m), tint, a, n)) {
-            continue;
         }
         // No photo: the procedural one, scaled up (wrapping, bilinear).
         for (int pass = 0; pass < 2; pass++) {
@@ -1391,6 +1396,7 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uRain"), v.rain);
         glUniform1f(I.loc(p, "uFogGlow"), v.fogGlow);
         glUniform1fv(I.loc(p, "uScale"), kMatCount, gScale);
+        glUniform1fv(I.loc(p, "uDetile"), kMatCount, kDetile);
         glUniform1f(I.loc(p, "uShadowTexel"), 1.0f / kShadowSize);
         const int nl = std::min(kMaxLights, static_cast<int>(v.lights.size()));
         float lp[kMaxLights * 4], lc[kMaxLights * 3];

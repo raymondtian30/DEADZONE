@@ -68,7 +68,7 @@ def main():
         sys.exit(1)
     root = sys.argv[1]
     only = sys.argv[2:]
-    out = os.path.join("assets", "textures")
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "textures")
     os.makedirs(out, exist_ok=True)
     done = []
     for mat, asset in ASSETS.items():
@@ -80,7 +80,7 @@ def main():
     with open(os.path.join(out, "SOURCES.md"), "w") as f:
         f.write("# Surface textures\n\nPhoto-scanned materials from https://ambientcg.com (CC0 1.0, public domain), "
                 "1K JPG sets reduced to 512 x 512 PNG by tools/fetch_textures.py.\n\n| Material | ambientCG asset |\n|---|---|\n")
-        for mat, asset in ASSETS.items():
+        for mat, asset in done:
             f.write("| %s | [%s](https://ambientcg.com/view?id=%s) |\n" % (mat, asset, asset))
     print("wrote", len(done), "materials to", out)
 
