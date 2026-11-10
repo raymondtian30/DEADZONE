@@ -39,19 +39,19 @@ constexpr int kMaxLights = 32;
 
 // World units covered by one repeat of each material's texture (the procedural ones).
 constexpr float kScale[kMatCount] = {256, 128, 112, 300, 160, 200, 260, 64, 96, 48, 160,
-                                     120, 120, 90, 128, 256, 128, 300, 100, 256};
+                                     120, 120, 90, 128, 256, 128, 300, 100, 256, 1, 60};
 // The photo texture files (assets/textures/<name>_color/_normal/_rough.png) and the world units one of them covers:
 // their real sizes (about 43 units to a metre). 0: no photo for that material.
 const char* const kMatName[kMatCount] = {"plastic", "studs", "brick", "concrete", "planks", "grass", "asphalt",
                                          "diamond", "corrugated", "fabric", "tiles", "carpet", "gravel", "leaves",
-                                         "ceiling", "glass", "pavers", "water", "rubber", "plaster"};
-constexpr float kPhotoScale[kMatCount] = {0, 0, 62, 90, 90, 90, 100, 50, 70, 30, 80, 100, 50, 0, 155, 0, 60, 0, 60, 120};
+                                         "ceiling", "glass", "pavers", "water", "rubber", "plaster", "foliage", "bark"};
+constexpr float kPhotoScale[kMatCount] = {0, 0, 62, 90, 90, 90, 100, 50, 70, 30, 80, 100, 50, 0, 155, 0, 60, 0, 60, 120, 0, 45};
 // 1: the game colours this material itself (painted plaster, concrete, carpet, sheet metal): the photo becomes grey
 // detail under that colour. 0: the photo keeps its own colour (brick, wood, grass, asphalt ...).
-constexpr int kPhotoPainted[kMatCount] = {0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1};
+constexpr int kPhotoPainted[kMatCount] = {0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0};
 // 1: random-looking, so a second, larger sample may be mixed in to hide the repeat; 0: a pattern (bricks, tiles,
 // planks ...) whose second sample would draw a ghost grid over the first.
-constexpr float kDetile[kMatCount] = {0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1};
+constexpr float kDetile[kMatCount] = {0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0};
 float gScale[kMatCount];   // what the shader is given: kScale, or kPhotoScale where a photo loaded
 std::string gTextureDir;
 
@@ -113,12 +113,13 @@ uniform float uFlash;
 uniform float uTime;
 uniform float uRain;
 uniform float uFogGlow;   // 0..1: lamps glow in the air (rain, storm, fog; not clear weather)
+uniform float uRainSheet; // 0..1: rain falling between you and what you see (0 under a roof)
 uniform float uWet;
 uniform int uNL;
 uniform vec4 uLP[32];
 uniform vec3 uLC[32];
-uniform float uScale[20];
-uniform float uDetile[20];
+uniform float uScale[22];
+uniform float uDetile[22];
 uniform float uShadowTexel;
 uniform int uGlassPass;
 out vec4 frag;
@@ -149,6 +150,35 @@ float pNoise(vec2 q) {
     return mix(mix(pHash(i), pHash(i + vec2(1, 0)), f.x), mix(pHash(i + vec2(0, 1)), pHash(i + vec2(1, 1)), f.x), f.y);
 }
 bool isBlood(vec4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
+
+
+// Falling rain between the eye and whatever is `dist` away along `dir`: four sheets of streaks at 90, 180, 360 and
+// 720 units, fixed in the world (they part and slide by as you move and turn), each column of streaks its own
+// speed and spacing. Returns how much streak covers this pixel (0..~1).
+float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
+    float acc = 0.0;
+    float ang = atan(dir.y, dir.x);
+    for (int k = 0; k < 4; k++) {
+        float d = 90.0 * pow(2.0, float(k));
+        if (d > dist) break;
+        vec3 q = eye + dir * d;
+        if (q.z < 0.0) continue;   // (below the ground)
+        float fk = float(k);
+        float s = ang * d / 5.0 + q.z * 0.012;   // a column every 5 units across, slanting a little with the wind
+        float column = floor(s);
+        float h = fract(sin(column * 12.9898 + fk * 78.233) * 43758.5453);
+        float x = abs(fract(s) - 0.5 - (h - 0.5) * 0.6);
+        float speed = 330.0 * (0.85 + 0.3 * h);
+        float v = (q.z + t * speed) / (48.0 + 20.0 * h) + h * 13.0;
+        float cell = floor(v);
+        float h2 = fract(sin(cell * 3.17 + column * 1.31 + fk * 4.1) * 1753.3);
+        float f = fract(v);
+        float streak = step(0.55, h2) * smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.55, 0.85, f));
+        float width = 0.05 + 0.06 / (1.0 + fk);
+        acc += streak * (1.0 - smoothstep(width * 0.4, width, x)) * (0.5 / (1.0 + 0.6 * fk));
+    }
+    return acc;
+}
 
 // Raindrops landing on standing water: rings spreading from random points, one per cell per cycle. Returns the
 // tilt they give the surface (xy of a normal offset).
@@ -196,18 +226,29 @@ void main() {
         uv = vec2(vPos.x, -vPos.z); T = vec3(1.0, 0.0, 0.0); B = vec3(0.0, 0.0, -1.0);
     }
     uv /= uScale[vMat];
+    // Leaf cards (kFoliage, 20) carry their own texture coordinates (MeshData::card) and are cut out by the leaves.
+    bool leafCard = vMat == 20;
+    if (leafCard) {
+        uv = vec2(vGlow, vCol.a);
+    }
     vec4 tex = texture(uAlb, vec3(uv, float(vMat)));
+    if (leafCard && tex.a < 0.45) discard;
     vec4 nt = texture(uNrm, vec3(uv, float(vMat)));
     vec3 nm = nt.xyz * 2.0 - 1.0;
     float gloss = nt.a;
     vec3 Np = normalize(T * nm.x + B * nm.y + N * nm.z);
+    if (leafCard) {
+        // Seen from both sides: the face toward the eye; its own bumps are in the colour.
+        N = dot(N, uEye - vPos) < 0.0 ? -N : N;
+        Np = N;
+    }
     // Breaking up the repeat: a second, larger sample of the same material mixed in by a slow noise, and a broad
     // light/dark variation, so a texture tiled across a big wall or a street does not show its grid.
     float macro = pNoise((vPos.xy + vec2(vPos.z * 0.7, -vPos.z * 0.4)) * 0.0045);
     vec4 tex2 = texture(uAlb, vec3(uv * 0.41 + vec2(0.37, 0.61), float(vMat)));
     tex.rgb = mix(tex.rgb, tex2.rgb, 0.45 * smoothstep(0.3, 0.8, macro) * uDetile[vMat]);
     tex.rgb *= 0.88 + 0.24 * pNoise((vPos.xy - vec2(vPos.z, vPos.z * 0.6)) * 0.0021);
-    vec3 alb = mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
+    vec3 alb = leafCard ? tex.rgb * (0.65 + 0.9 * vCol.rgb) : mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
 
     // Floor paint: road lines, carpets, stairs, blood.
     bool ground = N.z > 0.7 && vPos.z < 1.0;
@@ -256,8 +297,17 @@ void main() {
     vec3 V = normalize(uEye - vPos);
     vec3 L = normalize(uSunDir);
     float sh = mix(1.0, shadowAt(), uSunShadow);
+    // Ambient occlusion: light reaches less into the corners where a wall meets the floor and the ceiling (strong
+    // indoors, a softer dark line where an outside wall meets the ground).
+    float ao = 1.0;
+    if (abs(N.z) < 0.3 && !leafCard) {
+        float fz = otherFloor ? abs(vPos.z) - uStorey : vPos.z;
+        ao = mix(0.5, 1.0, smoothstep(0.0, 26.0, fz));
+        if (indoor > 0.5) ao *= mix(0.62, 1.0, smoothstep(0.0, 22.0, 170.0 - fz));
+        ao = mix(1.0, ao, 0.55 + 0.45 * indoor);
+    }
     float hemi = 0.62 + 0.38 * Np.z;
-    vec3 light = mix(uAmbOut, uAmbIn * dim, indoor) * hemi * lit;
+    vec3 light = mix(uAmbOut, uAmbIn * dim, indoor) * hemi * lit * ao;
     float ndl = max(dot(Np, L), 0.0);
     light += uSunCol * ndl * sh;
     for (int i = 0; i < uNL; i++) {
@@ -277,6 +327,10 @@ void main() {
         float cone = smoothstep(0.90, 0.975, dot(dn, uFwd));
         float fall = pow(max(0.0, 1.0 - dist / 1200.0), 1.5);
         light += vec3(1.0, 0.97, 0.9) * uFlash * 1.5 * cone * fall * max(dot(Np, -dn), 0.25);
+    }
+    if (leafCard) {
+        // Sunlight through a leaf from behind: it glows yellow-green.
+        light += uSunCol * vec3(0.55, 0.75, 0.3) * pow(max(dot(-V, L), 0.0), 2.0) * 0.6 * sh;
     }
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(Np, H), 0.0), 8.0 + gloss * 60.0) * gloss * 0.55 * sh;
@@ -320,7 +374,7 @@ void main() {
         refl += uSunCol * pow(max(dot(r, L), 0.0), sharp) * sh * 4.0 * uSunShadow;   // no glint off a hidden sun
         col += refl * fres * wetK * 1.5;
     }
-    col += alb * vGlow * 1.7;
+    col += alb * (leafCard ? 0.0 : vGlow) * 1.7;
     // Fog: thicker near the ground (density falling off with height), brighter looking toward the sun (light
     // scattered forward by the droplets), and every lamp in it wrapped in its own glow.
     float dist = length(vPos - uEye);
@@ -334,6 +388,10 @@ void main() {
     float fogA = min(uFogMax, dist * uFogK * heightK / exp(-max(uEye.z, -50.0) / Hf));
     vec3 fogC = uFog + uSunCol * 0.45 * pow(max(dot(dirV, L), 0.0), 6.0);
     col = mix(col, fogC, fogA);
+    if (uRainSheet > 0.0) {
+        float rs = rainSheets(uEye, dirV, dist, uTime) * uRainSheet;
+        col += mix(uFog, vec3(0.85, 0.88, 0.92), 0.35) * rs * 0.55;
+    }
     if (uFogGlow > 0.0) {
         // Street lamps only (room lights stay in their rooms), and only where the lamp is in front of what this
         // pixel shows: a wall in front of a lamp hides its glow.
@@ -383,7 +441,37 @@ uniform float uSunDisc;
 uniform float uStars;
 uniform float uClouds;
 uniform float uTime;
+uniform float uRainSheet;
+uniform vec3 uEye;
 out vec4 frag;
+
+// Falling rain between the eye and whatever is `dist` away along `dir`: four sheets of streaks at 90, 180, 360 and
+// 720 units, fixed in the world (they part and slide by as you move and turn), each column of streaks its own
+// speed and spacing. Returns how much streak covers this pixel (0..~1).
+float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
+    float acc = 0.0;
+    float ang = atan(dir.y, dir.x);
+    for (int k = 0; k < 4; k++) {
+        float d = 90.0 * pow(2.0, float(k));
+        if (d > dist) break;
+        vec3 q = eye + dir * d;
+        if (q.z < 0.0) continue;   // (below the ground)
+        float fk = float(k);
+        float s = ang * d / 5.0 + q.z * 0.012;   // a column every 5 units across, slanting a little with the wind
+        float column = floor(s);
+        float h = fract(sin(column * 12.9898 + fk * 78.233) * 43758.5453);
+        float x = abs(fract(s) - 0.5 - (h - 0.5) * 0.6);
+        float speed = 330.0 * (0.85 + 0.3 * h);
+        float v = (q.z + t * speed) / (48.0 + 20.0 * h) + h * 13.0;
+        float cell = floor(v);
+        float h2 = fract(sin(cell * 3.17 + column * 1.31 + fk * 4.1) * 1753.3);
+        float f = fract(v);
+        float streak = step(0.55, h2) * smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.55, 0.85, f));
+        float width = 0.05 + 0.06 / (1.0 + fk);
+        acc += streak * (1.0 - smoothstep(width * 0.4, width, x)) * (0.5 / (1.0 + 0.6 * fk));
+    }
+    return acc;
+}
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -420,18 +508,37 @@ void main() {
         vec3 lit = mix(uSkyH * 1.05, vec3(1.0), 0.55) * (0.55 + 0.45 * length(uSunCol));
         col = mix(col, lit * (0.85 + 0.25 * fbm(p * 3.0 + 7.0)), c * smoothstep(0.01, 0.18, d.z) * 0.9);
     }
+    if (uRainSheet > 0.0) {
+        // Against the sky the streaks show grey, a shade darker or lighter than what is behind them.
+        float rs = rainSheets(uEye, d, 1e5, uTime) * uRainSheet;
+        col = mix(col, mix(uFog, vec3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
+    }
     frag = vec4(col, 1.0);
 }
 )";
 
 const char* kShadowVs = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec4 aCol;
+layout(location = 3) in float aMat;
+layout(location = 4) in float aGlow;
 uniform mat4 uSunVP;
-void main() { gl_Position = uSunVP * vec4(aPos, 1.0); }
+out vec2 vCard;
+flat out int vLeaf;
+void main() {
+    vCard = vec2(aGlow, aCol.a);
+    vLeaf = int(aMat + 0.5) % 64 == 20 ? 1 : 0;   // kFoliage: the leaves' own outline casts the shadow
+    gl_Position = uSunVP * vec4(aPos, 1.0);
+}
 )";
 
 const char* kShadowFs = R"(#version 330 core
-void main() {}
+in vec2 vCard;
+flat in int vLeaf;
+uniform sampler2DArray uAlb;
+void main() {
+    if (vLeaf == 1 && texture(uAlb, vec3(vCard, 20.0)).a < 0.45) discard;   // dappled shade, not square cards
+}
 )";
 
 GLuint compile(GLenum type, const char* src) {
@@ -759,13 +866,76 @@ Texel texelOf(Mat m, int x, int y) {
             t.gloss = 0.08f;
             break;
         }
+        case kFoliage: {
+            // A cluster of leaves on a clear card (alpha = leaf), denser toward the middle and clear at the edges so
+            // the card's square never shows. Each leaf a pointed oval with a midrib, its own green.
+            struct Leaf {
+                float x, y, c, s, len, wid, r, g, b;
+            };
+            static const std::vector<Leaf> leaves = [] {
+                std::vector<Leaf> out;
+                uint32_t h = 0x1EAF5EEDu;
+                auto rnd = [&h] {
+                    h ^= h << 13;
+                    h ^= h >> 17;
+                    h ^= h << 5;
+                    return (h >> 8) * (1.0f / 16777216.0f);
+                };
+                for (int i = 0; i < 110; i++) {
+                    const float a = rnd() * 6.2831853f, rr = std::sqrt(rnd()) * kProc * 0.38f;
+                    const float ang = rnd() * 6.2831853f;
+                    const float tone = rnd();
+                    out.push_back({kProc * 0.5f + std::cos(a) * rr, kProc * 0.5f + std::sin(a) * rr, std::cos(ang),
+                                   std::sin(ang), 16 + rnd() * 16, 6 + rnd() * 5, 0.16f + 0.14f * tone,
+                                   0.32f + 0.22f * tone + 0.06f * rnd(), 0.10f + 0.08f * tone});
+                }
+                return out;
+            }();
+            t.tint = 0;   // (alpha is coverage here: see the shader)
+            t.r = t.g = t.b = 0.2f;
+            t.height = 0.3f;
+            t.gloss = 0.25f;
+            float best = -1;
+            for (const Leaf& l : leaves) {
+                const float dx = fx - l.x, dy = fy - l.y;
+                const float u = dx * l.c + dy * l.s, v = -dx * l.s + dy * l.c;   // along, across the leaf
+                const float k = u / l.len;
+                if (k < -1 || k > 1) {
+                    continue;
+                }
+                const float halfW = l.wid * std::sqrt(std::max(0.0f, 1 - k * k)) * (1 - 0.35f * k);   // pointed tip
+                if (std::fabs(v) > halfW) {
+                    continue;
+                }
+                const float rib = std::fabs(v) < 0.7f ? 0.8f : 1.0f;
+                const float shade = 0.85f + 0.3f * (1 - std::fabs(v) / std::max(0.5f, halfW));
+                if (l.y > best) {   // later (lower) leaves on top
+                    best = l.y;
+                    t.r = l.r * shade * rib;
+                    t.g = l.g * shade * rib;
+                    t.b = l.b * shade * rib;
+                    t.tint = 1;   // covered
+                    t.height = 0.5f + 0.3f * (1 - std::fabs(v) / std::max(0.5f, halfW));
+                }
+            }
+            break;
+        }
+        case kBark: {
+            const float n = fbm(fx * 0.5f, fy * 2.0f, 16, 71, 5);
+            t.r = 0.30f + 0.12f * n;
+            t.g = 0.24f + 0.09f * n;
+            t.b = 0.18f + 0.06f * n;
+            t.tint = 0;
+            t.height = n;
+            break;
+        }
         default:
             break;
     }
     return t;
 }
 
-constexpr float kBump[kMatCount] = {0.5f, 6, 5, 1.6f, 4, 4, 2.5f, 5, 7, 3, 4, 2, 6, 5, 3, 0, 5, 1.5f, 1, 1.5f};
+constexpr float kBump[kMatCount] = {0.5f, 6, 5, 1.6f, 4, 4, 2.5f, 5, 7, 3, 4, 2, 6, 5, 3, 0, 5, 1.5f, 1, 1.5f, 3, 6};
 
 // ------------------------------------------------------------ GL state saved around a frame
 
@@ -1317,6 +1487,10 @@ void Renderer::submit(const View& v) {
     if (v.sunShadow > 0.01f) {
         glUseProgram(I.shadowProg);
         glUniformMatrix4fv(I.loc(I.shadowProg, "uSunVP"), 1, GL_FALSE, sunVP.m);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, I.albTex);
+        glUniform1i(I.loc(I.shadowProg, "uAlb"), 1);
+        glActiveTexture(GL_TEXTURE0);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(1.5f, 3.0f);
         I.stat.draw();
@@ -1347,7 +1521,10 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uSunDisc"), v.sunDisc ? 1.0f : 0.0f);
         glUniform1f(I.loc(p, "uStars"), v.stars ? 1.0f : 0.0f);
         glUniform1f(I.loc(p, "uClouds"), v.clouds);
-        glUniform1f(I.loc(p, "uTime"), v.time);
+        glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
+        glUniform1f(I.loc(p, "uRainSheet"), v.rainSheet);
+        const float eyeP[3] = {static_cast<float>(v.ex), static_cast<float>(v.ey), static_cast<float>(v.ez)};
+        glUniform3fv(I.loc(p, "uEye"), 1, eyeP);
         glBindVertexArray(I.skyVao);
         glDrawArrays(GL_TRIANGLES, 0, 3);
     };
@@ -1395,6 +1572,7 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
         glUniform1f(I.loc(p, "uRain"), v.rain);
         glUniform1f(I.loc(p, "uFogGlow"), v.fogGlow);
+        glUniform1f(I.loc(p, "uRainSheet"), v.rainSheet);
         glUniform1fv(I.loc(p, "uScale"), kMatCount, gScale);
         glUniform1fv(I.loc(p, "uDetile"), kMatCount, kDetile);
         glUniform1f(I.loc(p, "uShadowTexel"), 1.0f / kShadowSize);

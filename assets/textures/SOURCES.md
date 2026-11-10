@@ -19,3 +19,4 @@ Photo-scanned materials from https://ambientcg.com (CC0 1.0, public domain), 1K 
 | pavers | [PavingStones128](https://ambientcg.com/view?id=PavingStones128) |
 | rubber | [Rubber004](https://ambientcg.com/view?id=Rubber004) |
 | plaster | [Plaster001](https://ambientcg.com/view?id=Plaster001) |
+| bark | [Bark012](https://ambientcg.com/view?id=Bark012) |

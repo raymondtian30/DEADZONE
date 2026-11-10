@@ -8908,6 +8908,30 @@ TEST(rain_on_the_visor_is_clear_water_and_never_crowds_out_blood) {
     CHECK(blood >= 6 && static_cast<int>(d.drops().size()) <= injury::LensDrops::kMax);
 }
 
+TEST(trees_have_bark_limbs_and_leaf_cards_and_hedges_are_leafy) {
+    size_t foliage = 0, bark = 0, leafCardUv = 0, maps = 0;
+    for (int layout : {0, 3, 5}) {
+        GameTest t(layout, 7);
+        const w3d::MeshData m = t.worldMesh();
+        size_t f = 0;
+        for (const w3d::Vert& v : m.v) {
+            if (static_cast<int>(v.mat + 0.5f) == w3d::kFoliage) {
+                f++;
+                // A card's texture coordinates ride in glow (u) and alpha (v): the corners are 0 or 1.
+                leafCardUv += (v.glow == 0.0f || v.glow == 1.0f) && (v.a == 0 || v.a == 255);
+            }
+            bark += static_cast<int>(v.mat + 0.5f) == w3d::kBark;
+        }
+        foliage += f;
+        maps += f > 0;
+        std::printf("    layout %d: %zu leaf cards, %zu mesh vertices\n", layout, f / 4, m.v.size());
+        CHECK_MSG(f < 400000, "layout %d: %zu leaf-card corners is too many", layout, f);
+    }
+    CHECK(maps >= 2 && foliage > 0 && bark > 0 && leafCardUv == foliage);
+    // Cards come four corners at a time.
+    CHECK(foliage % 4 == 0);
+}
+
 TEST(lens_dirt_map_is_deterministic_sparse_and_has_all_three_layers) {
     const int w = 320, h = 214;
     const std::vector<uint8_t> a = lens::dirtMap(w, h, 1234), b = lens::dirtMap(w, h, 1234), c = lens::dirtMap(w, h, 99);

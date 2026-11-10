@@ -16,7 +16,10 @@ namespace w3d {
 // Surface materials: each is a tileable texture with a bump map, tinted by the vertex colour.
 enum Mat : uint8_t {
     kPlastic, kStuds, kBrick, kConcrete, kPlanks, kGrass, kAsphalt, kDiamond, kCorrugated, kFabric, kTiles,
-    kCarpet, kGravel, kLeaves, kCeiling, kGlass, kPavers, kWater, kRubber, kPlaster, kMatCount
+    kCarpet, kGravel, kLeaves, kCeiling, kGlass, kPavers, kWater, kRubber, kPlaster,
+    kFoliage,   // leaf cards: a cluster of leaves cut out by the texture's alpha (MeshData::card)
+    kBark,      // tree trunks and branches
+    kMatCount
 };
 
 struct Vert {
@@ -39,6 +42,12 @@ struct MeshData {
     // Ellipsoid (smooth normals), radii rx, ry, rz, `seg` slices round and `rings` from pole to pole.
     void ellipsoid(float cx, float cy, float cz, float rx, float ry, float rz, int seg, int rings, uint32_t rgb, Mat m,
                    float glow = 0);
+    // A leaf card: a flat quad centred at c spanning c +- u +- v, seen from both sides, textured with a cluster of
+    // leaves whose outline the texture's alpha cuts out (kFoliage). The card's own texture coordinates ride in the
+    // vertex's glow (u) and alpha (v): foliage neither glows nor blends.
+    void card(const float* c, const float* u, const float* v, uint32_t rgb);
+    // A round limb (branch or trunk segment) from p0 (radius r0) to p1 (radius r1), any direction, no end caps.
+    void limb(const float* p0, const float* p1, float r0, float r1, int n, uint32_t rgb, Mat m);
     // Upright cone frustum: radius r0 at z0 and r1 at z1 (smooth sides, a cap at each end that has a radius).
     void frustum(float cx, float cy, float z0, float z1, float r0, float r1, int n, uint32_t rgb, Mat m, float glow = 0);
     // A flat, see-through disc facing up (mist): `alpha` over its inner part, fading to nothing at the rim, which
@@ -81,6 +90,7 @@ struct View {
     bool sunDisc = true;
     bool wet = false;
     float rain = 0;                           // 0..1 how hard it is raining now (ripples on wet ground)
+    float rainSheet = 0;                      // 0..1 rain seen falling in the air (0 under a roof)
     float fogGlow = 0;                        // 0..1 how much street lamps glow in the air (haze: rain, storm, fog)
     float clouds = 0.5f;                      // 0 clear .. 1 overcast
     float time = 0;

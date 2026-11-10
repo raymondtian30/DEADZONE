@@ -27,6 +27,61 @@ Vert makeVert(float x, float y, float z, const float* n, uint32_t rgb, uint8_t a
 
 } // namespace
 
+void MeshData::card(const float* c, const float* u, const float* vv, uint32_t rgb) {
+    float n[3] = {u[1] * vv[2] - u[2] * vv[1], u[2] * vv[0] - u[0] * vv[2], u[0] * vv[1] - u[1] * vv[0]};
+    const float l = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (l < 1e-6f) {
+        return;
+    }
+    for (float& k : n) {
+        k /= l;
+    }
+    const uint32_t base = static_cast<uint32_t>(v.size());
+    const float su[4] = {-1, 1, 1, -1}, sv[4] = {-1, -1, 1, 1};
+    for (int i = 0; i < 4; i++) {
+        v.push_back(makeVert(c[0] + u[0] * su[i] + vv[0] * sv[i], c[1] + u[1] * su[i] + vv[1] * sv[i],
+                             c[2] + u[2] * su[i] + vv[2] * sv[i], n, rgb, static_cast<uint8_t>(sv[i] > 0 ? 255 : 0),
+                             kFoliage, su[i] > 0 ? 1.0f : 0.0f));
+    }
+    idx.insert(idx.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+}
+
+void MeshData::limb(const float* p0, const float* p1, float r0, float r1, int n, uint32_t rgb, Mat m) {
+    float d[3] = {p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
+    const float len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (len < 1e-4f || n < 3) {
+        return;
+    }
+    for (float& k : d) {
+        k /= len;
+    }
+    // Two axes across the limb.
+    float a[3] = {std::fabs(d[2]) < 0.9f ? 0.0f : 1.0f, 0, std::fabs(d[2]) < 0.9f ? 1.0f : 0.0f};
+    float e1[3] = {d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]};
+    const float l1 = std::sqrt(e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]);
+    for (float& k : e1) {
+        k /= l1;
+    }
+    const float e2[3] = {d[1] * e1[2] - d[2] * e1[1], d[2] * e1[0] - d[0] * e1[2], d[0] * e1[1] - d[1] * e1[0]};
+    const float slope = (r0 - r1) / len;
+    const uint32_t base = static_cast<uint32_t>(v.size());
+    for (int i = 0; i <= n; i++) {
+        const float t = 6.2831853f * i / n, c = std::cos(t), s = std::sin(t);
+        const float rad[3] = {e1[0] * c + e2[0] * s, e1[1] * c + e2[1] * s, e1[2] * c + e2[2] * s};
+        float nr[3] = {rad[0] + d[0] * slope, rad[1] + d[1] * slope, rad[2] + d[2] * slope};
+        const float ln = std::sqrt(nr[0] * nr[0] + nr[1] * nr[1] + nr[2] * nr[2]);
+        for (float& k : nr) {
+            k /= ln;
+        }
+        v.push_back(makeVert(p0[0] + rad[0] * r0, p0[1] + rad[1] * r0, p0[2] + rad[2] * r0, nr, rgb, 255, m, 0));
+        v.push_back(makeVert(p1[0] + rad[0] * r1, p1[1] + rad[1] * r1, p1[2] + rad[2] * r1, nr, rgb, 255, m, 0));
+    }
+    for (int i = 0; i < n; i++) {
+        const uint32_t q = base + static_cast<uint32_t>(i) * 2;
+        idx.insert(idx.end(), {q, q + 2, q + 3, q, q + 3, q + 1});
+    }
+}
+
 void MeshData::quad(const float* p0, const float* p1, const float* p2, const float* p3, const float* n, uint32_t rgb,
                     Mat m, float glow, uint8_t alpha) {
     const uint32_t base = static_cast<uint32_t>(v.size());

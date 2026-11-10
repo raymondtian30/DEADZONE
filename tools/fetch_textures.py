@@ -33,6 +33,7 @@ ASSETS = {
     "pavers": "PavingStones128",
     "rubber": "Rubber004",
     "plaster": "Plaster001",
+    "bark": "Bark012",
 }
 SIZE = 512
 WANT = {"color": "_Color.jpg", "normal": "_NormalDX.jpg", "rough": "_Roughness.jpg"}
@@ -80,8 +81,10 @@ def main():
     with open(os.path.join(out, "SOURCES.md"), "w") as f:
         f.write("# Surface textures\n\nPhoto-scanned materials from https://ambientcg.com (CC0 1.0, public domain), "
                 "1K JPG sets reduced to 512 x 512 PNG by tools/fetch_textures.py.\n\n| Material | ambientCG asset |\n|---|---|\n")
-        for mat, asset in done:
-            f.write("| %s | [%s](https://ambientcg.com/view?id=%s) |\n" % (mat, asset, asset))
+        listed = dict(done)
+        for mat, asset in ASSETS.items():
+            if mat in listed or os.path.exists(os.path.join(out, mat + "_color.png")):
+                f.write("| %s | [%s](https://ambientcg.com/view?id=%s) |\n" % (mat, asset, asset))
     print("wrote", len(done), "materials to", out)
 
 

@@ -37,6 +37,26 @@ void floorQuad(w3d::MeshData& m, float x0, float y0, float x1, float y1, float z
     m.quad(a, b, c, d, n, rgb, mat, glow);
 }
 
+// A cluster of leaf cards round c (radius rad): `cards` cards of about `size` half-width, each turned its own way,
+// so from any side the crown shows a ragged, see-through mass of leaves instead of a smooth blob.
+void leafCluster(w3d::MeshData& m, float cx, float cy, float cz, float rad, float size, int cards, uint32_t seed,
+                 uint32_t leaf) {
+    for (int k = 0; k < cards; k++) {
+        const uint32_t h = hash2(static_cast<int>(seed) + k * 7, 313);
+        auto f = [h](int sh) { return ((h >> sh) & 255) / 255.0f; };
+        // A random point in the cluster, a random facing.
+        const float a = f(0) * 6.2831853f, b = std::acos(1 - 2 * f(8)), rr = rad * (0.35f + 0.65f * f(16));
+        const float c[3] = {cx + std::cos(a) * std::sin(b) * rr, cy + std::sin(a) * std::sin(b) * rr,
+                            cz + std::cos(b) * rr * 0.75f};
+        const float ya = f(24) * 6.2831853f, tilt = (f(4) - 0.5f) * 1.6f;
+        const float s = size * (0.75f + 0.5f * f(12));
+        const float u[3] = {std::cos(ya) * s, std::sin(ya) * s, 0};
+        const float v[3] = {-std::sin(ya) * std::sin(tilt) * s, std::cos(ya) * std::sin(tilt) * s, std::cos(tilt) * s};
+        const uint32_t shade = ((h >> 20) & 1) ? leaf : (leaf & 0xfefefe) + 0x080a04;
+        m.card(c, u, v, shade);
+    }
+}
+
 w3d::Mat floorMat(ZoneType z, bool patch) {
     switch (z) {
         case ZoneType::Street: return w3d::kAsphalt;
@@ -666,6 +686,24 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     seg(A0, A1, 0, 5, wallMat[i] == WallMat::Brick ? 0x6a4a3c : 0x7a7870, kConcrete, 0.6f);
                     if (wallMat[i] == WallMat::Plaster && !isWindowWall(idx) && outdoorFace(i) == 0) {   // (room dressing: not on a facade)
                         seg(A0, A1, top - 12, top - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
+                        seg(A0, A1, top - 4, top, 0xebe7df, kPlaster, 1.4f);            // crown moulding
+                        seg(A0, A1, top - 5.2f, top - 4, 0xd8d3c8, kPlaster, 0.8f);
+                        // Power sockets low on the wall, a light switch near each end.
+                        {
+                            const float len0 = A1 - A0;
+                            const int sockets = static_cast<int>(len0 / 130);
+                            for (int k = 0; k < sockets; k++) {
+                                const float at = A0 + len0 * (k + 0.5f) / std::max(1, sockets);
+                                seg(at - 2.4f, at + 2.4f, 9, 13.5f, 0xf2f0ea, kPlastic, 0.45f);
+                                seg(at - 1.6f, at - 0.9f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
+                                seg(at + 0.9f, at + 1.6f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
+                            }
+                            if (len0 > 60) {
+                                const float sw = (hash2(idx, 29) & 1) ? A0 + 12 : A1 - 12;
+                                seg(sw - 2, sw + 2, top * 0.55f, top * 0.55f + 5, 0xf2f0ea, kPlastic, 0.45f);
+                                seg(sw - 0.7f, sw + 0.7f, top * 0.55f + 1.4f, top * 0.55f + 3.6f, 0xd8d6d0, kPlastic, 0.6f);
+                            }
+                        }
                         const float len = A1 - A0;
                         const uint32_t hp = hash2(idx, 313);
                         static const uint32_t kPoster[] = {0xc24a3a, 0x3a6cb0, 0xe0b840, 0x4a9a5a, 0xe8e4d8};
@@ -934,7 +972,36 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             case WallMat::Hedge:
             {
                 const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
-                m.box(x0, y0, 0, x1, y1, top * 0.78f, 0x46873a, kLeaves);
+                m.box(x0, y0, 0, x1, y1, top * 0.78f, 0x2e5a26, kLeaves);   // the dense, shaded inside
+                // Its outside: leaf cards all over the sides and top, so the edge is leaves, not a box.
+                {
+                    const int n = std::max(2, static_cast<int>(wlen / 9));
+                    for (int k = 0; k < n; k++) {
+                        const float ac = A0 + wlen * (k + 0.5f) / n;
+                        for (int side = -1; side <= 1; side += 2) {
+                            for (int row = 0; row < 3; row++) {
+                                const uint32_t hb = hash2(idx * 7 + k * 5 + row, 41 + side);
+                                const float off = thick * 0.5f + 1.5f + ((hb & 15) / 15.0f) * 2.5f;
+                                const float z = top * (0.14f + 0.27f * row) + ((hb >> 4) & 15) * 0.6f;
+                                const float s = 7.5f + ((hb >> 8) & 7) * 0.6f;
+                                const float tilt = (((hb >> 12) & 15) / 15.0f - 0.5f) * 0.7f;
+                                const float c[3] = {alongX ? ac : cxw + side * off, alongX ? cyw + side * off : ac, z};
+                                const float u[3] = {alongX ? s : 0, alongX ? 0 : s, 0};
+                                const float v[3] = {alongX ? 0 : side * std::sin(tilt) * s, alongX ? side * std::sin(tilt) * s : 0,
+                                                    std::cos(tilt) * s};
+                                m.card(c, u, v, ((hb >> 16) & 1) ? 0x46873a : 0x3e7a34);
+                            }
+                        }
+                        const uint32_t ht = hash2(idx * 11 + k, 77);
+                        const float c[3] = {alongX ? ac : cxw, alongX ? cyw : ac, top * 0.86f + (ht & 7) * 0.6f};
+                        const float u[3] = {alongX ? 7.0f : thick * 0.7f, alongX ? thick * 0.7f : 7.0f, 0};
+                        const float v[3] = {0, 0, 5.0f};
+                        m.card(c, u, v, 0x4a8c3c);
+                        const float v2[3] = {alongX ? 0 : 3.0f, alongX ? 3.0f : 0, 0};
+                        const float u2[3] = {alongX ? 8.0f : 0, alongX ? 0 : 8.0f, 0};
+                        m.card(c, u2, v2, 0x4a8c3c);
+                    }
+                }
                 const int lumps = std::max(1, static_cast<int>(wlen / 16));
                 for (int k = 0; k < lumps; k++) {
                     const uint32_t hb = hash2(idx * 3 + k, 123);
@@ -997,16 +1064,45 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Tree: {
-                // A trunk (all that blocks) under a wide crown of leaves.
+                // A real tree: a bark trunk flaring at the roots and tapering as it rises (with a slight lean),
+                // limbs reaching up and out, and a crown of leaf clusters at their ends, see-through and ragged at
+                // the edge. Only the trunk blocks.
                 const uint32_t h = hash2(idx, 91);
+                auto fr = [h](int sh) { return ((h >> sh) & 255) / 255.0f; };
                 const float r = (x1 - x0) * 0.5f;
-                m.frustum(cxw, cyw, 0, top * 0.55f, r, r * 0.7f, 8, 0x5a4230, kPlanks);
+                const uint32_t bark = 0x8a7a68;
+                const float lean = (fr(0) - 0.5f) * r * 0.8f, leanY = (fr(8) - 0.5f) * r * 0.8f;
+                const float trunkTop = top * (0.5f + 0.12f * fr(16));
+                m.frustum(cxw, cyw, 0, top * 0.05f, r * 1.45f, r * 1.05f, 12, bark, kBark);   // root flare
+                {
+                    const float p0[3] = {cxw, cyw, top * 0.04f}, p1[3] = {cxw + lean * 0.5f, cyw + leanY * 0.5f, trunkTop * 0.55f};
+                    const float p2[3] = {cxw + lean, cyw + leanY, trunkTop};
+                    m.limb(p0, p1, r * 1.05f, r * 0.85f, 12, bark, kBark);
+                    m.limb(p1, p2, r * 0.85f, r * 0.6f, 10, bark, kBark);
+                }
                 static const uint32_t kLeaf[4] = {0x3e7a34, 0x467f36, 0x36702e, 0x527f3a};
                 const uint32_t leaf = kLeaf[tint & 3];
-                const float cr = r * (3.6f + ((h & 7) / 7.0f) * 1.4f);
-                m.ellipsoid(cxw, cyw, top * 0.68f, cr, cr, top * 0.26f, 10, 5, leaf, kLeaves);
-                m.ellipsoid(cxw + cr * 0.25f, cyw - cr * 0.2f, top * 0.88f, cr * 0.7f, cr * 0.7f, top * 0.18f, 9, 4,
-                            (leaf & 0xfefefe) + 0x060a04, kLeaves);
+                const float cr = r * (3.6f + fr(24) * 1.4f);   // the crown's radius (as before)
+                const float crownZ = top * 0.7f;
+                // A dark inner mass so the crown is never empty in the middle (smaller than the leaves round it).
+                m.ellipsoid(cxw + lean, cyw + leanY, crownZ, cr * 0.55f, cr * 0.55f, top * 0.16f, 9, 5,
+                            (leaf & 0xfcfcfc) >> 1, kLeaves);
+                const int limbs = 5 + static_cast<int>(h % 3);
+                for (int k = 0; k < limbs; k++) {
+                    const uint32_t hk = hash2(idx * 13 + k, 57);
+                    const float a = 6.2831853f * (k + ((hk & 255) / 255.0f) * 0.6f) / limbs;
+                    const float z0 = trunkTop * (0.62f + 0.38f * (((hk >> 8) & 255) / 255.0f));
+                    const float reach = cr * (0.65f + 0.3f * (((hk >> 16) & 255) / 255.0f));
+                    const float bx = cxw + lean * z0 / trunkTop, by = cyw + leanY * z0 / trunkTop;
+                    const float p0[3] = {bx, by, z0};
+                    const float p1[3] = {bx + std::cos(a) * reach, by + std::sin(a) * reach,
+                                         z0 + top * (0.14f + 0.12f * (((hk >> 24) & 255) / 255.0f))};
+                    m.limb(p0, p1, r * 0.42f, r * 0.12f, 6, bark, kBark);
+                    leafCluster(m, p1[0], p1[1], p1[2], cr * 0.45f, cr * 0.32f, 9, idx * 31 + k * 101, leaf);
+                }
+                // The crown's top and middle.
+                leafCluster(m, cxw + lean, cyw + leanY, crownZ + top * 0.14f, cr * 0.55f, cr * 0.34f, 12, idx * 97, leaf);
+                leafCluster(m, cxw + lean, cyw + leanY, crownZ, cr * 0.75f, cr * 0.3f, 12, idx * 89 + 5, leaf);
                 break;
             }
             case WallMat::Rack: {
@@ -1614,6 +1710,7 @@ void Game::fillWorldView(w3d::View& v) const {
     v.sunDisc = !E.stars && E.sunStrength > 0.3 && !E.rain;
     v.wet = E.wet;
     v.rain = envLook.rain ? static_cast<float>(envLook.rainDensity) : 0.0f;
+    v.rainSheet = static_cast<float>(v.rain * std::max(0.0, 1.0 - 2.0 * rainIndoor));
     v.fogGlow = static_cast<float>(std::max(0.0, std::min(1.0, (0.95 - envLook.fogScale) / 0.6)));   // clear 1.0: none
     v.clouds = E.rain ? 0.95f : E.fogScale < 0.6 ? 0.75f : 0.35f;
     v.flashlight = flashlightOn() ? 1.0f : 0.0f;
