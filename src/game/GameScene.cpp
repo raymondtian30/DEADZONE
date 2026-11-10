@@ -1414,25 +1414,53 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
             if (!outdoor(zoneAt(wx, wy))) {
                 continue;
             }
-            int sx;
-            double dist;
-            if (!worldToScreen(wx, wy, sx, dist)) {
-                continue;
-            }
-            Projection pg = projectHeight(dist, 0);
-            double gx = sx, gy = pg.feetY;
-            const double sgx = gx, sgy = gy;
-            if (!tiltXY(gx, gy) || gx < 0 || gy < 0 || gx >= WIDTH || gy >= HEIGHT) {
+            // A point on the ground as the world is drawn (unclamped perspective: the same rule as the floor).
+            auto ground = [&](double px, double py, double& ox, double& oy, double& dd, double& sx0, double& sy0) {
+                int col;
+                if (!worldToScreen(px, py, col, dd)) {
+                    return false;
+                }
+                ox = col;
+                oy = cameraHorizon() + projScale() / std::max(1.0, dd) * eyeFrac();
+                sx0 = ox;
+                sy0 = oy;
+                return tiltXY(ox, oy);
+            };
+            double gx, gy, dist, sgx, sgy;
+            if (!ground(wx, wy, gx, gy, dist, sgx, sgy) || gx < 0 || gy < 0 || gx >= WIDTH || gy >= HEIGHT) {
                 continue;
             }
             if (gpuWorldFrame ? pixelHidden(sgx, sgy - 2, dist * 0.97)
                               : depthBuf[static_cast<size_t>(gy) * WIDTH + static_cast<int>(gx)] < dist * 0.97) {
                 continue;   // something nearer stands in front of the spot
             }
-            const double rad = pg.wallH * (0.02 + 0.06 * ph);
-            const int a = static_cast<int>(120 * (1 - ph) * fade);
-            g.setColor(RGBA(200, 210, 222, a));
-            g.drawOval(gx - rad, gy - rad * 0.28, rad * 2, rad * 0.56);
+            // A real circle on the ground, a few centimetres across and spreading: each point of it projected, so
+            // it lies flat on the ground in true perspective (round looking down at your feet, a thin line far off).
+            const double rad = 1.5 + 5.0 * ph;   // world units (about 4 to 15 cm)
+            const int a = static_cast<int>(130 * (1 - ph) * (1 - ph) * fade);
+            g.setColor(RGBA(205, 214, 226, a));
+            g.setStroke(std::max(0.6, 1.4 * (1 - dist / 600.0)));
+            constexpr int kSeg = 14;
+            double px0 = 0, py0 = 0;
+            bool have = false;
+            for (int sgi = 0; sgi <= kSeg; sgi++) {
+                const double t = kPi * 2 * sgi / kSeg;
+                double ox, oy, dd, sx0, sy0;
+                const bool ok = ground(wx + std::cos(t) * rad, wy + std::sin(t) * rad, ox, oy, dd, sx0, sy0);
+                if (ok && have) {
+                    g.drawLine(px0, py0, ox, oy);
+                }
+                have = ok;
+                px0 = ox;
+                py0 = oy;
+            }
+            g.setStroke(1);
+            if (ph < 0.15) {
+                // The instant it lands: a bright fleck of spray.
+                g.setColor(RGBA(225, 232, 240, static_cast<int>(160 * fade)));
+                const double fr = std::max(0.8, 2.4 * (1 - dist / 500.0));
+                g.fillOval(gx - fr, gy - fr * 1.6, fr * 2, fr * 2);
+            }
         }
     }
     if (withFlash) {
