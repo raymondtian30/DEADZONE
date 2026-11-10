@@ -1361,6 +1361,13 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
             const uint32_t h1 = materialNoise(i, 17), h2 = materialNoise(i, 91), h3 = materialNoise(i, 313);
             const double wx = e.x + wrap((h1 & 0xFFFF) / 65535.0 * box - e.x);
             const double wy = e.y + wrap((h2 & 0xFFFF) / 65535.0 * box - e.y);
+            // (Off to the side or behind: skipped before any projection.)
+            if (std::fabs(normAng(std::atan2(wy - e.y, wx - e.x) - player.angle)) > viewFov() * 0.62 + 0.1) {
+                continue;
+            }
+            if (!outdoor(zoneAt(wx, wy))) {
+                continue;   // under a roof
+            }
             const double speed = fallWalls * (0.85 + ((h3 >> 16) & 255) / 255.0 * 0.3);
             const double hgt = top - std::fmod((h3 & 0xFFFF) / 65535.0 * top + timeNow * speed, top);
             int sx;
@@ -1371,6 +1378,7 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
             const double len = speed / 30.0;   // the streak a frame's exposure draws
             Projection pa = projectHeight(dist, hgt + len), pb = projectHeight(dist, hgt);
             double x0 = sx - windX * pa.wallH * len * 0.5, y0 = pa.y, x1 = sx + windX * pb.wallH * len * 0.5, y1 = pb.y;
+            const double smx = (x0 + x1) / 2, smy = (y0 + y1) / 2;   // the middle, before the camera's tilt
             if (!tiltXY(x0, y0) || !tiltXY(x1, y1)) {
                 continue;
             }
@@ -1378,8 +1386,10 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
             if (mx < 0 || my < 0 || mx >= WIDTH || my >= HEIGHT) {
                 continue;
             }
-            if (depthBuf[static_cast<size_t>(my) * WIDTH + mx] < dist * 0.97) {
-                continue;   // behind a wall, a car, a soldier
+            // Behind a wall or a car (the GPU's depth is along the tilted view: pixelHidden converts).
+            if (gpuWorldFrame ? pixelHidden(smx, smy, dist * 0.97)
+                              : depthBuf[static_cast<size_t>(my) * WIDTH + mx] < dist * 0.97) {
+                continue;
             }
             const double near = std::max(0.0, 1.0 - dist / (box * 0.55));
             const double light = std::max(0.25, std::min(1.2, 0.35 + 0.75 * lightAt(zoneAt(static_cast<int>(wx), static_cast<int>(wy)))
@@ -1411,8 +1421,13 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
             }
             Projection pg = projectHeight(dist, 0);
             double gx = sx, gy = pg.feetY;
+            const double sgx = gx, sgy = gy;
             if (!tiltXY(gx, gy) || gx < 0 || gy < 0 || gx >= WIDTH || gy >= HEIGHT) {
                 continue;
+            }
+            if (gpuWorldFrame ? pixelHidden(sgx, sgy - 2, dist * 0.97)
+                              : depthBuf[static_cast<size_t>(gy) * WIDTH + static_cast<int>(gx)] < dist * 0.97) {
+                continue;   // something nearer stands in front of the spot
             }
             const double rad = pg.wallH * (0.02 + 0.06 * ph);
             const int a = static_cast<int>(120 * (1 - ph) * fade);

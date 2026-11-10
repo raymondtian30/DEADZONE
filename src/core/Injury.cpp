@@ -118,8 +118,14 @@ void LensDrops::rainDrop() {
     }
     Drop d;
     d.kind = SWEAT;   // clear water
-    d.x = static_cast<float>(unit() * 2 - 1);
-    d.y = static_cast<float>(unit() * 2 - 1);
+    // Fewer in the middle of the view (the eye looks through there; a big drop there is wiped).
+    for (int tries = 0; tries < 3; tries++) {
+        d.x = static_cast<float>(unit() * 2 - 1);
+        d.y = static_cast<float>(unit() * 2 - 1);
+        if (d.x * d.x + d.y * d.y > 0.2 || unit() < 0.3) {
+            break;
+        }
+    }
     const double big = unit();
     d.r = static_cast<float>(0.004 + big * big * big * 0.03);
     d.maxLife = static_cast<float>(1.8 + unit() * 3.0);

@@ -8897,6 +8897,17 @@ TEST(hud_setting_defaults_realistic_and_saves) {
     CHECK(b.keys[settings::ACT_CHECK_AMMO] == 'T' && b.keys[settings::ACT_COMPASS] == 'K');
 }
 
+TEST(rain_on_the_visor_is_clear_water_and_never_crowds_out_blood) {
+    injury::LensDrops d;
+    for (int i = 0; i < 200; i++) d.rainDrop();
+    CHECK(static_cast<int>(d.drops().size()) == injury::LensDrops::kMax - 6);   // stops short of full
+    for (const injury::Drop& p : d.drops()) CHECK(p.kind == injury::SWEAT && p.r < 0.04f);
+    d.splash(0, 1.0);   // a hit still lands: the oldest rain makes room
+    int blood = 0;
+    for (const injury::Drop& p : d.drops()) blood += p.kind == injury::BLOOD;
+    CHECK(blood >= 6 && static_cast<int>(d.drops().size()) <= injury::LensDrops::kMax);
+}
+
 TEST(lens_dirt_map_is_deterministic_sparse_and_has_all_three_layers) {
     const int w = 320, h = 214;
     const std::vector<uint8_t> a = lens::dirtMap(w, h, 1234), b = lens::dirtMap(w, h, 1234), c = lens::dirtMap(w, h, 99);

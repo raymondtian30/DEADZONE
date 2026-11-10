@@ -81,6 +81,7 @@ struct View {
     bool sunDisc = true;
     bool wet = false;
     float rain = 0;                           // 0..1 how hard it is raining now (ripples on wet ground)
+    float fogGlow = 0;                        // 0..1 how much street lamps glow in the air (haze: rain, storm, fog)
     float clouds = 0.5f;                      // 0 clear .. 1 overcast
     float time = 0;
     float flashlight = 0;                     // 0 off, otherwise the torch's strength

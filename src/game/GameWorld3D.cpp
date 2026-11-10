@@ -1614,6 +1614,7 @@ void Game::fillWorldView(w3d::View& v) const {
     v.sunDisc = !E.stars && E.sunStrength > 0.3 && !E.rain;
     v.wet = E.wet;
     v.rain = envLook.rain ? static_cast<float>(envLook.rainDensity) : 0.0f;
+    v.fogGlow = static_cast<float>(std::max(0.0, std::min(1.0, (0.95 - envLook.fogScale) / 0.6)));   // clear 1.0: none
     v.clouds = E.rain ? 0.95f : E.fogScale < 0.6 ? 0.75f : 0.35f;
     v.flashlight = flashlightOn() ? 1.0f : 0.0f;
 
