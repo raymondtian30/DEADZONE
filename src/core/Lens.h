@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -21,7 +22,8 @@ struct Params {
     float glare = 0;        // bloom round bright things in view (lamps, muzzle flash, sky, fire)
     float dirt = 0;         // how much the dust and scratches light up near compact bright lights
     float grain = 0;        // sensor noise in the dark (a body camera's low-light grain)
-    float time = 0;         // seconds (unused by the optics today; kept for animated effects to come)
+    float time = 0;         // seconds (grain and tube noise patterns)
+    float dt = 1.0f / 60;   // the last frame's length (night vision persistence fades per second, not per frame)
 
     // Being hurt (core/Injury.h). These work with the optics OFF too: the pass runs when either is needed.
     float desat = 0, blur = 0, tunnel = 0, dim = 0;
@@ -32,8 +34,26 @@ struct Params {
     float dropA[kMaxDrops * 4] = {};
     float dropB[kMaxDrops * 4] = {};
     bool injured() const { return desat > 0.005f || blur > 0.005f || tunnel > 0.005f || dim > 0.005f || drops > 0; }
-    bool needed() const { return on || injured(); }
+
+    // Night vision (realistic UI system 3): the image intensifier tube, drawn by the shader. Works with the
+    // optics OFF too. gain is the goggles' (cosmetics::NvgDef), tint the phosphor colour 0..1.
+    bool nvg = false;
+    float nvgGain = 0;
+    float nvgTint[3] = {0, 0, 0};
+
+    bool needed() const { return on || injured() || nvg; }
 };
+
+// Where a drop at (x, y) on the screen (-1..1 each) shows inside the night vision tube: the screen's edge maps to
+// a circle of radius 0.82 (in half-height units, x scaled by aspect), so the side of a hit is never lost in the
+// black around the tube. Results in aspect-scaled units, y as given.
+inline void intoTube(float x, float y, float aspect, float& ox, float& oy) {
+    const float m = x * x > y * y ? (x < 0 ? -x : x) : (y < 0 ? -y : y);   // 0 middle .. 1 the screen's edge
+    const float qx = x * aspect, qy = y;
+    const float len = qx * qx + qy * qy > 1e-12f ? std::sqrt(qx * qx + qy * qy) : 1.0f;
+    ox = qx / len * m * 0.82f;
+    oy = qy / len * m * 0.82f;
+}
 
 // What the lens does this frame. ads01: 0 hip .. 1 aimed (the vignette closes in down the sights, as the old
 // screen vignette did); thirdPerson: no aiming vignette.

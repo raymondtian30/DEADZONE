@@ -16,6 +16,11 @@ enum FlashColor { FLASH_WHITE = 0, FLASH_GRAY, FLASH_AMBER, FLASH_BLUE, FLASH_BL
 // How strongly lightning lights the scene (and flickers the screen).
 enum Lightning { LIGHTNING_FULL = 0, LIGHTNING_SOFT, LIGHTNING_OFF, LIGHTNING_COUNT };
 
+// How much is drawn over the view: REALISTIC shows only what you could see in real life (the gear itself, the
+// state of your body), CLASSIC the old game HUD (ammo card, slots, crosshair, minimap, compass strip, markers).
+enum HudMode { HUD_REALISTIC = 0, HUD_CLASSIC, HUD_COUNT };
+const char* hudName(int h);
+
 // Edge smoothing of the 3D world (core/Smoothing.h): AUTO lowers it while frames run long.
 enum Smoothing { SMOOTH_AUTO = 0, SMOOTH_HIGH, SMOOTH_OFF, SMOOTH_COUNT };
 const char* smoothingName(int s);
@@ -31,7 +36,7 @@ enum Action {
     ACT_JUMP, ACT_INTERACT, ACT_KICK, ACT_FIRE, ACT_FIRE_ALT, ACT_AIM, ACT_RELOAD, ACT_MELEE, ACT_FIRE_MODE,
     ACT_PRIMARY, ACT_SECONDARY, ACT_HOLSTER, ACT_UTIL1, ACT_UTIL2, ACT_MEDKIT, ACT_LASER, ACT_FLASHLIGHT,
     ACT_NVG, ACT_CAMERA, ACT_BIG_MAP, ACT_LOAD_MAGS, ACT_INVENTORY, ACT_AIM_TOGGLE, ACT_INSPECT,
-    ACT_MAGNIFIER,   // new actions go on the end: saved key lists keep their places
+    ACT_MAGNIFIER, ACT_CHECK_AMMO, ACT_COMPASS,   // new actions go on the end: saved key lists keep their places
     ACTION_COUNT
 };
 constexpr int kMouseBase = 1000;
@@ -54,6 +59,8 @@ struct Settings {
     bool gore = true;           // blood sprays, pools and stains
     int smoothing = SMOOTH_AUTO;
     int lens = lens::LENS_FULL;  // the view through a visor / body camera (core/Lens.h): OFF, SUBTLE or FULL
+    int hud = HUD_REALISTIC;
+    bool classicHud() const { return hud == HUD_CLASSIC; }
 
     int keys[ACTION_COUNT];
 

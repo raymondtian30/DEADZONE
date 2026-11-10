@@ -84,6 +84,10 @@ void Game::resetRound() {
     resetHeli();
     resetAlert();
     inspectT = -1;
+    ammoCheckT = -1;
+    compassUp = false;
+    compassRaise = gpsRaise = 0;
+    showBigMap = false;
     paneAge.clear();
     bullets.clear();
     enemyBullets.clear();
@@ -270,6 +274,7 @@ void Game::addMouseLook(double dx, double dy) {
 
 void Game::pressTrigger() {
     inspectT = -1;
+    ammoCheckT = -1;
     if (medEquipped) {
         useMedkit();      // click uses the medkit in hand
         return;
@@ -358,6 +363,7 @@ void Game::utilityKey(int dir) {
     player.reloadT = 0;
     player.burstLeft = 0;
     inspectT = -1;
+    ammoCheckT = -1;
     shootMsg(std::string(loadout::utilDef(type).name) + " READY  -  HOLD CLICK TO AIM, RELEASE TO THROW");
 }
 
@@ -378,6 +384,7 @@ void Game::equipMeleeKey() {
     player.reloadT = 0;
     player.burstLeft = 0;
     inspectT = -1;
+    ammoCheckT = -1;
     shootMsg(std::string(loadout::melee(player.melee).name) + " READY  -  CLICK TO SWING");
 }
 
@@ -664,8 +671,53 @@ void Game::inspectGun() {
     inspectSlot = player.weapon;
 }
 
+void Game::checkAmmo() {
+    if (ammoCheckT >= 0) {
+        return;
+    }
+    if (player.health <= 0 || player.holstered || utilEquipped || medEquipped || meleeEquipped || player.reloading || player.healT > 0
+        || player.loadT > 0 || player.meleeT > 0 || throwT > 0 || ads01 > 0.05 || aimLatched || gpsRaise > 0) {
+        return;
+    }
+    inspectT = -1;
+    ammoCheckT = 0;
+    if (!gunmodel::magCheckShows(viewmodelParams())) {
+        // Nothing to see on this one (a belt box, a tube, a drum, an internal magazine): you heft it instead.
+        const int cap = std::max(1, wdef().magSize), n = player.mag[player.weapon];
+        const double f = static_cast<double>(n) / cap;
+        shootMsg(n == 0 ? "FEELS EMPTY" : f < 0.2 ? "FEELS NEARLY EMPTY" : f < 0.45 ? "FEELS LIGHT"
+                 : f < 0.8 ? "FEELS ABOUT HALF" : "FEELS FULL");
+    }
+    ammoCheckSlot = player.weapon;
+}
+
+double Game::ammoCheckPull() const {
+    if (ammoCheckT < 0) {
+        return 0;
+    }
+    const double t = ammoCheckT / bal::AMMO_CHECK_TIME;
+    auto ss = [](double a, double b, double x) {
+        const double k = std::max(0.0, std::min(1.0, (x - a) / (b - a)));
+        return k * k * (3 - 2 * k);
+    };
+    return ss(0.0, 0.22, t) * (1 - ss(0.5, 0.68, t));
+}
+
+double Game::ammoCheckGlance() const {
+    if (ammoCheckT < 0) {
+        return 0;
+    }
+    const double t = ammoCheckT / bal::AMMO_CHECK_TIME;
+    auto ss = [](double a, double b, double x) {
+        const double k = std::max(0.0, std::min(1.0, (x - a) / (b - a)));
+        return k * k * (3 - 2 * k);
+    };
+    return ss(0.55, 0.7, t) * (1 - ss(0.88, 1.0, t));
+}
+
 void Game::toggleAim() {
     inspectT = -1;
+    ammoCheckT = -1;
     if (player.health <= 0 || player.holstered || utilEquipped || medEquipped || meleeEquipped) {
         aimLatched = false;
         return;

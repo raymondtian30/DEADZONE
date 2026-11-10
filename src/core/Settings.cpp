@@ -13,6 +13,10 @@ const char* flashColorName(int c) {
     return names[std::max(0, std::min(c, FLASH_COLOR_COUNT - 1))];
 }
 
+const char* hudName(int h) {
+    return h == HUD_CLASSIC ? "CLASSIC" : "REALISTIC";
+}
+
 const char* smoothingName(int s) {
     static const char* const names[SMOOTH_COUNT] = {"AUTO", "HIGH", "OFF"};
     return names[std::max(0, std::min(s, SMOOTH_COUNT - 1))];
@@ -39,7 +43,7 @@ const char* actionName(int a) {
         "JUMP", "OPEN DOOR / PICK UP", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "EQUIP MELEE",
         "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "UTILITY (NEXT)", "UTILITY (BACK)", "MEDKIT",
         "LASER", "FLASHLIGHT", "NIGHT VISION", "CAMERA", "BIG MAP", "LOAD MAGAZINES", "BACKPACK", "AIM (TOGGLE)", "INSPECT GUN",
-        "FLIP MAGNIFIER"};
+        "FLIP MAGNIFIER", "CHECK AMMO", "WRIST COMPASS"};
     return names[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -50,7 +54,7 @@ int defaultKey(int a) {
         32, 'F', 'X', kMouseBase + 0, kKeyNone, kMouseBase + 1, 'R', '3', 'V',
         '1', '2', '0', '4', kKeyNone, '5', 'J', 'Y',
         'N', 'P', 'M', 'U', 'G', 'B', 'H',
-        kMouseBase + 2};
+        kMouseBase + 2, 'T', 'K'};
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -90,6 +94,7 @@ void Settings::clamp() {
     lightning = std::max(0, std::min(lightning, LIGHTNING_COUNT - 1));
     smoothing = std::max(0, std::min(smoothing, SMOOTH_COUNT - 1));
     lens = std::max(0, std::min(lens, lens::LENS_COUNT - 1));
+    hud = std::max(0, std::min(hud, HUD_COUNT - 1));
 }
 
 double Settings::lightningScale() const {
@@ -126,6 +131,7 @@ bool Settings::load(const std::string& path) {
         else if (key == "smoothing") smoothing = static_cast<int>(v);
         else if (key == "gore") gore = v != 0;
         else if (key == "lens") lens = static_cast<int>(v);
+        else if (key == "hud") hud = static_cast<int>(v);
         else if (key.compare(0, 4, "key_") == 0) {
             const int a = std::atoi(key.c_str() + 4);
             // Files from before the current version used another action list: their keys are not carried over.
@@ -174,7 +180,8 @@ bool Settings::save(const std::string& path) const {
         << "lightning " << lightning << "\n"
         << "smoothing " << smoothing << "\n"
         << "gore " << (gore ? 1 : 0) << "\n"
-        << "lens " << lens << "\n";
+        << "lens " << lens << "\n"
+        << "hud " << hud << "\n";
     for (int a = 0; a < ACTION_COUNT; a++) {
         out << "key_" << a << " " << keys[a] << "\n";
     }

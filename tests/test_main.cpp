@@ -129,6 +129,13 @@ struct GameTest {
     double hurtPulse() const { return game.hurtPulse; }
     lens::Params lensParams() const { return game.lensParams(); }
     void stepInjury(double dt) { game.updateInjury(dt); }
+    // The ammo check (GameAmmoCheck.cpp / GunModels magCheckMarks).
+    double ammoPull() const { return game.ammoCheckPull(); }
+    double ammoGlance() const { return game.ammoCheckGlance(); }
+    // Navigation (GameNavigation.cpp).
+    double compassRaise() const { return game.compassRaise; }
+    double gpsRaise() const { return game.gpsRaise; }
+    double needle() const { return game.needle; }
     void tagWindows(size_t wall) {
         game.wallTint[wall] |= kTintWindows;
         game.invalidateWindowRows();
@@ -8729,6 +8736,165 @@ TEST(game_blast_to_the_left_splashes_the_left_and_nothing_lands_on_a_body) {
     bool sweat = false;
     for (const injury::Drop& d : r.lensDrops().drops()) sweat = sweat || d.kind == injury::SWEAT;
     CHECK(sweat);
+}
+
+TEST(night_vision_goes_through_the_lens_tube_and_keeps_hits_inside_it) {
+    GameTest t;
+    CHECK(!t.lensParams().nvg);
+    t.profile().nvg = 1;   // green phosphor
+    t.game.toggleNvg();
+    lens::Params p = t.lensParams();
+    CHECK(p.nvg && p.needed() && p.nvgGain > 2 && p.nvgTint[1] > p.nvgTint[0] && p.vigMax == 0);
+    // With the optics OFF the tube still runs.
+    settings::Settings st = t.game.settings();
+    st.lens = lens::LENS_OFF;
+    t.game.setSettings(st);
+    CHECK(t.lensParams().needed() && !t.lensParams().on && t.lensParams().nvg);
+    // Hurt: no colour to lose, but the hit lands inside the round view on its side.
+    t.player().health = 30;
+    t.hurt(25, t.player().angle + 1.5707963, true);
+    p = t.lensParams();
+    CHECK(p.desat == 0 && p.blur > 0 && p.drops > 0);
+    for (int i = 0; i < p.drops; i++) {
+        CHECK(std::hypot(p.dropA[i * 4], p.dropA[i * 4 + 1]) <= 0.83f && p.dropA[i * 4] > 0);
+    }
+    // The mapping: the screen edge lands on radius 0.82, the middle stays.
+    float ox, oy;
+    lens::intoTube(1, 0, 1.5f, ox, oy);
+    CHECK(std::fabs(ox - 0.82f) < 1e-5f && oy == 0);
+    lens::intoTube(1, 1, 1.5f, ox, oy);
+    CHECK(std::fabs(std::hypot(ox, oy) - 0.82f) < 1e-5f);
+    lens::intoTube(0, 0, 1.5f, ox, oy);
+    CHECK(ox == 0 && oy == 0);
+}
+
+TEST(t_checks_the_magazine_on_the_gun_and_then_the_rig_and_firing_ends_it) {
+    GameTest t;
+    t.setMap({});
+    InputState none;
+    t.game.checkAmmo();
+    t.run(0.5, none);
+    CHECK(t.ammoPull() > 0.9 && t.ammoGlance() == 0);
+    CHECK(t.viewParams().reload > 0.25 && t.viewParams().reload <= 0.3);   // the magazine part way out
+    CHECK(t.viewParams().checkRounds >= 0 && t.viewParams().checkCap > 0);
+    t.run(1.2, none);
+    CHECK(t.ammoGlance() > 0.5 && t.ammoPull() < 0.1);   // magazine back in, looking down at the pouches
+    t.run(1.0, none);
+    CHECK(t.ammoPull() == 0 && t.ammoGlance() == 0);   // over
+    // Firing (or aiming) ends it at once.
+    t.game.checkAmmo();
+    t.run(0.3, none);
+    InputState fire;
+    fire.fireHeld = true;
+    t.run(0.05, fire);
+    CHECK(t.ammoPull() == 0);
+}
+
+TEST(the_checked_magazine_shows_brass_down_to_where_the_rounds_end) {
+    auto count = [](const m3::Model& m, RGBA c) {
+        int n = 0;
+        for (const m3::Poly3& q : m.polys) n += q.color.r == c.r && q.color.g == c.g && q.color.b == c.b;
+        return n;
+    };
+    const RGBA brass(201, 158, 74), dark(14, 14, 16), follower(196, 108, 40);
+    // Rifles, an SMG and a pistol (built-in and model-file guns alike). (The M24's model has an internal magazine:
+    // nothing to pull out; checking it by opening the bolt is in KNOWN_ISSUES.)
+    for (int w : {loadout::M4, loadout::AK, loadout::SMG, loadout::M9, loadout::HK416}) {
+        gunmodel::Params p;
+        p.weapon = w;
+        p.reload = 0.3;
+        p.checkCap = 30;
+        p.checkRounds = 30;
+        const int full = count(gunmodel::build(p).model, brass);
+        p.checkRounds = 3;
+        const int low = count(gunmodel::build(p).model, brass);
+        const int lowDark = count(gunmodel::build(p).model, dark);
+        p.checkRounds = 0;
+        const m3::Model empty = gunmodel::build(p).model;
+        CHECK_MSG(full > low && lowDark > 0, "weapon %d: brass full %d, low %d", w, full, low);
+        CHECK_MSG(count(empty, brass) < low, "weapon %d: empty still shows brass", w);
+        if (w != loadout::M9) {
+            CHECK_MSG(count(empty, follower) > 0, "weapon %d: no follower on an empty magazine", w);
+        }
+        // Not checking: no marks at all.
+        p.checkRounds = -1;
+        CHECK(count(gunmodel::build(p).model, follower) == 0);
+    }
+    // Where nothing can be seen, the check says how the magazine feels instead.
+    {
+        gunmodel::Params q;
+        q.weapon = loadout::M4;
+        CHECK(gunmodel::magCheckShows(q));
+        q.weapon = loadout::LMG;
+        CHECK(!gunmodel::magCheckShows(q));
+        q.weapon = loadout::SHOTGUN;
+        CHECK(!gunmodel::magCheckShows(q));
+        q.weapon = loadout::M9;
+        CHECK(gunmodel::magCheckShows(q));
+    }
+    // The revolver opens on its live rounds and spent cases; nothing is thrown out.
+    gunmodel::Params r;
+    r.weapon = loadout::REVOLVER;
+    r.reload = 0.3;
+    r.checkCap = 6;
+    r.checkRounds = 6;
+    const RGBA live(196, 160, 70), spent(150, 118, 56);
+    const m3::Model six = gunmodel::build(r).model;
+    r.checkRounds = 2;
+    const m3::Model two = gunmodel::build(r).model;
+    CHECK(count(six, live) > count(two, live) && count(two, spent) > 0 && count(six, spent) == 0);
+}
+
+TEST(k_raises_the_wrist_compass_m_the_gps_and_the_card_settles_on_north) {
+    GameTest t;
+    t.setMap({});
+    InputState none;
+    t.setAngle(-cfg::kPi / 2);   // facing up the map: north
+    t.game.toggleCompass();
+    t.run(1.5, none);
+    CHECK(t.compassRaise() == 1);
+    CHECK(std::fabs(normAng(t.needle())) < 0.05);   // settled on north
+    t.setAngle(0);                                  // turn to face east
+    t.run(0.08, none);
+    CHECK(std::fabs(normAng(t.needle() - cfg::kPi / 2)) > 0.2);   // the card lags a fast turn...
+    t.run(2.5, none);
+    CHECK(std::fabs(normAng(t.needle() - cfg::kPi / 2)) < 0.05);  // ...and settles: east is +90 degrees
+    // The GPS comes up with M under the REALISTIC HUD; firing puts both away.
+    t.game.toggleBigMap();
+    t.run(0.6, none);
+    CHECK(t.gpsRaise() == 1);
+    InputState fire;
+    fire.fireHeld = true;
+    t.run(0.6, fire);
+    CHECK(t.gpsRaise() == 0 && t.compassRaise() == 0);
+    // Toggle-aim (B) puts the GPS away too.
+    t.game.toggleBigMap();
+    t.run(0.6, none);
+    CHECK(t.gpsRaise() == 1);
+    t.game.toggleAim();
+    t.run(0.6, none);
+    CHECK(t.gpsRaise() == 0);
+    t.game.toggleAim();
+    t.run(0.3, none);
+    // CLASSIC: M is the old big map, no device.
+    settings::Settings st = t.game.settings();
+    st.hud = settings::HUD_CLASSIC;
+    t.game.setSettings(st);
+    t.game.toggleBigMap();
+    t.run(0.6, none);
+    CHECK(t.gpsRaise() == 0);
+}
+
+TEST(hud_setting_defaults_realistic_and_saves) {
+    settings::Settings s;
+    CHECK(s.hud == settings::HUD_REALISTIC && !s.classicHud());
+    s.hud = settings::HUD_CLASSIC;
+    const std::string path = "build/test_settings_hud.txt";
+    CHECK(s.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && b.classicHud());
+    std::remove(path.c_str());
+    CHECK(b.keys[settings::ACT_CHECK_AMMO] == 'T' && b.keys[settings::ACT_COMPASS] == 'K');
 }
 
 TEST(lens_dirt_map_is_deterministic_sparse_and_has_all_three_layers) {

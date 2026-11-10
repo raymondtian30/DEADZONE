@@ -110,6 +110,7 @@ void Game::completeStage(int stage) {
     const bool last = currentStage() >= static_cast<int>(stages.size());
     banner = last ? "ALL CLEAR  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$" + std::to_string(reward)
                   : "STAGE CLEARED  -  OPEN THE GATE TO CONTINUE   +$" + std::to_string(reward);
+    bannerRadio = last ? "RADIO: AREA CLEAR. EXTRACTION IS ON YOUR GPS." : "RADIO: SECTION CLEAR. THE GATE IS OPEN.";
     bannerT = 5.0;
     if (audio.valid(sfx.stageClear)) {
         playLocal(sfx.stageClear, 0.55);
@@ -137,6 +138,7 @@ void Game::updateStages(double dt) {
         profile_.money += reward;
         requestProfileSave();
         banner = "MISSION COMPLETE   +$" + std::to_string(reward);
+        bannerRadio = "RADIO: YOU'RE OUT. MISSION COMPLETE.";
         bannerT = 9.0;
         if (audio.valid(sfx.stageClear)) {
             playLocal(sfx.stageClear, 0.7, 1.12);   // the stage jingle, a little higher for the whole mission
@@ -150,9 +152,9 @@ void Game::updateStages(double dt) {
 }
 
 // Under the weather chip: where you are in the operation and what to do next, plus a banner on big moments.
-void Game::drawObjective(Canvas& g) const {
+std::string Game::objectiveText() const {
     if (stages.empty()) {
-        return;
+        return {};
     }
     const int cur = currentStage();
     std::string text;
@@ -165,13 +167,38 @@ void Game::drawObjective(Canvas& g) const {
         text = "STAGE " + std::to_string(cur + 1) + "/" + std::to_string(stages.size()) + "   " + stages[static_cast<size_t>(cur)].title
                 + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";
     }
+    return text;
+}
+
+void Game::drawObjective(Canvas& g) const {
+    if (stages.empty()) {
+        return;
+    }
+    const std::string text = objectiveText();
     g.setFont(13, true);
     const int w = g.stringWidth(text) + 30;
     g.setColor(RGBA(6, 8, 10, 170));
     g.fillRoundRect(WIDTH / 2.0 - w / 2.0, 96, w, 26, 13, 13);
     g.setColor(missionDone ? RGBA(120, 230, 140) : RGBA(255, 214, 90));
     g.drawString(text, WIDTH / 2.0 - g.stringWidth(text) / 2.0, 114);
-    if (bannerT > 0) {
+}
+
+void Game::drawBanner(Canvas& g) const {
+    if (bannerT <= 0) {
+        return;
+    }
+    if (!settings_.classicHud()) {
+        // What you would hear on the radio, as a plain subtitle low on the screen.
+        const std::string& t = bannerRadio.empty() ? banner : bannerRadio;
+        const double a = std::min(1.0, bannerT / 0.8);
+        g.setFont(15, true);
+        g.setColor(RGBA(0, 0, 0, static_cast<int>(150 * a)));
+        g.drawString(t, WIDTH / 2.0 - g.stringWidth(t) / 2.0 + 1, HEIGHT - 129);
+        g.setColor(RGBA(235, 235, 225, static_cast<int>(230 * a)));
+        g.drawString(t, WIDTH / 2.0 - g.stringWidth(t) / 2.0, HEIGHT - 130);
+        return;
+    }
+    {
         const double a = std::min(1.0, bannerT / 0.8);
         g.setFont(24, true);
         const int bw = g.stringWidth(banner) + 60;

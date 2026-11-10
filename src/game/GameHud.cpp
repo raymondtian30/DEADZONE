@@ -72,6 +72,7 @@ RGBA zoneColor(ZoneType z, int alpha) {
 
 // What is in your hands: the gun, the blade or the medkit. Part of the view (seen through the lens), not the HUD.
 void Game::drawHeldItems(Canvas& g) {
+    drawGearCheck(g);   // the rig at the bottom of the view, glanced at during the ammo check (T)
     // The gun stays in view while aiming (sights lined up on the crosshair; behind a scope you look through its ocular).
     if (!thirdPerson && !(player.holstered && player.meleeT <= 0)) {
         if (player.meleeT > 0 || meleeEquipped) {
@@ -95,14 +96,17 @@ void Game::drawHeldItems(Canvas& g) {
         g.fillRect(bx + 48, HEIGHT - 176, 24, 62);
         g.fillRect(bx + 29, HEIGHT - 157, 62, 24);
     }
+    drawWristCompass(g);   // K (GameNavigation.cpp): in front of the gun, which is lowered for it
+    drawGps(g);   // M with the REALISTIC HUD: held up in front of the lowered gun
 }
 
 void Game::drawHUD(Canvas& g) {
     hudFont(g);
 
-    // ---------- top-center compass strip
+    if (settings_.classicHud()) {
+    // ---------- top-center compass strip (north is up the map, as on the wrist compass and the GPS)
     static const char* const dirs[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-    double heading = -player.angle;
+    double heading = player.angle + kPi / 2;
     while (heading < 0) {
         heading += kPi * 2;
     }
@@ -183,6 +187,13 @@ void Game::drawHUD(Canvas& g) {
         }
     }
 
+    }   // (classic: compass strip, time and weather, compound state)
+
+    // REALISTIC (Settings > HUD): only what you could see in real life. No crosshair (the gun's own sights, the
+    // laser), no hit markers (you hear the hit), no ammo card or slots (T checks the magazine), no noise meter,
+    // kill feed, score or key hints.
+    const bool classic = settings_.classicHud();
+
     // ---------- crosshair (clean dot + ticks)
     const int cx = WIDTH / 2;
     const int cy = HEIGHT / 2;
@@ -192,7 +203,10 @@ void Game::drawHUD(Canvas& g) {
 
     const bool scoped = wdef().scoped;
     if (scoped && ads01 > 0.7) {
-        drawScopeReadouts(g);   // the reticle is in the 3D scope; no screen crosshair
+        drawScopeReadouts(g);   // the reticle is in the 3D scope; no screen crosshair (the readouts stay in REALISTIC:
+                                // the breath-hold cue has no physical form yet)
+    } else if (!classic) {
+        // nothing: the sight picture is the reticle, and from the hip you point the gun
     } else if (ads01 > 0.35) {
         // Aiming through the gun's own sights: just a tiny dot, the sight picture is the reticle.
         g.setColor(RGBA(255, 255, 255, static_cast<int>(180 * std::min(1.0, (ads01 - 0.35) / 0.3))));
@@ -224,7 +238,7 @@ void Game::drawHUD(Canvas& g) {
     }
 
     // Hit marker: white X on a hit, red on a kill.
-    if (hitMarkerT > 0) {
+    if (hitMarkerT > 0 && classic) {
         double a = std::min(1.0, hitMarkerT / 0.12);
         g.setColor((hitMarkerKill ? RGBA(255, 70, 60) : pal::White).withAlpha(static_cast<int>(230 * a)));
         g.setStroke(hitMarkerKill ? 3 : 2, Cap::Round);
@@ -246,16 +260,28 @@ void Game::drawHUD(Canvas& g) {
         drawDoorHints(g);
         g.setTransform(hudTransform);
     }
-    drawStatusCard(g);
-    drawObjective(g);
-    drawLastEnemies(g);
-    drawExtractionMarker(g);
+    if (classic) {
+        drawStatusCard(g);
+    }
+    drawBanner(g);
+    if (classic) {
+        drawObjective(g);   // realistic: on the GPS (M)
+        drawLastEnemies(g);
+        drawExtractionMarker(g);   // realistic: a waypoint on the GPS
+    }
     if (player.healT > 0 || medEquipped) {
         // The progress bar once the medkit in hand (drawHeldItems) is in use.
         const double k = player.healT > 0 ? 1.0 - player.healT / bal::MEDKIT_TIME : 0.0;
         const int cxp = WIDTH / 2;
         g.setFont(13, true);
-        if (player.healT > 0) {
+        if (!classic) {
+            // Realistic: no bar or instructions; with the kit in hand (not yet in use) you look yourself over.
+            if (player.healT <= 0) {
+                const char* w = injury::woundWord(player.health);
+                g.setColor(RGBA(255, 255, 255, 170));
+                g.drawString(w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84);
+            }
+        } else if (player.healT > 0) {
             g.setColor(RGBA(255, 255, 255, 60));
             g.fillRoundRect(cxp - 90, HEIGHT / 2 + 70, 180, 10, 5, 5);
             g.setColor(RGBA(120, 230, 140));
@@ -270,10 +296,14 @@ void Game::drawHUD(Canvas& g) {
             g.drawString(w, cxp - g.stringWidth(w) / 2, HEIGHT / 2 + 84);
         }
     }
-    drawNoiseMeter(g);
+    if (classic) {
+        drawNoiseMeter(g);
+    }
     {
         PERF_SCOPE("hud minimap");
-        drawMinimap(g);
+        if (classic) {
+            drawMinimap(g);   // realistic: the GPS (M) and the wrist compass (K)
+        }
     }
 
     // Death screen.
@@ -322,7 +352,7 @@ void Game::drawHUD(Canvas& g) {
     // Controls hint (single dim line).
     smallFont(g);
     g.setColor(RGBA(255, 255, 255, 110));
-    {
+    if (classic) {
         // Follows the player's keybinds (Settings > KEYBINDS).
         using namespace settings;
         const Settings& s = settings_;
@@ -337,7 +367,7 @@ void Game::drawHUD(Canvas& g) {
     }
 
     // Kill feed under the minimap.
-    {
+    if (classic) {
         g.setFont(13, true);
         int fy = 192;
         for (const FeedItem& f : killFeed) {

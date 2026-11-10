@@ -2156,7 +2156,7 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_SMOOTH, R_LENS, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_SMOOTH, R_LENS, R_HUD, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2170,6 +2170,7 @@ const SettingsRow kRows[R_COUNT] = {
     {"GORE", RowKind::Choice, 2, 2},
     {"EDGE SMOOTHING", RowKind::Choice, settings::SMOOTH_COUNT, 2},
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
+    {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
 };
 
 constexpr double kPanelW = 760;
@@ -2179,10 +2180,10 @@ constexpr double kSetRowH = 36;
 constexpr double kControlX = kPanelX + 300;
 constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
 constexpr double kTrackW = kControlW - 84;        // room for the value text
-constexpr double kSettingsButtonY = 694;
+constexpr double kSettingsButtonY = 712;
 
 double rowY(int i) {
-    return 146 + i * 40 + kRows[i].section * 30;
+    return 142 + i * 38 + kRows[i].section * 28;
 }
 
 double sliderMin(int row) {
@@ -2229,6 +2230,7 @@ int choiceValue(const Settings& s, int row) {
         case R_FLASH_COLOR: return s.flashColor;
         case R_SMOOTH: return s.smoothing;
         case R_LENS: return s.lens;
+        case R_HUD: return s.hud;
         default: return s.lightning;
     }
 }
@@ -2239,6 +2241,7 @@ void setChoice(Settings& s, int row, int v) {
         case R_FLASH_COLOR: s.flashColor = v; break;
         case R_SMOOTH: s.smoothing = v; break;
         case R_LENS: s.lens = v; break;
+        case R_HUD: s.hud = v; break;
         default: s.lightning = v; break;
     }
     s.clamp();
@@ -2248,6 +2251,7 @@ const char* choiceName(int row, int i) {
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
     if (row == R_SMOOTH) return settings::smoothingName(i);
     if (row == R_LENS) return lens::modeName(i);
+    if (row == R_HUD) return settings::hudName(i);
     return settings::lightningName(i);
 }
 
@@ -2417,7 +2421,8 @@ MenuAction SettingsMenu::update(Settings& s) {
                          before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
                          before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
                          before.flashStrength != s.flashStrength || before.lightning != s.lightning || before.gore != s.gore ||
-                         before.smoothing != s.smoothing || before.lens != s.lens;
+                         before.smoothing != s.smoothing || before.lens != s.lens ||
+                         before.hud != s.hud;
     return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
 }
 

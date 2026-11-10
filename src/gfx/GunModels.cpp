@@ -1,6 +1,7 @@
 #include "gfx/GunModels.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -537,6 +538,39 @@ MagReload magReload(double t) {
     return r;
 }
 
+// The ammo check's marks on a magazine pulled part way out (Params::checkRounds): the top rounds at the feed lips
+// (two staggered, one, or the bare orange follower), and witness holes down both sides, brass where the stack of
+// rounds still reaches (rounds ride up to the lips, so the holes empty from the bottom up). at(t) gives the
+// magazine's side at fraction t (0..1) of the witness run: {y, z, half width}, cm. lips: draw the top (false where
+// it is still inside a pistol grip).
+template <class At>
+void magCheckMarks(B& b, const Params& p, bool lips, double topY, double zc, double caseLen, double r, At at) {
+    const int cap = std::max(1, p.checkCap);
+    const int rounds = std::max(0, std::min(cap, p.checkRounds));
+    const RGBA brass(201, 158, 74), copper(178, 98, 58), dark(14, 14, 16), follower(196, 108, 40);
+    if (lips) {
+        if (rounds == 0) {
+            b.box(-1.15, topY - 0.55, zc - caseLen * 0.6, 1.15, topY + 0.1, zc + caseLen * 0.5, follower);
+        }
+        for (int k = 0; k < std::min(2, rounds); k++) {
+            const double x = k == 0 ? -0.45 : 0.45, y = topY - k * 0.75, z0 = zc - caseLen * 0.55 - k * 0.25;
+            b.cyl(x, y, z0, x, y, z0 + caseLen, r, r, 12, brass);
+            b.cyl(x, y, z0 + caseLen, x, y, z0 + caseLen * 1.42, r * 0.92, r * 0.25, 12, copper);
+        }
+    }
+    const int holes = std::max(3, std::min(8, cap / 5));
+    const double fill = static_cast<double>(rounds) / cap;
+    for (int i = 0; i < holes; i++) {
+        const double t = (i + 0.5) / holes;
+        const auto s = at(t);
+        const RGBA c = t < fill ? brass : dark;
+        for (double side : {-1.0, 1.0}) {
+            const double x0 = side * s[2], x1 = side * (s[2] + 0.08);
+            b.box(std::min(x0, x1), s[0] - 0.33, s[1] - 0.33, std::max(x0, x1), s[0] + 0.33, s[1] + 0.33, c);
+        }
+    }
+}
+
 // Shotgun: three shells, one at a time, from the belt up into the loading port.
 struct ShellReload {
     double hand = 0;      // 0 hand on the forend .. 1 hand working at the port / belt
@@ -656,6 +690,9 @@ struct CustomGun {
     bool hasRail = false;
     double railZ0 = 0, railZ1 = 0, railSide = 4.3, railUnder = -4.3;
     double magTopY = -6.6, magTopZ = 5.0;   // the magazine's feed lips (top, middle), cm: where fresh rounds show
+    // The magazine's side seen from the side: per 1 cm step down from the top, the middle (z) and the half width
+    // (x) of its body there, cm (the ammo check puts witness holes on it).
+    std::vector<std::pair<double, double>> magProfile;
     attach::RailGeom rail{0, 0, 0, 0};      // the rules' rail on this model (attach::railHook), when hasRail
     double aimH = 5;           // sight line above the bore, cm
     double frontZ = 50;        // where the front sight's top is along the bore, cm (game axes)
@@ -988,6 +1025,31 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
         }
         cg->magTopY = top;
         cg->magTopZ = n ? zs / n : cg->magTopZ;
+        // (By polygons crossing each 1 cm slab: a low-poly magazine has corners only at its ends.)
+        for (int step = 0; step < 40; step++) {
+            const double y0 = top - step - 1, y1 = top - step;
+            double z = 0, x = 0;
+            int m = 0;
+            for (const m3::Poly3& q : cg->mag.polys) {
+                double lo = 1e18, hi = -1e18, zc = 0, xm = 0;
+                for (int c = 0; c < q.n; c++) {
+                    const double y = q.p[c].y / kCm;
+                    lo = std::min(lo, y);
+                    hi = std::max(hi, y);
+                    zc += q.p[c].z / kCm;
+                    xm = std::max(xm, std::fabs(q.p[c].x / kCm));
+                }
+                if (q.n > 0 && lo <= y1 && hi >= y0) {
+                    z += zc / q.n;
+                    x = std::max(x, xm);
+                    m++;
+                }
+            }
+            if (m == 0) {
+                break;
+            }
+            cg->magProfile.push_back({z / m, x});
+        }
     }
     // The handguard's underside around the support hand, on the centre line: a foregrip's clamp goes there.
     {
@@ -1319,6 +1381,32 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.cyl(x, y, z0 + caseLen, x, y, z0 + caseLen + caseLen * 0.42, r * 0.92, r * 0.25, 12, RGBA(178, 98, 58));   // bullet
         }
     }
+    // The ammo check (T): what is left shows on the magazine itself.
+    if (p.checkRounds >= 0 && md > 0.6 && s.mag != 3 && s.mag != 5) {
+        const double topY = -6.6 - md + 0.35;
+        const double zc = s.mag == 1 ? 4.6 : s.mag == 2 ? 4.5 : s.mag == 4 ? 4.8 : 5.4;
+        const double caseLen = s.mag == 4 ? 5.2 : s.mag == 2 ? 2.0 : 4.0;
+        const double r = s.mag == 2 ? 0.45 : s.mag == 4 ? 0.55 : 0.46;
+        auto at = [&](double t) -> std::array<double, 3> {
+            const double yn = -9.0 - t * (s.mag == 4 ? 2.6 : 12.0);   // on the magazine as seated
+            double z = zc;
+            if (s.mag == 0 || s.mag == 1) {
+                // Down its curve: the same paths as the bodies above.
+                static const double c0[3][2] = {{-6.6, 5.4}, {-17.0, 5.8}, {-24.6, 7.6}};
+                static const double c1[4][2] = {{-6.6, 4.6}, {-17.0, 6.4}, {-25.0, 10.2}, {-30.5, 15.2}};
+                const double(*c)[2] = s.mag == 0 ? c0 : c1;
+                const int n = s.mag == 0 ? 3 : 4;
+                for (int i = 0; i + 1 < n; i++) {
+                    if (yn <= c[i][0] && yn >= c[i + 1][0]) {
+                        const double f = (c[i][0] - yn) / (c[i][0] - c[i + 1][0]);
+                        z = c[i][1] + (c[i + 1][1] - c[i][1]) * f;
+                    }
+                }
+            }
+            return {yn - md, z, 1.52};
+        };
+        magCheckMarks(b, p, true, topY, zc, caseLen, r, at);
+    }
     if (extMag) {
         const RGBA ext(34, 36, 42);
         switch (s.mag) {
@@ -1584,6 +1672,18 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         } else if (mr.magShown && (cg->hasMag || cg->hasMagExt)) {
             // Drops out and goes back in with the reloading hand; the extended one when it is fitted and modelled.
             b.M.appendXf(extMag && cg->hasMagExt ? cg->magExt : cg->mag, Mat3{}, B::v(0, -md, 0));
+            if (p.checkRounds >= 0 && md > 0.6 && cg->hasMag && cg->magProfile.size() > 4 && s.mag != 3 && s.mag != 5) {
+                // The ammo check on the model's own magazine: witness holes down its measured sides.
+                const double caseLen = s.mag == 4 ? 5.2 : s.mag == 2 ? 2.0 : 4.0;
+                const double r = s.mag == 2 ? 0.45 : s.mag == 4 ? 0.55 : 0.46;
+                const auto& pr = cg->magProfile;
+                auto at = [&](double t) -> std::array<double, 3> {
+                    const double depth = 2.5 + t * std::min(12.0, static_cast<double>(pr.size()) - 3.0);
+                    const size_t i = std::min(pr.size() - 1, static_cast<size_t>(depth));
+                    return {cg->magTopY - md - depth, pr[i].first, pr[i].second + 0.02};
+                };
+                magCheckMarks(b, p, true, cg->magTopY - md + 0.35, cg->magTopZ, caseLen, r, at);
+            }
             if (p.reload >= 0.5 && md > 0.6 && cg->hasMag) {
                 // The fresh magazine's top rounds at its feed lips, as on the built-in magazines.
                 const double caseLen = s.mag == 4 ? 5.2 : s.mag == 2 ? 2.0 : 4.0;
@@ -2035,6 +2135,14 @@ RevolverReload revolverReload(const Params& p) {
     if (t < 0) {
         return r;
     }
+    if (p.checkRounds >= 0) {
+        // The ammo check: the cylinder swings open on what is in it; the fired cases stay in their chambers.
+        r.swing = std::min(1.0, t / 0.30);
+        r.live = std::max(0, std::min(6, p.checkRounds));
+        r.eject = 0;
+        r.caseFall = 0;
+        return r;
+    }
     const int shells = std::max(0, std::min(6, p.shells));
     r.live = std::max(0, std::min(6 - shells, p.liveRounds));
     const double from = std::max(0.05, p.shellFrom), to = std::max(from, std::min(0.97, p.shellTo));
@@ -2116,6 +2224,14 @@ void buildPistol(B& b, const Params& p, loadout::GunStyle st, Result& out) {
             b.tube(0, {gripAt(gripLen + pd, 0), gripAt(gripLen + pd + extra, 0)}, machine ? 1.7 : 1.8, machine ? 2.3 : 2.55,
                    RGBA(28, 29, 33), RGBA(70, 72, 80), machine ? 2.4 : 0);
         }
+    }
+    if (!revolver && mr.magShown && p.checkRounds >= 0 && pd > 0.6) {
+        // The ammo check: witness holes on the part of the magazine out of the grip (its top is still inside).
+        auto at = [&](double t) -> std::array<double, 3> {
+            const auto m = gripAt(gripLen + 0.4 + t * std::max(0.5, pd - 0.8), 0);
+            return {m.first, m.second, 1.52};
+        };
+        keep([&] { magCheckMarks(b, p, false, 0, 0, 0, 0, at); });   // (kept on a model-file handgun too)
     }
     const double baseU = gripLen + pd + (revolver ? 0.0 : extra);
     if (!revolver) {
@@ -2822,5 +2938,22 @@ m3::Model buildMelee(int kind, RGBA glove, RGBA sleeve) {
 }
 
 int specMagKind(int weapon) { return specFor(weapon).mag; }
+
+bool magCheckShows(const Params& p) {
+    const loadout::GunStyle st = loadout::def(p.weapon).style;
+    if (st == loadout::GunStyle::Pistol || st == loadout::GunStyle::Revolver || st == loadout::GunStyle::MachinePistol) {
+        return true;
+    }
+    const int kind = specFor(p.weapon).mag;
+    if (kind == 3 || kind == 5) {
+        return false;
+    }
+    if (const CustomGun* cg = customGun(p.weapon)) {
+        if (fitted(p, attach::MAG) == attach::DRUM_MAG || !cg->hasMag || cg->magProfile.size() <= 4) {
+            return false;
+        }
+    }
+    return true;
+}
 
 } // namespace gunmodel

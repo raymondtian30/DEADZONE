@@ -524,6 +524,14 @@ gunmodel::Params Game::viewmodelParams() const {
     }
     p.supportBehind = ads01 > 0.5 && !player.reloading;
     p.reload = player.reloading ? std::min(1.0, player.reloadT / std::max(0.01, player.reloadTotal)) : -1.0;
+    if (!player.reloading && ammoCheckT >= 0 && gunmodel::specMagKind(player.slotWeapon[player.weapon]) != 5) {
+        // The ammo check borrows the start of a magazine reload: the hand goes to the magazine and slides it out
+        // about 6 cm (a revolver's cylinder swings open), and back; the model shows what is left on the magazine
+        // itself (GunModels magCheckMarks). A shotgun's tube cannot be pulled: it is only tipped toward you.
+        p.reload = 0.30 * ammoCheckPull();
+        p.checkRounds = player.mag[player.weapon];
+        p.checkCap = wdef().magSize;
+    }
     if (p.reload >= 0 && player.shellReload) {
         // Shell by shell: the hand goes to the port, feeds each shell, returns to the forend and racks if
         // the gun was empty.
@@ -618,7 +626,10 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     // drop fades out as the sights come up (the lowered eye already comes from the camera).
     pos.y -= viewmodelDrop();
 
-    gunmodel::ReloadTilt rt = gunmodel::reloadTilt(player.slotWeapon[player.weapon], reloadDip() * (1.0 - a));
+    gunmodel::ReloadTilt rt = gunmodel::reloadTilt(player.slotWeapon[player.weapon],
+                                                   std::max(reloadDip() * (1.0 - a), 0.85 * ammoCheckPull()));
+    pos.y -= 0.10 * ammoCheckGlance();   // looking down at the rig, the gun drops out of the way
+    pos.y -= (0.20 * gpsRaise + 0.14 * compassRaise) * (1.0 - a);   // the GPS in front of it, the left wrist off the handguard
     if (inspectT >= 0) {
         const gunmodel::ReloadTilt it = gunmodel::inspectTilt(player.slotWeapon[player.weapon], inspectT / bal::INSPECT_TIME);
         rt.move = {rt.move.x + it.move.x, rt.move.y + it.move.y, rt.move.z + it.move.z};
@@ -811,7 +822,7 @@ void gunKey(const gunmodel::Params& p, std::vector<uint8_t>& k) {
     put(p.weapon); put(p.suppressor); put(p.canOff); put(p.canSpin); put(p.slide); put(p.pump); put(p.supportBlend);
     put(p.supportBehind); put(p.reload); put(p.shells); put(p.shellFrom); put(p.shellTo); put(p.shellBack);
     put(p.firingHand); put(p.hammer); put(p.boltLift); put(p.boltBack); put(p.liveRounds);
-    put(p.cylinderTurn); put(p.triggerPull);   // (a shot turns the cylinder and pulls the trigger: rebuild for them)
+    put(p.cylinderTurn); put(p.triggerPull); put(p.checkRounds); put(p.checkCap);   // (a shot turns the cylinder and pulls the trigger: rebuild for them)
     for (int s = 0; s < attach::SLOT_COUNT; s++) {
         put(p.fit.id[s]);
         put(p.fit.skin[s]);

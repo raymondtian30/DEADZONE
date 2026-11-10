@@ -760,6 +760,7 @@ void Game::toggleFlashlight() {
 
 void Game::startReload() {
     inspectT = -1;
+    ammoCheckT = -1;
     if (player.holstered || player.healT > 0 || player.loadT > 0) {
         return;
     }
@@ -998,6 +999,7 @@ Vec2 Game::barrelToScreen() const {
 // ============================================================
 
 void Game::updateGame(double dt) {
+    lastDt_ = dt;
     flushProfile();   // what the last frame earned, written once
     playerLevel_ = curLevel;
     smoothGov_.step(dt, settings_.smoothing);
@@ -1006,6 +1008,7 @@ void Game::updateGame(double dt) {
     fadeIn = std::max(0.0, fadeIn - dt * 1.6);
     hitMarkerT = std::max(0.0, hitMarkerT - dt);
     updateInjury(dt);
+    updateNavigation(dt);
     for (FeedItem& f : killFeed) {
         f.t -= dt;
     }
@@ -1280,6 +1283,16 @@ void Game::updateGame(double dt) {
             || player.reloading || player.holstered || utilEquipped || medEquipped || meleeEquipped || player.health <= 0
             || player.meleeT > 0 || throwT > 0 || timeNow - firedT < 0.25) {
             inspectT = -1;
+            ammoCheckT = -1;
+        }
+    }
+    // ---- ammo check (T): the same things end it ----
+    if (ammoCheckT >= 0) {
+        ammoCheckT += dt;
+        if (ammoCheckT >= bal::AMMO_CHECK_TIME || ammoCheckSlot != player.weapon || input.fireHeld || input.spaceHeld
+            || timeNow - firedT < 0.25 || input.aimHeld || input.sprint || player.reloading || player.loadT > 0 || inspectT >= 0 || player.holstered || utilEquipped || medEquipped || meleeEquipped
+            || player.health <= 0 || player.meleeT > 0 || throwT > 0) {
+            ammoCheckT = -1;
         }
     }
     // ---- ADS ----

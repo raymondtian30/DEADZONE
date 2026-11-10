@@ -16,6 +16,7 @@
 //   --sweat N            N beads of sweat
 //   --ads A              aim 0..1
 //   --scale S            output scale (default 1: 1200x800)
+//   --nvg N              night vision: 1 green phosphor, 2 white phosphor (no persistence in a still)
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +27,7 @@
 
 #include "audio/Audio.h"
 #include "core/Config.h"
+#include "core/Cosmetics.h"
 #include "core/Injury.h"
 #include "core/Lens.h"
 #include "game/Game.h"
@@ -101,6 +103,7 @@ struct Ctx {
     const Mips* scene;
     const Mips* bright;
     const Tex* dirt;
+    float nvg = 0, nvgGain = 0, nvgTint[3] = {0, 0, 0};
 };
 
 void warp(const Ctx& c, float u, float v, float k, float& ou, float& ov) {
@@ -170,7 +173,7 @@ V3 shade(const Ctx& c, float u0, float v0) {
     V3 col(c.scene->lod(clamp01(ru), clamp01(rv), 0).r, c.scene->lod(clamp01(gu), clamp01(gv), 0).g,
            c.scene->lod(clamp01(bu), clamp01(bv), 0).b);
 
-    const float rEdge = std::hypot(u0 * 2 - 1, v0 * 2 - 1);
+    const float rEdge = c.nvg > 0.5f ? std::hypot((u0 * 2 - 1) * c.aspect, v0 * 2 - 1) / 0.97f : std::hypot(u0 * 2 - 1, v0 * 2 - 1);
     const float soft = c.blur * (0.3f + 0.7f * smoothstep(0.15f, 1.f, rEdge));
     if (soft > 0.01f) {
         const float l = c.lodBias + soft * 2.2f;
@@ -183,7 +186,7 @@ V3 shade(const Ctx& c, float u0, float v0) {
 
     V3 avg;
     const V3 d = c.dirt->bilinear(u, v);
-    if (c.glare > 0 || c.dirtAmt > 0) {
+    if ((c.glare > 0 || c.dirtAmt > 0) && c.nvg < 0.5f) {
         const V3 g1 = c.bright->lod(gu, gv, 1), g2 = c.bright->lod(gu, gv, 3), g3 = c.bright->lod(gu, gv, 5),
                  g4 = c.bright->lod(gu, gv, 6.5f);
         col = col + (g1 * 0.18f + g2 * 0.30f + g3 * 0.32f + g4 * 0.18f) * (0.5f * c.glare);
@@ -206,6 +209,44 @@ V3 shade(const Ctx& c, float u0, float v0) {
     col = mix(col, col * V3(0.30f, 0.26f, 0.22f) + V3(0.02f, 0.018f, 0.015f), std::min(0.9f, grime * 1.6f));
     col = col * (1 - rim * 0.35f);
     col = col + (V3(0.12f, 0.12f, 0.12f) + avg * 0.8f) * V3(1.0f, 0.97f, 0.94f) * spec;
+
+    if (c.nvg > 0.5f) {
+        auto L3 = [](const V3& x) { return x.r * 0.2126f + x.g * 0.7152f + x.b * 0.0722f; };
+        float L = L3(col);
+        const float haloL = L3(c.scene->lod(clamp01(gu), clamp01(gv), c.lodBias + 3.5f)) * 0.55f +
+                            L3(c.scene->lod(clamp01(gu), clamp01(gv), c.lodBias + 5.5f)) * 0.45f;
+        const float avgL = L3(c.scene->lod(0.5f, 0.5f, 14));
+        const float tpx = (u0 * 2 - 1) * c.aspect, tpy = -(v0 * 2 - 1);
+        const float tr = std::hypot(tpx, tpy) / 0.97f;
+        const float dropT = (std::exp(-blood * 0.7f) * 0.2126f + std::exp(-blood * 5.0f) * 0.7152f + std::exp(-blood * 5.6f) * 0.0722f)
+                            * (1 - 0.73f * std::min(0.9f, grime * 1.6f)) * (1 - rim * 0.35f);
+        const float Lsoft = L3(c.scene->lod(clamp01(gu), clamp01(gv), c.lodBias + 2)) * dropT;
+        L = L + (Lsoft - L) * smoothstep(0.62f, 0.98f, tr);
+        const float gain = c.nvgGain * 5 / (1 + avgL * c.nvgGain * 5 * 1.2f);
+        const float e = L * gain + smoothstep(0.35f, 0.85f, haloL) * 0.9f + 0.03f;
+        float v = 1 - std::exp(-e * 1.5f);
+        auto hash = [](float x, float y) {
+            const float s = std::sin(x * 12.9898f + y * 78.233f) * 43758.5453f;
+            return s - std::floor(s);
+        };
+        const float px = std::floor(u0 * 1200), py = std::floor(v0 * 800), tq = 7;
+        v += (hash(px + tq * 13, py + tq * 29) - 0.5f) * 0.28f * (1 - smoothstep(0, 0.75f, v));
+        v += (hash(px * 0.73f + tq * 7, py * 0.73f + tq * 3) >= 0.9975f ? 1.f : 0.f) * 0.45f * (1 - v);
+        const float hpx = u0 * 1200 / 2.6f, hpy = v0 * 800 / 2.6f;
+        auto fmodp = [](float a, float m) { return a - m * std::floor(a / m); };
+        const float hrx = 1, hry = 1.7320508f;
+        const float hax = fmodp(hpx, hrx) - 0.5f, hay = fmodp(hpy, hry) - hry * 0.5f;
+        const float hbx = fmodp(hpx - 0.5f, hrx) - 0.5f, hby = fmodp(hpy - hry * 0.5f, hry) - hry * 0.5f;
+        const float hx = (hax * hax + hay * hay < hbx * hbx + hby * hby) ? std::hypot(hax, hay) : std::hypot(hbx, hby);
+        v *= 1 - 0.06f * smoothstep(0.32f, 0.52f, hx);
+        v *= smoothstep(0.004f, 0.012f, std::hypot(tpx - 0.31f, tpy + 0.22f));
+        v *= smoothstep(0.002f, 0.008f, std::hypot(tpx + 0.44f, tpy - 0.37f));
+        v *= smoothstep(0.003f, 0.009f, std::hypot(tpx - 0.12f, tpy - 0.58f));
+        v *= 1 - 0.4f * smoothstep(0.45f, 1.f, tr);
+        v *= 1 - smoothstep(0.965f, 1.f, tr);
+        col = V3(c.nvgTint[0], c.nvgTint[1], c.nvgTint[2]) * v +
+              V3(1 - c.nvgTint[0], 1 - c.nvgTint[1], 1 - c.nvgTint[2]) * (v * v * v * 0.55f);
+    }
 
     const float lum = col.r * 0.2126f + col.g * 0.7152f + col.b * 0.0722f;
     col = mix(col, V3(lum, lum * 0.98f, lum * 0.96f), c.desat);
@@ -260,7 +301,7 @@ int main(int argc, char** argv) {
     o.enemies = false;
     o.traffic = false;
     o.reinforcements = false;
-    int lensMode = 2, frames = 30, sweat = 0;
+    int lensMode = 2, frames = 30, sweat = 0, nvg = 0;
     double health = 100, dmg = 25, pulse = -1, age = 0.6, ads = 0, yaw = 1e9, pitch = 1e9, scale = 1;
     bool outside = false, center = false;
     std::vector<double> hits;
@@ -286,6 +327,7 @@ int main(int argc, char** argv) {
         else if (a == "--sweat") sweat = std::atoi(next());
         else if (a == "--ads") ads = std::atof(next());
         else if (a == "--scale") scale = std::atof(next());
+        else if (a == "--nvg") nvg = std::atoi(next());
         else {
             std::fprintf(stderr, "unknown option %s\n", a.c_str());
             return 1;
@@ -346,7 +388,9 @@ int main(int argc, char** argv) {
     std::vector<float> dropA, dropB;
     const float aspect = static_cast<float>(cfg::WIDTH) / cfg::HEIGHT;
     for (const injury::Drop& d : drops.drops()) {
-        dropA.insert(dropA.end(), {d.x * aspect, d.y, d.r, d.alpha()});
+        float ox = d.x * aspect, oy = d.y;
+        if (nvg > 0) lens::intoTube(d.x, d.y, aspect, ox, oy);
+        dropA.insert(dropA.end(), {ox, oy, d.r, d.alpha()});
         dropB.insert(dropB.end(), {d.trail, static_cast<float>(d.kind), 0, 0});
     }
 
@@ -364,7 +408,19 @@ int main(int argc, char** argv) {
     Ctx c{aspect, p.distortion, p.aberration, p.glare, p.dirt, {p.vigR0, p.vigR1, p.vigMax}, p.desat, p.blur, p.tunnel,
           p.dim, std::log2(static_cast<float>(base.w) / cfg::WIDTH), p.grain, static_cast<int>(drops.drops().size()),
           dropA.data(), dropB.data(), &scene, &bright, &dirt};
-    if (!p.needed()) c = Ctx{aspect, 0, 0, 0, 0, {0, 0, 0}, 0, 0, 0, 0, 0, 0, 0, nullptr, nullptr, &scene, &bright, &dirt};
+    if (nvg > 0 && nvg < cosmetics::kNvgCount) {
+        const cosmetics::NvgDef& nd = cosmetics::nvg(nvg);
+        c.nvg = 1;
+        c.nvgGain = static_cast<float>(nd.gain);
+        c.nvgTint[0] = nd.tint.r / 255.f;
+        c.nvgTint[1] = nd.tint.g / 255.f;
+        c.nvgTint[2] = nd.tint.b / 255.f;
+        c.vig[2] = 0;
+        c.glare = 0;
+        c.desat = 0;
+        c.grain = 0;
+    }
+    if (!p.needed() && nvg == 0) c = Ctx{aspect, 0, 0, 0, 0, {0, 0, 0}, 0, 0, 0, 0, 0, 0, 0, nullptr, nullptr, &scene, &bright, &dirt};
 
     const int W = base.w, H = base.h;
     Image outImg = GenImageColor(W, H, BLACK);

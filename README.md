@@ -41,7 +41,7 @@ Screenshot and testing flags skip the menu:
 
 ## Controls
 
-(The hint line along the bottom of the screen follows your rebinds.)
+(With Settings > HUD on CLASSIC, a hint line along the bottom of the screen follows your rebinds.)
 
 Every key and mouse button below can be rebound in Settings > KEYBINDS (click a row, press the new key; Backspace restores one default). These are the defaults.
 
@@ -51,6 +51,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Left mouse | Fire (with a gun in hand). With a utility in hand: **hold** to aim (the arc shows after a moment), **release** to throw. With a medkit in hand: click to use it |
 | Right mouse | Aim down sights (hold) |
 | B | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
+| T | Check ammo: the gun comes round and the support hand slides the magazine part way out. Brass shows behind its witness holes down to where the rounds end, with the top round at the lips (or the bare orange follower when empty). A revolver shows its cylinder face, a shotgun the shells you can feel. Then you glance down at your rig: a pouch per spare magazine (a magazine top where it is full), your grenades and medkits. About 2.4 s; firing, aiming, a reload or a swap ends it. No numbers |
 | H | Inspect gun: the gun is brought up and turned to show both sides (about 4 s). Firing, aiming, reloading, a swap, a swing or sprinting ends it; H again puts it back |
 | Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
@@ -68,7 +69,8 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | N | Night vision on / off (if goggles are fitted) |
 | G | Backpack screen (pauses the mission): drag an ammo box onto a magazine to load it, drag an item off the pack or right-click it to drop it (see Backpack) |
 | Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier |
-| M | Big map (replaces the corner map while open) |
+| M | Map. With the REALISTIC HUD you hold up a rugged handheld GPS and the gun lowers. Its backlit screen shows the map around you, north up: your position as an arrow, walls, doors, stairs, sealed gates in red, the extraction waypoint (an arrow at the screen edge when it is off the map), and the objective on its top line. It knows nothing about the enemy. Firing, aiming or reloading puts it away. With CLASSIC it is the old full-screen map |
+| K | Wrist compass: raise or lower your left wrist. The card turns under a fixed lubber line, swinging past a fast turn and settling in about a second. North is red, and the marks glow faintly in the dark or through night vision. North is up the map, as on the GPS. Firing, aiming or reloading lowers it |
 | Esc | Pause menu (resume, **restart map**, loadout, settings, main menu). Switching or restarting the map is only done from here (there is no new-map key) |
 
 Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever is behind it), **P** first / third-person camera, **0** holster (an extra key; 1 / 2 also toggle it) and **U** load magazines (thumb loose rounds from an ammo box into an empty magazine, see Backpack). **Fire (alt)** is a second fire key that is unbound by default (bind it under Settings > KEYBINDS); unbound actions show as UNBOUND, and Backspace on a row restores its default. **Middle mouse** (FLIP MAGNIFIER) flips a fitted magnifier in and out while aiming. The suppressor has no key: it is a muzzle attachment, bought and fitted in the Gunsmith (below), and the gun deploys wearing it.
@@ -234,6 +236,8 @@ The garrison size still goes by the compound's area, not the whole map, and mach
 
 ### Stages
 
+(With the default REALISTIC HUD the objective line, the through-wall markers and the cyan extraction beam below are not drawn. The objective, the gates and the extraction waypoint are on the GPS (M), and the stage news comes as a radio subtitle. The rest of this section describes the CLASSIC HUD.)
+
 The four large maps are staged operations. Each is cut into three sections by walls with **sealed gates** (they show red on the big map and cannot be opened, picked or kicked). Every section has its own garrison, including the soldiers on the floors of its buildings. The line under the weather chip says where you are: `STAGE 1/3  BREAK THE CHECKPOINT  (14 LEFT)`, counting soldiers. When three or fewer are left they are marked in red through walls, with their distance (an arrow at the screen edge if they are off to the side); one on another floor, or on the stairs to it, is marked too, with **UP** or **DOWN** after the distance. Kill every soldier in the section and its gate is **unsealed, but stays shut**: walk up and open it yourself with the interact key (soldiers will not open it for you, so nobody rushes through), paying **$150 x the stage number**. When the last section is clear, go to the **extraction point**. A cyan beam and diamond with `EXTRACTION  N m` stands there in the world (visible through walls), an arrow at the screen edge points the way when it is off to the side or behind you, the objective line shows the distance, and it is also a cyan marker on the corner map and the big map. (If you are upstairs or in a basement the objective line tells you to go back to the ground floor.) for **$500** and "MISSION COMPLETE". The standard maps stay free-roam. Stage logic is in [src/game/GameStages.cpp](src/game/GameStages.cpp).
 
 The large maps have a wall and a gate between each of their three sections, bigger garrisons (scaled to the map's area), their own surfaces (paving, gravel, lawns, water you can shoot over but not cross) and are built in [src/world/MapGeneratorLarge.cpp](src/world/MapGeneratorLarge.cpp).
@@ -322,6 +326,7 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 | Flashbang strength | 10% to 100% opacity of that screen, for sensitive eyes |
 | Lightning flashes | Full, soft (dimmed) or off. Enemies still see by lightning either way |
 | Edge smoothing | Auto (default), high or off. High draws the 3D world twice as large each way and averages it down (smooth edges); off draws it at screen size (faster on a slow graphics chip). Auto starts high and drops to off while frames run long, trying high again after a while |
+| HUD | Realistic (default) or classic. Realistic draws only what you could see in real life: no crosshair (aim with the gun's sights or laser, point it from the hip), no hit markers (you hear the hit), no ammo card or weapon slots (press T to check the magazine), and no noise meter, kill feed, score or key hints. Health is never a number in either mode (see Being hurt). Classic brings the old game HUD back. Realistic also drops the compass strip, the time and weather panel, the stealth alert bar, the objective panel and banners, the minimap, and the through-wall markers on the last soldiers and the extraction point. Use the wrist compass (K) and the GPS (M) instead, and listen for the alarm. The scope's zoom, range and breath-hold readouts stay for now |
 | Lens effects | Full (default), subtle or off. You see the world through a physical lens, like a helmet visor or body camera: the picture bulges slightly (barrel distortion, strongest toward the corners; the middle and the left and right edges stay put), colours fringe a few pixels at the edges, and bright things (lamps, fire, muzzle flash, sunlit sky) bloom with a soft glare and a faint mirrored ghost. Dust specks, out-of-focus blobs, fine wiping scratches and a faint smear sit on the glass. You only see them near a compact bright light (a lamp, a flash, the sun), not against a bright sky, as with a real lens. In the dark a faint sensor grain shows, as on a body camera. The corners darken (vignette), more down the sights. The gun in your hands is seen through the lens too; the HUD is not, but door prompts and the last-enemy and extraction markers follow the bent picture so they stay on their targets. The lightning flash is drawn after the lens, so LIGHTNING SOFT stays soft. Off restores the old flat view. Subtle is about half as strong |
 
 The defaults are the original behaviour; **Reset defaults** restores them.
@@ -329,7 +334,7 @@ The defaults are the original behaviour; **Reset defaults** restores them.
 - **Uniforms** (free): woodland, desert, urban, arctic, midnight, ranger. Your sleeves and your third-person model match.
 - **Look** (free, the LOOK page of the Character tab): six skin tones, face gear (balaclava, scarf, sunglasses or face paint), the plate carrier's colour (follows the uniform, or black, coyote, olive, navy), glove colour (shown on your hands in first person) and the backpack (assault pack, radio pack with antenna, low profile or none). All saved in your profile.
 - **Helmets** (bought): boonie hat, wool beanie, FAST, ballistic and heavy visor. The last three also absorb 6%, 12% and 18% of incoming damage.
-- **Night vision** (bought): green or white phosphor. Press **B** in a mission. The goggles show on your helmet in third person.
+- **Night vision** (bought): green or white phosphor. Press **N** in a mission. The goggles show on your helmet in third person. Through them you see the world as a real image intensifier tube shows it. It is one colour, with highlights burning toward white, and amplified with automatic brightness control, so a big light in view dims the rest. Lights get halos, and the picture has sparkling noise that is thickest in the dark plus the faint honeycomb of the tube's fibre plate. A few small blemishes sit in the tube. The view is round and goes soft and dim toward its edge, and bright things that move leave a short fading trace. Soldiers, effects and the gun are seen through it too. Blood on your visor shows inside the round view, on the side the hit came from.
 
 ## Time of day and weather
 
@@ -517,7 +522,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.58.1
+version 11.59.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

@@ -407,6 +407,26 @@ public:
                               double time, bool still, double viewYaw, double viewPitch, double zoom) const;
     void drawCharacterPreview(Canvas& g, double cx, double feetY, double height, const Profile& p, double time) const;
     void toggleNvg();
+    // T: the ammo check (realistic UI system 4). The gun comes round, the support hand slides the magazine part way
+    // out so its witness holes and top round show, then a glance down at the pouches on the rig. No numbers.
+    void checkAmmo();
+    // Navigation (realistic UI system 5): K raises the left wrist and its compass; M (REALISTIC HUD) holds up a
+    // handheld GPS with the map around you, north up, and the objective on its top line (GameNavigation.cpp).
+    void toggleCompass();
+    void updateNavigation(double dt);
+    void drawWristCompass(Canvas& g) const;
+    void drawGps(Canvas& g) const;
+    std::string objectiveText() const;   // the line the objective panel / the GPS shows
+    void drawBanner(Canvas& g) const;    // stage cleared / mission complete, in both HUDs
+    bool compassUp = false;
+    double compassRaise = 0;   // 0 down .. 1 in front of you
+    double gpsRaise = 0;
+    double needle = 0, needleVel = 0;   // the compass card's heading, swinging and settling
+    double ammoCheckT = -1;   // seconds into the check, -1 none
+    int ammoCheckSlot = 0;
+    double ammoCheckPull() const;   // 0..1 how far the magazine is out
+    double ammoCheckGlance() const;  // 0..1 how far you look down at the rig
+    void drawGearCheck(Canvas& g) const;
     void inspectGun();   // H: turn the gun in front of you to look it over (ends on firing, aiming, reloading, a swap or sprint)
     void toggleAim();   // B: aim down the sights / scope until pressed again (or the gun changes, or you sprint)
 
@@ -1356,6 +1376,8 @@ private:
     bool magIn[2] = {false, false};   // each slot's magnifier is flipped in (slotDef already includes its zoom)
     settings::Settings settings_;
     bool nvgOn = false;
+    bool nvgShader_ = false;
+    double lastDt_ = 1.0 / 60;   // the last updateGame step (lens persistence)   // this frame the lens shader draws the night vision (else the old CPU tint and mask)
     int lastReward = 0;
     double throwT = 0;  // utility throw animation (seconds left)
     // Sniper scope: sway and holding your breath (Shift) to steady it.
@@ -1616,6 +1638,7 @@ private:
     bool missionDone = false;
     double bannerT = 0;              // seconds left showing a stage / mission banner
     std::string banner;
+    std::string bannerRadio;   // the same news as a radio call (REALISTIC HUD: no money, no markers)
     std::vector<Stair> stairs;       // stairs on the floor being played
     std::string levelName;           // "GROUND FLOOR", "SECOND FLOOR", "BASEMENT"
     int levelKind = 0;

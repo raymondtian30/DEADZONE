@@ -36,6 +36,11 @@ struct Params {
     double boltLift = 0;          // bolt action: handle turned up 0..1 (it unlocks before it can come back)
     double boltBack = 0;          // bolt action: bolt drawn back (cm)
     int liveRounds = 0;           // revolver reload: live rounds kept in the cylinder (the rest are spent cases)
+    // The ammo check (T): rounds left and the capacity (-1: not checking). With `reload` held near 0.3 the magazine
+    // is part way out; its witness holes show brass down to where the rounds end, the top round sits at the lips (or
+    // the bare follower); a revolver's cylinder swings open on its live rounds and spent cases, nothing ejected.
+    int checkRounds = -1;
+    int checkCap = 0;
     attach::Fit fit;              // attachments (ones that do not fit this gun are ignored)
     bool magnifierIn = false;     // a fitted magnifier is flipped in behind the sight (else swung aside)
     bool magnifierView = false;   // aimed through the flipped-in magnifier: its tube is left out of the picture
@@ -110,5 +115,8 @@ Pose adsPose(int weapon, const Result& gun);
 
 // Tests: the magazine kind the model uses for this gun (5: a tube loaded shell by shell).
 int specMagKind(int weapon);
+// Does the ammo check (Params::checkRounds) show anything on this gun as fitted? Not on a belt-fed box, a
+// shotgun's tube, a drum, or a model whose magazine is internal or could not be measured.
+bool magCheckShows(const Params& p);
 
 } // namespace gunmodel

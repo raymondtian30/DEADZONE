@@ -43,16 +43,17 @@ void Game::renderWorld(Canvas& g) {
     // The world and what is in your hands are seen through the lens (core/Lens.h); the HUD is drawn over it.
     const lens::Params lp = lensParams();
     const bool lensOn = lp.needed() && g.beginLens();
+    nvgShader_ = lensOn && lp.nvg;
     {
         PERF_SCOPE("renderScene");
         renderScene(g);
     }
     {
         PERF_SCOPE("vignette+weather+nvg");
-        if (!lensOn || !lp.on) {
-            applyVignette(g);   // the lens optics have their own (the pass may run for injury alone)
+        if ((!lensOn || !lp.on) && !(lensOn && lp.nvg)) {
+            applyVignette(g);   // the lens optics have their own (the pass may run for injury alone); the tube too
         }
-        drawWeather(g, !lensOn);
+        drawWeather(g, !lensOn || lp.nvg);   // a lightning flash under night vision goes through the tube
         drawNvgOverlay(g);
     }
     drawHeldItems(g);
@@ -62,7 +63,9 @@ void Game::renderWorld(Canvas& g) {
     if (lensOn) {
         PERF_SCOPE("lens");
         g.endLens(lp);
-        drawLightningFlash(g);   // after the lens, so its glare does not amplify the flash past LIGHTNING SOFT
+        if (!lp.nvg) {
+            drawLightningFlash(g);   // after the lens, so its glare does not amplify the flash past LIGHTNING SOFT
+        }
     }
     PERF_SCOPE("drawHUD");
     drawHUD(g);
@@ -77,14 +80,25 @@ void Game::renderWorldCpu(std::vector<uint32_t>& rgbaOut) {
 
 lens::Params Game::lensParams() const {
     lens::Params p = lens::params(settings_.lens, ads01, thirdPerson, timeNow);
+    p.dt = static_cast<float>(lastDt_);
     if (!p.on) {
         p.vigMax = 0;   // optics off: the canvas draws the old vignette under the gun, as before
+    }
+    if (nvgOn && profile_.nvg > 0) {
+        const cosmetics::NvgDef& nd = cosmetics::nvg(profile_.nvg);
+        p.nvg = true;
+        p.nvgGain = static_cast<float>(nd.gain);
+        p.nvgTint[0] = nd.tint.r / 255.0f;
+        p.nvgTint[1] = nd.tint.g / 255.0f;
+        p.nvgTint[2] = nd.tint.b / 255.0f;
+        p.vigMax = 0;   // the tube has its own round field of view (and no closing in down the sights)
+        p.grain = 0;    // the tube has its own noise
     }
     // Being hurt (GameInjury.cpp): seen even with the lens optics OFF, and in the shoulder camera (a lens too).
     {
         const double bpm = injury::heartRate(player.health, strain);
         const injury::Look look = injury::look(player.health, hurtPulse, injury::beatEnvelope(heartPhase * 60.0 / bpm));
-        p.desat = look.desat;
+        p.desat = p.nvg ? 0.0f : look.desat;
         p.blur = look.blur;
         p.tunnel = look.tunnel;
         p.dim = look.dim;
@@ -97,6 +111,10 @@ lens::Params Game::lensParams() const {
             float* b = &p.dropB[p.drops * 4];
             a[0] = static_cast<float>(d.x * aspect);
             a[1] = -d.y;   // the shader's y runs up
+            if (p.nvg) {
+                // Inside the tube's round view, or the side of a hit would be lost in the black around it.
+                lens::intoTube(d.x, -d.y, static_cast<float>(aspect), a[0], a[1]);
+            }
             a[2] = d.r;
             a[3] = d.alpha();
             b[0] = d.trail;
@@ -109,7 +127,7 @@ lens::Params Game::lensParams() const {
 
 // Night vision: tinted wash and a round binocular view with black corners.
 void Game::drawNvgOverlay(Canvas& g) const {
-    if (!nvgOn || profile_.nvg == 0) {
+    if (!nvgOn || profile_.nvg == 0 || nvgShader_) {
         return;
     }
     const RGBA t = cosmetics::nvg(profile_.nvg).tint;
@@ -339,7 +357,7 @@ void Game::renderWorldPixels(int horizon) {
         // While the GPU draws the world, rasterise the gun in hand (it does not need the world's pixels).
         prepareViewmodel();
         finishWorldGpu();
-        if (!(nvgOn && profile_.nvg > 0)) {
+        if (!(nvgOn && profile_.nvg > 0) || nvgShader_) {
             return;
         }
         // Night vision works on worldPx (0x00RRGGBB): hand it the GPU frame.
@@ -366,7 +384,7 @@ void Game::renderWorldPixels(int horizon) {
     // With night vision on, the image is amplified and re-tinted on the way.
     const uint32_t* src = worldPx.data();
     uint32_t* dst = worldRgba.data();
-    if (nvgOn && profile_.nvg > 0) {
+    if (nvgOn && profile_.nvg > 0 && !nvgShader_) {   // (the lens shader's tube is far better: GameScene renderWorld)
         const cosmetics::NvgDef& nd = cosmetics::nvg(profile_.nvg);
         const int gain = static_cast<int>(nd.gain * 256);
         const int tr = nd.tint.r, tg = nd.tint.g, tb = nd.tint.b;

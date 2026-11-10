@@ -46,12 +46,29 @@ uniform float uGrain;
 uniform float uTime;
 uniform vec2 uRes;           // the logical size (grain is one logical pixel)
 uniform float uLodBias;       // log2(window pixels per logical pixel): the blur is as wide on any screen
+uniform float uNvg;           // 1: night vision on
+uniform float uNvgGain;
+uniform vec3 uNvgTint;
+uniform sampler2D uPrev;      // last frame's picture; its alpha holds the tube's glow before the noise
+uniform float uPersist;       // how much of last frame's glow is left (phosphor persistence; 0 none)
 uniform int uDropCount;
 uniform vec4 uDropA[40];      // x, y (aspect-scaled, y up, half-height units), radius, alpha
 uniform vec4 uDropB[40];      // trail length upward, kind (0 blood, 1 sweat, 2 grime)
 out vec4 finalColor;
 
 bool sweat0(float kind) { return kind > 0.5 && kind < 1.5; }
+
+float hash12(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+// The image intensifier tube: the light it gathers (the picture's brightness, and wider around for halos)
+// multiplied by its gain, which its automatic brightness control turns down when much of the view is bright;
+// the phosphor saturates softly. Returns 0..1 brightness before the noise.
+float tube(float L, float haloL, float avgL) {
+    float gain = uNvgGain * 5.0 / (1.0 + avgL * uNvgGain * 5.0 * 1.2);
+    // Halos only round things that are bright in themselves (a lamp, a flash), not a lit wall the gain lifts.
+    float e = L * gain + smoothstep(0.35, 0.85, haloL) * 0.9 + 0.03;
+    return 1.0 - exp(-e * 1.5);
+}
 
 // Same as lens::warp (core/Lens.cpp): barrel distortion, the left and right edge midpoints stay put.
 vec2 warp(vec2 uv, float k) {
@@ -63,6 +80,7 @@ vec2 warp(vec2 uv, float k) {
 
 void main() {
     vec2 uv = fragTexCoord;
+    float glowOut = 1.0;   // written to alpha: night vision keeps the tube's glow there for next frame
 
     // Drops on the outside of the lens. Blood and grime are mostly opaque domes (light through them is absorbed,
     // more where they are thick); sweat is clear, a little lens of its own (the picture behind it seen shrunk and
@@ -119,7 +137,9 @@ void main() {
                     textureLod(texture0, clamp(uvB, 0.0, 1.0), 0.0).b);
 
     // Hurt: the picture goes soft, more toward the edges (and everywhere for a moment after a hit).
-    float rEdge = length(fragTexCoord * 2.0 - 1.0);
+    // (Under night vision measured in the tube's round view, so tunnel vision and blur close in evenly.)
+    float rEdge = uNvg > 0.5 ? length((fragTexCoord * 2.0 - 1.0) * vec2(uAspect, 1.0)) / 0.97
+                             : length(fragTexCoord * 2.0 - 1.0);
     float soft = uBlur * (0.3 + 0.7 * smoothstep(0.15, 1.0, rEdge));
     if (soft > 0.01) {
         // Five taps at a lower mip, spread over the blur's width: soft, without the squares of one deep mip.
@@ -135,7 +155,7 @@ void main() {
 
     vec3 avg = vec3(0.0);
     vec3 d = texture(uDirt, uv).rgb;
-    if (uGlare > 0.0 || uDirtAmt > 0.0) {
+    if ((uGlare > 0.0 || uDirtAmt > 0.0) && uNvg < 0.5) {
     // Glare: a tight halo and a wide soft one round anything bright.
     vec3 g1 = textureLod(uBright, uvG, 1.0).rgb;
     vec3 g2 = textureLod(uBright, uvG, 3.0).rgb;
@@ -167,6 +187,48 @@ void main() {
     col = mix(col, col * vec3(0.30, 0.26, 0.22) + vec3(0.02, 0.018, 0.015), clamp(grime * 1.6, 0.0, 0.9));
     col *= 1.0 - rim * 0.35;
     col += spec * (0.12 + avg * 0.8) * vec3(1.0, 0.97, 0.94);
+    // How much light the visor's drops let through here (night vision keeps it through the tube's soft edge).
+    float dropT = dot(exp(-blood * vec3(0.7, 5.0, 5.6)), vec3(0.2126, 0.7152, 0.0722))
+                * (1.0 - 0.73 * clamp(grime * 1.6, 0.0, 0.9)) * (1.0 - rim * 0.35);
+
+    // Night vision: the tube images what is in front of it (the visor and what is on it included), in its own
+    // phosphor colour, with halos round lights, sparkling noise thickest in the dark, the honeycomb of its fibre
+    // plate, a few blemishes, and a round field of view that goes soft at its edge.
+    if (uNvg > 0.5) {
+        vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+        float L = dot(col, lw);
+        float haloL = dot(textureLod(texture0, clamp(uvG, 0.0, 1.0), uLodBias + 3.5).rgb, lw) * 0.55
+                    + dot(textureLod(texture0, clamp(uvG, 0.0, 1.0), uLodBias + 5.5).rgb, lw) * 0.45;
+        float avgL = dot(textureLod(texture0, vec2(0.5), 14.0).rgb, lw);
+        vec2 tp = (fragTexCoord * 2.0 - 1.0) * vec2(uAspect, 1.0);
+        float tr = length(tp) / 0.97;                     // 1 at the tube's edge
+        // The edge of the tube is out of focus. What is on the visor (it is in front of the tube) keeps its share:
+        // the soft picture is dimmed by how much light the drops let through here.
+        float Lsoft = dot(textureLod(texture0, clamp(uvG, 0.0, 1.0), uLodBias + 2.0).rgb, lw) * dropT;
+        L = mix(L, Lsoft, smoothstep(0.62, 0.98, tr));
+        float v = tube(L, haloL, avgL);
+        v *= 1.0 - 0.4 * smoothstep(0.45, 1.0, tr);       // dimmer toward the edge
+        v *= 1.0 - smoothstep(0.965, 1.0, tr);            // the tube's round field of view
+        // Phosphor persistence: a bright thing that moved leaves a fading trace (the glow, not the noise).
+        v = max(v, texture(uPrev, fragTexCoord).a * uPersist);
+        glowOut = v;
+        vec2 pix = floor(fragTexCoord * uRes);
+        float tq = mod(floor(uTime * 30.0), 89.0);
+        float n = hash12(pix + vec2(tq * 13.0, tq * 29.0));
+        v += (n - 0.5) * 0.28 * (1.0 - smoothstep(0.0, 0.75, v));          // fine grain, mostly in the dark
+        v += step(0.9975, hash12(pix * 0.73 + vec2(tq * 7.0, tq * 3.0))) * 0.45 * (1.0 - v);   // scintillation
+        vec2 hp = fragTexCoord * uRes / 2.6;
+        vec2 hr = vec2(1.0, 1.7320508);
+        vec2 ha = mod(hp, hr) - hr * 0.5;
+        vec2 hb = mod(hp - hr * 0.5, hr) - hr * 0.5;
+        float hx = length(dot(ha, ha) < dot(hb, hb) ? ha : hb);
+        v *= 1.0 - 0.06 * smoothstep(0.32, 0.52, hx);    // the fibre plate's honeycomb
+        v *= smoothstep(0.004, 0.012, length(tp - vec2(0.31, -0.22)));       // blemishes in the tube
+        v *= smoothstep(0.002, 0.008, length(tp - vec2(-0.44, 0.37)));
+        v *= smoothstep(0.003, 0.009, length(tp - vec2(0.12, 0.58)));
+        v *= 1.0 - smoothstep(0.965, 1.0, tr);            // (the noise stays inside the tube too)
+        col = uNvgTint * v + (vec3(1.0) - uNvgTint) * (v * v * v * 0.55);   // highlights burn toward white
+    }
 
     // Hurt: colour drains away, a moment of dimming after a hit, the view closing in on the heartbeat.
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -190,7 +252,7 @@ void main() {
     vec2 e = min(uvG, vec2(1.0) - uvG);
     col *= clamp(min(e.x, e.y) * 30.0 + 1.0, 0.0, 1.0);
 
-    finalColor = vec4(col, 1.0);
+    finalColor = vec4(col, glowOut);
 }
 )";
 
@@ -226,6 +288,10 @@ struct LensPass::Impl {
     int locDesat = -1, locBlur = -1, locTunnel = -1, locDim = -1, locDropCount = -1, locDropA = -1, locDropB = -1;
     int sceneMips = 1;
     int locLodBias = -1, locGrain = -1, locTime = -1, locRes = -1;
+    int locNvg = -1, locNvgGain = -1, locNvgTint = -1, locPrev = -1, locPersist = -1;
+    RenderTexture2D hist[2] = {};   // night vision: this frame's picture and the last one
+    int histCur = 0;
+    bool histValid = false;
     int locAspect = -1, locDistort = -1, locAberr = -1, locGlare = -1, locDirtAmt = -1, locVig = -1, locBright = -1,
         locDirt = -1;
     Matrix savedProj{}, savedView{};
@@ -257,6 +323,11 @@ struct LensPass::Impl {
         locGrain = GetShaderLocation(lensSh, "uGrain");
         locTime = GetShaderLocation(lensSh, "uTime");
         locRes = GetShaderLocation(lensSh, "uRes");
+        locNvg = GetShaderLocation(lensSh, "uNvg");
+        locNvgGain = GetShaderLocation(lensSh, "uNvgGain");
+        locNvgTint = GetShaderLocation(lensSh, "uNvgTint");
+        locPrev = GetShaderLocation(lensSh, "uPrev");
+        locPersist = GetShaderLocation(lensSh, "uPersist");
         locBlur = GetShaderLocation(lensSh, "uBlur");
         locTunnel = GetShaderLocation(lensSh, "uTunnel");
         locDim = GetShaderLocation(lensSh, "uDim");
@@ -284,6 +355,13 @@ struct LensPass::Impl {
             UnloadRenderTexture(scene);
             UnloadRenderTexture(bright);
         }
+        for (RenderTexture2D& t : hist) {
+            if (t.id != 0) {
+                UnloadRenderTexture(t);
+                t = {};
+            }
+        }
+        histValid = false;
         rw = w;
         rh = h;
         sceneMips = 1;
@@ -300,6 +378,12 @@ struct LensPass::Impl {
             UnloadRenderTexture(bright);
             scene = {};
             bright = {};
+        }
+        for (RenderTexture2D& t : hist) {
+            if (t.id != 0) {
+                UnloadRenderTexture(t);
+                t = {};
+            }
         }
         if (loaded && !failed) {
             UnloadShader(brightSh);
@@ -356,7 +440,7 @@ void LensPass::end(const lens::Params& p) {
     EndTextureMode();
 
     // The blur of being hurt reads the picture's mipmaps: made only while it is needed.
-    if (p.blur > 0.005f) {
+    if (p.blur > 0.005f || p.nvg) {
         int m = 1;
         rlGenTextureMipmaps(I.scene.texture.id, I.scene.texture.width, I.scene.texture.height, I.scene.texture.format, &m);
         if (I.sceneMips != m) {
@@ -367,7 +451,7 @@ void LensPass::end(const lens::Params& p) {
     }
 
     // Bright parts, half size, then mipmaps of them (not needed with the optics off).
-    const bool glow = p.glare > 0 || p.dirt > 0;
+    const bool glow = (p.glare > 0 || p.dirt > 0) && !p.nvg;
     if (glow) {
     BeginTextureMode(I.bright);
     ClearBackground(BLACK);
@@ -386,9 +470,34 @@ void LensPass::end(const lens::Params& p) {
     }
     }
 
-    // Back to the screen exactly as the frame had it, then the picture through the lens.
-    rlSetMatrixProjection(I.savedProj);
-    rlSetMatrixModelview(I.savedView);
+    // Night vision draws into one of two pictures (the other is last frame's, for the phosphor's persistence)
+    // and then that picture to the screen; otherwise straight to the screen.
+    if (p.nvg) {
+        for (RenderTexture2D& t : I.hist) {
+            if (t.id == 0) {
+                t = LoadRenderTexture(I.rw, I.rh);
+                SetTextureFilter(t.texture, TEXTURE_FILTER_BILINEAR);
+                SetTextureWrap(t.texture, TEXTURE_WRAP_CLAMP);
+                I.histValid = false;
+            }
+        }
+    }
+    const bool toHist = p.nvg && I.hist[0].id != 0 && I.hist[1].id != 0;   // (a failed allocation: no persistence)
+    if (toHist) {
+        BeginTextureMode(I.hist[I.histCur]);
+        ClearBackground(BLACK);
+        rlScalef(static_cast<float>(I.rw) / I.lw, static_cast<float>(I.rh) / I.lh, 1.0f);
+        rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);   // keep the glow in alpha as written, not blended
+        BeginBlendMode(BLEND_CUSTOM);
+    } else {
+        I.histValid = false;
+        rlSetMatrixProjection(I.savedProj);
+        rlSetMatrixModelview(I.savedView);
+        // The picture is opaque and covers the screen; written as it is (the shader may put the tube's glow in
+        // alpha, which must not blend with what was there).
+        rlSetBlendFactors(RL_ONE, RL_ZERO, RL_FUNC_ADD);
+        BeginBlendMode(BLEND_CUSTOM);
+    }
     BeginShaderMode(I.lensSh);
     const float aspect = static_cast<float>(I.lw) / I.lh;
     const float vig[3] = {p.vigR0, p.vigR1, p.vigMax};
@@ -414,10 +523,33 @@ void LensPass::end(const lens::Params& p) {
         SetShaderValueV(I.lensSh, I.locDropA, p.dropA, SHADER_UNIFORM_VEC4, dropCount);
         SetShaderValueV(I.lensSh, I.locDropB, p.dropB, SHADER_UNIFORM_VEC4, dropCount);
     }
+    const float nvgOn = p.nvg ? 1.0f : 0.0f;
+    const float persist = toHist && I.histValid ? std::pow(0.55f, std::max(0.0f, p.dt) * 60.0f) : 0.0f;
+    SetShaderValue(I.lensSh, I.locNvg, &nvgOn, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(I.lensSh, I.locNvgGain, &p.nvgGain, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(I.lensSh, I.locNvgTint, p.nvgTint, SHADER_UNIFORM_VEC3);
+    SetShaderValue(I.lensSh, I.locPersist, &persist, SHADER_UNIFORM_FLOAT);
+    SetShaderValueTexture(I.lensSh, I.locPrev, toHist && I.histValid ? I.hist[1 - I.histCur].texture : I.dirt);
     SetShaderValueTexture(I.lensSh, I.locBright, I.bright.texture);
     SetShaderValueTexture(I.lensSh, I.locDirt, I.dirt);
     quad(I.scene.texture.id, 0, 0, static_cast<float>(I.lw), static_cast<float>(I.lh));
     EndShaderMode();
+    if (toHist) {
+        EndTextureMode();
+        rlSetMatrixProjection(I.savedProj);
+        rlSetMatrixModelview(I.savedView);
+        quad(I.hist[I.histCur].texture.id, 0, 0, static_cast<float>(I.lw), static_cast<float>(I.lh));   // still ONE, ZERO
+        rlDrawRenderBatchActive();
+        EndBlendMode();
+        I.histCur = 1 - I.histCur;
+        I.histValid = true;
+    } else {
+        rlDrawRenderBatchActive();
+        EndBlendMode();
+        if (p.nvg) {
+            I.histValid = false;
+        }
+    }
 }
 
 void LensPass::preload() {

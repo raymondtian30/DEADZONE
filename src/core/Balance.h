@@ -272,6 +272,7 @@ inline constexpr double CAR_TURN_SPEED = 190;  // through a U-turn
 inline constexpr double CAR_LEN = 176, CAR_WID = 82;
 inline constexpr double BULLET_WHIZ_RANGE = 130;   // a soldier's round that misses by less than this whizzes past you
 inline constexpr double INSPECT_TIME = 4.2;   // seconds the H gun inspection takes
+inline constexpr double AMMO_CHECK_TIME = 2.4;   // seconds the T ammo check takes (magazine out and back, a glance at the pouches)
 // Bolt action (the M24): after each shot the bolt is lifted, drawn back (the case flies out), pushed home and turned
 // down. BOLT_DELAY after the shot (the recoil settles), then BOLT_CYCLE for the whole stroke; no shot until it is done.
 inline constexpr double BOLT_DELAY = 0.12;
