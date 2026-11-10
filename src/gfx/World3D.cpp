@@ -152,19 +152,29 @@ float pNoise(vec2 q) {
 bool isBlood(vec4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
 
 
+// Is a point in the air inside a building (the zone grid's indoor flag, this floor), below its roof?
+bool indoorAt(vec3 q) {
+    vec2 zu = q.xy / uZoneSize;
+    zu.y = clamp(zu.y, 0.0, 0.9999) * 0.5;
+    return q.z < 175.0 && texture(uZone, zu).r > 0.5;
+}
+
 // Falling rain between the eye and whatever is `dist` away along `dir`: four sheets of streaks at 90, 180, 360 and
 // 720 units, fixed in the world (they part and slide by as you move and turn), each column of streaks its own
 // speed and spacing. Returns how much streak covers this pixel (0..~1).
 float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
     float acc = 0.0;
-    float ang = atan(dir.y, dir.x);
+    vec2 side = length(dir.xy) > 0.001 ? normalize(vec2(-dir.y, dir.x)) : vec2(1.0, 0.0);
     for (int k = 0; k < 4; k++) {
         float d = 90.0 * pow(2.0, float(k));
         if (d > dist) break;
         vec3 q = eye + dir * d;
         if (q.z < 0.0) continue;   // (below the ground)
+        if (indoorAt(q)) continue; // (not inside a room seen through a door or window)
         float fk = float(k);
-        float s = ang * d / 5.0 + q.z * 0.012;   // a column every 5 units across, slanting a little with the wind
+        // Columns across the view, a column every 5 units, measured in the world (so walking or strafing slides
+        // them past; turning sweeps them, with no seam), slanting a little with the wind.
+        float s = dot(q.xy, side) / 5.0 + q.z * 0.012;
         float column = floor(s);
         float h = fract(sin(column * 12.9898 + fk * 78.233) * 43758.5453);
         float x = abs(fract(s) - 0.5 - (h - 0.5) * 0.6);
@@ -175,7 +185,9 @@ float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
         float f = fract(v);
         float streak = step(0.55, h2) * smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.55, 0.85, f));
         float width = 0.05 + 0.06 / (1.0 + fk);
-        acc += streak * (1.0 - smoothstep(width * 0.4, width, x)) * (0.5 / (1.0 + 0.6 * fk));
+        float px = fwidth(s);   // a pixel, in columns: a streak never thinner than about a pixel, just fainter
+        float w = max(width, px * 0.8);
+        acc += streak * (1.0 - smoothstep(w * 0.4, w, x)) * (width / w) * (0.5 / (1.0 + 0.6 * fk));
     }
     return acc;
 }
@@ -232,7 +244,12 @@ void main() {
         uv = vec2(vGlow, vCol.a);
     }
     vec4 tex = texture(uAlb, vec3(uv, float(vMat)));
-    if (leafCard && tex.a < 0.45) discard;
+#ifdef LEAF_PASS
+    // (Only the leaf cards' own program can discard: in the program everything else uses, a discard anywhere would
+    // switch off the GPU's early depth test and hidden-surface removal for the whole map.) Further off the cut is
+    // lower, so the leaves' mipmapped coverage does not thin the crown out.
+    if (leafCard && tex.a < mix(0.45, 0.18, smoothstep(250.0, 1400.0, length(vPos - uEye)))) discard;
+#endif
     vec4 nt = texture(uNrm, vec3(uv, float(vMat)));
     vec3 nm = nt.xyz * 2.0 - 1.0;
     float gloss = nt.a;
@@ -301,7 +318,7 @@ void main() {
     // indoors, a softer dark line where an outside wall meets the ground).
     float ao = 1.0;
     if (abs(N.z) < 0.3 && !leafCard) {
-        float fz = otherFloor ? abs(vPos.z) - uStorey : vPos.z;
+        float fz = mod(vPos.z + 682.0, 170.5);   // height above this storey's floor, on any floor drawn (below, above)
         ao = mix(0.5, 1.0, smoothstep(0.0, 26.0, fz));
         if (indoor > 0.5) ao *= mix(0.62, 1.0, smoothstep(0.0, 22.0, 170.0 - fz));
         ao = mix(1.0, ao, 0.55 + 0.45 * indoor);
@@ -333,7 +350,7 @@ void main() {
         light += uSunCol * vec3(0.55, 0.75, 0.3) * pow(max(dot(-V, L), 0.0), 2.0) * 0.6 * sh;
     }
     vec3 H = normalize(L + V);
-    float spec = pow(max(dot(Np, H), 0.0), 8.0 + gloss * 60.0) * gloss * 0.55 * sh;
+    float spec = pow(max(dot(Np, H), 0.0), 8.0 + gloss * 60.0) * gloss * 0.55 * sh * (leafCard ? 0.25 : 1.0);
     vec3 col = alb * light + uSunCol * spec;
 
     if (vMat == 15 || vMat == 17) {
@@ -343,7 +360,7 @@ void main() {
         col = mix(alb * light * 0.5, skyAt(r) * (0.4 + 0.6 * (1.0 - indoor)), fres) + uSunCol * spec * 2.0;
     }
     float vDist = length(vPos - uEye);
-    if (uWet > 0.0 && N.z > 0.7 && indoor < 0.5) {
+    if (uWet > 0.0 && N.z > 0.7 && indoor < 0.5 && !leafCard) {
         // Wet ground: darker (water fills the pores), glossy, standing water in the low spots. It mirrors the sky
         // and every lamp (a lamp's reflection stretches toward you on its own at a glancing angle), and rain rings
         // the puddles.
@@ -390,7 +407,7 @@ void main() {
     col = mix(col, fogC, fogA);
     if (uRainSheet > 0.0) {
         float rs = rainSheets(uEye, dirV, dist, uTime) * uRainSheet;
-        col += mix(uFog, vec3(0.85, 0.88, 0.92), 0.35) * rs * 0.55;
+        col = mix(col, mix(uFog, vec3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));   // as against the sky
     }
     if (uFogGlow > 0.0) {
         // Street lamps only (room lights stay in their rooms), and only where the lamp is in front of what this
@@ -443,21 +460,26 @@ uniform float uClouds;
 uniform float uTime;
 uniform float uRainSheet;
 uniform vec3 uEye;
+uniform float uCloudTime;   // seconds, not wrapped (the cloud drift must not jump)
 out vec4 frag;
+bool indoorAt(vec3 q) { return false; }   // (the sky has no zones; seen from indoors there are no sheets at all)
 
 // Falling rain between the eye and whatever is `dist` away along `dir`: four sheets of streaks at 90, 180, 360 and
 // 720 units, fixed in the world (they part and slide by as you move and turn), each column of streaks its own
 // speed and spacing. Returns how much streak covers this pixel (0..~1).
 float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
     float acc = 0.0;
-    float ang = atan(dir.y, dir.x);
+    vec2 side = length(dir.xy) > 0.001 ? normalize(vec2(-dir.y, dir.x)) : vec2(1.0, 0.0);
     for (int k = 0; k < 4; k++) {
         float d = 90.0 * pow(2.0, float(k));
         if (d > dist) break;
         vec3 q = eye + dir * d;
         if (q.z < 0.0) continue;   // (below the ground)
+        if (indoorAt(q)) continue; // (not inside a room seen through a door or window)
         float fk = float(k);
-        float s = ang * d / 5.0 + q.z * 0.012;   // a column every 5 units across, slanting a little with the wind
+        // Columns across the view, a column every 5 units, measured in the world (so walking or strafing slides
+        // them past; turning sweeps them, with no seam), slanting a little with the wind.
+        float s = dot(q.xy, side) / 5.0 + q.z * 0.012;
         float column = floor(s);
         float h = fract(sin(column * 12.9898 + fk * 78.233) * 43758.5453);
         float x = abs(fract(s) - 0.5 - (h - 0.5) * 0.6);
@@ -468,7 +490,9 @@ float rainSheets(vec3 eye, vec3 dir, float dist, float t) {
         float f = fract(v);
         float streak = step(0.55, h2) * smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.55, 0.85, f));
         float width = 0.05 + 0.06 / (1.0 + fk);
-        acc += streak * (1.0 - smoothstep(width * 0.4, width, x)) * (0.5 / (1.0 + 0.6 * fk));
+        float px = fwidth(s);   // a pixel, in columns: a streak never thinner than about a pixel, just fainter
+        float w = max(width, px * 0.8);
+        acc += streak * (1.0 - smoothstep(w * 0.4, w, x)) * (width / w) * (0.5 / (1.0 + 0.6 * fk));
     }
     return acc;
 }
@@ -502,7 +526,7 @@ void main() {
         if (h > 0.9965) col += vec3(0.75 + 0.25 * fract(h * 91.0)) * uStars * smoothstep(0.0, 0.08, d.z);
     }
     if (d.z > 0.01) {
-        vec2 p = d.xy / (d.z + 0.08) * 0.9 + vec2(uTime * 0.006, uTime * 0.002);
+        vec2 p = d.xy / (d.z + 0.08) * 0.9 + vec2(uCloudTime * 0.006, uCloudTime * 0.002);
         float n = fbm(p * 1.4);
         float c = smoothstep(0.62 - uClouds * 0.32, 0.92 - uClouds * 0.2, n);
         vec3 lit = mix(uSkyH * 1.05, vec3(1.0), 0.55) * (0.55 + 0.45 * length(uSunCol));
@@ -533,11 +557,16 @@ void main() {
 )";
 
 const char* kShadowFs = R"(#version 330 core
+void main() {}
+)";
+// The leaf cards' shadows: their leaves' own outline (dappled shade, not square cards). A program of its own so the
+// rest of the map keeps a shadow pass with no discard.
+const char* kShadowLeafFs = R"(#version 330 core
 in vec2 vCard;
 flat in int vLeaf;
 uniform sampler2DArray uAlb;
 void main() {
-    if (vLeaf == 1 && texture(uAlb, vec3(vCard, 20.0)).a < 0.45) discard;   // dappled shade, not square cards
+    if (vLeaf == 1 && texture(uAlb, vec3(vCard, 20.0)).a < 0.45) discard;
 }
 )";
 
@@ -892,7 +921,9 @@ Texel texelOf(Mat m, int x, int y) {
                 return out;
             }();
             t.tint = 0;   // (alpha is coverage here: see the shader)
-            t.r = t.g = t.b = 0.2f;
+            t.r = 0.22f;   // the empty texels leaf-coloured, so mipmapping blends no grey fringe into the edges
+            t.g = 0.36f;
+            t.b = 0.15f;
             t.height = 0.3f;
             t.gloss = 0.25f;
             float best = -1;
@@ -1039,6 +1070,7 @@ GLuint makeTexture2D(GLint internalFormat, int w, int h, GLenum format, GLenum t
 struct Renderer::Impl {
     bool tried = false, ok = false;
     GLuint mainProg = 0, skyProg = 0, shadowProg = 0, skyVao = 0;
+    GLuint leafProg = 0, shadowLeafProg = 0;   // the same with the leaf cards' cut-out (GpuMesh leaves)
     GLuint albTex = 0, nrmTex = 0;
     GLuint shadowFbo = 0, shadowTex = 0;
     GLuint hiFbo = 0, hiColor = 0, hiDepth = 0, loFbo = 0, loColor = 0, loDepth = 0;
@@ -1048,6 +1080,7 @@ struct Renderer::Impl {
     int paintW = 0, paintH = 0, zoneW = 0, zoneH = 0;
     float paintCell = 1, zoneCell = 1;
     GpuMesh stat, dyn, glass;   // glass: the static mesh's panes, drawn last and see-through
+    GpuMesh leaves;             // the static mesh's leaf cards: drawn by leafProg (the only program that discards)
     GpuMesh veil;               // see-through mist and dust (vertex alpha is the cover), drawn blended before the glass
     std::vector<uint32_t> readColor;
     std::vector<float> readDepth;
@@ -1071,6 +1104,12 @@ bool Renderer::Impl::init() {
         return false;
     }
     mainProg = link(kMainVs, kMainFs);
+    {
+        std::string leafFs = kMainFs;
+        leafFs.insert(leafFs.find('\n') + 1, "#define LEAF_PASS\n");
+        leafProg = link(kMainVs, leafFs.c_str());
+        shadowLeafProg = link(kShadowVs, kShadowLeafFs);
+    }
     skyProg = link(kSkyVs, kSkyFs);
     shadowProg = link(kShadowVs, kShadowFs);
     if (mainProg == 0 || skyProg == 0 || shadowProg == 0) {
@@ -1309,12 +1348,17 @@ void Renderer::setStatic(const MeshData& m) {
     // Panes go in a mesh of their own: drawn after everything else, blended, so the scene behind shows through. The
     // solid triangles index the full vertex list (uploaded once, straight from m); the panes keep only the vertices
     // they use (they used to carry a second copy of the whole list).
-    std::vector<uint32_t> solidIdx;
+    std::vector<uint32_t> solidIdx, leafIdx;
     MeshData panes;
     std::vector<uint32_t> remap(m.v.size(), UINT32_MAX);
     solidIdx.reserve(m.idx.size());
     for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
-        if ((static_cast<int>(m.v[m.idx[t]].mat + 0.5f) & 63) != kGlass) {
+        const int mt = static_cast<int>(m.v[m.idx[t]].mat + 0.5f) & 63;
+        if (mt == kFoliage) {
+            leafIdx.insert(leafIdx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});   // drawn by the leaf program
+            continue;
+        }
+        if (mt != kGlass) {
             solidIdx.insert(solidIdx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});
             continue;
         }
@@ -1328,6 +1372,7 @@ void Renderer::setStatic(const MeshData& m) {
         }
     }
     impl_->stat.upload(m.v, solidIdx, false);
+    impl_->leaves.upload(m.v, leafIdx, false);   // (its own copy of the vertices: simple, and only the static mesh)
     impl_->glass.upload(panes, false);
     glBindVertexArray(static_cast<GLuint>(vao));
 }
@@ -1487,14 +1532,19 @@ void Renderer::submit(const View& v) {
     if (v.sunShadow > 0.01f) {
         glUseProgram(I.shadowProg);
         glUniformMatrix4fv(I.loc(I.shadowProg, "uSunVP"), 1, GL_FALSE, sunVP.m);
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, I.albTex);
-        glUniform1i(I.loc(I.shadowProg, "uAlb"), 1);
-        glActiveTexture(GL_TEXTURE0);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(1.5f, 3.0f);
         I.stat.draw();
         I.dyn.draw();
+        if (I.shadowLeafProg != 0 && I.leaves.count > 0) {
+            glUseProgram(I.shadowLeafProg);
+            glUniformMatrix4fv(I.loc(I.shadowLeafProg, "uSunVP"), 1, GL_FALSE, sunVP.m);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, I.albTex);
+            glUniform1i(I.loc(I.shadowLeafProg, "uAlb"), 1);
+            glActiveTexture(GL_TEXTURE0);
+            I.leaves.draw();
+        }
         glDisable(GL_POLYGON_OFFSET_FILL);
     }
 
@@ -1523,6 +1573,7 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uClouds"), v.clouds);
         glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
         glUniform1f(I.loc(p, "uRainSheet"), v.rainSheet);
+        glUniform1f(I.loc(p, "uCloudTime"), std::fmod(v.time, 20000.0f));
         const float eyeP[3] = {static_cast<float>(v.ex), static_cast<float>(v.ey), static_cast<float>(v.ez)};
         glUniform3fv(I.loc(p, "uEye"), 1, eyeP);
         glBindVertexArray(I.skyVao);
@@ -1532,9 +1583,8 @@ void Renderer::submit(const View& v) {
     // ---- the world
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
-    glUseProgram(I.mainProg);
-    {
-        const GLuint p = I.mainProg;
+    auto setupMain = [&](const GLuint p) {
+        glUseProgram(p);
         glUniformMatrix4fv(I.loc(p, "uVP"), 1, GL_FALSE, vp.m);
         glUniformMatrix4fv(I.loc(p, "uSunVP"), 1, GL_FALSE, sunVP.m);
         glActiveTexture(GL_TEXTURE1);
@@ -1589,8 +1639,17 @@ void Renderer::submit(const View& v) {
             glUniform3fv(I.loc(p, "uLC"), nl, lc);
         }
         glUniform1i(I.loc(p, "uGlassPass"), 0);
+    };
+    setupMain(I.mainProg);
+    {
+        const GLuint p = I.mainProg;
         I.stat.draw();
         I.dyn.draw();
+        if (I.leafProg != 0 && I.leaves.count > 0) {
+            setupMain(I.leafProg);   // the leaf cards, with their cut-out
+            I.leaves.draw();
+            glUseProgram(p);
+        }
         glDepthFunc(GL_LEQUAL);   // the sky lies at the far plane: it passes only where the depth was left clear
         glDepthMask(GL_FALSE);
         drawSky();

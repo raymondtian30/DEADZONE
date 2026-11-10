@@ -39,17 +39,26 @@ void floorQuad(w3d::MeshData& m, float x0, float y0, float x1, float y1, float z
 
 // A cluster of leaf cards round c (radius rad): `cards` cards of about `size` half-width, each turned its own way,
 // so from any side the crown shows a ragged, see-through mass of leaves instead of a smooth blob.
+// Leaves stay within maxR of the trunk (tx, ty) across and above minZ, so the crown neither hangs at eye height
+// (the sight and shooting checks know only the trunk) nor reaches through a building's wall.
 void leafCluster(w3d::MeshData& m, float cx, float cy, float cz, float rad, float size, int cards, uint32_t seed,
-                 uint32_t leaf) {
+                 uint32_t leaf, float tx, float ty, float maxR, float minZ) {
     for (int k = 0; k < cards; k++) {
         const uint32_t h = hash2(static_cast<int>(seed) + k * 7, 313);
         auto f = [h](int sh) { return ((h >> sh) & 255) / 255.0f; };
         // A random point in the cluster, a random facing.
         const float a = f(0) * 6.2831853f, b = std::acos(1 - 2 * f(8)), rr = rad * (0.35f + 0.65f * f(16));
-        const float c[3] = {cx + std::cos(a) * std::sin(b) * rr, cy + std::sin(a) * std::sin(b) * rr,
-                            cz + std::cos(b) * rr * 0.75f};
+        float c[3] = {cx + std::cos(a) * std::sin(b) * rr, cy + std::sin(a) * std::sin(b) * rr,
+                      cz + std::cos(b) * rr * 0.75f};
         const float ya = f(24) * 6.2831853f, tilt = (f(4) - 0.5f) * 1.6f;
         const float s = size * (0.75f + 0.5f * f(12));
+        float* cc = c;
+        const float ox = cc[0] - tx, oy = cc[1] - ty, od = std::sqrt(ox * ox + oy * oy), lim = std::max(0.0f, maxR - s);
+        if (od > lim && od > 1e-3f) {
+            cc[0] = tx + ox / od * lim;
+            cc[1] = ty + oy / od * lim;
+        }
+        cc[2] = std::max(cc[2], minZ + s);
         const float u[3] = {std::cos(ya) * s, std::sin(ya) * s, 0};
         const float v[3] = {-std::sin(ya) * std::sin(tilt) * s, std::cos(ya) * std::sin(tilt) * s, std::cos(tilt) * s};
         const uint32_t shade = ((h >> 20) & 1) ? leaf : (leaf & 0xfefefe) + 0x080a04;
@@ -976,6 +985,17 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 // Its outside: leaf cards all over the sides and top, so the edge is leaves, not a box.
                 {
                     const int n = std::max(2, static_cast<int>(wlen / 9));
+                    // Its two ends too (the bare core would show there).
+                    for (int e = 0; e < 2; e++) {
+                        const float ea = e == 0 ? A0 - 1.5f : A1 + 1.5f;
+                        for (int row = 0; row < 3; row++) {
+                            const float z = top * (0.14f + 0.27f * row);
+                            const float c[3] = {alongX ? ea : cxw, alongX ? cyw : ea, z};
+                            const float u[3] = {alongX ? 0 : thick * 0.6f, alongX ? thick * 0.6f : 0, 0};
+                            const float v[3] = {0, 0, 8.0f};
+                            m.card(c, u, v, 0x3e7a34);
+                        }
+                    }
                     for (int k = 0; k < n; k++) {
                         const float ac = A0 + wlen * (k + 0.5f) / n;
                         for (int side = -1; side <= 1; side += 2) {
@@ -1071,7 +1091,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 auto fr = [h](int sh) { return ((h >> sh) & 255) / 255.0f; };
                 const float r = (x1 - x0) * 0.5f;
                 const uint32_t bark = 0x8a7a68;
-                const float lean = (fr(0) - 0.5f) * r * 0.8f, leanY = (fr(8) - 0.5f) * r * 0.8f;
+                const float lean = (fr(0) - 0.5f) * r * 0.3f, leanY = (fr(8) - 0.5f) * r * 0.3f;   // (inside its square)
                 const float trunkTop = top * (0.5f + 0.12f * fr(16));
                 m.frustum(cxw, cyw, 0, top * 0.05f, r * 1.45f, r * 1.05f, 12, bark, kBark);   // root flare
                 {
@@ -1098,11 +1118,14 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     const float p1[3] = {bx + std::cos(a) * reach, by + std::sin(a) * reach,
                                          z0 + top * (0.14f + 0.12f * (((hk >> 24) & 255) / 255.0f))};
                     m.limb(p0, p1, r * 0.42f, r * 0.12f, 6, bark, kBark);
-                    leafCluster(m, p1[0], p1[1], p1[2], cr * 0.45f, cr * 0.32f, 9, idx * 31 + k * 101, leaf);
+                    leafCluster(m, p1[0], p1[1], p1[2], cr * 0.45f, cr * 0.32f, 9, idx * 31 + k * 101, leaf, cxw, cyw,
+                                cr * 1.1f, 150.0f);
                 }
                 // The crown's top and middle.
-                leafCluster(m, cxw + lean, cyw + leanY, crownZ + top * 0.14f, cr * 0.55f, cr * 0.34f, 12, idx * 97, leaf);
-                leafCluster(m, cxw + lean, cyw + leanY, crownZ, cr * 0.75f, cr * 0.3f, 12, idx * 89 + 5, leaf);
+                leafCluster(m, cxw + lean, cyw + leanY, crownZ + top * 0.14f, cr * 0.55f, cr * 0.34f, 12, idx * 97, leaf,
+                            cxw, cyw, cr * 1.1f, 150.0f);
+                leafCluster(m, cxw + lean, cyw + leanY, crownZ, cr * 0.75f, cr * 0.3f, 12, idx * 89 + 5, leaf, cxw, cyw,
+                            cr * 1.1f, 150.0f);
                 break;
             }
             case WallMat::Rack: {

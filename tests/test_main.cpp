@@ -8925,7 +8925,7 @@ TEST(trees_have_bark_limbs_and_leaf_cards_and_hedges_are_leafy) {
         foliage += f;
         maps += f > 0;
         std::printf("    layout %d: %zu leaf cards, %zu mesh vertices\n", layout, f / 4, m.v.size());
-        CHECK_MSG(f < 400000, "layout %d: %zu leaf-card corners is too many", layout, f);
+        CHECK_MSG(f < 240000, "layout %d: %zu leaf-card corners is too many", layout, f);
     }
     CHECK(maps >= 2 && foliage > 0 && bark > 0 && leafCardUv == foliage);
     // Cards come four corners at a time.

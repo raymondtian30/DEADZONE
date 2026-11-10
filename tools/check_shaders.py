@@ -21,12 +21,17 @@ with tempfile.TemporaryDirectory() as d:
             if "#version" not in body:
                 continue
             stage = "vert" if name.endswith("Vs") else "frag"
-            path = os.path.join(d, name + "." + stage)
-            open(path, "w").write(body)
-            r = subprocess.run(["glslangValidator", path], capture_output=True, text=True)
-            ok = r.returncode == 0
-            failed += not ok
-            print(("ok    " if ok else "FAIL  ") + src + ": " + name)
-            if not ok:
-                print(r.stdout + r.stderr)
+            variants = [(name, body)]
+            if "LEAF_PASS" in body:   # the leaf cards' program is the same source with LEAF_PASS defined
+                nl = body.index("\n") + 1
+                variants.append((name + "+LEAF_PASS", body[:nl] + "#define LEAF_PASS\n" + body[nl:]))
+            for vname, vbody in variants:
+                path = os.path.join(d, vname.replace("+", "_") + "." + stage)
+                open(path, "w").write(vbody)
+                r = subprocess.run(["glslangValidator", path], capture_output=True, text=True)
+                ok = r.returncode == 0
+                failed += not ok
+                print(("ok    " if ok else "FAIL  ") + src + ": " + vname)
+                if not ok:
+                    print(r.stdout + r.stderr)
 sys.exit(1 if failed else 0)
