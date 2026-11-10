@@ -89,6 +89,10 @@ struct View {
     float mapW = 4800, mapH = 3600;
 };
 
+// Where the photo surface textures are (assets/textures); set before the first Renderer is made. Empty: all
+// materials procedural.
+void setTextureDir(const std::string& dir);
+
 class Renderer {
 public:
     Renderer();

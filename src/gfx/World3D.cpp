@@ -30,15 +30,24 @@ namespace w3d {
 namespace {
 
 constexpr int kSSMax = 2;         // the frame is drawn up to this many times larger each way, then averaged down (setSupersample)
-constexpr int kTex = 256;         // material texture size
+constexpr int kProc = 256;        // the procedural textures are drawn at this size (then scaled up)
+constexpr int kTex = 512;         // material texture size (photo textures load at this size)
 constexpr int kShadowSize = 2048;
 constexpr float kShadowHalf = 1900;   // shadow map covers this far around the eye
 constexpr float kShadowDepth = 3500;
 constexpr int kMaxLights = 32;
 
-// World units covered by one repeat of each material's texture.
+// World units covered by one repeat of each material's texture (the procedural ones).
 constexpr float kScale[kMatCount] = {256, 128, 112, 300, 160, 200, 260, 64, 96, 48, 160,
                                      120, 120, 90, 128, 256, 128, 300, 100, 256};
+// The photo texture files (assets/textures/<name>_color/_normal/_rough.png) and the world units one of them covers:
+// their real sizes (about 43 units to a metre). 0: no photo for that material.
+const char* const kMatName[kMatCount] = {"plastic", "studs", "brick", "concrete", "planks", "grass", "asphalt",
+                                         "diamond", "corrugated", "fabric", "tiles", "carpet", "gravel", "leaves",
+                                         "ceiling", "glass", "pavers", "water", "rubber", "plaster"};
+constexpr float kPhotoScale[kMatCount] = {0, 0, 40, 90, 90, 90, 100, 50, 70, 30, 80, 100, 50, 0, 155, 0, 60, 0, 60, 120};
+float gScale[kMatCount];   // what the shader is given: kScale, or kPhotoScale where a photo loaded
+std::string gTextureDir;
 
 // ------------------------------------------------------------ shaders
 
@@ -185,6 +194,12 @@ void main() {
     vec3 nm = nt.xyz * 2.0 - 1.0;
     float gloss = nt.a;
     vec3 Np = normalize(T * nm.x + B * nm.y + N * nm.z);
+    // Breaking up the repeat: a second, larger sample of the same material mixed in by a slow noise, and a broad
+    // light/dark variation, so a texture tiled across a big wall or a street does not show its grid.
+    float macro = pNoise((vPos.xy + vec2(vPos.z * 0.7, -vPos.z * 0.4)) * 0.0045);
+    vec4 tex2 = texture(uAlb, vec3(uv * 0.41 + vec2(0.37, 0.61), float(vMat)));
+    tex.rgb = mix(tex.rgb, tex2.rgb, 0.45 * smoothstep(0.3, 0.8, macro));
+    tex.rgb *= 0.88 + 0.24 * pNoise((vPos.xy - vec2(vPos.z, vPos.z * 0.6)) * 0.0021);
     vec3 alb = mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
 
     // Floor paint: road lines, carpets, stairs, blood.
@@ -480,7 +495,7 @@ float hashF(int x, int y, int s) { return (hashU(x, y, s) & 0xFFFFFF) / 16777216
 
 // Tileable value noise: `period` cells across the texture.
 float vnoise(float x, float y, int period, int seed) {
-    const float fx = x * period / kTex, fy = y * period / kTex;
+    const float fx = x * period / kProc, fy = y * period / kProc;
     const int ix = static_cast<int>(std::floor(fx)), iy = static_cast<int>(std::floor(fy));
     float tx = fx - ix, ty = fy - iy;
     tx = tx * tx * (3 - 2 * tx);
@@ -501,7 +516,7 @@ float fbm(float x, float y, int period, int seed, int oct = 4) {
 }
 // Distance to the nearest of `cells` x `cells` jittered points (tileable), and that point's id.
 float worley(float x, float y, int cells, int seed, int* id) {
-    const float fx = x * cells / kTex, fy = y * cells / kTex;
+    const float fx = x * cells / kProc, fy = y * cells / kProc;
     const int ix = static_cast<int>(std::floor(fx)), iy = static_cast<int>(std::floor(fy));
     float best = 9;
     for (int j = -1; j <= 1; j++) {
@@ -583,8 +598,8 @@ Texel texelOf(Mat m, int x, int y) {
         case kPlanks: {
             const int plank = y / 64;
             const float v = std::fmod(fy, 64.0f);
-            const float shift = hashF(plank, 0, 11) * kTex;
-            const float u = std::fmod(fx + shift, static_cast<float>(kTex));
+            const float shift = hashF(plank, 0, 11) * kProc;
+            const float u = std::fmod(fx + shift, static_cast<float>(kProc));
             const float grain = 0.5f + 0.5f * std::sin(fy * 0.35f + fbm(u, fy, 8, 13) * 9.0f);
             grey((0.78f + 0.14f * grain) * (0.85f + 0.15f * hashF(plank, 1, 12)));
             t.height = 0.75f + 0.1f * grain;
@@ -623,7 +638,7 @@ Texel texelOf(Mat m, int x, int y) {
             break;
         }
         case kCorrugated: {
-            const float rib = 0.5f + 0.5f * std::sin(fx / kTex * 6.2831853f * 8);
+            const float rib = 0.5f + 0.5f * std::sin(fx / kProc * 6.2831853f * 8);
             grey(0.82f + 0.12f * rib + 0.06f * fbm(fx, fy, 8, 25));
             t.height = rib;
             t.gloss = 0.4f;
@@ -914,40 +929,123 @@ bool Renderer::Impl::init() {
     return true;
 }
 
+// A photo-scanned material (tools/fetch_textures.py) in place of the procedural one: colour, normal (DirectX: +y
+// down the image, as the procedural normals) and roughness (-> gloss) at kTex. Where the game colours the material
+// itself (tint, e.g. painted plaster), the photo is turned to grey detail around a light mean so that colour shows.
+void setTextureDir(const std::string& dir) { gTextureDir = dir; }
+
+static bool loadPhotoMaterial(Mat m, float tint, uint8_t* a, uint8_t* n) {
+    gScale[m] = kScale[m];
+    if (kPhotoScale[m] <= 0 || gTextureDir.empty()) {
+        return false;
+    }
+    const std::string base = gTextureDir + "/" + kMatName[m];
+    Image col = LoadImage((base + "_color.png").c_str());
+    Image nor = LoadImage((base + "_normal.png").c_str());
+    Image rgh = LoadImage((base + "_rough.png").c_str());
+    const bool ok = col.data && nor.data && rgh.data;
+    if (ok) {
+        for (Image* im : {&col, &nor, &rgh}) {
+            ImageFormat(im, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+            if (im->width != kTex || im->height != kTex) {
+                ImageResize(im, kTex, kTex);
+            }
+        }
+        const uint8_t* c = static_cast<const uint8_t*>(col.data);
+        const uint8_t* q = static_cast<const uint8_t*>(nor.data);
+        const uint8_t* r = static_cast<const uint8_t*>(rgh.data);
+        const size_t count = static_cast<size_t>(kTex) * kTex;
+        double mean = 0;
+        for (size_t i = 0; i < count; i++) {
+            mean += (c[i * 4] * 0.2126 + c[i * 4 + 1] * 0.7152 + c[i * 4 + 2] * 0.0722) / 255.0;
+        }
+        mean = std::max(0.05, mean / static_cast<double>(count));
+        const bool grey = tint > 0.35f;
+        for (size_t i = 0; i < count; i++) {
+            float rr = c[i * 4] / 255.0f, gg = c[i * 4 + 1] / 255.0f, bb = c[i * 4 + 2] / 255.0f;
+            if (grey) {
+                const float l = static_cast<float>((rr * 0.2126f + gg * 0.7152f + bb * 0.0722f) / mean * 0.82);
+                rr = gg = bb = l;
+            }
+            a[i * 4 + 0] = static_cast<uint8_t>(clamp01(rr) * 255);
+            a[i * 4 + 1] = static_cast<uint8_t>(clamp01(gg) * 255);
+            a[i * 4 + 2] = static_cast<uint8_t>(clamp01(bb) * 255);
+            a[i * 4 + 3] = static_cast<uint8_t>(clamp01(grey ? tint : 0.0f) * 255);
+            n[i * 4 + 0] = q[i * 4 + 0];
+            n[i * 4 + 1] = q[i * 4 + 1];
+            n[i * 4 + 2] = q[i * 4 + 2];
+            n[i * 4 + 3] = static_cast<uint8_t>(clamp01((1.0f - r[i * 4] / 255.0f) * 0.9f) * 255);   // gloss
+        }
+        gScale[m] = kPhotoScale[m];
+    }
+    UnloadImage(col);
+    UnloadImage(nor);
+    UnloadImage(rgh);
+    return ok;
+}
+
 void Renderer::Impl::buildMaterials() {
     std::vector<uint8_t> alb(static_cast<size_t>(kTex) * kTex * 4 * kMatCount);
     std::vector<uint8_t> nrm(alb.size());
-    std::vector<float> height(static_cast<size_t>(kTex) * kTex);
+    std::vector<uint8_t> pa(static_cast<size_t>(kProc) * kProc * 4), pn(pa.size());
+    std::vector<float> height(static_cast<size_t>(kProc) * kProc);
     for (int m = 0; m < kMatCount; m++) {
         uint8_t* a = alb.data() + static_cast<size_t>(m) * kTex * kTex * 4;
         uint8_t* n = nrm.data() + static_cast<size_t>(m) * kTex * kTex * 4;
-        std::vector<float> gloss(static_cast<size_t>(kTex) * kTex);
-        for (int y = 0; y < kTex; y++) {
-            for (int x = 0; x < kTex; x++) {
+        // The procedural texture (always made: it gives the material's tint too).
+        std::vector<float> gloss(static_cast<size_t>(kProc) * kProc);
+        double tintSum = 0;
+        for (int y = 0; y < kProc; y++) {
+            for (int x = 0; x < kProc; x++) {
                 const Texel t = texelOf(static_cast<Mat>(m), x, y);
-                const size_t i = static_cast<size_t>(y) * kTex + x;
-                a[i * 4 + 0] = static_cast<uint8_t>(clamp01(t.r) * 255);
-                a[i * 4 + 1] = static_cast<uint8_t>(clamp01(t.g) * 255);
-                a[i * 4 + 2] = static_cast<uint8_t>(clamp01(t.b) * 255);
-                a[i * 4 + 3] = static_cast<uint8_t>(clamp01(t.tint) * 255);
+                const size_t i = static_cast<size_t>(y) * kProc + x;
+                pa[i * 4 + 0] = static_cast<uint8_t>(clamp01(t.r) * 255);
+                pa[i * 4 + 1] = static_cast<uint8_t>(clamp01(t.g) * 255);
+                pa[i * 4 + 2] = static_cast<uint8_t>(clamp01(t.b) * 255);
+                pa[i * 4 + 3] = static_cast<uint8_t>(clamp01(t.tint) * 255);
                 height[i] = t.height;
                 gloss[i] = t.gloss;
+                tintSum += t.tint;
             }
         }
         const float k = kBump[m];
-        for (int y = 0; y < kTex; y++) {
-            for (int x = 0; x < kTex; x++) {
+        for (int y = 0; y < kProc; y++) {
+            for (int x = 0; x < kProc; x++) {
                 auto h = [&](int xx, int yy) {
-                    return height[static_cast<size_t>((yy + kTex) % kTex) * kTex + (xx + kTex) % kTex];
+                    return height[static_cast<size_t>((yy + kProc) % kProc) * kProc + (xx + kProc) % kProc];
                 };
                 const float dx = (h(x + 1, y) - h(x - 1, y)) * k;
                 const float dy = (h(x, y + 1) - h(x, y - 1)) * k;
                 const float len = std::sqrt(dx * dx + dy * dy + 1);
-                const size_t i = static_cast<size_t>(y) * kTex + x;
-                n[i * 4 + 0] = static_cast<uint8_t>((-dx / len * 0.5f + 0.5f) * 255);
-                n[i * 4 + 1] = static_cast<uint8_t>((-dy / len * 0.5f + 0.5f) * 255);
-                n[i * 4 + 2] = static_cast<uint8_t>((1 / len * 0.5f + 0.5f) * 255);
-                n[i * 4 + 3] = static_cast<uint8_t>(clamp01(gloss[i]) * 255);
+                const size_t i = static_cast<size_t>(y) * kProc + x;
+                pn[i * 4 + 0] = static_cast<uint8_t>((-dx / len * 0.5f + 0.5f) * 255);
+                pn[i * 4 + 1] = static_cast<uint8_t>((-dy / len * 0.5f + 0.5f) * 255);
+                pn[i * 4 + 2] = static_cast<uint8_t>((1 / len * 0.5f + 0.5f) * 255);
+                pn[i * 4 + 3] = static_cast<uint8_t>(clamp01(gloss[i]) * 255);
+            }
+        }
+        const float tint = static_cast<float>(tintSum / (static_cast<double>(kProc) * kProc));
+        if (loadPhotoMaterial(static_cast<Mat>(m), tint, a, n)) {
+            continue;
+        }
+        // No photo: the procedural one, scaled up (wrapping, bilinear).
+        for (int pass = 0; pass < 2; pass++) {
+            const uint8_t* src = pass == 0 ? pa.data() : pn.data();
+            uint8_t* dst = pass == 0 ? a : n;
+            for (int y = 0; y < kTex; y++) {
+                for (int x = 0; x < kTex; x++) {
+                    const float sx = (x + 0.5f) * kProc / kTex - 0.5f, sy = (y + 0.5f) * kProc / kTex - 0.5f;
+                    const int x0 = static_cast<int>(std::floor(sx)), y0 = static_cast<int>(std::floor(sy));
+                    const float fx = sx - x0, fy = sy - y0;
+                    for (int c = 0; c < 4; c++) {
+                        auto at = [&](int xx, int yy) {
+                            return static_cast<float>(src[(static_cast<size_t>((yy + kProc) % kProc) * kProc + (xx + kProc) % kProc) * 4 + c]);
+                        };
+                        const float v = (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy)
+                                      + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+                        dst[(static_cast<size_t>(y) * kTex + x) * 4 + c] = static_cast<uint8_t>(std::lround(v));
+                    }
+                }
             }
         }
     }
@@ -1292,7 +1390,7 @@ void Renderer::submit(const View& v) {
         glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
         glUniform1f(I.loc(p, "uRain"), v.rain);
         glUniform1f(I.loc(p, "uFogGlow"), v.fogGlow);
-        glUniform1fv(I.loc(p, "uScale"), kMatCount, kScale);
+        glUniform1fv(I.loc(p, "uScale"), kMatCount, gScale);
         glUniform1f(I.loc(p, "uShadowTexel"), 1.0f / kShadowSize);
         const int nl = std::min(kMaxLights, static_cast<int>(v.lights.size()));
         float lp[kMaxLights * 4], lc[kMaxLights * 3];

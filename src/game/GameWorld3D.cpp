@@ -1771,6 +1771,7 @@ bool Game::renderWorldGpu() {
         return false;
     }
     if (!gpu) {
+        w3d::setTextureDir(assetsDir + "/textures");   // the photo surface textures (tools/fetch_textures.py)
         gpu = std::make_unique<w3d::Renderer>();
     }
     if (!gpu->ready()) {

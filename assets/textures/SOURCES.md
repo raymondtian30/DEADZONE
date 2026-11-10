@@ -1,0 +1,21 @@
+# Surface textures
+
+Photo-scanned materials from https://ambientcg.com (CC0 1.0, public domain), 1K JPG sets reduced to 512 x 512 PNG by tools/fetch_textures.py.
+
+| Material | ambientCG asset |
+|---|---|
+| brick | [Bricks105](https://ambientcg.com/view?id=Bricks105) |
+| concrete | [Concrete034](https://ambientcg.com/view?id=Concrete034) |
+| planks | [Planks037A](https://ambientcg.com/view?id=Planks037A) |
+| grass | [Grass004](https://ambientcg.com/view?id=Grass004) |
+| asphalt | [Asphalt031](https://ambientcg.com/view?id=Asphalt031) |
+| diamond | [DiamondPlate008A](https://ambientcg.com/view?id=DiamondPlate008A) |
+| corrugated | [CorrugatedSteel005](https://ambientcg.com/view?id=CorrugatedSteel005) |
+| fabric | [Fabric085](https://ambientcg.com/view?id=Fabric085) |
+| tiles | [Tiles140](https://ambientcg.com/view?id=Tiles140) |
+| carpet | [Carpet016](https://ambientcg.com/view?id=Carpet016) |
+| gravel | [Gravel023](https://ambientcg.com/view?id=Gravel023) |
+| ceiling | [OfficeCeiling001](https://ambientcg.com/view?id=OfficeCeiling001) |
+| pavers | [PavingStones128](https://ambientcg.com/view?id=PavingStones128) |
+| rubber | [Rubber004](https://ambientcg.com/view?id=Rubber004) |
+| plaster | [Plaster001](https://ambientcg.com/view?id=Plaster001) |
