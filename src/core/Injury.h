@@ -24,7 +24,7 @@ struct Drop {
 
 class LensDrops {
 public:
-    static constexpr int kMax = 40;   // the shader takes this many (lens::Params::kMaxDrops)
+    static constexpr int kMax = 64;   // the shader takes this many (lens::Params::kMaxDrops)
 
     // A hit from a bearing relative to the view (radians, 0 = ahead, + = to the right, as the old red arcs):
     // blood spatters onto the lens edge on that side (top = ahead, right = right, bottom = behind).
@@ -32,6 +32,9 @@ public:
     void splash(double relBearing, double severity, int kind = BLOOD);
     // One bead of sweat near the top edge (long sprints, hard breathing).
     void sweatBead();
+    // A raindrop landing on the visor (clear water, anywhere; the big ones run). Rain never pushes out blood: with
+    // the lens nearly full it is dropped.
+    void rainDrop();
     void update(double dt);
     void clear() { drops_.clear(); }
     const std::vector<Drop>& drops() const { return drops_; }

@@ -27,7 +27,7 @@ struct Params {
 
     // Being hurt (core/Injury.h). These work with the optics OFF too: the pass runs when either is needed.
     float desat = 0, blur = 0, tunnel = 0, dim = 0;
-    static constexpr int kMaxDrops = 40;
+    static constexpr int kMaxDrops = 64;
     int drops = 0;
     // Per drop, in shader space (x scaled by aspect, y up, half-height units): {x, y, radius, alpha} and
     // {trail length upward, kind (0 blood, 1 sweat, 2 grime), 0, 0}.

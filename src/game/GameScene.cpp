@@ -1343,20 +1343,82 @@ void Game::drawGrenades(Canvas& g) const {
 // Rain streaks and the white of a lightning flash, over the finished scene.
 void Game::drawWeather(Canvas& g, bool withFlash) const {
     if (envLook.rain && rainIndoor < 0.5) {
-        const int count = static_cast<int>(120 + 220 * envLook.rainDensity);
-        g.setStroke(1.3);
+        // Rain as it falls in the world round you: drops in a box that stays with you (fixed in the world, so you
+        // walk through them), each drawn as the short streak it makes in a frame at its own depth (near ones long
+        // and bright, far ones fine), slanted by the wind, hidden behind walls, lit by the place it falls through.
+        // Where they land, small rings spread on the ground.
+        const double dens = envLook.rainDensity;
+        const Vec2 e = eye();
+        const double box = 1100;
+        const int count = static_cast<int>(320 + 900 * dens);
+        const double fallWalls = 2.3;   // wall heights a second (about 9 m/s)
+        const double top = 2.8;
+        const double windX = 0.12;      // slant (wall heights across per wall height down)
+        auto wrap = [box](double v) { return v - box * std::floor(v / box + 0.5); };
+        const double fade = std::max(0.0, 1.0 - 2.0 * rainIndoor);
+        const float* depthBuf = pixDepth.data();
         for (int i = 0; i < count; i++) {
-            uint32_t h1 = materialNoise(i, 17) ;
-            uint32_t h2 = materialNoise(i, 91);
-            uint32_t h3 = materialNoise(i, 313);
-            double speed = 1000 + (h3 & 1023);
-            double len = 14 + ((h3 >> 10) & 31);
-            double y = std::fmod((h2 & 0xFFFF) / 65535.0 * (HEIGHT + 80) + timeNow * speed, HEIGHT + 80) - 40;
-            double x = (h1 & 0xFFFF) / 65535.0 * (WIDTH + 100) - 50 + y * 0.16;
-            g.setColor(RGBA(196, 208, 226, 38 + static_cast<int>((h1 >> 16) & 63)));
-            g.drawLine(x, y, x - len * 0.16, y - len);
+            const uint32_t h1 = materialNoise(i, 17), h2 = materialNoise(i, 91), h3 = materialNoise(i, 313);
+            const double wx = e.x + wrap((h1 & 0xFFFF) / 65535.0 * box - e.x);
+            const double wy = e.y + wrap((h2 & 0xFFFF) / 65535.0 * box - e.y);
+            const double speed = fallWalls * (0.85 + ((h3 >> 16) & 255) / 255.0 * 0.3);
+            const double hgt = top - std::fmod((h3 & 0xFFFF) / 65535.0 * top + timeNow * speed, top);
+            int sx;
+            double dist;
+            if (!worldToScreen(wx, wy, sx, dist) || dist < 30) {
+                continue;
+            }
+            const double len = speed / 30.0;   // the streak a frame's exposure draws
+            Projection pa = projectHeight(dist, hgt + len), pb = projectHeight(dist, hgt);
+            double x0 = sx - windX * pa.wallH * len * 0.5, y0 = pa.y, x1 = sx + windX * pb.wallH * len * 0.5, y1 = pb.y;
+            if (!tiltXY(x0, y0) || !tiltXY(x1, y1)) {
+                continue;
+            }
+            const int mx = static_cast<int>((x0 + x1) / 2), my = static_cast<int>((y0 + y1) / 2);
+            if (mx < 0 || my < 0 || mx >= WIDTH || my >= HEIGHT) {
+                continue;
+            }
+            if (depthBuf[static_cast<size_t>(my) * WIDTH + mx] < dist * 0.97) {
+                continue;   // behind a wall, a car, a soldier
+            }
+            const double near = std::max(0.0, 1.0 - dist / (box * 0.55));
+            const double light = std::max(0.25, std::min(1.2, 0.35 + 0.75 * lightAt(zoneAt(static_cast<int>(wx), static_cast<int>(wy)))
+                                                                  * litFactor(wx, wy)));
+            const int a = static_cast<int>((30 + 110 * near) * fade * std::min(1.0, light));
+            g.setColor(RGBA(static_cast<int>(185 * light), static_cast<int>(196 * light), static_cast<int>(212 * light), a));
+            g.setStroke(0.7 + 1.1 * near);
+            g.drawLine(x0, y0, x1, y1);
         }
         g.setStroke(1);
+        // Splashes: rings spreading where drops hit the ground near you.
+        const int rings = static_cast<int>(24 + 70 * dens);
+        for (int i = 0; i < rings; i++) {
+            const uint32_t h1 = materialNoise(i, 701), h2 = materialNoise(i, 733), h3 = materialNoise(i, 769);
+            const double cycle = 0.55;
+            const double ph = std::fmod(timeNow / cycle + (h3 & 0xFFFF) / 65535.0, 1.0);
+            const int gen = static_cast<int>(std::floor(timeNow / cycle + (h3 & 0xFFFF) / 65535.0));
+            const uint32_t hg = materialNoise(i * 31 + gen, 977);   // a new spot every cycle
+            const double r0 = 60 + ((h1 ^ hg) & 0xFFFF) / 65535.0 * 420;
+            const double ang = player.angle + (((h2 ^ (hg >> 3)) & 0xFFFF) / 65535.0 - 0.5) * viewFov() * 1.1;
+            const double wx = e.x + std::cos(ang) * r0, wy = e.y + std::sin(ang) * r0;
+            if (!outdoor(zoneAt(wx, wy))) {
+                continue;
+            }
+            int sx;
+            double dist;
+            if (!worldToScreen(wx, wy, sx, dist)) {
+                continue;
+            }
+            Projection pg = projectHeight(dist, 0);
+            double gx = sx, gy = pg.feetY;
+            if (!tiltXY(gx, gy) || gx < 0 || gy < 0 || gx >= WIDTH || gy >= HEIGHT) {
+                continue;
+            }
+            const double rad = pg.wallH * (0.02 + 0.06 * ph);
+            const int a = static_cast<int>(120 * (1 - ph) * fade);
+            g.setColor(RGBA(200, 210, 222, a));
+            g.drawOval(gx - rad, gy - rad * 0.28, rad * 2, rad * 0.56);
+        }
     }
     if (withFlash) {
         drawLightningFlash(g);

@@ -95,6 +95,8 @@ uniform float uFogMax;
 uniform vec3 uEye;
 uniform vec3 uFwd;
 uniform float uFlash;
+uniform float uTime;
+uniform float uRain;
 uniform float uWet;
 uniform int uNL;
 uniform vec4 uLP[32];
@@ -130,6 +132,27 @@ float pNoise(vec2 q) {
     return mix(mix(pHash(i), pHash(i + vec2(1, 0)), f.x), mix(pHash(i + vec2(0, 1)), pHash(i + vec2(1, 1)), f.x), f.y);
 }
 bool isBlood(vec4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
+
+// Raindrops landing on standing water: rings spreading from random points, one per cell per cycle. Returns the
+// tilt they give the surface (xy of a normal offset).
+vec2 ripples(vec2 p, float t) {
+    vec2 acc = vec2(0.0);
+    vec2 base = floor(p);
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 c = base + vec2(float(i), float(j));
+            float h = pHash(c);
+            vec2 ctr = c + vec2(pHash(c + 17.0), pHash(c + 31.0));
+            float ph = fract(t * (0.9 + 0.5 * h) + h * 7.0);
+            vec2 d = p - ctr;
+            float r = length(d);
+            float rr = ph * 0.85;
+            float w = (1.0 - ph) * (1.0 - smoothstep(0.0, 0.14, abs(r - rr)));
+            acc += (r > 0.001 ? d / r : vec2(0.0)) * w * sin((r - rr) * 45.0);
+        }
+    }
+    return acc;
+}
 
 void main() {
     if (uGlassPass == 2) {
@@ -243,12 +266,56 @@ void main() {
         col = mix(alb * light * 0.5, skyAt(r) * (0.4 + 0.6 * (1.0 - indoor)), fres) + uSunCol * spec * 2.0;
     }
     if (uWet > 0.0 && N.z > 0.7 && indoor < 0.5) {
-        vec3 r = reflect(-V, Np);
-        col = col * 0.78 + skyAt(r) * 0.12 * uWet;
+        // Wet ground: darker (water fills the pores), glossy, standing water in the low spots. It mirrors the sky
+        // and every lamp (a lamp's reflection stretches toward you on its own at a glancing angle), and rain rings
+        // the puddles.
+        float low = pNoise(vPos.xy * 0.0035) * 0.7 + pNoise(vPos.xy * 0.017) * 0.3;
+        float puddle = smoothstep(0.52, 0.68, low);
+        vec3 Nw = normalize(mix(Np, N, 0.55 + 0.4 * puddle));   // water smooths the surface's grain
+        if (uRain > 0.0) {
+            vec2 rp = ripples(vPos.xy * 0.06, uTime) * uRain;
+            Nw = normalize(Nw + vec3(rp * (0.18 + 0.5 * puddle), 0.0));
+        }
+        vec3 r = reflect(-V, Nw);
+        float fres = 0.03 + 0.97 * pow(1.0 - max(dot(Nw, V), 0.0), 5.0);
+        float wetK = 0.6 + 0.4 * puddle;
+        col *= 1.0 - 0.38 * wetK;
+        vec3 refl = skyAt(r) * (0.55 + 0.45 * puddle);
+        float sharp = mix(70.0, 900.0, puddle);
+        for (int i = 0; i < uNL; i++) {
+            if (uLP[i].w < 0.0) continue;   // room lights do not reach the street
+            vec3 d = uLP[i].xyz - vPos;
+            float dist = length(d);
+            float reach = uLP[i].w * 3.0;
+            float near = clamp(1.0 - dist / reach, 0.0, 1.0);
+            refl += uLC[i] * pow(max(dot(r, d / max(dist, 0.001)), 0.0), sharp) * near * (3.0 + 6.0 * puddle);
+        }
+        refl += uSunCol * pow(max(dot(r, L), 0.0), sharp) * sh * 4.0;
+        col += refl * fres * wetK * 1.5;
     }
     col += alb * vGlow * 1.7;
+    // Fog: thicker near the ground (density falling off with height), brighter looking toward the sun (light
+    // scattered forward by the droplets), and every lamp in it wrapped in its own glow.
     float dist = length(vPos - uEye);
-    col = mix(col, uFog, min(uFogMax, dist * uFogK));
+    vec3 dirV = (vPos - uEye) / max(dist, 0.001);
+    const float Hf = 260.0;   // world units: the fog's density halves about every 180 units up
+    float zE = max(uEye.z, -50.0), zP = max(vPos.z, -50.0);
+    float dz = zP - zE;
+    float heightK = abs(dz) > 1.0 ? Hf * (exp(-zE / Hf) - exp(-zP / Hf)) / dz : exp(-zE / Hf);
+    float fogA = min(uFogMax, 1.0 - exp(-uFogK * 1.15 * dist * heightK * 1.6));
+    vec3 fogC = uFog + uSunCol * 0.45 * pow(max(dot(dirV, L), 0.0), 6.0);
+    col = mix(col, fogC, fogA);
+    if (uFogK > 0.00004) {
+        vec3 glow = vec3(0.0);
+        for (int i = 0; i < uNL; i++) {
+            vec3 lp = uLP[i].xyz - uEye;
+            float t = clamp(dot(lp, dirV), 0.0, dist);
+            float d = length(lp - dirV * t);
+            float reach = abs(uLP[i].w);
+            glow += uLC[i] * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0);
+        }
+        col += glow * clamp(uFogK * 2200.0, 0.0, 1.0) * 0.35;
+    }
     if (uGlassPass == 1) {
         // A pane: mostly clear head-on, more of a mirror at a glancing angle (the blend keeps the alpha below).
         float fres = pow(1.0 - max(dot(Np, V), 0.0), 3.0);
@@ -1210,6 +1277,8 @@ void Renderer::submit(const View& v) {
         glUniform3fv(I.loc(p, "uFwd"), 1, fwd);
         glUniform1f(I.loc(p, "uFlash"), v.flashlight);
         glUniform1f(I.loc(p, "uWet"), v.wet ? 1.0f : 0.0f);
+        glUniform1f(I.loc(p, "uTime"), std::fmod(v.time, 1000.0f));
+        glUniform1f(I.loc(p, "uRain"), v.rain);
         glUniform1fv(I.loc(p, "uScale"), kMatCount, kScale);
         glUniform1f(I.loc(p, "uShadowTexel"), 1.0f / kShadowSize);
         const int nl = std::min(kMaxLights, static_cast<int>(v.lights.size()));

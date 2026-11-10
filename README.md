@@ -351,6 +351,13 @@ The sky, lighting and fog change with the setting (all numbers in [src/core/Envi
 
 Effects stack, so a stormy night is the easiest time to move unseen (and the hardest to see anything yourself; night-vision goggles help). Thunder rolling after a lightning flash hides your noise for about three and a half seconds. Gunfire is still heard. A lightning flash briefly lights everything, so enemies see further for that instant. The HUD shows the current sight and hearing percentages under the compass.
 
+**How rain and fog look.**
+- **Rain** falls in 3D around you, in a field of drops fixed in the world, so you walk through it. Each drop is drawn as the short streak it makes in one frame at its own distance: near drops are long and bright, far ones fine. Drops slant a little with the wind, are hidden behind walls, cars and soldiers, and are lit by the place they fall through (bright under a lamp, faint in the dark).
+- **Splashes** spread as small rings on the ground near you.
+- **Rain on your visor:** out of doors, drops land on the visor and the big ones run down. You get more when you look up into the rain, and none under a roof.
+- **Wet ground** is darker and glossy, with standing water in the low spots. It mirrors the sky, the sun and every street lamp (a lamp's reflection stretches toward you at a glancing angle), and raindrops ring the puddles.
+- **Fog** is thicker near the ground and thins with height. It brightens when you look toward the sun, where the droplets scatter its light, and every lamp in it is wrapped in a soft glow.
+
 Maps carry more detail: street lamps that glow at night, windows that light up, oil drums, dumpsters, hedges, brick coping with rain streaks, and puddles on wet ground.
 
 ## Lighting, scopes and gore
@@ -522,7 +529,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.59.0
+version 11.60.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

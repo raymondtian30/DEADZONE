@@ -1433,6 +1433,7 @@ private:
     double strain = 0;      // how hard and how recently you were hurt, decaying over seconds
     double exertion = 0;    // 0..1, builds while sprinting
     double sweatT = 0;      // seconds to the next bead of sweat
+    double rainAcc = 0;     // raindrops owed to the visor
     double heartPhase = 0;  // 0..1 through the current beat
     double breathT = 0;     // seconds into the current breath
     bool breathOut = false; // the next breath sound is the exhale

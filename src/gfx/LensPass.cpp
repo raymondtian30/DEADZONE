@@ -52,8 +52,8 @@ uniform vec3 uNvgTint;
 uniform sampler2D uPrev;      // last frame's picture; its alpha holds the tube's glow before the noise
 uniform float uPersist;       // how much of last frame's glow is left (phosphor persistence; 0 none)
 uniform int uDropCount;
-uniform vec4 uDropA[40];      // x, y (aspect-scaled, y up, half-height units), radius, alpha
-uniform vec4 uDropB[40];      // trail length upward, kind (0 blood, 1 sweat, 2 grime)
+uniform vec4 uDropA[64];      // x, y (aspect-scaled, y up, half-height units), radius, alpha
+uniform vec4 uDropB[64];      // trail length upward, kind (0 blood, 1 sweat, 2 grime)
 out vec4 finalColor;
 
 bool sweat0(float kind) { return kind > 0.5 && kind < 1.5; }
@@ -88,7 +88,7 @@ void main() {
     vec2 qp = (uv * 2.0 - 1.0) * vec2(uAspect, 1.0);
     vec2 refrQ = vec2(0.0);
     float blood = 0.0, grime = 0.0, rim = 0.0, spec = 0.0;
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < 64; i++) {
         if (i >= uDropCount) break;
         vec4 a = uDropA[i];
         vec4 b = uDropB[i];

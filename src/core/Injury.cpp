@@ -112,6 +112,21 @@ void LensDrops::sweatBead() {
     add(d);
 }
 
+void LensDrops::rainDrop() {
+    if (static_cast<int>(drops_.size()) >= kMax - 6) {
+        return;
+    }
+    Drop d;
+    d.kind = SWEAT;   // clear water
+    d.x = static_cast<float>(unit() * 2 - 1);
+    d.y = static_cast<float>(unit() * 2 - 1);
+    const double big = unit();
+    d.r = static_cast<float>(0.004 + big * big * big * 0.03);
+    d.maxLife = static_cast<float>(1.8 + unit() * 3.0);
+    d.life = d.maxLife;
+    drops_.push_back(d);
+}
+
 void LensDrops::update(double dt) {
     for (Drop& d : drops_) {
         d.life -= static_cast<float>(dt);

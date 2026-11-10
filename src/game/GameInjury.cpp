@@ -34,6 +34,16 @@ void Game::updateInjury(double dt) {
     if (!alive) {
         return;
     }
+    // Rain on the visor out of doors: more looking up into it, none looking down or under cover.
+    if (envLook.rain && rainIndoor < 0.5) {
+        const double up = std::max(0.0, std::min(1.0, 0.45 + player.pitch * 1.6));
+        const double rate = envLook.rainDensity * (1.5 + 14.0 * up);   // drops a second
+        rainAcc += rate * dt;
+        while (rainAcc >= 1.0) {
+            rainAcc -= 1.0;
+            lensDrops.rainDrop();
+        }
+    }
     // Sweat runs down from the brow after a long sprint.
     if (exertion > 0.6) {
         sweatT -= dt;
