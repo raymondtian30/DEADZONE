@@ -465,7 +465,56 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
     } else {
         resolveRows(0, out.h);
     }
+    out.invZ.clear();
+    if (out.keepDepth) {
+        // The nearest solid surface in each pixel (see-through glass does not write depth).
+        out.invZ.assign(static_cast<size_t>(out.w) * out.h, 0.0f);
+        for (int y = 0; y < out.h; y++) {
+            for (int x = 0; x < out.w; x++) {
+                float nearest = 0.0f;
+                for (int sy = 0; sy < ss; sy++) {
+                    const float* row = &zbuf[static_cast<size_t>(y * ss + sy) * sw + static_cast<size_t>(x) * ss];
+                    for (int sx = 0; sx < ss; sx++) {
+                        nearest = std::max(nearest, row[sx]);
+                    }
+                }
+                out.invZ[static_cast<size_t>(y) * out.w + x] = nearest;
+            }
+        }
+    }
     return any.load();
+}
+
+std::vector<std::pair<double, double>> visibleRuns(const RasterOut& out, double x0, double y0, double iz0, double x1,
+                                                   double y1, double iz1) {
+    std::vector<std::pair<double, double>> runs;
+    const double len = std::hypot(x1 - x0, y1 - y0);
+    const int steps = std::max(1, static_cast<int>(std::ceil(len)));
+    const bool haveDepth = out.invZ.size() == static_cast<size_t>(out.w) * out.h && out.w > 0;
+    // The line starts on the figure's own surface (the laser's lens): a few per cent of slack keeps it from
+    // flickering against the face it leaves.
+    constexpr double kSlack = 1.04;
+    double runStart = -1;
+    for (int i = 0; i <= steps; i++) {
+        const double t = static_cast<double>(i) / steps;
+        const int px = static_cast<int>(std::floor(x0 + (x1 - x0) * t)) - out.x0;
+        const int py = static_cast<int>(std::floor(y0 + (y1 - y0) * t)) - out.y0;
+        bool shown = true;
+        if (haveDepth && px >= 0 && py >= 0 && px < out.w && py < out.h) {
+            const double iz = iz0 + (iz1 - iz0) * t;
+            shown = iz * kSlack >= out.invZ[static_cast<size_t>(py) * out.w + px];
+        }
+        if (shown && runStart < 0) {
+            runStart = t;
+        } else if (!shown && runStart >= 0) {
+            runs.emplace_back(runStart, static_cast<double>(i - 1) / steps);
+            runStart = -1;
+        }
+    }
+    if (runStart >= 0) {
+        runs.emplace_back(runStart, 1.0);
+    }
+    return runs;
 }
 
 void fogPixels(std::vector<uint32_t>& rgba, double amount, uint8_t fogR, uint8_t fogG, uint8_t fogB) {

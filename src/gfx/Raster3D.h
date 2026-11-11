@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "gfx/Model3D.h"
@@ -15,7 +16,15 @@ namespace m3 {
 struct RasterOut {
     int x0 = 0, y0 = 0, w = 0, h = 0;   // the screen rectangle the figure covers
     std::vector<uint32_t> rgba;          // w*h RGBA8 (0xAABBGGRR), alpha 0 where nothing was drawn
+    bool keepDepth = false;              // set before rasterize: also fill invZ
+    std::vector<float> invZ;             // w*h: 1 / camera depth of the nearest solid surface (0 where there is none)
 };
+
+// The parts of a thin straight line on screen (a laser beam) that are not behind the figure in `out` (rasterised
+// with keepDepth). The line runs from (x0, y0) at 1/depth iz0 to (x1, y1) at iz1; 1/depth is linear along a
+// straight line on screen. Each run is a pair of fractions (0 at the start, 1 at the end) of the line.
+std::vector<std::pair<double, double>> visibleRuns(const RasterOut& out, double x0, double y0, double iz0, double x1,
+                                                   double y1, double iz1);
 
 // The part of the screen worth drawing (a scope lens, or the whole screen).
 struct RasterClip {

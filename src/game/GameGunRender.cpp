@@ -866,6 +866,13 @@ const gunmodel::Result& Game::heldGun() const {
     return heldGun_;
 }
 
+// Whether the laser's beam is drawn this frame: a visible laser, switched on, from the hip (the infrared one only
+// through night vision).
+bool Game::laserBeamShown() const {
+    const int laser = wdef().laser;
+    return laser > 0 && laser < 4 && player.laserOn && ads01 < 0.5 && (laser != 3 || (nvgOn && profile_.nvg > 0));
+}
+
 Game::ViewmodelSetup Game::viewmodelSetup() const {
     ViewmodelSetup vs;
     vs.gun = heldGun();
@@ -886,6 +893,7 @@ void Game::prepareViewmodel() {
         vmPrep = std::make_shared<ViewmodelPrep>();
     }
     vmPrep->setup = viewmodelSetup();
+    vmPrep->out.keepDepth = laserBeamShown();   // the beam is hidden where the gun is in front of it
     vmPrep->drawn = rasterHeld(vmPrep->setup.gun.model, vmPrep->setup.xf, vmPrep->setup.cam, vmPrep->setup.light,
                                m3::RasterClip(), vmPrep->out);
     vmPrep->serial = renderSerial;
@@ -935,10 +943,28 @@ void Game::drawViewmodel(Canvas& g) const {
         drawFlash();
     }
     g.setStroke(1);
+    const int laser = wdef().laser;
+    const bool beamOn = laserBeamShown();
+    const m3::RasterOut* gunPixels = nullptr;   // the gun as drawn, with its depth when the beam needs it
     if (usePrep) {
         if (vmPrep->drawn) {
             const m3::RasterOut& out = vmPrep->out;
             g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
+            gunPixels = &out;
+        }
+    } else if (beamOn) {
+        static thread_local m3::RasterOut own;
+        own.keepDepth = true;
+        m3::RasterClip clip;
+        if (g.clipRect(clipX, clipY, clipW, clipH)) {
+            clip.x0 = clipX;
+            clip.y0 = clipY;
+            clip.x1 = clipX + clipW;
+            clip.y1 = clipY + clipH;
+        }
+        if (rasterHeld(gun.model, xf, cam, light, clip, own)) {
+            g.drawPixelsRegion(own.rgba.data(), own.x0, own.y0, own.w, own.h, WIDTH, HEIGHT, false);
+            gunPixels = &own;
         }
     } else {
         drawHeldModel(g, gun.model, xf, cam, light);
@@ -949,11 +975,11 @@ void Game::drawViewmodel(Canvas& g) const {
 
     // A laser sight: a faint beam from the muzzle and a dot where the rounds will land. It is only
     // a hip-fire aid, and the infrared one shows only through night vision.
-    const int laser = wdef().laser;
-    if (laser > 0 && laser < 4 && player.laserOn && ads01 < 0.5 && (laser != 3 || (nvgOn && profile_.nvg > 0))) {
+    if (beamOn) {
         // Gone while the gun is lowered to reload, swap or throw: the beam goes with the module.
         const double k = std::max(0.0, 1.0 - ads01 * 2.0) * std::max(0.0, 1.0 - 3.0 * (reloadDip() + throwDip()));
-        const m3::V3 lens = m3::project(xf.apply(gun.laserLens), cam);   // the beam starts at the module, on the side of the gun
+        const m3::V3 lensView = xf.apply(gun.laserLens);
+        const m3::V3 lens = m3::project(lensView, cam);   // the beam starts at the module, on the side of the gun
         const RGBA col = laser == 1 ? RGBA(255, 60, 50) : laser == 2 ? RGBA(70, 255, 110) : RGBA(200, 255, 200);
         const double cx = WIDTH / 2.0, cy = HEIGHT / 2.0;
         // The dot exists only where the beam lands: on a wall, a door or a soldier within range. Pointed at the sky
@@ -974,7 +1000,18 @@ void Game::drawViewmodel(Canvas& g) const {
         if (landDist > 0) {
             g.setStroke(laser == 2 ? 1.0 : 0.8);
             g.setColor(col.withAlpha(static_cast<int>(laser == 2 ? 120 * k : 85 * k)));
-            g.drawLine(lens.x, lens.y, cx, cy);
+            // Only the stretches of the beam that are not behind the gun: a module on the far side or under the
+            // barrel shines past the gun, not through it.
+            if (gunPixels && lensView.z > 1e-6) {
+                for (const auto& run : m3::visibleRuns(*gunPixels, lens.x, lens.y, 1.0 / lensView.z, cx, cy, 0.0)) {
+                    if ((run.second - run.first) * std::hypot(cx - lens.x, cy - lens.y) >= 1.5) {
+                        g.drawLine(lens.x + (cx - lens.x) * run.first, lens.y + (cy - lens.y) * run.first,
+                                   lens.x + (cx - lens.x) * run.second, lens.y + (cy - lens.y) * run.second);
+                    }
+                }
+            } else {
+                g.drawLine(lens.x, lens.y, cx, cy);
+            }
             g.setStroke(1);
             // A small spot on the surface: smaller the farther away it is.
             const double r = std::max(1.3, std::min(5.0, projScale() / landDist * 0.011));

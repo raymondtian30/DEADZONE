@@ -14,7 +14,7 @@ The user wants questions asked instead of assumptions, a rough time estimate, an
 
 ## State
 - Phase: review round 1 done (both reviewers); the draft has a "Revisions after review round 1" section that supersedes the text above it. BUILD in progress.
-- Build order and status: item 2 DONE (v11.62.3: kit strip moved to the centre column, scroll bars on gun lists, test `the_kit_summary_never_covers_a_gun_list`), 3 DONE (v11.62.4: `Tracer` replaced by world-space `SpentStreak`; `Bullet.ox/oy/oh/trail`; `Game::drawStreak`, `leaveStreak`, `streakLength`; new `--fire` screenshot flag; seen in screenshots), 4 (in progress), 4, 1a, 1b, 5a, 5b, 5c, 5d, 6a-6d. One version per item, pushed. After the build: a second 2-reviewer round (one with the draft, one cold).
+- Build order and status: item 2 DONE (v11.62.3: kit strip moved to the centre column, scroll bars on gun lists, test `the_kit_summary_never_covers_a_gun_list`), 3 DONE (v11.62.4: `Tracer` replaced by world-space `SpentStreak`; `Bullet.ox/oy/oh/trail`; `Game::drawStreak`, `leaveStreak`, `streakLength`; new `--fire` screenshot flag; seen in screenshots), 4 DONE (v11.62.5: `RasterOut.keepDepth/invZ`, `m3::visibleRuns`, `Game::laserBeamShown`; seen in screenshots on right/left/under rails), 1a (in progress: ghost-ring sights, holo/reflex/prism windows, scope picture cleared, Remington comb lowered - all seen in screenshots; still to do: headless test, sweep script, full test run, commit), 4, 1b, 5a, 5b, 5c, 5d, 6a-6d. One version per item, pushed. After the build: a second 2-reviewer round (one with the draft, one cold).
 
 ## User decisions (2026-11-11)
 - Trails: keep the world streak that follows the bullet; remove the instant muzzle-to-crosshair line.
@@ -47,3 +47,4 @@ The user wants questions asked instead of assumptions, a rough time estimate, an
 - `make test` takes about 6 minutes: run it once per cycle.
 - Edits: the Edit tool cannot open this folder; use a Python replace script through Bash.
 - Screenshots need the display awake: if they fail with "no display available", run `caffeinate -u -t 90 &` first.
+- Open after 1a: the M82's receiver top shows in the bottom fifth of its scope picture (centre clear); with a red dot the SCAR-H's rear ghost ring still stands behind the dot (see-through, like co-witnessed irons). 1b (irons as a separate part hidden under optics) would remove the second.

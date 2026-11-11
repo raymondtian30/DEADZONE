@@ -1200,6 +1200,7 @@ private:
     unsigned long renderSerial = 0;   // counts render() calls: a prepared gun belongs to one
     bool hudThisFrame = false;        // render() (with the HUD) is drawing, not the menu backdrop
     void prepareViewmodel();
+    bool laserBeamShown() const;
     void drawViewmodel(Canvas& g) const;
     // A held gun, knife or gunsmith model through the depth-buffered rasteriser: per-pixel light, highlights,
     // smooth edges.

@@ -6770,6 +6770,34 @@ TEST(a_shot_leaves_one_streak_from_the_muzzle_even_at_a_wall_close_by) {
     }
 }
 
+TEST(a_laser_beam_is_hidden_where_the_gun_is_in_front_of_it) {
+    // A figure 100 x 100 with a solid bar (depth 50) across columns 40..59; nothing elsewhere.
+    m3::RasterOut out;
+    out.w = 100;
+    out.h = 100;
+    out.rgba.assign(10000, 0u);
+    out.invZ.assign(10000, 0.0f);
+    for (int y = 0; y < 100; y++) {
+        for (int x = 40; x < 60; x++) {
+            out.invZ[static_cast<size_t>(y) * 100 + x] = 1.0f / 50.0f;
+        }
+    }
+    // A beam starting behind the bar (depth 100) and going away: cut where it passes behind the bar.
+    auto far = m3::visibleRuns(out, 10, 50, 1.0 / 100.0, 90, 50, 0.0);
+    CHECK(far.size() == 2);
+    if (far.size() == 2) {
+        CHECK(far[0].first == 0.0 && std::fabs(far[0].second - 0.37) < 0.03);
+        CHECK(std::fabs(far[1].first - 0.63) < 0.03 && far[1].second == 1.0);
+    }
+    // A beam starting well in front of the bar (depth 5) is still in front of it where they cross: one piece.
+    auto near = m3::visibleRuns(out, 10, 50, 1.0 / 5.0, 90, 50, 0.0);
+    CHECK(near.size() == 1 && near[0].first == 0.0 && near[0].second == 1.0);
+    // Outside the figure's rectangle nothing hides it; a figure without depth hides nothing.
+    CHECK(m3::visibleRuns(out, 10, 150, 0.01, 90, 150, 0.0).size() == 1);
+    out.invZ.clear();
+    CHECK(m3::visibleRuns(out, 10, 50, 0.01, 90, 50, 0.0).size() == 1);
+}
+
 TEST(the_kit_summary_never_covers_a_gun_list) {
     CHECK(!MainMenu::kitStripCoversGunList());
 }
