@@ -14,7 +14,7 @@ The user wants questions asked instead of assumptions, a rough time estimate, an
 
 ## State
 - Phase: review round 1 done (both reviewers); the draft has a "Revisions after review round 1" section that supersedes the text above it. BUILD in progress.
-- Build order and status: item 2 DONE (v11.62.3: kit strip moved to the centre column, scroll bars on gun lists, test `the_kit_summary_never_covers_a_gun_list`), 3 (in progress), 4, 1a, 1b, 5a, 5b, 5c, 5d, 6a-6d. One version per item, pushed. After the build: a second 2-reviewer round (one with the draft, one cold).
+- Build order and status: item 2 DONE (v11.62.3: kit strip moved to the centre column, scroll bars on gun lists, test `the_kit_summary_never_covers_a_gun_list`), 3 DONE (v11.62.4: `Tracer` replaced by world-space `SpentStreak`; `Bullet.ox/oy/oh/trail`; `Game::drawStreak`, `leaveStreak`, `streakLength`; new `--fire` screenshot flag; seen in screenshots), 4 (in progress), 4, 1a, 1b, 5a, 5b, 5c, 5d, 6a-6d. One version per item, pushed. After the build: a second 2-reviewer round (one with the draft, one cold).
 
 ## User decisions (2026-11-11)
 - Trails: keep the world streak that follows the bullet; remove the instant muzzle-to-crosshair line.
@@ -46,3 +46,4 @@ The user wants questions asked instead of assumptions, a rough time estimate, an
 ## Working notes
 - `make test` takes about 6 minutes: run it once per cycle.
 - Edits: the Edit tool cannot open this folder; use a Python replace script through Bash.
+- Screenshots need the display awake: if they fail with "no display available", run `caffeinate -u -t 90 &` first.

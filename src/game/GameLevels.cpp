@@ -278,7 +278,7 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     }
     bullets.clear();
     enemyBullets.clear();
-    tracers.clear();
+    spentStreaks.clear();
     particles.clear();
     fireballs.clear();   // world coordinates of the floor we just left
     shake = 0;

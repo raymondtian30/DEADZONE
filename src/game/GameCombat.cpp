@@ -312,23 +312,12 @@ void Game::shootOne() {
         // agree. It is sized so a soldier is hit as often as before, when it was a 300 px nudge on screen.
         bullet.verticalSpread = (rand.nextDouble() * 2.0 - 1.0) * vert * adsTighten * (300.0 / focal());
         bullet.vVel += bullet.verticalSpread / cfg::WALL_WORLD_HEIGHT * bullet.speed;
+        // The one trail a shot leaves is the streak behind this round (drawTracers), from the muzzle on.
+        bullet.oh = bullet.height01;
+        bullet.trail = wd.pellets > 1 ? 0.5f : 1.0f;
         bullets.push_back(bullet);
-
-        // Barrel -> crosshair tracer (a few for a shotgun blast): tail on the
-        // viewmodel muzzle tip, head on the crosshair plus spread jitter.
-        // drawTracers() runs inside the scene's lean roll, so convert true
-        // screen endpoints to scene space.
         if (pellet < 3) {
-            Vec2 muzzleScreen = barrelToScreen();
-            Vec2 tail = sceneFromScreen(muzzleScreen.x, muzzleScreen.y);
-            Vec2 head = sceneFromScreen(screenXOfAngle(normAng(angle - baseAim)),
-                                        HEIGHT / 2.0 - bullet.verticalSpread * focal() + (rand.nextDouble() * 2.0 - 1.0) * 6);
-            Tracer tracer;
-            tracer.s1x = tail.x;
-            tracer.s1y = tail.y;
-            tracer.s2x = head.x;
-            tracer.s2y = head.y;
-            tracers.push_back(tracer);
+            (void) rand.nextDouble();   // (the old muzzle-to-crosshair line drew a number here: the sequence is kept)
         }
     }
 
@@ -980,6 +969,33 @@ Vec2 Game::crosshairWorldHit() const {
         return {hit.hx, hit.hy};
     }
     return {e.x + std::cos(player.angle) * hit.dist, e.y + std::sin(player.angle) * hit.dist};
+}
+
+// How much of a round's streak there is: it reaches back from the round at most kStreakLen, and never past the
+// muzzle it left. `fromGun` when the tail is the muzzle itself.
+double Game::streakLength(const Bullet& b, double headX, double headY, bool& fromGun) {
+    constexpr double kStreakLen = 320.0;
+    const double flown = std::hypot(headX - b.ox, headY - b.oy);
+    fromGun = flown <= kStreakLen;
+    return std::min(flown, kStreakLen);
+}
+
+void Game::leaveStreak(const Bullet& b) {
+    // The round's last position is on (or just past) what it struck: stop a little short, so the streak's head
+    // is in front of the surface and not hidden by it.
+    const double flown = std::hypot(b.x - b.ox, b.y - b.oy);
+    const double back = std::min(12.0, flown * 0.5);
+    SpentStreak s;
+    s.x = b.x - std::cos(b.angle) * back;
+    s.y = b.y - std::sin(b.angle) * back;
+    s.h = b.height01;
+    s.angle = b.angle;
+    s.len = streakLength(b, s.x, s.y, s.fromGun);
+    s.tailH = s.fromGun ? b.oh : b.height01 - b.vVel * (s.len / std::max(1.0, b.speed));
+    s.alpha = b.trail;
+    if (s.len > 4) {
+        spentStreaks.push_back(s);
+    }
 }
 
 // Screen position of the barrel tip of the viewmodel (where tracers start).
@@ -2352,6 +2368,17 @@ void Game::updateProjectiles(double dt) {
     size_t keep = 0;
     for (size_t bi = 0; bi < bullets.size(); bi++) {
         Bullet bullet = bullets[bi];
+        // A round that ends this frame (struck something, or ran out) leaves the last of its streak behind.
+        struct StreakOnExit {
+            Game& game;
+            const Bullet& round;
+            bool kept = false;
+            ~StreakOnExit() {
+                if (!kept) {
+                    game.leaveStreak(round);
+                }
+            }
+        } streakOnExit{*this, bullet};
         if (!bullet.update(dt)) {
             continue;
         }
@@ -2660,6 +2687,7 @@ void Game::updateProjectiles(double dt) {
         }
         if (!hit) {
             bullets[keep++] = bullet;
+            streakOnExit.kept = true;
         }
     }
     bullets.erase(bullets.begin() + static_cast<std::ptrdiff_t>(keep), bullets.end());
@@ -2918,12 +2946,12 @@ void Game::updateEffects(double dt) {
         }
         it = it->second > 0.7 ? paneAge.erase(it) : std::next(it);
     }
-    for (Tracer& tracer : tracers) {
-        tracer.age += dt;
+    for (SpentStreak& streak : spentStreaks) {
+        streak.age += dt;
     }
-    tracers.erase(std::remove_if(tracers.begin(), tracers.end(),
-                                 [](const Tracer& t) { return t.age >= t.life; }),
-                  tracers.end());
+    spentStreaks.erase(std::remove_if(spentStreaks.begin(), spentStreaks.end(),
+                                      [](const SpentStreak& s) { return s.age >= s.life; }),
+                       spentStreaks.end());
 
     for (Impact& impact : impacts) {
         impact.age += dt;

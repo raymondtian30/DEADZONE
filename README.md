@@ -206,7 +206,7 @@ Bullets go through cover. Each round carries a penetration power and each materi
 
 Rounds are now swept along their whole path each frame, so a low frame rate cannot make a bullet skip over a thin wall.
 
-**Long shots.** Every gun except the shotgun now keeps its rounds flying about 4800 units (the SMG, pistols and machine pistol used to give up at 2900 to 3200, which made far-away enemies unhittable). Rounds fly three times faster than before (`PLAYER_BULLET_SPEED` 9600 units/s) and drop 60% less (`BULLET_DROP` in [src/core/Config.h](src/core/Config.h)); they are zeroed at 3000 units, so the sag is a tiny fraction of a body height even at the extreme end. The whole path a round covers each frame is swept for walls and targets, so speed never lets it skip through thin walls or enemies; and the hit width grows a little with distance flown (up to 14 units) because far targets are tiny. Rounds in flight leave a short glowing streak you can follow down range.
+**Long shots.** Every gun except the shotgun now keeps its rounds flying about 4800 units (the SMG, pistols and machine pistol used to give up at 2900 to 3200, which made far-away enemies unhittable). Rounds fly three times faster than before (`PLAYER_BULLET_SPEED` 9600 units/s) and drop 60% less (`BULLET_DROP` in [src/core/Config.h](src/core/Config.h)); they are zeroed at 3000 units, so the sag is a tiny fraction of a body height even at the extreme end. The whole path a round covers each frame is swept for walls and targets, so speed never lets it skip through thin walls or enemies; and the hit width grows a little with distance flown (up to 14 units) because far targets are tiny. Rounds in flight leave a short glowing streak you can follow down range. **One trail per shot:** the only trail is the glowing streak behind the round itself, which starts at the muzzle and follows the round through the world (the instant line from the muzzle to the crosshair is gone); a round that strikes close by leaves the last of its streak for a tenth of a second, and shotgun pellets leave fainter ones.
 
 ## The maps
 
@@ -502,7 +502,7 @@ src/
 ├── core/                 # Config, Balance, Weapons, Attachments, Cosmetics, Profile and Settings (save files), math, RNG
 ├── world/                # IRect, Door, MapLayout, MapGenerator (9 layouts, and the outside round them)
 ├── entities/             # Player, Enemy (+ tactics), Bullet
-├── effects/              # Impact, Particle, Ping, Tracer, Grenade
+├── effects/              # Impact, Particle, Ping, SpentStreak, Grenade
 ├── audio/                # Sample bank (voices, pan, pitch, muffled copies) + tones
 ├── gfx/                  # Canvas (2D GPU drawing), PixelImage, Model3D (3D parts), Raster3D (depth-buffered 3D figures), World3D + WorldMesh (the GPU world renderer)
 ├── ui/                   # Start menu (map / loadout / character / gunsmith), pause menu and settings screen
@@ -530,7 +530,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.62.3
+version 11.62.4
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).

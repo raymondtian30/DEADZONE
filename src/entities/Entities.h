@@ -275,10 +275,12 @@ struct Bullet {
     bool flashed = false;   // its one impact flash is shown (where it first struck): one shot, one flash
     double damage = 25;
     double power = 70;   // wall penetration left (world/Materials.h)
+    double ox = 0, oy = 0, oh = 0.5;   // player round: where it left the gun (its streak never reaches back past this)
+    float trail = 1.0f;                // player round: how bright its streak is (a shotgun pellet's is fainter)
 
     // Player round.
     Bullet(double x_, double y_, double angle_)
-        : x(x_), y(y_), px(x_), py(y_), angle(angle_) {}
+        : x(x_), y(y_), px(x_), py(y_), angle(angle_), ox(x_), oy(y_) {}
 
     static Bullet enemyShot(double x, double y, double angle) {
         Bullet b(x, y, angle);

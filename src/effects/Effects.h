@@ -38,12 +38,17 @@ struct Ping {
     Ping(double x_, double y_) : x(x_), y(y_) {}
 };
 
-// Screen-space tracer (muzzle -> crosshair) spawned when the player fires.
-// Endpoints are in scene space, i.e. inside the lean-roll transform.
-struct Tracer {
-    double s1x = 0, s1y = 0, s2x = 0, s2y = 0;
+// The last stretch of a player round's streak, left in the world for a moment after the round has struck or
+// run out (a round crosses a room in one frame, so without this a close shot would show no streak at all).
+// `x, y, h` is where the round ended, `len` how far back along `angle` the streak reaches, `tailH` the height
+// there; `fromGun` when the tail is the muzzle itself.
+struct SpentStreak {
+    double x = 0, y = 0, h = 0.5;
+    double angle = 0, len = 0, tailH = 0.5;
+    bool fromGun = false;
+    float alpha = 1.0f;
     double age = 0;
-    double life = 0.12;
+    double life = 0.10;
 };
 
 // Thrown utility: slides along the floor with a little bounce, then goes

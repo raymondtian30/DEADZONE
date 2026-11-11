@@ -76,6 +76,58 @@ void finger(Canvas& g, Vec2 a, Vec2 b, double w, RGBA glove) {
 // TRACERS / IMPACTS
 // ============================================================
 
+
+// One streak: from `len` behind the point (x, y, height h) along `angle`, up to that point. When the tail is the
+// muzzle and the gun is in view (first person), the tail is drawn at the held gun's barrel tip on screen: the gun
+// has its own camera, and a world point beside the eye does not project. False when nothing was drawn.
+bool Game::drawStreak(Canvas& g, double x, double y, double h, double angle, double len, double tailH, bool fromGun,
+                      double alpha, Vec2& barrel, bool& barrelKnown) const {
+    if (len < 4 || alpha <= 0.01) {
+        return false;
+    }
+    int headX, tailX = 0;
+    double headDepth, tailDepth = 0;
+    if (!worldToScreen(x, y, headX, headDepth) || occluded(headX, headDepth)) {
+        return false;
+    }
+    int headY = projectHeight(std::max(1.0, headDepth), h).y;
+    if (!tiltXY(headX, headY)) {
+        return false;
+    }
+    int tailY = 0;
+    const bool gunInView = !thirdPerson && !player.holstered && !meleeEquipped;
+    bool tailOk = false;
+    if (!(fromGun && gunInView)) {
+        tailOk = worldToScreen(x - std::cos(angle) * len, y - std::sin(angle) * len, tailX, tailDepth);
+        if (tailOk) {
+            tailY = projectHeight(std::max(1.0, tailDepth), tailH).y;
+            tailOk = tiltXY(tailX, tailY);
+        }
+    }
+    if (!tailOk) {
+        if (!gunInView) {
+            return false;
+        }
+        if (!barrelKnown) {
+            const ViewmodelSetup vs = viewmodelSetup();
+            const m3::V3 tip = m3::project(vs.xf.apply(vs.gun.muzzle), vs.cam);
+            barrel = sceneFromScreen(tip.x, tip.y);
+            barrelKnown = true;
+        }
+        tailX = ii(barrel.x);
+        tailY = ii(barrel.y);
+    }
+    const double fade = std::max(0.35, std::min(1.0, 900.0 / (headDepth + 300))) * alpha;
+    g.setStroke(4, Cap::Round);
+    g.setColor(RGBA(255, 170, 30, static_cast<int>(90 * fade)));
+    g.drawLine(tailX, tailY, headX, headY);
+    g.setStroke(2, Cap::Round);
+    g.setColor(RGBA(255, 240, 180, static_cast<int>(220 * fade)));
+    g.drawLine(tailX, tailY, headX, headY);
+    g.setStroke(1);
+    return true;
+}
+
 void Game::drawTracers(Canvas& g) const {
     const Vec2 e = eye();
 
@@ -116,55 +168,20 @@ void Game::drawTracers(Canvas& g) const {
         g.setStroke(1);
     }
 
-    // Player tracers carry real screen-space endpoints (muzzle ->
-    // crosshair), so draw them directly with a fast fade. This is the ONE
-    // visible trail per shot; rounds in flight are not drawn separately.
-    for (const Tracer& tracer : tracers) {
-        double f = std::max(0.0, std::min(1.0, 1.0 - tracer.age / std::max(0.01, tracer.life)));
-        int alpha = static_cast<int>(230 * f);
-        if (alpha <= 0) {
-            continue;
-        }
-        double x1 = ii(tracer.s1x), y1 = ii(tracer.s1y);
-        double x2 = ii(tracer.s2x), y2 = ii(tracer.s2y);
-        g.setStroke(6, Cap::Round);
-        g.setColor(RGBA(255, 170, 30, alpha / 2));
-        g.drawLine(x1, y1, x2, y2);
-        g.setStroke(2, Cap::Round);
-        g.setColor(RGBA(255, 240, 180, alpha));
-        g.drawLine(x1, y1, x2, y2);
-        g.setStroke(1);
-    }
-
-    // Player rounds in flight leave a short glowing streak behind them in the world, so a long shot can be
-    // followed down range. (The first stretch is covered by the muzzle tracer above.)
+    // The one trail a shot leaves: a glowing streak behind the round, in the world, from the muzzle on. A round in
+    // flight carries its own; a round that has just struck leaves the last of it for a moment (spentStreaks).
+    Vec2 barrel{0, 0};
+    bool barrelKnown = false;
     for (const Bullet& bullet : bullets) {
-        const double flown = bullet.age * bullet.speed;
-        const double len = std::min(flown - 120.0, 320.0);
-        if (len < 20) {
-            continue;
-        }
-        const double dx = std::cos(bullet.angle), dy = std::sin(bullet.angle);
-        int headX, tailX;
-        double headDepth, tailDepth;
-        if (!worldToScreen(bullet.x, bullet.y, headX, headDepth) ||
-            !worldToScreen(bullet.x - dx * len, bullet.y - dy * len, tailX, tailDepth) || occluded(headX, headDepth)) {
-            continue;
-        }
-        const double tailH = bullet.height01 - bullet.vVel * (len / bullet.speed);
-        int headY = projectHeight(std::max(1.0, headDepth), bullet.height01).y;   // (spread is in the real height now)
-        int tailY = projectHeight(std::max(1.0, tailDepth), tailH).y;
-        if (!tiltXY(headX, headY) || !tiltXY(tailX, tailY)) {
-            continue;
-        }
-        const double fade = std::max(0.35, std::min(1.0, 900.0 / (headDepth + 300)));
-        g.setStroke(4, Cap::Round);
-        g.setColor(RGBA(255, 170, 30, static_cast<int>(90 * fade)));
-        g.drawLine(tailX, tailY, headX, headY);
-        g.setStroke(2, Cap::Round);
-        g.setColor(RGBA(255, 240, 180, static_cast<int>(220 * fade)));
-        g.drawLine(tailX, tailY, headX, headY);
-        g.setStroke(1);
+        bool fromGun = false;
+        const double len = streakLength(bullet, bullet.x, bullet.y, fromGun);
+        const double tailH = fromGun ? bullet.oh : bullet.height01 - bullet.vVel * (len / std::max(1.0, bullet.speed));
+        drawStreak(g, bullet.x, bullet.y, bullet.height01, bullet.angle, len, tailH, fromGun, bullet.trail, barrel,
+                   barrelKnown);
+    }
+    for (const SpentStreak& s : spentStreaks) {
+        const double f = std::max(0.0, std::min(1.0, 1.0 - s.age / std::max(0.01, s.life)));
+        drawStreak(g, s.x, s.y, s.h, s.angle, s.len, s.tailH, s.fromGun, s.alpha * f, barrel, barrelKnown);
     }
 
     // Enemy projectiles: bright cores with a short glowing trail.

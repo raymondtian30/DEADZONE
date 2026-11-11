@@ -91,7 +91,7 @@ void Game::resetRound() {
     paneAge.clear();
     bullets.clear();
     enemyBullets.clear();
-    tracers.clear();
+    spentStreaks.clear();
     particles.clear();
     impacts.clear();
     bulletHoles.clear();

@@ -786,6 +786,8 @@ struct GameTest {
     // Smoke clouds and the soldiers' line of sight through them.
     std::vector<SmokeCloud>& smokes() { return game.smokes; }
     bool sightClear(double x1, double y1, double x2, double y2) { return game.sightLos(x1, y1, x2, y2); }
+    std::vector<SpentStreak>& spentStreaks() { return game.spentStreaks; }
+    static double streakLength(const Bullet& b, bool& fromGun) { return Game::streakLength(b, b.x, b.y, fromGun); }
     void shoot() {
         game.lastShot = -10;
         game.triggerEdge = true;
@@ -6724,6 +6726,47 @@ TEST(gun_behaviour_comes_from_its_data_not_its_class) {
     for (int w = 0; w < WEAPON_COUNT; w++) {
         CHECK_MSG(attach::mountable(w) == (w == AK || w == SMG || w == SHOTGUN || w == AKM || w == SAIGA12 || w == PKM || w == RPK), "%s", def(w).name);
         CHECK(attach::fits(w, attach::OPTIC_MOUNT) == attach::mountable(w));
+    }
+}
+
+TEST(a_shot_leaves_one_streak_from_the_muzzle_even_at_a_wall_close_by) {
+    // A round crosses about 160 units a frame: one that strikes a wall 100 units away is gone before it is ever
+    // drawn, so the last of its streak has to stay behind for a moment.
+    GameTest t;
+    t.setMap({{1100, 1500, 40, 600}});
+    t.placePlayer(1000, 1800, 0);
+    t.shoot();
+    CHECK(t.bullets().size() == 1);
+    t.run(1.0 / 60.0);
+    CHECK(t.bullets().empty());
+    CHECK(t.spentStreaks().size() == 1);
+    if (!t.spentStreaks().empty()) {
+        const SpentStreak& s = t.spentStreaks()[0];
+        CHECK(s.fromGun);                                  // short enough to reach back to the muzzle
+        CHECK(s.len > 20 && s.len < 120);                  // and no further: not from behind the player
+        CHECK(s.x < 1100 && s.x > 1000);                   // its head is in front of the wall
+    }
+    t.run(0.3);
+    CHECK(t.spentStreaks().empty());                       // it fades in a fraction of a second
+    // In the open the round carries its own streak, which never reaches back past the muzzle.
+    GameTest open;
+    open.setMap({});
+    open.placePlayer(1000, 1800, 0);
+    open.shoot();
+    open.run(1.0 / 60.0);
+    CHECK(open.bullets().size() == 1 && open.spentStreaks().empty());
+    if (!open.bullets().empty()) {
+        const Bullet& b = open.bullets()[0];
+        bool fromGun = false;
+        const double len = GameTest::streakLength(b, fromGun);
+        CHECK(fromGun && len > 100 && len < 321);
+        CHECK(std::fabs(len - std::hypot(b.x - b.ox, b.y - b.oy)) < 1e-6);
+    }
+    open.run(4.0 / 60.0);
+    if (!open.bullets().empty()) {
+        const Bullet& b = open.bullets()[0];
+        bool fromGun = true;
+        CHECK(std::fabs(GameTest::streakLength(b, fromGun) - 320) < 1e-6 && !fromGun);
     }
 }
 

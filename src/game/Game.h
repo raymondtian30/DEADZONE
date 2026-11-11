@@ -1266,7 +1266,11 @@ private:
     std::vector<Ping> pings;
     std::vector<Bullet> bullets;
     std::vector<Bullet> enemyBullets;
-    std::vector<Tracer> tracers;
+    std::vector<SpentStreak> spentStreaks;   // streaks of rounds that have just struck (see effects/Effects.h)
+    void leaveStreak(const Bullet& bullet);
+    static double streakLength(const Bullet& b, double headX, double headY, bool& fromGun);
+    bool drawStreak(Canvas& g, double x, double y, double h, double angle, double len, double tailH, bool fromGun,
+                    double alpha, Vec2& barrel, bool& barrelKnown) const;
     std::vector<Particle> particles;
     struct Fireball {
         double x, y, t;

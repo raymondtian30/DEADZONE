@@ -35,6 +35,7 @@
 //   --mount S L SIDE                optic slide, laser slide (cm) and laser side (0 right, 1 left, 3 under), with --attach (screenshots; core/Attachments.h)
 //   --money N                       money in the profile (screenshots)
 //   --aim                           hold the aim button (aim-down-sights view)
+//   --fire                          hold the trigger over the last three frames (screenshots: flash, streak, casing)
 //   --melee-ready                   take the melee weapon out (key 3) (screenshots)
 //   --pack                          screenshot the backpack screen (G) instead
 //   --inspect F                     freeze-frame the H gun inspection F (0..1) of the way through (use --frames 2; screenshots)
@@ -187,6 +188,7 @@ int main(int argc, char** argv) {
     bool packShot = false;
     bool meleeReady = false;
     bool aimShot = false;
+    bool fireShot = false;
     bool shatterShot = false;
     int meleeShot = -1;
     double reloadShot = -1;
@@ -315,6 +317,8 @@ int main(int argc, char** argv) {
             shatterShot = true;
         } else if (std::strcmp(argv[i], "--aim") == 0) {
             aimShot = true;
+        } else if (std::strcmp(argv[i], "--fire") == 0) {
+            fireShot = true;
         } else if (std::strcmp(argv[i], "--settings") == 0) {
             settingsShot = true;
         } else if (std::strcmp(argv[i], "--frame-enemy") == 0) {
@@ -607,9 +611,10 @@ int main(int argc, char** argv) {
                             game.addMouseLook(look.x, look.y);
                         }
                     }
-                    if (scripted && aimShot) {
+                    if (scripted && (aimShot || fireShot)) {
                         InputState aim;
-                        aim.aimHeld = true;
+                        aim.aimHeld = aimShot;
+                        aim.fireHeld = fireShot && frame >= screenshotFrames - 3;
                         game.setInput(aim);
                     }
                     if (scripted && airShot >= 0) {
