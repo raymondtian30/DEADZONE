@@ -56,6 +56,8 @@ public:
     // The scrolling gun lists (0 primaries, 1 secondaries, 2 gunsmith): scroll by rows, bring a row into view, and where
     // row `idx` is drawn (false when scrolled out of view).
     void scrollGunList(int list, double rows, int count);
+    static bool kitStripCoversGunList();   // the loadout tab's kit summary lies over a gun list (tests)
+    void drawGunListBar(Canvas& g, int list, int count, double x) const;
     void showGunRow(int list, int idx, int count);
     void keepKitInView();   // the loadout's picked primary and secondary rows scrolled into view
     void setKitForTest(const loadout::Loadout& k) { kit_ = k; kitLoaded_ = true; }

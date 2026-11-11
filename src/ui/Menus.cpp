@@ -190,6 +190,8 @@ constexpr double kSuppW = 130, kSuppH = 20;
 double suppChipX() { return kColL + kColLW - kSuppW; }
 double suppChipY(int slot) { return slot == 0 ? 152 : kSecY - 28; }
 constexpr double kMeleeY = 556, kMeleeH = 34, kMeleeStep = 38, kMeleeW = 161;   // two by two under the utilities
+// The "YOUR KIT" summary: under the centre panel only, so it never lies over the gun lists in the left column.
+constexpr double kKitX = kColC, kKitY = 636, kKitW = kColCW, kKitH = 54;
 
 // The gun lists scroll when there are more guns than fit: list 0 primaries, 1 secondaries, 2 the gunsmith's guns.
 // Each shows rows from its top down to its bottom (pixels); rows outside are not drawn or clicked.
@@ -593,6 +595,33 @@ void MainMenu::keepKitInView() {
     }
     shownPrimary_ = kit_.primary;
     shownSecondary_ = kit_.secondary;
+}
+
+// Whether the kit summary strip lies over any of the loadout tab's two gun lists (tests).
+bool MainMenu::kitStripCoversGunList() {
+    for (int list = 0; list < 2; list++) {
+        const bool overX = kKitX < kColL + kColLW && kColL < kKitX + kKitW;
+        const bool overY = kKitY < kListBottom[list] && kListTop[list] < kKitY + kKitH;
+        if (overX && overY) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A slim scroll bar at the right edge of a gun list that holds more rows than fit: where you are in the list.
+void MainMenu::drawGunListBar(Canvas& g, int list, int count, double x) const {
+    const double maxScroll = listMaxScroll(list, count);
+    if (maxScroll <= 0) {
+        return;
+    }
+    const double top = kListTop[list], h = kListBottom[list] - kListTop[list];
+    const double thumbH = std::max(24.0, h * h / (h + maxScroll));
+    const double thumbY = top + (h - thumbH) * std::clamp(listScroll_[list] / maxScroll, 0.0, 1.0);
+    g.setColor(RGBA(255, 255, 255, 22));
+    g.fillRoundRect(x, top, 4, h, 2, 2);
+    g.setColor(RGBA(255, 214, 90, 200));
+    g.fillRoundRect(x, thumbY, 4, thumbH, 2, 2);
 }
 
 void MainMenu::scrollGunList(int list, double rows, int count) {
@@ -1050,6 +1079,7 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     g.setFont(13, true);
     g.setColor(kGold);
     g.drawString("GUNS", kSmithListX + 8, 180);
+    drawGunListBar(g, 2, WEAPON_COUNT, kSmithListX + kSmithListW + 1);
     for (int i = 0; i < WEAPON_COUNT; i++) {
         const double y = listRowY(2, i, listScroll_[2]);
         if (!listRowShown(2, y, kSmithRowH - 6)) {
@@ -1819,11 +1849,12 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         centered(g, melee(i).name, x + kMeleeW / 2.0, y + 22);
     }
     // ---- bottom strip: current kit + randomise ----
-    panel(g, 50, 636, 740, 54, 12);
-    g.setFont(13, true);
+    drawGunListBar(g, 0, static_cast<int>(prim.size()), kColL + kColLW + 5);
+    drawGunListBar(g, 1, static_cast<int>(sec.size()), kColL + kColLW + 5);
+    panel(g, kKitX, kKitY, kKitW, kKitH, 12);
+    g.setFont(12, true);
     g.setColor(kGold);
-    g.drawString("YOUR KIT", 68, 658);
-    g.setFont(15, true);
+    g.drawString("YOUR KIT", kKitX + 18, kKitY + 22);
     g.setColor(pal::White);
     std::string utilText;
     for (int t = 0; t < UTIL_COUNT; t++) {
@@ -1834,9 +1865,14 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     if (utilText.empty()) {
         utilText = "NO UTILITY";
     }
-    std::string kit = std::string(def(kit_.primary).name) + "   +   " + def(kit_.secondary).name + "   +   "
-            + utilText;
-    g.drawString(kit, 68, 678);
+    // Two lines, cut to the strip: the guns beside the heading, the utilities under them.
+    g.setClip(kKitX + 8, kKitY, kKitW - 16, kKitH);
+    g.setFont(14, true);
+    g.drawString(std::string(def(kit_.primary).name) + "  +  " + def(kit_.secondary).name, kKitX + 92, kKitY + 22);
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 190));
+    g.drawString(utilText, kKitX + 18, kKitY + 42);
+    g.clearClip();
     panel(g, kColR, 636, kColRW, 54, 12, hoverRandom_ ? 200 : 150);
     g.setFont(15, true);
     g.setColor(hoverRandom_ ? kGold : pal::White);

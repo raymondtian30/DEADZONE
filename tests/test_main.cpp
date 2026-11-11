@@ -6727,6 +6727,10 @@ TEST(gun_behaviour_comes_from_its_data_not_its_class) {
     }
 }
 
+TEST(the_kit_summary_never_covers_a_gun_list) {
+    CHECK(!MainMenu::kitStripCoversGunList());
+}
+
 TEST(every_gun_can_be_reached_in_the_scrolling_gun_lists) {
     for (int list = 0; list < 3; list++) {
         MainMenu menu;
