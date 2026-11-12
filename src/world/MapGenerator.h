@@ -27,6 +27,8 @@ public:
 
     // layout < 0 picks one at random.
     static MapLayout generate(Rng& rand, int layout = -1);
+    // Tests: false leaves every building's ground floor as an office (the map is otherwise the same).
+    static inline bool refitUses = true;
     // Whether the landing where you step off flight `stair` on floor L (upHere: the flight goes up from L) opens onto
     // most of that floor (used to re-roll a floor's rooms; tests check it holds).
     static bool landingOpens(const MapLayout& L, const IRect& stair, bool upHere);
@@ -69,13 +71,24 @@ private:
     struct Room {
         IRect r;
         bool office;
+        BuildingKind kind = BuildingKind::Office;
     };
     struct BuildingInfo {
         IRect r;
         WallMat outer;
+        uint8_t look = 0;                          // kTintLook
+        BuildingKind kind = BuildingKind::Office;  // its use (refitInteriors lays out its ground floor for it)
+        IRect in{0, 0, 0, 0};                      // inside the shell
+        WallMat inner = WallMat::Plaster;          // partition material
+        int minRoom = 0;                           // the room size it was divided with (0: one open hall)
     };
 
     explicit MapGenerator(Rng& rand) : rand_(rand) {}
+
+    void dropStreetPropsIndoors();   // last steps of generate(): no car, lamp post, dumpster... inside a building
+    void refitInteriors();           // ...and each building's ground floor laid out for its use
+    bool inHall(const IRect& r) const;
+    bool canPlaceLoose(const IRect& r, int clearance) const;   // furniture in a cramped room (placeFurniture)   // crosses keepClear_ or a stair hall in halls_
 
     void border();
     void buildCompound();
@@ -164,4 +177,16 @@ private:
     uint8_t runTint_ = 0;      // tint applied by runX / runY (exterior windows)
     bool officeRooms_ = false; // leaves of the current subdivide get furnished
     IRect keepClear_{0, 0, 0, 0};   // a floor's stair hall: no partition is built through it
+    // The style of the building being built: its look and use. A floor above or below takes its building's
+    // (forceLook_ > 0); otherwise building() picks one that differs from the building before it.
+    BuildingKind kind_ = BuildingKind::Office;
+    int maxDepth_ = 5;              // how many times its rooms may be split again
+    int forceLook_ = 0;
+    std::vector<IRect> halls_;      // refitInteriors: the stair halls of the building being refitted
+    int layout_ = 0;
+    uint64_t salt_ = 0;             // the map's own number for looks and uses (read off a copy of the stream)
+    int lastLook_ = 0, lastKind_ = -1;
+    void furnishRoom(const Room& room);
+    void furnishOffice(const Room& room);
+    bool placeFurniture(const IRect& room, int w, int h, WallMat m, float height, int clearance);
 };

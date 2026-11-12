@@ -409,7 +409,8 @@ struct GameTest {
     }
     // A window of the floor being played on its building's outside wall: the middle of its glass, a point outside
     // it (`out` units out) and the pane key of its first pane.
-    bool outerWindow(Vec2& glass, Vec2& outward, int& key, double out) {
+    // clearStreet: only a window with open ground (no wall of the floor below) from just outside it out to `outward`.
+    bool outerWindow(Vec2& glass, Vec2& outward, int& key, double out, bool clearStreet = false) {
         const IRect f = game.levelFootprint;
         for (size_t i = 0; i < game.walls.size(); i++) {
             if (!game.isWindowWall(static_cast<int>(i))) {
@@ -430,6 +431,9 @@ struct GameTest {
                 const double a = row.windowStart(k) + windows::kWidth * 0.25;
                 const double cx = alongX ? a : r.x + r.width / 2.0, cy = alongX ? r.y + r.height / 2.0 : a;
                 const double sx = alongX ? 0 : (cx < f.x + f.width / 2.0 ? -1 : 1), sy = alongX ? (cy < f.y + f.height / 2.0 ? -1 : 1) : 0;
+                if (clearStreet && game.groundWallHit(cx + sx * 40, cy + sy * 40, cx + sx * (out + 30), cy + sy * (out + 30), 0.0) >= 0) {
+                    continue;
+                }
                 glass = {cx, cy};
                 outward = {cx + sx * out, cy + sy * out};
                 key = game.paneKey(static_cast<int>(i), cx, cy);
@@ -4441,7 +4445,7 @@ TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
     CHECK(t->levelKind() == 1);
     Vec2 glass, outside;
     int key = -1;
-    CHECK(t->outerWindow(glass, outside, key, 700));
+    CHECK(t->outerWindow(glass, outside, key, 700, true));   // (one facing the street, not a neighbour's wall)
     if (key < 0) {
         return;
     }
@@ -4475,7 +4479,7 @@ TEST(a_soldier_at_an_upper_window_sees_you_in_the_street_and_shoots) {
     const int upper = t->level();
     Vec2 glass, outside;
     int key = -1;
-    CHECK(t->outerWindow(glass, outside, key, 600));
+    CHECK(t->outerWindow(glass, outside, key, 600, true));   // (one facing the street, not a neighbour's wall)
     if (key < 0) {
         return;
     }
@@ -4524,6 +4528,287 @@ TEST(a_soldier_sees_you_through_intact_glass_but_not_below_the_sill) {
     CHECK(!t.enemy(0).canSee);                     // crouched under the sill
 }
 
+// Looking up, a round lands where the crosshair is: it leaves the muzzle (a little ahead of the eye, and lower) and
+// closes on the crosshair line, which looking up has already lifted at the muzzle. (It used to land lower by the
+// slope times the muzzle's distance ahead: under an upper window's glass from the street.)
+TEST(a_round_aimed_up_lands_on_the_crosshair_line) {
+    GameTest t;
+    t.setMap({{1500, 300, 30, 1200}});
+    t.placePlayer(1100, 900, 0);
+    t.run(0.3, {}, [&]() { t.player().health = 100; });
+    const double pitch = std::atan2(0.4 * cfg::WALL_WORLD_HEIGHT, 400.0);   // (under the ceiling at the wall)
+    t.setGrace(0);
+    double worst = 0;
+    int samples = 0;
+    for (int i = 0; i < 6; i++) {
+        t.playerBullets().clear();
+        t.setPitch(pitch);   // (each shot from the same aim: recoil lifts it)
+        t.shoot();
+        for (int f = 0; f < 6 && !t.playerBullets().empty(); f++) {
+            const Bullet& b = t.playerBullets()[0];
+            const double along = b.x - t.player().x;
+            if (along > 300 && b.x < 1500) {
+                // The crosshair line there (rounds close on the 0.52 line), less the round's own vertical spread.
+                const double line = 0.52 + std::tan(pitch) / cfg::WALL_WORLD_HEIGHT * along;
+                const double spread = b.verticalSpread / cfg::WALL_WORLD_HEIGHT * std::hypot(b.x - b.ox, b.y - b.oy);
+                worst = std::max(worst, std::fabs(b.height01 - spread - line));
+                samples++;
+            }
+            t.run(1.0 / 60, {}, [&]() { t.player().health = 100; });
+        }
+        t.run(0.3, {}, [&]() { t.player().health = 100; });
+    }
+    CHECK(samples > 0);
+    CHECK_MSG(worst < 0.03, "a round is %.3f of a storey off the crosshair line", worst);
+}
+
+// Looking steeply up (a round starts mostly on the crosshair line instead of climbing to it), a shot at a wall close
+// by still lands on the line: the round's path, from where it leaves the muzzle, meets the line at the wall.
+TEST(a_round_aimed_steeply_up_lands_on_the_crosshair_line) {
+    GameTest t;
+    t.setMap({{1220, 300, 30, 1200}});
+    t.placePlayer(1100, 900, 0);
+    t.run(0.3, {}, [&]() { t.player().health = 100; });
+    const double pitch = 0.65;
+    t.setGrace(0);
+    double worst = 0;
+    int samples = 0;
+    for (int i = 0; i < 6; i++) {
+        t.playerBullets().clear();
+        t.setPitch(pitch);
+        t.shoot();
+        if (t.playerBullets().empty()) {
+            continue;
+        }
+        const Bullet b = t.playerBullets()[0];
+        const double s = b.convDist;                       // where it finishes closing on the line (the wall)
+        const double spreadClimb = b.verticalSpread / cfg::WALL_WORLD_HEIGHT * s;
+        const double hAtWall = b.height01 + (b.vVel + b.vConv) / b.speed * s - spreadClimb;
+        const double along = b.x - t.player().x + s;       // from the eye
+        const double line = 0.52 + std::tan(pitch) / cfg::WALL_WORLD_HEIGHT * along;
+        worst = std::max(worst, std::fabs(hAtWall - line));
+        samples++;
+        t.run(0.3, {}, [&]() { t.player().health = 100; });
+    }
+    CHECK(samples > 0);
+    CHECK_MSG(worst < 0.03, "a steep round is %.3f of a storey off the crosshair line at the wall", worst);
+}
+
+TEST(no_street_prop_stands_inside_a_building) {
+    int lamps = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 8; seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            for (size_t w = 0; w < m.walls.size(); w++) {
+                const WallMat mat = m.wallMat[w];
+                const bool street = mat == WallMat::Lamp || mat == WallMat::Car || mat == WallMat::Dumpster
+                        || mat == WallMat::Barrier || mat == WallMat::Sandbag || mat == WallMat::Hedge
+                        || mat == WallMat::Container;
+                if (!street) {
+                    continue;
+                }
+                lamps += mat == WallMat::Lamp;
+                const IRect& q = m.walls[w];
+                for (const IRect& b : m.buildings) {
+                    CHECK_MSG(!b.contains(q.x + q.width / 2.0, q.y + q.height / 2.0),
+                              "layout %d seed %d: street prop (material %d) inside a building at %d, %d", layout,
+                              static_cast<int>(seed), static_cast<int>(mat), q.x, q.y);
+                }
+            }
+        }
+    }
+    CHECK(lamps > 100);   // (the lamps out in the streets are still there)
+}
+
+// Uses fit the map (no bar in a military complex, a bunker or a manor that is what its stage says), and a refitted
+// ground floor is furnished for its use.
+TEST(building_uses_fit_their_map_and_are_furnished) {
+    int furnished = 0, refitted = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            Rng rng(seed * 31 + layout);
+            const MapLayout m = MapGenerator::generate(rng, layout);
+            for (size_t i = 0; i < m.buildings.size(); i++) {
+                const auto k = static_cast<BuildingKind>(m.buildingKind[i]);
+                const bool homeOrShop = k == BuildingKind::House || k == BuildingKind::Shop || k == BuildingKind::Bar;
+                if (layout == 2 || layout == 8) {
+                    CHECK_MSG(k == BuildingKind::Office || k == BuildingKind::Clinic || k == BuildingKind::Storehouse,
+                              "layout %d seed %d: a %s on an indoor map", layout, static_cast<int>(seed), buildingKindName(k));
+                } else if (layout == 5) {
+                    CHECK_MSG(k == BuildingKind::House || k == BuildingKind::Office, "estate seed %d: a %s",
+                              static_cast<int>(seed), buildingKindName(k));
+                } else if (layout != 3 && layout != 7) {
+                    CHECK_MSG(!homeOrShop, "layout %d seed %d: a %s on a base", layout, static_cast<int>(seed), buildingKindName(k));
+                }
+                if (k == BuildingKind::Office) {
+                    continue;
+                }
+                refitted++;
+                const IRect& r = m.buildings[i];
+                const IRect in{r.x + 30, r.y + 30, r.width - 60, r.height - 60};
+                bool any = false;
+                for (size_t w = 0; w < m.walls.size() && !any; w++) {
+                    const IRect& q = m.walls[w];
+                    any = (m.wallMat[w] == WallMat::Desk || m.wallMat[w] == WallMat::Rack || m.wallMat[w] == WallMat::Crate
+                           || m.wallMat[w] == WallMat::Cardboard || m.wallMat[w] == WallMat::Cooler)
+                            && in.contains(q.x + q.width / 2.0, q.y + q.height / 2.0);
+                }
+                furnished += any;
+                if (!any && std::getenv("FURN_REPORT")) std::printf("empty: layout %d seed %d %s %dx%d at %d,%d\n", layout, static_cast<int>(seed), buildingKindName(k), r.width, r.height, r.x, r.y);
+            }
+        }
+    }
+    std::printf("    %d of %d refitted ground floors furnished\n", furnished, refitted);
+    CHECK(refitted > 50);
+    CHECK_MSG(furnished >= refitted * 95 / 100, "only %d of %d refitted floors have furniture", furnished, refitted);
+}
+
+// A building's use only changes its own ground floor: with uses or without, every wall, door (and whether it is
+// locked), opening, staircase, upper floor, painted cell and the spawn outside those ground floors are the same.
+TEST(building_uses_change_nothing_but_their_own_ground_floor) {
+    int refitted = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 4; seed++) {
+            MapGenerator::refitUses = false;
+            Rng r0(seed * 31 + layout);
+            const MapLayout a = MapGenerator::generate(r0, layout);
+            MapGenerator::refitUses = true;
+            Rng r1(seed * 31 + layout);
+            const MapLayout b = MapGenerator::generate(r1, layout);
+            CHECK_MSG(r0.nextInt(1 << 30) == r1.nextInt(1 << 30), "layout %d seed %d: the random stream after the map differs",
+                      layout, static_cast<int>(seed));   // (the game goes on drawing from it: spawns, patrols)
+            CHECK(a.buildings.size() == b.buildings.size());
+            std::vector<IRect> ins;
+            for (size_t i = 0; i < b.buildings.size(); i++) {
+                if (b.buildingKind[i] != static_cast<uint8_t>(BuildingKind::Office)) {
+                    const IRect& r = b.buildings[i];
+                    ins.push_back({r.x + 30, r.y + 30, r.width - 60, r.height - 60});
+                }
+            }
+            refitted += static_cast<int>(ins.size());
+            auto inside = [&](const IRect& q) {
+                for (const IRect& in : ins) {
+                    if (q.x >= in.x && q.y >= in.y && q.x + q.width <= in.x + in.width && q.y + q.height <= in.y + in.height) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            auto same = [](const IRect& p, const IRect& q) {
+                return p.x == q.x && p.y == q.y && p.width == q.width && p.height == q.height;
+            };
+            auto wallsOut = [&](const MapLayout& m) {
+                std::vector<size_t> v;
+                for (size_t w = 0; w < m.walls.size(); w++) {
+                    if (!inside(m.walls[w])) {
+                        v.push_back(w);
+                    }
+                }
+                return v;
+            };
+            const std::vector<size_t> wa = wallsOut(a), wb = wallsOut(b);
+            bool wallsSame = wa.size() == wb.size();
+            for (size_t k = 0; wallsSame && k < wa.size(); k++) {
+                wallsSame = same(a.walls[wa[k]], b.walls[wb[k]]) && a.wallMat[wa[k]] == b.wallMat[wb[k]]
+                        && a.wallTint[wa[k]] == b.wallTint[wb[k]] && a.wallHeight[wa[k]] == b.wallHeight[wb[k]];
+            }
+            CHECK_MSG(wallsSame, "layout %d seed %d: walls outside the refitted floors differ (%zu vs %zu)", layout,
+                      static_cast<int>(seed), wa.size(), wb.size());
+            std::vector<const Door*> da, db;
+            for (const Door& d : a.doors) {
+                if (!inside(d.rect())) da.push_back(&d);
+            }
+            for (const Door& d : b.doors) {
+                if (!inside(d.rect())) db.push_back(&d);
+            }
+            bool doorsSame = da.size() == db.size();
+            for (size_t k = 0; doorsSame && k < da.size(); k++) {
+                doorsSame = same(da[k]->rect(), db[k]->rect()) && da[k]->locked == db[k]->locked;
+            }
+            CHECK_MSG(doorsSame, "layout %d seed %d: doors outside the refitted floors differ", layout, static_cast<int>(seed));
+            // Openings, chokepoints, stage gates, zones and roads outside the refitted floors.
+            auto archesOut = [&](const MapLayout& m) {
+                std::vector<IRect> v;
+                for (const IRect& q : m.arches) {
+                    if (!inside(q)) v.push_back(q);
+                }
+                return v;
+            };
+            const std::vector<IRect> aa = archesOut(a), ab = archesOut(b);
+            bool archesSame = aa.size() == ab.size();
+            for (size_t k = 0; archesSame && k < aa.size(); k++) {
+                archesSame = same(aa[k], ab[k]);
+            }
+            CHECK_MSG(archesSame, "layout %d seed %d: openings outside the refitted floors differ", layout, static_cast<int>(seed));
+            auto chokesOut = [&](const MapLayout& m) {
+                std::vector<Vec2> v;
+                for (const Vec2& c : m.chokepoints) {
+                    if (!inside({static_cast<int>(c.x), static_cast<int>(c.y), 1, 1})) v.push_back(c);
+                }
+                return v;
+            };
+            const std::vector<Vec2> ca = chokesOut(a), cb = chokesOut(b);
+            bool chokesSame = ca.size() == cb.size();
+            for (size_t k = 0; chokesSame && k < ca.size(); k++) {
+                chokesSame = ca[k].x == cb[k].x && ca[k].y == cb[k].y;
+            }
+            CHECK(chokesSame);
+            CHECK(a.stages.size() == b.stages.size());
+            for (size_t k = 0; k < std::min(a.stages.size(), b.stages.size()); k++) {
+                const int ga = a.stages[k].gate, gb = b.stages[k].gate;
+                CHECK((ga < 0) == (gb < 0));
+                if (ga >= 0 && gb >= 0) {
+                    CHECK_MSG(same(a.doors[ga].rect(), b.doors[gb].rect()), "layout %d seed %d: stage %zu gate moved", layout,
+                              static_cast<int>(seed), k);
+                }
+            }
+            CHECK(a.zones.size() == b.zones.size() && a.roads.size() == b.roads.size());
+            CHECK(a.extraction.x == b.extraction.x && a.extraction.y == b.extraction.y);
+            // A refitted floor's partitions are plain inner walls: no window row, no outside colour.
+            for (size_t w = 0; w < b.walls.size(); w++) {
+                if (inside(b.walls[w]) && !(b.wallTint[w] & (kTintStep | kTintVoid))) {
+                    CHECK_MSG((b.wallTint[w] & (kTintWindows | kTintLook)) == 0 || b.wallMat[w] == WallMat::Barrel
+                                      || b.wallMat[w] == WallMat::Car || b.wallMat[w] == WallMat::Dumpster,
+                              "layout %d seed %d: an inner wall at %d, %d has tint %d", layout, static_cast<int>(seed),
+                              b.walls[w].x, b.walls[w].y, b.wallTint[w]);
+                }
+            }
+            CHECK(a.stairs.size() == b.stairs.size());
+            for (size_t k = 0; k < std::min(a.stairs.size(), b.stairs.size()); k++) {
+                CHECK(same(a.stairs[k].rect, b.stairs[k].rect));
+            }
+            CHECK(a.floors.size() == b.floors.size());
+            for (size_t f = 0; f < std::min(a.floors.size(), b.floors.size()); f++) {
+                const MapLayout& fa = *a.floors[f];
+                const MapLayout& fb = *b.floors[f];
+                bool fs = fa.walls.size() == fb.walls.size() && fa.doors.size() == fb.doors.size();
+                for (size_t w = 0; fs && w < fa.walls.size(); w++) {
+                    fs = same(fa.walls[w], fb.walls[w]) && fa.wallMat[w] == fb.wallMat[w] && fa.wallTint[w] == fb.wallTint[w];
+                }
+                for (size_t d = 0; fs && d < fa.doors.size(); d++) {
+                    fs = same(fa.doors[d].rect(), fb.doors[d].rect()) && fa.doors[d].locked == fb.doors[d].locked;
+                }
+                CHECK_MSG(fs, "layout %d seed %d: floor %zu differs", layout, static_cast<int>(seed), f);
+            }
+            CHECK(a.spawn.x == b.spawn.x && a.spawn.y == b.spawn.y);
+            int paintDiff = 0;
+            const int pw = a.width / PAINT_CELL;
+            for (size_t c = 0; c < a.paint.size() && c < b.paint.size(); c++) {
+                const int cx = static_cast<int>(c) % pw, cy = static_cast<int>(c) / pw;
+                if (a.paint[c] != b.paint[c] && !inside({cx * PAINT_CELL, cy * PAINT_CELL, PAINT_CELL, PAINT_CELL})) {
+                    paintDiff++;
+                }
+            }
+            CHECK_MSG(paintDiff == 0, "layout %d seed %d: %d painted cells outside the refitted floors differ", layout,
+                      static_cast<int>(seed), paintDiff);
+        }
+    }
+    MapGenerator::refitUses = true;
+    std::printf("    %d ground floors refitted\n", refitted);
+    CHECK(refitted > 30);
+}
+
 TEST(from_the_street_a_round_goes_in_at_an_upper_window_and_hits_whoever_is_behind_it) {
     GameTest* tp = nullptr;
     Stair up{};
@@ -4536,7 +4821,7 @@ TEST(from_the_street_a_round_goes_in_at_an_upper_window_and_hits_whoever_is_behi
     const int upper = t->level();
     Vec2 glass, outside;
     int key = -1;
-    CHECK(t->outerWindow(glass, outside, key, 300));
+    CHECK(t->outerWindow(glass, outside, key, 300, true));   // (one facing the street, not a neighbour's wall)
     if (key < 0) {
         return;
     }
@@ -4944,6 +5229,95 @@ TEST(stair_landings_are_never_blocked) {
     CHECK(checked > 20);
 }
 
+// Each building is its own: a look (one colour of its wall material for the whole shell) and a use. Every piece
+// of a building's outer wall carries that building's look, a floor above takes it too, the building generated
+// next never repeats both, and a map with several buildings shows several looks and several uses.
+TEST(every_building_has_its_own_look_and_use) {
+    int maps = 0, buildings = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 6; seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            CHECK(m.buildingLook.size() == m.buildings.size() && m.buildingKind.size() == m.buildings.size());
+            std::set<int> looks, kinds;
+            for (size_t b = 0; b < m.buildings.size(); b++) {
+                buildings++;
+                const int look = m.buildingLook[b];
+                CHECK_MSG(look >= 1 && look <= 7, "layout %d seed %d: building %zu has no look", layout,
+                          static_cast<int>(seed), b);
+                CHECK(m.buildingKind[b] < static_cast<uint8_t>(BuildingKind::Count));
+                looks.insert(look);
+                kinds.insert(m.buildingKind[b]);
+                if (b > 0) {
+                    CHECK_MSG(look != m.buildingLook[b - 1], "layout %d seed %d: buildings %zu and %zu look the same",
+                              layout, static_cast<int>(seed), b - 1, b);
+                }
+                // The window walls of its shell all carry its look.
+                const IRect& r = m.buildings[b];
+                for (size_t w = 0; w < m.walls.size(); w++) {
+                    const IRect& wr = m.walls[w];
+                    const bool inShell = wr.x >= r.x && wr.y >= r.y && wr.x + wr.width <= r.x + r.width
+                            && wr.y + wr.height <= r.y + r.height;
+                    if (inShell && (m.wallTint[w] & kTintWindows) && m.wallHeight[w] > 0.99f) {
+                        CHECK_MSG((m.wallTint[w] & kTintLook) == look, "layout %d seed %d: a wall of building %zu has look %d, not %d",
+                                  layout, static_cast<int>(seed), b, m.wallTint[w] & kTintLook, look);
+                    }
+                }
+            }
+            if (m.buildings.size() >= 4) {
+                maps++;
+                CHECK_MSG(looks.size() >= 3, "layout %d seed %d: only %zu looks among %zu buildings", layout,
+                          static_cast<int>(seed), looks.size(), m.buildings.size());
+                CHECK_MSG(kinds.size() >= 2, "layout %d seed %d: only %zu uses among %zu buildings", layout,
+                          static_cast<int>(seed), kinds.size(), m.buildings.size());
+            }
+            // A floor above or below wears its building's look on its window walls.
+            for (const auto& f : m.floors) {
+                int want = 0;
+                for (size_t b = 0; b < m.buildings.size(); b++) {
+                    if (m.buildings[b].x == f->footprint.x && m.buildings[b].y == f->footprint.y) {
+                        want = m.buildingLook[b];
+                    }
+                }
+                for (size_t w = 0; w < f->walls.size() && want; w++) {
+                    if (f->wallTint[w] & kTintWindows) {
+                        CHECK((f->wallTint[w] & kTintLook) == want);
+                    }
+                }
+            }
+        }
+    }
+    if (const char* ks = std::getenv("KIND_SEED")) {   // KIND_SEED=seed,layout: every building's rectangle and use, as --seed/--layout make it
+        int seed = 0, layout = 0;
+        std::sscanf(ks, "%d,%d", &seed, &layout);
+        Rng rng;
+        rng.seed(static_cast<uint64_t>(seed));
+        MapLayout m = MapGenerator::generate(rng, layout);
+        for (size_t i = 0; i < m.buildings.size(); i++) {
+            const IRect& r = m.buildings[i];
+            std::printf("  %d,%d %dx%d %s look %d\n", r.x, r.y, r.width, r.height,
+                        buildingKindName(static_cast<BuildingKind>(m.buildingKind[i])), m.buildingLook[i]);
+        }
+    }
+    if (std::getenv("KIND_REPORT")) {
+        for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+            Rng rng(3 * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            int carpet = 0;
+            for (uint8_t p : m.paint) {
+                carpet += p == kPaintCarpetBlue || p == kPaintCarpetSand;
+            }
+            std::printf("layout %d: %zu buildings, carpet cells %d, kinds:", layout, m.buildings.size(), carpet);
+            for (uint8_t k : m.buildingKind) {
+                std::printf(" %s", buildingKindName(static_cast<BuildingKind>(k)));
+            }
+            std::printf("\n");
+        }
+    }
+    std::printf("    %d buildings on %d maps with four or more\n", buildings, maps);
+    CHECK(buildings > 100 && maps > 10);
+}
+
 // Every building's outer wall is whole, on the ground and on every floor above or below: walking its outline,
 // each step is on a wall (a window is a wall), a door or a doorless opening. Never a bare gap.
 TEST(building_shells_have_no_missing_walls) {
@@ -5310,7 +5684,8 @@ TEST(you_can_shoot_up_and_down_a_stairwell) {
     Stair st{};
     bool found = false;
     for (const Stair& s : t.stairs()) {
-        if (s.up && !found) {
+        // (A full-size flight: a compact one, in a building with little room, needs a steeper aim than this sweeps.)
+        if (s.up && !found && std::max(s.rect.width, s.rect.height) >= 200) {
             st = s;
             found = true;
         }
@@ -5456,7 +5831,8 @@ TEST(soldiers_shoot_up_and_down_a_stairwell) {
     Stair st{};
     bool found = false;
     for (const Stair& s : t.stairs()) {
-        if (s.up && !found) {
+        // (A full-size flight: a compact one, in a building with little room, needs a steeper aim than this sweeps.)
+        if (s.up && !found && std::max(s.rect.width, s.rect.height) >= 200) {
             st = s;
             found = true;
         }
@@ -8676,7 +9052,8 @@ TEST(generated_layouts_are_connected_and_navigable) {
             CHECK_MSG(mainCells > walkable * 0.93, "%s seed %llu: %d of %d cells connected", t.mapName().c_str(),
                       static_cast<unsigned long long>(seed), mainCells, walkable);
             CHECK_MSG(t.walls().size() > 100, "%s: %zu walls", t.mapName().c_str(), t.walls().size());
-            CHECK(t.doors().size() >= 4);
+            // (A large map with one building that is a shop or a bar has few inner doors: big rooms, open arches.)
+            CHECK_MSG(t.doors().size() >= (layout >= 4 && layout <= 7 ? 2u : 4u), "%s seed %llu: %zu doors", t.mapName().c_str(), static_cast<unsigned long long>(seed), t.doors().size());
             // Random routes across the map all resolve.
             Rng r(seed);
             int ok = 0;

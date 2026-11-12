@@ -773,6 +773,16 @@ bool Game::flyWellRound(Bullet& bullet) {
         probe.x = bullet.px + (bullet.x - bullet.px) * wallT / std::max(1e-6, legLen);
         probe.y = bullet.py + (bullet.y - bullet.py) * wallT / std::max(1e-6, legLen);
     }
+    // A soldier on the flight itself (half up the well) is met first.
+    {
+        const double end = wallT >= 0 ? wallT : legLen;
+        const double slope = (bullet.vVel + (bullet.age * bullet.speed < bullet.convDist ? bullet.vConv : 0.0))
+                / std::max(1.0, bullet.speed);
+        const std::vector<BulletLeg> leg{{bullet.px, bullet.py, probe.x, probe.y}};
+        if (shootTransits(bullet, leg, bullet.height01 - slope * (legLen - end), false)) {
+            return false;
+        }
+    }
     std::vector<Enemy>& there = levels[static_cast<size_t>(level)].enemies;
     for (size_t i = 0; i < there.size(); i++) {
         const Enemy& enemy = there[i];

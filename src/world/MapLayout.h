@@ -18,6 +18,16 @@ enum class WallMat : uint8_t {
     Tree    // a tree trunk (the canopy is drawn over it; only the trunk blocks)
 };
 
+// wallTint bits 0..2 on a building's outer wall (brick, concrete or plaster): the building's look, 1..7, a colour of
+// that material shared by the whole shell so each building reads as one, different from its neighbours (0: none).
+inline constexpr uint8_t kTintLook = 0x07;
+// What a building is used as: decides how its rooms are divided and what stands in them.
+enum class BuildingKind : uint8_t { Office, House, Shop, Clinic, Bar, Workshop, Storehouse, Count };
+inline const char* buildingKindName(BuildingKind k) {
+    static const char* const kNames[] = {"office", "house", "shop", "clinic", "bar", "workshop", "storehouse"};
+    return kNames[static_cast<int>(k) % static_cast<int>(BuildingKind::Count)];
+}
+
 // wallTint bit: exterior wall with a row of windows.
 inline constexpr uint8_t kTintWindows = 0x10;
 // wallTint bit: an exterior wall of a building that has an upper floor (drawn with a belt course and a plinth,
@@ -134,4 +144,6 @@ struct MapLayout {
     // Ground floor only: the extra levels (upper floors and basements), each over or under one building.
     std::vector<std::shared_ptr<MapLayout>> floors;
     std::vector<IRect> buildings;    // ground floor only: the footprint of every building shell
+    std::vector<uint8_t> buildingLook;   // ...and its outside look (1..7, a colour of its wall material; see kTintLook)
+    std::vector<uint8_t> buildingKind;   // ...and what it is used as (BuildingKind)
 };

@@ -1,6 +1,6 @@
 # NOV11 handoff
 
-_Updated 2026-11-11 10:55 PST. A new session reads this first._
+_Updated 2026-11-11 22:10 PST. A new session reads this first._
 
 ## The request (user, 2026-11-11)
 Workflow: draft -> 2 subagent reviews (one given the draft's context, one cold) -> build -> the same 2-reviewer loop once more.
@@ -11,6 +11,33 @@ Workflow: draft -> 2 subagent reviews (one given the draft's context, one cold) 
 5. Building generation: stairs can block doorways, random missing walls; each building should be unique.
 6. General quality: make the game look and play far better.
 The user wants questions asked instead of assumptions, a rough time estimate, and this file kept current.
+
+## 5c REWORK (approved by user 2026-11-11 ~22:30) - IN PROGRESS
+Reviewer found the dry-run "stable generation" leaks (door-lock draws, scatter, stair search, floors all see different walls). User chose: truly stable; street props kept out of shells; indoor maps (OFFICE, COMPLEX) only office/clinic/storehouse.
+Plan:
+1. Generate exactly as v11.63.1 (old main-stream path: every building office rooms). Keep only look + use assignment (hash, no draws).
+2. New last pass `refitInteriors()` (own stream `Rng(ownSeed(rect) ^ mapSalt)`): per non-office building, ground floor only: remove interior partitions/doors/arches/furniture/carpet; keep shell, entrances, staircase + rails + landing clearance; re-lay rooms round the stair hall sized by use; furnish by use. Upper floors keep office layout.
+3. Last-pass filter (no draws): drop Car/Barrier/Dumpster/Lamp walls centred in a shell.
+4. Indoor layouts pick use from office/clinic/storehouse.
+5. Open-plan halls keep office furnishing and a sensible kind; per-map salt from a copy of rand (no draw); README room counts.
+6. Tests: stability (uses off vs on: identical outside non-office buildings incl. door locks, stairs, floors), no street prop in shell, entrances reach the stair, pinned tests, audits, full make test.
+7. Screenshots shop/bar/workshop/storehouse; review loop; commit v11.64.0.
+Backup of the first 5c attempt (dry-run version): `docs/superpowers/plans/2026-11-11-5c-v1.patch` (delete after commit).
+Progress: (update below as steps finish)
+- [23:20] Steps 1-6 coded and built. Dry-run machinery removed; `refitInteriors()` + `dropStreetPropsIndoors()` at end of `generate()`; `BuildingInfo` holds `in/inner/minRoom/runTint` (`in` is moved by `shiftLayout` too: that was a bug, shells lost walls); refit retries up to 24 seeds until no opening faces a flight and reachShare >= 0.9, then one open room. `MapGenerator::refitUses` (static) switches it off for the stability test. Passing: all 12 map-pinned tests, stair audit, shell audits, `every_building...`, new `no_street_prop_stands_inside_a_building`, new `building_uses_change_nothing_but_their_own_ground_floor` (143 floors refitted). Next: README, full make test, screenshots, review.
+- [00:10] Fixed after the first full run: stage gates (door erase now remaps `Stage::gate`, gate doors never removed); `generated_layouts...` door minimum 4 -> 2 (REFINERY seed 4 has one building, now big rooms); `a_soldier_at_an_upper_window...` uses `outerWindow(..., 600, true)`. Empty interiors: the compound keep-off (`MapGeneratorOutside.cpp:634`) covered every building, so refit ignores reserved rects covering the whole building (restored after). `placeFurniture` drops clearance to 45 after 24 tries (narrow shells). README paragraph rewritten. Screenshots (TOWN seed 7): bar counter + tables, workshop rack + hazard stripes, clinic carpet + bed + cooler, shop rack. Full suite + 2 reviewers running.
+- [01:00] Review round (context + cold) done. Fixed: refit partitions took the shell's window/look tint (`runTint_` now 0 in refit; `BuildingInfo::runTint` removed); uses by map role (TOWN + BORDER village all 7; OFFICE/COMPLEX office/clinic/store; ESTATE houses; bases/depot/harbour/refinery + BORDER concrete barracks office/store/clinic/workshop); the featured objective building is office (ESTATE manor: house); `canPlaceLoose` (doorway approach 90 deep instead of 170) for the last 16 furniture tries; README wording on street props. Real gunplay bug found via the flaky street-window test: rounds aimed up landed low by slope x muzzle distance ahead of the eye; `shootOne` vConv now closes on the crosshair line at the muzzle (`GameCombat.cpp`). Tests added: `a_round_aimed_up_lands_on_the_crosshair_line` (fails without the fix), `building_uses_fit_their_map_and_are_furnished` (182/186 furnished; `FURN_REPORT=1` lists empties, all ~250-wide shells), stability test extended (stream after generate, arches, chokepoints, stage gates, zones, roads, extraction, floor tints and locks, no window/look tint on refitted inner walls). Test fixes: `outerWindow(..., true)` also in `a_soldier_in_the_street_sees...`; door minimum 2 only for layouts 4-7.
+- [01:40] Full suite then had 1 failure, `a_soldier_on_the_stairs_can_be_shot`: with rounds now on the crosshair line, the round crossed the ceiling plane inside the stairwell before reaching the soldier on the flight and was flown in the upper floor's frame, where transits were never checked. Fix: transit hit extracted to `Game::shootTransits` (height where the round passes him), also called from `flyWellRound` (GameLevels.cpp). Full suite (0 failures) + 1 reviewer on these combat changes done.
+- [02:10] Reviewer fixes: steep aim (pitch > 0.35) blend now targets the line at the muzzle and vConv closes the whole remaining gap (the `(1 - steep)` factor left steep x gap, 0.06 storey at pitch 0.65); `shootTransits` height uses the along-ray distance to the last leg's end (skipped glass/prop stretches count); crosshairWorldHit comment moved back. Test `a_round_aimed_steeply_up_lands_on_the_crosshair_line` (failed 0.060 before). Open (not new): normal enemy loop height ignores later legs (`GameCombat.cpp` enemy loop); hit order nearest-first between enemies and transits; crouched rounds converge to 0.52 not eyeFrac (check camera height). Final full suite running, then commit v11.64.0 + push.
+- Deferred (not done): beds/counters/tables still render as office desks (Desk variant in tint + 3D builder: item 6c); refitted buildings without stairs have no reach check (whole-map connectivity test covers it loosely); reachShare cost not optimised (measured fine: ~15 ms per map).
+
+## Session 2026-11-11 evening (item 5c finish)
+- Compile error was already fixed (ownSeed moved into the top anonymous namespace). All map-pinned tests pass except the one below, now fixed.
+- `from_the_street_a_round_goes_in...`: its first window faced a neighbouring building 300 units away, so the "street" spot was inside that building's wall (the crosshair ray hit it 4 units from the eye). Test now calls `outerWindow(..., 300, true)` (clearStreet: no ground-floor wall in front). Generator unchanged.
+- Found in interior screenshots: street lamps scattered into building halls (several maps). Now handled by `dropStreetPropsIndoors()` (all street props) with test `no_street_prop_stands_inside_a_building`.
+- Seen, left as is: parked cars and dumpsters from the map-wide scatter can stand in big storehouse halls (same positions as v11.63.1).
+- `KIND_SEED=seed,layout build/tests every_building_has` prints every building's rect, use and look (same rects as `fpsgame --seed --layout`). `--pos` snaps to a random free spot if the point is on furniture or unreachable: try a few points.
+- Interiors looked at (layout 3 seed 7): shop shelving, workshop floor markings, clinic and office blue carpet, house partitions and sand carpet.
 
 ## State (updated 2026-11-11, mid item 5c)
 - Pushed: v11.62.3 (item 2), v11.62.4 (item 3), v11.62.5 (item 4), v11.63.0 (item 1), v11.63.1 (items 5a + 5b). HEAD = v11.63.1, in sync with origin/main. Each was built, fully tested and looked at in screenshots.

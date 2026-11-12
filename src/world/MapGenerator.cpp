@@ -11,6 +11,11 @@ using cfg::MAP_W;
 namespace {
 
 constexpr int kBorder = 30;
+// The seed of a thing's own random stream, from where it stands (see the rule above furnishRooms).
+static uint64_t ownSeed(const IRect& r) {
+    return static_cast<uint64_t>(r.x) * 73856093ull ^ static_cast<uint64_t>(r.y) * 19349663ull
+            ^ static_cast<uint64_t>(r.width) * 83492791ull ^ static_cast<uint64_t>(r.height) * 2971215073ull;
+}
 constexpr int kOuterT = 30;
 constexpr int kInnerT = 22;
 constexpr int kDoorW = 135;
@@ -28,6 +33,11 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
     MapGenerator gen(rand);
     if (layout < 0 || layout >= kLayoutCount) {
         layout = rand.nextInt(kLayoutCount);
+    }
+    gen.layout_ = layout;
+    {
+        Rng peek = rand;   // (a copy: the map's salt is read without moving the real stream)
+        gen.salt_ = static_cast<uint64_t>(peek.nextInt(1 << 30)) << 30 ^ static_cast<uint64_t>(peek.nextInt(1 << 30));
     }
     gen.L.name = kLayoutNames[layout];
     // The large maps are bigger than the standard 4800 x 3600.
@@ -59,10 +69,222 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
     gen.addGroundDetail();
     gen.L.width = gen.mapW_;
     gen.L.height = gen.mapH_;
+    // The map's objective (the dock office, the manor, the control building, the bunker) is what its stage says.
+    for (BuildingInfo& b : gen.buildings_) {
+        if (gen.featured_.width > 0 && b.r.x == gen.featured_.x && b.r.y == gen.featured_.y) {
+            b.kind = layout == 5 ? BuildingKind::House : BuildingKind::Office;
+        }
+    }
+    gen.dropStreetPropsIndoors();
+    if (refitUses) {
+        gen.refitInteriors();
+    }
     for (const BuildingInfo& b : gen.buildings_) {
         gen.L.buildings.push_back(b.r);
+        gen.L.buildingLook.push_back(b.look);
+        gen.L.buildingKind.push_back(static_cast<uint8_t>(b.kind));
     }
     return gen.L;
+}
+
+// The street scatter covers the whole map, so a car, a lamp post or a dumpster could land in a building's hall.
+// Take out every street prop that stands inside a building shell. Done last and without drawing a random number,
+// so nothing else on the map moves.
+void MapGenerator::dropStreetPropsIndoors() {
+    size_t out = 0;
+    for (size_t i = 0; i < L.walls.size(); i++) {
+        const IRect& r = L.walls[i];
+        const WallMat m = L.wallMat[i];
+        bool indoors = false;
+        if (m == WallMat::Lamp || m == WallMat::Car || m == WallMat::Dumpster || m == WallMat::Barrier
+            || m == WallMat::Sandbag || m == WallMat::Hedge || m == WallMat::Container) {
+            for (const BuildingInfo& b : buildings_) {
+                indoors = indoors || b.r.contains(r.x + r.width / 2.0, r.y + r.height / 2.0);
+            }
+        }
+        if (indoors) {
+            continue;
+        }
+        L.walls[out] = L.walls[i];
+        L.wallMat[out] = L.wallMat[i];
+        L.wallTint[out] = L.wallTint[i];
+        L.wallHeight[out] = L.wallHeight[i];
+        out++;
+    }
+    L.walls.resize(out);
+    L.wallMat.resize(out);
+    L.wallTint.resize(out);
+    L.wallHeight.resize(out);
+}
+
+static std::vector<IRect> stairClearance(const IRect& r);   // (defined with the stairs below)
+
+// The last step of a map: every building that is not an office gets its ground floor laid out again for its use.
+// Its partitions, inner doors and openings, furniture and carpet are taken out (the shell with its entrances, and a
+// staircase with its rails, stay), and new rooms are laid out round the stair hall, as big as the use wants, then
+// furnished for it. All from the building's own stream: the main stream, and so the rest of the map, is untouched.
+void MapGenerator::refitInteriors() {
+    auto within = [](const IRect& q, const IRect& in) {
+        return q.x >= in.x && q.y >= in.y && q.x + q.width <= in.x + in.width && q.y + q.height <= in.y + in.height;
+    };
+    const int pw = mapW_ / PAINT_CELL, ph = mapH_ / PAINT_CELL;
+    for (const BuildingInfo& b : buildings_) {
+        if (b.kind == BuildingKind::Office || b.minRoom <= 0) {
+            continue;
+        }
+        const IRect in = b.in;
+        // Out with the old rooms.
+        size_t out = 0;
+        for (size_t i = 0; i < L.walls.size(); i++) {
+            if (within(L.walls[i], in) && !(L.wallTint[i] & (kTintStep | kTintVoid))) {
+                continue;
+            }
+            L.walls[out] = L.walls[i];
+            L.wallMat[out] = L.wallMat[i];
+            L.wallTint[out] = L.wallTint[i];
+            L.wallHeight[out] = L.wallHeight[i];
+            out++;
+        }
+        L.walls.resize(out);
+        L.wallMat.resize(out);
+        L.wallTint.resize(out);
+        L.wallHeight.resize(out);
+        {
+            // (A stage gate is never taken out, and the stages keep pointing at their gates.)
+            std::vector<int> newIndex(L.doors.size(), -1);
+            std::vector<Door> kept;
+            for (size_t i = 0; i < L.doors.size(); i++) {
+                bool gate = false;
+                for (const Stage& st : L.stages) {
+                    gate = gate || st.gate == static_cast<int>(i);
+                }
+                if (gate || !within(L.doors[i].rect(), in)) {
+                    newIndex[i] = static_cast<int>(kept.size());
+                    kept.push_back(L.doors[i]);
+                }
+            }
+            for (Stage& st : L.stages) {
+                if (st.gate >= 0) {
+                    st.gate = newIndex[static_cast<size_t>(st.gate)];
+                }
+            }
+            L.doors = std::move(kept);
+        }
+        L.arches.erase(std::remove_if(L.arches.begin(), L.arches.end(), [&](const IRect& a) { return within(a, in); }),
+                       L.arches.end());
+        L.chokepoints.erase(std::remove_if(L.chokepoints.begin(), L.chokepoints.end(),
+                                           [&](const Vec2& c) { return in.contains(c.x, c.y); }),
+                            L.chokepoints.end());
+        openings_.erase(std::remove_if(openings_.begin(), openings_.end(),
+                                       [&](const Opening& o) { return in.contains(o.x, o.y); }),
+                        openings_.end());
+        // The old rooms' doorway approaches go, and so does a keep-off round a whole area (the outside keeps off
+        // the compound): inside, only the entrances' approaches and the stairs count. (All restored afterwards.)
+        const std::vector<IRect> reservedAll = reserved_;
+        reserved_.erase(std::remove_if(reserved_.begin(), reserved_.end(),
+                                       [&](const IRect& q) {
+                                           const bool covers = q.x <= b.r.x && q.y <= b.r.y && q.x + q.width >= b.r.x + b.r.width
+                                                   && q.y + q.height >= b.r.y + b.r.height;
+                                           return covers || in.contains(q.x + q.width / 2.0, q.y + q.height / 2.0);
+                                       }),
+                        reserved_.end());
+        for (int cy = std::max(0, in.y / PAINT_CELL); cy < std::min(ph, (in.y + in.height) / PAINT_CELL + 1); cy++) {
+            for (int cx = std::max(0, in.x / PAINT_CELL); cx < std::min(pw, (in.x + in.width) / PAINT_CELL + 1); cx++) {
+                uint8_t& p = L.paint[static_cast<size_t>(cy) * pw + cx];
+                if (p == kPaintCarpetBlue || p == kPaintCarpetSand || p == kPaintHazard) {
+                    p = kPaintNone;
+                }
+            }
+        }
+        // The staircases stay, with their halls kept clear of new partitions and furniture.
+        std::vector<const Stair*> flights;
+        for (const Stair& st : L.stairs) {
+            if (b.r.contains(st.rect.x + st.rect.width / 2.0, st.rect.y + st.rect.height / 2.0)) {
+                flights.push_back(&st);
+                const IRect& sr = st.rect;
+                const bool alongX = sr.width > sr.height;
+                halls_.push_back(alongX ? IRect{sr.x - 115, sr.y - 75, sr.width + 230, sr.height + 150}
+                                        : IRect{sr.x - 75, sr.y - 115, sr.width + 150, sr.height + 230});
+                reserved_.push_back({sr.x - 30, sr.y - 30, sr.width + 60, sr.height + 60});
+                for (const IRect& c : stairClearance(sr)) {
+                    reserved_.push_back(c);
+                }
+            }
+        }
+        // In with the new: big rooms for a shop, a bar, a workshop or a store; a house is cut finer. A layout that
+        // puts a doorway in front of a flight, or leaves part of the floor out of reach of it, is tried again; after
+        // many tries the floor is one open room.
+        const Rng mainStream = rand_;
+        const double scale = b.kind == BuildingKind::Shop || b.kind == BuildingKind::Bar ? 1.6
+                : b.kind == BuildingKind::Workshop || b.kind == BuildingKind::Storehouse ? 1.4
+                : b.kind == BuildingKind::House ? 0.85 : 1.0;
+        runTint_ = 0;   // (partitions are plain inner walls, as building() makes them: no windows, no look)
+        officeRooms_ = true;
+        kind_ = b.kind;
+        const MapLayout before = L;
+        const std::vector<Opening> openingsBefore = openings_;
+        const std::vector<IRect> reservedBefore = reserved_;
+        const size_t roomsBefore = rooms_.size();
+        constexpr int kTries = 24;
+        for (int attempt = 0; attempt <= kTries; attempt++) {
+            if (attempt > 0) {
+                L.walls = before.walls;
+                L.wallMat = before.wallMat;
+                L.wallTint = before.wallTint;
+                L.wallHeight = before.wallHeight;
+                L.doors = before.doors;
+                L.arches = before.arches;
+                L.chokepoints = before.chokepoints;
+                L.paint = before.paint;
+                openings_ = openingsBefore;
+                reserved_ = reservedBefore;
+                rooms_.resize(roomsBefore);
+            }
+            rand_ = Rng(ownSeed(in) ^ salt_ ^ (static_cast<uint64_t>(attempt) * 0x9E3779B97F4A7C15ull));
+            maxDepth_ = b.kind == BuildingKind::Shop || b.kind == BuildingKind::Bar ? 1 : 5;
+            const size_t doorsFrom = L.doors.size();
+            if (attempt < kTries) {
+                subdivide(in, b.inner, static_cast<int>(b.minRoom * scale), 0);
+            } else {
+                rooms_.push_back({in, true, b.kind});   // (one open room)
+            }
+            for (size_t i = doorsFrom; i < L.doors.size(); i++) {
+                L.doors[i].locked = rand_.nextDouble() < 0.4;
+            }
+            for (size_t i = roomsBefore; i < rooms_.size(); i++) {
+                furnishRoom(rooms_[i]);
+            }
+            for (const Stair* st : flights) {
+                paintRect(st->rect, st->up ? kPaintStairUp : kPaintStairDown);
+            }
+            bool good = true;
+            for (const Stair* st : flights) {
+                good = good && openingsCrowdedByStair(L, st->rect) == 0 && reachShare(L, b.r, st->rect, st->up) >= 0.9;
+            }
+            if (good) {
+                break;
+            }
+        }
+        rand_ = mainStream;
+        reserved_ = reservedAll;
+        halls_.clear();
+        maxDepth_ = 5;
+        runTint_ = 0;
+        officeRooms_ = false;
+        kind_ = BuildingKind::Office;
+    }
+}
+
+bool MapGenerator::inHall(const IRect& r) const {
+    if (r.intersects(keepClear_)) {
+        return true;
+    }
+    for (const IRect& h : halls_) {
+        if (r.intersects(h)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void MapGenerator::border() {
@@ -570,9 +792,68 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
         }
     }
 
-    runTint_ = !noWindows_ && (outer == WallMat::Brick || outer == WallMat::Concrete) ? kTintWindows : 0;
+    // Each building its own: a look (one colour of its wall material for the whole shell) and a use (shop, bar,
+    // house...). Both come from where it stands and the map's salt, never from the random stream, and are stepped on
+    // when they would repeat the building before it. A floor above or below takes its building's look. The use only
+    // shows once the map is done: refitInteriors() lays the ground floor out again for it from a stream of its own,
+    // so the rest of the map is exactly what it would be without uses.
+    uint8_t look = 0;
+    BuildingKind use = BuildingKind::Office;
+    if (forceLook_ > 0) {
+        look = static_cast<uint8_t>(forceLook_);
+    } else if (zone == ZoneType::Interior && !noWindows_) {
+        uint32_t h = static_cast<uint32_t>(r.x) * 73856093u ^ static_cast<uint32_t>(r.y) * 19349663u
+                ^ static_cast<uint32_t>(r.width) * 83492791u ^ static_cast<uint32_t>(r.height) * 2971215073u
+                ^ static_cast<uint32_t>(salt_) ^ static_cast<uint32_t>(salt_ >> 32);
+        h ^= h >> 15;
+        h *= 2246822519u;
+        h ^= h >> 13;
+        h *= 3266489917u;
+        h ^= h >> 16;
+        int lk = 1 + static_cast<int>(h % 7u);
+        if (lk == lastLook_) {
+            lk = lk % 7 + 1;
+        }
+        lastLook_ = lk;
+        look = static_cast<uint8_t>(lk);
+        // What a building may be used as depends on where it stands: a town (and the border village) has all seven;
+        // indoor maps (offices, a military complex) offices, clinics and stores; the estate is houses; a base, a
+        // depot, a harbour or a refinery (and the border's concrete barracks) offices, stores, a clinic, a workshop.
+        static const BuildingKind kAll[] = {BuildingKind::Office, BuildingKind::House, BuildingKind::Shop, BuildingKind::Clinic,
+                                            BuildingKind::Bar, BuildingKind::Workshop, BuildingKind::Storehouse};
+        static const BuildingKind kIndoor[] = {BuildingKind::Office, BuildingKind::Clinic, BuildingKind::Storehouse};
+        static const BuildingKind kHomes[] = {BuildingKind::House};
+        static const BuildingKind kBase[] = {BuildingKind::Office, BuildingKind::Storehouse, BuildingKind::Clinic,
+                                             BuildingKind::Workshop};
+        const BuildingKind* uses = kBase;
+        int n = 4;
+        if (layout_ == 3 || (layout_ == 7 && outer != WallMat::Concrete)) {
+            uses = kAll;
+            n = 7;
+        } else if (layout_ == 2 || layout_ == 8) {
+            uses = kIndoor;
+            n = 3;
+        } else if (layout_ == 5) {
+            uses = kHomes;
+            n = 1;
+        }
+        int kd = static_cast<int>((h >> 8) % static_cast<uint32_t>(n));
+        if (kd == lastKind_ && n > 1) {
+            kd = (kd + 1) % n;
+        }
+        // An open-plan hall (cubicles, a mess, a briefing room, a guard hut) keeps what it was built with: an office.
+        if (rooms && minRoom > 0) {
+            lastKind_ = kd;
+            use = uses[kd];
+        }
+    }
+    runTint_ = static_cast<uint8_t>((!noWindows_ && (outer == WallMat::Brick || outer == WallMat::Concrete) ? kTintWindows : 0) | look);
     if (zone == ZoneType::Interior && !noWindows_) {
-        buildings_.push_back({r, outer});
+        BuildingInfo info{r, outer, look, use};
+        info.in = {r.x + kOuterT, r.y + kOuterT, r.width - 2 * kOuterT, r.height - 2 * kOuterT};
+        info.inner = inner;
+        info.minRoom = minRoom;
+        buildings_.push_back(info);
     }
     if (!(noWallMask & kTop)) {
         runX(r.x, r.x + r.width, r.y, kOuterT, outer, gaps[0]);
@@ -604,8 +885,8 @@ void MapGenerator::building(const IRect& r, WallMat outer, WallMat inner, ZoneTy
 void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) {
     const bool canV = a.width >= 2 * minRoom + kInnerT;
     const bool canH = a.height >= 2 * minRoom + kInnerT;
-    if ((!canV && !canH) || depth > 5 || (depth >= 2 && rand_.nextDouble() < 0.22)) {
-        rooms_.push_back({a, officeRooms_});
+    if ((!canV && !canH) || depth > maxDepth_ || (depth >= 2 && rand_.nextDouble() < 0.22)) {
+        rooms_.push_back({a, officeRooms_, kind_});
         return;
     }
     bool vertical = canV && (!canH || (a.width >= a.height ? rand_.nextDouble() < 0.8 : rand_.nextDouble() < 0.2));
@@ -615,7 +896,7 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
         if (vertical) {
             int sx = a.x + minRoom + rand_.nextInt(std::max(1, a.width - 2 * minRoom - kInnerT + 1));
             if (splitConflicts(sx + kInnerT / 2.0, a.y, a.y + a.height, false, kInnerT)
-                || IRect{sx, a.y, kInnerT, a.height}.intersects(keepClear_)) {   // (never through the stair hall)
+                || inHall(IRect{sx, a.y, kInnerT, a.height})) {   // (never through the stair hall)
                 continue;
             }
             runY(a.y, a.y + a.height, sx, kInnerT, m, {randomGap(a.y, a.y + a.height, width)});
@@ -625,7 +906,7 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
         }
         int sy = a.y + minRoom + rand_.nextInt(std::max(1, a.height - 2 * minRoom - kInnerT + 1));
         if (splitConflicts(sy + kInnerT / 2.0, a.x, a.x + a.width, true, kInnerT)
-            || IRect{a.x, sy, a.width, kInnerT}.intersects(keepClear_)) {
+            || inHall(IRect{a.x, sy, a.width, kInnerT})) {
             continue;
         }
         runX(a.x, a.x + a.width, sy, kInnerT, m, {randomGap(a.x, a.x + a.width, width)});
@@ -633,7 +914,7 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
         subdivide({a.x, sy + kInnerT, a.width, a.y + a.height - sy - kInnerT}, m, minRoom, depth + 1);
         return;
     }
-    rooms_.push_back({a, officeRooms_});
+    rooms_.push_back({a, officeRooms_, kind_});
 }
 
 // Would a new wall (centre line `along`, from end0 to end1) butt into an
@@ -864,41 +1145,144 @@ void MapGenerator::stains(const IRect& area, int count) {
 // (storage) instead.
 void MapGenerator::furnishRooms() {
     for (const Room& room : rooms_) {
-        if (!room.office) {
+        if (room.office) {
+            furnishOffice(room);
+        }
+    }
+}
+
+// An office room: desks on carpet, or a store room of crates and boxes; a water cooler now and then.
+void MapGenerator::furnishOffice(const Room& room) {
+    const IRect& a = room.r;
+    bool storage = a.width * a.height < 260 * 300 || rand_.nextDouble() < 0.18;
+    if (!storage) {
+        paintRect({a.x + 16, a.y + 16, a.width - 32, a.height - 32},
+                  rand_.nextBoolean() ? kPaintCarpetBlue : kPaintCarpetSand);
+    }
+    int want = storage ? 1 : (a.width * a.height > 500 * 400 ? 2 : 1);
+    int placed = 0;
+    for (int tries = 0; tries < 30 && placed < want; tries++) {
+        int x = a.x + 70 + rand_.nextInt(std::max(1, a.width - 260));
+        int y = a.y + 70 + rand_.nextInt(std::max(1, a.height - 200));
+        if (storage) {
+            placed += placeCover(rand_.nextDouble() < 0.5 ? kCrates : kBoxes, x, y, 70) ? 1 : 0;
             continue;
         }
-        const IRect& a = room.r;
-        bool storage = a.width * a.height < 260 * 300 || rand_.nextDouble() < 0.18;
-        if (!storage) {
-            paintRect({a.x + 16, a.y + 16, a.width - 32, a.height - 32},
-                      rand_.nextBoolean() ? kPaintCarpetBlue : kPaintCarpetSand);
+        bool horiz = rand_.nextBoolean();
+        IRect desk = horiz ? IRect{x, y, 130, 60} : IRect{x, y, 60, 130};
+        if (canPlace(desk, 70)) {
+            wall(desk, WallMat::Desk, 0, 0.24f);
+            placed++;
         }
-        int want = storage ? 1 : (a.width * a.height > 500 * 400 ? 2 : 1);
-        int placed = 0;
-        for (int tries = 0; tries < 30 && placed < want; tries++) {
-            int x = a.x + 70 + rand_.nextInt(std::max(1, a.width - 260));
-            int y = a.y + 70 + rand_.nextInt(std::max(1, a.height - 200));
-            if (storage) {
-                placed += placeCover(rand_.nextDouble() < 0.5 ? kCrates : kBoxes, x, y, 70) ? 1 : 0;
-                continue;
-            }
-            bool horiz = rand_.nextBoolean();
-            IRect desk = horiz ? IRect{x, y, 130, 60} : IRect{x, y, 60, 130};
-            if (canPlace(desk, 70)) {
-                wall(desk, WallMat::Desk, 0, 0.24f);
-                placed++;
+    }
+    // A water cooler or a few boxes in the corner of a proper office.
+    if (!storage && rand_.nextDouble() < 0.55) {
+        for (int tries = 0; tries < 12; tries++) {
+            const int x = a.x + 60 + rand_.nextInt(std::max(1, a.width - 170));
+            const int y = a.y + 60 + rand_.nextInt(std::max(1, a.height - 170));
+            if (placeCover(rand_.nextDouble() < 0.6 ? kCooler : kBoxes, x, y, 70)) {
+                break;
             }
         }
-        // A water cooler or a few boxes in the corner of a proper office.
-        if (!storage && rand_.nextDouble() < 0.55) {
-            for (int tries = 0; tries < 12; tries++) {
-                const int x = a.x + 60 + rand_.nextInt(std::max(1, a.width - 170));
-                const int y = a.y + 60 + rand_.nextInt(std::max(1, a.height - 170));
-                if (placeCover(rand_.nextDouble() < 0.6 ? kCooler : kBoxes, x, y, 70)) {
-                    break;
-                }
+    }
+}
+
+// One piece of furniture (w by h, either way round) somewhere in a room, clear of walls, doors and what is there.
+bool MapGenerator::placeFurniture(const IRect& a, int w, int h, WallMat m, float height, int clearance) {
+    // (In a narrow room the last tries leave less room round it, still a body's width, and keep only 90 units off
+    // a doorway instead of 170: see placeLoose.)
+    for (int tries = 0; tries < 40; tries++) {
+        const bool loose = tries >= 24;
+        const bool turn = rand_.nextBoolean();
+        const int pw = turn ? h : w, ph = turn ? w : h;
+        if (a.width - 120 - pw <= 0 || a.height - 120 - ph <= 0) {
+            continue;
+        }
+        const IRect r{a.x + 60 + rand_.nextInt(a.width - 120 - pw), a.y + 60 + rand_.nextInt(a.height - 120 - ph), pw, ph};
+        if (loose ? canPlaceLoose(r, std::min(clearance, 45)) : canPlace(r, clearance)) {
+            wall(r, m, 0, height);
+            return true;
+        }
+    }
+    return false;
+}
+
+// A room of a building that is not an office: what stands in it says what the building is.
+void MapGenerator::furnishRoom(const Room& room) {
+    const IRect& a = room.r;
+    const bool small = a.width * a.height < 260 * 300;
+    const IRect rug{a.x + 16, a.y + 16, a.width - 32, a.height - 32};
+    auto cover = [&](int kind) {
+        for (int tries = 0; tries < 12; tries++) {
+            const int x = a.x + 60 + rand_.nextInt(std::max(1, a.width - 170));
+            const int y = a.y + 60 + rand_.nextInt(std::max(1, a.height - 170));
+            if (placeCover(kind, x, y, 70)) {
+                return true;
             }
         }
+        return false;
+    };
+    switch (room.kind) {
+        case BuildingKind::House:
+            // Carpet in every room; a table, and a cupboard's worth of boxes in the bigger ones.
+            paintRect(rug, kPaintCarpetSand);
+            placeFurniture(a, 110, 70, WallMat::Desk, 0.24f, 70);
+            if (!small) {
+                cover(kBoxes);
+            }
+            break;
+        case BuildingKind::Shop:
+            // Rows of shelving and a counter; the small rooms at the back hold the stock.
+            if (small) {
+                cover(kBoxes);
+                cover(kCrates);
+                break;
+            }
+            for (int k = 0; k < 3; k++) {
+                placeFurniture(a, 170, 32, WallMat::Rack, 0.5f, 75);
+            }
+            placeFurniture(a, 170, 48, WallMat::Desk, 0.3f, 75);
+            break;
+        case BuildingKind::Clinic:
+            // Blue floor, two beds to a ward, a water cooler.
+            paintRect(rug, kPaintCarpetBlue);
+            placeFurniture(a, 150, 62, WallMat::Desk, 0.2f, 70);
+            if (!small) {
+                placeFurniture(a, 150, 62, WallMat::Desk, 0.2f, 70);
+                cover(kCooler);
+            }
+            break;
+        case BuildingKind::Bar:
+            // A long counter and a few small tables; kegs and boxes in the back rooms.
+            if (small) {
+                cover(kBoxes);
+                break;
+            }
+            placeFurniture(a, 230, 46, WallMat::Desk, 0.34f, 80);
+            for (int k = 0; k < 3; k++) {
+                placeFurniture(a, 64, 64, WallMat::Desk, 0.24f, 75);
+            }
+            break;
+        case BuildingKind::Workshop:
+            // A marked floor, a workbench, a rack of parts and crates.
+            if (!small) {
+                paintRect({a.x + 40, a.y + 40, a.width - 80, PAINT_CELL}, kPaintHazard);
+                paintRect({a.x + 40, a.y + a.height - 40 - PAINT_CELL, a.width - 80, PAINT_CELL}, kPaintHazard);
+                placeFurniture(a, 170, 34, WallMat::Rack, 0.82f, 75);
+            }
+            placeFurniture(a, 150, 56, WallMat::Desk, 0.3f, 70);
+            cover(kCrates);
+            break;
+        case BuildingKind::Storehouse:
+        default:
+            // Racking and stacked goods.
+            if (!small) {
+                placeFurniture(a, 190, 36, WallMat::Rack, 0.82f, 75);
+                placeFurniture(a, 190, 36, WallMat::Rack, 0.82f, 75);
+            }
+            cover(kCrates);
+            cover(kBoxes);
+            break;
     }
 }
 
@@ -1008,6 +1392,35 @@ bool MapGenerator::canPlace(const IRect& r, int clearance) const {
     // Never block the player's insertion point.
     IRect spawnClear{static_cast<int>(L.spawn.x) - 150, static_cast<int>(L.spawn.y) - 150, 300, 300};
     return !(L.spawn.x > 0 && spawnClear.intersects(r));
+}
+
+// canPlace for furniture in a cramped room: a doorway's approach (a strip 170 deep each side of the opening) is
+// shortened to 90 deep each side; walls, doors and everything else reserved count as usual.
+bool MapGenerator::canPlaceLoose(const IRect& r, int clearance) const {
+    const IRect e{r.x - clearance, r.y - clearance, r.width + 2 * clearance, r.height + 2 * clearance};
+    for (const IRect& w : L.walls) {
+        if (w.intersects(e)) {
+            return false;
+        }
+    }
+    for (const Door& d : L.doors) {
+        if (d.rect().intersects(e)) {
+            return false;
+        }
+    }
+    for (IRect q : reserved_) {
+        const bool approachX = q.height >= 300 && q.width <= 260;   // across a wall running along X
+        const bool approachY = q.width >= 300 && q.height <= 260;
+        if (approachX) {
+            q = {q.x, q.y + 80, q.width, q.height - 160};
+        } else if (approachY) {
+            q = {q.x + 80, q.y, q.width - 160, q.height};
+        }
+        if (q.intersects(r)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Cover pieces at believable heights (fraction of floor-to-ceiling):
@@ -1641,6 +2054,7 @@ std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool b
         // The stairwell with its landings is a hall no partition may cross: the rooms are laid out round it, so no
         // wall has to be cut for it and no door opens onto its rail. After many failed layouts: one open floor.
         const bool alongX = stair.width > stair.height;
+        g.forceLook_ = b.look;       // the same building as the storey below: its colour (the rooms stay offices)
         g.keepClear_ = alongX ? IRect{stair.x - 115, stair.y - 75, stair.width + 230, stair.height + 150}
                               : IRect{stair.x - 75, stair.y - 115, stair.width + 150, stair.height + 230};
         const bool openFloor = attempt >= 30;

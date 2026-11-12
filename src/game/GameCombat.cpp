@@ -279,8 +279,12 @@ void Game::shootOne() {
     double muzzleH = (player.crouched ? 0.41 : 0.47) + (eyeFrac() - standEyeFrac());   // jumps and stairs lift the gun with the eye
     // Looking steeply up or down the round meets floor or ceiling long before it could climb to the crosshair line:
     // start it on that line (at the eye's height) instead, so it lands where the crosshair is.
+    // (The muzzle is a little ahead of the eye: there the crosshair line is already lifted, or dropped, by the slope
+    // times that distance.)
+    const Vec2 eyeAt = eye();
+    const double muzzleAhead = (bx0 - eyeAt.x) * std::cos(baseAim) + (by0 - eyeAt.y) * std::sin(baseAim);
     const double steep = steepAim();
-    muzzleH += (eyeFrac() - muzzleH) * steep;
+    muzzleH += (eyeFrac() + aimSlope() * muzzleAhead - muzzleH) * steep;
     // The round finishes its climb to the crosshair line where the crosshair is: at a wall or tall prop up close that is
     // a few units away, so a fixed 700 would leave the round far under the crosshair when it hits.
     const double convergeDist = std::max(20.0, std::min(700.0, std::hypot(aimHit.x - bx0, aimHit.y - by0)));
@@ -305,7 +309,10 @@ void Game::shootOne() {
         // horizon, so a round goes where the crosshair is: down at a crate, up at a ceiling light.
         bullet.height01 = muzzleH;
         bullet.vVel = aimSlope() * bullet.speed + cfg::BULLET_DROP * 0.5 * (cfg::BULLET_ZERO_RANGE / bullet.speed);
-        bullet.vConv = (0.52 - muzzleH) / convergeDist * bullet.speed * (1.0 - steep);
+        // It closes on the crosshair line where it is when it leaves the gun: the muzzle is a little ahead of the eye,
+        // where looking up or down has already lifted (or dropped) that line by the slope times that distance.
+        // (Steep, it started mostly on the line already: what is left is small, and it is all closed.)
+        bullet.vConv = (0.52 + aimSlope() * muzzleAhead - muzzleH) / convergeDist * bullet.speed;
         bullet.convDist = convergeDist;
         double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
         // Vertical spread is a real tilt of the round's flight, so the tracer, the flash, a hit and the hole all
@@ -954,6 +961,63 @@ Vec2 Game::barrelWorld() const {
     const double reach = raycast(sx, sy, player.angle, 52, 0.47).dist;
     const double fwd = std::max(0.0, std::min(52.0, reach - 6)) * std::cos(player.pitch);   // pointing down, the muzzle is not out ahead
     return {sx + std::cos(player.angle) * fwd, sy + std::sin(player.angle) * fwd};
+}
+
+// A round flying `legs` this frame, at height hEnd (storeys over this floor) where the last leg ends, against the
+// soldiers on a flight of stairs (Transits, drawn on the treads). The height is taken where it passes each one: a
+// steep round climbs a lot in one frame. True when one is hit (he is hurt, or falls on this floor).
+bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& legs, double hEnd, bool clamped) {
+    const double slope = (bullet.vVel + (bullet.age * bullet.speed < bullet.convDist ? bullet.vConv : 0.0))
+            / std::max(1.0, bullet.speed);
+    for (size_t ti = 0; ti < transits.size(); ti++) {
+        Enemy walker = transits[ti].enemy;   // (placed on the treads by transitOnFlight)
+        double rise = 0;
+        if (!transitOnFlight(transits[ti], walker, rise)) {
+            continue;
+        }
+        for (const BulletLeg& leg : legs) {
+            Bullet probe = bullet;
+            probe.px = leg.x0;
+            probe.py = leg.y0;
+            probe.x = leg.x1;
+            probe.y = leg.y1;
+            // Ground from where it passes him to the end of the last leg, along the flight (so the stretches the
+            // sweep skips, through glass, a low prop or a wall it punched, count too).
+            double hAt = hEnd;
+            if (!legs.empty() && !clamped) {
+                const BulletLeg& last = legs.back();
+                const double toEnd = (last.x1 - walker.x) * std::cos(bullet.angle) + (last.y1 - walker.y) * std::sin(bullet.angle);
+                hAt = hEnd - slope * std::max(0.0, toEnd);
+            }
+            const double rel = hAt - rise;   // the round's height over the tread he is on
+            if (std::fabs(rel - 0.52) >= 0.32 || !lineHits(probe, walker)) {
+                continue;
+            }
+            const bool head = rel > 0.74;
+            hitSound();
+            Impact flesh(walker.x, walker.y, bullet.verticalSpread);
+            flesh.height01 = hAt;
+            impacts.push_back(flesh);
+            shotsHit++;
+            hitMarkerT = 0.22;
+            Transit& tr = transits[ti];
+            tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
+            tr.enemy.flash = 0.12;
+            if (tr.enemy.health <= 0) {
+                // Down on the flight: he falls where he was, on this floor.
+                Enemy body = tr.enemy;
+                body.x = walker.x;
+                body.y = walker.y;
+                body.health = 1;
+                transits.erase(transits.begin() + static_cast<std::ptrdiff_t>(ti));
+                enemies.push_back(body);
+                killEnemy(enemies.back(), head);
+                hitMarkerKill = true;
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 // World position the crosshair is aimed at: the wall/door point under the
@@ -2573,46 +2637,9 @@ void Game::updateProjectiles(double dt) {
             }
         }
         // A soldier on a flight of stairs (between floors: a Transit, drawn on the treads) can be shot there too.
-        for (size_t ti = 0; !hit && ti < transits.size(); ti++) {
-            Enemy walker = transits[ti].enemy;   // (placed on the treads by transitOnFlight)
-            double rise = 0;
-            if (!transitOnFlight(transits[ti], walker, rise)) {
-                continue;
-            }
-            for (const BulletLeg& leg : path.legs) {
-                Bullet probe = bullet;
-                probe.px = leg.x0;
-                probe.py = leg.y0;
-                probe.x = leg.x1;
-                probe.y = leg.y1;
-                const double rel = bullet.height01 - rise;   // the round's height over the tread he is on
-                if (std::fabs(rel - 0.52) >= 0.32 || !lineHits(probe, walker)) {
-                    continue;
-                }
-                const bool head = rel > 0.74;
-                hitSound();
-                Impact flesh(walker.x, walker.y, bullet.verticalSpread);
-                flesh.height01 = bullet.height01;
-                impacts.push_back(flesh);
-                shotsHit++;
-                hitMarkerT = 0.22;
-                Transit& tr = transits[ti];
-                tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
-                tr.enemy.flash = 0.12;
-                if (tr.enemy.health <= 0) {
-                    // Down on the flight: he falls where he was, on this floor.
-                    Enemy body = tr.enemy;
-                    body.x = walker.x;
-                    body.y = walker.y;
-                    body.health = 1;
-                    transits.erase(transits.begin() + static_cast<std::ptrdiff_t>(ti));
-                    enemies.push_back(body);
-                    killEnemy(enemies.back(), head);
-                    hitMarkerKill = true;
-                }
-                hit = true;
-                break;
-            }
+        if (!hit) {
+            const bool clamped = std::fabs(bullet.height01 - 0.05) < 1e-4 || std::fabs(bullet.height01) >= 1.1999;
+            hit = shootTransits(bullet, path.legs, bullet.height01, clamped);
         }
         if (!hit && bulletHitsCar(bullet, path, h0)) {
             hit = true;

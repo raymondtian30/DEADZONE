@@ -570,6 +570,19 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         mat = wallMat[i] == WallMat::Brick ? kBrick : wallMat[i] == WallMat::Plaster ? kPlaster : kConcrete;
         rgb = wallMat[i] == WallMat::Brick ? pickColour(kBricks, 4, h)
             : wallMat[i] == WallMat::Plaster ? pickColour(kPlasters, 4, h) : pickColour(kConcretes, 3, h);
+        // A building's outer shell carries its look: one colour of its material for the whole building, so it
+        // reads as one building and differs from the one next door (pieces without a look keep a shade by hash).
+        const int look = wallTint[i] & kTintLook;
+        if (look && !(wallTint[i] & kTintStep)
+            && (wallMat[i] == WallMat::Brick || wallMat[i] == WallMat::Plaster || wallMat[i] == WallMat::Concrete)) {
+            // red, dark red, orange, buff, grey, brown, whitewashed
+            static const uint32_t kBrickLooks[7] = {0xa4513b, 0x7e3d2e, 0xb8704e, 0xc9a36a, 0x8d8780, 0x7a5240, 0xd6cfc2};
+            // light, mid, warm, green-grey, blue-grey, dark, pale
+            static const uint32_t kConcreteLooks[7] = {0xbdb9af, 0xa29e94, 0xc6b9a2, 0x9fa898, 0x98a3ad, 0x85827c, 0xd2cec4};
+            // cream, pale blue, sand, pale green, terracotta, ochre, white
+            static const uint32_t kPlasterLooks[7] = {0xe6e0d2, 0xcfdbe3, 0xe3d2b4, 0xd3e0cc, 0xd9a58a, 0xe2c078, 0xf0eee8};
+            rgb = (wallMat[i] == WallMat::Brick ? kBrickLooks : wallMat[i] == WallMat::Plaster ? kPlasterLooks : kConcreteLooks)[look - 1];
+        }
         if (wallTint[i] & kTintStep) {
             mat = kConcrete;
             // Alternate treads a shade apart, so a flight reads as steps even from straight above.

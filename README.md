@@ -160,6 +160,8 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Laser | Red / green / IR laser | $140 / $210 / $260 | Tighter fire from the hip, with a visible beam and dot (IR only shows through night vision) |
 | Flashlight | Flashlight | $120 | A white beam in its own slot (so a laser can go with it), on every gun: lights walls, floor and soldiers in a cone in front of you (a big help at night). Switch it with Y (a laser is switched with J). It also makes you easier to spot (about 40%) |
 
+**Every building its own.** Each building has a look and a use. The look is one colour of its wall material for the whole shell, upper floor included (seven brick colours from red to buff to whitewashed, seven concretes, seven plasters), never the same as the building generated before it, and different from map to map. The use is one of office, house, shop, clinic, bar, workshop or storehouse (on the OFFICE and COMPLEX maps only office, clinic or storehouse; open-plan halls stay offices). It decides the ground floor: a shop or a bar has a few big rooms (at most four), a workshop or a storehouse big rooms, a house smaller carpeted rooms with a table; a shop has rows of shelves and a counter, a clinic blue floors and beds, a bar a long counter and small tables, a workshop a marked floor with a bench and racking, a storehouse racks and stacked goods. Floors above or below stay offices. The rooms are laid out round the staircase, never with a doorway in front of it. Cars, lamp posts, dumpsters, road barriers, sandbags, hedges and containers never stand inside a house, shop, office or other building with rooms (a garage or a warehouse hall can still hold cars and containers).
+
 **Stairs that never block a doorway.** A staircase is only built where it leaves every door and opening 70 units of clear floor on both sides and does not cut the building's floor in two (a building too tight for that gets no stairs). On the floor above or below, the rooms are laid out round the stair hall, so no partition is cut open for the stairwell and no door opens onto its rail; every room on that floor can be walked to from the landing.
 
 **Sights you can see through.** Rear aperture sights are thin ghost rings (SCAR-H, UMP45, MP7, Vector, M1014, MP5), not plates with a pinhole; the PKM's leaf has an open notch; the Remington's comb sits under the sight line. The holo, reflex and micro dot have open, taller windows and the 2x prism is a real see-through scope. Aiming through a fitted optic, the gun's own iron sights fold out of its sight line, and nothing of the gun (a front sight post, a gas block) shows inside a scope's picture. `tools/sightcheck.sh` screenshots every gun and optic aimed, and a test measures the open view above the aim point for each.
@@ -297,7 +299,7 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 
 **Carrying utilities.** The Loadout tab sets how many of each you bring (left-click a card for one more, right-click for one fewer, up to 12 of each). The first three go on your **belt**, one item a slot, for free; each one beyond those sits in the backpack and takes one slot. In the Backpack (**G**) drag a utility from the bag onto a belt slot (what was there goes back in the bag), or **shift-click** it to put it on the first empty belt slot (with the belt full it says so and nothing moves), drag a belt item back to the bag area to take it off the belt, or drop it. Throwing one empties its belt slot: nothing refills it, so open the backpack and drag the next one in.
 
-**Rounds land on the crosshair up close.** The round's climb from the muzzle to the crosshair line is finished by the distance of whatever the crosshair points at, so shooting a wall or prop a few metres away no longer lands low.
+**Rounds land on the crosshair up close.** The round's climb from the muzzle to the crosshair line is finished by the distance of whatever the crosshair points at, so shooting a wall or prop a few metres away no longer lands low. Looking up or down, a round also closes on the crosshair line where that line is at the muzzle (the gun is a little ahead of your eye), so a shot up at an upper window from the street lands where you aimed instead of a hand's width low, on the sill.
 ## Being hurt
 
 There is no health bar and no red damage overlay. How hurt you are shows only in what you see and hear:
@@ -534,7 +536,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.63.1
+version 11.64.0
 
 
 **v11.22.0 world fixes:** soldiers on another floor are hidden by the floor (no more seeing basement enemies through it), the other floor keeps its own floor colours when seen from the stairs, car windows can be shot out, street lamps break on a hit to the upper post, and props and walls have more detail (rounded sandbags, hedges, barrels, desks with drawers, skirting, notices, ears).
