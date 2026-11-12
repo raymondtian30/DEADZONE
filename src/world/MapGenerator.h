@@ -30,6 +30,14 @@ public:
     // Whether the landing where you step off flight `stair` on floor L (upHere: the flight goes up from L) opens onto
     // most of that floor (used to re-roll a floor's rooms; tests check it holds).
     static bool landingOpens(const MapLayout& L, const IRect& stair, bool upHere);
+    // The share (0..1) of the open floor inside `area` on level L that can be walked to from the landing of flight
+    // `stair` (upHere as above): a flood over a 20-unit grid, walls and the flight blocking, doors open. 0 when
+    // the landing itself is blocked.
+    // flightBlocks false: as if the flight were not there (how well the spot was connected before the stairs).
+    static double reachShare(const MapLayout& L, const IRect& area, const IRect& stair, bool upHere, bool flightBlocks = true);
+    // How many doors and doorless openings on level L have flight `stair` (with its rails) standing in the 70 units
+    // in front of or behind them.
+    static int openingsCrowdedByStair(const MapLayout& L, const IRect& stair);
 
 private:
     struct Gap {
@@ -107,7 +115,7 @@ private:
     void carve(const IRect& hole);
     // Steps (an up flight) or a railed opening (a down flight) in a staircase patch.
     void stairGeometry(const IRect& stair, bool up);
-    bool findStairSpot(const BuildingInfo& b, IRect& out);
+    bool findStairSpot(const BuildingInfo& b, bool upHere, IRect& out);
 
     void building(const IRect& r, WallMat outer, WallMat inner, ZoneType zone, int minRoom,
                   int sidesMask, int minOpenings, bool rooms = true, int noWallMask = 0);
@@ -155,4 +163,5 @@ private:
     bool noWindows_ = false;               // floors above and below ground have no windows
     uint8_t runTint_ = 0;      // tint applied by runX / runY (exterior windows)
     bool officeRooms_ = false; // leaves of the current subdivide get furnished
+    IRect keepClear_{0, 0, 0, 0};   // a floor's stair hall: no partition is built through it
 };

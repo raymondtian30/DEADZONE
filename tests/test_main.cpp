@@ -4944,6 +4944,118 @@ TEST(stair_landings_are_never_blocked) {
     CHECK(checked > 20);
 }
 
+// Every building's outer wall is whole, on the ground and on every floor above or below: walking its outline,
+// each step is on a wall (a window is a wall), a door or a doorless opening. Never a bare gap.
+TEST(building_shells_have_no_missing_walls) {
+    int shells = 0, holed = 0;
+    const int seeds = std::getenv("STAIR_SEEDS") ? std::atoi(std::getenv("STAIR_SEEDS")) : 12;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= static_cast<uint64_t>(seeds); seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            std::vector<std::pair<const MapLayout*, IRect>> todo;
+            for (const IRect& b : m.buildings) {
+                todo.push_back({&m, b});
+            }
+            for (const auto& f : m.floors) {
+                todo.push_back({f.get(), f->footprint});
+            }
+            for (const auto& [L, b] : todo) {
+                shells++;
+                int gaps = 0, firstX = 0, firstY = 0;
+                auto covered = [&](int x, int y) {
+                    const IRect p{x - 1, y - 1, 2, 2};
+                    for (const IRect& w : L->walls) {
+                        if (w.intersects(p)) {
+                            return true;
+                        }
+                    }
+                    for (const Door& d : L->doors) {
+                        if (d.rect().intersects(p)) {
+                            return true;
+                        }
+                    }
+                    for (const IRect& a : L->arches) {
+                        if (a.intersects(p)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                auto step = [&](int x, int y) {
+                    if (!covered(x, y)) {
+                        if (gaps++ == 0) {
+                            firstX = x;
+                            firstY = y;
+                        }
+                    }
+                };
+                for (int x = b.x + 6; x < b.x + b.width - 6; x += 10) {
+                    step(x, b.y + 6);
+                    step(x, b.y + b.height - 6);
+                }
+                for (int y = b.y + 6; y < b.y + b.height - 6; y += 10) {
+                    step(b.x + 6, y);
+                    step(b.x + b.width - 6, y);
+                }
+                holed += gaps > 0;
+                CHECK_MSG(gaps == 0, "layout %d seed %d level %d: %d bare steps in a building's outer wall, first at %d, %d",
+                          layout, static_cast<int>(seed), L->level, gaps, firstX, firstY);
+            }
+        }
+    }
+    std::printf("    %d shells, %d with a gap\n", shells, holed);
+    CHECK(shells > 100);
+}
+
+// Stairs and the rooms round them, on the ground floor and on every floor above or below: no door or opening has
+// a flight standing in front of it, and the whole floor of the building can be walked to from the landing.
+TEST(stairs_never_crowd_a_doorway_or_cut_a_floor_in_two) {
+    int stairs = 0, crowded = 0, cut = 0;
+    double worst = 1.0;
+    const int seeds = std::getenv("STAIR_SEEDS") ? std::atoi(std::getenv("STAIR_SEEDS")) : 12;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= static_cast<uint64_t>(seeds); seed++) {
+            Rng rng(seed * 31 + layout);
+            MapLayout m = MapGenerator::generate(rng, layout);
+            std::vector<const MapLayout*> levels{&m};
+            for (const auto& f : m.floors) {
+                levels.push_back(f.get());
+            }
+            for (const MapLayout* L : levels) {
+                for (const Stair& st : L->stairs) {
+                    stairs++;
+                    const int c = MapGenerator::openingsCrowdedByStair(*L, st.rect);
+                    crowded += c > 0;
+                    CHECK_MSG(c == 0, "layout %d seed %d level %d: a flight stands in front of %d opening(s)", layout,
+                              static_cast<int>(seed), L->level, c);
+                    // The building the flight is in: the floor's footprint, or on the ground the shell round it.
+                    IRect area = L->footprint;
+                    if (L == &m) {
+                        for (const IRect& b : m.buildings) {
+                            if (b.intersects(st.rect)) {
+                                area = b;
+                            }
+                        }
+                    }
+                    const double share = MapGenerator::reachShare(*L, area, st.rect, st.up);
+                    if (std::getenv("STAIR_REPORT") && share < 0.9) {
+                        std::printf("cut layout %d seed %d level %d: with %.2f without %.2f\n", layout, static_cast<int>(seed), L->level, share,
+                                    MapGenerator::reachShare(*L, area, st.rect, st.up, false));
+                    }
+                    worst = std::min(worst, share);
+                    cut += share < 0.9;
+                    CHECK_MSG(share >= 0.9, "layout %d seed %d level %d: only %.0f%% of the floor is reached from the stairs",
+                              layout, static_cast<int>(seed), L->level, share * 100);
+                }
+            }
+        }
+    }
+    std::printf("    %d flights: %d crowd an opening, %d on a cut floor (worst reach %.0f%%)\n", stairs, crowded, cut,
+                worst * 100);
+    CHECK(stairs > 40);
+}
+
 // The head of every flight on every floor above or below opens onto most of that floor (never a closed room).
 TEST(every_floor_landing_opens_onto_the_floor) {
     int floors = 0, open = 0;

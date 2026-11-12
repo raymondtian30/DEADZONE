@@ -614,7 +614,8 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
     for (int tries = 0; tries < 14; tries++) {
         if (vertical) {
             int sx = a.x + minRoom + rand_.nextInt(std::max(1, a.width - 2 * minRoom - kInnerT + 1));
-            if (splitConflicts(sx + kInnerT / 2.0, a.y, a.y + a.height, false, kInnerT)) {
+            if (splitConflicts(sx + kInnerT / 2.0, a.y, a.y + a.height, false, kInnerT)
+                || IRect{sx, a.y, kInnerT, a.height}.intersects(keepClear_)) {   // (never through the stair hall)
                 continue;
             }
             runY(a.y, a.y + a.height, sx, kInnerT, m, {randomGap(a.y, a.y + a.height, width)});
@@ -623,7 +624,8 @@ void MapGenerator::subdivide(const IRect& a, WallMat m, int minRoom, int depth) 
             return;
         }
         int sy = a.y + minRoom + rand_.nextInt(std::max(1, a.height - 2 * minRoom - kInnerT + 1));
-        if (splitConflicts(sy + kInnerT / 2.0, a.x, a.x + a.width, true, kInnerT)) {
+        if (splitConflicts(sy + kInnerT / 2.0, a.x, a.x + a.width, true, kInnerT)
+            || IRect{a.x, sy, a.width, kInnerT}.intersects(keepClear_)) {
             continue;
         }
         runX(a.x, a.x + a.width, sy, kInnerT, m, {randomGap(a.x, a.x + a.width, width)});
@@ -1405,7 +1407,9 @@ static std::vector<IRect> stairClearance(const IRect& r) {
 }
 
 // A clear patch of floor inside a building, away from its doorways and cover.
-bool MapGenerator::findStairSpot(const BuildingInfo& b, IRect& out) {
+bool MapGenerator::findStairSpot(const BuildingInfo& b, bool upHere, IRect& out) {
+    // How much of the building's floor can be walked from a spot before any stairs stand there is the measure a
+    // flight must not lower: it may never wall a room off or cut the floor in two.
     // Prefer plenty of room round it; settle for less in tight buildings.
     for (int tries = 0; tries < 900; tries++) {
         const int clearance = tries < 160 ? 50 : tries < 300 ? 32 : tries < 500 ? 18 : tries < 700 ? 8 : 0;
@@ -1449,7 +1453,10 @@ bool MapGenerator::findStairSpot(const BuildingInfo& b, IRect& out) {
                 ok = ok && !a.intersects(c);   // nor across a doorless opening
             }
         }
-        if (!clash && ok) {
+        // Never in front of a doorway or an opening, and never across the only way between two parts of the floor
+        // (however tight the building: then it gets no stairs).
+        if (!clash && ok && openingsCrowdedByStair(L, r) == 0
+            && reachShare(L, b.r, r, upHere) >= reachShare(L, b.r, r, upHere, false) - 0.04) {
             out = r;
             return true;
         }
@@ -1485,7 +1492,7 @@ void MapGenerator::addFloors() {
                 continue;
             }
             IRect stair;
-            if (!findStairSpot(b, stair)) {
+            if (!findStairSpot(b, !basement, stair)) {
                 continue;
             }
             const int idx = static_cast<int>(L.floors.size());
@@ -1529,20 +1536,37 @@ void MapGenerator::addFloors() {
 // floor's open area: a flood over a 20-unit grid inside the footprint, walls and the flight itself blocking, doors
 // open.
 bool MapGenerator::landingOpens(const MapLayout& L, const IRect& stair, bool upHere) {
+    return reachShare(L, L.footprint, stair, upHere) >= 0.9;
+}
+
+int MapGenerator::openingsCrowdedByStair(const MapLayout& L, const IRect& stair) {
+    const IRect body{stair.x - 16, stair.y - 16, stair.width + 32, stair.height + 32};   // the flight and its rails
+    int n = 0;
+    for (const Door& d : L.doors) {
+        const IRect r = d.rect();
+        n += IRect{r.x - 70, r.y - 70, r.width + 140, r.height + 140}.intersects(body);
+    }
+    for (const IRect& r : L.arches) {
+        n += IRect{r.x - 70, r.y - 70, r.width + 140, r.height + 140}.intersects(body);
+    }
+    return n;
+}
+
+double MapGenerator::reachShare(const MapLayout& L, const IRect& f, const IRect& stair, bool upHere, bool flightBlocks) {
     constexpr int kCell = 20;
-    const IRect f = L.footprint;
     const int gw = f.width / kCell, gh = f.height / kCell;
     if (gw <= 0 || gh <= 0) {
-        return true;
+        return 1.0;
     }
     std::vector<uint8_t> blocked(static_cast<size_t>(gw) * gh, 0), seen(blocked.size(), 0);
     for (int y = 0; y < gh; y++) {
         for (int x = 0; x < gw; x++) {
             // Room for a body (about 22 units round) centred on the cell.
             const IRect c{f.x + x * kCell + kCell / 2 - 22, f.y + y * kCell + kCell / 2 - 22, 44, 44};
-            bool b = c.intersects(stair);
+            bool b = flightBlocks && c.intersects(stair);
             for (size_t w = 0; w < L.walls.size() && !b; w++) {
-                b = !(L.wallTint[w] & kTintStep) && L.walls[w].intersects(c);
+                b = !(L.wallTint[w] & kTintStep) && L.walls[w].intersects(c)
+                        && (flightBlocks || !L.walls[w].intersects({stair.x - 16, stair.y - 16, stair.width + 32, stair.height + 32}));
             }
             blocked[static_cast<size_t>(y) * gw + x] = b;
         }
@@ -1550,7 +1574,7 @@ bool MapGenerator::landingOpens(const MapLayout& L, const IRect& stair, bool upH
     const Vec2 from = stairExit(stair, upHere);
     const int sx = static_cast<int>((from.x - f.x) / kCell), sy = static_cast<int>((from.y - f.y) / kCell);
     if (sx < 0 || sy < 0 || sx >= gw || sy >= gh || blocked[static_cast<size_t>(sy) * gw + sx]) {
-        return false;
+        return 0.0;
     }
     std::vector<int> stack{sy * gw + sx};
     seen[static_cast<size_t>(sy) * gw + sx] = 1;
@@ -1576,7 +1600,7 @@ bool MapGenerator::landingOpens(const MapLayout& L, const IRect& stair, bool upH
     for (uint8_t b : blocked) {
         open += !b;
     }
-    return reached * 10 >= open * 7;
+    return open > 0 ? static_cast<double>(reached) / open : 1.0;
 }
 
 std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool basement, const IRect& stair,
@@ -1614,7 +1638,13 @@ std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool b
         const WallMat outer = basement ? WallMat::Concrete : b.outer;
         // An upper floor has a row of windows in its outer walls, like the storey below (brick and concrete).
         g.noWindows_ = basement;
-        g.building(r, outer, inner, zone, basement ? g.range(330, 400) : g.range(260, 330), 0, 0, true, 0);
+        // The stairwell with its landings is a hall no partition may cross: the rooms are laid out round it, so no
+        // wall has to be cut for it and no door opens onto its rail. After many failed layouts: one open floor.
+        const bool alongX = stair.width > stair.height;
+        g.keepClear_ = alongX ? IRect{stair.x - 115, stair.y - 75, stair.width + 230, stair.height + 150}
+                              : IRect{stair.x - 75, stair.y - 115, stair.width + 150, stair.height + 230};
+        const bool openFloor = attempt >= 30;
+        g.building(r, outer, inner, zone, basement ? g.range(330, 400) : g.range(260, 330), 0, 0, !openFloor, 0);
         g.noWindows_ = true;
         const IRect hole{stair.x - 30, stair.y - 30, stair.width + 60, stair.height + 60};
         g.carve(hole);
@@ -1640,7 +1670,7 @@ std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool b
         for (Door& d : g.L.doors) {
             d.locked = rand_.nextDouble() < 0.3;
         }
-        if (attempt >= 11 || landingOpens(g.L, stair, basement)) {
+        if (openFloor || (landingOpens(g.L, stair, basement) && openingsCrowdedByStair(g.L, stair) == 0)) {
             return std::make_shared<MapLayout>(std::move(g.L));
         }
     }
