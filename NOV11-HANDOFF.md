@@ -12,7 +12,7 @@ Workflow: draft -> 2 subagent reviews (one given the draft's context, one cold) 
 6. General quality: make the game look and play far better.
 The user wants questions asked instead of assumptions, a rough time estimate, and this file kept current.
 
-## 5c REWORK (approved by user 2026-11-11 ~22:30) - IN PROGRESS
+## 5c REWORK (approved by user 2026-11-11 ~22:30) - DONE: v11.64.0 pushed (f9b9a1d), 418 tests 0 failures
 Reviewer found the dry-run "stable generation" leaks (door-lock draws, scatter, stair search, floors all see different walls). User chose: truly stable; street props kept out of shells; indoor maps (OFFICE, COMPLEX) only office/clinic/storehouse.
 Plan:
 1. Generate exactly as v11.63.1 (old main-stream path: every building office rooms). Keep only look + use assignment (hash, no draws).
@@ -30,6 +30,9 @@ Progress: (update below as steps finish)
 - [01:40] Full suite then had 1 failure, `a_soldier_on_the_stairs_can_be_shot`: with rounds now on the crosshair line, the round crossed the ceiling plane inside the stairwell before reaching the soldier on the flight and was flown in the upper floor's frame, where transits were never checked. Fix: transit hit extracted to `Game::shootTransits` (height where the round passes him), also called from `flyWellRound` (GameLevels.cpp). Full suite (0 failures) + 1 reviewer on these combat changes done.
 - [02:10] Reviewer fixes: steep aim (pitch > 0.35) blend now targets the line at the muzzle and vConv closes the whole remaining gap (the `(1 - steep)` factor left steep x gap, 0.06 storey at pitch 0.65); `shootTransits` height uses the along-ray distance to the last leg's end (skipped glass/prop stretches count); crosshairWorldHit comment moved back. Test `a_round_aimed_steeply_up_lands_on_the_crosshair_line` (failed 0.060 before). Open (not new): normal enemy loop height ignores later legs (`GameCombat.cpp` enemy loop); hit order nearest-first between enemies and transits; crouched rounds converge to 0.52 not eyeFrac (check camera height). Final full suite running, then commit v11.64.0 + push.
 - Deferred (not done): beds/counters/tables still render as office desks (Desk variant in tint + 3D builder: item 6c); refitted buildings without stairs have no reach check (whole-map connectivity test covers it loosely); reachShare cost not optimised (measured fine: ~15 ms per map).
+
+## NEXT (for a new session)
+- 5d footprints (L / T / U): patch saved at `docs/superpowers/plans/2026-11-11-footprints-patch.sh` (+ `2026-11-11-ed.py`); it predates the 5c rework, so re-check it against `building()` / `BuildingInfo` (new fields `in`, `inner`, `minRoom`) and `refitInteriors` (a wing shares the main block's look; decide whether wings get their own use). Then item 6 (6a gunplay, 6b AI, 6c visuals incl. bed/counter/table models, 6d menus/HUD) and the second two-reviewer round.
 
 ## Session 2026-11-11 evening (item 5c finish)
 - Compile error was already fixed (ownSeed moved into the top anonymous namespace). All map-pinned tests pass except the one below, now fixed.
