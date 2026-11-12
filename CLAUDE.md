@@ -1,5 +1,7 @@
 # FPS Game: project facts for Claude Code sessions
 
+**Every Claude working on this repo follows this file**: every Claude Code session (CLI, desktop, web, IDE), every subagent and every teammate. When you start a subagent or hand work to another Claude, tell it to read and follow `CLAUDE.md` first.
+
 A first-person shooter in C++17 + raylib: a CPU raycaster (walls, floors, sprites are software-rendered into `worldPx`, then drawn through a raylib canvas), procedural maps, stealth AI with hearing and sight, destructible props, civilians, stages, floors and basements.
 
 ## Build, test, run
@@ -14,6 +16,8 @@ A first-person shooter in C++17 + raylib: a CPU raycaster (walls, floors, sprite
 
 - **Sync first:** if an hour or more has passed since the repo was last worked on (check the newest commit time and the newest working-tree change), run `git fetch` and `git pull` from `origin` before doing anything else. With uncommitted work, do `git stash push -u`, `git pull --ff-only`, `git stash pop`, then resolve any conflicts and rebuild. Never discard local work to make a pull succeed.
 - **Versioning:** the version is `x.y.z` on the `version` line of `README.md`. Major (x) for an overhaul, minor (y) for a new feature or significant improvement, patch (z) for a small fix or tweak; bumping resets the lower parts to zero. Read the current value first. Commit message is `vX.Y.Z`, with ` - one-sentence description` for each update. After each completed, built, tested and reviewed improvement cycle: bump, commit, push to the existing remote (`origin`, current branch) and verify the push. Never force-push. Never run destructive git commands (`reset --hard`, `checkout --` on files with unsaved work). Stage only the files that belong to the cycle.
+- **Releases:** every push of a new version is a GitHub release. After the version commit is pushed and verified, run `gh release create vX.Y.Z --target <that commit> --title "vX.Y.Z" --notes "<the one-sentence description, plus anything a player should know>"`, then check that it shows with `gh release list`. Commits that do not change the version (handoff or notes only) get no release.
+- **CLAUDE.md:** do not stage or commit `CLAUDE.md` unless the user asks for it in that session.
 - **Branches:** delete workflow branches (local and on `origin`) once you are done with them and confident they will not be used again. If unsure, leave the branch and note it in `PROGRESS.md`.
 - If a change is player-visible, update the matching section of `README.md`.
 - Never claim to have seen something you only compiled. If there is no display, say so.
