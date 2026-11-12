@@ -43,8 +43,10 @@ def build():
     body.add(picatinny(REC_R + 6, REC_F - 6, 17.0), "alu_black")           # receiver rail
     # Ghost-ring rear sight on the rail; the front blade on the barrel is the sight line (40 mm).
     body.add(box(REC_R + 10, REC_R + 34, -12, 12, 26, 32), "steel_black")
-    body.add(cut(box(REC_R + 14, REC_R + 30, -9, 9, 32, 48), cyl((REC_R + 10, 0, 42), (REC_R + 34, 0, 42), 3.0)),
-             "steel_black")
+    # (A real ghost ring: thin, wide, and centred on the sight line. It was a block with a 6 mm hole 2 mm too high.)
+    body.add(tube(REC_R + 20, REC_R + 23, 8.4, z=40, rin=6.6), "steel_black")
+    for sd in (-1, 1):
+        body.add(box(REC_R + 20, REC_R + 23, sd * 6.6 if sd > 0 else -8.4, 8.4 if sd > 0 else -6.6, 32, 40), "steel_black")
     # ---- barrel, rib, magazine tube ----
     body.add(lathe([(REC_F - 6, 13.0), (REC_F + 26, 13.0), (REC_F + 26, 11.0), (620, 10.5)]), "steel_black")
     body.add(box(586, 604, -6, 6, 10, 26), "steel_black")                 # front sight base

@@ -236,6 +236,44 @@ void addScopeThrough(B& b, const attachmodel::Part& part, int optic, double y, d
     }
 }
 
+// Aimed through a scope, nothing of the gun itself stands in the picture: a front sight post, a folded sight or a
+// gas block ahead of the ocular lies inside the cone the eye looks down, and through a real scope it is a blur you
+// do not see. Every polygon already built that reaches into that cone, ahead of the ocular bore, is left out (the
+// rest of it would be hidden behind the scope's own body anyway).
+void clearScopePicture(B& b, double aimCm, double zOc, double relief, double boreR, double boreLen) {
+    const double zb = zOc + boreLen - 0.2;
+    const double tanCut = boreR / (relief + boreLen);
+    auto inPicture = [&](const m3::Poly3& q) {
+        bool inside = false;
+        for (int c = 0; c < q.n; c++) {
+            const double cx = q.p[c].x / kCm, cy = q.p[c].y / kCm, cz = q.p[c].z / kCm;
+            if (cz < zb) {
+                return false;   // beside or behind the ocular: outside the picture
+            }
+            inside = inside || std::hypot(cx, cy - aimCm) <= tanCut * (cz - (zOc - relief));
+        }
+        return inside;
+    };
+    b.M.polys.erase(std::remove_if(b.M.polys.begin(), b.M.polys.end(), inPicture), b.M.polys.end());
+}
+
+// Aimed through a dot sight, the gun's own iron sights are folded out of the way: every polygon already built that
+// comes within `radius` cm of the optic's sight line, or stands above it over the middle of the gun (a rear ring,
+// its ears, a fixed front sight tower taller than a low dot sight) is left out. The sight line of an optic is well
+// above the rail, so nothing else of the gun is there.
+void clearSightLine(B& b, double aimCm, double radius) {
+    auto onLine = [&](const m3::Poly3& q) {
+        for (int c = 0; c < q.n; c++) {
+            const double x = q.p[c].x / kCm, up = q.p[c].y / kCm - aimCm;
+            if (std::hypot(x, up) <= radius || (std::fabs(x) <= radius && up > 0)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    b.M.polys.erase(std::remove_if(b.M.polys.begin(), b.M.polys.end(), onLine), b.M.polys.end());
+}
+
 // The reticle, drawn on the glass at the front of the ocular bore: flat dark lines (style 0: heavy posts, a fine centre
 // and mil dots; style 1: a red chevron with a fine cross). Sized to the bore, so it scales with the picture.
 void addReticle(B& b, int style, double zr, double aim, double R) {
@@ -297,7 +335,8 @@ struct OpticFit {
 OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, bool mini = false, bool aimed = false) {
     const RGBA fr(52, 54, 62);
     // A handgun's red dot is the small slide-mounted model (micro_dot); any other optic on a handgun keeps the built-in one.
-    const attachmodel::Part* filePart = mini ? ((optic == attach::RED_DOT || optic == attach::MICRO_DOT) && tFileAttachments ? attachmodel::micro() : nullptr)
+    // (The open reflex sight too: it has no built-in handgun model, and fell through to a scope's.)
+    const attachmodel::Part* filePart = mini ? ((optic == attach::RED_DOT || optic == attach::MICRO_DOT || optic == attach::REFLEX) && tFileAttachments ? attachmodel::micro() : nullptr)
                                              : fileAttach(optic);
     if (const attachmodel::Part* part = filePart) {
         // A model file: its mount on the rail, its middle where the built-in sight's middle is.
@@ -313,6 +352,7 @@ OpticFit fitOptic(B& b, int optic, double baseY, double z0, bool sniperLong, boo
             const double boreR = combat ? 1.2 : 1.7, boreLen = combat ? 3.3 : 4.0;
             const double zOc = zc - part->length * 0.5;
             if (aimed) {
+                clearScopePicture(b, aim, zOc, relief, boreR, boreLen);
                 addScopeThrough(b, *part, optic, baseY, zc, aim, relief, boreR, boreLen);
                 addReticle(b, attach::def(optic).scopeStyle, zOc + boreLen - 0.1, aim, boreR * 0.96);
             } else {
@@ -1738,6 +1778,9 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         SkinScope skin(b, p, attach::OPTIC);
         const bool sniperLong = st == loadout::GunStyle::Sniper;
         const double z0 = (s.optic == 2 ? -2.0 : 0.5) + opticSlide;
+        if (p.aimed && opticId != attach::IRON_SIGHTS && fileAttach(opticId)) {
+            clearSightLine(b, railTop + fileAttach(opticId)->sightY, 0.9);
+        }
         const OpticFit of = fitOptic(b, opticId, railTop, z0, sniperLong, false, p.aimedScope);
         aimH = of.aimH;
         // Slid forward or back, the optic keeps the same distance from the eye: the gun comes with it. (A scope or combat

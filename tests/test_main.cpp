@@ -786,6 +786,36 @@ struct GameTest {
     // Smoke clouds and the soldiers' line of sight through them.
     std::vector<SmokeCloud>& smokes() { return game.smokes; }
     bool sightClear(double x1, double y1, double x2, double y2) { return game.sightLos(x1, y1, x2, y2); }
+    // Aimed down the sights: how far (pixels) the view stays open above the aim point. Arcs above the aim point
+    // (within 40 degrees of straight up, so the ears of a notch sight beside the post do not count) are tried at growing radii; the answer is the first radius where the held gun covers more
+    // than a quarter of the arc (the rim of a ring sight or an optic's tube), or 80 when nothing does. An open
+    // sight tops out at the aim point, so it reports 80; a plate with a pinhole reports the pinhole's radius; an
+    // optic with a solid window reports almost nothing.
+    double aimOpenRadius() {
+        game.ads01 = 1.0;
+        const Game::ViewmodelSetup vs = game.viewmodelSetup();
+        m3::RasterOut out;
+        m3::Light light = vs.light;
+        light.perPixel = true;
+        if (!m3::rasterize(vs.gun.model, vs.xf, vs.cam, light, cfg::WIDTH, cfg::HEIGHT, nullptr, 1.0, out, {})) {
+            return 80.0;
+        }
+        for (int radius = 10; radius < 80; radius += 2) {   // (from 10: an optic's own red dot sits at the aim point)
+            int covered = 0, total = 0;
+            for (int deg = 50; deg <= 130; deg += 4) {
+                const int x = static_cast<int>(cfg::WIDTH / 2.0 + std::cos(deg * 3.14159265 / 180.0) * radius) - out.x0;
+                const int y = static_cast<int>(cfg::HEIGHT / 2.0 - std::sin(deg * 3.14159265 / 180.0) * radius) - out.y0;
+                total++;
+                if (x >= 0 && y >= 0 && x < out.w && y < out.h) {
+                    covered += (out.rgba[static_cast<size_t>(y) * out.w + x] >> 24) > 200;
+                }
+            }
+            if (covered * 4 > total) {
+                return radius;
+            }
+        }
+        return 80.0;
+    }
     std::vector<SpentStreak>& spentStreaks() { return game.spentStreaks; }
     static double streakLength(const Bullet& b, bool& fromGun) { return Game::streakLength(b, b.x, b.y, fromGun); }
     void shoot() {
@@ -6796,6 +6826,38 @@ TEST(a_laser_beam_is_hidden_where_the_gun_is_in_front_of_it) {
     CHECK(m3::visibleRuns(out, 10, 150, 0.01, 90, 150, 0.0).size() == 1);
     out.invZ.clear();
     CHECK(m3::visibleRuns(out, 10, 50, 0.01, 90, 50, 0.0).size() == 1);
+}
+
+TEST(every_sight_can_be_seen_through_when_aiming) {
+    // Every gun with its own sights, and with every optic it takes: just above the aim point the view is open.
+    const int optics[] = {attach::NONE, attach::RED_DOT, attach::HOLO, attach::ACOG, attach::SCOPE4, attach::SCOPE6,
+                          attach::SCOPE8, attach::IRON_SIGHTS, attach::MICRO_DOT, attach::LPVO, attach::REFLEX,
+                          attach::PRISM_2X};
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        for (int optic : optics) {
+            if (optic != attach::NONE && !attach::fits(w, optic)) {
+                continue;
+            }
+            GameTest t;
+            t.setMap({});
+            t.profile().money = 100000;
+            if (optic != attach::NONE && !t.profile().buyOrFit(w, optic)) {
+                continue;
+            }
+            loadout::Loadout k;
+            (loadout::def(w).primary ? k.primary : k.secondary) = w;
+            t.applyKit(k);
+            t.select(loadout::def(w).primary ? 0 : 1);
+            const double open = t.aimOpenRadius();
+            if (std::getenv("SIGHT_REPORT")) {
+                std::printf("sight %-16s optic %2d  open %.0f\n", loadout::def(w).name, optic, open);
+            }
+            // (Before the fix the plate sights measured 4 to 18 here and the solid windows 4; the M24's small folding
+            // frame sight is the lowest sound one, at 18.)
+            CHECK_MSG(open >= 18, "%s with optic %d: the view is open only %.0f px above the aim point", loadout::def(w).name,
+                      optic, open);
+        }
+    }
 }
 
 TEST(the_kit_summary_never_covers_a_gun_list) {

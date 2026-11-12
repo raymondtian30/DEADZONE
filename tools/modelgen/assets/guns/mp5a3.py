@@ -40,8 +40,10 @@ def build():
         body.add(cyl((x, -14, -16), (x, 14, -16), 2.2), "steel")            # trigger group pins
     # Drum rear sight.
     body.add(box(-92, -66, -12, 12, RC_Z + RC_R, RC_Z + RC_R + 8), "steel_black")
-    body.add(cyl((-82, -12, 44), (-82, 12, 44), 9.0), "steel_black")       # rotary drum, top at 53 mm
-    body.add(cut(box(-84, -80, -2.5, 2.5, 50, 56), box(-86, -78, -1.0, 1.0, 50, 57)), "steel_black")
+    # (The drum sits under the sight line with a thin aperture ring standing on it. Its top used to be on the
+    # sight line with a slotted block above: aiming, the drum filled the view.)
+    body.add(cyl((-82, -12, 40), (-82, 12, 40), 6.5), "steel_black")       # rotary drum, top at 46.5 mm
+    body.add(tube(-83.5, -80.5, 6.6, z=53, rin=5.0), "steel_black")        # aperture ring on the sight line (53 mm)
 
     # ---- cocking tube, barrel, handguard, front sight ----
     body.add(tube(REC_F - 20, 288, 11.0, z=RC_Z + 8), "steel_black")       # cocking tube over the barrel
@@ -99,7 +101,7 @@ def build():
         body.add(grip_ridges(lambda z: -52 + (z + 30) * 0.3625 + 5, lambda z: -24 + (z + 60) * 0.46 - 4,
                              [-62, -70, -78, -86, -94, -102], sd * 14.0, side=sd), "polymer")
         body.add(screw_heads([(-60, RC_Z - 8), (110, RC_Z - 8)], sd * RC_R, side=sd, r=1.9), "steel")
-    body.add(cyl((-82, -9.5, 44), (-82, 9.5, 44), 9.6), "steel_dark")              # drum sight face
+    body.add(cyl((-82, -9.5, 40), (-82, 9.5, 40), 6.9), "steel_dark")              # drum sight face
     body.add(swivel(REC_F + 8, -22), "steel")                                       # front sling loop
 
     a.align = {"bore_y": 0, "rail_top": 0.034, "sight_y": 0.053, "rail_z0": 0.156, "rail_z1": 0.26, "rail_side": 0.019, "rail_under": -0.018}

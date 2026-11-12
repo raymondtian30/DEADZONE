@@ -24,7 +24,8 @@ def build():
     body.add(rounded(cover, 2.0, axis="x"), "steel_black")
     # Rear sight on the cover: a ladder base with a notch at the sight line.
     body.add(box(-60, -20, -8, 8, 28, 36), "steel_black")
-    body.add(cut(box(-48, -40, -8, 8, 36, SIGHT + 6), box(-50, -38, -1.4, 1.4, SIGHT - 2, SIGHT + 8)), "steel_black")
+    # (The leaf tops out at the sight line with an open notch: it used to stand 6 mm above the line with a slit.)
+    body.add(cut(box(-48, -40, -8, 8, 36, SIGHT), box(-50, -38, -1.8, 1.8, SIGHT - 3, SIGHT + 1)), "steel_black")
     body.add(box(160, 230, -W - 3, -W, -8, 4), "steel_black")              # side mount rail (dovetail)
     guard = slab([(-30, -42), (34, -42), (30, -54), (14, -62), (-28, -62)], -4.5, 4.5)
     body.add(cut(guard, slab([(-26, -44), (28, -44), (12, -56), (-24, -56)], -5, 5)), "steel_black")

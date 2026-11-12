@@ -517,6 +517,7 @@ gunmodel::Params Game::viewmodelParams() const {
     p.fit = slotFit[player.weapon];
     const loadout::WeaponDef& wd = wdef();
     p.suppressor = suppressedNow();
+    p.aimed = ads01 > 0.7 && !thirdPerson;
     p.aimedScope = wdef().scoped && ads01 > 0.7 && !thirdPerson;   // looking through the ocular: no tube in the picture
     p.magnifierIn = magIn[player.weapon];
     p.magnifierView = p.magnifierIn && ads01 > 0.7 && !thirdPerson;   // looking through the magnifier: its tube is left out
@@ -846,7 +847,7 @@ void gunKey(const gunmodel::Params& p, std::vector<uint8_t>& k) {
     }
     put(p.fit.opticSlide); put(p.fit.laserSlide); put(p.fit.laserSide); put(p.fit.gripSlide); put(p.fit.lightSlide);
     put(p.fit.lightSide); put(p.fit.magnifierSlide);
-    put(p.magnifierIn); put(p.magnifierView); put(p.aimedScope); put(p.fileAttachments); put(p.fileModels);
+    put(p.magnifierIn); put(p.magnifierView); put(p.aimed); put(p.aimedScope); put(p.fileAttachments); put(p.fileModels);
     put(p.glove.r); put(p.glove.g); put(p.glove.b); put(p.glove.a);
     put(p.sleeve.r); put(p.sleeve.g); put(p.sleeve.b); put(p.sleeve.a);
 }

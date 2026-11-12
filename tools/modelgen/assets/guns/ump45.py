@@ -30,8 +30,11 @@ def build():
         body.add(rot(picatinny(130, REC_F - 6, 17.0, height=6.0), "x", deg), "polymer_dark")
     body.add(rot(picatinny(126, REC_F - 6, 22.0, height=6.0), "x", 180), "polymer_dark")
     # Sights: a rear drum aperture and a hooded front post at the front of the receiver.
-    body.add(cut(box(REC_R + 12, REC_R + 34, -10, 10, RAIL_Z + 7, SIGHT + 7),
-                 cyl((REC_R + 8, 0, SIGHT), (REC_R + 38, 0, SIGHT), 2.0)), "polymer_dark")
+    # (A low base with a thin ghost ring on two ears, not a tall block with a pinhole: that hid the target.)
+    body.add(box(REC_R + 12, REC_R + 34, -10, 10, RAIL_Z + 7, SIGHT - 9), "polymer_dark")
+    body.add(tube(REC_R + 21, REC_R + 24, 6.6, z=SIGHT, rin=5.0), "steel_black")
+    for sd in (-1, 1):
+        body.add(box(REC_R + 21, REC_R + 24, sd * 5.0 if sd > 0 else -6.6, 6.6 if sd > 0 else -5.0, SIGHT - 9, SIGHT), "steel_black")
     # The hood's ears stop just under the post's tip, so nothing out front stands above the sight line.
     hood = cut(box(REC_F - 24, REC_F - 6, -9, 9, RAIL_Z, SIGHT - 0.5), box(REC_F - 26, REC_F - 4, -6.5, 6.5, RAIL_Z + 4, SIGHT + 4))
     body.add(hood, "polymer_dark")

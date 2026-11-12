@@ -2,7 +2,7 @@
  "name": "ump45",
  "kind": "gun",
  "parts": {
-  "body": 3768,
+  "body": 3916,
   "muzzle": 256,
   "mag": 364,
   "mag_extended": 376,

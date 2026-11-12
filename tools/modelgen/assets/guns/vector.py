@@ -27,8 +27,10 @@ def build():
     body.add(rot(picatinny(110, REC_F - 4, 12.0, height=6.0), "x", 180), "polymer_dark")   # about 62 mm, like the real one
     # Flip-up sights.
     body.add(box(REC_R + 8, REC_R + 24, -9, 9, RAIL_Z + 7, RAIL_Z + 14), "steel_black")
-    body.add(cut(box(REC_R + 12, REC_R + 20, -7, 7, RAIL_Z + 14, SIGHT + 6),
-                 cyl((REC_R + 8, 0, SIGHT), (REC_R + 24, 0, SIGHT), 1.8)), "steel_black")
+    # (A thin ghost ring on two ears, not a plate with a pinhole: close to the eye a plate hides the target.)
+    body.add(tube(REC_R + 14, REC_R + 17, 6.6, z=SIGHT, rin=5.0), "steel_black")
+    for sd in (-1, 1):
+        body.add(box(REC_R + 14, REC_R + 17, sd * 5.0 if sd > 0 else -6.6, 6.6 if sd > 0 else -5.0, RAIL_Z + 14, SIGHT), "steel_black")
     body.add(box(REC_F - 20, REC_F - 6, -8, 8, RAIL_Z + 7, RAIL_Z + 14), "steel_black")
     for sd in (-1, 1):
         body.add(box(REC_F - 16, REC_F - 10, sd * 6 - 1.2, sd * 6 + 1.2, RAIL_Z + 14, SIGHT - 1), "steel_black")

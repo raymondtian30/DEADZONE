@@ -2,7 +2,7 @@
  "name": "mp7",
  "kind": "gun",
  "parts": {
-  "body": 2868,
+  "body": 3004,
   "muzzle": 256,
   "mag": 304,
   "mag_extended": 316,

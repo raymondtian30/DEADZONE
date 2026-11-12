@@ -13,12 +13,13 @@ def build():
     base = slab([(-23, 0), (23, 0), (23, 6), (16, 9), (-17, 9), (-23, 6)], -12, 12)
     p.add(rounded(base, 1.0, axis="x"), "alu_black")
     for y0, y1 in ((-12, -9.5), (9.5, 12)):
-        post = slab([(-12, 6), (22, 6), (23, 24), (-12, 24)], y0, y1)   # side posts framing the window
+        post = slab([(-12, 6), (22, 6), (23, 30), (-12, 30)], y0, y1)   # side posts framing the window
         p.add(rounded(post, 0.8, axis="x"), "alu_black")
-    hood = slab_yz([(-12, 21.5), (12, 21.5), (12, 26), (9, 27.5), (-9, 27.5), (-12, 26)], -14, 23)
+    # (A taller window: 12 mm of open glass above the dot. With 6 mm the hood sat just over the aim point.)
+    hood = slab_yz([(-12, 27.5), (12, 27.5), (12, 32), (9, 33.5), (-9, 33.5), (-12, 32)], -14, 23)
     p.add(rounded(hood, 1.0, axis="x"), "alu_black")
     # The lens is only a thin rim: the window must stay clear to look through (the game draws the dot in it).
-    p.add(cut(box(20, 22, -9.5, 9.5, 8.5, 22), box(19, 23, -8.3, 8.3, 9.7, 21)), "glass_amber")
+    p.add(cut(box(20, 22, -9.5, 9.5, 8.5, 28), box(19, 23, -8.3, 8.3, 9.7, 27)), "glass_amber")
     p.add(cyl((-3, 12, 15), (-3, 15, 15), 2.5), "steel_black")              # brightness button
     a.align = {"sight_y": WINDOW / 1000, "scale_cm": 100}
     return a

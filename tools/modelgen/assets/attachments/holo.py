@@ -22,7 +22,8 @@ def build():
     p.add(bevel(rounded(hood, 1.5, axis="x"), 0.8), "alu_black")
     p.add(cyl((-14, 0, 22), (-30, 0, 22), 8.5), "alu_black")                       # battery tube cap
     p.add(cut(cyl((-30, 0, 22), (-33, 0, 22), 8.0), cyl((-34, -1, 22), (-29, 1, 22), 2.0)), "steel_black")
-    p.add(box(30, 34, -15, 15, 22, 48), "glass")                                  # front lens (tinted)
+    # (The front lens is its tinted edge only: a solid pane is drawn opaque and hid the target.)
+    p.add(cut(box(30, 34, -15, 15, 22, 48), box(29, 35, -13.6, 13.6, 23.4, 46.6)), "glass")
     p.add(cut(box(-2, 0, -15.5, 15.5, 22, 48), box(-3, 1, -14, 14, 23.5, 46.5)), "glass")   # window edge tint
     p.add(cyl((20, -19, 40), (20, -23, 40), 3.5), "steel_black")           # side screw
     p.add(box(30, 46, -18, -14, 2, 12), "steel_black")                      # cross-bolt

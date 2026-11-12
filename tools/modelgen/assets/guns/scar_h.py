@@ -29,8 +29,10 @@ def build():
     body.add(rot(picatinny(150, UP_F - 4, 12.0, height=8.0), "x", 180), "alu_tan")      # under rail
     # Folding sights on the top rail: rear aperture and front post (sight line 66 mm).
     body.add(box(UP_R + 12, UP_R + 34, -11, 11, RAIL_Z + 9, RAIL_Z + 18), "steel_black")
-    body.add(cut(box(UP_R + 18, UP_R + 26, -8, 8, RAIL_Z + 18, 70), cyl((UP_R + 14, 0, 66), (UP_R + 30, 0, 66), 2.0)),
-             "steel_black")
+    # (A thin ghost ring on two ears, not a plate with a pinhole: close to the eye a plate hides the target.)
+    body.add(tube(UP_R + 20, UP_R + 23, 6.6, z=66, rin=5.0), "steel_black")
+    for sd in (-1, 1):
+        body.add(box(UP_R + 20, UP_R + 23, sd * 5.0 if sd > 0 else -6.6, 6.6 if sd > 0 else -5.0, RAIL_Z + 18, 66), "steel_black")
     body.add(box(UP_F - 26, UP_F - 6, -11, 11, RAIL_Z + 9, RAIL_Z + 18), "steel_black")
     body.add(box(UP_F - 19, UP_F - 13, -1.2, 1.2, RAIL_Z + 18, 66), "steel_black")
 

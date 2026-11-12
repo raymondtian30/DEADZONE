@@ -2,7 +2,7 @@
  "name": "vector",
  "kind": "gun",
  "parts": {
-  "body": 3080,
+  "body": 3216,
   "muzzle": 256,
   "mag": 364,
   "mag_extended": 376,
