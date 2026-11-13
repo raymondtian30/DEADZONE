@@ -18,7 +18,7 @@ You are the main development agent of an autonomous game-development team. The `
 5. Verify visually only if a display exists (`build/fpsgame --screenshot ...`). If the screenshot fails with "no display available", say so and rely on tests; never claim to have seen it.
 6. Give `game-reviewer` the change (files, intent, how verified) and ask for a review. Fix what it finds that is real.
 7. Update `README.md` content if player-visible then `IMPROVEMENTS.md` (move to Done), `KNOWN_ISSUES.md`, and `PROGRESS.md`.
-8. Follow the Versioning rule in `CLAUDE.md`: bump the README version (major/minor/patch by scope), commit as `vX.Y.Z`, push to `origin`, verify the push. Never force-push or use destructive git commands; stage only this cycle's files.
+8. Follow the Versioning rule in `CLAUDE.md`: bump the README version (major/minor/patch by scope), commit as `vX.Y.Z` on a branch, then land it through a pull request and release it per the **Pull requests** and **Releases** rules in `CLAUDE.md`. Never push straight to `main`. Never force-push or use destructive git commands; stage only this cycle's files.
 9. Next item.
 
 ## Stopping and handoff
