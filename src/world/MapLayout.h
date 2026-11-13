@@ -47,6 +47,8 @@ inline constexpr uint8_t kTintVoid = 0x80;
 inline constexpr uint8_t kTintCarGlassOut = 0x08;
 // WallMat::Car can also be a parked six-wheel military cargo truck.
 inline constexpr uint8_t kTintTruck = 0x10;
+// WallMat::Container can represent a prefabricated field office instead of a freight container.
+inline constexpr uint8_t kTintSiteCabin = 0x08;
 // The same bit on WallMat::Rock: one ring of a hill, a step of a slope that soldiers walk up and down like the player
 // (it is open to the nav grid and to their movement; it still blocks sight and rounds below its top). Bits 0..2 are
 // the rock's look (6 ledge, 7 earth bank).

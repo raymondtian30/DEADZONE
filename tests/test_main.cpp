@@ -12677,15 +12677,22 @@ TEST(outside_surrounds_every_layout) {
             const int margins[4] = {c.y, L.width - c.x - c.width, L.height - c.y - c.height, c.x};
             CHECK_MSG(margins[L.fieldSide] > 2000, "layout %d field %d", layout, L.fieldSide);
             CHECK(L.baseZone == ZoneType::Field && !L.zones.empty() && L.zones[0].r.x == c.x && L.zones[0].r.width == c.width);
-            int fieldTrucks = 0;
+            int fieldTrucks = 0, fieldCabins = 0;
             for (size_t i = 0; i < L.walls.size(); ++i) {
                 if (L.wallMat[i] == WallMat::Car && (L.wallTint[i] & kTintTruck)) {
                     ++fieldTrucks;
                     CHECK(!c.intersects(L.walls[i]));
                 }
+                if (L.wallMat[i] == WallMat::Container && (L.wallTint[i] & kTintSiteCabin)) {
+                    ++fieldCabins;
+                    CHECK(!c.intersects(L.walls[i]));
+                    CHECK(L.walls[i].width == 480 && L.walls[i].height == 216);
+                }
             }
             CHECK_MSG(fieldTrucks == 1, "layout %d seed %llu: %d parked field trucks", layout,
                       static_cast<unsigned long long>(seed), fieldTrucks);
+            CHECK_MSG(fieldCabins <= 1, "layout %d seed %llu: %d field offices", layout,
+                      static_cast<unsigned long long>(seed), fieldCabins);
             // The start is outside, out in the field half of the map.
             CHECK_MSG(!c.contains(L.spawn.x, L.spawn.y), "layout %d", layout);
             const double toField[4] = {L.spawn.y, L.width - L.spawn.x, L.height - L.spawn.y, L.spawn.x};

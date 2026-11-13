@@ -1,9 +1,11 @@
 """Blender (headless) script: turn a downloaded glTF model into the game's world-model files.
 
-    blender --background --factory-startup --python tools/blender/convert_world_model.py -- in.gltf out_dir name budget
+    blender --background --factory-startup --python tools/blender/convert_world_model.py -- in.gltf out_dir name budget [lod] [rot90] [only=ObjectName]
 
 Reads in.gltf (with its textures beside it), joins its meshes, triangulates, reduces it to about `budget` triangles
 when it has more, moves it so it stands on z = 0 centred on the origin (Blender's axes: z up, metres), and writes
+
+`rot90` turns a source whose length points along -Y to face +X; `only=` extracts one object from a modular kit.
 
     out_dir/name.mdl          the mesh, one sub-mesh per material (format below)
     out_dir/name_<k>_c.png    sub-mesh k's colour (PNG is supported by the game's raylib build)
@@ -22,13 +24,19 @@ import numpy as np
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, out_dir, name, budget = argv[0], argv[1], argv[2], int(argv[3])
-LOD = len(argv) > 4 and argv[4] == "lod"   # write only name_lod.mdl (it uses name's textures)
+LOD = "lod" in argv[4:]   # write only name_lod.mdl (it uses name's textures)
+ROT90 = "rot90" in argv[4:]  # source length along -Y, destination length along +X
+ONLY = next((flag[5:] for flag in argv[4:] if flag.startswith("only=")), None)
 NORMAL_SIZE = 512
 COLOR_SIZE = 512
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
 objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+if ONLY:
+    objs = [o for o in objs if o.name == ONLY]
+    for other in [o for o in bpy.context.scene.objects if o.type == "MESH" and o not in objs]:
+        bpy.data.objects.remove(other, do_unlink=True)
 if not objs:
     print("no meshes in", src)
     sys.exit(2)
@@ -40,6 +48,9 @@ bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
 if len(objs) > 1:
     bpy.ops.object.join()
 ob = bpy.context.view_layer.objects.active
+if ROT90:
+    from mathutils import Matrix
+    ob.matrix_world = Matrix.Rotation(1.5707963267948966, 4, "Z") @ ob.matrix_world
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
 # glTF meshes come split along every UV seam and hard edge: weld them first, or the reduction stalls at the seams.

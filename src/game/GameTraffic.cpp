@@ -538,7 +538,7 @@ void Game::standByFieldTruck() {
                 const double side = alongX ? std::abs(py - cy) : std::abs(px - cx);
                 const double end = alongX ? std::abs(px - cx) : std::abs(py - cy);
                 const int score = visible * 100 - static_cast<int>(d / 20.0) +
-                                  static_cast<int>((side - end) / 5.0);
+                                  static_cast<int>((side + end * 0.4) / 5.0);
                 if (score > best) {
                     best = score;
                     bestX = px;
