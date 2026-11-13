@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstddef>
 #include <cstring>
+#include <fstream>
 #include <string>
 
 #include "raylib.h"
@@ -55,6 +56,7 @@ constexpr int kPhotoPainted[kMatCount] = {0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0,
 constexpr float kDetile[kMatCount] = {0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0};
 float gScale[kMatCount];   // what the shader is given: kScale, or kPhotoScale where a photo loaded
 std::string gTextureDir;
+std::string gSkinPath;
 
 // ------------------------------------------------------------ shaders
 
@@ -65,8 +67,14 @@ layout(location = 2) in vec4 aCol;
 layout(location = 3) in float aMat;
 layout(location = 4) in float aGlow;
 layout(location = 5) in vec3 aModel;
+layout(location = 6) in vec4 aBone;
+layout(location = 7) in vec4 aWeight;
 uniform mat4 uVP;
 uniform mat4 uSunVP;
+uniform int uSkin;
+uniform mat4 uActor;
+uniform mat4 uBones[15];
+uniform vec3 uSkinColor[6];
 out vec3 vPos;
 out vec3 vNrm;
 out vec4 vCol;
@@ -76,15 +84,28 @@ out vec4 vSun;
 out vec2 vModelUV;
 flat out float vModelTex;
 void main() {
-    vPos = aPos;
-    vNrm = aNrm;
+    vec4 p = vec4(aPos, 1.0);
+    vec3 n = aNrm;
+    if (uSkin != 0) {
+        mat4 skin = uBones[int(aBone.x)] * aWeight.x + uBones[int(aBone.y)] * aWeight.y
+                  + uBones[int(aBone.z)] * aWeight.z + uBones[int(aBone.w)] * aWeight.w;
+        p = uActor * skin * p;
+        n = mat3(uActor * skin) * n;
+    }
+    vPos = p.xyz;
+    vNrm = normalize(n);
     vCol = aCol;
     vMatRaw = int(aMat + 0.5);
+    if (uSkin != 0) {
+        int region = clamp(vMatRaw / 128, 0, 5);
+        vCol.rgb = uSkinColor[region];
+        vMatRaw = vMatRaw % 64;
+    }
     vGlow = aGlow;
-    vSun = uSunVP * vec4(aPos + aNrm * 2.0, 1.0);
+    vSun = uSunVP * vec4(vPos + vNrm * 2.0, 1.0);
     vModelUV = aModel.xy;
     vModelTex = aModel.z;
-    gl_Position = uVP * vec4(aPos, 1.0);
+    gl_Position = uVP * vec4(vPos, 1.0);
 }
 )";
 
@@ -562,7 +583,12 @@ layout(location = 2) in vec4 aCol;
 layout(location = 3) in float aMat;
 layout(location = 4) in float aGlow;
 layout(location = 5) in vec3 aModel;
+layout(location = 6) in vec4 aBone;
+layout(location = 7) in vec4 aWeight;
 uniform mat4 uSunVP;
+uniform int uSkin;
+uniform mat4 uActor;
+uniform mat4 uBones[15];
 out vec2 vCard;
 flat out int vLeaf;
 flat out float vModelTex;
@@ -571,7 +597,13 @@ void main() {
     vLeaf = int(aMat + 0.5) % 64 == 20 ? 1 : 0;
     if (aModel.z < -1.5) vCard = aModel.xy;
     vModelTex = aModel.z;
-    gl_Position = uSunVP * vec4(aPos, 1.0);
+    vec4 p = vec4(aPos, 1.0);
+    if (uSkin != 0) {
+        mat4 skin = uBones[int(aBone.x)] * aWeight.x + uBones[int(aBone.y)] * aWeight.y
+                  + uBones[int(aBone.z)] * aWeight.z + uBones[int(aBone.w)] * aWeight.w;
+        p = uActor * skin * p;
+    }
+    gl_Position = uSunVP * p;
 }
 )";
 
@@ -1077,6 +1109,55 @@ struct GpuMesh {
     }
 };
 
+struct SkinVert {
+    float x,y,z,nx,ny,nz;
+    uint8_t r,g,b,a;
+    float mat;
+    uint8_t bone[4];
+    float weight[4];
+};
+static_assert(sizeof(SkinVert) == 52, "MHSK vertex layout changed");
+
+struct SkinMesh {
+    GLuint vao=0,vbo=0;
+    GLsizei count=0;
+    void load(const std::string& path) {
+        std::ifstream f(path, std::ios::binary);
+        char magic[4]{}; uint32_t version=0,n=0;
+        if (!f.read(magic,4) || std::memcmp(magic,"MHSK",4)!=0 ||
+            !f.read(reinterpret_cast<char*>(&version),4) ||
+            !f.read(reinterpret_cast<char*>(&n),4) || version!=1 || n==0 || n>300000 || n%3) return;
+        float pivots[kSoldierBones*3];
+        if (!f.read(reinterpret_cast<char*>(pivots),sizeof(pivots))) return;
+        std::vector<SkinVert> data(n);
+        if (!f.read(reinterpret_cast<char*>(data.data()),static_cast<std::streamsize>(n*sizeof(SkinVert)))) return;
+        for (const SkinVert& v : data) {
+            float sum=0;
+            for (int i=0;i<4;i++) {
+                if (v.bone[i]>=kSoldierBones || !std::isfinite(v.weight[i]) || v.weight[i]<0) return;
+                sum+=v.weight[i];
+            }
+            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
+                !std::isfinite(v.nx) || !std::isfinite(v.ny) || !std::isfinite(v.nz) ||
+                std::fabs(sum-1.0f)>0.005f) return;
+        }
+        glGenVertexArrays(1,&vao); glGenBuffers(1,&vbo);
+        glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER,vbo);
+        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(data.size()*sizeof(SkinVert)),data.data(),GL_STATIC_DRAW);
+        const GLsizei s=sizeof(SkinVert);
+        glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,x)));
+        glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,nx)));
+        glEnableVertexAttribArray(2); glVertexAttribPointer(2,4,GL_UNSIGNED_BYTE,GL_TRUE,s,reinterpret_cast<void*>(offsetof(SkinVert,r)));
+        glEnableVertexAttribArray(3); glVertexAttribPointer(3,1,GL_FLOAT,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,mat)));
+        glEnableVertexAttribArray(6); glVertexAttribPointer(6,4,GL_UNSIGNED_BYTE,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,bone)));
+        glEnableVertexAttribArray(7); glVertexAttribPointer(7,4,GL_FLOAT,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,weight)));
+        glDisableVertexAttribArray(4); glVertexAttrib1f(4,0);
+        glDisableVertexAttribArray(5); glVertexAttrib3f(5,0,0,-1);
+        count=static_cast<GLsizei>(n);
+    }
+    void draw() const { if(count) {glBindVertexArray(vao);glDrawArrays(GL_TRIANGLES,0,count);} }
+};
+
 GLuint makeTexture2D(GLint internalFormat, int w, int h, GLenum format, GLenum type, const void* data, GLint filter) {
     GLuint t = 0;
     glGenTextures(1, &t);
@@ -1107,6 +1188,8 @@ struct Renderer::Impl {
     GpuMesh stat, dyn, glass;   // glass: the static mesh's panes, drawn last and see-through
     GpuMesh leaves;             // the static mesh's leaf cards: drawn by leafProg (the only program that discards)
     GpuMesh veil;               // see-through mist and dust (vertex alpha is the cover), drawn blended before the glass
+    SkinMesh skin;
+    std::vector<SkinActor> actors;
     std::vector<uint32_t> readColor;
     std::vector<float> readDepth;
     // The last submitted frame, read back in finish() once its fence has passed.
@@ -1143,6 +1226,7 @@ bool Renderer::Impl::init() {
     }
     glGenVertexArrays(1, &skyVao);
     buildMaterials();
+    skin.load(gSkinPath);
 
     glGenFramebuffers(1, &shadowFbo);
     glGenTextures(1, &shadowTex);
@@ -1175,6 +1259,7 @@ bool Renderer::Impl::init() {
 // down the image, as the procedural normals) and roughness (-> gloss) at kTex. Where the game colours the material
 // itself (tint, e.g. painted plaster), the photo is turned to grey detail around a light mean so that colour shows.
 void setTextureDir(const std::string& dir) { gTextureDir = dir; }
+void setSoldierSkinPath(const std::string& path) { gSkinPath = path; }
 
 void Renderer::Impl::uploadModelTextures() {
     const auto& paths = worldmodel::texturePaths();
@@ -1401,6 +1486,10 @@ bool Renderer::ready() {
     return impl_->ok;
 }
 
+bool Renderer::skinReady() { return ready() && impl_->skin.count > 0; }
+
+void Renderer::setSoldiers(const std::vector<SkinActor>& actors) { impl_->actors = actors; }
+
 void Renderer::setStatic(const MeshData& m) {
     if (!ready()) {
         return;
@@ -1573,6 +1662,20 @@ void Renderer::submit(const View& v) {
                                {lf[0] * sz, lf[1] * sz, lf[2] * sz, -czl * sz},
                                {0, 0, 0, 1}};
     const M4 sunVP = fromRows(srows);
+    auto drawActors = [&](GLuint prog) {
+        if (I.skin.count == 0 || I.actors.empty()) return;
+        glUniform1i(I.loc(prog,"uSkin"),1);
+        for (const SkinActor& a : I.actors) {
+            const float c=std::cos(a.facing),s=std::sin(a.facing),h=a.height;
+            const float ar[4][4]={{-s*h,c*h,0,a.x},{c*h,s*h,0,a.y},{0,0,h,a.z},{0,0,0,1}};
+            const M4 actor=fromRows(ar);
+            glUniformMatrix4fv(I.loc(prog,"uActor"),1,GL_FALSE,actor.m);
+            glUniformMatrix4fv(I.loc(prog,"uBones[0]"),kSoldierBones,GL_FALSE,a.bones.data());
+            if (prog == I.mainProg) glUniform3fv(I.loc(prog,"uSkinColor[0]"),6,a.colors.data());
+            I.skin.draw();
+        }
+        glUniform1i(I.loc(prog,"uSkin"),0);
+    };
 
     // --perf: GPU time of the world pass, read back in finish() (the fence has passed by then).
     if (perf::enabled()) {
@@ -1596,10 +1699,12 @@ void Renderer::submit(const View& v) {
     if (v.sunShadow > 0.01f) {
         glUseProgram(I.shadowProg);
         glUniformMatrix4fv(I.loc(I.shadowProg, "uSunVP"), 1, GL_FALSE, sunVP.m);
+        glUniform1i(I.loc(I.shadowProg,"uSkin"),0);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(1.5f, 3.0f);
         I.stat.draw();
         I.dyn.draw();
+        drawActors(I.shadowProg);
         if (I.shadowLeafProg != 0 && I.leaves.count > 0) {
             glUseProgram(I.shadowLeafProg);
             glUniformMatrix4fv(I.loc(I.shadowLeafProg, "uSunVP"), 1, GL_FALSE, sunVP.m);
@@ -1713,8 +1818,10 @@ void Renderer::submit(const View& v) {
     setupMain(I.mainProg);
     {
         const GLuint p = I.mainProg;
+        glUniform1i(I.loc(p,"uSkin"),0);
         I.stat.draw();
         I.dyn.draw();
+        drawActors(p);
         if (I.leafProg != 0 && I.leaves.count > 0) {
             setupMain(I.leafProg);   // the leaf cards, with their cut-out
             I.leaves.draw();

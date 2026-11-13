@@ -170,7 +170,7 @@ void Game::drawEnemies(Canvas& g) {
     }
 }
 
-void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy, double drop) {
+SoldierLook lookForEnemy(const Enemy& enemy) {
     static const SoldierLook kLooks[3] = {
         // Woodland, desert, urban.
         {RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56), RGBA(70, 78, 58),
@@ -180,6 +180,30 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         {RGBA(76, 82, 96), RGBA(50, 54, 66), RGBA(58, 62, 74), RGBA(40, 44, 50), RGBA(46, 50, 56),
          RGBA(26, 28, 32), RGBA(170, 126, 96)},
     };
+    SoldierLook look = kLooks[enemy.variant % 3];
+    look.hostile = true;
+    if (enemy.type == EnemyType::MachineGunner) {
+        look.uniform = RGBA(58, 60, 54);
+        look.uniformDark = RGBA(38, 40, 36);
+        look.pants = RGBA(48, 50, 46);
+        look.vest = RGBA(34, 36, 34);
+        look.helmet = RGBA(44, 48, 42);
+        look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Heavy);
+        look.pack = 0;
+    } else if (enemy.type == EnemyType::Sniper) {
+        look.uniform = RGBA(84, 98, 58);
+        look.uniformDark = RGBA(58, 70, 40);
+        look.pants = RGBA(74, 84, 52);
+        look.vest = RGBA(92, 96, 64);
+        look.helmet = RGBA(96, 104, 66);
+        look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Boonie);
+        look.face = 4;
+        look.pack = 3;
+    }
+    return look;
+}
+
+void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy, double drop) {
     const double wallH = enemyWallHeight(projScale(), distance);
     // Facing relative to the camera: front / side / back view and which
     // side of the screen the weapon points to.
@@ -243,28 +267,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         pose.shadowA = -1;
     }
 
-    SoldierLook look = kLooks[enemy.variant % 3];
-    look.hostile = true;
-    if (enemy.type == EnemyType::MachineGunner) {
-        // Heavy: dark fatigues, the visored helmet, a big pack for the belts.
-        look.uniform = RGBA(58, 60, 54);
-        look.uniformDark = RGBA(38, 40, 36);
-        look.pants = RGBA(48, 50, 46);
-        look.vest = RGBA(34, 36, 34);
-        look.helmet = RGBA(44, 48, 42);
-        look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Heavy);
-        look.pack = 0;
-    } else if (enemy.type == EnemyType::Sniper) {
-        // Ghillie greens, a boonie hat, face paint, no pack.
-        look.uniform = RGBA(84, 98, 58);
-        look.uniformDark = RGBA(58, 70, 40);
-        look.pants = RGBA(74, 84, 52);
-        look.vest = RGBA(92, 96, 64);
-        look.helmet = RGBA(96, 104, 66);
-        look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Boonie);
-        look.face = 4;
-        look.pack = 3;
-    }
+    SoldierLook look = lookForEnemy(enemy);
     if (pose.flash) {
         look.skin = pal::White;
     }
@@ -279,7 +282,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         g.setColor(RGBA(130, 14, 16, static_cast<int>(120 * pose.alpha)));
         g.fillOval(pose.x - w * 0.7, pose.feetY - w * 0.1, w * 1.4, w * 0.2);
     }
-    if (groundTilt->ok) {
+    if (groundTilt->ok && std::find(gpuSoldierActors.begin(), gpuSoldierActors.end(), &enemy) == gpuSoldierActors.end()) {
         drawSoldierShadow(g, pose);
     }
     groundTilt.reset();
@@ -293,7 +296,9 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         pose.rag = joints;
         facing = 0;
     }
-    drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop - lift) * WALL_WORLD_HEIGHT, facing, 0, 1, drop != 0);
+    if (std::find(gpuSoldierActors.begin(), gpuSoldierActors.end(), &enemy) == gpuSoldierActors.end()) {
+        drawSoldier3D(g, pose, look, enemy.x, enemy.y, (eyeFrac() + drop - lift) * WALL_WORLD_HEIGHT, facing, 0, 1, drop != 0);
+    }
 
     // A sniper taking aim: his scope glints and a thin laser reaches out toward you, brighter as the shot nears.
     if (enemy.type == EnemyType::Sniper && !enemy.dead && enemy.aimT > bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN

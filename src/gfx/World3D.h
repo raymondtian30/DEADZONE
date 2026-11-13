@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -68,6 +69,16 @@ struct PointLight {
     float r, g, b;   // colour times strength
 };
 
+constexpr int kSoldierBones = 15;
+struct SkinActor {
+    float x = 0, y = 0, z = 0, facing = 0, height = 1;
+    std::array<float, kSoldierBones * 16> bones{}; // column-major bind-to-pose transforms
+    std::array<float, 18> colors{}; // uniform, pants, vest, helmet, gear, skin (RGB, 0..1)
+};
+
+// Path to the compact CC0 skinned soldier body. Set before constructing Renderer.
+void setSoldierSkinPath(const std::string& path);
+
 struct View {
     int w = 1200, h = 800;           // output size (pixels)
     double ex = 0, ey = 0, ez = 0;   // the eye
@@ -114,9 +125,11 @@ public:
 
     // False when there is no GPU context (headless) or the shaders did not build; the caller then falls back.
     bool ready();
+    bool skinReady();
 
     void setStatic(const MeshData& m);    // the level: rebuilt only when it changes
     void setDynamic(const MeshData& m);   // things that move (doors), every frame
+    void setSoldiers(const std::vector<SkinActor>& actors);
     void setVeil(const MeshData& m);
     void setSupersample(int ss);          // 2: drawn twice the size each way and averaged down (smooth edges), 1: not      // see-through mist and dust, every frame: blended in, casting no shadow
     // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
