@@ -6,7 +6,7 @@ Reads in.gltf (with its textures beside it), joins its meshes, triangulates, red
 when it has more, moves it so it stands on z = 0 centred on the origin (Blender's axes: z up, metres), and writes
 
     out_dir/name.mdl          the mesh, one sub-mesh per material (format below)
-    out_dir/name_<k>_c.jpg    sub-mesh k's colour (PNG when the material is cut out by alpha: leaves)
+    out_dir/name_<k>_c.png    sub-mesh k's colour (PNG is supported by the game's raylib build)
     out_dir/name_<k>_n.jpg    its normal map (OpenGL convention) in R and G, and its roughness in B
 
 .mdl, little endian: "FPSM", u32 version (1), u32 sub-mesh count, f32 size x, y, z (metres); then per sub-mesh:
@@ -14,7 +14,6 @@ u8 cut-out, u8 has normal map, u8 colour is PNG, u8 0, u32 vertex count, u32 ind
 nx, ny, nz, u, v; v = 0 at the top of the picture), indices (u32). gfx/ModelLib.cpp reads it.
 """
 import os
-import shutil
 import struct
 import sys
 
@@ -25,6 +24,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 src, out_dir, name, budget = argv[0], argv[1], argv[2], int(argv[3])
 LOD = len(argv) > 4 and argv[4] == "lod"   # write only name_lod.mdl (it uses name's textures)
 NORMAL_SIZE = 512
+COLOR_SIZE = 512
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
@@ -70,7 +70,9 @@ def leaf_cards(m, co, leaf_vert_mask, leaf_poly_mask, lv, ls, lt, tex_index):
     pts = co[leaf_vert_mask]
     centre = pts.mean(axis=0)
     height = co[:, 2].max() - co[:, 2].min()
-    radius = 0.05 * height
+    # A small shrub still needs a useful clump in the photograph. Five percent of
+    # its height can be only a few centimetres and capture almost no leaves.
+    radius = max(0.12, 0.05 * height)
     seed_pt = pts[len(pts) // 2]
     if not LOD:
         # The clump: the leaf polygons round one leaf, as an object of their own, rendered from the side.
@@ -96,7 +98,9 @@ def leaf_cards(m, co, leaf_vert_mask, leaf_poly_mask, lv, ls, lt, tex_index):
         scene.camera = cam_ob
         world = bpy.data.worlds.new("w")
         world.use_nodes = True
-        world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1.6
+        background = world.node_tree.nodes["Background"]
+        background.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+        background.inputs["Strength"].default_value = 1.6
         scene.world = world
         scene.render.engine = "CYCLES"
         scene.cycles.device = "CPU"
@@ -110,8 +114,8 @@ def leaf_cards(m, co, leaf_vert_mask, leaf_poly_mask, lv, ls, lt, tex_index):
         ob.hide_render = False
         bpy.data.objects.remove(dup)
         bpy.data.objects.remove(cam_ob)
-    count = 260 if LOD else 1500
-    size = radius * (2.3 if LOD else 1.25)
+    count = 500 if LOD else 1500
+    size = radius * (1.2 if LOD else 0.7)
     step = max(1, len(pts) // count)
     verts, idx = [], []
     for n, c in enumerate(pts[::step][:count]):
@@ -194,7 +198,11 @@ def reduce_to_budget():
             targets[k] = target
             if not scattered or sizes.sum() <= target:
                 continue
-            if leafy and sizes.sum() > target * 20:
+            # Small scanned shrubs have actual leaf geometry and often no usable
+            # alpha in their JPEG atlas. Baking them onto cards makes opaque
+            # rectangles, so thin their real leaf pieces instead.
+            model_height = co[:, 2].max() - co[:, 2].min()
+            if leafy and model_height > 2.0 and sizes.sum() > target * 20:
                 # Real leaves, far too many: cards with a picture of them instead, and the leaves themselves go.
                 lmask = np.zeros(nv, bool)
                 lmask[lv[np.repeat(ls[sel], 3) + np.tile(np.arange(3), int(sel.sum()))]] = True
@@ -206,7 +214,7 @@ def reduce_to_budget():
                 goal = target
             else:
                 order = np.argsort(-sizes)                           # the largest pieces
-                goal = target * 3                                    # (collapse brings these down the rest of the way)
+                goal = target if LOD else target * 3                  # full model keeps twig detail; LOD does not
             cum = np.cumsum(sizes[order])
             n_keep = max(1, int(np.searchsorted(cum, goal) + 1))
             kept_roots = set(roots[order[:n_keep]].tolist())
@@ -247,7 +255,9 @@ def reduce_to_budget():
         bpy.context.view_layer.objects.active = part
         mod = part.modifiers.new("tri", "TRIANGULATE")
         bpy.ops.object.modifier_apply(modifier=mod.name)
-        k = mats.index(part.data.materials[0]) if part.data.materials and part.data.materials[0] in mats else 0
+        slot = part.data.polygons[0].material_index if part.data.polygons else 0
+        material = part.data.materials[slot] if slot < len(part.data.materials) else None
+        k = mats.index(material) if material in mats else 0
         target = targets.get(k, budget / max(1, len(parts)))
         for _ in range(4):
             now = len(part.data.polygons)
@@ -258,6 +268,15 @@ def reduce_to_budget():
             bpy.ops.object.modifier_apply(modifier=mod.name)
             if len(part.data.polygons) > now * 0.97:
                 break
+        if LOD and CARDS and material and "branch" in material.name.lower():
+            # The scanned twigs resist edge collapse. At distance the card crown
+            # hides their gaps, so keep a quarter of their final triangles.
+            bm = bmesh.new()
+            bm.from_mesh(part.data)
+            bm.faces.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[face for i, face in enumerate(bm.faces) if i % 4 != 0], context="FACES")
+            bm.to_mesh(part.data)
+            bm.free()
     bpy.ops.object.select_all(action="DESELECT")
     for part in parts:
         part.select_set(True)
@@ -350,23 +369,21 @@ with open(os.path.join(out_dir, name + ("_lod.mdl" if LOD else ".mdl")), "wb") a
                 cut = 1 if bsdf.inputs["Alpha"].is_linked else 0
                 has_n = 1 if upstream_image(bsdf.inputs["Normal"]) else 0
                 col = upstream_image(bsdf.inputs["Base Color"])
-                png = 1 if (col and (cut or not bpy.path.abspath(col.filepath).lower().endswith((".jpg", ".jpeg")))) else 0
+                png = 1 if col else 0
             elif bsdf:
                 col = upstream_image(bsdf.inputs["Base Color"])
                 nor = upstream_image(bsdf.inputs["Normal"])
                 rgh = upstream_image(bsdf.inputs["Roughness"])
                 cut = 1 if bsdf.inputs["Alpha"].is_linked else 0
                 if col:
-                    srcp = bpy.path.abspath(col.filepath)
-                    png = 1 if (cut or not srcp.lower().endswith((".jpg", ".jpeg"))) else 0
+                    png = 1
                     dst = os.path.join(out_dir, "%s_%d_c.%s" % (name, k, "png" if png else "jpg"))
-                    if os.path.exists(srcp) and srcp.lower().endswith(".png" if png else (".jpg", ".jpeg")):
-                        shutil.copyfile(srcp, dst)
-                    else:
-                        c = col.copy()
-                        c.file_format = "PNG" if png else "JPEG"
-                        c.filepath_raw = dst
-                        c.save()
+                    c = bpy.data.images.new("albedo", COLOR_SIZE, COLOR_SIZE, alpha=True)
+                    c.pixels.foreach_set(pixels(col, COLOR_SIZE).ravel())
+                    c.file_format = "PNG"
+                    c.filepath_raw = dst
+                    c.save()
+                    bpy.data.images.remove(c)
                 if nor:
                     n = pixels(nor, NORMAL_SIZE)
                     out = np.ones((NORMAL_SIZE, NORMAL_SIZE, 4), np.float32)

@@ -7,6 +7,7 @@
 
 #include "core/Parallel.h"
 #include "game/Game.h"
+#include "gfx/WorldModel.h"
 #include "world/Materials.h"
 
 using namespace cfg;
@@ -257,6 +258,8 @@ uint64_t Game::worldSignature() const {
     }
     add(zones.size());
     add(static_cast<uint64_t>(levelKind) + 7);
+    add(static_cast<uint64_t>(static_cast<int>(player.x / 400.0)) << 32 |
+        static_cast<uint32_t>(static_cast<int>(player.y / 400.0)));
     return h;
 }
 
@@ -467,6 +470,14 @@ void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, 
 void Game::buildWorldMesh(w3d::MeshData& m) const {
     m.clear();
     using namespace w3d;
+    auto scanned = [&](const char* name, float x0, float y0, float z0, float x1, float y1, float z1) {
+        const float dx = (x0 + x1) * 0.5f - static_cast<float>(player.x);
+        const float dy = (y0 + y1) * 0.5f - static_cast<float>(player.y);
+        const float distance2 = dx * dx + dy * dy;
+        if (distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
+        const bool lod = distance2 > 350.0f * 350.0f;
+        return worldmodel::append(m, assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod);
+    };
 
     // ---- floors and ceilings: one strip per run of same-zone cells, with the stairwells cut out (the ceiling over
     // a flight going up, the floor round a flight coming up from below)
@@ -773,6 +784,9 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Crate:
+                if (scanned((idx & 3) == 0 ? "plastic_crate_01" :
+                            (idx & 1) ? "wooden_crate_01" : "wooden_crate_02",
+                            x0, y0, 0, x1, y1, top)) break;
                 m.box(x0, y0, 0, x1, y1, top, 0xb57d45, kPlanks);
                 m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 6, 0x7c5430, kPlanks);
                 m.box(x0 - 1, y0 - 1, top - 6, x1 + 1, y1 + 1, top + 0.5f, 0x7c5430, kPlanks);
@@ -837,6 +851,9 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Desk: {
+                if (scanned((idx & 3) == 0 ? "woodentable_01" :
+                            (idx & 3) == 1 ? "schooldesk_01" : "metal_office_desk",
+                            x0, y0, 0, x1, y1, top)) break;
                 const float legs = 4;
                 m.box(x0, y0, top - 5, x1, y1, top, 0xa57b4f, kPlanks, 0, false);
                 m.box(x0 - 0.5f, y0 - 0.5f, top - 1.2f, x1 + 0.5f, y1 + 0.5f, top, 0xb88c5c, kPlanks, 0, false);   // edge band
@@ -893,6 +910,16 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Planter:
+                if (scanned((idx & 1) ? "planter_box_01" : "planter_box_02",
+                            x0, y0, 0, x1, y1, top * 0.8f)) {
+                    // The scan provides the container; keep foliage above its collision height.
+                    const float rr = std::min(x1 - x0, y1 - y0) * 0.32f;
+                    for (float a = A0 + 12; a < A1 - 8; a += 24) {
+                        if (alongX) m.ellipsoid(a, cyw, top * 0.95f, rr, rr, top * 0.25f, 8, 5, 0x4f8f3a, kLeaves);
+                        else m.ellipsoid(cxw, a, top * 0.95f, rr, rr, top * 0.25f, 8, 5, 0x4f8f3a, kLeaves);
+                    }
+                    break;
+                }
                 m.box(x0, y0, 0, x1, y1, top * 0.8f, 0xb0a99c, kConcrete);
                 m.box(x0 - 1, y0 - 1, top * 0.74f, x1 + 1, y1 + 1, top * 0.8f, 0xc6c0b4, kConcrete);   // coping
                 m.box(x0 + 3, y0 + 3, top * 0.8f, x1 - 3, y1 - 3, top * 0.84f, 0x4a3a2a, kGravel);   // soil
@@ -915,6 +942,8 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             case WallMat::Barrier:
             {
+                if (std::max(x1 - x0, y1 - y0) < 180 && top < 70 &&
+                    scanned("concrete_road_barrier", x0, y0, 0, x1, y1, top)) break;
                 // Sloped faces: a foot, a haunch and a narrower top (inset across the barrier's thin side).
                 const float t = alongX ? y1 - y0 : x1 - x0, sh = t * 0.18f, tp = t * 0.3f;
                 m.box(x0, y0, 0, x1, y1, top * 0.18f, 0xc2beb4, kConcrete);
@@ -947,6 +976,11 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     }
                     break;
                 }
+                if (scanned("street_lamp_01", x0, y0, 0, x1, y1, top)) {
+                    if (on) m.box(cxw - 8, cyw - 8, top - 4, cxw + 8, cyw + 8, top + 2,
+                                  0xffe6a8, kPlastic, 0.8f);
+                    break;
+                }
                 m.cylinder(cxw, cyw, 0, top, 3.5f, 10, 0x46484e, kPlastic);
                 m.box(cxw - 10, cyw - 10, top - 2, cxw + 10, cyw + 10, top + 4, 0x3a3c42, kPlastic);
                 m.box(cxw - 8, cyw - 8, top - 5, cxw + 8, cyw + 8, top - 2, on ? 0xffe6a8 : 0xd8d8cc, kPlastic, on ? 1.0f : 0.0f,
@@ -954,6 +988,9 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Barrel: {
+                if (scanned(materials::explosive(WallMat::Barrel, tint) ? "barrel_01" :
+                            (idx & 1) ? "barrel_02" : "barrel_03",
+                            x0, y0, 0, x1, y1, top)) break;
                 const uint32_t c = pickColour(kDrums, 5, tint % 5);
                 const float rad = std::min(x1 - x0, y1 - y0) * 0.48f;
                 m.cylinder(cxw, cyw, 0, top, rad, 20, c, kPlastic);
@@ -1050,6 +1087,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Cardboard:
+                if (scanned("cardboard_box_01", x0, y0, 0, x1, y1, top)) break;
                 m.box(x0, y0, 0, x1, y1, top, 0xc29a62, kPlastic);
                 m.box(x0 - 0.3f, y0 - 0.3f, top * 0.5f - 2, x1 + 0.3f, y1 + 0.3f, top * 0.5f + 2, 0xd9c08a, kPlastic);   // packing tape
                 seg(A0 - 0.3f, A1 + 0.3f, top - 0.1f, top + 0.4f, 0xe0c890, kPlastic, -(alongX ? (y1 - y0) : (x1 - x0)) * 0.4f);
@@ -1069,6 +1107,11 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 m.box(x0, y0, 0, x1, y1, std::max(2.0f, top), 0x3a7aa4, kWater);
                 break;
             case WallMat::Rock: {
+                if ((tint & 7) < 6 && hgt >= 0.7f && top < 90 &&
+                    std::max(x1 - x0, y1 - y0) < 130 &&
+                    scanned((idx & 3) == 0 ? "boulder_01" : (idx & 3) == 1 ? "rock_07" :
+                            (idx & 3) == 2 ? "namaqualand_boulder_03" : "rock_moss_set_01",
+                            x0, y0, 0, x1, y1, top)) break;
                 // Weathered stone in tiers that step back as they rise: a crag, a ledge or a boulder. Tint 6 is a
                 // ledge you can stand on (flat top), 7 an earth bank; the rest are shades of grey-brown rock.
                 static const uint32_t kStone[6] = {0xbab2a2, 0xa8a090, 0xc6bca8, 0x9a9488, 0xb4a68c, 0xccc4b4};
@@ -1097,6 +1140,10 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Tree: {
+                if (scanned(idx % 3 == 0 ? "jacaranda_tree" : idx % 3 == 1 ? "island_tree_02" :
+                            "searsia_lucida",
+                            cxw - top * 0.65f, cyw - top * 0.5f, 0,
+                            cxw + top * 0.65f, cyw + top * 0.5f, top)) break;
                 // A real tree: a bark trunk flaring at the roots and tapering as it rises (with a slight lean),
                 // limbs reaching up and out, and a crown of leaf clusters at their ends, see-through and ragged at
                 // the edge. Only the trunk blocks.
@@ -1142,6 +1189,10 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Rack: {
+                if (std::max(x1 - x0, y1 - y0) < 200 &&
+                    scanned((idx & 3) == 0 ? "steel_frame_shelves_01" :
+                            (idx & 1) ? "steel_frame_shelves_02" : "worn_metal_rack",
+                            x0, y0, 0, x1, y1, top)) break;
                 const float post = 6;
                 const uint32_t orange = 0xd8781e, blue = 0x2c56a6;
                 for (int c = 0; c < 4; c++) {

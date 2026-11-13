@@ -3,6 +3,7 @@
 Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Backlog (open)
+- **[P1] Full-body soldier overhaul:** generate dressed MPFB soldier meshes, export skin weights and skeleton, animate on the GPU, and review movement, crouch, aiming and ragdoll scenes. The v11.65.0 phase adds the MPFB face while keeping the current CPU-rasterized body.
 - **[P1] KNOWN_ISSUES batches (user plan, 2026-11-07)**: 1 combat bugs (done, v11.52.0); 2 navigation and traffic (done, v11.53.0); 3 live multi-floor world (done, v11.54.0); 4 rendering (done, v11.55.0); 5 guns, models, sound (done, v11.55.1 and v11.56.0) (all floors active unless far, stairs walked, outside-shootable upper windows, throwing through windows); 4 rendering (needs a display); 5 guns, models, sound. Each batch: two reviewers (one with context, one fresh), then bump, commit, push.
 - Cache the per-frame paint/zone texture rebuild by a change signature (v11.22.0 review).
 - Guns: the upper receiver of the SMG/sniper/LMG/shotgun is still the M4 slab, the shotgun has the M4 lower; revolver frame and pistol slides are bevelled boxes; flat prism sides on wooden stocks could take a gentle curve.

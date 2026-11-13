@@ -10,6 +10,8 @@ assets/models/world/SOURCES.md. Needs Blender (brew install --cask blender).
 """
 import json
 import os
+import shutil
+import struct
 import subprocess
 import sys
 import urllib.request
@@ -21,12 +23,13 @@ MODELS = {
     # trees and plants
     # (Poly Haven's trees are film models of 0.3 to 17 million polygons: the lighter ones, thinned by the converter.)
     "jacaranda_tree": 24000, "island_tree_02": 24000, "searsia_lucida": 20000, "quiver_tree_01": 16000,
-    "shrub_01": 6000, "shrub_02": 6000, "shrub_03": 6000, "shrub_04": 6000,
+    # The shrub scans use dense individual leaves and a JPEG atlas without a usable alpha mask. Their reduced
+    # previews become sparse or opaque cards, so keep the procedural shrubs until there is a proper conversion.
     # rocks
     "boulder_01": 5000, "namaqualand_boulder_02": 5000, "namaqualand_boulder_03": 5000, "namaqualand_boulder_05": 5000,
     "rock_07": 4000, "rock_09": 4000, "rock_moss_set_01": 6000,
     # crates, barrels, boxes
-    "wooden_crate_01": 3000, "wooden_crate_02": 3000, "old_military_crate": 3000, "wooden_military_crate": 3000,
+    "wooden_crate_01": 3000, "wooden_crate_02": 3000, "wooden_military_crate": 3000,
     "Barrel_01": 3000, "Barrel_02": 3000, "barrel_03": 3000, "cardboard_box_01": 1500,
     "plastic_crate_01": 2500, "metal_trash_can": 3000, "propane_tank": 3000, "old_tyre": 3000,
     # street and yard
@@ -51,6 +54,28 @@ def get(url, dst=None):
         f.write(data)
 
 
+def model_info(path):
+    with open(path, "rb") as f:
+        header = f.read(24)
+    if len(header) != 24 or header[:4] != b"FPSM":
+        raise ValueError("invalid model header")
+    version, parts, *size = struct.unpack_from("<II3f", header, 4)
+    if version != 1 or parts == 0 or min(size) <= 0:
+        raise ValueError("empty model")
+    return parts, size
+
+
+def convert(repo, src, out, name, triangles, lod=False):
+    args = [BLENDER, "--background", "--factory-startup", "--python",
+            os.path.join(repo, "tools", "blender", "convert_world_model.py"), "--",
+            src, out, name, str(triangles)] + (["lod"] if lod else [])
+    r = subprocess.run(args, capture_output=True, text=True)
+    line = [l for l in r.stdout.splitlines() if l.startswith("wrote ")]
+    if r.returncode or not line:
+        raise RuntimeError((r.stdout + r.stderr)[-1500:])
+    return line[-1]
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -65,29 +90,49 @@ def main():
             continue
         name = mid.lower()
         folder = os.path.join(root, name)
-        if os.path.exists(folder):
-            print(name, "already downloaded")
+        if os.path.isfile(os.path.join(folder, name + ".gltf")):
+            print(name, "already downloaded", flush=True)
         else:
-            files = json.loads(get("https://api.polyhaven.com/files/" + mid))
-            g = files["gltf"]["1k"]["gltf"]
-            os.makedirs(folder)
-            get(g["url"], os.path.join(folder, name + ".gltf"))
-            for rel, inc in g["include"].items():
-                # Only plain relative paths inside the model's own folder.
-                if rel.startswith("/") or ".." in rel.split("/"):
-                    continue
-                get(inc["url"], os.path.join(folder, rel))
+            try:
+                files = json.loads(get("https://api.polyhaven.com/files/" + mid))
+                g = files["gltf"]["1k"]["gltf"]
+                os.makedirs(folder, exist_ok=True)
+                for rel, inc in g["include"].items():
+                    # Only plain relative paths inside the model's own folder.
+                    if rel.startswith("/") or ".." in rel.split("/"):
+                        continue
+                    get(inc["url"], os.path.join(folder, rel))
+                get(g["url"], os.path.join(folder, name + ".gltf"))
+            except (OSError, KeyError, ValueError) as exc:
+                print("FAILED to download %s: %s" % (name, exc), flush=True)
+                continue
         for old in os.listdir(out):
             if old == name + ".mdl" or old.startswith(name + "_"):
                 os.remove(os.path.join(out, old))
-        # The full model, then a low-detail one (a sixth of the triangles) for far away.
-        for extra in ([str(budget)], [str(max(300, budget // 6)), "lod"]):
-            r = subprocess.run([BLENDER, "--background", "--factory-startup", "--python",
-                                os.path.join(repo, "tools", "blender", "convert_world_model.py"), "--",
-                                os.path.join(folder, name + ".gltf"), out, name] + extra,
-                               capture_output=True, text=True)
-            line = [l for l in r.stdout.splitlines() if l.startswith("wrote ")]
-            print(line[-1] if line else "FAILED %s\n%s" % (name, (r.stdout + r.stderr)[-1500:]))
+        src = os.path.join(folder, name + ".gltf")
+        try:
+            print(convert(repo, src, out, name, budget), flush=True)
+            full_parts, full_size = model_info(os.path.join(out, name + ".mdl"))
+            # Thin objects can lose entire sides at a one-sixth LOD. Increase
+            # the budget until the silhouette still spans the full model.
+            for lod_budget in dict.fromkeys((max(300, budget // 6), max(800, budget // 3),
+                                              max(1200, budget * 2 // 3), budget)):
+                line = convert(repo, src, out, name, lod_budget, lod=True)
+                parts, size = model_info(os.path.join(out, name + "_lod.mdl"))
+                if parts == full_parts and all(0.8 <= a / b <= 1.2 for a, b in zip(size, full_size)):
+                    print(line, flush=True)
+                    break
+            else:
+                # Thin meshes can lose a whole material section even at the full triangle budget.
+                # A full-detail fallback is preferable to dropping the prop entirely.
+                shutil.copyfile(os.path.join(out, name + ".mdl"),
+                                os.path.join(out, name + "_lod.mdl"))
+                print("kept full detail for %s LOD" % name, flush=True)
+        except (RuntimeError, ValueError) as exc:
+            print("FAILED %s: %s" % (name, exc), flush=True)
+            for old in os.listdir(out):
+                if old == name + ".mdl" or old.startswith(name + "_"):
+                    os.remove(os.path.join(out, old))
     with open(os.path.join(out, "SOURCES.md"), "w") as f:
         f.write("# World models\n\nScanned and hand-made models from https://polyhaven.com (CC0 1.0, public domain), "
                 "1K glTF sets reduced and repacked by tools/fetch_models.py with Blender.\n\n| File | Poly Haven asset |\n|---|---|\n")

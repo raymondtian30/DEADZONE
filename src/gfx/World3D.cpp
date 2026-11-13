@@ -1,4 +1,5 @@
 #include "gfx/World3D.h"
+#include "gfx/WorldModel.h"
 #include "core/Parallel.h"
 #include "core/PerfStats.h"
 
@@ -63,6 +64,7 @@ layout(location = 1) in vec3 aNrm;
 layout(location = 2) in vec4 aCol;
 layout(location = 3) in float aMat;
 layout(location = 4) in float aGlow;
+layout(location = 5) in vec3 aModel;
 uniform mat4 uVP;
 uniform mat4 uSunVP;
 out vec3 vPos;
@@ -71,6 +73,8 @@ out vec4 vCol;
 flat out int vMatRaw;
 out float vGlow;
 out vec4 vSun;
+out vec2 vModelUV;
+flat out float vModelTex;
 void main() {
     vPos = aPos;
     vNrm = aNrm;
@@ -78,6 +82,8 @@ void main() {
     vMatRaw = int(aMat + 0.5);
     vGlow = aGlow;
     vSun = uSunVP * vec4(aPos + aNrm * 2.0, 1.0);
+    vModelUV = aModel.xy;
+    vModelTex = aModel.z;
     gl_Position = uVP * vec4(aPos, 1.0);
 }
 )";
@@ -88,10 +94,13 @@ in vec3 vNrm;
 in vec4 vCol;
 flat in int vMatRaw;
 in float vGlow;
+in vec2 vModelUV;
+flat in float vModelTex;
 uniform float uStorey;   // a storey up or down: where the other floor's own floor lies
 in vec4 vSun;
 uniform sampler2DArray uAlb;
 uniform sampler2DArray uNrm;
+uniform sampler2DArray uModelAlb;
 uniform sampler2DShadow uShadow;
 uniform sampler2D uPaint;
 uniform sampler2D uZone;
@@ -239,18 +248,22 @@ void main() {
     }
     uv /= uScale[vMat];
     // Leaf cards (kFoliage, 20) carry their own texture coordinates (MeshData::card) and are cut out by the leaves.
-    bool leafCard = vMat == 20;
+    bool modelCut = vModelTex < -1.5;
+    bool scanned = vModelTex >= 0.0 || modelCut;
+    float modelLayer = modelCut ? -vModelTex - 2.0 : vModelTex;
+    bool leafCard = vMat == 20 || modelCut;
     if (leafCard) {
         uv = vec2(vGlow, vCol.a);
     }
-    vec4 tex = texture(uAlb, vec3(uv, float(vMat)));
+    vec4 tex = scanned ? texture(uModelAlb, vec3(vModelUV, modelLayer))
+                       : texture(uAlb, vec3(uv, float(vMat)));
 #ifdef LEAF_PASS
     // (Only the leaf cards' own program can discard: in the program everything else uses, a discard anywhere would
     // switch off the GPU's early depth test and hidden-surface removal for the whole map.) Further off the cut is
     // lower, so the leaves' mipmapped coverage does not thin the crown out.
     if (leafCard && tex.a < mix(0.45, 0.18, smoothstep(250.0, 1400.0, length(vPos - uEye)))) discard;
 #endif
-    vec4 nt = texture(uNrm, vec3(uv, float(vMat)));
+    vec4 nt = scanned ? vec4(0.5, 0.5, 1.0, 0.3) : texture(uNrm, vec3(uv, float(vMat)));
     vec3 nm = nt.xyz * 2.0 - 1.0;
     float gloss = nt.a;
     vec3 Np = normalize(T * nm.x + B * nm.y + N * nm.z);
@@ -262,10 +275,12 @@ void main() {
     // Breaking up the repeat: a second, larger sample of the same material mixed in by a slow noise, and a broad
     // light/dark variation, so a texture tiled across a big wall or a street does not show its grid.
     float macro = pNoise((vPos.xy + vec2(vPos.z * 0.7, -vPos.z * 0.4)) * 0.0045);
-    vec4 tex2 = texture(uAlb, vec3(uv * 0.41 + vec2(0.37, 0.61), float(vMat)));
-    tex.rgb = mix(tex.rgb, tex2.rgb, 0.45 * smoothstep(0.3, 0.8, macro) * uDetile[vMat]);
-    tex.rgb *= 0.88 + 0.24 * pNoise((vPos.xy - vec2(vPos.z, vPos.z * 0.6)) * 0.0021);
-    vec3 alb = leafCard ? tex.rgb * (0.65 + 0.9 * vCol.rgb) : mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
+    if (!scanned) {
+        vec4 tex2 = texture(uAlb, vec3(uv * 0.41 + vec2(0.37, 0.61), float(vMat)));
+        tex.rgb = mix(tex.rgb, tex2.rgb, 0.45 * smoothstep(0.3, 0.8, macro) * uDetile[vMat]);
+        tex.rgb *= 0.88 + 0.24 * pNoise((vPos.xy - vec2(vPos.z, vPos.z * 0.6)) * 0.0021);
+    }
+    vec3 alb = scanned ? tex.rgb : leafCard ? tex.rgb * (0.65 + 0.9 * vCol.rgb) : mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
 
     // Floor paint: road lines, carpets, stairs, blood.
     bool ground = N.z > 0.7 && vPos.z < 1.0;
@@ -546,12 +561,16 @@ layout(location = 0) in vec3 aPos;
 layout(location = 2) in vec4 aCol;
 layout(location = 3) in float aMat;
 layout(location = 4) in float aGlow;
+layout(location = 5) in vec3 aModel;
 uniform mat4 uSunVP;
 out vec2 vCard;
 flat out int vLeaf;
+flat out float vModelTex;
 void main() {
     vCard = vec2(aGlow, aCol.a);
-    vLeaf = int(aMat + 0.5) % 64 == 20 ? 1 : 0;   // kFoliage: the leaves' own outline casts the shadow
+    vLeaf = int(aMat + 0.5) % 64 == 20 ? 1 : 0;
+    if (aModel.z < -1.5) vCard = aModel.xy;
+    vModelTex = aModel.z;
     gl_Position = uSunVP * vec4(aPos, 1.0);
 }
 )";
@@ -564,9 +583,12 @@ void main() {}
 const char* kShadowLeafFs = R"(#version 330 core
 in vec2 vCard;
 flat in int vLeaf;
+flat in float vModelTex;
 uniform sampler2DArray uAlb;
+uniform sampler2DArray uModelAlb;
 void main() {
     if (vLeaf == 1 && texture(uAlb, vec3(vCard, 20.0)).a < 0.45) discard;
+    if (vModelTex < -1.5 && texture(uModelAlb, vec3(vCard, -vModelTex - 2.0)).a < 0.45) discard;
 }
 )";
 
@@ -994,7 +1016,7 @@ struct SavedState {
         glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         glUseProgram(static_cast<GLuint>(program));
         glBindVertexArray(static_cast<GLuint>(vao));
-        for (int u = 1; u <= 5; u++) {
+        for (int u = 1; u <= 6; u++) {
             glActiveTexture(GL_TEXTURE0 + u);
             glBindTexture(GL_TEXTURE_2D, 0);
             glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
@@ -1035,6 +1057,8 @@ struct GpuMesh {
             glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vert, mat)));
             glEnableVertexAttribArray(4);
             glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vert, glow)));
+            glEnableVertexAttribArray(5);
+            glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void*>(offsetof(Vert, u)));
         }
         glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -1071,7 +1095,8 @@ struct Renderer::Impl {
     bool tried = false, ok = false;
     GLuint mainProg = 0, skyProg = 0, shadowProg = 0, skyVao = 0;
     GLuint leafProg = 0, shadowLeafProg = 0;   // the same with the leaf cards' cut-out (GpuMesh leaves)
-    GLuint albTex = 0, nrmTex = 0;
+    GLuint albTex = 0, nrmTex = 0, modelAlbTex = 0;
+    size_t modelTexCount = 0;
     GLuint shadowFbo = 0, shadowTex = 0;
     GLuint hiFbo = 0, hiColor = 0, hiDepth = 0, loFbo = 0, loColor = 0, loDepth = 0;
     int fboW = 0, fboH = 0, fboSS = 0;
@@ -1094,6 +1119,7 @@ struct Renderer::Impl {
 
     bool init();
     void buildMaterials();
+    void uploadModelTextures();
     void ensureTargets(int w, int h);
     GLint loc(GLuint p, const char* n) const { return glGetUniformLocation(p, n); }
 };
@@ -1149,6 +1175,43 @@ bool Renderer::Impl::init() {
 // down the image, as the procedural normals) and roughness (-> gloss) at kTex. Where the game colours the material
 // itself (tint, e.g. painted plaster), the photo is turned to grey detail around a light mean so that colour shows.
 void setTextureDir(const std::string& dir) { gTextureDir = dir; }
+
+void Renderer::Impl::uploadModelTextures() {
+    const auto& paths = worldmodel::texturePaths();
+    if (modelAlbTex != 0 && modelTexCount == paths.size()) return;
+    GLint active = 0, previous = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    glActiveTexture(GL_TEXTURE6);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &previous);
+    if (modelAlbTex == 0) glGenTextures(1, &modelAlbTex);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, modelAlbTex);
+    const int layers = std::max(1, static_cast<int>(paths.size()));
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, kTex, kTex, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    std::vector<uint8_t> missing(static_cast<size_t>(kTex) * kTex * 4, 255);
+    for (size_t i = 0; i < missing.size(); i += 4) { missing[i] = 255; missing[i + 1] = 0; missing[i + 2] = 255; }
+    for (size_t i = 0; i < paths.size(); ++i) {
+        Image im = LoadImage(paths[i].c_str());
+        if (im.data) {
+            ImageFormat(&im, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+            if (im.width != kTex || im.height != kTex) ImageResize(&im, kTex, kTex);
+        } else {
+            std::fprintf(stderr, "World3D: missing model texture %s\n", paths[i].c_str());
+        }
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, static_cast<GLint>(i), kTex, kTex, 1,
+                        GL_RGBA, GL_UNSIGNED_BYTE, im.data ? im.data : missing.data());
+        if (im.data) UnloadImage(im);
+    }
+    if (paths.empty()) glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, kTex, kTex, 1,
+                                      GL_RGBA, GL_UNSIGNED_BYTE, missing.data());
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    modelTexCount = paths.size();
+    glBindTexture(GL_TEXTURE_2D_ARRAY, static_cast<GLuint>(previous));
+    glActiveTexture(static_cast<GLenum>(active));
+}
 
 static bool loadPhotoMaterial(Mat m, uint8_t* a, uint8_t* n) {
     gScale[m] = kScale[m];
@@ -1354,7 +1417,7 @@ void Renderer::setStatic(const MeshData& m) {
     solidIdx.reserve(m.idx.size());
     for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
         const int mt = static_cast<int>(m.v[m.idx[t]].mat + 0.5f) & 63;
-        if (mt == kFoliage) {
+        if (mt == kFoliage || m.v[m.idx[t]].modelTex < -1.5f) {
             leafIdx.insert(leafIdx.end(), {m.idx[t], m.idx[t + 1], m.idx[t + 2]});   // drawn by the leaf program
             continue;
         }
@@ -1374,6 +1437,7 @@ void Renderer::setStatic(const MeshData& m) {
     impl_->stat.upload(m.v, solidIdx, false);
     impl_->leaves.upload(m.v, leafIdx, false);   // (its own copy of the vertices: simple, and only the static mesh)
     impl_->glass.upload(panes, false);
+    impl_->uploadModelTextures();
     glBindVertexArray(static_cast<GLuint>(vao));
 }
 
@@ -1542,6 +1606,9 @@ void Renderer::submit(const View& v) {
             glActiveTexture(GL_TEXTURE1);
             glBindTexture(GL_TEXTURE_2D_ARRAY, I.albTex);
             glUniform1i(I.loc(I.shadowLeafProg, "uAlb"), 1);
+            glActiveTexture(GL_TEXTURE6);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, I.modelAlbTex);
+            glUniform1i(I.loc(I.shadowLeafProg, "uModelAlb"), 6);
             glActiveTexture(GL_TEXTURE0);
             I.leaves.draw();
         }
@@ -1597,11 +1664,14 @@ void Renderer::submit(const View& v) {
         glBindTexture(GL_TEXTURE_2D, I.paintTex);
         glActiveTexture(GL_TEXTURE5);
         glBindTexture(GL_TEXTURE_2D, I.zoneTex);
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, I.modelAlbTex);
         glUniform1i(I.loc(p, "uAlb"), 1);
         glUniform1i(I.loc(p, "uNrm"), 2);
         glUniform1i(I.loc(p, "uShadow"), 3);
         glUniform1i(I.loc(p, "uPaint"), 4);
         glUniform1i(I.loc(p, "uZone"), 5);
+        glUniform1i(I.loc(p, "uModelAlb"), 6);
         glUniform2f(I.loc(p, "uPaintSize"), I.paintW * I.paintCell, std::max(1, I.paintH / 2) * I.paintCell);   // two stacked grids
         glUniform2f(I.loc(p, "uZoneSize"), I.zoneW * I.zoneCell, std::max(1, I.zoneH / 2) * I.zoneCell);
         glUniform1f(I.loc(p, "uStorey"), v.storey);

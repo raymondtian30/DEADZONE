@@ -39,6 +39,7 @@
 #include "gfx/GltfLoader.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
+#include "gfx/WorldModel.h"
 #include "gfx/Raster3D.h"
 #include "world/MapGenerator.h"
 
@@ -6028,7 +6029,7 @@ TEST(an_upper_floor_window_once_broken_looks_out_but_does_not_let_you_out) {
     for (const w3d::Vert& v : m.v) {
         below += v.z < -static_cast<float>(cfg::WALL_WORLD_HEIGHT) * 0.5f;
         const bool out = v.x < f.x - 1 || v.y < f.y - 1 || v.x > f.x + f.width + 1 || v.y > f.y + f.height + 1;
-        strayFloor += out && v.nz > 0.9f && std::fabs(v.z) < 0.01f;
+        strayFloor += out && v.modelTex == -1.0f && v.nz > 0.9f && std::fabs(v.z) < 0.01f;
     }
     CHECK(below > 100);
     CHECK(strayFloor == 0);
@@ -8742,6 +8743,18 @@ TEST(a_soldier_is_a_jointed_3d_figure_about_one_unit_tall) {
     CHECK(buildSoldierModel(pose, look, false).polys.size() < stand.polys.size());    // far: less detail
 }
 
+TEST(mpfb_face_is_used_for_near_soldiers_and_far_soldiers_remain_lightweight) {
+    SoldierPose pose;
+    SoldierLook look = lookFromProfile(Profile{});
+    setSoldierModelDir("assets/absent");
+    const size_t fallback = buildSoldierModel(pose, look, 1).polys.size();
+    setSoldierModelDir("assets");
+    const size_t near = buildSoldierModel(pose, look, 1).polys.size();
+    const size_t far = buildSoldierModel(pose, look, 0).polys.size();
+    CHECK_MSG(near > fallback + 500, "MPFB face contributes %zu polygons", near - fallback);
+    CHECK(far < near);
+}
+
 TEST(a_3d_soldier_has_a_different_silhouette_from_the_side_and_hides_behind_walls) {
     SoldierPose pose;
     const m3::Model m = buildSoldierModel(pose, lookFromProfile(Profile{}), true);
@@ -9535,7 +9548,7 @@ TEST(rain_on_the_visor_is_clear_water_and_never_crowds_out_blood) {
 }
 
 TEST(trees_have_bark_limbs_and_leaf_cards_and_hedges_are_leafy) {
-    size_t foliage = 0, bark = 0, leafCardUv = 0, maps = 0;
+    size_t foliage = 0, scannedBark = 0, scannedLeaves = 0, leafCardUv = 0, maps = 0;
     for (int layout : {0, 3, 5}) {
         GameTest t(layout, 7);
         const w3d::MeshData m = t.worldMesh();
@@ -9546,14 +9559,15 @@ TEST(trees_have_bark_limbs_and_leaf_cards_and_hedges_are_leafy) {
                 // A card's texture coordinates ride in glow (u) and alpha (v): the corners are 0 or 1.
                 leafCardUv += (v.glow == 0.0f || v.glow == 1.0f) && (v.a == 0 || v.a == 255);
             }
-            bark += static_cast<int>(v.mat + 0.5f) == w3d::kBark;
+            scannedBark += v.modelTex >= 0.0f;
+            scannedLeaves += v.modelTex < -1.5f;
         }
         foliage += f;
         maps += f > 0;
         std::printf("    layout %d: %zu leaf cards, %zu mesh vertices\n", layout, f / 4, m.v.size());
         CHECK_MSG(f < 240000, "layout %d: %zu leaf-card corners is too many", layout, f);
     }
-    CHECK(maps >= 2 && foliage > 0 && bark > 0 && leafCardUv == foliage);
+    CHECK(maps >= 2 && foliage > 0 && scannedBark > 0 && scannedLeaves > 0 && leafCardUv == foliage);
     // Cards come four corners at a time.
     CHECK(foliage % 4 == 0);
 }
@@ -10551,6 +10565,24 @@ TEST(gpu_world_mesh_is_a_valid_triangle_list) {
     CHECK(inRange);
 }
 
+TEST(scanned_world_models_load_with_uvs_and_lod) {
+    w3d::MeshData full, far, tree;
+    CHECK(worldmodel::append(full, "assets/models/world/wooden_crate_01.mdl", 10, 20, 0, 50, 60, 35));
+    CHECK(worldmodel::append(far, "assets/models/world/wooden_crate_01.mdl", 10, 20, 0, 50, 60, 35, true));
+    CHECK(worldmodel::append(tree, "assets/models/world/jacaranda_tree.mdl", 0, 0, 0, 120, 120, 150));
+    CHECK(!worldmodel::append(far, "assets/models/world/no_such_model.mdl", 0, 0, 0, 1, 1, 1));
+    CHECK(full.idx.size() > far.idx.size());
+    CHECK(!tree.v.empty() && !worldmodel::texturePaths().empty());
+    bool textured = false, cutout = false, valid = true;
+    for (const auto& v : tree.v) {
+        textured |= v.modelTex >= 0;
+        cutout |= v.modelTex < -1.5f;
+        valid &= std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)
+              && std::isfinite(v.u) && std::isfinite(v.v);
+    }
+    CHECK(textured && cutout && valid);
+}
+
 TEST(mesh_ellipsoid_and_frustum_are_closed_valid_solids) {
     w3d::MeshData m;
     m.ellipsoid(0, 0, 10, 5, 4, 3, 8, 5, 0xffffff, w3d::kPlastic);
@@ -10572,6 +10604,7 @@ TEST(gpu_world_mesh_stays_within_triangle_budget) {
     for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
         GameTest t(layout, 3);
         const w3d::MeshData m = t.worldMesh();
+        std::printf("    layout %d: %zu world triangles\n", layout, m.idx.size() / 3);
         CHECK(m.idx.size() / 3 < 400000);   // detail on props must not blow up the frame
     }
 }
