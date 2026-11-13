@@ -504,3 +504,53 @@ void Game::standByTraffic() {
         }
     }
 }
+
+void Game::standByFieldTruck() {
+    for (size_t i = 0; i < walls.size(); ++i) {
+        if (wallMat[i] != WallMat::Car || !(wallTint[i] & kTintTruck)) continue;
+        const IRect& r = walls[i];
+        const double cx = r.x + r.width * 0.5, cy = r.y + r.height * 0.5;
+        const bool alongX = r.width > r.height;
+        int best = -1;
+        double bestX = player.x, bestY = player.y;
+        for (double d : {520.0, 650.0, 430.0, 780.0}) {
+            for (int j = 0; j < 16; ++j) {
+                const double a = j * 3.141592653589793 / 8.0;
+                const double px = cx + std::cos(a) * d, py = cy + std::sin(a) * d;
+                if (!isFree(px, py, 22)) continue;
+                int visible = 0;
+                for (double edge : {-170.0, 0.0, 170.0}) {
+                    const double tx = cx + (alongX ? edge : 0.0);
+                    const double ty = cy + (alongX ? 0.0 : edge);
+                    bool blocked = false;
+                    for (int step = 1; step <= 12 && !blocked; ++step) {
+                        const double t = step / 13.0;
+                        const double sx = px + (tx - px) * t, sy = py + (ty - py) * t;
+                        for (size_t w = 0; w < walls.size(); ++w) {
+                            if (w != i && wallHeight[w] > 0.12f && walls[w].contains(sx, sy)) {
+                                blocked = true;
+                                break;
+                            }
+                        }
+                    }
+                    visible += !blocked;
+                }
+                const double side = alongX ? std::abs(py - cy) : std::abs(px - cx);
+                const double end = alongX ? std::abs(px - cx) : std::abs(py - cy);
+                const int score = visible * 100 - static_cast<int>(d / 20.0) +
+                                  static_cast<int>((side - end) / 5.0);
+                if (score > best) {
+                    best = score;
+                    bestX = px;
+                    bestY = py;
+                }
+            }
+        }
+        if (best >= 0) {
+            player.x = bestX;
+            player.y = bestY;
+            player.angle = std::atan2(cy - bestY, cx - bestX);
+        }
+        return;
+    }
+}

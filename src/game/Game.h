@@ -488,6 +488,7 @@ public:
     // Screenshots: stand out in the street looking at a building that has an upper floor.
     void standOutsideStoreyBuilding();
     void standByTraffic();   // screenshots: at the roadside, a car coming toward you
+    void standByFieldTruck(); // screenshots: frame the parked field truck
     void killNearestForShot() {
         Enemy* best = nullptr;
         for (Enemy& e : enemies) {

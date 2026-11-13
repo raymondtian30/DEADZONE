@@ -73,7 +73,7 @@ w3d::Mat floorMat(ZoneType z, bool patch) {
         case ZoneType::Street: return w3d::kAsphalt;
         case ZoneType::Courtyard: return patch ? w3d::kGrass : w3d::kPavers;
         case ZoneType::Yard: return w3d::kGravel;
-        case ZoneType::Field: return w3d::kGrass;
+        case ZoneType::Field: return w3d::kRockSoil;
         case ZoneType::Interior: return w3d::kTiles;
         case ZoneType::Warehouse: return w3d::kConcrete;
         case ZoneType::Basement: return w3d::kConcrete;
@@ -207,6 +207,57 @@ void carBody(w3d::MeshData& m, float len, float wid, float top, uint32_t paint, 
     m.box(-L - 5, W * 0.55f - 1.6f, sill + 1.4f, -L - 1, W * 0.55f + 1.6f, sill + 4.6f, 0x7c8084, kPlastic, 0, false);
     m.box(-L - 3.2f, -3, sill + 17, -L - 0.5f, 3, sill + 18.4f, 0x2a2b2e, kPlastic, 0, false);
     m.box(-L + len * 0.3f, -0.6f, top, -L + len * 0.3f + 1.2f, 0.6f, top + 10, 0x1e1f22, kPlastic, 0, false);
+}
+
+// A parked six-wheel field truck: tall cab, open slatted cargo bed, separate axles and deep tyres.
+void truckBody(w3d::MeshData& m, float len, float wid, float top) {
+    using namespace w3d;
+    const float L = len * 0.5f, W = wid * 0.5f;
+    const float wheelR = std::min(top * 0.19f, W * 0.38f);
+    const float cab0 = L * 0.20f, cab1 = L * 0.86f;
+    const uint32_t olive = 0x928368, dark = 0x45473e, trim = 0x615f50;
+    m.box(-L + 4, -W * 0.65f, wheelR * 1.25f, L - 3, W * 0.65f, wheelR * 1.55f, dark, kPlastic);
+    m.box(-L + 5, -W * 0.82f, top * 0.39f, cab0 + 4, W * 0.82f, top * 0.48f, trim, kCorrugated);
+    for (float side : {-1.0f, 1.0f}) {
+        const float y = side * W;
+        // Open slatted bed: daylight between the boards gives the truck its cargo silhouette.
+        for (int rail = 0; rail < 3; ++rail) {
+            const float z = top * (0.49f + 0.10f * rail);
+            m.box(-L + 5, y - 3.0f, z, cab0 + 4, y + 3.0f, z + top * 0.065f,
+                  rail & 1 ? olive : trim, kCorrugated);
+        }
+        m.box(-L + 5, y - 5.0f, top * 0.75f, cab0 + 4, y + 5.0f, top * 0.79f, trim, kPlastic);
+        for (float x = -L + 13; x < cab0; x += 48) {
+            m.box(x, y - 5, top * 0.43f, x + 5, y + 5, top * 0.79f, dark, kPlastic);
+        }
+        m.box(cab0 + 9, y * 0.84f - 1, top * 0.29f, cab1 - 5, y * 0.84f + 1,
+              top * 0.78f, olive, kPlastic);
+        m.box(cab0 + 14, y * 0.84f - 2, top * 0.52f, cab1 - 10, y * 0.84f + 2,
+              top * 0.76f, 0x596a70, kGlass);
+        m.box(cab0 + 15, y * 0.84f - 3, top * 0.49f, cab1 - 8, y * 0.84f + 3,
+              top * 0.52f, olive, kPlastic);
+        m.box(cab0 + 18, y - 6, top * 0.44f, cab0 + 30, y + 6, top * 0.47f,
+              0x9a9881, kPlastic); // door handle
+        m.box(cab1 - 19, y - 10, top * 0.53f, cab1 - 15, y + 10, top * 0.60f,
+              dark, kPlastic); // mirror
+    }
+    m.box(cab0, -W * 0.84f, wheelR * 1.25f, cab1, W * 0.84f, top * 0.53f, olive, kCorrugated);
+    m.box(cab0, -W * 0.84f, top * 0.77f, cab1, W * 0.84f, top * 0.88f, olive, kCorrugated);
+    m.box(cab1 - 3, -W * 0.66f, top * 0.53f, cab1 + 2, W * 0.66f, top * 0.77f,
+          0x596a70, kGlass); // windscreen
+    m.box(cab1, -W * 0.54f, top * 0.31f, L - 2, W * 0.54f, top * 0.51f, olive, kCorrugated); // bonnet
+    m.box(L - 3, -W * 0.48f, top * 0.27f, L + 2, W * 0.48f, top * 0.44f, dark, kDiamond);
+    m.box(L - 5, -W, top * 0.20f, L + 4, W, top * 0.27f, 0x515149, kPlastic);
+    for (float side : {-1.0f, 1.0f}) {
+        const float y = side * W * 0.72f;
+        m.box(L - 2, y - 9, top * 0.42f, L + 2, y + 9, top * 0.48f,
+              0xd5caa2, kGlass, 0.2f);
+        for (float x : {-L * 0.72f, -L * 0.30f, L * 0.64f}) {
+            m.wheel(x, side * (W * 0.85f), wheelR, wheelR, 9, true, 18, 0x171919, kRubber);
+            m.wheel(x, side * (W * 0.85f + 8), wheelR, wheelR * 0.42f, 1.5f,
+                    true, 12, 0x77766a, kPlastic);
+        }
+    }
 }
 
 // Appends src to m turned by angle (about z) and moved to (x, y).
@@ -803,8 +854,13 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             case WallMat::Car: {
                 MeshData car;
                 const bool wreck = i < wallHp.size() && wallHp[i] < 0;
-                carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top, wreck ? 0x1c1b1a : pickColour(kCars, 5, (tint & 7) % 5),
-                        (tint & kTintCarGlassOut) != 0);
+                if (tint & kTintTruck) {
+                    truckBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top);
+                } else {
+                    carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top,
+                            wreck ? 0x1c1b1a : pickColour(kCars, 5, (tint & 7) % 5),
+                            (tint & kTintCarGlassOut) != 0);
+                }
                 placeMesh(m, car, cxw, cyw, alongX ? 0.0f : 1.5707963f);
                 break;
             }
@@ -1035,20 +1091,20 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             {
                 const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
                 if (tint == 1) {
-                    // Field scrub grows as separate, uneven crowns. The settlement hedges below stay trimmed.
+                    // Field scrub grows as separate crowns around exposed stems, not a single oval hedge.
                     const float rx = (x1 - x0) * 0.5f, ry = (y1 - y0) * 0.5f;
-                    m.ellipsoid(cxw, cyw, top * 0.32f, rx * 0.82f, ry * 0.82f, top * 0.27f,
+                    m.ellipsoid(cxw, cyw, top * 0.38f, rx * 0.55f, ry * 0.55f, top * 0.30f,
                                 8, 4, 0x293b29, kLeaves);
-                    for (int k = 0; k < 5; k++) {
+                    for (int k = 0; k < 7; k++) {
                         const uint32_t h = hash2(idx * 17 + k, 211);
-                        const float a = 6.2831853f * (k + ((h & 255) / 255.0f) * 0.5f) / 5.0f;
-                        const float d = 0.18f + (((h >> 8) & 255) / 255.0f) * 0.24f;
+                        const float a = 6.2831853f * (k + ((h & 255) / 255.0f) * 0.5f) / 7.0f;
+                        const float d = 0.48f + (((h >> 8) & 255) / 255.0f) * 0.30f;
                         const float x = cxw + std::cos(a) * rx * d;
                         const float y = cyw + std::sin(a) * ry * d;
-                        const float crown = 0.43f + (((h >> 16) & 255) / 255.0f) * 0.18f;
+                        const float crown = 0.48f + (((h >> 16) & 255) / 255.0f) * 0.27f;
                         const uint32_t leaf = (h & 1) ? 0x3b5432 : ((h & 2) ? 0x52623b : 0x455c36);
-                        m.ellipsoid(x, y, top * crown, rx * (0.57f + 0.16f * d),
-                                    ry * (0.57f + 0.16f * d), top * (0.29f + 0.08f * d),
+                        m.ellipsoid(x, y, top * crown, rx * (0.37f + 0.12f * d),
+                                    ry * (0.37f + 0.12f * d), top * (0.16f + 0.08f * d),
                                     8, 4, leaf, kLeaves);
                     }
                     break;
@@ -1129,6 +1185,28 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 m.box(x0, y0, 0, x1, y1, std::max(2.0f, top), 0x3a7aa4, kWater);
                 break;
             case WallMat::Rock: {
+                if (hgt >= 1.4f && top > 130 && std::max(x1 - x0, y1 - y0) > 250) {
+                    // The perimeter collision is a continuous wall; render its long face as
+                    // overlapping crags with unequal peaks so the skyline is not a row of slabs.
+                    const bool xLong = x1 - x0 > y1 - y0;
+                    const float length = xLong ? x1 - x0 : y1 - y0;
+                    const int pieces = std::max(3, static_cast<int>(length / 125.0f));
+                    for (int k = 0; k < pieces; ++k) {
+                        const uint32_t h = hash2(idx * 41 + k, 127);
+                        const float a = static_cast<float>(k) / pieces;
+                        const float b = static_cast<float>(k + 1) / pieces;
+                        const float peak = top * (0.73f + ((h >> 8) & 255) / 255.0f * 0.44f);
+                        const uint32_t stone = (h & 1) ? 0xa5a39c : 0x979791;
+                        if (xLong) {
+                            m.rock(x0 + length * a - 12, y0, 0, x0 + length * b + 12,
+                                   y1, peak, stone, kConcrete, h, false);
+                        } else {
+                            m.rock(x0, y0 + length * a - 12, 0, x1,
+                                   y0 + length * b + 12, peak, stone, kConcrete, h, false);
+                        }
+                    }
+                    break;
+                }
                 if (tint == 7 && std::max(x1 - x0, y1 - y0) > 160 &&
                     std::min(x1 - x0, y1 - y0) < 80) {
                     // Earth banks are broken ridges, not one long tapered slab.
@@ -1168,6 +1246,37 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Tree: {
+                if (tint & 4) {
+                    // Outdoor pines: a tapered trunk and staggered, drooping whorls of dark needles.
+                    const float r = (x1 - x0) * 0.5f;
+                    const uint32_t bark = 0x625b4e;
+                    m.frustum(cxw, cyw, 0, top * 0.08f, r * 1.18f, r * 0.82f, 10, bark, kBark);
+                    m.frustum(cxw, cyw, top * 0.07f, top, r * 0.82f, r * 0.12f, 10, bark, kBark);
+                    for (int tier = 0; tier < 10; tier++) {
+                        const float height = top * (0.24f + tier * 0.075f);
+                        const float reach = top * (0.23f - tier * 0.019f);
+                        for (int branch = 0; branch < 5; branch++) {
+                            const uint32_t b = hash2(idx * 37 + tier * 5 + branch, 149);
+                            const float angle = 6.2831853f * (branch + (tier & 1) * 0.5f + (b & 31) * 0.006f) / 5.0f;
+                            const float len = reach * (0.72f + ((b >> 6) & 31) / 100.0f);
+                            const float ex = cxw + std::cos(angle) * len * 0.80f, ey = cyw + std::sin(angle) * len * 0.80f;
+                            const float ez = height - top * (0.025f + ((b >> 12) & 15) / 700.0f);
+                            const float start[3] = {cxw, cyw, height}, end[3] = {ex, ey, ez};
+                            m.limb(start, end, std::max(1.5f, r * 0.15f), 0.7f, 5, bark, kBark);
+                            const uint32_t leaf = (b & 1) ? 0x2e4835 : 0x3b5138;
+                            const float c[3] = {cxw + std::cos(angle) * len * 0.60f,
+                                                cyw + std::sin(angle) * len * 0.60f, ez + top * 0.023f};
+                            const float u[3] = {std::cos(angle) * len * 0.43f,
+                                                std::sin(angle) * len * 0.43f, 0};
+                            const float v[3] = {0, 0, top * (0.043f + 0.012f * (b & 3))};
+                            m.card(c, u, v, leaf);
+                            const float cross[3] = {-std::sin(angle) * len * 0.22f,
+                                                    std::cos(angle) * len * 0.22f, 0};
+                            m.card(c, cross, v, leaf);
+                        }
+                    }
+                    break;
+                }
                 if (scanned(idx % 3 == 0 ? "jacaranda_tree" : idx % 3 == 1 ? "island_tree_02" :
                             "searsia_lucida",
                             cxw - top * 0.65f, cyw - top * 0.5f, 0,
@@ -1925,10 +2034,10 @@ void Game::uploadFloorGrids() {
                             case kPaintDrain: c = rgba(36, 36, 40, 255); break;
                             case kPaintScuff: c = rgba(10, 10, 10, 40); break;
                             case kPaintBlood: c = rgba(120, 10, 14, 225); break;
-                            case kPaintGrass: c = ((cx * 7 + cy * 3) % 5) < 3 ? rgba(70, 104, 46, 150) : rgba(52, 84, 36, 120); break;
+                            case kPaintGrass: c = ((cx * 7 + cy * 3) % 5) < 3 ? rgba(76, 89, 55, 55) : rgba(65, 78, 48, 42); break;
                             case kPaintGravel: c = ((cx * 5 + cy * 11) % 3) == 0 ? rgba(150, 146, 138, 170) : rgba(112, 108, 100, 150); break;
                             case kPaintPuddle: c = rgba(40, 52, 62, 170); break;
-                            case kPaintPath: c = rgba(122, 98, 70, 150); break;
+                            case kPaintPath: c = rgba(110, 95, 72, 85); break;
                             default: break;
                         }
                         gpuPaint[offset + static_cast<size_t>(cy) * pw + cx] = c;

@@ -20,3 +20,5 @@ Photo-scanned materials from https://ambientcg.com (CC0 1.0, public domain), 1K 
 | rubber | [Rubber004](https://ambientcg.com/view?id=Rubber004) |
 | plaster | [Plaster001](https://ambientcg.com/view?id=Plaster001) |
 | bark | [Bark012](https://ambientcg.com/view?id=Bark012) |
+
+The outdoor field also uses [Rocks Ground 02](https://polyhaven.com/a/rocks_ground_02) from Poly Haven (CC0), downloaded and reduced to 512px by `tools/fetch_rocksoil.py` as `rocksoil_*`.

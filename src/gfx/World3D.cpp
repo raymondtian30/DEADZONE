@@ -49,19 +49,19 @@ constexpr int kMaxLights = 32;
 
 // World units covered by one repeat of each material's texture (the procedural ones).
 constexpr float kScale[kMatCount] = {256, 128, 112, 300, 160, 200, 260, 64, 96, 48, 160,
-                                     120, 120, 90, 128, 256, 128, 300, 100, 256, 1, 60};
+                                     120, 120, 90, 128, 256, 128, 300, 100, 256, 1, 60, 140};
 // The photo texture files (assets/textures/<name>_color/_normal/_rough.png) and the world units one of them covers:
 // their real sizes (about 43 units to a metre). 0: no photo for that material.
 const char* const kMatName[kMatCount] = {"plastic", "studs", "brick", "concrete", "planks", "grass", "asphalt",
                                          "diamond", "corrugated", "fabric", "tiles", "carpet", "gravel", "leaves",
-                                         "ceiling", "glass", "pavers", "water", "rubber", "plaster", "foliage", "bark"};
-constexpr float kPhotoScale[kMatCount] = {0, 0, 62, 90, 90, 90, 100, 50, 70, 30, 80, 100, 50, 0, 155, 0, 60, 0, 60, 120, 0, 45};
+                                         "ceiling", "glass", "pavers", "water", "rubber", "plaster", "foliage", "bark", "rocksoil"};
+constexpr float kPhotoScale[kMatCount] = {0, 0, 62, 90, 90, 90, 100, 50, 70, 30, 80, 100, 50, 0, 155, 0, 60, 0, 60, 120, 0, 45, 140};
 // 1: the game colours this material itself (painted plaster, concrete, carpet, sheet metal): the photo becomes grey
 // detail under that colour. 0: the photo keeps its own colour (brick, wood, grass, asphalt ...).
-constexpr int kPhotoPainted[kMatCount] = {0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0};
+constexpr int kPhotoPainted[kMatCount] = {0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0};
 // 1: random-looking, so a second, larger sample may be mixed in to hide the repeat; 0: a pattern (bricks, tiles,
 // planks ...) whose second sample would draw a ghost grid over the first.
-constexpr float kDetile[kMatCount] = {0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0};
+constexpr float kDetile[kMatCount] = {0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1};
 float gScale[kMatCount];   // what the shader is given: kScale, or kPhotoScale where a photo loaded
 std::string gTextureDir;
 std::string gSkinPath;
@@ -156,8 +156,8 @@ uniform float uWet;
 uniform int uNL;
 uniform vec4 uLP[32];
 uniform vec3 uLC[32];
-uniform float uScale[22];
-uniform float uDetile[22];
+uniform float uScale[23];
+uniform float uDetile[23];
 uniform float uShadowTexel;
 uniform int uGlassPass;
 out vec4 frag;
@@ -311,7 +311,7 @@ void main() {
         tex.rgb = mix(tex.rgb, tex2.rgb, 0.45 * smoothstep(0.3, 0.8, macro) * uDetile[vMat]);
         tex.rgb *= 0.88 + 0.24 * pNoise((vPos.xy - vec2(vPos.z, vPos.z * 0.6)) * 0.0021);
     }
-    vec3 alb = scanned ? tex.rgb : leafCard ? tex.rgb * (0.65 + 0.9 * vCol.rgb) : mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
+    vec3 alb = scanned ? tex.rgb : leafCard ? tex.rgb * (0.28 + 1.25 * vCol.rgb) : mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
     if (vMat == 5 && N.z > 0.7 && vPos.z < 1.0) {
         // Field ground mixes exposed gravel into grass in broad, irregular patches. Reuse the existing
         // low-frequency noise to avoid adding more procedural work across most of the screen.
@@ -907,6 +907,7 @@ Texel texelOf(Mat m, int x, int y) {
             t.gloss = 0.0f;
             break;
         }
+        case kRockSoil:
         case kGravel: {
             int id = 0;
             const float d = worley(fx, fy, 24, 37, &id);
@@ -1054,7 +1055,7 @@ Texel texelOf(Mat m, int x, int y) {
     return t;
 }
 
-constexpr float kBump[kMatCount] = {0.5f, 6, 5, 1.6f, 4, 4, 2.5f, 5, 7, 3, 4, 2, 6, 5, 3, 0, 5, 1.5f, 1, 1.5f, 3, 6};
+constexpr float kBump[kMatCount] = {0.5f, 6, 5, 1.6f, 4, 4, 2.5f, 5, 7, 3, 4, 2, 6, 5, 3, 0, 5, 1.5f, 1, 1.5f, 3, 6, 6};
 
 // ------------------------------------------------------------ GL state saved around a frame
 

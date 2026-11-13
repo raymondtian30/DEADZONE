@@ -21,6 +21,7 @@ enum Mat : uint8_t {
     kCarpet, kGravel, kLeaves, kCeiling, kGlass, kPavers, kWater, kRubber, kPlaster,
     kFoliage,   // leaf cards: a cluster of leaves cut out by the texture's alpha (MeshData::card)
     kBark,      // tree trunks and branches
+    kRockSoil,  // scanned rocky outdoor ground
     kMatCount
 };
 
