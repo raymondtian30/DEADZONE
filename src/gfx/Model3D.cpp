@@ -207,7 +207,7 @@ void Model::bevelBox(V3 mn, V3 mx, double b, RGBA c, int layer) {
     }
 }
 
-void Model::ellipsoid(V3 c, V3 r, int nLon, int nLat, RGBA col, double lat0, double lat1) {
+void Model::ellipsoid(V3 c, V3 r, int nLon, int nLat, RGBA col, double lat0, double lat1, int layer) {
     nLon *= detail;
     nLat *= detail;
     auto at = [&](int i, int j, V3* nrm) {
@@ -229,6 +229,7 @@ void Model::ellipsoid(V3 c, V3 r, int nLon, int nLat, RGBA col, double lat0, dou
             p.normal = normalized(p.vn[0] + p.vn[1] + p.vn[2] + p.vn[3]);
             p.smooth = true;
             p.color = col;
+            p.layer = layer;
             add(p);
         }
     }

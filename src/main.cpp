@@ -45,7 +45,7 @@
 //   --smoke D                       a spread smoke cloud D units ahead (0: around you) (screenshots)
 //   --primary N --secondary N       weapon ids (see core/Weapons.h) (screenshots)
 //   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke
-//   --uniform N --helmet N --nvg N  wear cosmetics without saving (screenshots)
+//   --uniform N --helmet N --nvg N --gloves N  wear cosmetics without saving (screenshots)
 //   --nvg-on                        start with night vision on (screenshots)
 //   --lens N                        lens effects 0 off / 1 subtle / 2 full (screenshots; default: the saved setting)
 //   --throw                         throw a grenade at start (screenshots)
@@ -215,7 +215,7 @@ int main(int argc, char** argv) {
     bool throwShot = false;
     double smokeShot = -1;   // --smoke D: a spread smoke cloud D units ahead
     int primaryShot = -1, secondaryShot = -1, utilA = -1, utilB = -1;
-    int uniformShot = -1, helmetShot = -1, nvgShot = -1;
+    int uniformShot = -1, helmetShot = -1, nvgShot = -1, glovesShot = -1;
     bool nvgOnShot = false;
     int lensShot = -1;
     int tabShot = 0;
@@ -246,6 +246,8 @@ int main(int argc, char** argv) {
             helmetShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--nvg") == 0 && i + 1 < argc) {
             nvgShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--gloves") == 0 && i + 1 < argc) {
+            glovesShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--time") == 0 && i + 1 < argc) {
             timeShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--weather") == 0 && i + 1 < argc) {
@@ -423,6 +425,7 @@ int main(int argc, char** argv) {
             if (uniformShot >= 0) pr.uniform = uniformShot;
             if (helmetShot >= 0) pr.helmet = helmetShot;
             if (nvgShot >= 0) pr.nvg = nvgShot;
+            if (glovesShot >= 0) pr.gloves = glovesShot;
             if (moneyShot >= 0) pr.money = moneyShot;
             if (fitSuppressor) {
                 // Screw a can onto the gun in hand and redeploy with it.
