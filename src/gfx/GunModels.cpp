@@ -513,14 +513,22 @@ void hand(B& b, V3 /*unused*/, double cx, double cy, double cz, double spread, d
           bool leftSide, RGBA glove, int layer) {
     // Palm.
     b.boxR(cx, cy, cz, 3.8, 1.6, 4.2, 0, 0, 0, glove, layer);
-    // Knuckle highlight.
-    b.boxR(cx, cy + 1.5, cz + 3.4, 3.4, 0.3, 0.7, 0, 0, 0, B::tone(glove, 1.9), layer);
+    // Separate raised pads and seams give the glove its layered shape at reload distance.
+    const RGBA pad = B::tone(glove, 1.24);
+    const RGBA stitch = B::tone(glove, 0.63);
+    b.boxR(cx, cy + 1.63, cz - 0.5, 2.9, 0.16, 1.9, 0, 0, 0, B::tone(glove, 1.09), layer);
+    for (int i = 0; i < 4; i++) {
+        const double fx = cx + (leftSide ? 1 : -1) * (-2.75 + i * spread);
+        b.boxR(fx, cy + 1.72, cz + 3.15, 0.70, 0.28, 0.75, 0, 0, 0, pad, layer);
+        b.boxR(fx, cy + 2.03, cz + 3.6, 0.53, 0.06, 0.07, 0, 0, 0, stitch, layer);
+    }
     // Fingers wrap forward and down.
     for (int i = 0; i < 4; i++) {
         double fx = cx + (leftSide ? 1 : -1) * (-2.9 + i * spread);
         b.boxR(fx, cy - 0.4, cz + 4.6 + fingerLen * 0.5, 0.78, 0.9, fingerLen * 0.5, fingerCurl, 0, 0, glove, layer);
         b.boxR(fx, cy - 1.6 - fingerLen * 0.12, cz + 4.6 + fingerLen * 0.95, 0.72, 0.8, 0.9, fingerCurl * 2.1, 0, 0,
                B::tone(glove, 1.15), layer);
+        b.boxR(fx, cy + 0.47, cz + 4.9 + fingerLen * 0.37, 0.57, 0.08, 0.10, fingerCurl, 0, 0, stitch, layer);
     }
     // Thumb.
     double tx = cx + (leftSide ? -1 : 1) * 3.6;
@@ -2750,10 +2758,10 @@ ReloadTilt reloadTilt(int weapon, double dip) {
     } else {
         // Swung round about the grip to show the left side, raised and pushed out so the magazine well and the
         // magazine below it are on screen.
-        r.move = {0.0, 0.13 * dip, 0.16 * dip};
-        r.pitch = 0.12 * dip;
+        r.move = {-0.025 * dip, 0.16 * dip, 0.10 * dip};
+        r.pitch = 0.25 * dip;
         r.yaw = -0.6 * dip;
-        r.roll = -0.12 * dip;
+        r.roll = -0.35 * dip;
         r.pivot = {0.0, -0.05, -0.12};
     }
     return r;

@@ -302,6 +302,14 @@ void main() {
         tex.rgb *= 0.88 + 0.24 * pNoise((vPos.xy - vec2(vPos.z, vPos.z * 0.6)) * 0.0021);
     }
     vec3 alb = scanned ? tex.rgb : leafCard ? tex.rgb * (0.65 + 0.9 * vCol.rgb) : mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
+    if (vMat == 5 && N.z > 0.7 && vPos.z < 1.0) {
+        // Field ground mixes exposed gravel into grass in broad, irregular patches. Reuse the existing
+        // low-frequency noise to avoid adding more procedural work across most of the screen.
+        float patch = smoothstep(0.36, 0.64, macro) * 0.58;
+        vec2 guv = vPos.xy / uScale[12];
+        vec4 grit = texture(uAlb, vec3(guv, 12.0));
+        alb = mix(alb, grit.rgb * vec3(0.64, 0.62, 0.58), patch);
+    }
 
     // Floor paint: road lines, carpets, stairs, blood.
     bool ground = N.z > 0.7 && vPos.z < 1.0;

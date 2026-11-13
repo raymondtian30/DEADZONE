@@ -27,6 +27,58 @@ Vert makeVert(float x, float y, float z, const float* n, uint32_t rgb, uint8_t a
 
 } // namespace
 
+void MeshData::rock(float x0, float y0, float z0, float x1, float y1, float z1, uint32_t rgb, Mat mat,
+                    uint32_t seed, bool flatTop) {
+    if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
+    struct P { float x, y, z; };
+    constexpr int count = 12;
+    P ring[3][count];
+    const float w = x1 - x0, d = y1 - y0, h = z1 - z0;
+    auto noise = [&](int i, int k) {
+        uint32_t v = seed ^ (static_cast<uint32_t>(i + 19 * k) * 0x9e3779b9u);
+        v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; v ^= v >> 16;
+        return static_cast<float>(v & 65535u) / 65535.0f - 0.5f;
+    };
+    for (int k = 0; k < 3; ++k) {
+        const float inset = k == 0 ? 0.015f : k == 1 ? 0.07f : (flatTop ? 0.10f : 0.22f);
+        const float z = z0 + h * (k == 0 ? 0.0f : k == 1 ? 0.68f : 1.0f);
+        for (int i = 0; i < count; ++i) {
+            const int side = i / 3;
+            const float t = static_cast<float>(i % 3) / 3.0f;
+            float u = side == 0 ? t : side == 1 ? 1 : side == 2 ? 1 - t : 0;
+            float v = side == 0 ? 0 : side == 1 ? t : side == 2 ? 1 : 1 - t;
+            const float j = k == 0 ? 0.018f : flatTop ? 0.025f : 0.055f;
+            u = inset + (1 - 2 * inset) * u + noise(i, k) * j;
+            v = inset + (1 - 2 * inset) * v + noise(i + 31, k) * j;
+            ring[k][i] = {x0 + w * u, y0 + d * v,
+                          z + (k == 2 && !flatTop ? noise(i + 59, k) * h * 0.12f : 0.0f)};
+        }
+    }
+    auto tri = [&](P a, P b, P c, uint32_t col) {
+        const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+        const float vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+        float n[3] = {uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx};
+        const float len = std::sqrt(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+        if (len < 1e-5f) return;
+        for (float& t : n) t /= len;
+        const uint32_t base = static_cast<uint32_t>(this->v.size());
+        this->v.push_back(makeVert(a.x,a.y,a.z,n,col,255,mat,0));
+        this->v.push_back(makeVert(b.x,b.y,b.z,n,col,255,mat,0));
+        this->v.push_back(makeVert(c.x,c.y,c.z,n,col,255,mat,0));
+        idx.insert(idx.end(), {base,base+1,base+2});
+    };
+    for (int k = 0; k < 2; ++k) for (int i = 0; i < count; ++i) {
+        const int j = (i + 1) % count;
+        const float variation = 0.83f + 0.29f * (noise(i, k + 7) + 0.5f);
+        auto channel = [&](int shift) { return static_cast<uint32_t>(std::min(255.0f, ((rgb >> shift) & 255) * variation)); };
+        const uint32_t col = (channel(16) << 16) | (channel(8) << 8) | channel(0);
+        tri(ring[k][i],ring[k][j],ring[k+1][j],col);
+        tri(ring[k][i],ring[k+1][j],ring[k+1][i],col);
+    }
+    const P centre = {(x0+x1)*0.5f,(y0+y1)*0.5f,z1 + (flatTop ? 0.0f : h*0.035f)};
+    for (int i = 0; i < count; ++i) tri(centre,ring[2][i],ring[2][(i+1)%count],rgb);
+}
+
 void MeshData::card(const float* c, const float* u, const float* vv, uint32_t rgb) {
     float n[3] = {u[1] * vv[2] - u[2] * vv[1], u[2] * vv[0] - u[0] * vv[2], u[0] * vv[1] - u[1] * vv[0]};
     const float l = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);

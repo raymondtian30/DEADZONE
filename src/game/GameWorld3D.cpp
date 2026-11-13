@@ -471,13 +471,15 @@ void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, 
 void Game::buildWorldMesh(w3d::MeshData& m) const {
     m.clear();
     using namespace w3d;
-    auto scanned = [&](const char* name, float x0, float y0, float z0, float x1, float y1, float z1) {
+    auto scanned = [&](const char* name, float x0, float y0, float z0, float x1, float y1, float z1,
+                       bool solidOnly = false) {
         const float dx = (x0 + x1) * 0.5f - static_cast<float>(player.x);
         const float dy = (y0 + y1) * 0.5f - static_cast<float>(player.y);
         const float distance2 = dx * dx + dy * dy;
         if (distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
         const bool lod = distance2 > 350.0f * 350.0f;
-        return worldmodel::append(m, assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod);
+        return worldmodel::append(m, assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod,
+                                  solidOnly);
     };
 
     // ---- floors and ceilings: one strip per run of same-zone cells, with the stairwells cut out (the ceiling over
@@ -1032,7 +1034,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             case WallMat::Hedge:
             {
                 const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
-                m.box(x0, y0, 0, x1, y1, top * 0.78f, 0x2e5a26, kLeaves);   // the dense, shaded inside
+                m.box(x0, y0, 0, x1, y1, top * 0.28f, 0x2b4929, kLeaves);   // shaded interior, hidden by rounded foliage
                 // Its outside: leaf cards all over the sides and top, so the edge is leaves, not a box.
                 {
                     const int n = std::max(2, static_cast<int>(wlen / 9));
@@ -1044,7 +1046,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                             const float c[3] = {alongX ? ea : cxw, alongX ? cyw : ea, z};
                             const float u[3] = {alongX ? 0 : thick * 0.6f, alongX ? thick * 0.6f : 0, 0};
                             const float v[3] = {0, 0, 8.0f};
-                            m.card(c, u, v, 0x3e7a34);
+                            m.card(c, u, v, 0x3d6535);
                         }
                     }
                     for (int k = 0; k < n; k++) {
@@ -1060,29 +1062,29 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                                 const float u[3] = {alongX ? s : 0, alongX ? 0 : s, 0};
                                 const float v[3] = {alongX ? 0 : side * std::sin(tilt) * s, alongX ? side * std::sin(tilt) * s : 0,
                                                     std::cos(tilt) * s};
-                                m.card(c, u, v, ((hb >> 16) & 1) ? 0x46873a : 0x3e7a34);
+                                m.card(c, u, v, ((hb >> 16) & 1) ? 0x4a7040 : 0x3d6535);
                             }
                         }
                         const uint32_t ht = hash2(idx * 11 + k, 77);
                         const float c[3] = {alongX ? ac : cxw, alongX ? cyw : ac, top * 0.86f + (ht & 7) * 0.6f};
                         const float u[3] = {alongX ? 7.0f : thick * 0.7f, alongX ? thick * 0.7f : 7.0f, 0};
                         const float v[3] = {0, 0, 5.0f};
-                        m.card(c, u, v, 0x4a8c3c);
+                        m.card(c, u, v, 0x4b7340);
                         const float v2[3] = {alongX ? 0 : 3.0f, alongX ? 3.0f : 0, 0};
                         const float u2[3] = {alongX ? 8.0f : 0, alongX ? 0 : 8.0f, 0};
-                        m.card(c, u2, v2, 0x4a8c3c);
+                        m.card(c, u2, v2, 0x4b7340);
                     }
                 }
                 const int lumps = std::max(1, static_cast<int>(wlen / 16));
                 for (int k = 0; k < lumps; k++) {
                     const uint32_t hb = hash2(idx * 3 + k, 123);
                     const float ac = A0 + wlen * (k + 0.5f) / lumps;
-                    const float rr = thick * 0.62f, hh = top * (0.2f + 0.08f * ((hb & 7) / 7.0f));
-                    const uint32_t leaf = ((hb >> 4) & 1) ? 0x46873a : 0x3e7a34;
+                    const float rr = thick * 0.72f, hh = top * (0.46f + 0.06f * ((hb & 7) / 7.0f));
+                    const uint32_t leaf = ((hb >> 4) & 1) ? 0x4a7040 : 0x3d6535;
                     if (alongX) {
-                        m.ellipsoid(ac, cyw, top * 0.78f, wlen / lumps * 0.62f, rr, hh, 8, 4, leaf, kLeaves);
+                        m.ellipsoid(ac, cyw, top * 0.53f, wlen / lumps * 0.68f, rr, hh, 8, 4, leaf, kLeaves);
                     } else {
-                        m.ellipsoid(cxw, ac, top * 0.78f, rr, wlen / lumps * 0.62f, hh, 8, 4, leaf, kLeaves);
+                        m.ellipsoid(cxw, ac, top * 0.53f, rr, wlen / lumps * 0.68f, hh, 8, 4, leaf, kLeaves);
                     }
                 }
                 break;
@@ -1113,38 +1115,20 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     scanned((idx & 3) == 0 ? "boulder_01" : (idx & 3) == 1 ? "rock_07" :
                             (idx & 3) == 2 ? "namaqualand_boulder_03" : "rock_moss_set_01",
                             x0, y0, 0, x1, y1, top)) break;
-                // Weathered stone in tiers that step back as they rise: a crag, a ledge or a boulder. Tint 6 is a
-                // ledge you can stand on (flat top), 7 an earth bank; the rest are shades of grey-brown rock.
+                // Collision stays rectangular; the visible mass has fractured sides and an uneven crown.
+                // Walkable ledges retain a flat top at the collision height.
                 static const uint32_t kStone[6] = {0xbab2a2, 0xa8a090, 0xc6bca8, 0x9a9488, 0xb4a68c, 0xccc4b4};
                 const uint32_t h = hash2(idx, 77);
                 const uint8_t tn = tint & 7;
                 const uint32_t rgb = tn == 7 ? 0x9a7c54 : tn == 6 ? 0xbcb09a : kStone[tn % 6];
-                const float w = x1 - x0, d = y1 - y0;
-                if (tn >= 6 || hgt < 0.7f) {
-                    m.box(x0, y0, 0, x1, y1, top * 0.8f, rgb, kConcrete);
-                    const float in = std::min(w, d) * 0.08f;
-                    m.box(x0 + in, y0 + in, top * 0.8f, x1 - in, y1 - in, top, rgb, kConcrete);
-                } else {
-                    const int tiers = 3;
-                    float z = 0;
-                    for (int k = 0; k < tiers; k++) {
-                        const float f = 0.13f * k;
-                        const float z1 = top * (k + 1) / tiers;
-                        const float jx = (((h >> (k * 4)) & 15) / 15.0f - 0.5f) * 0.08f * w;
-                        const float jy = (((h >> (k * 4 + 2)) & 15) / 15.0f - 0.5f) * 0.08f * d;
-                        const uint32_t shade = k == 1 ? (rgb & 0xfefefe) - 0x080808 : rgb;
-                        m.box(x0 + w * f + std::max(0.0f, jx), y0 + d * f + std::max(0.0f, jy), z,
-                              x1 - w * f + std::min(0.0f, jx), y1 - d * f + std::min(0.0f, jy), z1, shade, kConcrete);
-                        z = z1;
-                    }
-                }
+                m.rock(x0, y0, 0, x1, y1, top, rgb, kConcrete, h, tn >= 6 || hgt < 0.7f);
                 break;
             }
             case WallMat::Tree: {
                 if (scanned(idx % 3 == 0 ? "jacaranda_tree" : idx % 3 == 1 ? "island_tree_02" :
                             "searsia_lucida",
                             cxw - top * 0.65f, cyw - top * 0.5f, 0,
-                            cxw + top * 0.65f, cyw + top * 0.5f, top)) break;
+                            cxw + top * 0.65f, cyw + top * 0.5f, top, idx % 3 == 2)) break;
                 // A real tree: a bark trunk flaring at the roots and tapering as it rises (with a slight lean),
                 // limbs reaching up and out, and a crown of leaf clusters at their ends, see-through and ragged at
                 // the edge. Only the trunk blocks.
@@ -1161,7 +1145,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     m.limb(p0, p1, r * 1.05f, r * 0.85f, 12, bark, kBark);
                     m.limb(p1, p2, r * 0.85f, r * 0.6f, 10, bark, kBark);
                 }
-                static const uint32_t kLeaf[4] = {0x3e7a34, 0x467f36, 0x36702e, 0x527f3a};
+                static const uint32_t kLeaf[4] = {0x42683a, 0x4c7040, 0x3c6234, 0x557344};
                 const uint32_t leaf = kLeaf[tint & 3];
                 const float cr = r * (3.6f + fr(24) * 1.4f);   // the crown's radius (as before)
                 const float crownZ = top * 0.7f;
