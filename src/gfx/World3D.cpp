@@ -303,15 +303,12 @@ void main() {
     }
     vec3 alb = scanned ? tex.rgb : leafCard ? tex.rgb * (0.65 + 0.9 * vCol.rgb) : mix(tex.rgb, vCol.rgb * tex.rgb, tex.a);
     if (vMat == 5 && N.z > 0.7 && vPos.z < 1.0) {
-        // Field ground mixes exposed gravel into grass in broad, irregular patches. Both samples retain their
-        // scanned colour and bump detail; a uniform green sheet reads flat even with a good grass texture.
-        float patch = smoothstep(0.36, 0.64, pNoise(vPos.xy * 0.006) +
-                                 0.18 * (pNoise(vPos.xy * 0.028) - 0.5)) * 0.58;
+        // Field ground mixes exposed gravel into grass in broad, irregular patches. Reuse the existing
+        // low-frequency noise to avoid adding more procedural work across most of the screen.
+        float patch = smoothstep(0.36, 0.64, macro) * 0.58;
         vec2 guv = vPos.xy / uScale[12];
         vec4 grit = texture(uAlb, vec3(guv, 12.0));
         alb = mix(alb, grit.rgb * vec3(0.64, 0.62, 0.58), patch);
-        vec3 gn = texture(uNrm, vec3(guv, 12.0)).xyz * 2.0 - 1.0;
-        Np = normalize(mix(Np, normalize(T * gn.x + B * gn.y + N * gn.z), patch));
     }
 
     // Floor paint: road lines, carpets, stairs, blood.

@@ -471,13 +471,15 @@ void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, 
 void Game::buildWorldMesh(w3d::MeshData& m) const {
     m.clear();
     using namespace w3d;
-    auto scanned = [&](const char* name, float x0, float y0, float z0, float x1, float y1, float z1) {
+    auto scanned = [&](const char* name, float x0, float y0, float z0, float x1, float y1, float z1,
+                       bool solidOnly = false) {
         const float dx = (x0 + x1) * 0.5f - static_cast<float>(player.x);
         const float dy = (y0 + y1) * 0.5f - static_cast<float>(player.y);
         const float distance2 = dx * dx + dy * dy;
         if (distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
         const bool lod = distance2 > 350.0f * 350.0f;
-        return worldmodel::append(m, assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod);
+        return worldmodel::append(m, assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod,
+                                  solidOnly);
     };
 
     // ---- floors and ceilings: one strip per run of same-zone cells, with the stairwells cut out (the ceiling over
@@ -1123,9 +1125,10 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Tree: {
-                if (scanned(idx % 3 == 0 ? "jacaranda_tree" : "island_tree_02",
+                if (scanned(idx % 3 == 0 ? "jacaranda_tree" : idx % 3 == 1 ? "island_tree_02" :
+                            "searsia_lucida",
                             cxw - top * 0.65f, cyw - top * 0.5f, 0,
-                            cxw + top * 0.65f, cyw + top * 0.5f, top)) break;
+                            cxw + top * 0.65f, cyw + top * 0.5f, top, idx % 3 == 2)) break;
                 // A real tree: a bark trunk flaring at the roots and tapering as it rises (with a slight lean),
                 // limbs reaching up and out, and a crown of leaf clusters at their ends, see-through and ragged at
                 // the edge. Only the trunk blocks.

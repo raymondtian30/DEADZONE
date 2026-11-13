@@ -10632,10 +10632,11 @@ TEST(fractured_rock_mesh_has_unit_normals_and_walkable_flat_top) {
 }
 
 TEST(scanned_world_models_load_with_uvs_and_lod) {
-    w3d::MeshData full, far, tree;
+    w3d::MeshData full, far, tree, trunk;
     CHECK(worldmodel::append(full, "assets/models/world/wooden_crate_01.mdl", 10, 20, 0, 50, 60, 35));
     CHECK(worldmodel::append(far, "assets/models/world/wooden_crate_01.mdl", 10, 20, 0, 50, 60, 35, true));
     CHECK(worldmodel::append(tree, "assets/models/world/jacaranda_tree.mdl", 0, 0, 0, 120, 120, 150));
+    CHECK(worldmodel::append(trunk, "assets/models/world/searsia_lucida.mdl", 0, 0, 0, 120, 120, 150, false, true));
     CHECK(!worldmodel::append(far, "assets/models/world/no_such_model.mdl", 0, 0, 0, 1, 1, 1));
     CHECK(full.idx.size() > far.idx.size());
     CHECK(!tree.v.empty() && !worldmodel::texturePaths().empty());
@@ -10647,6 +10648,9 @@ TEST(scanned_world_models_load_with_uvs_and_lod) {
               && std::isfinite(v.u) && std::isfinite(v.v);
     }
     CHECK(textured && cutout && valid);
+    bool trunkSolid = !trunk.v.empty();
+    for (const auto& v : trunk.v) trunkSolid &= v.modelTex >= 0;
+    CHECK(trunkSolid);
 }
 
 TEST(mesh_ellipsoid_and_frustum_are_closed_valid_solids) {
