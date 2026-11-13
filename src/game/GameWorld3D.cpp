@@ -73,7 +73,7 @@ w3d::Mat floorMat(ZoneType z, bool patch) {
         case ZoneType::Street: return w3d::kAsphalt;
         case ZoneType::Courtyard: return patch ? w3d::kGrass : w3d::kPavers;
         case ZoneType::Yard: return w3d::kGravel;
-        case ZoneType::Field: return patch ? w3d::kGravel : w3d::kGrass;
+        case ZoneType::Field: return w3d::kGrass;
         case ZoneType::Interior: return w3d::kTiles;
         case ZoneType::Warehouse: return w3d::kConcrete;
         case ZoneType::Basement: return w3d::kConcrete;
@@ -513,10 +513,10 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         int gx = 0;
         while (gx < gw) {
             const ZoneType z = static_cast<ZoneType>(zoneGrid[static_cast<size_t>(gy) * gw + gx]);
-            const bool patch = (z == ZoneType::Courtyard || z == ZoneType::Field) && patchAt(gx, gy);
+            const bool patch = z == ZoneType::Courtyard && patchAt(gx, gy);
             int end = gx + 1;
             while (end < gw && static_cast<ZoneType>(zoneGrid[static_cast<size_t>(gy) * gw + end]) == z
-                   && ((z != ZoneType::Courtyard && z != ZoneType::Field) || patchAt(end, gy) == patch)) {
+                   && (z != ZoneType::Courtyard || patchAt(end, gy) == patch)) {
                 end++;
             }
             float x0 = static_cast<float>(gx * GRID_CELL), x1 = static_cast<float>(std::min(mapW, end * GRID_CELL));
@@ -1034,6 +1034,25 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             case WallMat::Hedge:
             {
                 const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
+                if (tint == 1) {
+                    // Field scrub grows as separate, uneven crowns. The settlement hedges below stay trimmed.
+                    const float rx = (x1 - x0) * 0.5f, ry = (y1 - y0) * 0.5f;
+                    m.ellipsoid(cxw, cyw, top * 0.32f, rx * 0.82f, ry * 0.82f, top * 0.27f,
+                                8, 4, 0x293b29, kLeaves);
+                    for (int k = 0; k < 5; k++) {
+                        const uint32_t h = hash2(idx * 17 + k, 211);
+                        const float a = 6.2831853f * (k + ((h & 255) / 255.0f) * 0.5f) / 5.0f;
+                        const float d = 0.18f + (((h >> 8) & 255) / 255.0f) * 0.24f;
+                        const float x = cxw + std::cos(a) * rx * d;
+                        const float y = cyw + std::sin(a) * ry * d;
+                        const float crown = 0.43f + (((h >> 16) & 255) / 255.0f) * 0.18f;
+                        const uint32_t leaf = (h & 1) ? 0x3b5432 : ((h & 2) ? 0x52623b : 0x455c36);
+                        m.ellipsoid(x, y, top * crown, rx * (0.57f + 0.16f * d),
+                                    ry * (0.57f + 0.16f * d), top * (0.29f + 0.08f * d),
+                                    8, 4, leaf, kLeaves);
+                    }
+                    break;
+                }
                 m.box(x0, y0, 0, x1, y1, top * 0.28f, 0x2b4929, kLeaves);   // shaded interior, hidden by rounded foliage
                 // Its outside: leaf cards all over the sides and top, so the edge is leaves, not a box.
                 {
@@ -1110,6 +1129,30 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 m.box(x0, y0, 0, x1, y1, std::max(2.0f, top), 0x3a7aa4, kWater);
                 break;
             case WallMat::Rock: {
+                if (tint == 7 && std::max(x1 - x0, y1 - y0) > 160 &&
+                    std::min(x1 - x0, y1 - y0) < 80) {
+                    // Earth banks are broken ridges, not one long tapered slab.
+                    const bool xLong = x1 - x0 > y1 - y0;
+                    const float length = xLong ? x1 - x0 : y1 - y0;
+                    const int pieces = std::max(3, static_cast<int>(length / 65.0f));
+                    for (int k = 0; k < pieces; k++) {
+                        const uint32_t h = hash2(idx * 23 + k, 67);
+                        const float a = static_cast<float>(k) / pieces;
+                        const float b = static_cast<float>(k + 1) / pieces;
+                        const float inset = 0.06f + ((h & 15) / 15.0f) * 0.06f;
+                        const float z = top * (0.73f + ((h >> 4) & 15) / 15.0f * 0.27f);
+                        if (xLong) {
+                            m.rock(x0 + length * a - 4, y0 + (y1 - y0) * inset, 0,
+                                   x0 + length * b + 4, y1 - (y1 - y0) * inset, z,
+                                   (h & 1) ? 0x8f785c : 0xa48a66, kConcrete, h, false);
+                        } else {
+                            m.rock(x0 + (x1 - x0) * inset, y0 + length * a - 4, 0,
+                                   x1 - (x1 - x0) * inset, y0 + length * b + 4, z,
+                                   (h & 1) ? 0x8f785c : 0xa48a66, kConcrete, h, false);
+                        }
+                    }
+                    break;
+                }
                 if ((tint & 7) < 6 && hgt >= 0.7f && top < 90 &&
                     std::max(x1 - x0, y1 - y0) < 130 &&
                     scanned((idx & 3) == 0 ? "boulder_01" : (idx & 3) == 1 ? "rock_07" :
@@ -1145,7 +1188,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     m.limb(p0, p1, r * 1.05f, r * 0.85f, 12, bark, kBark);
                     m.limb(p1, p2, r * 0.85f, r * 0.6f, 10, bark, kBark);
                 }
-                static const uint32_t kLeaf[4] = {0x42683a, 0x4c7040, 0x3c6234, 0x557344};
+                static const uint32_t kLeaf[4] = {0x334c31, 0x3c5335, 0x344932, 0x43583a};
                 const uint32_t leaf = kLeaf[tint & 3];
                 const float cr = r * (3.6f + fr(24) * 1.4f);   // the crown's radius (as before)
                 const float crownZ = top * 0.7f;

@@ -538,7 +538,9 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.67.0
+version 11.68.0
+
+**Outdoor visual pass:** the field ground is continuous, its dirt track has a soft edge, and its scrub and earth banks have more varied silhouettes while retaining cover height. This is a further step toward the supplied references; terrain relief and detailed buildings remain open work.
 
 **Visual pass:** outdoor rock formations have fractured silhouettes, grassy ground mixes in gravel patches, hedge cover has a rounder and less saturated crown, and near trees use scanned trunks and selected leaf crowns without opaque cutout cards. Long-gun reloads bring the receiver closer and higher, with added glove pads and seams.
 
