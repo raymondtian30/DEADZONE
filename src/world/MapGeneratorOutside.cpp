@@ -760,4 +760,21 @@ void MapGenerator::fieldCover() {
         }
     }
 
+    // A prefabricated field office gives the approach a recognisable occupied outpost.
+    // The solid footprint keeps its walls consistent with movement and line of sight.
+    for (int distance : {700, 950, 1200}) {
+        bool placed = false;
+        for (int offset : {-1250, 1250, -850, 850, 0}) {
+            const int cx = horizontal ? midX + offset :
+                           fs == 1 ? compound_.x + compound_.width + distance : compound_.x - distance;
+            const int cy = horizontal ? (fs == 0 ? compound_.y - distance : compound_.y + compound_.height + distance) : midY + offset;
+            const IRect cabin{cx - 240, cy - 108, 480, 216};
+            if (!canPlace(cabin, 100)) continue;
+            wall(cabin, WallMat::Container, kTintSiteCabin, 0.99f);
+            placed = true;
+            break;
+        }
+        if (placed) break;
+    }
+
 }

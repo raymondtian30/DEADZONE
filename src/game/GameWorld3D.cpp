@@ -687,6 +687,31 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         };
         const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1;
 
+        // Weathered chain-link panels rise above the low compound wall on the field approach.
+        // Keep the concrete collision and its gaps intact. The world mesh is cached, so
+        // all panels must be present even when the player starts far away.
+        const bool perimeter = compound.width > 0 && compound.height > 0 &&
+                wallMat[i] == WallMat::Concrete && std::fabs(hgt - 0.72f) < 0.01f &&
+                (alongX ? (r.y == compound.y || r.y + r.height == compound.y + compound.height)
+                        : (r.x == compound.x || r.x + r.width == compound.x + compound.width));
+        if (perimeter) {
+            const int panels = std::max(1, static_cast<int>(std::ceil((A1 - A0) / 185.0f)));
+            for (int k = 0; k < panels; ++k) {
+                const float a = A0 + (A1 - A0) * k / panels;
+                const float b = A0 + (A1 - A0) * (k + 1) / panels;
+                const float px = alongX ? (a + b) * 0.5f : cxw;
+                const float py = alongX ? cyw : (a + b) * 0.5f;
+                const float dx = px - static_cast<float>(player.x), dy = py - static_cast<float>(player.y);
+                const bool lod = dx * dx + dy * dy > 350.0f * 350.0f;
+                const char* panel = alongX ? "chainlink_panel" : "chainlink_panel_y";
+                const float fz0 = top - 28.0f, fz1 = top + 137.0f;
+                const float inset = 2.0f;
+                worldmodel::append(m, assetsDir + "/models/world/" + panel + ".mdl",
+                                   alongX ? a : x0 - inset, alongX ? y0 - inset : a, fz0,
+                                   alongX ? b : x1 + inset, alongX ? y1 + inset : b, fz1, lod);
+            }
+        }
+
         switch (wallMat[i]) {
             case WallMat::Concrete:
             case WallMat::Brick:
@@ -812,6 +837,8 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             }
             case WallMat::Container: {
+                if ((tint & kTintSiteCabin) &&
+                    worldmodel::append(m, assetsDir + "/models/world/site_cabin.mdl", x0, y0, 0, x1, y1, top, false)) break;
                 const uint32_t cc = pickColour(kContainers, 5, tint % 5);
                 m.box(x0, y0, 0, x1, y1, top, cc, kCorrugated);
                 m.box(x0 - 1, y0 - 1, top - 4, x1 + 1, y1 + 1, top + 0.5f, 0x3a3c40, kDiamond);
@@ -855,6 +882,8 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 MeshData car;
                 const bool wreck = i < wallHp.size() && wallHp[i] < 0;
                 if (tint & kTintTruck) {
+                    if (!wreck && worldmodel::append(m, assetsDir + "/models/world/" +
+                        std::string(alongX ? "cargo_truck.mdl" : "cargo_truck_y.mdl"), x0, y0, 0, x1, y1, top, false)) break;
                     truckBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top);
                 } else {
                     carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top,
