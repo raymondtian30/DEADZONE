@@ -40,6 +40,9 @@ struct MeshData {
     // Axis-aligned box from (x0, y0, z0) to (x1, y1, z1). skipBottom leaves out the face resting on the floor.
     void box(float x0, float y0, float z0, float x1, float y1, float z1, uint32_t rgb, Mat m, float glow = 0,
              bool skipBottom = true);
+    // A faceted rock mass inside a rectangular collision footprint. Its uneven sides and crown avoid box silhouettes.
+    void rock(float x0, float y0, float z0, float x1, float y1, float z1, uint32_t rgb, Mat m, uint32_t seed,
+              bool flatTop = false);
     // Upright cylinder (n sides) with a top cap.
     void cylinder(float cx, float cy, float z0, float z1, float r, int n, uint32_t rgb, Mat m, float glow = 0);
     // Ellipsoid (smooth normals), radii rx, ry, rz, `seg` slices round and `rings` from pole to pole.

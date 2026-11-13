@@ -10615,6 +10615,22 @@ TEST(gpu_world_mesh_is_a_valid_triangle_list) {
     CHECK(inRange);
 }
 
+TEST(fractured_rock_mesh_has_unit_normals_and_walkable_flat_top) {
+    w3d::MeshData a, b;
+    a.rock(0, 0, 0, 40, 25, 18, 0x9a9488, w3d::kConcrete, 12345, true);
+    b.rock(0, 0, 0, 40, 25, 18, 0x9a9488, w3d::kConcrete, 12345, true);
+    CHECK(!a.idx.empty() && a.idx.size() % 3 == 0);
+    CHECK(a.idx == b.idx && a.v.size() == b.v.size());
+    bool unit = true, flat = true, repeat = true;
+    for (size_t i = 0; i < a.v.size(); ++i) {
+        const auto& v = a.v[i];
+        unit &= std::fabs(v.nx * v.nx + v.ny * v.ny + v.nz * v.nz - 1.0f) < 1e-3f;
+        flat &= v.z >= -1e-4f && v.z <= 18.0001f;
+        repeat &= v.x == b.v[i].x && v.y == b.v[i].y && v.z == b.v[i].z;
+    }
+    CHECK(unit && flat && repeat);
+}
+
 TEST(scanned_world_models_load_with_uvs_and_lod) {
     w3d::MeshData full, far, tree;
     CHECK(worldmodel::append(full, "assets/models/world/wooden_crate_01.mdl", 10, 20, 0, 50, 60, 35));
