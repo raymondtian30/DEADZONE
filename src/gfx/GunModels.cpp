@@ -135,6 +135,9 @@ struct B {
         n = std::max(n, r > 2.5 ? 20 : r > 0.9 ? 16 : r > 0.4 ? 10 : n);
         M.cylinder(v(ax, ay, az), v(bx, by, bz), ra * kCm, rb * kCm, n, c, layer, caps);
     }
+    void oval(double x, double y, double z, double rx, double ry, double rz, RGBA c, int layer = 0) {
+        M.ellipsoid(v(x, y, z), v(rx, ry, rz), 14, 10, c, -1.5707963267948966, 1.5707963267948966, layer);
+    }
     void emissive(double x0, double y0, double z0, double x1, double y1, double z1, double x2, double y2, double z2,
                   double x3, double y3, double z3, RGBA c, int layer = 0) {
         M.quad(v(x0, y0, z0), v(x1, y1, z1), v(x2, y2, z2), v(x3, y3, z3), c, layer, true, true);
@@ -511,34 +514,39 @@ V3 addLaser(B& b, int laser, double x, double y, double z, int modelId = attach:
 // the fingers around something round at the origin of the call.
 void hand(B& b, V3 /*unused*/, double cx, double cy, double cz, double spread, double fingerLen, double fingerCurl,
           bool leftSide, RGBA glove, int layer) {
-    // Palm.
-    b.boxR(cx, cy, cz, 3.8, 1.6, 4.2, 0, 0, 0, glove, layer);
-    // Separate raised pads and seams give the glove its layered shape at reload distance.
+    // Continuous glove body and individual rounded knuckles.
+    b.oval(cx, cy, cz, 3.8, 1.8, 4.5, glove, layer);
     const RGBA pad = B::tone(glove, 1.24);
-    const RGBA stitch = B::tone(glove, 0.63);
-    b.boxR(cx, cy + 1.63, cz - 0.5, 2.9, 0.16, 1.9, 0, 0, 0, B::tone(glove, 1.09), layer);
+    b.oval(cx, cy + 1.53, cz - 0.5, 2.9, 0.34, 2.0, B::tone(glove, 1.09), layer);
     for (int i = 0; i < 4; i++) {
-        const double fx = cx + (leftSide ? 1 : -1) * (-2.75 + i * spread);
-        b.boxR(fx, cy + 1.72, cz + 3.15, 0.70, 0.28, 0.75, 0, 0, 0, pad, layer);
-        b.boxR(fx, cy + 2.03, cz + 3.6, 0.53, 0.06, 0.07, 0, 0, 0, stitch, layer);
+        const double fx = cx + (leftSide ? 1 : -1) * (-2.9 + i * spread);
+        b.oval(fx, cy + 1.56, cz + 3.15, 0.70, 0.34, 0.8, pad, layer);
+        b.oval(fx, cy + 0.44, cz + 4.23, 0.58, 0.24, 0.62, B::tone(glove, 1.17), layer);
+        const double midY = cy - 0.4 + std::sin(fingerCurl * kDeg) * fingerLen * 0.43;
+        const double midZ = cz + 4.4 + std::cos(fingerCurl * kDeg) * fingerLen * 0.55;
+        b.cyl(fx, cy - 0.4, cz + 3.7, fx, midY, midZ, 0.82, 0.73, 10, glove, layer);
+        b.oval(fx, midY, midZ, 0.75, 0.77, 0.76, glove, layer);
+        b.cyl(fx, midY, midZ, fx, midY - 1.0, midZ + 1.0, 0.73, 0.57, 10, B::tone(glove, 1.1), layer);
+        b.oval(fx, midY - 1.0, midZ + 1.0, 0.57, 0.6, 0.62, glove, layer);
     }
-    // Fingers wrap forward and down.
-    for (int i = 0; i < 4; i++) {
-        double fx = cx + (leftSide ? 1 : -1) * (-2.9 + i * spread);
-        b.boxR(fx, cy - 0.4, cz + 4.6 + fingerLen * 0.5, 0.78, 0.9, fingerLen * 0.5, fingerCurl, 0, 0, glove, layer);
-        b.boxR(fx, cy - 1.6 - fingerLen * 0.12, cz + 4.6 + fingerLen * 0.95, 0.72, 0.8, 0.9, fingerCurl * 2.1, 0, 0,
-               B::tone(glove, 1.15), layer);
-        b.boxR(fx, cy + 0.47, cz + 4.9 + fingerLen * 0.37, 0.57, 0.08, 0.10, fingerCurl, 0, 0, stitch, layer);
-    }
-    // Thumb.
-    double tx = cx + (leftSide ? -1 : 1) * 3.6;
-    b.boxR(tx, cy + 0.2, cz + 1.2, 0.85, 0.9, 2.4, 0, leftSide ? 18 : -18, 0, glove, layer);
+    const double side = leftSide ? -1.0 : 1.0;
+    const double tx = cx + side * 3.6;
+    b.cyl(cx + side * 2.8, cy + 0.1, cz + 0.2, tx + side * 0.6, cy + 0.1, cz + 2.6,
+          1.0, 0.72, 10, glove, layer);
+    b.oval(tx + side * 0.6, cy + 0.1, cz + 2.6, 0.72, 0.8, 0.7, glove, layer);
 }
 
 // Forearm from a wrist point back toward the shooter, with a glove cuff.
 void forearm(B& b, V3 /*unused*/, double wx, double wy, double wz, double ex, double ey, double ez, double r0, double r1,
              RGBA sleeve, RGBA glove, int layer) {
     b.cyl(wx, wy, wz, ex, ey, ez, r0, r1, 8, sleeve, layer);
+    // Small irregular folds break up the straight cylinder without widening the whole sleeve.
+    for (double t : {0.19, 0.37, 0.67}) {
+        const double x = wx + (ex - wx) * t, y = wy + (ey - wy) * t, z = wz + (ez - wz) * t;
+        b.cyl(x, y, z, x + (ex - wx) * 0.045, y + (ey - wy) * 0.045, z + (ez - wz) * 0.045,
+              r0 + (r1 - r0) * t + 0.10, r0 + (r1 - r0) * t + 0.05, 12,
+              B::tone(sleeve, t == 0.37 ? 0.91 : 1.08), layer, false);
+    }
     // The upper arm carries on past the elbow, so the sleeve never ends in a cut-off stump on screen.
     b.cyl(ex, ey, ez, ex + (ex - wx) * 0.9, ey + (ey - wy) * 0.9 - 12.0, ez + (ez - wz) * 0.9, r1, r1 * 1.15, 8, sleeve, layer);
     // Folded cuff and a shaded band of fabric.
@@ -2083,6 +2091,7 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
     out.sightHeight = aimH * kCm;
 
     // ---- hands and arms (layer 1: always drawn over the gun) ----
+    const size_t handsBegin = b.M.polys.size();
     const RGBA gl = p.glove;
     const RGBA sl = p.sleeve;
     if (p.firingHand) {
@@ -2140,18 +2149,29 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
         const double hx = -1.2 + hdx, hy = -4.4 + hdy;
         hz += hdz;
         // Support hand: palm under the handguard, fingers curling up the side.
-        b.boxR(hx, hy, hz, 3.9, 1.5, 4.8, 0, 0, 0, gl, sLayer);
+        b.oval(hx, hy, hz, 3.9, 1.9, 5.0, gl, sLayer);
+        b.oval(hx, hy + 1.55, hz, 2.9, 0.38, 3.6, B::tone(gl, 1.12), sLayer);
         for (int i = 0; i < 4; i++) {
-            double fz = hz - 3.0 + i * 2.0;
-            b.boxR(hx - 3.4, hy + 3.0, fz, 0.8, 2.8, 0.82, 0, 0, 12, gl, sLayer);
-            b.boxR(hx - 3.0, hy + 5.9, fz, 0.76, 0.9, 0.78, 0, 0, 60, B::tone(gl, 1.15), sLayer);
+            const double fz = hz - 3.0 + i * 2.0;
+            b.oval(hx - 3.45, hy + 2.5, fz, 0.35, 1.15, 0.65, B::tone(gl, 1.17), sLayer);
+            b.cyl(hx - 3.4, hy + 0.8, fz, hx - 3.15, hy + 5.5, fz,
+                  0.88, 0.72, 10, gl, sLayer);
+            b.oval(hx - 3.15, hy + 5.5, fz, 0.74, 0.78, 0.74, gl, sLayer);
+            b.cyl(hx - 3.15, hy + 5.5, fz, hx - 2.8, hy + 6.4, fz,
+                  0.72, 0.58, 10, B::tone(gl, 1.1), sLayer);
+            b.oval(hx - 2.8, hy + 6.4, fz, 0.6, 0.6, 0.64, gl, sLayer);
         }
-        b.boxR(hx + 3.6, hy + 1.8, hz - 1.0, 0.9, 1.0, 2.8, 0, 14, 0, gl, sLayer);   // thumb on the far side
+        b.cyl(hx + 2.6, hy + 0.4, hz - 2.5, hx + 4.1, hy + 2.0, hz + 0.6,
+              1.0, 0.72, 10, gl, sLayer);
+        b.oval(hx + 4.1, hy + 2.0, hz + 0.6, 0.75, 0.8, 0.74, gl, sLayer);
         // The elbow: under the handguard normally; with the hand off the gun the forearm hangs down and back from
         // the hand instead (the gun is turned during a reload, so a fixed elbow would point at the camera).
         const double ex = -14.0 + (hx - 8.0 + 14.0) * away, ey = -16.0 + (hy - 24.0 + 16.0) * away;
         const double ez = hz0 - 38.0 + (hz - 22.0 - (hz0 - 38.0)) * away;
         forearm(b, {}, hx - 1.0, hy - 1.2, hz - 5.4, ex, ey, ez, 2.5, 3.5, sl, gl, sLayer);
+    }
+    for (size_t i = handsBegin; i < b.M.polys.size(); ++i) {
+        b.M.polys[i].surface = 2; // fine fabric and glove grain under per-pixel lighting
     }
 }
 

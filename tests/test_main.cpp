@@ -1981,6 +1981,14 @@ TEST(suppressor_only_on_guns_that_allow_it) {
 // 3D GUN MODELS
 // ============================================================
 
+TEST(rounded_viewmodel_parts_keep_their_hand_layer) {
+    m3::Model model;
+    model.ellipsoid({0, 0, 0}, {0.03, 0.02, 0.04}, 12, 8, RGBA(80, 85, 90),
+                    -1.5707963267948966, 1.5707963267948966, 1);
+    CHECK(!model.polys.empty());
+    for (const m3::Poly3& poly : model.polys) CHECK(poly.layer == 1);
+}
+
 TEST(iron_sights_line_up_on_the_aim_line) {
     using namespace loadout;
     for (int w = 0; w < WEAPON_COUNT; w++) {

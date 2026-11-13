@@ -92,7 +92,7 @@ public:
     void cylinder(V3 a, V3 b, double ra, double rb, int n, RGBA c, int layer = 0, bool caps = true);
     // Ellipsoid (or a band of it between two latitudes, in radians from the equator), smoothly shaded.
     void ellipsoid(V3 c, V3 r, int nLon, int nLat, RGBA col, double lat0 = -1.5707963267948966,
-                   double lat1 = 1.5707963267948966);
+                   double lat1 = 1.5707963267948966, int layer = 0);
     // A slab: the outline pts (y, z) in the side plane, any simple polygon (concave is fine), extruded from x0 to
     // x1. Side walls follow the outline (smooth across gentle bends, sharp at corners); the faces are triangulated.
     void prism(const std::vector<std::pair<double, double>>& pts, double x0, double x1, RGBA c, int layer = 0);
