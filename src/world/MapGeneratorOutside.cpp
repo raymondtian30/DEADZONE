@@ -636,8 +636,9 @@ void MapGenerator::fieldCover() {
     const double outside = static_cast<double>(mapW_) * mapH_ - static_cast<double>(compound_.width) * compound_.height;
     auto randomSpot = [&]() { return Vec2{static_cast<double>(range(200, mapW_ - 200)), static_cast<double>(range(200, mapH_ - 200))}; };
 
-    // Ditches: across the field, roughly square to the way in.
     const int fs = L.fieldSide;
+
+    // Ditches: across the field, roughly square to the way in.
     const int nd = range(2, 3);
     for (int n = 0, tries = 0; n < nd && tries < 80; tries++) {
         const bool alongX = fs == 0 || fs == 2;   // the field's long direction
@@ -661,7 +662,7 @@ void MapGenerator::fieldCover() {
     }
 
     // Trees, a few to a grove.
-    const int groves = static_cast<int>(outside / 1400000.0);
+    const int groves = static_cast<int>(outside / 3800000.0);
     for (int n = 0, tries = 0; n < groves && tries < groves * 20; tries++) {
         const Vec2 c = randomSpot();
         if (!canPlace({static_cast<int>(c.x) - 30, static_cast<int>(c.y) - 30, 60, 60}, 90)) {
@@ -673,12 +674,12 @@ void MapGenerator::fieldCover() {
             const int s = range(26, 36);
             const IRect r{static_cast<int>(c.x) + range(-260, 260), static_cast<int>(c.y) + range(-260, 260), s, s};
             if (canPlace(r, 70)) {
-                wall(r, WallMat::Tree, static_cast<uint8_t>(rand_.nextInt(4)), static_cast<float>(1.7 + rand_.nextDouble() * 0.7));
+                wall(r, WallMat::Tree, static_cast<uint8_t>(4 + rand_.nextInt(4)), static_cast<float>(1.7 + rand_.nextDouble() * 0.7));
             }
         }
     }
     // Boulders, and now and then an outcrop to stand on (only well out from the compound).
-    const int rocks = static_cast<int>(outside / 900000.0);
+    const int rocks = static_cast<int>(outside / 600000.0);
     const IRect nearWall{compound_.x - kKeepOff - 300, compound_.y - kKeepOff - 300, compound_.width + 2 * (kKeepOff + 300),
                          compound_.height + 2 * (kKeepOff + 300)};
     for (int n = 0, tries = 0; n < rocks && tries < rocks * 20; tries++) {
@@ -692,7 +693,7 @@ void MapGenerator::fieldCover() {
         n++;
     }
     // Bush clumps.
-    const int clumps = static_cast<int>(outside / 520000.0);
+    const int clumps = static_cast<int>(outside / 1500000.0);
     for (int n = 0, tries = 0; n < clumps && tries < clumps * 20; tries++) {
         const Vec2 c = randomSpot();
         if (!canPlace({static_cast<int>(c.x) - 30, static_cast<int>(c.y) - 30, 60, 60}, 60)) {
@@ -709,4 +710,54 @@ void MapGenerator::fieldCover() {
             }
         }
     }
+
+    // A parked truck off the approach. Place it after random cover so other
+    // vegetation and rock locations remain stable across this visual update.
+    const bool horizontal = fs == 0 || fs == 2;
+    const int midX = compound_.x + compound_.width / 2;
+    const int midY = compound_.y + compound_.height / 2;
+    bool truckPlaced = false;
+    for (int distance : {800, 1050, 1300, 1600, 1900, 2200}) {
+        for (int offset : {650, -650, 950, -950, 1250, -1250, 0, 1550, -1550}) {
+            const int tx = horizontal ? midX + offset :
+                           fs == 1 ? compound_.x + compound_.width + distance : compound_.x - distance;
+            const int ty = horizontal ? (fs == 0 ? compound_.y - distance : compound_.y + compound_.height + distance) : midY + offset;
+            const IRect r = horizontal ? IRect{tx - 190, ty - 75, 380, 150} : IRect{tx - 75, ty - 190, 150, 380};
+            if (canPlace(r, 150)) {
+                wall(r, WallMat::Car, kTintTruck | 2, 0.84f);
+                truckPlaced = true;
+                break;
+            }
+        }
+        if (truckPlaced) break;
+    }
+    for (int y = 550; !truckPlaced && y < mapH_ - 550; y += 170) {
+        for (int x = 550; !truckPlaced && x < mapW_ - 550; x += 170) {
+            const bool inField = fs == 0 ? y < compound_.y - kKeepOff :
+                                 fs == 2 ? y > compound_.y + compound_.height + kKeepOff :
+                                 fs == 1 ? x > compound_.x + compound_.width + kKeepOff :
+                                           x < compound_.x - kKeepOff;
+            if (!inField) continue;
+            const IRect r = horizontal ? IRect{x - 190, y - 75, 380, 150} : IRect{x - 75, y - 190, 150, 380};
+            if (canPlace(r, 150)) {
+                wall(r, WallMat::Car, kTintTruck | 2, 0.84f);
+                truckPlaced = true;
+            }
+        }
+    }
+    for (int y = 550; !truckPlaced && y < mapH_ - 550; y += 170) {
+        for (int x = 550; !truckPlaced && x < mapW_ - 550; x += 170) {
+            const bool inField = fs == 0 ? y < compound_.y - kKeepOff :
+                                 fs == 2 ? y > compound_.y + compound_.height + kKeepOff :
+                                 fs == 1 ? x > compound_.x + compound_.width + kKeepOff :
+                                           x < compound_.x - kKeepOff;
+            if (!inField) continue;
+            const IRect r = horizontal ? IRect{x - 190, y - 75, 380, 150} : IRect{x - 75, y - 190, 150, 380};
+            if (canPlace(r, 90)) {
+                wall(r, WallMat::Car, kTintTruck | 2, 0.84f);
+                truckPlaced = true;
+            }
+        }
+    }
+
 }
