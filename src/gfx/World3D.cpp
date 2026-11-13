@@ -180,6 +180,8 @@ float pNoise(vec2 q) {
     return mix(mix(pHash(i), pHash(i + vec2(1, 0)), f.x), mix(pHash(i + vec2(0, 1)), pHash(i + vec2(1, 1)), f.x), f.y);
 }
 bool isBlood(vec4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
+bool isPath(vec4 c) { return abs(c.r - 122.0 / 255.0) < 0.002 && abs(c.g - 98.0 / 255.0) < 0.002 &&
+                             abs(c.b - 70.0 / 255.0) < 0.002 && abs(c.a - 150.0 / 255.0) < 0.002; }
 
 
 // Is a point in the air inside a building (the zone grid's indoor flag, this floor), below its roof?
@@ -318,10 +320,26 @@ void main() {
         vec2 pu = vPos.xy / uPaintSize;
         pu.y = clamp(pu.y, 0.0, 0.9999) * 0.5 + rowBase;
         vec4 p = texture(uPaint, pu);
+        ivec2 tsz = textureSize(uPaint, 0);
+        // Only the dirt trail needs a soft edge. Keep the common ground and blood paths at one sample.
+        if (isPath(p)) {
+            ivec2 cell = ivec2(pu * vec2(tsz));
+            vec2 f = fract(vPos.xy / (uPaintSize.x / float(tsz.x)));
+            int y0 = int(rowBase * float(tsz.y) + 0.5), y1 = y0 + tsz.y / 2 - 1;
+            float edge = 1.0;
+            if (f.x < 0.48 && !isPath(texelFetch(uPaint, ivec2(max(cell.x - 1, 0), cell.y), 0)))
+                edge = min(edge, smoothstep(0.0, 0.48, f.x));
+            if (f.x > 0.52 && !isPath(texelFetch(uPaint, ivec2(min(cell.x + 1, tsz.x - 1), cell.y), 0)))
+                edge = min(edge, smoothstep(0.0, 0.48, 1.0 - f.x));
+            if (f.y < 0.48 && !isPath(texelFetch(uPaint, ivec2(cell.x, max(cell.y - 1, y0)), 0)))
+                edge = min(edge, smoothstep(0.0, 0.48, f.y));
+            if (f.y > 0.52 && !isPath(texelFetch(uPaint, ivec2(cell.x, min(cell.y + 1, y1)), 0)))
+                edge = min(edge, smoothstep(0.0, 0.48, 1.0 - f.y));
+            p.a *= edge;
+        }
         if (!isBlood(p)) {
             alb = mix(alb, p.rgb * (0.82 + 0.18 * tex.r), p.a);
         }
-        ivec2 tsz = textureSize(uPaint, 0);
         vec2 tc = pu * vec2(tsz) - 0.5;
         ivec2 c0 = ivec2(floor(tc));
         vec2 fr = fract(tc);
