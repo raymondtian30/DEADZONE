@@ -154,6 +154,7 @@ struct SoldierLook {
 
 class Game;
 SoldierLook lookFromProfile(const Profile& p);
+SoldierLook lookForEnemy(const Enemy& enemy);
 
 // Frag grenade sprite (M67 style): shaded sphere with fragmentation grid,
 // fuze, spoon lever and pin ring. roll spins the grid; blink > 0 lights the
@@ -196,6 +197,8 @@ struct SoldierPose {
 // `detail`: 0 far (plain), 1 middle distance, 2 close up (six times the sides on every round part, bevelled edges,
 // fingers, laces, straps). soldierDetailFor picks it from the figure's height on screen in pixels.
 m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, int detail);
+// The small moving weapon attachment for a GPU-skinned soldier (same rifle styles as the procedural figure).
+m3::Model buildSoldierWeapon(const SoldierPose& pose, int detail);
 // Optional MPFB CC0 face mesh used at middle and close detail; fall back to procedural heads if unavailable.
 void setSoldierModelDir(const std::string& assetsDir);
 // Close-up detail (some 30k polygons) only once a figure stands about half the screen tall: below that its extra
@@ -1475,6 +1478,7 @@ private:
     std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)
     std::vector<float> groundDepth;   // depth of the pixels pixDepth leaves open because they show this floor's ground
     mutable std::vector<float> floorDepth;   // pixDepth with the ground in it: hides a soldier on another floor
+    mutable std::vector<const Enemy*> gpuSoldierActors; // live soldiers already drawn into the GPU world frame
     mutable bool floorDepthFresh = false;
     const float* depthFor(bool otherFloor) const;   // pixDepth, or floorDepth for a soldier on another floor
     std::unique_ptr<w3d::Renderer> gpu;

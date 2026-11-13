@@ -40,6 +40,7 @@
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
+#include "gfx/SoldierGpu.h"
 #include "gfx/Raster3D.h"
 #include "world/MapGenerator.h"
 
@@ -7651,7 +7652,7 @@ TEST(close_soldiers_are_far_more_detailed_and_far_ones_cheap) {
     const size_t mid = buildSoldierModel(pose, look, 1).polys.size();
     const size_t near = buildSoldierModel(pose, look, 2).polys.size();
     std::printf("    soldier polys: far %zu, mid %zu, near %zu\n", far, mid, near);
-    CHECK(near >= mid * 6);        // close up: many times the polygons of the old close-up figure
+    CHECK(near >= mid * 5);        // the MPFB face raised the middle LOD; close still has five times its detail
     CHECK(mid > far && far < near / 10);   // and the far one stays cheap
     // The level is picked by size on screen.
     CHECK(soldierDetailFor(40) == 0 && soldierDetailFor(100) == 1 && soldierDetailFor(220) == 1 && soldierDetailFor(420) == 2);
@@ -8753,6 +8754,55 @@ TEST(mpfb_face_is_used_for_near_soldiers_and_far_soldiers_remain_lightweight) {
     const size_t far = buildSoldierModel(pose, look, 0).polys.size();
     CHECK_MSG(near > fallback + 500, "MPFB face contributes %zu polygons", near - fallback);
     CHECK(far < near);
+}
+
+TEST(animated_soldier_mesh_maps_into_gpu_world_axes) {
+    m3::Model body;
+    body.quad({-1, 0, 0}, {1, 0, 0}, {1, 1, 0}, {-1, 1, 0}, RGBA(70, 80, 90));
+    w3d::MeshData gpu;
+    soldiergpu::append(gpu, body, 10, 20, 30, 0, 2);
+    CHECK(gpu.v.size() == 4);
+    CHECK(gpu.idx.size() == 6);
+    CHECK(std::abs(gpu.v[0].x - 10) < 0.01);
+    CHECK(std::abs(gpu.v[0].y - 18) < 0.01);
+    CHECK(std::abs(gpu.v[0].z - 30) < 0.01);
+    CHECK(gpu.v[0].r == 70 && gpu.v[0].g == 80 && gpu.v[0].b == 90);
+}
+
+TEST(gpu_soldier_bone_palette_animates_arms_and_crouch) {
+    SoldierPose idle;
+    idle.idle = 0;
+    const SoldierLook look = lookFromProfile(Profile{});
+    const w3d::SkinActor a = soldiergpu::actor(idle, look, 100, 200, 0, 0, 100);
+    CHECK(a.bones.size() == w3d::kSoldierBones * 16);
+    CHECK(std::abs(a.height - 100.0f / 1.66f) < 0.01f);
+    SoldierPose aimed = idle;
+    aimed.raise = 1;
+    aimed.crouch = 1;
+    const w3d::SkinActor b = soldiergpu::actor(aimed, look, 100, 200, 0, 0, 100);
+    // Arm pose changes while the hips drop; the full array remains a valid finite shader palette.
+    CHECK(std::abs(a.bones[3 * 16 + 5] - b.bones[3 * 16 + 5]) > 0.01f);
+    CHECK(b.bones[14] < a.bones[14] - 0.09f);
+    for (float v : b.bones) CHECK(std::isfinite(v));
+    SoldierPose running = idle;
+    running.speed01 = 1;
+    running.run = 1;
+    running.walk = cfg::kPi / 2;
+    const w3d::SkinActor c = soldiergpu::actor(running, look, 100, 200, 0, 0, 100);
+    CHECK(std::abs(c.bones[9 * 16 + 6] - a.bones[9 * 16 + 6]) > 0.05f);
+    CHECK(std::abs(c.bones[12 * 16 + 6] - a.bones[12 * 16 + 6]) > 0.05f);
+}
+
+TEST(gpu_soldier_weapon_attachment_uses_the_correct_gun_and_pose) {
+    SoldierPose p;
+    CHECK(buildSoldierWeapon(p, 1).polys.size() > 20);
+    const size_t rifle = buildSoldierWeapon(p, 1).polys.size();
+    p.weapon = 1;
+    CHECK(buildSoldierWeapon(p, 1).polys.size() != rifle);
+    p.weapon = 2;
+    CHECK(buildSoldierWeapon(p, 1).polys.size() != rifle);
+    p.armed = false;
+    CHECK(buildSoldierWeapon(p, 1).polys.empty());
 }
 
 TEST(a_3d_soldier_has_a_different_silhouette_from_the_side_and_hides_behind_walls) {

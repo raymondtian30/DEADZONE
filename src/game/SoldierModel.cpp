@@ -561,6 +561,29 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
     return body;
 }
 
+Model buildSoldierWeapon(const SoldierPose& p, int detail) {
+    Model out;
+    if (!p.armed) return out;
+    const double sp = std::clamp(p.speed01, 0.0, 1.0);
+    const double run = std::clamp(p.run, 0.0, 1.0) * sp;
+    const double raise = std::clamp(p.raise, 0.0, 1.0);
+    const double carry = run * (1 - raise);
+    const double hold = std::sin(p.idle * 1.3) * 0.012 + std::sin(p.idle * 1.7) * 0.009;
+    double down = lerp(lerp(0.6, 0.32, carry), -p.aimPitch, raise) + hold * (0.4 + 0.6 * raise);
+    down += std::cos(2 * p.walk) * lerp(0.025, 0.05, run) * sp * (1 - 0.6 * raise);
+    down -= 0.24 * run * raise;
+    const double yaw = lerp(lerp(-0.42, -0.62, carry), -0.05, raise)
+                     + std::sin(p.idle * 0.9 + 0.7) * 0.016
+                     + std::sin(p.walk) * 0.05 * sp * (1 - 0.7 * raise);
+    const Mat3 R = Mat3::rotY(yaw) * Mat3::rotX(-down);
+    V3 butt = lerp(lerp(V3{0.1, 0.18, 0.1}, V3{0.08, 0.23, 0.12}, carry), V3{0.06, 0.25, 0.08}, raise);
+    butt.y += (std::fabs(std::cos(p.walk)) - 0.5) * 0.014 * sp * (1 + run);
+    Model gun;
+    gun.appendXf(buildRifle(p.muzzle, detail, p.weapon), R, butt);
+    out.appendXf(gun, Mat3::rotZ(-p.lean * 0.22), {0, 0.49 - 0.2 * std::clamp(p.crouch, 0.0, 1.0), 0});
+    return out;
+}
+
 // ---- the body as its physics skeleton lies ----
 
 namespace {

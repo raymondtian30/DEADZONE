@@ -1161,15 +1161,18 @@ void Game::drawThirdPersonPlayer(Canvas& g) {
     pose.brightness = static_cast<int>(230 * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(player.x, player.y))));
     SoldierLook look = lookFromProfile(profile_);
     look.nvgDown = nvgOn;
-    {
+    const bool gpuPlayer = gpuWorldFrame && gpu && gpu->skinReady();
+    if (!gpuPlayer) {
         TiltScope tilt(g, *this, pose.x, pose.feetY);
         if (tilt.ok) {
             drawSoldierShadow(g, pose);
         }
     }
-    restoreNearer(g, pose.x - pose.height * 0.6, pose.feetY - pose.height * 0.2, pose.x + pose.height * 0.6,
-                  pose.feetY + pose.height * 0.06, depth);
-    drawSoldier3D(g, pose, look, player.x, player.y, standEyeFrac() * WALL_WORLD_HEIGHT, player.angle - orbitYaw, 0, 1);
+    if (!gpuPlayer) {
+        restoreNearer(g, pose.x - pose.height * 0.6, pose.feetY - pose.height * 0.2, pose.x + pose.height * 0.6,
+                      pose.feetY + pose.height * 0.06, depth);
+        drawSoldier3D(g, pose, look, player.x, player.y, standEyeFrac() * WALL_WORLD_HEIGHT, player.angle - orbitYaw, 0, 1);
+    }
     if (player.meleeT > 0) {
         TiltScope tilt(g, *this, pose.x, pose.feetY);
         // The swing in third person: a bright arc cutting across in front of the soldier.

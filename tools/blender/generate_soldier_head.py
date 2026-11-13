@@ -43,8 +43,7 @@ except AttributeError:
 
 def transform(p):
     # MPFB: Blender Z up, -Y forward. SoldierModel: Y up, +Z forward.
-    scale = 1.25 / 1.66
-    return (p.x * scale, (p.z - 1.575) * scale, -p.y * scale + 0.015)
+    return (p.x * 0.55, (p.z - 1.575) * 0.75, -p.y * 0.4 + 0.005)
 
 triangles = []
 for tri in mesh.loop_triangles:
