@@ -18,7 +18,11 @@ radio each other, flank and set ambushes.
 ./build.sh      # or: make
 ./run.sh        # builds if needed, then opens the start menu
 make test       # headless test suite (AI, hearing, navigation, audio, maps)
+make web        # browser build in build/web/ (needs emscripten: brew install emscripten)
+make web-serve  # browser build, then serve it on http://localhost:8080
 ```
+
+**Browser version:** `make web` builds WebAssembly + WebGL2 files (`index.html`, `.js`, `.wasm`, `.data`) for static hosting, such as Vercel. raylib 6.2 is downloaded and built for the web once into `build/web-deps/`. The browser build is single-threaded and always draws the world with the CPU raycaster (WebGL2 cannot read back the depth buffer the 3D renderer needs), so it looks like `--classic` and models are built on first use instead of preloaded.
 
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
@@ -538,7 +542,9 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.68.0
+version 11.69.0
+
+**Browser build:** `make web` builds a WebAssembly version of the game for static hosting; it uses the CPU raycaster and runs single-threaded.
 
 **Outdoor visual pass:** the field ground is continuous, its dirt track has a soft edge, and its scrub and earth banks have more varied silhouettes while retaining cover height. This is a further step toward the supplied references; terrain relief and detailed buildings remain open work.
 

@@ -72,7 +72,11 @@ private:
     };
 
     Pool() {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+        workers_ = 0;   // the browser build is single-threaded: every loop runs in the caller
+#else
         workers_ = std::max(1, static_cast<int>(std::thread::hardware_concurrency())) - 1;
+#endif
         for (int i = 0; i < workers_; i++) {
             std::thread([this] { loop(); }).detach();
         }

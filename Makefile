@@ -4,6 +4,7 @@
 #   make run        build and launch
 #   make test       build and run the headless test suite
 #   make clean      remove build/
+#   make web        browser build in build/web/ (needs emscripten: brew install emscripten)
 #
 # macOS: brew install raylib      (linked statically)
 # Linux: install raylib so that `pkg-config raylib` works
@@ -38,14 +39,14 @@ else
   RAYLIB_FOUND := $(shell pkg-config --exists raylib 2>/dev/null && echo yes)
 endif
 
-ifeq ($(filter clean,$(MAKECMDGOALS)),)
+ifeq ($(filter clean web web-serve,$(MAKECMDGOALS)),)
   ifeq ($(RAYLIB_FOUND),)
     $(error raylib not found. macOS: brew install raylib | Linux: install raylib + pkg-config)
   endif
 endif
 
 .DEFAULT_GOAL := all
-.PHONY: all run test gunview soldierview lensview clean
+.PHONY: all run test gunview soldierview lensview clean web web-serve
 
 # Offline model viewer: build/gunview <dir> [weapon ids] writes PNGs of the 3D guns.
 GUNVIEW := build/gunview
@@ -92,6 +93,37 @@ test: $(TEST_TARGET)
 
 run: $(TARGET)
 	./$(TARGET)
+
+# Browser build (WebAssembly + WebGL2) for static hosting: build/web/index.html, .js, .wasm, .data.
+# raylib is fetched and built for the web once into build/web-deps/.
+WEB_RAYLIB_VER := 6.2
+WEB_RAYLIB     := build/web-deps/raylib-$(WEB_RAYLIB_VER)/src
+WEB_RAYLIB_LIB := $(WEB_RAYLIB)/libraylib.web.a
+WEB_OBJS       := $(SRCS:src/%.cpp=build/web/obj/%.o)
+WEB_CXXFLAGS   := -O2 -std=c++17 -MMD -MP -Isrc -I$(WEB_RAYLIB) -DPLATFORM_WEB
+WEB_LDFLAGS    := -sUSE_GLFW=3 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sFULL_ES3=1 -sASYNCIFY \
+                  -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 \
+                  -sEXPORTED_RUNTIME_METHODS=ccall -sFORCE_FILESYSTEM=1 \
+                  --preload-file assets@/assets --shell-file web/shell.html
+DEPS += $(WEB_OBJS:.o=.d)
+
+$(WEB_RAYLIB_LIB):
+	@mkdir -p build/web-deps
+	curl -sfL https://github.com/raysan5/raylib/archive/refs/tags/$(WEB_RAYLIB_VER).tar.gz | tar xz -C build/web-deps
+	cd $(WEB_RAYLIB) && emmake make PLATFORM=PLATFORM_WEB GRAPHICS=GRAPHICS_API_OPENGL_ES3 -j8
+
+build/web/obj/%.o: src/%.cpp | $(WEB_RAYLIB_LIB)
+	@mkdir -p $(dir $@)
+	em++ $(WEB_CXXFLAGS) -c $< -o $@
+
+build/web/index.html: $(WEB_OBJS) $(WEB_RAYLIB_LIB) web/shell.html
+	em++ -O2 -o $@ $(WEB_OBJS) $(WEB_RAYLIB_LIB) $(WEB_LDFLAGS)
+	cp web/vercel.json build/web/vercel.json
+
+web: build/web/index.html
+
+web-serve: web
+	cd build/web && python3 -m http.server 8080
 
 clean:
 	rm -rf build
