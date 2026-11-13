@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 // The world drawn as real 3D geometry on the GPU: textured, lit by the sun with cast shadows, lamps and a
@@ -28,6 +29,7 @@ struct Vert {
     uint8_t r, g, b, a;
     float mat;       // Mat
     float glow;      // 0..1: lights itself (lamp heads, light panels)
+    float u = 0, v = 0, modelTex = -1; // scanned model UV and texture layer; -1 uses the world material
 };
 
 struct MeshData {

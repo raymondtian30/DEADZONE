@@ -196,6 +196,8 @@ struct SoldierPose {
 // `detail`: 0 far (plain), 1 middle distance, 2 close up (six times the sides on every round part, bevelled edges,
 // fingers, laces, straps). soldierDetailFor picks it from the figure's height on screen in pixels.
 m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, int detail);
+// Optional MPFB CC0 face mesh used at middle and close detail; fall back to procedural heads if unavailable.
+void setSoldierModelDir(const std::string& assetsDir);
 // Close-up detail (some 30k polygons) only once a figure stands about half the screen tall: below that its extra
 // parts are a pixel or two across and cost ten times the frame time of the mid level.
 inline int soldierDetailFor(double heightPx) { return heightPx > 380 ? 2 : heightPx > 60 ? 1 : 0; }

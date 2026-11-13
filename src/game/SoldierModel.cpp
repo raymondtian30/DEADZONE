@@ -1,5 +1,9 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <string>
+#include <vector>
 
 #include "core/Cosmetics.h"
 #include "game/Game.h"
@@ -12,6 +16,45 @@ using m3::V3;
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+std::string facePath;
+std::vector<m3::Poly3> facePolys;
+bool faceAttempted = false;
+
+bool appendRealFace(Model& model, RGBA color) {
+    if (!faceAttempted) {
+        faceAttempted = true;
+        std::ifstream f(facePath, std::ios::binary);
+        char magic[4] = {};
+        uint32_t version = 0, count = 0;
+        if (f.read(magic, 4) && std::string(magic, 4) == "MHHD" &&
+            f.read(reinterpret_cast<char*>(&version), 4) &&
+            f.read(reinterpret_cast<char*>(&count), 4) && version == 1 && count > 0 && count < 20000) {
+            facePolys.reserve(count);
+            for (uint32_t i = 0; i < count; i++) {
+                float values[18];
+                if (!f.read(reinterpret_cast<char*>(values), sizeof(values))) {
+                    facePolys.clear();
+                    break;
+                }
+                m3::Poly3 p;
+                p.n = 3;
+                p.smooth = true;
+                for (int k = 0; k < 3; k++) {
+                    const float* v = values + k * 6;
+                    p.p[k] = {v[0], v[1], v[2]};
+                    p.vn[k] = m3::normalized({v[3], v[4], v[5]});
+                }
+                p.normal = m3::normalized(m3::cross(p.p[1] - p.p[0], p.p[2] - p.p[0]));
+                facePolys.push_back(p);
+            }
+        }
+    }
+    if (facePolys.empty()) return false;
+    const size_t base = model.polys.size();
+    model.polys.insert(model.polys.end(), facePolys.begin(), facePolys.end());
+    for (size_t i = base; i < model.polys.size(); i++) model.polys[i].color = color;
+    return true;
+}
 
 RGBA scaled(RGBA c, double k) {
     return RGBA(static_cast<int>(c.r * k), static_cast<int>(c.g * k), static_cast<int>(c.b * k), c.a);
@@ -168,9 +211,12 @@ Model buildHead(const SoldierLook& lk, int detail) {
     h.bevel = detail >= 2 ? 0.004 : 0.0;
     const RGBA skin = lk.skin;
     const RGBA wrap = lk.face == 1 ? lk.gear : skin;   // balaclava
-    h.ellipsoid({0, 0, 0}, {0.056, 0.068, 0.062}, 12, 8, wrap);
-    h.ellipsoid({0, -0.034, 0.014}, {0.046, 0.04, 0.05}, 10, 6, wrap);   // jaw and chin
-    h.box({-0.008, -0.022, 0.054}, {0.008, 0.01, 0.072}, scaled(skin, 0.94));   // nose
+    const bool realFace = detail >= 1 && lk.face != 1 && appendRealFace(h, skin);
+    if (!realFace) {
+        h.ellipsoid({0, 0, 0}, {0.056, 0.068, 0.062}, 12, 8, wrap);
+        h.ellipsoid({0, -0.034, 0.014}, {0.046, 0.04, 0.05}, 10, 6, wrap);   // jaw and chin
+        h.box({-0.008, -0.022, 0.054}, {0.008, 0.01, 0.072}, scaled(skin, 0.94));   // nose
+    }
     if (lk.face == 1) {
         h.box({-0.042, 0.0, 0.05}, {0.042, 0.024, 0.063}, skin);   // eye slit
     }
@@ -182,7 +228,7 @@ Model buildHead(const SoldierLook& lk, int detail) {
         h.box({0.018, -0.016, 0.044}, {0.05, -0.004, 0.06}, RGBA(28, 34, 22));
     }
     // Ears.
-    for (int s = -1; s <= 1; s += 2) {
+    if (!realFace) for (int s = -1; s <= 1; s += 2) {
         h.ellipsoid({s * 0.054, -0.004, 0.004}, {0.01, 0.022, 0.016}, 6, 4, scaled(skin, 0.93));
     }
     const bool nvgDown = lk.nvgType > 0 && lk.nvgDown && lk.helmetStyle != 1 && lk.helmetStyle != 5;
@@ -271,6 +317,14 @@ Model buildHead(const SoldierLook& lk, int detail) {
 }
 
 } // namespace
+
+void setSoldierModelDir(const std::string& assetsDir) {
+    const std::string next = assetsDir + "/models/soldier/head.mhhd";
+    if (facePath == next) return;
+    facePath = next;
+    facePolys.clear();
+    faceAttempted = false;
+}
 
 namespace {
 constexpr double kStrideWalk = 0.17, kStrideRun = 0.27;   // how far each foot reaches ahead, in soldier heights
