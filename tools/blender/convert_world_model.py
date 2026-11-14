@@ -26,6 +26,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 src, out_dir, name, budget = argv[0], argv[1], argv[2], int(argv[3])
 LOD = "lod" in argv[4:]   # write only name_lod.mdl (it uses name's textures)
 ROT90 = "rot90" in argv[4:]  # source length along -Y, destination length along +X
+ROTATE = next((int(flag[7:]) for flag in argv[4:] if flag.startswith("rotate=")), 90 if ROT90 else 0)
 ONLY = next((flag[5:] for flag in argv[4:] if flag.startswith("only=")), None)
 NORMAL_SIZE = 512
 COLOR_SIZE = 512
@@ -48,9 +49,9 @@ bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
 if len(objs) > 1:
     bpy.ops.object.join()
 ob = bpy.context.view_layer.objects.active
-if ROT90:
+if ROTATE:
     from mathutils import Matrix
-    ob.matrix_world = Matrix.Rotation(1.5707963267948966, 4, "Z") @ ob.matrix_world
+    ob.matrix_world = Matrix.Rotation(ROTATE * 0.017453292519943295, 4, "Z") @ ob.matrix_world
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
 # glTF meshes come split along every UV seam and hard edge: weld them first, or the reduction stalls at the seams.

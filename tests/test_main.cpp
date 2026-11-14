@@ -7575,6 +7575,21 @@ TEST(gun_parts_shine_by_their_material) {
     CHECK(lo < 0.06f);   // the rubber butt pad and the polymer stock barely shine
 }
 
+TEST(imported_m4_keeps_baked_surface_colours) {
+    std::vector<gltf::Tri> tris;
+    CHECK(gltf::load("assets/models/guns/m4a1/body.glb", tris));
+    CHECK_MSG(tris.size() > 5000, "%zu triangles", tris.size());
+    int darkest = 255, lightest = 0, painted = 0;
+    for (const gltf::Tri& t : tris) {
+        painted += t.painted;
+        const int luminance = (static_cast<int>(t.color.r) + t.color.g + t.color.b) / 3;
+        darkest = std::min(darkest, luminance);
+        lightest = std::max(lightest, luminance);
+    }
+    CHECK_MSG(painted > 5000, "%d painted triangles", painted);
+    CHECK_MSG(lightest - darkest > 30, "colour range %d", lightest - darkest);
+}
+
 TEST(the_new_attachments_fit_where_they_should_and_change_the_gun) {
     using namespace attach;
     using loadout::M4; using loadout::AK; using loadout::SMG; using loadout::LMG; using loadout::M9;
@@ -11073,7 +11088,10 @@ TEST(model_file_guns_rack_the_pump_kick_the_slide_and_fit_the_extended_magazine)
     gp.weapon = M4;
     gp.fit[attach::GRIP] = attach::VERTICAL_GRIP;
     const gunmodel::Result g = gunmodel::build(gp);
-    CHECK_MSG(g.gripMid.z > 0.04 && g.gripMid.z < 0.21, "grip at %.3f", g.gripMid.z);
+    // (The imported M4's handguard rail runs from about 0.10 to 0.265 m ahead of the grip origin: align.txt.)
+    CHECK_MSG(g.gripMid.z > 0.10 && g.gripMid.z < 0.265, "grip at %.3f", g.gripMid.z);
+    // And clamps to its underside (about 3.1 cm under the bore), not hanging in the air below it.
+    CHECK_MSG(g.gripMid.y < -0.03 && g.gripMid.y > -0.12, "grip middle %.3f below the bore", g.gripMid.y);
 }
 
 // The revolver model: cocking draws the hammer back, a reload swings the cylinder out to the left.

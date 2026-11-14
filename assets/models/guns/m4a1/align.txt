@@ -1,7 +1,9 @@
-bore_y 0
-rail_top 0.0294
-sight_y 0.066
-rail_z0 0.08
-rail_z1 0.25
-rail_side 0.026
-rail_under -0.026
+rotate_y 180
+scale_cm 100
+body_tris 12000
+rail_top 0.045
+sight_y 0.09
+rail_z0 0.105
+rail_z1 0.272
+rail_side 0.031
+rail_under -0.0105
