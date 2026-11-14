@@ -16,6 +16,7 @@ struct Tri {
     m3::V3 n[3];
     bool hasNormals = false;
     RGBA color{230, 230, 230};
+    bool painted = false;   // COLOR_0 carries baked per-face colour; do not replace it with the part default
     float gloss = 0;   // from the material's metallic / roughness factors (0: the file gives none)
     uint8_t surface = 0;   // m3::Poly3::surface, from the material's name (steel brushed, polymer stippled...)
 };

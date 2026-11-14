@@ -348,6 +348,8 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
         const Json& posAcc = accs->arr[static_cast<size_t>(pa)];
         const int na = attrs->intOr("NORMAL", -1);
         const Json* nrmAcc = na >= 0 && static_cast<size_t>(na) < accs->arr.size() ? &accs->arr[static_cast<size_t>(na)] : nullptr;
+        const int ca = attrs->intOr("COLOR_0", -1);
+        const Json* colorAcc = ca >= 0 && static_cast<size_t>(ca) < accs->arr.size() ? &accs->arr[static_cast<size_t>(ca)] : nullptr;
         RGBA col(230, 230, 230);
         float gloss = 0;
         uint8_t surface = 0;
@@ -396,6 +398,7 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
             }
         }
         std::vector<m3::V3> pos(count), nrm(nrmAcc ? count : 0);
+        std::vector<RGBA> vertexColor(colorAcc ? count : 0);
         for (size_t k = 0; k < count; k++) {
             double v[3] = {0, 0, 0};
             readElement(d, posAcc, k, v, 3);
@@ -405,6 +408,16 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
                 readElement(d, *nrmAcc, k, nv, 3);
                 nrm[k] = m3::normalized(world.dir({nv[0], nv[1], nv[2]}));
             }
+            if (colorAcc) {
+                double cv[4] = {1, 1, 1, 1};
+                const int ncomp = colorAcc->get("type") && colorAcc->get("type")->str == "VEC3" ? 3 : 4;
+                if (readElement(d, *colorAcc, k, cv, ncomp)) {
+                    const int ct = colorAcc->intOr("componentType", 5126);
+                    const double scale = ct == 5121 ? 1.0 / 255.0 : ct == 5123 ? 1.0 / 65535.0 : 1.0;
+                    auto channel = [&](int c) { return static_cast<int>(std::lround(std::clamp(cv[c] * scale, 0.0, 1.0) * 255.0)); };
+                    vertexColor[k] = RGBA(channel(0), channel(1), channel(2));
+                }
+            }
         }
         for (size_t k = 0; k + 2 < idx.size(); k += 3) {
             if (idx[k] >= count || idx[k + 1] >= count || idx[k + 2] >= count) {
@@ -412,6 +425,11 @@ void emitMesh(const Doc& d, int meshIndex, const M4& world, std::vector<Tri>& ou
             }
             Tri t;
             t.color = col;
+            if (colorAcc) {
+                const RGBA a = vertexColor[idx[k]], b = vertexColor[idx[k + 1]], c = vertexColor[idx[k + 2]];
+                t.color = RGBA((a.r + b.r + c.r) / 3, (a.g + b.g + c.g) / 3, (a.b + b.b + c.b) / 3);
+                t.painted = true;
+            }
             t.gloss = gloss;
             t.surface = surface;
             t.hasNormals = nrmAcc != nullptr;

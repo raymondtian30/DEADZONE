@@ -1215,6 +1215,14 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 break;
             case WallMat::Rock: {
                 if (hgt >= 1.4f && top > 130 && std::max(x1 - x0, y1 - y0) > 250) {
+                    // The map's solid outer wall stays authoritative for collision. Its
+                    // visible cliff face uses a photographed, irregular rock mesh.
+                    const char* mountain = r.y == 0 ? "mountainside_n" :
+                                           r.y + r.height == mapH ? "mountainside_s" :
+                                           r.x == 0 ? "mountainside_w" :
+                                           r.x + r.width == mapW ? "mountainside_e" : nullptr;
+                    if (mountain && worldmodel::append(m, assetsDir + "/models/world/" + mountain + ".mdl",
+                                           x0, y0, 0, x1, y1, top, true)) break;
                     // The perimeter collision is a continuous wall; render its long face as
                     // overlapping crags with unequal peaks so the skyline is not a row of slabs.
                     const bool xLong = x1 - x0 > y1 - y0;
@@ -1260,11 +1268,12 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                     }
                     break;
                 }
-                if ((tint & 7) < 6 && hgt >= 0.7f && top < 90 &&
-                    std::max(x1 - x0, y1 - y0) < 130 &&
-                    scanned((idx & 3) == 0 ? "boulder_01" : (idx & 3) == 1 ? "rock_07" :
-                            (idx & 3) == 2 ? "namaqualand_boulder_03" : "rock_moss_set_01",
-                            x0, y0, 0, x1, y1, top)) break;
+                if ((tint & 7) < 6 && hgt >= 0.2f && top < 90 &&
+                    std::max(x1 - x0, y1 - y0) < 160) {
+                    const char* model = (idx & 3) == 0 ? "boulder_01" : (idx & 3) == 1 ? "rock_07" :
+                                        (idx & 3) == 2 ? "namaqualand_boulder_03" : "rock_moss_set_01";
+                    if (scanned(model, x0, y0, 0, x1, y1, top)) break;
+                }
                 // Collision stays rectangular; the visible mass has fractured sides and an uneven crown.
                 // Walkable ledges retain a flat top at the collision height.
                 static const uint32_t kStone[6] = {0xbab2a2, 0xa8a090, 0xc6bca8, 0x9a9488, 0xb4a68c, 0xccc4b4};

@@ -734,11 +734,11 @@ constexpr size_t kGunBodyTriangles = 12000;
 constexpr size_t kGunPartTriangles = 3000;
 
 // Part slots of a model-file long gun (see partOfFile).
-enum GunPart { kBody = 0, kMag, kHandle, kTrigger, kMagExt, kPump, kMuzzle, kGunPartCount };
+enum GunPart { kBody = 0, kMag, kHandle, kTrigger, kMagExt, kPump, kMuzzle, kSights, kGunPartCount };
 
 struct CustomGun {
-    m3::Model body, mag, handle, trigger, magExt, pump, muzzleDev;
-    bool hasMag = false, hasHandle = false, hasMagExt = false, hasPump = false, hasMuzzle = false;
+    m3::Model body, mag, handle, trigger, magExt, pump, muzzleDev, sights;
+    bool hasMag = false, hasHandle = false, hasMagExt = false, hasPump = false, hasMuzzle = false, hasSights = false;
     double barrelEnd = 59;     // where the barrel ends and a muzzle device starts, cm (the start of the muzzle part)
     double underH = -2.4;      // the underside of the handguard below the bore, cm: where a foregrip clamps
     // The handguard rails (align.txt rail_z0, rail_z1, rail_side, rail_under): where the placement rules' rail
@@ -781,6 +781,7 @@ int partOfFile(const std::string& file) {
     if (ends("muzzle")) return 6;
     if (ends("charginghandle") || ends("boltcarrier") || ends("handle") || ends("bolt") || ends("slide")) return 2;
     if (ends("trigger")) return 3;
+    if (ends("sights")) return kSights;
     return -1;
 }
 
@@ -826,7 +827,7 @@ void prepareParts(std::vector<gltf::Tri> (&parts)[kGunPartCount], std::map<std::
     box(parts[0], blo, bhi);
     const double margin = 0.1 * std::max({bhi.x - blo.x, bhi.y - blo.y, bhi.z - blo.z});
     static const char* kPartName[kGunPartCount] = {"body", "magazine", "bolt / charging handle", "trigger",
-                                                   "extended magazine", "pump", "muzzle device"};
+                                                   "extended magazine", "pump", "muzzle device", "sights"};
     for (int k = 1; k < kGunPartCount; k++) {
         if (parts[k].empty()) {
             continue;
@@ -894,7 +895,7 @@ void trisToModel(const std::vector<gltf::Tri>& tris, RGBA partColor, const std::
             q.twoSided = true;
         }
         // A file with no colours of its own (one CAD grey everywhere) takes the part's colour; a painted one keeps its own.
-        q.color = unpainted(t.color) || (oneColour && unpainted(tris.front().color)) ? partColor : t.color;
+        q.color = !t.painted && (unpainted(t.color) || (oneColour && unpainted(tris.front().color))) ? partColor : t.color;
         q.gloss = t.gloss;   // the material's own shine (finish() guesses one where the file has none)
         q.surface = t.surface;
         m.polys.push_back(q);
@@ -1010,7 +1011,7 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
     }
     auto toGame = [&](m3::V3 q) { return m3::V3{-q.x * scale * kCm, (q.y - boreY) * scale * kCm, (q.z * scale + shiftZ) * kCm}; };
     static const RGBA kPartColor[kGunPartCount] = {RGBA(46, 47, 52), RGBA(70, 52, 40), RGBA(120, 122, 128), RGBA(90, 92, 98),
-                                                   RGBA(70, 52, 40), RGBA(46, 47, 52), RGBA(30, 31, 36)};
+                                                   RGBA(70, 52, 40), RGBA(46, 47, 52), RGBA(30, 31, 36), RGBA(46, 47, 52)};
     auto convert = [&](const std::vector<gltf::Tri>& tris, int part, m3::Model& m) {
         trisToModel(tris, kPartColor[part], toGame, m);
     };
@@ -1022,11 +1023,13 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
     convert(parts[kMagExt], kMagExt, cg->magExt);
     convert(parts[kPump], kPump, cg->pump);
     convert(parts[kMuzzle], kMuzzle, cg->muzzleDev);
+    convert(parts[kSights], kSights, cg->sights);
     cg->hasMag = !parts[1].empty();
     cg->hasHandle = !parts[2].empty();
     cg->hasMagExt = !cg->magExt.polys.empty();
     cg->hasPump = !cg->pump.polys.empty();
     cg->hasMuzzle = !cg->muzzleDev.polys.empty();
+    cg->hasSights = !cg->sights.polys.empty();
     cg->aimH = (sightY - boreY) * scale;
     cg->frontZ = frontRawZ * scale + shiftZ;
     cg->butt = zMin * scale + shiftZ;
@@ -1765,11 +1768,14 @@ void buildLong(B& b, const Params& p, const Spec& s, loadout::GunStyle st, Resul
             b.M.appendXf(cg->handle, lift, B::v(0, 0, -(reloadRack(p.reload) * 7.0 + p.slide + p.boltBack)));
         }
         b.M.appendXf(cg->trigger, Mat3{}, B::v(0, 0, -0.6 * p.triggerPull));   // squeezed back a little on a shot
+        if (cg->hasSights && !p.aimed && opticId == attach::NONE && s.optic == 1) {
+            b.M.append(cg->sights);
+        }
         if (opticId == attach::NONE && s.optic == 1) {
             // A tritium dot on the front post, as on the built-in iron sights (the post's top is the aim line).
             const double top = cg->aimH, fz = cg->frontZ;
             b.box(-0.2, top - 0.55, fz - 0.9, 0.2, top - 0.05, fz - 0.5, RGBA(200, 255, 200));   // proud of the post's back
-            if (iron) {
+            if (iron && (!cg->hasSights || p.aimed)) {
                 // The model has no rear sight of its own where its optic would go: a rear aperture on the rail, its
                 // hole on the aim line so the front post's tip shows in the middle of it.
                 const double L = cg->aimH, rz0 = -10.5, rz1 = -10.0, hole = 0.45, w = 0.35, hw = hole + w, base = cg->topH;
