@@ -1120,21 +1120,41 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             {
                 const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
                 if (tint == 1) {
-                    // Field scrub grows as separate crowns around exposed stems, not a single oval hedge.
+                    // Field scrub: a low dark mass rooted in the ground, woody stems rising out of it, a crown of
+                    // leaves on each stem and leaf cards breaking up the outline. (It used to be balls of leaves
+                    // with nothing under them: the bush hung in the air over its own shadow.)
                     const float rx = (x1 - x0) * 0.5f, ry = (y1 - y0) * 0.5f;
-                    m.ellipsoid(cxw, cyw, top * 0.38f, rx * 0.55f, ry * 0.55f, top * 0.30f,
-                                8, 4, 0x293b29, kLeaves);
+                    m.ellipsoid(cxw, cyw, top * 0.20f, rx * 0.72f, ry * 0.72f, top * 0.30f,
+                                8, 4, 0x293b29, kLeaves);   // (its lower third is under the ground)
                     for (int k = 0; k < 7; k++) {
                         const uint32_t h = hash2(idx * 17 + k, 211);
                         const float a = 6.2831853f * (k + ((h & 255) / 255.0f) * 0.5f) / 7.0f;
                         const float d = 0.48f + (((h >> 8) & 255) / 255.0f) * 0.30f;
                         const float x = cxw + std::cos(a) * rx * d;
                         const float y = cyw + std::sin(a) * ry * d;
-                        const float crown = 0.48f + (((h >> 16) & 255) / 255.0f) * 0.27f;
+                        const float crown = 0.40f + (((h >> 16) & 255) / 255.0f) * 0.27f;
                         const uint32_t leaf = (h & 1) ? 0x3b5432 : ((h & 2) ? 0x52623b : 0x455c36);
-                        m.ellipsoid(x, y, top * crown, rx * (0.37f + 0.12f * d),
-                                    ry * (0.37f + 0.12f * d), top * (0.16f + 0.08f * d),
-                                    8, 4, leaf, kLeaves);
+                        const float crx = rx * (0.37f + 0.12f * d), cry = ry * (0.37f + 0.12f * d);
+                        const float crz = top * (0.16f + 0.08f * d);
+                        // The stem: out of the ground near the middle, leaning out to its crown.
+                        const float p0[3] = {cxw + std::cos(a) * rx * 0.12f, cyw + std::sin(a) * ry * 0.12f, 0};
+                        const float p1[3] = {x, y, top * crown};
+                        if ((k & 1) == 0) {   // (every other crown: the rest are hidden behind the leaves anyway)
+                            m.limb(p0, p1, std::max(0.9f, rx * 0.035f), std::max(0.4f, rx * 0.015f), 3, 0x6a5a48, kBark);
+                        }
+                        m.ellipsoid(x, y, top * crown, crx, cry, crz, 7, 4, leaf, kLeaves);
+                        // Leaf cards standing out of the crown: a ragged edge instead of a smooth ball.
+                        for (int c = 0; c < 1; c++) {   // (one a crown: the world mesh has a triangle budget)
+                            const uint32_t hc = hash2(idx * 29 + k * 5 + c, 61);
+                            const float ca = a + (((hc & 255) / 255.0f) - 0.5f) * 1.2f;   // on the crown's outer side
+                            const float lift = (((hc >> 8) & 255) / 255.0f - 0.3f) * crz;
+                            const float s = std::max(4.0f, crx * 0.55f);
+                            const float cc[3] = {x + std::cos(ca) * crx * 0.85f, y + std::sin(ca) * cry * 0.85f,
+                                                 top * crown + lift};
+                            const float u[3] = {-std::sin(ca) * s, std::cos(ca) * s, 0};
+                            const float v[3] = {std::cos(ca) * s * 0.35f, std::sin(ca) * s * 0.35f, s * 0.9f};
+                            m.card(cc, u, v, leaf);
+                        }
                     }
                     break;
                 }

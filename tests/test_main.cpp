@@ -2951,6 +2951,26 @@ TEST(a_bullet_hole_goes_on_the_wall_the_round_struck) {
     CHECK(t.holeCount() == h0 + 2 && t.holesOn(5) == 1);
 }
 
+TEST(field_scrub_is_rooted_in_the_ground_with_stems) {
+    // A field bush (a hedge with tint 1), alone on open ground.
+    GameTest t;
+    t.setMap({{1000, 1000, 60, 60}}, {}, ZoneType::Field, {0.5f});
+    t.setWallMat(4, WallMat::Hedge);
+    t.setTint(4, 1);
+    const w3d::MeshData m = t.worldMesh();
+    float lowestLeaf = 1e9f;
+    int bark = 0, cards = 0;
+    for (const w3d::Vert& v : m.v) {
+        if (v.x < 960 || v.x > 1100 || v.y < 960 || v.y > 1100) continue;
+        const int mat = static_cast<int>(v.mat + 0.5f);
+        if (mat == w3d::kLeaves) lowestLeaf = std::min(lowestLeaf, v.z);
+        bark += mat == w3d::kBark;
+        cards += mat == w3d::kFoliage;
+    }
+    CHECK_MSG(lowestLeaf <= 0.5f, "the bush's foliage starts %.1f above the ground", lowestLeaf);
+    CHECK(bark > 0 && cards > 0);   // stems under the crowns, leaf cards round them
+}
+
 TEST(bullet_holes_sit_on_props_as_they_are_drawn) {
     // A barrel (4), a parked car (5) and a hedge (6).
     GameTest t;
