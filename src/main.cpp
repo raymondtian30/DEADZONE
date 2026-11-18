@@ -61,6 +61,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "audio/Audio.h"
 #include "core/Config.h"
@@ -565,6 +566,8 @@ int main(int argc, char** argv) {
         int frame = 0;
         int perfFrames = 0;
         const int perfWarmup = screenshotFrames > 60 ? 30 : 0;
+        std::vector<double> wallSamples;
+        if (scripted && perf::enabled()) wallSamples.reserve(screenshotFrames - perfWarmup);
         double cpuMs = 0;
         double menuTime = 0;
         bool quit = false;
@@ -574,7 +577,6 @@ int main(int argc, char** argv) {
                 perfFrames = 0;
             }
             const auto t0 = std::chrono::steady_clock::now();
-            perf::Scope perfFrame("frame (wall)");
             const double dt = scripted && fixedStep ? 1.0 / 60.0 : std::min(0.05, static_cast<double>(GetFrameTime()));
             menuTime += dt;
 
@@ -721,6 +723,12 @@ int main(int argc, char** argv) {
                 PERF_SCOPE("EndDrawing (GPU+swap)");
                 EndDrawing();
             }
+            if (scripted && perf::enabled() && frame >= perfWarmup) {
+                const auto end = std::chrono::steady_clock::now();
+                const double wallMs = std::chrono::duration<double, std::milli>(end - t0).count();
+                wallSamples.push_back(wallMs);
+                perf::add("frame (wall)", wallMs);
+            }
             perfFrames++;
 
             if (scripted && ++frame >= screenshotFrames) {
@@ -731,6 +739,9 @@ int main(int argc, char** argv) {
                             ok ? "saved" : "FAILED to save", screenshotPath, frame, cpuMs / frame);
                 if (perf::enabled()) {
                     perf::report(perfFrames);
+                    for (size_t i = 0; i < wallSamples.size(); ++i) {
+                        std::printf("wall_sample %zu %.6f ms\n", i + perfWarmup + 1, wallSamples[i]);
+                    }
                 }
                 break;
             }

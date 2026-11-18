@@ -97,7 +97,7 @@ Follow-up blocks from the independent A11 review. S01–S03 may proceed.
 
 - [x] **A11a** Record actual offscreen dimensions, dynamic scale, presentation settings and MSAA for each backend before S17.
 - [x] **A11b** Freeze or replay simulation state and verify camera, actor and weather state match across captures.
-- [ ] **A11c** Instrument through EndDrawing and verify exactly 210 post-warmup wall intervals, excluding screenshot export, before applying A10 budgets.
+- [x] **A11c** Instrument through EndDrawing and verify exactly 210 post-warmup wall intervals, excluding screenshot export, before applying A10 budgets.
 - [ ] **A11d** Capture unobstructed alternate views for Town, Harbor and Complex.
 - [ ] **A11e** Exercise A09 interaction and listening fixtures and record observations before claiming parity.
 - [ ] **A11f** Independently re-review the evidence from A11a–e before accepting baseline comparisons.

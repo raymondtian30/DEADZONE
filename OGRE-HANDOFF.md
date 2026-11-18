@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **A11b**.
+The latest completed block is **A11c**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A11c** is next.
+**A11d** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -272,3 +272,7 @@ Live CGL and Metal target probes verified dimensions, scale transitions, samples
 ## A11b · 2026-11-18 · complete
 
 Added opt-in fixed-step screenshot replay. Two independent rain runs matched in submitted camera, posed actor, weather and final PNG. [Replay evidence](docs/ogre/A11b-replay.md). Next eligible block: **A11c**.
+
+## A11c · 2026-11-18 · complete
+
+Closed wall timing after EndDrawing and before PNG export. Verified 210 frame IDs and agreement between their mean and the section report. [Run details](docs/ogre/A11c-wall-time.md). Next eligible block: **A11d**.
