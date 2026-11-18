@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S03**.
+The latest completed block is **S03a**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S03a** is next.
+**S04** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -210,3 +210,9 @@ Fetched engine, dependency package and SDL gitlink outside the repository and in
 ## S03 completion record · 2026-11-17
 
 Ran both configure commands from S02 on arm64. Each exited 1 before project generation with “Could not create named generator Xcode”. xcode-select points to CommandLineTools, and xcodebuild -version reports that it requires Xcode. CMake’s “Xcode 1.5 not supported” is a failed version probe. Full logs are S03-deps.log and S03-engine.log in the S02 scratch root. The first failure is isolated under the S03 completion criterion. Dependency installation, Metal target generation, build and sample execution remain pending. Next eligible block: **S03a**.
+
+## S03a completion record · 2026-11-17
+
+Installed the S02 dependencies under the scratch prefix using Unix Makefiles, arm64, RelWithDebInfo and `-DCMAKE_SHARED_LINKER_FLAGS="-framework Foundation"` to resolve Remotery's Objective-C symbols. Installed Ninja 1.11.1.4 into the scratch venv. Used the S02 engine options with Ninja, RelWithDebInfo and build directory `metal-ninja`. The scratch-only `S03a-generator.patch` preserves CMake's resolved SDK path and guards the Xcode framework-header copying command that produced invalid Ninja syntax. Apply it from the engine checkout with `git apply ../S03a-generator.patch` when reproducing from the clean pin. Export the scratch tools/bin on PATH first.
+
+Verified the generated compiler flags specify arm64 and the Command Line Tools SDK. Ninja parsed the graph and listed RenderSystem_Metal and Sample_Tutorial00_Basic. Logs under the S02 scratch root include S03a-deps-retry.log, S03a-engine-final.log and S03a-targets.log. Next eligible block: **S04**.
