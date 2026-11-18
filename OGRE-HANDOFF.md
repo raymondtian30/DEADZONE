@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S04**.
+The latest completed block is **S05**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S05** is next. Inspect the S04 build log before running a sample.
+**S06** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -220,3 +220,7 @@ Verified the generated compiler flags specify arm64 and the Command Line Tools S
 ## S04 completion record · 2026-11-17
 
 Launched `tools/bin/cmake --build metal-ninja --parallel 6` from the S02 scratch root as detached PID 82603. Verified the live CMake process and 39 of 1155 Ninja build steps logged, including compiled OgreMain objects. Build output streams to `S04-build.log` and the launch PID is in `S04-build.pid` beside it. Next eligible block: **S05**. Inspect the log for the final result before launching the supplied Metal sample.
+
+## S05 completion record · 2026-11-17
+
+S04-build.log reached 1155/1155. Ran the supplied Sample_Tutorial00_Basic executable with DYLD_LIBRARY_PATH pointing to metal-ninja/lib/macosx. The generated bundle's Hlms directory was empty. After copying engine/Samples/Media/Hlms into Contents/Resources/Hlms with ditto, the same executable selected Apple M3 in the Metal backend and rendered the tutorial's blue clear color. Visually verified the window capture S05-basic.png. Closed the window and observed exit 0. S05-basic.log records the first failure and S05-render.log the successful run in the S02 scratch root. Next eligible block: **S06**.
