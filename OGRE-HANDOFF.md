@@ -18,8 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-A01 through A03 are complete. The owner requested A03 only for this session and asked to keep PR #223
-open. Wait for explicit direction before starting any further block.
+A01 through A04 are complete. The owner authorized A04–A06 in separate commits on open PR #223.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -50,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A04** is next in plan order. It is on hold until the owner requests it.
+**A05** is next in this session.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -164,3 +163,7 @@ the option names in all four parsers and inspected positional arguments, value
 consumption, defaults and output paths. This was a source inventory. Runtime
 parity checks remain open. A04 awaits owner direction.
 [A03 CLI compatibility checklist](docs/ogre/A03-cli-checklist.md)
+
+## A04 completion record · 2026-11-17
+
+Rebuilt the native game and launched the full test target from `e423eba`. The native link succeeded. A05 inspects the suite result. [A04 commands and log locations](docs/ogre/A04-native-run.md)
