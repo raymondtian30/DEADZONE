@@ -350,4 +350,4 @@ Presented the [decision packet](docs/ogre/S26-decision.md) and recorded the owne
 
 ## A11e · 2026-11-18 · complete (owner acceptance)
 
-The owner accepted A11e as complete without headphone listening; only the MacBook Air speakers were available. Audio evidence is the logged S1 mixer values, the two application-output recordings and the measured Master gain of 0.200. Recorded in [A11e fixtures](docs/ogre/A11e-fixtures.md#owner-acceptance). V04 audio parity should include a headphone check. Next eligible blocks: **R01** and **A12**.
+The owner launched the game manually, listened and accepted A11e as complete. The output device was not recorded; no headphones were connected at the time. No per-item observations were recorded. Detailed audio evidence remains the logged S1 mixer values, the two application-output recordings and the measured Master gain of 0.200. Recorded in [A11e fixtures](docs/ogre/A11e-fixtures.md#owner-acceptance). V04 audio parity should include a headphone check. Next eligible blocks: **R01** and **A12**.

@@ -46,4 +46,4 @@ headphone listening remains pending.
 
 ## Owner acceptance
 
-On November 18, 2026 the owner accepted A11e as complete. No headphone listening was done: the only output device available was the MacBook Air speakers. Direction, occlusion, near/far loudness and roof filtering therefore rest on the logged mixer values (S1) and the application-output recordings, not on a listener's report. Master Volume at the application output was verified by measurement (gain 0.200). If V04 audio parity needs a listener's report, it should include a headphone check.
+On November 18, 2026 the owner launched the game manually, listened, and accepted A11e as complete ("it's good"). The output device was not recorded; at the time no headphones were connected and the default output was the MacBook Air speakers, which cannot judge left/right panning reliably. No per-item observations were recorded. The logged mixer values (S1), the application-output recordings and the measured Master gain of 0.200 remain the detailed evidence. V04 audio parity should include a headphone check of direction and occlusion.
