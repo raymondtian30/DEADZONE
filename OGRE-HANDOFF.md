@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S18**.
+The latest completed block is **S19**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S19** is next.
+**S20** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -309,3 +309,7 @@ Measured output-to-mixer gain 1.000 before and 0.200 after reducing Master.
 Independent focused re-review verified the PID filter, FLAC files and gain measurements.
 A11e remains partial pending headphone listening. The full native suite completed
 with 427 tests, 2,124,517 checks and zero failures. Next eligible spike block is S19.
+
+## S19 · 2026-11-18 · complete
+
+Traced window/input, audio, CPU image, text and screenshot consumers and the pinned SDL2 integration. A scratch executable decoded two shipped assets and passed an exact RGBA PNG round trip. [Platform proposal, ownership and remaining integration checks](docs/ogre/S19-platform.md). Next eligible block: **S20**.
