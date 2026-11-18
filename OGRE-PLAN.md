@@ -107,7 +107,7 @@ Follow-up blocks from the independent A11 review. S01–S03 may proceed.
 Use a scratch project outside this repo. No production renderer changes.
 
 - [x] **S01** Choose and pin an OGRE-Next revision; inspect official build/license guidance → revision, dependency list and source links recorded.
-- [ ] **S02** Fetch scratch dependencies and write explicit CMake options → source locations and configuration command recorded.
+- [x] **S02** Fetch scratch dependencies and write explicit CMake options → source locations and configuration command recorded.
 - [ ] **S03** Configure the Apple Silicon Metal build → configure log saved, or first failure isolated into a repair block.
 - [ ] **S04** Launch the OGRE build → build log and process recorded; long-running compilation continues separately.
 - [ ] **S05** Inspect build results and run a supplied Metal sample → actual rendered output and backend log verified, or blocker recorded.

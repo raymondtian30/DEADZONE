@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S01**.
+The latest completed block is **S02**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S02** is next.
+**S03** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -202,3 +202,7 @@ Independent reviewer inspected 6cabeb9 and verified the original PNG hashes and 
 ## S01 completion record · 2026-11-17
 
 Pinned the v3.0.0 release and dependency package by full Git revision. Verified remote refs and inspected upstream build guidance, package inventory and COPYING. See [source selection](docs/ogre/S01-source-selection.md). Next eligible block: **S02**.
+
+## S02 completion record · 2026-11-17
+
+Fetched engine, dependency package and SDL gitlink outside the repository and installed scratch-local CMake 3.31.6. Verified all three checkout IDs. [Scratch build recipe](docs/ogre/S02-scratch-build.md) records source locations, generator and flags. Next eligible block: **S03**.
