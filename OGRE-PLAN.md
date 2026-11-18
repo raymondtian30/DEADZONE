@@ -99,7 +99,7 @@ Follow-up blocks from the independent A11 review. S01–S03 may proceed.
 - [x] **A11b** Freeze or replay simulation state and verify camera, actor and weather state match across captures.
 - [x] **A11c** Instrument through EndDrawing and verify exactly 210 post-warmup wall intervals, excluding screenshot export, before applying A10 budgets.
 - [x] **A11d** Capture unobstructed alternate views for Town, Harbor and Complex.
-- [ ] **A11e** Exercise A09 interaction and listening fixtures and record observations before claiming parity.
+- [x] **A11e** Exercise A09 interaction and listening fixtures and record observations before claiming parity. Accepted by the owner 2026-11-18 without headphone listening; see the handoff record.
 - [x] **A11f** Independently re-review the evidence from A11a–e before accepting baseline comparisons.
 
 Follow-up block from S25 (findings S24-7, S24-8 and S24-9).

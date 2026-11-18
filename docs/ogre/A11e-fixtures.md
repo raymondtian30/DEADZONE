@@ -43,3 +43,7 @@ left mixer channel after resampling to 44.1 kHz. At output times 4, 5 and 6 s
 the gain ratio was 1.000. At 9 and 10 s it was 0.200 (correlations ≥ 0.999).
 This confirms the Master setting attenuated the application output. Physical
 headphone listening remains pending.
+
+## Owner acceptance
+
+On November 18, 2026 the owner accepted A11e as complete. No headphone listening was done: the only output device available was the MacBook Air speakers. Direction, occlusion, near/far loudness and roof filtering therefore rest on the logged mixer values (S1) and the application-output recordings, not on a listener's report. Master Volume at the application output was verified by measurement (gain 0.200). If V04 audio parity needs a listener's report, it should include a headphone check.

@@ -347,3 +347,7 @@ All 14 S23/S24 findings have dispositions. S22, S17 and A10 were corrected. R04,
 ## S26 · 2026-11-18 · complete
 
 Presented the [decision packet](docs/ogre/S26-decision.md) and recorded the owner's choices: OGRE-Next v3.0.0 with Metal; conditional go (R01–R12 and A12 may start; new checkpoint P00 before P02); drop the web build at cutover (V09 retires `make web`, the committed browser build and the Vercel deployment together with V15; until then web stays buildable and live); A10 budgets accepted with changes (A12 rebase, P1 +5 % or +1 ms, P6 ≤ 1 s cold first frame, M4 report-only). Plan updated: Gate S passed, P00 added, P15, V09 and V15 reworded. Next eligible blocks: **R01** and **A12**.
+
+## A11e · 2026-11-18 · complete (owner acceptance)
+
+The owner accepted A11e as complete without headphone listening; only the MacBook Air speakers were available. Audio evidence is the logged S1 mixer values, the two application-output recordings and the measured Master gain of 0.200. Recorded in [A11e fixtures](docs/ogre/A11e-fixtures.md#owner-acceptance). V04 audio parity should include a headphone check. Next eligible blocks: **R01** and **A12**.
