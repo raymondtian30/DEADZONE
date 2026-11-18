@@ -153,7 +153,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 
 - [x] **R01** Create one follow-up issue per implementation phase → issue links and scoped acceptance checks added to this plan/handoff. R uses #208; P #224, W #225, E #226, C #227, F #228, V #229.
 - [x] **R02** Inventory test linkage and renderer calls reachable from tests → proposed simulation/mesh versus renderer target split documented. [Inventory and proposal](docs/ogre/R02-test-linkage.md).
-- [ ] **R03** Extract `SoldierPose`/`SoldierLook` into a small plain-data header → `src/gfx/` no longer needs `game/Game.h` for those types.
+- [x] **R03** Extract `SoldierPose`/`SoldierLook` into a small plain-data header → `src/gfx/` no longer needs `game/Game.h` for those types. Done in v11.73.2 ([#230](https://github.com/raymondtian30/DEADZONE/pull/230)).
 - [ ] **R03a** Move the pure helpers that tests and simulation need out of `GameGunRender`, `GameScene` and `GameActorRender` into non-drawing files → the R02 presentation-removed probe no longer reports them.
 - [ ] **R03b** Move drawing functions out of `GameHeli`, `GameInjury`, `GameNavigation`, `GameWorld`, `GameStages`, `GameCombat` and `GameFx`, and the classic texture loading out of `GameFx` → simulation objects reference no `Canvas` or `loadPixelImage` symbol.
 - [ ] **R03c** Put `w3d::Renderer` behind a small interface created by the render library, and move `renderWorldGpu` and the GPU uploads into `GameWorldGpu.cpp` → no simulation or mesh object references a `w3d::Renderer` symbol.
