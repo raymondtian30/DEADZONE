@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **A11f**.
+The latest completed block is **S16**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S16** is next.
+**S17** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -288,3 +288,7 @@ Exercised all twelve A09 cases. Inspected ten visual sequences and logged both l
 ## A11f · 2026-11-18 · complete
 
 Independent read-only game reviewer inspected 646f37d..fd3381b, the raw logs, images and pose arrays. Recomputed the 210-frame mean (20.333730 ms) and inspected the alternate views and ten interaction strips. Added the native CAMetalLayer settings alongside OGRE flags and clarified S2 relocation, settings calls and unresolved C1/W2 visual details. Focused re-review passed. A11a–d are accepted for their documented uses. A11e remains partial pending headphone/device-output listening. Full parity and budget acceptance remain open. Next eligible block: **S16**.
+
+## S16 · 2026-11-18 · complete
+
+S17 requires the scratch timing prerequisite. In ~/Developer/deadzone-ogre-spike/s17/main.mm, steady_clock spans messagePump, renderOneFrame and autorelease-pool drainage. Buffer all timings and print after the loop. Verified protocol.log and calibration.log each contain consecutive frame IDs 1–240, positive finite samples, 30 warm-up and 210 measured frames. Protocol frame 1 (240.637916 ms) includes first-use work and is excluded. No fence forces GPU completion; this measures host submission cadence. Next eligible block: **S17**.
