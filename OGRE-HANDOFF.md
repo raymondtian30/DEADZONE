@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S22**.
+The latest completed block is **S23**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S23** is next. Review the [spike report](docs/ogre/S22-spike-report.md) against its linked sources.
+**S24** is next. Independently review the [spike report](docs/ogre/S22-spike-report.md) against its linked sources.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -325,3 +325,7 @@ Added conditional S21a–c to the plan with separate build, failing-fixture and 
 ## S22 · 2026-11-18 · complete
 
 The [spike report](docs/ogre/S22-spike-report.md) collects the working Metal build path, paired shadow/light/fog captures, host timings, platform findings and remaining risks. Checked the report’s local links, heading anchors and scratch capture files. Recomputed all six reported timing ranges from the 210 measured frames in each of ten S17 runs. This documentation pass used the recorded experiments. S23 architecture/platform review is next, followed by independent S24 validation/performance review. S26 owner acceptance remains open.
+
+## S23 · 2026-11-18 · complete
+
+An independent read-only architecture/platform reviewer traced S22 at `2ef718f` to game, OGRE and scratch sources. [S23 findings](docs/ogre/S23-architecture-review.md) identify build-target isolation, Metal drawable readback and access to scratch build inputs. Verdict: acceptable with fixes for the decision packet. S25 owns disposition. Next eligible block: **S24**.

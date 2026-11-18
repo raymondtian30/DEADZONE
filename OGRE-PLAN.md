@@ -133,7 +133,7 @@ Use a scratch project outside this repo. No production renderer changes.
   - [ ] **S21b — conditional** Reproduce the failing case using the S08 geometry subset and S15 camera where applicable. Does 1.x satisfy the same requirement through a supported shader or backend interface? Save paired captures, shader sources and required engine patches.
   - [ ] **S21c — conditional** Compare both paths on that fixture. What build, shader maintenance and platform costs would switching introduce? Record differences in workload and presentation before interpreting timings. Deliver a retain/switch/defer recommendation for S26, including any unresolved evidence.
 - [x] **S22** Write the spike report → build steps, captures, lights, custom fog, timings, web findings and remaining risks linked.
-- [ ] **S23** Ask one subagent to review architecture/platform conclusions → findings reference the report and source evidence.
+- [x] **S23** Ask one subagent to review architecture/platform conclusions → findings reference the report and source evidence.
 - [ ] **S24** Ask an independent subagent to review validation/performance claims → unsupported claims and missing comparisons listed.
 - [ ] **S25** Resolve review findings through child blocks and revise the estimate → each finding has a disposition and evidence.
 - [ ] **S26** Present the report for the owner's decision → engine choice, accepted budgets, web policy and go/no-go recorded.
