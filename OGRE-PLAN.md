@@ -5,6 +5,15 @@ Tracking: [#222](https://github.com/raymondtian30/DEADZONE/issues/222),
 [renderer seam #208](https://github.com/raymondtian30/DEADZONE/issues/208).
 Session state and restart instructions: [OGRE-HANDOFF.md](OGRE-HANDOFF.md).
 
+## Top project priority for the next code agent
+
+The owner has designated this OGRE work as the top project priority. At the start
+of the next development session, read [AGENTS.md](AGENTS.md) and the handoff, then
+resume the next incomplete block whose dependencies are satisfied (initially
+A01). Continue eligible OGRE blocks before unrelated features, cleanup or backlog
+work unless the user explicitly redirects the session. Preserve the decision and
+review gates below; priority does not authorize skipping them.
+
 ## Scope and decision gates
 
 Evaluate OGRE-Next on Apple Silicon with Metal first. OGRE 1.x is an alternative
@@ -29,8 +38,11 @@ the macOS prototype. Do not assume OGRE improves assets or guarantees better spe
 eligible block, work on that specific result, verify it, and update the handoff.
 The IDs are stable so another session can resume without reconstructing the plan.
 
-- Each block has a small output and a completion check after the arrow. Tick it
-  only when that check passes; record evidence and any limits in the handoff.
+- **When you finish a block and its completion check passes, immediately mark it
+  done:** change its checkbox here from `- [ ]` to `- [x]`. Record the block ID,
+  evidence, limits and next eligible block in the handoff before starting another
+  block or ending the session. Do not leave finished blocks unchecked. Partial or
+  blocked blocks stay unchecked.
 - At about 30 minutes, record the exact state. If unfinished, leave the parent
   unchecked and add named child blocks such as `S08a` and `S08b`, each with its own
   small output. Do not quietly turn one block into a multi-hour task.

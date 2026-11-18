@@ -1,10 +1,14 @@
 # PROGRESS: autonomous dev-team handoff
 
-_A new session reads this first, then IMPROVEMENTS.md and KNOWN_ISSUES.md. Run `/autodev` to resume the loop._
+_A new coding session reads [AGENTS.md](AGENTS.md), then the OGRE handoff and plan
+below. OGRE is the top project priority; resume its next incomplete eligible block
+before unrelated backlog work unless the user explicitly redirects the session._
 
 OGRE planning (2026-11-17, branch `ogre-migration`): see [OGRE-PLAN.md](OGRE-PLAN.md)
 for approximately 30-minute work blocks and [OGRE-HANDOFF.md](OGRE-HANDOFF.md)
 for restart instructions. Planning only; engine evaluation and implementation have not started.
+When a block is finished and verified, immediately mark it `- [x]` in the plan
+and record the evidence and next block in the handoff before continuing.
 
 ## Status
 - v11.73.1 (2026-11-13): Field scrub (hedge tint 1) no longer hangs in the air: its dark base mass is sunk into the ground, every other crown has a bark stem from the ground, and each crown carries a leaf card (`GameWorld3D.cpp`). Trimmed (3-sided stems, 7-segment crowns) to keep ESTATE under the 400,000-triangle budget (397,982). Test `field_scrub_is_rooted_in_the_ground_with_stems`. Seen grounded in one in-game capture of the fuller first version; the trimmed final version was not captured (the display went away). Poly Haven's shrub scans were tried again and are still unusable (see the note in `tools/fetch_models.py`). Full suite: 427 tests, 2,124,517 checks, zero failures. Still open from v11.73.0: the iron-sight picture when aiming; rocks are tan boxes with a rock texture at a distance.

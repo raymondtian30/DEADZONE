@@ -4,6 +4,18 @@ Updated: 2026-11-17. Working branch: `ogre-migration`.
 Plan: [OGRE-PLAN.md](OGRE-PLAN.md).
 Issue: [#222](https://github.com/raymondtian30/DEADZONE/issues/222).
 
+## Top priority and required completion tracking
+
+The owner's top project priority for the next code agent is this OGRE work.
+Read [AGENTS.md](AGENTS.md), resume the next incomplete eligible plan block
+(initially A01), and prioritize OGRE over unrelated backlog work unless the user
+explicitly redirects the session. Keep all spike, decision and review gates.
+
+**When a block is finished and verified, immediately change its checkbox in
+`OGRE-PLAN.md` from `- [ ]` to `- [x]`.** Record its evidence and the next eligible
+block here before starting another block or handing off. Partial or blocked work
+must stay unchecked with its remaining steps recorded.
+
 ## Current state
 
 Planning only. No OGRE dependency has been installed, spike run, engine selected
@@ -13,7 +25,8 @@ spike or close #222.
 
 The user requested a dedicated branch, a plan and an OGRE handoff, pushed in their
 own PR. The requested branch name is `ogre-migration`. Keep this planning PR open
-for review; this task does not include merging it or starting the migration.
+for review. The current documentation update does not merge it or execute blocks;
+the next development session should resume the prioritized plan.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -35,7 +48,7 @@ named child blocks rather than silently extending the task.
 
 ## Read before continuing
 
-1. `CLAUDE.md`, then this file and `OGRE-PLAN.md`.
+1. `AGENTS.md` and `CLAUDE.md`, then this file and `OGRE-PLAN.md`.
 2. Current #222 and [#208](https://github.com/raymondtian30/DEADZONE/issues/208).
 3. `PROGRESS.md`, `IMPROVEMENTS.md` and `KNOWN_ISSUES.md` for existing behavior,
    limitations and completed work. Historical descriptions can be stale; inspect
@@ -49,7 +62,8 @@ display. Timebox to approximately 30 minutes. Save a reproducible environment
 manifest, record evidence below and mark A01 complete only after checking it.
 Then choose an eligible block using the dependency rules below.
 
-Execution resumes only when the user requests work beyond the planning PR.
+The next coding agent should resume this block as the top project priority,
+unless the user explicitly assigns different work.
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
 If go, create phase issues and finish the renderer seam before adding the
@@ -118,7 +132,9 @@ from these seed blocks to a completion date.
 ## Update after every work block
 
 Append one entry per approximately 30-minute block, including unsuccessful or
-partial blocks. Update the plan checkboxes only when their completion checks pass.
+partial blocks. As soon as a completion check passes, mark that block done with
+`- [x]` in the plan and update this handoff before moving on. Leave incomplete
+blocks unchecked.
 
 ```text
 Date/session:
