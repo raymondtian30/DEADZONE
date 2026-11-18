@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S09**.
+The latest completed block is **S10**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S10** is next.
+**S11** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -240,3 +240,7 @@ Exported layout 0, seed 1 using the S07 arguments from the unmodified arm64 game
 ## S09 completion record · 2026-11-17
 
 Selected opaque, untextured-layer kBrick triangles wholly within game-space box (1915,1948,0)–(2062,1978,340). Uploaded 32 compacted vertices and 16 triangles to an OGRE ManualObject. On upload, compared geometric cross products with all three mapped normals and reversed eight opposing triangles. Enabled clockwise-face culling. The diagnostic Metal vertex shader reads VES_NORMAL directly; RGB indicates OGRE X/Y/Z, with negative directions dimmer. From camera (1720,400,−1560) the capture shows a dim red left end (−X), green top (+Y, game +Z) and bright blue broad face (+Z, game −Y), as predicted. Verified the upright proportions and all three front faces visually on Apple M3. The native window closed and the application exited 0. Scratch s09/brick.png, wall.txt, select.py, Metal/, main.mm, build.sh, selection.log and run.log preserve the capture and reproduction inputs. Source winding remains intact in the S08 export. S10 must handle remaining geometry, mixed-material vertices and degenerates separately. Next eligible block: **S10**.
+
+## S10 completion record · 2026-11-17
+
+Uploaded the full opaque Compound snapshot to Metal using S08 indices, source vertex color and separate per-vertex material/layer attributes. Batched by original material triplet, including mixed plastic/rubber. Matched Renderer::setStatic cutout and glass rules. Independent scratch s10/check.py compared actual VAO index counts with the export: 290358 opaque triangles across 19 groups, 12886 cutouts and 4056 glass excluded. Corrected 32303 opposing windings during upload. Submitted bounds in OGRE coordinates were (−6000,−15.95810509,−14784) to (14000,543.475769,6000), matching the transformed S08 bounds. Visually inspected s10/map.png. This is a vertex-color diagnostic. Scratch s10 contains build.sh, main.mm, upload.h, check.py and run.log. Next eligible block: **S11**.
