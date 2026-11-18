@@ -351,3 +351,7 @@ Presented the [decision packet](docs/ogre/S26-decision.md) and recorded the owne
 ## A11e · 2026-11-18 · complete (owner acceptance)
 
 The owner launched the game manually, listened and accepted A11e as complete. The output device was not recorded; no headphones were connected at the time. No per-item observations were recorded. Detailed audio evidence remains the logged S1 mixer values, the two application-output recordings and the measured Master gain of 0.200. Recorded in [A11e fixtures](docs/ogre/A11e-fixtures.md#owner-acceptance). V04 audio parity should include a headphone check. Next eligible blocks: **R01** and **A12**.
+
+## R01 · 2026-11-18 · complete
+
+With the owner's approval, created one issue per implementation phase from the plan text, each listing its blocks with their completion checks, its dependencies and done-when conditions: P [#224](https://github.com/raymondtian30/DEADZONE/issues/224), W [#225](https://github.com/raymondtian30/DEADZONE/issues/225), E [#226](https://github.com/raymondtian30/DEADZONE/issues/226), C [#227](https://github.com/raymondtian30/DEADZONE/issues/227), F [#228](https://github.com/raymondtian30/DEADZONE/issues/228), V [#229](https://github.com/raymondtian30/DEADZONE/issues/229). Phase R stays on [#208](https://github.com/raymondtian30/DEADZONE/issues/208), which received a comment adding the S23-1 and R12 checks. #222 received the Gate S summary and the phase list. Plan section headings now link their issues. Next eligible block: **R02**.

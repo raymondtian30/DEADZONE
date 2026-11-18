@@ -151,7 +151,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 
 ## R — Renderer seam, first implementation phase (#208)
 
-- [ ] **R01** Create one follow-up issue per implementation phase → issue links and scoped acceptance checks added to this plan/handoff.
+- [x] **R01** Create one follow-up issue per implementation phase → issue links and scoped acceptance checks added to this plan/handoff. R uses #208; P #224, W #225, E #226, C #227, F #228, V #229.
 - [ ] **R02** Inventory test linkage and renderer calls reachable from tests → proposed simulation/mesh versus renderer target split documented.
 - [ ] **R03** Extract `SoldierPose`/`SoldierLook` into a small plain-data header → `src/gfx/` no longer needs `game/Game.h` for those types.
 - [ ] **R04** Partition source lists for simulation, mesh generation and rendering → dry-run build shows deliberate target membership. Per S23-1, inspect compile inputs, link inputs and dependency checks separately for the web, viewer, test, legacy native and optional OGRE targets; the web build must not discover OGRE or SDL sources.
@@ -167,6 +167,8 @@ Publishing a planning PR does not satisfy this gate or close #222.
 **Gate R:** behavior-neutral seam verified before introducing the production OGRE backend.
 
 ## P — Platform, Canvas and first production frame
+
+Tracking: [#224](https://github.com/raymondtian30/DEADZONE/issues/224).
 
 - [ ] **P01** Define platform interfaces for window/input, audio, images, fonts and screenshots → ownership and shutdown order written down.
 - [ ] **P00 — S26 checkpoint** Before P02, extend the S25 combined fixture with stand-in actor and held-weapon loads and time it as in S25 → GPU time per frame fits the accepted budget with recorded headroom, or the owner revisits the go decision.
@@ -193,6 +195,8 @@ Use separate backend lifecycles or executables while comparing renderers.
 
 ## W — World, materials and lighting
 
+Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
+
 - [ ] **W01** Define units, Z-up conversion, winding, projection and normal rules → one axis/size reference fixture passes.
 - [ ] **W02** Upload world geometry as OGRE v2 meshes grouped by datablock → bounds/counts agree with the source mesh.
 - [ ] **W03** Support level rebuild/unload and destructible updates → one broken pane/door and level change release stale resources.
@@ -208,6 +212,8 @@ Use separate backend lifecycles or executables while comparing renderers.
 
 ## E — World effects and shared GPU depth
 
+Tracking: [#226](https://github.com/raymondtian30/DEADZONE/issues/226).
+
 - [ ] **E01** Inventory every `occluded`, `depthFor` and `restoreNearer` consumer → each has an assigned 3D replacement.
 - [ ] **E02** Implement one depth-tested billboard fixture → solid-wall occlusion and partial coverage captured.
 - [ ] **E03 — repeat per pickup/door/sprite category** Replace one CPU-clipped drawing path → fixture verifies visibility above/below floors.
@@ -222,6 +228,8 @@ the complete scene back to the CPU every frame.
 
 ## C — Characters, weapons and moving models
 
+Tracking: [#227](https://github.com/raymondtian30/DEADZONE/issues/227).
+
 - [ ] **C01** Document skeleton/bone mapping and inverse-bind transforms → source pose matches a reference fixture.
 - [ ] **C02** Upload one soldier body and skin weights → bind pose and one animated pose captured correctly.
 - [ ] **C03 — repeat per actor pose/appearance** Connect animation and gear transforms → walk/crouch/surrender and appearance fixtures inspected.
@@ -235,6 +243,8 @@ the complete scene back to the CPU every frame.
 
 ## F — Fog, weather and compositor
 
+Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
+
 - [ ] **F01** Bring the proven MSL fog piece into the production backend → S15's fixture still passes. Per S24-11, compare against the legacy capture with the A10 luma check at the A06 target size, not by eye alone.
 - [ ] **F02 — repeat per sky/cloud/rain/wet-surface feature** Port one feature with explicit parameters → matched-weather capture inspected. Per S24-11, apply the A10 luma check to each matched-weather pair.
 - [ ] **F03** Port glass/water custom material behavior → alpha, reflection and fog interactions verified in one fixture each.
@@ -244,6 +254,8 @@ the complete scene back to the CPU every frame.
 - [ ] **F07** Obtain a shader/compositor subagent review → output encoding, pass order, sampling and shader-language parity checked.
 
 ## V — Validation, tools and cutover
+
+Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
 
 - [ ] **V01** Add a capture runner that preserves the A03 flags → small dry run produces manifest-linked images and failure exit codes.
 - [ ] **V02** Add baseline/candidate comparison reports → alignment differences are visible and intentional changes can be annotated.
