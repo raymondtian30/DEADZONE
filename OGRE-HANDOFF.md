@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S02**.
+The latest completed block is **S03**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S03** is next.
+**S03a** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -108,7 +108,7 @@ No game build, tests, captures, performance measurements or audio checks were
 performed for this documentation-only change. Historical test totals are not
 current verification. The PR description records final repository checks.
 
-Still open: pinned OGRE revision; scratch location; platform/font/image choices;
+Still open: platform/font/image choices;
 accepted performance/memory budgets; engine choice; web divergence policy;
 Linux backend/custom-shader coverage; tooling replacement decisions.
 
@@ -206,3 +206,7 @@ Pinned the v3.0.0 release and dependency package by full Git revision. Verified 
 ## S02 completion record · 2026-11-17
 
 Fetched engine, dependency package and SDL gitlink outside the repository and installed scratch-local CMake 3.31.6. Verified all three checkout IDs. [Scratch build recipe](docs/ogre/S02-scratch-build.md) records source locations, generator and flags. Next eligible block: **S03**.
+
+## S03 completion record · 2026-11-17
+
+Ran both configure commands from S02 on arm64. Each exited 1 before project generation with “Could not create named generator Xcode”. xcode-select points to CommandLineTools, and xcodebuild -version reports that it requires Xcode. CMake’s “Xcode 1.5 not supported” is a failed version probe. Full logs are S03-deps.log and S03-engine.log in the S02 scratch root. The first failure is isolated under the S03 completion criterion. Dependency installation, Metal target generation, build and sample execution remain pending. Next eligible block: **S03a**.

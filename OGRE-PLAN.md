@@ -108,7 +108,8 @@ Use a scratch project outside this repo. No production renderer changes.
 
 - [x] **S01** Choose and pin an OGRE-Next revision; inspect official build/license guidance → revision, dependency list and source links recorded.
 - [x] **S02** Fetch scratch dependencies and write explicit CMake options → source locations and configuration command recorded.
-- [ ] **S03** Configure the Apple Silicon Metal build → configure log saved, or first failure isolated into a repair block.
+- [x] **S03** Configure the Apple Silicon Metal build → configure log saved, or first failure isolated into a repair block.
+- [ ] **S03a** Restore a working macOS generator (select full Xcode or validate a Command Line Tools generator), install the scratch dependencies and re-run the Metal configure. Verify generated arm64 Metal and sample targets before S04.
 - [ ] **S04** Launch the OGRE build → build log and process recorded; long-running compilation continues separately.
 - [ ] **S05** Inspect build results and run a supplied Metal sample → actual rendered output and backend log verified, or blocker recorded.
 - [ ] **S06** Build a minimal scratch application using the pinned revision → window lifecycle and clean shutdown observed.
