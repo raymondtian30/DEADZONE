@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S06**.
+The latest completed block is **S07**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S07** is next.
+**S08** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -228,3 +228,7 @@ S04-build.log reached 1155/1155. Ran the supplied Sample_Tutorial00_Basic execut
 ## S06 completion record · 2026-11-17
 
 Built a standalone arm64 C++17/Objective-C++ application from s06/main.mm using bash s06/build.sh in the S02 scratch root. It links the S01 engine build, selects Metal explicitly, creates a window, camera and clear-color workspace, and pumps native events. Ran s06/s06-window with DYLD_LIBRARY_PATH pointing to metal-ninja/lib/macosx. Captured and inspected the green window in S06-window.png. Clicking its native close button produced `frames=1142 windowClosed=1`, unloaded RenderSystem_Metal and exited 0. Evidence: S06-build.log, S06-run.log, S06-ogre.log and S06-exit.txt. Next eligible block: **S07**.
+
+## S07 completion record · 2026-11-17
+
+Recorded the byte layout, units, axis conversion, ownership and validation rules in [the temporary format](docs/ogre/S07-map-format.md). Checked field order against w3d::Vert and the static submission against GameWorld3D.cpp. Next eligible block: **S08**.

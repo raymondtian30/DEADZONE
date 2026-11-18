@@ -113,7 +113,7 @@ Use a scratch project outside this repo. No production renderer changes.
 - [x] **S04** Launch the OGRE build → build log and process recorded; long-running compilation continues separately.
 - [x] **S05** Inspect build results and run a supplied Metal sample → actual rendered output and backend log verified, or blocker recorded.
 - [x] **S06** Build a minimal scratch application using the pinned revision → window lifecycle and clean shutdown observed.
-- [ ] **S07** Specify a temporary generated-map export format → explicit fields, indices, units and ownership documented.
+- [x] **S07** Specify a temporary generated-map export format → explicit fields, indices, units and ownership documented.
 - [ ] **S08** Export one fixed map in the scratch workflow → counts and bounds match the unmodified game's generated data.
 - [ ] **S09** Upload one opaque mesh subset → winding, normals and coordinate axes verified in a capture.
 - [ ] **S10** Upload the remaining opaque subsets → map bounds and material grouping match S08.
