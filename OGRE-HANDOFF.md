@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A11e** is next.
+**A11f** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -280,3 +280,7 @@ Closed wall timing after EndDrawing and before PNG export. Verified 210 frame ID
 ## A11d · 2026-11-18 · complete
 
 Captured and visually inspected day/clear and day/fog from the default spawn on seed 1, layouts 3, 4 and 8, with --fixed-step --frames 240. The clear/fog pairs show distant buildings behind the Town trees, the Harbor perimeter beyond rocks and an open Complex approach with shrubs. [Six alternate views](docs/ogre/A11d-alternate.jpg). Full 2400 × 1600 PNGs are in build/ogre-baseline/followup/{Town,Harbor,Complex}-{clear,fog}.png. Next eligible block: **A11e**.
+
+## A11e · 2026-11-18 · partial
+
+Exercised all twelve A09 cases. Inspected ten visual sequences and logged both live audio fixtures. The listening device reported MacBook Air Speakers. Headphone observations and end-output Master Volume confirmation remain open (one listening block). [Fixture results and evidence](docs/ogre/A11e-fixtures.md). Next eligible block: **A11f**.
