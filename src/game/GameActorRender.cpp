@@ -6,64 +6,23 @@
 #include "core/Cosmetics.h"
 #include "core/PerfStats.h"
 #include "game/Game.h"
+#include "game/RayMath.h"
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
 #include "gfx/Raster3D.h"
 
 using namespace cfg;
 
-// How the player's profile dresses a soldier (third person and the character screen).
-SoldierLook lookFromProfile(const Profile& p) {
-    const cosmetics::UniformDef& u = cosmetics::uniform(p.uniform);
-    SoldierLook look{u.uniform, u.uniformDark, u.pants, u.vest, u.helmet, u.gear, pal::Skin};
-    look.helmetStyle = static_cast<int>(cosmetics::helmet(p.helmet).style);
-    look.nvgType = p.nvg;
-    look.skin = cosmetics::skinTone(p.skin);
-    look.vest = cosmetics::vestStyleColor(p.vestStyle, u.vest);
-    look.face = p.face;
-    look.pack = p.pack;
-    return look;
-}
 
 // ============================================================
 // ENEMIES
 // ============================================================
 
-// Can any part of a body standing at (x, y) be seen from `from`? Lines go to the middle and to
-// either side of it, so a pole in front of the middle does not hide the whole body.
-bool Game::partlyVisible(Vec2 from, double x, double y) const {
-    const double dx = x - from.x;
-    const double dy = y - from.y;
-    const double d = std::hypot(dx, dy);
-    if (d < 1) {
-        return true;
-    }
-    // Standing on a prop (a crate, a car roof), the eye is over it: anything no taller than what is underfoot
-    // cannot hide a soldier. Without this the prop under the player blocked every line out of it, and no soldier
-    // was drawn until the player stepped down.
-    const double minH = std::max(0.45, player.jumpH + 0.01);
-    for (double off : {0.0, -13.0, 13.0, -26.0, 26.0}) {
-        if (los(from.x, from.y, x - dy / d * off, y + dx / d * off, minH)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// How far past the edge of the view a soldier's middle may be and still be drawn, because the body is wide on
-// screen. Capped: close up the raw 40 / distance grows without limit, which kept bodies you had walked past
-// (behind you) on the screen.
-double Game::enemyWallHeight(double projScale, double depth) {
-    return std::max(24.0, std::min(HEIGHT * 14.0, projScale / std::max(1.0, depth)));
-}
 
 namespace {
 constexpr double kCorpseCullDist = 55;
 }
 
-double Game::enemyCullAngle(double distance) {
-    return 0.2 + std::min(0.35, 40.0 / std::max(1.0, distance));
-}
 
 void Game::drawEnemies(Canvas& g) {
     struct Item {
@@ -170,38 +129,6 @@ void Game::drawEnemies(Canvas& g) {
     }
 }
 
-SoldierLook lookForEnemy(const Enemy& enemy) {
-    static const SoldierLook kLooks[3] = {
-        // Woodland, desert, urban.
-        {RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56), RGBA(70, 78, 58),
-         RGBA(30, 33, 28), pal::Skin},
-        {RGBA(150, 128, 96), RGBA(110, 92, 66), RGBA(128, 110, 82), RGBA(118, 104, 76), RGBA(136, 118, 88),
-         RGBA(58, 50, 40), RGBA(198, 150, 112)},
-        {RGBA(76, 82, 96), RGBA(50, 54, 66), RGBA(58, 62, 74), RGBA(40, 44, 50), RGBA(46, 50, 56),
-         RGBA(26, 28, 32), RGBA(170, 126, 96)},
-    };
-    SoldierLook look = kLooks[enemy.variant % 3];
-    look.hostile = true;
-    if (enemy.type == EnemyType::MachineGunner) {
-        look.uniform = RGBA(58, 60, 54);
-        look.uniformDark = RGBA(38, 40, 36);
-        look.pants = RGBA(48, 50, 46);
-        look.vest = RGBA(34, 36, 34);
-        look.helmet = RGBA(44, 48, 42);
-        look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Heavy);
-        look.pack = 0;
-    } else if (enemy.type == EnemyType::Sniper) {
-        look.uniform = RGBA(84, 98, 58);
-        look.uniformDark = RGBA(58, 70, 40);
-        look.pants = RGBA(74, 84, 52);
-        look.vest = RGBA(92, 96, 64);
-        look.helmet = RGBA(96, 104, 66);
-        look.helmetStyle = static_cast<int>(cosmetics::HelmetStyle::Boonie);
-        look.face = 4;
-        look.pack = 3;
-    }
-    return look;
-}
 
 void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& enemy, double drop) {
     const double wallH = enemyWallHeight(projScale(), distance);
@@ -440,72 +367,6 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     }
 }
 
-namespace {
-// Where a ray from (x, y) along (ca, sa) enters and leaves a box, as distances; false when it misses.
-bool rayBox(double x, double y, double ca, double sa, const IRect& r, double& t0, double& t1) {
-    t0 = -1e18;
-    t1 = 1e18;
-    const double lo[2] = {static_cast<double>(r.x), static_cast<double>(r.y)};
-    const double hi[2] = {static_cast<double>(r.x + r.width), static_cast<double>(r.y + r.height)};
-    const double o[2] = {x, y}, d[2] = {ca, sa};
-    for (int k = 0; k < 2; k++) {
-        if (std::fabs(d[k]) < 1e-12) {
-            if (o[k] < lo[k] || o[k] > hi[k]) {
-                return false;
-            }
-            continue;
-        }
-        const double a = (lo[k] - o[k]) / d[k], b = (hi[k] - o[k]) / d[k];
-        t0 = std::max(t0, std::min(a, b));
-        t1 = std::min(t1, std::max(a, b));
-    }
-    return t1 >= std::max(0.0, t0);
-}
-}
-
-uint32_t Game::glassOnRay(double dx, double dy, double dz, double maxDist, const std::vector<int>* only) const {
-    const double hl = std::hypot(dx, dy);
-    if (hl < 1e-9) {
-        return 0;
-    }
-    const Vec2 e = eye();
-    const double ca = dx / hl, sa = dy / hl, rise = dz / hl;   // height gained per unit over the ground
-    const double eyeZ = eyeFrac() * WALL_WORLD_HEIGHT;
-    const size_t n = only ? only->size() : walls.size();
-    for (size_t k = 0; k < n; k++) {
-        const int i = only ? (*only)[k] : static_cast<int>(k);
-        const size_t si = static_cast<size_t>(i);
-        const bool car = wallMat[si] == WallMat::Car && !(wallTint[si] & kTintCarGlassOut);
-        if (!car && !isWindowWall(i)) {
-            continue;
-        }
-        double t0, t1;
-        if (!rayBox(e.x, e.y, ca, sa, walls[si], t0, t1) || t0 < 0 || t0 >= maxDist) {
-            continue;
-        }
-        const IRect& r = walls[si];
-        if (car) {
-            // The cabin (carBody): between the waist and the roof, from a little behind the bonnet to ahead of the boot.
-            const double top = wallHeight[si] * WALL_WORLD_HEIGHT;
-            const bool alongX = r.width >= r.height;
-            const double a0 = alongX ? r.x : r.y, len = alongX ? r.width : r.height;
-            for (double t : {t0, std::min(t1, maxDist), (t0 + std::min(t1, maxDist)) * 0.5}) {
-                const double z = eyeZ + rise * t;
-                const double along = (alongX ? e.x + ca * t : e.y + sa * t) - a0;
-                if (z >= top * 0.52 - 1 && z <= top - 3 && along >= len * 0.15 && along <= len * 0.8) {
-                    return 0xA0000000u | 0x24303c;   // dark tinted car glass
-                }
-            }
-        } else {
-            const double z = eyeZ + rise * t0;
-            const int key = paneKey(i, e.x + ca * t0, e.y + sa * t0);
-            if (key >= 0 && !paneBroken(key) && z >= windows::kLow * WALL_WORLD_HEIGHT && z <= windows::kHigh * WALL_WORLD_HEIGHT) {
-                return 0x60000000u | 0x7d9ab4;   // a window pane
-            }
-        }
-    }
-    return 0;
-}
 
 void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, int h, const m3::Camera& cam, double tilt,
                            double wx, double wy) const {
@@ -524,7 +385,7 @@ void Game::tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, i
         const IRect& r = walls[i];
         const IRect grown{r.x - 40, r.y - 40, r.width + 80, r.height + 80};
         double t0, t1;
-        if (rayBox(e.x, e.y, ux, uy, grown, t0, t1) && t0 < dist) {
+        if (raymath::rayBoxSpan(e.x, e.y, ux, uy, grown, t0, t1) && t0 < dist) {
             near.push_back(static_cast<int>(i));
         }
     }

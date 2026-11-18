@@ -8,7 +8,7 @@
 #include "world/Geometry.h"
 
 // Ray and segment tests against axis-aligned boxes, and the wall-grid walk, shared by the world queries
-// (GameWorld.cpp) and the cross-floor lines (GameFloors.cpp).
+// (GameWorld.cpp), the cross-floor lines (GameFloors.cpp) and the glass checks (GameView.cpp, GameActorRender.cpp).
 namespace raymath {
 
 // Entry distance of a ray into a half-open box, or -1 when it misses.
@@ -119,5 +119,26 @@ void traverseGrid(double x, double y, double ca, double sa, double maxT, int gri
     }
 }
 
+// Where a ray from (x, y) along (ca, sa) enters and leaves a box, as distances; false when it misses.
+// Unlike rayBoxEntry: the box is closed, there is no near cut at 4, and t0 is negative when (x, y) is inside.
+inline bool rayBoxSpan(double x, double y, double ca, double sa, const IRect& r, double& t0, double& t1) {
+    t0 = -1e18;
+    t1 = 1e18;
+    const double lo[2] = {static_cast<double>(r.x), static_cast<double>(r.y)};
+    const double hi[2] = {static_cast<double>(r.x + r.width), static_cast<double>(r.y + r.height)};
+    const double o[2] = {x, y}, d[2] = {ca, sa};
+    for (int k = 0; k < 2; k++) {
+        if (std::fabs(d[k]) < 1e-12) {
+            if (o[k] < lo[k] || o[k] > hi[k]) {
+                return false;
+            }
+            continue;
+        }
+        const double a = (lo[k] - o[k]) / d[k], b = (hi[k] - o[k]) / d[k];
+        t0 = std::max(t0, std::min(a, b));
+        t1 = std::min(t1, std::max(a, b));
+    }
+    return t1 >= std::max(0.0, t0);
+}
 
 } // namespace raymath

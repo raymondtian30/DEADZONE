@@ -78,52 +78,6 @@ void Game::renderWorldCpu(std::vector<uint32_t>& rgbaOut) {
     rgbaOut = worldRgba;
 }
 
-lens::Params Game::lensParams() const {
-    lens::Params p = lens::params(settings_.lens, ads01, thirdPerson, timeNow);
-    p.dt = static_cast<float>(lastDt_);
-    if (!p.on) {
-        p.vigMax = 0;   // optics off: the canvas draws the old vignette under the gun, as before
-    }
-    if (nvgOn && profile_.nvg > 0) {
-        const cosmetics::NvgDef& nd = cosmetics::nvg(profile_.nvg);
-        p.nvg = true;
-        p.nvgGain = static_cast<float>(nd.gain);
-        p.nvgTint[0] = nd.tint.r / 255.0f;
-        p.nvgTint[1] = nd.tint.g / 255.0f;
-        p.nvgTint[2] = nd.tint.b / 255.0f;
-        p.vigMax = 0;   // the tube has its own round field of view (and no closing in down the sights)
-        p.grain = 0;    // the tube has its own noise
-    }
-    // Being hurt (GameInjury.cpp): seen even with the lens optics OFF, and in the shoulder camera (a lens too).
-    {
-        const double bpm = injury::heartRate(player.health, strain);
-        const injury::Look look = injury::look(player.health, hurtPulse, injury::beatEnvelope(heartPhase * 60.0 / bpm));
-        p.desat = p.nvg ? 0.0f : look.desat;
-        p.blur = look.blur;
-        p.tunnel = look.tunnel;
-        p.dim = look.dim;
-        const double aspect = static_cast<double>(WIDTH) / HEIGHT;
-        for (const injury::Drop& d : lensDrops.drops()) {
-            if (p.drops >= lens::Params::kMaxDrops) {
-                break;
-            }
-            float* a = &p.dropA[p.drops * 4];
-            float* b = &p.dropB[p.drops * 4];
-            a[0] = static_cast<float>(d.x * aspect);
-            a[1] = -d.y;   // the shader's y runs up
-            if (p.nvg) {
-                // Inside the tube's round view, or the side of a hit would be lost in the black around it.
-                lens::intoTube(d.x, -d.y, static_cast<float>(aspect), a[0], a[1]);
-            }
-            a[2] = d.r;
-            a[3] = d.alpha();
-            b[0] = d.trail;
-            b[1] = static_cast<float>(d.kind);
-            p.drops++;
-        }
-    }
-    return p;
-}
 
 // Night vision: tinted wash and a round binocular view with black corners.
 void Game::drawNvgOverlay(Canvas& g) const {
@@ -881,21 +835,6 @@ bool Game::pixelHidden(double x, double y, double depth) const {
     return pixDepth[static_cast<size_t>(iy) * WIDTH + ix] < depth - 10;
 }
 
-// Re-draws scenery that is nearer than a sprite over it: per-pixel depth
-// clipping for vector sprites (walls, door frames, low cover in front).
-const float* Game::depthFor(bool otherFloor) const {
-    if (!otherFloor) {
-        return pixDepth.data();
-    }
-    if (!floorDepthFresh || floorDepth.size() != pixDepth.size()) {
-        floorDepth.resize(pixDepth.size());
-        for (size_t i = 0; i < pixDepth.size(); i++) {
-            floorDepth[i] = std::min(pixDepth[i], groundDepth[i]);
-        }
-        floorDepthFresh = true;
-    }
-    return floorDepth.data();
-}
 
 void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double fy1, double depthLimit, bool otherFloor) {
     if (tiltCam) {

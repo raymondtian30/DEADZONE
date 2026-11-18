@@ -145,6 +145,8 @@ struct LowHits {
 class Game;
 SoldierLook lookFromProfile(const Profile& p);
 SoldierLook lookForEnemy(const Enemy& enemy);
+// View-space camera for the gun in hand: a fixed 75 degree lens (GameViewmodel.cpp).
+m3::Camera viewmodelCamera();
 
 // Frag grenade sprite (M67 style): shaded sphere with fragmentation grid,
 // fuze, spoon lever and pin ring. roll spins the grid; blink > 0 lights the
@@ -1118,6 +1120,7 @@ public:
     // soldier you walk up to keeps filling more of the screen instead of stopping at a cap (testable).
     static double enemyWallHeight(double projScale, double depth);
     static double enemyCullAngle(double distance);   // margin past the view edge for drawing a soldier (testable)
+    // (enemyWallHeight and enemyCullAngle are in GameView.cpp.)
     // Does a soldier's body (middle at screenX, feet at feetY, this tall) reach into the round scope window of radius lensR?
 private:
     void drawFireballs(Canvas& g) const;
@@ -1127,7 +1130,7 @@ private:
     void drawItemDrops(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
 
-    // ---- GameActorRender.cpp ----
+    // ---- GameActorRender.cpp (partlyVisible and glassOnRay: GameView.cpp) ----
     bool partlyVisible(Vec2 from, double x, double y) const;
     // Glass a ray from the eye (world direction, z up) goes through before it has covered maxDist over the ground: a
     // car's cabin with its windows in, or a window pane still in its frame. 0 for none, else the glass colour
@@ -1149,6 +1152,7 @@ private:
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
+    // ---- GameViewmodel.cpp ----
     gunmodel::Params viewmodelParams() const;
     void aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gun) const;
     m3::Xform viewmodelPose(const gunmodel::Result& gun) const;
@@ -1162,6 +1166,7 @@ private:
     };
     ViewmodelSetup viewmodelSetup() const;
     const gunmodel::Result& heldGun() const;
+    // ---- GameGunRender.cpp ----
     // The gun in hand rasterised ahead of drawViewmodel, while the GPU draws the world (see prepareViewmodel).
     struct ViewmodelPrep;
     std::shared_ptr<ViewmodelPrep> vmPrep;
@@ -1360,7 +1365,7 @@ private:
     int scopeStep = 0;   // variable scope: 0 highest magnification, 1 and 2 progressively lower
     SmoothGovernor smoothGov_;   // edge smoothing of the GPU world (core/Smoothing.h)
     mutable double closeDetailDist_ = 1e18;
-    // The held gun's last build and the parameters it was built from (heldGun, GameGunRender.cpp).
+    // The held gun's last build and the parameters it was built from (heldGun, GameViewmodel.cpp).
     mutable gunmodel::Result heldGun_;
     mutable std::vector<uint8_t> heldGunKey_, gunKeyScratch_;
     mutable bool heldGunValid_ = false;   // drawEnemies: soldiers no further than this get close-up detail
