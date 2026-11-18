@@ -5,7 +5,6 @@
 #include "game/RayMath.h"
 #include "core/Pack.h"
 #include "world/Materials.h"
-#include "gfx/Canvas.h"
 
 using namespace cfg;
 using raymath::rayBoxExit;
@@ -1925,17 +1924,6 @@ void Game::updateFlashEffects(double dt) {
     applyAudioSettings();
 }
 
-void Game::drawFlashOverlay(Canvas& g) const {
-    if (player.blindT <= 0) {
-        return;
-    }
-    double f = player.blindT / std::max(0.01, player.blindTotal);
-    double a = f > 0.55 ? 1.0 : (f / 0.55) * (f / 0.55);
-    a *= blindMax * settings_.flashStrength;
-    RGBA c = settings::flashColorRgb(settings_.flashColor);
-    g.setColor(RGBA(c.r, c.g, c.b, static_cast<int>(255 * std::min(1.0, a))));
-    g.fillRect(0, 0, WIDTH, HEIGHT);
-}
 
 // Bright burst of sparks for a flashbang going off.
 void Game::particlesFlash(double x, double y) {

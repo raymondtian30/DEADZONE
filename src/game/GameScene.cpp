@@ -78,6 +78,17 @@ void Game::renderWorldCpu(std::vector<uint32_t>& rgbaOut) {
     rgbaOut = worldRgba;
 }
 
+// The classic raycaster's photo textures. Called by the program after it makes the Game (the simulation does not
+// load images); without them the procedural material is used.
+void Game::loadVisualAssets() {
+    // The procedural material remains a reliable no-asset fallback.
+    if (!loadPixelImage(assetsDir + "/concrete-wall-photoreal.png", wallTexture)) {
+        wallTexture = PixelImage{};
+    }
+    if (!loadPixelImage(assetsDir + "/concrete-floor-photoreal.png", floorTexture)) {
+        floorTexture = PixelImage{};
+    }
+}
 
 // Night vision: tinted wash and a round binocular view with black corners.
 void Game::drawNvgOverlay(Canvas& g) const {
@@ -154,7 +165,7 @@ void Game::renderScene(Canvas& g) {
     drawThirdPersonPlayer(g);
     {
         PERF_SCOPE("drawHeli+ropes");
-        drawHeli(g);    // the reinforcement helicopter (GameHeli.cpp), then its ropes and the men on them
+        drawHeli(g);    // the reinforcement helicopter (GameHeliRender.cpp), then its ropes and the men on them
         drawRopes(g);
     }
     {

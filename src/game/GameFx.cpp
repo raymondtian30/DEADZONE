@@ -4,7 +4,6 @@
 #include "core/Parallel.h"
 #include "game/Game.h"
 #include "world/Materials.h"
-#include "gfx/Canvas.h"
 
 using namespace cfg;
 
@@ -430,64 +429,8 @@ void Game::explosionSound(double x, double y) {
 }
 
 // ============================================================
-// POST / ASSETS
+// WALL / GROUND SHADING
 // ============================================================
-
-// Soft darkened corners: focuses the eye on the centre and hides the hard
-// edge of the world. Drawn on the GPU as an elliptical mesh whose alpha
-// follows the same smoothstep falloff the Java build applied per pixel.
-void Game::applyVignette(Canvas& g) const {
-    constexpr int rings = 24;
-    constexpr int segments = 128;
-    // Down the sights the dark edge closes in and gets stronger.
-    const double aim = thirdPerson ? 0.0 : ads01;
-    const double r0 = 0.62 - 0.24 * aim;
-    const double r1 = 1.38 - 0.25 * aim;
-    const double maxAlpha = 120 + 70 * aim;
-    constexpr double rMax = 1.45;  // past the screen corners (sqrt 2)
-
-    auto alphaAt = [&](double r) {
-        double t = (r - r0) / (r1 - r0);
-        t = t < 0 ? 0 : (t > 1 ? 1 : t);
-        t = t * t * (3 - 2 * t);
-        return RGBA(0, 0, 0, static_cast<int>(t * maxAlpha));
-    };
-
-    const double cx = WIDTH / 2.0;
-    const double cy = HEIGHT / 2.0;
-    g.beginTriangles();
-    for (int i = 0; i < rings; i++) {
-        double ra = r0 + (rMax - r0) * i / rings;
-        double rb = r0 + (rMax - r0) * (i + 1) / rings;
-        RGBA ca = alphaAt(ra);
-        RGBA cb = alphaAt(rb);
-        for (int s = 0; s < segments; s++) {
-            double t0 = kPi * 2 * s / segments;
-            double t1 = kPi * 2 * (s + 1) / segments;
-            double ax0 = cx + std::cos(t0) * ra * cx, ay0 = cy + std::sin(t0) * ra * cy;
-            double ax1 = cx + std::cos(t1) * ra * cx, ay1 = cy + std::sin(t1) * ra * cy;
-            double bx0 = cx + std::cos(t0) * rb * cx, by0 = cy + std::sin(t0) * rb * cy;
-            double bx1 = cx + std::cos(t1) * rb * cx, by1 = cy + std::sin(t1) * rb * cy;
-            g.vertex(ax0, ay0, ca);
-            g.vertex(bx0, by0, cb);
-            g.vertex(bx1, by1, cb);
-            g.vertex(ax0, ay0, ca);
-            g.vertex(bx1, by1, cb);
-            g.vertex(ax1, ay1, ca);
-        }
-    }
-    g.endTriangles();
-}
-
-void Game::loadVisualAssets() {
-    // The procedural material remains a reliable no-asset fallback.
-    if (!loadPixelImage(assetsDir + "/concrete-wall-photoreal.png", wallTexture)) {
-        wallTexture = PixelImage{};
-    }
-    if (!loadPixelImage(assetsDir + "/concrete-floor-photoreal.png", floorTexture)) {
-        floorTexture = PixelImage{};
-    }
-}
 
 // Lights a wall albedo: distance light, fog toward blue-black, the bright
 // top edge and the contact shadow at the base.

@@ -233,7 +233,7 @@ public:
     // a car), so the splash lands on that side of the lens. A fall is not directional.
     void playerHurt(double dmg, double bearing, bool directional);
     void updateInjury(double dt);   // drops, pulse, sweat, breathing and the heartbeat
-    void drawInjuryFallback(Canvas& g, const lens::Params& p) const;   // without the lens shader
+    void drawInjuryFallback(Canvas& g, const lens::Params& p) const;   // without the lens shader (GameOverlays.cpp)
     double sinceHurt = 1e9;   // seconds since the last hit (the breathing and heart settle into the background)
 
     // ---- spawning soldiers ----
@@ -382,10 +382,10 @@ public:
     // handheld GPS with the map around you, north up, and the objective on its top line (GameNavigation.cpp).
     void toggleCompass();
     void updateNavigation(double dt);
-    void drawWristCompass(Canvas& g) const;
-    void drawGps(Canvas& g) const;
+    void drawWristCompass(Canvas& g) const;   // GameNavigationRender.cpp
+    void drawGps(Canvas& g) const;   // GameNavigationRender.cpp
     std::string objectiveText() const;   // the line the objective panel / the GPS shows
-    void drawBanner(Canvas& g) const;    // stage cleared / mission complete, in both HUDs
+    void drawBanner(Canvas& g) const;    // stage cleared / mission complete, in both HUDs (GameStagesRender.cpp)
     bool compassUp = false;
     double compassRaise = 0;   // 0 down .. 1 in front of you
     double gpsRaise = 0;
@@ -530,7 +530,7 @@ private:
     // ---- stages (GameStages.cpp) ----
     int stageAt(double x, double y) const;
     int stageEnemiesLeft(int stage) const;
-    int currentStage() const;
+    int currentStage() const;   // the first one not cleared, or the number of stages when all are
     // Soldiers of a section the player has not reached yet neither see nor hear them, and are not alerted by
     // radios or by a mate's death: the fight stays in the section you are clearing.
     bool dormant(const Enemy& e) const { return e.stage > currentStage(); }
@@ -538,11 +538,12 @@ private:
         double x, y;
         int dz;   // +1 on a floor above the one played, -1 below, 0 on it
     };
-    std::vector<LastMark> lastEnemyMarks(int stage) const;   // where the section's soldiers are (drawLastEnemies)      // the first one not cleared, or the number of stages when all are
+    std::vector<LastMark> lastEnemyMarks(int stage) const;   // where the section's soldiers are (drawLastEnemies)
     void setupStages(const MapLayout& layout);
     void spawnStageEnemies();
     void updateStages(double dt);
     void completeStage(int stage);
+    // Drawn in GameStagesRender.cpp:
     void drawObjective(Canvas& g) const;
     void drawExtractionMarker(Canvas& g) const;   // beam, distance and an edge arrow toward the extraction point
     void drawLastEnemies(Canvas& g) const;   // marks the final few soldiers of the section, through walls
@@ -582,9 +583,8 @@ private:
     void enemyCry(const Enemy& e, const std::vector<SampleId>& bank, bool death, double volume, double range, double pitch);
     void explosionSound(double x, double y);
 
+    void applyVignette(Canvas& g) const;   // GameOverlays.cpp
     // ---- GameFx.cpp: visuals ----
-    void loadVisualAssets();
-    void applyVignette(Canvas& g) const;
     void applyAimFocus();   // blurs the world outside the sight picture while aiming
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
                         double tr = 1.0, double tg = 1.0, double tb = 1.0) const;
@@ -641,8 +641,8 @@ private:
     bool damageRoper(size_t i, double damage, bool headshot);
     void heliBlast(double x, double y, double radius, double damage);
     Vec2 heliLocal(double fwd, double left) const;   // a point in the heli's frame (model metres) on the map
-    void drawHeli(Canvas& g) const;
-    void drawRopes(Canvas& g) const;
+    void drawHeli(Canvas& g) const;    // GameHeliRender.cpp
+    void drawRopes(Canvas& g) const;   // GameHeliRender.cpp
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
     int cellX(double v) const;
@@ -780,7 +780,7 @@ private:
     // ---- scope lens ----
     // Aiming through a scope draws the scene twice: all round at the normal field of view (so you keep
     // your surroundings), then the zoomed picture inside a round window in the middle.
-    void applyLeanRoll(Canvas& g) const;
+    void applyLeanRoll(Canvas& g) const;   // GameOverlays.cpp
     Vec2 sceneFromScreen(double x, double y) const;
     Projection projectHeight(double dist, double height01) const;
     bool worldToScreen(double x, double y, int& screenX, double& distance) const;
@@ -950,6 +950,9 @@ private:
         return wdef().scoped && wdef().scopeStyle == 0 ? kMul[scopeStep] : 1.0;
     }
 public:
+    // The classic raycaster's photo textures (GameScene.cpp). Called by the program after it makes the Game: the
+    // simulation loads no images. Without them the procedural material is used.
+    void loadVisualAssets();
     // How the compound stands toward the player: raiding once the alert bar has filled, otherwise stealth with the
     // bar's level (0..1) as the suspicion.
     struct CompoundState {
@@ -1032,7 +1035,7 @@ private:
     void decoyBeep(const Grenade& gr);
     void updateFlashEffects(double dt);
     void applyAudioSettings();
-    void drawFlashOverlay(Canvas& g) const;
+    void drawFlashOverlay(Canvas& g) const;   // GameOverlays.cpp
     void updatePlayerMovement(double dt);
     void updateGrenades(double dt);
     void explode(double x, double y);

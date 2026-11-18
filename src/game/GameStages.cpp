@@ -2,8 +2,6 @@
 #include <cmath>
 
 #include "game/Game.h"
-#include "game/TiltScope.h"
-#include "gfx/Canvas.h"
 
 using namespace cfg;
 
@@ -170,44 +168,6 @@ std::string Game::objectiveText() const {
     return text;
 }
 
-void Game::drawObjective(Canvas& g) const {
-    if (stages.empty()) {
-        return;
-    }
-    const std::string text = objectiveText();
-    g.setFont(13, true);
-    const int w = g.stringWidth(text) + 30;
-    g.setColor(RGBA(6, 8, 10, 170));
-    g.fillRoundRect(WIDTH / 2.0 - w / 2.0, 96, w, 26, 13, 13);
-    g.setColor(missionDone ? RGBA(120, 230, 140) : RGBA(255, 214, 90));
-    g.drawString(text, WIDTH / 2.0 - g.stringWidth(text) / 2.0, 114);
-}
-
-void Game::drawBanner(Canvas& g) const {
-    if (bannerT <= 0) {
-        return;
-    }
-    if (!settings_.classicHud()) {
-        // What you would hear on the radio, as a plain subtitle low on the screen.
-        const std::string& t = bannerRadio.empty() ? banner : bannerRadio;
-        const double a = std::min(1.0, bannerT / 0.8);
-        g.setFont(15, true);
-        g.setColor(RGBA(0, 0, 0, static_cast<int>(150 * a)));
-        g.drawString(t, WIDTH / 2.0 - g.stringWidth(t) / 2.0 + 1, HEIGHT - 129);
-        g.setColor(RGBA(235, 235, 225, static_cast<int>(230 * a)));
-        g.drawString(t, WIDTH / 2.0 - g.stringWidth(t) / 2.0, HEIGHT - 130);
-        return;
-    }
-    {
-        const double a = std::min(1.0, bannerT / 0.8);
-        g.setFont(24, true);
-        const int bw = g.stringWidth(banner) + 60;
-        g.setColor(RGBA(6, 8, 10, static_cast<int>(190 * a)));
-        g.fillRoundRect(WIDTH / 2.0 - bw / 2.0, 180, bw, 50, 14, 14);
-        g.setColor(RGBA(120, 230, 140, static_cast<int>(255 * a)));
-        g.drawString(banner, WIDTH / 2.0 - g.stringWidth(banner) / 2.0, 214);
-    }
-}
 
 // When three or fewer soldiers are left in the current section they are picked out with a pulsing
 // marker and their distance, visible through walls; one off screen gets an arrow at the screen edge.
@@ -242,111 +202,3 @@ std::vector<Game::LastMark> Game::lastEnemyMarks(int cur) const {
     return marks;
 }
 
-void Game::drawLastEnemies(Canvas& g) const {
-    if (stages.empty() || missionDone || player.health <= 0) {
-        return;
-    }
-    const int cur = currentStage();
-    if (cur >= static_cast<int>(stages.size())) {
-        return;
-    }
-    const int left = stageEnemiesLeft(cur);
-    if (left <= 0 || left > 3) {
-        return;
-    }
-    const Vec2 e = eye();
-    const double pulse = 0.6 + 0.4 * std::sin(timeNow * 6.0);
-    const std::vector<LastMark> marks = lastEnemyMarks(cur);
-    for (const LastMark& enemy : marks) {
-        const double dist = std::hypot(enemy.x - e.x, enemy.y - e.y);
-        const double rel = normAng(std::atan2(enemy.y - e.y, enemy.x - e.x) - player.angle);
-        const double half = viewFov() / 2;
-        const RGBA red(255, 70, 60, static_cast<int>(120 + 135 * pulse));
-        char txt[24];
-        std::snprintf(txt, sizeof txt, "%d m%s", static_cast<int>(dist / 43.0), enemy.dz > 0 ? " UP" : enemy.dz < 0 ? " DOWN" : "");
-        g.setFont(12, true);
-        double mx = screenXOfAngle(rel), mtop = 0;
-        bool onScreen = std::fabs(rel) < half;
-        if (onScreen) {
-            const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
-            mtop = cameraHorizon() + wallH * eyeFrac() - wallH * 0.52 * 1.15 - 22;
-            onScreen = tiltXY(mx, mtop) && mx > -20 && mx < WIDTH + 20;
-            lensXY(mx, mtop);   // looking steeply it may be out of the view: edge arrow
-        }
-        if (onScreen) {
-            double x = mx;
-            const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
-            (void)wallH;
-            const double top = std::max(70.0, std::min(HEIGHT - 60.0, mtop));
-            g.setColor(red);
-            const double xs[3] = {x - 11, x + 11, x};
-            const double ys[3] = {top - 4, top - 4, top + 14};
-            g.fillPolygon(xs, ys, 3);
-            g.setColor(RGBA(255, 255, 255, 220));
-            g.drawString(txt, x - g.stringWidth(txt) / 2.0, top - 10);
-        } else {
-            const double side = rel > 0 ? 1 : -1;
-            const double x = WIDTH / 2.0 + side * (WIDTH / 2.0 - 30);
-            const double y = HEIGHT / 2.0;
-            g.setColor(red);
-            const double xs[3] = {x - side * 14, x + side * 8, x + side * 8};
-            const double ys[3] = {y, y - 14, y + 14};
-            g.fillPolygon(xs, ys, 3);
-            g.setColor(RGBA(255, 255, 255, 220));
-            g.drawString(txt, x - g.stringWidth(txt) / 2.0 - side * 4, y + 30);
-        }
-    }
-}
-
-// Once every section is clear: a cyan beam standing at the extraction point (seen through walls), its distance,
-// and an arrow at the screen edge when it is off to the side or behind you.
-void Game::drawExtractionMarker(Canvas& g) const {
-    if (stages.empty() || missionDone || player.health <= 0 || curLevel != 0
-        || currentStage() < static_cast<int>(stages.size())) {
-        return;
-    }
-    const Vec2 e = eye();
-    const double dist = std::hypot(extraction.x - e.x, extraction.y - e.y);
-    const double rel = normAng(std::atan2(extraction.y - e.y, extraction.x - e.x) - player.angle);
-    const double half = viewFov() / 2;
-    const double pulse = 0.6 + 0.4 * std::sin(timeNow * 4.0);
-    const RGBA cyan(70, 220, 255, static_cast<int>(150 + 105 * pulse));
-    char txt[32];
-    std::snprintf(txt, sizeof txt, "EXTRACTION  %d m", static_cast<int>(dist / 43.0));
-    g.setFont(13, true);
-    if (std::fabs(rel) < half) {
-        double x = screenXOfAngle(rel);
-        const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
-        double base = cameraHorizon() + wallH * eyeFrac();
-        double top = base - wallH * 2.5;
-        double topX = x;
-        if (!tiltXY(x, base) || !tiltXY(topX, top)) {
-            return;
-        }
-        double baseX = x;
-        lensXY(baseX, base);
-        lensXY(topX, top);
-        x = baseX;
-        x = (x + topX) / 2;   // the beam is drawn upright, between where its foot and its top land
-        top = std::max(130.0, std::min(base, top));
-        const double bw = std::max(3.0, std::min(40.0, wallH * 0.22));
-        g.setColor(RGBA(70, 220, 255, static_cast<int>(60 + 50 * pulse)));
-        g.fillRect(x - bw / 2, top, bw, std::max(1.0, base - top));
-        g.setColor(cyan);
-        const double xs[4] = {x, x + 12, x, x - 12};
-        const double ys[4] = {top - 26, top - 14, top - 2, top - 14};
-        g.fillPolygon(xs, ys, 4);
-        g.setColor(RGBA(255, 255, 255, 230));
-        g.drawString(txt, x - g.stringWidth(txt) / 2.0, top - 34);
-    } else {
-        const double side = rel > 0 ? 1 : -1;
-        const double x = WIDTH / 2.0 + side * (WIDTH / 2.0 - 30);
-        const double y = HEIGHT / 2.0 - 60;
-        g.setColor(cyan);
-        const double xs[3] = {x - side * 14, x + side * 8, x + side * 8};
-        const double ys[3] = {y, y - 14, y + 14};
-        g.fillPolygon(xs, ys, 3);
-        g.setColor(RGBA(255, 255, 255, 230));
-        g.drawString(txt, x - g.stringWidth(txt) / 2.0 - side * 4 - side * 30, y + 30);
-    }
-}

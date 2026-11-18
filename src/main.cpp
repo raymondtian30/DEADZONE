@@ -404,6 +404,7 @@ int main(int argc, char** argv) {
         inv::Bag bag;
         Screen settingsFrom = Screen::Menu;   // where BACK returns to
         Game game(audio, assets, options);
+        game.loadVisualAssets();   // the classic raycaster's photo textures (the simulation loads no images)
         if (packShot) {
             bag = game.backpackBag();
             bag.util[loadout::UTIL_FLASH] += 3;   // a few spare ones to show
