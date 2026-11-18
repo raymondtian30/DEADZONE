@@ -1,0 +1,34 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 93ec6f4..ad76d14 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -390,7 +390,7 @@ elseif (APPLE AND NOT OGRE_BUILD_PLATFORM_APPLE_IOS)
+   if(CMAKE_GENERATOR STREQUAL "Unix Makefiles")
+     execute_process(COMMAND xcodebuild -version -sdk "${XCODE_ATTRIBUTE_SDKROOT}" Path | head -n 1 OUTPUT_VARIABLE CMAKE_OSX_SYSROOT)
+     string(REGEX REPLACE "(\r?\n)+$" "" CMAKE_OSX_SYSROOT "${CMAKE_OSX_SYSROOT}")
+-  else()
++  elseif(NOT CMAKE_OSX_SYSROOT)
+     set(CMAKE_OSX_SYSROOT macosx)
+   endif()
+ 
+diff --git a/OgreMain/CMakeLists.txt b/OgreMain/CMakeLists.txt
+index d4ad520..a1599b1 100644
+--- a/OgreMain/CMakeLists.txt
++++ b/OgreMain/CMakeLists.txt
+@@ -424,6 +424,7 @@ if (APPLE)
+         LINK_FLAGS "-framework IOKit -framework Cocoa -framework Carbon -framework OpenGL -framework CoreVideo"
+     )
+ 
++    if(CMAKE_GENERATOR STREQUAL "Xcode")
+     set(OGRE_OSX_BUILD_CONFIGURATION "$(PLATFORM_NAME)/$(CONFIGURATION)")
+   
+ 	add_custom_command(TARGET ${OGRE_NEXT}Main POST_BUILD
+@@ -436,6 +437,8 @@ if (APPLE)
+ 		COMMAND cd ${OGRE_BINARY_DIR}/lib/${OGRE_OSX_BUILD_CONFIGURATION}/Ogre.framework/Headers
+ 		)
+ 
++    endif()
++
+     foreach(HEADER_PATH ${THREAD_HEADER_FILES})
+         get_filename_component(HEADER_FILE ${HEADER_PATH} NAME)
+         set(FWK_HEADER_PATH ${OGRE_BINARY_DIR}/lib/${OGRE_OSX_BUILD_CONFIGURATION}/Ogre.framework/Headers/${HEADER_FILE})

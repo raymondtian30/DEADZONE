@@ -102,6 +102,10 @@ Follow-up blocks from the independent A11 review. S01–S03 may proceed.
 - [ ] **A11e** Exercise A09 interaction and listening fixtures and record observations before claiming parity.
 - [x] **A11f** Independently re-review the evidence from A11a–e before accepting baseline comparisons.
 
+Follow-up block from S25 (findings S24-7, S24-8 and S24-9).
+
+- [ ] **A12** Add the dynamic world scale to `--perf` output, then recapture the 108 A08 cases with `--fixed-step` on AC power with Low Power Mode off → per-case medians from at least five interleaved runs replace the variable-step A08/A10 numbers before V07 applies any budget, and the captures become the parity references.
+
 ## S — Isolated OGRE/Metal evaluation
 
 Use a scratch project outside this repo. No production renderer changes.
@@ -136,7 +140,9 @@ Use a scratch project outside this repo. No production renderer changes.
 - [x] **S22** Write the spike report → build steps, captures, lights, custom fog, timings, web findings and remaining risks linked.
 - [x] **S23** Ask one subagent to review architecture/platform conclusions → findings reference the report and source evidence.
 - [x] **S24** Ask an independent subagent to review validation/performance claims → unsupported claims and missing comparisons listed.
-- [ ] **S25** Resolve review findings through child blocks and revise the estimate → each finding has a disposition and evidence.
+- [x] **S25** Resolve review findings through child blocks and revise the estimate → each finding has a disposition and evidence.
+  - [x] **S25a** Measure Metal GPU and CPU time per frame, serial and paced, an opaque and a combined fixture, memory and cold compile against cooled legacy runs.
+  - [x] **S25b** Version the scratch inputs, correct S17/S22/A10, amend R04/P02/P06/P16/W08/W09/F01/F02, add A12 and write the dispositions and revised estimate.
 - [ ] **S26** Present the report for the owner's decision → engine choice, accepted budgets, web policy and go/no-go recorded.
 
 **Gate S:** S26 must record acceptance before implementation blocks below begin.
@@ -147,7 +153,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 - [ ] **R01** Create one follow-up issue per implementation phase → issue links and scoped acceptance checks added to this plan/handoff.
 - [ ] **R02** Inventory test linkage and renderer calls reachable from tests → proposed simulation/mesh versus renderer target split documented.
 - [ ] **R03** Extract `SoldierPose`/`SoldierLook` into a small plain-data header → `src/gfx/` no longer needs `game/Game.h` for those types.
-- [ ] **R04** Partition source lists for simulation, mesh generation and rendering → dry-run build shows deliberate target membership.
+- [ ] **R04** Partition source lists for simulation, mesh generation and rendering → dry-run build shows deliberate target membership. Per S23-1, inspect compile inputs, link inputs and dependency checks separately for the web, viewer, test, legacy native and optional OGRE targets; the web build must not discover OGRE or SDL sources.
 - [ ] **R05** Isolate the tests' WAV decoding dependency → sound tests retain coverage without requiring a graphics context.
 - [ ] **R06** Wire the headless test target to the partitioned sources → linker inputs exclude GPU renderer objects or document unavoidable exceptions.
 - [ ] **R07** Add a field-by-field `MeshData` hash utility for tests → vertices/indices/material fields covered without hashing struct padding.
@@ -162,11 +168,11 @@ Publishing a planning PR does not satisfy this gate or close #222.
 ## P — Platform, Canvas and first production frame
 
 - [ ] **P01** Define platform interfaces for window/input, audio, images, fonts and screenshots → ownership and shutdown order written down.
-- [ ] **P02** Add an optional pinned OGRE build target → existing native and web targets remain independently buildable.
+- [ ] **P02** Add an optional pinned OGRE build target → existing native and web targets remain independently buildable. Per S23-1, `make web`, `make test`, the viewers and the legacy native build succeed on a host without OGRE or SDL installed.
 - [ ] **P03** Wire the chosen window layer to OGRE Metal → resize, focus, close and clean shutdown observed.
 - [ ] **P04** Map keyboard/mouse events into the existing `InputState` → movement, mouse capture and focus-loss behavior checked.
 - [ ] **P05** Map controller and configurable bindings → input parity checklist exercised, or unsupported devices explicitly recorded.
-- [ ] **P06** Implement image decoding and PNG writing adapters → known image round-trip and screenshot output inspected.
+- [ ] **P06** Implement image decoding and PNG writing adapters → known image round-trip and screenshot output inspected. Per S23-2, read the final composed frame either before present from a drawable created with downloads enabled and retained until the copy completes, or from a readable offscreen target that is then presented. Record which.
 - [ ] **P07** Implement font loading and measurement → regular/bold text baselines and widths compared with Canvas expectations.
 - [ ] **P08** Implement Canvas transforms, clipping and alpha blending → a small diagnostic capture checks all three.
 - [ ] **P09 — repeat per primitive family** Port Canvas fills/strokes/images → diagnostic captures verify scale, rotation and clipping.
@@ -176,7 +182,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 - [ ] **P13** Add a direct miniaudio device/asset adapter → one sound plays and releases cleanly.
 - [ ] **P14 — repeat per sound category** Port positional/looping/UI/voice behavior → audible checks include pause, restart and level transitions.
 - [ ] **P15** Add an explicit renderer selector and isolated legacy path → each backend starts/shuts down; web keeps its selected policy.
-- [ ] **P16** Wire every existing screenshot/setup flag into the OGRE entry path → flag checklist from A03 passes in repeatable small batches.
+- [ ] **P16** Wire every existing screenshot/setup flag into the OGRE entry path → flag checklist from A03 passes in repeatable small batches. Per S23-2, capture an asymmetric HUD on a known frame and verify dimensions, orientation, channel order and recovery after a failed export.
 - [ ] **P17** Have a subagent review context, event and resource lifetimes → all accepted findings get repair/re-review blocks.
 
 The first usable OGRE production frame needs its own HUD/menu drawing. Do not
@@ -192,8 +198,8 @@ Use separate backend lifecycles or executables while comparing renderers.
 - [ ] **W05** Decode foliage's packed glow/alpha UV fields explicitly → leaf cards retain their correct silhouette and shadow cutouts.
 - [ ] **W06** Port floor paint and zone-grid inputs → two floors display their own overlays without bleeding.
 - [ ] **W07** Connect sun/time-of-day state → day, dusk and night fixtures have recorded exposure and sun direction.
-- [ ] **W08** Connect room lights, flashlight and clustered settings → crossing a doorway preserves indoor/outdoor visibility.
-- [ ] **W09** Tune shadow cascades and bias → near/far, indoor and foliage fixtures inspected for acne and detachment.
+- [ ] **W08** Connect room lights, flashlight and clustered settings → crossing a doorway preserves indoor/outdoor visibility. Per S24-3/S24-9, log per-cluster light counts at the game's 32-light limit and time lights with shadows and fog both on and off.
+- [ ] **W09** Tune shadow cascades and bias → near/far, indoor and foliage fixtures inspected for acne and detachment. Per S24-3, record shadow-pass GPU time per cascade and move the camera across split boundaries.
 - [ ] **W10 — repeat per repeated prop family** Add instancing with explicit lifetime/bounds rules → draw/instance counts and visibility checked.
 - [ ] **W11 — repeat per terrain/building/vegetation category** Check the generated world against baseline → geometry and collision alignment recorded.
 - [ ] **W12** Obtain a material/lighting subagent review → color spaces, transparency, units and per-frame uploads examined.
@@ -227,8 +233,8 @@ the complete scene back to the CPU every frame.
 
 ## F — Fog, weather and compositor
 
-- [ ] **F01** Bring the proven MSL fog piece into the production backend → S15's fixture still passes.
-- [ ] **F02 — repeat per sky/cloud/rain/wet-surface feature** Port one feature with explicit parameters → matched-weather capture inspected.
+- [ ] **F01** Bring the proven MSL fog piece into the production backend → S15's fixture still passes. Per S24-11, compare against the legacy capture with the A10 luma check at the A06 target size, not by eye alone.
+- [ ] **F02 — repeat per sky/cloud/rain/wet-surface feature** Port one feature with explicit parameters → matched-weather capture inspected. Per S24-11, apply the A10 luma check to each matched-weather pair.
 - [ ] **F03** Port glass/water custom material behavior → alpha, reflection and fog interactions verified in one fixture each.
 - [ ] **F04** Define linear lighting, HDR exposure and output conversion → a reference ramp detects missing/double gamma conversion.
 - [ ] **F05 — repeat per lens/NVG/flash/ADS effect** Port one compositor effect → capture and toggle/lifetime checks recorded.

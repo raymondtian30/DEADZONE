@@ -4,6 +4,8 @@
 change or reject at S26. Until then nothing here is a gate. V07 checks the
 accepted budgets.
 
+**S25 note (November 18, 2026).** The baseline numbers below come from A06/A08 runs without `--fixed-step`, in which the governor can lower the world resolution (A06 dropped to 1200 × 800 at frame 43). The S17 and S25 legacy comparisons used `--fixed-step` with the world held at 2×, and measured 19.7–20.7 ms median for the A06 case against A06's 17.3 ms. Plan block A12 recaptures the 108 cases with `--fixed-step` before V07 applies any budget. Rule 1 also needs Low Power Mode off and an idle interval between runs on this fanless host: in S25, legacy medians of 34–64 ms for the same case coincided with back-to-back runs, Low Power Mode and heavy background load. [S25 dispositions](S25-dispositions.md)
+
 Sources: the [A06 capture](A06-capture.md), the [A08 per-case timings](A08/cases.jsonl)
 and nine extra runs made for this block (below). Every run used the native
 binary from `e423eba` on the Apple M3 [A01 host](A01-environment.md), with a

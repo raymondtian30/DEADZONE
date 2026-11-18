@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S24**.
+The latest completed block is **S25**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S25** is next. Give each [S23](docs/ogre/S23-architecture-review.md) and [S24](docs/ogre/S24-validation-review.md) finding a disposition and evidence through named child blocks, then revise the estimate.
+**S26** is next. Present the [spike report](docs/ogre/S22-spike-report.md) and [S25 dispositions](docs/ogre/S25-dispositions.md) for the owner's decision on engine, budgets, web policy and go/no-go. Record only what the owner decides.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -337,3 +337,9 @@ A second independent read-only reviewer, separate from S23, checked the validati
 ## S21a–c · 2026-11-18 · not triggered
 
 The plan runs the OGRE 1.x comparison only if a review identifies a reproducible Metal or customization blocker. [S23](docs/ogre/S23-architecture-review.md) found build-target isolation, drawable readback and scratch-input gaps; it states that none triggers the comparison. [S24](docs/ogre/S24-validation-review.md) found measurement and reporting gaps, not Metal failures: every S10–S15 fixture rendered and both custom shader pieces compiled. The owner chose to record the blocks as not triggered rather than run them. No OGRE 1.x revision was pinned or built. If an S25 measurement exposes a Metal or customization failure, record the failing fixture and reopen S21a. S26 has no OGRE 1.x evidence to weigh. Next eligible block: **S25**.
+
+## S25 · 2026-11-18 · complete
+
+Child blocks S25a (measurements) and S25b (documents and plan). A new scratch app `s25` records per-frame GPU command-buffer time, thread CPU time, peak footprint and Metal allocation, with serial and paced modes, a combined fixture (cutouts, glass, PSSM, 32 lights, fog) and salted cold compiles. Cooled, interleaved runs on AC with Low Power Mode off: legacy 19.82–20.18 ms median; Metal opaque GPU 2.14–2.23 ms; combined GPU 9.39–14.72 ms (light contribution not visually confirmed); cold first frame 427–582 ms against 108–138 ms warm. Two earlier sessions were discarded: legacy medians of 34–64 ms coincided with back-to-back runs and, later, with Low Power Mode (observed with `pmset`, not logged) and heavy background load. The owner turned Low Power Mode off and closed Chrome before the valid run. `displaySyncEnabled = NO` did not remove pacing and was dropped. [Dispositions, measurements and revised estimate](docs/ogre/S25-dispositions.md) · [Summary data](docs/ogre/S25-measurements.json) · [Versioned scratch inputs](docs/ogre/spike-inputs/README.md)
+
+All 14 S23/S24 findings have dispositions. S22, S17 and A10 were corrected. R04, P02, P06, P16, W08, W09, F01 and F02 were amended, and A12 (fixed-step A08 recapture with scale logging) was added. The estimate is revised to about 150–175 remaining blocks, 90–210 hours of agent-assisted work, 4–10 weeks. A focused re-review of the repairs follows before S26. No Metal blocker was found, so S21a–c remain not triggered. Next eligible block: **S26**.

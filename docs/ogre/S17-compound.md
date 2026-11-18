@@ -61,3 +61,12 @@ Alternate the two commands five times. Raw legacy logs are in
 build/ogre-baseline/followup/s17-legacy-{1..5}.log and Metal logs in scratch
 s17/trial-{1..5}.log. The Metal warm-up frames are included in the attached
 data. Legacy prints measured frames only. [Frame samples](S17-frames.csv)
+
+## S25 correction
+
+Added November 18, 2026 after the [S24 review](S24-validation-review.md).
+
+- **The Metal interval is presentation cadence, not render cost.** Each Metal run's 210 measured intervals sum to 1,748.8–1,750.0 ms, which is 120 per second, two submissions per 60 Hz refresh. Most intervals fall between 7.9 and 8.6 ms; occasional 9–10 ms intervals are offset by shorter ones. The table above therefore does not estimate Metal rendering cost. S25 measured the GPU time of each frame's command buffer instead: 2.14–2.23 ms median for this opaque fixture. [S25 measurements](S25-dispositions.md#s25a--new-measurements)
+- **Undisclosed runs.** Two earlier Metal runs exist in the scratch tree. `s17/calibration.log` came from an earlier build and averaged 12.83 ms over frames 31–240; the difference was not investigated. `s17/protocol.log`, the S16 protocol run, averaged 8.33 ms, and its first frame took 240.6 ms, probably with a cold shader cache. Those first-frame figures are not in the table above.
+- **Run conditions.** No power log was kept for these runs, and the ten processes ran back to back in about 45 s on a fanless host. In S25, legacy medians of 34–64 ms coincided with back-to-back runs and, in a later session, with Low Power Mode and heavy background load, so S25 logged power state and idled 45 s before every timing run.
+- **Anti-aliasing.** The legacy default framebuffer used 4× MSAA; the Metal drawable was single-sample.
