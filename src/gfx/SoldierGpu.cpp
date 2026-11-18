@@ -1,5 +1,5 @@
 #include "gfx/SoldierGpu.h"
-#include "game/Game.h"
+#include "game/SoldierTypes.h"
 
 #include <algorithm>
 #include <cmath>
