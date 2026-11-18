@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-A01 through A09 are complete on open PR #223.
+A01 through A10 are complete on open PR #223.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A10** awaits owner direction.
+**A11** awaits owner direction.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -190,3 +190,7 @@ Inspected all 108 A07 cases in nine layout batches, reusing the A06 reference an
 ## A09 completion record · 2026-11-17
 
 Defined 12 behavior fixtures across six areas. Verified the setup flags, source links and named headless tests. Runtime comparisons and listening checks are pending. See the [fixture catalog](docs/ogre/A09-behavior-fixtures.md). A10 awaits owner direction.
+
+## A10 completion record · 2026-11-17
+
+Drafted [performance, memory and visual thresholds](docs/ogre/A10-acceptance-thresholds.md) from A06, A08 and nine new runs (three cases, three repeats each, under `/usr/bin/time -l`). Re-runs showed the A08 single-run timings vary by up to about 2× per case, so the draft requires five interleaved runs per case and per-frame timing (a small `--perf` change, not yet made) before any budget applies. Proposed budgets: no case more than 5 % slower than its baseline; median of cases at or under 16.7 ms; p95 of cases at or under 20 ms; p99 frame at or under 33.3 ms. Memory: peak footprint at or under 2.5 GB (baseline 1.5 to 2.0 GB). Per-case mean luma is in [A10-luma.jsonl](docs/ogre/A10-luma.jsonl). The baseline is not always darker at dusk than by day, so visual checks compare each case with its own baseline. All numbers are proposals until S26. Not reviewed; A11 is the review block. A11 awaits owner direction.

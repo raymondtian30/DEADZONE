@@ -90,7 +90,7 @@ These blocks prepare evidence; they do not change rendering behavior.
   - [x] A08-border: inspect the 12 time/weather cases for layout 7.
   - [x] A08-complex: inspect the 12 time/weather cases for layout 8.
 - [x] **A09** List behavior fixtures for floors/stairs, transparent objects, actors, weapons, UI and audio → each has an observable expected result.
-- [ ] **A10** Draft performance and visual acceptance thresholds from A06/A08 → proposed median/tail frame-time budgets, memory limits and intended visual changes documented.
+- [x] **A10** Draft performance and visual acceptance thresholds from A06/A08 → proposed median/tail frame-time budgets, memory limits and intended visual changes documented.
 - [ ] **A11** Have a subagent review the baseline and scope → missing cases, assumptions and blockers reported with evidence.
 
 ## S — Isolated OGRE/Metal evaluation

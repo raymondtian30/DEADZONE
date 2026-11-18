@@ -6,7 +6,7 @@ before unrelated backlog work unless the user explicitly redirects the session._
 
 OGRE planning (2026-11-17, branch `ogre-migration`): see [OGRE-PLAN.md](OGRE-PLAN.md)
 for approximately 30-minute work blocks and [OGRE-HANDOFF.md](OGRE-HANDOFF.md)
-for restart instructions. A01 through A09 are complete. Further blocks await the owner’s instruction.
+for restart instructions. A01 through A10 are complete. Further blocks await the owner’s instruction.
 When a block is finished and verified, immediately mark it `- [x]` in the plan
 and record the evidence and next block in the handoff before continuing.
 
