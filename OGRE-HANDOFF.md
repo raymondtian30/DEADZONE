@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S08**.
+The latest completed block is **S09**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S09** is next.
+**S10** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -236,3 +236,7 @@ Recorded the byte layout, units, axis conversion, ownership and validation rules
 ## S08 completion record · 2026-11-17
 
 Exported layout 0, seed 1 using the S07 arguments from the unmodified arm64 game (binary SHA-256 5ec504cb8c3402b52033fb9f0a267a814f9541ffea161709e490a2f56a098cd1; src and assets match e423eba). LLDB stopped at the first instruction of setStatic, measured the two libc++ vectors and scanned their in-process position bounds before copying the payload. The game resumed and exited 0. A separate reader validated file length, floats, indices and exact agreement with the live counts and bounds: 466837 vertices, 921900 indices, min (−6000, −6000, −15.958105087280273), max (14000, 14784, 543.4757690429688). Scratch s08 contains export.lldb, export.py, source.json, source.png, validate.py, validated.log and compound.dzm (SHA-256 a39eca430ff3aa9ed27175b7291ebe9346e27c510a161f0b8f16482be8b71036). The histogram includes 2240 mixed plastic/rubber triangles; retain per-vertex materials for later grouping. Next eligible block: **S09**.
+
+## S09 completion record · 2026-11-17
+
+Selected opaque, untextured-layer kBrick triangles wholly within game-space box (1915,1948,0)–(2062,1978,340). Uploaded 32 compacted vertices and 16 triangles to an OGRE ManualObject. On upload, compared geometric cross products with all three mapped normals and reversed eight opposing triangles. Enabled clockwise-face culling. The diagnostic Metal vertex shader reads VES_NORMAL directly; RGB indicates OGRE X/Y/Z, with negative directions dimmer. From camera (1720,400,−1560) the capture shows a dim red left end (−X), green top (+Y, game +Z) and bright blue broad face (+Z, game −Y), as predicted. Verified the upright proportions and all three front faces visually on Apple M3. The native window closed and the application exited 0. Scratch s09/brick.png, wall.txt, select.py, Metal/, main.mm, build.sh, selection.log and run.log preserve the capture and reproduction inputs. Source winding remains intact in the S08 export. S10 must handle remaining geometry, mixed-material vertices and degenerates separately. Next eligible block: **S10**.
