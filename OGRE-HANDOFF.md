@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S23**.
+The latest completed block is **S24**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S24** is next. Independently review the [spike report](docs/ogre/S22-spike-report.md) against its linked sources.
+**S25** is next. Give each [S23](docs/ogre/S23-architecture-review.md) and [S24](docs/ogre/S24-validation-review.md) finding a disposition and evidence through named child blocks, then revise the estimate.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -329,3 +329,7 @@ The [spike report](docs/ogre/S22-spike-report.md) collects the working Metal bui
 ## S23 · 2026-11-18 · complete
 
 An independent read-only architecture/platform reviewer traced S22 at `2ef718f` to game, OGRE and scratch sources. [S23 findings](docs/ogre/S23-architecture-review.md) identify build-target isolation, Metal drawable readback and access to scratch build inputs. Verdict: acceptable with fixes for the decision packet. S25 owns disposition. Next eligible block: **S24**.
+
+## S24 · 2026-11-18 · complete
+
+A second independent read-only reviewer, separate from S23, checked the validation and performance claims in S22 at `c601b22` against S17 data, A-series documents, scratch logs and captures, and game source. [S24 findings](docs/ogre/S24-validation-review.md) list 11 items. The P1 finding: the Metal S17 interval is paced by the 60 Hz display (each run's 210 intervals sum to about 1,750 ms), so it gives no render-cost estimate. The P2 findings cover the unused legacy GPU-pass timing, the unmatched combined workload, the missing A10 budget mapping, Metal memory, cold shader compile, the differing legacy baseline mode and the overstated parity references. Every reported number recomputed exactly. The session independently rechecked the per-run Metal sums and the 0.593 ms legacy GPU pass. Verdict: acceptable with fixes. S25 owns disposition. Next eligible block: **S25**.
