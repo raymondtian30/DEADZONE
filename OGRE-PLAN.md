@@ -91,7 +91,16 @@ These blocks prepare evidence; they do not change rendering behavior.
   - [x] A08-complex: inspect the 12 time/weather cases for layout 8.
 - [x] **A09** List behavior fixtures for floors/stairs, transparent objects, actors, weapons, UI and audio → each has an observable expected result.
 - [x] **A10** Draft performance and visual acceptance thresholds from A06/A08 → proposed median/tail frame-time budgets, memory limits and intended visual changes documented.
-- [ ] **A11** Have a subagent review the baseline and scope → missing cases, assumptions and blockers reported with evidence.
+- [x] **A11** Have a subagent review the baseline and scope → missing cases, assumptions and blockers reported with evidence.
+
+Follow-up blocks from the independent A11 review. S01–S03 may proceed.
+
+- [ ] **A11a** Record actual offscreen dimensions, dynamic scale, presentation settings and MSAA for each backend before S17.
+- [ ] **A11b** Freeze or replay simulation state and verify camera, actor and weather state match across captures.
+- [ ] **A11c** Instrument through EndDrawing and verify exactly 210 post-warmup wall intervals, excluding screenshot export, before applying A10 budgets.
+- [ ] **A11d** Capture unobstructed alternate views for Town, Harbor and Complex.
+- [ ] **A11e** Exercise A09 interaction and listening fixtures and record observations before claiming parity.
+- [ ] **A11f** Independently re-review the evidence from A11a–e before accepting baseline comparisons.
 
 ## S — Isolated OGRE/Metal evaluation
 
