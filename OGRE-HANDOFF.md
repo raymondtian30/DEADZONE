@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S10**.
+The latest completed block is **S11**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S11** is next.
+**S12** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -244,3 +244,7 @@ Selected opaque, untextured-layer kBrick triangles wholly within game-space box 
 ## S10 completion record · 2026-11-17
 
 Uploaded the full opaque Compound snapshot to Metal using S08 indices, source vertex color and separate per-vertex material/layer attributes. Batched by original material triplet, including mixed plastic/rubber. Matched Renderer::setStatic cutout and glass rules. Independent scratch s10/check.py compared actual VAO index counts with the export: 290358 opaque triangles across 19 groups, 12886 cutouts and 4056 glass excluded. Corrected 32303 opposing windings during upload. Submitted bounds in OGRE coordinates were (−6000,−15.95810509,−14784) to (14000,543.475769,6000), matching the transformed S08 bounds. Visually inspected s10/map.png. This is a vertex-color diagnostic. Scratch s10 contains build.sh, main.mm, upload.h, check.py and run.log. Next eligible block: **S11**.
+
+## S11 completion record · 2026-11-17
+
+Applied the three shipped 512×512 brick maps to the exported S09 wall using HLMS PBS. Inspected the albedo, tangent normal and varying roughness images (s11/inputs.png). Used explicit tangent and projected UVs repeating every 96 units, converted the DirectX green channel for the chosen tangent basis, and selected wrap addressing after the initial clamp test flattened the pattern. With white directional lighting (power 2.6) and neutral 0.16 ambient, inspected tiled brick and mortar in s11/brick.png. Resident Metal formats were RGBA8_UNORM_SRGB for albedo, RG8_SNORM for normals and R8_UNORM for roughness (s11/run.log). Scratch s11 contains the textures, application and build command. Next eligible block: **S12**.
