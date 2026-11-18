@@ -121,7 +121,7 @@ Use a scratch project outside this repo. No production renderer changes.
 - [x] **S12** Add a sun and PSSM shadows from an official sample → one captured scene shows valid shadows and recorded settings.
 - [x] **S13** Add 20+ point lights with clustered/Forward+ settings → actual visible lights and GPU configuration recorded.
 - [x] **S14** Identify the custom HLMS insertion point for height fog → minimal MSL piece compiles with a constant diagnostic output.
-- [ ] **S15** Port the height-fog calculation into that piece → matched-camera fog capture inspected against the baseline.
+- [x] **S15** Port the height-fog calculation into that piece → matched-camera fog capture inspected against the baseline.
 - [ ] **S16** Add frame timing and a warm-up protocol to the scratch app → timing source and sample collection validated.
 - [ ] **S17** Measure one map using A06's resolution/camera → median and tail times, hardware and feature differences recorded.
 - [ ] **S18** Verify current OGRE-Next Emscripten support from official sources → dated evidence and limitations recorded, not inferred from absence of a sample.

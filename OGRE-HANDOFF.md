@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S14**.
+The latest completed block is **S15**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S15** is next.
+**S16** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -260,3 +260,7 @@ Verified 24 simultaneous RGB pools of light on the neutral plane, arranged in fo
 ## S14 completion record · 2026-11-17
 
 Registered an additional PBS shader-library archive with HeightFog_piece_ps.metal defining custom_ps_posExecution. The stock Metal PixelShader_ps.metal expands this hook after DefaultBodyPS and before return. The colour-only piece writes constant magenta to outPs_colour0.xyz and excludes shadowcaster/depth-only permutations. Verified the assignment in two generated Metal fragment shaders, successful Apple M3 shader compilation in s14/diagnostic.log, and magenta geometry with unaffected background in s14/diagnostic.png. Scratch s14/pieces, generated and main.mm preserve the hook and shader evidence. Next eligible block: **S15**.
+
+## S15 completion record · 2026-11-17
+
+Ported the legacy opaque-surface fog integral and forward sun-scattering term from World3D.cpp to the S14 PBS hook. Used 260-unit scale height, −50 height floor, 1-unit near-horizontal branch, eye-density normalization and the weather cap. Reconstructed world-space ray from the view rotation and mixed in legacy display space before writing linear RGB to the sRGB target. Weather coefficients and eye height are fixed to the comparison fixture. LLDB sampled the unmodified renderer at frame 240: layout 0, seed 1, day/fog, eye (4020,4380,85), yaw 0.6, pitch 0, focal 781.935 at 1200×800, centered projection, near/far 2/9000. Matched vertical FOV and 3:2 aspect on Metal. Removed window chrome and horizontally mirrored both Metal images to account for the legacy screen-right convention. [Comparison](docs/ogre/S15-fog-comparison.jpg) shows the same crate, building and car silhouettes. Fog lifts the distant fence toward the blue-gray horizon while retaining foreground contrast. The opaque PBS fixture uses neutral materials and a solid sky; weapon, HUD, glass, cutouts, atmosphere and post effects differ from the legacy frame. This is a fixed-camera visual check. Scratch s15 contains view.json, prepare.py, pieces, generated shaders, full-resolution captures and renderer logs. Next eligible block: **S16**.
