@@ -1,0 +1,31 @@
+Loaded audio: gunshot.wav
+Loaded audio: gun-reload.wav
+saved build/ogre-baseline/e423eba/layout0-day-clear.png | 240 frames | avg CPU update+render 17.86 ms
+  updateGame                      0.036 ms/frame
+  gpu dynamic mesh                0.120 ms/frame
+  gpu paint+zone textures         0.044 ms/frame
+  gpu zbuffer raycasts            0.088 ms/frame
+  held model raster               5.620 ms/frame
+  prepare viewmodel               6.191 ms/frame
+  w3d wait for GPU                2.305 ms/frame
+  gpu-side world pass (GPU ms)    1.565 ms/frame
+  w3d glReadPixels                1.155 ms/frame
+  w3d flip+depth convert          0.345 ms/frame
+  gpu wait+readback               3.807 ms/frame
+  renderWorldPixels              10.555 ms/frame
+  applyAimFocus                   0.000 ms/frame
+  drawPixels upload               0.602 ms/frame
+  drawHeli+ropes                  0.000 ms/frame
+  soldier model build             1.154 ms/frame
+  soldier raster+upload           1.192 ms/frame
+  drawEnemies                     2.846 ms/frame
+  scene sprites+fx                0.002 ms/frame
+  renderScene                    14.007 ms/frame
+  vignette+weather+nvg            0.000 ms/frame
+  hud viewmodel                   0.313 ms/frame
+  lens                            0.254 ms/frame
+  hud minimap                     0.000 ms/frame
+  drawHUD                         0.002 ms/frame
+  render                         14.589 ms/frame
+  EndDrawing (GPU+swap)           2.727 ms/frame
+  frame (wall)                   17.287 ms/frame

@@ -77,7 +77,7 @@ These blocks prepare evidence; they do not change rendering behavior.
 - [x] **A03** Inventory all CLI/screenshot flags in `main.cpp` and the three viewer tools → compatibility checklist saved.
 - [x] **A04** Launch the existing native build and test suite → commands and log paths recorded; failures remain explicit.
 - [x] **A05** Inspect A04 results → actual pass/fail totals and pre-existing failures recorded without claiming GUI validation.
-- [ ] **A06** Capture one fixed seed/camera with `--perf` → image, resolution, warm-up and section timings saved.
+- [x] **A06** Capture one fixed seed/camera with `--perf` → image, resolution, warm-up and section timings saved.
 - [ ] **A07** Expand the baseline manifest for layouts 0–8, times 0–2 and weather 0–3 → 108 labeled cases with identical capture settings specified.
 - [ ] **A08 — repeat per small capture batch** Run and inspect a subset of A07 → every completed case has its command, capture and timings.
 - [ ] **A09** List behavior fixtures for floors/stairs, transparent objects, actors, weapons, UI and audio → each has an observable expected result.

@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-A01 through A05 are complete. The owner authorized A04–A06 in separate commits on open PR #223.
+A01 through A06 are complete. The owner authorized A04–A06 in separate commits on open PR #223.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A06** is next in this session.
+**A07** awaits owner direction.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -171,3 +171,7 @@ Rebuilt the native game and launched the full test target from `e423eba`. The na
 ## A05 completion record · 2026-11-17
 
 Inspected A04's native build and full suite logs. Both commands exited 0. Matched all 427 test starts to passes and verified 2,124,517 checks with zero failures. A06 is next. [A05 test results](docs/ogre/A05-test-results.md)
+
+## A06 completion record · 2026-11-17
+
+Ran the A04 native binary for 240 frames with a fixed seed and camera. Visually inspected the exported 2400 × 1600 frame and saved all 28 section timings. The 210-frame reporting window produced 17.287 ms/frame for the wall timer. A07 awaits owner direction. [A06 capture, settings and timings](docs/ogre/A06-capture.md)
