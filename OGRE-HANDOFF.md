@@ -18,15 +18,8 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-Planning only. No OGRE dependency has been installed, spike run, engine selected
-or rendering implementation changed in this work. All execution blocks in the
-plan start unchecked. Creating the branch and planning PR does not accept the
-spike or close #222.
-
-The user requested a dedicated branch, a plan and an OGRE handoff, pushed in their
-own PR. The requested branch name is `ogre-migration`. Keep this planning PR open
-for review. The current documentation update does not merge it or execute blocks;
-the next development session should resume the prioritized plan.
+A01 is complete. The owner requested this block only and asked to keep PR #223
+open. Wait for explicit direction before starting any further block.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -57,13 +50,8 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A01:** record the current commit, compiler, OS/GPU, build options and available
-display. Timebox to approximately 30 minutes. Save a reproducible environment
-manifest, record evidence below and mark A01 complete only after checking it.
-Then choose an eligible block using the dependency rules below.
+**A02** is next in plan order. It is on hold until the owner requests it.
 
-The next coding agent should resume this block as the top project priority,
-unless the user explicitly assigns different work.
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
 If go, create phase issues and finish the renderer seam before adding the
@@ -151,3 +139,12 @@ Next eligible block, or new 30-minute child blocks:
 
 Keep the next action precise enough for another session to start immediately.
 Preserve source/build/runtime distinctions, review findings and unresolved gates.
+
+
+## A01 completion record · 2026-11-17
+
+Completed on `ogre-migration` from `02eff78`. The environment manifest records
+the host, compiler, native build flags and display access, with commands to repeat
+each check. Make dry runs confirmed the compile and link settings. CoreGraphics
+reported one active display. A01 required no reviewer. A02 awaits the owner's
+instruction. [A01 environment manifest](docs/ogre/A01-environment.md)

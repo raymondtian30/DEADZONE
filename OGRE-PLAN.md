@@ -21,7 +21,7 @@ if the spike exposes a concrete reason to compare it. Development stays C++17,
 code-first in VS Code, with procedural maps. Preserve simulation, AI, collision,
 navigation, combat, settings and save compatibility.
 
-This PR contains planning documents only. The engine decision is pending.
+This PR contains the plan and baseline environment evidence. The engine decision is pending.
 Per #222, build the evaluation in a scratch project outside this repository;
 no migration implementation reaches `main` until the spike is accepted. Record
 the owner's engine and web-build decisions before starting implementation.
@@ -72,7 +72,7 @@ counting the seed checkboxes below is not an estimate for the whole migration.
 
 These blocks prepare evidence; they do not change rendering behavior.
 
-- [ ] **A01** Record commit, compiler, OS, GPU, build flags and display access → baseline manifest is reproducible.
+- [x] **A01** Record commit, compiler, OS, GPU, build flags and display access → baseline manifest is reproducible.
 - [ ] **A02** Inventory renderer inputs/outputs in `World3D.h` and `GameScene.cpp` → data ownership and CPU depth consumers listed.
 - [ ] **A03** Inventory all CLI/screenshot flags in `main.cpp` and the three viewer tools → compatibility checklist saved.
 - [ ] **A04** Launch the existing native build and test suite → commands and log paths recorded; failures remain explicit.
