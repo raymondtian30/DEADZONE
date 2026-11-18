@@ -126,7 +126,7 @@ Use a scratch project outside this repo. No production renderer changes.
 - [x] **S17** Measure one map using A06's resolution/camera → median and tail times, hardware and feature differences recorded.
 - [x] **S18** Verify current OGRE-Next Emscripten support from official sources → dated evidence and limitations recorded, not inferred from absence of a sample.
 - [x] **S19** Inspect SDL/windowing, direct miniaudio, image decoding, fonts and PNG export options → proposed platform ownership and dependencies documented.
-- [ ] **S20** Assess Linux shader/backend work and packaging → untested items distinguished from verified support.
+- [x] **S20** Assess Linux shader/backend work and packaging → untested items distinguished from verified support.
 - [ ] **S21 — conditional** If Metal/customization is unsuitable, specify a small OGRE 1.x comparison → added 30-minute comparison blocks and decision questions listed.
 - [ ] **S22** Write the spike report → build steps, captures, lights, custom fog, timings, web findings and remaining risks linked.
 - [ ] **S23** Ask one subagent to review architecture/platform conclusions → findings reference the report and source evidence.

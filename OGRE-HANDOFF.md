@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S19**.
+The latest completed block is **S20**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S20** is next.
+**S22** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -313,3 +313,7 @@ with 427 tests, 2,124,517 checks and zero failures. Next eligible spike block is
 ## S19 · 2026-11-18 · complete
 
 Traced window/input, audio, CPU image, text and screenshot consumers and the pinned SDL2 integration. A scratch executable decoded two shipped assets and passed an exact RGBA PNG round trip. [Platform proposal, ownership and remaining integration checks](docs/ogre/S19-platform.md). Next eligible block: **S20**.
+
+## S20 · 2026-11-18 · complete
+
+Assessed pinned GL3Plus/GLX and Vulkan/XCB build paths, GLSL fog insertion and pass guards, shader parity cases, Linux package contents and clean-host checks. [Linux assessment and verification scope](docs/ogre/S20-linux.md). Linux runtime is untested. S21 is conditional and stays unchecked: the Metal/customization spike has not shown a disqualifying result. A11e headphone listening is still open. Next eligible block: **S22**.
