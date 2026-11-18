@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S11**.
+The latest completed block is **S12**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S12** is next.
+**S13** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -248,3 +248,7 @@ Uploaded the full opaque Compound snapshot to Metal using S08 indices, source ve
 ## S11 completion record · 2026-11-17
 
 Applied the three shipped 512×512 brick maps to the exported S09 wall using HLMS PBS. Inspected the albedo, tangent normal and varying roughness images (s11/inputs.png). Used explicit tangent and projected UVs repeating every 96 units, converted the DirectX green channel for the chosen tangent basis, and selected wrap addressing after the initial clamp test flattened the pattern. With white directional lighting (power 2.6) and neutral 0.16 ambient, inspected tiled brick and mortar in s11/brick.png. Resident Metal formats were RGBA8_UNORM_SRGB for albedo, RG8_SNORM for normals and R8_UNORM for roughness (s11/run.log). Scratch s11 contains the textures, application and build command. Next eligible block: **S12**.
+
+## S12 completion record · 2026-11-17
+
+Adapted the directional PCF/PSSM configuration from the pinned official Samples/2.0/ApiUsage/ShadowMapFromCode/ShadowMapFromCode.cpp. The exported brick wall casts onto a neutral diagnostic ground plane. White sun power 2.6, direction normalize(0.85,−1,0.4), neutral ambient 0.16. Three atlas regions: 2048 square at (0,0), 1024 square at (0,2048), 1024 square at (1024,2048). Used helper lambda 0.95 and shadow distance 2400 map units. Live PSSM boundaries were 1, 52.7526, 250.31 and 2400. Visually verified the wall casts a directional silhouette on the plane in s12/shadow.png; repeated the same camera and lighting with only the shadow node disabled (s12/no-shadow.png). The control clears the ground shadow. Sources and build recipe are in scratch s12; sun.log and control.log record the runs. The fixed camera verifies the cast shadow; camera motion across split boundaries remains untested. Next eligible block: **S13**.
