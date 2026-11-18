@@ -79,7 +79,16 @@ These blocks prepare evidence; they do not change rendering behavior.
 - [x] **A05** Inspect A04 results → actual pass/fail totals and pre-existing failures recorded without claiming GUI validation.
 - [x] **A06** Capture one fixed seed/camera with `--perf` → image, resolution, warm-up and section timings saved.
 - [x] **A07** Expand the baseline manifest for layouts 0–8, times 0–2 and weather 0–3 → 108 labeled cases with identical capture settings specified.
-- [ ] **A08 — repeat per small capture batch** Run and inspect a subset of A07 → every completed case has its command, capture and timings.
+- [x] **A08 — repeat per small capture batch** Run and inspect a subset of A07 → every completed case has its command, capture and timings.
+  - [x] A08-compound: inspect the 12 time/weather cases for layout 0.
+  - [x] A08-warehouse: inspect the 12 time/weather cases for layout 1.
+  - [x] A08-office: inspect the 12 time/weather cases for layout 2.
+  - [x] A08-town: inspect the 12 time/weather cases for layout 3.
+  - [x] A08-harbor: inspect the 12 time/weather cases for layout 4.
+  - [x] A08-estate: inspect the 12 time/weather cases for layout 5.
+  - [x] A08-refinery: inspect the 12 time/weather cases for layout 6.
+  - [x] A08-border: inspect the 12 time/weather cases for layout 7.
+  - [x] A08-complex: inspect the 12 time/weather cases for layout 8.
 - [ ] **A09** List behavior fixtures for floors/stairs, transparent objects, actors, weapons, UI and audio → each has an observable expected result.
 - [ ] **A10** Draft performance and visual acceptance thresholds from A06/A08 → proposed median/tail frame-time budgets, memory limits and intended visual changes documented.
 - [ ] **A11** Have a subagent review the baseline and scope → missing cases, assumptions and blockers reported with evidence.

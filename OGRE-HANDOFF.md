@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-A01 through A07 are complete on open PR #223.
+A01 through A08 are complete on open PR #223.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A08** awaits owner direction.
+**A09** is authorized for this session.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -182,3 +182,7 @@ Created the [108-case capture manifest](docs/ogre/A07-capture-manifest.md) from
 `3c4245a`. Verified the complete 9 × 3 × 4 product, unique case names,
 labels against the map and environment definitions, and common CLI arguments
 against A06. A08 is the next block for running capture batches.
+
+## A08 completion record · 2026-11-17
+
+Inspected all 108 A07 cases in nine layout batches, reusing the A06 reference and running 107 new captures. Verified PNG dimensions and hashes, commands and GPU profiler output for every case. Codex captured all cases and inspected layouts 0–6. Claude Code took over the handoff, built and inspected the Border and Complex sheets and generated `cases.jsonl` with the timing summary. Complex and the other center views that face a near wall need extra camera positions in later comparisons. See the [review sheets and per-case timings](docs/ogre/A08/README.md). A09 is next.
