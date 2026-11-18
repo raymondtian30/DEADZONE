@@ -300,3 +300,12 @@ Measured five interleaved pairs on AC, with the A06 camera and Retina dimensions
 ## S18 · 2026-11-18 · complete
 
 Checked official OGRE-Next v3.0.0 and November 15 master source plus the maintainer WebGPU discussion. Emscripten selects GLES2, whose target registration is explicitly skipped on both revisions. No browser runtime claim. [Dated findings and pinned upstream links](docs/ogre/S18-emscripten.md). A11e listening remains open independently. Next eligible block: **S19**.
+
+## A11e application-output follow-up · 2026-11-18
+
+Captured S1 and S2 again through ScreenCaptureKit restricted to the game PID.
+[Two stereo recordings and gain verification](docs/ogre/A11e-fixtures.md#application-output-recording).
+Measured output-to-mixer gain 1.000 before and 0.200 after reducing Master.
+Independent focused re-review verified the PID filter, FLAC files and gain measurements.
+A11e remains partial pending headphone listening. The full native suite completed
+with 427 tests, 2,124,517 checks and zero failures. Next eligible spike block is S19.

@@ -29,3 +29,17 @@ and S2.flac (stereo mixer capture on the built-in 44.1 kHz output). The mixer
 tap precedes device gain. A headphone listener still needs to report direction,
 occlusion, near/far loudness, roof filtering and independent volume changes
 including Master at the actual output. A11e remains open for those observations.
+
+## Application-output recording
+
+Repeated S1 and S2 while recording only the game process using ScreenCaptureKit
+at 48 kHz stereo. The first clip presents the same rifle sample on the left,
+right, distant left, and occluded left. The second plays a reference shot
+outdoors, indoors, after reducing Weather, and after reducing Master.
+[Positional recording](A11e-positional.flac) · [Rain and volume recording](A11e-rain.flac)
+
+For S2, aligned quarter-second samples from the output recording to the live
+left mixer channel after resampling to 44.1 kHz. At output times 4, 5 and 6 s
+the gain ratio was 1.000. At 9 and 10 s it was 0.200 (correlations ≥ 0.999).
+This confirms the Master setting attenuated the application output. Physical
+headphone listening remains pending.
