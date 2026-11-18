@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-A01 is complete. The owner requested this block only and asked to keep PR #223
+A01 and A02 are complete. The owner requested A02 only for this session and asked to keep PR #223
 open. Wait for explicit direction before starting any further block.
 
 The user also requested an organized plan made of blocks that can each be
@@ -50,7 +50,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A02** is next in plan order. It is on hold until the owner requests it.
+**A03** is next in plan order. It is on hold until the owner requests it.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -148,3 +148,11 @@ the host, compiler, native build flags and display access, with commands to repe
 each check. Make dry runs confirmed the compile and link settings. CoreGraphics
 reported one active display. A01 required no reviewer. A02 awaits the owner's
 instruction. [A01 environment manifest](docs/ogre/A01-environment.md)
+
+## A02 completion record · 2026-11-17
+
+Completed on `ogre-migration` from `77ffd70`. Traced the renderer interface
+through game frame assembly, submission, readback and CPU consumers. Verified
+the column-raycast and per-pixel paths by searching their definitions and
+callers across `src`. Source inspection only. No subagent review for this
+block. A03 awaits owner direction. [A02 renderer inventory](docs/ogre/A02-renderer-inventory.md)

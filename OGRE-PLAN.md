@@ -73,7 +73,7 @@ counting the seed checkboxes below is not an estimate for the whole migration.
 These blocks prepare evidence; they do not change rendering behavior.
 
 - [x] **A01** Record commit, compiler, OS, GPU, build flags and display access → baseline manifest is reproducible.
-- [ ] **A02** Inventory renderer inputs/outputs in `World3D.h` and `GameScene.cpp` → data ownership and CPU depth consumers listed.
+- [x] **A02** Inventory renderer inputs/outputs in `World3D.h` and `GameScene.cpp` → data ownership and CPU depth consumers listed.
 - [ ] **A03** Inventory all CLI/screenshot flags in `main.cpp` and the three viewer tools → compatibility checklist saved.
 - [ ] **A04** Launch the existing native build and test suite → commands and log paths recorded; failures remain explicit.
 - [ ] **A05** Inspect A04 results → actual pass/fail totals and pre-existing failures recorded without claiming GUI validation.
