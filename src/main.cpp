@@ -52,6 +52,7 @@
 //   --center                        start in the open middle of the map (screenshots)
 //   --classic                       draw the world with the old CPU raycaster instead of the GPU 3D renderer
 //   --weapon N                      start with weapon 0 rifle / 1 pistol (screenshots)
+//   --fixed-step                    advance screenshot simulation by exactly 1/60 second per frame
 //   --perf                          with --screenshot: print average ms per frame of each frame section (after 30 warm-up frames)
 
 #include <algorithm>
@@ -172,6 +173,7 @@ int main(int argc, char** argv) {
     attachmodel::preload();   // attachment model files load in the background while the window opens
     gunmodel::preload();      // and so do the gun model files
     const char* screenshotPath = nullptr;
+    bool fixedStep = false;
     int screenshotFrames = 120;
     GameOptions options;
     double yaw = 0;
@@ -262,6 +264,8 @@ int main(int argc, char** argv) {
             throwShot = true;
         } else if (std::strcmp(argv[i], "--center") == 0) {
             centerShot = true;
+        } else if (std::strcmp(argv[i], "--fixed-step") == 0) {
+            fixedStep = true;
         } else if (std::strcmp(argv[i], "--perf") == 0) {
             perf::enabled() = true;
         } else if (std::strcmp(argv[i], "--classic") == 0) {
@@ -571,7 +575,7 @@ int main(int argc, char** argv) {
             }
             const auto t0 = std::chrono::steady_clock::now();
             perf::Scope perfFrame("frame (wall)");
-            double dt = std::min(0.05, static_cast<double>(GetFrameTime()));
+            const double dt = scripted && fixedStep ? 1.0 / 60.0 : std::min(0.05, static_cast<double>(GetFrameTime()));
             menuTime += dt;
 
             switch (screen) {

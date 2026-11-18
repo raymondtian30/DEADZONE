@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **A11a**.
+The latest completed block is **A11b**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A11b** is next.
+**A11c** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -268,3 +268,7 @@ Ported the legacy opaque-surface fog integral and forward sun-scattering term fr
 ## A11a · 2026-11-18 · complete
 
 Live CGL and Metal target probes verified dimensions, scale transitions, samples and presentation. [Settings and observations](docs/ogre/A11a-targets.md). Next eligible block: **A11b**.
+
+## A11b · 2026-11-18 · complete
+
+Added opt-in fixed-step screenshot replay. Two independent rain runs matched in submitted camera, posed actor, weather and final PNG. [Replay evidence](docs/ogre/A11b-replay.md). Next eligible block: **A11c**.
