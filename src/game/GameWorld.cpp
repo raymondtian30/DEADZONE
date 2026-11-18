@@ -4,7 +4,6 @@
 
 #include "game/Game.h"
 #include "game/RayMath.h"
-#include "gfx/Canvas.h"
 #include "world/Materials.h"
 
 using namespace cfg;
@@ -1414,18 +1413,6 @@ double Game::leanZoom() const {
     return std::cos(r) + std::sin(r) * (longSide / shortSide);
 }
 
-// Apply the lean roll about the screen centre (the crosshair stays put).
-void Game::applyLeanRoll(Canvas& g) const {
-    double r = leanRoll();
-    if (r == 0) {
-        return;
-    }
-    double z = leanZoom();
-    g.translate(WIDTH / 2.0, HEIGHT / 2.0);
-    g.rotate(r);
-    g.scale(z, z);
-    g.translate(-WIDTH / 2.0, -HEIGHT / 2.0);
-}
 
 // Inverse of applyLeanRoll: the scene-space point that ends up at the given
 // true screen position.

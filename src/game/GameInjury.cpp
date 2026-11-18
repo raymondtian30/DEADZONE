@@ -5,7 +5,6 @@
 #include <cmath>
 
 #include "game/Game.h"
-#include "gfx/Canvas.h"
 
 using namespace cfg;
 
@@ -87,32 +86,3 @@ void Game::updateInjury(double dt) {
     }
 }
 
-// Without the lens shader (it failed to build): grey wash for the colour loss, darker edges for the tunnel and
-// the moment after a hit, and the drops as dark round spots, so being hurt still shows.
-void Game::drawInjuryFallback(Canvas& g, const lens::Params& p) const {
-    if (p.desat > 0.01f) {
-        g.setColor(RGBA(120, 120, 120, static_cast<int>(70 * p.desat)));
-        g.fillRect(0, 0, WIDTH, HEIGHT);
-    }
-    const float edge = std::min(1.0f, p.tunnel + p.dim + p.blur * 0.3f);
-    if (edge > 0.01f) {
-        for (int i = 0; i < 6; i++) {
-            const int inset = i * 28;
-            g.setColor(RGBA(0, 0, 0, static_cast<int>(40 * edge)));
-            g.setStroke(28);
-            g.drawRect(inset + 14, inset + 14, WIDTH - 2 * inset - 28, HEIGHT - 2 * inset - 28);
-        }
-        g.setStroke(1);
-    }
-    for (const injury::Drop& d : lensDrops.drops()) {
-        const double x = (d.x + 1) * 0.5 * WIDTH, y = (d.y + 1) * 0.5 * HEIGHT, r = d.r * HEIGHT * 0.5;
-        const int a = static_cast<int>(200 * d.alpha());
-        const RGBA c = d.kind == injury::BLOOD ? RGBA(110, 8, 6, a) : d.kind == injury::GRIME ? RGBA(60, 50, 40, a)
-                                                                                         : RGBA(200, 210, 220, a / 3);
-        g.setColor(c);
-        g.fillOval(x - r, y - r, r * 2, r * 2);
-        if (d.trail > 0.005f) {
-            g.fillRect(x - r * 0.3, y - d.trail * HEIGHT * 0.5, r * 0.6, d.trail * HEIGHT * 0.5);
-        }
-    }
-}

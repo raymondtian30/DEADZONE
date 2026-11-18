@@ -25,7 +25,6 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     kit = profile_.kit;   // the loadout last built (the menu sends it again on deploy)
     settings_.load(options.settingsPath);
     envChoice = options.env;
-    loadVisualAssets();
     loadSounds();
     loadLevel(options.layout);
 }

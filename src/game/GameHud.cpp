@@ -96,7 +96,7 @@ void Game::drawHeldItems(Canvas& g) {
         g.fillRect(bx + 48, HEIGHT - 176, 24, 62);
         g.fillRect(bx + 29, HEIGHT - 157, 62, 24);
     }
-    drawWristCompass(g);   // K (GameNavigation.cpp): in front of the gun, which is lowered for it
+    drawWristCompass(g);   // K (GameNavigationRender.cpp): in front of the gun, which is lowered for it
     drawGps(g);   // M with the REALISTIC HUD: held up in front of the lowered gun
 }
 
