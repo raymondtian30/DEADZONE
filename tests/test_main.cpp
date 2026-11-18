@@ -13,6 +13,7 @@
 #include <cmath>
 #include <set>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -8811,6 +8812,30 @@ TEST(animated_soldier_mesh_maps_into_gpu_world_axes) {
     CHECK(std::abs(gpu.v[0].y - 18) < 0.01);
     CHECK(std::abs(gpu.v[0].z - 30) < 0.01);
     CHECK(gpu.v[0].r == 70 && gpu.v[0].g == 80 && gpu.v[0].b == 90);
+}
+
+// The renderer must not depend on the Game class: gfx code takes plain data (SoldierTypes.h, World3D.h), so a
+// second renderer or a test build without the renderer stays possible (#208).
+TEST(gfx_sources_do_not_include_the_game_class) {
+    namespace fs = std::filesystem;
+    CHECK(fs::is_directory("src/gfx"));   // make test runs from the repo root
+    std::error_code ec;
+    int files = 0;
+    for (fs::directory_iterator it("src/gfx", ec), end; !ec && it != end; it.increment(ec)) {
+        std::ifstream in(it->path());
+        std::string line;
+        ++files;
+        while (std::getline(in, line)) {
+            const size_t first = line.find_first_not_of(" \t");
+            const bool directive = first != std::string::npos && line[first] == '#'
+                                   && line.find("include", first) != std::string::npos;
+            if (directive && line.find("game/Game.h") != std::string::npos) {
+                std::printf("  %s includes game/Game.h\n", it->path().string().c_str());
+                CHECK(false);
+            }
+        }
+    }
+    CHECK(files > 10);
 }
 
 TEST(gpu_soldier_bone_palette_animates_arms_and_crouch) {
