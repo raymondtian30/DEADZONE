@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S12**.
+The latest completed block is **S13**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S13** is next.
+**S14** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -252,3 +252,7 @@ Applied the three shipped 512×512 brick maps to the exported S09 wall using HLM
 ## S12 completion record · 2026-11-17
 
 Adapted the directional PCF/PSSM configuration from the pinned official Samples/2.0/ApiUsage/ShadowMapFromCode/ShadowMapFromCode.cpp. The exported brick wall casts onto a neutral diagnostic ground plane. White sun power 2.6, direction normalize(0.85,−1,0.4), neutral ambient 0.16. Three atlas regions: 2048 square at (0,0), 1024 square at (0,2048), 1024 square at (1024,2048). Used helper lambda 0.95 and shadow distance 2400 map units. Live PSSM boundaries were 1, 52.7526, 250.31 and 2400. Visually verified the wall casts a directional silhouette on the plane in s12/shadow.png; repeated the same camera and lighting with only the shadow node disabled (s12/no-shadow.png). The control clears the ground shadow. Sources and build recipe are in scratch s12; sun.log and control.log record the runs. The fixed camera verifies the cast shadow; camera motion across split boundaries remains untested. Next eligible block: **S13**.
+
+## S13 completion record · 2026-11-17
+
+Verified 24 simultaneous RGB pools of light on the neutral plane, arranged in four rows of six. The same perspective camera with the 24 point lights removed gave a dark plane (scratch s13/lit.png and off.png). Used Apple M3 Metal, OGRE-Next 3.0.0 HLMS PBS, 16×8 screen tiles, 24 depth slices, 96 lights per cluster, depth range 5–2000 map units, no decals or probes. Point lights have power 5, radius parameter 18, threshold 0.05, height 19 and spacing 140. The initial orthographic diagnostic showed only four clipped pools; perspective rendering passed. Source, build script and renderer logs are in scratch s13. Next eligible block: **S14**.

@@ -119,7 +119,7 @@ Use a scratch project outside this repo. No production renderer changes.
 - [x] **S10** Upload the remaining opaque subsets → map bounds and material grouping match S08.
 - [x] **S11** Apply one PBS material with correct color spaces → albedo/normal/roughness inputs inspected under neutral lighting.
 - [x] **S12** Add a sun and PSSM shadows from an official sample → one captured scene shows valid shadows and recorded settings.
-- [ ] **S13** Add 20+ point lights with clustered/Forward+ settings → actual visible lights and GPU configuration recorded.
+- [x] **S13** Add 20+ point lights with clustered/Forward+ settings → actual visible lights and GPU configuration recorded.
 - [ ] **S14** Identify the custom HLMS insertion point for height fog → minimal MSL piece compiles with a constant diagnostic output.
 - [ ] **S15** Port the height-fog calculation into that piece → matched-camera fog capture inspected against the baseline.
 - [ ] **S16** Add frame timing and a warm-up protocol to the scratch app → timing source and sample collection validated.
