@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S03a**.
+The latest completed block is **S04**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S04** is next.
+**S05** is next. Inspect the S04 build log before running a sample.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -216,3 +216,7 @@ Ran both configure commands from S02 on arm64. Each exited 1 before project gene
 Installed the S02 dependencies under the scratch prefix using Unix Makefiles, arm64, RelWithDebInfo and `-DCMAKE_SHARED_LINKER_FLAGS="-framework Foundation"` to resolve Remotery's Objective-C symbols. Installed Ninja 1.11.1.4 into the scratch venv. Used the S02 engine options with Ninja, RelWithDebInfo and build directory `metal-ninja`. The scratch-only `S03a-generator.patch` preserves CMake's resolved SDK path and guards the Xcode framework-header copying command that produced invalid Ninja syntax. Apply it from the engine checkout with `git apply ../S03a-generator.patch` when reproducing from the clean pin. Export the scratch tools/bin on PATH first.
 
 Verified the generated compiler flags specify arm64 and the Command Line Tools SDK. Ninja parsed the graph and listed RenderSystem_Metal and Sample_Tutorial00_Basic. Logs under the S02 scratch root include S03a-deps-retry.log, S03a-engine-final.log and S03a-targets.log. Next eligible block: **S04**.
+
+## S04 completion record · 2026-11-17
+
+Launched `tools/bin/cmake --build metal-ninja --parallel 6` from the S02 scratch root as detached PID 82603. Verified the live CMake process and 39 of 1155 Ninja build steps logged, including compiled OgreMain objects. Build output streams to `S04-build.log` and the launch PID is in `S04-build.pid` beside it. Next eligible block: **S05**. Inspect the log for the final result before launching the supplied Metal sample.
