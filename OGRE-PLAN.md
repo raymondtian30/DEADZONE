@@ -127,8 +127,12 @@ Use a scratch project outside this repo. No production renderer changes.
 - [x] **S18** Verify current OGRE-Next Emscripten support from official sources → dated evidence and limitations recorded, not inferred from absence of a sample.
 - [x] **S19** Inspect SDL/windowing, direct miniaudio, image decoding, fonts and PNG export options → proposed platform ownership and dependencies documented.
 - [x] **S20** Assess Linux shader/backend work and packaging → untested items distinguished from verified support.
-- [ ] **S21 — conditional** If Metal/customization is unsuitable, specify a small OGRE 1.x comparison → added 30-minute comparison blocks and decision questions listed.
-- [ ] **S22** Write the spike report → build steps, captures, lights, custom fog, timings, web findings and remaining risks linked.
+- [x] **S21 — conditional** If Metal/customization is unsuitable, specify a small OGRE 1.x comparison → added 30-minute comparison blocks and decision questions listed.
+  - Comparison specified at the owner's request. Run the following blocks only if a review identifies a reproducible Metal or customization blocker. Record the failing fixture and required behavior first. Each block is approximately 30 minutes.
+  - [ ] **S21a — conditional** Pin an OGRE 1.x revision, identify its supported macOS backend, and build/run a minimal arm64 window in a separate scratch directory. Which backend actually presents on the same M3? Save configure flags, log and capture, or the first blocking error.
+  - [ ] **S21b — conditional** Reproduce the failing case using the S08 geometry subset and S15 camera where applicable. Does 1.x satisfy the same requirement through a supported shader or backend interface? Save paired captures, shader sources and required engine patches.
+  - [ ] **S21c — conditional** Compare both paths on that fixture. What build, shader maintenance and platform costs would switching introduce? Record differences in workload and presentation before interpreting timings. Deliver a retain/switch/defer recommendation for S26, including any unresolved evidence.
+- [x] **S22** Write the spike report → build steps, captures, lights, custom fog, timings, web findings and remaining risks linked.
 - [ ] **S23** Ask one subagent to review architecture/platform conclusions → findings reference the report and source evidence.
 - [ ] **S24** Ask an independent subagent to review validation/performance claims → unsupported claims and missing comparisons listed.
 - [ ] **S25** Resolve review findings through child blocks and revise the estimate → each finding has a disposition and evidence.

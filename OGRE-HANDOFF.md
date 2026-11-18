@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S20**.
+The latest completed block is **S22**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S22** is next.
+**S23** is next. Review the [spike report](docs/ogre/S22-spike-report.md) against its linked sources.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -317,3 +317,11 @@ Traced window/input, audio, CPU image, text and screenshot consumers and the pin
 ## S20 · 2026-11-18 · complete
 
 Assessed pinned GL3Plus/GLX and Vulkan/XCB build paths, GLSL fog insertion and pass guards, shader parity cases, Linux package contents and clean-host checks. [Linux assessment and verification scope](docs/ogre/S20-linux.md). Linux runtime is untested. S21 is conditional and stays unchecked: the Metal/customization spike has not shown a disqualifying result. A11e headphone listening is still open. Next eligible block: **S22**.
+
+## S21 · 2026-11-18 · comparison specified
+
+Added conditional S21a–c to the plan with separate build, failing-fixture and decision checks. S05/S06 presented on M3 Metal and S14/S15 exercised the PBS hook and matched-camera fog. No concrete failure currently triggers a 1.x run. The specification is complete and the comparison blocks remain dormant pending a reproducible blocker. Next eligible block: **S22**.
+
+## S22 · 2026-11-18 · complete
+
+The [spike report](docs/ogre/S22-spike-report.md) collects the working Metal build path, paired shadow/light/fog captures, host timings, platform findings and remaining risks. Checked the report’s local links, heading anchors and scratch capture files. Recomputed all six reported timing ranges from the 210 measured frames in each of ten S17 runs. This documentation pass used the recorded experiments. S23 architecture/platform review is next, followed by independent S24 validation/performance review. S26 owner acceptance remains open.
