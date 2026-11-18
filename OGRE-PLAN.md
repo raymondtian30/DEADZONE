@@ -124,7 +124,7 @@ Use a scratch project outside this repo. No production renderer changes.
 - [x] **S15** Port the height-fog calculation into that piece → matched-camera fog capture inspected against the baseline.
 - [x] **S16** Add frame timing and a warm-up protocol to the scratch app → timing source and sample collection validated.
 - [x] **S17** Measure one map using A06's resolution/camera → median and tail times, hardware and feature differences recorded.
-- [ ] **S18** Verify current OGRE-Next Emscripten support from official sources → dated evidence and limitations recorded, not inferred from absence of a sample.
+- [x] **S18** Verify current OGRE-Next Emscripten support from official sources → dated evidence and limitations recorded, not inferred from absence of a sample.
 - [ ] **S19** Inspect SDL/windowing, direct miniaudio, image decoding, fonts and PNG export options → proposed platform ownership and dependencies documented.
 - [ ] **S20** Assess Linux shader/backend work and packaging → untested items distinguished from verified support.
 - [ ] **S21 — conditional** If Metal/customization is unsuitable, specify a small OGRE 1.x comparison → added 30-minute comparison blocks and decision questions listed.

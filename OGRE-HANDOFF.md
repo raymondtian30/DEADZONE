@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S17**.
+The latest completed block is **S18**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S18** is next.
+**S19** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -296,3 +296,7 @@ S17 requires the scratch timing prerequisite. In ~/Developer/deadzone-ogre-spike
 ## S17 · 2026-11-18 · complete
 
 Measured five interleaved pairs on AC, with the A06 camera and Retina dimensions, after validating the S16 timer. Verified 210 warm samples for each of ten processes. Documented presentation settings and the omitted Metal features. [Per-run median, p95, p99, maximum and raw frames](docs/ogre/S17-compound.md). Next eligible block: **S18**.
+
+## S18 · 2026-11-18 · complete
+
+Checked official OGRE-Next v3.0.0 and November 15 master source plus the maintainer WebGPU discussion. Emscripten selects GLES2, whose target registration is explicitly skipped on both revisions. No browser runtime claim. [Dated findings and pinned upstream links](docs/ogre/S18-emscripten.md). A11e listening remains open independently. Next eligible block: **S19**.
