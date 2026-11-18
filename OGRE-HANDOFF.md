@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S13**.
+The latest completed block is **S14**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S14** is next.
+**S15** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -256,3 +256,7 @@ Adapted the directional PCF/PSSM configuration from the pinned official Samples/
 ## S13 completion record · 2026-11-17
 
 Verified 24 simultaneous RGB pools of light on the neutral plane, arranged in four rows of six. The same perspective camera with the 24 point lights removed gave a dark plane (scratch s13/lit.png and off.png). Used Apple M3 Metal, OGRE-Next 3.0.0 HLMS PBS, 16×8 screen tiles, 24 depth slices, 96 lights per cluster, depth range 5–2000 map units, no decals or probes. Point lights have power 5, radius parameter 18, threshold 0.05, height 19 and spacing 140. The initial orthographic diagnostic showed only four clipped pools; perspective rendering passed. Source, build script and renderer logs are in scratch s13. Next eligible block: **S14**.
+
+## S14 completion record · 2026-11-17
+
+Registered an additional PBS shader-library archive with HeightFog_piece_ps.metal defining custom_ps_posExecution. The stock Metal PixelShader_ps.metal expands this hook after DefaultBodyPS and before return. The colour-only piece writes constant magenta to outPs_colour0.xyz and excludes shadowcaster/depth-only permutations. Verified the assignment in two generated Metal fragment shaders, successful Apple M3 shader compilation in s14/diagnostic.log, and magenta geometry with unaffected background in s14/diagnostic.png. Scratch s14/pieces, generated and main.mm preserve the hook and shader evidence. Next eligible block: **S15**.
