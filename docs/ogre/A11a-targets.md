@@ -17,7 +17,9 @@ load. Historical A06/A08 logs did not collect the governor trace.
 The opaque Metal spike rendered directly into a fixed 2400 × 1600 single-sample
 drawable in a 1200 × 800 point window. No intermediate resolve or adaptive
 scaling. The live window reported vsync=0, interval=1 even with the creation
-option vsync=true. S15 previously used a smaller 1800 × 1200 target.
+option vsync=true. The underlying CAMetalLayer reported displaySyncEnabled=1
+and maximumDrawableCount=3 in s17/protocol.log. App submission intervals
+cannot establish the displayed frame rate. S15 previously used a smaller 1800 × 1200 target.
 The protocols therefore differ in both presentation and scene workload.
 
 Local raw evidence is in build/ogre-baseline/followup/a.log and

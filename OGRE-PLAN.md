@@ -100,7 +100,7 @@ Follow-up blocks from the independent A11 review. S01–S03 may proceed.
 - [x] **A11c** Instrument through EndDrawing and verify exactly 210 post-warmup wall intervals, excluding screenshot export, before applying A10 budgets.
 - [x] **A11d** Capture unobstructed alternate views for Town, Harbor and Complex.
 - [ ] **A11e** Exercise A09 interaction and listening fixtures and record observations before claiming parity.
-- [ ] **A11f** Independently re-review the evidence from A11a–e before accepting baseline comparisons.
+- [x] **A11f** Independently re-review the evidence from A11a–e before accepting baseline comparisons.
 
 ## S — Isolated OGRE/Metal evaluation
 

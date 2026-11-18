@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **A11d**.
+The latest completed block is **A11f**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A11f** is next.
+**S16** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -284,3 +284,7 @@ Captured and visually inspected day/clear and day/fog from the default spawn on 
 ## A11e · 2026-11-18 · partial
 
 Exercised all twelve A09 cases. Inspected ten visual sequences and logged both live audio fixtures. The listening device reported MacBook Air Speakers. Headphone observations and end-output Master Volume confirmation remain open (one listening block). [Fixture results and evidence](docs/ogre/A11e-fixtures.md). Next eligible block: **A11f**.
+
+## A11f · 2026-11-18 · complete
+
+Independent read-only game reviewer inspected 646f37d..fd3381b, the raw logs, images and pose arrays. Recomputed the 210-frame mean (20.333730 ms) and inspected the alternate views and ten interaction strips. Added the native CAMetalLayer settings alongside OGRE flags and clarified S2 relocation, settings calls and unresolved C1/W2 visual details. Focused re-review passed. A11a–d are accepted for their documented uses. A11e remains partial pending headphone/device-output listening. Full parity and budget acceptance remain open. Next eligible block: **S16**.

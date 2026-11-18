@@ -15,11 +15,11 @@ The contact sheet labels use zero-based frame indices.
 | C1 | Framed a live soldier beside cover and strafed past a brick corner. His stance changed and the corner hid him. The small capture does not resolve hand contact with the weapon throughout the gait. |
 | C2 | Killed the framed soldier at frame 30. The body buckled and fell, ending on the yellow road marking. |
 | W1 | Fired the loaded rifle then reloaded at frame 48. The hand brought the magazine up, the count returned to 30 and the gun returned to ready. |
-| W2 | Held aim from frame 25 and fired at 85. The scope moved to center and the magazine count dropped. The pictured frames resolve the aimed pose, not the muzzle flash. |
+| W2 | Held aim from frame 25 and fired at 85. The scope moved to center and the magazine count dropped. The stills resolve the aimed pose. Recoil, flash and recovery need closer frame sampling. |
 | U1 | Clicked the four tab labels in sequence. The Map, Loadout, Character and Gunsmith panels each appeared with the corresponding selected tab. |
 | U2 | Dragged a spare flash onto empty belt slot 3 and reopened the bag. Counts changed from five spares to four and slot 3 retained item 1 after reopening. |
 | S1 | Played the same rifle sample at (4020,4380). At listener (4099,4585), turning reversed pan from −0.9 to +0.9 at gain 0.845. At (4254,5197) gain dropped to 0.458. At (4240,4380) the occlusion flag selected muffled playback, gain 0.581. |
-| S2 | Captured the rain mix outdoors, then indoors as the roof blend approached 1, then lowered Weather to 0.15 and Master to 0.20. A fixed local rifle sample played in each condition. |
+| S2 | Relocated the player from an outdoor point to an indoor point and captured the mix as the roof blend approached 1, then applied Weather 0.15 and Master 0.20 through Game::setSettings. A fixed local rifle sample played in each condition. |
 
 [Ten live interaction sequences](A11e-interactions.jpg)
 
