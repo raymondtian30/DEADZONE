@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **A11c**.
+The latest completed block is **A11d**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**A11d** is next.
+**A11e** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -276,3 +276,7 @@ Added opt-in fixed-step screenshot replay. Two independent rain runs matched in 
 ## A11c · 2026-11-18 · complete
 
 Closed wall timing after EndDrawing and before PNG export. Verified 210 frame IDs and agreement between their mean and the section report. [Run details](docs/ogre/A11c-wall-time.md). Next eligible block: **A11d**.
+
+## A11d · 2026-11-18 · complete
+
+Captured and visually inspected day/clear and day/fog from the default spawn on seed 1, layouts 3, 4 and 8, with --fixed-step --frames 240. The clear/fog pairs show distant buildings behind the Town trees, the Harbor perimeter beyond rocks and an open Complex approach with shrubs. [Six alternate views](docs/ogre/A11d-alternate.jpg). Full 2400 × 1600 PNGs are in build/ogre-baseline/followup/{Town,Harbor,Complex}-{clear,fog}.png. Next eligible block: **A11e**.
