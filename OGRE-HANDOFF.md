@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **A11**.
+The latest completed block is **S01**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S01** is next.
+**S02** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -198,3 +198,7 @@ Drafted [performance, memory and visual thresholds](docs/ogre/A10-acceptance-thr
 ## A11 completion record · 2026-11-17
 
 Independent reviewer inspected 6cabeb9 and verified the original PNG hashes and perf logs for all 108 unique A08 cases. Three high-priority gaps affect comparisons. GameWorld3D.cpp applies smoothGov_.scale while main.cpp requests HiDPI, MSAA and vsync. Wall-clock updateGame(dt) lets actors and weather diverge even at the same seed and frame count. The final perf report runs inside the final wall timer scope. Lower-priority gaps include wall-facing views in three layouts and the empty A09 observation sheet. A11a–f track repairs and focused re-review. This review included no new gameplay, visual or listening test. S26 remains open. Next eligible block: **S01**.
+
+## S01 completion record · 2026-11-17
+
+Pinned the v3.0.0 release and dependency package by full Git revision. Verified remote refs and inspected upstream build guidance, package inventory and COPYING. See [source selection](docs/ogre/S01-source-selection.md). Next eligible block: **S02**.
