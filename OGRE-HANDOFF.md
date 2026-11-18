@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S07**.
+The latest completed block is **S08**.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S08** is next.
+**S09** is next.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -232,3 +232,7 @@ Built a standalone arm64 C++17/Objective-C++ application from s06/main.mm using 
 ## S07 completion record · 2026-11-17
 
 Recorded the byte layout, units, axis conversion, ownership and validation rules in [the temporary format](docs/ogre/S07-map-format.md). Checked field order against w3d::Vert and the static submission against GameWorld3D.cpp. Next eligible block: **S08**.
+
+## S08 completion record · 2026-11-17
+
+Exported layout 0, seed 1 using the S07 arguments from the unmodified arm64 game (binary SHA-256 5ec504cb8c3402b52033fb9f0a267a814f9541ffea161709e490a2f56a098cd1; src and assets match e423eba). LLDB stopped at the first instruction of setStatic, measured the two libc++ vectors and scanned their in-process position bounds before copying the payload. The game resumed and exited 0. A separate reader validated file length, floats, indices and exact agreement with the live counts and bounds: 466837 vertices, 921900 indices, min (−6000, −6000, −15.958105087280273), max (14000, 14784, 543.4757690429688). Scratch s08 contains export.lldb, export.py, source.json, source.png, validate.py, validated.log and compound.dzm (SHA-256 a39eca430ff3aa9ed27175b7291ebe9346e27c510a161f0b8f16482be8b71036). The histogram includes 2240 mixed plastic/rubber triangles; retain per-vertex materials for later grouping. Next eligible block: **S09**.
