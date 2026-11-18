@@ -13,7 +13,7 @@ const char* modeName(int m) {
 Params params(int mode, double ads01, bool thirdPerson, double time) {
     Params p;
     p.time = static_cast<float>(time);
-    // The vignette is the one the screen had before the lens (GameFx applyVignette), so OFF looks as it did.
+    // The vignette is the one the screen had before the lens (GameOverlays applyVignette), so OFF looks as it did.
     const double aim = thirdPerson ? 0.0 : std::max(0.0, std::min(1.0, ads01));
     p.vigR0 = static_cast<float>(0.62 - 0.24 * aim);
     p.vigR1 = static_cast<float>(1.38 - 0.25 * aim);

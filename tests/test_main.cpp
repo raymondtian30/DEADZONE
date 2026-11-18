@@ -8838,6 +8838,33 @@ TEST(gfx_sources_do_not_include_the_game_class) {
     CHECK(files > 10);
 }
 
+// The simulation files R03b took the drawing out of: none includes the canvas or loads an image.
+TEST(simulation_sources_do_not_draw_or_load_images) {
+    const char* files[] = {"src/game/GameCombat.cpp", "src/game/GameFx.cpp", "src/game/GameHeli.cpp",
+                           "src/game/GameInjury.cpp", "src/game/GameNavigation.cpp", "src/game/GameStages.cpp",
+                           "src/game/GameWorld.cpp", "src/game/GameInit.cpp", "src/game/HeliModel.h"};
+    for (const char* f : files) {
+        std::ifstream in(f);
+        CHECK(in.good());   // make test runs from the repo root
+        std::string line;
+        int lines = 0;
+        while (std::getline(in, line)) {
+            ++lines;
+            const size_t first = line.find_first_not_of(" \t");
+            if (first == std::string::npos || line.compare(first, 2, "//") == 0) {
+                continue;
+            }
+            // Any mention of the canvas outside a comment (an include, a Canvas& or Canvas* parameter).
+            if (line.find("Canvas") != std::string::npos || line.find("loadPixelImage(") != std::string::npos
+                || line.find("loadVisualAssets(") != std::string::npos) {
+                std::printf("  %s: %s\n", f, line.c_str());
+                CHECK(false);
+            }
+        }
+        CHECK(lines > 10);
+    }
+}
+
 TEST(gpu_soldier_bone_palette_animates_arms_and_crouch) {
     SoldierPose idle;
     idle.idle = 0;
@@ -9311,7 +9338,7 @@ TEST(lens_params_off_subtle_full_and_aim_vignette) {
     CHECK(sub.on && full.on);
     CHECK(sub.distortion > 0 && full.distortion > sub.distortion && full.distortion < 0.06f);   // subtle, even at FULL
     CHECK(full.aberration > sub.aberration && full.glare >= sub.glare && full.dirt > sub.dirt);
-    // The off vignette is the one the screen always had (GameFx applyVignette): 120/255 at the hip.
+    // The off vignette is the one the screen always had (GameOverlays applyVignette): 120/255 at the hip.
     CHECK(std::fabs(off.vigMax - 120 / 255.0f) < 1e-4f && std::fabs(off.vigR0 - 0.62f) < 1e-5f);
     // Down the sights it closes in and darkens; not in third person.
     const lens::Params aimed = lens::params(lens::LENS_FULL, 1, false, 0);

@@ -354,6 +354,7 @@ int main(int argc, char** argv) {
     } else {
         Audio audio;   // never initialised: silent
         Game game(audio, "assets", o);
+        game.loadVisualAssets();
         game.newLevel(o.layout);
         if (outside) game.standOutsideStoreyBuilding();
         if (center) game.moveToCenter();
