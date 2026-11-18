@@ -1,0 +1,137 @@
+# OGRE migration handoff
+
+Updated: 2026-11-17. Working branch: `ogre-migration`.
+Plan: [OGRE-PLAN.md](OGRE-PLAN.md).
+Issue: [#222](https://github.com/raymondtian30/DEADZONE/issues/222).
+
+## Current state
+
+Planning only. No OGRE dependency has been installed, spike run, engine selected
+or rendering implementation changed in this work. All execution blocks in the
+plan start unchecked. Creating the branch and planning PR does not accept the
+spike or close #222.
+
+The user requested a dedicated branch, a plan and an OGRE handoff, pushed in their
+own PR. The requested branch name is `ogre-migration`. Keep this planning PR open
+for review; this task does not include merging it or starting the migration.
+
+The user also requested an organized plan made of blocks that can each be
+completed in roughly 30 minutes. Preserve that structure when revising the plan.
+If a block outgrows that time, record progress and split its remaining work into
+named child blocks rather than silently extending the task.
+
+## Repository snapshot
+
+- Planning base: `0e0aae511cd7ce9b76c23958afc227d71852c531`, version 11.73.1.
+- `origin/main` was fetched and confirmed up to date before branching.
+- A pre-existing local change to `CLAUDE.md` was preserved. Exclude it from this
+  PR and from future staging unless the user explicitly requests that file.
+- The native build uses Make/C++17/raylib; tests currently link renderer objects
+  and raylib. The renderer-seam work in #208 must separate those dependencies.
+- `w3d::MeshData`/`View`/`SkinActor` provide a useful starting boundary, but world
+  drawing still feeds CPU-clipped sprites/effects through scene readback.
+- OGRE-Next with Metal is the candidate, not an approved engine decision.
+- This planning work does not bump the game version or create a release.
+
+## Read before continuing
+
+1. `CLAUDE.md`, then this file and `OGRE-PLAN.md`.
+2. Current #222 and [#208](https://github.com/raymondtian30/DEADZONE/issues/208).
+3. `PROGRESS.md`, `IMPROVEMENTS.md` and `KNOWN_ISSUES.md` for existing behavior,
+   limitations and completed work. Historical descriptions can be stale; inspect
+   the current source before relying on them.
+4. `.claude/agents/game-reviewer.md` before assigning a reviewer subagent.
+
+## Next execution block
+
+**A01:** record the current commit, compiler, OS/GPU, build options and available
+display. Timebox to approximately 30 minutes. Save a reproducible environment
+manifest, record evidence below and mark A01 complete only after checking it.
+Then choose an eligible block using the dependency rules below.
+
+Execution resumes only when the user requests work beyond the planning PR.
+The spike belongs in a scratch project outside this repository. Gate S requires
+the accepted report and the owner's engine/web decisions before implementation.
+If go, create phase issues and finish the renderer seam before adding the
+production backend. Do not install dependencies or claim runtime verification
+merely to complete this documentation task.
+
+## Dependency order and review checkpoints
+
+- A01–A11 establish baseline evidence. Baseline captures need a display.
+- S01–S25 evaluate the engine; S26 records the owner's decision. Use completed
+  baseline cases for comparisons and wait for baseline review before the report.
+- R01–R12 follow Gate S; R12 must verify the seam before production integration.
+- P establishes platform/Canvas ownership before W's production world frame.
+- W precedes E/C/F integration. Independent feature blocks can run in parallel
+  once their shared data, lifetime and shader interfaces are agreed.
+- V needs the integrated features and resolves final review findings before
+  removing the desktop legacy renderer. Revalidate after removal.
+- Within a phase, follow the data/build dependency implied by each block; repeat
+  instances and repair blocks must be enumerated explicitly before ticking their
+  parent category complete.
+
+Planned subagent reviews: A11, S23/S24, R12, P17, W12, E08, C10, F07 and V13.
+Use independent architecture/platform and validation reviewers at the spike and
+release gates. Give each reviewer exact scope, commit/diff, artifacts, commands
+run and known limits. Every accepted finding needs a repair and focused re-review.
+No subagent reviews were run as part of creating these planning documents.
+
+## Working commands
+
+Run from the repository root. These are restart/reference commands, not claims
+that the build, tests or screenshot were run during planning.
+
+```sh
+git status --short --branch
+git log -1 --format='%H %s'
+gh pr view ogre-migration --json url,state,headRefName,baseRefName
+gh issue view 222
+gh issue view 208
+make
+make test
+mkdir -p build/ogre-baseline
+build/fpsgame --screenshot build/ogre-baseline/layout0-day-clear.png --layout 0 --seed 1 --time 0 --weather 0 --frames 240 --perf
+```
+
+The screenshot command requires a working display. Choose and record identical
+camera, output resolution, seed, frame count and warm-up for backend comparisons.
+Inventory the complete supported screenshot flags in `src/main.cpp`; the command
+above is only a baseline example. Do not use future renderer flags until they exist.
+
+## Evidence and open decisions
+
+Planning verification: current issue and relevant source/build boundaries read;
+plan and handoff checked for block structure, relative links and whitespace.
+No game build, tests, captures, performance measurements or audio checks were
+performed for this documentation-only change. Historical test totals are not
+current verification. The PR description records final repository checks.
+
+Still open: pinned OGRE revision; scratch location; platform/font/image choices;
+accepted performance/memory budgets; engine choice; web divergence policy;
+Linux backend/custom-shader coverage; tooling replacement decisions.
+
+The previous conversational AI-assisted estimate is provisional. Re-estimate
+after the measured spike and review repairs; there is no verified conversion
+from these seed blocks to a completion date.
+
+## Update after every work block
+
+Append one entry per approximately 30-minute block, including unsuccessful or
+partial blocks. Update the plan checkboxes only when their completion checks pass.
+
+```text
+Date/session:
+Block ID and instance (for example W04-brick):
+Branch/worktree and starting commit:
+Result: complete | partial | blocked
+Files changed / running commands or process IDs:
+Verification commands and actual results:
+Evidence: capture/log/report paths, hardware, display and limitations
+Review: reviewer, findings, repairs, re-review status (or not reviewed)
+Open decisions / blocker:
+Next eligible block, or new 30-minute child blocks:
+```
+
+Keep the next action precise enough for another session to start immediately.
+Preserve source/build/runtime distinctions, review findings and unresolved gates.

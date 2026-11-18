@@ -1,0 +1,237 @@
+# OGRE migration plan
+
+Planning snapshot: 2026-11-17. Branch: `ogre-migration`.
+Tracking: [#222](https://github.com/raymondtian30/DEADZONE/issues/222),
+[renderer seam #208](https://github.com/raymondtian30/DEADZONE/issues/208).
+Session state and restart instructions: [OGRE-HANDOFF.md](OGRE-HANDOFF.md).
+
+## Scope and decision gates
+
+Evaluate OGRE-Next on Apple Silicon with Metal first. OGRE 1.x is an alternative
+if the spike exposes a concrete reason to compare it. Development stays C++17,
+code-first in VS Code, with procedural maps. Preserve simulation, AI, collision,
+navigation, combat, settings and save compatibility.
+
+This PR contains planning documents only. The engine decision is pending.
+Per #222, build the evaluation in a scratch project outside this repository;
+no migration implementation reaches `main` until the spike is accepted. Record
+the owner's engine and web-build decisions before starting implementation.
+If the decision is go, create follow-up phase issues with acceptance criteria;
+complete the renderer seam first. A no-go still produces a useful spike report.
+
+Keep the legacy renderer available during validation. Initially propose retaining
+the existing CPU raycaster for web, subject to the owner's decision. Linux follows
+the macOS prototype. Do not assume OGRE improves assets or guarantees better speed.
+
+## How the 30-minute blocks work
+
+**Each checkbox below is one approximately 30-minute work block.** Select one
+eligible block, work on that specific result, verify it, and update the handoff.
+The IDs are stable so another session can resume without reconstructing the plan.
+
+- Each block has a small output and a completion check after the arrow. Tick it
+  only when that check passes; record evidence and any limits in the handoff.
+- At about 30 minutes, record the exact state. If unfinished, leave the parent
+  unchecked and add named child blocks such as `S08a` and `S08b`, each with its own
+  small output. Do not quietly turn one block into a multi-hour task.
+- Dependency builds may run longer than a block. Separate configure, launch,
+  inspect and repair blocks; record the running command/process before switching
+  tasks. Keep communicating while builds and tests run.
+- Entries marked **repeat** are templates: create a separate checkbox and evidence
+  record for every named material, effect, weapon family, platform or scenario.
+  Completing one instance does not complete the category.
+- Review blocks include reporting only. Each accepted finding becomes a separate
+  repair block, followed by a focused re-review. Add blocks as evidence reveals
+  work; the list is a starting decomposition, not a fixed price or total duration.
+- Use separate implementation branches/worktrees for parallel work. Assign one
+  writer per file/interface. Subagents read `CLAUDE.md` first; reviewers also read
+  `.claude/agents/game-reviewer.md`. Parallelize after interfaces are agreed.
+- Persist phase evidence under `docs/ogre/` when implementation begins; keep large
+  captures, logs, dependencies and build products outside tracked source and link
+  their artifact location. Do not commit credentials or machine-specific paths.
+
+The earlier AI-assisted schedule was provisional, not a measured delivery rate.
+Issue #222 estimates 3–6 weeks for its spike and 6–12 months for a solo full
+migration. Re-estimate from completed blocks, compiler/runtime findings and review
+repairs after the spike. Include integration, repeat instances and verification;
+counting the seed checkboxes below is not an estimate for the whole migration.
+
+## A — Baseline and acceptance agreement
+
+These blocks prepare evidence; they do not change rendering behavior.
+
+- [ ] **A01** Record commit, compiler, OS, GPU, build flags and display access → baseline manifest is reproducible.
+- [ ] **A02** Inventory renderer inputs/outputs in `World3D.h` and `GameScene.cpp` → data ownership and CPU depth consumers listed.
+- [ ] **A03** Inventory all CLI/screenshot flags in `main.cpp` and the three viewer tools → compatibility checklist saved.
+- [ ] **A04** Launch the existing native build and test suite → commands and log paths recorded; failures remain explicit.
+- [ ] **A05** Inspect A04 results → actual pass/fail totals and pre-existing failures recorded without claiming GUI validation.
+- [ ] **A06** Capture one fixed seed/camera with `--perf` → image, resolution, warm-up and section timings saved.
+- [ ] **A07** Expand the baseline manifest for layouts 0–8, times 0–2 and weather 0–3 → 108 labeled cases with identical capture settings specified.
+- [ ] **A08 — repeat per small capture batch** Run and inspect a subset of A07 → every completed case has its command, capture and timings.
+- [ ] **A09** List behavior fixtures for floors/stairs, transparent objects, actors, weapons, UI and audio → each has an observable expected result.
+- [ ] **A10** Draft performance and visual acceptance thresholds from A06/A08 → proposed median/tail frame-time budgets, memory limits and intended visual changes documented.
+- [ ] **A11** Have a subagent review the baseline and scope → missing cases, assumptions and blockers reported with evidence.
+
+## S — Isolated OGRE/Metal evaluation
+
+Use a scratch project outside this repo. No production renderer changes.
+
+- [ ] **S01** Choose and pin an OGRE-Next revision; inspect official build/license guidance → revision, dependency list and source links recorded.
+- [ ] **S02** Fetch scratch dependencies and write explicit CMake options → source locations and configuration command recorded.
+- [ ] **S03** Configure the Apple Silicon Metal build → configure log saved, or first failure isolated into a repair block.
+- [ ] **S04** Launch the OGRE build → build log and process recorded; long-running compilation continues separately.
+- [ ] **S05** Inspect build results and run a supplied Metal sample → actual rendered output and backend log verified, or blocker recorded.
+- [ ] **S06** Build a minimal scratch application using the pinned revision → window lifecycle and clean shutdown observed.
+- [ ] **S07** Specify a temporary generated-map export format → explicit fields, indices, units and ownership documented.
+- [ ] **S08** Export one fixed map in the scratch workflow → counts and bounds match the unmodified game's generated data.
+- [ ] **S09** Upload one opaque mesh subset → winding, normals and coordinate axes verified in a capture.
+- [ ] **S10** Upload the remaining opaque subsets → map bounds and material grouping match S08.
+- [ ] **S11** Apply one PBS material with correct color spaces → albedo/normal/roughness inputs inspected under neutral lighting.
+- [ ] **S12** Add a sun and PSSM shadows from an official sample → one captured scene shows valid shadows and recorded settings.
+- [ ] **S13** Add 20+ point lights with clustered/Forward+ settings → actual visible lights and GPU configuration recorded.
+- [ ] **S14** Identify the custom HLMS insertion point for height fog → minimal MSL piece compiles with a constant diagnostic output.
+- [ ] **S15** Port the height-fog calculation into that piece → matched-camera fog capture inspected against the baseline.
+- [ ] **S16** Add frame timing and a warm-up protocol to the scratch app → timing source and sample collection validated.
+- [ ] **S17** Measure one map using A06's resolution/camera → median and tail times, hardware and feature differences recorded.
+- [ ] **S18** Verify current OGRE-Next Emscripten support from official sources → dated evidence and limitations recorded, not inferred from absence of a sample.
+- [ ] **S19** Inspect SDL/windowing, direct miniaudio, image decoding, fonts and PNG export options → proposed platform ownership and dependencies documented.
+- [ ] **S20** Assess Linux shader/backend work and packaging → untested items distinguished from verified support.
+- [ ] **S21 — conditional** If Metal/customization is unsuitable, specify a small OGRE 1.x comparison → added 30-minute comparison blocks and decision questions listed.
+- [ ] **S22** Write the spike report → build steps, captures, lights, custom fog, timings, web findings and remaining risks linked.
+- [ ] **S23** Ask one subagent to review architecture/platform conclusions → findings reference the report and source evidence.
+- [ ] **S24** Ask an independent subagent to review validation/performance claims → unsupported claims and missing comparisons listed.
+- [ ] **S25** Resolve review findings through child blocks and revise the estimate → each finding has a disposition and evidence.
+- [ ] **S26** Present the report for the owner's decision → engine choice, accepted budgets, web policy and go/no-go recorded.
+
+**Gate S:** S26 must record acceptance before implementation blocks below begin.
+Publishing a planning PR does not satisfy this gate or close #222.
+
+## R — Renderer seam, first implementation phase (#208)
+
+- [ ] **R01** Create one follow-up issue per implementation phase → issue links and scoped acceptance checks added to this plan/handoff.
+- [ ] **R02** Inventory test linkage and renderer calls reachable from tests → proposed simulation/mesh versus renderer target split documented.
+- [ ] **R03** Extract `SoldierPose`/`SoldierLook` into a small plain-data header → `src/gfx/` no longer needs `game/Game.h` for those types.
+- [ ] **R04** Partition source lists for simulation, mesh generation and rendering → dry-run build shows deliberate target membership.
+- [ ] **R05** Isolate the tests' WAV decoding dependency → sound tests retain coverage without requiring a graphics context.
+- [ ] **R06** Wire the headless test target to the partitioned sources → linker inputs exclude GPU renderer objects or document unavoidable exceptions.
+- [ ] **R07** Add a field-by-field `MeshData` hash utility for tests → vertices/indices/material fields covered without hashing struct padding.
+- [ ] **R08** Record pre-refactor hashes for layouts 0–8, seed 1 → all nine reference hashes saved before builder edits.
+- [ ] **R09 — repeat per helper** Extract one category from `buildWorldMesh` → helper is about 200 lines or less and has focused bounds/count coverage.
+- [ ] **R10** Turn `buildWorldMesh` into a dispatcher → all nine hashes match R08, including foliage attribute encodings.
+- [ ] **R11** Launch the full suite and a matched performance capture → commands and artifacts recorded.
+- [ ] **R12** Inspect R11 and obtain a renderer-seam subagent review → tests, hash checks, mesh budgets and review findings resolved through child blocks.
+
+**Gate R:** behavior-neutral seam verified before introducing the production OGRE backend.
+
+## P — Platform, Canvas and first production frame
+
+- [ ] **P01** Define platform interfaces for window/input, audio, images, fonts and screenshots → ownership and shutdown order written down.
+- [ ] **P02** Add an optional pinned OGRE build target → existing native and web targets remain independently buildable.
+- [ ] **P03** Wire the chosen window layer to OGRE Metal → resize, focus, close and clean shutdown observed.
+- [ ] **P04** Map keyboard/mouse events into the existing `InputState` → movement, mouse capture and focus-loss behavior checked.
+- [ ] **P05** Map controller and configurable bindings → input parity checklist exercised, or unsupported devices explicitly recorded.
+- [ ] **P06** Implement image decoding and PNG writing adapters → known image round-trip and screenshot output inspected.
+- [ ] **P07** Implement font loading and measurement → regular/bold text baselines and widths compared with Canvas expectations.
+- [ ] **P08** Implement Canvas transforms, clipping and alpha blending → a small diagnostic capture checks all three.
+- [ ] **P09 — repeat per primitive family** Port Canvas fills/strokes/images → diagnostic captures verify scale, rotation and clipping.
+- [ ] **P10** Port Canvas text drawing → menu text and HUD labels render with correct positioning and DPI.
+- [ ] **P11** Connect HUD and one menu to the OGRE frame → native Metal capture contains the world placeholder and usable UI.
+- [ ] **P12 — repeat per remaining screen** Exercise a menu/inventory/settings flow → text, scrolling, selection and pointer hit targets agree.
+- [ ] **P13** Add a direct miniaudio device/asset adapter → one sound plays and releases cleanly.
+- [ ] **P14 — repeat per sound category** Port positional/looping/UI/voice behavior → audible checks include pause, restart and level transitions.
+- [ ] **P15** Add an explicit renderer selector and isolated legacy path → each backend starts/shuts down; web keeps its selected policy.
+- [ ] **P16** Wire every existing screenshot/setup flag into the OGRE entry path → flag checklist from A03 passes in repeatable small batches.
+- [ ] **P17** Have a subagent review context, event and resource lifetimes → all accepted findings get repair/re-review blocks.
+
+The first usable OGRE production frame needs its own HUD/menu drawing. Do not
+assume raylib's OpenGL Canvas can draw inside OGRE's Metal rendering context.
+Use separate backend lifecycles or executables while comparing renderers.
+
+## W — World, materials and lighting
+
+- [ ] **W01** Define units, Z-up conversion, winding, projection and normal rules → one axis/size reference fixture passes.
+- [ ] **W02** Upload world geometry as OGRE v2 meshes grouped by datablock → bounds/counts agree with the source mesh.
+- [ ] **W03** Support level rebuild/unload and destructible updates → one broken pane/door and level change release stale resources.
+- [ ] **W04 — repeat per material family** Convert current textures/tints to PBS datablocks → albedo, normal, roughness, alpha and emissive behavior checked.
+- [ ] **W05** Decode foliage's packed glow/alpha UV fields explicitly → leaf cards retain their correct silhouette and shadow cutouts.
+- [ ] **W06** Port floor paint and zone-grid inputs → two floors display their own overlays without bleeding.
+- [ ] **W07** Connect sun/time-of-day state → day, dusk and night fixtures have recorded exposure and sun direction.
+- [ ] **W08** Connect room lights, flashlight and clustered settings → crossing a doorway preserves indoor/outdoor visibility.
+- [ ] **W09** Tune shadow cascades and bias → near/far, indoor and foliage fixtures inspected for acne and detachment.
+- [ ] **W10 — repeat per repeated prop family** Add instancing with explicit lifetime/bounds rules → draw/instance counts and visibility checked.
+- [ ] **W11 — repeat per terrain/building/vegetation category** Check the generated world against baseline → geometry and collision alignment recorded.
+- [ ] **W12** Obtain a material/lighting subagent review → color spaces, transparency, units and per-frame uploads examined.
+
+## E — World effects and shared GPU depth
+
+- [ ] **E01** Inventory every `occluded`, `depthFor` and `restoreNearer` consumer → each has an assigned 3D replacement.
+- [ ] **E02** Implement one depth-tested billboard fixture → solid-wall occlusion and partial coverage captured.
+- [ ] **E03 — repeat per pickup/door/sprite category** Replace one CPU-clipped drawing path → fixture verifies visibility above/below floors.
+- [ ] **E04 — repeat per tracer/particle category** Port one effect to GPU geometry/particles → motion, lifetime and depth checked.
+- [ ] **E05 — repeat per footprint/decal category** Port one ground mark → floor attachment, slope and overlap inspected.
+- [ ] **E06** Test transparent ordering around glass, water and particles → representative near/far intersections recorded.
+- [ ] **E07** Remove continuous scene color/depth readback from the OGRE frame path → code inspection and runtime trace show no per-frame readback dependency.
+- [ ] **E08** Have a subagent audit the E01 consumer list against source → every replaced or intentionally retained path accounted for.
+
+One-shot screenshot readback is allowed. Gameplay must not depend on reading
+the complete scene back to the CPU every frame.
+
+## C — Characters, weapons and moving models
+
+- [ ] **C01** Document skeleton/bone mapping and inverse-bind transforms → source pose matches a reference fixture.
+- [ ] **C02** Upload one soldier body and skin weights → bind pose and one animated pose captured correctly.
+- [ ] **C03 — repeat per actor pose/appearance** Connect animation and gear transforms → walk/crouch/surrender and appearance fixtures inspected.
+- [ ] **C04** Drive OGRE bones from the existing ragdoll simulation → one death fixture has stable alignment with unchanged physics.
+- [ ] **C05** Add the first-person render queue/camera rules → weapon FOV, world depth and wall intersections explicitly tested.
+- [ ] **C06** Upload one gun and its attachment transforms → hip/ADS captures agree with alignment metadata.
+- [ ] **C07 — repeat per weapon family** Port reload, inspection, recoil and moving parts → representative states and attachment combinations captured.
+- [ ] **C08 — repeat per grenade/melee/helicopter category** Port one moving model → animation, placement and depth fixture checked.
+- [ ] **C09** Check third-person/civilian/distant/dead actor coverage → every prior CPU fallback has a verified OGRE path or documented blocker.
+- [ ] **C10** Obtain an actor/viewmodel subagent review → bone spaces, LODs, resource reuse and repeated uploads checked.
+
+## F — Fog, weather and compositor
+
+- [ ] **F01** Bring the proven MSL fog piece into the production backend → S15's fixture still passes.
+- [ ] **F02 — repeat per sky/cloud/rain/wet-surface feature** Port one feature with explicit parameters → matched-weather capture inspected.
+- [ ] **F03** Port glass/water custom material behavior → alpha, reflection and fog interactions verified in one fixture each.
+- [ ] **F04** Define linear lighting, HDR exposure and output conversion → a reference ramp detects missing/double gamma conversion.
+- [ ] **F05 — repeat per lens/NVG/flash/ADS effect** Port one compositor effect → capture and toggle/lifetime checks recorded.
+- [ ] **F06 — repeat per custom shader on Linux** Implement/compile the chosen backend equivalent → output compared with the accepted Metal fixture.
+- [ ] **F07** Obtain a shader/compositor subagent review → output encoding, pass order, sampling and shader-language parity checked.
+
+## V — Validation, tools and cutover
+
+- [ ] **V01** Add a capture runner that preserves the A03 flags → small dry run produces manifest-linked images and failure exit codes.
+- [ ] **V02** Add baseline/candidate comparison reports → alignment differences are visible and intentional changes can be annotated.
+- [ ] **V03 — repeat per small A07 batch** Run and inspect the 108 world cases → each case has a pass/fail/disposition, not just an image diff score.
+- [ ] **V04 — repeat per A09 behavior fixture** Exercise gameplay, input, collision and audio → observed outcomes recorded separately from automated checks.
+- [ ] **V05** Launch full headless tests on the split target → test log path and environment recorded.
+- [ ] **V06** Inspect V05 results and target dependencies → tests pass without OGRE/GPU initialization; failures become repair blocks.
+- [ ] **V07 — repeat per representative performance case** Compare warmed frame times and memory → accepted budgets from S26 are met or deviations resolved.
+- [ ] **V08 — repeat per gunview/soldierview/lensview tool** Port the tool or provide an explicitly accepted replacement → equivalent review output verified.
+- [ ] **V09** Exercise web build/runtime under the accepted policy → controls, rendering, asset loading and save compatibility checked.
+- [ ] **V10** Configure and launch a clean Linux build → commands and logs recorded, followed by separate build-result/runtime blocks as needed.
+- [ ] **V11** Exercise Linux rendering, input, screenshots and audio → actual runtime evidence saved; cross-compilation alone does not count.
+- [ ] **V12** Test clean macOS packaging/startup with dependencies absent → resource/shader paths and dependency delivery verified.
+- [ ] **V13** Ask independent subagents for architecture and regression release reviews → reports cover all phase evidence and open risks.
+- [ ] **V14** Resolve final findings through repair/re-review blocks → no unresolved release-blocking findings or unverified required fixtures.
+- [ ] **V15** Remove legacy rendering from the desktop target only → accepted web/tools retain required code and headless tests remain independent.
+- [ ] **V16** Recheck the affected build/runtime matrix after V15 → no missing legacy dependencies or screenshot regressions.
+- [ ] **V17** Update build/user documentation and perform the repository PR/release workflow → versioned implementation releases contain verified behavior descriptions.
+
+## Completion rules
+
+For #222, completion means an accepted spike report, recorded engine/web decisions
+and, if go, linked implementation issues. The migration itself is complete only
+after all expanded implementation/validation blocks pass and the desktop cutover
+is reviewed. Keep these two outcomes separate when reporting progress.
+
+Every implementation PR states what changed, what was built/tested, which GUI
+behavior was actually observed, which subagents reviewed it and which findings
+were repaired. A source review, successful compile or green headless suite does
+not substitute for seeing rendering and hearing audio in the running game.
+
+Official sources to verify against the selected engine revision:
+[OGRE-Next](https://github.com/OGRECave/ogre-next),
+[OGRE-Next manual](https://ogrecave.github.io/ogre-next/api/latest/),
+[OGRE 1.x](https://github.com/OGRECave/ogre).
