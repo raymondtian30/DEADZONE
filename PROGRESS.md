@@ -6,7 +6,7 @@ before unrelated backlog work unless the user explicitly redirects the session._
 
 OGRE planning (2026-11-17, branch `ogre-migration`): see [OGRE-PLAN.md](OGRE-PLAN.md)
 for approximately 30-minute work blocks and [OGRE-HANDOFF.md](OGRE-HANDOFF.md)
-for restart instructions. A01 through A10 are complete. Further blocks await the owner’s instruction.
+for restart instructions. A01–A11 (except A11e) and S01–S26 are complete. Gate S passed on 2026-11-18 as a conditional go for OGRE-Next v3.0.0 with Metal; the web build is dropped at cutover ([S26 record](docs/ogre/S26-decision.md)). Next: R01 and A12; checkpoint P00 before P02.
 When a block is finished and verified, immediately mark it `- [x]` in the plan
 and record the evidence and next block in the handoff before continuing.
 

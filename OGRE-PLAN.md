@@ -29,7 +29,7 @@ If the decision is go, create follow-up phase issues with acceptance criteria;
 complete the renderer seam first. A no-go still produces a useful spike report.
 
 Keep the legacy renderer available during validation. Initially propose retaining
-the existing CPU raycaster for web, subject to the owner's decision. Linux follows
+the existing CPU raycaster for web, subject to the owner's decision. S26 decided to drop the web build at cutover; it stays buildable and deployed until then. Linux follows
 the macOS prototype. Do not assume OGRE improves assets or guarantees better speed.
 
 ## How the 30-minute blocks work
@@ -143,9 +143,10 @@ Use a scratch project outside this repo. No production renderer changes.
 - [x] **S25** Resolve review findings through child blocks and revise the estimate → each finding has a disposition and evidence.
   - [x] **S25a** Measure Metal GPU and CPU time per frame, serial and paced, an opaque and a combined fixture, memory and cold compile against cooled legacy runs.
   - [x] **S25b** Version the scratch inputs, correct S17/S22/A10, amend R04/P02/P06/P16/W08/W09/F01/F02, add A12 and write the dispositions and revised estimate.
-- [ ] **S26** Present the report for the owner's decision → engine choice, accepted budgets, web policy and go/no-go recorded.
+- [x] **S26** Present the report for the owner's decision → engine choice, accepted budgets, web policy and go/no-go recorded.
+  - **Decided 2026-11-18** ([record](docs/ogre/S26-decision.md)): OGRE-Next v3.0.0 with Metal; conditional go; drop the web build at cutover; A10 budgets accepted with changes.
 
-**Gate S:** S26 must record acceptance before implementation blocks below begin.
+**Gate S:** S26 must record acceptance before implementation blocks below begin. **Passed 2026-11-18 as a conditional go:** R01–R12 and A12 may start. Checkpoint P00 must pass before P02 or any later block adds OGRE to the game build.
 Publishing a planning PR does not satisfy this gate or close #222.
 
 ## R — Renderer seam, first implementation phase (#208)
@@ -168,6 +169,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 ## P — Platform, Canvas and first production frame
 
 - [ ] **P01** Define platform interfaces for window/input, audio, images, fonts and screenshots → ownership and shutdown order written down.
+- [ ] **P00 — S26 checkpoint** Before P02, extend the S25 combined fixture with stand-in actor and held-weapon loads and time it as in S25 → GPU time per frame fits the accepted budget with recorded headroom, or the owner revisits the go decision.
 - [ ] **P02** Add an optional pinned OGRE build target → existing native and web targets remain independently buildable. Per S23-1, `make web`, `make test`, the viewers and the legacy native build succeed on a host without OGRE or SDL installed.
 - [ ] **P03** Wire the chosen window layer to OGRE Metal → resize, focus, close and clean shutdown observed.
 - [ ] **P04** Map keyboard/mouse events into the existing `InputState` → movement, mouse capture and focus-loss behavior checked.
@@ -181,7 +183,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 - [ ] **P12 — repeat per remaining screen** Exercise a menu/inventory/settings flow → text, scrolling, selection and pointer hit targets agree.
 - [ ] **P13** Add a direct miniaudio device/asset adapter → one sound plays and releases cleanly.
 - [ ] **P14 — repeat per sound category** Port positional/looping/UI/voice behavior → audible checks include pause, restart and level transitions.
-- [ ] **P15** Add an explicit renderer selector and isolated legacy path → each backend starts/shuts down; web keeps its selected policy.
+- [ ] **P15** Add an explicit renderer selector and isolated legacy path → each backend starts/shuts down; web keeps the legacy renderer until cutover (S26).
 - [ ] **P16** Wire every existing screenshot/setup flag into the OGRE entry path → flag checklist from A03 passes in repeatable small batches. Per S23-2, capture an asymmetric HUD on a known frame and verify dimensions, orientation, channel order and recovery after a failed export.
 - [ ] **P17** Have a subagent review context, event and resource lifetimes → all accepted findings get repair/re-review blocks.
 
@@ -251,13 +253,13 @@ the complete scene back to the CPU every frame.
 - [ ] **V06** Inspect V05 results and target dependencies → tests pass without OGRE/GPU initialization; failures become repair blocks.
 - [ ] **V07 — repeat per representative performance case** Compare warmed frame times and memory → accepted budgets from S26 are met or deviations resolved.
 - [ ] **V08 — repeat per gunview/soldierview/lensview tool** Port the tool or provide an explicitly accepted replacement → equivalent review output verified.
-- [ ] **V09** Exercise web build/runtime under the accepted policy → controls, rendering, asset loading and save compatibility checked.
+- [ ] **V09** Retire the web build at cutover (S26: drop web) → remove `make web`, the committed browser build and the Vercel deployment in the same release as V15, update README, and confirm no remaining target depends on Emscripten.
 - [ ] **V10** Configure and launch a clean Linux build → commands and logs recorded, followed by separate build-result/runtime blocks as needed.
 - [ ] **V11** Exercise Linux rendering, input, screenshots and audio → actual runtime evidence saved; cross-compilation alone does not count.
 - [ ] **V12** Test clean macOS packaging/startup with dependencies absent → resource/shader paths and dependency delivery verified.
 - [ ] **V13** Ask independent subagents for architecture and regression release reviews → reports cover all phase evidence and open risks.
 - [ ] **V14** Resolve final findings through repair/re-review blocks → no unresolved release-blocking findings or unverified required fixtures.
-- [ ] **V15** Remove legacy rendering from the desktop target only → accepted web/tools retain required code and headless tests remain independent.
+- [ ] **V15** Remove legacy rendering → tools that still need it retain the required code, the web target is retired with V09, and headless tests remain independent.
 - [ ] **V16** Recheck the affected build/runtime matrix after V15 → no missing legacy dependencies or screenshot regressions.
 - [ ] **V17** Update build/user documentation and perform the repository PR/release workflow → versioned implementation releases contain verified behavior descriptions.
 

@@ -1,8 +1,6 @@
 # A10 · Proposed acceptance thresholds
 
-**Status: draft proposal.** These numbers are proposals for the owner to accept,
-change or reject at S26. Until then nothing here is a gate. V07 checks the
-accepted budgets.
+**Status: accepted with changes at S26 (November 18, 2026).** See the [S26 record](S26-decision.md#recorded-decisions): numbers are rebased on the A12 fixed-step recapture; P1 is +5 % or +1 ms, whichever is larger; P6 is a first frame of 1 s or less with an empty shader cache; M4 stays report-only until W-phase. V07 checks the accepted budgets. The original proposal follows unchanged.
 
 **S25 note (November 18, 2026).** The baseline numbers below come from A06/A08 runs without `--fixed-step`, in which the governor can lower the world resolution (A06 dropped to 1200 × 800 at frame 43). The S17 and S25 legacy comparisons used `--fixed-step` with the world held at 2×, and measured 19.7–20.7 ms median for the A06 case against A06's 17.3 ms. Plan block A12 recaptures the 108 cases with `--fixed-step` before V07 applies any budget. Rule 1 also needs Low Power Mode off and an idle interval between runs on this fanless host: in S25, legacy medians of 34–64 ms for the same case coincided with back-to-back runs, Low Power Mode and heavy background load. [S25 dispositions](S25-dispositions.md)
 

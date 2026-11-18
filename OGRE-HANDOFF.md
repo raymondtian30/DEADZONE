@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S25**.
+The latest completed block is **S26**. Gate S passed as a conditional go.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**S26** is next. Present the [spike report](docs/ogre/S22-spike-report.md) and [S25 dispositions](docs/ogre/S25-dispositions.md) for the owner's decision on engine, budgets, web policy and go/no-go. Record only what the owner decides.
+**R01** and **A12** are next (they are independent). Before P02 or any later block adds OGRE to the game build, checkpoint **P00** must pass. Per the plan, a go decision also calls for follow-up phase issues with acceptance criteria; none were created in the S26 session.
 
 The spike belongs in a scratch project outside this repository. Gate S requires
 the accepted report and the owner's engine/web decisions before implementation.
@@ -343,3 +343,7 @@ The plan runs the OGRE 1.x comparison only if a review identifies a reproducible
 Child blocks S25a (measurements) and S25b (documents and plan). A new scratch app `s25` records per-frame GPU command-buffer time, thread CPU time, peak footprint and Metal allocation, with serial and paced modes, a combined fixture (cutouts, glass, PSSM, 32 lights, fog) and salted cold compiles. Cooled, interleaved runs on AC with Low Power Mode off: legacy 19.82–20.18 ms median; Metal opaque GPU 2.14–2.23 ms; combined GPU 9.39–14.72 ms (light contribution not visually confirmed); cold first frame 427–582 ms against 108–138 ms warm. Two earlier sessions were discarded: legacy medians of 34–64 ms coincided with back-to-back runs and, later, with Low Power Mode (observed with `pmset`, not logged) and heavy background load. The owner turned Low Power Mode off and closed Chrome before the valid run. `displaySyncEnabled = NO` did not remove pacing and was dropped. [Dispositions, measurements and revised estimate](docs/ogre/S25-dispositions.md) · [Summary data](docs/ogre/S25-measurements.json) · [Versioned scratch inputs](docs/ogre/spike-inputs/README.md)
 
 All 14 S23/S24 findings have dispositions. S22, S17 and A10 were corrected. R04, P02, P06, P16, W08, W09, F01 and F02 were amended, and A12 (fixed-step A08 recapture with scale logging) was added. The estimate is revised to about 150–175 remaining blocks, 90–210 hours of agent-assisted work, 4–10 weeks. A focused re-review of the repairs follows before S26. No Metal blocker was found, so S21a–c remain not triggered. Next eligible block: **S26**.
+
+## S26 · 2026-11-18 · complete
+
+Presented the [decision packet](docs/ogre/S26-decision.md) and recorded the owner's choices: OGRE-Next v3.0.0 with Metal; conditional go (R01–R12 and A12 may start; new checkpoint P00 before P02); drop the web build at cutover (V09 retires `make web`, the committed browser build and the Vercel deployment together with V15; until then web stays buildable and live); A10 budgets accepted with changes (A12 rebase, P1 +5 % or +1 ms, P6 ≤ 1 s cold first frame, M4 report-only). Plan updated: Gate S passed, P00 added, P15, V09 and V15 reworded. Next eligible blocks: **R01** and **A12**.
