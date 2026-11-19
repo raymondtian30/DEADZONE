@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P00 through P06 are complete. Gate R passed after R12g and A12 is complete.
+P00 through P07 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P07 is next.
+P08 is next.
 
 ## Dependency order and review checkpoints
 
@@ -473,3 +473,7 @@ Built the Metal executable and passed the [binding and virtual-controller checks
 ## P06 completion record · 2026-11-19
 
 The [image and screenshot checks](docs/ogre/P06-images.md) passed the RGBA round-trip and PNG/JPEG asset decode. Inspected both the 2400 × 1600 native frame and an asymmetric S25 scene captured after a failed export. The renderer synchronously downloads the composed drawable before presentation. Next eligible block: **P07**.
+
+## P07 completion record · 2026-11-19
+
+The optional Metal build loads the same Arial faces and project font overrides through stb_truetype. The live raylib comparison in tests/ogre_fonts.cpp matched regular and bold widths, glyph bounds and the H baseline at 1×, 1.5× and 2× DPI. Next eligible block: **P08**.

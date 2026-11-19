@@ -21,9 +21,11 @@ if ! command -v sdl2-config >/dev/null; then
     exit 1
 fi
 sdl_prefix=$(sdl2-config --prefix)
+deps_dir=$(sed -n 's/^OGRE_DEPENDENCIES_DIR:PATH=//p' "$cache")
 mkdir -p build
 "${CXX:-clang++}" -std=c++17 -O2 -fobjc-arc -Isrc -I"$source_dir/OgreMain/include" \
     -I"$source_dir/OgreMain/include/OSX" -I"$build_dir/include" \
+    -I"$deps_dir/include/imgui" src/platform/ogre/StbFonts.cpp \
     -I"$source_dir/OgreMain/src/stbi" src/platform/ogre/StbImages.cpp src/platform/ogre/MetalScreenshots.cpp \
     src/platform/ogre/main.mm src/platform/ogre/SdlInput.cpp src/core/Settings.cpp -L"$lib" -lOgreMain -Wl,-rpath,"$lib" \
     -I"$sdl_prefix/include" -L"$sdl_prefix/lib" -lSDL2 -framework Cocoa -o build/fpsgame-ogre
