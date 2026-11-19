@@ -188,7 +188,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
   - [x] **R09v** Ceiling lights — panel bounds/count and stairwell exclusion.
   - [x] **R09w** Adjacent floors — stairwell heights and tread counts.
 - [x] **R10** Turn `buildWorldMesh` into a dispatcher → all nine hashes match R08, including foliage attribute encodings.
-- [ ] **R11** Launch the full suite and a matched performance capture → commands and artifacts recorded.
+- [x] **R11** Launch the full suite and a matched performance capture → commands and artifacts recorded.
 - [ ] **R12** Inspect R11 and obtain a renderer-seam subagent review → tests, hash checks, mesh budgets and review findings resolved through child blocks.
 
 **Gate R:** behavior-neutral seam verified before introducing the production OGRE backend.

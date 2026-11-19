@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **R09**. Gate S passed as a conditional go.
+The latest completed block is **R11**. Gate S passed as a conditional go.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-R11 is next in the requested sequence. A12 is also eligible. P00 must pass before adding OGRE to the game build.
+R12 is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -397,3 +397,7 @@ Captured the original builder at e25e3fb for layouts 0–8, seed 1, from a fresh
 ## R09 · 2026-11-18 · complete
 
 Extracted the ordered surface, wall/material, opening, light and adjacent-floor emitters. The world_mesh_ filter passed 113 checks across eight tests, including all nine R08 references and the seed-3 budgets. The stairwell test passed seven vertical bounds/count checks. The extraction also leaves a 14-line dispatcher and satisfies the R10 completion check without a separate implementation change. R11 is next in the requested sequence.
+
+## R11 · 2026-11-18 · complete
+
+Launched the full suite and the sequential five-pair fixed-step capture. [Commands, workload and local artifact paths](docs/ogre/R11-capture.md). R12 is next.
