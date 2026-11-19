@@ -375,3 +375,7 @@ Moved the drawing out of the simulation files, bodies unchanged: `drawFlashOverl
 ## R03c · 2026-11-18 · complete
 
 Separate world GPU submission from mesh generation. Built the native game and three viewers. The suite passed all 429 tests and 2,124,537 checks. The object symbol audit found no concrete renderer references in simulation or mesh objects. Inspected a five-frame compound capture. Independent game review accepted the split. Landed through [#233](https://github.com/raymondtian30/DEADZONE/pull/233). Next eligible block: **R03d**.
+
+## R03d · 2026-11-18 · complete
+
+Move the menu tests into a separate UI test executable. Compared all 429 test bodies byte-for-byte. All 417 simulation tests and 12 menu tests passed, preserving the combined 2,124,537 checks. The independent review accepted the split. After making the shared registry safe across translation units, rebuilt and rechecked all UI tests and the voice-limiter filter. Landed through [#234](https://github.com/raymondtian30/DEADZONE/pull/234). Next eligible block: **R04**.
