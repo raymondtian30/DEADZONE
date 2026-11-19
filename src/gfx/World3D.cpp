@@ -1207,6 +1207,33 @@ GLuint makeTexture2D(GLint internalFormat, int w, int h, GLenum format, GLenum t
 
 } // namespace
 
+class Renderer final : public WorldRenderer {
+public:
+    Renderer();
+    ~Renderer() override;
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    bool ready() override;
+    bool skinReady() override;
+
+    void setStatic(const MeshData& m) override;
+    void setDynamic(const MeshData& m) override;
+    void setSoldiers(const std::vector<SkinActor>& actors) override;
+    void setVeil(const MeshData& m) override;
+    void setSupersample(int ss) override;
+    void setPaint(const uint32_t* rgba, int w, int h, float cell) override;
+    void setZones(const uint32_t* rgba, int w, int h, float cell) override;
+
+    void submit(const View& view) override;
+    bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr) override;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+
 struct Renderer::Impl {
     bool tried = false, ok = false;
     GLuint mainProg = 0, skyProg = 0, shadowProg = 0, skyVao = 0;
@@ -1303,8 +1330,11 @@ bool Renderer::Impl::init() {
 // A photo-scanned material (tools/fetch_textures.py) in place of the procedural one: colour, normal (DirectX: +y
 // down the image, as the procedural normals) and roughness (-> gloss) at kTex. Where the game colours the material
 // itself (tint, e.g. painted plaster), the photo is turned to grey detail around a light mean so that colour shows.
-void setTextureDir(const std::string& dir) { gTextureDir = dir; }
-void setSoldierSkinPath(const std::string& path) { gSkinPath = path; }
+std::unique_ptr<WorldRenderer> makeWorldRenderer(const std::string& assetsDir) {
+    gTextureDir = assetsDir + "/textures";
+    gSkinPath = assetsDir + "/models/soldier/body.mhsk";
+    return std::make_unique<Renderer>();
+}
 
 void Renderer::Impl::uploadModelTextures() {
     const auto& paths = worldmodel::texturePaths();
@@ -1636,11 +1666,6 @@ void Renderer::setZones(const uint32_t* rgba, int w, int h, float cell) {
     rlDrawRenderBatchActive();
     uploadGrid(impl_->zoneTex, impl_->zoneW, impl_->zoneH, rgba, w, h, GL_NEAREST);
     impl_->zoneCell = cell;
-}
-
-void Renderer::render(const View& v, uint32_t* rgbaOut, float* depthOut, float* groundOut) {
-    submit(v);
-    finish(rgbaOut, depthOut, groundOut);
 }
 
 void Renderer::submit(const View& v) {

@@ -1451,7 +1451,7 @@ private:
     mutable std::vector<const Enemy*> gpuSoldierActors; // live soldiers already drawn into the GPU world frame
     mutable bool floorDepthFresh = false;
     const float* depthFor(bool otherFloor) const;   // pixDepth, or floorDepth for a soldier on another floor
-    std::unique_ptr<w3d::Renderer> gpu;
+    std::unique_ptr<w3d::WorldRenderer> gpu;
     uint64_t gpuSignature = 0;
     w3d::MeshData gpuStatic, gpuDynamic, gpuVeil;
     // Upper floor: the ground level sunk a storey, seen out of the windows (buildBelowMesh). belowLevel is the
