@@ -12,6 +12,7 @@
 #include "OgreWindow.h"
 #include "SdlInput.h"
 #include "MetalCanvas.h"
+#include "CanvasDiagnostics.h"
 #include "MetalScreenshots.h"
 #include "StbImages.h"
 
@@ -29,7 +30,7 @@ public:
     ~Video() { SDL_Quit(); }
 };
 
-void render(SDL_Window* parent, const char* screenshot, bool diagnostic) {
+void render(SDL_Window* parent, const char* screenshot, const std::string& diagnostic) {
     SDL_SysWMinfo info{};
     SDL_VERSION(&info.version);
     if (!SDL_GetWindowWMInfo(parent, &info) || info.subsystem != SDL_SYSWM_COCOA)
@@ -57,7 +58,8 @@ void render(SDL_Window* parent, const char* screenshot, bool diagnostic) {
     auto* workspace = compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);
 
     MetalCanvasPass::Draw draw;
-    if (diagnostic) draw = [](Canvas& c) {
+    if (diagnostic == "--canvas-shapes") draw = diagnostic::shapes;
+    if (diagnostic == "--canvas-state") draw = [](Canvas& c) {
         c.translate(80, 40);
         c.rotate(1.5707963267948966);
         c.scale(2, 1);
@@ -119,9 +121,10 @@ void render(SDL_Window* parent, const char* screenshot, bool diagnostic) {
 } // namespace
 
 int main(int argc, char** argv) {
-    bool diagnostic = argc == 3 && std::string(argv[1]) == "--canvas-state";
+    std::string mode = argc == 3 ? argv[1] : "";
+    bool diagnostic = mode == "--canvas-state" || mode == "--canvas-shapes";
     if (!diagnostic && argc != 1 && (argc != 3 || std::string(argv[1]) != "--screenshot")) {
-        std::cerr << "Usage: fpsgame-ogre [--screenshot|--canvas-state output.png]\n";
+        std::cerr << "Usage: fpsgame-ogre [--screenshot|--canvas-state|--canvas-shapes output.png]\n";
         return 2;
     }
     @autoreleasepool {
@@ -135,7 +138,7 @@ int main(int argc, char** argv) {
             if (!parent) throw std::runtime_error(SDL_GetError());
             [NSApp activateIgnoringOtherApps:YES];
             SDL_RaiseWindow(parent.get());
-            render(parent.get(), argc == 3 ? argv[2] : nullptr, diagnostic);
+            render(parent.get(), argc == 3 ? argv[2] : nullptr, mode);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
             return 1;

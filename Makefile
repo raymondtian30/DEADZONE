@@ -26,7 +26,7 @@ AUDIO_SRCS := src/audio/Audio.cpp
 RENDER_SRCS := $(addprefix src/,$(addsuffix .cpp, \
     game/GameActorRender game/GameAmmoCheck game/GameGunRender game/GameHeliRender \
     game/GameHud game/GameNavigationRender game/GameOverlays game/GameScene \
-    game/GameStagesRender game/GameWorldGpu gfx/Canvas gfx/CanvasTransform gfx/LensPass gfx/PixelImage gfx/World3D))
+    game/GameStagesRender game/GameWorldGpu gfx/Canvas gfx/CanvasTransform gfx/CanvasShapes gfx/LensPass gfx/PixelImage gfx/World3D))
 UI_SRCS := src/ui/Menus.cpp src/ui/InventoryScreen.cpp
 # Simulation uses the raylib-backed Audio implementation until the P13 adapter lands.
 HEADLESS_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(AUDIO_SRCS)

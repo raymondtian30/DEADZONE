@@ -120,6 +120,8 @@ private:
     };
 #ifdef DEADZONE_METAL_CANVAS
     friend class MetalCanvasPass;
+    void texturedQuad(void* handle, double x, double y, double w, double h,
+                      float u0, float v0, float u1, float v1, RGBA tint, bool smooth);
     struct MetalState;
     std::unique_ptr<MetalState> metal_;
 #else

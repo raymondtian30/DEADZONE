@@ -11,22 +11,36 @@
 #include <stdexcept>
 
 namespace {
-struct Vertex { float x, y; RGBA color; };
-struct Batch { size_t start, count; MTLScissorRect clip; };
+struct Vertex { float x, y; RGBA color; float u{}, v{}; };
+struct Batch { size_t start, count; MTLScissorRect clip; id<MTLTexture> texture; bool smooth; };
 NSString* const shader = @R"(
 #include <metal_stdlib>
 using namespace metal;
-struct Vertex { packed_float2 pos; uchar4 rgba; };
-struct Pixel { float4 pos [[position]]; float4 color; };
+struct Vertex { packed_float2 pos; uchar4 rgba; packed_float2 uv; };
+struct Pixel { float4 pos [[position]]; float4 color; float2 uv; };
 vertex Pixel canvasVertex(uint i [[vertex_id]], device const Vertex* v [[buffer(0)]],
                           constant float2& size [[buffer(1)]]) {
-    return {float4(v[i].pos / size * float2(2,-2) + float2(-1,1), 0, 1), float4(v[i].rgba)/255};
+    return {float4(v[i].pos / size * float2(2,-2) + float2(-1,1), 0, 1), float4(v[i].rgba)/255, v[i].uv};
 }
-fragment float4 canvasPixel(Pixel in [[stage_in]]) {
-    float3 c = in.color.rgb;
-    return float4(select(c/12.92, pow((c+.055)/1.055, float3(2.4)), c>.04045), in.color.a);
+fragment float4 canvasPixel(Pixel in [[stage_in]], texture2d<float> tex [[texture(0)]],
+                            constant uint& smooth [[buffer(0)]]) {
+    constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+    constexpr sampler linear(filter::linear, address::clamp_to_edge);
+    float4 rgba = in.color * (smooth ? tex.sample(linear, in.uv) : tex.sample(nearest, in.uv));
+    float3 c = rgba.rgb;
+    return float4(select(c/12.92, pow((c+.055)/1.055, float3(2.4)), c>.04045), rgba.a);
 }
 )";
+
+id<MTLTexture> upload(id<MTLDevice> device, const void* rgba, int w, int h) {
+    auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+        width:w height:h mipmapped:NO];
+    desc.storageMode = MTLStorageModeShared;
+    auto texture = [device newTextureWithDescriptor:desc];
+    if (!texture) throw std::runtime_error("Could not allocate Canvas texture");
+    [texture replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:rgba bytesPerRow:size_t(w)*4];
+    return texture;
+}
 
 id<MTLRenderPipelineState> pipeline(id<MTLDevice> device, MTLPixelFormat format) {
     NSError* error = nil;
@@ -51,6 +65,8 @@ struct Canvas::MetalState {
     std::vector<Vertex> vertices;
     std::vector<Batch> batches;
     id<MTLRenderPipelineState> pipeline;
+    id<MTLDevice> device;
+    id<MTLTexture> white;
     size_t start{};
     int width{}, height{}, pixelsX{}, pixelsY{};
 };
@@ -90,7 +106,37 @@ void Canvas::endTriangles() {
         clip.height = edge(double(clipY_)+std::max(0,clipH_), m.height, m.pixelsY)-clip.y;
     }
     size_t count = m.vertices.size() - m.start;
-    if (clip.width && clip.height && count) m.batches.push_back({m.start, count, clip});
+    if (clip.width && clip.height && count) m.batches.push_back({m.start, count, clip, m.white, false});
+}
+
+void Canvas::drawPixels(const uint32_t* rgba, int w, int h, bool smooth) {
+    drawPixelsRegion(rgba, 0, 0, w, h, w, h, smooth);
+}
+
+void Canvas::drawPixelsRegion(const uint32_t* rgba, int x, int y, int w, int h, int fullW, int fullH,
+                              bool smooth) {
+    if (!rgba || x < 0 || y < 0 || w <= 0 || h <= 0 || x > fullW-w || y > fullH-h) return;
+    auto texture = upload(metal_->device, rgba, w, h);
+    texturedQuad((__bridge void*)texture, x, y, w, h, 0, 0, 1, 1, {255,255,255}, smooth);
+}
+
+void Canvas::texturedQuad(void* handle, double x, double y, double w, double h,
+                          float u0, float v0, float u1, float v1, RGBA tint, bool smooth) {
+    size_t previous = metal_->batches.size();
+    beginTriangles();
+    auto corner = [&](double px, double py, float u, float v) {
+        vertex(px, py, tint);
+        metal_->vertices.back().u = u;
+        metal_->vertices.back().v = v;
+    };
+    corner(x,y,u0,v0); corner(x+w,y,u1,v0); corner(x+w,y+h,u1,v1);
+    corner(x,y,u0,v0); corner(x+w,y+h,u1,v1); corner(x,y+h,u0,v1);
+    endTriangles();
+    if (metal_->batches.size() > previous) {
+        auto& batch = metal_->batches.back();
+        batch.texture = (__bridge id<MTLTexture>)handle;
+        batch.smooth = smooth;
+    }
 }
 
 MetalCanvasPass::MetalCanvasPass(Ogre::CompositorWorkspace& workspace, Ogre::Window& window, Draw draw)
@@ -109,11 +155,16 @@ void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
     m.width = width_; m.height = height_;
     m.pixelsX = int(target.width); m.pixelsY = int(target.height);
     canvas_.dpiScale_ = float(m.pixelsY)/height_;
+    Ogre::MetalDevice* device = nullptr;
+    window_.getCustomAttribute("MetalDevice", &device);
+    m.device = device->mDevice;
+    if (!m.white) {
+        const uint32_t white = 0xffffffff;
+        m.white = upload(m.device, &white, 1, 1);
+    }
     canvas_.beginFrame();
     draw_(canvas_);
     if (m.batches.empty()) return;
-    Ogre::MetalDevice* device = nullptr;
-    window_.getCustomAttribute("MetalDevice", &device);
     if (!m.pipeline) m.pipeline = pipeline(device->mDevice, target.pixelFormat);
     Ogre::Root::getSingleton().getRenderSystem()->endRenderPassDescriptor();
     auto pass = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -129,6 +180,9 @@ void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
     float size[] = {float(width_), float(height_)};
     [encoder setVertexBytes:size length:sizeof(size) atIndex:1];
     for (const auto& batch : m.batches) {
+        uint32_t smooth = batch.smooth;
+        [encoder setFragmentBytes:&smooth length:sizeof(smooth) atIndex:0];
+        [encoder setFragmentTexture:batch.texture atIndex:0];
         [encoder setScissorRect:batch.clip];
         [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:batch.start vertexCount:batch.count];
     }
