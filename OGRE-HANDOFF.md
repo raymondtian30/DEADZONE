@@ -383,3 +383,7 @@ Move the menu tests into a separate UI test executable. Compared all 429 test bo
 ## R04 · 2026-11-18 · complete
 
 Partition the legacy build into explicit source groups. Compared all compile and link inputs for the game, three viewers, two test binaries and web. Each compiled 57 intended files and excluded two temporary platform probes. Built all seven targets, including WebAssembly with a missing native raylib prefix and the cached web raylib. Native and mixed goals rejected the missing prefix. UI and source-boundary tests passed. The optional OGRE target has no rule until P02. Independent review accepted the partition. Landed through [#235](https://github.com/raymondtian30/DEADZONE/pull/235). Next eligible block: **R05**.
+
+## R05 · 2026-11-18 · complete
+
+Isolate WAV decoding in a standalone sound test executable. The three original sound tests passed 559 checks using the game decoder without opening a window or audio device. They decoded 54 listed assets and 125 synthesized fixtures. Missing spectral fixtures failed all five comparisons as expected. The simulation test object has no WAV or trace-log references. Built all native targets and independently reviewed the move. Landed through [#236](https://github.com/raymondtian30/DEADZONE/pull/236). Next eligible block: **R06**.
