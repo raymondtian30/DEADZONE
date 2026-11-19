@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P01 is complete. Gate R passed after R12g and A12 is complete.
+P01 and P00 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P00 is next. Stages A, S and R are complete (Gate R passed). P00 must pass before adding OGRE to the game build.
+P00 passed. The next eligible block is P02.
 
 ## Dependency order and review checkpoints
 
@@ -445,3 +445,7 @@ The owner marked Gate R passed after R12g: the behavior-neutral seam is verified
 ## P01 completion record · 2026-11-19
 
 Defined the window/input, image, font and composed-frame capture interfaces. The existing Audio facade supplies the audio contract. Moved the original InputState definition into a shared core header. [Ownership and shutdown order](docs/ogre/P01-platform.md) covers failed startup, capture lifetime, DPI and audio callbacks. Verified the platform and audio headers together using clang++ in C++17 mode with only src on the include path, and built the native game. Next eligible block: **P00**.
+
+## P00 completion record · 2026-11-19
+
+The [S25 fixture with eight soldiers and a held rifle](docs/ogre/P00-checkpoint.md) passed the GPU checkpoint with at least 2.495 ms median headroom and a worst warmed frame of 20.319 ms. All twelve cooled runs produced valid serial timings. P01 verification also finished: 436 tests passed and the mesh manifest matched. Next eligible block: **P02**.
