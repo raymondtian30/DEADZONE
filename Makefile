@@ -28,7 +28,10 @@ RENDER_SRCS := $(addprefix src/,$(addsuffix .cpp, \
     game/GameHud game/GameNavigationRender game/GameOverlays game/GameScene \
     game/GameStagesRender game/GameWorldGpu gfx/Canvas gfx/LensPass gfx/PixelImage gfx/World3D))
 UI_SRCS := src/ui/Menus.cpp src/ui/InventoryScreen.cpp
-LEGACY_LIB_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(AUDIO_SRCS) $(RENDER_SRCS) $(UI_SRCS)
+# Simulation uses the raylib-backed Audio implementation until the P13 adapter lands.
+HEADLESS_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(AUDIO_SRCS)
+HEADLESS_OBJS := $(HEADLESS_SRCS:src/%.cpp=build/obj/%.o)
+LEGACY_LIB_SRCS := $(HEADLESS_SRCS) $(RENDER_SRCS) $(UI_SRCS)
 LEGACY_SRCS := src/main.cpp $(LEGACY_LIB_SRCS)
 LIB_OBJS := $(LEGACY_LIB_SRCS:src/%.cpp=build/obj/%.o)
 OBJS := build/obj/main.o $(LIB_OBJS)
@@ -104,7 +107,7 @@ build/obj/%.o: src/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-$(TEST_TARGET): $(LIB_OBJS) $(TEST_OBJS) Makefile
+$(TEST_TARGET): $(HEADLESS_OBJS) $(TEST_OBJS) Makefile
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 
 $(UI_TEST_TARGET): $(LIB_OBJS) $(UI_TEST_OBJS) Makefile
