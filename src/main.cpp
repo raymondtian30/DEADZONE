@@ -53,7 +53,8 @@
 //   --classic                       draw the world with the old CPU raycaster instead of the GPU 3D renderer
 //   --weapon N                      start with weapon 0 rifle / 1 pistol (screenshots)
 //   --fixed-step                    advance screenshot simulation by exactly 1/60 second per frame
-//   --perf                          with --screenshot: print average ms per frame of each frame section (after 30 warm-up frames)
+//   --perf                          with --screenshot: print average ms per frame of each frame section (after 30 warm-up frames),
+//                                   each measured frame's wall time and the dynamic world scale it was drawn at
 
 #include <algorithm>
 #include <chrono>
@@ -568,7 +569,11 @@ int main(int argc, char** argv) {
         int perfFrames = 0;
         const int perfWarmup = screenshotFrames > 60 ? 30 : 0;
         std::vector<double> wallSamples;
-        if (scripted && perf::enabled()) wallSamples.reserve(screenshotFrames - perfWarmup);
+        std::vector<int> scaleSamples;   // the dynamic world scale each measured frame was drawn at
+        if (scripted && perf::enabled()) {
+            wallSamples.reserve(screenshotFrames - perfWarmup);
+            scaleSamples.reserve(screenshotFrames - perfWarmup);
+        }
         double cpuMs = 0;
         double menuTime = 0;
         bool quit = false;
@@ -728,6 +733,7 @@ int main(int argc, char** argv) {
                 const auto end = std::chrono::steady_clock::now();
                 const double wallMs = std::chrono::duration<double, std::milli>(end - t0).count();
                 wallSamples.push_back(wallMs);
+                scaleSamples.push_back(game.worldScale());
                 perf::add("frame (wall)", wallMs);
             }
             perfFrames++;
@@ -742,6 +748,12 @@ int main(int argc, char** argv) {
                     perf::report(perfFrames);
                     for (size_t i = 0; i < wallSamples.size(); ++i) {
                         std::printf("wall_sample %zu %.6f ms\n", i + perfWarmup + 1, wallSamples[i]);
+                    }
+                    const auto at2 = std::count(scaleSamples.begin(), scaleSamples.end(), 2);
+                    std::printf("world_scale frames_at_2 %td frames_at_1 %td\n", at2,
+                                static_cast<std::ptrdiff_t>(scaleSamples.size()) - at2);
+                    for (size_t i = 0; i < scaleSamples.size(); ++i) {
+                        std::printf("scale_sample %zu %d\n", i + perfWarmup + 1, scaleSamples[i]);
                     }
                 }
                 break;

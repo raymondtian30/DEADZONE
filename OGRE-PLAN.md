@@ -104,7 +104,7 @@ Follow-up blocks from the independent A11 review. S01–S03 may proceed.
 
 Follow-up block from S25 (findings S24-7, S24-8 and S24-9).
 
-- [ ] **A12** Add the dynamic world scale to `--perf` output, then recapture the 108 A08 cases with `--fixed-step` on AC power with Low Power Mode off → per-case medians from at least five interleaved runs replace the variable-step A08/A10 numbers before V07 applies any budget, and the captures become the parity references.
+- [x] **A12** Add the dynamic world scale to `--perf` output, then recapture the 108 A08 cases with `--fixed-step` on AC power with Low Power Mode off → per-case medians from at least five interleaved runs replace the variable-step A08/A10 numbers before V07 applies any budget, and the captures become the parity references.
 
 ## S — Isolated OGRE/Metal evaluation
 

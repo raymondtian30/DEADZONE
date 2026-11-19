@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-A12 is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
+P00 is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -437,3 +437,7 @@ The game-reviewer subagent re-reviewed R12a–f: acceptable with fixes, no Gate 
 ## Gate R · 2026-11-18 · passed
 
 The owner marked Gate R passed after R12g: the behavior-neutral seam is verified (36-case mesh manifest matching dcdbbc0, order-independent hashes, tightened helper tests, 500,000-triangle cap enforced by `make test`). A12 is running; P00 is the next checkpoint before P02.
+
+## A12 · 2026-11-18 · complete
+
+`--perf` now prints `world_scale frames_at_2 N frames_at_1 M` and a `scale_sample` line per measured frame (`Game::worldScale`, `src/main.cpp`). The 108 A08 cases were recaptured with `--fixed-step`, five interleaved runs each, on mains power with Low Power Mode off. The idle was 3 s, with a thermal guard (never triggered). Memory was recorded through `/usr/bin/time -l`. All 540 runs are valid and the world stayed at 2× scale throughout. Results: median of case medians 17.745 ms (A08 variable step: 20.829), p95 23.027 ms, worst p99 34.0 ms (one case above the P4 limit, caused by a 30 Hz pacing-lock run), worst frame 39.7 ms, peak footprint 1,964 MB. 105 of 108 cases produced byte-identical screenshots in all runs; three differ in one run by at most 2 levels on up to 130 pixels. Record: [A12 fixed-step baseline](docs/ogre/A12-fixed-step-baseline.md); per-case data in `docs/ogre/A12-cases.jsonl`; scripts in `docs/ogre/A12/`. A10 now points to it. Stages A, S and R are complete. Next eligible block: **P00**.

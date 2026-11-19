@@ -344,6 +344,7 @@ public:
 
     // ---- settings (sensitivity, volume, flash colour, ...) ----
     const settings::Settings& settings() const { return settings_; }
+    int worldScale() const { return smoothGov_.scale; }   // GPU world samples per pixel each way (2 or 1)
     // Clamps and applies (audio takes effect straight away); saveSettings() persists.
     void setSettings(const settings::Settings& s);
     void saveSettings() const { settings_.save(options.settingsPath); }
