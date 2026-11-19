@@ -15,10 +15,11 @@ OBJS   := $(SRCS:src/%.cpp=build/obj/%.o)
 DEPS   := $(OBJS:.o=.d)
 
 TEST_TARGET := build/tests
-TEST_SRCS   := $(shell find tests -name '*.cpp' 2>/dev/null)
-TEST_OBJS   := $(TEST_SRCS:tests/%.cpp=build/obj/tests/%.o)
+TEST_OBJS   := build/obj/tests/test_main.o
+UI_TEST_TARGET := build/uitests
+UI_TEST_OBJS := build/obj/tests/ui_main.o
 LIB_OBJS    := $(filter-out build/obj/main.o,$(OBJS))
-DEPS        += $(TEST_OBJS:.o=.d)
+DEPS        += $(TEST_OBJS:.o=.d) $(UI_TEST_OBJS:.o=.d)
 DEPS        += $(patsubst tools/%.cpp,build/obj/tools/%.d,$(wildcard tools/*.cpp))   # the viewers follow header changes too
 
 CXXFLAGS ?= -O2
@@ -84,12 +85,16 @@ build/obj/%.o: src/%.cpp
 $(TEST_TARGET): $(LIB_OBJS) $(TEST_OBJS)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
+$(UI_TEST_TARGET): $(LIB_OBJS) $(UI_TEST_OBJS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
 build/obj/tests/%.o: tests/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-test: $(TEST_TARGET)
+test: $(TEST_TARGET) $(UI_TEST_TARGET)
 	./$(TEST_TARGET)
+	./$(UI_TEST_TARGET)
 
 run: $(TARGET)
 	./$(TARGET)
