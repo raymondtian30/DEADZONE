@@ -1,6 +1,6 @@
 # Optional native Metal build
 
-Install SDL2 with `brew install sdl2` for the native window. On Apple Silicon, use the [pinned engine and dependency build](spike-inputs/README.md#command-line-tools-recipe). From the game checkout, point these two variables at that engine source and its Ninja build. Both paths may contain spaces.
+Install SDL2 2.26 or newer with `brew install sdl2` for the native window. On Apple Silicon, use the [pinned engine and dependency build](spike-inputs/README.md#command-line-tools-recipe). From the game checkout, point these two variables at that engine source and its Ninja build. Both paths may contain spaces.
 
 ```sh
 export OGRE_SOURCE="$HOME/Developer/deadzone-ogre-spike/engine"

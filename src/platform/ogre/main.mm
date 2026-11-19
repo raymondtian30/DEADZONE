@@ -10,6 +10,7 @@
 #include "OgreRoot.h"
 #include "OgreTextureGpu.h"
 #include "OgreWindow.h"
+#include "SdlInput.h"
 
 #include <iostream>
 #include <memory>
@@ -52,24 +53,27 @@ void render(SDL_Window* parent) {
     compositor->createBasicWorkspaceDef("world", Ogre::ColourValue(.10f,.15f,.19f), Ogre::IdString());
     compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);
 
-    const Uint32 id = SDL_GetWindowID(parent);
+    platform::SdlInput input(parent);
+    settings::Settings bindings;
+    auto previousSize = input.size();
+    bool focused = (SDL_GetWindowFlags(parent) & SDL_WINDOW_INPUT_FOCUS) != 0;
     unsigned lastWidth = 0, lastHeight = 0;
     for (;;) {
         @autoreleasepool {
-            SDL_Event event;
-            while (SDL_PollEvent(&event)) {
-                if (event.type == SDL_QUIT) return;
-                if (event.type != SDL_WINDOWEVENT || event.window.windowID != id) continue;
-                switch (event.window.event) {
-                case SDL_WINDOWEVENT_CLOSE: return;
-                case SDL_WINDOWEVENT_RESIZED:
-                case SDL_WINDOWEVENT_SIZE_CHANGED:
-                case SDL_WINDOWEVENT_DISPLAY_CHANGED:
-                    target->windowMovedOrResized();
-                    break;
-                case SDL_WINDOWEVENT_FOCUS_GAINED: std::cout << "Focus gained\n"; break;
-                case SDL_WINDOWEVENT_FOCUS_LOST: std::cout << "Focus lost\n"; break;
-                }
+            const auto frame = input.poll(bindings);
+            if (frame.closeRequested) return;
+            if (frame.focused != focused) {
+                focused = frame.focused;
+                std::cout << (focused ? "Focus gained\n" : "Focus lost\n");
+            }
+            if (frame.escapePressed) input.setMouseCapture(false);
+            else if (frame.pressed[settings::ACT_FIRE] && !input.setMouseCapture(true))
+                std::cerr << "Mouse capture failed: " << SDL_GetError() << '\n';
+            const auto size = input.size();
+            if (size.logicalWidth != previousSize.logicalWidth || size.logicalHeight != previousSize.logicalHeight ||
+                size.drawableWidth != previousSize.drawableWidth || size.drawableHeight != previousSize.drawableHeight) {
+                target->windowMovedOrResized();
+                previousSize = size;
             }
             if (SDL_GetWindowFlags(parent) & SDL_WINDOW_MINIMIZED) {
                 SDL_Delay(16);

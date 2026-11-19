@@ -208,7 +208,7 @@ Tracking: [#224](https://github.com/raymondtian30/DEADZONE/issues/224).
 - [x] **P00 — S26 checkpoint** Before P02, extend the S25 combined fixture with stand-in actor and held-weapon loads and time it as in S25 → GPU time per frame fits the accepted budget with recorded headroom, or the owner revisits the go decision.
 - [x] **P02** Add an optional pinned OGRE build target → existing native and web targets remain independently buildable. Per S23-1, `make web`, `make test`, the viewers and the legacy native build succeed on a host without OGRE or SDL installed.
 - [ ] **P03** Wire the chosen window layer to OGRE Metal → resize, focus, close and clean shutdown observed.
-- [ ] **P04** Map keyboard/mouse events into the existing `InputState` → movement, mouse capture and focus-loss behavior checked.
+- [x] **P04** Map keyboard/mouse events into the existing `InputState` → movement, mouse capture and focus-loss behavior checked.
 - [ ] **P05** Map controller and configurable bindings → input parity checklist exercised, or unsupported devices explicitly recorded.
 - [ ] **P06** Implement image decoding and PNG writing adapters → known image round-trip and screenshot output inspected. Per S23-2, read the final composed frame either before present from a drawable created with downloads enabled and retained until the copy completes, or from a readable offscreen target that is then presented. Record which.
 - [ ] **P07** Implement font loading and measurement → regular/bold text baselines and widths compared with Canvas expectations.

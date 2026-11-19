@@ -49,7 +49,7 @@ CXXFLAGS += -std=c++17 -Wall -Wextra -MMD -MP
 CPPFLAGS += -Isrc
 
 # Only goals that build native code need the host raylib installation.
-NATIVE_GOALS := build/mesh_reference all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
+NATIVE_GOALS := ogre-input-test build/mesh_reference all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
                 build/gunview build/lensview build/soldierview build/obj/%
 ifneq ($(filter $(NATIVE_GOALS),$(or $(MAKECMDGOALS),all)),)
 UNAME_S := $(shell uname -s)
@@ -202,3 +202,12 @@ clean:
 .PHONY: ogre
 ogre:
 	@bash tools/build_ogre.sh
+
+# Exercise SDL events with the real simulation, using the silent headless audio path.
+.PHONY: ogre-input-test
+ogre-input-test: $(HEADLESS_OBJS)
+	@set -e; prefix=$$(sdl2-config --prefix); \
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -I"$$prefix/include" tests/ogre_input.cpp \
+	    src/platform/ogre/SdlInput.cpp $(HEADLESS_OBJS) -L"$$prefix/lib" -lSDL2 $(LDLIBS) \
+	    -o build/ogre-input-test
+	./build/ogre-input-test

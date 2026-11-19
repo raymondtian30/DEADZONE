@@ -31,6 +31,7 @@
 #include "core/Inventory.h"
 #include "core/Pack.h"
 #include "core/Settings.h"
+#include "core/HeldInput.h"
 #include "world/Materials.h"
 #include "core/ListScroll.h"
 #include "game/Game.h"
@@ -67,6 +68,17 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // ============================================================
 // SOUND MODEL
 // ============================================================
+
+TEST(held_input_uses_current_movement_and_alternate_fire_bindings) {
+    settings::Settings settings;
+    settings.rebind(settings::ACT_FORWARD, 'Z');
+    settings.rebind(settings::ACT_FIRE_ALT, '7');
+    auto held = heldInput(settings, [](int key) { return key == 'Z' || key == '7'; });
+    CHECK(held.forward && held.spaceHeld);
+    CHECK(!held.back && !held.fireHeld && !held.aimHeld);
+    held = heldInput(settings, [](int key) { return key == 'W'; });
+    CHECK(!held.forward);
+}
 
 TEST(mesh_hash_covers_each_field_and_index_order) {
     using V = w3d::Vert;

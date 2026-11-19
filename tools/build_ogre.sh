@@ -24,5 +24,5 @@ sdl_prefix=$(sdl2-config --prefix)
 mkdir -p build
 "${CXX:-clang++}" -std=c++17 -O2 -fobjc-arc -Isrc -I"$source_dir/OgreMain/include" \
     -I"$source_dir/OgreMain/include/OSX" -I"$build_dir/include" \
-    src/platform/ogre/main.mm -L"$lib" -lOgreMain -Wl,-rpath,"$lib" \
+    src/platform/ogre/main.mm src/platform/ogre/SdlInput.cpp src/core/Settings.cpp -L"$lib" -lOgreMain -Wl,-rpath,"$lib" \
     -I"$sdl_prefix/include" -L"$sdl_prefix/lib" -lSDL2 -framework Cocoa -o build/fpsgame-ogre

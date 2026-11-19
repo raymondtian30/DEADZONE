@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P01, P00 and P02 are complete. Gate R passed after R12g and A12 is complete.
+P01, P00, P02 and P04 are complete. P03 awaits an unlocked desktop focus check. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P03 window integration is implemented. Verify native focus transfer on an unlocked desktop. P04 input mapping can proceed against the implemented SDL event pump.
+P03 window integration is implemented. Verify native focus transfer on an unlocked desktop. P04 is complete. P05 is eligible for a future session.
 
 ## Dependency order and review checkpoints
 
@@ -457,3 +457,7 @@ The [optional build](docs/ogre/P02-build.md) checked the pinned v3.0.0 source re
 ## P03 verification record · 2026-11-19
 
 [SDL/Metal window](docs/ogre/P03-window.md) rendered at 2400 × 1600, resized to 1480 × 960 and exited cleanly after a native close. Injected Cocoa focus notifications reached SDL. The OS session was locked, so actual foreground transfer remains open. P03 stays unchecked. P04 can use the running window and its SDL events.
+
+## P04 completion record · 2026-11-19
+
+The [SDL input adapter and checks](docs/ogre/P04-input.md) map keyboard and mouse events through the same InputState mapping as the legacy game. The integration test moved the real simulated player 100 units and checked mouse capture, look accumulation, overlapping Shift keys, focus loss and short clicks. The Metal entry point captured on click and released on Escape and focus loss. The optional executable, legacy native game and web bundle built; the new headless rebinding regression passed. Next eligible work: **P03** native foreground verification when unlocked, or **P05**.

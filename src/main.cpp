@@ -67,6 +67,7 @@
 #include "audio/Audio.h"
 #include "core/Config.h"
 #include "core/PerfStats.h"
+#include "core/HeldInput.h"
 #include "game/Game.h"
 #include "gfx/AttachModels.h"
 #include "gfx/GunModels.h"
@@ -117,24 +118,6 @@ bool bindReleased(int code) {
         return IsMouseButtonReleased(code - settings::kMouseBase);
     }
     return IsKeyReleased(code) || (code == KEY_LEFT_SHIFT && IsKeyReleased(KEY_RIGHT_SHIFT));
-}
-
-InputState pollHeldInput(const settings::Settings& s) {
-    using namespace settings;
-    InputState in;
-    in.forward = bindDown(s.keys[ACT_FORWARD]);
-    in.back = bindDown(s.keys[ACT_BACK]);
-    in.left = bindDown(s.keys[ACT_LEFT]);
-    in.right = bindDown(s.keys[ACT_RIGHT]);
-    in.crouch = bindDown(s.keys[ACT_CROUCH]);
-    in.sprint = bindDown(s.keys[ACT_SPRINT]);
-    in.leanLeft = bindDown(s.keys[ACT_LEAN_LEFT]);
-    in.leanRight = bindDown(s.keys[ACT_LEAN_RIGHT]);
-    in.spaceHeld = bindDown(s.keys[ACT_FIRE_ALT]);
-    in.interact = bindDown(s.keys[ACT_INTERACT]);
-    in.fireHeld = bindDown(s.keys[ACT_FIRE]);
-    in.aimHeld = bindDown(s.keys[ACT_AIM]);
-    return in;
 }
 
 // Edge-triggered actions. (ESC opens the pause menu: see main.)
@@ -621,7 +604,7 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (!scripted) {
-                        game.setInput(pollHeldInput(game.settings()));
+                        game.setInput(heldInput(game.settings(), bindDown));
                         handleActionKeys(game, game.settings());
                         const float wheel = GetMouseWheelMove();
                         if (wheel != 0.0f) {
