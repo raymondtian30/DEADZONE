@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-R12e is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
+R12f is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -421,3 +421,7 @@ Added `tools/mesh_reference_compare.sh [BASE]`: it checks out BASE (default dcdb
 ## R12d · 2026-11-18 · complete
 
 `meshHash` (`tests/MeshHash.h`) now hashes a scanned-model texture layer as its path from `worldmodel::texturePaths()` plus a cutout flag (decoding `modelTex` as `layer`, `-(layer + 2)` for a cutout, `-1` for the world material), so a slot number handed out in first-use order no longer leaks into the hash; values outside the registry hash raw. An overload takes an explicit path list. New test `mesh_hash_names_texture_layers_by_path` (7 checks) shows the same texture in different slots hashes equal and a different texture, a cutout or the world material does not; it and the R07 mutation test pass (23 checks). `build/mesh_reference --reverse` builds the layouts in descending order, and `make test` now checks that its sorted output equals the forward run's: it does, while under the R12c hash the multi-floor rows changed with build order. `tools/mesh_reference_compare.sh` reported all 36 cases matching dcdbbc0; the manifest was regenerated (vertex and index counts unchanged, hashes new). Note for OGRE material binding: look textures up by `texturePaths()[layer]`, never treat layer numbers as stable IDs. Next eligible block: **R12e**.
+
+## R12e · 2026-11-18 · complete
+
+Tightened the focused mesh tests in `tests/test_main.cpp`. `world_mesh_material_helpers_cover_the_wall_footprint` now pins, for all twenty materials beyond scanned range, the exact bounds (footprint plus each helper's overhang, within 0.01), the set of world materials, glow (zero except a car's 0.4/0.6 lights), leaf cards as four corners with the card's u in glow and v in alpha (`MeshData::card`), and no scanned texture layer. New `world_mesh_material_helpers_use_scanned_models_up_close` covers the scanned branch of every helper that has one (rack, crate, desk, planter, lamp, barrel, cardboard, tree, the low barrier and small rock, the site cabin and the truck): triangle count, bounds, scanned vertices on `kPlastic` with zero glow and in-range layers, and cutout layers only on the lamp and tree. New `world_mesh_openings_carry_the_storey_and_gutter` covers a doorway and an arch in one- and two-storey facades: the storey over the door, the arch wall to the right roof and both `gutterAcross` bars on the street face, and no gutter without a street face. Disabling the arch's `gutterAcross` call made the new test fail (reverted). `make test MESH_REFERENCE_REQUIRED=1` passed: 421 + 12 + 3 tests, 2,124,813 checks, 0 failures, manifest and build-order checks matched. Next eligible block: **R12f**.

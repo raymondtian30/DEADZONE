@@ -194,7 +194,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 - [x] **R12b** Add a toolchain-agnostic mesh comparison: build `tests/mesh_reference.cpp` at dcdbbc0 in a `git worktree` with the current toolchain and diff its output against the current build.
 - [x] **R12c** Pin the multi-floor paths: manifest rows for ground level after `refreshUpperMeshes()`, an upper floor and a basement, captured from dcdbbc0 as in R12b.
 - [x] **R12d** Hash `texturePaths()[layer]` and the cutout flag instead of the raw `modelTex` slot, so a new scanned model in one layout does not change the hashes of later layouts.
-- [ ] **R12e** Tighten the focused helper tests: bounds to footprint ± documented overhang, one scanned-model case per helper, `mat`/`glow`/foliage `modelTex` assertions, and arch, storey-over-door and `gutterAcross` coverage.
+- [x] **R12e** Tighten the focused helper tests: bounds to footprint ± documented overhang, one scanned-model case per helper, `mat`/`glow`/foliage `modelTex` assertions, and arch, storey-over-door and `gutterAcross` coverage.
 - [ ] **R12f** Record the triangle budget on the full drawn mesh (ground plus uppers and floor below) for several seeds, or make it an explicit OGRE requirement, before the W blocks.
 - [ ] **R12g** Independently re-review R12a–f before Gate R.
 

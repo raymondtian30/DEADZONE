@@ -9655,17 +9655,59 @@ TEST(suppressor_is_a_muzzle_part_bought_in_the_gunsmith) {
     }
 }
 
+namespace {
+struct MeshBox { float x0, x1, y0, y1, z0, z1; };
+MeshBox meshBounds(const w3d::MeshData& m) {
+    MeshBox b{1e9f, -1e9f, 1e9f, -1e9f, 1e9f, -1e9f};
+    for (const w3d::Vert& v : m.v) {
+        b.x0 = std::min(b.x0, v.x); b.x1 = std::max(b.x1, v.x);
+        b.y0 = std::min(b.y0, v.y); b.y1 = std::max(b.y1, v.y);
+        b.z0 = std::min(b.z0, v.z); b.z1 = std::max(b.z1, v.z);
+    }
+    return b;
+}
+bool sameBounds(const MeshBox& a, const MeshBox& b) {
+    auto near = [](float p, float q) { return std::fabs(p - q) <= 0.01f; };
+    return near(a.x0, b.x0) && near(a.x1, b.x1) && near(a.y0, b.y0) && near(a.y1, b.y1) && near(a.z0, b.z0) && near(a.z1, b.z1);
+}
+uint32_t matBits(const w3d::MeshData& m) {
+    uint32_t bits = 0;
+    for (const w3d::Vert& v : m.v) bits |= 1u << static_cast<int>(v.mat);
+    return bits;
+}
+constexpr uint32_t bit(w3d::Mat m) { return 1u << m; }
+} // namespace
+
+// Each material helper, beyond scanned-model range: exact triangle count, bounds (the 160 x 60 footprint at
+// 2000,2000 plus each helper's own overhang; the tree on its 20 x 20 trunk), world materials and glow. Foliage leaf
+// cards carry glow 1; nothing else glows but a car's lights. No vertex uses a scanned texture layer.
 TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
+    using namespace w3d;
     GameTest t(0, 1);
     t.setMap({{2000, 2000, 160, 60}});
     t.player().x = t.player().y = 0; // Exercise the procedural geometry beyond scanned-model range.
-    struct Example { WallMat material; size_t triangles; };
+    struct Example { WallMat material; size_t triangles; MeshBox box; uint32_t mats; };
     const Example examples[] = {
-        {WallMat::Concrete, 32}, {WallMat::Brick, 32}, {WallMat::Plaster, 200}, {WallMat::Rack, 196},
-        {WallMat::Container, 168}, {WallMat::Crate, 92}, {WallMat::Car, 1520}, {WallMat::Sandbag, 9226},
-        {WallMat::Desk, 170}, {WallMat::Planter, 418}, {WallMat::Barrier, 46}, {WallMat::Lamp, 54},
-        {WallMat::Barrel, 488}, {WallMat::Dumpster, 232}, {WallMat::Hedge, 774}, {WallMat::Cardboard, 34},
-        {WallMat::Cooler, 240}, {WallMat::Water, 10}, {WallMat::Rock, 60}, {WallMat::Tree, 350}
+        {WallMat::Concrete, 32, {2000, 2160, 1998, 2062, 0, 170}, bit(kConcrete)},
+        {WallMat::Brick, 32, {2000, 2160, 1998, 2062, 0, 170}, bit(kBrick) | bit(kConcrete)},
+        {WallMat::Plaster, 200, {2000, 2160, 1998, 2062, 0, 170}, bit(kPlastic) | bit(kConcrete) | bit(kPlaster)},
+        {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
+        {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
+        {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
+        {WallMat::Car, 1520, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
+        {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
+        {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
+        {WallMat::Planter, 418, {1985.21f, 2174.79f, 1999, 2061, 0, 249.9f}, bit(kConcrete) | bit(kGravel) | bit(kLeaves)},
+        {WallMat::Barrier, 46, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kConcrete)},
+        {WallMat::Lamp, 54, {2070, 2090, 2020, 2040, 0, 174}, bit(kPlastic)},
+        {WallMat::Barrel, 488, {2050.3f, 2109.7f, 2000.3f, 2059.7f, 0, 171.6f}, bit(kPlastic)},
+        {WallMat::Dumpster, 232, {1998, 2162, 1998, 2062, 0.16f, 170}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated) | bit(kRubber)},
+        {WallMat::Hedge, 774, {1993.01f, 2166.99f, 1986.8f, 2073.2f, 0, 177.04f}, bit(kLeaves) | bit(kFoliage)},
+        {WallMat::Cardboard, 34, {1999.7f, 2160.3f, 1999.7f, 2060.3f, 0, 170.4f}, bit(kPlastic)},
+        {WallMat::Cooler, 240, {2000, 2160, 1999.5f, 2060, 0, 163.2f}, bit(kPlastic) | bit(kGlass)},
+        {WallMat::Water, 10, {2000, 2160, 2000, 2060, 0, 170}, bit(kWater)},
+        {WallMat::Rock, 60, {2001.45f, 2158.97f, 2000.52f, 2059.43f, 0, 179.9f}, bit(kConcrete)},
+        {WallMat::Tree, 350, {2036.24f, 2124.38f, 1991.25f, 2071.98f, 0, 180.68f}, bit(kLeaves) | bit(kFoliage) | (bit(kFoliage) << 1)},
     };
     for (const auto& ex : examples) {
         if (ex.material == WallMat::Tree) t.setMap({{2070, 2020, 20, 20}}); // Trunk footprint.
@@ -9674,10 +9716,89 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         const int kind = static_cast<int>(ex.material);
         CHECK_MSG(mesh.idx.size() == 3 * ex.triangles, "material %d indices %zu", kind, mesh.idx.size());
         CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
-        CHECK_MSG(std::all_of(mesh.v.begin(), mesh.v.end(), [&](const w3d::Vert& v) {
-            return v.x >= 1900 && v.x <= 2260 && v.y >= 1900 && v.y <= 2160 &&
-                   v.z >= -50 && v.z <= 2 * cfg::WALL_WORLD_HEIGHT;
-        }), "material %d", kind);
+        const MeshBox b = meshBounds(mesh);
+        CHECK_MSG(sameBounds(b, ex.box), "material %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", kind, b.x0, b.x1,
+                  b.y0, b.y1, b.z0, b.z1);
+        CHECK_MSG(matBits(mesh) == ex.mats, "material %d world materials %x", kind, matBits(mesh));
+        // Leaf cards (MeshData::card) come as four corners, the card's u in glow and its v in alpha.
+        bool cards = true, glow = true;
+        size_t cardCount = 0;
+        for (size_t k = 0; k < mesh.v.size();) {
+            if (mesh.v[k].mat != kFoliage) {
+                const float g = mesh.v[k].glow;
+                glow = glow && (g == 0 || (ex.material == WallMat::Car && (g == 0.4f || g == 0.6f)));
+                ++k;
+                continue;
+            }
+            static constexpr float kU[4] = {0, 1, 1, 0};
+            static constexpr uint8_t kV[4] = {0, 0, 255, 255};
+            for (int c = 0; c < 4; ++c) {
+                cards = cards && k + c < mesh.v.size() && mesh.v[k + c].mat == kFoliage && mesh.v[k + c].glow == kU[c] &&
+                        mesh.v[k + c].a == kV[c];
+            }
+            ++cardCount;
+            k += 4;
+        }
+        CHECK_MSG(glow, "material %d glow", kind);
+        CHECK_MSG(cards, "material %d leaf-card corners", kind);
+        CHECK_MSG((cardCount > 0) == ((ex.mats & bit(kFoliage)) != 0), "material %d has %zu leaf cards", kind, cardCount);
+        CHECK_MSG(std::all_of(mesh.v.begin(), mesh.v.end(), [](const Vert& v) { return v.modelTex == -1; }),
+                  "material %d uses a scanned texture beyond scanned range", kind);
+    }
+}
+
+// Up close (the player at 2300,2300) the helpers with a scanned model use it: exact triangle count, bounds that
+// stay inside the collision box (a planter's plants and a tree's crown reach out of it), scanned vertices on the
+// plastic world material, and cutout layers (-(layer + 2)) only where the model has alpha-cut leaves. The site cabin
+// and the truck are scanned at any distance. The 120-long barrier and rock lie just past 350 units, so they take
+// the reduced level of detail.
+TEST(world_mesh_material_helpers_use_scanned_models_up_close) {
+    using namespace w3d;
+    GameTest t(0, 1);
+    struct Example { WallMat material; IRect r; float height; uint8_t tint; size_t triangles; MeshBox box; bool cut; };
+    const IRect wide{2000, 2000, 160, 60}, small{2000, 2000, 120, 60}, trunk{2070, 2020, 20, 20};
+    const Example examples[] = {
+        {WallMat::Rack, wide, 1, 0, 4348, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Crate, wide, 1, 0, 2872, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Desk, wide, 1, 0, 952, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Planter, wide, 1, 0, 3234, {1993.74f, 2160, 2000, 2060, 0, 204}, false},
+        {WallMat::Lamp, wide, 1, 0, 2188, {2000, 2160, 2000, 2060, 0, 170}, true},
+        {WallMat::Barrel, wide, 1, 0, 2682, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Cardboard, wide, 1, 0, 1424, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Tree, trunk, 1, 0, 15666, {1969.5f, 2190.5f, 1945, 2115, 0, 170}, true},
+        {WallMat::Barrier, small, 0.4f, 0, 474, {2000, 2120, 2000, 2060, 0, 68}, false},
+        {WallMat::Rock, small, 0.4f, 0, 790, {2000, 2120, 2000, 2060, 0, 68}, false},
+        {WallMat::Container, wide, 1, kTintSiteCabin, 2272, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Car, wide, 1, kTintTruck, 53722, {2000, 2160, 2000, 2060, 0, 170}, false},
+    };
+    for (const auto& ex : examples) {
+        t.setMap({ex.r}, {}, ZoneType::Street, {ex.height});
+        t.player().x = t.player().y = 2300;
+        t.setWallMat(4, ex.material);
+        t.setTint(4, ex.tint);
+        const auto mesh = t.wallMesh(4);
+        const int kind = static_cast<int>(ex.material);
+        CHECK_MSG(mesh.idx.size() == 3 * ex.triangles, "material %d indices %zu", kind, mesh.idx.size());
+        CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
+        const MeshBox b = meshBounds(mesh);
+        CHECK_MSG(sameBounds(b, ex.box), "material %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", kind, b.x0, b.x1,
+                  b.y0, b.y1, b.z0, b.z1);
+        size_t scanned = 0, cut = 0;
+        const auto layers = worldmodel::texturePaths().size();
+        bool plastic = true, inRange = true;
+        for (const Vert& v : mesh.v) {
+            const bool isCut = v.modelTex <= -2;
+            if (v.modelTex >= 0 || isCut) {
+                ++scanned;
+                cut += isCut;
+                plastic = plastic && v.mat == kPlastic && v.glow == 0;
+                const float layer = isCut ? -v.modelTex - 2 : v.modelTex;
+                inRange = inRange && layer == std::floor(layer) && layer < static_cast<float>(layers);
+            }
+        }
+        CHECK_MSG(scanned > 0, "material %d has no scanned vertices", kind);
+        CHECK_MSG(plastic && inRange, "material %d scanned vertex attributes", kind);
+        CHECK_MSG((cut > 0) == ex.cut, "material %d cutout vertices %zu", kind, cut);
     }
 }
 
@@ -9712,6 +9833,48 @@ TEST(world_mesh_openings_and_ceiling_light_bounds) {
         return (v.x == 70 || v.x == 130) && (v.y == 189 || v.y == 211) && v.glow == 1;
     }));
     CHECK(t.ceilingLightFixture({{80, 190, 40, 20}}).idx.empty());
+}
+
+// A facade along x at y 900-920, street on the low side: a doorway (800-900) and a doorless arch (1100-1200)
+// between three walls. One storey: the door frame, the wall over the arch from 0.78 storey to the roof, and a
+// gutter (two bars) carried across each gap on the street face, under the coping. Two storeys: the neighbouring
+// wall's storey is carried over the doorway, the arch wall and both gutters go up to the second roof.
+TEST(world_mesh_openings_carry_the_storey_and_gutter) {
+    using namespace w3d;
+    GameTest t(0, 1);
+    t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}, {1200, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}},
+             ZoneType::Interior);
+    t.addZone({0, 0, cfg::MAP_W, 900}, ZoneType::Street);
+    t.archList() = {{1100, 900, 100, 20}};
+    const float H = static_cast<float>(cfg::WALL_WORLD_HEIGHT);
+    for (const bool storey : {false, true}) {
+        for (size_t w = 4; w < 7; ++w) t.setTint(w, storey ? kTintStorey : 0);
+        const auto mesh = t.openingMesh();
+        const float top = storey ? 2 * H : H;
+        const size_t boxes = 1 + (storey ? 1 : 0) + 1 + 2 * 2;   // frame, storey over the door, arch wall, gutters
+        CHECK_MSG(mesh.idx.size() == 36 * boxes, "storey %d indices %zu", storey, mesh.idx.size());
+        CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
+        const MeshBox b = meshBounds(mesh);
+        CHECK_MSG(sameBounds(b, {800, 1200, 894, 920, H * 0.68f, top}),
+                  "storey %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", storey, b.x0, b.x1, b.y0, b.y1, b.z0, b.z1);
+        size_t gutterDoor = 0, gutterArch = 0, overDoor = 0, archWall = 0;
+        for (const Vert& v : mesh.v) {
+            const bool gutter = v.mat == kPlastic && v.y <= 900 && v.z >= top - 10 && v.z <= top - 5 && v.mat == kPlastic;
+            gutterDoor += gutter && v.x >= 800 && v.x <= 900;
+            gutterArch += gutter && v.x >= 1100 && v.x <= 1200;
+            overDoor += storey && v.x >= 800 && v.x <= 900 && v.y >= 900 && v.z > H - 0.01f && v.mat != kPlaster && v.mat != kPlastic;
+            archWall += v.mat != kPlastic && v.x >= 1100 && v.x <= 1200 && v.y >= 900 && v.z >= H * 0.78f - 0.01f && v.z <= top + 0.01f;
+        }
+        CHECK_MSG(gutterDoor == 2 * 24 && gutterArch == 2 * 24, "storey %d gutter vertices %zu %zu", storey, gutterDoor,
+                  gutterArch);
+        CHECK_MSG(!storey || overDoor == 24, "storey over the door %zu", overDoor);
+        CHECK_MSG(archWall == 24, "storey %d arch wall vertices %zu", storey, archWall);
+    }
+    // Without a street face there is no gutter to carry.
+    t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}, {1200, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}},
+             ZoneType::Interior);
+    t.archList() = {{1100, 900, 100, 20}};
+    CHECK(t.openingMesh().idx.size() == 36 * 2);
 }
 
 TEST(gpu_world_mesh_is_a_valid_triangle_list) {
@@ -11638,4 +11801,5 @@ TEST(standing_on_a_ledge_shows_your_head_over_low_cover) {
     t.player().jumpH = 0.6;
     CHECK(t.headHeight() > ground + 0.5);
 }
+
 
