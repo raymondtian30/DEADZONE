@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P01, P00, P02 and P04 are complete. P03 awaits an unlocked desktop focus check. Gate R passed after R12g and A12 is complete.
+P00 through P04 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P03 window integration is implemented. Verify native focus transfer on an unlocked desktop. P04 is complete. P05 is eligible for a future session.
+P05 is next.
 
 ## Dependency order and review checkpoints
 
@@ -461,3 +461,7 @@ The [optional build](docs/ogre/P02-build.md) checked the pinned v3.0.0 source re
 ## P04 completion record · 2026-11-19
 
 The [SDL input adapter and checks](docs/ogre/P04-input.md) map keyboard and mouse events through the same InputState mapping as the legacy game. The integration test moved the real simulated player 100 units and checked mouse capture, look accumulation, overlapping Shift keys, focus loss and short clicks. The Metal entry point captured on click and released on Escape and focus loss. The optional executable, legacy native game and web bundle built; the final full suite passed 437 tests and 2,124,816 checks, including the new headless rebinding regression. The exact mesh manifest, reverse-order comparison and triangle limit passed. Next eligible work: **P03** native foreground verification when unlocked, or **P05**.
+
+## P03 completion record · 2026-11-19
+
+Verified real focus transfer to Finder and back, drawable resize from 2400 × 1600 to 1480 × 960, native close and status 0 on the unlocked desktop. See [window evidence](docs/ogre/P03-window.md). Next eligible block: **P05**.
