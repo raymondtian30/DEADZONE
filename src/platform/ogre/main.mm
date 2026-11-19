@@ -11,6 +11,7 @@
 #include "OgreTextureGpu.h"
 #include "OgreWindow.h"
 #include "SdlInput.h"
+#include "MetalCanvas.h"
 #include "MetalScreenshots.h"
 #include "StbImages.h"
 
@@ -28,7 +29,7 @@ public:
     ~Video() { SDL_Quit(); }
 };
 
-void render(SDL_Window* parent, const char* screenshot) {
+void render(SDL_Window* parent, const char* screenshot, bool diagnostic) {
     SDL_SysWMinfo info{};
     SDL_VERSION(&info.version);
     if (!SDL_GetWindowWMInfo(parent, &info) || info.subsystem != SDL_SYSWM_COCOA)
@@ -53,8 +54,22 @@ void render(SDL_Window* parent, const char* screenshot) {
     auto* camera = scene->createCamera("player");
     auto* compositor = root.getCompositorManager2();
     compositor->createBasicWorkspaceDef("world", Ogre::ColourValue(.10f,.15f,.19f), Ogre::IdString());
-    compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);
+    auto* workspace = compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);
 
+    MetalCanvasPass::Draw draw;
+    if (diagnostic) draw = [](Canvas& c) {
+        c.translate(80, 40);
+        c.rotate(1.5707963267948966);
+        c.scale(2, 1);
+        c.setClip(60, 50, 30, 30);
+        c.beginTriangles();
+        c.vertex(0, 0, {255,0,0,128});
+        c.vertex(40, 0, {255,0,0,128});
+        c.vertex(0, 40, {255,0,0,128});
+        c.endTriangles();
+    };
+    MetalCanvasPass canvas(*workspace, *target, std::move(draw));
+    canvas.setLogicalSize(width, height);
     if (screenshot) {
         platform::MetalScreenshots capture(root, *target);
         auto image = capture.readComposedFrame();
@@ -84,6 +99,7 @@ void render(SDL_Window* parent, const char* screenshot) {
             if (size.logicalWidth != previousSize.logicalWidth || size.logicalHeight != previousSize.logicalHeight ||
                 size.drawableWidth != previousSize.drawableWidth || size.drawableHeight != previousSize.drawableHeight) {
                 target->windowMovedOrResized();
+                canvas.setLogicalSize(size.logicalWidth, size.logicalHeight);
                 previousSize = size;
             }
             if (SDL_GetWindowFlags(parent) & SDL_WINDOW_MINIMIZED) {
@@ -103,8 +119,9 @@ void render(SDL_Window* parent, const char* screenshot) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 1 && (argc != 3 || std::string(argv[1]) != "--screenshot")) {
-        std::cerr << "Usage: fpsgame-ogre [--screenshot output.png]\n";
+    bool diagnostic = argc == 3 && std::string(argv[1]) == "--canvas-state";
+    if (!diagnostic && argc != 1 && (argc != 3 || std::string(argv[1]) != "--screenshot")) {
+        std::cerr << "Usage: fpsgame-ogre [--screenshot|--canvas-state output.png]\n";
         return 2;
     }
     @autoreleasepool {
@@ -118,7 +135,7 @@ int main(int argc, char** argv) {
             if (!parent) throw std::runtime_error(SDL_GetError());
             [NSApp activateIgnoringOtherApps:YES];
             SDL_RaiseWindow(parent.get());
-            render(parent.get(), argc == 3 ? argv[2] : nullptr);
+            render(parent.get(), argc == 3 ? argv[2] : nullptr, diagnostic);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
             return 1;

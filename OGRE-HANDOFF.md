@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P00 through P07 are complete. Gate R passed after R12g and A12 is complete.
+P00 through P08 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P08 is next.
+P09 is next.
 
 ## Dependency order and review checkpoints
 
@@ -477,3 +477,7 @@ The [image and screenshot checks](docs/ogre/P06-images.md) passed the RGBA round
 ## P07 completion record · 2026-11-19
 
 The optional Metal build loads the same Arial faces and project font overrides through stb_truetype. The live raylib comparison in tests/ogre_fonts.cpp matched regular and bold widths, glyph bounds and the H baseline at 1×, 1.5× and 2× DPI. Next eligible block: **P08**.
+
+## P08 completion record · 2026-11-19
+
+Shared the Canvas affine operations and added a Metal compositor pass with screen-space scissoring and source-over blending. The --canvas-state capture at 2400 × 1600 passed tests/check_ogre_canvas.py: the transformed triangle occupied exactly [120,160) × [100,160) and blended to RGB (196,77,87). Both native executables built. Next eligible block: **P09**.

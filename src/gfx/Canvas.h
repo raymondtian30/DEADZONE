@@ -118,9 +118,15 @@ private:
     struct Pt {
         double x, y;
     };
+#ifdef DEADZONE_METAL_CANVAS
+    friend class MetalCanvasPass;
+    struct MetalState;
+    std::unique_ptr<MetalState> metal_;
+#else
     struct FontSlot;
 
     FontSlot& currentFont();
+#endif
     double transformScale() const;
     int arcSegments(double radius, double sweep) const;
 
@@ -142,8 +148,9 @@ private:
     float dpiScale_ = 1;
     std::string assetsDir_;
 
-    std::map<int, std::unique_ptr<FontSlot>> fonts_;
     std::vector<Pt> pathA_, pathB_;
+#ifndef DEADZONE_METAL_CANVAS
+    std::map<int, std::unique_ptr<FontSlot>> fonts_;
 
     struct ScreenTexture;
     std::unique_ptr<ScreenTexture> screen_;
@@ -153,4 +160,5 @@ private:
     std::unique_ptr<ScreenTexture> overlays_[kOverlayRing];
     int overlayNext_ = 0;
     std::unique_ptr<LensPass> lens_;
+#endif
 };

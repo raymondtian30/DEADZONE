@@ -25,6 +25,8 @@ deps_dir=$(sed -n 's/^OGRE_DEPENDENCIES_DIR:PATH=//p' "$cache")
 mkdir -p build
 "${CXX:-clang++}" -std=c++17 -O2 -fobjc-arc -Isrc -I"$source_dir/OgreMain/include" \
     -I"$source_dir/OgreMain/include/OSX" -I"$build_dir/include" \
+    -DDEADZONE_METAL_CANVAS -I"$source_dir/RenderSystems/Metal/include" \
+    src/platform/ogre/MetalCanvas.mm src/gfx/CanvasTransform.cpp -framework Metal \
     -I"$deps_dir/include/imgui" src/platform/ogre/StbFonts.cpp \
     -I"$source_dir/OgreMain/src/stbi" src/platform/ogre/StbImages.cpp src/platform/ogre/MetalScreenshots.cpp \
     src/platform/ogre/main.mm src/platform/ogre/SdlInput.cpp src/core/Settings.cpp -L"$lib" -lOgreMain -Wl,-rpath,"$lib" \
