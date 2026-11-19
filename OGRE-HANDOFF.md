@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-R12c is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
+R12d is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -413,3 +413,7 @@ Inspected the R11 artifacts. The Codex session ended during pair 5, which killed
 ## R12b · 2026-11-18 · complete
 
 Added `tools/mesh_reference_compare.sh [BASE]`: it checks out BASE (default dcdbbc0, the last commit before the R09 extraction) in a temporary `git worktree` under `build/mesh-base`, builds this checkout's `tests/mesh_reference.cpp` and `tests/MeshHash.h` against it with the current compiler and flags (`tools/mesh_reference.mk` supplies the link rule the older Makefile lacks), builds the same program from the current sources, runs both from the repository root and diffs the manifests. `tests/mesh_reference.cpp` now defines its own minimal `GameTest` (the friend name `Game` grants) so it compiles against the older sources, and its rows name the case (`ground`); `docs/ogre/R08-mesh-reference.txt` was rewritten in that format with unchanged hashes. The script reported all nine ground meshes matching dcdbbc0 in about 24 s. Changing one ceiling-light colour in the current source made it exit 1 with all nine rows differing; the change was reverted and the worktree removed itself. Next eligible block: **R12c**.
+
+## R12c · 2026-11-18 · complete
+
+`tests/mesh_reference.cpp` now adds three multi-floor cases per layout after the nine ground rows: `ground-adjacent` (the player at the middle of the first flight up, then `buildBelowMesh` and `refreshUpperMeshes`, so the floor up the well and the live upper floors near it are merged), `upper` (`switchLevel` up the first flight that reaches an upper floor, then `buildBelowMesh`: the ground below, storey branches and the upper-floor clip) and `basement` (the same down to a basement). All nine layouts have both an upper floor and a basement. A temporary print showed the floor below merged on every layout and one or two other upper floors merged in layouts 2, 3, 7 and 8. `tools/mesh_reference_compare.sh` reported all 36 cases matching dcdbbc0 (about 57 s); `docs/ogre/R08-mesh-reference.txt` now holds the 36 rows. The multi-floor hashes depend on the row order until R12d, because scanned-texture layers are numbered on first use within the process. Next eligible block: **R12d**.
