@@ -16,8 +16,13 @@ if ! grep -Fxq "CMAKE_HOME_DIRECTORY:INTERNAL=$source_dir" "$cache" ||
     exit 1
 fi
 lib="$build_dir/lib/macosx"
+if ! command -v sdl2-config >/dev/null; then
+    echo "Install SDL2 for the optional window target (brew install sdl2)" >&2
+    exit 1
+fi
+sdl_prefix=$(sdl2-config --prefix)
 mkdir -p build
 "${CXX:-clang++}" -std=c++17 -O2 -fobjc-arc -Isrc -I"$source_dir/OgreMain/include" \
     -I"$source_dir/OgreMain/include/OSX" -I"$build_dir/include" \
     src/platform/ogre/main.mm -L"$lib" -lOgreMain -Wl,-rpath,"$lib" \
-    -framework Cocoa -o build/fpsgame-ogre
+    -I"$sdl_prefix/include" -L"$sdl_prefix/lib" -lSDL2 -framework Cocoa -o build/fpsgame-ogre

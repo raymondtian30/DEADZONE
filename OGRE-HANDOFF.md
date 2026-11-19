@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P02 passed. The next eligible block is P03.
+P03 window integration is implemented. Verify native focus transfer on an unlocked desktop. P04 input mapping can proceed against the implemented SDL event pump.
 
 ## Dependency order and review checkpoints
 
@@ -453,3 +453,7 @@ The [S25 fixture with eight soldiers and a held rifle](docs/ogre/P00-checkpoint.
 ## P02 completion record · 2026-11-19
 
 The [optional build](docs/ogre/P02-build.md) checked the pinned v3.0.0 source revision and matching Metal build tree, linked the executable and loaded its Metal plugin. With the host OGRE and SDL SDKs unreadable, a fresh legacy build produced the game, three viewers and web bundle. All 436 tests, exact mesh manifest, reverse-order comparison and triangle limit passed. Next eligible block: **P03**.
+
+## P03 verification record · 2026-11-19
+
+[SDL/Metal window](docs/ogre/P03-window.md) rendered at 2400 × 1600, resized to 1480 × 960 and exited cleanly after a native close. Injected Cocoa focus notifications reached SDL. The OS session was locked, so actual foreground transfer remains open. P03 stays unchecked. P04 can use the running window and its SDL events.
