@@ -9661,6 +9661,65 @@ TEST(suppressor_is_a_muzzle_part_bought_in_the_gunsmith) {
     }
 }
 
+TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
+    GameTest t(0, 1);
+    t.setMap({{2000, 2000, 160, 60}});
+    t.player().x = t.player().y = 0; // Exercise the procedural geometry beyond scanned-model range.
+    struct Example { WallMat material; size_t triangles; };
+    const Example examples[] = {
+        {WallMat::Concrete, 32}, {WallMat::Brick, 32}, {WallMat::Plaster, 200}, {WallMat::Rack, 196},
+        {WallMat::Container, 168}, {WallMat::Crate, 92}, {WallMat::Car, 1520}, {WallMat::Sandbag, 9226},
+        {WallMat::Desk, 170}, {WallMat::Planter, 418}, {WallMat::Barrier, 46}, {WallMat::Lamp, 54},
+        {WallMat::Barrel, 488}, {WallMat::Dumpster, 232}, {WallMat::Hedge, 774}, {WallMat::Cardboard, 34},
+        {WallMat::Cooler, 240}, {WallMat::Water, 10}, {WallMat::Rock, 60}, {WallMat::Tree, 350}
+    };
+    for (const auto& ex : examples) {
+        if (ex.material == WallMat::Tree) t.setMap({{2070, 2020, 20, 20}}); // Trunk footprint.
+        t.setWallMat(4, ex.material);
+        const auto mesh = t.wallMesh(4);
+        const int kind = static_cast<int>(ex.material);
+        CHECK_MSG(mesh.idx.size() == 3 * ex.triangles, "material %d indices %zu", kind, mesh.idx.size());
+        CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
+        CHECK_MSG(std::all_of(mesh.v.begin(), mesh.v.end(), [&](const w3d::Vert& v) {
+            return v.x >= 1900 && v.x <= 2260 && v.y >= 1900 && v.y <= 2160 &&
+                   v.z >= -50 && v.z <= 2 * cfg::WALL_WORLD_HEIGHT;
+        }), "material %d", kind);
+    }
+}
+
+TEST(world_mesh_perimeter_panels_follow_the_wall) {
+    GameTest t(0, 1);
+    t.setMap({{2000, 2000, 370, 30}}, {}, ZoneType::Street, {0.72f});
+    const auto bare = t.wallMesh(4);
+    t.setCompoundFootprint({2000, 2000, 370, 400});
+    const auto fenced = t.wallMesh(4);
+    CHECK(fenced.idx.size() > bare.idx.size());
+    if (fenced.v.size() <= bare.v.size()) { CHECK(false); return; }
+    const size_t added = fenced.v.size() - bare.v.size();
+    CHECK(added > 0 && added < fenced.v.size());
+    CHECK(std::all_of(fenced.v.begin(), fenced.v.begin() + added, [](const w3d::Vert& v) {
+        return v.x >= 1999 && v.x <= 2371 && v.y >= 1997 && v.y <= 2033 && v.z > 90 && v.z < 261;
+    }));
+}
+
+TEST(world_mesh_openings_and_ceiling_light_bounds) {
+    GameTest t(0, 1);
+    t.setMap({}, {{800, 900, 100, 20, 100, 0}}, ZoneType::Interior);
+    t.archList().clear();
+    const auto frame = t.openingMesh();
+    CHECK(frame.idx.size() == 36);
+    CHECK(std::all_of(frame.v.begin(), frame.v.end(), [](const w3d::Vert& v) {
+        return v.x >= 800 && v.x <= 900 && v.y >= 900 && v.y <= 920 &&
+               v.z > cfg::WALL_WORLD_HEIGHT / 2 && v.z <= cfg::WALL_WORLD_HEIGHT;
+    }));
+    const auto panel = t.ceilingLightFixture({});
+    CHECK(panel.v.size() == 4 && panel.idx.size() == 6);
+    CHECK(std::all_of(panel.v.begin(), panel.v.end(), [](const w3d::Vert& v) {
+        return (v.x == 70 || v.x == 130) && (v.y == 189 || v.y == 211) && v.glow == 1;
+    }));
+    CHECK(t.ceilingLightFixture({{80, 190, 40, 20}}).idx.empty());
+}
+
 TEST(gpu_world_mesh_is_a_valid_triangle_list) {
     GameTest t(0, 3);
     const w3d::MeshData m = t.worldMesh();

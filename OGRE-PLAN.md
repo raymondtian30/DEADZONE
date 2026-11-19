@@ -163,8 +163,31 @@ Publishing a planning PR does not satisfy this gate or close #222.
 - [x] **R06** Wire the headless test target to the partitioned sources → linker inputs exclude GPU renderer objects or document unavoidable exceptions.
 - [x] **R07** Add a field-by-field `MeshData` hash utility for tests → vertices/indices/material fields covered without hashing struct padding.
 - [x] **R08** Record pre-refactor hashes for layouts 0–8, seed 1 → all nine reference hashes saved before builder edits.
-- [ ] **R09 — repeat per helper** Extract one category from `buildWorldMesh` → helper is about 200 lines or less and has focused bounds/count coverage.
-- [ ] **R10** Turn `buildWorldMesh` into a dispatcher → all nine hashes match R08, including foliage attribute encodings.
+- [x] **R09 — repeat per helper** Extract one category from `buildWorldMesh` → helper is about 200 lines or less and has focused bounds/count coverage.
+  - [x] **R09a** World surfaces — stairwell and ceiling bounds.
+  - [x] **R09b** Perimeter panels — isolated panel count and footprint.
+  - [x] **R09c** Facade — isolated wall triangle count, index range and bounds.
+  - [x] **R09d** Container — isolated wall triangle count, index range and bounds.
+  - [x] **R09e** Crate — isolated wall triangle count, index range and bounds.
+  - [x] **R09f** Car — isolated wall triangle count, index range and bounds.
+  - [x] **R09g** Sandbag — isolated wall triangle count, index range and bounds.
+  - [x] **R09h** Desk — isolated wall triangle count, index range and bounds.
+  - [x] **R09i** Planter — isolated wall triangle count, index range and bounds.
+  - [x] **R09j** Barrier — isolated wall triangle count, index range and bounds.
+  - [x] **R09k** Lamp — isolated wall triangle count, index range and bounds.
+  - [x] **R09l** Barrel — isolated wall triangle count, index range and bounds.
+  - [x] **R09m** Dumpster — isolated wall triangle count, index range and bounds.
+  - [x] **R09n** Hedge — isolated wall triangle count, index range and bounds.
+  - [x] **R09o** Cardboard — isolated wall triangle count, index range and bounds.
+  - [x] **R09p** Cooler — isolated wall triangle count, index range and bounds.
+  - [x] **R09q** Water — isolated wall triangle count, index range and bounds.
+  - [x] **R09r** Rock — isolated wall triangle count, index range and bounds.
+  - [x] **R09s** Tree — isolated wall triangle count, index range and bounds.
+  - [x] **R09t** Rack — isolated wall triangle count, index range and bounds.
+  - [x] **R09u** Openings — door-frame bounds and count.
+  - [x] **R09v** Ceiling lights — panel bounds/count and stairwell exclusion.
+  - [x] **R09w** Adjacent floors — stairwell heights and tread counts.
+- [x] **R10** Turn `buildWorldMesh` into a dispatcher → all nine hashes match R08, including foliage attribute encodings.
 - [ ] **R11** Launch the full suite and a matched performance capture → commands and artifacts recorded.
 - [ ] **R12** Inspect R11 and obtain a renderer-seam subagent review → tests, hash checks, mesh budgets and review findings resolved through child blocks.
 

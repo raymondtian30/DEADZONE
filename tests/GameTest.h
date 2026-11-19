@@ -27,6 +27,23 @@ struct GameTest {
         game.buildWorldMesh(m);
         return m;
     }
+    w3d::MeshData wallMesh(size_t wall) const {
+        w3d::MeshData mesh;
+        game.appendWorldWall(mesh, wall);
+        return mesh;
+    }
+    void setCompoundFootprint(IRect footprint) { game.compound = footprint; }
+    w3d::MeshData openingMesh() const {
+        w3d::MeshData mesh;
+        game.appendWorldOpenings(mesh);
+        return mesh;
+    }
+    w3d::MeshData ceilingLightFixture(const std::vector<IRect>& holes) {
+        game.lights = {{100, 200, 0, false, -1, false}, {400, 500, 0, true, -1, false}};
+        w3d::MeshData mesh;
+        game.appendCeilingLights(mesh, holes);
+        return mesh;
+    }
     uint64_t worldSignature() const { return game.worldSignature(); }
     void addZone(const IRect& r, ZoneType z) {
         game.zones.push_back({r, z});

@@ -1096,6 +1096,13 @@ private:
     bool refreshUpperMeshes();
     uint64_t levelLookSignature(size_t level) const;   // what changes how a stored floor looks (panes, doors, walls)
     bool upperDrawnOver(double x, double y) const;      // building at (x, y) has its upper floor drawn for real
+    struct WallMeshBuilder;
+    void appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floorHoles, const std::vector<IRect>& ceilHoles) const;
+    void wallLook(size_t i, w3d::Mat& mat, uint32_t& rgb) const;
+    void appendWorldWall(w3d::MeshData& m, size_t i) const;
+    void appendWorldOpenings(w3d::MeshData& m) const;
+    void appendCeilingLights(w3d::MeshData& m, const std::vector<IRect>& ceilHoles) const;
+    void appendAdjacentFloors(w3d::MeshData& m) const;
     void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
     void addAtmosphere(w3d::MeshData& m) const;
     void addFacadeDetail(w3d::MeshData& m, size_t wall, uint32_t rgb, float top, bool storey) const;
