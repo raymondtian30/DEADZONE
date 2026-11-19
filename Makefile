@@ -145,6 +145,8 @@ test: $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) build/mesh_reference
 	./$(UI_TEST_TARGET)
 	./$(SOUND_TEST_TARGET)
 	./build/mesh_reference > build/mesh-reference.txt
+	./build/mesh_reference --reverse | sort -n -s -k1,1 > build/mesh-reference-reverse.txt
+	sort -n -s -k1,1 build/mesh-reference.txt | diff -u - build/mesh-reference-reverse.txt
 ifneq ($(strip $(MESH_REFERENCE)),)
 	diff -u "$(MESH_REFERENCE)" build/mesh-reference.txt
 else ifneq ($(strip $(MESH_REFERENCE_REQUIRED)),)

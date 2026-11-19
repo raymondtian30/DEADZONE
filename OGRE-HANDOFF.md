@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-R12d is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
+R12e is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -417,3 +417,7 @@ Added `tools/mesh_reference_compare.sh [BASE]`: it checks out BASE (default dcdb
 ## R12c · 2026-11-18 · complete
 
 `tests/mesh_reference.cpp` now adds three multi-floor cases per layout after the nine ground rows: `ground-adjacent` (the player at the middle of the first flight up, then `buildBelowMesh` and `refreshUpperMeshes`, so the floor up the well and the live upper floors near it are merged), `upper` (`switchLevel` up the first flight that reaches an upper floor, then `buildBelowMesh`: the ground below, storey branches and the upper-floor clip) and `basement` (the same down to a basement). All nine layouts have both an upper floor and a basement. A temporary print showed the floor below merged on every layout and one or two other upper floors merged in layouts 2, 3, 7 and 8. `tools/mesh_reference_compare.sh` reported all 36 cases matching dcdbbc0 (about 57 s); `docs/ogre/R08-mesh-reference.txt` now holds the 36 rows. The multi-floor hashes depend on the row order until R12d, because scanned-texture layers are numbered on first use within the process. Next eligible block: **R12d**.
+
+## R12d · 2026-11-18 · complete
+
+`meshHash` (`tests/MeshHash.h`) now hashes a scanned-model texture layer as its path from `worldmodel::texturePaths()` plus a cutout flag (decoding `modelTex` as `layer`, `-(layer + 2)` for a cutout, `-1` for the world material), so a slot number handed out in first-use order no longer leaks into the hash; values outside the registry hash raw. An overload takes an explicit path list. New test `mesh_hash_names_texture_layers_by_path` (7 checks) shows the same texture in different slots hashes equal and a different texture, a cutout or the world material does not; it and the R07 mutation test pass (23 checks). `build/mesh_reference --reverse` builds the layouts in descending order, and `make test` now checks that its sorted output equals the forward run's: it does, while under the R12c hash the multi-floor rows changed with build order. `tools/mesh_reference_compare.sh` reported all 36 cases matching dcdbbc0; the manifest was regenerated (vertex and index counts unchanged, hashes new). Note for OGRE material binding: look textures up by `texturePaths()[layer]`, never treat layer numbers as stable IDs. Next eligible block: **R12e**.

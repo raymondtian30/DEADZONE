@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 struct GameTest {
     Audio audio;  // never initialised: every sound call is a silent no-op
@@ -77,15 +78,20 @@ bool print(int layout, const char* name, const w3d::MeshData& mesh) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    // --reverse builds the layouts in descending order: the manifest must not depend on build order.
+    const bool reverse = argc > 1 && std::strcmp(argv[1], "--reverse") == 0;
+    auto layoutAt = [&](int k) { return reverse ? MapGenerator::kLayoutCount - 1 - k : k; };
     // Ground meshes first, in ascending layout order, from fresh fixtures (the R08 cases).
-    for (int layout = 0; layout < MapGenerator::kLayoutCount; ++layout) {
+    for (int k = 0; k < MapGenerator::kLayoutCount; ++k) {
+        const int layout = layoutAt(k);
         GameTest fixture(layout);
         if (!print(layout, "ground", fixture.mesh())) return 1;
     }
     // Then the multi-floor paths: the uppers merge and the floor beside a flight, an upper floor (its ground
     // below, the storey branches and the upper-floor clip) and a basement.
-    for (int layout = 0; layout < MapGenerator::kLayoutCount; ++layout) {
+    for (int k = 0; k < MapGenerator::kLayoutCount; ++k) {
+        const int layout = layoutAt(k);
         GameTest fixture(layout);
         if (!print(layout, "ground-adjacent", fixture.groundAdjacent())) return 1;
         for (const auto& [kind, name] : {std::pair{1, "upper"}, std::pair{-1, "basement"}}) {

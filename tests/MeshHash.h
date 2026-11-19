@@ -1,11 +1,18 @@
 #pragma once
 
 #include "gfx/World3D.h"
+#include "gfx/WorldModel.h"
+#include <cmath>
 #include <cstring>
 #include <limits>
+#include <string>
+#include <vector>
 
 // FNV-1a over counts and scalar fields in little-endian order. Preserve float bit patterns.
-inline uint64_t meshHash(const w3d::MeshData& mesh) {
+// A scanned-model texture layer is hashed as its path and cutout flag, not its slot number: slots are handed out
+// in first-use order (worldmodel::texturePaths), so the same mesh would otherwise hash differently depending on
+// which meshes were built before it in the process.
+inline uint64_t meshHash(const w3d::MeshData& mesh, const std::vector<std::string>& texturePaths) {
     uint64_t hash = 14695981039346656037ull;
     auto byte = [&](uint8_t value) { hash = (hash ^ value) * 1099511628211ull; };
     auto integer = [&](uint64_t value, int width) {
@@ -27,9 +34,23 @@ inline uint64_t meshHash(const w3d::MeshData& mesh) {
         scalar(v.nx); scalar(v.ny); scalar(v.nz);
         byte(v.r); byte(v.g); byte(v.b); byte(v.a);
         scalar(v.mat); scalar(v.glow);
-        scalar(v.u); scalar(v.v); scalar(v.modelTex);
+        scalar(v.u); scalar(v.v);
+        // modelTex: layer >= 0, a cutout layer as -(layer + 2), -1 for the world material.
+        const bool cut = v.modelTex <= -2.0f;
+        const float layer = cut ? -v.modelTex - 2.0f : v.modelTex;
+        if (layer >= 0.0f && layer == std::floor(layer) && layer < static_cast<float>(texturePaths.size())) {
+            const std::string& path = texturePaths[static_cast<size_t>(layer)];
+            byte(cut ? 2 : 1);
+            integer(path.size(), 8);
+            for (char c : path) byte(static_cast<uint8_t>(c));
+        } else {
+            byte(0);
+            scalar(v.modelTex);
+        }
     }
     integer(mesh.idx.size(), 8);
     for (auto index : mesh.idx) integer(index, 4);
     return hash;
 }
+
+inline uint64_t meshHash(const w3d::MeshData& mesh) { return meshHash(mesh, worldmodel::texturePaths()); }

@@ -88,6 +88,25 @@ TEST(mesh_hash_covers_each_field_and_index_order) {
     CHECK(meshHash(mesh) != reference);
 }
 
+// Texture layers are numbered in first-use order, so the hash follows the path a layer names, not its number.
+TEST(mesh_hash_names_texture_layers_by_path) {
+    w3d::MeshData mesh;
+    mesh.v.resize(1);
+    mesh.idx = {0};
+    const std::vector<std::string> ab{"a.png", "b.png"}, ba{"b.png", "a.png"};
+    auto hashAt = [&](float modelTex, const std::vector<std::string>& paths) {
+        mesh.v[0].modelTex = modelTex;
+        return meshHash(mesh, paths);
+    };
+    CHECK(hashAt(1, ab) == hashAt(0, ba));     // b.png in either slot
+    CHECK(hashAt(-3, ab) == hashAt(-2, ba));   // cutout b.png in either slot
+    CHECK(hashAt(0, ab) != hashAt(0, ba));     // a different texture
+    CHECK(hashAt(0, ab) != hashAt(-2, ab));    // the same texture, cut out
+    CHECK(hashAt(-1, ab) != hashAt(0, ab));    // the world material
+    CHECK(hashAt(-1, ab) == hashAt(-1, ba));
+    CHECK(hashAt(5, ab) != hashAt(6, ab));     // out of range: the raw value
+}
+
 TEST(voice_limiter_caps_concurrent_lines) {
     VoiceLimiter v(3);
     int started = 0;
