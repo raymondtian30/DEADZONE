@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **S26**. Gate S passed as a conditional go.
+The latest completed block is **R07**. Gate S passed as a conditional go.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,13 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-**R01** and **A12** are next (they are independent). Before P02 or any later block adds OGRE to the game build, checkpoint **P00** must pass. Per the plan, a go decision also calls for follow-up phase issues with acceptance criteria; none were created in the S26 session.
-
-The spike belongs in a scratch project outside this repository. Gate S requires
-the accepted report and the owner's engine/web decisions before implementation.
-If go, create phase issues and finish the renderer seam before adding the
-production backend. Do not install dependencies or claim runtime verification
-merely to complete this documentation task.
+R08 is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -391,3 +385,7 @@ Isolate WAV decoding in a standalone sound test executable. The three original s
 ## R06 · 2026-11-18 · complete
 
 Link simulation tests without the game renderer or menu objects. A clean simulation build compiled and linked 41 objects. Independent symbol and incremental-build checks confirmed the rendering and UI code is excluded. Raylib and its native frameworks remain through Audio until P13. The full make test run passed 429 tests and 2,124,537 checks across simulation, menu and sound binaries. Built the native game and three viewers. See [target inputs and verification commands](docs/ogre/R06-targets.md). Landed through [#237](https://github.com/raymondtian30/DEADZONE/pull/237). Next eligible block: **R07**.
+
+## R07 · 2026-11-18 · complete
+
+Added test-only FNV-1a serialization of both counts, every vertex scalar and each ordered index. The focused mesh_hash test passed all 16 mutation checks. R08 is next.

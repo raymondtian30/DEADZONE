@@ -45,6 +45,7 @@
 
 #include "TestRunner.h"
 #include "GameTest.h"
+#include "MeshHash.h"
 
 
 namespace {
@@ -66,6 +67,26 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // ============================================================
 // SOUND MODEL
 // ============================================================
+
+TEST(mesh_hash_covers_each_field_and_index_order) {
+    using V = w3d::Vert;
+    w3d::MeshData mesh;
+    mesh.v.resize(2);
+    mesh.idx = {0, 1};
+    const auto reference = meshHash(mesh);
+    for (auto field : {&V::x, &V::y, &V::z, &V::nx, &V::ny, &V::nz, &V::mat, &V::glow, &V::u, &V::v, &V::modelTex}) {
+        auto changed = mesh;
+        ++(changed.v[0].*field);
+        CHECK(meshHash(changed) != reference);
+    }
+    for (auto field : {&V::r, &V::g, &V::b, &V::a}) {
+        auto changed = mesh;
+        ++(changed.v[0].*field);
+        CHECK(meshHash(changed) != reference);
+    }
+    std::reverse(mesh.idx.begin(), mesh.idx.end());
+    CHECK(meshHash(mesh) != reference);
+}
 
 TEST(voice_limiter_caps_concurrent_lines) {
     VoiceLimiter v(3);
