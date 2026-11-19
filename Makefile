@@ -136,16 +136,21 @@ MESH_REFERENCE ?= docs/ogre/R08-mesh-reference.txt
 endif
 endif
 
+# The suites run first so a manifest mismatch never hides their results. Gate R and P runs set
+# MESH_REFERENCE_REQUIRED=1, which turns a skipped comparison (no manifest for this toolchain) into a failure.
 test: $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) build/mesh_reference
-	./build/mesh_reference > build/mesh-reference.txt
-ifneq ($(strip $(MESH_REFERENCE)),)
-	diff -u "$(MESH_REFERENCE)" build/mesh-reference.txt
-else
-	@echo "Mesh invariants passed. Set MESH_REFERENCE to compare this toolchain's exact manifest."
-endif
 	./$(TEST_TARGET)
 	./$(UI_TEST_TARGET)
 	./$(SOUND_TEST_TARGET)
+	./build/mesh_reference > build/mesh-reference.txt
+ifneq ($(strip $(MESH_REFERENCE)),)
+	diff -u "$(MESH_REFERENCE)" build/mesh-reference.txt
+else ifneq ($(strip $(MESH_REFERENCE_REQUIRED)),)
+	@echo "No mesh manifest for this toolchain ($(MESH_HOST)) and MESH_REFERENCE_REQUIRED is set." >&2
+	@exit 1
+else
+	@echo "Mesh invariants passed. Set MESH_REFERENCE to compare this toolchain's exact manifest."
+endif
 
 run: $(TARGET)
 	./$(TARGET)

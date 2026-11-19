@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-R12a is next (then R12b–g; R12a–c should close before P01). A12 is also eligible. P00 must pass before adding OGRE to the game build.
+R12b is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -405,3 +405,7 @@ Launched the full suite and the sequential five-pair fixed-step capture. [Comman
 ## R12 · 2026-11-18 · complete (repairs open as R12a–g)
 
 Inspected the R11 artifacts. The Codex session ended during pair 5, which killed its first launch (empty log, no PNG), so pair 5 was re-run alone with the same protocol. Pair 1 was re-run as `1b` because after-1 ran locked at about 30 Hz (wall median 33.27 ms with a normal CPU average of 22.98 ms). All twelve PNGs are byte-identical. With after-1 set aside, per-run wall medians are 19.4–22.5 ms before and 19.7–21.0 ms after, so there is no regression above about 5 %; the host also moved from battery to AC during the series. Moved the R08 hash check out of the in-process suite, because scanned-texture layers are assigned on first use and the in-suite test depended on running first: `build/mesh_reference` prints the manifest from a fresh process and `make test` diffs it against `docs/ogre/R08-mesh-reference.txt` on the R08 toolchain. `make test` passed (418 + 12 + 3 tests, 2,124,621 checks, 0 failures) with an exact manifest match; a one-digit change to a copy of the manifest made it fail. Built the game and three viewers. The game-reviewer subagent found no defect in the extraction and six verification gaps, now child blocks R12a–f with re-review R12g. See the [R12 record](docs/ogre/R12-review.md).
+
+## R12a · 2026-11-18 · complete
+
+`make test` now runs the simulation, UI and sound suites before the mesh manifest, so a manifest mismatch no longer hides their results. `MESH_REFERENCE_REQUIRED=1` turns a skipped comparison (no manifest for this toolchain) into a failure; Gate R and P runs set it. Checked four cases: the default run on the R08 toolchain passed with an exact manifest match (418 + 12 + 3 tests, 2,124,621 checks, 0 failures); with `CXXFLAGS="-O2 -g0"` and the flag set, the suites passed and `make test` failed with the toolchain message; the same without the flag passed with the invariants note; a manifest with one changed hash digit failed after all three suites had passed. Next eligible block: **R12b**.
