@@ -209,7 +209,7 @@ Tracking: [#224](https://github.com/raymondtian30/DEADZONE/issues/224).
 - [x] **P02** Add an optional pinned OGRE build target → existing native and web targets remain independently buildable. Per S23-1, `make web`, `make test`, the viewers and the legacy native build succeed on a host without OGRE or SDL installed.
 - [x] **P03** Wire the chosen window layer to OGRE Metal → resize, focus, close and clean shutdown observed.
 - [x] **P04** Map keyboard/mouse events into the existing `InputState` → movement, mouse capture and focus-loss behavior checked.
-- [ ] **P05** Map controller and configurable bindings → input parity checklist exercised, or unsupported devices explicitly recorded.
+- [x] **P05** Map controller and configurable bindings → input parity checklist exercised, or unsupported devices explicitly recorded.
 - [ ] **P06** Implement image decoding and PNG writing adapters → known image round-trip and screenshot output inspected. Per S23-2, read the final composed frame either before present from a drawable created with downloads enabled and retained until the copy completes, or from a readable offscreen target that is then presented. Record which.
 - [ ] **P07** Implement font loading and measurement → regular/bold text baselines and widths compared with Canvas expectations.
 - [ ] **P08** Implement Canvas transforms, clipping and alpha blending → a small diagnostic capture checks all three.

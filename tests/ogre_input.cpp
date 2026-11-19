@@ -10,7 +10,8 @@ static void check(bool ok, const char* message) {
 
 int main() {
     SDL_SetMainReady();
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) return 1;
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) return 1;
     auto* window = SDL_CreateWindow("SDL input check", 80, 80, 360, 240, SDL_WINDOW_ALLOW_HIGHDPI);
     if (!window) {
         std::fprintf(stderr, "%s\n", SDL_GetError());
@@ -80,6 +81,43 @@ int main() {
         frame = input.poll(bindings);
         check(frame.pressed[settings::ACT_FIRE] && frame.released[settings::ACT_FIRE] &&
               !frame.held.fireHeld && frame.escapePressed, "short click and Escape");
+        for (auto binding : {std::pair<SDL_Keycode,int>{SDLK_F12, 301}, {SDLK_KP_9, 329},
+                             {SDLK_UP, 265}, {SDLK_RCTRL, 345}, {SDLK_TAB, 258}}) {
+            bindings.rebind(settings::ACT_FORWARD, binding.second);
+            key(binding.first, SDL_KEYDOWN);
+            check(input.poll(bindings).held.forward, "custom key down");
+            key(binding.first, SDL_KEYUP);
+            check(input.poll(bindings).released[settings::ACT_FORWARD], "custom key up");
+        }
+        bindings.rebind(settings::ACT_FORWARD, settings::kMouseBase + 6);
+        button(7, SDL_MOUSEBUTTONDOWN);
+        check(input.poll(bindings).held.forward, "mouse button 7");
+        button(7, SDL_MOUSEBUTTONUP);
+        input.poll(bindings);
+        bindings.resetKeys();
+
+        const int index = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+            SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+        check(index >= 0, "attach virtual gamepad");
+        auto* pad = SDL_JoystickOpen(index);
+        check(pad, "open virtual gamepad");
+        input.poll(bindings);
+        SDL_JoystickSetVirtualAxis(pad, SDL_CONTROLLER_AXIS_LEFTY, -24000);
+        SDL_JoystickSetVirtualAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX, 20000);
+        SDL_JoystickSetVirtualAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767);
+        SDL_JoystickSetVirtualButton(pad, SDL_CONTROLLER_BUTTON_B, 1);
+        frame = input.poll(bindings);
+        check(frame.held.forward && frame.held.crouch && frame.pressed[settings::ACT_FIRE] &&
+              frame.lookX > 0, "virtual pad movement, button, trigger and look");
+        key(SDLK_w, SDL_KEYDOWN);
+        input.poll(bindings);
+        check(SDL_JoystickDetachVirtual(index) == 0, "detach virtual gamepad");
+        frame = input.poll(bindings);
+        check(frame.held.forward && !frame.released[settings::ACT_FORWARD] &&
+              frame.released[settings::ACT_CROUCH] && frame.released[settings::ACT_FIRE] &&
+              frame.lookX == 0, "disconnect clears only gamepad state");
+        SDL_JoystickClose(pad);
+        std::puts("Saved-key vocabulary, mouse 7, virtual gamepad and disconnect passed");
         std::puts("Mouse capture, delta, buttons, shift overlap and focus reset passed");
     } catch (const std::exception& ex) {
         std::fprintf(stderr, "%s\n", ex.what());

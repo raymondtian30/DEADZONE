@@ -21,7 +21,7 @@ class Video {
 public:
     Video() {
         SDL_SetMainReady();
-        if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
+        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) throw std::runtime_error(SDL_GetError());
     }
     ~Video() { SDL_Quit(); }
 };
@@ -55,6 +55,7 @@ void render(SDL_Window* parent) {
 
     platform::SdlInput input(parent);
     settings::Settings bindings;
+    bindings.load(settings::defaultSettingsPath());
     auto previousSize = input.size();
     bool focused = (SDL_GetWindowFlags(parent) & SDL_WINDOW_INPUT_FOCUS) != 0;
     unsigned lastWidth = 0, lastHeight = 0;

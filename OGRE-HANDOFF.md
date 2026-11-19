@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P00 through P04 are complete. Gate R passed after R12g and A12 is complete.
+P00 through P05 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P05 is next.
+P06 is next.
 
 ## Dependency order and review checkpoints
 
@@ -465,3 +465,7 @@ The [SDL input adapter and checks](docs/ogre/P04-input.md) map keyboard and mous
 ## P03 completion record · 2026-11-19
 
 Verified real focus transfer to Finder and back, drawable resize from 2400 × 1600 to 1480 × 960, native close and status 0 on the unlocked desktop. See [window evidence](docs/ogre/P03-window.md). Next eligible block: **P05**.
+
+## P05 completion record · 2026-11-19
+
+Built the Metal executable and passed the [binding and virtual-controller checks](docs/ogre/P05-input.md), including hotplug, held input across devices and release on disconnect. Physical controller hardware was untested. Next eligible block: **P06**.

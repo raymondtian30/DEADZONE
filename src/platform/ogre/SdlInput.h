@@ -19,6 +19,12 @@ private:
     SDL_Window* window_;
     Uint32 id_;
     std::set<int> held_;
+    SDL_GameController* controller_ = nullptr;
+    SDL_JoystickID controllerId_ = -1;
+    std::set<int> padHeld_;
+    Sint16 stickX_ = 0, stickY_ = 0;
+    Uint64 lastPoll_ = 0;
+    void openController();
     bool focused_;
     bool captured_ = false;
     bool discardMotion_ = false;
