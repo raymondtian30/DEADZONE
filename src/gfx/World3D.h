@@ -80,9 +80,6 @@ struct SkinActor {
     std::array<float, 18> colors{}; // uniform, pants, vest, helmet, gear, skin (RGB, 0..1)
 };
 
-// Path to the compact CC0 skinned soldier body. Set before constructing Renderer.
-void setSoldierSkinPath(const std::string& path);
-
 struct View {
     int w = 1200, h = 800;           // output size (pixels)
     double ex = 0, ey = 0, ez = 0;   // the eye
@@ -116,44 +113,33 @@ struct View {
     float mapW = 4800, mapH = 3600;
 };
 
-// Where the photo surface textures are (assets/textures); set before the first Renderer is made. Empty: all
-// materials procedural.
-void setTextureDir(const std::string& dir);
-
-class Renderer {
+class WorldRenderer {
 public:
-    Renderer();
-    ~Renderer();
-    Renderer(const Renderer&) = delete;
-    Renderer& operator=(const Renderer&) = delete;
-
+    virtual ~WorldRenderer() = default;
     // False when there is no GPU context (headless) or the shaders did not build; the caller then falls back.
-    bool ready();
-    bool skinReady();
+    virtual bool ready() = 0;
+    virtual bool skinReady() = 0;
 
-    void setStatic(const MeshData& m);    // the level: rebuilt only when it changes
-    void setDynamic(const MeshData& m);   // things that move (doors), every frame
-    void setSoldiers(const std::vector<SkinActor>& actors);
-    void setVeil(const MeshData& m);
-    void setSupersample(int ss);          // 2: drawn twice the size each way and averaged down (smooth edges), 1: not      // see-through mist and dust, every frame: blended in, casting no shadow
+    virtual void setStatic(const MeshData& m) = 0;    // the level: rebuilt only when it changes
+    virtual void setDynamic(const MeshData& m) = 0;   // things that move (doors), every frame
+    virtual void setSoldiers(const std::vector<SkinActor>& actors) = 0;
+    virtual void setVeil(const MeshData& m) = 0;
+    virtual void setSupersample(int ss) = 0;  // 2 doubles each dimension before downsampling.
     // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
-    void setPaint(const uint32_t* rgba, int w, int h, float cell);   // h rows of this floor, then h rows of the other floor
+    virtual void setPaint(const uint32_t* rgba, int w, int h, float cell) = 0;   // h rows of this floor, then h rows of the other floor
     // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).
-    void setZones(const uint32_t* rgba, int w, int h, float cell);   // stacked the same way: this floor, then the other
+    virtual void setZones(const uint32_t* rgba, int w, int h, float cell) = 0;   // stacked the same way: this floor, then the other
 
     // Draws a frame. rgbaOut gets view.w * view.h RGBA8 pixels (0xAABBGGRR, top row first); depthOut the distance
     // along the view axis of each pixel (1e9 for sky).
     // groundOut (optional) gets the depth of the pixels depthOut leaves at 1e9 because they show the ground (and 1e9
     // for everything else), so something drawn on another floor can still be hidden by this floor.
-    void render(const View& view, uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr);
-    // render() in two halves: submit() queues the frame and its read-back and returns at once, so the CPU can work
+    // submit() queues the frame and its read-back and returns at once, so the CPU can work
     // while the GPU draws; finish() waits for the pixels and fills the buffers (false: nothing was submitted).
-    void submit(const View& view);
-    bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr);
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
+    virtual void submit(const View& view) = 0;
+    virtual bool finish(uint32_t* rgbaOut, float* depthOut, float* groundOut = nullptr) = 0;
 };
+
+std::unique_ptr<WorldRenderer> makeWorldRenderer(const std::string& assetsDir);
 
 } // namespace w3d
