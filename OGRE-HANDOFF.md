@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P00 through P09 are complete. Gate R passed after R12g and A12 is complete.
+P00 through P10 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P10 is next.
+P11 is next.
 
 ## Dependency order and review checkpoints
 
@@ -485,3 +485,7 @@ Shared the Canvas affine operations and added a Metal compositor pass with scree
 ## P09 completion record · 2026-11-19
 
 Both backends now use the same shape tessellation. Inspected the --canvas-shapes Metal capture and passed pixel checks on rectangles, ovals, rounded outlines, polygon, line, gradient, nearest RGBA upload and bilinear subregion, under rotation, 2× scale and clipping. The P08 state capture still passed. Next eligible block: **P10**.
+
+## P10 completion record · 2026-11-19
+
+The display-backed [Canvas comparison](docs/ogre/P10-canvas.md) passed for native Retina 2× and a 1× logical viewport. Inspected menu and HUD label placement. Both Metal captures matched the raylib ink bounds, with relative coverage differences of 0.110% and 0.175% respectively. make ogre-canvas-test also passed P07–P09 regressions. Next eligible block: **P11**.

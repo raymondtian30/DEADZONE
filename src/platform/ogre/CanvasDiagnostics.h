@@ -26,4 +26,22 @@ inline void shapes(Canvas& c) {
     c.drawPixels(pixels, 2, 2, false);
     c.drawPixelsRegion(pixels, 5, 0, 2, 2, 10, 4, true);
 }
+
+inline void text(Canvas& c) {
+    c.setColor({0,0,0});
+    c.fillRect(0, 0, 350, 165);
+    c.setColor({255,255,255});
+    c.setFont(14, false);
+    c.drawString("CHOOSE A MAP", 60, 126);
+    c.setFont(12, true);
+    const std::string weather = "DAY  /  CLEAR";
+    c.drawString(weather, 180 - c.stringWidth(weather)/2, 56);
+    c.setFont(11, false);
+    const std::string effect = "ENEMY SIGHT 100%   HEARING 100%";
+    c.drawString(effect, 180 - c.stringWidth(effect)/2, 72);
+    c.setFont(15, true);
+    c.drawString("x2.0", 240, 100);
+    c.setFont(13, false);
+    c.drawString("RNG 45 m", 120 - c.stringWidth("RNG 45 m"), 100);
+}
 }

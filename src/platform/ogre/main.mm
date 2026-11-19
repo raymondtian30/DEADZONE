@@ -58,6 +58,7 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
     auto* workspace = compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);
 
     MetalCanvasPass::Draw draw;
+    if (diagnostic == "--canvas-text" || diagnostic == "--canvas-text-1x") draw = diagnostic::text;
     if (diagnostic == "--canvas-shapes") draw = diagnostic::shapes;
     if (diagnostic == "--canvas-state") draw = [](Canvas& c) {
         c.translate(80, 40);
@@ -71,6 +72,10 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
         c.endTriangles();
     };
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
+    if (diagnostic == "--canvas-text-1x") {
+        width = target->getTexture()->getWidth();
+        height = target->getTexture()->getHeight();
+    }
     canvas.setLogicalSize(width, height);
     if (screenshot) {
         platform::MetalScreenshots capture(root, *target);
@@ -122,9 +127,9 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
 
 int main(int argc, char** argv) {
     std::string mode = argc == 3 ? argv[1] : "";
-    bool diagnostic = mode == "--canvas-state" || mode == "--canvas-shapes";
+    bool diagnostic = mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-text" || mode == "--canvas-text-1x";
     if (!diagnostic && argc != 1 && (argc != 3 || std::string(argv[1]) != "--screenshot")) {
-        std::cerr << "Usage: fpsgame-ogre [--screenshot|--canvas-state|--canvas-shapes output.png]\n";
+        std::cerr << "Usage: fpsgame-ogre [--screenshot|--canvas-state|--canvas-shapes|--canvas-text|--canvas-text-1x output.png]\n";
         return 2;
     }
     @autoreleasepool {

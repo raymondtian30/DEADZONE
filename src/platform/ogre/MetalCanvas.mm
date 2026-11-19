@@ -1,5 +1,6 @@
 #import <Metal/Metal.h>
 #include "MetalCanvas.h"
+#include "StbFonts.h"
 #include "Compositor/OgreCompositorWorkspace.h"
 #include "OgreMetalDevice.h"
 #include "OgreMetalTextureGpu.h"
@@ -8,6 +9,7 @@
 #include "OgreWindow.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 namespace {
@@ -61,7 +63,18 @@ id<MTLRenderPipelineState> pipeline(id<MTLDevice> device, MTLPixelFormat format)
 }
 }
 
+struct Canvas::FontSlot {
+    struct Entry {
+        float left, top, advance, width, height;
+        float u0, v0, u1, v1;
+    };
+    std::array<Entry, 95> entries;
+    std::unique_ptr<platform::Font> face;
+    id<MTLTexture> atlas;
+};
+
 struct Canvas::MetalState {
+    std::map<int, FontSlot> fonts;
     std::vector<Vertex> vertices;
     std::vector<Batch> batches;
     id<MTLRenderPipelineState> pipeline;
@@ -73,7 +86,11 @@ struct Canvas::MetalState {
 
 Canvas::Canvas() : metal_(std::make_unique<MetalState>()) {}
 Canvas::~Canvas() = default;
-void Canvas::init(const std::string& assets, float dpi) { assetsDir_ = assets; dpiScale_ = dpi; }
+void Canvas::init(const std::string& assets, float dpi) {
+    metal_->fonts.clear();
+    assetsDir_ = assets;
+    dpiScale_ = dpi;
+}
 void Canvas::shutdown() { metal_ = std::make_unique<MetalState>(); }
 void Canvas::beginFrame() {
     xf_ = {};
@@ -139,6 +156,63 @@ void Canvas::texturedQuad(void* handle, double x, double y, double w, double h,
     }
 }
 
+void Canvas::setFont(int size, bool bold) { fontKey_ = std::max(1, size)*2 + int(bold); }
+
+Canvas::FontSlot& Canvas::currentFont() {
+    auto& fonts = metal_->fonts;
+    auto it = fonts.find(fontKey_);
+    if (it != fonts.end()) return it->second;
+
+    FontSlot slot{};
+    int size = std::max(1, fontKey_/2);
+    slot.face = platform::StbFonts(assetsDir_).load(fontKey_ & 1, size, dpiScale_);
+    if (!slot.face) throw std::runtime_error("Could not load Canvas font");
+    std::array<platform::Glyph, 95> glyphs;
+    int cellW = 0, cellH = 0;
+    for (size_t i = 0; i < glyphs.size(); ++i) {
+        glyphs[i] = slot.face->glyph(char32_t(i + 32));
+        cellW = std::max(cellW, glyphs[i].mask.width + 2);
+        cellH = std::max(cellH, glyphs[i].mask.height + 2);
+    }
+    // Transparent white gutters preserve glyph color under bilinear filtering.
+    int width = cellW*16, height = cellH*6;
+    std::vector<RGBA> pixels(size_t(width)*height, RGBA(255,255,255,0));
+    float logical = float(size)/std::lround(size*dpiScale_);
+    for (size_t i = 0; i < glyphs.size(); ++i) {
+        const auto& glyph = glyphs[i];
+        int x = int(i%16)*cellW + 1, y = int(i/16)*cellH + 1;
+        int w = glyph.mask.width, h = glyph.mask.height;
+        for (int row = 0; row < h; ++row)
+            std::memcpy(&pixels[(y+row)*width+x], &glyph.mask.pixels[size_t(row)*w*4], size_t(w)*4);
+        slot.entries[i] = {glyph.left, glyph.top, glyph.advance, w*logical, h*logical,
+                           float(x)/width, float(y)/height, float(x+w)/width, float(y+h)/height};
+    }
+    slot.atlas = upload(metal_->device, pixels.data(), width, height);
+    return fonts.emplace(fontKey_, std::move(slot)).first->second;
+}
+
+int Canvas::stringWidth(const std::string& text) {
+    return int(std::lround(currentFont().face->measure(text)));
+}
+
+void Canvas::drawString(const std::string& text, double x, double baseline) {
+    auto& font = currentFont();
+    double pen = x;
+    for (size_t i = 0; i < text.size();) {
+        auto c = platform::nextCanvasCharacter(text, i);
+        if (c == '\n') {
+            pen = x;
+            baseline += std::max(1, fontKey_/2) + 2;
+            continue;
+        }
+        auto& glyph = font.entries[(c >= 32 && c <= 126 ? c : '?') - 32];
+        if (c != '\t' && glyph.width && glyph.height)
+            texturedQuad((__bridge void*)font.atlas, pen+glyph.left, baseline+glyph.top,
+                         glyph.width, glyph.height, glyph.u0, glyph.v0, glyph.u1, glyph.v1, color_, true);
+        pen += glyph.advance;
+    }
+}
+
 MetalCanvasPass::MetalCanvasPass(Ogre::CompositorWorkspace& workspace, Ogre::Window& window, Draw draw)
     : workspace_(workspace), window_(window), draw_(std::move(draw)) {
     canvas_.init("assets", 1);
@@ -154,7 +228,11 @@ void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
     auto& m = *canvas_.metal_;
     m.width = width_; m.height = height_;
     m.pixelsX = int(target.width); m.pixelsY = int(target.height);
-    canvas_.dpiScale_ = float(m.pixelsY)/height_;
+    float dpi = std::max(1.f, float(m.pixelsY)/height_);
+    if (canvas_.dpiScale_ != dpi) {
+        m.fonts.clear();
+        canvas_.dpiScale_ = dpi;
+    }
     Ogre::MetalDevice* device = nullptr;
     window_.getCustomAttribute("MetalDevice", &device);
     m.device = device->mDevice;
@@ -179,12 +257,22 @@ void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
     [encoder setVertexBuffer:buffer offset:0 atIndex:0];
     float size[] = {float(width_), float(height_)};
     [encoder setVertexBytes:size length:sizeof(size) atIndex:1];
-    for (const auto& batch : m.batches) {
+    for (size_t i = 0; i < m.batches.size();) {
+        const auto& batch = m.batches[i++];
+        size_t count = batch.count;
+        // Consecutive glyphs share an atlas, filter and scissor.
+        while (i < m.batches.size()) {
+            const auto& next = m.batches[i];
+            if (next.texture != batch.texture || next.smooth != batch.smooth ||
+                next.start != batch.start+count || std::memcmp(&next.clip, &batch.clip, sizeof(batch.clip))) break;
+            count += next.count;
+            ++i;
+        }
         uint32_t smooth = batch.smooth;
         [encoder setFragmentBytes:&smooth length:sizeof(smooth) atIndex:0];
         [encoder setFragmentTexture:batch.texture atIndex:0];
         [encoder setScissorRect:batch.clip];
-        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:batch.start vertexCount:batch.count];
+        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:batch.start vertexCount:count];
     }
     [encoder endEncoding];
 }

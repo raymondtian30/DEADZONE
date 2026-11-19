@@ -1,6 +1,6 @@
 """Check the top-down RGBA output of the native Metal Canvas diagnostics."""
 import sys
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 
 
 def check_state(image):
@@ -35,6 +35,20 @@ def check_shapes(image):
     assert r and g and not b
 
 
+def check_text(capture, reference):
+    ref = Image.open(reference).convert("L")
+    text = Image.open(capture).convert("L").crop((0, 0, *ref.size))
+    # Undo the drawable's sRGB encoding to compare white-on-black glyph coverage.
+    text = text.point(lambda v: round(v/12.92) if v <= 10 else round(255*((v/255+.055)/1.055)**2.4))
+    assert ref.getbbox() and text.getbbox() == ref.getbbox()
+    error = ImageStat.Stat(ImageChops.difference(text, ref)).sum[0] / ImageStat.Stat(ref).sum[0]
+    assert error < .005, (capture, error)
+    print(f"{capture}: matching ink bounds, {error:.3%} relative coverage difference")
+
+
 if __name__ == "__main__":
-    for check, path in zip((check_state, check_shapes), sys.argv[1:]):
-        check(Image.open(path).convert("RGB"))
+    state, shapes, native, native_ref, one, one_ref = sys.argv[1:]
+    check_state(Image.open(state).convert("RGB"))
+    check_shapes(Image.open(shapes).convert("RGB"))
+    check_text(native, native_ref)
+    check_text(one, one_ref)

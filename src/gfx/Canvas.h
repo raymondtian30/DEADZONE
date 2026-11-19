@@ -124,11 +124,10 @@ private:
                       float u0, float v0, float u1, float v1, RGBA tint, bool smooth);
     struct MetalState;
     std::unique_ptr<MetalState> metal_;
-#else
+#endif
     struct FontSlot;
 
     FontSlot& currentFont();
-#endif
     double transformScale() const;
     int arcSegments(double radius, double sweep) const;
 

@@ -49,7 +49,7 @@ CXXFLAGS += -std=c++17 -Wall -Wextra -MMD -MP
 CPPFLAGS += -Isrc
 
 # Only goals that build native code need the host raylib installation.
-NATIVE_GOALS := ogre-input-test build/mesh_reference all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
+NATIVE_GOALS := ogre-canvas-test ogre-input-test build/mesh_reference all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
                 build/gunview build/lensview build/soldierview build/obj/%
 ifneq ($(filter $(NATIVE_GOALS),$(or $(MAKECMDGOALS),all)),)
 UNAME_S := $(shell uname -s)
@@ -219,3 +219,19 @@ ogre-images-test:
 	$(CXX) -std=c++17 -Isrc -I"$$OGRE_SOURCE/OgreMain/src/stbi" tests/ogre_images.cpp \
 	    src/platform/ogre/StbImages.cpp -o build/ogre-images-test
 	./build/ogre-images-test build/ogre-images-test.png
+
+# Display-backed pixel and font comparisons against the legacy Canvas.
+CANVAS_PYTHON ?= python3
+.PHONY: ogre-canvas-test
+ogre-canvas-test: ogre $(addprefix build/obj/gfx/,Canvas.o CanvasShapes.o CanvasTransform.o LensPass.o) build/obj/core/Lens.o
+	@deps=$$(sed -n 's/^OGRE_DEPENDENCIES_DIR:PATH=//p' "$$OGRE_BUILD/CMakeCache.txt"); \
+	$(CXX) $(CPPFLAGS) -std=c++17 -I"$$deps/include/imgui" tests/ogre_fonts.cpp src/platform/ogre/StbFonts.cpp \
+	    $(LDLIBS) -o build/ogre-fonts-test
+	build/ogre-fonts-test
+	$(CXX) $(CPPFLAGS) -std=c++17 tests/ogre_text_reference.cpp $(filter %.o,$^) $(LDLIBS) -o build/ogre-text-reference
+	@for mode in state shapes text text-1x; do build/fpsgame-ogre --canvas-$$mode build/canvas-$$mode.png || exit 1; done
+	@dpi=$$($(CANVAS_PYTHON) -c 'from PIL import Image; print(Image.open("build/canvas-text.png").width // 1200)'); \
+	build/ogre-text-reference "$$dpi" build/canvas-reference.png
+	build/ogre-text-reference 1 build/canvas-reference-1x.png
+	$(CANVAS_PYTHON) tests/check_ogre_canvas.py build/canvas-state.png build/canvas-shapes.png \
+	    build/canvas-text.png build/canvas-reference.png build/canvas-text-1x.png build/canvas-reference-1x.png
