@@ -10,22 +10,43 @@
 # Linux: install raylib so that `pkg-config raylib` works
 
 TARGET := build/fpsgame
-SRCS   := $(shell find src -name '*.cpp')
-OBJS   := $(SRCS:src/%.cpp=build/obj/%.o)
-DEPS   := $(OBJS:.o=.d)
-
+# Explicit membership keeps future platform and renderer sources out of legacy builds.
+SIM_SRCS := $(addprefix src/,$(addsuffix .cpp, \
+    ai/Awareness ai/NavGrid ai/SoundModel \
+    core/Injury core/Lens core/Profile core/Ragdoll core/Settings \
+    world/MapGenerator world/MapGeneratorLarge world/MapGeneratorOutside \
+    game/GameActors game/GameCombat game/GameFloors game/GameFx game/GameHeli \
+    game/GameInit game/GameInjury game/GameLevels game/GameLights game/GameNav \
+    game/GameNavigation game/GameSound game/GameStages game/GameTraffic game/GameWorld \
+    game/GameView game/GameViewmodel game/SoldierLooks))
+MESH_SRCS := $(addprefix src/,$(addsuffix .cpp, \
+    game/GameWorld3D game/SoldierModel gfx/AttachModels gfx/GltfLoader gfx/GunModels \
+    gfx/Model3D gfx/Raster3D gfx/SoldierGpu gfx/WorldMesh gfx/WorldModel))
+AUDIO_SRCS := src/audio/Audio.cpp
+RENDER_SRCS := $(addprefix src/,$(addsuffix .cpp, \
+    game/GameActorRender game/GameAmmoCheck game/GameGunRender game/GameHeliRender \
+    game/GameHud game/GameNavigationRender game/GameOverlays game/GameScene \
+    game/GameStagesRender game/GameWorldGpu gfx/Canvas gfx/LensPass gfx/PixelImage gfx/World3D))
+UI_SRCS := src/ui/Menus.cpp src/ui/InventoryScreen.cpp
+LEGACY_LIB_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(AUDIO_SRCS) $(RENDER_SRCS) $(UI_SRCS)
+LEGACY_SRCS := src/main.cpp $(LEGACY_LIB_SRCS)
+LIB_OBJS := $(LEGACY_LIB_SRCS:src/%.cpp=build/obj/%.o)
+OBJS := build/obj/main.o $(LIB_OBJS)
 TEST_TARGET := build/tests
-TEST_OBJS   := build/obj/tests/test_main.o
+TEST_OBJS := build/obj/tests/test_main.o
 UI_TEST_TARGET := build/uitests
 UI_TEST_OBJS := build/obj/tests/ui_main.o
-LIB_OBJS    := $(filter-out build/obj/main.o,$(OBJS))
-DEPS        += $(TEST_OBJS:.o=.d) $(UI_TEST_OBJS:.o=.d)
-DEPS        += $(patsubst tools/%.cpp,build/obj/tools/%.d,$(wildcard tools/*.cpp))   # the viewers follow header changes too
+VIEWER_OBJS := $(addprefix build/obj/tools/,gunview.o lensview.o soldierview.o)
+DEPS := $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(UI_TEST_OBJS:.o=.d) $(VIEWER_OBJS:.o=.d)
 
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++17 -Wall -Wextra -MMD -MP
 CPPFLAGS += -Isrc
 
+# Only goals that build native code need the host raylib installation.
+NATIVE_GOALS := all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) \
+                build/gunview build/lensview build/soldierview build/obj/%
+ifneq ($(filter $(NATIVE_GOALS),$(or $(MAKECMDGOALS),all)),)
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
   RAYLIB_PREFIX ?= $(shell brew --prefix raylib 2>/dev/null)
@@ -40,7 +61,6 @@ else
   RAYLIB_FOUND := $(shell pkg-config --exists raylib 2>/dev/null && echo yes)
 endif
 
-ifeq ($(filter clean web web-serve,$(MAKECMDGOALS)),)
   ifeq ($(RAYLIB_FOUND),)
     $(error raylib not found. macOS: brew install raylib | Linux: install raylib + pkg-config)
   endif
@@ -51,8 +71,8 @@ endif
 
 # Offline model viewer: build/gunview <dir> [weapon ids] writes PNGs of the 3D guns.
 GUNVIEW := build/gunview
-$(GUNVIEW): build/obj/tools/gunview.o $(LIB_OBJS)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+$(GUNVIEW): build/obj/tools/gunview.o $(LIB_OBJS) Makefile
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 
 build/obj/tools/%.o: tools/%.cpp
 	@mkdir -p $(dir $@)
@@ -62,31 +82,31 @@ gunview: $(GUNVIEW)
 
 # Offline lens preview: build/lensview out.png [options] runs a CPU-drawn frame through a copy of the lens shader.
 LENSVIEW := build/lensview
-$(LENSVIEW): build/obj/tools/lensview.o $(LIB_OBJS)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+$(LENSVIEW): build/obj/tools/lensview.o $(LIB_OBJS) Makefile
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 lensview: $(LENSVIEW)
 
 # Offline animation sheet: build/soldierview out.png [yaw] renders walk, run and idle poses of the soldier.
 SOLDIERVIEW := build/soldierview
-$(SOLDIERVIEW): build/obj/tools/soldierview.o $(LIB_OBJS)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+$(SOLDIERVIEW): build/obj/tools/soldierview.o $(LIB_OBJS) Makefile
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 
 soldierview: $(SOLDIERVIEW)
 
 all: $(TARGET)
 
-$(TARGET): $(OBJS)
+$(TARGET): $(OBJS) Makefile
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
 build/obj/%.o: src/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-$(TEST_TARGET): $(LIB_OBJS) $(TEST_OBJS)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+$(TEST_TARGET): $(LIB_OBJS) $(TEST_OBJS) Makefile
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 
-$(UI_TEST_TARGET): $(LIB_OBJS) $(UI_TEST_OBJS)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+$(UI_TEST_TARGET): $(LIB_OBJS) $(UI_TEST_OBJS) Makefile
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 
 build/obj/tests/%.o: tests/%.cpp
 	@mkdir -p $(dir $@)
@@ -104,7 +124,7 @@ run: $(TARGET)
 WEB_RAYLIB_VER := 6.2
 WEB_RAYLIB     := build/web-deps/raylib-$(WEB_RAYLIB_VER)/src
 WEB_RAYLIB_LIB := $(WEB_RAYLIB)/libraylib.web.a
-WEB_OBJS       := $(SRCS:src/%.cpp=build/web/obj/%.o)
+WEB_OBJS       := $(LEGACY_SRCS:src/%.cpp=build/web/obj/%.o)
 WEB_CXXFLAGS   := -O2 -std=c++17 -MMD -MP -Isrc -I$(WEB_RAYLIB) -DPLATFORM_WEB
 WEB_LDFLAGS    := -sUSE_GLFW=3 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sFULL_ES3=1 -sASYNCIFY \
                   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 \
@@ -121,7 +141,7 @@ build/web/obj/%.o: src/%.cpp | $(WEB_RAYLIB_LIB)
 	@mkdir -p $(dir $@)
 	em++ $(WEB_CXXFLAGS) -c $< -o $@
 
-build/web/index.html: $(WEB_OBJS) $(WEB_RAYLIB_LIB) web/shell.html
+build/web/index.html: $(WEB_OBJS) $(WEB_RAYLIB_LIB) web/shell.html Makefile
 	em++ -O2 -o $@ $(WEB_OBJS) $(WEB_RAYLIB_LIB) $(WEB_LDFLAGS)
 	cp web/vercel.json build/web/vercel.json
 
