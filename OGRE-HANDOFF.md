@@ -387,3 +387,7 @@ Partition the legacy build into explicit source groups. Compared all compile and
 ## R05 · 2026-11-18 · complete
 
 Isolate WAV decoding in a standalone sound test executable. The three original sound tests passed 559 checks using the game decoder without opening a window or audio device. They decoded 54 listed assets and 125 synthesized fixtures. Missing spectral fixtures failed all five comparisons as expected. The simulation test object has no WAV or trace-log references. Built all native targets and independently reviewed the move. Landed through [#236](https://github.com/raymondtian30/DEADZONE/pull/236). Next eligible block: **R06**.
+
+## R06 · 2026-11-18 · complete
+
+Link simulation tests without the game renderer or menu objects. A clean simulation build compiled and linked 41 objects. Independent symbol and incremental-build checks confirmed the rendering and UI code is excluded. Raylib and its native frameworks remain through Audio until P13. The full make test run passed 429 tests and 2,124,537 checks across simulation, menu and sound binaries. Built the native game and three viewers. See [target inputs and verification commands](docs/ogre/R06-targets.md). Landed through [#237](https://github.com/raymondtian30/DEADZONE/pull/237). Next eligible block: **R07**.
