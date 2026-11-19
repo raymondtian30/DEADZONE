@@ -127,6 +127,8 @@ build/mesh_reference: $(HEADLESS_OBJS) build/obj/tests/mesh_reference.o
 
 # Raw mesh bits and generated map counts depend on libm, RNG implementation and compiler flags.
 # Other builds can set MESH_REFERENCE to a manifest captured with their own toolchain.
+# tools/mesh_reference_compare.sh is the toolchain-agnostic check: it diffs against the pre-R09 sources
+# (dcdbbc0) built with the current toolchain.
 ifneq ($(filter test,$(MAKECMDGOALS)),)
 MESH_HOST := $(shell uname -srm) / $(shell $(CXX) --version | head -1)
 R08_HOST := Darwin 25.6.0 arm64 / Apple clang version 21.0.0 (clang-2100.1.1.101)
