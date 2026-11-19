@@ -34,17 +34,19 @@ LIB_OBJS := $(LEGACY_LIB_SRCS:src/%.cpp=build/obj/%.o)
 OBJS := build/obj/main.o $(LIB_OBJS)
 TEST_TARGET := build/tests
 TEST_OBJS := build/obj/tests/test_main.o
+SOUND_TEST_TARGET := build/soundtests
+SOUND_TEST_OBJ := build/obj/tests/sound_main.o
 UI_TEST_TARGET := build/uitests
 UI_TEST_OBJS := build/obj/tests/ui_main.o
 VIEWER_OBJS := $(addprefix build/obj/tools/,gunview.o lensview.o soldierview.o)
-DEPS := $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(UI_TEST_OBJS:.o=.d) $(VIEWER_OBJS:.o=.d)
+DEPS := $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(UI_TEST_OBJS:.o=.d) $(SOUND_TEST_OBJ:.o=.d) $(VIEWER_OBJS:.o=.d)
 
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++17 -Wall -Wextra -MMD -MP
 CPPFLAGS += -Isrc
 
 # Only goals that build native code need the host raylib installation.
-NATIVE_GOALS := all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) \
+NATIVE_GOALS := all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
                 build/gunview build/lensview build/soldierview build/obj/%
 ifneq ($(filter $(NATIVE_GOALS),$(or $(MAKECMDGOALS),all)),)
 UNAME_S := $(shell uname -s)
@@ -108,13 +110,18 @@ $(TEST_TARGET): $(LIB_OBJS) $(TEST_OBJS) Makefile
 $(UI_TEST_TARGET): $(LIB_OBJS) $(UI_TEST_OBJS) Makefile
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 
+# File decoding needs raylib's WAV codec and no game objects, window or audio device.
+$(SOUND_TEST_TARGET): $(SOUND_TEST_OBJ) Makefile
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(SOUND_TEST_OBJ) $(LDLIBS)
+
 build/obj/tests/%.o: tests/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-test: $(TEST_TARGET) $(UI_TEST_TARGET)
+test: $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET)
 	./$(TEST_TARGET)
 	./$(UI_TEST_TARGET)
+	./$(SOUND_TEST_TARGET)
 
 run: $(TARGET)
 	./$(TARGET)
