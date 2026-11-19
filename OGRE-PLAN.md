@@ -196,9 +196,9 @@ Publishing a planning PR does not satisfy this gate or close #222.
 - [x] **R12d** Hash `texturePaths()[layer]` and the cutout flag instead of the raw `modelTex` slot, so a new scanned model in one layout does not change the hashes of later layouts.
 - [x] **R12e** Tighten the focused helper tests: bounds to footprint ± documented overhang, one scanned-model case per helper, `mat`/`glow`/foliage `modelTex` assertions, and arch, storey-over-door and `gutterAcross` coverage.
 - [x] **R12f** Record the triangle budget on the full drawn mesh (ground plus uppers and floor below) for several seeds, or make it an explicit OGRE requirement, before the W blocks.
-- [ ] **R12g** Independently re-review R12a–f before Gate R.
+- [x] **R12g** Independently re-review R12a–f before Gate R.
 
-**Gate R:** behavior-neutral seam verified before introducing the production OGRE backend.
+**Gate R:** behavior-neutral seam verified before introducing the production OGRE backend. Gate R and every P/W block that touches the world mesh run `make test MESH_REFERENCE_REQUIRED=1` (a missing manifest for this toolchain fails; recapture it with `build/mesh_reference` after an OS or compiler update, once `tools/mesh_reference_compare.sh` shows no change) and `tools/mesh_reference_compare.sh`. A block that changes the mesh on purpose follows the rebase rule in that script's header. `make test` also fails when any case in seeds 1–5 reaches 500,000 triangles (R12f).
 
 ## P — Platform, Canvas and first production frame
 
@@ -234,7 +234,7 @@ Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
 **Mesh budget (R12f):** the world frame must draw the full static mesh, adjacent floors included, at up to 500,000 triangles within the A10 budgets; see [the R12f record](docs/ogre/R12f-triangle-budget.md).
 
 - [ ] **W01** Define units, Z-up conversion, winding, projection and normal rules → one axis/size reference fixture passes.
-- [ ] **W02** Upload world geometry as OGRE v2 meshes grouped by datablock → bounds/counts agree with the source mesh.
+- [ ] **W02** Upload world geometry as OGRE v2 meshes grouped by datablock → bounds/counts agree with the source mesh. Bind scanned-model textures by `worldmodel::texturePaths()[layer]` (decode `modelTex`: layer, `-(layer + 2)` cutout, `-1` world material); layer numbers are first-use slots, never stable IDs (R12d).
 - [ ] **W03** Support level rebuild/unload and destructible updates → one broken pane/door and level change release stale resources.
 - [ ] **W04 — repeat per material family** Convert current textures/tints to PBS datablocks → albedo, normal, roughness, alpha and emissive behavior checked.
 - [ ] **W05** Decode foliage's packed glow/alpha UV fields explicitly → leaf cards retain their correct silhouette and shadow cutouts.

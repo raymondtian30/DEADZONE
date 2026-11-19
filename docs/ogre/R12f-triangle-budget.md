@@ -53,6 +53,10 @@ A dash means the layout and seed have no such floor. Bold maxima are at or above
 - The largest drawn mesh is 481,743 triangles (ESTATE, seed 5, `ground-adjacent`). Merging the adjacent floors adds up to about 30,000 triangles to the level alone (BORDER seed 1: 407,885 to 437,732).
 - `gpu_world_mesh_stays_within_triangle_budget` holds the level-only mesh under 400,000 on seed 3, which ESTATE meets at 397,982. It stays as a regression guard. It does not bound the frame.
 
+## Not counted
+
+These counts cover only the static world mesh. The dynamic mesh (`buildDynamicMesh`: door leaves, glass, debris), the skinned soldiers, the held weapon and the effects are drawn on top of it and are not included. They count against the A10 frame-time budgets, not this triangle cap, and W/E/C blocks record them separately.
+
 ## OGRE requirement
 
-The production world frame (W blocks) must draw the full static world mesh, adjacent floors included, at up to **500,000 triangles** (481,743 measured, plus about 4 % headroom) within the A10 frame budgets on the reference Mac. W blocks that change the mesh re-run `build/mesh_reference --triangles 5` and update this table. Reducing the triangle count (LOD on scanned models, culling the floors you cannot see) is optional optimisation work. It is not needed before the OGRE frame.
+The production world frame (W blocks) must draw the full static world mesh, adjacent floors included, at up to **500,000 triangles** (481,743 measured, plus about 4 % headroom) within the A10 frame budgets on the reference Mac. `make test` enforces the cap: it runs `build/mesh_reference --triangles 5 --max 500000` and fails if any case reaches 500,000 triangles (added in R12g). W blocks that change the mesh re-run `build/mesh_reference --triangles 5` and update this table. Reducing the triangle count (LOD on scanned models, culling the floors you cannot see) is optional optimisation work. It is not needed before the OGRE frame.

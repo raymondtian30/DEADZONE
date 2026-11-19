@@ -9678,6 +9678,8 @@ uint32_t matBits(const w3d::MeshData& m) {
 constexpr uint32_t bit(w3d::Mat m) { return 1u << m; }
 } // namespace
 
+// The exact counts and bounds in these world-mesh tests pin the R09 builders as a renderer-seam guard. Change them only
+// together with a mesh manifest or tools/mesh_reference_compare.sh diff that the same block explains.
 // Each material helper, beyond scanned-model range: exact triangle count, bounds (the 160 x 60 footprint at
 // 2000,2000 plus each helper's own overhang; the tree on its 20 x 20 trunk), world materials and glow. Foliage leaf
 // cards carry glow 1; nothing else glows but a car's lights. No vertex uses a scanned texture layer.
@@ -9707,7 +9709,7 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         {WallMat::Cooler, 240, {2000, 2160, 1999.5f, 2060, 0, 163.2f}, bit(kPlastic) | bit(kGlass)},
         {WallMat::Water, 10, {2000, 2160, 2000, 2060, 0, 170}, bit(kWater)},
         {WallMat::Rock, 60, {2001.45f, 2158.97f, 2000.52f, 2059.43f, 0, 179.9f}, bit(kConcrete)},
-        {WallMat::Tree, 350, {2036.24f, 2124.38f, 1991.25f, 2071.98f, 0, 180.68f}, bit(kLeaves) | bit(kFoliage) | (bit(kFoliage) << 1)},
+        {WallMat::Tree, 350, {2036.24f, 2124.38f, 1991.25f, 2071.98f, 0, 180.68f}, bit(kLeaves) | bit(kFoliage) | bit(kBark)},
     };
     for (const auto& ex : examples) {
         if (ex.material == WallMat::Tree) t.setMap({{2070, 2020, 20, 20}}); // Trunk footprint.
@@ -9859,7 +9861,7 @@ TEST(world_mesh_openings_carry_the_storey_and_gutter) {
                   "storey %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", storey, b.x0, b.x1, b.y0, b.y1, b.z0, b.z1);
         size_t gutterDoor = 0, gutterArch = 0, overDoor = 0, archWall = 0;
         for (const Vert& v : mesh.v) {
-            const bool gutter = v.mat == kPlastic && v.y <= 900 && v.z >= top - 10 && v.z <= top - 5 && v.mat == kPlastic;
+            const bool gutter = v.mat == kPlastic && v.y <= 900 && v.z >= top - 10 && v.z <= top - 5;
             gutterDoor += gutter && v.x >= 800 && v.x <= 900;
             gutterArch += gutter && v.x >= 1100 && v.x <= 1200;
             overDoor += storey && v.x >= 800 && v.x <= 900 && v.y >= 900 && v.z > H - 0.01f && v.mat != kPlaster && v.mat != kPlastic;

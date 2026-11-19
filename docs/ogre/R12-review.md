@@ -38,3 +38,23 @@ Verdict: acceptable with fixes. No defect found in the extraction: the dispatche
 6. P3 → R12a. A manifest diff failure stops `make test` before the three suites run.
 
 Not checked by the reviewer: a line-by-line dcdbbc0 → d9dba2a diff, the web build, `refreshUpperMeshes` internals.
+
+## R12g re-review (game-reviewer subagent)
+
+Scope: R12a–f (4ee8b39, 00c1388, 2822d3c, 95e7fbb, c50151d, c2c1f0d). Verdict: acceptable with fixes; nothing blocks Gate R once the fixes below are in.
+
+Original findings: 2 (multi-floor), 4 (helper tests) and 6 (suite order) resolved. 1 (silent skip), 3 (slot numbers) and 5 (budget) partially resolved: the flag, binding rule and budget were not written into the gate or enforced. New findings and their repairs, all in the R12g commit:
+
+| # | Finding | Repair |
+|---|---|---|
+| 1 | The compare script's fixed base has no rebase rule | Rebase rule in the script header; Gate R text names `MESH_REFERENCE_REQUIRED=1`, the script and the rule |
+| 2 | The 500,000-triangle requirement is not enforced; the dynamic mesh and soldiers are not mentioned | `make test` runs `build/mesh_reference --triangles 5 --max 500000`; the R12f record lists what the count excludes |
+| 3 | A killed run plus `make clean` leaves a registered, missing worktree | `git worktree prune` before `worktree add` |
+| 4 | The flag gate compares make-time flags, not object flags; `build/mesh_reference` lacked the `Makefile` prerequisite | Prerequisite added; Makefile comment says to `make clean` before a check with other flags |
+| 5 | An out-of-range `modelTex` would be hashed raw, bringing build order back silently | `mesh_reference` rejects any vertex whose `modelTex` is not -1 or a registered layer |
+| 6 | `bit(kFoliage) << 1` stands for `kBark`; a redundant `kPlastic` test | Written as `bit(kBark)`; duplicate removed; a comment states when the pinned numbers may change |
+| — | Binding rule from finding 3 missing from the plan | W02 now says to bind by `texturePaths()[layer]` and never treat layers as IDs |
+
+Verification: `make -j8 test MESH_REFERENCE_REQUIRED=1` passed (421 + 12 + 3 tests, 2,124,813 checks; manifest, build-order and triangle-cap checks passed). `--triangles 1 --max 440000` exited 1 naming the three ESTATE cases over the cap. With a registered worktree whose directory was deleted, `tools/mesh_reference_compare.sh` pruned it and reported 36 cases matching dcdbbc0.
+
+Correction to the R11 inspection above: the cause of pair 5's empty first log was not established. Attributing it to the end of the previous session was an inference; the display had also gone to sleep around that time, and a later launch with the display asleep failed with "Could not open a window".

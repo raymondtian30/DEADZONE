@@ -121,12 +121,14 @@ build/obj/tests/%.o: tests/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-build/mesh_reference: $(HEADLESS_OBJS) build/obj/tests/mesh_reference.o
+build/mesh_reference: $(HEADLESS_OBJS) build/obj/tests/mesh_reference.o Makefile
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 
 # Raw mesh bits and generated map counts depend on libm, RNG implementation and compiler flags.
 # Other builds can set MESH_REFERENCE to a manifest captured with their own toolchain.
+# The gate compares make-time flags: objects are not rebuilt when only CXXFLAGS change, so run `make clean` before
+# a manifest check with different flags.
 # tools/mesh_reference_compare.sh is the toolchain-agnostic check: it diffs against the pre-R09 sources
 # (dcdbbc0) built with the current toolchain.
 ifneq ($(filter test,$(MAKECMDGOALS)),)
@@ -147,6 +149,7 @@ test: $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) build/mesh_reference
 	./build/mesh_reference > build/mesh-reference.txt
 	./build/mesh_reference --reverse | sort -n -s -k1,1 > build/mesh-reference-reverse.txt
 	sort -n -s -k1,1 build/mesh-reference.txt | diff -u - build/mesh-reference-reverse.txt
+	./build/mesh_reference --triangles 5 --max 500000 > build/mesh-triangles.txt
 ifneq ($(strip $(MESH_REFERENCE)),)
 	diff -u "$(MESH_REFERENCE)" build/mesh-reference.txt
 else ifneq ($(strip $(MESH_REFERENCE_REQUIRED)),)

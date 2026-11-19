@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-R12g is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
+A12 is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -429,3 +429,7 @@ Tightened the focused mesh tests in `tests/test_main.cpp`. `world_mesh_material_
 ## R12f · 2026-11-18 · complete
 
 Added `build/mesh_reference --triangles N`, which prints the triangle count of every manifest case for seeds 1..N. Recorded seeds 1–5 for all nine layouts in [the R12f record](docs/ogre/R12f-triangle-budget.md), which took 98 s. 25 of 177 cases reach 400,000 triangles or more, almost all on ESTATE and BORDER. The largest drawn mesh is 481,743 triangles (ESTATE, seed 5, standing on a flight with the adjacent floors merged). Made it an explicit OGRE requirement in the W section: the world frame must draw the full static mesh at up to 500,000 triangles within the A10 budgets. The seed-3 ground-mesh test stays as a regression guard. The manifest output is unchanged, and `tools/mesh_reference_compare.sh` still compiles against dcdbbc0. Next eligible block: **R12g**.
+
+## R12g · 2026-11-18 · complete
+
+The game-reviewer subagent re-reviewed R12a–f: acceptable with fixes, no Gate R blocker. All six new findings were repaired in this block. The repairs: a rebase rule for the compare script and Gate R text naming `MESH_REFERENCE_REQUIRED=1` and the script; `make test` enforcing the 500,000-triangle cap over seeds 1–5; `git worktree prune`; a `Makefile` prerequisite and flag note; rejection of out-of-range `modelTex`; test clean-ups; and the W02 texture-binding rule. `make test MESH_REFERENCE_REQUIRED=1` passed (421 + 12 + 3 tests, 2,124,813 checks). See the [R12g section](docs/ogre/R12-review.md#r12g-re-review-game-reviewer-subagent), which also corrects the R12 claim about why pair 5 failed: the cause was not established. R12 and its children are complete, so Gate R's seam checks are in place. Next eligible block: **A12**.

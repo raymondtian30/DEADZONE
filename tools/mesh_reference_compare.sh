@@ -5,11 +5,16 @@
 # root (same assets) and diffs the manifests. Any difference is a change in the generated world mesh.
 #
 #   tools/mesh_reference_compare.sh [BASE]
+#
+# Rebase rule: dcdbbc0 stays the default until a reviewed block changes the world mesh on purpose (a W block, a
+# model or asset regeneration, a builder change). That block records the diff, explains every changed row in its
+# handoff entry and moves the default BASE to its own commit in the same change.
 set -euo pipefail
 base=${1:-dcdbbc0}
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 wt=build/mesh-base
+git worktree prune   # a killed run whose worktree was deleted (make clean) is still registered
 if [ -e "$wt" ]; then
     git worktree remove --force "$wt"
 fi

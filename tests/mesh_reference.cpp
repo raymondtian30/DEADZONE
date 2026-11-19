@@ -5,11 +5,13 @@
 // commit before the R09 extraction), so it uses only Game members that existed there and its own GameTest
 // (the friend name Game grants), not tests/GameTest.h.
 #include "MeshHash.h"
+#include "gfx/WorldModel.h"
 #include "audio/Audio.h"
 #include "game/Game.h"
 #include "world/MapGenerator.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -66,9 +68,18 @@ struct GameTest {
 
 namespace {
 
+// -1 (the world material), or a whole texture layer that exists, plain or as a cutout (-(layer + 2)). Anything else
+// would be hashed as its raw value, and build order would leak back into the manifest.
+bool validModelTex(float t) {
+    if (t == -1) return true;
+    const float layer = t <= -2 ? -t - 2 : t;
+    return layer >= 0 && layer == std::floor(layer) && layer < static_cast<float>(worldmodel::texturePaths().size());
+}
+
 bool print(int layout, const char* name, const w3d::MeshData& mesh) {
     if (mesh.v.empty() || mesh.idx.empty() || mesh.idx.size() % 3 ||
-        std::any_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t index) { return index >= mesh.v.size(); })) {
+        std::any_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t index) { return index >= mesh.v.size(); }) ||
+        !std::all_of(mesh.v.begin(), mesh.v.end(), [](const w3d::Vert& v) { return validModelTex(v.modelTex); })) {
         std::fprintf(stderr, "Invalid world mesh for layout %d (%s)\n", layout, name);
         return false;
     }
@@ -79,27 +90,38 @@ bool print(int layout, const char* name, const w3d::MeshData& mesh) {
 
 } // namespace
 
-// --triangles N: the triangle count of each case for seeds 1..N, "seed layout case triangles", for the budget
-// record (docs/ogre/R12f-triangle-budget.md). The ground-adjacent case is the mesh the game draws on the ground by
-// a flight: the level, the floor up the well and the live upper floors near it.
-int triangles(int seeds) {
+// --triangles N [--max M]: the triangle count of each case for seeds 1..N, "seed layout case triangles", for the
+// budget record (docs/ogre/R12f-triangle-budget.md). The ground-adjacent case is the mesh the game draws on the
+// ground by a flight: the level, the floor up the well and the live upper floors near it. With --max, exits 1 when
+// any case reaches M triangles (make test enforces the R12f budget of 500,000).
+int triangles(int seeds, size_t max) {
+    int status = 0;
+    auto row = [&](int seed, int layout, const char* name, const w3d::MeshData& mesh) {
+        const size_t n = mesh.idx.size() / 3;
+        std::printf("%d %d %s %zu\n", seed, layout, name, n);
+        if (max > 0 && n >= max) {
+            std::fprintf(stderr, "seed %d layout %d %s: %zu triangles, budget %zu\n", seed, layout, name, n, max);
+            status = 1;
+        }
+    };
     for (int seed = 1; seed <= seeds; ++seed) {
         for (int layout = 0; layout < MapGenerator::kLayoutCount; ++layout) {
-            std::printf("%d %d ground %zu\n", seed, layout, GameTest(layout, seed).mesh().idx.size() / 3);
-            std::printf("%d %d ground-adjacent %zu\n", seed, layout, GameTest(layout, seed).groundAdjacent().idx.size() / 3);
+            row(seed, layout, "ground", GameTest(layout, seed).mesh());
+            row(seed, layout, "ground-adjacent", GameTest(layout, seed).groundAdjacent());
             for (const auto& [kind, name] : {std::pair{1, "upper"}, std::pair{-1, "basement"}}) {
                 GameTest floor(layout, seed);
-                if (floor.enterFloor(kind)) {
-                    std::printf("%d %d %s %zu\n", seed, layout, name, floor.mesh().idx.size() / 3);
-                }
+                if (floor.enterFloor(kind)) row(seed, layout, name, floor.mesh());
             }
         }
     }
-    return 0;
+    return status;
 }
 
 int main(int argc, char** argv) {
-    if (argc > 2 && std::strcmp(argv[1], "--triangles") == 0) return triangles(std::atoi(argv[2]));
+    if (argc > 2 && std::strcmp(argv[1], "--triangles") == 0) {
+        const bool capped = argc > 4 && std::strcmp(argv[3], "--max") == 0;
+        return triangles(std::atoi(argv[2]), capped ? static_cast<size_t>(std::atol(argv[4])) : 0);
+    }
     // --reverse builds the layouts in descending order: the manifest must not depend on build order.
     const bool reverse = argc > 1 && std::strcmp(argv[1], "--reverse") == 0;
     auto layoutAt = [&](int k) { return reverse ? MapGenerator::kLayoutCount - 1 - k : k; };
