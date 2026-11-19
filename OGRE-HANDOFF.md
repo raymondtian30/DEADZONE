@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P00 is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
+P00 is next. Stages A, S and R are complete (Gate R passed). P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
