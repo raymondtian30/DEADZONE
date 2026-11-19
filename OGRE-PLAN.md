@@ -195,7 +195,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 - [x] **R12c** Pin the multi-floor paths: manifest rows for ground level after `refreshUpperMeshes()`, an upper floor and a basement, captured from dcdbbc0 as in R12b.
 - [x] **R12d** Hash `texturePaths()[layer]` and the cutout flag instead of the raw `modelTex` slot, so a new scanned model in one layout does not change the hashes of later layouts.
 - [x] **R12e** Tighten the focused helper tests: bounds to footprint ± documented overhang, one scanned-model case per helper, `mat`/`glow`/foliage `modelTex` assertions, and arch, storey-over-door and `gutterAcross` coverage.
-- [ ] **R12f** Record the triangle budget on the full drawn mesh (ground plus uppers and floor below) for several seeds, or make it an explicit OGRE requirement, before the W blocks.
+- [x] **R12f** Record the triangle budget on the full drawn mesh (ground plus uppers and floor below) for several seeds, or make it an explicit OGRE requirement, before the W blocks.
 - [ ] **R12g** Independently re-review R12a–f before Gate R.
 
 **Gate R:** behavior-neutral seam verified before introducing the production OGRE backend.
@@ -230,6 +230,8 @@ Use separate backend lifecycles or executables while comparing renderers.
 ## W — World, materials and lighting
 
 Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
+
+**Mesh budget (R12f):** the world frame must draw the full static mesh, adjacent floors included, at up to 500,000 triangles within the A10 budgets; see [the R12f record](docs/ogre/R12f-triangle-budget.md).
 
 - [ ] **W01** Define units, Z-up conversion, winding, projection and normal rules → one axis/size reference fixture passes.
 - [ ] **W02** Upload world geometry as OGRE v2 meshes grouped by datablock → bounds/counts agree with the source mesh.

@@ -11,21 +11,22 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 struct GameTest {
     Audio audio;  // never initialised: every sound call is a silent no-op
     Game game;
 
-    static GameOptions options(int layout) {
+    static GameOptions options(int layout, uint64_t seed) {
         GameOptions o;
         o.layout = layout;
-        o.seed = 1;
+        o.seed = seed;
         o.enemies = false;
         o.reinforcements = false;
         return o;
     }
-    explicit GameTest(int layout) : game(audio, "assets", options(layout)) {}
+    explicit GameTest(int layout, uint64_t seed = 1) : game(audio, "assets", options(layout, seed)) {}
 
     w3d::MeshData mesh() const {
         w3d::MeshData m;
@@ -78,7 +79,27 @@ bool print(int layout, const char* name, const w3d::MeshData& mesh) {
 
 } // namespace
 
+// --triangles N: the triangle count of each case for seeds 1..N, "seed layout case triangles", for the budget
+// record (docs/ogre/R12f-triangle-budget.md). The ground-adjacent case is the mesh the game draws on the ground by
+// a flight: the level, the floor up the well and the live upper floors near it.
+int triangles(int seeds) {
+    for (int seed = 1; seed <= seeds; ++seed) {
+        for (int layout = 0; layout < MapGenerator::kLayoutCount; ++layout) {
+            std::printf("%d %d ground %zu\n", seed, layout, GameTest(layout, seed).mesh().idx.size() / 3);
+            std::printf("%d %d ground-adjacent %zu\n", seed, layout, GameTest(layout, seed).groundAdjacent().idx.size() / 3);
+            for (const auto& [kind, name] : {std::pair{1, "upper"}, std::pair{-1, "basement"}}) {
+                GameTest floor(layout, seed);
+                if (floor.enterFloor(kind)) {
+                    std::printf("%d %d %s %zu\n", seed, layout, name, floor.mesh().idx.size() / 3);
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 2 && std::strcmp(argv[1], "--triangles") == 0) return triangles(std::atoi(argv[2]));
     // --reverse builds the layouts in descending order: the manifest must not depend on build order.
     const bool reverse = argc > 1 && std::strcmp(argv[1], "--reverse") == 0;
     auto layoutAt = [&](int k) { return reverse ? MapGenerator::kLayoutCount - 1 - k : k; };

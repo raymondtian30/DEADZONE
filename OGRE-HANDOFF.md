@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-R12f is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
+R12g is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -425,3 +425,7 @@ Added `tools/mesh_reference_compare.sh [BASE]`: it checks out BASE (default dcdb
 ## R12e · 2026-11-18 · complete
 
 Tightened the focused mesh tests in `tests/test_main.cpp`. `world_mesh_material_helpers_cover_the_wall_footprint` now pins, for all twenty materials beyond scanned range, the exact bounds (footprint plus each helper's overhang, within 0.01), the set of world materials, glow (zero except a car's 0.4/0.6 lights), leaf cards as four corners with the card's u in glow and v in alpha (`MeshData::card`), and no scanned texture layer. New `world_mesh_material_helpers_use_scanned_models_up_close` covers the scanned branch of every helper that has one (rack, crate, desk, planter, lamp, barrel, cardboard, tree, the low barrier and small rock, the site cabin and the truck): triangle count, bounds, scanned vertices on `kPlastic` with zero glow and in-range layers, and cutout layers only on the lamp and tree. New `world_mesh_openings_carry_the_storey_and_gutter` covers a doorway and an arch in one- and two-storey facades: the storey over the door, the arch wall to the right roof and both `gutterAcross` bars on the street face, and no gutter without a street face. Disabling the arch's `gutterAcross` call made the new test fail (reverted). `make test MESH_REFERENCE_REQUIRED=1` passed: 421 + 12 + 3 tests, 2,124,813 checks, 0 failures, manifest and build-order checks matched. Next eligible block: **R12f**.
+
+## R12f · 2026-11-18 · complete
+
+Added `build/mesh_reference --triangles N`, which prints the triangle count of every manifest case for seeds 1..N. Recorded seeds 1–5 for all nine layouts in [the R12f record](docs/ogre/R12f-triangle-budget.md), which took 98 s. 25 of 177 cases reach 400,000 triangles or more, almost all on ESTATE and BORDER. The largest drawn mesh is 481,743 triangles (ESTATE, seed 5, standing on a flight with the adjacent floors merged). Made it an explicit OGRE requirement in the W section: the world frame must draw the full static mesh at up to 500,000 triangles within the A10 budgets. The seed-3 ground-mesh test stays as a regression guard. The manifest output is unchanged, and `tools/mesh_reference_compare.sh` still compiles against dcdbbc0. Next eligible block: **R12g**.
