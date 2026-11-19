@@ -211,3 +211,11 @@ ogre-input-test: $(HEADLESS_OBJS)
 	    src/platform/ogre/SdlInput.cpp $(HEADLESS_OBJS) -L"$$prefix/lib" -lSDL2 $(LDLIBS) \
 	    -o build/ogre-input-test
 	./build/ogre-input-test
+
+.PHONY: ogre-images-test
+ogre-images-test:
+	@: "$${OGRE_SOURCE:?Set OGRE_SOURCE to the pinned OGRE-Next checkout}"
+	@mkdir -p build
+	$(CXX) -std=c++17 -Isrc -I"$$OGRE_SOURCE/OgreMain/src/stbi" tests/ogre_images.cpp \
+	    src/platform/ogre/StbImages.cpp -o build/ogre-images-test
+	./build/ogre-images-test build/ogre-images-test.png

@@ -11,6 +11,8 @@
 #include "OgreTextureGpu.h"
 #include "OgreWindow.h"
 #include "SdlInput.h"
+#include "MetalScreenshots.h"
+#include "StbImages.h"
 
 #include <iostream>
 #include <memory>
@@ -26,7 +28,7 @@ public:
     ~Video() { SDL_Quit(); }
 };
 
-void render(SDL_Window* parent) {
+void render(SDL_Window* parent, const char* screenshot) {
     SDL_SysWMinfo info{};
     SDL_VERSION(&info.version);
     if (!SDL_GetWindowWMInfo(parent, &info) || info.subsystem != SDL_SYSWM_COCOA)
@@ -52,6 +54,14 @@ void render(SDL_Window* parent) {
     auto* compositor = root.getCompositorManager2();
     compositor->createBasicWorkspaceDef("world", Ogre::ColourValue(.10f,.15f,.19f), Ogre::IdString());
     compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);
+
+    if (screenshot) {
+        platform::MetalScreenshots capture(root, *target);
+        auto image = capture.readComposedFrame();
+        if (!image || !platform::StbImages().writePng(screenshot, *image))
+            throw std::runtime_error("Could not export the Metal frame");
+        return;
+    }
 
     platform::SdlInput input(parent);
     settings::Settings bindings;
@@ -92,7 +102,11 @@ void render(SDL_Window* parent) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc != 1 && (argc != 3 || std::string(argv[1]) != "--screenshot")) {
+        std::cerr << "Usage: fpsgame-ogre [--screenshot output.png]\n";
+        return 2;
+    }
     @autoreleasepool {
         try {
             Video video;
@@ -104,7 +118,7 @@ int main() {
             if (!parent) throw std::runtime_error(SDL_GetError());
             [NSApp activateIgnoringOtherApps:YES];
             SDL_RaiseWindow(parent.get());
-            render(parent.get());
+            render(parent.get(), argc == 3 ? argv[2] : nullptr);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
             return 1;
