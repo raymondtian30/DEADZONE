@@ -198,7 +198,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 - [x] **R12f** Record the triangle budget on the full drawn mesh (ground plus uppers and floor below) for several seeds, or make it an explicit OGRE requirement, before the W blocks.
 - [x] **R12g** Independently re-review R12a–f before Gate R.
 
-**Gate R:** behavior-neutral seam verified before introducing the production OGRE backend. Gate R and every P/W block that touches the world mesh run `make test MESH_REFERENCE_REQUIRED=1` (a missing manifest for this toolchain fails; recapture it with `build/mesh_reference` after an OS or compiler update, once `tools/mesh_reference_compare.sh` shows no change) and `tools/mesh_reference_compare.sh`. A block that changes the mesh on purpose follows the rebase rule in that script's header. `make test` also fails when any case in seeds 1–5 reaches 500,000 triangles (R12f).
+**Gate R:** behavior-neutral seam verified before introducing the production OGRE backend. **Passed 2026-11-18:** R12 and R12a–g complete; the owner marked the gate passed. Gate R and every P/W block that touches the world mesh run `make test MESH_REFERENCE_REQUIRED=1` (a missing manifest for this toolchain fails; recapture it with `build/mesh_reference` after an OS or compiler update, once `tools/mesh_reference_compare.sh` shows no change) and `tools/mesh_reference_compare.sh`. A block that changes the mesh on purpose follows the rebase rule in that script's header. `make test` also fails when any case in seeds 1–5 reaches 500,000 triangles (R12f).
 
 ## P — Platform, Canvas and first production frame
 

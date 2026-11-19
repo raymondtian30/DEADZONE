@@ -433,3 +433,7 @@ Added `build/mesh_reference --triangles N`, which prints the triangle count of e
 ## R12g · 2026-11-18 · complete
 
 The game-reviewer subagent re-reviewed R12a–f: acceptable with fixes, no Gate R blocker. All six new findings were repaired in this block. The repairs: a rebase rule for the compare script and Gate R text naming `MESH_REFERENCE_REQUIRED=1` and the script; `make test` enforcing the 500,000-triangle cap over seeds 1–5; `git worktree prune`; a `Makefile` prerequisite and flag note; rejection of out-of-range `modelTex`; test clean-ups; and the W02 texture-binding rule. `make test MESH_REFERENCE_REQUIRED=1` passed (421 + 12 + 3 tests, 2,124,813 checks). See the [R12g section](docs/ogre/R12-review.md#r12g-re-review-game-reviewer-subagent), which also corrects the R12 claim about why pair 5 failed: the cause was not established. R12 and its children are complete, so Gate R's seam checks are in place. Next eligible block: **A12**.
+
+## Gate R · 2026-11-18 · passed
+
+The owner marked Gate R passed after R12g: the behavior-neutral seam is verified (36-case mesh manifest matching dcdbbc0, order-independent hashes, tightened helper tests, 500,000-triangle cap enforced by `make test`). A12 is running; P00 is the next checkpoint before P02.
