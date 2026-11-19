@@ -1,0 +1,308 @@
+#include "GameTest.h"
+#include "TestRunner.h"
+#include "ui/Menus.h"
+
+TEST(the_kit_summary_never_covers_a_gun_list) {
+    CHECK(!MainMenu::kitStripCoversGunList());
+}
+
+TEST(every_gun_can_be_reached_in_the_scrolling_gun_lists) {
+    for (int list = 0; list < 3; list++) {
+        MainMenu menu;
+        const int count = 24;   // more guns than fit
+        double y = 0;
+        CHECK(menu.gunRowShown(list, 0, y) && !menu.gunRowShown(list, count - 1, y));
+        menu.scrollGunList(list, 1000, count);                 // the wheel, a long way down: stops at the end
+        CHECK_MSG(menu.gunRowShown(list, count - 1, y), "list %d", list);
+        CHECK(!menu.gunRowShown(list, 0, y));
+        menu.scrollGunList(list, -1000, count);
+        CHECK(menu.gunRowShown(list, 0, y));
+        menu.showGunRow(list, count - 1, count);               // keys: the picked row comes into view
+        CHECK(menu.gunRowShown(list, count - 1, y));
+        menu.showGunRow(list, 0, count);
+        CHECK(menu.gunRowShown(list, 0, y));
+    }
+    MainMenu few;
+    few.scrollGunList(1, 5, 3);   // three secondaries fit: no scrolling
+    double y = 0;
+    CHECK(few.gunRowShown(1, 0, y) && few.gunRowShown(1, 2, y));
+}
+
+TEST(the_picked_loadout_gun_stays_in_view) {
+    using namespace loadout;
+    MainMenu menu;
+    Loadout k;
+    k.primary = RPK;                                     // far down the primary list
+    k.secondary = USP;
+    menu.setKitForTest(k);
+    menu.keepKitInView();
+    const std::vector<int> prim = [] { std::vector<int> v; for (int i = 0; i < WEAPON_COUNT; i++) if (def(i).primary) v.push_back(i); return v; }();
+    const std::vector<int> sec = [] { std::vector<int> v; for (int i = 0; i < WEAPON_COUNT; i++) if (!def(i).primary) v.push_back(i); return v; }();
+    const int pi = static_cast<int>(std::find(prim.begin(), prim.end(), RPK) - prim.begin());
+    const int si = static_cast<int>(std::find(sec.begin(), sec.end(), USP) - sec.begin());
+    double y = 0;
+    CHECK(menu.gunRowShown(0, pi, y) && menu.gunRowShown(1, si, y));
+}
+
+// The gunsmith with a mouse: press on a part's handle, drag along the gun, let go. Each long gun with a laser on the
+// right rail and a light on the left (where they go by default) lets both be dragged both ways, and the optic too.
+TEST(gunsmith_drag_slides_parts_along_the_rails_with_the_mouse) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 1000000;
+    for (int id = 1; id < attach::COUNT; id++) {
+        prof.attOwned |= uint64_t{1} << id;
+    }
+    // Drag handle `mount` by dx pixels in small steps; returns the slide it ends at (NaN when there is no handle).
+    auto drag = [&](MainMenu& menu, int w, int mount, double dx) {
+        menu.gunsmithFrameForTest(t.game, prof, w, 0, 0, false, false);   // a frame to place the handles
+        double hx = 0, hy = 0;
+        if (!menu.smithHandle(mount, hx, hy)) {
+            return std::nan("");
+        }
+        menu.gunsmithFrameForTest(t.game, prof, w, hx, hy, true, true);   // press on it
+        CHECK_MSG(menu.smithDragMount() == mount, "%s: pressed on handle %d, dragging %d", def(w).name, mount, menu.smithDragMount());
+        for (int k = 1; k <= 12; k++) {
+            menu.gunsmithFrameForTest(t.game, prof, w, hx + dx * k / 12.0, hy + (k % 3) - 1, false, true);
+        }
+        menu.gunsmithFrameForTest(t.game, prof, w, hx + dx, hy, false, false);   // let go
+        CHECK(menu.smithDragMount() == 0 && menu.smithRailMenu() < 0);         // a drag, not a click: no menu
+        const attach::Fit& f = prof.fit[w];
+        return mount == 1 ? f.opticSlide : f.slideOf(mount == 2 ? attach::LASER : mount == 3 ? attach::GRIP : attach::LIGHT);
+    };
+    for (int w : {M4, AK, SMG, LMG}) {
+        attach::Fit& f = prof.fit[w];
+        f = attach::Fit{};
+        if (attach::fits(w, attach::RAIL_KIT)) {
+            f[attach::RAIL] = attach::RAIL_KIT;       // the AK and MP5 wear a handguard rail and an optic mount here
+            f[attach::MOUNT] = attach::OPTIC_MOUNT;
+        }
+        f[attach::LASER] = attach::LASER_RED;
+        f[attach::LIGHT] = attach::FLASHLIGHT;
+        f[attach::OPTIC] = attach::fits(w, attach::HOLO) ? attach::HOLO : attach::NONE;
+        f.clampMounts(w);
+        CHECK(f.laserSide == attach::SIDE_RIGHT && f.lightSide == attach::SIDE_LEFT);
+        for (int mount : {1, 2, 4}) {
+            if (mount == 1 && f[attach::OPTIC] == attach::NONE) {
+                continue;
+            }
+            for (double dx : {-160.0, 160.0}) {
+                MainMenu menu;
+                const double before = mount == 1 ? f.opticSlide : f.slideOf(mount == 2 ? attach::LASER : attach::LIGHT);
+                const double after = drag(menu, w, mount, dx);
+                CHECK_MSG(!std::isnan(after), "%s: no handle %d", def(w).name, mount);
+                // It moves the way the mouse went (160 px is several cm), or as far as there is room that way.
+                const int slot = mount == 2 ? attach::LASER : attach::LIGHT;
+                const double dir = dx > 0 ? 1 : -1;
+                const bool flush = mount == 1 ? std::fabs(after - (dx > 0 ? attach::Fit::kSlideMax : attach::Fit::kSlideMin)) < 1e-9
+                                              : !attach::Fit(f).shove(w, slot, dir);
+                CHECK_MSG((after - before) * dir > 0.3 || (flush && (after - before) * dir >= 0),
+                          "%s handle %d dragged %+.0f px: %.2f -> %.2f", def(w).name, mount, dx, before, after);
+            }
+        }
+    }
+    // A press and release without moving is a click: it opens the part's menu instead.
+    MainMenu menu;
+    menu.gunsmithFrameForTest(t.game, prof, M4, 0, 0, false, false);
+    double hx = 0, hy = 0;
+    CHECK(menu.smithHandle(2, hx, hy));
+    menu.gunsmithFrameForTest(t.game, prof, M4, hx, hy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, M4, hx + 1, hy, false, false);
+    CHECK(menu.smithRailMenu() == 10 + attach::LASER);
+    // The handle is at the laser's lens; a press on the back of the module (30 px behind it) picks the laser up too.
+    MainMenu m2;
+    m2.gunsmithFrameForTest(t.game, prof, M4, 0, 0, false, false);
+    CHECK(m2.smithHandle(2, hx, hy));
+    m2.gunsmithFrameForTest(t.game, prof, M4, hx - 30, hy, true, true);
+    CHECK(m2.smithDragMount() == 2);
+}
+
+// The gunsmith without a parts tray: a dot on each rail (and the muzzle and magazine) opens a dropdown of what fits there;
+// a part not yet owned asks before money changes hands.
+namespace {
+// Click dot `spot`, then the dropdown entry whose code is `code` (attachment id, or 1000 + finish). False if not offered.
+bool pickFromDot(MainMenu& menu, GameTest& t, Profile& prof, int w, int spot, int code) {
+    menu.gunsmithFrameForTest(t.game, prof, w, 0, 0, false, false);
+    if (menu.smithRailMenu() >= 0) {   // a dropdown left open: a click on nothing shuts it
+        menu.gunsmithFrameForTest(t.game, prof, w, 5, 5, true, true);
+        menu.gunsmithFrameForTest(t.game, prof, w, 5, 5, false, false);
+    }
+    double sx = 0, sy = 0;
+    if (!menu.smithSpot(spot, sx, sy)) {
+        return false;
+    }
+    menu.gunsmithFrameForTest(t.game, prof, w, sx, sy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, w, sx, sy, false, false);
+    const std::vector<int> ids = menu.smithMenuIds();
+    for (size_t i = 0; i < ids.size(); i++) {
+        if (ids[i] == code) {
+            double ex = 0, ey = 0;
+            CHECK(menu.smithMenuEntry(i, ex, ey));
+            menu.gunsmithFrameForTest(t.game, prof, w, ex, ey, false, false);   // hover
+            menu.gunsmithFrameForTest(t.game, prof, w, ex, ey, true, true);
+            menu.gunsmithFrameForTest(t.game, prof, w, ex, ey, false, false);
+            return true;
+        }
+    }
+    return false;
+}
+void pressConfirm(MainMenu& menu, GameTest& t, Profile& prof, int w, bool buy) {
+    double bx = 0, by = 0;
+    CHECK(menu.smithConfirmButton(buy, bx, by));
+    menu.gunsmithFrameForTest(t.game, prof, w, bx, by, false, false);
+    menu.gunsmithFrameForTest(t.game, prof, w, bx, by, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, w, bx, by, false, false);
+}
+}
+
+TEST(gunsmith_dots_show_only_where_something_can_go) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    MainMenu menu;
+    double x, y;
+    menu.gunsmithFrameForTest(t.game, prof, REVOLVER, 0, 0, false, false);
+    for (int i = 0; i < 4; i++) {
+        CHECK_MSG(!menu.smithSpot(i, x, y), "revolver rail dot %d", i);   // no rails and no mounts for the revolver
+    }
+    menu.gunsmithFrameForTest(t.game, prof, M9, 0, 0, false, false);
+    CHECK(menu.smithSpot(3, x, y));   // the M9's under rail
+    menu.gunsmithFrameForTest(t.game, prof, AK, 0, 0, false, false);
+    CHECK(menu.smithSpot(0, x, y) && menu.smithSpot(1, x, y) && menu.smithSpot(3, x, y));   // where a mount or kit goes
+    menu.gunsmithFrameForTest(t.game, prof, MACHINE_PISTOL, 0, 0, false, false);
+    CHECK(menu.smithSpot(3, x, y) && !menu.smithSpot(0, x, y) && !menu.smithSpot(1, x, y));
+}
+
+TEST(the_ak_top_dot_offers_an_optic_mount_and_then_optics) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 5000;
+    prof.fit[AK] = attach::Fit{};
+    MainMenu menu;
+    CHECK(!pickFromDot(menu, t, prof, AK, 0, attach::HOLO));      // no top rail: no sights offered
+    CHECK(pickFromDot(menu, t, prof, AK, 0, attach::OPTIC_MOUNT));
+    pressConfirm(menu, t, prof, AK, true);
+    CHECK(prof.fit[AK][attach::MOUNT] == attach::OPTIC_MOUNT && prof.money == 5000 - attach::def(attach::OPTIC_MOUNT).price);
+    CHECK(pickFromDot(menu, t, prof, AK, 0, attach::HOLO));
+}
+
+TEST(picking_an_unowned_part_asks_before_buying) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 1000;
+    prof.fit[M4] = attach::Fit{};
+    MainMenu menu;
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::HOLO));
+    CHECK(menu.smithConfirming() == attach::HOLO);                  // asked, nothing paid or fitted yet
+    CHECK(prof.money == 1000 && prof.fit[M4][attach::OPTIC] == attach::NONE);
+    pressConfirm(menu, t, prof, M4, false);                         // cancel
+    CHECK(menu.smithConfirming() == 0 && prof.money == 1000 && prof.fit[M4][attach::OPTIC] == attach::NONE);
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::HOLO));
+    pressConfirm(menu, t, prof, M4, true);                          // buy
+    CHECK(prof.money == 1000 - attach::def(attach::HOLO).price && prof.fit[M4][attach::OPTIC] == attach::HOLO);
+    CHECK(prof.ownsAttachment(attach::HOLO));
+    // Owned: no question the next time.
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::ACOG) && menu.smithConfirming() == attach::ACOG);
+    pressConfirm(menu, t, prof, M4, false);
+    prof.fit[M4][attach::OPTIC] = attach::NONE;
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::HOLO));
+    CHECK(menu.smithConfirming() == 0 && prof.fit[M4][attach::OPTIC] == attach::HOLO);
+    // Not enough money: refused at the question, with a notice.
+    prof.money = 10;
+    CHECK(pickFromDot(menu, t, prof, M4, 4, attach::SUPPRESSOR));
+    pressConfirm(menu, t, prof, M4, true);
+    CHECK(prof.fit[M4][attach::MUZZLE] == attach::NONE && prof.money == 10 && menu.smithNotice() == "NOT ENOUGH MONEY");
+}
+
+TEST(a_skin_is_bought_from_the_part_menu) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 400;
+    prof.attOwned |= uint64_t{1} << attach::SUPPRESSOR;
+    prof.fit[M4] = attach::Fit{};
+    prof.fit[M4][attach::MUZZLE] = attach::SUPPRESSOR;
+    MainMenu menu;
+    CHECK(pickFromDot(menu, t, prof, M4, 4, 1000 + 2));             // the muzzle dot: a finish for the can
+    CHECK(menu.smithConfirming() == attach::SUPPRESSOR && menu.smithConfirmSkin() == 2);
+    pressConfirm(menu, t, prof, M4, true);
+    CHECK(prof.money == 400 - bal::SKIN_PRICE && prof.ownsSkin(attach::SUPPRESSOR, 2) && prof.fit[M4].skin[attach::MUZZLE] == 2);
+    CHECK(pickFromDot(menu, t, prof, M4, 4, 1000 + 0));             // back to as made: free, no question
+    CHECK(menu.smithConfirming() == 0 && prof.fit[M4].skin[attach::MUZZLE] == 0);
+    CHECK(pickFromDot(menu, t, prof, M4, 4, 1000 + 2));             // owned now: no question, no charge
+    CHECK(menu.smithConfirming() == 0 && prof.fit[M4].skin[attach::MUZZLE] == 2 && prof.money == 400 - bal::SKIN_PRICE);
+}
+
+TEST(a_purchase_question_in_the_gunsmith_is_dropped_when_the_tab_changes) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.money = 1000000;
+    prof.fit[M4] = attach::Fit{};
+    MainMenu menu;
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::HOLO));
+    CHECK(menu.smithConfirming() == attach::HOLO);
+    menu.openTab(0);
+    CHECK(menu.smithConfirming() == 0 && prof.fit[M4][attach::OPTIC] == attach::NONE && prof.money == 1000000);
+}
+
+TEST(every_keybind_fits_on_the_keybinds_page) {
+    CHECK(SettingsMenu::keyLayoutFits());   // the last action (FLIP MAGNIFIER) is inside the panel, not off screen
+}
+
+TEST(picking_a_scope_takes_the_magnifier_off_and_says_so) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.attOwned |= (uint64_t{1} << attach::MAGNIFIER_3X) | (uint64_t{1} << attach::ACOG);
+    prof.fit[M4] = attach::Fit{};
+    prof.fit[M4][attach::MAGNIFIER] = attach::MAGNIFIER_3X;
+    prof.fit[M4].clampMounts(M4);
+    MainMenu menu;
+    CHECK(pickFromDot(menu, t, prof, M4, 0, attach::ACOG));            // offered, not hidden
+    CHECK(prof.fit[M4][attach::OPTIC] == attach::ACOG && prof.fit[M4][attach::MAGNIFIER] == attach::NONE);
+    CHECK(prof.ownsAttachment(attach::MAGNIFIER_3X));
+    CHECK(menu.smithNotice().find("3X MAGNIFIER CAME OFF") != std::string::npos);
+}
+
+TEST(taking_off_a_mount_says_what_came_off_with_it) {
+    using namespace loadout;
+    GameTest t;
+    t.setMap({});
+    Profile& prof = t.profile();
+    prof.attOwned |= (uint64_t{1} << attach::OPTIC_MOUNT) | (uint64_t{1} << attach::HOLO);
+    prof.fit[AK] = attach::Fit{};
+    prof.fit[AK][attach::MOUNT] = attach::OPTIC_MOUNT;
+    prof.fit[AK][attach::OPTIC] = attach::HOLO;
+    prof.fit[AK].clampMounts(AK);
+    MainMenu menu;
+    // The top dot's TAKE OFF row has code 0 (as NO OPTIC does): it is the last row.
+    menu.gunsmithFrameForTest(t.game, prof, AK, 5, 5, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, AK, 5, 5, false, false);
+    double sx, sy;
+    CHECK(menu.smithSpot(0, sx, sy));
+    menu.gunsmithFrameForTest(t.game, prof, AK, sx, sy, true, true);
+    menu.gunsmithFrameForTest(t.game, prof, AK, sx, sy, false, false);
+    const std::vector<int> ids = menu.smithMenuIds();
+    CHECK(!ids.empty());
+    double ex, ey;
+    CHECK(menu.smithMenuEntry(ids.size() - 1, ex, ey));
+    menu.gunsmithFrameForTest(t.game, prof, AK, ex, ey, false, false);
+    menu.gunsmithFrameForTest(t.game, prof, AK, ex, ey, true, true);
+    CHECK(prof.fit[AK][attach::MOUNT] == attach::NONE && prof.fit[AK][attach::OPTIC] == attach::NONE);
+    CHECK(menu.smithNotice().find("HOLOGRAPHIC CAME OFF") != std::string::npos);
+}
+
+int main(int argc, char** argv) {
+    return test::runTests(argc, argv);
+}
