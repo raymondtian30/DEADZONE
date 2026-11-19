@@ -1,0 +1,23 @@
+#!/bin/bash
+set -eu
+: "${OGRE_SOURCE:?Set OGRE_SOURCE to the pinned OGRE-Next source checkout (see docs/ogre/P02-build.md)}"
+: "${OGRE_BUILD:?Set OGRE_BUILD to its configured Metal build directory}"
+source_dir=$(cd "$OGRE_SOURCE" && pwd -P)
+build_dir=$(cd "$OGRE_BUILD" && pwd -P)
+pin=75643c3997f5b6d2aa1d7bd8400b9be6736d9908
+if [[ $(git -C "$source_dir" rev-parse HEAD) != "$pin" ]]; then
+    echo "Expected OGRE-Next v3.0.0 ($pin) at $source_dir" >&2
+    exit 1
+fi
+cache="$build_dir/CMakeCache.txt"
+if ! grep -Fxq "CMAKE_HOME_DIRECTORY:INTERNAL=$source_dir" "$cache" ||
+   ! grep -Fxq "OGRE_BUILD_RENDERSYSTEM_METAL:BOOL=ON" "$cache"; then
+    echo "OGRE_BUILD must be the Metal build of OGRE_SOURCE" >&2
+    exit 1
+fi
+lib="$build_dir/lib/macosx"
+mkdir -p build
+"${CXX:-clang++}" -std=c++17 -O2 -fobjc-arc -Isrc -I"$source_dir/OgreMain/include" \
+    -I"$source_dir/OgreMain/include/OSX" -I"$build_dir/include" \
+    src/platform/ogre/main.mm -L"$lib" -lOgreMain -Wl,-rpath,"$lib" \
+    -framework Cocoa -o build/fpsgame-ogre

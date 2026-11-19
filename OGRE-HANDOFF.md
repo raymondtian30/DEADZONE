@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P01 and P00 are complete. Gate R passed after R12g and A12 is complete.
+P01, P00 and P02 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P00 passed. The next eligible block is P02.
+P02 passed. The next eligible block is P03.
 
 ## Dependency order and review checkpoints
 
@@ -449,3 +449,7 @@ Defined the window/input, image, font and composed-frame capture interfaces. The
 ## P00 completion record · 2026-11-19
 
 The [S25 fixture with eight soldiers and a held rifle](docs/ogre/P00-checkpoint.md) passed the GPU checkpoint with at least 2.495 ms median headroom and a worst warmed frame of 20.319 ms. All twelve cooled runs produced valid serial timings. P01 verification also finished: 436 tests passed and the mesh manifest matched. Next eligible block: **P02**.
+
+## P02 completion record · 2026-11-19
+
+The [optional build](docs/ogre/P02-build.md) checked the pinned v3.0.0 source revision and matching Metal build tree, linked the executable and loaded its Metal plugin. With the host OGRE and SDL SDKs unreadable, a fresh legacy build produced the game, three viewers and web bundle. All 436 tests, exact mesh manifest, reverse-order comparison and triangle limit passed. Next eligible block: **P03**.

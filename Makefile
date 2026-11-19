@@ -197,3 +197,8 @@ clean:
 	rm -rf build
 
 -include $(DEPS)
+
+# Optional macOS Metal executable. Only this recipe inspects the OGRE SDK.
+.PHONY: ogre
+ogre:
+	@bash tools/build_ogre.sh
