@@ -68,6 +68,31 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // SOUND MODEL
 // ============================================================
 
+TEST(world_mesh_seed_one_references) {
+    // Run first, in ascending layout order: scanned texture layers are assigned on first use.
+    struct Reference { uint64_t hash; size_t vertices, indices; };
+    constexpr Reference expected[] = {
+        {0x7a57c147f19ed016ull, 442797, 860307},
+        {0xc9a232926ad260c7ull, 350942, 704370},
+        {0xfd47417057d1da76ull, 393648, 751758},
+        {0x8360314728973391ull, 439635, 830388},
+        {0x722fda9a3e6754b3ull, 552401, 1055562},
+        {0x691dca0a36e8b9feull, 660957, 1301910},
+        {0x5976c39740ece866ull, 479427, 948990},
+        {0xfe5b352e2d8537ddull, 624335, 1223655},
+        {0xda2b7b5cadbd5425ull, 380563, 707577},
+    };
+    static_assert(std::size(expected) == MapGenerator::kLayoutCount);
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; ++layout) {
+        GameTest t(layout, 1);
+        const auto mesh = t.worldMesh();
+        const auto hash = meshHash(mesh);
+        CHECK_MSG(hash == expected[layout].hash, "layout %d hash %016llx", layout, static_cast<unsigned long long>(hash));
+        CHECK_MSG(mesh.v.size() == expected[layout].vertices, "layout %d vertices %zu", layout, mesh.v.size());
+        CHECK_MSG(mesh.idx.size() == expected[layout].indices, "layout %d indices %zu", layout, mesh.idx.size());
+    }
+}
+
 TEST(mesh_hash_covers_each_field_and_index_order) {
     using V = w3d::Vert;
     w3d::MeshData mesh;

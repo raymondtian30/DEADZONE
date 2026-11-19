@@ -162,7 +162,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 - [x] **R05** Isolate the tests' WAV decoding dependency → sound tests retain coverage without requiring a graphics context.
 - [x] **R06** Wire the headless test target to the partitioned sources → linker inputs exclude GPU renderer objects or document unavoidable exceptions.
 - [x] **R07** Add a field-by-field `MeshData` hash utility for tests → vertices/indices/material fields covered without hashing struct padding.
-- [ ] **R08** Record pre-refactor hashes for layouts 0–8, seed 1 → all nine reference hashes saved before builder edits.
+- [x] **R08** Record pre-refactor hashes for layouts 0–8, seed 1 → all nine reference hashes saved before builder edits.
 - [ ] **R09 — repeat per helper** Extract one category from `buildWorldMesh` → helper is about 200 lines or less and has focused bounds/count coverage.
 - [ ] **R10** Turn `buildWorldMesh` into a dispatcher → all nine hashes match R08, including foliage attribute encodings.
 - [ ] **R11** Launch the full suite and a matched performance capture → commands and artifacts recorded.

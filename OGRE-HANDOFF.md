@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **R07**. Gate S passed as a conditional go.
+The latest completed block is **R08**. Gate S passed as a conditional go.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-R08 is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
+R09 is next. A12 is also eligible. P00 must pass before adding OGRE to the game build.
 
 ## Dependency order and review checkpoints
 
@@ -389,3 +389,7 @@ Link simulation tests without the game renderer or menu objects. A clean simulat
 ## R07 · 2026-11-18 · complete
 
 Added test-only FNV-1a serialization of both counts, every vertex scalar and each ordered index. The focused mesh_hash test passed all 16 mutation checks. R08 is next.
+
+## R08 · 2026-11-18 · complete
+
+Captured the original builder at e25e3fb for layouts 0–8, seed 1, from a fresh process in ascending order. A second process passed all 27 hash and count assertions. Seed 1 already exceeds 400,000 triangles on ESTATE (433,970) and BORDER (407,885); the established budget fixture uses seed 3. R09 is next.
