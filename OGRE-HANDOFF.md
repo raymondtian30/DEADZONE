@@ -379,3 +379,7 @@ Separate world GPU submission from mesh generation. Built the native game and th
 ## R03d · 2026-11-18 · complete
 
 Move the menu tests into a separate UI test executable. Compared all 429 test bodies byte-for-byte. All 417 simulation tests and 12 menu tests passed, preserving the combined 2,124,537 checks. The independent review accepted the split. After making the shared registry safe across translation units, rebuilt and rechecked all UI tests and the voice-limiter filter. Landed through [#234](https://github.com/raymondtian30/DEADZONE/pull/234). Next eligible block: **R04**.
+
+## R04 · 2026-11-18 · complete
+
+Partition the legacy build into explicit source groups. Compared all compile and link inputs for the game, three viewers, two test binaries and web. Each compiled 57 intended files and excluded two temporary platform probes. Built all seven targets, including WebAssembly with a missing native raylib prefix and the cached web raylib. Native and mixed goals rejected the missing prefix. UI and source-boundary tests passed. The optional OGRE target has no rule until P02. Independent review accepted the partition. Landed through [#235](https://github.com/raymondtian30/DEADZONE/pull/235). Next eligible block: **R05**.
