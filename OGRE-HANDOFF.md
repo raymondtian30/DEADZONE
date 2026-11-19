@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-The latest completed block is **R12** (review); its repair children R12a–g are open. Gate S passed as a conditional go.
+P01 is complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -441,3 +441,7 @@ The owner marked Gate R passed after R12g: the behavior-neutral seam is verified
 ## A12 · 2026-11-18 · complete
 
 `--perf` now prints `world_scale frames_at_2 N frames_at_1 M` and a `scale_sample` line per measured frame (`Game::worldScale`, `src/main.cpp`). The 108 A08 cases were recaptured with `--fixed-step`, five interleaved runs each, on mains power with Low Power Mode off. The idle was 3 s, with a thermal guard (never triggered). Memory was recorded through `/usr/bin/time -l`. All 540 runs are valid and the world stayed at 2× scale throughout. Results: median of case medians 17.745 ms (A08 variable step: 20.829), p95 23.027 ms, worst p99 34.0 ms (one case above the P4 limit, caused by a 30 Hz pacing-lock run), worst frame 39.7 ms, peak footprint 1,964 MB. 105 of 108 cases produced byte-identical screenshots in all runs; three differ in one run by at most 2 levels on up to 130 pixels. Record: [A12 fixed-step baseline](docs/ogre/A12-fixed-step-baseline.md); per-case data in `docs/ogre/A12-cases.jsonl`; scripts in `docs/ogre/A12/`. A10 now points to it. Stages A, S and R are complete. Next eligible block: **P00**.
+
+## P01 completion record · 2026-11-19
+
+Defined the window/input, image, font and composed-frame capture interfaces. The existing Audio facade supplies the audio contract. Moved the original InputState definition into a shared core header. [Ownership and shutdown order](docs/ogre/P01-platform.md) covers failed startup, capture lifetime, DPI and audio callbacks. Verified the platform and audio headers together using clang++ in C++17 mode with only src on the include path, and built the native game. Next eligible block: **P00**.

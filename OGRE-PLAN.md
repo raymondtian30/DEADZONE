@@ -204,7 +204,7 @@ Publishing a planning PR does not satisfy this gate or close #222.
 
 Tracking: [#224](https://github.com/raymondtian30/DEADZONE/issues/224).
 
-- [ ] **P01** Define platform interfaces for window/input, audio, images, fonts and screenshots → ownership and shutdown order written down.
+- [x] **P01** Define platform interfaces for window/input, audio, images, fonts and screenshots → ownership and shutdown order written down.
 - [ ] **P00 — S26 checkpoint** Before P02, extend the S25 combined fixture with stand-in actor and held-weapon loads and time it as in S25 → GPU time per frame fits the accepted budget with recorded headroom, or the owner revisits the go decision.
 - [ ] **P02** Add an optional pinned OGRE build target → existing native and web targets remain independently buildable. Per S23-1, `make web`, `make test`, the viewers and the legacy native build succeed on a host without OGRE or SDL installed.
 - [ ] **P03** Wire the chosen window layer to OGRE Metal → resize, focus, close and clean shutdown observed.
