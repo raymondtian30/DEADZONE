@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "core/PerfStats.h"
 #include "game/Game.h"
 #include "gfx/WorldModel.h"
 #include "world/Materials.h"
@@ -2000,6 +2001,25 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
             doorsMesh(m, levels[static_cast<size_t>(u.level)].doors, kH + 0.5f);
         }
     }
+}
+
+bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
+    const uint64_t sig = worldSignature();
+    if (belowLevel != curLevel || wantedOtherFloor().first != otherLevel) {
+        buildBelowMesh();
+        gpuSignature = 0;
+    }
+    if (refreshUpperMeshes()) {
+        gpuSignature = 0;
+    }
+    if (sig == gpuSignature) {
+        return false;
+    }
+    PERF_SCOPE("gpu static mesh rebuild");
+    gpuSignature = sig;
+    buildWorldMesh(gpuStatic);
+    sink.setStatic(gpuStatic);
+    return true;
 }
 
 void Game::fillWorldView(w3d::View& v) const {

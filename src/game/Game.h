@@ -204,6 +204,10 @@ public:
     void updateGame(double dt);
     void render(Canvas& g);
     void drawHUD(Canvas& g);
+    // For a renderer that draws the world itself (the Metal build): sends the level mesh, with the floors in view,
+    // to sink when it changed since the last send, as the legacy GPU path does each frame. True if it sent one.
+    bool syncStaticMesh(w3d::WorldMeshSink& sink);
+    void worldView(w3d::View& v) const { fillWorldView(v); }   // the camera and light the world is drawn with
     void renderWorld(Canvas& g);
     // Tools without a window (tools/lensview.cpp): the world drawn by the CPU raycaster (needs
     // GameOptions::classicRenderer), RGBA8 WIDTH x HEIGHT. No sprites, gun or HUD.

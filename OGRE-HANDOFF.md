@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W02 is next. W01 is complete; see the W01 completion record below.
+W03 is next. W01 and W02 are complete; see their completion records below.
 
 ## Dependency order and review checkpoints
 
@@ -539,3 +539,17 @@ New checks: `make ogre-ui-test`, which is headless, and the readback additions i
 The rules for converting game space to OGRE space are in `src/platform/ogre/OgreSpace.h` ([W01 record](docs/ogre/W01-space.md)). The game is Z-up and mirrored, so (x, y, z) maps to OGRE (x, z, y). This is a reflection: it keeps legacy screen right on the right. The S07 spike rule (x, z, −y) mirrored the picture and must not be reused. `orient()` orders each triangle counter-clockwise as seen from the side its vertex normals point to and drops zero-area triangles. Culling stays off, as in legacy. The camera uses the legacy yaw/pitch basis, and the off-centre pinhole becomes `FET_TAN_HALF_ANGLES` extents.
 
 Evidence: five new headless tests, plus `build/fpsgame-ogre --axis-fixture build/w01-axis.png`. The fixture's three 40-unit boxes matched the legacy projection within 0.23 logical px (tolerance 2), and the capture was inspected. `tools/build_ogre.sh` now links `OgreHlmsUnlit` and compiles in the Hlms template folder (`DEADZONE_OGRE_MEDIA`). Next eligible block: **W02**.
+
+## W02 completion record · 2026-11-20
+
+The Metal build now draws the real level ([W02 record](docs/ogre/W02-world-upload.md)). `w3d::WorldMeshSink` (`setStatic`/`setDynamic`) is split out of `w3d::WorldRenderer`. `Game::syncStaticMesh(sink)` holds the static rebuild logic that `renderWorldGpu` used to contain, and the legacy path calls it unchanged (the mesh-reference manifest is unchanged). `platform::OgreWorld` is a sink: `WorldGroups.h` splits the level by datablock key (glass, foliage, model cutout or model texture by `texturePaths()` path, world material), and each group becomes an immutable v2 `Mesh` and `Item` with its own HlmsUnlit vertex-colour datablock. The submesh must name its datablock. Otherwise `Item` asks the unregistered PBS Hlms for a default and crashes.
+
+Evidence: `build/fpsgame-ogre --world-check` reads back counts, bounds and the bound datablock for layouts 0–8 at seed 1, and all nine pass, with 234,790–433,970 triangles each (under the 500k budget). The headless test `ogre_world_groups_keep_every_triangle_vertex_and_bound_of_the_level` passes. The legacy/OGRE layout 0 comparison (docs/ogre/W02-compare.jpg) was inspected and the geometry lines up. Doors, cars and bullet holes (`setDynamic`) are not drawn yet. Next eligible block: **W03**.
+
+### W03 start state (session stopped 2026-11-20, low battery)
+
+W03 has not started in code. Planned approach:
+- Add `Game::syncDynamicMesh(sink)` in `GameWorld3D.cpp`, calling `buildDynamicMesh` (doors, cars, bullet holes) and then `setDynamic`. The legacy path keeps its own call, which also appends soldier weapons.
+- `OgreWorld::setDynamic`: split with `worldgroups::split` and keep a pool of per-group `BT_DYNAMIC_DEFAULT` vertex and index buffers. Grow capacity by doubling, rewrite the buffers in full each frame and use `setPrimitiveRange` for the live count. Count buffer creations so a check can show none in steady state, as P17d did.
+- Add `--rebuild-check` to `fpsgame-ogre`: rebuild layouts 0..8 and then 0 again through one `OgreWorld`, rendering a few frames after each so deferred destruction runs. Compare `task_vm_info.phys_footprint`, `VaoManager::getMemoryStats` used bytes, the MeshManager resource count and the Item count after the first and after the eleventh level (A10 M3: at most 5% growth). Break panes with the public `Game::shatterEveryOtherPane()` and check that the static mesh is re-sent and old meshes are released.
+- Headless test: after `shatterEveryOtherPane()`, `syncStaticMesh` sends again with fewer `world/glass` triangles, and `syncDynamicMesh` sends door geometry.

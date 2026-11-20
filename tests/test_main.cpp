@@ -40,6 +40,7 @@
 #include "gfx/GunModels.h"
 #include "platform/ogre/OgreSpace.h"
 #include "platform/ogre/AxisFixture.h"
+#include "platform/ogre/WorldGroups.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
 #include "gfx/SoldierGpu.h"
@@ -11937,4 +11938,48 @@ TEST(ogre_axis_fixture_checker_accepts_the_legacy_picture_and_rejects_a_mirror) 
     CHECK_MSG(axisfixture::check(paint(false), report), "%s", report.c_str());
     report.clear();
     CHECK(!axisfixture::check(paint(true), report));
+}
+
+// ---- W02: the static world split into per-datablock groups (platform/ogre/WorldGroups.h)
+TEST(ogre_world_groups_keep_every_triangle_vertex_and_bound_of_the_level) {
+    for (int layout : {0, 5}) {
+        GameTest t(layout, 1);
+        w3d::MeshData m;
+        CHECK(t.syncStaticMeshInto(m));
+        w3d::MeshData again;
+        CHECK(!t.syncStaticMeshInto(again));   // unchanged level: nothing is re-sent
+        worldgroups::Stats s;
+        const auto groups = worldgroups::split(m, s);
+        CHECK(s.sourceTriangles == m.idx.size() / 3 && s.triangles + s.degenerate == s.sourceTriangles);
+        // Every source vertex a kept triangle uses is in its group once; bounds match the mapped source.
+        size_t tris = 0;
+        float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+        for (const auto& [name, g] : groups) {
+            CHECK(!g.idx.empty() && g.idx.size() % 3 == 0);
+            tris += g.idx.size() / 3;
+            for (uint32_t i : g.idx) CHECK(i < g.verts.size());
+            for (int c = 0; c < 3; ++c) {
+                lo[c] = std::min(lo[c], g.lo[c]);
+                hi[c] = std::max(hi[c], g.hi[c]);
+            }
+            CHECK(name.rfind("world/", 0) == 0);
+            CHECK(name.find("unregistered-layer") == std::string::npos);
+        }
+        CHECK(tris == s.triangles);
+        float slo[3] = {1e30f, 1e30f, 1e30f}, shi[3] = {-1e30f, -1e30f, -1e30f};
+        for (uint32_t i : m.idx) {
+            const w3d::Vert& v = m.v[i];
+            const ogrespace::V3 p = ogrespace::toOgre(v.x, v.y, v.z);
+            const float q[3] = {float(p.x), float(p.y), float(p.z)};
+            for (int c = 0; c < 3; ++c) {
+                slo[c] = std::min(slo[c], q[c]);
+                shi[c] = std::max(shi[c], q[c]);
+            }
+        }
+        for (int c = 0; c < 3; ++c) CHECK_MSG(lo[c] == slo[c] && hi[c] == shi[c], "layout %d axis %d", layout, c);
+        CHECK(groups.count("world/glass") && groups.count("world/foliage"));
+        CHECK_MSG(s.triangles <= 500000, "layout %d: %zu triangles", layout, s.triangles);   // R12f budget
+        std::printf("    layout %d: %zu groups, %zu triangles, %zu reoriented, %zu degenerate, %zu mixed\n", layout,
+                    groups.size(), s.triangles, s.flipped, s.degenerate, s.mixedMaterial);
+    }
 }

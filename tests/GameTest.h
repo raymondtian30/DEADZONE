@@ -45,6 +45,16 @@ struct GameTest {
         return mesh;
     }
     uint64_t worldSignature() const { return game.worldSignature(); }
+    // The level mesh as the Metal build receives it (Game::syncStaticMesh); false when nothing was sent.
+    bool syncStaticMeshInto(w3d::MeshData& out) {
+        struct Sink final : w3d::WorldMeshSink {
+            w3d::MeshData* out = nullptr;
+            void setStatic(const w3d::MeshData& m) override { *out = m; }
+            void setDynamic(const w3d::MeshData&) override {}
+        } sink;
+        sink.out = &out;
+        return game.syncStaticMesh(sink);
+    }
     void addZone(const IRect& r, ZoneType z) {
         game.zones.push_back({r, z});
         game.buildZoneGrid();

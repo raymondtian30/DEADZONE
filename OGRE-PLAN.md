@@ -251,7 +251,7 @@ Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
 **Mesh budget (R12f):** the world frame must draw the full static mesh, adjacent floors included, at up to 500,000 triangles within the A10 budgets; see [the R12f record](docs/ogre/R12f-triangle-budget.md).
 
 - [x] **W01** Define units, Z-up conversion, winding, projection and normal rules → one axis/size reference fixture passes. [W01 record](docs/ogre/W01-space.md).
-- [ ] **W02** Upload world geometry as OGRE v2 meshes grouped by datablock → bounds/counts agree with the source mesh. Bind scanned-model textures by `worldmodel::texturePaths()[layer]` (decode `modelTex`: layer, `-(layer + 2)` cutout, `-1` world material); layer numbers are first-use slots, never stable IDs (R12d).
+- [x] **W02** Upload world geometry as OGRE v2 meshes grouped by datablock → bounds/counts agree with the source mesh. Bind scanned-model textures by `worldmodel::texturePaths()[layer]` (decode `modelTex`: layer, `-(layer + 2)` cutout, `-1` world material); layer numbers are first-use slots, never stable IDs (R12d). [W02 record](docs/ogre/W02-world-upload.md).
 - [ ] **W03** Support level rebuild/unload and destructible updates → one broken pane/door and level change release stale resources.
 - [ ] **W04 — repeat per material family** Convert current textures/tints to PBS datablocks → albedo, normal, roughness, alpha and emissive behavior checked.
 - [ ] **W05** Decode foliage's packed glow/alpha UV fields explicitly → leaf cards retain their correct silhouette and shadow cutouts.

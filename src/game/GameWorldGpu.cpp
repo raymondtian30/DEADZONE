@@ -130,20 +130,7 @@ bool Game::renderWorldGpu() {
     if (!gpu->ready()) {
         return false;
     }
-    const uint64_t sig = worldSignature();
-    if (belowLevel != curLevel || wantedOtherFloor().first != otherLevel) {
-        buildBelowMesh();
-        gpuSignature = 0;
-    }
-    if (refreshUpperMeshes()) {
-        gpuSignature = 0;
-    }
-    if (sig != gpuSignature) {
-        PERF_SCOPE("gpu static mesh rebuild");
-        gpuSignature = sig;
-        buildWorldMesh(gpuStatic);
-        gpu->setStatic(gpuStatic);
-    }
+    syncStaticMesh(*gpu);
     {
         PERF_SCOPE("gpu dynamic mesh");
         buildDynamicMesh(gpuDynamic);

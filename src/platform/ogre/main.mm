@@ -20,6 +20,7 @@
 #include "StbImages.h"
 #include "OgreWorld.h"
 #include "AxisFixture.h"
+#include "WorldGroups.h"
 
 #include <iostream>
 #include <memory>
@@ -41,8 +42,78 @@ double threadCpuMs() {
     return time.tv_sec * 1000.0 + time.tv_nsec * 1e-6;
 }
 
+// Brings the OGRE world up to date with the game before a frame: the level mesh when it changed, and the camera.
+void syncWorld(Game* game, platform::OgreWorld* world) {
+    if (!game || !world) return;
+    game->syncStaticMesh(*world);
+    w3d::View view;
+    game->worldView(view);
+    world->setCamera(view);
+}
+
+// W02: every layout's level, uploaded and read back from OGRE's own objects, against the game's mesh.
+bool checkWorldUpload(Audio& audio, Ogre::Root& root, platform::OgreWorld& world) {
+    struct Tee final : w3d::WorldMeshSink {
+        platform::OgreWorld* world = nullptr;
+        w3d::MeshData copy;
+        void setStatic(const w3d::MeshData& m) override { copy = m; world->setStatic(m); }
+        void setDynamic(const w3d::MeshData&) override {}
+    } tee;
+    tee.world = &world;
+    bool ok = true;
+    for (int layout = 0; layout <= 8; ++layout) {
+        GameOptions options;
+        options.layout = layout;
+        options.seed = 1;
+        options.enemies = false;
+        options.reinforcements = false;
+        Game game(audio, "assets", options);
+        if (!game.syncStaticMesh(tee)) throw std::runtime_error("No level mesh was sent");
+        worldgroups::Stats stats;
+        const auto groups = worldgroups::split(tee.copy, stats);
+        const auto pieces = world.uploaded();
+        size_t indices = 0;
+        bool match = pieces.size() == groups.size();
+        for (const auto& piece : pieces) {
+            indices += piece.indices;
+            const auto it = groups.find(piece.datablock);
+            if (it == groups.end()) {
+                match = false;
+                continue;
+            }
+            const auto& g = it->second;
+            bool same = piece.vertices == g.verts.size() && piece.indices == g.idx.size();
+            // OGRE keeps the box as centre and half-size, so the corners come back within float rounding.
+            for (int c = 0; c < 3; ++c)
+                same = same && std::abs(piece.lo[c] - g.lo[c]) <= 1e-3f * std::max(1.f, std::abs(g.lo[c])) &&
+                       std::abs(piece.hi[c] - g.hi[c]) <= 1e-3f * std::max(1.f, std::abs(g.hi[c]));
+            if (!same)
+                std::cout << "  mismatch " << piece.datablock << ": " << piece.vertices << "/" << g.verts.size()
+                          << " vertices, " << piece.indices << "/" << g.idx.size() << " indices, lo " << piece.lo[0]
+                          << "," << piece.lo[1] << "," << piece.lo[2] << " vs " << g.lo[0] << "," << g.lo[1] << ","
+                          << g.lo[2] << '\n';
+            match = match && same;
+        }
+        for (const auto& piece : pieces)
+            if (piece.datablock.rfind("unbound:", 0) == 0) std::cout << "  " << piece.datablock << '\n';
+        match = match && indices == 3 * stats.triangles && stats.triangles + stats.degenerate == stats.sourceTriangles &&
+                stats.triangles <= 500000;
+        w3d::View view;
+        game.worldView(view);
+        world.setCamera(view);
+        if (!root.renderOneFrame()) throw std::runtime_error("Metal stopped during the world check");
+        std::cout << "layout " << layout << ": " << pieces.size() << " meshes, " << stats.sourceTriangles
+                  << " source triangles, " << indices / 3 << " uploaded, " << stats.degenerate << " degenerate, "
+                  << stats.flipped << " reoriented, " << stats.mixedMaterial << " mixed-material "
+                  << (match ? "PASS" : "FAIL") << '\n';
+        ok = ok && match;
+    }
+    return ok;
+}
+
 void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::Root& root,
-                Ogre::Window& target, MetalCanvasPass& canvas, bool exerciseFailedExport) {
+                Ogre::Window& target, MetalCanvasPass& canvas, bool exerciseFailedExport,
+                Game* game = nullptr, platform::OgreWorld* world = nullptr) {
     using Clock = std::chrono::steady_clock;
     platform::MetalScreenshots capture(root, target);
     platform::StbImages images;
@@ -68,6 +139,7 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
             const double dt = launch.fixedStep ? 1.0 / 60 : std::min(.05, std::chrono::duration<double>(start - previous).count());
             previous = start;
             if (ui) ui->advanceCapture(launch, frame, dt);
+            syncWorld(game, world);
             std::optional<platform::Image> image;
             const bool last = frame == launch.screenshotFrames - 1;
             const bool badPath = exerciseFailedExport && frame == launch.screenshotFrames - 2;
@@ -189,6 +261,12 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         draw = [](Canvas&) {};
     }
     Audio audio;
+    if (diagnostic == "--world-check") {
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        if (!checkWorldUpload(audio, root, *world)) throw std::runtime_error("World upload check failed");
+        std::cout << "World upload check passed\n";
+        return;
+    }
     std::unique_ptr<Game> game;
     std::unique_ptr<platform::GameUi> ui;
     if (!draw) {
@@ -201,6 +279,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         }
         ui = std::make_unique<platform::GameUi>(audio, *game, launch);
         draw = [&](Canvas& c) { ui->draw(c); };
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
     }
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
     if (diagnostic == "--canvas-text-1x") {
@@ -209,8 +288,8 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     }
     canvas.setLogicalSize(ui ? cfg::WIDTH : width, ui ? cfg::HEIGHT : height);
     if (launch.screenshotPath) {
-        runCapture(launch, ui.get(), root, *target, canvas, diagnostic == "--hud-recovery");
-        if (world) {
+        runCapture(launch, ui.get(), root, *target, canvas, diagnostic == "--hud-recovery", game.get(), world.get());
+        if (diagnostic == "--axis-fixture") {
             const auto image = platform::StbImages().decode(launch.screenshotPath);
             std::string report;
             const bool ok = image && axisfixture::check(*image, report);
@@ -248,6 +327,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
                 SDL_Delay(16);
                 continue;
             }
+            syncWorld(game.get(), world.get());
             const bool rendered = root.renderOneFrame();
             canvas.rethrowPending();
             if (!rendered) return;
@@ -265,14 +345,17 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
 int main(int argc, char** argv) {
     const int selected = platform::selectRenderer(platform::Renderer::Ogre, argc, argv);
     if (selected >= 0) return selected;
-    const std::string mode = argc == 3 ? argv[1] : "";
+    const std::string mode = argc == 3 || (argc == 2 && std::string(argv[1]) == "--world-check") ? argv[1] : "";
     const bool hud = mode == "--hud" || mode == "--hud-recovery";
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture";
+    const bool worldCheck = mode == "--world-check";
     const bool canvas = axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
-    if (hud || canvas) {
+    if (worldCheck) {
+        launch.options.seed = 1;
+    } else if (hud || canvas) {
         launch.screenshotPath = argv[2];
         launch.screenshotFrames = hud || churn ? 120 : axis ? 3 : 1;
         launch.fixedStep = true;

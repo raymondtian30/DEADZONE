@@ -113,15 +113,21 @@ struct View {
     float mapW = 4800, mapH = 3600;
 };
 
-class WorldRenderer {
+// The meshes a world renderer is given. The Metal build's OGRE world takes only these; the legacy GPU renderer
+// below also draws and reads back frames.
+class WorldMeshSink {
 public:
-    virtual ~WorldRenderer() = default;
+    virtual ~WorldMeshSink() = default;
+    virtual void setStatic(const MeshData& m) = 0;    // the level: rebuilt only when it changes
+    virtual void setDynamic(const MeshData& m) = 0;   // things that move (doors), every frame
+};
+
+class WorldRenderer : public WorldMeshSink {
+public:
     // False when there is no GPU context (headless) or the shaders did not build; the caller then falls back.
     virtual bool ready() = 0;
     virtual bool skinReady() = 0;
 
-    virtual void setStatic(const MeshData& m) = 0;    // the level: rebuilt only when it changes
-    virtual void setDynamic(const MeshData& m) = 0;   // things that move (doors), every frame
     virtual void setSoldiers(const std::vector<SkinActor>& actors) = 0;
     virtual void setVeil(const MeshData& m) = 0;
     virtual void setSupersample(int ss) = 0;  // 2 doubles each dimension before downsampling.
