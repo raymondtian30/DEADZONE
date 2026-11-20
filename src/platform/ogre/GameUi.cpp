@@ -17,7 +17,7 @@ GameOptions options(bool interactive) {
 }
 
 GameUi::GameUi(bool interactive, bool showHud)
-    : game_(audio_, "assets", options(interactive)), playing_(showHud) {
+    : game_(audio_, "assets", options(interactive)), screen_(showHud ? Screen::Playing : Screen::Menu) {
     if (showHud) {
         auto settings = game_.settings();
         settings.hud = settings::HUD_CLASSIC;
@@ -27,8 +27,13 @@ GameUi::GameUi(bool interactive, bool showHud)
 }
 
 void GameUi::draw(Canvas& canvas) {
-    if (playing_) game_.drawHUD(canvas);
-    else menu_.draw(canvas, time_, game_.profile(), game_);
+    if (screen_ == Screen::Menu) menu_.draw(canvas, time_, game_.profile(), game_);
+    else {
+        if (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused) game_.drawHUD(canvas);
+        if (screen_ == Screen::Paused) pause_.draw(canvas, game_.currentMapName());
+        if (screen_ == Screen::Inventory) inventory_.draw(canvas, bag_);
+        if (screen_ == Screen::Settings) settings_.draw(canvas, game_.settings());
+    }
 }
 
 bool GameUi::update(InputFrame frame, const WindowSize& size) {
@@ -41,21 +46,69 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
     frame.pointerDy *= sy;
     time_ += frame.dt;
     menuInput::setFrame(frame);
-    if (playing_) {
-        if (frame.escapePressed) playing_ = false;
-        else {
+    const bool backpack = frame.pressed[settings::ACT_INVENTORY];
+    MenuAction action = MenuAction::None;
+    switch (screen_) {
+    case Screen::Menu:
+        action = menu_.update(game_.profile());
+        break;
+    case Screen::Playing:
+        if (frame.escapePressed) screen_ = Screen::Paused;
+        else if (backpack) {
+            bag_ = game_.backpackBag();
+            inventory_.reset();
+            screen_ = Screen::Inventory;
+        } else {
             game_.setInput(frame.held);
             game_.addMouseLook(frame.lookX, frame.lookY);
             game_.updateGame(std::min(.05f, frame.dt));
         }
         return true;
+    case Screen::Inventory: {
+        auto result = inventory_.update(bag_, backpack);
+        if (result != InventoryScreen::Result::None) game_.setBackpackBag(bag_);
+        if (result == InventoryScreen::Result::Close) screen_ = Screen::Playing;
+        return true;
     }
-    const auto action = menu_.update(game_.profile());
+    case Screen::Paused:
+        action = pause_.update();
+        break;
+    case Screen::Settings: {
+        auto edited = game_.settings();
+        action = settings_.update(edited);
+        if (action == MenuAction::SettingsChanged) {
+            game_.setSettings(edited);
+            if (!menuInput::IsMouseButtonDown(menuInput::MOUSE_BUTTON_LEFT)) game_.saveSettings();
+        } else if (action == MenuAction::Back) {
+            game_.saveSettings();
+            screen_ = settingsFrom_;
+        }
+        return true;
+    }
+    }
+    if (action == MenuAction::Settings) {
+        settingsFrom_ = screen_;
+        screen_ = Screen::Settings;
+    }
+    if (action == MenuAction::Resume) screen_ = Screen::Playing;
+    if (action == MenuAction::Restart) {
+        game_.saveProfile();
+        game_.regenerateMap();
+        screen_ = Screen::Playing;
+    }
+    if (action == MenuAction::MainMenu || action == MenuAction::Loadout) {
+        if (action == MenuAction::MainMenu) {
+            game_.saveProfile();
+            game_.newLevel(menu_.layout());
+        }
+        menu_.openTab(action == MenuAction::Loadout ? 1 : 0);
+        screen_ = Screen::Menu;
+    }
     if (action == MenuAction::Play || action == MenuAction::SelectionChanged) {
         game_.setLoadout(menu_.loadout());
         game_.setEnvChoice(menu_.environment());
         game_.newLevel(menu_.layout());
-        playing_ = action == MenuAction::Play;
+        if (action == MenuAction::Play) screen_ = Screen::Playing;
     }
     if (action == MenuAction::ProfileChanged) game_.saveProfile();
     return action != MenuAction::Quit;

@@ -216,7 +216,15 @@ Tracking: [#224](https://github.com/raymondtian30/DEADZONE/issues/224).
 - [x] **P09 — repeat per primitive family** Port Canvas fills/strokes/images → diagnostic captures verify scale, rotation and clipping.
 - [x] **P10** Port Canvas text drawing → menu text and HUD labels render with correct positioning and DPI.
 - [x] **P11** Connect HUD and one menu to the OGRE frame → native Metal capture contains the world placeholder and usable UI.
-- [ ] **P12 — repeat per remaining screen** Exercise a menu/inventory/settings flow → text, scrolling, selection and pointer hit targets agree.
+- [x] **P12 — repeat per remaining screen** Exercise a menu/inventory/settings flow → text, scrolling, selection and pointer hit targets agree.
+  - [x] **P12a** Map strip scroll and selection
+  - [x] **P12b** Loadout list and preview
+  - [x] **P12c** Character gear and look
+  - [x] **P12d** Gunsmith list and rail menu
+  - [x] **P12e** Settings sliders and return navigation
+  - [x] **P12f** Keybind selection and persistence
+  - [x] **P12g** Backpack item hit targets and drop
+  - [x] **P12h** Pause actions and return to map
 - [ ] **P13** Add a direct miniaudio device/asset adapter → one sound plays and releases cleanly.
 - [ ] **P14 — repeat per sound category** Port positional/looping/UI/voice behavior → audible checks include pause, restart and level transitions.
 - [ ] **P15** Add an explicit renderer selector and isolated legacy path → each backend starts/shuts down; web keeps the legacy renderer until cutover (S26).

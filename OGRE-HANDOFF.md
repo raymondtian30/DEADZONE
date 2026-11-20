@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P00 through P11 are complete. Gate R passed after R12g and A12 is complete.
+P00 through P12 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P12 is next.
+P13 is next.
 
 ## Dependency order and review checkpoints
 
@@ -493,3 +493,7 @@ The display-backed [Canvas comparison](docs/ogre/P10-canvas.md) passed for nativ
 ## P11 completion record · 2026-11-19
 
 The running OGRE executable draws the production map menu and Game HUD. Verified deployment in the SDL window and inspected both Retina Metal exports. See [capture commands and results](docs/ogre/P11-frame.md). Next eligible block: **P12**.
+
+## P12 completion record · 2026-11-19
+
+Exercised P12a–h in the native SDL/Metal window, including scroll, selection, rail hit targets, a backpack drop, a saved keybind and both Settings return paths. [Per-screen evidence and reproduction](docs/ogre/P12-screens.md). Next eligible block: **P13**.
