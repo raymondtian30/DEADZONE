@@ -11983,3 +11983,26 @@ TEST(ogre_world_groups_keep_every_triangle_vertex_and_bound_of_the_level) {
                     groups.size(), s.triangles, s.flipped, s.degenerate, s.mixedMaterial);
     }
 }
+
+// ---- W03: rebuilds after destruction, and the per-frame dynamic mesh
+TEST(ogre_world_resends_the_level_after_a_pane_breaks_and_sends_doors_every_frame) {
+    GameTest t(0, 1);
+    auto glassTriangles = [](const w3d::MeshData& m) {
+        worldgroups::Stats s;
+        const auto groups = worldgroups::split(m, s);
+        const auto it = groups.find("world/glass");
+        return it == groups.end() ? size_t(0) : it->second.idx.size() / 3;
+    };
+    w3d::MeshData before, after;
+    CHECK(t.syncStaticMeshInto(before));
+    t.game.shatterEveryOtherPane();
+    CHECK(t.syncStaticMeshInto(after));   // the broken panes change the level: it is sent again
+    CHECK_MSG(glassTriangles(after) < glassTriangles(before), "%zu glass triangles before, %zu after",
+              glassTriangles(before), glassTriangles(after));
+    w3d::MeshData doors;
+    t.syncDynamicMeshInto(doors);
+    CHECK(!doors.idx.empty() && doors.idx.size() % 3 == 0);
+    w3d::MeshData again;
+    t.syncDynamicMeshInto(again);   // sent every frame, the same while nothing moves
+    CHECK(again.idx.size() == doors.idx.size() && again.v.size() == doors.v.size());
+}

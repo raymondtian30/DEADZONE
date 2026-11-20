@@ -2022,6 +2022,11 @@ bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
     return true;
 }
 
+void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
+    buildDynamicMesh(gpuDynamic);
+    sink.setDynamic(gpuDynamic);
+}
+
 void Game::fillWorldView(w3d::View& v) const {
     const env::Look& E = envLook;
     const Vec2 e = eye();

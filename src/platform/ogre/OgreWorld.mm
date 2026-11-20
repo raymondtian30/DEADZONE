@@ -20,6 +20,7 @@
 #include "Vao/OgreVertexArrayObject.h"
 #include "Vao/OgreVertexBufferPacked.h"
 
+#include <cstring>
 #include <stdexcept>
 
 namespace platform {
@@ -65,6 +66,8 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
 
 OgreWorld::~OgreWorld() {
     clearStatic();
+    for (auto& [name, g] : dynamic_)
+        if (g.item) destroy(g.mesh, g.item);
     scene_.destroySceneNode(node_);
 }
 
@@ -79,13 +82,67 @@ void OgreWorld::setCamera(const w3d::View& view) {
                               Ogre::FET_TAN_HALF_ANGLES);
 }
 
+void OgreWorld::destroy(Ogre::MeshPtr& mesh, Ogre::Item* item) {
+    node_->detachObject(item);
+    scene_.destroyItem(item);
+    Ogre::MeshManager::getSingleton().remove(mesh);   // its SubMesh destroys the VAO and both buffers
+    mesh.reset();
+}
+
 void OgreWorld::clearStatic() {
-    for (Group& g : static_) {
-        node_->detachObject(g.item);
-        scene_.destroyItem(g.item);
-        Ogre::MeshManager::getSingleton().remove(g.mesh);   // its SubMesh destroys the VAO and both buffers
-    }
+    for (Group& g : static_) destroy(g.mesh, g.item);
     static_.clear();
+}
+
+void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
+    Ogre::VaoManager* vaos = root_.getRenderSystem()->getVaoManager();
+    if (vaos->getFrameCount() == lastDynamicFrame_)
+        throw std::logic_error("OgreWorld::setDynamic called twice in one frame");
+    lastDynamicFrame_ = vaos->getFrameCount();
+    worldgroups::Stats split;
+    const auto groups = worldgroups::split(mesh, split);
+    dynamicTriangles_ = split.triangles;
+    for (auto& [name, g] : dynamic_)
+        if (g.item && !groups.count(name)) g.item->setVisible(false);
+    for (const auto& [name, group] : groups) {
+        DynamicGroup& g = dynamic_[name];
+        if (group.verts.size() > g.vertexCapacity || group.idx.size() > g.indexCapacity) {
+            if (g.item) {
+                destroy(g.mesh, g.item);
+                g.item = nullptr;   // not left dangling if creating the larger buffers throws
+                g.vertexCapacity = g.indexCapacity = 0;
+            }
+            g.vertexCapacity = std::max<size_t>(256, group.verts.size() * 2);
+            g.indexCapacity = std::max<size_t>(768, group.idx.size() * 2);
+            if (!unlit_->getDatablock(name)) unlit_->createDatablock(name, name, noCull(), Ogre::HlmsBlendblock(), {});
+            auto* vb = vaos->createVertexBuffer(layout(), g.vertexCapacity, Ogre::BT_DYNAMIC_DEFAULT, nullptr, false);
+            auto* ib = vaos->createIndexBuffer(Ogre::IndexBufferPacked::IT_32BIT, g.indexCapacity,
+                                               Ogre::BT_DYNAMIC_DEFAULT, nullptr, false);
+            auto* vao = vaos->createVertexArrayObject({vb}, ib, Ogre::OT_TRIANGLE_LIST);
+            g.mesh = Ogre::MeshManager::getSingleton().createManual(
+                "world/dynamic/" + std::to_string(++meshSerial_), Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+            Ogre::SubMesh* sub = g.mesh->createSubMesh();
+            sub->mVao[Ogre::VpNormal].push_back(vao);
+            sub->mVao[Ogre::VpShadow].push_back(vao);
+            sub->mMaterialName = name;
+            g.mesh->_setBounds(Ogre::Aabb::BOX_INFINITE, false);
+            g.item = scene_.createItem(g.mesh);
+            node_->attachObject(g.item);
+            ++dynamicAllocations_;
+        }
+        // BT_DYNAMIC_DEFAULT buffers are multi-buffered by OGRE: each map() writes a region the GPU is not reading.
+        Ogre::VertexArrayObject* vao = g.mesh->getSubMesh(0)->mVao[Ogre::VpNormal][0];
+        auto* vb = vao->getVertexBuffers()[0];
+        std::memcpy(vb->map(0, group.verts.size()), group.verts.data(), group.verts.size() * sizeof(group.verts[0]));
+        vb->unmap(Ogre::UO_UNMAP_ALL);
+        auto* ib = vao->getIndexBuffer();
+        std::memcpy(ib->map(0, group.idx.size()), group.idx.data(), group.idx.size() * sizeof(uint32_t));
+        ib->unmap(Ogre::UO_UNMAP_ALL);
+        vao->setPrimitiveRange(0, static_cast<uint32_t>(group.idx.size()));
+        const Ogre::Vector3 lo(group.lo[0], group.lo[1], group.lo[2]), hi(group.hi[0], group.hi[1], group.hi[2]);
+        g.item->setLocalAabb(Ogre::Aabb::newFromExtents(lo, hi));
+        g.item->setVisible(true);
+    }
 }
 
 void OgreWorld::setStatic(const w3d::MeshData& mesh) {
@@ -121,6 +178,13 @@ void OgreWorld::setStatic(const w3d::MeshData& mesh) {
         node_->attachObject(item);
         static_.push_back({meshPtr, item, name});
     }
+}
+
+size_t OgreWorld::dynamicBufferBytes() const {
+    size_t bytes = 0;
+    for (const auto& [name, g] : dynamic_)
+        bytes += g.vertexCapacity * sizeof(worldgroups::GpuVert) + g.indexCapacity * sizeof(uint32_t);
+    return bytes * root_.getRenderSystem()->getVaoManager()->getDynamicBufferMultiplier();
 }
 
 std::vector<OgreWorld::Piece> OgreWorld::uploaded() const {

@@ -4,6 +4,7 @@
 
 #include "OgreMesh2.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -31,7 +32,11 @@ public:
     // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h). Placeholder look until
     // W04: each group's datablock is unlit vertex colour, no culling.
     void setStatic(const w3d::MeshData& mesh) override;
-    void setDynamic(const w3d::MeshData&) override {}   // doors, cars and bullet holes: W03
+    // Doors, cars and bullet holes, every frame: grouped like the level into pooled dynamic GPU buffers that are only
+    // reallocated when a group outgrows them (capacity doubles), so steady frames create no GPU buffers (the CPU
+    // grouping still allocates). Call at most once per rendered frame: OGRE multi-buffers BT_DYNAMIC_DEFAULT by
+    // frame, and a second map in the same frame would overwrite the region the GPU may be reading (throws).
+    void setDynamic(const w3d::MeshData& mesh) override;
 
     struct Stats {
         size_t triangles = 0, flipped = 0, degenerate = 0, mixedMaterial = 0;
@@ -43,10 +48,15 @@ public:
         float lo[3], hi[3];
     };
     std::vector<Piece> uploaded() const;
+    size_t dynamicAllocations() const { return dynamicAllocations_; }   // buffer pairs created so far
+    size_t dynamicGroups() const { return dynamic_.size(); }
+    size_t dynamicTriangles() const { return dynamicTriangles_; }
+    size_t dynamicBufferBytes() const;   // what the pooled dynamic buffers reserve, all frame copies included
     const Stats& stats() const { return stats_; }
 
 private:
     void clearStatic();
+    void destroy(Ogre::MeshPtr& mesh, Ogre::Item* item);
     struct Group {
         Ogre::MeshPtr mesh;
         Ogre::Item* item;
@@ -58,6 +68,14 @@ private:
     Ogre::HlmsUnlit* unlit_ = nullptr;
     Ogre::SceneNode* node_ = nullptr;
     std::vector<Group> static_;
+    struct DynamicGroup {
+        Ogre::MeshPtr mesh;
+        Ogre::Item* item = nullptr;
+        size_t vertexCapacity = 0, indexCapacity = 0;
+    };
+    std::map<std::string, DynamicGroup> dynamic_;
+    size_t dynamicAllocations_ = 0, dynamicTriangles_ = 0;
+    uint64_t lastDynamicFrame_ = UINT64_MAX;
     size_t meshSerial_ = 0;
     Stats stats_;
 };

@@ -10,6 +10,11 @@
 #include "OgreRoot.h"
 #include "OgreTextureGpu.h"
 #include "OgreWindow.h"
+#include "OgreMeshManager2.h"
+#include "OgreItem.h"
+#include "OgreSceneManager.h"
+#include "Vao/OgreVaoManager.h"
+#include "OgreRenderSystem.h"
 #include "SdlInput.h"
 #include "GameUi.h"
 #include "platform/CaptureReport.h"
@@ -23,6 +28,7 @@
 #include "WorldGroups.h"
 
 #include <iostream>
+#include <mach/mach.h>
 #include <memory>
 #include <stdexcept>
 
@@ -46,6 +52,7 @@ double threadCpuMs() {
 void syncWorld(Game* game, platform::OgreWorld* world) {
     if (!game || !world) return;
     game->syncStaticMesh(*world);
+    game->syncDynamicMesh(*world);
     w3d::View view;
     game->worldView(view);
     world->setCamera(view);
@@ -109,6 +116,99 @@ bool checkWorldUpload(Audio& audio, Ogre::Root& root, platform::OgreWorld& world
         ok = ok && match;
     }
     return ok;
+}
+
+std::size_t footprintBytes() {
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+        return 0;
+    return info.phys_footprint;
+}
+
+// W03: ten level rebuilds through one OgreWorld release what the previous level used. Levels 1 and 10 are the same
+// level (layout 0), so GPU pool use and the scene's Item and Mesh counts must come back exactly, and the footprint
+// may grow at most 5 % (A10 M3). Level 11 breaks panes. Each level runs 60 simulated frames (cars drive, so the
+// dynamic mesh changes) and its last 30 frames must create no dynamic GPU buffers.
+bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, platform::OgreWorld& world) {
+    struct Sample {
+        std::size_t footprint, gpuUsed, meshes, items, dynamicBytes;
+    };
+    auto sample = [&] {
+        Ogre::VaoManager::MemoryStatsEntryVec stats;
+        std::size_t capacity = 0, free = 0;
+        bool textures = false;
+        root.getRenderSystem()->getVaoManager()->getMemoryStats(stats, capacity, free, nullptr, textures);
+        std::size_t meshes = 0, items = 0;
+        for (auto it = Ogre::MeshManager::getSingleton().getResourceIterator(); it.hasMoreElements(); it.moveNext())
+            ++meshes;
+        for (auto it = scene.getMovableObjectIterator(Ogre::ItemFactory::FACTORY_TYPE_NAME); it.hasMoreElements();
+             it.moveNext())
+            ++items;
+        return Sample{footprintBytes(), capacity - free, meshes, items, world.dynamicBufferBytes()};
+    };
+    const int layouts[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0};
+    Sample first{}, tenth{};
+    bool ok = true;
+    for (int step = 0; step < 11; ++step) {
+        GameOptions options;
+        options.layout = layouts[step];
+        options.seed = 1;
+        options.enemies = false;
+        options.reinforcements = false;
+        Game game(audio, "assets", options);
+        if (step == 10) game.shatterEveryOtherPane();
+        if (!game.syncStaticMesh(world)) throw std::runtime_error("No level mesh was sent");
+        w3d::View view;
+        game.worldView(view);
+        world.setCamera(view);
+        std::size_t allocationsAtHalf = 0, changes = 0;
+        std::vector<uint8_t> previous;
+        for (int frame = 0; frame < 60; ++frame) {
+            game.updateGame(1.0 / 60);
+            struct Tee final : w3d::WorldMeshSink {
+                platform::OgreWorld* world = nullptr;
+                std::vector<uint8_t>* bytes = nullptr;
+                void setStatic(const w3d::MeshData& m) override { world->setStatic(m); }
+                void setDynamic(const w3d::MeshData& m) override {
+                    const auto* v = reinterpret_cast<const uint8_t*>(m.v.data());
+                    bytes->assign(v, v + m.v.size() * sizeof(w3d::Vert));
+                    world->setDynamic(m);
+                }
+            } tee;
+            std::vector<uint8_t> now;
+            tee.world = &world;
+            tee.bytes = &now;
+            game.syncStaticMesh(tee);
+            game.syncDynamicMesh(tee);
+            changes += frame > 0 && now != previous;
+            previous.swap(now);
+            if (frame == 30) allocationsAtHalf = world.dynamicAllocations();
+            if (!root.renderOneFrame()) throw std::runtime_error("Metal stopped during the rebuild check");
+        }
+        const bool steady = world.dynamicAllocations() == allocationsAtHalf;
+        const Sample now = sample();
+        const bool exact = now.meshes == now.items && now.items == world.uploaded().size() + world.dynamicGroups();
+        if (step == 0) first = now;
+        if (step == 9) tenth = now;
+        std::cout << "level " << step + 1 << " (layout " << layouts[step] << (step == 10 ? ", panes broken" : "")
+                  << "): " << world.uploaded().size() << " static + " << world.dynamicGroups() << " dynamic meshes, "
+                  << now.items << " Items, " << now.meshes << " Meshes, dynamic mesh changed in " << changes
+                  << "/59 frames, footprint " << now.footprint / (1024 * 1024) << " MB, GPU pools "
+                  << now.gpuUsed / 1024 << " KB, " << world.dynamicAllocations() << " dynamic allocations"
+                  << (steady ? "" : " (grew in the last 30 frames)") << (exact ? "" : " (Item/Mesh count mismatch)")
+                  << '\n';
+        ok = ok && steady && exact;
+    }
+    const double growth = double(tenth.footprint) / double(first.footprint) - 1;
+    std::cout << "Level 1 vs level 10 (both layout 0): footprint " << first.footprint / (1024 * 1024) << " -> "
+              << tenth.footprint / (1024 * 1024) << " MB (" << growth * 100 << " %, limit 5 %), GPU pools "
+              << first.gpuUsed / 1024 << " -> " << tenth.gpuUsed / 1024 << " KB (pooled dynamic buffers "
+              << first.dynamicBytes / 1024 << " -> " << tenth.dynamicBytes / 1024 << " KB), Items " << first.items << " -> "
+              << tenth.items << ", Meshes " << first.meshes << " -> " << tenth.meshes << '\n';
+    return ok && first.footprint > 0 && growth <= 0.05 && // Dynamic buffers only grow (pooled across levels); everything else must come back exactly.
+           tenth.gpuUsed - tenth.dynamicBytes <= first.gpuUsed - first.dynamicBytes &&
+           tenth.items == first.items && tenth.meshes == first.meshes;
 }
 
 void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::Root& root,
@@ -261,6 +361,12 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         draw = [](Canvas&) {};
     }
     Audio audio;
+    if (diagnostic == "--rebuild-check") {
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        if (!checkRebuilds(audio, root, *scene, *world)) throw std::runtime_error("Rebuild check failed");
+        std::cout << "Rebuild check passed\n";
+        return;
+    }
     if (diagnostic == "--world-check") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         if (!checkWorldUpload(audio, root, *world)) throw std::runtime_error("World upload check failed");
@@ -345,11 +451,11 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
 int main(int argc, char** argv) {
     const int selected = platform::selectRenderer(platform::Renderer::Ogre, argc, argv);
     if (selected >= 0) return selected;
-    const std::string mode = argc == 3 || (argc == 2 && std::string(argv[1]) == "--world-check") ? argv[1] : "";
+    const std::string mode = argc == 3 || (argc == 2 && (std::string(argv[1]) == "--world-check" || std::string(argv[1]) == "--rebuild-check")) ? argv[1] : "";
     const bool hud = mode == "--hud" || mode == "--hud-recovery";
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture";
-    const bool worldCheck = mode == "--world-check";
+    const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check";
     const bool canvas = axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;

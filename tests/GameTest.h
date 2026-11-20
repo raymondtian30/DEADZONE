@@ -55,6 +55,16 @@ struct GameTest {
         sink.out = &out;
         return game.syncStaticMesh(sink);
     }
+    // Doors, cars and bullet holes as the Metal build receives them each frame (Game::syncDynamicMesh).
+    void syncDynamicMeshInto(w3d::MeshData& out) {
+        struct Sink final : w3d::WorldMeshSink {
+            w3d::MeshData* out = nullptr;
+            void setStatic(const w3d::MeshData&) override {}
+            void setDynamic(const w3d::MeshData& m) override { *out = m; }
+        } sink;
+        sink.out = &out;
+        game.syncDynamicMesh(sink);
+    }
     void addZone(const IRect& r, ZoneType z) {
         game.zones.push_back({r, z});
         game.buildZoneGrid();

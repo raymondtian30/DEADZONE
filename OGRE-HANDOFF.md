@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W03 is next. W01 and W02 are complete; see their completion records below.
+W04 is next. W01–W03 are complete; see their completion records below.
 
 ## Dependency order and review checkpoints
 
@@ -546,10 +546,6 @@ The Metal build now draws the real level ([W02 record](docs/ogre/W02-world-uploa
 
 Evidence: `build/fpsgame-ogre --world-check` reads back counts, bounds and the bound datablock for layouts 0–8 at seed 1, and all nine pass, with 234,790–433,970 triangles each (under the 500k budget). The headless test `ogre_world_groups_keep_every_triangle_vertex_and_bound_of_the_level` passes. The legacy/OGRE layout 0 comparison (docs/ogre/W02-compare.jpg) was inspected and the geometry lines up. Doors, cars and bullet holes (`setDynamic`) are not drawn yet. Next eligible block: **W03**.
 
-### W03 start state (session stopped 2026-11-20, low battery)
+## W03 completion record · 2026-11-20
 
-W03 has not started in code. Planned approach:
-- Add `Game::syncDynamicMesh(sink)` in `GameWorld3D.cpp`, calling `buildDynamicMesh` (doors, cars, bullet holes) and then `setDynamic`. The legacy path keeps its own call, which also appends soldier weapons.
-- `OgreWorld::setDynamic`: split with `worldgroups::split` and keep a pool of per-group `BT_DYNAMIC_DEFAULT` vertex and index buffers. Grow capacity by doubling, rewrite the buffers in full each frame and use `setPrimitiveRange` for the live count. Count buffer creations so a check can show none in steady state, as P17d did.
-- Add `--rebuild-check` to `fpsgame-ogre`: rebuild layouts 0..8 and then 0 again through one `OgreWorld`, rendering a few frames after each so deferred destruction runs. Compare `task_vm_info.phys_footprint`, `VaoManager::getMemoryStats` used bytes, the MeshManager resource count and the Item count after the first and after the eleventh level (A10 M3: at most 5% growth). Break panes with the public `Game::shatterEveryOtherPane()` and check that the static mesh is re-sent and old meshes are released.
-- Headless test: after `shatterEveryOtherPane()`, `syncStaticMesh` sends again with fewer `world/glass` triangles, and `syncDynamicMesh` sends door geometry.
+Doors, cars and bullet holes now reach OGRE every frame through `Game::syncDynamicMesh` and `OgreWorld::setDynamic` ([W03 record](docs/ogre/W03-rebuilds.md)). Each dynamic group has pooled `BT_DYNAMIC_DEFAULT` buffers that only grow, so steady frames create no buffers. `build/fpsgame-ogre --rebuild-check` sends 11 levels through one world: layouts 0–8, layout 0, then layout 0 with panes broken. The footprint grew +1.17% (946 → 957 MB), and +0.68% on a second run, against the A10 M3 limit of 5%. GPU buffers and the MeshManager count return to the level-1 values, and no mesh outlives its Item. A new headless test covers the pane rebuild and the per-frame door mesh. The `--car --fixed-step` comparison with legacy was inspected. The game-reviewer subagent reviewed W01–W03. Its rebuild-check findings were fixed in W03: real scene Item counts, a moving dynamic mesh, and exact GPU-pool and count comparisons between level 1 and level 10. Its other findings became W03a (the static re-upload on every 400-unit cell, a likely frame spike), W03b (`--world-check` partly compares the split with itself) and W03c (orientation edge cases and missing tests). Next eligible block: **W03a** (performance risk), then **W04** (PBS datablocks per material family; register HlmsPbs, which also removes the need for `SubMesh::mMaterialName` as a crash guard).
