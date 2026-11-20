@@ -521,3 +521,15 @@ Implemented the shared A03 game parser and setup, final-frame Metal loop, perfor
 ## P17 completion record · 2026-11-20
 
 The `game-reviewer` subagent reviewed context, event and resource lifetimes on the Metal path ([record](docs/ogre/P17-lifetimes.md)). It found no object destroyed twice and no context that outlives its owner. The lead session confirmed three bugs in the source. Quitting skips `saveProfile()`. Focus loss skips both the trigger release and audio pumping. The reviewer also reported three plausible issues: exceptions thrown inside the canvas listener, per-frame Metal allocations, and a lingering `OgreMetalView`. Every finding is accepted, and repair blocks P17a to P17e are in the plan. Next eligible block: **P17a**.
+
+## P17a–P17e completion record · 2026-11-20
+
+All five P17 repairs passed re-review. The changes, re-review fixes and evidence are in the [P17 record](docs/ogre/P17-lifetimes.md#repairs--2026-11-20).
+
+- **P17a:** the Metal build saves the profile on every exit.
+- **P17b:** focus loss finishes a held throw, clears held input and keeps audio pumping.
+- **P17c:** an exception thrown in the Canvas listener is rethrown after `renderOneFrame`, and the program exits 1 with no hang.
+- **P17d:** steady-state Canvas allocations are zero, using bucketed pooled textures and pooled vertex buffers.
+- **P17e:** no OGRE view remains in the SDL window after shutdown.
+
+New checks: `make ogre-ui-test`, which is headless, and the readback additions in `tests/check_ogre_capture.py`. Those additions need the P02 environment, a display, and Pillow; `tools/modelgen/.venv/bin/python` has Pillow. The plan contains no P18. The next unchecked block is **W01**.

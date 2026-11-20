@@ -234,11 +234,11 @@ Tracking: [#224](https://github.com/raymondtian30/DEADZONE/issues/224).
 - [x] **P15** Add an explicit renderer selector and isolated legacy path → each backend starts/shuts down; web keeps the legacy renderer until cutover (S26).
 - [x] **P16** Wire every existing screenshot/setup flag into the OGRE entry path → flag checklist from A03 passes in repeatable small batches. Per S23-2, capture an asymmetric HUD on a known frame and verify dimensions, orientation, channel order and recovery after a failed export.
 - [x] **P17** Have a subagent review context, event and resource lifetimes → all accepted findings get repair/re-review blocks ([P17 record](docs/ogre/P17-lifetimes.md)).
-  - [ ] P17a Save the profile on every Metal quit path (window close, pause-menu quit) → a headless test or scripted quit shows experience persisted; re-review.
-  - [ ] P17b On focus loss, release the trigger, clear held input and keep pumping `audio_.update()` → a test shows a cooked utility released and fallback rain still scheduled; re-review.
-  - [ ] P17c Catch exceptions inside the canvas listener and rethrow after `renderOneFrame` → a forced font failure exits cleanly without a hang; re-review.
-  - [ ] P17d Pool canvas textures by size and ring three vertex buffers → per-frame allocation count drops to zero in steady state and captures still match; re-review.
-  - [ ] P17e Remove `OgreMetalView` from the SDL content view before `~Root`, or document that one SDL window serves exactly one Root; re-review.
+  - [x] P17a Save the profile on every Metal quit path (window close, pause-menu quit) → a headless test or scripted quit shows experience persisted; re-review.
+  - [x] P17b On focus loss, release the trigger, clear held input and keep pumping `audio_.update()` → a test shows a cooked utility released and fallback rain still scheduled; re-review.
+  - [x] P17c Catch exceptions inside the canvas listener and rethrow after `renderOneFrame` → a forced font failure exits cleanly without a hang; re-review.
+  - [x] P17d Pool canvas textures by size and ring three vertex buffers → per-frame allocation count drops to zero in steady state and captures still match; re-review.
+  - [x] P17e Remove `OgreMetalView` from the SDL content view before `~Root`, or document that one SDL window serves exactly one Root; re-review.
 
 The first usable OGRE production frame needs its own HUD/menu drawing. Do not
 assume raylib's OpenGL Canvas can draw inside OGRE's Metal rendering context.

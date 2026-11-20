@@ -40,7 +40,7 @@ double threadCpuMs() {
 }
 
 void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::Root& root,
-                Ogre::Window& target, bool exerciseFailedExport) {
+                Ogre::Window& target, MetalCanvasPass& canvas, bool exerciseFailedExport) {
     using Clock = std::chrono::steady_clock;
     platform::MetalScreenshots capture(root, target);
     platform::StbImages images;
@@ -48,6 +48,7 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
     std::vector<double> wall;
     std::vector<int> scales;
     double cpuMs = 0;
+    std::size_t firstHalfAllocations = 0;
     auto previous = Clock::now();
     for (int frame = 0; frame < launch.screenshotFrames; ++frame) {
         @autoreleasepool {
@@ -72,11 +73,15 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
                 PERF_SCOPE("render (Metal+swap)");
                 if (last || badPath) {
                     image = capture.readComposedFrame(); // renders this frame exactly once
+                    canvas.rethrowPending();
                     if (!image) throw std::runtime_error("Could not read the Metal frame");
-                } else if (!root.renderOneFrame()) {
-                    throw std::runtime_error("Metal stopped before the capture frame");
+                } else {
+                    const bool rendered = root.renderOneFrame();
+                    canvas.rethrowPending();
+                    if (!rendered) throw std::runtime_error("Metal stopped before the capture frame");
                 }
             }
+            if (frame + 1 == (launch.screenshotFrames + 1) / 2) firstHalfAllocations = canvas.allocations();
             cpuMs += threadCpuMs() - cpuStart;
             if (launch.perf && frame >= warmup) {
                 const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -89,11 +94,35 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
             if (last) {
                 const bool ok = images.writePng(launch.screenshotPath, *image);
                 platform::reportCapture(ok, launch.screenshotPath, frame + 1, cpuMs, warmup, wall, scales);
+                std::cout << "Canvas allocations: " << canvas.allocations() << " total, "
+                          << canvas.allocations() - firstHalfAllocations << " in the second half\n";
                 if (!ok) throw std::runtime_error("Could not export the Metal frame");
             }
         }
     }
 }
+
+// OGRE adds an OgreMetalView to the SDL content view and leaves it there when Root is destroyed.
+std::size_t ogreViews(NSView* content) {
+    std::size_t count = 0;
+    for (NSView* view in content.subviews)
+        count += [view isKindOfClass:NSClassFromString(@"OgreMetalView")];
+    return count;
+}
+
+// Declared before Root so it runs after ~Root: the SDL window can then host another Root.
+class DetachOgreViews {
+public:
+    explicit DetachOgreViews(NSView* content) : content_(content) {}
+    ~DetachOgreViews() {
+        for (NSView* view in [content_.subviews copy])
+            if ([view isKindOfClass:NSClassFromString(@"OgreMetalView")]) [view removeFromSuperview];
+    }
+    DetachOgreViews(const DetachOgreViews&) = delete;
+    DetachOgreViews& operator=(const DetachOgreViews&) = delete;
+private:
+    NSView* content_;
+};
 
 void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::string& diagnostic) {
     SDL_SysWMinfo info{};
@@ -101,6 +130,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     if (!SDL_GetWindowWMInfo(parent, &info) || info.subsystem != SDL_SYSWM_COCOA)
         throw std::runtime_error("Could not obtain the SDL Cocoa window");
 
+    DetachOgreViews detach(info.info.cocoa.window.contentView);
     const auto abi = Ogre::generateAbiCookie();
     Ogre::Root root(&abi, "", "", "");
     root.loadPlugin("RenderSystem_Metal", false, nullptr);
@@ -125,6 +155,18 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     MetalCanvasPass::Draw draw;
     if (diagnostic == "--canvas-text" || diagnostic == "--canvas-text-1x") draw = diagnostic::text;
     if (diagnostic == "--canvas-shapes") draw = diagnostic::shapes;
+    if (diagnostic == "--canvas-churn") draw = [frame = 0](Canvas& c) mutable {
+        // Sprite-like bounds that change every frame, as moving enemies and gun sway produce.
+        const int w = 90 + frame * 7 % 61, h = 70 + frame * 5 % 47;
+        std::vector<uint32_t> pixels(size_t(w) * h, 0xff3080c0u + uint32_t(frame % 64));
+        c.drawPixelsRegion(pixels.data(), 40 + frame % 30, 40, w, h, 1200, 800, frame % 2);
+        ++frame;
+    };
+    if (diagnostic == "--canvas-fail") draw = [](Canvas& c) {
+        c.setFont(20, false);
+        c.drawString("partial", 10, 30);
+        throw std::runtime_error("Forced Canvas failure inside the OGRE listener");
+    };
     if (diagnostic == "--canvas-state") draw = [](Canvas& c) {
         c.translate(80, 40);
         c.rotate(1.5707963267948966);
@@ -157,7 +199,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     }
     canvas.setLogicalSize(ui ? cfg::WIDTH : width, ui ? cfg::HEIGHT : height);
     if (launch.screenshotPath) {
-        runCapture(launch, ui.get(), root, *target, diagnostic == "--hud-recovery");
+        runCapture(launch, ui.get(), root, *target, canvas, diagnostic == "--hud-recovery");
         return;
     }
 
@@ -186,7 +228,9 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
                 SDL_Delay(16);
                 continue;
             }
-            if (!root.renderOneFrame()) return;
+            const bool rendered = root.renderOneFrame();
+            canvas.rethrowPending();
+            if (!rendered) return;
             auto* texture = target->getTexture();
             if (texture->getWidth() != lastWidth || texture->getHeight() != lastHeight) {
                 lastWidth = texture->getWidth();
@@ -203,12 +247,13 @@ int main(int argc, char** argv) {
     if (selected >= 0) return selected;
     const std::string mode = argc == 3 ? argv[1] : "";
     const bool hud = mode == "--hud" || mode == "--hud-recovery";
-    const bool canvas = mode == "--canvas-state" || mode == "--canvas-shapes" ||
+    const bool churn = mode == "--canvas-churn";
+    const bool canvas = churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
     if (hud || canvas) {
         launch.screenshotPath = argv[2];
-        launch.screenshotFrames = hud ? 120 : 1;
+        launch.screenshotFrames = hud || churn ? 120 : 1;
         launch.fixedStep = true;
         launch.options.seed = 1;
         launch.options.layout = 0;
@@ -232,8 +277,15 @@ int main(int argc, char** argv) {
             [NSApp activateIgnoringOtherApps:YES];
             SDL_RaiseWindow(parent.get());
             render(parent.get(), launch, mode);
+            SDL_SysWMinfo info{};
+            SDL_VERSION(&info.version);
+            if (SDL_GetWindowWMInfo(parent.get(), &info) && info.subsystem == SDL_SYSWM_COCOA)
+                std::cout << "OGRE views left in the SDL window: " << ogreViews(info.info.cocoa.window.contentView) << '\n';
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
+            return 1;
+        } catch (...) {
+            std::cerr << "Unknown error in the Metal renderer\n";
             return 1;
         }
     }

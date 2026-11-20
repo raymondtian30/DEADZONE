@@ -8,6 +8,8 @@
 #include "OgreRenderSystem.h"
 #include "OgreWindow.h"
 #include <algorithm>
+#include <atomic>
+#include <deque>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -34,15 +36,32 @@ fragment float4 canvasPixel(Pixel in [[stage_in]], texture2d<float> tex [[textur
 }
 )";
 
-id<MTLTexture> upload(id<MTLDevice> device, const void* rgba, int w, int h) {
+id<MTLTexture> allocateTexture(id<MTLDevice> device, int w, int h) {
     auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
         width:w height:h mipmapped:NO];
     desc.storageMode = MTLStorageModeShared;
     auto texture = [device newTextureWithDescriptor:desc];
     if (!texture) throw std::runtime_error("Could not allocate Canvas texture");
-    [texture replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:rgba bytesPerRow:size_t(w)*4];
     return texture;
 }
+
+void fill(id<MTLTexture> texture, const void* rgba, int w, int h) {
+    [texture replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:rgba bytesPerRow:size_t(w)*4];
+}
+
+uint64_t sizeKey(int w, int h) { return uint64_t(uint32_t(w)) << 32 | uint32_t(h); }
+
+// Pooled sizes are rounded up so moving sprites with changing bounds share textures. The extra texel
+// leaves room to repeat the last column and row, so linear filtering never reads stale pixels.
+int bucket(int n) { return (n + 1 + 63) / 64 * 64; }
+
+// Per-frame textures and vertices stay referenced until the command buffer that read them completes.
+struct InFlight {
+    std::vector<std::pair<uint64_t, id<MTLTexture>>> textures;
+    id<MTLBuffer> vertices;
+    std::shared_ptr<std::atomic<bool>> done;
+};
+constexpr size_t kSpareTexturesPerSize = 4, kSpareBuffers = 3, kSpareTextureBytes = 64u << 20;
 
 id<MTLRenderPipelineState> pipeline(id<MTLDevice> device, MTLPixelFormat format) {
     NSError* error = nil;
@@ -82,6 +101,80 @@ struct Canvas::MetalState {
     id<MTLTexture> white;
     size_t start{};
     int width{}, height{}, pixelsX{}, pixelsY{};
+    // Pools: drawPixels textures by size and vertex buffers, reused once the GPU has finished with them.
+    std::map<uint64_t, std::vector<id<MTLTexture>>> spareTextures;
+    std::vector<id<MTLBuffer>> spareBuffers;
+    std::vector<std::pair<uint64_t, id<MTLTexture>>> frameTextures;
+    std::deque<InFlight> inFlight;
+    size_t allocations{}, spareBytes{};
+
+    id<MTLTexture> upload(const void* rgba, int w, int h) {
+        auto texture = allocateTexture(device, w, h);
+        ++allocations;
+        fill(texture, rgba, w, h);
+        return texture;
+    }
+    id<MTLTexture> frameTexture(const uint32_t* rgba, int w, int h) {
+        const int tw = bucket(w), th = bucket(h);
+        const auto key = sizeKey(tw, th);
+        auto& spare = spareTextures[key];
+        id<MTLTexture> texture;
+        if (spare.empty()) {
+            texture = allocateTexture(device, tw, th);
+            ++allocations;
+        } else {
+            texture = spare.back();
+            spare.pop_back();
+            spareBytes -= size_t(tw) * th * 4;
+        }
+        fill(texture, rgba, w, h);
+        std::vector<uint32_t> edge(size_t(h) + 1);
+        for (int y = 0; y < h; ++y) edge[y] = rgba[size_t(y) * w + w - 1];
+        edge[h] = rgba[size_t(h) * w - 1];
+        [texture replaceRegion:MTLRegionMake2D(w, 0, 1, h + 1) mipmapLevel:0 withBytes:edge.data() bytesPerRow:4];
+        [texture replaceRegion:MTLRegionMake2D(0, h, w, 1) mipmapLevel:0
+                     withBytes:rgba + size_t(h - 1) * w bytesPerRow:size_t(w) * 4];
+        frameTextures.emplace_back(key, texture);
+        return texture;
+    }
+    void spareTexture(uint64_t key, id<MTLTexture> texture) {
+        const size_t bytes = size_t(texture.width) * texture.height * 4;
+        auto& spare = spareTextures[key];
+        if (spare.size() < kSpareTexturesPerSize && spareBytes + bytes <= kSpareTextureBytes) {
+            spare.push_back(texture);
+            spareBytes += bytes;
+        }
+    }
+    // Textures that no command buffer has read go straight back to the pool.
+    void recycleUnsubmitted() {
+        for (auto& [key, texture] : frameTextures) spareTexture(key, texture);
+        frameTextures.clear();
+    }
+    void reclaimCompleted() {
+        while (!inFlight.empty() && inFlight.front().done->load(std::memory_order_acquire)) {
+            auto& frame = inFlight.front();
+            for (auto& [key, texture] : frame.textures) spareTexture(key, texture);
+            if (frame.vertices && spareBuffers.size() < kSpareBuffers) spareBuffers.push_back(frame.vertices);
+            inFlight.pop_front();
+        }
+    }
+    id<MTLBuffer> vertexBuffer(const void* bytes, size_t length) {
+        auto fits = std::find_if(spareBuffers.begin(), spareBuffers.end(),
+                                 [&](id<MTLBuffer> b) { return b.length >= length; });
+        id<MTLBuffer> buffer;
+        if (fits != spareBuffers.end()) {
+            buffer = *fits;
+            spareBuffers.erase(fits);
+        } else {
+            size_t capacity = 64 * 1024;
+            while (capacity < length) capacity *= 2;
+            buffer = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
+            if (!buffer) throw std::runtime_error("Could not allocate Canvas vertices");
+            ++allocations;
+        }
+        std::memcpy(buffer.contents, bytes, length);
+        return buffer;
+    }
 };
 
 Canvas::Canvas() : metal_(std::make_unique<MetalState>()) {}
@@ -133,8 +226,9 @@ void Canvas::drawPixels(const uint32_t* rgba, int w, int h, bool smooth) {
 void Canvas::drawPixelsRegion(const uint32_t* rgba, int x, int y, int w, int h, int fullW, int fullH,
                               bool smooth) {
     if (!rgba || x < 0 || y < 0 || w <= 0 || h <= 0 || x > fullW-w || y > fullH-h) return;
-    auto texture = upload(metal_->device, rgba, w, h);
-    texturedQuad((__bridge void*)texture, x, y, w, h, 0, 0, 1, 1, {255,255,255}, smooth);
+    auto texture = metal_->frameTexture(rgba, w, h);
+    texturedQuad((__bridge void*)texture, x, y, w, h, 0, 0, float(w) / texture.width, float(h) / texture.height,
+                 {255,255,255}, smooth);
 }
 
 void Canvas::texturedQuad(void* handle, double x, double y, double w, double h,
@@ -187,7 +281,7 @@ Canvas::FontSlot& Canvas::currentFont() {
         slot.entries[i] = {glyph.left, glyph.top, glyph.advance, w*logical, h*logical,
                            float(x)/width, float(y)/height, float(x+w)/width, float(y+h)/height};
     }
-    slot.atlas = upload(metal_->device, pixels.data(), width, height);
+    slot.atlas = metal_->upload(pixels.data(), width, height);
     return fonts.emplace(fontKey_, std::move(slot)).first->second;
 }
 
@@ -221,8 +315,24 @@ MetalCanvasPass::MetalCanvasPass(Ogre::CompositorWorkspace& workspace, Ogre::Win
 MetalCanvasPass::~MetalCanvasPass() { workspace_.removeListener(this); }
 void MetalCanvasPass::setLogicalSize(int width, int height) { width_ = width; height_ = height; }
 
+std::size_t MetalCanvasPass::allocations() const { return canvas_.metal_->allocations; }
+
+void MetalCanvasPass::rethrowPending() {
+    if (auto error = std::exchange(pending_, nullptr)) std::rethrow_exception(error);
+}
+
 void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
-    if (!draw_ || width_ <= 0 || height_ <= 0) return;
+    try {
+        drawFrame();
+    } catch (...) {
+        // Draw nothing more this frame and let OGRE finish it; main rethrows after renderOneFrame.
+        canvas_.metal_->recycleUnsubmitted();
+        if (!pending_) pending_ = std::current_exception();
+    }
+}
+
+void MetalCanvasPass::drawFrame() {
+    if (pending_ || !draw_ || width_ <= 0 || height_ <= 0) return;
     auto target = static_cast<Ogre::MetalTextureGpu*>(window_.getTexture())->getFinalTextureName();
     if (!target) return;
     auto& m = *canvas_.metal_;
@@ -236,22 +346,28 @@ void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
     Ogre::MetalDevice* device = nullptr;
     window_.getCustomAttribute("MetalDevice", &device);
     m.device = device->mDevice;
+    m.reclaimCompleted();
     if (!m.white) {
         const uint32_t white = 0xffffffff;
-        m.white = upload(m.device, &white, 1, 1);
+        m.white = m.upload(&white, 1, 1);
     }
     canvas_.beginFrame();
     draw_(canvas_);
-    if (m.batches.empty()) return;
+    if (m.batches.empty()) {
+        m.recycleUnsubmitted();
+        return;
+    }
     if (!m.pipeline) m.pipeline = pipeline(device->mDevice, target.pixelFormat);
+    auto buffer = m.vertexBuffer(m.vertices.data(), m.vertices.size()*sizeof(Vertex));
+    // Allocate the completion record before encoding: once commands are encoded nothing may throw, or
+    // the catch would return textures the GPU still reads to the pool.
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    m.inFlight.push_back({{}, buffer, done});
     Ogre::Root::getSingleton().getRenderSystem()->endRenderPassDescriptor();
     auto pass = [MTLRenderPassDescriptor renderPassDescriptor];
     pass.colorAttachments[0].texture = target;
     pass.colorAttachments[0].loadAction = MTLLoadActionLoad;
     pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-    auto buffer = [device->mDevice newBufferWithBytes:m.vertices.data() length:m.vertices.size()*sizeof(Vertex)
-                                               options:MTLResourceStorageModeShared];
-    if (!buffer) throw std::runtime_error("Could not allocate Canvas vertices");
     auto encoder = [device->mCurrentCommandBuffer renderCommandEncoderWithDescriptor:pass];
     [encoder setRenderPipelineState:m.pipeline];
     [encoder setVertexBuffer:buffer offset:0 atIndex:0];
@@ -275,4 +391,8 @@ void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
         [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:batch.start vertexCount:count];
     }
     [encoder endEncoding];
+    [device->mCurrentCommandBuffer addCompletedHandler:^(id<MTLCommandBuffer>) {
+        done->store(true, std::memory_order_release);
+    }];
+    m.inFlight.back().textures.swap(m.frameTextures);
 }

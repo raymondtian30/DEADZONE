@@ -71,7 +71,18 @@ def check_readback():
     assert "| 120 frames |" in default
     for mode in ("hud", "hud-recovery"):
         path = ROOT / (mode + ".png")
-        assert "| 120 frames |" in run(mode, ["--" + mode, path])
+        output = run(mode, ["--" + mode, path])
+        assert "| 120 frames |" in output
+        # P17: pooled Canvas textures and vertex buffers, and no OGRE view left behind after shutdown.
+        assert " 0 in the second half" in output and "OGRE views left in the SDL window: 0" in output
+    warm = (ROOT / "perf-warm.log").read_text()
+    assert " 0 in the second half" in warm, warm[-600:]
+    # P17: changing sprite bounds share bucketed pooled textures instead of allocating every frame.
+    churn = run("canvas-churn", ["--canvas-churn", ROOT / "canvas-churn.png"])
+    assert "| 120 frames |" in churn and " 0 in the second half" in churn, churn[-600:]
+    # P17: an exception inside the Canvas listener reaches main and exits instead of hanging in ~Root.
+    failed = run("canvas-fail", ["--canvas-fail", ROOT / "canvas-fail.png"], 1)
+    assert "Forced Canvas failure inside the OGRE listener" in failed
     hud = check_png(ROOT / "hud.png")
     recovered = check_png(ROOT / "hud-recovery.png")
     assert hud.size == recovered.size and hud.tobytes() == recovered.tobytes()
