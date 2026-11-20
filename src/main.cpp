@@ -68,7 +68,7 @@
 #include "core/Config.h"
 #include "core/PerfStats.h"
 #include "core/HeldInput.h"
-#include "game/Game.h"
+#include "game/ActionKeys.h"
 #include "gfx/AttachModels.h"
 #include "gfx/GunModels.h"
 #include "gfx/Canvas.h"
@@ -118,38 +118,6 @@ bool bindReleased(int code) {
         return IsMouseButtonReleased(code - settings::kMouseBase);
     }
     return IsKeyReleased(code) || (code == KEY_LEFT_SHIFT && IsKeyReleased(KEY_RIGHT_SHIFT));
-}
-
-// Edge-triggered actions. (ESC opens the pause menu: see main.)
-void handleActionKeys(Game& game, const settings::Settings& s) {
-    using namespace settings;
-    auto pressed = [&](Action a) { return bindPressed(s.keys[a]); };
-    if (pressed(ACT_FIRE_ALT)) game.pressSpaceTrigger();
-    if (pressed(ACT_RELOAD)) game.startReload();
-    if (pressed(ACT_MELEE)) game.equipMeleeKey();
-    if (pressed(ACT_MEDKIT)) game.medkitKey();
-    if (pressed(ACT_LOAD_MAGS)) game.loadMagazines();
-    if (pressed(ACT_JUMP)) game.jump();
-    if (pressed(ACT_LASER)) game.toggleLaser();
-    if (pressed(ACT_FLASHLIGHT)) game.toggleFlashlight();
-    if (pressed(ACT_HOLSTER)) game.toggleHolster();
-    if (pressed(ACT_BIG_MAP)) game.toggleBigMap();
-    if (pressed(ACT_FIRE_MODE)) game.cycleFireMode();
-    if (pressed(ACT_PRIMARY)) game.selectKey(0);
-    if (pressed(ACT_SECONDARY)) game.selectKey(1);
-    if (pressed(ACT_UTIL1)) game.utilityKey(1);
-    if (pressed(ACT_UTIL2)) game.utilityKey(-1);
-    if (pressed(ACT_CAMERA)) game.toggleCamera();
-    if (pressed(ACT_KICK)) game.kickDoor();
-    if (pressed(ACT_NVG)) game.toggleNvg();
-    if (pressed(ACT_AIM_TOGGLE)) game.toggleAim();
-    if (pressed(ACT_INSPECT)) game.inspectGun();
-    if (pressed(ACT_CHECK_AMMO)) game.checkAmmo();
-    if (pressed(ACT_COMPASS)) game.toggleCompass();     // raise / lower the left wrist and its compass   // pull the magazine and look; then a glance at the pouches
-    if (pressed(ACT_MAGNIFIER)) game.toggleMagnifier();   // flips a fitted magnifier in or out while aiming
-    if (pressed(ACT_INTERACT)) game.interactKey();
-    if (pressed(ACT_FIRE)) game.pressTrigger();
-    if (bindReleased(s.keys[ACT_FIRE])) game.releaseTrigger();
 }
 
 } // namespace
@@ -605,7 +573,9 @@ int main(int argc, char** argv) {
                     }
                     if (!scripted) {
                         game.setInput(heldInput(game.settings(), bindDown));
-                        handleActionKeys(game, game.settings());
+                        const auto& keys = game.settings().keys;
+                        handleActionKeys(game, [&](settings::Action a) { return bindPressed(keys[a]); },
+                                         bindReleased(keys[settings::ACT_FIRE]));
                         const float wheel = GetMouseWheelMove();
                         if (wheel != 0.0f) {
                             game.adjustScopeZoom(wheel > 0 ? 1 : -1);   // variable scope magnification

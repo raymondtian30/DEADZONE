@@ -73,10 +73,20 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
         c.endTriangles();
     };
     Audio audio;
+    std::unique_ptr<Game> game;
     std::unique_ptr<platform::GameUi> ui;
     if (!draw) {
         if (!screenshot) audio.init("assets");
-        ui = std::make_unique<platform::GameUi>(audio, !screenshot, diagnostic == "--hud");
+        GameOptions options;
+        if (screenshot) {
+            options.seed = 1;
+            options.layout = 0;
+        } else {
+            options.profilePath = defaultProfilePath();
+            options.settingsPath = settings::defaultSettingsPath();
+        }
+        game = std::make_unique<Game>(audio, "assets", options);
+        ui = std::make_unique<platform::GameUi>(audio, *game, diagnostic == "--hud");
         draw = [&](Canvas& c) { ui->draw(c); };
     }
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));

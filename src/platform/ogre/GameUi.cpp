@@ -1,23 +1,10 @@
 #include "GameUi.h"
+#include "game/ActionKeys.h"
 #include "ui/MenuInput.h"
 
 namespace platform {
-namespace {
-GameOptions options(bool interactive) {
-    GameOptions result;
-    if (interactive) {
-        result.profilePath = defaultProfilePath();
-        result.settingsPath = settings::defaultSettingsPath();
-    } else {
-        result.seed = 1;
-        result.layout = 0;
-    }
-    return result;
-}
-}
-
-GameUi::GameUi(Audio& audio, bool interactive, bool showHud)
-    : audio_(audio), game_(audio_, "assets", options(interactive)), screen_(showHud ? Screen::Playing : Screen::Menu) {
+GameUi::GameUi(Audio& audio, Game& game, bool showHud)
+    : audio_(audio), game_(game), screen_(showHud ? Screen::Playing : Screen::Menu) {
     if (showHud) {
         auto settings = game_.settings();
         settings.hud = settings::HUD_CLASSIC;
@@ -60,10 +47,9 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
             inventory_.reset();
             screen_ = Screen::Inventory;
         } else {
-            if (frame.pressed[settings::ACT_FIRE]) game_.pressTrigger();
-            if (frame.released[settings::ACT_FIRE]) game_.releaseTrigger();
-            if (frame.pressed[settings::ACT_RELOAD]) game_.startReload();
             game_.setInput(frame.held);
+            handleActionKeys(game_, [&](settings::Action a) { return frame.pressed[a]; },
+                             frame.released[settings::ACT_FIRE]);
             game_.addMouseLook(frame.lookX, frame.lookY);
             game_.updateGame(std::min(.05f, frame.dt));
         }

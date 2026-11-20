@@ -3,6 +3,7 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "MiniDevice.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <vector>
@@ -13,6 +14,8 @@ struct Voice {
     std::shared_ptr<const std::vector<int16_t>> pcm;
     ma_audio_buffer buffer{};
     ma_sound sound{};
+    float panGain = 0.6875f; // raylib stereo center gain
+    float volume = 1;
     bool initialized = false;
     bool attached = false;
 
@@ -34,6 +37,7 @@ static Sound makeVoice(ma_engine* engine, std::shared_ptr<const std::vector<int1
     if (!voice->initialized) return {};
     voice->attached = ma_sound_init_from_data_source(engine, &voice->buffer, MA_SOUND_FLAG_NO_SPATIALIZATION,
                                                       nullptr, &voice->sound) == MA_SUCCESS;
+    if (voice->attached) SetSoundPan(voice, 0);
     return voice->attached ? voice : Sound{};
 }
 
@@ -77,8 +81,29 @@ void PlaySound(const Sound& s) {
     if (s && ma_sound_seek_to_pcm_frame(&s->sound, 0) == MA_SUCCESS) ma_sound_start(&s->sound);
 }
 void SetSoundPitch(const Sound& s, float pitch) { if (s) ma_sound_set_pitch(&s->sound, pitch); }
-void SetSoundPan(const Sound& s, float pan) { if (s) ma_sound_set_pan(&s->sound, pan); }
-void SetSoundVolume(const Sound& s, float volume) { if (s) ma_sound_set_volume(&s->sound, volume); }
+void SetSoundPan(const Sound& s, float pan) {
+    if (!s) return;
+    if (ma_engine_get_channels(s->engine) == 2) {
+        // Match the legacy stereo mixer. miniaudio balance attenuates only
+        // the quieter side, so put the louder side's gain into the volume.
+        const auto gain = [](float x) { return 0.5f * x * (3 - x * x); };
+        const float right = (pan + 1) * 0.5f;
+        const float l = gain(1 - right), r = gain(right);
+        s->panGain = std::max(l, r);
+        ma_sound_set_pan(&s->sound, (r - l) / s->panGain);
+    } else {
+        s->panGain = 1;
+    }
+    ma_sound_set_volume(&s->sound, s->volume * s->panGain);
+}
+void SetSoundVolume(const Sound& s, float volume) {
+    if (!s) return;
+    s->volume = volume;
+    ma_sound_set_volume(&s->sound, volume * s->panGain);
+}
+void SetSoundLooping(const Sound& s, bool looping) {
+    if (s) ma_sound_set_looping(&s->sound, looping);
+}
 
 bool FileExists(const char* path) {
     std::error_code ec;

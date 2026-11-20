@@ -48,6 +48,7 @@ struct Audio::Impl {
 
     // Rain bed: one seamless noise buffer played by two overlapping voices.
     Sound rain[2]{};
+    bool deviceLoopsRain = false;
     bool rainBuilt = false;
     bool rainOn = false;
     float rainVol = 0.2f;
@@ -166,7 +167,7 @@ void Audio::update() {
         return;
     }
     impl_->reapTones();
-    if (impl_->rainOn && impl_->rainBuilt && GetTime() >= impl_->rainNext) {
+    if (impl_->rainOn && impl_->rainBuilt && !impl_->deviceLoopsRain && GetTime() >= impl_->rainNext) {
         Sound& s = impl_->rain[impl_->rainFlip];
         SetSoundVolume(s, impl_->rainVol);
         PlaySound(s);
@@ -410,7 +411,12 @@ void Audio::setRain(bool on, float volume) {
                 impl_->rainOverlap = 0.0;
                 impl_->rainLen = static_cast<double>(rn) / rw.sampleRate;
                 impl_->rain[0] = impl_->device.fromWave(rw);
+#ifdef DEADZONE_MINIAUDIO
+                SetSoundLooping(impl_->rain[0], true);
+                impl_->deviceLoopsRain = IsSoundValid(impl_->rain[0]);
+#else
                 impl_->rain[1] = LoadSoundAlias(impl_->rain[0]);
+#endif
                 impl_->rainBuilt = IsSoundValid(impl_->rain[0]);
             }
             UnloadWave(rw);
@@ -448,6 +454,10 @@ void Audio::setRain(bool on, float volume) {
         impl_->rain[0] = impl_->device.fromWave(w);   // copies the samples
         impl_->rain[1] = LoadSoundAlias(impl_->rain[0]);
         impl_->rainBuilt = IsSoundValid(impl_->rain[0]);
+    }
+    if (impl_->deviceLoopsRain) {
+        SetSoundVolume(impl_->rain[0], impl_->rainVol);
+        PlaySound(impl_->rain[0]);
     }
     impl_->rainOn = impl_->rainBuilt;
     impl_->rainNext = 0;

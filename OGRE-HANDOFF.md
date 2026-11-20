@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P00 through P13 are complete. Gate R passed after R12g and A12 is complete.
+P00 through P14 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P14 is next.
+P15 is next.
 
 ## Dependency order and review checkpoints
 
@@ -503,3 +503,9 @@ Exercised P12a–h in the native SDL/Metal window, including scroll, selection, 
 `src/audio/MiniDevice.{h,cpp}` adapts miniaudio directly (engine, decoded s16 buffers, shared-PCM aliases). `Audio.cpp` builds against it under `DEADZONE_MINIAUDIO`; the raylib game keeps its existing device. Headless tests, `build/mesh_reference`, `ogre-input-test` and `make ogre` now link miniaudio instead of raylib. `tools/audio-dependency.sh` supplies the SHA-256-checked `miniaudio.h` and `stb_vorbis.c` from raylib 6.2. The Metal executable owns one `Audio`, opened only when interactive, and `GameUi` now pumps `Audio::update()` and fire/reload input.
 
 Evidence: `make test` passed. `make miniaudio-test` played `mag_click.wav` to completion through an alias after its source was released, rejected a missing file, and passed two `Audio` init/load/play/shutdown cycles with shutdown during playback. `make ogre` linked `build/fpsgame-ogre` with `OGRE_SOURCE`/`OGRE_BUILD` set as in [P02-build](docs/ogre/P02-build.md). No in-game listening check and no captures were taken in this block. Next eligible block: **P14**.
+
+## P14 completion record · 2026-11-20
+
+Matched miniaudio's stereo gains to the legacy pan curve, looped the seamless recorded rain on the audio device and shared the gameplay action dispatch so SDL input can trigger the same feedback. `make ogre-audio-test` exercises the production Game, GameUi pause/restart handlers and hardware device with isolated saves. Both native executables built. The owner listened to the sequence and reported that it sounded right.
+
+[Recorded stereo mix](docs/ogre/P14-audio.ogg), 48 kHz, Apple M3. The first four shots are left, right, distant left and occluded left. Measured left/right RMS was 0.0521/0.0039 for the first shot and reversed for the second. Distant left measured 0.0282. The UI click, spoken Hold and radio Cover Me had centered signal. Rain continued across its 22-second wrap while paused. Clear-weather restart was silent, Warehouse rain returned and Compound clear was silent. The recording came from a bounded mixer tap on the device run. No headphone-specific claim. Next eligible block: **P15**.

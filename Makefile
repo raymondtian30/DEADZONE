@@ -232,6 +232,12 @@ build/ogre-obj/%.o: src/%.cpp
 ogre: $(OGRE_GAME_OBJS) $(MINI_OBJS)
 	@bash tools/build_ogre.sh $(OGRE_GAME_OBJS) $(MINI_OBJS) $(MINI_LIBS)
 
+# Audible production simulation and menu-transition fixture on the hardware device.
+.PHONY: ogre-audio-test
+ogre-audio-test: $(OGRE_GAME_OBJS) $(MINI_OBJS)
+	$(CXX) -std=c++17 -Isrc -DDEADZONE_METAL_CANVAS -Wl,-dead_strip tests/ogre_audio.cpp $^ $(MINI_LIBS) -o build/ogre-audio-test
+	build/ogre-audio-test
+
 # Exercise SDL events with the real simulation, using the silent headless audio path.
 .PHONY: ogre-input-test
 ogre-input-test: $(HEADLESS_OBJS)

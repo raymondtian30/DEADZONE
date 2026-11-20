@@ -36,6 +36,7 @@ inline void UnloadSoundAlias(Sound& s) { s.reset(); }
 bool IsSoundPlaying(const Sound& s);
 void StopSound(const Sound& s);
 void PlaySound(const Sound& s);
+void SetSoundLooping(const Sound& s, bool looping);
 void SetSoundPitch(const Sound& s, float pitch);
 void SetSoundPan(const Sound& s, float pan);
 void SetSoundVolume(const Sound& s, float volume);
