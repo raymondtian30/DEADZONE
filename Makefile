@@ -28,10 +28,10 @@ RENDER_SRCS := $(addprefix src/,$(addsuffix .cpp, \
     game/GameHud game/GameNavigationRender game/GameOverlays game/GameScene \
     game/GameStagesRender game/GameWorldGpu gfx/Canvas gfx/CanvasTransform gfx/CanvasShapes gfx/LensPass gfx/PixelImage gfx/World3D))
 UI_SRCS := src/ui/Menus.cpp src/ui/InventoryScreen.cpp
-# Simulation uses the raylib-backed Audio implementation until the P13 adapter lands.
-HEADLESS_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(AUDIO_SRCS)
-HEADLESS_OBJS := $(HEADLESS_SRCS:src/%.cpp=build/obj/%.o)
-LEGACY_LIB_SRCS := $(HEADLESS_SRCS) $(RENDER_SRCS) $(UI_SRCS)
+MINI_OBJS := build/audio/Audio.o build/audio/MiniDevice.o
+HEADLESS_SRCS := $(SIM_SRCS) $(MESH_SRCS)
+HEADLESS_OBJS := $(HEADLESS_SRCS:src/%.cpp=build/obj/%.o) $(MINI_OBJS)
+LEGACY_LIB_SRCS := $(HEADLESS_SRCS) $(AUDIO_SRCS) $(RENDER_SRCS) $(UI_SRCS)
 LEGACY_SRCS := src/main.cpp $(LEGACY_LIB_SRCS)
 LIB_OBJS := $(LEGACY_LIB_SRCS:src/%.cpp=build/obj/%.o)
 OBJS := build/obj/main.o $(LIB_OBJS)
@@ -49,7 +49,7 @@ CXXFLAGS += -std=c++17 -Wall -Wextra -MMD -MP
 CPPFLAGS += -Isrc
 
 # Only goals that build native code need the host raylib installation.
-NATIVE_GOALS := ogre ogre-canvas-test ogre-input-test build/mesh_reference all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
+NATIVE_GOALS := ogre-canvas-test all run test gunview lensview soldierview $(TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
                 build/gunview build/lensview build/soldierview build/obj/%
 ifneq ($(filter $(NATIVE_GOALS),$(or $(MAKECMDGOALS),all)),)
 UNAME_S := $(shell uname -s)
@@ -70,6 +70,26 @@ endif
     $(error raylib not found. macOS: brew install raylib | Linux: install raylib + pkg-config)
   endif
 endif
+
+# The simulation and the optional Metal executable use miniaudio directly.
+ifeq ($(shell uname -s),Darwin)
+  MINI_LIBS := -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
+else
+  MINI_LIBS := -lpthread -ldl -lm
+endif
+MINI_HEADERS := build/audio-deps/miniaudio.h build/audio-deps/stb_vorbis.c
+$(MINI_HEADERS): build/audio-deps/%: tools/audio-dependency.sh
+	sh $< $* $@
+
+build/audio/%.o: src/audio/%.cpp $(MINI_HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) -Isrc -Ibuild/audio-deps $(CXXFLAGS) -DDEADZONE_MINIAUDIO -c $< -o $@
+-include $(MINI_OBJS:.o=.d)
+
+.PHONY: miniaudio-test
+miniaudio-test: $(MINI_OBJS)
+	$(CXX) -std=c++17 -Isrc -Ibuild/audio-deps tests/miniaudio_playback.cpp $^ $(MINI_LIBS) -o build/miniaudio-playback
+	build/miniaudio-playback
 
 .DEFAULT_GOAL := all
 .PHONY: all run test gunview soldierview lensview clean web web-serve
@@ -108,7 +128,7 @@ build/obj/%.o: src/%.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 $(TEST_TARGET): $(HEADLESS_OBJS) $(TEST_OBJS) Makefile
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(MINI_LIBS)
 
 $(UI_TEST_TARGET): $(LIB_OBJS) $(UI_TEST_OBJS) Makefile
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
@@ -123,7 +143,7 @@ build/obj/tests/%.o: tests/%.cpp
 
 build/mesh_reference: $(HEADLESS_OBJS) build/obj/tests/mesh_reference.o Makefile
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(MINI_LIBS)
 
 # Raw mesh bits and generated map counts depend on libm, RNG implementation and compiler flags.
 # Other builds can set MESH_REFERENCE to a manifest captured with their own toolchain.
@@ -200,7 +220,7 @@ clean:
 
 # Optional macOS Metal executable. Only this recipe inspects the OGRE SDK.
 .PHONY: ogre
-OGRE_GAME_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(AUDIO_SRCS) $(UI_SRCS) \
+OGRE_GAME_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(UI_SRCS) \
     $(addprefix src/game/,GameHud.cpp GameGunRender.cpp GameScene.cpp GameActorRender.cpp GameOverlays.cpp GameStagesRender.cpp) \
     src/platform/ogre/GameUi.cpp
 OGRE_GAME_OBJS := $(OGRE_GAME_SRCS:src/%.cpp=build/ogre-obj/%.o)
@@ -209,15 +229,15 @@ build/ogre-obj/%.o: src/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DDEADZONE_METAL_CANVAS -c $< -o $@
 
-ogre: $(OGRE_GAME_OBJS)
-	@bash tools/build_ogre.sh $(OGRE_GAME_OBJS) $(LDLIBS)
+ogre: $(OGRE_GAME_OBJS) $(MINI_OBJS)
+	@bash tools/build_ogre.sh $(OGRE_GAME_OBJS) $(MINI_OBJS) $(MINI_LIBS)
 
 # Exercise SDL events with the real simulation, using the silent headless audio path.
 .PHONY: ogre-input-test
 ogre-input-test: $(HEADLESS_OBJS)
 	@set -e; prefix=$$(sdl2-config --prefix); \
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -I"$$prefix/include" tests/ogre_input.cpp \
-	    src/platform/ogre/SdlInput.cpp $(HEADLESS_OBJS) -L"$$prefix/lib" -lSDL2 $(LDLIBS) \
+	    src/platform/ogre/SdlInput.cpp $(HEADLESS_OBJS) -L"$$prefix/lib" -lSDL2 $(MINI_LIBS) \
 	    -o build/ogre-input-test
 	./build/ogre-input-test
 

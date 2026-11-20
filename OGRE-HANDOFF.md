@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P00 through P12 are complete. Gate R passed after R12g and A12 is complete.
+P00 through P13 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P13 is next.
+P14 is next.
 
 ## Dependency order and review checkpoints
 
@@ -497,3 +497,9 @@ The running OGRE executable draws the production map menu and Game HUD. Verified
 ## P12 completion record · 2026-11-19
 
 Exercised P12a–h in the native SDL/Metal window, including scroll, selection, rail hit targets, a backpack drop, a saved keybind and both Settings return paths. [Per-screen evidence and reproduction](docs/ogre/P12-screens.md). Next eligible block: **P13**.
+
+## P13 completion record · 2026-11-19
+
+`src/audio/MiniDevice.{h,cpp}` adapts miniaudio directly (engine, decoded s16 buffers, shared-PCM aliases). `Audio.cpp` builds against it under `DEADZONE_MINIAUDIO`; the raylib game keeps its existing device. Headless tests, `build/mesh_reference`, `ogre-input-test` and `make ogre` now link miniaudio instead of raylib. `tools/audio-dependency.sh` supplies the SHA-256-checked `miniaudio.h` and `stb_vorbis.c` from raylib 6.2. The Metal executable owns one `Audio`, opened only when interactive, and `GameUi` now pumps `Audio::update()` and fire/reload input.
+
+Evidence: `make test` passed. `make miniaudio-test` played `mag_click.wav` to completion through an alias after its source was released, rejected a missing file, and passed two `Audio` init/load/play/shutdown cycles with shutdown during playback. `make ogre` linked `build/fpsgame-ogre` with `OGRE_SOURCE`/`OGRE_BUILD` set as in [P02-build](docs/ogre/P02-build.md). No in-game listening check and no captures were taken in this block. Next eligible block: **P14**.

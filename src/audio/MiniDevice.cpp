@@ -1,0 +1,90 @@
+// stb_vorbis must precede the implementation to enable miniaudio's Vorbis backend.
+#include "stb_vorbis.c"
+#define MINIAUDIO_IMPLEMENTATION
+#include "MiniDevice.h"
+
+#include <chrono>
+#include <filesystem>
+#include <vector>
+
+namespace mini {
+struct Voice {
+    ma_engine* engine;
+    std::shared_ptr<const std::vector<int16_t>> pcm;
+    ma_audio_buffer buffer{};
+    ma_sound sound{};
+    bool initialized = false;
+    bool attached = false;
+
+    Voice(ma_engine* owner, std::shared_ptr<const std::vector<int16_t>> data)
+        : engine(owner), pcm(std::move(data)) {}
+    ~Voice() {
+        if (attached) ma_sound_uninit(&sound);
+        if (initialized) ma_audio_buffer_uninit(&buffer);
+    }
+};
+
+static Sound makeVoice(ma_engine* engine, std::shared_ptr<const std::vector<int16_t>> pcm,
+                       unsigned channels, unsigned rate) {
+    auto voice = std::make_shared<Voice>(engine, std::move(pcm));
+    auto config = ma_audio_buffer_config_init(ma_format_s16, channels, voice->pcm->size() / channels,
+                                               voice->pcm->data(), nullptr);
+    config.sampleRate = rate;
+    voice->initialized = ma_audio_buffer_init(&config, &voice->buffer) == MA_SUCCESS;
+    if (!voice->initialized) return {};
+    voice->attached = ma_sound_init_from_data_source(engine, &voice->buffer, MA_SOUND_FLAG_NO_SPATIALIZATION,
+                                                      nullptr, &voice->sound) == MA_SUCCESS;
+    return voice->attached ? voice : Sound{};
+}
+
+bool Device::open() { return ma_engine_init(nullptr, &engine_) == MA_SUCCESS; }
+void Device::close() { ma_engine_uninit(&engine_); }
+void Device::volume(float value) { ma_engine_set_volume(&engine_, value); }
+
+bool IsWaveValid(const Wave& w) { return w.data && w.frameCount && w.channels && w.sampleRate; }
+
+Wave LoadWave(const char* path, unsigned channels) {
+    auto config = ma_decoder_config_init(ma_format_s16, channels, 0);
+    ma_uint64 frames = 0;
+    void* data = nullptr;
+    if (ma_decode_file(path, &config, &frames, &data) != MA_SUCCESS) return {};
+    return {frames, config.sampleRate, 16, config.channels, data};
+}
+void UnloadWave(Wave& wave) {
+    ma_free(wave.data, nullptr);
+    wave = {};
+}
+
+Sound Device::fromWave(const Wave& wave) {
+    if (!IsWaveValid(wave)) return {};
+    const auto* data = static_cast<const int16_t*>(wave.data);
+    auto pcm = std::make_shared<std::vector<int16_t>>(data, data + wave.frameCount * wave.channels);
+    return makeVoice(&engine_, pcm, wave.channels, wave.sampleRate);
+}
+Sound Device::fromFile(const char* path) {
+    auto wave = LoadWave(path);
+    auto sound = fromWave(wave);
+    UnloadWave(wave);
+    return sound;
+}
+Sound LoadSoundAlias(const Sound& source) {
+    if (!source) return {};
+    return makeVoice(source->engine, source->pcm, source->buffer.ref.channels, source->buffer.ref.sampleRate);
+}
+bool IsSoundPlaying(const Sound& s) { return s && ma_sound_is_playing(&s->sound); }
+void StopSound(const Sound& s) { if (s) ma_sound_stop(&s->sound); }
+void PlaySound(const Sound& s) {
+    if (s && ma_sound_seek_to_pcm_frame(&s->sound, 0) == MA_SUCCESS) ma_sound_start(&s->sound);
+}
+void SetSoundPitch(const Sound& s, float pitch) { if (s) ma_sound_set_pitch(&s->sound, pitch); }
+void SetSoundPan(const Sound& s, float pan) { if (s) ma_sound_set_pan(&s->sound, pan); }
+void SetSoundVolume(const Sound& s, float volume) { if (s) ma_sound_set_volume(&s->sound, volume); }
+
+bool FileExists(const char* path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec);
+}
+double GetTime() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+} // namespace mini

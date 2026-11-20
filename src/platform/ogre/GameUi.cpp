@@ -16,8 +16,8 @@ GameOptions options(bool interactive) {
 }
 }
 
-GameUi::GameUi(bool interactive, bool showHud)
-    : game_(audio_, "assets", options(interactive)), screen_(showHud ? Screen::Playing : Screen::Menu) {
+GameUi::GameUi(Audio& audio, bool interactive, bool showHud)
+    : audio_(audio), game_(audio_, "assets", options(interactive)), screen_(showHud ? Screen::Playing : Screen::Menu) {
     if (showHud) {
         auto settings = game_.settings();
         settings.hud = settings::HUD_CLASSIC;
@@ -46,6 +46,7 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
     frame.pointerDy *= sy;
     time_ += frame.dt;
     menuInput::setFrame(frame);
+    audio_.update();
     const bool backpack = frame.pressed[settings::ACT_INVENTORY];
     MenuAction action = MenuAction::None;
     switch (screen_) {
@@ -59,6 +60,9 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
             inventory_.reset();
             screen_ = Screen::Inventory;
         } else {
+            if (frame.pressed[settings::ACT_FIRE]) game_.pressTrigger();
+            if (frame.released[settings::ACT_FIRE]) game_.releaseTrigger();
+            if (frame.pressed[settings::ACT_RELOAD]) game_.startReload();
             game_.setInput(frame.held);
             game_.addMouseLook(frame.lookX, frame.lookY);
             game_.updateGame(std::min(.05f, frame.dt));

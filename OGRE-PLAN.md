@@ -225,7 +225,7 @@ Tracking: [#224](https://github.com/raymondtian30/DEADZONE/issues/224).
   - [x] **P12f** Keybind selection and persistence
   - [x] **P12g** Backpack item hit targets and drop
   - [x] **P12h** Pause actions and return to map
-- [ ] **P13** Add a direct miniaudio device/asset adapter → one sound plays and releases cleanly.
+- [x] **P13** Add a direct miniaudio device/asset adapter → one sound plays and releases cleanly.
 - [ ] **P14 — repeat per sound category** Port positional/looping/UI/voice behavior → audible checks include pause, restart and level transitions.
 - [ ] **P15** Add an explicit renderer selector and isolated legacy path → each backend starts/shuts down; web keeps the legacy renderer until cutover (S26).
 - [ ] **P16** Wire every existing screenshot/setup flag into the OGRE entry path → flag checklist from A03 passes in repeatable small batches. Per S23-2, capture an asymmetric HUD on a known frame and verify dimensions, orientation, channel order and recovery after a failed export.

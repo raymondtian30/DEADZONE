@@ -8,14 +8,14 @@
 namespace platform {
 class GameUi {
 public:
-    GameUi(bool interactive, bool showHud);
+    GameUi(Audio& audio, bool interactive, bool showHud);
     void draw(Canvas& canvas);
     bool update(InputFrame frame, const WindowSize& size);
     bool playing() const { return screen_ == Screen::Playing; }
     const settings::Settings& bindings() const { return game_.settings(); }
 
 private:
-    Audio audio_;
+    Audio& audio_;
     Game game_;
     MainMenu menu_;
     enum class Screen { Menu, Playing, Paused, Settings, Inventory };

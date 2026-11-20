@@ -72,9 +72,11 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
         c.vertex(0, 40, {255,0,0,128});
         c.endTriangles();
     };
+    Audio audio;
     std::unique_ptr<platform::GameUi> ui;
     if (!draw) {
-        ui = std::make_unique<platform::GameUi>(!screenshot, diagnostic == "--hud");
+        if (!screenshot) audio.init("assets");
+        ui = std::make_unique<platform::GameUi>(audio, !screenshot, diagnostic == "--hud");
         draw = [&](Canvas& c) { ui->draw(c); };
     }
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
