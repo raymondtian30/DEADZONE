@@ -12006,3 +12006,29 @@ TEST(ogre_world_resends_the_level_after_a_pane_breaks_and_sends_doors_every_fram
     t.syncDynamicMeshInto(again);   // sent every frame, the same while nothing moves
     CHECK(again.idx.size() == doors.idx.size() && again.v.size() == doors.v.size());
 }
+
+// ---- W03b: the grouping checked against an independent pass over the source triangles
+TEST(ogre_world_groups_match_an_independent_count_and_position_checksum_per_key) {
+    for (int layout : {0, 4, 5}) {
+        GameTest t(layout, 1);
+        w3d::MeshData m;
+        CHECK(t.syncStaticMeshInto(m));
+        const worldgroups::Reference ref = worldgroups::reference(m);
+        worldgroups::Stats s;
+        const auto groups = worldgroups::split(m, s);
+        // Only triangles of exactly zero area are dropped.
+        CHECK_MSG(s.degenerate == ref.zeroArea, "layout %d: %zu dropped, %zu of zero area", layout, s.degenerate,
+                  ref.zeroArea);
+        CHECK(groups.size() == ref.keys.size());
+        for (const auto& [name, g] : groups) {
+            const auto it = ref.keys.find(name);
+            CHECK_MSG(it != ref.keys.end(), "%s not in the reference", name.c_str());
+            if (it == ref.keys.end()) continue;
+            const worldgroups::Checksum c = worldgroups::checksum(g.verts, g.idx);
+            CHECK_MSG(c.triangles == it->second.triangles, "%s: %zu vs %zu triangles", name.c_str(), c.triangles,
+                      it->second.triangles);
+            CHECK_MSG(std::abs(c.sum - it->second.sum) <= 1e-9 * it->second.magnitude, "%s: checksum %.6f vs %.6f",
+                      name.c_str(), c.sum, it->second.sum);
+        }
+    }
+}

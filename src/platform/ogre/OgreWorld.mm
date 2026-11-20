@@ -15,6 +15,7 @@
 #include "OgreSceneManager.h"
 #include "OgreSubItem.h"
 #include "OgreSubMesh2.h"
+#include "Vao/OgreAsyncTicket.h"
 #include "Vao/OgreIndexBufferPacked.h"
 #include "Vao/OgreVaoManager.h"
 #include "Vao/OgreVertexArrayObject.h"
@@ -211,6 +212,23 @@ size_t OgreWorld::dynamicBufferBytes() const {
     for (const auto& [name, g] : dynamic_)
         bytes += g.vertexCapacity * sizeof(worldgroups::GpuVert) + g.indexCapacity * sizeof(uint32_t);
     return bytes * root_.getRenderSystem()->getVaoManager()->getDynamicBufferMultiplier();
+}
+
+std::map<std::string, worldgroups::Checksum> OgreWorld::readBackChecksums() const {
+    std::map<std::string, worldgroups::Checksum> out;
+    for (const Group& g : static_) {
+        Ogre::VertexArrayObject* vao = g.mesh->getSubMesh(0)->mVao[Ogre::VpNormal][0];
+        Ogre::VertexBufferPacked* vb = vao->getVertexBuffers()[0];
+        Ogre::IndexBufferPacked* ib = vao->getIndexBuffer();
+        Ogre::AsyncTicketPtr vt = vb->readRequest(0, vb->getNumElements());
+        Ogre::AsyncTicketPtr it = ib->readRequest(0, ib->getNumElements());
+        const auto* verts = static_cast<const worldgroups::GpuVert*>(vt->map());   // waits for the GPU copy
+        const auto* idx = static_cast<const uint32_t*>(it->map());
+        out[g.datablock] = worldgroups::checksum(verts, vb->getNumElements(), idx, ib->getNumElements());
+        it->unmap();
+        vt->unmap();
+    }
+    return out;
 }
 
 std::vector<OgreWorld::Piece> OgreWorld::uploaded() const {

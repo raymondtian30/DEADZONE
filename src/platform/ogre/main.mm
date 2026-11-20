@@ -105,8 +105,31 @@ bool checkWorldUpload(Audio& audio, Ogre::Root& root, platform::OgreWorld& world
         }
         for (const auto& piece : pieces)
             if (piece.datablock.rfind("unbound:", 0) == 0) std::cout << "  " << piece.datablock << '\n';
-        match = match && indices == 3 * stats.triangles && stats.triangles + stats.degenerate == stats.sourceTriangles &&
-                stats.triangles <= 500000;
+        // W03b: OGRE's own buffers, read back from the GPU, against an independent pass over the source triangles
+        // (per group: triangle count and a position checksum; overall: only exact-zero-area triangles dropped).
+        const worldgroups::Reference ref = worldgroups::reference(tee.copy);
+        const auto gpu = world.readBackChecksums();
+        bool independent = stats.degenerate == ref.zeroArea && gpu.size() == ref.keys.size();
+        double worst = 0;
+        for (const auto& [name, expect] : ref.keys) {
+            const auto it = gpu.find(name);
+            if (it == gpu.end() || it->second.triangles != expect.triangles) {
+                std::cout << "  " << name << ": " << (it == gpu.end() ? 0 : it->second.triangles) << " triangles on the GPU, "
+                          << expect.triangles << " in the source\n";
+                independent = false;
+                continue;
+            }
+            const double error = std::abs(it->second.sum - expect.sum) / std::max(1.0, expect.magnitude);
+            worst = std::max(worst, error);
+            if (error > 1e-9) {
+                std::cout << "  " << name << ": position checksum off by " << error << " (relative)\n";
+                independent = false;
+            }
+        }
+        std::cout << "  GPU readback: " << gpu.size() << " groups, worst checksum error " << worst << ", "
+                  << stats.degenerate << " dropped vs " << ref.zeroArea << " of exactly zero area "
+                  << (independent ? "PASS" : "FAIL") << '\n';
+        match = match && independent && indices == 3 * stats.triangles && stats.triangles <= 500000;
         w3d::View view;
         game.worldView(view);
         world.setCamera(view);

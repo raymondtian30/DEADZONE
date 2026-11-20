@@ -51,6 +51,8 @@ public:
         float lo[3], hi[3];
     };
     std::vector<Piece> uploaded() const;
+    // W03b: each static group's vertex and index buffers read back from the GPU and summed (worldgroups::checksum).
+    std::map<std::string, worldgroups::Checksum> readBackChecksums() const;
     size_t dynamicAllocations() const { return dynamicAllocations_; }   // buffer pairs created so far
     size_t dynamicGroups() const { return dynamic_.size(); }
     size_t dynamicTriangles() const { return dynamicTriangles_; }

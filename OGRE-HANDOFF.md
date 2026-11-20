@@ -553,3 +553,7 @@ Doors, cars and bullet holes now reach OGRE every frame through `Game::syncDynam
 ## W03a completion record · 2026-11-20
 
 Walking re-sends the level on every 400-unit cell because scanned models change LOD with distance, so the position term in `worldSignature` stays ([W03a record](docs/ogre/W03a-walk-rebuilds.md)). `build/fpsgame-ogre --walk-check` measured 824 and 664 re-sends. The OGRE side cost 10.1 ms (layout 0) and 15.0 ms (layout 5) per re-send, on top of the game's own 4.4–6.6 ms build. Two changes brought it to 4.5 ms and 7.1 ms: `worldgroups::split` now runs on the worker pool, and `OgreWorld::setStatic` keeps byte-identical groups (`memcmp`), so it re-uploads a median of 7–9 groups instead of about 45. Pool use stays level, and capacity grew by one 32 MB pool. Moving the build off the frame thread waits for V07 to show a remaining spike. Next eligible block: **W03b**.
+
+## W03b completion record · 2026-11-20
+
+`--world-check` no longer only compares the grouping with itself ([W03b record](docs/ogre/W03b-independent-check.md)). A separate serial pass, `worldgroups::reference`, counts triangles and sums positions per group key, and counts exact-zero-area triangles. `OgreWorld::readBackChecksums` reads every static vertex and index buffer back from the GPU. All nine layouts match within 1e-15 relative, and only exact-zero-area triangles are dropped (2 on layouts 4 and 6). A headless test runs the same comparison on layouts 0, 4 and 5. Two mutations, wrong axes and a coarser degenerate threshold, made it fail. Next eligible block: **W03c**.

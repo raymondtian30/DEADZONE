@@ -178,4 +178,57 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
     return groups;
 }
 
+// W03b: an independent, serial pass over the source triangles, for checks. Per group key: how many triangles of
+// non-zero area it has and a weighted sum of their corner positions in game space; and how many triangles have
+// exactly zero area. It shares only key() with split(), so a wrong orientation threshold, a lost or misgrouped
+// triangle, a bad remap or a wrong axis mapping all change the result.
+struct Checksum {
+    size_t triangles = 0;
+    double sum = 0, magnitude = 0;   // magnitude: sum of |terms|, the scale for a rounding tolerance
+};
+struct Reference {
+    std::map<std::string, Checksum> keys;
+    size_t zeroArea = 0;
+};
+
+inline double weigh(double x, double y, double z) { return x + 3.0 * y + 7.0 * z; }   // game space
+
+inline Reference reference(const w3d::MeshData& m) {
+    Reference r;
+    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
+        const w3d::Vert &a = m.v[m.idx[t]], &b = m.v[m.idx[t + 1]], &c = m.v[m.idx[t + 2]];
+        const double ux = double(b.x) - a.x, uy = double(b.y) - a.y, uz = double(b.z) - a.z;
+        const double vx = double(c.x) - a.x, vy = double(c.y) - a.y, vz = double(c.z) - a.z;
+        if (uy * vz - uz * vy == 0 && uz * vx - ux * vz == 0 && ux * vy - uy * vx == 0) {
+            ++r.zeroArea;
+            continue;
+        }
+        Checksum& k = r.keys[key(a)];
+        ++k.triangles;
+        for (const w3d::Vert* p : {&a, &b, &c}) {
+            const double w = weigh(p->x, p->y, p->z);
+            k.sum += w;
+            k.magnitude += std::abs(w);
+        }
+    }
+    return r;
+}
+
+// The same sum over a group's (or an uploaded buffer's) triangles, mapping OGRE space back to game space.
+inline Checksum checksum(const GpuVert* v, size_t vertexCount, const uint32_t* idx, size_t indexCount) {
+    Checksum c;
+    c.triangles = indexCount / 3;
+    for (size_t n = 0; n < indexCount; ++n) {
+        if (idx[n] >= vertexCount) return {SIZE_MAX, 0, 0};   // an index out of range can never match
+        const GpuVert& p = v[idx[n]];
+        const double w = weigh(p.px, p.pz, p.py);   // OGRE (x, y, z) is game (x, z, y)
+        c.sum += w;
+        c.magnitude += std::abs(w);
+    }
+    return c;
+}
+inline Checksum checksum(const std::vector<GpuVert>& v, const std::vector<uint32_t>& idx) {
+    return checksum(v.data(), v.size(), idx.data(), idx.size());
+}
+
 } // namespace worldgroups
