@@ -20,6 +20,7 @@
 #include "Vao/OgreVertexArrayObject.h"
 #include "Vao/OgreVertexBufferPacked.h"
 
+#include <chrono>
 #include <cstring>
 #include <stdexcept>
 
@@ -146,19 +147,42 @@ void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
 }
 
 void OgreWorld::setStatic(const w3d::MeshData& mesh) {
-    clearStatic();
+    using Clock = std::chrono::steady_clock;
+    auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+    const auto t0 = Clock::now();
     worldgroups::Stats split;
-    const auto groups = worldgroups::split(mesh, split);
-    stats_ = {split.triangles, split.flipped, split.degenerate, split.mixedMaterial};
+    auto groups = worldgroups::split(mesh, split);
+    const auto t1 = Clock::now();
+    stats_ = {split.triangles, split.flipped, split.degenerate, split.mixedMaterial, 0, ms(t0, t1), 0, 0, 0};
+    // Walking re-sends the level whenever scanned models change level of detail, but most groups (walls, ground,
+    // floors) come out byte for byte the same: those keep their meshes. Changed and vanished groups are released.
+    std::vector<Group> kept;
+    for (Group& old : static_) {
+        auto it = groups.find(old.datablock);
+        const bool same = it != groups.end() && it->second.verts.size() == old.cpu.verts.size() &&
+                          it->second.idx.size() == old.cpu.idx.size() &&
+                          std::memcmp(it->second.verts.data(), old.cpu.verts.data(),
+                                      old.cpu.verts.size() * sizeof(worldgroups::GpuVert)) == 0 &&
+                          std::memcmp(it->second.idx.data(), old.cpu.idx.data(), old.cpu.idx.size() * sizeof(uint32_t)) == 0;
+        if (same) {
+            groups.erase(it);
+            kept.push_back(std::move(old));
+        } else {
+            destroy(old.mesh, old.item);
+        }
+    }
+    static_ = std::move(kept);
+    stats_.groupsKept = static_.size();
+    const auto t2 = Clock::now();
+    stats_.clearMs = ms(t1, t2);
     Ogre::VaoManager* vaos = root_.getRenderSystem()->getVaoManager();
-    for (const auto& [name, group] : groups) {
+    for (auto& [name, group] : groups) {
         // Placeholder look until W04: each group already has its own datablock, under its final name.
         if (!unlit_->getDatablock(name)) unlit_->createDatablock(name, name, noCull(), Ogre::HlmsBlendblock(), {});
         // keepAsShadow false: OGRE copies the data and the vectors stay ours.
-        auto* vb = vaos->createVertexBuffer(layout(), group.verts.size(), Ogre::BT_IMMUTABLE,
-                                            const_cast<worldgroups::GpuVert*>(group.verts.data()), false);
+        auto* vb = vaos->createVertexBuffer(layout(), group.verts.size(), Ogre::BT_IMMUTABLE, group.verts.data(), false);
         auto* ib = vaos->createIndexBuffer(Ogre::IndexBufferPacked::IT_32BIT, group.idx.size(), Ogre::BT_IMMUTABLE,
-                                           const_cast<uint32_t*>(group.idx.data()), false);
+                                           group.idx.data(), false);
         auto* vao = vaos->createVertexArrayObject({vb}, ib, Ogre::OT_TRIANGLE_LIST);
         Ogre::MeshPtr meshPtr = Ogre::MeshManager::getSingleton().createManual(
             "world/static/" + std::to_string(++meshSerial_), Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
@@ -176,8 +200,10 @@ void OgreWorld::setStatic(const w3d::MeshData& mesh) {
         sub->mMaterialName = name;
         Ogre::Item* item = scene_.createItem(meshPtr);
         node_->attachObject(item);
-        static_.push_back({meshPtr, item, name});
+        static_.push_back({meshPtr, item, name, std::move(group)});
+        ++stats_.groupsUploaded;
     }
+    stats_.uploadMs = ms(t2, Clock::now());
 }
 
 size_t OgreWorld::dynamicBufferBytes() const {

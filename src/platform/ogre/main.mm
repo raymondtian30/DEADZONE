@@ -27,6 +27,8 @@
 #include "AxisFixture.h"
 #include "WorldGroups.h"
 
+#include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <mach/mach.h>
 #include <memory>
@@ -211,6 +213,75 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
            tenth.items == first.items && tenth.meshes == first.meshes;
 }
 
+// W03a: walking re-sends the whole level each time the player enters another 400-unit cell, because scanned
+// models change level of detail with distance (worldSignature). Walk a layout cell by cell and time each part.
+bool checkWalk(Audio& audio, Ogre::Root& root, platform::OgreWorld& world, int layout, int passes) {
+    using Clock = std::chrono::steady_clock;
+    GameOptions options;
+    options.layout = layout;
+    options.seed = 1;
+    options.enemies = false;
+    options.reinforcements = false;
+    Game game(audio, "assets", options);
+    w3d::View view;
+    game.worldView(view);
+    const int cols = int(view.mapW / 400), rows = int(view.mapH / 400);
+    std::vector<double> build, clear, split, upload, frame, uploadedGroups;
+    std::size_t firstUsed = 0, firstCapacity = 0, lastUsed = 0, lastCapacity = 0, triangles = 0;
+    auto pools = [&](std::size_t& used, std::size_t& capacity) {
+        Ogre::VaoManager::MemoryStatsEntryVec stats;
+        std::size_t free = 0;
+        bool textures = false;
+        root.getRenderSystem()->getVaoManager()->getMemoryStats(stats, capacity, free, nullptr, textures);
+        used = capacity - free;
+    };
+    for (int pass = 0; pass < passes; ++pass)
+        for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < cols; ++c) {
+                const int col = r % 2 ? cols - 1 - c : c;   // back and forth, so each step enters a neighbouring cell
+                game.moveTo(col * 400 + 200, r * 400 + 200);
+                const auto t0 = Clock::now();
+                const bool sent = game.syncStaticMesh(world);
+                const double total = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+                game.syncDynamicMesh(world);
+                game.worldView(view);
+                world.setCamera(view);
+                const auto f0 = Clock::now();
+                if (!root.renderOneFrame()) throw std::runtime_error("Metal stopped during the walk check");
+                if (!sent) continue;
+                const auto& s = world.stats();
+                frame.push_back(std::chrono::duration<double, std::milli>(Clock::now() - f0).count());
+                clear.push_back(s.clearMs);
+                split.push_back(s.splitMs);
+                upload.push_back(s.uploadMs);
+                uploadedGroups.push_back(double(s.groupsUploaded));
+                build.push_back(total - s.clearMs - s.splitMs - s.uploadMs);   // the game's own mesh build
+                triangles = std::max(triangles, s.triangles);
+                if (build.size() == 1) pools(firstUsed, firstCapacity);
+                pools(lastUsed, lastCapacity);
+            }
+    auto report = [](const char* name, std::vector<double> v) {
+        std::sort(v.begin(), v.end());
+        std::cout << "  " << name << ": median " << v[v.size() / 2] << " ms, p95 " << v[v.size() * 95 / 100]
+                  << " ms, max " << v.back() << " ms\n";
+    };
+    std::cout << "layout " << layout << ": " << build.size() << " static rebuilds over " << passes * rows * cols
+              << " cells (up to " << triangles << " triangles)\n";
+    if (build.empty()) return false;
+    report("game buildWorldMesh (+ floors)", build);
+    report("OgreWorld compare + release", clear);
+    report("OgreWorld split", split);
+    report("OgreWorld upload", upload);
+    std::sort(uploadedGroups.begin(), uploadedGroups.end());
+    std::cout << "  groups re-uploaded per rebuild: median " << uploadedGroups[uploadedGroups.size() / 2] << ", max "
+              << uploadedGroups.back() << '\n';
+    report("next frame (render + swap)", frame);
+    std::cout << "  VaoManager pools after the first rebuild: " << firstUsed / 1024 << " KB used of "
+              << firstCapacity / 1024 << " KB; after the last: " << lastUsed / 1024 << " KB used of "
+              << lastCapacity / 1024 << " KB\n";
+    return lastCapacity <= firstCapacity * 2;   // fragmentation guard: pools must not keep growing
+}
+
 void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::Root& root,
                 Ogre::Window& target, MetalCanvasPass& canvas, bool exerciseFailedExport,
                 Game* game = nullptr, platform::OgreWorld* world = nullptr) {
@@ -361,6 +432,13 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         draw = [](Canvas&) {};
     }
     Audio audio;
+    if (diagnostic == "--walk-check") {
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        const bool ok = checkWalk(audio, root, *world, 0, 2) && checkWalk(audio, root, *world, 5, 1);
+        if (!ok) throw std::runtime_error("Walk check failed");
+        std::cout << "Walk check passed\n";
+        return;
+    }
     if (diagnostic == "--rebuild-check") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         if (!checkRebuilds(audio, root, *scene, *world)) throw std::runtime_error("Rebuild check failed");
@@ -451,11 +529,12 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
 int main(int argc, char** argv) {
     const int selected = platform::selectRenderer(platform::Renderer::Ogre, argc, argv);
     if (selected >= 0) return selected;
-    const std::string mode = argc == 3 || (argc == 2 && (std::string(argv[1]) == "--world-check" || std::string(argv[1]) == "--rebuild-check")) ? argv[1] : "";
+    const std::string mode = argc == 3 || (argc == 2 && (std::string(argv[1]) == "--world-check" || std::string(argv[1]) == "--rebuild-check" ||
+                                                std::string(argv[1]) == "--walk-check")) ? argv[1] : "";
     const bool hud = mode == "--hud" || mode == "--hud-recovery";
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture";
-    const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check";
+    const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
     const bool canvas = axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gfx/World3D.h"
+#include "WorldGroups.h"
 
 #include "OgreMesh2.h"
 
@@ -40,6 +41,8 @@ public:
 
     struct Stats {
         size_t triangles = 0, flipped = 0, degenerate = 0, mixedMaterial = 0;
+        double clearMs = 0, splitMs = 0, uploadMs = 0;   // the last setStatic: release, CPU grouping, GPU upload
+        size_t groupsKept = 0, groupsUploaded = 0;       // groups byte-identical to the last level kept their meshes
     };
     // What is uploaded now, read back from OGRE's own objects (for checks).
     struct Piece {
@@ -61,6 +64,7 @@ private:
         Ogre::MeshPtr mesh;
         Ogre::Item* item;
         std::string datablock;
+        worldgroups::Group cpu;   // what was uploaded, so an unchanged group is not uploaded again (W03a)
     };
     Ogre::Root& root_;
     Ogre::SceneManager& scene_;

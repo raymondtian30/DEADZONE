@@ -8,8 +8,11 @@
 // material. Vertices are compacted per group and converted to OGRE space; triangles are oriented (W01).
 
 #include "OgreSpace.h"
+#include "core/Parallel.h"
 #include "gfx/WorldModel.h"
 
+#include <atomic>
+#include <climits>
 #include <cmath>
 #include <map>
 #include <string>
@@ -54,69 +57,124 @@ inline std::string key(const w3d::Vert& v) {
 inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) {
     stats = {};
     stats.sourceTriangles = m.idx.size() / 3;
-    // Pass 1: orient each triangle and give it a group (keys cached per material/texture-layer pair).
-    std::vector<std::string> names;
-    std::map<std::pair<int, int>, int> ids;
-    std::vector<int> triGroup(stats.sourceTriangles, -1);
+    // Pass 1, in parallel: orient each triangle and pack its group's cache key (material, texture layer).
+    // W03a: this runs on every 400-unit cell the player enters, so it is split over the worker pool.
+    constexpr int32_t kDegenerate = INT32_MIN;
+    std::vector<int32_t> triKey(stats.sourceTriangles);
     std::vector<uint32_t> oriented(m.idx.size());
+    std::atomic<size_t> flippedCount{0}, degenerateCount{0}, mixedCount{0};
+    parallelFor(0, static_cast<int>(stats.sourceTriangles), [&](int begin, int end) {
+        size_t flippedHere = 0, degenerateHere = 0, mixedHere = 0;
+        for (int t = begin; t < end; ++t) {
+            uint32_t a = m.idx[3 * size_t(t)], b = m.idx[3 * size_t(t) + 1], c = m.idx[3 * size_t(t) + 2];
+            bool flipped = false;
+            if (!ogrespace::orientTriangle(m, a, b, c, flipped)) {
+                ++degenerateHere;
+                triKey[size_t(t)] = kDegenerate;
+                continue;
+            }
+            flippedHere += flipped;
+            oriented[3 * size_t(t)] = a;
+            oriented[3 * size_t(t) + 1] = b;
+            oriented[3 * size_t(t) + 2] = c;
+            const w3d::Vert& first = m.v[m.idx[3 * size_t(t)]];
+            mixedHere += m.v[m.idx[3 * size_t(t) + 1]].mat != first.mat || m.v[m.idx[3 * size_t(t) + 2]].mat != first.mat;
+            // mat is 0..63; modelTex is -1 (world material), a layer >= 0, or -(layer + 2) for a cutout.
+            triKey[size_t(t)] = static_cast<int32_t>(first.mat + 0.5f) << 20 |
+                                (static_cast<int32_t>(std::floor(first.modelTex + 0.5f)) + 0x80000) & 0xfffff;
+        }
+        flippedCount += flippedHere;
+        degenerateCount += degenerateHere;
+        mixedCount += mixedHere;
+    });
+    stats.flipped = flippedCount;
+    stats.degenerate = degenerateCount;
+    stats.mixedMaterial = mixedCount;
+    stats.triangles = stats.sourceTriangles - stats.degenerate;
+    // Name each distinct key once (a few dozen), then map triangles to group ids.
+    std::vector<std::string> names;
+    std::map<int32_t, uint16_t> ids;
+    constexpr uint16_t kDropped = UINT16_MAX;
+    std::vector<uint16_t> triGroup(stats.sourceTriangles, kDropped);
+    int32_t lastKey = kDegenerate;
+    uint16_t lastId = kDropped;
     for (size_t t = 0; t < stats.sourceTriangles; ++t) {
-        uint32_t a = m.idx[3 * t], b = m.idx[3 * t + 1], c = m.idx[3 * t + 2];
-        bool flipped = false;
-        if (!ogrespace::orientTriangle(m, a, b, c, flipped)) {
-            ++stats.degenerate;
-            continue;
-        }
-        stats.flipped += flipped;
-        ++stats.triangles;
-        oriented[3 * t] = a;
-        oriented[3 * t + 1] = b;
-        oriented[3 * t + 2] = c;
-        const w3d::Vert& first = m.v[m.idx[3 * t]];
-        if (m.v[m.idx[3 * t + 1]].mat != first.mat || m.v[m.idx[3 * t + 2]].mat != first.mat) ++stats.mixedMaterial;
-        const std::pair<int, int> cacheKey{static_cast<int>(first.mat + 0.5f), static_cast<int>(std::floor(first.modelTex + 0.5f))};
-        auto it = ids.find(cacheKey);
-        if (it == ids.end()) {
-            const std::string k = key(first);
-            int id = -1;
-            for (size_t n = 0; n < names.size(); ++n)
-                if (names[n] == k) id = static_cast<int>(n);
-            if (id < 0) {
-                id = static_cast<int>(names.size());
-                names.push_back(k);
+        const int32_t k = triKey[t];
+        if (k == kDegenerate) continue;
+        if (k != lastKey) {
+            auto it = ids.find(k);
+            if (it == ids.end()) {
+                const std::string name = key(m.v[m.idx[3 * t]]);
+                size_t id = 0;
+                while (id < names.size() && names[id] != name) ++id;
+                if (id == names.size()) names.push_back(name);
+                it = ids.emplace(k, static_cast<uint16_t>(id)).first;
             }
-            it = ids.emplace(cacheKey, id).first;
+            lastKey = k;
+            lastId = it->second;
         }
-        triGroup[t] = it->second;
+        triGroup[t] = lastId;
     }
-    // Pass 2: per group, compact the vertices it uses (one shared remap, stamped per group).
-    std::vector<std::vector<uint32_t>> members(names.size());
-    for (size_t t = 0; t < triGroup.size(); ++t)
-        if (triGroup[t] >= 0) members[static_cast<size_t>(triGroup[t])].push_back(static_cast<uint32_t>(t));
-    std::vector<uint32_t> remap(m.v.size()), stamp(m.v.size(), 0);
-    std::map<std::string, Group> groups;
-    for (size_t gid = 0; gid < names.size(); ++gid) {
-        Group& g = groups[names[gid]];
-        const uint32_t mark = static_cast<uint32_t>(gid + 1);
-        g.idx.reserve(members[gid].size() * 3);
-        for (uint32_t t : members[gid])
-            for (int k = 0; k < 3; ++k) {
-                const uint32_t i = oriented[3 * t + k];
-                if (stamp[i] != mark) {
-                    stamp[i] = mark;
-                    remap[i] = static_cast<uint32_t>(g.verts.size());
-                    const w3d::Vert& s = m.v[i];
-                    const ogrespace::V3 p = ogrespace::toOgre(s.x, s.y, s.z), n = ogrespace::toOgre(s.nx, s.ny, s.nz);
-                    g.verts.push_back({float(p.x), float(p.y), float(p.z), float(n.x), float(n.y), float(n.z), s.r, s.g,
-                                       s.b, s.a, s.u, s.v, s.mat, s.glow, s.modelTex, 0});
-                    const float pos[3] = {float(p.x), float(p.y), float(p.z)};
-                    for (int c = 0; c < 3; ++c) {
-                        g.lo[c] = std::min(g.lo[c], pos[c]);
-                        g.hi[c] = std::max(g.hi[c], pos[c]);
+    // Pass 2: triangles in group order (a counting sort), then each group compacts the vertices it uses with one
+    // shared remap, stamped per group.
+    std::vector<uint32_t> start(names.size() + 1, 0);
+    for (uint16_t g : triGroup)
+        if (g != kDropped) ++start[g + 1u];
+    for (size_t g = 0; g < names.size(); ++g) start[g + 1] += start[g];
+    std::vector<uint32_t> order(stats.triangles);
+    {
+        std::vector<uint32_t> next(start.begin(), start.end() - 1);
+        for (size_t t = 0; t < triGroup.size(); ++t)
+            if (triGroup[t] != kDropped) order[next[triGroup[t]]++] = static_cast<uint32_t>(t);
+    }
+    // In parallel, one group per task. Each worker keeps its own stamp/remap tables between calls (stamps are unique
+    // per group per call, so the tables never need clearing).
+    static std::atomic<uint32_t> generation{0};
+    std::vector<Group> built(names.size());
+    parallelFor(0, static_cast<int>(names.size()), [&](int gBegin, int gEnd) {
+        thread_local std::vector<uint32_t> remap, stamp;
+        if (stamp.size() < m.v.size()) {
+            remap.resize(m.v.size());
+            stamp.resize(m.v.size(), 0);
+        }
+        for (int gid = gBegin; gid < gEnd; ++gid) {
+            Group& g = built[size_t(gid)];
+            uint32_t mark = ++generation;
+            if (mark == 0) {   // wrapped: start this table over
+                std::fill(stamp.begin(), stamp.end(), 0);
+                mark = ++generation;
+            }
+            const size_t count = start[size_t(gid) + 1] - start[size_t(gid)];
+            g.idx.resize(count * 3);
+            g.verts.reserve(count * 2);   // closed meshes share vertices: about one new vertex per triangle or two
+            uint32_t* out = g.idx.data();
+            float lo0 = g.lo[0], lo1 = g.lo[1], lo2 = g.lo[2], hi0 = g.hi[0], hi1 = g.hi[1], hi2 = g.hi[2];
+            for (size_t n = start[size_t(gid)]; n < start[size_t(gid) + 1]; ++n) {
+                const size_t t = order[n];
+                for (int k = 0; k < 3; ++k) {
+                    const uint32_t i = oriented[3 * t + k];
+                    if (stamp[i] != mark) {
+                        stamp[i] = mark;
+                        remap[i] = static_cast<uint32_t>(g.verts.size());
+                        const w3d::Vert& v = m.v[i];
+                        // toOgre: (x, y, z) -> (x, z, y)
+                        g.verts.push_back({v.x, v.z, v.y, v.nx, v.nz, v.ny, v.r, v.g, v.b, v.a, v.u, v.v, v.mat,
+                                           v.glow, v.modelTex, 0});
+                        lo0 = std::min(lo0, v.x);
+                        hi0 = std::max(hi0, v.x);
+                        lo1 = std::min(lo1, v.z);
+                        hi1 = std::max(hi1, v.z);
+                        lo2 = std::min(lo2, v.y);
+                        hi2 = std::max(hi2, v.y);
                     }
+                    *out++ = remap[i];
                 }
-                g.idx.push_back(remap[i]);
             }
-    }
+            g.lo[0] = lo0, g.lo[1] = lo1, g.lo[2] = lo2, g.hi[0] = hi0, g.hi[1] = hi1, g.hi[2] = hi2;
+        }
+    });
+    std::map<std::string, Group> groups;
+    for (size_t gid = 0; gid < names.size(); ++gid) groups.emplace(std::move(names[gid]), std::move(built[gid]));
     return groups;
 }
 
