@@ -18,7 +18,7 @@ must stay unchecked with its remaining steps recorded.
 
 ## Current state
 
-P00 through P14 are complete. Gate R passed after R12g and A12 is complete.
+P00 through P15 are complete. Gate R passed after R12g and A12 is complete.
 
 The user also requested an organized plan made of blocks that can each be
 completed in roughly 30 minutes. Preserve that structure when revising the plan.
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P15 is next.
+P16 is next.
 
 ## Dependency order and review checkpoints
 
@@ -509,3 +509,7 @@ Evidence: `make test` passed. `make miniaudio-test` played `mag_click.wav` to co
 Matched miniaudio's stereo gains to the legacy pan curve, looped the seamless recorded rain on the audio device and shared the gameplay action dispatch so SDL input can trigger the same feedback. `make ogre-audio-test` exercises the production Game, GameUi pause/restart handlers and hardware device with isolated saves. Both native executables built. The owner listened to the sequence and reported that it sounded right.
 
 [Recorded stereo mix](docs/ogre/P14-audio.ogg), 48 kHz, Apple M3. The first four shots are left, right, distant left and occluded left. Measured left/right RMS was 0.0521/0.0039 for the first shot and reversed for the second. Distant left measured 0.0282. The UI click, spoken Hold and radio Cover Me had centered signal. Rain continued across its 22-second wrap while paused. Clear-weather restart was silent, Warehouse rain returned and Compound clear was silent. The recording came from a bounded mixer tap on the device run. No headphone-specific claim. Next eligible block: **P15**.
+
+## P15 completion record · 2026-11-20
+
+Added the leading `--renderer legacy|ogre` option to both native entry points and the launcher. A cross-backend request executes the sibling binary before graphics or model initialization. The launcher builds just the selected backend. Tested both launcher choices and both cross-executable directions on macOS. All four produced 2400 × 1600 PNGs and exited 0. Inspected the legacy daylight Town scene and Metal placeholder HUD. All three entry points rejected an invalid renderer with status 2. The native link lists from `otool -L` retain the existing OpenGL or Metal dependencies. `make web` rebuilt the legacy Emscripten bundle and the map menu rendered in local headless Chrome. Captures and logs are under `build/p15/`. Next eligible block: **P16**.

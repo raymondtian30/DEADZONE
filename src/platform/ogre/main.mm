@@ -12,6 +12,7 @@
 #include "OgreWindow.h"
 #include "SdlInput.h"
 #include "GameUi.h"
+#include "platform/RendererSelection.h"
 #include "MetalCanvas.h"
 #include "CanvasDiagnostics.h"
 #include "MetalScreenshots.h"
@@ -141,6 +142,8 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
 } // namespace
 
 int main(int argc, char** argv) {
+    const int selected = platform::selectRenderer(platform::Renderer::Ogre, argc, argv);
+    if (selected >= 0) return selected;
     std::string mode = argc == 3 ? argv[1] : "";
     bool diagnostic = mode == "--hud" || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-text" || mode == "--canvas-text-1x";
     if (!diagnostic && argc != 1 && (argc != 3 || std::string(argv[1]) != "--screenshot")) {

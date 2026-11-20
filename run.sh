@@ -3,6 +3,18 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+if [[ ${1:-} == --renderer ]]; then
+  case ${2:-} in
+    ogre)
+      shift 2
+      make ogre
+      exec ./build/fpsgame-ogre "$@"
+      ;;
+    legacy) shift 2 ;;
+    *) echo "Usage: ./run.sh [--renderer legacy|ogre] [game options]" >&2; exit 2 ;;
+  esac
+fi
+
 has_command() { command -v "$1" >/dev/null 2>&1; }
 as_root() {
   if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi

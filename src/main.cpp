@@ -56,6 +56,10 @@
 //   --perf                          with --screenshot: print average ms per frame of each frame section (after 30 warm-up frames),
 //                                   each measured frame's wall time and the dynamic world scale it was drawn at
 
+#ifndef __EMSCRIPTEN__
+#include "platform/RendererSelection.h"
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -123,6 +127,10 @@ bool bindReleased(int code) {
 } // namespace
 
 int main(int argc, char** argv) {
+#ifndef __EMSCRIPTEN__
+    const int selected = platform::selectRenderer(platform::Renderer::Legacy, argc, argv);
+    if (selected >= 0) return selected;
+#endif
     attachmodel::preload();   // attachment model files load in the background while the window opens
     gunmodel::preload();      // and so do the gun model files
     const char* screenshotPath = nullptr;
