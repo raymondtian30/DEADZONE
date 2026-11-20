@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-P16 is next.
+W01 is next. P17 and its repairs P17a–P17e are complete; see the P17a–P17e completion record below.
 
 ## Dependency order and review checkpoints
 
