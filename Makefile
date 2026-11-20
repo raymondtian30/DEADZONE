@@ -49,7 +49,7 @@ CXXFLAGS += -std=c++17 -Wall -Wextra -MMD -MP
 CPPFLAGS += -Isrc
 
 # Only goals that build native code need the host raylib installation.
-NATIVE_GOALS := ogre-canvas-test ogre-input-test build/mesh_reference all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
+NATIVE_GOALS := ogre ogre-canvas-test ogre-input-test build/mesh_reference all run test gunview lensview soldierview $(TARGET) $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
                 build/gunview build/lensview build/soldierview build/obj/%
 ifneq ($(filter $(NATIVE_GOALS),$(or $(MAKECMDGOALS),all)),)
 UNAME_S := $(shell uname -s)
@@ -200,8 +200,17 @@ clean:
 
 # Optional macOS Metal executable. Only this recipe inspects the OGRE SDK.
 .PHONY: ogre
-ogre:
-	@bash tools/build_ogre.sh
+OGRE_GAME_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(AUDIO_SRCS) $(UI_SRCS) \
+    $(addprefix src/game/,GameHud.cpp GameGunRender.cpp GameScene.cpp GameActorRender.cpp GameOverlays.cpp GameStagesRender.cpp) \
+    src/platform/ogre/GameUi.cpp
+OGRE_GAME_OBJS := $(OGRE_GAME_SRCS:src/%.cpp=build/ogre-obj/%.o)
+-include $(OGRE_GAME_OBJS:.o=.d)
+build/ogre-obj/%.o: src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DDEADZONE_METAL_CANVAS -c $< -o $@
+
+ogre: $(OGRE_GAME_OBJS)
+	@bash tools/build_ogre.sh $(OGRE_GAME_OBJS) $(LDLIBS)
 
 # Exercise SDL events with the real simulation, using the silent headless audio path.
 .PHONY: ogre-input-test

@@ -215,7 +215,7 @@ Tracking: [#224](https://github.com/raymondtian30/DEADZONE/issues/224).
 - [x] **P08** Implement Canvas transforms, clipping and alpha blending → a small diagnostic capture checks all three.
 - [x] **P09 — repeat per primitive family** Port Canvas fills/strokes/images → diagnostic captures verify scale, rotation and clipping.
 - [x] **P10** Port Canvas text drawing → menu text and HUD labels render with correct positioning and DPI.
-- [ ] **P11** Connect HUD and one menu to the OGRE frame → native Metal capture contains the world placeholder and usable UI.
+- [x] **P11** Connect HUD and one menu to the OGRE frame → native Metal capture contains the world placeholder and usable UI.
 - [ ] **P12 — repeat per remaining screen** Exercise a menu/inventory/settings flow → text, scrolling, selection and pointer hit targets agree.
 - [ ] **P13** Add a direct miniaudio device/asset adapter → one sound plays and releases cleanly.
 - [ ] **P14 — repeat per sound category** Port positional/looping/UI/voice behavior → audible checks include pause, restart and level transitions.

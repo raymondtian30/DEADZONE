@@ -5,7 +5,10 @@
 
 #include "core/Config.h"
 #include "gfx/Canvas.h"
-#include "raylib.h"
+#include "ui/MenuInput.h"
+#ifdef DEADZONE_METAL_CANVAS
+using namespace menuInput;
+#endif
 
 namespace {
 

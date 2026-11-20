@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,11 @@ struct WindowSize {
 
 struct InputFrame {
     InputState held;
+    // Physical controls in the saved key-code namespace, independent of gameplay bindings.
+    std::set<int> down, releasedCodes;
+    std::vector<int> pressedCodes;
+    float pointerDx{}, pointerDy{}, dt{};
+
     std::array<bool, settings::ACTION_COUNT> pressed{}, released{};
     float pointerX{}, pointerY{}, lookX{}, lookY{}, wheel{};
     bool focused{}, closeRequested{}, escapePressed{};

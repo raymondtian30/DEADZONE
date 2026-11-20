@@ -11,6 +11,7 @@
 #include "OgreTextureGpu.h"
 #include "OgreWindow.h"
 #include "SdlInput.h"
+#include "GameUi.h"
 #include "MetalCanvas.h"
 #include "CanvasDiagnostics.h"
 #include "MetalScreenshots.h"
@@ -71,12 +72,17 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
         c.vertex(0, 40, {255,0,0,128});
         c.endTriangles();
     };
+    std::unique_ptr<platform::GameUi> ui;
+    if (!draw) {
+        ui = std::make_unique<platform::GameUi>(!screenshot, diagnostic == "--hud");
+        draw = [&](Canvas& c) { ui->draw(c); };
+    }
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
     if (diagnostic == "--canvas-text-1x") {
         width = target->getTexture()->getWidth();
         height = target->getTexture()->getHeight();
     }
-    canvas.setLogicalSize(width, height);
+    canvas.setLogicalSize(ui ? cfg::WIDTH : width, ui ? cfg::HEIGHT : height);
     if (screenshot) {
         platform::MetalScreenshots capture(root, *target);
         auto image = capture.readComposedFrame();
@@ -86,27 +92,24 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
     }
 
     platform::SdlInput input(parent);
-    settings::Settings bindings;
-    bindings.load(settings::defaultSettingsPath());
     auto previousSize = input.size();
     bool focused = (SDL_GetWindowFlags(parent) & SDL_WINDOW_INPUT_FOCUS) != 0;
     unsigned lastWidth = 0, lastHeight = 0;
     for (;;) {
         @autoreleasepool {
-            const auto frame = input.poll(bindings);
+            const auto frame = input.poll(ui->bindings());
             if (frame.closeRequested) return;
             if (frame.focused != focused) {
                 focused = frame.focused;
                 std::cout << (focused ? "Focus gained\n" : "Focus lost\n");
             }
-            if (frame.escapePressed) input.setMouseCapture(false);
-            else if (frame.pressed[settings::ACT_FIRE] && !input.setMouseCapture(true))
-                std::cerr << "Mouse capture failed: " << SDL_GetError() << '\n';
             const auto size = input.size();
+            if (!ui->update(frame, size)) return;
+            if (!input.setMouseCapture(ui->playing() && frame.focused))
+                std::cerr << "Mouse capture failed: " << SDL_GetError() << '\n';
             if (size.logicalWidth != previousSize.logicalWidth || size.logicalHeight != previousSize.logicalHeight ||
                 size.drawableWidth != previousSize.drawableWidth || size.drawableHeight != previousSize.drawableHeight) {
                 target->windowMovedOrResized();
-                canvas.setLogicalSize(size.logicalWidth, size.logicalHeight);
                 previousSize = size;
             }
             if (SDL_GetWindowFlags(parent) & SDL_WINDOW_MINIMIZED) {
@@ -127,9 +130,9 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
 
 int main(int argc, char** argv) {
     std::string mode = argc == 3 ? argv[1] : "";
-    bool diagnostic = mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-text" || mode == "--canvas-text-1x";
+    bool diagnostic = mode == "--hud" || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-text" || mode == "--canvas-text-1x";
     if (!diagnostic && argc != 1 && (argc != 3 || std::string(argv[1]) != "--screenshot")) {
-        std::cerr << "Usage: fpsgame-ogre [--screenshot|--canvas-state|--canvas-shapes|--canvas-text|--canvas-text-1x output.png]\n";
+        std::cerr << "Usage: fpsgame-ogre [--hud|--screenshot|--canvas-state|--canvas-shapes|--canvas-text|--canvas-text-1x output.png]\n";
         return 2;
     }
     @autoreleasepool {

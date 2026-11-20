@@ -203,6 +203,7 @@ public:
     bool bladeSneak() const { return player.crouched && player.holstered && player.health > 0; }
     void updateGame(double dt);
     void render(Canvas& g);
+    void drawHUD(Canvas& g);
     void renderWorld(Canvas& g);
     // Tools without a window (tools/lensview.cpp): the world drawn by the CPU raycaster (needs
     // GameOptions::classicRenderer), RGBA8 WIDTH x HEIGHT. No sprites, gun or HUD.
@@ -1178,7 +1179,7 @@ private:
     void drawGunVignette(Canvas& g) const;
 
     // ---- GameHud.cpp ----
-    void drawHUD(Canvas& g);
+
     void drawStatusCard(Canvas& g);
     void drawNoiseMeter(Canvas& g);
     void drawMinimap(Canvas& g) const;

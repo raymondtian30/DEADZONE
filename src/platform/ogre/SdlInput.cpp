@@ -140,6 +140,10 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
     auto change = [&](int code, bool held, bool pad = false) {
         if (code == settings::kKeyNone) return;
         auto& source = pad ? padHeld_ : held_;
+        if (!pad && held != (source.count(code) != 0)) {
+            if (held) frame.pressedCodes.push_back(code);
+            else frame.releasedCodes.insert(code);
+        }
         if (held) source.insert(code);
         else source.erase(code);
         for (int a = 0; a < settings::ACTION_COUNT; ++a) {
@@ -163,6 +167,9 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
                 for (int a = 0; a < settings::ACTION_COUNT; ++a)
                     frame.released[a] |= down(bindings.keys[a]);
                 active.fill(false);
+                frame.pressedCodes.clear();
+                frame.releasedCodes.clear();
+                frame.pointerDx = frame.pointerDy = 0;
                 held_.clear();
                 padHeld_.clear();
                 stickX_ = stickY_ = 0;
@@ -219,6 +226,8 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
             break;
         case SDL_MOUSEMOTION:
             if (event.motion.windowID != id_) break;
+            frame.pointerDx += event.motion.xrel;
+            frame.pointerDy += event.motion.yrel;
             pointerX_ = event.motion.x;
             pointerY_ = event.motion.y;
             if (captured_ && !discardMotion_) {
@@ -238,6 +247,8 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
     lastPoll_ = now;
     frame.lookX += lookSpeed(stickX_) * dt;
     frame.lookY += lookSpeed(stickY_) * dt;
+    frame.dt = dt;
+    frame.down = held_;
     frame.held = heldInput(bindings, down);
     frame.focused = focused_;
     frame.pointerX = pointerX_;
