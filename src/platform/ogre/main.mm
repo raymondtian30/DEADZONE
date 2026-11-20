@@ -12,6 +12,7 @@
 #include "OgreWindow.h"
 #include "SdlInput.h"
 #include "GameUi.h"
+#include "platform/CaptureReport.h"
 #include "platform/RendererSelection.h"
 #include "MetalCanvas.h"
 #include "CanvasDiagnostics.h"
@@ -32,7 +33,69 @@ public:
     ~Video() { SDL_Quit(); }
 };
 
-void render(SDL_Window* parent, const char* screenshot, const std::string& diagnostic) {
+double threadCpuMs() {
+    timespec time{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+    return time.tv_sec * 1000.0 + time.tv_nsec * 1e-6;
+}
+
+void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::Root& root,
+                Ogre::Window& target, bool exerciseFailedExport) {
+    using Clock = std::chrono::steady_clock;
+    platform::MetalScreenshots capture(root, target);
+    platform::StbImages images;
+    const int warmup = launch.screenshotFrames > 60 ? 30 : 0;
+    std::vector<double> wall;
+    std::vector<int> scales;
+    double cpuMs = 0;
+    auto previous = Clock::now();
+    for (int frame = 0; frame < launch.screenshotFrames; ++frame) {
+        @autoreleasepool {
+            SDL_Event event;
+            while (SDL_PollEvent(&event)) {
+                if (event.type == SDL_QUIT ||
+                    (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE))
+                    throw std::runtime_error("Capture window closed");
+                if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+                    target.windowMovedOrResized();
+            }
+            if (launch.perf && frame == warmup) perf::reset();
+            const auto start = Clock::now();
+            const double cpuStart = threadCpuMs();
+            const double dt = launch.fixedStep ? 1.0 / 60 : std::min(.05, std::chrono::duration<double>(start - previous).count());
+            previous = start;
+            if (ui) ui->advanceCapture(launch, frame, dt);
+            std::optional<platform::Image> image;
+            const bool last = frame == launch.screenshotFrames - 1;
+            const bool badPath = exerciseFailedExport && frame == launch.screenshotFrames - 2;
+            {
+                PERF_SCOPE("render (Metal+swap)");
+                if (last || badPath) {
+                    image = capture.readComposedFrame(); // renders this frame exactly once
+                    if (!image) throw std::runtime_error("Could not read the Metal frame");
+                } else if (!root.renderOneFrame()) {
+                    throw std::runtime_error("Metal stopped before the capture frame");
+                }
+            }
+            cpuMs += threadCpuMs() - cpuStart;
+            if (launch.perf && frame >= warmup) {
+                const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+                wall.push_back(elapsed);
+                scales.push_back(std::lround(double(target.getTexture()->getWidth()) / cfg::WIDTH));
+                perf::add("frame (wall)", elapsed);
+            }
+            if (badPath && images.writePng("/dev/null/frame.png", *image))
+                throw std::runtime_error("Expected fixture export to fail");
+            if (last) {
+                const bool ok = images.writePng(launch.screenshotPath, *image);
+                platform::reportCapture(ok, launch.screenshotPath, frame + 1, cpuMs, warmup, wall, scales);
+                if (!ok) throw std::runtime_error("Could not export the Metal frame");
+            }
+        }
+    }
+}
+
+void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::string& diagnostic) {
     SDL_SysWMinfo info{};
     SDL_VERSION(&info.version);
     if (!SDL_GetWindowWMInfo(parent, &info) || info.subsystem != SDL_SYSWM_COCOA)
@@ -77,17 +140,14 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
     std::unique_ptr<Game> game;
     std::unique_ptr<platform::GameUi> ui;
     if (!draw) {
-        if (!screenshot) audio.init("assets");
-        GameOptions options;
-        if (screenshot) {
-            options.seed = 1;
-            options.layout = 0;
-        } else {
-            options.profilePath = defaultProfilePath();
-            options.settingsPath = settings::defaultSettingsPath();
+        if (!launch.screenshotPath) audio.init("assets");
+        game = std::make_unique<Game>(audio, "assets", launch.options);
+        if (diagnostic == "--hud" || diagnostic == "--hud-recovery") {
+            auto settings = game->settings();
+            settings.hud = settings::HUD_CLASSIC;
+            game->setSettings(settings);
         }
-        game = std::make_unique<Game>(audio, "assets", options);
-        ui = std::make_unique<platform::GameUi>(audio, *game, diagnostic == "--hud");
+        ui = std::make_unique<platform::GameUi>(audio, *game, launch);
         draw = [&](Canvas& c) { ui->draw(c); };
     }
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
@@ -96,11 +156,8 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
         height = target->getTexture()->getHeight();
     }
     canvas.setLogicalSize(ui ? cfg::WIDTH : width, ui ? cfg::HEIGHT : height);
-    if (screenshot) {
-        platform::MetalScreenshots capture(root, *target);
-        auto image = capture.readComposedFrame();
-        if (!image || !platform::StbImages().writePng(screenshot, *image))
-            throw std::runtime_error("Could not export the Metal frame");
+    if (launch.screenshotPath) {
+        runCapture(launch, ui.get(), root, *target, diagnostic == "--hud-recovery");
         return;
     }
 
@@ -144,12 +201,25 @@ void render(SDL_Window* parent, const char* screenshot, const std::string& diagn
 int main(int argc, char** argv) {
     const int selected = platform::selectRenderer(platform::Renderer::Ogre, argc, argv);
     if (selected >= 0) return selected;
-    std::string mode = argc == 3 ? argv[1] : "";
-    bool diagnostic = mode == "--hud" || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-text" || mode == "--canvas-text-1x";
-    if (!diagnostic && argc != 1 && (argc != 3 || std::string(argv[1]) != "--screenshot")) {
-        std::cerr << "Usage: fpsgame-ogre [--hud|--screenshot|--canvas-state|--canvas-shapes|--canvas-text|--canvas-text-1x output.png]\n";
+    const std::string mode = argc == 3 ? argv[1] : "";
+    const bool hud = mode == "--hud" || mode == "--hud-recovery";
+    const bool canvas = mode == "--canvas-state" || mode == "--canvas-shapes" ||
+                        mode == "--canvas-text" || mode == "--canvas-text-1x";
+    platform::GameLaunch launch;
+    if (hud || canvas) {
+        launch.screenshotPath = argv[2];
+        launch.screenshotFrames = hud ? 120 : 1;
+        launch.fixedStep = true;
+        launch.options.seed = 1;
+        launch.options.layout = 0;
+    } else if (!launch.parse(argc, argv)) {
         return 2;
     }
+    if (launch.options.classicRenderer) {
+        std::fputs("--classic selects the legacy CPU raycaster\n", stderr);
+        return platform::launchSibling(platform::Renderer::Legacy, argc, argv);
+    }
+    perf::enabled() = launch.perf;
     @autoreleasepool {
         try {
             Video video;
@@ -161,7 +231,7 @@ int main(int argc, char** argv) {
             if (!parent) throw std::runtime_error(SDL_GetError());
             [NSApp activateIgnoringOtherApps:YES];
             SDL_RaiseWindow(parent.get());
-            render(parent.get(), argc == 3 ? argv[2] : nullptr, mode);
+            render(parent.get(), launch, mode);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';
             return 1;

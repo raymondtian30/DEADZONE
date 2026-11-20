@@ -1,15 +1,20 @@
 #include "GameUi.h"
 #include "game/ActionKeys.h"
+#include "core/PerfStats.h"
 #include "ui/MenuInput.h"
 
 namespace platform {
-GameUi::GameUi(Audio& audio, Game& game, bool showHud)
-    : audio_(audio), game_(game), screen_(showHud ? Screen::Playing : Screen::Menu) {
-    if (showHud) {
-        auto settings = game_.settings();
-        settings.hud = settings::HUD_CLASSIC;
-        game_.setSettings(settings);
-        for (int i = 0; i < 120; ++i) game_.updateGame(1.0 / 60);
+GameUi::GameUi(Audio& audio, Game& game, const GameLaunch& launch)
+    : audio_(audio), game_(game), screen_(launch.initialScreen()) {
+    launch.prepare(game_, menu_, bag_);
+}
+
+void GameUi::advanceCapture(const GameLaunch& launch, int frame, double dt) {
+    time_ += dt;
+    if (playing()) {
+        launch.frameInput(game_, frame);
+        PERF_SCOPE("updateGame");
+        game_.updateGame(dt);
     }
 }
 

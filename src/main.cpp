@@ -73,6 +73,8 @@
 #include "core/PerfStats.h"
 #include "core/HeldInput.h"
 #include "game/ActionKeys.h"
+#include "platform/GameLaunch.h"
+#include "platform/CaptureReport.h"
 #include "gfx/AttachModels.h"
 #include "gfx/GunModels.h"
 #include "gfx/Canvas.h"
@@ -133,201 +135,10 @@ int main(int argc, char** argv) {
 #endif
     attachmodel::preload();   // attachment model files load in the background while the window opens
     gunmodel::preload();      // and so do the gun model files
-    const char* screenshotPath = nullptr;
-    bool fixedStep = false;
-    int screenshotFrames = 120;
-    GameOptions options;
-    double yaw = 0;
-    bool hasYaw = false;
-    double pitchShot = 0;
-    bool hasPitch = false;
-    bool crouchShot = false;
-    double airShot = -1;
-    bool blastShot = false;
-    bool killShot = false;
-    bool heliShot = false;
-    bool frameEnemy = false;
-    bool menuShot = false;
-    bool settingsShot = false;
-    bool packShot = false;
-    bool meleeReady = false;
-    bool aimShot = false;
-    bool fireShot = false;
-    bool shatterShot = false;
-    int meleeShot = -1;
-    double reloadShot = -1;
-    double inspectShot = -1;
-    int railMenuShot = -1;
-    bool holsterShot = false;
-    double orbitShot = 0;
-    int stairsShot = 0;   // 1: by the first staircase, 2: after climbing it
-    bool outsideShot = false;   // stand in the street facing a two-storey building
-    bool carShot = false;       // stand at the roadside with a car coming
-    bool truckShot = false;     // frame the parked field truck
-    int attachWeapon = -1;
-    int attachIds[attach::SLOT_COUNT] = {0, 0, 0, 0};
-    int moneyShot = -1;
-    int mountShot[3] = {0, 0, 0};
-    int skinShot = 0;
-    bool darkenShot = false;
-    bool hasPos = false;
-    double posX = 0, posY = 0;
-    bool thirdShot = false;
-    bool grenadeShot = false;
-    bool centerShot = false;
-    bool throwShot = false;
-    double smokeShot = -1;   // --smoke D: a spread smoke cloud D units ahead
-    int primaryShot = -1, secondaryShot = -1, utilA = -1, utilB = -1;
-    int uniformShot = -1, helmetShot = -1, nvgShot = -1, glovesShot = -1;
-    bool nvgOnShot = false;
-    int lensShot = -1;
-    int tabShot = 0;
-    int timeShot = -2, weatherShot = -2;
-    int weaponShot = 0;
-    bool fitSuppressor = false;
-    for (int i = 1; i < argc; i++) {
-        if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
-            screenshotPath = argv[++i];
-        } else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
-            screenshotFrames = std::max(1, std::atoi(argv[++i]));
-        } else if (std::strcmp(argv[i], "--layout") == 0 && i + 1 < argc) {
-            options.layout = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
-            options.seed = std::strtoull(argv[++i], nullptr, 10);
-        } else if (std::strcmp(argv[i], "--third-person") == 0) {
-            thirdShot = true;
-        } else if (std::strcmp(argv[i], "--primary") == 0 && i + 1 < argc) {
-            primaryShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--secondary") == 0 && i + 1 < argc) {
-            secondaryShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--utils") == 0 && i + 2 < argc) {
-            utilA = std::atoi(argv[++i]);
-            utilB = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--uniform") == 0 && i + 1 < argc) {
-            uniformShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--helmet") == 0 && i + 1 < argc) {
-            helmetShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--nvg") == 0 && i + 1 < argc) {
-            nvgShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--gloves") == 0 && i + 1 < argc) {
-            glovesShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--time") == 0 && i + 1 < argc) {
-            timeShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--weather") == 0 && i + 1 < argc) {
-            weatherShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--tab") == 0 && i + 1 < argc) {
-            tabShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--lens") == 0 && i + 1 < argc) {
-            lensShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--nvg-on") == 0) {
-            nvgOnShot = true;
-        } else if (std::strcmp(argv[i], "--throw") == 0) {
-            throwShot = true;
-        } else if (std::strcmp(argv[i], "--center") == 0) {
-            centerShot = true;
-        } else if (std::strcmp(argv[i], "--fixed-step") == 0) {
-            fixedStep = true;
-        } else if (std::strcmp(argv[i], "--perf") == 0) {
-            perf::enabled() = true;
-        } else if (std::strcmp(argv[i], "--classic") == 0) {
-            options.classicRenderer = true;
-        } else if (std::strcmp(argv[i], "--weapon") == 0 && i + 1 < argc) {
-            weaponShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--grenade") == 0) {
-            grenadeShot = true;
-        } else if (std::strcmp(argv[i], "--smoke") == 0 && i + 1 < argc) {
-            smokeShot = std::atof(argv[++i]);
-        } else if (std::strcmp(argv[i], "--menu") == 0) {
-            menuShot = true;
-        } else if (std::strcmp(argv[i], "--attach") == 0 && i + 6 < argc) {
-            attachWeapon = std::atoi(argv[++i]);
-            for (int s = 0; s < 6; s++) {   // optic, muzzle, grip, mag, laser, rails (the flashlight slot is not on the command line)
-                attachIds[s] = std::atoi(argv[++i]);
-            }
-        } else if (std::strcmp(argv[i], "--skin") == 0 && i + 1 < argc) {
-            skinShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--mount") == 0 && i + 3 < argc) {
-            for (int& v : mountShot) {
-                v = std::atoi(argv[++i]);
-            }
-        } else if (std::strcmp(argv[i], "--money") == 0 && i + 1 < argc) {
-            moneyShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--pos") == 0 && i + 2 < argc) {
-            posX = std::atof(argv[++i]);
-            posY = std::atof(argv[++i]);
-            hasPos = true;
-        } else if (std::strcmp(argv[i], "--outside") == 0) {
-            outsideShot = true;
-        } else if (std::strcmp(argv[i], "--car") == 0) {
-            carShot = true;
-        } else if (std::strcmp(argv[i], "--truck") == 0) {
-            truckShot = true;
-        } else if (std::strcmp(argv[i], "--stairs") == 0) {
-            stairsShot = 1;
-        } else if (std::strcmp(argv[i], "--floor") == 0) {
-            stairsShot = 2;
-        } else if (std::strcmp(argv[i], "--rail-menu") == 0 && i + 1 < argc) {
-            railMenuShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--holster") == 0) {
-            holsterShot = true;
-        } else if (std::strcmp(argv[i], "--orbit") == 0 && i + 1 < argc) {
-            orbitShot = std::atof(argv[++i]);
-        } else if (std::strcmp(argv[i], "--reload") == 0 && i + 1 < argc) {
-            reloadShot = std::atof(argv[++i]);
-        } else if (std::strcmp(argv[i], "--melee-ready") == 0) {
-            meleeReady = true;
-        } else if (std::strcmp(argv[i], "--pack") == 0) {
-            packShot = true;
-        } else if (std::strcmp(argv[i], "--inspect") == 0 && i + 1 < argc) {
-            inspectShot = std::atof(argv[++i]);
-        } else if (std::strcmp(argv[i], "--melee") == 0 && i + 1 < argc) {
-            meleeShot = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--darken") == 0) {
-            darkenShot = true;
-        } else if (std::strcmp(argv[i], "--shatter") == 0) {
-            shatterShot = true;
-        } else if (std::strcmp(argv[i], "--aim") == 0) {
-            aimShot = true;
-        } else if (std::strcmp(argv[i], "--fire") == 0) {
-            fireShot = true;
-        } else if (std::strcmp(argv[i], "--settings") == 0) {
-            settingsShot = true;
-        } else if (std::strcmp(argv[i], "--frame-enemy") == 0) {
-            frameEnemy = true;
-        } else if (std::strcmp(argv[i], "--fit-suppressor") == 0) {
-            fitSuppressor = true;
-        } else if (std::strcmp(argv[i], "--kill") == 0) {
-            killShot = true;
-        } else if (std::strcmp(argv[i], "--blast") == 0) {
-            blastShot = true;
-        } else if (std::strcmp(argv[i], "--heli") == 0) {
-            heliShot = true;
-        } else if (std::strcmp(argv[i], "--crouch") == 0) {
-            crouchShot = true;
-        } else if (std::strcmp(argv[i], "--air") == 0 && i + 1 < argc) {
-            airShot = std::atof(argv[++i]);
-        } else if (std::strcmp(argv[i], "--pitch") == 0 && i + 1 < argc) {
-            pitchShot = std::atof(argv[++i]);
-            hasPitch = true;
-        } else if (std::strcmp(argv[i], "--yaw") == 0 && i + 1 < argc) {
-            yaw = std::atof(argv[++i]);
-            hasYaw = true;
-        }
-    }
-    const bool scripted = screenshotPath != nullptr;
-#if defined(__EMSCRIPTEN__)
-    // WebGL2 cannot read the depth buffer back, which the GPU world renderer needs: the browser build uses the raycaster.
-    options.classicRenderer = true;
-#endif
-    // Screenshot runs never touch the player's real save file.
-    if (!scripted) {
-        options.profilePath = defaultProfilePath();
-        options.env = {-1, -1};   // a fresh sky every mission until the menu says otherwise
-    }
-    if (!scripted) options.settingsPath = settings::defaultSettingsPath();
-    if (timeShot > -2) options.env.time = timeShot;
-    if (weatherShot > -2) options.env.weather = weatherShot;
-
+    platform::GameLaunch launch;
+    if (!launch.parse(argc, argv)) return 2;
+    const bool scripted = launch.screenshotPath != nullptr;
+    perf::enabled() = launch.perf;
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
     InitWindow(cfg::WIDTH, cfg::HEIGHT, "FPS Game");
@@ -340,175 +151,22 @@ int main(int argc, char** argv) {
     const std::string assets = findAssetsDir();
     Audio audio;
     audio.init(assets);
+    bool captureSaved = false;
     Canvas canvas;
     canvas.init(assets, GetWindowScaleDPI().x);
 
     {
-        enum class Screen { Menu, Playing, Paused, Settings, Inventory };
-        // Interactive runs start at the menu; screenshot runs go straight in.
-        Screen screen = scripted && !menuShot ? Screen::Playing : Screen::Menu;
-        if (settingsShot) {
-            screen = Screen::Settings;
-        }
-        if (packShot) {
-            screen = Screen::Inventory;
-        }
+        using platform::Screen;
+        Screen screen = launch.initialScreen();
         MainMenu mainMenu;
-        mainMenu.openTab(tabShot);
-        if (railMenuShot >= 0) {
-            mainMenu.previewRailMenu(attachWeapon >= 0 ? attachWeapon : 0, railMenuShot);
-        }
         PauseMenu pauseMenu;
         SettingsMenu settingsMenu;
         InventoryScreen inventoryScreen;
         inv::Bag bag;
         Screen settingsFrom = Screen::Menu;   // where BACK returns to
-        Game game(audio, assets, options);
+        Game game(audio, assets, launch.options);
         game.loadVisualAssets();   // the classic raycaster's photo textures (the simulation loads no images)
-        if (packShot) {
-            bag = game.backpackBag();
-            bag.util[loadout::UTIL_FLASH] += 3;   // a few spare ones to show
-            bag.util[loadout::UTIL_DECOY] += 2;
-        }
-        if (frameEnemy) {
-            game.frameNearestEnemy();
-        }
-        {
-            // Screenshot-only overrides: loadout and cosmetics.
-            loadout::Loadout kit = game.currentLoadout();
-            if (primaryShot >= 0) kit.primary = primaryShot;
-            if (secondaryShot >= 0) kit.secondary = secondaryShot;
-            if (utilA >= 0 && utilB >= 0) {
-                for (int& u : kit.utils) u = 0;
-                kit.utils[utilA] = loadout::utilDef(utilA).count;
-                kit.utils[utilB] = loadout::utilDef(utilB).count;
-            }
-            if (primaryShot >= 0 || secondaryShot >= 0 || utilA >= 0) {
-                game.setLoadout(kit);
-                game.newLevel(options.layout);
-            }
-            Profile& pr = game.profile();
-            if (uniformShot >= 0) pr.uniform = uniformShot;
-            if (helmetShot >= 0) pr.helmet = helmetShot;
-            if (nvgShot >= 0) pr.nvg = nvgShot;
-            if (glovesShot >= 0) pr.gloves = glovesShot;
-            if (moneyShot >= 0) pr.money = moneyShot;
-            if (fitSuppressor) {
-                // Screw a can onto the gun in hand and redeploy with it.
-                const int gun = game.currentLoadout().primary;
-                if (attach::fits(gun, attach::SUPPRESSOR)) {
-                    pr.attOwned |= uint64_t{1} << attach::SUPPRESSOR;
-                    pr.fit[gun][attach::MUZZLE] = attach::SUPPRESSOR;
-                    game.newLevel(options.layout);
-                }
-            }
-            if (attachWeapon >= 0 && attachWeapon < loadout::WEAPON_COUNT) {
-                for (int id : attachIds) {
-                    if (attach::fits(attachWeapon, id)) {
-                        pr.attOwned |= uint64_t{1} << id;
-                        pr.fit[attachWeapon][attach::def(id).slot] = id;
-                    }
-                }
-                attach::Fit& f = pr.fit[attachWeapon];
-                for (int sl = 0; sl < attach::SLOT_COUNT; sl++) {
-                    f.skin[sl] = f[sl] != attach::NONE ? skinShot : 0;
-                }
-                f.opticSlide = mountShot[0];
-                f.laserSlide = mountShot[1];
-                f.laserSide = mountShot[2];
-                f.clampMounts(attachWeapon);
-                game.newLevel(options.layout);   // pick the parts up
-            }
-            if (nvgOnShot) game.toggleNvg();
-            if (lensShot >= 0) {
-                settings::Settings s = game.settings();
-                s.lens = lensShot;
-                s.clamp();
-                game.setSettings(s);
-            }
-        }
-        if (meleeShot >= 0) {
-            loadout::Loadout kit = game.currentLoadout();
-            kit.melee = meleeShot;
-            game.setLoadout(kit);
-            game.newLevel(options.layout);
-            game.skipFade();
-            game.meleeKey();   // start swinging: pick the frame with --frames
-        }
-        if (reloadShot >= 0) {
-            game.skipFade();
-            game.startReloadAt(reloadShot);   // with --frames 2 the frame shows this moment of the reload
-        }
-        if (meleeReady) {
-            game.skipFade();
-            game.equipMeleeKey();   // key 3: the melee weapon out and ready (screenshots)
-        }
-        if (inspectShot >= 0) {
-            game.skipFade();
-            game.inspectAt(inspectShot);   // freeze-frame the H inspection at this fraction (with --frames 2)
-        }
-        if (stairsShot > 0) {
-            game.standByStairs(stairsShot == 2);
-        }
-        if (outsideShot) {
-            game.standOutsideStoreyBuilding();
-        }
-        if (carShot) {
-            game.standByTraffic();
-        }
-        if (truckShot) {
-            game.standByFieldTruck();
-        }
-        if (shatterShot) {
-            game.shatterEveryOtherPane();
-        }
-        if (centerShot) {
-            game.moveToCenter();
-        }
-        if (darkenShot) {
-            game.breakEveryOtherLight();
-        }
-        if (hasPos) {
-            game.moveTo(posX, posY);
-        }
-        if (killShot) {
-            game.killNearestForShot();
-        }
-        if (blastShot) {
-            game.demoBlast();
-        }
-        if (heliShot) {
-            game.heliForShot();
-        }
-        if (crouchShot) {
-            game.setCrouchForShot(1.0);
-        }
-        if (hasPitch) {
-            game.setPitchForShot(pitchShot);
-        }
-        if (hasYaw) {
-            game.setYaw(yaw);
-        }
-        if (weaponShot != 0) {
-            game.selectWeapon(weaponShot);
-        }
-        if (throwShot) {
-            game.skipFade();
-            game.throwUtility();
-        }
-        if (holsterShot) {
-            game.toggleHolster();
-        }
-        if (thirdShot) {
-            game.toggleCamera();
-            game.setOrbit(orbitShot);
-        }
-        if (grenadeShot) {
-            game.dropDemoGrenade();
-        }
-        if (smokeShot >= 0) {
-            game.dropDemoSmoke(smokeShot);
-        }
+        launch.prepare(game, mainMenu, bag);
         auto enterPlay = [&] {
             screen = Screen::Playing;
             if (!scripted) {
@@ -525,13 +183,12 @@ int main(int argc, char** argv) {
         }
 
         int frame = 0;
-        int perfFrames = 0;
-        const int perfWarmup = screenshotFrames > 60 ? 30 : 0;
+        const int perfWarmup = launch.screenshotFrames > 60 ? 30 : 0;
         std::vector<double> wallSamples;
         std::vector<int> scaleSamples;   // the dynamic world scale each measured frame was drawn at
         if (scripted && perf::enabled()) {
-            wallSamples.reserve(screenshotFrames - perfWarmup);
-            scaleSamples.reserve(screenshotFrames - perfWarmup);
+            wallSamples.reserve(launch.screenshotFrames - perfWarmup);
+            scaleSamples.reserve(launch.screenshotFrames - perfWarmup);
         }
         double cpuMs = 0;
         double menuTime = 0;
@@ -539,10 +196,9 @@ int main(int argc, char** argv) {
         while (!quit && !WindowShouldClose()) {
             if (scripted && perf::enabled() && frame == perfWarmup) {
                 perf::reset();
-                perfFrames = 0;
             }
             const auto t0 = std::chrono::steady_clock::now();
-            const double dt = scripted && fixedStep ? 1.0 / 60.0 : std::min(0.05, static_cast<double>(GetFrameTime()));
+            const double dt = scripted && launch.fixedStep ? 1.0 / 60.0 : std::min(0.05, static_cast<double>(GetFrameTime()));
             menuTime += dt;
 
             switch (screen) {
@@ -598,15 +254,7 @@ int main(int argc, char** argv) {
                             game.addMouseLook(look.x, look.y);
                         }
                     }
-                    if (scripted && (aimShot || fireShot)) {
-                        InputState aim;
-                        aim.aimHeld = aimShot;
-                        aim.fireHeld = fireShot && frame >= screenshotFrames - 3;
-                        game.setInput(aim);
-                    }
-                    if (scripted && airShot >= 0) {
-                        game.setAirForShot(airShot);
-                    }
+                    if (scripted) launch.frameInput(game, frame);
                     {
                         PERF_SCOPE("updateGame");
                         game.updateGame(dt);
@@ -697,26 +345,13 @@ int main(int argc, char** argv) {
                 scaleSamples.push_back(game.worldScale());
                 perf::add("frame (wall)", wallMs);
             }
-            perfFrames++;
 
-            if (scripted && ++frame >= screenshotFrames) {
+            if (scripted && ++frame >= launch.screenshotFrames) {
                 Image shot = LoadImageFromScreen();
-                bool ok = ExportImage(shot, screenshotPath);
+                bool ok = ExportImage(shot, launch.screenshotPath);
                 UnloadImage(shot);
-                std::printf("%s %s | %d frames | avg CPU update+render %.2f ms\n",
-                            ok ? "saved" : "FAILED to save", screenshotPath, frame, cpuMs / frame);
-                if (perf::enabled()) {
-                    perf::report(perfFrames);
-                    for (size_t i = 0; i < wallSamples.size(); ++i) {
-                        std::printf("wall_sample %zu %.6f ms\n", i + perfWarmup + 1, wallSamples[i]);
-                    }
-                    const auto at2 = std::count(scaleSamples.begin(), scaleSamples.end(), 2);
-                    std::printf("world_scale frames_at_2 %td frames_at_1 %td\n", at2,
-                                static_cast<std::ptrdiff_t>(scaleSamples.size()) - at2);
-                    for (size_t i = 0; i < scaleSamples.size(); ++i) {
-                        std::printf("scale_sample %zu %d\n", i + perfWarmup + 1, scaleSamples[i]);
-                    }
-                }
+                platform::reportCapture(ok, launch.screenshotPath, frame, cpuMs, perfWarmup, wallSamples, scaleSamples);
+                captureSaved = ok;
                 break;
             }
         }
@@ -726,5 +361,5 @@ int main(int argc, char** argv) {
     canvas.shutdown();
     audio.shutdown();
     CloseWindow();
-    return 0;
+    return scripted && !captureSaved ? 1 : 0;
 }

@@ -192,6 +192,7 @@ struct GameTest {
         game.restoreFrom(c);
     }
     void stepBodyOn(size_t level, Enemy& e, double dt) { game.stepBody(e, dt, &game.levels[level]); }
+    const InputState& heldInput() const { return game.input; }
     Player& player() { return game.player; }
     void setAngle(double a) { game.player.angle = a; }
     void setNoFloorHearing(bool v) { game.noFloorHearing = v; }

@@ -232,7 +232,7 @@ Tracking: [#224](https://github.com/raymondtian30/DEADZONE/issues/224).
   - [x] P14c Local UI feedback
   - [x] P14d Spoken callout and radio squelch/voice
 - [x] **P15** Add an explicit renderer selector and isolated legacy path → each backend starts/shuts down; web keeps the legacy renderer until cutover (S26).
-- [ ] **P16** Wire every existing screenshot/setup flag into the OGRE entry path → flag checklist from A03 passes in repeatable small batches. Per S23-2, capture an asymmetric HUD on a known frame and verify dimensions, orientation, channel order and recovery after a failed export.
+- [x] **P16** Wire every existing screenshot/setup flag into the OGRE entry path → flag checklist from A03 passes in repeatable small batches. Per S23-2, capture an asymmetric HUD on a known frame and verify dimensions, orientation, channel order and recovery after a failed export.
 - [ ] **P17** Have a subagent review context, event and resource lifetimes → all accepted findings get repair/re-review blocks.
 
 The first usable OGRE production frame needs its own HUD/menu drawing. Do not

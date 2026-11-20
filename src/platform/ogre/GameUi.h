@@ -1,6 +1,6 @@
 #pragma once
 
-#include "game/Game.h"
+#include "platform/GameLaunch.h"
 #include "platform/Platform.h"
 #include "ui/Menus.h"
 #include "ui/InventoryScreen.h"
@@ -8,7 +8,8 @@
 namespace platform {
 class GameUi {
 public:
-    GameUi(Audio& audio, Game& game, bool showHud);
+    GameUi(Audio& audio, Game& game, const GameLaunch& launch);
+    void advanceCapture(const GameLaunch& launch, int frame, double dt);
     void draw(Canvas& canvas);
     bool update(InputFrame frame, const WindowSize& size);
     bool playing() const { return screen_ == Screen::Playing; }
@@ -18,7 +19,6 @@ private:
     Audio& audio_;
     Game& game_;
     MainMenu menu_;
-    enum class Screen { Menu, Playing, Paused, Settings, Inventory };
     Screen screen_, settingsFrom_ = Screen::Menu;
     PauseMenu pause_;
     SettingsMenu settings_;

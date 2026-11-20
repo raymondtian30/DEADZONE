@@ -47,7 +47,9 @@ int main() {
     opts.enemies = opts.traffic = false;
     Game game(audio, "assets", opts);
     if (!audio.hasGunshot() || audio.missingSamples()) return 1;
-    platform::GameUi ui(audio, game, true);
+    platform::GameLaunch launch;
+    launch.screenshotPath = "fixture"; // start on the play screen with isolated saves
+    platform::GameUi ui(audio, game, launch);
     const auto start = std::chrono::steady_clock::now();
     auto cue = [&](const char* name) {
         std::printf("%6.3f %s\n", std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count(), name);

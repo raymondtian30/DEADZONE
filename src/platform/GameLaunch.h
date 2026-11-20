@@ -1,0 +1,73 @@
+#pragma once
+
+#include "game/Game.h"
+
+class MainMenu;
+
+namespace platform {
+enum class Screen { Menu, Playing, Paused, Settings, Inventory };
+
+// Shared by the native renderers and the web entry point. Scripted runs
+// leave the profile and settings paths empty.
+struct GameLaunch {
+    const char* screenshotPath = nullptr;
+    bool fixedStep = false;
+    int screenshotFrames = 120;
+    GameOptions options;
+    bool perf = false;
+    bool parse(int argc, const char* const* argv);
+    Screen initialScreen() const;
+    void prepare(Game& game, MainMenu& menu, inv::Bag& bag) const;
+    void frameInput(Game& game, int frame) const;
+
+private:
+    double yaw = 0;
+    bool hasYaw = false;
+    double pitchShot = 0;
+    bool hasPitch = false;
+    bool crouchShot = false;
+    double airShot = -1;
+    bool blastShot = false;
+    bool killShot = false;
+    bool heliShot = false;
+    bool frameEnemy = false;
+    bool menuShot = false;
+    bool settingsShot = false;
+    bool packShot = false;
+    bool meleeReady = false;
+    bool aimShot = false;
+    bool fireShot = false;
+    bool shatterShot = false;
+    int meleeShot = -1;
+    double reloadShot = -1;
+    double inspectShot = -1;
+    int railMenuShot = -1;
+    bool holsterShot = false;
+    double orbitShot = 0;
+    int stairsShot = 0;   // 1: by the first staircase, 2: after climbing it
+    bool outsideShot = false;   // stand in the street facing a two-storey building
+    bool carShot = false;       // stand at the roadside with a car coming
+    bool truckShot = false;     // frame the parked field truck
+    int attachWeapon = -1;
+    int attachIds[attach::SLOT_COUNT] = {0, 0, 0, 0};
+    int moneyShot = -1;
+    int mountShot[3] = {0, 0, 0};
+    int skinShot = 0;
+    bool darkenShot = false;
+    bool hasPos = false;
+    double posX = 0, posY = 0;
+    bool thirdShot = false;
+    bool grenadeShot = false;
+    bool centerShot = false;
+    bool throwShot = false;
+    double smokeShot = -1;   // --smoke D: a spread smoke cloud D units ahead
+    int primaryShot = -1, secondaryShot = -1, utilA = -1, utilB = -1;
+    int uniformShot = -1, helmetShot = -1, nvgShot = -1, glovesShot = -1;
+    bool nvgOnShot = false;
+    int lensShot = -1;
+    int tabShot = 0;
+    int timeShot = -2, weatherShot = -2;
+    int weaponShot = 0;
+    bool fitSuppressor = false;
+};
+} // namespace platform

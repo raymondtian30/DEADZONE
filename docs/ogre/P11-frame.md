@@ -5,7 +5,7 @@ Run `make ogre` with the P02 environment. Launch `build/fpsgame-ogre` and select
 The following captures use a fixed seed and isolated profile. The HUD capture uses the classic setting and advances two seconds through the spawn fade.
 
 ```sh
-build/fpsgame-ogre --screenshot build/p11-menu.png
+build/fpsgame-ogre --screenshot build/p11-menu.png --menu
 build/fpsgame-ogre --hud build/p11-hud.png
 ```
 

@@ -1,6 +1,7 @@
 #include "GameTest.h"
 #include "TestRunner.h"
 #include "ui/Menus.h"
+#include "platform/GameLaunch.h"
 
 TEST(the_kit_summary_never_covers_a_gun_list) {
     CHECK(!MainMenu::kitStripCoversGunList());
@@ -301,6 +302,36 @@ TEST(taking_off_a_mount_says_what_came_off_with_it) {
     menu.gunsmithFrameForTest(t.game, prof, AK, ex, ey, true, true);
     CHECK(prof.fit[AK][attach::MOUNT] == attach::NONE && prof.fit[AK][attach::OPTIC] == attach::NONE);
     CHECK(menu.smithNotice().find("HOLOGRAPHIC CAME OFF") != std::string::npos);
+}
+
+TEST(scripted_capture_applies_the_selected_kit_camera_and_world_state) {
+    platform::GameLaunch launch;
+    const char* args[] = {"game", "--screenshot", "fixture.png", "--layout", "3", "--seed", "7",
+        "--frames", "8", "--aim", "--fire", "--fixed-step", "--time", "2", "--weather", "1", "--primary", "1",
+        "--secondary", "6", "--weapon", "1", "--utils", "0", "3", "--nvg", "1", "--nvg-on",
+        "--money", "123", "--pack", "--settings", "--floor", "--yaw", "0.75", "--pitch", "-0.3",
+        "--crouch", "--air", "0.4", "--third-person", "--orbit", "1.2", "--smoke", "0"};
+    CHECK(launch.parse(std::size(args), args));
+    CHECK(launch.initialScreen() == platform::Screen::Inventory);
+    CHECK(launch.fixedStep && launch.screenshotFrames == 8);
+    CHECK(launch.options.profilePath.empty() && launch.options.settingsPath.empty());
+    CHECK(launch.options.env.time == env::NIGHT && launch.options.env.weather == env::RAIN);
+    GameTest t(launch.options.layout, launch.options.seed);
+    MainMenu menu;
+    inv::Bag bag;
+    launch.prepare(t.game, menu, bag);
+    CHECK(t.game.currentLoadout().primary == 1 && t.game.currentLoadout().secondary == 6);
+    CHECK(t.game.currentLoadout().utils[3] == loadout::utilDef(3).count);
+    CHECK(t.game.profile().money == 123 && t.nvgIsOn());
+    CHECK(t.level() != 0 && t.player().weapon == 1);
+    CHECK(t.player().angle == .75 && t.player().pitch == -.3 && t.player().crouched);
+    CHECK(t.orbitYaw() == 1.2 && !t.smokes().empty());
+    CHECK(bag.util[loadout::UTIL_FLASH] == t.game.backpackBag().util[loadout::UTIL_FLASH] + 3);
+    for (int frame = 0; frame < 8; ++frame) {
+        launch.frameInput(t.game, frame);
+        CHECK(t.player().jumpH == .4 && t.heldInput().aimHeld);
+        CHECK(t.heldInput().fireHeld == (frame >= 5));
+    }
 }
 
 int main(int argc, char** argv) {

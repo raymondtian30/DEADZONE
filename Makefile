@@ -32,9 +32,9 @@ MINI_OBJS := build/audio/Audio.o build/audio/MiniDevice.o
 HEADLESS_SRCS := $(SIM_SRCS) $(MESH_SRCS)
 HEADLESS_OBJS := $(HEADLESS_SRCS:src/%.cpp=build/obj/%.o) $(MINI_OBJS)
 LEGACY_LIB_SRCS := $(HEADLESS_SRCS) $(AUDIO_SRCS) $(RENDER_SRCS) $(UI_SRCS)
-LEGACY_SRCS := src/main.cpp $(LEGACY_LIB_SRCS)
+LEGACY_SRCS := src/main.cpp src/platform/GameLaunch.cpp $(LEGACY_LIB_SRCS)
 LIB_OBJS := $(LEGACY_LIB_SRCS:src/%.cpp=build/obj/%.o)
-OBJS := build/obj/main.o $(LIB_OBJS)
+OBJS := $(LEGACY_SRCS:src/%.cpp=build/obj/%.o)
 TEST_TARGET := build/tests
 TEST_OBJS := build/obj/tests/test_main.o
 SOUND_TEST_TARGET := build/soundtests
@@ -130,7 +130,7 @@ build/obj/%.o: src/%.cpp
 $(TEST_TARGET): $(HEADLESS_OBJS) $(TEST_OBJS) Makefile
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(MINI_LIBS)
 
-$(UI_TEST_TARGET): $(LIB_OBJS) $(UI_TEST_OBJS) Makefile
+$(UI_TEST_TARGET): build/obj/platform/GameLaunch.o $(LIB_OBJS) $(UI_TEST_OBJS) Makefile
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
 
 # File decoding needs raylib's WAV codec and no game objects, window or audio device.
@@ -222,7 +222,7 @@ clean:
 .PHONY: ogre
 OGRE_GAME_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(UI_SRCS) \
     $(addprefix src/game/,GameHud.cpp GameGunRender.cpp GameScene.cpp GameActorRender.cpp GameOverlays.cpp GameStagesRender.cpp) \
-    src/platform/ogre/GameUi.cpp
+    src/platform/GameLaunch.cpp src/platform/ogre/GameUi.cpp
 OGRE_GAME_OBJS := $(OGRE_GAME_SRCS:src/%.cpp=build/ogre-obj/%.o)
 -include $(OGRE_GAME_OBJS:.o=.d)
 build/ogre-obj/%.o: src/%.cpp
