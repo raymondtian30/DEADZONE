@@ -37,7 +37,7 @@ struct Group {
 };
 
 struct Stats {
-    size_t sourceTriangles = 0, triangles = 0, flipped = 0, degenerate = 0, mixedMaterial = 0;
+    size_t sourceTriangles = 0, triangles = 0, flipped = 0, degenerate = 0, mixedMaterial = 0, undecided = 0;
 };
 
 inline std::string key(const w3d::Vert& v) {
@@ -62,18 +62,19 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
     constexpr int32_t kDegenerate = INT32_MIN;
     std::vector<int32_t> triKey(stats.sourceTriangles);
     std::vector<uint32_t> oriented(m.idx.size());
-    std::atomic<size_t> flippedCount{0}, degenerateCount{0}, mixedCount{0};
+    std::atomic<size_t> flippedCount{0}, degenerateCount{0}, mixedCount{0}, undecidedCount{0};
     parallelFor(0, static_cast<int>(stats.sourceTriangles), [&](int begin, int end) {
-        size_t flippedHere = 0, degenerateHere = 0, mixedHere = 0;
+        size_t flippedHere = 0, degenerateHere = 0, mixedHere = 0, undecidedHere = 0;
         for (int t = begin; t < end; ++t) {
             uint32_t a = m.idx[3 * size_t(t)], b = m.idx[3 * size_t(t) + 1], c = m.idx[3 * size_t(t) + 2];
-            bool flipped = false;
-            if (!ogrespace::orientTriangle(m, a, b, c, flipped)) {
+            bool flipped = false, undecided = false;
+            if (!ogrespace::orientTriangle(m, a, b, c, flipped, undecided)) {
                 ++degenerateHere;
                 triKey[size_t(t)] = kDegenerate;
                 continue;
             }
             flippedHere += flipped;
+            undecidedHere += undecided;
             oriented[3 * size_t(t)] = a;
             oriented[3 * size_t(t) + 1] = b;
             oriented[3 * size_t(t) + 2] = c;
@@ -86,10 +87,12 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
         flippedCount += flippedHere;
         degenerateCount += degenerateHere;
         mixedCount += mixedHere;
+        undecidedCount += undecidedHere;
     });
     stats.flipped = flippedCount;
     stats.degenerate = degenerateCount;
     stats.mixedMaterial = mixedCount;
+    stats.undecided = undecidedCount;
     stats.triangles = stats.sourceTriangles - stats.degenerate;
     // Name each distinct key once (a few dozen), then map triangles to group ids.
     std::vector<std::string> names;

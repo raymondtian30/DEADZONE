@@ -11979,8 +11979,8 @@ TEST(ogre_world_groups_keep_every_triangle_vertex_and_bound_of_the_level) {
         for (int c = 0; c < 3; ++c) CHECK_MSG(lo[c] == slo[c] && hi[c] == shi[c], "layout %d axis %d", layout, c);
         CHECK(groups.count("world/glass") && groups.count("world/foliage"));
         CHECK_MSG(s.triangles <= 500000, "layout %d: %zu triangles", layout, s.triangles);   // R12f budget
-        std::printf("    layout %d: %zu groups, %zu triangles, %zu reoriented, %zu degenerate, %zu mixed\n", layout,
-                    groups.size(), s.triangles, s.flipped, s.degenerate, s.mixedMaterial);
+        std::printf("    layout %d: %zu groups, %zu triangles, %zu reoriented, %zu undecided, %zu degenerate, %zu mixed\n",
+                    layout, groups.size(), s.triangles, s.flipped, s.undecided, s.degenerate, s.mixedMaterial);
     }
 }
 
@@ -12031,4 +12031,69 @@ TEST(ogre_world_groups_match_an_independent_count_and_position_checksum_per_key)
                       name.c_str(), c.sum, it->second.sum);
         }
     }
+}
+
+// ---- W03c: orientation edge cases and a door that actually moves
+namespace {
+w3d::MeshData oneTriangle(const float (&p)[3][3], const float (&n)[3][3]) {
+    w3d::MeshData m;
+    for (int i = 0; i < 3; ++i) {
+        w3d::Vert v{};
+        v.x = p[i][0], v.y = p[i][1], v.z = p[i][2];
+        v.nx = n[i][0], v.ny = n[i][1], v.nz = n[i][2];
+        v.modelTex = -1;
+        m.v.push_back(v);
+    }
+    m.idx = {0, 1, 2};
+    return m;
+}
+} // namespace
+
+TEST(ogre_space_keeps_thin_and_tiny_triangles_and_counts_undecided_windings) {
+    const float up[3][3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+    // A sliver far from the origin: 900 units long, 0.05 wide, at x ~ 9000. Visible: kept.
+    const float sliver[3][3] = {{9000, 9000, 0}, {9900, 9000, 0}, {9900, 9000.05f, 0}};
+    // A tiny triangle near the origin (0.002 units): kept.
+    const float tiny[3][3] = {{1, 1, 0}, {1.002f, 1, 0}, {1.002f, 1.002f, 0}};
+    // Collinear far from the origin: no area, dropped.
+    const float line[3][3] = {{9000, 9000, 0}, {9100, 9000, 0}, {9200, 9000, 0}};
+    for (const auto* p : {&sliver, &tiny}) {
+        ogrespace::OrientStats s;
+        CHECK(ogrespace::orient(oneTriangle(*p, up), s).size() == 3 && s.degenerate == 0 && s.undecided == 0);
+    }
+    ogrespace::OrientStats s;
+    CHECK(ogrespace::orient(oneTriangle(line, up), s).empty() && s.degenerate == 1);
+    // Normals that cancel out, or lie in the face's plane, cannot decide the winding: kept as given, counted.
+    const float cancel[3][3] = {{0, 0, 1}, {0, 0, -1}, {0, 0, 0}};
+    const float inPlane[3][3] = {{1, 0, 0}, {1, 0, 0}, {1, 0, 0}};
+    const float flat[3][3] = {{0, 0, 0}, {10, 0, 0}, {10, 10, 0}};
+    for (const auto* n : {&cancel, &inPlane}) {
+        ogrespace::OrientStats u;
+        const std::vector<uint32_t> out = ogrespace::orient(oneTriangle(flat, *n), u);
+        CHECK(out == std::vector<uint32_t>({0, 1, 2}) && u.undecided == 1 && u.flipped == 0);
+    }
+}
+
+TEST(ogre_world_dynamic_mesh_follows_a_door_as_it_opens) {
+    GameTest t(0, 1);
+    CHECK(t.doorCount() > 0);
+    if (t.doorCount() == 0) return;
+    size_t door = 0;
+    while (door < t.doorCount() && (t.door(door).broken || t.door(door).open01 > 0)) ++door;
+    CHECK(door < t.doorCount());
+    w3d::MeshData shut, open;
+    t.syncDynamicMeshInto(shut);
+    t.door(door).open01 = 1;   // swung fully open
+    t.syncDynamicMeshInto(open);
+    CHECK(shut.idx.size() == open.idx.size());   // the same leaf, moved
+    worldgroups::Stats a, b;
+    const auto before = worldgroups::split(shut, a), after = worldgroups::split(open, b);
+    double moved = 0;
+    for (const auto& [name, g] : before) {
+        const auto it = after.find(name);
+        CHECK(it != after.end());
+        if (it == after.end()) continue;
+        moved += std::abs(worldgroups::checksum(g.verts, g.idx).sum - worldgroups::checksum(it->second.verts, it->second.idx).sum);
+    }
+    CHECK_MSG(moved > 1, "door leaf positions changed by %g", moved);
 }

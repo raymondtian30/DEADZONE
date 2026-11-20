@@ -85,10 +85,15 @@ inline bool ogrePixel(const w3d::View& v, double x, double y, double z, double& 
 
 struct OrientStats {
     size_t flipped = 0, degenerate = 0;
+    size_t undecided = 0;   // kept in source order: the vertex normals cancel out or lie in the face's plane
 };
 
-// One triangle (three indices into m.v), returned in OGRE front-face order; false if it has no area.
-inline bool orientTriangle(const w3d::MeshData& m, uint32_t& i0, uint32_t& i1, uint32_t& i2, bool& flipped) {
+// One triangle (three indices into m.v), returned in OGRE front-face order; false if it has no area. When the summed
+// vertex normal is (nearly) zero or (nearly) in the face's plane it cannot decide the winding: the source order is
+// kept and `undecided` is set. That is harmless while culling is off (W01); a block that turns culling on must look
+// at these first.
+inline bool orientTriangle(const w3d::MeshData& m, uint32_t& i0, uint32_t& i1, uint32_t& i2, bool& flipped,
+                           bool& undecided) {
     const w3d::Vert &a = m.v[i0], &b = m.v[i1], &c = m.v[i2];
     const V3 g = cross(toOgre(b.x - a.x, b.y - a.y, b.z - a.z), toOgre(c.x - a.x, c.y - a.y, c.z - a.z));
     const double area2 = dot(g, g);
@@ -96,7 +101,9 @@ inline bool orientTriangle(const w3d::MeshData& m, uint32_t& i0, uint32_t& i1, u
                                    std::abs(c.x - a.x), std::abs(c.y - a.y), std::abs(c.z - a.z)});
     if (area2 <= 1e-12 * scale * scale * scale * scale) return false;
     const V3 n = toOgre(double(a.nx) + b.nx + c.nx, double(a.ny) + b.ny + c.ny, double(a.nz) + b.nz + c.nz);
-    flipped = dot(g, n) < 0;
+    const double along = dot(g, n);
+    undecided = along * along <= 1e-6 * area2 * dot(n, n);   // |cos| <= 0.001, or no normal at all
+    flipped = !undecided && along < 0;
     if (flipped) std::swap(i1, i2);
     return true;
 }
@@ -107,12 +114,13 @@ inline std::vector<uint32_t> orient(const w3d::MeshData& m, OrientStats& stats) 
     out.reserve(m.idx.size());
     for (size_t i = 0; i + 2 < m.idx.size(); i += 3) {
         uint32_t a = m.idx[i], b = m.idx[i + 1], c = m.idx[i + 2];
-        bool flipped = false;
-        if (!orientTriangle(m, a, b, c, flipped)) {
+        bool flipped = false, undecided = false;
+        if (!orientTriangle(m, a, b, c, flipped, undecided)) {
             ++stats.degenerate;
             continue;
         }
         stats.flipped += flipped;
+        stats.undecided += undecided;
         out.insert(out.end(), {a, b, c});
     }
     return out;

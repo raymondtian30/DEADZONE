@@ -136,7 +136,7 @@ bool checkWorldUpload(Audio& audio, Ogre::Root& root, platform::OgreWorld& world
         if (!root.renderOneFrame()) throw std::runtime_error("Metal stopped during the world check");
         std::cout << "layout " << layout << ": " << pieces.size() << " meshes, " << stats.sourceTriangles
                   << " source triangles, " << indices / 3 << " uploaded, " << stats.degenerate << " degenerate, "
-                  << stats.flipped << " reoriented, " << stats.mixedMaterial << " mixed-material "
+                  << stats.flipped << " reoriented, " << stats.undecided << " undecided, " << stats.mixedMaterial << " mixed-material "
                   << (match ? "PASS" : "FAIL") << '\n';
         ok = ok && match;
     }

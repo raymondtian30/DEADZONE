@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W04 is next. W01–W03 are complete; see their completion records below.
+W04 is next. W01–W03c are complete; see their completion records below.
 
 ## Dependency order and review checkpoints
 
@@ -557,3 +557,7 @@ Walking re-sends the level on every 400-unit cell because scanned models change 
 ## W03b completion record · 2026-11-20
 
 `--world-check` no longer only compares the grouping with itself ([W03b record](docs/ogre/W03b-independent-check.md)). A separate serial pass, `worldgroups::reference`, counts triangles and sums positions per group key, and counts exact-zero-area triangles. `OgreWorld::readBackChecksums` reads every static vertex and index buffer back from the GPU. All nine layouts match within 1e-15 relative, and only exact-zero-area triangles are dropped (2 on layouts 4 and 6). A headless test runs the same comparison on layouts 0, 4 and 5. Two mutations, wrong axes and a coarser degenerate threshold, made it fail. Next eligible block: **W03c**.
+
+## W03c completion record · 2026-11-20
+
+`orientTriangle` now reports triangles whose summed vertex normal is near zero or lies in the face's plane as undecided (|cos| ≤ 0.001), and keeps them in source order ([W03c record](docs/ogre/W03c-orientation-edges.md)). `--world-check` shows 1–3 undecided triangles per layout. New headless tests cover a 900 × 0.05 sliver at x ≈ 9000 (kept), a 0.002-unit triangle (kept), a collinear triangle (dropped), cancelling and in-plane normals (undecided, unflipped), and a door swung open between two dynamic frames (same triangle count, positions changed). The W04, W05 and W07 entries now carry the review's notes on foliage UVs in `glow`/alpha, double-sided cards and glass, and the precondition for culling. W01–W03c are done. Next eligible block: **W04**.
