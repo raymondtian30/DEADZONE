@@ -9,6 +9,11 @@ namespace platform {
 class GameUi {
 public:
     GameUi(Audio& audio, Game& game, const GameLaunch& launch);
+    // Every way out of the Metal loop (window close, menu quit, renderer failure) ends here, before the
+    // game is destroyed: points scored since the last save count as experience, as in the legacy loop.
+    ~GameUi();
+    GameUi(const GameUi&) = delete;
+    GameUi& operator=(const GameUi&) = delete;
     void advanceCapture(const GameLaunch& launch, int frame, double dt);
     void draw(Canvas& canvas);
     bool update(InputFrame frame, const WindowSize& size);

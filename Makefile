@@ -238,6 +238,12 @@ ogre-audio-test: $(OGRE_GAME_OBJS) $(MINI_OBJS)
 	$(CXX) -std=c++17 -Isrc -DDEADZONE_METAL_CANVAS -Wl,-dead_strip tests/ogre_audio.cpp $^ $(MINI_LIBS) -o build/ogre-audio-test
 	build/ogre-audio-test
 
+# Headless GameUi lifetime checks: profile save on teardown and focus-loss release (P17).
+.PHONY: ogre-ui-test
+ogre-ui-test: $(OGRE_GAME_OBJS) $(MINI_OBJS)
+	$(CXX) -std=c++17 -Isrc -Itests -DDEADZONE_METAL_CANVAS -Wl,-dead_strip tests/ogre_ui.cpp $^ $(MINI_LIBS) -o build/ogre-ui-test
+	build/ogre-ui-test
+
 # Exercise SDL events with the real simulation, using the silent headless audio path.
 .PHONY: ogre-input-test
 ogre-input-test: $(HEADLESS_OBJS)

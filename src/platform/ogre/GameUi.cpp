@@ -9,6 +9,14 @@ GameUi::GameUi(Audio& audio, Game& game, const GameLaunch& launch)
     launch.prepare(game_, menu_, bag_);
 }
 
+GameUi::~GameUi() {
+    try {
+        game_.saveProfile();
+    } catch (...) {
+        // A destructor must not throw; a failed save leaves the previous profile file in place.
+    }
+}
+
 void GameUi::advanceCapture(const GameLaunch& launch, int frame, double dt) {
     time_ += dt;
     if (playing()) {
@@ -29,7 +37,17 @@ void GameUi::draw(Canvas& canvas) {
 }
 
 bool GameUi::update(InputFrame frame, const WindowSize& size) {
-    if (!frame.focused || size.logicalWidth <= 0 || size.logicalHeight <= 0) return true;
+    // Keep voices reaped and the synthesized rain rescheduled while the window is in the background.
+    audio_.update();
+    if (!frame.focused) {
+        // Focus loss reports every held action as released: finish a held utility throw and drop held input.
+        if (playing()) {
+            if (frame.released[settings::ACT_FIRE]) game_.releaseTrigger();
+            game_.setInput({});
+        }
+        return true;
+    }
+    if (size.logicalWidth <= 0 || size.logicalHeight <= 0) return true;
     const float sx = float(cfg::WIDTH) / size.logicalWidth;
     const float sy = float(cfg::HEIGHT) / size.logicalHeight;
     frame.pointerX *= sx;
@@ -38,7 +56,6 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
     frame.pointerDy *= sy;
     time_ += frame.dt;
     menuInput::setFrame(frame);
-    audio_.update();
     const bool backpack = frame.pressed[settings::ACT_INVENTORY];
     MenuAction action = MenuAction::None;
     switch (screen_) {
