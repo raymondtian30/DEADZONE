@@ -18,6 +18,8 @@
 #include "CanvasDiagnostics.h"
 #include "MetalScreenshots.h"
 #include "StbImages.h"
+#include "OgreWorld.h"
+#include "AxisFixture.h"
 
 #include <iostream>
 #include <memory>
@@ -178,6 +180,14 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         c.vertex(0, 40, {255,0,0,128});
         c.endTriangles();
     };
+    // OGRE's scene objects belong to the scene manager, which Root destroys after this.
+    std::unique_ptr<platform::OgreWorld> world;
+    if (diagnostic == "--axis-fixture") {
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world->setStatic(axisfixture::mesh());
+        world->setCamera(axisfixture::view());
+        draw = [](Canvas&) {};
+    }
     Audio audio;
     std::unique_ptr<Game> game;
     std::unique_ptr<platform::GameUi> ui;
@@ -200,6 +210,16 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     canvas.setLogicalSize(ui ? cfg::WIDTH : width, ui ? cfg::HEIGHT : height);
     if (launch.screenshotPath) {
         runCapture(launch, ui.get(), root, *target, canvas, diagnostic == "--hud-recovery");
+        if (world) {
+            const auto image = platform::StbImages().decode(launch.screenshotPath);
+            std::string report;
+            const bool ok = image && axisfixture::check(*image, report);
+            const auto& stats = world->stats();
+            std::cout << "Axis fixture: " << stats.triangles << " triangles, " << stats.flipped << " reoriented, "
+                      << stats.degenerate << " degenerate\n" << report;
+            if (!ok) throw std::runtime_error("Axis fixture failed");
+            std::cout << "Axis fixture passed\n";
+        }
         return;
     }
 
@@ -248,12 +268,13 @@ int main(int argc, char** argv) {
     const std::string mode = argc == 3 ? argv[1] : "";
     const bool hud = mode == "--hud" || mode == "--hud-recovery";
     const bool churn = mode == "--canvas-churn";
-    const bool canvas = churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
+    const bool axis = mode == "--axis-fixture";
+    const bool canvas = axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
     if (hud || canvas) {
         launch.screenshotPath = argv[2];
-        launch.screenshotFrames = hud || churn ? 120 : 1;
+        launch.screenshotFrames = hud || churn ? 120 : axis ? 3 : 1;
         launch.fixedStep = true;
         launch.options.seed = 1;
         launch.options.layout = 0;

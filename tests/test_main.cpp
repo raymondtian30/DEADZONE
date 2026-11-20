@@ -38,6 +38,8 @@
 #include "gfx/AttachModels.h"
 #include "gfx/GltfLoader.h"
 #include "gfx/GunModels.h"
+#include "platform/ogre/OgreSpace.h"
+#include "platform/ogre/AxisFixture.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
 #include "gfx/SoldierGpu.h"
@@ -11817,3 +11819,122 @@ TEST(standing_on_a_ledge_shows_your_head_over_low_cover) {
 }
 
 
+
+// ---- W01: OGRE coordinate, winding and projection rules (platform/ogre/OgreSpace.h)
+namespace {
+double ogreDot(const ogrespace::V3& a, const ogrespace::V3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+}
+
+TEST(ogre_space_maps_game_z_up_to_ogre_y_up_without_mirroring) {
+    const ogrespace::V3 p = ogrespace::toOgre(1, 2, 3);
+    CHECK(p.x == 1 && p.y == 3 && p.z == 2);
+    // The legacy camera's screen right at yaw 0 is game +y. OGRE's camera right is +X local; looking down
+    // OGRE +X with +Y up, right is OGRE +Z, which must be game +y (no left-right mirror).
+    w3d::View v;
+    v.yaw = 0;
+    v.pitch = 0;
+    const ogrespace::Basis b = ogrespace::cameraBasis(v);
+    CHECK(std::abs(b.right.z - 1) < 1e-6 && std::abs(b.up.y - 1) < 1e-6 && std::abs(b.back.x + 1) < 1e-6);
+}
+
+TEST(ogre_space_camera_basis_is_a_proper_rotation_for_any_yaw_and_pitch) {
+    for (double yaw : {-2.9, -1.0, 0.0, 0.6, 2.2}) {
+        for (double pitch : {-1.2, -0.3, 0.0, 0.5, 1.3}) {
+            w3d::View v;
+            v.yaw = yaw;
+            v.pitch = pitch;
+            const ogrespace::Basis b = ogrespace::cameraBasis(v);
+            const ogrespace::V3 c = ogrespace::cross(b.right, b.up);
+            CHECK_MSG(ogreDot(c, b.back) > 0.999999, "yaw %g pitch %g", yaw, pitch);   // det +1
+            CHECK(std::abs(ogreDot(b.right, b.up)) < 1e-6 && std::abs(ogreDot(b.up, b.back)) < 1e-6);
+            // Forward (-back) is the legacy forward, mapped.
+            const ogrespace::V3 fwd = ogrespace::toOgre(std::cos(yaw) * std::cos(pitch),
+                                                        std::sin(yaw) * std::cos(pitch), std::sin(pitch));
+            CHECK(ogreDot(fwd, b.back) < -0.999999);
+        }
+    }
+}
+
+TEST(ogre_space_projects_like_the_legacy_pinhole) {
+    w3d::View v;
+    v.w = 1200;
+    v.h = 800;
+    v.focal = 781.935;
+    v.cx = 640;   // off-centre axis
+    v.cy = 380;
+    v.ex = 100;
+    v.ey = 200;
+    v.ez = 50;
+    v.yaw = 0.6;
+    v.pitch = -0.2;
+    const ogrespace::Extents e = ogrespace::extents(v);
+    CHECK(std::abs(e.left + 640 / 781.935) < 1e-9 && std::abs(e.right - 560 / 781.935) < 1e-9);
+    CHECK(std::abs(e.top - 380 / 781.935) < 1e-9 && std::abs(e.bottom + 420 / 781.935) < 1e-9);
+    // A point projected through the OGRE camera (basis + extents) lands on the legacy pixel.
+    const double pts[][3] = {{400, 500, 60}, {300, 150, 10}, {500, 420, 140}};
+    for (const auto& p : pts) {
+        double lx, ly;
+        CHECK(ogrespace::legacyPixel(v, p[0], p[1], p[2], lx, ly));
+        double ox, oy;
+        CHECK(ogrespace::ogrePixel(v, p[0], p[1], p[2], ox, oy));
+        CHECK_MSG(std::abs(lx - ox) < 1e-6 && std::abs(ly - oy) < 1e-6, "%g,%g vs %g,%g", lx, ly, ox, oy);
+    }
+    // Straight ahead lands on (cx, cy).
+    double ax, ay;
+    CHECK(ogrespace::legacyPixel(v, v.ex + 100 * std::cos(0.6) * std::cos(-0.2), v.ey + 100 * std::sin(0.6) * std::cos(-0.2),
+                                 v.ez + 100 * std::sin(-0.2), ax, ay));
+    CHECK(std::abs(ax - 640) < 1e-6 && std::abs(ay - 380) < 1e-6);
+    CHECK(std::abs(ogrespace::fovY(v) - 2 * std::atan(400 / 781.935)) < 1e-12);
+}
+
+TEST(ogre_space_orients_each_triangle_by_its_normals_and_drops_degenerates) {
+    w3d::MeshData m;
+    const float up[3] = {0, 0, 1};
+    const float a[3] = {0, 0, 0}, b[3] = {10, 0, 0}, c[3] = {10, 10, 0}, d[3] = {0, 10, 0};
+    m.quad(a, b, c, d, up, 0xffffff, w3d::kConcrete);
+    m.quad(a, d, c, b, up, 0xffffff, w3d::kConcrete);   // same face, opposite winding
+    const uint32_t base = static_cast<uint32_t>(m.v.size());
+    m.v.push_back(m.v[0]);
+    m.v.push_back(m.v[0]);
+    m.v.push_back(m.v[1]);
+    m.idx.insert(m.idx.end(), {base, base + 1, base + 2});   // zero area
+    ogrespace::OrientStats s;
+    const std::vector<uint32_t> out = ogrespace::orient(m, s);
+    CHECK(out.size() == 12 && s.degenerate == 1);
+    CHECK(s.flipped == 2);
+    for (size_t i = 0; i < out.size(); i += 3) {
+        const w3d::Vert &p = m.v[out[i]], &q = m.v[out[i + 1]], &r = m.v[out[i + 2]];
+        const ogrespace::V3 g = ogrespace::cross(ogrespace::toOgre(q.x - p.x, q.y - p.y, q.z - p.z),
+                                                 ogrespace::toOgre(r.x - p.x, r.y - p.y, r.z - p.z));
+        CHECK(ogreDot(g, ogrespace::toOgre(0, 0, 1)) > 0);   // counter-clockwise seen from the normal's side
+    }
+}
+
+TEST(ogre_axis_fixture_checker_accepts_the_legacy_picture_and_rejects_a_mirror) {
+    const w3d::View v = axisfixture::view();
+    // Paint each box's expected silhouette box (2x scale, as the HiDPI capture is) and check it.
+    auto paint = [&](bool mirrored) {
+        platform::Image image{2400, 1600, std::vector<uint8_t>(size_t(2400) * 1600 * 4, 30)};
+        for (const auto& b : axisfixture::boxes()) {
+            axisfixture::Rect r;
+            CHECK(axisfixture::expected(v, b, r));   // every box is fully in view
+            if (mirrored) {
+                const double x0 = r.x0;
+                r.x0 = v.w - r.x1;
+                r.x1 = v.w - x0;
+            }
+            for (int y = int(std::ceil(r.y0 * 2)); y < int(r.y1 * 2); ++y)
+                for (int x = int(std::ceil(r.x0 * 2)); x < int(r.x1 * 2); ++x) {
+                    uint8_t* p = &image.pixels[(size_t(y) * 2400 + x) * 4];
+                    p[0] = uint8_t(b.rgb >> 16);
+                    p[1] = uint8_t(b.rgb >> 8);
+                    p[2] = uint8_t(b.rgb);
+                }
+        }
+        return image;
+    };
+    std::string report;
+    CHECK_MSG(axisfixture::check(paint(false), report), "%s", report.c_str());
+    report.clear();
+    CHECK(!axisfixture::check(paint(true), report));
+}

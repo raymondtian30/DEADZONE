@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W01 is next. P17 and its repairs P17a–P17e are complete; see the P17a–P17e completion record below.
+W02 is next. W01 is complete; see the W01 completion record below.
 
 ## Dependency order and review checkpoints
 
@@ -533,3 +533,9 @@ All five P17 repairs passed re-review. The changes, re-review fixes and evidence
 - **P17e:** no OGRE view remains in the SDL window after shutdown.
 
 New checks: `make ogre-ui-test`, which is headless, and the readback additions in `tests/check_ogre_capture.py`. Those additions need the P02 environment, a display, and Pillow; `tools/modelgen/.venv/bin/python` has Pillow. The plan contains no P18. The next unchecked block is **W01**.
+
+## W01 completion record · 2026-11-20
+
+The rules for converting game space to OGRE space are in `src/platform/ogre/OgreSpace.h` ([W01 record](docs/ogre/W01-space.md)). The game is Z-up and mirrored, so (x, y, z) maps to OGRE (x, z, y). This is a reflection: it keeps legacy screen right on the right. The S07 spike rule (x, z, −y) mirrored the picture and must not be reused. `orient()` orders each triangle counter-clockwise as seen from the side its vertex normals point to and drops zero-area triangles. Culling stays off, as in legacy. The camera uses the legacy yaw/pitch basis, and the off-centre pinhole becomes `FET_TAN_HALF_ANGLES` extents.
+
+Evidence: five new headless tests, plus `build/fpsgame-ogre --axis-fixture build/w01-axis.png`. The fixture's three 40-unit boxes matched the legacy projection within 0.23 logical px (tolerance 2), and the capture was inspected. `tools/build_ogre.sh` now links `OgreHlmsUnlit` and compiles in the Hlms template folder (`DEADZONE_OGRE_MEDIA`). Next eligible block: **W02**.

@@ -29,5 +29,8 @@ mkdir -p build
     src/platform/ogre/MetalCanvas.mm src/gfx/CanvasTransform.cpp src/gfx/CanvasShapes.cpp -framework Metal \
     -I"$deps_dir/include/imgui" src/platform/ogre/StbFonts.cpp \
     -I"$source_dir/OgreMain/src/stbi" src/platform/ogre/StbImages.cpp src/platform/ogre/MetalScreenshots.cpp \
-    src/platform/ogre/main.mm src/platform/ogre/SdlInput.cpp -Wl,-dead_strip "$@" -L"$lib" -lOgreMain -Wl,-rpath,"$lib" \
+    -I"$source_dir/Components/Hlms/Unlit/include" -I"$source_dir/Components/Hlms/Common/include" \
+    -DDEADZONE_OGRE_MEDIA="\"$source_dir/Samples/Media\"" src/platform/ogre/OgreWorld.mm \
+    src/platform/ogre/main.mm src/platform/ogre/SdlInput.cpp -Wl,-dead_strip "$@" -L"$lib" -lOgreMain -lOgreHlmsUnlit \
+    -Wl,-rpath,"$lib" \
     -I"$sdl_prefix/include" -L"$sdl_prefix/lib" -lSDL2 -framework Cocoa -o build/fpsgame-ogre
