@@ -46,6 +46,7 @@ public:
     void setDynamic(const w3d::MeshData& mesh) override;
     // W10: scanned models as instances: one mesh set per model file (at its own size), shared by every placement,
     // each placement a scene node that scales and moves it. Model meshes no longer placed are released.
+    bool wantsWorldSprites() const override { return true; }
     bool wantsModelInstances() const override { return true; }
     void setModels(const std::vector<w3d::ModelPlacement>& placements) override;
     struct ModelStats {

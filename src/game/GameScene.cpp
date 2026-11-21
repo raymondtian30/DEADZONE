@@ -6,6 +6,8 @@
 #include "game/Game.h"
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
+#include "gfx/WorldProjection.h"
+#include "game/WorldSprites.h"
 
 using namespace cfg;
 
@@ -1161,6 +1163,11 @@ void Game::drawDoorHints(Canvas& g) const {
         return;
     }
     lensXY(screenX, hintY);
+    drawDoorHintAt(g, idx, screenX, hintY);
+}
+
+void Game::drawDoorHintAt(Canvas& g, int idx, int screenX, int hintY) const {
+    const Door& door = doors[idx];
     hintY = std::max(70, std::min(HEIGHT - 190, hintY));
     g.setFont(15, true);
     const std::string hint = door.sealed ? "SEALED  -  CLEAR THE AREA" : door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
@@ -1182,6 +1189,37 @@ void Game::drawDoorHints(Canvas& g) const {
         g.fillRoundRect(screenX - bw / 2, hintY + 34, bw, 8, 4, 4);
         g.setColor(RGBA(150, 215, 255));
         g.fillRoundRect(screenX - bw / 2, hintY + 34, bw * pickProgress, 8, 4, 4);
+    }
+}
+
+namespace {
+void pickupHint(Canvas& g, const std::string& name, int x, int y) {
+    g.setFont(15, true);
+    const std::string hint = "F  PICK UP  " + name;
+    const int hw = g.stringWidth(hint);
+    y = std::clamp(y, 70, cfg::HEIGHT - 190);
+    g.setColor(RGBA(0, 0, 0, 150));
+    g.fillRoundRect(x - hw / 2 - 14, y, hw + 28, 28, 14, 14);
+    g.setColor(pal::White);
+    g.drawString(hint, x - hw / 2, y + 19);
+}
+}
+
+void Game::drawWorldInteractionHints(Canvas& g) const {
+    const int door = doorInFront(), drop = nearestItemDrop();
+    if (door < 0 && drop < 0) return;
+    w3d::View view;
+    fillWorldCamera(view);
+    double x, y;
+    // doorInFront already requires this door to be the interaction ray's first hit.
+    if (door >= 0 && w3d::project(view, doors[door].centerX(), doors[door].centerY(), 0, x, y)
+        && x >= 0 && x < WIDTH)
+        drawDoorHintAt(g, door, int(x), int(std::clamp(y + 8, 70.0, double(HEIGHT - 190))));
+    if (drop >= 0) {
+        const ItemDrop& it = itemDrops[drop];
+        if (los(view.ex, view.ey, it.x, it.y, 0.02) && w3d::project(view, it.x, it.y, 9, x, y)
+            && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT)
+            pickupHint(g, itemDropName(it), int(x), int(y) - 34);
     }
 }
 
@@ -1237,14 +1275,7 @@ void Game::drawItemDrops(Canvas& g) const {
                 break;
         }
         if (static_cast<int>(i) == near) {
-            g.setFont(15, true);
-            const std::string hint = "F  PICK UP  " + itemDropName(it);
-            const int hw = g.stringWidth(hint);
-            const int hy = std::max(70, std::min(HEIGHT - 190, static_cast<int>(floorY - r * 2.4 - 34)));
-            g.setColor(RGBA(0, 0, 0, 150));
-            g.fillRoundRect(sx - hw / 2 - 14, hy, hw + 28, 28, 14, 14);
-            g.setColor(pal::White);
-            g.drawString(hint, sx - hw / 2, hy + 19);
+            pickupHint(g, itemDropName(it), sx, static_cast<int>(floorY - r * 2.4 - 34));
         }
     }
 }
@@ -1271,15 +1302,7 @@ void Game::drawGrenades(Canvas& g) const {
         g.fillOval(sx - r * 1.1, floorY - r * 0.28, r * 2.2, std::max(2.0, r * 0.5));
         double roll = (gr.x + gr.y) * 0.04 + (gr.h > 0.06 ? timeNow * 9 : 0);
         const double lit = 0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(gr.x, gr.y));
-        double blink = gr.fuse < 0.8 ? (std::sin(timeNow * 28) > 0 ? 1.0 : 0.0)
-                : (std::sin(timeNow * 8) > 0.6 ? 0.8 : 0.0);
-        if (gr.kind == loadout::UTIL_DECOY) {
-            blink = gr.fuse <= 0 && std::sin(timeNow * 14) > 0 ? 1.0 : 0.0;
-        } else if (gr.kind == loadout::UTIL_FLASH) {
-            blink = gr.fuse < 0.35 ? 0.8 : 0.0;
-        } else if (gr.kind == loadout::UTIL_SMOKE) {
-            blink = 0;   // no fuse light on a smoke canister
-        }
+        const double blink = worldsprites::fuseLight(gr, timeNow);
         if (tilted()) {
             // In the air the body is not at the shadow's spot in a tilted view: put it where its own point goes.
             double bx, by, k;

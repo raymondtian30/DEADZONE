@@ -12461,3 +12461,25 @@ TEST(ogre_billboard_faces_the_camera_and_stands_on_its_floor) {
         CHECK(vertex.y == 30 && std::abs(vertex.nx) < 1e-5 && vertex.ny == -1);
     }
 }
+
+TEST(ogre_world_sprites_follow_live_and_stored_floor_state) {
+    GameTest t(0, 1);
+    t.itemDrops().push_back({1234, 2345, int(inv::Kind::Medkit), 0, 0, 0});
+    auto crossHeight = [&](bool sprites) {
+        w3d::MeshData mesh;
+        t.syncDynamicMeshInto(mesh, sprites);
+        float top = -1000;
+        for (const auto& v : mesh.v)
+            if (std::abs(v.x-1234) < 4 && std::abs(v.y-2345) < 4 && v.r == 200 && v.g == 30 && v.b == 30)
+                top = std::max(top, v.z);
+        return top;
+    };
+    CHECK(crossHeight(false) == -1000);
+    CHECK(std::abs(crossHeight(true) - 4.25) < 0.001);
+    CHECK(t.climbToUpperFloor());
+    CHECK(std::abs(crossHeight(true) - (4.25 - cfg::WALL_WORLD_HEIGHT - 0.5)) < 0.001);
+    t.itemDrops().push_back({1234, 2345, int(inv::Kind::Medkit), 0, 0, 0});
+    CHECK(std::abs(crossHeight(true) - 4.25) < 0.001);
+    t.itemDrops().pop_back();
+    CHECK(std::abs(crossHeight(true) - (4.25 - cfg::WALL_WORLD_HEIGHT - 0.5)) < 0.001);
+}

@@ -100,7 +100,7 @@ void Game::drawHeldItems(Canvas& g) {
     drawGps(g);   // M with the REALISTIC HUD: held up in front of the lowered gun
 }
 
-void Game::drawHUD(Canvas& g) {
+void Game::drawHUD(Canvas& g, bool sharedDepth) {
     hudFont(g);
 
     if (settings_.classicHud()) {
@@ -253,7 +253,9 @@ void Game::drawHUD(Canvas& g) {
 
     // (Incoming fire shows as blood on the lens on the side it came from: lensDrops, core/Injury.h.)
 
-    {
+    if (sharedDepth) {
+        drawWorldInteractionHints(g);
+    } else {
         // The door prompt is HUD (not seen through the lens), drawn at the door with the view's lean roll.
         const Affine hudTransform = g.getTransform();
         applyLeanRoll(g);

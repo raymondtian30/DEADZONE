@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. Next eligible block is E03.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E03 are complete. Next eligible block is E04.
 
 ## Dependency order and review checkpoints
 
@@ -661,3 +661,7 @@ Traced all source call sites of the three named helpers and the related pixel te
 ## E02 · Shared-depth billboard
 
 `build/fpsgame-ogre --billboard-check build/e02` submitted an upright dynamic quad behind static wall geometry. At 2400 × 1600 its visible green pixel counts (left/right) were 76,800/76,800 unobstructed, 0/0 behind the full wall, and 0/76,800 at the wall edge. The [three Metal captures](docs/ogre/E02-billboard.jpg) show the full, hidden and half-visible sprite. The headless rotation/floor-height check passed (7 checks). Next block is E03.
+
+## E03 · Floor pickups, utilities and doors in shared depth
+
+The Metal build now receives dropped items, thrown utilities and doors as dynamic geometry (`worldsprites::append`/`doors` in `src/game/WorldSprites.h`), so the scene depth hides them instead of CPU clipping. This covers the current floor, the floor seen through a stair opening (with the below-floor material offset) and upper floors seen from the street. The door and pickup prompts on that path are projected with the shared `w3d::project` (`src/gfx/WorldProjection.h`). `build/fpsgame-ogre --floor-sprite-check build/e03` rendered the meshes from above and below a slab. Every probe changed 0 pixels through a solid slab and 49/49 through an opening, in both directions. See the [captures](docs/ogre/E03-floor-sprites.jpg). `make test` passed (446 tests, 0 failures), including the new headless live/stored floor-height test, and `make ogre` links. The Metal check was run by the previous session (Codex) against the committed sources; it was not rerun at handoff. Next block is E04.

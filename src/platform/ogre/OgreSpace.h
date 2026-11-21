@@ -14,7 +14,7 @@
 // Projection: the legacy pinhole has focal length `focal` in pixels and its axis meets the screen at (cx, cy),
 // measured from the top-left. OGRE gets the same frustum as tangent extents (FET_TAN_HALF_ANGLES).
 
-#include "gfx/World3D.h"
+#include "gfx/WorldProjection.h"
 
 #include <cmath>
 #include <algorithm>
@@ -59,14 +59,7 @@ inline double fovY(const w3d::View& v) { return 2 * std::atan(v.h * 0.5 / v.foca
 
 // Where a game-space point lands on the legacy screen (pixels from the top-left). False behind the eye.
 inline bool legacyPixel(const w3d::View& v, double x, double y, double z, double& px, double& py) {
-    const double ca = std::cos(v.yaw), sa = std::sin(v.yaw), cp = std::cos(v.pitch), sp = std::sin(v.pitch);
-    const double dx = x - v.ex, dy = y - v.ey, dz = z - v.ez;
-    const double f = dx * ca * cp + dy * sa * cp + dz * sp;
-    if (f <= 0) return false;
-    const double r = -dx * sa + dy * ca, u = -dx * ca * sp - dy * sa * sp + dz * cp;
-    px = v.cx + v.focal * r / f;
-    py = v.cy - v.focal * u / f;
-    return true;
+    return w3d::project(v, x, y, z, px, py);
 }
 
 // The same point through the OGRE camera this header describes (basis + tangent extents).

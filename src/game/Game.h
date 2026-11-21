@@ -203,7 +203,7 @@ public:
     bool bladeSneak() const { return player.crouched && player.holstered && player.health > 0; }
     void updateGame(double dt);
     void render(Canvas& g);
-    void drawHUD(Canvas& g);
+    void drawHUD(Canvas& g, bool sharedDepth = false);
     // For a renderer that draws the world itself (the Metal build): sends the level mesh, with the floors in view,
     // to sink when it changed since the last send, as the legacy GPU path does each frame. True if it sent one.
     bool syncStaticMesh(w3d::WorldMeshSink& sink);
@@ -1104,6 +1104,7 @@ private:
     int outdoorFace(size_t wall) const;   // which face is out of doors: +1 the high side, -1 the low side, 0 neither or both
     void buildDynamicMesh(w3d::MeshData& m) const;  // doors
     uint64_t worldSignature() const;
+    void fillWorldCamera(w3d::View& v) const;
     void fillWorldView(w3d::View& v) const;
     void drawWallColumn(int ray, int horizon, double ex, double ey);
     void drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
@@ -1134,6 +1135,8 @@ private:
     void drawGrenades(Canvas& g) const;
     void drawItemDrops(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
+    void drawDoorHintAt(Canvas& g, int idx, int x, int y) const;
+    void drawWorldInteractionHints(Canvas& g) const;
 
     // ---- GameActorRender.cpp (partlyVisible and glassOnRay: GameView.cpp) ----
     bool partlyVisible(Vec2 from, double x, double y) const;

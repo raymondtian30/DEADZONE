@@ -108,13 +108,16 @@ struct GameTest {
         return false;
     }
     // Doors, cars and bullet holes as the Metal build receives them each frame (Game::syncDynamicMesh).
-    void syncDynamicMeshInto(w3d::MeshData& out) {
+    void syncDynamicMeshInto(w3d::MeshData& out, bool sprites = false) {
         struct Sink final : w3d::WorldMeshSink {
             w3d::MeshData* out = nullptr;
+            bool sprites = false;
+            bool wantsWorldSprites() const override { return sprites; }
             void setStatic(const w3d::MeshData&) override {}
             void setDynamic(const w3d::MeshData& m) override { *out = m; }
         } sink;
         sink.out = &out;
+        sink.sprites = sprites;
         game.syncDynamicMesh(sink);
     }
     void addZone(const IRect& r, ZoneType z) {

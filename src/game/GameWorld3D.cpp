@@ -6,6 +6,7 @@
 
 #include "core/PerfStats.h"
 #include "game/Game.h"
+#include "game/WorldSprites.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/WorldModel.h"
 #include "world/Materials.h"
@@ -1603,7 +1604,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
 
 // The doors of a floor (leaves and handles), at height dz: the floor you are on draws its own every frame (they
 // move), an upper floor seen from the street carries its doors in its cached mesh (refreshUpperMeshes).
-static void doorsMesh(w3d::MeshData& m, const std::vector<Door>& ds, float dz) {
+void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz) {
     for (const Door& d : ds) {
         if (d.broken) {
             continue;
@@ -1994,12 +1995,12 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
         ring(3.2f + (hs & 3) * 0.4f, 0.35f, 0x8a8478);
         ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, 0x0c0b0a);
     }
-    doorsMesh(m, doors, 0);
+    worldsprites::doors(m, doors, 0);
     // The doors of the upper floors drawn from the street: moving things, so drawn here every frame (baked into
     // their cached meshes, a door opening would rebuild one, and a closing door stayed drawn open).
     if (curLevel == 0) {
         for (const UpperMesh& u : uppers_) {
-            doorsMesh(m, levels[static_cast<size_t>(u.level)].doors, kH + 0.5f);
+            worldsprites::doors(m, levels[static_cast<size_t>(u.level)].doors, kH + 0.5f);
         }
     }
 }
@@ -2035,6 +2036,22 @@ bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
 
 void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
     buildDynamicMesh(gpuDynamic);
+    if (sink.wantsWorldSprites()) {
+        worldsprites::append(gpuDynamic, itemDrops, grenades, 0, player.angle, timeNow);
+        if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
+            const auto& level = levels[static_cast<size_t>(otherLevel)];
+            const float dz = otherDz * (kH + 0.5f);
+            const size_t first = gpuDynamic.v.size();
+            worldsprites::doors(gpuDynamic, level.doors, dz);
+            worldsprites::append(gpuDynamic, level.itemDrops, level.grenades, dz, player.angle, timeNow);
+            for (size_t i = first; i < gpuDynamic.v.size(); ++i) gpuDynamic.v[i].mat += 64;
+        }
+        if (curLevel == 0)
+            for (const UpperMesh& upper : uppers_) {
+                const auto& level = levels[static_cast<size_t>(upper.level)];
+                worldsprites::append(gpuDynamic, level.itemDrops, level.grenades, kH + 0.5f, player.angle, timeNow);
+            }
+    }
     sink.setDynamic(gpuDynamic);
 }
 
@@ -2150,8 +2167,7 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
     sink.setZones(gpuZones.data(), gridW, gridH * 2, static_cast<float>(GRID_CELL));
 }
 
-void Game::fillWorldView(w3d::View& v) const {
-    const env::Look& E = envLook;
+void Game::fillWorldCamera(w3d::View& v) const {
     const Vec2 e = eye();
     v.storey = kH + 0.5f;
     v.w = WIDTH;
@@ -2164,6 +2180,11 @@ void Game::fillWorldView(w3d::View& v) const {
     v.cx = WIDTH / 2.0;
     v.pitch = player.pitch;   // a real tilt: the view axis meets the middle of the screen
     v.cy = HEIGHT / 2.0;
+}
+
+void Game::fillWorldView(w3d::View& v) const {
+    fillWorldCamera(v);
+    const env::Look& E = envLook;
     v.mapW = static_cast<float>(mapW);
     v.mapH = static_cast<float>(mapH);
     v.time = static_cast<float>(timeNow);
@@ -2233,7 +2254,7 @@ void Game::fillWorldView(w3d::View& v) const {
             const float k = static_cast<float>(lightAt(ZoneType::Interior)) * 0.6f;
             p.r = 0.95f * k; p.g = 0.97f * k; p.b = 1.0f * k;
         }
-        near.push_back({std::hypot(l.x - e.x, l.y - e.y) - l.radius, p});
+        near.push_back({std::hypot(l.x - v.ex, l.y - v.ey) - l.radius, p});
     }
     std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
     v.lights.clear();

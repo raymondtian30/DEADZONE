@@ -222,6 +222,7 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
             struct Tee final : w3d::WorldMeshSink {
                 platform::OgreWorld* world = nullptr;
                 std::vector<uint8_t>* bytes = nullptr;
+                bool wantsWorldSprites() const override { return true; }
                 void setStatic(const w3d::MeshData& m) override { world->setStatic(m); }
                 void setDynamic(const w3d::MeshData& m) override {
                     const auto* v = reinterpret_cast<const uint8_t*>(m.v.data());
@@ -520,9 +521,10 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     };
     // OGRE's scene objects belong to the scene manager, which Root destroys after this.
     std::unique_ptr<platform::OgreWorld> world;
-    if (diagnostic == "--billboard-check") {
+    if (diagnostic == "--floor-sprite-check" || diagnostic == "--billboard-check") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
-        platform::checkBillboardDepth(root, *target, *world, launch.screenshotPath);
+        if (diagnostic == "--floor-sprite-check") platform::checkFloorSprites(root, *target, *world, launch.screenshotPath);
+        else platform::checkBillboardDepth(root, *target, *world, launch.screenshotPath);
         return;
     }
     if (diagnostic == "--paint-check") {
@@ -684,7 +686,7 @@ int main(int argc, char** argv) {
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture" || mode == "--material-board" || mode == "--foliage-fixture";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
-    const bool canvas = mode == "--billboard-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
+    const bool canvas = mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
     if (worldCheck) {

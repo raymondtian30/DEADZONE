@@ -29,7 +29,7 @@ void GameUi::advanceCapture(const GameLaunch& launch, int frame, double dt) {
 void GameUi::draw(Canvas& canvas) {
     if (screen_ == Screen::Menu) menu_.draw(canvas, time_, game_.profile(), game_);
     else {
-        if (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused) game_.drawHUD(canvas);
+        if (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused) game_.drawHUD(canvas, true);
         if (screen_ == Screen::Paused) pause_.draw(canvas, game_.currentMapName());
         if (screen_ == Screen::Inventory) inventory_.draw(canvas, bag_);
         if (screen_ == Screen::Settings) settings_.draw(canvas, game_.settings());
