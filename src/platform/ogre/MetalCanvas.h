@@ -1,4 +1,8 @@
 #pragma once
+
+#include <memory>
+#include <mutex>
+#include <vector>
 #include "gfx/Canvas.h"
 #include "Compositor/OgreCompositorWorkspaceListener.h"
 #include <cstddef>
@@ -17,6 +21,9 @@ public:
     void rethrowPending();
     // Metal textures and vertex buffers created so far. Steady-state frames reuse pooled ones.
     std::size_t allocations() const;
+    // GPU time of each finished frame's command buffer (GPUEndTime - GPUStartTime, ms), oldest first, taken out of
+    // the pass. OGRE commits one command buffer per frame (P00), so this is the whole frame's GPU time (W09).
+    std::vector<double> takeGpuFrameMs();
 private:
     void workspacePosUpdate(Ogre::CompositorWorkspace*) override;
     void drawFrame();
@@ -26,4 +33,9 @@ private:
     Canvas canvas_;
     int width_{}, height_{};
     std::exception_ptr pending_;
+    struct GpuTimes {
+        std::mutex lock;
+        std::vector<double> ms;
+    };
+    std::shared_ptr<GpuTimes> gpuTimes_ = std::make_shared<GpuTimes>();
 };

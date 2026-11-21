@@ -55,7 +55,7 @@ private:
     void upload(Grid& grid, const char* name, const uint32_t* rgba, int w, int h, float cell);
     Ogre::Root& root_;
     Grid paint_, zones_;
-    float storey_ = 0, torch_ = 0, ambIn_[3]{}, fog_[4]{}, fogMax_ = 0;
+    float storey_ = 0, torch_ = 0, ambIn_[3]{}, fog_[4]{}, fogMax_ = 0, sunShadow_ = 1;
     bool fixtureFog_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
     size_t uploads_ = 0;

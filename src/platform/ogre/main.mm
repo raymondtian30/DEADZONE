@@ -6,6 +6,7 @@
 
 #include "Compositor/OgreCompositorManager2.h"
 #include "Compositor/OgreCompositorShadowNode.h"
+#include "Compositor/OgreCompositorShadowNodeDef.h"
 #include "OgreLight.h"
 #include "OgreAbiUtils.h"
 #include "OgreCamera.h"
@@ -30,6 +31,7 @@
 #include "AxisFixture.h"
 #include "MaterialBoard.h"
 #include "LightingCheck.h"
+#include "ShadowPlan.h"
 #include "WorldGroups.h"
 
 #include <algorithm>
@@ -377,6 +379,16 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
             if (last) {
                 const bool ok = images.writePng(launch.screenshotPath, *image);
                 platform::reportCapture(ok, launch.screenshotPath, frame + 1, cpuMs, warmup, wall, scales);
+                if (launch.perf) {
+                    // W09: GPU time per frame (the frame's Metal command buffer), warm-up frames dropped.
+                    std::vector<double> gpu = canvas.takeGpuFrameMs();
+                    if (gpu.size() > size_t(warmup)) gpu.erase(gpu.begin(), gpu.begin() + warmup);
+                    std::sort(gpu.begin(), gpu.end());
+                    if (!gpu.empty())
+                        std::cout << "GPU frame: median " << gpu[gpu.size() / 2] << " ms, p95 "
+                                  << gpu[gpu.size() * 95 / 100] << " ms over " << gpu.size() << " frames ("
+                                  << launch.shadowSplits << " shadow splits)\n";
+                }
                 std::cout << "Canvas allocations: " << canvas.allocations() << " total, "
                           << canvas.allocations() - firstHalfAllocations << " in the second half\n";
                 if (!ok) throw std::runtime_error("Could not export the Metal frame");
@@ -433,24 +445,30 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     auto* scene = root.createSceneManager(Ogre::ST_GENERIC, 1, "world");
     auto* camera = scene->createCamera("player");
     auto* compositor = root.getCompositorManager2();
+    // W09: the sun's shadow maps (ShadowPlan.h): PSSM out to legacy's 1,900 units, or one focused map, or none.
     Ogre::IdString shadowNode;
-    if (diagnostic == "--foliage-fixture" || diagnostic == "--light-shadow-check") {
+    const shadowplan::Plan shadows = shadowplan::plan(launch.shadowSplits);
+    if (shadows.splits > 0) {
         Ogre::ShadowNodeHelper::ShadowParam sun{};
-        sun.technique = Ogre::SHADOWMAP_FOCUSED;
-        sun.resolution[0] = {2048, 2048};
-        sun.addLightType(Ogre::Light::LT_DIRECTIONAL);
-        const bool cascades = diagnostic == "--light-shadow-check";
-        if (cascades) {
-            sun.technique = Ogre::SHADOWMAP_PSSM;
-            sun.numPssmSplits = 3;
-            sun.resolution[1] = sun.resolution[2] = {1024, 1024};
-            sun.atlasStart[1] = {0, 2048};
-            sun.atlasStart[2] = {1024, 2048};
+        sun.technique = shadows.splits == 1 ? Ogre::SHADOWMAP_FOCUSED : Ogre::SHADOWMAP_PSSM;
+        sun.numPssmSplits = uint8_t(std::max(2, shadows.splits));
+        for (int i = 0; i < shadows.splits; ++i) {
+            sun.atlasStart[i] = {shadows.start[i][0], shadows.start[i][1]};
+            sun.resolution[i] = {shadows.size[i], shadows.size[i]};
         }
-        shadowNode = "fixture-sun";
-        Ogre::ShadowNodeHelper::createShadowNodeWithSettings(compositor, metal->getCapabilities(),
-                                                             "fixture-sun", {sun}, false);
-        scene->setShadowFarDistance(cascades ? 2400 : 1800);
+        sun.addLightType(Ogre::Light::LT_DIRECTIONAL);
+        shadowNode = "sun-shadows";
+        Ogre::ShadowNodeHelper::createShadowNodeWithSettings(compositor, metal->getCapabilities(), "sun-shadows", {sun},
+                                                             false, 1024u, shadowplan::kLambda);
+        // W08's --light-shadow-check was recorded with cascades out to 2,400 units; everything else uses legacy's
+        // 1,900 (W09).
+        scene->setShadowFarDistance(diagnostic == "--light-shadow-check" ? 2400 : shadowplan::kFarDistance);
+        // W09: three times OGRE's per-material constant bias removed the acne rings PSSM left on flat ground (the
+        // foliage fixture's high-pass energy 1.24 -> 0.07) without detaching shadows; normal offset made no change.
+        compositor->validateAllNodes();
+        auto* def = compositor->getShadowNodeDefinitionNonConst("sun-shadows");
+        for (size_t i = 0; i < def->getNumShadowTextureDefinitions(); ++i)
+            def->getShadowTextureDefinitionNonConst(i)->constantBiasScale = shadowplan::kConstantBiasScale;
     }
     compositor->createBasicWorkspaceDef("world", Ogre::ColourValue(.10f,.15f,.19f), shadowNode);
     auto* workspace = compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);

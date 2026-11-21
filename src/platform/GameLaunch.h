@@ -12,6 +12,7 @@ enum class Screen { Menu, Playing, Paused, Settings, Inventory };
 struct GameLaunch {
     const char* screenshotPath = nullptr;
     bool fixedStep = false;
+    int shadowSplits = 3;   // Metal build: sun shadow splits (0 off, 1 focused, 2-4 PSSM); legacy ignores it (W09)
     int screenshotFrames = 120;
     GameOptions options;
     bool perf = false;

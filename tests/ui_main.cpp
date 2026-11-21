@@ -337,3 +337,10 @@ TEST(scripted_capture_applies_the_selected_kit_camera_and_world_state) {
 int main(int argc, char** argv) {
     return test::runTests(argc, argv);
 }
+
+TEST(the_launcher_takes_the_sun_shadow_split_count) {
+    platform::GameLaunch launch;
+    CHECK(launch.shadowSplits == 3);   // W09: three PSSM splits by default
+    const char* argv[] = {"fpsgame", "--shadow-splits", "1"};
+    CHECK(launch.parse(3, const_cast<char**>(argv)) && launch.shadowSplits == 1);
+}

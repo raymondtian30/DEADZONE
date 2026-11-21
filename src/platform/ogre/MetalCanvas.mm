@@ -1,5 +1,7 @@
 #import <Metal/Metal.h>
 #include "MetalCanvas.h"
+
+#include <utility>
 #include "StbFonts.h"
 #include "Compositor/OgreCompositorWorkspace.h"
 #include "OgreMetalDevice.h"
@@ -321,7 +323,22 @@ void MetalCanvasPass::rethrowPending() {
     if (auto error = std::exchange(pending_, nullptr)) std::rethrow_exception(error);
 }
 
+std::vector<double> MetalCanvasPass::takeGpuFrameMs() {
+    std::lock_guard<std::mutex> guard(gpuTimes_->lock);
+    return std::exchange(gpuTimes_->ms, {});
+}
+
 void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
+    Ogre::MetalDevice* device = nullptr;
+    window_.getCustomAttribute("MetalDevice", &device);
+    if (device && device->mCurrentCommandBuffer) {
+        std::shared_ptr<GpuTimes> times = gpuTimes_;
+        [device->mCurrentCommandBuffer addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
+            const double ms = (buffer.GPUEndTime - buffer.GPUStartTime) * 1000.0;
+            std::lock_guard<std::mutex> guard(times->lock);
+            if (times->ms.size() < 100000) times->ms.push_back(ms);
+        }];
+    }
     try {
         drawFrame();
     } catch (...) {

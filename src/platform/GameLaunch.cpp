@@ -53,6 +53,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             throwShot = true;
         } else if (std::strcmp(argv[i], "--center") == 0) {
             centerShot = true;
+        } else if (std::strcmp(argv[i], "--shadow-splits") == 0 && i + 1 < argc) {
+            shadowSplits = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--fixed-step") == 0) {
             fixedStep = true;
         } else if (std::strcmp(argv[i], "--perf") == 0) {

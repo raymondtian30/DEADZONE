@@ -53,6 +53,7 @@
 //   --classic                       draw the world with the old CPU raycaster instead of the GPU 3D renderer
 //   --weapon N                      start with weapon 0 rifle / 1 pistol (screenshots)
 //   --fixed-step                    advance screenshot simulation by exactly 1/60 second per frame
+//   --shadow-splits N               Metal build only: sun shadow splits, 0 off, 1 focused, 2-4 PSSM (default 3)
 //   --perf                          with --screenshot: print average ms per frame of each frame section (after 30 warm-up frames),
 //                                   each measured frame's wall time and the dynamic world scale it was drawn at
 

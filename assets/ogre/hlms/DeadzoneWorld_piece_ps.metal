@@ -159,6 +159,10 @@
     }
     @end
 	finalColour += pixelData.diffuse.xyz * inPs.dzGlow * midf_c( 1.7 );
+	@property( dz_grids && hlms_lights_directional && hlms_num_shadow_map_lights )
+	// W09: legacy sh = mix(1, shadow, sunShadow): soft or no sun shadows in fog, rain and at night.
+	fShadow = mix( midf_c( 1.0 ), fShadow, midf_c( passBuf.dzGrid1.z ) );
+	@end
 @end
 @end
 

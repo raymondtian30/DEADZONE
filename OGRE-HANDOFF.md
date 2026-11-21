@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W09 is next.
+W10 is next. W01–W09 are complete; see their completion records below.
 
 ## Dependency order and review checkpoints
 
@@ -591,3 +591,11 @@ The OGRE sun and hemisphere ambient now follow the game's View each frame (`worl
 ## W08 · Clustered room and street lamps and flashlight
 
 The Metal renderer uses the game's nearest 32 lamps and samples each surface's floor zone to select room or street lighting. The flashlight follows the view through the doorway. Both camera positions passed the pixel checks for lamp isolation, flashlight coverage and switching off. All 3,072 GPU cluster counts were recorded. Compound peaked at 13 lamps per cluster, and the overlap fixture reached 32. The [W08 record](docs/ogre/W08-clustered-lights.md) includes the doorway captures and GPU timings for all eight light, shadow and fog combinations. Next eligible block: **W09**.
+
+## W09 completion record · 2026-11-20
+
+The sun now casts three PSSM shadow splits out to legacy's 1,900 units, with 3×3 PCF and legacy's `sunShadow` strength (`dzGrid1.z`, set by W08's `WorldListener::setView`). Static glass casts none. `--shadow-splits N` selects 0–4 splits, and `--perf` prints the per-frame GPU time ([W09 record](docs/ogre/W09-shadows.md)).
+- **Fixtures:** near, far, indoor and foliage were compared with legacy. The shadow darkness matches (0.80 against legacy's 0.84).
+- **Acne:** PSSM's acne rings were fixed with three times the per-material constant bias, with no detachment.
+- **Split boundaries:** moving across them left no seams.
+- **Cost:** the splits cost 1.35, 0.90 and 0.81 ms of GPU time (3.07 ms in all) on layout 0's A07 view. A later series was bimodal, so a controlled measurement belongs to V07.

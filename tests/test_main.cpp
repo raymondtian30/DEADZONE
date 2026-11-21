@@ -45,6 +45,7 @@
 #include "platform/ogre/MaterialImages.h"
 #include "platform/ogre/MaterialBoard.h"
 #include "platform/ogre/WorldLighting.h"
+#include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
 #include "gfx/SoldierGpu.h"
@@ -12327,4 +12328,25 @@ TEST(ogre_world_light_follows_the_games_time_of_day) {
         return 0.2126f * l.sun[0] + 0.7152f * l.sun[1] + 0.0722f * l.sun[2];
     };
     CHECK(sunLum(0) > sunLum(1) && sunLum(1) > sunLum(2));
+}
+
+// ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
+TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
+    CHECK(shadowplan::plan(0).splits == 0 && shadowplan::plan(0).atlasWidth == 0);
+    for (int splits = 1; splits <= 4; ++splits) {
+        const shadowplan::Plan p = shadowplan::plan(splits);
+        CHECK(p.splits == splits && p.size[0] == 2048);
+        for (int i = 0; i < splits; ++i) {
+            CHECK(p.start[i][0] + p.size[i] <= p.atlasWidth && p.start[i][1] + p.size[i] <= p.atlasHeight);
+            for (int j = 0; j < i; ++j) {
+                const bool apart = p.start[i][0] >= p.start[j][0] + p.size[j] || p.start[j][0] >= p.start[i][0] + p.size[i] ||
+                                   p.start[i][1] >= p.start[j][1] + p.size[j] || p.start[j][1] >= p.start[i][1] + p.size[i];
+                CHECK_MSG(apart, "splits %d and %d overlap", i, j);
+            }
+        }
+    }
+    const shadowplan::Plan s12 = shadowplan::plan(3);   // S12: 2048 at (0,0), 1024 at (0,2048) and (1024,2048)
+    CHECK(s12.start[1][0] == 0 && s12.start[1][1] == 2048 && s12.start[2][0] == 1024 && s12.start[2][1] == 2048);
+    CHECK(s12.atlasWidth == 2048 && s12.atlasHeight == 3072);
+    CHECK(shadowplan::plan(9).splits == 4);
 }

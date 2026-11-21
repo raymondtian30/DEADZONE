@@ -92,6 +92,7 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
         hlms->registerHlms(pbs_);
     }
     pbs_->setListener(&grids_);   // the floor paint and zone grids (W06)
+    pbs_->setShadowSettings(Ogre::HlmsPbs::PCF_3x3);   // as legacy's 3x3 shadow filter (W09)
     // Photo materials load through OGRE's resource system (W04).
     std::filesystem::create_directories("build/ogre-textures");
     auto& resources = Ogre::ResourceGroupManager::getSingleton();
@@ -266,6 +267,7 @@ void OgreWorld::setLighting(const w3d::View& view) {
     sun_->setSpecularColour(l.sun[0], l.sun[1], l.sun[2]);
     sun_->setPowerScale(kPi);
     sun_->setDirection(vec(l.direction).normalisedCopy());
+    sun_->setCastShadows(true);
     scene_.setAmbientLight(Ogre::ColourValue(l.upper[0], l.upper[1], l.upper[2]) * kAmbient,
                            Ogre::ColourValue(l.lower[0], l.lower[1], l.lower[2]) * kAmbient, Ogre::Vector3::UNIT_Y);
 }
@@ -327,6 +329,7 @@ void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
             sub->mMaterialName = name;
             g.mesh->_setBounds(Ogre::Aabb::BOX_INFINITE, false);
             g.item = scene_.createItem(g.mesh);
+            g.item->setCastShadows(true);   // legacy draws the whole dynamic mesh, car glass too, into its shadow map (W09)
             node_->attachObject(g.item);
             ++dynamicAllocations_;
         }
@@ -398,6 +401,7 @@ void OgreWorld::setStatic(const w3d::MeshData& mesh) {
         // until W04) for its default datablock.
         sub->mMaterialName = name;
         Ogre::Item* item = scene_.createItem(meshPtr);
+        item->setCastShadows(name != "world/glass");   // legacy: static panes are not in its shadow pass (W09)
         node_->attachObject(item);
         static_.push_back({meshPtr, item, name, std::move(group)});
         ++stats_.groupsUploaded;
