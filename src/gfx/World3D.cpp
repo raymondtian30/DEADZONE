@@ -47,7 +47,6 @@ using procedural::clamp01;
 constexpr int kShadowSize = 2048;
 constexpr float kShadowHalf = 1900;   // shadow map covers this far around the eye
 constexpr float kShadowDepth = 3500;
-constexpr int kMaxLights = 32;
 
 // The material table (scales, photo names, painted and detile flags) is shared with the Metal build:
 // gfx/WorldMaterialTable.h.

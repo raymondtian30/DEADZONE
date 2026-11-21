@@ -17,6 +17,8 @@
 @property( dz_grids )
 @piece( custom_passBuffer )
 	float4 dzGrid0;   // xy: world units the paint grid's half covers; zw: the zone grid's
-	float4 dzGrid1;   // x: the storey (where the other floor's own floor lies)
+	float4 dzGrid1; // storey, maximum fixture fog fraction
+    float4 dzRoomTorch; // ambient RGB (display space), torch strength
+    float4 dzFog; // fixture fog RGB and density
 @end
 @end

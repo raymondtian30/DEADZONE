@@ -134,6 +134,68 @@
 
 @piece( custom_ps_preLights )
 @property( hlms_colour && !hlms_shadowcaster )
+    @property( dz_grids && hlms_uv_count1 )
+    float3 dzN = normalize(inPs.dzNormal);
+    float2 dzUV = saturate((inPs.dzPositionDetile.xy + dzN.xy * 8.0) / passBuf.dzGrid0.zw);
+    int2 dzSize = int2(dzZones.get_width(), dzZones.get_height() / 2);
+    int2 dzCell = min(int2(dzUV * float2(dzSize)), dzSize - 1);
+    if (inPs.dzMat > 63.5) dzCell.y += dzSize.y;
+    float3 dzZone = dzTexel(dzZones, dzCell).rgb;
+    float dzAO = 1.0;
+    @property( !alpha_test_shadow_caster_only )
+    if (abs(dzN.z) < 0.3) {
+        float z = fract((inPs.dzPositionDetile.z + 682.0) / 170.5) * 170.5;
+        float corner = mix(0.5, 1.0, smoothstep(0.0, 26.0, z));
+        if (dzZone.r > 0.5) corner *= mix(0.62, 1.0, smoothstep(0.0, 22.0, 170.0 - z));
+        dzAO = mix(1.0, corner, 0.55 + 0.45 * dzZone.r);
+    }
+    @end
+    float3 dzLocal = 0.0;
+    if (passBuf.dzRoomTorch.w > 0) {
+        float dist = length(inPs.pos);
+        float3 ray = inPs.pos / max(dist, 0.001);
+        float beam = smoothstep(0.90, 0.975, -ray.z) * pow(saturate(1.0 - dist / 1200.0), 1.5);
+        dzLocal = float3(1.0, 0.97, 0.9) * (1.5 * passBuf.dzRoomTorch.w * beam * max(dot(float3(pixelData.normal), -ray), 0.25));
+    }
+    @end
 	finalColour += pixelData.diffuse.xyz * inPs.dzGlow * midf_c( 1.7 );
+@end
+@end
+
+// W08. OGRE bins and transforms the point lights. Only scan this fragment's cluster.
+@property( dz_grids && hlms_colour && hlms_uv_count1 && hlms_forwardplus && !hlms_shadowcaster )
+@undefpiece( forward3dLighting )
+@piece( forward3dLighting )
+    @insertpiece( forward3dHeader )
+    const uint dzCount = bufferFetch1(f3dGrid, int(sampleOffset));
+    for (uint i = 0; i < dzCount; ++i) {
+        uint idx = bufferFetch1(f3dGrid, int(sampleOffset + 3u + i));
+        float3 delta = readOnlyFetch(f3dLightList, int(idx)).xyz - inPs.pos;
+        float dist = length(delta);
+        float4 attenuation = readOnlyFetch(f3dLightList, int(idx + 3u));
+        float side = attenuation.y > 0.5 ? dzZone.r : 1.0 - dzZone.r;
+        float falloff = saturate(1.0 - dist * attenuation.w) * side;
+        float ndl = saturate(dot(float3(pixelData.normal), delta / max(dist, 0.001)));
+        dzLocal += readOnlyFetch(f3dLightList, int(idx + 1u)).rgb * (falloff * falloff * (0.35 + 0.65 * ndl));
+    }
+    finalColour += pixelData.diffuse.xyz * midf3_c(3.14159 * dzLinear(dzLocal));
+@end
+@end
+
+@property( dz_grids && hlms_colour && hlms_uv_count1 && ambient_hemisphere && !hlms_shadowcaster )
+@undefpiece( DoAmbientLighting )
+@piece( DoAmbientLighting )
+    float3 dzUpper = mix(passBuf.ambientUpperHemi.xyz, dzLinear(passBuf.dzRoomTorch.rgb * dzZone.b), dzZone.r);
+    float3 dzLower = mix(passBuf.ambientLowerHemi.xyz, dzLinear(0.24 * passBuf.dzRoomTorch.rgb * dzZone.b), dzZone.r);
+    float scale = pow(dzZone.g * dzAO, 2.2);
+    pixelData.envColourD += midf3_c(mix(dzLower, dzUpper, float(ambientWD)) * scale);
+    pixelData.envColourS += midf3_c(mix(dzLower, dzUpper, float(ambientWS)) * scale);
+@end
+@end
+
+@property( dz_fixture_fog && !hlms_shadowcaster )
+@piece( custom_ps_posExecution )
+    float dzFogWeight = min(passBuf.dzGrid1.y, length(inPs.pos) * passBuf.dzFog.w);
+    outPs_colour0.xyz = mix(outPs_colour0.xyz, midf3_c(pow(passBuf.dzFog.rgb, float3(2.2))), midf_c(dzFogWeight));
 @end
 @end

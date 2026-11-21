@@ -29,6 +29,7 @@
 #include "OgreWorld.h"
 #include "AxisFixture.h"
 #include "MaterialBoard.h"
+#include "LightingCheck.h"
 #include "WorldGroups.h"
 
 #include <algorithm>
@@ -426,21 +427,30 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     options["parentWindowHandle"] = std::to_string(reinterpret_cast<uintptr_t>(
         (__bridge void*)info.info.cocoa.window.contentView));
     options["gamma"] = "true";
-    options["vsync"] = "true";
+    const bool lightCheck = diagnostic == "--light-check" || diagnostic == "--light-shadow-check";
+    options["vsync"] = lightCheck ? "false" : "true";
     auto* target = root.createRenderWindow("DEADZONE Metal", width, height, false, &options);
     auto* scene = root.createSceneManager(Ogre::ST_GENERIC, 1, "world");
     auto* camera = scene->createCamera("player");
     auto* compositor = root.getCompositorManager2();
     Ogre::IdString shadowNode;
-    if (diagnostic == "--foliage-fixture") {
+    if (diagnostic == "--foliage-fixture" || diagnostic == "--light-shadow-check") {
         Ogre::ShadowNodeHelper::ShadowParam sun{};
         sun.technique = Ogre::SHADOWMAP_FOCUSED;
         sun.resolution[0] = {2048, 2048};
         sun.addLightType(Ogre::Light::LT_DIRECTIONAL);
-        shadowNode = "foliage-sun";
+        const bool cascades = diagnostic == "--light-shadow-check";
+        if (cascades) {
+            sun.technique = Ogre::SHADOWMAP_PSSM;
+            sun.numPssmSplits = 3;
+            sun.resolution[1] = sun.resolution[2] = {1024, 1024};
+            sun.atlasStart[1] = {0, 2048};
+            sun.atlasStart[2] = {1024, 2048};
+        }
+        shadowNode = "fixture-sun";
         Ogre::ShadowNodeHelper::createShadowNodeWithSettings(compositor, metal->getCapabilities(),
-                                                             "foliage-sun", {sun}, false);
-        scene->setShadowFarDistance(1800);
+                                                             "fixture-sun", {sun}, false);
+        scene->setShadowFarDistance(cascades ? 2400 : 1800);
     }
     compositor->createBasicWorkspaceDef("world", Ogre::ColourValue(.10f,.15f,.19f), shadowNode);
     auto* workspace = compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);
@@ -473,6 +483,12 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     };
     // OGRE's scene objects belong to the scene manager, which Root destroys after this.
     std::unique_ptr<platform::OgreWorld> world;
+    if (lightCheck) {
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        platform::checkLighting(root, *target, *scene, *camera, *world, launch.screenshotPath,
+                                diagnostic == "--light-shadow-check");
+        return;
+    }
     if (diagnostic == "--material-board") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         w3d::MeshData board;
@@ -616,7 +632,7 @@ int main(int argc, char** argv) {
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture" || mode == "--material-board" || mode == "--foliage-fixture";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
-    const bool canvas = axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
+    const bool canvas = mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
     if (worldCheck) {

@@ -5,6 +5,7 @@
 // their sizes and the storey height to the pass buffer; assets/ogre/hlms reads them.
 
 #include "OgreHlmsListener.h"
+#include "gfx/World3D.h"
 
 #include <cstdint>
 #include <vector>
@@ -26,7 +27,8 @@ public:
     // As w3d::WorldMeshSink: two stacked grids (this floor, then the other floor), `cell` map units per texel.
     void setPaint(const uint32_t* rgba, int w, int h, float cell);
     void setZones(const uint32_t* rgba, int w, int h, float cell);
-    void setStorey(float storey) { storey_ = storey; }   // where the other floor's own floor lies (View::storey)
+    void setView(const w3d::View& view);
+    void setFixtureFog(bool enabled) { fixtureFog_ = enabled; }
     size_t uploads() const { return uploads_; }
 
     uint16_t getNumExtraPassTextures(const Ogre::HlmsPropertyVec& properties, bool casterPass) const override;
@@ -53,7 +55,8 @@ private:
     void upload(Grid& grid, const char* name, const uint32_t* rgba, int w, int h, float cell);
     Ogre::Root& root_;
     Grid paint_, zones_;
-    float storey_ = 0;
+    float storey_ = 0, torch_ = 0, ambIn_[3]{}, fog_[4]{}, fogMax_ = 0;
+    bool fixtureFog_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
     size_t uploads_ = 0;
 };

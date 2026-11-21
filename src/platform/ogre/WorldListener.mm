@@ -11,6 +11,7 @@
 #include "OgreTextureGpu.h"
 #include "OgreTextureGpuManager.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace platform {
@@ -61,6 +62,15 @@ void WorldListener::upload(Grid& grid, const char* name, const uint32_t* rgba, i
     ++uploads_;
 }
 
+void WorldListener::setView(const w3d::View& view) {
+    storey_ = view.storey;
+    torch_ = view.flashlight;
+    std::copy_n(view.ambIn, 3, ambIn_);
+    std::copy_n(view.fog, 3, fog_);
+    fog_[3] = view.fogPerUnit;
+    fogMax_ = view.fogMax;
+}
+
 void WorldListener::setPaint(const uint32_t* rgba, int w, int h, float cell) { upload(paint_, "world/paint", rgba, w, h, cell); }
 void WorldListener::setZones(const uint32_t* rgba, int w, int h, float cell) { upload(zones_, "world/zones", rgba, w, h, cell); }
 
@@ -82,12 +92,15 @@ void WorldListener::propertiesMergedPreGenerationStep(Ogre::Hlms* hlms, const Og
 
 void WorldListener::preparePassHash(const Ogre::CompositorShadowNode*, bool casterPass, bool, Ogre::SceneManager*,
                                     Ogre::Hlms* hlms) {
-    if (!casterPass) hlms->_setProperty(kGrids, 1);
+    if (!casterPass) {
+        hlms->_setProperty(kGrids, 1);
+        hlms->_setProperty("dz_fixture_fog", fixtureFog_);
+    }
 }
 
 uint32_t WorldListener::getPassBufferSize(const Ogre::CompositorShadowNode*, bool casterPass, bool,
                                           Ogre::SceneManager*) const {
-    return casterPass ? 0u : 32u;
+    return casterPass ? 0u : 64u;
 }
 
 float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool casterPass, bool, Ogre::SceneManager*,
@@ -99,10 +112,12 @@ float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool 
     *p++ = zones_.w * zones_.cell;
     *p++ = float(std::max(1, zones_.h / 2)) * zones_.cell;
     *p++ = storey_;
+    *p++ = fogMax_;
     *p++ = 0;
     *p++ = 0;
-    *p++ = 0;
-    return p;
+    p = std::copy_n(ambIn_, 3, p);
+    *p++ = torch_;
+    return std::copy_n(fog_, 4, p);
 }
 
 void WorldListener::hlmsTypeChanged(bool casterPass, Ogre::CommandBuffer* commandBuffer, const Ogre::HlmsDatablock*,

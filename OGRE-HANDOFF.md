@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W06 is next.
+W09 is next.
 
 ## Dependency order and review checkpoints
 
@@ -587,3 +587,7 @@ Floor paint and zone grids reach the OGRE world through `Game::syncFloorGrids` a
 ## W07 implementation record · 2026-11-20 (branch `ogre-w05-w07`)
 
 The OGRE sun and hemisphere ambient now follow the game's View each frame (`worldlighting::fromView`, `OgreWorld::setLighting`), replacing W04's fixed test light ([W07 record](docs/ogre/W07-sun.md)). The headless test records the day, dusk and night values. The Metal day, dusk and night fixtures were compared with legacy. Ambient ×1 (not ×π) matches legacy's ground brightness at day and night. Dusk is still brighter until shadows (W09) and occlusion (W08) arrive. W07 is complete. Next eligible block: **W08**.
+
+## W08 · Clustered room and street lamps and flashlight
+
+The Metal renderer uses the game's nearest 32 lamps and samples each surface's floor zone to select room or street lighting. The flashlight follows the view through the doorway. Both camera positions passed the pixel checks for lamp isolation, flashlight coverage and switching off. All 3,072 GPU cluster counts were recorded. Compound peaked at 13 lamps per cluster, and the overlap fixture reached 32. The [W08 record](docs/ogre/W08-clustered-lights.md) includes the doorway captures and GPU timings for all eight light, shadow and fog combinations. Next eligible block: **W09**.

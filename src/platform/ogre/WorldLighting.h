@@ -14,6 +14,19 @@
 
 namespace worldlighting {
 
+constexpr size_t kMaxLamps = w3d::kMaxLights;
+constexpr unsigned kClusterWidth = 16, kClusterHeight = 8, kClusterSlices = 24;
+
+struct Lamp {
+    ogrespace::V3 position;
+    float reach;
+    bool indoor;
+};
+
+inline Lamp lamp(const w3d::PointLight& p) {
+    return {ogrespace::toOgre(p.x, p.y, p.z), std::abs(p.radius), p.radius < 0};
+}
+
 struct Light {
     ogrespace::V3 direction;          // OGRE space, the way the light travels (away from the sun)
     float sun[3], upper[3], lower[3];  // linear colours

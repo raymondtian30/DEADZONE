@@ -101,6 +101,8 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
         resources.initialiseResourceGroup("DeadzoneWorld", false);
     }
     node_ = scene_.getRootSceneNode()->createChildSceneNode();
+    scene_.setForwardClustered(true, worldlighting::kClusterWidth, worldlighting::kClusterHeight,
+                               worldlighting::kClusterSlices, worldlighting::kMaxLamps, 0, 0, 5, 2000);
     // The sun (W07: set from the game's View each frame in setCamera).
     sun_ = scene_.createLight();
     sunNode_ = scene_.getRootSceneNode()->createChildSceneNode();
@@ -216,6 +218,12 @@ void OgreWorld::ensureDatablock(const std::string& name) {
 
 OgreWorld::~OgreWorld() {
     if (pbs_->getListener() == &grids_) pbs_->setListener(nullptr);
+    for (auto* light : lamps_) {
+        auto* node = light->getParentSceneNode();
+        node->detachObject(light);
+        scene_.destroyLight(light);
+        scene_.destroySceneNode(node);
+    }
     sunNode_->detachObject(sun_);
     scene_.destroyLight(sun_);
     scene_.destroySceneNode(sunNode_);
@@ -228,6 +236,27 @@ OgreWorld::~OgreWorld() {
 void OgreWorld::setLighting(const w3d::View& view) {
     // W07: the game's sun and sky light (WorldLighting.h). OGRE folds 1/pi into the diffuse colour (kD) for direct
     // light, so the sun carries pi to give legacy's albedo * light.
+    grids_.setView(view);
+    const size_t count = std::min(view.lights.size(), worldlighting::kMaxLamps);
+    while (lamps_.size() < count) {
+        auto* light = scene_.createLight();
+        light->setType(Ogre::Light::LT_POINT);
+        light->setCastShadows(false);
+        scene_.getRootSceneNode()->createChildSceneNode()->attachObject(light);
+        lamps_.push_back(light);
+    }
+    for (size_t i = 0; i < lamps_.size(); ++i) {
+        auto* light = lamps_[i];
+        light->setVisible(i < count);
+        if (i >= count) continue;
+        const auto& source = view.lights[i];
+        const auto lamp = worldlighting::lamp(source);
+        light->getParentSceneNode()->setPosition(vec(lamp.position));
+        light->setDiffuseColour(source.r, source.g, source.b);
+        // The world piece evaluates legacy's falloff. OGRE clusters by unsigned range;
+        // the unused linear coefficient carries the room/street flag into the light list.
+        light->setAttenuation(lamp.reach, 1, lamp.indoor ? 1 : 0, 0);
+    }
     const worldlighting::Light l = worldlighting::fromView(view);
     constexpr float kPi = 3.14159265f;
     // The ambient path does not fold in 1/pi: ambient x 1 matched legacy's ground brightness at day (108,95,77 vs
@@ -242,7 +271,6 @@ void OgreWorld::setLighting(const w3d::View& view) {
 }
 
 void OgreWorld::setCamera(const w3d::View& view) {
-    grids_.setStorey(view.storey);
     setLighting(view);
     const ogrespace::Basis b = ogrespace::cameraBasis(view);
     camera_.setPosition(vec(ogrespace::toOgre(view.ex, view.ey, view.ez)));

@@ -12280,6 +12280,15 @@ TEST(ogre_floor_grids_stack_each_floor_without_bleeding_and_resend_only_on_chang
 }
 
 // ---- W07: the game's sun and sky light as OGRE lights (platform/ogre/WorldLighting.h)
+TEST(ogre_cluster_lamps_use_game_positions_positive_reach_and_separate_room_and_street) {
+    for (float radius : {-160.f, 160.f}) {
+        auto lamp = worldlighting::lamp({30, 50, 12, radius, 1, 0.7f, 0.4f});
+        CHECK(lamp.position.x == 30 && lamp.position.y == 12 && lamp.position.z == 50);
+        CHECK(lamp.reach == 160 && lamp.indoor == (radius < 0));
+    }
+    CHECK(worldlighting::kMaxLamps == 32);
+}
+
 TEST(ogre_world_light_follows_the_games_time_of_day) {
     for (int time : {0, 1, 2}) {
         GameOptions o = GameTest::options(0, 1, false);

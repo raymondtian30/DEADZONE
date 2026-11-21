@@ -2226,7 +2226,7 @@ void Game::fillWorldView(w3d::View& v) const {
     }
     std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
     v.lights.clear();
-    for (size_t i = 0; i < near.size() && i < 32; i++) {
+    for (size_t i = 0; i < near.size() && i < w3d::kMaxLights; i++) {
         v.lights.push_back(near[i].l);
     }
 }

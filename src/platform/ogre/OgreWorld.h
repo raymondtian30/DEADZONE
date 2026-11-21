@@ -47,6 +47,7 @@ public:
     // W06: floor paint and zones (two stacked grids each), read by the world's PBS pieces through WorldListener.
     void setPaint(const uint32_t* rgba, int w, int h, float cell) override { grids_.setPaint(rgba, w, h, cell); }
     void setZones(const uint32_t* rgba, int w, int h, float cell) override { grids_.setZones(rgba, w, h, cell); }
+    void setFixtureFog(bool enabled) { grids_.setFixtureFog(enabled); }
     size_t gridUploads() const { return grids_.uploads(); }
 
     struct Stats {
@@ -87,6 +88,7 @@ private:
     Ogre::HlmsUnlit* unlit_ = nullptr;
     Ogre::HlmsPbs* pbs_ = nullptr;
     WorldListener grids_;
+    std::vector<Ogre::Light*> lamps_;
     Ogre::Light* sun_ = nullptr;   // the game's sun (W07)
     Ogre::SceneNode* sunNode_ = nullptr;
     Ogre::SceneNode* node_ = nullptr;
