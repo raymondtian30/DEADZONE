@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. Next eligible block is E02.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. Next eligible block is E03.
 
 ## Dependency order and review checkpoints
 
@@ -657,3 +657,7 @@ The lighting diagnostic now takes one shadow plan: `--light-check` renders with 
 ## E01 · Depth-consumer inventory
 
 Traced all source call sites of the three named helpers and the related pixel test, including the actor rasterizer, helicopter ropes, weather and HUD interaction paths. The [inventory](docs/ogre/E01-depth-consumers.md) assigns each a scene-depth or gameplay-visibility replacement. Next block is E02.
+
+## E02 · Shared-depth billboard
+
+`build/fpsgame-ogre --billboard-check build/e02` submitted an upright dynamic quad behind static wall geometry. At 2400 × 1600 its visible green pixel counts (left/right) were 76,800/76,800 unobstructed, 0/0 behind the full wall, and 0/76,800 at the wall edge. The [three Metal captures](docs/ogre/E02-billboard.jpg) show the full, hidden and half-visible sprite. The headless rotation/floor-height check passed (7 checks). Next block is E03.

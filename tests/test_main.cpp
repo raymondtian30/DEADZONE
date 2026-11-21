@@ -49,6 +49,7 @@
 #include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
+#include "gfx/WorldBillboard.h"
 #include "gfx/SoldierGpu.h"
 #include "gfx/Raster3D.h"
 #include "world/MapGenerator.h"
@@ -12447,5 +12448,16 @@ TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
         std::printf("    layout %d: %zu placements of %zu model files (%zu file/size shapes); %zu of %zu triangles "
                     "instanced\n", layout, models.size(), files.size(), shapes.size(), full.idx.size() / 3 - staticTriangles,
                     full.idx.size() / 3);
+    }
+}
+
+TEST(ogre_billboard_faces_the_camera_and_stands_on_its_floor) {
+    w3d::MeshData mesh;
+    w3d::billboard(mesh, 20, 30, -170, 8, 12, 1.57079632679, 0xffffff);
+    CHECK(mesh.v.size() == 4 && mesh.idx.size() == 6);
+    CHECK(mesh.v[0].x == 24 && mesh.v[2].x == 16);
+    CHECK(mesh.v[0].z == -170 && mesh.v[2].z == -158);
+    for (const auto& vertex : mesh.v) {
+        CHECK(vertex.y == 30 && std::abs(vertex.nx) < 1e-5 && vertex.ny == -1);
     }
 }
