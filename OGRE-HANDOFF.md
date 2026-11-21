@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 review and W13 (a–d) are complete. Next eligible repair is W12a (instance lighting coordinates).
+W12a and W13 (a–d) are complete. Next eligible repair is W12b (paint and blood normalization).
 
 ## Dependency order and review checkpoints
 
@@ -637,3 +637,7 @@ The stripes on layout 6's ceiling were PBS ambient specular. Fresnel brightens i
 ## W13d decision · 2026-11-21
 
 The band on layout 0's ground is legacy's broad variation term (a 476-unit value-noise lattice), reproduced exactly. It disappears when that term is set to 1. Legacy shows it at dusk, but clips 80% of this ground to white by day. No renderer change. The exposure difference belongs to F04. See the [W13d record](docs/ogre/W13d-ground.md). With this, W13 is complete. Next eligible block is W12a.
+
+## W12a · 2026-11-21
+
+World grid lookups now receive each instance’s world position and inverse-transpose normal. The Metal fixture `--instance-light-check build/w12a` draws nonuniformly scaled boulders on opposite sides of a room boundary, with alternating ambient bands to exercise the normal offset. Both probes matched baked geometry with zero mean green-channel error. Swapping zones changed their means by 36.73 and 40.15 levels. Restoring the original shader failed the fixture, as did restoring only the local-space normal (4.28 levels of error). The OGRE headless tests passed (20/20), and independent focused re-review accepted W12a. Next eligible block is W12b.

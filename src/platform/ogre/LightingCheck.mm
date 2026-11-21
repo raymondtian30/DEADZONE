@@ -6,6 +6,7 @@
 #include "WorldLighting.h"
 #include "audio/Audio.h"
 #include "game/Game.h"
+#include "gfx/WorldModel.h"
 #include "OgreCamera.h"
 #include "OgreForwardPlusBase.h"
 #include "OgreMetalDevice.h"
@@ -130,6 +131,71 @@ void logClusters(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& came
 }
 
 } // namespace
+
+// Compare the two submission paths under the same camera, then swap the room/street
+// zones to prove both sampled regions actually contain zone-lit model pixels.
+void checkInstanceLighting(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    const std::string file = "assets/models/world/boulder_01.mdl";
+    std::vector<w3d::ModelPlacement> models{
+        {file, 420, 440, 12, 550, 506, 114, false},
+        {file, 650, 440, 12, 780, 506, 114, false}
+    };
+    w3d::MeshData baked;
+    for (const auto& p : models)
+        if (!worldmodel::append(baked, file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, false))
+            throw std::runtime_error("Missing instance test model");
+    w3d::View view;
+    view.ex = 600; view.ey = 140; view.ez = 80;
+    view.yaw = 1.57079632679; view.pitch = -0.07;
+    std::fill_n(view.sunCol, 3, 0.0f);
+    std::fill_n(view.ambOut, 3, 0.15f);
+    std::fill_n(view.ambIn, 3, 0.95f);
+    world.setCamera(view);
+    // Alternating narrow ambient bands also exercise the eight-unit normal offset in the zone lookup.
+    constexpr int width = 120, cell = 10;
+    std::vector<uint32_t> zones(width * 2 * width);
+    for (size_t i = 0; i < zones.size(); ++i) {
+        const int column = i % width;
+        zones[i] = 0xffff0000u | (column % 2 ? 0xff00u : 0x6000u) | (column >= width / 2 ? 255u : 0u);
+    }
+    world.setZones(zones.data(), width, 2 * width, cell);
+    auto capture = [&](const char* name) {
+        root.renderOneFrame();
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = MetalScreenshots(root, window).readComposedFrame();
+        if (!image || !StbImages().writePng(directory + "/" + name + ".png", *image))
+            throw std::runtime_error("Instance lighting capture failed");
+        return std::move(*image);
+    };
+    world.setStatic(baked);
+    const Image reference = capture("baked");
+    world.setStatic({});
+    world.setModels(models);
+    const Image instances = capture("instances");
+    for (uint32_t& zone : zones) zone ^= 255;
+    world.setZones(zones.data(), width, 2 * width, cell);
+    const Image swapped = capture("zones-swapped");
+    for (const auto& p : models) {
+        double x, y;
+        if (!ogrespace::legacyPixel(view, (p.x0+p.x1)/2, (p.y0+p.y1)/2, (p.z0+p.z1)/2, x, y))
+            throw std::runtime_error("Instance probe behind camera");
+        const int cx = int(x * reference.width / view.w), cy = int(y * reference.height / view.h);
+        const int radius = reference.height / 30;
+        double error = 0, contrast = 0;
+        for (int dy = -radius; dy <= radius; ++dy)
+            for (int dx = -radius; dx <= radius; ++dx) {
+                const size_t i = 4 * ((cy + dy) * reference.width + cx + dx) + 1;
+                error += std::abs(int(instances.pixels.at(i)) - reference.pixels.at(i));
+                contrast += std::abs(int(instances.pixels.at(i)) - swapped.pixels.at(i));
+            }
+        const int samples = (2 * radius + 1) * (2 * radius + 1);
+        std::cout << "Instance x=" << p.x0 << " baked mean error " << error/samples
+                  << ", zone swap " << contrast/samples << '\n';
+        if (error/samples > 1 || contrast/samples < 5)
+            throw std::runtime_error("Baked/instanced zone lighting mismatch");
+    }
+}
 
 void checkLighting(Ogre::Root& root, Ogre::Window& window, Ogre::SceneManager& scene, Ogre::Camera& camera,
                    OgreWorld& world, const std::string& directory, bool shadows) {

@@ -9,9 +9,12 @@
 @property( hlms_colour && !hlms_shadowcaster )
 	outVs.dzColour = midf4_c( input.colour );
 	@property( hlms_uv_count1 )
-		outVs.dzPositionDetile = float4( input.position.xzy, input.uv1.w );
-        @property( detail_map0 )outVs.dzUp = input.normal.y;@end
-		outVs.dzNormal = input.normal.xzy;   // W06
+		outVs.dzPositionDetile = float4( worldPos.xzy, input.uv1.w );
+        // PBS already applies the inverse-transpose instance transform to the view-space normal.
+        // Undo the rigid camera rotation before looking up world-space paint, zones and wall AO.
+        float3 dzWorldNormal = mul(float3(outVs.normal), transpose(toFloat3x3(passBuf.view)));
+        outVs.dzNormal = dzWorldNormal.xzy;
+        @property( detail_map0 )outVs.dzUp = dzWorldNormal.y;@end
 		outVs.dzMat = input.uv1.x;           // W06: 64 and up is the other floor
 		outVs.dzGlow = midf_c( input.uv1.y );
 	@else
