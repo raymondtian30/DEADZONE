@@ -72,6 +72,24 @@ int textureIndex(const std::string& path) {
 
 const std::vector<std::string>& texturePaths() { return paths; }
 
+namespace {
+thread_local std::vector<w3d::ModelPlacement>* recording = nullptr;
+} // namespace
+
+Recorder::Recorder(std::vector<w3d::ModelPlacement>* out) { recording = out; }
+Recorder::~Recorder() { recording = nullptr; }
+
+bool modelSize(const std::string& file, float out[3]) {
+    auto it = cache.find(file);
+    if (it == cache.end()) {
+        Model loaded;
+        if (!load(file, loaded)) return false;
+        it = cache.emplace(file, std::move(loaded)).first;
+    }
+    for (int i = 0; i < 3; ++i) out[i] = it->second.size[i];
+    return true;
+}
+
 bool append(w3d::MeshData& dst, const std::string& path, float x0, float y0, float z0,
             float x1, float y1, float z1, bool lod, bool solidOnly) {
     const std::string file = lod ? path.substr(0, path.size() - 4) + "_lod.mdl" : path;
@@ -84,6 +102,10 @@ bool append(w3d::MeshData& dst, const std::string& path, float x0, float y0, flo
     const Model& model = it->second;
     const float sx = (x1 - x0) / model.size[0], sy = (y1 - y0) / model.size[1], sz = (z1 - z0) / model.size[2];
     if (sx <= 0 || sy <= 0 || sz <= 0) return false;
+    if (recording) {
+        recording->push_back({file, x0, y0, z0, x1, y1, z1, solidOnly});
+        return true;
+    }
     for (const Part& part : model.parts) {
         if (solidOnly && part.cut) continue;
         const int layer = textureIndex(part.color);

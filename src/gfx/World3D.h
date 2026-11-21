@@ -115,6 +115,14 @@ struct View {
     float mapW = 4800, mapH = 3600;
 };
 
+// A scanned model placed in the world (W10): the .mdl file (its LOD already chosen) fitted into a box, as
+// worldmodel::append would bake it. A renderer that instances models takes these instead of baked triangles.
+struct ModelPlacement {
+    std::string file;
+    float x0, y0, z0, x1, y1, z1;
+    bool solidOnly;   // the model's cut-out parts left out
+};
+
 // The meshes a world renderer is given. The Metal build's OGRE world takes only these; the legacy GPU renderer
 // below also draws and reads back frames.
 class WorldMeshSink {
@@ -122,6 +130,10 @@ public:
     virtual ~WorldMeshSink() = default;
     virtual void setStatic(const MeshData& m) = 0;    // the level: rebuilt only when it changes
     virtual void setDynamic(const MeshData& m) = 0;   // things that move (doors), every frame
+    // W10: a sink that instances scanned models gets them as placements (setModels, sent with each static mesh,
+    // which then leaves them out); otherwise their triangles are baked into the static mesh.
+    virtual bool wantsModelInstances() const { return false; }
+    virtual void setModels(const std::vector<ModelPlacement>&) {}
     // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
     virtual void setPaint(const uint32_t*, int, int, float) {}   // h rows of this floor, then h rows of the other floor
     // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).

@@ -55,6 +55,21 @@ struct GameTest {
         sink.out = &out;
         return game.syncStaticMesh(sink);
     }
+    // The level as an instancing renderer receives it (W10): the static mesh without scanned models, and the
+    // models as placements.
+    bool syncInstancedInto(w3d::MeshData& out, std::vector<w3d::ModelPlacement>& models) {
+        struct Sink final : w3d::WorldMeshSink {
+            w3d::MeshData* out = nullptr;
+            std::vector<w3d::ModelPlacement>* models = nullptr;
+            bool wantsModelInstances() const override { return true; }
+            void setModels(const std::vector<w3d::ModelPlacement>& m) override { *models = m; }
+            void setStatic(const w3d::MeshData& m) override { *out = m; }
+            void setDynamic(const w3d::MeshData&) override {}
+        } sink;
+        sink.out = &out;
+        sink.models = &models;
+        return game.syncStaticMesh(sink);
+    }
     // Floor paint and zones as the Metal build receives them (Game::syncFloorGrids). False when nothing was sent.
     struct Grids {
         std::vector<uint32_t> paint, zones;

@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W10 is next. W01–W09 are complete; see their completion records below.
+W11 is next (W10's scanned-model family is done; see its completion record below).
 
 ## Dependency order and review checkpoints
 
@@ -599,3 +599,10 @@ The sun now casts three PSSM shadow splits out to legacy's 1,900 units, with 3×
 - **Acne:** PSSM's acne rings were fixed with three times the per-material constant bias, with no detachment.
 - **Split boundaries:** moving across them left no seams.
 - **Cost:** the splits cost 1.35, 0.90 and 0.81 ms of GPU time (3.07 ms in all) on layout 0's A07 view. A later series was bimodal, so a controlled measurement belongs to V07.
+
+## W10 completion record (scanned world models) · 2026-11-20
+
+Scanned models are now instanced: one mesh set per model file shared by every placement, through scaled nodes with PBS's accurate non-uniform-scale normals ([W10 record](docs/ogre/W10-instancing.md)).
+- **Metal checks:** `--world-check`, `--rebuild-check` and the visual comparison pass. Layout 0 has 383 placements of 16 models and about 50 draws per frame.
+- **Walking:** the OGRE side of a re-send fell from 5.4 to 3.3 ms (layout 0) and from 8.2 to 4.6 ms (layout 5).
+- **Still open:** the built-in repeated-prop family stays in W10.

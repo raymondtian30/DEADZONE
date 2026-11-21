@@ -97,6 +97,9 @@ void WorldListener::preparePassHash(const Ogre::CompositorShadowNode*, bool cast
         hlms->_setProperty(kGrids, 1);
         hlms->_setProperty("dz_fixture_fog", fixtureFog_);
     }
+    // W10: instanced scanned models are scaled non-uniformly; OGRE's adjugate normal matrix keeps their normals
+    // exact (legacy scales each normal by the inverse of the fit).
+    hlms->_setProperty("accurate_non_uniform_scaled_normals", 1);
 }
 
 uint32_t WorldListener::getPassBufferSize(const Ogre::CompositorShadowNode*, bool casterPass, bool,

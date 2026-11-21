@@ -2017,7 +2017,17 @@ bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
     }
     PERF_SCOPE("gpu static mesh rebuild");
     gpuSignature = sig;
-    buildWorldMesh(gpuStatic);
+    if (sink.wantsModelInstances()) {
+        // W10: scanned models as placements for an instancing renderer, left out of the static mesh.
+        std::vector<w3d::ModelPlacement> placed;
+        {
+            worldmodel::Recorder record(&placed);
+            buildWorldMesh(gpuStatic);
+        }
+        sink.setModels(placed);
+    } else {
+        buildWorldMesh(gpuStatic);
+    }
     sink.setStatic(gpuStatic);
     return true;
 }

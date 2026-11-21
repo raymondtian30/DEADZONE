@@ -73,9 +73,13 @@ bool checkWorldUpload(Audio& audio, Ogre::Root& root, platform::OgreWorld& world
     struct Tee final : w3d::WorldMeshSink {
         platform::OgreWorld* world = nullptr;
         w3d::MeshData copy;
+        std::vector<w3d::ModelPlacement> models;
+        bool wantsModelInstances() const override { return true; }
+        void setModels(const std::vector<w3d::ModelPlacement>& m) override { models = m; world->setModels(m); }
         void setStatic(const w3d::MeshData& m) override { copy = m; world->setStatic(m); }
         void setDynamic(const w3d::MeshData&) override {}
     } tee;
+    root.getRenderSystem()->setMetricsRecordingEnabled(true);
     tee.world = &world;
     bool ok = true;
     for (int layout = 0; layout <= 8; ++layout) {
@@ -142,6 +146,15 @@ bool checkWorldUpload(Audio& audio, Ogre::Root& root, platform::OgreWorld& world
         game.worldView(view);
         world.setCamera(view);
         if (!root.renderOneFrame()) throw std::runtime_error("Metal stopped during the world check");
+        // W10: every placement is an instance of its model's meshes; how OGRE batched them.
+        const auto ms = world.modelStats();
+        const auto& metrics = root.getRenderSystem()->getMetrics();
+        const bool instancedOk = ms.placements == tee.models.size() && ms.items >= ms.placements;
+        std::cout << "  models: " << ms.placements << " placements of " << ms.models << " models (" << ms.meshes
+                  << " meshes, " << ms.items << " items, " << ms.instancedTriangles << " instanced triangles); frame: "
+                  << metrics.mDrawCount << " draws, " << metrics.mInstanceCount << " instances "
+                  << (instancedOk ? "PASS" : "FAIL") << '\n';
+        match = match && instancedOk;
         std::cout << "layout " << layout << ": " << pieces.size() << " meshes, " << stats.sourceTriangles
                   << " source triangles, " << indices / 3 << " uploaded, " << stats.degenerate << " degenerate, "
                   << stats.flipped << " reoriented, " << stats.undecided << " undecided, " << stats.mixedMaterial << " mixed-material "
@@ -227,7 +240,10 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
         }
         const bool steady = world.dynamicAllocations() == allocationsAtHalf;
         const Sample now = sample();
-        const bool exact = now.meshes == now.items && now.items == world.uploaded().size() + world.dynamicGroups();
+        // Every Mesh belongs to the world, and every Item too (W10: model Items share their model's meshes).
+        const auto models = world.modelStats();
+        const bool exact = now.meshes == world.uploaded().size() + world.dynamicGroups() + models.meshes &&
+                           now.items == world.uploaded().size() + world.dynamicGroups() + models.items;
         if (step == kFirst) first = now;
         if (step == kTenth) tenth = now;
         std::cout << "level " << step + 1 << " (layout " << layouts[step] << (step == kLevels - 1 ? ", panes broken" : step < kFirst ? ", warm-up" : "")

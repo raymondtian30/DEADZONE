@@ -12350,3 +12350,38 @@ TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(s12.atlasWidth == 2048 && s12.atlasHeight == 3072);
     CHECK(shadowplan::plan(9).splits == 4);
 }
+
+// ---- W10: scanned models as instances (worldmodel::Recorder, WorldMeshSink::setModels)
+TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
+    for (int layout : {0, 5}) {
+        GameTest baked(layout, 1), instanced(layout, 1);
+        w3d::MeshData full, rest;
+        std::vector<w3d::ModelPlacement> models;
+        CHECK(baked.syncStaticMeshInto(full));
+        CHECK(instanced.syncInstancedInto(rest, models));
+        CHECK(!models.empty() && rest.idx.size() < full.idx.size());
+        const size_t staticTriangles = rest.idx.size() / 3;
+        // Bake the placements back in: the same triangles, per material key, as the baked level.
+        for (const w3d::ModelPlacement& p : models)
+            CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly));
+        const worldgroups::Reference a = worldgroups::reference(full), b = worldgroups::reference(rest);
+        CHECK(a.zeroArea == b.zeroArea && a.keys.size() == b.keys.size());
+        for (const auto& [key, c] : a.keys) {
+            const auto it = b.keys.find(key);
+            CHECK_MSG(it != b.keys.end() && it->second.triangles == c.triangles &&
+                          std::abs(it->second.sum - c.sum) <= 1e-9 * c.magnitude,
+                      "layout %d %s", layout, key.c_str());
+        }
+        // Repeated props: how many placements share a model and a size (one instanced mesh each).
+        std::set<std::string> shapes;
+        for (const auto& p : models)
+            shapes.insert(p.file + "|" + std::to_string(int(p.solidOnly)) + "|" + std::to_string(std::lround((p.x1 - p.x0) * 100)) +
+                          "x" + std::to_string(std::lround((p.y1 - p.y0) * 100)) + "x" +
+                          std::to_string(std::lround((p.z1 - p.z0) * 100)));
+        std::set<std::string> files;
+        for (const auto& p : models) files.insert(p.file);
+        std::printf("    layout %d: %zu placements of %zu model files (%zu file/size shapes); %zu of %zu triangles "
+                    "instanced\n", layout, models.size(), files.size(), shapes.size(), full.idx.size() / 3 - staticTriangles,
+                    full.idx.size() / 3);
+    }
+}

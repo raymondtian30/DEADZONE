@@ -218,6 +218,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
 }
 
 OgreWorld::~OgreWorld() {
+    setModels({});   // instances and model meshes
     if (pbs_->getListener() == &grids_) pbs_->setListener(nullptr);
     for (auto* light : lamps_) {
         auto* node = light->getParentSceneNode();
@@ -377,29 +378,9 @@ void OgreWorld::setStatic(const w3d::MeshData& mesh) {
     stats_.groupsKept = static_.size();
     const auto t2 = Clock::now();
     stats_.clearMs = ms(t1, t2);
-    Ogre::VaoManager* vaos = root_.getRenderSystem()->getVaoManager();
     for (auto& [name, group] : groups) {
-        // Placeholder look until W04: each group already has its own datablock, under its final name.
         ensureDatablock(name);
-        // keepAsShadow false: OGRE copies the data and the vectors stay ours.
-        auto* vb = vaos->createVertexBuffer(layout(), group.verts.size(), Ogre::BT_IMMUTABLE, group.verts.data(), false);
-        auto* ib = vaos->createIndexBuffer(Ogre::IndexBufferPacked::IT_32BIT, group.idx.size(), Ogre::BT_IMMUTABLE,
-                                           group.idx.data(), false);
-        auto* vao = vaos->createVertexArrayObject({vb}, ib, Ogre::OT_TRIANGLE_LIST);
-        Ogre::MeshPtr meshPtr = Ogre::MeshManager::getSingleton().createManual(
-            "world/static/" + std::to_string(++meshSerial_), Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
-        Ogre::SubMesh* sub = meshPtr->createSubMesh();
-        sub->mVao[Ogre::VpNormal].push_back(vao);
-        sub->mVao[Ogre::VpShadow].push_back(vao);
-        const Ogre::Vector3 lo(group.lo[0], group.lo[1], group.lo[2]), hi(group.hi[0], group.hi[1], group.hi[2]);
-        meshPtr->_setBounds(Ogre::Aabb::newFromExtents(lo, hi), false);
-        // The radius is measured from the mesh origin (the world origin here), so take the farthest corner.
-        meshPtr->_setBoundingSphereRadius(Ogre::Vector3(std::max(std::abs(lo.x), std::abs(hi.x)),
-                                                        std::max(std::abs(lo.y), std::abs(hi.y)),
-                                                        std::max(std::abs(lo.z), std::abs(hi.z))).length());
-        // Name the datablock on the submesh: with none, the Item would ask the default Hlms (PBS, not registered
-        // until W04) for its default datablock.
-        sub->mMaterialName = name;
+        Ogre::MeshPtr meshPtr = makeMesh("world/static/", name, group);
         Ogre::Item* item = scene_.createItem(meshPtr);
         item->setCastShadows(name != "world/glass");   // legacy: static panes are not in its shadow pass (W09)
         node_->attachObject(item);
@@ -431,6 +412,97 @@ std::map<std::string, worldgroups::Checksum> OgreWorld::readBackChecksums() cons
         vt->unmap();
     }
     return out;
+}
+
+Ogre::MeshPtr OgreWorld::makeMesh(const std::string& prefix, const std::string& datablock, const worldgroups::Group& group) {
+    Ogre::VaoManager* vaos = root_.getRenderSystem()->getVaoManager();
+    // keepAsShadow false: OGRE copies the data and the vectors stay ours.
+    auto* vb = vaos->createVertexBuffer(layout(), group.verts.size(), Ogre::BT_IMMUTABLE,
+                                        const_cast<worldgroups::GpuVert*>(group.verts.data()), false);
+    auto* ib = vaos->createIndexBuffer(Ogre::IndexBufferPacked::IT_32BIT, group.idx.size(), Ogre::BT_IMMUTABLE,
+                                       const_cast<uint32_t*>(group.idx.data()), false);
+    auto* vao = vaos->createVertexArrayObject({vb}, ib, Ogre::OT_TRIANGLE_LIST);
+    Ogre::MeshPtr mesh = Ogre::MeshManager::getSingleton().createManual(
+        prefix + std::to_string(++meshSerial_), Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+    Ogre::SubMesh* sub = mesh->createSubMesh();
+    sub->mVao[Ogre::VpNormal].push_back(vao);
+    sub->mVao[Ogre::VpShadow].push_back(vao);
+    const Ogre::Vector3 lo(group.lo[0], group.lo[1], group.lo[2]), hi(group.hi[0], group.hi[1], group.hi[2]);
+    mesh->_setBounds(Ogre::Aabb::newFromExtents(lo, hi), false);
+    // The radius is measured from the mesh origin, so take the farthest corner.
+    mesh->_setBoundingSphereRadius(Ogre::Vector3(std::max(std::abs(lo.x), std::abs(hi.x)), std::max(std::abs(lo.y), std::abs(hi.y)),
+                                                 std::max(std::abs(lo.z), std::abs(hi.z))).length());
+    // Name the datablock on the submesh: with none, the Item asks the default Hlms for its default datablock.
+    sub->mMaterialName = datablock;
+    return mesh;
+}
+
+void OgreWorld::setModels(const std::vector<w3d::ModelPlacement>& placements) {
+    // Instances of the previous level go; meshes of models still placed are kept.
+    for (Instance& in : instances_) {
+        for (Ogre::Item* item : in.items) {
+            in.node->detachObject(item);
+            scene_.destroyItem(item);
+        }
+        scene_.destroySceneNode(in.node);
+    }
+    instances_.clear();
+    std::map<std::string, std::vector<const w3d::ModelPlacement*>> byModel;
+    for (const auto& p : placements) byModel[p.file + (p.solidOnly ? "#solid" : "")].push_back(&p);
+    for (auto it = models_.begin(); it != models_.end();) {
+        if (byModel.count(it->first)) {
+            ++it;
+            continue;
+        }
+        for (auto& [mesh, datablock] : it->second.meshes) Ogre::MeshManager::getSingleton().remove(mesh);
+        it = models_.erase(it);
+    }
+    for (const auto& [key, list] : byModel) {
+        const w3d::ModelPlacement& first = *list.front();
+        ModelMeshes& model = models_[key];
+        if (model.meshes.empty() && worldmodel::modelSize(first.file, model.size)) {
+            // The model at its own size, standing on the origin; each placement scales and moves it (W10).
+            w3d::MeshData mesh;
+            const float* s = model.size;
+            worldmodel::append(mesh, first.file, -s[0] / 2, -s[1] / 2, 0, s[0] / 2, s[1] / 2, s[2], false, first.solidOnly);
+            worldgroups::Stats split;
+            for (auto& [name, group] : worldgroups::split(mesh, split)) {
+                ensureDatablock(name);
+                model.meshes.emplace_back(makeMesh("world/model/", name, group), name);
+                model.triangles += group.idx.size() / 3;
+            }
+        }
+        for (const w3d::ModelPlacement* p : list) {
+            Instance in;
+            in.node = node_->createChildSceneNode();
+            // OGRE (x, y, z) is game (x, z, y); scale the model's own size to the placement's box.
+            in.node->setPosition(vec(ogrespace::toOgre((p->x0 + p->x1) / 2, (p->y0 + p->y1) / 2, p->z0)));
+            in.node->setScale((p->x1 - p->x0) / model.size[0], (p->z1 - p->z0) / model.size[2],
+                              (p->y1 - p->y0) / model.size[1]);
+            for (auto& [mesh, datablock] : model.meshes) {
+                Ogre::Item* item = scene_.createItem(mesh);
+                in.node->attachObject(item);
+                in.items.push_back(item);
+            }
+            instances_.push_back(std::move(in));
+        }
+    }
+}
+
+OgreWorld::ModelStats OgreWorld::modelStats() const {
+    ModelStats s;
+    s.placements = instances_.size();
+    s.models = models_.size();
+    for (const auto& [key, m] : models_) s.meshes += m.meshes.size();
+    for (const Instance& in : instances_) s.items += in.items.size();
+    for (const auto& [key, m] : models_) {
+        size_t uses = 0;
+        // (placements of this model)
+        for (const Instance& in : instances_)
+            uses += !in.items.empty() && !m.meshes.empty() && in.items.front()->getMesh() == m.meshes.front().first;
+        s.instancedTriangles += uses * m.triangles;
+    }
+    return s;
 }
 
 std::vector<OgreWorld::Piece> OgreWorld::uploaded() const {

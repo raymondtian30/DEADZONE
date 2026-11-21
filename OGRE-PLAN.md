@@ -271,6 +271,8 @@ Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
 - [x] **W08** Connect room lights, flashlight and clustered settings → crossing a doorway preserves indoor/outdoor visibility. Per S24-3/S24-9, log per-cluster light counts at the game's 32-light limit and time lights with shadows and fog both on and off. [W08 record](docs/ogre/W08-clustered-lights.md).
 - [x] **W09** Tune shadow cascades and bias → near/far, indoor and foliage fixtures inspected for acne and detachment. Per S24-3, record shadow-pass GPU time per cascade and move the camera across split boundaries. [W09 record](docs/ogre/W09-shadows.md).
 - [ ] **W10 — repeat per repeated prop family** Add instancing with explicit lifetime/bounds rules → draw/instance counts and visibility checked.
+  - [x] W10 scanned world models (crates, barrels, rocks, trees, vehicles, panels, mountains): one mesh set per model file, scaled instances. [W10 record](docs/ogre/W10-instancing.md).
+  - [ ] W10 built-in repeated props (desks, sandbags, lamps, barriers and other generated boxes): decide whether instancing them pays, given their per-placement sizes and materials.
 - [ ] **W11 — repeat per terrain/building/vegetation category** Check the generated world against baseline → geometry and collision alignment recorded.
 - [ ] **W12** Obtain a material/lighting subagent review → color spaces, transparency, units and per-frame uploads examined.
 

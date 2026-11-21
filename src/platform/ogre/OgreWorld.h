@@ -44,6 +44,14 @@ public:
     // grouping still allocates). Call at most once per rendered frame: OGRE multi-buffers BT_DYNAMIC_DEFAULT by
     // frame, and a second map in the same frame would overwrite the region the GPU may be reading (throws).
     void setDynamic(const w3d::MeshData& mesh) override;
+    // W10: scanned models as instances: one mesh set per model file (at its own size), shared by every placement,
+    // each placement a scene node that scales and moves it. Model meshes no longer placed are released.
+    bool wantsModelInstances() const override { return true; }
+    void setModels(const std::vector<w3d::ModelPlacement>& placements) override;
+    struct ModelStats {
+        size_t placements = 0, models = 0, meshes = 0, items = 0, instancedTriangles = 0;
+    };
+    ModelStats modelStats() const;
     // W06: floor paint and zones (two stacked grids each), read by the world's PBS pieces through WorldListener.
     void setPaint(const uint32_t* rgba, int w, int h, float cell) override { grids_.setPaint(rgba, w, h, cell); }
     void setZones(const uint32_t* rgba, int w, int h, float cell) override { grids_.setZones(rgba, w, h, cell); }
@@ -93,6 +101,18 @@ private:
     Ogre::SceneNode* sunNode_ = nullptr;
     Ogre::SceneNode* node_ = nullptr;
     std::vector<Group> static_;
+    Ogre::MeshPtr makeMesh(const std::string& prefix, const std::string& datablock, const worldgroups::Group& group);
+    struct ModelMeshes {
+        std::vector<std::pair<Ogre::MeshPtr, std::string>> meshes;   // one per datablock group, with its datablock
+        float size[3] = {1, 1, 1};
+        size_t triangles = 0;
+    };
+    std::map<std::string, ModelMeshes> models_;   // by model file (+ "#solid" without its cut-out parts)
+    struct Instance {
+        Ogre::SceneNode* node = nullptr;
+        std::vector<Ogre::Item*> items;
+    };
+    std::vector<Instance> instances_;
     struct DynamicGroup {
         Ogre::MeshPtr mesh;
         Ogre::Item* item = nullptr;
