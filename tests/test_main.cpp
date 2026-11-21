@@ -41,6 +41,7 @@
 #include "platform/ogre/OgreSpace.h"
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
+#include "gfx/FloorPaint.h"
 #include "gfx/ProceduralMaterial.h"
 #include "platform/ogre/MaterialImages.h"
 #include "platform/ogre/MaterialBoard.h"
@@ -12260,6 +12261,46 @@ TEST(ogre_material_board_shows_every_family_in_view_with_its_own_datablock) {
         cutout = cutout || name.rfind("world/model-cutout/", 0) == 0;
     }
     CHECK(model && cutout);
+}
+
+// ---- W12c: the dirt track's paint, as the game writes it and as both renderers' isPath tests recognise it
+TEST(path_paint_matches_both_renderers_path_predicates) {
+    // Every path cell of a generated outside carries exactly w3d::kPathPaint (0xAABBGGRR).
+    GameTest t(0, 9, false);
+    const GameTest::Grids g = t.syncFloorGridsInto();
+    const std::vector<uint8_t>& codes = t.paintCodes();
+    const uint32_t want = uint32_t(w3d::kPathPaint[3]) << 24 | uint32_t(w3d::kPathPaint[2]) << 16 |
+                          uint32_t(w3d::kPathPaint[1]) << 8 | w3d::kPathPaint[0];
+    size_t paths = 0;
+    CHECK(g.sent && g.paint.size() >= codes.size());
+    for (size_t i = 0; i < codes.size() && i < g.paint.size(); ++i) {
+        if (codes[i] != kPaintPath) continue;
+        ++paths;
+        CHECK_MSG(g.paint[i] == want, "path cell %zu painted %08x", i, g.paint[i]);
+    }
+    CHECK_MSG(paths > 60, "%zu path cells", paths);
+    // A path cell with other ground on its +x side: where the soft edge shows (for captures).
+    for (size_t i = 0; i + 1 < codes.size() && g.paintW > 0; ++i) {
+        if (codes[i] == kPaintPath && codes[i + 1] != kPaintPath && (i + 1) % size_t(g.paintW) != 0) {
+            std::printf("    layout 0 seed 9: path edge at x %.0f, y %.0f\n", (double(i % g.paintW) + 1) * g.paintCell,
+                        (double(i / g.paintW) + 0.5) * g.paintCell);
+            break;
+        }
+    }
+    // The predicates in both shaders name the same four values (to within their 0.002 tolerance, i.e. exactly).
+    for (const char* file : {"src/gfx/World3D.cpp", "assets/ogre/hlms/DeadzoneWorld_piece_ps.metal"}) {
+        std::ifstream in(file);
+        const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const size_t at = src.find(file[0] == 's' ? "bool isPath(vec4 c)" : "bool dzIsPath(float4 c)");
+        CHECK_MSG(at != std::string::npos, "%s: no path predicate", file);
+        if (at == std::string::npos) continue;
+        const std::string body = src.substr(at, src.find(';', at) - at);
+        const char channel[4] = {'r', 'g', 'b', 'a'};
+        for (int c = 0; c < 4; ++c) {
+            const std::string term = std::string("c.") + channel[c] + " - " + std::to_string(w3d::kPathPaint[c]) + ".0 / 255.0";
+            CHECK_MSG(body.find(term) != std::string::npos, "%s: predicate lacks \"%s\"", file, term.c_str());
+        }
+    }
 }
 
 // ---- W06: floor paint and zones for the OGRE world (Game::syncFloorGrids)

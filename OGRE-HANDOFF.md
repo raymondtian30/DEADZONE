@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12a, W12b and W13 (a–d) are complete. Next eligible repair is W12c (dirt-path paint encoding).
+W12a, W12b, W12c and W13 (a–d) are complete. Next eligible repair is W12d (lighting diagnostic).
 
 ## Dependency order and review checkpoints
 
@@ -645,3 +645,7 @@ World grid lookups now receive each instance’s world position and inverse-tran
 ## W12b · 2026-11-21
 
 Floor paint and blood now blend in the same PBS diffuse units as their base surface. Their texture-red modulation uses the display-space sample before tint and gravel, including the legacy de-tiling and variation terms. Run `/usr/bin/python3 tools/ogre_w12b_swatches.py` with Pillow and the Metal build available. Eight swatches (two nonwhite bases, clear/half/full paint and central blood) matched independent precoloured sRGB references within one level per RGB channel. Omitting the paint or blood normalization failed by 69 or 82 levels, respectively; using the old texture-red value also failed. The material board rendered, and Metal world checks passed on all nine layouts. Independent focused re-review accepted the fix. The swatches cover central blood and constant UVs; de-tiling and ragged edges were checked in source. Next eligible block is W12c.
+
+## W12c repair · 2026-11-21
+
+The dirt-path predicates in both renderers now match the paint the game writes, (110, 95, 72, 85). They had tested the colour used before v11.70.0. The one definition is `w3d::kPathPaint` in `src/gfx/FloorPaint.h`, and a headless test checks every path texel and both shader predicates against it. Old-vs-new captures change only along path boundaries in both renderers. The game reviewer accepted it. See the [W12c record](docs/ogre/W12c-path-paint.md).

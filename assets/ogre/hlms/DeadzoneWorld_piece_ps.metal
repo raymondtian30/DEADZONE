@@ -16,8 +16,8 @@
     // W06: floor paint helpers (w3d::Renderer's isBlood, isPath).
     bool dzIsBlood(float4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
     bool dzIsPath(float4 c) {
-        return abs(c.r - 122.0 / 255.0) < 0.002 && abs(c.g - 98.0 / 255.0) < 0.002 &&
-               abs(c.b - 70.0 / 255.0) < 0.002 && abs(c.a - 150.0 / 255.0) < 0.002;
+        return abs(c.r - 110.0 / 255.0) < 0.002 && abs(c.g - 95.0 / 255.0) < 0.002 &&
+               abs(c.b - 72.0 / 255.0) < 0.002 && abs(c.a - 85.0 / 255.0) < 0.002;
     }
     float4 dzTexel(texture2d<float> t, int2 at) {
         return t.read(uint2(clamp(at, int2(0), int2(t.get_width(), t.get_height()) - 1)));

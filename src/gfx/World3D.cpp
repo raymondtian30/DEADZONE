@@ -176,8 +176,8 @@ float pNoise(vec2 q) {
     return mix(mix(pHash(i), pHash(i + vec2(1, 0)), f.x), mix(pHash(i + vec2(0, 1)), pHash(i + vec2(1, 1)), f.x), f.y);
 }
 bool isBlood(vec4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
-bool isPath(vec4 c) { return abs(c.r - 122.0 / 255.0) < 0.002 && abs(c.g - 98.0 / 255.0) < 0.002 &&
-                             abs(c.b - 70.0 / 255.0) < 0.002 && abs(c.a - 150.0 / 255.0) < 0.002; }
+bool isPath(vec4 c) { return abs(c.r - 110.0 / 255.0) < 0.002 && abs(c.g - 95.0 / 255.0) < 0.002 &&
+                             abs(c.b - 72.0 / 255.0) < 0.002 && abs(c.a - 85.0 / 255.0) < 0.002; }
 
 
 // Is a point in the air inside a building (the zone grid's indoor flag, this floor), below its roof?

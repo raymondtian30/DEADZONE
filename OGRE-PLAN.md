@@ -282,7 +282,7 @@ Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
 - [x] **W12** Obtain a material/lighting subagent review → color spaces, transparency, units and per-frame uploads examined. [Review, evidence and verification criteria](docs/ogre/W12-material-lighting-review.md).
   - [x] **W12a** Correct world-space grid lookups for placed model instances. Verify against baked geometry and obtain focused re-review.
   - [x] **W12b** Correct PBS normalization for paint and blood. Verify controlled swatches and obtain focused re-review.
-  - [ ] **W12c** Match dirt-path predicates to the generated paint encoding. Verify boundary samples on both backends and obtain focused re-review.
+  - [x] **W12c** Match dirt-path predicates to the generated paint encoding. Verify boundary samples on both backends and obtain focused re-review. [W12c record](docs/ogre/W12c-path-paint.md).
   - [ ] **W12d** Repair lighting diagnostic shadow selection and cluster readback. Verify both fixture modes and obtain focused re-review.
 
 ## E — World effects and shared GPU depth

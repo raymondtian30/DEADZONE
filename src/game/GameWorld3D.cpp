@@ -6,6 +6,7 @@
 
 #include "core/PerfStats.h"
 #include "game/Game.h"
+#include "gfx/FloorPaint.h"
 #include "gfx/WorldModel.h"
 #include "world/Materials.h"
 
@@ -2099,7 +2100,7 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
                             case kPaintGrass: c = ((cx * 7 + cy * 3) % 5) < 3 ? rgba(76, 89, 55, 55) : rgba(65, 78, 48, 42); break;
                             case kPaintGravel: c = ((cx * 5 + cy * 11) % 3) == 0 ? rgba(150, 146, 138, 170) : rgba(112, 108, 100, 150); break;
                             case kPaintPuddle: c = rgba(40, 52, 62, 170); break;
-                            case kPaintPath: c = rgba(110, 95, 72, 85); break;
+                            case kPaintPath: c = rgba(w3d::kPathPaint[0], w3d::kPathPaint[1], w3d::kPathPaint[2], w3d::kPathPaint[3]); break;
                             default: break;
                         }
                         gpuPaint[offset + static_cast<size_t>(cy) * pw + cx] = c;
