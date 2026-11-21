@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 review and W13a are complete. Next eligible repair is W12a (instance lighting coordinates). W13 remains open with W13b–d deferred by the owner.
+W12 review and W13 (a–d) are complete. Next eligible repair is W12a (instance lighting coordinates).
 
 ## Dependency order and review checkpoints
 
@@ -633,3 +633,7 @@ The white tyres came from mixed-material triangles. Each wheel cap fans from a p
 ## W13c repair · 2026-11-21
 
 The stripes on layout 6's ceiling were PBS ambient specular. Fresnel brightens it toward 1 at grazing angles, and legacy has no such term. The world piece now adds diffuse ambient only. Room lights and indoor ambient already matched. Captures show the ceiling dark, as in legacy. See the [W13c record](docs/ogre/W13c-ceiling.md).
+
+## W13d decision · 2026-11-21
+
+The band on layout 0's ground is legacy's broad variation term (a 476-unit value-noise lattice), reproduced exactly. It disappears when that term is set to 1. Legacy shows it at dusk, but clips 80% of this ground to white by day. No renderer change. The exposure difference belongs to F04. See the [W13d record](docs/ogre/W13d-ground.md). With this, W13 is complete. Next eligible block is W12a.
