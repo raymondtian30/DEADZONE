@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W13 is next: the W10/W11 follow-ups, then W12. W01–W11 are complete.
+W13a is complete. The owner requested W12 review in this session and deferred W13b–d. W13 remains open.
 
 ## Dependency order and review checkpoints
 
@@ -617,3 +617,7 @@ The nine layouts' A07 day/clear views were compared with legacy (`tools/ogre_w11
 - **Findings:** they became W13b (white car tyres), W13c (layout 6's lit ceiling) and W13d (a band on layout 0's ground).
 
 W10 and W11 are marked complete. Their open follow-ups are block W13 (W13a–d), to be done before W12's review. Next eligible block: **W13**.
+
+## W13a decision · 2026-11-21
+
+Keep generated props in static material batches. Exact translated duplicates represented 13,174 of 219,442 triangles across five prop families on nine seed-1 layouts. The W10 geometry parity test passed (1,096 checks). See the [census and decision](docs/ogre/W13a-built-in-props.md). W13 remains partial. Next requested block is W12, with W13b–d deferred by the owner.
