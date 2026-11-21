@@ -5,6 +5,8 @@
 #include <SDL2/SDL_syswm.h>
 
 #include "Compositor/OgreCompositorManager2.h"
+#include "Compositor/OgreCompositorShadowNode.h"
+#include "OgreLight.h"
 #include "OgreAbiUtils.h"
 #include "OgreCamera.h"
 #include "OgreRoot.h"
@@ -428,7 +430,18 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     auto* scene = root.createSceneManager(Ogre::ST_GENERIC, 1, "world");
     auto* camera = scene->createCamera("player");
     auto* compositor = root.getCompositorManager2();
-    compositor->createBasicWorkspaceDef("world", Ogre::ColourValue(.10f,.15f,.19f), Ogre::IdString());
+    Ogre::IdString shadowNode;
+    if (diagnostic == "--foliage-fixture") {
+        Ogre::ShadowNodeHelper::ShadowParam sun{};
+        sun.technique = Ogre::SHADOWMAP_FOCUSED;
+        sun.resolution[0] = {2048, 2048};
+        sun.addLightType(Ogre::Light::LT_DIRECTIONAL);
+        shadowNode = "foliage-sun";
+        Ogre::ShadowNodeHelper::createShadowNodeWithSettings(compositor, metal->getCapabilities(),
+                                                             "foliage-sun", {sun}, false);
+        scene->setShadowFarDistance(1800);
+    }
+    compositor->createBasicWorkspaceDef("world", Ogre::ColourValue(.10f,.15f,.19f), shadowNode);
     auto* workspace = compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);
 
     MetalCanvasPass::Draw draw;
@@ -474,6 +487,23 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
                 c.drawString(e.label, px - 4.0 * e.label.size(), py + 16);
             }
         };
+    }
+    if (diagnostic == "--foliage-fixture") {
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        w3d::MeshData mesh;
+        mesh.box(-300, -450, -10, 700, 450, 0, 0xe0e0e0, w3d::kPlastic, 0, false);
+        for (int side : {-1, 1}) {
+            const float center[] = {260, side * 125.0f, 180};
+            const float u[] = {side * 92.0f, 0, 0}, v[] = {0, 92, 0};
+            mesh.card(center, u, v, 0x66994d);
+        }
+        world->setStatic(mesh);
+        auto view = materialboard::view();
+        view.ex = 850;
+        view.ez = 590;
+        view.pitch = -0.68;
+        world->setCamera(view);
+        draw = [](Canvas&) {};
     }
     if (diagnostic == "--axis-fixture") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
@@ -583,7 +613,7 @@ int main(int argc, char** argv) {
                                                 std::string(argv[1]) == "--walk-check")) ? argv[1] : "";
     const bool hud = mode == "--hud" || mode == "--hud-recovery";
     const bool churn = mode == "--canvas-churn";
-    const bool axis = mode == "--axis-fixture" || mode == "--material-board";
+    const bool axis = mode == "--axis-fixture" || mode == "--material-board" || mode == "--foliage-fixture";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
     const bool canvas = axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";

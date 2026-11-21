@@ -63,8 +63,14 @@ inline std::vector<Entry> build(w3d::MeshData& m, const std::string& assets) {
     std::vector<Entry> entries;
     auto add = [&](const std::string& label, int mat, float glow, uint32_t rgb) {
         const Entry e = cell(label, static_cast<int>(entries.size()));
-        m.box(float(e.cx - kHalf), float(e.cy - kHalf), float(e.cz - kHalf), float(e.cx + kHalf), float(e.cy + kHalf),
-              float(e.cz + kHalf), rgb, static_cast<w3d::Mat>(mat), glow, false);
+        if (mat == w3d::kFoliage) {
+            const float center[] = {float(e.cx), float(e.cy), float(e.cz)};
+            const float u[] = {0, kHalf, 0}, v[] = {0, 0, kHalf};
+            m.card(center, u, v, rgb);
+        } else {
+            m.box(float(e.cx - kHalf), float(e.cy - kHalf), float(e.cz - kHalf), float(e.cx + kHalf),
+                  float(e.cy + kHalf), float(e.cz + kHalf), rgb, static_cast<w3d::Mat>(mat), glow, false);
+        }
         entries.push_back(e);
     };
     for (int mat = 0; mat < w3d::kMatCount; ++mat) add(w3d::kMatName[mat], mat, 0, tint(mat));

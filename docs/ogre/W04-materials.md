@@ -22,7 +22,7 @@
 - **Light.** A fixed test light stands in until W07: the legacy View defaults, with the sun towards (0.4, 0.3, 0.85), power 2.6, and a hemisphere ambient.
 - **Material board.** `build/fpsgame-ogre --material-board out.png` ([MaterialBoard.h](../../src/platform/ogre/MaterialBoard.h)) draws one labelled box per family, plus a glowing box, a scanned barrel and a scanned chain-link cutout.
 
-## Evidence per family (2026-11-20, Apple M3)
+## Original W04a evidence per family (2026-11-20, Apple M3)
 
 The material board below was inspected; it is per-family evidence and is not compared with legacy. Layouts 0–3 were compared with legacy at seed 1 with `--fixed-step`, outdoors and from the first staircase.
 
@@ -72,3 +72,11 @@ The legacy and Metal renderers share the procedural albedo and normal/gloss gene
 ## W04c
 
 Metal PBS now samples eligible materials at two scales, varies brightness in world space, and blends gravel into upward-facing grass below z = 1. Scanned models bypass the surface terms. Captured the material board and layout 0 in Metal. On the board, independently disabling each term changed the readback. Disabling only gravel changed 239,422 pixels, all on the ground swatch, leaving the raised grass box unchanged.
+
+## W05
+
+Decoded leaf-card UVs during upload, cleared the packed emission and opacity, and applied the shared foliage albedo and alpha mask. The Metal camera pass uses the legacy distance-dependent cutoff and orients the normal toward the eye. The shadow caster uses the fixed 0.45 cutoff. Inspected opposite-facing cards and the holes in both cast shadows with `--foliage-fixture`. The fixture uses a directional shadow map. Gameplay shadow setup and cascade tuning belong to W09. GPU world-upload checks passed for all nine layouts.
+
+![The same leaf card facing in opposite directions, with both cutout shadows on a flat receiver](W05-leaf-shadows.jpg)
+
+![Updated material board with a foliage card and ground-level grass and gravel](W05-material-board.jpg)

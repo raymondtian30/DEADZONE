@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W05 is next.
+W06 is next.
 
 ## Dependency order and review checkpoints
 
@@ -575,3 +575,7 @@ The legacy and Metal renderers share the procedural albedo and normal/gloss gene
 ## W04c
 
 Metal PBS now samples eligible materials at two scales, varies brightness in world space, and blends gravel into upward-facing grass below z = 1. Scanned models bypass the surface terms. Captured the material board and layout 0 in Metal. On the board, independently disabling each term changed the readback. Disabling only gravel changed 239,422 pixels, all on the ground swatch, leaving the raised grass box unchanged. Next eligible block: **W05**.
+
+## W05
+
+Decoded leaf-card UVs during upload, cleared the packed emission and opacity, and applied the shared foliage albedo and alpha mask. The Metal camera pass uses the legacy distance-dependent cutoff and orients the normal toward the eye. The shadow caster uses the fixed 0.45 cutoff. Inspected opposite-facing cards and the holes in both cast shadows with `--foliage-fixture`. The fixture uses a directional shadow map. Gameplay shadow setup and cascade tuning belong to W09. GPU world-upload checks passed for all nine layouts. The full suite passed (437 game, 13 UI and 3 sound tests, exact mesh manifest), along with both OGRE UI tests. The rebuild check exceeded its 5% process-footprint limit on the first run (+13.7%) and passed on rerun (−3.4%). Both runs retained exactly 108 textures, 57 Items, 57 Meshes and 61,371 KB of GPU pools. [Captured evidence](docs/ogre/W04-materials.md#w05). Next eligible block: **W06**.

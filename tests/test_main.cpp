@@ -12143,10 +12143,14 @@ TEST(ogre_world_vertices_project_uvs_and_tangents_like_the_legacy_shader) {
     model.modelTex = 3, model.u = 0.25f, model.v = 0.75f;
     const worldgroups::GpuVert m = worldgroups::gpuVert(model);
     CHECK(m.u == 0.25f && m.v == 0.75f && m.modelTex == 3 && m.r == 255 && m.g == 255 && m.b == 255);
+    model.modelTex = -5, model.glow = 1;
+    const auto cutout = worldgroups::gpuVert(model);
+    CHECK(cutout.u == model.u && cutout.v == model.v && cutout.glow == 0);
     w3d::Vert card = painted;
     card.mat = w3d::kFoliage, card.glow = 0.4f, card.a = 51;
     const worldgroups::GpuVert c = worldgroups::gpuVert(card);
     CHECK(std::abs(c.u - 0.4f) < 1e-6 && std::abs(c.v - 0.2f) < 1e-6);   // leaf cards' own UVs
+    CHECK(c.glow == 0 && c.a == 255);
     CHECK(m.detile < 0 && p.detile == 1 && c.detile == 0);
     CHECK(worldgroups::key(card) == "world/foliage");
     w3d::Vert lamp = painted;
@@ -12154,21 +12158,40 @@ TEST(ogre_world_vertices_project_uvs_and_tangents_like_the_legacy_shader) {
     CHECK(worldgroups::key(lamp) == "world/mat/" + std::to_string(int(w3d::kPlaster)) + "+glow");
 }
 
-TEST(procedural_world_materials_have_albedo_relief_and_legacy_gloss) {
+TEST(ogre_leaf_card_upload_keeps_all_uv_corners_and_clears_packed_channels) {
+    const float center[] = {5, 10, 15}, u[] = {3, 0, 0}, v[] = {0, 2, 0};
+    w3d::MeshData mesh;
+    mesh.card(center, u, v, 0x66994d);
+    worldgroups::Stats stats;
+    auto groups = worldgroups::split(mesh, stats);
+    const auto& card = groups.at("world/foliage");
+    CHECK(stats.triangles == 2 && card.verts.size() == 4);
+    for (const auto& corner : card.verts) {
+        CHECK(corner.u == (corner.px > center[0] ? 1 : 0));
+        CHECK(corner.v == (corner.pz > center[1] ? 1 : 0));
+        CHECK(corner.glow == 0 && corner.a == 255);
+    }
+}
+
+TEST(procedural_world_materials_preserve_legacy_albedo_relief_gloss_and_coverage) {
     constexpr size_t bytes = w3d::procedural::kTex * w3d::procedural::kTex * 4;
     std::vector<uint8_t> albedo(bytes), normal(bytes);
-    for (auto mat : {w3d::kPlastic, w3d::kStuds, w3d::kLeaves, w3d::kWater}) {
+    for (auto mat : {w3d::kPlastic, w3d::kStuds, w3d::kLeaves, w3d::kWater, w3d::kFoliage}) {
         w3d::procedural::generate(mat, albedo.data(), normal.data());
-        int lo = 255, hi = 0;
-        bool tilted = false, opaque = true;
+        int lo = 255, hi = 0, minAlpha = 255, maxAlpha = 0;
+        bool relief = false;
         for (size_t i = 0; i < bytes; i += 4) {
             lo = std::min(lo, int(albedo[i]));
             hi = std::max(hi, int(albedo[i]));
-            opaque &= albedo[i + 3] == 255;
-            tilted |= normal[i] != 127 || normal[i + 1] != 127;
+            minAlpha = std::min(minAlpha, int(albedo[i + 3]));
+            maxAlpha = std::max(maxAlpha, int(albedo[i + 3]));
+            // Plastic's small gradient only survives quantisation in the blue channel.
+            relief |= normal[i] != 127 || normal[i + 1] != 127 || normal[i + 2] != 255;
         }
-        CHECK(hi > lo && tilted && opaque);
-        CHECK(normal[3] == (mat == w3d::kPlastic ? 114 : mat == w3d::kStuds ? 127 : mat == w3d::kLeaves ? 63 : 255));
+        CHECK_MSG(hi > lo && relief, "%s has colour and normal detail", w3d::kMatName[mat]);
+        CHECK(minAlpha == (mat == w3d::kFoliage ? 0 : 255) && maxAlpha == 255);
+        const int gloss = mat == w3d::kPlastic ? 114 : mat == w3d::kStuds ? 127 : mat == w3d::kWater ? 255 : 63;
+        CHECK(normal[3] == gloss);
     }
 }
 

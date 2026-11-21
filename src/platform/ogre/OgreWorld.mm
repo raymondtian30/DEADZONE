@@ -130,12 +130,8 @@ std::string OgreWorld::paintedPhoto(const std::string& material) {
 static void bindProcedural(Ogre::HlmsPbsDatablock* db, w3d::Mat mat, const Ogre::HlmsSamplerblock& sampler) {
     constexpr int size = w3d::procedural::kTex;
     platform::Image albedo{size, size, std::vector<uint8_t>(size * size * 4)};
-    platform::Image normal = albedo, roughness = albedo;
+    platform::Image normal = albedo;
     w3d::procedural::generate(mat, albedo.pixels.data(), normal.pixels.data());
-    for (size_t i = 0; i < normal.pixels.size(); i += 4) {
-        std::fill_n(&roughness.pixels[i], 3, 255 - normal.pixels[i + 3]);
-        normal.pixels[i + 3] = roughness.pixels[i + 3] = 255;
-    }
     auto bind = [&](Ogre::PbsTextureTypes slot, const char* suffix, const platform::Image& image) {
         std::string file = std::string("dz_proc_") + w3d::kMatName[mat] + suffix + ".png";
         if (!platform::StbImages().writePng("build/ogre-textures/" + file, image))
@@ -143,6 +139,15 @@ static void bindProcedural(Ogre::HlmsPbsDatablock* db, w3d::Mat mat, const Ogre:
         db->setTexture(slot, file, &sampler);
     };
     bind(Ogre::PBSM_DIFFUSE, "_color", albedo);
+    if (mat == w3d::kFoliage) {
+        db->setRoughness(1.0f - normal.pixels[3] / 255.0f);
+        return;   // Leaf bumps are already in the colour. Light the plane normal.
+    }
+    platform::Image roughness = normal;
+    for (size_t i = 0; i < normal.pixels.size(); i += 4) {
+        std::fill_n(&roughness.pixels[i], 3, 255 - normal.pixels[i + 3]);
+        normal.pixels[i + 3] = roughness.pixels[i + 3] = 255;
+    }
     bind(Ogre::PBSM_NORMAL, "_normal", normal);
     bind(Ogre::PBSM_ROUGHNESS, "_rough", roughness);
     db->setRoughness(1.0f);
@@ -161,6 +166,12 @@ void OgreWorld::ensureDatablock(const std::string& name) {
     wrap.setFiltering(Ogre::TFO_ANISOTROPIC);
     Ogre::HlmsSamplerblock clamp = wrap;
     clamp.setAddressingMode(Ogre::TAM_CLAMP);
+    auto cutout = [&] {
+        db->setTwoSidedLighting(true, true, Ogre::CULL_NONE);
+        // Shadow maps use fixed coverage. The camera pass lowers its cutoff with distance.
+        db->setAlphaTest(Ogre::CMPF_GREATER_EQUAL, true);
+        db->setAlphaTestThreshold(0.45f);
+    };
     auto starts = [&](const char* prefix) { return name.rfind(prefix, 0) == 0; };
     if (starts("world/mat/")) {
         const int mat = std::atoi(name.c_str() + std::strlen("world/mat/"));
@@ -187,10 +198,11 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         db->setRoughness(0.05f);
         db->setTransparency(0.35f, Ogre::HlmsPbsDatablock::Transparent);
     } else if (name == "world/foliage") {
-        db->setRoughness(0.8f);   // the leaf texture and its cutout come in W05
+        bindProcedural(db, w3d::kFoliage, clamp);
+        cutout();
     } else if (starts("world/model/") || starts("world/model-cutout/")) {
-        const bool cutout = starts("world/model-cutout/");
-        const std::filesystem::path path = name.substr(cutout ? std::strlen("world/model-cutout/") : std::strlen("world/model/"));
+        const bool modelCutout = starts("world/model-cutout/");
+        const std::filesystem::path path = name.substr(modelCutout ? std::strlen("world/model-cutout/") : std::strlen("world/model/"));
         // The model's folder joins the resource group the first time one of its textures is used.
         const std::string folder = path.parent_path().string();
         auto& resources = Ogre::ResourceGroupManager::getSingleton();
@@ -200,10 +212,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         }
         db->setTexture(Ogre::PBSM_DIFFUSE, path.filename().string(), &clamp);
         db->setRoughness(0.7f);   // legacy: no normal map, gloss 0.3
-        if (cutout) {
-            db->setAlphaTest(Ogre::CMPF_GREATER_EQUAL);
-            db->setAlphaTestThreshold(0.45f);
-        }
+        if (modelCutout) cutout();
     } else {
         db->setRoughness(0.8f);
     }

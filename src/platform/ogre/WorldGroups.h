@@ -22,7 +22,7 @@
 namespace worldgroups {
 
 // One uploaded vertex (OGRE space): position, normal, colour, the material's UV (W04), the tangent with the
-// bitangent's sign in w (W04), then the material, glow and texture layer kept verbatim. 68 bytes.
+// bitangent's sign in w (W04), then material, emission, texture layer and de-tiling weight. 68 bytes.
 struct GpuVert {
     float px, py, pz, nx, ny, nz;
     uint8_t r, g, b, a;
@@ -49,10 +49,13 @@ inline GpuVert gpuVert(const w3d::Vert& v) {
     if (scanned) {
         o.u = v.u;
         o.v = v.v;
+        if (v.modelTex < -1.5f) o.glow = 0;   // Legacy suppresses emission on scanned cutouts too.
         o.r = o.g = o.b = 255;   // legacy draws a scanned model's texture as it is
     } else if (mat == w3d::kFoliage) {
         o.u = v.glow;
         o.v = v.a / 255.0f;
+        o.glow = 0;   // UVs are now explicit. The packed inputs carry neither emission nor opacity.
+        o.a = 255;
     } else {
         const float ax = std::abs(v.nx), ay = std::abs(v.ny), az = std::abs(v.nz);
         const float scale = mat < w3d::kMatCount ? (w3d::kPhotoScale[mat] > 0 ? w3d::kPhotoScale[mat] : w3d::kScale[mat]) : 256;

@@ -40,7 +40,15 @@
         @end
     }
     @end
-	pixelData.diffuse.xyz *= midf3_c( pow( float3( inPs.dzColour.xyz ), float3( 2.2 ) ) );
+    float3 tint = float3(inPs.dzColour.xyz);
+    @property( alpha_test_shadow_caster_only )
+        float coverage = mix(0.45, 0.18, smoothstep(250.0, 1400.0, length(inPs.pos)));
+        if (pixelData.diffuse.w < coverage) discard_fragment();
+        if (dot(float3(pixelData.normal), -inPs.pos) < 0.0) pixelData.normal = -pixelData.normal;
+        // Scanned cutouts keep their own colour. Generated cards use the legacy leaf tint.
+        if (inPs.dzPositionDetile.w >= 0.0) tint = 0.28 + 1.25 * tint;
+    @end
+    pixelData.diffuse.xyz *= midf3_c(pow(tint, float3(2.2)));
 @end
 @end
 
