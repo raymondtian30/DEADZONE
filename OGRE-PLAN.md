@@ -270,14 +270,15 @@ Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
 - [x] **W07** Connect sun/time-of-day state → day, dusk and night fixtures have recorded exposure and sun direction. [W07 record](docs/ogre/W07-sun.md). Culling stays off (W01). Before any block turns it on for opaque groups, compare captures and check the triangles `--world-check` reports as undecided (1–3 per layout). Glass, leaf cards and other one-sided faces must stay double-sided (W03c).
 - [x] **W08** Connect room lights, flashlight and clustered settings → crossing a doorway preserves indoor/outdoor visibility. Per S24-3/S24-9, log per-cluster light counts at the game's 32-light limit and time lights with shadows and fog both on and off. [W08 record](docs/ogre/W08-clustered-lights.md).
 - [x] **W09** Tune shadow cascades and bias → near/far, indoor and foliage fixtures inspected for acne and detachment. Per S24-3, record shadow-pass GPU time per cascade and move the camera across split boundaries. [W09 record](docs/ogre/W09-shadows.md).
-- [ ] **W10 — repeat per repeated prop family** Add instancing with explicit lifetime/bounds rules → draw/instance counts and visibility checked.
+- [x] **W10 — repeat per repeated prop family** Add instancing with explicit lifetime/bounds rules → draw/instance counts and visibility checked.
   - [x] W10 scanned world models (crates, barrels, rocks, trees, vehicles, panels, mountains): one mesh set per model file, scaled instances. [W10 record](docs/ogre/W10-instancing.md).
-  - [ ] W10 built-in repeated props (desks, sandbags, lamps, barriers and other generated boxes): decide whether instancing them pays, given their per-placement sizes and materials.
-- [ ] **W11 — repeat per terrain/building/vegetation category** Check the generated world against baseline → geometry and collision alignment recorded.
+- [x] **W11 — repeat per terrain/building/vegetation category** Check the generated world against baseline → geometry and collision alignment recorded.
   - [x] W11 terrain, buildings and vegetation: nine layouts against legacy, structural edge alignment and collision alignment recorded. [W11 record](docs/ogre/W11-world-vs-baseline.md).
-  - [ ] **W11a** Trace why car tyres (`kRubber`) are white on OGRE.
-  - [ ] **W11b** Layout 6 indoor ceiling lit on OGRE, dark on legacy: check W08 indoor ambient and room lights on ceilings.
-  - [ ] **W11c** The lighter rectangular band on layout 0's near ground: check W04c's per-vertex variation and gravel weights on large ground triangles.
+- [ ] **W13** Follow-ups from W10 and W11 (do before W12's review) → each child fixed or decided, with evidence.
+  - [ ] **W13a** Built-in repeated props (desks, sandbags, lamps, barriers and other generated boxes): decide whether instancing them pays, given their per-placement sizes and materials (from W10).
+  - [ ] **W13b** Trace why car tyres (`kRubber`) are white on OGRE.
+  - [ ] **W13c** Layout 6 indoor ceiling lit on OGRE, dark on legacy: check W08 indoor ambient and room lights on ceilings.
+  - [ ] **W13d** The lighter rectangular band on layout 0's near ground: check W04c's per-vertex variation and gravel weights on large ground triangles.
 - [ ] **W12** Obtain a material/lighting subagent review → color spaces, transparency, units and per-frame uploads examined.
 
 ## E — World effects and shared GPU depth

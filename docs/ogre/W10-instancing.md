@@ -11,7 +11,7 @@ Legacy bakes every scanned model placement (crates, barrels, rocks, trees, the f
 
 Each placement is fitted into its own collision box, so few share an exact size. Instancing per model file, with a scale per placement, shares a mesh across up to 383 placements. It also roughly halves the static mesh that is re-split and compared on every 400-unit cell (W03a).
 
-The other repeated props (built-in boxes, cylinders and quads: walls, desks, sandbags, lamps and so on) are generated per placement with varying sizes and baked materials. They stay in the static mesh until a later W10 instance takes them on.
+The other repeated props (built-in boxes, cylinders and quads: walls, desks, sandbags, lamps and so on) are generated per placement with varying sizes and baked materials. They stay in the static mesh; whether to instance them is W13a.
 
 ## What changed
 

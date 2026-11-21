@@ -25,7 +25,7 @@ One 2048 depth map covers 3,800 units around a point 950 units ahead of the eye 
   - **Fixtures.** Each was compared with legacy at seed 1 with `--fixed-step`: near (layout 0, pitch −0.55), far (layout 7 centre), indoors (layout 2 staircase: no sun through roofs) and foliage (layout 5 centre, and W05's `--foliage-fixture`).
     - The container's shadow matches legacy's darkness. Shadowed ÷ sunlit paving is 0.80 with three splits against legacy's 0.84; with sun shadows off it is 1.13.
     - The lamp post's thin shadow starts at its base. Leaf-card shadows keep their cut-out.
-    - A lighter rectangular band on layout 0's near ground appears with shadows off too, so it is not a shadow effect (W11c).
+    - A lighter rectangular band on layout 0's near ground appears with shadows off too, so it is not a shadow effect (W13d).
   - **Acne.** PSSM left concentric acne rings on flat ground. That is measured as high-pass energy on the foliage fixture's plane: 1.24 with three splits against 0.16 for W05's focused map. Tuning:
     - three times OGRE's per-material constant bias (`ShadowPlan::kConstantBiasScale`, set on every split) brings it to 0.074;
     - shadows stay attached: the container ratio is 0.797 and the lamp shadow still starts at the base;

@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W11a is next (W09, W10 scanned models and the W11 categories are done; see their completion records below), then W12.
+W13 is next: the W10/W11 follow-ups, then W12. W01–W11 are complete.
 
 ## Dependency order and review checkpoints
 
@@ -605,7 +605,7 @@ The sun now casts three PSSM shadow splits out to legacy's 1,900 units, with 3×
 Scanned models are now instanced: one mesh set per model file shared by every placement, through scaled nodes with PBS's accurate non-uniform-scale normals ([W10 record](docs/ogre/W10-instancing.md)).
 - **Metal checks:** `--world-check`, `--rebuild-check` and the visual comparison pass. Layout 0 has 383 placements of 16 models and about 50 draws per frame.
 - **Walking:** the OGRE side of a re-send fell from 5.4 to 3.3 ms (layout 0) and from 8.2 to 4.6 ms (layout 5).
-- **Still open:** the built-in repeated-prop family stays in W10.
+- **Follow-up:** the built-in repeated-prop family moved to W13a.
 
 ## W11 completion record (terrain, buildings, vegetation) · 2026-11-20
 
@@ -614,4 +614,6 @@ The nine layouts' A07 day/clear views were compared with legacy (`tools/ogre_w11
 - **Terrain:** margins are smaller because ground texture and shadow edges dominate.
 - **Inspection:** all nine pairs were inspected.
 - **Collision alignment:** it follows from W03b, W10 and the R12e builder tests.
-- **Findings:** they became W11a (white car tyres), W11b (layout 6's lit ceiling) and W11c (a band on layout 0's ground). Next eligible block: **W11a**, then W12.
+- **Findings:** they became W13b (white car tyres), W13c (layout 6's lit ceiling) and W13d (a band on layout 0's ground).
+
+W10 and W11 are marked complete. Their open follow-ups are block W13 (W13a–d), to be done before W12's review. Next eligible block: **W13**.

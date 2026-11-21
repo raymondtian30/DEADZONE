@@ -28,7 +28,7 @@ The comparison is not left to the score alone: all nine pairs were inspected.
 | 8 complex | 0.997 / 0.827 / +0.170 | 0.989 / 0.885 / +0.104 |
 
 - **Buildings and vegetation** are above the control in every layout, by +0.10 to +0.48. On inspection, walls, roofs, window frames, containers, shelving, trees, hedges and lamps sit in the same places.
-- **Terrain** margins are smaller (+0.05 to +0.39). The ground half is mostly ground texture and shadows, and those still differ in lighting (legacy's darker, warmer ground, and the band noted in W11c).
+- **Terrain** margins are smaller (+0.05 to +0.39). The ground half is mostly ground texture and shadows, and those still differ in lighting (legacy's darker, warmer ground, and the band noted in W13d).
 - **Layout 6** looks indoors at a shelving hall. Its ceiling is dark in legacy but lit and stripy in OGRE, so lighting edges dominate both halves. Its geometry lines up on inspection.
 
 ## Collision alignment
@@ -38,9 +38,9 @@ The comparison is not left to the score alone: all nine pairs were inspected.
 
 No OGRE-specific collision drift is possible while those hold.
 
-## Findings, each with its own repair block
+## Findings, each with its own repair block (moved to W13)
 
-- **W11a** The car tyres (`kRubber`, colour 0x18181a) are white on OGRE and black on legacy, while rubber shows dark on the W04 material board. Something about the dynamic car wheels: trace it.
-- **W11b** Layout 6's indoor ceiling is lit and stripy on OGRE and dark on legacy. Check W08's indoor ambient and room lights on ceilings.
-- **W11c** A lighter rectangular band crosses layout 0's near ground on OGRE with shadows off too. Check W04c's per-vertex variation and gravel weights on large ground triangles.
+- **W13b** (was W11a) The car tyres (`kRubber`, colour 0x18181a) are white on OGRE and black on legacy, while rubber shows dark on the W04 material board. Something about the dynamic car wheels: trace it.
+- **W13c** (was W11b) Layout 6's indoor ceiling is lit and stripy on OGRE and dark on legacy. Check W08's indoor ambient and room lights on ceilings.
+- **W13d** (was W11c) A lighter rectangular band crosses layout 0's near ground on OGRE with shadows off too. Check W04c's per-vertex variation and gravel weights on large ground triangles.
 - Window glass is lighter than legacy's tinted panes: that is F03 (already planned).
