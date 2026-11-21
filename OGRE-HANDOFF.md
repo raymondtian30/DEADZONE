@@ -629,3 +629,7 @@ The [material and lighting review](docs/ogre/W12-material-lighting-review.md) is
 ## W13b repair · 2026-11-21
 
 The white tyres came from mixed-material triangles. Each wheel cap fans from a plastic hub centre to the rubber rim. Legacy takes the material from the last (provoking) corner, but `worldgroups::split` used the first. Both `split` and `reference` now key by the last corner, and every corner in a group gets the group's material and texture layer. A new headless test covers this, and the full suite passes. The tyres are dark in the layout 0 capture. See the [W13b record](docs/ogre/W13b-tyres.md).
+
+## W13c repair · 2026-11-21
+
+The stripes on layout 6's ceiling were PBS ambient specular. Fresnel brightens it toward 1 at grazing angles, and legacy has no such term. The world piece now adds diffuse ambient only. Room lights and indoor ambient already matched. Captures show the ceiling dark, as in legacy. See the [W13c record](docs/ogre/W13c-ceiling.md).

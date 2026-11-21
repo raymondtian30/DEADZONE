@@ -277,7 +277,7 @@ Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
 - [ ] **W13** Follow-ups from W10 and W11 (owner deferred W13b–d past the W12 review) → each child fixed or decided, with evidence.
   - [x] **W13a** Built-in repeated props (desks, sandbags, lamps, barriers and other generated boxes): decide whether instancing them pays, given their per-placement sizes and materials (from W10). [Decision and nine-layout census](docs/ogre/W13a-built-in-props.md).
   - [x] **W13b** Trace why car tyres (`kRubber`) are white on OGRE. Mixed-material triangles now take legacy's provoking (last) corner. [W13b record](docs/ogre/W13b-tyres.md).
-  - [ ] **W13c** Layout 6 indoor ceiling lit on OGRE, dark on legacy: check W08 indoor ambient and room lights on ceilings.
+  - [x] **W13c** Layout 6 indoor ceiling lit on OGRE, dark on legacy: check W08 indoor ambient and room lights on ceilings. Cause: PBS Fresnel-weighted ambient specular, which legacy does not have; removed. [W13c record](docs/ogre/W13c-ceiling.md).
   - [ ] **W13d** The lighter rectangular band on layout 0's near ground: check W04c's per-vertex variation and gravel weights on large ground triangles.
 - [x] **W12** Obtain a material/lighting subagent review → color spaces, transparency, units and per-frame uploads examined. [Review, evidence and verification criteria](docs/ogre/W12-material-lighting-review.md).
   - [ ] **W12a** Correct world-space grid lookups for placed model instances. Verify against baked geometry and obtain focused re-review.

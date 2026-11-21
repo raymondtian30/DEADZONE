@@ -193,7 +193,9 @@
     float3 dzLower = mix(passBuf.ambientLowerHemi.xyz, dzLinear(0.24 * passBuf.dzRoomTorch.rgb * dzZone.b), dzZone.r);
     float scale = pow(dzZone.g * dzAO, 2.2);
     pixelData.envColourD += midf3_c(mix(dzLower, dzUpper, float(ambientWD)) * scale);
-    pixelData.envColourS += midf3_c(mix(dzLower, dzUpper, float(ambientWS)) * scale);
+    // W13c: no ambient specular. Legacy's ambient is diffuse only (its specular is the sun's). PBS weights a
+    // specular ambient by Fresnel, which nears 1 at grazing angles: across a large ceiling seen edge-on, the
+    // ceiling photo's normal and roughness ridges lit it in bright stripes where legacy's stays dark.
 @end
 @end
 
