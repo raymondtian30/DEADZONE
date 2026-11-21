@@ -274,6 +274,10 @@ Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
   - [x] W10 scanned world models (crates, barrels, rocks, trees, vehicles, panels, mountains): one mesh set per model file, scaled instances. [W10 record](docs/ogre/W10-instancing.md).
   - [ ] W10 built-in repeated props (desks, sandbags, lamps, barriers and other generated boxes): decide whether instancing them pays, given their per-placement sizes and materials.
 - [ ] **W11 — repeat per terrain/building/vegetation category** Check the generated world against baseline → geometry and collision alignment recorded.
+  - [x] W11 terrain, buildings and vegetation: nine layouts against legacy, structural edge alignment and collision alignment recorded. [W11 record](docs/ogre/W11-world-vs-baseline.md).
+  - [ ] **W11a** Trace why car tyres (`kRubber`) are white on OGRE.
+  - [ ] **W11b** Layout 6 indoor ceiling lit on OGRE, dark on legacy: check W08 indoor ambient and room lights on ceilings.
+  - [ ] **W11c** The lighter rectangular band on layout 0's near ground: check W04c's per-vertex variation and gravel weights on large ground triangles.
 - [ ] **W12** Obtain a material/lighting subagent review → color spaces, transparency, units and per-frame uploads examined.
 
 ## E — World effects and shared GPU depth
