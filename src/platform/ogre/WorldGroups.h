@@ -102,6 +102,12 @@ inline std::string key(const w3d::Vert& v) {
     return "world/mat/" + std::to_string(mat) + (v.glow > 0 ? "+glow" : "");
 }
 
+// W13b: the corner whose flat inputs (material, glow flag, texture layer) a triangle takes. Legacy reads them through
+// flat varyings, and OpenGL's default provoking vertex is a triangle's last. Metal's [[flat]] would take the first, so
+// split() hands every corner of a group the same values instead. A wheel's side cap fans a plastic hub centre (first)
+// to a rubber rim (last): legacy draws it rubber.
+inline uint32_t provoking(const w3d::MeshData& m, size_t triangle) { return m.idx[3 * triangle + 2]; }
+
 inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) {
     stats = {};
     stats.sourceTriangles = m.idx.size() / 3;
@@ -126,11 +132,11 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
             oriented[3 * size_t(t)] = a;
             oriented[3 * size_t(t) + 1] = b;
             oriented[3 * size_t(t) + 2] = c;
-            const w3d::Vert& first = m.v[m.idx[3 * size_t(t)]];
-            mixedHere += m.v[m.idx[3 * size_t(t) + 1]].mat != first.mat || m.v[m.idx[3 * size_t(t) + 2]].mat != first.mat;
+            const w3d::Vert& lead = m.v[provoking(m, size_t(t))];
+            mixedHere += m.v[m.idx[3 * size_t(t)]].mat != lead.mat || m.v[m.idx[3 * size_t(t) + 1]].mat != lead.mat;
             // mat is 0..63 (bits 21+), glow > 0 (bit 20); modelTex is -1 (world material), a layer >= 0, or -(layer + 2) for a cutout.
-            triKey[size_t(t)] = static_cast<int32_t>(first.mat + 0.5f) << 21 | (first.glow > 0 ? 1 << 20 : 0) |
-                                ((static_cast<int32_t>(std::floor(first.modelTex + 0.5f)) + 0x80000) & 0xfffff);
+            triKey[size_t(t)] = static_cast<int32_t>(lead.mat + 0.5f) << 21 | (lead.glow > 0 ? 1 << 20 : 0) |
+                                ((static_cast<int32_t>(std::floor(lead.modelTex + 0.5f)) + 0x80000) & 0xfffff);
         }
         flippedCount += flippedHere;
         degenerateCount += degenerateHere;
@@ -155,7 +161,7 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
         if (k != lastKey) {
             auto it = ids.find(k);
             if (it == ids.end()) {
-                const std::string name = key(m.v[m.idx[3 * t]]);
+                const std::string name = key(m.v[provoking(m, t)]);
                 size_t id = 0;
                 while (id < names.size() && names[id] != name) ++id;
                 if (id == names.size()) names.push_back(name);
@@ -196,6 +202,8 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
                 mark = ++generation;
             }
             const size_t count = start[size_t(gid) + 1] - start[size_t(gid)];
+            // W13b: every corner takes the group's flat inputs (material, texture layer), as legacy's flat varyings do.
+            const w3d::Vert& lead = m.v[provoking(m, order[start[size_t(gid)]])];
             g.idx.resize(count * 3);
             g.verts.reserve(count * 2);   // closed meshes share vertices: about one new vertex per triangle or two
             uint32_t* out = g.idx.data();
@@ -208,7 +216,14 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
                         stamp[i] = mark;
                         remap[i] = static_cast<uint32_t>(g.verts.size());
                         const w3d::Vert& v = m.v[i];
-                        g.verts.push_back(gpuVert(v));
+                        if (v.mat == lead.mat && v.modelTex == lead.modelTex) {
+                            g.verts.push_back(gpuVert(v));
+                        } else {
+                            w3d::Vert flat = v;
+                            flat.mat = lead.mat;
+                            flat.modelTex = lead.modelTex;
+                            g.verts.push_back(gpuVert(flat));
+                        }
                         lo0 = std::min(lo0, v.x);
                         hi0 = std::max(hi0, v.x);
                         lo1 = std::min(lo1, v.z);
@@ -252,7 +267,7 @@ inline Reference reference(const w3d::MeshData& m) {
             ++r.zeroArea;
             continue;
         }
-        Checksum& k = r.keys[key(a)];
+        Checksum& k = r.keys[key(c)];   // the provoking (last) corner, as legacy
         ++k.triangles;
         for (const w3d::Vert* p : {&a, &b, &c}) {
             const double w = weigh(p->x, p->y, p->z);

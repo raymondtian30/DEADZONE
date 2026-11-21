@@ -625,3 +625,7 @@ Keep generated props in static material batches. Exact translated duplicates rep
 ## W12 independent review · 2026-11-21
 
 The [material and lighting review](docs/ogre/W12-material-lighting-review.md) is complete. The reviewer accepted the implementation with four required fixes. W12a–d track instance coordinates, paint normalization, path encoding and the cluster diagnostic, each with a focused re-review. The Metal target built, all 19 OGRE headless tests passed, and the shadow diagnostic wrote 360 samples. The other lighting diagnostic passed its doorway checks, then crashed during cluster readback. Next eligible repair is W12a. W13b–d remain deferred.
+
+## W13b repair · 2026-11-21
+
+The white tyres came from mixed-material triangles. Each wheel cap fans from a plastic hub centre to the rubber rim. Legacy takes the material from the last (provoking) corner, but `worldgroups::split` used the first. Both `split` and `reference` now key by the last corner, and every corner in a group gets the group's material and texture layer. A new headless test covers this, and the full suite passes. The tyres are dark in the layout 0 capture. See the [W13b record](docs/ogre/W13b-tyres.md).

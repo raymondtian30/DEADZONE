@@ -12160,6 +12160,29 @@ TEST(ogre_world_vertices_project_uvs_and_tangents_like_the_legacy_shader) {
     CHECK(worldgroups::key(lamp) == "world/mat/" + std::to_string(int(w3d::kPlaster)) + "+glow");
 }
 
+// ---- W13b: a triangle whose corners carry different materials takes legacy's provoking (last) corner's
+TEST(ogre_world_mixed_material_triangles_follow_the_legacy_provoking_vertex) {
+    // A wheel's side caps: a grey plastic hub centre (each triangle's first corner) fanned to a black rubber rim.
+    // Legacy reads the material flat from the last corner (OpenGL's default), so the whole cap is rubber, and rubber's
+    // photo ignores the vertex colour. The cap must not land in the plastic group with a white-to-grey colour.
+    w3d::MeshData m;
+    m.wheel(0, 0, 20, 20, 6, true, 12, 0x18181a, w3d::kRubber);
+    worldgroups::Stats s;
+    const auto groups = worldgroups::split(m, s);
+    const std::string rubber = "world/mat/" + std::to_string(int(w3d::kRubber));
+    CHECK_MSG(groups.size() == 1 && groups.count(rubber), "%zu groups", groups.size());
+    CHECK(s.mixedMaterial == 24);   // 12 cap triangles a side
+    for (const auto& [name, g] : groups) {
+        for (const auto& v : g.verts) {
+            CHECK_MSG(v.mat == float(w3d::kRubber) && v.r == 255 && v.g == 255 && v.b == 255, "%s: mat %g colour %d %d %d",
+                      name.c_str(), v.mat, v.r, v.g, v.b);
+        }
+    }
+    // The independent W03b reference keys triangles the same way.
+    const worldgroups::Reference ref = worldgroups::reference(m);
+    CHECK(ref.keys.size() == 1 && ref.keys.count(rubber) && ref.keys.at(rubber).triangles == s.triangles);
+}
+
 TEST(ogre_leaf_card_upload_keeps_all_uv_corners_and_clears_packed_channels) {
     const float center[] = {5, 10, 15}, u[] = {3, 0, 0}, v[] = {0, 2, 0};
     w3d::MeshData mesh;
