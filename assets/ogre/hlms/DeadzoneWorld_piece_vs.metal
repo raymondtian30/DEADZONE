@@ -8,6 +8,8 @@
 @property( hlms_colour && !hlms_shadowcaster )
 	outVs.dzColour = midf4_c( input.colour );
 	@property( hlms_uv_count1 )
+		outVs.dzPositionDetile = float4( input.position.xzy, input.uv1.w );
+        @property( detail_map0 )outVs.dzUp = input.normal.y;@end
 		// Leaf cards (mat 20, or a model cutout: layer < -1.5) carry a texture coordinate in glow, not light.
 		const bool dzLeafCard = int( input.uv1.x + 0.5 ) == 20 || input.uv1.z < -1.5;
 		outVs.dzGlow = dzLeafCard ? midf_c( 0.0 ) : midf_c( input.uv1.y );

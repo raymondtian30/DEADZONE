@@ -12147,6 +12147,7 @@ TEST(ogre_world_vertices_project_uvs_and_tangents_like_the_legacy_shader) {
     card.mat = w3d::kFoliage, card.glow = 0.4f, card.a = 51;
     const worldgroups::GpuVert c = worldgroups::gpuVert(card);
     CHECK(std::abs(c.u - 0.4f) < 1e-6 && std::abs(c.v - 0.2f) < 1e-6);   // leaf cards' own UVs
+    CHECK(m.detile < 0 && p.detile == 1 && c.detile == 0);
     CHECK(worldgroups::key(card) == "world/foliage");
     w3d::Vert lamp = painted;
     lamp.glow = 1;

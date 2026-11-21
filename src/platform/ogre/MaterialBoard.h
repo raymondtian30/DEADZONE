@@ -68,6 +68,8 @@ inline std::vector<Entry> build(w3d::MeshData& m, const std::string& assets) {
         entries.push_back(e);
     };
     for (int mat = 0; mat < w3d::kMatCount; ++mat) add(w3d::kMatName[mat], mat, 0, tint(mat));
+    // Ground-height swatch exercises the grass/gravel blend, which the raised boxes cannot show.
+    m.box(430, -280, -4, 560, 280, 0, 0xffffff, w3d::kGrass, 0, false);
     add("glow", w3d::kPlastic, 1, 0xffb060);
     auto model = [&](const std::string& label, const std::string& file) {
         const Entry e = cell(label, static_cast<int>(entries.size()));

@@ -68,3 +68,7 @@ Ground, sandbags, steps, rocks, trucks, crates, the scanned trees' trunks and cr
 ## W04b
 
 The legacy and Metal renderers share the procedural albedo and normal/gloss generator. Metal extracts roughness as one minus gloss. Compared every output byte for plastic, studs, leaves and water against the pre-extraction implementation at 512 × 512. Both native builds passed. The Metal material board showed the stud relief and leaf texture (build/w04b-board.png).
+
+## W04c
+
+Metal PBS now samples eligible materials at two scales, varies brightness in world space, and blends gravel into upward-facing grass below z = 1. Scanned models bypass the surface terms. Captured the material board and layout 0 in Metal. On the board, independently disabling each term changed the readback. Disabling only gravel changed 239,422 pixels, all on the ground swatch, leaving the raised grass box unchanged.

@@ -172,6 +172,13 @@ void OgreWorld::ensureDatablock(const std::string& name) {
             db->setTexture(Ogre::PBSM_DIFFUSE, w3d::kPhotoPainted[mat] ? paintedPhoto(name) : name + "_color.png", &wrap);
             db->setTexture(Ogre::PBSM_NORMAL, name + "_normal.png", &wrap);
             db->setTexture(Ogre::PBSM_ROUGHNESS, name + "_rough.png", &wrap);
+            if (mat == w3d::kGrass) {
+                // PBS samples gravel as detail 0. The world piece supplies its ground-only weight.
+                db->setTexture(Ogre::PBSM_DETAIL0, "gravel_color.png", &wrap);
+                db->setDetailMapWeight(0, 0);
+                const float scale = w3d::kPhotoScale[w3d::kGrass] / w3d::kPhotoScale[w3d::kGravel];
+                db->setDetailMapOffsetScale(0, Ogre::Vector4(0, 0, scale, scale));
+            }
             db->setRoughness(1.0f);   // the map's value
         } else {
             bindProcedural(db, static_cast<w3d::Mat>(mat), wrap);

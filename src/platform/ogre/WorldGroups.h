@@ -28,7 +28,7 @@ struct GpuVert {
     uint8_t r, g, b, a;
     float u, v;
     float tx, ty, tz, tw;
-    float mat, glow, modelTex, pad;
+    float mat, glow, modelTex, detile;
 };
 static_assert(sizeof(GpuVert) == 68, "packed vertex");
 
@@ -44,6 +44,7 @@ inline GpuVert gpuVert(const w3d::Vert& v) {
     const int mat = static_cast<int>(v.mat + 0.5f) & 63;
     const bool scanned = v.modelTex > -0.5f || v.modelTex < -1.5f;
     GpuVert o{v.x, v.z, v.y, v.nx, v.nz, v.ny, v.r, v.g, v.b, v.a, 0, 0, 1, 0, 0, 1, v.mat, v.glow, v.modelTex, 0};
+    o.detile = scanned || mat >= w3d::kMatCount ? -1.0f : w3d::kDetile[mat];
     float T[3] = {1, 0, 0}, B[3] = {0, 1, 0};
     if (scanned) {
         o.u = v.u;
