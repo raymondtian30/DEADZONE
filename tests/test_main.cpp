@@ -12236,3 +12236,44 @@ TEST(ogre_material_board_shows_every_family_in_view_with_its_own_datablock) {
     }
     CHECK(model && cutout);
 }
+
+// ---- W06: floor paint and zones for the OGRE world (Game::syncFloorGrids)
+TEST(ogre_floor_grids_stack_each_floor_without_bleeding_and_resend_only_on_change) {
+    GameTest t(0, 1);
+    const GameTest::Grids g = t.syncFloorGridsInto();
+    CHECK(g.sent && g.paintW > 0 && g.paintH % 2 == 0 && g.zoneW > 0 && g.zoneH % 2 == 0);
+    if (!g.sent || g.paintH < 2) return;
+    const size_t half = size_t(g.paintW) * (g.paintH / 2), zhalf = size_t(g.zoneW) * (g.zoneH / 2);
+    size_t painted = 0, codes = 0;
+    for (size_t i = 0; i < half; ++i) painted += g.paint[i] >> 24 != 0;
+    for (uint8_t c : t.paintCodes()) codes += c != 0;
+    CHECK_MSG(painted > 0 && painted <= codes, "%zu painted texels for %zu paint cells", painted, codes);
+    if (t.otherFloorDrawn() < 0) {
+        // No other floor: its half is clear paint, and its zones repeat this floor's.
+        for (size_t i = half; i < 2 * half; ++i) CHECK(g.paint[i] == 0);
+        for (size_t i = 0; i < zhalf; ++i) CHECK(g.zones[zhalf + i] == g.zones[i]);
+    }
+    CHECK(!t.syncFloorGridsInto().sent);   // nothing changed: nothing re-sent
+    // Upstairs, the ground below keeps its own paint in the lower half (the texels the ground floor sends as its
+    // own), and nothing of it shows in this floor's upper half unless the upper floor paints the same cell.
+    int checked = 0;
+    for (int layout = 0; layout <= 8 && checked == 0; ++layout) {
+        GameTest ground(layout, 1), up(layout, 1);
+        if (!up.climbToUpperFloor() || up.otherFloorDrawn() < 0) continue;
+        const GameTest::Grids gg = ground.syncFloorGridsInto(), u = up.syncFloorGridsInto();
+        CHECK(u.sent && u.paintW == gg.paintW && u.paintH == gg.paintH && u.paint.size() == gg.paint.size());
+        if (u.paint.size() != gg.paint.size()) continue;
+        const size_t h = size_t(u.paintW) * (u.paintH / 2);
+        CHECK(std::equal(u.paint.begin() + h, u.paint.end(), gg.paint.begin()));
+        size_t upperOnly = 0, groundOnly = 0;
+        for (size_t i = 0; i < h; ++i) {
+            upperOnly += (u.paint[i] >> 24) != 0;
+            groundOnly += (gg.paint[i] >> 24) != 0 && u.paint[i] != gg.paint[i];
+        }
+        CHECK_MSG(groundOnly > 0, "layout %d: the ground's paint shows upstairs", layout);
+        std::printf("    layout %d: upper floor paints %zu cells; %zu ground cells stay in the lower half only\n",
+                    layout, upperOnly, groundOnly);
+        ++checked;
+    }
+    CHECK(checked == 1);
+}

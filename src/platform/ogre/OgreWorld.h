@@ -2,6 +2,7 @@
 
 #include "gfx/World3D.h"
 #include "WorldGroups.h"
+#include "WorldListener.h"
 
 #include "OgreMesh2.h"
 
@@ -40,6 +41,10 @@ public:
     // grouping still allocates). Call at most once per rendered frame: OGRE multi-buffers BT_DYNAMIC_DEFAULT by
     // frame, and a second map in the same frame would overwrite the region the GPU may be reading (throws).
     void setDynamic(const w3d::MeshData& mesh) override;
+    // W06: floor paint and zones (two stacked grids each), read by the world's PBS pieces through WorldListener.
+    void setPaint(const uint32_t* rgba, int w, int h, float cell) override { grids_.setPaint(rgba, w, h, cell); }
+    void setZones(const uint32_t* rgba, int w, int h, float cell) override { grids_.setZones(rgba, w, h, cell); }
+    size_t gridUploads() const { return grids_.uploads(); }
 
     struct Stats {
         size_t triangles = 0, flipped = 0, degenerate = 0, mixedMaterial = 0;
@@ -78,6 +83,7 @@ private:
     Ogre::Camera& camera_;
     Ogre::HlmsUnlit* unlit_ = nullptr;
     Ogre::HlmsPbs* pbs_ = nullptr;
+    WorldListener grids_;
     Ogre::Light* sun_ = nullptr;   // W04's fixed test light until W07 connects the game's sun
     Ogre::SceneNode* sunNode_ = nullptr;
     Ogre::SceneNode* node_ = nullptr;

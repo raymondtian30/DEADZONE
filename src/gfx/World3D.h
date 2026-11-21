@@ -120,6 +120,10 @@ public:
     virtual ~WorldMeshSink() = default;
     virtual void setStatic(const MeshData& m) = 0;    // the level: rebuilt only when it changes
     virtual void setDynamic(const MeshData& m) = 0;   // things that move (doors), every frame
+    // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
+    virtual void setPaint(const uint32_t*, int, int, float) {}   // h rows of this floor, then h rows of the other floor
+    // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).
+    virtual void setZones(const uint32_t*, int, int, float) {}   // stacked the same way: this floor, then the other
 };
 
 class WorldRenderer : public WorldMeshSink {
@@ -131,10 +135,6 @@ public:
     virtual void setSoldiers(const std::vector<SkinActor>& actors) = 0;
     virtual void setVeil(const MeshData& m) = 0;
     virtual void setSupersample(int ss) = 0;  // 2 doubles each dimension before downsampling.
-    // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
-    virtual void setPaint(const uint32_t* rgba, int w, int h, float cell) = 0;   // h rows of this floor, then h rows of the other floor
-    // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).
-    virtual void setZones(const uint32_t* rgba, int w, int h, float cell) = 0;   // stacked the same way: this floor, then the other
 
     // Draws a frame. rgbaOut gets view.w * view.h RGBA8 pixels (0xAABBGGRR, top row first); depthOut the distance
     // along the view axis of each pixel (1e9 for sky).

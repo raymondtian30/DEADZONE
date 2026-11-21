@@ -55,6 +55,43 @@ struct GameTest {
         sink.out = &out;
         return game.syncStaticMesh(sink);
     }
+    // Floor paint and zones as the Metal build receives them (Game::syncFloorGrids). False when nothing was sent.
+    struct Grids {
+        std::vector<uint32_t> paint, zones;
+        int paintW = 0, paintH = 0, zoneW = 0, zoneH = 0;
+        float paintCell = 0, zoneCell = 0;
+        bool sent = false;
+    };
+    Grids syncFloorGridsInto() {
+        struct Sink final : w3d::WorldMeshSink {
+            Grids g;
+            void setStatic(const w3d::MeshData&) override {}
+            void setDynamic(const w3d::MeshData&) override {}
+            void setPaint(const uint32_t* rgba, int w, int h, float cell) override {
+                g.paint.assign(rgba, rgba + size_t(w) * h), g.paintW = w, g.paintH = h, g.paintCell = cell, g.sent = true;
+            }
+            void setZones(const uint32_t* rgba, int w, int h, float cell) override {
+                g.zones.assign(rgba, rgba + size_t(w) * h), g.zoneW = w, g.zoneH = h, g.zoneCell = cell, g.sent = true;
+            }
+        } sink;
+        game.syncFloorGrids(sink);
+        return sink.g;
+    }
+    // The other floor drawn with this one (-1 none), and a level's paint codes.
+    int otherFloorDrawn() const { return game.belowLevel == game.curLevel ? game.otherLevel : -1; }
+    const std::vector<uint8_t>& paintCodes() const { return game.paint; }
+    // Up the first ground flight to an upper floor, the ground then drawn below it (as tests/mesh_reference.cpp).
+    bool climbToUpperFloor() {
+        for (const Stair& st : game.stairs) {
+            const auto to = static_cast<size_t>(st.toLevel);
+            if (to > 0 && to < game.levels.size() && game.levels[to].kind == 1) {
+                game.switchLevel(st.toLevel, st.arrive);
+                game.buildBelowMesh();
+                return true;
+            }
+        }
+        return false;
+    }
     // Doors, cars and bullet holes as the Metal build receives them each frame (Game::syncDynamicMesh).
     void syncDynamicMeshInto(w3d::MeshData& out) {
         struct Sink final : w3d::WorldMeshSink {

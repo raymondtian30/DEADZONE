@@ -64,7 +64,7 @@ Ogre::HlmsMacroblock noCull() {
 } // namespace
 
 OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& camera, const std::string& mediaDir)
-    : root_(root), scene_(scene), camera_(camera) {
+    : root_(root), scene_(scene), camera_(camera), grids_(root) {
     auto* hlms = root.getHlmsManager();
     unlit_ = static_cast<Ogre::HlmsUnlit*>(hlms->getHlms(Ogre::HLMS_UNLIT));
     if (!unlit_) {
@@ -90,6 +90,7 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
         pbs_ = OGRE_NEW Ogre::HlmsPbs(archives.load(mediaDir + "/" + folder, "FileSystem", true), &libraries);
         hlms->registerHlms(pbs_);
     }
+    pbs_->setListener(&grids_);   // the floor paint and zone grids (W06)
     // Photo materials load through OGRE's resource system (W04).
     std::filesystem::create_directories("build/ogre-textures");
     auto& resources = Ogre::ResourceGroupManager::getSingleton();
@@ -219,6 +220,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
 }
 
 OgreWorld::~OgreWorld() {
+    if (pbs_->getListener() == &grids_) pbs_->setListener(nullptr);
     sunNode_->detachObject(sun_);
     scene_.destroyLight(sun_);
     scene_.destroySceneNode(sunNode_);
@@ -229,6 +231,7 @@ OgreWorld::~OgreWorld() {
 }
 
 void OgreWorld::setCamera(const w3d::View& view) {
+    grids_.setStorey(view.storey);
     const ogrespace::Basis b = ogrespace::cameraBasis(view);
     camera_.setPosition(vec(ogrespace::toOgre(view.ex, view.ey, view.ez)));
     camera_.setOrientation(Ogre::Quaternion(vec(b.right), vec(b.up), vec(b.back)));

@@ -209,6 +209,9 @@ public:
     bool syncStaticMesh(w3d::WorldMeshSink& sink);
     // Doors, cars and bullet holes, rebuilt and sent every frame (soldiers' rifles are not included).
     void syncDynamicMesh(w3d::WorldMeshSink& sink);
+    // Floor paint and zones (W06): this floor's grid with the other floor drawn with it stacked below; sent to sink
+    // only when the paint, the zones or the lamps changed since the last send.
+    void syncFloorGrids(w3d::WorldMeshSink& sink);
     void worldView(w3d::View& v) const { fillWorldView(v); }   // the camera and light the world is drawn with
     void renderWorld(Canvas& g);
     // Tools without a window (tools/lensview.cpp): the world drawn by the CPU raycaster (needs
@@ -1081,7 +1084,6 @@ private:
     void renderWorldPixels(int horizon);
     // ---- GameWorld3D.cpp: the world as real 3D geometry on the GPU ----
     bool renderWorldGpu();                          // false: no GPU renderer, use the raycaster
-    void uploadFloorGrids();                        // paint + zone textures for the GPU renderer, when they changed
     void finishWorldGpu();                          // waits for the frame renderWorldGpu submitted: worldRgba, pixDepth
     void buildBelowMesh();                          // upper floor: the ground level below its windows
     // On the ground: the upper floors of the buildings near you, drawn for real (walls, windows, rooms) a storey up

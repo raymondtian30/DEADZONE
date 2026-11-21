@@ -1,0 +1,60 @@
+#pragma once
+
+// W06: the world's extra inputs for PBS. OGRE-Next's PBS has no slot for the game's floor paint and zone grids, so
+// this listener (as OGRE's own Terra sample does for its shadows) binds them as two extra pass textures and adds
+// their sizes and the storey height to the pass buffer; assets/ogre/hlms reads them.
+
+#include "OgreHlmsListener.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace Ogre {
+class HlmsSamplerblock;
+class Root;
+class TextureGpu;
+} // namespace Ogre
+
+namespace platform {
+class WorldListener final : public Ogre::HlmsListener {
+public:
+    explicit WorldListener(Ogre::Root& root);
+    ~WorldListener();
+    WorldListener(const WorldListener&) = delete;
+    WorldListener& operator=(const WorldListener&) = delete;
+
+    // As w3d::WorldMeshSink: two stacked grids (this floor, then the other floor), `cell` map units per texel.
+    void setPaint(const uint32_t* rgba, int w, int h, float cell);
+    void setZones(const uint32_t* rgba, int w, int h, float cell);
+    void setStorey(float storey) { storey_ = storey; }   // where the other floor's own floor lies (View::storey)
+    size_t uploads() const { return uploads_; }
+
+    uint16_t getNumExtraPassTextures(const Ogre::HlmsPropertyVec& properties, bool casterPass) const override;
+    void propertiesMergedPreGenerationStep(Ogre::Hlms* hlms, const Ogre::HlmsCache& passCache,
+                                           const Ogre::HlmsPropertyVec& renderableCacheProperties,
+                                           const Ogre::PiecesMap renderableCachePieces[Ogre::NumShaderTypes],
+                                           const Ogre::HlmsPropertyVec& properties,
+                                           const Ogre::QueuedRenderable& queuedRenderable) override;
+    void preparePassHash(const Ogre::CompositorShadowNode* shadowNode, bool casterPass, bool dualParaboloid,
+                         Ogre::SceneManager* sceneManager, Ogre::Hlms* hlms) override;
+    uint32_t getPassBufferSize(const Ogre::CompositorShadowNode* shadowNode, bool casterPass, bool dualParaboloid,
+                               Ogre::SceneManager* sceneManager) const override;
+    float* preparePassBuffer(const Ogre::CompositorShadowNode* shadowNode, bool casterPass, bool dualParaboloid,
+                             Ogre::SceneManager* sceneManager, float* passBufferPtr) override;
+    void hlmsTypeChanged(bool casterPass, Ogre::CommandBuffer* commandBuffer, const Ogre::HlmsDatablock* datablock,
+                         size_t texUnit) override;
+
+private:
+    struct Grid {
+        Ogre::TextureGpu* texture = nullptr;
+        int w = 0, h = 0;
+        float cell = 1;
+    };
+    void upload(Grid& grid, const char* name, const uint32_t* rgba, int w, int h, float cell);
+    Ogre::Root& root_;
+    Grid paint_, zones_;
+    float storey_ = 0;
+    const Ogre::HlmsSamplerblock* nearest_ = nullptr;
+    size_t uploads_ = 0;
+};
+} // namespace platform

@@ -59,6 +59,7 @@ void syncWorld(Game* game, platform::OgreWorld* world) {
     if (!game || !world) return;
     game->syncStaticMesh(*world);
     game->syncDynamicMesh(*world);
+    game->syncFloorGrids(*world);
     w3d::View view;
     game->worldView(view);
     world->setCamera(view);

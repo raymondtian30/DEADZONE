@@ -2027,6 +2027,118 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
     sink.setDynamic(gpuDynamic);
 }
 
+// Floor paint and zones, one texel per cell: this floor's grid, then (stacked below it) the grid of the other
+// floor drawn with it (belowMesh), so that floor keeps its own carpets, tiles and lighting when seen from here.
+// Both textures change only when the paint, the zones or the lamps do, so they are rebuilt and uploaded only then
+// (the inputs they were built from are kept as a key and compared each frame).
+void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
+    PERF_SCOPE("gpu paint+zone textures");
+    const bool haveOther = belowLevel == curLevel && otherLevel >= 0 && otherLevel < static_cast<int>(levels.size());
+    const LevelData* oth = haveOther ? &levels[static_cast<size_t>(otherLevel)] : nullptr;
+    auto makeKey = [this](std::initializer_list<const std::vector<uint8_t>*> parts, std::initializer_list<int> nums) {
+        std::vector<uint8_t>& k = gpuKeyScratch;
+        k.clear();
+        auto putInt = [&k](int n) {
+            const uint8_t* b = reinterpret_cast<const uint8_t*>(&n);
+            k.insert(k.end(), b, b + sizeof n);
+        };
+        for (int n : nums) {
+            putInt(n);
+        }
+        for (const std::vector<uint8_t>* v : parts) {
+            putInt(v ? static_cast<int>(v->size()) : -1);
+            if (v) {
+                k.insert(k.end(), v->begin(), v->end());
+            }
+        }
+    };
+
+    const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
+    makeKey({&paint, oth ? &oth->paint : nullptr}, {pw, ph, mapW, mapH});
+    if (gpuPaintKey.empty() || gpuKeyScratch != gpuPaintKey) {
+        gpuPaintKey.swap(gpuKeyScratch);
+        if (paint.empty() || pw <= 0 || ph <= 0) {
+            const uint32_t none[2] = {0, 0};
+            sink.setPaint(none, 1, 2, static_cast<float>(std::max(mapW, mapH)));
+        } else {
+            gpuPaint.assign(static_cast<size_t>(pw) * ph * 2, 0);
+            auto fill = [&](const std::vector<uint8_t>& src, size_t offset) {
+                if (src.size() < static_cast<size_t>(pw) * ph) {
+                    return;
+                }
+                for (int cy = 0; cy < ph; cy++) {
+                    for (int cx = 0; cx < pw; cx++) {
+                        uint32_t c = 0;   // 0xAABBGGRR
+                        auto rgba = [](int r, int g, int b, int a) {
+                            return static_cast<uint32_t>(a) << 24 | static_cast<uint32_t>(b) << 16 | static_cast<uint32_t>(g) << 8 | static_cast<uint32_t>(r);
+                        };
+                        switch (src[static_cast<size_t>(cy) * pw + cx]) {
+                            case kPaintWhite: c = rgba(230, 230, 222, 235); break;
+                            case kPaintYellow: c = rgba(236, 196, 52, 235); break;
+                            case kPaintCarpetBlue: c = rgba(64, 80, 120, 255); break;
+                            case kPaintCarpetSand: c = rgba(150, 128, 98, 255); break;
+                            case kPaintStain: c = rgba(10, 10, 12, 90); break;
+                            case kPaintHazard: c = ((cx + cy) & 1) ? rgba(236, 190, 40, 255) : rgba(30, 30, 30, 255); break;
+                            case kPaintStairUp: c = rgba(214, 208, 196, 255); break;
+                            case kPaintStairDown: c = rgba(60, 60, 58, 255); break;
+                            case kPaintCrack: c = rgba(20, 20, 20, 110); break;
+                            case kPaintManhole: c = rgba(76, 76, 82, 255); break;
+                            case kPaintDrain: c = rgba(36, 36, 40, 255); break;
+                            case kPaintScuff: c = rgba(10, 10, 10, 40); break;
+                            case kPaintBlood: c = rgba(120, 10, 14, 225); break;
+                            case kPaintGrass: c = ((cx * 7 + cy * 3) % 5) < 3 ? rgba(76, 89, 55, 55) : rgba(65, 78, 48, 42); break;
+                            case kPaintGravel: c = ((cx * 5 + cy * 11) % 3) == 0 ? rgba(150, 146, 138, 170) : rgba(112, 108, 100, 150); break;
+                            case kPaintPuddle: c = rgba(40, 52, 62, 170); break;
+                            case kPaintPath: c = rgba(110, 95, 72, 85); break;
+                            default: break;
+                        }
+                        gpuPaint[offset + static_cast<size_t>(cy) * pw + cx] = c;
+                    }
+                }
+            };
+            fill(paint, 0);
+            if (oth) {
+                fill(oth->paint, static_cast<size_t>(pw) * ph);
+            }
+            sink.setPaint(gpuPaint.data(), pw, ph * 2, static_cast<float>(PAINT_CELL));
+        }
+    }
+
+    // Indoors / out of doors and how lit, per grid cell.
+    const size_t cells = static_cast<size_t>(gridW) * gridH;
+    const bool othZones = oth && oth->gridW == gridW && oth->gridH == gridH;
+    makeKey({&zoneGrid, &darkGrid, othZones ? &oth->zoneGrid : nullptr, othZones ? &oth->darkGrid : nullptr},
+            {gridW, gridH, envLook.lampsOn ? 1 : 0});
+    if (!gpuZoneKey.empty() && gpuKeyScratch == gpuZoneKey) {
+        return;
+    }
+    gpuZoneKey.swap(gpuKeyScratch);
+    gpuZones.assign(cells * 2, 0xFFFFFF00u);
+    auto zoneFill = [&](const std::vector<uint8_t>& zg, const std::vector<uint8_t>& dg, size_t offset) {
+        if (zg.size() < cells) {
+            return;
+        }
+        for (size_t i = 0; i < cells; i++) {
+            const ZoneType z = static_cast<ZoneType>(zg[i]);
+            const bool open = outdoor(z);
+            const int dark = dg.size() < cells ? 0 : dg[i];
+            const int lit = open && !envLook.lampsOn ? 255 : 255 - dark * 102 / 255;
+            const int dim = z == ZoneType::Basement ? 205 : 255;
+            gpuZones[offset + i] = 0xFF000000u | static_cast<uint32_t>(dim) << 16 | static_cast<uint32_t>(lit) << 8
+                                 | (open ? 0u : 255u);
+        }
+    };
+    zoneFill(zoneGrid, darkGrid, 0);
+    if (othZones) {
+        zoneFill(oth->zoneGrid, oth->darkGrid, cells);
+    } else {
+        for (size_t i = 0; i < cells; i++) {
+            gpuZones[cells + i] = gpuZones[i];
+        }
+    }
+    sink.setZones(gpuZones.data(), gridW, gridH * 2, static_cast<float>(GRID_CELL));
+}
+
 void Game::fillWorldView(w3d::View& v) const {
     const env::Look& E = envLook;
     const Vec2 e = eye();
