@@ -2,6 +2,7 @@
 
 #include "OgreSpace.h"
 #include "MaterialImages.h"
+#include "gfx/ProceduralMaterial.h"
 #include "StbImages.h"
 #include "WorldGroups.h"
 #include "gfx/WorldMaterialTable.h"
@@ -124,6 +125,29 @@ std::string OgreWorld::paintedPhoto(const std::string& material) {
     return file;
 }
 
+// Both backends consume the same wrapped, upsampled texels. PBS stores roughness
+// separately, whereas the legacy renderer packs its inverse in normal alpha.
+static void bindProcedural(Ogre::HlmsPbsDatablock* db, w3d::Mat mat, const Ogre::HlmsSamplerblock& sampler) {
+    constexpr int size = w3d::procedural::kTex;
+    platform::Image albedo{size, size, std::vector<uint8_t>(size * size * 4)};
+    platform::Image normal = albedo, roughness = albedo;
+    w3d::procedural::generate(mat, albedo.pixels.data(), normal.pixels.data());
+    for (size_t i = 0; i < normal.pixels.size(); i += 4) {
+        std::fill_n(&roughness.pixels[i], 3, 255 - normal.pixels[i + 3]);
+        normal.pixels[i + 3] = roughness.pixels[i + 3] = 255;
+    }
+    auto bind = [&](Ogre::PbsTextureTypes slot, const char* suffix, const platform::Image& image) {
+        std::string file = std::string("dz_proc_") + w3d::kMatName[mat] + suffix + ".png";
+        if (!platform::StbImages().writePng("build/ogre-textures/" + file, image))
+            throw std::runtime_error("Could not write procedural texture " + file);
+        db->setTexture(slot, file, &sampler);
+    };
+    bind(Ogre::PBSM_DIFFUSE, "_color", albedo);
+    bind(Ogre::PBSM_NORMAL, "_normal", normal);
+    bind(Ogre::PBSM_ROUGHNESS, "_rough", roughness);
+    db->setRoughness(1.0f);
+}
+
 void OgreWorld::ensureDatablock(const std::string& name) {
     if (root_.getHlmsManager()->getDatablockNoDefault(name)) return;
     auto* db = static_cast<Ogre::HlmsPbsDatablock*>(
@@ -150,9 +174,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
             db->setTexture(Ogre::PBSM_ROUGHNESS, name + "_rough.png", &wrap);
             db->setRoughness(1.0f);   // the map's value
         } else {
-            // No photo: the legacy procedural textures are not ported; vertex colour and a typical roughness.
-            const float rough = mat == w3d::kWater ? 0.08f : mat == w3d::kStuds ? 0.45f : mat == w3d::kPlastic ? 0.5f : 0.8f;
-            db->setRoughness(rough);
+            bindProcedural(db, static_cast<w3d::Mat>(mat), wrap);
         }
     } else if (name == "world/glass") {
         db->setRoughness(0.05f);

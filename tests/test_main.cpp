@@ -41,6 +41,7 @@
 #include "platform/ogre/OgreSpace.h"
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
+#include "gfx/ProceduralMaterial.h"
 #include "platform/ogre/MaterialImages.h"
 #include "platform/ogre/MaterialBoard.h"
 #include "gfx/Model3D.h"
@@ -12150,6 +12151,24 @@ TEST(ogre_world_vertices_project_uvs_and_tangents_like_the_legacy_shader) {
     w3d::Vert lamp = painted;
     lamp.glow = 1;
     CHECK(worldgroups::key(lamp) == "world/mat/" + std::to_string(int(w3d::kPlaster)) + "+glow");
+}
+
+TEST(procedural_world_materials_have_albedo_relief_and_legacy_gloss) {
+    constexpr size_t bytes = w3d::procedural::kTex * w3d::procedural::kTex * 4;
+    std::vector<uint8_t> albedo(bytes), normal(bytes);
+    for (auto mat : {w3d::kPlastic, w3d::kStuds, w3d::kLeaves, w3d::kWater}) {
+        w3d::procedural::generate(mat, albedo.data(), normal.data());
+        int lo = 255, hi = 0;
+        bool tilted = false, opaque = true;
+        for (size_t i = 0; i < bytes; i += 4) {
+            lo = std::min(lo, int(albedo[i]));
+            hi = std::max(hi, int(albedo[i]));
+            opaque &= albedo[i + 3] == 255;
+            tilted |= normal[i] != 127 || normal[i + 1] != 127;
+        }
+        CHECK(hi > lo && tilted && opaque);
+        CHECK(normal[3] == (mat == w3d::kPlastic ? 114 : mat == w3d::kStuds ? 127 : mat == w3d::kLeaves ? 63 : 255));
+    }
 }
 
 TEST(ogre_painted_photo_albedo_is_grey_detail_around_0_82_like_the_legacy_loader) {

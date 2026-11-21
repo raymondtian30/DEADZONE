@@ -64,3 +64,7 @@ Ground, sandbags, steps, rocks, trucks, crates, the scanned trees' trunks and cr
 - `--walk-check` passes. Per re-send, the OGRE side takes 5.4 ms (layout 0) and 8.2 ms (layout 5), up from 4.5 and 7.1 because vertices grew from 52 to 68 bytes. One upload took 126 ms: the first time a texture-heavy group loaded.
 - `--rebuild-check` now warms up over layouts 0–8, then compares layout 0 before and after ten more rebuilds. Before W04, level 1 against level 10 counted texture-cache fill as growth (+13.7%). Results: GPU pools 61,371 → 61,371 KB, textures 98 → 98, Items and Meshes 57 → 57, footprint −4.2%.
 - `make test MESH_REFERENCE_REQUIRED=1` passed: 435 tests and 4,287,410 checks with 0 failures, UI 13/0 and sound 3/0, and the mesh manifest is unchanged. `make ogre-ui-test` passed 2/0.
+
+## W04b
+
+The legacy and Metal renderers share the procedural albedo and normal/gloss generator. Metal extracts roughness as one minus gloss. Compared every output byte for plastic, studs, leaves and water against the pre-extraction implementation at 512 × 512. Both native builds passed. The Metal material board showed the stud relief and leaf texture (build/w04b-board.png).

@@ -262,7 +262,7 @@ Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
   - [x] W04 concrete, corrugated, fabric, carpet, ceiling, plaster: painted grey photo under the game's colour.
   - [x] W04 scanned models and cutouts: model texture, alpha test.
   - [x] W04 glow: emission as legacy.
-  - [ ] **W04b** Port the procedural textures for plastic, studs, leaves and water (`World3D.cpp` `buildMaterials`) into a shared generator so both renderers use the same pixels.
+  - [x] **W04b** Port the procedural textures for plastic, studs, leaves and water (`World3D.cpp` `buildMaterials`) into a shared generator so both renderers use the same pixels.
   - [ ] **W04c** Port legacy's extra surface terms as a PBS piece: the de-tiling second sample (`kDetile`), the broad light/dark variation, and gravel mixed into grass.
   - Glass's Fresnel alpha belongs to F03; leaf cards to W05.
 - [ ] **W05** Decode foliage's packed glow/alpha UV fields explicitly → leaf cards retain their correct silhouette and shadow cutouts. Leaf cards are one quad with one normal and are seen from both sides. Keep them double-sided (no culling) and light the face toward the eye, as legacy does (W03c).

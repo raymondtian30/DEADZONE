@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W04b is next (W04a and most material families are done; see the W04 record below).
+W04c is next.
 
 ## Dependency order and review checkpoints
 
@@ -567,3 +567,7 @@ Walking re-sends the level on every 400-unit cell because scanned models change 
 The Metal preview now draws the world with PBS materials ([W04 record](docs/ogre/W04-materials.md)). The legacy material table is shared through `gfx/WorldMaterialTable.h`. Vertices carry legacy's projected UVs, a reflection-correct tangent, and white colour where legacy shows the texture untinted. OGRE-Next 3.0's PBS ignores vertex colours, so pieces in `assets/ogre/hlms` add the tint and legacy's glow term. Textures load through OGRE's resource system; manual `Image2` uploads sampled as a single colour on world materials and were dropped. Captures wait for texture streaming before the final readback.
 
 Evidence: `--material-board` (inspected), legacy comparisons on layouts 0–3 outdoors and indoors, three new headless tests, and the `--axis-fixture`, `--world-check`, `--walk-check` and `--rebuild-check` runs, all passing. `--rebuild-check` now warms the texture cache first: GPU pools, textures, Items and Meshes come back exactly after ten rebuilds. Still open: W04b (procedural textures for plastic, studs, leaves and water), W04c (legacy's de-tiling, variation and grass/gravel terms), glass (F03) and leaf cards (W05). Lighting is a fixed test light until W07. Next eligible block: **W04b**.
+
+## W04b
+
+The legacy and Metal renderers share the procedural albedo and normal/gloss generator. Metal extracts roughness as one minus gloss. Compared every output byte for plastic, studs, leaves and water against the pre-extraction implementation at 512 × 512. Both native builds passed. The Metal material board showed the stud relief and leaf texture (build/w04b-board.png). Next eligible block: **W04c**.
