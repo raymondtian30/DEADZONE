@@ -11,8 +11,10 @@
 
 namespace Ogre {
 class Camera;
+class HlmsPbs;
 class HlmsUnlit;
 class Item;
+class Light;
 class Root;
 class SceneManager;
 class SceneNode;
@@ -30,8 +32,8 @@ public:
 
     // Places the camera as the legacy renderer would for this view (eye, yaw, pitch, focal, off-centre axis).
     void setCamera(const w3d::View& view);
-    // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h). Placeholder look until
-    // W04: each group's datablock is unlit vertex colour, no culling.
+    // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h), each with its own PBS
+    // datablock (W04: photo textures, normal and roughness maps, the game's vertex colour, glow), no culling.
     void setStatic(const w3d::MeshData& mesh) override;
     // Doors, cars and bullet holes, every frame: grouped like the level into pooled dynamic GPU buffers that are only
     // reallocated when a group outgrows them (capacity doubles), so steady frames create no GPU buffers (the CPU
@@ -61,6 +63,9 @@ public:
 
 private:
     void clearStatic();
+    // W04: the PBS datablock for a group, made on first use from its name (WorldGroups.h key()).
+    void ensureDatablock(const std::string& name);
+    std::string paintedPhoto(const std::string& material);   // writes the grey version once; returns its file name
     void destroy(Ogre::MeshPtr& mesh, Ogre::Item* item);
     struct Group {
         Ogre::MeshPtr mesh;
@@ -72,6 +77,9 @@ private:
     Ogre::SceneManager& scene_;
     Ogre::Camera& camera_;
     Ogre::HlmsUnlit* unlit_ = nullptr;
+    Ogre::HlmsPbs* pbs_ = nullptr;
+    Ogre::Light* sun_ = nullptr;   // W04's fixed test light until W07 connects the game's sun
+    Ogre::SceneNode* sunNode_ = nullptr;
     Ogre::SceneNode* node_ = nullptr;
     std::vector<Group> static_;
     struct DynamicGroup {

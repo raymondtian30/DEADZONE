@@ -9,6 +9,7 @@
 
 #include "OgreSpace.h"
 #include "core/Parallel.h"
+#include "gfx/WorldMaterialTable.h"
 #include "gfx/WorldModel.h"
 
 #include <atomic>
@@ -20,15 +21,57 @@
 
 namespace worldgroups {
 
-// One uploaded vertex: position, normal, colour, model UV, then the W04/W05 inputs (material, glow, texture
-// layer) kept verbatim. 52 bytes.
+// One uploaded vertex (OGRE space): position, normal, colour, the material's UV (W04), the tangent with the
+// bitangent's sign in w (W04), then the material, glow and texture layer kept verbatim. 68 bytes.
 struct GpuVert {
     float px, py, pz, nx, ny, nz;
     uint8_t r, g, b, a;
     float u, v;
+    float tx, ty, tz, tw;
     float mat, glow, modelTex, pad;
 };
-static_assert(sizeof(GpuVert) == 52, "packed vertex");
+static_assert(sizeof(GpuVert) == 68, "packed vertex");
+
+// W04: one game vertex as OGRE draws it.
+// - UV: world materials are projected as w3d::Renderer's shader does, per fragment there and per vertex here: along
+//   the normal's largest axis, position / scale (the photo's real size where the material has a photo). Scanned
+//   models use their own UVs; leaf cards carry theirs in glow (u) and alpha (v).
+// - Tangent: the legacy T for that axis, and w chosen so OGRE's bitangent, cross(N, T) * w, is the legacy B. The
+//   W01 reflection reverses cross products, so w is worked out per vertex, not fixed.
+// - Colour: a photo material the game does not paint keeps the photo's own colour (legacy: tex.a = 0), so the
+//   vertex colour is white there; painted photos (grey detail) and untextured materials keep the game's colour.
+inline GpuVert gpuVert(const w3d::Vert& v) {
+    const int mat = static_cast<int>(v.mat + 0.5f) & 63;
+    const bool scanned = v.modelTex > -0.5f || v.modelTex < -1.5f;
+    GpuVert o{v.x, v.z, v.y, v.nx, v.nz, v.ny, v.r, v.g, v.b, v.a, 0, 0, 1, 0, 0, 1, v.mat, v.glow, v.modelTex, 0};
+    float T[3] = {1, 0, 0}, B[3] = {0, 1, 0};
+    if (scanned) {
+        o.u = v.u;
+        o.v = v.v;
+        o.r = o.g = o.b = 255;   // legacy draws a scanned model's texture as it is
+    } else if (mat == w3d::kFoliage) {
+        o.u = v.glow;
+        o.v = v.a / 255.0f;
+    } else {
+        const float ax = std::abs(v.nx), ay = std::abs(v.ny), az = std::abs(v.nz);
+        const float scale = mat < w3d::kMatCount ? (w3d::kPhotoScale[mat] > 0 ? w3d::kPhotoScale[mat] : w3d::kScale[mat]) : 256;
+        if (az >= ax && az >= ay) {
+            o.u = v.x / scale, o.v = v.y / scale;   // T (1, 0, 0), B (0, 1, 0)
+        } else if (ax >= ay) {
+            o.u = v.y / scale, o.v = -v.z / scale;
+            T[0] = 0, T[1] = 1, T[2] = 0, B[0] = 0, B[1] = 0, B[2] = -1;
+        } else {
+            o.u = v.x / scale, o.v = -v.z / scale;
+            B[0] = 0, B[1] = 0, B[2] = -1;
+        }
+        if (mat < w3d::kMatCount && w3d::kPhotoScale[mat] > 0 && !w3d::kPhotoPainted[mat]) o.r = o.g = o.b = 255;
+    }
+    const ogrespace::V3 n = ogrespace::toOgre(v.nx, v.ny, v.nz), t = ogrespace::toOgre(T[0], T[1], T[2]);
+    const ogrespace::V3 b = ogrespace::toOgre(B[0], B[1], B[2]);
+    o.tx = float(t.x), o.ty = float(t.y), o.tz = float(t.z);
+    o.tw = ogrespace::dot(ogrespace::cross(n, t), b) < 0 ? -1.0f : 1.0f;
+    return o;
+}
 
 struct Group {
     std::vector<GpuVert> verts;
@@ -51,7 +94,8 @@ inline std::string key(const w3d::Vert& v) {
     };
     if (v.modelTex < -1.5f) return "world/model-cutout/" + path(-(v.modelTex + 2));
     if (v.modelTex > -0.5f) return "world/model/" + path(v.modelTex);
-    return "world/mat/" + std::to_string(mat);
+    // Lamp heads and light panels light themselves: their own group, with an emissive datablock (W04).
+    return "world/mat/" + std::to_string(mat) + (v.glow > 0 ? "+glow" : "");
 }
 
 inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) {
@@ -80,9 +124,9 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
             oriented[3 * size_t(t) + 2] = c;
             const w3d::Vert& first = m.v[m.idx[3 * size_t(t)]];
             mixedHere += m.v[m.idx[3 * size_t(t) + 1]].mat != first.mat || m.v[m.idx[3 * size_t(t) + 2]].mat != first.mat;
-            // mat is 0..63; modelTex is -1 (world material), a layer >= 0, or -(layer + 2) for a cutout.
-            triKey[size_t(t)] = static_cast<int32_t>(first.mat + 0.5f) << 20 |
-                                (static_cast<int32_t>(std::floor(first.modelTex + 0.5f)) + 0x80000) & 0xfffff;
+            // mat is 0..63 (bits 21+), glow > 0 (bit 20); modelTex is -1 (world material), a layer >= 0, or -(layer + 2) for a cutout.
+            triKey[size_t(t)] = static_cast<int32_t>(first.mat + 0.5f) << 21 | (first.glow > 0 ? 1 << 20 : 0) |
+                                ((static_cast<int32_t>(std::floor(first.modelTex + 0.5f)) + 0x80000) & 0xfffff);
         }
         flippedCount += flippedHere;
         degenerateCount += degenerateHere;
@@ -160,9 +204,7 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
                         stamp[i] = mark;
                         remap[i] = static_cast<uint32_t>(g.verts.size());
                         const w3d::Vert& v = m.v[i];
-                        // toOgre: (x, y, z) -> (x, z, y)
-                        g.verts.push_back({v.x, v.z, v.y, v.nx, v.nz, v.ny, v.r, v.g, v.b, v.a, v.u, v.v, v.mat,
-                                           v.glow, v.modelTex, 0});
+                        g.verts.push_back(gpuVert(v));
                         lo0 = std::min(lo0, v.x);
                         hi0 = std::max(hi0, v.x);
                         lo1 = std::min(lo1, v.z);

@@ -22,7 +22,7 @@ make web        # browser build in build/web/ (needs emscripten: brew install em
 make web-serve  # browser build, then serve it on http://localhost:8080
 ```
 
-On native builds, put `--renderer legacy` or `--renderer ogre` first on the launcher or either game executable. The launcher defaults to legacy. For the macOS Metal preview, set `OGRE_SOURCE` and `OGRE_BUILD` and run `./run.sh --renderer ogre`. The preview currently draws the production menus and HUD over the level's real geometry in flat placeholder colours, with no textures, lighting, sky, weapon or soldiers yet. [Metal build instructions](docs/ogre/P02-build.md)
+On native builds, put `--renderer legacy` or `--renderer ogre` first on the launcher or either game executable. The launcher defaults to legacy. For the macOS Metal preview, set `OGRE_SOURCE` and `OGRE_BUILD` and run `./run.sh --renderer ogre`. The preview currently draws the production menus and HUD over the level's real geometry with its textures and materials, under a fixed test light, with no time-of-day lighting, sky, weapon or soldiers yet. [Metal build instructions](docs/ogre/P02-build.md)
 
 **Browser version:** `make web` builds WebAssembly + WebGL2 files (`index.html`, `.js`, `.wasm`, `.data`) for static hosting, such as Vercel. raylib 6.2 is downloaded and built for the web once into `build/web-deps/`. The browser build is single-threaded and always draws the world with the CPU raycaster (WebGL2 cannot read back the depth buffer the 3D renderer needs), so it looks like `--classic` and models are built on first use instead of preloaded.
 

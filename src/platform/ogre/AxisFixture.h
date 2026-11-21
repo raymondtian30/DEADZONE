@@ -48,7 +48,7 @@ inline w3d::MeshData mesh() {
     w3d::MeshData m;
     for (const Box& b : boxes())
         m.box(float(b.cx - b.half), float(b.cy - b.half), float(b.cz - b.half), float(b.cx + b.half),
-              float(b.cy + b.half), float(b.cz + b.half), b.rgb, w3d::kConcrete, 0, false);
+              float(b.cy + b.half), float(b.cz + b.half), b.rgb, w3d::kPlastic, 1, false);   // glowing: flat colour under any light
     return m;
 }
 
@@ -76,12 +76,14 @@ inline bool expected(const w3d::View& v, const Box& b, Rect& r) {
 inline Rect measured(const platform::Image& image, const w3d::View& v, const Box& b) {
     Rect r;
     const double scale = double(image.width) / v.w;
-    const int want[3] = {int(b.rgb >> 16 & 255), int(b.rgb >> 8 & 255), int(b.rgb & 255)};
+    // The box's own channel (its colour is a pure primary) must dominate: lit faces and the sun's specular
+    // highlight (W04) change brightness, not which channel leads.
+    const int lead = b.rgb >> 16 & 255 ? 0 : b.rgb >> 8 & 255 ? 1 : 2;
     for (int y = 0; y < image.height; ++y)
         for (int x = 0; x < image.width; ++x) {
             const uint8_t* p = &image.pixels[(size_t(y) * image.width + x) * 4];
-            bool match = true;
-            for (int c = 0; c < 3; ++c) match = match && std::abs(int(p[c]) - want[c]) < 40;
+            bool match = p[lead] >= 150;
+            for (int c = 0; c < 3; ++c) match = match && (c == lead || int(p[c]) <= int(p[lead]) - 90);
             if (!match) continue;
             ++r.count;
             r.x0 = std::min(r.x0, x / scale);

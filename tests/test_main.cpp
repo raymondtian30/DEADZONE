@@ -41,6 +41,8 @@
 #include "platform/ogre/OgreSpace.h"
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
+#include "platform/ogre/MaterialImages.h"
+#include "platform/ogre/MaterialBoard.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
 #include "gfx/SoldierGpu.h"
@@ -12096,4 +12098,98 @@ TEST(ogre_world_dynamic_mesh_follows_a_door_as_it_opens) {
         moved += std::abs(worldgroups::checksum(g.verts, g.idx).sum - worldgroups::checksum(it->second.verts, it->second.idx).sum);
     }
     CHECK_MSG(moved > 1, "door leaf positions changed by %g", moved);
+}
+
+// ---- W04: material UVs, tangents and colours as the OGRE world uploads them (platform/ogre/WorldGroups.h)
+TEST(ogre_world_vertices_project_uvs_and_tangents_like_the_legacy_shader) {
+    // The legacy fragment shader's T and B for a normal (World3D.cpp main program).
+    auto legacyTB = [](float nx, float ny, float nz, float* T, float* B) {
+        const float ax = std::abs(nx), ay = std::abs(ny), az = std::abs(nz);
+        if (az >= ax && az >= ay) { T[0] = 1, T[1] = 0, T[2] = 0, B[0] = 0, B[1] = 1, B[2] = 0; }
+        else if (ax >= ay) { T[0] = 0, T[1] = 1, T[2] = 0, B[0] = 0, B[1] = 0, B[2] = -1; }
+        else { T[0] = 1, T[1] = 0, T[2] = 0, B[0] = 0, B[1] = 0, B[2] = -1; }
+    };
+    const float normals[6][3] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+    for (const auto& n : normals) {
+        w3d::Vert v{};
+        v.x = 310, v.y = 125, v.z = 40;
+        v.nx = n[0], v.ny = n[1], v.nz = n[2];
+        v.r = 10, v.g = 20, v.b = 30, v.a = 255;
+        v.mat = w3d::kBrick;
+        v.modelTex = -1;
+        const worldgroups::GpuVert o = worldgroups::gpuVert(v);
+        float T[3], B[3];
+        legacyTB(n[0], n[1], n[2], T, B);
+        // OGRE's bitangent: cross(N, T) * w, all in OGRE space; it must be the legacy B mapped.
+        const ogrespace::V3 bo = ogrespace::cross({o.nx, o.ny, o.nz}, {o.tx, o.ty, o.tz});
+        const ogrespace::V3 want = ogrespace::toOgre(B[0], B[1], B[2]), t = ogrespace::toOgre(T[0], T[1], T[2]);
+        CHECK(o.tx == float(t.x) && o.ty == float(t.y) && o.tz == float(t.z));
+        CHECK_MSG(std::abs(bo.x * o.tw - want.x) < 1e-6 && std::abs(bo.y * o.tw - want.y) < 1e-6 &&
+                      std::abs(bo.z * o.tw - want.z) < 1e-6,
+                  "normal %g %g %g", n[0], n[1], n[2]);
+        // UV: the two in-plane coordinates of the legacy rule over the brick photo's size (62 units).
+        const float s = w3d::kPhotoScale[w3d::kBrick];
+        const float u = T[0] * v.x + T[1] * v.y + T[2] * v.z, vv = B[0] * v.x + B[1] * v.y + B[2] * v.z;
+        CHECK(std::abs(o.u - u / s) < 1e-5 && std::abs(o.v - vv / s) < 1e-5);
+        CHECK(o.r == 255 && o.g == 255 && o.b == 255 && o.a == 255);   // brick keeps the photo's own colour
+    }
+    w3d::Vert painted{};
+    painted.nz = 1, painted.r = 200, painted.g = 100, painted.b = 50, painted.a = 255;
+    painted.mat = w3d::kPlaster, painted.modelTex = -1;
+    const worldgroups::GpuVert p = worldgroups::gpuVert(painted);
+    CHECK(p.r == 200 && p.g == 100 && p.b == 50);   // painted plaster: the game's colour tints the grey photo
+    w3d::Vert model = painted;
+    model.modelTex = 3, model.u = 0.25f, model.v = 0.75f;
+    const worldgroups::GpuVert m = worldgroups::gpuVert(model);
+    CHECK(m.u == 0.25f && m.v == 0.75f && m.modelTex == 3 && m.r == 255 && m.g == 255 && m.b == 255);
+    w3d::Vert card = painted;
+    card.mat = w3d::kFoliage, card.glow = 0.4f, card.a = 51;
+    const worldgroups::GpuVert c = worldgroups::gpuVert(card);
+    CHECK(std::abs(c.u - 0.4f) < 1e-6 && std::abs(c.v - 0.2f) < 1e-6);   // leaf cards' own UVs
+    CHECK(worldgroups::key(card) == "world/foliage");
+    w3d::Vert lamp = painted;
+    lamp.glow = 1;
+    CHECK(worldgroups::key(lamp) == "world/mat/" + std::to_string(int(w3d::kPlaster)) + "+glow");
+}
+
+TEST(ogre_painted_photo_albedo_is_grey_detail_around_0_82_like_the_legacy_loader) {
+    // Two pixels: luminances 0.2 and 0.6 -> mean 0.4, k = min(0.82 / 0.4, 1.5) = 1.5.
+    const uint8_t in[8] = {51, 51, 51, 9, 153, 153, 153, 9};
+    const std::vector<uint8_t> out = matimages::paintedAlbedo(in, 2);
+    const float l0 = 0.82f + (0.2f - 0.4f) * 1.5f, l1 = 0.82f + (0.6f - 0.4f) * 1.5f;   // 0.52, 1.12 -> 1
+    CHECK(out[0] == out[1] && out[1] == out[2] && out[3] == 255);
+    CHECK(std::abs(out[0] - l0 * 255) <= 1.5f);
+    CHECK(out[4] == 255);   // clamped
+    (void)l1;
+}
+
+TEST(ogre_material_board_shows_every_family_in_view_with_its_own_datablock) {
+    w3d::MeshData m;
+    const auto entries = materialboard::build(m, "assets");
+    CHECK(entries.size() == size_t(w3d::kMatCount) + 3);   // 23 families, glow, a scanned model and a cutout
+    const w3d::View v = materialboard::view();
+    for (const auto& e : entries) {
+        for (int corner = 0; corner < 8; ++corner) {
+            double px, py;
+            const bool ahead = ogrespace::legacyPixel(v, e.cx + (corner & 1 ? 30 : -30), e.cy + (corner & 2 ? 30 : -30),
+                                                      e.cz + (corner & 4 ? 30 : -30), px, py);
+            CHECK_MSG(ahead && px >= 0 && px <= v.w && py >= 0 && py <= v.h, "%s off screen", e.label.c_str());
+        }
+    }
+    worldgroups::Stats s;
+    const auto groups = worldgroups::split(m, s);
+    for (int mat = 0; mat < w3d::kMatCount; ++mat) {
+        w3d::Vert probe{};
+        probe.mat = float(mat), probe.modelTex = -1;
+        CHECK_MSG(groups.count(worldgroups::key(probe)), "no group for %s", w3d::kMatName[mat]);
+    }
+    w3d::Vert lamp{};
+    lamp.mat = w3d::kPlastic, lamp.modelTex = -1, lamp.glow = 1;
+    CHECK(groups.count(worldgroups::key(lamp)));
+    bool model = false, cutout = false;
+    for (const auto& [name, g] : groups) {
+        model = model || name.rfind("world/model/", 0) == 0;
+        cutout = cutout || name.rfind("world/model-cutout/", 0) == 0;
+    }
+    CHECK(model && cutout);
 }

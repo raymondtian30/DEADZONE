@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W04 is next. W01–W03c are complete; see their completion records below.
+W04b is next (W04a and most material families are done; see the W04 record below).
 
 ## Dependency order and review checkpoints
 
@@ -561,3 +561,9 @@ Walking re-sends the level on every 400-unit cell because scanned models change 
 ## W03c completion record · 2026-11-20
 
 `orientTriangle` now reports triangles whose summed vertex normal is near zero or lies in the face's plane as undecided (|cos| ≤ 0.001), and keeps them in source order ([W03c record](docs/ogre/W03c-orientation-edges.md)). `--world-check` shows 1–3 undecided triangles per layout. New headless tests cover a 900 × 0.05 sliver at x ≈ 9000 (kept), a 0.002-unit triangle (kept), a collinear triangle (dropped), cancelling and in-plane normals (undecided, unflipped), and a door swung open between two dynamic frames (same triangle count, positions changed). The W04, W05 and W07 entries now carry the review's notes on foliage UVs in `glow`/alpha, double-sided cards and glass, and the precondition for culling. W01–W03c are done. Next eligible block: **W04**.
+
+## W04 (W04a and families) completion record · 2026-11-20
+
+The Metal preview now draws the world with PBS materials ([W04 record](docs/ogre/W04-materials.md)). The legacy material table is shared through `gfx/WorldMaterialTable.h`. Vertices carry legacy's projected UVs, a reflection-correct tangent, and white colour where legacy shows the texture untinted. OGRE-Next 3.0's PBS ignores vertex colours, so pieces in `assets/ogre/hlms` add the tint and legacy's glow term. Textures load through OGRE's resource system; manual `Image2` uploads sampled as a single colour on world materials and were dropped. Captures wait for texture streaming before the final readback.
+
+Evidence: `--material-board` (inspected), legacy comparisons on layouts 0–3 outdoors and indoors, three new headless tests, and the `--axis-fixture`, `--world-check`, `--walk-check` and `--rebuild-check` runs, all passing. `--rebuild-check` now warms the texture cache first: GPU pools, textures, Items and Meshes come back exactly after ten rebuilds. Still open: W04b (procedural textures for plastic, studs, leaves and water), W04c (legacy's de-tiling, variation and grass/gravel terms), glass (F03) and leaf cards (W05). Lighting is a fixed test light until W07. Next eligible block: **W04b**.

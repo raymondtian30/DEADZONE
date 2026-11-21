@@ -1,11 +1,21 @@
 #include "OgreWorld.h"
 
 #include "OgreSpace.h"
+#include "MaterialImages.h"
+#include "StbImages.h"
 #include "WorldGroups.h"
+#include "gfx/WorldMaterialTable.h"
+#include "gfx/WorldModel.h"
 
 #include "OgreArchiveManager.h"
 #include "OgreCamera.h"
 #include "OgreHlmsManager.h"
+#include "OgreResourceGroupManager.h"
+#include "OgreHlmsPbs.h"
+#include "OgreHlmsPbsDatablock.h"
+#include "OgreHlmsSamplerblock.h"
+#include "OgreLight.h"
+#include "OgreRenderSystem.h"
 #include "OgreHlmsUnlit.h"
 #include "OgreHlmsUnlitDatablock.h"
 #include "OgreItem.h"
@@ -22,6 +32,9 @@
 #include "Vao/OgreVertexBufferPacked.h"
 
 #include <chrono>
+#include <filesystem>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 
@@ -36,7 +49,7 @@ const Ogre::VertexElement2Vec& layout() {
     static const Ogre::VertexElement2Vec elements{
         {Ogre::VET_FLOAT3, Ogre::VES_POSITION}, {Ogre::VET_FLOAT3, Ogre::VES_NORMAL},
         {Ogre::VET_UBYTE4_NORM, Ogre::VES_DIFFUSE}, {Ogre::VET_FLOAT2, Ogre::VES_TEXTURE_COORDINATES},
-        {Ogre::VET_FLOAT4, Ogre::VES_TEXTURE_COORDINATES}};
+        {Ogre::VET_FLOAT4, Ogre::VES_TANGENT}, {Ogre::VET_FLOAT4, Ogre::VES_TEXTURE_COORDINATES}};
     return elements;
 }
 
@@ -63,10 +76,114 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
         unlit_ = OGRE_NEW Ogre::HlmsUnlit(archives.load(mediaDir + "/" + folder, "FileSystem", true), &libraries);
         hlms->registerHlms(unlit_);   // HlmsManager deletes it with Root
     }
+    pbs_ = static_cast<Ogre::HlmsPbs*>(hlms->getHlms(Ogre::HLMS_PBS));
+    if (!pbs_) {
+        Ogre::String folder;
+        Ogre::StringVector paths;
+        Ogre::HlmsPbs::getDefaultPaths(folder, paths);
+        auto& archives = Ogre::ArchiveManager::getSingleton();
+        Ogre::ArchiveVec libraries;
+        for (const auto& path : paths) libraries.push_back(archives.load(mediaDir + "/" + path, "FileSystem", true));
+        // The game's own pieces: vertex colour and glow (OGRE-Next 3.0 PBS has no vertex colour).
+        libraries.push_back(archives.load("assets/ogre/hlms", "FileSystem", true));
+        pbs_ = OGRE_NEW Ogre::HlmsPbs(archives.load(mediaDir + "/" + folder, "FileSystem", true), &libraries);
+        hlms->registerHlms(pbs_);
+    }
+    // Photo materials load through OGRE's resource system (W04).
+    std::filesystem::create_directories("build/ogre-textures");
+    auto& resources = Ogre::ResourceGroupManager::getSingleton();
+    if (!resources.resourceGroupExists("DeadzoneWorld")) {
+        resources.addResourceLocation("assets/textures", "FileSystem", "DeadzoneWorld");
+        resources.addResourceLocation("build/ogre-textures", "FileSystem", "DeadzoneWorld");
+        resources.initialiseResourceGroup("DeadzoneWorld", false);
+    }
     node_ = scene_.getRootSceneNode()->createChildSceneNode();
+    // W04's fixed light, the legacy View defaults: sun towards (0.4, 0.3, 0.85), warm white; sky light above,
+    // darker below. W07 replaces it with the game's sun, time of day and weather.
+    sun_ = scene_.createLight();
+    sunNode_ = scene_.getRootSceneNode()->createChildSceneNode();
+    sunNode_->attachObject(sun_);
+    sun_->setType(Ogre::Light::LT_DIRECTIONAL);
+    sun_->setDiffuseColour(1.0f, 0.95f, 0.85f);
+    sun_->setSpecularColour(1.0f, 0.95f, 0.85f);
+    sun_->setPowerScale(2.6f);
+    sun_->setDirection(-vec(ogrespace::toOgre(0.4, 0.3, 0.85)).normalisedCopy());
+    scene_.setAmbientLight(Ogre::ColourValue(0.55f, 0.6f, 0.7f) * 0.6f, Ogre::ColourValue(0.3f, 0.28f, 0.25f) * 0.6f,
+                           Ogre::Vector3::UNIT_Y);
+}
+
+std::string OgreWorld::paintedPhoto(const std::string& material) {
+    const std::string file = material + "_painted.png";
+    const std::string path = "build/ogre-textures/" + file;
+    if (auto image = platform::StbImages().decode("assets/textures/" + material + "_color.png")) {
+        platform::Image grey{image->width, image->height,
+                             matimages::paintedAlbedo(image->pixels.data(), size_t(image->width) * image->height)};
+        if (!platform::StbImages().writePng(path, grey))
+            std::fprintf(stderr, "OgreWorld: could not write %s\n", path.c_str());
+    }
+    return file;
+}
+
+void OgreWorld::ensureDatablock(const std::string& name) {
+    if (root_.getHlmsManager()->getDatablockNoDefault(name)) return;
+    auto* db = static_cast<Ogre::HlmsPbsDatablock*>(
+        pbs_->createDatablock(name, name, noCull(), Ogre::HlmsBlendblock(), Ogre::HlmsParamVec()));
+    db->setWorkflow(Ogre::HlmsPbsDatablock::MetallicWorkflow);
+    db->setMetalness(0.0f);
+    db->setDiffuse(Ogre::Vector3(1, 1, 1));   // the vertex colour (and photo) set the albedo
+    Ogre::HlmsSamplerblock wrap;
+    wrap.setAddressingMode(Ogre::TAM_WRAP);
+    wrap.mMaxAnisotropy = 8;
+    wrap.setFiltering(Ogre::TFO_ANISOTROPIC);
+    Ogre::HlmsSamplerblock clamp = wrap;
+    clamp.setAddressingMode(Ogre::TAM_CLAMP);
+    auto starts = [&](const char* prefix) { return name.rfind(prefix, 0) == 0; };
+    if (starts("world/mat/")) {
+        const int mat = std::atoi(name.c_str() + std::strlen("world/mat/"));
+        const bool photo = mat >= 0 && mat < w3d::kMatCount && w3d::kPhotoScale[mat] > 0;
+        if (photo) {
+            // OGRE's own loader (as in S11): a resource location for assets/textures, and the painted photos'
+            // grey versions written once to build/ogre-textures.
+            const std::string name = w3d::kMatName[mat];
+            db->setTexture(Ogre::PBSM_DIFFUSE, w3d::kPhotoPainted[mat] ? paintedPhoto(name) : name + "_color.png", &wrap);
+            db->setTexture(Ogre::PBSM_NORMAL, name + "_normal.png", &wrap);
+            db->setTexture(Ogre::PBSM_ROUGHNESS, name + "_rough.png", &wrap);
+            db->setRoughness(1.0f);   // the map's value
+        } else {
+            // No photo: the legacy procedural textures are not ported; vertex colour and a typical roughness.
+            const float rough = mat == w3d::kWater ? 0.08f : mat == w3d::kStuds ? 0.45f : mat == w3d::kPlastic ? 0.5f : 0.8f;
+            db->setRoughness(rough);
+        }
+    } else if (name == "world/glass") {
+        db->setRoughness(0.05f);
+        db->setTransparency(0.35f, Ogre::HlmsPbsDatablock::Transparent);
+    } else if (name == "world/foliage") {
+        db->setRoughness(0.8f);   // the leaf texture and its cutout come in W05
+    } else if (starts("world/model/") || starts("world/model-cutout/")) {
+        const bool cutout = starts("world/model-cutout/");
+        const std::filesystem::path path = name.substr(cutout ? std::strlen("world/model-cutout/") : std::strlen("world/model/"));
+        // The model's folder joins the resource group the first time one of its textures is used.
+        const std::string folder = path.parent_path().string();
+        auto& resources = Ogre::ResourceGroupManager::getSingleton();
+        if (!resources.resourceLocationExists(folder, "DeadzoneWorld")) {
+            resources.addResourceLocation(folder, "FileSystem", "DeadzoneWorld");
+            resources.initialiseResourceGroup("DeadzoneWorld", false);
+        }
+        db->setTexture(Ogre::PBSM_DIFFUSE, path.filename().string(), &clamp);
+        db->setRoughness(0.7f);   // legacy: no normal map, gloss 0.3
+        if (cutout) {
+            db->setAlphaTest(Ogre::CMPF_GREATER_EQUAL);
+            db->setAlphaTestThreshold(0.45f);
+        }
+    } else {
+        db->setRoughness(0.8f);
+    }
 }
 
 OgreWorld::~OgreWorld() {
+    sunNode_->detachObject(sun_);
+    scene_.destroyLight(sun_);
+    scene_.destroySceneNode(sunNode_);
     clearStatic();
     for (auto& [name, g] : dynamic_)
         if (g.item) destroy(g.mesh, g.item);
@@ -116,7 +233,7 @@ void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
             }
             g.vertexCapacity = std::max<size_t>(256, group.verts.size() * 2);
             g.indexCapacity = std::max<size_t>(768, group.idx.size() * 2);
-            if (!unlit_->getDatablock(name)) unlit_->createDatablock(name, name, noCull(), Ogre::HlmsBlendblock(), {});
+            ensureDatablock(name);
             auto* vb = vaos->createVertexBuffer(layout(), g.vertexCapacity, Ogre::BT_DYNAMIC_DEFAULT, nullptr, false);
             auto* ib = vaos->createIndexBuffer(Ogre::IndexBufferPacked::IT_32BIT, g.indexCapacity,
                                                Ogre::BT_DYNAMIC_DEFAULT, nullptr, false);
@@ -179,7 +296,7 @@ void OgreWorld::setStatic(const w3d::MeshData& mesh) {
     Ogre::VaoManager* vaos = root_.getRenderSystem()->getVaoManager();
     for (auto& [name, group] : groups) {
         // Placeholder look until W04: each group already has its own datablock, under its final name.
-        if (!unlit_->getDatablock(name)) unlit_->createDatablock(name, name, noCull(), Ogre::HlmsBlendblock(), {});
+        ensureDatablock(name);
         // keepAsShadow false: OGRE copies the data and the vectors stay ours.
         auto* vb = vaos->createVertexBuffer(layout(), group.verts.size(), Ogre::BT_IMMUTABLE, group.verts.data(), false);
         auto* ib = vaos->createIndexBuffer(Ogre::IndexBufferPacked::IT_32BIT, group.idx.size(), Ogre::BT_IMMUTABLE,
@@ -237,7 +354,7 @@ std::vector<OgreWorld::Piece> OgreWorld::uploaded() const {
         const Ogre::VertexArrayObject* vao = g.mesh->getSubMesh(0)->mVao[Ogre::VpNormal][0];
         const Ogre::Aabb box = g.mesh->getAabb();
         const Ogre::Vector3 lo = box.getMinimum(), hi = box.getMaximum();
-        const bool bound = g.item->getSubItem(0)->getDatablock() == unlit_->getDatablock(g.datablock);
+        const bool bound = g.item->getSubItem(0)->getDatablock() == root_.getHlmsManager()->getDatablockNoDefault(g.datablock);
         out.push_back({bound ? g.datablock : "unbound:" + g.datablock,
                        vao->getVertexBuffers()[0]->getNumElements(), vao->getIndexBuffer()->getNumElements(),
                        {lo.x, lo.y, lo.z}, {hi.x, hi.y, hi.z}});

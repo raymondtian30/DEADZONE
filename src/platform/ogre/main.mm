@@ -15,6 +15,7 @@
 #include "OgreSceneManager.h"
 #include "Vao/OgreVaoManager.h"
 #include "OgreRenderSystem.h"
+#include "OgreTextureGpuManager.h"
 #include "SdlInput.h"
 #include "GameUi.h"
 #include "platform/CaptureReport.h"
@@ -25,6 +26,7 @@
 #include "StbImages.h"
 #include "OgreWorld.h"
 #include "AxisFixture.h"
+#include "MaterialBoard.h"
 #include "WorldGroups.h"
 
 #include <algorithm>
@@ -151,13 +153,15 @@ std::size_t footprintBytes() {
     return info.phys_footprint;
 }
 
-// W03: ten level rebuilds through one OgreWorld release what the previous level used. Levels 1 and 10 are the same
-// level (layout 0), so GPU pool use and the scene's Item and Mesh counts must come back exactly, and the footprint
-// may grow at most 5 % (A10 M3). Level 11 breaks panes. Each level runs 60 simulated frames (cars drive, so the
-// dynamic mesh changes) and its last 30 frames must create no dynamic GPU buffers.
+// W03: level rebuilds through one OgreWorld release what the previous level used. A warm-up pass over layouts
+// 0-8 fills OGRE's texture cache (W04: material and model textures stay loaded once used), then layout 0 is
+// measured before and after ten more rebuilds: GPU pool use (not counting the pooled dynamic buffers), the scene's
+// Items and Meshes and the loaded textures must come back exactly, and the footprint may grow at most 5 % (A10 M3).
+// The last level breaks panes. Each level runs 60 simulated frames (cars drive, so the dynamic mesh changes) and
+// its last 30 frames must create no dynamic GPU buffers.
 bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, platform::OgreWorld& world) {
     struct Sample {
-        std::size_t footprint, gpuUsed, meshes, items, dynamicBytes;
+        std::size_t footprint, gpuUsed, meshes, items, dynamicBytes, textures;
     };
     auto sample = [&] {
         Ogre::VaoManager::MemoryStatsEntryVec stats;
@@ -170,19 +174,23 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
         for (auto it = scene.getMovableObjectIterator(Ogre::ItemFactory::FACTORY_TYPE_NAME); it.hasMoreElements();
              it.moveNext())
             ++items;
-        return Sample{footprintBytes(), capacity - free, meshes, items, world.dynamicBufferBytes()};
+        return Sample{footprintBytes(), capacity - free, meshes, items, world.dynamicBufferBytes(),
+                      root.getRenderSystem()->getTextureGpuManager()->getEntries().size()};
     };
-    const int layouts[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0};
+    const int layouts[] = {0, 1, 2, 3, 4, 5, 6, 7, 8,       // warm-up
+                           0, 1, 2, 3, 4, 5, 6, 7, 8, 1, 0, // measured: level 10 against level 20, 10 rebuilds
+                           0};                              // panes broken
+    constexpr int kLevels = sizeof(layouts) / sizeof(layouts[0]), kFirst = 9, kTenth = 19;
     Sample first{}, tenth{};
     bool ok = true;
-    for (int step = 0; step < 11; ++step) {
+    for (int step = 0; step < kLevels; ++step) {
         GameOptions options;
         options.layout = layouts[step];
         options.seed = 1;
         options.enemies = false;
         options.reinforcements = false;
         Game game(audio, "assets", options);
-        if (step == 10) game.shatterEveryOtherPane();
+        if (step == kLevels - 1) game.shatterEveryOtherPane();
         if (!game.syncStaticMesh(world)) throw std::runtime_error("No level mesh was sent");
         w3d::View view;
         game.worldView(view);
@@ -214,9 +222,9 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
         const bool steady = world.dynamicAllocations() == allocationsAtHalf;
         const Sample now = sample();
         const bool exact = now.meshes == now.items && now.items == world.uploaded().size() + world.dynamicGroups();
-        if (step == 0) first = now;
-        if (step == 9) tenth = now;
-        std::cout << "level " << step + 1 << " (layout " << layouts[step] << (step == 10 ? ", panes broken" : "")
+        if (step == kFirst) first = now;
+        if (step == kTenth) tenth = now;
+        std::cout << "level " << step + 1 << " (layout " << layouts[step] << (step == kLevels - 1 ? ", panes broken" : step < kFirst ? ", warm-up" : "")
                   << "): " << world.uploaded().size() << " static + " << world.dynamicGroups() << " dynamic meshes, "
                   << now.items << " Items, " << now.meshes << " Meshes, dynamic mesh changed in " << changes
                   << "/59 frames, footprint " << now.footprint / (1024 * 1024) << " MB, GPU pools "
@@ -226,14 +234,15 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
         ok = ok && steady && exact;
     }
     const double growth = double(tenth.footprint) / double(first.footprint) - 1;
-    std::cout << "Level 1 vs level 10 (both layout 0): footprint " << first.footprint / (1024 * 1024) << " -> "
+    std::cout << "Level 10 vs level 20 (both layout 0, ten rebuilds apart): textures " << first.textures << " -> "
+              << tenth.textures << ", footprint " << first.footprint / (1024 * 1024) << " -> "
               << tenth.footprint / (1024 * 1024) << " MB (" << growth * 100 << " %, limit 5 %), GPU pools "
               << first.gpuUsed / 1024 << " -> " << tenth.gpuUsed / 1024 << " KB (pooled dynamic buffers "
               << first.dynamicBytes / 1024 << " -> " << tenth.dynamicBytes / 1024 << " KB), Items " << first.items << " -> "
               << tenth.items << ", Meshes " << first.meshes << " -> " << tenth.meshes << '\n';
     return ok && first.footprint > 0 && growth <= 0.05 && // Dynamic buffers only grow (pooled across levels); everything else must come back exactly.
            tenth.gpuUsed - tenth.dynamicBytes <= first.gpuUsed - first.dynamicBytes &&
-           tenth.items == first.items && tenth.meshes == first.meshes;
+           tenth.items == first.items && tenth.meshes == first.meshes && tenth.textures == first.textures;
 }
 
 // W03a: walking re-sends the whole level each time the player enters another 400-unit cell, because scanned
@@ -340,6 +349,8 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
             {
                 PERF_SCOPE("render (Metal+swap)");
                 if (last || badPath) {
+                    // Textures stream in on worker threads; a capture shows them all (W04).
+                    root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
                     image = capture.readComposedFrame(); // renders this frame exactly once
                     canvas.rethrowPending();
                     if (!image) throw std::runtime_error("Could not read the Metal frame");
@@ -448,6 +459,22 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     };
     // OGRE's scene objects belong to the scene manager, which Root destroys after this.
     std::unique_ptr<platform::OgreWorld> world;
+    if (diagnostic == "--material-board") {
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        w3d::MeshData board;
+        const auto entries = materialboard::build(board, "assets");
+        world->setStatic(board);
+        world->setCamera(materialboard::view());
+        draw = [entries](Canvas& c) {
+            c.setFont(14, true);
+            for (const auto& e : entries) {
+                double px, py;
+                if (!ogrespace::legacyPixel(materialboard::view(), e.cx + 30, e.cy, e.cz - 30, px, py)) continue;
+                c.setColor({255, 255, 255, 255});
+                c.drawString(e.label, px - 4.0 * e.label.size(), py + 16);
+            }
+        };
+    }
     if (diagnostic == "--axis-fixture") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         world->setStatic(axisfixture::mesh());
@@ -556,7 +583,7 @@ int main(int argc, char** argv) {
                                                 std::string(argv[1]) == "--walk-check")) ? argv[1] : "";
     const bool hud = mode == "--hud" || mode == "--hud-recovery";
     const bool churn = mode == "--canvas-churn";
-    const bool axis = mode == "--axis-fixture";
+    const bool axis = mode == "--axis-fixture" || mode == "--material-board";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
     const bool canvas = axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
