@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12a and W13 (a–d) are complete. Next eligible repair is W12b (paint and blood normalization).
+W12a, W12b and W13 (a–d) are complete. Next eligible repair is W12c (dirt-path paint encoding).
 
 ## Dependency order and review checkpoints
 
@@ -641,3 +641,7 @@ The band on layout 0's ground is legacy's broad variation term (a 476-unit value
 ## W12a · 2026-11-21
 
 World grid lookups now receive each instance’s world position and inverse-transpose normal. The Metal fixture `--instance-light-check build/w12a` draws nonuniformly scaled boulders on opposite sides of a room boundary, with alternating ambient bands to exercise the normal offset. Both probes matched baked geometry with zero mean green-channel error. Swapping zones changed their means by 36.73 and 40.15 levels. Restoring the original shader failed the fixture, as did restoring only the local-space normal (4.28 levels of error). The OGRE headless tests passed (20/20), and independent focused re-review accepted W12a. Next eligible block is W12b.
+
+## W12b · 2026-11-21
+
+Floor paint and blood now blend in the same PBS diffuse units as their base surface. Their texture-red modulation uses the display-space sample before tint and gravel, including the legacy de-tiling and variation terms. Run `/usr/bin/python3 tools/ogre_w12b_swatches.py` with Pillow and the Metal build available. Eight swatches (two nonwhite bases, clear/half/full paint and central blood) matched independent precoloured sRGB references within one level per RGB channel. Omitting the paint or blood normalization failed by 69 or 82 levels, respectively; using the old texture-red value also failed. The material board rendered, and Metal world checks passed on all nine layouts. Independent focused re-review accepted the fix. The swatches cover central blood and constant UVs; de-tiling and ragged edges were checked in source. Next eligible block is W12c.

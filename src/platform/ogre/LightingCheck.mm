@@ -132,6 +132,34 @@ void logClusters(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& came
 
 } // namespace
 
+// tools/ogre_w12b_swatches.py supplies two textured boards. Both go through the
+// same material and lighting; the reference has the expected blends in its texture.
+void checkPaint(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    w3d::View view;
+    view.ex = 200; view.ey = 100; view.ez = 400;
+    view.yaw = 1.57079632679; view.pitch = -1.57079632679;
+    std::fill_n(view.sunCol, 3, 0.0f);
+    std::fill_n(view.ambOut, 3, 0.85f);
+    world.setCamera(view);
+    constexpr uint32_t cells[] = {0, 0x8030a0c0, 0xff30a0c0, 0xff1018a0};
+    for (bool reference : {false, true}) {
+        const std::string name = reference ? "reference" : "paint";
+        w3d::MeshData board;
+        if (!worldmodel::append(board, directory + "/" + name + ".mdl", 0, 0, 0, 400, 200, 1, false))
+            throw std::runtime_error("Missing paint swatch board; run tools/ogre_w12b_swatches.py");
+        world.setStatic(board);
+        std::vector<uint32_t> paint(16 * 16);
+        if (!reference)
+            for (size_t i = 0; i < paint.size(); ++i) paint[i] = cells[(i % 16) / 4];
+        world.setPaint(paint.data(), 16, 16, 25);
+        root.renderOneFrame();
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = MetalScreenshots(root, window).readComposedFrame();
+        if (!image || !StbImages().writePng(directory + "/" + name + ".png", *image))
+            throw std::runtime_error("Paint swatch capture failed");
+    }
+}
+
 // Compare the two submission paths under the same camera, then swap the room/street
 // zones to prove both sampled regions actually contain zone-lit model pixels.
 void checkInstanceLighting(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {

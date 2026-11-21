@@ -22,6 +22,9 @@
     float4 dzTexel(texture2d<float> t, int2 at) {
         return t.read(uint2(clamp(at, int2(0), int2(t.get_width(), t.get_height()) - 1)));
     }
+    float dzDisplayRed(float linearRed) {
+        return linearRed <= 0.0031308 ? 12.92 * linearRed : 1.055 * pow(linearRed, 1.0 / 2.4) - 0.055;
+    }
     float3 dzLinear(float3 c) { return pow(c, float3(2.2)); }
     @end
 @end
@@ -37,6 +40,13 @@
 @piece( custom_ps_posSampleNormal )
 @property( hlms_colour && !hlms_shadowcaster )
     @property( hlms_uv_count1 )
+    // PBS has already multiplied the sampled albedo by kD (white / pi for world materials).
+    // Recover the texture channel before vertex tint and the grass/gravel base-colour mix.
+    const float dzBaseRed = float(pixelData.diffuse.x) / material.kD.x;
+    float dzVariation = 1.0;
+    @property( diffuse_map )
+    float dzLargerRed = dzBaseRed, dzDetileWeight = 0.0;
+    @end
     if (inPs.dzPositionDetile.w >= 0.0) {
         float3 pos = inPs.dzPositionDetile.xyz;
         float macroNoise = dzNoise((pos.xy + pos.z * float2(0.7, -0.4)) * 0.0045);
@@ -44,12 +54,13 @@
         if (inPs.dzPositionDetile.w > 0.0) {
             midf3 larger = SampleDiffuse(textureMaps@value(diffuse_map_idx), samplerState@value(diffuse_map_sampler),
                                          inPs.uv0.xy * 0.41 + float2(0.37, 0.61), texIndex_diffuseIdx).xyz;
-            pixelData.diffuse.xyz = mix(pixelData.diffuse.xyz, larger * midf3_c(material.kD.xyz),
-                                       midf_c(0.45 * smoothstep(0.3, 0.8, macroNoise) * inPs.dzPositionDetile.w));
+            dzLargerRed = float(larger.x);
+            dzDetileWeight = 0.45 * smoothstep(0.3, 0.8, macroNoise) * inPs.dzPositionDetile.w;
+            pixelData.diffuse.xyz = mix(pixelData.diffuse.xyz, larger * midf3_c(material.kD.xyz), midf_c(dzDetileWeight));
         }
         @end
-        float variation = 0.88 + 0.24 * dzNoise((pos.xy - pos.z * float2(1.0, 0.6)) * 0.0021);
-        pixelData.diffuse.xyz *= midf_c(pow(variation, 2.2));
+        dzVariation = 0.88 + 0.24 * dzNoise((pos.xy - pos.z * float2(1.0, 0.6)) * 0.0021);
+        pixelData.diffuse.xyz *= midf_c(pow(dzVariation, 2.2));
         @property( detail_map0 )
         if (inPs.dzUp > 0.7 && pos.z < 1.0) {
             midf3 gravel = detailCol0.xyz * midf3_c(material.kD.xyz * pow(float3(0.64, 0.62, 0.58), float3(2.2)));
@@ -59,7 +70,6 @@
         @end
     }
     @end
-    const float dzTexR = float(pixelData.diffuse.x);   // W06: the surface texture's own red, before the tint
     float3 tint = float3(inPs.dzColour.xyz);
     @property( alpha_test_shadow_caster_only )
         float coverage = mix(0.45, 0.18, smoothstep(250.0, 1400.0, length(inPs.pos)));
@@ -80,6 +90,13 @@
         const bool ground = N.z > 0.7 && P.z < 1.0;
         const bool otherGround = otherFloor && N.z > 0.7 && abs(abs(P.z) - passBuf.dzGrid1.x) < 1.0;
         if ((ground && P.z > -0.1 && !otherFloor) || otherGround) {
+            // Legacy modulates paint with display-space texture red. Metal decoded diffuse as sRGB.
+            float dzTexR = dzDisplayRed(dzBaseRed);
+            @property( diffuse_map )
+            if (dzDetileWeight > 0.0)
+                dzTexR = mix(dzTexR, dzDisplayRed(dzLargerRed), dzDetileWeight);
+            @end
+            dzTexR *= dzVariation;
             float3 alb = float3(pixelData.diffuse.xyz);
             const int2 tsz = int2(dzPaint.get_width(), dzPaint.get_height());
             float2 pu = P.xy / passBuf.dzGrid0.xy;
@@ -100,7 +117,7 @@
                     edge = min(edge, smoothstep(0.0, 0.48, 1.0 - f.y));
                 p.a *= edge;
             }
-            if (!dzIsBlood(p)) alb = mix(alb, dzLinear(p.rgb * (0.82 + 0.18 * dzTexR)), p.a);
+            if (!dzIsBlood(p)) alb = mix(alb, material.kD.xyz * dzLinear(p.rgb * (0.82 + 0.18 * dzTexR)), p.a);
             // Blood: soft, ragged pools from the four nearest cells, only this floor's half.
             const float2 tc = pu * float2(tsz) - 0.5;
             const int2 c0 = int2(floor(tc));
@@ -123,7 +140,7 @@
             if (bl > 0.0) {
                 const float rough = dzNoise(P.xy * 0.07) * 0.55 + dzNoise(P.xy * 0.23) * 0.3 + dzNoise(P.xy * 0.61) * 0.15;
                 const float m = smoothstep(0.32, 0.62, bl + (rough - 0.5) * 0.85);
-                alb = mix(alb, dzLinear((bc / bl) * (0.9 + 0.1 * dzTexR)), m * 0.92);
+                alb = mix(alb, material.kD.xyz * dzLinear((bc / bl) * (0.9 + 0.1 * dzTexR)), m * 0.92);
             }
             pixelData.diffuse.xyz = midf3_c(alb);
         }
