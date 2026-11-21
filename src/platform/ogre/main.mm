@@ -463,7 +463,9 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     auto* compositor = root.getCompositorManager2();
     // W09: the sun's shadow maps (ShadowPlan.h): PSSM out to legacy's 1,900 units, or one focused map, or none.
     Ogre::IdString shadowNode;
-    const shadowplan::Plan shadows = shadowplan::plan(launch.shadowSplits);
+    // W12d: --light-check is the shadows-off fixture; --light-shadow-check uses the requested splits (default 3).
+    // The compositor and the diagnostic's labels both follow this one plan.
+    const shadowplan::Plan shadows = shadowplan::plan(diagnostic == "--light-check" ? 0 : launch.shadowSplits);
     if (shadows.splits > 0) {
         Ogre::ShadowNodeHelper::ShadowParam sun{};
         sun.technique = shadows.splits == 1 ? Ogre::SHADOWMAP_FOCUSED : Ogre::SHADOWMAP_PSSM;
@@ -529,8 +531,8 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     }
     if (lightCheck) {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
-        platform::checkLighting(root, *target, *scene, *camera, *world, launch.screenshotPath,
-                                diagnostic == "--light-shadow-check");
+        platform::checkLighting(root, *target, *scene, *camera, *workspace, *world, launch.screenshotPath,
+                                shadows.splits);
         return;
     }
     if (diagnostic == "--material-board") {

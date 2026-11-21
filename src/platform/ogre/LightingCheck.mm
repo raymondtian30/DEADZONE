@@ -8,6 +8,9 @@
 #include "game/Game.h"
 #include "gfx/WorldModel.h"
 #include "OgreCamera.h"
+#include "Compositor/OgreCompositorWorkspace.h"
+#include "Compositor/OgreCompositorWorkspaceListener.h"
+#include "Compositor/Pass/PassScene/OgreCompositorPassScene.h"
 #include "OgreForwardPlusBase.h"
 #include "OgreMetalDevice.h"
 #include "OgreMetalRenderSystem.h"
@@ -85,17 +88,29 @@ void doorway(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std
     }
 }
 
-// Read the actual R16 cluster headers while this camera's Forward+ grid is current.
-class ClusterLog final : public Ogre::FrameListener {
+// Read the actual R16 cluster headers of this camera's Forward+ grid. W12d: OGRE caches a grid per camera and
+// shadow node, and resets the current shadow node to none when the scene pass ends, so after the frame a lookup
+// with shadows on finds nothing and getGridBuffer dereferences null. The grid is therefore taken inside the main
+// scene pass, just after frustum culling (where collectLights has filled it, with the pass's shadow node current),
+// and read back once the frame is queued. A frame without the pass reports the missing grid instead of crashing.
+class ClusterLog final : public Ogre::FrameListener, public Ogre::CompositorWorkspaceListener {
 public:
     ClusterLog(Ogre::SceneManager& scene, Ogre::Camera& camera, const std::string& path, bool saturated)
         : scene_(scene), camera_(camera), out_(path), saturated_(saturated) { out_.exceptions(std::ios::failbit | std::ios::badbit); }
+    void passSceneAfterFrustumCulling(Ogre::CompositorPassScene* pass) override {
+        if (pass->getCamera() == &camera_ && scene_.getForwardPlus()) grid_ = scene_.getForwardPlus()->getGridBuffer(&camera_);
+    }
     bool frameRenderingQueued(const Ogre::FrameEvent&) override {
         using namespace worldlighting;
-        auto* grid = scene_.getForwardPlus()->getGridBuffer(&camera_);
-        auto ticket = grid->readRequest(0, grid->getNumElements());
+        if (!grid_) throw std::runtime_error("No Forward+ grid was built for the camera this frame");
+        constexpr size_t kCells = size_t(kClusterWidth) * kClusterHeight * kClusterSlices;
+        // Metal tex buffers count elements in bytes; the cells are R16.
+        if (grid_->getTotalSizeBytes() < kCells * (kMaxLamps + 3) * sizeof(uint16_t))
+            throw std::runtime_error("Forward+ grid smaller than 3072 clusters");
+        auto ticket = grid_->readRequest(0, grid_->getNumElements());
         auto* cells = static_cast<const uint16_t*>(ticket->map());
         unsigned peak = 0, occupied = 0;
+        size_t rows = 0;
         out_ << "x,y,slice,point_lights\n";
         for (unsigned z = 0; z < kClusterSlices; ++z)
             for (unsigned y = 0; y < kClusterHeight; ++y)
@@ -104,10 +119,12 @@ public:
                     unsigned count = cells[i * (kMaxLamps + 3)];
                     peak = std::max(peak, count);
                     occupied += count != 0;
+                    ++rows;
                     out_ << x << ',' << y << ',' << z << ',' << count << '\n';
                 }
         ticket->unmap();
-        std::cout << "cluster peak " << peak << ", occupied " << occupied << " of 3072\n";
+        grid_ = nullptr;
+        std::cout << "cluster peak " << peak << ", occupied " << occupied << " of " << rows << '\n';
         if (!peak || peak > kMaxLamps || (saturated_ && peak != kMaxLamps)) throw std::runtime_error("Unexpected cluster occupancy");
         return true;
     }
@@ -116,17 +133,21 @@ private:
     Ogre::Camera& camera_;
     std::ofstream out_;
     bool saturated_;
+    Ogre::TexBufferPacked* grid_ = nullptr;
 };
-void logClusters(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& camera,
+void logClusters(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& camera, Ogre::CompositorWorkspace& workspace,
                  const std::string& path, bool saturated) {
     ClusterLog log(scene, camera, path, saturated);
     root.addFrameListener(&log);
+    workspace.addListener(&log);
     try {
         root.renderOneFrame();
     } catch (...) {
+        workspace.removeListener(&log);
         root.removeFrameListener(&log);
         throw;
     }
+    workspace.removeListener(&log);
     root.removeFrameListener(&log);
 }
 
@@ -226,8 +247,11 @@ void checkInstanceLighting(Ogre::Root& root, Ogre::Window& window, OgreWorld& wo
 }
 
 void checkLighting(Ogre::Root& root, Ogre::Window& window, Ogre::SceneManager& scene, Ogre::Camera& camera,
-                   OgreWorld& world, const std::string& directory, bool shadows) {
+                   Ogre::CompositorWorkspace& workspace, OgreWorld& world, const std::string& directory,
+                   int shadowSplits) {
     std::filesystem::create_directories(directory);
+    const bool shadows = shadowSplits > 0;
+    std::cout << "W08 lighting check with " << shadowSplits << " sun shadow splits\n";
     if (!shadows) doorway(root, window, world, directory);
     Audio audio;
     GameOptions options;
@@ -272,10 +296,10 @@ void checkLighting(Ogre::Root& root, Ogre::Window& window, Ogre::SceneManager& s
                 }
             }
             std::sort(times.begin(), times.end());
-            std::cout << "W08 GPU ms shadows=" << shadows << " fog=" << fog << " lamps=" << view.lights.size()
+            std::cout << "W08 GPU ms splits=" << shadowSplits << " fog=" << fog << " lamps=" << view.lights.size()
                       << " torch=" << view.flashlight << " p50=" << times[44] << " p95=" << times[85] << '\n';
-            if (lights && !shadows && !fog)
-                logClusters(root, scene, camera, directory + "/clusters.csv", false);
+            if (lights && !fog)
+                logClusters(root, scene, camera, workspace, directory + (shadows ? "/shadow-clusters.csv" : "/clusters.csv"), false);
         }
     }
     if (!shadows) {
@@ -285,7 +309,7 @@ void checkLighting(Ogre::Root& root, Ogre::Window& window, Ogre::SceneManager& s
                            {float(view.ex - 250 * back.x), float(view.ey - 250 * back.z),
                             float(view.ez - 250 * back.y), -180, 0.1f, 0.1f, 0.1f});
         world.setCamera(view);
-        logClusters(root, scene, camera, directory + "/clusters-overlap.csv", true);
+        logClusters(root, scene, camera, workspace, directory + "/clusters-overlap.csv", true);
     }
 }
 } // namespace platform

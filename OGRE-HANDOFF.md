@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12a, W12b, W12c and W13 (a–d) are complete. Next eligible repair is W12d (lighting diagnostic).
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. Next eligible block is E01.
 
 ## Dependency order and review checkpoints
 
@@ -649,3 +649,7 @@ Floor paint and blood now blend in the same PBS diffuse units as their base surf
 ## W12c repair · 2026-11-21
 
 The dirt-path predicates in both renderers now match the paint the game writes, (110, 95, 72, 85). They had tested the colour used before v11.70.0. The one definition is `w3d::kPathPaint` in `src/gfx/FloorPaint.h`, and a headless test checks every path texel and both shader predicates against it. Old-vs-new captures change only along path boundaries in both renderers. The game reviewer accepted it. See the [W12c record](docs/ogre/W12c-path-paint.md).
+
+## W12d repair · 2026-11-21
+
+The lighting diagnostic now takes one shadow plan: `--light-check` renders with 0 splits, and `--light-shadow-check` with the requested splits (default 3). Every label comes from that plan. The cluster logger takes the Forward+ grid inside the scene pass, after `collectLights` and while the pass's shadow node is current. It then reads the grid back after the frame, with a byte-size guard. Both commands exit 0, and all three cluster files hold 3,072 cells: peaks 13 and 32 with shadows off, 13 with shadows on. The game reviewer accepted it with one fix, the byte guard, which has been applied and rerun. See the [W12d record](docs/ogre/W12d-light-diagnostic.md). Next eligible block: E01.
