@@ -31,8 +31,11 @@ public:
     OgreWorld(const OgreWorld&) = delete;
     OgreWorld& operator=(const OgreWorld&) = delete;
 
-    // Places the camera as the legacy renderer would for this view (eye, yaw, pitch, focal, off-centre axis).
+    // Places the camera as the legacy renderer would for this view (eye, yaw, pitch, focal, off-centre axis), and
+    // lights the world with its sun and sky light (setLighting).
     void setCamera(const w3d::View& view);
+    // W07: the game's sun direction and colour and the sky's hemisphere light, from the View (time of day, weather).
+    void setLighting(const w3d::View& view);
     // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h), each with its own PBS
     // datablock (W04: photo textures, normal and roughness maps, the game's vertex colour, glow), no culling.
     void setStatic(const w3d::MeshData& mesh) override;
@@ -84,7 +87,7 @@ private:
     Ogre::HlmsUnlit* unlit_ = nullptr;
     Ogre::HlmsPbs* pbs_ = nullptr;
     WorldListener grids_;
-    Ogre::Light* sun_ = nullptr;   // W04's fixed test light until W07 connects the game's sun
+    Ogre::Light* sun_ = nullptr;   // the game's sun (W07)
     Ogre::SceneNode* sunNode_ = nullptr;
     Ogre::SceneNode* node_ = nullptr;
     std::vector<Group> static_;

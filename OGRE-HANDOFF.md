@@ -583,3 +583,7 @@ Decoded leaf-card UVs during upload, cleared the packed emission and opacity, an
 ## W06 implementation record · 2026-11-20 (branch `ogre-w05-w07`, worktree `~/Developer/deadzone-w06`)
 
 Floor paint and zone grids reach the OGRE world through `Game::syncFloorGrids` and `platform::WorldListener`, a PBS listener that binds two extra pass textures. Legacy's paint code is ported to the Metal pieces ([W06 record](docs/ogre/W06-floor-grids.md)). The headless tests and the suite pass. Rebased onto Codex's W04b, W04c and W05. The shared shader pieces were merged: one helper block, and paint applied after Codex's surface terms and tint. The merged pieces compile on Metal. The stairwell, blood and road-paint captures match legacy, and the Metal checks and the merged suite pass. W06 is complete.
+
+## W07 implementation record · 2026-11-20 (branch `ogre-w05-w07`)
+
+The OGRE sun and hemisphere ambient now follow the game's View each frame (`worldlighting::fromView`, `OgreWorld::setLighting`), replacing W04's fixed test light ([W07 record](docs/ogre/W07-sun.md)). The headless test records the day, dusk and night values. The Metal day, dusk and night fixtures were compared with legacy. Ambient ×1 (not ×π) matches legacy's ground brightness at day and night. Dusk is still brighter until shadows (W09) and occlusion (W08) arrive. W07 is complete. Next eligible block: **W08**.

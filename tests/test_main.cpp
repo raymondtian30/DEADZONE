@@ -44,6 +44,7 @@
 #include "gfx/ProceduralMaterial.h"
 #include "platform/ogre/MaterialImages.h"
 #include "platform/ogre/MaterialBoard.h"
+#include "platform/ogre/WorldLighting.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
 #include "gfx/SoldierGpu.h"
@@ -12276,4 +12277,45 @@ TEST(ogre_floor_grids_stack_each_floor_without_bleeding_and_resend_only_on_chang
         ++checked;
     }
     CHECK(checked == 1);
+}
+
+// ---- W07: the game's sun and sky light as OGRE lights (platform/ogre/WorldLighting.h)
+TEST(ogre_world_light_follows_the_games_time_of_day) {
+    for (int time : {0, 1, 2}) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = time;
+        o.env.weather = env::CLEAR;
+        Audio audio;
+        Game game(audio, "assets", o);
+        w3d::View v;
+        game.worldView(v);
+        const worldlighting::Light l = worldlighting::fromView(v);
+        // The light travels away from the sun: opposite the game's sun direction, mapped (W01).
+        const double len = std::sqrt(double(v.sunDir[0]) * v.sunDir[0] + double(v.sunDir[1]) * v.sunDir[1] +
+                                     double(v.sunDir[2]) * v.sunDir[2]);
+        const ogrespace::V3 sun = ogrespace::toOgre(v.sunDir[0] / len, v.sunDir[1] / len, v.sunDir[2] / len);
+        CHECK(std::abs(l.direction.x + sun.x) < 1e-6 && std::abs(l.direction.y + sun.y) < 1e-6 &&
+              std::abs(l.direction.z + sun.z) < 1e-6);
+        for (int c = 0; c < 3; ++c) {
+            CHECK(std::abs(l.sun[c] - std::pow(v.sunCol[c], 2.2f)) < 1e-5);
+            CHECK(std::abs(l.upper[c] - std::pow(v.ambOut[c], 2.2f)) < 1e-5);
+            CHECK(l.lower[c] <= l.upper[c]);
+        }
+        std::printf("    time %d: sun towards (%.2f %.2f %.2f) colour %.3f %.3f %.3f, sky %.3f %.3f %.3f\n", time,
+                    v.sunDir[0], v.sunDir[1], v.sunDir[2], l.sun[0], l.sun[1], l.sun[2], l.upper[0], l.upper[1],
+                    l.upper[2]);
+    }
+    // Day is brighter than dusk, dusk than night (sun luminance).
+    auto sunLum = [](int time) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = time;
+        o.env.weather = env::CLEAR;
+        Audio audio;
+        Game game(audio, "assets", o);
+        w3d::View v;
+        game.worldView(v);
+        const worldlighting::Light l = worldlighting::fromView(v);
+        return 0.2126f * l.sun[0] + 0.7152f * l.sun[1] + 0.0722f * l.sun[2];
+    };
+    CHECK(sunLum(0) > sunLum(1) && sunLum(1) > sunLum(2));
 }

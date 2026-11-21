@@ -5,6 +5,7 @@
 #include "gfx/ProceduralMaterial.h"
 #include "StbImages.h"
 #include "WorldGroups.h"
+#include "WorldLighting.h"
 #include "gfx/WorldMaterialTable.h"
 #include "gfx/WorldModel.h"
 
@@ -100,18 +101,12 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
         resources.initialiseResourceGroup("DeadzoneWorld", false);
     }
     node_ = scene_.getRootSceneNode()->createChildSceneNode();
-    // W04's fixed light, the legacy View defaults: sun towards (0.4, 0.3, 0.85), warm white; sky light above,
-    // darker below. W07 replaces it with the game's sun, time of day and weather.
+    // The sun (W07: set from the game's View each frame in setCamera).
     sun_ = scene_.createLight();
     sunNode_ = scene_.getRootSceneNode()->createChildSceneNode();
     sunNode_->attachObject(sun_);
     sun_->setType(Ogre::Light::LT_DIRECTIONAL);
-    sun_->setDiffuseColour(1.0f, 0.95f, 0.85f);
-    sun_->setSpecularColour(1.0f, 0.95f, 0.85f);
-    sun_->setPowerScale(2.6f);
-    sun_->setDirection(-vec(ogrespace::toOgre(0.4, 0.3, 0.85)).normalisedCopy());
-    scene_.setAmbientLight(Ogre::ColourValue(0.55f, 0.6f, 0.7f) * 0.6f, Ogre::ColourValue(0.3f, 0.28f, 0.25f) * 0.6f,
-                           Ogre::Vector3::UNIT_Y);
+    setLighting(w3d::View());
 }
 
 std::string OgreWorld::paintedPhoto(const std::string& material) {
@@ -230,8 +225,25 @@ OgreWorld::~OgreWorld() {
     scene_.destroySceneNode(node_);
 }
 
+void OgreWorld::setLighting(const w3d::View& view) {
+    // W07: the game's sun and sky light (WorldLighting.h). OGRE folds 1/pi into the diffuse colour (kD) for direct
+    // light, so the sun carries pi to give legacy's albedo * light.
+    const worldlighting::Light l = worldlighting::fromView(view);
+    constexpr float kPi = 3.14159265f;
+    // The ambient path does not fold in 1/pi: ambient x 1 matched legacy's ground brightness at day (108,95,77 vs
+    // 106,95,76) and night (21,24,33 vs 22,22,23); x pi was too bright (W07 record).
+    constexpr float kAmbient = 1.0f;
+    sun_->setDiffuseColour(l.sun[0], l.sun[1], l.sun[2]);
+    sun_->setSpecularColour(l.sun[0], l.sun[1], l.sun[2]);
+    sun_->setPowerScale(kPi);
+    sun_->setDirection(vec(l.direction).normalisedCopy());
+    scene_.setAmbientLight(Ogre::ColourValue(l.upper[0], l.upper[1], l.upper[2]) * kAmbient,
+                           Ogre::ColourValue(l.lower[0], l.lower[1], l.lower[2]) * kAmbient, Ogre::Vector3::UNIT_Y);
+}
+
 void OgreWorld::setCamera(const w3d::View& view) {
     grids_.setStorey(view.storey);
+    setLighting(view);
     const ogrespace::Basis b = ogrespace::cameraBasis(view);
     camera_.setPosition(vec(ogrespace::toOgre(view.ex, view.ey, view.ez)));
     camera_.setOrientation(Ogre::Quaternion(vec(b.right), vec(b.up), vec(b.back)));
