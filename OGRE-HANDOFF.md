@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. Next eligible block is E01.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. Next eligible block is E02.
 
 ## Dependency order and review checkpoints
 
@@ -653,3 +653,7 @@ The dirt-path predicates in both renderers now match the paint the game writes, 
 ## W12d repair · 2026-11-21
 
 The lighting diagnostic now takes one shadow plan: `--light-check` renders with 0 splits, and `--light-shadow-check` with the requested splits (default 3). Every label comes from that plan. The cluster logger takes the Forward+ grid inside the scene pass, after `collectLights` and while the pass's shadow node is current. It then reads the grid back after the frame, with a byte-size guard. Both commands exit 0, and all three cluster files hold 3,072 cells: peaks 13 and 32 with shadows off, 13 with shadows on. The game reviewer accepted it with one fix, the byte guard, which has been applied and rerun. See the [W12d record](docs/ogre/W12d-light-diagnostic.md). Next eligible block: E01.
+
+## E01 · Depth-consumer inventory
+
+Traced all source call sites of the three named helpers and the related pixel test, including the actor rasterizer, helicopter ropes, weather and HUD interaction paths. The [inventory](docs/ogre/E01-depth-consumers.md) assigns each a scene-depth or gameplay-visibility replacement. Next block is E02.
