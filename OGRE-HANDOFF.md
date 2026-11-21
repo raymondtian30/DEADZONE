@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W13a is complete. The owner requested W12 review in this session and deferred W13b–d. W13 remains open.
+W12 review and W13a are complete. Next eligible repair is W12a (instance lighting coordinates). W13 remains open with W13b–d deferred by the owner.
 
 ## Dependency order and review checkpoints
 
@@ -621,3 +621,7 @@ W10 and W11 are marked complete. Their open follow-ups are block W13 (W13a–d),
 ## W13a decision · 2026-11-21
 
 Keep generated props in static material batches. Exact translated duplicates represented 13,174 of 219,442 triangles across five prop families on nine seed-1 layouts. The W10 geometry parity test passed (1,096 checks). See the [census and decision](docs/ogre/W13a-built-in-props.md). W13 remains partial. Next requested block is W12, with W13b–d deferred by the owner.
+
+## W12 independent review · 2026-11-21
+
+The [material and lighting review](docs/ogre/W12-material-lighting-review.md) is complete. The reviewer accepted the implementation with four required fixes. W12a–d track instance coordinates, paint normalization, path encoding and the cluster diagnostic, each with a focused re-review. The Metal target built, all 19 OGRE headless tests passed, and the shadow diagnostic wrote 360 samples. The other lighting diagnostic passed its doorway checks, then crashed during cluster readback. Next eligible repair is W12a. W13b–d remain deferred.

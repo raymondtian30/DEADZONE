@@ -274,12 +274,16 @@ Tracking: [#225](https://github.com/raymondtian30/DEADZONE/issues/225).
   - [x] W10 scanned world models (crates, barrels, rocks, trees, vehicles, panels, mountains): one mesh set per model file, scaled instances. [W10 record](docs/ogre/W10-instancing.md).
 - [x] **W11 — repeat per terrain/building/vegetation category** Check the generated world against baseline → geometry and collision alignment recorded.
   - [x] W11 terrain, buildings and vegetation: nine layouts against legacy, structural edge alignment and collision alignment recorded. [W11 record](docs/ogre/W11-world-vs-baseline.md).
-- [ ] **W13** Follow-ups from W10 and W11 (do before W12's review) → each child fixed or decided, with evidence.
+- [ ] **W13** Follow-ups from W10 and W11 (owner deferred W13b–d past the W12 review) → each child fixed or decided, with evidence.
   - [x] **W13a** Built-in repeated props (desks, sandbags, lamps, barriers and other generated boxes): decide whether instancing them pays, given their per-placement sizes and materials (from W10). [Decision and nine-layout census](docs/ogre/W13a-built-in-props.md).
   - [ ] **W13b** Trace why car tyres (`kRubber`) are white on OGRE.
   - [ ] **W13c** Layout 6 indoor ceiling lit on OGRE, dark on legacy: check W08 indoor ambient and room lights on ceilings.
   - [ ] **W13d** The lighter rectangular band on layout 0's near ground: check W04c's per-vertex variation and gravel weights on large ground triangles.
-- [ ] **W12** Obtain a material/lighting subagent review → color spaces, transparency, units and per-frame uploads examined.
+- [x] **W12** Obtain a material/lighting subagent review → color spaces, transparency, units and per-frame uploads examined. [Review, evidence and verification criteria](docs/ogre/W12-material-lighting-review.md).
+  - [ ] **W12a** Correct world-space grid lookups for placed model instances. Verify against baked geometry and obtain focused re-review.
+  - [ ] **W12b** Correct PBS normalization for paint and blood. Verify controlled swatches and obtain focused re-review.
+  - [ ] **W12c** Match dirt-path predicates to the generated paint encoding. Verify boundary samples on both backends and obtain focused re-review.
+  - [ ] **W12d** Repair lighting diagnostic shadow selection and cluster readback. Verify both fixture modes and obtain focused re-review.
 
 ## E — World effects and shared GPU depth
 
