@@ -2144,7 +2144,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
     // One soldier, `drop` storeys below this floor (legacy drawEnemies' drop: + below, - above). own: one of this
     // floor's `enemies` (stands on its hills, listed in gpuSoldierActors); else from another floor or a stair flight.
     auto put = [&](const Enemy& enemy, double drop, bool own) {
-        if (std::hypot(enemy.x - px, enemy.y - py) > reach) return;
+        if (std::hypot(enemy.x - px, enemy.y - py) > (own ? reach : std::min(reach, kOtherFloorReach))) return;
         // On another floor he stands on that floor's own ground, a storey (half a unit over, as belowMesh) away;
         // this floor's hills (standZ) are not under him (legacy: lift only when drop == 0).
         const float dz = static_cast<float>(-drop * (kH + 0.5));
@@ -2259,6 +2259,7 @@ void Game::worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& o
     out.clear();
     const Vec2 e = eye();
     const double tall = 0.52 * WALL_WORLD_HEIGHT;
+    const bool scoped = wdef().scoped && ads01 > 0.7;   // as drawHUD's scope readouts
     for (const Enemy& enemy : enemies) {
         if (enemy.dead || std::hypot(enemy.x - e.x, enemy.y - e.y) <= 5 || !partlyVisible(e, enemy.x, enemy.y)) continue;
         const double feet = standZ(enemy) * WALL_WORLD_HEIGHT;
@@ -2271,6 +2272,8 @@ void Game::worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& o
         m.x = hx;
         m.top = hy - 8;   // legacy: 8 px over the head
         if (m.x < -60 || m.x > WIDTH + 60 || m.top < -60 || m.top > HEIGHT + 60) continue;
+        // Scoped, only what the ocular shows (legacy drew the marks before the scope covered them).
+        if (scoped && std::hypot(m.x - WIDTH / 2.0, m.top - HEIGHT / 2.0) > kScopeOcularRadius) continue;
         if (enemy.type == EnemyType::Sniper && enemy.aimT > bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN) {
             m.glint = w3d::project(view, enemy.x, enemy.y, feet + tall * 0.86, m.gx, m.gy);
             m.aim = std::min(1.0, enemy.aimT / bal::SNIPER_AIM_TIME);

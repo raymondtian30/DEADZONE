@@ -1482,6 +1482,12 @@ private:
     // bodies (C04, OGRE only): dead enemies lying in their ragdolls are skinned along it too.
     void appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins, double reach = 850.0,
                         bool bodies = false) const;
+    // C10: soldiers on another floor (C09d) are drawn only this near; each is a full skinned body, and through the
+    // floors and walls between, little of a far one shows.
+    static constexpr double kOtherFloorReach = 1500;
+    // C10: the ocular's radius on screen while scoped (drawScopeReadouts sets its readouts just outside it); the scope
+    // housing hides the world, and so the marks, beyond it.
+    static constexpr double kScopeOcularRadius = 170;
     std::vector<w3d::SkinActor> skinScratch_;   // syncDynamicMesh: the soldiers sent to the sink this frame
     mutable bool floorDepthFresh = false;
     const float* depthFor(bool otherFloor) const;   // pixDepth, or floorDepth for a soldier on another floor

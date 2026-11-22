@@ -163,6 +163,8 @@ struct GameTest {
         return sink.actors;
     }
     SoldierLook lookFor(const Enemy& e) const { return lookForEnemy(e); }
+    static constexpr double kOtherFloorReach = Game::kOtherFloorReach;
+    double viewFocal() const { w3d::View v; game.fillWorldCamera(v); return v.focal * v.rollZoom; }
     // C09a/C09e: the awareness marks and sniper glints the OGRE frame draws over its soldiers this frame.
     std::vector<Game::WorldActorMark> actorMarks() const {
         w3d::View view;
