@@ -7,5 +7,6 @@ class OgreWorld;
 void checkGroundMarks(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 void checkEffects(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 void checkFloorSprites(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
+void checkTransparency(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 void checkBillboardDepth(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 }

@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E05 are complete. Next eligible block is E06.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E06 are complete. Next eligible block is E06a (effects in front of glass are tinted), then E07.
 
 ## Dependency order and review checkpoints
 
@@ -681,3 +681,13 @@ All 17 nonempty map paint codes now follow the receiving floor, walkable hill fa
 `build/fpsgame-ogre --ground-mark-check build/e05` rendered all 17 codes on a flat board and a 1:2 incline from two angles. Every code changed at least 33/49 flat probes, 35/49 slope probes and 29/49 side-view probes. All 12 overlap probes isolated the three floor layers and the unpainted prop. The painted slab’s underside matched the bare frame pixel for pixel. A normal layout 0, seed 1 capture shows the generated street cover. The W12b textured paint swatches stayed within one RGB level of the baked references. The game, UI and sound suites passed (448, 14 and 3 tests). The focused E05 test passed 44 checks, including stair treads, guard rails, hill blood and independent upper-floor paint. E03 and E04 Metal regressions passed. [Metal captures](docs/ogre/E05-ground-marks.jpg).
 
 Next eligible block is E06, transparent ordering around glass, water and particles.
+
+## E06 · Transparent ordering around glass, water and particles · 2026-11-21
+
+`build/fpsgame-ogre --transparency-check build/e06` renders a particle and a tracer against glass panes and an opaque water pool. It counts the effect's changed pixels against the same scene without effects. Before the fix, a pane behind another pane changed 0 of 3,840,000 pixels: glass wrote depth, so the nearer pane hid the farther one (and a pane's own far face). Glass now blends without writing depth, as in legacy. Static and dynamic (car window) glass use render-queue sub-group 1, so panes draw after the effects rather than by OGRE's depth sort, which orders the whole glass group against the whole effects group by one AABB distance per item, not per pane or particle. A particle behind a pane must take its tint (green at least 30 below clear); this fails when the effects draw last. With the sub-group set to 0, the case whose effects box encloses the camera (smoke behind the player, as in play) drew the particle untinted (13,255,36) and the check failed; with sub-group 1 it is tinted (26,177,52).
+
+After the fix, the second pane changes 3,072,000 pixels. The particle and tracer stay visible behind one pane (11,487/11,876 and 8,544/8,544 pixels), with a far decoy pane (11,300), in front of a pane (11,406), behind two panes (10,535) through a car-window pane (11,487) and with the effects box around the camera (11,487). A tracer crossing a pane stays whole (8,822/8,822). A particle under the water surface is hidden (0/11,552) and one above it is fully visible (12,519/12,519). The E02–E05 Metal checks repeat their recorded numbers. The game, UI and sound suites passed (448, 14 and 3 tests). The game-reviewer found the sub-group correct with no shadow or compositor side effects; its fixes were applied: the tint assertion and the case with the effects box around the camera, a bounds check on the probe, tighter thresholds, and corrected comments about how OGRE sorts items.
+
+Open: a particle in front of a pane is tinted like one behind it (centre 27,177,55 against 13,255,36 clear). Legacy tints only sprites behind glass. Split into **E06a**. Water is an opaque material in both renderers; its reflections belong to F03. [Metal captures](docs/ogre/E06-transparency.jpg): clear, behind a pane, in front of a pane, behind two panes, a tracer through a pane, and the water pool.
+
+Next eligible block is E06a, then E07.

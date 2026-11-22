@@ -8,6 +8,7 @@
 #include "gfx/FloorPaint.h"
 #include "OgreRoot.h"
 #include "OgreTextureGpuManager.h"
+#include <array>
 #include <filesystem>
 #include <iostream>
 
@@ -298,5 +299,181 @@ void checkFloorSprites(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
             std::cout << '\n';
         }
     }
+}
+// E06: blended effects against glass panes and opaque water. Each case renders the scene with and without the
+// effects and counts the changed pixels of the particle (upper half) and tracer (lower half), as in checkEffects.
+// OGRE sorts transparent items by one distance per item (its AABB), not per pane or particle; a far or near decoy
+// pane moves the static glass group's box past the effects group's, so both item orders are exercised. Every case is recorded before any failure is reported.
+void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    MetalScreenshots capture(root, window);
+    auto frame = [&](const w3d::MeshData& mesh) {
+        world.setDynamic(mesh);
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image) throw std::runtime_error("Transparency capture failed");
+        return std::move(*image);
+    };
+    struct Count {
+        int band[2][2] = {{0, 0}, {0, 0}};   // [particle, tracer][left, right]
+        int total(int b) const { return band[b][0] + band[b][1]; }
+    };
+    auto changed = [](const Image& image, const Image& base, const std::string& file) {
+        if (!file.empty() && !StbImages().writePng(file, image)) throw std::runtime_error("Could not save capture");
+        Count c;
+        for (int y = 0; y < image.height; ++y)
+            for (int x = 0; x < image.width; ++x) {
+                const size_t i = 4 * (y * image.width + x);
+                int diff = 0;
+                for (size_t k = i; k < i + 3; ++k) diff = std::max(diff, std::abs(int(image.pixels[k]) - base.pixels[k]));
+                if (diff >= 8) ++c.band[y < image.height / 2 ? 0 : 1][x < image.width / 2 ? 0 : 1];
+            }
+        return c;
+    };
+    auto pane = [](w3d::MeshData& m, float x) { m.box(x, -400, -40, x + 2, 400, 160, 0x9fc8d8, w3d::kGlass, 0, false); };
+    // One particle and one tracer per call; z in world units.
+    auto effects = [](const w3d::View& view, double py, double pz, bool crossing, bool wide = false) {
+        w3d::MeshData mesh;
+        worldeffects::Draw fx(mesh, view);
+        if (wide) {   // smoke behind the player: the effects group's box then encloses the camera, as in play
+            Particle behind(-4000, py, 0, 100, 1, {20, 255, 40}, 24);
+            behind.height01 = pz / cfg::WALL_WORLD_HEIGHT;
+            fx.particle(behind);
+        }
+        Particle p(300, py, 0, 100, 1, {20, 255, 40}, 24);
+        p.height01 = pz / cfg::WALL_WORLD_HEIGHT;
+        fx.particle(p);
+        if (crossing)   // head beyond x = 300, tail in front of it: a pane at 300 cuts it in two
+            fx.streak(380, 60, 20 / cfg::WALL_WORLD_HEIGHT, std::atan2(1.0, 1.0), 160, 20 / cfg::WALL_WORLD_HEIGHT, 1);
+        else
+            fx.streak(300, 50, 30 / cfg::WALL_WORLD_HEIGHT, cfg::kPi / 2, 100, 30 / cfg::WALL_WORLD_HEIGHT, 1);
+        return mesh;
+    };
+    w3d::View view;
+    view.ez = 50;
+    world.setCamera(view);
+    bool ok = true;
+    std::array<int, 3> clearCentre{};
+    // The particle's centre colour, to compare tinting in front of and behind a pane.
+    auto centre = [&](const Image& image) {
+        double sx, sy;
+        if (!w3d::project(view, 300, -25, 70, sx, sy)) throw std::runtime_error("Particle centre behind camera");
+        const int px = int(sx * image.width / view.w), py = int(sy * image.height / view.h);
+        if (px < 0 || py < 0 || px >= image.width || py >= image.height)
+            throw std::runtime_error("Particle centre outside capture");
+        const size_t i = 4 * (size_t(py) * image.width + px);
+        return std::array<int, 3>{image.pixels.at(i), image.pixels.at(i + 1), image.pixels.at(i + 2)};
+    };
+    auto rgb = [](const std::array<int, 3>& c) {
+        return std::to_string(c[0]) + "," + std::to_string(c[1]) + "," + std::to_string(c[2]);
+    };
+    const auto clearGreen = [&] { return clearCentre[1]; };
+    auto tint = [&](const std::string& name, const std::array<int, 3>& c) {
+        const bool pass = c[1] <= clearGreen() - 30;
+        ok = ok && pass;
+        if (!pass) std::cout << name << " particle not tinted by the pane in front of it  FAIL\n";
+    };
+    auto record = [&](const std::string& name, const Count& c, const Count& ref, double need) {
+        for (int b = 0; b < 2; ++b) {
+            const bool pass = c.total(b) >= need * ref.total(b);
+            ok = ok && pass;
+            std::cout << name << (b ? " tracer " : " particle ") << c.total(b) << "/" << ref.total(b) << " visible"
+                      << (pass ? "" : "  FAIL (needs " + std::to_string(int(need * 100)) + "%)") << '\n';
+        }
+    };
+    // Reference: no glass.
+    world.setStatic({});
+    const auto empty = frame({});
+    const auto clearImage = frame(effects(view, -25, 70, false));
+    const Count clear = changed(clearImage, empty, directory + "/clear.png");
+    clearCentre = centre(clearImage);
+    std::cout << "clear particle centre " << rgb(clearCentre) << '\n';
+    if (clear.total(0) < 50 || clear.total(1) < 50) throw std::runtime_error("Missing reference effects");
+    const Count clearCross = changed(frame(effects(view, -25, 70, true)), empty, "");
+    // tinted: the pane draws after the effects, so a particle behind it takes its tint (green at least 30 below
+    // clear). Without the sub-group OGRE may draw the effects last, untinted, which the pixel counts cannot see.
+    struct Case { const char* name; std::vector<float> panes; bool crossing; double need; bool tinted; bool wide = false; };
+    const Case cases[] = {
+        {"behind-pane", {200}, false, 0.7, true},            // effects 100 beyond the pane
+        {"behind-pane-far-decoy", {200, 3000}, false, 0.7, true},
+        {"front-of-pane", {400}, false, 0.9, false},         // pane 100 beyond the effects; tinted too (E06a)
+        {"front-of-pane-near-decoy", {400, 60}, false, 0.7, true},   // the near decoy also covers the effects
+        {"behind-two-panes", {200, 250}, false, 0.7, true},
+        {"behind-pane-wide-effects", {200}, false, 0.7, true, true},   // OGRE's item sort alone draws these last
+        {"tracer-through-pane", {300}, true, 0.7, false},
+    };
+    for (const auto& k : cases) {
+        w3d::MeshData glass;
+        for (float x : k.panes) pane(glass, x);
+        world.setStatic(glass);
+        const auto base = frame({});
+        const auto image = frame(effects(view, -25, 70, k.crossing, k.wide));
+        std::cout << k.name << " particle centre " << rgb(centre(image)) << " (pane alone " << rgb(centre(base)) << ")\n";
+        if (k.tinted) tint(k.name, centre(image));
+        record(k.name, changed(image, base, directory + "/" + k.name + ".png"), k.crossing ? clearCross : clear, k.need);
+    }
+    // A car window is dynamic glass: submitted with the effects, still drawn after them.
+    {
+        world.setStatic({});
+        w3d::MeshData window;
+        pane(window, 200);
+        const auto base = frame(window);
+        w3d::MeshData mesh = effects(view, -25, 70, false);
+        const size_t first = mesh.v.size();
+        mesh.v.insert(mesh.v.end(), window.v.begin(), window.v.end());
+        for (uint32_t i : window.idx) mesh.idx.push_back(uint32_t(first + i));
+        const auto image = frame(mesh);
+        std::cout << "dynamic-pane particle centre " << rgb(centre(image)) << '\n';
+        record("dynamic-pane", changed(image, base, directory + "/dynamic-pane.png"), clear, 0.7);
+        tint("dynamic-pane", centre(image));
+    }
+    // Two panes must both blend: the frame through both differs from the frame through one.
+    {
+        w3d::MeshData one, two;
+        pane(one, 200);
+        pane(two, 200);
+        pane(two, 250);
+        world.setStatic(one);
+        const auto single = frame({});
+        world.setStatic(two);
+        const auto both = frame({});
+        const Count c = changed(both, single, "");
+        const bool pass = c.total(0) + c.total(1) > single.width * single.height / 2;
+        ok = ok && pass;
+        std::cout << "second pane changed " << c.total(0) + c.total(1) << " of " << single.width * single.height
+                  << " pixels" << (pass ? "" : "  FAIL") << '\n';
+    }
+    // Opaque water: a pool whose surface is at z = 20. The left particle is under it, the right one above.
+    {
+        w3d::View down = view;
+        down.pitch = -0.2;
+        world.setCamera(down);
+        w3d::MeshData pool;
+        pool.box(150, -400, -60, 700, 400, 20, 0x3a7aa4, w3d::kWater);
+        auto pair = [&](void) {
+            w3d::MeshData mesh;
+            worldeffects::Draw fx(mesh, down);
+            for (double y : {-60.0, 60.0}) {
+                Particle p(300, y, 0, 100, 1, {20, 255, 40}, 24);
+                p.height01 = (y < 0 ? 0.0 : 60.0) / cfg::WALL_WORLD_HEIGHT;
+                fx.particle(p);
+            }
+            return mesh;
+        };
+        world.setStatic({});
+        const auto none = frame({});
+        const Count dry = changed(frame(pair()), none, "");
+        world.setStatic(pool);
+        const auto water = frame({});
+        const Count wet = changed(frame(pair()), water, directory + "/water.png");
+        const int underDry = dry.band[0][0] + dry.band[1][0], aboveDry = dry.band[0][1] + dry.band[1][1];
+        const int under = wet.band[0][0] + wet.band[1][0], above = wet.band[0][1] + wet.band[1][1];
+        const bool pass = underDry > 50 && under == 0 && above >= 0.9 * aboveDry;
+        ok = ok && pass;
+        std::cout << "water: under-surface particle " << under << "/" << underDry << ", above-surface particle "
+                  << above << "/" << aboveDry << (pass ? "" : "  FAIL") << '\n';
+        world.setCamera(view);
+    }
+    if (!ok) throw std::runtime_error("Transparent ordering failed (see the lines marked FAIL)");
 }
 }

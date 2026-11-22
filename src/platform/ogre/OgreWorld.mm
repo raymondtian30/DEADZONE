@@ -57,6 +57,11 @@ const Ogre::VertexElement2Vec& layout() {
 
 // The legacy renderer never culls (glDisable(GL_CULL_FACE)), and some builders leave one-sided faces
 // that are seen from behind. Keep that until a block shows culling hides nothing.
+// E06: the sub-group is the render queue's most significant sort key. Panes go after everything in sub-group 0,
+// effects included. OGRE's depth sort would order the whole glass group against the whole effects group by one
+// distance per item (their AABBs), not per pane or particle. Legacy draws glass last too. Effects in front of a pane are therefore tinted by it (E06a).
+constexpr Ogre::uint8 kGlassSubGroup = 1;
+
 Ogre::HlmsMacroblock noCull() {
     Ogre::HlmsMacroblock macro;
     macro.mCullMode = Ogre::CULL_NONE;
@@ -201,6 +206,11 @@ void OgreWorld::ensureDatablock(const std::string& name) {
     } else if (name == "world/glass") {
         db->setRoughness(0.05f);
         db->setTransparency(0.35f, Ogre::HlmsPbsDatablock::Transparent);
+        // E06: as in legacy, panes blend without writing depth, so a pane behind another pane (and a pane's far
+        // face) still shows. setStatic also draws them after the effects; see kGlassSubGroup.
+        auto blended = noCull();
+        blended.mDepthWrite = false;
+        db->setMacroblock(blended);
     } else if (name == "world/foliage") {
         bindProcedural(db, w3d::kFoliage, clamp);
         cutout();
@@ -336,6 +346,7 @@ void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
             g.mesh->_setBounds(Ogre::Aabb::BOX_INFINITE, false);
             g.item = scene_.createItem(g.mesh);
             g.item->setCastShadows(name != "world/effects");
+            if (name == "world/glass") g.item->getSubItem(0)->setRenderQueueSubGroup(kGlassSubGroup);   // car windows
             node_->attachObject(g.item);
             ++dynamicAllocations_;
         }
@@ -388,6 +399,8 @@ void OgreWorld::setStatic(const w3d::MeshData& mesh) {
         Ogre::MeshPtr meshPtr = makeMesh("world/static/", name, group);
         Ogre::Item* item = scene_.createItem(meshPtr);
         item->setCastShadows(name != "world/glass");   // legacy: static panes are not in its shadow pass (W09)
+        if (name == "world/glass")
+            for (size_t i = 0; i < item->getNumSubItems(); ++i) item->getSubItem(i)->setRenderQueueSubGroup(kGlassSubGroup);
         node_->attachObject(item);
         static_.push_back({meshPtr, item, name, std::move(group)});
         ++stats_.groupsUploaded;

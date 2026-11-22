@@ -294,7 +294,8 @@ Tracking: [#226](https://github.com/raymondtian30/DEADZONE/issues/226).
 - [x] **E03 — repeat per pickup/door/sprite category** Replace one CPU-clipped drawing path → fixture verifies visibility above/below floors. [Captures](docs/ogre/E03-floor-sprites.jpg).
 - [x] **E04 — repeat per tracer/particle category** Port one effect to GPU geometry/particles → motion, lifetime and depth checked. [Metal captures](docs/ogre/E04-effects.jpg).
 - [x] **E05 — repeat per footprint/decal category** Port one ground mark → floor attachment, slope and overlap inspected. [Metal captures](docs/ogre/E05-ground-marks.jpg).
-- [ ] **E06** Test transparent ordering around glass, water and particles → representative near/far intersections recorded.
+- [x] **E06** Test transparent ordering around glass, water and particles → representative near/far intersections recorded. [Metal captures](docs/ogre/E06-transparency.jpg).
+  - [ ] **E06a** Effects in front of a pane are tinted by it, because panes draw after all effects. Legacy tints only sprites behind glass (`tintBehindGlass`). Split per effect (not per item): effects a pane covers (`glassOnRay`) draw before the glass, the rest after. Verify with `--transparency-check`: the front-of-pane particle centre matches the clear capture.
 - [ ] **E07** Remove continuous scene color/depth readback from the OGRE frame path → code inspection and runtime trace show no per-frame readback dependency.
 - [ ] **E08** Have a subagent audit the E01 consumer list against source → every replaced or intentionally retained path accounted for.
 
