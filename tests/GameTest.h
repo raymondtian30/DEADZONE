@@ -163,6 +163,14 @@ struct GameTest {
         return sink.actors;
     }
     SoldierLook lookFor(const Enemy& e) const { return lookForEnemy(e); }
+    // C09a/C09e: the awareness marks and sniper glints the OGRE frame draws over its soldiers this frame.
+    std::vector<Game::WorldActorMark> actorMarks() const {
+        w3d::View view;
+        game.fillWorldCamera(view);
+        std::vector<Game::WorldActorMark> out;
+        game.worldActorMarks(view, out);
+        return out;
+    }
     // The legacy GPU renderer's soldiers (850 units, no bodies) and the enemies it lists as drawn.
     size_t legacySoldiers(size_t& listed) {
         std::vector<w3d::SkinActor> actors;

@@ -255,6 +255,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     // (Incoming fire shows as blood on the lens on the side it came from: lensDrops, core/Injury.h.)
 
     if (sharedDepth) {
+        drawWorldActorMarks(g);   // C09a/C09e: no drawEnemies on this path
         drawWorldInteractionHints(g);
     } else {
         // The door prompt is HUD (not seen through the lens), drawn at the door with the view's lean roll.

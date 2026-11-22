@@ -233,20 +233,7 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
         const double k = std::min(1.0, enemy.aimT / bal::SNIPER_AIM_TIME);
         double gx, gy, gk;
         if (tiltPoint(screenX, pose.feetY - pose.height * 0.86, gx, gy, &gk)) {
-            const double pulse = 0.75 + 0.25 * std::sin(timeNow * 18.0);
-            const int a = static_cast<int>(255 * k * pulse);
-            g.setStroke(1.2);
-            g.setColor(RGBA(255, 40, 30, static_cast<int>(110 * k)));
-            g.drawLine(gx, gy, WIDTH * 0.5 + (gx - WIDTH * 0.5) * 0.15, HEIGHT * 0.62);
-            const double r = std::max(3.0, pose.height * gk * 0.07) * (0.6 + 0.8 * k) * pulse;
-            g.setColor(RGBA(255, 250, 225, a));
-            g.fillOval(gx - r * 0.5, gy - r * 0.5, r, r);
-            const double xs[4] = {gx - r * 2.2, gx, gx + r * 2.2, gx};
-            const double ys[4] = {gy, gy - r * 0.18, gy, gy + r * 0.18};
-            g.fillPolygon(xs, ys, 4);
-            const double xs2[4] = {gx, gx - r * 0.18, gx, gx + r * 0.18};
-            const double ys2[4] = {gy - r * 1.6, gy, gy + r * 1.6, gy};
-            g.fillPolygon(xs2, ys2, 4);
+            drawSniperGlint(g, gx, gy, pose.height * gk, k);
         }
     }
 
@@ -472,6 +459,35 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
     m3::RasterOut out;
     if (m3::rasterize(buildSoldierModel(pose, look, 2), xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
+    }
+}
+
+void Game::drawSniperGlint(Canvas& g, double gx, double gy, double bodyH, double k) const {
+    const double pulse = 0.75 + 0.25 * std::sin(timeNow * 18.0);
+    const int a = static_cast<int>(255 * k * pulse);
+    g.setStroke(1.2);
+    g.setColor(RGBA(255, 40, 30, static_cast<int>(110 * k)));
+    g.drawLine(gx, gy, WIDTH * 0.5 + (gx - WIDTH * 0.5) * 0.15, HEIGHT * 0.62);
+    const double r = std::max(3.0, bodyH * 0.07) * (0.6 + 0.8 * k) * pulse;
+    g.setColor(RGBA(255, 250, 225, a));
+    g.fillOval(gx - r * 0.5, gy - r * 0.5, r, r);
+    const double xs[4] = {gx - r * 2.2, gx, gx + r * 2.2, gx};
+    const double ys[4] = {gy, gy - r * 0.18, gy, gy + r * 0.18};
+    g.fillPolygon(xs, ys, 4);
+    const double xs2[4] = {gx, gx - r * 0.18, gx, gx + r * 0.18};
+    const double ys2[4] = {gy - r * 1.6, gy, gy + r * 1.6, gy};
+    g.fillPolygon(xs2, ys2, 4);
+    g.setStroke(1);
+}
+
+void Game::drawWorldActorMarks(Canvas& g) const {
+    w3d::View view;
+    fillWorldCamera(view);
+    static std::vector<WorldActorMark> marks;   // main thread only (the HUD)
+    worldActorMarks(view, marks);
+    for (const WorldActorMark& m : marks) {
+        if (m.glint) drawSniperGlint(g, m.gx, m.gy, m.bodyH, m.aim);
+        drawAlertMarker(g, static_cast<int>(m.x), static_cast<int>(m.top), static_cast<int>(m.bodyH), *m.enemy);
     }
 }
 

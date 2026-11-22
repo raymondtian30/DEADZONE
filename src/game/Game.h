@@ -1143,6 +1143,19 @@ private:
     void drawDoorHints(Canvas& g) const;
     void drawDoorHintAt(Canvas& g, int idx, int x, int y) const;
     void drawWorldInteractionHints(Canvas& g) const;
+    // C09a/C09e (OGRE frame, GameActorRender.cpp): legacy drawOneEnemy's awareness mark over each living soldier on
+    // this floor and a sniper's scope glint, placed through the world camera (w3d::project). Only soldiers the walls
+    // leave partly in sight (partlyVisible, as drawEnemies), never one on another floor.
+    struct WorldActorMark {
+        const Enemy* enemy = nullptr;
+        double x = 0, top = 0, bodyH = 0;   // screen x over his head, the marker's top, his height on screen (pixels)
+        bool glint = false;                 // a sniper taking aim: his scope at (gx, gy)
+        double gx = 0, gy = 0, aim = 0;     // aim: how far the aim has built (0..1)
+    };
+    void worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& out) const;
+    void drawWorldActorMarks(Canvas& g) const;
+    // The glint (and the faint laser towards you) of a sniper's scope at (gx, gy); size from his height on screen.
+    void drawSniperGlint(Canvas& g, double gx, double gy, double bodyH, double aim) const;
 
     // ---- GameActorRender.cpp (partlyVisible and glassOnRay: GameView.cpp) ----
     bool partlyVisible(Vec2 from, double x, double y) const;

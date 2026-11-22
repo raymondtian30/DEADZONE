@@ -2,6 +2,8 @@
 #include "gfx/SoldierSkin.h"
 #include "Animation/OgreBone.h"
 #include "Animation/OgreSkeletonInstance.h"
+#include "OgreHlmsManager.h"
+#include "OgreHlmsPbsDatablock.h"
 #include "OgreItem.h"
 #include "OgreMeshManager2.h"
 #include "OgreOldSkeletonManager.h"
@@ -113,6 +115,21 @@ void OgreWorld::setSoldiers(const std::vector<w3d::SkinActor>& actors) {
         s.node->setOrientation(Quaternion(Radian(-actor.facing), Vector3::UNIT_Y) * modelToOgre);
         s.node->setPosition(actor.x, actor.z, actor.y);
         s.node->setScale(actor.height, actor.height, actor.height);
+        // C09b: a body in its last seconds fades out (legacy pose.alpha) through the slot's own copy of the soldier
+        // datablock; it stops casting its shadow while it fades. Back to the shared one when the slot is reused.
+        const float alpha = std::clamp(actor.alpha, 0.0f, 1.0f);
+        if (alpha != s.alpha) {
+            if (alpha < 1) {
+                if (!s.fade) s.fade = root_.getHlmsManager()->getDatablock("world/soldier")->clone(
+                        "world/soldier/fade/" + std::to_string(slot));
+                static_cast<HlmsPbsDatablock*>(s.fade)->setTransparency(alpha, HlmsPbsDatablock::Fade);
+                if (s.alpha >= 1) s.item->setDatablock(s.fade);
+            } else {
+                s.item->setDatablock("world/soldier");
+            }
+            s.item->setCastShadows(alpha >= 1);
+            s.alpha = alpha;
+        }
         auto* instance = s.item->getSkeletonInstance();
         for (int i = 0; i < w3d::kSoldierBones; ++i) {
             const float* m = actor.bones.data() + 16*i;

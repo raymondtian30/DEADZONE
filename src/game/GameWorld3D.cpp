@@ -10,6 +10,7 @@
 #include "game/WorldEffects.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/SoldierGpu.h"
+#include "gfx/WorldProjection.h"
 #include "gfx/WorldModel.h"
 #include "world/Materials.h"
 
@@ -2140,23 +2141,36 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
                           bool bodies) const {
     // The bind mesh lives on the GPU. Only each soldier's small bone palette changes each frame.
     const double px = player.x, py = player.y;
-    for (const Enemy& enemy : enemies) {
-        if (std::hypot(enemy.x - px, enemy.y - py) > reach) continue;
+    // One soldier, `drop` storeys below this floor (legacy drawEnemies' drop: + below, - above). own: one of this
+    // floor's `enemies` (stands on its hills, listed in gpuSoldierActors); else from another floor or a stair flight.
+    auto put = [&](const Enemy& enemy, double drop, bool own) {
+        if (std::hypot(enemy.x - px, enemy.y - py) > reach) return;
+        // On another floor he stands on that floor's own ground, a storey (half a unit over, as belowMesh) away;
+        // this floor's hills (standZ) are not under him (legacy: lift only when drop == 0).
+        const float dz = static_cast<float>(-drop * (kH + 0.5));
+        SoldierLook look = lookForEnemy(enemy);
+        if (enemy.flash > 0) look.skin = pal::White;   // C09c: just hit (legacy drawOneEnemy, pose.flash)
         if (enemy.dead) {
             // C04: the body lies where its physics skeleton lies (legacy: drawSoldier3D with ragdollToModel).
             if (bodies && skins && enemy.rag.active) {
+                // C09b: it fades out over its last seconds (legacy pose.alpha); gone, it is not sent.
+                const float alpha = static_cast<float>(bal::bodyFade(enemy.deathT, enemy.bodyLife));
+                if (alpha <= 0) return;
                 const double tall = 0.52 * WALL_WORLD_HEIGHT;
                 // The floor under him, so the body's bounds (bind space, from its feet) stay around it on a hill.
-                const float floorZ = static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT);
-                actors.push_back(soldiergpu::ragdoll(enemy.rag.p, lookForEnemy(enemy), static_cast<float>(enemy.x),
-                                                     static_cast<float>(enemy.y), floorZ, static_cast<float>(tall)));
+                const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : 0.0f;
+                w3d::SkinActor body = soldiergpu::ragdoll(enemy.rag.p, look, static_cast<float>(enemy.x),
+                                                          static_cast<float>(enemy.y), floorZ, static_cast<float>(tall));
+                body.z += dz;   // the ragdoll's own points are on its floor
+                body.alpha = alpha;
+                actors.push_back(body);
                 // His rifle where it fell (soldiergpu::append at facing 0 undoes ragdollToModel).
                 m3::V3 joints[rag::POINT_COUNT];
                 ragdollToModel(enemy.rag, enemy.x, enemy.y, tall, joints);
                 soldiergpu::append(dynamic, buildRagdollRifle(joints, 1, static_cast<int>(enemy.type)),
-                                   static_cast<float>(enemy.x), static_cast<float>(enemy.y), 0, 0, static_cast<float>(tall));
+                                   static_cast<float>(enemy.x), static_cast<float>(enemy.y), dz, 0, static_cast<float>(tall));
             }
-            continue;
+            return;
         }
         const double speed = std::hypot(enemy.vx, enemy.vy);
         SoldierPose pose;
@@ -2168,17 +2182,52 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         pose.muzzle = enemy.muzzleT > 0;
         pose.weapon = static_cast<int>(enemy.type);
         const float ex=static_cast<float>(enemy.x),ey=static_cast<float>(enemy.y);
-        const float ez=static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT), ef=static_cast<float>(enemy.facing);
+        const float ez=own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : dz, ef=static_cast<float>(enemy.facing);
         const float eh=static_cast<float>(0.52 * WALL_WORLD_HEIGHT);
         if (skins) {
-            actors.push_back(soldiergpu::actor(pose,lookForEnemy(enemy),ex,ey,ez,ef,eh));
+            actors.push_back(soldiergpu::actor(pose,look,ex,ey,ez,ef,eh));
             // The rifle is a small dynamic attachment; the uniform and equipment use GPU skinning.
             soldiergpu::append(dynamic,buildSoldierWeapon(pose,1),ex,ey,ez,ef,eh);
         } else {
-            soldiergpu::append(dynamic, buildSoldierModel(pose, lookForEnemy(enemy), 1),
+            soldiergpu::append(dynamic, buildSoldierModel(pose, look, 1),
                                ex,ey,ez,ef,eh);
         }
-        gpuSoldierActors.push_back(&enemy);
+        if (own) gpuSoldierActors.push_back(&enemy);
+    };
+    for (const Enemy& enemy : enemies) put(enemy, 0, true);
+    // C09d: the soldiers legacy drawEnemies adds on a GPU frame from other floors (bodies: OGRE only, which has no
+    // drawEnemies; the legacy GPU renderer still draws these on the CPU). The scene depth hides them behind this
+    // floor's walls, floor and ceiling, so no wall test.
+    if (bodies) {
+        // Up on an upper floor: the soldiers in the street outside, a storey below. (Legacy waits for a broken pane;
+        // OGRE draws the glass, so they show through whole panes too.)
+        if (groundBelow()) {
+            for (const Enemy& enemy : levels[0].enemies)
+                if (outsideBuilding(enemy.x, enemy.y)) put(enemy, 1.0, false);
+        }
+        // The floor up or down the stairwell beside you, near the well.
+        if (otherLevel >= 0 && otherLevel < static_cast<int>(levels.size()) && belowLevel == curLevel) {
+            for (const Enemy& enemy : levels[static_cast<size_t>(otherLevel)].enemies) {
+                const bool inThisBuilding = levelKind != 1 || levelFootprint.contains(enemy.x, enemy.y);
+                bool nearWell = false;
+                for (const Stair& st : stairs)
+                    nearWell = nearWell || std::hypot(enemy.x - stairCentre(st).x, enemy.y - stairCentre(st).y) < 1100;
+                if (inThisBuilding && nearWell) put(enemy, -static_cast<double>(otherDz), false);
+            }
+        }
+        // In the street: the upper floors drawn for real (refreshUpperMeshes), a storey up.
+        if (curLevel == 0) {
+            for (const UpperMesh& u : uppers_) {
+                if (u.level == otherLevel && otherDz > 0) continue;
+                for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) put(enemy, -1.0, false);
+            }
+        }
+        // On their way to this floor: walking the flight at the height of the treads under them.
+        for (const Transit& t : transits) {
+            Enemy walker = t.enemy;
+            double rise = 0;
+            if (transitOnFlight(t, walker, rise)) put(walker, -rise, false);
+        }
     }
     const Vec2 camEye = eye();
     if (thirdPerson && skins && std::hypot(player.x-camEye.x,player.y-camEye.y)>=30.0) {
@@ -2200,6 +2249,33 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         if (pose.armed) {
             soldiergpu::append(dynamic,buildSoldierWeapon(pose,1),px,py,pz,pf,ph);
         }
+    }
+}
+
+// C09a/C09e: the OGRE frame has no drawEnemies, so its HUD (drawHUD with the shared depth) puts each mark where the
+// world camera shows the soldier. Legacy draws them after an occluded() test against the CPU depth; here the walls
+// are asked instead (partlyVisible, the test drawEnemies starts with), so a soldier wholly behind a wall gets none.
+void Game::worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& out) const {
+    out.clear();
+    const Vec2 e = eye();
+    const double tall = 0.52 * WALL_WORLD_HEIGHT;
+    for (const Enemy& enemy : enemies) {
+        if (enemy.dead || std::hypot(enemy.x - e.x, enemy.y - e.y) <= 5 || !partlyVisible(e, enemy.x, enemy.y)) continue;
+        const double feet = standZ(enemy) * WALL_WORLD_HEIGHT;
+        double fx, fy, hx, hy;
+        if (!w3d::project(view, enemy.x, enemy.y, feet, fx, fy) || !w3d::project(view, enemy.x, enemy.y, feet + tall, hx, hy))
+            continue;
+        WorldActorMark m;
+        m.enemy = &enemy;
+        m.bodyH = std::hypot(fx - hx, fy - hy);
+        m.x = hx;
+        m.top = hy - 8;   // legacy: 8 px over the head
+        if (m.x < -60 || m.x > WIDTH + 60 || m.top < -60 || m.top > HEIGHT + 60) continue;
+        if (enemy.type == EnemyType::Sniper && enemy.aimT > bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN) {
+            m.glint = w3d::project(view, enemy.x, enemy.y, feet + tall * 0.86, m.gx, m.gy);
+            m.aim = std::min(1.0, enemy.aimT / bal::SNIPER_AIM_TIME);
+        }
+        out.push_back(m);
     }
 }
 
