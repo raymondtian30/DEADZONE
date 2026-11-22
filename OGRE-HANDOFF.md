@@ -894,3 +894,20 @@ The test `ogre_held_item_follows_what_is_in_hand` checks the pose, the lens, the
 - Legacy's per-pixel surface grain is not carried.
 
 **Marks behind the gun (C10 hand-off to C06).** The OGRE HUD draws over the first-person pass. Legacy draws awareness marks and the sniper glint before the gun, which hides them. `Game::heldItemCovers(x, y)` builds a coverage mask of the gun or blade with the legacy rasteriser, at most once a frame and only when a mark needs it. `drawWorldActorMarks` skips marks and glints it covers. Tested in `ogre_held_item_follows_what_is_in_hand`. C10's other C06 finding (`setViewmodel` re-splitting the mesh every call) does not apply: the game draws held items through `setHeldItem`'s reused buffers.
+
+## C09f · Soldiers on other floors, on Metal · 2026-11-22
+
+`build/fpsgame-ogre --other-floor-soldier-check build/c09f` builds a real Game (layout 1, seed 1, an upper floor over the ground floor) with check-only helpers (`Game::floorsForCheck`, `climbForCheck`, `placeForCheck`, `putSoldierForCheck`, `clearSoldiersForCheck`, in `GameLevels.cpp`; not used in play). Each stage compares a frame with one soldier against the same frame without him: changed pixels near his projected body ("near him") and away from it ("elsewhere").
+
+| Stage | Near him | Elsewhere | Notes |
+|---|---|---|---|
+| Street soldier through an upper-floor window | 3,739 | 0 | Top of the change at his projected head (y 684) |
+| Same soldier moved under this floor's slab | 0 | 0 | |
+| Ground-floor soldier down the stairwell | 22,519 | 0 | Rows 846–1148, head projected at 857 |
+| Covered by this floor's floor | 0 | 0 | |
+| Upper-floor soldier up the stairwell, from the ground floor | 19,966 | 0 | Head projected at 559 |
+| Covered by the ceiling | 0 | 0 | |
+
+[Captures](docs/ogre/C09f-other-floors.jpg). Top row: the window, down the stairwell, up the stairwell. Bottom row: the same views with the soldier covered.
+
+The fixture was started by a subagent that hit the usage limit mid-debugging. The finishing pass loosened the ceiling case's search, which had found no spot: the opening margin went from 60 to 25 units, the frame margin from 8% to 3%, and the search grid now includes positions behind and beside the eye. Debug output was removed. C09 is complete.
