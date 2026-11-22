@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a and C01–C07 are complete; C08a–C08c are complete. C01–C08 are complete. Next eligible character blocks: C09 (with C09a) and C10.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. Next eligible: C09f (Metal capture of other-floor soldiers), C10a and C10b, then the F phase.
 
 ## Dependency order and review checkpoints
 
@@ -800,6 +800,46 @@ Captures were allowed again.
 - **Older bug, not from this change:** `player.shellReload` is never cleared after a shell reload, so a later ammo check enters the shell branch. Nothing visible today.
 
 Merged `ogre-migration` (C03–C05) into `ogre-c06-c08`. Conflicts in `OgreWorld.h`/`.mm` (pooled soldiers and the held gun kept side by side), the `main.mm` dispatch lists, the plan and this file. C06a now targets C05's `setViewmodel`/`setViewmodelPose` pass. On the merged build these all passed on Metal: `--gun-check`, `--melee-check`, `--grenade-check`, `--heli-check`, `--viewmodel-check`, `--soldier-check`, `--soldier-pose-check` and `--ragdoll-check`.
+
+## C09a–e and C10 · 2026-11-22
+
+Branch `ogre-c09-c10`, from `ogre-migration` a5833bd. A parallel session worked on C06a–c and C08d–e on `ogre-c06-c08-finish`; that session merges both branches into `ogre-migration`.
+
+**C09 coverage.** The OGRE frame never calls `renderScene`, so it misses everything `drawEnemies`/`drawOneEnemy` draws. [C09 record](docs/ogre/C09-actor-coverage.md) maps each legacy path to its OGRE replacement or a documented reason.
+- The game has no civilians.
+- Every death starts the ragdoll, so no dead soldier lacks one.
+- Blob shadows, brightness, fog and the glass tint come from OGRE's own lighting, shadows, fog and glass.
+
+New in this branch:
+- **C09a awareness marks.** `Game::worldActorMarks` (`GameWorld3D.cpp`, headless) places each living soldier's mark through `w3d::project`. Only soldiers on this floor that `partlyVisible` leaves partly in sight get one. `drawWorldActorMarks` draws them in `drawHUD`'s shared-depth branch.
+- **C09e sniper glint.** The glint and laser use the same marks, through `drawSniperGlint`, which is now shared with legacy.
+- **C09c hit flash.** The skin turns white in `appendSoldiers`.
+- **C09b body fade.** `SkinActor::alpha` drives a fading copy of `world/soldier` for each slot (PBS `Fade`); the body casts no shadow while it fades.
+- **C09d other floors.** `appendSoldiers` is now one `put(enemy, drop, own)` lambda. Its extra loops apply only on the OGRE sink (`bodies`): the street below an upper floor (through whole panes too), the stairwell floor, upper floors seen from the street, and walkers on a flight.
+
+**C10 review.** The `game-reviewer` subagent ran on c2215aa. Results, repairs and deferrals are in the [C10 record](docs/ogre/C10-actor-review.md).
+- Bone spaces and C09 correctness were clean.
+- Repairs:
+  - Other-floor soldiers are drawn only within `kOtherFloorReach` (1500).
+  - Marks are clipped to the scope ocular (`kScopeOcularRadius`, 170 px).
+  - `~OgreWorld` destroys the fade clones.
+  - Fade alpha is quantised to 1/64.
+- The viewmodel rebuild finding does not apply after C06c (`setHeldItem` reuses dynamic buffers). Marks behind an unscoped gun are left to the C06 session (`Game::heldItemCovers`, after the merge).
+
+**Verification.**
+- `make test`: 465 tests passed, 0 failures (plus 14 UI and 3 sound tests).
+- Each new test was checked to fail with its feature switched off: other floors, flash, fade, reach cap and scope clip.
+- Metal, 2400 x 1600:
+  - The alert "!" shows over a soldier in a game screenshot ([crop](docs/ogre/C09a-marker.jpg)).
+  - `--ragdoll-check` fade stage: mean colour distance 318 solid, 166 at alpha 0.5, 34 at alpha 0.1, and 318 again afterwards ([alpha 0.5](docs/ogre/C09b-fade.jpg)).
+  - `--soldier-check`, `--soldier-pose-check` and `--viewmodel-check` were rerun after the repairs.
+
+**Open.**
+- **C09f:** a Metal fixture for soldiers on other floors. `--floor`, `--stairs` and `--outside` frame none.
+- **C10a:** cache the soldier's rifle instead of rebuilding it every frame.
+- **C10b:** pre-warm the hit-flash meshes at level load.
+- **C08d** (rope soldiers) belongs to the other session.
+- C09 stays unchecked until C09f and C08d are done.
 
 ## C06b, C06c, C06a, C08d, C08e · 2026-11-22
 

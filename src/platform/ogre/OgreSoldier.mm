@@ -117,7 +117,8 @@ void OgreWorld::setSoldiers(const std::vector<w3d::SkinActor>& actors) {
         s.node->setScale(actor.height, actor.height, actor.height);
         // C09b: a body in its last seconds fades out (legacy pose.alpha) through the slot's own copy of the soldier
         // datablock; it stops casting its shadow while it fades. Back to the shared one when the slot is reused.
-        const float alpha = std::clamp(actor.alpha, 0.0f, 1.0f);
+        // In 1/64 steps: each new value re-sets the datablock's transparency (and flushes its renderables).
+        const float alpha = std::round(std::clamp(actor.alpha, 0.0f, 1.0f) * 64) / 64;
         if (alpha != s.alpha) {
             if (alpha < 1) {
                 if (!s.fade) s.fade = root_.getHlmsManager()->getDatablock("world/soldier")->clone(

@@ -243,6 +243,7 @@ OgreWorld::~OgreWorld() {
         slot.node->detachAllObjects();
         scene_.destroyItem(slot.item);
         scene_.destroySceneNode(slot.node);
+        if (slot.fade) pbs_->destroyDatablock(slot.fade->getName());   // C09b's fading copy, unused once its item is gone
     }
     soldiers_.clear();
     for (auto& [look, mesh] : soldierMeshes_) Ogre::MeshManager::getSingleton().remove(mesh);

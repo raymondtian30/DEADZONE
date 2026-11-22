@@ -8244,6 +8244,23 @@ TEST(ogre_frame_marks_aware_soldiers_and_a_sniper_glint) {
     marks = t.actorMarks();
     CHECK(marks.size() == 1 && marks[0].glint && marks[0].aim == 1.0);
     CHECK(marks.size() == 1 && marks[0].gy > marks[0].top && std::abs(marks[0].gx - marks[0].x) < 4);
+    // C10: through a scope the housing hides the world outside the ocular, so a mark out there is left off.
+    seen.type = EnemyType::Rifleman;
+    seen.aimT = 0;
+    loadout::Loadout kit;
+    kit.primary = loadout::SNIPER;
+    t.applyKit(kit);
+    t.setAds(1);
+    seen.x = 1400;
+    const double perPx = 400 / t.viewFocal();   // world units across per screen pixel at his distance
+    seen.y = 1000 + 100 * perPx;                // 100 px to the side: inside the ocular
+    CHECK(t.actorMarks().size() == 1);
+    seen.y = 1000 + 300 * perPx;                // 300 px: on the screen, but on the scope's housing
+    marks = t.actorMarks();
+    CHECK(marks.empty());
+    t.setAds(0);
+    marks = t.actorMarks();
+    CHECK(marks.size() == 1);
     t.kill(0);
     CHECK(t.actorMarks().empty());
 }
@@ -8272,6 +8289,12 @@ TEST(ogre_sink_shows_soldiers_on_other_floors) {
     bool below = false;
     for (const auto& a : actors) below = below || (std::abs(a.x - sx) < 1e-3f && std::abs(a.z + storey) < 1e-3f);
     CHECK_MSG(below, "%zu actors, none a storey below in the street", actors.size());
+    // C10: another floor's soldiers only within kOtherFloorReach (a full skinned body each).
+    t->groundEnemies().back().x = t->player().x - GameTest::kOtherFloorReach - 200;
+    t->groundEnemies().back().y = t->player().y;
+    const size_t near = actors.size();
+    actors = t->syncSoldiersInto(mesh);
+    CHECK(actors.size() + 1 == near);
     // He comes up (or down) the flight: drawn at the height of the treads under him.
     t->groundEnemies().clear();
     const Stair st = t->stairs()[0];
