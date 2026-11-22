@@ -349,6 +349,7 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
     std::vector<int> scales;
     double cpuMs = 0;
     std::size_t firstHalfAllocations = 0;
+    const size_t downloadsBefore = platform::MetalScreenshots::downloads();
     auto previous = Clock::now();
     for (int frame = 0; frame < launch.screenshotFrames; ++frame) {
         @autoreleasepool {
@@ -409,6 +410,11 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
                 }
                 std::cout << "Canvas allocations: " << canvas.allocations() << " total, "
                           << canvas.allocations() - firstHalfAllocations << " in the second half\n";
+                // E07: the game frames themselves read nothing back; only the capture frame (and the failed-export
+                // fixture's frame) download the composed picture.
+                const size_t downloads = platform::MetalScreenshots::downloads() - downloadsBefore;
+                std::cout << "Frame downloads: " << downloads << " in " << frame + 1 << " frames\n";
+                if (downloads != 1u + exerciseFailedExport) throw std::runtime_error("A game frame read the scene back");
                 if (!ok) throw std::runtime_error("Could not export the Metal frame");
             }
         }

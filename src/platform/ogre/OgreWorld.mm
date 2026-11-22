@@ -57,10 +57,11 @@ const Ogre::VertexElement2Vec& layout() {
 
 // The legacy renderer never culls (glDisable(GL_CULL_FACE)), and some builders leave one-sided faces
 // that are seen from behind. Keep that until a block shows culling hides nothing.
-// E06: the sub-group is the render queue's most significant sort key. Panes go after everything in sub-group 0,
-// effects included. OGRE's depth sort would order the whole glass group against the whole effects group by one
-// distance per item (their AABBs), not per pane or particle. Legacy draws glass last too. Effects in front of a pane are therefore tinted by it (E06a).
-constexpr Ogre::uint8 kGlassSubGroup = 1;
+// E06: the sub-group is the render queue's most significant sort key. OGRE's depth sort would order the whole glass
+// group against a whole effects group by one distance per item (their AABBs), not per pane or particle. So the order
+// is fixed: effects the game marks behind glass (sub-group 0, with the level), then the panes, then the other effects.
+// E06a: the glass tints only what is behind it, as legacy's tintBehindGlass does.
+constexpr Ogre::uint8 kGlassSubGroup = 1, kFrontEffectsSubGroup = 2;
 
 Ogre::HlmsMacroblock noCull() {
     Ogre::HlmsMacroblock macro;
@@ -198,7 +199,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         } else {
             bindProcedural(db, static_cast<w3d::Mat>(mat), wrap);
         }
-    } else if (name == "world/effects") {
+    } else if (name == "world/effects" || name == "world/effects-behind-glass") {
         db->setTransparency(1, Ogre::HlmsPbsDatablock::Fade);
         auto depth = noCull();
         depth.mDepthWrite = false;
@@ -207,7 +208,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         db->setRoughness(0.05f);
         db->setTransparency(0.35f, Ogre::HlmsPbsDatablock::Transparent);
         // E06: as in legacy, panes blend without writing depth, so a pane behind another pane (and a pane's far
-        // face) still shows. setStatic also draws them after the effects; see kGlassSubGroup.
+        // face) still shows. Panes draw between the effects behind glass and the rest; see kGlassSubGroup.
         auto blended = noCull();
         blended.mDepthWrite = false;
         db->setMacroblock(blended);
@@ -345,8 +346,10 @@ void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
             sub->mMaterialName = name;
             g.mesh->_setBounds(Ogre::Aabb::BOX_INFINITE, false);
             g.item = scene_.createItem(g.mesh);
-            g.item->setCastShadows(name != "world/effects");
+            const bool effects = name == "world/effects" || name == "world/effects-behind-glass";
+            g.item->setCastShadows(!effects);
             if (name == "world/glass") g.item->getSubItem(0)->setRenderQueueSubGroup(kGlassSubGroup);   // car windows
+            if (name == "world/effects") g.item->getSubItem(0)->setRenderQueueSubGroup(kFrontEffectsSubGroup);
             node_->attachObject(g.item);
             ++dynamicAllocations_;
         }

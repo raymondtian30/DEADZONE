@@ -6,9 +6,16 @@
 #include "OgreTextureBox.h"
 #include "OgreWindow.h"
 
+#include <atomic>
 #include <cstring>
 
 namespace platform {
+namespace {
+std::atomic<size_t> downloadCount{0};
+}
+
+size_t MetalScreenshots::downloads() { return downloadCount.load(); }
+
 std::optional<Image> MetalScreenshots::readComposedFrame() {
     captured_.reset();
     window_.setWantsToDownload(true);
@@ -48,6 +55,7 @@ bool MetalScreenshots::frameRenderingQueued(const Ogre::FrameEvent&) {
             for (size_t x = 0; x < stride; x += 4) std::swap(row[x], row[x + 2]);
     }
     captured_ = std::move(image);
+    ++downloadCount;
     return true;
 }
 } // namespace platform

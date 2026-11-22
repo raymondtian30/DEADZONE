@@ -295,9 +295,10 @@ Tracking: [#226](https://github.com/raymondtian30/DEADZONE/issues/226).
 - [x] **E04 — repeat per tracer/particle category** Port one effect to GPU geometry/particles → motion, lifetime and depth checked. [Metal captures](docs/ogre/E04-effects.jpg).
 - [x] **E05 — repeat per footprint/decal category** Port one ground mark → floor attachment, slope and overlap inspected. [Metal captures](docs/ogre/E05-ground-marks.jpg).
 - [x] **E06** Test transparent ordering around glass, water and particles → representative near/far intersections recorded. [Metal captures](docs/ogre/E06-transparency.jpg).
-  - [ ] **E06a** Effects in front of a pane are tinted by it, because panes draw after all effects. Legacy tints only sprites behind glass (`tintBehindGlass`). Split per effect (not per item): effects a pane covers (`glassOnRay`) draw before the glass, the rest after. Verify with `--transparency-check`: the front-of-pane particle centre matches the clear capture.
+  - [ ] **E06a** Effects in front of a pane are tinted by it, because panes draw after all effects. Legacy tints only sprites behind glass (`tintBehindGlass`). Split per effect (not per item): effects a pane covers (`glassOnRay`) draw before the glass, the rest after. Implemented in v11.74.3 (Metal check not yet run). Accepted approximations: each effect is judged at one point (a tracer by its head, a smoke puff by its centre, the sniper laser by its scope); effects behind glass take every pane's tint, not only the first; glass on another floor is not considered. Verify with `--transparency-check`: the front-of-pane particle centre matches the clear capture.
 - [ ] **E07** Remove continuous scene color/depth readback from the OGRE frame path → code inspection and runtime trace show no per-frame readback dependency.
-- [ ] **E08** Have a subagent audit the E01 consumer list against source → every replaced or intentionally retained path accounted for.
+- [x] **E08** Have a subagent audit the E01 consumer list against source → every replaced or intentionally retained path accounted for. [Audit](docs/ogre/E08-audit.md).
+  - [ ] **E08a** Port lean roll to the OGRE camera. Legacy rolls the whole picture when leaning (`applyLeanRoll`). `w3d::View`, `fillWorldCamera` and `OgreWorld::setCamera` have no roll, so the Metal view stays level; the door and pickup prompts (`drawWorldInteractionHints`) are unrolled too, and so agree with it today. Add the roll to the view, `w3d::project` and the prompts together. Verify with a leaning capture next to a door.
 
 One-shot screenshot readback is allowed. Gameplay must not depend on reading
 the complete scene back to the CPU every frame.
@@ -310,11 +311,12 @@ Tracking: [#227](https://github.com/raymondtian30/DEADZONE/issues/227).
 - [ ] **C02** Upload one soldier body and skin weights → bind pose and one animated pose captured correctly.
 - [ ] **C03 — repeat per actor pose/appearance** Connect animation and gear transforms → walk/crouch/surrender and appearance fixtures inspected.
 - [ ] **C04** Drive OGRE bones from the existing ragdoll simulation → one death fixture has stable alignment with unchanged physics.
-- [ ] **C05** Add the first-person render queue/camera rules → weapon FOV, world depth and wall intersections explicitly tested.
+- [ ] **C05** Add the first-person render queue/camera rules → weapon FOV, world depth and wall intersections explicitly tested. Use a later render queue ID, not the default queue: front effects (E06a) are in sub-group 2 of the default queue and would draw over a viewmodel there.
 - [ ] **C06** Upload one gun and its attachment transforms → hip/ADS captures agree with alignment metadata.
 - [ ] **C07 — repeat per weapon family** Port reload, inspection, recoil and moving parts → representative states and attachment combinations captured.
 - [ ] **C08 — repeat per grenade/melee/helicopter category** Port one moving model → animation, placement and depth fixture checked.
 - [ ] **C09** Check third-person/civilian/distant/dead actor coverage → every prior CPU fallback has a verified OGRE path or documented blocker.
+  - [ ] **C09a** Port the enemy awareness marker (`drawAlertMarker`; legacy draws it only after an `occluded` check) to OGRE. Attach it to the actor pose, depth-test it or gate it with line of sight, and hide it for actors on other floors (legacy `GameActorRender.cpp`, `drop == 0`). It is a stealth-readability gap: the Metal preview shows no awareness marker.
 - [ ] **C10** Obtain an actor/viewmodel subagent review → bone spaces, LODs, resource reuse and repeated uploads checked.
 
 ## F — Fog, weather and compositor

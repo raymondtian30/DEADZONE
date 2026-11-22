@@ -19,3 +19,11 @@ Source inventory at `697a897`. Reproduce with `rg -n '\b(occluded|depthFor|resto
 `Game::occluded` reads a screen column; `pixelHidden` reads a tilted pixel. `depthFor` selects pixel depth or the minimum of pixel and ground depth for another floor. The remaining test-only call in `tests/GameTest.h` exercises that legacy contract. These visibility helpers are distinct from simulation raycasts for interaction, damage, and AI.
 
 E03 categories are dropped items (four kinds), door interaction/panels, and live thrown-utility sprites. Actor-bound markers follow their actor poses in C. E04 owns transient particles and trails, and E05 owns persistent ground marks.
+
+## E08 additions
+
+- `drawWeather` also reads `pixDepth` directly to place rain splashes, besides calling `pixelHidden`. Both move to F02.
+- `occluded` reads `zbuffer`, which only the legacy renderers fill.
+- `renderWorldCpu` (the legacy path and `tools/lensview`) and `applyAimFocus` (`worldRgba`; the ADS blur is F05) are kept on the legacy path only.
+- The legacy GPU wait and readback (`renderWorldGpu`/`finishWorldGpu`) are covered in [E07](E07-readback.md).
+- The enemy awareness marker is now block C09a. See [E08](E08-audit.md).

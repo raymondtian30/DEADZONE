@@ -35,6 +35,7 @@
 #include "world/Materials.h"
 #include "core/ListScroll.h"
 #include "game/Game.h"
+#include "game/WorldEffects.h"
 #include "gfx/AttachModels.h"
 #include "gfx/GltfLoader.h"
 #include "gfx/GunModels.h"
@@ -2375,6 +2376,51 @@ TEST(glass_between_the_eye_and_a_soldier_is_found_for_tinting) {
     CHECK(t.glassOnRay(1, 0, 0, 900) != 0);
     t.breakPane(key);
     CHECK(t.glassOnRay(1, 0, 0, 900) == 0);
+}
+
+TEST(ogre_effects_beyond_glass_are_flagged_to_draw_before_the_panes) {
+    // E06a: the same car and window wall as the tinting test. Particles at eye height straight ahead.
+    GameTest t;
+    t.setMap({{1500, 970, 82, 176}, {1900, 650, 30, 800}}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.setWallMat(4, WallMat::Car);
+    t.setWallMat(5, WallMat::Brick);
+    t.setTint(5, kTintWindows);
+    t.placePlayer(1300, 1058, 0);
+    t.run(0.1);
+    auto flags = [&](double x, double height01 = -1) {   // the behind-glass flag of each effect vertex of one particle
+        t.particles().clear();
+        t.particles().emplace_back(x, 1058, 0, 0, 5, RGBA(250, 80, 10), 6);
+        t.particles().back().height01 = height01 < 0 ? t.eyeFrac() : height01;
+        w3d::MeshData mesh;
+        t.syncDynamicMeshInto(mesh, true);
+        int behind = 0, front = 0;
+        for (const auto& v : mesh.v)
+            if (v.mat == w3d::kEffect) ++(worldeffects::Draw::behindGlass(v) ? behind : front);
+        return std::make_pair(behind, front);
+    };
+    const auto near = flags(1400);   // short of the car
+    CHECK(near.first == 0 && near.second > 0);
+    const auto beyondCar = flags(1700);   // through the cabin glass
+    CHECK(beyondCar.first > 0 && beyondCar.second == 0);
+    // Low behind the car, the line of sight passes the doors, below the windows: no glass.
+    const auto low = flags(1700, 0.05);
+    CHECK(low.first == 0 && low.second > 0);
+    // The flag picks the OGRE group, and never reaches the GPU as emission.
+    w3d::MeshData one;
+    worldeffects::Draw fx(one, w3d::View{});
+    fx.setBehindGlass(true);
+    fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 1);
+    fx.setBehindGlass(false);
+    fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 1);
+    CHECK(worldgroups::key(one.v.front()) == "world/effects-behind-glass");
+    CHECK(worldgroups::key(one.v.back()) == "world/effects");
+    CHECK(worldgroups::gpuVert(one.v.front()).glow == 0);
+    t.setTint(4, kTintCarGlassOut);   // shot out: nothing in front of it any more
+    CHECK(flags(1700).first == 0);
+    const auto beyondPane = flags(2000);   // through the window wall's intact pane
+    CHECK(beyondPane.first > 0 && beyondPane.second == 0);
+    t.breakPane(t.paneKey(5, 1900, 1058));
+    CHECK(flags(2000).first == 0);
 }
 
 TEST(windows_only_break_at_window_height_and_not_on_the_frame) {
@@ -7969,6 +8015,72 @@ TEST(simulation_sources_do_not_draw_or_load_images) {
         }
         CHECK(lines > 10);
     }
+}
+
+// E07: the OGRE frame path reads nothing back from the GPU. Read-back APIs appear only in the screenshot class, the
+// diagnostics and OgreWorld's W03b checksum; in main.mm only the capture and world-check calls, never the game loop.
+TEST(ogre_frame_sources_read_nothing_back) {
+    const char* apis[] = {"readRequest(", "readComposedFrame(", "setWantsToDownload(", "convertFromTexture(",
+                          "waitUntilCompleted", "readBackChecksums(", "copyContentsToMemory("};
+    const std::set<std::string> allowed = {"MetalScreenshots.cpp", "MetalScreenshots.h", "DepthCheck.mm",
+                                           "LightingCheck.mm", "OgreWorld.mm", "OgreWorld.h", "main.mm"};
+    int files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator("src/platform/ogre")) {
+        const std::string name = entry.path().filename().string();
+        std::ifstream in(entry.path());
+        CHECK(in.good());
+        ++files;
+        std::string line, loop;
+        bool inLoop = false;
+        int mainReads = 0;
+        while (std::getline(in, line)) {
+            const size_t first = line.find_first_not_of(" \t");
+            if (first == std::string::npos || line.compare(first, 2, "//") == 0) continue;
+            if (name == "main.mm" && line.find("platform::SdlInput input(parent);") != std::string::npos) inLoop = true;
+            if (inLoop && line.rfind("int main(", 0) == 0) inLoop = false;
+            for (const char* api : apis) {
+                if (line.find(api) == std::string::npos) continue;
+                if (!allowed.count(name) || inLoop) {
+                    std::printf("  %s: %s\n", name.c_str(), line.c_str());
+                    CHECK(false);
+                }
+                if (name == "main.mm") ++mainReads;
+            }
+        }
+        // runCapture's one capture frame and the world check's checksum readback.
+        if (name == "main.mm") CHECK_MSG(mainReads == 2, "main.mm read-back calls %d", mainReads);
+    }
+    CHECK(files > 20);
+}
+
+// E08: the HUD the OGRE build draws (drawHUD with shared depth) must not reach the legacy CPU depth consumers, which
+// read zbuffer / pixDepth that only the legacy renderers fill. Its shared-depth extras are scanned body by body; the
+// rest of GameHud.cpp may name only drawDoorHints, on its legacy branch.
+TEST(ogre_hud_does_not_use_the_legacy_depth_buffers) {
+    const char* consumers[] = {"occluded(", "pixelHidden(", "restoreNearer(", "depthFor(", "pixDepth", "zbuffer",
+                               "groundDepth", "worldRgba"};
+    auto body = [](const char* file, const std::string& signature) {
+        std::ifstream in(file);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const size_t start = text.find(signature);
+        if (start == std::string::npos) return std::string();
+        return text.substr(start, text.find("\n}\n", start) - start);
+    };
+    for (const auto& [file, fn] : {std::pair<const char*, const char*>{"src/game/GameScene.cpp", "void Game::drawWorldInteractionHints("},
+                                   {"src/game/GameScene.cpp", "void Game::drawSmokeVeil("}}) {
+        const std::string text = body(file, fn);
+        CHECK_MSG(text.size() > 100, "%s not found in %s", fn, file);
+        for (const char* c : consumers) CHECK_MSG(text.find(c) == std::string::npos, "%s uses %s", fn, c);
+    }
+    std::ifstream hud("src/game/GameHud.cpp");
+    CHECK(hud.good());
+    std::string line;
+    int doorHints = 0;
+    while (std::getline(hud, line)) {
+        doorHints += line.find("drawDoorHints(") != std::string::npos;
+        for (const char* c : consumers) CHECK_MSG(line.find(c) == std::string::npos, "GameHud.cpp: %s", line.c_str());
+    }
+    CHECK(doorHints == 1);
 }
 
 TEST(gpu_soldier_bone_palette_animates_arms_and_crouch) {

@@ -332,13 +332,15 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
     };
     auto pane = [](w3d::MeshData& m, float x) { m.box(x, -400, -40, x + 2, 400, 160, 0x9fc8d8, w3d::kGlass, 0, false); };
     // One particle and one tracer per call; z in world units.
-    auto effects = [](const w3d::View& view, double py, double pz, bool crossing, bool wide = false) {
+    // behind: the game's glassOnRay verdict for the main particle and tracer (Game::appendWorldEffects).
+    auto effects = [](const w3d::View& view, double py, double pz, bool crossing, bool behind, bool wide = false) {
         w3d::MeshData mesh;
         worldeffects::Draw fx(mesh, view);
+        fx.setBehindGlass(behind);
         if (wide) {   // smoke behind the player: the effects group's box then encloses the camera, as in play
-            Particle behind(-4000, py, 0, 100, 1, {20, 255, 40}, 24);
-            behind.height01 = pz / cfg::WALL_WORLD_HEIGHT;
-            fx.particle(behind);
+            Particle back(-4000, py, 0, 100, 1, {20, 255, 40}, 24);
+            back.height01 = pz / cfg::WALL_WORLD_HEIGHT;
+            fx.particle(back);
         }
         Particle p(300, py, 0, 100, 1, {20, 255, 40}, 24);
         p.height01 = pz / cfg::WALL_WORLD_HEIGHT;
@@ -373,6 +375,11 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
         ok = ok && pass;
         if (!pass) std::cout << name << " particle not tinted by the pane in front of it  FAIL\n";
     };
+    auto untinted = [&](const std::string& name, const std::array<int, 3>& c) {
+        const bool pass = c[1] >= clearGreen() - 10;
+        ok = ok && pass;
+        if (!pass) std::cout << name << " particle tinted by a pane behind it  FAIL\n";
+    };
     auto record = [&](const std::string& name, const Count& c, const Count& ref, double need) {
         for (int b = 0; b < 2; ++b) {
             const bool pass = c.total(b) >= need * ref.total(b);
@@ -384,32 +391,34 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
     // Reference: no glass.
     world.setStatic({});
     const auto empty = frame({});
-    const auto clearImage = frame(effects(view, -25, 70, false));
+    const auto clearImage = frame(effects(view, -25, 70, false, false));
     const Count clear = changed(clearImage, empty, directory + "/clear.png");
     clearCentre = centre(clearImage);
     std::cout << "clear particle centre " << rgb(clearCentre) << '\n';
     if (clear.total(0) < 50 || clear.total(1) < 50) throw std::runtime_error("Missing reference effects");
-    const Count clearCross = changed(frame(effects(view, -25, 70, true)), empty, "");
-    // tinted: the pane draws after the effects, so a particle behind it takes its tint (green at least 30 below
-    // clear). Without the sub-group OGRE may draw the effects last, untinted, which the pixel counts cannot see.
+    const Count clearCross = changed(frame(effects(view, -25, 70, true, false)), empty, "");
+    // tinted: the effects are behind glass (the game's verdict), so the pane draws over them and the particle takes
+    // its tint (green at least 30 below clear). Otherwise the pane draws first and the particle keeps its clear
+    // colour (green within 10). Without the sub-groups OGRE's item sort decides, which the pixel counts cannot see.
     struct Case { const char* name; std::vector<float> panes; bool crossing; double need; bool tinted; bool wide = false; };
     const Case cases[] = {
         {"behind-pane", {200}, false, 0.7, true},            // effects 100 beyond the pane
         {"behind-pane-far-decoy", {200, 3000}, false, 0.7, true},
-        {"front-of-pane", {400}, false, 0.9, false},         // pane 100 beyond the effects; tinted too (E06a)
+        {"front-of-pane", {400}, false, 0.9, false},         // pane 100 beyond the effects: untinted (E06a)
         {"front-of-pane-near-decoy", {400, 60}, false, 0.7, true},   // the near decoy also covers the effects
         {"behind-two-panes", {200, 250}, false, 0.7, true},
-        {"behind-pane-wide-effects", {200}, false, 0.7, true, true},   // OGRE's item sort alone draws these last
-        {"tracer-through-pane", {300}, true, 0.7, false},
+        {"behind-pane-wide-effects", {200}, false, 0.7, true, true},   // its group's box encloses the camera
+        {"tracer-through-pane", {300}, true, 0.7, true},     // judged by its head, beyond the pane
     };
     for (const auto& k : cases) {
         w3d::MeshData glass;
         for (float x : k.panes) pane(glass, x);
         world.setStatic(glass);
         const auto base = frame({});
-        const auto image = frame(effects(view, -25, 70, k.crossing, k.wide));
+        const auto image = frame(effects(view, -25, 70, k.crossing, k.tinted, k.wide));
         std::cout << k.name << " particle centre " << rgb(centre(image)) << " (pane alone " << rgb(centre(base)) << ")\n";
         if (k.tinted) tint(k.name, centre(image));
+        else untinted(k.name, centre(image));
         record(k.name, changed(image, base, directory + "/" + k.name + ".png"), k.crossing ? clearCross : clear, k.need);
     }
     // A car window is dynamic glass: submitted with the effects, still drawn after them.
@@ -418,7 +427,7 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
         w3d::MeshData window;
         pane(window, 200);
         const auto base = frame(window);
-        w3d::MeshData mesh = effects(view, -25, 70, false);
+        w3d::MeshData mesh = effects(view, -25, 70, false, true);
         const size_t first = mesh.v.size();
         mesh.v.insert(mesh.v.end(), window.v.begin(), window.v.end());
         for (uint32_t i : window.idx) mesh.idx.push_back(uint32_t(first + i));
@@ -426,6 +435,36 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
         std::cout << "dynamic-pane particle centre " << rgb(centre(image)) << '\n';
         record("dynamic-pane", changed(image, base, directory + "/dynamic-pane.png"), clear, 0.7);
         tint("dynamic-pane", centre(image));
+    }
+    // Both effect groups in one frame: the particle beyond the pane is tinted, the one before it is not.
+    {
+        w3d::MeshData glass;
+        pane(glass, 250);
+        world.setStatic(glass);
+        w3d::MeshData mesh;
+        worldeffects::Draw fx(mesh, view);
+        fx.setBehindGlass(true);
+        Particle far(300, -25, 0, 100, 1, {20, 255, 40}, 24);
+        far.height01 = 70 / cfg::WALL_WORLD_HEIGHT;
+        fx.particle(far);
+        fx.setBehindGlass(false);
+        Particle near(200, 25, 0, 100, 1, {20, 255, 40}, 24);
+        near.height01 = 70 / cfg::WALL_WORLD_HEIGHT;
+        fx.particle(near);
+        const auto image = frame(mesh);
+        if (!StbImages().writePng(directory + "/mixed.png", image)) throw std::runtime_error("Could not save capture");
+        auto at = [&](double x, double y) {
+            double sx, sy;
+            if (!w3d::project(view, x, y, 70, sx, sy)) throw std::runtime_error("Mixed probe behind camera");
+            const int px = int(sx * image.width / view.w), py = int(sy * image.height / view.h);
+            if (px < 0 || py < 0 || px >= image.width || py >= image.height) throw std::runtime_error("Mixed probe outside");
+            return int(image.pixels[4 * (size_t(py) * image.width + px) + 1]);
+        };
+        const int farGreen = at(300, -25), nearGreen = at(200, 25);
+        const bool pass = farGreen <= clearGreen() - 30 && nearGreen >= clearGreen() - 10;
+        ok = ok && pass;
+        std::cout << "mixed: behind-glass particle green " << farGreen << ", front particle green " << nearGreen
+                  << (pass ? "" : "  FAIL") << '\n';
     }
     // Two panes must both blend: the frame through both differs from the frame through one.
     {

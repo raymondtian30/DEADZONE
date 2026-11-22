@@ -2050,18 +2050,38 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
     w3d::View view;
     fillWorldCamera(view);
     worldeffects::Draw fx(mesh, view);
+    // E06a: an effect whose point lies beyond an intact pane or car window (as seen from the eye) is drawn before the
+    // glass. One point per effect: a tracer is judged by its head, a smoke cloud puff by puff.
+    std::vector<int> glass;
+    for (size_t i = 0; i < walls.size(); i++)
+        if ((wallMat[i] == WallMat::Car && !(wallTint[i] & kTintCarGlassOut)) || isWindowWall(static_cast<int>(i)))
+            glass.push_back(static_cast<int>(i));
+    const Vec2 e = eye();
+    const double eyeZ = eyeFrac() * kH;
+    auto mark = [&](double x, double y, double z) {
+        const double dx = x - e.x, dy = y - e.y, ground = std::hypot(dx, dy);
+        fx.setBehindGlass(!glass.empty() && ground > 1 && glassOnRayFrom(e, eyeZ, dx, dy, z - eyeZ, ground - 1, &glass) != 0);
+    };
     for (const SmokeCloud& cloud : smokes) {
         if (cloud.level != curLevel || cloud.done()) continue;
         cloud.forEachPuff([&](double x, double y, double h, double radius, double alpha, int shade) {
             const int grey = 150 + shade;
+            mark(x, y, h * kH);
             fx.puff({x, y, h * kH}, radius, {grey, grey + 2, grey + 6}, alpha, 0.86);
         });
     }
-    for (const auto& f : fireballs) fx.blast(f.x, f.y, f.t, f.size);
-    for (const auto& p : particles) fx.particle(p);
+    for (const auto& f : fireballs) {
+        mark(f.x, f.y, 0.22 * kH);
+        fx.blast(f.x, f.y, f.t, f.size);
+    }
+    for (const auto& p : particles) {
+        mark(p.x, p.y, p.height01 * kH);
+        fx.particle(p);
+    }
     for (const auto& hit : impacts) {
         const double f = std::clamp(1 - hit.age / 0.25, 0.0, 1.0);
         const m3::V3 center{hit.x, hit.y, hit.height01 * kH};
+        mark(center.x, center.y, center.z);
         fx.puff(center, 2 + 8 * f, pal::TracerCore, f);
         fx.ring(center, 10 + 10 * (1 - f), pal::TracerGlow, f, false);
     }
@@ -2069,12 +2089,16 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         bool fromGun = false;
         const double len = streakLength(b, b.x, b.y, fromGun);
         const double tailH = fromGun ? b.oh : b.height01 - b.vVel * len / std::max(1.0, b.speed);
+        mark(b.x, b.y, b.height01 * kH);
         fx.streak(b.x, b.y, b.height01, b.angle, len, tailH, b.trail);
     }
-    for (const SpentStreak& s : spentStreaks)
+    for (const SpentStreak& s : spentStreaks) {
+        mark(s.x, s.y, s.h * kH);
         fx.streak(s.x, s.y, s.h, s.angle, s.len, s.tailH, s.alpha * (1 - s.age / std::max(0.01, s.life)));
+    }
     for (const Bullet& b : enemyBullets) {
         const m3::V3 head{b.x, b.y, b.height01 * kH};
+        mark(head.x, head.y, head.z);
         fx.line({b.px, b.py, head.z}, head, 1.5, {255, 70, 35}, 0.8);
         fx.puff(head, 2.5, pal::White, 1);
     }
@@ -2084,6 +2108,7 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         const double k = std::min(1.0, e.aimT / bal::SNIPER_AIM_TIME);
         const double pulse = 0.75 + 0.25 * std::sin(timeNow * 18);
         const m3::V3 scope{e.x + 8 * std::cos(e.facing), e.y + 8 * std::sin(e.facing), (standZ(e) + 0.52 * 0.86) * kH};
+        mark(scope.x, scope.y, scope.z);
         fx.line(scope, {player.x, player.y, (eyeFrac() - 0.1) * kH}, 0.45, {255, 40, 30}, 0.44 * k);
         fx.puff(scope, 6 * k * pulse, {255, 250, 225}, k * pulse);
     }
@@ -2093,10 +2118,16 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
                      : player.utilSel == loadout::UTIL_SMOKE ? RGBA(200, 204, 210)
                                                              : RGBA(120, 230, 140);
     auto point = [](const TrajPt& p) { return m3::V3{p.x, p.y, p.h * kH}; };
-    for (size_t i = 1; i < traj.size(); ++i)
+    for (size_t i = 1; i < traj.size(); ++i) {
+        mark(traj[i].x, traj[i].y, traj[i].h * kH);
         fx.line(point(traj[i - 1]), point(traj[i]), 0.8, col, 0.8 - 0.35 * i / traj.size());
-    for (const auto& bounce : trajBounces) fx.puff(point(bounce), 3.5, col, 1);
+    }
+    for (const auto& bounce : trajBounces) {
+        mark(bounce.x, bounce.y, bounce.h * kH);
+        fx.puff(point(bounce), 3.5, col, 1);
+    }
     const m3::V3 landing{trajLanding.x, trajLanding.y, trajLandingH * kH + 0.8};
+    mark(landing.x, landing.y, landing.z);
     fx.ring(landing, 26, col, 0.9, true);
     fx.puff(landing, 2.5, col, 1);
 }

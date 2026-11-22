@@ -10,6 +10,9 @@ class MetalScreenshots final : public Screenshots, private Ogre::FrameListener {
 public:
     MetalScreenshots(Ogre::Root& root, Ogre::Window& window) : root_(root), window_(window) {}
     std::optional<Image> readComposedFrame() override;
+    // E07: composed frames copied to the CPU by any instance since launch. A game frame must not add to it; only a
+    // requested screenshot (or a diagnostic) does.
+    static size_t downloads();
 private:
     bool frameRenderingQueued(const Ogre::FrameEvent&) override;
     Ogre::Root& root_;

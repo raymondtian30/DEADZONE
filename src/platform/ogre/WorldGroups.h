@@ -46,6 +46,7 @@ inline GpuVert gpuVert(const w3d::Vert& v) {
     GpuVert o{v.x, v.z, v.y, v.nx, v.nz, v.ny, v.r, v.g, v.b, v.a, 0, 0, 1, 0, 0, 1, v.mat, v.glow, v.modelTex, 0};
     // One flat GPU word carries the material, adjacent-floor bit (64) and paint receiver (bits 7-8).
     o.mat += 128 * static_cast<int>(v.paintSurface);
+    if (mat == w3d::kEffect) o.glow = 0;   // E06a: an effect's glow is its behind-glass flag (its group), not emission
     o.detile = scanned || mat >= w3d::kMatCount ? -1.0f : w3d::kDetile[mat];
     float T[3] = {1, 0, 0}, B[3] = {0, 1, 0};
     if (scanned) {
@@ -91,7 +92,7 @@ struct Stats {
 
 inline std::string key(const w3d::Vert& v) {
     const int mat = static_cast<int>(v.mat + 0.5f) & 63;
-    if (mat == w3d::kEffect) return "world/effects";
+    if (mat == w3d::kEffect) return v.glow > 0.5f ? "world/effects-behind-glass" : "world/effects";   // E06a
     if (mat == w3d::kGlass) return "world/glass";
     if (mat == w3d::kFoliage) return "world/foliage";
     auto path = [](float layerF) {

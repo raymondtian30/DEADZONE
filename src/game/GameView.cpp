@@ -47,13 +47,19 @@ double Game::enemyCullAngle(double distance) {
 }
 
 uint32_t Game::glassOnRay(double dx, double dy, double dz, double maxDist, const std::vector<int>* only) const {
+    if (std::hypot(dx, dy) < 1e-9) {
+        return 0;
+    }
+    return glassOnRayFrom(eye(), eyeFrac() * WALL_WORLD_HEIGHT, dx, dy, dz, maxDist, only);
+}
+
+uint32_t Game::glassOnRayFrom(Vec2 e, double eyeZ, double dx, double dy, double dz, double maxDist,
+                              const std::vector<int>* only) const {
     const double hl = std::hypot(dx, dy);
     if (hl < 1e-9) {
         return 0;
     }
-    const Vec2 e = eye();
     const double ca = dx / hl, sa = dy / hl, rise = dz / hl;   // height gained per unit over the ground
-    const double eyeZ = eyeFrac() * WALL_WORLD_HEIGHT;
     const size_t n = only ? only->size() : walls.size();
     for (size_t k = 0; k < n; k++) {
         const int i = only ? (*only)[k] : static_cast<int>(k);

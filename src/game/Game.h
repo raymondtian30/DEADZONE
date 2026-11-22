@@ -1146,6 +1146,9 @@ private:
     // car's cabin with its windows in, or a window pane still in its frame. 0 for none, else the glass colour
     // (0xRRGGBB) with its opacity (0..255) in the top byte. `only`: the walls to look at (all when null).
     uint32_t glassOnRay(double dx, double dy, double dz, double maxDist, const std::vector<int>* only = nullptr) const;
+    // The same from a given eye (eye() and its height cost a free-space search each; E06a asks once per effect).
+    uint32_t glassOnRayFrom(Vec2 e, double eyeZ, double dx, double dy, double dz, double maxDist,
+                            const std::vector<int>* only) const;
     // Tints the pixels of a soldier drawn at (wx, wy) that are seen through such glass (rgba: the rasterised figure).
     void tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, int h, const m3::Camera& cam, double tilt,
                          double wx, double wy) const;

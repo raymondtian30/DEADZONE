@@ -11,15 +11,21 @@ namespace worldeffects {
 class Draw {
     w3d::MeshData& mesh;
     m3::V3 eye, right, up, normal;
+    float behind = 0;   // E06a: carried in Vert::glow, which effects do not otherwise use (they never glow)
 
     uint32_t vertex(m3::V3 p, RGBA c, double opacity) {
         const auto i = static_cast<uint32_t>(mesh.v.size());
         mesh.v.push_back({float(p.x), float(p.y), float(p.z), float(normal.x), float(normal.y), float(normal.z), c.r,
-                          c.g, c.b, uint8_t(c.a * std::clamp(opacity, 0.0, 1.0)), float(w3d::kEffect), 0});
+                          c.g, c.b, uint8_t(c.a * std::clamp(opacity, 0.0, 1.0)), float(w3d::kEffect), behind});
         return i;
     }
 
   public:
+    // E06a: the effects drawn next are behind a window or car glass. OGRE draws them before the panes, so the glass
+    // tints them; the others draw after the panes, untinted (legacy: tintBehindGlass on its CPU sprites).
+    void setBehindGlass(bool b) { behind = b ? 1.0f : 0.0f; }
+    static bool behindGlass(const w3d::Vert& v) { return v.glow > 0.5f; }
+
     Draw(w3d::MeshData& m, const w3d::View& v) : mesh(m), eye{v.ex, v.ey, v.ez} {
         right = {-std::sin(v.yaw), std::cos(v.yaw), 0};
         normal = {-std::cos(v.yaw) * std::cos(v.pitch), -std::sin(v.yaw) * std::cos(v.pitch), -std::sin(v.pitch)};
