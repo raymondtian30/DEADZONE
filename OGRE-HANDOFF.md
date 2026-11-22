@@ -903,3 +903,9 @@ Evidence:
 - New test `soldier_weapon_cache_is_identical_to_a_fresh_build_and_does_not_rebuild`: 3 weapons x 2 muzzle x 6 poses equal (field by field) `buildSoldierWeaponUncached`; the build counter rises by exactly 6 for 6 keys and by at most 1 over 100 more calls.
 - Measured in that test (4000 weapon builds, 20 soldiers x 200 frames, detail 1, rifle): uncached 26 to 43 ms, cached 16 to 17 ms. The remainder is the two pose transforms and the poly copies.
 - `make test`: 469 tests, 4591997 checks, 0 failures; 14 tests, 216 checks, 0 failures; 3 tests, 559 checks, 0 failures. `make -j10 ogre` links.
+
+## C10b
+
+Soldier body meshes are prewarmed at level load. `w3d::WorldMeshSink::prewarmSoldiers(looks)` (default no-op) takes SkinActor colour arrays. `Game::syncDynamicMesh` calls it once per level (per `curLevel` and per sink) before the first `setSoldiers`, with `Game::soldierLooks()`: the look of every enemy on every floor, plus every type and variant when reinforcements are on, each also with `skin = pal::White` (the C09c hit flash). `soldiergpu::colors(look)` is the shared look-to-colours conversion. `OgreWorld::prewarmSoldiers` builds each body through `soldierMesh`; `soldierMeshBuilds()` counts builds. The fade clone is a datablock copy, not a mesh, so it is unchanged.
+
+Evidence: `build/fpsgame-ogre --soldier-prewarm-check build/x` (in `LightingCheck.mm`) loads a game, syncs once (18 body meshes built, 3 types x 3 variants x plain/flash), then sends 18 plain and flashing actors for 3 rendered frames, including a fade: 0 further builds, exit 0. Headless: `soldier_looks_are_prewarmed_once_per_level_with_their_flash_variants` and `soldier_prewarm_covers_every_reinforcement_type_and_variant`. `--soldier-check`, `--soldier-pose-check` and `--ragdoll-check` still exit 0. `main.mm` got only the flag dispatch for the new check.

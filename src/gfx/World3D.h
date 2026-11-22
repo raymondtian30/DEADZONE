@@ -149,6 +149,9 @@ public:
     // come in the dynamic mesh. Otherwise nothing draws them in the world mesh.
     virtual bool wantsSoldiers() const { return false; }
     virtual void setSoldiers(const std::vector<SkinActor>&) {}
+    // C10b: the looks (SkinActor::colors) the level's soldiers can wear, handed over when it loads, flash variants
+    // included, so a sink that keeps a GPU body per look builds them then and not in the first fight.
+    virtual void prewarmSoldiers(const std::vector<std::array<float, 18>>&) {}
     // C08e: a sink that draws the helicopter as geometry (wantsWorldSprites) gets it here, every frame, apart from the
     // dynamic mesh.
     virtual void setVehicles(const MeshData&) {}

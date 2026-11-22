@@ -12,6 +12,7 @@ class Window;
 namespace platform {
 class OgreWorld;
 void checkPaint(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
+void checkSoldierPrewarm(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);   // C10b
 void checkInstanceLighting(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 // W08 doorway, timing and cluster-occupancy checks. shadowSplits is the compositor's sun shadow plan (0 = off), so
 // the files and log lines are labelled with what was actually rendered (W12d).

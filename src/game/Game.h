@@ -1520,6 +1520,11 @@ private:
     // C10: the ocular's radius on screen while scoped (drawScopeReadouts sets its readouts just outside it); the scope
     // housing hides the world, and so the marks, beyond it.
     static constexpr double kScopeOcularRadius = 170;
+    // C10b: every look a soldier of this game can wear (the enemies on all floors, and each type and variant a
+    // reinforcement can bring), each also with the skin white of a hit flash; handed to the sink once per level.
+    std::vector<std::array<float, 18>> soldierLooks() const;
+    int soldierWarmLevel_ = -1;
+    const void* soldierWarmSink_ = nullptr;
     std::vector<w3d::SkinActor> skinScratch_;   // syncDynamicMesh: the soldiers sent to the sink this frame
     mutable bool floorDepthFresh = false;
     const float* depthFor(bool otherFloor) const;   // pixDepth, or floorDepth for a soldier on another floor

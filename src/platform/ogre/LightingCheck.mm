@@ -6,7 +6,9 @@
 #include "WorldLighting.h"
 #include "audio/Audio.h"
 #include "game/Game.h"
+#include "gfx/SoldierGpu.h"
 #include "gfx/WorldModel.h"
+#include "game/SoldierTypes.h"
 #include "OgreCamera.h"
 #include "Compositor/OgreCompositorWorkspace.h"
 #include "Compositor/OgreCompositorWorkspaceListener.h"
@@ -314,3 +316,55 @@ void checkLighting(Ogre::Root& root, Ogre::Window& window, Ogre::SceneManager& s
     }
 }
 } // namespace platform
+
+// C10b: the level's soldier looks, and each one's hit-flash variant, are built when the level loads (Game's first
+// syncDynamicMesh hands them to OgreWorld::prewarmSoldiers); soldiers of those looks, flashing or not, then cost no
+// body mesh (OgreWorld::soldierMeshBuilds stays put).
+namespace platform {
+void checkSoldierPrewarm(Ogre::Root& root, Ogre::Window&, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    Audio audio;
+    GameOptions options;
+    options.layout = 0;
+    options.seed = 1;
+    options.enemies = true;
+    options.reinforcements = true;
+    Game game(audio, "assets", options);
+    const size_t before = world.soldierMeshBuilds();
+    game.syncDynamicMesh(world);   // the level's first sync: prewarms
+    const size_t warmed = world.soldierMeshBuilds() - before;
+    std::cout << "prewarm: " << warmed << " body meshes built at level load (" << world.soldierMeshes() << " held)\n";
+    if (warmed == 0 || world.soldierMeshes() != world.soldierMeshBuilds())
+        throw std::runtime_error("The level load built no soldier bodies");
+    if (!root.renderOneFrame()) throw std::runtime_error("Metal stopped during the prewarm check");
+    game.syncDynamicMesh(world);
+    if (world.soldierMeshBuilds() != before + warmed) throw std::runtime_error("A second sync prewarmed again");
+    // Every type and variant (what reinforcements can bring), plain and flashing, standing in view.
+    Rng spare(1);
+    Enemy probe(0, 0, spare);
+    std::vector<w3d::SkinActor> actors;
+    for (int flash = 0; flash < 2; ++flash)
+        for (int type = 0; type <= static_cast<int>(EnemyType::Sniper); ++type)
+            for (int variant = 0; variant < 3; ++variant) {
+                probe.type = static_cast<EnemyType>(type);
+                probe.variant = variant;
+                SoldierLook look = lookForEnemy(probe);
+                if (flash) look.skin = pal::White;
+                actors.push_back(soldiergpu::actor(SoldierPose{}, look, 200.f + 40 * float(actors.size()), 0, 0, 0, 100));
+            }
+    w3d::View view;
+    view.ez = 48;
+    world.setCamera(view);
+    const size_t builtBefore = world.soldierMeshBuilds();
+    for (int step = 0; step < 3; ++step) {
+        for (size_t i = 0; i < actors.size(); ++i) actors[i].alpha = step == 2 && i % 2 ? 0.5f : 1.0f;   // a fade too
+        world.setSoldiers(actors);
+        if (!root.renderOneFrame()) throw std::runtime_error("Metal stopped during the prewarm check");
+    }
+    const size_t extra = world.soldierMeshBuilds() - builtBefore;
+    std::cout << "prewarm: " << actors.size() << " actors (plain and flashing) in 3 frames built " << extra
+              << " body meshes\n";
+    if (extra != 0) throw std::runtime_error("Soldiers of prewarmed looks built a body mesh");
+    std::cout << "soldier prewarm check passed\n";
+}
+}

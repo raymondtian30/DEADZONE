@@ -17,6 +17,9 @@ void append(w3d::MeshData& dst, const m3::Model& model, float x, float y, float 
 w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, float y,
                      float floorZ, float facing, float height);
 
+// The six region colours (uniform, pants, vest, helmet, gear, skin; RGB 0..1) as SkinActor::colors holds them.
+std::array<float, 18> colors(const SoldierLook& look);
+
 // C04: the palette that lays the bind body along a ragdoll (rag::POINT_COUNT world points, as rag::Ragdoll::p). The
 // actor stands at (x, y, floorZ) facing 0 with the given height (as actor()). Each bone is rigid (OGRE bones cannot
 // stretch along a segment). The torso is centred on its ragdoll segment; each limb starts where its parent puts its
