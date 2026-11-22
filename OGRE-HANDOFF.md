@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a is complete. Next eligible block is C01.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a and C01 are complete. Next eligible block is C02.
 
 ## Dependency order and review checkpoints
 
@@ -712,3 +712,7 @@ Next eligible block is E08a.
 ## E08a — camera and interaction anchors
 
 The Metal camera and the HUD projection now use the same signed roll and corner-covering zoom as the legacy Canvas. The floor-sprite fixture rendered both lean directions. All six projected probes, including the door, changed 49/49 pixels through the opening and 0/49 through the solid slab. [Leaning door capture](docs/ogre/E08a-lean.png). Next eligible block is C01.
+
+## C01 — soldier bind and pose spaces
+
+[Bone mapping and reference calculation](docs/ogre/C01-soldier.md). The headless test read shipped vertex 4976 and matched its two-joint full-crouch position within 0.000001 on each axis (16 checks passed). Next eligible block is C02.

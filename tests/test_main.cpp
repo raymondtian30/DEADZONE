@@ -8083,6 +8083,31 @@ TEST(ogre_hud_does_not_use_the_legacy_depth_buffers) {
     CHECK(doorHints == 1);
 }
 
+TEST(soldier_crouch_matches_mhsk_reference_vertex) {
+    std::ifstream body("assets/models/soldier/body.mhsk", std::ios::binary);
+    body.seekg(192 + 4976 * 52);
+    float pos[3], weights[4];
+    uint8_t joints[4];
+    body.read(reinterpret_cast<char*>(pos), sizeof(pos));
+    body.seekg(20, std::ios::cur); // skip normal, colour and material
+    body.read(reinterpret_cast<char*>(joints), sizeof(joints));
+    body.read(reinterpret_cast<char*>(weights), sizeof(weights));
+    CHECK(body.good() && joints[0] == 9 && joints[1] == 10);
+    SoldierPose pose;
+    pose.crouch = 1;
+    const auto actor = soldiergpu::actor(pose, {}, 0, 0, 0, 0, 1.66f);
+    const double reference[] = {0.20253228, 0.14034160, 0.38096784};
+    for (int row = 0; row < 3; ++row) {
+        double result = 0;
+        for (int k = 0; k < 4; ++k) {
+            CHECK(joints[k] < w3d::kSoldierBones);
+            const float* m = actor.bones.data() + 16 * joints[k] + row;
+            result += weights[k] * (m[0]*pos[0] + m[4]*pos[1] + m[8]*pos[2] + m[12]);
+        }
+        CHECK(std::abs(result - reference[row]) < 1e-6);
+    }
+}
+
 TEST(gpu_soldier_bone_palette_animates_arms_and_crouch) {
     SoldierPose idle;
     idle.idle = 0;

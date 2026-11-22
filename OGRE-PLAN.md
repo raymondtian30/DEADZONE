@@ -307,7 +307,7 @@ the complete scene back to the CPU every frame.
 
 Tracking: [#227](https://github.com/raymondtian30/DEADZONE/issues/227).
 
-- [ ] **C01** Document skeleton/bone mapping and inverse-bind transforms → source pose matches a reference fixture.
+- [x] **C01** Document skeleton/bone mapping and inverse-bind transforms → source pose matches a reference fixture.
 - [ ] **C02** Upload one soldier body and skin weights → bind pose and one animated pose captured correctly.
 - [ ] **C03 — repeat per actor pose/appearance** Connect animation and gear transforms → walk/crouch/surrender and appearance fixtures inspected.
 - [ ] **C04** Drive OGRE bones from the existing ragdoll simulation → one death fixture has stable alignment with unchanged physics.
