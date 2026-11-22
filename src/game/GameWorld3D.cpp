@@ -2203,6 +2203,29 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
     }
 }
 
+// C08d: the soldiers sliding down the fast ropes (legacy drawRopes), for the OGRE sink only (the legacy renderers draw
+// them in drawRopes). Both hands up on the rope is a pose of the CPU soldier model only (SoldierModel handsUp), so they
+// come as that mesh in the dynamic geometry.
+void Game::appendRopers(w3d::MeshData& dynamic) const {
+    if (curLevel == 0 && heli_.phase == Heli::Phase::Hover && !heli_.landed()) {
+        const SoldierLook look = roperLook();
+        for (const Heli::Roper& r : heli_.ropers) {
+            Vec2 at;
+            double feetZ = 0;
+            roperPlace(r, at, feetZ);
+            SoldierPose pose;
+            pose.height = 100;
+            pose.handsUp = true;
+            pose.armed = false;
+            pose.idle = timeNow;
+            soldiergpu::append(dynamic, buildSoldierModel(pose, look, 1), static_cast<float>(at.x),
+                               static_cast<float>(at.y), static_cast<float>(feetZ),
+                               static_cast<float>(heli_.heading + r.side * kPi / 2),
+                               static_cast<float>(0.52 * WALL_WORLD_HEIGHT));
+        }
+    }
+}
+
 void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
     buildDynamicMesh(gpuDynamic);
     if (sink.wantsWorldSprites()) {
@@ -2217,13 +2240,16 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
             for (size_t i = first; i < gpuDynamic.v.size(); ++i) gpuDynamic.v[i].mat += 64;
         }
         // C08c: the helicopter and its fast ropes, in the scene's depth (no outdoor-only rule: the roof hides it).
+        // C08e: in its own groups (setVehicles), so it does not stretch the bounds of the shared dynamic groups.
         const bool heliShown = heli_.flying() || heli_.phase == Heli::Phase::Falling || heli_.phase == Heli::Phase::Wreck;
+        gpuVehicles_.clear();
         if (curLevel == 0 && heliShown) {
             const helimodel::HeliModel& hm = helimodel::get(assetsDir);
             const helimesh::State st = heliMeshState();
-            helimesh::append(gpuDynamic, hm, st, bal::HELI_SCALE);
-            if (heli_.phase == Heli::Phase::Hover && !heli_.landed()) helimesh::ropes(gpuDynamic, hm, st, bal::HELI_SCALE, timeNow);
+            helimesh::append(gpuVehicles_, hm, st, bal::HELI_SCALE);
+            if (heli_.phase == Heli::Phase::Hover && !heli_.landed()) helimesh::ropes(gpuVehicles_, hm, st, bal::HELI_SCALE, timeNow);
         }
+        sink.setVehicles(gpuVehicles_);
         if (curLevel == 0)
             for (const UpperMesh& upper : uppers_) {
                 const auto& level = levels[static_cast<size_t>(upper.level)];
@@ -2234,6 +2260,7 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
         gpuSoldierActors.clear();
         skinScratch_.clear();
         appendSoldiers(skinScratch_, gpuDynamic, true, VIEW_DIST, true);   // no CPU sprites to fall back to
+        appendRopers(gpuDynamic);
         sink.setSoldiers(skinScratch_);
     }
     sink.setDynamic(gpuDynamic);

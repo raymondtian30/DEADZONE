@@ -1,12 +1,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "core/Cosmetics.h"
 #include "core/PerfStats.h"
 #include "game/Game.h"
 #include "gfx/GunModels.h"
+#include "gfx/HeldGunMesh.h"
+#include "gfx/MeleePose.h"
+#include "core/Weapons.h"
 #include "gfx/Model3D.h"
 
 // How the gun in hand is built and posed this frame, without drawing it. Kept apart from GameGunRender.cpp
@@ -210,6 +214,7 @@ const gunmodel::Result& Game::heldGun() const {
         heldGun_ = gunmodel::build(p);
         heldGunKey_.swap(gunKeyScratch_);
         heldGunValid_ = true;
+        heldMeshValid_ = false;
     }
     return heldGun_;
 }
@@ -221,4 +226,111 @@ Game::ViewmodelSetup Game::viewmodelSetup() const {
     vs.cam = viewmodelCamera();
     vs.light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
     return vs;
+}
+
+// C06a: the gun or melee weapon for the GPU's first-person pass (drawHeldItems shows the same on the legacy path).
+bool Game::heldItem(HeldItem& out) const {
+    out.extraGlass.clear();
+    if (thirdPerson || (player.holstered && player.meleeT <= 0)) {
+        return false;
+    }
+    const double brightness =
+        std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
+    if (player.meleeT > 0 || meleeEquipped) {
+        double t = meleeProgress();
+        if (t < 0) {
+            if (!meleeEquipped) return false;
+            t = 0;
+        }
+        const cosmetics::UniformDef& u = cosmetics::uniform(profile_.uniform);
+        const RGBA sleeve(std::min(255, u.uniformDark.r + 18), std::min(255, u.uniformDark.g + 18),
+                          std::min(255, u.uniformDark.b + 18));
+        const uint8_t key[] = {uint8_t(player.melee), sleeve.r, sleeve.g, sleeve.b};
+        if (meleeMeshKey_.size() != sizeof key || std::memcmp(meleeMeshKey_.data(), key, sizeof key) != 0) {
+            meleeMesh_ = heldgun::build(gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), sleeve), false);
+            meleeMeshKey_.assign(key, key + sizeof key);
+        }
+        out.mesh = &meleeMesh_;
+        out.xf = gunmodel::meleePose(t);
+        out.lens = viewmodelCamera();
+        out.light.brightness = brightness;
+        return true;
+    }
+    const ViewmodelSetup vs = viewmodelSetup();
+    if (!heldMeshValid_) {
+        heldMesh_ = heldgun::build(heldGun_.model, false);
+        heldMeshValid_ = true;
+    }
+    out.mesh = &heldMesh_;
+    out.xf = vs.xf;
+    out.lens = vs.cam;
+    out.light.brightness = vs.light.brightness;
+    // Aimed, legacy paints the muzzle flash first and the gun over it (drawViewmodel): a disc at the muzzle, behind it.
+    if (muzzle > 0 && ads01 > 0.25) {
+        const m3::V3 tip = vs.xf.apply(vs.gun.muzzle);
+        if (tip.z > vs.cam.nearZ) {
+            const loadout::WeaponDef& wd = wdef();
+            const double big = wd.style == loadout::GunStyle::Shotgun ? 1.7 : wd.style == loadout::GunStyle::Sniper ? 1.5 : 1.0;
+            const bool quiet = suppressedNow();
+            auto toModelRay = [&](m3::V3 v, RGBA col) {   // view space to the gun's model space (mirrored z)
+                const m3::V3 d = v - vs.xf.t;
+                const double* m = vs.xf.r.m;
+                const m3::V3 q{m[0] * d.x + m[3] * d.y + m[6] * d.z, m[1] * d.x + m[4] * d.y + m[7] * d.z,
+                               m[2] * d.x + m[5] * d.y + m[8] * d.z};
+                return heldgun::Vert{float(q.x), float(q.y), float(-q.z), 0, 0, 0, col.r, col.g, col.b, col.a, 0,
+                                     uint8_t(heldgun::kEmissive | heldgun::kTwoSided)};
+            };
+            auto disc = [&](double radiusPx, RGBA col) {
+                const double r = radiusPx * tip.z / vs.cam.f;   // pixels to metres at the muzzle's depth
+                auto toModel = [&](m3::V3 v) {   // view space to the gun's model space (mirrored z, as the mesh)
+                    const m3::V3 d = v - vs.xf.t;
+                    const double* m = vs.xf.r.m;
+                    const m3::V3 q{m[0] * d.x + m[3] * d.y + m[6] * d.z, m[1] * d.x + m[4] * d.y + m[7] * d.z,
+                                   m[2] * d.x + m[5] * d.y + m[8] * d.z};
+                    return heldgun::Vert{float(q.x), float(q.y), float(-q.z), 0, 0, 0, col.r, col.g, col.b, col.a, 0,
+                                         uint8_t(heldgun::kEmissive | heldgun::kTwoSided)};
+                };
+                const int n = 16;
+                for (int i = 0; i < n; ++i) {
+                    const double a0 = i * 2 * kPi / n, a1 = (i + 1) * 2 * kPi / n;
+                    const heldgun::Vert c = toModel(tip), p0 = toModel({tip.x + r * std::cos(a0), tip.y + r * std::sin(a0), tip.z}),
+                                        p1 = toModel({tip.x + r * std::cos(a1), tip.y + r * std::sin(a1), tip.z});
+                    out.extraGlass.insert(out.extraGlass.end(), {c, p0, p1, c, p1, p0});   // both windings
+                }
+            };
+            if (quiet) {
+                disc(8, RGBA(255, 190, 90, 90));
+            } else {
+                disc(26 * big, RGBA(255, 170, 40, 150));
+                disc(10 * big, RGBA(255, 240, 190));
+                // The five turning rays (3 px wide, 34 px long), as drawFlash strokes them.
+                for (int k = 0; k < 5; k++) {
+                    const double a = k * kPi * 2 / 5 + timeNow * 40;
+                    const double len = 34 * big * tip.z / vs.cam.f, half = 1.5 * tip.z / vs.cam.f;
+                    const m3::V3 dir{std::cos(a), -std::sin(a), 0};   // screen y runs down: view y is up
+                    const m3::V3 side{-dir.y, dir.x, 0};
+                    const RGBA ray(255, 210, 90, 170);
+                    const m3::V3 p0 = tip + side * half, p1 = tip - side * half, p2 = tip + dir * len - side * half,
+                                 p3 = tip + dir * len + side * half;
+                    const heldgun::Vert v0 = toModelRay(p0, ray), v1 = toModelRay(p1, ray), v2 = toModelRay(p2, ray),
+                                        v3 = toModelRay(p3, ray);
+                    out.extraGlass.insert(out.extraGlass.end(), {v0, v1, v2, v0, v2, v3, v0, v2, v1, v0, v3, v2});
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// How thick the smoke veil over the view is (drawSmokeVeil's alpha, 0 none): on the OGRE path the first-person pass
+// draws it under the held item, as legacy paints it before the gun.
+int Game::smokeVeilAlpha() const {
+    const Vec2 e = eye();
+    double veil = 0;
+    for (const SmokeCloud& c : smokes) {
+        if (c.level != curLevel) continue;
+        const double inside = 1 - std::hypot(e.x - c.x, e.y - c.y) / c.radius();
+        veil = std::max(veil, c.density() * std::sqrt(std::max(0.0, inside)));
+    }
+    return veil > 0.01 ? static_cast<int>(std::min(235.0, 250 * veil)) : 0;
 }

@@ -8366,6 +8366,100 @@ TEST(ogre_held_gun_winding_matches_the_legacy_back_face_test) {
     CHECK(pairs == twoSided);
 }
 
+// C06b: sight glass (translucent panes) goes to the blended list with its alpha, reticles stay emissive, and a
+// camouflage skin carries its blotches in the corner colours.
+TEST(ogre_held_gun_carries_glass_reticles_and_camouflage) {
+    for (int files : {1, 0}) {
+        for (int optic : {attach::RED_DOT, attach::HOLO}) {
+            gunmodel::Params p;
+            p.weapon = loadout::M4;
+            p.fit.id[attach::OPTIC] = optic;
+            p.fileAttachments = p.fileModels = files != 0;
+            const gunmodel::Result gun = gunmodel::build(p);
+            const heldgun::Mesh m = heldgun::build(gun.model);
+            size_t translucent = 0, emissive = 0, meshEmissive = 0;
+            for (const m3::Poly3& q : gun.model.polys) {
+                translucent += q.color.a < 255;
+                emissive += q.emissive;
+            }
+            for (const auto& v : m.v) meshEmissive += (v.flags & heldgun::kEmissive) != 0;
+            for (const auto& v : m.glass) {
+                CHECK(v.a < 255);
+                meshEmissive += (v.flags & heldgun::kEmissive) != 0;
+            }
+            std::printf("    files=%d optic=%d: %zu translucent polys, %zu glass verts, %zu emissive polys\n", files, optic,
+                        translucent, m.glass.size(), emissive);
+            CHECK((translucent == 0) == m.glass.empty());
+            CHECK((emissive == 0) == (meshEmissive == 0));
+        }
+    }
+    gunmodel::Params c;
+    c.weapon = loadout::M4;
+    c.fit.id[attach::MUZZLE] = attach::SUPPRESSOR;
+    c.suppressor = true;
+    c.fit.skin[attach::MUZZLE] = 2;   // woodland
+    const heldgun::Mesh skinned = heldgun::build(gunmodel::build(c).model);
+    std::set<uint32_t> colours;
+    for (const auto& v : skinned.v) colours.insert(uint32_t(v.r) << 16 | uint32_t(v.g) << 8 | v.b);
+    const attach::Skin& wood = attach::skinDef(2);
+    auto near = [&](unsigned rgb) {   // a blotch colour (scaled by the part's light and dark) is present
+        for (uint32_t col : colours) {
+            const double r = (col >> 16) & 255, g = (col >> 8) & 255, b = col & 255;
+            const double R = (rgb >> 16) & 255, G = (rgb >> 8) & 255, B = rgb & 255;
+            for (double f = 0.55; f <= 1.25; f += 0.01)
+                if (std::abs(r - R * f) < 2 && std::abs(g - G * f) < 2 && std::abs(b - B * f) < 2) return true;
+        }
+        return false;
+    };
+    CHECK(near(wood.base) && near(wood.a) && near(wood.b));
+}
+
+// C06a: what the OGRE first-person pass gets each frame: the gun at its viewmodel pose through the viewmodel lens (the
+// mesh kept between frames), the aimed muzzle flash as a disc at the muzzle behind it, the blade when it is out, and
+// nothing in third person.
+TEST(ogre_held_item_follows_what_is_in_hand) {
+    GameTest t;
+    Game::HeldItem held;
+    CHECK(t.heldItem(held));
+    CHECK(held.mesh && !held.mesh->v.empty() && held.extraGlass.empty());
+    const heldgun::Mesh* first = held.mesh;
+    CHECK(std::abs(held.lens.f - 600.0 / std::tan(cfg::toRadians(75.0) * 0.5)) < 1e-9);
+    const m3::Xform pose = t.heldPoseNow();
+    for (int i = 0; i < 9; ++i) CHECK(std::abs(held.xf.r.m[i] - pose.r.m[i]) < 1e-12);
+    const std::vector<heldgun::Vert> before = held.mesh->v;
+    Game::HeldItem again;
+    CHECK(t.heldItem(again) && again.mesh == first && again.mesh->v.size() == before.size() &&
+          std::memcmp(again.mesh->v.data(), before.data(), before.size() * sizeof(heldgun::Vert)) == 0);   // same build
+    // A reload moves the magazine: the held mesh is rebuilt with the gun (C06c keys it on heldGun's rebuilds).
+    t.player().mag[t.player().weapon] = 0;
+    t.reloadKey();
+    t.run(0.4, {});
+    CHECK(t.heldItem(again));
+    CHECK(again.mesh->v.size() != before.size() ||
+          std::memcmp(again.mesh->v.data(), before.data(), before.size() * sizeof(heldgun::Vert)) != 0);
+    // Aimed and firing: a flash disc centred on the muzzle, on the far side of the gun.
+    t.setAds(1.0);
+    t.setMuzzleFlash(0.05);
+    CHECK(t.heldItem(held));
+    CHECK(!held.extraGlass.empty() && held.extraGlass.size() % 3 == 0);
+    m3::V3 centre{};
+    for (const auto& v : held.extraGlass) {
+        centre = centre + held.xf.apply({v.x, v.y, -double(v.z)});
+        CHECK(v.flags & heldgun::kEmissive);
+    }
+    centre = centre * (1.0 / held.extraGlass.size());
+    const m3::V3 tip = held.xf.apply(t.heldMuzzle());
+    CHECK_MSG(m3::length(centre - tip) < 1e-6, "flash centre off the muzzle by %g m", m3::length(centre - tip));
+    t.setAds(0.0);
+    CHECK(t.heldItem(held) && held.extraGlass.empty());   // from the hip the canvas draws it over the gun
+    t.setMuzzleFlash(0);
+    t.setMeleeOut(true);
+    CHECK(t.heldItem(held) && held.mesh != first);
+    t.setMeleeOut(false);
+    t.setThirdPerson(true);
+    CHECK(!t.heldItem(held));
+}
+
 // C07: every weapon family's fixture states (reload, ammo check, inspection, recoil, bolt, attachment kits) build a
 // GPU mesh, the states that move parts differ from the hip build, and aimed the sight is on the crosshair.
 TEST(ogre_held_gun_family_states_move_their_parts) {
@@ -12061,6 +12155,47 @@ TEST(the_heli_lands_on_a_helipad_away_from_the_player_and_its_soldiers_step_out)
     });
     CHECK(grounded);
     CHECK(t.heli().dropped == 3);
+}
+
+// C08d: on the OGRE path the soldiers on the fast ropes are in the dynamic mesh, at their places on the ropes, hands up
+// above their heads (the legacy CPU model's rope pose), and gone when nobody is on a rope.
+TEST(ogre_rope_soldiers_hang_where_the_ropes_put_them) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    w3d::MeshData none;
+    t.appendRopers(none);
+    CHECK(none.v.empty());
+    t.game.heliForShot();
+    t.run(2.0, {}, [&]() { t.player().health = 100; });
+    CHECK(!t.heli().ropers.empty());
+    t.heli().dropT = 100;
+    for (auto& r : t.heli().ropers) r.t = 0.5 * bal::HELI_ROPE_TIME;
+    w3d::MeshData m;
+    t.appendRopers(m);
+    CHECK(!m.v.empty() && m.idx.size() % 3 == 0);
+    const size_t each = m.v.size() / t.heli().ropers.size();
+    CHECK(each * t.heli().ropers.size() == m.v.size());
+    for (size_t i = 0; i < t.heli().ropers.size(); ++i) {
+        Vec2 at;
+        double feetZ = 0;
+        t.roperAt(i, at, feetZ);
+        double lo = 1e9, hi = -1e9, cx = 0, cy = 0;
+        for (size_t k = i * each; k < (i + 1) * each; ++k) {
+            lo = std::min(lo, double(m.v[k].z));
+            hi = std::max(hi, double(m.v[k].z));
+            cx += m.v[k].x;
+            cy += m.v[k].y;
+        }
+        cx /= each;
+        cy /= each;
+        const double tall = 0.52 * cfg::WALL_WORLD_HEIGHT;
+        CHECK_MSG(std::hypot(cx - at.x, cy - at.y) < 25, "roper %zu centred %.1f units off his place", i,
+                  std::hypot(cx - at.x, cy - at.y));
+        CHECK_MSG(std::abs(lo - feetZ) < 6, "feet at %.1f, rope place %.1f", lo, feetZ);
+        CHECK_MSG(hi > feetZ + tall, "top %.1f: hands not above the head (%.1f)", hi, feetZ + tall);   // hands up
+    }
 }
 
 TEST(soldiers_on_the_fast_rope_can_be_shot_and_blasted) {

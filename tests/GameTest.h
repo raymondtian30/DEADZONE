@@ -786,6 +786,13 @@ struct GameTest {
     double zoomK() { return game.zoomK(); }
     double projScale() { return game.projScale(); }
     void setAds(double v) { game.ads01 = v; }
+    // C06a: the first-person pass's held item, with the flash, melee and third-person state set directly.
+    bool heldItem(Game::HeldItem& out) const { return game.heldItem(out); }
+    void setMuzzleFlash(double v) { game.muzzle = v; }
+    void setMeleeOut(bool v) { game.meleeEquipped = v; }
+    void setThirdPerson(bool v) { game.thirdPerson = v; }
+    m3::Xform heldPoseNow() const { return game.viewmodelPose(game.heldGun()); }
+    m3::V3 heldMuzzle() const { return game.heldGun().muzzle; }
     bool suppressed() { return game.suppressedNow(); }
     Profile& profile() { return game.profile(); }
     void applyKit(const loadout::Loadout& k) {
@@ -1012,6 +1019,7 @@ struct GameTest {
     void buildPads() { game.buildHeliPads(); }
     const std::vector<Vec2>& pads() { return game.heliPads(); }
     void roperAt(size_t i, Vec2& at, double& feetZ) { game.roperPlace(game.heli_.ropers[i], at, feetZ); }
+    void appendRopers(w3d::MeshData& m) const { game.appendRopers(m); }
     int roperHit(double x0, double y0, double z0, double x1, double y1, double z1) {
         double along = 0, z = 0;
         return game.roperHitAlong(x0, y0, z0, x1, y1, z1, along, z);

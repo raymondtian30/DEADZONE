@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a and C01–C07 are complete; C08a–C08c are complete. Next eligible character blocks: C06b, C06c, then C06a (the gun in the game frame through C05's pass), C08d (rope soldiers), C08e (heli shadow decision) and C09.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a and C01–C07 are complete; C08a–C08c are complete. C01–C08 are complete. Next eligible character blocks: C09 (with C09a) and C10.
 
 ## Dependency order and review checkpoints
 
@@ -800,3 +800,55 @@ Captures were allowed again.
 - **Older bug, not from this change:** `player.shellReload` is never cleared after a shell reload, so a later ammo check enters the shell branch. Nothing visible today.
 
 Merged `ogre-migration` (C03–C05) into `ogre-c06-c08`. Conflicts in `OgreWorld.h`/`.mm` (pooled soldiers and the held gun kept side by side), the `main.mm` dispatch lists, the plan and this file. C06a now targets C05's `setViewmodel`/`setViewmodelPose` pass. On the merged build these all passed on Metal: `--gun-check`, `--melee-check`, `--grenade-check`, `--heli-check`, `--viewmodel-check`, `--soldier-check`, `--soldier-pose-check` and `--ragdoll-check`.
+
+## C06b, C06c, C06a, C08d, C08e · 2026-11-22
+
+**What the game showed before.** On the OGRE path, `drawHUD(canvas, true)` never called `drawHeldItems`. The Metal game showed no gun, blade, medkit, throw hand, compass or GPS.
+
+**C06b and C06c: how the gun is drawn.** The world's PBS pieces shade by world position (albedo noise, zones), which is wrong for a held item. Legacy instead lights the gun with its own light fixed in view space. So `heldgun::shade` evaluates legacy's per-pixel viewmodel shading (`Raster3D.cpp`) at each corner, every frame: key light, ambient, a little sky from above, a Blinn highlight and rim from gloss, the two-sided flip, and emissive parts kept as they are.
+- `heldgun::build` sends translucent polygons (sight glass) to a separate list, keeping their alpha.
+- It cuts camouflaged polygons into triangles of about 6 mm so that `camoBand` rides the corner colours.
+- `OgreWorld::setHeldItem` (`OgreGun.mm`) writes the colours as linear floats (the frame is sRGB) into two reused `BT_DYNAMIC_DEFAULT` buffers, one per unlit datablock: `viewmodel/held` culls back faces; `viewmodel/held-glass` alpha-blends without depth writes, after the gun.
+- The game rebuilds the mesh only when `heldGun()` rebuilds its model (`heldMeshValid_`). The melee mesh is cached by weapon and sleeve colour.
+
+`--gun-check` now runs 97 cases, including the built-in red dot and holo aimed (the shipped attachment files have no translucent panes) and camouflage on the suppressor and grip. Every case compares the colour of each inside pixel with the legacy raster composited over the empty frame:
+- Mean difference 1.5–3.7 RGB levels (tolerance 10).
+- Glass panes 2.6–3.5 levels.
+- Outlines as before.
+- 3 buffer allocations over the first pass through 94 builds, and none in a second pass.
+
+The new test `ogre_held_gun_carries_glass_reticles_and_camouflage` checks the glass list, emissive reticles, and woodland camo colours in the corners. [Glass and camo, OGRE beside legacy](docs/ogre/C06b-glass-camo.jpg).
+
+**Limits.** Legacy's per-pixel surface grain (brushed metal, polymer stipple, wood grain) is not carried. Highlights are interpolated across a face. Glass blends in linear light where legacy blends in sRGB.
+
+**C06a: the gun in the game.** `Game::heldItem` gives the gun, or the melee weapon when it is out, with its pose, `viewmodelCamera()` lens and zone brightness. `syncWorld` (`main.mm`) passes it to `setHeldItem` while `GameUi::showsGameView()`. The node hangs under C05's first-person node, in queue 200, through C05's camera. `drawHUD` on the OGRE path now calls `drawHeldItems` with `heldOnGpu_`:
+- `drawViewmodel` and `drawMelee` skip their CPU raster.
+- The laser keeps a depth-only raster while its beam shows.
+- From the hip, the muzzle flash stays on the canvas over the gun. Aimed, it becomes two emissive discs at the muzzle, behind the gun, as legacy paints it before the gun.
+- The OGRE build now links `GameAmmoCheck.cpp` and `GameNavigationRender.cpp`.
+
+The test `ogre_held_item_follows_what_is_in_hand` checks the pose, the lens, the mesh kept between frames, a flash centred on the muzzle only when aimed, the blade, and nothing in third person. Game captures (layout 0, seed 1, 90 frames, hip and `--aim`) show the gun where legacy puts it: [OGRE beside legacy](docs/ogre/C06a-game.jpg). The sky and lens differences are F-phase work.
+
+**C08d: rope soldiers.** `Game::appendRopers` adds the soldiers on the fast ropes to the OGRE dynamic mesh as legacy's CPU soldier model, because the hands-up rope pose exists only there. It is called only on the OGRE sink path, since the legacy renderers draw them in `drawRopes`; both share `roperLook()`. The test `ogre_rope_soldiers_hang_where_the_ropes_put_them` checks feet at the rope height, centred on the rope, hands above the head, and nobody when no one is on a rope. `--heli-check`: 1,529 roper pixels, 0 outside his projected box. [Capture](docs/ogre/C08d-roper.jpg).
+
+**C08e: helicopter shadow.** The owner chose to keep the shadow. The helicopter and ropes now go through `WorldMeshSink::setVehicles` into groups of their own (`OgreWorld::setVehicles`, sharing `writeGroups` with `setDynamic`), so they no longer stretch the shared dynamic groups' bounds. They still cast sun shadows. Not captured: the shadow itself (the fixture has the sun off).
+
+**Checks on this build.** These all pass on Metal: `--gun-check`, `--melee-check`, `--grenade-check`, `--heli-check`, `--viewmodel-check`, `--soldier-check`, `--soldier-pose-check`, `--ragdoll-check`, `--transparency-check` and `--effects-check`.
+
+**Review of C06b, C06c, C06a, C08d and C08e.** The game-reviewer found no crash, no legacy change and no double drawing. Repairs:
+- **Hash key:** `heldgun::Vert` hashed padding bytes into `key`; they are now zeroed (with a `static_assert` that the vertex is 36 bytes). The game builds without a key (`build(model, false)`).
+- **Smoke veil:** the canvas drew it over the GPU gun; legacy draws it first. Now the first-person pass draws it under the held item (`OgreWorld::setVeil`, sub-group 0; `Game::smokeVeilAlpha` is shared with `drawSmokeVeil`). In `--gun-check`, with a veil at alpha 200, the gun's 239,683 pixels were unchanged and all 3,600,317 background pixels were veiled.
+- **Camouflage cost:** measured, then cut. A 6 mm step gave an all-slots camo kit 867,000 corners (12 ms of shading, 13 ms of build). The step is now 12 mm and one step count covers a whole polygon, so its own triangles meet without T-junctions; shading runs in parallel above 16,000 corners. The new all-camo case is 289,833 corners, 1.1 ms of shading, 4.3 ms per rebuild, colour error 3.0 levels. A plain gun is 65,748 corners and 0.6 ms.
+- **Aimed muzzle flash:** it gains legacy's five turning rays, and the sight glass now draws over it.
+- **Glass threshold:** alpha below 250, as `Raster3D`.
+- **Wasted work:** `drawMelee` returns before building the model on the OGRE path.
+- **Counters:** vehicle buffer allocations are counted apart from the dynamic ones (`vehicleAllocations()`).
+- **Test:** `ogre_held_item_follows_what_is_in_hand` now checks that a reload rebuilds the held mesh.
+- **Roper facing:** checked against the code. `soldiergpu::append` maps the model's z to (cos f, sin f), the same direction as `drawSoldier3D`'s `rotY(f - angle)`.
+
+**Still open (not blocking):**
+- Neighbouring camouflaged polygons can still meet at T-junctions.
+- An all-camo kit uploads about 8 MB a frame. Evaluating `camoBand` in a pixel shader would remove the tessellation and the T-junctions, and restore hard blotch edges.
+- The ammo check's rig (`drawGearCheck`) is drawn over the lowered gun; legacy drew the gun over it.
+- With the laser beam showing, the depth-only laser raster still costs as much as the legacy raster.
+- Legacy's per-pixel surface grain is not carried.

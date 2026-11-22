@@ -1,104 +1,211 @@
 #include "OgreWorld.h"
+#include "FirstPerson.h"
 #include "gfx/HeldGunMesh.h"
-#include "OgreItem.h"
-#include "OgreHlmsDatablock.h"
 #include "OgreHlmsManager.h"
+#include "OgreHlmsUnlit.h"
+#include "OgreHlmsUnlitDatablock.h"
+#include "OgreItem.h"
 #include "OgreMeshManager2.h"
 #include "OgreRenderSystem.h"
 #include "OgreRoot.h"
 #include "OgreSceneManager.h"
+#include "OgreSubItem.h"
 #include "OgreSubMesh2.h"
 #include "Vao/OgreVaoManager.h"
 #include "Vao/OgreVertexArrayObject.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 namespace platform {
-// C06: the gun in hand. Each distinct build (its content hash) is uploaded once into an immutable buffer and kept in a
-// small cache, so the few builds a firing or reload cycle steps through are not uploaded again; only the node moves.
-void OgreWorld::setHeldGun(const heldgun::Mesh& mesh, const heldgun::NodePose& pose) {
-    using namespace Ogre;
-    if (mesh.v.empty()) {
-        hideHeldGun();
-        return;
+namespace {
+// The held item's datablocks: unlit (the corners carry legacy's lighting, heldgun::shade), back faces culled as the
+// legacy rasteriser culls them (heldgun::build winds every triangle from its outward normal). Glass blends over what
+// is behind it without writing depth, after the opaque parts (render-queue sub-groups: veil 0, opaque 1, glass 2).
+const char* const kOpaque = "viewmodel/held";
+const char* const kGlass = "viewmodel/held-glass";
+
+// The frame is sRGB and shading works in linear light, so legacy's (sRGB) colours go up as linear floats; 8-bit
+// linear would band in the dark parts of a gun.
+struct UploadVert {
+    float x, y, z, r, g, b, a;
+};
+const float* srgbToLinear() {
+    static float table[256];
+    static bool made = false;
+    if (!made) {
+        for (int i = 0; i < 256; ++i) {
+            const double c = i / 255.0;
+            table[i] = float(c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
+        }
+        made = true;
     }
-    if (!gunNode_) gunNode_ = node_->createChildSceneNode();
-    auto hit = std::find_if(gunCache_.begin(), gunCache_.end(), [&](const HeldGun& g) { return g.key == mesh.key; });
-    if (hit == gunCache_.end()) {
-        if (gunCache_.size() >= kGunCacheSize) {   // drop the least recently shown build
-            HeldGun& old = gunCache_.front();
-            if (old.item->isAttached()) gunNode_->detachObject(old.item);
-            scene_.destroyItem(old.item);
-            MeshManager::getSingleton().remove(old.mesh);
-            gunCache_.erase(gunCache_.begin());
+    return table;
+}
+
+void ensureHeldDatablock(Ogre::HlmsUnlit* unlit, Ogre::HlmsManager* manager, const char* name, bool glass) {
+    if (manager->getDatablockNoDefault(name)) return;
+    Ogre::HlmsMacroblock mb;
+    mb.mCullMode = Ogre::CULL_CLOCKWISE;
+    Ogre::HlmsBlendblock bb;
+    if (glass) {
+        mb.mDepthWrite = false;
+        bb.setBlendType(Ogre::SBT_TRANSPARENT_ALPHA);
+    }
+    unlit->createDatablock(name, name, mb, bb, Ogre::HlmsParamVec());
+}
+} // namespace
+
+void OgreWorld::setHeldItem(const heldgun::Mesh& mesh, const m3::Xform& pose, const m3::Camera& lens,
+                            const heldgun::Light& light, const std::vector<heldgun::Vert>& extraGlass) {
+    using namespace Ogre;
+    VaoManager* vaos = root_.getRenderSystem()->getVaoManager();
+    if (vaos->getFrameCount() == lastHeldFrame_)
+        throw std::logic_error("OgreWorld::setHeldItem called twice in one frame");
+    lastHeldFrame_ = vaos->getFrameCount();
+    if (!heldNode_) heldNode_ = viewNode_->createChildSceneNode();
+    lens_ = lens;
+    placeViewmodel();
+
+    // The pose as the node's transform (FirstPerson.h: camera-local space is the mirrored model space).
+    double m[9], t[3];
+    firstperson::poseToNode(pose, m, t);
+    Matrix3 rotation;
+    Vector3 scale, shear;
+    Matrix3(Real(m[0]), Real(m[1]), Real(m[2]), Real(m[3]), Real(m[4]), Real(m[5]), Real(m[6]), Real(m[7]), Real(m[8]))
+        .QDUDecomposition(rotation, scale, shear);
+    heldNode_->setOrientation(Quaternion(rotation));
+    heldNode_->setScale(scale);
+    heldNode_->setPosition(Real(t[0]), Real(t[1]), Real(t[2]));
+    heldNode_->setVisible(true);   // (cascades to both items: write() then hides an empty one)
+
+    auto write = [&](HeldBuffer& buf, const std::vector<heldgun::Vert>& verts, const char* name, bool glass) {
+        if (verts.empty()) {
+            if (buf.item) buf.item->setVisible(false);
+            return;
         }
-        const String name = "world/gun";
-        if (!root_.getHlmsManager()->getDatablockNoDefault(name)) {
-            ensureDatablock(name);
-            // Unlike the world's meshes, the gun's triangles are wound from their outward normals (heldgun::build):
-            // cull back faces as the legacy viewmodel rasteriser does (aimed, the eye can sit inside the stock).
-            auto* db = root_.getHlmsManager()->getDatablock(name);
-            HlmsMacroblock mb = *db->getMacroblock();
-            mb.mCullMode = CULL_CLOCKWISE;
-            db->setMacroblock(mb);
+        if (verts.size() > buf.capacity) {
+            if (buf.item) {
+                heldNode_->detachObject(buf.item);
+                scene_.destroyItem(buf.item);
+                MeshManager::getSingleton().remove(buf.mesh);
+                buf.item = nullptr;
+                buf.capacity = 0;
+            }
+            ensureHeldDatablock(unlit_, root_.getHlmsManager(), name, glass);
+            buf.capacity = std::max<size_t>(1024, verts.size() * 3 / 2);
+            const VertexElement2Vec layout{{VET_FLOAT3, VES_POSITION}, {VET_FLOAT4, VES_DIFFUSE}};
+            auto* vb = vaos->createVertexBuffer(layout, buf.capacity, BT_DYNAMIC_DEFAULT, nullptr, false);
+            auto* vao = vaos->createVertexArrayObject({vb}, nullptr, OT_TRIANGLE_LIST);
+            buf.mesh = MeshManager::getSingleton().createManual(std::string(name) + "/" + std::to_string(++meshSerial_),
+                                                                ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+            SubMesh* sub = buf.mesh->createSubMesh();
+            sub->mVao[VpNormal].push_back(vao);
+            sub->mVao[VpShadow].push_back(vao);
+            sub->mMaterialName = name;
+            buf.mesh->_setBounds(Aabb::BOX_INFINITE, false);
+            buf.item = scene_.createItem(buf.mesh);
+            buf.item->setRenderQueueGroup(firstperson::kQueue);
+            buf.item->setCastShadows(false);   // legacy: the held items are not in the world's shadow pass
+            buf.item->getSubItem(0)->setRenderQueueSubGroup(glass ? 2 : 1);   // after the veil (0)
+            heldNode_->attachObject(buf.item);
+            ++heldAllocations_;
         }
-        HeldGun g;
-        g.key = mesh.key;
-        g.mesh = MeshManager::getSingleton().createManual("world/gun/" + std::to_string(meshSerial_++),
-                                                          ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
-        auto* sub = g.mesh->createSubMesh();
-        const VertexElement2Vec layout{{VET_FLOAT3, VES_POSITION}, {VET_FLOAT3, VES_NORMAL}, {VET_UBYTE4_NORM, VES_DIFFUSE}};
-        static_assert(sizeof(heldgun::Vert) == 28, "held gun vertex layout changed");
-        auto* vaos = root_.getRenderSystem()->getVaoManager();
-        auto* vb = vaos->createVertexBuffer(layout, mesh.v.size(), BT_IMMUTABLE, const_cast<heldgun::Vert*>(mesh.v.data()),
-                                            false);
-        auto* vao = vaos->createVertexArrayObject({vb}, nullptr, OT_TRIANGLE_LIST);
-        sub->mVao[VpNormal].push_back(vao);
-        sub->mVao[VpShadow].push_back(vao);
-        sub->mMaterialName = name;
+        heldgun::shade(verts, pose, light, heldScratch_);
+        VertexArrayObject* vao = buf.mesh->getSubMesh(0)->mVao[VpNormal][0];
+        auto* vb = vao->getVertexBuffers()[0];
+        const float* lin = srgbToLinear();
+        auto* dst = static_cast<UploadVert*>(vb->map(0, heldScratch_.size()));
+        for (const heldgun::GpuVert& v : heldScratch_)
+            *dst++ = UploadVert{v.x, v.y, v.z, lin[v.r], lin[v.g], lin[v.b], v.a / 255.0f};
+        vb->unmap(UO_UNMAP_ALL);
+        vao->setPrimitiveRange(0, uint32_t(heldScratch_.size()));
         Vector3 lo(1e30f), hi(-1e30f);
-        for (const auto& v : mesh.v) {
+        for (const auto& v : verts) {
             lo.makeFloor(Vector3(v.x, v.y, v.z));
             hi.makeCeil(Vector3(v.x, v.y, v.z));
         }
-        g.mesh->_setBounds(Aabb::newFromExtents(lo, hi), false);
-        // OGRE measures the radius from the mesh origin (as makeMesh in OgreWorld.mm): the farthest corner.
-        g.mesh->_setBoundingSphereRadius(Vector3(std::max(std::abs(lo.x), std::abs(hi.x)), std::max(std::abs(lo.y), std::abs(hi.y)),
-                                                 std::max(std::abs(lo.z), std::abs(hi.z))).length());
-        g.item = scene_.createItem(g.mesh);
-        g.item->setCastShadows(false);   // the legacy viewmodel casts nothing into the world
-        gunCache_.push_back(g);
-        ++gunUploads_;
-        hit = gunCache_.end() - 1;
+        buf.item->setLocalAabb(Aabb::newFromExtents(lo, hi));
+        buf.item->setVisible(true);
+    };
+    write(heldOpaque_, mesh.v, kOpaque, false);
+    if (extraGlass.empty()) {
+        write(heldGlass_, mesh.glass, kGlass, true);
     } else {
-        std::rotate(hit, hit + 1, gunCache_.end());   // most recently shown last
-        hit = gunCache_.end() - 1;
+        // The flash first, then the sight glass over it: legacy paints the aimed flash before the gun.
+        glassScratch_ = extraGlass;
+        glassScratch_.insert(glassScratch_.end(), mesh.glass.begin(), mesh.glass.end());
+        write(heldGlass_, glassScratch_, kGlass, true);
     }
-    for (auto& g : gunCache_)
-        if (&g != &*hit && g.item->isAttached()) gunNode_->detachObject(g.item);
-    if (!hit->item->isAttached()) gunNode_->attachObject(hit->item);
-    const double* r = pose.rot;
-    gunNode_->setOrientation(Quaternion(Matrix3(Real(r[0]), Real(r[1]), Real(r[2]), Real(r[3]), Real(r[4]), Real(r[5]),
-                                                Real(r[6]), Real(r[7]), Real(r[8]))));
-    gunNode_->setPosition(Real(pose.pos[0]), Real(pose.pos[1]), Real(pose.pos[2]));
-    gunNode_->setScale(Real(pose.scale), Real(pose.scale), Real(pose.scale));
-    gunNode_->setVisible(true);
+}
+
+void OgreWorld::setVeil(int alpha) {
+    using namespace Ogre;
+    if (!veilItem_) {
+        if (alpha <= 0) return;
+        const char* name = "viewmodel/veil";
+        auto* manager = root_.getHlmsManager();
+        if (!manager->getDatablockNoDefault(name)) {
+            HlmsMacroblock mb;
+            mb.mCullMode = CULL_NONE;
+            mb.mDepthCheck = false;
+            mb.mDepthWrite = false;
+            HlmsBlendblock bb;
+            bb.setBlendType(SBT_TRANSPARENT_ALPHA);
+            auto* db = static_cast<HlmsUnlitDatablock*>(unlit_->createDatablock(name, name, mb, bb, HlmsParamVec()));
+            db->setUseColour(true);
+        }
+        // A quad well inside the first-person camera's range that covers its whole frustum, in camera-local space.
+        const float d = 1.0f, h = 100.0f;
+        const float quad[] = {-h, -h, -d, h, -h, -d, h, h, -d, -h, -h, -d, h, h, -d, -h, h, -d};
+        auto* vaos = root_.getRenderSystem()->getVaoManager();
+        auto* vb = vaos->createVertexBuffer({{VET_FLOAT3, VES_POSITION}}, 6, BT_IMMUTABLE, const_cast<float*>(quad), false);
+        auto* vao = vaos->createVertexArrayObject({vb}, nullptr, OT_TRIANGLE_LIST);
+        veilMesh_ = MeshManager::getSingleton().createManual(std::string(name) + "/" + std::to_string(++meshSerial_),
+                                                            ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+        SubMesh* sub = veilMesh_->createSubMesh();
+        sub->mVao[VpNormal].push_back(vao);
+        sub->mVao[VpShadow].push_back(vao);
+        sub->mMaterialName = name;
+        veilMesh_->_setBounds(Aabb::BOX_INFINITE, false);
+        veilItem_ = scene_.createItem(veilMesh_);
+        veilItem_->setRenderQueueGroup(firstperson::kQueue);
+        veilItem_->getSubItem(0)->setRenderQueueSubGroup(0);
+        veilItem_->setCastShadows(false);
+        viewNode_->attachObject(veilItem_);
+    }
+    veilItem_->setVisible(alpha > 0);
+    if (alpha <= 0) return;
+    // The frame is sRGB and blends in linear light: the colour goes up linear (legacy RGB 156, 159, 164).
+    const float* lin = srgbToLinear();
+    auto* db = static_cast<HlmsUnlitDatablock*>(veilItem_->getSubItem(0)->getDatablock());
+    db->setColour(ColourValue(lin[156], lin[159], lin[164], std::min(255, alpha) / 255.0f));
 }
 
 void OgreWorld::hideHeldGun() {
-    if (gunNode_) gunNode_->setVisible(false);
+    if (heldNode_) heldNode_->setVisible(false);
 }
 
 void OgreWorld::destroyHeldGun() {
-    if (!gunNode_) return;
-    gunNode_->detachAllObjects();
-    for (auto& g : gunCache_) {
-        scene_.destroyItem(g.item);
-        Ogre::MeshManager::getSingleton().remove(g.mesh);
+    destroyVeil();
+    if (!heldNode_) return;
+    for (HeldBuffer* buf : {&heldOpaque_, &heldGlass_}) {
+        if (!buf->item) continue;
+        heldNode_->detachObject(buf->item);
+        scene_.destroyItem(buf->item);
+        Ogre::MeshManager::getSingleton().remove(buf->mesh);
+        buf->item = nullptr;
     }
-    gunCache_.clear();
-    scene_.destroySceneNode(gunNode_);
-    gunNode_ = nullptr;
+    scene_.destroySceneNode(heldNode_);
+    heldNode_ = nullptr;
+}
+
+void OgreWorld::destroyVeil() {
+    if (!veilItem_) return;
+    viewNode_->detachObject(veilItem_);
+    scene_.destroyItem(veilItem_);
+    Ogre::MeshManager::getSingleton().remove(veilMesh_);
+    veilItem_ = nullptr;
 }
 } // namespace platform

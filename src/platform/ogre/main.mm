@@ -63,7 +63,7 @@ double threadCpuMs() {
 }
 
 // Brings the OGRE world up to date with the game before a frame: the level mesh when it changed, and the camera.
-void syncWorld(Game* game, platform::OgreWorld* world) {
+void syncWorld(Game* game, platform::OgreWorld* world, bool gameView) {
     if (!game || !world) return;
     game->syncStaticMesh(*world);
     game->syncDynamicMesh(*world);
@@ -71,6 +71,11 @@ void syncWorld(Game* game, platform::OgreWorld* world) {
     w3d::View view;
     game->worldView(view);
     world->setCamera(view);
+    // C06a: the gun or blade in hand, in the first-person pass, while the game view (and its HUD) is on screen.
+    static Game::HeldItem held;
+    if (gameView && game->heldItem(held)) world->setHeldItem(*held.mesh, held.xf, held.lens, held.light, held.extraGlass);
+    else world->hideHeldGun();
+    world->setVeil(gameView ? game->smokeVeilAlpha() : 0);   // under the held item, as legacy paints it
 }
 
 // W02: every layout's level, uploaded and read back from OGRE's own objects, against the game's mesh.
@@ -371,7 +376,7 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
             const double dt = launch.fixedStep ? 1.0 / 60 : std::min(.05, std::chrono::duration<double>(start - previous).count());
             previous = start;
             if (ui) ui->advanceCapture(launch, frame, dt);
-            syncWorld(game, world);
+            syncWorld(game, world, !ui || ui->showsGameView());
             std::optional<platform::Image> image;
             const bool last = frame == launch.screenshotFrames - 1;
             const bool badPath = exerciseFailedExport && frame == launch.screenshotFrames - 2;
@@ -710,7 +715,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
                 SDL_Delay(16);
                 continue;
             }
-            syncWorld(game.get(), world.get());
+            syncWorld(game.get(), world.get(), ui->showsGameView());
             const bool rendered = root.renderOneFrame();
             canvas.rethrowPending();
             if (!rendered) return;

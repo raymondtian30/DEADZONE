@@ -221,7 +221,7 @@ clean:
 # Optional macOS Metal executable. Only this recipe inspects the OGRE SDK.
 .PHONY: ogre
 OGRE_GAME_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(UI_SRCS) \
-    $(addprefix src/game/,GameHud.cpp GameGunRender.cpp GameScene.cpp GameActorRender.cpp GameOverlays.cpp GameStagesRender.cpp) \
+    $(addprefix src/game/,GameHud.cpp GameGunRender.cpp GameScene.cpp GameActorRender.cpp GameOverlays.cpp GameStagesRender.cpp GameAmmoCheck.cpp GameNavigationRender.cpp) \
     src/platform/GameLaunch.cpp src/platform/ogre/GameUi.cpp
 OGRE_GAME_OBJS := $(OGRE_GAME_SRCS:src/%.cpp=build/ogre-obj/%.o)
 -include $(OGRE_GAME_OBJS:.o=.d)

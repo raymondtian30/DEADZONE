@@ -1002,15 +1002,9 @@ void Game::drawSmoke(Canvas& g) const {
 }
 
 void Game::drawSmokeVeil(Canvas& g) const {
-    const Vec2 e = eye();
-    double veil = 0;
-    for (const SmokeCloud& c : smokes) {
-        if (c.level != curLevel) continue;
-        const double inside = 1 - std::hypot(e.x-c.x, e.y-c.y)/c.radius();
-        veil = std::max(veil, c.density()*std::sqrt(std::max(0.0,inside)));
-    }
-    if (veil > 0.01) {
-        g.setColor(RGBA(156, 159, 164, static_cast<int>(std::min(235.0, 250 * veil))));
+    const int alpha = smokeVeilAlpha();
+    if (alpha > 0) {
+        g.setColor(RGBA(156, 159, 164, alpha));
         g.fillRect(-WIDTH, -HEIGHT, WIDTH * 3, HEIGHT * 3);
     }
 }

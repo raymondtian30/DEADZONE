@@ -56,10 +56,19 @@ public:
     void setSoldier(const w3d::SkinActor& actor) { setSoldiers({actor}); }
     size_t soldierMeshes() const { return soldierMeshes_.size(); }
     size_t soldierItems() const { return soldiers_.size(); }
-    // C06: the gun in hand, its triangles (uploaded once per distinct build, a few builds cached) at a node pose.
-    void setHeldGun(const heldgun::Mesh& mesh, const heldgun::NodePose& pose);
+    // C06: the gun or blade in hand, in C05's first-person pass (queue firstperson::kQueue, its own lens camera). The
+    // corners are lit on the CPU with the legacy viewmodel light (heldgun::shade) each frame and written into two
+    // reused dynamic buffers (opaque, and blended glass); a buffer is only reallocated when a build outgrows it.
+    // `extraGlass` (model space, z mirrored like the mesh) is drawn with the glass this frame only (the aimed muzzle
+    // flash). Call at most once per rendered frame.
+    void setHeldItem(const heldgun::Mesh& mesh, const m3::Xform& pose, const m3::Camera& lens, const heldgun::Light& light,
+                     const std::vector<heldgun::Vert>& extraGlass = {});
     void hideHeldGun();
-    size_t heldGunUploads() const { return gunUploads_; }
+    // The smoke veil over the view (legacy drawSmokeVeil: one colour, alpha 0..255; 0 hides it), drawn first in the
+    // first-person pass so the held item stays in front of it, as legacy paints the gun after the veil.
+    void setVeil(int alpha);
+    size_t vehicleAllocations() const { return vehicleAllocations_; }
+    size_t heldAllocations() const { return heldAllocations_; }   // dynamic buffers created so far
     // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h), each with its own PBS
     // datablock (W04: photo textures, normal and roughness maps, the game's vertex colour, glow), no culling.
     void setStatic(const w3d::MeshData& mesh) override;
@@ -68,6 +77,8 @@ public:
     // grouping still allocates). Call at most once per rendered frame: OGRE multi-buffers BT_DYNAMIC_DEFAULT by
     // frame, and a second map in the same frame would overwrite the region the GPU may be reading (throws).
     void setDynamic(const w3d::MeshData& mesh) override;
+    void setVehicles(const w3d::MeshData& mesh) override;   // C08e: the helicopter, in groups of its own
+    size_t vehicleGroups() const { return vehicles_.size(); }
     // W10: scanned models as instances: one mesh set per model file (at its own size), shared by every placement,
     // each placement a scene node that scales and moves it. Model meshes no longer placed are released.
     bool wantsWorldSprites() const override { return true; }
@@ -115,16 +126,22 @@ private:
         std::string datablock;
         worldgroups::Group cpu;   // what was uploaded, so an unchanged group is not uploaded again (W03a)
     };
-    struct HeldGun {
-        uint64_t key = 0;
+    struct HeldBuffer {
         Ogre::MeshPtr mesh;
         Ogre::Item* item = nullptr;
+        size_t capacity = 0;
     };
-    static constexpr size_t kGunCacheSize = 8;
-    std::vector<HeldGun> gunCache_;   // least recently shown first
-    Ogre::SceneNode* gunNode_ = nullptr;
-    size_t gunUploads_ = 0;
+    HeldBuffer heldOpaque_, heldGlass_;
+    Ogre::MeshPtr veilMesh_;
+    Ogre::Item* veilItem_ = nullptr;
+    size_t vehicleAllocations_ = 0;
+    Ogre::SceneNode* heldNode_ = nullptr;   // under viewNode_: the item's pose
+    size_t heldAllocations_ = 0;
+    uint64_t lastHeldFrame_ = UINT64_MAX;
+    std::vector<heldgun::GpuVert> heldScratch_;
+    std::vector<heldgun::Vert> glassScratch_;
     void destroyHeldGun();
+    void destroyVeil();
     Ogre::MeshPtr soldierMesh(const std::array<float, 18>& colors, std::string& key);
     std::map<std::string, Ogre::MeshPtr> soldierMeshes_;   // by appearance (the region colours as bytes)
     struct SoldierSlot {
@@ -169,6 +186,9 @@ private:
         size_t vertexCapacity = 0, indexCapacity = 0;
     };
     std::map<std::string, DynamicGroup> dynamic_;
+    std::map<std::string, DynamicGroup> vehicles_;   // C08e: the helicopter's own groups
+    uint64_t lastVehicleFrame_ = UINT64_MAX;
+    void writeGroups(const w3d::MeshData& mesh, std::map<std::string, DynamicGroup>& pool, const char* prefix);
     size_t dynamicAllocations_ = 0, dynamicTriangles_ = 0;
     uint64_t lastDynamicFrame_ = UINT64_MAX;
     size_t meshSerial_ = 0;

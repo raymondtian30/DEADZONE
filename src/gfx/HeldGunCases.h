@@ -144,6 +144,41 @@ inline std::vector<Case> cases(const Family& fam) {
         b.aimedScope = wd.scoped || b.fit.id[attach::OPTIC] == attach::SCOPE4;
         out.push_back({n + "kit-b-ads", b, pose(gunmodel::adsPose(w, gunmodel::build(b))), true});
     }
+    if (w == loadout::M4) {   // C06b: sight glass and lit reticles aimed, and camouflage skins
+        for (int optic : {attach::RED_DOT, attach::HOLO}) {
+            gunmodel::Params g = p;
+            g.fit.id[attach::OPTIC] = optic;
+            g.aimed = true;
+            g.supportBehind = true;
+            out.push_back({n + (optic == attach::RED_DOT ? "reddot-ads" : "holo-ads"), g,
+                           pose(gunmodel::adsPose(w, gunmodel::build(g))), false});   // (the M4 comes with a red dot)
+        }
+        // The built-in sights (FPS_MODELS=off) are the ones with see-through glass panes.
+        for (int optic : {attach::RED_DOT, attach::HOLO}) {
+            gunmodel::Params g = p;
+            g.fileAttachments = g.fileModels = false;
+            g.fit.id[attach::OPTIC] = optic;
+            g.aimed = true;
+            g.supportBehind = true;
+            out.push_back({n + (optic == attach::RED_DOT ? "builtin-reddot-ads" : "builtin-holo-ads"), g,
+                           pose(gunmodel::adsPose(w, gunmodel::build(g))), true});
+        }
+        gunmodel::Params c = p;   // camouflage on the parts that take it: the muzzle device and the grip
+        c.fit.id[attach::MUZZLE] = attach::SUPPRESSOR;
+        c.suppressor = true;
+        c.fit.skin[attach::MUZZLE] = 2;   // woodland
+        c.fit.id[attach::GRIP] = attach::VERTICAL_GRIP;
+        c.fit.skin[attach::GRIP] = 4;     // urban
+        out.push_back({n + "skins-camo", c, pose(hip), true});
+        gunmodel::Params all = c;   // every slot camouflaged, with a part fitted wherever one goes
+        all.fit.id[attach::OPTIC] = attach::ACOG;
+        all.fit.id[attach::MAG] = attach::EXTENDED_MAG;
+        all.fit.id[attach::LASER] = attach::LASER_GREEN;
+        all.fit.id[attach::LIGHT] = attach::FLASHLIGHT;
+        all.fit.id[attach::MAGNIFIER] = attach::NONE;
+        for (int slot = 0; slot < attach::SLOT_COUNT; ++slot) all.fit.skin[slot] = 2 + slot % 4;
+        out.push_back({n + "skins-all-camo", all, pose(hip), true});
+    }
     return out;
 }
 

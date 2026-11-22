@@ -148,6 +148,9 @@ public:
     // come in the dynamic mesh. Otherwise nothing draws them in the world mesh.
     virtual bool wantsSoldiers() const { return false; }
     virtual void setSoldiers(const std::vector<SkinActor>&) {}
+    // C08e: a sink that draws the helicopter as geometry (wantsWorldSprites) gets it here, every frame, apart from the
+    // dynamic mesh.
+    virtual void setVehicles(const MeshData&) {}
 };
 
 class WorldRenderer : public WorldMeshSink {

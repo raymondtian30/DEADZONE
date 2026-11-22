@@ -101,7 +101,15 @@ void Game::drawHeldItems(Canvas& g) {
 }
 
 void Game::drawHUD(Canvas& g, bool sharedDepth) {
-    if (sharedDepth && !smokes.empty()) drawSmokeVeil(g);
+    // (On the OGRE path the smoke veil is drawn by the first-person pass, under the gun as in legacy: setVeil.)
+    if (sharedDepth) {
+        // C06a: the OGRE path has no renderWorld, so what is in your hands comes here. The gun or blade itself is
+        // drawn by the GPU's first-person pass (heldItem); the canvas adds the rest (flash from the hip, laser, shell,
+        // throw hand, medkit, compass, GPS) over it.
+        heldOnGpu_ = true;
+        drawHeldItems(g);
+        heldOnGpu_ = false;
+    }
     hudFont(g);
 
     if (settings_.classicHud()) {

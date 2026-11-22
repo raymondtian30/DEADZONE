@@ -13,6 +13,7 @@
 #include "gfx/HeldGunCases.h"
 #include "gfx/MeleePose.h"
 #include "game/HeliMesh.h"
+#include "game/Game.h"
 #include "core/Balance.h"
 #include "gfx/Raster3D.h"
 #include "core/Config.h"
@@ -23,6 +24,7 @@
 #include "OgreRoot.h"
 #include "OgreTextureGpuManager.h"
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 
@@ -46,8 +48,9 @@ void checkHeli(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
     st.z = 0;
     st.heading = 1.2;
     MetalScreenshots capture(root, window);
-    auto shot = [&](const w3d::MeshData& wall, const w3d::MeshData& dyn) {
+    auto shot = [&](const w3d::MeshData& wall, const w3d::MeshData& heliMesh, const w3d::MeshData& dyn = {}) {
         world.setStatic(wall);
+        world.setVehicles(heliMesh);   // C08e: the helicopter's own groups
         world.setDynamic(dyn);
         root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
         auto image = capture.readComposedFrame();
@@ -69,15 +72,32 @@ void checkHeli(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
     st.z = 380;   // hovering, ropes out
     const Image hover = shot({}, heli(0.3, true));
     const Image hoverBare = shot({}, heli(0.3, false));
+    // C08d: a soldier halfway down the rope, as Game::appendRopers sends him (the CPU model, hands up on the rope).
+    double ropeTopX, ropeTopY;
+    helimesh::local(st, s, hm.ropeX, hm.ropeY, ropeTopX, ropeTopY);
+    const double roperFeet = (st.z + hm.ropeZ * s - 0.52 * cfg::WALL_WORLD_HEIGHT) * 0.5;
+    w3d::MeshData roper;
+    {
+        SoldierPose pose;
+        pose.height = 100;
+        pose.handsUp = true;
+        pose.armed = false;
+        SoldierLook look{RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56),
+                         RGBA(70, 78, 58), RGBA(30, 33, 28), RGBA(214, 170, 134)};
+        look.hostile = true;
+        soldiergpu::append(roper, buildSoldierModel(pose, look, 1), float(ropeTopX), float(ropeTopY), float(roperFeet),
+                           float(st.heading + 3.141592653589793 / 2), float(0.52 * cfg::WALL_WORLD_HEIGHT));
+    }
+    const Image withRoper = shot({}, heli(0.3, true), roper);
     st.z = 0;
     w3d::MeshData wall;
     wall.box(600, -2000, 0, 610, 2000, 900, 0x915643, w3d::kConcrete, 0, false);
     const Image wallOnly = shot(wall, {});
     const Image hidden = shot(wall, heli(0.3, false));
-    for (const Image* img : {&a, &b, &hover, &hoverBare, &wallOnly, &hidden})
+    for (const Image* img : {&a, &b, &hover, &hoverBare, &withRoper, &wallOnly, &hidden})
         if (img->width != clear.width || img->height != clear.height) throw std::runtime_error("Heli fixture resized");
     StbImages png;
-    for (auto [name, img] : {std::pair{"rotor-a", &a}, {"rotor-b", &b}, {"hover-ropes", &hover}, {"behind-wall", &hidden}})
+    for (auto [name, img] : {std::pair{"rotor-a", &a}, {"rotor-b", &b}, {"hover-ropes", &hover}, {"roper", &withRoper}, {"behind-wall", &hidden}})
         if (!png.writePng(directory + "/" + name + ".png", *img)) throw std::runtime_error("Cannot save heli capture");
     auto diff = [](const Image& p, const Image& q, size_t i) { return std::memcmp(&p.pixels[i], &q.pixels[i], 3) != 0; };
 
@@ -102,6 +122,12 @@ void checkHeli(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
     helimesh::local(st, s, hm.ropeX, hm.ropeY, ropeX, ropeY);
     if (!w3d::project(view, ropeX, ropeY, 0, gx0, gy0)) throw std::runtime_error("Rope foot behind the eye");
     const double groundY = gy0 * clear.height / view.h;
+    double rx0, ry0, rx1, ry1;   // the roper's feet and head on screen
+    if (!w3d::project(view, ropeTopX, ropeTopY, roperFeet, rx0, ry0) ||
+        !w3d::project(view, ropeTopX, ropeTopY, roperFeet + 0.52 * cfg::WALL_WORLD_HEIGHT, rx1, ry1))
+        throw std::runtime_error("Roper behind the eye");
+    const double sxk = double(clear.width) / view.w, syk = double(clear.height) / view.h;
+    size_t roperPx = 0, roperOutside = 0;
     size_t inA = 0, xorAB = 0, ropes = 0, behind = 0, lBoth = 0, lEither = 0, ropeLow = 0;
     for (size_t y = 0; y < size_t(clear.height); ++y)
         for (size_t x = 0; x < size_t(clear.width); ++x) {
@@ -113,6 +139,12 @@ void checkHeli(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
             ropes += rope;
             if (rope && std::abs(double(y) - groundY) < 0.03 * clear.height) ++ropeLow;   // down by the ground
             behind += diff(hidden, wallOnly, i);
+            if (diff(withRoper, hover, i)) {
+                ++roperPx;
+                const bool inBox = std::abs(double(x) - rx0 * sxk) < 0.4 * (ry0 - ry1) * syk &&
+                                   double(y) > ry1 * syk - 0.25 * (ry0 - ry1) * syk && double(y) < ry0 * syk + 4;
+                roperOutside += !inBox;
+            }
         }
     for (int y = 0; y < view.h; ++y)
         for (int x = 0; x < view.w; ++x) {
@@ -125,12 +157,15 @@ void checkHeli(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
             lEither += l || g;
         }
     std::cout << "heli pixels " << inA << ", rotor moved " << xorAB << ", legacy overlap " << lBoth << "/" << lEither
+              << ", roper " << roperPx << " pixels (" << roperOutside << " outside his box)"
+              << ", vehicle groups " << world.vehicleGroups()
               << ", rope pixels " << ropes << " (" << ropeLow << " near the ground at y " << groundY << "), behind wall " << behind << std::endl;
     if (inA < 5000) throw std::runtime_error("Heli not drawn");
     if (xorAB < 500) throw std::runtime_error("Rotor did not turn");
     if (lEither < 1000 || lBoth < 0.95 * lEither) throw std::runtime_error("Heli differs from legacy");
     if (ropes < 500 || ropeLow < 50) throw std::runtime_error("Ropes missing or short");
     if (behind != 0) throw std::runtime_error("Heli shows through the wall");
+    if (roperPx < 300 || roperOutside > roperPx / 20) throw std::runtime_error("Rope soldier missing or misplaced");
 }
 
 // C08 (grenade category): a thrown frag tumbling in the air. Two moments a tenth of a second apart must differ
@@ -252,35 +287,44 @@ struct HeldFixture {
             for (size_t x = 0; x < size_t(clear.width); ++x) n += changed(img, x, y);
         return n;
     }
-    // Shows the model at xf; returns the OGRE capture after checking it against the CPU and legacy pictures.
+    // Shows the model at xf; returns the OGRE capture after checking it against the CPU and legacy pictures: the
+    // outline against the same triangles placed on the CPU and against the legacy raster, and the colour of every
+    // inside pixel against the legacy raster composited over the empty frame (lighting, glass, reticles, skins).
     Image check(const std::string& name, const m3::Model& model, const m3::Xform& xf) {
-        const heldgun::Mesh mesh = heldgun::build(model);
-        world.setHeldGun(mesh, heldgun::nodePose(view, xf, unitsPerMetre));
-        const size_t uploads = world.heldGunUploads();
-        world.setHeldGun(mesh, heldgun::nodePose(view, xf, unitsPerMetre));
-        if (world.heldGunUploads() != uploads) throw std::runtime_error("Unchanged build uploaded again");
+        const auto t0 = std::chrono::steady_clock::now();
+        const heldgun::Mesh mesh = heldgun::build(model, false);
+        const auto t1 = std::chrono::steady_clock::now();
+        std::vector<heldgun::GpuVert> lit;
+        heldgun::shade(mesh.v, xf, heldgun::Light{}, lit);
+        const auto t2 = std::chrono::steady_clock::now();
+        auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+        buildMs = ms(t0, t1);
+        shadeMs = ms(t1, t2);
+        vertices = mesh.v.size() + mesh.glass.size();
+        heldgun::Light hl;   // viewmodelSetup's light at full brightness
+        world.setHeldItem(mesh, xf, cam, hl);
         const Image gpu = frame();
         if (!StbImages().writePng(directory + "/" + name + ".png", gpu)) throw std::runtime_error("Cannot save capture");
 
         // The same triangles placed on the CPU, as static geometry, keeping only those the GPU does not cull.
         w3d::MeshData reference;
-        for (size_t i = 0; i < mesh.v.size(); ++i) {
-            if (i % 3 == 0 && !heldgun::facesEye(mesh, i, xf)) {
-                i += 2;
-                continue;
+        for (const std::vector<heldgun::Vert>* list : {&mesh.v, &mesh.glass})
+            for (size_t i = 0; i + 2 < list->size(); i += 3) {
+                if (!heldgun::facesEye(*list, i, xf)) continue;
+                for (size_t k = i; k < i + 3; ++k) {
+                    const auto& v = (*list)[k];
+                    double g[3];
+                    heldgun::viewToGame(view, xf.apply({v.x, v.y, -double(v.z)}), unitsPerMetre, g);
+                    w3d::Vert out{};
+                    out.x = float(g[0]);
+                    out.y = float(g[1]);
+                    out.z = float(g[2]);
+                    out.nz = 1;
+                    out.r = out.g = out.b = out.a = 255;
+                    reference.idx.push_back(reference.v.size());
+                    reference.v.push_back(out);
+                }
             }
-            const auto& v = mesh.v[i];
-            double g[3];
-            heldgun::viewToGame(view, xf.apply({v.x, v.y, -double(v.z)}), unitsPerMetre, g);
-            w3d::Vert out{};
-            out.x = float(g[0]);
-            out.y = float(g[1]);
-            out.z = float(g[2]);
-            out.nz = 1;
-            out.r = out.g = out.b = out.a = 255;
-            reference.idx.push_back(reference.v.size());
-            reference.v.push_back(out);
-        }
         world.hideHeldGun();
         world.setStatic(reference);
         const Image cpu = frame();
@@ -315,21 +359,54 @@ struct HeldFixture {
                 std::memcpy(&li.pixels[(size_t(gy) * li.width + gx) * 4], &legacy.rgba[size_t(y) * legacy.w + x], 4);
             }
         StbImages().writePng(directory + "/" + name + "-legacy.png", li);
-        size_t lBoth = 0, lEither = 0;
+        auto alpha = [&](int x, int y) { return li.pixels[(size_t(y) * li.width + x) * 4 + 3]; };
+        size_t lBoth = 0, lEither = 0, inside = 0, glassInside = 0;
+        double colourDiff = 0, glassDiff = 0;
         for (int y = 0; y < cfg::HEIGHT; ++y)
             for (int x = 0; x < cfg::WIDTH; ++x) {
-                const bool l = li.pixels[(size_t(y) * li.width + x) * 4 + 3] >= 128;
-                const bool g = changed(gpu, size_t((x + 0.5) * gpu.width / cfg::WIDTH),
-                                       size_t((y + 0.5) * gpu.height / cfg::HEIGHT));
+                const int la = alpha(x, y);
+                const bool l = la >= 8;
+                const size_t gx = size_t((x + 0.5) * gpu.width / cfg::WIDTH), gy = size_t((y + 0.5) * gpu.height / cfg::HEIGHT);
+                const bool g = changed(gpu, gx, gy);
                 lBoth += l && g;
                 lEither += l || g;
+                // Colour, away from outlines (the whole 3 x 3 neighbourhood drawn with the same coverage).
+                if (la == 0 || x == 0 || y == 0 || x + 1 == cfg::WIDTH || y + 1 == cfg::HEIGHT) continue;
+                bool even = true;
+                for (int dy = -1; dy <= 1 && even; ++dy)
+                    for (int dx = -1; dx <= 1 && even; ++dx) even = alpha(x + dx, y + dy) == la;
+                if (!even) continue;
+                const uint8_t* lp = &li.pixels[(size_t(y) * li.width + x) * 4];
+                const size_t gi = (gy * gpu.width + gx) * 4;
+                double d = 0;
+                for (int c = 0; c < 3; ++c) {
+                    const double want = lp[c] * (la / 255.0) + clear.pixels[gi + c] * (1 - la / 255.0);
+                    d += std::abs(want - gpu.pixels[gi + c]);
+                }
+                d /= 3;
+                if (la == 255) {
+                    colourDiff += d;
+                    ++inside;
+                } else {
+                    glassDiff += d;
+                    ++glassInside;
+                }
             }
+        const double meanColour = inside ? colourDiff / inside : 0, meanGlass = glassInside ? glassDiff / glassInside : 0;
         std::cout << name << " gpu/cpu silhouette " << both << "/" << either << ", legacy overlap " << lBoth << "/"
-                  << lEither << ", uploads " << world.heldGunUploads() << std::endl;
+                  << lEither << ", colour diff " << meanColour << " over " << inside << " px";
+        if (glassInside) std::cout << ", glass diff " << meanGlass << " over " << glassInside << " px";
+        std::cout << ", allocations " << world.heldAllocations() << ", " << vertices << " vertices, build "
+                  << buildMs << " ms, shade " << shadeMs << " ms" << std::endl;
         if (either < 1000 || both < 0.99 * either) throw std::runtime_error("Node transform mismatch: " + name);
         if (lEither < 1000 || lBoth < 0.97 * lEither) throw std::runtime_error("Differs from legacy: " + name);
+        if (meanColour > kColourTolerance) throw std::runtime_error("Lit differently from legacy: " + name);
+        if (glassInside > 200 && meanGlass > kColourTolerance) throw std::runtime_error("Glass differs from legacy: " + name);
         return gpu;
     }
+    double buildMs = 0, shadeMs = 0;
+    size_t vertices = 0;
+    static constexpr double kColourTolerance = 10;   // mean RGB levels; legacy adds per-pixel grain and highlights
 };
 } // namespace
 
@@ -342,7 +419,7 @@ void checkHeldGun(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, cons
     for (const heldgun::Case& c : all) {
         const gunmodel::Result gun = gunmodel::build(c.params);
         // Moving parts are rebuilt into the mesh (C07): a state that changes them must not upload the hip build.
-        const uint64_t key = heldgun::build(gun.model).key;
+        const uint64_t key = heldgun::build(gun.model).key;   // (C06c: the game keys builds on heldGunKey_)
         if (c.name.size() > 4 && c.name.compare(c.name.size() - 4, 4, "-hip") == 0) hipKey = key;
         if (c.partsMove && key == hipKey) throw std::runtime_error("Gun parts did not move: " + c.name);
         fx.check(c.name, gun.model, c.xf);
@@ -357,19 +434,54 @@ void checkHeldGun(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, cons
         xf.t = {0, 0, 0.4};
         if (!heldgun::facesEye(heldgun::build(quad), 0, xf)) xf.r = m3::Mat3::rotY(3.141592653589793);
         if (!facing) xf.r = m3::Mat3::rotY(3.141592653589793) * xf.r;
-        world.setHeldGun(heldgun::build(quad), heldgun::nodePose(fx.view, xf, fx.unitsPerMetre));
+        world.setHeldItem(heldgun::build(quad), xf, fx.cam, heldgun::Light{});
         const size_t px = fx.coverage(fx.frame());
         std::cout << "one-sided quad " << (facing ? "facing" : "turned away") << ": " << px << " pixels" << std::endl;
         if (facing ? px < 1000 : px != 0) throw std::runtime_error("Held item cull direction is wrong");
     }
-    // Far more builds than the cache holds went through it: the first one was evicted and comes back as a new upload.
-    const size_t before = world.heldGunUploads();
-    world.setHeldGun(heldgun::build(gunmodel::build(all.front().params).model),
-                     heldgun::nodePose(fx.view, all.front().xf, fx.unitsPerMetre));
-    const size_t shown = fx.coverage(fx.frame());
-    std::cout << "evicted build shown again: uploads " << before << " -> " << world.heldGunUploads() << ", pixels " << shown
-              << std::endl;
-    if (world.heldGunUploads() != before + 1 || shown < 1000) throw std::runtime_error("Evicted gun build not restored");
+    // The smoke veil (legacy drawSmokeVeil before the gun): over the world, under the gun. Two frames of the same gun,
+    // without and with a thick veil: the gun's own pixels keep their colour, the background takes the veil.
+    {
+        const heldgun::Case& c = all.front();
+        const heldgun::Mesh mesh = heldgun::build(gunmodel::build(c.params).model, false);
+        world.setHeldItem(mesh, c.xf, fx.cam, heldgun::Light{});
+        world.setVeil(0);
+        const Image plain = fx.frame();
+        world.setHeldItem(mesh, c.xf, fx.cam, heldgun::Light{});
+        world.setVeil(200);
+        const Image veiled = fx.frame();
+        world.setVeil(0);
+        StbImages().writePng(fx.directory + "/veil.png", veiled);
+        size_t gunSame = 0, gunPx = 0, bgVeiled = 0, bgPx = 0;
+        for (size_t y = 0; y < size_t(plain.height); ++y)
+            for (size_t x = 0; x < size_t(plain.width); ++x) {
+                const size_t i = (y * plain.width + x) * 4;
+                if (fx.changed(plain, x, y)) {
+                    ++gunPx;
+                    gunSame += std::abs(int(plain.pixels[i]) - int(veiled.pixels[i])) <= 2 &&
+                               std::abs(int(plain.pixels[i + 1]) - int(veiled.pixels[i + 1])) <= 2;
+                } else {
+                    ++bgPx;
+                    // Legacy blends in sRGB: 156,159,164 at 200/255 over the background.
+                    const double k = 200 / 255.0;
+                    const double want = 156 * k + fx.clear.pixels[i] * (1 - k);
+                    bgVeiled += std::abs(want - veiled.pixels[i]) < 25;
+                }
+            }
+        std::cout << "veil: gun pixels unchanged " << gunSame << "/" << gunPx << ", background veiled " << bgVeiled
+                  << "/" << bgPx << std::endl;
+        if (gunSame < 0.99 * gunPx || bgVeiled < 0.99 * bgPx) throw std::runtime_error("Smoke veil not under the gun");
+    }
+    // C06c: after the largest build has been shown, frames that step through other builds (a firing cycle, a reload)
+    // reuse the buffers: no new GPU buffers.
+    const size_t before = world.heldAllocations();
+    for (const heldgun::Case& c : all) {
+        world.setHeldItem(heldgun::build(gunmodel::build(c.params).model), c.xf, fx.cam, heldgun::Light{});
+        fx.frame();
+    }
+    std::cout << "second pass through " << all.size() << " builds: allocations " << before << " -> "
+              << world.heldAllocations() << std::endl;
+    if (world.heldAllocations() != before) throw std::runtime_error("Held item buffers reallocated in steady frames");
 }
 
 // C08b: each melee weapon through its swing (ready, windup, the cut, the follow-through) on the viewmodel path. The

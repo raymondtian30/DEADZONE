@@ -31,6 +31,7 @@
 #include "effects/Effects.h"
 #include "entities/Entities.h"
 #include "game/HeliMesh.h"
+#include "gfx/HeldGunMesh.h"
 #include "game/SoldierTypes.h"
 #include "game/SoundKinds.h"
 #include "gfx/GunModels.h"
@@ -216,6 +217,18 @@ public:
     // only when the paint, the zones or the lamps changed since the last send.
     void syncFloorGrids(w3d::WorldMeshSink& sink);
     void worldView(w3d::View& v) const { fillWorldView(v); }   // the camera and light the world is drawn with
+    // C06a: what the GPU first-person pass draws this frame (the gun or the melee weapon in hand), as drawHeldItems
+    // would show it: the mesh (rebuilt only when the build changes, C06c), its pose, the viewmodel lens and light,
+    // and the aimed muzzle flash (behind the gun, so drawn with it). False when nothing is in hand or in view.
+    struct HeldItem {
+        const heldgun::Mesh* mesh = nullptr;
+        m3::Xform xf;
+        m3::Camera lens;
+        heldgun::Light light;
+        std::vector<heldgun::Vert> extraGlass;
+    };
+    bool heldItem(HeldItem& out) const;
+    int smokeVeilAlpha() const;   // the smoke veil over the view (0 none): drawn under the held item on OGRE
     void renderWorld(Canvas& g);
     // Tools without a window (tools/lensview.cpp): the world drawn by the CPU raycaster (needs
     // GameOptions::classicRenderer), RGBA8 WIDTH x HEIGHT. No sprites, gun or HUD.
@@ -641,6 +654,9 @@ private:
     void heliBlast(double x, double y, double radius, double damage);
     Vec2 heliLocal(double fwd, double left) const;   // a point in the heli's frame (model metres) on the map
     helimesh::State heliMeshState() const;   // where and how it is drawn this frame (GameHeli.cpp; C08c)
+    SoldierLook roperLook() const;           // the soldiers sliding down the fast ropes (GameHeli.cpp)
+    void appendRopers(w3d::MeshData& dynamic) const;   // C08d: them, for the OGRE sink (GameWorld3D.cpp)
+    w3d::MeshData gpuVehicles_;   // C08e: the helicopter for the OGRE sink, every frame (setVehicles)
     void drawHeli(Canvas& g) const;    // GameHeliRender.cpp
     void drawRopes(Canvas& g) const;   // GameHeliRender.cpp
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
@@ -1385,6 +1401,11 @@ private:
     // The held gun's last build and the parameters it was built from (heldGun, GameViewmodel.cpp).
     mutable gunmodel::Result heldGun_;
     mutable std::vector<uint8_t> heldGunKey_, gunKeyScratch_;
+    mutable heldgun::Mesh heldMesh_;          // heldGun_ as GPU triangles (C06c: rebuilt with it)
+    mutable bool heldMeshValid_ = false;
+    mutable heldgun::Mesh meleeMesh_;         // the melee weapon in hand as GPU triangles
+    mutable std::vector<uint8_t> meleeMeshKey_;
+    bool heldOnGpu_ = false;                  // drawHUD on the OGRE path: the first-person pass draws the 3D items
     mutable bool heldGunValid_ = false;   // drawEnemies: soldiers no further than this get close-up detail
     int lpvoStep = 2;    // the LPVO's power: starts at the low end (2: no zoom), the wheel turns it up
     int throwKind = 0;

@@ -498,6 +498,9 @@ void Game::drawTrajectory(Canvas& g) const {
 
 // The melee swing: ready, windup back and up, a fast cut across and down, recover.
 void Game::drawMelee(Canvas& g) const {
+    if (heldOnGpu_) {
+        return;   // C06a: the first-person pass draws the blade (heldItem)
+    }
     double t = meleeProgress();
     if (t < 0) {
         if (!meleeEquipped) {
@@ -707,14 +710,22 @@ void Game::drawViewmodel(Canvas& g) const {
         }
     };
     const bool flashBehind = ads01 > 0.25;
-    if (flashBehind) {
+    if (flashBehind && !heldOnGpu_) {   // (on the GPU path the aimed flash is a disc behind the gun: heldItem)
         drawFlash();
     }
     g.setStroke(1);
     const int laser = wdef().laser;
     const bool beamOn = laserBeamShown();
     const m3::RasterOut* gunPixels = nullptr;   // the gun as drawn, with its depth when the beam needs it
-    if (usePrep) {
+    if (heldOnGpu_) {
+        // C06a: the first-person pass draws the gun. The laser beam still needs its depth, so it is rasterised
+        // (not drawn) only while the beam shows.
+        if (beamOn) {
+            static thread_local m3::RasterOut depthOnly;
+            depthOnly.keepDepth = true;
+            if (rasterHeld(gun.model, xf, cam, light, m3::RasterClip(), depthOnly)) gunPixels = &depthOnly;
+        }
+    } else if (usePrep) {
         if (vmPrep->drawn) {
             const m3::RasterOut& out = vmPrep->out;
             g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);

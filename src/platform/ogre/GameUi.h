@@ -18,6 +18,10 @@ public:
     void draw(Canvas& canvas);
     bool update(InputFrame frame, const WindowSize& size);
     bool playing() const { return screen_ == Screen::Playing; }
+    // The game view is on screen with its HUD (draw() calls drawHUD): the first-person items are drawn (C06a).
+    bool showsGameView() const {
+        return screen_ != Screen::Menu && (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused);
+    }
     const settings::Settings& bindings() const { return game_.settings(); }
 
 private:

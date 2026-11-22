@@ -220,6 +220,13 @@ void Game::callHeli(bool now) {
     heli_.health = bal::HELI_HEALTH;
 }
 
+SoldierLook Game::roperLook() const {
+    SoldierLook look{RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56),
+                     RGBA(70, 78, 58), RGBA(30, 33, 28), RGBA(214, 170, 134)};
+    look.hostile = true;
+    return look;
+}
+
 helimesh::State Game::heliMeshState() const {
     helimesh::State st;
     st.x = heli_.x;

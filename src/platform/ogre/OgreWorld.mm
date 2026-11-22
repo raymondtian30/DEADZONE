@@ -264,6 +264,8 @@ OgreWorld::~OgreWorld() {
     scene_.destroySceneNode(viewNode_);
     for (auto& [name, g] : dynamic_)
         if (g.item) destroy(g.mesh, g.item);
+    for (auto& [name, g] : vehicles_)
+        if (g.item) destroy(g.mesh, g.item);
     scene_.destroySceneNode(node_);
 }
 
@@ -405,13 +407,29 @@ void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
     if (vaos->getFrameCount() == lastDynamicFrame_)
         throw std::logic_error("OgreWorld::setDynamic called twice in one frame");
     lastDynamicFrame_ = vaos->getFrameCount();
+    writeGroups(mesh, dynamic_, "world/dynamic/");
+}
+
+// C08e: the helicopter in groups of its own (pooled like setDynamic's), so its flight does not stretch the bounds of
+// the dynamic groups it shares materials with. It casts sun shadows like the rest of the dynamic geometry (owner's
+// choice; legacy drew it without one).
+void OgreWorld::setVehicles(const w3d::MeshData& mesh) {
+    Ogre::VaoManager* vaos = root_.getRenderSystem()->getVaoManager();
+    if (vaos->getFrameCount() == lastVehicleFrame_)
+        throw std::logic_error("OgreWorld::setVehicles called twice in one frame");
+    lastVehicleFrame_ = vaos->getFrameCount();
+    writeGroups(mesh, vehicles_, "world/vehicle/");
+}
+
+void OgreWorld::writeGroups(const w3d::MeshData& mesh, std::map<std::string, DynamicGroup>& pool, const char* prefix) {
+    Ogre::VaoManager* vaos = root_.getRenderSystem()->getVaoManager();
     worldgroups::Stats split;
     const auto groups = worldgroups::split(mesh, split);
-    dynamicTriangles_ = split.triangles;
-    for (auto& [name, g] : dynamic_)
+    if (&pool == &dynamic_) dynamicTriangles_ = split.triangles;
+    for (auto& [name, g] : pool)
         if (g.item && !groups.count(name)) g.item->setVisible(false);
     for (const auto& [name, group] : groups) {
-        DynamicGroup& g = dynamic_[name];
+        DynamicGroup& g = pool[name];
         if (group.verts.size() > g.vertexCapacity || group.idx.size() > g.indexCapacity) {
             if (g.item) {
                 destroy(g.mesh, g.item);
@@ -426,7 +444,7 @@ void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
                                                Ogre::BT_DYNAMIC_DEFAULT, nullptr, false);
             auto* vao = vaos->createVertexArrayObject({vb}, ib, Ogre::OT_TRIANGLE_LIST);
             g.mesh = Ogre::MeshManager::getSingleton().createManual(
-                "world/dynamic/" + std::to_string(++meshSerial_), Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+                prefix + std::to_string(++meshSerial_), Ogre::ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
             Ogre::SubMesh* sub = g.mesh->createSubMesh();
             sub->mVao[Ogre::VpNormal].push_back(vao);
             sub->mVao[Ogre::VpShadow].push_back(vao);
@@ -438,7 +456,7 @@ void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
             if (name == "world/glass") g.item->getSubItem(0)->setRenderQueueSubGroup(kGlassSubGroup);   // car windows
             if (name == "world/effects") g.item->getSubItem(0)->setRenderQueueSubGroup(kFrontEffectsSubGroup);
             node_->attachObject(g.item);
-            ++dynamicAllocations_;
+            ++(&pool == &vehicles_ ? vehicleAllocations_ : dynamicAllocations_);
         }
         // BT_DYNAMIC_DEFAULT buffers are multi-buffered by OGRE: each map() writes a region the GPU is not reading.
         Ogre::VertexArrayObject* vao = g.mesh->getSubMesh(0)->mVao[Ogre::VpNormal][0];
