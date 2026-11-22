@@ -13453,3 +13453,48 @@ TEST(ogre_ground_marks_follow_hills_and_keep_visible_floors_separate) {
     const auto legacy = t.syncFloorGridsInto(false);
     CHECK(legacy.paint.size() == 2 * plane);
 }
+
+// C10b: the level's looks (and each one's hit-flash variant) reach the sink once, before any soldier is sent.
+TEST(soldier_looks_are_prewarmed_once_per_level_with_their_flash_variants) {
+    GameTest t;
+    t.setMap({}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.heliOn(false);
+    t.addEnemy(1200, 1000, 0.0, bal::Personality::Cautious).variant = 0;
+    t.addEnemy(1300, 1000, 0.0, bal::Personality::Cautious).variant = 2;
+    t.addEnemy(1400, 1000, 0.0, bal::Personality::Cautious).type = EnemyType::Sniper;
+    const auto calls = t.prewarmCalls(3);
+    CHECK_MSG(calls.size() == 1, "%zu prewarm calls over three syncs", calls.size());
+    if (calls.empty()) return;
+    const auto& looks = calls[0];
+    for (size_t i = 0; i < t.enemies().size(); ++i) {
+        SoldierLook look = t.lookFor(t.enemy(i));
+        CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
+        look.skin = pal::White;
+        CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
+    }
+    CHECK(looks.size() == 6);   // three distinct looks, each plain and flashing; no reinforcements
+    for (size_t i = 0; i < looks.size(); ++i)
+        for (size_t j = i + 1; j < looks.size(); ++j) CHECK(looks[i] != looks[j]);
+}
+
+TEST(soldier_prewarm_covers_every_reinforcement_type_and_variant) {
+    GameTest t;
+    t.enemies().clear();
+    t.heliOn(true);
+    const auto calls = t.prewarmCalls(1);
+    CHECK(calls.size() == 1);
+    if (calls.empty()) return;
+    Rng spare(1);
+    Enemy probe(0, 0, spare);
+    for (int type = 0; type <= static_cast<int>(EnemyType::Sniper); ++type)
+        for (int variant = 0; variant < 3; ++variant) {
+            probe.type = static_cast<EnemyType>(type);
+            probe.variant = variant;
+            SoldierLook look = t.lookFor(probe);
+            CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
+            look.skin = pal::White;
+            CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
+        }
+}

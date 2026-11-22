@@ -54,13 +54,19 @@ w3d::SkinActor actor(const SoldierPose& pose, const SoldierLook& look, float x, 
     }
     for (int i=0;i<w3d::kSoldierBones;i++)
         std::copy(b[i].m,b[i].m+16,a.bones.begin()+i*16);
+    a.colors=colors(look);
+    return a;
+}
+
+std::array<float, 18> colors(const SoldierLook& look) {
+    std::array<float, 18> c{};
     const RGBA palette[6]={look.uniform,look.pants,look.vest,look.helmet,look.gear,look.skin};
     for (int i=0;i<6;i++) {
-        a.colors[i*3]=palette[i].r/255.0f;
-        a.colors[i*3+1]=palette[i].g/255.0f;
-        a.colors[i*3+2]=palette[i].b/255.0f;
+        c[i*3]=palette[i].r/255.0f;
+        c[i*3+1]=palette[i].g/255.0f;
+        c[i*3+2]=palette[i].b/255.0f;
     }
-    return a;
+    return c;
 }
 
 namespace {

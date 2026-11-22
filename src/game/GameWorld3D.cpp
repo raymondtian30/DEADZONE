@@ -2305,6 +2305,33 @@ void Game::worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& o
     }
 }
 
+// C10b: see Game.h. A look is the colours appendSoldiers sends (lookForEnemy, skin white while enemy.flash > 0).
+std::vector<std::array<float, 18>> Game::soldierLooks() const {
+    std::vector<std::array<float, 18>> out;
+    auto add = [&out](const Enemy& enemy) {
+        SoldierLook look = lookForEnemy(enemy);
+        for (int flash = 0; flash < 2; ++flash) {
+            if (flash) look.skin = pal::White;
+            const auto c = soldiergpu::colors(look);
+            if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
+        }
+    };
+    for (const Enemy& enemy : enemies) add(enemy);
+    for (const LevelData& level : levels)
+        for (const Enemy& enemy : level.enemies) add(enemy);
+    if (options.reinforcements) {
+        Rng spare(1);
+        Enemy probe(0, 0, spare);
+        for (int type = 0; type <= static_cast<int>(EnemyType::Sniper); ++type)
+            for (int variant = 0; variant < 3; ++variant) {
+                probe.type = static_cast<EnemyType>(type);
+                probe.variant = variant;
+                add(probe);
+            }
+    }
+    return out;
+}
+
 void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
     buildDynamicMesh(gpuDynamic);
     if (sink.wantsWorldSprites()) {
@@ -2336,6 +2363,11 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
             }
     }
     if (sink.wantsSoldiers()) {
+        if (soldierWarmLevel_ != curLevel || soldierWarmSink_ != &sink) {
+            soldierWarmLevel_ = curLevel;
+            soldierWarmSink_ = &sink;
+            sink.prewarmSoldiers(soldierLooks());
+        }
         gpuSoldierActors.clear();
         skinScratch_.clear();
         appendSoldiers(skinScratch_, gpuDynamic, true, VIEW_DIST, true);   // no CPU sprites to fall back to

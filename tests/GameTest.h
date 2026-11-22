@@ -162,6 +162,18 @@ struct GameTest {
         game.syncDynamicMesh(sink);
         return sink.actors;
     }
+    // C10b: what a skinning sink is told to prewarm over `syncs` dynamic-mesh syncs (one list per call).
+    std::vector<std::vector<std::array<float, 18>>> prewarmCalls(int syncs) {
+        struct Sink final : w3d::WorldMeshSink {
+            std::vector<std::vector<std::array<float, 18>>> calls;
+            bool wantsSoldiers() const override { return true; }
+            void prewarmSoldiers(const std::vector<std::array<float, 18>>& l) override { calls.push_back(l); }
+            void setStatic(const w3d::MeshData&) override {}
+            void setDynamic(const w3d::MeshData&) override {}
+        } sink;
+        for (int i = 0; i < syncs; ++i) game.syncDynamicMesh(sink);
+        return sink.calls;
+    }
     SoldierLook lookFor(const Enemy& e) const { return lookForEnemy(e); }
     static constexpr double kOtherFloorReach = Game::kOtherFloorReach;
     double viewFocal() const { w3d::View v; game.fillWorldCamera(v); return v.focal * v.rollZoom; }

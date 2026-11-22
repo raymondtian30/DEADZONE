@@ -55,6 +55,10 @@ public:
     bool wantsSoldiers() const override { return true; }
     void setSoldiers(const std::vector<w3d::SkinActor>& actors) override;
     void setSoldier(const w3d::SkinActor& actor) { setSoldiers({actor}); }
+    // C10b: build each look's body mesh now (level load); soldierMeshBuilds() counts every mesh built, so a fight that
+    // only uses prewarmed looks leaves it unchanged.
+    void prewarmSoldiers(const std::vector<std::array<float, 18>>& looks) override;
+    size_t soldierMeshBuilds() const { return soldierMeshBuilds_; }
     size_t soldierMeshes() const { return soldierMeshes_.size(); }
     size_t soldierItems() const { return soldiers_.size(); }
     // C06: the gun or blade in hand, in C05's first-person pass (queue firstperson::kQueue, its own lens camera). The
@@ -144,6 +148,7 @@ private:
     void destroyHeldGun();
     void destroyVeil();
     Ogre::MeshPtr soldierMesh(const std::array<float, 18>& colors, std::string& key);
+    size_t soldierMeshBuilds_ = 0;
     std::map<std::string, Ogre::MeshPtr> soldierMeshes_;   // by appearance (the region colours as bytes)
     struct SoldierSlot {
         Ogre::Item* item = nullptr;

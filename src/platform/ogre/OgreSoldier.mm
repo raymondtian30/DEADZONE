@@ -85,7 +85,13 @@ Ogre::MeshPtr OgreWorld::soldierMesh(const std::array<float, 18>& colors, std::s
     mesh->_setBounds(Aabb(Vector3(0,0,0.8f), Vector3(1,1,1.3f)), false);
     mesh->_setBoundingSphereRadius(2.6f);
     soldierMeshes_[key] = mesh;
+    ++soldierMeshBuilds_;
     return mesh;
+}
+
+void OgreWorld::prewarmSoldiers(const std::vector<std::array<float, 18>>& looks) {
+    std::string key;
+    for (const auto& colors : looks) soldierMesh(colors, key);
 }
 
 // One pooled item per soldier this frame; an item keeps its appearance, so a soldier takes a free item of its look.
