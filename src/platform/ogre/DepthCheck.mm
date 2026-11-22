@@ -18,6 +18,8 @@
 #include "core/Config.h"
 #include "gfx/SoldierGpu.h"
 #include "game/SoldierTypes.h"
+#include "FirstPerson.h"
+#include "core/Ragdoll.h"
 #include "OgreRoot.h"
 #include "OgreTextureGpuManager.h"
 #include <array>
@@ -344,6 +346,21 @@ void checkHeldGun(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, cons
         if (c.name.size() > 4 && c.name.compare(c.name.size() - 4, 4, "-hip") == 0) hipKey = key;
         if (c.partsMove && key == hipKey) throw std::runtime_error("Gun parts did not move: " + c.name);
         fx.check(c.name, gun.model, c.xf);
+    }
+    // The cull direction (C06 review): a one-sided quad drawn facing the eye shows; the same quad turned away draws
+    // nothing. A silhouette count alone cannot tell the two cull senses apart on a closed part.
+    for (bool facing : {true, false}) {
+        m3::Model quad;
+        const m3::V3 a{-0.05, -0.05, 0}, b{0.05, -0.05, 0}, c{0.05, 0.05, 0}, d{-0.05, 0.05, 0};
+        quad.quad(a, b, c, d, RGBA(200, 60, 60));
+        m3::Xform xf;
+        xf.t = {0, 0, 0.4};
+        if (!heldgun::facesEye(heldgun::build(quad), 0, xf)) xf.r = m3::Mat3::rotY(3.141592653589793);
+        if (!facing) xf.r = m3::Mat3::rotY(3.141592653589793) * xf.r;
+        world.setHeldGun(heldgun::build(quad), heldgun::nodePose(fx.view, xf, fx.unitsPerMetre));
+        const size_t px = fx.coverage(fx.frame());
+        std::cout << "one-sided quad " << (facing ? "facing" : "turned away") << ": " << px << " pixels" << std::endl;
+        if (facing ? px < 1000 : px != 0) throw std::runtime_error("Held item cull direction is wrong");
     }
     // Far more builds than the cache holds went through it: the first one was evicted and comes back as a new upload.
     const size_t before = world.heldGunUploads();
@@ -951,4 +968,366 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
     }
     if (!ok) throw std::runtime_error("Transparent ordering failed (see the lines marked FAIL)");
 }
+
+// C05: a stand-in viewmodel (a green box low and right in view space, 1 to 5 units ahead, its inner side in view)
+// against the world. Its pixels must not
+// change when a wall cuts through it, when the world's field of view zooms, or when a front effect (E06a) sits behind
+// it on screen; its outline must be where the viewmodel lens puts it.
+void checkViewmodel(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    MetalScreenshots capture(root, window);
+    w3d::View view;
+    view.ez = 50;
+    std::fill_n(view.sunCol, 3, 0.0f);
+    std::fill_n(view.ambOut, 3, 1.0f);
+    m3::Camera lens;
+    lens.f = view.w * 0.5 / std::tan(cfg::toRadians(75.0) * 0.5);   // legacy viewmodelCamera
+    lens.cx = view.w / 2.0;
+    lens.cy = view.h / 2.0;
+    w3d::MeshData gun;   // a box's (x, y, z) swapped to view space (x right, y up, z ahead): x 0.2..0.5, y -0.3..-0.1
+    gun.box(0.2f, 1.0f, -0.3f, 0.5f, 5.0f, -0.1f, 0x20e040, w3d::kPlastic, 0, false);
+    for (auto& v : gun.v) {
+        std::swap(v.y, v.z);
+        std::swap(v.ny, v.nz);
+    }
+    struct Box {
+        int pixels = 0, x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1;
+    };
+    auto green = [](const Image& image) {
+        Box b;
+        for (int y = 0; y < image.height; ++y)
+            for (int x = 0; x < image.width; ++x) {
+                const auto* p = &image.pixels[4 * (size_t(y) * image.width + x)];
+                if (p[1] > 80 && p[1] > 2 * p[0] && p[1] > 2 * p[2]) {
+                    ++b.pixels;
+                    b.x0 = std::min(b.x0, x), b.y0 = std::min(b.y0, y), b.x1 = std::max(b.x1, x), b.y1 = std::max(b.y1, y);
+                }
+            }
+        return b;
+    };
+    auto shot = [&](const std::string& name, const w3d::MeshData& walls, const w3d::MeshData& effects) {
+        world.setCamera(view);
+        world.setStatic(walls);
+        world.setDynamic(effects);
+        world.setViewmodel(gun, lens);
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image || !StbImages().writePng(directory + "/" + name + ".png", *image))
+            throw std::runtime_error("Viewmodel capture failed");
+        const Box b = green(*image);
+        std::cout << name << ": " << b.pixels << " gun pixels, box " << b.x0 << "," << b.y0 << " - " << b.x1 << ","
+                  << b.y1 << '\n';
+        return std::make_pair(b, std::move(*image));
+    };
+    bool ok = true;
+    auto expect = [&](bool pass, const std::string& what) {
+        ok = ok && pass;
+        if (!pass) std::cout << "FAIL: " << what << '\n';
+    };
+    const auto [clear, clearImage] = shot("clear", {}, {});
+    // Where the lens puts the box: its far inner corner (z = 5) bounds it left and top, its near outer corner (z = 1)
+    // right and bottom.
+    double lx, ty, rx, by;
+    firstperson::ogrePixel(lens, view, 0.2, -0.1, 5.0, lx, ty);
+    firstperson::ogrePixel(lens, view, 0.5, -0.3, 1.0, rx, by);
+    const double sx = double(clearImage.width) / view.w, sy = double(clearImage.height) / view.h;
+    std::cout << "lens outline " << lx * sx << "," << ty * sy << " - " << rx * sx << "," << by * sy << '\n';
+    // Within 1.5 px: a covered pixel's centre lies inside the edge, so the last row or column can end up to a pixel
+    // and a half short of the projected line.
+    expect(clear.pixels > 1000 && std::abs(clear.x0 - lx * sx) <= 1.5 && std::abs(clear.x1 - rx * sx) <= 1.5 &&
+               std::abs(clear.y0 - ty * sy) <= 1.5 && std::abs(clear.y1 - by * sy) <= 1.5,
+           "gun outline differs from the viewmodel lens");
+    // A wall 3 units ahead, inside the gun's 1 to 5 units (world near plane 2): the gun stays whole.
+    w3d::MeshData wall;
+    wall.box(53, -400, -100, 55, 400, 200, 0x905040, w3d::kConcrete, 0, false);
+    view.ex = 50;   // the eye 3 units from the wall face at x = 53
+    const auto [walled, walledImage] = shot("wall-through-gun", wall, {});
+    view.ex = 0;
+    expect(walled.pixels == clear.pixels && walled.x0 == clear.x0 && walled.y1 == clear.y1,
+           "a wall through the gun changed it");
+    // ADS-style zoom of the world: the world's focal doubles, the viewmodel lens does not.
+    view.focal *= 2;
+    const auto [zoomed, zoomedImage] = shot("world-zoomed", {}, {});
+    view.focal /= 2;
+    expect(zoomed.pixels == clear.pixels && zoomed.x0 == clear.x0 && zoomed.y0 == clear.y0,
+           "the world's field of view moved the gun");
+    // Leaning: the world rolls and zooms, the held items stay upright and unscaled (legacy drawHeldItems).
+    view.roll = 0.12;
+    view.rollZoom = 1.1;
+    const auto [leaning, leaningImage] = shot("leaning", {}, {});
+    view.roll = 0;
+    view.rollZoom = 1;
+    // The rolled camera and the counter-rolled node round differently along the edges (well under 0.5%).
+    expect(std::abs(leaning.pixels - clear.pixels) <= clear.pixels / 200 && std::abs(leaning.x0 - clear.x0) <= 1 &&
+               std::abs(leaning.y0 - clear.y0) <= 1 && std::abs(leaning.x1 - clear.x1) <= 1 &&
+               std::abs(leaning.y1 - clear.y1) <= 1,
+           "leaning rolled or scaled the gun");
+    // The same box uploaded once about its own centre and posed by the node (turned half a turn about the view axis,
+    // which maps the box onto itself): the same pixels, give or take rasterization of the moved triangles.
+    {
+        const w3d::MeshData posedGun = gun;
+        for (auto& v : gun.v) {
+            v.x -= 0.35f, v.y += 0.2f, v.z -= 3.0f;
+            v.x = -v.x, v.y = -v.y, v.nx = -v.nx, v.ny = -v.ny;   // undo the half turn the pose applies
+        }
+        m3::Xform pose;
+        pose.r = m3::Mat3::rotZ(cfg::kPi);
+        pose.t = {0.35, -0.2, 3.0};
+        world.setViewmodelPose(pose);
+        const auto [posed, posedImage] = shot("posed", {}, {});
+        world.setViewmodelPose(m3::Xform{});
+        gun = posedGun;
+        expect(std::abs(posed.pixels - clear.pixels) <= clear.pixels / 200 && std::abs(posed.x0 - clear.x0) <= 1 &&
+                   std::abs(posed.y1 - clear.y1) <= 1,
+               "the node pose did not match the posed mesh");
+    }
+    // A front effect (E06a sub-group 2) straight ahead, behind the gun on screen: the gun covers it.
+    w3d::MeshData effects;
+    {
+        worldeffects::Draw fx(effects, view);
+        Particle p(300, 0, 0, 100, 1, {255, 30, 30}, 400);   // reaches past the gun on screen
+        p.height01 = view.ez / cfg::WALL_WORLD_HEIGHT;
+        fx.particle(p);
+    }
+    const auto [covered, coveredImage] = shot("effect-behind-gun", {}, effects);
+    const size_t centre = 4 * (size_t((clear.y0 + clear.y1) / 2) * coveredImage.width + (clear.x0 + clear.x1) / 2);
+    int diff = 0;
+    for (size_t k = centre; k < centre + 3; ++k) diff = std::max(diff, std::abs(int(coveredImage.pixels[k]) - clearImage.pixels[k]));
+    std::cout << "effect behind gun: gun centre pixel difference " << diff << '\n';
+    expect(covered.pixels == clear.pixels && diff == 0, "a front effect drew over the gun");
+    // The wall and the effect are really there: they change the picture around the gun.
+    auto changed = [&](const Image& image) {
+        int n = 0;
+        for (size_t i = 0; i < image.pixels.size(); i += 4) {
+            int d = 0;
+            for (size_t k = i; k < i + 3; ++k) d = std::max(d, std::abs(int(image.pixels[k]) - clearImage.pixels[k]));
+            n += d > 20;
+        }
+        return n;
+    };
+    std::cout << "pixels changed around the gun: wall " << changed(walledImage) << ", effect " << changed(coveredImage)
+              << '\n';
+    expect(changed(walledImage) > clearImage.width * clearImage.height / 2, "the wall did not render");
+    expect(changed(coveredImage) > 5000, "the effect did not render");
+    world.setViewmodel({}, lens);
+    if (!ok) throw std::runtime_error("Viewmodel check failed");
 }
+
+// C03: three soldiers in one frame, each in a gameplay pose, against the same bodies skinned on the CPU (as C02); then
+// two appearances, whose region colours must show on the bodies.
+void checkSoldierPoses(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    const auto body = w3d::loadSoldierSkin("assets/models/soldier/body.mhsk");
+    if (body.empty()) throw std::runtime_error("Cannot load soldier bind mesh");
+    w3d::View view;
+    view.ez = 48;
+    std::fill_n(view.sunCol, 3, 0.0f);   // flat light: colours and silhouettes only
+    std::fill_n(view.ambOut, 3, 1.0f);
+    world.setCamera(view);
+    MetalScreenshots capture(root, window);
+    auto frame = [&] {
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image) throw std::runtime_error("Soldier capture failed");
+        return *image;
+    };
+    auto cpuSkin = [&](w3d::MeshData& out, const w3d::SkinActor& actor) {
+        const float c = std::cos(actor.facing), s = std::sin(actor.facing);
+        for (const auto& v : body) {
+            float p[3]{};
+            for (int k = 0; k < 4; ++k) {
+                const float* m = actor.bones.data() + 16 * v.bone[k];
+                for (int j = 0; j < 3; ++j) p[j] += v.weight[k] * (m[j] * v.x + m[4 + j] * v.y + m[8 + j] * v.z + m[12 + j]);
+            }
+            w3d::Vert o{};
+            o.x = actor.x + actor.height * (-s * p[0] + c * p[1]);
+            o.y = actor.y + actor.height * (c * p[0] + s * p[1]);
+            o.z = actor.z + actor.height * p[2];
+            o.nz = 1;
+            o.r = o.g = o.b = o.a = 255;
+            out.idx.push_back(uint32_t(out.v.size()));
+            out.v.push_back(o);
+        }
+    };
+    auto differs = [](const Image& a, const Image& b, size_t i) { return std::memcmp(&a.pixels[i], &b.pixels[i], 3) != 0; };
+    world.setStatic({});
+    world.setSoldiers({});
+    const auto clear = frame();
+    struct Set {
+        const char* name;
+        std::array<SoldierPose, 3> poses;
+    };
+    std::array<Set, 2> sets{};
+    sets[0].name = "crouch-aim-lean";
+    sets[0].poses[0].crouch = 1;                                           // crouched
+    sets[0].poses[1].raise = 1, sets[0].poses[1].aimPitch = 0.35;          // shouldered, aiming up
+    sets[0].poses[2].lean = 1, sets[0].poses[2].armed = false;             // leaning, hands empty
+    sets[1].name = "walk-run-idle";
+    sets[1].poses[0].walk = 0.8, sets[1].poses[0].speed01 = 0.5;           // walking
+    sets[1].poses[1].walk = 2.1, sets[1].poses[1].speed01 = 1, sets[1].poses[1].run = 1;   // running
+    sets[1].poses[2].idle = 3.7;                                           // standing, breathing
+    for (const Set& set : sets) {
+        std::vector<w3d::SkinActor> actors;
+        for (int i = 0; i < 3; ++i)
+            actors.push_back(soldiergpu::actor(set.poses[size_t(i)], {}, 230, float(-75 + 75 * i), 0, 0.4f + 0.5f * i, 100));
+        world.setSoldiers(actors);
+        const auto gpu = frame();
+        if (!StbImages().writePng(directory + "/" + set.name + ".png", gpu))
+            throw std::runtime_error("Cannot save soldier capture");
+        w3d::MeshData reference;
+        for (const auto& a : actors) cpuSkin(reference, a);
+        world.setSoldiers({});
+        world.setStatic(reference);
+        const auto cpu = frame();
+        world.setStatic({});
+        size_t both = 0, either = 0;
+        for (size_t i = 0; i < clear.pixels.size(); i += 4) {
+            const bool a = differs(clear, gpu, i), b = differs(clear, cpu, i);
+            both += a && b;
+            either += a || b;
+        }
+        std::cout << set.name << " matching silhouettes " << both << "/" << either << " (" << world.soldierItems()
+                  << " items, " << world.soldierMeshes() << " looks)" << std::endl;
+        if (either < 3000 || both < 0.99 * either) throw std::runtime_error("Soldier pose mismatch");
+    }
+    // Appearance: one soldier with every region red but the skin (region 5) green, one all blue.
+    std::array<float, 18> redGreen{}, blue{};
+    for (int r = 0; r < 6; ++r) {
+        redGreen[size_t(3 * r)] = r == 5 ? 0.1f : 0.85f;
+        redGreen[size_t(3 * r + 1)] = r == 5 ? 0.85f : 0.1f;
+        redGreen[size_t(3 * r + 2)] = 0.1f;
+        blue[size_t(3 * r)] = blue[size_t(3 * r + 1)] = 0.1f;
+        blue[size_t(3 * r + 2)] = 0.85f;
+    }
+    auto a = soldiergpu::actor(SoldierPose{}, {}, 230, -45, 0, 0, 100);
+    auto b = soldiergpu::actor(SoldierPose{}, {}, 230, 45, 0, 0, 100);
+    a.colors = redGreen;
+    b.colors = blue;
+    world.setSoldiers({a, b});
+    const auto looks = frame();
+    if (!StbImages().writePng(directory + "/looks.png", looks)) throw std::runtime_error("Cannot save soldier capture");
+    size_t red = 0, green = 0, blueCount = 0, other = 0;
+    for (size_t i = 0; i < clear.pixels.size(); i += 4) {
+        if (!differs(clear, looks, i)) continue;
+        const int r = looks.pixels[i], g = looks.pixels[i + 1], bl = looks.pixels[i + 2];
+        if (r > 2 * g && r > 2 * bl) ++red;
+        else if (g > 2 * r && g > 2 * bl) ++green;
+        else if (bl > 2 * r && bl > 2 * g) ++blueCount;
+        else ++other;
+    }
+    std::cout << "looks: red " << red << ", green (skin) " << green << ", blue " << blueCount << ", other " << other
+              << " (" << world.soldierMeshes() << " looks)" << std::endl;
+    if (red < 1000 || green < 50 || green > red / 2 || blueCount < 1000 || other > (red + green + blueCount) / 20)
+        throw std::runtime_error("Soldier appearance colours wrong");
+    world.setSoldiers({});
+}
+
+// C04: a body falling as its ragdoll steps on a flat floor, at three moments. Each frame's skin must match the same
+// palette skinned on the CPU, and every physics joint (projected) must lie on the drawn body.
+void checkRagdoll(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    const auto body = w3d::loadSoldierSkin("assets/models/soldier/body.mhsk");
+    if (body.empty()) throw std::runtime_error("Cannot load soldier bind mesh");
+    w3d::View view;
+    view.ez = 60;
+    view.pitch = -0.3;
+    std::fill_n(view.sunCol, 3, 0.0f);
+    std::fill_n(view.ambOut, 3, 1.0f);
+    world.setCamera(view);
+    MetalScreenshots capture(root, window);
+    auto frame = [&] {
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image) throw std::runtime_error("Ragdoll capture failed");
+        return *image;
+    };
+    struct Flat final : rag::World {
+        double floorAt(double, double) const override { return 0; }
+        bool solid(double, double, double) const override { return false; }
+    } floor;
+    const double tall = 0.52 * cfg::WALL_WORLD_HEIGHT;
+    rag::Ragdoll rd;
+    rd.start(200, 0, 0, 2.2, tall, 0);
+    rd.pushAll(-40, 25, 0);
+    world.setStatic({});
+    world.setSoldiers({});
+    const auto clear = frame();
+    int stepped = 0;
+    for (int at : {0, 20, 240}) {
+        for (; stepped < at; ++stepped) rd.step(1.0 / 60, floor);
+        const w3d::SkinActor a = soldiergpu::ragdoll(rd.p, SoldierLook{}, 200, 0, 0, float(tall));
+        world.setSoldiers({a});
+        const auto gpu = frame();
+        const std::string name = "step-" + std::to_string(at);
+        if (!StbImages().writePng(directory + "/" + name + ".png", gpu)) throw std::runtime_error("Cannot save capture");
+        w3d::MeshData reference;   // the same palette on the CPU (as checkSoldier)
+        for (const auto& v : body) {
+            float p[3]{};
+            for (int k = 0; k < 4; ++k) {
+                const float* m = a.bones.data() + 16 * v.bone[k];
+                for (int j = 0; j < 3; ++j) p[j] += v.weight[k] * (m[j] * v.x + m[4 + j] * v.y + m[8 + j] * v.z + m[12 + j]);
+            }
+            w3d::Vert o{};
+            o.x = a.x + a.height * p[1];
+            o.y = a.y + a.height * p[0];
+            o.z = a.z + a.height * p[2];
+            o.nz = 1;
+            o.r = o.g = o.b = o.a = 255;
+            reference.idx.push_back(uint32_t(reference.v.size()));
+            reference.v.push_back(o);
+        }
+        world.setSoldiers({});
+        world.setStatic(reference);
+        const auto cpu = frame();
+        world.setStatic({});
+        auto drawn = [&](const Image& im, size_t i) { return std::memcmp(&clear.pixels[i], &im.pixels[i], 3) != 0; };
+        size_t both = 0, either = 0;
+        for (size_t i = 0; i < clear.pixels.size(); i += 4) {
+            const bool g = drawn(gpu, i), c = drawn(cpu, i);
+            both += g && c;
+            either += g || c;
+        }
+        // Each joint near a body pixel (2400 x 1600 capture). Within 6 px where the bones are anchored (pelvis,
+        // chest, neck, shoulders, hips). The chained limbs only point at the others, and the ragdoll's proportions
+        // differ from the skin's (its forearm reaches 0.45 m to the hand on the rifle, the skin's 0.23 m; its
+        // shoulders are 5 cm wider), so elbows, knees, hands, feet and the head are reported and fail only beyond
+        // 60 px (a limb turned the wrong way). The headless test checks every limb's direction exactly.
+        int onBody = 0, joints = 0;
+        for (int j = 0; j < rag::GUN_BUTT; ++j) {
+            double sx, sy;
+            if (!w3d::project(view, rd.p[j].x, rd.p[j].y, rd.p[j].z, sx, sy)) continue;
+            ++joints;
+            const int px = int(sx * gpu.width / view.w), py = int(sy * gpu.height / view.h);
+            const bool anchored = j == rag::PELVIS || j == rag::NECK || j == rag::CHEST || j == rag::L_SHOULDER ||
+                                  j == rag::R_SHOULDER || j == rag::L_HIP || j == rag::R_HIP;
+            const int reach = anchored ? 6 : 60;
+            bool hit = false;
+            for (int dy = -reach; dy <= reach && !hit; ++dy)
+                for (int dx = -reach; dx <= reach && !hit; ++dx) {
+                    const int x = px + dx, y = py + dy;
+                    if (x >= 0 && y >= 0 && x < gpu.width && y < gpu.height)
+                        hit = drawn(gpu, 4 * (size_t(y) * gpu.width + x));
+                }
+            onBody += hit;
+            if (!anchored || !hit) {   // how far off: the nearest body pixel within 60 px
+                int best = 1 << 30;
+                for (int dy = -60; dy <= 60; ++dy)
+                    for (int dx = -60; dx <= 60; ++dx) {
+                        const int x = px + dx, y = py + dy;
+                        if (x >= 0 && y >= 0 && x < gpu.width && y < gpu.height && drawn(gpu, 4 * (size_t(y) * gpu.width + x)))
+                            best = std::min(best, dx * dx + dy * dy);
+                    }
+                if (best > 0)
+                    std::cout << "  joint " << j << " off the body by " << std::sqrt(double(best)) << " px" << std::endl;
+            }
+        }
+        std::cout << name << ": pelvis height " << rd.p[rag::PELVIS].z << ", matching silhouette " << both << "/" << either
+                  << ", joints on the body " << onBody << "/" << joints << std::endl;
+        if (either < 2000 || both < 0.99 * either || onBody != joints || joints != rag::GUN_BUTT)
+            throw std::runtime_error("Ragdoll body out of line with its physics");
+    }
+    if (rd.p[rag::PELVIS].z > 0.25 * tall) throw std::runtime_error("The body did not fall");
+    world.setSoldiers({});
+}
+}
+

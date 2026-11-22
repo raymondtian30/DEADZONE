@@ -13,5 +13,8 @@ void checkGroundMarks(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string&
 void checkEffects(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 void checkFloorSprites(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 void checkTransparency(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
+void checkSoldierPoses(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
+void checkRagdoll(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
+void checkViewmodel(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 void checkBillboardDepth(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 }

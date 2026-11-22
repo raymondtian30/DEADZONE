@@ -144,6 +144,10 @@ public:
     virtual void setPaint(const uint32_t*, int, int, float, int = 2) {} // stacked floor grids
     // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).
     virtual void setZones(const uint32_t*, int, int, float) {}   // stacked the same way: this floor, then the other
+    // C03: a sink that GPU-skins soldiers gets their bone palettes and colours (setSoldiers, every frame); their rifles
+    // come in the dynamic mesh. Otherwise nothing draws them in the world mesh.
+    virtual bool wantsSoldiers() const { return false; }
+    virtual void setSoldiers(const std::vector<SkinActor>&) {}
 };
 
 class WorldRenderer : public WorldMeshSink {

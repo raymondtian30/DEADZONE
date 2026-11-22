@@ -1,5 +1,6 @@
 #include "OgreWorld.h"
 
+#include "FirstPerson.h"
 #include "OgreSpace.h"
 #include "MaterialImages.h"
 #include "gfx/ProceduralMaterial.h"
@@ -108,6 +109,9 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
         resources.initialiseResourceGroup("DeadzoneWorld", false);
     }
     node_ = scene_.getRootSceneNode()->createChildSceneNode();
+    viewNode_ = scene_.getRootSceneNode()->createChildSceneNode();
+    posedNode_ = viewNode_->createChildSceneNode();
+    viewCamera_ = scene_.findCameraNoThrow(firstperson::kCamera);   // made by the workspace's owner (main.mm)
     scene_.setForwardClustered(true, worldlighting::kClusterWidth, worldlighting::kClusterHeight,
                                worldlighting::kClusterSlices, worldlighting::kMaxLamps, 0, 0, 5, 2000);
     // The sun (W07: set from the game's View each frame in setCamera).
@@ -235,12 +239,14 @@ void OgreWorld::ensureDatablock(const std::string& name) {
 
 OgreWorld::~OgreWorld() {
     destroyHeldGun();
-    if (soldierNode_) {
-        soldierNode_->detachAllObjects();
-        scene_.destroyItem(soldierItem_);
-        scene_.destroySceneNode(soldierNode_);
-        Ogre::MeshManager::getSingleton().remove(soldierMesh_);
+    for (SoldierSlot& slot : soldiers_) {
+        slot.node->detachAllObjects();
+        scene_.destroyItem(slot.item);
+        scene_.destroySceneNode(slot.node);
     }
+    soldiers_.clear();
+    for (auto& [look, mesh] : soldierMeshes_) Ogre::MeshManager::getSingleton().remove(mesh);
+    soldierMeshes_.clear();
     setModels({});   // instances and model meshes
     if (pbs_->getListener() == &grids_) pbs_->setListener(nullptr);
     for (auto* light : lamps_) {
@@ -253,6 +259,9 @@ OgreWorld::~OgreWorld() {
     scene_.destroyLight(sun_);
     scene_.destroySceneNode(sunNode_);
     clearStatic();
+    setViewmodel({}, lens_);
+    scene_.destroySceneNode(posedNode_);
+    scene_.destroySceneNode(viewNode_);
     for (auto& [name, g] : dynamic_)
         if (g.item) destroy(g.mesh, g.item);
     scene_.destroySceneNode(node_);
@@ -298,6 +307,8 @@ void OgreWorld::setLighting(const w3d::View& view) {
 
 void OgreWorld::setCamera(const w3d::View& view) {
     setLighting(view);
+    lastView_ = view;
+    placeViewmodel();
     const ogrespace::Basis b = ogrespace::cameraBasis(view);
     camera_.setPosition(vec(ogrespace::toOgre(view.ex, view.ey, view.ez)));
     camera_.setOrientation(Ogre::Quaternion(vec(b.right), vec(b.up), vec(b.back)));
@@ -306,6 +317,75 @@ void OgreWorld::setCamera(const w3d::View& view) {
     camera_.setFarClipDistance(Ogre::Real(view.farZ));
     camera_.setFrustumExtents(Ogre::Real(e.left), Ogre::Real(e.right), Ogre::Real(e.top), Ogre::Real(e.bottom),
                               Ogre::FET_TAN_HALF_ANGLES);
+}
+
+// C05: the first-person node and camera share the world camera's eye and axes (lean roll included); the camera has the
+// viewmodel lens's extents.
+void OgreWorld::placeViewmodel() {
+    const ogrespace::Basis b = ogrespace::cameraBasis(lastView_);
+    const Ogre::Vector3 eye = vec(ogrespace::toOgre(lastView_.ex, lastView_.ey, lastView_.ez));
+    const Ogre::Quaternion axes(vec(b.right), vec(b.up), vec(b.back));
+    viewNode_->setPosition(eye);
+    viewNode_->setOrientation(axes);
+    if (!viewCamera_) return;
+    viewCamera_->setPosition(eye);
+    viewCamera_->setOrientation(axes);
+    const ogrespace::Extents e = firstperson::extents(lens_, lastView_);
+    viewCamera_->setNearClipDistance(Ogre::Real(lens_.nearZ));
+    viewCamera_->setFarClipDistance(Ogre::Real(firstperson::kFar));
+    viewCamera_->setFrustumExtents(Ogre::Real(e.left), Ogre::Real(e.right), Ogre::Real(e.top), Ogre::Real(e.bottom),
+                                   Ogre::FET_TAN_HALF_ANGLES);
+}
+
+void OgreWorld::setViewmodel(const w3d::MeshData& viewSpace, const m3::Camera& lens) {
+    lens_ = lens;
+    worldgroups::Stats split;
+    auto groups = worldgroups::split(firstperson::toGroupSpace(viewSpace), split);
+    // Unchanged groups keep their meshes (most frames: the gun is rebuilt only when its parts change).
+    std::vector<Group> kept;
+    for (Group& old : viewmodel_) {
+        auto it = groups.find(old.datablock);
+        const bool same = it != groups.end() && it->second.verts.size() == old.cpu.verts.size() &&
+                          it->second.idx.size() == old.cpu.idx.size() &&
+                          std::memcmp(it->second.verts.data(), old.cpu.verts.data(),
+                                      old.cpu.verts.size() * sizeof(worldgroups::GpuVert)) == 0 &&
+                          std::memcmp(it->second.idx.data(), old.cpu.idx.data(), old.cpu.idx.size() * sizeof(uint32_t)) == 0;
+        if (same) {
+            groups.erase(it);
+            kept.push_back(std::move(old));
+        } else {
+            posedNode_->detachObject(old.item);
+            scene_.destroyItem(old.item);
+            Ogre::MeshManager::getSingleton().remove(old.mesh);
+        }
+    }
+    viewmodel_ = std::move(kept);
+    for (auto& [name, group] : groups) {
+        ensureDatablock(name);
+        Ogre::MeshPtr meshPtr = makeMesh("world/viewmodel/", name, group);
+        Ogre::Item* item = scene_.createItem(meshPtr);
+        item->setRenderQueueGroup(firstperson::kQueue);
+        item->setCastShadows(false);   // legacy: the held items are not in the world's shadow pass
+        // The E06 order inside the first-person queue too: a scope's glass after the gun, a muzzle effect after it.
+        if (name == "world/glass") item->getSubItem(0)->setRenderQueueSubGroup(kGlassSubGroup);
+        if (name == "world/effects") item->getSubItem(0)->setRenderQueueSubGroup(kFrontEffectsSubGroup);
+        posedNode_->attachObject(item);
+        viewmodel_.push_back({meshPtr, item, name, std::move(group)});
+    }
+    placeViewmodel();
+}
+
+void OgreWorld::setViewmodelPose(const m3::Xform& pose) {
+    double m[9], t[3];
+    firstperson::poseToNode(pose, m, t);
+    const Ogre::Matrix3 linear{Ogre::Real(m[0]), Ogre::Real(m[1]), Ogre::Real(m[2]), Ogre::Real(m[3]), Ogre::Real(m[4]),
+                               Ogre::Real(m[5]), Ogre::Real(m[6]), Ogre::Real(m[7]), Ogre::Real(m[8])};
+    Ogre::Matrix3 rotation;
+    Ogre::Vector3 scale, shear;
+    linear.QDUDecomposition(rotation, scale, shear);   // legacy poses rotate and scale; they do not shear
+    posedNode_->setOrientation(Ogre::Quaternion(rotation));
+    posedNode_->setScale(scale);
+    posedNode_->setPosition(Ogre::Real(t[0]), Ogre::Real(t[1]), Ogre::Real(t[2]));
 }
 
 void OgreWorld::destroy(Ogre::MeshPtr& mesh, Ogre::Item* item) {

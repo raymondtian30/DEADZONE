@@ -47,6 +47,7 @@
 #include "platform/ogre/OgreSpace.h"
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
+#include "platform/ogre/FirstPerson.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/ProceduralMaterial.h"
 #include "platform/ogre/MaterialImages.h"
@@ -8088,6 +8089,154 @@ TEST(ogre_hud_does_not_use_the_legacy_depth_buffers) {
     CHECK(doorHints == 1);
 }
 
+// C05: the OGRE first-person lens and view space (platform/ogre/FirstPerson.h) against legacy's viewmodel camera.
+TEST(ogre_first_person_lens_matches_the_legacy_viewmodel_projection) {
+    const m3::Camera lens = viewmodelCamera();
+    w3d::View world;   // the world view's own focal must not matter
+    world.focal = 1900;
+    for (const m3::V3 p : {m3::V3{0.2, -0.3, 1.0}, m3::V3{-0.5, 0.4, 2.5}, m3::V3{0.05, 0.0, 0.3}}) {
+        const m3::V3 legacy = m3::project(p, lens);
+        double px, py;
+        CHECK(firstperson::ogrePixel(lens, world, p.x, p.y, p.z, px, py));
+        CHECK_MSG(std::abs(px - legacy.x) < 1e-6 && std::abs(py - legacy.y) < 1e-6, "%.3f,%.3f vs %.3f,%.3f", px, py,
+                  legacy.x, legacy.y);
+        // Group space: toOgre of the mapped point is camera-local (x, y, -z).
+        float gx, gy, gz;
+        firstperson::toGroupSpace(p.x, p.y, p.z, gx, gy, gz);
+        const ogrespace::V3 local = ogrespace::toOgre(gx, gy, gz);
+        CHECK(std::abs(local.x - p.x) < 1e-6 && std::abs(local.y - p.y) < 1e-6 && std::abs(local.z + p.z) < 1e-6);
+    }
+    double px, py;
+    CHECK(!firstperson::ogrePixel(lens, world, 0, 0, lens.nearZ * 0.5, px, py));   // inside the near plane
+    // Legacy takes the lean roll and its zoom back off before it draws the held items: the zoom does not scale them.
+    world.roll = 0.12;
+    world.rollZoom = 1.1;
+    CHECK(firstperson::ogrePixel(lens, world, 0.2, -0.3, 1.0, px, py));
+    const m3::V3 legacy = m3::project({0.2, -0.3, 1.0}, lens);
+    CHECK(std::abs(px - legacy.x) < 1e-6 && std::abs(py - legacy.y) < 1e-6);
+    // A pose on the node equals the posed mesh: node(m, t) of the mapped point is the mapped posed point.
+    m3::Xform xf;
+    xf.r = m3::Mat3::rotY(0.4) * m3::Mat3::rotX(-0.2) * m3::Mat3::scale(1.2, 1.2, 1.2);
+    xf.t = {0.3, -0.25, 0.9};
+    double m[9], t[3];
+    firstperson::poseToNode(xf, m, t);
+    for (const m3::V3 p : {m3::V3{0.1, 0.02, -0.3}, m3::V3{-0.05, 0.0, 0.4}}) {
+        float gx, gy, gz;
+        firstperson::toGroupSpace(p.x, p.y, p.z, gx, gy, gz);
+        const ogrespace::V3 local = ogrespace::toOgre(gx, gy, gz);
+        const m3::V3 posed = xf.apply(p);
+        firstperson::toGroupSpace(posed.x, posed.y, posed.z, gx, gy, gz);
+        const ogrespace::V3 want = ogrespace::toOgre(gx, gy, gz);
+        const double got[3] = {m[0] * local.x + m[1] * local.y + m[2] * local.z + t[0],
+                               m[3] * local.x + m[4] * local.y + m[5] * local.z + t[1],
+                               m[6] * local.x + m[7] * local.y + m[8] * local.z + t[2]};
+        CHECK(std::abs(got[0] - want.x) < 1e-6 && std::abs(got[1] - want.y) < 1e-6 && std::abs(got[2] - want.z) < 1e-6);
+    }
+    // The first-person queue is a v2 queue after the world's default queue (10) and its sub-groups.
+    CHECK(firstperson::kQueue >= 200 && firstperson::kQueue < 225);
+}
+
+// C03: the Metal sink gets one skinned soldier per living enemy within the view distance (it has no CPU sprites for
+// the far ones, unlike legacy), posed and coloured as the legacy GPU renderer's, and each one's rifle in the dynamic
+// mesh.
+TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
+    GameTest t;
+    t.setMap({}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.addEnemy(1200, 1000, 3.1, bal::Personality::Cautious);
+    t.addEnemy(1000, 1300, 1.0, bal::Personality::Cautious);
+    t.addEnemy(2200, 1000, 0.0, bal::Personality::Cautious);   // beyond legacy's 850: OGRE has no sprite fallback
+    t.addEnemy(1000 + cfg::VIEW_DIST + 100, 1000, 0.0, bal::Personality::Cautious);   // beyond the view distance
+    t.addEnemy(1100, 900, 0.0, bal::Personality::Cautious).dead = true;
+    w3d::MeshData none, armed;
+    std::vector<w3d::SkinActor> actors = t.syncSoldiersInto(armed);
+    t.syncDynamicMeshInto(none);   // the same frame without a skinning sink
+    CHECK(actors.size() == 3);
+    if (actors.size() != 3) return;
+    CHECK(armed.v.size() > none.v.size() + 50);   // three rifles
+    for (size_t i = 0; i < 3; ++i) {
+        const Enemy& e = t.enemy(i);
+        const w3d::SkinActor& a = actors[i];
+        CHECK(std::abs(a.x - e.x) < 1e-3 && std::abs(a.y - e.y) < 1e-3 && std::abs(a.facing - e.facing) < 1e-3);
+        const w3d::SkinActor expect = soldiergpu::actor(SoldierPose{}, t.lookFor(e), 0, 0, 0, 0, 1);
+        CHECK(a.colors == expect.colors);
+    }
+    // Moving an enemy moves its palette's actor, not a rebuilt mesh: the bind mesh stays on the GPU.
+    t.enemy(0).x += 40;
+    actors = t.syncSoldiersInto(armed);
+    CHECK(actors.size() == 3 && std::abs(actors[0].x - t.enemy(0).x) < 1e-3);
+    // C04: a killed enemy stays, as a body along his ragdoll, with his dropped rifle; legacy draws bodies itself (CPU)
+    // and does not list them as drawn.
+    size_t listed = 0;
+    CHECK(t.legacySoldiers(listed) == 2 && listed == 2);   // within 850 and alive
+    const size_t before = armed.v.size();
+    t.kill(0);
+    CHECK(t.enemy(0).dead && t.enemy(0).rag.active);
+    actors = t.syncSoldiersInto(armed);
+    CHECK(actors.size() == 3);
+    CHECK(armed.v.size() + 20 > before);   // his rifle is still there, now lying
+    CHECK(t.legacySoldiers(listed) == 1 && listed == 1);
+}
+
+// C04: the skin laid along a falling ragdoll, frame after frame. Through the palette and the actor transform, the
+// torso is centred on its ragdoll segment with its right across the shoulders, and each limb starts at its parent's
+// joint and points at its ragdoll point.
+TEST(ogre_ragdoll_palette_keeps_the_skin_on_the_physics_joints) {
+    struct Flat final : rag::World {
+        double floorAt(double, double) const override { return 0; }
+        bool solid(double, double, double) const override { return false; }
+    } floor;
+    const double tall = 0.52 * cfg::WALL_WORLD_HEIGHT;
+    rag::Ragdoll body;
+    body.start(300, 200, 0, 0.7, tall, 0);
+    body.pushAll(30, -20, 0);
+    double worstCentre = 0, worstTurn = 0;
+    int frames = 0, segments = 0;
+    for (int step = 0; step < 240; ++step) {
+        body.step(1.0 / 60, floor);
+        if (step % 20) continue;
+        ++frames;
+        const w3d::SkinActor a = soldiergpu::ragdoll(body.p, SoldierLook{}, 300, 200, 0, float(tall));
+        for (float v : a.bones) CHECK(std::isfinite(v));
+        // Model point through bone `slot` and the actor (facing 0, C01: model (x, y, z) to world (y, x, z)).
+        auto world = [&](int slot, const float* q) {
+            const float* m = a.bones.data() + 16 * slot;
+            float p[3];
+            for (int r = 0; r < 3; ++r) p[r] = m[r] * q[0] + m[4 + r] * q[1] + m[8 + r] * q[2] + m[12 + r];
+            return m3::V3{a.x + a.height * p[1], a.y + a.height * p[0], a.z + a.height * p[2]};
+        };
+        float p0[3], p1[3];
+        int slot, parent, j0, j1;
+        for (int i = 0; soldiergpu::ragdollSegment(i, p0, p1, slot, parent, j0, j1); ++i) {
+            ++segments;
+            const m3::V3 w0 = world(slot, p0), w1 = world(slot, p1);
+            const m3::V3 r0{body.p[j0].x, body.p[j0].y, body.p[j0].z}, r1{body.p[j1].x, body.p[j1].y, body.p[j1].z};
+            if (parent < 0) {
+                // The torso: centred on its segment, along it, its right across the shoulders.
+                worstCentre = std::max(worstCentre, m3::length((w0 + w1) * 0.5 - (r0 + r1) * 0.5));
+                worstTurn = std::max(worstTurn, 1 - m3::dot(m3::normalized(w1 - w0), m3::normalized(r1 - r0)));
+                const float right[3] = {p0[0] + 1, p0[1], p0[2]};
+                const m3::V3 up = m3::normalized(r1 - r0);
+                m3::V3 across = m3::V3{body.p[rag::R_SHOULDER].x, body.p[rag::R_SHOULDER].y, body.p[rag::R_SHOULDER].z} -
+                                m3::V3{body.p[rag::L_SHOULDER].x, body.p[rag::L_SHOULDER].y, body.p[rag::L_SHOULDER].z};
+                across = m3::normalized(across - up * m3::dot(across, up));
+                worstTurn = std::max(worstTurn, 1 - m3::dot(m3::normalized(world(slot, right) - w0), across));
+            } else {
+                // A limb: it starts where its parent puts the joint and points at its ragdoll segment's far end.
+                worstCentre = std::max(worstCentre, m3::length(w0 - world(parent, p0)));
+                worstTurn = std::max(worstTurn, 1 - m3::dot(m3::normalized(w1 - w0), m3::normalized(r1 - w0)));
+            }
+        }
+    }
+    CHECK(frames == 12 && segments == 120);
+    CHECK_MSG(worstCentre < 1e-3 * tall, "the torso off its centre or a limb off its parent's joint by %.5f units",
+              worstCentre);
+    CHECK_MSG(worstTurn < 1e-5, "a segment turned off its ragdoll direction (1 - cos %.2e)", worstTurn);
+    // It fell: the pelvis is near the floor, not standing.
+    CHECK(body.p[rag::PELVIS].z < 0.25 * tall);
+}
+
 TEST(soldier_crouch_matches_mhsk_reference_vertex) {
     std::ifstream body("assets/models/soldier/body.mhsk", std::ios::binary);
     body.seekg(192 + 4976 * 52);
@@ -8174,6 +8323,47 @@ TEST(ogre_held_gun_node_matches_the_viewmodel_projection) {
     CHECK_MSG(std::abs(sight.x - 600) < 1.5 && std::abs(sight.y - 400) < 1.5, "sight at %.2f %.2f", sight.x, sight.y);
     const m3::V3 muzzle = m3::project(gunmodel::tiltedPose(hip.pitch, hip.yaw, 0, hip.pos, {}).apply(gun.muzzle), cam);
     CHECK(muzzle.x > 600 && muzzle.y > 400);
+}
+
+// C06 review: the GPU's cull direction rests on build()'s winding. Each triangle must wind counter-clockwise about its
+// polygon's outward normal (mirrored), two-sided polygons come as reversed pairs, and facesEye must agree with the
+// legacy rasteriser's per-polygon back-face test.
+TEST(ogre_held_gun_winding_matches_the_legacy_back_face_test) {
+    gunmodel::Params p;
+    p.weapon = loadout::SHOTGUN;
+    const gunmodel::Result gun = gunmodel::build(p);
+    const heldgun::Mesh mesh = heldgun::build(gun.model);
+    const gunmodel::Pose ads = gunmodel::adsPose(p.weapon, gun);
+    const m3::Xform xf = heldgun::pose(ads);
+    size_t at = 0, wrong = 0, pairs = 0, legacyMismatch = 0, tris = 0;
+    for (const m3::Poly3& poly : gun.model.polys) {
+        const m3::V3 c = [&] { m3::V3 sum{}; for (int k = 0; k < poly.n; ++k) sum = sum + xf.apply(poly.p[k]); return sum * (1.0 / poly.n); }();
+        const bool legacyFront = m3::dot(xf.r.mul(poly.normal), c * -1.0) > 0;
+        for (int i = 1; i + 1 < poly.n; ++i) {
+            const heldgun::Vert &a = mesh.v[at], &b = mesh.v[at + 1], &d = mesh.v[at + 2];
+            const double e1[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, e2[3] = {d.x - a.x, d.y - a.y, d.z - a.z};
+            const double cr[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+            const double area = std::sqrt(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+            const double along = cr[0] * poly.normal.x + cr[1] * poly.normal.y - cr[2] * poly.normal.z;
+            if (area > 1e-12 && along < -1e-9 * area) ++wrong;
+            if (area > 1e-9) {
+                ++tris;
+                legacyMismatch += heldgun::facesEye(mesh, at, xf) != legacyFront;
+            }
+            at += 3;
+            if (poly.twoSided) {
+                const heldgun::Vert &ra = mesh.v[at], &rb = mesh.v[at + 1], &rc = mesh.v[at + 2];
+                pairs += ra.x == a.x && rb.x == d.x && rc.x == b.x && ra.nx == -a.nx;
+                at += 3;
+            }
+        }
+    }
+    CHECK(at == mesh.v.size());
+    CHECK_MSG(wrong == 0, "%zu triangles wound against their normal", wrong);
+    CHECK_MSG(legacyMismatch * 200 < tris, "facesEye disagrees with legacy on %zu of %zu triangles", legacyMismatch, tris);
+    size_t twoSided = 0;
+    for (const m3::Poly3& poly : gun.model.polys) twoSided += poly.twoSided ? poly.n - 2 : 0;
+    CHECK(pairs == twoSided);
 }
 
 // C07: every weapon family's fixture states (reload, ammo check, inspection, recoil, bolt, attachment kits) build a

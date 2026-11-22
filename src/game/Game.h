@@ -1,6 +1,5 @@
 #pragma once
 
-#include "game/HeliMesh.h"
 #include <limits>
 #include <map>
 #include <algorithm>
@@ -31,6 +30,7 @@
 #include "core/Smoothing.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
+#include "game/HeliMesh.h"
 #include "game/SoldierTypes.h"
 #include "game/SoundKinds.h"
 #include "gfx/GunModels.h"
@@ -156,6 +156,8 @@ inline int soldierDetailFor(double heightPx) { return heightPx > 380 ? 2 : heigh
 // A body lying where its physics skeleton lies: `j` holds rag::POINT_COUNT joints in model space (one unit is the
 // soldier's height, y up, the feet's floor at y = 0). `weapon` as SoldierPose::weapon.
 m3::Model buildSoldierRagdollModel(const m3::V3* j, const SoldierLook& look, int detail, int weapon);
+// Its dropped rifle alone, in the same model space (C04: the OGRE body is skinned; its rifle is a dynamic mesh).
+m3::Model buildRagdollRifle(const m3::V3* j, int detail, int weapon);
 // A skeleton's world points in the model space of a soldier drawn at (ox, oy) facing 0 (world +x is model +z, world
 // +y is model +x), `tall` world units to one model unit.
 void ragdollToModel(const rag::Ragdoll& r, double ox, double oy, double tall, m3::V3* out);
@@ -1461,6 +1463,13 @@ private:
     std::vector<float> groundDepth;   // depth of the pixels pixDepth leaves open because they show this floor's ground
     mutable std::vector<float> floorDepth;   // pixDepth with the ground in it: hides a soldier on another floor
     mutable std::vector<const Enemy*> gpuSoldierActors; // live soldiers already drawn into the GPU world frame
+    // The soldiers a GPU world draws this frame (GameWorld3D.cpp): enemies within reach and, in third person, the
+    // player. With skins, each is a bone palette in `actors` and its rifle goes into `dynamic`; without, the whole
+    // CPU-posed model goes into `dynamic`. Each enemy drawn is listed in gpuSoldierActors.
+    // bodies (C04, OGRE only): dead enemies lying in their ragdolls are skinned along it too.
+    void appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins, double reach = 850.0,
+                        bool bodies = false) const;
+    std::vector<w3d::SkinActor> skinScratch_;   // syncDynamicMesh: the soldiers sent to the sink this frame
     mutable bool floorDepthFresh = false;
     const float* depthFor(bool otherFloor) const;   // pixDepth, or floorDepth for a soldier on another floor
     std::unique_ptr<w3d::WorldRenderer> gpu;

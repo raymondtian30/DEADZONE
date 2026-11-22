@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gfx/Model3D.h"
 #include "gfx/World3D.h"
 #include "gfx/HeldGunMesh.h"
 #include "WorldGroups.h"
@@ -7,6 +8,7 @@
 
 #include "OgreMesh2.h"
 
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -35,10 +37,25 @@ public:
     // Places the camera as the legacy renderer would for this view (eye, yaw, pitch, focal, off-centre axis), and
     // lights the world with its sun and sky light (setLighting).
     void setCamera(const w3d::View& view);
+    // C05: the first-person meshes (gun and hands later, C06), in m3 view space, drawn through the viewmodel lens in
+    // their own pass (FirstPerson.h). An empty mesh removes them. Uploaded only when the bytes change; the pose comes
+    // from setCamera, which moves them with the eye.
+    void setViewmodel(const w3d::MeshData& viewSpace, const m3::Camera& lens);
+    // The model-to-view pose of the meshes setViewmodel holds (identity: they are already in view space). Every
+    // frame, without re-uploading them.
+    void setViewmodelPose(const m3::Xform& pose);
+    size_t viewmodelItems() const { return viewmodel_.size(); }
     // W07: the game's sun direction and colour and the sky's hemisphere light, from the View (time of day, weather).
     void setLighting(const w3d::View& view);
     // C02: retain one bind mesh and update its palette and placement.
-    void setSoldier(const w3d::SkinActor& actor);
+    // C02/C03: GPU-skinned soldiers. One shared skeleton; one body mesh per appearance (the six region colours baked
+    // into its vertex colours, as legacy's uSkinColor picks them by region); one item per soldier, pooled and hidden
+    // when unused. Bones are set by hand from each actor's bind-to-pose palette.
+    bool wantsSoldiers() const override { return true; }
+    void setSoldiers(const std::vector<w3d::SkinActor>& actors) override;
+    void setSoldier(const w3d::SkinActor& actor) { setSoldiers({actor}); }
+    size_t soldierMeshes() const { return soldierMeshes_.size(); }
+    size_t soldierItems() const { return soldiers_.size(); }
     // C06: the gun in hand, its triangles (uploaded once per distinct build, a few builds cached) at a node pose.
     void setHeldGun(const heldgun::Mesh& mesh, const heldgun::NodePose& pose);
     void hideHeldGun();
@@ -108,9 +125,14 @@ private:
     Ogre::SceneNode* gunNode_ = nullptr;
     size_t gunUploads_ = 0;
     void destroyHeldGun();
-    Ogre::MeshPtr soldierMesh_;
-    Ogre::Item* soldierItem_ = nullptr;
-    Ogre::SceneNode* soldierNode_ = nullptr;
+    Ogre::MeshPtr soldierMesh(const std::array<float, 18>& colors, std::string& key);
+    std::map<std::string, Ogre::MeshPtr> soldierMeshes_;   // by appearance (the region colours as bytes)
+    struct SoldierSlot {
+        Ogre::Item* item = nullptr;
+        Ogre::SceneNode* node = nullptr;
+        std::string look;
+    };
+    std::vector<SoldierSlot> soldiers_;
     Ogre::Root& root_;
     Ogre::SceneManager& scene_;
     Ogre::Camera& camera_;
@@ -122,6 +144,13 @@ private:
     Ogre::SceneNode* sunNode_ = nullptr;
     Ogre::SceneNode* node_ = nullptr;
     std::vector<Group> static_;
+    std::vector<Group> viewmodel_;   // render queue firstperson::kQueue, under viewNode_
+    Ogre::Camera* viewCamera_ = nullptr;   // firstperson::kCamera; null when the workspace has no first-person pass
+    Ogre::SceneNode* viewNode_ = nullptr;   // follows the eye
+    Ogre::SceneNode* posedNode_ = nullptr;   // under viewNode_: the pose (setViewmodelPose)
+    m3::Camera lens_;
+    w3d::View lastView_;
+    void placeViewmodel();
     Ogre::MeshPtr makeMesh(const std::string& prefix, const std::string& datablock, const worldgroups::Group& group);
     struct ModelMeshes {
         std::vector<std::pair<Ogre::MeshPtr, std::string>> meshes;   // one per datablock group, with its datablock

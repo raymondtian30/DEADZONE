@@ -148,6 +148,30 @@ struct GameTest {
         sink.sprites = sprites;
         game.syncDynamicMesh(sink);
     }
+    // C03: the soldiers a skinning sink receives with the dynamic mesh (Game::syncDynamicMesh).
+    std::vector<w3d::SkinActor> syncSoldiersInto(w3d::MeshData& dynamic) {
+        struct Sink final : w3d::WorldMeshSink {
+            w3d::MeshData* out = nullptr;
+            std::vector<w3d::SkinActor> actors;
+            bool wantsSoldiers() const override { return true; }
+            void setSoldiers(const std::vector<w3d::SkinActor>& a) override { actors = a; }
+            void setStatic(const w3d::MeshData&) override {}
+            void setDynamic(const w3d::MeshData& m) override { *out = m; }
+        } sink;
+        sink.out = &dynamic;
+        game.syncDynamicMesh(sink);
+        return sink.actors;
+    }
+    SoldierLook lookFor(const Enemy& e) const { return lookForEnemy(e); }
+    // The legacy GPU renderer's soldiers (850 units, no bodies) and the enemies it lists as drawn.
+    size_t legacySoldiers(size_t& listed) {
+        std::vector<w3d::SkinActor> actors;
+        w3d::MeshData mesh;
+        game.gpuSoldierActors.clear();
+        game.appendSoldiers(actors, mesh, true);
+        listed = game.gpuSoldierActors.size();
+        return actors.size();
+    }
     void addZone(const IRect& r, ZoneType z) {
         game.zones.push_back({r, z});
         game.buildZoneGrid();

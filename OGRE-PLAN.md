@@ -309,13 +309,13 @@ Tracking: [#227](https://github.com/raymondtian30/DEADZONE/issues/227).
 
 - [x] **C01** Document skeleton/bone mapping and inverse-bind transforms → source pose matches a reference fixture.
 - [x] **C02** Upload one soldier body and skin weights → bind pose and one animated pose captured correctly.
-- [ ] **C03 — repeat per actor pose/appearance** Connect animation and gear transforms → walk/crouch/surrender and appearance fixtures inspected.
-- [ ] **C04** Drive OGRE bones from the existing ragdoll simulation → one death fixture has stable alignment with unchanged physics.
-- [ ] **C05** Add the first-person render queue/camera rules → weapon FOV, world depth and wall intersections explicitly tested. Use a later render queue ID, not the default queue: front effects (E06a) are in sub-group 2 of the default queue and would draw over a viewmodel there.
+- [x] **C03 — repeat per actor pose/appearance** Connect animation and gear transforms → walk/crouch/surrender and appearance fixtures inspected. Walk, run, idle, crouch, aim and lean, unarmed, and appearance checked ([captures](docs/ogre/C03-soldiers.jpg)). Surrender: not applicable, the game has no surrender pose (`handsUp` is the fast rope, C08/C09).
+- [x] **C04** Drive OGRE bones from the existing ragdoll simulation → one death fixture has stable alignment with unchanged physics. `soldiergpu::ragdoll`, `--ragdoll-check` ([captures](docs/ogre/C04-ragdoll.jpg)).
+- [x] **C05** Add the first-person render queue/camera rules → weapon FOV, world depth and wall intersections explicitly tested. Use a later render queue ID, not the default queue: front effects (E06a) are in sub-group 2 of the default queue and would draw over a viewmodel there. Done: `FirstPerson.h`, `OgreWorld::setViewmodel`, `--viewmodel-check` ([captures](docs/ogre/C05-first-person.jpg)).
 - [x] **C06** Upload one gun and its attachment transforms → hip/ADS captures agree with alignment metadata.
   - [ ] **C06b** Carry the gun's see-through sight glass (alpha 36–44 panes), emissive reticles, `layer` (hands under an aimed gun), weapon-skin patterns and gloss into the OGRE gun: split it into opaque, glass (blended, no depth write, like `world/glass`) and emissive submeshes. Add aimed red-dot and holo cases that compare colour inside the sight window. Must land before C06a drops the CPU raster (C06 review finding 1).
   - [ ] **C06c** Stop per-frame uploads while parts move: key builds on `Game::heldGunKey_` and keep the `heldgun::Mesh` next to `heldGun_`, and send one-off builds (reload, rack, slide) through one reused `BT_DYNAMIC_DEFAULT` buffer, keeping immutable cache entries for steady states (C06 review finding 4).
-  - [ ] **C06a** After C05, C06b and C06c land, drive `OgreWorld::setHeldGun` from the OGRE game frame (`viewmodelSetup()` pose, C05 render queue and viewmodel camera) and drop the HUD's CPU raster of the gun on that path. Keep the muzzle flash, laser beam and shell (still Canvas) aligned with it.
+  - [ ] **C06a** After C06b and C06c, put the gun into the game frame through C05's pass: submit each `heldGun()` build once with `OgreWorld::setViewmodel` (model space, `viewmodelCamera()` as the lens; reuse `heldgun::build`'s winding and back-face culling, which the shotgun needs when aimed), pose it every frame with `setViewmodelPose(viewmodelPose(...))`, light it like legacy (its own light, not world albedo noise or zones; see the C05 handoff), and drop the HUD's CPU raster of the gun on that path. Add a view-space-to-screen helper for the muzzle flash and laser start. Keep the muzzle flash, laser beam and shell (still Canvas) aligned with it.
 - [x] **C07 — repeat per weapon family** Port reload, inspection, recoil and moving parts → representative states and attachment combinations captured.
   - [x] **C07a** Carbine (M4).
   - [x] **C07b** AK.
@@ -330,8 +330,9 @@ Tracking: [#227](https://github.com/raymondtian30/DEADZONE/issues/227).
   - [x] **C08a** Thrown grenades (tumble in flight).
   - [x] **C08b** Melee weapons (`drawMelee`).
   - [x] **C08c** Helicopter and ropes (`drawHeli`, `drawRopes`).
+  - [ ] **C08e** Decide the helicopter's shadow. In OGRE the hull and ropes go into the dynamic plastic/fabric groups and cast sun shadows; legacy draws no heli shadow. Keep it (document it) or give the heli its own group with shadows off; the heli also stretches that group's bounds across the map (C08 review).
   - [ ] **C08d** The soldiers sliding down the fast ropes (`drawRopes` ropers) on the OGRE actor path (C03 poses, `roperPlace`).
-- [ ] **C09** Check third-person/civilian/distant/dead actor coverage → every prior CPU fallback has a verified OGRE path or documented blocker.
+- [ ] **C09** Check third-person/civilian/distant/dead actor coverage → every prior CPU fallback has a verified OGRE path or documented blocker. Known OGRE gaps after C03/C04: civilians, soldiers and bodies on other floors (`appendSoldiers` reads only `enemies`), rappelling soldiers, the fade-out of bodies (they pop out; `SkinActor` has no alpha), the hit flash, and per-region materials beyond the material id.
   - [ ] **C09a** Port the enemy awareness marker (`drawAlertMarker`; legacy draws it only after an `occluded` check) to OGRE. Attach it to the actor pose, depth-test it or gate it with line of sight, and hide it for actors on other floors (legacy `GameActorRender.cpp`, `drop == 0`). It is a stealth-readability gap: the Metal preview shows no awareness marker.
 - [ ] **C10** Obtain an actor/viewmodel subagent review → bone spaces, LODs, resource reuse and repeated uploads checked.
 
