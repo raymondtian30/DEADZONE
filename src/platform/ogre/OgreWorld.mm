@@ -193,6 +193,11 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         } else {
             bindProcedural(db, static_cast<w3d::Mat>(mat), wrap);
         }
+    } else if (name == "world/effects") {
+        db->setTransparency(1, Ogre::HlmsPbsDatablock::Fade);
+        auto depth = noCull();
+        depth.mDepthWrite = false;
+        db->setMacroblock(depth);
     } else if (name == "world/glass") {
         db->setRoughness(0.05f);
         db->setTransparency(0.35f, Ogre::HlmsPbsDatablock::Transparent);
@@ -330,7 +335,7 @@ void OgreWorld::setDynamic(const w3d::MeshData& mesh) {
             sub->mMaterialName = name;
             g.mesh->_setBounds(Ogre::Aabb::BOX_INFINITE, false);
             g.item = scene_.createItem(g.mesh);
-            g.item->setCastShadows(true);   // legacy draws the whole dynamic mesh, car glass too, into its shadow map (W09)
+            g.item->setCastShadows(name != "world/effects");
             node_->attachObject(g.item);
             ++dynamicAllocations_;
         }

@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E03 are complete. Next eligible block is E04.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E04 are complete. Next eligible block is E05.
 
 ## Dependency order and review checkpoints
 
@@ -665,3 +665,11 @@ Traced all source call sites of the three named helpers and the related pixel te
 ## E03 · Floor pickups, utilities and doors in shared depth
 
 The Metal build now receives dropped items, thrown utilities and doors as dynamic geometry (`worldsprites::append`/`doors` in `src/game/WorldSprites.h`), so the scene depth hides them instead of CPU clipping. This covers the current floor, the floor seen through a stair opening (with the below-floor material offset) and upper floors seen from the street. The door and pickup prompts on that path are projected with the shared `w3d::project` (`src/gfx/WorldProjection.h`). `build/fpsgame-ogre --floor-sprite-check build/e03` rendered the meshes from above and below a slab. Every probe changed 0 pixels through a solid slab and 49/49 through an opening, in both directions. See the [captures](docs/ogre/E03-floor-sprites.jpg). `make test` passed (446 tests, 0 failures), including the new headless live/stored floor-height test, and `make ogre` links. The Metal check was run by the previous session (Codex) against the committed sources; it was not rerun at handoff. Next block is E04.
+
+## E04 · Depth-tested transient effects · 2026-11-21
+
+OGRE submits player and enemy tracers, spent streaks, impact flashes and rings, debris, blood droplets, blast and smoke puffs, the predicted throw arc and markers, and the aiming sniper’s beam and glint as dynamic scene geometry. The effect material blends vertex opacity, tests opaque scene depth, and leaves depth writes and shadow casting disabled. Smoke uses the same seeded puff positions and inside-cloud veil as the classic renderer.
+
+`build/fpsgame-ogre --effects-check build/e04` captured moving and fading geometry at 2400 × 1600. Covering half the tracer changed its left/right pixel counts from 4,272/4,272 to 0/4,272. A solid wall and the expiry frame each yielded zero changed pixels for both the particle and the tracer. The headless simulation test checks live submission and removal across the effect categories (19 checks). The game, UI and sound suites passed (447, 14 and 3 tests respectively), and the E03 floor-sprite regression retained 0/49 covered/exposed pixels per probe on both floors. The last panel shows the normal game capture with `--layout 0 --seed 1 --frames 8 --blast`. [Metal captures](docs/ogre/E04-effects.jpg).
+
+Next eligible block is E05, ground marks. E06 covers ordering against other transparent surfaces.

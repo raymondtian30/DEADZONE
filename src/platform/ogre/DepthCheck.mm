@@ -3,6 +3,7 @@
 #include "OgreWorld.h"
 #include "StbImages.h"
 #include "game/WorldSprites.h"
+#include "game/WorldEffects.h"
 #include "gfx/WorldProjection.h"
 #include "OgreRoot.h"
 #include "OgreTextureGpuManager.h"
@@ -41,6 +42,79 @@ void checkBillboardDepth(Ogre::Root& root, Ogre::Window& window, OgreWorld& worl
             if (std::min(left, right) < 500) throw std::runtime_error("Missing unobstructed billboard");
         } else if (state == "solid" ? left + right != 0 : left > clearLeft / 100 || right < 0.98 * clearRight) {
             throw std::runtime_error("Billboard did not share the wall depth buffer");
+        }
+    }
+}
+
+// Compare two effect silhouettes against the same scene without effects. Track motion
+// and fading independently of the background colour, then cover half or all of the trail.
+void checkEffects(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    w3d::View view;
+    view.ez = 50;
+    world.setCamera(view);
+    MetalScreenshots capture(root, window);
+    auto frame = [&](const w3d::MeshData& mesh) {
+        world.setDynamic(mesh);
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image) throw std::runtime_error("Effect capture failed");
+        return std::move(*image);
+    };
+    struct Coverage {
+        int left = 0, right = 0, peak = 0;
+        double xsum = 0;
+    };
+    Coverage clear[2];
+    for (std::string state : {"initial", "moving", "partial", "solid", "expired"}) {
+        w3d::MeshData wall, effects;
+        if (state == "solid" || state == "partial")
+            wall.box(150, -100, -40, 160, state == "solid" ? 100 : 0, 150, 0x564031, w3d::kConcrete);
+        world.setStatic(wall);
+        const auto baseline = frame({});
+        const double age = state == "moving" ? 0.5 : state == "expired" ? 1 : 0;
+        Particle p(300, -25 + age * 100, 0, 100, 1, {20, 255, 40}, 24);
+        p.age = age;
+        p.height01 = 70 / cfg::WALL_WORLD_HEIGHT;
+        worldeffects::Draw fx(effects, view);
+        fx.particle(p);
+        fx.streak(300, 50 + age * 40, 30 / cfg::WALL_WORLD_HEIGHT, cfg::kPi / 2, 100, 30 / cfg::WALL_WORLD_HEIGHT,
+                  1 - age);
+        const auto image = frame(effects);
+        if (!StbImages().writePng(directory + "/" + state + ".png", image))
+            throw std::runtime_error("Could not save effect capture");
+        Coverage bands[2];
+        for (int y = 0; y < image.height; ++y) {
+            auto& band = bands[y < image.height / 2 ? 0 : 1];
+            for (int x = 0; x < image.width; ++x) {
+                const size_t i = 4 * (y * image.width + x);
+                int diff = 0;
+                for (size_t c = i; c < i + 3; ++c)
+                    diff = std::max(diff, std::abs(int(image.pixels[c]) - baseline.pixels[c]));
+                if (diff < 8) continue;
+                ++(x < image.width / 2 ? band.left : band.right);
+                band.xsum += x;
+                band.peak = std::max(band.peak, diff);
+            }
+        }
+        for (int i = 0; i < 2; ++i) {
+            auto& b = bands[i];
+            const int total = b.left + b.right;
+            const double center = b.xsum / std::max(1, total);
+            std::cout << state << (i ? " tracer " : " particle ") << b.left << "/" << b.right << " center " << center
+                      << " peak " << b.peak << '\n';
+            if (state == "initial") {
+                clear[i] = b;
+                if (total < 50) throw std::runtime_error("Missing effect");
+            } else if (state == "moving") {
+                const double previous = clear[i].xsum / (clear[i].left + clear[i].right);
+                if (total < 30 || center <= previous + 10 || b.peak >= clear[i].peak)
+                    throw std::runtime_error("Effect failed to move and fade");
+            } else if (state == "partial") {
+                if (b.left || (i ? b.right < clear[i].right * 0.95 : b.right != 0))
+                    throw std::runtime_error("Wall edge failed to clip effects");
+            } else if (total)
+                throw std::runtime_error("Hidden or expired effect remained visible");
         }
     }
 }

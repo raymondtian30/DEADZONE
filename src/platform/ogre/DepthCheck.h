@@ -4,6 +4,7 @@
 namespace Ogre { class Root; class Window; }
 namespace platform {
 class OgreWorld;
+void checkEffects(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 void checkFloorSprites(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 void checkBillboardDepth(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 }

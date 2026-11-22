@@ -12483,3 +12483,71 @@ TEST(ogre_world_sprites_follow_live_and_stored_floor_state) {
     t.itemDrops().pop_back();
     CHECK(std::abs(crossHeight(true) - (4.25 - cfg::WALL_WORLD_HEIGHT - 0.5)) < 0.001);
 }
+
+TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
+    GameTest t(0, 1);
+    auto effects = [&](bool sprites = true) {
+        w3d::MeshData mesh;
+        t.syncDynamicMeshInto(mesh, sprites);
+        std::vector<w3d::Vert> vertices;
+        for (const auto& v : mesh.v)
+            if (v.mat == w3d::kEffect) vertices.push_back(v);
+        return vertices;
+    };
+    t.particles().emplace_back(250, 40, 10, 20, 0.5, RGBA(250, 80, 10), 6);
+    CHECK(effects(false).empty());
+    auto start = effects();
+    t.stepEffects(0.25);
+    auto moved = effects();
+    CHECK(!start.empty() && moved.size() == start.size());
+    CHECK(moved.front().x == start.front().x + 2.5 && moved.front().y == start.front().y + 5);
+    CHECK(moved.front().a > 0 && moved.front().a < start.front().a);
+    t.particles().front().blood = true;
+    CHECK(effects().size() == 4); // velocity-aligned droplet
+    t.stepEffects(0.3);
+    CHECK(effects().empty());
+
+    t.addFireball(250, 40);
+    t.impacts().emplace_back(250, 40);
+    auto impact = effects(); // blast has zero radius at birth
+    t.stepEffects(0.1);
+    CHECK(!impact.empty() && effects().size() > impact.size());
+    t.stepEffects(0.2);
+    CHECK(t.impacts().empty() && !effects().empty());
+    t.stepEffects(1.4);
+    CHECK(effects().empty());
+    t.smokes().push_back({250, 40, 1, 0, 7});
+    CHECK(!effects().empty());
+    t.smokes().front().level = 1;
+    CHECK(effects().empty());
+    t.smokes().clear();
+
+    t.bullets().emplace_back(200, 30, 0);
+    t.bullets().back().x += 60;
+    CHECK(!effects().empty());
+    t.bullets().clear();
+    t.enemyBullets().push_back(Bullet::enemyShot(200, 30, 0));
+    t.enemyBullets().back().x += 20;
+    CHECK(!effects().empty());
+    t.enemyBullets().clear();
+    SpentStreak tail;
+    tail.x = 200;
+    tail.y = 30;
+    tail.len = 40;
+    t.spentStreaks().push_back(tail);
+    CHECK(!effects().empty());
+    t.stepEffects(tail.life);
+    CHECK(effects().empty());
+    t.setPreview(true);
+    CHECK(!effects().empty());
+    t.setPreview(false);
+    CHECK(effects().empty());
+    Rng rng(5);
+    t.enemies().emplace_back(200, 30, rng);
+    auto& sniper = t.enemies().back();
+    sniper.type = EnemyType::Sniper;
+    sniper.aimT = bal::SNIPER_AIM_TIME;
+    CHECK(!effects().empty());
+    sniper.dead = true;
+    CHECK(effects().empty());
+}

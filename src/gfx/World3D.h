@@ -22,7 +22,8 @@ enum Mat : uint8_t {
     kFoliage,   // leaf cards: a cluster of leaves cut out by the texture's alpha (MeshData::card)
     kBark,      // tree trunks and branches
     kRockSoil,  // scanned rocky outdoor ground
-    kMatCount
+    kMatCount,
+    kEffect = 63   // Transient scene geometry, outside the world texture table.
 };
 
 struct Vert {

@@ -89,6 +89,7 @@ struct Stats {
 
 inline std::string key(const w3d::Vert& v) {
     const int mat = static_cast<int>(v.mat + 0.5f) & 63;
+    if (mat == w3d::kEffect) return "world/effects";
     if (mat == w3d::kGlass) return "world/glass";
     if (mat == w3d::kFoliage) return "world/foliage";
     auto path = [](float layerF) {

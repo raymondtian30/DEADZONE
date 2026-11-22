@@ -7,6 +7,7 @@
 #include "core/PerfStats.h"
 #include "game/Game.h"
 #include "game/WorldSprites.h"
+#include "game/WorldEffects.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/WorldModel.h"
 #include "world/Materials.h"
@@ -2034,9 +2035,65 @@ bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
     return true;
 }
 
+void Game::appendWorldEffects(w3d::MeshData& mesh) const {
+    w3d::View view;
+    fillWorldCamera(view);
+    worldeffects::Draw fx(mesh, view);
+    for (const SmokeCloud& cloud : smokes) {
+        if (cloud.level != curLevel || cloud.done()) continue;
+        cloud.forEachPuff([&](double x, double y, double h, double radius, double alpha, int shade) {
+            const int grey = 150 + shade;
+            fx.puff({x, y, h * kH}, radius, {grey, grey + 2, grey + 6}, alpha, 0.86);
+        });
+    }
+    for (const auto& f : fireballs) fx.blast(f.x, f.y, f.t, f.size);
+    for (const auto& p : particles) fx.particle(p);
+    for (const auto& hit : impacts) {
+        const double f = std::clamp(1 - hit.age / 0.25, 0.0, 1.0);
+        const m3::V3 center{hit.x, hit.y, hit.height01 * kH};
+        fx.puff(center, 2 + 8 * f, pal::TracerCore, f);
+        fx.ring(center, 10 + 10 * (1 - f), pal::TracerGlow, f, false);
+    }
+    for (const Bullet& b : bullets) {
+        bool fromGun = false;
+        const double len = streakLength(b, b.x, b.y, fromGun);
+        const double tailH = fromGun ? b.oh : b.height01 - b.vVel * len / std::max(1.0, b.speed);
+        fx.streak(b.x, b.y, b.height01, b.angle, len, tailH, b.trail);
+    }
+    for (const SpentStreak& s : spentStreaks)
+        fx.streak(s.x, s.y, s.h, s.angle, s.len, s.tailH, s.alpha * (1 - s.age / std::max(0.01, s.life)));
+    for (const Bullet& b : enemyBullets) {
+        const m3::V3 head{b.x, b.y, b.height01 * kH};
+        fx.line({b.px, b.py, head.z}, head, 1.5, {255, 70, 35}, 0.8);
+        fx.puff(head, 2.5, pal::White, 1);
+    }
+
+    for (const Enemy& e : enemies) {
+        if (e.type != EnemyType::Sniper || e.dead || e.aimT <= bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN) continue;
+        const double k = std::min(1.0, e.aimT / bal::SNIPER_AIM_TIME);
+        const double pulse = 0.75 + 0.25 * std::sin(timeNow * 18);
+        const m3::V3 scope{e.x + 8 * std::cos(e.facing), e.y + 8 * std::sin(e.facing), (standZ(e) + 0.52 * 0.86) * kH};
+        fx.line(scope, {player.x, player.y, (eyeFrac() - 0.1) * kH}, 0.45, {255, 40, 30}, 0.44 * k);
+        fx.puff(scope, 6 * k * pulse, {255, 250, 225}, k * pulse);
+    }
+    if (traj.size() < 2) return;
+    const RGBA col = player.utilSel == loadout::UTIL_FRAG    ? RGBA(255, 96, 70)
+                     : player.utilSel == loadout::UTIL_FLASH ? RGBA(255, 236, 140)
+                     : player.utilSel == loadout::UTIL_SMOKE ? RGBA(200, 204, 210)
+                                                             : RGBA(120, 230, 140);
+    auto point = [](const TrajPt& p) { return m3::V3{p.x, p.y, p.h * kH}; };
+    for (size_t i = 1; i < traj.size(); ++i)
+        fx.line(point(traj[i - 1]), point(traj[i]), 0.8, col, 0.8 - 0.35 * i / traj.size());
+    for (const auto& bounce : trajBounces) fx.puff(point(bounce), 3.5, col, 1);
+    const m3::V3 landing{trajLanding.x, trajLanding.y, trajLandingH * kH + 0.8};
+    fx.ring(landing, 26, col, 0.9, true);
+    fx.puff(landing, 2.5, col, 1);
+}
+
 void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
     buildDynamicMesh(gpuDynamic);
     if (sink.wantsWorldSprites()) {
+        appendWorldEffects(gpuDynamic);
         worldsprites::append(gpuDynamic, itemDrops, grenades, 0, player.angle, timeNow);
         if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
             const auto& level = levels[static_cast<size_t>(otherLevel)];

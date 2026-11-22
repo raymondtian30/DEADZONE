@@ -292,7 +292,7 @@ Tracking: [#226](https://github.com/raymondtian30/DEADZONE/issues/226).
 - [x] **E01** Inventory every `occluded`, `depthFor` and `restoreNearer` consumer → each has an assigned 3D replacement. [Consumer inventory](docs/ogre/E01-depth-consumers.md).
 - [x] **E02** Implement one depth-tested billboard fixture → solid-wall occlusion and partial coverage captured.
 - [x] **E03 — repeat per pickup/door/sprite category** Replace one CPU-clipped drawing path → fixture verifies visibility above/below floors. [Captures](docs/ogre/E03-floor-sprites.jpg).
-- [ ] **E04 — repeat per tracer/particle category** Port one effect to GPU geometry/particles → motion, lifetime and depth checked.
+- [x] **E04 — repeat per tracer/particle category** Port one effect to GPU geometry/particles → motion, lifetime and depth checked. [Metal captures](docs/ogre/E04-effects.jpg).
 - [ ] **E05 — repeat per footprint/decal category** Port one ground mark → floor attachment, slope and overlap inspected.
 - [ ] **E06** Test transparent ordering around glass, water and particles → representative near/far intersections recorded.
 - [ ] **E07** Remove continuous scene color/depth readback from the OGRE frame path → code inspection and runtime trace show no per-frame readback dependency.

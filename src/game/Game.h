@@ -1120,6 +1120,7 @@ private:
                       int clipY0 = 0, int clipY1 = cfg::HEIGHT);
     int capRgb(int wallIdx, int wx, int wy) const;
     void restoreNearer(Canvas& g, double x0, double y0, double x1, double y1, double depth, bool otherFloor = false);
+    void appendWorldEffects(w3d::MeshData& mesh) const;
     void drawParticles(Canvas& g) const;
 public:
     // Height on screen a wall-high thing at this depth would have. Grows like the walls do all the way in, so a
@@ -1130,7 +1131,8 @@ public:
     // Does a soldier's body (middle at screenX, feet at feetY, this tall) reach into the round scope window of radius lensR?
 private:
     void drawFireballs(Canvas& g) const;
-    void drawSmoke(Canvas& g) const;   // the smoke clouds, as puffs in the sprite pass, and a grey veil from inside one
+    void drawSmoke(Canvas& g) const;
+    void drawSmokeVeil(Canvas& g) const;
     void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;
     void drawItemDrops(Canvas& g) const;

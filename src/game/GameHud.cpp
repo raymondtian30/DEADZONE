@@ -101,6 +101,7 @@ void Game::drawHeldItems(Canvas& g) {
 }
 
 void Game::drawHUD(Canvas& g, bool sharedDepth) {
+    if (sharedDepth && !smokes.empty()) drawSmokeVeil(g);
     hudFont(g);
 
     if (settings_.classicHud()) {

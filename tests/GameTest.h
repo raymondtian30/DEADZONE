@@ -824,6 +824,19 @@ struct GameTest {
         }
         return 80.0;
     }
+    std::vector<Particle>& particles() { return game.particles; }
+    void stepEffects(double dt) { game.updateEffects(dt); }
+    void addFireball(double x, double y) { game.fireballs.push_back({x, y, 0, 1}); }
+    void setPreview(bool active) {
+        game.traj.clear();
+        game.trajBounces.clear();
+        if (active) {
+            game.traj = {{200, 30, 0.3}, {230, 45, 0.5}, {260, 50, 0.01}};
+            game.trajBounces.push_back(game.traj[1]);
+            game.trajLanding = {260, 50};
+            game.trajLandingH = 0.01;
+        }
+    }
     std::vector<SpentStreak>& spentStreaks() { return game.spentStreaks; }
     static double streakLength(const Bullet& b, bool& fromGun) { return Game::streakLength(b, b.x, b.y, fromGun); }
     void shoot() {

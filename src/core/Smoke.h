@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "core/Balance.h"
+#include "core/Config.h"
 
 // A smoke grenade's cloud on the floor: it swells for SMOKE_GROW seconds, hangs, and thins out over the last
 // SMOKE_FADE of SMOKE_DURATION. Sight through it is cut by how much smoke the line passes through.
@@ -24,6 +25,27 @@ struct SmokeCloud {
         const double out = std::max(0.0, std::min(1.0, (bal::SMOKE_DURATION - age) / bal::SMOKE_FADE));
         return in * out;
     }
+    template<class Emit> void forEachPuff(Emit emit) const {
+        const double R = radius(), dens = density();
+        unsigned s = seed * 2654435761u + 12345u;
+        auto rnd = [&]() {
+            s = s * 1664525u + 1013904223u;
+            return static_cast<double>((s >> 8) & 0xffffff) / 16777216.0;
+        };
+        constexpr int kPuffs = 26;
+        for (int k = 0; k < kPuffs; k++) {
+            // Spread over the disc (more toward the middle), turning slowly and rising a little as it ages.
+            const double ang = rnd() * 2 * cfg::kPi + age * (0.05 + 0.04 * rnd());
+            const double rad = R * 0.82 * std::sqrt(rnd());
+            const double px = x + std::cos(ang) * rad, py = y + std::sin(ang) * rad;
+            const double h = 0.12 + 0.62 * rnd() + 0.04 * std::sin(age * 0.4 + k);
+            const double pr = R * (0.32 + 0.22 * rnd());
+            const double alpha = dens * (0.55 + 0.25 * rnd());
+            const int shade = static_cast<int>(rnd() * 22);
+            emit(px, py, h, pr, alpha, shade);
+        }
+    }
+
     bool done() const { return age >= bal::SMOKE_DURATION; }
 };
 

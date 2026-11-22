@@ -216,9 +216,17 @@
 @end
 @end
 
-@property( dz_fixture_fog && !hlms_shadowcaster )
+@property( !hlms_shadowcaster )
 @piece( custom_ps_posExecution )
+    @property( hlms_colour && hlms_uv_count1 && hlms_alphablend )
+    if (inPs.dzMat == 63.0) {
+        outPs_colour0.xyz = midf3_c(pow(float3(inPs.dzColour.xyz), float3(2.2)));
+        outPs_colour0.w = inPs.dzColour.w;
+    }
+    @end
+    @property( dz_fixture_fog )
     float dzFogWeight = min(passBuf.dzGrid1.y, length(inPs.pos) * passBuf.dzFog.w);
     outPs_colour0.xyz = mix(outPs_colour0.xyz, midf3_c(pow(passBuf.dzFog.rgb, float3(2.2))), midf_c(dzFogWeight));
+    @end
 @end
 @end
