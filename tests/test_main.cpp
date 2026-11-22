@@ -8179,6 +8179,119 @@ TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
     CHECK(t.legacySoldiers(listed) == 1 && listed == 1);
 }
 
+// C09c/C09b: a soldier just hit turns white for a moment (legacy pose.flash: the skin), and a body fades out over its
+// last seconds (bal::bodyFade) instead of popping out.
+TEST(ogre_sink_flashes_a_hit_soldier_and_fades_an_old_body) {
+    GameTest t;
+    t.setMap({}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.addEnemy(1300, 1000, 3.1, bal::Personality::Cautious);
+    t.addEnemy(1000, 1300, 1.0, bal::Personality::Cautious);
+    w3d::MeshData mesh;
+    std::vector<w3d::SkinActor> actors = t.syncSoldiersInto(mesh);
+    CHECK(actors.size() == 2);
+    if (actors.size() != 2) return;
+    CHECK(actors[0].alpha == 1.0f && actors[1].alpha == 1.0f);
+    const std::array<float, 18> plain = actors[0].colors;
+    t.enemy(0).flash = 0.1;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);
+    CHECK(plain[15] < 1.0f || plain[16] < 1.0f || plain[17] < 1.0f);
+    CHECK(std::equal(plain.begin(), plain.begin() + 15, actors[0].colors.begin()));   // only the skin
+    t.enemy(0).flash = 0;
+    t.kill(1);
+    Enemy& body = t.enemy(1);
+    body.deathT = 1;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(actors.size() == 2 && actors[1].alpha == 1.0f);
+    body.deathT = body.bodyLife - bal::BODY_FADE_TIME / 2;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(actors.size() == 2 && std::abs(actors[1].alpha - 0.5f) < 1e-3f);
+    body.deathT = body.bodyLife;   // faded away: not sent at all
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(actors.size() == 1);
+}
+
+// C09a/C09e: the awareness mark sits over a soldier's head through the world camera, only while some of him is in
+// sight and he is alive; a sniper taking aim shows his glint once the aim has built far enough.
+TEST(ogre_frame_marks_aware_soldiers_and_a_sniper_glint) {
+    GameTest t;
+    t.setMap({{1580, 1150, 40, 300}}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.addEnemy(1400, 1000, cfg::kPi, bal::Personality::Cautious);
+    t.addEnemy(1800, 1300, cfg::kPi, bal::Personality::Cautious);   // behind the wall
+    t.addEnemy(600, 1000, 0, bal::Personality::Cautious);           // behind you
+    Enemy& seen = t.enemy(0);
+    auto marks = t.actorMarks();
+    CHECK(marks.size() == 1);
+    if (marks.size() != 1) return;
+    CHECK(marks[0].enemy == &seen);
+    CHECK_MSG(std::abs(marks[0].x - cfg::WIDTH / 2.0) < 4, "mark at x %.1f", marks[0].x);
+    CHECK(marks[0].bodyH > 20 && marks[0].top < cfg::HEIGHT / 2.0);
+    CHECK(!marks[0].glint);
+    const double far = marks[0].bodyH;
+    seen.x = 1200;   // nearer: bigger
+    marks = t.actorMarks();
+    CHECK(marks.size() == 1 && marks[0].bodyH > far * 1.5);
+    // A sniper taking aim glints below the top of his head; not before his aim has built.
+    seen.type = EnemyType::Sniper;
+    seen.aimT = bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN * 0.5;
+    marks = t.actorMarks();
+    CHECK(marks.size() == 1 && !marks[0].glint);
+    seen.aimT = bal::SNIPER_AIM_TIME;
+    marks = t.actorMarks();
+    CHECK(marks.size() == 1 && marks[0].glint && marks[0].aim == 1.0);
+    CHECK(marks.size() == 1 && marks[0].gy > marks[0].top && std::abs(marks[0].gx - marks[0].x) < 4);
+    t.kill(0);
+    CHECK(t.actorMarks().empty());
+}
+
+// C09d: soldiers on other floors, as legacy drawEnemies shows them on a GPU frame: up an upper floor, those in the
+// street a storey below (outside the building), and a soldier on his way to this floor walking the flight.
+TEST(ogre_sink_shows_soldiers_on_other_floors) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) return;
+    std::unique_ptr<GameTest> t(tp);
+    Stair up{};
+    for (const Stair& s : t->stairs()) {
+        if (s.up) up = s;
+    }
+    t->climb(up);
+    CHECK(t->level() != 0 && t->levelKind() == 1);
+    t->clearAllSoldiers();
+    const IRect f = t->footprint();
+    const float sx = float(f.x - 300.0), sy = float(f.y + f.height / 2.0);
+    Rng rng(3);
+    t->groundEnemies().push_back(Enemy(sx, sy, rng));
+    w3d::MeshData mesh;
+    std::vector<w3d::SkinActor> actors = t->syncSoldiersInto(mesh);
+    const float storey = float(cfg::WALL_WORLD_HEIGHT) + 0.5f;
+    bool below = false;
+    for (const auto& a : actors) below = below || (std::abs(a.x - sx) < 1e-3f && std::abs(a.z + storey) < 1e-3f);
+    CHECK_MSG(below, "%zu actors, none a storey below in the street", actors.size());
+    // He comes up (or down) the flight: drawn at the height of the treads under him.
+    t->groundEnemies().clear();
+    const Stair st = t->stairs()[0];
+    Transit tr{Enemy(0, 0, rng), t->level(), 0, {0, 0}, {0, 0}, false};
+    tr.arrive = t->stairExitHere(st);
+    Enemy w = tr.enemy;
+    double rise = 0;
+    for (double left = 10; left >= 0; left -= 0.05) {
+        tr.t = left;
+        if (t->transitOnFlight(tr, w, rise) && std::fabs(rise) > 0.3 && std::fabs(rise) < 0.7) break;
+    }
+    CHECK(std::fabs(rise) > 0.3 && std::fabs(rise) < 0.7);
+    t->transits().push_back(tr);
+    actors = t->syncSoldiersInto(mesh);
+    bool walking = false;
+    for (const auto& a : actors)
+        walking = walking || (std::abs(a.x - float(w.x)) < 1e-3f && std::abs(a.z - float(rise) * storey) < 1e-2f);
+    CHECK_MSG(walking, "%zu actors, none on the flight at %.2f storeys", actors.size(), rise);
+}
+
 // C04: the skin laid along a falling ragdoll, frame after frame. Through the palette and the actor transform, the
 // torso is centred on its ragdoll segment with its right across the shoulders, and each limb starts at its parent's
 // joint and points at its ragdoll point.
@@ -8453,6 +8566,18 @@ TEST(ogre_held_item_follows_what_is_in_hand) {
     t.setAds(0.0);
     CHECK(t.heldItem(held) && held.extraGlass.empty());   // from the hip the canvas draws it over the gun
     t.setMuzzleFlash(0);
+    // The HUD's marks skip what the gun covers: hit on the gun's own pixels, miss on the empty sky above it.
+    CHECK(t.heldItem(held));
+    {
+        int hits = 0, tries = 0;
+        for (const auto& v : held.mesh->v) {
+            if (++tries % 97) continue;
+            const m3::V3 p = m3::project(held.xf.apply({v.x, v.y, -double(v.z)}), held.lens);
+            if (p.x > 2 && p.y > 2 && p.x < cfg::WIDTH - 2 && p.y < cfg::HEIGHT - 2) hits += t.heldCovers(p.x, p.y);
+        }
+        CHECK_MSG(hits > 50, "only %d gun corners covered", hits);
+        CHECK(!t.heldCovers(cfg::WIDTH / 2.0, 20));
+    }
     t.setMeleeOut(true);
     CHECK(t.heldItem(held) && held.mesh != first);
     t.setMeleeOut(false);

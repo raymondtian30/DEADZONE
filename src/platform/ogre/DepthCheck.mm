@@ -1439,6 +1439,40 @@ void checkRagdoll(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, cons
             throw std::runtime_error("Ragdoll body out of line with its physics");
     }
     if (rd.p[rag::PELVIS].z > 0.25 * tall) throw std::runtime_error("The body did not fall");
+    // C09b: the body fading out over its last seconds. Its pixels move from the solid body towards the clear frame
+    // as alpha drops, and back to solid on the shared datablock once the slot carries a whole body again.
+    {
+        w3d::SkinActor a = soldiergpu::ragdoll(rd.p, SoldierLook{}, 200, 0, 0, float(tall));
+        auto shot = [&](float alpha, const char* name) {
+            a.alpha = alpha;
+            world.setSoldiers({a});
+            const auto im = frame();
+            if (name && !StbImages().writePng(directory + "/" + name + ".png", im))
+                throw std::runtime_error("Cannot save capture");
+            return im;
+        };
+        const auto solid = shot(1, "fade-100"), half = shot(0.5f, "fade-50"), faint = shot(0.1f, "fade-10"),
+                   again = shot(1, nullptr);
+        // Mean colour distance from the clear frame over the solid body's pixels.
+        double dHalf = 0, dFaint = 0, dSolid = 0, dAgain = 0;
+        size_t n = 0;
+        auto dist = [&](const Image& im, size_t i) {
+            double s = 0;
+            for (int c = 0; c < 3; ++c) s += std::abs(int(im.pixels[i + c]) - int(clear.pixels[i + c]));
+            return s;
+        };
+        for (size_t i = 0; i < clear.pixels.size(); i += 4) {
+            if (std::memcmp(&clear.pixels[i], &solid.pixels[i], 3) == 0) continue;
+            ++n;
+            dSolid += dist(solid, i), dHalf += dist(half, i), dFaint += dist(faint, i), dAgain += dist(again, i);
+        }
+        std::cout << "fade: body pixels " << n << ", mean distance from clear solid " << dSolid / std::max<size_t>(n, 1)
+                  << ", half " << dHalf / std::max<size_t>(n, 1) << ", faint " << dFaint / std::max<size_t>(n, 1)
+                  << ", solid again " << dAgain / std::max<size_t>(n, 1) << std::endl;
+        if (n < 2000 || !(dHalf < 0.8 * dSolid && dHalf > 0.2 * dSolid && dFaint < 0.3 * dSolid) ||
+            std::abs(dAgain - dSolid) > 0.01 * dSolid)
+            throw std::runtime_error("Body fade out of range");
+    }
     world.setSoldiers({});
 }
 }

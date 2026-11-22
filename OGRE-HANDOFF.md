@@ -852,3 +852,5 @@ The test `ogre_held_item_follows_what_is_in_hand` checks the pose, the lens, the
 - The ammo check's rig (`drawGearCheck`) is drawn over the lowered gun; legacy drew the gun over it.
 - With the laser beam showing, the depth-only laser raster still costs as much as the legacy raster.
 - Legacy's per-pixel surface grain is not carried.
+
+**Marks behind the gun (C10 hand-off to C06).** The OGRE HUD draws over the first-person pass. Legacy draws awareness marks and the sniper glint before the gun, which hides them. `Game::heldItemCovers(x, y)` builds a coverage mask of the gun or blade with the legacy rasteriser, at most once a frame and only when a mark needs it. `drawWorldActorMarks` skips marks and glints it covers. Tested in `ogre_held_item_follows_what_is_in_hand`. C10's other C06 finding (`setViewmodel` re-splitting the mesh every call) does not apply: the game draws held items through `setHeldItem`'s reused buffers.

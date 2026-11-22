@@ -84,6 +84,7 @@ struct SkinActor {
     float x = 0, y = 0, z = 0, facing = 0, height = 1;
     std::array<float, kSoldierBones * 16> bones{}; // column-major bind-to-pose transforms
     std::array<float, 18> colors{}; // uniform, pants, vest, helmet, gear, skin (RGB, 0..1)
+    float alpha = 1;                 // C09b: < 1 while a body fades out over its last seconds (bal::bodyFade)
 };
 
 struct View {

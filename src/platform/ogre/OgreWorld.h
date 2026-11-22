@@ -16,6 +16,7 @@
 namespace Ogre {
 class Camera;
 class HlmsPbs;
+class HlmsDatablock;
 class HlmsUnlit;
 class Item;
 class Light;
@@ -148,6 +149,8 @@ private:
         Ogre::Item* item = nullptr;
         Ogre::SceneNode* node = nullptr;
         std::string look;
+        float alpha = 1;                          // C09b: the body's fade (1: the shared world/soldier datablock)
+        Ogre::HlmsDatablock* fade = nullptr;      // this slot's own fading copy of world/soldier, made when first needed
     };
     std::vector<SoldierSlot> soldiers_;
     Ogre::Root& root_;

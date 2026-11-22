@@ -12,6 +12,7 @@
 #include "gfx/MeleePose.h"
 #include "core/Weapons.h"
 #include "gfx/Model3D.h"
+#include "gfx/Raster3D.h"
 
 // How the gun in hand is built and posed this frame, without drawing it. Kept apart from GameGunRender.cpp
 // (which draws) so that simulation code and the tests can later be built without the drawing code (OGRE plan R03a).
@@ -333,4 +334,24 @@ int Game::smokeVeilAlpha() const {
         veil = std::max(veil, c.density() * std::sqrt(std::max(0.0, inside)));
     }
     return veil > 0.01 ? static_cast<int>(std::min(235.0, 250 * veil)) : 0;
+}
+
+bool Game::heldItemCovers(double x, double y) const {
+    if (heldCoverStamp_ != timeNow) {
+        heldCoverStamp_ = timeNow;
+        heldCoverAny_ = false;
+        HeldItem held;
+        if (heldItem(held)) {
+            const bool blade = player.meleeT > 0 || meleeEquipped;
+            const m3::Model blademodel = blade ? gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), RGBA(70, 82, 64))
+                                               : m3::Model();
+            m3::Light light;   // coverage only: plain shading, no supersampling
+            heldCoverAny_ = m3::rasterize(blade ? blademodel : heldGun().model, held.xf, held.lens, light, WIDTH, HEIGHT,
+                                          nullptr, 1.0, heldCover_, m3::RasterClip());
+        }
+    }
+    if (!heldCoverAny_) return false;
+    const int px = static_cast<int>(x) - heldCover_.x0, py = static_cast<int>(y) - heldCover_.y0;
+    if (px < 0 || py < 0 || px >= heldCover_.w || py >= heldCover_.h) return false;
+    return (heldCover_.rgba[static_cast<size_t>(py) * heldCover_.w + px] >> 24) >= 128;
 }
