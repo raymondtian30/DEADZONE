@@ -149,6 +149,11 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
 m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, int detail);
 // The small moving weapon attachment for a GPU-skinned soldier (same rifle styles as the procedural figure).
 m3::Model buildSoldierWeapon(const SoldierPose& pose, int detail);
+// The same weapon model without the rifle cache (the rifle is memoised per muzzle/detail/kind), the number of rifles
+// built so far on this thread, and a way to empty the cache. For tests.
+m3::Model buildSoldierWeaponUncached(const SoldierPose& pose, int detail);
+int soldierRifleBuilds();
+void clearSoldierRifleCache();
 // Optional MPFB CC0 face mesh used at middle and close detail; fall back to procedural heads if unavailable.
 void setSoldierModelDir(const std::string& assetsDir);
 // Close-up detail (some 30k polygons) only once a figure stands about half the screen tall: below that its extra

@@ -10,6 +10,7 @@
 #include <atomic>
 #include <thread>
 #include <chrono>
+#include <cstring>
 #include <cmath>
 #include <set>
 #include <cstdio>
@@ -8808,6 +8809,70 @@ TEST(gpu_soldier_weapon_attachment_uses_the_correct_gun_and_pose) {
     CHECK(buildSoldierWeapon(p, 1).polys.size() != rifle);
     p.armed = false;
     CHECK(buildSoldierWeapon(p, 1).polys.empty());
+}
+
+namespace {
+bool sameV3(const m3::V3& a, const m3::V3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+bool sameRgba(const RGBA& a, const RGBA& b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
+bool samePolys(const m3::Model& a, const m3::Model& b) {
+    if (a.polys.size() != b.polys.size()) return false;
+    for (size_t i = 0; i < a.polys.size(); ++i) {
+        const m3::Poly3 &x = a.polys[i], &y = b.polys[i];
+        if (x.n != y.n || !sameV3(x.normal, y.normal) || !sameRgba(x.color, y.color) || x.layer != y.layer
+            || x.twoSided != y.twoSided || x.emissive != y.emissive || x.smooth != y.smooth || x.pattern != y.pattern
+            || !sameRgba(x.color2, y.color2) || !sameRgba(x.color3, y.color3) || x.gloss != y.gloss
+            || x.surface != y.surface) return false;
+        for (int k = 0; k < x.n; ++k)
+            if (!sameV3(x.p[k], y.p[k]) || !sameV3(x.vn[k], y.vn[k]) || !sameV3(x.uv[k], y.uv[k])) return false;
+    }
+    return true;
+}
+}
+
+TEST(soldier_weapon_cache_is_identical_to_a_fresh_build_and_does_not_rebuild) {
+    clearSoldierRifleCache();
+    CHECK(soldierRifleBuilds() >= 0);
+    const int base = soldierRifleBuilds();
+    int distinct = 0;
+    for (int weapon = 0; weapon < 3; ++weapon)
+        for (int muzzle = 0; muzzle < 2; ++muzzle) {
+            ++distinct;
+            for (int i = 0; i < 6; ++i) {
+                SoldierPose p;
+                p.weapon = weapon;
+                p.muzzle = muzzle != 0;
+                p.walk = 0.37 * i;
+                p.idle = 1.9 * i + 0.3;
+                p.raise = i / 5.0;
+                p.speed01 = i % 2 ? 1.0 : 0.3;
+                p.run = i % 3 / 2.0;
+                p.lean = 0.2 * i - 0.5;
+                p.crouch = i % 2 ? 0.8 : 0.0;
+                p.aimPitch = 0.1 * i - 0.2;
+                const m3::Model fresh = buildSoldierWeaponUncached(p, 1);
+                CHECK(!fresh.polys.empty());
+                CHECK(samePolys(buildSoldierWeapon(p, 1), fresh));   // miss on i == 0, hits after
+                CHECK(samePolys(buildSoldierWeapon(p, 1), fresh));
+            }
+        }
+    CHECK_MSG(soldierRifleBuilds() - base == distinct, "built %d rifles for %d keys", soldierRifleBuilds() - base, distinct);
+    const int after = soldierRifleBuilds();
+    SoldierPose q;
+    for (int i = 0; i < 100; ++i) { q.walk = i * 0.1; buildSoldierWeapon(q, 1); }
+    CHECK(soldierRifleBuilds() - after <= 1);
+    // 20 soldiers, 200 frames: cached vs uncached, reported for the handoff.
+    using clk = std::chrono::steady_clock;
+    SoldierPose r;
+    size_t sink = 0;
+    const auto t0 = clk::now();
+    for (int f = 0; f < 200; ++f) for (int s = 0; s < 20; ++s) { r.walk = f * 0.1 + s; sink += buildSoldierWeaponUncached(r, 1).polys.size(); }
+    const auto t1 = clk::now();
+    for (int f = 0; f < 200; ++f) for (int s = 0; s < 20; ++s) { r.walk = f * 0.1 + s; sink += buildSoldierWeapon(r, 1).polys.size(); }
+    const auto t2 = clk::now();
+    std::printf("  [C10a] 4000 weapon builds: uncached %.1f ms, cached %.1f ms (%zu)\n",
+                std::chrono::duration<double, std::milli>(t1 - t0).count(),
+                std::chrono::duration<double, std::milli>(t2 - t1).count(), sink);
+    clearSoldierRifleCache();
 }
 
 TEST(a_3d_soldier_has_a_different_silhouette_from_the_side_and_hides_behind_walls) {

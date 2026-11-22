@@ -894,3 +894,12 @@ The test `ogre_held_item_follows_what_is_in_hand` checks the pose, the lens, the
 - Legacy's per-pixel surface grain is not carried.
 
 **Marks behind the gun (C10 hand-off to C06).** The OGRE HUD draws over the first-person pass. Legacy draws awareness marks and the sniper glint before the gun, which hides them. `Game::heldItemCovers(x, y)` builds a coverage mask of the gun or blade with the legacy rasteriser, at most once a frame and only when a mark needs it. `drawWorldActorMarks` skips marks and glints it covers. Tested in `ogre_held_item_follows_what_is_in_hand`. C10's other C06 finding (`setViewmodel` re-splitting the mesh every call) does not apply: the game draws held items through `setHeldItem`'s reused buffers.
+
+## C10a
+
+Soldier rifle models are no longer rebuilt per frame. `buildRifleCached` in `src/game/SoldierModel.cpp` memoises the built rifle per exactly what `buildRifle` reads (muzzle flash, detail, weapon kind); it is `thread_local`, bounded (cleared past 32 entries; 18 keys possible) and used by `buildSoldierWeapon`, the body model and the ragdoll rifle. Not cached per whole pose: `idle` (time) and `walk` change every frame, so a pose key would never hit, and quantising them would change the output. The per-pose transform still runs per call, so output is bit-identical.
+
+Evidence:
+- New test `soldier_weapon_cache_is_identical_to_a_fresh_build_and_does_not_rebuild`: 3 weapons x 2 muzzle x 6 poses equal (field by field) `buildSoldierWeaponUncached`; the build counter rises by exactly 6 for 6 keys and by at most 1 over 100 more calls.
+- Measured in that test (4000 weapon builds, 20 soldiers x 200 frames, detail 1, rifle): uncached 26 to 43 ms, cached 16 to 17 ms. The remainder is the two pose transforms and the poly copies.
+- `make test`: 469 tests, 4591997 checks, 0 failures; 14 tests, 216 checks, 0 failures; 3 tests, 559 checks, 0 failures. `make -j10 ogre` links.
