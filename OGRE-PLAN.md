@@ -307,8 +307,8 @@ the complete scene back to the CPU every frame.
 
 Tracking: [#227](https://github.com/raymondtian30/DEADZONE/issues/227).
 
-- [ ] **C01** Document skeleton/bone mapping and inverse-bind transforms → source pose matches a reference fixture.
-- [ ] **C02** Upload one soldier body and skin weights → bind pose and one animated pose captured correctly.
+- [x] **C01** Document skeleton/bone mapping and inverse-bind transforms → source pose matches a reference fixture.
+- [x] **C02** Upload one soldier body and skin weights → bind pose and one animated pose captured correctly.
 - [ ] **C03 — repeat per actor pose/appearance** Connect animation and gear transforms → walk/crouch/surrender and appearance fixtures inspected.
 - [ ] **C04** Drive OGRE bones from the existing ragdoll simulation → one death fixture has stable alignment with unchanged physics.
 - [x] **C05** Add the first-person render queue/camera rules → weapon FOV, world depth and wall intersections explicitly tested. Use a later render queue ID, not the default queue: front effects (E06a) are in sub-group 2 of the default queue and would draw over a viewmodel there. Done: `FirstPerson.h`, `OgreWorld::setViewmodel`, `--viewmodel-check` ([captures](docs/ogre/C05-first-person.jpg)).

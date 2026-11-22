@@ -6,6 +6,9 @@
 #include "game/WorldEffects.h"
 #include "gfx/WorldProjection.h"
 #include "gfx/FloorPaint.h"
+#include "gfx/SoldierSkin.h"
+#include "gfx/SoldierGpu.h"
+#include "game/SoldierTypes.h"
 #include "FirstPerson.h"
 #include "OgreRoot.h"
 #include "OgreTextureGpuManager.h"
@@ -14,6 +17,75 @@
 #include <iostream>
 
 namespace platform {
+// Compare the GPU silhouette to the same triangles posed with the source palette on the CPU.
+void checkSoldier(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    const auto body = w3d::loadSoldierSkin("assets/models/soldier/body.mhsk");
+    w3d::View view;
+    view.ez = 48;
+    world.setCamera(view);
+    MetalScreenshots capture(root, window);
+    auto frame = [&] {
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image) throw std::runtime_error("Soldier capture failed");
+        return *image;
+    };
+    const auto clear = frame();
+    for (bool bind : {true, false}) {
+        SoldierPose pose;
+        pose.walk = 1.45;
+        pose.speed01 = pose.run = pose.raise = 1;
+        auto actor = soldiergpu::actor(pose, {}, 180, 0, 0, 0.65f, 100);
+        if (bind) {
+            actor.bones.fill(0);
+            for (int i = 0; i < w3d::kSoldierBones; ++i)
+                for (int j = 0; j < 4; ++j) actor.bones[16*i + 5*j] = 1;
+        }
+        world.setStatic({});
+        world.setSoldier(actor);
+        const auto gpu = frame();
+        const std::string name = bind ? "bind" : "running";
+        if (!StbImages().writePng(directory + "/" + name + ".png", gpu))
+            throw std::runtime_error("Cannot save soldier capture");
+
+        w3d::MeshData reference;
+        const float c = std::cos(actor.facing), s = std::sin(actor.facing);
+        for (const auto& v : body) {
+            float p[3]{};
+            for (int k = 0; k < 4; ++k) {
+                const float* m = actor.bones.data() + 16 * v.bone[k];
+                for (int j = 0; j < 3; ++j)
+                    p[j] += v.weight[k]*(m[j]*v.x + m[4+j]*v.y + m[8+j]*v.z + m[12+j]);
+            }
+            w3d::Vert out{};
+            out.x = actor.x + actor.height*(-s*p[0] + c*p[1]);
+            out.y = actor.y + actor.height*(c*p[0] + s*p[1]);
+            out.z = actor.z + actor.height*p[2];
+            out.nz = 1;
+            out.r = out.g = out.b = out.a = 255;
+            reference.idx.push_back(reference.v.size());
+            reference.v.push_back(out);
+        }
+        actor.x = -1000; // move the GPU item behind the eye for the reference pass
+        world.setSoldier(actor);
+        world.setStatic(reference);
+        const auto cpu = frame();
+        if (gpu.width != clear.width || gpu.height != clear.height ||
+            cpu.width != clear.width || cpu.height != clear.height)
+            throw std::runtime_error("Soldier fixture resized during capture");
+        size_t both = 0, either = 0;
+        for (size_t i = 0; i < clear.pixels.size(); i += 4) {
+            const bool a = std::memcmp(&clear.pixels[i], &gpu.pixels[i], 3) != 0;
+            const bool b = std::memcmp(&clear.pixels[i], &cpu.pixels[i], 3) != 0;
+            both += a && b;
+            either += a || b;
+        }
+        std::cout << name << " matching silhouette " << both << "/" << either << std::endl;
+        if (either < 1000 || both < 0.99 * either) throw std::runtime_error("Soldier pose mismatch");
+    }
+}
+
 void checkBillboardDepth(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
     std::filesystem::create_directories(directory);
     w3d::View view;

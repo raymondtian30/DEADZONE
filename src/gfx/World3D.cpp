@@ -1,4 +1,5 @@
 #include "gfx/World3D.h"
+#include "gfx/SoldierSkin.h"
 #include "gfx/WorldModel.h"
 #include "gfx/WorldMaterialTable.h"
 #include "gfx/ProceduralMaterial.h"
@@ -790,38 +791,12 @@ struct GpuMesh {
     }
 };
 
-struct SkinVert {
-    float x,y,z,nx,ny,nz;
-    uint8_t r,g,b,a;
-    float mat;
-    uint8_t bone[4];
-    float weight[4];
-};
-static_assert(sizeof(SkinVert) == 52, "MHSK vertex layout changed");
-
 struct SkinMesh {
     GLuint vao=0,vbo=0;
     GLsizei count=0;
     void load(const std::string& path) {
-        std::ifstream f(path, std::ios::binary);
-        char magic[4]{}; uint32_t version=0,n=0;
-        if (!f.read(magic,4) || std::memcmp(magic,"MHSK",4)!=0 ||
-            !f.read(reinterpret_cast<char*>(&version),4) ||
-            !f.read(reinterpret_cast<char*>(&n),4) || version!=1 || n==0 || n>300000 || n%3) return;
-        float pivots[kSoldierBones*3];
-        if (!f.read(reinterpret_cast<char*>(pivots),sizeof(pivots))) return;
-        std::vector<SkinVert> data(n);
-        if (!f.read(reinterpret_cast<char*>(data.data()),static_cast<std::streamsize>(n*sizeof(SkinVert)))) return;
-        for (const SkinVert& v : data) {
-            float sum=0;
-            for (int i=0;i<4;i++) {
-                if (v.bone[i]>=kSoldierBones || !std::isfinite(v.weight[i]) || v.weight[i]<0) return;
-                sum+=v.weight[i];
-            }
-            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
-                !std::isfinite(v.nx) || !std::isfinite(v.ny) || !std::isfinite(v.nz) ||
-                std::fabs(sum-1.0f)>0.005f) return;
-        }
+        const auto data = loadSoldierSkin(path);
+        if (data.empty()) return;
         glGenVertexArrays(1,&vao); glGenBuffers(1,&vbo);
         glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER,vbo);
         glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(data.size()*sizeof(SkinVert)),data.data(),GL_STATIC_DRAW);
@@ -834,7 +809,7 @@ struct SkinMesh {
         glEnableVertexAttribArray(7); glVertexAttribPointer(7,4,GL_FLOAT,GL_FALSE,s,reinterpret_cast<void*>(offsetof(SkinVert,weight)));
         glDisableVertexAttribArray(4); glVertexAttrib1f(4,0);
         glDisableVertexAttribArray(5); glVertexAttrib3f(5,0,0,-1);
-        count=static_cast<GLsizei>(n);
+        count=static_cast<GLsizei>(data.size());
     }
     void draw() const { if(count) {glBindVertexArray(vao);glDrawArrays(GL_TRIANGLES,0,count);} }
 };
