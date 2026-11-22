@@ -678,16 +678,20 @@ Model buildSoldierRagdollModel(const V3* j, const SoldierLook& lk, int detail, i
         plain(body);
         body.ellipsoid(hand, {0.024, 0.03, 0.027}, 8, 4, gear);   // glove
     }
-    // The dropped rifle: butt at its point, barrel toward the muzzle point, lying on its side.
-    {
-        const V3 along = m3::normalized(j[rag::GUN_MUZZLE] - j[rag::GUN_BUTT]);
-        V3 side = m3::cross(V3{0, 1, 0}, along);
-        if (m3::length(side) < 1e-6) {
-            side = {1, 0, 0};
-        }
-        side = m3::normalized(side);
-        const V3 upv = m3::cross(along, side);
-        body.appendXf(buildRifle(false, detail, weapon), frame(upv, side * -1.0, along), j[rag::GUN_BUTT]);
-    }
+    body.appendXf(buildRagdollRifle(j, detail, weapon), Mat3{}, V3{});
     return body;
+}
+
+// The dropped rifle: butt at its point, barrel toward the muzzle point, lying on its side.
+Model buildRagdollRifle(const V3* j, int detail, int weapon) {
+    Model rifle;
+    const V3 along = m3::normalized(j[rag::GUN_MUZZLE] - j[rag::GUN_BUTT]);
+    V3 side = m3::cross(V3{0, 1, 0}, along);
+    if (m3::length(side) < 1e-6) {
+        side = {1, 0, 0};
+    }
+    side = m3::normalized(side);
+    const V3 upv = m3::cross(along, side);
+    rifle.appendXf(buildRifle(false, detail, weapon), frame(upv, side * -1.0, along), j[rag::GUN_BUTT]);
+    return rifle;
 }

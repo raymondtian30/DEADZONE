@@ -558,12 +558,14 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     };
     // OGRE's scene objects belong to the scene manager, which Root destroys after this.
     std::unique_ptr<platform::OgreWorld> world;
-    if (diagnostic == "--soldier-check" || diagnostic == "--ground-mark-check" || diagnostic == "--effects-check" || diagnostic == "--floor-sprite-check" || diagnostic == "--billboard-check" || diagnostic == "--transparency-check" || diagnostic == "--viewmodel-check") {
+    if (diagnostic == "--soldier-check" || diagnostic == "--ground-mark-check" || diagnostic == "--effects-check" || diagnostic == "--floor-sprite-check" || diagnostic == "--billboard-check" || diagnostic == "--transparency-check" || diagnostic == "--viewmodel-check" || diagnostic == "--soldier-pose-check" || diagnostic == "--ragdoll-check") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         if (diagnostic == "--soldier-check") platform::checkSoldier(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--ground-mark-check") platform::checkGroundMarks(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--effects-check") platform::checkEffects(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--floor-sprite-check") platform::checkFloorSprites(root, *target, *world, launch.screenshotPath);
+        else if (diagnostic == "--ragdoll-check") platform::checkRagdoll(root, *target, *world, launch.screenshotPath);
+        else if (diagnostic == "--soldier-pose-check") platform::checkSoldierPoses(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--viewmodel-check") platform::checkViewmodel(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--transparency-check") platform::checkTransparency(root, *target, *world, launch.screenshotPath);
         else platform::checkBillboardDepth(root, *target, *world, launch.screenshotPath);
@@ -728,7 +730,7 @@ int main(int argc, char** argv) {
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture" || mode == "--material-board" || mode == "--foliage-fixture";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
-    const bool canvas = mode == "--soldier-check" || mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
+    const bool canvas = mode == "--soldier-check" || mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--soldier-pose-check" || mode == "--ragdoll-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
     if (worldCheck) {

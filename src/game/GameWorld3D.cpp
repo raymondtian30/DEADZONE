@@ -9,6 +9,7 @@
 #include "game/WorldSprites.h"
 #include "game/WorldEffects.h"
 #include "gfx/FloorPaint.h"
+#include "gfx/SoldierGpu.h"
 #include "gfx/WorldModel.h"
 #include "world/Materials.h"
 
@@ -2132,6 +2133,76 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
     fx.puff(landing, 2.5, col, 1);
 }
 
+// The soldiers a GPU world draws (Game.h). Shared by the legacy GPU renderer and the OGRE sink (C03).
+// reach: legacy's GPU frame stops at 850 and draws farther soldiers as CPU sprites; a sink with no sprites (OGRE)
+// passes the view distance.
+void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins, double reach,
+                          bool bodies) const {
+    // The bind mesh lives on the GPU. Only each soldier's small bone palette changes each frame.
+    const double px = player.x, py = player.y;
+    for (const Enemy& enemy : enemies) {
+        if (std::hypot(enemy.x - px, enemy.y - py) > reach) continue;
+        if (enemy.dead) {
+            // C04: the body lies where its physics skeleton lies (legacy: drawSoldier3D with ragdollToModel).
+            if (bodies && skins && enemy.rag.active) {
+                const double tall = 0.52 * WALL_WORLD_HEIGHT;
+                // The floor under him, so the body's bounds (bind space, from its feet) stay around it on a hill.
+                const float floorZ = static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT);
+                actors.push_back(soldiergpu::ragdoll(enemy.rag.p, lookForEnemy(enemy), static_cast<float>(enemy.x),
+                                                     static_cast<float>(enemy.y), floorZ, static_cast<float>(tall)));
+                // His rifle where it fell (soldiergpu::append at facing 0 undoes ragdollToModel).
+                m3::V3 joints[rag::POINT_COUNT];
+                ragdollToModel(enemy.rag, enemy.x, enemy.y, tall, joints);
+                soldiergpu::append(dynamic, buildRagdollRifle(joints, 1, static_cast<int>(enemy.type)),
+                                   static_cast<float>(enemy.x), static_cast<float>(enemy.y), 0, 0, static_cast<float>(tall));
+            }
+            continue;
+        }
+        const double speed = std::hypot(enemy.vx, enemy.vy);
+        SoldierPose pose;
+        pose.walk = enemy.walk;
+        pose.speed01 = std::clamp(speed / 120.0, 0.0, 1.0);
+        pose.run = runBlend(speed);
+        pose.idle = timeNow + enemy.id * 7.31;
+        pose.raise = std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
+        pose.muzzle = enemy.muzzleT > 0;
+        pose.weapon = static_cast<int>(enemy.type);
+        const float ex=static_cast<float>(enemy.x),ey=static_cast<float>(enemy.y);
+        const float ez=static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT), ef=static_cast<float>(enemy.facing);
+        const float eh=static_cast<float>(0.52 * WALL_WORLD_HEIGHT);
+        if (skins) {
+            actors.push_back(soldiergpu::actor(pose,lookForEnemy(enemy),ex,ey,ez,ef,eh));
+            // The rifle is a small dynamic attachment; the uniform and equipment use GPU skinning.
+            soldiergpu::append(dynamic,buildSoldierWeapon(pose,1),ex,ey,ez,ef,eh);
+        } else {
+            soldiergpu::append(dynamic, buildSoldierModel(pose, lookForEnemy(enemy), 1),
+                               ex,ey,ez,ef,eh);
+        }
+        gpuSoldierActors.push_back(&enemy);
+    }
+    const Vec2 camEye = eye();
+    if (thirdPerson && skins && std::hypot(player.x-camEye.x,player.y-camEye.y)>=30.0) {
+        SoldierPose pose;
+        pose.armed = !player.holstered;
+        pose.walk = gait;
+        pose.speed01 = std::clamp(std::hypot(velX,velY)/230.0,0.0,1.0);
+        pose.run = player.sprinting ? std::clamp((std::hypot(velX,velY)/std::max(1.0,player.speed)-0.6)/0.5,0.0,1.0) : 0.0;
+        pose.idle = timeNow;
+        pose.raise = std::max(ads01,timeNow-firedT<0.6?1.0:0.35);
+        pose.crouch = player.crouchAmount;
+        pose.lean = player.lean;
+        pose.aimPitch = player.pitch;
+        const float px=static_cast<float>(player.x),py=static_cast<float>(player.y);
+        const float pz=static_cast<float>(std::max(player.jumpH,supportAt(player.x,player.y,22))*WALL_WORLD_HEIGHT);
+        const float pf=static_cast<float>(player.angle-orbitYaw);
+        const float ph=static_cast<float>((0.52-0.2*player.crouchAmount)*WALL_WORLD_HEIGHT);
+        actors.push_back(soldiergpu::actor(pose,lookFromProfile(profile_),px,py,pz,pf,ph));
+        if (pose.armed) {
+            soldiergpu::append(dynamic,buildSoldierWeapon(pose,1),px,py,pz,pf,ph);
+        }
+    }
+}
+
 void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
     buildDynamicMesh(gpuDynamic);
     if (sink.wantsWorldSprites()) {
@@ -2150,6 +2221,12 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
                 const auto& level = levels[static_cast<size_t>(upper.level)];
                 worldsprites::append(gpuDynamic, level.itemDrops, level.grenades, kH + 0.5f, player.angle, timeNow);
             }
+    }
+    if (sink.wantsSoldiers()) {
+        gpuSoldierActors.clear();
+        skinScratch_.clear();
+        appendSoldiers(skinScratch_, gpuDynamic, true, VIEW_DIST, true);   // no CPU sprites to fall back to
+        sink.setSoldiers(skinScratch_);
     }
     sink.setDynamic(gpuDynamic);
 }

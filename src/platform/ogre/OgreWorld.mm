@@ -238,12 +238,14 @@ void OgreWorld::ensureDatablock(const std::string& name) {
 }
 
 OgreWorld::~OgreWorld() {
-    if (soldierNode_) {
-        soldierNode_->detachAllObjects();
-        scene_.destroyItem(soldierItem_);
-        scene_.destroySceneNode(soldierNode_);
-        Ogre::MeshManager::getSingleton().remove(soldierMesh_);
+    for (SoldierSlot& slot : soldiers_) {
+        slot.node->detachAllObjects();
+        scene_.destroyItem(slot.item);
+        scene_.destroySceneNode(slot.node);
     }
+    soldiers_.clear();
+    for (auto& [look, mesh] : soldierMeshes_) Ogre::MeshManager::getSingleton().remove(mesh);
+    soldierMeshes_.clear();
     setModels({});   // instances and model meshes
     if (pbs_->getListener() == &grids_) pbs_->setListener(nullptr);
     for (auto* light : lamps_) {

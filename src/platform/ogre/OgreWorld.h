@@ -7,6 +7,7 @@
 
 #include "OgreMesh2.h"
 
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -46,7 +47,14 @@ public:
     // W07: the game's sun direction and colour and the sky's hemisphere light, from the View (time of day, weather).
     void setLighting(const w3d::View& view);
     // C02: retain one bind mesh and update its palette and placement.
-    void setSoldier(const w3d::SkinActor& actor);
+    // C02/C03: GPU-skinned soldiers. One shared skeleton; one body mesh per appearance (the six region colours baked
+    // into its vertex colours, as legacy's uSkinColor picks them by region); one item per soldier, pooled and hidden
+    // when unused. Bones are set by hand from each actor's bind-to-pose palette.
+    bool wantsSoldiers() const override { return true; }
+    void setSoldiers(const std::vector<w3d::SkinActor>& actors) override;
+    void setSoldier(const w3d::SkinActor& actor) { setSoldiers({actor}); }
+    size_t soldierMeshes() const { return soldierMeshes_.size(); }
+    size_t soldierItems() const { return soldiers_.size(); }
     // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h), each with its own PBS
     // datablock (W04: photo textures, normal and roughness maps, the game's vertex colour, glow), no culling.
     void setStatic(const w3d::MeshData& mesh) override;
@@ -102,9 +110,14 @@ private:
         std::string datablock;
         worldgroups::Group cpu;   // what was uploaded, so an unchanged group is not uploaded again (W03a)
     };
-    Ogre::MeshPtr soldierMesh_;
-    Ogre::Item* soldierItem_ = nullptr;
-    Ogre::SceneNode* soldierNode_ = nullptr;
+    Ogre::MeshPtr soldierMesh(const std::array<float, 18>& colors, std::string& key);
+    std::map<std::string, Ogre::MeshPtr> soldierMeshes_;   // by appearance (the region colours as bytes)
+    struct SoldierSlot {
+        Ogre::Item* item = nullptr;
+        Ogre::SceneNode* node = nullptr;
+        std::string look;
+    };
+    std::vector<SoldierSlot> soldiers_;
     Ogre::Root& root_;
     Ogre::SceneManager& scene_;
     Ogre::Camera& camera_;
