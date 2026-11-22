@@ -311,8 +311,8 @@ Tracking: [#227](https://github.com/raymondtian30/DEADZONE/issues/227).
 - [ ] **C02** Upload one soldier body and skin weights → bind pose and one animated pose captured correctly.
 - [ ] **C03 — repeat per actor pose/appearance** Connect animation and gear transforms → walk/crouch/surrender and appearance fixtures inspected.
 - [ ] **C04** Drive OGRE bones from the existing ragdoll simulation → one death fixture has stable alignment with unchanged physics.
-- [ ] **C05** Add the first-person render queue/camera rules → weapon FOV, world depth and wall intersections explicitly tested. Use a later render queue ID, not the default queue: front effects (E06a) are in sub-group 2 of the default queue and would draw over a viewmodel there.
-- [ ] **C06** Upload one gun and its attachment transforms → hip/ADS captures agree with alignment metadata.
+- [x] **C05** Add the first-person render queue/camera rules → weapon FOV, world depth and wall intersections explicitly tested. Use a later render queue ID, not the default queue: front effects (E06a) are in sub-group 2 of the default queue and would draw over a viewmodel there. Done: `FirstPerson.h`, `OgreWorld::setViewmodel`, `--viewmodel-check` ([captures](docs/ogre/C05-first-person.jpg)).
+- [ ] **C06** Upload one gun and its attachment transforms → hip/ADS captures agree with alignment metadata. Submit it once per `heldGun()` build through `OgreWorld::setViewmodel` (model space, `viewmodelCamera()` as the lens) and pose it every frame with `setViewmodelPose(viewmodelPose(...))`. Light it like legacy (its own light, not world-position albedo noise or zones; see the C05 handoff), and add a view-space-to-world-pixel helper for the muzzle flash and laser start.
 - [ ] **C07 — repeat per weapon family** Port reload, inspection, recoil and moving parts → representative states and attachment combinations captured.
 - [ ] **C08 — repeat per grenade/melee/helicopter category** Port one moving model → animation, placement and depth fixture checked.
 - [ ] **C09** Check third-person/civilian/distant/dead actor coverage → every prior CPU fallback has a verified OGRE path or documented blocker.

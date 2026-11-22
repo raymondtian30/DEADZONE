@@ -7,6 +7,9 @@
 #include "Compositor/OgreCompositorManager2.h"
 #include "Compositor/OgreCompositorShadowNode.h"
 #include "Compositor/OgreCompositorShadowNodeDef.h"
+#include "Compositor/OgreCompositorNodeDef.h"
+#include "Compositor/OgreCompositorWorkspaceDef.h"
+#include "Compositor/Pass/PassScene/OgreCompositorPassSceneDef.h"
 #include "OgreLight.h"
 #include "OgreAbiUtils.h"
 #include "OgreCamera.h"
@@ -32,6 +35,7 @@
 #include "MaterialBoard.h"
 #include "LightingCheck.h"
 #include "DepthCheck.h"
+#include "FirstPerson.h"
 #include "ShadowPlan.h"
 #include "WorldGroups.h"
 
@@ -496,7 +500,34 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         for (size_t i = 0; i < def->getNumShadowTextureDefinitions(); ++i)
             def->getShadowTextureDefinitionNonConst(i)->constantBiasScale = shadowplan::kConstantBiasScale;
     }
-    compositor->createBasicWorkspaceDef("world", Ogre::ColourValue(.10f,.15f,.19f), shadowNode);
+    // C05 (FirstPerson.h): the world, then the first-person items through their own camera over a cleared depth.
+    scene->createCamera(firstperson::kCamera);
+    {
+        auto* node = compositor->addNodeDefinition("world/node");
+        node->addTextureSourceName("WindowRT", 0, Ogre::TextureDefinitionBase::TEXTURE_INPUT);
+        node->setNumTargetPass(1);
+        auto* target = node->addTargetPass("WindowRT");
+        target->setNumPasses(2);
+        auto* world = static_cast<Ogre::CompositorPassSceneDef*>(target->addPass(Ogre::PASS_SCENE));
+        world->mShadowNode = shadowNode;
+        world->setAllClearColours(Ogre::ColourValue(.10f, .15f, .19f));
+        world->setAllLoadActions(Ogre::LoadAction::Clear);
+        world->mStoreActionDepth = Ogre::StoreAction::DontCare;
+        world->mStoreActionStencil = Ogre::StoreAction::DontCare;
+        world->mLastRQ = firstperson::kQueue;
+        auto* held = static_cast<Ogre::CompositorPassSceneDef*>(target->addPass(Ogre::PASS_SCENE));
+        held->setAllLoadActions(Ogre::LoadAction::Load);
+        held->mLoadActionDepth = Ogre::LoadAction::Clear;
+        held->mLoadActionStencil = Ogre::LoadAction::Clear;
+        held->mClearDepth = 1.0f;
+        held->mStoreActionDepth = Ogre::StoreAction::DontCare;
+        held->mStoreActionStencil = Ogre::StoreAction::DontCare;
+        held->mFirstRQ = firstperson::kQueue;
+        held->mLastRQ = firstperson::kQueue + 1;
+        held->mCameraName = firstperson::kCamera;
+        auto* workspaceDef = compositor->addWorkspaceDefinition("world");
+        workspaceDef->connectExternal(0, node->getName(), 0);
+    }
     auto* workspace = compositor->addWorkspace(scene, target->getTexture(), camera, "world", true);
 
     MetalCanvasPass::Draw draw;
@@ -527,11 +558,12 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     };
     // OGRE's scene objects belong to the scene manager, which Root destroys after this.
     std::unique_ptr<platform::OgreWorld> world;
-    if (diagnostic == "--ground-mark-check" || diagnostic == "--effects-check" || diagnostic == "--floor-sprite-check" || diagnostic == "--billboard-check" || diagnostic == "--transparency-check") {
+    if (diagnostic == "--ground-mark-check" || diagnostic == "--effects-check" || diagnostic == "--floor-sprite-check" || diagnostic == "--billboard-check" || diagnostic == "--transparency-check" || diagnostic == "--viewmodel-check") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         if (diagnostic == "--ground-mark-check") platform::checkGroundMarks(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--effects-check") platform::checkEffects(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--floor-sprite-check") platform::checkFloorSprites(root, *target, *world, launch.screenshotPath);
+        else if (diagnostic == "--viewmodel-check") platform::checkViewmodel(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--transparency-check") platform::checkTransparency(root, *target, *world, launch.screenshotPath);
         else platform::checkBillboardDepth(root, *target, *world, launch.screenshotPath);
         return;
@@ -695,7 +727,7 @@ int main(int argc, char** argv) {
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture" || mode == "--material-board" || mode == "--foliage-fixture";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
-    const bool canvas = mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
+    const bool canvas = mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
     if (worldCheck) {

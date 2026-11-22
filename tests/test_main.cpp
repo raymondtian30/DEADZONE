@@ -42,6 +42,7 @@
 #include "platform/ogre/OgreSpace.h"
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
+#include "platform/ogre/FirstPerson.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/ProceduralMaterial.h"
 #include "platform/ogre/MaterialImages.h"
@@ -8081,6 +8082,53 @@ TEST(ogre_hud_does_not_use_the_legacy_depth_buffers) {
         for (const char* c : consumers) CHECK_MSG(line.find(c) == std::string::npos, "GameHud.cpp: %s", line.c_str());
     }
     CHECK(doorHints == 1);
+}
+
+// C05: the OGRE first-person lens and view space (platform/ogre/FirstPerson.h) against legacy's viewmodel camera.
+TEST(ogre_first_person_lens_matches_the_legacy_viewmodel_projection) {
+    const m3::Camera lens = viewmodelCamera();
+    w3d::View world;   // the world view's own focal must not matter
+    world.focal = 1900;
+    for (const m3::V3 p : {m3::V3{0.2, -0.3, 1.0}, m3::V3{-0.5, 0.4, 2.5}, m3::V3{0.05, 0.0, 0.3}}) {
+        const m3::V3 legacy = m3::project(p, lens);
+        double px, py;
+        CHECK(firstperson::ogrePixel(lens, world, p.x, p.y, p.z, px, py));
+        CHECK_MSG(std::abs(px - legacy.x) < 1e-6 && std::abs(py - legacy.y) < 1e-6, "%.3f,%.3f vs %.3f,%.3f", px, py,
+                  legacy.x, legacy.y);
+        // Group space: toOgre of the mapped point is camera-local (x, y, -z).
+        float gx, gy, gz;
+        firstperson::toGroupSpace(p.x, p.y, p.z, gx, gy, gz);
+        const ogrespace::V3 local = ogrespace::toOgre(gx, gy, gz);
+        CHECK(std::abs(local.x - p.x) < 1e-6 && std::abs(local.y - p.y) < 1e-6 && std::abs(local.z + p.z) < 1e-6);
+    }
+    double px, py;
+    CHECK(!firstperson::ogrePixel(lens, world, 0, 0, lens.nearZ * 0.5, px, py));   // inside the near plane
+    // Legacy takes the lean roll and its zoom back off before it draws the held items: the zoom does not scale them.
+    world.roll = 0.12;
+    world.rollZoom = 1.1;
+    CHECK(firstperson::ogrePixel(lens, world, 0.2, -0.3, 1.0, px, py));
+    const m3::V3 legacy = m3::project({0.2, -0.3, 1.0}, lens);
+    CHECK(std::abs(px - legacy.x) < 1e-6 && std::abs(py - legacy.y) < 1e-6);
+    // A pose on the node equals the posed mesh: node(m, t) of the mapped point is the mapped posed point.
+    m3::Xform xf;
+    xf.r = m3::Mat3::rotY(0.4) * m3::Mat3::rotX(-0.2) * m3::Mat3::scale(1.2, 1.2, 1.2);
+    xf.t = {0.3, -0.25, 0.9};
+    double m[9], t[3];
+    firstperson::poseToNode(xf, m, t);
+    for (const m3::V3 p : {m3::V3{0.1, 0.02, -0.3}, m3::V3{-0.05, 0.0, 0.4}}) {
+        float gx, gy, gz;
+        firstperson::toGroupSpace(p.x, p.y, p.z, gx, gy, gz);
+        const ogrespace::V3 local = ogrespace::toOgre(gx, gy, gz);
+        const m3::V3 posed = xf.apply(p);
+        firstperson::toGroupSpace(posed.x, posed.y, posed.z, gx, gy, gz);
+        const ogrespace::V3 want = ogrespace::toOgre(gx, gy, gz);
+        const double got[3] = {m[0] * local.x + m[1] * local.y + m[2] * local.z + t[0],
+                               m[3] * local.x + m[4] * local.y + m[5] * local.z + t[1],
+                               m[6] * local.x + m[7] * local.y + m[8] * local.z + t[2]};
+        CHECK(std::abs(got[0] - want.x) < 1e-6 && std::abs(got[1] - want.y) < 1e-6 && std::abs(got[2] - want.z) < 1e-6);
+    }
+    // The first-person queue is a v2 queue after the world's default queue (10) and its sub-groups.
+    CHECK(firstperson::kQueue >= 200 && firstperson::kQueue < 225);
 }
 
 TEST(gpu_soldier_bone_palette_animates_arms_and_crouch) {

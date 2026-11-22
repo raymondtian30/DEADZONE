@@ -6,6 +6,7 @@
 #include "game/WorldEffects.h"
 #include "gfx/WorldProjection.h"
 #include "gfx/FloorPaint.h"
+#include "FirstPerson.h"
 #include "OgreRoot.h"
 #include "OgreTextureGpuManager.h"
 #include <array>
@@ -517,4 +518,149 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
     }
     if (!ok) throw std::runtime_error("Transparent ordering failed (see the lines marked FAIL)");
 }
+
+// C05: a stand-in viewmodel (a green box low and right in view space, 1 to 5 units ahead, its inner side in view)
+// against the world. Its pixels must not
+// change when a wall cuts through it, when the world's field of view zooms, or when a front effect (E06a) sits behind
+// it on screen; its outline must be where the viewmodel lens puts it.
+void checkViewmodel(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    MetalScreenshots capture(root, window);
+    w3d::View view;
+    view.ez = 50;
+    std::fill_n(view.sunCol, 3, 0.0f);
+    std::fill_n(view.ambOut, 3, 1.0f);
+    m3::Camera lens;
+    lens.f = view.w * 0.5 / std::tan(cfg::toRadians(75.0) * 0.5);   // legacy viewmodelCamera
+    lens.cx = view.w / 2.0;
+    lens.cy = view.h / 2.0;
+    w3d::MeshData gun;   // a box's (x, y, z) swapped to view space (x right, y up, z ahead): x 0.2..0.5, y -0.3..-0.1
+    gun.box(0.2f, 1.0f, -0.3f, 0.5f, 5.0f, -0.1f, 0x20e040, w3d::kPlastic, 0, false);
+    for (auto& v : gun.v) {
+        std::swap(v.y, v.z);
+        std::swap(v.ny, v.nz);
+    }
+    struct Box {
+        int pixels = 0, x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1;
+    };
+    auto green = [](const Image& image) {
+        Box b;
+        for (int y = 0; y < image.height; ++y)
+            for (int x = 0; x < image.width; ++x) {
+                const auto* p = &image.pixels[4 * (size_t(y) * image.width + x)];
+                if (p[1] > 80 && p[1] > 2 * p[0] && p[1] > 2 * p[2]) {
+                    ++b.pixels;
+                    b.x0 = std::min(b.x0, x), b.y0 = std::min(b.y0, y), b.x1 = std::max(b.x1, x), b.y1 = std::max(b.y1, y);
+                }
+            }
+        return b;
+    };
+    auto shot = [&](const std::string& name, const w3d::MeshData& walls, const w3d::MeshData& effects) {
+        world.setCamera(view);
+        world.setStatic(walls);
+        world.setDynamic(effects);
+        world.setViewmodel(gun, lens);
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image || !StbImages().writePng(directory + "/" + name + ".png", *image))
+            throw std::runtime_error("Viewmodel capture failed");
+        const Box b = green(*image);
+        std::cout << name << ": " << b.pixels << " gun pixels, box " << b.x0 << "," << b.y0 << " - " << b.x1 << ","
+                  << b.y1 << '\n';
+        return std::make_pair(b, std::move(*image));
+    };
+    bool ok = true;
+    auto expect = [&](bool pass, const std::string& what) {
+        ok = ok && pass;
+        if (!pass) std::cout << "FAIL: " << what << '\n';
+    };
+    const auto [clear, clearImage] = shot("clear", {}, {});
+    // Where the lens puts the box: its far inner corner (z = 5) bounds it left and top, its near outer corner (z = 1)
+    // right and bottom.
+    double lx, ty, rx, by;
+    firstperson::ogrePixel(lens, view, 0.2, -0.1, 5.0, lx, ty);
+    firstperson::ogrePixel(lens, view, 0.5, -0.3, 1.0, rx, by);
+    const double sx = double(clearImage.width) / view.w, sy = double(clearImage.height) / view.h;
+    std::cout << "lens outline " << lx * sx << "," << ty * sy << " - " << rx * sx << "," << by * sy << '\n';
+    // Within 1.5 px: a covered pixel's centre lies inside the edge, so the last row or column can end up to a pixel
+    // and a half short of the projected line.
+    expect(clear.pixels > 1000 && std::abs(clear.x0 - lx * sx) <= 1.5 && std::abs(clear.x1 - rx * sx) <= 1.5 &&
+               std::abs(clear.y0 - ty * sy) <= 1.5 && std::abs(clear.y1 - by * sy) <= 1.5,
+           "gun outline differs from the viewmodel lens");
+    // A wall 3 units ahead, inside the gun's 1 to 5 units (world near plane 2): the gun stays whole.
+    w3d::MeshData wall;
+    wall.box(53, -400, -100, 55, 400, 200, 0x905040, w3d::kConcrete, 0, false);
+    view.ex = 50;   // the eye 3 units from the wall face at x = 53
+    const auto [walled, walledImage] = shot("wall-through-gun", wall, {});
+    view.ex = 0;
+    expect(walled.pixels == clear.pixels && walled.x0 == clear.x0 && walled.y1 == clear.y1,
+           "a wall through the gun changed it");
+    // ADS-style zoom of the world: the world's focal doubles, the viewmodel lens does not.
+    view.focal *= 2;
+    const auto [zoomed, zoomedImage] = shot("world-zoomed", {}, {});
+    view.focal /= 2;
+    expect(zoomed.pixels == clear.pixels && zoomed.x0 == clear.x0 && zoomed.y0 == clear.y0,
+           "the world's field of view moved the gun");
+    // Leaning: the world rolls and zooms, the held items stay upright and unscaled (legacy drawHeldItems).
+    view.roll = 0.12;
+    view.rollZoom = 1.1;
+    const auto [leaning, leaningImage] = shot("leaning", {}, {});
+    view.roll = 0;
+    view.rollZoom = 1;
+    // The rolled camera and the counter-rolled node round differently along the edges (well under 0.5%).
+    expect(std::abs(leaning.pixels - clear.pixels) <= clear.pixels / 200 && std::abs(leaning.x0 - clear.x0) <= 1 &&
+               std::abs(leaning.y0 - clear.y0) <= 1 && std::abs(leaning.x1 - clear.x1) <= 1 &&
+               std::abs(leaning.y1 - clear.y1) <= 1,
+           "leaning rolled or scaled the gun");
+    // The same box uploaded once about its own centre and posed by the node (turned half a turn about the view axis,
+    // which maps the box onto itself): the same pixels, give or take rasterization of the moved triangles.
+    {
+        const w3d::MeshData posedGun = gun;
+        for (auto& v : gun.v) {
+            v.x -= 0.35f, v.y += 0.2f, v.z -= 3.0f;
+            v.x = -v.x, v.y = -v.y, v.nx = -v.nx, v.ny = -v.ny;   // undo the half turn the pose applies
+        }
+        m3::Xform pose;
+        pose.r = m3::Mat3::rotZ(cfg::kPi);
+        pose.t = {0.35, -0.2, 3.0};
+        world.setViewmodelPose(pose);
+        const auto [posed, posedImage] = shot("posed", {}, {});
+        world.setViewmodelPose(m3::Xform{});
+        gun = posedGun;
+        expect(std::abs(posed.pixels - clear.pixels) <= clear.pixels / 200 && std::abs(posed.x0 - clear.x0) <= 1 &&
+                   std::abs(posed.y1 - clear.y1) <= 1,
+               "the node pose did not match the posed mesh");
+    }
+    // A front effect (E06a sub-group 2) straight ahead, behind the gun on screen: the gun covers it.
+    w3d::MeshData effects;
+    {
+        worldeffects::Draw fx(effects, view);
+        Particle p(300, 0, 0, 100, 1, {255, 30, 30}, 400);   // reaches past the gun on screen
+        p.height01 = view.ez / cfg::WALL_WORLD_HEIGHT;
+        fx.particle(p);
+    }
+    const auto [covered, coveredImage] = shot("effect-behind-gun", {}, effects);
+    const size_t centre = 4 * (size_t((clear.y0 + clear.y1) / 2) * coveredImage.width + (clear.x0 + clear.x1) / 2);
+    int diff = 0;
+    for (size_t k = centre; k < centre + 3; ++k) diff = std::max(diff, std::abs(int(coveredImage.pixels[k]) - clearImage.pixels[k]));
+    std::cout << "effect behind gun: gun centre pixel difference " << diff << '\n';
+    expect(covered.pixels == clear.pixels && diff == 0, "a front effect drew over the gun");
+    // The wall and the effect are really there: they change the picture around the gun.
+    auto changed = [&](const Image& image) {
+        int n = 0;
+        for (size_t i = 0; i < image.pixels.size(); i += 4) {
+            int d = 0;
+            for (size_t k = i; k < i + 3; ++k) d = std::max(d, std::abs(int(image.pixels[k]) - clearImage.pixels[k]));
+            n += d > 20;
+        }
+        return n;
+    };
+    std::cout << "pixels changed around the gun: wall " << changed(walledImage) << ", effect " << changed(coveredImage)
+              << '\n';
+    expect(changed(walledImage) > clearImage.width * clearImage.height / 2, "the wall did not render");
+    expect(changed(coveredImage) > 5000, "the effect did not render");
+    world.setViewmodel({}, lens);
+    if (!ok) throw std::runtime_error("Viewmodel check failed");
 }
+}
+
