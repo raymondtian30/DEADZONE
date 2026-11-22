@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E06 and E08 are complete. E06a and E07 are implemented and wait only for their Metal runs (captures paused by the owner on 2026-11-21): `--transparency-check build/e06` and one `--screenshot` run to read its `Frame downloads` line. Then E08a and the C phase.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. Next eligible block is E08a (lean roll on the Metal camera), then the C and F phases.
 
 ## Dependency order and review checkpoints
 
@@ -692,19 +692,19 @@ Open: a particle in front of a pane is tinted like one behind it (centre 27,177,
 
 Next eligible block is E06a, then E07.
 
-## E06a · Effects tinted only by glass in front of them · 2026-11-21 (Metal check pending)
+## E06a · Effects tinted only by glass in front of them · 2026-11-21
 
 `Game::appendWorldEffects` asks `glassOnRayFrom` (the eye computed once a frame, the car and window walls listed once) whether each effect's point lies beyond an intact pane or car window. A tracer is judged by its head, a smoke cloud puff by puff. `worldeffects::Draw::setBehindGlass` stores the answer in the effect vertices' `glow`. The OGRE grouping sends those to `world/effects-behind-glass` (sub-group 0, before the panes) and the rest to `world/effects` (sub-group 2, after them); `gpuVert` zeroes the flag so it is not emission. The new headless test `ogre_effects_beyond_glass_are_flagged_to_draw_before_the_panes` covers car glass, glass shot out, an intact and a broken window pane, a low particle under the car windows, and the group names. The game, UI and sound suites passed (451, 14 and 3 tests). The game-reviewer found no correctness bug; its fixes were applied (the eye-taking glass test, the wide-effects fixture case made to enclose the camera again, a mixed front/behind case, more test cases), and its accepted approximations are in the plan.
 
-**Not run:** `--transparency-check` now requires the front-of-pane particle to keep its clear colour (green within 10) and the behind-glass ones to be tinted (at least 30 below). It has not been run on Metal. If the tinted threshold fails first, check it before the code (E06 measured 177 against 255).
+Metal: `--transparency-check build/e06` passed. The front-of-pane particle centre is 13,255,36, equal to the clear capture (it was 27,177,55 in E06). Particles behind one pane stay tinted (26,177,52), including the case whose effects box encloses the camera. In the mixed frame the behind-glass particle's green is 177 and the front one's 254. The E02–E05 checks repeat their numbers. [Captures](docs/ogre/E06a-transparency.jpg): clear, in front of a pane, behind a pane, mixed.
 
-## E07 · No continuous scene readback · 2026-11-21 (runtime trace pending)
+## E07 · No continuous scene readback · 2026-11-21
 
-[Inspection record](docs/ogre/E07-readback.md). The OGRE frame (poll, `GameUi::update`, `syncWorld`, `renderOneFrame`, `drawHUD(canvas, true)`) never calls the legacy `render`/`renderScene`, which hold every CPU depth consumer and the legacy GPU wait and readback. The only GPU-to-CPU reads left are the screenshot download, the `--world-check` checksums and the lighting diagnostic. The headless test `ogre_frame_sources_read_nothing_back` keeps read-back APIs out of the other OGRE sources and out of the game loop. `MetalScreenshots::downloads()` counts downloads; `runCapture` prints `Frame downloads: N in F frames` and fails unless N is 1 (2 with the failed-export fixture). **Pending:** one Metal `--screenshot` run to show that line.
+[Inspection record](docs/ogre/E07-readback.md). The OGRE frame (poll, `GameUi::update`, `syncWorld`, `renderOneFrame`, `drawHUD(canvas, true)`) never calls the legacy `render`/`renderScene`, which hold every CPU depth consumer and the legacy GPU wait and readback. The only GPU-to-CPU reads left are the screenshot download, the `--world-check` checksums and the lighting diagnostic. The headless test `ogre_frame_sources_read_nothing_back` keeps read-back APIs out of the other OGRE sources and out of the game loop. `MetalScreenshots::downloads()` counts downloads; `runCapture` prints `Frame downloads: N in F frames` and fails unless N is 1 (2 with the failed-export fixture). Runtime trace: `--screenshot build/e07/layout0.png --layout 0 --seed 1 --frames 120 --blast` printed `Frame downloads: 1 in 120 frames`, and `--hud-recovery` printed `2 in 120 frames` (its deliberate failed export plus the capture).
 
 ## E08 · E01 consumer audit · 2026-11-21
 
 [Audit](docs/ogre/E08-audit.md) by the game-reviewer subagent. Every legacy depth consumer is replaced (E03/E04/E06a, the shared-depth HUD hints), deferred to a named block (F02 weather, C02–C04/C08/C09 actors and helicopter) or legacy-only (E07). Gaps: the enemy awareness marker has no OGRE path (new **C09a**); the shared-depth HUD had no guard (new headless test `ogre_hud_does_not_use_the_legacy_depth_buffers`); E01's text gained the missed reads; the Metal view has no lean roll (new **E08a**; the prompts agree with the unrolled view). No capture needed.
 
-Next: the E06a and E07 Metal runs when the owner allows captures, then E08a.
+Next eligible block is E08a.
 

@@ -21,4 +21,4 @@ Each frame, the interactive loop in `src/platform/ogre/main.mm` runs `SdlInput::
 ## Guards
 
 - Headless test `ogre_frame_sources_read_nothing_back`: outside the files allowed above, no OGRE platform source may name a read-back API.
-- Runtime: `MetalScreenshots::downloads()` counts composed-frame downloads. At the end of every `--screenshot` run, `runCapture` prints `Frame downloads: N in F frames` and fails unless N is 1 (or 2 with the failed-export fixture), so none of the F−1 game frames read the scene back. **This runtime trace is pending:** the owner has not yet allowed Metal captures in this session.
+- Runtime: `MetalScreenshots::downloads()` counts composed-frame downloads. At the end of every `--screenshot` run, `runCapture` prints `Frame downloads: N in F frames` and fails unless N is 1 (or 2 with the failed-export fixture), so none of the F−1 game frames read the scene back. Runtime trace (2026-11-21): a 120-frame layout 0 capture with `--blast` printed `Frame downloads: 1 in 120 frames`; `--hud-recovery` printed `2 in 120 frames`.
