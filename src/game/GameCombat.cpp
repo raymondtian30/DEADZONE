@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "game/Game.h"
+#include "game/WorldSprites.h"
 #include "game/RayMath.h"
 #include "core/Pack.h"
 #include "world/Materials.h"
@@ -1635,6 +1636,7 @@ Game::GrenadeStep Game::stepGrenadeBody(Grenade& gr) const {
         gr.vh = -gr.vh * 0.4;
         out.bounced = true;
     }
+    worldsprites::spinStep(gr, ground, dt);
     double nx = gr.x + gr.vx * dt;
     double ny = gr.y + gr.vy * dt;
     if (grenadeBlocked(nx, ny, gr.h)) {

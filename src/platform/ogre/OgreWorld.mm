@@ -234,6 +234,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
 }
 
 OgreWorld::~OgreWorld() {
+    destroyHeldGun();
     if (soldierNode_) {
         soldierNode_->detachAllObjects();
         scene_.destroyItem(soldierItem_);

@@ -7,6 +7,15 @@
 #include "gfx/WorldProjection.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/SoldierSkin.h"
+#include "gfx/GunModels.h"
+#include "core/Attachments.h"
+#include "gfx/HeldGunMesh.h"
+#include "gfx/HeldGunCases.h"
+#include "gfx/MeleePose.h"
+#include "game/HeliMesh.h"
+#include "core/Balance.h"
+#include "gfx/Raster3D.h"
+#include "core/Config.h"
 #include "gfx/SoldierGpu.h"
 #include "game/SoldierTypes.h"
 #include "OgreRoot.h"
@@ -16,6 +25,359 @@
 #include <iostream>
 
 namespace platform {
+// C08c: the helicopter as scene geometry. The rotor must move between two frames (animation), the silhouette must match
+// the legacy drawHeli raster of the same hull and rotors (placement), the ropes must reach the ground, and a wall in
+// front must hide all of it (depth).
+void checkHeli(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    const helimodel::HeliModel& hm = helimodel::get("assets");
+    const double s = bal::HELI_SCALE;
+    w3d::View view;
+    view.ez = 90;
+    view.focal = 700;
+    std::fill_n(view.sunCol, 3, 0.0f);
+    std::fill_n(view.ambOut, 3, 1.0f);
+    world.setCamera(view);
+    helimesh::State st;
+    st.x = 1500;
+    st.y = 60;
+    st.z = 0;
+    st.heading = 1.2;
+    MetalScreenshots capture(root, window);
+    auto shot = [&](const w3d::MeshData& wall, const w3d::MeshData& dyn) {
+        world.setStatic(wall);
+        world.setDynamic(dyn);
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image) throw std::runtime_error("Heli capture failed");
+        return *image;
+    };
+    auto heli = [&](double rotor, bool withRopes) {
+        helimesh::State t = st;
+        t.rotor = rotor;
+        t.tail = rotor * 3;
+        w3d::MeshData m;
+        helimesh::append(m, hm, t, s);
+        if (withRopes) helimesh::ropes(m, hm, t, s, 0.4);
+        return m;
+    };
+    const Image clear = shot({}, {});
+    const Image a = shot({}, heli(0.3, false));
+    const Image b = shot({}, heli(1.0, false));
+    st.z = 380;   // hovering, ropes out
+    const Image hover = shot({}, heli(0.3, true));
+    const Image hoverBare = shot({}, heli(0.3, false));
+    st.z = 0;
+    w3d::MeshData wall;
+    wall.box(600, -2000, 0, 610, 2000, 900, 0x915643, w3d::kConcrete, 0, false);
+    const Image wallOnly = shot(wall, {});
+    const Image hidden = shot(wall, heli(0.3, false));
+    for (const Image* img : {&a, &b, &hover, &hoverBare, &wallOnly, &hidden})
+        if (img->width != clear.width || img->height != clear.height) throw std::runtime_error("Heli fixture resized");
+    StbImages png;
+    for (auto [name, img] : {std::pair{"rotor-a", &a}, {"rotor-b", &b}, {"hover-ropes", &hover}, {"behind-wall", &hidden}})
+        if (!png.writePng(directory + "/" + name + ".png", *img)) throw std::runtime_error("Cannot save heli capture");
+    auto diff = [](const Image& p, const Image& q, size_t i) { return std::memcmp(&p.pixels[i], &q.pixels[i], 3) != 0; };
+
+    // The legacy drawHeli raster of the same scene: hull plus rotors in the model frame, turned and placed for the view.
+    m3::Model scene = hm.body;
+    scene.appendXf(hm.rotor, m3::Mat3::rotY(0.3), {0, hm.rotorZ * s, hm.rotorX * s});
+    scene.appendXf(hm.tail, m3::Mat3::rotX(0.9), {-hm.tailY * s, hm.tailZ * s, hm.tailX * s});
+    m3::Xform xf;
+    xf.r = m3::Mat3::rotY(st.heading - view.yaw);
+    xf.t = {(st.x - view.ex) * -std::sin(view.yaw) + (st.y - view.ey) * std::cos(view.yaw), st.z - view.ez,
+            (st.x - view.ex) * std::cos(view.yaw) + (st.y - view.ey) * std::sin(view.yaw)};
+    m3::Camera cam;
+    cam.f = view.focal;
+    cam.cx = view.cx;
+    cam.cy = view.cy;
+    cam.nearZ = 2;
+    m3::RasterOut legacy;
+    m3::Light light;
+    if (!m3::rasterize(scene, xf, cam, light, view.w, view.h, nullptr, 1.0, legacy, m3::RasterClip{}))
+        throw std::runtime_error("Legacy heli raster failed");
+    double ropeX, ropeY, gx0, gy0;   // where a rope meets the ground on screen
+    helimesh::local(st, s, hm.ropeX, hm.ropeY, ropeX, ropeY);
+    if (!w3d::project(view, ropeX, ropeY, 0, gx0, gy0)) throw std::runtime_error("Rope foot behind the eye");
+    const double groundY = gy0 * clear.height / view.h;
+    size_t inA = 0, xorAB = 0, ropes = 0, behind = 0, lBoth = 0, lEither = 0, ropeLow = 0;
+    for (size_t y = 0; y < size_t(clear.height); ++y)
+        for (size_t x = 0; x < size_t(clear.width); ++x) {
+            const size_t i = (y * clear.width + x) * 4;
+            const bool pa = diff(a, clear, i);
+            inA += pa;
+            xorAB += pa != diff(b, clear, i);
+            const bool rope = diff(hover, hoverBare, i);
+            ropes += rope;
+            if (rope && std::abs(double(y) - groundY) < 0.03 * clear.height) ++ropeLow;   // down by the ground
+            behind += diff(hidden, wallOnly, i);
+        }
+    for (int y = 0; y < view.h; ++y)
+        for (int x = 0; x < view.w; ++x) {
+            bool l = false;
+            if (x >= legacy.x0 && y >= legacy.y0 && x < legacy.x0 + legacy.w && y < legacy.y0 + legacy.h)
+                l = (legacy.rgba[size_t(y - legacy.y0) * legacy.w + (x - legacy.x0)] >> 24) >= 128;
+            const size_t gx = size_t((x + 0.5) * clear.width / view.w), gy = size_t((y + 0.5) * clear.height / view.h);
+            const bool g = diff(a, clear, (gy * clear.width + gx) * 4);
+            lBoth += l && g;
+            lEither += l || g;
+        }
+    std::cout << "heli pixels " << inA << ", rotor moved " << xorAB << ", legacy overlap " << lBoth << "/" << lEither
+              << ", rope pixels " << ropes << " (" << ropeLow << " near the ground at y " << groundY << "), behind wall " << behind << std::endl;
+    if (inA < 5000) throw std::runtime_error("Heli not drawn");
+    if (xorAB < 500) throw std::runtime_error("Rotor did not turn");
+    if (lEither < 1000 || lBoth < 0.95 * lEither) throw std::runtime_error("Heli differs from legacy");
+    if (ropes < 500 || ropeLow < 50) throw std::runtime_error("Ropes missing or short");
+    if (behind != 0) throw std::runtime_error("Heli shows through the wall");
+}
+
+// C08 (grenade category): a thrown frag tumbling in the air. Two moments a tenth of a second apart must differ
+// (animation), the body must sit where its point projects (placement), and a wall in front must hide all of it (depth).
+void checkGrenade(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    w3d::View view;
+    view.ez = 30;
+    std::fill_n(view.sunCol, 3, 0.0f);   // no cast shadows standing in for the body
+    std::fill_n(view.ambOut, 3, 1.0f);
+    world.setCamera(view);
+    Grenade g(70, 0, 150, 60, 2.0);
+    g.kind = loadout::UTIL_FRAG;
+    const float z = 26;
+    g.h = z / cfg::WALL_WORLD_HEIGHT;
+    MetalScreenshots capture(root, window);
+    auto shot = [&](const w3d::MeshData& wall, const w3d::MeshData& sprites) {
+        world.setStatic(wall);
+        world.setDynamic(sprites);
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image) throw std::runtime_error("Grenade capture failed");
+        return *image;
+    };
+    g.spinHeading = std::atan2(g.vy, g.vx);
+    g.spinAxisSet = true;
+    auto thrown = [&](double time) {
+        w3d::MeshData m;
+        g.spin = 9 * time;   // in flight since time 0
+        worldsprites::append(m, {}, {g}, 0, view.yaw, time);
+        return m;
+    };
+    const auto clear = shot({}, {});
+    const auto a = shot({}, thrown(0.50));
+    const auto b = shot({}, thrown(0.60));
+    w3d::MeshData wall;
+    wall.box(40, -40, 0, 44, 40, 80, 0x915643, w3d::kConcrete, 0, false);
+    const auto wallOnly = shot(wall, {});
+    const auto hidden = shot(wall, thrown(0.50));
+    for (const auto* img : {&a, &b, &wallOnly, &hidden})
+        if (img->width != clear.width || img->height != clear.height) throw std::runtime_error("Grenade fixture resized");
+    StbImages png;
+    if (!png.writePng(directory + "/tumble-a.png", a) || !png.writePng(directory + "/tumble-b.png", b) ||
+        !png.writePng(directory + "/behind-wall.png", hidden))
+        throw std::runtime_error("Cannot save grenade capture");
+    auto diff = [](const auto& p, const auto& q, size_t i) { return std::memcmp(&p.pixels[i], &q.pixels[i], 3) != 0; };
+    size_t inA = 0, inB = 0, xorAB = 0, behind = 0;
+    double sx = 0, sy = 0;
+    for (size_t y = 0; y < clear.height; ++y)
+        for (size_t x = 0; x < clear.width; ++x) {
+            const size_t i = (y * clear.width + x) * 4;
+            const bool pa = diff(a, clear, i), pb = diff(b, clear, i);
+            inA += pa;
+            inB += pb;
+            xorAB += pa != pb;
+            behind += diff(hidden, wallOnly, i);
+            if (pa) { sx += x; sy += y; }
+        }
+    double px = 0, py = 0;
+    if (!w3d::project(view, g.x, g.y, z + 4.75, px, py)) throw std::runtime_error("Grenade behind the eye");
+    px *= double(clear.width) / view.w;
+    py *= double(clear.height) / view.h;
+    const double cx = inA ? sx / inA : -1, cy = inA ? sy / inA : -1;
+    std::cout << "grenade pixels " << inA << "/" << inB << ", changed between moments " << xorAB
+              << ", centroid " << cx << "," << cy << " vs projected " << px << "," << py
+              << ", behind wall " << behind << std::endl;
+    if (inA < 500 || inB < 500) throw std::runtime_error("Grenade not drawn");
+    if (xorAB < 0.05 * inA) throw std::runtime_error("Grenade did not tumble");
+    // The fuse light and the turned body pull the centroid a little off the middle: allow a tenth of its size.
+    if (std::hypot(cx - px, cy - py) > 0.1 * std::sqrt(double(inA))) throw std::runtime_error("Grenade misplaced");
+    if (behind != 0) throw std::runtime_error("Grenade shows through the wall");
+}
+
+// C06/C07: the gun in hand through OGRE, against the same triangles placed on the CPU (upload and node transform) and
+// against the legacy viewmodel rasteriser (camera, alignment and pose). One case per named gun state.
+// The viewmodel fixture shared by the gun (C06/C07) and melee (C08b) checks: the item through OGRE, against the same
+// triangles placed on the CPU (upload and node transform) and the legacy viewmodel rasteriser (camera, alignment, pose,
+// back faces). Each shot is saved with the legacy picture beside it.
+namespace {
+struct HeldFixture {
+    Ogre::Root& root;
+    OgreWorld& world;
+    std::string directory;
+    MetalScreenshots capture;
+    const double unitsPerMetre = 60;
+    w3d::View view;
+    m3::Camera cam;
+    Image clear;
+
+    HeldFixture(Ogre::Root& r, Ogre::Window& window, OgreWorld& w, const std::string& dir)
+        : root(r), world(w), directory(dir), capture(r, window) {
+        std::filesystem::create_directories(directory);
+        view.ez = 48;
+        view.focal = cfg::WIDTH * 0.5 / std::tan(cfg::toRadians(75.0) * 0.5);   // viewmodelCamera()
+        view.cx = cfg::WIDTH / 2.0;
+        view.cy = cfg::HEIGHT / 2.0;
+        view.nearZ = cam.nearZ * unitsPerMetre;   // the legacy viewmodel camera's near plane (0.04 m)
+        world.setCamera(view);
+        cam.f = view.focal;
+        cam.cx = view.cx;
+        cam.cy = view.cy;
+        world.setStatic({});
+        world.hideHeldGun();
+        clear = frame();
+    }
+    Image frame() {
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image) throw std::runtime_error("Viewmodel capture failed");
+        return *image;
+    }
+    bool changed(const Image& img, size_t px, size_t py) const {
+        const size_t i = (py * img.width + px) * 4;
+        return std::memcmp(&clear.pixels[i], &img.pixels[i], 3) != 0;
+    }
+    size_t coverage(const Image& img) const {
+        size_t n = 0;
+        for (size_t y = 0; y < size_t(clear.height); ++y)
+            for (size_t x = 0; x < size_t(clear.width); ++x) n += changed(img, x, y);
+        return n;
+    }
+    // Shows the model at xf; returns the OGRE capture after checking it against the CPU and legacy pictures.
+    Image check(const std::string& name, const m3::Model& model, const m3::Xform& xf) {
+        const heldgun::Mesh mesh = heldgun::build(model);
+        world.setHeldGun(mesh, heldgun::nodePose(view, xf, unitsPerMetre));
+        const size_t uploads = world.heldGunUploads();
+        world.setHeldGun(mesh, heldgun::nodePose(view, xf, unitsPerMetre));
+        if (world.heldGunUploads() != uploads) throw std::runtime_error("Unchanged build uploaded again");
+        const Image gpu = frame();
+        if (!StbImages().writePng(directory + "/" + name + ".png", gpu)) throw std::runtime_error("Cannot save capture");
+
+        // The same triangles placed on the CPU, as static geometry, keeping only those the GPU does not cull.
+        w3d::MeshData reference;
+        for (size_t i = 0; i < mesh.v.size(); ++i) {
+            if (i % 3 == 0 && !heldgun::facesEye(mesh, i, xf)) {
+                i += 2;
+                continue;
+            }
+            const auto& v = mesh.v[i];
+            double g[3];
+            heldgun::viewToGame(view, xf.apply({v.x, v.y, -double(v.z)}), unitsPerMetre, g);
+            w3d::Vert out{};
+            out.x = float(g[0]);
+            out.y = float(g[1]);
+            out.z = float(g[2]);
+            out.nz = 1;
+            out.r = out.g = out.b = out.a = 255;
+            reference.idx.push_back(reference.v.size());
+            reference.v.push_back(out);
+        }
+        world.hideHeldGun();
+        world.setStatic(reference);
+        const Image cpu = frame();
+        world.setStatic({});
+        if (gpu.width != clear.width || gpu.height != clear.height || cpu.width != clear.width ||
+            cpu.height != clear.height)
+            throw std::runtime_error("Viewmodel fixture resized during capture");
+        size_t both = 0, either = 0;
+        for (size_t y = 0; y < size_t(clear.height); ++y)
+            for (size_t x = 0; x < size_t(clear.width); ++x) {
+                const bool a = changed(gpu, x, y), b = changed(cpu, x, y);
+                both += a && b;
+                either += a || b;
+            }
+
+        // The legacy viewmodel rasteriser at its own 1200 x 800, sampled at the capture's matching pixel centres.
+        m3::RasterOut legacy;
+        m3::Light light;
+        light.perPixel = true;
+        m3::RasterClip clip;
+        clip.alwaysSupersample = true;
+        if (!m3::rasterize(model, xf, cam, light, cfg::WIDTH, cfg::HEIGHT, nullptr, 1.0, legacy, clip))
+            throw std::runtime_error("Legacy raster failed: " + name);
+        Image li;
+        li.width = cfg::WIDTH;
+        li.height = cfg::HEIGHT;
+        li.pixels.assign(size_t(li.width) * li.height * 4, 0);
+        for (int y = 0; y < legacy.h; ++y)
+            for (int x = 0; x < legacy.w; ++x) {
+                const int gx = legacy.x0 + x, gy = legacy.y0 + y;
+                if (gx < 0 || gy < 0 || gx >= li.width || gy >= li.height) continue;
+                std::memcpy(&li.pixels[(size_t(gy) * li.width + gx) * 4], &legacy.rgba[size_t(y) * legacy.w + x], 4);
+            }
+        StbImages().writePng(directory + "/" + name + "-legacy.png", li);
+        size_t lBoth = 0, lEither = 0;
+        for (int y = 0; y < cfg::HEIGHT; ++y)
+            for (int x = 0; x < cfg::WIDTH; ++x) {
+                const bool l = li.pixels[(size_t(y) * li.width + x) * 4 + 3] >= 128;
+                const bool g = changed(gpu, size_t((x + 0.5) * gpu.width / cfg::WIDTH),
+                                       size_t((y + 0.5) * gpu.height / cfg::HEIGHT));
+                lBoth += l && g;
+                lEither += l || g;
+            }
+        std::cout << name << " gpu/cpu silhouette " << both << "/" << either << ", legacy overlap " << lBoth << "/"
+                  << lEither << ", uploads " << world.heldGunUploads() << std::endl;
+        if (either < 1000 || both < 0.99 * either) throw std::runtime_error("Node transform mismatch: " + name);
+        if (lEither < 1000 || lBoth < 0.97 * lEither) throw std::runtime_error("Differs from legacy: " + name);
+        return gpu;
+    }
+};
+} // namespace
+
+void checkHeldGun(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    HeldFixture fx(root, window, world, directory);
+    std::vector<heldgun::Case> all;
+    for (const heldgun::Family& fam : heldgun::families())
+        for (heldgun::Case& c : heldgun::cases(fam)) all.push_back(std::move(c));
+    uint64_t hipKey = 0;
+    for (const heldgun::Case& c : all) {
+        const gunmodel::Result gun = gunmodel::build(c.params);
+        // Moving parts are rebuilt into the mesh (C07): a state that changes them must not upload the hip build.
+        const uint64_t key = heldgun::build(gun.model).key;
+        if (c.name.size() > 4 && c.name.compare(c.name.size() - 4, 4, "-hip") == 0) hipKey = key;
+        if (c.partsMove && key == hipKey) throw std::runtime_error("Gun parts did not move: " + c.name);
+        fx.check(c.name, gun.model, c.xf);
+    }
+    // Far more builds than the cache holds went through it: the first one was evicted and comes back as a new upload.
+    const size_t before = world.heldGunUploads();
+    world.setHeldGun(heldgun::build(gunmodel::build(all.front().params).model),
+                     heldgun::nodePose(fx.view, all.front().xf, fx.unitsPerMetre));
+    const size_t shown = fx.coverage(fx.frame());
+    std::cout << "evicted build shown again: uploads " << before << " -> " << world.heldGunUploads() << ", pixels " << shown
+              << std::endl;
+    if (world.heldGunUploads() != before + 1 || shown < 1000) throw std::runtime_error("Evicted gun build not restored");
+}
+
+// C08b: each melee weapon through its swing (ready, windup, the cut, the follow-through) on the viewmodel path. The
+// phases must differ on screen (animation) and each must match the CPU placement and the legacy raster.
+void checkMelee(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    HeldFixture fx(root, window, world, directory);
+    for (int kind = 0; kind < loadout::MELEE_COUNT; ++kind) {
+        const m3::Model model = gunmodel::buildMelee(kind, RGBA(52, 54, 60), RGBA(58, 70, 52));
+        Image previous;
+        for (double t : {0.0, 0.32, 0.6, 0.8}) {
+            const std::string name = "melee" + std::to_string(kind) + "-t" + std::to_string(int(t * 100));
+            const Image shot = fx.check(name, model, gunmodel::meleePose(t));
+            if (!previous.pixels.empty()) {
+                size_t moved = 0;
+                for (size_t y = 0; y < size_t(shot.height); ++y)
+                    for (size_t x = 0; x < size_t(shot.width); ++x)
+                        moved += fx.changed(shot, x, y) != fx.changed(previous, x, y);
+                std::cout << "  " << moved << " pixels changed since the previous phase" << std::endl;
+                if (moved < 1000) throw std::runtime_error("Melee swing did not move: " + name);
+            }
+            previous = shot;
+        }
+    }
+}
+
 // Compare the GPU silhouette to the same triangles posed with the source palette on the CPU.
 void checkSoldier(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
     std::filesystem::create_directories(directory);

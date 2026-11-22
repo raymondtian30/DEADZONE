@@ -1,5 +1,6 @@
 #pragma once
 
+#include "game/HeliMesh.h"
 #include <limits>
 #include <map>
 #include <algorithm>
@@ -637,6 +638,7 @@ private:
     bool damageRoper(size_t i, double damage, bool headshot);
     void heliBlast(double x, double y, double radius, double damage);
     Vec2 heliLocal(double fwd, double left) const;   // a point in the heli's frame (model metres) on the map
+    helimesh::State heliMeshState() const;   // where and how it is drawn this frame (GameHeli.cpp; C08c)
     void drawHeli(Canvas& g) const;    // GameHeliRender.cpp
     void drawRopes(Canvas& g) const;   // GameHeliRender.cpp
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight

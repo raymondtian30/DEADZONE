@@ -36,9 +36,14 @@
 #include "core/ListScroll.h"
 #include "game/Game.h"
 #include "game/WorldEffects.h"
+#include "game/WorldSprites.h"
+#include "game/HeliMesh.h"
+#include "gfx/MeleePose.h"
 #include "gfx/AttachModels.h"
 #include "gfx/GltfLoader.h"
 #include "gfx/GunModels.h"
+#include "gfx/HeldGunMesh.h"
+#include "gfx/HeldGunCases.h"
 #include "platform/ogre/OgreSpace.h"
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
@@ -8109,6 +8114,232 @@ TEST(soldier_crouch_matches_mhsk_reference_vertex) {
         }
         CHECK(std::abs(result - reference[row]) < 1e-6);
     }
+}
+
+// C06: the held gun's GPU mesh and its OGRE node land exactly where the legacy viewmodel draws it, hip and aimed.
+TEST(ogre_held_gun_node_matches_the_viewmodel_projection) {
+    m3::Camera cam;
+    cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
+    cam.cx = 600;
+    cam.cy = 400;
+    w3d::View view;
+    view.ex = 37; view.ey = -12; view.ez = 51;
+    view.yaw = 0.7; view.pitch = -0.2; view.roll = 0.05;
+    view.focal = cam.f; view.cx = cam.cx; view.cy = cam.cy;
+    gunmodel::Params p;
+    p.weapon = loadout::M4;
+    const gunmodel::Result gun = gunmodel::build(p);
+    const heldgun::Mesh mesh = heldgun::build(gun.model);
+    CHECK(mesh.v.size() % 3 == 0 && mesh.v.size() >= gun.model.polys.size() * 3);
+    CHECK(mesh.key == heldgun::build(gunmodel::build(p).model).key);
+    gunmodel::Params racked = p;
+    racked.reload = 0.5;
+    CHECK(mesh.key != heldgun::build(gunmodel::build(racked).model).key);
+    const gunmodel::Pose hip = gunmodel::hipPose(p.weapon), ads = gunmodel::adsPose(p.weapon, gun);
+    for (const gunmodel::Pose& pose : {hip, ads}) {
+        const m3::Xform xf = gunmodel::tiltedPose(pose.pitch, pose.yaw, 0, pose.pos, gunmodel::ReloadTilt{});
+        for (double scale : {1.0, 60.0}) {
+            const heldgun::NodePose n = heldgun::nodePose(view, xf, scale);
+            // A proper rotation: orthonormal, determinant +1.
+            const double* r = n.rot;
+            const double det = r[0]*(r[4]*r[8]-r[5]*r[7]) - r[1]*(r[3]*r[8]-r[5]*r[6]) + r[2]*(r[3]*r[7]-r[4]*r[6]);
+            CHECK(std::abs(det - 1) < 1e-9);
+            double worst = 0, worstPx = 0;
+            int projected = 0;
+            for (size_t i = 0; i < mesh.v.size(); i += 97) {
+                const heldgun::Vert& v = mesh.v[i];
+                const m3::V3 src{v.x, v.y, -double(v.z)};
+                double g[3];
+                heldgun::viewToGame(view, xf.apply(src), scale, g);
+                const double o[3] = {g[0], g[2], g[1]};
+                for (int k = 0; k < 3; ++k) {
+                    const double node = n.pos[k] + n.scale * (r[k*3]*v.x + r[k*3+1]*v.y + r[k*3+2]*v.z);
+                    worst = std::max(worst, std::abs(node - o[k]) / scale);
+                }
+                // The game-space point through the OGRE camera is where the legacy viewmodel camera puts it.
+                double px, py;
+                if (xf.apply(src).z > cam.nearZ && ogrespace::ogrePixel(view, g[0], g[1], g[2], px, py)) {
+                    const m3::V3 legacy = m3::project(xf.apply(src), cam);
+                    ++projected;
+                    worstPx = std::max(worstPx, std::max(std::abs(px - legacy.x), std::abs(py - legacy.y)));
+                }
+            }
+            CHECK_MSG(worst < 1e-5, "node vertex off by %g m", worst);
+            CHECK_MSG(worstPx < 1e-6, "projection off by %g px", worstPx);
+            CHECK(projected > 20);
+        }
+    }
+    // The alignment metadata: aimed, the sight is on the crosshair; from the hip the muzzle is low and right.
+    const m3::V3 sight = m3::project(gunmodel::tiltedPose(ads.pitch, ads.yaw, 0, ads.pos, {}).apply(gun.sight), cam);
+    CHECK_MSG(std::abs(sight.x - 600) < 1.5 && std::abs(sight.y - 400) < 1.5, "sight at %.2f %.2f", sight.x, sight.y);
+    const m3::V3 muzzle = m3::project(gunmodel::tiltedPose(hip.pitch, hip.yaw, 0, hip.pos, {}).apply(gun.muzzle), cam);
+    CHECK(muzzle.x > 600 && muzzle.y > 400);
+}
+
+// C07: every weapon family's fixture states (reload, ammo check, inspection, recoil, bolt, attachment kits) build a
+// GPU mesh, the states that move parts differ from the hip build, and aimed the sight is on the crosshair.
+TEST(ogre_held_gun_family_states_move_their_parts) {
+    m3::Camera cam;
+    cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
+    cam.cx = 600;
+    cam.cy = 400;
+    CHECK(heldgun::families().size() == 9);
+    for (const heldgun::Family& fam : heldgun::families()) {
+        const auto list = heldgun::cases(fam);
+        CHECK_MSG(list.size() >= 8, "%s: %zu states", fam.name, list.size());
+        uint64_t hip = 0;
+        std::set<uint64_t> keys;
+        for (const heldgun::Case& c : list) {
+            const gunmodel::Result gun = gunmodel::build(c.params);
+            const heldgun::Mesh mesh = heldgun::build(gun.model);
+            CHECK_MSG(mesh.v.size() > 300, "%s: %zu vertices", c.name.c_str(), mesh.v.size());
+            if (c.name == std::string(fam.name) + "-hip") hip = mesh.key;
+            CHECK_MSG(hip != 0, "%s listed before the hip build", c.name.c_str());
+            if (c.partsMove) CHECK_MSG(mesh.key != hip, "%s did not move a part", c.name.c_str());
+            keys.insert(mesh.key);
+            if (c.name == std::string(fam.name) + "-ads") {
+                const m3::V3 sight = m3::project(c.xf.apply(gun.sight), cam);
+                CHECK_MSG(std::abs(sight.x - 600) < 1.5 && std::abs(sight.y - 400) < 1.5, "%s sight at %.2f %.2f",
+                          c.name.c_str(), sight.x, sight.y);
+            }
+        }
+        CHECK_MSG(keys.size() >= 5, "%s: only %zu distinct builds", fam.name, keys.size());
+    }
+}
+
+// C08b: the melee swing pose (shared by drawMelee and the OGRE fixture) hits its keyframes and moves between them.
+TEST(melee_swing_pose_keeps_its_keyframes) {
+    const m3::Xform ready = gunmodel::meleePose(0), cut = gunmodel::meleePose(0.6), back = gunmodel::meleePose(1.0);
+    CHECK(std::abs(ready.t.x - 0.10) < 1e-12 && std::abs(ready.t.y + 0.12) < 1e-12 && std::abs(ready.t.z - 0.36) < 1e-12);
+    CHECK(std::abs(cut.t.x + 0.05) < 1e-12 && std::abs(cut.t.z - 0.46) < 1e-12);
+    for (int i = 0; i < 9; ++i) CHECK(std::abs(ready.r.m[i] - back.r.m[i]) < 1e-12);
+    const m3::Xform mid = gunmodel::meleePose(0.45);
+    CHECK(mid.t.x < 0.20 && mid.t.x > -0.05);
+}
+
+// C08c: the helicopter as world geometry lands where drawHeli's own transform puts it for any view, its rotors turn,
+// and the fast ropes run from the door points to the ground.
+TEST(ogre_helicopter_mesh_matches_the_legacy_placement) {
+    const helimodel::HeliModel& hm = helimodel::get("assets");
+    const double s = bal::HELI_SCALE;
+    helimesh::State st;
+    st.x = 900; st.y = -300; st.z = 420; st.heading = 2.1; st.pitch = 0.08; st.roll = 0.3; st.rotor = 1.1; st.tail = 0.4;
+    w3d::MeshData mesh;
+    helimesh::append(mesh, hm, st, s);
+    const size_t hull = hm.body.polys.size();
+    CHECK(!mesh.v.empty() && mesh.idx.size() % 3 == 0);
+    // Legacy: view = rotY(heading - angle) * rotX(-pitch) * rotZ(roll) * p + (dx * right + dy * fwd ..., z - eyeZ, camZ).
+    const double ex = 100, ey = 250, eyeZ = 60;
+    double worst = 0;
+    size_t vi = 0;
+    for (double angle : {0.0, 0.9, -2.5}) {
+        const double ca = std::cos(angle), sa = std::sin(angle);
+        m3::Xform xf;
+        xf.r = m3::Mat3::rotY(st.heading - angle) * m3::Mat3::rotX(-st.pitch) * m3::Mat3::rotZ(st.roll);
+        xf.t = {(st.x - ex) * -sa + (st.y - ey) * ca, st.z - eyeZ, (st.x - ex) * ca + (st.y - ey) * sa};
+        vi = 0;
+        for (size_t pi = 0; pi < hull; ++pi) {
+            const m3::Poly3& p = hm.body.polys[pi];
+            for (int c = 0; c < p.n; ++c, ++vi) {
+                const w3d::Vert& v = mesh.v[vi];
+                const m3::V3 legacy = xf.apply(p.p[c]);
+                const double X = (v.x - ex) * -sa + (v.y - ey) * ca, Z = (v.x - ex) * ca + (v.y - ey) * sa;
+                worst = std::max({worst, std::abs(X - legacy.x), std::abs(v.z - eyeZ - legacy.y), std::abs(Z - legacy.z)});
+            }
+        }
+    }
+    CHECK_MSG(worst < 1e-2, "hull off by %g units", worst);
+    // Turning the main rotor moves only rotor vertices.
+    helimesh::State turned = st;
+    turned.rotor += 0.7;
+    w3d::MeshData mesh2;
+    helimesh::append(mesh2, hm, turned, s);
+    CHECK(mesh2.v.size() == mesh.v.size());
+    double hullMoved = 0, rotorMoved = 0;
+    for (size_t i = 0; i < mesh.v.size(); ++i) {
+        const double d = std::hypot(mesh.v[i].x - mesh2.v[i].x, mesh.v[i].y - mesh2.v[i].y, mesh.v[i].z - mesh2.v[i].z);
+        (i < vi ? hullMoved : rotorMoved) = std::max(i < vi ? hullMoved : rotorMoved, d);
+    }
+    CHECK(hullMoved == 0);
+    CHECK(rotorMoved > 10);
+    // The ropes: two, from the door points (Game::heliLocal) at the rope height down to the ground.
+    w3d::MeshData r;
+    helimesh::ropes(r, hm, st, s, 0.0);
+    CHECK(r.v.size() == 2 * 12 * 2 * 4);
+    double tx, ty;
+    helimesh::local(st, s, hm.ropeX, hm.ropeY, tx, ty);
+    double top = -1e9, bottom = 1e9, near = 1e9;
+    for (const auto& v : r.v) {
+        top = std::max(top, double(v.z));
+        bottom = std::min(bottom, double(v.z));
+        if (v.z > st.z + hm.ropeZ * s - 1) near = std::min(near, std::hypot(v.x - tx, v.y - ty));
+    }
+    CHECK(std::abs(top - (st.z + hm.ropeZ * s)) < 1e-3 && std::abs(bottom) < 1e-3 && near < 2);
+}
+
+// C08: a thrown grenade tumbles end over end about its middle in the air, about an axis fixed at the throw, and eases
+// back upright once it rests, on the ground or on a prop's top; its fuse light rides the turned top.
+TEST(ogre_thrown_grenade_tumbles_in_the_air_and_rests_upright) {
+    Grenade g(300, 140, 200, 0, 2.0);
+    g.kind = loadout::UTIL_FRAG;
+    g.h = 0.4;
+    const double dt = 0.01;
+    worldsprites::spinStep(g, 0.04, dt);
+    CHECK(g.spinAxisSet && std::abs(g.spinHeading) < 1e-12 && std::abs(g.spin - 0.09) < 1e-12);
+    // A bounce off a wall reverses the flight; the axis stays.
+    g.vx = -90;
+    worldsprites::spinStep(g, 0.04, dt);
+    CHECK(std::abs(g.spinHeading) < 1e-12 && std::abs(g.spin - 0.18) < 1e-12);
+    g.vx = 200;
+    g.spin = 4.5;
+    auto mesh = [&](double spin) {
+        g.spin = spin;
+        w3d::MeshData m;
+        worldsprites::append(m, {}, {g}, 0, 0, 0.5);
+        return m;
+    };
+    const w3d::MeshData a = mesh(4.5), b = mesh(5.4);
+    w3d::MeshData up;
+    worldsprites::utility(up, 300, 140, float(g.h * cfg::WALL_WORLD_HEIGHT), g.kind, 0, worldsprites::fuseLight(g, 0.5));
+    CHECK(a.v.size() == b.v.size() && a.v.size() == up.v.size());
+    const float cz = float(g.h * cfg::WALL_WORLD_HEIGHT) + 4.75f;
+    double moved = 0, worstRadius = 0, worstNormal = 0, worstY = 0;
+    const size_t body = a.v.size() - (worldsprites::fuseLight(g, 0.5) > 0 ? 4 : 0);
+    for (size_t i = 0; i < body; ++i) {
+        const auto& p = a.v[i]; const auto& q = up.v[i];
+        moved = std::max(moved, double(std::abs(p.z - q.z)));
+        // A rotation about the middle keeps every distance to it, and keeps normals unit length.
+        const double r0 = std::hypot(q.x - 300, q.y - 140, q.z - cz), r1 = std::hypot(p.x - 300, p.y - 140, p.z - cz);
+        worstRadius = std::max(worstRadius, std::abs(r0 - r1));
+        worstNormal = std::max(worstNormal, double(std::abs(std::hypot(p.nx, p.ny, p.nz) - std::hypot(q.nx, q.ny, q.nz))));
+        worstY = std::max(worstY, double(std::abs(p.y - q.y)));   // flying along +x, it turns about the y axis
+    }
+    CHECK(moved > 1);
+    CHECK(worstRadius < 1e-3 && worstNormal < 1e-4 && worstY < 1e-3);
+    bool differs = false;
+    for (size_t i = 0; i < body; ++i) differs |= std::abs(a.v[i].x - b.v[i].x) > 0.01f;
+    CHECK(differs);   // turned further a tenth of a second later
+    // Resting on a prop's top (well above the 0.06 the legacy sprite tests): it settles upright and stays still.
+    Grenade r(300, 140, 1, 0, 2.0);
+    r.h = 0.39;
+    r.vh = 0;
+    r.spin = 7.0;
+    for (int i = 0; i < 40; ++i) worldsprites::spinStep(r, 0.35 + 0.04, dt);
+    CHECK_MSG(std::abs(r.spin - 6.283185307179586) < 1e-9, "spin %g", r.spin);
+    const double settled = r.spin;
+    worldsprites::spinStep(r, 0.39, dt);
+    CHECK(r.spin == settled);
+    // Item drops and a grenade that was never thrown keep the upright E03 geometry.
+    Grenade still(300, 140, 0, 0, 2.0);
+    still.h = 0;
+    w3d::MeshData placed, flat;
+    worldsprites::append(placed, {}, {still}, 0, 0, 1.0);
+    worldsprites::utility(flat, 300, 140, 0, still.kind, 0, worldsprites::fuseLight(still, 1.0));
+    CHECK(placed.v.size() == flat.v.size());
+    double off = 0;
+    for (size_t i = 0; i < flat.v.size() && i < placed.v.size(); ++i)
+        off = std::max({off, double(std::abs(placed.v[i].x - flat.v[i].x)), double(std::abs(placed.v[i].z - flat.v[i].z))});
+    CHECK(off < 1e-4);
 }
 
 TEST(gpu_soldier_bone_palette_animates_arms_and_crouch) {

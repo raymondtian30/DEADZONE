@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gfx/World3D.h"
+#include "gfx/HeldGunMesh.h"
 #include "WorldGroups.h"
 #include "WorldListener.h"
 
@@ -38,6 +39,10 @@ public:
     void setLighting(const w3d::View& view);
     // C02: retain one bind mesh and update its palette and placement.
     void setSoldier(const w3d::SkinActor& actor);
+    // C06: the gun in hand, its triangles (uploaded once per distinct build, a few builds cached) at a node pose.
+    void setHeldGun(const heldgun::Mesh& mesh, const heldgun::NodePose& pose);
+    void hideHeldGun();
+    size_t heldGunUploads() const { return gunUploads_; }
     // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h), each with its own PBS
     // datablock (W04: photo textures, normal and roughness maps, the game's vertex colour, glow), no culling.
     void setStatic(const w3d::MeshData& mesh) override;
@@ -93,6 +98,16 @@ private:
         std::string datablock;
         worldgroups::Group cpu;   // what was uploaded, so an unchanged group is not uploaded again (W03a)
     };
+    struct HeldGun {
+        uint64_t key = 0;
+        Ogre::MeshPtr mesh;
+        Ogre::Item* item = nullptr;
+    };
+    static constexpr size_t kGunCacheSize = 8;
+    std::vector<HeldGun> gunCache_;   // least recently shown first
+    Ogre::SceneNode* gunNode_ = nullptr;
+    size_t gunUploads_ = 0;
+    void destroyHeldGun();
     Ogre::MeshPtr soldierMesh_;
     Ogre::Item* soldierItem_ = nullptr;
     Ogre::SceneNode* soldierNode_ = nullptr;

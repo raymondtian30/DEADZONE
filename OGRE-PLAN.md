@@ -312,9 +312,25 @@ Tracking: [#227](https://github.com/raymondtian30/DEADZONE/issues/227).
 - [ ] **C03 — repeat per actor pose/appearance** Connect animation and gear transforms → walk/crouch/surrender and appearance fixtures inspected.
 - [ ] **C04** Drive OGRE bones from the existing ragdoll simulation → one death fixture has stable alignment with unchanged physics.
 - [ ] **C05** Add the first-person render queue/camera rules → weapon FOV, world depth and wall intersections explicitly tested. Use a later render queue ID, not the default queue: front effects (E06a) are in sub-group 2 of the default queue and would draw over a viewmodel there.
-- [ ] **C06** Upload one gun and its attachment transforms → hip/ADS captures agree with alignment metadata.
-- [ ] **C07 — repeat per weapon family** Port reload, inspection, recoil and moving parts → representative states and attachment combinations captured.
+- [x] **C06** Upload one gun and its attachment transforms → hip/ADS captures agree with alignment metadata.
+  - [ ] **C06b** Carry the gun's see-through sight glass (alpha 36–44 panes), emissive reticles, `layer` (hands under an aimed gun), weapon-skin patterns and gloss into the OGRE gun: split it into opaque, glass (blended, no depth write, like `world/glass`) and emissive submeshes. Add aimed red-dot and holo cases that compare colour inside the sight window. Must land before C06a drops the CPU raster (C06 review finding 1).
+  - [ ] **C06c** Stop per-frame uploads while parts move: key builds on `Game::heldGunKey_` and keep the `heldgun::Mesh` next to `heldGun_`, and send one-off builds (reload, rack, slide) through one reused `BT_DYNAMIC_DEFAULT` buffer, keeping immutable cache entries for steady states (C06 review finding 4).
+  - [ ] **C06a** After C05, C06b and C06c land, drive `OgreWorld::setHeldGun` from the OGRE game frame (`viewmodelSetup()` pose, C05 render queue and viewmodel camera) and drop the HUD's CPU raster of the gun on that path. Keep the muzzle flash, laser beam and shell (still Canvas) aligned with it.
+- [x] **C07 — repeat per weapon family** Port reload, inspection, recoil and moving parts → representative states and attachment combinations captured.
+  - [x] **C07a** Carbine (M4).
+  - [x] **C07b** AK.
+  - [x] **C07c** SMG.
+  - [x] **C07d** Shotgun (shell-by-shell reload, pump).
+  - [x] **C07e** Sniper (bolt, scope).
+  - [x] **C07f** LMG.
+  - [x] **C07g** Pistol (slide).
+  - [x] **C07h** Revolver (cylinder, hammer).
+  - [x] **C07i** Machine pistol.
 - [ ] **C08 — repeat per grenade/melee/helicopter category** Port one moving model → animation, placement and depth fixture checked.
+  - [x] **C08a** Thrown grenades (tumble in flight).
+  - [x] **C08b** Melee weapons (`drawMelee`).
+  - [x] **C08c** Helicopter and ropes (`drawHeli`, `drawRopes`).
+  - [ ] **C08d** The soldiers sliding down the fast ropes (`drawRopes` ropers) on the OGRE actor path (C03 poses, `roperPlace`).
 - [ ] **C09** Check third-person/civilian/distant/dead actor coverage → every prior CPU fallback has a verified OGRE path or documented blocker.
   - [ ] **C09a** Port the enemy awareness marker (`drawAlertMarker`; legacy draws it only after an `occluded` check) to OGRE. Attach it to the actor pose, depth-test it or gate it with line of sight, and hide it for actors on other floors (legacy `GameActorRender.cpp`, `drop == 0`). It is a stealth-readability gap: the Metal preview shows no awareness marker.
 - [ ] **C10** Obtain an actor/viewmodel subagent review → bone spaces, LODs, resource reuse and repeated uploads checked.

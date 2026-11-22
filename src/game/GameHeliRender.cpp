@@ -38,9 +38,8 @@ void Game::drawHeli(Canvas& g) const {
     if (camZ < -reach && !tiltCam) {
         return;
     }
-    // Falling it rolls; the wreck lies on its side a little.
-    const double roll = heli_.phase == Phase::Falling ? std::min(0.6, heli_.t * 0.5) : wreck ? 0.22 : 0.0;
-    const double pitch = heli_.phase == Phase::Inbound ? 0.08 : heli_.phase == Phase::Leaving ? 0.1 : 0.0;   // nose down under way
+    const helimesh::State st = heliMeshState();   // falling it rolls, the wreck lies on its side, nose down under way
+    const double roll = st.roll, pitch = st.pitch;
     m3::Xform xf;
     xf.r = m3::Mat3::rotY(heli_.heading - player.angle) * m3::Mat3::rotX(-pitch) * m3::Mat3::rotZ(roll);
     const double eyeZ = eyeFrac() * WALL_WORLD_HEIGHT;

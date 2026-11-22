@@ -2145,6 +2145,14 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
             worldsprites::append(gpuDynamic, level.itemDrops, level.grenades, dz, player.angle, timeNow);
             for (size_t i = first; i < gpuDynamic.v.size(); ++i) gpuDynamic.v[i].mat += 64;
         }
+        // C08c: the helicopter and its fast ropes, in the scene's depth (no outdoor-only rule: the roof hides it).
+        const bool heliShown = heli_.flying() || heli_.phase == Heli::Phase::Falling || heli_.phase == Heli::Phase::Wreck;
+        if (curLevel == 0 && heliShown) {
+            const helimodel::HeliModel& hm = helimodel::get(assetsDir);
+            const helimesh::State st = heliMeshState();
+            helimesh::append(gpuDynamic, hm, st, bal::HELI_SCALE);
+            if (heli_.phase == Heli::Phase::Hover && !heli_.landed()) helimesh::ropes(gpuDynamic, hm, st, bal::HELI_SCALE, timeNow);
+        }
         if (curLevel == 0)
             for (const UpperMesh& upper : uppers_) {
                 const auto& level = levels[static_cast<size_t>(upper.level)];
