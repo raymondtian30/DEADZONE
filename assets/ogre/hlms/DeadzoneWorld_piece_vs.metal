@@ -15,7 +15,7 @@
         float3 dzWorldNormal = mul(float3(outVs.normal), transpose(toFloat3x3(passBuf.view)));
         outVs.dzNormal = dzWorldNormal.xzy;
         @property( detail_map0 )outVs.dzUp = dzWorldNormal.y;@end
-		outVs.dzMat = input.uv1.x;           // W06: 64 and up is the other floor
+		outVs.dzMat = input.uv1.x;           // material, adjacent-floor bit and paint receiver
 		outVs.dzGlow = midf_c( input.uv1.y );
 	@else
 		outVs.dzGlow = midf_c( 0.0 );

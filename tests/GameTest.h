@@ -77,20 +77,48 @@ struct GameTest {
         float paintCell = 0, zoneCell = 0;
         bool sent = false;
     };
-    Grids syncFloorGridsInto() {
+    Grids syncFloorGridsInto(bool allFloors = false) {
         struct Sink final : w3d::WorldMeshSink {
             Grids g;
+            bool allFloors = false;
+            bool wantsWorldSprites() const override { return allFloors; }
             void setStatic(const w3d::MeshData&) override {}
             void setDynamic(const w3d::MeshData&) override {}
-            void setPaint(const uint32_t* rgba, int w, int h, float cell) override {
+            void setPaint(const uint32_t* rgba, int w, int h, float cell, int) override {
                 g.paint.assign(rgba, rgba + size_t(w) * h), g.paintW = w, g.paintH = h, g.paintCell = cell, g.sent = true;
             }
             void setZones(const uint32_t* rgba, int w, int h, float cell) override {
                 g.zones.assign(rgba, rgba + size_t(w) * h), g.zoneW = w, g.zoneH = h, g.zoneCell = cell, g.sent = true;
             }
         } sink;
+        sink.allFloors = allFloors;
         game.syncFloorGrids(sink);
         return sink.g;
+    }
+    Vec2 stainHilltop() {
+        const Vec2 top = game.hilltops().at(0);
+        game.stainBlood(top.x, top.y, 0, &top);
+        return top;
+    }
+    // Put distinct marks at one XY on the street and an upper building visible from it.
+    size_t markVisibleUpper() {
+        for (size_t i = 1; i < game.levels.size(); ++i) {
+            auto& level = game.levels[i];
+            if (level.kind != 1 || level.paint.size() != game.paint.size()) continue;
+            auto& r = level.footprint;
+            game.player.x = r.x + r.width / 2;
+            game.player.y = r.y + r.height / 2;
+            game.refreshUpperMeshes();
+            if (std::none_of(game.uppers_.begin(), game.uppers_.end(),
+                             [i](const auto& u) { return size_t(u.level) == i; }))
+                continue;
+            const size_t cell =
+                size_t(int(game.player.y) / PAINT_CELL) * (game.mapW / PAINT_CELL) + int(game.player.x) / PAINT_CELL;
+            game.paint[cell] = kPaintScuff;
+            level.paint[cell] = kPaintManhole;
+            return cell;
+        }
+        return SIZE_MAX;
     }
     // The other floor drawn with this one (-1 none), and a level's paint codes.
     int otherFloorDrawn() const { return game.belowLevel == game.curLevel ? game.otherLevel : -1; }

@@ -44,6 +44,8 @@ inline GpuVert gpuVert(const w3d::Vert& v) {
     const int mat = static_cast<int>(v.mat + 0.5f) & 63;
     const bool scanned = v.modelTex > -0.5f || v.modelTex < -1.5f;
     GpuVert o{v.x, v.z, v.y, v.nx, v.nz, v.ny, v.r, v.g, v.b, v.a, 0, 0, 1, 0, 0, 1, v.mat, v.glow, v.modelTex, 0};
+    // One flat GPU word carries the material, adjacent-floor bit (64) and paint receiver (bits 7-8).
+    o.mat += 128 * static_cast<int>(v.paintSurface);
     o.detile = scanned || mat >= w3d::kMatCount ? -1.0f : w3d::kDetile[mat];
     float T[3] = {1, 0, 0}, B[3] = {0, 1, 0};
     if (scanned) {
@@ -221,7 +223,8 @@ inline std::map<std::string, Group> split(const w3d::MeshData& m, Stats& stats) 
                             g.verts.push_back(gpuVert(v));
                         } else {
                             w3d::Vert flat = v;
-                            flat.mat = lead.mat;
+                            // Datablocks span floors. Flatten the base material while keeping this corner's storey.
+                            flat.mat = float((int(lead.mat) & 63) | (int(v.mat) & 64));
                             flat.modelTex = lead.modelTex;
                             g.verts.push_back(gpuVert(flat));
                         }

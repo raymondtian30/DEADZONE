@@ -293,7 +293,7 @@ Tracking: [#226](https://github.com/raymondtian30/DEADZONE/issues/226).
 - [x] **E02** Implement one depth-tested billboard fixture → solid-wall occlusion and partial coverage captured.
 - [x] **E03 — repeat per pickup/door/sprite category** Replace one CPU-clipped drawing path → fixture verifies visibility above/below floors. [Captures](docs/ogre/E03-floor-sprites.jpg).
 - [x] **E04 — repeat per tracer/particle category** Port one effect to GPU geometry/particles → motion, lifetime and depth checked. [Metal captures](docs/ogre/E04-effects.jpg).
-- [ ] **E05 — repeat per footprint/decal category** Port one ground mark → floor attachment, slope and overlap inspected.
+- [x] **E05 — repeat per footprint/decal category** Port one ground mark → floor attachment, slope and overlap inspected. [Metal captures](docs/ogre/E05-ground-marks.jpg).
 - [ ] **E06** Test transparent ordering around glass, water and particles → representative near/far intersections recorded.
 - [ ] **E07** Remove continuous scene color/depth readback from the OGRE frame path → code inspection and runtime trace show no per-frame readback dependency.
 - [ ] **E08** Have a subagent audit the E01 consumer list against source → every replaced or intentionally retained path accounted for.

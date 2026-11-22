@@ -25,7 +25,7 @@ public:
     WorldListener& operator=(const WorldListener&) = delete;
 
     // As w3d::WorldMeshSink: two stacked grids (this floor, then the other floor), `cell` map units per texel.
-    void setPaint(const uint32_t* rgba, int w, int h, float cell);
+    void setPaint(const uint32_t* rgba, int w, int h, float cell, int layers = 2);
     void setZones(const uint32_t* rgba, int w, int h, float cell);
     void setView(const w3d::View& view);
     void setFixtureFog(bool enabled) { fixtureFog_ = enabled; }
@@ -55,6 +55,7 @@ private:
     void upload(Grid& grid, const char* name, const uint32_t* rgba, int w, int h, float cell);
     Ogre::Root& root_;
     Grid paint_, zones_;
+    int paintLayers_ = 2;
     float storey_ = 0, torch_ = 0, ambIn_[3]{}, fog_[4]{}, fogMax_ = 0, sunShadow_ = 1;
     bool fixtureFog_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;

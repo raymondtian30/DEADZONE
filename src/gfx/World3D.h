@@ -26,6 +26,8 @@ enum Mat : uint8_t {
     kEffect = 63   // Transient scene geometry, outside the world texture table.
 };
 
+enum class PaintSurface : uint32_t { None, Floor, UpperBuilding };
+
 struct Vert {
     float x, y, z;
     float nx, ny, nz;
@@ -33,6 +35,7 @@ struct Vert {
     float mat;       // Mat
     float glow;      // 0..1: lights itself (lamp heads, light panels)
     float u = 0, v = 0, modelTex = -1; // scanned model UV and texture layer; -1 uses the world material
+    PaintSurface paintSurface = PaintSurface::None;
 };
 
 struct MeshData {
@@ -137,7 +140,7 @@ public:
     virtual bool wantsModelInstances() const { return false; }
     virtual void setModels(const std::vector<ModelPlacement>&) {}
     // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
-    virtual void setPaint(const uint32_t*, int, int, float) {}   // h rows of this floor, then h rows of the other floor
+    virtual void setPaint(const uint32_t*, int, int, float, int = 2) {} // stacked floor grids
     // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).
     virtual void setZones(const uint32_t*, int, int, float) {}   // stacked the same way: this floor, then the other
 };

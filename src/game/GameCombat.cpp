@@ -1956,11 +1956,12 @@ void Game::stainBlood(double wx, double wy, int spread, const Vec2* from) {
     const Vec2 src = from ? *from : Vec2{wx, wy};
     auto one = [&](double x, double y) {
         const int cx = static_cast<int>(x / PAINT_CELL), cy = static_cast<int>(y / PAINT_CELL);
-        if (cx < 0 || cy < 0 || cx >= pw || cy >= ph || !isFree(x, y, 1.0)) {
+        if (cx < 0 || cy < 0 || cx >= pw || cy >= ph || !isFree(x, y, 1.0, 0, true)) {
             return;
         }
-        if ((std::fabs(x - src.x) > 0.5 || std::fabs(y - src.y) > 0.5) && !los(src.x, src.y, x, y, 0.02)) {
-            return;   // the other side of a wall
+        if (std::fabs(x - src.x) > 0.5 || std::fabs(y - src.y) > 0.5) {
+            const double ground = std::max(slopeHeightAt(src.x, src.y), slopeHeightAt(x, y));
+            if (!los(src.x, src.y, x, y, ground + 0.02)) return;
         }
         uint8_t& cell = paint[static_cast<size_t>(cy) * pw + cx];
         // A pool under a body (from given) spreads over carpet, road paint and stripes too; droplets keep to bare floor.
@@ -1995,6 +1996,7 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
         }
         return;
     }
+    const double ground = slopeHeightAt(x, y);
     const double base = std::atan2(y - fromY, x - fromX);
     const int drops = static_cast<int>(7 + amount * (big ? 16 : 8));
     for (int i = 0; i < drops; i++) {
@@ -2006,7 +2008,7 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 1.2, RGBA(120 + tone, 4 + rand.nextInt(14), 8 + rand.nextInt(12), 240),
                    2 + rand.nextInt(big ? 4 : 3));
         p.vz = -0.1 + rand.nextDouble() * 0.9;
-        p.height01 = 0.40 + rand.nextDouble() * 0.2;
+        p.height01 = ground + 0.40 + rand.nextDouble() * 0.2;
         p.gravity = 3.6;
         p.blood = true;
         particles.push_back(p);
@@ -2017,7 +2019,7 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
         const double sp = 20 + rand.nextDouble() * 120;
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.22 + rand.nextDouble() * 0.2,
                    RGBA(190 + rand.nextInt(40), 40 + rand.nextInt(30), 44 + rand.nextInt(30), 150), 1 + rand.nextInt(2));
-        p.height01 = 0.46 + rand.nextDouble() * 0.12;
+        p.height01 = ground + 0.46 + rand.nextDouble() * 0.12;
         particles.push_back(p);
     }
     if (big) {
@@ -2989,7 +2991,7 @@ void Game::updateEffects(double dt) {
         }
         p.vz -= p.gravity * dt;
         p.height01 += p.vz * dt;
-        if (p.blood && p.height01 <= p.floorAt + 0.03) {
+        if (p.blood && p.height01 <= (p.floorAt == 0 ? slopeHeightAt(p.x, p.y) : p.floorAt) + 0.03) {
             p.age = p.life;   // landed: gone as a droplet, left as a stain
             if (p.floorAt == 0) {
                 stainBlood(p.x, p.y, 2);

@@ -54,7 +54,7 @@ public:
     };
     ModelStats modelStats() const;
     // W06: floor paint and zones (two stacked grids each), read by the world's PBS pieces through WorldListener.
-    void setPaint(const uint32_t* rgba, int w, int h, float cell) override { grids_.setPaint(rgba, w, h, cell); }
+    void setPaint(const uint32_t* rgba, int w, int h, float cell, int layers = 2) override { grids_.setPaint(rgba, w, h, cell, layers); }
     void setZones(const uint32_t* rgba, int w, int h, float cell) override { grids_.setZones(rgba, w, h, cell); }
     void setFixtureFog(bool enabled) { grids_.setFixtureFog(enabled); }
     size_t gridUploads() const { return grids_.uploads(); }

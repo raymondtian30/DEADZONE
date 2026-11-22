@@ -168,6 +168,7 @@ void checkPaint(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const 
         w3d::MeshData board;
         if (!worldmodel::append(board, directory + "/" + name + ".mdl", 0, 0, 0, 400, 200, 1, false))
             throw std::runtime_error("Missing paint swatch board; run tools/ogre_w12b_swatches.py");
+        for (auto& vertex : board.v) vertex.paintSurface = w3d::PaintSurface::Floor;
         world.setStatic(board);
         std::vector<uint32_t> paint(16 * 16);
         if (!reference)

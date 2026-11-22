@@ -85,11 +85,11 @@
         // this floor's half, or the other floor's half on its own ground (w3d::Renderer's main program).
         const float3 P = inPs.dzPositionDetile.xyz;
         const float3 N = normalize(inPs.dzNormal);
-        const bool otherFloor = inPs.dzMat > 63.5;
-        const float rowBase = otherFloor ? 0.5 : 0.0;
-        const bool ground = N.z > 0.7 && P.z < 1.0;
-        const bool otherGround = otherFloor && N.z > 0.7 && abs(abs(P.z) - passBuf.dzGrid1.x) < 1.0;
-        if ((ground && P.z > -0.1 && !otherFloor) || otherGround) {
+        const uint flags = uint(inPs.dzMat);
+        const uint receiver = flags >> 7;
+        const int layer = receiver == 2u ? 2 : int((flags >> 6) & 1u);
+        const int layers = int(passBuf.dzGrid1.w);
+        if (receiver != 0u && layer < layers && N.z > 0.5 && dot(float3(inPs.normal), -inPs.pos) > 0.0) {
             // Legacy modulates paint with display-space texture red. Metal decoded diffuse as sRGB.
             float dzTexR = dzDisplayRed(dzBaseRed);
             @property( diffuse_map )
@@ -99,13 +99,13 @@
             dzTexR *= dzVariation;
             float3 alb = float3(pixelData.diffuse.xyz);
             const int2 tsz = int2(dzPaint.get_width(), dzPaint.get_height());
-            float2 pu = P.xy / passBuf.dzGrid0.xy;
-            pu.y = clamp(pu.y, 0.0, 0.9999) * 0.5 + rowBase;
-            const int2 cell = int2(pu * float2(tsz));
+            const int planeH = tsz.y / layers;
+            const int y0 = layer * planeH, y1 = y0 + planeH - 1;
+            const float2 grid = saturate(P.xy / passBuf.dzGrid0.xy) * float2(tsz.x, planeH) + float2(0, y0);
+            const int2 cell = clamp(int2(grid), int2(0,y0), int2(tsz.x-1,y1));
             float4 p = dzTexel(dzPaint, cell);
             if (dzIsPath(p)) {   // only the dirt trail needs a soft edge
                 const float2 f = fract(P.xy / (passBuf.dzGrid0.x / float(tsz.x)));
-                const int y0 = int(rowBase * float(tsz.y) + 0.5), y1 = y0 + tsz.y / 2 - 1;
                 float edge = 1.0;
                 if (f.x < 0.48 && !dzIsPath(dzTexel(dzPaint, int2(max(cell.x - 1, 0), cell.y))))
                     edge = min(edge, smoothstep(0.0, 0.48, f.x));
@@ -117,18 +117,36 @@
                     edge = min(edge, smoothstep(0.0, 0.48, 1.0 - f.y));
                 p.a *= edge;
             }
+            // The per-cell colours identify the classic renderer's detail patterns.
+            // World XY keeps the tread, cracks and ironwork fixed to the receiving triangle.
+            const uint4 ink = uint4(round(p * 255.0));
+            const int2 xy = int2(floor(P.xy));
+            if (all(ink == uint4(76,76,82,255))) { // 3 x 3 cell manhole and its dark seat
+                float radius = length(fract(P.xy / 48.0) * 48.0 - 24.0);
+                float check = (((xy.x >> 2) + (xy.y >> 2)) & 1) != 0 ? 6.0 : -6.0;
+                float grey = (radius > 18.0 ? 92.0 : 58.0) + check;
+                p.rgb = float3(grey, grey, grey+4.0)/255.0;
+                if (radius >= 21.0) { p.rgb = float3(0.0); p.a = radius < 23.0 ? 0.45 : 0.0; }
+            } else if (all(ink == uint4(36,36,40,255))) { // slotted drain
+                int2 local = xy & 15;
+                p.a = local.x >= 1 && local.x < 15 && local.y >= 3 && local.y < 13 ? 1.0 : 0.0;
+                p.rgb = ((local.x & 3) < 2 ? float3(22,22,24) : float3(74,74,78))/255.0;
+            } else if (all(ink == uint4(20,20,20,110))) { // cracked concrete
+                if ((((xy.x*3 + xy.y*5) >> 1) & 7) >= 5) p.a = 0.0;
+            } else if (all(ink == uint4(10,10,10,40))) { // tyre scuffs and scrapes
+                if (((xy.x*2 + xy.y) & 7) < 3) { p.rgb = float3(0.85); p.a = 0.12; }
+            }
             if (!dzIsBlood(p)) alb = mix(alb, material.kD.xyz * dzLinear(p.rgb * (0.82 + 0.18 * dzTexR)), p.a);
             // Blood: soft, ragged pools from the four nearest cells, only this floor's half.
-            const float2 tc = pu * float2(tsz) - 0.5;
+            const float2 tc = grid - 0.5;
             const int2 c0 = int2(floor(tc));
             const float2 fr = fract(tc);
-            const int halfH = tsz.y / 2, by0 = int(rowBase * float(tsz.y) + 0.5);
             float bl = 0.0;
             float3 bc = float3(0.0);
             for (int j = 0; j < 2; ++j) {
                 for (int i = 0; i < 2; ++i) {
                     int2 at = c0 + int2(i, j);
-                    at = int2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, by0, by0 + halfH - 1));
+                    at = int2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, y0, y1));
                     const float4 q = dzTexel(dzPaint, at);
                     const float w = (i == 1 ? fr.x : 1.0 - fr.x) * (j == 1 ? fr.y : 1.0 - fr.y);
                     if (dzIsBlood(q)) {
@@ -156,7 +174,7 @@
     float2 dzUV = saturate((inPs.dzPositionDetile.xy + dzN.xy * 8.0) / passBuf.dzGrid0.zw);
     int2 dzSize = int2(dzZones.get_width(), dzZones.get_height() / 2);
     int2 dzCell = min(int2(dzUV * float2(dzSize)), dzSize - 1);
-    if (inPs.dzMat > 63.5) dzCell.y += dzSize.y;
+    if ((uint(inPs.dzMat) & 64u) != 0u) dzCell.y += dzSize.y;
     float3 dzZone = dzTexel(dzZones, dzCell).rgb;
     float dzAO = 1.0;
     @property( !alpha_test_shadow_caster_only )

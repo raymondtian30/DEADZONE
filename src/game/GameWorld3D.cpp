@@ -539,7 +539,10 @@ void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floor
             if (hx1 < x1) holed(hx1, my0, x1, my1, z, up, rgb, mat, holes, k + 1);                // right of it
             return;
         }
+        const size_t first = m.v.size();
         floorQuad(m, x0, y0, x1, y1, z, up, rgb, mat);
+        if (up)
+            for (size_t i = first; i < m.v.size(); ++i) m.v[i].paintSurface = PaintSurface::Floor;
     };
     const int gw = gridW, gh = gridH;
     auto patchAt = [&](int gx, int gy) { return (hash2(gx / 2, gy / 2) & 7) == 0; };
@@ -1457,7 +1460,14 @@ struct Game::WallMeshBuilder {
 
 void Game::appendWorldWall(w3d::MeshData& m, size_t i) const {
     if (wallHeight[i] <= 0 || (wallTint[i] & kTintVoid)) return;
+    const size_t first = m.v.size();
     WallMeshBuilder{*this, m, i}.append();
+    const IRect& r = walls[i];
+    const bool tread = (wallTint[i] & kTintStep) && std::any_of(stairs.begin(), stairs.end(), [&](const Stair& st) {
+        return st.up && st.rect.contains(r.x + r.width/2, r.y + r.height/2);
+    });
+    if (isSlope(i) || tread)
+        for (size_t j = first; j < m.v.size(); ++j) m.v[j].paintSurface = w3d::PaintSurface::Floor;
 }
 
 void Game::appendWorldOpenings(w3d::MeshData& m) const {
@@ -1750,6 +1760,7 @@ bool Game::refreshUpperMeshes() {
                     remap[k] = static_cast<uint32_t>(u->mesh.v.size());
                     w3d::Vert v = other.v[k];
                     v.z += kH + 0.5f;   // (half a unit over the storey line, as belowMesh)
+                    if (v.paintSurface == w3d::PaintSurface::Floor) v.paintSurface = w3d::PaintSurface::UpperBuilding;
                     u->mesh.v.push_back(v);
                 }
                 u->mesh.idx.push_back(remap[k]);
@@ -2139,53 +2150,49 @@ void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
     };
 
     const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
-    makeKey({&paint, oth ? &oth->paint : nullptr}, {pw, ph, mapW, mapH});
+    const bool upperPaint = sink.wantsWorldSprites() && curLevel == 0 && !uppers_.empty();
+    const int layers = upperPaint ? 3 : 2;
+    // Visible upper buildings have disjoint footprints and share the third plane. Only copy their covered cells.
+    auto upperRows = [&](auto row) {
+        if (!upperPaint) return;
+        for (const UpperMesh& upper : uppers_) {
+            const auto& codes = levels[static_cast<size_t>(upper.level)].paint;
+            if (codes.size() < size_t(pw) * ph) continue;
+            const IRect& r = upper.footprint;
+            const int left = std::clamp(r.x / PAINT_CELL, 0, pw);
+            const int right = std::clamp((r.x + r.width + PAINT_CELL - 1) / PAINT_CELL, 0, pw);
+            for (int y = std::max(0, r.y / PAINT_CELL);
+                 y < std::min(ph, (r.y + r.height + PAINT_CELL - 1) / PAINT_CELL); ++y)
+                row(codes, y, left, right);
+        }
+    };
+    makeKey({&paint, oth ? &oth->paint : nullptr}, {pw, ph, mapW, mapH, layers});
+    upperRows([&](const auto& codes, int y, int left, int right) {
+        const size_t first = size_t(y) * pw + left;
+        const auto* bytes = reinterpret_cast<const uint8_t*>(&first);
+        gpuKeyScratch.insert(gpuKeyScratch.end(), bytes, bytes + sizeof(first));
+        gpuKeyScratch.insert(gpuKeyScratch.end(), codes.begin() + first, codes.begin() + first + (right - left));
+    });
     if (gpuPaintKey.empty() || gpuKeyScratch != gpuPaintKey) {
         gpuPaintKey.swap(gpuKeyScratch);
-        if (paint.empty() || pw <= 0 || ph <= 0) {
+        if (pw <= 0 || ph <= 0) {
             const uint32_t none[2] = {0, 0};
-            sink.setPaint(none, 1, 2, static_cast<float>(std::max(mapW, mapH)));
+            sink.setPaint(none, 1, 2, 1);
         } else {
-            gpuPaint.assign(static_cast<size_t>(pw) * ph * 2, 0);
-            auto fill = [&](const std::vector<uint8_t>& src, size_t offset) {
-                if (src.size() < static_cast<size_t>(pw) * ph) {
-                    return;
-                }
-                for (int cy = 0; cy < ph; cy++) {
-                    for (int cx = 0; cx < pw; cx++) {
-                        uint32_t c = 0;   // 0xAABBGGRR
-                        auto rgba = [](int r, int g, int b, int a) {
-                            return static_cast<uint32_t>(a) << 24 | static_cast<uint32_t>(b) << 16 | static_cast<uint32_t>(g) << 8 | static_cast<uint32_t>(r);
-                        };
-                        switch (src[static_cast<size_t>(cy) * pw + cx]) {
-                            case kPaintWhite: c = rgba(230, 230, 222, 235); break;
-                            case kPaintYellow: c = rgba(236, 196, 52, 235); break;
-                            case kPaintCarpetBlue: c = rgba(64, 80, 120, 255); break;
-                            case kPaintCarpetSand: c = rgba(150, 128, 98, 255); break;
-                            case kPaintStain: c = rgba(10, 10, 12, 90); break;
-                            case kPaintHazard: c = ((cx + cy) & 1) ? rgba(236, 190, 40, 255) : rgba(30, 30, 30, 255); break;
-                            case kPaintStairUp: c = rgba(214, 208, 196, 255); break;
-                            case kPaintStairDown: c = rgba(60, 60, 58, 255); break;
-                            case kPaintCrack: c = rgba(20, 20, 20, 110); break;
-                            case kPaintManhole: c = rgba(76, 76, 82, 255); break;
-                            case kPaintDrain: c = rgba(36, 36, 40, 255); break;
-                            case kPaintScuff: c = rgba(10, 10, 10, 40); break;
-                            case kPaintBlood: c = rgba(120, 10, 14, 225); break;
-                            case kPaintGrass: c = ((cx * 7 + cy * 3) % 5) < 3 ? rgba(76, 89, 55, 55) : rgba(65, 78, 48, 42); break;
-                            case kPaintGravel: c = ((cx * 5 + cy * 11) % 3) == 0 ? rgba(150, 146, 138, 170) : rgba(112, 108, 100, 150); break;
-                            case kPaintPuddle: c = rgba(40, 52, 62, 170); break;
-                            case kPaintPath: c = rgba(w3d::kPathPaint[0], w3d::kPathPaint[1], w3d::kPathPaint[2], w3d::kPathPaint[3]); break;
-                            default: break;
-                        }
-                        gpuPaint[offset + static_cast<size_t>(cy) * pw + cx] = c;
-                    }
+            const size_t plane = size_t(pw) * ph;
+            gpuPaint.assign(plane * layers, 0);
+            auto fillRow = [&](const auto& codes, int y, int left, int right, int layer) {
+                for (int x = left; x < right; ++x) {
+                    const size_t i = size_t(y) * pw + x;
+                    gpuPaint[layer * plane + i] = w3d::paintTexel(codes[i], x, y);
                 }
             };
-            fill(paint, 0);
-            if (oth) {
-                fill(oth->paint, static_cast<size_t>(pw) * ph);
+            for (int y = 0; y < ph; ++y) {
+                if (paint.size() >= plane) fillRow(paint, y, 0, pw, 0);
+                if (oth && oth->paint.size() >= plane) fillRow(oth->paint, y, 0, pw, 1);
             }
-            sink.setPaint(gpuPaint.data(), pw, ph * 2, static_cast<float>(PAINT_CELL));
+            upperRows([&](const auto& codes, int y, int left, int right) { fillRow(codes, y, left, right, 2); });
+            sink.setPaint(gpuPaint.data(), pw, ph * layers, float(PAINT_CELL), layers);
         }
     }
 

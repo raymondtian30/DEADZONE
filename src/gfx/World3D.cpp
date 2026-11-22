@@ -868,7 +868,7 @@ public:
     void setSoldiers(const std::vector<SkinActor>& actors) override;
     void setVeil(const MeshData& m) override;
     void setSupersample(int ss) override;
-    void setPaint(const uint32_t* rgba, int w, int h, float cell) override;
+    void setPaint(const uint32_t* rgba, int w, int h, float cell, int layers = 2) override;
     void setZones(const uint32_t* rgba, int w, int h, float cell) override;
 
     void submit(const View& view) override;
@@ -1245,7 +1245,7 @@ void uploadGrid(GLuint tex, int& curW, int& curH, const uint32_t* rgba, int w, i
 }
 } // namespace
 
-void Renderer::setPaint(const uint32_t* rgba, int w, int h, float cell) {
+void Renderer::setPaint(const uint32_t* rgba, int w, int h, float cell, int) {
     if (!ready() || w <= 0 || h <= 0) {
         return;
     }

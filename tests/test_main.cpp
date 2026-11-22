@@ -12551,3 +12551,41 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     sniper.dead = true;
     CHECK(effects().empty());
 }
+
+TEST(ogre_ground_marks_follow_hills_and_keep_visible_floors_separate) {
+    GameTest t(0, 1);
+    const Vec2 top = t.stainHilltop();
+    const auto initial = t.syncFloorGridsInto();
+    const int x = int(top.x) / PAINT_CELL, y = int(top.y) / PAINT_CELL;
+    CHECK(initial.paint.at(size_t(y) * initial.paintW + x) == w3d::paintTexel(kPaintBlood, x, y));
+    const auto terrain = t.worldMesh();
+    CHECK(std::any_of(terrain.v.begin(), terrain.v.end(), [](const auto& v) {
+        return v.z > 2 && v.nz > 0.5f && v.paintSurface == w3d::PaintSurface::Floor;
+    }));
+    bool foundTread = false;
+    for (size_t i = 0; i < t.walls().size(); ++i) {
+        if (!(t.wallTints()[i] & kTintStep) || (t.wallTints()[i] & kTintVoid)) continue;
+        const auto& r = t.walls()[i];
+        const bool tread = std::any_of(t.stairs().begin(), t.stairs().end(), [&](const Stair& st) {
+            return st.up && st.rect.contains(r.x + r.width/2, r.y + r.height/2);
+        });
+        const auto step = t.wallMesh(i);
+        const bool receives = std::any_of(step.v.begin(), step.v.end(), [](const auto& v) {
+            return v.nz > 0.5f && v.paintSurface == w3d::PaintSurface::Floor;
+        });
+        CHECK(receives == tread);
+        foundTread |= tread;
+    }
+    CHECK(foundTread);
+    const size_t cell = t.markVisibleUpper();
+    CHECK(cell != SIZE_MAX);
+    if (cell == SIZE_MAX) return;
+    const auto all = t.syncFloorGridsInto(true);
+    const size_t plane = size_t(initial.paintW) * initial.paintH / 2;
+    CHECK(all.paint.size() == 3 * plane);
+    CHECK(all.paint.at(cell) == w3d::paintTexel(kPaintScuff, 0, 0));
+    CHECK(all.paint.at(plane * 2 + cell) == w3d::paintTexel(kPaintManhole, 0, 0));
+    CHECK(!t.syncFloorGridsInto(true).sent);
+    const auto legacy = t.syncFloorGridsInto(false);
+    CHECK(legacy.paint.size() == 2 * plane);
+}

@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E04 are complete. Next eligible block is E05.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E05 are complete. Next eligible block is E06.
 
 ## Dependency order and review checkpoints
 
@@ -673,3 +673,11 @@ OGRE submits player and enemy tracers, spent streaks, impact flashes and rings, 
 `build/fpsgame-ogre --effects-check build/e04` captured moving and fading geometry at 2400 × 1600. Covering half the tracer changed its left/right pixel counts from 4,272/4,272 to 0/4,272. A solid wall and the expiry frame each yielded zero changed pixels for both the particle and the tracer. The headless simulation test checks live submission and removal across the effect categories (19 checks). The game, UI and sound suites passed (447, 14 and 3 tests respectively), and the E03 floor-sprite regression retained 0/49 covered/exposed pixels per probe on both floors. The last panel shows the normal game capture with `--layout 0 --seed 1 --frames 8 --blast`. [Metal captures](docs/ogre/E04-effects.jpg).
 
 Next eligible block is E05, ground marks. E06 covers ordering against other transparent surfaces.
+
+## E05 · Ground marks on their owning surfaces · 2026-11-21
+
+All 17 nonempty map paint codes now follow the receiving floor, walkable hill faces and stair treads in Metal. Cracks, tyre scuffs, drain slots and circular manhole covers use world-space detail. The street, adjacent floor and nearby upper buildings sample their own paint. Blood pools and landing droplets can mark walkable hill terrain. The game has no separate boot-print entity.
+
+`build/fpsgame-ogre --ground-mark-check build/e05` rendered all 17 codes on a flat board and a 1:2 incline from two angles. Every code changed at least 33/49 flat probes, 35/49 slope probes and 29/49 side-view probes. All 12 overlap probes isolated the three floor layers and the unpainted prop. The painted slab’s underside matched the bare frame pixel for pixel. A normal layout 0, seed 1 capture shows the generated street cover. The W12b textured paint swatches stayed within one RGB level of the baked references. The game, UI and sound suites passed (448, 14 and 3 tests). The focused E05 test passed 44 checks, including stair treads, guard rails, hill blood and independent upper-floor paint. E03 and E04 Metal regressions passed. [Metal captures](docs/ogre/E05-ground-marks.jpg).
+
+Next eligible block is E06, transparent ordering around glass, water and particles.

@@ -72,7 +72,10 @@ void WorldListener::setView(const w3d::View& view) {
     sunShadow_ = view.sunShadow;   // W09: 0 no cast shadows .. 1 hard
 }
 
-void WorldListener::setPaint(const uint32_t* rgba, int w, int h, float cell) { upload(paint_, "world/paint", rgba, w, h, cell); }
+void WorldListener::setPaint(const uint32_t* rgba, int w, int h, float cell, int layers) {
+    upload(paint_, "world/paint", rgba, w, h, cell);
+    paintLayers_ = layers;
+}
 void WorldListener::setZones(const uint32_t* rgba, int w, int h, float cell) { upload(zones_, "world/zones", rgba, w, h, cell); }
 
 uint16_t WorldListener::getNumExtraPassTextures(const Ogre::HlmsPropertyVec& properties, bool casterPass) const {
@@ -110,16 +113,15 @@ uint32_t WorldListener::getPassBufferSize(const Ogre::CompositorShadowNode*, boo
 float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool casterPass, bool, Ogre::SceneManager*,
                                         float* p) {
     if (casterPass) return p;
-    // dzGrid0: world units each stacked half covers (legacy uPaintSize, uZoneSize). dzGrid1: the storey, the
-    // fixture fog's maximum and the sun's shadow strength (W09).
+    // World extent of one paint/zone plane, followed by storey, fog limit, shadow strength and paint plane count.
     *p++ = paint_.w * paint_.cell;
-    *p++ = float(std::max(1, paint_.h / 2)) * paint_.cell;
+    *p++ = float(std::max(1, paint_.h / paintLayers_)) * paint_.cell;
     *p++ = zones_.w * zones_.cell;
     *p++ = float(std::max(1, zones_.h / 2)) * zones_.cell;
     *p++ = storey_;
     *p++ = fogMax_;
     *p++ = sunShadow_;   // dzGrid1.z (W09)
-    *p++ = 0;
+    *p++ = float(paintLayers_);
     p = std::copy_n(ambIn_, 3, p);
     *p++ = torch_;
     return std::copy_n(fog_, 4, p);

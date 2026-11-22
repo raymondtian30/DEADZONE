@@ -5,6 +5,7 @@
 #include "game/WorldSprites.h"
 #include "game/WorldEffects.h"
 #include "gfx/WorldProjection.h"
+#include "gfx/FloorPaint.h"
 #include "OgreRoot.h"
 #include "OgreTextureGpuManager.h"
 #include <filesystem>
@@ -44,6 +45,122 @@ void checkBillboardDepth(Ogre::Root& root, Ogre::Window& window, OgreWorld& worl
             throw std::runtime_error("Billboard did not share the wall depth buffer");
         }
     }
+}
+
+// All seventeen shipped paint codes use the gameplay palette. Compare against the
+// same unpainted triangles to measure attachment independently of lighting and texture.
+void checkGroundMarks(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    constexpr int cells = 24, plane = cells * cells;
+    std::vector<uint32_t> paint(3 * plane);
+    w3d::View view;
+    view.ex = -155;
+    view.ey = 192;
+    view.ez = 315;
+    view.pitch = -0.80;
+    view.focal = 700;
+    std::fill_n(view.sunCol, 3, 0.0f);
+    std::fill_n(view.ambOut, 3, 1.0f);
+    auto capture = [&](const std::string& name) {
+        world.setPaint(paint.data(), cells, cells * 3, PAINT_CELL, 3);
+        root.renderOneFrame();
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = MetalScreenshots(root, window).readComposedFrame();
+        if (!image || (!name.empty() && !StbImages().writePng(directory + "/" + name + ".png", *image)))
+            throw std::runtime_error("Ground mark capture failed");
+        return std::move(*image);
+    };
+    auto difference = [&](const Image& a, const Image& b, double x, double y, double z) {
+        double sx, sy;
+        if (!w3d::project(view, x, y, z, sx, sy)) throw std::runtime_error("Ground probe behind camera");
+        const int px = int(sx * a.width / view.w), py = int(sy * a.height / view.h);
+        if (px < 0 || py < 0 || px >= a.width || py >= a.height)
+            throw std::runtime_error("Ground probe outside capture");
+        const size_t i = 4 * (py * a.width + px);
+        int diff = 0;
+        for (size_t k = i; k < i + 3; ++k) diff = std::max(diff, std::abs(int(a.pixels.at(k)) - b.pixels.at(k)));
+        return diff;
+    };
+    auto surface = [](w3d::MeshData& mesh, float x0, float y0, float x1, float y1, float z0, float z1,
+                      w3d::PaintSurface receiver, bool adjacent = false) {
+        const float a[]{x0, y0, z0}, b[]{x1, y0, z1}, c[]{x1, y1, z1}, d[]{x0, y1, z0};
+        const float slope = (z1 - z0) / (x1 - x0), inv = 1 / std::hypot(1.0f, slope);
+        const float normal[]{-slope * inv, 0, inv};
+        const size_t first = mesh.v.size();
+        mesh.quad(a, b, c, d, normal, 0xaba499, w3d::kConcrete);
+        for (size_t i = first; i < mesh.v.size(); ++i) {
+            mesh.v[i].paintSurface = receiver;
+            if (adjacent) mesh.v[i].mat += 64;
+        }
+    };
+    for (std::string name : {"flat", "slope", "slope-side"}) {
+        const double grade = name == "flat" ? 0 : 0.5;
+        if (name == "slope-side") {
+            view.ey = 90;
+            view.yaw = std::atan2(102.0, 275.0);
+        }
+        world.setCamera(view);
+        w3d::MeshData board;
+        surface(board, 48, 48, 192, 336, 0, 144 * grade, w3d::PaintSurface::Floor);
+        world.setStatic(board);
+        std::fill(paint.begin(), paint.end(), 0);
+        const auto bare = capture("");
+        for (int n = 0; n < kPaintPath; ++n) {
+            const int x0 = 3 + (n / 6) * 3, y0 = 3 + (n % 6) * 3;
+            for (int y = y0; y < y0 + 3; ++y)
+                for (int x = x0; x < x0 + 3; ++x) paint[y * cells + x] = w3d::paintTexel(n + 1, x, y);
+        }
+        const auto marked = capture(name);
+        int minChanged = 49;
+        for (int n = 0; n < kPaintPath; ++n) {
+            const int x0 = 48 + (n / 6) * 48, y0 = 48 + (n % 6) * 48;
+            int changed = 0;
+            for (int dx = 6; dx <= 42; dx += 6)
+                for (int dy = 6; dy <= 42; dy += 6)
+                    changed += difference(bare, marked, x0 + dx, y0 + dy, (x0 + dx - 48) * grade) > 3;
+            if (changed < 5) throw std::runtime_error(name + " missing paint code " + std::to_string(n + 1));
+            minChanged = std::min(minChanged, changed);
+        }
+        // The circular manhole's seat ends before the corners of its 3 x 3 patch.
+        constexpr int mx = 48 + ((kPaintManhole - 1) / 6) * 48, my = 48 + ((kPaintManhole - 1) % 6) * 48;
+        if (difference(bare, marked, mx + 3, my + 3, (mx + 3 - 48) * grade) != 0 ||
+            difference(bare, marked, mx + 24, my + 24, (mx + 24 - 48) * grade) < 10)
+            throw std::runtime_error("Manhole did not follow the receiving surface");
+        std::cout << name << " 17 paint codes, minimum changed probes " << minChanged << "/49\n";
+    }
+    // A raised adjacent floor, upper building and unpainted prop overlap the
+    // base floor. Toggle one atlas plane at a time; only its exposed probe can change.
+    w3d::MeshData overlap;
+    surface(overlap, 48, 48, 192, 336, 0, 0, w3d::PaintSurface::Floor);
+    surface(overlap, 65, 120, 180, 188, 35, 35, w3d::PaintSurface::Floor, true);
+    surface(overlap, 65, 192, 180, 260, 35, 35, w3d::PaintSurface::UpperBuilding);
+    surface(overlap, 65, 264, 180, 332, 35, 35, w3d::PaintSurface::None);
+    world.setStatic(overlap);
+    std::fill(paint.begin(), paint.end(), 0);
+    const auto bare = capture("");
+    constexpr uint8_t codes[] = {kPaintYellow, kPaintBlood, kPaintCarpetBlue};
+    for (int layer = 0; layer < 3; ++layer) {
+        std::fill(paint.begin(), paint.end(), 0);
+        std::fill_n(paint.begin() + plane * layer, plane, w3d::paintTexel(codes[layer], 0, 0));
+        const auto marked = capture("");
+        for (int probe = 0; probe < 4; ++probe) {
+            const int diff = difference(bare, marked, 120, 84 + 72 * probe, probe ? 35 : 0);
+            if (probe == layer ? diff < 15 : diff != 0)
+                throw std::runtime_error("Overlapping floor paint leaked or disappeared");
+        }
+    }
+    for (int layer = 0; layer < 3; ++layer)
+        std::fill_n(paint.begin() + plane * layer, plane, w3d::paintTexel(codes[layer], 0, 0));
+    capture("overlap");
+    std::cout << "Overlap: 3 receivers and unpainted prop passed all 12 isolation probes\n";
+    // The preview uses two-sided meshes. A camera below the slab must see its unmarked underside.
+    view.ex = 120; view.ey = 192; view.ez = -250; view.pitch = cfg::kPi/2;
+    world.setCamera(view);
+    const auto underside = capture("underside");
+    std::fill(paint.begin(), paint.end(), 0);
+    const auto unpainted = capture("");
+    if (underside.pixels != unpainted.pixels) throw std::runtime_error("Ground marks visible on underside");
+    std::cout << "Underside matched the unpainted frame pixel for pixel\n";
 }
 
 // Compare two effect silhouettes against the same scene without effects. Track motion
