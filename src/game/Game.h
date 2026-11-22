@@ -508,6 +508,20 @@ public:
         }
     }
 
+    // ---- C09f: set-up for the Metal check of soldiers on other floors (src/platform/ogre/LightingCheck.mm) ----
+    // Not used in play.
+    struct FloorsForCheck {
+        int level = 0, otherLevel = -1, otherDz = 0;   // the floor in play and the one drawn with it (buildBelowMesh)
+        IRect footprint;                               // this floor's building (an upper floor)
+        std::vector<Stair> stairs;                     // this floor's staircases
+        std::vector<Vec2> windows;                     // the middle of each window, on the plan
+    };
+    FloorsForCheck floorsForCheck() const;
+    bool climbForCheck();           // from the ground, up a staircase to the first upper floor of a building
+    void clearSoldiersForCheck();   // every floor's soldiers and bodies, and the walkers on the stairs
+    bool placeForCheck(double x, double y, double angle, double pitch);   // false: not a free spot here
+    void putSoldierForCheck(int level, double x, double y, double facing);   // a standing rifleman on another floor
+
 private:
     friend struct GameTest;
     friend struct TiltScope;

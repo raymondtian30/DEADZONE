@@ -909,3 +909,20 @@ Evidence:
 Soldier body meshes are prewarmed at level load. `w3d::WorldMeshSink::prewarmSoldiers(looks)` (default no-op) takes SkinActor colour arrays. `Game::syncDynamicMesh` calls it once per level (per `curLevel` and per sink) before the first `setSoldiers`, with `Game::soldierLooks()`: the look of every enemy on every floor, plus every type and variant when reinforcements are on, each also with `skin = pal::White` (the C09c hit flash). `soldiergpu::colors(look)` is the shared look-to-colours conversion. `OgreWorld::prewarmSoldiers` builds each body through `soldierMesh`; `soldierMeshBuilds()` counts builds. The fade clone is a datablock copy, not a mesh, so it is unchanged.
 
 Evidence: `build/fpsgame-ogre --soldier-prewarm-check build/x` (in `LightingCheck.mm`) loads a game, syncs once (18 body meshes built, 3 types x 3 variants x plain/flash), then sends 18 plain and flashing actors for 3 rendered frames, including a fade: 0 further builds, exit 0. Headless: `soldier_looks_are_prewarmed_once_per_level_with_their_flash_variants` and `soldier_prewarm_covers_every_reinforcement_type_and_variant`. `--soldier-check`, `--soldier-pose-check` and `--ragdoll-check` still exit 0. `main.mm` got only the flag dispatch for the new check.
+
+## C09f · Soldiers on other floors, on Metal · 2026-11-22
+
+`build/fpsgame-ogre --other-floor-soldier-check build/c09f` builds a real Game (layout 1, seed 1, an upper floor over the ground floor) with check-only helpers (`Game::floorsForCheck`, `climbForCheck`, `placeForCheck`, `putSoldierForCheck`, `clearSoldiersForCheck`, in `GameLevels.cpp`; not used in play). Each stage compares a frame with one soldier against the same frame without him: changed pixels near his projected body ("near him") and away from it ("elsewhere").
+
+| Stage | Near him | Elsewhere | Notes |
+|---|---|---|---|
+| Street soldier through an upper-floor window | 3,739 | 0 | Top of the change at his projected head (y 684) |
+| Same soldier moved under this floor's slab | 0 | 0 | |
+| Ground-floor soldier down the stairwell | 22,519 | 0 | Rows 846–1148, head projected at 857 |
+| Covered by this floor's floor | 0 | 0 | |
+| Upper-floor soldier up the stairwell, from the ground floor | 19,966 | 0 | Head projected at 559 |
+| Covered by the ceiling | 0 | 0 | |
+
+[Captures](docs/ogre/C09f-other-floors.jpg). Top row: the window, down the stairwell, up the stairwell. Bottom row: the same views with the soldier covered.
+
+The fixture was started by a subagent that hit the usage limit mid-debugging. The finishing pass loosened the ceiling case's search, which had found no spot: the opening margin went from 60 to 25 units, the frame margin from 8% to 3%, and the search grid now includes positions behind and beside the eye. Debug output was removed. C09 is complete.

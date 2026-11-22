@@ -917,3 +917,60 @@ void Game::updateWellFire(double dt) {
         }
     }
 }
+
+// C09f: set-up for the Metal check of soldiers on other floors (Game.h). Not used in play.
+Game::FloorsForCheck Game::floorsForCheck() const {
+    FloorsForCheck f;
+    f.level = curLevel;
+    f.otherLevel = otherLevel;
+    f.otherDz = otherDz;
+    f.footprint = levelFootprint;
+    f.stairs = stairs;
+    for (size_t i = 0; i < walls.size(); i++) {
+        if (!isWindowWall(static_cast<int>(i))) continue;
+        const windows::Row row = windowRow(static_cast<int>(i));
+        const IRect& w = walls[i];
+        for (int k = 0; k < row.count; k++) {
+            if (!row.has(k)) continue;
+            const double a = row.windowStart(k) + windows::kWidth / 2;
+            f.windows.push_back(w.width >= w.height ? Vec2{a, w.y + w.height / 2.0} : Vec2{w.x + w.width / 2.0, a});
+        }
+    }
+    return f;
+}
+
+bool Game::climbForCheck() {
+    if (curLevel != 0) return false;
+    for (const Stair& s : stairs) {
+        if (s.up && s.toLevel > 0 && s.toLevel < static_cast<int>(levels.size()) &&
+            levels[static_cast<size_t>(s.toLevel)].kind == 1) {
+            switchLevel(s.toLevel, s.arrive);
+            stairLatch = true;
+            return curLevel == s.toLevel && levelKind == 1;
+        }
+    }
+    return false;
+}
+
+void Game::clearSoldiersForCheck() {
+    enemies.clear();
+    transits.clear();
+    for (LevelData& l : levels) l.enemies.clear();
+}
+
+bool Game::placeForCheck(double x, double y, double angle, double pitch) {
+    player.x = x;
+    player.y = y;
+    player.angle = angle;
+    player.pitch = pitch;
+    velX = velY = 0;
+    return isFree(x, y, 24);
+}
+
+void Game::putSoldierForCheck(int level, double x, double y, double facing) {
+    if (level == curLevel || level < 0 || level >= static_cast<int>(levels.size())) return;
+    Enemy e(x, y, rand);
+    e.facing = facing;
+    e.walk = 0;
+    levels[static_cast<size_t>(level)].enemies.push_back(e);
+}

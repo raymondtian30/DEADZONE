@@ -586,6 +586,11 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         platform::checkPaint(root, *target, *world, launch.screenshotPath);
         return;
     }
+    if (diagnostic == "--other-floor-soldier-check") {
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        platform::checkOtherFloorSoldiers(root, *target, *world, launch.screenshotPath);
+        return;
+    }
     if (diagnostic == "--instance-light-check") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         platform::checkInstanceLighting(root, *target, *world, launch.screenshotPath);
@@ -740,7 +745,7 @@ int main(int argc, char** argv) {
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture" || mode == "--material-board" || mode == "--foliage-fixture";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
-    const bool canvas = mode == "--heli-check" || mode == "--melee-check" || mode == "--grenade-check" || mode == "--gun-check" || mode == "--soldier-check" || mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--soldier-pose-check" || mode == "--ragdoll-check" || mode == "--soldier-prewarm-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
+    const bool canvas = mode == "--other-floor-soldier-check" || mode == "--heli-check" || mode == "--melee-check" || mode == "--grenade-check" || mode == "--gun-check" || mode == "--soldier-check" || mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--soldier-pose-check" || mode == "--ragdoll-check" || mode == "--soldier-prewarm-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
     if (worldCheck) {
