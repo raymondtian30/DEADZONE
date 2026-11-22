@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a and C01 are complete. Next eligible block is C02.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01 and C02 are complete. Next eligible character block is C03.
 
 ## Dependency order and review checkpoints
 
@@ -716,3 +716,7 @@ The Metal camera and the HUD projection now use the same signed roll and corner-
 ## C01 — soldier bind and pose spaces
 
 [Bone mapping and reference calculation](docs/ogre/C01-soldier.md). The headless test read shipped vertex 4976 and matched its two-joint full-crouch position within 0.000001 on each axis (16 checks passed). Next eligible block is C02.
+
+## C02 — one GPU-skinned soldier
+
+The Metal backend uploads the shipped 6,430-triangle body and its four joint indices and weights once. OGRE PBS skins it with fifteen manually driven bones. Run `build/fpsgame-ogre --soldier-check build/c02` to render the [bind pose](docs/ogre/C02-bind.png) and [running pose](docs/ogre/C02-running.png). The fixture compares every foreground pixel against separately CPU-skinned triangles, with actor rotation, translation and scale. Bind matched 158,044/158,044 pixels and running matched 154,375/154,375. The asset validator counted 9,417 blended vertices. Next eligible block is C03, which connects gameplay poses, appearance and gear.

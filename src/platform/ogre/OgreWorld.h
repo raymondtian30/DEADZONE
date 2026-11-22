@@ -36,6 +36,8 @@ public:
     void setCamera(const w3d::View& view);
     // W07: the game's sun direction and colour and the sky's hemisphere light, from the View (time of day, weather).
     void setLighting(const w3d::View& view);
+    // C02: retain one bind mesh and update its palette and placement.
+    void setSoldier(const w3d::SkinActor& actor);
     // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h), each with its own PBS
     // datablock (W04: photo textures, normal and roughness maps, the game's vertex colour, glow), no culling.
     void setStatic(const w3d::MeshData& mesh) override;
@@ -91,6 +93,9 @@ private:
         std::string datablock;
         worldgroups::Group cpu;   // what was uploaded, so an unchanged group is not uploaded again (W03a)
     };
+    Ogre::MeshPtr soldierMesh_;
+    Ogre::Item* soldierItem_ = nullptr;
+    Ogre::SceneNode* soldierNode_ = nullptr;
     Ogre::Root& root_;
     Ogre::SceneManager& scene_;
     Ogre::Camera& camera_;

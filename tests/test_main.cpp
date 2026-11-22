@@ -8092,7 +8092,9 @@ TEST(soldier_crouch_matches_mhsk_reference_vertex) {
     body.seekg(20, std::ios::cur); // skip normal, colour and material
     body.read(reinterpret_cast<char*>(joints), sizeof(joints));
     body.read(reinterpret_cast<char*>(weights), sizeof(weights));
-    CHECK(body.good() && joints[0] == 9 && joints[1] == 10);
+    CHECK(body.good());
+    if (!body) return;
+    CHECK(joints[0] == 9 && joints[1] == 10);
     SoldierPose pose;
     pose.crouch = 1;
     const auto actor = soldiergpu::actor(pose, {}, 0, 0, 0, 0, 1.66f);
@@ -8101,6 +8103,7 @@ TEST(soldier_crouch_matches_mhsk_reference_vertex) {
         double result = 0;
         for (int k = 0; k < 4; ++k) {
             CHECK(joints[k] < w3d::kSoldierBones);
+            if (joints[k] >= w3d::kSoldierBones) return;
             const float* m = actor.bones.data() + 16 * joints[k] + row;
             result += weights[k] * (m[0]*pos[0] + m[4]*pos[1] + m[8]*pos[2] + m[12]);
         }

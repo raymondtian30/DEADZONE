@@ -1,6 +1,6 @@
 # Soldier bind space and palette
 
-The Blender exporter writes triangle-list positions and normals in MPFB armature space (Z up), with four byte indices and four normalized float weights per vertex. Extra rig joints contribute to their nearest retained ancestor. The 15 pivot triples in the MHSK v1 header describe the exported rig. The game animates around its own rounded, artist-adjusted pivots in soldiergpu::actor.
+The Blender exporter writes triangle-list positions and normals in model bind space (Blender X, −Y, Z, with Z up), with four byte indices and four normalized float weights per vertex. Extra rig joints contribute to their nearest retained ancestor. The 15 pivot triples in the MHSK v1 header describe the exported rig. The game animates around its own rounded, artist-adjusted pivots in soldiergpu::actor.
 
 | Slots | MPFB names in slot order | Runtime parents |
 |---|---|---|
