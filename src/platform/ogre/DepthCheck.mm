@@ -244,6 +244,8 @@ void checkFloorSprites(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
     for (int direction : {-1, 1}) {
         const float floorZ = direction * float(cfg::WALL_WORLD_HEIGHT + 0.5);
         w3d::View view;
+        view.roll = direction * 0.1;   // E08a: verify door and pickup anchors in both lean directions
+        view.rollZoom = std::cos(view.roll) + 1.5 * std::abs(std::sin(view.roll));
         view.pitch = std::atan2(floorZ + 12, 220);
         std::fill_n(view.sunCol, 3, 0.0f); // shadows cannot satisfy a probe in place of the geometry
         std::fill_n(view.ambOut, 3, 1.0f);

@@ -10,8 +10,9 @@ inline bool project(const View& v, double x, double y, double z, double& px, dou
     const double f = dx * ca * cp + dy * sa * cp + dz * sp;
     if (f <= 0) return false;
     const double r = -dx * sa + dy * ca, u = -dx * ca * sp - dy * sa * sp + dz * cp;
-    px = v.cx + v.focal * r / f;
-    py = v.cy - v.focal * u / f;
+    const double c = std::cos(v.roll), s = std::sin(v.roll), scale = v.focal * v.rollZoom / f;
+    px = v.cx + scale * (c * r + s * u);
+    py = v.cy - scale * (c * u - s * r);
     return true;
 }
 }

@@ -11975,6 +11975,26 @@ TEST(ogre_space_camera_basis_is_a_proper_rotation_for_any_yaw_and_pitch) {
     }
 }
 
+TEST(ogre_lean_matches_clockwise_canvas_transform) {
+    w3d::View v;
+    v.yaw = 0.2;
+    v.pitch = -0.1;
+    double x, y;
+    CHECK(w3d::project(v, 120, 46, 10, x, y));
+    for (double roll : {-0.1, 0.1}) {
+        v.roll = roll;
+        v.rollZoom = std::cos(roll) + 1.5 * std::abs(std::sin(roll));
+        const double dx = x - v.cx, dy = y - v.cy;
+        const double wantX = v.cx + v.rollZoom * (dx * std::cos(roll) - dy * std::sin(roll));
+        const double wantY = v.cy + v.rollZoom * (dx * std::sin(roll) + dy * std::cos(roll));
+        double ox, oy, hx, hy;
+        CHECK(ogrespace::ogrePixel(v, 120, 46, 10, ox, oy));
+        CHECK(w3d::project(v, 120, 46, 10, hx, hy));
+        CHECK(std::hypot(ox-wantX, oy-wantY) < 1e-8);
+        CHECK(std::hypot(hx-wantX, hy-wantY) < 1e-8);
+    }
+}
+
 TEST(ogre_space_projects_like_the_legacy_pinhole) {
     w3d::View v;
     v.w = 1200;

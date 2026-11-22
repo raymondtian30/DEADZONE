@@ -91,6 +91,7 @@ struct View {
     double ex = 0, ey = 0, ez = 0;   // the eye
     double yaw = 0;                  // view direction in the map plane
     double pitch = 0;                // real tilt of the camera (radians, + up); use with cy at the middle of the screen
+    double roll = 0, rollZoom = 1;   // clockwise picture rotation and its corner-covering magnification
     double focal = 800;              // pixels
     double cx = 600, cy = 400;       // where the view axis meets the screen (with pitch 0 a shifted cy slides the view instead)
     double nearZ = 2, farZ = 9000;

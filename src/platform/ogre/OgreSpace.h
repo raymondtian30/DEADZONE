@@ -42,7 +42,9 @@ inline Basis cameraBasis(const w3d::View& v) {
     // Same axes as w3d::Renderer::submit: forward, right and up in game space.
     const double ca = std::cos(v.yaw), sa = std::sin(v.yaw), cp = std::cos(v.pitch), sp = std::sin(v.pitch);
     const V3 fwd = toOgre(ca * cp, sa * cp, sp);
-    return {toOgre(-sa, ca, 0), toOgre(-ca * sp, -sa * sp, cp), {-fwd.x, -fwd.y, -fwd.z}};
+    const double c = std::cos(v.roll), s = std::sin(v.roll);
+    return {toOgre(-sa*c - ca*sp*s, ca*c - sa*sp*s, cp*s),
+            toOgre(sa*s - ca*sp*c, -ca*s - sa*sp*c, cp*c), {-fwd.x, -fwd.y, -fwd.z}};
 }
 
 // The frustum as tangents at distance 1 along the view axis (left and bottom negative).
@@ -51,11 +53,12 @@ struct Extents {
 };
 
 inline Extents extents(const w3d::View& v) {
-    return {-v.cx / v.focal, (v.w - v.cx) / v.focal, v.cy / v.focal, -(v.h - v.cy) / v.focal};
+    const double f = v.focal * v.rollZoom;
+    return {-v.cx / f, (v.w - v.cx) / f, v.cy / f, -(v.h - v.cy) / f};
 }
 
 // Vertical field of view of a centred view of the same height (OGRE's camera FOV, for logs and for culling).
-inline double fovY(const w3d::View& v) { return 2 * std::atan(v.h * 0.5 / v.focal); }
+inline double fovY(const w3d::View& v) { return 2 * std::atan(v.h * 0.5 / (v.focal * v.rollZoom)); }
 
 // Where a game-space point lands on the legacy screen (pixels from the top-left). False behind the eye.
 inline bool legacyPixel(const w3d::View& v, double x, double y, double z, double& px, double& py) {

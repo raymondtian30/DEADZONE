@@ -2270,6 +2270,8 @@ void Game::fillWorldCamera(w3d::View& v) const {
     v.ex = e.x;
     v.ey = e.y;
     v.ez = eyeFrac() * WALL_WORLD_HEIGHT;
+    v.roll = leanRoll();
+    v.rollZoom = leanZoom();
     v.yaw = player.angle;
     v.focal = focal();
     v.cx = WIDTH / 2.0;

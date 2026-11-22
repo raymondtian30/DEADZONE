@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. Next eligible block is E08a (lean roll on the Metal camera), then the C and F phases.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a is complete. Next eligible block is C01.
 
 ## Dependency order and review checkpoints
 
@@ -708,3 +708,7 @@ Metal: `--transparency-check build/e06` passed. The front-of-pane particle centr
 
 Next eligible block is E08a.
 
+
+## E08a — camera and interaction anchors
+
+The Metal camera and the HUD projection now use the same signed roll and corner-covering zoom as the legacy Canvas. The floor-sprite fixture rendered both lean directions. All six projected probes, including the door, changed 49/49 pixels through the opening and 0/49 through the solid slab. [Leaning door capture](docs/ogre/E08a-lean.png). Next eligible block is C01.
