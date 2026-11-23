@@ -24,6 +24,7 @@
     float4 dzSun; // xyz: towards the sun (world); w: the eye's game height
     float4 dzSunCol; // sun RGB (display); w: 1 fog on, 0 off
     // The rendering camera's world axes (xyz): right, up, back. World ray = mul by these of the view-space position.
+    // w: the eye's game x, y, z (F02c).
     float4 dzViewX;
     float4 dzViewY;
     float4 dzViewZ;

@@ -422,6 +422,21 @@ public:
     void drawNvgOverlay(Canvas& g) const;
     void drawScopeReadouts(Canvas& g) const;
     void drawWeather(Canvas& g, bool withFlash = true) const;
+    // F02c: the rain drops and splash rings drawWeather paints, as legacy generates them (in view, out of doors), for
+    // both renderers. A drop: map position, height (wall heights) and the streak length a frame draws; a ring: map
+    // position, radius (world units) and how far through its spread (0..1).
+    struct RainDrop {
+        double x, y, h, len, light;
+    };
+    struct RainRing {
+        double x, y, radius, phase;
+    };
+    void rainDrops(std::vector<RainDrop>& out) const;
+    void rainRings(std::vector<RainRing>& out) const;
+    double rainFade() const { return std::max(0.0, 1.0 - 2.0 * rainIndoor); }
+    // F02c: the same drops and rings as depth-tested effect geometry for a renderer with its own depth (OGRE; legacy
+    // hides them with a depth readback). Called from appendWorldEffects.
+    void appendRain(w3d::MeshData& mesh, const w3d::View& view) const;
     void drawLightningFlash(Canvas& g) const;   // the white of a lightning flash over the whole screen
     // Moves a point from where the camera puts it to where the lens shows it (HUD marks on lensed things).
     template <class T> void lensXY(T& x, T& y) const {

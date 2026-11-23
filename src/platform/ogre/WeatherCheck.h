@@ -13,4 +13,6 @@ class OgreWorld;
 void checkFog(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 // F02a: the sky alone (day with the sun in view, night with stars); every sampled pixel against worldsky::colour.
 void checkSky(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
+// F02c: rain sheets on the level and the sky; none in the air inside a building (the zone grid's indoor flag).
+void checkRain(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 }

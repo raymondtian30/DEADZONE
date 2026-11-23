@@ -70,6 +70,7 @@ void WorldListener::setView(const w3d::View& view) {
     std::copy_n(view.ambIn, 3, ambIn_);
     fog_ = worldfog::fromView(view);
     sky_ = worldsky::fromView(view);
+    eye_[0] = float(view.ex), eye_[1] = float(view.ey), eye_[2] = float(view.ez);
     sunShadow_ = view.sunShadow;   // W09: 0 no cast shadows .. 1 hard
 }
 
@@ -130,9 +131,11 @@ float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool 
     Ogre::Quaternion axes = Ogre::Quaternion::IDENTITY;
     if (const Ogre::Camera* camera = sceneManager ? sceneManager->getCamerasInProgress().renderingCamera : nullptr)
         axes = camera->getDerivedOrientation();
+    // Their w: the eye in game space (F02c's rain sheets hang in the world).
+    int i = 0;
     for (const Ogre::Vector3& axis : {axes.xAxis(), axes.yAxis(), axes.zAxis()}) {
         *p++ = axis.x, *p++ = axis.y, *p++ = axis.z;
-        *p++ = 0;
+        *p++ = eye_[i++];
     }
     return worldsky::pack(sky_, p);   // dzSkyTop, dzSkyHorizon, dzSkyMisc (F02a)
 }

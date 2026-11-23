@@ -2048,9 +2048,61 @@ bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
     return true;
 }
 
+// F02c: legacy's falling rain and splash rings (drawWeather) as effect geometry. The OGRE depth hides them behind walls
+// and cars, as legacy's depth readback does; widths are legacy's stroke widths (pixels) at the drop's depth.
+void Game::appendRain(w3d::MeshData& mesh, const w3d::View& view) const {
+    if (!envLook.rain || rainIndoor >= 0.5) return;
+    worldeffects::Draw fx(mesh, view);
+    const double box = 1100, windX = 0.12, fade = rainFade(), focal = std::max(1.0, view.focal);
+    const double ca = std::cos(player.angle), sa = std::sin(player.angle);
+    const m3::V3 right{-sa, ca, 0};
+    const Vec2 e = eye();
+    auto depth = [&](double x, double y) { return (x - e.x) * ca + (y - e.y) * sa; };
+    std::vector<RainDrop> drops;
+    rainDrops(drops);
+    for (const RainDrop& d : drops) {
+        const double dist = depth(d.x, d.y);
+        if (dist < 30) continue;
+        const double near = std::max(0.0, 1.0 - dist / (box * 0.55));
+        const int a = static_cast<int>((30 + 110 * near) * fade * std::min(1.0, d.light));
+        const RGBA c(std::min(255, static_cast<int>(185 * d.light)), std::min(255, static_cast<int>(196 * d.light)),
+                     std::min(255, static_cast<int>(212 * d.light)), std::clamp(a, 0, 255));
+        // The wind slants the streak: its top a little left on screen, its foot a little right (legacy: windX wall
+        // heights across per wall height, half each way).
+        const double slant = windX * d.len * 0.5 * kH;
+        const m3::V3 top = m3::V3{d.x, d.y, (d.h + d.len) * kH} - right * slant;
+        const m3::V3 foot = m3::V3{d.x, d.y, d.h * kH} + right * slant;
+        fx.line(top, foot, 0.5 * (0.7 + 1.1 * near) * dist / focal, c, 1);
+    }
+    std::vector<RainRing> rings;
+    rainRings(rings);
+    constexpr double kGround = 0.3;   // just over the ground (effects test depth without writing it)
+    for (const RainRing& r : rings) {
+        const double dist = depth(r.x, r.y);
+        if (dist < 1) continue;
+        const int a = static_cast<int>(130 * (1 - r.phase) * (1 - r.phase) * fade);
+        const RGBA c(205, 214, 226, std::clamp(a, 0, 255));
+        const double width = 0.5 * std::max(0.6, 1.4 * (1 - dist / 600.0)) * dist / focal;
+        constexpr int kSeg = 14;
+        m3::V3 prev{r.x + r.radius, r.y, kGround};
+        for (int i = 1; i <= kSeg; ++i) {
+            const double t = cfg::kPi * 2 * i / kSeg;
+            const m3::V3 next{r.x + std::cos(t) * r.radius, r.y + std::sin(t) * r.radius, kGround};
+            fx.line(prev, next, width, c, 1);
+            prev = next;
+        }
+        if (r.phase < 0.15) {
+            // The instant it lands: a bright fleck of spray.
+            const double fr = std::max(0.8, 2.4 * (1 - dist / 500.0)) * dist / focal;
+            fx.puff({r.x, r.y, kGround + fr * 0.6}, fr, RGBA(225, 232, 240, std::clamp(static_cast<int>(160 * fade), 0, 255)), 1);
+        }
+    }
+}
+
 void Game::appendWorldEffects(w3d::MeshData& mesh) const {
     w3d::View view;
     fillWorldCamera(view);
+    appendRain(mesh, view);   // F02c (outdoors only: never behind glass)
     worldeffects::Draw fx(mesh, view);
     // E06a: an effect whose point lies beyond an intact pane or car window (as seen from the eye) is drawn before the
     // glass. One point per effect: a tracer is judged by its head, a smoke cloud puff by puff.

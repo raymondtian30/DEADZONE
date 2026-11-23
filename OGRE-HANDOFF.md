@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01, F02a and F02b are complete. Next eligible: F02c–f (rain, wet surfaces, lamp glow, mist), F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02a–c are complete. Next eligible: F02d–f (wet surfaces, lamp glow, mist), F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -982,3 +982,17 @@ Day, fog and dusk are now within A10 V3's ±20 % for the whole frame; night is a
 - Parity with legacy uses legacy's own clouds, computed with the same GPU sine: game captures looking up (`--pitch 0.9 --lens 0`, layout 0, seed 1, A06 camera, 240 frames). High-pass luma correlation over the sky left of the gun: clear 0.914, rain 0.795 (rain streaks and lens drops are in legacy only); the same OGRE frame shifted 300 px correlates 0.103 and 0.133. Legacy's frames are darker at the edges: its vignette is F05 work.
 - Game captures, A10 luma, legacy / OGRE, full frame (sky rows 0–133 of 400): day clear 0.922 (1.089), day fog 0.984 (1.109), dusk 0.866 (1.052), night 0.839 (0.939). All four are now within ±20 %. The sky is a little brighter than legacy's because legacy's vignette darkens the top corners. [Captures](docs/ogre/F02b-clouds.jpg).
 - Headless: `ogre_sky_clouds_cover_more_when_overcast_and_drift_with_time`; `ogre_sky_matches_the_legacy_sky_formula` now probes the gradient just under the cloud line.
+
+## F02c · Rain · 2026-11-23
+
+Legacy rain has three parts; the Metal frame had none.
+- **Sheets in the air** (World3D.cpp `rainSheets`): `dzRainSheets` in the world piece, four sheets of streaks at 90–720 units fixed in the world, mixed toward a grey after the fog on the level (not on soldiers or effects, as legacy) and against the sky. A sheet point below 175 units inside a building (the zone grid's indoor flag, this floor) shows none. The pass buffer's camera axes now carry the eye's game position in their w (sheets hang in the world); `View::rainSheet` (0 under a roof) and `View::time` ride in dzSkyMisc.
+- **Falling drops and splash rings** (canvas `Game::drawWeather`, hidden by a depth readback): `Game::rainDrops` and `Game::rainRings` (GameFx.cpp, shared with legacy's `drawWeather`, which keeps its own drawing) generate them; `Game::appendRain` (GameWorld3D.cpp) adds them to the OGRE dynamic mesh as effect lines and flecks, legacy's stroke widths converted to world units at each depth. OGRE's depth hides them behind walls and cars.
+- **Lightning:** `drawHUD` on the OGRE path draws `drawLightningFlash` after the held items, where legacy draws it after the lens. (Under night vision legacy sends the flash through the tube: F05.)
+
+**Evidence.**
+- `build/fpsgame-ogre --rain-check build/f02/rain`: a ground and a 400-unit wall, fog on, sheets off and on. Out of doors the sheets change 18.4 % of the level's pixels and 10.1 % of the sky's. With every zone indoors (compared with the dry indoor frame, since zones also change the light) the level changes 1.5 % (the far sheets above 175 units, over the wall) and the sky still 10.1 %.
+- Game captures (layout 0, seed 1, A06 camera, 2400 × 1600, 240 frames): the drops fall at the same places as legacy's ([captures](docs/ogre/F02c-rain.jpg)). Legacy's drops on the lens are F05. A10 luma, legacy / OGRE: rain 79.79 / 86.97 = 1.090, storm 62.54 / 70.20 = 1.123 (sky rows 1.17 and 1.18: legacy's vignette).
+- Headless: `ogre_rain_drops_and_rings_become_effect_geometry_out_of_doors` (no rain in clear weather, drop and ring ranges, one quad per drop ahead and 14 per ring, all effect material, heights in range).
+
+**Limits.** The sheet columns hash a sine of world-scaled arguments; on Metal and on legacy's GL they agree only as far as the GPU's sine does (same machine: the streak pattern matches). The drops' screen-space wind slant is approximated by a world offset along the view's right axis.

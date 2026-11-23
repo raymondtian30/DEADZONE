@@ -219,4 +219,68 @@ void checkSky(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
     if (!ok) throw std::runtime_error("F02 sky check failed");
     std::cout << "F02 sky check passed\n";
 }
+
+void checkRain(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    w3d::MeshData mesh;
+    mesh.box(-2000, -2000, -8, 2000, 2000, 0, 0x8a8a8a, w3d::kPlastic, 0, false);
+    mesh.box(900, -2000, 0, 940, 2000, 400, 0x5a6a7a, w3d::kPlastic, 0, false);   // its face at x 2900 once shifted
+    world.setFog(true);
+    world.setSky(true);
+    w3d::View view;
+    view.ez = 85, view.yaw = 0, view.pitch = 0.05;
+    view.sunShadow = 0;
+    view.time = 3;
+    auto zones = [&](bool indoor) {
+        std::vector<uint32_t> grid(40 * 80, indoor ? 0xffffffffu : 0xffffff00u);   // r: indoor; this floor, other floor
+        world.setZones(grid.data(), 40, 80, 100);   // 4,000 units each way from the map origin
+    };
+    // Shift the scene into the grid: the eye at (2000, 2000).
+    view.ex = 2000, view.ey = 2000;
+    for (auto& v : mesh.v) v.x += 2000, v.y += 2000;
+    world.setStatic(mesh);
+    struct Shot {
+        const char* name;
+        bool indoor;
+        float sheet;
+    };
+    Image frames[4];
+    int i = 0;
+    for (const Shot& shot : {Shot{"dry", false, 0}, Shot{"rain", false, 1}, Shot{"dry-indoors", true, 0},
+                             Shot{"rain-indoors", true, 1}}) {
+        zones(shot.indoor);
+        view.rainSheet = shot.sheet;
+        world.setCamera(view);
+        frames[i] = frame(root, window);
+        save(frames[i], directory + "/" + shot.name + ".png");
+        ++i;
+    }
+    // Changed pixels against the dry frame, on the level (below the wall's top) and in the sky (above it).
+    auto changed = [&](const Image& a, const Image& dry, bool sky) {
+        size_t n = 0, all = 0;
+        const double scale = double(a.width) / view.w;
+        for (int y = 0; y < a.height; y += 2)
+            for (int x = 0; x < a.width; x += 2) {
+                const ogrespace::V3 r = pixelRay(view, scale, x, y);
+                const bool aboveWall = r.x <= 1e-4 || view.ez + r.y * ((2900 - view.ex) / r.x) > 400;   // OGRE y: game z
+                if (aboveWall != sky) continue;
+                ++all;
+                const size_t at = (size_t(y) * a.width + x) * 4;
+                int d = 0;
+                for (int c = 0; c < 3; ++c) d = std::max(d, std::abs(int(a.pixels[at + c]) - int(dry.pixels[at + c])));
+                n += d > 2;
+            }
+        return std::pair<size_t, size_t>{n, all};
+    };
+    const auto rainLevel = changed(frames[1], frames[0], false), rainSky = changed(frames[1], frames[0], true);
+    const auto inLevel = changed(frames[3], frames[2], false), inSky = changed(frames[3], frames[2], true);
+    auto pct = [](std::pair<size_t, size_t> p) { return 100.0 * p.first / std::max<size_t>(1, p.second); };
+    std::cout << "F02c rain check: changed by the sheets, level " << pct(rainLevel) << " %, sky " << pct(rainSky)
+              << " %; with the air indoors, level " << pct(inLevel) << " %, sky " << pct(inSky) << " %\n";
+    // Out of doors the streaks cover a few per cent of the view; with the eye's surroundings indoors (below 175 units)
+    // the level shows none of the near sheets, and the sky (legacy: no zones there) keeps its own.
+    if (pct(rainLevel) < 1 || pct(rainSky) < 1 || pct(inLevel) > pct(rainLevel) * 0.25 || pct(inSky) < 1)
+        throw std::runtime_error("F02c rain check failed");
+    std::cout << "F02c rain check passed\n";
+}
 } // namespace platform

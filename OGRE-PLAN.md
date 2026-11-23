@@ -351,7 +351,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
 - [ ] **F02 — repeat per sky/cloud/rain/wet-surface feature** Port one feature with explicit parameters → matched-weather capture inspected. Per S24-11, apply the A10 luma check to each matched-weather pair.
   - [x] **F02a** Sky: gradient, sun disc and glow, stars (`WorldSky.h`, a box round the eye in queue 5, `--sky-check`). [Captures](docs/ogre/F02a-sky.jpg).
   - [x] **F02b** Clouds (legacy's fbm, drifting with time, cover from `View::clouds`). [Captures](docs/ogre/F02b-clouds.jpg).
-  - [ ] **F02c** Rain sheets in the air (`rainSheets`, on surfaces and against the sky; none indoors).
+  - [x] **F02c** Rain: sheets in the air (on the level and the sky; none indoors), the falling drops and splash rings (legacy's canvas `drawWeather`, now depth-tested effect geometry) and the lightning flash. `--rain-check`, [captures](docs/ogre/F02c-rain.jpg).
   - [ ] **F02d** Wet surfaces: darker ground, puddles, sky and lamp reflections, rain ripples (`View::wet`, `rain`).
   - [ ] **F02e** Lamp glow in the haze (`View::fogGlow`).
   - [ ] **F02f** Mist banks and lamp dust (legacy's veil pass: `Game::addAtmosphere`; OGRE has no veil sink yet).

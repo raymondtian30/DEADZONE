@@ -13490,6 +13490,39 @@ TEST(ogre_sky_clouds_cover_more_when_overcast_and_drift_with_time) {
     (void)b2;
 }
 
+// ---- F02c: legacy's rain drops and splash rings as OGRE effect geometry (Game::appendRain)
+TEST(ogre_rain_drops_and_rings_become_effect_geometry_out_of_doors) {
+    auto make = [](int weather) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = 0;
+        o.env.weather = weather;
+        return o;
+    };
+    Audio audio;
+    Game rain(audio, "assets", make(env::RAIN)), clear(audio, "assets", make(env::CLEAR));
+    std::vector<Game::RainDrop> drops;
+    std::vector<Game::RainRing> rings;
+    rain.rainDrops(drops);
+    rain.rainRings(rings);
+    CHECK(drops.size() > 100 && rings.size() > 10);
+    for (const auto& d : drops) CHECK(d.h >= 0 && d.h <= 2.8 && d.len > 0.05 && d.len < 0.1 && d.light >= 0.25);
+    for (const auto& r : rings) CHECK(r.phase >= 0 && r.phase < 1 && r.radius >= 1.5 && r.radius <= 6.5);
+    w3d::View view;
+    rain.worldView(view);
+    w3d::MeshData mesh, none;
+    rain.appendRain(mesh, view);
+    clear.appendRain(none, view);
+    CHECK(none.v.empty());
+    // One quad per streak whose drop is at least 30 units ahead; 14 per ring, one fan per fresh fleck.
+    size_t ahead = 0;
+    const double ca = std::cos(view.yaw), sa = std::sin(view.yaw);
+    for (const auto& d : drops) ahead += (d.x - view.ex) * ca + (d.y - view.ey) * sa >= 30;
+    CHECK(mesh.idx.size() >= 6 * (ahead + 14 * rings.size()));
+    for (const auto& v : mesh.v) CHECK(int(v.mat + 0.5f) == w3d::kEffect && v.glow == 0);
+    // Streaks hang between the drop's height and a frame's fall above it, never under the ground.
+    for (const auto& v : mesh.v) CHECK(v.z > -1 && v.z < 3.0 * 170);
+}
+
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
 TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(shadowplan::plan(0).splits == 0 && shadowplan::plan(0).atlasWidth == 0);

@@ -26,6 +26,42 @@
         return s;
     }
     @property( dz_grids )
+    // F02c: legacy's falling rain (World3D.cpp rainSheets): four sheets of streaks at 90, 180, 360 and 720 units, fixed
+    // in the world, none below the ground or inside a building (the zone grid's indoor flag, this floor, under 175).
+    // `eye` and `dir` are game space; `zones` false for the sky (legacy's sky has no zones).
+    float dzRainSheets(float3 eye, float3 dir, float dist, float t, bool zones, texture2d<float> dzZones,
+                       constant PassBuffer &passBuf) {
+        float acc = 0.0;
+        const float2 side = length(dir.xy) > 0.001 ? normalize(float2(-dir.y, dir.x)) : float2(1.0, 0.0);
+        const int2 zsize = int2(dzZones.get_width(), dzZones.get_height() / 2);
+        for (int k = 0; k < 4; k++) {
+            const float d = 90.0 * pow(2.0, float(k));
+            if (d > dist) break;
+            const float3 q = eye + dir * d;
+            if (q.z < 0.0) continue;
+            if (zones && q.z < 175.0) {
+                const float2 zu = float2(q.x / passBuf.dzGrid0.z, clamp(q.y / passBuf.dzGrid0.w, 0.0, 0.9999));
+                const int2 cell = clamp(int2(zu * float2(zsize)), int2(0), zsize - 1);
+                if (dzZones.read(uint2(cell)).r > 0.5) continue;
+            }
+            const float fk = float(k);
+            const float s = dot(q.xy, side) / 5.0 + q.z * 0.012;
+            const float column = floor(s);
+            const float h = fract(sin(column * 12.9898 + fk * 78.233) * 43758.5453);
+            const float x = abs(fract(s) - 0.5 - (h - 0.5) * 0.6);
+            const float speed = 330.0 * (0.85 + 0.3 * h);
+            const float v = (q.z + t * speed) / (48.0 + 20.0 * h) + h * 13.0;
+            const float cell = floor(v);
+            const float h2 = fract(sin(cell * 3.17 + column * 1.31 + fk * 4.1) * 1753.3);
+            const float f = fract(v);
+            const float streak = step(0.55, h2) * smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.55, 0.85, f));
+            const float width = 0.05 + 0.06 / (1.0 + fk);
+            const float px = fwidth(s);
+            const float w = max(width, px * 0.8);
+            acc += streak * (1.0 - smoothstep(w * 0.4, w, x)) * (width / w) * (0.5 / (1.0 + 0.6 * fk));
+        }
+        return acc;
+    }
     float3 dzSky(float3 ray, constant PassBuffer &passBuf) {
         const float3 d = float3(ray.x, ray.z, ray.y);   // game axes
         float3 col = mix(passBuf.dzSkyHorizon.rgb, passBuf.dzSkyTop.rgb, sqrt(clamp(d.z, 0.0, 1.0)));
@@ -284,7 +320,15 @@
         // F02a: the sky box round the eye (WorldSky.h). Legacy's sky is a display colour, unfogged.
         const float3 skyRay = normalize(passBuf.dzViewX.xyz * inPs.pos.x + passBuf.dzViewY.xyz * inPs.pos.y +
                                         passBuf.dzViewZ.xyz * inPs.pos.z);
-        const float3 sky = max(dzSky(skyRay, passBuf), 0.0);
+        float3 sky = dzSky(skyRay, passBuf);
+        if (passBuf.dzSkyMisc.w > 0.0) {
+            // F02c: against the sky the streaks show grey, a shade darker or lighter than what is behind them.
+            const float rs = dzRainSheets(float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w),
+                                          float3(skyRay.x, skyRay.z, skyRay.y), 1e5, passBuf.dzSkyMisc.y, false,
+                                          dzZones, passBuf) * passBuf.dzSkyMisc.w;
+            sky = mix(sky, mix(passBuf.dzFog.rgb, float3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
+        }
+        sky = max(sky, 0.0);
         outPs_colour0.xyz = midf3_c(select(pow((sky + 0.055) / 1.055, float3(2.4)), sky / 12.92, sky <= 0.04045));
         outPs_colour0.w = 1.0;
         dzSkyPixel = true;
@@ -314,7 +358,17 @@
         @end
         const float3 lin = max(float3(outPs_colour0.xyz) / dzCover, 0.0);
         const float3 enc = select(1.055 * pow(lin, float3(1.0 / 2.4)) - 0.055, 12.92 * lin, lin <= 0.0031308);
-        const float3 res = mix(enc, fogC, fogA);
+        float3 res = mix(enc, fogC, fogA);
+        @property( hlms_colour && hlms_uv_count1 )
+        if (passBuf.dzSkyMisc.w > 0.0) {
+            // F02c: rain falling between the eye and this surface, as against the sky (the level, not the soldiers:
+            // legacy drew them over its world frame).
+            const float rs = dzRainSheets(float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w),
+                                          float3(ray.x, ray.z, ray.y) / max(dist, 0.001), dist, passBuf.dzSkyMisc.y,
+                                          true, dzZones, passBuf) * passBuf.dzSkyMisc.w;
+            res = mix(res, mix(passBuf.dzFog.rgb, float3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
+        }
+        @end
         outPs_colour0.xyz = midf3_c(dzCover * select(pow(max((res + 0.055) / 1.055, 0.0), float3(2.4)), res / 12.92,
                                                      res <= 0.04045));
     }

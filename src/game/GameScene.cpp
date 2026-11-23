@@ -1305,39 +1305,22 @@ void Game::drawGrenades(Canvas& g) const {
 // Rain streaks and the white of a lightning flash, over the finished scene.
 void Game::drawWeather(Canvas& g, bool withFlash) const {
     if (envLook.rain && rainIndoor < 0.5) {
-        // Rain as it falls in the world round you: drops in a box that stays with you (fixed in the world, so you
-        // walk through them), each drawn as the short streak it makes in a frame at its own depth (near ones long
-        // and bright, far ones fine), slanted by the wind, hidden behind walls, lit by the place it falls through.
-        // Where they land, small rings spread on the ground.
-        const double dens = envLook.rainDensity;
-        const Vec2 e = eye();
+        // Each drop is drawn as the short streak it makes in a frame at its own depth (near ones long and bright, far
+        // ones fine), slanted by the wind, hidden behind walls, lit by the place it falls through. Where they land,
+        // small rings spread on the ground.
         const double box = 1100;
-        const int count = static_cast<int>(320 + 900 * dens);
-        const double fallWalls = 2.3;   // wall heights a second (about 9 m/s)
-        const double top = 2.8;
         const double windX = 0.12;      // slant (wall heights across per wall height down)
-        auto wrap = [box](double v) { return v - box * std::floor(v / box + 0.5); };
-        const double fade = std::max(0.0, 1.0 - 2.0 * rainIndoor);
+        const double fade = rainFade();
         const float* depthBuf = pixDepth.data();
-        for (int i = 0; i < count; i++) {
-            const uint32_t h1 = materialNoise(i, 17), h2 = materialNoise(i, 91), h3 = materialNoise(i, 313);
-            const double wx = e.x + wrap((h1 & 0xFFFF) / 65535.0 * box - e.x);
-            const double wy = e.y + wrap((h2 & 0xFFFF) / 65535.0 * box - e.y);
-            // (Off to the side or behind: skipped before any projection.)
-            if (std::fabs(normAng(std::atan2(wy - e.y, wx - e.x) - player.angle)) > viewFov() * 0.62 + 0.1) {
-                continue;
-            }
-            if (!outdoor(zoneAt(wx, wy))) {
-                continue;   // under a roof
-            }
-            const double speed = fallWalls * (0.85 + ((h3 >> 16) & 255) / 255.0 * 0.3);
-            const double hgt = top - std::fmod((h3 & 0xFFFF) / 65535.0 * top + timeNow * speed, top);
+        std::vector<RainDrop> drops;
+        rainDrops(drops);
+        for (const RainDrop& d : drops) {
+            const double wx = d.x, wy = d.y, hgt = d.h, len = d.len;
             int sx;
             double dist;
             if (!worldToScreen(wx, wy, sx, dist) || dist < 30) {
                 continue;
             }
-            const double len = speed / 30.0;   // the streak a frame's exposure draws
             Projection pa = projectHeight(dist, hgt + len), pb = projectHeight(dist, hgt);
             double x0 = sx - windX * pa.wallH * len * 0.5, y0 = pa.y, x1 = sx + windX * pb.wallH * len * 0.5, y1 = pb.y;
             const double smx = (x0 + x1) / 2, smy = (y0 + y1) / 2;   // the middle, before the camera's tilt
@@ -1354,28 +1337,17 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
                 continue;
             }
             const double near = std::max(0.0, 1.0 - dist / (box * 0.55));
-            const double light = std::max(0.25, std::min(1.2, 0.35 + 0.75 * lightAt(zoneAt(static_cast<int>(wx), static_cast<int>(wy)))
-                                                                  * litFactor(wx, wy)));
+            const double light = d.light;
             const int a = static_cast<int>((30 + 110 * near) * fade * std::min(1.0, light));
             g.setColor(RGBA(static_cast<int>(185 * light), static_cast<int>(196 * light), static_cast<int>(212 * light), a));
             g.setStroke(0.7 + 1.1 * near);
             g.drawLine(x0, y0, x1, y1);
         }
         g.setStroke(1);
-        // Splashes: rings spreading where drops hit the ground near you.
-        const int rings = static_cast<int>(24 + 70 * dens);
-        for (int i = 0; i < rings; i++) {
-            const uint32_t h1 = materialNoise(i, 701), h2 = materialNoise(i, 733), h3 = materialNoise(i, 769);
-            const double cycle = 0.55;
-            const double ph = std::fmod(timeNow / cycle + (h3 & 0xFFFF) / 65535.0, 1.0);
-            const int gen = static_cast<int>(std::floor(timeNow / cycle + (h3 & 0xFFFF) / 65535.0));
-            const uint32_t hg = materialNoise(i * 31 + gen, 977);   // a new spot every cycle
-            const double r0 = 60 + ((h1 ^ hg) & 0xFFFF) / 65535.0 * 420;
-            const double ang = player.angle + (((h2 ^ (hg >> 3)) & 0xFFFF) / 65535.0 - 0.5) * viewFov() * 1.1;
-            const double wx = e.x + std::cos(ang) * r0, wy = e.y + std::sin(ang) * r0;
-            if (!outdoor(zoneAt(wx, wy))) {
-                continue;
-            }
+        std::vector<RainRing> rings;
+        rainRings(rings);
+        for (const RainRing& r : rings) {
+            const double wx = r.x, wy = r.y, ph = r.phase;
             // A point on the ground as the world is drawn (unclamped perspective: the same rule as the floor).
             auto ground = [&](double px, double py, double& ox, double& oy, double& dd, double& sx0, double& sy0) {
                 int col;
@@ -1398,7 +1370,7 @@ void Game::drawWeather(Canvas& g, bool withFlash) const {
             }
             // A real circle on the ground, a few centimetres across and spreading: each point of it projected, so
             // it lies flat on the ground in true perspective (round looking down at your feet, a thin line far off).
-            const double rad = 1.5 + 5.0 * ph;   // world units (about 4 to 15 cm)
+            const double rad = r.radius;
             const int a = static_cast<int>(130 * (1 - ph) * (1 - ph) * fade);
             g.setColor(RGBA(205, 214, 226, a));
             g.setStroke(std::max(0.6, 1.4 * (1 - dist / 600.0)));

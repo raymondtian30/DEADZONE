@@ -63,6 +63,7 @@ private:
     float storey_ = 0, torch_ = 0, ambIn_[3]{}, sunShadow_ = 1;
     worldfog::Params fog_{};
     worldsky::Params sky_{};
+    float eye_[3]{};   // game space (F02c)
     bool fogOn_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
     size_t uploads_ = 0;
