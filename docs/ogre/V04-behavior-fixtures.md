@@ -82,3 +82,11 @@ encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's 
 | Stills | `C1-enemy`: luma 0.983, edges 0.96. Same soldier, pose, rifle and position by the lamp post on both. Pass. |
 | Automated | `a_soldier_coming_down_or_up_the_stairs_is_seen_walking_the_flight`; `--soldier-check` and `--soldier-pose-check` (C-phase) exit 0. |
 | Interactive / listening | Watching a soldier walk near low cover: **Unexercised**: needs the owner in the running game. |
+
+## V04g · C2 · Ragdoll
+
+| | |
+| --- | --- |
+| Stills | `C2-standing`: luma 1.013, edges 0.959; `C2-killed`: luma 1.013, edges 0.937. Standing soldier, then after `--kill` a crumpled body with blood on the ground in the same place on both. Pass. |
+| Automated | `a_killed_soldier_crumples_and_his_body_rests`, `ragdoll_crumples_and_settles_on_flat_ground`, `ragdoll_never_ends_inside_a_wall`, `ragdoll_drapes_over_a_crate_edge`; `--ragdoll-check` exits 0. |
+| Interactive / listening | Watching a downed soldier settle: **Unexercised**: needs the owner in the running game. |

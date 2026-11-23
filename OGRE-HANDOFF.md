@@ -1293,3 +1293,7 @@ Stills on both renderers (T2-smoke): The cloud hides the background on both; OGR
 ## V04f · C1 · Live soldier · 2026-11-23
 
 Stills on both renderers (C1-enemy): Same soldier, pose, rifle and position by the lamp post on both. Automated: `a_soldier_coming_down_or_up_the_stairs_is_seen_walking_the_flight`; `--soldier-check` and `--soldier-pose-check` (C-phase) exit 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04g · C2 · Ragdoll · 2026-11-23
+
+Stills on both renderers (C2-standing, C2-killed): Standing soldier, then after `--kill` a crumpled body with blood on the ground in the same place on both. Automated: `a_killed_soldier_crumples_and_his_body_rests`, `ragdoll_crumples_and_settles_on_flat_ground`, `ragdoll_never_ends_inside_a_wall`, `ragdoll_drapes_over_a_crate_edge`; `--ragdoll-check` exits 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).

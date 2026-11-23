@@ -402,7 +402,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V04d** T1 · Window pane.
   - [x] **V04e** T2 · Smoke and cover.
   - [x] **V04f** C1 · Live soldier.
-  - [ ] **V04g** C2 · Ragdoll.
+  - [x] **V04g** C2 · Ragdoll.
   - [ ] **V04h** W1 · Reload.
   - [ ] **V04i** W2 · Sight picture.
   - [ ] **V04j** U1 · Menu tabs and pointer.
