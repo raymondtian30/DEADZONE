@@ -113,3 +113,22 @@ Frames, manifests and reports are under `build/v03/` (not committed); each batch
 | `layout4-harbor-night-fog` | 0.892 | 0.929 | -4, -4 | none | **pass** | Shaded walls darker on OGRE than legacy (the V03j difference); inside +-20 %. |
 | `layout4-harbor-night-rain` | 0.833 | 0.927 | 0, -4 | none | **pass** | Shaded walls darker on OGRE than legacy (the V03j difference); inside +-20 %. |
 | `layout4-harbor-night-storm` | 0.763 | 0.919 | 0, 0 | luma 0.76 outside +-20 % | **fail** | Near wall in shade about half legacy's brightness (8.8 vs 16 of 255); floor and sky match. Repair block V03j. |
+
+## V03f · Layout 5, Estate
+
+[Legacy and OGRE side by side](V03-layout5.jpg) (each pair: legacy left, OGRE right).
+
+| Case | Luma ratio | Edges matched | Shift | Report flags | Result | Disposition |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `layout5-estate-day-clear` | 0.965 | 0.969 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-day-fog` | 0.981 | 0.983 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-day-rain` | 0.978 | 0.991 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-day-storm` | 0.968 | 0.988 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-dusk-clear` | 0.967 | 0.981 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-dusk-fog` | 0.986 | 0.983 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-dusk-rain` | 0.973 | 0.991 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-dusk-storm` | 0.968 | 0.986 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-night-clear` | 0.924 | 0.98 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-night-fog` | 0.979 | 0.993 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-night-rain` | 0.947 | 0.988 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+| `layout5-estate-night-storm` | 0.943 | 0.98 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
