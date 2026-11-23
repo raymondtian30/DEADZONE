@@ -73,9 +73,11 @@ public:
     // first-person pass so the held item stays in front of it, as legacy paints the gun after the veil.
     void setVeil(int alpha);
     // F05e: legacy's canvas vignette (r0, r1 in units of the half screen, maxAlpha 0..1; 0 hides it), drawn like the
-    // veil under the held item. Rebuilt only when its numbers or the first-person lens change.
+    // veil under the held item. One dynamic buffer, rewritten only when its numbers or the first-person lens change
+    // (F07b). Call at most once per rendered frame.
     void setVignette(float r0, float r1, float maxAlpha);
-    size_t vignetteBuilds() const { return vignetteBuilds_; }
+    size_t vignetteBuilds() const { return vignetteBuilds_; }     // buffers made (one)
+    size_t vignetteUploads() const { return vignetteUploads_; }   // frame copies written
     size_t vehicleAllocations() const { return vehicleAllocations_; }
     size_t heldAllocations() const { return heldAllocations_; }   // dynamic buffers created so far
     // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h), each with its own PBS
@@ -166,7 +168,9 @@ private:
     Ogre::MeshPtr vignetteMesh_;
     Ogre::Item* vignetteItem_ = nullptr;
     float vignetteKey_[7]{};
-    size_t vignetteBuilds_ = 0;
+    size_t vignetteBuilds_ = 0, vignetteUploads_ = 0;
+    int vignetteWrites_ = 0;   // frame copies of the dynamic buffer still to write after a change
+    std::vector<float> vignetteScratch_;
     Ogre::MeshPtr soldierMesh(const std::array<float, 18>& colors, std::string& key);
     size_t soldierMeshBuilds_ = 0;
     std::map<std::string, Ogre::MeshPtr> soldierMeshes_;   // by appearance (the region colours as bytes)

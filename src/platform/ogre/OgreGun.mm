@@ -225,70 +225,79 @@ void OgreWorld::setVignette(float r0, float r1, float maxAlpha) {
     Real left, right, top, bottom;
     viewCamera_->getFrustumExtents(left, right, top, bottom, FET_TAN_HALF_ANGLES);
     const float key[7] = {r0, r1, maxAlpha, float(left), float(right), float(top), float(bottom)};
-    if (vignetteItem_ && std::equal(key, key + 7, vignetteKey_)) return;
+    const bool changed = !vignetteItem_ || !std::equal(key, key + 7, vignetteKey_);
     std::copy(key, key + 7, vignetteKey_);
-    if (vignetteItem_) {
-        viewNode_->detachObject(vignetteItem_);
-        scene_.destroyItem(vignetteItem_);
-        MeshManager::getSingleton().remove(vignetteMesh_);
-        vignetteItem_ = nullptr;
-    }
-    const char* name = "viewmodel/vignette";
-    auto* manager = root_.getHlmsManager();
-    if (!manager->getDatablockNoDefault(name)) {
-        HlmsMacroblock mb;
-        mb.mCullMode = CULL_NONE;
-        mb.mDepthCheck = false;
-        mb.mDepthWrite = false;
-        HlmsBlendblock bb;
-        bb.setBlendType(SBT_TRANSPARENT_ALPHA);
-        unlit_->createDatablock(name, name, mb, bb, HlmsParamVec());
-    }
     constexpr int kRings = 24, kSegments = 128;
-    constexpr double kMax = 1.45, kPi = 3.14159265358979;
-    auto cover = [&](double r) {
-        double t = std::clamp((r - r0) / (r1 - r0), 0.0, 1.0);
-        t = t * t * (3 - 2 * t);
-        const double a = t * maxAlpha;
-        return float(1 - std::pow(1 - a, 2.2));
-    };
-    // A point at screen position (nx, ny), -1..1 each (x right, y down as the canvas), 1 unit in front of the camera.
-    auto at = [&](double nx, double ny, std::vector<float>& out, float a) {
-        const double u = (nx + 1) / 2, v = (ny + 1) / 2;
-        out.insert(out.end(), {float(left + u * (right - left)), float(top + v * (bottom - top)), -1.0f, 0, 0, 0, a});
-    };
-    std::vector<float> verts;
-    verts.reserve(size_t(kRings) * kSegments * 6 * 7);
-    for (int i = 0; i < kRings; ++i) {
-        const double ra = r0 + (kMax - r0) * i / kRings, rb = r0 + (kMax - r0) * (i + 1) / kRings;
-        const float ca = cover(ra), cb = cover(rb);
-        for (int s = 0; s < kSegments; ++s) {
-            const double t0 = kPi * 2 * s / kSegments, t1 = kPi * 2 * (s + 1) / kSegments;
-            at(std::cos(t0) * ra, std::sin(t0) * ra, verts, ca);
-            at(std::cos(t0) * rb, std::sin(t0) * rb, verts, cb);
-            at(std::cos(t1) * rb, std::sin(t1) * rb, verts, cb);
-            at(std::cos(t0) * ra, std::sin(t0) * ra, verts, ca);
-            at(std::cos(t1) * rb, std::sin(t1) * rb, verts, cb);
-            at(std::cos(t1) * ra, std::sin(t1) * ra, verts, ca);
-        }
-    }
+    constexpr size_t kVerts = size_t(kRings) * kSegments * 6;
     auto* vaos = root_.getRenderSystem()->getVaoManager();
-    const VertexElement2Vec layout{{VET_FLOAT3, VES_POSITION}, {VET_FLOAT4, VES_DIFFUSE}};
-    auto* vb = vaos->createVertexBuffer(layout, verts.size() / 7, BT_IMMUTABLE, verts.data(), false);
-    auto* vao = vaos->createVertexArrayObject({vb}, nullptr, OT_TRIANGLE_LIST);
-    vignetteMesh_ = MeshManager::getSingleton().createManual(std::string(name) + "/" + std::to_string(++meshSerial_),
-                                                            ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
-    SubMesh* sub = vignetteMesh_->createSubMesh();
-    sub->mVao[VpNormal].push_back(vao);
-    sub->mVao[VpShadow].push_back(vao);
-    sub->mMaterialName = name;
-    vignetteMesh_->_setBounds(Aabb::BOX_INFINITE, false);
-    vignetteItem_ = scene_.createItem(vignetteMesh_);
-    vignetteItem_->setRenderQueueGroup(firstperson::kQueue);
-    vignetteItem_->getSubItem(0)->setRenderQueueSubGroup(firstperson::kVignetteSubGroup);   // over the veil, under the item
-    vignetteItem_->setCastShadows(false);
-    viewNode_->attachObject(vignetteItem_);
-    ++vignetteBuilds_;
+    if (!vignetteItem_) {
+        // F07b: one dynamic buffer, made once; aiming in and out rewrites it instead of rebuilding the mesh.
+        const char* name = "viewmodel/vignette";
+        auto* manager = root_.getHlmsManager();
+        if (!manager->getDatablockNoDefault(name)) {
+            HlmsMacroblock mb;
+            mb.mCullMode = CULL_NONE;
+            mb.mDepthCheck = false;
+            mb.mDepthWrite = false;
+            HlmsBlendblock bb;
+            bb.setBlendType(SBT_TRANSPARENT_ALPHA);
+            unlit_->createDatablock(name, name, mb, bb, HlmsParamVec());
+        }
+        const VertexElement2Vec layout{{VET_FLOAT3, VES_POSITION}, {VET_FLOAT4, VES_DIFFUSE}};
+        auto* vb = vaos->createVertexBuffer(layout, kVerts, BT_DYNAMIC_DEFAULT, nullptr, false);
+        auto* vao = vaos->createVertexArrayObject({vb}, nullptr, OT_TRIANGLE_LIST);
+        vignetteMesh_ = MeshManager::getSingleton().createManual(std::string(name) + "/" + std::to_string(++meshSerial_),
+                                                                ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+        SubMesh* sub = vignetteMesh_->createSubMesh();
+        sub->mVao[VpNormal].push_back(vao);
+        sub->mVao[VpShadow].push_back(vao);
+        sub->mMaterialName = name;
+        vignetteMesh_->_setBounds(Aabb::BOX_INFINITE, false);
+        vignetteItem_ = scene_.createItem(vignetteMesh_);
+        vignetteItem_->setRenderQueueGroup(firstperson::kQueue);
+        vignetteItem_->getSubItem(0)->setRenderQueueSubGroup(firstperson::kVignetteSubGroup);   // over the veil, under the item
+        vignetteItem_->setCastShadows(false);
+        viewNode_->attachObject(vignetteItem_);
+        ++vignetteBuilds_;
+    }
+    if (changed) {
+        constexpr double kMax = 1.45, kPi = 3.14159265358979;
+        auto cover = [&](double r) {
+            double t = std::clamp((r - r0) / (r1 - r0), 0.0, 1.0);
+            t = t * t * (3 - 2 * t);
+            const double a = t * maxAlpha;
+            return float(1 - std::pow(1 - a, 2.2));
+        };
+        // A point at screen position (nx, ny), -1..1 each (x right, y down as the canvas), 1 unit before the camera.
+        auto at = [&](double nx, double ny, float a) {
+            const double u = (nx + 1) / 2, v = (ny + 1) / 2;
+            vignetteScratch_.insert(vignetteScratch_.end(),
+                                    {float(left + u * (right - left)), float(top + v * (bottom - top)), -1.0f, 0, 0, 0, a});
+        };
+        vignetteScratch_.clear();
+        for (int i = 0; i < kRings; ++i) {
+            const double ra = r0 + (kMax - r0) * i / kRings, rb = r0 + (kMax - r0) * (i + 1) / kRings;
+            const float ca = cover(ra), cb = cover(rb);
+            for (int s = 0; s < kSegments; ++s) {
+                const double t0 = kPi * 2 * s / kSegments, t1 = kPi * 2 * (s + 1) / kSegments;
+                at(std::cos(t0) * ra, std::sin(t0) * ra, ca);
+                at(std::cos(t0) * rb, std::sin(t0) * rb, cb);
+                at(std::cos(t1) * rb, std::sin(t1) * rb, cb);
+                at(std::cos(t0) * ra, std::sin(t0) * ra, ca);
+                at(std::cos(t1) * rb, std::sin(t1) * rb, cb);
+                at(std::cos(t1) * ra, std::sin(t1) * ra, ca);
+            }
+        }
+        // OGRE keeps one copy of a dynamic buffer per frame in flight: write each of them once.
+        vignetteWrites_ = int(vaos->getDynamicBufferMultiplier());
+    }
+    if (vignetteWrites_ > 0) {
+        --vignetteWrites_;
+        auto* vb = vignetteMesh_->getSubMesh(0)->mVao[VpNormal][0]->getVertexBuffers()[0];
+        std::memcpy(vb->map(0, kVerts), vignetteScratch_.data(), vignetteScratch_.size() * sizeof(float));
+        vb->unmap(UO_UNMAP_ALL);
+        ++vignetteUploads_;
+    }
 }
 
 void OgreWorld::destroyVignette() {

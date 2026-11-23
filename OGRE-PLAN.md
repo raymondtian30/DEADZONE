@@ -370,7 +370,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [ ] **F06c** On a Linux host (with V10/V11): clustered lamps, shadows and game captures against Metal. Blocked here: no Linux machine.
 - [x] **F07** Obtain a shader/compositor subagent review → output encoding, pass order, sampling and shader-language parity checked. [Review](docs/ogre/F07-shader-review.md).
   - [x] **F07a** First-person sub-groups: veil, then vignette, then the held item; mist veils in a sub-group between effects behind glass and glass (findings 1, 5).
-  - [ ] **F07b** Rewrite the vignette in one dynamic buffer instead of rebuilding its mesh while aiming (finding 2).
+  - [x] **F07b** Rewrite the vignette in one dynamic buffer instead of rebuilding its mesh while aiming (finding 2).
   - [ ] **F07c** Lightning in the lens pass in display values, under the HUD, instead of a linear Canvas fill (finding 3).
   - [ ] **F07d** Bright pass covers each texel's drawable pixels on Retina (finding 4).
   - [ ] **F07e** Sky drawn after the opaque level at the far plane with the depth test (finding 6).

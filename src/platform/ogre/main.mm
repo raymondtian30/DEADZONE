@@ -418,6 +418,9 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
             if (last) {
                 const bool ok = images.writePng(launch.screenshotPath, *image);
                 platform::reportCapture(ok, launch.screenshotPath, frame + 1, cpuMs, warmup, wall, scales);
+                if (world)   // F07b: the screen vignette's buffer, made once, rewritten only when it changes
+                    std::cout << "Vignette buffers " << world->vignetteBuilds() << ", frame copies written "
+                              << world->vignetteUploads() << '\n';
                 if (launch.perf) {
                     // W09: GPU time per frame (the frame's Metal command buffer), warm-up frames dropped.
                     std::vector<double> gpu = canvas.takeGpuFrameMs();

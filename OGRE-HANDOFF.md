@@ -1146,3 +1146,9 @@ The `game-reviewer` subagent reviewed F01–F06a ([record](docs/ogre/F07-shader-
 `FirstPerson.h` names the first-person sub-groups: smoke veil 0, screen vignette 1, held item 2, its glass 3, its effects 4 (the vignette had shared 0 with the veil, so their order was undefined; legacy paints the veil, then the vignette). `OgreGun.mm` and the `setViewmodel` path use them. In the world queue the mist veils get sub-group 1, between the effects behind glass (0) and the panes (now 2); front effects move to 3.
 
 **Evidence.** `--transparency-check`, `--gun-check`, `--viewmodel-check` and `--effects-check` exit 0. Smoke round the player with the lens off (`--smoke 0 --lens 0`, layout 0, A06 camera): corner over middle luma 0.573 on OGRE, 0.602 in legacy (the vignette over the smoke, as legacy).
+
+## F07b · Vignette without rebuilds · 2026-11-23
+
+`OgreWorld::setVignette` now makes one `BT_DYNAMIC_DEFAULT` buffer (18,432 corners) on first use and, when its numbers or the first-person lens change, recomputes the corners once and writes them into each of OGRE's per-frame copies (`getDynamicBufferMultiplier`, 3 here); otherwise it writes nothing. Before, every changed frame while aiming in or out destroyed and rebuilt the Item, Mesh, VAO and buffer. Captures print `Vignette buffers N, frame copies written M`.
+
+**Evidence.** Layout 0, A06 camera, lens off, 240 frames: from the hip 1 buffer and 3 copies written; aimed (`--aim`, the sights coming up over the first frames) 1 buffer and 37 copies. Both final frames are byte-identical to the F05e build's.
