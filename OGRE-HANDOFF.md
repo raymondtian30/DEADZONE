@@ -1444,3 +1444,7 @@ Owner's choice. On macOS an interactive `build/fpsgame` hands over to `build/fps
 ## V16 · macOS cutover matrix · 2026-11-23
 
 All 13 build, package, viewer and runtime steps exited 0. Two fixed-step legacy/Metal pairs had no comparison flags or alignment shift. Direct and forwarded Metal screenshots were identical. Next: V17 release documentation. [Record](docs/ogre/V16-matrix.md).
+
+## V17 · 12.0.0 cutover documentation · 2026-11-23
+
+README documents the Metal SDK build, app bundle, three review tools, Linux legacy path and retired web build. PR #223 describes the implementation, verification, reviews and deferred work. Next: final PR bug scan, verification, merge and release.

@@ -1,7 +1,7 @@
 # FPS Game
 
 A tactical stealth 3D FPS written in **C++17** with
-**[raylib](https://www.raylib.com/)**. What you make noise with matters as
+**OGRE-Next Metal on macOS** and **raylib on Linux**. What you make noise with matters as
 much as what you shoot. Enemies hear you through the map, investigate,
 radio each other, flank and set ambushes.
 
@@ -20,9 +20,29 @@ radio each other, flank and set ambushes.
 make test       # headless test suite (AI, hearing, navigation, audio, maps)
 ```
 
-On native builds, put `--renderer legacy` or `--renderer ogre` first on the launcher or either game executable. On macOS the Metal (OGRE) build is the default: `./run.sh` uses it when `OGRE_SOURCE` and `OGRE_BUILD` are set, and `build/fpsgame` hands an interactive launch to `build/fpsgame-ogre` when that is built (`--renderer legacy`, `--classic` or `DEADZONE_RENDERER=legacy` keep the legacy renderer; scripted `--screenshot` runs stay on the executable you start). Linux uses the legacy renderer until the Linux OGRE build lands. For the macOS Metal preview, set `OGRE_SOURCE` and `OGRE_BUILD` and run `./run.sh --renderer ogre`. Leaning rolls the Metal view and keeps door and pickup prompts anchored. The preview draws the production menus and HUD over the textured level. Ground marks follow hills and stair treads, and each visible floor carries its own paint. Windows behind other windows stay visible. Effects behind glass are tinted by it, and effects in front of glass are not. World geometry now occludes tracers, impacts, explosion and smoke particles, sniper glints, and the grenade throw preview. Time of day, room and street lamps, and the player's flashlight control world lighting. The sky, weather, lens effects, held weapons and soldiers are drawn on Metal too. [Metal build instructions](docs/ogre/P02-build.md) `make ogre-package` stages a self-contained `build/package/DEADZONE.app` (engine libraries, Metal plugin, SDL and assets inside; [V12](docs/ogre/V12-macos-package.md)).
+### macOS Metal build
 
-**Browser version:** retired with the OGRE migration (S26: the web build is dropped). Play the native build.
+Build the pinned OGRE-Next SDK using the [Apple Silicon recipe](docs/ogre/spike-inputs/README.md#command-line-tools-recipe), then install SDL2 and point the game at the SDK:
+
+```bash
+brew install sdl2
+export OGRE_SOURCE="$HOME/Developer/deadzone-ogre-spike/engine"
+export OGRE_BUILD="$HOME/Developer/deadzone-ogre-spike/metal-ninja"
+make -j10 ogre
+./run.sh
+```
+
+With the SDK configured, the launcher defaults to Metal. An interactive launch of `build/fpsgame` also selects Metal when `fpsgame-ogre` is beside it. For a scripted capture, start the desired executable with `--screenshot out.png`. To select a renderer explicitly, put `--renderer ogre` or `--renderer legacy` first. Linux uses the legacy renderer. The web build has been retired.
+
+Run `make -j10 ogre-package` to stage `build/package/DEADZONE.app` with the engine, Metal plugin, SDL and assets. The app runs without the SDK. The legacy and classic options require the development build. [Package verification](docs/ogre/V12-macos-package.md)
+
+The Metal review tools save images and exit:
+
+```bash
+build/fpsgame-ogre --gunview build/guns 0
+build/fpsgame-ogre --soldierview build/soldiers.png
+build/fpsgame-ogre --lensview build/lens.png --outside --health 40
+```
 
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
@@ -543,7 +563,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.74.4
+version 12.0.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

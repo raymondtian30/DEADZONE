@@ -446,7 +446,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [ ] **V14g** Owner: A09 interactive and listening session (V04), sign-off on accepted differences (V13 record).
 - [x] **V15** Remove legacy rendering → tools that still need it retain the required code, the web target is retired with V09, and headless tests remain independent. **Owner (2026-11-23): demoted, not removed — OGRE default on macOS, legacy behind `--renderer legacy` and on Linux.** [Record](docs/ogre/V15-legacy-demoted.md).
 - [x] **V16** Recheck the affected build/runtime matrix after V15 → no missing legacy dependencies or screenshot regressions. [Record](docs/ogre/V16-matrix.md).
-- [ ] **V17** Update build/user documentation and perform the repository PR/release workflow → versioned implementation releases contain verified behavior descriptions.
+- [x] **V17** Update build/user documentation and perform the repository PR/release workflow → versioned implementation releases contain verified behavior descriptions.
 
 ## Completion rules
 
