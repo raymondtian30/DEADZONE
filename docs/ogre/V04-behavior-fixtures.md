@@ -90,3 +90,11 @@ encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's 
 | Stills | `C2-standing`: luma 1.013, edges 0.959; `C2-killed`: luma 1.013, edges 0.937. Standing soldier, then after `--kill` a crumpled body with blood on the ground in the same place on both. Pass. |
 | Automated | `a_killed_soldier_crumples_and_his_body_rests`, `ragdoll_crumples_and_settles_on_flat_ground`, `ragdoll_never_ends_inside_a_wall`, `ragdoll_drapes_over_a_crate_edge`; `--ragdoll-check` exits 0. |
 | Interactive / listening | Watching a downed soldier settle: **Unexercised**: needs the owner in the running game. |
+
+## V04h · W1 · Reload
+
+| | |
+| --- | --- |
+| Stills | `W1-reload-0.25`: luma 0.996, edges 0.983; `W1-reload-0.75`: luma 0.994, edges 0.944. Both phases match: the support hand away with the magazine at 0.25, seating it at 0.75, same rifle pose. Pass. |
+| Automated | `reload_animation_moves_the_hand_and_the_magazine`; `--gun-check` and `--viewmodel-check` exit 0. |
+| Interactive / listening | Firing and reloading a magazine-fed rifle: **Unexercised**: needs the owner in the running game. |

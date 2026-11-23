@@ -1297,3 +1297,7 @@ Stills on both renderers (C1-enemy): Same soldier, pose, rifle and position by t
 ## V04g · C2 · Ragdoll · 2026-11-23
 
 Stills on both renderers (C2-standing, C2-killed): Standing soldier, then after `--kill` a crumpled body with blood on the ground in the same place on both. Automated: `a_killed_soldier_crumples_and_his_body_rests`, `ragdoll_crumples_and_settles_on_flat_ground`, `ragdoll_never_ends_inside_a_wall`, `ragdoll_drapes_over_a_crate_edge`; `--ragdoll-check` exits 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04h · W1 · Reload · 2026-11-23
+
+Stills on both renderers (W1-reload-0.25, W1-reload-0.75): Both phases match: the support hand away with the magazine at 0.25, seating it at 0.75, same rifle pose. Automated: `reload_animation_moves_the_hand_and_the_magazine`; `--gun-check` and `--viewmodel-check` exit 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
