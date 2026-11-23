@@ -1,0 +1,71 @@
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/ai/Awareness.cpp -o build/obj/ai/Awareness.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/ai/NavGrid.cpp -o build/obj/ai/NavGrid.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/ai/SoundModel.cpp -o build/obj/ai/SoundModel.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/core/Injury.cpp -o build/obj/core/Injury.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/core/Lens.cpp -o build/obj/core/Lens.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/core/Profile.cpp -o build/obj/core/Profile.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/core/Ragdoll.cpp -o build/obj/core/Ragdoll.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/world/MapGenerator.cpp -o build/obj/world/MapGenerator.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/core/Settings.cpp -o build/obj/core/Settings.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/world/MapGeneratorLarge.cpp -o build/obj/world/MapGeneratorLarge.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/world/MapGeneratorOutside.cpp -o build/obj/world/MapGeneratorOutside.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameActors.cpp -o build/obj/game/GameActors.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameCombat.cpp -o build/obj/game/GameCombat.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameFloors.cpp -o build/obj/game/GameFloors.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameFx.cpp -o build/obj/game/GameFx.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameHeli.cpp -o build/obj/game/GameHeli.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameInit.cpp -o build/obj/game/GameInit.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameInjury.cpp -o build/obj/game/GameInjury.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameLevels.cpp -o build/obj/game/GameLevels.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameLights.cpp -o build/obj/game/GameLights.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameNav.cpp -o build/obj/game/GameNav.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameNavigation.cpp -o build/obj/game/GameNavigation.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameSound.cpp -o build/obj/game/GameSound.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameStages.cpp -o build/obj/game/GameStages.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameTraffic.cpp -o build/obj/game/GameTraffic.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameWorld.cpp -o build/obj/game/GameWorld.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameView.cpp -o build/obj/game/GameView.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameViewmodel.cpp -o build/obj/game/GameViewmodel.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/SoldierLooks.cpp -o build/obj/game/SoldierLooks.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/GameWorld3D.cpp -o build/obj/game/GameWorld3D.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/game/SoldierModel.cpp -o build/obj/game/SoldierModel.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/gfx/AttachModels.cpp -o build/obj/gfx/AttachModels.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/gfx/GltfLoader.cpp -o build/obj/gfx/GltfLoader.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/gfx/GunModels.cpp -o build/obj/gfx/GunModels.o
+src/game/GameWorld.cpp:1318:31: warning: unused parameter 'x' [-Wunused-parameter]
+ 1318 | double Game::tiltDepth(double x, double y, double depth) const {
+      |                               ^
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/gfx/Model3D.cpp -o build/obj/gfx/Model3D.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/gfx/Raster3D.cpp -o build/obj/gfx/Raster3D.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/gfx/SoldierGpu.cpp -o build/obj/gfx/SoldierGpu.o
+src/game/SoldierModel.cpp:588:47: warning: unused parameter 'detail' [-Wunused-parameter]
+  588 | Model soldierWeapon(const SoldierPose& p, int detail, const Model& rifle) {
+      |                                               ^
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/gfx/WorldMesh.cpp -o build/obj/gfx/WorldMesh.o
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c src/gfx/WorldModel.cpp -o build/obj/gfx/WorldModel.o
+1 warning generated.
+sh tools/audio-dependency.sh miniaudio.h build/audio-deps/miniaudio.h
+sh tools/audio-dependency.sh stb_vorbis.c build/audio-deps/stb_vorbis.c
+c++ -Isrc -O2 -std=c++17 -Wall -Wextra -MMD -MP -c tests/test_main.cpp -o build/obj/tests/test_main.o
+c++ -Isrc -Ibuild/audio-deps -O2 -std=c++17 -Wall -Wextra -MMD -MP -DDEADZONE_MINIAUDIO -c src/audio/Audio.cpp -o build/audio/Audio.o
+c++ -Isrc -Ibuild/audio-deps -O2 -std=c++17 -Wall -Wextra -MMD -MP -DDEADZONE_MINIAUDIO -c src/audio/MiniDevice.cpp -o build/audio/MiniDevice.o
+In file included from src/audio/MiniDevice.cpp:2:
+build/audio-deps/stb_vorbis.c:1404:75: warning: pointer comparison always evaluates to false [-Wtautological-compare]
+ 1404 |       if (f->stream_start + loc >= f->stream_end || f->stream_start + loc < f->stream_start) {
+      |                                                                           ^
+1 warning generated.
+tests/test_main.cpp:4580:43: warning: captured structured bindings are a C++20 extension [-Wc++20-extensions]
+ 4580 |                     for (const IRect& w : L->walls) {
+      |                                           ^
+tests/test_main.cpp:4575:31: note: 'L' declared here
+ 4575 |             for (const auto& [L, b] : todo) {
+      |                               ^
+tests/test_main.cpp:4673:21: warning: variable 'open' set but not used [-Wunused-but-set-variable]
+ 4673 |     int floors = 0, open = 0;
+      |                     ^
+tests/test_main.cpp:11494:10: warning: unused variable 'rearmost' [-Wunused-variable]
+ 11494 |     auto rearmost = [](const gunmodel::Result& r, double xMin) {   // the right-hand side, where the handle is
+       |          ^~~~~~~~
+1 warning generated.
+3 warnings generated.
+c++ -O2 -std=c++17 -Wall -Wextra -MMD -MP  -o build/tests build/obj/ai/Awareness.o build/obj/ai/NavGrid.o build/obj/ai/SoundModel.o build/obj/core/Injury.o build/obj/core/Lens.o build/obj/core/Profile.o build/obj/core/Ragdoll.o build/obj/core/Settings.o build/obj/world/MapGenerator.o build/obj/world/MapGeneratorLarge.o build/obj/world/MapGeneratorOutside.o build/obj/game/GameActors.o build/obj/game/GameCombat.o build/obj/game/GameFloors.o build/obj/game/GameFx.o build/obj/game/GameHeli.o build/obj/game/GameInit.o build/obj/game/GameInjury.o build/obj/game/GameLevels.o build/obj/game/GameLights.o build/obj/game/GameNav.o build/obj/game/GameNavigation.o build/obj/game/GameSound.o build/obj/game/GameStages.o build/obj/game/GameTraffic.o build/obj/game/GameWorld.o build/obj/game/GameView.o build/obj/game/GameViewmodel.o build/obj/game/SoldierLooks.o build/obj/game/GameWorld3D.o build/obj/game/SoldierModel.o build/obj/gfx/AttachModels.o build/obj/gfx/GltfLoader.o build/obj/gfx/GunModels.o build/obj/gfx/Model3D.o build/obj/gfx/Raster3D.o build/obj/gfx/SoldierGpu.o build/obj/gfx/WorldMesh.o build/obj/gfx/WorldModel.o build/audio/Audio.o build/audio/MiniDevice.o build/obj/tests/test_main.o -framework CoreAudio -framework AudioToolbox -framework CoreFoundation

@@ -396,7 +396,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V03i** Layout 8 (Complex).
   - [ ] **V03j** Repair (from V03e): walls in shade are darker on OGRE than on legacy at every time of day (harbor near wall 100 vs 117 of 255 by day, 8.8 vs 16 in night-storm), while floors and sky match; `layout4-harbor-night-storm` falls to luma 0.763. Find the ambient/shade difference on vertical faces and bring the case inside A10 V3's +-20 %, then recapture layout 4 and re-check the other outdoor night cases.
 - [ ] **V04 — repeat per A09 behavior fixture** Exercise gameplay, input, collision and audio → observed outcomes recorded separately from automated checks.
-- [ ] **V05** Launch full headless tests on the split target → test log path and environment recorded.
+- [x] **V05** Launch full headless tests on the split target → test log path and environment recorded. [Record](docs/ogre/V05-headless-tests.md).
 - [ ] **V06** Inspect V05 results and target dependencies → tests pass without OGRE/GPU initialization; failures become repair blocks.
 - [ ] **V07 — repeat per representative performance case** Compare warmed frame times and memory → accepted budgets from S26 are met or deviations resolved.
 - [ ] **V08 — repeat per gunview/soldierview/lensview tool** Port the tool or provide an explicitly accepted replacement → equivalent review output verified.

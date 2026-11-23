@@ -1253,3 +1253,8 @@ Layout 7's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok;
 ## V03i · Layout 8, Complex · 2026-11-23
 
 Layout 8's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok; the report flags none (luma 0.99–1.005, edges matched 0.93–0.977). Inspected side by side ([sheet](docs/ogre/V03-layout8.jpg)): every case passes; the interior wall, picture and switch match and weather does not reach indoors on either renderer. [Record](docs/ogre/V03-world-cases.md).
+
+## V05 · Full headless tests on the split target · 2026-11-23
+
+`make -B -j10 build/tests` rebuilt the split target from clean (42 objects, 0 errors, 37.6 s; 10 old warnings), then `/usr/bin/time -l build/tests` ran the whole suite: 483 tests, 4610545 checks, 0 failures, exit 0, 785 s wall, 1.95 GB maximum resident set. Logs copied to `docs/ogre/V05-tests.log` and `V05-build.log`; environment (revision c400ad7, macOS 26.6.2 on an Apple M3 with 8 GiB, Apple clang 21.0.0) in the [record](docs/ogre/V05-headless-tests.md).
+
