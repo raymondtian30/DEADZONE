@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 # V15: on macOS the Metal build is the default when its SDK is configured (OGRE_SOURCE and OGRE_BUILD, see
 # docs/ogre/P02-build.md); otherwise, and on Linux, the legacy renderer.
-if [[ ${1:-} != --renderer && $(uname -s) == Darwin && -n ${OGRE_SOURCE:-} && -n ${OGRE_BUILD:-} ]]; then
+if [[ ${1:-} != --renderer && ${DEADZONE_RENDERER:-} != legacy && $(uname -s) == Darwin && -n ${OGRE_SOURCE:-} && -n ${OGRE_BUILD:-} ]]; then
   set -- --renderer ogre "$@"
 fi
 if [[ ${1:-} == --renderer ]]; then
