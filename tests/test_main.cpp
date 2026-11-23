@@ -13661,6 +13661,17 @@ TEST(ogre_lens_reference_keeps_the_middle_darkens_the_corners_and_glares_round_b
     CHECK(nearG[1] > 2 * farG[1] && nearG[1] > 0.01f);
 }
 
+// ---- F05b: --hurt puts the hurt look and a drop on the lens, which the Metal lens now draws
+TEST(hurt_screenshot_option_marks_the_lens_and_drains_the_picture) {
+    GameTest t(0, 1, false);
+    CHECK(!t.game.lensParams().injured());
+    t.game.hurtForShot(60);
+    const lens::Params p = t.game.lensParams();
+    CHECK(p.injured() && p.drops >= 1 && p.desat > 0 && t.player().health == 40);
+    t.game.hurtForShot(500);   // never kills
+    CHECK(t.player().health == 1);
+}
+
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
 TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(shadowplan::plan(0).splits == 0 && shadowplan::plan(0).atlasWidth == 0);

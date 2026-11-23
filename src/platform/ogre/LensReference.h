@@ -1,7 +1,8 @@
 #pragma once
 
-// F05a: the lens pass's geometry in C++ (MetalLens.mm lensPixel without glare, dirt, grain, the hurt look or night
-// vision): barrel distortion, colour fringing, the vignette and the housing's dark sliver. `--lens-check` holds the
+// F05a: the lens pass's geometry in C++ (MetalLens.mm lensPixel without glare, dirt, grain, blur, drops or night
+// vision): barrel distortion, colour fringing, the hurt look's desaturation, dimming and tunnel (F05b), the vignette
+// and the housing's dark sliver. `--lens-check` holds the
 // Metal pass to it pixel by pixel; the headless suite checks its own properties. Images are display-value RGBA8, top
 // row first, as MetalScreenshots returns them.
 
@@ -45,6 +46,13 @@ inline void pixel(const platform::Image& in, const lens::Params& p, float aspect
     out[1] = sample(in, std::clamp(gx, 0.0f, 1.0f), 1 - std::clamp(gy, 0.0f, 1.0f), 1);
     out[2] = sample(in, std::clamp(bx, 0.0f, 1.0f), 1 - std::clamp(by, 0.0f, 1.0f), 2);
     const float r = std::sqrt((u * 2 - 1) * (u * 2 - 1) + (v * 2 - 1) * (v * 2 - 1));
+    // F05b: the hurt look's per-pixel terms (no blur or drops here): desaturation, dimming, tunnel vision.
+    const float lum = 0.2126f * out[0] + 0.7152f * out[1] + 0.0722f * out[2];
+    const float grey[3] = {lum, lum * 0.98f, lum * 0.96f};
+    for (int c = 0; c < 3; ++c) {
+        out[c] += (grey[c] - out[c]) * p.desat;
+        out[c] *= (1 - p.dim) * (1 - p.tunnel * smoothstep(0.25f, 1.15f, r));
+    }
     float k = 1 - smoothstep(p.vigR0, p.vigR1, r) * p.vigMax;
     const float e = std::min(std::min(gx, 1 - gx), std::min(gy, 1 - gy));
     k *= std::clamp(e * 30 + 1, 0.0f, 1.0f);

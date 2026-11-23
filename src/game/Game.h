@@ -484,6 +484,11 @@ public:
     void standOutsideStoreyBuilding();
     void standByTraffic();   // screenshots: at the roadside, a car coming toward you
     void standByFieldTruck(); // screenshots: frame the parked field truck
+    // F05b: take `damage` from ahead and to the right, as a hit (blood or grime on the lens, the hurt look) (screenshots).
+    void hurtForShot(double damage) {
+        player.health = std::max(1.0, player.health - damage);
+        playerHurt(damage, player.angle + 0.8, true);
+    }
     void killNearestForShot() {
         Enemy* best = nullptr;
         for (Enemy& e : enemies) {

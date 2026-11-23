@@ -692,6 +692,75 @@ void checkLens(Ogre::Root& root, Ogre::Window& window, MetalCanvasPass& canvas, 
     lens = grain;
     const Image grainy = shot("grain");
     const double grainDark = region(grainy, warped, false, true);
+    // F05b: the hurt look. Desaturation, dimming and tunnel against the reference; blur and drops switched on.
+    lens::Params hurt = optics;
+    hurt.desat = 0.6f, hurt.dim = 0.15f, hurt.tunnel = 0.7f;
+    lens = hurt;
+    const Image hurtImg = shot("hurt");
+    double hurtSum = 0, hurtWorst = 0;
+    size_t hurtN = 0;
+    for (int y = 1; y < hurtImg.height; y += 5)
+        for (int x = 1; x < hurtImg.width; x += 5) {
+            float want[3];
+            lensref::pixel(identity, hurt, aspect, x, y, want);
+            const size_t at = (size_t(y) * hurtImg.width + x) * 4;
+            double e = 0;
+            for (int c = 0; c < 3; ++c) e = std::max(e, std::abs(double(hurtImg.pixels[at + c]) - 255.0 * want[c]));
+            hurtSum += e, hurtWorst = std::max(hurtWorst, e), ++hurtN;
+        }
+    // Blur: the picture's fine detail (the summed difference between neighbours) drops, more toward the edges.
+    lens::Params blur = optics;
+    blur.blur = 0.8f;
+    lens = blur;
+    const Image blurred = shot("blur");
+    auto detail = [](const Image& a, bool edge) {
+        double sum = 0;
+        size_t n = 0;
+        for (int y = 2; y < a.height - 2; y += 3)
+            for (int x = 2; x < a.width - 2; x += 3) {
+                const double rx = (x - a.width / 2.0) / (a.width / 2.0), ry = (y - a.height / 2.0) / (a.height / 2.0);
+                if ((rx * rx + ry * ry > 0.5) != edge) continue;
+                const size_t at = (size_t(y) * a.width + x) * 4;
+                sum += std::abs(int(a.pixels[at + 1]) - int(a.pixels[at + 5])) + std::abs(int(a.pixels[at + 1]) - int(a.pixels[at + a.width * 4 + 1]));
+                ++n;
+            }
+        return sum / std::max<size_t>(1, n);
+    };
+    const double sharpEdge = detail(warped, true), blurEdge = detail(blurred, true);
+    const double sharpMid = detail(warped, false), blurMid = detail(blurred, false);
+    // Drops: one blood drop, one grime drop and one sweat drop; the picture changes round them and nowhere else.
+    lens::Params drops = optics;
+    const float dropSpots[3][2] = {{-0.8f, 0.3f}, {0.2f, -0.4f}, {0.9f, 0.5f}};
+    for (int i = 0; i < 3; ++i) {
+        float* a = &drops.dropA[i * 4];
+        float* b = &drops.dropB[i * 4];
+        a[0] = dropSpots[i][0], a[1] = dropSpots[i][1], a[2] = 0.08f, a[3] = 1.0f;
+        b[0] = i == 0 ? 0.25f : 0.0f, b[1] = float(i == 0 ? 0 : i == 1 ? 2 : 1);
+    }
+    drops.drops = 3;
+    lens = drops;
+    const Image dropped = shot("drops");
+    size_t inside = 0, insideN = 0, outside = 0;
+    for (int y = 0; y < dropped.height; y += 2)
+        for (int x = 0; x < dropped.width; x += 2) {
+            const float qx = ((x + 0.5f) / dropped.width * 2 - 1) * aspect, qy = 1 - (y + 0.5f) / dropped.height * 2;
+            bool near = false;
+            for (int i = 0; i < 3; ++i) {
+                const float dx = qx - dropSpots[i][0], dy = qy - dropSpots[i][1];
+                near = near || (dx * dx + dy * dy < 0.12f * 0.12f) || (i == 0 && std::abs(dx) < 0.1f && dy > 0 && dy < 0.35f);
+            }
+            const size_t at = (size_t(y) * dropped.width + x) * 4;
+            int d = 0;
+            for (int c = 0; c < 3; ++c) d = std::max(d, std::abs(int(dropped.pixels[at + c]) - int(warped.pixels[at + c])));
+            if (near) inside += d > 4, ++insideN;
+            else outside += d > 4;
+        }
+    std::cout << "F05b hurt: desaturation, dimming and tunnel against the reference, mean " << hurtSum / hurtN
+              << " levels, worst " << hurtWorst << "; blur: detail at the edges " << sharpEdge << " -> " << blurEdge
+              << ", in the middle " << sharpMid << " -> " << blurMid << "; drops: " << inside << " of " << insideN
+              << " pixels changed round them, " << outside << " elsewhere\n";
+    const bool hurtOk = hurtSum / hurtN < 1.5 && blurEdge < 0.6 * sharpEdge && blurMid < sharpMid &&
+                        blurEdge / sharpEdge < blurMid / sharpMid && inside > insideN / 4 && outside == 0;
     lens = none;
     const Image again = shot("identity-again");
     size_t stale = 0;
@@ -699,7 +768,7 @@ void checkLens(Ogre::Root& root, Ogre::Window& window, MetalCanvasPass& canvas, 
     std::cout << "F05a glare: mean rise " << glareNear << " levels near the bright square, " << glareFar
               << " elsewhere; dirt: " << dirtNear << " near, " << dirtFar << " elsewhere; grain in the dark: "
               << grainDark << "; switched off again: " << stale << " bytes differ from the first frame\n";
-    const bool ok = mean < 1.5 && over < n / 200 && glareErr / glareN < 1.5 && glareNear > 2 * glareFar && glareNear > 3 && dirtNear > dirtFar &&
+    const bool ok = hurtOk && mean < 1.5 && over < n / 200 && glareErr / glareN < 1.5 && glareNear > 2 * glareFar && glareNear > 3 && dirtNear > dirtFar &&
                     grainDark > 0.3 && stale == 0;
     if (!ok) throw std::runtime_error("F05a lens check failed");
     std::cout << "F05a lens check passed\n";

@@ -30,6 +30,7 @@ private:
     double airShot = -1;
     bool blastShot = false;
     bool killShot = false;
+    double hurtShot = 0;   // --hurt D: take D damage at the start (F05b)
     bool heliShot = false;
     bool frameEnemy = false;
     bool menuShot = false;

@@ -25,6 +25,7 @@
 //   --reload F                      empty the magazine and show the reload F (0..1) of the way through (add --frames 2)
 //   --melee K                       start a swing of melee weapon K (use --frames to pick the moment; screenshots)
 //   --kill                          down the nearest soldier (with --frame-enemy, --frames 30)
+//   --hurt D                        take D damage from ahead and to the right at the start (screenshots: the hurt look)
 //   --blast                         a grenade fireball ahead (use --frames 20)
 //   --heli                          the reinforcement helicopter hovering near you, unloading (use --frames 60)
 //   --crouch                        crouched

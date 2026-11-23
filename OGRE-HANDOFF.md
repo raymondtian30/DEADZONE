@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a) and F05a are complete. Next eligible: F05b–e, F06, F07, F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05a and F05b are complete. Next eligible: F05c–e, F06, F07, F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1088,3 +1088,15 @@ F05a passes the game's optics (`Game::lensParams`: the lens setting, aiming, tim
   - Toggles: glare raises the picture by 4.0 levels round the square and 0.7 elsewhere; dirt adds 0.38 round the square and nothing elsewhere; grain changes dark pixels by 2.2; switching the lens off again gives the first frame back byte for byte.
 - Game captures with the default lens setting (layout 0, seed 1, A06 camera, 240 frames), A10 luma legacy / OGRE: day clear 0.959, dusk 0.986, night 0.970, night fog 0.995 (all four were 0.75–0.90 before F04a and this block). [Captures](docs/ogre/F05a-lens.jpg).
 - Headless: `ogre_lens_reference_keeps_the_middle_darkens_the_corners_and_glares_round_bright_things`. `checkLens` lives in `WeatherCheck.mm` (allowed to read frames back); `main.mm` keeps its two readback calls.
+
+## F05b · The hurt look · 2026-11-23
+
+The game's lens on the OGRE path now carries `Game::lensParams`'s hurt terms (desaturation, blur, dimming, tunnel vision) and every drop on the visor (blood or grime from a hit, sweat, rain out of doors), which the ported shader already draws (F05a). Night vision stays off until F05c.
+
+New screenshot option, both builds: `--hurt D` takes D damage from ahead and to the right at the start (`Game::hurtForShot`, `GameLaunch`; listed in `src/main.cpp`).
+
+**Evidence.**
+- `--lens-check` adds: desaturation 0.6, dimming 0.15 and tunnel 0.7 against `LensReference.h` (now with those terms): mean 0.39 levels, worst 0.84. Blur 0.8: the picture's neighbour-to-neighbour detail falls from 1.80 to 0.60 at the edges and from 3.15 to 1.60 in the middle (more at the edges, as legacy). Three drops (blood with a trail, grime, sweat): 11,174 of 29,613 pixels round them change, none elsewhere.
+- Game captures `--hurt 60 --lens 2` and rain looking up (`--weather 1 --pitch 0.4 --lens 2`), layout 0, seed 1, A06 camera, 240 frames: the blood drops and the rain drops land where legacy's do ([captures](docs/ogre/F05b-hurt.jpg)). A10 luma legacy / OGRE 0.959 and 0.989.
+- Lifetime (OGRE, `--hurt 60` against no hit, same frame): mean difference 14.8 levels 10 frames after the hit, 7.9 after 60 and 6.7 after 400; saturation 3.1, 11.4 and 11.3 against 16–28 unhurt. The pulse fades and the low-health look stays, as `injury::look` gives at 40 health.
+- Headless: `hurt_screenshot_option_marks_the_lens_and_drains_the_picture`.

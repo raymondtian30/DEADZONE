@@ -360,7 +360,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [x] **F04a** Sum legacy's light terms before linearising them (W07 deferred this to F04): sunlit and lamp-lit ground came out much darker than legacy.
 - [ ] **F05 — repeat per lens/NVG/flash/ADS effect** Port one compositor effect → capture and toggle/lifetime checks recorded.
   - [x] **F05a** Lens optics: barrel distortion, colour fringing, vignette, glare and ghost, lens dirt, sensor grain (legacy `LensPass.cpp`), in `MetalLens.mm` over the game's offscreen frame. `--lens-check`, [captures](docs/ogre/F05a-lens.jpg).
-  - [ ] **F05b** The hurt look: desaturation, blur, dimming, tunnel vision, blood/sweat/grime drops on the lens.
+  - [x] **F05b** The hurt look: desaturation, blur, dimming, tunnel vision, blood/sweat/grime and rain drops on the lens. `--lens-check`, `--hurt D`, [captures](docs/ogre/F05b-hurt.jpg).
   - [ ] **F05c** Night vision: the tube (gain, halos, noise, honeycomb, round view), phosphor persistence across frames, the lightning flash through the tube.
   - [ ] **F05d** Flashbang white-out (canvas, `drawFlashOverlay`): shown and fading over its lifetime on the OGRE path.
   - [ ] **F05e** Aiming (ADS): the vignette closing in down the sights, and legacy's canvas vignette with the lens optics off (`applyVignette`).

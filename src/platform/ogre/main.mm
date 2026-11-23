@@ -758,9 +758,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
                            if (diagnostic == "--lens-check") return fixtureLens;
                            if (!game || !ui || !ui->showsGameView()) return {};
                            lens::Params p = game->lensParams();
-                           // F05a: the optics. The hurt look and night vision come in F05b/F05c.
-                           p.desat = p.blur = p.tunnel = p.dim = 0;
-                           p.drops = 0;
+                           // F05a optics and F05b's hurt look. Night vision comes in F05c.
                            p.nvg = false;
                            return p;
                        });
