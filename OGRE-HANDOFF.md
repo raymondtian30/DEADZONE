@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02, V03a–i, V04a–m, V05 and V06 are complete. V03j and V03 are complete. Open: the parent V04 (its interactive and listening parts are unexercised and need the owner in the running game). Next eligible: V07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01–V03 (with V03a–j), V04a–m, V05–V08, V09a, V12 and V13 are complete; V10 and V11 are deferred with F06c (#238); V09b waits for the merge. V14 is in progress (V14a–f by Claude; V14g needs the owner: the A09 interactive and listening session and sign-off on accepted differences). Then V15–V17.
 
 ## Dependency order and review checkpoints
 
@@ -1412,3 +1412,7 @@ Needs V10 on a Linux desktop; deferred to #238. The record lists the rendering, 
 ## V13 · Release reviews · 2026-11-23
 
 Two independent game-reviewer subagents (architecture, regression). One P1 each: two-argument launches lose the lens (main.mm mode detection); nobody has played or listened to the OGRE build. P2s on bundle detection, minimum macOS, GL Canvas blending, the dead-strip link, seam ownership, stale evidence and performance coverage. Dispositions and V14a–g in the [record](docs/ogre/V13-release-reviews.md).
+
+## V14a · Diagnostic modes only from known flags · 2026-11-23
+
+V13 arch #1 (P1): any two-argument launch (`--seed 5`, `--screenshot out.png`) became a "mode" and ran without the lens frame. `ogremodes::select` (OgreModes.h) now accepts only the listed diagnostic flags; headless test `ogre_modes_come_only_from_known_flags` (121 checks) also checks every mode main.mm compares against is listed. `--fog-check` still runs.

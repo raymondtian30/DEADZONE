@@ -6,6 +6,8 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include <iterator>
+#include <regex>
 #include <algorithm>
 #include <atomic>
 #include <thread>
@@ -21,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "platform/ogre/OgreModes.h"
 #include "core/VoiceLimiter.h"
 #include "core/Parallel.h"
 #include "ai/Awareness.h"
@@ -8027,6 +8030,37 @@ TEST(simulation_sources_do_not_draw_or_load_images) {
         }
         CHECK(lines > 10);
     }
+}
+
+// V14a: only the Metal build's known diagnostic flags select a mode; any other two-argument launch is a game run
+// (with its lens), and a world check runs alone.
+TEST(ogre_modes_come_only_from_known_flags) {
+    auto mode = [](std::initializer_list<const char*> args) {
+        std::vector<const char*> v{"fpsgame-ogre"};
+        v.insert(v.end(), args.begin(), args.end());
+        return ogremodes::select(int(v.size()), v.data());
+    };
+    CHECK(mode({"--fog-check", "out"}) == "--fog-check");
+    CHECK(mode({"--hud", "out.png"}) == "--hud");
+    CHECK(mode({"--rebuild-check"}) == "--rebuild-check");
+    CHECK(mode({"--seed", "5"}).empty());
+    CHECK(mode({"--screenshot", "out.png"}).empty());
+    CHECK(mode({"--time", "2"}).empty());
+    CHECK(mode({"--fog-check"}).empty());                     // a fixture needs its output
+    CHECK(mode({"--fog-check", "out", "--seed", "1"}).empty());
+    CHECK(mode({}).empty());
+    // Every mode main.mm compares against is in the list (a new one would otherwise run as the game).
+    std::ifstream in("src/platform/ogre/main.mm");
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::regex compare(R"re((?:diagnostic|mode) == "(--[a-z0-9-]+)")re");
+    int seen = 0;
+    for (std::sregex_iterator it(src.begin(), src.end(), compare), end; it != end; ++it) {
+        const std::string m = (*it)[1];
+        if (m == "--gunview" || m == "--soldierview" || m == "--lensview") continue;
+        ++seen;
+        CHECK(ogremodes::isMode(m));
+    }
+    CHECK(seen > 40);
 }
 
 // E07: the OGRE frame path reads nothing back from the GPU. Read-back APIs appear only in the screenshot class, the

@@ -54,6 +54,7 @@
 #include <stdexcept>
 #include "Viewers.h"
 #include "OgrePaths.h"
+#include "OgreModes.h"
 #include "game/LensPreview.h"
 #include <optional>
 
@@ -920,8 +921,7 @@ int main(int argc, char** argv) {
     ogrepaths::enterBundle(argc, argv, bundleArgs);
     const int selected = platform::selectRenderer(platform::Renderer::Ogre, argc, argv);
     if (selected >= 0) return selected;
-    const std::string mode = argc == 3 || (argc == 2 && (std::string(argv[1]) == "--world-check" || std::string(argv[1]) == "--rebuild-check" ||
-                                                std::string(argv[1]) == "--walk-check")) ? argv[1] : "";
+    const std::string mode = ogremodes::select(argc, argv);   // V14a: only the known diagnostic flags
     const bool hud = mode == "--hud" || mode == "--hud-recovery";
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture" || mode == "--ramp-check" || mode == "--material-board" || mode == "--foliage-fixture";
