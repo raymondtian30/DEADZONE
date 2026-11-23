@@ -8035,7 +8035,7 @@ TEST(ogre_frame_sources_read_nothing_back) {
     const char* apis[] = {"readRequest(", "readComposedFrame(", "setWantsToDownload(", "convertFromTexture(",
                           "waitUntilCompleted", "readBackChecksums(", "copyContentsToMemory("};
     const std::set<std::string> allowed = {"MetalScreenshots.cpp", "MetalScreenshots.h", "DepthCheck.mm",
-                                           "LightingCheck.mm", "WeatherCheck.mm", "OgreWorld.mm", "OgreWorld.h", "main.mm"};
+                                           "LightingCheck.mm", "WeatherCheck.mm", "LensCheck.mm", "OgreWorld.mm", "OgreWorld.h", "main.mm"};
     int files = 0;
     for (const auto& entry : std::filesystem::directory_iterator("src/platform/ogre")) {
         const std::string name = entry.path().filename().string();

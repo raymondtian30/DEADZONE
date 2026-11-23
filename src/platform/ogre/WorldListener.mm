@@ -99,6 +99,7 @@ void WorldListener::propertiesMergedPreGenerationStep(Ogre::Hlms* hlms, const Og
 
 void WorldListener::preparePassHash(const Ogre::CompositorShadowNode*, bool casterPass, bool, Ogre::SceneManager*,
                                     Ogre::Hlms* hlms) {
+    if (glslNoConst_) hlms->_setProperty("dz_glsl_no_const", 1);
     if (!casterPass) {
         hlms->_setProperty(kGrids, 1);
     }

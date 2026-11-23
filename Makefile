@@ -86,7 +86,7 @@ build/audio/%.o: src/audio/%.cpp $(MINI_HEADERS)
 	$(CXX) -Isrc -Ibuild/audio-deps $(CXXFLAGS) -DDEADZONE_MINIAUDIO -c $< -o $@
 -include $(MINI_OBJS:.o=.d)
 
-.PHONY: miniaudio-test
+.PHONY: ogre-gl miniaudio-test
 miniaudio-test: $(MINI_OBJS)
 	$(CXX) -std=c++17 -Isrc -Ibuild/audio-deps tests/miniaudio_playback.cpp $^ $(MINI_LIBS) -o build/miniaudio-playback
 	build/miniaudio-playback
@@ -234,6 +234,11 @@ ogre: $(OGRE_GAME_OBJS) $(MINI_OBJS)
 
 # Audible production simulation and menu-transition fixture on the hardware device.
 .PHONY: ogre-audio-test
+# F06: the world fixtures on OGRE-Next GL3Plus (the Linux backend's GLSL), on this Mac. Needs OGRE_GL_BUILD.
+ogre-gl: $(OGRE_GAME_OBJS) $(MINI_OBJS)
+	@python3 tools/ogre_glsl_pieces.py --check
+	@bash tools/build_ogre_gl.sh $(OGRE_GAME_OBJS) $(MINI_OBJS) $(MINI_LIBS)
+
 ogre-audio-test: $(OGRE_GAME_OBJS) $(MINI_OBJS)
 	$(CXX) -std=c++17 -Isrc -DDEADZONE_METAL_CANVAS -Wl,-dead_strip tests/ogre_audio.cpp $^ $(MINI_LIBS) -o build/ogre-audio-test
 	build/ogre-audio-test

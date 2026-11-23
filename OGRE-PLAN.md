@@ -365,6 +365,9 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [x] **F05d** Flashbang white-out (canvas, `drawFlashOverlay`): shown and fading over its lifetime on the OGRE path. `--flashbang`, [captures](docs/ogre/F05d-flashbang.jpg).
   - [x] **F05e** Aiming (ADS): the vignette closing in down the sights, legacy's canvas vignette with the lens optics off (`applyVignette`), and the aim focus (`applyAimFocus`). [Captures](docs/ogre/F05e-ads.jpg).
 - [ ] **F06 — repeat per custom shader on Linux** Implement/compile the chosen backend equivalent → output compared with the accepted Metal fixture.
+  - [x] **F06a** World PBS pieces in GLSL (generated, `tools/ogre_glsl_pieces.py`), run on GL3Plus on this Mac (`make ogre-gl`): every world fixture passes as on Metal. [Record](docs/ogre/F06-linux-shaders.md).
+  - [ ] **F06b** The lens pass and the Canvas on GL (or Vulkan): today raw Metal (`MetalLens.mm`, `MetalCanvas.mm`).
+  - [ ] **F06c** On a Linux host (with V10/V11): clustered lamps, shadows and game captures against Metal. Blocked here: no Linux machine.
 - [ ] **F07** Obtain a shader/compositor subagent review → output encoding, pass order, sampling and shader-language parity checked.
 
 ## V — Validation, tools and cutover

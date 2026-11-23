@@ -32,6 +32,6 @@ mkdir -p build
     -I"$source_dir/Components/Hlms/Unlit/include" -I"$source_dir/Components/Hlms/Common/include" \
     -I"$source_dir/Components/Hlms/Pbs/include" \
     -DDEADZONE_OGRE_MEDIA="\"$source_dir/Samples/Media\"" src/platform/ogre/OgreWorld.mm src/platform/ogre/OgreSoldier.mm src/platform/ogre/OgreGun.mm src/platform/ogre/WorldListener.mm \
-    src/platform/ogre/LightingCheck.mm src/platform/ogre/WeatherCheck.mm src/platform/ogre/DepthCheck.mm src/platform/ogre/main.mm src/platform/ogre/SdlInput.cpp -Wl,-dead_strip "$@" -L"$lib" -lOgreMain -lOgreHlmsUnlit -lOgreHlmsPbs \
+    src/platform/ogre/LightingCheck.mm src/platform/ogre/WeatherCheck.mm src/platform/ogre/LensCheck.mm src/platform/ogre/DepthCheck.mm src/platform/ogre/main.mm src/platform/ogre/SdlInput.cpp -Wl,-dead_strip "$@" -L"$lib" -lOgreMain -lOgreHlmsUnlit -lOgreHlmsPbs \
     -Wl,-rpath,"$lib" \
     -I"$sdl_prefix/include" -L"$sdl_prefix/lib" -lSDL2 -framework Cocoa -o build/fpsgame-ogre

@@ -126,6 +126,8 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
 
 void OgreWorld::setSky(bool shown) { skyItem_->setVisible(shown); }
 
+void OgreWorld::disableClusteredLights() { scene_.setForwardClustered(false, 1, 1, 1, 1, 0, 0, 1, 1); }
+
 void OgreWorld::makeSky() {
     w3d::MeshData box;
     constexpr float h = worldsky::kHalfSize;

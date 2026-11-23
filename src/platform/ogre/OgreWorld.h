@@ -104,6 +104,9 @@ public:
     void setSky(bool shown);
     void setFog(bool enabled) { grids_.setFog(enabled); }   // F01: the height fog (off until set)
     void setLegacyLightSum(bool enabled) { grids_.setLegacyLightSum(enabled); }   // F04a (off until set)
+    void setGlslNoConst(bool enabled) { grids_.setGlslNoConst(enabled); }   // F06: the macOS GL3Plus harness only
+    // F06: the macOS GL3Plus harness only: OGRE's Forward+ light fetch needs texture buffers its GL 4.1 path lacks.
+    void disableClusteredLights();
     size_t gridUploads() const { return grids_.uploads(); }
 
     struct Stats {

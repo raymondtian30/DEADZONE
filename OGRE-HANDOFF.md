@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05 (a–e) is complete. Next eligible: F06, F07, F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05 (a–e) and F06a are complete. Next eligible: F06b, F07 (F06c needs a Linux host), F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1128,3 +1128,11 @@ Three legacy effects tied to the sights:
 **Evidence.** Game captures (layout 0, seed 1, A06 camera, day), A10 luma legacy / OGRE: lens off from the hip 0.958 (F04a without the vignette: 1.125), lens off aimed 0.923, lens full aimed 0.959. Fine detail over the left of the view (crate and building) when aimed with the lens off: legacy falls from 2.15 to 0.55 (x 0.26), OGRE from 2.92 to 0.69 (x 0.24). [Captures](docs/ogre/F05e-ads.jpg). Headless: `screen_vignette_and_aim_focus_follow_the_sights_and_the_lens`. `--lens-check`, `--gun-check` and `--transparency-check` still pass.
 
 **F05 is complete** (F05a–e).
+
+## F06a · The world pieces in GLSL · 2026-11-23
+
+[F06 record](F06-linux-shaders.md) (in docs/ogre). GLSL pieces generated from the Metal ones by `tools/ogre_glsl_pieces.py`; a GL3Plus build of the pinned OGRE-Next (separate from the Metal build, `~/Developer/deadzone-ogre-spike/gl3plus-ninja`) runs them on this Mac through Apple's GL 4.1, in `build/gl/bin/fpsgame-ogre-gl` (`GlChecks.mm`, `make ogre-gl`, `OGRE_GL_BUILD`). `checkLens` moved to `LensCheck.mm` so `WeatherCheck.mm` builds without Metal.
+
+**Evidence.** All six world fixtures pass on GLSL with Metal's numbers (fog mean 0.44, sky 0.37–0.40, glass cover 0.004, water 2.3, glow 53.7, wet 4.7 with the lamp column at 598 of 600), and the frames match Metal's to a mean under 1 level (table in the record; [side by side](docs/ogre/F06a-glsl.jpg)). Metal results are unchanged after the portability edits (fog, sky, glass, ramp rerun). `make test`: 483 tests, 0 failures.
+
+**Limits.** The harness defines `const` away and switches off clustered lamps for Apple's GL; the lamp piece, shadows and the lens/Canvas are not covered (F06b, F06c).

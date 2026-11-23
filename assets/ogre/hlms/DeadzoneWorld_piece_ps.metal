@@ -1,6 +1,16 @@
 // W04: legacy albedo = texture * vertex colour (the game's colours are display values: linearised here), and a
 // glowing vertex adds albedo * glow * 1.7 (w3d::Renderer's main program).
 @piece( custom_ps_functions )
+@property( !hlms_shadowcaster )
+    // Exact sRGB, both ways (F01/F04): legacy mixes display values; the target is sRGB.
+    float3 dzToDisplay(float3 lin) {
+        lin = max(lin, float3(0.0));
+        return mix(1.055 * pow(lin, float3(1.0 / 2.4)) - 0.055, 12.92 * lin, step(lin, float3(0.0031308)));
+    }
+    float3 dzToLinear(float3 c) {
+        return mix(pow(max((c + 0.055) / 1.055, float3(0.0)), float3(2.4)), c / 12.92, step(c, float3(0.04045)));
+    }
+@end
 @property( hlms_colour && hlms_uv_count1 && !hlms_shadowcaster )
     float dzHash(float2 q) {
         q -= floor(q / 289.0) * 289.0;
@@ -334,7 +344,7 @@
 @piece( forward3dLighting )
     @insertpiece( forward3dHeader )
     const uint dzCount = bufferFetch1(f3dGrid, int(sampleOffset));
-    for (uint i = 0; i < dzCount; ++i) {
+    for (uint i = 0u; i < dzCount; ++i) {
         uint idx = bufferFetch1(f3dGrid, int(sampleOffset + 3u + i));
         float3 delta = readOnlyFetch(f3dLightList, int(idx)).xyz - inPs.pos;
         float dist = length(delta);
@@ -368,7 +378,7 @@
         // F04: an effect's colour is a display value written as it is: exact sRGB to linear, so the target's encode
         // gives it back (pow 2.2 was up to 9 levels dark in the shadows; docs/ogre/F04-colour.md).
         const float3 c = clamp(float3(inPs.dzColour.xyz), 0.0, 1.0);
-        outPs_colour0.xyz = midf3_c(select(pow((c + 0.055) / 1.055, float3(2.4)), c / 12.92, c <= 0.04045));
+        outPs_colour0.xyz = midf3_c(dzToLinear(c));
         outPs_colour0.w = inPs.dzColour.w;
     }
     if (inPs.dzMat == 61.0) {
@@ -377,7 +387,7 @@
         float3 c = float3(inPs.dzColour.xyz) * (1.0 + float(inPs.dzGlow));
         if (passBuf.dzSunCol.w > 0.5) c = mix(c, passBuf.dzFog.rgb, min(passBuf.dzGrid1.y, length(inPs.pos) * passBuf.dzFog.w));
         c = clamp(c, 0.0, 1.0);
-        outPs_colour0.xyz = midf3_c(select(pow((c + 0.055) / 1.055, float3(2.4)), c / 12.92, c <= 0.04045));
+        outPs_colour0.xyz = midf3_c(dzToLinear(c));
         outPs_colour0.w = inPs.dzColour.w;
     }
     @end
@@ -397,7 +407,7 @@
             sky = mix(sky, mix(passBuf.dzFog.rgb, float3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
         }
         sky = max(sky, 0.0);
-        outPs_colour0.xyz = midf3_c(select(pow((sky + 0.055) / 1.055, float3(2.4)), sky / 12.92, sky <= 0.04045));
+        outPs_colour0.xyz = midf3_c(dzToLinear(sky));
         outPs_colour0.w = 1.0;
         dzSkyPixel = true;
     }
@@ -441,12 +451,12 @@
         // out first.
         const float3 glowLin = float3(pixelData.diffuse.xyz) * float(inPs.dzGlow) * 1.7;
         const float3 lin = max(float3(outPs_colour0.xyz) - glowLin, 0.0);
-        const float3 enc = select(1.055 * pow(lin, float3(1.0 / 2.4)) - 0.055, 12.92 * lin, lin <= 0.0031308);
+        const float3 enc = dzToDisplay(lin);
         // Legacy: col += alb * glow * 1.7 in display values (alb: the albedo, here PBS's diffuse over kD).
         const float3 albLin = max(float3(pixelData.diffuse.xyz) / max(float3(material.kD.xyz), float3(1e-4)), 0.0);
-        const float3 alb = select(1.055 * pow(albLin, float3(1.0 / 2.4)) - 0.055, 12.92 * albLin, albLin <= 0.0031308);
+        const float3 alb = dzToDisplay(albLin);
         const float3 res = max(mix(enc * 0.5, sky, fres) + alb * float(inPs.dzGlow) * 1.7, 0.0);
-        outPs_colour0.xyz = midf3_c(select(pow((res + 0.055) / 1.055, float3(2.4)), res / 12.92, res <= 0.04045));
+        outPs_colour0.xyz = midf3_c(dzToLinear(res));
         if ((uint(inPs.dzMat) & 63u) == 15u)
             outPs_colour0.w = midf_c(clamp(0.22 + 0.6 * pow(1.0 - ndv, 3.0) + float(inPs.dzGlow) * 0.5, 0.0, 0.92));
     }
@@ -474,7 +484,7 @@
         dzCover = max(float(outPs_colour0.w), 0.001);
         @end
         const float3 lin = max(float3(outPs_colour0.xyz) / dzCover, 0.0);
-        float3 enc = select(1.055 * pow(lin, float3(1.0 / 2.4)) - 0.055, 12.92 * lin, lin <= 0.0031308);
+        float3 enc = dzToDisplay(lin);
         @property( hlms_colour && hlms_uv_count1 && !alpha_test_shadow_caster_only )
         if (passBuf.dzWet.x > 0.5) {
             // F02d: wet ground out of doors, before the fog (legacy's order). Leaf cards stay dry.
@@ -523,8 +533,7 @@
             res += glow * passBuf.dzWet.w * 0.35;
         }
         @end
-        outPs_colour0.xyz = midf3_c(dzCover * select(pow(max((res + 0.055) / 1.055, 0.0), float3(2.4)), res / 12.92,
-                                                     res <= 0.04045));
+        outPs_colour0.xyz = midf3_c(dzCover * dzToLinear(res));
     }
     @end
 @end
