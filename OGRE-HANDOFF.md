@@ -1313,3 +1313,7 @@ Stills on both renderers (U1-tab0, U1-tab1, U1-tab2, U1-tab3): Map, Loadout, Cha
 ## V04k · U2 · Backpack round trip · 2026-11-23
 
 Stills on both renderers (U2-pack): Same backpack screen, slots, counts and buttons on both. Automated: `backpack_belt_slots_take_equip_unequip_swap_and_drop`, `pack_capacity_and_sanitize`, `dropped_backpack_items_land_on_the_floor_and_can_be_picked_up`. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04l · S1 · Positional sound · 2026-11-23
+
+Stills on both renderers (none): No still: a listening fixture.. Automated: `positional_audio_pans_and_attenuates`, `sound_flood_goes_around_and_doors_muffle`. Audio is the same code (`src/audio/`) on both renderers. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).

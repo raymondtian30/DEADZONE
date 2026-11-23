@@ -122,3 +122,11 @@ encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's 
 | Stills | `U2-pack`: luma 1.0, edges 1.0. Same backpack screen, slots, counts and buttons on both. Failed first at 1.27 x legacy's luma; passes after V04a (1.000). |
 | Automated | `backpack_belt_slots_take_equip_unequip_swap_and_drop`, `pack_capacity_and_sanitize`, `dropped_backpack_items_land_on_the_floor_and_can_be_picked_up`. |
 | Interactive / listening | Moving a spare utility to the belt, closing and reopening: **Unexercised**: needs the owner in the running game. |
+
+## V04l · S1 · Positional sound
+
+| | |
+| --- | --- |
+| Stills | No still: a listening fixture. |
+| Automated | `positional_audio_pans_and_attenuates`, `sound_flood_goes_around_and_doors_muffle`. Audio is the same code (`src/audio/`) on both renderers. |
+| Interactive / listening | Listening on headphones for direction, distance and a wall: **Unexercised**: needs the owner in the running game. |
