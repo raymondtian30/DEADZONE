@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains, and it needs a Linux host (with V10/V11). Next eligible: the V phase (V01 onward).
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. Next eligible: the V phase (V01 onward).
 
 ## Dependency order and review checkpoints
 
@@ -1201,3 +1201,7 @@ The reviewer checked F07a–f ([record](docs/ogre/F07-shader-review.md)): the re
 **Evidence.** GL: ramp worst 0/0, Canvas shapes mean 0.22 levels from Metal, text identical to Metal's 1x text, every lens figure as on Metal (optics 0.31, glare 0.50, hurt 0.39, night vision 71.7, flash 0.5, off again identical), aim focus softens only the edge and switches off cleanly; lens frames within a mean 0.7–1.7 levels of Metal's. Metal unchanged: Canvas frames byte-identical, `--lens-check` and `--ramp-check` pass, day capture luma 0.959. All six world fixtures still pass on GL. `make test`: 483 tests; the readback audit (`ogre_frame_sources_read_nothing_back`) now also allows the GL harness `GlChecks.mm`, the other 482 passed in the same run.
 
 **Limit.** On Apple's GL, OGRE's render-texture writes never landed (a red clear read back 0 with the pass removed); the GL lens therefore reads the window instead, and an offscreen-frame route on GL is untested. F06c (a Linux host) remains.
+
+## F06c deferred · 2026-11-23
+
+The owner has no Linux machine. F06c stays unchecked and is tracked in [#238](https://github.com/raymondtian30/DEADZONE/issues/238), which lists what only a Linux host can check (clustered lamps, GLSL 4.3+ without the `const` workaround, shadows, the offscreen frame on GL, game captures, V10/V11). Section F is otherwise complete.

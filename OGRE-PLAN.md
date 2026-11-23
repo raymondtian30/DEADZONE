@@ -367,7 +367,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
 - [ ] **F06 — repeat per custom shader on Linux** Implement/compile the chosen backend equivalent → output compared with the accepted Metal fixture.
   - [x] **F06a** World PBS pieces in GLSL (generated, `tools/ogre_glsl_pieces.py`), run on GL3Plus on this Mac (`make ogre-gl`): every world fixture passes as on Metal. [Record](docs/ogre/F06-linux-shaders.md).
   - [x] **F06b** The lens pass and the Canvas on GL (`GlCanvas.mm`, shared `CanvasCommon.inl`): run on GL3Plus and matched against Metal. [Record](docs/ogre/F06-linux-shaders.md).
-  - [ ] **F06c** On a Linux host (with V10/V11): clustered lamps, shadows and game captures against Metal. Blocked here: no Linux machine.
+  - [ ] **F06c** On a Linux host (with V10/V11): clustered lamps, shadows and game captures against Metal. **Deferred: no Linux machine (owner, 2026-11-23); tracked in [#238](https://github.com/raymondtian30/DEADZONE/issues/238).**
 - [x] **F07** Obtain a shader/compositor subagent review → output encoding, pass order, sampling and shader-language parity checked. [Review](docs/ogre/F07-shader-review.md).
   - [x] **F07a** First-person sub-groups: veil, then vignette, then the held item; mist veils in a sub-group between effects behind glass and glass (findings 1, 5).
   - [x] **F07b** Rewrite the vignette in one dynamic buffer instead of rebuilding its mesh while aiming (finding 2).
