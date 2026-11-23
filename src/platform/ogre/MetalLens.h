@@ -27,6 +27,10 @@ public:
     void draw(void* device, void* commandBuffer, void* frame, void* window, const lens::Params& p, int logicalW,
               int logicalH);
     size_t allocations() const;   // Metal textures made so far (steady frames make none)
+    // F05e: legacy's aim focus (Game::applyAimFocus) on the world frame before the held item is drawn over it: a
+    // quarter-size copy (4 x 4 logical pixel averages, two 3-tap box passes each way) blended over the sharp picture
+    // by distance from the middle, `strength` (ads x 0.6) at the edge. In display values, as legacy's worldRgba.
+    void focus(void* device, void* commandBuffer, void* frame, float strength, int logicalW, int logicalH);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

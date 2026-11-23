@@ -144,6 +144,17 @@ lens::Params Game::lensParams() const {
     return p;
 }
 
+// F05e: the old screen vignette (GameOverlays.cpp applyVignette draws it on the canvas).
+bool Game::screenVignette(double& r0, double& r1, double& maxAlpha) const {
+    // Down the sights the dark edge closes in and gets stronger.
+    const double aim = thirdPerson ? 0.0 : ads01;
+    r0 = 0.62 - 0.24 * aim;
+    r1 = 1.38 - 0.25 * aim;
+    maxAlpha = (120 + 70 * aim) / 255.0;
+    const lens::Params lp = lensParams();
+    return !lp.on && !lp.nvg;
+}
+
 // The depth buffer restoreNearer clips a sprite against: pixDepth, or pixDepth with the ground in front for a
 // soldier on another floor.
 const float* Game::depthFor(bool otherFloor) const {

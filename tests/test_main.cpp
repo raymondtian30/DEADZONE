@@ -13693,6 +13693,29 @@ TEST(flashbang_screenshot_option_blinds_the_player) {
     CHECK(t.player().blindT > 0.5 && t.player().blindTotal >= t.player().blindT);
 }
 
+// ---- F05e: the old screen vignette and the aim focus as numbers a GPU renderer can draw
+TEST(screen_vignette_and_aim_focus_follow_the_sights_and_the_lens) {
+    GameTest t(0, 1, false);
+    auto s = t.game.settings();
+    s.lens = lens::LENS_OFF;
+    t.game.setSettings(s);
+    double r0, r1, a;
+    CHECK(t.game.screenVignette(r0, r1, a));
+    CHECK(std::abs(r0 - 0.62) < 1e-9 && std::abs(r1 - 1.38) < 1e-9 && std::abs(a - 120 / 255.0) < 1e-9);
+    CHECK(t.game.aimFocusStrength() == 0);
+    t.setAds(1);
+    CHECK(t.game.screenVignette(r0, r1, a));
+    CHECK(std::abs(r0 - 0.38) < 1e-9 && std::abs(r1 - 1.13) < 1e-9 && std::abs(a - 190 / 255.0) < 1e-9);
+    CHECK(std::abs(t.game.aimFocusStrength() - 0.6) < 1e-9);
+    s.lens = lens::LENS_FULL;   // the lens has its own vignette
+    t.game.setSettings(s);
+    CHECK(!t.game.screenVignette(r0, r1, a));
+    s.lens = lens::LENS_OFF;
+    t.game.setSettings(s);
+    t.wearNvgOn();              // and the tube its round view
+    CHECK(!t.game.screenVignette(r0, r1, a));
+}
+
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
 TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(shadowplan::plan(0).splits == 0 && shadowplan::plan(0).atlasWidth == 0);

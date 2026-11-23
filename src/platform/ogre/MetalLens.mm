@@ -65,6 +65,36 @@ fragment float4 copyPixel(Pixel in [[stage_in]], texture2d<float> src [[texture(
     return float4(toLinear(src.sample(bilinear, flip(in.uv)).rgb), 1.0);
 }
 
+// F05e: the aim focus (legacy Game::applyAimFocus).
+struct FocusU { float4 size; float4 k; };   // size: logical w, h, small w, h; k: strength
+fragment float4 focusDown(Pixel in [[stage_in]], texture2d<float> scene [[texture(0)]], constant FocusU& u [[buffer(0)]]) {
+    // Each small texel is the mean of a 4 x 4 block of logical pixels (sampled at logical pixel centres, where the
+    // filter averages the 2 x 2 drawable pixels under each).
+    const float2 st = flip(in.uv) * u.size.zw;   // small texel coordinates (top row first)
+    const float2 base = floor(st) * 4.0;
+    float3 sum = 0.0;
+    for (int j = 0; j < 4; ++j)
+        for (int i = 0; i < 4; ++i)
+            sum += scene.sample(bilinear, (base + float2(i, j) + 0.5) / u.size.xy).rgb;
+    return float4(sum / 16.0, 1.0);
+}
+fragment float4 focusBox(Pixel in [[stage_in]], texture2d<float> src [[texture(0)]], constant FocusU& u [[buffer(0)]]) {
+    constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+    const float2 st = flip(in.uv);
+    const float2 step = (u.k.y > 0.5 ? float2(1.0, 0.0) : float2(0.0, 1.0)) / u.size.zw;
+    float3 c = src.sample(nearest, st - step).rgb + src.sample(nearest, st).rgb + src.sample(nearest, st + step).rgb;
+    return float4(floor(c / 3.0 * 255.0) / 255.0, 1.0);   // (legacy divides 8-bit channels)
+}
+fragment float4 focusBlend(Pixel in [[stage_in]], texture2d<float> scene [[texture(0)]], texture2d<float> soft [[texture(1)]],
+                           constant FocusU& u [[buffer(0)]]) {
+    const float2 st = flip(in.uv);
+    const float3 sharp = scene.sample(bilinear, st).rgb;
+    const float2 n = in.uv * 2.0 - 1.0;
+    const float t = (length(n) - 0.3) / 0.55;
+    const float w = t > 0.0 ? smoothstep(0.0, 1.0, min(1.0, t)) * u.k.x : 0.0;
+    return float4(toLinear(mix(sharp, soft.sample(bilinear, st).rgb, w)), 1.0);
+}
+
 bool sweat0(float kind) { return kind > 0.5 && kind < 1.5; }
 float hash12(float2 p) { return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
 
@@ -256,6 +286,8 @@ constexpr int kDirtW = 640, kDirtH = 427;
 struct MetalLens::Impl {
     id<MTLDevice> device = nil;
     id<MTLRenderPipelineState> lensToWindow = nil, lensToHistory = nil, bright = nil, copy = nil;
+    id<MTLRenderPipelineState> focusDown = nil, focusBox = nil, focusBlend = nil;
+    id<MTLTexture> small[2] = {nil, nil};
     MTLPixelFormat windowFormat = MTLPixelFormatInvalid;
     id<MTLTexture> scene = nil, sceneView = nil, brightTex = nil, dirt = nil, history[2] = {nil, nil};
     int historyCur = 0;
@@ -284,6 +316,9 @@ struct MetalLens::Impl {
         lensToHistory = pipeline(lib, @"lensPixel", MTLPixelFormatBGRA8Unorm);
         bright = pipeline(lib, @"brightPixel", MTLPixelFormatRGBA8Unorm);
         copy = pipeline(lib, @"copyPixel", format);
+        focusDown = pipeline(lib, @"focusDown", MTLPixelFormatRGBA8Unorm);
+        focusBox = pipeline(lib, @"focusBox", MTLPixelFormatRGBA8Unorm);
+        focusBlend = nil;   // made for the frame's format on first use
         const std::vector<uint8_t> px = lens::dirtMap(kDirtW, kDirtH, 0x5EEDu);
         auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:kDirtW
                                                                        height:kDirtH mipmapped:NO];
@@ -292,7 +327,10 @@ struct MetalLens::Impl {
         ++allocations;
         scene = sceneView = brightTex = nil;
         history[0] = history[1] = nil;
+        small[0] = small[1] = nil;
+        library = lib;
     }
+    id<MTLLibrary> library = nil;
 
     // The frame's copy (mipmapped, sRGB like the frame) and its display-value view; the bright parts at half the
     // logical size; night vision's two frames.
@@ -347,6 +385,50 @@ struct MetalLens::Impl {
         [encoder endEncoding];
     }
 };
+
+void MetalLens::focus(void* devicePtr, void* bufferPtr, void* framePtr, float strength, int logicalW, int logicalH) {
+    Impl& I = *impl_;
+    id<MTLDevice> device = (__bridge id<MTLDevice>)devicePtr;
+    id<MTLCommandBuffer> buffer = (__bridge id<MTLCommandBuffer>)bufferPtr;
+    id<MTLTexture> frame = (__bridge id<MTLTexture>)framePtr;
+    I.load(device, I.windowFormat == MTLPixelFormatInvalid ? frame.pixelFormat : I.windowFormat);
+    I.size(frame, logicalW, logicalH, false);
+    if (!I.focusBlend) I.focusBlend = I.pipeline(I.library, @"focusBlend", frame.pixelFormat);
+    const NSUInteger sw = NSUInteger(std::max(1, logicalW / 4)), sh = NSUInteger(std::max(1, logicalH / 4));
+    for (auto& t : I.small)
+        if (!t || t.width != sw || t.height != sh) {
+            auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:sw
+                                                                           height:sh mipmapped:NO];
+            desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+            desc.storageMode = MTLStorageModePrivate;
+            t = [device newTextureWithDescriptor:desc];
+            ++I.allocations;
+        }
+    auto blit = [buffer blitCommandEncoder];
+    [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0 toTexture:I.scene destinationSlice:0 destinationLevel:0
+               sliceCount:1 levelCount:1];
+    [blit endEncoding];
+    struct { float size[4]; float k[4]; } u = {{float(logicalW), float(logicalH), float(sw), float(sh)}, {strength, 0, 0, 0}};
+    id<MTLTexture> view = I.sceneView, a = I.small[0], b = I.small[1];
+    I.pass(buffer, a, I.focusDown, ^(id<MTLRenderCommandEncoder> e) {
+        [e setFragmentTexture:view atIndex:0];
+        [e setFragmentBytes:&u length:sizeof(u) atIndex:0];
+    });
+    for (int pass = 0; pass < 4; ++pass) {   // two box passes each way: across, down, across, down
+        auto v = u;
+        v.k[1] = pass % 2 == 0 ? 1.0f : 0.0f;
+        id<MTLTexture> src = pass % 2 == 0 ? a : b, dst = pass % 2 == 0 ? b : a;
+        I.pass(buffer, dst, I.focusBox, ^(id<MTLRenderCommandEncoder> e) {
+            [e setFragmentTexture:src atIndex:0];
+            [e setFragmentBytes:&v length:sizeof(v) atIndex:0];
+        });
+    }
+    I.pass(buffer, frame, I.focusBlend, ^(id<MTLRenderCommandEncoder> e) {
+        [e setFragmentTexture:view atIndex:0];
+        [e setFragmentTexture:a atIndex:1];
+        [e setFragmentBytes:&u length:sizeof(u) atIndex:0];
+    });
+}
 
 MetalLens::MetalLens() : impl_(std::make_unique<Impl>()) {}
 MetalLens::~MetalLens() = default;

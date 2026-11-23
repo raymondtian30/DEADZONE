@@ -83,6 +83,10 @@ void syncWorld(Game* game, platform::OgreWorld* world, bool gameView) {
     if (gameView && game->heldItem(held)) world->setHeldItem(*held.mesh, held.xf, held.lens, held.light, held.extraGlass);
     else world->hideHeldGun();
     world->setVeil(gameView ? game->smokeVeilAlpha() : 0);   // under the held item, as legacy paints it
+    // F05e: legacy's screen vignette with the lens optics off, also under the held item (the lens has its own).
+    double r0 = 0, r1 = 1, vignette = 0;
+    if (!gameView || !game->screenVignette(r0, r1, vignette)) vignette = 0;
+    world->setVignette(float(r0), float(r1), float(vignette));
 }
 
 // W02: every layout's level, uploaded and read back from OGRE's own objects, against the game's mesh.
@@ -759,6 +763,9 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
                            if (!game || !ui || !ui->showsGameView()) return {};
                            return game->lensParams();   // optics (F05a), hurt (F05b), night vision (F05c)
                        });
+        canvas.setAimFocus([&game, &ui]() -> float {
+            return game && ui && ui->showsGameView() ? float(game->aimFocusStrength()) : 0.0f;
+        });
     }
     if (diagnostic == "--canvas-text-1x") {
         width = target->getTexture()->getWidth();

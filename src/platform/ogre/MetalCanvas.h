@@ -32,9 +32,13 @@ public:
     using LensFrame = std::function<Ogre::TextureGpu*()>;
     using LensParams = std::function<lens::Params()>;
     void setLens(LensFrame frame, LensParams params);
+    // F05e: legacy's aim focus on the world frame, just before the first-person pass draws the held item over it.
+    void setAimFocus(std::function<float()> strength) { focus_ = std::move(strength); }
     std::size_t lensAllocations() const;
 private:
     void workspacePosUpdate(Ogre::CompositorWorkspace*) override;
+    void passPreExecute(Ogre::CompositorPass* pass) override;
+    std::function<float()> focus_;
     void drawFrame();
     Ogre::CompositorWorkspace& workspace_;
     Ogre::Window& window_;

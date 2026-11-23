@@ -1,3 +1,4 @@
+#include "OgreCamera.h"
 #include "OgreWorld.h"
 #include "FirstPerson.h"
 #include "gfx/HeldGunMesh.h"
@@ -189,6 +190,7 @@ void OgreWorld::hideHeldGun() {
 
 void OgreWorld::destroyHeldGun() {
     destroyVeil();
+    destroyVignette();
     if (!heldNode_) return;
     for (HeldBuffer* buf : {&heldOpaque_, &heldGlass_}) {
         if (!buf->item) continue;
@@ -207,5 +209,94 @@ void OgreWorld::destroyVeil() {
     scene_.destroyItem(veilItem_);
     Ogre::MeshManager::getSingleton().remove(veilMesh_);
     veilItem_ = nullptr;
+}
+} // namespace platform
+
+namespace platform {
+// F05e: legacy's canvas vignette (GameOverlays.cpp applyVignette) under the held item, in the first-person pass: the
+// same rings (24 from r0 out past the corners, 128 segments, smoothstep cover from r0 to r1), placed on the
+// first-person camera's screen. The frame blends in linear light, so each corner's cover is raised to what darkens a
+// display value as legacy's blend does: 1 - (1 - a)^2.2.
+void OgreWorld::setVignette(float r0, float r1, float maxAlpha) {
+    using namespace Ogre;
+    const bool show = maxAlpha > 0 && viewCamera_;
+    if (vignetteItem_) vignetteItem_->setVisible(show);
+    if (!show) return;
+    Real left, right, top, bottom;
+    viewCamera_->getFrustumExtents(left, right, top, bottom, FET_TAN_HALF_ANGLES);
+    const float key[7] = {r0, r1, maxAlpha, float(left), float(right), float(top), float(bottom)};
+    if (vignetteItem_ && std::equal(key, key + 7, vignetteKey_)) return;
+    std::copy(key, key + 7, vignetteKey_);
+    if (vignetteItem_) {
+        viewNode_->detachObject(vignetteItem_);
+        scene_.destroyItem(vignetteItem_);
+        MeshManager::getSingleton().remove(vignetteMesh_);
+        vignetteItem_ = nullptr;
+    }
+    const char* name = "viewmodel/vignette";
+    auto* manager = root_.getHlmsManager();
+    if (!manager->getDatablockNoDefault(name)) {
+        HlmsMacroblock mb;
+        mb.mCullMode = CULL_NONE;
+        mb.mDepthCheck = false;
+        mb.mDepthWrite = false;
+        HlmsBlendblock bb;
+        bb.setBlendType(SBT_TRANSPARENT_ALPHA);
+        unlit_->createDatablock(name, name, mb, bb, HlmsParamVec());
+    }
+    constexpr int kRings = 24, kSegments = 128;
+    constexpr double kMax = 1.45, kPi = 3.14159265358979;
+    auto cover = [&](double r) {
+        double t = std::clamp((r - r0) / (r1 - r0), 0.0, 1.0);
+        t = t * t * (3 - 2 * t);
+        const double a = t * maxAlpha;
+        return float(1 - std::pow(1 - a, 2.2));
+    };
+    // A point at screen position (nx, ny), -1..1 each (x right, y down as the canvas), 1 unit in front of the camera.
+    auto at = [&](double nx, double ny, std::vector<float>& out, float a) {
+        const double u = (nx + 1) / 2, v = (ny + 1) / 2;
+        out.insert(out.end(), {float(left + u * (right - left)), float(top + v * (bottom - top)), -1.0f, 0, 0, 0, a});
+    };
+    std::vector<float> verts;
+    verts.reserve(size_t(kRings) * kSegments * 6 * 7);
+    for (int i = 0; i < kRings; ++i) {
+        const double ra = r0 + (kMax - r0) * i / kRings, rb = r0 + (kMax - r0) * (i + 1) / kRings;
+        const float ca = cover(ra), cb = cover(rb);
+        for (int s = 0; s < kSegments; ++s) {
+            const double t0 = kPi * 2 * s / kSegments, t1 = kPi * 2 * (s + 1) / kSegments;
+            at(std::cos(t0) * ra, std::sin(t0) * ra, verts, ca);
+            at(std::cos(t0) * rb, std::sin(t0) * rb, verts, cb);
+            at(std::cos(t1) * rb, std::sin(t1) * rb, verts, cb);
+            at(std::cos(t0) * ra, std::sin(t0) * ra, verts, ca);
+            at(std::cos(t1) * rb, std::sin(t1) * rb, verts, cb);
+            at(std::cos(t1) * ra, std::sin(t1) * ra, verts, ca);
+        }
+    }
+    auto* vaos = root_.getRenderSystem()->getVaoManager();
+    const VertexElement2Vec layout{{VET_FLOAT3, VES_POSITION}, {VET_FLOAT4, VES_DIFFUSE}};
+    auto* vb = vaos->createVertexBuffer(layout, verts.size() / 7, BT_IMMUTABLE, verts.data(), false);
+    auto* vao = vaos->createVertexArrayObject({vb}, nullptr, OT_TRIANGLE_LIST);
+    vignetteMesh_ = MeshManager::getSingleton().createManual(std::string(name) + "/" + std::to_string(++meshSerial_),
+                                                            ResourceGroupManager::DEFAULT_RESOURCE_GROUP_NAME);
+    SubMesh* sub = vignetteMesh_->createSubMesh();
+    sub->mVao[VpNormal].push_back(vao);
+    sub->mVao[VpShadow].push_back(vao);
+    sub->mMaterialName = name;
+    vignetteMesh_->_setBounds(Aabb::BOX_INFINITE, false);
+    vignetteItem_ = scene_.createItem(vignetteMesh_);
+    vignetteItem_->setRenderQueueGroup(firstperson::kQueue);
+    vignetteItem_->getSubItem(0)->setRenderQueueSubGroup(0);   // with the smoke veil, under the held item
+    vignetteItem_->setCastShadows(false);
+    viewNode_->attachObject(vignetteItem_);
+    ++vignetteBuilds_;
+}
+
+void OgreWorld::destroyVignette() {
+    using namespace Ogre;
+    if (!vignetteItem_) return;
+    viewNode_->detachObject(vignetteItem_);
+    scene_.destroyItem(vignetteItem_);
+    MeshManager::getSingleton().remove(vignetteMesh_);
+    vignetteItem_ = nullptr;
 }
 } // namespace platform

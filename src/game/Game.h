@@ -640,6 +640,13 @@ private:
     void explosionSound(double x, double y);
 
     void applyVignette(Canvas& g) const;   // GameOverlays.cpp
+public:
+    // F05e: the old screen vignette's numbers (applyVignette): radii in half screens, cover 0..1, closing in down the
+    // sights. False when legacy would not draw it (lens optics on: the lens has its own; night vision: the tube's).
+    bool screenVignette(double& r0, double& r1, double& maxAlpha) const;
+    // F05e: applyAimFocus's strength at the edge of the view (0: off), for a renderer that blurs on the GPU.
+    double aimFocusStrength() const { return ads01 < 0.04 || thirdPerson ? 0.0 : ads01 * 0.6; }
+private:
     // ---- GameFx.cpp: visuals ----
     void applyAimFocus();   // blurs the world outside the sight picture while aiming
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,

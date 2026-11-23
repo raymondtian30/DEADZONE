@@ -4,6 +4,9 @@
 #include <utility>
 #include "StbFonts.h"
 #include "MetalLens.h"
+#include "FirstPerson.h"
+#include "Compositor/Pass/OgreCompositorPass.h"
+#include "Compositor/Pass/PassScene/OgreCompositorPassSceneDef.h"
 #include "Compositor/OgreCompositorWorkspace.h"
 #include "OgreMetalDevice.h"
 #include "OgreMetalTextureGpu.h"
@@ -358,6 +361,28 @@ void MetalCanvasPass::setLens(LensFrame frame, LensParams params) {
 
 std::size_t MetalCanvasPass::lensAllocations() const {
     return lens_ ? static_cast<platform::MetalLens*>(lens_.get())->allocations() : 0;
+}
+
+void MetalCanvasPass::passPreExecute(Ogre::CompositorPass* pass) {
+    if (pending_ || !focus_ || !lensFrame_ || width_ <= 0 || height_ <= 0) return;
+    if (pass->getType() != Ogre::PASS_SCENE) return;
+    const auto* def = static_cast<const Ogre::CompositorPassSceneDef*>(pass->getDefinition());
+    if (def->mFirstRQ != firstperson::kQueue) return;   // the first-person pass, over the world frame
+    try {
+        const float strength = focus_();
+        if (strength <= 0) return;
+        Ogre::TextureGpu* frame = lensFrame_();
+        id<MTLTexture> target = frame ? static_cast<Ogre::MetalTextureGpu*>(frame)->getFinalTextureName() : nil;
+        if (!target) return;
+        Ogre::MetalDevice* device = nullptr;
+        window_.getCustomAttribute("MetalDevice", &device);
+        Ogre::Root::getSingleton().getRenderSystem()->endRenderPassDescriptor();
+        if (!lens_) lens_ = std::make_shared<platform::MetalLens>();
+        static_cast<platform::MetalLens*>(lens_.get())->focus((__bridge void*)device->mDevice,
+            (__bridge void*)device->mCurrentCommandBuffer, (__bridge void*)target, strength, width_, height_);
+    } catch (...) {
+        if (!pending_) pending_ = std::current_exception();
+    }
 }
 
 void MetalCanvasPass::drawLens() {

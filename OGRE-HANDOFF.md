@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05a–d are complete. Next eligible: F05e, F06, F07, F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05 (a–e) is complete. Next eligible: F06, F07, F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1117,3 +1117,14 @@ Lightning under night vision: legacy paints the flash into the picture before th
 The white-out is a Canvas overlay (`Game::drawFlashOverlay`) inside `drawHUD`, so the OGRE path already drew it; nothing in the renderer changed. New screenshot option, both builds: `--flashbang` sets one off 150 units ahead at the start (`Game::flashbangForShot`).
 
 **Evidence.** Captures (layout 0, seed 1, A06 camera, day, `--fixed-step --flashbang`), A10 luma legacy / OGRE: 60 frames after 252.0 / 252.0, 150 frames 231.9 / 238.6 (1.029), 300 frames 120.1 / 115.0 (0.958): fully white, then fading as `blindT` runs down. At 5 frames both are a flat fill, but legacy's world frame is not up yet (28 against 101). OGRE looks a little more washed out mid-fade: the Canvas blends in linear light on the sRGB target (F04). [Captures](docs/ogre/F05d-flashbang.jpg). Headless: `flashbang_screenshot_option_blinds_the_player`.
+
+## F05e · Aiming · 2026-11-23
+
+Three legacy effects tied to the sights:
+- **The lens's vignette closing in when aimed** was already in `lens::params` (F05a); checked here with `--aim --lens 2`.
+- **The old screen vignette with the lens optics off.** Legacy paints it on the Canvas under the gun (`applyVignette`), tighter and darker down the sights. `Game::screenVignette` (GameView.cpp) gives its numbers and says when legacy draws it (optics off, no night vision); `applyVignette` uses it. On Metal `OgreWorld::setVignette` builds the same 24 x 128 ring mesh in the first-person camera's screen space, in the first-person pass under the held item (sub-group 0, with the smoke veil), raising each corner's cover to `1 - (1 - a)^2.2` so black over the linear-light frame darkens a display value as legacy's blend does. It is rebuilt only when its numbers or the first-person lens change. `syncWorld` sets it each frame.
+- **The aim focus.** Legacy blurs its world picture outside the sight picture while aiming (`applyAimFocus`: 4 x 4 averages at quarter size, two 3-tap box passes each way, blended by a smoothstep from 0.3 to 0.85 half screens, `ads x 0.6`), before the gun is drawn. `MetalCanvasPass::passPreExecute` runs `MetalLens::focus` on the world frame just before the first-person pass, so the gun stays sharp. `Game::aimFocusStrength` gives the strength. Legacy blurs only its GPU world frame (sprites drawn later stay sharp); on Metal the soldiers and effects are in the world frame and soften with it.
+
+**Evidence.** Game captures (layout 0, seed 1, A06 camera, day), A10 luma legacy / OGRE: lens off from the hip 0.958 (F04a without the vignette: 1.125), lens off aimed 0.923, lens full aimed 0.959. Fine detail over the left of the view (crate and building) when aimed with the lens off: legacy falls from 2.15 to 0.55 (x 0.26), OGRE from 2.92 to 0.69 (x 0.24). [Captures](docs/ogre/F05e-ads.jpg). Headless: `screen_vignette_and_aim_focus_follow_the_sights_and_the_lens`. `--lens-check`, `--gun-check` and `--transparency-check` still pass.
+
+**F05 is complete** (F05a–e).
