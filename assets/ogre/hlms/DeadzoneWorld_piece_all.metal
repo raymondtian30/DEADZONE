@@ -36,5 +36,6 @@
     float4 dzWet; // wet, rain, lamp count, fog glow
     float4 dzLampPos[32]; // game xyz, reach (negative: a room light)
     float4 dzLampCol[32]; // rgb
+    float4 dzLook; // x: 1 sum legacy's light terms before linearising (F04a); yzw spare
 @end
 @end

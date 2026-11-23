@@ -357,6 +357,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [x] **F02f** Mist banks and lamp dust (legacy's veil pass: `Game::addAtmosphere`), as `world/veil` in the dynamic mesh. [Captures](docs/ogre/F02f-mist.jpg).
 - [x] **F03** Port glass/water custom material behavior → alpha, reflection and fog interactions verified in one fixture each. `--glass-check`, [captures](docs/ogre/F03-glass.jpg).
 - [x] **F04** Define linear lighting, HDR exposure and output conversion → a reference ramp detects missing/double gamma conversion. [Record](docs/ogre/F04-colour.md), `--ramp-check`.
+  - [x] **F04a** Sum legacy's light terms before linearising them (W07 deferred this to F04): sunlit and lamp-lit ground came out much darker than legacy.
 - [ ] **F05 — repeat per lens/NVG/flash/ADS effect** Port one compositor effect → capture and toggle/lifetime checks recorded.
 - [ ] **F06 — repeat per custom shader on Linux** Implement/compile the chosen backend equivalent → output compared with the accepted Metal fixture.
 - [ ] **F07** Obtain a shader/compositor subagent review → output encoding, pass order, sampling and shader-language parity checked.

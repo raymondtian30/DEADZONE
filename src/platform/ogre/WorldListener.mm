@@ -109,7 +109,7 @@ void WorldListener::preparePassHash(const Ogre::CompositorShadowNode*, bool cast
 
 uint32_t WorldListener::getPassBufferSize(const Ogre::CompositorShadowNode*, bool casterPass, bool,
                                           Ogre::SceneManager*) const {
-    return casterPass ? 0u : uint32_t((12 + worldfog::kFloats + 12 + worldsky::kFloats + worldwet::kFloats) * sizeof(float));
+    return casterPass ? 0u : uint32_t((12 + worldfog::kFloats + 12 + worldsky::kFloats + worldwet::kFloats + 4) * sizeof(float));
 }
 
 float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool casterPass, bool,
@@ -139,7 +139,10 @@ float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool 
         *p++ = eye_[i++];
     }
     p = worldsky::pack(sky_, p);   // dzSkyTop, dzSkyHorizon, dzSkyMisc (F02a)
-    return std::copy_n(wet_, worldwet::kFloats, p);   // dzWet, dzLampPos, dzLampCol (F02d/e)
+    p = std::copy_n(wet_, worldwet::kFloats, p);   // dzWet, dzLampPos, dzLampCol (F02d/e)
+    *p++ = lightSum_ ? 1.0f : 0.0f;   // dzLook (F04a)
+    *p++ = 0, *p++ = 0, *p++ = 0;
+    return p;
 }
 
 void WorldListener::hlmsTypeChanged(bool casterPass, Ogre::CommandBuffer* commandBuffer, const Ogre::HlmsDatablock*,

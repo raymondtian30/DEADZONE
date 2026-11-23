@@ -1050,3 +1050,21 @@ The world piece now does legacy's glass and water (kMainFs, mats 15 and 17), in 
 - `build/fpsgame-ogre --ramp-check build/f04/ramp.png` ([capture](docs/ogre/F04-ramp.jpg)): 32 grey steps as world effect geometry and through the Canvas. Every step reads back exactly (worst 0 levels on both paths). A missing decode (128 → 188) or a doubled one (128 → 55) would be at least 5 levels off mid-ramp, and the check fails beyond 1.
 - The held item and the Canvas already decoded exactly (`OgreGun.mm srgbToLinear`, `MetalCanvas.mm`).
 - `--effects-check`, `--transparency-check` and `--ground-mark-check` still exit 0. Headless: `ogre_colour_ramp_tells_missing_and_doubled_conversions_apart`.
+
+## F04a · Legacy's light sum · 2026-11-23
+
+Found while comparing the F05 lens captures: with the lens off, OGRE's day ground was grey where legacy's is near white, and lamp-lit ground at night was dim. W07 linearised each legacy light term on its own (`x^2.2`) and let PBS add them; legacy adds them in display values. Where two terms overlap that is far darker (sky 0.3 + lamp 0.5: 0.61 linear in legacy, 0.29 here). W07 left this to F04.
+
+The world piece now adds, on opaque level pixels, `albedo x (lin(A + S + L) - (ambient + lin(sun) N.L shadow + lin(lamps)))`: legacy's display-space sum of sky light (hemisphere, zone light, room light indoors, corner occlusion), sun (N.L and shadow) and lamps plus torch, linearised, less what PBS added. PBS's highlights stay. A pass-buffer flag (`dzLook.x`, `OgreWorld::setLegacyLightSum`) turns it on for the game only, so the W-phase fixtures keep their recorded numbers. [F04 record](docs/ogre/F04-colour.md) updated.
+
+**Evidence.** Game captures with the lens off (`--lens 0`), layout 0, seed 1, A06 camera, A10 luma legacy / OGRE, full frame (below the skyline):
+
+| Case | Before (F03) | F04a |
+|---|---|---|
+| Day clear | 0.943 (0.852) | 1.125 (1.086) |
+| Dusk clear | 0.952 lens off (0.855) | 1.137 (1.116) |
+| Night clear | 0.883 lens off (0.842) | 1.122 (1.117) |
+| Day fog | — | 1.128 (1.085) |
+| Day rain | — | 1.127 (1.083) |
+
+OGRE is now a little brighter than legacy everywhere, by about the darkening of legacy's lens-off canvas vignette (`applyVignette`), which the OGRE path does not draw yet (F05e). The ground matches by eye: white pavement by day, lamp pools at night. `--fog-check`, `--glass-check`, `--wet-check` and `--light-check` still exit 0.

@@ -34,6 +34,8 @@ public:
     // F01: the game's height fog. Off unless set: fixtures that compare colours were recorded without it; the game
     // (main.mm) turns it on, and W08 times frames both ways.
     void setFog(bool enabled) { fogOn_ = enabled; }
+    // F04a: sum legacy's light terms before linearising them (docs/ogre/F04-colour.md). Off unless set, like the fog.
+    void setLegacyLightSum(bool enabled) { lightSum_ = enabled; }
     size_t uploads() const { return uploads_; }
 
     uint16_t getNumExtraPassTextures(const Ogre::HlmsPropertyVec& properties, bool casterPass) const override;
@@ -66,7 +68,7 @@ private:
     worldsky::Params sky_{};
     float eye_[3]{};   // game space (F02c)
     float wet_[worldwet::kFloats]{};   // F02d/e
-    bool fogOn_ = false;
+    bool fogOn_ = false, lightSum_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
     size_t uploads_ = 0;
 };

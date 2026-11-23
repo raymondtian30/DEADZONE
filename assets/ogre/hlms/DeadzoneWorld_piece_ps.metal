@@ -402,6 +402,28 @@
         dzSkyPixel = true;
     }
     @end
+    @property( dz_grids && hlms_colour && hlms_uv_count1 && !hlms_alphablend && !alpha_test_shadow_caster_only )
+    if (!dzSkyPixel && passBuf.dzLook.x > 0.5) {
+        // F04a: legacy sums its light terms in display values and then multiplies the albedo; W07 linearised each
+        // term on its own and PBS adds them, which is far darker wherever two overlap (sun and sky by day, a lamp
+        // and the sky by night: 0.3 + 0.5 is 0.61 linear, not 0.07 + 0.22). Add back the difference on the albedo:
+        // legacy's sum, linearised, less the terms PBS added. PBS's highlights stay as they are.
+        const float3 n = normalize(float3(pixelData.normal));
+        const float3 nw = passBuf.dzViewX.xyz * n.x + passBuf.dzViewY.xyz * n.y + passBuf.dzViewZ.xyz * n.z;
+        const float ndl = max(dot(nw, passBuf.dzSun.xyz), 0.0);
+        float sh = 1.0;
+        @property( hlms_lights_directional && hlms_num_shadow_map_lights )
+        sh = float(fShadow);
+        @end
+        const float3 ambOut = pow(max(passBuf.ambientUpperHemi.xyz, 0.0), float3(1.0 / 2.2));
+        const float3 amb = mix(ambOut, passBuf.dzRoomTorch.rgb * dzZone.b, dzZone.r) * (0.62 + 0.38 * nw.y) * dzZone.g * dzAO;
+        const float3 sun = passBuf.dzSunCol.rgb * ndl * sh;
+        const float3 legacySum = dzLinear(max(amb + sun + dzLocal, 0.0));
+        const float3 pbsSum = float3(pixelData.envColourD) + dzLinear(passBuf.dzSunCol.rgb) * ndl * sh + dzLinear(dzLocal);
+        const float3 albLin = float3(pixelData.diffuse.xyz) / max(float3(material.kD.xyz), float3(1e-4));
+        outPs_colour0.xyz = midf3_c(max(float3(outPs_colour0.xyz) + albLin * (legacySum - pbsSum), 0.0));
+    }
+    @end
     @property( hlms_colour && hlms_uv_count1 )
     if (!dzSkyPixel && ((uint(inPs.dzMat) & 63u) == 15u || (uint(inPs.dzMat) & 63u) == 17u)) {
         // F03: glass (15) and water (17) mirror the sky, as legacy's kMainFs: half the lit colour, mixed toward the sky

@@ -99,6 +99,7 @@ public:
     // F02a: legacy's sky behind the level (off until set, like the fog: fixtures keep their plain clear colour).
     void setSky(bool shown);
     void setFog(bool enabled) { grids_.setFog(enabled); }   // F01: the height fog (off until set)
+    void setLegacyLightSum(bool enabled) { grids_.setLegacyLightSum(enabled); }   // F04a (off until set)
     size_t gridUploads() const { return grids_.uploads(); }
 
     struct Stats {
