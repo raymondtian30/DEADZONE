@@ -56,6 +56,7 @@
 #include "platform/ogre/WorldLighting.h"
 #include "platform/ogre/WorldFog.h"
 #include "platform/ogre/WorldSky.h"
+#include "platform/ogre/WorldWet.h"
 #include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
@@ -13521,6 +13522,35 @@ TEST(ogre_rain_drops_and_rings_become_effect_geometry_out_of_doors) {
     for (const auto& v : mesh.v) CHECK(int(v.mat + 0.5f) == w3d::kEffect && v.glow == 0);
     // Streaks hang between the drop's height and a frame's fall above it, never under the ground.
     for (const auto& v : mesh.v) CHECK(v.z > -1 && v.z < 3.0 * 170);
+}
+
+// ---- F02d/e: wet ground and lamp glow inputs for the OGRE world pieces (platform/ogre/WorldWet.h)
+TEST(ogre_wet_ground_inputs_carry_every_lamp_and_the_puddles_stay_on_the_ground) {
+    w3d::View v;
+    v.wet = true;
+    v.rain = 0.55f;
+    v.fogGlow = 0.4f;
+    for (int i = 0; i < 40; ++i) v.lights.push_back({float(i), float(2 * i), 150, i % 2 ? -300.0f : 450.0f, 1, 0.5f, 0.25f});
+    std::vector<float> buf(worldwet::kFloats + 1, -9);
+    CHECK(worldwet::pack(v, buf.data()) == buf.data() + worldwet::kFloats && buf.back() == -9);
+    CHECK(buf[0] == 1 && buf[1] == 0.55f && buf[2] == 32 && buf[3] == 0.4f);   // legacy's 32-light limit
+    CHECK(buf[4 + 4 * 5] == 5 && buf[4 + 4 * 5 + 1] == 10 && buf[4 + 4 * 5 + 3] == -300);   // room lights keep the sign
+    CHECK(buf[4 + 4 * 32 + 4 * 7] == 1 && buf[4 + 4 * 32 + 4 * 7 + 2] == 0.25f);
+    v.lights.resize(3);
+    v.wet = false;
+    worldwet::pack(v, buf.data());
+    CHECK(buf[0] == 0 && buf[2] == 3 && buf[4 + 4 * 3 + 3] == 0);   // unused lamps cleared
+    // Puddles: none off the ground, some but not everywhere on it, and the same as legacy's noise threshold.
+    int wet = 0, dry = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const float x = float(i % 80) * 37.0f, y = float(i / 80) * 41.0f;
+        const float p = worldwet::puddle(x, y, 0.5f);
+        CHECK(p >= 0 && p <= 1);
+        CHECK(worldwet::puddle(x, y, 40) == 0 && worldwet::puddle(x, y, -5) == 0);
+        wet += p > 0.5f;
+        dry += p == 0;
+    }
+    CHECK(wet > 100 && dry > 1000);
 }
 
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)

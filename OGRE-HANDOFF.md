@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02a–c are complete. Next eligible: F02d–f (wet surfaces, lamp glow, mist), F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02a–d are complete. Next eligible: F02e–f (lamp glow, mist), F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -996,3 +996,12 @@ Legacy rain has three parts; the Metal frame had none.
 - Headless: `ogre_rain_drops_and_rings_become_effect_geometry_out_of_doors` (no rain in clear weather, drop and ring ranges, one quad per drop ahead and 14 per ring, all effect material, heights in range).
 
 **Limits.** The sheet columns hash a sine of world-scaled arguments; on Metal and on legacy's GL they agree only as far as the GPU's sine does (same machine: the streak pattern matches). The drops' screen-space wind slant is approximated by a world offset along the view's right axis.
+
+## F02d · Wet ground · 2026-11-23
+
+`dzWetGround` (world piece) is legacy's wet branch: on ground-facing surfaces out of doors (zone not indoor; leaf cards excluded), in display space before the fog: darker by up to 38 %, puddles from legacy's two-scale noise on the ground (z between -0.1 and 2: car roofs and crates get wet, not puddles), the bump normal smoothed by the water, rain ripples within 700 units (`View::rain`, `dzRipples`), Fresnel reflection of the sky gradient, every street lamp within three reaches (sharper on puddles) and the sun's glint scaled by its shadow and `sunShadow`. `WorldWet.h` packs the wet flag, rain, fog glow and all 32 lamps (position, reach with legacy's room-light sign, colour) into the pass buffer: OGRE's clustered list holds only a pixel's own cluster, and a puddle mirrors lamps far outside it. Pass buffer 192 → 720 bytes.
+
+**Evidence.**
+- `build/fpsgame-ogre --wet-check build/f02/wet`: an asphalt ground at night under one street lamp 700 units ahead. Wet against dry: the ground changes by a mean 4.5 levels out of doors and 0 with every zone indoors. The brightest gained ground column of the wet frame is 599 px, under the lamp's 600 px.
+- Game captures (layout 0, seed 1, A06 camera): A10 luma below the skyline, legacy / OGRE: rain 70.97 / 70.09 = 0.988 (F02c: 1.034), storm 57.37 / 59.23 = 1.032 (F02c: 1.088). Full frame: rain 1.063, storm 1.089, night rain 0.856. [Captures](docs/ogre/F02d-wet.jpg).
+- Headless: `ogre_wet_ground_inputs_carry_every_lamp_and_the_puddles_stay_on_the_ground` (pass-buffer layout, the 32-lamp limit, room-light sign, cleared slots, puddles only on the ground).

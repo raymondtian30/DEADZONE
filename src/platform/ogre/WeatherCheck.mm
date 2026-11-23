@@ -283,4 +283,69 @@ void checkRain(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
         throw std::runtime_error("F02c rain check failed");
     std::cout << "F02c rain check passed\n";
 }
+
+void checkWet(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    w3d::MeshData mesh;
+    mesh.box(0, 0, -8, 4000, 4000, 0, 0x8a8a8a, w3d::kAsphalt, 0, false);
+    world.setStatic(mesh);
+    world.setFog(true);
+    world.setSky(true);
+    w3d::View view;
+    view.ex = 2000, view.ey = 2000, view.ez = 85, view.yaw = 0, view.pitch = -0.12;
+    const float top[] = {0.03f, 0.05f, 0.11f}, hor[] = {0.09f, 0.11f, 0.18f}, sun[] = {0.12f, 0.13f, 0.18f};
+    std::copy_n(top, 3, view.skyTop), std::copy_n(hor, 3, view.skyHorizon), std::copy_n(sun, 3, view.sunCol);
+    std::fill_n(view.ambOut, 3, 0.18f);
+    view.sunShadow = 0;
+    view.sunDisc = false;
+    view.fogPerUnit = 0.00005f;
+    // A street lamp 700 units ahead, 200 up.
+    view.lights.push_back({2700, 2000, 200, 450, 1.0f, 0.85f, 0.6f});
+    view.time = 2;
+    auto zones = [&](bool indoor) {
+        std::vector<uint32_t> grid(40 * 80, indoor ? 0xffffffffu : 0xffffff00u);
+        world.setZones(grid.data(), 40, 80, 100);
+    };
+    Image frames[4];
+    const char* names[] = {"dry", "wet", "dry-indoors", "wet-indoors"};
+    for (int i = 0; i < 4; ++i) {
+        zones(i >= 2);
+        view.wet = i % 2 == 1;
+        view.rain = view.wet ? 0.5f : 0;
+        world.setCamera(view);
+        frames[i] = frame(root, window);
+        save(frames[i], directory + "/" + names[i] + ".png");
+    }
+    const double scale = double(frames[0].width) / view.w;
+    double lampX = 0, lampY = 0;
+    ogrespace::ogrePixel(view, 2700, 2000, 200, lampX, lampY);
+    auto diff = [&](const Image& a, const Image& b) {
+        double sum = 0;
+        size_t n = 0;
+        for (int y = 0; y < a.height; y += 2)
+            for (int x = 0; x < a.width; x += 2) {
+                if (pixelRay(view, scale, x, y).y > -0.02) continue;   // the ground only
+                const size_t at = (size_t(y) * a.width + x) * 4;
+                for (int c = 0; c < 3; ++c) sum += std::abs(int(a.pixels[at + c]) - int(b.pixels[at + c]));
+                n += 3;
+            }
+        return sum / std::max<size_t>(1, n);
+    };
+    const double outdoors = diff(frames[1], frames[0]), indoors = diff(frames[3], frames[2]);
+    // The lamp's reflection: in the wet frame, the brightest ground column (summed brightness gain over the dry frame)
+    // lies under the lamp.
+    std::vector<double> gain(size_t(frames[0].width), 0);
+    for (int y = 0; y < frames[0].height; ++y)
+        for (int x = 0; x < frames[0].width; ++x) {
+            if (pixelRay(view, scale, x, y).y > -0.02) continue;
+            const size_t at = (size_t(y) * frames[0].width + x) * 4;
+            gain[size_t(x)] += std::max(0, int(frames[1].pixels[at]) - int(frames[0].pixels[at]) + 40);
+        }
+    const int brightest = int(std::max_element(gain.begin(), gain.end()) - gain.begin());
+    const double offBy = std::abs(brightest / scale - lampX);
+    std::cout << "F02d wet check: ground changes by a mean " << outdoors << " levels out of doors, " << indoors
+              << " indoors; brightest wet column " << brightest / scale << " px, lamp at " << lampX << " px\n";
+    if (outdoors < 4 || indoors > 0.5 || offBy > 40) throw std::runtime_error("F02d wet check failed");
+    std::cout << "F02d wet check passed\n";
+}
 } // namespace platform

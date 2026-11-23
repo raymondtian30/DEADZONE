@@ -32,5 +32,9 @@
     float4 dzSkyTop; // rgb (display), stars on
     float4 dzSkyHorizon; // rgb (display), sun disc on
     float4 dzSkyMisc; // clouds, time, cloud time, rain sheet
+    // F02d/e (platform/ogre/WorldWet.h): wet ground and lamp glow.
+    float4 dzWet; // wet, rain, lamp count, fog glow
+    float4 dzLampPos[32]; // game xyz, reach (negative: a room light)
+    float4 dzLampCol[32]; // rgb
 @end
 @end

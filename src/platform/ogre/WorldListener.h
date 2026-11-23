@@ -8,6 +8,7 @@
 #include "gfx/World3D.h"
 #include "WorldFog.h"
 #include "WorldSky.h"
+#include "WorldWet.h"
 
 #include <cstdint>
 #include <vector>
@@ -64,6 +65,7 @@ private:
     worldfog::Params fog_{};
     worldsky::Params sky_{};
     float eye_[3]{};   // game space (F02c)
+    float wet_[worldwet::kFloats]{};   // F02d/e
     bool fogOn_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
     size_t uploads_ = 0;

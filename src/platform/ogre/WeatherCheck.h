@@ -15,4 +15,6 @@ void checkFog(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directo
 void checkSky(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 // F02c: rain sheets on the level and the sky; none in the air inside a building (the zone grid's indoor flag).
 void checkRain(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
+// F02d: wet ground at night under a street lamp: darker and glossy outdoors, the lamp mirrored below it; dry indoors.
+void checkWet(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 }

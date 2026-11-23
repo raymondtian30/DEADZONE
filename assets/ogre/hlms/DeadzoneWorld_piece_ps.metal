@@ -62,6 +62,62 @@
         }
         return acc;
     }
+    // F02d: legacy's wet ground (World3D.cpp kMainFs). In and out in display space, game axes. Raindrops landing on
+    // standing water ring it: the tilt they give the surface.
+    float2 dzRipples(float2 p, float t) {
+        float2 acc = float2(0.0);
+        const float2 base = floor(p);
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                const float2 c = base + float2(float(i), float(j));
+                const float h = dzHash(c);
+                const float2 ctr = c + float2(dzHash(c + 17.0), dzHash(c + 31.0));
+                const float ph = fract(t * (0.9 + 0.5 * h) + h * 7.0);
+                const float2 d = p - ctr;
+                const float r = length(d);
+                const float rr = ph * 0.85;
+                const float w = (1.0 - ph) * (1.0 - smoothstep(0.0, 0.14, abs(r - rr)));
+                acc += (r > 0.001 ? d / r : float2(0.0)) * w * sin((r - rr) * 45.0);
+            }
+        }
+        return acc;
+    }
+    float3 dzSkyAt(float3 d, constant PassBuffer &passBuf) {
+        return mix(passBuf.dzSkyHorizon.rgb, passBuf.dzSkyTop.rgb, sqrt(clamp(d.z, 0.0, 1.0)));
+    }
+    float3 dzWetGround(float3 col, float3 P, float3 N, float3 Np, float3 eye, float sh, constant PassBuffer &passBuf) {
+        const float vDist = length(P - eye);
+        const float3 V = (eye - P) / max(vDist, 0.001);
+        const float3 L = float3(passBuf.dzSun.x, passBuf.dzSun.z, passBuf.dzSun.y);
+        const float low = dzNoise(P.xy * 0.0035) * 0.7 + dzNoise(P.xy * 0.017) * 0.3;
+        const bool onGround = P.z < 2.0 && P.z > -0.1;   // (car roofs and crate tops get wet, not puddles)
+        const float puddle = onGround ? smoothstep(0.52, 0.68, low) : 0.0;
+        float3 Nw = normalize(mix(Np, N, 0.55 + 0.4 * puddle));
+        const float rippleK = passBuf.dzWet.y * (1.0 - smoothstep(250.0, 700.0, vDist));
+        if (rippleK > 0.0) {
+            const float2 rp = dzRipples(P.xy * 0.06, passBuf.dzSkyMisc.y) * rippleK;
+            Nw = normalize(Nw + float3(rp * (0.18 + 0.5 * puddle), 0.0));
+        }
+        const float3 r = reflect(-V, Nw);
+        const float fres = 0.03 + 0.97 * pow(1.0 - max(dot(Nw, V), 0.0), 5.0);
+        const float wetK = 0.6 + 0.4 * puddle;
+        col *= 1.0 - 0.38 * wetK;
+        float3 refl = dzSkyAt(r, passBuf) * (0.55 + 0.45 * puddle);
+        const float sharp = mix(70.0, 900.0, puddle);
+        const int lamps = int(passBuf.dzWet.z);
+        for (int i = 0; i < lamps; i++) {
+            const float4 lp = passBuf.dzLampPos[i];
+            if (lp.w < 0.0) continue;   // room lights do not reach the street
+            const float3 d = lp.xyz - P;
+            const float dist = length(d);
+            const float reach = lp.w * 3.0;
+            if (dist > reach) continue;
+            const float near = 1.0 - dist / reach;
+            refl += passBuf.dzLampCol[i].rgb * pow(max(dot(r, d / max(dist, 0.001)), 0.0), sharp) * near * (3.0 + 6.0 * puddle);
+        }
+        refl += passBuf.dzSunCol.rgb * pow(max(dot(r, L), 0.0), sharp) * sh * 4.0 * passBuf.dzGrid1.z;   // no glint off a hidden sun
+        return col + refl * fres * wetK * 1.5;
+    }
     float3 dzSky(float3 ray, constant PassBuffer &passBuf) {
         const float3 d = float3(ray.x, ray.z, ray.y);   // game axes
         float3 col = mix(passBuf.dzSkyHorizon.rgb, passBuf.dzSkyTop.rgb, sqrt(clamp(d.z, 0.0, 1.0)));
@@ -357,7 +413,23 @@
         dzCover = max(float(outPs_colour0.w), 0.001);
         @end
         const float3 lin = max(float3(outPs_colour0.xyz) / dzCover, 0.0);
-        const float3 enc = select(1.055 * pow(lin, float3(1.0 / 2.4)) - 0.055, 12.92 * lin, lin <= 0.0031308);
+        float3 enc = select(1.055 * pow(lin, float3(1.0 / 2.4)) - 0.055, 12.92 * lin, lin <= 0.0031308);
+        @property( hlms_colour && hlms_uv_count1 && !alpha_test_shadow_caster_only )
+        if (passBuf.dzWet.x > 0.5) {
+            // F02d: wet ground out of doors, before the fog (legacy's order). Leaf cards stay dry.
+            const float3 dzN = normalize(inPs.dzNormal);
+            if (dzN.z > 0.7 && dzZone.r < 0.5) {
+                const float3 nv = float3(pixelData.normal);
+                const float3 nw = passBuf.dzViewX.xyz * nv.x + passBuf.dzViewY.xyz * nv.y + passBuf.dzViewZ.xyz * nv.z;
+                float dzSh = 1.0;
+                @property( hlms_lights_directional && hlms_num_shadow_map_lights )
+                dzSh = float(fShadow);
+                @end
+                enc = dzWetGround(enc, inPs.dzPositionDetile.xyz, dzN, normalize(nw.xzy),
+                                  float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w), dzSh, passBuf);
+            }
+        }
+        @end
         float3 res = mix(enc, fogC, fogA);
         @property( hlms_colour && hlms_uv_count1 )
         if (passBuf.dzSkyMisc.w > 0.0) {
