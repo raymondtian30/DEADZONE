@@ -20,4 +20,7 @@ void checkWet(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directo
 // F02e: a street lamp in the haze in front of a wall: glow round it with View::fogGlow, none without, none for a room
 // light, and none where the wall stands in front of the lamp.
 void checkGlow(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
+// F03: a black pane at an angle over a dark and a bright wall, and a black pool: each pixel's cover and colour (the sky
+// mirrored by legacy's Fresnel term), then the same with fog, against the formulas in C++.
+void checkGlass(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 }

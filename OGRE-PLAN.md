@@ -355,7 +355,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [x] **F02d** Wet surfaces: darker ground, puddles, sky and lamp reflections, rain ripples (`View::wet`, `rain`). `WorldWet.h`, `--wet-check`, [captures](docs/ogre/F02d-wet.jpg).
   - [x] **F02e** Lamp glow in the haze (`View::fogGlow`). `--glow-check`, [captures](docs/ogre/F02e-glow.jpg).
   - [x] **F02f** Mist banks and lamp dust (legacy's veil pass: `Game::addAtmosphere`), as `world/veil` in the dynamic mesh. [Captures](docs/ogre/F02f-mist.jpg).
-- [ ] **F03** Port glass/water custom material behavior → alpha, reflection and fog interactions verified in one fixture each.
+- [x] **F03** Port glass/water custom material behavior → alpha, reflection and fog interactions verified in one fixture each. `--glass-check`, [captures](docs/ogre/F03-glass.jpg).
 - [ ] **F04** Define linear lighting, HDR exposure and output conversion → a reference ramp detects missing/double gamma conversion.
 - [ ] **F05 — repeat per lens/NVG/flash/ADS effect** Port one compositor effect → capture and toggle/lifetime checks recorded.
 - [ ] **F06 — repeat per custom shader on Linux** Implement/compile the chosen backend equivalent → output compared with the accepted Metal fixture.

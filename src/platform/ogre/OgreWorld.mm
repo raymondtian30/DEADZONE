@@ -232,7 +232,8 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         db->setMacroblock(depth);
     } else if (name == "world/glass") {
         db->setRoughness(0.05f);
-        db->setTransparency(0.35f, Ogre::HlmsPbsDatablock::Transparent);
+        // F03: straight alpha; the world piece sets each pixel's cover and colour as legacy's glass pass.
+        db->setTransparency(1.0f, Ogre::HlmsPbsDatablock::Fade);
         // E06: as in legacy, panes blend without writing depth, so a pane behind another pane (and a pane's far
         // face) still shows. Panes draw between the effects behind glass and the rest; see kGlassSubGroup.
         auto blended = noCull();

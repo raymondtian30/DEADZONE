@@ -883,7 +883,7 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
         int band[2][2] = {{0, 0}, {0, 0}};   // [particle, tracer][left, right]
         int total(int b) const { return band[b][0] + band[b][1]; }
     };
-    auto changed = [](const Image& image, const Image& base, const std::string& file) {
+    auto changed = [](const Image& image, const Image& base, const std::string& file, int threshold = 8) {
         if (!file.empty() && !StbImages().writePng(file, image)) throw std::runtime_error("Could not save capture");
         Count c;
         for (int y = 0; y < image.height; ++y)
@@ -891,11 +891,17 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
                 const size_t i = 4 * (y * image.width + x);
                 int diff = 0;
                 for (size_t k = i; k < i + 3; ++k) diff = std::max(diff, std::abs(int(image.pixels[k]) - base.pixels[k]));
-                if (diff >= 8) ++c.band[y < image.height / 2 ? 0 : 1][x < image.width / 2 ? 0 : 1];
+                if (diff >= threshold) ++c.band[y < image.height / 2 ? 0 : 1][x < image.width / 2 ? 0 : 1];
             }
         return c;
     };
-    auto pane = [](w3d::MeshData& m, float x) { m.box(x, -400, -40, x + 2, 400, 160, 0x9fc8d8, w3d::kGlass, 0, false); };
+    // F03: one face toward the eye. Glass now takes legacy's cover (0.22 head on); a 2-unit box's far face, seen from
+    // behind its outward normal, is a near-opaque mirror as in legacy, and would hide what these cases sort.
+    auto pane = [](w3d::MeshData& m, float x) {
+        const float n[3] = {-1, 0, 0};
+        const float a[3] = {x, -400, -40}, b[3] = {x, 400, -40}, c[3] = {x, 400, 160}, d[3] = {x, -400, 160};
+        m.quad(a, b, c, d, n, 0x9fc8d8, w3d::kGlass);
+    };
     // One particle and one tracer per call; z in world units.
     // behind: the game's glassOnRay verdict for the main particle and tracer (Game::appendWorldEffects).
     auto effects = [](const w3d::View& view, double py, double pz, bool crossing, bool behind, bool wide = false) {
@@ -935,8 +941,10 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
         return std::to_string(c[0]) + "," + std::to_string(c[1]) + "," + std::to_string(c[2]);
     };
     const auto clearGreen = [&] { return clearCentre[1]; };
+    // F03: legacy's head-on cover is 0.22 (it was a fixed 0.35): a pane in front takes the clear green down 24 levels
+    // (OGRE blends in linear light), an effect drawn before it keeps it within 2.
     auto tint = [&](const std::string& name, const std::array<int, 3>& c) {
-        const bool pass = c[1] <= clearGreen() - 30;
+        const bool pass = c[1] <= clearGreen() - 15;
         ok = ok && pass;
         if (!pass) std::cout << name << " particle not tinted by the pane in front of it  FAIL\n";
     };
@@ -963,7 +971,7 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
     if (clear.total(0) < 50 || clear.total(1) < 50) throw std::runtime_error("Missing reference effects");
     const Count clearCross = changed(frame(effects(view, -25, 70, true, false)), empty, "");
     // tinted: the effects are behind glass (the game's verdict), so the pane draws over them and the particle takes
-    // its tint (green at least 30 below clear). Otherwise the pane draws first and the particle keeps its clear
+    // its tint (green at least 15 below clear). Otherwise the pane draws first and the particle keeps its clear
     // colour (green within 10). Without the sub-groups OGRE's item sort decides, which the pixel counts cannot see.
     struct Case { const char* name; std::vector<float> panes; bool crossing; double need; bool tinted; bool wide = false; };
     const Case cases[] = {
@@ -1026,7 +1034,7 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
             return int(image.pixels[4 * (size_t(py) * image.width + px) + 1]);
         };
         const int farGreen = at(300, -25), nearGreen = at(200, 25);
-        const bool pass = farGreen <= clearGreen() - 30 && nearGreen >= clearGreen() - 10;
+        const bool pass = farGreen <= clearGreen() - 15 && nearGreen >= clearGreen() - 10;
         ok = ok && pass;
         std::cout << "mixed: behind-glass particle green " << farGreen << ", front particle green " << nearGreen
                   << (pass ? "" : "  FAIL") << '\n';
@@ -1041,7 +1049,8 @@ void checkTransparency(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
         const auto single = frame({});
         world.setStatic(two);
         const auto both = frame({});
-        const Count c = changed(both, single, "");
+        // (A pale pane over a pale pane at 0.22 cover: a few levels, so any change counts.)
+        const Count c = changed(both, single, "", 1);
         const bool pass = c.total(0) + c.total(1) > single.width * single.height / 2;
         ok = ok && pass;
         std::cout << "second pane changed " << c.total(0) + c.total(1) << " of " << single.width * single.height

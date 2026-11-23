@@ -399,6 +399,33 @@
         dzSkyPixel = true;
     }
     @end
+    @property( hlms_colour && hlms_uv_count1 )
+    if (!dzSkyPixel && ((uint(inPs.dzMat) & 63u) == 15u || (uint(inPs.dzMat) & 63u) == 17u)) {
+        // F03: glass (15) and water (17) mirror the sky, as legacy's kMainFs: half the lit colour, mixed toward the sky
+        // gradient along the reflected ray (dimmer indoors) by a Fresnel term. A pane's cover rises from 0.22 head on
+        // toward a mirror at a glancing angle, and a lit window (glow) is nearly opaque. In display space, before the
+        // fog. (PBS's own highlight stays in the lit colour; legacy adds 2 x its sun highlight.)
+        const float3 n = normalize(float3(pixelData.normal));
+        const float3 v = normalize(-inPs.pos);
+        const float ndv = max(dot(n, v), 0.0);
+        const float3 rv = reflect(-v, n);
+        const float3 rw = passBuf.dzViewX.xyz * rv.x + passBuf.dzViewY.xyz * rv.y + passBuf.dzViewZ.xyz * rv.z;
+        const float3 sky = dzSkyAt(float3(rw.x, rw.z, rw.y), passBuf) * (0.4 + 0.6 * (1.0 - dzZone.r));
+        const float fres = 0.3 + 0.6 * pow(1.0 - ndv, 3.0);
+        // Legacy adds a lit window's glow after this mix, at full strength: take the piece's own glow term (preLights)
+        // out first.
+        const float3 glowLin = float3(pixelData.diffuse.xyz) * float(inPs.dzGlow) * 1.7;
+        const float3 lin = max(float3(outPs_colour0.xyz) - glowLin, 0.0);
+        const float3 enc = select(1.055 * pow(lin, float3(1.0 / 2.4)) - 0.055, 12.92 * lin, lin <= 0.0031308);
+        // Legacy: col += alb * glow * 1.7 in display values (alb: the albedo, here PBS's diffuse over kD).
+        const float3 albLin = max(float3(pixelData.diffuse.xyz) / max(float3(material.kD.xyz), float3(1e-4)), 0.0);
+        const float3 alb = select(1.055 * pow(albLin, float3(1.0 / 2.4)) - 0.055, 12.92 * albLin, albLin <= 0.0031308);
+        const float3 res = max(mix(enc * 0.5, sky, fres) + alb * float(inPs.dzGlow) * 1.7, 0.0);
+        outPs_colour0.xyz = midf3_c(select(pow((res + 0.055) / 1.055, float3(2.4)), res / 12.92, res <= 0.04045));
+        if ((uint(inPs.dzMat) & 63u) == 15u)
+            outPs_colour0.w = midf_c(clamp(0.22 + 0.6 * pow(1.0 - ndv, 3.0) + float(inPs.dzGlow) * 0.5, 0.0, 0.92));
+    }
+    @end
     // F01: legacy's height fog (World3D.cpp kMainFs; platform/ogre/WorldFog.h is the same in C++). Thicker near the
     // ground, brighter toward the sun, mixed in display space as legacy mixes. Effects stay unfogged, as legacy's.
     bool dzFogged = passBuf.dzSunCol.w > 0.5 && !dzSkyPixel;

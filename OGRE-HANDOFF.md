@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02 (a–f) are complete. Next eligible: F03, F04, F05, F06, F07, F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F03 are complete. Next eligible: F04, F05, F06, F07, F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1023,3 +1023,19 @@ Legacy draws `Game::addAtmosphere`'s veils (low mist banks in the open country a
 - Game captures in the open country of layout 0 at dusk in fog (`--pos 2950 1150 --yaw 3.14 --pitch -0.1 --lens 0`): A10 luma legacy / OGRE 92.78 / 99.97 = 1.077 (below the skyline 0.988). Against the same OGRE frame without veils, they change 2.9 % of the pixels (the low banks between the rocks). [Captures](docs/ogre/F02f-mist.jpg).
 
 **F02 is complete** (F02a–f).
+
+## F03 · Glass and water · 2026-11-23
+
+Before: `world/glass` was PBS Transparent at a fixed 0.35 with no sky in it; water (17) was a plain opaque PBS surface; lit windows were dull.
+
+The world piece now does legacy's glass and water (kMainFs, mats 15 and 17), in display space before the fog: half the lit colour mixed toward the sky gradient along the reflected ray (dimmed to 0.4 indoors) by `0.3 + 0.6 (1 - N.V)^3`. A pane's cover is `0.22 + 0.6 (1 - N.V)^3 + 0.5 glow` (at most 0.92), so panes are clear head on and mirrors at a glancing angle; like legacy, a pane's far face (seen against its outward normal) is a near-opaque mirror, which is what makes car windows pale. A lit window's glow is taken out of the PBS colour and added back after the mix at full strength in display values (albedo from PBS's diffuse over kD), as legacy adds it. `world/glass` is now Fade with transparency 1 (straight alpha), the piece sets each pixel's cover. PBS keeps its own highlight in the lit colour (legacy adds 2 x its sun highlight).
+
+**Evidence.**
+- `build/fpsgame-ogre --glass-check build/f03/glass` (sun off, so a black pane and a black pool show only the mirrored sky):
+  - Alpha and reflection: a pane turned 50 degrees over a dark and a bright wall gives each pixel's cover and colour in linear light. 21,626 pane pixels: cover off legacy's formula by a mean 0.004, colour by 1.3 levels (worst 3.4).
+  - Fog: the same pane with fog on: colour off `worldfog::apply` of the expected colour by 1.6 levels (worst 4.3). The fogged walls lose contrast, so the formula's cover recovers the colour there.
+  - Water: a black pool, compared in 48-pixel block means because the water's normal map ripples each pixel (as in legacy): 3.3 levels clear, 2.8 in fog (worst blocks 17 and 15, near the horizon).
+- `--transparency-check` (E06): its panes are now one camera-facing quad each (a 2-unit box's far face is a near-opaque mirror now, which hid what the cases sort). The tint threshold went from 30 to 15 levels below the clear green: at legacy's 0.22 head-on cover a pane in front takes the green from 255 to 231 (OGRE blends in linear light), an effect drawn before the pane stays at 254. The second-pane case counts any change (pale on pale at 0.22 is a few levels). Every case passes. `--effects-check`, `--floor-sprite-check`, `--billboard-check` and `--ground-mark-check` still exit 0.
+- Game captures (layout 0, seed 1, A06 camera): the car's windows mirror the dusk sky and the lit windows match legacy's ([captures](docs/ogre/F03-glass.jpg)). A10 luma legacy / OGRE: day 0.943, dusk 0.896, night 0.857.
+
+**Limits.** Glass blends in linear light where legacy blends in display values (F04). PBS's highlight replaces legacy's 2 x sun highlight on glass.

@@ -408,4 +408,169 @@ void checkGlow(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const s
     if (frontGlow < 10 || std::abs(hiddenGlow) > 1 || std::abs(roomGlow) > 1) throw std::runtime_error("F02e glow check failed");
     std::cout << "F02e glow check passed\n";
 }
+
+void checkGlass(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    world.setSky(true);
+    w3d::View view;
+    view.ex = 0, view.ey = 0, view.ez = 85, view.yaw = 0, view.pitch = -0.05;
+    std::fill_n(view.sunCol, 3, 0.0f);   // no sun highlight: a black pane shows only the mirrored sky
+    std::fill_n(view.ambOut, 3, 0.5f);
+    view.sunShadow = 0;
+    view.sunDisc = false;
+    view.fogPerUnit = 0.0003f;
+    view.fogMax = 0.9f;
+    // The pane: a vertical quad 900 units ahead turned 50 degrees, its face toward the eye.
+    const double th = 0.87;
+    const ogrespace::V3 centre{900, 85, 0};   // OGRE space (x, game z, game y)
+    const double nx = -std::cos(th), nz = -std::sin(th);   // OGRE x and z of its normal
+    const double ux = -nz, uz = nx;                         // along the pane
+    auto paneMesh = [&](w3d::MeshData& m) {
+        const float n[3] = {float(nx), float(nz), 0};
+        auto corner = [&](double s, double h, float* out) {
+            out[0] = float(centre.x + ux * s), out[1] = float(centre.z + uz * s), out[2] = float(h);
+        };
+        float a[3], b[3], c[3], d[3];
+        corner(-450, -40, a), corner(450, -40, b), corner(450, 360, c), corner(-450, 360, d);
+        m.quad(a, b, c, d, n, 0x000000, w3d::kGlass);
+    };
+    auto wallMesh = [&](w3d::MeshData& m, uint32_t rgb) { m.box(2400, -3000, -3000, 2440, 3000, 3000, rgb, w3d::kPlastic, 0, false); };
+    struct Result {
+        double coverErr = 0, colourErr = 0, worst = 0;
+        size_t n = 0;
+    };
+    const worldsky::Params sky = worldsky::fromView(view);
+    auto skyAt = [&](const ogrespace::V3& d, float out[3]) {   // legacy skyAt: the gradient alone
+        const float t = std::sqrt(std::clamp(float(d.y), 0.0f, 1.0f));
+        for (int c = 0; c < 3; ++c) out[c] = sky.horizon[c] + (sky.top[c] - sky.horizon[c]) * t;
+    };
+    bool ok = true;
+    for (bool fog : {false, true}) {
+        world.setFog(fog);
+        world.setCamera(view);
+        Image bg[2], over[2];
+        const uint32_t walls[2] = {0x181818, 0xe8e8e8};
+        for (int k = 0; k < 2; ++k) {
+            w3d::MeshData m;
+            wallMesh(m, walls[k]);
+            world.setStatic(m);
+            bg[k] = frame(root, window);
+            paneMesh(m);
+            world.setStatic(m);
+            over[k] = frame(root, window);
+            save(over[k], directory + "/glass-" + (fog ? "fog-" : "") + std::to_string(k) + ".png");
+        }
+        const double scale = double(bg[0].width) / view.w;
+        const worldfog::Params fp = worldfog::fromView(view);
+        Result r;
+        for (int y = 2; y < bg[0].height; y += 6)
+            for (int x = 2; x < bg[0].width; x += 6) {
+                const ogrespace::V3 d = pixelRay(view, scale, x, y);
+                const ogrespace::V3 eye = ogrespace::toOgre(view.ex, view.ey, view.ez);
+                const double denom = d.x * nx + d.z * nz;
+                if (std::abs(denom) < 1e-3) continue;
+                const double t = ((centre.x - eye.x) * nx + (centre.z - eye.z) * nz) / denom;
+                if (t <= 0) continue;
+                const double hx = eye.x + d.x * t, hy = eye.y + d.y * t, hz = eye.z + d.z * t;
+                const double along = (hx - centre.x) * ux + (hz - centre.z) * uz;
+                if (std::abs(along) > 420 || hy < -10 || hy > 330) continue;   // inside the pane, off its edges
+                const double ndv = std::max(0.0, -(d.x * nx + d.z * nz));
+                const double cover = std::clamp(0.22 + 0.6 * std::pow(1 - ndv, 3.0), 0.0, 0.92);
+                const double fres = 0.3 + 0.6 * std::pow(1 - ndv, 3.0);
+                // The reflected ray: d - 2 (d.n) n.
+                const ogrespace::V3 refl{d.x - 2 * (d.x * nx + d.z * nz) * nx, d.y, d.z - 2 * (d.x * nx + d.z * nz) * nz};
+                float s[3], want[3];
+                skyAt(refl, s);
+                for (int c = 0; c < 3; ++c) want[c] = float(fres * s[c]);   // a black pane: legacy's mix(0, sky, fres)
+                if (fog) {
+                    float lin[3], out[3];
+                    for (int c = 0; c < 3; ++c) lin[c] = worldfog::decode(want[c]);
+                    worldfog::apply(fp, d, float(t), lin, out);
+                    for (int c = 0; c < 3; ++c) want[c] = worldfog::encode(out[c]);
+                }
+                const size_t at = (size_t(y) * bg[0].width + x) * 4;
+                double coverSum = 0, colErr = 0;
+                for (int c = 0; c < 3; ++c) {
+                    const double b0 = worldfog::decode(bg[0].pixels[at + c] / 255.0f), b1 = worldfog::decode(bg[1].pixels[at + c] / 255.0f);
+                    const double o0 = worldfog::decode(over[0].pixels[at + c] / 255.0f), o1 = worldfog::decode(over[1].pixels[at + c] / 255.0f);
+                    // out = a C + (1 - a) bg, in linear light. In fog the walls behind lose most of their contrast,
+                    // so the cover measured in the clear run (legacy's formula) recovers the colour there.
+                    const double measured = 1 - (o1 - o0) / (b1 - b0);
+                    const double a = fog ? cover : measured;
+                    coverSum += measured;
+                    const double C = (o0 - (1 - a) * b0) / std::max(a, 1e-3);
+                    colErr = std::max(colErr, std::abs(255.0 * worldfog::encode(float(C)) - 255.0 * want[c]));
+                }
+                r.coverErr += std::abs(coverSum / 3 - cover);
+                r.colourErr += colErr;
+                r.worst = std::max(r.worst, colErr);
+                ++r.n;
+            }
+        const double coverMean = r.coverErr / std::max<size_t>(1, r.n), colMean = r.colourErr / std::max<size_t>(1, r.n);
+        // (In fog the measured cover is only reported: the fogged walls differ by a few levels.)
+        const bool pass = r.n > 1000 && (fog || coverMean < 0.02) && colMean < 3;
+        std::cout << "F03 glass " << (fog ? "in fog" : "clear") << ": " << r.n << " pane pixels, cover off by a mean "
+                  << coverMean << ", colour by " << colMean << " levels (worst " << r.worst << "): " << (pass ? "pass" : "FAIL") << '\n';
+        ok = ok && pass;
+    }
+    // Water: a black pool's surface (z 20) mirrors the sky; opaque.
+    for (bool fog : {false, true}) {
+        world.setFog(fog);
+        w3d::View down = view;
+        down.pitch = -0.25;
+        world.setCamera(down);
+        w3d::MeshData m;
+        m.box(100, -2000, -60, 3000, 2000, 20, 0x000000, w3d::kWater);
+        world.setStatic(m);
+        const Image img = frame(root, window);
+        save(img, directory + std::string("/water") + (fog ? "-fog" : "") + ".png");
+        const double scale = double(img.width) / down.w;
+        const worldfog::Params fp = worldfog::fromView(down);
+        // The water's own normal map ripples each pixel's normal (as in legacy), so the comparison is of 48-pixel
+        // block means against the flat surface's.
+        constexpr int kBlock = 48;
+        const int bw = img.width / kBlock, bh = img.height / kBlock;
+        std::vector<double> got(size_t(bw) * bh * 3, 0), exp(size_t(bw) * bh * 3, 0);
+        std::vector<int> count(size_t(bw) * bh, 0);
+        for (int y = 2; y < img.height; y += 3)
+            for (int x = 2; x < img.width; x += 3) {
+                const ogrespace::V3 d = pixelRay(down, scale, x, y);
+                if (d.y > -0.02) continue;
+                const double t = (20 - down.ez) / d.y;
+                const double hx = down.ex + d.x * t, hz = down.ey + d.z * t;
+                if (hx < 130 || hx > 2970 || std::abs(hz) > 1970) continue;
+                const double ndv = -d.y;   // the surface faces up (OGRE +y)
+                const double fres = 0.3 + 0.6 * std::pow(1 - ndv, 3.0);
+                const ogrespace::V3 refl{d.x, -d.y, d.z};
+                float s[3], want[3];
+                skyAt(refl, s);
+                for (int c = 0; c < 3; ++c) want[c] = float(fres * s[c]);
+                if (fog) {
+                    float lin[3], out[3];
+                    for (int c = 0; c < 3; ++c) lin[c] = worldfog::decode(want[c]);
+                    worldfog::apply(fp, d, float(t), lin, out);
+                    for (int c = 0; c < 3; ++c) want[c] = worldfog::encode(out[c]);
+                }
+                const size_t at = (size_t(y) * img.width + x) * 4;
+                const size_t b = size_t(std::min(bh - 1, y / kBlock)) * bw + std::min(bw - 1, x / kBlock);
+                for (int c = 0; c < 3; ++c) got[b * 3 + c] += img.pixels[at + c], exp[b * 3 + c] += 255.0 * want[c];
+                ++count[b];
+            }
+        double err = 0, worst = 0;
+        size_t n = 0;
+        for (size_t b = 0; b < count.size(); ++b) {
+            if (count[b] < 200) continue;   // blocks wholly on the water
+            double e = 0;
+            for (int c = 0; c < 3; ++c) e = std::max(e, std::abs(got[b * 3 + c] - exp[b * 3 + c]) / count[b]);
+            err += e, worst = std::max(worst, e), ++n;
+        }
+        const double mean = err / std::max<size_t>(1, n);
+        const bool pass = n > 300 && mean < 4;   // the ripples bias a block's mean a little
+        std::cout << "F03 water " << (fog ? "in fog" : "clear") << ": " << n << " blocks, colour off by a mean " << mean
+                  << " levels (worst " << worst << "): " << (pass ? "pass" : "FAIL") << '\n';
+        ok = ok && pass;
+    }
+    if (!ok) throw std::runtime_error("F03 glass check failed");
+    std::cout << "F03 glass check passed\n";
+}
 } // namespace platform
