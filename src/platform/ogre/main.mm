@@ -432,26 +432,16 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
                 platform::reportCapture(ok, launch.screenshotPath, frame + 1, cpuMs, warmup, wall, scales);
                 if (launch.perf) {   // F07e: GPU time per frame (whole command buffer), warmed frames
                     auto ms = canvas.takeGpuFrameMs();
-                    if (ms.size() > size_t(warmup)) ms.erase(ms.begin(), ms.begin() + warmup);
+                    ms.erase(ms.begin(), ms.begin() + std::min(ms.size(), size_t(warmup)));
                     if (!ms.empty()) {
                         std::sort(ms.begin(), ms.end());
                         std::cout << "GPU frame ms: median " << ms[ms.size() / 2] << ", p95 " << ms[ms.size() * 95 / 100]
-                                  << " over " << ms.size() << " frames\n";
+                                  << " over " << ms.size() << " frames (" << launch.shadowSplits << " shadow splits)\n";
                     }
                 }
                 if (world)   // F07b: the screen vignette's buffer, made once, rewritten only when it changes
                     std::cout << "Vignette buffers " << world->vignetteBuilds() << ", frame copies written "
                               << world->vignetteUploads() << '\n';
-                if (launch.perf) {
-                    // W09: GPU time per frame (the frame's Metal command buffer), warm-up frames dropped.
-                    std::vector<double> gpu = canvas.takeGpuFrameMs();
-                    if (gpu.size() > size_t(warmup)) gpu.erase(gpu.begin(), gpu.begin() + warmup);
-                    std::sort(gpu.begin(), gpu.end());
-                    if (!gpu.empty())
-                        std::cout << "GPU frame: median " << gpu[gpu.size() / 2] << " ms, p95 "
-                                  << gpu[gpu.size() * 95 / 100] << " ms over " << gpu.size() << " frames ("
-                                  << launch.shadowSplits << " shadow splits)\n";
-                }
                 std::cout << "Canvas allocations: " << canvas.allocations() << " total, "
                           << canvas.allocations() - firstHalfAllocations << " in the second half\n";
                 // E07: the game frames themselves read nothing back; only the capture frame (and the failed-export
