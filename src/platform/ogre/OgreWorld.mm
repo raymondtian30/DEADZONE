@@ -152,11 +152,15 @@ void OgreWorld::makeSky() {
 // capture runs share the cache) never reads a half-written PNG.
 static bool writeCached(const std::string& path, const platform::Image& image) {
     const std::string tmp = path + ".tmp" + std::to_string(::getpid());
-    if (!platform::StbImages().writePng(tmp, image)) return false;
     std::error_code ec;
+    if (!platform::StbImages().writePng(tmp, image)) {
+        std::filesystem::remove(tmp, ec);   // a partial file
+        return false;
+    }
     std::filesystem::rename(tmp, path, ec);
-    if (ec) std::filesystem::remove(tmp, ec);
-    return !ec;
+    const bool ok = !ec;   // (remove below reuses ec)
+    if (!ok) std::filesystem::remove(tmp, ec);
+    return ok;
 }
 
 std::string OgreWorld::paintedPhoto(const std::string& material) {

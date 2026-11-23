@@ -36,6 +36,8 @@ Layout 7 at night in a storm, an enemy in frame, an explosion, a 250-unit smoke 
 | OGRE (3 runs) | 20.53–20.55 ms | 21.97–23.47 ms | 23.0–37.5 ms |
 | Legacy (2 runs) | 24.79–24.83 ms | 26.89–31.65 ms | 37.9–38.7 ms |
 
-OGRE is faster than legacy (A10 P1 passes) but leaves 60 Hz under this load; its GPU timer reads 41 ms per frame
-(median, against 13–14 ms in the idle V07 cases), so the smoke and effects are GPU-bound on the M3. A release risk
-for the owner (A10 P2/P3 hold on the idle cases only).
+OGRE is faster than legacy (A10 P1 passes) but leaves 60 Hz under this load. Its "GPU frame ms" reads 41 ms
+(median; 13–14 ms in the idle V07 cases), but that figure is the span from GPUStartTime to GPUEndTime of each
+frame's command buffer, and Apple GPUs overlap successive frames, so it is not the frame's exclusive GPU cost (V14f:
+it exceeds the 20.5 ms frame interval). It does show the GPU working much longer under smoke and effects; which side
+limits the frame is not established. A release risk for the owner (A10 P2/P3 hold on the idle cases only).

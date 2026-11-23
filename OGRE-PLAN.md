@@ -442,7 +442,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V14c** Repair (arch #9, regr P3-2): texture cache written atomically.
   - [x] **V14d** Docs (arch #12, regr P2-4, P2-5, P3-4): stale comment and README text, V03 table note, handoff.
   - [x] **V14e** Evidence (regr P1-1, P2-1, P2-5; arch #8): `--flashbang`, `--hud`, `--hud-recovery` after V04a; P6 cold start; a combat perf case; `ogre-ui-test`, `ogre-input-test`, `ogre-audio-test`. [Record](docs/ogre/V14e-evidence.md).
-  - [ ] **V14f** Focused re-review of V14a–e.
+  - [x] **V14f** Focused re-review of V14a–e.
   - [ ] **V14g** Owner: A09 interactive and listening session (V04), sign-off on accepted differences (V13 record).
 - [ ] **V15** Remove legacy rendering → tools that still need it retain the required code, the web target is retired with V09, and headless tests remain independent.
 - [ ] **V16** Recheck the affected build/runtime matrix after V15 → no missing legacy dependencies or screenshot regressions.

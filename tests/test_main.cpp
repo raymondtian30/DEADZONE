@@ -8061,6 +8061,19 @@ TEST(ogre_modes_come_only_from_known_flags) {
         CHECK(ogremodes::isMode(m));
     }
     CHECK(seen > 40);
+    // And the other way: every listed mode has a handler in main.mm (else it would reach render() unhandled).
+    static const char* const listed[] = {"--axis-fixture", "--billboard-check", "--canvas-churn", "--canvas-fail",
+        "--canvas-shapes", "--canvas-state", "--canvas-text", "--canvas-text-1x", "--effects-check", "--floor-sprite-check",
+        "--fog-check", "--foliage-fixture", "--glass-check", "--glow-check", "--grenade-check", "--ground-mark-check",
+        "--gun-check", "--heli-check", "--hud", "--hud-recovery", "--instance-light-check", "--lens-check", "--light-check",
+        "--light-shadow-check", "--material-board", "--melee-check", "--other-floor-soldier-check", "--paint-check",
+        "--ragdoll-check", "--rain-check", "--ramp-check", "--rebuild-check", "--sky-check", "--soldier-check",
+        "--soldier-pose-check", "--soldier-prewarm-check", "--transparency-check", "--viewmodel-check", "--walk-check",
+        "--wet-check", "--world-check"};
+    for (const char* m : listed) {
+        CHECK(ogremodes::isMode(m));
+        CHECK(src.find(std::string("== \"") + m + "\"") != std::string::npos);
+    }
 }
 
 // E07: the OGRE frame path reads nothing back from the GPU. Read-back APIs appear only in the screenshot class, the

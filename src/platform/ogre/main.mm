@@ -51,6 +51,7 @@
 #include <iostream>
 #include <mach/mach.h>
 #include <memory>
+#include <cmath>
 #include <stdexcept>
 #include "Viewers.h"
 #include "OgrePaths.h"
@@ -941,6 +942,10 @@ int main(int argc, char** argv) {
     std::string viewer = argc >= 2 ? argv[1] : "";
     std::vector<std::string> lensGameArgs;
     if (viewer == "--gunview" || viewer == "--soldierview") {
+        if (ogrepaths::bundled() && argc < 3) {   // V14f: the default output would land inside the signed bundle
+            std::fprintf(stderr, "%s needs an output path in the packaged app\n", viewer.c_str());
+            return 2;
+        }
         for (int i = 2; i < argc; ++i) gViewerArgs.push_back(argv[i]);
     } else if (viewer == "--lensview") {
         // V08: tools/lensview's options. Its game options go to the game (its defaults first: layout 3, seed 7,
@@ -953,9 +958,11 @@ int main(int argc, char** argv) {
         lensGameArgs = {"fpsgame-ogre", "--screenshot", argv[2], "--layout", "3", "--seed", "7", "--frames", "30"};
         for (int i = 3; i < argc; ++i) {
             if (lenspreview::parse(argc, argv, i, lensOptions)) {
-            lensOptions.scale = std::clamp(lensOptions.scale, 0.1, 4.0);   // V14b: no unbounded allocation
-            continue;
-        }
+                // V14b: no unbounded allocation (and no NaN: atof reads "nan")
+                if (!std::isfinite(lensOptions.scale)) lensOptions.scale = 1;
+                lensOptions.scale = std::clamp(lensOptions.scale, 0.1, 4.0);
+                continue;
+            }
             if (std::string(argv[i]) == "--in") {
                 std::fputs("--in is not available on OGRE: --lensview renders the game frame itself\n", stderr);
                 return 1;

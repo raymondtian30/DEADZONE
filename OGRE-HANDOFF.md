@@ -1432,3 +1432,7 @@ GameHud.cpp lightning comment (Canvas blending after V04a), README Metal paragra
 ## V14e · Evidence after the reviews · 2026-11-23
 
 ogre-ui/input/images/audio tests pass; ogre-canvas-test updated for V04a (translucent pixel now legacy's display blend; text matches the legacy reference exactly). Flashbang/hurt/night re-captured: 0.969–0.993, none flagged. P6 cold launch 3.58 s vs 1.5 s warm: over S26's 1 s (owner). Combat case OGRE 20.5 ms vs legacy 24.8 ms, GPU 41 ms: below 60 Hz under load (owner). [Record](docs/ogre/V14e-evidence.md).
+
+## V14f · Focused re-review · 2026-11-23
+
+A third game-reviewer confirmed V14a–e resolve the V13 findings they target and found one P2 (writeCached reported success on a failed rename) and four P3s (bundle viewer defaults, NaN scale, one-way mode test, the GPU-span claim); all repaired here. ogre_modes test 203 checks pass; `--lensview --scale nan` writes 1200x800. V14 stays open for V14g (owner). [Record](docs/ogre/V13-release-reviews.md).

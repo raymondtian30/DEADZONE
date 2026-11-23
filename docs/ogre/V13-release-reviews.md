@@ -47,3 +47,16 @@ V09 removal, read-back and threading paths (E07 audit), Canvas completion handle
    C06 surface grain, M3's noisy run.
 3. Linux: F06c, V10, V11 (#238), including the GL Canvas blending.
 4. V09b (Vercel deployment), V15–V17.
+
+## V14f · Focused re-review of V14a–e
+
+A third `game-reviewer` read V14a–e. Resolved: architecture #1, #5 (drift check), #6, #7, #9, #10, #12; regression
+P2-3, P2-4 (comment), P2-5, P3-1, P3-2, P3-3, P3-4; P2-1 measured. Its new findings, all repaired in V14f:
+
+- P2: `writeCached` returned success when the rename failed (the cleanup reused the error code); now it keeps the
+  result and also removes a partial temporary file when the PNG write fails.
+- P3: packaged, `--gunview`/`--soldierview` with no output path would write inside the signed bundle; refused now.
+- P3: `--lensview --scale nan` passed the clamp; non-finite scales fall back to 1 (checked: writes 1200 x 800).
+- P3: the mode test now also checks every listed mode has a handler in `main.mm` (203 checks).
+- P3: V14e's "41 ms GPU" was the command buffer's GPU span, which overlaps the next frame on Apple GPUs; the record
+  now says so instead of claiming the frame is GPU-bound.
