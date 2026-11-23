@@ -1258,3 +1258,7 @@ Layout 8's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok;
 
 `make -B -j10 build/tests` rebuilt the split target from clean (42 objects, 0 errors, 37.6 s; 10 old warnings), then `/usr/bin/time -l build/tests` ran the whole suite: 483 tests, 4610545 checks, 0 failures, exit 0, 785 s wall, 1.95 GB maximum resident set. Logs copied to `docs/ogre/V05-tests.log` and `V05-build.log`; environment (revision c400ad7, macOS 26.6.2 on an Apple M3 with 8 GiB, Apple clang 21.0.0) in the [record](docs/ogre/V05-headless-tests.md).
 
+## V06 · Headless results and dependencies · 2026-11-23
+
+`build/tests` links only CoreAudio, AudioToolbox, CoreFoundation, libc++ and libSystem; none of its 230 undefined symbols is OGRE, Metal, OpenGL or raylib. Run in full under lldb with breakpoints on `ma_context_init`, `ma_device_init`, `ma_engine_init`, `AudioComponentInstanceNew`, `AudioObjectGetPropertyData`, `MTLCreateSystemDefaultDevice` and `CGLChoosePixelFormat`: none hit, process exit 0, 483 tests and 0 failures. No repair blocks. [Record](docs/ogre/V06-test-independence.md).
+
