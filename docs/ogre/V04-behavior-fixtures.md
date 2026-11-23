@@ -42,3 +42,11 @@ display values and written back) turned the whole test frame's background from 8
 48 on Apple's GL 4.1, even with the sRGB state restored after the Canvas: Apple's GL harness does not keep the window
 encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's Canvas (opaque shapes match Metal to
 0.007 levels; translucent fills still blend in linear light), to be settled on a Linux host with F06c (#238).
+
+## V04b · F1 · Stair transition
+
+| | |
+| --- | --- |
+| Stills | `F1-stairs`: luma 0.963, edges 0.962; `F1-floor`: luma 0.986, edges 0.915. Same stairwell on both: treads rising into an open well, the upper floor's ceiling light and a soldier on the landing above; `--floor` shows the same floor and opening. Pass. |
+| Automated | `stairs_change_floors_in_place_without_a_jump`, `stairs_are_climbed_gradually_and_walking_back_undoes_it`, `a_staircase_needs_a_moment_and_does_not_bounce_you_back`, `stairwells_are_open_and_show_the_other_floor`. |
+| Interactive / listening | Walking halfway up, reversing and climbing to the landing: **Unexercised**: needs the owner in the running game. |
