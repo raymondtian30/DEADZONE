@@ -9,8 +9,10 @@ def check_state(image):
     background = image.getpixel((0, 0))
     difference = ImageChops.difference(image, Image.new("RGB", image.size, background))
     assert difference.getbbox() == tuple(v * dpi for v in (60, 50, 80, 80))
-    # Half-opacity red over the compositor clear color on an sRGB drawable.
-    assert all(abs(a - b) <= 1 for a, b in zip(image.getpixel((75*dpi, 60*dpi)), (196, 77, 87)))
+    # Half-opacity red (alpha 128) over the compositor clear colour, blended in display values as legacy's Canvas
+    # does (V04a; before it the sRGB drawable blended in linear light and gave 196, 77, 87).
+    want = [round((255 * 128 if c == 0 else 0) / 255 + background[c] * 127 / 255) for c in range(3)]
+    assert all(abs(a - b) <= 1 for a, b in zip(image.getpixel((75*dpi, 60*dpi)), want))
 
 
 def check_shapes(image):
@@ -38,8 +40,7 @@ def check_shapes(image):
 def check_text(capture, reference):
     ref = Image.open(reference).convert("L")
     text = Image.open(capture).convert("L").crop((0, 0, *ref.size))
-    # Undo the drawable's sRGB encoding to compare white-on-black glyph coverage.
-    text = text.point(lambda v: round(v/12.92) if v <= 10 else round(255*((v/255+.055)/1.055)**2.4))
+    # White-on-black glyph coverage blends in display values (V04a), as the reference raster does: compare directly.
     assert ref.getbbox() and text.getbbox() == ref.getbbox()
     error = ImageStat.Stat(ImageChops.difference(text, ref)).sum[0] / ImageStat.Stat(ref).sum[0]
     assert error < .005, (capture, error)

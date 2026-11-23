@@ -1428,3 +1428,7 @@ OgreWorld writes each cache PNG to a per-process temporary name and renames it i
 ## V14d · Stale text · 2026-11-23
 
 GameHud.cpp lightning comment (Canvas blending after V04a), README Metal paragraph, a note on V03's first-pass tables, the handoff's next-block line.
+
+## V14e · Evidence after the reviews · 2026-11-23
+
+ogre-ui/input/images/audio tests pass; ogre-canvas-test updated for V04a (translucent pixel now legacy's display blend; text matches the legacy reference exactly). Flashbang/hurt/night re-captured: 0.969–0.993, none flagged. P6 cold launch 3.58 s vs 1.5 s warm: over S26's 1 s (owner). Combat case OGRE 20.5 ms vs legacy 24.8 ms, GPU 41 ms: below 60 Hz under load (owner). [Record](docs/ogre/V14e-evidence.md).
