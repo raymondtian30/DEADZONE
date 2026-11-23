@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 are complete. Next eligible: F05, F06, F07, F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a) and F05a are complete. Next eligible: F05b–e, F06, F07, F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1068,3 +1068,23 @@ The world piece now adds, on opaque level pixels, `albedo x (lin(A + S + L) - (a
 | Day rain | — | 1.127 (1.083) |
 
 OGRE is now a little brighter than legacy everywhere, by about the darkening of legacy's lens-off canvas vignette (`applyVignette`), which the OGRE path does not draw yet (F05e). The ground matches by eye: white pavement by day, lamp pools at night. `--fog-check`, `--glass-check`, `--wet-check` and `--light-check` still exit 0.
+
+## F05a · Lens optics · 2026-11-23
+
+F05 is split into F05a–e (plan): optics, hurt look, night vision, flashbang, aiming.
+
+**How the OGRE frame gets a lens.** The window's drawable is framebuffer-only (it cannot be sampled), so for the game and its screenshots (`main.mm`: no diagnostic, `--hud`, `--hud-recovery`, `--lens-check`) the world node now draws the world and the held item into an offscreen `PFG_BGRA8_UNORM_SRGB` texture, `kLensFrame` ("dz_frame"), and only clears the window. `MetalCanvasPass` (before the Canvas, `drawLens`) hands it to `platform::MetalLens` (`MetalLens.mm`), which:
+- copies it into a mipmapped texture and reads it through a non-sRGB view, so the shader works on display values as legacy's GL textures hold them (mipmaps only when the blur or the tube read them);
+- keeps its bright parts at half the logical size, mipmapped, when there is glare or dirt (legacy `kBrightFs`, threshold 0.8);
+- draws legacy's `kLensFs`, ported line for line to MSL (distortion, fringing, blur, glare and ghost, veiling glare, dirt, drops, the night vision tube, desaturation, dimming, tunnel, grain, vignette, housing), and decodes its display values for the sRGB window. With nothing to do the parameters make it an exact copy.
+Fixtures keep drawing into the window directly. The Canvas's own held-item parts (hip muzzle flash, laser, shell) and the HUD draw after the lens; legacy draws the held items under it.
+
+F05a passes the game's optics (`Game::lensParams`: the lens setting, aiming, time); the hurt look and night vision are zeroed until F05b and F05c.
+
+**Evidence.**
+- `build/fpsgame-ogre --lens-check build/f05/lens` (the material board under the sky, with a small white square):
+  - Distortion, fringing and vignette against `LensReference.h` (the same formulas in C++, Metal's bilinear filter): 426,400 pixels, mean 0.31 levels, worst 0.87.
+  - Glare against the C++ reference (bright pass, box-filtered mip chain, halos, ghost, veiling lift): 60,000 pixels, mean 0.47 levels, worst 5.4.
+  - Toggles: glare raises the picture by 4.0 levels round the square and 0.7 elsewhere; dirt adds 0.38 round the square and nothing elsewhere; grain changes dark pixels by 2.2; switching the lens off again gives the first frame back byte for byte.
+- Game captures with the default lens setting (layout 0, seed 1, A06 camera, 240 frames), A10 luma legacy / OGRE: day clear 0.959, dusk 0.986, night 0.970, night fog 0.995 (all four were 0.75–0.90 before F04a and this block). [Captures](docs/ogre/F05a-lens.jpg).
+- Headless: `ogre_lens_reference_keeps_the_middle_darkens_the_corners_and_glares_round_bright_things`. `checkLens` lives in `WeatherCheck.mm` (allowed to read frames back); `main.mm` keeps its two readback calls.

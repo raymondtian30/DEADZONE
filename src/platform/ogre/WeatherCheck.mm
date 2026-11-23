@@ -5,6 +5,9 @@
 #include "StbImages.h"
 #include "WorldFog.h"
 #include "WorldSky.h"
+#include "LensReference.h"
+#include "MetalCanvas.h"
+#include "core/Config.h"
 
 #include "OgreRenderSystem.h"
 #include "OgreRoot.h"
@@ -572,5 +575,133 @@ void checkGlass(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const 
     }
     if (!ok) throw std::runtime_error("F03 glass check failed");
     std::cout << "F03 glass check passed\n";
+}
+
+// F05a: the lens pass against LensReference.h, and its glare, dirt and grain switched on and off. `lens` is what the
+// canvas pass's lens reads each frame.
+void checkLens(Ogre::Root& root, Ogre::Window& window, MetalCanvasPass& canvas, lens::Params& lens,
+               const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    // Let the board's textures finish streaming in first.
+    for (int i = 0; i < 3; ++i) {
+        root.renderOneFrame();
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+    }
+    auto shot = [&](const char* name) {
+        root.renderOneFrame();
+        canvas.rethrowPending();
+        auto image = MetalScreenshots(root, window).readComposedFrame();
+        canvas.rethrowPending();
+        if (!image) throw std::runtime_error("Lens capture failed");
+        StbImages().writePng(directory + "/" + name + ".png", *image);
+        return *image;
+    };
+    const float aspect = float(cfg::WIDTH) / cfg::HEIGHT;
+    lens::Params none;
+    none.vigMax = 0;
+    lens = none;
+    const Image identity = shot("identity");
+    const lens::Params full = lens::params(lens::LENS_FULL, 0, false, 1.0);
+    lens::Params optics = full;   // geometry and vignette only
+    optics.glare = optics.dirt = optics.grain = 0;
+    lens = optics;
+    const Image warped = shot("optics");
+    double sum = 0, worst = 0;
+    size_t n = 0, over = 0;
+    for (int y = 1; y < warped.height; y += 3)
+        for (int x = 1; x < warped.width; x += 3) {
+            float want[3];
+            lensref::pixel(identity, optics, aspect, x, y, want);
+            const size_t at = (size_t(y) * warped.width + x) * 4;
+            double e = 0;
+            for (int c = 0; c < 3; ++c) e = std::max(e, std::abs(double(warped.pixels[at + c]) - 255.0 * want[c]));
+            sum += e, worst = std::max(worst, e), over += e > 4, ++n;
+        }
+    const double mean = sum / n;
+    std::cout << "F05a lens optics: " << n << " pixels against the C++ reference, mean " << mean << " levels, worst "
+              << worst << ", " << over << " over 4\n";
+    // Each optical extra on its own over `optics`: where it changes the picture.
+    // The white square: the centre of the frame's pure white pixels.
+    double lightX = 0, lightY = 0, whites = 0;
+    for (int y = 0; y < warped.height; ++y)
+        for (int x = 0; x < warped.width; ++x) {
+            const size_t at = (size_t(y) * warped.width + x) * 4;
+            if (warped.pixels[at] >= 250 && warped.pixels[at + 1] >= 250 && warped.pixels[at + 2] >= 250)
+                lightX += x, lightY += y, ++whites;
+        }
+    if (whites < 20) throw std::runtime_error("Lens check: the bright square is not in view");
+    lightX /= whites, lightY /= whites;
+    // Mean change of a over b (signed: glare and dirt add light) within 3 % of the width round the square, or
+    // elsewhere; `dark`: only where b is dark.
+    auto region = [&](const Image& a, const Image& b, bool nearLight, bool dark) {
+        double total = 0;
+        size_t count = 0;
+        for (int y = 0; y < a.height; y += 2)
+            for (int x = 0; x < a.width; x += 2) {
+                const size_t at = (size_t(y) * a.width + x) * 4;
+                const double dx = x - lightX, dy = y - lightY;
+                const bool near = dx * dx + dy * dy < (a.width * 0.03) * (a.width * 0.03);
+                const int l = (b.pixels[at] + b.pixels[at + 1] + b.pixels[at + 2]) / 3;
+                if (near != nearLight || (dark && l > 50)) continue;
+                for (int c = 0; c < 3; ++c)
+                    total += dark ? std::abs(int(a.pixels[at + c]) - int(b.pixels[at + c]))
+                                  : int(a.pixels[at + c]) - int(b.pixels[at + c]);
+                count += 3;
+            }
+        return count ? total / count : 0.0;
+    };
+    lens::Params glare = optics;
+    glare.glare = full.glare;
+    lens = glare;
+    const Image glared = shot("glare");
+    const double glareNear = region(glared, warped, true, false), glareFar = region(glared, warped, false, false);
+    // The glare against the C++ reference: glared = optics + the glare legacy adds (the vignette scales both).
+    double glareErr = 0, glareWorst = 0;
+    size_t glareN = 0;
+    {
+        const auto chain = lensref::brightChain(identity, cfg::WIDTH, cfg::HEIGHT);
+        for (int y = 2; y < glared.height; y += 8)
+            for (int x = 2; x < glared.width; x += 8) {
+                float base[3], add[3];
+                lensref::pixel(identity, glare, aspect, x, y, base);
+                lens::Params flat = glare;
+                flat.vigMax = 0;
+                float unvig[3];
+                lensref::pixel(identity, flat, aspect, x, y, unvig);
+                lensref::glare(chain, glare, aspect, glared.width, glared.height, x, y, add);
+                const size_t at = (size_t(y) * glared.width + x) * 4;
+                double e = 0;
+                for (int c = 0; c < 3; ++c) {
+                    // vignette factor k = base / unvig (the same k scales the glare: it is applied after)
+                    const float k = unvig[c] > 1e-4f ? base[c] / unvig[c] : 1.0f;
+                    const float want = std::min(1.0f, (unvig[c] + add[c]) * k);
+                    e = std::max(e, std::abs(double(glared.pixels[at + c]) - 255.0 * want));
+                }
+                glareErr += e, glareWorst = std::max(glareWorst, e), ++glareN;
+            }
+    }
+    std::cout << "F05a glare against the C++ reference: " << glareN << " pixels, mean " << glareErr / glareN
+              << " levels, worst " << glareWorst << '\n';
+    lens::Params dirt = glare;
+    dirt.dirt = full.dirt;
+    lens = dirt;
+    const Image dirty = shot("dirt");
+    const double dirtNear = region(dirty, glared, true, false), dirtFar = region(dirty, glared, false, false);
+    lens::Params grain = optics;
+    grain.grain = full.grain;
+    lens = grain;
+    const Image grainy = shot("grain");
+    const double grainDark = region(grainy, warped, false, true);
+    lens = none;
+    const Image again = shot("identity-again");
+    size_t stale = 0;
+    for (size_t i = 0; i < again.pixels.size(); ++i) stale += again.pixels[i] != identity.pixels[i];
+    std::cout << "F05a glare: mean rise " << glareNear << " levels near the bright square, " << glareFar
+              << " elsewhere; dirt: " << dirtNear << " near, " << dirtFar << " elsewhere; grain in the dark: "
+              << grainDark << "; switched off again: " << stale << " bytes differ from the first frame\n";
+    const bool ok = mean < 1.5 && over < n / 200 && glareErr / glareN < 1.5 && glareNear > 2 * glareFar && glareNear > 3 && dirtNear > dirtFar &&
+                    grainDark > 0.3 && stale == 0;
+    if (!ok) throw std::runtime_error("F05a lens check failed");
+    std::cout << "F05a lens check passed\n";
 }
 } // namespace platform

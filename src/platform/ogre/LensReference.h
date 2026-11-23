@@ -1,0 +1,129 @@
+#pragma once
+
+// F05a: the lens pass's geometry in C++ (MetalLens.mm lensPixel without glare, dirt, grain, the hurt look or night
+// vision): barrel distortion, colour fringing, the vignette and the housing's dark sliver. `--lens-check` holds the
+// Metal pass to it pixel by pixel; the headless suite checks its own properties. Images are display-value RGBA8, top
+// row first, as MetalScreenshots returns them.
+
+#include "core/Lens.h"
+#include "platform/Platform.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace lensref {
+
+inline float smoothstep(float a, float b, float x) {
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+
+// Metal's bilinear filter with clamp-to-edge at Metal texture coordinates (s, t), t = 0 the top row: channel c.
+inline float sample(const platform::Image& in, float s, float t, int c) {
+    const float x = std::clamp(s, 0.0f, 1.0f) * in.width - 0.5f, y = std::clamp(t, 0.0f, 1.0f) * in.height - 0.5f;
+    const int x0 = int(std::floor(x)), y0 = int(std::floor(y));
+    const float fx = x - x0, fy = y - y0;
+    auto at = [&](int xi, int yi) {
+        xi = std::clamp(xi, 0, in.width - 1), yi = std::clamp(yi, 0, in.height - 1);
+        return in.pixels[(size_t(yi) * in.width + xi) * 4 + c] / 255.0f;
+    };
+    return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+}
+
+// The lens's output at output pixel (ix, iy), display values 0..1.
+inline void pixel(const platform::Image& in, const lens::Params& p, float aspect, int ix, int iy, float out[3]) {
+    const float u = (ix + 0.5f) / in.width, v = 1.0f - (iy + 0.5f) / in.height;   // legacy uv, y up
+    float px = u * 2 - 1, py = v * 2 - 1;
+    const float qx = px * aspect, qy = py;
+    const float scale = (1 + p.distortion * (qx * qx + qy * qy)) / (1 + p.distortion * aspect * aspect);
+    const float gx = px * scale * 0.5f + 0.5f, gy = py * scale * 0.5f + 0.5f;   // uvG
+    const float fr = p.aberration * (qx * qx + qy * qy);
+    const float rx = 0.5f + (gx - 0.5f) * (1 + fr), ry = 0.5f + (gy - 0.5f) * (1 + fr);
+    const float bx = 0.5f + (gx - 0.5f) * (1 - fr), by = 0.5f + (gy - 0.5f) * (1 - fr);
+    out[0] = sample(in, std::clamp(rx, 0.0f, 1.0f), 1 - std::clamp(ry, 0.0f, 1.0f), 0);
+    out[1] = sample(in, std::clamp(gx, 0.0f, 1.0f), 1 - std::clamp(gy, 0.0f, 1.0f), 1);
+    out[2] = sample(in, std::clamp(bx, 0.0f, 1.0f), 1 - std::clamp(by, 0.0f, 1.0f), 2);
+    const float r = std::sqrt((u * 2 - 1) * (u * 2 - 1) + (v * 2 - 1) * (v * 2 - 1));
+    float k = 1 - smoothstep(p.vigR0, p.vigR1, r) * p.vigMax;
+    const float e = std::min(std::min(gx, 1 - gx), std::min(gy, 1 - gy));
+    k *= std::clamp(e * 30 + 1, 0.0f, 1.0f);
+    for (int c = 0; c < 3; ++c) out[c] *= k;
+}
+
+// The glare's bright copy: legacy kBrightFs at half the logical size, then a box-filtered mip chain (as the GPU's
+// mipmap generation). Display values 0..1, three floats a texel, top row first.
+struct Mip {
+    int w = 0, h = 0;
+    std::vector<float> rgb;
+};
+inline std::vector<Mip> brightChain(const platform::Image& in, int logicalW, int logicalH, float threshold = 0.8f) {
+    std::vector<Mip> chain(1);
+    Mip& m = chain[0];
+    m.w = std::max(1, logicalW / 2), m.h = std::max(1, logicalH / 2);
+    m.rgb.resize(size_t(m.w) * m.h * 3);
+    for (int y = 0; y < m.h; ++y)
+        for (int x = 0; x < m.w; ++x) {
+            float c[3];
+            for (int k = 0; k < 3; ++k) c[k] = sample(in, (x + 0.5f) / m.w, (y + 0.5f) / m.h, k);
+            const float l = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+            const float t = smoothstep(threshold, 1.0f, std::max(l, std::max(c[0], std::max(c[1], c[2])) * 0.92f));
+            for (int k = 0; k < 3; ++k) m.rgb[(size_t(y) * m.w + x) * 3 + k] = c[k] * t;
+        }
+    while (chain.back().w > 1 || chain.back().h > 1) {
+        const Mip& a = chain.back();
+        Mip b;
+        b.w = std::max(1, a.w / 2), b.h = std::max(1, a.h / 2);
+        b.rgb.resize(size_t(b.w) * b.h * 3);
+        for (int y = 0; y < b.h; ++y)
+            for (int x = 0; x < b.w; ++x)
+                for (int k = 0; k < 3; ++k) {
+                    float sum = 0;
+                    int n = 0;
+                    for (int dy = 0; dy < 2; ++dy)
+                        for (int dx = 0; dx < 2; ++dx) {
+                            const int sx = std::min(a.w - 1, 2 * x + dx), sy = std::min(a.h - 1, 2 * y + dy);
+                            sum += a.rgb[(size_t(sy) * a.w + sx) * 3 + k];
+                            ++n;
+                        }
+                    b.rgb[(size_t(y) * b.w + x) * 3 + k] = sum / n;
+                }
+        chain.push_back(std::move(b));
+    }
+    return chain;
+}
+inline float sampleMip(const Mip& m, float s, float t, int k) {
+    const float x = std::clamp(s, 0.0f, 1.0f) * m.w - 0.5f, y = std::clamp(t, 0.0f, 1.0f) * m.h - 0.5f;
+    const int x0 = int(std::floor(x)), y0 = int(std::floor(y));
+    const float fx = x - x0, fy = y - y0;
+    auto at = [&](int xi, int yi) {
+        xi = std::clamp(xi, 0, m.w - 1), yi = std::clamp(yi, 0, m.h - 1);
+        return m.rgb[(size_t(yi) * m.w + xi) * 3 + k];
+    };
+    return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+}
+inline float sampleChain(const std::vector<Mip>& chain, float s, float t, float level, int k) {
+    level = std::clamp(level, 0.0f, float(chain.size() - 1));
+    const int l0 = int(std::floor(level)), l1 = std::min(int(chain.size()) - 1, l0 + 1);
+    const float f = level - l0;
+    return sampleMip(chain[size_t(l0)], s, t, k) * (1 - f) + sampleMip(chain[size_t(l1)], s, t, k) * f;
+}
+// The glare legacy adds at output pixel (ix, iy) of a frame `w` x `h` (no dirt): halos, the ghost and the veiling lift.
+inline void glare(const std::vector<Mip>& chain, const lens::Params& p, float aspect, int w, int h, int ix, int iy,
+                  float out[3]) {
+    const float u = (ix + 0.5f) / w, v = 1.0f - (iy + 0.5f) / h;
+    float px = u * 2 - 1, py = v * 2 - 1;
+    const float qx = px * aspect, qy = py;
+    const float scale = (1 + p.distortion * (qx * qx + qy * qy)) / (1 + p.distortion * aspect * aspect);
+    const float gx = px * scale * 0.5f + 0.5f, gy = py * scale * 0.5f + 0.5f;
+    const float tint[3] = {0.45f, 0.65f, 1.0f};
+    for (int k = 0; k < 3; ++k) {
+        const float g = sampleChain(chain, gx, 1 - gy, 1.0f, k) * 0.18f + sampleChain(chain, gx, 1 - gy, 3.0f, k) * 0.30f +
+                        sampleChain(chain, gx, 1 - gy, 5.0f, k) * 0.32f + sampleChain(chain, gx, 1 - gy, 6.5f, k) * 0.18f;
+        const float ghost = sampleChain(chain, 1 - gx, gy, 4.5f, k) * tint[k] * 0.10f;
+        const float avg = sampleChain(chain, 0.5f, 0.5f, 12.0f, k) * 0.05f;
+        out[k] = (g * 0.5f + ghost + avg) * p.glare;
+    }
+}
+
+} // namespace lensref

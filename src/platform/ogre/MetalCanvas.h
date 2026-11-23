@@ -4,7 +4,10 @@
 #include <mutex>
 #include <vector>
 #include "gfx/Canvas.h"
+#include "core/Lens.h"
 #include "Compositor/OgreCompositorWorkspaceListener.h"
+
+namespace Ogre { class TextureGpu; }
 #include <cstddef>
 #include <exception>
 #include <functional>
@@ -24,6 +27,12 @@ public:
     // GPU time of each finished frame's command buffer (GPUEndTime - GPUStartTime, ms), oldest first, taken out of
     // the pass. OGRE commits one command buffer per frame (P00), so this is the whole frame's GPU time (W09).
     std::vector<double> takeGpuFrameMs();
+    // F05: before the Canvas, draw the offscreen world frame (main.mm kLensFrame) into the window through the lens
+    // (MetalLens.h). `frame` gives the frame's texture each frame (it is remade on a resize); `params` the lens.
+    using LensFrame = std::function<Ogre::TextureGpu*()>;
+    using LensParams = std::function<lens::Params()>;
+    void setLens(LensFrame frame, LensParams params);
+    std::size_t lensAllocations() const;
 private:
     void workspacePosUpdate(Ogre::CompositorWorkspace*) override;
     void drawFrame();
@@ -33,6 +42,10 @@ private:
     Canvas canvas_;
     int width_{}, height_{};
     std::exception_ptr pending_;
+    LensFrame lensFrame_;
+    LensParams lensParams_;
+    std::shared_ptr<void> lens_;   // platform::MetalLens (kept opaque: this header is included by C++ files)
+    void drawLens();
     struct GpuTimes {
         std::mutex lock;
         std::vector<double> ms;

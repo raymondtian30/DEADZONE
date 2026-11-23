@@ -3,6 +3,7 @@
 
 #include <utility>
 #include "StbFonts.h"
+#include "MetalLens.h"
 #include "Compositor/OgreCompositorWorkspace.h"
 #include "OgreMetalDevice.h"
 #include "OgreMetalTextureGpu.h"
@@ -340,12 +341,39 @@ void MetalCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
         }];
     }
     try {
+        drawLens();
         drawFrame();
     } catch (...) {
         // Draw nothing more this frame and let OGRE finish it; main rethrows after renderOneFrame.
         canvas_.metal_->recycleUnsubmitted();
         if (!pending_) pending_ = std::current_exception();
     }
+}
+
+void MetalCanvasPass::setLens(LensFrame frame, LensParams params) {
+    lensFrame_ = std::move(frame);
+    lensParams_ = std::move(params);
+    if (!lens_) lens_ = std::make_shared<platform::MetalLens>();
+}
+
+std::size_t MetalCanvasPass::lensAllocations() const {
+    return lens_ ? static_cast<platform::MetalLens*>(lens_.get())->allocations() : 0;
+}
+
+void MetalCanvasPass::drawLens() {
+    if (pending_ || !lensFrame_ || width_ <= 0 || height_ <= 0) return;
+    Ogre::TextureGpu* frame = lensFrame_();
+    auto target = static_cast<Ogre::MetalTextureGpu*>(window_.getTexture())->getFinalTextureName();
+    if (!frame || !target) return;
+    id<MTLTexture> source = static_cast<Ogre::MetalTextureGpu*>(frame)->getFinalTextureName();
+    if (!source) return;
+    Ogre::MetalDevice* device = nullptr;
+    window_.getCustomAttribute("MetalDevice", &device);
+    Ogre::Root::getSingleton().getRenderSystem()->endRenderPassDescriptor();
+    const lens::Params params = lensParams_ ? lensParams_() : lens::Params{};
+    static_cast<platform::MetalLens*>(lens_.get())->draw((__bridge void*)device->mDevice,
+        (__bridge void*)device->mCurrentCommandBuffer, (__bridge void*)source, (__bridge void*)target, params, width_,
+        height_);
 }
 
 void MetalCanvasPass::drawFrame() {

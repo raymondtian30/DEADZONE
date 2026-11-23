@@ -58,6 +58,7 @@
 #include "platform/ogre/WorldSky.h"
 #include "platform/ogre/WorldWet.h"
 #include "platform/ogre/ColourRamp.h"
+#include "platform/ogre/LensReference.h"
 #include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
@@ -13618,6 +13619,46 @@ TEST(ogre_colour_ramp_tells_missing_and_doubled_conversions_apart) {
         CHECK(x >= 0 && x + w <= view.w && y > view.h / 2 && y + h <= view.h);
     }
     CHECK(colourramp::mesh().idx.size() == size_t(6 * colourramp::kSteps));
+}
+
+// ---- F05a: the lens pass's reference geometry and glare (platform/ogre/LensReference.h)
+TEST(ogre_lens_reference_keeps_the_middle_darkens_the_corners_and_glares_round_bright_things) {
+    platform::Image img{120, 80, std::vector<uint8_t>(120 * 80 * 4, 0)};
+    for (int y = 0; y < 80; ++y)
+        for (int x = 0; x < 120; ++x)
+            for (int c = 0; c < 3; ++c) img.pixels[(size_t(y) * 120 + x) * 4 + c] = uint8_t((x * 2 + y + c * 40) % 256);
+    const float aspect = 1.5f;
+    // Identity: no distortion, fringe or vignette leaves every pixel as it was.
+    lens::Params none;
+    none.vigMax = 0;
+    for (int y = 0; y < 80; y += 7)
+        for (int x = 0; x < 120; x += 7) {
+            float out[3];
+            lensref::pixel(img, none, aspect, x, y, out);
+            for (int c = 0; c < 3; ++c) CHECK(std::abs(out[c] * 255 - img.pixels[(size_t(y) * 120 + x) * 4 + c]) < 0.01f);
+        }
+    // The full lens: the middle stays put, the corners darken, the side edge midpoints keep their place (warp).
+    const lens::Params full = lens::params(lens::LENS_FULL, 0, false, 0);
+    float mid[3], corner[3], cornerFlat[3];
+    lensref::pixel(img, full, aspect, 60, 40, mid);
+    CHECK(std::abs(mid[1] * 255 - img.pixels[(size_t(40) * 120 + 60) * 4 + 1]) < 2.5f);
+    lensref::pixel(img, full, aspect, 1, 1, corner);
+    lensref::pixel(img, none, aspect, 1, 1, cornerFlat);
+    CHECK(corner[1] < cornerFlat[1] * 0.9f || cornerFlat[1] < 0.05f);
+    // Glare: a bright dot lifts its surroundings more than far corners; nothing bright, no glare.
+    platform::Image dark{120, 80, std::vector<uint8_t>(120 * 80 * 4, 20)};
+    auto chain0 = lensref::brightChain(dark, 120, 80);
+    float g[3];
+    lensref::glare(chain0, full, aspect, 120, 80, 60, 40, g);
+    CHECK(g[0] == 0 && g[1] == 0 && g[2] == 0);
+    for (int y = 36; y < 44; ++y)
+        for (int x = 56; x < 64; ++x)
+            for (int c = 0; c < 3; ++c) dark.pixels[(size_t(y) * 120 + x) * 4 + c] = 255;
+    auto chain = lensref::brightChain(dark, 120, 80);
+    float nearG[3], farG[3];
+    lensref::glare(chain, full, aspect, 120, 80, 66, 40, nearG);
+    lensref::glare(chain, full, aspect, 120, 80, 2, 2, farG);
+    CHECK(nearG[1] > 2 * farG[1] && nearG[1] > 0.01f);
 }
 
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)

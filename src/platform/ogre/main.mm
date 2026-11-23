@@ -10,6 +10,11 @@
 #include "Compositor/OgreCompositorNodeDef.h"
 #include "Compositor/OgreCompositorWorkspaceDef.h"
 #include "Compositor/Pass/PassScene/OgreCompositorPassSceneDef.h"
+#include "Compositor/Pass/PassClear/OgreCompositorPassClearDef.h"
+#include "Compositor/OgreCompositorNode.h"
+#include "Compositor/OgreCompositorWorkspace.h"
+#include "OgreTextureGpu.h"
+#include "MetalLens.h"
 #include "OgreLight.h"
 #include "OgreAbiUtils.h"
 #include "OgreCamera.h"
@@ -508,12 +513,29 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
             def->getShadowTextureDefinitionNonConst(i)->constantBiasScale = shadowplan::kConstantBiasScale;
     }
     // C05 (FirstPerson.h): the world, then the first-person items through their own camera over a cleared depth.
+    // F05: the game (and its screenshots) draw that into an offscreen frame, kLensFrame, which the lens pass
+    // (MetalLens.h, run by MetalCanvasPass before the HUD) draws into the window; the window's own target only clears.
+    // Fixtures keep drawing straight into the window.
+    const bool lensFrame = diagnostic.empty() || diagnostic == "--hud" || diagnostic == "--hud-recovery" ||
+                           diagnostic == "--lens-check";
     scene->createCamera(firstperson::kCamera);
     {
         auto* node = compositor->addNodeDefinition("world/node");
         node->addTextureSourceName("WindowRT", 0, Ogre::TextureDefinitionBase::TEXTURE_INPUT);
-        node->setNumTargetPass(1);
-        auto* target = node->addTargetPass("WindowRT");
+        if (lensFrame) {
+            auto* frame = node->addTextureDefinition(platform::kLensFrame);
+            frame->format = Ogre::PFG_BGRA8_UNORM_SRGB;   // as the window's, so the lens can copy it
+            frame->textureFlags = Ogre::TextureFlags::RenderToTexture;
+            node->addRenderTextureView(platform::kLensFrame)->setForTextureDefinition(platform::kLensFrame, frame);
+        }
+        node->setNumTargetPass(lensFrame ? 2 : 1);
+        if (lensFrame) {
+            auto* window = node->addTargetPass("WindowRT");
+            window->setNumPasses(1);
+            auto* clear = static_cast<Ogre::CompositorPassClearDef*>(window->addPass(Ogre::PASS_CLEAR));
+            clear->setAllClearColours(Ogre::ColourValue(0, 0, 0));
+        }
+        auto* target = node->addTargetPass(lensFrame ? platform::kLensFrame : "WindowRT");
         target->setNumPasses(2);
         auto* world = static_cast<Ogre::CompositorPassSceneDef*>(target->addPass(Ogre::PASS_SCENE));
         world->mShadowNode = shadowNode;
@@ -647,6 +669,28 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         world->setCamera(view);
         draw = [](Canvas&) {};
     }
+    if (diagnostic == "--lens-check") {   // F05a: the material board under the sky, and a bright lamp-like square
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        w3d::MeshData board;
+        materialboard::build(board, "assets");
+        const w3d::View v = materialboard::view();
+        // A white square a little right of the middle, for the glare and the dirt to catch.
+        const ogrespace::Basis b = ogrespace::cameraBasis(v);
+        const double cx = v.ex - b.back.x * 400 + b.right.x * 60, cy = v.ey - b.back.z * 400 + b.right.z * 60,
+                     cz = v.ez - b.back.y * 400 + b.right.y * 60;
+        const float n[3] = {float(b.back.x), float(b.back.z), float(b.back.y)};
+        auto corner = [&](double sr, double su, float* out) {
+            out[0] = float(cx + b.right.x * sr + b.up.x * su), out[1] = float(cy + b.right.z * sr + b.up.z * su);
+            out[2] = float(cz + b.right.y * sr + b.up.y * su);
+        };
+        float c0[3], c1[3], c2[3], c3[3];
+        corner(-6, -6, c0), corner(6, -6, c1), corner(6, 6, c2), corner(-6, 6, c3);
+        board.quad(c0, c1, c2, c3, n, 0xffffff, w3d::kEffect);
+        world->setStatic(board);
+        world->setSky(true);
+        world->setCamera(v);
+        draw = [](Canvas&) {};
+    }
     if (diagnostic == "--ramp-check") {   // F04: the colour pipeline's reference ramp (ColourRamp.h)
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         world->setStatic(colourramp::mesh());
@@ -705,11 +749,31 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         world->setLegacyLightSum(true);   // F04a
     }
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
+    lens::Params fixtureLens;   // --lens-check sets it case by case
+    if (lensFrame) {
+        // F05: the world frame through the lens while the game view is on screen (otherwise a plain copy).
+        Ogre::CompositorNode* node = workspace->findNode("world/node");
+        canvas.setLens([node] { return node->getDefinedTexture(platform::kLensFrame); },
+                       [&game, &ui, &fixtureLens, &diagnostic]() -> lens::Params {
+                           if (diagnostic == "--lens-check") return fixtureLens;
+                           if (!game || !ui || !ui->showsGameView()) return {};
+                           lens::Params p = game->lensParams();
+                           // F05a: the optics. The hurt look and night vision come in F05b/F05c.
+                           p.desat = p.blur = p.tunnel = p.dim = 0;
+                           p.drops = 0;
+                           p.nvg = false;
+                           return p;
+                       });
+    }
     if (diagnostic == "--canvas-text-1x") {
         width = target->getTexture()->getWidth();
         height = target->getTexture()->getHeight();
     }
     canvas.setLogicalSize(ui ? cfg::WIDTH : width, ui ? cfg::HEIGHT : height);
+    if (diagnostic == "--lens-check") {
+        platform::checkLens(root, *target, canvas, fixtureLens, launch.screenshotPath);
+        return;
+    }
     if (launch.screenshotPath) {
         runCapture(launch, ui.get(), root, *target, canvas, diagnostic == "--hud-recovery", game.get(), world.get());
         if (diagnostic == "--ramp-check") {
@@ -805,7 +869,7 @@ int main(int argc, char** argv) {
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture" || mode == "--ramp-check" || mode == "--material-board" || mode == "--foliage-fixture";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
-    const bool canvas = mode == "--fog-check" || mode == "--sky-check" || mode == "--rain-check" || mode == "--wet-check" || mode == "--glow-check" || mode == "--glass-check" || mode == "--other-floor-soldier-check" || mode == "--heli-check" || mode == "--melee-check" || mode == "--grenade-check" || mode == "--gun-check" || mode == "--soldier-check" || mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--soldier-pose-check" || mode == "--ragdoll-check" || mode == "--soldier-prewarm-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
+    const bool canvas = mode == "--lens-check" || mode == "--fog-check" || mode == "--sky-check" || mode == "--rain-check" || mode == "--wet-check" || mode == "--glow-check" || mode == "--glass-check" || mode == "--other-floor-soldier-check" || mode == "--heli-check" || mode == "--melee-check" || mode == "--grenade-check" || mode == "--gun-check" || mode == "--soldier-check" || mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--soldier-pose-check" || mode == "--ragdoll-check" || mode == "--soldier-prewarm-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
     if (worldCheck) {
