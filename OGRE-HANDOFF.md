@@ -1334,3 +1334,7 @@ V07 is split per representative case (V07b–k) plus memory (V07l). `--rebuild-c
 ## V07b · layout0-compound-night-storm · 2026-11-23
 
 Five interleaved runs on the frozen OGRE binary: median 16.595 ms against A12 21.732 ms; P1, P4, P5 (capture frame excluded), M1 and M2 pass. [Record](docs/ogre/V07-performance.md).
+
+## V07c · layout1-warehouse-night-storm · 2026-11-23
+
+Five interleaved runs on the frozen OGRE binary: median 16.623 ms against A12 17.783 ms; P1, P4, P5 (capture frame excluded), M1 and M2 pass. [Record](docs/ogre/V07-performance.md).
