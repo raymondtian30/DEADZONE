@@ -10,6 +10,7 @@
 #include "core/Rgba.h"
 
 class LensPass;
+namespace platform { class GlCanvasPass; }
 
 // 2D affine transform with java.awt.geom.AffineTransform conventions:
 //   x' = a*x + c*y + e
@@ -120,6 +121,7 @@ private:
     };
 #ifdef DEADZONE_METAL_CANVAS
     friend class MetalCanvasPass;
+    friend class platform::GlCanvasPass;   // F06b: the same state on GL (GlCanvas.mm)
     void texturedQuad(void* handle, double x, double y, double w, double h,
                       float u0, float v0, float u1, float v1, RGBA tint, bool smooth);
     struct MetalState;

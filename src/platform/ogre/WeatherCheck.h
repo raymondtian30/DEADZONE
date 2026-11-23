@@ -1,12 +1,12 @@
 #pragma once
 
+#include <functional>
 #include <string>
 
 namespace Ogre {
 class Root;
 class Window;
 }
-class MetalCanvasPass;
 namespace lens { struct Params; }
 namespace platform {
 class OgreWorld;
@@ -27,5 +27,7 @@ void checkGlow(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& direct
 void checkGlass(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 // F05a: the lens pass against LensReference.h, and its glare, dirt and grain switched on and off. `lens` is what the
 // canvas pass's lens reads each frame (main.mm sets the world up).
-void checkLens(Ogre::Root&, Ogre::Window&, MetalCanvasPass&, lens::Params& lens, const std::string& directory);
+// afterFrame: the canvas pass's rethrowPending (Metal or GL).
+void checkLens(Ogre::Root&, Ogre::Window&, const std::function<void()>& afterFrame, lens::Params& lens,
+               const std::string& directory);
 }

@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05 (a–e), F06a and F07 (review) are complete. Next eligible: F07a–g repairs, F06b (F06c needs a Linux host), F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains, and it needs a Linux host (with V10/V11). Next eligible: the V phase (V01 onward).
 
 ## Dependency order and review checkpoints
 
@@ -1193,3 +1193,11 @@ The reviewer checked F07a–f ([record](docs/ogre/F07-shader-review.md)): the re
 **Evidence.** `--lens-check` passes again (the F07c flash within 0.5 levels; every earlier figure unchanged). A sweep of 20 Metal fixtures exits 0: heli, melee, grenade, gun, soldier, ground marks, floor sprites, billboard, viewmodel, soldier poses, ragdoll, soldier prewarm, other-floor soldiers, light, fog, sky, rain, wet, glow, glass; plus ramp, transparency and effects. Aimed vignette: 1 buffer, 37 copies written. `make test`: 483 tests, 4,610,542 checks, 0 failures.
 
 **F07 is complete** (review, F07a–h). F-phase state: F01–F05 and F07 done; F06a done; F06b (lens and Canvas on GL/Vulkan) open; F06c needs a Linux host.
+
+## F06b · Canvas and lens on GL · 2026-11-23
+
+[F06 record](docs/ogre/F06-linux-shaders.md). The Canvas logic that does not touch the GPU moved to `CanvasCommon.inl`, shared by `MetalCanvas.mm` and the new `GlCanvas.mm` (`platform::GlCanvasPass`: Canvas, lens, bright, copy and aim focus on raw GL 3.3, state saved and restored round them). On GL the lens reads the world from the window's framebuffer. The GL harness gained `--canvas-shapes`, `--canvas-text`, `--ramp-check`, `--lens-check` and `--focus-check`; `checkLens` now takes an `afterFrame` callback (Metal or GL); `ColourRamp.h` reads ramps back for both.
+
+**Evidence.** GL: ramp worst 0/0, Canvas shapes mean 0.22 levels from Metal, text identical to Metal's 1x text, every lens figure as on Metal (optics 0.31, glare 0.50, hurt 0.39, night vision 71.7, flash 0.5, off again identical), aim focus softens only the edge and switches off cleanly; lens frames within a mean 0.7–1.7 levels of Metal's. Metal unchanged: Canvas frames byte-identical, `--lens-check` and `--ramp-check` pass, day capture luma 0.959. All six world fixtures still pass on GL. `make test`: 483 tests; the readback audit (`ogre_frame_sources_read_nothing_back`) now also allows the GL harness `GlChecks.mm`, the other 482 passed in the same run.
+
+**Limit.** On Apple's GL, OGRE's render-texture writes never landed (a red clear read back 0 with the pass removed); the GL lens therefore reads the window instead, and an offscreen-frame route on GL is untested. F06c (a Linux host) remains.

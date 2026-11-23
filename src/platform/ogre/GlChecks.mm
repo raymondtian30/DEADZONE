@@ -5,8 +5,25 @@
 // --glass-check DIR
 #import <AppKit/AppKit.h>
 
+#include "CanvasDiagnostics.h"
+#include "ColourRamp.h"
+#include "GlCanvas.h"
+#include "FirstPerson.h"
+#include "MaterialBoard.h"
+#include "MetalScreenshots.h"
 #include "OgreWorld.h"
+#include "StbImages.h"
 #include "WeatherCheck.h"
+#include "Compositor/OgreCompositorNode.h"
+#include "Compositor/OgreCompositorWorkspace.h"
+#include "OgreTextureGpu.h"
+#include "OgreTextureGpuManager.h"
+#include "OgreRenderSystem.h"
+#include "OgreImage2.h"
+#include "OgreRenderPassDescriptor.h"
+#include "Compositor/Pass/OgreCompositorPass.h"
+#include "OgreTextureBox.h"
+#include "OgrePixelFormatGpuUtils.h"
 
 #include "Compositor/OgreCompositorManager2.h"
 #include "Compositor/OgreCompositorNodeDef.h"
@@ -19,6 +36,8 @@
 #include "OgreWindow.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <cmath>
 #include <filesystem>
 #include "OgreHlms.h"
 #include "OgreHlmsManager.h"
@@ -50,17 +69,28 @@ int main(int argc, char** argv) {
             auto* scene = root.createSceneManager(Ogre::ST_GENERIC, 1, "world");
             auto* camera = scene->createCamera("player");
             auto* compositor = root.getCompositorManager2();
+            // The world straight into the window: on GL the lens reads the window back (GlCanvas.h).
             auto* node = compositor->addNodeDefinition("world/node");
             node->addTextureSourceName("WindowRT", 0, Ogre::TextureDefinitionBase::TEXTURE_INPUT);
             node->setNumTargetPass(1);
             auto* target = node->addTargetPass("WindowRT");
-            target->setNumPasses(1);
+            const bool focusPass = check == "--focus-check";   // an (empty) first-person pass for the focus to precede
+            target->setNumPasses(focusPass ? 2 : 1);
             auto* pass = static_cast<Ogre::CompositorPassSceneDef*>(target->addPass(Ogre::PASS_SCENE));
             pass->setAllClearColours(Ogre::ColourValue(.10f, .15f, .19f));
             pass->setAllLoadActions(Ogre::LoadAction::Clear);
+            pass->mLastRQ = firstperson::kQueue;
+            if (focusPass) {
+                scene->createCamera(firstperson::kCamera);
+                auto* held = static_cast<Ogre::CompositorPassSceneDef*>(target->addPass(Ogre::PASS_SCENE));
+                held->setAllLoadActions(Ogre::LoadAction::Load);
+                held->mFirstRQ = firstperson::kQueue;
+                held->mLastRQ = firstperson::kQueue + 1;
+                held->mCameraName = firstperson::kCamera;
+            }
             auto* workspaceDef = compositor->addWorkspaceDefinition("world");
             workspaceDef->connectExternal(0, node->getName(), 0);
-            compositor->addWorkspace(scene, window->getTexture(), camera, "world", true);
+            auto* workspace = compositor->addWorkspace(scene, window->getTexture(), camera, "world", true);
             std::cout << "GL3Plus drawable " << window->getTexture()->getWidth() << " x "
                       << window->getTexture()->getHeight() << '\n';
             {
@@ -78,7 +108,117 @@ int main(int argc, char** argv) {
                 else if (check == "--wet-check") platform::checkWet(root, *window, world, dir);
                 else if (check == "--glow-check") platform::checkGlow(root, *window, world, dir);
                 else if (check == "--glass-check") platform::checkGlass(root, *window, world, dir);
-                else throw std::runtime_error("Unknown check " + check);
+                else {
+                    // F06b: the Canvas and the lens on GL.
+                    std::filesystem::create_directories(dir);
+                    platform::GlCanvasPass::Draw draw;
+                    if (check == "--canvas-shapes") draw = diagnostic::shapes;
+                    else if (check == "--canvas-text") draw = diagnostic::text;
+                    else if (check == "--ramp-check") draw = [](Canvas& c) {
+                        for (int i = 0; i < colourramp::kSteps; ++i) {
+                            int x, y, w, h;
+                            colourramp::rect(i, x, y, w, h);
+                            const int v = colourramp::value(i);
+                            c.setColor({v, v, v, 255});
+                            c.fillRect(x, y, w, h);
+                        }
+                    };
+                    else if (check == "--lens-check" || check == "--focus-check") draw = [](Canvas&) {};
+                    else throw std::runtime_error("Unknown check " + check);
+                    platform::GlCanvasPass canvas(*workspace, *window, draw);
+                    canvas.setLogicalSize(1200, 800);
+                    lens::Params fixtureLens;
+                    if (check == "--ramp-check") {
+                        world.setStatic(colourramp::mesh());
+                        world.setCamera(colourramp::view());
+                    }
+                    if (check == "--focus-check") {
+                        // F05e on GL: legacy's aim focus before the first-person pass.
+                        w3d::MeshData board;
+                        materialboard::build(board, "assets");
+                        world.setStatic(board);
+                        world.setSky(true);
+                        world.setCamera(materialboard::view());
+                        float strength = 0;
+                        canvas.setAimFocus([&strength] { return strength; });
+                        auto shot = [&](const char* name) {
+                            for (int i = 0; i < 3; ++i) root.renderOneFrame();
+                            canvas.rethrowPending();
+                            auto image = platform::MetalScreenshots(root, *window).readComposedFrame();
+                            canvas.rethrowPending();
+                            if (!image) throw std::runtime_error("GL capture failed");
+                            platform::StbImages().writePng(dir + "/" + name + ".png", *image);
+                            return *image;
+                        };
+                        for (int i = 0; i < 3; ++i) {   // the board's textures stream in first
+                            root.renderOneFrame();
+                            root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+                        }
+                        const auto sharp = shot("sharp");
+                        strength = 0.6f;
+                        const auto soft = shot("focus");
+                        strength = 0;
+                        const auto again = shot("sharp-again");
+                        auto detail = [](const platform::Image& a, bool edge) {
+                            double sum = 0;
+                            size_t n = 0;
+                            for (int y = 2; y < a.height - 2; y += 3)
+                                for (int x = 2; x < a.width - 2; x += 3) {
+                                    const double rx = (x - a.width / 2.0) / (a.width / 2.0), ry = (y - a.height / 2.0) / (a.height / 2.0);
+                                    if ((std::sqrt(rx * rx + ry * ry) > 0.85) != edge || std::sqrt(rx * rx + ry * ry) < 0.3 && edge) continue;
+                                    const size_t at = (size_t(y) * a.width + x) * 4;
+                                    sum += std::abs(int(a.pixels[at + 1]) - int(a.pixels[at + 5]));
+                                    ++n;
+                                }
+                            return sum / std::max<size_t>(1, n);
+                        };
+                        size_t changedMiddle = 0, stale = 0;
+                        for (int y = 0; y < sharp.height; ++y)
+                            for (int x = 0; x < sharp.width; ++x) {
+                                const double rx = (x - sharp.width / 2.0) / (sharp.width / 2.0), ry = (y - sharp.height / 2.0) / (sharp.height / 2.0);
+                                const size_t at = (size_t(y) * sharp.width + x) * 4;
+                                if (std::sqrt(rx * rx + ry * ry) < 0.28 && soft.pixels[at + 1] != sharp.pixels[at + 1]) ++changedMiddle;
+                            }
+                        for (size_t i = 0; i < sharp.pixels.size(); ++i) stale += sharp.pixels[i] != again.pixels[i];
+                        const double before = detail(sharp, true), after = detail(soft, true);
+                        std::cout << "F06b GL aim focus: detail beyond 0.85 half screens " << before << " -> " << after
+                                  << "; middle pixels changed " << changedMiddle << "; off again: " << stale << " bytes differ\n";
+                        if (!(after < 0.7 * before) || changedMiddle > 0 || stale > 0) throw std::runtime_error("GL focus check failed");
+                    } else if (check == "--lens-check") {
+                        w3d::MeshData board;
+                        materialboard::build(board, "assets");
+                        const w3d::View v = materialboard::view();
+                        const ogrespace::Basis b = ogrespace::cameraBasis(v);
+                        const double cx = v.ex - b.back.x * 400 + b.right.x * 60, cy = v.ey - b.back.z * 400 + b.right.z * 60,
+                                     cz = v.ez - b.back.y * 400 + b.right.y * 60;
+                        const float n[3] = {float(b.back.x), float(b.back.z), float(b.back.y)};
+                        auto corner = [&](double sr, double su, float* out) {
+                            out[0] = float(cx + b.right.x * sr + b.up.x * su), out[1] = float(cy + b.right.z * sr + b.up.z * su);
+                            out[2] = float(cz + b.right.y * sr + b.up.y * su);
+                        };
+                        float c0[3], c1[3], c2[3], c3[3];
+                        corner(-6, -6, c0), corner(6, -6, c1), corner(6, 6, c2), corner(-6, 6, c3);
+                        board.quad(c0, c1, c2, c3, n, 0xffffff, w3d::kEffect);
+                        world.setStatic(board);
+                        world.setSky(true);
+                        world.setCamera(v);
+                        canvas.setLens(nullptr, [&fixtureLens] { return fixtureLens; });
+                        platform::checkLens(root, *window, [&canvas] { canvas.rethrowPending(); }, fixtureLens, dir);
+                    } else {
+                        for (int i = 0; i < 3; ++i) root.renderOneFrame();
+                        canvas.rethrowPending();
+                        auto image = platform::MetalScreenshots(root, *window).readComposedFrame();
+                        canvas.rethrowPending();
+                        if (!image) throw std::runtime_error("GL capture failed");
+                        platform::StbImages().writePng(dir + "/" + check.substr(2) + ".png", *image);
+                        if (check == "--ramp-check") {
+                            const auto r = colourramp::read(*image, double(image->width) / 1200);
+                            std::cout << "F06b GL ramp: worst world step off by " << r.worstWorld << ", canvas "
+                                      << r.worstCanvas << '\n';
+                            if (r.worstWorld > 1 || r.worstCanvas > 1) throw std::runtime_error("GL ramp check failed");
+                        }
+                    }
+                }
             }
             return 0;
         } catch (const std::exception& e) {

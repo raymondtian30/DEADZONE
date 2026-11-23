@@ -785,7 +785,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     }
     canvas.setLogicalSize(ui ? cfg::WIDTH : width, ui ? cfg::HEIGHT : height);
     if (diagnostic == "--lens-check") {
-        platform::checkLens(root, *target, canvas, fixtureLens, launch.screenshotPath);
+        platform::checkLens(root, *target, [&canvas] { canvas.rethrowPending(); }, fixtureLens, launch.screenshotPath);
         return;
     }
     if (launch.screenshotPath) {

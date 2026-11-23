@@ -8,7 +8,9 @@
 #include "OgreSpace.h"
 #include "WorldFog.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 
 namespace colourramp {
@@ -48,5 +50,29 @@ inline void rect(int i, int& x, int& y, int& w, int& h) { x = 22 + i * 36, y = 6
 // What a step reads back as if the decode were missing (the display value treated as linear) or done twice.
 inline int missing(int v) { return int(std::lround(255 * worldfog::encode(v / 255.0f))); }
 inline int doubled(int v) { return int(std::lround(255 * worldfog::decode(v / 255.0f))); }
+
+// Reads every step back from a composed frame (top row first, `scale` frame pixels per logical pixel): the worst
+// difference of the world steps and of the Canvas steps from their values (green channel).
+struct Readback {
+    int worstWorld = 0, worstCanvas = 0;
+};
+template <class Image> Readback read(const Image& image, double scale) {
+    Readback r;
+    const w3d::View v = view();
+    for (int i = 0; i < kSteps; ++i) {
+        float y0, y1, z0, z1;
+        square(i, y0, y1, z0, z1);
+        double px, py;
+        ogrespace::ogrePixel(v, kDistance, (y0 + y1) / 2, (z0 + z1) / 2, px, py);
+        auto at = [&](double x, double y) {
+            return int(image.pixels[(size_t(y * scale) * image.width + size_t(x * scale)) * 4 + 1]);
+        };
+        int x, y, w, h;
+        rect(i, x, y, w, h);
+        r.worstWorld = std::max(r.worstWorld, std::abs(at(px, py) - value(i)));
+        r.worstCanvas = std::max(r.worstCanvas, std::abs(at(x + w / 2.0, y + h / 2.0) - value(i)));
+    }
+    return r;
+}
 
 } // namespace colourramp

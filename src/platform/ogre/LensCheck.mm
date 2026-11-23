@@ -1,6 +1,5 @@
 #include "WeatherCheck.h"
 #include "LensReference.h"
-#include "MetalCanvas.h"
 #include "MetalScreenshots.h"
 #include "StbImages.h"
 #include "core/Config.h"
@@ -21,7 +20,7 @@
 namespace platform {
 // F05a: the lens pass against LensReference.h, and its glare, dirt and grain switched on and off. `lens` is what the
 // canvas pass's lens reads each frame.
-void checkLens(Ogre::Root& root, Ogre::Window& window, MetalCanvasPass& canvas, lens::Params& lens,
+void checkLens(Ogre::Root& root, Ogre::Window& window, const std::function<void()>& afterFrame, lens::Params& lens,
                const std::string& directory) {
     std::filesystem::create_directories(directory);
     // Let the board's textures finish streaming in first.
@@ -31,9 +30,9 @@ void checkLens(Ogre::Root& root, Ogre::Window& window, MetalCanvasPass& canvas, 
     }
     auto shot = [&](const char* name) {
         root.renderOneFrame();
-        canvas.rethrowPending();
+        afterFrame();
         auto image = MetalScreenshots(root, window).readComposedFrame();
-        canvas.rethrowPending();
+        afterFrame();
         if (!image) throw std::runtime_error("Lens capture failed");
         StbImages().writePng(directory + "/" + name + ".png", *image);
         return *image;
