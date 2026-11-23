@@ -1396,3 +1396,7 @@ Hurt (40 health, a hit, sweat) and night-vision cases: same status lines; drops,
 
 Owner's choice: branch only now, Vercel deployment deleted when PR #223 merges with V15 (V09b, open). Removed `make web`/`web-serve` and their rules, `web/shell.html`, `web/vercel.json`, the README browser sections and the dead `__EMSCRIPTEN__` code (unifdef) in main.cpp, GameLaunch.cpp, Parallel.h, AttachModels.cpp, GunModels.cpp and World3D.cpp. No `emscripten`/`em++`/`__EMSCRIPTEN__` left in Makefile, tools or src; `make`, `make ogre` build; `make test` passes (483 + 14 + 3 tests, 0 failures). [Record](docs/ogre/V09-web-retired.md).
 
+
+## V10 · Clean Linux build: deferred · 2026-11-23
+
+No Linux machine (owner). Deferred with F06c to #238 (comment added). The record lists the pinned GL3Plus/GLX engine configure, what to record, and the missing piece: a Linux game build script. [Record](docs/ogre/V10-linux-build.md).
