@@ -1366,3 +1366,7 @@ Five interleaved runs on the frozen OGRE binary: median 16.612 ms against A12 23
 ## V07j · layout8-complex-day-storm · 2026-11-23
 
 Five interleaved runs on the frozen OGRE binary: median 16.609 ms against A12 16.931 ms; P1, P4, P5 (capture frame excluded), M1 and M2 pass. [Record](docs/ogre/V07-performance.md).
+
+## V07k · layout1-warehouse-dusk-clear · 2026-11-23
+
+Five interleaved runs on the frozen OGRE binary: median 16.628 ms against A12 16.562 ms; P1, P4, P5 (capture frame excluded), M1 and M2 pass. [Record](docs/ogre/V07-performance.md).

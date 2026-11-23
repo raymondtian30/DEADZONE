@@ -422,7 +422,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V07h** `layout6-refinery-night-storm`.
   - [x] **V07i** `layout7-border-night-storm`.
   - [x] **V07j** `layout8-complex-day-storm`.
-  - [ ] **V07k** `layout1-warehouse-dusk-clear`.
+  - [x] **V07k** `layout1-warehouse-dusk-clear`.
   - [ ] **V07l** M1–M3 memory and rebuild footprint.
 - [ ] **V08 — repeat per gunview/soldierview/lensview tool** Port the tool or provide an explicitly accepted replacement → equivalent review output verified.
 - [ ] **V09** Retire the web build at cutover (S26: drop web) → remove `make web`, the committed browser build and the Vercel deployment in the same release as V15, update README, and confirm no remaining target depends on Emscripten.
