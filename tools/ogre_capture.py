@@ -239,6 +239,8 @@ def main():
             print(f"missing {BINARIES[b]} (build it first)", file=sys.stderr)
             return 2
     size = None if args.size == "any" else tuple(int(v) for v in args.size.split("x"))
+    # Game subprocesses run from the repository even when the caller is elsewhere.
+    args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, capture_output=True,
