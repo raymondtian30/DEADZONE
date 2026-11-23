@@ -417,7 +417,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V07c** `layout1-warehouse-night-storm`.
   - [x] **V07d** `layout2-office-day-storm`.
   - [x] **V07e** `layout3-town-night-storm`.
-  - [ ] **V07f** `layout4-harbor-night-rain`.
+  - [x] **V07f** `layout4-harbor-night-rain`.
   - [ ] **V07g** `layout5-estate-night-storm`.
   - [ ] **V07h** `layout6-refinery-night-storm`.
   - [ ] **V07i** `layout7-border-night-storm`.
