@@ -413,7 +413,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
 - [x] **V06** Inspect V05 results and target dependencies → tests pass without OGRE/GPU initialization; failures become repair blocks. [Record](docs/ogre/V06-test-independence.md).
 - [ ] **V07 — repeat per representative performance case** Compare warmed frame times and memory → accepted budgets from S26 are met or deviations resolved. [Record](docs/ogre/V07-performance.md).
   - [x] **V07a** Repair: `--rebuild-check` expected counts include the F02a sky sphere.
-  - [ ] **V07b** `layout0-compound-night-storm`.
+  - [x] **V07b** `layout0-compound-night-storm`.
   - [ ] **V07c** `layout1-warehouse-night-storm`.
   - [ ] **V07d** `layout2-office-day-storm`.
   - [ ] **V07e** `layout3-town-night-storm`.

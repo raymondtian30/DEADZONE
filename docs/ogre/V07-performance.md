@@ -45,3 +45,9 @@ of V07 (V12 covers clean startup).
 `--rebuild-check` failed every level with "Item/Mesh count mismatch". The F02a sky sphere (one Item, one Mesh, kept
 for the world's life) was never added to the check's expected counts. The check now adds it and prints the expected
 counts on a mismatch; all levels match. Its footprint limit is the M3 row above.
+
+## Per case (V07b–k)
+
+| Block | Case | OGRE median (run medians) | A12 median | P1 limit | p99 / without capture | worst play frame | capture frame | GPU | RSS / peak MB (A12) |
+| --- | --- | --- | ---: | ---: | --- | ---: | --- | ---: | --- |
+| V07b | `layout0-compound-night-storm` | 16.595 (16.602, 16.588, 16.595, 16.593, 16.597) | 21.732 | 22.819 | 17.751 / 17.636 | 18.469 | 43.3–48.9 | 13.2 | 310 / 858 (536 / 1322) |

@@ -1330,3 +1330,7 @@ Cause found (supersedes the V03j notes above): F04a's `albedo x light^2.2` under
 
 V07 is split per representative case (V07b–k) plus memory (V07l). `--rebuild-check` failed every level with "Item/Mesh count mismatch": the F02a sky sphere (one Item, one Mesh) was missing from its expected counts. Added, and the mismatch now prints the expected numbers; all levels match. [Record](docs/ogre/V07-performance.md).
 
+
+## V07b · layout0-compound-night-storm · 2026-11-23
+
+Five interleaved runs on the frozen OGRE binary: median 16.595 ms against A12 21.732 ms; P1, P4, P5 (capture frame excluded), M1 and M2 pass. [Record](docs/ogre/V07-performance.md).
