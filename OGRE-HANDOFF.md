@@ -1317,3 +1317,7 @@ Stills on both renderers (U2-pack): Same backpack screen, slots, counts and butt
 ## V04l · S1 · Positional sound · 2026-11-23
 
 Stills on both renderers (none): No still: a listening fixture.. Automated: `positional_audio_pans_and_attenuates`, `sound_flood_goes_around_and_doors_muffle`. Audio is the same code (`src/audio/`) on both renderers. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04m · S2 · Rain and volume controls · 2026-11-23
+
+Stills on both renderers (S2-rain): The rainy mission's opening still matches on both (streaks, wet ground, sky). Automated: `rain_and_thunder_hide_footsteps_but_not_gunfire`. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).

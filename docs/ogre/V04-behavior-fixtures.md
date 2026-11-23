@@ -130,3 +130,11 @@ encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's 
 | Stills | No still: a listening fixture. |
 | Automated | `positional_audio_pans_and_attenuates`, `sound_flood_goes_around_and_doors_muffle`. Audio is the same code (`src/audio/`) on both renderers. |
 | Interactive / listening | Listening on headphones for direction, distance and a wall: **Unexercised**: needs the owner in the running game. |
+
+## V04m · S2 · Rain and volume controls
+
+| | |
+| --- | --- |
+| Stills | `S2-rain`: luma 0.995, edges 0.993. The rainy mission's opening still matches on both (streaks, wet ground, sky). Pass for the picture; the fixture itself is about sound. |
+| Automated | `rain_and_thunder_hide_footsteps_but_not_gunfire`. |
+| Interactive / listening | Rain outdoors and under a roof, Weather and Master Volume: **Unexercised**: needs the owner in the running game. |

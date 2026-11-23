@@ -408,7 +408,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V04j** U1 · Menu tabs and pointer.
   - [x] **V04k** U2 · Backpack round trip.
   - [x] **V04l** S1 · Positional sound.
-  - [ ] **V04m** S2 · Rain and volume controls.
+  - [x] **V04m** S2 · Rain and volume controls.
 - [x] **V05** Launch full headless tests on the split target → test log path and environment recorded. [Record](docs/ogre/V05-headless-tests.md).
 - [x] **V06** Inspect V05 results and target dependencies → tests pass without OGRE/GPU initialization; failures become repair blocks. [Record](docs/ogre/V06-test-independence.md).
 - [ ] **V07 — repeat per representative performance case** Compare warmed frame times and memory → accepted budgets from S26 are met or deviations resolved.
