@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02 and V03a are complete. Next eligible: V03b–i.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02 and V03a–b are complete. Next eligible: V03c–i.
 
 ## Dependency order and review checkpoints
 
@@ -1221,3 +1221,7 @@ The owner has no Linux machine. F06c stays unchecked and is tracked in [#238](ht
 ## V03a · Layout 0, Compound · 2026-11-23
 
 V03 is split per layout (V03a–i, 12 cases each). [Record](docs/ogre/V03-world-cases.md). Layout 0's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok; the report flags none (luma 0.959–0.997, edges matched 0.976–0.993, no shift). Inspected side by side ([sheet](docs/ogre/V03-layout0.jpg)): every case passes. Differences common to all batches (W09 shadows, warm lamp heads, PBS materials) are listed once at the top of the record.
+
+## V03b · Layout 1, Warehouse · 2026-11-23
+
+Layout 1's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok; the report flags none (luma 0.87–0.978, edges matched 0.959–0.991). Inspected side by side ([sheet](docs/ogre/V03-layout1.jpg)): every case passes; at night the shaded faces of walls and crates are a little darker on OGRE (the W09 shadow difference), within the threshold. [Record](docs/ogre/V03-world-cases.md).

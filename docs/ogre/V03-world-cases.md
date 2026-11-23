@@ -37,3 +37,22 @@ Frames, manifests and reports are under `build/v03/` (not committed); each batch
 | `layout0-compound-night-fog` | 0.995 | 0.986 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
 | `layout0-compound-night-rain` | 0.976 | 0.99 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
 | `layout0-compound-night-storm` | 0.976 | 0.988 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+
+## V03b · Layout 1, Warehouse
+
+[Legacy and OGRE side by side](V03-layout1.jpg) (each pair: legacy left, OGRE right).
+
+| Case | Luma ratio | Edges matched | Shift | Report flags | Result | Disposition |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `layout1-warehouse-day-clear` | 0.949 | 0.967 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-day-fog` | 0.959 | 0.962 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-day-rain` | 0.978 | 0.991 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-day-storm` | 0.971 | 0.988 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-dusk-clear` | 0.964 | 0.959 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-dusk-fog` | 0.975 | 0.988 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-dusk-rain` | 0.962 | 0.987 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-dusk-storm` | 0.947 | 0.987 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-night-clear` | 0.87 | 0.96 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-night-fog` | 0.953 | 0.989 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-night-rain` | 0.906 | 0.981 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+| `layout1-warehouse-night-storm` | 0.878 | 0.974 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
