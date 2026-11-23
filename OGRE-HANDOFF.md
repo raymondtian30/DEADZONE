@@ -1140,3 +1140,9 @@ Three legacy effects tied to the sights:
 ## F07 · Shader and compositor review · 2026-11-23
 
 The `game-reviewer` subagent reviewed F01–F06a ([record](docs/ogre/F07-shader-review.md)). Clean: pass-buffer layout, lens uniforms, every sRGB round trip, sampling and orientation, GLSL parity, pass order (focus before the first-person pass, lens before the Canvas), teardown. Five P2 findings (first-person sub-group order, vignette rebuilds while aiming, lightning blended in linear light, Retina bright pass, mist veil sub-group) and four P3 nits became repair blocks F07a–f, then a focused re-review F07g. Finding 10 (rain under the vignette) is accepted. The first review run stopped at the usage limit and was resumed.
+
+## F07a · Draw order inside the queues · 2026-11-23
+
+`FirstPerson.h` names the first-person sub-groups: smoke veil 0, screen vignette 1, held item 2, its glass 3, its effects 4 (the vignette had shared 0 with the veil, so their order was undefined; legacy paints the veil, then the vignette). `OgreGun.mm` and the `setViewmodel` path use them. In the world queue the mist veils get sub-group 1, between the effects behind glass (0) and the panes (now 2); front effects move to 3.
+
+**Evidence.** `--transparency-check`, `--gun-check`, `--viewmodel-check` and `--effects-check` exit 0. Smoke round the player with the lens off (`--smoke 0 --lens 0`, layout 0, A06 camera): corner over middle luma 0.573 on OGRE, 0.602 in legacy (the vignette over the smoke, as legacy).

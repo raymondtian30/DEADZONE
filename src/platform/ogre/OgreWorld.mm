@@ -61,9 +61,10 @@ const Ogre::VertexElement2Vec& layout() {
 // that are seen from behind. Keep that until a block shows culling hides nothing.
 // E06: the sub-group is the render queue's most significant sort key. OGRE's depth sort would order the whole glass
 // group against a whole effects group by one distance per item (their AABBs), not per pane or particle. So the order
-// is fixed: effects the game marks behind glass (sub-group 0, with the level), then the panes, then the other effects.
+// is fixed: effects the game marks behind glass (sub-group 0, with the level), then the mist veils (F07a: legacy's
+// veil pass comes after the world and before the glass), then the panes, then the other effects.
 // E06a: the glass tints only what is behind it, as legacy's tintBehindGlass does.
-constexpr Ogre::uint8 kGlassSubGroup = 1, kFrontEffectsSubGroup = 2;
+constexpr Ogre::uint8 kVeilSubGroup = 1, kGlassSubGroup = 2, kFrontEffectsSubGroup = 3;
 
 Ogre::HlmsMacroblock noCull() {
     Ogre::HlmsMacroblock macro;
@@ -406,8 +407,9 @@ void OgreWorld::setViewmodel(const w3d::MeshData& viewSpace, const m3::Camera& l
         item->setRenderQueueGroup(firstperson::kQueue);
         item->setCastShadows(false);   // legacy: the held items are not in the world's shadow pass
         // The E06 order inside the first-person queue too: a scope's glass after the gun, a muzzle effect after it.
-        if (name == "world/glass") item->getSubItem(0)->setRenderQueueSubGroup(kGlassSubGroup);
-        if (name == "world/effects") item->getSubItem(0)->setRenderQueueSubGroup(kFrontEffectsSubGroup);
+        item->getSubItem(0)->setRenderQueueSubGroup(name == "world/glass"     ? firstperson::kHeldGlassSubGroup
+                                                    : name == "world/effects" ? firstperson::kHeldEffectsSubGroup
+                                                                              : firstperson::kHeldSubGroup);
         posedNode_->attachObject(item);
         viewmodel_.push_back({meshPtr, item, name, std::move(group)});
     }
@@ -492,6 +494,7 @@ void OgreWorld::writeGroups(const w3d::MeshData& mesh, std::map<std::string, Dyn
             g.item->setCastShadows(!effects);
             if (name == "world/glass") g.item->getSubItem(0)->setRenderQueueSubGroup(kGlassSubGroup);   // car windows
             if (name == "world/effects") g.item->getSubItem(0)->setRenderQueueSubGroup(kFrontEffectsSubGroup);
+            if (name == "world/veil") g.item->getSubItem(0)->setRenderQueueSubGroup(kVeilSubGroup);   // F07a
             node_->attachObject(g.item);
             ++(&pool == &vehicles_ ? vehicleAllocations_ : dynamicAllocations_);
         }

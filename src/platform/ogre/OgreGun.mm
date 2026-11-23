@@ -109,7 +109,7 @@ void OgreWorld::setHeldItem(const heldgun::Mesh& mesh, const m3::Xform& pose, co
             buf.item = scene_.createItem(buf.mesh);
             buf.item->setRenderQueueGroup(firstperson::kQueue);
             buf.item->setCastShadows(false);   // legacy: the held items are not in the world's shadow pass
-            buf.item->getSubItem(0)->setRenderQueueSubGroup(glass ? 2 : 1);   // after the veil (0)
+            buf.item->getSubItem(0)->setRenderQueueSubGroup(glass ? firstperson::kHeldGlassSubGroup : firstperson::kHeldSubGroup);
             heldNode_->attachObject(buf.item);
             ++heldAllocations_;
         }
@@ -172,7 +172,7 @@ void OgreWorld::setVeil(int alpha) {
         veilMesh_->_setBounds(Aabb::BOX_INFINITE, false);
         veilItem_ = scene_.createItem(veilMesh_);
         veilItem_->setRenderQueueGroup(firstperson::kQueue);
-        veilItem_->getSubItem(0)->setRenderQueueSubGroup(0);
+        veilItem_->getSubItem(0)->setRenderQueueSubGroup(firstperson::kVeilSubGroup);
         veilItem_->setCastShadows(false);
         viewNode_->attachObject(veilItem_);
     }
@@ -285,7 +285,7 @@ void OgreWorld::setVignette(float r0, float r1, float maxAlpha) {
     vignetteMesh_->_setBounds(Aabb::BOX_INFINITE, false);
     vignetteItem_ = scene_.createItem(vignetteMesh_);
     vignetteItem_->setRenderQueueGroup(firstperson::kQueue);
-    vignetteItem_->getSubItem(0)->setRenderQueueSubGroup(0);   // with the smoke veil, under the held item
+    vignetteItem_->getSubItem(0)->setRenderQueueSubGroup(firstperson::kVignetteSubGroup);   // over the veil, under the item
     vignetteItem_->setCastShadows(false);
     viewNode_->attachObject(vignetteItem_);
     ++vignetteBuilds_;

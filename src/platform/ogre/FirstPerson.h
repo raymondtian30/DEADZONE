@@ -7,7 +7,7 @@
 // lens (viewmodelCamera), whatever the world's (zooming) field of view, and never cut by a wall the player stands
 // against. OGRE keeps those rules with its own pass:
 // - Queue: viewmodel items are in render queue kQueue. The world pass draws queues [0, kQueue), the first-person pass
-//   only [kQueue, kQueue + 1). Front effects (E06a, sub-group 2 of the default queue 10) are therefore always under
+//   only [kQueue, kQueue + 1). Front effects (E06a, sub-group 3 of the default queue 10) are therefore always under
 //   the gun: a sub-group alone could not do that.
 // - Depth: the first-person pass clears depth first, so world depth never hides or cuts the viewmodel.
 // - Camera: its own camera (kCamera) at the world camera's eye and orientation, with the viewmodel lens's extents.
@@ -26,6 +26,10 @@
 namespace firstperson {
 
 constexpr uint8_t kQueue = 200;            // a v2 (FAST) queue in OGRE-Next's default layout
+// F07a: the order inside kQueue (sub-groups sort before anything else): the smoke veil, then the screen vignette
+// (legacy paints the veil in drawSmoke, the vignette after it), then the held item, its glass, its effects.
+constexpr uint8_t kVeilSubGroup = 0, kVignetteSubGroup = 1, kHeldSubGroup = 2, kHeldGlassSubGroup = 3,
+                  kHeldEffectsSubGroup = 4;
 constexpr const char* kCamera = "viewmodel";
 constexpr double kFar = 100;   // the held items are well inside it; the near plane is the lens's nearZ
 
