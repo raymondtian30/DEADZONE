@@ -438,7 +438,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
 - [x] **V13** Ask independent subagents for architecture and regression release reviews → reports cover all phase evidence and open risks. [Record](docs/ogre/V13-release-reviews.md).
 - [ ] **V14** Resolve final findings through repair/re-review blocks → no unresolved release-blocking findings or unverified required fixtures. [Findings](docs/ogre/V13-release-reviews.md).
   - [x] **V14a** Repair (V13 arch #1, P1): diagnostic modes only from known flags; two-argument launches keep the lens.
-  - [ ] **V14b** Repair (arch #5–7, #10; regr P2-3, P3-1, P3-3): bundle detection by the executable's location, argv paths after `--renderer`, fixture directories, `--classic` refused in the bundle, real minimum macOS, `--scale` bound, GLSL drift check in `make ogre`.
+  - [x] **V14b** Repair (arch #5–7, #10; regr P2-3, P3-1, P3-3): bundle detection by the executable's location, argv paths after `--renderer`, fixture directories, `--classic` refused in the bundle, real minimum macOS, `--scale` bound, GLSL drift check in `make ogre`.
   - [ ] **V14c** Repair (arch #9, regr P3-2): texture cache written atomically.
   - [ ] **V14d** Docs (arch #12, regr P2-4, P2-5, P3-4): stale comment and README text, V03 table note, handoff.
   - [ ] **V14e** Evidence (regr P1-1, P2-1, P2-5; arch #8): `--flashbang`, `--hud`, `--hud-recovery` after V04a; P6 cold start; a combat perf case; `ogre-ui-test`, `ogre-input-test`, `ogre-audio-test`.

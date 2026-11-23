@@ -3,8 +3,11 @@
 // V12: where the Metal build finds its files. From the source tree (the developer build) everything is relative to
 // the working directory, as before. Packaged (DEADZONE.app, tools/package_ogre_mac.sh), the executable sits in
 // Contents/MacOS: the game's assets and OGRE's HLMS templates are in Contents/Resources, the Metal plugin in
-// Contents/Frameworks, and the texture cache goes to ~/Library/Caches/DEADZONE. bundled() decides once, at startup:
-// no `assets` folder in the working directory but one in the bundle's Resources.
+// Contents/Frameworks, and the texture cache goes to ~/Library/Caches/DEADZONE. bundled() decides once, at startup,
+// from the executable's location: Contents/MacOS next to a Resources/assets folder (V14b: not from the working
+// directory, which may hold an unrelated `assets`). DEADZONE_DEV=1 forces the source-tree layout.
+
+#include "OgreModes.h"
 
 #include <mach-o/dyld.h>
 
@@ -37,8 +40,9 @@ inline std::filesystem::path executableDir() {
 // against the directory the game was started from.
 inline bool enterBundle(int argc, char** argv, std::vector<std::string>& storage) {
     std::error_code ec;
-    if (std::filesystem::is_directory("assets", ec)) return false;
+    if (const char* dev = std::getenv("DEADZONE_DEV"); dev && *dev && std::string(dev) != "0") return false;
     const auto exeDir = detail::executableDir();
+    if (exeDir.filename() != "MacOS") return false;
     const auto res = exeDir.parent_path() / "Resources";
     if (exeDir.empty() || !std::filesystem::is_directory(res / "assets", ec)) return false;
     const auto start = std::filesystem::current_path(ec);
@@ -48,8 +52,14 @@ inline bool enterBundle(int argc, char** argv, std::vector<std::string>& storage
         storage.push_back((start / argv[i]).string());
         argv[i] = storage.back().data();
     };
-    const std::string mode = argc > 1 ? argv[1] : "";
-    if (mode == "--gunview" || mode == "--soldierview" || mode == "--lensview") absolute(2);
+    // The first argument after an optional `--renderer NAME` (RendererSelection.h drops that pair later): a viewer's
+    // or a diagnostic mode's output; and every `--screenshot` value.
+    const int first = argc > 2 && std::string(argv[1]) == "--renderer" ? 3 : 1;
+    if (first < argc) {
+        const std::string mode = argv[first];
+        if (mode == "--gunview" || mode == "--soldierview" || mode == "--lensview" || ogremodes::isMode(mode))
+            absolute(first + 1);
+    }
     for (int i = 1; i + 1 < argc; ++i)
         if (std::string(argv[i]) == "--screenshot") absolute(i + 1);
     std::filesystem::current_path(res, ec);

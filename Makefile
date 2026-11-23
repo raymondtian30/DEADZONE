@@ -199,6 +199,7 @@ build/ogre-obj/%.o: src/%.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DDEADZONE_METAL_CANVAS -c $< -o $@
 
 ogre: $(OGRE_GAME_OBJS) $(MINI_OBJS)
+	@python3 tools/ogre_glsl_pieces.py --check   # V14b: the GLSL pieces match the Metal ones
 	@bash tools/build_ogre.sh $(OGRE_GAME_OBJS) $(MINI_OBJS) $(MINI_LIBS)
 
 # Audible production simulation and menu-transition fixture on the hardware device.

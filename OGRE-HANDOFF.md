@@ -1416,3 +1416,7 @@ Two independent game-reviewer subagents (architecture, regression). One P1 each:
 ## V14a · Diagnostic modes only from known flags · 2026-11-23
 
 V13 arch #1 (P1): any two-argument launch (`--seed 5`, `--screenshot out.png`) became a "mode" and ran without the lens frame. `ogremodes::select` (OgreModes.h) now accepts only the listed diagnostic flags; headless test `ogre_modes_come_only_from_known_flags` (121 checks) also checks every mode main.mm compares against is listed. `--fog-check` still runs.
+
+## V14b · Bundle and packaging fixes · 2026-11-23
+
+Bundle mode decided from the executable (Contents/MacOS next to Resources/assets; DEADZONE_DEV=1 overrides), not the working directory; relative outputs made absolute after an optional `--renderer NAME` and for diagnostic modes; `--classic`/`--renderer legacy` refused in the bundle; Info.plist minimum macOS read from the binaries with vtool (26.0: brew and OGRE target the host; arm64 only) plus CFBundleShortVersionString; `--lensview --scale` clamped to 0.1–4; `make ogre` runs `ogre_glsl_pieces.py --check`. Checked: packaged binary run from the repo (which has assets/) still loads the bundle plugin; `--renderer ogre --fog-check build/v14/bfog` writes to the repo, not Resources.

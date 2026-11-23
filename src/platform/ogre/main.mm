@@ -918,7 +918,16 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
 
 int main(int argc, char** argv) {
     std::vector<std::string> bundleArgs;   // V12: packaged, run from the bundle's Resources
-    ogrepaths::enterBundle(argc, argv, bundleArgs);
+    if (ogrepaths::enterBundle(argc, argv, bundleArgs)) {
+        // The packaged app holds only the Metal renderer (V14b): the legacy sibling is not in the bundle.
+        for (int i = 1; i < argc; ++i)
+            if (std::string(argv[i]) == "--classic" ||
+                (std::string(argv[i]) == "--renderer" && i + 1 < argc && std::string(argv[i + 1]) == "legacy")) {
+                std::fputs("The packaged app has only the Metal renderer (--classic and --renderer legacy need the "
+                           "developer build)\n", stderr);
+                return 2;
+            }
+    }
     const int selected = platform::selectRenderer(platform::Renderer::Ogre, argc, argv);
     if (selected >= 0) return selected;
     const std::string mode = ogremodes::select(argc, argv);   // V14a: only the known diagnostic flags
@@ -943,7 +952,10 @@ int main(int argc, char** argv) {
         lenspreview::Options lensOptions;
         lensGameArgs = {"fpsgame-ogre", "--screenshot", argv[2], "--layout", "3", "--seed", "7", "--frames", "30"};
         for (int i = 3; i < argc; ++i) {
-            if (lenspreview::parse(argc, argv, i, lensOptions)) continue;
+            if (lenspreview::parse(argc, argv, i, lensOptions)) {
+            lensOptions.scale = std::clamp(lensOptions.scale, 0.1, 4.0);   // V14b: no unbounded allocation
+            continue;
+        }
             if (std::string(argv[i]) == "--in") {
                 std::fputs("--in is not available on OGRE: --lensview renders the game frame itself\n", stderr);
                 return 1;
