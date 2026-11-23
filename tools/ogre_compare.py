@@ -248,6 +248,9 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     rows, missing = [], []
     cases = sorted({c for c, b in base_runs if b == args.baseline_backend and fnmatch.fnmatch(c, args.match)})
+    if not cases:
+        print("no baseline cases selected", file=sys.stderr)
+        return 2
     for case in cases:
         rb = base_runs.get((case, args.baseline_backend))
         rc = cand_runs.get((case, args.candidate_backend))
