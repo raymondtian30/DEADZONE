@@ -111,6 +111,7 @@ lens::Params Game::lensParams() const {
         p.nvgTint[2] = nd.tint.b / 255.0f;
         p.vigMax = 0;   // the tube has its own round field of view (and no closing in down the sights)
         p.grain = 0;    // the tube has its own noise
+        p.flash = static_cast<float>(std::min(1.0, flashVisual() * 130 / 255.0));   // lightning, through the tube
     }
     // Being hurt (GameInjury.cpp): seen even with the lens optics OFF, and in the shoulder camera (a lens too).
     {

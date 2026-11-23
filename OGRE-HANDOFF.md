@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05a and F05b are complete. Next eligible: F05c–e, F06, F07, F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05a–c are complete. Next eligible: F05d–e, F06, F07, F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1100,3 +1100,14 @@ New screenshot option, both builds: `--hurt D` takes D damage from ahead and to 
 - Game captures `--hurt 60 --lens 2` and rain looking up (`--weather 1 --pitch 0.4 --lens 2`), layout 0, seed 1, A06 camera, 240 frames: the blood drops and the rain drops land where legacy's do ([captures](docs/ogre/F05b-hurt.jpg)). A10 luma legacy / OGRE 0.959 and 0.989.
 - Lifetime (OGRE, `--hurt 60` against no hit, same frame): mean difference 14.8 levels 10 frames after the hit, 7.9 after 60 and 6.7 after 400; saturation 3.1, 11.4 and 11.3 against 16–28 unhurt. The pulse fades and the low-health look stays, as `injury::look` gives at 40 health.
 - Headless: `hurt_screenshot_option_marks_the_lens_and_drains_the_picture`.
+
+## F05c · Night vision · 2026-11-23
+
+The game's lens on the OGRE path now includes night vision: the ported tube (gain with automatic brightness, halos round lights, noise, scintillation, honeycomb, blemishes, round field of view). `MetalLens` draws the tube into one of two non-sRGB frames, keeping the glow in alpha, and copies it to the window; the next frame reads it for phosphor persistence (`max(v, glow x 0.55^(dt x 60))`), as legacy's `hist` pair. Switching the tube off drops the history.
+
+Lightning under night vision: legacy paints the flash into the picture before the lens so it goes through the tube. `lens::Params::flash` (new, 0..1) carries it: `Game::lensParams` sets it from `flashVisual()` only with the goggles on, the Metal shader mixes legacy's colour (235, 240, 255) into the picture before the lens, and `drawHUD` on the OGRE path skips its own flash then. Legacy's `LensPass` does not read the field (its canvas still draws the flash). The flash is mixed into the sampled picture; the tube's halo and brightness-control reads (`haloL`, `avgL`) do not see it, where legacy's do.
+
+**Evidence.**
+- `--lens-check` adds: the tube's mean green is 71.4; with the gain cut to 0 the frame reads 41.30, 40.54 and 40.54 against a settled 40.54 (the persisting glow fades within two frames); lightning at 0.5 takes the tube from 71.4 to 77.9; afterwards the lens switched off gives the first frame back byte for byte.
+- Game captures (layout 0, seed 1, A06 camera, night, `--nvg 1 --nvg-on --lens 2`): A10 luma legacy / OGRE 0.985 clear and 0.999 in a storm. [Captures](docs/ogre/F05c-nvg.jpg).
+- Headless: `lightning_goes_through_the_night_vision_tube` (`tests/GameTest.h` gains `wearNvgOn`, `setLightning`).

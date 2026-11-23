@@ -18,6 +18,7 @@ struct Uniforms {
     float vig[4];       // r0, r1, max, night vision on
     float nvg[4];       // tint rgb, gain
     float res[4];       // logical width, height, persistence, 1: write linear light for the sRGB window
+    float flash[4];     // a white flash over the picture before the lens (lightning under night vision), 0..1
     int drops[4];       // count
     float dropA[lens::Params::kMaxDrops * 4];
     float dropB[lens::Params::kMaxDrops * 4];
@@ -28,7 +29,7 @@ NSString* const kShader = @R"(
 using namespace metal;
 
 struct Uniforms {
-    float4 a, b, c, vig, nvg, res;
+    float4 a, b, c, vig, nvg, res, flash;
     int4 drops;
     float4 dropA[64];
     float4 dropB[64];
@@ -144,6 +145,9 @@ fragment float4 lensPixel(Pixel in [[stage_in]], constant Uniforms& u [[buffer(0
     float3 col = float3(texture0.sample(trilinear, flip(clamp(uvR, 0.0, 1.0)), level(0.0)).r,
                         texture0.sample(trilinear, flip(clamp(uvG, 0.0, 1.0)), level(0.0)).g,
                         texture0.sample(trilinear, flip(clamp(uvB, 0.0, 1.0)), level(0.0)).b);
+
+    // Lightning painted into the picture before the lens (legacy's canvas colour 235, 240, 255).
+    col = mix(col, float3(235.0, 240.0, 255.0) / 255.0, u.flash.x);
 
     const float rEdge = uNvg > 0.5 ? length((fragTexCoord * 2.0 - 1.0) * float2(uAspect, 1.0)) / 0.97
                                    : length(fragTexCoord * 2.0 - 1.0);
@@ -390,6 +394,7 @@ void MetalLens::draw(void* devicePtr, void* bufferPtr, void* framePtr, void* win
     const bool toHistory = p.nvg && I.history[0] && I.history[1];
     u.res[2] = toHistory && I.historyValid ? std::pow(0.55f, std::max(0.0f, p.dt) * 60.0f) : 0.0f;
     u.res[3] = toHistory ? 0.0f : 1.0f;
+    u.flash[0] = std::clamp(p.flash, 0.0f, 1.0f);
     u.drops[0] = std::clamp(p.drops, 0, lens::Params::kMaxDrops);
     std::memcpy(u.dropA, p.dropA, sizeof(u.dropA));
     std::memcpy(u.dropB, p.dropB, sizeof(u.dropB));

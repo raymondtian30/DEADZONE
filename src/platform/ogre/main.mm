@@ -757,10 +757,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
                        [&game, &ui, &fixtureLens, &diagnostic]() -> lens::Params {
                            if (diagnostic == "--lens-check") return fixtureLens;
                            if (!game || !ui || !ui->showsGameView()) return {};
-                           lens::Params p = game->lensParams();
-                           // F05a optics and F05b's hurt look. Night vision comes in F05c.
-                           p.nvg = false;
-                           return p;
+                           return game->lensParams();   // optics (F05a), hurt (F05b), night vision (F05c)
                        });
     }
     if (diagnostic == "--canvas-text-1x") {

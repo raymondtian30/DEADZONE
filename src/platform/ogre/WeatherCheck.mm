@@ -761,6 +761,42 @@ void checkLens(Ogre::Root& root, Ogre::Window& window, MetalCanvasPass& canvas, 
               << " pixels changed round them, " << outside << " elsewhere\n";
     const bool hurtOk = hurtSum / hurtN < 1.5 && blurEdge < 0.6 * sharpEdge && blurMid < sharpMid &&
                         blurEdge / sharpEdge < blurMid / sharpMid && inside > insideN / 4 && outside == 0;
+    // F05c: night vision. The tube's picture; its glow persisting (and fading) once the gain is cut; lightning
+    // through the tube; then the lens off again (the final identity check) with no trace left.
+    auto meanGreen = [](const Image& a) {
+        double sum = 0;
+        for (size_t i = 1; i < a.pixels.size(); i += 4) sum += a.pixels[i];
+        return sum / (a.pixels.size() / 4);
+    };
+    lens::Params tube;
+    tube.vigMax = 0;
+    tube.nvg = true;
+    tube.nvgGain = 1.0f;
+    tube.nvgTint[0] = 0.35f, tube.nvgTint[1] = 1.0f, tube.nvgTint[2] = 0.45f;
+    lens = tube;
+    shot("nvg-warm");
+    const Image nvgImg = shot("nvg");
+    const double lit = meanGreen(nvgImg);
+    double fading[3];
+    lens::Params cut = tube;
+    cut.nvgGain = 0.0f;
+    lens = cut;
+    for (int i = 0; i < 3; ++i) fading[i] = meanGreen(shot(("nvg-cut-" + std::to_string(i)).c_str()));
+    // The steady picture with the gain cut, for what persistence adds on top.
+    for (int i = 0; i < 8; ++i) root.renderOneFrame();
+    const double floor = meanGreen(shot("nvg-cut-settled"));
+    lens::Params flash = tube;
+    flash.flash = 0.5f;
+    lens = tube;
+    shot("nvg-again");
+    const double before = meanGreen(shot("nvg-again-2"));
+    lens = flash;
+    const double flashed = meanGreen(shot("nvg-lightning"));
+    std::cout << "F05c night vision: mean green " << lit << " in the tube; gain cut: " << fading[0] << ", " << fading[1]
+              << ", " << fading[2] << " (settled " << floor << "); lightning " << before << " -> " << flashed << '\n';
+    // (Each shot is two frames; the glow keeps max(v, 0.55 x last frame's), so it is gone within a few frames.)
+    const bool nvgOk = lit > 40 && fading[0] - floor > 0.3 && fading[2] - floor < 0.5 * (fading[0] - floor) &&
+                       flashed > before + 5;
     lens = none;
     const Image again = shot("identity-again");
     size_t stale = 0;
@@ -768,7 +804,7 @@ void checkLens(Ogre::Root& root, Ogre::Window& window, MetalCanvasPass& canvas, 
     std::cout << "F05a glare: mean rise " << glareNear << " levels near the bright square, " << glareFar
               << " elsewhere; dirt: " << dirtNear << " near, " << dirtFar << " elsewhere; grain in the dark: "
               << grainDark << "; switched off again: " << stale << " bytes differ from the first frame\n";
-    const bool ok = hurtOk && mean < 1.5 && over < n / 200 && glareErr / glareN < 1.5 && glareNear > 2 * glareFar && glareNear > 3 && dirtNear > dirtFar &&
+    const bool ok = nvgOk && hurtOk && mean < 1.5 && over < n / 200 && glareErr / glareN < 1.5 && glareNear > 2 * glareFar && glareNear > 3 && dirtNear > dirtFar &&
                     grainDark > 0.3 && stale == 0;
     if (!ok) throw std::runtime_error("F05a lens check failed");
     std::cout << "F05a lens check passed\n";

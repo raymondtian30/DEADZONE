@@ -344,6 +344,8 @@ struct GameTest {
     const InputState& heldInput() const { return game.input; }
     Player& player() { return game.player; }
     const std::vector<Game::MistBank>& mistBanks() const { return game.mist; }   // F02f
+    void wearNvgOn() { game.profile_.nvg = 1; game.nvgOn = true; }                 // F05c
+    void setLightning(double level) { game.flashLevel = level; }
     void setAngle(double a) { game.player.angle = a; }
     void setNoFloorHearing(bool v) { game.noFloorHearing = v; }
     void strikeOn(int level, size_t i, double dmg) { game.strikeOtherEnemy(level, i, dmg, false); }

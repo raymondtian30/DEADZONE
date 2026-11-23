@@ -13672,6 +13672,18 @@ TEST(hurt_screenshot_option_marks_the_lens_and_drains_the_picture) {
     CHECK(t.player().health == 1);
 }
 
+// ---- F05c: under night vision the lightning goes through the tube (lens::Params::flash), not over it
+TEST(lightning_goes_through_the_night_vision_tube) {
+    GameTest t(0, 1, false);
+    t.setLightning(1.0);
+    CHECK(t.game.lensParams().flash == 0);   // no goggles: the canvas draws it after the lens
+    t.wearNvgOn();
+    const lens::Params p = t.game.lensParams();
+    CHECK(p.nvg && p.flash > 0.2f && p.flash <= 1.0f);
+    t.setLightning(0);
+    CHECK(t.game.lensParams().flash == 0);
+}
+
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
 TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(shadowplan::plan(0).splits == 0 && shadowplan::plan(0).atlasWidth == 0);
