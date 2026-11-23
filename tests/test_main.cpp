@@ -8044,12 +8044,17 @@ TEST(legacy_launch_prefers_the_metal_build_on_macos) {
     CHECK(!prefers({"--classic"}));
     CHECK(!prefers({"--renderer", "legacy"}));
 #if defined(__APPLE__)
+    const char* inherited = std::getenv("DEADZONE_RENDERER");
+    const bool hadOverride = inherited != nullptr;
+    const std::string savedOverride = inherited ? inherited : "";
+    unsetenv("DEADZONE_RENDERER");
     const bool built = access("build/fpsgame-ogre", X_OK) == 0;   // the test binary runs from build/
     CHECK(prefers({}) == built);
     CHECK(prefers({"--layout", "3"}) == built);
     setenv("DEADZONE_RENDERER", "legacy", 1);
     CHECK(!prefers({}));
-    unsetenv("DEADZONE_RENDERER");
+    if (hadOverride) setenv("DEADZONE_RENDERER", savedOverride.c_str(), 1);
+    else unsetenv("DEADZONE_RENDERER");
 #else
     CHECK(!prefers({}));
 #endif
