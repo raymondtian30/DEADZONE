@@ -371,7 +371,7 @@ bool checkWalk(Audio& audio, Ogre::Root& root, platform::OgreWorld& world, int l
 }
 
 void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::Root& root,
-                Ogre::Window& target, MetalCanvasPass& canvas, bool exerciseFailedExport,
+                Ogre::Window& target, MetalCanvasPass& canvas, int shadowSplits, bool exerciseFailedExport,
                 Game* game = nullptr, platform::OgreWorld* world = nullptr) {
     using Clock = std::chrono::steady_clock;
     platform::MetalScreenshots capture(root, target);
@@ -436,7 +436,7 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
                     if (!ms.empty()) {
                         std::sort(ms.begin(), ms.end());
                         std::cout << "GPU frame ms: median " << ms[ms.size() / 2] << ", p95 " << ms[ms.size() * 95 / 100]
-                                  << " over " << ms.size() << " frames (" << launch.shadowSplits << " shadow splits)\n";
+                                  << " over " << ms.size() << " frames (" << shadowSplits << " shadow splits)\n";
                     }
                 }
                 if (world)   // F07b: the screen vignette's buffer, made once, rewritten only when it changes
@@ -799,7 +799,8 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         return;
     }
     if (launch.screenshotPath) {
-        runCapture(launch, ui.get(), root, *target, canvas, diagnostic == "--hud-recovery", game.get(), world.get());
+        runCapture(launch, ui.get(), root, *target, canvas, shadows.splits, diagnostic == "--hud-recovery",
+                   game.get(), world.get());
         if (diagnostic == "--lensview" && gLensPreview) {   // V08: the picture at tools/lensview's size (--scale)
             const auto image = platform::StbImages().decode(launch.screenshotPath);
             if (!image) throw std::runtime_error("Lens view capture missing");
