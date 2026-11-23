@@ -388,7 +388,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V03a** Layout 0 (Compound).
   - [x] **V03b** Layout 1 (Warehouse).
   - [x] **V03c** Layout 2 (Office).
-  - [ ] **V03d** Layout 3 (Town).
+  - [x] **V03d** Layout 3 (Town).
   - [ ] **V03e** Layout 4 (Harbor).
   - [ ] **V03f** Layout 5 (Estate).
   - [ ] **V03g** Layout 6 (Refinery).

@@ -75,3 +75,22 @@ Frames, manifests and reports are under `build/v03/` (not committed); each batch
 | `layout2-office-night-fog` | 0.978 | 0.987 | 4, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
 | `layout2-office-night-rain` | 0.966 | 0.996 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
 | `layout2-office-night-storm` | 0.961 | 0.99 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+
+## V03d · Layout 3, Town
+
+[Legacy and OGRE side by side](V03-layout3.jpg) (each pair: legacy left, OGRE right).
+
+| Case | Luma ratio | Edges matched | Shift | Report flags | Result | Disposition |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `layout3-town-day-clear` | 0.912 | 0.919 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-day-fog` | 0.924 | 0.919 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-day-rain` | 0.973 | 0.988 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-day-storm` | 0.977 | 0.993 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-dusk-clear` | 0.999 | 0.982 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-dusk-fog` | 0.998 | 0.984 | 0, 0 | none | **pass** | Same scene and weather; the lit window glows whiter on OGRE (glow difference noted at the top). |
+| `layout3-town-dusk-rain` | 0.993 | 0.997 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-dusk-storm` | 0.997 | 0.998 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-night-clear` | 0.991 | 0.996 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-night-fog` | 0.991 | 0.998 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-night-rain` | 0.996 | 0.993 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout3-town-night-storm` | 0.994 | 0.996 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
