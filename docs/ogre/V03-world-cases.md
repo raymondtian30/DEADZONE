@@ -132,3 +132,22 @@ Frames, manifests and reports are under `build/v03/` (not committed); each batch
 | `layout5-estate-night-fog` | 0.979 | 0.993 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
 | `layout5-estate-night-rain` | 0.947 | 0.988 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
 | `layout5-estate-night-storm` | 0.943 | 0.98 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 8 %. |
+
+## V03g · Layout 6, Refinery
+
+[Legacy and OGRE side by side](V03-layout6.jpg) (each pair: legacy left, OGRE right).
+
+| Case | Luma ratio | Edges matched | Shift | Report flags | Result | Disposition |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `layout6-refinery-day-clear` | 0.975 | 0.963 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-day-fog` | 0.986 | 0.986 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-day-rain` | 0.972 | 0.983 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-day-storm` | 0.963 | 0.977 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-dusk-clear` | 0.955 | 0.976 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-dusk-fog` | 0.975 | 0.985 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-dusk-rain` | 0.954 | 0.985 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-dusk-storm` | 0.948 | 0.976 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-night-clear` | 0.923 | 0.978 | 0, 4 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-night-fog` | 0.963 | 0.979 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-night-rain` | 0.925 | 0.978 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+| `layout6-refinery-night-storm` | 0.919 | 0.978 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |

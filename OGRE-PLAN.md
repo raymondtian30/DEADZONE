@@ -391,7 +391,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V03d** Layout 3 (Town).
   - [x] **V03e** Layout 4 (Harbor).
   - [x] **V03f** Layout 5 (Estate).
-  - [ ] **V03g** Layout 6 (Refinery).
+  - [x] **V03g** Layout 6 (Refinery).
   - [ ] **V03h** Layout 7 (Border).
   - [ ] **V03i** Layout 8 (Complex).
   - [ ] **V03j** Repair (from V03e): walls in shade are darker on OGRE than on legacy at every time of day (harbor near wall 100 vs 117 of 255 by day, 8.8 vs 16 in night-storm), while floors and sky match; `layout4-harbor-night-storm` falls to luma 0.763. Find the ambient/shade difference on vertical faces and bring the case inside A10 V3's +-20 %, then recapture layout 4 and re-check the other outdoor night cases.
