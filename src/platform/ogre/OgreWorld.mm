@@ -1,3 +1,4 @@
+#include "OgrePaths.h"
 #include "OgreWorld.h"
 
 #include "FirstPerson.h"
@@ -103,11 +104,11 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
     pbs_->setListener(&grids_);   // the floor paint and zone grids (W06)
     pbs_->setShadowSettings(Ogre::HlmsPbs::PCF_3x3);   // as legacy's 3x3 shadow filter (W09)
     // Photo materials load through OGRE's resource system (W04).
-    std::filesystem::create_directories("build/ogre-textures");
+    std::filesystem::create_directories(ogrepaths::textureCache());
     auto& resources = Ogre::ResourceGroupManager::getSingleton();
     if (!resources.resourceGroupExists("DeadzoneWorld")) {
         resources.addResourceLocation("assets/textures", "FileSystem", "DeadzoneWorld");
-        resources.addResourceLocation("build/ogre-textures", "FileSystem", "DeadzoneWorld");
+        resources.addResourceLocation(ogrepaths::textureCache(), "FileSystem", "DeadzoneWorld");
         resources.initialiseResourceGroup("DeadzoneWorld", false);
     }
     node_ = scene_.getRootSceneNode()->createChildSceneNode();
@@ -148,7 +149,7 @@ void OgreWorld::makeSky() {
 
 std::string OgreWorld::paintedPhoto(const std::string& material) {
     const std::string file = material + "_painted.png";
-    const std::string path = "build/ogre-textures/" + file;
+    const std::string path = ogrepaths::textureCache() + "/" + file;
     if (auto image = platform::StbImages().decode("assets/textures/" + material + "_color.png")) {
         platform::Image grey{image->width, image->height,
                              matimages::paintedAlbedo(image->pixels.data(), size_t(image->width) * image->height)};
@@ -167,7 +168,7 @@ static void bindProcedural(Ogre::HlmsPbsDatablock* db, w3d::Mat mat, const Ogre:
     w3d::procedural::generate(mat, albedo.pixels.data(), normal.pixels.data());
     auto bind = [&](Ogre::PbsTextureTypes slot, const char* suffix, const platform::Image& image) {
         std::string file = std::string("dz_proc_") + w3d::kMatName[mat] + suffix + ".png";
-        if (!platform::StbImages().writePng("build/ogre-textures/" + file, image))
+        if (!platform::StbImages().writePng(ogrepaths::textureCache() + "/" + file, image))
             throw std::runtime_error("Could not write procedural texture " + file);
         db->setTexture(slot, file, &sampler);
     };

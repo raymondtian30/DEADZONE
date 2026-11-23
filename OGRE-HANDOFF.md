@@ -1404,3 +1404,7 @@ No Linux machine (owner). Deferred with F06c to #238 (comment added). The record
 ## V11 · Linux runtime: deferred · 2026-11-23
 
 Needs V10 on a Linux desktop; deferred to #238. The record lists the rendering, input, screenshot and audio checks to run, including V04a's display-space Canvas blending on Linux GL. [Record](docs/ogre/V11-linux-runtime.md).
+
+## V12 · macOS package and clean startup · 2026-11-23
+
+`make ogre-package` (tools/package_ogre_mac.sh) stages build/package/DEADZONE.app (137 MB): OGRE libraries, the Metal plugin, SDL2 and SDL3 in Frameworks, assets and OGRE HLMS media in Resources, @rpath only, ad-hoc signed. OgrePaths.h switches the game to the bundle at startup. With ~/Developer/deadzone-ogre-spike renamed away, started from /tmp with an empty environment: exit 0, every non-system image loaded from the bundle (DYLD_PRINT_LIBRARIES), frame identical to the dev build (mean diff 0.0). [Record](docs/ogre/V12-macos-package.md).

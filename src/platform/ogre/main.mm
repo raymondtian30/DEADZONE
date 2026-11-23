@@ -53,6 +53,7 @@
 #include <memory>
 #include <stdexcept>
 #include "Viewers.h"
+#include "OgrePaths.h"
 #include "game/LensPreview.h"
 #include <optional>
 
@@ -493,7 +494,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     DetachOgreViews detach(info.info.cocoa.window.contentView);
     const auto abi = Ogre::generateAbiCookie();
     Ogre::Root root(&abi, "", "", "");
-    root.loadPlugin("RenderSystem_Metal", false, nullptr);
+    root.loadPlugin(ogrepaths::metalPlugin(), false, nullptr);
     auto* metal = root.getRenderSystemByName("Metal Rendering Subsystem");
     if (!metal) throw std::runtime_error("OGRE Metal renderer unavailable");
     root.setRenderSystem(metal);
@@ -613,13 +614,13 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     // OGRE's scene objects belong to the scene manager, which Root destroys after this.
     std::unique_ptr<platform::OgreWorld> world;
     if (diagnostic == "--gunview" || diagnostic == "--soldierview") {   // V08
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         if (diagnostic == "--gunview") platform::gunView(root, *target, *world, gViewerArgs);
         else platform::soldierView(root, *target, *world, gViewerArgs);
         return;
     }
     if (diagnostic == "--heli-check" || diagnostic == "--melee-check" || diagnostic == "--grenade-check" || diagnostic == "--gun-check" || diagnostic == "--soldier-check" || diagnostic == "--ground-mark-check" || diagnostic == "--effects-check" || diagnostic == "--floor-sprite-check" || diagnostic == "--billboard-check" || diagnostic == "--transparency-check" || diagnostic == "--viewmodel-check" || diagnostic == "--soldier-pose-check" || diagnostic == "--ragdoll-check" || diagnostic == "--soldier-prewarm-check") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         if (diagnostic == "--heli-check") platform::checkHeli(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--melee-check") platform::checkMelee(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--grenade-check") platform::checkGrenade(root, *target, *world, launch.screenshotPath);
@@ -637,17 +638,17 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         return;
     }
     if (diagnostic == "--paint-check") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         platform::checkPaint(root, *target, *world, launch.screenshotPath);
         return;
     }
     if (diagnostic == "--other-floor-soldier-check") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         platform::checkOtherFloorSoldiers(root, *target, *world, launch.screenshotPath);
         return;
     }
     if (diagnostic == "--fog-check" || diagnostic == "--sky-check" || diagnostic == "--rain-check" || diagnostic == "--wet-check" || diagnostic == "--glow-check" || diagnostic == "--glass-check") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         if (diagnostic == "--fog-check") platform::checkFog(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--sky-check") platform::checkSky(root, *target, *world, launch.screenshotPath);
         else if (diagnostic == "--rain-check") platform::checkRain(root, *target, *world, launch.screenshotPath);
@@ -657,18 +658,18 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         return;
     }
     if (diagnostic == "--instance-light-check") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         platform::checkInstanceLighting(root, *target, *world, launch.screenshotPath);
         return;
     }
     if (lightCheck) {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         platform::checkLighting(root, *target, *scene, *camera, *workspace, *world, launch.screenshotPath,
                                 shadows.splits);
         return;
     }
     if (diagnostic == "--material-board") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         w3d::MeshData board;
         const auto entries = materialboard::build(board, "assets");
         world->setStatic(board);
@@ -684,7 +685,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         };
     }
     if (diagnostic == "--foliage-fixture") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         w3d::MeshData mesh;
         mesh.box(-300, -450, -10, 700, 450, 0, 0xe0e0e0, w3d::kPlastic, 0, false);
         for (int side : {-1, 1}) {
@@ -701,7 +702,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         draw = [](Canvas&) {};
     }
     if (diagnostic == "--lens-check") {   // F05a: the material board under the sky, and a bright lamp-like square
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         w3d::MeshData board;
         materialboard::build(board, "assets");
         const w3d::View v = materialboard::view();
@@ -723,7 +724,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         draw = [](Canvas&) {};
     }
     if (diagnostic == "--ramp-check") {   // F04: the colour pipeline's reference ramp (ColourRamp.h)
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         world->setStatic(colourramp::mesh());
         world->setCamera(colourramp::view());
         draw = [](Canvas& c) {
@@ -737,27 +738,27 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         };
     }
     if (diagnostic == "--axis-fixture") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         world->setStatic(axisfixture::mesh());
         world->setCamera(axisfixture::view());
         draw = [](Canvas&) {};
     }
     Audio audio;
     if (diagnostic == "--walk-check") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         const bool ok = checkWalk(audio, root, *world, 0, 2) && checkWalk(audio, root, *world, 5, 1);
         if (!ok) throw std::runtime_error("Walk check failed");
         std::cout << "Walk check passed\n";
         return;
     }
     if (diagnostic == "--rebuild-check") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         if (!checkRebuilds(audio, root, *scene, *world)) throw std::runtime_error("Rebuild check failed");
         std::cout << "Rebuild check passed\n";
         return;
     }
     if (diagnostic == "--world-check") {
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         if (!checkWorldUpload(audio, root, *world)) throw std::runtime_error("World upload check failed");
         std::cout << "World upload check passed\n";
         return;
@@ -774,7 +775,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         }
         ui = std::make_unique<platform::GameUi>(audio, *game, launch);
         draw = [&](Canvas& c) { ui->draw(c); };
-        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         world->setFog(true);   // F01
         world->setSky(true);   // F02a
         world->setLegacyLightSum(true);   // F04a
@@ -915,6 +916,8 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
 } // namespace
 
 int main(int argc, char** argv) {
+    std::vector<std::string> bundleArgs;   // V12: packaged, run from the bundle's Resources
+    ogrepaths::enterBundle(argc, argv, bundleArgs);
     const int selected = platform::selectRenderer(platform::Renderer::Ogre, argc, argv);
     if (selected >= 0) return selected;
     const std::string mode = argc == 3 || (argc == 2 && (std::string(argv[1]) == "--world-check" || std::string(argv[1]) == "--rebuild-check" ||

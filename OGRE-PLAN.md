@@ -434,7 +434,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [ ] **V09b** Delete the Vercel deployment when PR #223 merges with V15 (owner, 2026-11-23: not before).
 - [ ] **V10** Configure and launch a clean Linux build → commands and logs recorded, followed by separate build-result/runtime blocks as needed. **Deferred: no Linux machine (owner, 2026-11-23); tracked in [#238](https://github.com/raymondtian30/DEADZONE/issues/238). [Planned commands](docs/ogre/V10-linux-build.md).**
 - [ ] **V11** Exercise Linux rendering, input, screenshots and audio → actual runtime evidence saved; cross-compilation alone does not count. **Deferred: no Linux machine (owner, 2026-11-23); tracked in [#238](https://github.com/raymondtian30/DEADZONE/issues/238). [What to run](docs/ogre/V11-linux-runtime.md).**
-- [ ] **V12** Test clean macOS packaging/startup with dependencies absent → resource/shader paths and dependency delivery verified.
+- [x] **V12** Test clean macOS packaging/startup with dependencies absent → resource/shader paths and dependency delivery verified. `make ogre-package`, [record](docs/ogre/V12-macos-package.md).
 - [ ] **V13** Ask independent subagents for architecture and regression release reviews → reports cover all phase evidence and open risks.
 - [ ] **V14** Resolve final findings through repair/re-review blocks → no unresolved release-blocking findings or unverified required fixtures.
 - [ ] **V15** Remove legacy rendering → tools that still need it retain the required code, the web target is retired with V09, and headless tests remain independent.

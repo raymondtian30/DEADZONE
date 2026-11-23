@@ -188,7 +188,7 @@ clean:
 -include $(DEPS)
 
 # Optional macOS Metal executable. Only this recipe inspects the OGRE SDK.
-.PHONY: ogre
+.PHONY: ogre ogre-package
 OGRE_GAME_SRCS := $(SIM_SRCS) $(MESH_SRCS) $(UI_SRCS) \
     $(addprefix src/game/,GameHud.cpp GameGunRender.cpp GameScene.cpp GameActorRender.cpp GameOverlays.cpp GameStagesRender.cpp GameAmmoCheck.cpp GameNavigationRender.cpp) \
     src/platform/GameLaunch.cpp src/platform/ogre/GameUi.cpp
@@ -250,3 +250,7 @@ ogre-canvas-test: ogre $(addprefix build/obj/gfx/,Canvas.o CanvasShapes.o Canvas
 	build/ogre-text-reference 1 build/canvas-reference-1x.png
 	$(CANVAS_PYTHON) tests/check_ogre_canvas.py build/canvas-state.png build/canvas-shapes.png \
 	    build/canvas-text.png build/canvas-reference.png build/canvas-text-1x.png build/canvas-reference-1x.png
+
+# V12: build/package/DEADZONE.app, self-contained (needs OGRE_SOURCE and OGRE_BUILD, as make ogre).
+ogre-package: ogre
+	@bash tools/package_ogre_mac.sh
