@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02a–d are complete. Next eligible: F02e–f (lamp glow, mist), F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02a–e are complete. Next eligible: F02f (mist), F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1005,3 +1005,11 @@ Legacy rain has three parts; the Metal frame had none.
 - `build/fpsgame-ogre --wet-check build/f02/wet`: an asphalt ground at night under one street lamp 700 units ahead. Wet against dry: the ground changes by a mean 4.5 levels out of doors and 0 with every zone indoors. The brightest gained ground column of the wet frame is 599 px, under the lamp's 600 px.
 - Game captures (layout 0, seed 1, A06 camera): A10 luma below the skyline, legacy / OGRE: rain 70.97 / 70.09 = 0.988 (F02c: 1.034), storm 57.37 / 59.23 = 1.032 (F02c: 1.088). Full frame: rain 1.063, storm 1.089, night rain 0.856. [Captures](docs/ogre/F02d-wet.jpg).
 - Headless: `ogre_wet_ground_inputs_carry_every_lamp_and_the_puddles_stay_on_the_ground` (pass-buffer layout, the 32-lamp limit, room-light sign, cleared slots, puddles only on the ground).
+
+## F02e · Lamp glow in the haze · 2026-11-23
+
+In the world piece after the fog and the rain sheets: legacy's glow of every street lamp along the pixel's ray (`exp(-d / (0.22 reach))` of the ray's closest approach, only where the lamp is nearer than the surface, faded in over the first 60 units and near the surface), times `View::fogGlow` (rain, storm, fog; 0 in clear weather) and 0.35. Room lights do not glow; the sky gets none (legacy's sky shader has none). It reads the lamps F02d put in the pass buffer.
+
+**Evidence.**
+- `build/fpsgame-ogre --glow-check build/f02/glow`: a wall 1,000 units ahead at night, one lamp in front of it and one beyond it. With glow on, the red channel round the front lamp gains 53.7 levels (±40 px), round the hidden lamp 0, and with both made room lights 0.
+- Game captures, A10 luma legacy / OGRE (full frame): night rain 0.948 (F02d 0.856), night fog 0.981, dusk fog 0.957. The large white halos round legacy's lamp heads come from its lens glare (`LensPass.cpp`, F05), not from this haze term. [Captures](docs/ogre/F02e-glow.jpg).

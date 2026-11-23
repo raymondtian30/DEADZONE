@@ -17,4 +17,7 @@ void checkSky(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directo
 void checkRain(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 // F02d: wet ground at night under a street lamp: darker and glossy outdoors, the lamp mirrored below it; dry indoors.
 void checkWet(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
+// F02e: a street lamp in the haze in front of a wall: glow round it with View::fogGlow, none without, none for a room
+// light, and none where the wall stands in front of the lamp.
+void checkGlow(Ogre::Root&, Ogre::Window&, OgreWorld&, const std::string& directory);
 }

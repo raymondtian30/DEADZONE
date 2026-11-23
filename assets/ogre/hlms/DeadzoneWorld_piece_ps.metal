@@ -440,6 +440,27 @@
                                           true, dzZones, passBuf) * passBuf.dzSkyMisc.w;
             res = mix(res, mix(passBuf.dzFog.rgb, float3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
         }
+        if (passBuf.dzWet.w > 0.0) {
+            // F02e: every street lamp wrapped in its own glow in the haze (rain, storm, fog), only where the lamp is in
+            // front of what this pixel shows: a wall in front of a lamp hides its glow. Room lights stay in their rooms.
+            const float3 dzEye = float3(passBuf.dzViewX.w, passBuf.dzViewY.w, passBuf.dzViewZ.w);
+            const float3 dirV = float3(ray.x, ray.z, ray.y) / max(dist, 0.001);
+            float3 glow = float3(0.0);
+            const int lamps = int(passBuf.dzWet.z);
+            for (int i = 0; i < lamps; i++) {
+                const float4 lamp = passBuf.dzLampPos[i];
+                if (lamp.w < 0.0) continue;
+                const float3 lp = lamp.xyz - dzEye;
+                const float t = dot(lp, dirV);
+                const float reach = lamp.w;
+                if (t < 0.0 || t > dist) continue;
+                const float d = length(lp - dirV * t);
+                if (d > reach * 0.9) continue;
+                glow += passBuf.dzLampCol[i].rgb * exp(-d / (reach * 0.22)) * min(1.0, t / 60.0) *
+                        smoothstep(0.0, reach * 0.2, dist - t);
+            }
+            res += glow * passBuf.dzWet.w * 0.35;
+        }
         @end
         outPs_colour0.xyz = midf3_c(dzCover * select(pow(max((res + 0.055) / 1.055, 0.0), float3(2.4)), res / 12.92,
                                                      res <= 0.04045));

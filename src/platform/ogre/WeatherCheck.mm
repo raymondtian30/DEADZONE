@@ -348,4 +348,64 @@ void checkWet(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
     if (outdoors < 4 || indoors > 0.5 || offBy > 40) throw std::runtime_error("F02d wet check failed");
     std::cout << "F02d wet check passed\n";
 }
+
+void checkGlow(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    w3d::MeshData mesh;
+    mesh.box(0, 0, -8, 4000, 4000, 0, 0x707070, w3d::kConcrete, 0, false);
+    mesh.box(3000, 0, 0, 3040, 4000, 600, 0x707070, w3d::kConcrete, 0, false);   // a wall 1,000 units ahead
+    world.setStatic(mesh);
+    world.setFog(true);
+    world.setSky(true);
+    w3d::View view;
+    view.ex = 2000, view.ey = 2000, view.ez = 85, view.yaw = 0, view.pitch = 0.05;
+    const float top[] = {0.03f, 0.05f, 0.11f}, hor[] = {0.09f, 0.11f, 0.18f}, sun[] = {0.05f, 0.05f, 0.08f};
+    std::copy_n(top, 3, view.skyTop), std::copy_n(hor, 3, view.skyHorizon), std::copy_n(sun, 3, view.sunCol);
+    std::fill_n(view.ambOut, 3, 0.12f);
+    view.fog[0] = 0.1f, view.fog[1] = 0.12f, view.fog[2] = 0.16f;
+    view.sunShadow = 0;
+    view.sunDisc = false;
+    // A lamp 600 units ahead, in front of the wall (left), and one beyond the wall (right, hidden), far enough apart on
+    // screen that the first one's halo (0.9 of its reach) does not reach the second.
+    const w3d::PointLight front{2600, 1800, 200, 200, 1.0f, 0.85f, 0.6f}, behind{3400, 2300, 200, 200, 1.0f, 0.85f, 0.6f};
+    struct Shot {
+        const char* name;
+        float glow;
+        bool room;
+    };
+    Image frames[3];
+    int i = 0;
+    for (const Shot& shot : {Shot{"no-glow", 0, false}, Shot{"glow", 1, false}, Shot{"glow-room-light", 1, true}}) {
+        view.fogGlow = shot.glow;
+        view.lights = {front, behind};
+        if (shot.room)
+            for (auto& l : view.lights) l.radius = -l.radius;
+        world.setCamera(view);
+        frames[i] = frame(root, window);
+        save(frames[i], directory + "/" + shot.name + ".png");
+        ++i;
+    }
+    const double scale = double(frames[0].width) / view.w;
+    auto gainAround = [&](const Image& a, const Image& base, const w3d::PointLight& l) {
+        double px = 0, py = 0;
+        ogrespace::ogrePixel(view, l.x, l.y, l.z, px, py);
+        double sum = 0;
+        size_t n = 0;
+        for (int dy = -40; dy <= 40; dy += 2)
+            for (int dx = -40; dx <= 40; dx += 2) {
+                const int x = int((px + dx) * scale), y = int((py + dy) * scale);
+                if (x < 0 || y < 0 || x >= a.width || y >= a.height) continue;
+                const size_t at = (size_t(y) * a.width + x) * 4;
+                sum += int(a.pixels[at]) - int(base.pixels[at]);
+                ++n;
+            }
+        return n ? sum / n : 0.0;
+    };
+    const double frontGlow = gainAround(frames[1], frames[0], front), hiddenGlow = gainAround(frames[1], frames[0], behind);
+    const double roomGlow = gainAround(frames[2], frames[0], front);
+    std::cout << "F02e glow check: red gain round the lamp " << frontGlow << " levels, round the lamp behind the wall "
+              << hiddenGlow << ", round a room light " << roomGlow << '\n';
+    if (frontGlow < 10 || std::abs(hiddenGlow) > 1 || std::abs(roomGlow) > 1) throw std::runtime_error("F02e glow check failed");
+    std::cout << "F02e glow check passed\n";
+}
 } // namespace platform

@@ -353,7 +353,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [x] **F02b** Clouds (legacy's fbm, drifting with time, cover from `View::clouds`). [Captures](docs/ogre/F02b-clouds.jpg).
   - [x] **F02c** Rain: sheets in the air (on the level and the sky; none indoors), the falling drops and splash rings (legacy's canvas `drawWeather`, now depth-tested effect geometry) and the lightning flash. `--rain-check`, [captures](docs/ogre/F02c-rain.jpg).
   - [x] **F02d** Wet surfaces: darker ground, puddles, sky and lamp reflections, rain ripples (`View::wet`, `rain`). `WorldWet.h`, `--wet-check`, [captures](docs/ogre/F02d-wet.jpg).
-  - [ ] **F02e** Lamp glow in the haze (`View::fogGlow`).
+  - [x] **F02e** Lamp glow in the haze (`View::fogGlow`). `--glow-check`, [captures](docs/ogre/F02e-glow.jpg).
   - [ ] **F02f** Mist banks and lamp dust (legacy's veil pass: `Game::addAtmosphere`; OGRE has no veil sink yet).
 - [ ] **F03** Port glass/water custom material behavior → alpha, reflection and fog interactions verified in one fixture each.
 - [ ] **F04** Define linear lighting, HDR exposure and output conversion → a reference ramp detects missing/double gamma conversion.
