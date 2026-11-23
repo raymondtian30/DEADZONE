@@ -22,9 +22,9 @@ first-person pass, the lens before the Canvas, lightning through the tube, and t
 | 4 | P2 | The bright pass reads 2 x 2 of the 4 x 4 drawable pixels under each texel on Retina: small highlights skipped or flicker | F07d: not changed. Legacy does the same: `LensPass.cpp` keeps the picture at `GetRenderWidth()` (drawable size) and the bright copy at half the logical size, drawn with one bilinear tap per texel. Supersampling it would make the glare smoother than legacy's |
 | 5 | P2 | Mist veils have no sub-group of their own: their order against effects behind glass follows AABB depth | F07a |
 | 6 | P3 | The sky box is drawn first without depth: every covered pixel still runs the sky (two fbm, rain) and PBS | F07e: sky after the opaque level, depth tested; blended things in a later queue. Gain not yet measured (noisy machine), V07 |
-| 7 | P3 | The vignette's `1 - (1 - a)^2.2` uses the power curve where the target uses exact sRGB | Repair F07f |
-| 8 | P3 | A stale comment calls glass premultiplied (it is Fade) | Repair F07f |
-| 9 | P3 | The GLSL converter does not guard `fmod`, `rsqrt`, `.sample(`, `half`, `thread` | Repair F07f |
+| 7 | P3 | The vignette's `1 - (1 - a)^2.2` uses the power curve where the target uses exact sRGB | F07f: kept. For black over a display value `d`, legacy gives `d (1 - a)`; the linear blend gives `lin(d) (1 - a')`. With `lin(x) = x^2.2`, `a' = 1 - (1 - a)^2.2` is exact; exact sRGB is not multiplicative, so no cover could match it at every `d` |
+| 8 | P3 | A stale comment calls glass premultiplied (it is Fade) | F07f |
+| 9 | P3 | The GLSL converter does not guard `fmod`, `rsqrt`, `.sample(`, `half`, `thread` | F07f |
 | 10 | P3 | World rain is drawn under the first-person vignette; legacy draws its streaks after it (corners slightly darker) | Accepted: the streaks are world geometry now, in the scene's depth; the difference is a few levels in the corners with the optics off |
 
 Verdict: acceptable with repairs 1–5.

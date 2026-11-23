@@ -477,7 +477,8 @@
         float fogA = min(passBuf.dzGrid1.y, dist * passBuf.dzFog.w * heightK / eyeDensity);
         float toward = max(dot(ray / max(dist, 0.001), passBuf.dzSun.xyz), 0.0);
         float3 fogC = passBuf.dzFog.rgb + passBuf.dzSunCol.rgb * (0.45 * pow(toward, 6.0));
-        // Glass (transparent mode) is premultiplied: fog the colour behind the alpha, then multiply again.
+        // A Transparent-mode datablock would be premultiplied: fog the colour behind the alpha, then multiply again.
+        // (Glass is Fade since F03, straight alpha: dzCover stays 1 for it.)
         float dzCover = 1.0;
         @property( transparent_mode )
         dzCover = max(float(outPs_colour0.w), 0.001);

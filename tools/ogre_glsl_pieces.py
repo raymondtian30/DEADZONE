@@ -82,9 +82,17 @@ def main():
         src = HLMS / f"DeadzoneWorld_piece_{part}.metal"
         dst = HLMS / f"DeadzoneWorld_piece_{part}.glsl"
         out = HEADER.format(src=src.name) + convert(src.read_text())
-        for word in ("texture2d<", "constant PassBuffer", ".read(", "get_width", "discard_fragment", "[[", "select("):
-            if word in out:
+        # MSL constructs the swaps do not cover (F07f): fmod truncates where GLSL's mod floors, rsqrt/half/thread
+        # and texture methods have no GLSL spelling here.
+        code = re.sub(r"//[^\n]*", "", out)   # comments may say anything
+        for word in ("texture2d<", "constant PassBuffer", ".read(", ".sample(", "get_width", "get_height",
+                     "discard_fragment", "[[", "select(", "fmod(", "rsqrt(", "thread ", "half"):
+            if re.search(re.escape(word) if word != "half" else r"\bhalf\d?\b", code):
                 raise SystemExit(f"{dst.name}: Metal construct left: {word}")
+        # Vector comparisons and all()/any() of one bool compile in MSL; GLSL needs lessThan() and friends.
+        for pattern in (r"\ball\((?!.*,)", r"\bany\("):
+            for m in re.finditer(pattern, code):
+                raise SystemExit(f"{dst.name}: check {m.group(0)} at offset {m.start()}: GLSL all()/any() take a bvec")
         if check:
             if not dst.exists() or dst.read_text() != out:
                 stale.append(dst.name)

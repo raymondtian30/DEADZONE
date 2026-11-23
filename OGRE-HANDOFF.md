@@ -1170,3 +1170,11 @@ The sky was a 100-unit box drawn first (queue 5) without depth, so every pixel r
 `--perf` captures now print the median and 95th percentile GPU time of the warmed frames (`MetalCanvasPass::takeGpuFrameMs`).
 
 **Evidence.** `--sky-check`, `--transparency-check`, `--effects-check`, `--ragdoll-check` (fade), `--glass-check` and `--rain-check` exit 0. Game captures (layout 0, A06 camera), A10 luma legacy / OGRE unchanged: day 0.959, rain 0.975, night fog 0.995. GPU time is not settled: four interleaved runs each of the old sky, the new sky and no sky (day rain, 2400 x 1600) gave medians of 21–37, 23–58 and 14–59 ms, the same binary varying fourfold between runs on this machine tonight. V07's controlled measurement (A12 rules) should settle it.
+
+## F07f · Review nits · 2026-11-23
+
+- The fog block's comment no longer calls glass premultiplied (it is Fade, straight alpha, since F03).
+- `tools/ogre_glsl_pieces.py` now refuses, in code with comments stripped, `.sample(`, `get_height`, `fmod(` (truncates where GLSL's `mod` floors), `rsqrt(`, `thread `, `half` types, and `all(`/`any(` of a single comparison. Each was tried on a sample line and rejected; the real pieces pass `--check`.
+- Finding 7 (the vignette cover on the power curve) is kept: for black over a display value `d`, legacy gives `d (1 - a)` and the linear blend `lin(d) (1 - a')`; with `lin(x) = x^2.2` the cover `1 - (1 - a)^2.2` is exact at every `d`, and exact sRGB is not multiplicative, so no single cover could be. Recorded in the [review](docs/ogre/F07-shader-review.md).
+
+Metal and GL3Plus `--fog-check`, `--sky-check` and `--glass-check` still pass; regenerated GLSL is current.
