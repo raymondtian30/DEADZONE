@@ -1262,3 +1262,11 @@ Layout 8's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok;
 
 `build/tests` links only CoreAudio, AudioToolbox, CoreFoundation, libc++ and libSystem; none of its 230 undefined symbols is OGRE, Metal, OpenGL or raylib. Run in full under lldb with breakpoints on `ma_context_init`, `ma_device_init`, `ma_engine_init`, `AudioComponentInstanceNew`, `AudioObjectGetPropertyData`, `MTLCreateSystemDefaultDevice` and `CGLChoosePixelFormat`: none hit, process exit 0, 483 tests and 0 failures. No repair blocks. [Record](docs/ogre/V06-test-independence.md).
 
+## V03j notes · Walls in shade darker on OGRE (open) · 2026-11-23
+
+Investigated, not yet repaired; the shader is unchanged. Measured on `layout4-harbor-*` (wall means of 255, legacy / OGRE):
+
+- **Ambient is not the cause in the game.** F04a already replaces PBS's light sum with legacy's (`albedo x linear(amb + sun + lamps)`); the only error would be its estimate of what PBS added for ambient (`envColourD x albedo`, while PBS's `Rd` also weighs by kD, pi, 1 - Fresnel and the DFG term). Making that estimate exact (ambient added as `dzAmbient x albedo` in `DoAmbientLighting`, subtracted exactly in F04a) changed no game frame (mean pixel difference 5e-7). A first attempt that added a legacy hemisphere ambient on top of F04a raised night-storm to 0.854, but only by adding extra light (interiors +3 %), so it was dropped.
+- **By day it is the sun shadow.** With F04a's output forced to `albedo x linear(amb + sun x N.L + lamps)` and no shadow, the far wall matches legacy exactly (111.98 vs 111.97) and the near wall nearly (114.2 vs 117.0). OGRE's shadow maps put these walls (sun at a shallow angle) in shadow where legacy's 3 x 3 PCF with its 0.0015 bias leaves them lit.
+- **At night the gap is something else.** Ambient only: 20.9 (legacy total 30.4); plus moon without shadow: 25.4; lamps add nothing here. The normal-mapped and geometric normals agree (no hemisphere bias). Left to check: legacy's fog on tall surfaces at night, legacy's moon shadow and specular, and the night lens.
+
