@@ -13553,6 +13553,47 @@ TEST(ogre_wet_ground_inputs_carry_every_lamp_and_the_puddles_stay_on_the_ground)
     CHECK(wet > 100 && dry > 1000);
 }
 
+// ---- F02f: mist banks and lamp dust reach the OGRE dynamic mesh as veils (Game::syncDynamicMesh)
+TEST(ogre_mist_and_dust_veils_reach_the_dynamic_mesh) {
+    struct Sink final : w3d::WorldMeshSink {
+        size_t veils = 0, mist = 0;
+        bool wantsWorldSprites() const override { return true; }
+        void setStatic(const w3d::MeshData&) override {}
+        void setDynamic(const w3d::MeshData& m) override {
+            veils = mist = 0;
+            for (const auto& v : m.v)
+                if (int(v.mat + 0.5f) == w3d::kVeil) ++veils, mist += v.glow == 0;
+        }
+    };
+    int layoutsWithMist = 0;
+    for (int layout = 0; layout <= 8; ++layout) {
+        for (int weather : {env::CLEAR, env::FOG}) {
+            GameOptions o = GameTest::options(layout, 1, false);
+            o.env.time = weather == env::FOG ? env::DUSK : env::DAY;
+            o.env.weather = weather;
+            Audio audio;
+            Game game(audio, "assets", o);
+            Sink sink;
+            game.syncDynamicMesh(sink);
+            if (weather == env::CLEAR) CHECK(sink.mist == 0);   // a clear day burns the mist off
+            else if (sink.mist > 0) {
+                ++layoutsWithMist;
+                std::printf("    layout %d: %zu veil vertices (%zu mist)\n", layout, sink.veils, sink.mist);
+            }
+        }
+    }
+    CHECK(layoutsWithMist >= 1);
+    {
+        GameTest t(0, 1, false);
+        CHECK(!t.mistBanks().empty());
+        for (const auto& b : t.mistBanks()) std::printf("    layout 0 mist bank at (%.0f, %.0f), radius %.0f\n", b.x, b.y, b.r);
+    }
+    w3d::Vert v{};
+    v.mat = w3d::kVeil;
+    v.glow = 0.6f;
+    CHECK(worldgroups::key(v) == "world/veil");
+}
+
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
 TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(shadowplan::plan(0).splits == 0 && shadowplan::plan(0).atlasWidth == 0);

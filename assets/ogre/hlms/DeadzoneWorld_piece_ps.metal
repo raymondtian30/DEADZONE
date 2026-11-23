@@ -368,6 +368,15 @@
         outPs_colour0.xyz = midf3_c(pow(float3(inPs.dzColour.xyz), float3(2.2)));
         outPs_colour0.w = inPs.dzColour.w;
     }
+    if (inPs.dzMat == 61.0) {
+        // F02f: a veil (mist, dust in a lamp's light), as legacy's veil pass: the colour comes lit from the game, the
+        // vertex alpha is its cover, plain distance fog (no height term).
+        float3 c = float3(inPs.dzColour.xyz) * (1.0 + float(inPs.dzGlow));
+        if (passBuf.dzSunCol.w > 0.5) c = mix(c, passBuf.dzFog.rgb, min(passBuf.dzGrid1.y, length(inPs.pos) * passBuf.dzFog.w));
+        c = clamp(c, 0.0, 1.0);
+        outPs_colour0.xyz = midf3_c(select(pow((c + 0.055) / 1.055, float3(2.4)), c / 12.92, c <= 0.04045));
+        outPs_colour0.w = inPs.dzColour.w;
+    }
     @end
     @property( !hlms_render_depth_only )
     bool dzSkyPixel = false;
@@ -394,7 +403,7 @@
     // ground, brighter toward the sun, mixed in display space as legacy mixes. Effects stay unfogged, as legacy's.
     bool dzFogged = passBuf.dzSunCol.w > 0.5 && !dzSkyPixel;
     @property( hlms_colour && hlms_uv_count1 )
-    dzFogged = dzFogged && (uint(inPs.dzMat) & 63u) != 63u;
+    dzFogged = dzFogged && (uint(inPs.dzMat) & 63u) != 63u && (uint(inPs.dzMat) & 63u) != 61u;   // effects, veils
     @end
     if (dzFogged) {
         const float3 ray = passBuf.dzViewX.xyz * inPs.pos.x + passBuf.dzViewY.xyz * inPs.pos.y +

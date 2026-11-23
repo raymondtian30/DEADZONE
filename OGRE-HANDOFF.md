@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02a–e are complete. Next eligible: F02f (mist), F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02 (a–f) are complete. Next eligible: F03, F04, F05, F06, F07, F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1013,3 +1013,13 @@ In the world piece after the fog and the rain sheets: legacy's glow of every str
 **Evidence.**
 - `build/fpsgame-ogre --glow-check build/f02/glow`: a wall 1,000 units ahead at night, one lamp in front of it and one beyond it. With glow on, the red channel round the front lamp gains 53.7 levels (±40 px), round the hidden lamp 0, and with both made room lights 0.
 - Game captures, A10 luma legacy / OGRE (full frame): night rain 0.948 (F02d 0.856), night fog 0.981, dusk fog 0.957. The large white halos round legacy's lamp heads come from its lens glare (`LensPass.cpp`, F05), not from this haze term. [Captures](docs/ogre/F02e-glow.jpg).
+
+## F02f · Mist banks and lamp dust · 2026-11-23
+
+Legacy draws `Game::addAtmosphere`'s veils (low mist banks in the open country at dusk, night and in bad weather; dust specks under the nearest ceiling lamps) in a pass of their own. On the OGRE path `syncDynamicMesh` now appends them to the dynamic mesh with material `w3d::kVeil` (61): worldgroups puts them in `world/veil`, blended without depth writes like the effects and casting no shadow, and the world piece shades them as legacy's veil pass (the game's lit colour times 1 + glow, plain distance fog without the height term, the vertex alpha as cover). The level's fog skips them.
+
+**Evidence.**
+- Headless `ogre_mist_and_dust_veils_reach_the_dynamic_mesh`: at dusk in fog every layout sends veils (328–984 mist vertices); on a clear day none. `tests/GameTest.h` gains `mistBanks()`.
+- Game captures in the open country of layout 0 at dusk in fog (`--pos 2950 1150 --yaw 3.14 --pitch -0.1 --lens 0`): A10 luma legacy / OGRE 92.78 / 99.97 = 1.077 (below the skyline 0.988). Against the same OGRE frame without veils, they change 2.9 % of the pixels (the low banks between the rocks). [Captures](docs/ogre/F02f-mist.jpg).
+
+**F02 is complete** (F02a–f).

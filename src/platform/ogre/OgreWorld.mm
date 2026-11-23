@@ -225,7 +225,7 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         } else {
             bindProcedural(db, static_cast<w3d::Mat>(mat), wrap);
         }
-    } else if (name == "world/effects" || name == "world/effects-behind-glass") {
+    } else if (name == "world/effects" || name == "world/effects-behind-glass" || name == "world/veil") {
         db->setTransparency(1, Ogre::HlmsPbsDatablock::Fade);
         auto depth = noCull();
         depth.mDepthWrite = false;
@@ -485,7 +485,7 @@ void OgreWorld::writeGroups(const w3d::MeshData& mesh, std::map<std::string, Dyn
             sub->mMaterialName = name;
             g.mesh->_setBounds(Ogre::Aabb::BOX_INFINITE, false);
             g.item = scene_.createItem(g.mesh);
-            const bool effects = name == "world/effects" || name == "world/effects-behind-glass";
+            const bool effects = name == "world/effects" || name == "world/effects-behind-glass" || name == "world/veil";
             g.item->setCastShadows(!effects);
             if (name == "world/glass") g.item->getSubItem(0)->setRenderQueueSubGroup(kGlassSubGroup);   // car windows
             if (name == "world/effects") g.item->getSubItem(0)->setRenderQueueSubGroup(kFrontEffectsSubGroup);

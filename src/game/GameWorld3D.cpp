@@ -2388,6 +2388,11 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
     buildDynamicMesh(gpuDynamic);
     if (sink.wantsWorldSprites()) {
         appendWorldEffects(gpuDynamic);
+        // F02f: mist banks and lamp dust, which legacy draws in its own veil pass, marked for the world piece's veil
+        // shading (blended before the glass, lit colour, plain distance fog).
+        const size_t veilFrom = gpuDynamic.v.size();
+        addAtmosphere(gpuDynamic);
+        for (size_t i = veilFrom; i < gpuDynamic.v.size(); ++i) gpuDynamic.v[i].mat = float(w3d::kVeil);
         worldsprites::append(gpuDynamic, itemDrops, grenades, 0, player.angle, timeNow);
         if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
             const auto& level = levels[static_cast<size_t>(otherLevel)];

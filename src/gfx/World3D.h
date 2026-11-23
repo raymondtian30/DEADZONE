@@ -23,6 +23,7 @@ enum Mat : uint8_t {
     kBark,      // tree trunks and branches
     kRockSoil,  // scanned rocky outdoor ground
     kMatCount,
+    kVeil = 61,    // F02f: mist banks and lamp dust (Game::addAtmosphere) in the OGRE dynamic mesh: legacy's veil pass.
     kEffect = 63   // Transient scene geometry, outside the world texture table.
 };
 

@@ -343,6 +343,7 @@ struct GameTest {
     void stepBodyOn(size_t level, Enemy& e, double dt) { game.stepBody(e, dt, &game.levels[level]); }
     const InputState& heldInput() const { return game.input; }
     Player& player() { return game.player; }
+    const std::vector<Game::MistBank>& mistBanks() const { return game.mist; }   // F02f
     void setAngle(double a) { game.player.angle = a; }
     void setNoFloorHearing(bool v) { game.noFloorHearing = v; }
     void strikeOn(int level, size_t i, double dmg) { game.strikeOtherEnemy(level, i, dmg, false); }
