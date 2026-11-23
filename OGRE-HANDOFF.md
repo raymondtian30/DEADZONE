@@ -1178,3 +1178,7 @@ The sky was a 100-unit box drawn first (queue 5) without depth, so every pixel r
 - Finding 7 (the vignette cover on the power curve) is kept: for black over a display value `d`, legacy gives `d (1 - a)` and the linear blend `lin(d) (1 - a')`; with `lin(x) = x^2.2` the cover `1 - (1 - a)^2.2` is exact at every `d`, and exact sRGB is not multiplicative, so no single cover could be. Recorded in the [review](docs/ogre/F07-shader-review.md).
 
 Metal and GL3Plus `--fog-check`, `--sky-check` and `--glass-check` still pass; regenerated GLSL is current.
+
+## F07g · Re-review · 2026-11-23
+
+The reviewer checked F07a–f ([record](docs/ogre/F07-shader-review.md)): the repairs hold. It withdrew finding 4. Three P3 nits became F07h. Accepted gaps: with the lens optics off and uninjured, lightning whitens the held gun (legacy draws it under the gun), and the Canvas's hip flash, laser and shell sit over the lightning.

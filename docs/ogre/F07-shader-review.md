@@ -28,3 +28,19 @@ first-person pass, the lens before the Canvas, lightning through the tube, and t
 | 10 | P3 | World rain is drawn under the first-person vignette; legacy draws its streaks after it (corners slightly darker) | Accepted: the streaks are world geometry now, in the scene's depth; the difference is a few levels in the corners with the optics off |
 
 Verdict: acceptable with repairs 1–5.
+
+## F07g · Re-review of F07a–f
+
+The same reviewer, on `3b2c0ec..427ba61`: findings 1, 2, 3, 5 and 6 are repaired without regressions it could trace
+(sub-group order, vignette buffer on first frame, resize and hide/show, the sky only behind uncovered pixels with
+every opaque group, cutout and other-floor geometry writing depth in queue 10 and every blended group in queue 12, the
+sphere inside the far plane, the converter guards, `flash` and `flashOver` never both set). It withdrew finding 4
+(legacy samples the bright copy the same way). Remaining:
+
+| Item | Severity | Finding | Disposition |
+| --- | --- | --- | --- |
+| A | P2 | With the lens optics off and not hurt, legacy draws lightning under the held item; `flashOver` whitens the gun too | Accepted for now: a white first-person layer under the item with a cover correction would match; noted as a gap |
+| B | P3 | `flashOver` mixes over an unclamped colour (glare can exceed 1); legacy blends over a clipped picture | F07h |
+| C | P3 | The Canvas's hip muzzle flash, laser and shell now sit over the lightning; legacy draws them under the lens | Accepted: small, brief |
+| D | P3 | `setVignette` maps a dynamic buffer with no once-per-frame guard (`setHeldItem` has one) | F07h |
+| E | P3 | `WorldSky.h` header comment still describes the box drawn first | F07h |
