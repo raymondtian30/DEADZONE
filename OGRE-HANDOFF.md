@@ -1162,3 +1162,11 @@ Without night vision the OGRE path drew the lightning white as a Canvas fill, wh
 ## F07d · Bright pass on Retina · 2026-11-23
 
 Checked against legacy rather than changed. `LensPass.cpp` sizes its picture to the drawable (`sizeTo(GetRenderWidth(), ...)`, `LoadRenderTexture(w, h)`) and its bright copy to half the logical size, and fills the copy with one bilinear tap per texel (`kBrightFs`, `quad(I.scene...)`): on a 2x display it reads 2 x 2 of the 4 x 4 drawable pixels under each texel, exactly as `MetalLens` does. The F05a glare check already holds the Metal pass to that sampling (`lensref::brightChain`, mean 0.47 levels). Covering all 16 would make OGRE's glare smoother than legacy's. [Review record](docs/ogre/F07-shader-review.md) updated.
+
+## F07e · Sky after the level · 2026-11-23
+
+The sky was a 100-unit box drawn first (queue 5) without depth, so every pixel ran PBS plus the sky (two five-octave noises, rain sheets) and the level then covered most of it. Now (`WorldSky.h`): the opaque level stays in queue 10; the sky is a unit sphere (64 x 32) scaled to 0.98 of the far plane on the eye, in queue 11, depth tested without writing, so only uncovered pixels shade it (legacy draws its sky last at the far plane too); everything blended moves to queue 12 to draw over it: glass (static, cars, the helicopter's groups), effects, effects behind glass and mist (with their E06/F07a sub-groups), and fading bodies while they fade (`OgreSoldier.mm`). The first-person queue is unchanged. Geometry within 2 % of the far plane (beyond 8,820 of 9,000 units, deep in the fog) is now behind the sky.
+
+`--perf` captures now print the median and 95th percentile GPU time of the warmed frames (`MetalCanvasPass::takeGpuFrameMs`).
+
+**Evidence.** `--sky-check`, `--transparency-check`, `--effects-check`, `--ragdoll-check` (fade), `--glass-check` and `--rain-check` exit 0. Game captures (layout 0, A06 camera), A10 luma legacy / OGRE unchanged: day 0.959, rain 0.975, night fog 0.995. GPU time is not settled: four interleaved runs each of the old sky, the new sky and no sky (day rain, 2400 x 1600) gave medians of 21–37, 23–58 and 14–59 ms, the same binary varying fourfold between runs on this machine tonight. V07's controlled measurement (A12 rules) should settle it.

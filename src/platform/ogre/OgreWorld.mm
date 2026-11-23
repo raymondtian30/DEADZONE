@@ -130,9 +130,8 @@ void OgreWorld::setSky(bool shown) { skyItem_->setVisible(shown); }
 void OgreWorld::disableClusteredLights() { scene_.setForwardClustered(false, 1, 1, 1, 1, 0, 0, 1, 1); }
 
 void OgreWorld::makeSky() {
-    w3d::MeshData box;
-    constexpr float h = worldsky::kHalfSize;
-    box.box(-h, -h, -h, h, h, h, 0xffffff, static_cast<w3d::Mat>(worldsky::kSky), 0, false);
+    w3d::MeshData box;   // a unit sphere round the eye, scaled to just inside the far plane by setCamera
+    box.ellipsoid(0, 0, 0, 1, 1, 1, worldsky::kSegments, worldsky::kRings, 0xffffff, static_cast<w3d::Mat>(worldsky::kSky));
     worldgroups::Stats stats;
     const auto groups = worldgroups::split(box, stats);
     const auto it = groups.find("world/sky");
@@ -243,9 +242,9 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         blended.mDepthWrite = false;
         db->setMacroblock(blended);
     } else if (name == "world/sky") {
-        // F02a: drawn first (queue worldsky::kQueue) and overdrawn by everything; the piece colours it.
+        // F02a/F07e: after the opaque level (queue worldsky::kQueue), depth tested so only uncovered pixels shade;
+        // the piece colours it.
         auto sky = noCull();
-        sky.mDepthCheck = false;
         sky.mDepthWrite = false;
         db->setMacroblock(sky);
     } else if (name == "world/foliage") {
@@ -351,6 +350,7 @@ void OgreWorld::setCamera(const w3d::View& view) {
     const ogrespace::Basis b = ogrespace::cameraBasis(view);
     camera_.setPosition(vec(ogrespace::toOgre(view.ex, view.ey, view.ez)));
     skyNode_->setPosition(camera_.getPosition());
+    skyNode_->setScale(Ogre::Vector3(Ogre::Real(view.farZ * worldsky::kRadius)));
     camera_.setOrientation(Ogre::Quaternion(vec(b.right), vec(b.up), vec(b.back)));
     const ogrespace::Extents e = ogrespace::extents(view);
     camera_.setNearClipDistance(Ogre::Real(view.nearZ));
@@ -492,6 +492,7 @@ void OgreWorld::writeGroups(const w3d::MeshData& mesh, std::map<std::string, Dyn
             g.item = scene_.createItem(g.mesh);
             const bool effects = name == "world/effects" || name == "world/effects-behind-glass" || name == "world/veil";
             g.item->setCastShadows(!effects);
+            if (effects || name == "world/glass") g.item->setRenderQueueGroup(worldsky::kBlendQueue);   // F07e: over the sky
             if (name == "world/glass") g.item->getSubItem(0)->setRenderQueueSubGroup(kGlassSubGroup);   // car windows
             if (name == "world/effects") g.item->getSubItem(0)->setRenderQueueSubGroup(kFrontEffectsSubGroup);
             if (name == "world/veil") g.item->getSubItem(0)->setRenderQueueSubGroup(kVeilSubGroup);   // F07a
@@ -547,8 +548,10 @@ void OgreWorld::setStatic(const w3d::MeshData& mesh) {
         Ogre::MeshPtr meshPtr = makeMesh("world/static/", name, group);
         Ogre::Item* item = scene_.createItem(meshPtr);
         item->setCastShadows(name != "world/glass");   // legacy: static panes are not in its shadow pass (W09)
-        if (name == "world/glass")
+        if (name == "world/glass") {
+            item->setRenderQueueGroup(worldsky::kBlendQueue);   // F07e: over the sky
             for (size_t i = 0; i < item->getNumSubItems(); ++i) item->getSubItem(i)->setRenderQueueSubGroup(kGlassSubGroup);
+        }
         node_->attachObject(item);
         static_.push_back({meshPtr, item, name, std::move(group)});
         ++stats_.groupsUploaded;

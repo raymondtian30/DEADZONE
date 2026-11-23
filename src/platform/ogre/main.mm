@@ -418,6 +418,15 @@ void runCapture(const platform::GameLaunch& launch, platform::GameUi* ui, Ogre::
             if (last) {
                 const bool ok = images.writePng(launch.screenshotPath, *image);
                 platform::reportCapture(ok, launch.screenshotPath, frame + 1, cpuMs, warmup, wall, scales);
+                if (launch.perf) {   // F07e: GPU time per frame (whole command buffer), warmed frames
+                    auto ms = canvas.takeGpuFrameMs();
+                    if (ms.size() > size_t(warmup)) ms.erase(ms.begin(), ms.begin() + warmup);
+                    if (!ms.empty()) {
+                        std::sort(ms.begin(), ms.end());
+                        std::cout << "GPU frame ms: median " << ms[ms.size() / 2] << ", p95 " << ms[ms.size() * 95 / 100]
+                                  << " over " << ms.size() << " frames\n";
+                    }
+                }
                 if (world)   // F07b: the screen vignette's buffer, made once, rewritten only when it changes
                     std::cout << "Vignette buffers " << world->vignetteBuilds() << ", frame copies written "
                               << world->vignetteUploads() << '\n';

@@ -16,12 +16,12 @@ first-person pass, the lens before the Canvas, lightning through the tube, and t
 
 | # | Severity | Finding | Disposition |
 | --- | --- | --- | --- |
-| 1 | P2 | Smoke veil and screen vignette both in first-person sub-group 0: their order is undefined (legacy: veil, then vignette) | Repair F07a |
-| 2 | P2 | The vignette mesh is rebuilt (Item, Mesh, VAO, buffer) every frame while aiming in or out | Repair F07b |
-| 3 | P2 | Lightning outside night vision blends in linear light on the Canvas: about 35 levels brighter than legacy, and over the gun | Repair F07c |
+| 1 | P2 | Smoke veil and screen vignette both in first-person sub-group 0: their order is undefined (legacy: veil, then vignette) | F07a |
+| 2 | P2 | The vignette mesh is rebuilt (Item, Mesh, VAO, buffer) every frame while aiming in or out | F07b |
+| 3 | P2 | Lightning outside night vision blends in linear light on the Canvas: about 35 levels brighter than legacy, and over the gun | F07c |
 | 4 | P2 | The bright pass reads 2 x 2 of the 4 x 4 drawable pixels under each texel on Retina: small highlights skipped or flicker | F07d: not changed. Legacy does the same: `LensPass.cpp` keeps the picture at `GetRenderWidth()` (drawable size) and the bright copy at half the logical size, drawn with one bilinear tap per texel. Supersampling it would make the glare smoother than legacy's |
-| 5 | P2 | Mist veils have no sub-group of their own: their order against effects behind glass follows AABB depth | Repair F07a |
-| 6 | P3 | The sky box is drawn first without depth: every covered pixel still runs the sky (two fbm, rain) and PBS | Repair F07e |
+| 5 | P2 | Mist veils have no sub-group of their own: their order against effects behind glass follows AABB depth | F07a |
+| 6 | P3 | The sky box is drawn first without depth: every covered pixel still runs the sky (two fbm, rain) and PBS | F07e: sky after the opaque level, depth tested; blended things in a later queue. Gain not yet measured (noisy machine), V07 |
 | 7 | P3 | The vignette's `1 - (1 - a)^2.2` uses the power curve where the target uses exact sRGB | Repair F07f |
 | 8 | P3 | A stale comment calls glass premultiplied (it is Fade) | Repair F07f |
 | 9 | P3 | The GLSL converter does not guard `fmod`, `rsqrt`, `.sample(`, `half`, `thread` | Repair F07f |

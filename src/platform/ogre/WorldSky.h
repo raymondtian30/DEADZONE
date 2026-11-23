@@ -12,9 +12,13 @@
 
 namespace worldsky {
 
-constexpr int kSky = 62;          // the box's material: outside the world texture table, beside w3d::kEffect (63)
-constexpr unsigned kQueue = 5;    // before the level's default queue (10)
-constexpr float kHalfSize = 50;   // the box round the eye (inside the far plane, outside the near)
+constexpr int kSky = 62;          // the sky's material: outside the world texture table, beside w3d::kEffect (63)
+// F07e: the world queue order. The opaque level (OGRE's default queue 10), then the sky only where nothing was drawn
+// (a sphere just inside the far plane, depth tested: covered pixels skip its shading), then everything blended
+// (glass, effects, mist, fading bodies) over both, in its E06/F07a sub-groups.
+constexpr unsigned kLevelQueue = 10, kQueue = 11, kBlendQueue = 12;
+constexpr float kRadius = 0.98f;   // of the far plane
+constexpr int kSegments = 64, kRings = 32;   // the sphere: its flat faces sag 0.1 % of the radius between corners
 
 struct Params {
     float top[3], horizon[3], fog[3];   // display colours

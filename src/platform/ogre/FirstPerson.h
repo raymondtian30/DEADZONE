@@ -7,7 +7,7 @@
 // lens (viewmodelCamera), whatever the world's (zooming) field of view, and never cut by a wall the player stands
 // against. OGRE keeps those rules with its own pass:
 // - Queue: viewmodel items are in render queue kQueue. The world pass draws queues [0, kQueue), the first-person pass
-//   only [kQueue, kQueue + 1). Front effects (E06a, sub-group 3 of the default queue 10) are therefore always under
+//   only [kQueue, kQueue + 1). Front effects (E06a, sub-group 3 of the blended queue 12, F07e) are therefore always under
 //   the gun: a sub-group alone could not do that.
 // - Depth: the first-person pass clears depth first, so world depth never hides or cuts the viewmodel.
 // - Camera: its own camera (kCamera) at the world camera's eye and orientation, with the viewmodel lens's extents.

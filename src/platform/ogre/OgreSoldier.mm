@@ -1,3 +1,4 @@
+#include "WorldSky.h"
 #include "OgreWorld.h"
 #include "gfx/SoldierSkin.h"
 #include "Animation/OgreBone.h"
@@ -135,6 +136,7 @@ void OgreWorld::setSoldiers(const std::vector<w3d::SkinActor>& actors) {
                 s.item->setDatablock("world/soldier");
             }
             s.item->setCastShadows(alpha >= 1);
+            s.item->setRenderQueueGroup(alpha >= 1 ? worldsky::kLevelQueue : worldsky::kBlendQueue);   // F07e: fades over the sky
             s.alpha = alpha;
         }
         auto* instance = s.item->getSkeletonInstance();
