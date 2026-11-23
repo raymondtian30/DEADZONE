@@ -130,6 +130,7 @@ bool bindReleased(int code) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (platform::prefersOgre(argc, argv)) return platform::launchSibling(platform::Renderer::Ogre, argc, argv);   // V15
     const int selected = platform::selectRenderer(platform::Renderer::Legacy, argc, argv);
     if (selected >= 0) return selected;
     attachmodel::preload();   // attachment model files load in the background while the window opens

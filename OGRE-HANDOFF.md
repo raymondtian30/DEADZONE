@@ -1436,3 +1436,7 @@ ogre-ui/input/images/audio tests pass; ogre-canvas-test updated for V04a (transl
 ## V14f · Focused re-review · 2026-11-23
 
 A third game-reviewer confirmed V14a–e resolve the V13 findings they target and found one P2 (writeCached reported success on a failed rename) and four P3s (bundle viewer defaults, NaN scale, one-way mode test, the GPU-span claim); all repaired here. ogre_modes test 203 checks pass; `--lensview --scale nan` writes 1200x800. V14 stays open for V14g (owner). [Record](docs/ogre/V13-release-reviews.md).
+
+## V15 · Legacy demoted, not removed · 2026-11-23
+
+Owner's choice. On macOS an interactive `build/fpsgame` hands over to `build/fpsgame-ogre` when built (RendererSelection.h prefersOgre); --renderer, --classic, --screenshot and DEADZONE_RENDERER=legacy stay on legacy; Linux always legacy. run.sh prefers OGRE when OGRE_SOURCE/OGRE_BUILD are set. Removal inventory in the record. make test: 485 + 14 + 3 tests, 0 failures. Next: V16 (matrix), V17 (v12.0.0, docs), PR bug scan, merge. [Record](docs/ogre/V15-legacy-demoted.md).

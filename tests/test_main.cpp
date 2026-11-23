@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "platform/RendererSelection.h"
 #include "platform/ogre/OgreModes.h"
 #include "core/VoiceLimiter.h"
 #include "core/Parallel.h"
@@ -8030,6 +8031,28 @@ TEST(simulation_sources_do_not_draw_or_load_images) {
         }
         CHECK(lines > 10);
     }
+}
+
+// V15: an interactive legacy launch on macOS hands over to fpsgame-ogre when it is built next to the executable;
+// scripted runs, --classic, --renderer and DEADZONE_RENDERER=legacy stay on legacy.
+TEST(legacy_launch_prefers_the_metal_build_on_macos) {
+    auto prefers = [](std::vector<const char*> a) {
+        a.insert(a.begin(), "fpsgame");
+        return platform::prefersOgre(int(a.size()), const_cast<char**>(a.data()));
+    };
+    CHECK(!prefers({"--screenshot", "x.png"}));
+    CHECK(!prefers({"--classic"}));
+    CHECK(!prefers({"--renderer", "legacy"}));
+#if defined(__APPLE__)
+    const bool built = access("build/fpsgame-ogre", X_OK) == 0;   // the test binary runs from build/
+    CHECK(prefers({}) == built);
+    CHECK(prefers({"--layout", "3"}) == built);
+    setenv("DEADZONE_RENDERER", "legacy", 1);
+    CHECK(!prefers({}));
+    unsetenv("DEADZONE_RENDERER");
+#else
+    CHECK(!prefers({}));
+#endif
 }
 
 // V14a: only the Metal build's known diagnostic flags select a mode; any other two-argument launch is a game run

@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <vector>
 #include <unistd.h>
@@ -38,6 +39,29 @@ inline int launchSibling(Renderer renderer, int argc, char** argv) {
     std::fprintf(stderr, "Cannot start %s: %s. Build it with %s.\n", sibling.c_str(), std::strerror(errno),
                  renderer == Renderer::Ogre ? "make ogre" : "make");
     return 1;
+}
+
+// V15: on macOS the Metal build is the default game. An interactive launch of the legacy executable with no renderer
+// chosen (no --renderer, --classic or --screenshot, and DEADZONE_RENDERER not "legacy") hands over to fpsgame-ogre
+// when that is built next to it. Scripted runs (--screenshot: captures, baselines) and Linux stay on legacy.
+inline bool prefersOgre(int argc, char** argv) {
+#if defined(__APPLE__)
+    if (const char* env = std::getenv("DEADZONE_RENDERER"); env && std::strcmp(env, "legacy") == 0) return false;
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--renderer") == 0 || std::strcmp(argv[i], "--classic") == 0 ||
+            std::strcmp(argv[i], "--screenshot") == 0)
+            return false;
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> path(size);
+    if (_NSGetExecutablePath(path.data(), &size) != 0) return false;
+    std::error_code ec;
+    const auto exe = std::filesystem::canonical(path.data(), ec);
+    return !ec && access((exe.parent_path() / "fpsgame-ogre").c_str(), X_OK) == 0;
+#else
+    (void)argc, (void)argv;
+    return false;
+#endif
 }
 
 // A negative result tells main to continue here with the selector removed.

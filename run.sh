@@ -3,6 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# V15: on macOS the Metal build is the default when its SDK is configured (OGRE_SOURCE and OGRE_BUILD, see
+# docs/ogre/P02-build.md); otherwise, and on Linux, the legacy renderer.
+if [[ ${1:-} != --renderer && $(uname -s) == Darwin && -n ${OGRE_SOURCE:-} && -n ${OGRE_BUILD:-} ]]; then
+  set -- --renderer ogre "$@"
+fi
 if [[ ${1:-} == --renderer ]]; then
   case ${2:-} in
     ogre)
@@ -10,7 +15,7 @@ if [[ ${1:-} == --renderer ]]; then
       make ogre
       exec ./build/fpsgame-ogre "$@"
       ;;
-    legacy) shift 2 ;;
+    legacy) shift 2; export DEADZONE_RENDERER=legacy ;;
     *) echo "Usage: ./run.sh [--renderer legacy|ogre] [game options]" >&2; exit 2 ;;
   esac
 fi
