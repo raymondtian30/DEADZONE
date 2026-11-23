@@ -1387,3 +1387,7 @@ All 90 gun views: identical printed lines, outline IoU 0.983-1.000 (median 1.000
 ## V08c · Soldier viewer on OGRE: same sheet with the game's GPU-skinned soldier · 2026-11-23
 
 Same layout, poses, facing, ground line and scale (205 vs 195-200 px); the figure is OGRE's GPU-skinned body as the game draws it, outline IoU 0.39-0.73 per cell. [Record](docs/ogre/V08-tools.md).
+
+## V08d · Lens viewer on OGRE runs the game frame through the Metal lens · 2026-11-23
+
+Hurt (40 health, a hit, sweat) and night-vision cases: same status lines; drops, sweat, desaturation and the tube come through the Metal lens over the real game frame. --in refused. V08 complete. [Record](docs/ogre/V08-tools.md).
