@@ -6,6 +6,7 @@
 #include "gfx/ProceduralMaterial.h"
 #include "StbImages.h"
 #include "WorldGroups.h"
+#include "WorldSky.h"
 #include "WorldLighting.h"
 #include "gfx/WorldMaterialTable.h"
 #include "gfx/WorldModel.h"
@@ -120,6 +121,27 @@ OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& 
     sunNode_->attachObject(sun_);
     sun_->setType(Ogre::Light::LT_DIRECTIONAL);
     setLighting(w3d::View());
+    makeSky();
+}
+
+void OgreWorld::setSky(bool shown) { skyItem_->setVisible(shown); }
+
+void OgreWorld::makeSky() {
+    w3d::MeshData box;
+    constexpr float h = worldsky::kHalfSize;
+    box.box(-h, -h, -h, h, h, h, 0xffffff, static_cast<w3d::Mat>(worldsky::kSky), 0, false);
+    worldgroups::Stats stats;
+    const auto groups = worldgroups::split(box, stats);
+    const auto it = groups.find("world/sky");
+    if (it == groups.end()) throw std::runtime_error("The sky box has no world/sky group");
+    ensureDatablock(it->first);
+    skyMesh_ = makeMesh("world/sky/", it->first, it->second);
+    skyItem_ = scene_.createItem(skyMesh_);
+    skyItem_->setCastShadows(false);
+    skyItem_->setRenderQueueGroup(worldsky::kQueue);
+    skyNode_ = scene_.getRootSceneNode()->createChildSceneNode();
+    skyNode_->attachObject(skyItem_);
+    skyItem_->setVisible(false);
 }
 
 std::string OgreWorld::paintedPhoto(const std::string& material) {
@@ -216,6 +238,12 @@ void OgreWorld::ensureDatablock(const std::string& name) {
         auto blended = noCull();
         blended.mDepthWrite = false;
         db->setMacroblock(blended);
+    } else if (name == "world/sky") {
+        // F02a: drawn first (queue worldsky::kQueue) and overdrawn by everything; the piece colours it.
+        auto sky = noCull();
+        sky.mDepthCheck = false;
+        sky.mDepthWrite = false;
+        db->setMacroblock(sky);
     } else if (name == "world/foliage") {
         bindProcedural(db, w3d::kFoliage, clamp);
         cutout();
@@ -256,6 +284,10 @@ OgreWorld::~OgreWorld() {
         scene_.destroyLight(light);
         scene_.destroySceneNode(node);
     }
+    skyNode_->detachObject(skyItem_);
+    scene_.destroyItem(skyItem_);
+    Ogre::MeshManager::getSingleton().remove(skyMesh_);
+    scene_.destroySceneNode(skyNode_);
     sunNode_->detachObject(sun_);
     scene_.destroyLight(sun_);
     scene_.destroySceneNode(sunNode_);
@@ -314,6 +346,7 @@ void OgreWorld::setCamera(const w3d::View& view) {
     placeViewmodel();
     const ogrespace::Basis b = ogrespace::cameraBasis(view);
     camera_.setPosition(vec(ogrespace::toOgre(view.ex, view.ey, view.ez)));
+    skyNode_->setPosition(camera_.getPosition());
     camera_.setOrientation(Ogre::Quaternion(vec(b.right), vec(b.up), vec(b.back)));
     const ogrespace::Extents e = ogrespace::extents(view);
     camera_.setNearClipDistance(Ogre::Real(view.nearZ));

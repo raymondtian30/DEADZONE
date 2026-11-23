@@ -1,0 +1,87 @@
+#pragma once
+
+// F02a: the game's sky in the OGRE world, from w3d::View. OGRE draws a box round the eye in render queue
+// kQueue, before the level and without depth (material kSky); the world piece (DeadzoneWorld_piece_ps.metal) colours
+// each of its pixels with legacy's sky (World3D.cpp kSkyFs) along the pixel's ray, unfogged. Plain C++ for the
+// headless suite; `colour` is the piece's formula, to hold it to legacy's.
+
+#include "OgreSpace.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace worldsky {
+
+constexpr int kSky = 62;          // the box's material: outside the world texture table, beside w3d::kEffect (63)
+constexpr unsigned kQueue = 5;    // before the level's default queue (10)
+constexpr float kHalfSize = 50;   // the box round the eye (inside the far plane, outside the near)
+
+struct Params {
+    float top[3], horizon[3], fog[3];   // display colours
+    float stars;                         // 0 or 1
+    float sunDisc;                       // 0 or 1
+    float clouds;                        // 0 clear .. 1 overcast
+    float time;                          // seconds (rain)
+    float cloudTime;                     // seconds, wrapped at 20,000 as legacy wraps it
+    float rainSheet;                     // 0..1 (F02c)
+    ogrespace::V3 sun;                   // OGRE space, unit
+    float sunCol[3];
+};
+
+inline Params fromView(const w3d::View& v) {
+    Params p{};
+    std::copy_n(v.skyTop, 3, p.top);
+    std::copy_n(v.skyHorizon, 3, p.horizon);
+    std::copy_n(v.fog, 3, p.fog);
+    p.stars = v.stars ? 1.0f : 0.0f;
+    p.sunDisc = v.sunDisc ? 1.0f : 0.0f;
+    p.clouds = v.clouds;
+    p.time = v.time;
+    p.cloudTime = std::fmod(v.time, 20000.0f);
+    p.rainSheet = v.rainSheet;
+    const double len = std::sqrt(double(v.sunDir[0]) * v.sunDir[0] + double(v.sunDir[1]) * v.sunDir[1] +
+                                 double(v.sunDir[2]) * v.sunDir[2]);
+    p.sun = len > 0 ? ogrespace::toOgre(v.sunDir[0] / len, v.sunDir[1] / len, v.sunDir[2] / len)
+                    : ogrespace::V3{0, 1, 0};
+    std::copy_n(v.sunCol, 3, p.sunCol);
+    return p;
+}
+
+// The pass-buffer block after WorldFog's (dzSkyTop, dzSkyHorizon, dzSkyMisc). Sun and fog colour come from WorldFog.
+constexpr int kFloats = 12;
+inline float* pack(const Params& p, float* out) {
+    *out++ = p.top[0], *out++ = p.top[1], *out++ = p.top[2], *out++ = p.stars;
+    *out++ = p.horizon[0], *out++ = p.horizon[1], *out++ = p.horizon[2], *out++ = p.sunDisc;
+    *out++ = p.clouds, *out++ = p.time, *out++ = p.cloudTime, *out++ = p.rainSheet;
+    return out;
+}
+
+inline float fract(float x) { return x - std::floor(x); }
+inline float smoothstep(float a, float b, float x) {
+    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+inline float hash(float x, float y) { return fract(std::sin(x * 127.1f + y * 311.7f) * 43758.5453f); }
+// Legacy's sky (display colour) along a unit ray in OGRE space, without clouds (F02b) or rain (F02c).
+inline void colour(const Params& p, const ogrespace::V3& ray, float out[3]) {
+    const float dx = float(ray.x), dy = float(ray.z), dz = float(ray.y);   // game axes
+    const float t = std::sqrt(std::clamp(dz, 0.0f, 1.0f));
+    float col[3];
+    for (int c = 0; c < 3; ++c) col[c] = p.horizon[c] + (p.top[c] - p.horizon[c]) * t;
+    if (dz < 0) {
+        const float k = std::clamp(-dz * 6, 0.0f, 1.0f);
+        for (int c = 0; c < 3; ++c) col[c] = p.horizon[c] + (p.fog[c] - p.horizon[c]) * k;
+    }
+    const float s = float(std::max(0.0, ray.x * p.sun.x + ray.y * p.sun.y + ray.z * p.sun.z));
+    const float disc = p.sunDisc * (smoothstep(0.9993f, 0.9997f, s) * 3 + std::pow(s, 64.0f) * 0.35f +
+                                    std::pow(s, 8.0f) * 0.08f);
+    for (int c = 0; c < 3; ++c) col[c] += p.sunCol[c] * disc;
+    if (p.stars > 0 && dz > 0) {
+        const float h = hash(std::floor(std::atan2(dy, dx) * 380), std::floor(dz * 380));
+        if (h > 0.9965f)
+            for (int c = 0; c < 3; ++c) col[c] += (0.75f + 0.25f * fract(h * 91)) * p.stars * smoothstep(0, 0.08f, dz);
+    }
+    std::copy_n(col, 3, out);
+}
+
+} // namespace worldsky

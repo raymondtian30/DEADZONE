@@ -94,6 +94,7 @@ inline std::string key(const w3d::Vert& v) {
     const int mat = static_cast<int>(v.mat + 0.5f) & 63;
     if (mat == w3d::kEffect) return v.glow > 0.5f ? "world/effects-behind-glass" : "world/effects";   // E06a
     if (mat == w3d::kGlass) return "world/glass";
+    if (mat == 62) return "world/sky";   // F02a (WorldSky.h kSky): never in the level's mesh
     if (mat == w3d::kFoliage) return "world/foliage";
     auto path = [](float layerF) {
         const auto& paths = worldmodel::texturePaths();

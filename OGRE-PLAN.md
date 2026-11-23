@@ -349,6 +349,12 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
 
 - [x] **F01** Bring the proven MSL fog piece into the production backend → S15's fixture still passes. Per S24-11, compare against the legacy capture with the A10 luma check at the A06 target size, not by eye alone. Done: `WorldFog.h`, `--fog-check` ([captures](docs/ogre/F01-fog.jpg)).
 - [ ] **F02 — repeat per sky/cloud/rain/wet-surface feature** Port one feature with explicit parameters → matched-weather capture inspected. Per S24-11, apply the A10 luma check to each matched-weather pair.
+  - [x] **F02a** Sky: gradient, sun disc and glow, stars (`WorldSky.h`, a box round the eye in queue 5, `--sky-check`). [Captures](docs/ogre/F02a-sky.jpg).
+  - [ ] **F02b** Clouds (legacy's two-octave fbm, drifting with time, cover from `View::clouds`).
+  - [ ] **F02c** Rain sheets in the air (`rainSheets`, on surfaces and against the sky; none indoors).
+  - [ ] **F02d** Wet surfaces: darker ground, puddles, sky and lamp reflections, rain ripples (`View::wet`, `rain`).
+  - [ ] **F02e** Lamp glow in the haze (`View::fogGlow`).
+  - [ ] **F02f** Mist banks and lamp dust (legacy's veil pass: `Game::addAtmosphere`; OGRE has no veil sink yet).
 - [ ] **F03** Port glass/water custom material behavior → alpha, reflection and fog interactions verified in one fixture each.
 - [ ] **F04** Define linear lighting, HDR exposure and output conversion → a reference ramp detects missing/double gamma conversion.
 - [ ] **F05 — repeat per lens/NVG/flash/ADS effect** Port one compositor effect → capture and toggle/lifetime checks recorded.

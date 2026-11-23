@@ -12,6 +12,23 @@
         return mix(mix(dzHash(i), dzHash(i + float2(1, 0)), f.x),
                    mix(dzHash(i + float2(0, 1)), dzHash(i + 1), f.x), f.y);
     }
+    // F02a: legacy's sky (World3D.cpp kSkyFs; platform/ogre/WorldSky.h), along a world ray in OGRE axes.
+    float dzSkyHash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    @property( dz_grids )
+    float3 dzSky(float3 ray, constant PassBuffer &passBuf) {
+        const float3 d = float3(ray.x, ray.z, ray.y);   // game axes
+        float3 col = mix(passBuf.dzSkyHorizon.rgb, passBuf.dzSkyTop.rgb, sqrt(clamp(d.z, 0.0, 1.0)));
+        if (d.z < 0.0) col = mix(passBuf.dzSkyHorizon.rgb, passBuf.dzFog.rgb, clamp(-d.z * 6.0, 0.0, 1.0));
+        const float s = max(dot(ray, passBuf.dzSun.xyz), 0.0);
+        col += passBuf.dzSunCol.rgb * passBuf.dzSkyHorizon.w *
+               (smoothstep(0.9993, 0.9997, s) * 3.0 + pow(s, 64.0) * 0.35 + pow(s, 8.0) * 0.08);
+        if (passBuf.dzSkyTop.w > 0.0 && d.z > 0.0) {
+            const float h = dzSkyHash(floor(float2(atan2(d.y, d.x) * 380.0, d.z * 380.0)));
+            if (h > 0.9965) col += float3(0.75 + 0.25 * fract(h * 91.0)) * passBuf.dzSkyTop.w * smoothstep(0.0, 0.08, d.z);
+        }
+        return col;
+    }
+    @end
     @property( dz_grids )
     // W06: floor paint helpers (w3d::Renderer's isBlood, isPath).
     bool dzIsBlood(float4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
@@ -243,9 +260,21 @@
     }
     @end
     @property( !hlms_render_depth_only )
+    bool dzSkyPixel = false;
+    @property( hlms_colour && hlms_uv_count1 )
+    if ((uint(inPs.dzMat) & 63u) == 62u) {
+        // F02a: the sky box round the eye (WorldSky.h). Legacy's sky is a display colour, unfogged.
+        const float3 skyRay = normalize(passBuf.dzViewX.xyz * inPs.pos.x + passBuf.dzViewY.xyz * inPs.pos.y +
+                                        passBuf.dzViewZ.xyz * inPs.pos.z);
+        const float3 sky = max(dzSky(skyRay, passBuf), 0.0);
+        outPs_colour0.xyz = midf3_c(select(pow((sky + 0.055) / 1.055, float3(2.4)), sky / 12.92, sky <= 0.04045));
+        outPs_colour0.w = 1.0;
+        dzSkyPixel = true;
+    }
+    @end
     // F01: legacy's height fog (World3D.cpp kMainFs; platform/ogre/WorldFog.h is the same in C++). Thicker near the
     // ground, brighter toward the sun, mixed in display space as legacy mixes. Effects stay unfogged, as legacy's.
-    bool dzFogged = passBuf.dzSunCol.w > 0.5;
+    bool dzFogged = passBuf.dzSunCol.w > 0.5 && !dzSkyPixel;
     @property( hlms_colour && hlms_uv_count1 )
     dzFogged = dzFogged && (uint(inPs.dzMat) & 63u) != 63u;
     @end

@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 is complete. Next eligible: F02 (sky, clouds, rain, wet surfaces, mist), F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02a are complete. Next eligible: F02b–f (clouds, rain, wet surfaces, lamp glow, mist), F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -949,3 +949,26 @@ Day fog is now inside A10 V3's ±20 %. The rest of the gap is the flat clear-col
 - Headless: `ogre_height_fog_matches_the_legacy_formula_and_the_game_fog` (the level-line amount equals `env::Look::fogAmount` for all four weathers, the legacy formula at 18 heights/distances, sun term, sRGB round trip, pass-buffer layout). `ogre_frame_sources_read_nothing_back` allows `WeatherCheck.mm`. `make test`: 472 tests, 0 failures.
 
 **Limits.** Soldiers are fogged by the same formula (legacy fogged its CPU soldiers by horizontal or 3D distance without the height term: a small difference low to the ground). Mist veils, lamp glow in the haze and rain sheets are F02 instances.
+
+## F02a · Sky · 2026-11-22
+
+The Metal frame showed OGRE's clear colour (.10, .15, .19) behind the level. F02 is split into F02a–f, one per legacy weather feature (plan).
+
+- `WorldSky.h` (plain C++): legacy's `kSkyFs` without clouds and rain: horizon-to-top gradient (`sqrt` of the height), below the horizon toward the fog colour, sun disc and glow (`View::sunDisc`), stars (`View::stars`). `pack` adds 12 floats to the pass buffer (dzSkyTop, dzSkyHorizon, dzSkyMisc: clouds, time, wrapped cloud time and rain sheet already carried for F02b/c). Pass buffer 144 → 192 bytes.
+- `OgreWorld::makeSky`: a 100-unit box (material 62, `worldsky::kSky`, datablock `world/sky`) in render queue 5, without depth test or write, so it draws first and the level covers it. `setCamera` keeps it on the eye. It casts no shadow.
+- The world piece colours those pixels with `dzSky` along the pixel's world ray, decodes them to linear (the target is sRGB) and leaves them unfogged, as legacy.
+- Like the fog, the sky is off unless set (`OgreWorld::setSky`); the game turns it on, the colour fixtures keep their plain clear colour.
+
+**Evidence.**
+- `build/fpsgame-ogre --sky-check build/f02/sky`: every 4th pixel against `worldsky::colour` along its ray. Day with the sun in view: mean 0.37 levels, worst 0.54. Looking down (below the horizon): mean 0.40, worst 0.53. Night with stars: mean 0.61; 235 of 240,000 pixels are over 3 levels, the stars whose hash (a sine of large arguments) lands a cell over; allowed up to 0.2 %.
+- Game captures (layout 0, seed 1, A06 camera, 2400 × 1600, 240 frames, `--fixed-step`), A10 luma, legacy / OGRE:
+
+| Case | Full frame | Sky rows (0–133 of 400) | Below |
+|---|---|---|---|
+| Day clear | 120.14 / 108.06 = 0.900 (F01: 0.766) | 137.80 / 141.98 = 1.030 | 0.819 |
+| Day fog | 124.85 / 117.15 = 0.938 (F01: 0.812) | 148.82 / 148.05 = 0.995 | 0.901 |
+| Dusk clear | 102.44 / 86.66 = 0.846 | 102.72 / 101.86 = 0.992 | 0.773 |
+| Night clear | 61.48 / 50.04 = 0.814 | 28.67 / 22.24 = 0.776 | 0.821 |
+
+Day, fog and dusk are now within A10 V3's ±20 % for the whole frame; night is at −18.6 %. The night sky is darker because legacy's night has grey clouds (F02b). Below the skyline the OGRE frame is still 18–23 % darker (lit windows, lamp heads and the sunlit pavement; F03/F04). [Captures](docs/ogre/F02a-sky.jpg).
+- Headless: `ogre_sky_matches_the_legacy_sky_formula` (gradient, below-horizon fog, the disc's 3.43 x sun colour, stars at night only and above the horizon, cloud-time wrap, pass-buffer layout, the box's datablock group).

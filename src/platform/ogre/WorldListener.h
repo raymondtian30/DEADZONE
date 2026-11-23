@@ -7,6 +7,7 @@
 #include "OgreHlmsListener.h"
 #include "gfx/World3D.h"
 #include "WorldFog.h"
+#include "WorldSky.h"
 
 #include <cstdint>
 #include <vector>
@@ -61,6 +62,7 @@ private:
     int paintLayers_ = 2;
     float storey_ = 0, torch_ = 0, ambIn_[3]{}, sunShadow_ = 1;
     worldfog::Params fog_{};
+    worldsky::Params sky_{};
     bool fogOn_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
     size_t uploads_ = 0;

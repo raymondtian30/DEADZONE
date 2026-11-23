@@ -96,6 +96,8 @@ public:
     // W06: floor paint and zones (two stacked grids each), read by the world's PBS pieces through WorldListener.
     void setPaint(const uint32_t* rgba, int w, int h, float cell, int layers = 2) override { grids_.setPaint(rgba, w, h, cell, layers); }
     void setZones(const uint32_t* rgba, int w, int h, float cell) override { grids_.setZones(rgba, w, h, cell); }
+    // F02a: legacy's sky behind the level (off until set, like the fog: fixtures keep their plain clear colour).
+    void setSky(bool shown);
     void setFog(bool enabled) { grids_.setFog(enabled); }   // F01: the height fog (off until set)
     size_t gridUploads() const { return grids_.uploads(); }
 
@@ -121,6 +123,11 @@ public:
 
 private:
     void clearStatic();
+    // F02a: the sky box round the eye (WorldSky.h), made once; setCamera moves it with the eye.
+    void makeSky();
+    Ogre::MeshPtr skyMesh_;
+    Ogre::Item* skyItem_ = nullptr;
+    Ogre::SceneNode* skyNode_ = nullptr;
     // W04: the PBS datablock for a group, made on first use from its name (WorldGroups.h key()).
     void ensureDatablock(const std::string& name);
     std::string paintedPhoto(const std::string& material);   // writes the grey version once; returns its file name

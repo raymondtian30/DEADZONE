@@ -69,6 +69,7 @@ void WorldListener::setView(const w3d::View& view) {
     torch_ = view.flashlight;
     std::copy_n(view.ambIn, 3, ambIn_);
     fog_ = worldfog::fromView(view);
+    sky_ = worldsky::fromView(view);
     sunShadow_ = view.sunShadow;   // W09: 0 no cast shadows .. 1 hard
 }
 
@@ -106,7 +107,7 @@ void WorldListener::preparePassHash(const Ogre::CompositorShadowNode*, bool cast
 
 uint32_t WorldListener::getPassBufferSize(const Ogre::CompositorShadowNode*, bool casterPass, bool,
                                           Ogre::SceneManager*) const {
-    return casterPass ? 0u : uint32_t((12 + worldfog::kFloats + 12) * sizeof(float));
+    return casterPass ? 0u : uint32_t((12 + worldfog::kFloats + 12 + worldsky::kFloats) * sizeof(float));
 }
 
 float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool casterPass, bool,
@@ -133,7 +134,7 @@ float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool 
         *p++ = axis.x, *p++ = axis.y, *p++ = axis.z;
         *p++ = 0;
     }
-    return p;
+    return worldsky::pack(sky_, p);   // dzSkyTop, dzSkyHorizon, dzSkyMisc (F02a)
 }
 
 void WorldListener::hlmsTypeChanged(bool casterPass, Ogre::CommandBuffer* commandBuffer, const Ogre::HlmsDatablock*,

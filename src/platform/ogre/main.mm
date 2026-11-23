@@ -592,9 +592,10 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         platform::checkOtherFloorSoldiers(root, *target, *world, launch.screenshotPath);
         return;
     }
-    if (diagnostic == "--fog-check") {
+    if (diagnostic == "--fog-check" || diagnostic == "--sky-check") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
-        platform::checkFog(root, *target, *world, launch.screenshotPath);
+        if (diagnostic == "--fog-check") platform::checkFog(root, *target, *world, launch.screenshotPath);
+        else platform::checkSky(root, *target, *world, launch.screenshotPath);
         return;
     }
     if (diagnostic == "--instance-light-check") {
@@ -681,6 +682,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         draw = [&](Canvas& c) { ui->draw(c); };
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         world->setFog(true);   // F01
+        world->setSky(true);   // F02a
     }
     MetalCanvasPass canvas(*workspace, *target, std::move(draw));
     if (diagnostic == "--canvas-text-1x") {
@@ -752,7 +754,7 @@ int main(int argc, char** argv) {
     const bool churn = mode == "--canvas-churn";
     const bool axis = mode == "--axis-fixture" || mode == "--material-board" || mode == "--foliage-fixture";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
-    const bool canvas = mode == "--fog-check" || mode == "--other-floor-soldier-check" || mode == "--heli-check" || mode == "--melee-check" || mode == "--grenade-check" || mode == "--gun-check" || mode == "--soldier-check" || mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--soldier-pose-check" || mode == "--ragdoll-check" || mode == "--soldier-prewarm-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
+    const bool canvas = mode == "--fog-check" || mode == "--sky-check" || mode == "--other-floor-soldier-check" || mode == "--heli-check" || mode == "--melee-check" || mode == "--grenade-check" || mode == "--gun-check" || mode == "--soldier-check" || mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--soldier-pose-check" || mode == "--ragdoll-check" || mode == "--soldier-prewarm-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";
     platform::GameLaunch launch;
     if (worldCheck) {

@@ -27,5 +27,9 @@
     float4 dzViewX;
     float4 dzViewY;
     float4 dzViewZ;
+    // F02a (platform/ogre/WorldSky.h): the sky.
+    float4 dzSkyTop; // rgb (display), stars on
+    float4 dzSkyHorizon; // rgb (display), sun disc on
+    float4 dzSkyMisc; // clouds, time, cloud time, rain sheet
 @end
 @end

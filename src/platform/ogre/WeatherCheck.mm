@@ -4,12 +4,14 @@
 #include "OgreWorld.h"
 #include "StbImages.h"
 #include "WorldFog.h"
+#include "WorldSky.h"
 
 #include "OgreRenderSystem.h"
 #include "OgreRoot.h"
 #include "OgreTextureGpuManager.h"
 #include "OgreWindow.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -128,5 +130,61 @@ void checkFog(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
     if (samples < 10000 || groundN < 1000 || wallN < 1000 || mean > 1.5 || worst > 4 || clipped > samples / 10)
         throw std::runtime_error("F01 fog check failed");
     std::cout << "F01 fog check passed\n";
+}
+
+void checkSky(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    world.setSky(true);
+    struct Case {
+        const char* name;
+        bool night;
+        double pitch;
+    };
+    bool ok = true;
+    for (const Case& k : {Case{"day", false, 0.25}, Case{"night", true, 0.35}, Case{"below", false, -0.45}}) {
+        w3d::View view;
+        view.w = 1200, view.h = 800, view.cx = 600, view.cy = 400, view.focal = 780;
+        view.ez = 85, view.yaw = 0.4, view.pitch = k.pitch;
+        // The sun a little right of the view's centre and up, so the disc and its glow are in the frame.
+        const double sy = 0.55, sp = 0.3;
+        view.sunDir[0] = float(std::cos(sy) * std::cos(sp)), view.sunDir[1] = float(std::sin(sy) * std::cos(sp));
+        view.sunDir[2] = float(std::sin(sp));
+        if (k.night) {
+            const float top[] = {0.03f, 0.05f, 0.11f}, hor[] = {0.09f, 0.11f, 0.18f}, sun[] = {0.18f, 0.2f, 0.28f};
+            std::copy_n(top, 3, view.skyTop), std::copy_n(hor, 3, view.skyHorizon), std::copy_n(sun, 3, view.sunCol);
+            view.stars = true;
+            view.sunDisc = false;
+        }
+        view.time = 0;
+        world.setCamera(view);
+        const Image image = frame(root, window);
+        save(image, directory + "/sky-" + k.name + ".png");
+        const double scale = double(image.width) / view.w;
+        const worldsky::Params params = worldsky::fromView(view);
+        double sum = 0, worst = 0;
+        size_t samples = 0, over = 0;
+        for (int iy = 2; iy < image.height; iy += 4) {
+            for (int ix = 2; ix < image.width; ix += 4) {
+                float expect[3];
+                worldsky::colour(params, pixelRay(view, scale, ix, iy), expect);
+                const size_t at = (size_t(iy) * image.width + ix) * 4;
+                double err = 0;
+                for (int c = 0; c < 3; ++c)
+                    err = std::max(err, std::abs(double(image.pixels[at + c]) - 255.0 * std::clamp(expect[c], 0.0f, 1.0f)));
+                sum += err;
+                worst = std::max(worst, err);
+                over += err > 3;
+                ++samples;
+            }
+        }
+        const double mean = sum / samples;
+        // Stars hash a sine of large arguments: a star can land a cell over (a few pixels of the frame).
+        const bool pass = mean < 1.0 && over <= samples / 500;
+        std::cout << "F02a sky check " << k.name << ": " << samples << " pixels, mean error " << mean << " levels, worst "
+                  << worst << ", " << over << " over 3 levels: " << (pass ? "pass" : "FAIL") << '\n';
+        ok = ok && pass;
+    }
+    if (!ok) throw std::runtime_error("F02a sky check failed");
+    std::cout << "F02a sky check passed\n";
 }
 } // namespace platform

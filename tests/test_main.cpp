@@ -55,6 +55,7 @@
 #include "platform/ogre/MaterialBoard.h"
 #include "platform/ogre/WorldLighting.h"
 #include "platform/ogre/WorldFog.h"
+#include "platform/ogre/WorldSky.h"
 #include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
@@ -13385,6 +13386,59 @@ TEST(ogre_height_fog_matches_the_legacy_formula_and_the_game_fog) {
     CHECK(buf[3] == v.fogPerUnit && buf[7] == 85 && buf[11] == 1);
     worldfog::pack(p, false, buf);
     CHECK(buf[11] == 0);
+}
+
+// ---- F02a: the sky the OGRE world pieces draw (platform/ogre/WorldSky.h)
+TEST(ogre_sky_matches_the_legacy_sky_formula) {
+    w3d::View v;
+    v.sunDir[0] = 0, v.sunDir[1] = 0.6f, v.sunDir[2] = 0.8f;
+    v.time = 23456;
+    const worldsky::Params p = worldsky::fromView(v);
+    CHECK(std::abs(p.cloudTime - 3456) < 1e-2f);   // wrapped as legacy wraps uCloudTime
+    CHECK(std::abs(p.sun.y - 0.8) < 1e-6 && std::abs(p.sun.z - 0.6) < 1e-6);   // W01: OGRE y is game z
+    // Straight up: the top colour (a sky with no sun disc, stars or clouds in that direction).
+    worldsky::Params plain = p;
+    plain.sunDisc = 0;
+    float c[3];
+    // At the horizon the horizon colour, straight up the top colour, and below it toward the fog colour.
+    worldsky::colour(plain, {1, 0, 0}, c);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(c[k] - v.skyHorizon[k]) < 1e-5);
+    worldsky::colour(plain, {0, -1, 0}, c);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(c[k] - v.fog[k]) < 1e-5);
+    // Half way up: sqrt(0.5) of the way from the horizon to the top, as legacy's mix.
+    const double r = std::sqrt(0.5);
+    worldsky::colour(plain, {r, r, 0}, c);
+    const float t = std::sqrt(float(r));
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(c[k] - (v.skyHorizon[k] + (v.skyTop[k] - v.skyHorizon[k]) * t)) < 1e-5);
+    // Looking into the sun the disc adds 3.43 x its colour; with the disc off, nothing.
+    float sun[3], off[3];
+    worldsky::colour(p, p.sun, sun);
+    worldsky::colour(plain, p.sun, off);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(sun[k] - off[k] - 3.43f * v.sunCol[k]) < 1e-4);
+    // Stars only with stars on, and only above the horizon.
+    worldsky::Params night = plain;
+    night.stars = 1;
+    int stars = 0, below = 0;
+    for (int i = 0; i < 20000; ++i) {
+        const double a = i * 0.000314, e = 0.05 + (i % 97) * 0.009;
+        const ogrespace::V3 up{std::cos(a) * std::cos(e), std::sin(e), std::sin(a) * std::cos(e)};
+        const ogrespace::V3 down{up.x, -up.y, up.z};
+        float n[3], d[3];
+        worldsky::colour(night, up, n);
+        worldsky::colour(plain, up, d);
+        stars += n[0] > d[0] + 0.01f;
+        worldsky::colour(night, down, n);
+        worldsky::colour(plain, down, d);
+        below += n[0] != d[0];
+    }
+    CHECK(stars > 20 && stars < 200 && below == 0);
+    // The pass buffer's 12 floats and the box's group.
+    float buf[worldsky::kFloats];
+    CHECK(worldsky::pack(night, buf) == buf + worldsky::kFloats);
+    CHECK(buf[3] == 1 && buf[7] == 0 && buf[8] == v.clouds && std::abs(buf[10] - 3456) < 1e-2f);
+    w3d::Vert sky{};
+    sky.mat = worldsky::kSky;
+    CHECK(worldgroups::key(sky) == "world/sky");
 }
 
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
