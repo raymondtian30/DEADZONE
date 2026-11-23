@@ -1277,3 +1277,7 @@ V04 is split per A09 fixture (V04b–m) after one repair. [Record](docs/ogre/V04
 ## V04b · F1 · Stair transition · 2026-11-23
 
 Stills on both renderers (F1-stairs, F1-floor): Same stairwell on both: treads rising into an open well, the upper floor's ceiling light and a soldier on the landing above; `--floor` shows the same floor and opening. Automated: `stairs_change_floors_in_place_without_a_jump`, `stairs_are_climbed_gradually_and_walking_back_undoes_it`, `a_staircase_needs_a_moment_and_does_not_bounce_you_back`, `stairwells_are_open_and_show_the_other_floor`. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04c · F2 · Floor occlusion · 2026-11-23
+
+Stills on both renderers (F2-floor-enemy): The `--floor --frame-enemy` still matches on both, but on this seed no soldier is in frame through the opening, so the still does not show the occlusion itself (A09: record another seed on the baseline if needed). Automated: `a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it`; the OGRE fixture `--other-floor-soldier-check` (C-phase) exits 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).

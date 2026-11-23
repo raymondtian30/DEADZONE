@@ -50,3 +50,11 @@ encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's 
 | Stills | `F1-stairs`: luma 0.963, edges 0.962; `F1-floor`: luma 0.986, edges 0.915. Same stairwell on both: treads rising into an open well, the upper floor's ceiling light and a soldier on the landing above; `--floor` shows the same floor and opening. Pass. |
 | Automated | `stairs_change_floors_in_place_without_a_jump`, `stairs_are_climbed_gradually_and_walking_back_undoes_it`, `a_staircase_needs_a_moment_and_does_not_bounce_you_back`, `stairwells_are_open_and_show_the_other_floor`. |
 | Interactive / listening | Walking halfway up, reversing and climbing to the landing: **Unexercised**: needs the owner in the running game. |
+
+## V04c · F2 · Floor occlusion
+
+| | |
+| --- | --- |
+| Stills | `F2-floor-enemy`: luma 0.986, edges 0.915. The `--floor --frame-enemy` still matches on both, but on this seed no soldier is in frame through the opening, so the still does not show the occlusion itself (A09: record another seed on the baseline if needed). The F1 still shows a soldier on the floor above through the well on both renderers. Matches; occlusion not shown by a still. |
+| Automated | `a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it`; the OGRE fixture `--other-floor-soldier-check` (C-phase) exits 0. |
+| Interactive / listening | Following a soldier on the floor below through the well: **Unexercised**: needs the owner in the running game. |
