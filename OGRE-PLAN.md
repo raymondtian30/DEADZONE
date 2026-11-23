@@ -433,7 +433,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V09a** On `ogre-migration`: `make web`/`web-serve`, `web/`, the browser-only code and README text removed; nothing depends on Emscripten.
   - [ ] **V09b** Delete the Vercel deployment when PR #223 merges with V15 (owner, 2026-11-23: not before).
 - [ ] **V10** Configure and launch a clean Linux build → commands and logs recorded, followed by separate build-result/runtime blocks as needed. **Deferred: no Linux machine (owner, 2026-11-23); tracked in [#238](https://github.com/raymondtian30/DEADZONE/issues/238). [Planned commands](docs/ogre/V10-linux-build.md).**
-- [ ] **V11** Exercise Linux rendering, input, screenshots and audio → actual runtime evidence saved; cross-compilation alone does not count.
+- [ ] **V11** Exercise Linux rendering, input, screenshots and audio → actual runtime evidence saved; cross-compilation alone does not count. **Deferred: no Linux machine (owner, 2026-11-23); tracked in [#238](https://github.com/raymondtian30/DEADZONE/issues/238). [What to run](docs/ogre/V11-linux-runtime.md).**
 - [ ] **V12** Test clean macOS packaging/startup with dependencies absent → resource/shader paths and dependency delivery verified.
 - [ ] **V13** Ask independent subagents for architecture and regression release reviews → reports cover all phase evidence and open risks.
 - [ ] **V14** Resolve final findings through repair/re-review blocks → no unresolved release-blocking findings or unverified required fixtures.

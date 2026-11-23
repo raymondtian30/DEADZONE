@@ -1400,3 +1400,7 @@ Owner's choice: branch only now, Vercel deployment deleted when PR #223 merges w
 ## V10 · Clean Linux build: deferred · 2026-11-23
 
 No Linux machine (owner). Deferred with F06c to #238 (comment added). The record lists the pinned GL3Plus/GLX engine configure, what to record, and the missing piece: a Linux game build script. [Record](docs/ogre/V10-linux-build.md).
+
+## V11 · Linux runtime: deferred · 2026-11-23
+
+Needs V10 on a Linux desktop; deferred to #238. The record lists the rendering, input, screenshot and audio checks to run, including V04a's display-space Canvas blending on Linux GL. [Record](docs/ogre/V11-linux-runtime.md).
