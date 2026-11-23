@@ -1289,3 +1289,7 @@ Stills on both renderers (T1-outside, T1-shatter): The two-storey building, its 
 ## V04e · T2 · Smoke and cover · 2026-11-23
 
 Stills on both renderers (T2-smoke): The cloud hides the background on both; OGRE's is a little lighter and denser on the right (luma 1.067, inside +-20 %). Automated: None named by A09; `--transparency-check` and `--effects-check` (ordering of veils and effects) exit 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04f · C1 · Live soldier · 2026-11-23
+
+Stills on both renderers (C1-enemy): Same soldier, pose, rifle and position by the lamp post on both. Automated: `a_soldier_coming_down_or_up_the_stairs_is_seen_walking_the_flight`; `--soldier-check` and `--soldier-pose-check` (C-phase) exit 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).

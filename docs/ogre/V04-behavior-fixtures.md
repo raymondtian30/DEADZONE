@@ -74,3 +74,11 @@ encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's 
 | Stills | `T2-smoke`: luma 1.067, edges 0.938. The cloud hides the background on both; OGRE's is a little lighter and denser on the right (luma 1.067, inside +-20 %). Pass, with that note. |
 | Automated | None named by A09; `--transparency-check` and `--effects-check` (ordering of veils and effects) exit 0. |
 | Interactive / listening | Moving so a wall passes in front of the cloud: **Unexercised**: needs the owner in the running game. |
+
+## V04f · C1 · Live soldier
+
+| | |
+| --- | --- |
+| Stills | `C1-enemy`: luma 0.983, edges 0.96. Same soldier, pose, rifle and position by the lamp post on both. Pass. |
+| Automated | `a_soldier_coming_down_or_up_the_stairs_is_seen_walking_the_flight`; `--soldier-check` and `--soldier-pose-check` (C-phase) exit 0. |
+| Interactive / listening | Watching a soldier walk near low cover: **Unexercised**: needs the owner in the running game. |
