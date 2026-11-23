@@ -372,7 +372,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [x] **F07a** First-person sub-groups: veil, then vignette, then the held item; mist veils in a sub-group between effects behind glass and glass (findings 1, 5).
   - [x] **F07b** Rewrite the vignette in one dynamic buffer instead of rebuilding its mesh while aiming (finding 2).
   - [x] **F07c** Lightning in the lens pass in display values, under the HUD, instead of a linear Canvas fill (finding 3).
-  - [ ] **F07d** Bright pass covers each texel's drawable pixels on Retina (finding 4).
+  - [x] **F07d** Bright pass covers each texel's drawable pixels on Retina (finding 4). Not changed: legacy samples the same way (one tap per half-logical texel from the drawable-size picture); see the handoff.
   - [ ] **F07e** Sky drawn after the opaque level at the far plane with the depth test (finding 6).
   - [ ] **F07f** Nits: exact-sRGB vignette cover, glass comment, converter guards (findings 7–9).
   - [ ] **F07g** Focused re-review of F07a–f.
