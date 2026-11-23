@@ -1,0 +1,39 @@
+# V03 · The 108 world cases
+
+A07's cases (9 layouts x day/dusk/night x clear/rain/storm/fog), run on both renderers with `tools/ogre_capture.py
+--match 'layoutN-*' --backend both --fixed-step` (V01) and compared with `tools/ogre_compare.py` (V02), one batch per
+layout. Every case gets a result after looking at the frames, not only the scores:
+
+- **pass**: the same map, landmarks, camera, time of day and weather (A10 V1, V2, V4), brightness within A10 V3's
+  +-20 %, nothing missing or broken.
+- **accepted**: a difference A10 lists as intended or one recorded earlier in the migration, named in the row.
+- **fail**: something missing, broken or wrong; it becomes a repair block.
+
+Differences seen in every batch, each recorded earlier and not repeated in the rows unless a case shows them strongly:
+
+- Sun shadows: OGRE casts sharp cascaded shadows (W09) where legacy's are softer and lighter, so shaded faces (the
+  big crate in layout 0) are darker.
+- Lamp heads and other glowing parts: warm yellow on OGRE, burnt white on legacy (legacy adds its glow in display
+  values and its lens glare clips it; W04, F05a).
+- Small material differences: PBS highlights and roughness (A10's intended change for W04).
+
+Frames, manifests and reports are under `build/v03/` (not committed); each batch's side-by-side sheet is here.
+
+## V03a · Layout 0, Compound
+
+[Legacy and OGRE side by side](V03-layout0.jpg) (each pair: legacy left, OGRE right).
+
+| Case | Luma ratio | Edges matched | Shift | Report flags | Result | Disposition |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `layout0-compound-day-clear` | 0.959 | 0.981 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-day-fog` | 0.961 | 0.976 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-day-rain` | 0.975 | 0.991 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-day-storm` | 0.964 | 0.99 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-dusk-clear` | 0.986 | 0.977 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-dusk-fog` | 0.997 | 0.986 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-dusk-rain` | 0.989 | 0.993 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-dusk-storm` | 0.989 | 0.99 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-night-clear` | 0.97 | 0.98 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-night-fog` | 0.995 | 0.986 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-night-rain` | 0.976 | 0.99 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout0-compound-night-storm` | 0.976 | 0.988 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |

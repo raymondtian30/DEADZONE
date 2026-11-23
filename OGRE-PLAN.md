@@ -384,7 +384,16 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
 
 - [x] **V01** Add a capture runner that preserves the A03 flags → small dry run produces manifest-linked images and failure exit codes. `tools/ogre_capture.py`, [record](docs/ogre/V01-capture-runner.md).
 - [x] **V02** Add baseline/candidate comparison reports → alignment differences are visible and intentional changes can be annotated. `tools/ogre_compare.py`, [record](docs/ogre/V02-comparison-reports.md).
-- [ ] **V03 — repeat per small A07 batch** Run and inspect the 108 world cases → each case has a pass/fail/disposition, not just an image diff score.
+- [ ] **V03 — repeat per small A07 batch** Run and inspect the 108 world cases → each case has a pass/fail/disposition, not just an image diff score. [Record](docs/ogre/V03-world-cases.md).
+  - [x] **V03a** Layout 0 (Compound).
+  - [ ] **V03b** Layout 1 (Warehouse).
+  - [ ] **V03c** Layout 2 (Office).
+  - [ ] **V03d** Layout 3 (Town).
+  - [ ] **V03e** Layout 4 (Harbor).
+  - [ ] **V03f** Layout 5 (Estate).
+  - [ ] **V03g** Layout 6 (Refinery).
+  - [ ] **V03h** Layout 7 (Border).
+  - [ ] **V03i** Layout 8 (Complex).
 - [ ] **V04 — repeat per A09 behavior fixture** Exercise gameplay, input, collision and audio → observed outcomes recorded separately from automated checks.
 - [ ] **V05** Launch full headless tests on the split target → test log path and environment recorded.
 - [ ] **V06** Inspect V05 results and target dependencies → tests pass without OGRE/GPU initialization; failures become repair blocks.

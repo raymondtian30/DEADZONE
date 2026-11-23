@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01 and V02 are complete. Next eligible: V03.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02 and V03a are complete. Next eligible: V03b–i.
 
 ## Dependency order and review checkpoints
 
@@ -1217,3 +1217,7 @@ The owner has no Linux machine. F06c stays unchecked and is tracked in [#238](ht
 `tools/ogre_compare.py` ([record](docs/ogre/V02-comparison-reports.md)) compares two V01 runs (or the two backends of one) case by case: A10 luma ratio overall and in 3 x 3 regions (flag outside +-20 %), edge alignment with the best shift (flag under 0.85 matched in place, or a shift gaining over 0.05), mean difference; a sheet per case (baseline, candidate, difference, red/cyan/white edge overlay); `report.html`/`.md`/`.json`. A JSON annotations file (glob, status intended/accepted/investigate, note) marks intentional changes; exit 1 while a flagged case lacks an intended/accepted note or a candidate frame is missing. Needs Pillow and numpy.
 
 **Evidence.** V01's two A07 cases, legacy against OGRE: nothing flagged (luma 0.959 and 0.996, edges 0.981 and 0.993, shift 0), exit 0. OGRE captured turned 0.03 rad: flagged (edges 0.71, best shift -28 px), exit 1; with an `intended` note: shown and accepted, exit 0. `--self-test` passes. [Sheets](docs/ogre/V02-sheets.jpg).
+
+## V03a · Layout 0, Compound · 2026-11-23
+
+V03 is split per layout (V03a–i, 12 cases each). [Record](docs/ogre/V03-world-cases.md). Layout 0's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok; the report flags none (luma 0.959–0.997, edges matched 0.976–0.993, no shift). Inspected side by side ([sheet](docs/ogre/V03-layout0.jpg)): every case passes. Differences common to all batches (W09 shadows, warm lamp heads, PBS materials) are listed once at the top of the record.
