@@ -1379,3 +1379,7 @@ M1 peak footprint 800–1,017 MB (limit 2.5 GB), M2 RSS 291–368 MB (limit 1.3 
 ## V08a · OGRE ports of gunview, soldierview and lensview with shared set-up · 2026-11-23
 
 The three review tools have OGRE ports in build/fpsgame-ogre (--gunview, --soldierview, --lensview, src/platform/ogre/Viewers.mm and main.mm), taking their set-up from gfx/GunViews.h, game/SoldierSheet.h and game/LensPreview.h; tools/gunview.cpp and tools/soldierview.cpp use the same headers with byte-identical output. make test passes (483 + 14 + 3 tests, 0 failures; the E07 read-back audit allows Viewers.mm). [Record](docs/ogre/V08-tools.md).
+
+## V08b · Gun viewer on OGRE matches all 90 legacy views · 2026-11-23
+
+All 90 gun views: identical printed lines, outline IoU 0.983-1.000 (median 1.000), gun brightness within 0.15 levels; OGRE lacks the per-pixel surface grain (C06 limit). [Record](docs/ogre/V08-tools.md).

@@ -426,7 +426,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V07l** M1–M3 memory and rebuild footprint.
 - [ ] **V08 — repeat per gunview/soldierview/lensview tool** Port the tool or provide an explicitly accepted replacement → equivalent review output verified. [Record](docs/ogre/V08-tools.md).
   - [x] **V08a** OGRE ports: `fpsgame-ogre --gunview`, `--soldierview`, `--lensview` (shared set-up headers; legacy tools byte-identical).
-  - [ ] **V08b** Gun viewer verified.
+  - [x] **V08b** Gun viewer verified.
   - [ ] **V08c** Soldier viewer verified.
   - [ ] **V08d** Lens viewer verified.
 - [ ] **V09** Retire the web build at cutover (S26: drop web) → remove `make web`, the committed browser build and the Vercel deployment in the same release as V15, update README, and confirm no remaining target depends on Emscripten.
