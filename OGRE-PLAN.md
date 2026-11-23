@@ -411,7 +411,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V04m** S2 · Rain and volume controls.
 - [x] **V05** Launch full headless tests on the split target → test log path and environment recorded. [Record](docs/ogre/V05-headless-tests.md).
 - [x] **V06** Inspect V05 results and target dependencies → tests pass without OGRE/GPU initialization; failures become repair blocks. [Record](docs/ogre/V06-test-independence.md).
-- [ ] **V07 — repeat per representative performance case** Compare warmed frame times and memory → accepted budgets from S26 are met or deviations resolved. [Record](docs/ogre/V07-performance.md).
+- [x] **V07 — repeat per representative performance case** Compare warmed frame times and memory → accepted budgets from S26 are met or deviations resolved. [Record](docs/ogre/V07-performance.md).
   - [x] **V07a** Repair: `--rebuild-check` expected counts include the F02a sky sphere.
   - [x] **V07b** `layout0-compound-night-storm`.
   - [x] **V07c** `layout1-warehouse-night-storm`.
@@ -423,7 +423,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V07i** `layout7-border-night-storm`.
   - [x] **V07j** `layout8-complex-day-storm`.
   - [x] **V07k** `layout1-warehouse-dusk-clear`.
-  - [ ] **V07l** M1–M3 memory and rebuild footprint.
+  - [x] **V07l** M1–M3 memory and rebuild footprint.
 - [ ] **V08 — repeat per gunview/soldierview/lensview tool** Port the tool or provide an explicitly accepted replacement → equivalent review output verified.
 - [ ] **V09** Retire the web build at cutover (S26: drop web) → remove `make web`, the committed browser build and the Vercel deployment in the same release as V15, update README, and confirm no remaining target depends on Emscripten.
 - [ ] **V10** Configure and launch a clean Linux build → commands and logs recorded, followed by separate build-result/runtime blocks as needed.

@@ -1370,3 +1370,8 @@ Five interleaved runs on the frozen OGRE binary: median 16.609 ms against A12 16
 ## V07k · layout1-warehouse-dusk-clear · 2026-11-23
 
 Five interleaved runs on the frozen OGRE binary: median 16.628 ms against A12 16.562 ms; P1, P4, P5 (capture frame excluded), M1 and M2 pass. [Record](docs/ogre/V07-performance.md).
+
+## V07l · Memory and rebuilds · 2026-11-23
+
+M1 peak footprint 800–1,017 MB (limit 2.5 GB), M2 RSS 291–368 MB (limit 1.3 GB). M3 over five `--rebuild-check` runs: −7.7, −1.0, +3.8, +4.7, +8.6 % (median +3.8 %, limit 5 %); Items, Meshes, textures and GPU pools exact every run, so the spread is driver-heap noise, not a leak. V07 complete. [Record](docs/ogre/V07-performance.md).
+
