@@ -1,9 +1,10 @@
 #pragma once
 
-// F02a/b: the game's sky and clouds in the OGRE world, from w3d::View. OGRE draws a box round the eye in render queue
-// kQueue, before the level and without depth (material kSky); the world piece (DeadzoneWorld_piece_ps.metal) colours
-// each of its pixels with legacy's sky (World3D.cpp kSkyFs) along the pixel's ray, unfogged. Plain C++ for the
-// headless suite; `colour` is the piece's formula, to hold it to legacy's.
+// F02a/b, F07e: the game's sky and clouds in the OGRE world, from w3d::View. OGRE draws a sphere round the eye just
+// inside the far plane (material kSky) in queue kQueue, after the opaque level and depth tested, so only pixels the
+// level left empty shade it; the world piece (DeadzoneWorld_piece_ps.metal) colours them with legacy's sky
+// (World3D.cpp kSkyFs) along the pixel's ray, unfogged. Plain C++ for the headless suite; `colour` is the piece's
+// formula, to hold it to legacy's.
 
 #include "OgreSpace.h"
 

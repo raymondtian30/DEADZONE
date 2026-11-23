@@ -44,3 +44,7 @@ sphere inside the far plane, the converter guards, `flash` and `flashOver` never
 | C | P3 | The Canvas's hip muzzle flash, laser and shell now sit over the lightning; legacy draws them under the lens | Accepted: small, brief |
 | D | P3 | `setVignette` maps a dynamic buffer with no once-per-frame guard (`setHeldItem` has one) | F07h |
 | E | P3 | `WorldSky.h` header comment still describes the box drawn first | F07h |
+
+F07h repaired B, D and E, and one more found while checking them: the F07e queue change had left blended groups in
+the static mesh (fixtures put effect quads there; the game sends only glass) in queue 10, under the depth-tested sky.
+All blended static groups now go to queue 12 with their sub-groups.

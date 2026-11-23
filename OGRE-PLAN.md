@@ -376,7 +376,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [x] **F07e** Sky drawn after the opaque level at the far plane with the depth test (finding 6).
   - [x] **F07f** Nits: exact-sRGB vignette cover, glass comment, converter guards (findings 7–9).
   - [x] **F07g** Focused re-review of F07a–f. Three nits became F07h; two gaps accepted (see the review record).
-  - [ ] **F07h** Re-review nits: clamp before the lightning mix, once-per-frame guard in `setVignette`, `WorldSky.h` comment.
+  - [x] **F07h** Re-review nits: clamp before the lightning mix, once-per-frame guard in `setVignette`, `WorldSky.h` comment.
 
 ## V — Validation, tools and cutover
 

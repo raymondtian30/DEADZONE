@@ -548,10 +548,12 @@ void OgreWorld::setStatic(const w3d::MeshData& mesh) {
         Ogre::MeshPtr meshPtr = makeMesh("world/static/", name, group);
         Ogre::Item* item = scene_.createItem(meshPtr);
         item->setCastShadows(name != "world/glass");   // legacy: static panes are not in its shadow pass (W09)
-        if (name == "world/glass") {
-            item->setRenderQueueGroup(worldsky::kBlendQueue);   // F07e: over the sky
-            for (size_t i = 0; i < item->getNumSubItems(); ++i) item->getSubItem(i)->setRenderQueueSubGroup(kGlassSubGroup);
-        }
+        // F07e/F07h: everything blended draws over the sky (the game sends only glass here; fixtures send effects too).
+        if (name == "world/glass" || name == "world/effects" || name == "world/effects-behind-glass" || name == "world/veil")
+            item->setRenderQueueGroup(worldsky::kBlendQueue);
+        const Ogre::uint8 sub = name == "world/glass" ? kGlassSubGroup : name == "world/effects" ? kFrontEffectsSubGroup
+                              : name == "world/veil" ? kVeilSubGroup : 0;
+        for (size_t i = 0; i < item->getNumSubItems(); ++i) item->getSubItem(i)->setRenderQueueSubGroup(sub);
         node_->attachObject(item);
         static_.push_back({meshPtr, item, name, std::move(group)});
         ++stats_.groupsUploaded;

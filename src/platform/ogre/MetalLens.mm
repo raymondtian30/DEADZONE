@@ -273,7 +273,7 @@ fragment float4 lensPixel(Pixel in [[stage_in]], constant Uniforms& u [[buffer(0
     const float2 e = min(uvG, float2(1.0) - uvG);
     col *= clamp(min(e.x, e.y) * 30.0 + 1.0, 0.0, 1.0);
     // Lightning over the finished picture (legacy's canvas fill after the lens, 235, 240, 255), in display values.
-    col = mix(col, float3(235.0, 240.0, 255.0) / 255.0, u.flash.y);
+    col = mix(clamp(col, 0.0, 1.0), float3(235.0, 240.0, 255.0) / 255.0, u.flash.y);   // over the clipped picture
 
     // Legacy writes display values. The window is sRGB: hand it linear light. Night vision keeps display values and
     // the glow in alpha in its own frame for the next one (copyPixel then decodes).

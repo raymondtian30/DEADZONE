@@ -169,7 +169,8 @@ private:
     Ogre::Item* vignetteItem_ = nullptr;
     float vignetteKey_[7]{};
     size_t vignetteBuilds_ = 0, vignetteUploads_ = 0;
-    int vignetteWrites_ = 0;   // frame copies of the dynamic buffer still to write after a change
+    int vignetteWrites_ = 0;
+    uint64_t lastVignetteFrame_ = UINT64_MAX;   // frame copies of the dynamic buffer still to write after a change
     std::vector<float> vignetteScratch_;
     Ogre::MeshPtr soldierMesh(const std::array<float, 18>& colors, std::string& key);
     size_t soldierMeshBuilds_ = 0;

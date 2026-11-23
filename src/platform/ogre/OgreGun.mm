@@ -292,6 +292,10 @@ void OgreWorld::setVignette(float r0, float r1, float maxAlpha) {
         vignetteWrites_ = int(vaos->getDynamicBufferMultiplier());
     }
     if (vignetteWrites_ > 0) {
+        // A dynamic buffer may be mapped once a frame (as setHeldItem).
+        if (vaos->getFrameCount() == lastVignetteFrame_)
+            throw std::logic_error("OgreWorld::setVignette called twice in one frame");
+        lastVignetteFrame_ = vaos->getFrameCount();
         --vignetteWrites_;
         auto* vb = vignetteMesh_->getSubMesh(0)->mVao[VpNormal][0]->getVertexBuffers()[0];
         std::memcpy(vb->map(0, kVerts), vignetteScratch_.data(), vignetteScratch_.size() * sizeof(float));

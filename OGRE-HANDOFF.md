@@ -1182,3 +1182,14 @@ Metal and GL3Plus `--fog-check`, `--sky-check` and `--glass-check` still pass; r
 ## F07g · Re-review · 2026-11-23
 
 The reviewer checked F07a–f ([record](docs/ogre/F07-shader-review.md)): the repairs hold. It withdrew finding 4. Three P3 nits became F07h. Accepted gaps: with the lens optics off and uninjured, lightning whitens the held gun (legacy draws it under the gun), and the Canvas's hip flash, laser and shell sit over the lightning.
+
+## F07h · Re-review nits · 2026-11-23
+
+- The lens clamps the picture before mixing `flashOver`, as legacy blends over a clipped 8-bit picture.
+- `setVignette` throws if it would map its dynamic buffer twice in one frame (as `setHeldItem`).
+- `WorldSky.h`'s header describes the sphere after the level.
+- Found while checking: F07e had moved only static glass to queue 12; `--lens-check`'s white square (an effect quad in the static mesh) was then drawn under the depth-tested sky ("the bright square is not in view"). `setStatic` now sends every blended group (glass, effects, effects behind glass, mist) to queue 12 with its sub-group. The game itself sends only glass in the static mesh.
+
+**Evidence.** `--lens-check` passes again (the F07c flash within 0.5 levels; every earlier figure unchanged). A sweep of 20 Metal fixtures exits 0: heli, melee, grenade, gun, soldier, ground marks, floor sprites, billboard, viewmodel, soldier poses, ragdoll, soldier prewarm, other-floor soldiers, light, fog, sky, rain, wet, glow, glass; plus ramp, transparency and effects. Aimed vignette: 1 buffer, 37 copies written. `make test`: see below.
+
+**F07 is complete** (review, F07a–h). F-phase state: F01–F05 and F07 done; F06a done; F06b (lens and Canvas on GL/Vulkan) open; F06c needs a Linux host.
