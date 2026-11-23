@@ -415,7 +415,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V07a** Repair: `--rebuild-check` expected counts include the F02a sky sphere.
   - [x] **V07b** `layout0-compound-night-storm`.
   - [x] **V07c** `layout1-warehouse-night-storm`.
-  - [ ] **V07d** `layout2-office-day-storm`.
+  - [x] **V07d** `layout2-office-day-storm`.
   - [ ] **V07e** `layout3-town-night-storm`.
   - [ ] **V07f** `layout4-harbor-night-rain`.
   - [ ] **V07g** `layout5-estate-night-storm`.
