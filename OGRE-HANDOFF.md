@@ -1,6 +1,6 @@
 # OGRE migration handoff
 
-Updated: 2026-11-18. Working branch: `ogre-migration`.
+Updated: 2026-11-23. Cutover PR: [#223](https://github.com/raymondtian30/DEADZONE/pull/223).
 Plan: [OGRE-PLAN.md](OGRE-PLAN.md).
 Issue: [#222](https://github.com/raymondtian30/DEADZONE/issues/222).
 
@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01–V03 (with V03a–j), V04a–m, V05–V08, V09a, V12 and V13 are complete; V10 and V11 are deferred with F06c (#238); V09b waits for the merge. V14 is in progress (V14a–f by Claude; V14g needs the owner: the A09 interactive and listening session and sign-off on accepted differences). Then V15–V17.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01–V03 (with V03a–j), V04a–m, V05–V08, V09a, V12 and V13 are complete; V10 and V11 are deferred with F06c (#238); V09b waits for the merge. V14 is in progress (V14a–f by Claude; V14g needs the owner: the A09 interactive and listening session and sign-off on accepted differences). V15–V17 are complete. V14g needs the owner, V09b is the post-release deployment cleanup, and #238 needs a Linux host. Full legacy removal is a separate follow-up.
 
 ## Dependency order and review checkpoints
 
@@ -1448,3 +1448,22 @@ All 13 build, package, viewer and runtime steps exited 0. Two fixed-step legacy/
 ## V17 · 12.0.0 cutover documentation · 2026-11-23
 
 README documents the Metal SDK build, app bundle, three review tools, Linux legacy path and retired web build. PR #223 describes the implementation, verification, reviews and deferred work. Next: final PR bug scan, verification, merge and release.
+
+## V17 release review · 2026-11-23
+
+The cutover scan used the full diff against main, with focused checks on renderer selection, Metal object ownership, game flags, generated shaders, build scripts and capture tools. Eight fixes landed separately:
+
+| Commit | Repair and evidence |
+| --- | --- |
+| 7a15d14 | Forward explicit renderer selection through exec. The Metal entry point previously ran its own fog fixture after selecting legacy. The same invocation now reaches the legacy parser and exits 2. |
+| e5cfe8c | Respect the legacy environment override in run.sh. With both SDK variables set, the launcher routes the Metal-only flag to the legacy parser. |
+| 12e20a9 | Save and restore the inherited renderer override in the headless test. All six checks pass with the override already set. |
+| 4b08b0a | Reject comparisons that select zero baseline cases. An unmatched filter exits 2. |
+| 16a9fd4 | Drain GPU timings once so the reported median, p95 and shadow setting describe the same warmed samples. The capture manifest still parses the median. |
+| eb406f9 | Resolve output directories before starting capture subprocesses in the repository. Both backends saved both cases from another working directory. |
+| 37ad13c | Remove complete LC_RPATH values when packaging from an SDK path containing spaces. A staged binary with a spaced rpath packaged successfully and passed strict signature verification. |
+| 40468ae | Report the actual split count. A packaged capture requesting nine reported the four splits used by the renderer. |
+
+The 13 matrix steps passed again, including macOS GL fog. Both legacy/Metal pairs had zero flags. Metal rebuild, walk, lighting, fog, glass, wet surfaces, lens, ground marks, effects, soldier and gun fixtures exited 0. GLSL regeneration produced no change and the drift check passed. The packaged 12.0.0 binary wrote a screenshot and passed strict signature verification. Owner play/listen sign-off and Linux verification remain open.
+
+The final `MESH_REFERENCE_REQUIRED=1 make -j10 test` exited 0: 485 game tests (4,610,766 checks), 14 UI tests (216 checks), 3 sound tests (559 checks), zero failures. All 61 flags and 108 capture definitions validated. Forward/reverse mesh ordering, the triangle budget and the pinned manifest passed. Next actions are merge, tagged release and the post-release tracking issues.

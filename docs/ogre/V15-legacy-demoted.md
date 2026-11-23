@@ -28,4 +28,4 @@ reference PNGs for the Canvas test, and move the menu/sound tests off raylib.
 ## Checks
 
 `make` and `make ogre` build; legacy `--screenshot` still runs the legacy renderer; the new headless test passes
-(6 checks); `make test` passes (below).
+(6 checks). `make test` passed 485 game, 14 UI and 3 sound tests with zero failures. The forward/reverse and pinned mesh manifests matched.
