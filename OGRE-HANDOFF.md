@@ -1305,3 +1305,7 @@ Stills on both renderers (W1-reload-0.25, W1-reload-0.75): Both phases match: th
 ## V04i · W2 · Sight picture · 2026-11-23
 
 Stills on both renderers (W2-hip, W2-aim, W2-aim-fire): Hip and aimed framing match; aimed, the scope sits at the centre on both; firing shows the flash and recoil frame on both. Automated: `iron_sights_line_up_on_the_aim_line`, `aiming_zooms_both_axes_instead_of_stretching`, `every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_line`, `a_round_aimed_up_lands_on_the_crosshair_line`. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04j · U1 · Menu tabs and pointer · 2026-11-23
+
+Stills on both renderers (U1-tab0, U1-tab1, U1-tab2, U1-tab3): Map, Loadout, Character and Gunsmith panels and their highlighted tabs agree on both. Automated: `build/uitests` (menus) is outside the split target and was not part of V05. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
