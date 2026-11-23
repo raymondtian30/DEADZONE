@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. Next eligible: C09f (Metal capture of other-floor soldiers), C10a and C10b, then the F phase.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 is complete. Next eligible: F02 (sky, clouds, rain, wet surfaces, mist), F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -926,3 +926,26 @@ Evidence: `build/fpsgame-ogre --soldier-prewarm-check build/x` (in `LightingChec
 [Captures](docs/ogre/C09f-other-floors.jpg). Top row: the window, down the stairwell, up the stairwell. Bottom row: the same views with the soldier covered.
 
 The fixture was started by a subagent that hit the usage limit mid-debugging. The finishing pass loosened the ceiling case's search, which had found no spot: the opening margin went from 60 to 25 units, the frame margin from 8% to 3%, and the search grid now includes positions behind and beside the eye. Debug output was removed. C09 is complete.
+
+## F01 · Height fog in the production backend · 2026-11-22
+
+The game frame on Metal had no fog: only a linear fixture fog (`dz_fixture_fog`) existed for W08's timings. The S15 piece now runs in the production pieces (`DeadzoneWorld_piece_ps.metal`, `custom_ps_posExecution`) with the game's own parameters instead of S15's constants:
+- `WorldFog.h` (plain C++) holds the formula: legacy's height integral (scale height 260, floor -50, normalised at eye height), the sun-scatter term and the display-space mix with exact sRGB encode/decode. `worldfog::pack` fills the pass buffer.
+- `WorldListener` passes fog colour and density, sun direction (OGRE space) and colour, the eye's game height, an on switch, and the rendering camera's world axes, so the piece turns the view-space position into a world ray. The fog cap stays in `dzGrid1.y`. Pass buffer 64 → 144 bytes.
+- Effects (mat 63) stay unfogged, as legacy's sprites. Glass (transparent mode, premultiplied) is unpremultiplied, fogged and multiplied again.
+- Fog is off by default in `OgreWorld` (`setFog`), so the colour fixtures recorded without fog keep their numbers; the game path in `main.mm` turns it on. W08's light check toggles it as before (`setFixtureFog` → `setFog`).
+
+**Evidence.**
+- `build/fpsgame-ogre --fog-check build/f01/check`: a ground plane and a 2,000-unit wall, sun ahead, rendered fog off and on. Every 8th pixel of the fogged frame is compared with `worldfog::apply` of the unfogged one along the pixel's ray: 44,071 pixels (21,846 ground, 22,225 wall), mean error 0.44 levels, worst 0.97. 2,454 pixels in the clipped sun highlight are skipped (their input is lost at 255). Before that exclusion the highlight alone reached 14 levels.
+- S15's camera is the A06 camera (layout 0, seed 1, `--center --yaw 0.6`, eye 85). Game captures at 2400 × 1600, 240 frames, `--fixed-step`, A10 luma (600 × 400 Pillow `L`):
+
+| Case | Legacy | OGRE | Ratio | Below the skyline (rows 133–400) |
+|---|---|---|---|---|
+| Day fog, before F01 | 124.85 | 81.63 | 0.654 | — |
+| Day fog, F01 | 124.85 | 101.41 | 0.812 | 112.91 / 100.88 = 0.893 |
+| Day clear, F01 | 120.14 | 92.06 | 0.766 | 111.33 / 90.19 = 0.810 |
+
+Day fog is now inside A10 V3's ±20 %. The rest of the gap is the flat clear-colour sky (F02 sky) and the darker lit ground (legacy's pavement is near white in the sun): day clear is outside ±20 % before and after F01 and is left to F02 and F04. [Captures](docs/ogre/F01-fog.jpg): the street and fences fade into the haze as in legacy.
+- Headless: `ogre_height_fog_matches_the_legacy_formula_and_the_game_fog` (the level-line amount equals `env::Look::fogAmount` for all four weathers, the legacy formula at 18 heights/distances, sun term, sRGB round trip, pass-buffer layout). `ogre_frame_sources_read_nothing_back` allows `WeatherCheck.mm`. `make test`: 472 tests, 0 failures.
+
+**Limits.** Soldiers are fogged by the same formula (legacy fogged its CPU soldiers by horizontal or 3D distance without the height term: a small difference low to the ground). Mist veils, lamp glow in the haze and rain sheets are F02 instances.

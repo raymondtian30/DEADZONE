@@ -54,6 +54,7 @@
 #include "platform/ogre/MaterialImages.h"
 #include "platform/ogre/MaterialBoard.h"
 #include "platform/ogre/WorldLighting.h"
+#include "platform/ogre/WorldFog.h"
 #include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
@@ -8030,7 +8031,7 @@ TEST(ogre_frame_sources_read_nothing_back) {
     const char* apis[] = {"readRequest(", "readComposedFrame(", "setWantsToDownload(", "convertFromTexture(",
                           "waitUntilCompleted", "readBackChecksums(", "copyContentsToMemory("};
     const std::set<std::string> allowed = {"MetalScreenshots.cpp", "MetalScreenshots.h", "DepthCheck.mm",
-                                           "LightingCheck.mm", "OgreWorld.mm", "OgreWorld.h", "main.mm"};
+                                           "LightingCheck.mm", "WeatherCheck.mm", "OgreWorld.mm", "OgreWorld.h", "main.mm"};
     int files = 0;
     for (const auto& entry : std::filesystem::directory_iterator("src/platform/ogre")) {
         const std::string name = entry.path().filename().string();
@@ -13322,6 +13323,68 @@ TEST(ogre_world_light_follows_the_games_time_of_day) {
         return 0.2126f * l.sun[0] + 0.7152f * l.sun[1] + 0.0722f * l.sun[2];
     };
     CHECK(sunLum(0) > sunLum(1) && sunLum(1) > sunLum(2));
+}
+
+// ---- F01: the height fog the OGRE world pieces apply (platform/ogre/WorldFog.h)
+TEST(ogre_height_fog_matches_the_legacy_formula_and_the_game_fog) {
+    for (int weather = 0; weather < env::WEATHER_COUNT; ++weather) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = 0;
+        o.env.weather = weather;
+        Audio audio;
+        Game game(audio, "assets", o);
+        w3d::View v;
+        game.worldView(v);
+        const worldfog::Params p = worldfog::fromView(v);
+        const env::Look look = env::look(o.env);
+        // On a level line at eye height it is the fog the soldiers and veils use (env::Look::fogAmount).
+        for (double d : {0.0, 200.0, 1500.0, 6000.0, 40000.0})
+            CHECK(std::abs(worldfog::amount(p, float(d), 0) - look.fogAmount(d)) < 1e-4);
+        // Thinner up high, thicker low down, never past the cap.
+        CHECK(worldfog::amount(p, 3000, 600) < worldfog::amount(p, 3000, 0));
+        CHECK(worldfog::amount(p, 3000, -80) > worldfog::amount(p, 3000, 0) ||
+              worldfog::amount(p, 3000, 0) == p.max);
+        CHECK(worldfog::amount(p, 1e7f, -80) <= p.max + 1e-6f);
+        // The sun's direction is mapped like the light's (W01) and brightens the fog toward it by 0.45 x its colour.
+        const ogrespace::V3 toward = p.sun;
+        CHECK(std::abs(std::sqrt(ogrespace::dot(toward, toward)) - 1) < 1e-6);
+        CHECK(std::abs(toward.y * std::sqrt(double(v.sunDir[0]) * v.sunDir[0] + double(v.sunDir[1]) * v.sunDir[1] +
+                                            double(v.sunDir[2]) * v.sunDir[2]) - v.sunDir[2]) < 1e-5);
+        float c[3], away[3];
+        worldfog::colour(p, toward, c);
+        worldfog::colour(p, {-toward.x, -toward.y, -toward.z}, away);
+        for (int k = 0; k < 3; ++k) {
+            CHECK(std::abs(c[k] - (v.fog[k] + 0.45f * v.sunCol[k])) < 1e-5);
+            CHECK(std::abs(away[k] - v.fog[k]) < 1e-6);
+        }
+    }
+    // The legacy formula, written out as World3D.cpp's kMainFs has it, at a few heights and distances.
+    w3d::View v;
+    v.ez = 85;
+    v.fogPerUnit = 0.0006f;
+    v.fogMax = 0.9f;
+    const worldfog::Params p = worldfog::fromView(v);
+    for (double rise : {-120.0, -40.0, 0.5, 30.0, 400.0, 2500.0}) {
+        for (double dist : {50.0, 900.0, 4000.0}) {
+            const double Hf = 260, zE = std::max(85.0, -50.0), zP = std::max(85.0 + rise, -50.0), dz = zP - zE;
+            const double heightK = std::abs(dz) > 1 ? Hf * (std::exp(-zE / Hf) - std::exp(-zP / Hf)) / dz : std::exp(-zE / Hf);
+            const double legacy = std::min(0.9, dist * double(v.fogPerUnit) * heightK / std::exp(-zE / Hf));
+            CHECK(std::abs(worldfog::amount(p, float(dist), float(rise)) - legacy) < 1e-4);
+        }
+    }
+    // The display-space mix: no fog leaves the colour; full fog gives the fog colour; sRGB round trips.
+    for (float x : {0.0f, 0.002f, 0.2f, 0.5f, 1.0f}) CHECK(std::abs(worldfog::decode(worldfog::encode(x)) - x) < 1e-5);
+    const float in[3] = {0.05f, 0.3f, 0.8f};
+    float out[3];
+    worldfog::apply(p, {0, 0, -1}, 0, in, out);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(out[k] - in[k]) < 1e-5);
+    // The pass buffer's 12 floats: fog colour and density, sun and eye height, sun colour and the on switch.
+    float buf[worldfog::kFloats + 1];
+    buf[worldfog::kFloats] = -7;
+    CHECK(worldfog::pack(p, true, buf) == buf + worldfog::kFloats && buf[worldfog::kFloats] == -7);
+    CHECK(buf[3] == v.fogPerUnit && buf[7] == 85 && buf[11] == 1);
+    worldfog::pack(p, false, buf);
+    CHECK(buf[11] == 0);
 }
 
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)

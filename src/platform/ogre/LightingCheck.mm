@@ -277,7 +277,7 @@ void checkLighting(Ogre::Root& root, Ogre::Window& window, Ogre::SceneManager& s
     frames << "fog,lamps,torch,frame,gpu_ms,submit_cpu_ms\n";
     std::cout << "Drawable " << window.getTexture()->getWidth() << " x " << window.getTexture()->getHeight() << '\n';
     for (bool fog : {false, true}) {
-        world.setFixtureFog(fog);
+        world.setFog(fog);
         for (bool lights : {false, true}) {
             view.lights = lights ? lamps : std::vector<w3d::PointLight>{};
             view.flashlight = lights ? 1 : 0;

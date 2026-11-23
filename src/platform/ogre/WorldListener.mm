@@ -7,7 +7,9 @@
 #include "OgreHlmsPbs.h"
 #include "OgreImage2.h"
 #include "OgreRenderSystem.h"
+#include "OgreCamera.h"
 #include "OgreRoot.h"
+#include "OgreSceneManager.h"
 #include "OgreTextureGpu.h"
 #include "OgreTextureGpuManager.h"
 
@@ -66,9 +68,7 @@ void WorldListener::setView(const w3d::View& view) {
     storey_ = view.storey;
     torch_ = view.flashlight;
     std::copy_n(view.ambIn, 3, ambIn_);
-    std::copy_n(view.fog, 3, fog_);
-    fog_[3] = view.fogPerUnit;
-    fogMax_ = view.fogMax;
+    fog_ = worldfog::fromView(view);
     sunShadow_ = view.sunShadow;   // W09: 0 no cast shadows .. 1 hard
 }
 
@@ -98,7 +98,6 @@ void WorldListener::preparePassHash(const Ogre::CompositorShadowNode*, bool cast
                                     Ogre::Hlms* hlms) {
     if (!casterPass) {
         hlms->_setProperty(kGrids, 1);
-        hlms->_setProperty("dz_fixture_fog", fixtureFog_);
     }
     // W10: instanced scanned models are scaled non-uniformly; OGRE's adjugate normal matrix keeps their normals
     // exact (legacy scales each normal by the inverse of the fit).
@@ -107,11 +106,11 @@ void WorldListener::preparePassHash(const Ogre::CompositorShadowNode*, bool cast
 
 uint32_t WorldListener::getPassBufferSize(const Ogre::CompositorShadowNode*, bool casterPass, bool,
                                           Ogre::SceneManager*) const {
-    return casterPass ? 0u : 64u;
+    return casterPass ? 0u : uint32_t((12 + worldfog::kFloats + 12) * sizeof(float));
 }
 
-float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool casterPass, bool, Ogre::SceneManager*,
-                                        float* p) {
+float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool casterPass, bool,
+                                        Ogre::SceneManager* sceneManager, float* p) {
     if (casterPass) return p;
     // World extent of one paint/zone plane, followed by storey, fog limit, shadow strength and paint plane count.
     *p++ = paint_.w * paint_.cell;
@@ -119,12 +118,22 @@ float* WorldListener::preparePassBuffer(const Ogre::CompositorShadowNode*, bool 
     *p++ = zones_.w * zones_.cell;
     *p++ = float(std::max(1, zones_.h / 2)) * zones_.cell;
     *p++ = storey_;
-    *p++ = fogMax_;
+    *p++ = fog_.max;
     *p++ = sunShadow_;   // dzGrid1.z (W09)
     *p++ = float(paintLayers_);
     p = std::copy_n(ambIn_, 3, p);
     *p++ = torch_;
-    return std::copy_n(fog_, 4, p);
+    p = worldfog::pack(fog_, fogOn_, p);   // dzFog, dzSun, dzSunCol (F01)
+    // The rendering camera's axes in world space (right, up, back), so the pieces can turn a view-space position
+    // into a world-space ray. The first-person pass shares the world camera's axes (C05).
+    Ogre::Quaternion axes = Ogre::Quaternion::IDENTITY;
+    if (const Ogre::Camera* camera = sceneManager ? sceneManager->getCamerasInProgress().renderingCamera : nullptr)
+        axes = camera->getDerivedOrientation();
+    for (const Ogre::Vector3& axis : {axes.xAxis(), axes.yAxis(), axes.zAxis()}) {
+        *p++ = axis.x, *p++ = axis.y, *p++ = axis.z;
+        *p++ = 0;
+    }
+    return p;
 }
 
 void WorldListener::hlmsTypeChanged(bool casterPass, Ogre::CommandBuffer* commandBuffer, const Ogre::HlmsDatablock*,

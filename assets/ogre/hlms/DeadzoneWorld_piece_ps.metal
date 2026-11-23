@@ -242,9 +242,35 @@
         outPs_colour0.w = inPs.dzColour.w;
     }
     @end
-    @property( dz_fixture_fog )
-    float dzFogWeight = min(passBuf.dzGrid1.y, length(inPs.pos) * passBuf.dzFog.w);
-    outPs_colour0.xyz = mix(outPs_colour0.xyz, midf3_c(pow(passBuf.dzFog.rgb, float3(2.2))), midf_c(dzFogWeight));
+    @property( !hlms_render_depth_only )
+    // F01: legacy's height fog (World3D.cpp kMainFs; platform/ogre/WorldFog.h is the same in C++). Thicker near the
+    // ground, brighter toward the sun, mixed in display space as legacy mixes. Effects stay unfogged, as legacy's.
+    bool dzFogged = passBuf.dzSunCol.w > 0.5;
+    @property( hlms_colour && hlms_uv_count1 )
+    dzFogged = dzFogged && (uint(inPs.dzMat) & 63u) != 63u;
+    @end
+    if (dzFogged) {
+        const float3 ray = passBuf.dzViewX.xyz * inPs.pos.x + passBuf.dzViewY.xyz * inPs.pos.y +
+                           passBuf.dzViewZ.xyz * inPs.pos.z;
+        const float dist = length(ray);
+        const float zE = max(passBuf.dzSun.w, -50.0), zP = max(passBuf.dzSun.w + ray.y, -50.0);
+        const float dz = zP - zE;
+        const float eyeDensity = exp(-zE / 260.0);
+        const float heightK = abs(dz) > 1.0 ? 260.0 * (eyeDensity - exp(-zP / 260.0)) / dz : eyeDensity;
+        const float fogA = min(passBuf.dzGrid1.y, dist * passBuf.dzFog.w * heightK / eyeDensity);
+        const float toward = max(dot(ray / max(dist, 0.001), passBuf.dzSun.xyz), 0.0);
+        const float3 fogC = passBuf.dzFog.rgb + passBuf.dzSunCol.rgb * (0.45 * pow(toward, 6.0));
+        // Glass (transparent mode) is premultiplied: fog the colour behind the alpha, then multiply again.
+        float dzCover = 1.0;
+        @property( transparent_mode )
+        dzCover = max(float(outPs_colour0.w), 0.001);
+        @end
+        const float3 lin = max(float3(outPs_colour0.xyz) / dzCover, 0.0);
+        const float3 enc = select(1.055 * pow(lin, float3(1.0 / 2.4)) - 0.055, 12.92 * lin, lin <= 0.0031308);
+        const float3 res = mix(enc, fogC, fogA);
+        outPs_colour0.xyz = midf3_c(dzCover * select(pow(max((res + 0.055) / 1.055, 0.0), float3(2.4)), res / 12.92,
+                                                     res <= 0.04045));
+    }
     @end
 @end
 @end

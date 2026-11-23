@@ -17,8 +17,15 @@
 @property( dz_grids )
 @piece( custom_passBuffer )
 	float4 dzGrid0;   // xy: world units the paint grid's half covers; zw: the zone grid's
-	float4 dzGrid1; // storey height, maximum fixture fog, sun shadow strength, paint plane count
+	float4 dzGrid1; // storey height, fog cap, sun shadow strength, paint plane count
     float4 dzRoomTorch; // ambient RGB (display space), torch strength
-    float4 dzFog; // fixture fog RGB and density
+    // F01 (platform/ogre/WorldFog.h): the height fog.
+    float4 dzFog; // fog RGB (display), fraction per unit of distance
+    float4 dzSun; // xyz: towards the sun (world); w: the eye's game height
+    float4 dzSunCol; // sun RGB (display); w: 1 fog on, 0 off
+    // The rendering camera's world axes (xyz): right, up, back. World ray = mul by these of the view-space position.
+    float4 dzViewX;
+    float4 dzViewY;
+    float4 dzViewZ;
 @end
 @end

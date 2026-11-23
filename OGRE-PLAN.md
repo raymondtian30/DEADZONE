@@ -347,7 +347,7 @@ Tracking: [#227](https://github.com/raymondtian30/DEADZONE/issues/227).
 
 Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
 
-- [ ] **F01** Bring the proven MSL fog piece into the production backend → S15's fixture still passes. Per S24-11, compare against the legacy capture with the A10 luma check at the A06 target size, not by eye alone.
+- [x] **F01** Bring the proven MSL fog piece into the production backend → S15's fixture still passes. Per S24-11, compare against the legacy capture with the A10 luma check at the A06 target size, not by eye alone. Done: `WorldFog.h`, `--fog-check` ([captures](docs/ogre/F01-fog.jpg)).
 - [ ] **F02 — repeat per sky/cloud/rain/wet-surface feature** Port one feature with explicit parameters → matched-weather capture inspected. Per S24-11, apply the A10 luma check to each matched-weather pair.
 - [ ] **F03** Port glass/water custom material behavior → alpha, reflection and fog interactions verified in one fixture each.
 - [ ] **F04** Define linear lighting, HDR exposure and output conversion → a reference ramp detects missing/double gamma conversion.

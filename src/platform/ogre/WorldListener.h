@@ -6,6 +6,7 @@
 
 #include "OgreHlmsListener.h"
 #include "gfx/World3D.h"
+#include "WorldFog.h"
 
 #include <cstdint>
 #include <vector>
@@ -28,7 +29,9 @@ public:
     void setPaint(const uint32_t* rgba, int w, int h, float cell, int layers = 2);
     void setZones(const uint32_t* rgba, int w, int h, float cell);
     void setView(const w3d::View& view);
-    void setFixtureFog(bool enabled) { fixtureFog_ = enabled; }
+    // F01: the game's height fog. Off unless set: fixtures that compare colours were recorded without it; the game
+    // (main.mm) turns it on, and W08 times frames both ways.
+    void setFog(bool enabled) { fogOn_ = enabled; }
     size_t uploads() const { return uploads_; }
 
     uint16_t getNumExtraPassTextures(const Ogre::HlmsPropertyVec& properties, bool casterPass) const override;
@@ -56,8 +59,9 @@ private:
     Ogre::Root& root_;
     Grid paint_, zones_;
     int paintLayers_ = 2;
-    float storey_ = 0, torch_ = 0, ambIn_[3]{}, fog_[4]{}, fogMax_ = 0, sunShadow_ = 1;
-    bool fixtureFog_ = false;
+    float storey_ = 0, torch_ = 0, ambIn_[3]{}, sunShadow_ = 1;
+    worldfog::Params fog_{};
+    bool fogOn_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
     size_t uploads_ = 0;
 };
