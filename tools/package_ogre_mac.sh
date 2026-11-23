@@ -46,9 +46,9 @@ PLIST
 # Library references: the build tree's rpath out, the bundle's Frameworks in; SDL2 by @rpath.
 fix() {
     local f=$1
-    for r in $(otool -l "$f" | awk '/LC_RPATH/ {getline; getline; print $2}'); do
+    while IFS= read -r r; do
         case "$r" in @*) ;; *) install_name_tool -delete_rpath "$r" "$f" ;; esac
-    done
+    done < <(otool -l "$f" | awk '/cmd LC_RPATH$/ {getline; getline; sub(/^[[:space:]]*path /, ""); sub(/ \(offset [0-9]+\)$/, ""); print}')
 }
 fix "$app/Contents/MacOS/fpsgame-ogre"
 install_name_tool -add_rpath @executable_path/../Frameworks "$app/Contents/MacOS/fpsgame-ogre"
