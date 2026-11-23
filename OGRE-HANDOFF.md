@@ -1408,3 +1408,7 @@ Needs V10 on a Linux desktop; deferred to #238. The record lists the rendering, 
 ## V12 · macOS package and clean startup · 2026-11-23
 
 `make ogre-package` (tools/package_ogre_mac.sh) stages build/package/DEADZONE.app (137 MB): OGRE libraries, the Metal plugin, SDL2 and SDL3 in Frameworks, assets and OGRE HLMS media in Resources, @rpath only, ad-hoc signed. OgrePaths.h switches the game to the bundle at startup. With ~/Developer/deadzone-ogre-spike renamed away, started from /tmp with an empty environment: exit 0, every non-system image loaded from the bundle (DYLD_PRINT_LIBRARIES), frame identical to the dev build (mean diff 0.0). [Record](docs/ogre/V12-macos-package.md).
+
+## V13 · Release reviews · 2026-11-23
+
+Two independent game-reviewer subagents (architecture, regression). One P1 each: two-argument launches lose the lens (main.mm mode detection); nobody has played or listened to the OGRE build. P2s on bundle detection, minimum macOS, GL Canvas blending, the dead-strip link, seam ownership, stale evidence and performance coverage. Dispositions and V14a–g in the [record](docs/ogre/V13-release-reviews.md).
