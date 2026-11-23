@@ -166,6 +166,7 @@ test: $(TEST_TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) build/mesh_reference
 	./$(TEST_TARGET)
 	./$(UI_TEST_TARGET)
 	./$(SOUND_TEST_TARGET)
+	python3 tools/ogre_capture.py --self-test
 	./build/mesh_reference > build/mesh-reference.txt
 	./build/mesh_reference --reverse | sort -n -s -k1,1 > build/mesh-reference-reverse.txt
 	sort -n -s -k1,1 build/mesh-reference.txt | diff -u - build/mesh-reference-reverse.txt

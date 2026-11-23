@@ -382,7 +382,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
 
 Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
 
-- [ ] **V01** Add a capture runner that preserves the A03 flags → small dry run produces manifest-linked images and failure exit codes.
+- [x] **V01** Add a capture runner that preserves the A03 flags → small dry run produces manifest-linked images and failure exit codes. `tools/ogre_capture.py`, [record](docs/ogre/V01-capture-runner.md).
 - [ ] **V02** Add baseline/candidate comparison reports → alignment differences are visible and intentional changes can be annotated.
 - [ ] **V03 — repeat per small A07 batch** Run and inspect the 108 world cases → each case has a pass/fail/disposition, not just an image diff score.
 - [ ] **V04 — repeat per A09 behavior fixture** Exercise gameplay, input, collision and audio → observed outcomes recorded separately from automated checks.

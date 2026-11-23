@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. Next eligible: the V phase (V01 onward).
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01 is complete. Next eligible: V02.
 
 ## Dependency order and review checkpoints
 
@@ -1205,3 +1205,9 @@ The reviewer checked F07a–f ([record](docs/ogre/F07-shader-review.md)): the re
 ## F06c deferred · 2026-11-23
 
 The owner has no Linux machine. F06c stays unchecked and is tracked in [#238](https://github.com/raymondtian30/DEADZONE/issues/238), which lists what only a Linux host can check (clustered lamps, GLSL 4.3+ without the `const` workaround, shadows, the offscreen frame on GL, game captures, V10/V11). Section F is otherwise complete.
+
+## V01 · Capture runner · 2026-11-23
+
+`tools/ogre_capture.py` ([record](docs/ogre/V01-capture-runner.md)): runs A07's 108 cases (read from the A07 table) or a JSON case file on the legacy build, the OGRE build or both; passes the game's flags through unchanged after checking each against `GameLaunch.cpp` (unknown flag, missing values or `--screenshot` stop the run with exit 2); writes `manifest.json` and `manifest.md` linking each `frame.png` and `run.log` with exit status, size, SHA-256 and GPU median; fails a run on a non-zero exit, timeout, no saved frame, no PNG or the wrong size, and exits 1 if any run failed. `--self-test` (now in `make test`) checks every A03 flag is still read, argument counts and all 108 A07 cases.
+
+**Evidence (dry run, build/v01).** Two A07 cases on both backends: 4 of 4 ok at 2400 x 1600, exit 0. A case file with aiming, hurt and an attachment, an outside dusk-fog case and `--weapon 5`: 2 ok, the bad slot failed with the game's exit 2, runner exit 1. A typo (`--layuot`): rejected before running, exit 2. A wrong expected size: failed, exit 1. [Frames](docs/ogre/V01-dry-run.jpg).
