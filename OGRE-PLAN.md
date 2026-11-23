@@ -420,7 +420,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V07f** `layout4-harbor-night-rain`.
   - [x] **V07g** `layout5-estate-night-storm`.
   - [x] **V07h** `layout6-refinery-night-storm`.
-  - [ ] **V07i** `layout7-border-night-storm`.
+  - [x] **V07i** `layout7-border-night-storm`.
   - [ ] **V07j** `layout8-complex-day-storm`.
   - [ ] **V07k** `layout1-warehouse-dusk-clear`.
   - [ ] **V07l** M1–M3 memory and rebuild footprint.
