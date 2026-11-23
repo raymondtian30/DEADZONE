@@ -294,9 +294,6 @@ const Part* micro() {
 }
 
 void preload() {
-#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
-    return;   // no threads in the browser build: each model is built on first use instead
-#endif
     std::thread([] {
         micro();
         for (int id = 1; id < attach::COUNT; id++) {

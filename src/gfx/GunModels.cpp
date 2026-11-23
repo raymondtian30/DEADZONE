@@ -2677,9 +2677,6 @@ bool hasModelFiles(int weapon) {
 }
 
 void preload() {
-#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
-    return;   // no threads in the browser build: each model is built on first use instead
-#endif
     std::thread([] {
         for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
             const loadout::GunStyle st = loadout::def(w).style;

@@ -17,9 +17,7 @@
 #include "raylib.h"
 #include "rlgl.h"
 
-#if defined(__EMSCRIPTEN__)
-#include <GLES3/gl3.h>
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
 #define GL_SILENCE_DEPRECATION
 #include <OpenGL/gl3.h>
 #else
@@ -28,11 +26,7 @@
 #include <GL/glext.h>
 #endif
 
-#if defined(__EMSCRIPTEN__)
-constexpr bool kGpuTimer = false;   // WebGL2 has no GL_TIME_ELAPSED queries
-#else
 constexpr bool kGpuTimer = true;
-#endif
 
 #ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
 #define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
@@ -917,25 +911,15 @@ bool Renderer::Impl::init() {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kShadowSize, kShadowSize, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-#if defined(__EMSCRIPTEN__)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);   // WebGL2 has no border colour
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-#else
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
     const float border[4] = {1, 1, 1, 1};
     glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border);
-#endif
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
     glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTex, 0);
-#if defined(__EMSCRIPTEN__)
-    const GLenum none = GL_NONE;
-    glDrawBuffers(1, &none);
-#else
     glDrawBuffer(GL_NONE);
-#endif
     glReadBuffer(GL_NONE);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         std::fprintf(stderr, "World3D: shadow framebuffer incomplete\n");
@@ -1322,9 +1306,7 @@ void Renderer::submit(const View& v) {
         if (I.timer == 0) {
             glGenQueries(1, &I.timer);
         }
-#if !defined(__EMSCRIPTEN__)
         glBeginQuery(GL_TIME_ELAPSED, I.timer);
-#endif
         I.timing = true;
     }
     glDisable(GL_SCISSOR_TEST);
@@ -1500,9 +1482,7 @@ void Renderer::submit(const View& v) {
         glDeleteSync(I.fence);
     }
     if (I.timing) {
-#if !defined(__EMSCRIPTEN__)
         glEndQuery(GL_TIME_ELAPSED);
-#endif
     }
     I.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     saved.restore();
@@ -1534,9 +1514,7 @@ bool Renderer::finish(uint32_t* rgbaOut, float* depthOut, float* groundOut) {
     if (I.timing) {
         I.timing = false;
         GLuint64 ns = 0;
-#if !defined(__EMSCRIPTEN__)
         glGetQueryObjectui64v(I.timer, GL_QUERY_RESULT, &ns);
-#endif
         perf::add("gpu-side world pass (GPU ms)", ns / 1e6);
     }
     {

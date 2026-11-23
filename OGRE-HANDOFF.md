@@ -1391,3 +1391,8 @@ Same layout, poses, facing, ground line and scale (205 vs 195-200 px); the figur
 ## V08d · Lens viewer on OGRE runs the game frame through the Metal lens · 2026-11-23
 
 Hurt (40 health, a hit, sweat) and night-vision cases: same status lines; drops, sweat, desaturation and the tube come through the Metal lens over the real game frame. --in refused. V08 complete. [Record](docs/ogre/V08-tools.md).
+
+## V09a · Web build removed on the branch · 2026-11-23
+
+Owner's choice: branch only now, Vercel deployment deleted when PR #223 merges with V15 (V09b, open). Removed `make web`/`web-serve` and their rules, `web/shell.html`, `web/vercel.json`, the README browser sections and the dead `__EMSCRIPTEN__` code (unifdef) in main.cpp, GameLaunch.cpp, Parallel.h, AttachModels.cpp, GunModels.cpp and World3D.cpp. No `emscripten`/`em++`/`__EMSCRIPTEN__` left in Makefile, tools or src; `make`, `make ogre` build; `make test` passes (483 + 14 + 3 tests, 0 failures). [Record](docs/ogre/V09-web-retired.md).
+

@@ -167,10 +167,6 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
         return false;
     }
     const bool scripted = screenshotPath != nullptr;
-#if defined(__EMSCRIPTEN__)
-    // WebGL2 cannot read the depth buffer back, which the GPU world renderer needs: the browser build uses the raycaster.
-    options.classicRenderer = true;
-#endif
     // Screenshot runs never touch the player's real save file.
     if (!scripted) {
         options.profilePath = defaultProfilePath();

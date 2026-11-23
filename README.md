@@ -18,13 +18,11 @@ radio each other, flank and set ambushes.
 ./build.sh      # or: make
 ./run.sh        # builds if needed, then opens the start menu
 make test       # headless test suite (AI, hearing, navigation, audio, maps)
-make web        # browser build in build/web/ (needs emscripten: brew install emscripten)
-make web-serve  # browser build, then serve it on http://localhost:8080
 ```
 
 On native builds, put `--renderer legacy` or `--renderer ogre` first on the launcher or either game executable. The launcher defaults to legacy. For the macOS Metal preview, set `OGRE_SOURCE` and `OGRE_BUILD` and run `./run.sh --renderer ogre`. Leaning rolls the Metal view and keeps door and pickup prompts anchored. The preview draws the production menus and HUD over the textured level. Ground marks follow hills and stair treads, and each visible floor carries its own paint. Windows behind other windows stay visible. Effects behind glass are tinted by it, and effects in front of glass are not. World geometry now occludes tracers, impacts, explosion and smoke particles, sniper glints, and the grenade throw preview. Time of day, room and street lamps, and the player's flashlight control world lighting. Sky, weapon and soldier rendering are scheduled for later migration blocks. [Metal build instructions](docs/ogre/P02-build.md)
 
-**Browser version:** `make web` builds WebAssembly + WebGL2 files (`index.html`, `.js`, `.wasm`, `.data`) for static hosting, such as Vercel. raylib 6.2 is downloaded and built for the web once into `build/web-deps/`. The browser build is single-threaded and always draws the world with the CPU raycaster (WebGL2 cannot read back the depth buffer the 3D renderer needs), so it looks like `--classic` and models are built on first use instead of preloaded.
+**Browser version:** retired with the OGRE migration (S26: the web build is dropped). Play the native build.
 
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
@@ -549,7 +547,6 @@ version 11.74.4
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
-**Browser build:** `make web` builds a WebAssembly version of the game for static hosting; it uses the CPU raycaster and runs single-threaded.
 
 **Outdoor visual pass:** the field ground is continuous, its dirt track has a soft edge, and its scrub and earth banks have more varied silhouettes while retaining cover height. This is a further step toward the supplied references; terrain relief and detailed buildings remain open work.
 
