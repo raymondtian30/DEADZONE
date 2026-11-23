@@ -1270,3 +1270,7 @@ Investigated, not yet repaired; the shader is unchanged. Measured on `layout4-ha
 - **By day it is the sun shadow.** With F04a's output forced to `albedo x linear(amb + sun x N.L + lamps)` and no shadow, the far wall matches legacy exactly (111.98 vs 111.97) and the near wall nearly (114.2 vs 117.0). OGRE's shadow maps put these walls (sun at a shallow angle) in shadow where legacy's 3 x 3 PCF with its 0.0015 bias leaves them lit.
 - **At night the gap is something else.** Ambient only: 20.9 (legacy total 30.4); plus moon without shadow: 25.4; lamps add nothing here. The normal-mapped and geometric normals agree (no hemisphere bias). Left to check: legacy's fog on tall surfaces at night, legacy's moon shadow and specular, and the night lens.
 
+## V04a · Canvas blends in display values (Metal) · 2026-11-23
+
+V04 is split per A09 fixture (V04b–m) after one repair. [Record](docs/ogre/V04-behavior-fixtures.md). The first V04 run flagged the menu tabs (luma 1.52–1.74 x legacy) and the backpack (1.27): the Canvas blended in linear light on the sRGB window. `MetalCanvasPass::drawFrame` now draws through a `BGRA8Unorm` view of the drawable and returns display values, so it blends as legacy: tabs 0.994–0.999, backpack 1.000, other stills unchanged; 18 Metal fixtures exit 0. GL3Plus keeps its F06b Canvas: on Apple's GL, switching `GL_FRAMEBUFFER_SRGB` for the Canvas left the whole frame unencoded (background 26,38,48 instead of 89,108,121), so the GL fix waits for Linux with F06c (#238).
+

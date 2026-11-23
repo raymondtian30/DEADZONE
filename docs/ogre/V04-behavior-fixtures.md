@@ -1,0 +1,44 @@
+# V04 · The A09 behavior fixtures
+
+Each of [A09's twelve fixtures](A09-behavior-fixtures.md) on both renderers, recorded three ways and kept apart:
+
+- **Stills (observed by Claude):** the fixture's paired command-line stills, captured on legacy and OGRE with
+  `tools/ogre_capture.py --case-file build/v04/cases.json --backend both --fixed-step` (V01; common arguments
+  `--layout 3 --seed 7 --time 0 --weather 0`, A09's), compared with `tools/ogre_compare.py --run` (V02) and looked at
+  side by side. [All stills](V04-stills.jpg) (each pair: legacy left, OGRE right).
+- **Automated (headless):** the `tests/test_main.cpp` checks A09 names for the fixture, all passing in
+  [V05's full run](V05-headless-tests.md) (483 tests, 0 failures). They test the simulation, which both renderers
+  share; they say nothing about drawing.
+- **Interactive and listening:** walking, clicking, dragging and hearing in the running game. Not done in this
+  session (Claude does not drive the live game or listen); each is recorded as **unexercised**, for the owner.
+
+Revision: `ogre-migration` after V06 (`f698a5f`) plus V04a's Canvas change; macOS 26.6.2, Apple M3, 2400 x 1600
+captures.
+
+## V04a · Repair: the Canvas blends in display values
+
+U1 and U2 failed their first run: the four menu tabs came out at 1.52–1.74 x legacy's luma and the backpack at 1.27.
+Everything the Canvas draws translucently (the panels' dark fills, the dimmed world behind the menu) was lighter:
+the backpack panel over black 23 against 15 levels. Cause: the Canvas drew into the window's sRGB target, so the GPU
+blended in linear light (F04's recorded limit), while legacy blends display values.
+
+`MetalCanvasPass::drawFrame` (`MetalCanvas.mm`) now draws through a plain `BGRA8Unorm` view of the same drawable
+(Metal allows an sRGB / non-sRGB view without a usage flag) and its shader returns display values as they are, so
+colours are written and blended as bytes, as legacy's. The window's clear and OGRE's own passes are untouched.
+
+| | Before | After |
+| --- | --- | --- |
+| U1 tabs 0–3, luma OGRE / legacy | 1.524, 1.665, 1.671, 1.737 | 0.995, 0.995, 0.999, 0.994 |
+| U2 backpack | 1.267 | 1.000 (edges 1.000) |
+| Every other V04 still | 0.96–1.07 | unchanged (0.963–1.067) |
+
+Metal fixtures after the change, all exit 0: `--canvas-state`, `--canvas-shapes`, `--canvas-text`,
+`--canvas-text-1x`, `--lens-check`, `--ramp-check`, `--fog-check`, `--sky-check`, `--rain-check`, `--wet-check`,
+`--glow-check`, `--glass-check`, `--transparency-check`, `--viewmodel-check`, `--gun-check`, `--soldier-check`,
+`--effects-check`, `--light-check`.
+
+**GL3Plus is not changed.** The same fix on GL (encoding off for the Canvas, or a copy of the frame drawn over in
+display values and written back) turned the whole test frame's background from 89, 108, 121 to the unencoded 26, 38,
+48 on Apple's GL 4.1, even with the sRGB state restored after the Canvas: Apple's GL harness does not keep the window
+encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's Canvas (opaque shapes match Metal to
+0.007 levels; translucent fills still blend in linear light), to be settled on a Linux host with F06c (#238).

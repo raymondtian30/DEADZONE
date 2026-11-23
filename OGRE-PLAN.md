@@ -395,7 +395,20 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V03h** Layout 7 (Border).
   - [x] **V03i** Layout 8 (Complex).
   - [ ] **V03j** Repair (from V03e): walls in shade are darker on OGRE than on legacy at every time of day (harbor near wall 100 vs 117 of 255 by day, 8.8 vs 16 in night-storm), while floors and sky match; `layout4-harbor-night-storm` falls to luma 0.763. Find the ambient/shade difference on vertical faces and bring the case inside A10 V3's +-20 %, then recapture layout 4 and re-check the other outdoor night cases. Diagnosis so far in the handoff (V03j notes): by day the gap is OGRE's sun shadow on walls legacy leaves lit; at night the ambient, moon and hemisphere terms are ruled out.
-- [ ] **V04 — repeat per A09 behavior fixture** Exercise gameplay, input, collision and audio → observed outcomes recorded separately from automated checks.
+- [ ] **V04 — repeat per A09 behavior fixture** Exercise gameplay, input, collision and audio → observed outcomes recorded separately from automated checks. [Record](docs/ogre/V04-behavior-fixtures.md).
+  - [x] **V04a** Repair (from V04j/k): the Metal Canvas blends in display values, as legacy (menus and the backpack were 1.27–1.74 x legacy's luma).
+  - [ ] **V04b** F1 · Stair transition.
+  - [ ] **V04c** F2 · Floor occlusion.
+  - [ ] **V04d** T1 · Window pane.
+  - [ ] **V04e** T2 · Smoke and cover.
+  - [ ] **V04f** C1 · Live soldier.
+  - [ ] **V04g** C2 · Ragdoll.
+  - [ ] **V04h** W1 · Reload.
+  - [ ] **V04i** W2 · Sight picture.
+  - [ ] **V04j** U1 · Menu tabs and pointer.
+  - [ ] **V04k** U2 · Backpack round trip.
+  - [ ] **V04l** S1 · Positional sound.
+  - [ ] **V04m** S2 · Rain and volume controls.
 - [x] **V05** Launch full headless tests on the split target → test log path and environment recorded. [Record](docs/ogre/V05-headless-tests.md).
 - [x] **V06** Inspect V05 results and target dependencies → tests pass without OGRE/GPU initialization; failures become repair blocks. [Record](docs/ogre/V06-test-independence.md).
 - [ ] **V07 — repeat per representative performance case** Compare warmed frame times and memory → accepted budgets from S26 are met or deviations resolved.

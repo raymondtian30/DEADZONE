@@ -23,7 +23,7 @@ of the lens pass (F05), not exposure. Revisit only with an owner decision to cha
 
 ## What still differs from legacy
 
-- **Blending happens in linear light.** Legacy blends display values. Glass, effects, veils and the smoke veil
+- **Blending happens in linear light.** Legacy blends display values. Glass, effects, veils and the smoke veil (V04a: the Metal Canvas no longer does; it draws through a non-sRGB view and blends display values.)
   therefore blend a little differently: a pane at legacy's 0.22 cover takes a pure green from 255 to 231 here, where
   legacy's blend would give about 217 (F03). Blending in display values would need a UNORM target with the encode
   done in every shader, including PBS's lighting output; not done.

@@ -39,8 +39,7 @@ fragment float4 canvasPixel(Pixel in [[stage_in]], texture2d<float> tex [[textur
     constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
     constexpr sampler linear(filter::linear, address::clamp_to_edge);
     float4 rgba = in.color * (smooth ? tex.sample(linear, in.uv) : tex.sample(nearest, in.uv));
-    float3 c = rgba.rgb;
-    return float4(select(c/12.92, pow((c+.055)/1.055, float3(2.4)), c>.04045), rgba.a);
+    return rgba;   // display values: the target is a non-sRGB view of the window (V04a)
 }
 )";
 
@@ -281,8 +280,15 @@ void MetalCanvasPass::drawLens() {
 
 void MetalCanvasPass::drawFrame() {
     if (pending_ || !draw_ || width_ <= 0 || height_ <= 0) return;
-    auto target = static_cast<Ogre::MetalTextureGpu*>(window_.getTexture())->getFinalTextureName();
+    id<MTLTexture> target = static_cast<Ogre::MetalTextureGpu*>(window_.getTexture())->getFinalTextureName();
     if (!target) return;
+    // V04a: legacy blends its Canvas in display values. Drawn into the sRGB window as it is, the GPU blended in linear
+    // light and lifted every translucent panel (menus 1.5-1.7 x legacy's luma). Draw through the same pixels viewed
+    // as plain 8-bit (an sRGB <-> non-sRGB view needs no usage flag), so colours are written and blended as bytes.
+    if (target.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB)
+        target = [target newTextureViewWithPixelFormat:MTLPixelFormatBGRA8Unorm];
+    else if (target.pixelFormat == MTLPixelFormatRGBA8Unorm_sRGB)
+        target = [target newTextureViewWithPixelFormat:MTLPixelFormatRGBA8Unorm];
     auto& m = *canvas_.metal_;
     m.width = width_; m.height = height_;
     m.pixelsX = int(target.width); m.pixelsY = int(target.height);
