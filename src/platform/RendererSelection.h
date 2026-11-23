@@ -72,8 +72,10 @@ inline int selectRenderer(Renderer current, int& argc, char** argv) {
         return 2;
     }
     const auto selected = std::strcmp(argv[2], "ogre") == 0 ? Renderer::Ogre : Renderer::Legacy;
+    // Keep the explicit choice across exec. The legacy entry point checks the macOS default first.
+    if (selected != current) return launchSibling(selected, argc, argv);
     std::memmove(argv + 1, argv + 3, sizeof(*argv) * (argc - 2)); // include the null terminator
     argc -= 2;
-    return selected == current ? -1 : launchSibling(selected, argc, argv);
+    return -1;
 }
 } // namespace platform
