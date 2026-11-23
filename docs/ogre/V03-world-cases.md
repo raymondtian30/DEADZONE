@@ -170,3 +170,22 @@ Frames, manifests and reports are under `build/v03/` (not committed); each batch
 | `layout7-border-night-fog` | 0.949 | 0.98 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
 | `layout7-border-night-rain` | 0.914 | 0.988 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
 | `layout7-border-night-storm` | 0.893 | 0.979 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+
+## V03i · Layout 8, Complex
+
+[Legacy and OGRE side by side](V03-layout8.jpg) (each pair: legacy left, OGRE right).
+
+| Case | Luma ratio | Edges matched | Shift | Report flags | Result | Disposition |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `layout8-complex-day-clear` | 1.003 | 0.932 | -4, 4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-day-fog` | 1.003 | 0.93 | -4, 4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-day-rain` | 1.005 | 0.975 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-day-storm` | 1.003 | 0.975 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-dusk-clear` | 1.001 | 0.976 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-dusk-fog` | 1.0 | 0.976 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-dusk-rain` | 0.997 | 0.977 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-dusk-storm` | 0.996 | 0.97 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-night-clear` | 0.995 | 0.971 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-night-fog` | 0.995 | 0.966 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-night-rain` | 0.993 | 0.968 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+| `layout8-complex-night-storm` | 0.99 | 0.961 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |

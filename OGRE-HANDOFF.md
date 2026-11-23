@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02 and V03a–h are complete. Next eligible: V03i–i.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02 and V03a–i are complete. Next eligible: V03j (repair), V04–V06.
 
 ## Dependency order and review checkpoints
 
@@ -1249,3 +1249,7 @@ Layout 6's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok;
 ## V03h · Layout 7, Border · 2026-11-23
 
 Layout 7's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok; the report flags none (luma 0.888–0.974, edges matched 0.963–0.992). Inspected side by side ([sheet](docs/ogre/V03-layout7.jpg)): every case passes; the container's shaded face is darker on OGRE at night (the V03j difference), within the threshold; lit windows match. [Record](docs/ogre/V03-world-cases.md).
+
+## V03i · Layout 8, Complex · 2026-11-23
+
+Layout 8's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok; the report flags none (luma 0.99–1.005, edges matched 0.93–0.977). Inspected side by side ([sheet](docs/ogre/V03-layout8.jpg)): every case passes; the interior wall, picture and switch match and weather does not reach indoors on either renderer. [Record](docs/ogre/V03-world-cases.md).
