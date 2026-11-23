@@ -1,0 +1,30 @@
+# F07 · Shader and compositor review
+
+Reviewer: the `game-reviewer` subagent (read-only), 2026-11-23, on `fc57ee4..a1d1441` (F01–F06a). It read the
+current tree; it did not run builds. It did not check `MetalScreenshots.cpp`, the legacy persistence constant,
+`WeatherCheck.mm`, `LensCheck.mm`, `GlChecks.mm`, `appendRain` or `GameFx.cpp`.
+
+## Found clean
+
+Pass-buffer layout (312 floats, 78 `float4` in the same order in C++, MSL and GLSL; std140 stride 16), the lens
+uniforms (2,176 bytes, under Metal's 4 KB), every encode/decode round trip (fog, rain, wet, glow, glass and water,
+effects, veils, sky, lens, copy and focus passes, held item), texture orientation and the unflipped dirt map,
+display-value mipmaps, LOD bias, night-vision history, clamped texel fetches, the GLSL swaps, the aim focus before the
+first-person pass, the lens before the Canvas, lightning through the tube, and teardown.
+
+## Findings and dispositions
+
+| # | Severity | Finding | Disposition |
+| --- | --- | --- | --- |
+| 1 | P2 | Smoke veil and screen vignette both in first-person sub-group 0: their order is undefined (legacy: veil, then vignette) | Repair F07a |
+| 2 | P2 | The vignette mesh is rebuilt (Item, Mesh, VAO, buffer) every frame while aiming in or out | Repair F07b |
+| 3 | P2 | Lightning outside night vision blends in linear light on the Canvas: about 35 levels brighter than legacy, and over the gun | Repair F07c |
+| 4 | P2 | The bright pass reads 2 x 2 of the 4 x 4 drawable pixels under each texel on Retina: small highlights skipped or flicker | Repair F07d |
+| 5 | P2 | Mist veils have no sub-group of their own: their order against effects behind glass follows AABB depth | Repair F07a |
+| 6 | P3 | The sky box is drawn first without depth: every covered pixel still runs the sky (two fbm, rain) and PBS | Repair F07e |
+| 7 | P3 | The vignette's `1 - (1 - a)^2.2` uses the power curve where the target uses exact sRGB | Repair F07f |
+| 8 | P3 | A stale comment calls glass premultiplied (it is Fade) | Repair F07f |
+| 9 | P3 | The GLSL converter does not guard `fmod`, `rsqrt`, `.sample(`, `half`, `thread` | Repair F07f |
+| 10 | P3 | World rain is drawn under the first-person vignette; legacy draws its streaks after it (corners slightly darker) | Accepted: the streaks are world geometry now, in the scene's depth; the difference is a few levels in the corners with the optics off |
+
+Verdict: acceptable with repairs 1–5.

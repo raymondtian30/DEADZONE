@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05 (a–e) and F06a are complete. Next eligible: F06b, F07 (F06c needs a Linux host), F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05 (a–e), F06a and F07 (review) are complete. Next eligible: F07a–g repairs, F06b (F06c needs a Linux host), F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1131,8 +1131,12 @@ Three legacy effects tied to the sights:
 
 ## F06a · The world pieces in GLSL · 2026-11-23
 
-[F06 record](F06-linux-shaders.md) (in docs/ogre). GLSL pieces generated from the Metal ones by `tools/ogre_glsl_pieces.py`; a GL3Plus build of the pinned OGRE-Next (separate from the Metal build, `~/Developer/deadzone-ogre-spike/gl3plus-ninja`) runs them on this Mac through Apple's GL 4.1, in `build/gl/bin/fpsgame-ogre-gl` (`GlChecks.mm`, `make ogre-gl`, `OGRE_GL_BUILD`). `checkLens` moved to `LensCheck.mm` so `WeatherCheck.mm` builds without Metal.
+[F06 record](docs/ogre/F06-linux-shaders.md). GLSL pieces generated from the Metal ones by `tools/ogre_glsl_pieces.py`; a GL3Plus build of the pinned OGRE-Next (separate from the Metal build, `~/Developer/deadzone-ogre-spike/gl3plus-ninja`) runs them on this Mac through Apple's GL 4.1, in `build/gl/bin/fpsgame-ogre-gl` (`GlChecks.mm`, `make ogre-gl`, `OGRE_GL_BUILD`). `checkLens` moved to `LensCheck.mm` so `WeatherCheck.mm` builds without Metal.
 
 **Evidence.** All six world fixtures pass on GLSL with Metal's numbers (fog mean 0.44, sky 0.37–0.40, glass cover 0.004, water 2.3, glow 53.7, wet 4.7 with the lamp column at 598 of 600), and the frames match Metal's to a mean under 1 level (table in the record; [side by side](docs/ogre/F06a-glsl.jpg)). Metal results are unchanged after the portability edits (fog, sky, glass, ramp rerun). `make test`: 483 tests, 0 failures.
 
 **Limits.** The harness defines `const` away and switches off clustered lamps for Apple's GL; the lamp piece, shadows and the lens/Canvas are not covered (F06b, F06c).
+
+## F07 · Shader and compositor review · 2026-11-23
+
+The `game-reviewer` subagent reviewed F01–F06a ([record](docs/ogre/F07-shader-review.md)). Clean: pass-buffer layout, lens uniforms, every sRGB round trip, sampling and orientation, GLSL parity, pass order (focus before the first-person pass, lens before the Canvas), teardown. Five P2 findings (first-person sub-group order, vignette rebuilds while aiming, lightning blended in linear light, Retina bright pass, mist veil sub-group) and four P3 nits became repair blocks F07a–f, then a focused re-review F07g. Finding 10 (rain under the vignette) is accepted. The first review run stopped at the usage limit and was resumed.

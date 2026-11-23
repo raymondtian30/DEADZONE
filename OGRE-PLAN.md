@@ -368,7 +368,14 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [x] **F06a** World PBS pieces in GLSL (generated, `tools/ogre_glsl_pieces.py`), run on GL3Plus on this Mac (`make ogre-gl`): every world fixture passes as on Metal. [Record](docs/ogre/F06-linux-shaders.md).
   - [ ] **F06b** The lens pass and the Canvas on GL (or Vulkan): today raw Metal (`MetalLens.mm`, `MetalCanvas.mm`).
   - [ ] **F06c** On a Linux host (with V10/V11): clustered lamps, shadows and game captures against Metal. Blocked here: no Linux machine.
-- [ ] **F07** Obtain a shader/compositor subagent review → output encoding, pass order, sampling and shader-language parity checked.
+- [x] **F07** Obtain a shader/compositor subagent review → output encoding, pass order, sampling and shader-language parity checked. [Review](docs/ogre/F07-shader-review.md).
+  - [ ] **F07a** First-person sub-groups: veil, then vignette, then the held item; mist veils in a sub-group between effects behind glass and glass (findings 1, 5).
+  - [ ] **F07b** Rewrite the vignette in one dynamic buffer instead of rebuilding its mesh while aiming (finding 2).
+  - [ ] **F07c** Lightning in the lens pass in display values, under the HUD, instead of a linear Canvas fill (finding 3).
+  - [ ] **F07d** Bright pass covers each texel's drawable pixels on Retina (finding 4).
+  - [ ] **F07e** Sky drawn after the opaque level at the far plane with the depth test (finding 6).
+  - [ ] **F07f** Nits: exact-sRGB vignette cover, glass comment, converter guards (findings 7–9).
+  - [ ] **F07g** Focused re-review of F07a–f.
 
 ## V — Validation, tools and cutover
 
