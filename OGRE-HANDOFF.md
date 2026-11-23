@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02 and V03a–d are complete. Next eligible: V03e–i.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02 and V03a–e are complete. Next eligible: V03f–i.
 
 ## Dependency order and review checkpoints
 
@@ -1233,3 +1233,7 @@ Layout 2's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok;
 ## V03d · Layout 3, Town · 2026-11-23
 
 Layout 3's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok; the report flags none (luma 0.912–0.999, edges matched 0.919–0.998). Inspected side by side ([sheet](docs/ogre/V03-layout3.jpg)): every case passes; the lit windows at dusk and night glow slightly whiter on OGRE (as the lamp heads). [Record](docs/ogre/V03-world-cases.md).
+
+## V03e · Layout 4, Harbor · 2026-11-23
+
+Layout 4's 12 cases on both renderers with `--fixed-step`: 24 of 24 captures ok; the report flags `layout4-harbor-night-storm` (luma 0.76 outside +-20 %) (luma 0.763–0.963, edges matched 0.901–0.939). Inspected side by side ([sheet](docs/ogre/V03-layout4.jpg)): 11 cases pass; `layout4-harbor-night-storm` fails. Sampled means show OGRE's walls in shade are darker than legacy's at every time of day (near wall 100 vs 117 of 255 by day, 19 vs 25 at night, 8.8 vs 16 in the storm) while the floor and sky match, so the dark storm frame drops below the threshold. It becomes repair block V03j; the outdoor night cases of layouts 1, 5, 6 and 7 (luma 0.87–0.92) show the same difference more weakly. [Record](docs/ogre/V03-world-cases.md).

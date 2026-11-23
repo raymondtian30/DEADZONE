@@ -94,3 +94,22 @@ Frames, manifests and reports are under `build/v03/` (not committed); each batch
 | `layout3-town-night-fog` | 0.991 | 0.998 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
 | `layout3-town-night-rain` | 0.996 | 0.993 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
 | `layout3-town-night-storm` | 0.994 | 0.996 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+
+## V03e · Layout 4, Harbor
+
+[Legacy and OGRE side by side](V03-layout4.jpg) (each pair: legacy left, OGRE right).
+
+| Case | Luma ratio | Edges matched | Shift | Report flags | Result | Disposition |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `layout4-harbor-day-clear` | 0.901 | 0.902 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 11 %. |
+| `layout4-harbor-day-fog` | 0.897 | 0.919 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 11 %. |
+| `layout4-harbor-day-rain` | 0.963 | 0.932 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 11 %. |
+| `layout4-harbor-day-storm` | 0.956 | 0.939 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 11 %. |
+| `layout4-harbor-dusk-clear` | 0.922 | 0.902 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 11 %. |
+| `layout4-harbor-dusk-fog` | 0.932 | 0.901 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 11 %. |
+| `layout4-harbor-dusk-rain` | 0.936 | 0.926 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 11 %. |
+| `layout4-harbor-dusk-storm` | 0.914 | 0.936 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 11 %. |
+| `layout4-harbor-night-clear` | 0.837 | 0.913 | -4, -4 | none | **pass** | Shaded walls darker on OGRE than legacy (the V03j difference); inside +-20 %. |
+| `layout4-harbor-night-fog` | 0.892 | 0.929 | -4, -4 | none | **pass** | Shaded walls darker on OGRE than legacy (the V03j difference); inside +-20 %. |
+| `layout4-harbor-night-rain` | 0.833 | 0.927 | 0, -4 | none | **pass** | Shaded walls darker on OGRE than legacy (the V03j difference); inside +-20 %. |
+| `layout4-harbor-night-storm` | 0.763 | 0.919 | 0, 0 | luma 0.76 outside +-20 % | **fail** | Near wall in shade about half legacy's brightness (8.8 vs 16 of 255); floor and sky match. Repair block V03j. |
