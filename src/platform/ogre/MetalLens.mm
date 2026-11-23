@@ -18,7 +18,7 @@ struct Uniforms {
     float vig[4];       // r0, r1, max, night vision on
     float nvg[4];       // tint rgb, gain
     float res[4];       // logical width, height, persistence, 1: write linear light for the sRGB window
-    float flash[4];     // a white flash over the picture before the lens (lightning under night vision), 0..1
+    float flash[4];     // lightning: x before the lens (through the night vision tube), y over the finished picture
     int drops[4];       // count
     float dropA[lens::Params::kMaxDrops * 4];
     float dropB[lens::Params::kMaxDrops * 4];
@@ -272,6 +272,8 @@ fragment float4 lensPixel(Pixel in [[stage_in]], constant Uniforms& u [[buffer(0
     col *= 1.0 - smoothstep(uVig.x, uVig.y, r) * uVig.z;
     const float2 e = min(uvG, float2(1.0) - uvG);
     col *= clamp(min(e.x, e.y) * 30.0 + 1.0, 0.0, 1.0);
+    // Lightning over the finished picture (legacy's canvas fill after the lens, 235, 240, 255), in display values.
+    col = mix(col, float3(235.0, 240.0, 255.0) / 255.0, u.flash.y);
 
     // Legacy writes display values. The window is sRGB: hand it linear light. Night vision keeps display values and
     // the glow in alpha in its own frame for the next one (copyPixel then decodes).
@@ -477,6 +479,7 @@ void MetalLens::draw(void* devicePtr, void* bufferPtr, void* framePtr, void* win
     u.res[2] = toHistory && I.historyValid ? std::pow(0.55f, std::max(0.0f, p.dt) * 60.0f) : 0.0f;
     u.res[3] = toHistory ? 0.0f : 1.0f;
     u.flash[0] = std::clamp(p.flash, 0.0f, 1.0f);
+    u.flash[1] = std::clamp(p.flashOver, 0.0f, 1.0f);
     u.drops[0] = std::clamp(p.drops, 0, lens::Params::kMaxDrops);
     std::memcpy(u.dropA, p.dropA, sizeof(u.dropA));
     std::memcpy(u.dropB, p.dropB, sizeof(u.dropB));

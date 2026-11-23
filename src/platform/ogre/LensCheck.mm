@@ -239,6 +239,21 @@ void checkLens(Ogre::Root& root, Ogre::Window& window, MetalCanvasPass& canvas, 
     // (Each shot is two frames; the glow keeps max(v, 0.55 x last frame's), so it is gone within a few frames.)
     const bool nvgOk = lit > 40 && fading[0] - floor > 0.3 && fading[2] - floor < 0.5 * (fading[0] - floor) &&
                        flashed > before + 5;
+    // F07c: lightning over the finished picture, mixed in display values as legacy's canvas fill.
+    lens::Params overLens = none;
+    overLens.flashOver = 0.5f;
+    lens = overLens;
+    const Image flashImg = shot("lightning-over");
+    double flashErr = 0;
+    size_t flashN = 0;
+    const int flashC[3] = {235, 240, 255};
+    for (size_t i = 0; i < flashImg.pixels.size(); i += 4 * 7) {
+        for (int c = 0; c < 3; ++c)
+            flashErr = std::max(flashErr, std::abs(flashImg.pixels[i + c] - (identity.pixels[i + c] * 0.5 + flashC[c] * 0.5)));
+        ++flashN;
+    }
+    std::cout << "F07c lightning over the picture: " << flashN << " pixels, worst " << flashErr
+              << " levels from legacy's display-value blend\n";
     lens = none;
     const Image again = shot("identity-again");
     size_t stale = 0;
@@ -246,7 +261,7 @@ void checkLens(Ogre::Root& root, Ogre::Window& window, MetalCanvasPass& canvas, 
     std::cout << "F05a glare: mean rise " << glareNear << " levels near the bright square, " << glareFar
               << " elsewhere; dirt: " << dirtNear << " near, " << dirtFar << " elsewhere; grain in the dark: "
               << grainDark << "; switched off again: " << stale << " bytes differ from the first frame\n";
-    const bool ok = nvgOk && hurtOk && mean < 1.5 && over < n / 200 && glareErr / glareN < 1.5 && glareNear > 2 * glareFar && glareNear > 3 && dirtNear > dirtFar &&
+    const bool ok = flashErr <= 1.0 && nvgOk && hurtOk && mean < 1.5 && over < n / 200 && glareErr / glareN < 1.5 && glareNear > 2 * glareFar && glareNear > 3 && dirtNear > dirtFar &&
                     grainDark > 0.3 && stale == 0;
     if (!ok) throw std::runtime_error("F05a lens check failed");
     std::cout << "F05a lens check passed\n";

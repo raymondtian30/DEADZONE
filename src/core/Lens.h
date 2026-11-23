@@ -43,6 +43,9 @@ struct Params {
     // A white flash (lightning) laid over the picture before the lens, 0..1 cover. Legacy paints it into the picture
     // itself under night vision (drawWeather); the Metal lens (F05c) takes it here so it goes through the tube.
     float flash = 0;
+    // The same flash laid over the finished picture (lightning without night vision: legacy draws it on the canvas
+    // after the lens, in display values). The Metal lens mixes it last (F07c); legacy's LensPass does not read it.
+    float flashOver = 0;
 
     bool needed() const { return on || injured() || nvg; }
 };

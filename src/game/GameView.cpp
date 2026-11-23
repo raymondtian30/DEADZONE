@@ -113,6 +113,7 @@ lens::Params Game::lensParams() const {
         p.grain = 0;    // the tube has its own noise
         p.flash = static_cast<float>(std::min(1.0, flashVisual() * 130 / 255.0));   // lightning, through the tube
     }
+    if (!p.nvg) p.flashOver = static_cast<float>(std::min(1.0, flashVisual() * 130 / 255.0));   // F07c
     // Being hurt (GameInjury.cpp): seen even with the lens optics OFF, and in the shoulder camera (a lens too).
     {
         const double bpm = injury::heartRate(player.health, strain);

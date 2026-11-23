@@ -109,9 +109,8 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         heldOnGpu_ = true;
         drawHeldItems(g);
         heldOnGpu_ = false;
-        // F02c: storms; legacy draws it after the lens, before the HUD. Under night vision it goes through the tube
-        // instead (lens::Params::flash, F05c).
-        if (!(nvgOn && profile_.nvg > 0)) drawLightningFlash(g);
+        // F02c lightning: the lens pass draws it (lens::Params::flash through the night vision tube, F05c;
+        // flashOver over the picture in display values otherwise, F07c), not the canvas, which blends in linear light.
     }
     hudFont(g);
 

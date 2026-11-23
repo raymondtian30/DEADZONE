@@ -1152,3 +1152,9 @@ The `game-reviewer` subagent reviewed F01–F06a ([record](docs/ogre/F07-shader-
 `OgreWorld::setVignette` now makes one `BT_DYNAMIC_DEFAULT` buffer (18,432 corners) on first use and, when its numbers or the first-person lens change, recomputes the corners once and writes them into each of OGRE's per-frame copies (`getDynamicBufferMultiplier`, 3 here); otherwise it writes nothing. Before, every changed frame while aiming in or out destroyed and rebuilt the Item, Mesh, VAO and buffer. Captures print `Vignette buffers N, frame copies written M`.
 
 **Evidence.** Layout 0, A06 camera, lens off, 240 frames: from the hip 1 buffer and 3 copies written; aimed (`--aim`, the sights coming up over the first frames) 1 buffer and 37 copies. Both final frames are byte-identical to the F05e build's.
+
+## F07c · Lightning in display values · 2026-11-23
+
+Without night vision the OGRE path drew the lightning white as a Canvas fill, which blends in linear light on the sRGB target: about 35 levels brighter than legacy at a dark background. `lens::Params::flashOver` (new; `Game::lensParams` sets it from `flashVisual()` when the goggles are off) is mixed by the Metal lens last, in display values, as legacy's canvas fill after its lens; `drawHUD` on the OGRE path no longer fills. Legacy's `LensPass` does not read the field. With the lens not needed at all (optics off, not hurt) legacy draws the flash under the held item; here it covers the gun too.
+
+**Evidence.** `--lens-check` adds the flash at 0.5 over the identity frame: every 7th pixel within 0.5 levels of `0.5 x picture + 0.5 x (235, 240, 255)`. Headless `lightning_goes_through_the_night_vision_tube` now also checks `flashOver` (set without goggles, 0 with them). Storm captures unchanged in luma (0.964; with night vision 0.999).
