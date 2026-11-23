@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02 and V03a–i are complete. Next eligible: V03j (repair), V04–V06.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02, V03a–i, V04a–m, V05 and V06 are complete. Open: V03j (repair: shaded walls darker on OGRE; diagnosis in the V03j notes), and the parents V03 (until V03j) and V04 (its interactive and listening parts are unexercised and need the owner in the running game). Next eligible: V03j, then V07.
 
 ## Dependency order and review checkpoints
 
