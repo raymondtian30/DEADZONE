@@ -132,6 +132,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             fitSuppressor = true;
         } else if (std::strcmp(argv[i], "--kill") == 0) {
             killShot = true;
+        } else if (std::strcmp(argv[i], "--flashbang") == 0) {
+            flashbangShot = true;
         } else if (std::strcmp(argv[i], "--hurt") == 0 && i + 1 < argc) {
             hurtShot = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--blast") == 0) {
@@ -297,6 +299,9 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
     }
     if (hurtShot > 0) {
         game.hurtForShot(hurtShot);
+    }
+    if (flashbangShot) {
+        game.flashbangForShot();
     }
     if (blastShot) {
         game.demoBlast();

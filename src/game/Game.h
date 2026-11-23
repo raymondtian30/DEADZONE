@@ -489,6 +489,11 @@ public:
         player.health = std::max(1.0, player.health - damage);
         playerHurt(damage, player.angle + 0.8, true);
     }
+    // F05d: a flashbang going off 150 units ahead (screenshots: the white-out and how it fades).
+    void flashbangForShot() {
+        const Vec2 e = eye();
+        flashbangAt(e.x + std::cos(player.angle) * 150, e.y + std::sin(player.angle) * 150);
+    }
     void killNearestForShot() {
         Enemy* best = nullptr;
         for (Enemy& e : enemies) {

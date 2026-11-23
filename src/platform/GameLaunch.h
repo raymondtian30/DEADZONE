@@ -31,6 +31,7 @@ private:
     bool blastShot = false;
     bool killShot = false;
     double hurtShot = 0;   // --hurt D: take D damage at the start (F05b)
+    bool flashbangShot = false;   // --flashbang: a flashbang goes off ahead at the start (F05d)
     bool heliShot = false;
     bool frameEnemy = false;
     bool menuShot = false;

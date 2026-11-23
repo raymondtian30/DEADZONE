@@ -362,7 +362,7 @@ Tracking: [#228](https://github.com/raymondtian30/DEADZONE/issues/228).
   - [x] **F05a** Lens optics: barrel distortion, colour fringing, vignette, glare and ghost, lens dirt, sensor grain (legacy `LensPass.cpp`), in `MetalLens.mm` over the game's offscreen frame. `--lens-check`, [captures](docs/ogre/F05a-lens.jpg).
   - [x] **F05b** The hurt look: desaturation, blur, dimming, tunnel vision, blood/sweat/grime and rain drops on the lens. `--lens-check`, `--hurt D`, [captures](docs/ogre/F05b-hurt.jpg).
   - [x] **F05c** Night vision: the tube (gain, halos, noise, honeycomb, round view), phosphor persistence across frames, the lightning flash through the tube. `--lens-check`, [captures](docs/ogre/F05c-nvg.jpg).
-  - [ ] **F05d** Flashbang white-out (canvas, `drawFlashOverlay`): shown and fading over its lifetime on the OGRE path.
+  - [x] **F05d** Flashbang white-out (canvas, `drawFlashOverlay`): shown and fading over its lifetime on the OGRE path. `--flashbang`, [captures](docs/ogre/F05d-flashbang.jpg).
   - [ ] **F05e** Aiming (ADS): the vignette closing in down the sights, and legacy's canvas vignette with the lens optics off (`applyVignette`).
 - [ ] **F06 — repeat per custom shader on Linux** Implement/compile the chosen backend equivalent → output compared with the accepted Metal fixture.
 - [ ] **F07** Obtain a shader/compositor subagent review → output encoding, pass order, sampling and shader-language parity checked.

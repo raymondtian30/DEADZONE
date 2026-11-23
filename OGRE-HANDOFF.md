@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05a–c are complete. Next eligible: F05d–e, F06, F07, F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 (with F04a), F05a–d are complete. Next eligible: F05e, F06, F07, F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1111,3 +1111,9 @@ Lightning under night vision: legacy paints the flash into the picture before th
 - `--lens-check` adds: the tube's mean green is 71.4; with the gain cut to 0 the frame reads 41.30, 40.54 and 40.54 against a settled 40.54 (the persisting glow fades within two frames); lightning at 0.5 takes the tube from 71.4 to 77.9; afterwards the lens switched off gives the first frame back byte for byte.
 - Game captures (layout 0, seed 1, A06 camera, night, `--nvg 1 --nvg-on --lens 2`): A10 luma legacy / OGRE 0.985 clear and 0.999 in a storm. [Captures](docs/ogre/F05c-nvg.jpg).
 - Headless: `lightning_goes_through_the_night_vision_tube` (`tests/GameTest.h` gains `wearNvgOn`, `setLightning`).
+
+## F05d · Flashbang white-out · 2026-11-23
+
+The white-out is a Canvas overlay (`Game::drawFlashOverlay`) inside `drawHUD`, so the OGRE path already drew it; nothing in the renderer changed. New screenshot option, both builds: `--flashbang` sets one off 150 units ahead at the start (`Game::flashbangForShot`).
+
+**Evidence.** Captures (layout 0, seed 1, A06 camera, day, `--fixed-step --flashbang`), A10 luma legacy / OGRE: 60 frames after 252.0 / 252.0, 150 frames 231.9 / 238.6 (1.029), 300 frames 120.1 / 115.0 (0.958): fully white, then fading as `blindT` runs down. At 5 frames both are a flat fill, but legacy's world frame is not up yet (28 against 101). OGRE looks a little more washed out mid-fade: the Canvas blends in linear light on the sRGB target (F04). [Captures](docs/ogre/F05d-flashbang.jpg). Headless: `flashbang_screenshot_option_blinds_the_player`.

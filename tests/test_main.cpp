@@ -13684,6 +13684,15 @@ TEST(lightning_goes_through_the_night_vision_tube) {
     CHECK(t.game.lensParams().flash == 0);
 }
 
+// ---- F05d: --flashbang blinds the player (the white-out drawFlashOverlay paints on both paths)
+TEST(flashbang_screenshot_option_blinds_the_player) {
+    GameTest t(0, 1, false);
+    t.game.moveToCenter();
+    CHECK(t.player().blindT <= 0);
+    t.game.flashbangForShot();
+    CHECK(t.player().blindT > 0.5 && t.player().blindTotal >= t.player().blindT);
+}
+
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
 TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
     CHECK(shadowplan::plan(0).splits == 0 && shadowplan::plan(0).atlasWidth == 0);

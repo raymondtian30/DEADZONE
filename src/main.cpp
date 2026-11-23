@@ -26,6 +26,7 @@
 //   --melee K                       start a swing of melee weapon K (use --frames to pick the moment; screenshots)
 //   --kill                          down the nearest soldier (with --frame-enemy, --frames 30)
 //   --hurt D                        take D damage from ahead and to the right at the start (screenshots: the hurt look)
+//   --flashbang                     a flashbang goes off 150 units ahead at the start (screenshots: the white-out)
 //   --blast                         a grenade fireball ahead (use --frames 20)
 //   --heli                          the reinforcement helicopter hovering near you, unloading (use --frames 60)
 //   --crouch                        crouched
