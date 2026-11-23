@@ -400,7 +400,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V04b** F1 · Stair transition.
   - [x] **V04c** F2 · Floor occlusion.
   - [x] **V04d** T1 · Window pane.
-  - [ ] **V04e** T2 · Smoke and cover.
+  - [x] **V04e** T2 · Smoke and cover.
   - [ ] **V04f** C1 · Live soldier.
   - [ ] **V04g** C2 · Ragdoll.
   - [ ] **V04h** W1 · Reload.

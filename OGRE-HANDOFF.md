@@ -1285,3 +1285,7 @@ Stills on both renderers (F2-floor-enemy): The `--floor --frame-enemy` still mat
 ## V04d · T1 · Window pane · 2026-11-23
 
 Stills on both renderers (T1-outside, T1-shatter): The two-storey building, its frames, sills and panes match on both renderers, intact and after `--shatter`; at this framing the opened panes read the same on both. Automated: `gpu_world_mesh_opens_broken_window_panes`, `right_at_a_window_a_round_aimed_a_little_up_or_down_still_breaks_the_glass`; `--glass-check` exits 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04e · T2 · Smoke and cover · 2026-11-23
+
+Stills on both renderers (T2-smoke): The cloud hides the background on both; OGRE's is a little lighter and denser on the right (luma 1.067, inside +-20 %). Automated: None named by A09; `--transparency-check` and `--effects-check` (ordering of veils and effects) exit 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).

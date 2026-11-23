@@ -66,3 +66,11 @@ encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's 
 | Stills | `T1-outside`: luma 0.984, edges 0.916; `T1-shatter`: luma 0.984, edges 0.915. The two-storey building, its frames, sills and panes match on both renderers, intact and after `--shatter`; at this framing the opened panes read the same on both. Pass. |
 | Automated | `gpu_world_mesh_opens_broken_window_panes`, `right_at_a_window_a_round_aimed_a_little_up_or_down_still_breaks_the_glass`; `--glass-check` exits 0. |
 | Interactive / listening | Breaking a pane at window height: **Unexercised**: needs the owner in the running game. |
+
+## V04e · T2 · Smoke and cover
+
+| | |
+| --- | --- |
+| Stills | `T2-smoke`: luma 1.067, edges 0.938. The cloud hides the background on both; OGRE's is a little lighter and denser on the right (luma 1.067, inside +-20 %). Pass, with that note. |
+| Automated | None named by A09; `--transparency-check` and `--effects-check` (ordering of veils and effects) exit 0. |
+| Interactive / listening | Moving so a wall passes in front of the cloud: **Unexercised**: needs the owner in the running game. |
