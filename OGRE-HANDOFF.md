@@ -1375,3 +1375,7 @@ Five interleaved runs on the frozen OGRE binary: median 16.628 ms against A12 16
 
 M1 peak footprint 800–1,017 MB (limit 2.5 GB), M2 RSS 291–368 MB (limit 1.3 GB). M3 over five `--rebuild-check` runs: −7.7, −1.0, +3.8, +4.7, +8.6 % (median +3.8 %, limit 5 %); Items, Meshes, textures and GPU pools exact every run, so the spread is driver-heap noise, not a leak. V07 complete. [Record](docs/ogre/V07-performance.md).
 
+
+## V08a · OGRE ports of gunview, soldierview and lensview with shared set-up · 2026-11-23
+
+The three review tools have OGRE ports in build/fpsgame-ogre (--gunview, --soldierview, --lensview, src/platform/ogre/Viewers.mm and main.mm), taking their set-up from gfx/GunViews.h, game/SoldierSheet.h and game/LensPreview.h; tools/gunview.cpp and tools/soldierview.cpp use the same headers with byte-identical output. make test passes (483 + 14 + 3 tests, 0 failures; the E07 read-back audit allows Viewers.mm). [Record](docs/ogre/V08-tools.md).
