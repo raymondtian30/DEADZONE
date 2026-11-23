@@ -404,7 +404,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V04f** C1 · Live soldier.
   - [x] **V04g** C2 · Ragdoll.
   - [x] **V04h** W1 · Reload.
-  - [ ] **V04i** W2 · Sight picture.
+  - [x] **V04i** W2 · Sight picture.
   - [ ] **V04j** U1 · Menu tabs and pointer.
   - [ ] **V04k** U2 · Backpack round trip.
   - [ ] **V04l** S1 · Positional sound.

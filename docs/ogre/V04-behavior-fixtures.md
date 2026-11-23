@@ -98,3 +98,11 @@ encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's 
 | Stills | `W1-reload-0.25`: luma 0.996, edges 0.983; `W1-reload-0.75`: luma 0.994, edges 0.944. Both phases match: the support hand away with the magazine at 0.25, seating it at 0.75, same rifle pose. Pass. |
 | Automated | `reload_animation_moves_the_hand_and_the_magazine`; `--gun-check` and `--viewmodel-check` exit 0. |
 | Interactive / listening | Firing and reloading a magazine-fed rifle: **Unexercised**: needs the owner in the running game. |
+
+## V04i · W2 · Sight picture
+
+| | |
+| --- | --- |
+| Stills | `W2-hip`: luma 0.992, edges 0.978; `W2-aim`: luma 0.997, edges 0.988; `W2-aim-fire`: luma 0.999, edges 0.983. Hip and aimed framing match; aimed, the scope sits at the centre on both; firing shows the flash and recoil frame on both. Pass. |
+| Automated | `iron_sights_line_up_on_the_aim_line`, `aiming_zooms_both_axes_instead_of_stretching`, `every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_line`, `a_round_aimed_up_lands_on_the_crosshair_line`. |
+| Interactive / listening | Firing while aimed and the view settling: **Unexercised**: needs the owner in the running game. |

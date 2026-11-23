@@ -1301,3 +1301,7 @@ Stills on both renderers (C2-standing, C2-killed): Standing soldier, then after 
 ## V04h · W1 · Reload · 2026-11-23
 
 Stills on both renderers (W1-reload-0.25, W1-reload-0.75): Both phases match: the support hand away with the magazine at 0.25, seating it at 0.75, same rifle pose. Automated: `reload_animation_moves_the_hand_and_the_magazine`; `--gun-check` and `--viewmodel-check` exit 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04i · W2 · Sight picture · 2026-11-23
+
+Stills on both renderers (W2-hip, W2-aim, W2-aim-fire): Hip and aimed framing match; aimed, the scope sits at the centre on both; firing shows the flash and recoil frame on both. Automated: `iron_sights_line_up_on_the_aim_line`, `aiming_zooms_both_axes_instead_of_stretching`, `every_attachment_builds_a_sensible_model_and_keeps_the_sights_on_the_aim_line`, `a_round_aimed_up_lands_on_the_crosshair_line`. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
