@@ -1326,3 +1326,7 @@ Stills on both renderers (S2-rain): The rainy mission's opening still matches on
 
 Cause found (supersedes the V03j notes above): F04a's `albedo x light^2.2` under the exact-sRGB target is up to a quarter dark near black (legacy albedo x 0.3: 42.7, OGRE 39.3; with ambient only 25.6 vs 20.1). F04a now forms the product in display values and decodes it exactly. All 108 cases: luma 0.903–1.026, none flagged (harbor night-storm 0.762 to 0.971); 16 OGRE fixtures exit 0. By day the W09 sun-shadow difference remains, inside the limit. V03 complete. [Record](docs/ogre/V03-world-cases.md).
 
+## V07a · `--rebuild-check` counts the sky · 2026-11-23
+
+V07 is split per representative case (V07b–k) plus memory (V07l). `--rebuild-check` failed every level with "Item/Mesh count mismatch": the F02a sky sphere (one Item, one Mesh) was missing from its expected counts. Added, and the mismatch now prints the expected numbers; all levels match. [Record](docs/ogre/V07-performance.md).
+

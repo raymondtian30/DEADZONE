@@ -264,8 +264,11 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
         const Sample now = sample();
         // Every Mesh belongs to the world, and every Item too (W10: model Items share their model's meshes).
         const auto models = world.modelStats();
-        const bool exact = now.meshes == world.uploaded().size() + world.dynamicGroups() + models.meshes &&
-                           now.items == world.uploaded().size() + world.dynamicGroups() + models.items;
+        // V07: plus the sky sphere (F02a), one Item and one Mesh the world keeps for its whole life.
+        constexpr size_t kSky = 1;
+        const size_t wantMeshes = world.uploaded().size() + world.dynamicGroups() + models.meshes + kSky;
+        const size_t wantItems = world.uploaded().size() + world.dynamicGroups() + models.items + kSky;
+        const bool exact = now.meshes == wantMeshes && now.items == wantItems;
         if (step == kFirst) first = now;
         if (step == kTenth) tenth = now;
         std::cout << "level " << step + 1 << " (layout " << layouts[step] << (step == kLevels - 1 ? ", panes broken" : step < kFirst ? ", warm-up" : "")
@@ -273,7 +276,7 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
                   << now.items << " Items, " << now.meshes << " Meshes, dynamic mesh changed in " << changes
                   << "/59 frames, footprint " << now.footprint / (1024 * 1024) << " MB, GPU pools "
                   << now.gpuUsed / 1024 << " KB, " << world.dynamicAllocations() << " dynamic allocations"
-                  << (steady ? "" : " (grew in the last 30 frames)") << (exact ? "" : " (Item/Mesh count mismatch)")
+                  << (steady ? "" : " (grew in the last 30 frames)") << (exact ? std::string() : " (Item/Mesh count mismatch: expected " + std::to_string(wantItems) + " Items, " + std::to_string(wantMeshes) + " Meshes)")
                   << '\n';
         ok = ok && steady && exact;
     }
