@@ -151,3 +151,22 @@ Frames, manifests and reports are under `build/v03/` (not committed); each batch
 | `layout6-refinery-night-fog` | 0.963 | 0.979 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
 | `layout6-refinery-night-rain` | 0.925 | 0.978 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
 | `layout6-refinery-night-storm` | 0.919 | 0.978 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 9 %. |
+
+## V03h · Layout 7, Border
+
+[Legacy and OGRE side by side](V03-layout7.jpg) (each pair: legacy left, OGRE right).
+
+| Case | Luma ratio | Edges matched | Shift | Report flags | Result | Disposition |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `layout7-border-day-clear` | 0.949 | 0.963 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-day-fog` | 0.967 | 0.965 | 0, 4 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-day-rain` | 0.974 | 0.985 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-day-storm` | 0.966 | 0.986 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-dusk-clear` | 0.959 | 0.983 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-dusk-fog` | 0.974 | 0.987 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-dusk-rain` | 0.964 | 0.991 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-dusk-storm` | 0.952 | 0.992 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-night-clear` | 0.888 | 0.991 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-night-fog` | 0.949 | 0.98 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-night-rain` | 0.914 | 0.988 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
+| `layout7-border-night-storm` | 0.893 | 0.979 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 12 %. |
