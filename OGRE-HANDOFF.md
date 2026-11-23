@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01 and F02a are complete. Next eligible: F02b–f (clouds, rain, wet surfaces, lamp glow, mist), F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01, F02a and F02b are complete. Next eligible: F02c–f (rain, wet surfaces, lamp glow, mist), F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -972,3 +972,13 @@ The Metal frame showed OGRE's clear colour (.10, .15, .19) behind the level. F02
 
 Day, fog and dusk are now within A10 V3's ±20 % for the whole frame; night is at −18.6 %. The night sky is darker because legacy's night has grey clouds (F02b). Below the skyline the OGRE frame is still 18–23 % darker (lit windows, lamp heads and the sunlit pavement; F03/F04). [Captures](docs/ogre/F02a-sky.jpg).
 - Headless: `ogre_sky_matches_the_legacy_sky_formula` (gradient, below-horizon fog, the disc's 3.43 x sun colour, stars at night only and above the horizon, cloud-time wrap, pass-buffer layout, the box's datablock group).
+
+## F02b · Clouds · 2026-11-22
+
+`dzSky` (piece) and `worldsky::colour` (C++) now add legacy's clouds: five-octave value noise on a plane above the eye (`d.xy / (d.z + 0.08)`), drifting at 0.006 and 0.002 per second of the wrapped cloud time, cover thresholds from `View::clouds` (0.35 clear, 0.75 fog, 0.95 rain), lit by the horizon colour and the sun's strength, faded in from the horizon.
+
+**Evidence.**
+- The noise hashes a sine of large arguments, which the CPU and the GPU round differently, so `--sky-check` (renamed log prefix `F02 sky check`) compares exactly only below the cloud line (rays rising under 0.01): every case passes there with mean ≤ 0.40 levels. Above it, the mean colour must be within 15 levels of the CPU's (2.2, 1.7, 11.1 and 5.2 levels in the day, night and two overcast cases) and the overcast view must change a minute later (mean 19.9 levels).
+- Parity with legacy uses legacy's own clouds, computed with the same GPU sine: game captures looking up (`--pitch 0.9 --lens 0`, layout 0, seed 1, A06 camera, 240 frames). High-pass luma correlation over the sky left of the gun: clear 0.914, rain 0.795 (rain streaks and lens drops are in legacy only); the same OGRE frame shifted 300 px correlates 0.103 and 0.133. Legacy's frames are darker at the edges: its vignette is F05 work.
+- Game captures, A10 luma, legacy / OGRE, full frame (sky rows 0–133 of 400): day clear 0.922 (1.089), day fog 0.984 (1.109), dusk 0.866 (1.052), night 0.839 (0.939). All four are now within ±20 %. The sky is a little brighter than legacy's because legacy's vignette darkens the top corners. [Captures](docs/ogre/F02b-clouds.jpg).
+- Headless: `ogre_sky_clouds_cover_more_when_overcast_and_drift_with_time`; `ogre_sky_matches_the_legacy_sky_formula` now probes the gradient just under the cloud line.

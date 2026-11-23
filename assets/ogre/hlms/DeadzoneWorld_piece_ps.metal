@@ -14,6 +14,17 @@
     }
     // F02a: legacy's sky (World3D.cpp kSkyFs; platform/ogre/WorldSky.h), along a world ray in OGRE axes.
     float dzSkyHash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    float dzSkyNoise(float2 p) {
+        float2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(dzSkyHash(i), dzSkyHash(i + float2(1, 0)), f.x),
+                   mix(dzSkyHash(i + float2(0, 1)), dzSkyHash(i + float2(1, 1)), f.x), f.y);
+    }
+    float dzSkyFbm(float2 p) {
+        float s = 0.0, a = 0.5;
+        for (int i = 0; i < 5; i++) { s += a * dzSkyNoise(p); p *= 2.03; a *= 0.5; }
+        return s;
+    }
     @property( dz_grids )
     float3 dzSky(float3 ray, constant PassBuffer &passBuf) {
         const float3 d = float3(ray.x, ray.z, ray.y);   // game axes
@@ -25,6 +36,13 @@
         if (passBuf.dzSkyTop.w > 0.0 && d.z > 0.0) {
             const float h = dzSkyHash(floor(float2(atan2(d.y, d.x) * 380.0, d.z * 380.0)));
             if (h > 0.9965) col += float3(0.75 + 0.25 * fract(h * 91.0)) * passBuf.dzSkyTop.w * smoothstep(0.0, 0.08, d.z);
+        }
+        if (d.z > 0.01) {   // F02b: clouds
+            const float2 p = d.xy / (d.z + 0.08) * 0.9 + float2(passBuf.dzSkyMisc.z * 0.006, passBuf.dzSkyMisc.z * 0.002);
+            const float n = dzSkyFbm(p * 1.4);
+            const float c = smoothstep(0.62 - passBuf.dzSkyMisc.x * 0.32, 0.92 - passBuf.dzSkyMisc.x * 0.2, n);
+            const float3 lit = mix(passBuf.dzSkyHorizon.rgb * 1.05, float3(1.0), 0.55) * (0.55 + 0.45 * length(passBuf.dzSunCol.rgb));
+            col = mix(col, lit * (0.85 + 0.25 * dzSkyFbm(p * 3.0 + 7.0)), c * smoothstep(0.01, 0.18, d.z) * 0.9);
         }
         return col;
     }

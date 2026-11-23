@@ -13405,9 +13405,9 @@ TEST(ogre_sky_matches_the_legacy_sky_formula) {
     for (int k = 0; k < 3; ++k) CHECK(std::abs(c[k] - v.skyHorizon[k]) < 1e-5);
     worldsky::colour(plain, {0, -1, 0}, c);
     for (int k = 0; k < 3; ++k) CHECK(std::abs(c[k] - v.fog[k]) < 1e-5);
-    // Half way up: sqrt(0.5) of the way from the horizon to the top, as legacy's mix.
-    const double r = std::sqrt(0.5);
-    worldsky::colour(plain, {r, r, 0}, c);
+    // Just under the cloud line (rising 0.008): sqrt(0.008) of the way from the horizon to the top, as legacy's mix.
+    const double r = 0.008;
+    worldsky::colour(plain, {std::sqrt(1 - r * r), r, 0}, c);
     const float t = std::sqrt(float(r));
     for (int k = 0; k < 3; ++k) CHECK(std::abs(c[k] - (v.skyHorizon[k] + (v.skyTop[k] - v.skyHorizon[k]) * t)) < 1e-5);
     // Looking into the sun the disc adds 3.43 x its colour; with the disc off, nothing.
@@ -13439,6 +13439,55 @@ TEST(ogre_sky_matches_the_legacy_sky_formula) {
     w3d::Vert sky{};
     sky.mat = worldsky::kSky;
     CHECK(worldgroups::key(sky) == "world/sky");
+}
+
+// ---- F02b: clouds in the OGRE sky (platform/ogre/WorldSky.h)
+TEST(ogre_sky_clouds_cover_more_when_overcast_and_drift_with_time) {
+    w3d::View v;
+    v.sunDisc = false;
+    auto cover = [&](float clouds, float time, float& bright) {
+        v.clouds = clouds;
+        v.time = time;
+        const worldsky::Params p = worldsky::fromView(v);
+        worldsky::Params clear = p;
+        int covered = 0, n = 0;
+        bright = 0;
+        for (int i = 0; i < 4000; ++i) {
+            const double a = i * 0.0157, e = 0.2 + (i % 37) * 0.02;
+            const ogrespace::V3 ray{std::cos(a) * std::cos(e), std::sin(e), std::sin(a) * std::cos(e)};
+            float c[3], g[3];
+            worldsky::colour(p, ray, c);
+            // The same ray's gradient alone: its colour with the cloud cover forced away (clouds below the line).
+            const float t = std::sqrt(float(ray.y));
+            for (int k = 0; k < 3; ++k) g[k] = v.skyHorizon[k] + (v.skyTop[k] - v.skyHorizon[k]) * t;
+            covered += std::abs(c[2] - g[2]) > 0.02f;
+            bright += c[0] + c[1] + c[2];
+            ++n;
+        }
+        bright /= n;
+        (void)clear;
+        return covered / double(n);
+    };
+    float b0, b1, b2;
+    const double clear = cover(0.35f, 100, b0), overcast = cover(0.95f, 100, b1);
+    CHECK(clear > 0.05 && overcast > clear + 0.2);
+    // A minute later the same rays see different cloud (legacy drifts 0.006 and 0.002 per second on the cloud plane).
+    v.clouds = 0.95f;
+    v.time = 100;
+    const worldsky::Params early = worldsky::fromView(v);
+    v.time = 160;
+    const worldsky::Params late = worldsky::fromView(v);
+    int changed = 0;
+    for (int i = 0; i < 500; ++i) {
+        const double a = i * 0.0125, e = 0.3;
+        const ogrespace::V3 ray{std::cos(a) * std::cos(e), std::sin(e), std::sin(a) * std::cos(e)};
+        float c0[3], c1[3];
+        worldsky::colour(early, ray, c0);
+        worldsky::colour(late, ray, c1);
+        changed += std::abs(c0[0] - c1[0]) > 0.005f;
+    }
+    CHECK(changed > 100);
+    (void)b2;
 }
 
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)

@@ -1,6 +1,6 @@
 #pragma once
 
-// F02a: the game's sky in the OGRE world, from w3d::View. OGRE draws a box round the eye in render queue
+// F02a/b: the game's sky and clouds in the OGRE world, from w3d::View. OGRE draws a box round the eye in render queue
 // kQueue, before the level and without depth (material kSky); the world piece (DeadzoneWorld_piece_ps.metal) colours
 // each of its pixels with legacy's sky (World3D.cpp kSkyFs) along the pixel's ray, unfogged. Plain C++ for the
 // headless suite; `colour` is the piece's formula, to hold it to legacy's.
@@ -62,7 +62,23 @@ inline float smoothstep(float a, float b, float x) {
     return t * t * (3 - 2 * t);
 }
 inline float hash(float x, float y) { return fract(std::sin(x * 127.1f + y * 311.7f) * 43758.5453f); }
-// Legacy's sky (display colour) along a unit ray in OGRE space, without clouds (F02b) or rain (F02c).
+inline float noise(float x, float y) {
+    const float ix = std::floor(x), iy = std::floor(y);
+    float fx = x - ix, fy = y - iy;
+    fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+    const float a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+    return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
+}
+inline float fbm(float x, float y) {
+    float s = 0, a = 0.5f;
+    for (int i = 0; i < 5; ++i) {
+        s += a * noise(x, y);
+        x *= 2.03f, y *= 2.03f, a *= 0.5f;
+    }
+    return s;
+}
+
+// Legacy's sky (display colour) along a unit ray in OGRE space, with its clouds (F02b), without rain (F02c).
 inline void colour(const Params& p, const ogrespace::V3& ray, float out[3]) {
     const float dx = float(ray.x), dy = float(ray.z), dz = float(ray.y);   // game axes
     const float t = std::sqrt(std::clamp(dz, 0.0f, 1.0f));
@@ -80,6 +96,18 @@ inline void colour(const Params& p, const ogrespace::V3& ray, float out[3]) {
         const float h = hash(std::floor(std::atan2(dy, dx) * 380), std::floor(dz * 380));
         if (h > 0.9965f)
             for (int c = 0; c < 3; ++c) col[c] += (0.75f + 0.25f * fract(h * 91)) * p.stars * smoothstep(0, 0.08f, dz);
+    }
+    if (dz > 0.01f) {   // F02b: clouds
+        const float px = dx / (dz + 0.08f) * 0.9f + p.cloudTime * 0.006f, py = dy / (dz + 0.08f) * 0.9f + p.cloudTime * 0.002f;
+        const float n = fbm(px * 1.4f, py * 1.4f);
+        const float cover = smoothstep(0.62f - p.clouds * 0.32f, 0.92f - p.clouds * 0.2f, n);
+        const float sunLen = std::sqrt(p.sunCol[0] * p.sunCol[0] + p.sunCol[1] * p.sunCol[1] + p.sunCol[2] * p.sunCol[2]);
+        const float bright = 0.85f + 0.25f * fbm(px * 3 + 7, py * 3 + 7);
+        const float k = cover * smoothstep(0.01f, 0.18f, dz) * 0.9f;
+        for (int c = 0; c < 3; ++c) {
+            const float lit = (p.horizon[c] * 1.05f + (1 - p.horizon[c] * 1.05f) * 0.55f) * (0.55f + 0.45f * sunLen);
+            col[c] += (lit * bright - col[c]) * k;
+        }
     }
     std::copy_n(col, 3, out);
 }

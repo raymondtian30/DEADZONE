@@ -139,9 +139,11 @@ void checkSky(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
         const char* name;
         bool night;
         double pitch;
+        float clouds = 0.5f, time = 0;
     };
     bool ok = true;
-    for (const Case& k : {Case{"day", false, 0.25}, Case{"night", true, 0.35}, Case{"below", false, -0.45}}) {
+    for (const Case& k : {Case{"day", false, 0.25}, Case{"night", true, 0.35}, Case{"below", false, -0.45},
+                         Case{"overcast", false, 0.3, 0.95f, 5000}, Case{"overcast-later", false, 0.3, 0.95f, 5060}}) {
         w3d::View view;
         view.w = 1200, view.h = 800, view.cx = 600, view.cy = 400, view.focal = 780;
         view.ez = 85, view.yaw = 0.4, view.pitch = k.pitch;
@@ -155,19 +157,32 @@ void checkSky(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
             view.stars = true;
             view.sunDisc = false;
         }
-        view.time = 0;
+        view.time = k.time;
+        view.clouds = k.clouds;
         world.setCamera(view);
         const Image image = frame(root, window);
         save(image, directory + "/sky-" + k.name + ".png");
         const double scale = double(image.width) / view.w;
         const worldsky::Params params = worldsky::fromView(view);
-        double sum = 0, worst = 0;
-        size_t samples = 0, over = 0;
+        // Below the cloud line (ray rising under 0.01) every pixel must match. Above it the clouds' noise hashes a sine
+        // of large arguments, which Metal and the CPU round differently (legacy's GPU too): there the mean colour must
+        // match, and the cover must move with time.
+        double sum = 0, worst = 0, gpuSky[3]{}, cpuSky[3]{};
+        size_t samples = 0, over = 0, skyN = 0;
         for (int iy = 2; iy < image.height; iy += 4) {
             for (int ix = 2; ix < image.width; ix += 4) {
+                const ogrespace::V3 ray = pixelRay(view, scale, ix, iy);
                 float expect[3];
-                worldsky::colour(params, pixelRay(view, scale, ix, iy), expect);
+                worldsky::colour(params, ray, expect);
                 const size_t at = (size_t(iy) * image.width + ix) * 4;
+                if (ray.y > 0.01) {
+                    for (int c = 0; c < 3; ++c) {
+                        gpuSky[c] += image.pixels[at + c];
+                        cpuSky[c] += 255.0 * std::clamp(expect[c], 0.0f, 1.0f);
+                    }
+                    ++skyN;
+                    continue;
+                }
                 double err = 0;
                 for (int c = 0; c < 3; ++c)
                     err = std::max(err, std::abs(double(image.pixels[at + c]) - 255.0 * std::clamp(expect[c], 0.0f, 1.0f)));
@@ -177,14 +192,31 @@ void checkSky(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, const st
                 ++samples;
             }
         }
-        const double mean = sum / samples;
-        // Stars hash a sine of large arguments: a star can land a cell over (a few pixels of the frame).
-        const bool pass = mean < 1.0 && over <= samples / 500;
-        std::cout << "F02a sky check " << k.name << ": " << samples << " pixels, mean error " << mean << " levels, worst "
-                  << worst << ", " << over << " over 3 levels: " << (pass ? "pass" : "FAIL") << '\n';
+        const double mean = samples ? sum / samples : 0;
+        double skyErr = 0;
+        for (int c = 0; c < 3; ++c) skyErr = std::max(skyErr, skyN ? std::abs(gpuSky[c] - cpuSky[c]) / skyN : 0.0);
+        // Large overcast blotches make the mean depend on where the CPU's and the GPU's hashes put them: 15 levels
+        // catches a missing or doubled cloud layer, not a different blotch. Parity with legacy's own clouds (the same
+        // GPU sine) is measured on game captures (F02b record).
+        bool pass = mean < 1.0 && over <= samples / 500 && skyErr < 15;
+        if (k.time > 0) {
+            // Drift: the same view a minute on has moved its clouds (the overcast cases follow each other).
+            static Image earlier;
+            if (k.time > 5000) {
+                double moved = 0;
+                for (size_t i = 0; i < image.pixels.size(); i += 4) moved += std::abs(int(image.pixels[i]) - int(earlier.pixels[i]));
+                moved /= image.pixels.size() / 4;
+                std::cout << "F02b clouds moved by a mean " << moved << " levels in 60 s\n";
+                pass = pass && moved > 1.0;
+            }
+            earlier = image;
+        }
+        std::cout << "F02 sky check " << k.name << ": " << samples << " pixels under the clouds, mean error " << mean
+                  << " levels, worst " << worst << ", " << over << " over 3 levels; " << skyN
+                  << " cloud-line pixels, mean colour off by " << skyErr << " levels: " << (pass ? "pass" : "FAIL") << '\n';
         ok = ok && pass;
     }
-    if (!ok) throw std::runtime_error("F02a sky check failed");
-    std::cout << "F02a sky check passed\n";
+    if (!ok) throw std::runtime_error("F02 sky check failed");
+    std::cout << "F02 sky check passed\n";
 }
 } // namespace platform
