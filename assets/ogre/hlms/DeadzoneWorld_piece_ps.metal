@@ -365,7 +365,10 @@
 @piece( custom_ps_posExecution )
     @property( hlms_colour && hlms_uv_count1 && hlms_alphablend )
     if (inPs.dzMat == 63.0) {
-        outPs_colour0.xyz = midf3_c(pow(float3(inPs.dzColour.xyz), float3(2.2)));
+        // F04: an effect's colour is a display value written as it is: exact sRGB to linear, so the target's encode
+        // gives it back (pow 2.2 was up to 9 levels dark in the shadows; docs/ogre/F04-colour.md).
+        const float3 c = clamp(float3(inPs.dzColour.xyz), 0.0, 1.0);
+        outPs_colour0.xyz = midf3_c(select(pow((c + 0.055) / 1.055, float3(2.4)), c / 12.92, c <= 0.04045));
         outPs_colour0.w = inPs.dzColour.w;
     }
     if (inPs.dzMat == 61.0) {

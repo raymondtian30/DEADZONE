@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F03 are complete. Next eligible: F04, F05, F06, F07, F03, F04, F05, F06, F07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a) are complete. E08a, C01–C08 and C10 are complete; C09a–e are complete. C09 and C10 are complete. F01–F04 are complete. Next eligible: F05, F06, F07, F03, F04, F05, F06, F07.
 
 ## Dependency order and review checkpoints
 
@@ -1039,3 +1039,14 @@ The world piece now does legacy's glass and water (kMainFs, mats 15 and 17), in 
 - Game captures (layout 0, seed 1, A06 camera): the car's windows mirror the dusk sky and the lit windows match legacy's ([captures](docs/ogre/F03-glass.jpg)). A10 luma legacy / OGRE: day 0.943, dusk 0.896, night 0.857.
 
 **Limits.** Glass blends in linear light where legacy blends in display values (F04). PBS's highlight replaces legacy's 2 x sun highlight on glass.
+
+## F04 · Colour pipeline · 2026-11-23
+
+[F04 record](docs/ogre/F04-colour.md): an 8-bit sRGB target, PBS in linear light, legacy's multiplicative inputs linearised with `x^2.2`, legacy's display-space mixes done with exact sRGB encode/decode, direct display colours decoded exactly, exposure fixed at 1 with no HDR target or tone map (legacy has none; A10 V3 compares against its frames). Blending in linear light is the remaining difference.
+
+**Repair found by the ramp.** World effects (`world/effects`, mat 63) decoded their display colours with `x^2.2`; `--ramp-check` read them back up to 9 levels dark in the shadows (8 → 2, 16 → 7, 32 → 26). They now decode exactly.
+
+**Evidence.**
+- `build/fpsgame-ogre --ramp-check build/f04/ramp.png` ([capture](docs/ogre/F04-ramp.jpg)): 32 grey steps as world effect geometry and through the Canvas. Every step reads back exactly (worst 0 levels on both paths). A missing decode (128 → 188) or a doubled one (128 → 55) would be at least 5 levels off mid-ramp, and the check fails beyond 1.
+- The held item and the Canvas already decoded exactly (`OgreGun.mm srgbToLinear`, `MetalCanvas.mm`).
+- `--effects-check`, `--transparency-check` and `--ground-mark-check` still exit 0. Headless: `ogre_colour_ramp_tells_missing_and_doubled_conversions_apart`.

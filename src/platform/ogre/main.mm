@@ -35,6 +35,7 @@
 #include "MaterialBoard.h"
 #include "LightingCheck.h"
 #include "WeatherCheck.h"
+#include "ColourRamp.h"
 #include "DepthCheck.h"
 #include "FirstPerson.h"
 #include "ShadowPlan.h"
@@ -646,6 +647,20 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         world->setCamera(view);
         draw = [](Canvas&) {};
     }
+    if (diagnostic == "--ramp-check") {   // F04: the colour pipeline's reference ramp (ColourRamp.h)
+        world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
+        world->setStatic(colourramp::mesh());
+        world->setCamera(colourramp::view());
+        draw = [](Canvas& c) {
+            for (int i = 0; i < colourramp::kSteps; ++i) {
+                int x, y, w, h;
+                colourramp::rect(i, x, y, w, h);
+                const int v = colourramp::value(i);
+                c.setColor({v, v, v, 255});
+                c.fillRect(x, y, w, h);
+            }
+        };
+    }
     if (diagnostic == "--axis-fixture") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, DEADZONE_OGRE_MEDIA);
         world->setStatic(axisfixture::mesh());
@@ -696,6 +711,37 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
     canvas.setLogicalSize(ui ? cfg::WIDTH : width, ui ? cfg::HEIGHT : height);
     if (launch.screenshotPath) {
         runCapture(launch, ui.get(), root, *target, canvas, diagnostic == "--hud-recovery", game.get(), world.get());
+        if (diagnostic == "--ramp-check") {
+            const auto image = platform::StbImages().decode(launch.screenshotPath);
+            if (!image) throw std::runtime_error("Ramp capture missing");
+            const w3d::View view = colourramp::view();
+            const double scale = double(image->width) / view.w;
+            int worstWorld = 0, worstCanvas = 0, nearestWrong = 255;
+            for (int i = 0; i < colourramp::kSteps; ++i) {
+                float y0, y1, z0, z1;
+                colourramp::square(i, y0, y1, z0, z1);
+                double px, py;
+                ogrespace::ogrePixel(view, colourramp::kDistance, (y0 + y1) / 2, (z0 + z1) / 2, px, py);
+                auto at = [&](double x, double y) {
+                    const size_t k = (size_t(y * scale) * image->width + size_t(x * scale)) * 4;
+                    return int(image->pixels[k + 1]);
+                };
+                int x, y, w, h;
+                colourramp::rect(i, x, y, w, h);
+                const int v = colourramp::value(i), world = at(px, py), canvasV = at(x + w / 2.0, y + h / 2.0);
+                worstWorld = std::max(worstWorld, std::abs(world - v));
+                worstCanvas = std::max(worstCanvas, std::abs(canvasV - v));
+                // How far a broken pipeline would read back: the check must be able to tell.
+                if (v > 8 && v < 247)
+                    nearestWrong = std::min({nearestWrong, std::abs(colourramp::missing(v) - v), std::abs(colourramp::doubled(v) - v)});
+                std::cout << "F04 ramp " << v << ": world " << world << ", canvas " << canvasV << " (missing decode "
+                          << colourramp::missing(v) << ", doubled " << colourramp::doubled(v) << ")\n";
+            }
+            std::cout << "F04 ramp check: worst world step off by " << worstWorld << ", canvas " << worstCanvas
+                      << "; a missing or doubled conversion would be off by at least " << nearestWrong << " mid-ramp\n";
+            if (worstWorld > 1 || worstCanvas > 1 || nearestWrong < 3) throw std::runtime_error("F04 ramp check failed");
+            std::cout << "F04 ramp check passed\n";
+        }
         if (diagnostic == "--axis-fixture") {
             const auto image = platform::StbImages().decode(launch.screenshotPath);
             std::string report;
@@ -756,7 +802,7 @@ int main(int argc, char** argv) {
                                                 std::string(argv[1]) == "--walk-check")) ? argv[1] : "";
     const bool hud = mode == "--hud" || mode == "--hud-recovery";
     const bool churn = mode == "--canvas-churn";
-    const bool axis = mode == "--axis-fixture" || mode == "--material-board" || mode == "--foliage-fixture";
+    const bool axis = mode == "--axis-fixture" || mode == "--ramp-check" || mode == "--material-board" || mode == "--foliage-fixture";
     const bool worldCheck = mode == "--world-check" || mode == "--rebuild-check" || mode == "--walk-check";
     const bool canvas = mode == "--fog-check" || mode == "--sky-check" || mode == "--rain-check" || mode == "--wet-check" || mode == "--glow-check" || mode == "--glass-check" || mode == "--other-floor-soldier-check" || mode == "--heli-check" || mode == "--melee-check" || mode == "--grenade-check" || mode == "--gun-check" || mode == "--soldier-check" || mode == "--ground-mark-check" || mode == "--effects-check" || mode == "--floor-sprite-check" || mode == "--billboard-check" || mode == "--transparency-check" || mode == "--viewmodel-check" || mode == "--soldier-pose-check" || mode == "--ragdoll-check" || mode == "--soldier-prewarm-check" || mode == "--paint-check" || mode == "--instance-light-check" || mode == "--light-check" || mode == "--light-shadow-check" || axis || churn || mode == "--canvas-state" || mode == "--canvas-shapes" || mode == "--canvas-fail" ||
                         mode == "--canvas-text" || mode == "--canvas-text-1x";

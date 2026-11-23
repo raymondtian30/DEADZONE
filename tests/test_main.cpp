@@ -57,6 +57,7 @@
 #include "platform/ogre/WorldFog.h"
 #include "platform/ogre/WorldSky.h"
 #include "platform/ogre/WorldWet.h"
+#include "platform/ogre/ColourRamp.h"
 #include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
@@ -13592,6 +13593,31 @@ TEST(ogre_mist_and_dust_veils_reach_the_dynamic_mesh) {
     v.mat = w3d::kVeil;
     v.glow = 0.6f;
     CHECK(worldgroups::key(v) == "world/veil");
+}
+
+// ---- F04: the colour pipeline's reference ramp can tell a missing or doubled sRGB conversion (ColourRamp.h)
+TEST(ogre_colour_ramp_tells_missing_and_doubled_conversions_apart) {
+    CHECK(colourramp::value(0) == 0 && colourramp::value(colourramp::kSteps - 1) == 255);
+    CHECK(colourramp::missing(128) == 188 && colourramp::doubled(128) == 55);
+    for (int i = 1; i < colourramp::kSteps - 1; ++i) {
+        const int v = colourramp::value(i);
+        CHECK(colourramp::missing(v) >= v + 3 && colourramp::doubled(v) <= v - 1);
+    }
+    // Every world step lies inside the view, left to right, in the top half; the Canvas steps in the bottom part.
+    const w3d::View view = colourramp::view();
+    double last = -1;
+    for (int i = 0; i < colourramp::kSteps; ++i) {
+        float y0, y1, z0, z1;
+        colourramp::square(i, y0, y1, z0, z1);
+        double px, py;
+        CHECK(ogrespace::ogrePixel(view, colourramp::kDistance, (y0 + y1) / 2, (z0 + z1) / 2, px, py));
+        CHECK(px > last && px > 0 && px < view.w && py > 0 && py < view.h / 2);
+        last = px;
+        int x, y, w, h;
+        colourramp::rect(i, x, y, w, h);
+        CHECK(x >= 0 && x + w <= view.w && y > view.h / 2 && y + h <= view.h);
+    }
+    CHECK(colourramp::mesh().idx.size() == size_t(6 * colourramp::kSteps));
 }
 
 // ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
