@@ -4,7 +4,13 @@
 #include <cmath>
 #include <cstdint>
 
+#include "core/PerfStats.h"
 #include "game/Game.h"
+#include "game/WorldSprites.h"
+#include "game/WorldEffects.h"
+#include "gfx/FloorPaint.h"
+#include "gfx/SoldierGpu.h"
+#include "gfx/WorldProjection.h"
 #include "gfx/WorldModel.h"
 #include "world/Materials.h"
 
@@ -516,26 +522,8 @@ void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, 
     }
 }
 
-void Game::buildWorldMesh(w3d::MeshData& m) const {
-    m.clear();
+void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floorHoles, const std::vector<IRect>& ceilHoles) const {
     using namespace w3d;
-    auto scanned = [&](const char* name, float x0, float y0, float z0, float x1, float y1, float z1,
-                       bool solidOnly = false) {
-        const float dx = (x0 + x1) * 0.5f - static_cast<float>(player.x);
-        const float dy = (y0 + y1) * 0.5f - static_cast<float>(player.y);
-        const float distance2 = dx * dx + dy * dy;
-        if (distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
-        const bool lod = distance2 > 350.0f * 350.0f;
-        return worldmodel::append(m, assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod,
-                                  solidOnly);
-    };
-
-    // ---- floors and ceilings: one strip per run of same-zone cells, with the stairwells cut out (the ceiling over
-    // a flight going up, the floor round a flight coming up from below)
-    std::vector<IRect> floorHoles, ceilHoles;
-    for (const Stair& st : stairs) {
-        (st.up ? ceilHoles : floorHoles).push_back(st.rect);
-    }
     // A flat quad with the holes cut out of it: split round each hole it overlaps.
     std::function<void(float, float, float, float, float, bool, uint32_t, Mat, const std::vector<IRect>&, size_t)> holed;
     holed = [&](float x0, float y0, float x1, float y1, float z, bool up, uint32_t rgb, Mat mat, const std::vector<IRect>& holes,
@@ -553,7 +541,10 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             if (hx1 < x1) holed(hx1, my0, x1, my1, z, up, rgb, mat, holes, k + 1);                // right of it
             return;
         }
+        const size_t first = m.v.size();
         floorQuad(m, x0, y0, x1, y1, z, up, rgb, mat);
+        if (up)
+            for (size_t i = first; i < m.v.size(); ++i) m.v[i].paintSurface = PaintSurface::Floor;
     };
     const int gw = gridW, gh = gridH;
     auto patchAt = [&](int gx, int gy) { return (hash2(gx / 2, gy / 2) & 7) == 0; };
@@ -617,80 +608,87 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         floorQuad(m, -pad, 0, 0, Hm, -0.5f, true, c, fm);
         floorQuad(m, W, 0, W + pad, Hm, -0.5f, true, c, fm);
     }
+}
 
-    // ---- walls and props
+void Game::wallLook(size_t i, w3d::Mat& mat, uint32_t& rgb) const {
+    using namespace w3d;
     static const uint32_t kBricks[] = {0xa4513b, 0x8f4733, 0xb26a4c, 0x9a5e46};
     static const uint32_t kConcretes[] = {0xb9b6ad, 0xaaa69b, 0xc4bdad};
     static const uint32_t kPlasters[] = {0xe6e0d2, 0xd8dee2, 0xe6d8c2, 0xdfe6d6};
-    static const uint32_t kContainers[] = {0xb43c2a, 0x2c5ea0, 0x3a8c4c, 0xd88c1e, 0x8c8c86};
-    static const uint32_t kCars[] = {0xc0262a, 0x2a56a8, 0xe8e8e4, 0x2c2e34, 0xd8b030};
-    static const uint32_t kDrums[] = {0xc03a2e, 0x2c58a8, 0x3a8a4a, 0xd89a26, 0x7a7c80};
+    const IRect& r = walls[i];
+    const uint32_t h = hash2(static_cast<int>(i), r.x + r.y * 7);
+    mat = wallMat[i] == WallMat::Brick ? kBrick : wallMat[i] == WallMat::Plaster ? kPlaster : kConcrete;
+    rgb = wallMat[i] == WallMat::Brick ? pickColour(kBricks, 4, h)
+        : wallMat[i] == WallMat::Plaster ? pickColour(kPlasters, 4, h) : pickColour(kConcretes, 3, h);
+    // A building's outer shell carries its look: one colour of its material for the whole building, so it
+    // reads as one building and differs from the one next door (pieces without a look keep a shade by hash).
+    const int look = wallTint[i] & kTintLook;
+    if (look && !(wallTint[i] & kTintStep)
+        && (wallMat[i] == WallMat::Brick || wallMat[i] == WallMat::Plaster || wallMat[i] == WallMat::Concrete)) {
+        // red, dark red, orange, buff, grey, brown, whitewashed
+        static const uint32_t kBrickLooks[7] = {0xa4513b, 0x7e3d2e, 0xb8704e, 0xc9a36a, 0x8d8780, 0x7a5240, 0xd6cfc2};
+        // light, mid, warm, green-grey, blue-grey, dark, pale
+        static const uint32_t kConcreteLooks[7] = {0xbdb9af, 0xa29e94, 0xc6b9a2, 0x9fa898, 0x98a3ad, 0x85827c, 0xd2cec4};
+        // cream, pale blue, sand, pale green, terracotta, ochre, white
+        static const uint32_t kPlasterLooks[7] = {0xe6e0d2, 0xcfdbe3, 0xe3d2b4, 0xd3e0cc, 0xd9a58a, 0xe2c078, 0xf0eee8};
+        rgb = (wallMat[i] == WallMat::Brick ? kBrickLooks : wallMat[i] == WallMat::Plaster ? kPlasterLooks : kConcreteLooks)[look - 1];
+    }
+    if (wallTint[i] & kTintStep) {
+        mat = kConcrete;
+        // Alternate treads a shade apart, so a flight reads as steps even from straight above.
+        rgb = ((r.x + r.y) / std::max(1, std::min(r.width, r.height)) & 1) ? 0xb6b2a8 : 0x96928a;
+    }
+}
 
-    auto wallLook = [&](size_t i, Mat& mat, uint32_t& rgb) {
-        const IRect& r = walls[i];
-        const uint32_t h = hash2(static_cast<int>(i), r.x + r.y * 7);
-        mat = wallMat[i] == WallMat::Brick ? kBrick : wallMat[i] == WallMat::Plaster ? kPlaster : kConcrete;
-        rgb = wallMat[i] == WallMat::Brick ? pickColour(kBricks, 4, h)
-            : wallMat[i] == WallMat::Plaster ? pickColour(kPlasters, 4, h) : pickColour(kConcretes, 3, h);
-        // A building's outer shell carries its look: one colour of its material for the whole building, so it
-        // reads as one building and differs from the one next door (pieces without a look keep a shade by hash).
-        const int look = wallTint[i] & kTintLook;
-        if (look && !(wallTint[i] & kTintStep)
-            && (wallMat[i] == WallMat::Brick || wallMat[i] == WallMat::Plaster || wallMat[i] == WallMat::Concrete)) {
-            // red, dark red, orange, buff, grey, brown, whitewashed
-            static const uint32_t kBrickLooks[7] = {0xa4513b, 0x7e3d2e, 0xb8704e, 0xc9a36a, 0x8d8780, 0x7a5240, 0xd6cfc2};
-            // light, mid, warm, green-grey, blue-grey, dark, pale
-            static const uint32_t kConcreteLooks[7] = {0xbdb9af, 0xa29e94, 0xc6b9a2, 0x9fa898, 0x98a3ad, 0x85827c, 0xd2cec4};
-            // cream, pale blue, sand, pale green, terracotta, ochre, white
-            static const uint32_t kPlasterLooks[7] = {0xe6e0d2, 0xcfdbe3, 0xe3d2b4, 0xd3e0cc, 0xd9a58a, 0xe2c078, 0xf0eee8};
-            rgb = (wallMat[i] == WallMat::Brick ? kBrickLooks : wallMat[i] == WallMat::Plaster ? kPlasterLooks : kConcreteLooks)[look - 1];
-        }
-        if (wallTint[i] & kTintStep) {
-            mat = kConcrete;
-            // Alternate treads a shade apart, so a flight reads as steps even from straight above.
-            rgb = ((r.x + r.y) / std::max(1, std::min(r.width, r.height)) & 1) ? 0xb6b2a8 : 0x96928a;
-        }
-    };
-    for (size_t i = 0; i < walls.size(); i++) {
-        const float hgt = wallHeight[i];
-        if (hgt <= 0 || (wallTint[i] & kTintVoid)) {
-            continue;   // the open air round an upper floor is not drawn
-        }
-        const IRect& r = walls[i];
-        const float x0 = static_cast<float>(r.x), y0 = static_cast<float>(r.y);
-        const float x1 = static_cast<float>(r.x + r.width), y1 = static_cast<float>(r.y + r.height);
-        const float cxw = (x0 + x1) * 0.5f, cyw = (y0 + y1) * 0.5f;
-        const bool alongX = r.width >= r.height;
-        const uint8_t tint = wallTint[i];
-        const bool full = hgt > 0.99f;
-        // While the real floor above is drawn (seen up the stairwell), it stands in for this building's upper storey.
-        // (So does an upper floor drawn for real from the street: refreshUpperMeshes.)
-        const bool upperReal = (tint & kTintStorey) && upperDrawnOver(r.x + r.width / 2.0, r.y + r.height / 2.0);
-        const bool storey = full && (tint & kTintStorey) && !upperReal && !(otherDz > 0 && otherLevel > 0 && levels[static_cast<size_t>(otherLevel)].kind == 1
-                                                              && levels[static_cast<size_t>(otherLevel)].footprint.contains(r.x + r.width / 2, r.y + r.height / 2));
-        float top = hgt * kH;
-        if (storey) {
-            top = 2 * kH;
-        }
-        const int idx = static_cast<int>(i);
+struct Game::WallMeshBuilder {
+    const Game& game;
+    w3d::MeshData& m;
+    size_t i;
+    const IRect& r = game.walls[i];
+    float hgt = game.wallHeight[i];
+    uint8_t tint = game.wallTint[i];
+    float x0 = static_cast<float>(r.x), y0 = static_cast<float>(r.y);
+    float x1 = static_cast<float>(r.x + r.width), y1 = static_cast<float>(r.y + r.height);
+    float cxw = (x0 + x1) * 0.5f, cyw = (y0 + y1) * 0.5f;
+    bool alongX = r.width >= r.height;
+    float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1;
+    int idx = static_cast<int>(i);
+    bool full = hgt > 0.99f;
+    bool upperReal = (tint & kTintStorey) && game.upperDrawnOver(r.x + r.width / 2.0, r.y + r.height / 2.0);
+    bool storey = full && (tint & kTintStorey) && !upperReal &&
+                  !(game.otherDz > 0 && game.otherLevel > 0 && game.levels[game.otherLevel].kind == 1 &&
+                    game.levels[game.otherLevel].footprint.contains(r.x + r.width / 2, r.y + r.height / 2));
+    float top = storey ? 2 * kH : hgt * kH;
 
-        // A box given in along / across coordinates of this wall.
-        auto seg = [&](float a0, float a1, float z0, float z1, uint32_t rgb, Mat mat, float grow = 0, float glow = 0) {
-            if (alongX) {
-                m.box(a0, y0 - grow, z0, a1, y1 + grow, z1, rgb, mat, glow);
-            } else {
-                m.box(x0 - grow, a0, z0, x1 + grow, a1, z1, rgb, mat, glow);
-            }
-        };
-        const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1;
+    bool scanned(const char* name, float x0, float y0, float z0, float x1, float y1, float z1, bool solidOnly = false) const {
+        using namespace w3d;
+        const float dx = (x0 + x1) * 0.5f - static_cast<float>(game.player.x);
+        const float dy = (y0 + y1) * 0.5f - static_cast<float>(game.player.y);
+        const float distance2 = dx * dx + dy * dy;
+        if (distance2 > 1000.0f * 1000.0f) return false; // distant silhouettes use the cheaper built-in mesh
+        const bool lod = distance2 > 350.0f * 350.0f;
+        return worldmodel::append(m, game.assetsDir + "/models/world/" + name + ".mdl", x0, y0, z0, x1, y1, z1, lod,
+                                  solidOnly);
+    }
 
+    void seg(float a0, float a1, float z0, float z1, uint32_t rgb, w3d::Mat mat, float grow = 0, float glow = 0) const {
+        using namespace w3d;
+        if (alongX) {
+            m.box(a0, y0 - grow, z0, a1, y1 + grow, z1, rgb, mat, glow);
+        } else {
+            m.box(x0 - grow, a0, z0, x1 + grow, a1, z1, rgb, mat, glow);
+        }
+    }
+
+    void appendPerimeter() const {
+        using namespace w3d;
         // Weathered chain-link panels rise above the low compound wall on the field approach.
         // Keep the concrete collision and its gaps intact. The world mesh is cached, so
         // all panels must be present even when the player starts far away.
-        const bool perimeter = compound.width > 0 && compound.height > 0 &&
-                wallMat[i] == WallMat::Concrete && std::fabs(hgt - 0.72f) < 0.01f &&
-                (alongX ? (r.y == compound.y || r.y + r.height == compound.y + compound.height)
-                        : (r.x == compound.x || r.x + r.width == compound.x + compound.width));
+        const bool perimeter = game.compound.width > 0 && game.compound.height > 0 &&
+                game.wallMat[i] == WallMat::Concrete && std::fabs(hgt - 0.72f) < 0.01f &&
+                (alongX ? (r.y == game.compound.y || r.y + r.height == game.compound.y + game.compound.height)
+                        : (r.x == game.compound.x || r.x + r.width == game.compound.x + game.compound.width));
         if (perimeter) {
             const int panels = std::max(1, static_cast<int>(std::ceil((A1 - A0) / 185.0f)));
             for (int k = 0; k < panels; ++k) {
@@ -698,723 +696,784 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
                 const float b = A0 + (A1 - A0) * (k + 1) / panels;
                 const float px = alongX ? (a + b) * 0.5f : cxw;
                 const float py = alongX ? cyw : (a + b) * 0.5f;
-                const float dx = px - static_cast<float>(player.x), dy = py - static_cast<float>(player.y);
+                const float dx = px - static_cast<float>(game.player.x), dy = py - static_cast<float>(game.player.y);
                 const bool lod = dx * dx + dy * dy > 350.0f * 350.0f;
                 const char* panel = alongX ? "chainlink_panel" : "chainlink_panel_y";
                 const float fz0 = top - 28.0f, fz1 = top + 137.0f;
                 const float inset = 2.0f;
-                worldmodel::append(m, assetsDir + "/models/world/" + panel + ".mdl",
+                worldmodel::append(m, game.assetsDir + "/models/world/" + panel + ".mdl",
                                    alongX ? a : x0 - inset, alongX ? y0 - inset : a, fz0,
                                    alongX ? b : x1 + inset, alongX ? y1 + inset : b, fz1, lod);
             }
         }
+    }
 
-        switch (wallMat[i]) {
-            case WallMat::Concrete:
-            case WallMat::Brick:
-            case WallMat::Plaster: {
-                Mat mat;
-                uint32_t rgb;
-                wallLook(i, mat, rgb);
-                if (!isWindowWall(idx)) {
-                    m.box(x0, y0, 0, x1, y1, top, rgb, mat);
-                } else {
-                    // Real window openings: wall pieces between them, a sill below and a lintel above each, a
-                    // frame and a centre bar, and glass in every pane that is still whole.
-                    const float zLow = static_cast<float>((1.0 - windows::kBottom) * kH);
-                    const float zHigh = static_cast<float>((1.0 - windows::kTop) * kH);
-                    const float W = static_cast<float>(windows::kWidth);
-                    const float fr = static_cast<float>(windows::kFrame);
-                    const windows::Row row = windowRow(idx);
-                    float cursor = A0;
-                    // Only whole windows (windows::rowFor keeps them clear of the ends); clipping stays as a guard.
-                    auto clipSeg = [&](float a0, float a1, float z0, float z1, uint32_t c, Mat mt, float grow = 0, float glow = 0) {
-                        a0 = std::max(a0, A0);
-                        a1 = std::min(a1, A1);
-                        if (a1 - a0 > 0.25f) {
-                            seg(a0, a1, z0, z1, c, mt, grow, glow);
-                        }
-                    };
-                    for (int k = 0; k < row.count; k++) {
-                        if (!row.has(k)) {
-                            continue;
-                        }
-                        const float ws = static_cast<float>(row.windowStart(k)), we = ws + W;
-                        clipSeg(cursor, ws, 0, top, rgb, mat);
-                        clipSeg(ws, we, 0, zLow, rgb, mat);
-                        clipSeg(ws, we, zHigh, top, rgb, mat);
-                        clipSeg(ws - 4, we + 4, zLow - 5, zLow + 0.5f, 0xd6d0c4, kConcrete, 4);   // stone sill
-                        clipSeg(ws, ws + fr, zLow, zHigh, 0xece8e0, kPlastic, 1);
-                        clipSeg(we - fr, we, zLow, zHigh, 0xece8e0, kPlastic, 1);
-                        clipSeg(ws + W / 2 - 3, ws + W / 2 + 3, zLow, zHigh, 0xece8e0, kPlastic, 0.5f);
-                        for (int pane = 0; pane < 2; pane++) {
-                            const int key = idx * 64 + k * 2 + pane;
-                            if (paneBroken(key)) {
-                                continue;
-                            }
-                            const float p0 = std::max(A0, pane == 0 ? ws + fr : ws + W / 2 + 3);
-                            const float p1 = std::min(A1, pane == 0 ? ws + W / 2 - 3 : we - fr);
-                            if (p1 - p0 < 0.25f) {
-                                continue;
-                            }
-                            const float lit = envLook.lampsOn && (hash2(key, 3) % 3 != 0) ? 0.55f : 0.0f;
-                            const uint32_t glass = lit > 0 ? 0xffd28a : 0x7d9ab4;
-                            // Thin sheet across the middle of the wall's thickness.
-                            const float mid = alongX ? (y0 + y1) * 0.5f : (x0 + x1) * 0.5f;
-                            if (alongX) {
-                                m.box(p0, mid - 1, zLow, p1, mid + 1, zHigh, glass, kGlass, lit);
-                            } else {
-                                m.box(mid - 1, p0, zLow, mid + 1, p1, zHigh, glass, kGlass, lit);
-                            }
-                        }
-                        // The upper storey: windows set into the wall face above (no opening behind them).
-                        if (storey) {
-                            const float u0 = kH + zLow, u1 = kH + zHigh;
-                            clipSeg(ws - 4, we + 4, u0 - 5, u0, 0xd6d0c4, kConcrete, 4);
-                            const float lit = envLook.lampsOn && (hash2(k, idx) % 2 == 0) ? 0.5f : 0.0f;
-                            clipSeg(ws + fr, we - fr, u0, u1, lit > 0 ? 0xffd28a : 0x7d9ab4, kGlass, 1.0f, lit);
-                            clipSeg(ws, ws + fr, u0, u1, 0xece8e0, kPlastic, 1.5f);
-                            clipSeg(we - fr, we, u0, u1, 0xece8e0, kPlastic, 1.5f);
-                            clipSeg(ws + W / 2 - 3, ws + W / 2 + 3, u0, u1, 0xece8e0, kPlastic, 1.5f);
-                        }
-                        cursor = std::min(we, A1);
+    void appendFacade() const {
+        using namespace w3d;
+        Mat mat;
+        uint32_t rgb;
+        game.wallLook(i, mat, rgb);
+        if (!game.isWindowWall(idx)) {
+            m.box(x0, y0, 0, x1, y1, top, rgb, mat);
+        } else {
+            // Real window openings: wall pieces between them, a sill below and a lintel above each, a
+            // frame and a centre bar, and glass in every pane that is still whole.
+            const float zLow = static_cast<float>((1.0 - windows::kBottom) * kH);
+            const float zHigh = static_cast<float>((1.0 - windows::kTop) * kH);
+            const float W = static_cast<float>(windows::kWidth);
+            const float fr = static_cast<float>(windows::kFrame);
+            const windows::Row row = game.windowRow(idx);
+            float cursor = A0;
+            // Only whole windows (windows::rowFor keeps them clear of the ends); clipping stays as a guard.
+            auto clipSeg = [&](float a0, float a1, float z0, float z1, uint32_t c, Mat mt, float grow = 0, float glow = 0) {
+                a0 = std::max(a0, A0);
+                a1 = std::min(a1, A1);
+                if (a1 - a0 > 0.25f) {
+                    seg(a0, a1, z0, z1, c, mt, grow, glow);
+                }
+            };
+            for (int k = 0; k < row.count; k++) {
+                if (!row.has(k)) {
+                    continue;
+                }
+                const float ws = static_cast<float>(row.windowStart(k)), we = ws + W;
+                clipSeg(cursor, ws, 0, top, rgb, mat);
+                clipSeg(ws, we, 0, zLow, rgb, mat);
+                clipSeg(ws, we, zHigh, top, rgb, mat);
+                clipSeg(ws - 4, we + 4, zLow - 5, zLow + 0.5f, 0xd6d0c4, kConcrete, 4);   // stone sill
+                clipSeg(ws, ws + fr, zLow, zHigh, 0xece8e0, kPlastic, 1);
+                clipSeg(we - fr, we, zLow, zHigh, 0xece8e0, kPlastic, 1);
+                clipSeg(ws + W / 2 - 3, ws + W / 2 + 3, zLow, zHigh, 0xece8e0, kPlastic, 0.5f);
+                for (int pane = 0; pane < 2; pane++) {
+                    const int key = idx * 64 + k * 2 + pane;
+                    if (game.paneBroken(key)) {
+                        continue;
                     }
-                    clipSeg(cursor, A1, 0, top, rgb, mat);
-                }
-                if (storey || (full && upperReal)) {
-                    seg(A0, A1, kH - 4, kH + 6, 0xcfc6b4, kConcrete, 4);   // belt course between the storeys
-                }
-                if (full && !(tint & kTintStep)) {
-                    addFacadeDetail(m, i, rgb, top, storey);
-                }
-                if (full && !(tint & kTintStep)) {
-                    seg(A0, A1, top - 5, top, wallMat[i] == WallMat::Plaster ? 0xf2efe8 : 0xcfc6b4, kConcrete, 2);   // coping
-                }
-                // Skirting along the foot of a wall and, on plaster, a few notices and a picture rail: rooms less bare.
-                if (full && !(tint & kTintStep) && (A1 - A0) > 24) {
-                    seg(A0, A1, 0, 5, wallMat[i] == WallMat::Brick ? 0x6a4a3c : 0x7a7870, kConcrete, 0.6f);
-                    if (wallMat[i] == WallMat::Plaster && !isWindowWall(idx) && outdoorFace(i) == 0) {   // (room dressing: not on a facade)
-                        seg(A0, A1, top - 12, top - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
-                        seg(A0, A1, top - 4, top, 0xebe7df, kPlaster, 1.4f);            // crown moulding
-                        seg(A0, A1, top - 5.2f, top - 4, 0xd8d3c8, kPlaster, 0.8f);
-                        // Power sockets low on the wall, a light switch near each end.
-                        {
-                            const float len0 = A1 - A0;
-                            const int sockets = static_cast<int>(len0 / 130);
-                            for (int k = 0; k < sockets; k++) {
-                                const float at = A0 + len0 * (k + 0.5f) / std::max(1, sockets);
-                                seg(at - 2.4f, at + 2.4f, 9, 13.5f, 0xf2f0ea, kPlastic, 0.45f);
-                                seg(at - 1.6f, at - 0.9f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
-                                seg(at + 0.9f, at + 1.6f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
-                            }
-                            if (len0 > 60) {
-                                const float sw = (hash2(idx, 29) & 1) ? A0 + 12 : A1 - 12;
-                                seg(sw - 2, sw + 2, top * 0.55f, top * 0.55f + 5, 0xf2f0ea, kPlastic, 0.45f);
-                                seg(sw - 0.7f, sw + 0.7f, top * 0.55f + 1.4f, top * 0.55f + 3.6f, 0xd8d6d0, kPlastic, 0.6f);
-                            }
-                        }
-                        const float len = A1 - A0;
-                        const uint32_t hp = hash2(idx, 313);
-                        static const uint32_t kPoster[] = {0xc24a3a, 0x3a6cb0, 0xe0b840, 0x4a9a5a, 0xe8e4d8};
-                        const int count = len > 260 ? 3 : len > 140 ? 2 : len > 70 ? 1 : 0;
-                        for (int k = 0; k < count; k++) {
-                            const uint32_t hq = hash2(idx * 11 + k, 7);
-                            if ((hq & 3) == 0) {
-                                continue;
-                            }
-                            const float at = A0 + len * (k + 0.5f) / count + static_cast<float>((hq >> 4) & 15) - 7;
-                            const float pw = 9 + static_cast<float>((hq >> 8) & 7), ph = 13 + static_cast<float>((hq >> 12) & 7);
-                            const float pz = top * 0.42f + static_cast<float>((hp >> (k * 3)) & 7);
-                            seg(at - pw / 2 - 0.8f, at + pw / 2 + 0.8f, pz - 0.8f, pz + ph + 0.8f, 0x2e2a26, kPlastic, 0.35f);   // frame
-                            seg(at - pw / 2, at + pw / 2, pz, pz + ph, kPoster[(hq >> 16) % 5], kPlastic, 0.55f);
-                            seg(at - pw / 2 + 2, at + pw / 2 - 2, pz + ph * 0.5f, pz + ph - 2, 0xf0ece0, kPlastic, 0.7f);
-                        }
+                    const float p0 = std::max(A0, pane == 0 ? ws + fr : ws + W / 2 + 3);
+                    const float p1 = std::min(A1, pane == 0 ? ws + W / 2 - 3 : we - fr);
+                    if (p1 - p0 < 0.25f) {
+                        continue;
                     }
-                }
-                break;
-            }
-            case WallMat::Container: {
-                if ((tint & kTintSiteCabin) &&
-                    worldmodel::append(m, assetsDir + "/models/world/site_cabin.mdl", x0, y0, 0, x1, y1, top, false)) break;
-                const uint32_t cc = pickColour(kContainers, 5, tint % 5);
-                m.box(x0, y0, 0, x1, y1, top, cc, kCorrugated);
-                m.box(x0 - 1, y0 - 1, top - 4, x1 + 1, y1 + 1, top + 0.5f, 0x3a3c40, kDiamond);
-                m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 4, 0x34363a, kPlastic);   // base rail
-                // Corner castings and the door end's locking rods and handles.
-                for (int c = 0; c < 4; c++) {
-                    const float px = (c & 1) ? x1 - 5 : x0 - 1, py = (c & 2) ? y1 - 5 : y0 - 1;
-                    m.box(px, py, 0, px + 6, py + 6, top, shade32(cc, 0.62f), kPlastic);
-                }
-                {
-                    const float endA = alongX ? x1 : y1;   // the door end
-                    for (int k = 0; k < 4; k++) {
-                        const float off = (alongX ? (y1 - y0) : (x1 - x0)) * (0.2f + 0.2f * k);
-                        const float rod = (alongX ? y0 : x0) + off;
-                        if (alongX) {
-                            m.box(endA, rod - 0.8f, 6, endA + 1.2f, rod + 0.8f, top - 6, 0xaeb2b6, kPlastic);
-                            m.box(endA, rod - 2.5f, top * 0.42f, endA + 2.2f, rod + 2.5f, top * 0.42f + 3, 0x7a7e84, kPlastic);
-                        } else {
-                            m.box(rod - 0.8f, endA, 6, rod + 0.8f, endA + 1.2f, top - 6, 0xaeb2b6, kPlastic);
-                            m.box(rod - 2.5f, endA, top * 0.42f, rod + 2.5f, endA + 2.2f, top * 0.42f + 3, 0x7a7e84, kPlastic);
-                        }
-                    }
-                }
-                break;
-            }
-            case WallMat::Crate:
-                if (scanned((idx & 3) == 0 ? "plastic_crate_01" :
-                            (idx & 1) ? "wooden_crate_01" : "wooden_crate_02",
-                            x0, y0, 0, x1, y1, top)) break;
-                m.box(x0, y0, 0, x1, y1, top, 0xb57d45, kPlanks);
-                m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 6, 0x7c5430, kPlanks);
-                m.box(x0 - 1, y0 - 1, top - 6, x1 + 1, y1 + 1, top + 0.5f, 0x7c5430, kPlanks);
-                // Corner posts and a middle batten on each face, so it reads as a nailed frame.
-                for (int c = 0; c < 4; c++) {
-                    const float px = (c & 1) ? x1 - 3 : x0 - 1, py = (c & 2) ? y1 - 3 : y0 - 1;
-                    m.box(px, py, 6, px + 4, py + 4, top - 6, 0x7c5430, kPlanks);
-                }
-                m.box(x0 - 0.8f, y0 - 0.8f, top * 0.5f - 2, x1 + 0.8f, y1 + 0.8f, top * 0.5f + 2, 0x8e623a, kPlanks);
-                break;
-            case WallMat::Car: {
-                MeshData car;
-                const bool wreck = i < wallHp.size() && wallHp[i] < 0;
-                if (tint & kTintTruck) {
-                    if (!wreck && worldmodel::append(m, assetsDir + "/models/world/" +
-                        std::string(alongX ? "cargo_truck.mdl" : "cargo_truck_y.mdl"), x0, y0, 0, x1, y1, top, false)) break;
-                    truckBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top);
-                } else {
-                    carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top,
-                            wreck ? 0x1c1b1a : pickColour(kCars, 5, (tint & 7) % 5),
-                            (tint & kTintCarGlassOut) != 0);
-                }
-                placeMesh(m, car, cxw, cyw, alongX ? 0.0f : 1.5707963f);
-                break;
-            }
-            case WallMat::Sandbag:
-            {
-                // Courses of rounded bags laid in a running bond over a core box.
-                const float thick = alongX ? y1 - y0 : x1 - x0;
-                m.box(x0 + 1, y0 + 1, 0, x1 - 1, y1 - 1, top, 0xa89462, kFabric);
-                const int courses = std::max(1, static_cast<int>(top / 9.0f));
-                const float ch = top / courses, bagL = 22;
-                for (int c = 0; c < courses; c++) {
-                    const float start = A0 - ((c & 1) ? bagL * 0.5f : 0.0f);
-                    for (float a = start; a < A1; a += bagL) {
-                        const float a0 = std::max(a, A0), a1 = std::min(a + bagL, A1);
-                        if (a1 - a0 < 3) {
-                            continue;
-                        }
-                        const uint32_t hb = hash2(static_cast<int>(a) + c * 17, idx);
-                        const float sh = 0.92f + 0.14f * ((hb & 7) / 7.0f);
-                        const float am = (a0 + a1) * 0.5f, rl = (a1 - a0) * 0.5f;
-                        const float cz = (c + 0.5f) * ch;
-                        if (alongX) {
-                            m.ellipsoid(am, cyw, cz, rl, thick * 0.5f + 0.6f, ch * 0.62f, 8, 5, shade32(0xb39c6c, sh), kFabric);
-                        } else {
-                            m.ellipsoid(cxw, am, cz, thick * 0.5f + 0.6f, rl, ch * 0.62f, 8, 5, shade32(0xb39c6c, sh), kFabric);
-                        }
-                    }
-                }
-                if (tint >= 1 && tint <= 4) {
-                    // The front wall of a machine-gun nest (Game::buildNests): a gun on a low tripod on top, its barrel
-                    // pointing out (tint - 1: 0 east, 1 south, 2 west, 3 north).
-                    const int dir = tint - 1;
-                    const float fx = dir == 0 ? 1.0f : dir == 2 ? -1.0f : 0.0f, fy = dir == 1 ? 1.0f : dir == 3 ? -1.0f : 0.0f;
-                    auto at = [&](float u0, float u1, float v0, float v1, float z0, float z1, uint32_t rgb) {
-                        const float ax = cxw + fx * u0 - fy * v0, ay = cyw + fy * u0 + fx * v0;
-                        const float bx = cxw + fx * u1 - fy * v1, by = cyw + fy * u1 + fx * v1;
-                        m.box(std::min(ax, bx), std::min(ay, by), z0, std::max(ax, bx), std::max(ay, by), z1, rgb, kPlastic);
-                    };
-                    const uint32_t steel = 0x222326, olive = 0x4a5234;
-                    at(-6, 6, -5, -4, top, top + 7, steel);                    // tripod legs
-                    at(-6, 6, 4, 5, top, top + 7, steel);
-                    at(-14, 10, -3, 3, top + 7, top + 13, steel);              // receiver
-                    at(-12, -2, -10, -3, top + 4, top + 11, olive);            // ammo box
-                    at(10, 38, -1.2f, 1.2f, top + 9, top + 11.4f, steel);      // barrel
-                    at(-22, -14, -2, 2, top + 6, top + 11, steel);             // stock
-                }
-                break;
-            }
-            case WallMat::Desk: {
-                if (scanned((idx & 3) == 0 ? "woodentable_01" :
-                            (idx & 3) == 1 ? "schooldesk_01" : "metal_office_desk",
-                            x0, y0, 0, x1, y1, top)) break;
-                const float legs = 4;
-                m.box(x0, y0, top - 5, x1, y1, top, 0xa57b4f, kPlanks, 0, false);
-                m.box(x0 - 0.5f, y0 - 0.5f, top - 1.2f, x1 + 0.5f, y1 + 0.5f, top, 0xb88c5c, kPlanks, 0, false);   // edge band
-                m.box(x0 + 2, y0 + 2, 0, x0 + 2 + legs, y0 + 2 + legs, top - 5, 0x3c3c40, kPlastic);
-                m.box(x1 - 2 - legs, y0 + 2, 0, x1 - 2, y0 + 2 + legs, top - 5, 0x3c3c40, kPlastic);
-                m.box(x0 + 2, y1 - 2 - legs, 0, x0 + 2 + legs, y1 - 2, top - 5, 0x3c3c40, kPlastic);
-                m.box(x1 - 2 - legs, y1 - 2 - legs, 0, x1 - 2, y1 - 2, top - 5, 0x3c3c40, kPlastic);
-                if (alongX) {
-                    m.box(x1 - (x1 - x0) * 0.3f, y0 + 4, 0, x1 - 4, y1 - 4, top - 5, 0x55565a, kPlastic);
-                } else {
-                    m.box(x0 + 4, y1 - (y1 - y0) * 0.3f, 0, x1 - 4, y1 - 4, top - 5, 0x55565a, kPlastic);
-                }
-                // Drawer fronts with handles on the pedestal.
-                {
-                    const float pLen = (alongX ? x1 - x0 : y1 - y0) * 0.3f;
-                    const float pa0 = (alongX ? x1 : y1) - pLen, pa1 = (alongX ? x1 : y1) - 4;
-                    for (int d = 0; d < 3; d++) {
-                        const float dz0 = 3 + d * (top - 11) / 3.0f, dz1 = dz0 + (top - 11) / 3.0f - 1.2f;
-                        const float hm = (pa0 + pa1) * 0.5f, hz = (dz0 + dz1) * 0.5f;
-                        if (alongX) {
-                            m.box(pa0 + 2, y0 + 3.2f, dz0, pa1 - 2, y0 + 4.4f, dz1, 0x6a6c70, kPlastic);
-                            m.box(hm - 3, y0 + 2.4f, hz - 0.6f, hm + 3, y0 + 3.4f, hz + 0.6f, 0xc4c6ca, kPlastic);
-                        } else {
-                            m.box(x0 + 3.2f, pa0 + 2, dz0, x0 + 4.4f, pa1 - 2, dz1, 0x6a6c70, kPlastic);
-                            m.box(x0 + 2.4f, hm - 3, hz - 0.6f, x0 + 3.4f, hm + 3, hz + 0.6f, 0xc4c6ca, kPlastic);
-                        }
-                    }
-                }
-                // Things on the desk: a monitor on a foot, a keyboard, a paper stack and a mug (varies by desk).
-                {
-                    const uint32_t hb = hash2(idx, 77);
-                    const float u0 = alongX ? x0 : y0, u1 = alongX ? x1 : y1, w0 = alongX ? y0 : x0, w1 = alongX ? y1 : x1;
-                    const float um = u0 + (u1 - u0) * (0.25f + 0.2f * ((hb & 3) / 3.0f)), wm = (w0 + w1) * 0.5f;
-                    auto on = [&](float ua0, float wa0, float za0, float ua1, float wa1, float za1, uint32_t c, Mat mt) {
-                        if (alongX) {
-                            m.box(ua0, wa0, za0, ua1, wa1, za1, c, mt, 0, false);
-                        } else {
-                            m.box(wa0, ua0, za0, wa1, ua1, za1, c, mt, 0, false);
-                        }
-                    };
-                    if (w1 - w0 > 30 && (hb & 12) != 12) {
-                        on(um - 1.5f, wm - 3, top, um + 1.5f, wm + 3, top + 1.2f, 0x2a2b2e, kPlastic);   // foot
-                        on(um - 0.8f, wm - 0.8f, top + 1, um + 0.8f, wm + 0.8f, top + 5, 0x2a2b2e, kPlastic);   // neck
-                        on(um - 1, wm - 8, top + 4, um + 1, wm + 8, top + 14, 0x1a1c20, kPlastic);   // screen
-                        on(um - 1.2f, wm - 8.8f, top + 3.4f, um - 0.9f, wm + 8.8f, top + 14.6f, 0x2e3036, kPlastic);   // bezel
-                        on(um + 6, wm - 6, top, um + 11, wm + 6, top + 0.9f, 0x3a3c40, kPlastic);   // keyboard
-                    }
-                    if ((hb & 48) != 0 && u1 - u0 > 50) {
-                        const float pu = u0 + (u1 - u0) * 0.78f;
-                        on(pu, wm - 3, top, pu + 5, wm + 3, top + 1.4f, 0xe8e6de, kPlastic);   // paper
-                        on(pu + 8, wm + 3, top, pu + 11, wm + 6, top + 4, 0xc23a30, kPlastic);   // mug
-                    }
-                }
-                break;
-            }
-            case WallMat::Planter:
-                if (scanned((idx & 1) ? "planter_box_01" : "planter_box_02",
-                            x0, y0, 0, x1, y1, top * 0.8f)) {
-                    // The scan provides the container; keep foliage above its collision height.
-                    const float rr = std::min(x1 - x0, y1 - y0) * 0.32f;
-                    for (float a = A0 + 12; a < A1 - 8; a += 24) {
-                        if (alongX) m.ellipsoid(a, cyw, top * 0.95f, rr, rr, top * 0.25f, 8, 5, 0x4f8f3a, kLeaves);
-                        else m.ellipsoid(cxw, a, top * 0.95f, rr, rr, top * 0.25f, 8, 5, 0x4f8f3a, kLeaves);
-                    }
-                    break;
-                }
-                m.box(x0, y0, 0, x1, y1, top * 0.8f, 0xb0a99c, kConcrete);
-                m.box(x0 - 1, y0 - 1, top * 0.74f, x1 + 1, y1 + 1, top * 0.8f, 0xc6c0b4, kConcrete);   // coping
-                m.box(x0 + 3, y0 + 3, top * 0.8f, x1 - 3, y1 - 3, top * 0.84f, 0x4a3a2a, kGravel);   // soil
-                // A bank of rounded foliage, a few lumps of different size.
-                {
-                    const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
-                    const int lumps = std::max(1, static_cast<int>(wlen / 24));
-                    for (int k = 0; k < lumps; k++) {
-                        const uint32_t hb = hash2(idx * 5 + k, 91);
-                        const float ac = A0 + wlen * (k + 0.5f) / lumps;
-                        const float rr = thick * (0.36f + 0.12f * ((hb & 7) / 7.0f)), hh = top * (0.28f + 0.14f * (((hb >> 3) & 7) / 7.0f));
-                        const uint32_t leaf = ((hb >> 6) & 1) ? 0x4f8f3a : 0x5f9f44;
-                        if (alongX) {
-                            m.ellipsoid(ac, cyw, top * 0.84f + hh * 0.5f, rr * 1.15f, rr, hh, 8, 5, leaf, kLeaves);
-                        } else {
-                            m.ellipsoid(cxw, ac, top * 0.84f + hh * 0.5f, rr, rr * 1.15f, hh, 8, 5, leaf, kLeaves);
-                        }
-                    }
-                }
-                break;
-            case WallMat::Barrier:
-            {
-                if (std::max(x1 - x0, y1 - y0) < 180 && top < 70 &&
-                    scanned("concrete_road_barrier", x0, y0, 0, x1, y1, top)) break;
-                // Sloped faces: a foot, a haunch and a narrower top (inset across the barrier's thin side).
-                const float t = alongX ? y1 - y0 : x1 - x0, sh = t * 0.18f, tp = t * 0.3f;
-                m.box(x0, y0, 0, x1, y1, top * 0.18f, 0xc2beb4, kConcrete);
-                const float lo = top * 0.18f, mid = top * 0.55f;
-                auto slope = [&](float zA, float zB, float inA, float inB) {
-                    const float ax = alongX ? 0 : 1, ay = alongX ? 1 : 0;
-                    const float c[8][3] = {{x0 + ax * inA, y0 + ay * inA, zA}, {x1 - ax * inA, y0 + ay * inA, zA},
-                                           {x1 - ax * inA, y1 - ay * inA, zA}, {x0 + ax * inA, y1 - ay * inA, zA},
-                                           {x0 + ax * inB, y0 + ay * inB, zB}, {x1 - ax * inB, y0 + ay * inB, zB},
-                                           {x1 - ax * inB, y1 - ay * inB, zB}, {x0 + ax * inB, y1 - ay * inB, zB}};
-                    hexa(m, c, 0xc2beb4, kConcrete);
-                };
-                slope(lo, mid, 0, sh);
-                slope(mid, top, sh, tp);
-                m.box(x0 + (alongX ? 0 : sh * 0.8f), y0 + (alongX ? sh * 0.8f : 0), top * 0.42f, x1 - (alongX ? 0 : sh * 0.8f),
-                      y1 - (alongX ? sh * 0.8f : 0), top * 0.52f, 0xe2a62a, kPlastic);   // hazard stripe
-                break;
-            }
-            case WallMat::Lamp: {
-                const bool on = envLook.lampsOn && !(wallLight[i] >= 0 && lights[static_cast<size_t>(wallLight[i])].broken);
-                if (tint & 1) {
-                    // A floodlight mast: a thicker pole on a footing, a cross arm with two square lamp heads.
-                    m.box(cxw - 9, cyw - 9, 0, cxw + 9, cyw + 9, 6, 0x9a968c, kConcrete);
-                    m.cylinder(cxw, cyw, 6, top, 5.0f, 12, 0x5a5c60, kPlastic);
-                    m.box(cxw - 22, cyw - 3, top - 3, cxw + 22, cyw + 3, top + 1, 0x4a4c50, kPlastic);
-                    for (float sx : {-14.0f, 14.0f}) {
-                        m.box(cxw + sx - 8, cyw - 8, top + 1, cxw + sx + 8, cyw + 8, top + 13, 0x34363a, kPlastic);
-                        m.box(cxw + sx - 6.5f, cyw - 6.5f, top + 0.4f, cxw + sx + 6.5f, cyw + 6.5f, top + 1.2f,
-                              on ? 0xf4f6ff : 0xd8d8cc, kPlastic, on ? 1.0f : 0.0f, false);
-                    }
-                    break;
-                }
-                if (scanned("street_lamp_01", x0, y0, 0, x1, y1, top)) {
-                    if (on) m.box(cxw - 8, cyw - 8, top - 4, cxw + 8, cyw + 8, top + 2,
-                                  0xffe6a8, kPlastic, 0.8f);
-                    break;
-                }
-                m.cylinder(cxw, cyw, 0, top, 3.5f, 10, 0x46484e, kPlastic);
-                m.box(cxw - 10, cyw - 10, top - 2, cxw + 10, cyw + 10, top + 4, 0x3a3c42, kPlastic);
-                m.box(cxw - 8, cyw - 8, top - 5, cxw + 8, cyw + 8, top - 2, on ? 0xffe6a8 : 0xd8d8cc, kPlastic, on ? 1.0f : 0.0f,
-                      false);
-                break;
-            }
-            case WallMat::Barrel: {
-                if (scanned(materials::explosive(WallMat::Barrel, tint) ? "barrel_01" :
-                            (idx & 1) ? "barrel_02" : "barrel_03",
-                            x0, y0, 0, x1, y1, top)) break;
-                const uint32_t c = pickColour(kDrums, 5, tint % 5);
-                const float rad = std::min(x1 - x0, y1 - y0) * 0.48f;
-                m.cylinder(cxw, cyw, 0, top, rad, 20, c, kPlastic);
-                if (materials::explosive(WallMat::Barrel, tint)) {
-                    m.cylinder(cxw, cyw, top * 0.27f, top * 0.41f, rad + 0.4f, 20, 0xf0c430, kPlastic);
-                }
-                for (float hz : {0.16f, 0.5f, 0.84f}) {
-                    m.cylinder(cxw, cyw, top * hz - 1.5f, top * hz + 1.5f, rad + 0.8f, 20, 0x505258, kPlastic);
-                }
-                // Rolled rims at both ends, a lid with two bungs.
-                m.frustum(cxw, cyw, top - 1.5f, top + 1.2f, rad + 0.9f, rad + 0.3f, 20, 0x5c5e64, kPlastic);
-                m.frustum(cxw, cyw, 0.3f, 2.0f, rad + 0.9f, rad + 0.9f, 20, 0x5c5e64, kPlastic);
-                m.cylinder(cxw - rad * 0.4f, cyw, top + 0.2f, top + 1.6f, rad * 0.14f, 8, 0x2a2b2e, kPlastic);
-                m.cylinder(cxw + rad * 0.3f, cyw + rad * 0.2f, top + 0.2f, top + 1.4f, rad * 0.1f, 8, 0x2a2b2e, kPlastic);
-                break;
-            }
-            case WallMat::Dumpster: {
-                const uint32_t c = (tint & 1) ? 0x2e5288 : 0x2f6e40;
-                m.box(x0, y0, 6, x1, y1, top - 5, c, kCorrugated);
-                m.box(x0 + 3, y0 + 3, 2, x1 - 3, y1 - 3, 6.5f, 0x1e2022, kPlastic);   // chassis
-                m.box(x0 - 2, y0 - 2, top - 5, x1 + 2, y1 + 2, top - 1, 0x222426, kPlastic);   // lid rim
-                m.box(x0 - 1, y0 - 1, top - 1.2f, x1 + 1, y1 + 1, top, 0x2b2d30, kDiamond);
-                // Fork pockets on the sides, wheels under the corners.
-                for (float fa : {0.22f, 0.78f}) {
-                    const float at = A0 + (A1 - A0) * fa;
-                    seg(at - 4, at + 4, 8, 14, 0x161719, kPlastic, 0.8f);
-                }
-                for (int wv = 0; wv < 4; wv++) {
-                    const float wa = (wv & 1) ? A1 - 6 : A0 + 6, wc = (wv & 2) ? (alongX ? y1 : x1) - 2 : (alongX ? y0 : x0) + 2;
+                    const float lit = game.envLook.lampsOn && (hash2(key, 3) % 3 != 0) ? 0.55f : 0.0f;
+                    const uint32_t glass = lit > 0 ? 0xffd28a : 0x7d9ab4;
+                    // Thin sheet across the middle of the wall's thickness.
+                    const float mid = alongX ? (y0 + y1) * 0.5f : (x0 + x1) * 0.5f;
                     if (alongX) {
-                        m.wheel(wa, wc, 3.2f, 3.2f, 1.4f, true, 10, 0x111214, kRubber);
+                        m.box(p0, mid - 1, zLow, p1, mid + 1, zHigh, glass, kGlass, lit);
                     } else {
-                        m.wheel(wc, wa, 3.2f, 3.2f, 1.4f, false, 10, 0x111214, kRubber);
+                        m.box(mid - 1, p0, zLow, mid + 1, p1, zHigh, glass, kGlass, lit);
                     }
                 }
-                break;
+                // The upper storey: windows set into the wall face above (no opening behind them).
+                if (storey) {
+                    const float u0 = kH + zLow, u1 = kH + zHigh;
+                    clipSeg(ws - 4, we + 4, u0 - 5, u0, 0xd6d0c4, kConcrete, 4);
+                    const float lit = game.envLook.lampsOn && (hash2(k, idx) % 2 == 0) ? 0.5f : 0.0f;
+                    clipSeg(ws + fr, we - fr, u0, u1, lit > 0 ? 0xffd28a : 0x7d9ab4, kGlass, 1.0f, lit);
+                    clipSeg(ws, ws + fr, u0, u1, 0xece8e0, kPlastic, 1.5f);
+                    clipSeg(we - fr, we, u0, u1, 0xece8e0, kPlastic, 1.5f);
+                    clipSeg(ws + W / 2 - 3, ws + W / 2 + 3, u0, u1, 0xece8e0, kPlastic, 1.5f);
+                }
+                cursor = std::min(we, A1);
             }
-            case WallMat::Hedge:
-            {
-                const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
-                if (tint == 1) {
-                    // Field scrub: a low dark mass rooted in the ground, woody stems rising out of it, a crown of
-                    // leaves on each stem and leaf cards breaking up the outline. (It used to be balls of leaves
-                    // with nothing under them: the bush hung in the air over its own shadow.)
-                    const float rx = (x1 - x0) * 0.5f, ry = (y1 - y0) * 0.5f;
-                    m.ellipsoid(cxw, cyw, top * 0.20f, rx * 0.72f, ry * 0.72f, top * 0.30f,
-                                8, 4, 0x293b29, kLeaves);   // (its lower third is under the ground)
-                    for (int k = 0; k < 7; k++) {
-                        const uint32_t h = hash2(idx * 17 + k, 211);
-                        const float a = 6.2831853f * (k + ((h & 255) / 255.0f) * 0.5f) / 7.0f;
-                        const float d = 0.48f + (((h >> 8) & 255) / 255.0f) * 0.30f;
-                        const float x = cxw + std::cos(a) * rx * d;
-                        const float y = cyw + std::sin(a) * ry * d;
-                        const float crown = 0.40f + (((h >> 16) & 255) / 255.0f) * 0.27f;
-                        const uint32_t leaf = (h & 1) ? 0x3b5432 : ((h & 2) ? 0x52623b : 0x455c36);
-                        const float crx = rx * (0.37f + 0.12f * d), cry = ry * (0.37f + 0.12f * d);
-                        const float crz = top * (0.16f + 0.08f * d);
-                        // The stem: out of the ground near the middle, leaning out to its crown.
-                        const float p0[3] = {cxw + std::cos(a) * rx * 0.12f, cyw + std::sin(a) * ry * 0.12f, 0};
-                        const float p1[3] = {x, y, top * crown};
-                        if ((k & 1) == 0) {   // (every other crown: the rest are hidden behind the leaves anyway)
-                            m.limb(p0, p1, std::max(0.9f, rx * 0.035f), std::max(0.4f, rx * 0.015f), 3, 0x6a5a48, kBark);
-                        }
-                        m.ellipsoid(x, y, top * crown, crx, cry, crz, 7, 4, leaf, kLeaves);
-                        // Leaf cards standing out of the crown: a ragged edge instead of a smooth ball.
-                        for (int c = 0; c < 1; c++) {   // (one a crown: the world mesh has a triangle budget)
-                            const uint32_t hc = hash2(idx * 29 + k * 5 + c, 61);
-                            const float ca = a + (((hc & 255) / 255.0f) - 0.5f) * 1.2f;   // on the crown's outer side
-                            const float lift = (((hc >> 8) & 255) / 255.0f - 0.3f) * crz;
-                            const float s = std::max(4.0f, crx * 0.55f);
-                            const float cc[3] = {x + std::cos(ca) * crx * 0.85f, y + std::sin(ca) * cry * 0.85f,
-                                                 top * crown + lift};
-                            const float u[3] = {-std::sin(ca) * s, std::cos(ca) * s, 0};
-                            const float v[3] = {std::cos(ca) * s * 0.35f, std::sin(ca) * s * 0.35f, s * 0.9f};
-                            m.card(cc, u, v, leaf);
-                        }
-                    }
-                    break;
-                }
-                m.box(x0, y0, 0, x1, y1, top * 0.28f, 0x2b4929, kLeaves);   // shaded interior, hidden by rounded foliage
-                // Its outside: leaf cards all over the sides and top, so the edge is leaves, not a box.
+            clipSeg(cursor, A1, 0, top, rgb, mat);
+        }
+        if (storey || (full && upperReal)) {
+            seg(A0, A1, kH - 4, kH + 6, 0xcfc6b4, kConcrete, 4);   // belt course between the storeys
+        }
+        if (full && !(tint & kTintStep)) {
+            game.addFacadeDetail(m, i, rgb, top, storey);
+        }
+        if (full && !(tint & kTintStep)) {
+            seg(A0, A1, top - 5, top, game.wallMat[i] == WallMat::Plaster ? 0xf2efe8 : 0xcfc6b4, kConcrete, 2);   // coping
+        }
+        // Skirting along the foot of a wall and, on plaster, a few notices and a picture rail: rooms less bare.
+        if (full && !(tint & kTintStep) && (A1 - A0) > 24) {
+            seg(A0, A1, 0, 5, game.wallMat[i] == WallMat::Brick ? 0x6a4a3c : 0x7a7870, kConcrete, 0.6f);
+            if (game.wallMat[i] == WallMat::Plaster && !game.isWindowWall(idx) && game.outdoorFace(i) == 0) {   // (room dressing: not on a facade)
+                seg(A0, A1, top - 12, top - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
+                seg(A0, A1, top - 4, top, 0xebe7df, kPlaster, 1.4f);            // crown moulding
+                seg(A0, A1, top - 5.2f, top - 4, 0xd8d3c8, kPlaster, 0.8f);
+                // Power sockets low on the wall, a light switch near each end.
                 {
-                    const int n = std::max(2, static_cast<int>(wlen / 9));
-                    // Its two ends too (the bare core would show there).
-                    for (int e = 0; e < 2; e++) {
-                        const float ea = e == 0 ? A0 - 1.5f : A1 + 1.5f;
-                        for (int row = 0; row < 3; row++) {
-                            const float z = top * (0.14f + 0.27f * row);
-                            const float c[3] = {alongX ? ea : cxw, alongX ? cyw : ea, z};
-                            const float u[3] = {alongX ? 0 : thick * 0.6f, alongX ? thick * 0.6f : 0, 0};
-                            const float v[3] = {0, 0, 8.0f};
-                            m.card(c, u, v, 0x3d6535);
-                        }
+                    const float len0 = A1 - A0;
+                    const int sockets = static_cast<int>(len0 / 130);
+                    for (int k = 0; k < sockets; k++) {
+                        const float at = A0 + len0 * (k + 0.5f) / std::max(1, sockets);
+                        seg(at - 2.4f, at + 2.4f, 9, 13.5f, 0xf2f0ea, kPlastic, 0.45f);
+                        seg(at - 1.6f, at - 0.9f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
+                        seg(at + 0.9f, at + 1.6f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
                     }
-                    for (int k = 0; k < n; k++) {
-                        const float ac = A0 + wlen * (k + 0.5f) / n;
-                        for (int side = -1; side <= 1; side += 2) {
-                            for (int row = 0; row < 3; row++) {
-                                const uint32_t hb = hash2(idx * 7 + k * 5 + row, 41 + side);
-                                const float off = thick * 0.5f + 1.5f + ((hb & 15) / 15.0f) * 2.5f;
-                                const float z = top * (0.14f + 0.27f * row) + ((hb >> 4) & 15) * 0.6f;
-                                const float s = 7.5f + ((hb >> 8) & 7) * 0.6f;
-                                const float tilt = (((hb >> 12) & 15) / 15.0f - 0.5f) * 0.7f;
-                                const float c[3] = {alongX ? ac : cxw + side * off, alongX ? cyw + side * off : ac, z};
-                                const float u[3] = {alongX ? s : 0, alongX ? 0 : s, 0};
-                                const float v[3] = {alongX ? 0 : side * std::sin(tilt) * s, alongX ? side * std::sin(tilt) * s : 0,
-                                                    std::cos(tilt) * s};
-                                m.card(c, u, v, ((hb >> 16) & 1) ? 0x4a7040 : 0x3d6535);
-                            }
-                        }
-                        const uint32_t ht = hash2(idx * 11 + k, 77);
-                        const float c[3] = {alongX ? ac : cxw, alongX ? cyw : ac, top * 0.86f + (ht & 7) * 0.6f};
-                        const float u[3] = {alongX ? 7.0f : thick * 0.7f, alongX ? thick * 0.7f : 7.0f, 0};
-                        const float v[3] = {0, 0, 5.0f};
-                        m.card(c, u, v, 0x4b7340);
-                        const float v2[3] = {alongX ? 0 : 3.0f, alongX ? 3.0f : 0, 0};
-                        const float u2[3] = {alongX ? 8.0f : 0, alongX ? 0 : 8.0f, 0};
-                        m.card(c, u2, v2, 0x4b7340);
+                    if (len0 > 60) {
+                        const float sw = (hash2(idx, 29) & 1) ? A0 + 12 : A1 - 12;
+                        seg(sw - 2, sw + 2, top * 0.55f, top * 0.55f + 5, 0xf2f0ea, kPlastic, 0.45f);
+                        seg(sw - 0.7f, sw + 0.7f, top * 0.55f + 1.4f, top * 0.55f + 3.6f, 0xd8d6d0, kPlastic, 0.6f);
                     }
                 }
-                const int lumps = std::max(1, static_cast<int>(wlen / 16));
-                for (int k = 0; k < lumps; k++) {
-                    const uint32_t hb = hash2(idx * 3 + k, 123);
-                    const float ac = A0 + wlen * (k + 0.5f) / lumps;
-                    const float rr = thick * 0.72f, hh = top * (0.46f + 0.06f * ((hb & 7) / 7.0f));
-                    const uint32_t leaf = ((hb >> 4) & 1) ? 0x4a7040 : 0x3d6535;
-                    if (alongX) {
-                        m.ellipsoid(ac, cyw, top * 0.53f, wlen / lumps * 0.68f, rr, hh, 8, 4, leaf, kLeaves);
-                    } else {
-                        m.ellipsoid(cxw, ac, top * 0.53f, rr, wlen / lumps * 0.68f, hh, 8, 4, leaf, kLeaves);
+                const float len = A1 - A0;
+                const uint32_t hp = hash2(idx, 313);
+                static const uint32_t kPoster[] = {0xc24a3a, 0x3a6cb0, 0xe0b840, 0x4a9a5a, 0xe8e4d8};
+                const int count = len > 260 ? 3 : len > 140 ? 2 : len > 70 ? 1 : 0;
+                for (int k = 0; k < count; k++) {
+                    const uint32_t hq = hash2(idx * 11 + k, 7);
+                    if ((hq & 3) == 0) {
+                        continue;
                     }
+                    const float at = A0 + len * (k + 0.5f) / count + static_cast<float>((hq >> 4) & 15) - 7;
+                    const float pw = 9 + static_cast<float>((hq >> 8) & 7), ph = 13 + static_cast<float>((hq >> 12) & 7);
+                    const float pz = top * 0.42f + static_cast<float>((hp >> (k * 3)) & 7);
+                    seg(at - pw / 2 - 0.8f, at + pw / 2 + 0.8f, pz - 0.8f, pz + ph + 0.8f, 0x2e2a26, kPlastic, 0.35f);   // frame
+                    seg(at - pw / 2, at + pw / 2, pz, pz + ph, kPoster[(hq >> 16) % 5], kPlastic, 0.55f);
+                    seg(at - pw / 2 + 2, at + pw / 2 - 2, pz + ph * 0.5f, pz + ph - 2, 0xf0ece0, kPlastic, 0.7f);
                 }
-                break;
-            }
-            case WallMat::Cardboard:
-                if (scanned("cardboard_box_01", x0, y0, 0, x1, y1, top)) break;
-                m.box(x0, y0, 0, x1, y1, top, 0xc29a62, kPlastic);
-                m.box(x0 - 0.3f, y0 - 0.3f, top * 0.5f - 2, x1 + 0.3f, y1 + 0.3f, top * 0.5f + 2, 0xd9c08a, kPlastic);   // packing tape
-                seg(A0 - 0.3f, A1 + 0.3f, top - 0.1f, top + 0.4f, 0xe0c890, kPlastic, -(alongX ? (y1 - y0) : (x1 - x0)) * 0.4f);
-                break;
-            case WallMat::Cooler: {
-                const float cr = std::min(x1 - x0, y1 - y0) * 0.36f;
-                m.box(x0, y0, 0, x1, y1, top * 0.6f, 0xe6eaec, kPlastic);
-                m.box(x0 + 1.5f, y0 + 1.5f, 0, x1 - 1.5f, y1 - 1.5f, 3, 0x9aa0a4, kPlastic);   // plinth
-                m.box(cxw - 3, y0 - 0.5f, top * 0.34f, cxw + 3, y0 + 0.4f, top * 0.4f, 0x2a6ac8, kPlastic);   // cold tap
-                m.box(cxw + 5, y0 - 0.5f, top * 0.34f, cxw + 11, y0 + 0.4f, top * 0.4f, 0xc83a2a, kPlastic);   // hot tap
-                m.frustum(cxw, cyw, top * 0.6f, top * 0.64f, cr * 1.05f, cr * 1.05f, 16, 0xcfd4d8, kPlastic);   // collar
-                m.cylinder(cxw, cyw, top * 0.64f, top * 0.86f, cr, 16, 0x6aa6e0, kGlass);
-                m.ellipsoid(cxw, cyw, top * 0.86f, cr, cr, top * 0.1f, 14, 4, 0x6aa6e0, kGlass);   // rounded bottle shoulder
-                break;
-            }
-            case WallMat::Water:
-                m.box(x0, y0, 0, x1, y1, std::max(2.0f, top), 0x3a7aa4, kWater);
-                break;
-            case WallMat::Rock: {
-                if (hgt >= 1.4f && top > 130 && std::max(x1 - x0, y1 - y0) > 250) {
-                    // The map's solid outer wall stays authoritative for collision. Its
-                    // visible cliff face uses a photographed, irregular rock mesh.
-                    const char* mountain = r.y == 0 ? "mountainside_n" :
-                                           r.y + r.height == mapH ? "mountainside_s" :
-                                           r.x == 0 ? "mountainside_w" :
-                                           r.x + r.width == mapW ? "mountainside_e" : nullptr;
-                    if (mountain && worldmodel::append(m, assetsDir + "/models/world/" + mountain + ".mdl",
-                                           x0, y0, 0, x1, y1, top, true)) break;
-                    // The perimeter collision is a continuous wall; render its long face as
-                    // overlapping crags with unequal peaks so the skyline is not a row of slabs.
-                    const bool xLong = x1 - x0 > y1 - y0;
-                    const float length = xLong ? x1 - x0 : y1 - y0;
-                    const int pieces = std::max(3, static_cast<int>(length / 125.0f));
-                    for (int k = 0; k < pieces; ++k) {
-                        const uint32_t h = hash2(idx * 41 + k, 127);
-                        const float a = static_cast<float>(k) / pieces;
-                        const float b = static_cast<float>(k + 1) / pieces;
-                        const float peak = top * (0.73f + ((h >> 8) & 255) / 255.0f * 0.44f);
-                        const uint32_t stone = (h & 1) ? 0xa5a39c : 0x979791;
-                        if (xLong) {
-                            m.rock(x0 + length * a - 12, y0, 0, x0 + length * b + 12,
-                                   y1, peak, stone, kConcrete, h, false);
-                        } else {
-                            m.rock(x0, y0 + length * a - 12, 0, x1,
-                                   y0 + length * b + 12, peak, stone, kConcrete, h, false);
-                        }
-                    }
-                    break;
-                }
-                if (tint == 7 && std::max(x1 - x0, y1 - y0) > 160 &&
-                    std::min(x1 - x0, y1 - y0) < 80) {
-                    // Earth banks are broken ridges, not one long tapered slab.
-                    const bool xLong = x1 - x0 > y1 - y0;
-                    const float length = xLong ? x1 - x0 : y1 - y0;
-                    const int pieces = std::max(3, static_cast<int>(length / 65.0f));
-                    for (int k = 0; k < pieces; k++) {
-                        const uint32_t h = hash2(idx * 23 + k, 67);
-                        const float a = static_cast<float>(k) / pieces;
-                        const float b = static_cast<float>(k + 1) / pieces;
-                        const float inset = 0.06f + ((h & 15) / 15.0f) * 0.06f;
-                        const float z = top * (0.73f + ((h >> 4) & 15) / 15.0f * 0.27f);
-                        if (xLong) {
-                            m.rock(x0 + length * a - 4, y0 + (y1 - y0) * inset, 0,
-                                   x0 + length * b + 4, y1 - (y1 - y0) * inset, z,
-                                   (h & 1) ? 0x8f785c : 0xa48a66, kConcrete, h, false);
-                        } else {
-                            m.rock(x0 + (x1 - x0) * inset, y0 + length * a - 4, 0,
-                                   x1 - (x1 - x0) * inset, y0 + length * b + 4, z,
-                                   (h & 1) ? 0x8f785c : 0xa48a66, kConcrete, h, false);
-                        }
-                    }
-                    break;
-                }
-                if ((tint & 7) < 6 && hgt >= 0.2f && top < 90 &&
-                    std::max(x1 - x0, y1 - y0) < 160) {
-                    const char* model = (idx & 3) == 0 ? "boulder_01" : (idx & 3) == 1 ? "rock_07" :
-                                        (idx & 3) == 2 ? "namaqualand_boulder_03" : "rock_moss_set_01";
-                    if (scanned(model, x0, y0, 0, x1, y1, top)) break;
-                }
-                // Collision stays rectangular; the visible mass has fractured sides and an uneven crown.
-                // Walkable ledges retain a flat top at the collision height.
-                static const uint32_t kStone[6] = {0xbab2a2, 0xa8a090, 0xc6bca8, 0x9a9488, 0xb4a68c, 0xccc4b4};
-                const uint32_t h = hash2(idx, 77);
-                const uint8_t tn = tint & 7;
-                const uint32_t rgb = tn == 7 ? 0x9a7c54 : tn == 6 ? 0xbcb09a : kStone[tn % 6];
-                m.rock(x0, y0, 0, x1, y1, top, rgb, kConcrete, h, tn >= 6 || hgt < 0.7f);
-                break;
-            }
-            case WallMat::Tree: {
-                if (tint & 4) {
-                    // Outdoor pines: a tapered trunk and staggered, drooping whorls of dark needles.
-                    const float r = (x1 - x0) * 0.5f;
-                    const uint32_t bark = 0x625b4e;
-                    m.frustum(cxw, cyw, 0, top * 0.08f, r * 1.18f, r * 0.82f, 10, bark, kBark);
-                    m.frustum(cxw, cyw, top * 0.07f, top, r * 0.82f, r * 0.12f, 10, bark, kBark);
-                    for (int tier = 0; tier < 10; tier++) {
-                        const float height = top * (0.24f + tier * 0.075f);
-                        const float reach = top * (0.23f - tier * 0.019f);
-                        for (int branch = 0; branch < 5; branch++) {
-                            const uint32_t b = hash2(idx * 37 + tier * 5 + branch, 149);
-                            const float angle = 6.2831853f * (branch + (tier & 1) * 0.5f + (b & 31) * 0.006f) / 5.0f;
-                            const float len = reach * (0.72f + ((b >> 6) & 31) / 100.0f);
-                            const float ex = cxw + std::cos(angle) * len * 0.80f, ey = cyw + std::sin(angle) * len * 0.80f;
-                            const float ez = height - top * (0.025f + ((b >> 12) & 15) / 700.0f);
-                            const float start[3] = {cxw, cyw, height}, end[3] = {ex, ey, ez};
-                            m.limb(start, end, std::max(1.5f, r * 0.15f), 0.7f, 5, bark, kBark);
-                            const uint32_t leaf = (b & 1) ? 0x2e4835 : 0x3b5138;
-                            const float c[3] = {cxw + std::cos(angle) * len * 0.60f,
-                                                cyw + std::sin(angle) * len * 0.60f, ez + top * 0.023f};
-                            const float u[3] = {std::cos(angle) * len * 0.43f,
-                                                std::sin(angle) * len * 0.43f, 0};
-                            const float v[3] = {0, 0, top * (0.043f + 0.012f * (b & 3))};
-                            m.card(c, u, v, leaf);
-                            const float cross[3] = {-std::sin(angle) * len * 0.22f,
-                                                    std::cos(angle) * len * 0.22f, 0};
-                            m.card(c, cross, v, leaf);
-                        }
-                    }
-                    break;
-                }
-                if (scanned(idx % 3 == 0 ? "jacaranda_tree" : idx % 3 == 1 ? "island_tree_02" :
-                            "searsia_lucida",
-                            cxw - top * 0.65f, cyw - top * 0.5f, 0,
-                            cxw + top * 0.65f, cyw + top * 0.5f, top, idx % 3 == 2)) break;
-                // A real tree: a bark trunk flaring at the roots and tapering as it rises (with a slight lean),
-                // limbs reaching up and out, and a crown of leaf clusters at their ends, see-through and ragged at
-                // the edge. Only the trunk blocks.
-                const uint32_t h = hash2(idx, 91);
-                auto fr = [h](int sh) { return ((h >> sh) & 255) / 255.0f; };
-                const float r = (x1 - x0) * 0.5f;
-                const uint32_t bark = 0x8a7a68;
-                const float lean = (fr(0) - 0.5f) * r * 0.3f, leanY = (fr(8) - 0.5f) * r * 0.3f;   // (inside its square)
-                const float trunkTop = top * (0.5f + 0.12f * fr(16));
-                m.frustum(cxw, cyw, 0, top * 0.05f, r * 1.45f, r * 1.05f, 12, bark, kBark);   // root flare
-                {
-                    const float p0[3] = {cxw, cyw, top * 0.04f}, p1[3] = {cxw + lean * 0.5f, cyw + leanY * 0.5f, trunkTop * 0.55f};
-                    const float p2[3] = {cxw + lean, cyw + leanY, trunkTop};
-                    m.limb(p0, p1, r * 1.05f, r * 0.85f, 12, bark, kBark);
-                    m.limb(p1, p2, r * 0.85f, r * 0.6f, 10, bark, kBark);
-                }
-                static const uint32_t kLeaf[4] = {0x334c31, 0x3c5335, 0x344932, 0x43583a};
-                const uint32_t leaf = kLeaf[tint & 3];
-                const float cr = r * (3.6f + fr(24) * 1.4f);   // the crown's radius (as before)
-                const float crownZ = top * 0.7f;
-                // A dark inner mass so the crown is never empty in the middle (smaller than the leaves round it).
-                m.ellipsoid(cxw + lean, cyw + leanY, crownZ, cr * 0.55f, cr * 0.55f, top * 0.16f, 9, 5,
-                            (leaf & 0xfcfcfc) >> 1, kLeaves);
-                const int limbs = 5 + static_cast<int>(h % 3);
-                for (int k = 0; k < limbs; k++) {
-                    const uint32_t hk = hash2(idx * 13 + k, 57);
-                    const float a = 6.2831853f * (k + ((hk & 255) / 255.0f) * 0.6f) / limbs;
-                    const float z0 = trunkTop * (0.62f + 0.38f * (((hk >> 8) & 255) / 255.0f));
-                    const float reach = cr * (0.65f + 0.3f * (((hk >> 16) & 255) / 255.0f));
-                    const float bx = cxw + lean * z0 / trunkTop, by = cyw + leanY * z0 / trunkTop;
-                    const float p0[3] = {bx, by, z0};
-                    const float p1[3] = {bx + std::cos(a) * reach, by + std::sin(a) * reach,
-                                         z0 + top * (0.14f + 0.12f * (((hk >> 24) & 255) / 255.0f))};
-                    m.limb(p0, p1, r * 0.42f, r * 0.12f, 6, bark, kBark);
-                    leafCluster(m, p1[0], p1[1], p1[2], cr * 0.45f, cr * 0.32f, 9, idx * 31 + k * 101, leaf, cxw, cyw,
-                                cr * 1.1f, 150.0f);
-                }
-                // The crown's top and middle.
-                leafCluster(m, cxw + lean, cyw + leanY, crownZ + top * 0.14f, cr * 0.55f, cr * 0.34f, 12, idx * 97, leaf,
-                            cxw, cyw, cr * 1.1f, 150.0f);
-                leafCluster(m, cxw + lean, cyw + leanY, crownZ, cr * 0.75f, cr * 0.3f, 12, idx * 89 + 5, leaf, cxw, cyw,
-                            cr * 1.1f, 150.0f);
-                break;
-            }
-            case WallMat::Rack: {
-                if (std::max(x1 - x0, y1 - y0) < 200 &&
-                    scanned((idx & 3) == 0 ? "steel_frame_shelves_01" :
-                            (idx & 1) ? "steel_frame_shelves_02" : "worn_metal_rack",
-                            x0, y0, 0, x1, y1, top)) break;
-                const float post = 6;
-                const uint32_t orange = 0xd8781e, blue = 0x2c56a6;
-                for (int c = 0; c < 4; c++) {
-                    const float px = (c & 1) ? x1 - post : x0, py = (c & 2) ? y1 - post : y0;
-                    m.box(px, py, 0, px + post, py + post, top, orange, kPlastic);
-                }
-                // Middle uprights every 170 units along.
-                for (float a = A0 + 170; a < A1 - 40; a += 170) {
-                    seg(a, a + post, 0, top, orange, kPlastic, 0);
-                }
-                const int levels = 4;
-                for (int lv = 0; lv < levels; lv++) {
-                    const float z = lv * top / levels + 8;
-                    seg(A0, A1, z - 4, z, blue, kPlastic);
-                    seg(A0 + 2, A1 - 2, z, z + 1, 0x9a7a52, kPlanks, -1);
-                    // Cartons on the shelf.
-                    for (float a = A0 + 8; a < A1 - 50; a += 52) {
-                        const uint32_t hb = hash2(static_cast<int>(a), lv * 31 + idx);
-                        if ((hb & 3) == 0) {
-                            continue;
-                        }
-                        const float bh = (top / levels - 14) * (0.55f + 0.4f * ((hb >> 4) & 7) / 7.0f);
-                        seg(a, a + 44, z + 1, z + 1 + bh, 0xbc9460, kPlastic, -3 - static_cast<float>((hb >> 8) & 3));
-                    }
-                }
-                break;
             }
         }
     }
 
+    void appendContainer() const {
+        using namespace w3d;
+        static const uint32_t kContainers[] = {0xb43c2a, 0x2c5ea0, 0x3a8c4c, 0xd88c1e, 0x8c8c86};
+
+        if ((tint & kTintSiteCabin) &&
+            worldmodel::append(m, game.assetsDir + "/models/world/site_cabin.mdl", x0, y0, 0, x1, y1, top, false)) return;
+        const uint32_t cc = pickColour(kContainers, 5, tint % 5);
+        m.box(x0, y0, 0, x1, y1, top, cc, kCorrugated);
+        m.box(x0 - 1, y0 - 1, top - 4, x1 + 1, y1 + 1, top + 0.5f, 0x3a3c40, kDiamond);
+        m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 4, 0x34363a, kPlastic);   // base rail
+        // Corner castings and the door end's locking rods and handles.
+        for (int c = 0; c < 4; c++) {
+            const float px = (c & 1) ? x1 - 5 : x0 - 1, py = (c & 2) ? y1 - 5 : y0 - 1;
+            m.box(px, py, 0, px + 6, py + 6, top, shade32(cc, 0.62f), kPlastic);
+        }
+        {
+            const float endA = alongX ? x1 : y1;   // the door end
+            for (int k = 0; k < 4; k++) {
+                const float off = (alongX ? (y1 - y0) : (x1 - x0)) * (0.2f + 0.2f * k);
+                const float rod = (alongX ? y0 : x0) + off;
+                if (alongX) {
+                    m.box(endA, rod - 0.8f, 6, endA + 1.2f, rod + 0.8f, top - 6, 0xaeb2b6, kPlastic);
+                    m.box(endA, rod - 2.5f, top * 0.42f, endA + 2.2f, rod + 2.5f, top * 0.42f + 3, 0x7a7e84, kPlastic);
+                } else {
+                    m.box(rod - 0.8f, endA, 6, rod + 0.8f, endA + 1.2f, top - 6, 0xaeb2b6, kPlastic);
+                    m.box(rod - 2.5f, endA, top * 0.42f, rod + 2.5f, endA + 2.2f, top * 0.42f + 3, 0x7a7e84, kPlastic);
+                }
+            }
+        }
+    }
+
+    void appendCrate() const {
+        using namespace w3d;
+        if (scanned((idx & 3) == 0 ? "plastic_crate_01" :
+                    (idx & 1) ? "wooden_crate_01" : "wooden_crate_02",
+                    x0, y0, 0, x1, y1, top)) return;
+        m.box(x0, y0, 0, x1, y1, top, 0xb57d45, kPlanks);
+        m.box(x0 - 1, y0 - 1, 0, x1 + 1, y1 + 1, 6, 0x7c5430, kPlanks);
+        m.box(x0 - 1, y0 - 1, top - 6, x1 + 1, y1 + 1, top + 0.5f, 0x7c5430, kPlanks);
+        // Corner posts and a middle batten on each face, so it reads as a nailed frame.
+        for (int c = 0; c < 4; c++) {
+            const float px = (c & 1) ? x1 - 3 : x0 - 1, py = (c & 2) ? y1 - 3 : y0 - 1;
+            m.box(px, py, 6, px + 4, py + 4, top - 6, 0x7c5430, kPlanks);
+        }
+        m.box(x0 - 0.8f, y0 - 0.8f, top * 0.5f - 2, x1 + 0.8f, y1 + 0.8f, top * 0.5f + 2, 0x8e623a, kPlanks);
+    }
+
+    void appendCar() const {
+        using namespace w3d;
+        static const uint32_t kCars[] = {0xc0262a, 0x2a56a8, 0xe8e8e4, 0x2c2e34, 0xd8b030};
+
+        MeshData car;
+        const bool wreck = i < game.wallHp.size() && game.wallHp[i] < 0;
+        if (tint & kTintTruck) {
+            if (!wreck && worldmodel::append(m, game.assetsDir + "/models/world/" +
+                std::string(alongX ? "cargo_truck.mdl" : "cargo_truck_y.mdl"), x0, y0, 0, x1, y1, top, false)) return;
+            truckBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top);
+        } else {
+            carBody(car, alongX ? x1 - x0 : y1 - y0, alongX ? y1 - y0 : x1 - x0, top,
+                    wreck ? 0x1c1b1a : pickColour(kCars, 5, (tint & 7) % 5),
+                    (tint & kTintCarGlassOut) != 0);
+        }
+        placeMesh(m, car, cxw, cyw, alongX ? 0.0f : 1.5707963f);
+    }
+
+    void appendSandbag() const {
+        using namespace w3d;
+        // Courses of rounded bags laid in a running bond over a core box.
+        const float thick = alongX ? y1 - y0 : x1 - x0;
+        m.box(x0 + 1, y0 + 1, 0, x1 - 1, y1 - 1, top, 0xa89462, kFabric);
+        const int courses = std::max(1, static_cast<int>(top / 9.0f));
+        const float ch = top / courses, bagL = 22;
+        for (int c = 0; c < courses; c++) {
+            const float start = A0 - ((c & 1) ? bagL * 0.5f : 0.0f);
+            for (float a = start; a < A1; a += bagL) {
+                const float a0 = std::max(a, A0), a1 = std::min(a + bagL, A1);
+                if (a1 - a0 < 3) {
+                    continue;
+                }
+                const uint32_t hb = hash2(static_cast<int>(a) + c * 17, idx);
+                const float sh = 0.92f + 0.14f * ((hb & 7) / 7.0f);
+                const float am = (a0 + a1) * 0.5f, rl = (a1 - a0) * 0.5f;
+                const float cz = (c + 0.5f) * ch;
+                if (alongX) {
+                    m.ellipsoid(am, cyw, cz, rl, thick * 0.5f + 0.6f, ch * 0.62f, 8, 5, shade32(0xb39c6c, sh), kFabric);
+                } else {
+                    m.ellipsoid(cxw, am, cz, thick * 0.5f + 0.6f, rl, ch * 0.62f, 8, 5, shade32(0xb39c6c, sh), kFabric);
+                }
+            }
+        }
+        if (tint >= 1 && tint <= 4) {
+            // The front wall of a machine-gun nest (Game::buildNests): a gun on a low tripod on top, its barrel
+            // pointing out (tint - 1: 0 east, 1 south, 2 west, 3 north).
+            const int dir = tint - 1;
+            const float fx = dir == 0 ? 1.0f : dir == 2 ? -1.0f : 0.0f, fy = dir == 1 ? 1.0f : dir == 3 ? -1.0f : 0.0f;
+            auto at = [&](float u0, float u1, float v0, float v1, float z0, float z1, uint32_t rgb) {
+                const float ax = cxw + fx * u0 - fy * v0, ay = cyw + fy * u0 + fx * v0;
+                const float bx = cxw + fx * u1 - fy * v1, by = cyw + fy * u1 + fx * v1;
+                m.box(std::min(ax, bx), std::min(ay, by), z0, std::max(ax, bx), std::max(ay, by), z1, rgb, kPlastic);
+            };
+            const uint32_t steel = 0x222326, olive = 0x4a5234;
+            at(-6, 6, -5, -4, top, top + 7, steel);                    // tripod legs
+            at(-6, 6, 4, 5, top, top + 7, steel);
+            at(-14, 10, -3, 3, top + 7, top + 13, steel);              // receiver
+            at(-12, -2, -10, -3, top + 4, top + 11, olive);            // ammo box
+            at(10, 38, -1.2f, 1.2f, top + 9, top + 11.4f, steel);      // barrel
+            at(-22, -14, -2, 2, top + 6, top + 11, steel);             // stock
+        }
+    }
+
+    void appendDesk() const {
+        using namespace w3d;
+        if (scanned((idx & 3) == 0 ? "woodentable_01" :
+                    (idx & 3) == 1 ? "schooldesk_01" : "metal_office_desk",
+                    x0, y0, 0, x1, y1, top)) return;
+        const float legs = 4;
+        m.box(x0, y0, top - 5, x1, y1, top, 0xa57b4f, kPlanks, 0, false);
+        m.box(x0 - 0.5f, y0 - 0.5f, top - 1.2f, x1 + 0.5f, y1 + 0.5f, top, 0xb88c5c, kPlanks, 0, false);   // edge band
+        m.box(x0 + 2, y0 + 2, 0, x0 + 2 + legs, y0 + 2 + legs, top - 5, 0x3c3c40, kPlastic);
+        m.box(x1 - 2 - legs, y0 + 2, 0, x1 - 2, y0 + 2 + legs, top - 5, 0x3c3c40, kPlastic);
+        m.box(x0 + 2, y1 - 2 - legs, 0, x0 + 2 + legs, y1 - 2, top - 5, 0x3c3c40, kPlastic);
+        m.box(x1 - 2 - legs, y1 - 2 - legs, 0, x1 - 2, y1 - 2, top - 5, 0x3c3c40, kPlastic);
+        if (alongX) {
+            m.box(x1 - (x1 - x0) * 0.3f, y0 + 4, 0, x1 - 4, y1 - 4, top - 5, 0x55565a, kPlastic);
+        } else {
+            m.box(x0 + 4, y1 - (y1 - y0) * 0.3f, 0, x1 - 4, y1 - 4, top - 5, 0x55565a, kPlastic);
+        }
+        // Drawer fronts with handles on the pedestal.
+        {
+            const float pLen = (alongX ? x1 - x0 : y1 - y0) * 0.3f;
+            const float pa0 = (alongX ? x1 : y1) - pLen, pa1 = (alongX ? x1 : y1) - 4;
+            for (int d = 0; d < 3; d++) {
+                const float dz0 = 3 + d * (top - 11) / 3.0f, dz1 = dz0 + (top - 11) / 3.0f - 1.2f;
+                const float hm = (pa0 + pa1) * 0.5f, hz = (dz0 + dz1) * 0.5f;
+                if (alongX) {
+                    m.box(pa0 + 2, y0 + 3.2f, dz0, pa1 - 2, y0 + 4.4f, dz1, 0x6a6c70, kPlastic);
+                    m.box(hm - 3, y0 + 2.4f, hz - 0.6f, hm + 3, y0 + 3.4f, hz + 0.6f, 0xc4c6ca, kPlastic);
+                } else {
+                    m.box(x0 + 3.2f, pa0 + 2, dz0, x0 + 4.4f, pa1 - 2, dz1, 0x6a6c70, kPlastic);
+                    m.box(x0 + 2.4f, hm - 3, hz - 0.6f, x0 + 3.4f, hm + 3, hz + 0.6f, 0xc4c6ca, kPlastic);
+                }
+            }
+        }
+        // Things on the desk: a monitor on a foot, a keyboard, a paper stack and a mug (varies by desk).
+        {
+            const uint32_t hb = hash2(idx, 77);
+            const float u0 = alongX ? x0 : y0, u1 = alongX ? x1 : y1, w0 = alongX ? y0 : x0, w1 = alongX ? y1 : x1;
+            const float um = u0 + (u1 - u0) * (0.25f + 0.2f * ((hb & 3) / 3.0f)), wm = (w0 + w1) * 0.5f;
+            auto on = [&](float ua0, float wa0, float za0, float ua1, float wa1, float za1, uint32_t c, Mat mt) {
+                if (alongX) {
+                    m.box(ua0, wa0, za0, ua1, wa1, za1, c, mt, 0, false);
+                } else {
+                    m.box(wa0, ua0, za0, wa1, ua1, za1, c, mt, 0, false);
+                }
+            };
+            if (w1 - w0 > 30 && (hb & 12) != 12) {
+                on(um - 1.5f, wm - 3, top, um + 1.5f, wm + 3, top + 1.2f, 0x2a2b2e, kPlastic);   // foot
+                on(um - 0.8f, wm - 0.8f, top + 1, um + 0.8f, wm + 0.8f, top + 5, 0x2a2b2e, kPlastic);   // neck
+                on(um - 1, wm - 8, top + 4, um + 1, wm + 8, top + 14, 0x1a1c20, kPlastic);   // screen
+                on(um - 1.2f, wm - 8.8f, top + 3.4f, um - 0.9f, wm + 8.8f, top + 14.6f, 0x2e3036, kPlastic);   // bezel
+                on(um + 6, wm - 6, top, um + 11, wm + 6, top + 0.9f, 0x3a3c40, kPlastic);   // keyboard
+            }
+            if ((hb & 48) != 0 && u1 - u0 > 50) {
+                const float pu = u0 + (u1 - u0) * 0.78f;
+                on(pu, wm - 3, top, pu + 5, wm + 3, top + 1.4f, 0xe8e6de, kPlastic);   // paper
+                on(pu + 8, wm + 3, top, pu + 11, wm + 6, top + 4, 0xc23a30, kPlastic);   // mug
+            }
+        }
+    }
+
+    void appendPlanter() const {
+        using namespace w3d;
+        if (scanned((idx & 1) ? "planter_box_01" : "planter_box_02",
+                    x0, y0, 0, x1, y1, top * 0.8f)) {
+            // The scan provides the container; keep foliage above its collision height.
+            const float rr = std::min(x1 - x0, y1 - y0) * 0.32f;
+            for (float a = A0 + 12; a < A1 - 8; a += 24) {
+                if (alongX) m.ellipsoid(a, cyw, top * 0.95f, rr, rr, top * 0.25f, 8, 5, 0x4f8f3a, kLeaves);
+                else m.ellipsoid(cxw, a, top * 0.95f, rr, rr, top * 0.25f, 8, 5, 0x4f8f3a, kLeaves);
+            }
+            return;
+        }
+        m.box(x0, y0, 0, x1, y1, top * 0.8f, 0xb0a99c, kConcrete);
+        m.box(x0 - 1, y0 - 1, top * 0.74f, x1 + 1, y1 + 1, top * 0.8f, 0xc6c0b4, kConcrete);   // coping
+        m.box(x0 + 3, y0 + 3, top * 0.8f, x1 - 3, y1 - 3, top * 0.84f, 0x4a3a2a, kGravel);   // soil
+        // A bank of rounded foliage, a few lumps of different size.
+        {
+            const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
+            const int lumps = std::max(1, static_cast<int>(wlen / 24));
+            for (int k = 0; k < lumps; k++) {
+                const uint32_t hb = hash2(idx * 5 + k, 91);
+                const float ac = A0 + wlen * (k + 0.5f) / lumps;
+                const float rr = thick * (0.36f + 0.12f * ((hb & 7) / 7.0f)), hh = top * (0.28f + 0.14f * (((hb >> 3) & 7) / 7.0f));
+                const uint32_t leaf = ((hb >> 6) & 1) ? 0x4f8f3a : 0x5f9f44;
+                if (alongX) {
+                    m.ellipsoid(ac, cyw, top * 0.84f + hh * 0.5f, rr * 1.15f, rr, hh, 8, 5, leaf, kLeaves);
+                } else {
+                    m.ellipsoid(cxw, ac, top * 0.84f + hh * 0.5f, rr, rr * 1.15f, hh, 8, 5, leaf, kLeaves);
+                }
+            }
+        }
+    }
+
+    void appendBarrier() const {
+        using namespace w3d;
+        if (std::max(x1 - x0, y1 - y0) < 180 && top < 70 &&
+            scanned("concrete_road_barrier", x0, y0, 0, x1, y1, top)) return;
+        // Sloped faces: a foot, a haunch and a narrower top (inset across the barrier's thin side).
+        const float t = alongX ? y1 - y0 : x1 - x0, sh = t * 0.18f, tp = t * 0.3f;
+        m.box(x0, y0, 0, x1, y1, top * 0.18f, 0xc2beb4, kConcrete);
+        const float lo = top * 0.18f, mid = top * 0.55f;
+        auto slope = [&](float zA, float zB, float inA, float inB) {
+            const float ax = alongX ? 0 : 1, ay = alongX ? 1 : 0;
+            const float c[8][3] = {{x0 + ax * inA, y0 + ay * inA, zA}, {x1 - ax * inA, y0 + ay * inA, zA},
+                                   {x1 - ax * inA, y1 - ay * inA, zA}, {x0 + ax * inA, y1 - ay * inA, zA},
+                                   {x0 + ax * inB, y0 + ay * inB, zB}, {x1 - ax * inB, y0 + ay * inB, zB},
+                                   {x1 - ax * inB, y1 - ay * inB, zB}, {x0 + ax * inB, y1 - ay * inB, zB}};
+            hexa(m, c, 0xc2beb4, kConcrete);
+        };
+        slope(lo, mid, 0, sh);
+        slope(mid, top, sh, tp);
+        m.box(x0 + (alongX ? 0 : sh * 0.8f), y0 + (alongX ? sh * 0.8f : 0), top * 0.42f, x1 - (alongX ? 0 : sh * 0.8f),
+              y1 - (alongX ? sh * 0.8f : 0), top * 0.52f, 0xe2a62a, kPlastic);   // hazard stripe
+    }
+
+    void appendLamp() const {
+        using namespace w3d;
+        const bool on = game.envLook.lampsOn && !(game.wallLight[i] >= 0 && game.lights[static_cast<size_t>(game.wallLight[i])].broken);
+        if (tint & 1) {
+            // A floodlight mast: a thicker pole on a footing, a cross arm with two square lamp heads.
+            m.box(cxw - 9, cyw - 9, 0, cxw + 9, cyw + 9, 6, 0x9a968c, kConcrete);
+            m.cylinder(cxw, cyw, 6, top, 5.0f, 12, 0x5a5c60, kPlastic);
+            m.box(cxw - 22, cyw - 3, top - 3, cxw + 22, cyw + 3, top + 1, 0x4a4c50, kPlastic);
+            for (float sx : {-14.0f, 14.0f}) {
+                m.box(cxw + sx - 8, cyw - 8, top + 1, cxw + sx + 8, cyw + 8, top + 13, 0x34363a, kPlastic);
+                m.box(cxw + sx - 6.5f, cyw - 6.5f, top + 0.4f, cxw + sx + 6.5f, cyw + 6.5f, top + 1.2f,
+                      on ? 0xf4f6ff : 0xd8d8cc, kPlastic, on ? 1.0f : 0.0f, false);
+            }
+            return;
+        }
+        if (scanned("street_lamp_01", x0, y0, 0, x1, y1, top)) {
+            if (on) m.box(cxw - 8, cyw - 8, top - 4, cxw + 8, cyw + 8, top + 2,
+                          0xffe6a8, kPlastic, 0.8f);
+            return;
+        }
+        m.cylinder(cxw, cyw, 0, top, 3.5f, 10, 0x46484e, kPlastic);
+        m.box(cxw - 10, cyw - 10, top - 2, cxw + 10, cyw + 10, top + 4, 0x3a3c42, kPlastic);
+        m.box(cxw - 8, cyw - 8, top - 5, cxw + 8, cyw + 8, top - 2, on ? 0xffe6a8 : 0xd8d8cc, kPlastic, on ? 1.0f : 0.0f,
+              false);
+    }
+
+    void appendBarrel() const {
+        using namespace w3d;
+        static const uint32_t kDrums[] = {0xc03a2e, 0x2c58a8, 0x3a8a4a, 0xd89a26, 0x7a7c80};
+
+        if (scanned(materials::explosive(WallMat::Barrel, tint) ? "barrel_01" :
+                    (idx & 1) ? "barrel_02" : "barrel_03",
+                    x0, y0, 0, x1, y1, top)) return;
+        const uint32_t c = pickColour(kDrums, 5, tint % 5);
+        const float rad = std::min(x1 - x0, y1 - y0) * 0.48f;
+        m.cylinder(cxw, cyw, 0, top, rad, 20, c, kPlastic);
+        if (materials::explosive(WallMat::Barrel, tint)) {
+            m.cylinder(cxw, cyw, top * 0.27f, top * 0.41f, rad + 0.4f, 20, 0xf0c430, kPlastic);
+        }
+        for (float hz : {0.16f, 0.5f, 0.84f}) {
+            m.cylinder(cxw, cyw, top * hz - 1.5f, top * hz + 1.5f, rad + 0.8f, 20, 0x505258, kPlastic);
+        }
+        // Rolled rims at both ends, a lid with two bungs.
+        m.frustum(cxw, cyw, top - 1.5f, top + 1.2f, rad + 0.9f, rad + 0.3f, 20, 0x5c5e64, kPlastic);
+        m.frustum(cxw, cyw, 0.3f, 2.0f, rad + 0.9f, rad + 0.9f, 20, 0x5c5e64, kPlastic);
+        m.cylinder(cxw - rad * 0.4f, cyw, top + 0.2f, top + 1.6f, rad * 0.14f, 8, 0x2a2b2e, kPlastic);
+        m.cylinder(cxw + rad * 0.3f, cyw + rad * 0.2f, top + 0.2f, top + 1.4f, rad * 0.1f, 8, 0x2a2b2e, kPlastic);
+    }
+
+    void appendDumpster() const {
+        using namespace w3d;
+        const uint32_t c = (tint & 1) ? 0x2e5288 : 0x2f6e40;
+        m.box(x0, y0, 6, x1, y1, top - 5, c, kCorrugated);
+        m.box(x0 + 3, y0 + 3, 2, x1 - 3, y1 - 3, 6.5f, 0x1e2022, kPlastic);   // chassis
+        m.box(x0 - 2, y0 - 2, top - 5, x1 + 2, y1 + 2, top - 1, 0x222426, kPlastic);   // lid rim
+        m.box(x0 - 1, y0 - 1, top - 1.2f, x1 + 1, y1 + 1, top, 0x2b2d30, kDiamond);
+        // Fork pockets on the sides, wheels under the corners.
+        for (float fa : {0.22f, 0.78f}) {
+            const float at = A0 + (A1 - A0) * fa;
+            seg(at - 4, at + 4, 8, 14, 0x161719, kPlastic, 0.8f);
+        }
+        for (int wv = 0; wv < 4; wv++) {
+            const float wa = (wv & 1) ? A1 - 6 : A0 + 6, wc = (wv & 2) ? (alongX ? y1 : x1) - 2 : (alongX ? y0 : x0) + 2;
+            if (alongX) {
+                m.wheel(wa, wc, 3.2f, 3.2f, 1.4f, true, 10, 0x111214, kRubber);
+            } else {
+                m.wheel(wc, wa, 3.2f, 3.2f, 1.4f, false, 10, 0x111214, kRubber);
+            }
+        }
+    }
+
+    void appendHedge() const {
+        using namespace w3d;
+        const float wlen = A1 - A0, thick = alongX ? y1 - y0 : x1 - x0;
+        if (tint == 1) {
+            // Field scrub: a low dark mass rooted in the ground, woody stems rising out of it, a crown of
+            // leaves on each stem and leaf cards breaking up the outline. (It used to be balls of leaves
+            // with nothing under them: the bush hung in the air over its own shadow.)
+            const float rx = (x1 - x0) * 0.5f, ry = (y1 - y0) * 0.5f;
+            m.ellipsoid(cxw, cyw, top * 0.20f, rx * 0.72f, ry * 0.72f, top * 0.30f,
+                        8, 4, 0x293b29, kLeaves);   // (its lower third is under the ground)
+            for (int k = 0; k < 7; k++) {
+                const uint32_t h = hash2(idx * 17 + k, 211);
+                const float a = 6.2831853f * (k + ((h & 255) / 255.0f) * 0.5f) / 7.0f;
+                const float d = 0.48f + (((h >> 8) & 255) / 255.0f) * 0.30f;
+                const float x = cxw + std::cos(a) * rx * d;
+                const float y = cyw + std::sin(a) * ry * d;
+                const float crown = 0.40f + (((h >> 16) & 255) / 255.0f) * 0.27f;
+                const uint32_t leaf = (h & 1) ? 0x3b5432 : ((h & 2) ? 0x52623b : 0x455c36);
+                const float crx = rx * (0.37f + 0.12f * d), cry = ry * (0.37f + 0.12f * d);
+                const float crz = top * (0.16f + 0.08f * d);
+                // The stem: out of the ground near the middle, leaning out to its crown.
+                const float p0[3] = {cxw + std::cos(a) * rx * 0.12f, cyw + std::sin(a) * ry * 0.12f, 0};
+                const float p1[3] = {x, y, top * crown};
+                if ((k & 1) == 0) {   // (every other crown: the rest are hidden behind the leaves anyway)
+                    m.limb(p0, p1, std::max(0.9f, rx * 0.035f), std::max(0.4f, rx * 0.015f), 3, 0x6a5a48, kBark);
+                }
+                m.ellipsoid(x, y, top * crown, crx, cry, crz, 7, 4, leaf, kLeaves);
+                // Leaf cards standing out of the crown: a ragged edge instead of a smooth ball.
+                for (int c = 0; c < 1; c++) {   // (one a crown: the world mesh has a triangle budget)
+                    const uint32_t hc = hash2(idx * 29 + k * 5 + c, 61);
+                    const float ca = a + (((hc & 255) / 255.0f) - 0.5f) * 1.2f;   // on the crown's outer side
+                    const float lift = (((hc >> 8) & 255) / 255.0f - 0.3f) * crz;
+                    const float s = std::max(4.0f, crx * 0.55f);
+                    const float cc[3] = {x + std::cos(ca) * crx * 0.85f, y + std::sin(ca) * cry * 0.85f,
+                                         top * crown + lift};
+                    const float u[3] = {-std::sin(ca) * s, std::cos(ca) * s, 0};
+                    const float v[3] = {std::cos(ca) * s * 0.35f, std::sin(ca) * s * 0.35f, s * 0.9f};
+                    m.card(cc, u, v, leaf);
+                }
+            }
+            return;
+        }
+        m.box(x0, y0, 0, x1, y1, top * 0.28f, 0x2b4929, kLeaves);   // shaded interior, hidden by rounded foliage
+        // Its outside: leaf cards all over the sides and top, so the edge is leaves, not a box.
+        {
+            const int n = std::max(2, static_cast<int>(wlen / 9));
+            // Its two ends too (the bare core would show there).
+            for (int e = 0; e < 2; e++) {
+                const float ea = e == 0 ? A0 - 1.5f : A1 + 1.5f;
+                for (int row = 0; row < 3; row++) {
+                    const float z = top * (0.14f + 0.27f * row);
+                    const float c[3] = {alongX ? ea : cxw, alongX ? cyw : ea, z};
+                    const float u[3] = {alongX ? 0 : thick * 0.6f, alongX ? thick * 0.6f : 0, 0};
+                    const float v[3] = {0, 0, 8.0f};
+                    m.card(c, u, v, 0x3d6535);
+                }
+            }
+            for (int k = 0; k < n; k++) {
+                const float ac = A0 + wlen * (k + 0.5f) / n;
+                for (int side = -1; side <= 1; side += 2) {
+                    for (int row = 0; row < 3; row++) {
+                        const uint32_t hb = hash2(idx * 7 + k * 5 + row, 41 + side);
+                        const float off = thick * 0.5f + 1.5f + ((hb & 15) / 15.0f) * 2.5f;
+                        const float z = top * (0.14f + 0.27f * row) + ((hb >> 4) & 15) * 0.6f;
+                        const float s = 7.5f + ((hb >> 8) & 7) * 0.6f;
+                        const float tilt = (((hb >> 12) & 15) / 15.0f - 0.5f) * 0.7f;
+                        const float c[3] = {alongX ? ac : cxw + side * off, alongX ? cyw + side * off : ac, z};
+                        const float u[3] = {alongX ? s : 0, alongX ? 0 : s, 0};
+                        const float v[3] = {alongX ? 0 : side * std::sin(tilt) * s, alongX ? side * std::sin(tilt) * s : 0,
+                                            std::cos(tilt) * s};
+                        m.card(c, u, v, ((hb >> 16) & 1) ? 0x4a7040 : 0x3d6535);
+                    }
+                }
+                const uint32_t ht = hash2(idx * 11 + k, 77);
+                const float c[3] = {alongX ? ac : cxw, alongX ? cyw : ac, top * 0.86f + (ht & 7) * 0.6f};
+                const float u[3] = {alongX ? 7.0f : thick * 0.7f, alongX ? thick * 0.7f : 7.0f, 0};
+                const float v[3] = {0, 0, 5.0f};
+                m.card(c, u, v, 0x4b7340);
+                const float v2[3] = {alongX ? 0 : 3.0f, alongX ? 3.0f : 0, 0};
+                const float u2[3] = {alongX ? 8.0f : 0, alongX ? 0 : 8.0f, 0};
+                m.card(c, u2, v2, 0x4b7340);
+            }
+        }
+        const int lumps = std::max(1, static_cast<int>(wlen / 16));
+        for (int k = 0; k < lumps; k++) {
+            const uint32_t hb = hash2(idx * 3 + k, 123);
+            const float ac = A0 + wlen * (k + 0.5f) / lumps;
+            const float rr = thick * 0.72f, hh = top * (0.46f + 0.06f * ((hb & 7) / 7.0f));
+            const uint32_t leaf = ((hb >> 4) & 1) ? 0x4a7040 : 0x3d6535;
+            if (alongX) {
+                m.ellipsoid(ac, cyw, top * 0.53f, wlen / lumps * 0.68f, rr, hh, 8, 4, leaf, kLeaves);
+            } else {
+                m.ellipsoid(cxw, ac, top * 0.53f, rr, wlen / lumps * 0.68f, hh, 8, 4, leaf, kLeaves);
+            }
+        }
+    }
+
+    void appendCardboard() const {
+        using namespace w3d;
+        if (scanned("cardboard_box_01", x0, y0, 0, x1, y1, top)) return;
+        m.box(x0, y0, 0, x1, y1, top, 0xc29a62, kPlastic);
+        m.box(x0 - 0.3f, y0 - 0.3f, top * 0.5f - 2, x1 + 0.3f, y1 + 0.3f, top * 0.5f + 2, 0xd9c08a, kPlastic);   // packing tape
+        seg(A0 - 0.3f, A1 + 0.3f, top - 0.1f, top + 0.4f, 0xe0c890, kPlastic, -(alongX ? (y1 - y0) : (x1 - x0)) * 0.4f);
+    }
+
+    void appendCooler() const {
+        using namespace w3d;
+        const float cr = std::min(x1 - x0, y1 - y0) * 0.36f;
+        m.box(x0, y0, 0, x1, y1, top * 0.6f, 0xe6eaec, kPlastic);
+        m.box(x0 + 1.5f, y0 + 1.5f, 0, x1 - 1.5f, y1 - 1.5f, 3, 0x9aa0a4, kPlastic);   // plinth
+        m.box(cxw - 3, y0 - 0.5f, top * 0.34f, cxw + 3, y0 + 0.4f, top * 0.4f, 0x2a6ac8, kPlastic);   // cold tap
+        m.box(cxw + 5, y0 - 0.5f, top * 0.34f, cxw + 11, y0 + 0.4f, top * 0.4f, 0xc83a2a, kPlastic);   // hot tap
+        m.frustum(cxw, cyw, top * 0.6f, top * 0.64f, cr * 1.05f, cr * 1.05f, 16, 0xcfd4d8, kPlastic);   // collar
+        m.cylinder(cxw, cyw, top * 0.64f, top * 0.86f, cr, 16, 0x6aa6e0, kGlass);
+        m.ellipsoid(cxw, cyw, top * 0.86f, cr, cr, top * 0.1f, 14, 4, 0x6aa6e0, kGlass);   // rounded bottle shoulder
+    }
+
+    void appendWater() const {
+        using namespace w3d;
+        m.box(x0, y0, 0, x1, y1, std::max(2.0f, top), 0x3a7aa4, kWater);
+    }
+
+    void appendRock() const {
+        using namespace w3d;
+        if (hgt >= 1.4f && top > 130 && std::max(x1 - x0, y1 - y0) > 250) {
+            // The map's solid outer wall stays authoritative for collision. Its
+            // visible cliff face uses a photographed, irregular rock mesh.
+            const char* mountain = r.y == 0 ? "mountainside_n" :
+                                   r.y + r.height == game.mapH ? "mountainside_s" :
+                                   r.x == 0 ? "mountainside_w" :
+                                   r.x + r.width == game.mapW ? "mountainside_e" : nullptr;
+            if (mountain && worldmodel::append(m, game.assetsDir + "/models/world/" + mountain + ".mdl",
+                                   x0, y0, 0, x1, y1, top, true)) return;
+            // The perimeter collision is a continuous wall; render its long face as
+            // overlapping crags with unequal peaks so the skyline is not a row of slabs.
+            const bool xLong = x1 - x0 > y1 - y0;
+            const float length = xLong ? x1 - x0 : y1 - y0;
+            const int pieces = std::max(3, static_cast<int>(length / 125.0f));
+            for (int k = 0; k < pieces; ++k) {
+                const uint32_t h = hash2(idx * 41 + k, 127);
+                const float a = static_cast<float>(k) / pieces;
+                const float b = static_cast<float>(k + 1) / pieces;
+                const float peak = top * (0.73f + ((h >> 8) & 255) / 255.0f * 0.44f);
+                const uint32_t stone = (h & 1) ? 0xa5a39c : 0x979791;
+                if (xLong) {
+                    m.rock(x0 + length * a - 12, y0, 0, x0 + length * b + 12,
+                           y1, peak, stone, kConcrete, h, false);
+                } else {
+                    m.rock(x0, y0 + length * a - 12, 0, x1,
+                           y0 + length * b + 12, peak, stone, kConcrete, h, false);
+                }
+            }
+            return;
+        }
+        if (tint == 7 && std::max(x1 - x0, y1 - y0) > 160 &&
+            std::min(x1 - x0, y1 - y0) < 80) {
+            // Earth banks are broken ridges, not one long tapered slab.
+            const bool xLong = x1 - x0 > y1 - y0;
+            const float length = xLong ? x1 - x0 : y1 - y0;
+            const int pieces = std::max(3, static_cast<int>(length / 65.0f));
+            for (int k = 0; k < pieces; k++) {
+                const uint32_t h = hash2(idx * 23 + k, 67);
+                const float a = static_cast<float>(k) / pieces;
+                const float b = static_cast<float>(k + 1) / pieces;
+                const float inset = 0.06f + ((h & 15) / 15.0f) * 0.06f;
+                const float z = top * (0.73f + ((h >> 4) & 15) / 15.0f * 0.27f);
+                if (xLong) {
+                    m.rock(x0 + length * a - 4, y0 + (y1 - y0) * inset, 0,
+                           x0 + length * b + 4, y1 - (y1 - y0) * inset, z,
+                           (h & 1) ? 0x8f785c : 0xa48a66, kConcrete, h, false);
+                } else {
+                    m.rock(x0 + (x1 - x0) * inset, y0 + length * a - 4, 0,
+                           x1 - (x1 - x0) * inset, y0 + length * b + 4, z,
+                           (h & 1) ? 0x8f785c : 0xa48a66, kConcrete, h, false);
+                }
+            }
+            return;
+        }
+        if ((tint & 7) < 6 && hgt >= 0.2f && top < 90 &&
+            std::max(x1 - x0, y1 - y0) < 160) {
+            const char* model = (idx & 3) == 0 ? "boulder_01" : (idx & 3) == 1 ? "rock_07" :
+                                (idx & 3) == 2 ? "namaqualand_boulder_03" : "rock_moss_set_01";
+            if (scanned(model, x0, y0, 0, x1, y1, top)) return;
+        }
+        // Collision stays rectangular; the visible mass has fractured sides and an uneven crown.
+        // Walkable ledges retain a flat top at the collision height.
+        static const uint32_t kStone[6] = {0xbab2a2, 0xa8a090, 0xc6bca8, 0x9a9488, 0xb4a68c, 0xccc4b4};
+        const uint32_t h = hash2(idx, 77);
+        const uint8_t tn = tint & 7;
+        const uint32_t rgb = tn == 7 ? 0x9a7c54 : tn == 6 ? 0xbcb09a : kStone[tn % 6];
+        m.rock(x0, y0, 0, x1, y1, top, rgb, kConcrete, h, tn >= 6 || hgt < 0.7f);
+    }
+
+    void appendTree() const {
+        using namespace w3d;
+        if (tint & 4) {
+            // Outdoor pines: a tapered trunk and staggered, drooping whorls of dark needles.
+            const float r = (x1 - x0) * 0.5f;
+            const uint32_t bark = 0x625b4e;
+            m.frustum(cxw, cyw, 0, top * 0.08f, r * 1.18f, r * 0.82f, 10, bark, kBark);
+            m.frustum(cxw, cyw, top * 0.07f, top, r * 0.82f, r * 0.12f, 10, bark, kBark);
+            for (int tier = 0; tier < 10; tier++) {
+                const float height = top * (0.24f + tier * 0.075f);
+                const float reach = top * (0.23f - tier * 0.019f);
+                for (int branch = 0; branch < 5; branch++) {
+                    const uint32_t b = hash2(idx * 37 + tier * 5 + branch, 149);
+                    const float angle = 6.2831853f * (branch + (tier & 1) * 0.5f + (b & 31) * 0.006f) / 5.0f;
+                    const float len = reach * (0.72f + ((b >> 6) & 31) / 100.0f);
+                    const float ex = cxw + std::cos(angle) * len * 0.80f, ey = cyw + std::sin(angle) * len * 0.80f;
+                    const float ez = height - top * (0.025f + ((b >> 12) & 15) / 700.0f);
+                    const float start[3] = {cxw, cyw, height}, end[3] = {ex, ey, ez};
+                    m.limb(start, end, std::max(1.5f, r * 0.15f), 0.7f, 5, bark, kBark);
+                    const uint32_t leaf = (b & 1) ? 0x2e4835 : 0x3b5138;
+                    const float c[3] = {cxw + std::cos(angle) * len * 0.60f,
+                                        cyw + std::sin(angle) * len * 0.60f, ez + top * 0.023f};
+                    const float u[3] = {std::cos(angle) * len * 0.43f,
+                                        std::sin(angle) * len * 0.43f, 0};
+                    const float v[3] = {0, 0, top * (0.043f + 0.012f * (b & 3))};
+                    m.card(c, u, v, leaf);
+                    const float cross[3] = {-std::sin(angle) * len * 0.22f,
+                                            std::cos(angle) * len * 0.22f, 0};
+                    m.card(c, cross, v, leaf);
+                }
+            }
+            return;
+        }
+        if (scanned(idx % 3 == 0 ? "jacaranda_tree" : idx % 3 == 1 ? "island_tree_02" :
+                    "searsia_lucida",
+                    cxw - top * 0.65f, cyw - top * 0.5f, 0,
+                    cxw + top * 0.65f, cyw + top * 0.5f, top, idx % 3 == 2)) return;
+        // A real tree: a bark trunk flaring at the roots and tapering as it rises (with a slight lean),
+        // limbs reaching up and out, and a crown of leaf clusters at their ends, see-through and ragged at
+        // the edge. Only the trunk blocks.
+        const uint32_t h = hash2(idx, 91);
+        auto fr = [h](int sh) { return ((h >> sh) & 255) / 255.0f; };
+        const float r = (x1 - x0) * 0.5f;
+        const uint32_t bark = 0x8a7a68;
+        const float lean = (fr(0) - 0.5f) * r * 0.3f, leanY = (fr(8) - 0.5f) * r * 0.3f;   // (inside its square)
+        const float trunkTop = top * (0.5f + 0.12f * fr(16));
+        m.frustum(cxw, cyw, 0, top * 0.05f, r * 1.45f, r * 1.05f, 12, bark, kBark);   // root flare
+        {
+            const float p0[3] = {cxw, cyw, top * 0.04f}, p1[3] = {cxw + lean * 0.5f, cyw + leanY * 0.5f, trunkTop * 0.55f};
+            const float p2[3] = {cxw + lean, cyw + leanY, trunkTop};
+            m.limb(p0, p1, r * 1.05f, r * 0.85f, 12, bark, kBark);
+            m.limb(p1, p2, r * 0.85f, r * 0.6f, 10, bark, kBark);
+        }
+        static const uint32_t kLeaf[4] = {0x334c31, 0x3c5335, 0x344932, 0x43583a};
+        const uint32_t leaf = kLeaf[tint & 3];
+        const float cr = r * (3.6f + fr(24) * 1.4f);   // the crown's radius (as before)
+        const float crownZ = top * 0.7f;
+        // A dark inner mass so the crown is never empty in the middle (smaller than the leaves round it).
+        m.ellipsoid(cxw + lean, cyw + leanY, crownZ, cr * 0.55f, cr * 0.55f, top * 0.16f, 9, 5,
+                    (leaf & 0xfcfcfc) >> 1, kLeaves);
+        const int limbs = 5 + static_cast<int>(h % 3);
+        for (int k = 0; k < limbs; k++) {
+            const uint32_t hk = hash2(idx * 13 + k, 57);
+            const float a = 6.2831853f * (k + ((hk & 255) / 255.0f) * 0.6f) / limbs;
+            const float z0 = trunkTop * (0.62f + 0.38f * (((hk >> 8) & 255) / 255.0f));
+            const float reach = cr * (0.65f + 0.3f * (((hk >> 16) & 255) / 255.0f));
+            const float bx = cxw + lean * z0 / trunkTop, by = cyw + leanY * z0 / trunkTop;
+            const float p0[3] = {bx, by, z0};
+            const float p1[3] = {bx + std::cos(a) * reach, by + std::sin(a) * reach,
+                                 z0 + top * (0.14f + 0.12f * (((hk >> 24) & 255) / 255.0f))};
+            m.limb(p0, p1, r * 0.42f, r * 0.12f, 6, bark, kBark);
+            leafCluster(m, p1[0], p1[1], p1[2], cr * 0.45f, cr * 0.32f, 9, idx * 31 + k * 101, leaf, cxw, cyw,
+                        cr * 1.1f, 150.0f);
+        }
+        // The crown's top and middle.
+        leafCluster(m, cxw + lean, cyw + leanY, crownZ + top * 0.14f, cr * 0.55f, cr * 0.34f, 12, idx * 97, leaf,
+                    cxw, cyw, cr * 1.1f, 150.0f);
+        leafCluster(m, cxw + lean, cyw + leanY, crownZ, cr * 0.75f, cr * 0.3f, 12, idx * 89 + 5, leaf, cxw, cyw,
+                    cr * 1.1f, 150.0f);
+    }
+
+    void appendRack() const {
+        using namespace w3d;
+        if (std::max(x1 - x0, y1 - y0) < 200 &&
+            scanned((idx & 3) == 0 ? "steel_frame_shelves_01" :
+                    (idx & 1) ? "steel_frame_shelves_02" : "worn_metal_rack",
+                    x0, y0, 0, x1, y1, top)) return;
+        const float post = 6;
+        const uint32_t orange = 0xd8781e, blue = 0x2c56a6;
+        for (int c = 0; c < 4; c++) {
+            const float px = (c & 1) ? x1 - post : x0, py = (c & 2) ? y1 - post : y0;
+            m.box(px, py, 0, px + post, py + post, top, orange, kPlastic);
+        }
+        // Middle uprights every 170 units along.
+        for (float a = A0 + 170; a < A1 - 40; a += 170) {
+            seg(a, a + post, 0, top, orange, kPlastic, 0);
+        }
+        const int levels = 4;
+        for (int lv = 0; lv < levels; lv++) {
+            const float z = lv * top / levels + 8;
+            seg(A0, A1, z - 4, z, blue, kPlastic);
+            seg(A0 + 2, A1 - 2, z, z + 1, 0x9a7a52, kPlanks, -1);
+            // Cartons on the shelf.
+            for (float a = A0 + 8; a < A1 - 50; a += 52) {
+                const uint32_t hb = hash2(static_cast<int>(a), lv * 31 + idx);
+                if ((hb & 3) == 0) {
+                    continue;
+                }
+                const float bh = (top / levels - 14) * (0.55f + 0.4f * ((hb >> 4) & 7) / 7.0f);
+                seg(a, a + 44, z + 1, z + 1 + bh, 0xbc9460, kPlastic, -3 - static_cast<float>((hb >> 8) & 3));
+            }
+        }
+    }
+
+    void append() const {
+        appendPerimeter();
+        switch (game.wallMat[i]) {
+            case WallMat::Concrete:
+            case WallMat::Brick:
+            case WallMat::Plaster: appendFacade(); break;
+            case WallMat::Container: appendContainer(); break;
+            case WallMat::Crate: appendCrate(); break;
+            case WallMat::Car: appendCar(); break;
+            case WallMat::Sandbag: appendSandbag(); break;
+            case WallMat::Desk: appendDesk(); break;
+            case WallMat::Planter: appendPlanter(); break;
+            case WallMat::Barrier: appendBarrier(); break;
+            case WallMat::Lamp: appendLamp(); break;
+            case WallMat::Barrel: appendBarrel(); break;
+            case WallMat::Dumpster: appendDumpster(); break;
+            case WallMat::Hedge: appendHedge(); break;
+            case WallMat::Cardboard: appendCardboard(); break;
+            case WallMat::Cooler: appendCooler(); break;
+            case WallMat::Water: appendWater(); break;
+            case WallMat::Rock: appendRock(); break;
+            case WallMat::Tree: appendTree(); break;
+            case WallMat::Rack: appendRack(); break;
+        }
+    }
+};
+
+void Game::appendWorldWall(w3d::MeshData& m, size_t i) const {
+    if (wallHeight[i] <= 0 || (wallTint[i] & kTintVoid)) return;
+    const size_t first = m.v.size();
+    WallMeshBuilder{*this, m, i}.append();
+    const IRect& r = walls[i];
+    const bool tread = (wallTint[i] & kTintStep) && std::any_of(stairs.begin(), stairs.end(), [&](const Stair& st) {
+        return st.up && st.rect.contains(r.x + r.width/2, r.y + r.height/2);
+    });
+    if (isSlope(i) || tread)
+        for (size_t j = first; j < m.v.size(); ++j) m.v[j].paintSurface = w3d::PaintSurface::Floor;
+}
+
+void Game::appendWorldOpenings(w3d::MeshData& m) const {
+    using namespace w3d;
     // The gutter carried across a doorway or an opening in a building's facade: on the open-air face of the
     // neighbouring wall, under its coping, so the gutter does not stop either side of the gap.
     auto gutterAcross = [&](const IRect& gap, bool alongX, size_t wi) {
@@ -1492,7 +1551,10 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
             break;
         }
     }
+}
 
+void Game::appendCeilingLights(w3d::MeshData& m, const std::vector<IRect>& ceilHoles) const {
+    using namespace w3d;
     // ---- ceiling light panels
     for (const LightFixture& l : lights) {
         if (l.street) {
@@ -1511,7 +1573,10 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         floorQuad(m, lx - hx, ly - hy, lx + hx, ly + hy, kH - 0.6f, false, l.broken ? 0x202226 : 0xf4f8ff, kPlastic,
                   l.broken ? 0.0f : 1.0f);
     }
+}
 
+void Game::appendAdjacentFloors(w3d::MeshData& m) const {
+    using namespace w3d;
     // ---- the other floor: the ground below an upper floor's windows and stairwell, or the floor up or down the
     // nearest staircase
     if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
@@ -1535,9 +1600,24 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
     }
 }
 
+void Game::buildWorldMesh(w3d::MeshData& m) const {
+    m.clear();
+    std::vector<IRect> floorHoles, ceilHoles;
+    for (const Stair& st : stairs) {
+        (st.up ? ceilHoles : floorHoles).push_back(st.rect);
+    }
+    appendWorldSurfaces(m, floorHoles, ceilHoles);
+    for (size_t i = 0; i < walls.size(); ++i) {
+        appendWorldWall(m, i);
+    }
+    appendWorldOpenings(m);
+    appendCeilingLights(m, ceilHoles);
+    appendAdjacentFloors(m);
+}
+
 // The doors of a floor (leaves and handles), at height dz: the floor you are on draws its own every frame (they
 // move), an upper floor seen from the street carries its doors in its cached mesh (refreshUpperMeshes).
-static void doorsMesh(w3d::MeshData& m, const std::vector<Door>& ds, float dz) {
+void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz) {
     for (const Door& d : ds) {
         if (d.broken) {
             continue;
@@ -1682,6 +1762,7 @@ bool Game::refreshUpperMeshes() {
                     remap[k] = static_cast<uint32_t>(u->mesh.v.size());
                     w3d::Vert v = other.v[k];
                     v.z += kH + 0.5f;   // (half a unit over the storey line, as belowMesh)
+                    if (v.paintSurface == w3d::PaintSurface::Floor) v.paintSurface = w3d::PaintSurface::UpperBuilding;
                     u->mesh.v.push_back(v);
                 }
                 u->mesh.idx.push_back(remap[k]);
@@ -1928,18 +2009,540 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
         ring(3.2f + (hs & 3) * 0.4f, 0.35f, 0x8a8478);
         ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, 0x0c0b0a);
     }
-    doorsMesh(m, doors, 0);
+    worldsprites::doors(m, doors, 0);
     // The doors of the upper floors drawn from the street: moving things, so drawn here every frame (baked into
     // their cached meshes, a door opening would rebuild one, and a closing door stayed drawn open).
     if (curLevel == 0) {
         for (const UpperMesh& u : uppers_) {
-            doorsMesh(m, levels[static_cast<size_t>(u.level)].doors, kH + 0.5f);
+            worldsprites::doors(m, levels[static_cast<size_t>(u.level)].doors, kH + 0.5f);
         }
     }
 }
 
-void Game::fillWorldView(w3d::View& v) const {
-    const env::Look& E = envLook;
+bool Game::syncStaticMesh(w3d::WorldMeshSink& sink) {
+    const uint64_t sig = worldSignature();
+    if (belowLevel != curLevel || wantedOtherFloor().first != otherLevel) {
+        buildBelowMesh();
+        gpuSignature = 0;
+    }
+    if (refreshUpperMeshes()) {
+        gpuSignature = 0;
+    }
+    if (sig == gpuSignature) {
+        return false;
+    }
+    PERF_SCOPE("gpu static mesh rebuild");
+    gpuSignature = sig;
+    if (sink.wantsModelInstances()) {
+        // W10: scanned models as placements for an instancing renderer, left out of the static mesh.
+        std::vector<w3d::ModelPlacement> placed;
+        {
+            worldmodel::Recorder record(&placed);
+            buildWorldMesh(gpuStatic);
+        }
+        sink.setModels(placed);
+    } else {
+        buildWorldMesh(gpuStatic);
+    }
+    sink.setStatic(gpuStatic);
+    return true;
+}
+
+// F02c: legacy's falling rain and splash rings (drawWeather) as effect geometry. The OGRE depth hides them behind walls
+// and cars, as legacy's depth readback does; widths are legacy's stroke widths (pixels) at the drop's depth.
+void Game::appendRain(w3d::MeshData& mesh, const w3d::View& view) const {
+    if (!envLook.rain || rainIndoor >= 0.5) return;
+    worldeffects::Draw fx(mesh, view);
+    const double box = 1100, windX = 0.12, fade = rainFade(), focal = std::max(1.0, view.focal);
+    const double ca = std::cos(player.angle), sa = std::sin(player.angle);
+    const m3::V3 right{-sa, ca, 0};
+    const Vec2 e = eye();
+    auto depth = [&](double x, double y) { return (x - e.x) * ca + (y - e.y) * sa; };
+    std::vector<RainDrop> drops;
+    rainDrops(drops);
+    for (const RainDrop& d : drops) {
+        const double dist = depth(d.x, d.y);
+        if (dist < 30) continue;
+        const double near = std::max(0.0, 1.0 - dist / (box * 0.55));
+        const int a = static_cast<int>((30 + 110 * near) * fade * std::min(1.0, d.light));
+        const RGBA c(std::min(255, static_cast<int>(185 * d.light)), std::min(255, static_cast<int>(196 * d.light)),
+                     std::min(255, static_cast<int>(212 * d.light)), std::clamp(a, 0, 255));
+        // The wind slants the streak: its top a little left on screen, its foot a little right (legacy: windX wall
+        // heights across per wall height, half each way).
+        const double slant = windX * d.len * 0.5 * kH;
+        const m3::V3 top = m3::V3{d.x, d.y, (d.h + d.len) * kH} - right * slant;
+        const m3::V3 foot = m3::V3{d.x, d.y, d.h * kH} + right * slant;
+        fx.line(top, foot, 0.5 * (0.7 + 1.1 * near) * dist / focal, c, 1);
+    }
+    std::vector<RainRing> rings;
+    rainRings(rings);
+    constexpr double kGround = 0.3;   // just over the ground (effects test depth without writing it)
+    for (const RainRing& r : rings) {
+        const double dist = depth(r.x, r.y);
+        if (dist < 1) continue;
+        const int a = static_cast<int>(130 * (1 - r.phase) * (1 - r.phase) * fade);
+        const RGBA c(205, 214, 226, std::clamp(a, 0, 255));
+        const double width = 0.5 * std::max(0.6, 1.4 * (1 - dist / 600.0)) * dist / focal;
+        constexpr int kSeg = 14;
+        m3::V3 prev{r.x + r.radius, r.y, kGround};
+        for (int i = 1; i <= kSeg; ++i) {
+            const double t = cfg::kPi * 2 * i / kSeg;
+            const m3::V3 next{r.x + std::cos(t) * r.radius, r.y + std::sin(t) * r.radius, kGround};
+            fx.line(prev, next, width, c, 1);
+            prev = next;
+        }
+        if (r.phase < 0.15) {
+            // The instant it lands: a bright fleck of spray.
+            const double fr = std::max(0.8, 2.4 * (1 - dist / 500.0)) * dist / focal;
+            fx.puff({r.x, r.y, kGround + fr * 0.6}, fr, RGBA(225, 232, 240, std::clamp(static_cast<int>(160 * fade), 0, 255)), 1);
+        }
+    }
+}
+
+void Game::appendWorldEffects(w3d::MeshData& mesh) const {
+    w3d::View view;
+    fillWorldCamera(view);
+    appendRain(mesh, view);   // F02c (outdoors only: never behind glass)
+    worldeffects::Draw fx(mesh, view);
+    // E06a: an effect whose point lies beyond an intact pane or car window (as seen from the eye) is drawn before the
+    // glass. One point per effect: a tracer is judged by its head, a smoke cloud puff by puff.
+    std::vector<int> glass;
+    for (size_t i = 0; i < walls.size(); i++)
+        if ((wallMat[i] == WallMat::Car && !(wallTint[i] & kTintCarGlassOut)) || isWindowWall(static_cast<int>(i)))
+            glass.push_back(static_cast<int>(i));
+    const Vec2 e = eye();
+    const double eyeZ = eyeFrac() * kH;
+    auto mark = [&](double x, double y, double z) {
+        const double dx = x - e.x, dy = y - e.y, ground = std::hypot(dx, dy);
+        fx.setBehindGlass(!glass.empty() && ground > 1 && glassOnRayFrom(e, eyeZ, dx, dy, z - eyeZ, ground - 1, &glass) != 0);
+    };
+    for (const SmokeCloud& cloud : smokes) {
+        if (cloud.level != curLevel || cloud.done()) continue;
+        cloud.forEachPuff([&](double x, double y, double h, double radius, double alpha, int shade) {
+            const int grey = 150 + shade;
+            mark(x, y, h * kH);
+            fx.puff({x, y, h * kH}, radius, {grey, grey + 2, grey + 6}, alpha, 0.86);
+        });
+    }
+    for (const auto& f : fireballs) {
+        mark(f.x, f.y, 0.22 * kH);
+        fx.blast(f.x, f.y, f.t, f.size);
+    }
+    for (const auto& p : particles) {
+        mark(p.x, p.y, p.height01 * kH);
+        fx.particle(p);
+    }
+    for (const auto& hit : impacts) {
+        const double f = std::clamp(1 - hit.age / 0.25, 0.0, 1.0);
+        const m3::V3 center{hit.x, hit.y, hit.height01 * kH};
+        mark(center.x, center.y, center.z);
+        fx.puff(center, 2 + 8 * f, pal::TracerCore, f);
+        fx.ring(center, 10 + 10 * (1 - f), pal::TracerGlow, f, false);
+    }
+    for (const Bullet& b : bullets) {
+        bool fromGun = false;
+        const double len = streakLength(b, b.x, b.y, fromGun);
+        const double tailH = fromGun ? b.oh : b.height01 - b.vVel * len / std::max(1.0, b.speed);
+        mark(b.x, b.y, b.height01 * kH);
+        fx.streak(b.x, b.y, b.height01, b.angle, len, tailH, b.trail);
+    }
+    for (const SpentStreak& s : spentStreaks) {
+        mark(s.x, s.y, s.h * kH);
+        fx.streak(s.x, s.y, s.h, s.angle, s.len, s.tailH, s.alpha * (1 - s.age / std::max(0.01, s.life)));
+    }
+    for (const Bullet& b : enemyBullets) {
+        const m3::V3 head{b.x, b.y, b.height01 * kH};
+        mark(head.x, head.y, head.z);
+        fx.line({b.px, b.py, head.z}, head, 1.5, {255, 70, 35}, 0.8);
+        fx.puff(head, 2.5, pal::White, 1);
+    }
+
+    for (const Enemy& e : enemies) {
+        if (e.type != EnemyType::Sniper || e.dead || e.aimT <= bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN) continue;
+        const double k = std::min(1.0, e.aimT / bal::SNIPER_AIM_TIME);
+        const double pulse = 0.75 + 0.25 * std::sin(timeNow * 18);
+        const m3::V3 scope{e.x + 8 * std::cos(e.facing), e.y + 8 * std::sin(e.facing), (standZ(e) + 0.52 * 0.86) * kH};
+        mark(scope.x, scope.y, scope.z);
+        fx.line(scope, {player.x, player.y, (eyeFrac() - 0.1) * kH}, 0.45, {255, 40, 30}, 0.44 * k);
+        fx.puff(scope, 6 * k * pulse, {255, 250, 225}, k * pulse);
+    }
+    if (traj.size() < 2) return;
+    const RGBA col = player.utilSel == loadout::UTIL_FRAG    ? RGBA(255, 96, 70)
+                     : player.utilSel == loadout::UTIL_FLASH ? RGBA(255, 236, 140)
+                     : player.utilSel == loadout::UTIL_SMOKE ? RGBA(200, 204, 210)
+                                                             : RGBA(120, 230, 140);
+    auto point = [](const TrajPt& p) { return m3::V3{p.x, p.y, p.h * kH}; };
+    for (size_t i = 1; i < traj.size(); ++i) {
+        mark(traj[i].x, traj[i].y, traj[i].h * kH);
+        fx.line(point(traj[i - 1]), point(traj[i]), 0.8, col, 0.8 - 0.35 * i / traj.size());
+    }
+    for (const auto& bounce : trajBounces) {
+        mark(bounce.x, bounce.y, bounce.h * kH);
+        fx.puff(point(bounce), 3.5, col, 1);
+    }
+    const m3::V3 landing{trajLanding.x, trajLanding.y, trajLandingH * kH + 0.8};
+    mark(landing.x, landing.y, landing.z);
+    fx.ring(landing, 26, col, 0.9, true);
+    fx.puff(landing, 2.5, col, 1);
+}
+
+// The soldiers a GPU world draws (Game.h). Shared by the legacy GPU renderer and the OGRE sink (C03).
+// reach: legacy's GPU frame stops at 850 and draws farther soldiers as CPU sprites; a sink with no sprites (OGRE)
+// passes the view distance.
+void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins, double reach,
+                          bool bodies) const {
+    // The bind mesh lives on the GPU. Only each soldier's small bone palette changes each frame.
+    const double px = player.x, py = player.y;
+    // One soldier, `drop` storeys below this floor (legacy drawEnemies' drop: + below, - above). own: one of this
+    // floor's `enemies` (stands on its hills, listed in gpuSoldierActors); else from another floor or a stair flight.
+    auto put = [&](const Enemy& enemy, double drop, bool own) {
+        if (std::hypot(enemy.x - px, enemy.y - py) > (own ? reach : std::min(reach, kOtherFloorReach))) return;
+        // On another floor he stands on that floor's own ground, a storey (half a unit over, as belowMesh) away;
+        // this floor's hills (standZ) are not under him (legacy: lift only when drop == 0).
+        const float dz = static_cast<float>(-drop * (kH + 0.5));
+        SoldierLook look = lookForEnemy(enemy);
+        if (enemy.flash > 0) look.skin = pal::White;   // C09c: just hit (legacy drawOneEnemy, pose.flash)
+        if (enemy.dead) {
+            // C04: the body lies where its physics skeleton lies (legacy: drawSoldier3D with ragdollToModel).
+            if (bodies && skins && enemy.rag.active) {
+                // C09b: it fades out over its last seconds (legacy pose.alpha); gone, it is not sent.
+                const float alpha = static_cast<float>(bal::bodyFade(enemy.deathT, enemy.bodyLife));
+                if (alpha <= 0) return;
+                const double tall = 0.52 * WALL_WORLD_HEIGHT;
+                // The floor under him, so the body's bounds (bind space, from its feet) stay around it on a hill.
+                const float floorZ = own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : 0.0f;
+                w3d::SkinActor body = soldiergpu::ragdoll(enemy.rag.p, look, static_cast<float>(enemy.x),
+                                                          static_cast<float>(enemy.y), floorZ, static_cast<float>(tall));
+                body.z += dz;   // the ragdoll's own points are on its floor
+                body.alpha = alpha;
+                actors.push_back(body);
+                // His rifle where it fell (soldiergpu::append at facing 0 undoes ragdollToModel).
+                m3::V3 joints[rag::POINT_COUNT];
+                ragdollToModel(enemy.rag, enemy.x, enemy.y, tall, joints);
+                soldiergpu::append(dynamic, buildRagdollRifle(joints, 1, static_cast<int>(enemy.type)),
+                                   static_cast<float>(enemy.x), static_cast<float>(enemy.y), dz, 0, static_cast<float>(tall));
+            }
+            return;
+        }
+        const double speed = std::hypot(enemy.vx, enemy.vy);
+        SoldierPose pose;
+        pose.walk = enemy.walk;
+        pose.speed01 = std::clamp(speed / 120.0, 0.0, 1.0);
+        pose.run = runBlend(speed);
+        pose.idle = timeNow + enemy.id * 7.31;
+        pose.raise = std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
+        pose.muzzle = enemy.muzzleT > 0;
+        pose.weapon = static_cast<int>(enemy.type);
+        const float ex=static_cast<float>(enemy.x),ey=static_cast<float>(enemy.y);
+        const float ez=own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : dz, ef=static_cast<float>(enemy.facing);
+        const float eh=static_cast<float>(0.52 * WALL_WORLD_HEIGHT);
+        if (skins) {
+            actors.push_back(soldiergpu::actor(pose,look,ex,ey,ez,ef,eh));
+            // The rifle is a small dynamic attachment; the uniform and equipment use GPU skinning.
+            soldiergpu::append(dynamic,buildSoldierWeapon(pose,1),ex,ey,ez,ef,eh);
+        } else {
+            soldiergpu::append(dynamic, buildSoldierModel(pose, look, 1),
+                               ex,ey,ez,ef,eh);
+        }
+        if (own) gpuSoldierActors.push_back(&enemy);
+    };
+    for (const Enemy& enemy : enemies) put(enemy, 0, true);
+    // C09d: the soldiers legacy drawEnemies adds on a GPU frame from other floors (bodies: OGRE only, which has no
+    // drawEnemies; the legacy GPU renderer still draws these on the CPU). The scene depth hides them behind this
+    // floor's walls, floor and ceiling, so no wall test.
+    if (bodies) {
+        // Up on an upper floor: the soldiers in the street outside, a storey below. (Legacy waits for a broken pane;
+        // OGRE draws the glass, so they show through whole panes too.)
+        if (groundBelow()) {
+            for (const Enemy& enemy : levels[0].enemies)
+                if (outsideBuilding(enemy.x, enemy.y)) put(enemy, 1.0, false);
+        }
+        // The floor up or down the stairwell beside you, near the well.
+        if (otherLevel >= 0 && otherLevel < static_cast<int>(levels.size()) && belowLevel == curLevel) {
+            for (const Enemy& enemy : levels[static_cast<size_t>(otherLevel)].enemies) {
+                const bool inThisBuilding = levelKind != 1 || levelFootprint.contains(enemy.x, enemy.y);
+                bool nearWell = false;
+                for (const Stair& st : stairs)
+                    nearWell = nearWell || std::hypot(enemy.x - stairCentre(st).x, enemy.y - stairCentre(st).y) < 1100;
+                if (inThisBuilding && nearWell) put(enemy, -static_cast<double>(otherDz), false);
+            }
+        }
+        // In the street: the upper floors drawn for real (refreshUpperMeshes), a storey up.
+        if (curLevel == 0) {
+            for (const UpperMesh& u : uppers_) {
+                if (u.level == otherLevel && otherDz > 0) continue;
+                for (const Enemy& enemy : levels[static_cast<size_t>(u.level)].enemies) put(enemy, -1.0, false);
+            }
+        }
+        // On their way to this floor: walking the flight at the height of the treads under them.
+        for (const Transit& t : transits) {
+            Enemy walker = t.enemy;
+            double rise = 0;
+            if (transitOnFlight(t, walker, rise)) put(walker, -rise, false);
+        }
+    }
+    const Vec2 camEye = eye();
+    if (thirdPerson && skins && std::hypot(player.x-camEye.x,player.y-camEye.y)>=30.0) {
+        SoldierPose pose;
+        pose.armed = !player.holstered;
+        pose.walk = gait;
+        pose.speed01 = std::clamp(std::hypot(velX,velY)/230.0,0.0,1.0);
+        pose.run = player.sprinting ? std::clamp((std::hypot(velX,velY)/std::max(1.0,player.speed)-0.6)/0.5,0.0,1.0) : 0.0;
+        pose.idle = timeNow;
+        pose.raise = std::max(ads01,timeNow-firedT<0.6?1.0:0.35);
+        pose.crouch = player.crouchAmount;
+        pose.lean = player.lean;
+        pose.aimPitch = player.pitch;
+        const float px=static_cast<float>(player.x),py=static_cast<float>(player.y);
+        const float pz=static_cast<float>(std::max(player.jumpH,supportAt(player.x,player.y,22))*WALL_WORLD_HEIGHT);
+        const float pf=static_cast<float>(player.angle-orbitYaw);
+        const float ph=static_cast<float>((0.52-0.2*player.crouchAmount)*WALL_WORLD_HEIGHT);
+        actors.push_back(soldiergpu::actor(pose,lookFromProfile(profile_),px,py,pz,pf,ph));
+        if (pose.armed) {
+            soldiergpu::append(dynamic,buildSoldierWeapon(pose,1),px,py,pz,pf,ph);
+        }
+    }
+}
+
+// C08d: the soldiers sliding down the fast ropes (legacy drawRopes), for the OGRE sink only (the legacy renderers draw
+// them in drawRopes). Both hands up on the rope is a pose of the CPU soldier model only (SoldierModel handsUp), so they
+// come as that mesh in the dynamic geometry.
+void Game::appendRopers(w3d::MeshData& dynamic) const {
+    if (curLevel == 0 && heli_.phase == Heli::Phase::Hover && !heli_.landed()) {
+        const SoldierLook look = roperLook();
+        for (const Heli::Roper& r : heli_.ropers) {
+            Vec2 at;
+            double feetZ = 0;
+            roperPlace(r, at, feetZ);
+            SoldierPose pose;
+            pose.height = 100;
+            pose.handsUp = true;
+            pose.armed = false;
+            pose.idle = timeNow;
+            soldiergpu::append(dynamic, buildSoldierModel(pose, look, 1), static_cast<float>(at.x),
+                               static_cast<float>(at.y), static_cast<float>(feetZ),
+                               static_cast<float>(heli_.heading + r.side * kPi / 2),
+                               static_cast<float>(0.52 * WALL_WORLD_HEIGHT));
+        }
+    }
+}
+
+// C09a/C09e: the OGRE frame has no drawEnemies, so its HUD (drawHUD with the shared depth) puts each mark where the
+// world camera shows the soldier. Legacy draws them after an occluded() test against the CPU depth; here the walls
+// are asked instead (partlyVisible, the test drawEnemies starts with), so a soldier wholly behind a wall gets none.
+void Game::worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& out) const {
+    out.clear();
+    const Vec2 e = eye();
+    const double tall = 0.52 * WALL_WORLD_HEIGHT;
+    const bool scoped = wdef().scoped && ads01 > 0.7;   // as drawHUD's scope readouts
+    for (const Enemy& enemy : enemies) {
+        if (enemy.dead || std::hypot(enemy.x - e.x, enemy.y - e.y) <= 5 || !partlyVisible(e, enemy.x, enemy.y)) continue;
+        const double feet = standZ(enemy) * WALL_WORLD_HEIGHT;
+        double fx, fy, hx, hy;
+        if (!w3d::project(view, enemy.x, enemy.y, feet, fx, fy) || !w3d::project(view, enemy.x, enemy.y, feet + tall, hx, hy))
+            continue;
+        WorldActorMark m;
+        m.enemy = &enemy;
+        m.bodyH = std::hypot(fx - hx, fy - hy);
+        m.x = hx;
+        m.top = hy - 8;   // legacy: 8 px over the head
+        if (m.x < -60 || m.x > WIDTH + 60 || m.top < -60 || m.top > HEIGHT + 60) continue;
+        // Scoped, only what the ocular shows (legacy drew the marks before the scope covered them).
+        if (scoped && std::hypot(m.x - WIDTH / 2.0, m.top - HEIGHT / 2.0) > kScopeOcularRadius) continue;
+        if (enemy.type == EnemyType::Sniper && enemy.aimT > bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN) {
+            m.glint = w3d::project(view, enemy.x, enemy.y, feet + tall * 0.86, m.gx, m.gy);
+            m.aim = std::min(1.0, enemy.aimT / bal::SNIPER_AIM_TIME);
+        }
+        out.push_back(m);
+    }
+}
+
+// C10b: see Game.h. A look is the colours appendSoldiers sends (lookForEnemy, skin white while enemy.flash > 0).
+std::vector<std::array<float, 18>> Game::soldierLooks() const {
+    std::vector<std::array<float, 18>> out;
+    auto add = [&out](const Enemy& enemy) {
+        SoldierLook look = lookForEnemy(enemy);
+        for (int flash = 0; flash < 2; ++flash) {
+            if (flash) look.skin = pal::White;
+            const auto c = soldiergpu::colors(look);
+            if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
+        }
+    };
+    for (const Enemy& enemy : enemies) add(enemy);
+    for (const LevelData& level : levels)
+        for (const Enemy& enemy : level.enemies) add(enemy);
+    if (options.reinforcements) {
+        Rng spare(1);
+        Enemy probe(0, 0, spare);
+        for (int type = 0; type <= static_cast<int>(EnemyType::Sniper); ++type)
+            for (int variant = 0; variant < 3; ++variant) {
+                probe.type = static_cast<EnemyType>(type);
+                probe.variant = variant;
+                add(probe);
+            }
+    }
+    return out;
+}
+
+void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
+    buildDynamicMesh(gpuDynamic);
+    if (sink.wantsWorldSprites()) {
+        appendWorldEffects(gpuDynamic);
+        // F02f: mist banks and lamp dust, which legacy draws in its own veil pass, marked for the world piece's veil
+        // shading (blended before the glass, lit colour, plain distance fog).
+        const size_t veilFrom = gpuDynamic.v.size();
+        addAtmosphere(gpuDynamic);
+        for (size_t i = veilFrom; i < gpuDynamic.v.size(); ++i) gpuDynamic.v[i].mat = float(w3d::kVeil);
+        worldsprites::append(gpuDynamic, itemDrops, grenades, 0, player.angle, timeNow);
+        if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
+            const auto& level = levels[static_cast<size_t>(otherLevel)];
+            const float dz = otherDz * (kH + 0.5f);
+            const size_t first = gpuDynamic.v.size();
+            worldsprites::doors(gpuDynamic, level.doors, dz);
+            worldsprites::append(gpuDynamic, level.itemDrops, level.grenades, dz, player.angle, timeNow);
+            for (size_t i = first; i < gpuDynamic.v.size(); ++i) gpuDynamic.v[i].mat += 64;
+        }
+        // C08c: the helicopter and its fast ropes, in the scene's depth (no outdoor-only rule: the roof hides it).
+        // C08e: in its own groups (setVehicles), so it does not stretch the bounds of the shared dynamic groups.
+        const bool heliShown = heli_.flying() || heli_.phase == Heli::Phase::Falling || heli_.phase == Heli::Phase::Wreck;
+        gpuVehicles_.clear();
+        if (curLevel == 0 && heliShown) {
+            const helimodel::HeliModel& hm = helimodel::get(assetsDir);
+            const helimesh::State st = heliMeshState();
+            helimesh::append(gpuVehicles_, hm, st, bal::HELI_SCALE);
+            if (heli_.phase == Heli::Phase::Hover && !heli_.landed()) helimesh::ropes(gpuVehicles_, hm, st, bal::HELI_SCALE, timeNow);
+        }
+        sink.setVehicles(gpuVehicles_);
+        if (curLevel == 0)
+            for (const UpperMesh& upper : uppers_) {
+                const auto& level = levels[static_cast<size_t>(upper.level)];
+                worldsprites::append(gpuDynamic, level.itemDrops, level.grenades, kH + 0.5f, player.angle, timeNow);
+            }
+    }
+    if (sink.wantsSoldiers()) {
+        if (soldierWarmLevel_ != curLevel || soldierWarmSink_ != &sink) {
+            soldierWarmLevel_ = curLevel;
+            soldierWarmSink_ = &sink;
+            sink.prewarmSoldiers(soldierLooks());
+        }
+        gpuSoldierActors.clear();
+        skinScratch_.clear();
+        appendSoldiers(skinScratch_, gpuDynamic, true, VIEW_DIST, true);   // no CPU sprites to fall back to
+        appendRopers(gpuDynamic);
+        sink.setSoldiers(skinScratch_);
+    }
+    sink.setDynamic(gpuDynamic);
+}
+
+// Floor paint and zones, one texel per cell: this floor's grid, then (stacked below it) the grid of the other
+// floor drawn with it (belowMesh), so that floor keeps its own carpets, tiles and lighting when seen from here.
+// Both textures change only when the paint, the zones or the lamps do, so they are rebuilt and uploaded only then
+// (the inputs they were built from are kept as a key and compared each frame).
+void Game::syncFloorGrids(w3d::WorldMeshSink& sink) {
+    PERF_SCOPE("gpu paint+zone textures");
+    const bool haveOther = belowLevel == curLevel && otherLevel >= 0 && otherLevel < static_cast<int>(levels.size());
+    const LevelData* oth = haveOther ? &levels[static_cast<size_t>(otherLevel)] : nullptr;
+    auto makeKey = [this](std::initializer_list<const std::vector<uint8_t>*> parts, std::initializer_list<int> nums) {
+        std::vector<uint8_t>& k = gpuKeyScratch;
+        k.clear();
+        auto putInt = [&k](int n) {
+            const uint8_t* b = reinterpret_cast<const uint8_t*>(&n);
+            k.insert(k.end(), b, b + sizeof n);
+        };
+        for (int n : nums) {
+            putInt(n);
+        }
+        for (const std::vector<uint8_t>* v : parts) {
+            putInt(v ? static_cast<int>(v->size()) : -1);
+            if (v) {
+                k.insert(k.end(), v->begin(), v->end());
+            }
+        }
+    };
+
+    const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
+    const bool upperPaint = sink.wantsWorldSprites() && curLevel == 0 && !uppers_.empty();
+    const int layers = upperPaint ? 3 : 2;
+    // Visible upper buildings have disjoint footprints and share the third plane. Only copy their covered cells.
+    auto upperRows = [&](auto row) {
+        if (!upperPaint) return;
+        for (const UpperMesh& upper : uppers_) {
+            const auto& codes = levels[static_cast<size_t>(upper.level)].paint;
+            if (codes.size() < size_t(pw) * ph) continue;
+            const IRect& r = upper.footprint;
+            const int left = std::clamp(r.x / PAINT_CELL, 0, pw);
+            const int right = std::clamp((r.x + r.width + PAINT_CELL - 1) / PAINT_CELL, 0, pw);
+            for (int y = std::max(0, r.y / PAINT_CELL);
+                 y < std::min(ph, (r.y + r.height + PAINT_CELL - 1) / PAINT_CELL); ++y)
+                row(codes, y, left, right);
+        }
+    };
+    makeKey({&paint, oth ? &oth->paint : nullptr}, {pw, ph, mapW, mapH, layers});
+    upperRows([&](const auto& codes, int y, int left, int right) {
+        const size_t first = size_t(y) * pw + left;
+        const auto* bytes = reinterpret_cast<const uint8_t*>(&first);
+        gpuKeyScratch.insert(gpuKeyScratch.end(), bytes, bytes + sizeof(first));
+        gpuKeyScratch.insert(gpuKeyScratch.end(), codes.begin() + first, codes.begin() + first + (right - left));
+    });
+    if (gpuPaintKey.empty() || gpuKeyScratch != gpuPaintKey) {
+        gpuPaintKey.swap(gpuKeyScratch);
+        if (pw <= 0 || ph <= 0) {
+            const uint32_t none[2] = {0, 0};
+            sink.setPaint(none, 1, 2, 1);
+        } else {
+            const size_t plane = size_t(pw) * ph;
+            gpuPaint.assign(plane * layers, 0);
+            auto fillRow = [&](const auto& codes, int y, int left, int right, int layer) {
+                for (int x = left; x < right; ++x) {
+                    const size_t i = size_t(y) * pw + x;
+                    gpuPaint[layer * plane + i] = w3d::paintTexel(codes[i], x, y);
+                }
+            };
+            for (int y = 0; y < ph; ++y) {
+                if (paint.size() >= plane) fillRow(paint, y, 0, pw, 0);
+                if (oth && oth->paint.size() >= plane) fillRow(oth->paint, y, 0, pw, 1);
+            }
+            upperRows([&](const auto& codes, int y, int left, int right) { fillRow(codes, y, left, right, 2); });
+            sink.setPaint(gpuPaint.data(), pw, ph * layers, float(PAINT_CELL), layers);
+        }
+    }
+
+    // Indoors / out of doors and how lit, per grid cell.
+    const size_t cells = static_cast<size_t>(gridW) * gridH;
+    const bool othZones = oth && oth->gridW == gridW && oth->gridH == gridH;
+    makeKey({&zoneGrid, &darkGrid, othZones ? &oth->zoneGrid : nullptr, othZones ? &oth->darkGrid : nullptr},
+            {gridW, gridH, envLook.lampsOn ? 1 : 0});
+    if (!gpuZoneKey.empty() && gpuKeyScratch == gpuZoneKey) {
+        return;
+    }
+    gpuZoneKey.swap(gpuKeyScratch);
+    gpuZones.assign(cells * 2, 0xFFFFFF00u);
+    auto zoneFill = [&](const std::vector<uint8_t>& zg, const std::vector<uint8_t>& dg, size_t offset) {
+        if (zg.size() < cells) {
+            return;
+        }
+        for (size_t i = 0; i < cells; i++) {
+            const ZoneType z = static_cast<ZoneType>(zg[i]);
+            const bool open = outdoor(z);
+            const int dark = dg.size() < cells ? 0 : dg[i];
+            const int lit = open && !envLook.lampsOn ? 255 : 255 - dark * 102 / 255;
+            const int dim = z == ZoneType::Basement ? 205 : 255;
+            gpuZones[offset + i] = 0xFF000000u | static_cast<uint32_t>(dim) << 16 | static_cast<uint32_t>(lit) << 8
+                                 | (open ? 0u : 255u);
+        }
+    };
+    zoneFill(zoneGrid, darkGrid, 0);
+    if (othZones) {
+        zoneFill(oth->zoneGrid, oth->darkGrid, cells);
+    } else {
+        for (size_t i = 0; i < cells; i++) {
+            gpuZones[cells + i] = gpuZones[i];
+        }
+    }
+    sink.setZones(gpuZones.data(), gridW, gridH * 2, static_cast<float>(GRID_CELL));
+}
+
+void Game::fillWorldCamera(w3d::View& v) const {
     const Vec2 e = eye();
     v.storey = kH + 0.5f;
     v.w = WIDTH;
@@ -1947,11 +2550,18 @@ void Game::fillWorldView(w3d::View& v) const {
     v.ex = e.x;
     v.ey = e.y;
     v.ez = eyeFrac() * WALL_WORLD_HEIGHT;
+    v.roll = leanRoll();
+    v.rollZoom = leanZoom();
     v.yaw = player.angle;
     v.focal = focal();
     v.cx = WIDTH / 2.0;
     v.pitch = player.pitch;   // a real tilt: the view axis meets the middle of the screen
     v.cy = HEIGHT / 2.0;
+}
+
+void Game::fillWorldView(w3d::View& v) const {
+    fillWorldCamera(v);
+    const env::Look& E = envLook;
     v.mapW = static_cast<float>(mapW);
     v.mapH = static_cast<float>(mapH);
     v.time = static_cast<float>(timeNow);
@@ -2021,11 +2631,11 @@ void Game::fillWorldView(w3d::View& v) const {
             const float k = static_cast<float>(lightAt(ZoneType::Interior)) * 0.6f;
             p.r = 0.95f * k; p.g = 0.97f * k; p.b = 1.0f * k;
         }
-        near.push_back({std::hypot(l.x - e.x, l.y - e.y) - l.radius, p});
+        near.push_back({std::hypot(l.x - v.ex, l.y - v.ey) - l.radius, p});
     }
     std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
     v.lights.clear();
-    for (size_t i = 0; i < near.size() && i < 32; i++) {
+    for (size_t i = 0; i < near.size() && i < w3d::kMaxLights; i++) {
         v.lights.push_back(near[i].l);
     }
 }

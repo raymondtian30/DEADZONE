@@ -1,0 +1,7 @@
+# SDL keyboard and mouse input
+
+Click the Metal window to capture the mouse. Escape or focus loss releases it. Returning focus leaves the cursor free until the next click. The SDL adapter emits the existing InputState plus press/release edges, pointer position, relative look and wheel input. The legacy entry point and SDL use the same held-action mapping. P05 covers controllers and the remaining configurable key vocabulary.
+
+Run `make ogre-input-test` on a host with SDL2 2.26+ and the native test dependencies. It sends keyboard and mouse events through SDL's queue, applies the resulting held state to the real Game simulation and checks the capture API. W, right Shift and aim moved the player from x=500 to x=600 in 0.4 s. Both Shift keys overlapped correctly. Recapture discarded the first motion, then accumulated (+7, −3) and (+2, +1) as (+9, −2). Focus loss cleared held controls and motion, emitted release edges and released capture. Unfocused movement was ignored. A click pressed and released in one poll preserved both edges.
+
+The optional Metal executable also exercised its normal polling loop. With Cocoa focus notifications and queued SDL click/Escape events supplied by a test driver, SDL reported relative mode on after click, off after focus loss, on after recapture and off after Escape. Resize and native close still worked. The desktop lock limited physical foreground verification as recorded in [P03](P03-window.md). The optional window draws the compositor placeholder. The movement measurement used the simulation in the integration test.

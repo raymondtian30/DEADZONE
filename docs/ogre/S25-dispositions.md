@@ -1,0 +1,58 @@
+# S25 · Review dispositions, new measurements and revised estimate
+
+**Status, November 18, 2026.** Every finding from [S23](S23-architecture-review.md) and [S24](S24-validation-review.md) has a disposition below. Eight are resolved by new measurements or corrected documents, four are carried into named later blocks, and two are amendments to implementation blocks. No finding exposed a Metal or customization blocker, so the OGRE 1.x comparison (S21a–c) stays not triggered.
+
+## S25a · New measurements
+
+A new scratch app, `s25`, extends the S17 timer. For each frame it records host wall time, the main thread's CPU time and the GPU start-to-end time of the frame's Metal command buffer. In `serial` mode the host waits for each frame's command buffer before starting the next, so GPU spans do not overlap. It also reports peak memory footprint and Metal device allocation, and it can load a per-run salt piece that forces a cold Metal shader compile. Sources, protocols and checksums are in [spike-inputs](spike-inputs/README.md); summaries are in [S25-measurements.json](S25-measurements.json). Logs and captures are under `s25/` in the scratch root.
+
+**Conditions.** Apple M3 (Mac15,12, fanless), AC power, Low Power Mode off, Chrome closed, 45 s idle before every timing run, three interleaved sets, load average about 2–3. `pmset` state, Low Power Mode and `uptime` were logged before and after each set. The cold-compile pairs idled 20 s before each run and logged conditions once, before the set, without `pmset -g therm`. Two earlier sessions on the same day were discarded. In the first, back-to-back runs gave legacy medians of 20.80 ms in its first set and 34.07–36.58 ms afterwards. In the second, with 45 s idle, legacy medians were 34.53–64.05 ms; after it, `pmset -g` showed Low Power Mode on and Chrome and `duetexpertd` were using substantial CPU. Low Power Mode was observed then, not logged in either session's conditions files, and the battery reported charging during the second session. The legacy binary and arguments were the same in all sessions; the Metal app was rebuilt and its modes changed after the first. All runs use the A06 camera at a 2400 × 1600 target, frames 31–240.
+
+| Run | Wall median | Wall p99 / max | GPU median | GPU p99 / max | CPU median | Peak footprint | RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Legacy, `--fixed-step` | 19.82–20.18 | 22.80–26.16 / 26.60 | 0.67–1.91 (world pass, mean) | — | — | 1,307–1,326 MB | 611–737 MB |
+| Metal opaque, serial | 8.56–16.66 (pacing) | 10.18–18.14 / 19.36 | 2.14–2.23 | 2.44–3.54 / 4.36 | 0.55–0.57 | 315–329 MB | 119–120 MB |
+| Metal combined, serial | 10.82–19.67 | 11.65–24.26 / 25.38 | 9.39–14.72 | 10.24–18.33 / 19.88 | 0.15–0.94 | 360–375 MB | 127–128 MB |
+| Metal combined, paced | 8.37–16.70 (pacing) | 9.34–19.54 / 26.88 | not a cost measure | — | 0.64–1.17 | 380–395 MB | 128–129 MB |
+
+Times are ranges of the per-run statistic across the three runs, in milliseconds. Memory is from `/usr/bin/time -l` (MB = 2^20 bytes). Metal device allocation, read once at exit, was 364–379 MB for the opaque fixture and 393–423 MB for the combined fixture.
+
+- **Legacy section means** (three runs, nested): `renderWorldPixels` 15.27–15.69 ms contains `gpu wait+readback` (about 10 ms, of which `w3d wait for GPU` is 8.13–8.57 ms and `glReadPixels` about 1 ms) and `prepare viewmodel` 5.22–5.28 ms (including `held model raster` 4.69–4.73 ms). `drawEnemies` adds about 2.6 ms and `EndDrawing` 0.53–1.05 ms. The GPU world pass takes only 0.67–1.91 ms, so the fence wait is far longer than the pass it waits for; the cause is unexplained.
+- **Combined fixture.** Opaque map plus 12,886 alpha-tested cutout triangles (64 × 64 checker, threshold 0.5), 4,056 blended glass triangles, a three-split PSSM sun, 32 point lights (the game's `kMaxLights`) in a 4 × 8 grid in front of the camera with Forward+ 16 × 8 × 24 / 96, and the S15 fog piece. The capture `s25/combined-view.png` shows fog, cutouts and glass. No light pools are visible, so the point lights' contribution is not visually confirmed, and shadows are not distinguishable at this camera. It is a cost fixture, not a visual-parity check.
+- **GPU spans.** Paced spans for the combined fixture (13.6–18.3 ms) exceed the serial spans, and in one run (18.3 ms at an 8.37 ms interval) they exceed the frame interval, so spans overlap or include waits. Start and end timestamps were not logged. Paced spans are not a cost measure. Serial spans are the cost figures above. The main-thread CPU median was 0.15 ms in two combined serial runs against 0.55 ms for the opaque fixture; this was not investigated. The combined fixture's GPU time was bimodal: 9.39 ms in two runs and 14.72 ms in one, with the same binary and conditions. The cause is unmeasured; GPU clock state is a plausible explanation.
+- **Pacing.** Paced runs settled at either 8.33 ms (two submissions per 60 Hz refresh, as in S17) or 16.67 ms (one), varying from run to run. Setting `displaySyncEnabled = NO` on the windowed layer did not remove pacing in 9 of 10 attempts and was dropped.
+- **Cold compile.** Combined fixture, 9 shader stages (5 vertex, 4 pixel), three salted runs each followed by a warm run with the same salt: first frame 427–582 ms cold against 108–138 ms warm; process start to end of first frame 949–1,160 ms cold against 652–724 ms warm. The game will compile more permutations than this fixture.
+- **What this does not show.** Neither fixture includes actors, weapons, effects, UI, post-processing, simulation or audio. The legacy and Metal rows are different workloads; the comparison supports cost attribution, not a speedup.
+
+## Dispositions
+
+| Finding | Disposition | Evidence |
+|---|---|---|
+| S23-1 · P1 build-target isolation | **Plan amended.** R04 now requires separate inspection of compile inputs, link inputs and dependency checks for web, viewer, test, legacy native and OGRE targets. P02 requires `make web`, `make test`, the viewers and the legacy build to succeed on a host without OGRE or SDL. | [OGRE-PLAN.md R04 and P02](../../OGRE-PLAN.md#r--renderer-seam-first-implementation-phase-208) |
+| S23-2 · P2 Metal drawable readback | **Plan amended.** P06 must choose pre-present download from a drawable with downloads enabled and retained until the copy completes, or a readable offscreen target; P16 adds an asymmetric-HUD export check with dimensions, orientation, channel order and failed-export recovery. | [OGRE-PLAN.md P06 and P16](../../OGRE-PLAN.md#p--platform-canvas-and-first-production-frame) |
+| S23-3 · P2 scratch inputs | **Resolved.** The patch, S06, S15, S17 and S25 sources and capture helpers are versioned with SHA-256 checksums and the Command Line Tools recipe. The recipe was assembled from the S02/S03a records and has not been rerun from a clean root; that limit is stated there. | [spike-inputs](spike-inputs/README.md) |
+| S24-1 · P1 Metal interval is pacing | **Resolved.** Measured GPU command-buffer time and thread CPU time per frame. S17 and S22 now say that the 8.2 ms figure is presentation cadence. | S25a; [S17 note](S17-compound.md#s25-correction); [S22 timing](S22-spike-report.md#timing-and-interpretation) |
+| S24-2 · P2 GPU comparison | **Resolved.** S22 now gives the legacy section breakdown next to Metal GPU time for the same map. | S25a |
+| S24-3 · P2 combined workload | **Resolved for cost.** One combined fixture timed (9.39–14.72 ms GPU). Per-feature cost split and visual correctness of the combination are carried to W08, W09 and F01. | S25a |
+| S24-4 · P2 A10 budget mapping | **Resolved.** S22 has a budget-status table. The P1 tolerance concern is raised for S26: S17's legacy medians spread 4.9 %, S25's cooled runs 1.8 %. | [S22 budgets](S22-spike-report.md#budget-status) |
+| S24-5 · P2 Metal memory | **Resolved.** Footprint, RSS and Metal allocation recorded for both fixtures. M4 uses the Metal device's `currentAllocatedSize`, not OGRE's own memory statistics. | S25a |
+| S24-6 · P2 cold compile | **Resolved.** Cold and warm first-frame times measured. S17 and S22 now report the 240.6 ms S16 protocol frame. | S25a |
+| S24-7 · P2 legacy baseline mode | **Carried to A12.** A10 now notes that its numbers come from variable-step, adaptive-scale runs. New block A12 recaptures A08 with `--fixed-step` before V07 applies any budget. | [A10 note](A10-acceptance-thresholds.md); [OGRE-PLAN.md A12](../../OGRE-PLAN.md#a--baseline-and-acceptance-agreement) |
+| S24-8 · P2 parity references | **Corrected and carried to A12.** S22 now says the A08 sheets show spread and that parity references need the fixed-step recapture. | [S22 risks](S22-spike-report.md#platform-decisions-and-remaining-risks) |
+| S24-9 · P3 config-only claims | **Corrected; logging carried to A12.** S22 labels the Forward+ grid and governor scale as configuration and source facts and notes legacy 4× MSAA against single-sample Metal. A12 adds the scale to `--perf` output. Cluster statistics are carried to W08. | S22 |
+| S24-10 · P3 run conditions | **Resolved.** S17 now discloses the calibration and protocol runs. S25 recorded power, Low Power Mode, thermal notes and load for every set, and documents two discarded sessions. | S25a; S17 note |
+| S24-11 · P3 qualitative fog | **Labelled; metric carried to F-phase.** S22 calls the S15 comparison a qualitative check at 1800 × 1200. F01 and the F02 weather repeats must use the A10 luma checks; both blocks were amended. | S22 |
+
+## Revised estimate
+
+Issue #222 estimated 3–6 weeks for the spike and 6–12 months for a solo migration.
+
+- **Completed so far.** A01–A11 and S01–S25, 47 blocks including child blocks, between November 17, 16:53 and November 18, 10:30. These were scratch, documentation and measurement blocks; none changed the game.
+- **Remaining.** About 86 open seed blocks (R 12, P 17, W 12, E 8, C 10, F 7, V 17, A11e, A12, S26), 20 of them repeat templates. Expanding the templates per material, effect, weapon family, platform and scenario adds an estimated 60–90 instances, for about 150–175 blocks before review repairs.
+- **Effort.** Integration blocks change the game and need a build, the test suite, captures and review each, so they will run longer than spike blocks. At 30–60 minutes each plus about 20 % for repair and re-review blocks, the remaining work is about 90–210 hours of agent-assisted work, plus the owner's review time and display-dependent checks.
+- **Calendar.** About 4–10 weeks at a few focused hours a day. This replaces the provisional AI-assisted schedule; it is not a commitment. Recompute after R12 from measured block durations.
+- **Performance risk.** The combined fixture alone used 9.4–14.7 ms of GPU time on the M3 against the 16.7 ms P2 target, before actors, weapons, effects, UI and post-processing. Reaching P2 likely needs shadow and light tuning, and is not demonstrated by the spike.
+
+## Focused re-review
+
+An independent read-only reviewer recomputed every S25 number from the raw logs, checked the `s25` sources, the spike-input checksums and copies, the links and the plan edits. Verdict: accept with fixes. All 12 findings were repaired before commit: a stale checksum for `s25/protocol2.sh`; the S17 interval description; the S22 mention of the 240.6 ms protocol frame; the evidence for the discarded sessions (Low Power Mode observed, not logged; 34–64 ms; Metal app rebuilt between sessions); "9 shader stages" instead of programs; the paced GPU-span wording; the legacy GPU figure labelled as a mean; Metal allocation read at exit; the cold-compile idle interval; the F02 amendment; the repeat-template count; and the unconfirmed light contribution. None changed a conclusion.

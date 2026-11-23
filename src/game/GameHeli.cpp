@@ -220,6 +220,28 @@ void Game::callHeli(bool now) {
     heli_.health = bal::HELI_HEALTH;
 }
 
+SoldierLook Game::roperLook() const {
+    SoldierLook look{RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56),
+                     RGBA(70, 78, 58), RGBA(30, 33, 28), RGBA(214, 170, 134)};
+    look.hostile = true;
+    return look;
+}
+
+helimesh::State Game::heliMeshState() const {
+    helimesh::State st;
+    st.x = heli_.x;
+    st.y = heli_.y;
+    st.z = heli_.z;
+    st.heading = heli_.heading;
+    st.wreck = heli_.phase == Heli::Phase::Wreck;
+    // Falling it rolls; the wreck lies on its side a little. Nose down under way.
+    st.roll = heli_.phase == Heli::Phase::Falling ? std::min(0.6, heli_.t * 0.5) : st.wreck ? 0.22 : 0.0;
+    st.pitch = heli_.phase == Heli::Phase::Inbound ? 0.08 : heli_.phase == Heli::Phase::Leaving ? 0.1 : 0.0;
+    st.rotor = heli_.rotor;
+    st.tail = heli_.tailRotor;
+    return st;
+}
+
 Vec2 Game::heliLocal(double fwd, double left) const {
     const double s = bal::HELI_SCALE, c = std::cos(heli_.heading), n = std::sin(heli_.heading);
     // The model's +x (its right) lies at heading + 90 degrees on the map (see drawHeli, GameHeliRender.cpp), so its left at heading - 90.

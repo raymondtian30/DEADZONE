@@ -27,7 +27,173 @@ struct GameTest {
         game.buildWorldMesh(m);
         return m;
     }
+    w3d::MeshData wallMesh(size_t wall) const {
+        w3d::MeshData mesh;
+        game.appendWorldWall(mesh, wall);
+        return mesh;
+    }
+    void setCompoundFootprint(IRect footprint) { game.compound = footprint; }
+    w3d::MeshData openingMesh() const {
+        w3d::MeshData mesh;
+        game.appendWorldOpenings(mesh);
+        return mesh;
+    }
+    w3d::MeshData ceilingLightFixture(const std::vector<IRect>& holes) {
+        game.lights = {{100, 200, 0, false, -1, false}, {400, 500, 0, true, -1, false}};
+        w3d::MeshData mesh;
+        game.appendCeilingLights(mesh, holes);
+        return mesh;
+    }
     uint64_t worldSignature() const { return game.worldSignature(); }
+    // The level mesh as the Metal build receives it (Game::syncStaticMesh); false when nothing was sent.
+    bool syncStaticMeshInto(w3d::MeshData& out) {
+        struct Sink final : w3d::WorldMeshSink {
+            w3d::MeshData* out = nullptr;
+            void setStatic(const w3d::MeshData& m) override { *out = m; }
+            void setDynamic(const w3d::MeshData&) override {}
+        } sink;
+        sink.out = &out;
+        return game.syncStaticMesh(sink);
+    }
+    // The level as an instancing renderer receives it (W10): the static mesh without scanned models, and the
+    // models as placements.
+    bool syncInstancedInto(w3d::MeshData& out, std::vector<w3d::ModelPlacement>& models) {
+        struct Sink final : w3d::WorldMeshSink {
+            w3d::MeshData* out = nullptr;
+            std::vector<w3d::ModelPlacement>* models = nullptr;
+            bool wantsModelInstances() const override { return true; }
+            void setModels(const std::vector<w3d::ModelPlacement>& m) override { *models = m; }
+            void setStatic(const w3d::MeshData& m) override { *out = m; }
+            void setDynamic(const w3d::MeshData&) override {}
+        } sink;
+        sink.out = &out;
+        sink.models = &models;
+        return game.syncStaticMesh(sink);
+    }
+    // Floor paint and zones as the Metal build receives them (Game::syncFloorGrids). False when nothing was sent.
+    struct Grids {
+        std::vector<uint32_t> paint, zones;
+        int paintW = 0, paintH = 0, zoneW = 0, zoneH = 0;
+        float paintCell = 0, zoneCell = 0;
+        bool sent = false;
+    };
+    Grids syncFloorGridsInto(bool allFloors = false) {
+        struct Sink final : w3d::WorldMeshSink {
+            Grids g;
+            bool allFloors = false;
+            bool wantsWorldSprites() const override { return allFloors; }
+            void setStatic(const w3d::MeshData&) override {}
+            void setDynamic(const w3d::MeshData&) override {}
+            void setPaint(const uint32_t* rgba, int w, int h, float cell, int) override {
+                g.paint.assign(rgba, rgba + size_t(w) * h), g.paintW = w, g.paintH = h, g.paintCell = cell, g.sent = true;
+            }
+            void setZones(const uint32_t* rgba, int w, int h, float cell) override {
+                g.zones.assign(rgba, rgba + size_t(w) * h), g.zoneW = w, g.zoneH = h, g.zoneCell = cell, g.sent = true;
+            }
+        } sink;
+        sink.allFloors = allFloors;
+        game.syncFloorGrids(sink);
+        return sink.g;
+    }
+    Vec2 stainHilltop() {
+        const Vec2 top = game.hilltops().at(0);
+        game.stainBlood(top.x, top.y, 0, &top);
+        return top;
+    }
+    // Put distinct marks at one XY on the street and an upper building visible from it.
+    size_t markVisibleUpper() {
+        for (size_t i = 1; i < game.levels.size(); ++i) {
+            auto& level = game.levels[i];
+            if (level.kind != 1 || level.paint.size() != game.paint.size()) continue;
+            auto& r = level.footprint;
+            game.player.x = r.x + r.width / 2;
+            game.player.y = r.y + r.height / 2;
+            game.refreshUpperMeshes();
+            if (std::none_of(game.uppers_.begin(), game.uppers_.end(),
+                             [i](const auto& u) { return size_t(u.level) == i; }))
+                continue;
+            const size_t cell =
+                size_t(int(game.player.y) / PAINT_CELL) * (game.mapW / PAINT_CELL) + int(game.player.x) / PAINT_CELL;
+            game.paint[cell] = kPaintScuff;
+            level.paint[cell] = kPaintManhole;
+            return cell;
+        }
+        return SIZE_MAX;
+    }
+    // The other floor drawn with this one (-1 none), and a level's paint codes.
+    int otherFloorDrawn() const { return game.belowLevel == game.curLevel ? game.otherLevel : -1; }
+    const std::vector<uint8_t>& paintCodes() const { return game.paint; }
+    // Up the first ground flight to an upper floor, the ground then drawn below it (as tests/mesh_reference.cpp).
+    bool climbToUpperFloor() {
+        for (const Stair& st : game.stairs) {
+            const auto to = static_cast<size_t>(st.toLevel);
+            if (to > 0 && to < game.levels.size() && game.levels[to].kind == 1) {
+                game.switchLevel(st.toLevel, st.arrive);
+                game.buildBelowMesh();
+                return true;
+            }
+        }
+        return false;
+    }
+    // Doors, cars and bullet holes as the Metal build receives them each frame (Game::syncDynamicMesh).
+    void syncDynamicMeshInto(w3d::MeshData& out, bool sprites = false) {
+        struct Sink final : w3d::WorldMeshSink {
+            w3d::MeshData* out = nullptr;
+            bool sprites = false;
+            bool wantsWorldSprites() const override { return sprites; }
+            void setStatic(const w3d::MeshData&) override {}
+            void setDynamic(const w3d::MeshData& m) override { *out = m; }
+        } sink;
+        sink.out = &out;
+        sink.sprites = sprites;
+        game.syncDynamicMesh(sink);
+    }
+    // C03: the soldiers a skinning sink receives with the dynamic mesh (Game::syncDynamicMesh).
+    std::vector<w3d::SkinActor> syncSoldiersInto(w3d::MeshData& dynamic) {
+        struct Sink final : w3d::WorldMeshSink {
+            w3d::MeshData* out = nullptr;
+            std::vector<w3d::SkinActor> actors;
+            bool wantsSoldiers() const override { return true; }
+            void setSoldiers(const std::vector<w3d::SkinActor>& a) override { actors = a; }
+            void setStatic(const w3d::MeshData&) override {}
+            void setDynamic(const w3d::MeshData& m) override { *out = m; }
+        } sink;
+        sink.out = &dynamic;
+        game.syncDynamicMesh(sink);
+        return sink.actors;
+    }
+    // C10b: what a skinning sink is told to prewarm over `syncs` dynamic-mesh syncs (one list per call).
+    std::vector<std::vector<std::array<float, 18>>> prewarmCalls(int syncs) {
+        struct Sink final : w3d::WorldMeshSink {
+            std::vector<std::vector<std::array<float, 18>>> calls;
+            bool wantsSoldiers() const override { return true; }
+            void prewarmSoldiers(const std::vector<std::array<float, 18>>& l) override { calls.push_back(l); }
+            void setStatic(const w3d::MeshData&) override {}
+            void setDynamic(const w3d::MeshData&) override {}
+        } sink;
+        for (int i = 0; i < syncs; ++i) game.syncDynamicMesh(sink);
+        return sink.calls;
+    }
+    SoldierLook lookFor(const Enemy& e) const { return lookForEnemy(e); }
+    static constexpr double kOtherFloorReach = Game::kOtherFloorReach;
+    double viewFocal() const { w3d::View v; game.fillWorldCamera(v); return v.focal * v.rollZoom; }
+    // C09a/C09e: the awareness marks and sniper glints the OGRE frame draws over its soldiers this frame.
+    std::vector<Game::WorldActorMark> actorMarks() const {
+        w3d::View view;
+        game.fillWorldCamera(view);
+        std::vector<Game::WorldActorMark> out;
+        game.worldActorMarks(view, out);
+        return out;
+    }
+    // The legacy GPU renderer's soldiers (850 units, no bodies) and the enemies it lists as drawn.
+    size_t legacySoldiers(size_t& listed) {
+        std::vector<w3d::SkinActor> actors;
+        w3d::MeshData mesh;
+        game.gpuSoldierActors.clear();
+        game.appendSoldiers(actors, mesh, true);
+        listed = game.gpuSoldierActors.size();
+        return actors.size();
+    }
     void addZone(const IRect& r, ZoneType z) {
         game.zones.push_back({r, z});
         game.buildZoneGrid();
@@ -175,7 +341,11 @@ struct GameTest {
         game.restoreFrom(c);
     }
     void stepBodyOn(size_t level, Enemy& e, double dt) { game.stepBody(e, dt, &game.levels[level]); }
+    const InputState& heldInput() const { return game.input; }
     Player& player() { return game.player; }
+    const std::vector<Game::MistBank>& mistBanks() const { return game.mist; }   // F02f
+    void wearNvgOn() { game.profile_.nvg = 1; game.nvgOn = true; }                 // F05c
+    void setLightning(double level) { game.flashLevel = level; }
     void setAngle(double a) { game.player.angle = a; }
     void setNoFloorHearing(bool v) { game.noFloorHearing = v; }
     void strikeOn(int level, size_t i, double dmg) { game.strikeOtherEnemy(level, i, dmg, false); }
@@ -641,6 +811,14 @@ struct GameTest {
     double zoomK() { return game.zoomK(); }
     double projScale() { return game.projScale(); }
     void setAds(double v) { game.ads01 = v; }
+    // C06a: the first-person pass's held item, with the flash, melee and third-person state set directly.
+    bool heldItem(Game::HeldItem& out) const { return game.heldItem(out); }
+    void setMuzzleFlash(double v) { game.muzzle = v; }
+    void setMeleeOut(bool v) { game.meleeEquipped = v; }
+    void setThirdPerson(bool v) { game.thirdPerson = v; }
+    m3::Xform heldPoseNow() const { return game.viewmodelPose(game.heldGun()); }
+    m3::V3 heldMuzzle() const { return game.heldGun().muzzle; }
+    bool heldCovers(double x, double y) const { return game.heldItemCovers(x, y); }
     bool suppressed() { return game.suppressedNow(); }
     Profile& profile() { return game.profile(); }
     void applyKit(const loadout::Loadout& k) {
@@ -730,6 +908,19 @@ struct GameTest {
             }
         }
         return 80.0;
+    }
+    std::vector<Particle>& particles() { return game.particles; }
+    void stepEffects(double dt) { game.updateEffects(dt); }
+    void addFireball(double x, double y) { game.fireballs.push_back({x, y, 0, 1}); }
+    void setPreview(bool active) {
+        game.traj.clear();
+        game.trajBounces.clear();
+        if (active) {
+            game.traj = {{200, 30, 0.3}, {230, 45, 0.5}, {260, 50, 0.01}};
+            game.trajBounces.push_back(game.traj[1]);
+            game.trajLanding = {260, 50};
+            game.trajLandingH = 0.01;
+        }
     }
     std::vector<SpentStreak>& spentStreaks() { return game.spentStreaks; }
     static double streakLength(const Bullet& b, bool& fromGun) { return Game::streakLength(b, b.x, b.y, fromGun); }
@@ -854,6 +1045,7 @@ struct GameTest {
     void buildPads() { game.buildHeliPads(); }
     const std::vector<Vec2>& pads() { return game.heliPads(); }
     void roperAt(size_t i, Vec2& at, double& feetZ) { game.roperPlace(game.heli_.ropers[i], at, feetZ); }
+    void appendRopers(w3d::MeshData& m) const { game.appendRopers(m); }
     int roperHit(double x0, double y0, double z0, double x1, double y1, double z1) {
         double along = 0, z = 0;
         return game.roperHitAlong(x0, y0, z0, x1, y1, z1, along, z);

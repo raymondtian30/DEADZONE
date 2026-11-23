@@ -6,6 +6,7 @@
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
 #include "gfx/GunModels.h"
+#include "gfx/MeleePose.h"
 #include "gfx/Model3D.h"
 #include "gfx/Raster3D.h"
 
@@ -497,6 +498,9 @@ void Game::drawTrajectory(Canvas& g) const {
 
 // The melee swing: ready, windup back and up, a fast cut across and down, recover.
 void Game::drawMelee(Canvas& g) const {
+    if (heldOnGpu_) {
+        return;   // C06a: the first-person pass draws the blade (heldItem)
+    }
     double t = meleeProgress();
     if (t < 0) {
         if (!meleeEquipped) {
@@ -509,30 +513,7 @@ void Game::drawMelee(Canvas& g) const {
     const RGBA sleeve(std::min(255, u.uniformDark.r + 18), std::min(255, u.uniformDark.g + 18), std::min(255, u.uniformDark.b + 18));
     const Model model = gunmodel::buildMelee(player.melee, RGBA(52, 54, 60), sleeve);
 
-    struct Key {
-        double t;
-        V3 pos;
-        double pitch, yaw, roll;
-    };
-    static const Key keys[] = {
-        {0.00, {0.10, -0.12, 0.36}, 0.30, -0.10, 0.20},    // ready, blade up and forward
-        {0.32, {0.20, -0.02, 0.32}, 0.85, 0.00, 0.50},     // windup: back and high
-        {0.60, {-0.05, -0.11, 0.46}, -0.30, 0.35, -0.40},  // the cut: across and down
-        {1.00, {0.10, -0.12, 0.36}, 0.30, -0.10, 0.20},
-    };
-    int k = 0;
-    while (k < 2 && t > keys[k + 1].t) {
-        k++;
-    }
-    double f = (t - keys[k].t) / (keys[k + 1].t - keys[k].t);
-    f = std::max(0.0, std::min(1.0, f));
-    f = f * f * (3 - 2 * f);
-    auto mix = [&](double a, double b) { return a + (b - a) * f; };
-    Xform xf;
-    xf.r = Mat3::rotZ(mix(keys[k].roll, keys[k + 1].roll)) * Mat3::rotY(mix(keys[k].yaw, keys[k + 1].yaw))
-            * Mat3::rotX(mix(keys[k].pitch, keys[k + 1].pitch));
-    xf.t = {mix(keys[k].pos.x, keys[k + 1].pos.x), mix(keys[k].pos.y, keys[k + 1].pos.y),
-            mix(keys[k].pos.z, keys[k + 1].pos.z)};
+    const Xform xf = gunmodel::meleePose(t);
     const Camera cam = viewmodelCamera();
     Light light;
     light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
@@ -729,14 +710,22 @@ void Game::drawViewmodel(Canvas& g) const {
         }
     };
     const bool flashBehind = ads01 > 0.25;
-    if (flashBehind) {
+    if (flashBehind && !heldOnGpu_) {   // (on the GPU path the aimed flash is a disc behind the gun: heldItem)
         drawFlash();
     }
     g.setStroke(1);
     const int laser = wdef().laser;
     const bool beamOn = laserBeamShown();
     const m3::RasterOut* gunPixels = nullptr;   // the gun as drawn, with its depth when the beam needs it
-    if (usePrep) {
+    if (heldOnGpu_) {
+        // C06a: the first-person pass draws the gun. The laser beam still needs its depth, so it is rasterised
+        // (not drawn) only while the beam shows.
+        if (beamOn) {
+            static thread_local m3::RasterOut depthOnly;
+            depthOnly.keepDepth = true;
+            if (rasterHeld(gun.model, xf, cam, light, m3::RasterClip(), depthOnly)) gunPixels = &depthOnly;
+        }
+    } else if (usePrep) {
         if (vmPrep->drawn) {
             const m3::RasterOut& out = vmPrep->out;
             g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);

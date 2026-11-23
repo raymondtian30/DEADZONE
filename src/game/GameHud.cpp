@@ -100,7 +100,19 @@ void Game::drawHeldItems(Canvas& g) {
     drawGps(g);   // M with the REALISTIC HUD: held up in front of the lowered gun
 }
 
-void Game::drawHUD(Canvas& g) {
+void Game::drawHUD(Canvas& g, bool sharedDepth) {
+    // (On the OGRE path the smoke veil is drawn by the first-person pass, under the gun as in legacy: setVeil.)
+    if (sharedDepth) {
+        // C06a: the OGRE path has no renderWorld, so what is in your hands comes here. The gun or blade itself is
+        // drawn by the GPU's first-person pass (heldItem); the canvas adds the rest (flash from the hip, laser, shell,
+        // throw hand, medkit, compass, GPS) over it.
+        heldOnGpu_ = true;
+        drawHeldItems(g);
+        heldOnGpu_ = false;
+        // F02c lightning: the lens pass draws it (lens::Params::flash through the night vision tube, F05c;
+        // flashOver over the picture in display values otherwise, F07c), not the canvas (which blended in linear light
+        // until V04a; on the GL harness it still does).
+    }
     hudFont(g);
 
     if (settings_.classicHud()) {
@@ -253,7 +265,10 @@ void Game::drawHUD(Canvas& g) {
 
     // (Incoming fire shows as blood on the lens on the side it came from: lensDrops, core/Injury.h.)
 
-    {
+    if (sharedDepth) {
+        drawWorldActorMarks(g);   // C09a/C09e: no drawEnemies on this path
+        drawWorldInteractionHints(g);
+    } else {
         // The door prompt is HUD (not seen through the lens), drawn at the door with the view's lean roll.
         const Affine hudTransform = g.getTransform();
         applyLeanRoll(g);

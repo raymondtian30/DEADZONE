@@ -1,0 +1,38 @@
+#pragma once
+
+#include "platform/GameLaunch.h"
+#include "platform/Platform.h"
+#include "ui/Menus.h"
+#include "ui/InventoryScreen.h"
+
+namespace platform {
+class GameUi {
+public:
+    GameUi(Audio& audio, Game& game, const GameLaunch& launch);
+    // Every way out of the Metal loop (window close, menu quit, renderer failure) ends here, before the
+    // game is destroyed: points scored since the last save count as experience, as in the legacy loop.
+    ~GameUi();
+    GameUi(const GameUi&) = delete;
+    GameUi& operator=(const GameUi&) = delete;
+    void advanceCapture(const GameLaunch& launch, int frame, double dt);
+    void draw(Canvas& canvas);
+    bool update(InputFrame frame, const WindowSize& size);
+    bool playing() const { return screen_ == Screen::Playing; }
+    // The game view is on screen with its HUD (draw() calls drawHUD): the first-person items are drawn (C06a).
+    bool showsGameView() const {
+        return screen_ != Screen::Menu && (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused);
+    }
+    const settings::Settings& bindings() const { return game_.settings(); }
+
+private:
+    Audio& audio_;
+    Game& game_;
+    MainMenu menu_;
+    Screen screen_, settingsFrom_ = Screen::Menu;
+    PauseMenu pause_;
+    SettingsMenu settings_;
+    InventoryScreen inventory_;
+    inv::Bag bag_;
+    double time_ = 0;
+};
+} // namespace platform

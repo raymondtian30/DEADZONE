@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -202,6 +203,28 @@ Model buildRifle(bool muzzle, int detail, int kind = 0) {
         muzzleFlash(r, 0.575);
     }
     return r;
+}
+
+// Every soldier of a weapon type carries the same rifle model; only its pose transform changes. Memoise the built
+// model per exactly what buildRifle reads (muzzle flash, detail, kind). At most 2 * 3 * 3 entries exist, but the map
+// is cleared past kRifleCacheMax anyway so a stray kind value cannot grow it without bound.
+constexpr size_t kRifleCacheMax = 32;
+struct RifleCache {
+    std::map<int, Model> models;
+    int builds = 0;
+};
+RifleCache& rifleCache() {
+    thread_local RifleCache c;
+    return c;
+}
+const Model& buildRifleCached(bool muzzle, int detail, int kind) {
+    RifleCache& c = rifleCache();
+    const int key = (kind * 8 + std::clamp(detail, 0, 3)) * 2 + (muzzle ? 1 : 0);
+    auto it = c.models.find(key);
+    if (it != c.models.end()) return it->second;
+    if (c.models.size() >= kRifleCacheMax) c.models.clear();
+    ++c.builds;
+    return c.models.emplace(key, buildRifle(muzzle, detail, kind)).first->second;
 }
 
 // The head in its own frame (origin at the centre of the skull), with face gear and headgear.
@@ -536,7 +559,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
         butt = butt + (reach - support);
         arm(shoulderL, butt + R.mul(supportLocal), V3{-0.6, -1, 0}, -1);
         arm(shoulderR, butt + R.mul(gripLocal), V3{1, -0.7, -0.4}, 1);
-        up.appendXf(buildRifle(p.muzzle, detail, p.weapon), R, butt);
+        up.appendXf(buildRifleCached(p.muzzle, detail, p.weapon), R, butt);
     } else {
         for (int s = -1; s <= 1; s += 2) {
             V3 target, pole;
@@ -561,7 +584,8 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
     return body;
 }
 
-Model buildSoldierWeapon(const SoldierPose& p, int detail) {
+namespace {
+Model soldierWeapon(const SoldierPose& p, int detail, const Model& rifle) {
     Model out;
     if (!p.armed) return out;
     const double sp = std::clamp(p.speed01, 0.0, 1.0);
@@ -579,10 +603,22 @@ Model buildSoldierWeapon(const SoldierPose& p, int detail) {
     V3 butt = lerp(lerp(V3{0.1, 0.18, 0.1}, V3{0.08, 0.23, 0.12}, carry), V3{0.06, 0.25, 0.08}, raise);
     butt.y += (std::fabs(std::cos(p.walk)) - 0.5) * 0.014 * sp * (1 + run);
     Model gun;
-    gun.appendXf(buildRifle(p.muzzle, detail, p.weapon), R, butt);
+    gun.appendXf(rifle, R, butt);
     out.appendXf(gun, Mat3::rotZ(-p.lean * 0.22), {0, 0.49 - 0.2 * std::clamp(p.crouch, 0.0, 1.0), 0});
     return out;
 }
+}
+
+Model buildSoldierWeapon(const SoldierPose& p, int detail) {
+    if (!p.armed) return Model();
+    return soldierWeapon(p, detail, buildRifleCached(p.muzzle, detail, p.weapon));
+}
+Model buildSoldierWeaponUncached(const SoldierPose& p, int detail) {
+    if (!p.armed) return Model();
+    return soldierWeapon(p, detail, buildRifle(p.muzzle, detail, p.weapon));
+}
+int soldierRifleBuilds() { return rifleCache().builds; }
+void clearSoldierRifleCache() { rifleCache().models.clear(); }
 
 // ---- the body as its physics skeleton lies ----
 
@@ -678,16 +714,20 @@ Model buildSoldierRagdollModel(const V3* j, const SoldierLook& lk, int detail, i
         plain(body);
         body.ellipsoid(hand, {0.024, 0.03, 0.027}, 8, 4, gear);   // glove
     }
-    // The dropped rifle: butt at its point, barrel toward the muzzle point, lying on its side.
-    {
-        const V3 along = m3::normalized(j[rag::GUN_MUZZLE] - j[rag::GUN_BUTT]);
-        V3 side = m3::cross(V3{0, 1, 0}, along);
-        if (m3::length(side) < 1e-6) {
-            side = {1, 0, 0};
-        }
-        side = m3::normalized(side);
-        const V3 upv = m3::cross(along, side);
-        body.appendXf(buildRifle(false, detail, weapon), frame(upv, side * -1.0, along), j[rag::GUN_BUTT]);
-    }
+    body.appendXf(buildRagdollRifle(j, detail, weapon), Mat3{}, V3{});
     return body;
+}
+
+// The dropped rifle: butt at its point, barrel toward the muzzle point, lying on its side.
+Model buildRagdollRifle(const V3* j, int detail, int weapon) {
+    Model rifle;
+    const V3 along = m3::normalized(j[rag::GUN_MUZZLE] - j[rag::GUN_BUTT]);
+    V3 side = m3::cross(V3{0, 1, 0}, along);
+    if (m3::length(side) < 1e-6) {
+        side = {1, 0, 0};
+    }
+    side = m3::normalized(side);
+    const V3 upv = m3::cross(along, side);
+    rifle.appendXf(buildRifleCached(false, detail, weapon), frame(upv, side * -1.0, along), j[rag::GUN_BUTT]);
+    return rifle;
 }

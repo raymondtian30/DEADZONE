@@ -6,10 +6,13 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include <iterator>
+#include <regex>
 #include <algorithm>
 #include <atomic>
 #include <thread>
 #include <chrono>
+#include <cstring>
 #include <cmath>
 #include <set>
 #include <cstdio>
@@ -20,6 +23,8 @@
 #include <string>
 #include <vector>
 
+#include "platform/RendererSelection.h"
+#include "platform/ogre/OgreModes.h"
 #include "core/VoiceLimiter.h"
 #include "core/Parallel.h"
 #include "ai/Awareness.h"
@@ -31,20 +36,44 @@
 #include "core/Inventory.h"
 #include "core/Pack.h"
 #include "core/Settings.h"
+#include "core/HeldInput.h"
 #include "world/Materials.h"
 #include "core/ListScroll.h"
 #include "game/Game.h"
+#include "game/WorldEffects.h"
+#include "game/WorldSprites.h"
+#include "game/HeliMesh.h"
+#include "gfx/MeleePose.h"
 #include "gfx/AttachModels.h"
 #include "gfx/GltfLoader.h"
 #include "gfx/GunModels.h"
+#include "gfx/HeldGunMesh.h"
+#include "gfx/HeldGunCases.h"
+#include "platform/ogre/OgreSpace.h"
+#include "platform/ogre/AxisFixture.h"
+#include "platform/ogre/WorldGroups.h"
+#include "platform/ogre/FirstPerson.h"
+#include "gfx/FloorPaint.h"
+#include "gfx/ProceduralMaterial.h"
+#include "platform/ogre/MaterialImages.h"
+#include "platform/ogre/MaterialBoard.h"
+#include "platform/ogre/WorldLighting.h"
+#include "platform/ogre/WorldFog.h"
+#include "platform/ogre/WorldSky.h"
+#include "platform/ogre/WorldWet.h"
+#include "platform/ogre/ColourRamp.h"
+#include "platform/ogre/LensReference.h"
+#include "platform/ogre/ShadowPlan.h"
 #include "gfx/Model3D.h"
 #include "gfx/WorldModel.h"
+#include "gfx/WorldBillboard.h"
 #include "gfx/SoldierGpu.h"
 #include "gfx/Raster3D.h"
 #include "world/MapGenerator.h"
 
 #include "TestRunner.h"
 #include "GameTest.h"
+#include "MeshHash.h"
 
 
 namespace {
@@ -66,6 +95,56 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // ============================================================
 // SOUND MODEL
 // ============================================================
+
+TEST(held_input_uses_current_movement_and_alternate_fire_bindings) {
+    settings::Settings settings;
+    settings.rebind(settings::ACT_FORWARD, 'Z');
+    settings.rebind(settings::ACT_FIRE_ALT, '7');
+    auto held = heldInput(settings, [](int key) { return key == 'Z' || key == '7'; });
+    CHECK(held.forward && held.spaceHeld);
+    CHECK(!held.back && !held.fireHeld && !held.aimHeld);
+    held = heldInput(settings, [](int key) { return key == 'W'; });
+    CHECK(!held.forward);
+}
+
+TEST(mesh_hash_covers_each_field_and_index_order) {
+    using V = w3d::Vert;
+    w3d::MeshData mesh;
+    mesh.v.resize(2);
+    mesh.idx = {0, 1};
+    const auto reference = meshHash(mesh);
+    for (auto field : {&V::x, &V::y, &V::z, &V::nx, &V::ny, &V::nz, &V::mat, &V::glow, &V::u, &V::v, &V::modelTex}) {
+        auto changed = mesh;
+        ++(changed.v[0].*field);
+        CHECK(meshHash(changed) != reference);
+    }
+    for (auto field : {&V::r, &V::g, &V::b, &V::a}) {
+        auto changed = mesh;
+        ++(changed.v[0].*field);
+        CHECK(meshHash(changed) != reference);
+    }
+    std::reverse(mesh.idx.begin(), mesh.idx.end());
+    CHECK(meshHash(mesh) != reference);
+}
+
+// Texture layers are numbered in first-use order, so the hash follows the path a layer names, not its number.
+TEST(mesh_hash_names_texture_layers_by_path) {
+    w3d::MeshData mesh;
+    mesh.v.resize(1);
+    mesh.idx = {0};
+    const std::vector<std::string> ab{"a.png", "b.png"}, ba{"b.png", "a.png"};
+    auto hashAt = [&](float modelTex, const std::vector<std::string>& paths) {
+        mesh.v[0].modelTex = modelTex;
+        return meshHash(mesh, paths);
+    };
+    CHECK(hashAt(1, ab) == hashAt(0, ba));     // b.png in either slot
+    CHECK(hashAt(-3, ab) == hashAt(-2, ba));   // cutout b.png in either slot
+    CHECK(hashAt(0, ab) != hashAt(0, ba));     // a different texture
+    CHECK(hashAt(0, ab) != hashAt(-2, ab));    // the same texture, cut out
+    CHECK(hashAt(-1, ab) != hashAt(0, ab));    // the world material
+    CHECK(hashAt(-1, ab) == hashAt(-1, ba));
+    CHECK(hashAt(5, ab) != hashAt(6, ab));     // out of range: the raw value
+}
 
 TEST(voice_limiter_caps_concurrent_lines) {
     VoiceLimiter v(3);
@@ -2313,6 +2392,51 @@ TEST(glass_between_the_eye_and_a_soldier_is_found_for_tinting) {
     CHECK(t.glassOnRay(1, 0, 0, 900) != 0);
     t.breakPane(key);
     CHECK(t.glassOnRay(1, 0, 0, 900) == 0);
+}
+
+TEST(ogre_effects_beyond_glass_are_flagged_to_draw_before_the_panes) {
+    // E06a: the same car and window wall as the tinting test. Particles at eye height straight ahead.
+    GameTest t;
+    t.setMap({{1500, 970, 82, 176}, {1900, 650, 30, 800}}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.setWallMat(4, WallMat::Car);
+    t.setWallMat(5, WallMat::Brick);
+    t.setTint(5, kTintWindows);
+    t.placePlayer(1300, 1058, 0);
+    t.run(0.1);
+    auto flags = [&](double x, double height01 = -1) {   // the behind-glass flag of each effect vertex of one particle
+        t.particles().clear();
+        t.particles().emplace_back(x, 1058, 0, 0, 5, RGBA(250, 80, 10), 6);
+        t.particles().back().height01 = height01 < 0 ? t.eyeFrac() : height01;
+        w3d::MeshData mesh;
+        t.syncDynamicMeshInto(mesh, true);
+        int behind = 0, front = 0;
+        for (const auto& v : mesh.v)
+            if (v.mat == w3d::kEffect) ++(worldeffects::Draw::behindGlass(v) ? behind : front);
+        return std::make_pair(behind, front);
+    };
+    const auto near = flags(1400);   // short of the car
+    CHECK(near.first == 0 && near.second > 0);
+    const auto beyondCar = flags(1700);   // through the cabin glass
+    CHECK(beyondCar.first > 0 && beyondCar.second == 0);
+    // Low behind the car, the line of sight passes the doors, below the windows: no glass.
+    const auto low = flags(1700, 0.05);
+    CHECK(low.first == 0 && low.second > 0);
+    // The flag picks the OGRE group, and never reaches the GPU as emission.
+    w3d::MeshData one;
+    worldeffects::Draw fx(one, w3d::View{});
+    fx.setBehindGlass(true);
+    fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 1);
+    fx.setBehindGlass(false);
+    fx.puff({0, 0, 0}, 2, RGBA(255, 255, 255), 1);
+    CHECK(worldgroups::key(one.v.front()) == "world/effects-behind-glass");
+    CHECK(worldgroups::key(one.v.back()) == "world/effects");
+    CHECK(worldgroups::gpuVert(one.v.front()).glow == 0);
+    t.setTint(4, kTintCarGlassOut);   // shot out: nothing in front of it any more
+    CHECK(flags(1700).first == 0);
+    const auto beyondPane = flags(2000);   // through the window wall's intact pane
+    CHECK(beyondPane.first > 0 && beyondPane.second == 0);
+    t.breakPane(t.paneKey(5, 1900, 1058));
+    CHECK(flags(2000).first == 0);
 }
 
 TEST(windows_only_break_at_window_height_and_not_on_the_frame) {
@@ -7909,6 +8033,828 @@ TEST(simulation_sources_do_not_draw_or_load_images) {
     }
 }
 
+// V15: an interactive legacy launch on macOS hands over to fpsgame-ogre when it is built next to the executable;
+// scripted runs, --classic, --renderer and DEADZONE_RENDERER=legacy stay on legacy.
+TEST(legacy_launch_prefers_the_metal_build_on_macos) {
+    auto prefers = [](std::vector<const char*> a) {
+        a.insert(a.begin(), "fpsgame");
+        return platform::prefersOgre(int(a.size()), const_cast<char**>(a.data()));
+    };
+    CHECK(!prefers({"--screenshot", "x.png"}));
+    CHECK(!prefers({"--classic"}));
+    CHECK(!prefers({"--renderer", "legacy"}));
+#if defined(__APPLE__)
+    const char* inherited = std::getenv("DEADZONE_RENDERER");
+    const bool hadOverride = inherited != nullptr;
+    const std::string savedOverride = inherited ? inherited : "";
+    unsetenv("DEADZONE_RENDERER");
+    const bool built = access("build/fpsgame-ogre", X_OK) == 0;   // the test binary runs from build/
+    CHECK(prefers({}) == built);
+    CHECK(prefers({"--layout", "3"}) == built);
+    setenv("DEADZONE_RENDERER", "legacy", 1);
+    CHECK(!prefers({}));
+    if (hadOverride) setenv("DEADZONE_RENDERER", savedOverride.c_str(), 1);
+    else unsetenv("DEADZONE_RENDERER");
+#else
+    CHECK(!prefers({}));
+#endif
+}
+
+// V14a: only the Metal build's known diagnostic flags select a mode; any other two-argument launch is a game run
+// (with its lens), and a world check runs alone.
+TEST(ogre_modes_come_only_from_known_flags) {
+    auto mode = [](std::initializer_list<const char*> args) {
+        std::vector<const char*> v{"fpsgame-ogre"};
+        v.insert(v.end(), args.begin(), args.end());
+        return ogremodes::select(int(v.size()), v.data());
+    };
+    CHECK(mode({"--fog-check", "out"}) == "--fog-check");
+    CHECK(mode({"--hud", "out.png"}) == "--hud");
+    CHECK(mode({"--rebuild-check"}) == "--rebuild-check");
+    CHECK(mode({"--seed", "5"}).empty());
+    CHECK(mode({"--screenshot", "out.png"}).empty());
+    CHECK(mode({"--time", "2"}).empty());
+    CHECK(mode({"--fog-check"}).empty());                     // a fixture needs its output
+    CHECK(mode({"--fog-check", "out", "--seed", "1"}).empty());
+    CHECK(mode({}).empty());
+    // Every mode main.mm compares against is in the list (a new one would otherwise run as the game).
+    std::ifstream in("src/platform/ogre/main.mm");
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::regex compare(R"re((?:diagnostic|mode) == "(--[a-z0-9-]+)")re");
+    int seen = 0;
+    for (std::sregex_iterator it(src.begin(), src.end(), compare), end; it != end; ++it) {
+        const std::string m = (*it)[1];
+        if (m == "--gunview" || m == "--soldierview" || m == "--lensview") continue;
+        ++seen;
+        CHECK(ogremodes::isMode(m));
+    }
+    CHECK(seen > 40);
+    // And the other way: every listed mode has a handler in main.mm (else it would reach render() unhandled).
+    static const char* const listed[] = {"--axis-fixture", "--billboard-check", "--canvas-churn", "--canvas-fail",
+        "--canvas-shapes", "--canvas-state", "--canvas-text", "--canvas-text-1x", "--effects-check", "--floor-sprite-check",
+        "--fog-check", "--foliage-fixture", "--glass-check", "--glow-check", "--grenade-check", "--ground-mark-check",
+        "--gun-check", "--heli-check", "--hud", "--hud-recovery", "--instance-light-check", "--lens-check", "--light-check",
+        "--light-shadow-check", "--material-board", "--melee-check", "--other-floor-soldier-check", "--paint-check",
+        "--ragdoll-check", "--rain-check", "--ramp-check", "--rebuild-check", "--sky-check", "--soldier-check",
+        "--soldier-pose-check", "--soldier-prewarm-check", "--transparency-check", "--viewmodel-check", "--walk-check",
+        "--wet-check", "--world-check"};
+    for (const char* m : listed) {
+        CHECK(ogremodes::isMode(m));
+        CHECK(src.find(std::string("== \"") + m + "\"") != std::string::npos);
+    }
+}
+
+// E07: the OGRE frame path reads nothing back from the GPU. Read-back APIs appear only in the screenshot class, the
+// diagnostics and OgreWorld's W03b checksum; in main.mm only the capture and world-check calls, never the game loop.
+TEST(ogre_frame_sources_read_nothing_back) {
+    const char* apis[] = {"readRequest(", "readComposedFrame(", "setWantsToDownload(", "convertFromTexture(",
+                          "waitUntilCompleted", "readBackChecksums(", "copyContentsToMemory("};
+    const std::set<std::string> allowed = {"MetalScreenshots.cpp", "MetalScreenshots.h", "DepthCheck.mm",
+                                           "LightingCheck.mm", "WeatherCheck.mm", "LensCheck.mm", "GlChecks.mm", "Viewers.mm", "OgreWorld.mm", "OgreWorld.h", "main.mm"};
+    int files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator("src/platform/ogre")) {
+        const std::string name = entry.path().filename().string();
+        std::ifstream in(entry.path());
+        CHECK(in.good());
+        ++files;
+        std::string line, loop;
+        bool inLoop = false;
+        int mainReads = 0;
+        while (std::getline(in, line)) {
+            const size_t first = line.find_first_not_of(" \t");
+            if (first == std::string::npos || line.compare(first, 2, "//") == 0) continue;
+            if (name == "main.mm" && line.find("platform::SdlInput input(parent);") != std::string::npos) inLoop = true;
+            if (inLoop && line.rfind("int main(", 0) == 0) inLoop = false;
+            for (const char* api : apis) {
+                if (line.find(api) == std::string::npos) continue;
+                if (!allowed.count(name) || inLoop) {
+                    std::printf("  %s: %s\n", name.c_str(), line.c_str());
+                    CHECK(false);
+                }
+                if (name == "main.mm") ++mainReads;
+            }
+        }
+        // runCapture's one capture frame and the world check's checksum readback.
+        if (name == "main.mm") CHECK_MSG(mainReads == 2, "main.mm read-back calls %d", mainReads);
+    }
+    CHECK(files > 20);
+}
+
+// E08: the HUD the OGRE build draws (drawHUD with shared depth) must not reach the legacy CPU depth consumers, which
+// read zbuffer / pixDepth that only the legacy renderers fill. Its shared-depth extras are scanned body by body; the
+// rest of GameHud.cpp may name only drawDoorHints, on its legacy branch.
+TEST(ogre_hud_does_not_use_the_legacy_depth_buffers) {
+    const char* consumers[] = {"occluded(", "pixelHidden(", "restoreNearer(", "depthFor(", "pixDepth", "zbuffer",
+                               "groundDepth", "worldRgba"};
+    auto body = [](const char* file, const std::string& signature) {
+        std::ifstream in(file);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const size_t start = text.find(signature);
+        if (start == std::string::npos) return std::string();
+        return text.substr(start, text.find("\n}\n", start) - start);
+    };
+    for (const auto& [file, fn] : {std::pair<const char*, const char*>{"src/game/GameScene.cpp", "void Game::drawWorldInteractionHints("},
+                                   {"src/game/GameScene.cpp", "void Game::drawSmokeVeil("}}) {
+        const std::string text = body(file, fn);
+        CHECK_MSG(text.size() > 100, "%s not found in %s", fn, file);
+        for (const char* c : consumers) CHECK_MSG(text.find(c) == std::string::npos, "%s uses %s", fn, c);
+    }
+    std::ifstream hud("src/game/GameHud.cpp");
+    CHECK(hud.good());
+    std::string line;
+    int doorHints = 0;
+    while (std::getline(hud, line)) {
+        doorHints += line.find("drawDoorHints(") != std::string::npos;
+        for (const char* c : consumers) CHECK_MSG(line.find(c) == std::string::npos, "GameHud.cpp: %s", line.c_str());
+    }
+    CHECK(doorHints == 1);
+}
+
+// C05: the OGRE first-person lens and view space (platform/ogre/FirstPerson.h) against legacy's viewmodel camera.
+TEST(ogre_first_person_lens_matches_the_legacy_viewmodel_projection) {
+    const m3::Camera lens = viewmodelCamera();
+    w3d::View world;   // the world view's own focal must not matter
+    world.focal = 1900;
+    for (const m3::V3 p : {m3::V3{0.2, -0.3, 1.0}, m3::V3{-0.5, 0.4, 2.5}, m3::V3{0.05, 0.0, 0.3}}) {
+        const m3::V3 legacy = m3::project(p, lens);
+        double px, py;
+        CHECK(firstperson::ogrePixel(lens, world, p.x, p.y, p.z, px, py));
+        CHECK_MSG(std::abs(px - legacy.x) < 1e-6 && std::abs(py - legacy.y) < 1e-6, "%.3f,%.3f vs %.3f,%.3f", px, py,
+                  legacy.x, legacy.y);
+        // Group space: toOgre of the mapped point is camera-local (x, y, -z).
+        float gx, gy, gz;
+        firstperson::toGroupSpace(p.x, p.y, p.z, gx, gy, gz);
+        const ogrespace::V3 local = ogrespace::toOgre(gx, gy, gz);
+        CHECK(std::abs(local.x - p.x) < 1e-6 && std::abs(local.y - p.y) < 1e-6 && std::abs(local.z + p.z) < 1e-6);
+    }
+    double px, py;
+    CHECK(!firstperson::ogrePixel(lens, world, 0, 0, lens.nearZ * 0.5, px, py));   // inside the near plane
+    // Legacy takes the lean roll and its zoom back off before it draws the held items: the zoom does not scale them.
+    world.roll = 0.12;
+    world.rollZoom = 1.1;
+    CHECK(firstperson::ogrePixel(lens, world, 0.2, -0.3, 1.0, px, py));
+    const m3::V3 legacy = m3::project({0.2, -0.3, 1.0}, lens);
+    CHECK(std::abs(px - legacy.x) < 1e-6 && std::abs(py - legacy.y) < 1e-6);
+    // A pose on the node equals the posed mesh: node(m, t) of the mapped point is the mapped posed point.
+    m3::Xform xf;
+    xf.r = m3::Mat3::rotY(0.4) * m3::Mat3::rotX(-0.2) * m3::Mat3::scale(1.2, 1.2, 1.2);
+    xf.t = {0.3, -0.25, 0.9};
+    double m[9], t[3];
+    firstperson::poseToNode(xf, m, t);
+    for (const m3::V3 p : {m3::V3{0.1, 0.02, -0.3}, m3::V3{-0.05, 0.0, 0.4}}) {
+        float gx, gy, gz;
+        firstperson::toGroupSpace(p.x, p.y, p.z, gx, gy, gz);
+        const ogrespace::V3 local = ogrespace::toOgre(gx, gy, gz);
+        const m3::V3 posed = xf.apply(p);
+        firstperson::toGroupSpace(posed.x, posed.y, posed.z, gx, gy, gz);
+        const ogrespace::V3 want = ogrespace::toOgre(gx, gy, gz);
+        const double got[3] = {m[0] * local.x + m[1] * local.y + m[2] * local.z + t[0],
+                               m[3] * local.x + m[4] * local.y + m[5] * local.z + t[1],
+                               m[6] * local.x + m[7] * local.y + m[8] * local.z + t[2]};
+        CHECK(std::abs(got[0] - want.x) < 1e-6 && std::abs(got[1] - want.y) < 1e-6 && std::abs(got[2] - want.z) < 1e-6);
+    }
+    // The first-person queue is a v2 queue after the world's default queue (10) and its sub-groups.
+    CHECK(firstperson::kQueue >= 200 && firstperson::kQueue < 225);
+}
+
+// C03: the Metal sink gets one skinned soldier per living enemy within the view distance (it has no CPU sprites for
+// the far ones, unlike legacy), posed and coloured as the legacy GPU renderer's, and each one's rifle in the dynamic
+// mesh.
+TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
+    GameTest t;
+    t.setMap({}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.addEnemy(1200, 1000, 3.1, bal::Personality::Cautious);
+    t.addEnemy(1000, 1300, 1.0, bal::Personality::Cautious);
+    t.addEnemy(2200, 1000, 0.0, bal::Personality::Cautious);   // beyond legacy's 850: OGRE has no sprite fallback
+    t.addEnemy(1000 + cfg::VIEW_DIST + 100, 1000, 0.0, bal::Personality::Cautious);   // beyond the view distance
+    t.addEnemy(1100, 900, 0.0, bal::Personality::Cautious).dead = true;
+    w3d::MeshData none, armed;
+    std::vector<w3d::SkinActor> actors = t.syncSoldiersInto(armed);
+    t.syncDynamicMeshInto(none);   // the same frame without a skinning sink
+    CHECK(actors.size() == 3);
+    if (actors.size() != 3) return;
+    CHECK(armed.v.size() > none.v.size() + 50);   // three rifles
+    for (size_t i = 0; i < 3; ++i) {
+        const Enemy& e = t.enemy(i);
+        const w3d::SkinActor& a = actors[i];
+        CHECK(std::abs(a.x - e.x) < 1e-3 && std::abs(a.y - e.y) < 1e-3 && std::abs(a.facing - e.facing) < 1e-3);
+        const w3d::SkinActor expect = soldiergpu::actor(SoldierPose{}, t.lookFor(e), 0, 0, 0, 0, 1);
+        CHECK(a.colors == expect.colors);
+    }
+    // Moving an enemy moves its palette's actor, not a rebuilt mesh: the bind mesh stays on the GPU.
+    t.enemy(0).x += 40;
+    actors = t.syncSoldiersInto(armed);
+    CHECK(actors.size() == 3 && std::abs(actors[0].x - t.enemy(0).x) < 1e-3);
+    // C04: a killed enemy stays, as a body along his ragdoll, with his dropped rifle; legacy draws bodies itself (CPU)
+    // and does not list them as drawn.
+    size_t listed = 0;
+    CHECK(t.legacySoldiers(listed) == 2 && listed == 2);   // within 850 and alive
+    const size_t before = armed.v.size();
+    t.kill(0);
+    CHECK(t.enemy(0).dead && t.enemy(0).rag.active);
+    actors = t.syncSoldiersInto(armed);
+    CHECK(actors.size() == 3);
+    CHECK(armed.v.size() + 20 > before);   // his rifle is still there, now lying
+    CHECK(t.legacySoldiers(listed) == 1 && listed == 1);
+}
+
+// C09c/C09b: a soldier just hit turns white for a moment (legacy pose.flash: the skin), and a body fades out over its
+// last seconds (bal::bodyFade) instead of popping out.
+TEST(ogre_sink_flashes_a_hit_soldier_and_fades_an_old_body) {
+    GameTest t;
+    t.setMap({}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.addEnemy(1300, 1000, 3.1, bal::Personality::Cautious);
+    t.addEnemy(1000, 1300, 1.0, bal::Personality::Cautious);
+    w3d::MeshData mesh;
+    std::vector<w3d::SkinActor> actors = t.syncSoldiersInto(mesh);
+    CHECK(actors.size() == 2);
+    if (actors.size() != 2) return;
+    CHECK(actors[0].alpha == 1.0f && actors[1].alpha == 1.0f);
+    const std::array<float, 18> plain = actors[0].colors;
+    t.enemy(0).flash = 0.1;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);
+    CHECK(plain[15] < 1.0f || plain[16] < 1.0f || plain[17] < 1.0f);
+    CHECK(std::equal(plain.begin(), plain.begin() + 15, actors[0].colors.begin()));   // only the skin
+    t.enemy(0).flash = 0;
+    t.kill(1);
+    Enemy& body = t.enemy(1);
+    body.deathT = 1;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(actors.size() == 2 && actors[1].alpha == 1.0f);
+    body.deathT = body.bodyLife - bal::BODY_FADE_TIME / 2;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(actors.size() == 2 && std::abs(actors[1].alpha - 0.5f) < 1e-3f);
+    body.deathT = body.bodyLife;   // faded away: not sent at all
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(actors.size() == 1);
+}
+
+// C09a/C09e: the awareness mark sits over a soldier's head through the world camera, only while some of him is in
+// sight and he is alive; a sniper taking aim shows his glint once the aim has built far enough.
+TEST(ogre_frame_marks_aware_soldiers_and_a_sniper_glint) {
+    GameTest t;
+    t.setMap({{1580, 1150, 40, 300}}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.addEnemy(1400, 1000, cfg::kPi, bal::Personality::Cautious);
+    t.addEnemy(1800, 1300, cfg::kPi, bal::Personality::Cautious);   // behind the wall
+    t.addEnemy(600, 1000, 0, bal::Personality::Cautious);           // behind you
+    Enemy& seen = t.enemy(0);
+    auto marks = t.actorMarks();
+    CHECK(marks.size() == 1);
+    if (marks.size() != 1) return;
+    CHECK(marks[0].enemy == &seen);
+    CHECK_MSG(std::abs(marks[0].x - cfg::WIDTH / 2.0) < 4, "mark at x %.1f", marks[0].x);
+    CHECK(marks[0].bodyH > 20 && marks[0].top < cfg::HEIGHT / 2.0);
+    CHECK(!marks[0].glint);
+    const double far = marks[0].bodyH;
+    seen.x = 1200;   // nearer: bigger
+    marks = t.actorMarks();
+    CHECK(marks.size() == 1 && marks[0].bodyH > far * 1.5);
+    // A sniper taking aim glints below the top of his head; not before his aim has built.
+    seen.type = EnemyType::Sniper;
+    seen.aimT = bal::SNIPER_AIM_TIME * bal::SNIPER_GLINT_MIN * 0.5;
+    marks = t.actorMarks();
+    CHECK(marks.size() == 1 && !marks[0].glint);
+    seen.aimT = bal::SNIPER_AIM_TIME;
+    marks = t.actorMarks();
+    CHECK(marks.size() == 1 && marks[0].glint && marks[0].aim == 1.0);
+    CHECK(marks.size() == 1 && marks[0].gy > marks[0].top && std::abs(marks[0].gx - marks[0].x) < 4);
+    // C10: through a scope the housing hides the world outside the ocular, so a mark out there is left off.
+    seen.type = EnemyType::Rifleman;
+    seen.aimT = 0;
+    loadout::Loadout kit;
+    kit.primary = loadout::SNIPER;
+    t.applyKit(kit);
+    t.setAds(1);
+    seen.x = 1400;
+    const double perPx = 400 / t.viewFocal();   // world units across per screen pixel at his distance
+    seen.y = 1000 + 100 * perPx;                // 100 px to the side: inside the ocular
+    CHECK(t.actorMarks().size() == 1);
+    seen.y = 1000 + 300 * perPx;                // 300 px: on the screen, but on the scope's housing
+    marks = t.actorMarks();
+    CHECK(marks.empty());
+    t.setAds(0);
+    marks = t.actorMarks();
+    CHECK(marks.size() == 1);
+    t.kill(0);
+    CHECK(t.actorMarks().empty());
+}
+
+// C09d: soldiers on other floors, as legacy drawEnemies shows them on a GPU frame: up an upper floor, those in the
+// street a storey below (outside the building), and a soldier on his way to this floor walking the flight.
+TEST(ogre_sink_shows_soldiers_on_other_floors) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) return;
+    std::unique_ptr<GameTest> t(tp);
+    Stair up{};
+    for (const Stair& s : t->stairs()) {
+        if (s.up) up = s;
+    }
+    t->climb(up);
+    CHECK(t->level() != 0 && t->levelKind() == 1);
+    t->clearAllSoldiers();
+    const IRect f = t->footprint();
+    const float sx = float(f.x - 300.0), sy = float(f.y + f.height / 2.0);
+    Rng rng(3);
+    t->groundEnemies().push_back(Enemy(sx, sy, rng));
+    w3d::MeshData mesh;
+    std::vector<w3d::SkinActor> actors = t->syncSoldiersInto(mesh);
+    const float storey = float(cfg::WALL_WORLD_HEIGHT) + 0.5f;
+    bool below = false;
+    for (const auto& a : actors) below = below || (std::abs(a.x - sx) < 1e-3f && std::abs(a.z + storey) < 1e-3f);
+    CHECK_MSG(below, "%zu actors, none a storey below in the street", actors.size());
+    // C10: another floor's soldiers only within kOtherFloorReach (a full skinned body each).
+    t->groundEnemies().back().x = t->player().x - GameTest::kOtherFloorReach - 200;
+    t->groundEnemies().back().y = t->player().y;
+    const size_t near = actors.size();
+    actors = t->syncSoldiersInto(mesh);
+    CHECK(actors.size() + 1 == near);
+    // He comes up (or down) the flight: drawn at the height of the treads under him.
+    t->groundEnemies().clear();
+    const Stair st = t->stairs()[0];
+    Transit tr{Enemy(0, 0, rng), t->level(), 0, {0, 0}, {0, 0}, false};
+    tr.arrive = t->stairExitHere(st);
+    Enemy w = tr.enemy;
+    double rise = 0;
+    for (double left = 10; left >= 0; left -= 0.05) {
+        tr.t = left;
+        if (t->transitOnFlight(tr, w, rise) && std::fabs(rise) > 0.3 && std::fabs(rise) < 0.7) break;
+    }
+    CHECK(std::fabs(rise) > 0.3 && std::fabs(rise) < 0.7);
+    t->transits().push_back(tr);
+    actors = t->syncSoldiersInto(mesh);
+    bool walking = false;
+    for (const auto& a : actors)
+        walking = walking || (std::abs(a.x - float(w.x)) < 1e-3f && std::abs(a.z - float(rise) * storey) < 1e-2f);
+    CHECK_MSG(walking, "%zu actors, none on the flight at %.2f storeys", actors.size(), rise);
+}
+
+// C04: the skin laid along a falling ragdoll, frame after frame. Through the palette and the actor transform, the
+// torso is centred on its ragdoll segment with its right across the shoulders, and each limb starts at its parent's
+// joint and points at its ragdoll point.
+TEST(ogre_ragdoll_palette_keeps_the_skin_on_the_physics_joints) {
+    struct Flat final : rag::World {
+        double floorAt(double, double) const override { return 0; }
+        bool solid(double, double, double) const override { return false; }
+    } floor;
+    const double tall = 0.52 * cfg::WALL_WORLD_HEIGHT;
+    rag::Ragdoll body;
+    body.start(300, 200, 0, 0.7, tall, 0);
+    body.pushAll(30, -20, 0);
+    double worstCentre = 0, worstTurn = 0;
+    int frames = 0, segments = 0;
+    for (int step = 0; step < 240; ++step) {
+        body.step(1.0 / 60, floor);
+        if (step % 20) continue;
+        ++frames;
+        const w3d::SkinActor a = soldiergpu::ragdoll(body.p, SoldierLook{}, 300, 200, 0, float(tall));
+        for (float v : a.bones) CHECK(std::isfinite(v));
+        // Model point through bone `slot` and the actor (facing 0, C01: model (x, y, z) to world (y, x, z)).
+        auto world = [&](int slot, const float* q) {
+            const float* m = a.bones.data() + 16 * slot;
+            float p[3];
+            for (int r = 0; r < 3; ++r) p[r] = m[r] * q[0] + m[4 + r] * q[1] + m[8 + r] * q[2] + m[12 + r];
+            return m3::V3{a.x + a.height * p[1], a.y + a.height * p[0], a.z + a.height * p[2]};
+        };
+        float p0[3], p1[3];
+        int slot, parent, j0, j1;
+        for (int i = 0; soldiergpu::ragdollSegment(i, p0, p1, slot, parent, j0, j1); ++i) {
+            ++segments;
+            const m3::V3 w0 = world(slot, p0), w1 = world(slot, p1);
+            const m3::V3 r0{body.p[j0].x, body.p[j0].y, body.p[j0].z}, r1{body.p[j1].x, body.p[j1].y, body.p[j1].z};
+            if (parent < 0) {
+                // The torso: centred on its segment, along it, its right across the shoulders.
+                worstCentre = std::max(worstCentre, m3::length((w0 + w1) * 0.5 - (r0 + r1) * 0.5));
+                worstTurn = std::max(worstTurn, 1 - m3::dot(m3::normalized(w1 - w0), m3::normalized(r1 - r0)));
+                const float right[3] = {p0[0] + 1, p0[1], p0[2]};
+                const m3::V3 up = m3::normalized(r1 - r0);
+                m3::V3 across = m3::V3{body.p[rag::R_SHOULDER].x, body.p[rag::R_SHOULDER].y, body.p[rag::R_SHOULDER].z} -
+                                m3::V3{body.p[rag::L_SHOULDER].x, body.p[rag::L_SHOULDER].y, body.p[rag::L_SHOULDER].z};
+                across = m3::normalized(across - up * m3::dot(across, up));
+                worstTurn = std::max(worstTurn, 1 - m3::dot(m3::normalized(world(slot, right) - w0), across));
+            } else {
+                // A limb: it starts where its parent puts the joint and points at its ragdoll segment's far end.
+                worstCentre = std::max(worstCentre, m3::length(w0 - world(parent, p0)));
+                worstTurn = std::max(worstTurn, 1 - m3::dot(m3::normalized(w1 - w0), m3::normalized(r1 - w0)));
+            }
+        }
+    }
+    CHECK(frames == 12 && segments == 120);
+    CHECK_MSG(worstCentre < 1e-3 * tall, "the torso off its centre or a limb off its parent's joint by %.5f units",
+              worstCentre);
+    CHECK_MSG(worstTurn < 1e-5, "a segment turned off its ragdoll direction (1 - cos %.2e)", worstTurn);
+    // It fell: the pelvis is near the floor, not standing.
+    CHECK(body.p[rag::PELVIS].z < 0.25 * tall);
+}
+
+TEST(soldier_crouch_matches_mhsk_reference_vertex) {
+    std::ifstream body("assets/models/soldier/body.mhsk", std::ios::binary);
+    body.seekg(192 + 4976 * 52);
+    float pos[3], weights[4];
+    uint8_t joints[4];
+    body.read(reinterpret_cast<char*>(pos), sizeof(pos));
+    body.seekg(20, std::ios::cur); // skip normal, colour and material
+    body.read(reinterpret_cast<char*>(joints), sizeof(joints));
+    body.read(reinterpret_cast<char*>(weights), sizeof(weights));
+    CHECK(body.good());
+    if (!body) return;
+    CHECK(joints[0] == 9 && joints[1] == 10);
+    SoldierPose pose;
+    pose.crouch = 1;
+    const auto actor = soldiergpu::actor(pose, {}, 0, 0, 0, 0, 1.66f);
+    const double reference[] = {0.20253228, 0.14034160, 0.38096784};
+    for (int row = 0; row < 3; ++row) {
+        double result = 0;
+        for (int k = 0; k < 4; ++k) {
+            CHECK(joints[k] < w3d::kSoldierBones);
+            if (joints[k] >= w3d::kSoldierBones) return;
+            const float* m = actor.bones.data() + 16 * joints[k] + row;
+            result += weights[k] * (m[0]*pos[0] + m[4]*pos[1] + m[8]*pos[2] + m[12]);
+        }
+        CHECK(std::abs(result - reference[row]) < 1e-6);
+    }
+}
+
+// C06: the held gun's GPU mesh and its OGRE node land exactly where the legacy viewmodel draws it, hip and aimed.
+TEST(ogre_held_gun_node_matches_the_viewmodel_projection) {
+    m3::Camera cam;
+    cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
+    cam.cx = 600;
+    cam.cy = 400;
+    w3d::View view;
+    view.ex = 37; view.ey = -12; view.ez = 51;
+    view.yaw = 0.7; view.pitch = -0.2; view.roll = 0.05;
+    view.focal = cam.f; view.cx = cam.cx; view.cy = cam.cy;
+    gunmodel::Params p;
+    p.weapon = loadout::M4;
+    const gunmodel::Result gun = gunmodel::build(p);
+    const heldgun::Mesh mesh = heldgun::build(gun.model);
+    CHECK(mesh.v.size() % 3 == 0 && mesh.v.size() >= gun.model.polys.size() * 3);
+    CHECK(mesh.key == heldgun::build(gunmodel::build(p).model).key);
+    gunmodel::Params racked = p;
+    racked.reload = 0.5;
+    CHECK(mesh.key != heldgun::build(gunmodel::build(racked).model).key);
+    const gunmodel::Pose hip = gunmodel::hipPose(p.weapon), ads = gunmodel::adsPose(p.weapon, gun);
+    for (const gunmodel::Pose& pose : {hip, ads}) {
+        const m3::Xform xf = gunmodel::tiltedPose(pose.pitch, pose.yaw, 0, pose.pos, gunmodel::ReloadTilt{});
+        for (double scale : {1.0, 60.0}) {
+            const heldgun::NodePose n = heldgun::nodePose(view, xf, scale);
+            // A proper rotation: orthonormal, determinant +1.
+            const double* r = n.rot;
+            const double det = r[0]*(r[4]*r[8]-r[5]*r[7]) - r[1]*(r[3]*r[8]-r[5]*r[6]) + r[2]*(r[3]*r[7]-r[4]*r[6]);
+            CHECK(std::abs(det - 1) < 1e-9);
+            double worst = 0, worstPx = 0;
+            int projected = 0;
+            for (size_t i = 0; i < mesh.v.size(); i += 97) {
+                const heldgun::Vert& v = mesh.v[i];
+                const m3::V3 src{v.x, v.y, -double(v.z)};
+                double g[3];
+                heldgun::viewToGame(view, xf.apply(src), scale, g);
+                const double o[3] = {g[0], g[2], g[1]};
+                for (int k = 0; k < 3; ++k) {
+                    const double node = n.pos[k] + n.scale * (r[k*3]*v.x + r[k*3+1]*v.y + r[k*3+2]*v.z);
+                    worst = std::max(worst, std::abs(node - o[k]) / scale);
+                }
+                // The game-space point through the OGRE camera is where the legacy viewmodel camera puts it.
+                double px, py;
+                if (xf.apply(src).z > cam.nearZ && ogrespace::ogrePixel(view, g[0], g[1], g[2], px, py)) {
+                    const m3::V3 legacy = m3::project(xf.apply(src), cam);
+                    ++projected;
+                    worstPx = std::max(worstPx, std::max(std::abs(px - legacy.x), std::abs(py - legacy.y)));
+                }
+            }
+            CHECK_MSG(worst < 1e-5, "node vertex off by %g m", worst);
+            CHECK_MSG(worstPx < 1e-6, "projection off by %g px", worstPx);
+            CHECK(projected > 20);
+        }
+    }
+    // The alignment metadata: aimed, the sight is on the crosshair; from the hip the muzzle is low and right.
+    const m3::V3 sight = m3::project(gunmodel::tiltedPose(ads.pitch, ads.yaw, 0, ads.pos, {}).apply(gun.sight), cam);
+    CHECK_MSG(std::abs(sight.x - 600) < 1.5 && std::abs(sight.y - 400) < 1.5, "sight at %.2f %.2f", sight.x, sight.y);
+    const m3::V3 muzzle = m3::project(gunmodel::tiltedPose(hip.pitch, hip.yaw, 0, hip.pos, {}).apply(gun.muzzle), cam);
+    CHECK(muzzle.x > 600 && muzzle.y > 400);
+}
+
+// C06 review: the GPU's cull direction rests on build()'s winding. Each triangle must wind counter-clockwise about its
+// polygon's outward normal (mirrored), two-sided polygons come as reversed pairs, and facesEye must agree with the
+// legacy rasteriser's per-polygon back-face test.
+TEST(ogre_held_gun_winding_matches_the_legacy_back_face_test) {
+    gunmodel::Params p;
+    p.weapon = loadout::SHOTGUN;
+    const gunmodel::Result gun = gunmodel::build(p);
+    const heldgun::Mesh mesh = heldgun::build(gun.model);
+    const gunmodel::Pose ads = gunmodel::adsPose(p.weapon, gun);
+    const m3::Xform xf = heldgun::pose(ads);
+    size_t at = 0, wrong = 0, pairs = 0, legacyMismatch = 0, tris = 0;
+    for (const m3::Poly3& poly : gun.model.polys) {
+        const m3::V3 c = [&] { m3::V3 sum{}; for (int k = 0; k < poly.n; ++k) sum = sum + xf.apply(poly.p[k]); return sum * (1.0 / poly.n); }();
+        const bool legacyFront = m3::dot(xf.r.mul(poly.normal), c * -1.0) > 0;
+        for (int i = 1; i + 1 < poly.n; ++i) {
+            const heldgun::Vert &a = mesh.v[at], &b = mesh.v[at + 1], &d = mesh.v[at + 2];
+            const double e1[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, e2[3] = {d.x - a.x, d.y - a.y, d.z - a.z};
+            const double cr[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+            const double area = std::sqrt(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+            const double along = cr[0] * poly.normal.x + cr[1] * poly.normal.y - cr[2] * poly.normal.z;
+            if (area > 1e-12 && along < -1e-9 * area) ++wrong;
+            if (area > 1e-9) {
+                ++tris;
+                legacyMismatch += heldgun::facesEye(mesh, at, xf) != legacyFront;
+            }
+            at += 3;
+            if (poly.twoSided) {
+                const heldgun::Vert &ra = mesh.v[at], &rb = mesh.v[at + 1], &rc = mesh.v[at + 2];
+                pairs += ra.x == a.x && rb.x == d.x && rc.x == b.x && ra.nx == -a.nx;
+                at += 3;
+            }
+        }
+    }
+    CHECK(at == mesh.v.size());
+    CHECK_MSG(wrong == 0, "%zu triangles wound against their normal", wrong);
+    CHECK_MSG(legacyMismatch * 200 < tris, "facesEye disagrees with legacy on %zu of %zu triangles", legacyMismatch, tris);
+    size_t twoSided = 0;
+    for (const m3::Poly3& poly : gun.model.polys) twoSided += poly.twoSided ? poly.n - 2 : 0;
+    CHECK(pairs == twoSided);
+}
+
+// C06b: sight glass (translucent panes) goes to the blended list with its alpha, reticles stay emissive, and a
+// camouflage skin carries its blotches in the corner colours.
+TEST(ogre_held_gun_carries_glass_reticles_and_camouflage) {
+    for (int files : {1, 0}) {
+        for (int optic : {attach::RED_DOT, attach::HOLO}) {
+            gunmodel::Params p;
+            p.weapon = loadout::M4;
+            p.fit.id[attach::OPTIC] = optic;
+            p.fileAttachments = p.fileModels = files != 0;
+            const gunmodel::Result gun = gunmodel::build(p);
+            const heldgun::Mesh m = heldgun::build(gun.model);
+            size_t translucent = 0, emissive = 0, meshEmissive = 0;
+            for (const m3::Poly3& q : gun.model.polys) {
+                translucent += q.color.a < 255;
+                emissive += q.emissive;
+            }
+            for (const auto& v : m.v) meshEmissive += (v.flags & heldgun::kEmissive) != 0;
+            for (const auto& v : m.glass) {
+                CHECK(v.a < 255);
+                meshEmissive += (v.flags & heldgun::kEmissive) != 0;
+            }
+            std::printf("    files=%d optic=%d: %zu translucent polys, %zu glass verts, %zu emissive polys\n", files, optic,
+                        translucent, m.glass.size(), emissive);
+            CHECK((translucent == 0) == m.glass.empty());
+            CHECK((emissive == 0) == (meshEmissive == 0));
+        }
+    }
+    gunmodel::Params c;
+    c.weapon = loadout::M4;
+    c.fit.id[attach::MUZZLE] = attach::SUPPRESSOR;
+    c.suppressor = true;
+    c.fit.skin[attach::MUZZLE] = 2;   // woodland
+    const heldgun::Mesh skinned = heldgun::build(gunmodel::build(c).model);
+    std::set<uint32_t> colours;
+    for (const auto& v : skinned.v) colours.insert(uint32_t(v.r) << 16 | uint32_t(v.g) << 8 | v.b);
+    const attach::Skin& wood = attach::skinDef(2);
+    auto near = [&](unsigned rgb) {   // a blotch colour (scaled by the part's light and dark) is present
+        for (uint32_t col : colours) {
+            const double r = (col >> 16) & 255, g = (col >> 8) & 255, b = col & 255;
+            const double R = (rgb >> 16) & 255, G = (rgb >> 8) & 255, B = rgb & 255;
+            for (double f = 0.55; f <= 1.25; f += 0.01)
+                if (std::abs(r - R * f) < 2 && std::abs(g - G * f) < 2 && std::abs(b - B * f) < 2) return true;
+        }
+        return false;
+    };
+    CHECK(near(wood.base) && near(wood.a) && near(wood.b));
+}
+
+// C06a: what the OGRE first-person pass gets each frame: the gun at its viewmodel pose through the viewmodel lens (the
+// mesh kept between frames), the aimed muzzle flash as a disc at the muzzle behind it, the blade when it is out, and
+// nothing in third person.
+TEST(ogre_held_item_follows_what_is_in_hand) {
+    GameTest t;
+    Game::HeldItem held;
+    CHECK(t.heldItem(held));
+    CHECK(held.mesh && !held.mesh->v.empty() && held.extraGlass.empty());
+    const heldgun::Mesh* first = held.mesh;
+    CHECK(std::abs(held.lens.f - 600.0 / std::tan(cfg::toRadians(75.0) * 0.5)) < 1e-9);
+    const m3::Xform pose = t.heldPoseNow();
+    for (int i = 0; i < 9; ++i) CHECK(std::abs(held.xf.r.m[i] - pose.r.m[i]) < 1e-12);
+    const std::vector<heldgun::Vert> before = held.mesh->v;
+    Game::HeldItem again;
+    CHECK(t.heldItem(again) && again.mesh == first && again.mesh->v.size() == before.size() &&
+          std::memcmp(again.mesh->v.data(), before.data(), before.size() * sizeof(heldgun::Vert)) == 0);   // same build
+    // A reload moves the magazine: the held mesh is rebuilt with the gun (C06c keys it on heldGun's rebuilds).
+    t.player().mag[t.player().weapon] = 0;
+    t.reloadKey();
+    t.run(0.4, {});
+    CHECK(t.heldItem(again));
+    CHECK(again.mesh->v.size() != before.size() ||
+          std::memcmp(again.mesh->v.data(), before.data(), before.size() * sizeof(heldgun::Vert)) != 0);
+    // Aimed and firing: a flash disc centred on the muzzle, on the far side of the gun.
+    t.setAds(1.0);
+    t.setMuzzleFlash(0.05);
+    CHECK(t.heldItem(held));
+    CHECK(!held.extraGlass.empty() && held.extraGlass.size() % 3 == 0);
+    m3::V3 centre{};
+    for (const auto& v : held.extraGlass) {
+        centre = centre + held.xf.apply({v.x, v.y, -double(v.z)});
+        CHECK(v.flags & heldgun::kEmissive);
+    }
+    centre = centre * (1.0 / held.extraGlass.size());
+    const m3::V3 tip = held.xf.apply(t.heldMuzzle());
+    CHECK_MSG(m3::length(centre - tip) < 1e-6, "flash centre off the muzzle by %g m", m3::length(centre - tip));
+    t.setAds(0.0);
+    CHECK(t.heldItem(held) && held.extraGlass.empty());   // from the hip the canvas draws it over the gun
+    t.setMuzzleFlash(0);
+    // The HUD's marks skip what the gun covers: hit on the gun's own pixels, miss on the empty sky above it.
+    CHECK(t.heldItem(held));
+    {
+        int hits = 0, tries = 0;
+        for (const auto& v : held.mesh->v) {
+            if (++tries % 97) continue;
+            const m3::V3 p = m3::project(held.xf.apply({v.x, v.y, -double(v.z)}), held.lens);
+            if (p.x > 2 && p.y > 2 && p.x < cfg::WIDTH - 2 && p.y < cfg::HEIGHT - 2) hits += t.heldCovers(p.x, p.y);
+        }
+        CHECK_MSG(hits > 50, "only %d gun corners covered", hits);
+        CHECK(!t.heldCovers(cfg::WIDTH / 2.0, 20));
+    }
+    t.setMeleeOut(true);
+    CHECK(t.heldItem(held) && held.mesh != first);
+    t.setMeleeOut(false);
+    t.setThirdPerson(true);
+    CHECK(!t.heldItem(held));
+}
+
+// C07: every weapon family's fixture states (reload, ammo check, inspection, recoil, bolt, attachment kits) build a
+// GPU mesh, the states that move parts differ from the hip build, and aimed the sight is on the crosshair.
+TEST(ogre_held_gun_family_states_move_their_parts) {
+    m3::Camera cam;
+    cam.f = 600.0 / std::tan(cfg::toRadians(75.0) * 0.5);
+    cam.cx = 600;
+    cam.cy = 400;
+    CHECK(heldgun::families().size() == 9);
+    for (const heldgun::Family& fam : heldgun::families()) {
+        const auto list = heldgun::cases(fam);
+        CHECK_MSG(list.size() >= 8, "%s: %zu states", fam.name, list.size());
+        uint64_t hip = 0;
+        std::set<uint64_t> keys;
+        for (const heldgun::Case& c : list) {
+            const gunmodel::Result gun = gunmodel::build(c.params);
+            const heldgun::Mesh mesh = heldgun::build(gun.model);
+            CHECK_MSG(mesh.v.size() > 300, "%s: %zu vertices", c.name.c_str(), mesh.v.size());
+            if (c.name == std::string(fam.name) + "-hip") hip = mesh.key;
+            CHECK_MSG(hip != 0, "%s listed before the hip build", c.name.c_str());
+            if (c.partsMove) CHECK_MSG(mesh.key != hip, "%s did not move a part", c.name.c_str());
+            keys.insert(mesh.key);
+            if (c.name == std::string(fam.name) + "-ads") {
+                const m3::V3 sight = m3::project(c.xf.apply(gun.sight), cam);
+                CHECK_MSG(std::abs(sight.x - 600) < 1.5 && std::abs(sight.y - 400) < 1.5, "%s sight at %.2f %.2f",
+                          c.name.c_str(), sight.x, sight.y);
+            }
+        }
+        CHECK_MSG(keys.size() >= 5, "%s: only %zu distinct builds", fam.name, keys.size());
+    }
+}
+
+// C08b: the melee swing pose (shared by drawMelee and the OGRE fixture) hits its keyframes and moves between them.
+TEST(melee_swing_pose_keeps_its_keyframes) {
+    const m3::Xform ready = gunmodel::meleePose(0), cut = gunmodel::meleePose(0.6), back = gunmodel::meleePose(1.0);
+    CHECK(std::abs(ready.t.x - 0.10) < 1e-12 && std::abs(ready.t.y + 0.12) < 1e-12 && std::abs(ready.t.z - 0.36) < 1e-12);
+    CHECK(std::abs(cut.t.x + 0.05) < 1e-12 && std::abs(cut.t.z - 0.46) < 1e-12);
+    for (int i = 0; i < 9; ++i) CHECK(std::abs(ready.r.m[i] - back.r.m[i]) < 1e-12);
+    const m3::Xform mid = gunmodel::meleePose(0.45);
+    CHECK(mid.t.x < 0.20 && mid.t.x > -0.05);
+}
+
+// C08c: the helicopter as world geometry lands where drawHeli's own transform puts it for any view, its rotors turn,
+// and the fast ropes run from the door points to the ground.
+TEST(ogre_helicopter_mesh_matches_the_legacy_placement) {
+    const helimodel::HeliModel& hm = helimodel::get("assets");
+    const double s = bal::HELI_SCALE;
+    helimesh::State st;
+    st.x = 900; st.y = -300; st.z = 420; st.heading = 2.1; st.pitch = 0.08; st.roll = 0.3; st.rotor = 1.1; st.tail = 0.4;
+    w3d::MeshData mesh;
+    helimesh::append(mesh, hm, st, s);
+    const size_t hull = hm.body.polys.size();
+    CHECK(!mesh.v.empty() && mesh.idx.size() % 3 == 0);
+    // Legacy: view = rotY(heading - angle) * rotX(-pitch) * rotZ(roll) * p + (dx * right + dy * fwd ..., z - eyeZ, camZ).
+    const double ex = 100, ey = 250, eyeZ = 60;
+    double worst = 0;
+    size_t vi = 0;
+    for (double angle : {0.0, 0.9, -2.5}) {
+        const double ca = std::cos(angle), sa = std::sin(angle);
+        m3::Xform xf;
+        xf.r = m3::Mat3::rotY(st.heading - angle) * m3::Mat3::rotX(-st.pitch) * m3::Mat3::rotZ(st.roll);
+        xf.t = {(st.x - ex) * -sa + (st.y - ey) * ca, st.z - eyeZ, (st.x - ex) * ca + (st.y - ey) * sa};
+        vi = 0;
+        for (size_t pi = 0; pi < hull; ++pi) {
+            const m3::Poly3& p = hm.body.polys[pi];
+            for (int c = 0; c < p.n; ++c, ++vi) {
+                const w3d::Vert& v = mesh.v[vi];
+                const m3::V3 legacy = xf.apply(p.p[c]);
+                const double X = (v.x - ex) * -sa + (v.y - ey) * ca, Z = (v.x - ex) * ca + (v.y - ey) * sa;
+                worst = std::max({worst, std::abs(X - legacy.x), std::abs(v.z - eyeZ - legacy.y), std::abs(Z - legacy.z)});
+            }
+        }
+    }
+    CHECK_MSG(worst < 1e-2, "hull off by %g units", worst);
+    // Turning the main rotor moves only rotor vertices.
+    helimesh::State turned = st;
+    turned.rotor += 0.7;
+    w3d::MeshData mesh2;
+    helimesh::append(mesh2, hm, turned, s);
+    CHECK(mesh2.v.size() == mesh.v.size());
+    double hullMoved = 0, rotorMoved = 0;
+    for (size_t i = 0; i < mesh.v.size(); ++i) {
+        const double d = std::hypot(mesh.v[i].x - mesh2.v[i].x, mesh.v[i].y - mesh2.v[i].y, mesh.v[i].z - mesh2.v[i].z);
+        (i < vi ? hullMoved : rotorMoved) = std::max(i < vi ? hullMoved : rotorMoved, d);
+    }
+    CHECK(hullMoved == 0);
+    CHECK(rotorMoved > 10);
+    // The ropes: two, from the door points (Game::heliLocal) at the rope height down to the ground.
+    w3d::MeshData r;
+    helimesh::ropes(r, hm, st, s, 0.0);
+    CHECK(r.v.size() == 2 * 12 * 2 * 4);
+    double tx, ty;
+    helimesh::local(st, s, hm.ropeX, hm.ropeY, tx, ty);
+    double top = -1e9, bottom = 1e9, near = 1e9;
+    for (const auto& v : r.v) {
+        top = std::max(top, double(v.z));
+        bottom = std::min(bottom, double(v.z));
+        if (v.z > st.z + hm.ropeZ * s - 1) near = std::min(near, std::hypot(v.x - tx, v.y - ty));
+    }
+    CHECK(std::abs(top - (st.z + hm.ropeZ * s)) < 1e-3 && std::abs(bottom) < 1e-3 && near < 2);
+}
+
+// C08: a thrown grenade tumbles end over end about its middle in the air, about an axis fixed at the throw, and eases
+// back upright once it rests, on the ground or on a prop's top; its fuse light rides the turned top.
+TEST(ogre_thrown_grenade_tumbles_in_the_air_and_rests_upright) {
+    Grenade g(300, 140, 200, 0, 2.0);
+    g.kind = loadout::UTIL_FRAG;
+    g.h = 0.4;
+    const double dt = 0.01;
+    worldsprites::spinStep(g, 0.04, dt);
+    CHECK(g.spinAxisSet && std::abs(g.spinHeading) < 1e-12 && std::abs(g.spin - 0.09) < 1e-12);
+    // A bounce off a wall reverses the flight; the axis stays.
+    g.vx = -90;
+    worldsprites::spinStep(g, 0.04, dt);
+    CHECK(std::abs(g.spinHeading) < 1e-12 && std::abs(g.spin - 0.18) < 1e-12);
+    g.vx = 200;
+    g.spin = 4.5;
+    auto mesh = [&](double spin) {
+        g.spin = spin;
+        w3d::MeshData m;
+        worldsprites::append(m, {}, {g}, 0, 0, 0.5);
+        return m;
+    };
+    const w3d::MeshData a = mesh(4.5), b = mesh(5.4);
+    w3d::MeshData up;
+    worldsprites::utility(up, 300, 140, float(g.h * cfg::WALL_WORLD_HEIGHT), g.kind, 0, worldsprites::fuseLight(g, 0.5));
+    CHECK(a.v.size() == b.v.size() && a.v.size() == up.v.size());
+    const float cz = float(g.h * cfg::WALL_WORLD_HEIGHT) + 4.75f;
+    double moved = 0, worstRadius = 0, worstNormal = 0, worstY = 0;
+    const size_t body = a.v.size() - (worldsprites::fuseLight(g, 0.5) > 0 ? 4 : 0);
+    for (size_t i = 0; i < body; ++i) {
+        const auto& p = a.v[i]; const auto& q = up.v[i];
+        moved = std::max(moved, double(std::abs(p.z - q.z)));
+        // A rotation about the middle keeps every distance to it, and keeps normals unit length.
+        const double r0 = std::hypot(q.x - 300, q.y - 140, q.z - cz), r1 = std::hypot(p.x - 300, p.y - 140, p.z - cz);
+        worstRadius = std::max(worstRadius, std::abs(r0 - r1));
+        worstNormal = std::max(worstNormal, double(std::abs(std::hypot(p.nx, p.ny, p.nz) - std::hypot(q.nx, q.ny, q.nz))));
+        worstY = std::max(worstY, double(std::abs(p.y - q.y)));   // flying along +x, it turns about the y axis
+    }
+    CHECK(moved > 1);
+    CHECK(worstRadius < 1e-3 && worstNormal < 1e-4 && worstY < 1e-3);
+    bool differs = false;
+    for (size_t i = 0; i < body; ++i) differs |= std::abs(a.v[i].x - b.v[i].x) > 0.01f;
+    CHECK(differs);   // turned further a tenth of a second later
+    // Resting on a prop's top (well above the 0.06 the legacy sprite tests): it settles upright and stays still.
+    Grenade r(300, 140, 1, 0, 2.0);
+    r.h = 0.39;
+    r.vh = 0;
+    r.spin = 7.0;
+    for (int i = 0; i < 40; ++i) worldsprites::spinStep(r, 0.35 + 0.04, dt);
+    CHECK_MSG(std::abs(r.spin - 6.283185307179586) < 1e-9, "spin %g", r.spin);
+    const double settled = r.spin;
+    worldsprites::spinStep(r, 0.39, dt);
+    CHECK(r.spin == settled);
+    // Item drops and a grenade that was never thrown keep the upright E03 geometry.
+    Grenade still(300, 140, 0, 0, 2.0);
+    still.h = 0;
+    w3d::MeshData placed, flat;
+    worldsprites::append(placed, {}, {still}, 0, 0, 1.0);
+    worldsprites::utility(flat, 300, 140, 0, still.kind, 0, worldsprites::fuseLight(still, 1.0));
+    CHECK(placed.v.size() == flat.v.size());
+    double off = 0;
+    for (size_t i = 0; i < flat.v.size() && i < placed.v.size(); ++i)
+        off = std::max({off, double(std::abs(placed.v[i].x - flat.v[i].x)), double(std::abs(placed.v[i].z - flat.v[i].z))});
+    CHECK(off < 1e-4);
+}
+
 TEST(gpu_soldier_bone_palette_animates_arms_and_crouch) {
     SoldierPose idle;
     idle.idle = 0;
@@ -7943,6 +8889,70 @@ TEST(gpu_soldier_weapon_attachment_uses_the_correct_gun_and_pose) {
     CHECK(buildSoldierWeapon(p, 1).polys.size() != rifle);
     p.armed = false;
     CHECK(buildSoldierWeapon(p, 1).polys.empty());
+}
+
+namespace {
+bool sameV3(const m3::V3& a, const m3::V3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+bool sameRgba(const RGBA& a, const RGBA& b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
+bool samePolys(const m3::Model& a, const m3::Model& b) {
+    if (a.polys.size() != b.polys.size()) return false;
+    for (size_t i = 0; i < a.polys.size(); ++i) {
+        const m3::Poly3 &x = a.polys[i], &y = b.polys[i];
+        if (x.n != y.n || !sameV3(x.normal, y.normal) || !sameRgba(x.color, y.color) || x.layer != y.layer
+            || x.twoSided != y.twoSided || x.emissive != y.emissive || x.smooth != y.smooth || x.pattern != y.pattern
+            || !sameRgba(x.color2, y.color2) || !sameRgba(x.color3, y.color3) || x.gloss != y.gloss
+            || x.surface != y.surface) return false;
+        for (int k = 0; k < x.n; ++k)
+            if (!sameV3(x.p[k], y.p[k]) || !sameV3(x.vn[k], y.vn[k]) || !sameV3(x.uv[k], y.uv[k])) return false;
+    }
+    return true;
+}
+}
+
+TEST(soldier_weapon_cache_is_identical_to_a_fresh_build_and_does_not_rebuild) {
+    clearSoldierRifleCache();
+    CHECK(soldierRifleBuilds() >= 0);
+    const int base = soldierRifleBuilds();
+    int distinct = 0;
+    for (int weapon = 0; weapon < 3; ++weapon)
+        for (int muzzle = 0; muzzle < 2; ++muzzle) {
+            ++distinct;
+            for (int i = 0; i < 6; ++i) {
+                SoldierPose p;
+                p.weapon = weapon;
+                p.muzzle = muzzle != 0;
+                p.walk = 0.37 * i;
+                p.idle = 1.9 * i + 0.3;
+                p.raise = i / 5.0;
+                p.speed01 = i % 2 ? 1.0 : 0.3;
+                p.run = i % 3 / 2.0;
+                p.lean = 0.2 * i - 0.5;
+                p.crouch = i % 2 ? 0.8 : 0.0;
+                p.aimPitch = 0.1 * i - 0.2;
+                const m3::Model fresh = buildSoldierWeaponUncached(p, 1);
+                CHECK(!fresh.polys.empty());
+                CHECK(samePolys(buildSoldierWeapon(p, 1), fresh));   // miss on i == 0, hits after
+                CHECK(samePolys(buildSoldierWeapon(p, 1), fresh));
+            }
+        }
+    CHECK_MSG(soldierRifleBuilds() - base == distinct, "built %d rifles for %d keys", soldierRifleBuilds() - base, distinct);
+    const int after = soldierRifleBuilds();
+    SoldierPose q;
+    for (int i = 0; i < 100; ++i) { q.walk = i * 0.1; buildSoldierWeapon(q, 1); }
+    CHECK(soldierRifleBuilds() - after <= 1);
+    // 20 soldiers, 200 frames: cached vs uncached, reported for the handoff.
+    using clk = std::chrono::steady_clock;
+    SoldierPose r;
+    size_t sink = 0;
+    const auto t0 = clk::now();
+    for (int f = 0; f < 200; ++f) for (int s = 0; s < 20; ++s) { r.walk = f * 0.1 + s; sink += buildSoldierWeaponUncached(r, 1).polys.size(); }
+    const auto t1 = clk::now();
+    for (int f = 0; f < 200; ++f) for (int s = 0; s < 20; ++s) { r.walk = f * 0.1 + s; sink += buildSoldierWeapon(r, 1).polys.size(); }
+    const auto t2 = clk::now();
+    std::printf("  [C10a] 4000 weapon builds: uncached %.1f ms, cached %.1f ms (%zu)\n",
+                std::chrono::duration<double, std::milli>(t1 - t0).count(),
+                std::chrono::duration<double, std::milli>(t2 - t1).count(), sink);
+    clearSoldierRifleCache();
 }
 
 TEST(a_3d_soldier_has_a_different_silhouette_from_the_side_and_hides_behind_walls) {
@@ -9615,6 +10625,230 @@ TEST(suppressor_is_a_muzzle_part_bought_in_the_gunsmith) {
     }
 }
 
+namespace {
+struct MeshBox { float x0, x1, y0, y1, z0, z1; };
+MeshBox meshBounds(const w3d::MeshData& m) {
+    MeshBox b{1e9f, -1e9f, 1e9f, -1e9f, 1e9f, -1e9f};
+    for (const w3d::Vert& v : m.v) {
+        b.x0 = std::min(b.x0, v.x); b.x1 = std::max(b.x1, v.x);
+        b.y0 = std::min(b.y0, v.y); b.y1 = std::max(b.y1, v.y);
+        b.z0 = std::min(b.z0, v.z); b.z1 = std::max(b.z1, v.z);
+    }
+    return b;
+}
+bool sameBounds(const MeshBox& a, const MeshBox& b) {
+    auto near = [](float p, float q) { return std::fabs(p - q) <= 0.01f; };
+    return near(a.x0, b.x0) && near(a.x1, b.x1) && near(a.y0, b.y0) && near(a.y1, b.y1) && near(a.z0, b.z0) && near(a.z1, b.z1);
+}
+uint32_t matBits(const w3d::MeshData& m) {
+    uint32_t bits = 0;
+    for (const w3d::Vert& v : m.v) bits |= 1u << static_cast<int>(v.mat);
+    return bits;
+}
+constexpr uint32_t bit(w3d::Mat m) { return 1u << m; }
+} // namespace
+
+// The exact counts and bounds in these world-mesh tests pin the R09 builders as a renderer-seam guard. Change them only
+// together with a mesh manifest or tools/mesh_reference_compare.sh diff that the same block explains.
+// Each material helper, beyond scanned-model range: exact triangle count, bounds (the 160 x 60 footprint at
+// 2000,2000 plus each helper's own overhang; the tree on its 20 x 20 trunk), world materials and glow. Foliage leaf
+// cards carry glow 1; nothing else glows but a car's lights. No vertex uses a scanned texture layer.
+TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
+    using namespace w3d;
+    GameTest t(0, 1);
+    t.setMap({{2000, 2000, 160, 60}});
+    t.player().x = t.player().y = 0; // Exercise the procedural geometry beyond scanned-model range.
+    struct Example { WallMat material; size_t triangles; MeshBox box; uint32_t mats; };
+    const Example examples[] = {
+        {WallMat::Concrete, 32, {2000, 2160, 1998, 2062, 0, 170}, bit(kConcrete)},
+        {WallMat::Brick, 32, {2000, 2160, 1998, 2062, 0, 170}, bit(kBrick) | bit(kConcrete)},
+        {WallMat::Plaster, 200, {2000, 2160, 1998, 2062, 0, 170}, bit(kPlastic) | bit(kConcrete) | bit(kPlaster)},
+        {WallMat::Rack, 196, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kPlanks)},
+        {WallMat::Container, 168, {1999, 2162.2f, 1999, 2061, 0, 170.5f}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated)},
+        {WallMat::Crate, 92, {1999, 2161, 1999, 2061, 0, 170.5f}, bit(kPlanks)},
+        {WallMat::Car, 1520, {1995, 2162.6f, 1994, 2066, 0, 180}, bit(kPlastic) | bit(kDiamond) | bit(kGlass) | bit(kRubber)},
+        {WallMat::Sandbag, 9226, {2000.27f, 2159.85f, 2000.9f, 2059.1f, -1.13f, 171.13f}, bit(kFabric)},
+        {WallMat::Desk, 170, {1999.5f, 2160.5f, 1999.5f, 2060.5f, 0, 174}, bit(kPlastic) | bit(kPlanks)},
+        {WallMat::Planter, 418, {1985.21f, 2174.79f, 1999, 2061, 0, 249.9f}, bit(kConcrete) | bit(kGravel) | bit(kLeaves)},
+        {WallMat::Barrier, 46, {2000, 2160, 2000, 2060, 0, 170}, bit(kPlastic) | bit(kConcrete)},
+        {WallMat::Lamp, 54, {2070, 2090, 2020, 2040, 0, 174}, bit(kPlastic)},
+        {WallMat::Barrel, 488, {2050.3f, 2109.7f, 2000.3f, 2059.7f, 0, 171.6f}, bit(kPlastic)},
+        {WallMat::Dumpster, 232, {1998, 2162, 1998, 2062, 0.16f, 170}, bit(kPlastic) | bit(kDiamond) | bit(kCorrugated) | bit(kRubber)},
+        {WallMat::Hedge, 774, {1993.01f, 2166.99f, 1986.8f, 2073.2f, 0, 177.04f}, bit(kLeaves) | bit(kFoliage)},
+        {WallMat::Cardboard, 34, {1999.7f, 2160.3f, 1999.7f, 2060.3f, 0, 170.4f}, bit(kPlastic)},
+        {WallMat::Cooler, 240, {2000, 2160, 1999.5f, 2060, 0, 163.2f}, bit(kPlastic) | bit(kGlass)},
+        {WallMat::Water, 10, {2000, 2160, 2000, 2060, 0, 170}, bit(kWater)},
+        {WallMat::Rock, 60, {2001.45f, 2158.97f, 2000.52f, 2059.43f, 0, 179.9f}, bit(kConcrete)},
+        {WallMat::Tree, 350, {2036.24f, 2124.38f, 1991.25f, 2071.98f, 0, 180.68f}, bit(kLeaves) | bit(kFoliage) | bit(kBark)},
+    };
+    for (const auto& ex : examples) {
+        if (ex.material == WallMat::Tree) t.setMap({{2070, 2020, 20, 20}}); // Trunk footprint.
+        t.setWallMat(4, ex.material);
+        const auto mesh = t.wallMesh(4);
+        const int kind = static_cast<int>(ex.material);
+        CHECK_MSG(mesh.idx.size() == 3 * ex.triangles, "material %d indices %zu", kind, mesh.idx.size());
+        CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
+        const MeshBox b = meshBounds(mesh);
+        CHECK_MSG(sameBounds(b, ex.box), "material %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", kind, b.x0, b.x1,
+                  b.y0, b.y1, b.z0, b.z1);
+        CHECK_MSG(matBits(mesh) == ex.mats, "material %d world materials %x", kind, matBits(mesh));
+        // Leaf cards (MeshData::card) come as four corners, the card's u in glow and its v in alpha.
+        bool cards = true, glow = true;
+        size_t cardCount = 0;
+        for (size_t k = 0; k < mesh.v.size();) {
+            if (mesh.v[k].mat != kFoliage) {
+                const float g = mesh.v[k].glow;
+                glow = glow && (g == 0 || (ex.material == WallMat::Car && (g == 0.4f || g == 0.6f)));
+                ++k;
+                continue;
+            }
+            static constexpr float kU[4] = {0, 1, 1, 0};
+            static constexpr uint8_t kV[4] = {0, 0, 255, 255};
+            for (int c = 0; c < 4; ++c) {
+                cards = cards && k + c < mesh.v.size() && mesh.v[k + c].mat == kFoliage && mesh.v[k + c].glow == kU[c] &&
+                        mesh.v[k + c].a == kV[c];
+            }
+            ++cardCount;
+            k += 4;
+        }
+        CHECK_MSG(glow, "material %d glow", kind);
+        CHECK_MSG(cards, "material %d leaf-card corners", kind);
+        CHECK_MSG((cardCount > 0) == ((ex.mats & bit(kFoliage)) != 0), "material %d has %zu leaf cards", kind, cardCount);
+        CHECK_MSG(std::all_of(mesh.v.begin(), mesh.v.end(), [](const Vert& v) { return v.modelTex == -1; }),
+                  "material %d uses a scanned texture beyond scanned range", kind);
+    }
+}
+
+// Up close (the player at 2300,2300) the helpers with a scanned model use it: exact triangle count, bounds that
+// stay inside the collision box (a planter's plants and a tree's crown reach out of it), scanned vertices on the
+// plastic world material, and cutout layers (-(layer + 2)) only where the model has alpha-cut leaves. The site cabin
+// and the truck are scanned at any distance. The 120-long barrier and rock lie just past 350 units, so they take
+// the reduced level of detail.
+TEST(world_mesh_material_helpers_use_scanned_models_up_close) {
+    using namespace w3d;
+    GameTest t(0, 1);
+    struct Example { WallMat material; IRect r; float height; uint8_t tint; size_t triangles; MeshBox box; bool cut; };
+    const IRect wide{2000, 2000, 160, 60}, small{2000, 2000, 120, 60}, trunk{2070, 2020, 20, 20};
+    const Example examples[] = {
+        {WallMat::Rack, wide, 1, 0, 4348, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Crate, wide, 1, 0, 2872, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Desk, wide, 1, 0, 952, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Planter, wide, 1, 0, 3234, {1993.74f, 2160, 2000, 2060, 0, 204}, false},
+        {WallMat::Lamp, wide, 1, 0, 2188, {2000, 2160, 2000, 2060, 0, 170}, true},
+        {WallMat::Barrel, wide, 1, 0, 2682, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Cardboard, wide, 1, 0, 1424, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Tree, trunk, 1, 0, 15666, {1969.5f, 2190.5f, 1945, 2115, 0, 170}, true},
+        {WallMat::Barrier, small, 0.4f, 0, 474, {2000, 2120, 2000, 2060, 0, 68}, false},
+        {WallMat::Rock, small, 0.4f, 0, 790, {2000, 2120, 2000, 2060, 0, 68}, false},
+        {WallMat::Container, wide, 1, kTintSiteCabin, 2272, {2000, 2160, 2000, 2060, 0, 170}, false},
+        {WallMat::Car, wide, 1, kTintTruck, 53722, {2000, 2160, 2000, 2060, 0, 170}, false},
+    };
+    for (const auto& ex : examples) {
+        t.setMap({ex.r}, {}, ZoneType::Street, {ex.height});
+        t.player().x = t.player().y = 2300;
+        t.setWallMat(4, ex.material);
+        t.setTint(4, ex.tint);
+        const auto mesh = t.wallMesh(4);
+        const int kind = static_cast<int>(ex.material);
+        CHECK_MSG(mesh.idx.size() == 3 * ex.triangles, "material %d indices %zu", kind, mesh.idx.size());
+        CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
+        const MeshBox b = meshBounds(mesh);
+        CHECK_MSG(sameBounds(b, ex.box), "material %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", kind, b.x0, b.x1,
+                  b.y0, b.y1, b.z0, b.z1);
+        size_t scanned = 0, cut = 0;
+        const auto layers = worldmodel::texturePaths().size();
+        bool plastic = true, inRange = true;
+        for (const Vert& v : mesh.v) {
+            const bool isCut = v.modelTex <= -2;
+            if (v.modelTex >= 0 || isCut) {
+                ++scanned;
+                cut += isCut;
+                plastic = plastic && v.mat == kPlastic && v.glow == 0;
+                const float layer = isCut ? -v.modelTex - 2 : v.modelTex;
+                inRange = inRange && layer == std::floor(layer) && layer < static_cast<float>(layers);
+            }
+        }
+        CHECK_MSG(scanned > 0, "material %d has no scanned vertices", kind);
+        CHECK_MSG(plastic && inRange, "material %d scanned vertex attributes", kind);
+        CHECK_MSG((cut > 0) == ex.cut, "material %d cutout vertices %zu", kind, cut);
+    }
+}
+
+TEST(world_mesh_perimeter_panels_follow_the_wall) {
+    GameTest t(0, 1);
+    t.setMap({{2000, 2000, 370, 30}}, {}, ZoneType::Street, {0.72f});
+    const auto bare = t.wallMesh(4);
+    t.setCompoundFootprint({2000, 2000, 370, 400});
+    const auto fenced = t.wallMesh(4);
+    CHECK(fenced.idx.size() > bare.idx.size());
+    if (fenced.v.size() <= bare.v.size()) { CHECK(false); return; }
+    const size_t added = fenced.v.size() - bare.v.size();
+    CHECK(added > 0 && added < fenced.v.size());
+    CHECK(std::all_of(fenced.v.begin(), fenced.v.begin() + added, [](const w3d::Vert& v) {
+        return v.x >= 1999 && v.x <= 2371 && v.y >= 1997 && v.y <= 2033 && v.z > 90 && v.z < 261;
+    }));
+}
+
+TEST(world_mesh_openings_and_ceiling_light_bounds) {
+    GameTest t(0, 1);
+    t.setMap({}, {{800, 900, 100, 20, 100, 0}}, ZoneType::Interior);
+    t.archList().clear();
+    const auto frame = t.openingMesh();
+    CHECK(frame.idx.size() == 36);
+    CHECK(std::all_of(frame.v.begin(), frame.v.end(), [](const w3d::Vert& v) {
+        return v.x >= 800 && v.x <= 900 && v.y >= 900 && v.y <= 920 &&
+               v.z > cfg::WALL_WORLD_HEIGHT / 2 && v.z <= cfg::WALL_WORLD_HEIGHT;
+    }));
+    const auto panel = t.ceilingLightFixture({});
+    CHECK(panel.v.size() == 4 && panel.idx.size() == 6);
+    CHECK(std::all_of(panel.v.begin(), panel.v.end(), [](const w3d::Vert& v) {
+        return (v.x == 70 || v.x == 130) && (v.y == 189 || v.y == 211) && v.glow == 1;
+    }));
+    CHECK(t.ceilingLightFixture({{80, 190, 40, 20}}).idx.empty());
+}
+
+// A facade along x at y 900-920, street on the low side: a doorway (800-900) and a doorless arch (1100-1200)
+// between three walls. One storey: the door frame, the wall over the arch from 0.78 storey to the roof, and a
+// gutter (two bars) carried across each gap on the street face, under the coping. Two storeys: the neighbouring
+// wall's storey is carried over the doorway, the arch wall and both gutters go up to the second roof.
+TEST(world_mesh_openings_carry_the_storey_and_gutter) {
+    using namespace w3d;
+    GameTest t(0, 1);
+    t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}, {1200, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}},
+             ZoneType::Interior);
+    t.addZone({0, 0, cfg::MAP_W, 900}, ZoneType::Street);
+    t.archList() = {{1100, 900, 100, 20}};
+    const float H = static_cast<float>(cfg::WALL_WORLD_HEIGHT);
+    for (const bool storey : {false, true}) {
+        for (size_t w = 4; w < 7; ++w) t.setTint(w, storey ? kTintStorey : 0);
+        const auto mesh = t.openingMesh();
+        const float top = storey ? 2 * H : H;
+        const size_t boxes = 1 + (storey ? 1 : 0) + 1 + 2 * 2;   // frame, storey over the door, arch wall, gutters
+        CHECK_MSG(mesh.idx.size() == 36 * boxes, "storey %d indices %zu", storey, mesh.idx.size());
+        CHECK(std::all_of(mesh.idx.begin(), mesh.idx.end(), [&](uint32_t i) { return i < mesh.v.size(); }));
+        const MeshBox b = meshBounds(mesh);
+        CHECK_MSG(sameBounds(b, {800, 1200, 894, 920, H * 0.68f, top}),
+                  "storey %d bounds x[%.2f,%.2f] y[%.2f,%.2f] z[%.2f,%.2f]", storey, b.x0, b.x1, b.y0, b.y1, b.z0, b.z1);
+        size_t gutterDoor = 0, gutterArch = 0, overDoor = 0, archWall = 0;
+        for (const Vert& v : mesh.v) {
+            const bool gutter = v.mat == kPlastic && v.y <= 900 && v.z >= top - 10 && v.z <= top - 5;
+            gutterDoor += gutter && v.x >= 800 && v.x <= 900;
+            gutterArch += gutter && v.x >= 1100 && v.x <= 1200;
+            overDoor += storey && v.x >= 800 && v.x <= 900 && v.y >= 900 && v.z > H - 0.01f && v.mat != kPlaster && v.mat != kPlastic;
+            archWall += v.mat != kPlastic && v.x >= 1100 && v.x <= 1200 && v.y >= 900 && v.z >= H * 0.78f - 0.01f && v.z <= top + 0.01f;
+        }
+        CHECK_MSG(gutterDoor == 2 * 24 && gutterArch == 2 * 24, "storey %d gutter vertices %zu %zu", storey, gutterDoor,
+                  gutterArch);
+        CHECK_MSG(!storey || overDoor == 24, "storey over the door %zu", overDoor);
+        CHECK_MSG(archWall == 24, "storey %d arch wall vertices %zu", storey, archWall);
+    }
+    // Without a street face there is no gutter to carry.
+    t.setMap({{600, 900, 200, 20}, {900, 900, 200, 20}, {1200, 900, 200, 20}}, {{800, 900, 100, 20, 100, 0}},
+             ZoneType::Interior);
+    t.archList() = {{1100, 900, 100, 20}};
+    CHECK(t.openingMesh().idx.size() == 36 * 2);
+}
+
 TEST(gpu_world_mesh_is_a_valid_triangle_list) {
     GameTest t(0, 3);
     const w3d::MeshData m = t.worldMesh();
@@ -11216,6 +12450,47 @@ TEST(the_heli_lands_on_a_helipad_away_from_the_player_and_its_soldiers_step_out)
     CHECK(t.heli().dropped == 3);
 }
 
+// C08d: on the OGRE path the soldiers on the fast ropes are in the dynamic mesh, at their places on the ropes, hands up
+// above their heads (the legacy CPU model's rope pose), and gone when nobody is on a rope.
+TEST(ogre_rope_soldiers_hang_where_the_ropes_put_them) {
+    GameTest t;
+    t.setMap({});
+    t.heliOn(true);
+    t.placePlayer(1500, 1800, 0);
+    w3d::MeshData none;
+    t.appendRopers(none);
+    CHECK(none.v.empty());
+    t.game.heliForShot();
+    t.run(2.0, {}, [&]() { t.player().health = 100; });
+    CHECK(!t.heli().ropers.empty());
+    t.heli().dropT = 100;
+    for (auto& r : t.heli().ropers) r.t = 0.5 * bal::HELI_ROPE_TIME;
+    w3d::MeshData m;
+    t.appendRopers(m);
+    CHECK(!m.v.empty() && m.idx.size() % 3 == 0);
+    const size_t each = m.v.size() / t.heli().ropers.size();
+    CHECK(each * t.heli().ropers.size() == m.v.size());
+    for (size_t i = 0; i < t.heli().ropers.size(); ++i) {
+        Vec2 at;
+        double feetZ = 0;
+        t.roperAt(i, at, feetZ);
+        double lo = 1e9, hi = -1e9, cx = 0, cy = 0;
+        for (size_t k = i * each; k < (i + 1) * each; ++k) {
+            lo = std::min(lo, double(m.v[k].z));
+            hi = std::max(hi, double(m.v[k].z));
+            cx += m.v[k].x;
+            cy += m.v[k].y;
+        }
+        cx /= each;
+        cy /= each;
+        const double tall = 0.52 * cfg::WALL_WORLD_HEIGHT;
+        CHECK_MSG(std::hypot(cx - at.x, cy - at.y) < 25, "roper %zu centred %.1f units off his place", i,
+                  std::hypot(cx - at.x, cy - at.y));
+        CHECK_MSG(std::abs(lo - feetZ) < 6, "feet at %.1f, rope place %.1f", lo, feetZ);
+        CHECK_MSG(hi > feetZ + tall, "top %.1f: hands not above the head (%.1f)", hi, feetZ + tall);   // hands up
+    }
+}
+
 TEST(soldiers_on_the_fast_rope_can_be_shot_and_blasted) {
     GameTest t;
     t.setMap({});
@@ -11540,3 +12815,1219 @@ TEST(standing_on_a_ledge_shows_your_head_over_low_cover) {
     CHECK(t.headHeight() > ground + 0.5);
 }
 
+
+
+// ---- W01: OGRE coordinate, winding and projection rules (platform/ogre/OgreSpace.h)
+namespace {
+double ogreDot(const ogrespace::V3& a, const ogrespace::V3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+}
+
+TEST(ogre_space_maps_game_z_up_to_ogre_y_up_without_mirroring) {
+    const ogrespace::V3 p = ogrespace::toOgre(1, 2, 3);
+    CHECK(p.x == 1 && p.y == 3 && p.z == 2);
+    // The legacy camera's screen right at yaw 0 is game +y. OGRE's camera right is +X local; looking down
+    // OGRE +X with +Y up, right is OGRE +Z, which must be game +y (no left-right mirror).
+    w3d::View v;
+    v.yaw = 0;
+    v.pitch = 0;
+    const ogrespace::Basis b = ogrespace::cameraBasis(v);
+    CHECK(std::abs(b.right.z - 1) < 1e-6 && std::abs(b.up.y - 1) < 1e-6 && std::abs(b.back.x + 1) < 1e-6);
+}
+
+TEST(ogre_space_camera_basis_is_a_proper_rotation_for_any_yaw_and_pitch) {
+    for (double yaw : {-2.9, -1.0, 0.0, 0.6, 2.2}) {
+        for (double pitch : {-1.2, -0.3, 0.0, 0.5, 1.3}) {
+            w3d::View v;
+            v.yaw = yaw;
+            v.pitch = pitch;
+            const ogrespace::Basis b = ogrespace::cameraBasis(v);
+            const ogrespace::V3 c = ogrespace::cross(b.right, b.up);
+            CHECK_MSG(ogreDot(c, b.back) > 0.999999, "yaw %g pitch %g", yaw, pitch);   // det +1
+            CHECK(std::abs(ogreDot(b.right, b.up)) < 1e-6 && std::abs(ogreDot(b.up, b.back)) < 1e-6);
+            // Forward (-back) is the legacy forward, mapped.
+            const ogrespace::V3 fwd = ogrespace::toOgre(std::cos(yaw) * std::cos(pitch),
+                                                        std::sin(yaw) * std::cos(pitch), std::sin(pitch));
+            CHECK(ogreDot(fwd, b.back) < -0.999999);
+        }
+    }
+}
+
+TEST(ogre_lean_matches_clockwise_canvas_transform) {
+    w3d::View v;
+    v.yaw = 0.2;
+    v.pitch = -0.1;
+    double x, y;
+    CHECK(w3d::project(v, 120, 46, 10, x, y));
+    for (double roll : {-0.1, 0.1}) {
+        v.roll = roll;
+        v.rollZoom = std::cos(roll) + 1.5 * std::abs(std::sin(roll));
+        const double dx = x - v.cx, dy = y - v.cy;
+        const double wantX = v.cx + v.rollZoom * (dx * std::cos(roll) - dy * std::sin(roll));
+        const double wantY = v.cy + v.rollZoom * (dx * std::sin(roll) + dy * std::cos(roll));
+        double ox, oy, hx, hy;
+        CHECK(ogrespace::ogrePixel(v, 120, 46, 10, ox, oy));
+        CHECK(w3d::project(v, 120, 46, 10, hx, hy));
+        CHECK(std::hypot(ox-wantX, oy-wantY) < 1e-8);
+        CHECK(std::hypot(hx-wantX, hy-wantY) < 1e-8);
+    }
+}
+
+TEST(ogre_space_projects_like_the_legacy_pinhole) {
+    w3d::View v;
+    v.w = 1200;
+    v.h = 800;
+    v.focal = 781.935;
+    v.cx = 640;   // off-centre axis
+    v.cy = 380;
+    v.ex = 100;
+    v.ey = 200;
+    v.ez = 50;
+    v.yaw = 0.6;
+    v.pitch = -0.2;
+    const ogrespace::Extents e = ogrespace::extents(v);
+    CHECK(std::abs(e.left + 640 / 781.935) < 1e-9 && std::abs(e.right - 560 / 781.935) < 1e-9);
+    CHECK(std::abs(e.top - 380 / 781.935) < 1e-9 && std::abs(e.bottom + 420 / 781.935) < 1e-9);
+    // A point projected through the OGRE camera (basis + extents) lands on the legacy pixel.
+    const double pts[][3] = {{400, 500, 60}, {300, 150, 10}, {500, 420, 140}};
+    for (const auto& p : pts) {
+        double lx, ly;
+        CHECK(ogrespace::legacyPixel(v, p[0], p[1], p[2], lx, ly));
+        double ox, oy;
+        CHECK(ogrespace::ogrePixel(v, p[0], p[1], p[2], ox, oy));
+        CHECK_MSG(std::abs(lx - ox) < 1e-6 && std::abs(ly - oy) < 1e-6, "%g,%g vs %g,%g", lx, ly, ox, oy);
+    }
+    // Straight ahead lands on (cx, cy).
+    double ax, ay;
+    CHECK(ogrespace::legacyPixel(v, v.ex + 100 * std::cos(0.6) * std::cos(-0.2), v.ey + 100 * std::sin(0.6) * std::cos(-0.2),
+                                 v.ez + 100 * std::sin(-0.2), ax, ay));
+    CHECK(std::abs(ax - 640) < 1e-6 && std::abs(ay - 380) < 1e-6);
+    CHECK(std::abs(ogrespace::fovY(v) - 2 * std::atan(400 / 781.935)) < 1e-12);
+}
+
+TEST(ogre_space_orients_each_triangle_by_its_normals_and_drops_degenerates) {
+    w3d::MeshData m;
+    const float up[3] = {0, 0, 1};
+    const float a[3] = {0, 0, 0}, b[3] = {10, 0, 0}, c[3] = {10, 10, 0}, d[3] = {0, 10, 0};
+    m.quad(a, b, c, d, up, 0xffffff, w3d::kConcrete);
+    m.quad(a, d, c, b, up, 0xffffff, w3d::kConcrete);   // same face, opposite winding
+    const uint32_t base = static_cast<uint32_t>(m.v.size());
+    m.v.push_back(m.v[0]);
+    m.v.push_back(m.v[0]);
+    m.v.push_back(m.v[1]);
+    m.idx.insert(m.idx.end(), {base, base + 1, base + 2});   // zero area
+    ogrespace::OrientStats s;
+    const std::vector<uint32_t> out = ogrespace::orient(m, s);
+    CHECK(out.size() == 12 && s.degenerate == 1);
+    CHECK(s.flipped == 2);
+    for (size_t i = 0; i < out.size(); i += 3) {
+        const w3d::Vert &p = m.v[out[i]], &q = m.v[out[i + 1]], &r = m.v[out[i + 2]];
+        const ogrespace::V3 g = ogrespace::cross(ogrespace::toOgre(q.x - p.x, q.y - p.y, q.z - p.z),
+                                                 ogrespace::toOgre(r.x - p.x, r.y - p.y, r.z - p.z));
+        CHECK(ogreDot(g, ogrespace::toOgre(0, 0, 1)) > 0);   // counter-clockwise seen from the normal's side
+    }
+}
+
+TEST(ogre_axis_fixture_checker_accepts_the_legacy_picture_and_rejects_a_mirror) {
+    const w3d::View v = axisfixture::view();
+    // Paint each box's expected silhouette box (2x scale, as the HiDPI capture is) and check it.
+    auto paint = [&](bool mirrored) {
+        platform::Image image{2400, 1600, std::vector<uint8_t>(size_t(2400) * 1600 * 4, 30)};
+        for (const auto& b : axisfixture::boxes()) {
+            axisfixture::Rect r;
+            CHECK(axisfixture::expected(v, b, r));   // every box is fully in view
+            if (mirrored) {
+                const double x0 = r.x0;
+                r.x0 = v.w - r.x1;
+                r.x1 = v.w - x0;
+            }
+            for (int y = int(std::ceil(r.y0 * 2)); y < int(r.y1 * 2); ++y)
+                for (int x = int(std::ceil(r.x0 * 2)); x < int(r.x1 * 2); ++x) {
+                    uint8_t* p = &image.pixels[(size_t(y) * 2400 + x) * 4];
+                    p[0] = uint8_t(b.rgb >> 16);
+                    p[1] = uint8_t(b.rgb >> 8);
+                    p[2] = uint8_t(b.rgb);
+                }
+        }
+        return image;
+    };
+    std::string report;
+    CHECK_MSG(axisfixture::check(paint(false), report), "%s", report.c_str());
+    report.clear();
+    CHECK(!axisfixture::check(paint(true), report));
+}
+
+// ---- W02: the static world split into per-datablock groups (platform/ogre/WorldGroups.h)
+TEST(ogre_world_groups_keep_every_triangle_vertex_and_bound_of_the_level) {
+    for (int layout : {0, 5}) {
+        GameTest t(layout, 1);
+        w3d::MeshData m;
+        CHECK(t.syncStaticMeshInto(m));
+        w3d::MeshData again;
+        CHECK(!t.syncStaticMeshInto(again));   // unchanged level: nothing is re-sent
+        worldgroups::Stats s;
+        const auto groups = worldgroups::split(m, s);
+        CHECK(s.sourceTriangles == m.idx.size() / 3 && s.triangles + s.degenerate == s.sourceTriangles);
+        // Every source vertex a kept triangle uses is in its group once; bounds match the mapped source.
+        size_t tris = 0;
+        float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+        for (const auto& [name, g] : groups) {
+            CHECK(!g.idx.empty() && g.idx.size() % 3 == 0);
+            tris += g.idx.size() / 3;
+            for (uint32_t i : g.idx) CHECK(i < g.verts.size());
+            for (int c = 0; c < 3; ++c) {
+                lo[c] = std::min(lo[c], g.lo[c]);
+                hi[c] = std::max(hi[c], g.hi[c]);
+            }
+            CHECK(name.rfind("world/", 0) == 0);
+            CHECK(name.find("unregistered-layer") == std::string::npos);
+        }
+        CHECK(tris == s.triangles);
+        float slo[3] = {1e30f, 1e30f, 1e30f}, shi[3] = {-1e30f, -1e30f, -1e30f};
+        for (uint32_t i : m.idx) {
+            const w3d::Vert& v = m.v[i];
+            const ogrespace::V3 p = ogrespace::toOgre(v.x, v.y, v.z);
+            const float q[3] = {float(p.x), float(p.y), float(p.z)};
+            for (int c = 0; c < 3; ++c) {
+                slo[c] = std::min(slo[c], q[c]);
+                shi[c] = std::max(shi[c], q[c]);
+            }
+        }
+        for (int c = 0; c < 3; ++c) CHECK_MSG(lo[c] == slo[c] && hi[c] == shi[c], "layout %d axis %d", layout, c);
+        CHECK(groups.count("world/glass") && groups.count("world/foliage"));
+        CHECK_MSG(s.triangles <= 500000, "layout %d: %zu triangles", layout, s.triangles);   // R12f budget
+        std::printf("    layout %d: %zu groups, %zu triangles, %zu reoriented, %zu undecided, %zu degenerate, %zu mixed\n",
+                    layout, groups.size(), s.triangles, s.flipped, s.undecided, s.degenerate, s.mixedMaterial);
+    }
+}
+
+// ---- W03: rebuilds after destruction, and the per-frame dynamic mesh
+TEST(ogre_world_resends_the_level_after_a_pane_breaks_and_sends_doors_every_frame) {
+    GameTest t(0, 1);
+    auto glassTriangles = [](const w3d::MeshData& m) {
+        worldgroups::Stats s;
+        const auto groups = worldgroups::split(m, s);
+        const auto it = groups.find("world/glass");
+        return it == groups.end() ? size_t(0) : it->second.idx.size() / 3;
+    };
+    w3d::MeshData before, after;
+    CHECK(t.syncStaticMeshInto(before));
+    t.game.shatterEveryOtherPane();
+    CHECK(t.syncStaticMeshInto(after));   // the broken panes change the level: it is sent again
+    CHECK_MSG(glassTriangles(after) < glassTriangles(before), "%zu glass triangles before, %zu after",
+              glassTriangles(before), glassTriangles(after));
+    w3d::MeshData doors;
+    t.syncDynamicMeshInto(doors);
+    CHECK(!doors.idx.empty() && doors.idx.size() % 3 == 0);
+    w3d::MeshData again;
+    t.syncDynamicMeshInto(again);   // sent every frame, the same while nothing moves
+    CHECK(again.idx.size() == doors.idx.size() && again.v.size() == doors.v.size());
+}
+
+// ---- W03b: the grouping checked against an independent pass over the source triangles
+TEST(ogre_world_groups_match_an_independent_count_and_position_checksum_per_key) {
+    for (int layout : {0, 4, 5}) {
+        GameTest t(layout, 1);
+        w3d::MeshData m;
+        CHECK(t.syncStaticMeshInto(m));
+        const worldgroups::Reference ref = worldgroups::reference(m);
+        worldgroups::Stats s;
+        const auto groups = worldgroups::split(m, s);
+        // Only triangles of exactly zero area are dropped.
+        CHECK_MSG(s.degenerate == ref.zeroArea, "layout %d: %zu dropped, %zu of zero area", layout, s.degenerate,
+                  ref.zeroArea);
+        CHECK(groups.size() == ref.keys.size());
+        for (const auto& [name, g] : groups) {
+            const auto it = ref.keys.find(name);
+            CHECK_MSG(it != ref.keys.end(), "%s not in the reference", name.c_str());
+            if (it == ref.keys.end()) continue;
+            const worldgroups::Checksum c = worldgroups::checksum(g.verts, g.idx);
+            CHECK_MSG(c.triangles == it->second.triangles, "%s: %zu vs %zu triangles", name.c_str(), c.triangles,
+                      it->second.triangles);
+            CHECK_MSG(std::abs(c.sum - it->second.sum) <= 1e-9 * it->second.magnitude, "%s: checksum %.6f vs %.6f",
+                      name.c_str(), c.sum, it->second.sum);
+        }
+    }
+}
+
+// ---- W03c: orientation edge cases and a door that actually moves
+namespace {
+w3d::MeshData oneTriangle(const float (&p)[3][3], const float (&n)[3][3]) {
+    w3d::MeshData m;
+    for (int i = 0; i < 3; ++i) {
+        w3d::Vert v{};
+        v.x = p[i][0], v.y = p[i][1], v.z = p[i][2];
+        v.nx = n[i][0], v.ny = n[i][1], v.nz = n[i][2];
+        v.modelTex = -1;
+        m.v.push_back(v);
+    }
+    m.idx = {0, 1, 2};
+    return m;
+}
+} // namespace
+
+TEST(ogre_space_keeps_thin_and_tiny_triangles_and_counts_undecided_windings) {
+    const float up[3][3] = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+    // A sliver far from the origin: 900 units long, 0.05 wide, at x ~ 9000. Visible: kept.
+    const float sliver[3][3] = {{9000, 9000, 0}, {9900, 9000, 0}, {9900, 9000.05f, 0}};
+    // A tiny triangle near the origin (0.002 units): kept.
+    const float tiny[3][3] = {{1, 1, 0}, {1.002f, 1, 0}, {1.002f, 1.002f, 0}};
+    // Collinear far from the origin: no area, dropped.
+    const float line[3][3] = {{9000, 9000, 0}, {9100, 9000, 0}, {9200, 9000, 0}};
+    for (const auto* p : {&sliver, &tiny}) {
+        ogrespace::OrientStats s;
+        CHECK(ogrespace::orient(oneTriangle(*p, up), s).size() == 3 && s.degenerate == 0 && s.undecided == 0);
+    }
+    ogrespace::OrientStats s;
+    CHECK(ogrespace::orient(oneTriangle(line, up), s).empty() && s.degenerate == 1);
+    // Normals that cancel out, or lie in the face's plane, cannot decide the winding: kept as given, counted.
+    const float cancel[3][3] = {{0, 0, 1}, {0, 0, -1}, {0, 0, 0}};
+    const float inPlane[3][3] = {{1, 0, 0}, {1, 0, 0}, {1, 0, 0}};
+    const float flat[3][3] = {{0, 0, 0}, {10, 0, 0}, {10, 10, 0}};
+    for (const auto* n : {&cancel, &inPlane}) {
+        ogrespace::OrientStats u;
+        const std::vector<uint32_t> out = ogrespace::orient(oneTriangle(flat, *n), u);
+        CHECK(out == std::vector<uint32_t>({0, 1, 2}) && u.undecided == 1 && u.flipped == 0);
+    }
+}
+
+TEST(ogre_world_dynamic_mesh_follows_a_door_as_it_opens) {
+    GameTest t(0, 1);
+    CHECK(t.doorCount() > 0);
+    if (t.doorCount() == 0) return;
+    size_t door = 0;
+    while (door < t.doorCount() && (t.door(door).broken || t.door(door).open01 > 0)) ++door;
+    CHECK(door < t.doorCount());
+    w3d::MeshData shut, open;
+    t.syncDynamicMeshInto(shut);
+    t.door(door).open01 = 1;   // swung fully open
+    t.syncDynamicMeshInto(open);
+    CHECK(shut.idx.size() == open.idx.size());   // the same leaf, moved
+    worldgroups::Stats a, b;
+    const auto before = worldgroups::split(shut, a), after = worldgroups::split(open, b);
+    double moved = 0;
+    for (const auto& [name, g] : before) {
+        const auto it = after.find(name);
+        CHECK(it != after.end());
+        if (it == after.end()) continue;
+        moved += std::abs(worldgroups::checksum(g.verts, g.idx).sum - worldgroups::checksum(it->second.verts, it->second.idx).sum);
+    }
+    CHECK_MSG(moved > 1, "door leaf positions changed by %g", moved);
+}
+
+// ---- W04: material UVs, tangents and colours as the OGRE world uploads them (platform/ogre/WorldGroups.h)
+TEST(ogre_world_vertices_project_uvs_and_tangents_like_the_legacy_shader) {
+    // The legacy fragment shader's T and B for a normal (World3D.cpp main program).
+    auto legacyTB = [](float nx, float ny, float nz, float* T, float* B) {
+        const float ax = std::abs(nx), ay = std::abs(ny), az = std::abs(nz);
+        if (az >= ax && az >= ay) { T[0] = 1, T[1] = 0, T[2] = 0, B[0] = 0, B[1] = 1, B[2] = 0; }
+        else if (ax >= ay) { T[0] = 0, T[1] = 1, T[2] = 0, B[0] = 0, B[1] = 0, B[2] = -1; }
+        else { T[0] = 1, T[1] = 0, T[2] = 0, B[0] = 0, B[1] = 0, B[2] = -1; }
+    };
+    const float normals[6][3] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+    for (const auto& n : normals) {
+        w3d::Vert v{};
+        v.x = 310, v.y = 125, v.z = 40;
+        v.nx = n[0], v.ny = n[1], v.nz = n[2];
+        v.r = 10, v.g = 20, v.b = 30, v.a = 255;
+        v.mat = w3d::kBrick;
+        v.modelTex = -1;
+        const worldgroups::GpuVert o = worldgroups::gpuVert(v);
+        float T[3], B[3];
+        legacyTB(n[0], n[1], n[2], T, B);
+        // OGRE's bitangent: cross(N, T) * w, all in OGRE space; it must be the legacy B mapped.
+        const ogrespace::V3 bo = ogrespace::cross({o.nx, o.ny, o.nz}, {o.tx, o.ty, o.tz});
+        const ogrespace::V3 want = ogrespace::toOgre(B[0], B[1], B[2]), t = ogrespace::toOgre(T[0], T[1], T[2]);
+        CHECK(o.tx == float(t.x) && o.ty == float(t.y) && o.tz == float(t.z));
+        CHECK_MSG(std::abs(bo.x * o.tw - want.x) < 1e-6 && std::abs(bo.y * o.tw - want.y) < 1e-6 &&
+                      std::abs(bo.z * o.tw - want.z) < 1e-6,
+                  "normal %g %g %g", n[0], n[1], n[2]);
+        // UV: the two in-plane coordinates of the legacy rule over the brick photo's size (62 units).
+        const float s = w3d::kPhotoScale[w3d::kBrick];
+        const float u = T[0] * v.x + T[1] * v.y + T[2] * v.z, vv = B[0] * v.x + B[1] * v.y + B[2] * v.z;
+        CHECK(std::abs(o.u - u / s) < 1e-5 && std::abs(o.v - vv / s) < 1e-5);
+        CHECK(o.r == 255 && o.g == 255 && o.b == 255 && o.a == 255);   // brick keeps the photo's own colour
+    }
+    w3d::Vert painted{};
+    painted.nz = 1, painted.r = 200, painted.g = 100, painted.b = 50, painted.a = 255;
+    painted.mat = w3d::kPlaster, painted.modelTex = -1;
+    const worldgroups::GpuVert p = worldgroups::gpuVert(painted);
+    CHECK(p.r == 200 && p.g == 100 && p.b == 50);   // painted plaster: the game's colour tints the grey photo
+    w3d::Vert model = painted;
+    model.modelTex = 3, model.u = 0.25f, model.v = 0.75f;
+    const worldgroups::GpuVert m = worldgroups::gpuVert(model);
+    CHECK(m.u == 0.25f && m.v == 0.75f && m.modelTex == 3 && m.r == 255 && m.g == 255 && m.b == 255);
+    model.modelTex = -5, model.glow = 1;
+    const auto cutout = worldgroups::gpuVert(model);
+    CHECK(cutout.u == model.u && cutout.v == model.v && cutout.glow == 0);
+    w3d::Vert card = painted;
+    card.mat = w3d::kFoliage, card.glow = 0.4f, card.a = 51;
+    const worldgroups::GpuVert c = worldgroups::gpuVert(card);
+    CHECK(std::abs(c.u - 0.4f) < 1e-6 && std::abs(c.v - 0.2f) < 1e-6);   // leaf cards' own UVs
+    CHECK(c.glow == 0 && c.a == 255);
+    CHECK(m.detile < 0 && p.detile == 1 && c.detile == 0);
+    CHECK(worldgroups::key(card) == "world/foliage");
+    w3d::Vert lamp = painted;
+    lamp.glow = 1;
+    CHECK(worldgroups::key(lamp) == "world/mat/" + std::to_string(int(w3d::kPlaster)) + "+glow");
+}
+
+// ---- W13b: a triangle whose corners carry different materials takes legacy's provoking (last) corner's
+TEST(ogre_world_mixed_material_triangles_follow_the_legacy_provoking_vertex) {
+    // A wheel's side caps: a grey plastic hub centre (each triangle's first corner) fanned to a black rubber rim.
+    // Legacy reads the material flat from the last corner (OpenGL's default), so the whole cap is rubber, and rubber's
+    // photo ignores the vertex colour. The cap must not land in the plastic group with a white-to-grey colour.
+    w3d::MeshData m;
+    m.wheel(0, 0, 20, 20, 6, true, 12, 0x18181a, w3d::kRubber);
+    worldgroups::Stats s;
+    const auto groups = worldgroups::split(m, s);
+    const std::string rubber = "world/mat/" + std::to_string(int(w3d::kRubber));
+    CHECK_MSG(groups.size() == 1 && groups.count(rubber), "%zu groups", groups.size());
+    CHECK(s.mixedMaterial == 24);   // 12 cap triangles a side
+    for (const auto& [name, g] : groups) {
+        for (const auto& v : g.verts) {
+            CHECK_MSG(v.mat == float(w3d::kRubber) && v.r == 255 && v.g == 255 && v.b == 255, "%s: mat %g colour %d %d %d",
+                      name.c_str(), v.mat, v.r, v.g, v.b);
+        }
+    }
+    // The independent W03b reference keys triangles the same way.
+    const worldgroups::Reference ref = worldgroups::reference(m);
+    CHECK(ref.keys.size() == 1 && ref.keys.count(rubber) && ref.keys.at(rubber).triangles == s.triangles);
+}
+
+TEST(ogre_leaf_card_upload_keeps_all_uv_corners_and_clears_packed_channels) {
+    const float center[] = {5, 10, 15}, u[] = {3, 0, 0}, v[] = {0, 2, 0};
+    w3d::MeshData mesh;
+    mesh.card(center, u, v, 0x66994d);
+    worldgroups::Stats stats;
+    auto groups = worldgroups::split(mesh, stats);
+    const auto& card = groups.at("world/foliage");
+    CHECK(stats.triangles == 2 && card.verts.size() == 4);
+    for (const auto& corner : card.verts) {
+        CHECK(corner.u == (corner.px > center[0] ? 1 : 0));
+        CHECK(corner.v == (corner.pz > center[1] ? 1 : 0));
+        CHECK(corner.glow == 0 && corner.a == 255);
+    }
+}
+
+TEST(procedural_world_materials_preserve_legacy_albedo_relief_gloss_and_coverage) {
+    constexpr size_t bytes = w3d::procedural::kTex * w3d::procedural::kTex * 4;
+    std::vector<uint8_t> albedo(bytes), normal(bytes);
+    for (auto mat : {w3d::kPlastic, w3d::kStuds, w3d::kLeaves, w3d::kWater, w3d::kFoliage}) {
+        w3d::procedural::generate(mat, albedo.data(), normal.data());
+        int lo = 255, hi = 0, minAlpha = 255, maxAlpha = 0;
+        bool relief = false;
+        for (size_t i = 0; i < bytes; i += 4) {
+            lo = std::min(lo, int(albedo[i]));
+            hi = std::max(hi, int(albedo[i]));
+            minAlpha = std::min(minAlpha, int(albedo[i + 3]));
+            maxAlpha = std::max(maxAlpha, int(albedo[i + 3]));
+            // Plastic's small gradient only survives quantisation in the blue channel.
+            relief |= normal[i] != 127 || normal[i + 1] != 127 || normal[i + 2] != 255;
+        }
+        CHECK_MSG(hi > lo && relief, "%s has colour and normal detail", w3d::kMatName[mat]);
+        CHECK(minAlpha == (mat == w3d::kFoliage ? 0 : 255) && maxAlpha == 255);
+        const int gloss = mat == w3d::kPlastic ? 114 : mat == w3d::kStuds ? 127 : mat == w3d::kWater ? 255 : 63;
+        CHECK(normal[3] == gloss);
+    }
+}
+
+TEST(ogre_painted_photo_albedo_is_grey_detail_around_0_82_like_the_legacy_loader) {
+    // Two pixels: luminances 0.2 and 0.6 -> mean 0.4, k = min(0.82 / 0.4, 1.5) = 1.5.
+    const uint8_t in[8] = {51, 51, 51, 9, 153, 153, 153, 9};
+    const std::vector<uint8_t> out = matimages::paintedAlbedo(in, 2);
+    const float l0 = 0.82f + (0.2f - 0.4f) * 1.5f, l1 = 0.82f + (0.6f - 0.4f) * 1.5f;   // 0.52, 1.12 -> 1
+    CHECK(out[0] == out[1] && out[1] == out[2] && out[3] == 255);
+    CHECK(std::abs(out[0] - l0 * 255) <= 1.5f);
+    CHECK(out[4] == 255);   // clamped
+    (void)l1;
+}
+
+TEST(ogre_material_board_shows_every_family_in_view_with_its_own_datablock) {
+    w3d::MeshData m;
+    const auto entries = materialboard::build(m, "assets");
+    CHECK(entries.size() == size_t(w3d::kMatCount) + 3);   // 23 families, glow, a scanned model and a cutout
+    const w3d::View v = materialboard::view();
+    for (const auto& e : entries) {
+        for (int corner = 0; corner < 8; ++corner) {
+            double px, py;
+            const bool ahead = ogrespace::legacyPixel(v, e.cx + (corner & 1 ? 30 : -30), e.cy + (corner & 2 ? 30 : -30),
+                                                      e.cz + (corner & 4 ? 30 : -30), px, py);
+            CHECK_MSG(ahead && px >= 0 && px <= v.w && py >= 0 && py <= v.h, "%s off screen", e.label.c_str());
+        }
+    }
+    worldgroups::Stats s;
+    const auto groups = worldgroups::split(m, s);
+    for (int mat = 0; mat < w3d::kMatCount; ++mat) {
+        w3d::Vert probe{};
+        probe.mat = float(mat), probe.modelTex = -1;
+        CHECK_MSG(groups.count(worldgroups::key(probe)), "no group for %s", w3d::kMatName[mat]);
+    }
+    w3d::Vert lamp{};
+    lamp.mat = w3d::kPlastic, lamp.modelTex = -1, lamp.glow = 1;
+    CHECK(groups.count(worldgroups::key(lamp)));
+    bool model = false, cutout = false;
+    for (const auto& [name, g] : groups) {
+        model = model || name.rfind("world/model/", 0) == 0;
+        cutout = cutout || name.rfind("world/model-cutout/", 0) == 0;
+    }
+    CHECK(model && cutout);
+}
+
+// ---- W12c: the dirt track's paint, as the game writes it and as both renderers' isPath tests recognise it
+TEST(path_paint_matches_both_renderers_path_predicates) {
+    // Every path cell of a generated outside carries exactly w3d::kPathPaint (0xAABBGGRR).
+    GameTest t(0, 9, false);
+    const GameTest::Grids g = t.syncFloorGridsInto();
+    const std::vector<uint8_t>& codes = t.paintCodes();
+    const uint32_t want = uint32_t(w3d::kPathPaint[3]) << 24 | uint32_t(w3d::kPathPaint[2]) << 16 |
+                          uint32_t(w3d::kPathPaint[1]) << 8 | w3d::kPathPaint[0];
+    size_t paths = 0;
+    CHECK(g.sent && g.paint.size() >= codes.size());
+    for (size_t i = 0; i < codes.size() && i < g.paint.size(); ++i) {
+        if (codes[i] != kPaintPath) continue;
+        ++paths;
+        CHECK_MSG(g.paint[i] == want, "path cell %zu painted %08x", i, g.paint[i]);
+    }
+    CHECK_MSG(paths > 60, "%zu path cells", paths);
+    // A path cell with other ground on its +x side: where the soft edge shows (for captures).
+    for (size_t i = 0; i + 1 < codes.size() && g.paintW > 0; ++i) {
+        if (codes[i] == kPaintPath && codes[i + 1] != kPaintPath && (i + 1) % size_t(g.paintW) != 0) {
+            std::printf("    layout 0 seed 9: path edge at x %.0f, y %.0f\n", (double(i % g.paintW) + 1) * g.paintCell,
+                        (double(i / g.paintW) + 0.5) * g.paintCell);
+            break;
+        }
+    }
+    // The predicates in both shaders name the same four values (to within their 0.002 tolerance, i.e. exactly).
+    for (const char* file : {"src/gfx/World3D.cpp", "assets/ogre/hlms/DeadzoneWorld_piece_ps.metal"}) {
+        std::ifstream in(file);
+        const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const size_t at = src.find(file[0] == 's' ? "bool isPath(vec4 c)" : "bool dzIsPath(float4 c)");
+        CHECK_MSG(at != std::string::npos, "%s: no path predicate", file);
+        if (at == std::string::npos) continue;
+        const std::string body = src.substr(at, src.find(';', at) - at);
+        const char channel[4] = {'r', 'g', 'b', 'a'};
+        for (int c = 0; c < 4; ++c) {
+            const std::string term = std::string("c.") + channel[c] + " - " + std::to_string(w3d::kPathPaint[c]) + ".0 / 255.0";
+            CHECK_MSG(body.find(term) != std::string::npos, "%s: predicate lacks \"%s\"", file, term.c_str());
+        }
+    }
+}
+
+// ---- W06: floor paint and zones for the OGRE world (Game::syncFloorGrids)
+TEST(ogre_floor_grids_stack_each_floor_without_bleeding_and_resend_only_on_change) {
+    GameTest t(0, 1);
+    const GameTest::Grids g = t.syncFloorGridsInto();
+    CHECK(g.sent && g.paintW > 0 && g.paintH % 2 == 0 && g.zoneW > 0 && g.zoneH % 2 == 0);
+    if (!g.sent || g.paintH < 2) return;
+    const size_t half = size_t(g.paintW) * (g.paintH / 2), zhalf = size_t(g.zoneW) * (g.zoneH / 2);
+    size_t painted = 0, codes = 0;
+    for (size_t i = 0; i < half; ++i) painted += g.paint[i] >> 24 != 0;
+    for (uint8_t c : t.paintCodes()) codes += c != 0;
+    CHECK_MSG(painted > 0 && painted <= codes, "%zu painted texels for %zu paint cells", painted, codes);
+    if (t.otherFloorDrawn() < 0) {
+        // No other floor: its half is clear paint, and its zones repeat this floor's.
+        for (size_t i = half; i < 2 * half; ++i) CHECK(g.paint[i] == 0);
+        for (size_t i = 0; i < zhalf; ++i) CHECK(g.zones[zhalf + i] == g.zones[i]);
+    }
+    CHECK(!t.syncFloorGridsInto().sent);   // nothing changed: nothing re-sent
+    // Upstairs, the ground below keeps its own paint in the lower half (the texels the ground floor sends as its
+    // own), and nothing of it shows in this floor's upper half unless the upper floor paints the same cell.
+    int checked = 0;
+    for (int layout = 0; layout <= 8 && checked == 0; ++layout) {
+        GameTest ground(layout, 1), up(layout, 1);
+        if (!up.climbToUpperFloor() || up.otherFloorDrawn() < 0) continue;
+        const GameTest::Grids gg = ground.syncFloorGridsInto(), u = up.syncFloorGridsInto();
+        CHECK(u.sent && u.paintW == gg.paintW && u.paintH == gg.paintH && u.paint.size() == gg.paint.size());
+        if (u.paint.size() != gg.paint.size()) continue;
+        const size_t h = size_t(u.paintW) * (u.paintH / 2);
+        CHECK(std::equal(u.paint.begin() + h, u.paint.end(), gg.paint.begin()));
+        size_t upperOnly = 0, groundOnly = 0;
+        for (size_t i = 0; i < h; ++i) {
+            upperOnly += (u.paint[i] >> 24) != 0;
+            groundOnly += (gg.paint[i] >> 24) != 0 && u.paint[i] != gg.paint[i];
+        }
+        CHECK_MSG(groundOnly > 0, "layout %d: the ground's paint shows upstairs", layout);
+        std::printf("    layout %d: upper floor paints %zu cells; %zu ground cells stay in the lower half only\n",
+                    layout, upperOnly, groundOnly);
+        ++checked;
+    }
+    CHECK(checked == 1);
+}
+
+// ---- W07: the game's sun and sky light as OGRE lights (platform/ogre/WorldLighting.h)
+TEST(ogre_cluster_lamps_use_game_positions_positive_reach_and_separate_room_and_street) {
+    for (float radius : {-160.f, 160.f}) {
+        auto lamp = worldlighting::lamp({30, 50, 12, radius, 1, 0.7f, 0.4f});
+        CHECK(lamp.position.x == 30 && lamp.position.y == 12 && lamp.position.z == 50);
+        CHECK(lamp.reach == 160 && lamp.indoor == (radius < 0));
+    }
+    CHECK(worldlighting::kMaxLamps == 32);
+}
+
+TEST(ogre_world_light_follows_the_games_time_of_day) {
+    for (int time : {0, 1, 2}) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = time;
+        o.env.weather = env::CLEAR;
+        Audio audio;
+        Game game(audio, "assets", o);
+        w3d::View v;
+        game.worldView(v);
+        const worldlighting::Light l = worldlighting::fromView(v);
+        // The light travels away from the sun: opposite the game's sun direction, mapped (W01).
+        const double len = std::sqrt(double(v.sunDir[0]) * v.sunDir[0] + double(v.sunDir[1]) * v.sunDir[1] +
+                                     double(v.sunDir[2]) * v.sunDir[2]);
+        const ogrespace::V3 sun = ogrespace::toOgre(v.sunDir[0] / len, v.sunDir[1] / len, v.sunDir[2] / len);
+        CHECK(std::abs(l.direction.x + sun.x) < 1e-6 && std::abs(l.direction.y + sun.y) < 1e-6 &&
+              std::abs(l.direction.z + sun.z) < 1e-6);
+        for (int c = 0; c < 3; ++c) {
+            CHECK(std::abs(l.sun[c] - std::pow(v.sunCol[c], 2.2f)) < 1e-5);
+            CHECK(std::abs(l.upper[c] - std::pow(v.ambOut[c], 2.2f)) < 1e-5);
+            CHECK(l.lower[c] <= l.upper[c]);
+        }
+        std::printf("    time %d: sun towards (%.2f %.2f %.2f) colour %.3f %.3f %.3f, sky %.3f %.3f %.3f\n", time,
+                    v.sunDir[0], v.sunDir[1], v.sunDir[2], l.sun[0], l.sun[1], l.sun[2], l.upper[0], l.upper[1],
+                    l.upper[2]);
+    }
+    // Day is brighter than dusk, dusk than night (sun luminance).
+    auto sunLum = [](int time) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = time;
+        o.env.weather = env::CLEAR;
+        Audio audio;
+        Game game(audio, "assets", o);
+        w3d::View v;
+        game.worldView(v);
+        const worldlighting::Light l = worldlighting::fromView(v);
+        return 0.2126f * l.sun[0] + 0.7152f * l.sun[1] + 0.0722f * l.sun[2];
+    };
+    CHECK(sunLum(0) > sunLum(1) && sunLum(1) > sunLum(2));
+}
+
+// ---- F01: the height fog the OGRE world pieces apply (platform/ogre/WorldFog.h)
+TEST(ogre_height_fog_matches_the_legacy_formula_and_the_game_fog) {
+    for (int weather = 0; weather < env::WEATHER_COUNT; ++weather) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = 0;
+        o.env.weather = weather;
+        Audio audio;
+        Game game(audio, "assets", o);
+        w3d::View v;
+        game.worldView(v);
+        const worldfog::Params p = worldfog::fromView(v);
+        const env::Look look = env::look(o.env);
+        // On a level line at eye height it is the fog the soldiers and veils use (env::Look::fogAmount).
+        for (double d : {0.0, 200.0, 1500.0, 6000.0, 40000.0})
+            CHECK(std::abs(worldfog::amount(p, float(d), 0) - look.fogAmount(d)) < 1e-4);
+        // Thinner up high, thicker low down, never past the cap.
+        CHECK(worldfog::amount(p, 3000, 600) < worldfog::amount(p, 3000, 0));
+        CHECK(worldfog::amount(p, 3000, -80) > worldfog::amount(p, 3000, 0) ||
+              worldfog::amount(p, 3000, 0) == p.max);
+        CHECK(worldfog::amount(p, 1e7f, -80) <= p.max + 1e-6f);
+        // The sun's direction is mapped like the light's (W01) and brightens the fog toward it by 0.45 x its colour.
+        const ogrespace::V3 toward = p.sun;
+        CHECK(std::abs(std::sqrt(ogrespace::dot(toward, toward)) - 1) < 1e-6);
+        CHECK(std::abs(toward.y * std::sqrt(double(v.sunDir[0]) * v.sunDir[0] + double(v.sunDir[1]) * v.sunDir[1] +
+                                            double(v.sunDir[2]) * v.sunDir[2]) - v.sunDir[2]) < 1e-5);
+        float c[3], away[3];
+        worldfog::colour(p, toward, c);
+        worldfog::colour(p, {-toward.x, -toward.y, -toward.z}, away);
+        for (int k = 0; k < 3; ++k) {
+            CHECK(std::abs(c[k] - (v.fog[k] + 0.45f * v.sunCol[k])) < 1e-5);
+            CHECK(std::abs(away[k] - v.fog[k]) < 1e-6);
+        }
+    }
+    // The legacy formula, written out as World3D.cpp's kMainFs has it, at a few heights and distances.
+    w3d::View v;
+    v.ez = 85;
+    v.fogPerUnit = 0.0006f;
+    v.fogMax = 0.9f;
+    const worldfog::Params p = worldfog::fromView(v);
+    for (double rise : {-120.0, -40.0, 0.5, 30.0, 400.0, 2500.0}) {
+        for (double dist : {50.0, 900.0, 4000.0}) {
+            const double Hf = 260, zE = std::max(85.0, -50.0), zP = std::max(85.0 + rise, -50.0), dz = zP - zE;
+            const double heightK = std::abs(dz) > 1 ? Hf * (std::exp(-zE / Hf) - std::exp(-zP / Hf)) / dz : std::exp(-zE / Hf);
+            const double legacy = std::min(0.9, dist * double(v.fogPerUnit) * heightK / std::exp(-zE / Hf));
+            CHECK(std::abs(worldfog::amount(p, float(dist), float(rise)) - legacy) < 1e-4);
+        }
+    }
+    // The display-space mix: no fog leaves the colour; full fog gives the fog colour; sRGB round trips.
+    for (float x : {0.0f, 0.002f, 0.2f, 0.5f, 1.0f}) CHECK(std::abs(worldfog::decode(worldfog::encode(x)) - x) < 1e-5);
+    const float in[3] = {0.05f, 0.3f, 0.8f};
+    float out[3];
+    worldfog::apply(p, {0, 0, -1}, 0, in, out);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(out[k] - in[k]) < 1e-5);
+    // The pass buffer's 12 floats: fog colour and density, sun and eye height, sun colour and the on switch.
+    float buf[worldfog::kFloats + 1];
+    buf[worldfog::kFloats] = -7;
+    CHECK(worldfog::pack(p, true, buf) == buf + worldfog::kFloats && buf[worldfog::kFloats] == -7);
+    CHECK(buf[3] == v.fogPerUnit && buf[7] == 85 && buf[11] == 1);
+    worldfog::pack(p, false, buf);
+    CHECK(buf[11] == 0);
+}
+
+// ---- F02a: the sky the OGRE world pieces draw (platform/ogre/WorldSky.h)
+TEST(ogre_sky_matches_the_legacy_sky_formula) {
+    w3d::View v;
+    v.sunDir[0] = 0, v.sunDir[1] = 0.6f, v.sunDir[2] = 0.8f;
+    v.time = 23456;
+    const worldsky::Params p = worldsky::fromView(v);
+    CHECK(std::abs(p.cloudTime - 3456) < 1e-2f);   // wrapped as legacy wraps uCloudTime
+    CHECK(std::abs(p.sun.y - 0.8) < 1e-6 && std::abs(p.sun.z - 0.6) < 1e-6);   // W01: OGRE y is game z
+    // Straight up: the top colour (a sky with no sun disc, stars or clouds in that direction).
+    worldsky::Params plain = p;
+    plain.sunDisc = 0;
+    float c[3];
+    // At the horizon the horizon colour, straight up the top colour, and below it toward the fog colour.
+    worldsky::colour(plain, {1, 0, 0}, c);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(c[k] - v.skyHorizon[k]) < 1e-5);
+    worldsky::colour(plain, {0, -1, 0}, c);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(c[k] - v.fog[k]) < 1e-5);
+    // Just under the cloud line (rising 0.008): sqrt(0.008) of the way from the horizon to the top, as legacy's mix.
+    const double r = 0.008;
+    worldsky::colour(plain, {std::sqrt(1 - r * r), r, 0}, c);
+    const float t = std::sqrt(float(r));
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(c[k] - (v.skyHorizon[k] + (v.skyTop[k] - v.skyHorizon[k]) * t)) < 1e-5);
+    // Looking into the sun the disc adds 3.43 x its colour; with the disc off, nothing.
+    float sun[3], off[3];
+    worldsky::colour(p, p.sun, sun);
+    worldsky::colour(plain, p.sun, off);
+    for (int k = 0; k < 3; ++k) CHECK(std::abs(sun[k] - off[k] - 3.43f * v.sunCol[k]) < 1e-4);
+    // Stars only with stars on, and only above the horizon.
+    worldsky::Params night = plain;
+    night.stars = 1;
+    int stars = 0, below = 0;
+    for (int i = 0; i < 20000; ++i) {
+        const double a = i * 0.000314, e = 0.05 + (i % 97) * 0.009;
+        const ogrespace::V3 up{std::cos(a) * std::cos(e), std::sin(e), std::sin(a) * std::cos(e)};
+        const ogrespace::V3 down{up.x, -up.y, up.z};
+        float n[3], d[3];
+        worldsky::colour(night, up, n);
+        worldsky::colour(plain, up, d);
+        stars += n[0] > d[0] + 0.01f;
+        worldsky::colour(night, down, n);
+        worldsky::colour(plain, down, d);
+        below += n[0] != d[0];
+    }
+    CHECK(stars > 20 && stars < 200 && below == 0);
+    // The pass buffer's 12 floats and the box's group.
+    float buf[worldsky::kFloats];
+    CHECK(worldsky::pack(night, buf) == buf + worldsky::kFloats);
+    CHECK(buf[3] == 1 && buf[7] == 0 && buf[8] == v.clouds && std::abs(buf[10] - 3456) < 1e-2f);
+    w3d::Vert sky{};
+    sky.mat = worldsky::kSky;
+    CHECK(worldgroups::key(sky) == "world/sky");
+}
+
+// ---- F02b: clouds in the OGRE sky (platform/ogre/WorldSky.h)
+TEST(ogre_sky_clouds_cover_more_when_overcast_and_drift_with_time) {
+    w3d::View v;
+    v.sunDisc = false;
+    auto cover = [&](float clouds, float time, float& bright) {
+        v.clouds = clouds;
+        v.time = time;
+        const worldsky::Params p = worldsky::fromView(v);
+        worldsky::Params clear = p;
+        int covered = 0, n = 0;
+        bright = 0;
+        for (int i = 0; i < 4000; ++i) {
+            const double a = i * 0.0157, e = 0.2 + (i % 37) * 0.02;
+            const ogrespace::V3 ray{std::cos(a) * std::cos(e), std::sin(e), std::sin(a) * std::cos(e)};
+            float c[3], g[3];
+            worldsky::colour(p, ray, c);
+            // The same ray's gradient alone: its colour with the cloud cover forced away (clouds below the line).
+            const float t = std::sqrt(float(ray.y));
+            for (int k = 0; k < 3; ++k) g[k] = v.skyHorizon[k] + (v.skyTop[k] - v.skyHorizon[k]) * t;
+            covered += std::abs(c[2] - g[2]) > 0.02f;
+            bright += c[0] + c[1] + c[2];
+            ++n;
+        }
+        bright /= n;
+        (void)clear;
+        return covered / double(n);
+    };
+    float b0, b1, b2;
+    const double clear = cover(0.35f, 100, b0), overcast = cover(0.95f, 100, b1);
+    CHECK(clear > 0.05 && overcast > clear + 0.2);
+    // A minute later the same rays see different cloud (legacy drifts 0.006 and 0.002 per second on the cloud plane).
+    v.clouds = 0.95f;
+    v.time = 100;
+    const worldsky::Params early = worldsky::fromView(v);
+    v.time = 160;
+    const worldsky::Params late = worldsky::fromView(v);
+    int changed = 0;
+    for (int i = 0; i < 500; ++i) {
+        const double a = i * 0.0125, e = 0.3;
+        const ogrespace::V3 ray{std::cos(a) * std::cos(e), std::sin(e), std::sin(a) * std::cos(e)};
+        float c0[3], c1[3];
+        worldsky::colour(early, ray, c0);
+        worldsky::colour(late, ray, c1);
+        changed += std::abs(c0[0] - c1[0]) > 0.005f;
+    }
+    CHECK(changed > 100);
+    (void)b2;
+}
+
+// ---- F02c: legacy's rain drops and splash rings as OGRE effect geometry (Game::appendRain)
+TEST(ogre_rain_drops_and_rings_become_effect_geometry_out_of_doors) {
+    auto make = [](int weather) {
+        GameOptions o = GameTest::options(0, 1, false);
+        o.env.time = 0;
+        o.env.weather = weather;
+        return o;
+    };
+    Audio audio;
+    Game rain(audio, "assets", make(env::RAIN)), clear(audio, "assets", make(env::CLEAR));
+    std::vector<Game::RainDrop> drops;
+    std::vector<Game::RainRing> rings;
+    rain.rainDrops(drops);
+    rain.rainRings(rings);
+    CHECK(drops.size() > 100 && rings.size() > 10);
+    for (const auto& d : drops) CHECK(d.h >= 0 && d.h <= 2.8 && d.len > 0.05 && d.len < 0.1 && d.light >= 0.25);
+    for (const auto& r : rings) CHECK(r.phase >= 0 && r.phase < 1 && r.radius >= 1.5 && r.radius <= 6.5);
+    w3d::View view;
+    rain.worldView(view);
+    w3d::MeshData mesh, none;
+    rain.appendRain(mesh, view);
+    clear.appendRain(none, view);
+    CHECK(none.v.empty());
+    // One quad per streak whose drop is at least 30 units ahead; 14 per ring, one fan per fresh fleck.
+    size_t ahead = 0;
+    const double ca = std::cos(view.yaw), sa = std::sin(view.yaw);
+    for (const auto& d : drops) ahead += (d.x - view.ex) * ca + (d.y - view.ey) * sa >= 30;
+    CHECK(mesh.idx.size() >= 6 * (ahead + 14 * rings.size()));
+    for (const auto& v : mesh.v) CHECK(int(v.mat + 0.5f) == w3d::kEffect && v.glow == 0);
+    // Streaks hang between the drop's height and a frame's fall above it, never under the ground.
+    for (const auto& v : mesh.v) CHECK(v.z > -1 && v.z < 3.0 * 170);
+}
+
+// ---- F02d/e: wet ground and lamp glow inputs for the OGRE world pieces (platform/ogre/WorldWet.h)
+TEST(ogre_wet_ground_inputs_carry_every_lamp_and_the_puddles_stay_on_the_ground) {
+    w3d::View v;
+    v.wet = true;
+    v.rain = 0.55f;
+    v.fogGlow = 0.4f;
+    for (int i = 0; i < 40; ++i) v.lights.push_back({float(i), float(2 * i), 150, i % 2 ? -300.0f : 450.0f, 1, 0.5f, 0.25f});
+    std::vector<float> buf(worldwet::kFloats + 1, -9);
+    CHECK(worldwet::pack(v, buf.data()) == buf.data() + worldwet::kFloats && buf.back() == -9);
+    CHECK(buf[0] == 1 && buf[1] == 0.55f && buf[2] == 32 && buf[3] == 0.4f);   // legacy's 32-light limit
+    CHECK(buf[4 + 4 * 5] == 5 && buf[4 + 4 * 5 + 1] == 10 && buf[4 + 4 * 5 + 3] == -300);   // room lights keep the sign
+    CHECK(buf[4 + 4 * 32 + 4 * 7] == 1 && buf[4 + 4 * 32 + 4 * 7 + 2] == 0.25f);
+    v.lights.resize(3);
+    v.wet = false;
+    worldwet::pack(v, buf.data());
+    CHECK(buf[0] == 0 && buf[2] == 3 && buf[4 + 4 * 3 + 3] == 0);   // unused lamps cleared
+    // Puddles: none off the ground, some but not everywhere on it, and the same as legacy's noise threshold.
+    int wet = 0, dry = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const float x = float(i % 80) * 37.0f, y = float(i / 80) * 41.0f;
+        const float p = worldwet::puddle(x, y, 0.5f);
+        CHECK(p >= 0 && p <= 1);
+        CHECK(worldwet::puddle(x, y, 40) == 0 && worldwet::puddle(x, y, -5) == 0);
+        wet += p > 0.5f;
+        dry += p == 0;
+    }
+    CHECK(wet > 100 && dry > 1000);
+}
+
+// ---- F02f: mist banks and lamp dust reach the OGRE dynamic mesh as veils (Game::syncDynamicMesh)
+TEST(ogre_mist_and_dust_veils_reach_the_dynamic_mesh) {
+    struct Sink final : w3d::WorldMeshSink {
+        size_t veils = 0, mist = 0;
+        bool wantsWorldSprites() const override { return true; }
+        void setStatic(const w3d::MeshData&) override {}
+        void setDynamic(const w3d::MeshData& m) override {
+            veils = mist = 0;
+            for (const auto& v : m.v)
+                if (int(v.mat + 0.5f) == w3d::kVeil) ++veils, mist += v.glow == 0;
+        }
+    };
+    int layoutsWithMist = 0;
+    for (int layout = 0; layout <= 8; ++layout) {
+        for (int weather : {env::CLEAR, env::FOG}) {
+            GameOptions o = GameTest::options(layout, 1, false);
+            o.env.time = weather == env::FOG ? env::DUSK : env::DAY;
+            o.env.weather = weather;
+            Audio audio;
+            Game game(audio, "assets", o);
+            Sink sink;
+            game.syncDynamicMesh(sink);
+            if (weather == env::CLEAR) CHECK(sink.mist == 0);   // a clear day burns the mist off
+            else if (sink.mist > 0) {
+                ++layoutsWithMist;
+                std::printf("    layout %d: %zu veil vertices (%zu mist)\n", layout, sink.veils, sink.mist);
+            }
+        }
+    }
+    CHECK(layoutsWithMist >= 1);
+    {
+        GameTest t(0, 1, false);
+        CHECK(!t.mistBanks().empty());
+        for (const auto& b : t.mistBanks()) std::printf("    layout 0 mist bank at (%.0f, %.0f), radius %.0f\n", b.x, b.y, b.r);
+    }
+    w3d::Vert v{};
+    v.mat = w3d::kVeil;
+    v.glow = 0.6f;
+    CHECK(worldgroups::key(v) == "world/veil");
+}
+
+// ---- F04: the colour pipeline's reference ramp can tell a missing or doubled sRGB conversion (ColourRamp.h)
+TEST(ogre_colour_ramp_tells_missing_and_doubled_conversions_apart) {
+    CHECK(colourramp::value(0) == 0 && colourramp::value(colourramp::kSteps - 1) == 255);
+    CHECK(colourramp::missing(128) == 188 && colourramp::doubled(128) == 55);
+    for (int i = 1; i < colourramp::kSteps - 1; ++i) {
+        const int v = colourramp::value(i);
+        CHECK(colourramp::missing(v) >= v + 3 && colourramp::doubled(v) <= v - 1);
+    }
+    // Every world step lies inside the view, left to right, in the top half; the Canvas steps in the bottom part.
+    const w3d::View view = colourramp::view();
+    double last = -1;
+    for (int i = 0; i < colourramp::kSteps; ++i) {
+        float y0, y1, z0, z1;
+        colourramp::square(i, y0, y1, z0, z1);
+        double px, py;
+        CHECK(ogrespace::ogrePixel(view, colourramp::kDistance, (y0 + y1) / 2, (z0 + z1) / 2, px, py));
+        CHECK(px > last && px > 0 && px < view.w && py > 0 && py < view.h / 2);
+        last = px;
+        int x, y, w, h;
+        colourramp::rect(i, x, y, w, h);
+        CHECK(x >= 0 && x + w <= view.w && y > view.h / 2 && y + h <= view.h);
+    }
+    CHECK(colourramp::mesh().idx.size() == size_t(6 * colourramp::kSteps));
+}
+
+// ---- F05a: the lens pass's reference geometry and glare (platform/ogre/LensReference.h)
+TEST(ogre_lens_reference_keeps_the_middle_darkens_the_corners_and_glares_round_bright_things) {
+    platform::Image img{120, 80, std::vector<uint8_t>(120 * 80 * 4, 0)};
+    for (int y = 0; y < 80; ++y)
+        for (int x = 0; x < 120; ++x)
+            for (int c = 0; c < 3; ++c) img.pixels[(size_t(y) * 120 + x) * 4 + c] = uint8_t((x * 2 + y + c * 40) % 256);
+    const float aspect = 1.5f;
+    // Identity: no distortion, fringe or vignette leaves every pixel as it was.
+    lens::Params none;
+    none.vigMax = 0;
+    for (int y = 0; y < 80; y += 7)
+        for (int x = 0; x < 120; x += 7) {
+            float out[3];
+            lensref::pixel(img, none, aspect, x, y, out);
+            for (int c = 0; c < 3; ++c) CHECK(std::abs(out[c] * 255 - img.pixels[(size_t(y) * 120 + x) * 4 + c]) < 0.01f);
+        }
+    // The full lens: the middle stays put, the corners darken, the side edge midpoints keep their place (warp).
+    const lens::Params full = lens::params(lens::LENS_FULL, 0, false, 0);
+    float mid[3], corner[3], cornerFlat[3];
+    lensref::pixel(img, full, aspect, 60, 40, mid);
+    CHECK(std::abs(mid[1] * 255 - img.pixels[(size_t(40) * 120 + 60) * 4 + 1]) < 2.5f);
+    lensref::pixel(img, full, aspect, 1, 1, corner);
+    lensref::pixel(img, none, aspect, 1, 1, cornerFlat);
+    CHECK(corner[1] < cornerFlat[1] * 0.9f || cornerFlat[1] < 0.05f);
+    // Glare: a bright dot lifts its surroundings more than far corners; nothing bright, no glare.
+    platform::Image dark{120, 80, std::vector<uint8_t>(120 * 80 * 4, 20)};
+    auto chain0 = lensref::brightChain(dark, 120, 80);
+    float g[3];
+    lensref::glare(chain0, full, aspect, 120, 80, 60, 40, g);
+    CHECK(g[0] == 0 && g[1] == 0 && g[2] == 0);
+    for (int y = 36; y < 44; ++y)
+        for (int x = 56; x < 64; ++x)
+            for (int c = 0; c < 3; ++c) dark.pixels[(size_t(y) * 120 + x) * 4 + c] = 255;
+    auto chain = lensref::brightChain(dark, 120, 80);
+    float nearG[3], farG[3];
+    lensref::glare(chain, full, aspect, 120, 80, 66, 40, nearG);
+    lensref::glare(chain, full, aspect, 120, 80, 2, 2, farG);
+    CHECK(nearG[1] > 2 * farG[1] && nearG[1] > 0.01f);
+}
+
+// ---- F05b: --hurt puts the hurt look and a drop on the lens, which the Metal lens now draws
+TEST(hurt_screenshot_option_marks_the_lens_and_drains_the_picture) {
+    GameTest t(0, 1, false);
+    CHECK(!t.game.lensParams().injured());
+    t.game.hurtForShot(60);
+    const lens::Params p = t.game.lensParams();
+    CHECK(p.injured() && p.drops >= 1 && p.desat > 0 && t.player().health == 40);
+    t.game.hurtForShot(500);   // never kills
+    CHECK(t.player().health == 1);
+}
+
+// ---- F05c: under night vision the lightning goes through the tube (lens::Params::flash), not over it
+TEST(lightning_goes_through_the_night_vision_tube) {
+    GameTest t(0, 1, false);
+    t.setLightning(1.0);
+    CHECK(t.game.lensParams().flash == 0);   // no goggles: over the picture, after the lens (F07c)
+    CHECK(t.game.lensParams().flashOver > 0.2f);
+    t.wearNvgOn();
+    const lens::Params p = t.game.lensParams();
+    CHECK(p.nvg && p.flash > 0.2f && p.flash <= 1.0f && p.flashOver == 0);
+    t.setLightning(0);
+    CHECK(t.game.lensParams().flash == 0);
+}
+
+// ---- F05d: --flashbang blinds the player (the white-out drawFlashOverlay paints on both paths)
+TEST(flashbang_screenshot_option_blinds_the_player) {
+    GameTest t(0, 1, false);
+    t.game.moveToCenter();
+    CHECK(t.player().blindT <= 0);
+    t.game.flashbangForShot();
+    CHECK(t.player().blindT > 0.5 && t.player().blindTotal >= t.player().blindT);
+}
+
+// ---- F05e: the old screen vignette and the aim focus as numbers a GPU renderer can draw
+TEST(screen_vignette_and_aim_focus_follow_the_sights_and_the_lens) {
+    GameTest t(0, 1, false);
+    auto s = t.game.settings();
+    s.lens = lens::LENS_OFF;
+    t.game.setSettings(s);
+    double r0, r1, a;
+    CHECK(t.game.screenVignette(r0, r1, a));
+    CHECK(std::abs(r0 - 0.62) < 1e-9 && std::abs(r1 - 1.38) < 1e-9 && std::abs(a - 120 / 255.0) < 1e-9);
+    CHECK(t.game.aimFocusStrength() == 0);
+    t.setAds(1);
+    CHECK(t.game.screenVignette(r0, r1, a));
+    CHECK(std::abs(r0 - 0.38) < 1e-9 && std::abs(r1 - 1.13) < 1e-9 && std::abs(a - 190 / 255.0) < 1e-9);
+    CHECK(std::abs(t.game.aimFocusStrength() - 0.6) < 1e-9);
+    s.lens = lens::LENS_FULL;   // the lens has its own vignette
+    t.game.setSettings(s);
+    CHECK(!t.game.screenVignette(r0, r1, a));
+    s.lens = lens::LENS_OFF;
+    t.game.setSettings(s);
+    t.wearNvgOn();              // and the tube its round view
+    CHECK(!t.game.screenVignette(r0, r1, a));
+}
+
+// ---- W09: the sun's shadow map layout (platform/ogre/ShadowPlan.h)
+TEST(ogre_sun_shadow_splits_share_one_atlas_without_overlap) {
+    CHECK(shadowplan::plan(0).splits == 0 && shadowplan::plan(0).atlasWidth == 0);
+    for (int splits = 1; splits <= 4; ++splits) {
+        const shadowplan::Plan p = shadowplan::plan(splits);
+        CHECK(p.splits == splits && p.size[0] == 2048);
+        for (int i = 0; i < splits; ++i) {
+            CHECK(p.start[i][0] + p.size[i] <= p.atlasWidth && p.start[i][1] + p.size[i] <= p.atlasHeight);
+            for (int j = 0; j < i; ++j) {
+                const bool apart = p.start[i][0] >= p.start[j][0] + p.size[j] || p.start[j][0] >= p.start[i][0] + p.size[i] ||
+                                   p.start[i][1] >= p.start[j][1] + p.size[j] || p.start[j][1] >= p.start[i][1] + p.size[i];
+                CHECK_MSG(apart, "splits %d and %d overlap", i, j);
+            }
+        }
+    }
+    const shadowplan::Plan s12 = shadowplan::plan(3);   // S12: 2048 at (0,0), 1024 at (0,2048) and (1024,2048)
+    CHECK(s12.start[1][0] == 0 && s12.start[1][1] == 2048 && s12.start[2][0] == 1024 && s12.start[2][1] == 2048);
+    CHECK(s12.atlasWidth == 2048 && s12.atlasHeight == 3072);
+    CHECK(shadowplan::plan(9).splits == 4);
+}
+
+// ---- W10: scanned models as instances (worldmodel::Recorder, WorldMeshSink::setModels)
+TEST(ogre_instanced_models_put_back_the_same_triangles_the_baked_level_has) {
+    for (int layout : {0, 5}) {
+        GameTest baked(layout, 1), instanced(layout, 1);
+        w3d::MeshData full, rest;
+        std::vector<w3d::ModelPlacement> models;
+        CHECK(baked.syncStaticMeshInto(full));
+        CHECK(instanced.syncInstancedInto(rest, models));
+        CHECK(!models.empty() && rest.idx.size() < full.idx.size());
+        const size_t staticTriangles = rest.idx.size() / 3;
+        // Bake the placements back in: the same triangles, per material key, as the baked level.
+        for (const w3d::ModelPlacement& p : models)
+            CHECK(worldmodel::append(rest, p.file, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, false, p.solidOnly));
+        const worldgroups::Reference a = worldgroups::reference(full), b = worldgroups::reference(rest);
+        CHECK(a.zeroArea == b.zeroArea && a.keys.size() == b.keys.size());
+        for (const auto& [key, c] : a.keys) {
+            const auto it = b.keys.find(key);
+            CHECK_MSG(it != b.keys.end() && it->second.triangles == c.triangles &&
+                          std::abs(it->second.sum - c.sum) <= 1e-9 * c.magnitude,
+                      "layout %d %s", layout, key.c_str());
+        }
+        // Repeated props: how many placements share a model and a size (one instanced mesh each).
+        std::set<std::string> shapes;
+        for (const auto& p : models)
+            shapes.insert(p.file + "|" + std::to_string(int(p.solidOnly)) + "|" + std::to_string(std::lround((p.x1 - p.x0) * 100)) +
+                          "x" + std::to_string(std::lround((p.y1 - p.y0) * 100)) + "x" +
+                          std::to_string(std::lround((p.z1 - p.z0) * 100)));
+        std::set<std::string> files;
+        for (const auto& p : models) files.insert(p.file);
+        std::printf("    layout %d: %zu placements of %zu model files (%zu file/size shapes); %zu of %zu triangles "
+                    "instanced\n", layout, models.size(), files.size(), shapes.size(), full.idx.size() / 3 - staticTriangles,
+                    full.idx.size() / 3);
+    }
+}
+
+TEST(ogre_billboard_faces_the_camera_and_stands_on_its_floor) {
+    w3d::MeshData mesh;
+    w3d::billboard(mesh, 20, 30, -170, 8, 12, 1.57079632679, 0xffffff);
+    CHECK(mesh.v.size() == 4 && mesh.idx.size() == 6);
+    CHECK(mesh.v[0].x == 24 && mesh.v[2].x == 16);
+    CHECK(mesh.v[0].z == -170 && mesh.v[2].z == -158);
+    for (const auto& vertex : mesh.v) {
+        CHECK(vertex.y == 30 && std::abs(vertex.nx) < 1e-5 && vertex.ny == -1);
+    }
+}
+
+TEST(ogre_world_sprites_follow_live_and_stored_floor_state) {
+    GameTest t(0, 1);
+    t.itemDrops().push_back({1234, 2345, int(inv::Kind::Medkit), 0, 0, 0});
+    auto crossHeight = [&](bool sprites) {
+        w3d::MeshData mesh;
+        t.syncDynamicMeshInto(mesh, sprites);
+        float top = -1000;
+        for (const auto& v : mesh.v)
+            if (std::abs(v.x-1234) < 4 && std::abs(v.y-2345) < 4 && v.r == 200 && v.g == 30 && v.b == 30)
+                top = std::max(top, v.z);
+        return top;
+    };
+    CHECK(crossHeight(false) == -1000);
+    CHECK(std::abs(crossHeight(true) - 4.25) < 0.001);
+    CHECK(t.climbToUpperFloor());
+    CHECK(std::abs(crossHeight(true) - (4.25 - cfg::WALL_WORLD_HEIGHT - 0.5)) < 0.001);
+    t.itemDrops().push_back({1234, 2345, int(inv::Kind::Medkit), 0, 0, 0});
+    CHECK(std::abs(crossHeight(true) - 4.25) < 0.001);
+    t.itemDrops().pop_back();
+    CHECK(std::abs(crossHeight(true) - (4.25 - cfg::WALL_WORLD_HEIGHT - 0.5)) < 0.001);
+}
+
+TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
+    GameTest t(0, 1);
+    auto effects = [&](bool sprites = true) {
+        w3d::MeshData mesh;
+        t.syncDynamicMeshInto(mesh, sprites);
+        std::vector<w3d::Vert> vertices;
+        for (const auto& v : mesh.v)
+            if (v.mat == w3d::kEffect) vertices.push_back(v);
+        return vertices;
+    };
+    t.particles().emplace_back(250, 40, 10, 20, 0.5, RGBA(250, 80, 10), 6);
+    CHECK(effects(false).empty());
+    auto start = effects();
+    t.stepEffects(0.25);
+    auto moved = effects();
+    CHECK(!start.empty() && moved.size() == start.size());
+    CHECK(moved.front().x == start.front().x + 2.5 && moved.front().y == start.front().y + 5);
+    CHECK(moved.front().a > 0 && moved.front().a < start.front().a);
+    t.particles().front().blood = true;
+    CHECK(effects().size() == 4); // velocity-aligned droplet
+    t.stepEffects(0.3);
+    CHECK(effects().empty());
+
+    t.addFireball(250, 40);
+    t.impacts().emplace_back(250, 40);
+    auto impact = effects(); // blast has zero radius at birth
+    t.stepEffects(0.1);
+    CHECK(!impact.empty() && effects().size() > impact.size());
+    t.stepEffects(0.2);
+    CHECK(t.impacts().empty() && !effects().empty());
+    t.stepEffects(1.4);
+    CHECK(effects().empty());
+    t.smokes().push_back({250, 40, 1, 0, 7});
+    CHECK(!effects().empty());
+    t.smokes().front().level = 1;
+    CHECK(effects().empty());
+    t.smokes().clear();
+
+    t.bullets().emplace_back(200, 30, 0);
+    t.bullets().back().x += 60;
+    CHECK(!effects().empty());
+    t.bullets().clear();
+    t.enemyBullets().push_back(Bullet::enemyShot(200, 30, 0));
+    t.enemyBullets().back().x += 20;
+    CHECK(!effects().empty());
+    t.enemyBullets().clear();
+    SpentStreak tail;
+    tail.x = 200;
+    tail.y = 30;
+    tail.len = 40;
+    t.spentStreaks().push_back(tail);
+    CHECK(!effects().empty());
+    t.stepEffects(tail.life);
+    CHECK(effects().empty());
+    t.setPreview(true);
+    CHECK(!effects().empty());
+    t.setPreview(false);
+    CHECK(effects().empty());
+    Rng rng(5);
+    t.enemies().emplace_back(200, 30, rng);
+    auto& sniper = t.enemies().back();
+    sniper.type = EnemyType::Sniper;
+    sniper.aimT = bal::SNIPER_AIM_TIME;
+    CHECK(!effects().empty());
+    sniper.dead = true;
+    CHECK(effects().empty());
+}
+
+TEST(ogre_ground_marks_follow_hills_and_keep_visible_floors_separate) {
+    GameTest t(0, 1);
+    const Vec2 top = t.stainHilltop();
+    const auto initial = t.syncFloorGridsInto();
+    const int x = int(top.x) / PAINT_CELL, y = int(top.y) / PAINT_CELL;
+    CHECK(initial.paint.at(size_t(y) * initial.paintW + x) == w3d::paintTexel(kPaintBlood, x, y));
+    const auto terrain = t.worldMesh();
+    CHECK(std::any_of(terrain.v.begin(), terrain.v.end(), [](const auto& v) {
+        return v.z > 2 && v.nz > 0.5f && v.paintSurface == w3d::PaintSurface::Floor;
+    }));
+    bool foundTread = false;
+    for (size_t i = 0; i < t.walls().size(); ++i) {
+        if (!(t.wallTints()[i] & kTintStep) || (t.wallTints()[i] & kTintVoid)) continue;
+        const auto& r = t.walls()[i];
+        const bool tread = std::any_of(t.stairs().begin(), t.stairs().end(), [&](const Stair& st) {
+            return st.up && st.rect.contains(r.x + r.width/2, r.y + r.height/2);
+        });
+        const auto step = t.wallMesh(i);
+        const bool receives = std::any_of(step.v.begin(), step.v.end(), [](const auto& v) {
+            return v.nz > 0.5f && v.paintSurface == w3d::PaintSurface::Floor;
+        });
+        CHECK(receives == tread);
+        foundTread |= tread;
+    }
+    CHECK(foundTread);
+    const size_t cell = t.markVisibleUpper();
+    CHECK(cell != SIZE_MAX);
+    if (cell == SIZE_MAX) return;
+    const auto all = t.syncFloorGridsInto(true);
+    const size_t plane = size_t(initial.paintW) * initial.paintH / 2;
+    CHECK(all.paint.size() == 3 * plane);
+    CHECK(all.paint.at(cell) == w3d::paintTexel(kPaintScuff, 0, 0));
+    CHECK(all.paint.at(plane * 2 + cell) == w3d::paintTexel(kPaintManhole, 0, 0));
+    CHECK(!t.syncFloorGridsInto(true).sent);
+    const auto legacy = t.syncFloorGridsInto(false);
+    CHECK(legacy.paint.size() == 2 * plane);
+}
+
+// C10b: the level's looks (and each one's hit-flash variant) reach the sink once, before any soldier is sent.
+TEST(soldier_looks_are_prewarmed_once_per_level_with_their_flash_variants) {
+    GameTest t;
+    t.setMap({}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.placePlayer(1000, 1000, 0);
+    t.enemies().clear();
+    t.heliOn(false);
+    t.addEnemy(1200, 1000, 0.0, bal::Personality::Cautious).variant = 0;
+    t.addEnemy(1300, 1000, 0.0, bal::Personality::Cautious).variant = 2;
+    t.addEnemy(1400, 1000, 0.0, bal::Personality::Cautious).type = EnemyType::Sniper;
+    const auto calls = t.prewarmCalls(3);
+    CHECK_MSG(calls.size() == 1, "%zu prewarm calls over three syncs", calls.size());
+    if (calls.empty()) return;
+    const auto& looks = calls[0];
+    for (size_t i = 0; i < t.enemies().size(); ++i) {
+        SoldierLook look = t.lookFor(t.enemy(i));
+        CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
+        look.skin = pal::White;
+        CHECK(std::find(looks.begin(), looks.end(), soldiergpu::colors(look)) != looks.end());
+    }
+    CHECK(looks.size() == 6);   // three distinct looks, each plain and flashing; no reinforcements
+    for (size_t i = 0; i < looks.size(); ++i)
+        for (size_t j = i + 1; j < looks.size(); ++j) CHECK(looks[i] != looks[j]);
+}
+
+TEST(soldier_prewarm_covers_every_reinforcement_type_and_variant) {
+    GameTest t;
+    t.enemies().clear();
+    t.heliOn(true);
+    const auto calls = t.prewarmCalls(1);
+    CHECK(calls.size() == 1);
+    if (calls.empty()) return;
+    Rng spare(1);
+    Enemy probe(0, 0, spare);
+    for (int type = 0; type <= static_cast<int>(EnemyType::Sniper); ++type)
+        for (int variant = 0; variant < 3; ++variant) {
+            probe.type = static_cast<EnemyType>(type);
+            probe.variant = variant;
+            SoldierLook look = t.lookFor(probe);
+            CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
+            look.skin = pal::White;
+            CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
+        }
+}

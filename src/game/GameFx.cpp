@@ -1306,3 +1306,57 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
         }
     });
 }
+
+// F02c: the rain drops and splash rings in view (drawWeather paints them; appendRain makes them OGRE geometry).
+void Game::rainDrops(std::vector<RainDrop>& out) const {
+    out.clear();
+    if (!envLook.rain || rainIndoor >= 0.5) return;
+    // Rain as it falls in the world round you: drops in a box that stays with you (fixed in the world, so you walk
+    // through them).
+    const double dens = envLook.rainDensity;
+    const Vec2 e = eye();
+    const double box = 1100;
+    const int count = static_cast<int>(320 + 900 * dens);
+    const double fallWalls = 2.3;   // wall heights a second (about 9 m/s)
+    const double top = 2.8;
+    auto wrap = [box](double v) { return v - box * std::floor(v / box + 0.5); };
+    for (int i = 0; i < count; i++) {
+        const uint32_t h1 = materialNoise(i, 17), h2 = materialNoise(i, 91), h3 = materialNoise(i, 313);
+        const double wx = e.x + wrap((h1 & 0xFFFF) / 65535.0 * box - e.x);
+        const double wy = e.y + wrap((h2 & 0xFFFF) / 65535.0 * box - e.y);
+        // (Off to the side or behind: skipped before any projection.)
+        if (std::fabs(normAng(std::atan2(wy - e.y, wx - e.x) - player.angle)) > viewFov() * 0.62 + 0.1) {
+            continue;
+        }
+        if (!outdoor(zoneAt(wx, wy))) {
+            continue;   // under a roof
+        }
+        const double speed = fallWalls * (0.85 + ((h3 >> 16) & 255) / 255.0 * 0.3);
+        const double hgt = top - std::fmod((h3 & 0xFFFF) / 65535.0 * top + timeNow * speed, top);
+        const double light = std::max(0.25, std::min(1.2, 0.35 + 0.75 * lightAt(zoneAt(static_cast<int>(wx), static_cast<int>(wy)))
+                                                              * litFactor(wx, wy)));
+        out.push_back({wx, wy, hgt, speed / 30.0, light});   // the streak a frame's exposure draws
+    }
+}
+
+void Game::rainRings(std::vector<RainRing>& out) const {
+    out.clear();
+    if (!envLook.rain || rainIndoor >= 0.5) return;
+    // Splashes: rings spreading where drops hit the ground near you.
+    const Vec2 e = eye();
+    const int rings = static_cast<int>(24 + 70 * envLook.rainDensity);
+    for (int i = 0; i < rings; i++) {
+        const uint32_t h1 = materialNoise(i, 701), h2 = materialNoise(i, 733), h3 = materialNoise(i, 769);
+        const double cycle = 0.55;
+        const double ph = std::fmod(timeNow / cycle + (h3 & 0xFFFF) / 65535.0, 1.0);
+        const int gen = static_cast<int>(std::floor(timeNow / cycle + (h3 & 0xFFFF) / 65535.0));
+        const uint32_t hg = materialNoise(i * 31 + gen, 977);   // a new spot every cycle
+        const double r0 = 60 + ((h1 ^ hg) & 0xFFFF) / 65535.0 * 420;
+        const double ang = player.angle + (((h2 ^ (hg >> 3)) & 0xFFFF) / 65535.0 - 0.5) * viewFov() * 1.1;
+        const double wx = e.x + std::cos(ang) * r0, wy = e.y + std::sin(ang) * r0;
+        if (!outdoor(zoneAt(wx, wy))) {
+            continue;
+        }
+        out.push_back({wx, wy, 1.5 + 5.0 * ph, ph});   // world units (about 4 to 15 cm)
+    }
+}

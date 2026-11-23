@@ -38,9 +38,8 @@ void Game::drawHeli(Canvas& g) const {
     if (camZ < -reach && !tiltCam) {
         return;
     }
-    // Falling it rolls; the wreck lies on its side a little.
-    const double roll = heli_.phase == Phase::Falling ? std::min(0.6, heli_.t * 0.5) : wreck ? 0.22 : 0.0;
-    const double pitch = heli_.phase == Phase::Inbound ? 0.08 : heli_.phase == Phase::Leaving ? 0.1 : 0.0;   // nose down under way
+    const helimesh::State st = heliMeshState();   // falling it rolls, the wreck lies on its side, nose down under way
+    const double roll = st.roll, pitch = st.pitch;
     m3::Xform xf;
     xf.r = m3::Mat3::rotY(heli_.heading - player.angle) * m3::Mat3::rotX(-pitch) * m3::Mat3::rotZ(roll);
     const double eyeZ = eyeFrac() * WALL_WORLD_HEIGHT;
@@ -184,8 +183,6 @@ void Game::drawRopes(Canvas& g) const {
         const Vec2 top = heliLocal(hm.ropeX, side * hm.ropeY);
         rope(top, heli_.z + hm.ropeZ * s, top);
     }
-    static const SoldierLook kLook{RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56),
-                                   RGBA(70, 78, 58), RGBA(30, 33, 28), RGBA(214, 170, 134)};
     for (const Heli::Roper& r : heli_.ropers) {
         Vec2 at;
         double feetZ = 0;
@@ -197,8 +194,7 @@ void Game::drawRopes(Canvas& g) const {
         pose.armed = false;
         pose.brightness = static_cast<int>(230 * (0.42 + 0.58 * std::min(1.0, ambientNow())));
         pose.idle = timeNow;
-        SoldierLook look = kLook;
-        look.hostile = true;
+        const SoldierLook look = roperLook();
         drawSoldier3D(g, pose, look, wx, wy, eyeZ - feetZ, heli_.heading + r.side * kPi / 2, 0, 1, false);
     }
 }

@@ -10,6 +10,7 @@
 #include "core/Rgba.h"
 
 class LensPass;
+namespace platform { class GlCanvasPass; }
 
 // 2D affine transform with java.awt.geom.AffineTransform conventions:
 //   x' = a*x + c*y + e
@@ -118,6 +119,14 @@ private:
     struct Pt {
         double x, y;
     };
+#ifdef DEADZONE_METAL_CANVAS
+    friend class MetalCanvasPass;
+    friend class platform::GlCanvasPass;   // F06b: the same state on GL (GlCanvas.mm)
+    void texturedQuad(void* handle, double x, double y, double w, double h,
+                      float u0, float v0, float u1, float v1, RGBA tint, bool smooth);
+    struct MetalState;
+    std::unique_ptr<MetalState> metal_;
+#endif
     struct FontSlot;
 
     FontSlot& currentFont();
@@ -142,8 +151,9 @@ private:
     float dpiScale_ = 1;
     std::string assetsDir_;
 
-    std::map<int, std::unique_ptr<FontSlot>> fonts_;
     std::vector<Pt> pathA_, pathB_;
+#ifndef DEADZONE_METAL_CANVAS
+    std::map<int, std::unique_ptr<FontSlot>> fonts_;
 
     struct ScreenTexture;
     std::unique_ptr<ScreenTexture> screen_;
@@ -153,4 +163,5 @@ private:
     std::unique_ptr<ScreenTexture> overlays_[kOverlayRing];
     int overlayNext_ = 0;
     std::unique_ptr<LensPass> lens_;
+#endif
 };

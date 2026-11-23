@@ -47,13 +47,19 @@ double Game::enemyCullAngle(double distance) {
 }
 
 uint32_t Game::glassOnRay(double dx, double dy, double dz, double maxDist, const std::vector<int>* only) const {
+    if (std::hypot(dx, dy) < 1e-9) {
+        return 0;
+    }
+    return glassOnRayFrom(eye(), eyeFrac() * WALL_WORLD_HEIGHT, dx, dy, dz, maxDist, only);
+}
+
+uint32_t Game::glassOnRayFrom(Vec2 e, double eyeZ, double dx, double dy, double dz, double maxDist,
+                              const std::vector<int>* only) const {
     const double hl = std::hypot(dx, dy);
     if (hl < 1e-9) {
         return 0;
     }
-    const Vec2 e = eye();
     const double ca = dx / hl, sa = dy / hl, rise = dz / hl;   // height gained per unit over the ground
-    const double eyeZ = eyeFrac() * WALL_WORLD_HEIGHT;
     const size_t n = only ? only->size() : walls.size();
     for (size_t k = 0; k < n; k++) {
         const int i = only ? (*only)[k] : static_cast<int>(k);
@@ -105,7 +111,9 @@ lens::Params Game::lensParams() const {
         p.nvgTint[2] = nd.tint.b / 255.0f;
         p.vigMax = 0;   // the tube has its own round field of view (and no closing in down the sights)
         p.grain = 0;    // the tube has its own noise
+        p.flash = static_cast<float>(std::min(1.0, flashVisual() * 130 / 255.0));   // lightning, through the tube
     }
+    if (!p.nvg) p.flashOver = static_cast<float>(std::min(1.0, flashVisual() * 130 / 255.0));   // F07c
     // Being hurt (GameInjury.cpp): seen even with the lens optics OFF, and in the shoulder camera (a lens too).
     {
         const double bpm = injury::heartRate(player.health, strain);
@@ -135,6 +143,17 @@ lens::Params Game::lensParams() const {
         }
     }
     return p;
+}
+
+// F05e: the old screen vignette (GameOverlays.cpp applyVignette draws it on the canvas).
+bool Game::screenVignette(double& r0, double& r1, double& maxAlpha) const {
+    // Down the sights the dark edge closes in and gets stronger.
+    const double aim = thirdPerson ? 0.0 : ads01;
+    r0 = 0.62 - 0.24 * aim;
+    r1 = 1.38 - 0.25 * aim;
+    maxAlpha = (120 + 70 * aim) / 255.0;
+    const lens::Params lp = lensParams();
+    return !lp.on && !lp.nvg;
 }
 
 // The depth buffer restoreNearer clips a sprite against: pixDepth, or pixDepth with the ground in front for a

@@ -1,7 +1,7 @@
 # FPS Game
 
 A tactical stealth 3D FPS written in **C++17** with
-**[raylib](https://www.raylib.com/)**. What you make noise with matters as
+**OGRE-Next Metal on macOS** and **raylib on Linux**. What you make noise with matters as
 much as what you shoot. Enemies hear you through the map, investigate,
 radio each other, flank and set ambushes.
 
@@ -18,11 +18,31 @@ radio each other, flank and set ambushes.
 ./build.sh      # or: make
 ./run.sh        # builds if needed, then opens the start menu
 make test       # headless test suite (AI, hearing, navigation, audio, maps)
-make web        # browser build in build/web/ (needs emscripten: brew install emscripten)
-make web-serve  # browser build, then serve it on http://localhost:8080
 ```
 
-**Browser version:** `make web` builds WebAssembly + WebGL2 files (`index.html`, `.js`, `.wasm`, `.data`) for static hosting, such as Vercel. raylib 6.2 is downloaded and built for the web once into `build/web-deps/`. The browser build is single-threaded and always draws the world with the CPU raycaster (WebGL2 cannot read back the depth buffer the 3D renderer needs), so it looks like `--classic` and models are built on first use instead of preloaded.
+### macOS Metal build
+
+Build the pinned OGRE-Next SDK using the [Apple Silicon recipe](docs/ogre/spike-inputs/README.md#command-line-tools-recipe), then install SDL2 and point the game at the SDK:
+
+```bash
+brew install sdl2
+export OGRE_SOURCE="$HOME/Developer/deadzone-ogre-spike/engine"
+export OGRE_BUILD="$HOME/Developer/deadzone-ogre-spike/metal-ninja"
+make -j10 ogre
+./run.sh
+```
+
+With the SDK configured, the launcher defaults to Metal. An interactive launch of `build/fpsgame` also selects Metal when `fpsgame-ogre` is beside it. For a scripted capture, start the desired executable with `--screenshot out.png`. To select a renderer explicitly, put `--renderer ogre` or `--renderer legacy` first. Linux uses the legacy renderer. The web build has been retired.
+
+Run `make -j10 ogre-package` to stage `build/package/DEADZONE.app` with the engine, Metal plugin, SDL and assets. The app runs without the SDK. The legacy and classic options require the development build. [Package verification](docs/ogre/V12-macos-package.md)
+
+The Metal review tools save images and exit:
+
+```bash
+build/fpsgame-ogre --gunview build/guns 0
+build/fpsgame-ogre --soldierview build/soldiers.png
+build/fpsgame-ogre --lensview build/lens.png --outside --health 40
+```
 
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
@@ -500,6 +520,7 @@ The rain is a synthesised noise loop (indoors the falling rain is hidden and the
 - **Soldiers**: 3D models (`buildSoldierModel` in [src/game/SoldierModel.cpp](src/game/SoldierModel.cpp)) drawn by a depth-buffered software rasteriser ([src/gfx/Raster3D.cpp](src/gfx/Raster3D.cpp)) through the same camera as the walls. Every pixel keeps its nearest surface, so limbs, rifle and vest overlap correctly from any side; each pixel is also tested against the world's depth buffer, so a soldier half behind a wall or crate is cut exactly. Edges are supersampled 2x2. Soldiers fade into the distance fog by the same curve as the walls (`env::Look::fogAmount`), so in fog a far figure goes grey with the street behind it instead of standing out as a dark cut-out; his shadow fades with the ground.
 - **Everything else** (particles, tracers, gun, HUD, menus): anti-aliased vector geometry on the GPU through `Canvas`, at native resolution on HiDPI/Retina screens.
 - **Lens preview without a window**: `make lensview`, then `build/lensview out.png [--outside --time 1 --health 40 --hit 90 --sweat 4 ...]` draws a frame with the CPU raycaster (or `--in shot.png`, a screenshot taken with `--lens 0`) and runs it through a CPU copy of the lens shader with the injury look. The options are listed at the top of [tools/lensview.cpp](tools/lensview.cpp). Keep it in step with the shader.
+- **Review tools on the Metal build**: `build/fpsgame-ogre --gunview DIR [options] [ids]`, `--soldierview [out.png [yaw]]` and `--lensview out.png [options]` write the same pictures as `build/gunview`, `build/soldierview` and `build/lensview`, drawn by OGRE (the lens view runs the real game frame through the Metal lens; no `--in`).
 - **Lens** ([src/gfx/LensPass.cpp](src/gfx/LensPass.cpp), numbers in [src/core/Lens.cpp](src/core/Lens.cpp)): the world, sprites and the gun in hand are drawn into an offscreen picture at the window's real resolution. A bright-pass copy of it is made at half size and mipmapped, so it can be read blurred by any amount. One GLSL shader then puts the picture on the screen with barrel distortion, colour fringing, glare, the ghost, dust and scratches (a map generated once at start) and the vignette. The HUD and menus are drawn after it, without the lens.
 
 ## Project structure
@@ -542,11 +563,10 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 11.73.9
+version 12.0.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
-**Browser build:** `make web` builds a WebAssembly version of the game for static hosting; it uses the CPU raycaster and runs single-threaded.
 
 **Outdoor visual pass:** the field ground is continuous, its dirt track has a soft edge, and its scrub and earth banks have more varied silhouettes while retaining cover height. This is a further step toward the supplied references; terrain relief and detailed buildings remain open work.
 

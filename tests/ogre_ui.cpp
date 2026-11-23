@@ -1,0 +1,79 @@
+// Headless lifetime checks for the Metal GameUi: profile saving on teardown and focus loss (P17a, P17b).
+#include "platform/ogre/GameUi.h"
+#include "TestRunner.h"
+#include <cstdio>
+#include <fstream>
+
+struct GameTest {
+    static bool cooking(const Game& g) { return g.gDown; }
+    static bool forward(const Game& g) { return g.input.forward; }
+};
+
+namespace {
+const char* kProfile = "build/ogre-ui-test-profile.txt";
+const platform::WindowSize kSize{cfg::WIDTH, cfg::HEIGHT, cfg::WIDTH, cfg::HEIGHT};
+
+GameOptions options(const std::string& profilePath) {
+    GameOptions o;
+    o.layout = 3;
+    o.seed = 7;
+    o.enemies = o.traffic = o.reinforcements = false;
+    o.profilePath = profilePath;
+    return o;
+}
+
+platform::GameLaunch playLaunch() {
+    platform::GameLaunch launch;
+    launch.screenshotPath = "fixture";   // start on the play screen
+    return launch;
+}
+} // namespace
+
+TEST(destroying_the_metal_ui_saves_experience_scored_since_the_last_save) {
+    std::remove(kProfile);
+    Audio audio;
+    Game game(audio, "assets", options(kProfile));
+    {
+        const auto launch = playLaunch();
+        platform::GameUi ui(audio, game, launch);
+        game.profile().money = 4321;
+        game.profile().xp = 987;
+    }
+    Profile saved;
+    CHECK(saved.load(kProfile));
+    CHECK(saved.money == 4321);
+    CHECK(saved.xp == 987);
+    std::remove(kProfile);
+}
+
+TEST(losing_focus_releases_a_held_utility_and_clears_held_movement) {
+    Audio audio;
+    Game game(audio, "assets", options(""));
+    const auto launch = playLaunch();
+    platform::GameUi ui(audio, game, launch);
+    CHECK(ui.playing());
+
+    platform::InputFrame frame;
+    frame.focused = true;
+    frame.dt = 1.f / 60;
+    frame.held.forward = true;
+    CHECK(ui.update(frame, kSize));
+    CHECK(GameTest::forward(game));
+
+    game.utilityKey(1);
+    game.pressTrigger();
+    CHECK(GameTest::cooking(game));
+
+    platform::InputFrame lost;   // what SdlInput reports on SDL_WINDOWEVENT_FOCUS_LOST
+    lost.focused = false;
+    lost.dt = 1.f / 60;
+    lost.released[settings::ACT_FIRE] = true;
+    CHECK(ui.update(lost, kSize));
+    CHECK(!GameTest::cooking(game));
+    CHECK(!GameTest::forward(game));
+    CHECK(ui.playing());
+}
+
+int main(int argc, char** argv) {
+    return test::runTests(argc, argv);
+}

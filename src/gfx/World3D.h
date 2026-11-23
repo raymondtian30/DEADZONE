@@ -22,8 +22,12 @@ enum Mat : uint8_t {
     kFoliage,   // leaf cards: a cluster of leaves cut out by the texture's alpha (MeshData::card)
     kBark,      // tree trunks and branches
     kRockSoil,  // scanned rocky outdoor ground
-    kMatCount
+    kMatCount,
+    kVeil = 61,    // F02f: mist banks and lamp dust (Game::addAtmosphere) in the OGRE dynamic mesh: legacy's veil pass.
+    kEffect = 63   // Transient scene geometry, outside the world texture table.
 };
+
+enum class PaintSurface : uint32_t { None, Floor, UpperBuilding };
 
 struct Vert {
     float x, y, z;
@@ -32,6 +36,7 @@ struct Vert {
     float mat;       // Mat
     float glow;      // 0..1: lights itself (lamp heads, light panels)
     float u = 0, v = 0, modelTex = -1; // scanned model UV and texture layer; -1 uses the world material
+    PaintSurface paintSurface = PaintSurface::None;
 };
 
 struct MeshData {
@@ -68,6 +73,8 @@ struct MeshData {
               float glow = 0, uint8_t alpha = 255);
 };
 
+constexpr int kMaxLights = 32;  // nearest room/street lamps in a world view
+
 struct PointLight {
     float x, y, z, radius;
     float r, g, b;   // colour times strength
@@ -78,6 +85,7 @@ struct SkinActor {
     float x = 0, y = 0, z = 0, facing = 0, height = 1;
     std::array<float, kSoldierBones * 16> bones{}; // column-major bind-to-pose transforms
     std::array<float, 18> colors{}; // uniform, pants, vest, helmet, gear, skin (RGB, 0..1)
+    float alpha = 1;                 // C09b: < 1 while a body fades out over its last seconds (bal::bodyFade)
 };
 
 struct View {
@@ -85,6 +93,7 @@ struct View {
     double ex = 0, ey = 0, ez = 0;   // the eye
     double yaw = 0;                  // view direction in the map plane
     double pitch = 0;                // real tilt of the camera (radians, + up); use with cy at the middle of the screen
+    double roll = 0, rollZoom = 1;   // clockwise picture rotation and its corner-covering magnification
     double focal = 800;              // pixels
     double cx = 600, cy = 400;       // where the view axis meets the screen (with pitch 0 a shifted cy slides the view instead)
     double nearZ = 2, farZ = 9000;
@@ -113,22 +122,51 @@ struct View {
     float mapW = 4800, mapH = 3600;
 };
 
-class WorldRenderer {
+// A scanned model placed in the world (W10): the .mdl file (its LOD already chosen) fitted into a box, as
+// worldmodel::append would bake it. A renderer that instances models takes these instead of baked triangles.
+struct ModelPlacement {
+    std::string file;
+    float x0, y0, z0, x1, y1, z1;
+    bool solidOnly;   // the model's cut-out parts left out
+};
+
+// The meshes a world renderer is given. The Metal build's OGRE world takes only these; the legacy GPU renderer
+// below also draws and reads back frames.
+class WorldMeshSink {
 public:
-    virtual ~WorldRenderer() = default;
+    virtual ~WorldMeshSink() = default;
+    virtual void setStatic(const MeshData& m) = 0;    // the level: rebuilt only when it changes
+    virtual void setDynamic(const MeshData& m) = 0;   // things that move (doors), every frame
+    // W10: a sink that instances scanned models gets them as placements (setModels, sent with each static mesh,
+    // which then leaves them out); otherwise their triangles are baked into the static mesh.
+    virtual bool wantsWorldSprites() const { return false; }
+    virtual bool wantsModelInstances() const { return false; }
+    virtual void setModels(const std::vector<ModelPlacement>&) {}
+    // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
+    virtual void setPaint(const uint32_t*, int, int, float, int = 2) {} // stacked floor grids
+    // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).
+    virtual void setZones(const uint32_t*, int, int, float) {}   // stacked the same way: this floor, then the other
+    // C03: a sink that GPU-skins soldiers gets their bone palettes and colours (setSoldiers, every frame); their rifles
+    // come in the dynamic mesh. Otherwise nothing draws them in the world mesh.
+    virtual bool wantsSoldiers() const { return false; }
+    virtual void setSoldiers(const std::vector<SkinActor>&) {}
+    // C10b: the looks (SkinActor::colors) the level's soldiers can wear, handed over when it loads, flash variants
+    // included, so a sink that keeps a GPU body per look builds them then and not in the first fight.
+    virtual void prewarmSoldiers(const std::vector<std::array<float, 18>>&) {}
+    // C08e: a sink that draws the helicopter as geometry (wantsWorldSprites) gets it here, every frame, apart from the
+    // dynamic mesh.
+    virtual void setVehicles(const MeshData&) {}
+};
+
+class WorldRenderer : public WorldMeshSink {
+public:
     // False when there is no GPU context (headless) or the shaders did not build; the caller then falls back.
     virtual bool ready() = 0;
     virtual bool skinReady() = 0;
 
-    virtual void setStatic(const MeshData& m) = 0;    // the level: rebuilt only when it changes
-    virtual void setDynamic(const MeshData& m) = 0;   // things that move (doors), every frame
     virtual void setSoldiers(const std::vector<SkinActor>& actors) = 0;
     virtual void setVeil(const MeshData& m) = 0;
     virtual void setSupersample(int ss) = 0;  // 2 doubles each dimension before downsampling.
-    // Floor paint (road lines, carpets, blood): one RGBA texel per cell, alpha = coverage. cell = map units.
-    virtual void setPaint(const uint32_t* rgba, int w, int h, float cell) = 0;   // h rows of this floor, then h rows of the other floor
-    // Per map cell: r = indoors (255) or out of doors (0), g = how lit (255 full; less where lights are out).
-    virtual void setZones(const uint32_t* rgba, int w, int h, float cell) = 0;   // stacked the same way: this floor, then the other
 
     // Draws a frame. rgbaOut gets view.w * view.h RGBA8 pixels (0xAABBGGRR, top row first); depthOut the distance
     // along the view axis of each pixel (1e9 for sky).

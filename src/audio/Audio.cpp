@@ -7,7 +7,21 @@
 #include <vector>
 
 #include "core/Random.h"
+#ifdef DEADZONE_MINIAUDIO
+#include "MiniDevice.h"
+using namespace mini;
+#else
 #include "raylib.h"
+namespace {
+struct Device {
+    bool open() { InitAudioDevice(); return IsAudioDeviceReady(); }
+    void close() { CloseAudioDevice(); }
+    Sound fromWave(const Wave& wave) { return LoadSoundFromWave(wave); }
+    Sound fromFile(const char* path) { return LoadSound(path); }
+    void volume(float value) { SetMasterVolume(value); }
+};
+}
+#endif
 
 namespace {
 
@@ -20,6 +34,7 @@ constexpr size_t kMaxToneVoices = 32;
 } // namespace
 
 struct Audio::Impl {
+    Device device;
     struct Pool {
         std::vector<Sound> voices;  // [0] owns the samples, the rest are aliases
         size_t next = 0;
@@ -33,6 +48,7 @@ struct Audio::Impl {
 
     // Rain bed: one seamless noise buffer played by two overlapping voices.
     Sound rain[2]{};
+    bool deviceLoopsRain = false;
     bool rainBuilt = false;
     bool rainOn = false;
     float rainVol = 0.2f;
@@ -58,7 +74,7 @@ struct Audio::Impl {
             if (!FileExists(path.c_str())) {
                 continue;
             }
-            Sound s = LoadSound(path.c_str());
+            Sound s = device.fromFile(path.c_str());
             if (IsSoundValid(s)) {
                 std::printf("Loaded audio: %s%s\n", base, ext);
                 out = s;
@@ -83,11 +99,12 @@ struct Audio::Impl {
 
 Audio::Audio() : impl_(std::make_unique<Impl>()) {}
 
-Audio::~Audio() = default;
+Audio::~Audio() { shutdown(); }
 
 void Audio::init(const std::string& assetsDir) {
-    InitAudioDevice();
-    impl_->ready = IsAudioDeviceReady();
+    shutdown();
+    impl_ = std::make_unique<Impl>();
+    impl_->ready = impl_->device.open();
     impl_->assetsDir = assetsDir;
     if (!impl_->ready) {
         std::fprintf(stderr, "Audio device unavailable; running silent.\n");
@@ -141,7 +158,7 @@ void Audio::shutdown() {
         UnloadSound(impl_->reload);
         impl_->hasReload = false;
     }
-    CloseAudioDevice();
+    impl_->device.close();
     impl_->ready = false;
 }
 
@@ -150,7 +167,7 @@ void Audio::update() {
         return;
     }
     impl_->reapTones();
-    if (impl_->rainOn && impl_->rainBuilt && GetTime() >= impl_->rainNext) {
+    if (impl_->rainOn && impl_->rainBuilt && !impl_->deviceLoopsRain && GetTime() >= impl_->rainNext) {
         Sound& s = impl_->rain[impl_->rainFlip];
         SetSoundVolume(s, impl_->rainVol);
         PlaySound(s);
@@ -217,7 +234,7 @@ void Audio::playTone(double frequency, int durationMs, double volume, int delayM
     wave.data = data.data();
 
     // LoadSoundFromWave copies the samples into the audio buffer.
-    Sound s = LoadSoundFromWave(wave);
+    Sound s = impl_->device.fromWave(wave);
     if (!IsSoundValid(s)) {
         return;
     }
@@ -230,13 +247,15 @@ namespace {
 // Two cascaded one-pole low-passes per channel (12 dB/octave): what is left
 // of a sound after a wall has eaten its highs.
 void muffle(Wave& w, double cutoffHz) {
+#ifndef DEADZONE_MINIAUDIO
     WaveFormat(&w, w.sampleRate, 16, w.channels);
+#endif
     auto* data = static_cast<int16_t*>(w.data);
     const double a = 1.0 - std::exp(-2.0 * 3.14159265358979 * cutoffHz / w.sampleRate);
     for (unsigned c = 0; c < w.channels; c++) {
         double s1 = 0;
         double s2 = 0;
-        for (unsigned i = 0; i < w.frameCount; i++) {
+        for (size_t i = 0; i < w.frameCount; i++) {
             int16_t& v = data[i * w.channels + c];
             s1 += a * (v - s1);
             s2 += a * (s1 - s2);
@@ -268,11 +287,13 @@ SampleId Audio::loadSample(const std::string& relPath, int voices) {
         if (!IsWaveValid(wave)) {
             continue;
         }
-        Sound dry = LoadSoundFromWave(wave);
+        Sound dry = impl_->device.fromWave(wave);
         muffle(wave, 650.0);
-        Sound wet = LoadSoundFromWave(wave);
+        Sound wet = impl_->device.fromWave(wave);
         UnloadWave(wave);
         if (!IsSoundValid(dry) || !IsSoundValid(wet)) {
+            if (IsSoundValid(dry)) UnloadSound(dry);
+            if (IsSoundValid(wet)) UnloadSound(wet);
             continue;
         }
         Impl::Bank bank;
@@ -336,7 +357,7 @@ int Audio::missingSamples() const {
 
 void Audio::setMasterVolume(float v) {
     if (impl_->ready) {
-        SetMasterVolume(std::max(0.0f, std::min(1.0f, v)));
+        impl_->device.volume(std::max(0.0f, std::min(1.0f, v)));
     }
 }
 
@@ -376,15 +397,26 @@ void Audio::setRain(bool on, float volume) {
         // A recorded loop (assets/sounds/rain_loop.wav, made by tools/fetch_openverse_sounds.py) wins over the synthesised bed.
         const std::string rainFile = impl_->assetsDir + "/sounds/rain_loop.wav";
         if (FileExists(rainFile.c_str())) {
+#ifdef DEADZONE_MINIAUDIO
+            Wave rw = LoadWave(rainFile.c_str(), 1);
+#else
             Wave rw = LoadWave(rainFile.c_str());
+#endif
             if (IsWaveValid(rw)) {
+#ifndef DEADZONE_MINIAUDIO
                 WaveFormat(&rw, rw.sampleRate, 16, 1);
+#endif
                 const int rn = static_cast<int>(rw.frameCount);
                 // the file is already a seamless loop (end cross-faded into its start): no fade, no overlap
                 impl_->rainOverlap = 0.0;
                 impl_->rainLen = static_cast<double>(rn) / rw.sampleRate;
-                impl_->rain[0] = LoadSoundFromWave(rw);
+                impl_->rain[0] = impl_->device.fromWave(rw);
+#ifdef DEADZONE_MINIAUDIO
+                SetSoundLooping(impl_->rain[0], true);
+                impl_->deviceLoopsRain = IsSoundValid(impl_->rain[0]);
+#else
                 impl_->rain[1] = LoadSoundAlias(impl_->rain[0]);
+#endif
                 impl_->rainBuilt = IsSoundValid(impl_->rain[0]);
             }
             UnloadWave(rw);
@@ -419,9 +451,13 @@ void Audio::setRain(bool on, float volume) {
         w.sampleSize = 16;
         w.channels = 1;
         w.data = data.data();
-        impl_->rain[0] = LoadSoundFromWave(w);   // copies the samples
+        impl_->rain[0] = impl_->device.fromWave(w);   // copies the samples
         impl_->rain[1] = LoadSoundAlias(impl_->rain[0]);
         impl_->rainBuilt = IsSoundValid(impl_->rain[0]);
+    }
+    if (impl_->deviceLoopsRain) {
+        SetSoundVolume(impl_->rain[0], impl_->rainVol);
+        PlaySound(impl_->rain[0]);
     }
     impl_->rainOn = impl_->rainBuilt;
     impl_->rainNext = 0;

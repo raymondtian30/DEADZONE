@@ -19,6 +19,7 @@
 #include "core/Config.h"
 #include "core/Environment.h"
 #include "core/Injury.h"
+#include "core/InputState.h"
 #include "core/Inventory.h"
 #include "core/MathUtil.h"
 #include "core/Profile.h"
@@ -29,6 +30,8 @@
 #include "core/Smoothing.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
+#include "game/HeliMesh.h"
+#include "gfx/HeldGunMesh.h"
 #include "game/SoldierTypes.h"
 #include "game/SoundKinds.h"
 #include "gfx/GunModels.h"
@@ -70,22 +73,6 @@ enum class Voice : int {
     Medic,
     TargetDown,
     Count,
-};
-
-// Held-state input for one frame, filled by the platform layer.
-struct InputState {
-    bool forward = false;
-    bool back = false;
-    bool left = false;
-    bool right = false;
-    bool crouch = false;
-    bool sprint = false;
-    bool leanLeft = false;
-    bool leanRight = false;
-    bool fireHeld = false;
-    bool aimHeld = false;
-    bool spaceHeld = false;
-    bool interact = false;  // X held: open door quietly / pick lock
 };
 
 struct RayHit {
@@ -162,6 +149,11 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
 m3::Model buildSoldierModel(const SoldierPose& pose, const SoldierLook& look, int detail);
 // The small moving weapon attachment for a GPU-skinned soldier (same rifle styles as the procedural figure).
 m3::Model buildSoldierWeapon(const SoldierPose& pose, int detail);
+// The same weapon model without the rifle cache (the rifle is memoised per muzzle/detail/kind), the number of rifles
+// built so far on this thread, and a way to empty the cache. For tests.
+m3::Model buildSoldierWeaponUncached(const SoldierPose& pose, int detail);
+int soldierRifleBuilds();
+void clearSoldierRifleCache();
 // Optional MPFB CC0 face mesh used at middle and close detail; fall back to procedural heads if unavailable.
 void setSoldierModelDir(const std::string& assetsDir);
 // Close-up detail (some 30k polygons) only once a figure stands about half the screen tall: below that its extra
@@ -170,6 +162,8 @@ inline int soldierDetailFor(double heightPx) { return heightPx > 380 ? 2 : heigh
 // A body lying where its physics skeleton lies: `j` holds rag::POINT_COUNT joints in model space (one unit is the
 // soldier's height, y up, the feet's floor at y = 0). `weapon` as SoldierPose::weapon.
 m3::Model buildSoldierRagdollModel(const m3::V3* j, const SoldierLook& look, int detail, int weapon);
+// Its dropped rifle alone, in the same model space (C04: the OGRE body is skinned; its rifle is a dynamic mesh).
+m3::Model buildRagdollRifle(const m3::V3* j, int detail, int weapon);
 // A skeleton's world points in the model space of a soldier drawn at (ox, oy) facing 0 (world +x is model +z, world
 // +y is model +x), `tall` world units to one model unit.
 void ragdollToModel(const rag::Ragdoll& r, double ox, double oy, double tall, m3::V3* out);
@@ -218,6 +212,28 @@ public:
     bool bladeSneak() const { return player.crouched && player.holstered && player.health > 0; }
     void updateGame(double dt);
     void render(Canvas& g);
+    void drawHUD(Canvas& g, bool sharedDepth = false);
+    // For a renderer that draws the world itself (the Metal build): sends the level mesh, with the floors in view,
+    // to sink when it changed since the last send, as the legacy GPU path does each frame. True if it sent one.
+    bool syncStaticMesh(w3d::WorldMeshSink& sink);
+    // Doors, cars and bullet holes, rebuilt and sent every frame (soldiers' rifles are not included).
+    void syncDynamicMesh(w3d::WorldMeshSink& sink);
+    // Floor paint and zones (W06): this floor's grid with the other floor drawn with it stacked below; sent to sink
+    // only when the paint, the zones or the lamps changed since the last send.
+    void syncFloorGrids(w3d::WorldMeshSink& sink);
+    void worldView(w3d::View& v) const { fillWorldView(v); }   // the camera and light the world is drawn with
+    // C06a: what the GPU first-person pass draws this frame (the gun or the melee weapon in hand), as drawHeldItems
+    // would show it: the mesh (rebuilt only when the build changes, C06c), its pose, the viewmodel lens and light,
+    // and the aimed muzzle flash (behind the gun, so drawn with it). False when nothing is in hand or in view.
+    struct HeldItem {
+        const heldgun::Mesh* mesh = nullptr;
+        m3::Xform xf;
+        m3::Camera lens;
+        heldgun::Light light;
+        std::vector<heldgun::Vert> extraGlass;
+    };
+    bool heldItem(HeldItem& out) const;
+    int smokeVeilAlpha() const;   // the smoke veil over the view (0 none): drawn under the held item on OGRE
     void renderWorld(Canvas& g);
     // Tools without a window (tools/lensview.cpp): the world drawn by the CPU raycaster (needs
     // GameOptions::classicRenderer), RGBA8 WIDTH x HEIGHT. No sprites, gun or HUD.
@@ -344,6 +360,7 @@ public:
 
     // ---- settings (sensitivity, volume, flash colour, ...) ----
     const settings::Settings& settings() const { return settings_; }
+    int worldScale() const { return smoothGov_.scale; }   // GPU world samples per pixel each way (2 or 1)
     // Clamps and applies (audio takes effect straight away); saveSettings() persists.
     void setSettings(const settings::Settings& s);
     void saveSettings() const { settings_.save(options.settingsPath); }
@@ -405,6 +422,21 @@ public:
     void drawNvgOverlay(Canvas& g) const;
     void drawScopeReadouts(Canvas& g) const;
     void drawWeather(Canvas& g, bool withFlash = true) const;
+    // F02c: the rain drops and splash rings drawWeather paints, as legacy generates them (in view, out of doors), for
+    // both renderers. A drop: map position, height (wall heights) and the streak length a frame draws; a ring: map
+    // position, radius (world units) and how far through its spread (0..1).
+    struct RainDrop {
+        double x, y, h, len, light;
+    };
+    struct RainRing {
+        double x, y, radius, phase;
+    };
+    void rainDrops(std::vector<RainDrop>& out) const;
+    void rainRings(std::vector<RainRing>& out) const;
+    double rainFade() const { return std::max(0.0, 1.0 - 2.0 * rainIndoor); }
+    // F02c: the same drops and rings as depth-tested effect geometry for a renderer with its own depth (OGRE; legacy
+    // hides them with a depth readback). Called from appendWorldEffects.
+    void appendRain(w3d::MeshData& mesh, const w3d::View& view) const;
     void drawLightningFlash(Canvas& g) const;   // the white of a lightning flash over the whole screen
     // Moves a point from where the camera puts it to where the lens shows it (HUD marks on lensed things).
     template <class T> void lensXY(T& x, T& y) const {
@@ -452,6 +484,16 @@ public:
     void standOutsideStoreyBuilding();
     void standByTraffic();   // screenshots: at the roadside, a car coming toward you
     void standByFieldTruck(); // screenshots: frame the parked field truck
+    // F05b: take `damage` from ahead and to the right, as a hit (blood or grime on the lens, the hurt look) (screenshots).
+    void hurtForShot(double damage) {
+        player.health = std::max(1.0, player.health - damage);
+        playerHurt(damage, player.angle + 0.8, true);
+    }
+    // F05d: a flashbang going off 150 units ahead (screenshots: the white-out and how it fades).
+    void flashbangForShot() {
+        const Vec2 e = eye();
+        flashbangAt(e.x + std::cos(player.angle) * 150, e.y + std::sin(player.angle) * 150);
+    }
     void killNearestForShot() {
         Enemy* best = nullptr;
         for (Enemy& e : enemies) {
@@ -490,6 +532,20 @@ public:
             player.reloadT = std::max(0.0, std::min(0.999, frac)) * player.reloadTotal;
         }
     }
+
+    // ---- C09f: set-up for the Metal check of soldiers on other floors (src/platform/ogre/LightingCheck.mm) ----
+    // Not used in play.
+    struct FloorsForCheck {
+        int level = 0, otherLevel = -1, otherDz = 0;   // the floor in play and the one drawn with it (buildBelowMesh)
+        IRect footprint;                               // this floor's building (an upper floor)
+        std::vector<Stair> stairs;                     // this floor's staircases
+        std::vector<Vec2> windows;                     // the middle of each window, on the plan
+    };
+    FloorsForCheck floorsForCheck() const;
+    bool climbForCheck();           // from the ground, up a staircase to the first upper floor of a building
+    void clearSoldiersForCheck();   // every floor's soldiers and bodies, and the walkers on the stairs
+    bool placeForCheck(double x, double y, double angle, double pitch);   // false: not a free spot here
+    void putSoldierForCheck(int level, double x, double y, double facing);   // a standing rifleman on another floor
 
 private:
     friend struct GameTest;
@@ -584,6 +640,13 @@ private:
     void explosionSound(double x, double y);
 
     void applyVignette(Canvas& g) const;   // GameOverlays.cpp
+public:
+    // F05e: the old screen vignette's numbers (applyVignette): radii in half screens, cover 0..1, closing in down the
+    // sights. False when legacy would not draw it (lens optics on: the lens has its own; night vision: the tube's).
+    bool screenVignette(double& r0, double& r1, double& maxAlpha) const;
+    // F05e: applyAimFocus's strength at the edge of the view (0: off), for a renderer that blurs on the GPU.
+    double aimFocusStrength() const { return ads01 < 0.04 || thirdPerson ? 0.0 : ads01 * 0.6; }
+private:
     // ---- GameFx.cpp: visuals ----
     void applyAimFocus();   // blurs the world outside the sight picture while aiming
     int texturedWallRgb(int albedo, double lit, double fog, bool highlight, bool shadow,
@@ -641,6 +704,10 @@ private:
     bool damageRoper(size_t i, double damage, bool headshot);
     void heliBlast(double x, double y, double radius, double damage);
     Vec2 heliLocal(double fwd, double left) const;   // a point in the heli's frame (model metres) on the map
+    helimesh::State heliMeshState() const;   // where and how it is drawn this frame (GameHeli.cpp; C08c)
+    SoldierLook roperLook() const;           // the soldiers sliding down the fast ropes (GameHeli.cpp)
+    void appendRopers(w3d::MeshData& dynamic) const;   // C08d: them, for the OGRE sink (GameWorld3D.cpp)
+    w3d::MeshData gpuVehicles_;   // C08e: the helicopter for the OGRE sink, every frame (setVehicles)
     void drawHeli(Canvas& g) const;    // GameHeliRender.cpp
     void drawRopes(Canvas& g) const;   // GameHeliRender.cpp
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
@@ -1088,7 +1155,6 @@ private:
     void renderWorldPixels(int horizon);
     // ---- GameWorld3D.cpp: the world as real 3D geometry on the GPU ----
     bool renderWorldGpu();                          // false: no GPU renderer, use the raycaster
-    void uploadFloorGrids();                        // paint + zone textures for the GPU renderer, when they changed
     void finishWorldGpu();                          // waits for the frame renderWorldGpu submitted: worldRgba, pixDepth
     void buildBelowMesh();                          // upper floor: the ground level below its windows
     // On the ground: the upper floors of the buildings near you, drawn for real (walls, windows, rooms) a storey up
@@ -1096,12 +1162,20 @@ private:
     bool refreshUpperMeshes();
     uint64_t levelLookSignature(size_t level) const;   // what changes how a stored floor looks (panes, doors, walls)
     bool upperDrawnOver(double x, double y) const;      // building at (x, y) has its upper floor drawn for real
+    struct WallMeshBuilder;
+    void appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floorHoles, const std::vector<IRect>& ceilHoles) const;
+    void wallLook(size_t i, w3d::Mat& mat, uint32_t& rgb) const;
+    void appendWorldWall(w3d::MeshData& m, size_t i) const;
+    void appendWorldOpenings(w3d::MeshData& m) const;
+    void appendCeilingLights(w3d::MeshData& m, const std::vector<IRect>& ceilHoles) const;
+    void appendAdjacentFloors(w3d::MeshData& m) const;
     void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
     void addAtmosphere(w3d::MeshData& m) const;
     void addFacadeDetail(w3d::MeshData& m, size_t wall, uint32_t rgb, float top, bool storey) const;
     int outdoorFace(size_t wall) const;   // which face is out of doors: +1 the high side, -1 the low side, 0 neither or both
     void buildDynamicMesh(w3d::MeshData& m) const;  // doors
     uint64_t worldSignature() const;
+    void fillWorldCamera(w3d::View& v) const;
     void fillWorldView(w3d::View& v) const;
     void drawWallColumn(int ray, int horizon, double ex, double ey);
     void drawDoorColumn(int i, int horizon, double ex, double ey, double rayAngle, const RayHit& hit, const LowHits& low,
@@ -1117,6 +1191,7 @@ private:
                       int clipY0 = 0, int clipY1 = cfg::HEIGHT);
     int capRgb(int wallIdx, int wx, int wy) const;
     void restoreNearer(Canvas& g, double x0, double y0, double x1, double y1, double depth, bool otherFloor = false);
+    void appendWorldEffects(w3d::MeshData& mesh) const;
     void drawParticles(Canvas& g) const;
 public:
     // Height on screen a wall-high thing at this depth would have. Grows like the walls do all the way in, so a
@@ -1127,11 +1202,33 @@ public:
     // Does a soldier's body (middle at screenX, feet at feetY, this tall) reach into the round scope window of radius lensR?
 private:
     void drawFireballs(Canvas& g) const;
-    void drawSmoke(Canvas& g) const;   // the smoke clouds, as puffs in the sprite pass, and a grey veil from inside one
+    void drawSmoke(Canvas& g) const;
+    void drawSmokeVeil(Canvas& g) const;
     void drawThirdPersonPlayer(Canvas& g);
     void drawGrenades(Canvas& g) const;
     void drawItemDrops(Canvas& g) const;
     void drawDoorHints(Canvas& g) const;
+    void drawDoorHintAt(Canvas& g, int idx, int x, int y) const;
+    void drawWorldInteractionHints(Canvas& g) const;
+    // C09a/C09e (OGRE frame, GameActorRender.cpp): legacy drawOneEnemy's awareness mark over each living soldier on
+    // this floor and a sniper's scope glint, placed through the world camera (w3d::project). Only soldiers the walls
+    // leave partly in sight (partlyVisible, as drawEnemies), never one on another floor.
+    struct WorldActorMark {
+        const Enemy* enemy = nullptr;
+        double x = 0, top = 0, bodyH = 0;   // screen x over his head, the marker's top, his height on screen (pixels)
+        bool glint = false;                 // a sniper taking aim: his scope at (gx, gy)
+        double gx = 0, gy = 0, aim = 0;     // aim: how far the aim has built (0..1)
+    };
+    void worldActorMarks(const w3d::View& view, std::vector<WorldActorMark>& out) const;
+    void drawWorldActorMarks(Canvas& g) const;
+    // C06a: whether the gun or blade in hand covers this screen pixel (the OGRE HUD draws over the first-person pass,
+    // so marks the gun would hide in legacy are skipped). A coverage mask made at most once a frame, on first use.
+    bool heldItemCovers(double x, double y) const;
+    mutable m3::RasterOut heldCover_;
+    mutable double heldCoverStamp_ = -1;
+    mutable bool heldCoverAny_ = false;
+    // The glint (and the faint laser towards you) of a sniper's scope at (gx, gy); size from his height on screen.
+    void drawSniperGlint(Canvas& g, double gx, double gy, double bodyH, double aim) const;
 
     // ---- GameActorRender.cpp (partlyVisible and glassOnRay: GameView.cpp) ----
     bool partlyVisible(Vec2 from, double x, double y) const;
@@ -1139,6 +1236,9 @@ private:
     // car's cabin with its windows in, or a window pane still in its frame. 0 for none, else the glass colour
     // (0xRRGGBB) with its opacity (0..255) in the top byte. `only`: the walls to look at (all when null).
     uint32_t glassOnRay(double dx, double dy, double dz, double maxDist, const std::vector<int>* only = nullptr) const;
+    // The same from a given eye (eye() and its height cost a free-space search each; E06a asks once per effect).
+    uint32_t glassOnRayFrom(Vec2 e, double eyeZ, double dx, double dy, double dz, double maxDist,
+                            const std::vector<int>* only) const;
     // Tints the pixels of a soldier drawn at (wx, wy) that are seen through such glass (rgba: the rasterised figure).
     void tintBehindGlass(std::vector<uint32_t>& rgba, int x0, int y0, int w, int h, const m3::Camera& cam, double tilt,
                          double wx, double wy) const;
@@ -1185,7 +1285,7 @@ private:
     void drawGunVignette(Canvas& g) const;
 
     // ---- GameHud.cpp ----
-    void drawHUD(Canvas& g);
+
     void drawStatusCard(Canvas& g);
     void drawNoiseMeter(Canvas& g);
     void drawMinimap(Canvas& g) const;
@@ -1371,6 +1471,11 @@ private:
     // The held gun's last build and the parameters it was built from (heldGun, GameViewmodel.cpp).
     mutable gunmodel::Result heldGun_;
     mutable std::vector<uint8_t> heldGunKey_, gunKeyScratch_;
+    mutable heldgun::Mesh heldMesh_;          // heldGun_ as GPU triangles (C06c: rebuilt with it)
+    mutable bool heldMeshValid_ = false;
+    mutable heldgun::Mesh meleeMesh_;         // the melee weapon in hand as GPU triangles
+    mutable std::vector<uint8_t> meleeMeshKey_;
+    bool heldOnGpu_ = false;                  // drawHUD on the OGRE path: the first-person pass draws the 3D items
     mutable bool heldGunValid_ = false;   // drawEnemies: soldiers no further than this get close-up detail
     int lpvoStep = 2;    // the LPVO's power: starts at the low end (2: no zoom), the wheel turns it up
     int throwKind = 0;
@@ -1449,6 +1554,24 @@ private:
     std::vector<float> groundDepth;   // depth of the pixels pixDepth leaves open because they show this floor's ground
     mutable std::vector<float> floorDepth;   // pixDepth with the ground in it: hides a soldier on another floor
     mutable std::vector<const Enemy*> gpuSoldierActors; // live soldiers already drawn into the GPU world frame
+    // The soldiers a GPU world draws this frame (GameWorld3D.cpp): enemies within reach and, in third person, the
+    // player. With skins, each is a bone palette in `actors` and its rifle goes into `dynamic`; without, the whole
+    // CPU-posed model goes into `dynamic`. Each enemy drawn is listed in gpuSoldierActors.
+    // bodies (C04, OGRE only): dead enemies lying in their ragdolls are skinned along it too.
+    void appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins, double reach = 850.0,
+                        bool bodies = false) const;
+    // C10: soldiers on another floor (C09d) are drawn only this near; each is a full skinned body, and through the
+    // floors and walls between, little of a far one shows.
+    static constexpr double kOtherFloorReach = 1500;
+    // C10: the ocular's radius on screen while scoped (drawScopeReadouts sets its readouts just outside it); the scope
+    // housing hides the world, and so the marks, beyond it.
+    static constexpr double kScopeOcularRadius = 170;
+    // C10b: every look a soldier of this game can wear (the enemies on all floors, and each type and variant a
+    // reinforcement can bring), each also with the skin white of a hit flash; handed to the sink once per level.
+    std::vector<std::array<float, 18>> soldierLooks() const;
+    int soldierWarmLevel_ = -1;
+    const void* soldierWarmSink_ = nullptr;
+    std::vector<w3d::SkinActor> skinScratch_;   // syncDynamicMesh: the soldiers sent to the sink this frame
     mutable bool floorDepthFresh = false;
     const float* depthFor(bool otherFloor) const;   // pixDepth, or floorDepth for a soldier on another floor
     std::unique_ptr<w3d::WorldRenderer> gpu;

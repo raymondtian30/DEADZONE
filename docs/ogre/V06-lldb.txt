@@ -1,0 +1,44 @@
+(lldb) target create "build/tests"
+Current executable set to '/Users/raymond/Downloads/FPS Game 10.23.45 AM/build/tests' (arm64).
+(lldb) command source -s 0 'build/v06/lldb.cmds'
+Executing commands in '/Users/raymond/Downloads/FPS Game 10.23.45 AM/build/v06/lldb.cmds'.
+(lldb) breakpoint set -n ma_context_init
+Breakpoint 1: where = tests`ma_context_init, address = 0x00000001000f95dc
+(lldb) breakpoint set -n ma_device_init
+Breakpoint 2: where = tests`ma_device_init, address = 0x00000001000fa9c8
+(lldb) breakpoint set -n ma_engine_init
+Breakpoint 3: where = tests`ma_engine_init, address = 0x00000001001348c4
+(lldb) breakpoint set -n AudioComponentInstanceNew
+Breakpoint 4: where = AudioToolboxCore`AudioComponentInstanceNew, address = 0x00000001832b82cc
+(lldb) breakpoint set -n AudioObjectGetPropertyData
+Breakpoint 5: where = CoreAudio`AudioObjectGetPropertyData, address = 0x0000000183651890
+(lldb) breakpoint set -n MTLCreateSystemDefaultDevice
+Breakpoint 6: where = Metal`MTLCreateSystemDefaultDevice, address = 0x000000018cb888f0
+(lldb) breakpoint set -n CGLChoosePixelFormat
+Breakpoint 7: where = OpenGL`CGLChoosePixelFormat, address = 0x0000000226256360
+(lldb) breakpoint list
+Current breakpoints:
+1: name = 'ma_context_init', locations = 1
+  1.1: where = tests`ma_context_init, address = tests[0x00000001000f95dc], unresolved, hit count = 0 
+
+2: name = 'ma_device_init', locations = 1
+  2.1: where = tests`ma_device_init, address = tests[0x00000001000fa9c8], unresolved, hit count = 0 
+
+3: name = 'ma_engine_init', locations = 1
+  3.1: where = tests`ma_engine_init, address = tests[0x00000001001348c4], unresolved, hit count = 0 
+
+4: name = 'AudioComponentInstanceNew', locations = 1
+  4.1: where = AudioToolboxCore`AudioComponentInstanceNew, address = AudioToolboxCore[0x00000001832b82cc], unresolved, hit count = 0 
+
+5: name = 'AudioObjectGetPropertyData', locations = 1
+  5.1: where = CoreAudio`AudioObjectGetPropertyData, address = CoreAudio[0x0000000183651890], unresolved, hit count = 0 
+
+6: name = 'MTLCreateSystemDefaultDevice', locations = 1
+  6.1: where = Metal`MTLCreateSystemDefaultDevice, address = Metal[0x000000018cb888f0], unresolved, hit count = 0 
+
+7: name = 'CGLChoosePixelFormat', locations = 1
+  7.1: where = OpenGL`CGLChoosePixelFormat, address = OpenGL[0x0000000226256360], unresolved, hit count = 0 
+
+(lldb) process launch -o build/v06/tests.log
+Process 95392 launched: '/Users/raymond/Downloads/FPS Game 10.23.45 AM/build/tests' (arm64)
+Process 95392 exited with status = 0 (0x00000000)

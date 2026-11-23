@@ -1,0 +1,113 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+
+#include "core/Inventory.h"
+#include "effects/Effects.h"
+#include "entities/Entities.h"
+#include "gfx/WorldBillboard.h"
+#include "world/Door.h"
+
+namespace worldsprites {
+// Shared with the existing dynamic door submission.
+void doors(w3d::MeshData& mesh, const std::vector<Door>& doors, float floorZ);
+
+inline float fuseLight(const Grenade& g, double time) {
+    if (g.kind == loadout::UTIL_SMOKE) return 0;
+    if (g.kind == loadout::UTIL_FLASH) return g.fuse < 0.35 ? 0.8f : 0;
+    if (g.kind == loadout::UTIL_DECOY) return g.fuse <= 0 && std::sin(time * 14) > 0 ? 1 : 0;
+    return g.fuse < 0.8 ? (std::sin(time * 28) > 0 ? 1 : 0) : (std::sin(time * 8) > 0.6 ? 0.8f : 0);
+}
+
+// C08: a thrown utility tumbles end over end while airborne at the legacy sprite's rate (9 rad/s) about an axis fixed
+// at the throw, and eases back upright over about 0.15 s once it rests (on the ground or on a prop's top: the
+// trajectory preview's rest test). Advanced with the flight (Game::stepGrenadeBody).
+inline bool resting(const Grenade& g, double ground) {
+    return g.h <= ground + 0.01 && std::fabs(g.vh) < 0.2 && std::hypot(g.vx, g.vy) < 3;
+}
+
+inline void spinStep(Grenade& g, double ground, double dt) {
+    if (!g.spinAxisSet) {
+        g.spinHeading = std::atan2(g.vy, g.vx);
+        g.spinAxisSet = true;
+    }
+    if (!resting(g, ground)) {
+        g.spin += 9 * dt;
+        return;
+    }
+    const double twoPi = 6.283185307179586;
+    const double d = std::round(g.spin / twoPi) * twoPi - g.spin;
+    const double step = 3.141592653589793 / 0.15 * dt;
+    g.spin += std::max(-step, std::min(step, d));
+}
+
+inline double tumble(const Grenade& g) { return g.spin; }
+
+// The body turned by `roll` about its middle, round the level axis across `heading` (the way it flies), so it
+// tumbles forward. The fuse light stays a camera-facing card, placed on the turned top.
+inline void utility(w3d::MeshData& m, float x, float y, float z, int kind, double yaw, float blink, double roll = 0,
+                    double heading = 0) {
+    const bool frag = kind == loadout::UTIL_FRAG;
+    const uint32_t colour = frag ? 0x4e5938 : kind == loadout::UTIL_FLASH ? 0xa7a8a2 :
+                            kind == loadout::UTIL_DECOY ? 0x52583b : 0x747b72;
+    const size_t first = m.v.size();
+    if (frag) m.ellipsoid(x, y, z + 4, 3.8f, 3.8f, 4, 10, 6, colour, w3d::kPlastic);
+    else m.cylinder(x, y, z, z + 8, 3, 10, colour, w3d::kPlastic);
+    m.cylinder(x, y, z + 3, z + 4, frag ? 3.9f : 3.1f, 10,
+               kind == loadout::UTIL_SMOKE ? 0xdee0da : 0x32362e, w3d::kPlastic);
+    m.cylinder(x, y, z + 7.8f, z + 9.5f, 1.6f, 8, 0x45483d, w3d::kPlastic);
+    // Rodrigues rotation about the axis (-sin h, cos h, 0) through the body's middle.
+    const double ax = -std::sin(heading), ay = std::cos(heading), c = std::cos(roll), s = std::sin(roll);
+    const float cz = z + 4.75f;
+    auto turn = [&](float& px, float& py, float& pz) {
+        const double vx = px, vy = py, vz = pz, d = ax * vx + ay * vy;
+        const double kx = ay * vz, ky = -ax * vz, kz = ax * vy - ay * vx;   // axis x v
+        px = float(vx * c + kx * s + ax * d * (1 - c));
+        py = float(vy * c + ky * s + ay * d * (1 - c));
+        pz = float(vz * c + kz * s);
+    };
+    float tx = 0, ty = 0, tz = 9.5f - 4.75f;
+    if (roll != 0) {
+        for (size_t i = first; i < m.v.size(); ++i) {
+            w3d::Vert& v = m.v[i];
+            float px = v.x - x, py = v.y - y, pz = v.z - cz;
+            turn(px, py, pz);
+            v.x = x + px;
+            v.y = y + py;
+            v.z = cz + pz;
+            turn(v.nx, v.ny, v.nz);
+        }
+        turn(tx, ty, tz);
+    }
+    if (blink > 0)
+        w3d::billboard(m, x + tx, y + ty, cz + tz, 2, 1.5f, yaw, kind == loadout::UTIL_FLASH ? 0xffffdd : 0xff4528, blink);
+}
+
+inline void append(w3d::MeshData& m, const std::vector<ItemDrop>& drops, const std::vector<Grenade>& grenades,
+                   float floorZ, double yaw, double time) {
+    for (const ItemDrop& it : drops) {
+        const float x = it.x, y = it.y, z = floorZ;
+        switch (static_cast<inv::Kind>(it.kind)) {
+        case inv::Kind::Mag:
+            m.box(x-4, y-2, z, x+4, y+2, z+3, 0x303238, w3d::kPlastic, 0, false);
+            m.box(x-3.6f, y-1.3f, z+3, x-1, y+1.3f, z+3.7f, 0xbea046, w3d::kPlastic);
+            break;
+        case inv::Kind::Box:
+            m.box(x-5, y-4, z, x+5, y+4, z+5, 0x54603a, w3d::kPlastic, 0, false);
+            m.box(x-5.1f, y-4.1f, z+3, x+5.1f, y+4.1f, z+4, 0xd2be5a, w3d::kPlastic);
+            break;
+        case inv::Kind::Medkit:
+            m.box(x-5, y-4, z, x+5, y+4, z+4, 0xeeeeec, w3d::kPlastic, 0, false);
+            m.box(x-1, y-3, z+4, x+1, y+3, z+4.2f, 0xc81e1e, w3d::kPlastic);
+            m.box(x-3, y-1, z+4, x+3, y+1, z+4.25f, 0xc81e1e, w3d::kPlastic);
+            break;
+        default:
+            utility(m, x, y, z, it.util, yaw, 0);
+        }
+    }
+    for (const Grenade& g : grenades)
+        utility(m, g.x, g.y, floorZ + float(g.h * cfg::WALL_WORLD_HEIGHT), g.kind, yaw, fuseLight(g, time),
+                tumble(g), g.spinHeading);
+}
+}

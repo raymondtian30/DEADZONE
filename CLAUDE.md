@@ -2,7 +2,7 @@
 
 **Every Claude working on this repo follows this file**: every Claude Code session (CLI, desktop, web, IDE), every subagent and every teammate. When you start a subagent or hand work to another Claude, tell it to read and follow `CLAUDE.md` first.
 
-A first-person shooter in C++17 + raylib: a CPU raycaster (walls, floors, sprites are software-rendered into `worldPx`, then drawn through a raylib canvas), procedural maps, stealth AI with hearing and sight, destructible props, civilians, stages, floors and basements.
+A first-person shooter in C++17 + raylib: a CPU raycaster (walls, floors, sprites are software-rendered into `worldPx`, then drawn through a raylib canvas), procedural maps, stealth AI with hearing and sight, destructible props, stages, floors and basements.
 
 ## Build, test, run
 

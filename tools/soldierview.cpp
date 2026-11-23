@@ -2,6 +2,8 @@
 // a few seconds of standing still, with the game's own software rasteriser (no window needed).
 //
 //   make soldierview && build/soldierview out.png [yaw]
+//
+// The poses, look and layout are game/SoldierSheet.h, shared with the OGRE port (`fpsgame-ogre --soldierview`, V08).
 
 #include <cmath>
 #include <cstdio>
@@ -9,86 +11,40 @@
 #include <string>
 #include <vector>
 
-#include "game/Game.h"
+#include "game/SoldierSheet.h"
 #include "gfx/Raster3D.h"
 #include "raylib.h"
 
 int main(int argc, char** argv) {
+    using namespace soldiersheet;
     SetTraceLogLevel(LOG_WARNING);
     const std::string path = argc > 1 ? argv[1] : "soldiers.png";
     const double yaw = argc > 2 ? std::atof(argv[2]) : 1.5708;   // default: side on, walking to the right
-    const int cols = 8, rows = 5, cw = 180, ch = 250;
-    const int W = cols * cw, H = rows * ch;
+    const int W = kWidth, H = kHeight;
     std::vector<uint32_t> img(static_cast<size_t>(W) * H);
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) {
-            const int g = 150 + ((y / ch) & 1) * 12;
-            img[static_cast<size_t>(y) * W + x] = 0xFF000000u | static_cast<uint32_t>(g + 10) << 16 | static_cast<uint32_t>(g + 4) << 8 | static_cast<uint32_t>(g);
-        }
-    }
-
-    SoldierLook soldier{RGBA(120, 112, 84), RGBA(84, 78, 58), RGBA(110, 104, 80), RGBA(96, 90, 66), RGBA(104, 98, 74),
-                        RGBA(52, 50, 44), RGBA(198, 150, 112)};
-
-    for (int r = 0; r < rows; r++) {
-        for (int c = 0; c < cols; c++) {
-            SoldierPose p;
-            SoldierLook lk = soldier;
-            const double t = static_cast<double>(c) / cols;   // fraction of a gait cycle
-            switch (r) {
-                case 0:   // patrol walk, rifle at low ready
-                    p.walk = t * 2 * 3.14159265;
-                    p.speed01 = 82 / 120.0;
-                    p.run = runBlend(82);
-                    p.idle = 3.0;
-                    break;
-                case 1:   // running, rifle carried
-                    p.walk = t * 2 * 3.14159265;
-                    p.speed01 = 1;
-                    p.run = runBlend(178);
-                    p.idle = 3.0;
-                    break;
-                case 2:   // running with the rifle shouldered
-                    p.walk = t * 2 * 3.14159265;
-                    p.speed01 = 1;
-                    p.run = runBlend(178);
-                    p.raise = 1;
-                    p.idle = 3.0;
-                    break;
-                case 3:   // running unarmed
-                    p.walk = t * 2 * 3.14159265;
-                    p.speed01 = 1;
-                    p.run = runBlend(178);
-                    p.armed = false;
-                    break;
-                default:   // standing still for 24 seconds: breathing, sway, weight shifting from leg to leg
-                    p.idle = c * 3.0;
-                    p.raise = c >= 4 ? 1 : 0;
-                    break;
-            }
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) img[static_cast<size_t>(y) * W + x] = background(y);
+    for (int r = 0; r < kRows; r++) {
+        for (int c = 0; c < kCols; c++) {
             m3::Xform xf;
             xf.r = m3::Mat3::rotY(yaw);
-            xf.t = {0, 0, 3.0};
+            xf.t = {0, 0, kDistance};
             m3::Camera cam;
-            cam.f = 200 * 3.0;
-            cam.cx = c * cw + cw / 2.0;
-            cam.cy = r * ch + ch - 22;
+            cam.f = kFocal;
+            cam.cx = c * kCellW + kCellW / 2.0;
+            cam.cy = r * kCellH + kGround;
             cam.nearZ = 0.1;
             m3::Light light;
             light.dir = {-0.45, 0.75, -0.5};
             light.ambient = 0.5;
             m3::RasterOut out;
-            if (!m3::rasterize(buildSoldierModel(p, lk, 2), xf, cam, light, W, H, nullptr, 1.0, out)) {
-                continue;
-            }
+            if (!m3::rasterize(buildSoldierModel(pose(r, c), look(), 2), xf, cam, light, W, H, nullptr, 1.0, out)) continue;
             for (int y = 0; y < out.h; y++) {
                 for (int x = 0; x < out.w; x++) {
                     const uint32_t s = out.rgba[static_cast<size_t>(y) * out.w + x];
                     const uint32_t a = s >> 24;
                     const int X = out.x0 + x, Y = out.y0 + y;
-                    if (a == 0 || X < 0 || Y < 0 || X >= W || Y >= H) {
-                        continue;
-                    }
+                    if (a == 0 || X < 0 || Y < 0 || X >= W || Y >= H) continue;
                     uint32_t& d = img[static_cast<size_t>(Y) * W + X];
                     uint32_t res = 0xFF000000u;
                     for (int k = 0; k < 24; k += 8) {
@@ -98,12 +54,9 @@ int main(int argc, char** argv) {
                     d = res;
                 }
             }
-            // The ground line, so lifted feet and sinking hips show.
-            for (int x = c * cw + 10; x < (c + 1) * cw - 10; x++) {
-                img[static_cast<size_t>(r * ch + ch - 22) * W + x] = 0xFF303030u;
-            }
         }
     }
+    groundLines(img);
     Image im{};
     im.data = img.data();
     im.width = W;

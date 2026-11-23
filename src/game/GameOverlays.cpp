@@ -30,11 +30,9 @@ void Game::drawFlashOverlay(Canvas& g) const {
 void Game::applyVignette(Canvas& g) const {
     constexpr int rings = 24;
     constexpr int segments = 128;
-    // Down the sights the dark edge closes in and gets stronger.
-    const double aim = thirdPerson ? 0.0 : ads01;
-    const double r0 = 0.62 - 0.24 * aim;
-    const double r1 = 1.38 - 0.25 * aim;
-    const double maxAlpha = 120 + 70 * aim;
+    double r0, r1, maxAlpha;
+    screenVignette(r0, r1, maxAlpha);
+    maxAlpha *= 255;
     constexpr double rMax = 1.45;  // past the screen corners (sqrt 2)
 
     auto alphaAt = [&](double r) {
