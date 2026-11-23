@@ -1383,3 +1383,7 @@ The three review tools have OGRE ports in build/fpsgame-ogre (--gunview, --soldi
 ## V08b · Gun viewer on OGRE matches all 90 legacy views · 2026-11-23
 
 All 90 gun views: identical printed lines, outline IoU 0.983-1.000 (median 1.000), gun brightness within 0.15 levels; OGRE lacks the per-pixel surface grain (C06 limit). [Record](docs/ogre/V08-tools.md).
+
+## V08c · Soldier viewer on OGRE: same sheet with the game's GPU-skinned soldier · 2026-11-23
+
+Same layout, poses, facing, ground line and scale (205 vs 195-200 px); the figure is OGRE's GPU-skinned body as the game draws it, outline IoU 0.39-0.73 per cell. [Record](docs/ogre/V08-tools.md).
