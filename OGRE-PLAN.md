@@ -399,7 +399,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V04a** Repair (from V04j/k): the Metal Canvas blends in display values, as legacy (menus and the backpack were 1.27–1.74 x legacy's luma).
   - [x] **V04b** F1 · Stair transition.
   - [x] **V04c** F2 · Floor occlusion.
-  - [ ] **V04d** T1 · Window pane.
+  - [x] **V04d** T1 · Window pane.
   - [ ] **V04e** T2 · Smoke and cover.
   - [ ] **V04f** C1 · Live soldier.
   - [ ] **V04g** C2 · Ragdoll.

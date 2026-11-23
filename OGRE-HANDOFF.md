@@ -1281,3 +1281,7 @@ Stills on both renderers (F1-stairs, F1-floor): Same stairwell on both: treads r
 ## V04c · F2 · Floor occlusion · 2026-11-23
 
 Stills on both renderers (F2-floor-enemy): The `--floor --frame-enemy` still matches on both, but on this seed no soldier is in frame through the opening, so the still does not show the occlusion itself (A09: record another seed on the baseline if needed). Automated: `a_floor_hides_a_soldier_on_another_floor_but_not_one_on_it`; the OGRE fixture `--other-floor-soldier-check` (C-phase) exits 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04d · T1 · Window pane · 2026-11-23
+
+Stills on both renderers (T1-outside, T1-shatter): The two-storey building, its frames, sills and panes match on both renderers, intact and after `--shatter`; at this framing the opened panes read the same on both. Automated: `gpu_world_mesh_opens_broken_window_panes`, `right_at_a_window_a_round_aimed_a_little_up_or_down_still_breaks_the_glass`; `--glass-check` exits 0. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
