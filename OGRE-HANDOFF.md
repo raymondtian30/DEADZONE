@@ -1420,3 +1420,7 @@ V13 arch #1 (P1): any two-argument launch (`--seed 5`, `--screenshot out.png`) b
 ## V14b · Bundle and packaging fixes · 2026-11-23
 
 Bundle mode decided from the executable (Contents/MacOS next to Resources/assets; DEADZONE_DEV=1 overrides), not the working directory; relative outputs made absolute after an optional `--renderer NAME` and for diagnostic modes; `--classic`/`--renderer legacy` refused in the bundle; Info.plist minimum macOS read from the binaries with vtool (26.0: brew and OGRE target the host; arm64 only) plus CFBundleShortVersionString; `--lensview --scale` clamped to 0.1–4; `make ogre` runs `ogre_glsl_pieces.py --check`. Checked: packaged binary run from the repo (which has assets/) still loads the bundle plugin; `--renderer ogre --fog-check build/v14/bfog` writes to the repo, not Resources.
+
+## V14c · Texture cache written atomically · 2026-11-23
+
+OgreWorld writes each cache PNG to a per-process temporary name and renames it into place. Two instances (`--fog-check` and `--wet-check`) run in parallel: both exit 0, no temporary files left.

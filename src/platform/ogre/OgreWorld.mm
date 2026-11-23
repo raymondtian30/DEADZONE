@@ -1,4 +1,5 @@
 #include "OgrePaths.h"
+#include <unistd.h>
 #include "OgreWorld.h"
 
 #include "FirstPerson.h"
@@ -147,13 +148,24 @@ void OgreWorld::makeSky() {
     skyItem_->setVisible(false);
 }
 
+// V14c: a cache file is written under a name of its own and renamed into place, so another running instance (two
+// capture runs share the cache) never reads a half-written PNG.
+static bool writeCached(const std::string& path, const platform::Image& image) {
+    const std::string tmp = path + ".tmp" + std::to_string(::getpid());
+    if (!platform::StbImages().writePng(tmp, image)) return false;
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) std::filesystem::remove(tmp, ec);
+    return !ec;
+}
+
 std::string OgreWorld::paintedPhoto(const std::string& material) {
     const std::string file = material + "_painted.png";
     const std::string path = ogrepaths::textureCache() + "/" + file;
     if (auto image = platform::StbImages().decode("assets/textures/" + material + "_color.png")) {
         platform::Image grey{image->width, image->height,
                              matimages::paintedAlbedo(image->pixels.data(), size_t(image->width) * image->height)};
-        if (!platform::StbImages().writePng(path, grey))
+        if (!writeCached(path, grey))
             std::fprintf(stderr, "OgreWorld: could not write %s\n", path.c_str());
     }
     return file;
@@ -168,7 +180,7 @@ static void bindProcedural(Ogre::HlmsPbsDatablock* db, w3d::Mat mat, const Ogre:
     w3d::procedural::generate(mat, albedo.pixels.data(), normal.pixels.data());
     auto bind = [&](Ogre::PbsTextureTypes slot, const char* suffix, const platform::Image& image) {
         std::string file = std::string("dz_proc_") + w3d::kMatName[mat] + suffix + ".png";
-        if (!platform::StbImages().writePng(ogrepaths::textureCache() + "/" + file, image))
+        if (!writeCached(ogrepaths::textureCache() + "/" + file, image))
             throw std::runtime_error("Could not write procedural texture " + file);
         db->setTexture(slot, file, &sampler);
     };
