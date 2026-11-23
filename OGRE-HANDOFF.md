@@ -1309,3 +1309,7 @@ Stills on both renderers (W2-hip, W2-aim, W2-aim-fire): Hip and aimed framing ma
 ## V04j · U1 · Menu tabs and pointer · 2026-11-23
 
 Stills on both renderers (U1-tab0, U1-tab1, U1-tab2, U1-tab3): Map, Loadout, Character and Gunsmith panels and their highlighted tabs agree on both. Automated: `build/uitests` (menus) is outside the split target and was not part of V05. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V04k · U2 · Backpack round trip · 2026-11-23
+
+Stills on both renderers (U2-pack): Same backpack screen, slots, counts and buttons on both. Automated: `backpack_belt_slots_take_equip_unequip_swap_and_drop`, `pack_capacity_and_sanitize`, `dropped_backpack_items_land_on_the_floor_and_can_be_picked_up`. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).

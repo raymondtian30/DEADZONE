@@ -114,3 +114,11 @@ encoded once the Canvas pass switches `GL_FRAMEBUFFER_SRGB`. So GL keeps F06b's 
 | Stills | `U1-tab0`: luma 0.995, edges 0.987; `U1-tab1`: luma 0.995, edges 0.993; `U1-tab2`: luma 0.999, edges 0.977; `U1-tab3`: luma 0.994, edges 0.993. Map, Loadout, Character and Gunsmith panels and their highlighted tabs agree on both. Failed first at 1.52–1.74 x legacy's luma; passes after V04a. |
 | Automated | `build/uitests` (menus) is outside the split target and was not part of V05. |
 | Interactive / listening | Clicking the four tab labels at this display scale: **Unexercised**: needs the owner in the running game. |
+
+## V04k · U2 · Backpack round trip
+
+| | |
+| --- | --- |
+| Stills | `U2-pack`: luma 1.0, edges 1.0. Same backpack screen, slots, counts and buttons on both. Failed first at 1.27 x legacy's luma; passes after V04a (1.000). |
+| Automated | `backpack_belt_slots_take_equip_unequip_swap_and_drop`, `pack_capacity_and_sanitize`, `dropped_backpack_items_land_on_the_floor_and_can_be_picked_up`. |
+| Interactive / listening | Moving a spare utility to the belt, closing and reopening: **Unexercised**: needs the owner in the running game. |
