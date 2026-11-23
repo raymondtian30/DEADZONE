@@ -384,7 +384,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
 
 - [x] **V01** Add a capture runner that preserves the A03 flags → small dry run produces manifest-linked images and failure exit codes. `tools/ogre_capture.py`, [record](docs/ogre/V01-capture-runner.md).
 - [x] **V02** Add baseline/candidate comparison reports → alignment differences are visible and intentional changes can be annotated. `tools/ogre_compare.py`, [record](docs/ogre/V02-comparison-reports.md).
-- [ ] **V03 — repeat per small A07 batch** Run and inspect the 108 world cases → each case has a pass/fail/disposition, not just an image diff score. [Record](docs/ogre/V03-world-cases.md).
+- [x] **V03 — repeat per small A07 batch** Run and inspect the 108 world cases → each case has a pass/fail/disposition, not just an image diff score. [Record](docs/ogre/V03-world-cases.md).
   - [x] **V03a** Layout 0 (Compound).
   - [x] **V03b** Layout 1 (Warehouse).
   - [x] **V03c** Layout 2 (Office).
@@ -394,7 +394,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
   - [x] **V03g** Layout 6 (Refinery).
   - [x] **V03h** Layout 7 (Border).
   - [x] **V03i** Layout 8 (Complex).
-  - [ ] **V03j** Repair (from V03e): walls in shade are darker on OGRE than on legacy at every time of day (harbor near wall 100 vs 117 of 255 by day, 8.8 vs 16 in night-storm), while floors and sky match; `layout4-harbor-night-storm` falls to luma 0.763. Find the ambient/shade difference on vertical faces and bring the case inside A10 V3's +-20 %, then recapture layout 4 and re-check the other outdoor night cases. Diagnosis so far in the handoff (V03j notes): by day the gap is OGRE's sun shadow on walls legacy leaves lit; at night the ambient, moon and hemisphere terms are ruled out.
+  - [x] **V03j** Repair (from V03e): walls lit only by the sky were darker on OGRE (harbor night-storm luma 0.763). Cause: F04a linearised legacy's light with x^2.2 under an exact-sRGB target, a quarter dark near black. F04a now forms albedo x light in display values and decodes it exactly: all 108 cases 0.903–1.026, none flagged. By day OGRE's sun shadow on walls legacy leaves lit remains (W09, inside +-20 %).
 - [ ] **V04 — repeat per A09 behavior fixture** Exercise gameplay, input, collision and audio → observed outcomes recorded separately from automated checks. [Record](docs/ogre/V04-behavior-fixtures.md).
   - [x] **V04a** Repair (from V04j/k): the Metal Canvas blends in display values, as legacy (menus and the backpack were 1.27–1.74 x legacy's luma).
   - [x] **V04b** F1 · Stair transition.

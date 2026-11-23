@@ -189,3 +189,33 @@ Frames, manifests and reports are under `build/v03/` (not committed); each batch
 | `layout8-complex-night-fog` | 0.995 | 0.966 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
 | `layout8-complex-night-rain` | 0.993 | 0.968 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
 | `layout8-complex-night-storm` | 0.99 | 0.961 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 2 %. |
+
+## V03j · Repair: walls lit by the sky alone
+
+`layout4-harbor-night-storm` failed V03e (luma 0.763); every outdoor night case leaned the same way (0.83–0.92).
+Measured by switching terms off in both shaders (local experiments, not committed), harbor night-clear, near wall
+(of 255):
+
+| Output | Legacy | OGRE before |
+| --- | ---: | ---: |
+| albedo x 0.3 | 42.7 | 39.3 |
+| albedo x ambient x 0.62 | 25.6 | 20.1 |
+| full | 30.4 | 25.0 |
+
+The light model matched; the colour maths did not. F04a gave `albedo_linear x light^2.2`, and the frame's target
+encodes exact sRGB. The two curves part near black (display 0.1 comes back as 0.073), so dim surfaces, walls under
+the night sky most, lost up to a quarter. F04a (`DeadzoneWorld_piece_ps.metal`, GLSL regenerated) now forms legacy's
+product in display values, `toLinear(toDisplay(albedo) x (ambient + sun + lamps))`, and adds the difference from what
+PBS added as before.
+
+All 108 cases recaptured on OGRE with `--fixed-step` and compared with V03's legacy frames: luma 0.903–1.026, edges
+matched 0.88–1.0, **0 flagged**. Harbor: night-storm 0.762 to 0.971, night-clear 0.837 to 0.966, night-rain 0.832 to
+0.974; the complex's interiors stay at 0.998–1.005. Lowest now `layout4-harbor-day-fog` (0.903): by day OGRE's sun
+shadow lies on walls legacy's softer shadow leaves lit (with shadows switched off the far wall matched legacy to 0.01
+levels), the W09 difference listed at the top, inside +-20 %.
+
+OGRE fixtures after the change, all exit 0: `--light-check`, `--light-shadow-check`, `--instance-light-check`,
+`--wet-check`, `--fog-check`, `--glass-check`, `--glow-check`, `--sky-check`, `--rain-check`, `--ramp-check`,
+`--transparency-check`, `--viewmodel-check`, `--gun-check`, `--effects-check`, `--soldier-check`, `--lens-check`.
+`tools/ogre_glsl_pieces.py --check` passes.
+

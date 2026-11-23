@@ -49,7 +49,7 @@ named child blocks rather than silently extending the task.
 
 ## Next execution block
 
-W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02, V03a–i, V04a–m, V05 and V06 are complete. Open: V03j (repair: shaded walls darker on OGRE; diagnosis in the V03j notes), and the parents V03 (until V03j) and V04 (its interactive and listening parts are unexercised and need the owner in the running game). Next eligible: V03j, then V07.
+W12 (a–d) and W13 (a–d) are complete, so the W phase is done. E01–E08 (with E06a), E08a and C01–C10 are complete. In F, F01–F05 (with F04a), F06a, F06b and F07 (with F07a–h) are complete; only F06c remains: deferred by the owner (no Linux machine), tracked in #238. V01, V02, V03a–i, V04a–m, V05 and V06 are complete. V03j and V03 are complete. Open: the parent V04 (its interactive and listening parts are unexercised and need the owner in the running game). Next eligible: V07.
 
 ## Dependency order and review checkpoints
 
@@ -1321,3 +1321,8 @@ Stills on both renderers (none): No still: a listening fixture.. Automated: `pos
 ## V04m · S2 · Rain and volume controls · 2026-11-23
 
 Stills on both renderers (S2-rain): The rainy mission's opening still matches on both (streaks, wet ground, sky). Automated: `rain_and_thunder_hide_footsteps_but_not_gunfire`. Interactive/listening unexercised (owner). [Record](docs/ogre/V04-behavior-fixtures.md).
+
+## V03j · Walls lit by the sky alone · 2026-11-23
+
+Cause found (supersedes the V03j notes above): F04a's `albedo x light^2.2` under the exact-sRGB target is up to a quarter dark near black (legacy albedo x 0.3: 42.7, OGRE 39.3; with ambient only 25.6 vs 20.1). F04a now forms the product in display values and decodes it exactly. All 108 cases: luma 0.903–1.026, none flagged (harbor night-storm 0.762 to 0.971); 16 OGRE fixtures exit 0. By day the W09 sun-shadow difference remains, inside the limit. V03 complete. [Record](docs/ogre/V03-world-cases.md).
+

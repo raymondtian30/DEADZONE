@@ -427,10 +427,14 @@
         float3 ambOut = pow(max(passBuf.ambientUpperHemi.xyz, 0.0), float3(1.0 / 2.2));
         float3 amb = mix(ambOut, passBuf.dzRoomTorch.rgb * dzZone.b, dzZone.r) * (0.62 + 0.38 * nw.y) * dzZone.g * dzAO;
         float3 sun = passBuf.dzSunCol.rgb * ndl * sh;
-        float3 legacySum = dzLinear(max(amb + sun + dzLocal, 0.0));
         float3 pbsSum = float3(pixelData.envColourD) + dzLinear(passBuf.dzSunCol.rgb) * ndl * sh + dzLinear(dzLocal);
         float3 albLin = float3(pixelData.diffuse.xyz) / max(float3(material.kD.xyz), float3(1e-4));
-        outPs_colour0.xyz = midf3_c(max(float3(outPs_colour0.xyz) + albLin * (legacySum - pbsSum), 0.0));
+        // V03j: legacy's colour is albedo x light in display values. Linearising the light with x^2.2 and letting the
+        // target encode exact sRGB is darker near black (display 0.1 comes back as 0.073), which took a quarter off
+        // walls lit only by the night sky (harbor night-storm luma 0.76). Form legacy's product in display values and
+        // decode it exactly instead.
+        float3 legacyLin = dzToLinear(dzToDisplay(albLin) * max(amb + sun + dzLocal, 0.0));
+        outPs_colour0.xyz = midf3_c(max(float3(outPs_colour0.xyz) + legacyLin - albLin * pbsSum, 0.0));
     }
     @end
     @property( hlms_colour && hlms_uv_count1 )
