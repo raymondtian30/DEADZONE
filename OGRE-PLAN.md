@@ -387,7 +387,7 @@ Tracking: [#229](https://github.com/raymondtian30/DEADZONE/issues/229).
 - [ ] **V03 — repeat per small A07 batch** Run and inspect the 108 world cases → each case has a pass/fail/disposition, not just an image diff score. [Record](docs/ogre/V03-world-cases.md).
   - [x] **V03a** Layout 0 (Compound).
   - [x] **V03b** Layout 1 (Warehouse).
-  - [ ] **V03c** Layout 2 (Office).
+  - [x] **V03c** Layout 2 (Office).
   - [ ] **V03d** Layout 3 (Town).
   - [ ] **V03e** Layout 4 (Harbor).
   - [ ] **V03f** Layout 5 (Estate).

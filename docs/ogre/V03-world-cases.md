@@ -56,3 +56,22 @@ Frames, manifests and reports are under `build/v03/` (not committed); each batch
 | `layout1-warehouse-night-fog` | 0.953 | 0.989 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
 | `layout1-warehouse-night-rain` | 0.906 | 0.981 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
 | `layout1-warehouse-night-storm` | 0.878 | 0.974 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 14 %. |
+
+## V03c · Layout 2, Office
+
+[Legacy and OGRE side by side](V03-layout2.jpg) (each pair: legacy left, OGRE right).
+
+| Case | Luma ratio | Edges matched | Shift | Report flags | Result | Disposition |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| `layout2-office-day-clear` | 0.992 | 0.935 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-day-fog` | 0.996 | 0.954 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-day-rain` | 0.991 | 0.982 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-day-storm` | 0.986 | 0.99 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-dusk-clear` | 0.983 | 0.879 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-dusk-fog` | 0.989 | 0.894 | 0, -4 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-dusk-rain` | 0.981 | 0.969 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-dusk-storm` | 0.976 | 0.993 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-night-clear` | 0.969 | 0.994 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-night-fog` | 0.978 | 0.987 | 4, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-night-rain` | 0.966 | 0.996 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
+| `layout2-office-night-storm` | 0.961 | 0.99 | 0, 0 | none | **pass** | Same scene, camera and weather; brightness within 4 %. |
