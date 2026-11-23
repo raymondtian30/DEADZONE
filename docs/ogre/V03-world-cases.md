@@ -19,6 +19,9 @@ Differences seen in every batch, each recorded earlier and not repeated in the r
 
 Frames, manifests and reports are under `build/v03/` (not committed); each batch's side-by-side sheet is here.
 
+> The per-layout tables below record the first pass (before V03j). V03j changed dim surfaces; the recapture of all
+> 108 cases after it is summarised in the V03j section (luma 0.903–1.026, none flagged).
+
 ## V03a · Layout 0, Compound
 
 [Legacy and OGRE side by side](V03-layout0.jpg) (each pair: legacy left, OGRE right).

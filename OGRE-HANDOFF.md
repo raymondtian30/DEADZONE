@@ -1424,3 +1424,7 @@ Bundle mode decided from the executable (Contents/MacOS next to Resources/assets
 ## V14c · Texture cache written atomically · 2026-11-23
 
 OgreWorld writes each cache PNG to a per-process temporary name and renames it into place. Two instances (`--fog-check` and `--wet-check`) run in parallel: both exit 0, no temporary files left.
+
+## V14d · Stale text · 2026-11-23
+
+GameHud.cpp lightning comment (Canvas blending after V04a), README Metal paragraph, a note on V03's first-pass tables, the handoff's next-block line.

@@ -110,7 +110,8 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         drawHeldItems(g);
         heldOnGpu_ = false;
         // F02c lightning: the lens pass draws it (lens::Params::flash through the night vision tube, F05c;
-        // flashOver over the picture in display values otherwise, F07c), not the canvas, which blends in linear light.
+        // flashOver over the picture in display values otherwise, F07c), not the canvas (which blended in linear light
+        // until V04a; on the GL harness it still does).
     }
     hudFont(g);
 
