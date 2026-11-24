@@ -7,3 +7,7 @@ build/
 # Openverse search cache and downloads
 tools/openverse/cache/
 tools/openverse/dl/
+
+# Python caches
+__pycache__/
+*.pyc
