@@ -585,7 +585,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
 }
 
 namespace {
-Model soldierWeapon(const SoldierPose& p, int detail, const Model& rifle) {
+Model soldierWeapon(const SoldierPose& p, int /*detail*/, const Model& rifle) {
     Model out;
     if (!p.armed) return out;
     const double sp = std::clamp(p.speed01, 0.0, 1.0);

@@ -1,5 +1,12 @@
 // stb_vorbis must precede the implementation to enable miniaudio's Vorbis backend.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wtautological-compare"   // third-party code, warning not ours to fix
+#endif
 #include "stb_vorbis.c"
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 #define MINIAUDIO_IMPLEMENTATION
 #include "MiniDevice.h"
 

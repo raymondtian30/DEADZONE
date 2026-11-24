@@ -4576,7 +4576,9 @@ TEST(building_shells_have_no_missing_walls) {
             for (const auto& f : m.floors) {
                 todo.push_back({f.get(), f->footprint});
             }
-            for (const auto& [L, b] : todo) {
+            for (const auto& entry : todo) {
+                const MapLayout* const L = entry.first;
+                const IRect& b = entry.second;
                 shells++;
                 int gaps = 0, firstX = 0, firstY = 0;
                 auto covered = [&](int x, int y) {
@@ -4690,6 +4692,7 @@ TEST(every_floor_landing_opens_onto_the_floor) {
         }
     }
     CHECK(floors > 10);
+    CHECK(open == floors);
 }
 
 TEST(stairs_do_not_block_movement_or_paths) {
@@ -11565,19 +11568,6 @@ TEST(a_gun_from_model_files_moves_its_magazine_and_charging_handle) {
             }
         }
         return y;
-    };
-    auto rearmost = [](const gunmodel::Result& r, double xMin) {   // the right-hand side, where the handle is
-        double z = 1e9;
-        for (const m3::Poly3& q : r.model.polys) {
-            if (q.layer == 0) {
-                for (int i = 0; i < q.n; i++) {
-                    if (q.p[i].x > xMin && q.p[i].y > -0.01) {
-                        z = std::min(z, q.p[i].z);
-                    }
-                }
-            }
-        }
-        return z;
     };
     p.reload = 0.45;   // the old magazine on its way out
     CHECK(lowest(gunmodel::build(p)) < lowest(rest) - 0.05);
