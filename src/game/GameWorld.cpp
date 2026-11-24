@@ -1315,7 +1315,7 @@ bool Game::tiltPoint(double x, double y, double& ox, double& oy, double* scale) 
     return true;
 }
 
-double Game::tiltDepth(double x, double y, double depth) const {
+double Game::tiltDepth(double /*x*/, double y, double depth) const {
     if (!tiltCam || player.pitch == 0) {
         return depth;
     }
