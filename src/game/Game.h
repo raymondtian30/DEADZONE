@@ -1631,6 +1631,7 @@ private:
     std::vector<float> soundField;
     double squadT = 0;
     struct RadioMsg {
+        int from = -1;   // the reporter: a call dies with him
         int to;
         double delay;
         Vec2 pos;

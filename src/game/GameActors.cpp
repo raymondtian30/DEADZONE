@@ -947,9 +947,10 @@ void Game::radioReport(Enemy& reporter) {
         double a = rand.nextDouble() * kPi * 2;
         double r = rand.nextDouble() * bal::RADIO_ERROR;
         RadioMsg msg;
+        msg.from = reporter.id;
         msg.to = allies[i]->id;
         msg.delay = bal::RADIO_DELAY_MIN + rand.nextDouble() * (bal::RADIO_DELAY_MAX - bal::RADIO_DELAY_MIN) + i * 0.25;
-        const Vec2 around = offFloorSim ? (reporter.hasLkp ? reporter.lkp : Vec2{reporter.x, reporter.y}) : Vec2{player.x, player.y};
+        const Vec2 around = reporter.hasLkp ? reporter.lkp : Vec2{reporter.x, reporter.y};
         msg.pos = {around.x + std::cos(a) * r, around.y + std::sin(a) * r};
         // The nearest pair (not sentries, not too far) go and look; everyone else holds and covers a lane.
         const bool near = std::hypot(allies[i]->x - reporter.x, allies[i]->y - reporter.y) < bal::RADIO_CHECK_RANGE;
@@ -982,6 +983,11 @@ void Game::updateRadio(double dt) {
         }
         Enemy* e = enemyById(m.to);
         if (e == nullptr || dormant(*e)) {
+            continue;
+        }
+        // A reporter who was killed, stunned or blinded before the call lands never got it out.
+        const Enemy* from = enemyById(m.from);
+        if (from == nullptr || from->dead || from->stun > 0 || from->blindT > 0) {
             continue;
         }
         const AwareState before = e->aw.state;
