@@ -761,6 +761,7 @@ struct GameTest {
     double orbitYaw() { return game.orbitYaw; }
     bool holstered() { return game.player.holstered; }
     double adsNow() { return game.ads01; }
+    double moveSpeedNow() const { return std::hypot(game.velX, game.velY); }
     void setMelee(int kind) { loadout::Loadout k; k.melee = kind; applyKit(k); }
     double swingT() { return game.player.meleeT; }
     // How far (radians) the held gun's barrel points from the line muzzle -> crosshair at the convergence distance.
