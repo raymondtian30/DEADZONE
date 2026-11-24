@@ -731,31 +731,20 @@ void MapGenerator::fieldCover() {
         }
         if (truckPlaced) break;
     }
-    for (int y = 550; !truckPlaced && y < mapH_ - 550; y += 170) {
-        for (int x = 550; !truckPlaced && x < mapW_ - 550; x += 170) {
-            const bool inField = fs == 0 ? y < compound_.y - kKeepOff :
-                                 fs == 2 ? y > compound_.y + compound_.height + kKeepOff :
-                                 fs == 1 ? x > compound_.x + compound_.width + kKeepOff :
-                                           x < compound_.x - kKeepOff;
-            if (!inField) continue;
-            const IRect r = horizontal ? IRect{x - 190, y - 75, 380, 150} : IRect{x - 75, y - 190, 150, 380};
-            if (canPlace(r, 150)) {
-                wall(r, WallMat::Car, kTintTruck | 2, 0.84f);
-                truckPlaced = true;
-            }
-        }
-    }
-    for (int y = 550; !truckPlaced && y < mapH_ - 550; y += 170) {
-        for (int x = 550; !truckPlaced && x < mapW_ - 550; x += 170) {
-            const bool inField = fs == 0 ? y < compound_.y - kKeepOff :
-                                 fs == 2 ? y > compound_.y + compound_.height + kKeepOff :
-                                 fs == 1 ? x > compound_.x + compound_.width + kKeepOff :
-                                           x < compound_.x - kKeepOff;
-            if (!inField) continue;
-            const IRect r = horizontal ? IRect{x - 190, y - 75, 380, 150} : IRect{x - 75, y - 190, 150, 380};
-            if (canPlace(r, 90)) {
-                wall(r, WallMat::Car, kTintTruck | 2, 0.84f);
-                truckPlaced = true;
+    // Otherwise anywhere in the approach field, first with the full clearance, then with a tighter one.
+    for (int clearance : {150, 90}) {
+        for (int y = 550; !truckPlaced && y < mapH_ - 550; y += 170) {
+            for (int x = 550; !truckPlaced && x < mapW_ - 550; x += 170) {
+                const bool inField = fs == 0 ? y < compound_.y - kKeepOff :
+                                     fs == 2 ? y > compound_.y + compound_.height + kKeepOff :
+                                     fs == 1 ? x > compound_.x + compound_.width + kKeepOff :
+                                               x < compound_.x - kKeepOff;
+                if (!inField) continue;
+                const IRect r = horizontal ? IRect{x - 190, y - 75, 380, 150} : IRect{x - 75, y - 190, 150, 380};
+                if (canPlace(r, clearance)) {
+                    wall(r, WallMat::Car, kTintTruck | 2, 0.84f);
+                    truckPlaced = true;
+                }
             }
         }
     }

@@ -11,16 +11,12 @@
 // (GameWorld.cpp), the cross-floor lines (GameFloors.cpp) and the glass checks (GameView.cpp, GameActorRender.cpp).
 namespace raymath {
 
-// Entry distance of a ray into a half-open box, or -1 when it misses.
-// The Java ray marcher took its first sample at d = 4, so nothing closer
-// than that counts as a hit.
-inline double rayBoxEntry(double x, double y, double ca, double sa, const IRect& r) {
-    const double inf = std::numeric_limits<double>::infinity();
-    double tmin = -inf;
-    double tmax = inf;
+// Narrows [tmin, tmax] along the ray from (x, y) in direction (ca, sa) to the part inside the half-open box r (the
+// slab test). False when the ray runs parallel to a side and outside it.
+inline bool clipToBox(double x, double y, double ca, double sa, const IRect& r, double& tmin, double& tmax) {
     if (std::fabs(ca) < 1e-12) {
         if (x < r.x || x >= r.x + r.width) {
-            return -1;
+            return false;
         }
     } else {
         double t1 = (r.x - x) / ca;
@@ -30,13 +26,26 @@ inline double rayBoxEntry(double x, double y, double ca, double sa, const IRect&
     }
     if (std::fabs(sa) < 1e-12) {
         if (y < r.y || y >= r.y + r.height) {
-            return -1;
+            return false;
         }
     } else {
         double t1 = (r.y - y) / sa;
         double t2 = (r.y + r.height - y) / sa;
         tmin = std::max(tmin, std::min(t1, t2));
         tmax = std::min(tmax, std::max(t1, t2));
+    }
+    return true;
+}
+
+// Entry distance of a ray into a half-open box, or -1 when it misses.
+// The Java ray marcher took its first sample at d = 4, so nothing closer
+// than that counts as a hit.
+inline double rayBoxEntry(double x, double y, double ca, double sa, const IRect& r) {
+    const double inf = std::numeric_limits<double>::infinity();
+    double tmin = -inf;
+    double tmax = inf;
+    if (!clipToBox(x, y, ca, sa, r, tmin, tmax)) {
+        return -1;
     }
     double t = std::max(tmin, 4.0);
     return t <= tmax ? t : -1;
@@ -59,25 +68,8 @@ inline double rayBoxExit(double x, double y, double ca, double sa, const IRect& 
 inline bool segmentHitsBox(double x, double y, double ca, double sa, double len, const IRect& r) {
     double tmin = 0;
     double tmax = len;
-    if (std::fabs(ca) < 1e-12) {
-        if (x < r.x || x >= r.x + r.width) {
-            return false;
-        }
-    } else {
-        double t1 = (r.x - x) / ca;
-        double t2 = (r.x + r.width - x) / ca;
-        tmin = std::max(tmin, std::min(t1, t2));
-        tmax = std::min(tmax, std::max(t1, t2));
-    }
-    if (std::fabs(sa) < 1e-12) {
-        if (y < r.y || y >= r.y + r.height) {
-            return false;
-        }
-    } else {
-        double t1 = (r.y - y) / sa;
-        double t2 = (r.y + r.height - y) / sa;
-        tmin = std::max(tmin, std::min(t1, t2));
-        tmax = std::min(tmax, std::max(t1, t2));
+    if (!clipToBox(x, y, ca, sa, r, tmin, tmax)) {
+        return false;
     }
     return tmin < tmax;
 }

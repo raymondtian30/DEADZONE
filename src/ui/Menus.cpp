@@ -106,6 +106,21 @@ void statBar(Canvas& g, double x, double y, double w, const std::string& label, 
     g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::max(0.0, std::min(1.0, v))), 10, 5, 5);
 }
 
+// A shop row's state on its right edge `rx`: equipped, owned (click to equip), or its price (red when unaffordable).
+void shopState(Canvas& g, bool equipped, bool owned, int price, int cash, double rx, double y) {
+    g.setFont(13, true);
+    if (equipped) {
+        g.setColor(kGold);
+        rightAligned(g, "EQUIPPED", rx, y);
+    } else if (owned) {
+        g.setColor(RGBA(120, 230, 140));
+        rightAligned(g, "OWNED - EQUIP", rx, y);
+    } else {
+        g.setColor(cash >= price ? RGBA(255, 255, 255) : RGBA(255, 110, 90));
+        rightAligned(g, "BUY  " + money(price), rx, y);
+    }
+}
+
 const char* const kUtilShort[UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE"};
 
 } // namespace
@@ -1995,17 +2010,7 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
             g.setColor(RGBA(120, 200, 255));
             g.drawString("ARMOR " + std::to_string(static_cast<int>(h.armor * 100)) + "%", kCharX + 470, y + 22);
         }
-        g.setFont(13, true);
-        if (sel) {
-            g.setColor(kGold);
-            rightAligned(g, "EQUIPPED", kCharX + kCharW - 14, y + 22);
-        } else if (owned) {
-            g.setColor(RGBA(120, 230, 140));
-            rightAligned(g, "OWNED - EQUIP", kCharX + kCharW - 14, y + 22);
-        } else {
-            g.setColor(profile.money >= h.price ? RGBA(255, 255, 255) : RGBA(255, 110, 90));
-            rightAligned(g, "BUY  " + money(h.price), kCharX + kCharW - 14, y + 22);
-        }
+        shopState(g, sel, owned, h.price, profile.money, kCharX + kCharW - 14, y + 22);
     }
 
     g.setFont(13, true);
@@ -2034,17 +2039,7 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 140));
         g.drawString(n.blurb, kCharX + 220, y + 22);
-        g.setFont(13, true);
-        if (sel) {
-            g.setColor(kGold);
-            rightAligned(g, "EQUIPPED", kCharX + kCharW - 14, y + 22);
-        } else if (owned) {
-            g.setColor(RGBA(120, 230, 140));
-            rightAligned(g, "OWNED - EQUIP", kCharX + kCharW - 14, y + 22);
-        } else {
-            g.setColor(profile.money >= n.price ? RGBA(255, 255, 255) : RGBA(255, 110, 90));
-            rightAligned(g, "BUY  " + money(n.price), kCharX + kCharW - 14, y + 22);
-        }
+        shopState(g, sel, owned, n.price, profile.money, kCharX + kCharW - 14, y + 22);
     }
     if (noticeT_ > 0) {
         g.setFont(15, true);

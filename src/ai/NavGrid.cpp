@@ -147,6 +147,22 @@ bool NavGrid::nearestWalkable(double x, double y, int maxRing, int& outX, int& o
     return false;
 }
 
+template <class Step> void NavGrid::forEachStep(int cur, Step step) const {
+    const int cx = cur % w_;
+    const int cy = cur / w_;
+    for (int d = 0; d < 8; d++) {
+        const int nx = cx + kDX[d];
+        const int ny = cy + kDY[d];
+        if (!walkable(nx, ny)) {
+            continue;
+        }
+        if (d >= 4 && (!walkable(cx + kDX[d], cy) || !walkable(cx, cy + kDY[d]))) {
+            continue;
+        }
+        step(index(nx, ny), nx, ny, d >= 4);
+    }
+}
+
 bool NavGrid::findPath(Vec2 from, Vec2 to, std::vector<Vec2>& out,
                        const std::function<double(int, int)>& extraCost, int maxExpand) const {
     out.clear();
@@ -201,23 +217,12 @@ bool NavGrid::findPath(Vec2 from, Vec2 to, std::vector<Vec2>& out,
         if (++expanded > maxExpand) {
             return false;
         }
-        int cx = cur % w_;
-        int cy = cur / w_;
-        for (int d = 0; d < 8; d++) {
-            int nx = cx + kDX[d];
-            int ny = cy + kDY[d];
-            if (!walkable(nx, ny)) {
-                continue;
-            }
-            if (d >= 4 && (!walkable(cx + kDX[d], cy) || !walkable(cx, cy + kDY[d]))) {
-                continue;
-            }
-            int ni = index(nx, ny);
+        forEachStep(cur, [&](int ni, int nx, int ny, bool diagonal) {
             touch(ni);
             if (closed_[ni]) {
-                continue;
+                return;
             }
-            float step = d >= 4 ? CELL * kDiag : static_cast<float>(CELL);
+            float step = diagonal ? CELL * kDiag : static_cast<float>(CELL);
             if (extraCost) {
                 step += static_cast<float>(extraCost(nx, ny));
             }
@@ -227,7 +232,7 @@ bool NavGrid::findPath(Vec2 from, Vec2 to, std::vector<Vec2>& out,
                 parent_[ni] = cur;
                 open.push({ng + heuristic(nx, ny), ni});
             }
-        }
+        });
     }
 
     if (stamp_[goal] != search_ || parent_[goal] < 0) {
@@ -253,24 +258,14 @@ void NavGrid::flood(Vec2 from, double maxDist, const std::function<bool(int)>& d
     out[start] = 0;
     open.push({0.0f, start});
     while (!open.empty()) {
-        auto [dist, cur] = open.top();
+        const float dist = open.top().first;
+        const int cur = open.top().second;
         open.pop();
         if (dist > out[cur]) {
             continue;
         }
-        int cx = cur % w_;
-        int cy = cur / w_;
-        for (int d = 0; d < 8; d++) {
-            int nx = cx + kDX[d];
-            int ny = cy + kDY[d];
-            if (!walkable(nx, ny)) {
-                continue;
-            }
-            if (d >= 4 && (!walkable(cx + kDX[d], cy) || !walkable(cx, cy + kDY[d]))) {
-                continue;
-            }
-            int ni = index(nx, ny);
-            float nd = dist + (d >= 4 ? CELL * kDiag : static_cast<float>(CELL));
+        forEachStep(cur, [&](int ni, int, int, bool diagonal) {
+            float nd = dist + (diagonal ? CELL * kDiag : static_cast<float>(CELL));
             int door = door_[ni];
             if (door >= 0 && door_[cur] != door && doorClosed && doorClosed(door)) {
                 nd += static_cast<float>(doorExtra);
@@ -279,7 +274,7 @@ void NavGrid::flood(Vec2 from, double maxDist, const std::function<bool(int)>& d
                 out[ni] = nd;
                 open.push({nd, ni});
             }
-        }
+        });
     }
 }
 

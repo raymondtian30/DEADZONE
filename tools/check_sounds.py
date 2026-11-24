@@ -1,6 +1,7 @@
-"""Numeric sanity report for the synthesised sounds (peak, RMS, duration, spectral centroid, decay).
+"""Numeric sanity report for the sound files (peak, RMS, duration, spectral centroid, decay).
 
-usage: python3 tools/check_sounds.py assets/sounds [prefix ...]
+usage: python3 tools/check_sounds.py assets/sounds/real [prefix ...]   (gunfire and footsteps)
+       python3 tools/check_sounds.py assets/sounds [prefix ...]        (hit markers, dry fire, glass, locks)
 Exits 1 if a file clips (peak >= 0.99), is silent, or has DC offset above 0.01.
 """
 import glob

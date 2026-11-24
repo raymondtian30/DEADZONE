@@ -38,7 +38,6 @@ public:
     void setLegacyLightSum(bool enabled) { lightSum_ = enabled; }
     // F06: the macOS GL3Plus harness only (GLSL 3.30 there): strip `const` (dz_glsl_no_const).
     void setGlslNoConst(bool enabled) { glslNoConst_ = enabled; }
-    size_t uploads() const { return uploads_; }
 
     uint16_t getNumExtraPassTextures(const Ogre::HlmsPropertyVec& properties, bool casterPass) const override;
     void propertiesMergedPreGenerationStep(Ogre::Hlms* hlms, const Ogre::HlmsCache& passCache,
@@ -72,6 +71,5 @@ private:
     float wet_[worldwet::kFloats]{};   // F02d/e
     bool fogOn_ = false, lightSum_ = false, glslNoConst_ = false;
     const Ogre::HlmsSamplerblock* nearest_ = nullptr;
-    size_t uploads_ = 0;
 };
 } // namespace platform

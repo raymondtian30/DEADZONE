@@ -62,6 +62,9 @@ public:
     float fieldAt(const std::vector<float>& field, double x, double y) const;
 
 private:
+    // Calls step(ni, nx, ny, diagonal) for each cell one step from cell `cur` that a soldier can walk to: the four
+    // sides, then the four corners that do not cut a blocked corner, always in that order.
+    template <class Step> void forEachStep(int cur, Step step) const;
     int w_ = 0;
     int h_ = 0;
     std::vector<uint8_t> walk_;

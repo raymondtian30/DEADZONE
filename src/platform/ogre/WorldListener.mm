@@ -29,7 +29,6 @@ WorldListener::WorldListener(Ogre::Root& root) : root_(root) {
     const uint32_t none[2] = {0, 0}, outdoors[2] = {0xFFFFFF00u, 0xFFFFFF00u};   // as legacy's empty grids
     setPaint(none, 1, 2, 1);
     setZones(outdoors, 1, 2, 1);
-    uploads_ = 0;
 }
 
 WorldListener::~WorldListener() {
@@ -61,7 +60,6 @@ void WorldListener::upload(Grid& grid, const char* name, const uint32_t* rgba, i
     image.loadDynamicImage(data, uint32_t(w), uint32_t(h), 1u, Ogre::TextureTypes::Type2D, Ogre::PFG_RGBA8_UNORM, true);
     image.uploadTo(grid.texture, 0, 0);
     grid.w = w, grid.h = h, grid.cell = cell;
-    ++uploads_;
 }
 
 void WorldListener::setView(const w3d::View& view) {

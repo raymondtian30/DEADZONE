@@ -597,13 +597,6 @@ void Game::hearAcrossFloors(double x, double y, double db) {
 // a dropped gun and the alarm all happen down there. Gunfire out of a broken window is heard below, and soldiers
 // outside who hear it come up the stairs to find you.
 
-void Game::strikeGroundEnemy(size_t idx, double damage, bool head) {
-    if (!groundBelow()) {
-        return;
-    }
-    strikeOtherEnemy(0, idx, damage, head);
-}
-
 void Game::strikeOtherEnemy(int level, size_t idx, double damage, bool head) {
     if (level < 0 || level >= static_cast<int>(levels.size()) || level == curLevel
         || idx >= levels[static_cast<size_t>(level)].enemies.size()) {

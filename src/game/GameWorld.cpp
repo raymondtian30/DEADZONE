@@ -351,9 +351,9 @@ void Game::assignPosts(size_t first, const IRect* area) {
     }
 }
 
-// Does a nest with these walls, its gunner at `spot`, keep out of everyone's way? Open ground all round (no wall,
-// door, arch or stair close by, off the roads), on the main walkable area, well away from the start and the exit.
-bool Game::nestFits(const IRect (&r)[3], Vec2 spot) const {
+namespace {
+// The box round a machine-gun nest's three sandbag walls.
+IRect nestBounds(const IRect (&r)[3]) {
     int x0 = r[0].x, y0 = r[0].y, x1 = r[0].x + r[0].width, y1 = r[0].y + r[0].height;
     for (const IRect& w : r) {
         x0 = std::min(x0, w.x);
@@ -361,8 +361,16 @@ bool Game::nestFits(const IRect (&r)[3], Vec2 spot) const {
         x1 = std::max(x1, w.x + w.width);
         y1 = std::max(y1, w.y + w.height);
     }
+    return IRect{x0, y0, x1 - x0, y1 - y0};
+}
+} // namespace
+
+// Does a nest with these walls, its gunner at `spot`, keep out of everyone's way? Open ground all round (no wall,
+// door, arch or stair close by, off the roads), on the main walkable area, well away from the start and the exit.
+bool Game::nestFits(const IRect (&r)[3], Vec2 spot) const {
+    const IRect b = nestBounds(r);
     const int c = static_cast<int>(bal::NEST_CLEARANCE);
-    const IRect box{x0 - c, y0 - c, x1 - x0 + 2 * c, y1 - y0 + 2 * c};
+    const IRect box{b.x - c, b.y - c, b.width + 2 * c, b.height + 2 * c};
     // (Walls keep a body's width further off still, so the ground round the bags is really walkable.)
     if (box.x < 100 || box.y < 100 || box.x + box.width > mapW - 100 || box.y + box.height > mapH - 100
         || wallsIntersect(IRect{box.x - 40, box.y - 40, box.width + 80, box.height + 80})) {
@@ -378,7 +386,7 @@ bool Game::nestFits(const IRect (&r)[3], Vec2 spot) const {
             return false;
         }
     }
-    const double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
+    const double cx = (b.x + (b.x + b.width)) / 2.0, cy = (b.y + (b.y + b.height)) / 2.0;
     auto nearRect = [&](const IRect& q, double clear) {
         const double dx = std::max({static_cast<double>(q.x) - cx, 0.0, cx - (q.x + q.width)});
         const double dy = std::max({static_cast<double>(q.y) - cy, 0.0, cy - (q.y + q.height)});
@@ -402,7 +410,7 @@ bool Game::nestFits(const IRect (&r)[3], Vec2 spot) const {
     for (const Road& rd : roads) {
         const double vx = rd.b.x - rd.a.x, vy = rd.b.y - rd.a.y;
         const double t = std::max(0.0, std::min(1.0, ((cx - rd.a.x) * vx + (cy - rd.a.y) * vy) / std::max(1e-9, vx * vx + vy * vy)));
-        if (std::hypot(cx - (rd.a.x + vx * t), cy - (rd.a.y + vy * t)) < rd.half + bal::NEST_CLEARANCE + (x1 - x0) / 2.0) {
+        if (std::hypot(cx - (rd.a.x + vx * t), cy - (rd.a.y + vy * t)) < rd.half + bal::NEST_CLEARANCE + b.width / 2.0) {
             return false;
         }
     }
@@ -506,14 +514,8 @@ void Game::buildNests() {
             navTries++;
             // The ground the nest and a soldier's width round it cover is all the walkable area may lose.
             const int c = static_cast<int>(bal::NEST_CLEARANCE);
-            int x0 = r[0].x, y0 = r[0].y, x1 = r[0].x + r[0].width, y1 = r[0].y + r[0].height;
-            for (const IRect& w : r) {
-                x0 = std::min(x0, w.x);
-                y0 = std::min(y0, w.y);
-                x1 = std::max(x1, w.x + w.width);
-                y1 = std::max(y1, w.y + w.height);
-            }
-            const int allowed = ((x1 - x0 + 2 * c) / NavGrid::CELL + 1) * ((y1 - y0 + 2 * c) / NavGrid::CELL + 1);
+            const IRect b = nestBounds(r);
+            const int allowed = ((b.width + 2 * c) / NavGrid::CELL + 1) * ((b.height + 2 * c) / NavGrid::CELL + 1);
             const int cellsAfter = mainCells();
             if (cellsBefore - cellsAfter > allowed || nav.componentAt(spot.x, spot.y) != nav.largestComponent()) {
                 walls.resize(base);
@@ -916,18 +918,6 @@ bool Game::headshotY(int bulletScreenY, double distance, double drop) const {
     double H = wallH * 0.52;
     double feetY = horizon + wallH * (eyeFrac() + drop);
     return bulletScreenY >= feetY - H * 1.0 - 10 && bulletScreenY <= feetY - H * 0.81;
-}
-
-bool Game::hitsWall(const Bullet& bullet) const {
-    if (wallAt(bullet.x, bullet.y, bullet.height01) >= 0) {
-        return true;
-    }
-    for (const DoorBox& door : doorBoxes) {
-        if (door.solid && door.r.contains(bullet.x, bullet.y)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 double Game::groundWallHit(double x0, double y0, double x1, double y1, double hGround) const {

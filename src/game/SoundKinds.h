@@ -55,7 +55,7 @@ inline Surface classifySurface(ZoneType zone, uint8_t paint, uint32_t patchNoise
     }
 }
 
-// Gun sample sets (assets/sounds/gun_<name>_{in,out,far}_<n>.wav).
+// Gun sample sets (assets/sounds/real/gun_<name>_{in,out,far}_<n>.wav).
 enum class GunClass : uint8_t { Rifle, Lmg, Smg, Pistol, Revolver, Shotgun, Sniper, SuppRifle, SuppPistol, Count };
 inline constexpr int kGunClassCount = static_cast<int>(GunClass::Count);
 

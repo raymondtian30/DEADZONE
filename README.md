@@ -512,7 +512,7 @@ You hear enemy footsteps (walking, running, sneaking), gunfire (near and distant
 
 Every sound file now comes from api.openverse.org (freesound recordings, CC0 and CC-BY, chosen by title and tags) through [tools/openverse_search.py](tools/openverse_search.py) and [tools/fetch_openverse_sounds.py](tools/fetch_openverse_sounds.py): gunshots (rifle, AK-47, MP5, 9 mm pistol, revolver, shotgun, bolt-action sniper, suppressed pistol and rifle), reloads, pump, dry fire, hit marker, explosion, thunder, doors, glass, lockpicking, pain and death cries, radio static, footsteps on all eight surfaces, and the tones that used to be synthesised in code (menu and fire-selector click, night-vision toggle, medkit chime, stage and mission jingles, the rain loop). Gunshots are mixed in layers by [tools/make_punchy_guns.py](tools/make_punchy_guns.py): a sharp crack, a low thump, light saturation and compression, a quiet recorded bolt clack, and a tail for where it is heard (room slap indoors, echoes outdoors, a low rolling tail far away); their loudness is matched to the previous set. The enemy callouts and radio lines are still Kenney's CC0 voiceover. If a file is missing the old synthesised tone plays instead. Sources, authors and licences (including the CC-BY credits) are in [assets/sounds/OPENVERSE_CREDITS.md](assets/sounds/OPENVERSE_CREDITS.md). The levels and the match of each sound to its name have been checked by title, tags, length and spectrum, not by ear, and the flashbang is a placeholder explosion because Openverse has no real flashbang recording. The flashbang is a sharp firecracker bang with an echo, the three hit-marker ticks are three different recordings, and suppressed shots have a muffled far version for soldiers (and you) hearing them from a distance.
 
-The rain is a synthesised noise loop (indoors the falling rain is hidden and the loop is muffled) and thunder is reshaped from an explosion recording. Gunfire, footsteps and the small effects are synthesised offline (the fallbacks, plus gravel, carpet and tile) by [tools/make_gun_sounds.py](tools/make_gun_sounds.py) and [tools/make_step_sounds.py](tools/make_step_sounds.py) (numpy and scipy, deterministic). The other sounds come from CC0 sources. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
+The rain is a synthesised noise loop (indoors the falling rain is hidden and the loop is muffled) and thunder is reshaped from an explosion recording. Each gunfire and footstep clip ships once, in `assets/sounds/real/`; there is no second fallback copy. See [assets/sounds/ASSETS.md](assets/sounds/ASSETS.md); [tools/process_sounds.py](tools/process_sounds.py) rebuilds them from the downloads.
 
 ## How it renders
 
@@ -557,13 +557,13 @@ src/
     ├── GameStages.cpp    #   sealed gates, section garrisons, objectives, extraction
     └── GameHud.cpp       #   HUD, noise meter, maps, death screen
 tests/                    # make test
-tools/                    # modelgen/ (the 3D model generator), gunview.cpp and soldierview.cpp (offline model renders), process_sounds.py, process_handling_sounds.py, make_punchy_guns.py, make_gun_sounds.py, make_step_sounds.py, check_sounds.py
+tools/                    # modelgen/ (the 3D model generator), gunview.cpp and soldierview.cpp (offline model renders), process_sounds.py, process_handling_sounds.py, make_punchy_guns.py, check_sounds.py
 assets/                   # Textures and sounds
 ```
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.3.0
+version 12.3.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

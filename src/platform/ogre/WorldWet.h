@@ -6,6 +6,7 @@
 // and the haze glows along the whole ray, so the piece reads all of them from the pass buffer. Plain C++ for the
 // headless suite.
 
+#include "ShaderMath.h"
 #include "gfx/World3D.h"
 
 #include <algorithm>
@@ -36,17 +37,8 @@ inline float hash(float x, float y) {
     const float s = std::sin(x * 127.1f + y * 311.7f) * 43758.5453f;
     return s - std::floor(s);
 }
-inline float noise(float x, float y) {
-    const float ix = std::floor(x), iy = std::floor(y);
-    float fx = x - ix, fy = y - iy;
-    fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
-    const float a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
-    return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
-}
-inline float smoothstep(float a, float b, float x) {
-    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
-    return t * t * (3 - 2 * t);
-}
+inline float noise(float x, float y) { return shadermath::valueNoise(x, y, hash); }
+using shadermath::smoothstep;
 // How much standing water lies at a ground point (0 dry .. 1 puddle); none off the ground (car roofs, crates).
 inline float puddle(float x, float y, float z) {
     if (!(z < 2.0f && z > -0.1f)) return 0;

@@ -17,10 +17,6 @@ double gaitSpeed(int gait) {
     }
 }
 
-double dist(Vec2 a, Vec2 b) {
-    return std::hypot(a.x - b.x, a.y - b.y);
-}
-
 } // namespace
 
 void Game::buildNav() {

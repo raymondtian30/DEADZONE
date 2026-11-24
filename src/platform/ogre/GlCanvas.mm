@@ -731,14 +731,13 @@ void GlCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
                 G.brightTex = Gl::texture(GL_RGBA8, bw, bh, true);
                 G.brightW = bw, G.brightH = bh;
             }
-            const int topFirst = frameTopFirst_ ? 1 : 0;
             if ((p.glare > 0 || p.dirt > 0) && !p.nvg) {
                 glDisable(GL_FRAMEBUFFER_SRGB);
                 G.target(G.brightTex, bw, bh);
                 glUseProgram(G.bright);
                 G.bind(G.bright, 0, "uScene", G.sceneCopy, G.trilinear);
                 glUniform1f(glGetUniformLocation(G.bright, "uThreshold"), 0.8f);
-                glUniform1i(glGetUniformLocation(G.bright, "uSceneTopFirst"), topFirst);
+                glUniform1i(glGetUniformLocation(G.bright, "uSceneTopFirst"), 0);   // the lens frame is GL's, bottom row first
                 G.full();
                 glBindTexture(GL_TEXTURE_2D, G.brightTex);
                 glGenerateMipmap(GL_TEXTURE_2D);
@@ -773,7 +772,7 @@ void GlCanvasPass::workspacePosUpdate(Ogre::CompositorWorkspace*) {
                 G.target(0, pw, ph);
             }
             glUseProgram(G.lens);
-            glUniform1i(glGetUniformLocation(G.lens, "uSceneTopFirst"), topFirst);
+            glUniform1i(glGetUniformLocation(G.lens, "uSceneTopFirst"), 0);   // the lens frame is GL's, bottom row first
             G.bind(G.lens, 0, "texture0", G.sceneCopy, G.trilinear);
             G.bind(G.lens, 1, "uBright", G.brightTex, G.trilinear);
             G.bind(G.lens, 2, "uDirt", G.dirt, G.linear);

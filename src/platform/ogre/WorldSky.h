@@ -7,6 +7,7 @@
 // formula, to hold it to legacy's.
 
 #include "OgreSpace.h"
+#include "ShaderMath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -44,10 +45,7 @@ inline Params fromView(const w3d::View& v) {
     p.time = v.time;
     p.cloudTime = std::fmod(v.time, 20000.0f);
     p.rainSheet = v.rainSheet;
-    const double len = std::sqrt(double(v.sunDir[0]) * v.sunDir[0] + double(v.sunDir[1]) * v.sunDir[1] +
-                                 double(v.sunDir[2]) * v.sunDir[2]);
-    p.sun = len > 0 ? ogrespace::toOgre(v.sunDir[0] / len, v.sunDir[1] / len, v.sunDir[2] / len)
-                    : ogrespace::V3{0, 1, 0};
+    p.sun = ogrespace::sunDirection(v);
     std::copy_n(v.sunCol, 3, p.sunCol);
     return p;
 }
@@ -61,19 +59,10 @@ inline float* pack(const Params& p, float* out) {
     return out;
 }
 
-inline float fract(float x) { return x - std::floor(x); }
-inline float smoothstep(float a, float b, float x) {
-    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
-    return t * t * (3 - 2 * t);
-}
+using shadermath::fract;
+using shadermath::smoothstep;
 inline float hash(float x, float y) { return fract(std::sin(x * 127.1f + y * 311.7f) * 43758.5453f); }
-inline float noise(float x, float y) {
-    const float ix = std::floor(x), iy = std::floor(y);
-    float fx = x - ix, fy = y - iy;
-    fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
-    const float a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
-    return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
-}
+inline float noise(float x, float y) { return shadermath::valueNoise(x, y, hash); }
 inline float fbm(float x, float y) {
     float s = 0, a = 0.5f;
     for (int i = 0; i < 5; ++i) {

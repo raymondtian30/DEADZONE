@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <map>
 #include <string>
 
@@ -85,28 +84,8 @@ namespace {
 void addTris(const std::vector<gltf::Tri>& tris, double s, m3::Model& m) {
     for (const gltf::Tri& t : tris) {
         m3::Poly3 q;
-        q.n = 3;
-        for (int c = 0; c < 3; c++) {
-            const m3::V3 p = t.p[2 - c];
-            q.p[c] = {-p.x * s, p.y * s, p.z * s};
-            q.uv[c] = q.p[c];
-        }
-        const m3::V3 face = m3::cross(q.p[1] - q.p[0], q.p[2] - q.p[0]);
-        if (m3::length(face) < 1e-9) {
+        if (!gltf::toGamePoly(t, [s](const m3::V3& p) { return m3::V3{-p.x * s, p.y * s, p.z * s}; }, 1e-9, q)) {
             continue;
-        }
-        if (t.hasNormals) {
-            m3::V3 avg{0, 0, 0};
-            for (int c = 0; c < 3; c++) {
-                const m3::V3 nn = t.n[2 - c];
-                q.vn[c] = m3::normalized({-nn.x, nn.y, nn.z});
-                avg = avg + q.vn[c];
-            }
-            q.smooth = true;
-            q.normal = m3::dot(avg, face) >= 0 ? m3::normalized(face) : m3::normalized(face) * -1.0;
-        } else {
-            q.normal = m3::normalized(face);
-            q.twoSided = true;
         }
         q.color = t.color;
         q.gloss = 0.12f;
@@ -151,14 +130,9 @@ const HeliModel& get(const std::string& assetsDir) {
     part("body", hm.body, 9000);
     part("rotor", hm.rotor, 1500);
     part("tail_rotor", hm.tail, 600);
-    std::map<std::string, double> al;
-    {
-        std::ifstream in(dir + "align.txt");
-        std::string key;
-        double v;
-        while (in >> key >> v) {
-            al[key] = v / 1000.0;
-        }
+    std::map<std::string, double> al = gltf::readAlign(dir + "align.txt");
+    for (auto& entry : al) {
+        entry.second /= 1000.0;   // millimetres
     }
     auto take = [&](const char* k, double& v) {
         if (al.count(k) > 0) {

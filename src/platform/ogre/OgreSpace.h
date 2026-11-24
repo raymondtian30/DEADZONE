@@ -28,6 +28,13 @@ struct V3 {
 };
 
 inline V3 toOgre(double x, double y, double z) { return {x, z, y}; }
+
+// The view's direction towards the sun in OGRE space, unit length (straight up when the view has none).
+inline V3 sunDirection(const w3d::View& v) {
+    const double len = std::sqrt(double(v.sunDir[0]) * v.sunDir[0] + double(v.sunDir[1]) * v.sunDir[1] +
+                                 double(v.sunDir[2]) * v.sunDir[2]);
+    return len > 0 ? toOgre(v.sunDir[0] / len, v.sunDir[1] / len, v.sunDir[2] / len) : V3{0, 1, 0};
+}
 inline V3 cross(const V3& a, const V3& b) {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }

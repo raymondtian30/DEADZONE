@@ -10,10 +10,7 @@
 
 TEST(all_sound_assets_exist_and_decode) {
     const char* files[] = {
-        "gunshot.wav", "gun-reload.wav",
-        "sounds/step_1.wav", "sounds/step_2.wav", "sounds/step_3.wav", "sounds/step_4.wav", "sounds/step_5.wav",
-        "sounds/step_6.wav", "sounds/pistol_shot.wav", "sounds/suppressed_shot.wav", "sounds/gunshot_far.wav",
-        "sounds/enemy_reload_1.wav", "sounds/enemy_reload_2.wav", "sounds/mag_click.wav", "sounds/explosion.wav",
+        "gun-reload.wav", "sounds/enemy_reload_2.wav", "sounds/mag_click.wav", "sounds/explosion.wav",
         "sounds/door_open.wav", "sounds/door_kick.wav", "sounds/door_slam.wav", "sounds/pain_1.wav",
         "sounds/pain_2.wav", "sounds/pain_3.wav", "sounds/pain_4.wav", "sounds/death_1.wav", "sounds/death_2.wav",
         "sounds/radio_static_1.wav", "sounds/radio_static_2.wav", "sounds/radio_static_3.wav",
@@ -78,22 +75,20 @@ TEST(synthesised_sound_assets_exist_decode_and_do_not_clip) {
         CHECK_MSG(rms > 0.005, "%s rms %.4f", name.c_str(), rms);                  // not silent
         CHECK_MSG(sec >= minSec && sec <= maxSec, "%s %.2fs", name.c_str(), sec);
     };
+    // Every gun class and footstep surface has its whole recorded set (the game loads only assets/sounds/real).
     for (int c = 0; c < kGunClassCount; c++) {
-        const std::string base = std::string("gun_") + gunClassName(static_cast<GunClass>(c));
-        const bool supp = c >= static_cast<int>(GunClass::SuppRifle);
+        const std::string base = std::string("real/gun_") + gunClassName(static_cast<GunClass>(c));
         for (int v = 1; v <= 3; v++) {
             check(base + "_in_" + std::to_string(v), 0.3, 2.0);
             check(base + "_out_" + std::to_string(v), 0.4, 2.5);
         }
-        if (!supp) {
-            for (int v = 1; v <= 2; v++) {
-                check(base + "_far_" + std::to_string(v), 1.0, 3.0);
-            }
+        for (int v = 1; v <= 2; v++) {
+            check(base + "_far_" + std::to_string(v), 1.0, 3.0);
         }
     }
     for (int s = 0; s < kSurfaceCount; s++) {
         for (int v = 1; v <= 5; v++) {
-            check(std::string("step_") + surfaceName(static_cast<Surface>(s)) + "_" + std::to_string(v), 0.2, 0.6);
+            check(std::string("real/step_") + surfaceName(static_cast<Surface>(s)) + "_" + std::to_string(v), 0.2, 0.6);
         }
     }
     for (int v = 1; v <= 3; v++) {
@@ -130,12 +125,12 @@ TEST(footstep_surfaces_differ_in_tone_and_guns_differ_in_weight) {
         UnloadWave(w);
         return rate;
     };
-    CHECK(zcr("step_carpet_1") < zcr("step_gravel_1"));
-    CHECK(zcr("step_wood_1") < zcr("step_gravel_1"));
-    CHECK(zcr("step_concrete_1") < zcr("step_gravel_1"));
+    CHECK(zcr("real/step_carpet_1") < zcr("real/step_gravel_1"));
+    CHECK(zcr("real/step_wood_1") < zcr("real/step_gravel_1"));
+    CHECK(zcr("real/step_concrete_1") < zcr("real/step_gravel_1"));
     // A distant shot is duller than the close one; a shotgun is heavier than a pistol.
-    CHECK(zcr("gun_rifle_far_1") < zcr("gun_rifle_out_1"));
-    CHECK(zcr("gun_shotgun_out_1") < zcr("gun_pistol_out_1"));
+    CHECK(zcr("real/gun_rifle_far_1") < zcr("real/gun_rifle_out_1"));
+    CHECK(zcr("real/gun_shotgun_out_1") < zcr("real/gun_pistol_out_1"));
 }
 
 int main(int argc, char** argv) {

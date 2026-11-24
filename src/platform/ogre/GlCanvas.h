@@ -30,9 +30,6 @@ public:
     // own framebuffer, which GL can read back (Apple's GL does not keep OGRE's render-texture writes, F06b).
     void setLens(LensFrame frame, LensParams params) { lensFrame_ = std::move(frame), lensParams_ = std::move(params); }
     void setAimFocus(std::function<float()> strength) { focus_ = std::move(strength); }
-    // Whether a lensFrame texture is kept top row first (as Metal) rather than bottom row first (GL's way, and the
-    // window's): the lens reads it that way round.
-    void setFrameTopFirst(bool topFirst) { frameTopFirst_ = topFirst; }
     void rethrowPending();
 private:
     void workspacePosUpdate(Ogre::CompositorWorkspace*) override;
@@ -43,7 +40,6 @@ private:
     Draw draw_;
     Canvas canvas_;
     int width_ = 0, height_ = 0;
-    bool frameTopFirst_ = false;
     LensFrame lensFrame_;
     LensParams lensParams_;
     std::function<float()> focus_;

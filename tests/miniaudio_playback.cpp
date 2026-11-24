@@ -27,7 +27,7 @@ int main() {
     for (int pass = 0; pass < 2; ++pass) {
         audio.init("assets");
         const auto id = audio.loadSample("sounds/mag_click", 2);
-        if (!audio.hasGunshot() || !audio.hasReload() || !audio.valid(id)) return 4;
+        if (!audio.hasReload() || !audio.valid(id)) return 4;
         audio.play(id, .2f);
         audio.shutdown(); // tear down during playback
         audio.shutdown();

@@ -236,10 +236,6 @@ void MetalCanvasPass::setLens(LensFrame frame, LensParams params) {
     if (!lens_) lens_ = std::make_shared<platform::MetalLens>();
 }
 
-std::size_t MetalCanvasPass::lensAllocations() const {
-    return lens_ ? static_cast<platform::MetalLens*>(lens_.get())->allocations() : 0;
-}
-
 void MetalCanvasPass::passPreExecute(Ogre::CompositorPass* pass) {
     if (pending_ || !focus_ || !lensFrame_ || width_ <= 0 || height_ <= 0) return;
     if (pass->getType() != Ogre::PASS_SCENE) return;

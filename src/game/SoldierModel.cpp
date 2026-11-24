@@ -94,6 +94,15 @@ void cloth(Model& m, RGBA base, bool camo) {
 
 void plain(Model& m) { m.pattern = 0; }
 
+// A trouser leg from hip to knee to ankle, in the uniform's pattern.
+void trouserLeg(Model& body, RGBA pants, bool camo, const V3& hip, const V3& knee, const V3& foot) {
+    cloth(body, pants, camo);
+    body.cylinder(hip, knee, 0.054, 0.043, 8, pants);
+    body.ellipsoid(knee, {0.043, 0.043, 0.043}, 8, 4, pants);
+    body.cylinder(knee, foot, 0.041, 0.031, 8, pants);
+    plain(body);
+}
+
 // The first-person M4, every part of it, shrunk into the soldier's rifle frame (built once).
 const Model& fullRifle() {
     static const Model m = [] {
@@ -451,11 +460,7 @@ Model buildSoldierModel(const SoldierPose& p, const SoldierLook& lk, int detail)
         V3 ankle{s * (0.07 + 0.012 * relaxed), 0.045 + lift, swing + crouch * 0.05 + 0.035 * relaxed};
         V3 knee, foot;
         knee = bend(hip, ankle, 0.222, 0.222, V3{0, 0, 1}, &foot);   // standing, the leg is nearly straight
-        cloth(body, lk.pants, camo);
-        body.cylinder(hip, knee, 0.054, 0.043, 8, lk.pants);
-        body.ellipsoid(knee, {0.043, 0.043, 0.043}, 8, 4, lk.pants);
-        body.cylinder(knee, foot, 0.041, 0.031, 8, lk.pants);
-        plain(body);
+        trouserLeg(body, lk.pants, camo, hip, knee, foot);
         // Knee pad on the front of the bend (thigh minus shin points out of the knee).
         const V3 f = m3::normalized(knee - hip) - m3::normalized(foot - knee);
         const V3 out = m3::length(f) < 0.2 ? V3{0, 0, 1} : m3::normalized(f + V3{0, 0, 0.3});
@@ -670,11 +675,7 @@ Model buildSoldierRagdollModel(const V3* j, const SoldierLook& lk, int detail, i
         const V3 hip = j[s < 0 ? rag::L_HIP : rag::R_HIP];
         const V3 knee = j[s < 0 ? rag::L_KNEE : rag::R_KNEE];
         const V3 foot = j[s < 0 ? rag::L_FOOT : rag::R_FOOT];
-        cloth(body, lk.pants, camo);
-        body.cylinder(hip, knee, 0.054, 0.043, 8, lk.pants);
-        body.ellipsoid(knee, {0.043, 0.043, 0.043}, 8, 4, lk.pants);
-        body.cylinder(knee, foot, 0.041, 0.031, 8, lk.pants);
-        plain(body);
+        trouserLeg(body, lk.pants, camo, hip, knee, foot);
         const V3 f = m3::normalized(knee - hip) - m3::normalized(foot - knee);
         const V3 out = m3::length(f) < 0.2 ? fwd : m3::normalized(f);
         body.ellipsoid(knee + out * 0.034, {0.036, 0.042, 0.026}, 8, 4, gear);   // knee pad

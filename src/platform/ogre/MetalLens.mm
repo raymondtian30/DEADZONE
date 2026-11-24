@@ -294,7 +294,6 @@ struct MetalLens::Impl {
     id<MTLTexture> scene = nil, sceneView = nil, brightTex = nil, dirt = nil, history[2] = {nil, nil};
     int historyCur = 0;
     bool historyValid = false;
-    size_t allocations = 0;
 
     id<MTLRenderPipelineState> pipeline(id<MTLLibrary> lib, NSString* fragment, MTLPixelFormat format) {
         auto desc = [MTLRenderPipelineDescriptor new];
@@ -326,7 +325,6 @@ struct MetalLens::Impl {
                                                                        height:kDirtH mipmapped:NO];
         dirt = [device newTextureWithDescriptor:desc];
         [dirt replaceRegion:MTLRegionMake2D(0, 0, kDirtW, kDirtH) mipmapLevel:0 withBytes:px.data() bytesPerRow:kDirtW * 4];
-        ++allocations;
         scene = sceneView = brightTex = nil;
         history[0] = history[1] = nil;
         small[0] = small[1] = nil;
@@ -347,7 +345,6 @@ struct MetalLens::Impl {
                                      : frame.pixelFormat == MTLPixelFormatRGBA8Unorm_sRGB ? MTLPixelFormatRGBA8Unorm
                                                                                             : frame.pixelFormat;
             sceneView = [scene newTextureViewWithPixelFormat:raw];
-            ++allocations;
             history[0] = history[1] = nil;
             historyValid = false;
         }
@@ -358,7 +355,6 @@ struct MetalLens::Impl {
             desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
             desc.storageMode = MTLStorageModePrivate;
             brightTex = [device newTextureWithDescriptor:desc];
-            ++allocations;
         }
         if (nvg)
             for (auto& h : history)
@@ -369,7 +365,6 @@ struct MetalLens::Impl {
                     desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
                     desc.storageMode = MTLStorageModePrivate;
                     h = [device newTextureWithDescriptor:desc];
-                    ++allocations;
                     historyValid = false;
                 }
     }
@@ -404,7 +399,6 @@ void MetalLens::focus(void* devicePtr, void* bufferPtr, void* framePtr, float st
             desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
             desc.storageMode = MTLStorageModePrivate;
             t = [device newTextureWithDescriptor:desc];
-            ++I.allocations;
         }
     auto blit = [buffer blitCommandEncoder];
     [blit copyFromTexture:frame sourceSlice:0 sourceLevel:0 toTexture:I.scene destinationSlice:0 destinationLevel:0
@@ -434,7 +428,6 @@ void MetalLens::focus(void* devicePtr, void* bufferPtr, void* framePtr, float st
 
 MetalLens::MetalLens() : impl_(std::make_unique<Impl>()) {}
 MetalLens::~MetalLens() = default;
-size_t MetalLens::allocations() const { return impl_->allocations; }
 
 void MetalLens::draw(void* devicePtr, void* bufferPtr, void* framePtr, void* windowPtr, const lens::Params& p,
                      int logicalW, int logicalH) {

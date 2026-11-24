@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 #include "core/Config.h"
@@ -12,6 +13,10 @@ struct Vec2 {
     double x = 0;
     double y = 0;
 };
+
+inline double dist(Vec2 a, Vec2 b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
 
 inline int clamp255(int value) {
     return value < 0 ? 0 : (value > 255 ? 255 : value);

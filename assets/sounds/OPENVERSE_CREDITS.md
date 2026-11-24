@@ -7,7 +7,7 @@ Used for column says so.
 
 | Used for | Title | Author | Licence | Source |
 |---|---|---|---|---|
-| ../gun-reload, enemy_reload_1 | Assault Rifle Reload | Kodack | cc0 1.0 | https://freesound.org/people/Kodack/sounds/256912 |
+| ../gun-reload | Assault Rifle Reload | Kodack | cc0 1.0 | https://freesound.org/people/Kodack/sounds/256912 |
 | alarm | Alarm/Siren Sound 01 | chungus43A | cc0 1.0 | https://freesound.org/people/chungus43A/sounds/610056 |
 | death_1 | Male_Death_01 | Artmasterrich | cc0 1.0 | https://freesound.org/people/Artmasterrich/sounds/345452 |
 | death_2 | Voice_AdultMale_DeathScream_03.wav | MrFossy | cc0 1.0 | https://freesound.org/people/MrFossy/sounds/547182 |
@@ -80,9 +80,8 @@ Used for column says so.
 | radio_static_3 | VHF radio noise / static/ RFI switching-power-supply-noise-.wav | jhill_81 | cc0 1.0 | https://freesound.org/people/jhill_81/sounds/360309 |
 | rain_loop | Rain Loop 1 | richwise | cc0 1.0 | https://freesound.org/people/richwise/sounds/584945 |
 | real/reload_pistol | Pistol reload.wav | Nuclearoid | cc0 1.0 | https://freesound.org/people/Nuclearoid/sounds/488329 |
-| real/shotgun_pump, shotgun_pump | shotgun_racking.wav | mtadder | cc0 1.0 | https://freesound.org/people/mtadder/sounds/99217 |
+| real/shotgun_pump | shotgun_racking.wav | mtadder | cc0 1.0 | https://freesound.org/people/mtadder/sounds/99217 |
 | real/shotgun_shell | Shell Bounce 1 | magnuswaker | cc0 1.0 | https://freesound.org/people/magnuswaker/sounds/523059 |
-| shotgun_reload | Shotgun Shell Load | Bratish | cc0 1.0 | https://freesound.org/people/Bratish/sounds/500293 |
 | stage_clear | Game Success Fanfare Short | el_boss | cc0 1.0 | https://freesound.org/people/el_boss/sounds/677858 |
 | step_carpet | Footsteps on a carpet.wav | jop9798 | cc0 1.0 | https://freesound.org/people/jop9798/sounds/142008 |
 | step_carpet | Footsteps on carpet 2.wav | theshuggie | cc0 1.0 | https://freesound.org/people/theshuggie/sounds/371018 |

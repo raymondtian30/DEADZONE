@@ -73,6 +73,13 @@ Ogre::HlmsMacroblock noCull() {
     macro.mCullMode = Ogre::CULL_NONE;
     return macro;
 }
+
+// Byte for byte the same vertices and indices: the group's mesh can be kept.
+bool sameGroup(const worldgroups::Group& a, const worldgroups::Group& b) {
+    return a.verts.size() == b.verts.size() && a.idx.size() == b.idx.size() &&
+           std::memcmp(a.verts.data(), b.verts.data(), b.verts.size() * sizeof(worldgroups::GpuVert)) == 0 &&
+           std::memcmp(a.idx.data(), b.idx.data(), b.idx.size() * sizeof(uint32_t)) == 0;
+}
 } // namespace
 
 OgreWorld::OgreWorld(Ogre::Root& root, Ogre::SceneManager& scene, Ogre::Camera& camera, const std::string& mediaDir)
@@ -402,11 +409,7 @@ void OgreWorld::setViewmodel(const w3d::MeshData& viewSpace, const m3::Camera& l
     std::vector<Group> kept;
     for (Group& old : viewmodel_) {
         auto it = groups.find(old.datablock);
-        const bool same = it != groups.end() && it->second.verts.size() == old.cpu.verts.size() &&
-                          it->second.idx.size() == old.cpu.idx.size() &&
-                          std::memcmp(it->second.verts.data(), old.cpu.verts.data(),
-                                      old.cpu.verts.size() * sizeof(worldgroups::GpuVert)) == 0 &&
-                          std::memcmp(it->second.idx.data(), old.cpu.idx.data(), old.cpu.idx.size() * sizeof(uint32_t)) == 0;
+        const bool same = it != groups.end() && sameGroup(it->second, old.cpu);
         if (same) {
             groups.erase(it);
             kept.push_back(std::move(old));
@@ -481,7 +484,6 @@ void OgreWorld::writeGroups(const w3d::MeshData& mesh, std::map<std::string, Dyn
     Ogre::VaoManager* vaos = root_.getRenderSystem()->getVaoManager();
     worldgroups::Stats split;
     const auto groups = worldgroups::split(mesh, split);
-    if (&pool == &dynamic_) dynamicTriangles_ = split.triangles;
     for (auto& [name, g] : pool)
         if (g.item && !groups.count(name)) g.item->setVisible(false);
     for (const auto& [name, group] : groups) {
@@ -514,7 +516,7 @@ void OgreWorld::writeGroups(const w3d::MeshData& mesh, std::map<std::string, Dyn
             if (name == "world/effects") g.item->getSubItem(0)->setRenderQueueSubGroup(kFrontEffectsSubGroup);
             if (name == "world/veil") g.item->getSubItem(0)->setRenderQueueSubGroup(kVeilSubGroup);   // F07a
             node_->attachObject(g.item);
-            ++(&pool == &vehicles_ ? vehicleAllocations_ : dynamicAllocations_);
+            if (&pool == &dynamic_) ++dynamicAllocations_;
         }
         // BT_DYNAMIC_DEFAULT buffers are multi-buffered by OGRE: each map() writes a region the GPU is not reading.
         Ogre::VertexArrayObject* vao = g.mesh->getSubMesh(0)->mVao[Ogre::VpNormal][0];
@@ -544,11 +546,7 @@ void OgreWorld::setStatic(const w3d::MeshData& mesh) {
     std::vector<Group> kept;
     for (Group& old : static_) {
         auto it = groups.find(old.datablock);
-        const bool same = it != groups.end() && it->second.verts.size() == old.cpu.verts.size() &&
-                          it->second.idx.size() == old.cpu.idx.size() &&
-                          std::memcmp(it->second.verts.data(), old.cpu.verts.data(),
-                                      old.cpu.verts.size() * sizeof(worldgroups::GpuVert)) == 0 &&
-                          std::memcmp(it->second.idx.data(), old.cpu.idx.data(), old.cpu.idx.size() * sizeof(uint32_t)) == 0;
+        const bool same = it != groups.end() && sameGroup(it->second, old.cpu);
         if (same) {
             groups.erase(it);
             kept.push_back(std::move(old));
