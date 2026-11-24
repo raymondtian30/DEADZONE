@@ -1135,7 +1135,7 @@ void Game::updateGame(double dt) {
     const bool scopedSniper = wdef().scoped && wdef().scopeStyle == 0 && ads01 > 0.5;   // long scopes drift; hold Shift to steady
     // Aiming a sniper rifle: Shift holds your breath instead of sprinting.
     player.sprinting = input.sprint && !player.crouched && !scopedSniper && player.healT <= 0
-            && (input.forward || input.left || input.back || input.right);
+            && input.forward && !input.back;   // forward only (W+A / W+D diagonals too), never backwards or sideways
     breathHeld = scopedSniper && input.sprint && breathLeft > 0;
     breathLeft = std::max(0.0, std::min(3.0, breathLeft + (breathHeld ? -dt : dt * 0.6)));
     if (breathLeft <= 0) {
