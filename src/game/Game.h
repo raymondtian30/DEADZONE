@@ -963,6 +963,7 @@ private:
     void shootMsg(const std::string& text);
     void shootOne();
     void updateReload(double dt);
+    void cancelReload();   // every interrupt (swap, swing, throw, medkit, holster) ends a reload here; a seated magazine stays
     loadout::ShellPlan shellPlan() const;
     bool stopShellReload();
     double reloadDip() const;

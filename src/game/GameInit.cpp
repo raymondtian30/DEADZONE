@@ -114,7 +114,7 @@ void Game::resetRound() {
     player.health = 100;
     player.jumpH = player.jumpV = 0;
     applyLoadout();
-    player.reloading = false;
+    cancelReload();
     meterDb = meterPeak = bal::NOISE_IDLE;
     heardT = alertedT = 0;
     kills = shotsFired = shotsHit = 0;
@@ -359,8 +359,7 @@ void Game::utilityKey(int dir) {
     player.utilSel = type;
     utilEquipped = true;
     player.holstered = false;
-    player.reloading = false;
-    player.reloadT = 0;
+    cancelReload();
     player.burstLeft = 0;
     inspectT = -1;
     ammoCheckT = -1;
@@ -380,8 +379,7 @@ void Game::equipMeleeKey() {
     unequipUtility();
     meleeEquipped = true;
     player.holstered = false;
-    player.reloading = false;
-    player.reloadT = 0;
+    cancelReload();
     player.burstLeft = 0;
     inspectT = -1;
     ammoCheckT = -1;
@@ -408,8 +406,7 @@ void Game::medkitKey() {
     unequipUtility();
     medEquipped = true;
     player.holstered = false;
-    player.reloading = false;
-    player.reloadT = 0;
+    cancelReload();
     player.burstLeft = 0;
     shootMsg("MEDKIT READY  -  CLICK TO USE");
 }
@@ -445,8 +442,7 @@ void Game::toggleHolster() {
     }
     unequipUtility();
     player.holstered = !player.holstered;
-    player.reloading = false;
-    player.reloadT = 0;
+    cancelReload();
     player.burstLeft = 0;
     shootMsg(player.holstered ? "GUN AWAY" : "GUN READY");
 }
@@ -461,8 +457,7 @@ void Game::selectWeapon(int weapon) {
     player.holstered = false;
     unequipUtility();
     player.weapon = weapon;
-    player.reloading = false;
-    player.reloadT = 0;
+    cancelReload();
     player.burstLeft = 0;
 }
 

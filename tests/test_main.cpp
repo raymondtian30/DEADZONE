@@ -1529,6 +1529,59 @@ TEST(reload_rack_comes_after_the_magazine_is_seated) {
     CHECK(gunmodel::reloadRack(0.89) > 0 && gunmodel::reloadRack(0.89) < 1);
 }
 
+TEST(cancelling_a_reload_after_the_magazine_is_seated_keeps_the_full_magazine) {
+    for (int cancel = 0; cancel < 3; cancel++) {
+        GameTest t;
+        t.setMap({});
+        loadout::Loadout k;
+        k.primary = loadout::M4;
+        k.backpack = pack::LARGE;
+        k.mags[0] = 3;
+        t.applyKit(k);
+        Player& p = t.player();
+        const int ms = loadout::def(k.primary).magSize;
+        p.mag[0] = 5;
+        const int reserve0 = p.reserve[0];
+        t.game.startReload();
+        CHECK(p.reloading);
+        // Not yet seated: a cancel leaves the old magazine.
+        p.reloadT = 0.5 * p.reloadTotal;
+        t.run(0.05);
+        CHECK(p.mag[0] == 5 && p.reserve[0] == reserve0);
+        // Seated: the swap is done, and a cancel keeps it.
+        p.reloadT = 0.9 * p.reloadTotal;
+        t.run(0.05);
+        CHECK(p.mag[0] == std::min(ms, 5 + reserve0));
+        CHECK(p.reserve[0] == 5 + reserve0 - p.mag[0]);
+        const int reserveAfter = p.reserve[0];
+        if (cancel == 0) {
+            t.game.selectWeapon(1);
+            t.game.selectWeapon(0);
+        } else if (cancel == 1) {
+            t.game.meleeKey();
+        } else {
+            t.game.toggleHolster();
+        }
+        CHECK(!p.reloading && p.reloadT == 0);
+        t.run(1.0);
+        CHECK(p.mag[0] == std::min(ms, 5 + reserve0) && p.reserve[0] == reserveAfter);   // not swapped twice
+    }
+    // A cancel at 50% leaves 5 rounds.
+    GameTest t;
+    t.setMap({});
+    loadout::Loadout k;
+    k.primary = loadout::M4;
+    t.applyKit(k);
+    Player& p = t.player();
+    p.mag[0] = 5;
+    t.game.startReload();
+    p.reloadT = 0.5 * p.reloadTotal;
+    t.run(0.05);
+    t.game.selectWeapon(1);
+    t.game.selectWeapon(0);
+    CHECK(p.mag[0] == 5);
+}
+
 TEST(the_game_uses_the_model_for_the_tracer_origin) {
     GameTest t;
     t.setMap({});

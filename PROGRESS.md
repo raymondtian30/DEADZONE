@@ -11,6 +11,7 @@ When a block is finished and verified, immediately mark it `- [x]` in the plan
 and record the evidence and next block in the handoff before continuing.
 
 ## Status
+- v12.2.0 (2026-11-24, #140): Magazine reloads commit at `bal::RELOAD_COMMIT` (0.84 of the reload, where the animation seats the magazine): the ammo swap happens there once (`Player::reloadCommitted`), and a cancel after it keeps the new magazine. Every cancel path goes through `Game::cancelReload()`. Shell and revolver reloads are unchanged.
 - v12.1.0 (2026-11-24, #135): Sprint needs W held and S not held; W+A / W+D still sprint (movement is normalised, so a diagonal sprint is no faster). Shift with S or A/D alone walks.
 - v12.0.6 (2026-11-24, #139): `RadioMsg` carries its sender (`from`); `updateRadio` drops a message whose sender is dead, stunned or blinded at delivery. The reported spot is the reporter's last known position of the player (his own position if he has none), not the player's live position. The wind-up before the call (#139 point 2) is not done.
 - v12.0.5 (2026-11-24, #199): `Settings::load()` converts every integer through `toIntClamped` (NaN gives the low bound), so huge or negative numbers are no longer undefined behaviour; `clamp()` resets any key binding outside kKeyNone, keyboard 1..336 and the 7 mouse buttons to its default.
