@@ -1,6 +1,8 @@
 #include "core/Settings.h"
 
 #include <algorithm>
+#include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <cstdio>
 #include <fstream>
@@ -84,6 +86,25 @@ void Settings::rebind(int a, int code) {
     keys[a] = code;
 }
 
+// A number read from a file as a double, made an int without the undefined behaviour of an out-of-range cast:
+// NaN gives lo, anything else is clamped into lo..hi first.
+int toIntClamped(double v, int lo, int hi) {
+    if (std::isnan(v)) {
+        return lo;
+    }
+    return static_cast<int>(std::max(static_cast<double>(lo), std::min(static_cast<double>(hi), v)));
+}
+
+namespace {
+constexpr int kLastKeyboardCode = 348;   // raylib KEY_MENU: modifiers (Ctrl 341, Alt 342, Super 343, right-hand 345-347) and Menu can be bound
+constexpr int kMouseButtonCount = 7;     // the controls screen listens for buttons 0..6
+
+bool validBinding(int code) {
+    return code == kKeyNone || (code > kKeyNone && code <= kLastKeyboardCode) ||
+           (code >= kMouseBase && code < kMouseBase + kMouseButtonCount);
+}
+}  // namespace
+
 void Settings::clamp() {
     mouseSens = std::max(kSensMin, std::min(kSensMax, mouseSens));
     aimSens = std::max(kSensMin, std::min(kSensMax, aimSens));
@@ -95,6 +116,11 @@ void Settings::clamp() {
     smoothing = std::max(0, std::min(smoothing, SMOOTH_COUNT - 1));
     lens = std::max(0, std::min(lens, lens::LENS_COUNT - 1));
     hud = std::max(0, std::min(hud, HUD_COUNT - 1));
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        if (!validBinding(keys[a])) {
+            keys[a] = defaultKey(a);
+        }
+    }
 }
 
 double Settings::lightningScale() const {
@@ -119,24 +145,24 @@ bool Settings::load(const std::string& path) {
         if (!(ls >> key >> v)) {
             continue;
         }
-        if (key == "settings_version") version = static_cast<int>(v);
+        if (key == "settings_version") version = toIntClamped(v, 1, INT_MAX);
         else if (key == "mouse_sens") mouseSens = v;
         else if (key == "aim_sens") aimSens = v;
         else if (key == "invert_y") invertY = v != 0;
         else if (key == "master_volume") masterVolume = v;
         else if (key == "weather_volume") weatherVolume = v;
-        else if (key == "flash_color") flashColor = static_cast<int>(v);
+        else if (key == "flash_color") flashColor = toIntClamped(v, 0, FLASH_COLOR_COUNT - 1);
         else if (key == "flash_strength") flashStrength = v;
-        else if (key == "lightning") lightning = static_cast<int>(v);
-        else if (key == "smoothing") smoothing = static_cast<int>(v);
+        else if (key == "lightning") lightning = toIntClamped(v, 0, LIGHTNING_COUNT - 1);
+        else if (key == "smoothing") smoothing = toIntClamped(v, 0, SMOOTH_COUNT - 1);
         else if (key == "gore") gore = v != 0;
-        else if (key == "lens") lens = static_cast<int>(v);
-        else if (key == "hud") hud = static_cast<int>(v);
+        else if (key == "lens") lens = toIntClamped(v, 0, lens::LENS_COUNT - 1);
+        else if (key == "hud") hud = toIntClamped(v, 0, HUD_COUNT - 1);
         else if (key.compare(0, 4, "key_") == 0) {
             const int a = std::atoi(key.c_str() + 4);
             // Files from before the current version used another action list: their keys are not carried over.
             if (version >= kSettingsVersion && a >= 0 && a < ACTION_COUNT && v >= 0) {
-                keys[a] = static_cast<int>(v);
+                keys[a] = toIntClamped(v, kKeyNone, INT_MAX);
                 inFile[a] = true;
             }
         }
