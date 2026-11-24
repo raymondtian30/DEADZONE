@@ -1217,11 +1217,12 @@ void checkViewmodel(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, co
     std::cout << "effect behind gun: gun centre pixel difference " << diff << '\n';
     expect(covered.pixels == clear.pixels && diff == 0, "a front effect drew over the gun");
     // The wall and the effect are really there: they change the picture around the gun.
-    auto changed = [&](const Image& image) {
+    const Image& clearRef = clearImage;   // a lambda may not capture a structured binding before C++20
+    auto changed = [&clearRef](const Image& image) {
         int n = 0;
         for (size_t i = 0; i < image.pixels.size(); i += 4) {
             int d = 0;
-            for (size_t k = i; k < i + 3; ++k) d = std::max(d, std::abs(int(image.pixels[k]) - clearImage.pixels[k]));
+            for (size_t k = i; k < i + 3; ++k) d = std::max(d, std::abs(int(image.pixels[k]) - clearRef.pixels[k]));
             n += d > 20;
         }
         return n;

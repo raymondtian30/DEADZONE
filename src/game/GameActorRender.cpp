@@ -281,7 +281,7 @@ void Game::drawSoldier3D(Canvas& g, const SoldierPose& pose, const SoldierLook& 
     const double dx = wx - e.x, dy = wy - e.y;
     const double camZ = dx * ca + dy * sa;
     // A tilted camera turns the view about its right axis (pitch + up): (y, z) -> (y cos - z sin, z cos + y sin).
-    const double tp = tiltCam ? player.pitch : 0.0, tc = std::cos(tp), ts = std::sin(tp);
+    const double tp = tiltCam ? player.pitch : 0.0;
     if (camZ < 4 && !tiltCam) {
         return;
     }

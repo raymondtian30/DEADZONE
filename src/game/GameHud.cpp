@@ -462,7 +462,6 @@ void Game::drawStatusCard(Canvas& g) {
 
     // No health bar: how hurt you are shows in the view and what you hear (core/Injury.h).
     int hpBarY = cardY + 102;
-    static const char* const kShort[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE"};
     if (player.medkits > 0 || player.healT > 0) {
         smallFont(g);
         g.setColor(RGBA(120, 230, 140));
