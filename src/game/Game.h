@@ -1369,6 +1369,7 @@ private:
     // Set on a fresh trigger press and consumed by the update loop. Drives
     // SEMI and BURST fire modes.
     bool triggerEdge = false;
+    bool dryClicked = false;   // the empty gun has clicked for this pull (reset on release or a fresh press)
 
     double lastShot = -10;
     double firedT = -10;  // game time of the player's last shot

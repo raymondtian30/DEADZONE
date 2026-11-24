@@ -294,6 +294,7 @@ void Game::pressTrigger() {
         return;
     }
     triggerEdge = true;
+    dryClicked = false;   // a fresh pull
     if (fm() == loadout::BURST) {
         player.burstLeft = 3;
     }
@@ -422,6 +423,7 @@ void Game::interactKey() {
 
 void Game::pressSpaceTrigger() {
     triggerEdge = true;
+    dryClicked = false;   // a fresh pull
     player.burstLeft = 3;
     shootOne();
     triggerEdge = false;
@@ -459,6 +461,7 @@ void Game::selectWeapon(int weapon) {
     player.weapon = weapon;
     cancelReload();
     player.burstLeft = 0;
+    dryClicked = false;   // the gun now in hand has not clicked yet
 }
 
 // Fresh ammo, fire modes and utilities for the chosen loadout.
