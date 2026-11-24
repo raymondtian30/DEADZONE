@@ -906,6 +906,34 @@ TEST(a_radio_call_wakes_a_few_nearby_and_most_of_them_hold) {
     CHECK(t.enemy(4).aw.state == AwareState::Unaware);
 }
 
+TEST(a_radio_call_dies_with_the_spotter_who_made_it) {
+    GameTest t;
+    t.setMap({{2700, 1000, 40, 1600}});
+    t.addEnemy(2300, 1800, cfg::kPi, bal::Personality::Aggressive);
+    t.addEnemy(1500, 1600, cfg::kPi, bal::Personality::Cautious);   // 800 away: outside DEATH_ALERT_RADIUS
+    t.addEnemy(1400, 2000, cfg::kPi, bal::Personality::Flanker);
+    t.placePlayer(3100, 1800, 0);
+    t.player().health = 1e9;
+    t.radio(t.enemy(0));
+    t.kill(t.enemy(0));   // silenced before the shortest delay (RADIO_DELAY_MIN) runs out
+    t.run(3.0);
+    CHECK(t.enemy(1).aw.state == AwareState::Unaware);
+    CHECK(t.enemy(2).aw.state == AwareState::Unaware);
+}
+
+TEST(a_radio_call_is_cut_off_when_the_spotter_is_stunned_before_it_lands) {
+    GameTest t;
+    t.setMap({{2700, 1000, 40, 1600}});
+    t.addEnemy(2300, 1800, cfg::kPi, bal::Personality::Aggressive);
+    t.addEnemy(1500, 1600, cfg::kPi, bal::Personality::Cautious);
+    t.placePlayer(3100, 1800, 0);
+    t.player().health = 1e9;
+    t.radio(t.enemy(0));
+    t.enemy(0).stun = 10;
+    t.run(3.0);
+    CHECK(t.enemy(1).aw.state == AwareState::Unaware);
+}
+
 TEST(a_holder_is_sent_to_search_when_nobody_else_is_going_after_the_alarm) {
     GameTest t;
     t.setMap({});
