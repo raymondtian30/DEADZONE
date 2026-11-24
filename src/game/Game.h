@@ -627,7 +627,7 @@ private:
     void kickSound(double x, double y);
     void reloadSound();
     void shellInSound();   // one shell pushed into a shotgun's tube
-    void playerStepSound();
+    void playerStepSound(double volumeScale = 1.0);
     void enemyStepSound(const Enemy& enemy);
     void enemyVoice(Enemy& enemy, Voice line, bool force = false);
     void radioChatter(const Enemy& receiver, Voice line);
@@ -1099,7 +1099,7 @@ private:
     void updateFlashEffects(double dt);
     void applyAudioSettings();
     void drawFlashOverlay(Canvas& g) const;   // GameOverlays.cpp
-    void updatePlayerMovement(double dt);
+    void updatePlayerMovement(double moved, double dt);
     void updateGrenades(double dt);
     void explode(double x, double y);
     void createHitParticles(double x, double y);

@@ -34,6 +34,14 @@ inline constexpr double NOISE_DECOY = 100;
 inline constexpr double STRIDE_CROUCH = 62;
 inline constexpr double STRIDE_WALK = 80;
 inline constexpr double STRIDE_SPRINT = 108;
+// Step cycle: stopping for STEP_STOP_TIME seconds (below STEP_MOVING_SPEED units/s) scuffs once if a half
+// stride was walked since the last step, then resets the cycle to STEP_STOP_PHASE (0..1 of a stride) so the
+// next walk's first step comes within a quarter stride.
+inline constexpr double STEP_STOP_TIME = 0.15;
+inline constexpr double STEP_MOVING_SPEED = 12;
+inline constexpr double STEP_STOP_PHASE = 0.78;
+inline constexpr double STEP_STOP_MIN_STRIDES = 0.5;
+inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 
 // ---- enemy-made noise heard by other enemies ----
 inline constexpr double NOISE_ENEMY_GUNFIRE = 156;
