@@ -247,15 +247,7 @@ void Game::breakPaneOn(int level, int key, double x, double y, double z) {
     if (level < 0 || level >= static_cast<int>(levels.size()) || !levels[static_cast<size_t>(level)].brokenPanes.insert(key).second) {
         return;
     }
-    for (int i = 0; i < 16; i++) {
-        const double a = rand.nextDouble() * kPi * 2;
-        const double sp = 40 + rand.nextDouble() * 160;
-        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.5 + rand.nextDouble() * 0.5,
-                   RGBA(185 + rand.nextInt(50), 220 + rand.nextInt(30), 240, 215), 2 + rand.nextInt(3));
-        p.vz = -0.2 + rand.nextDouble() * 1.4;
-        p.height01 = z;
-        particles.push_back(p);
-    }
+    glassShards(x, y, &z);
     if (std::hypot(x - player.x, y - player.y) < 1800) {
         glassSound(x, y);
     }

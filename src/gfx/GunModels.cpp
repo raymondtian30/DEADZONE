@@ -760,16 +760,22 @@ const char* modelFolder(int weapon) {
     return weapon >= 0 && weapon < loadout::WEAPON_COUNT ? loadout::traits(weapon).folder : "";
 }
 
-// Which part a file is, from its name: "ak-Mag.gltf", "mag.glb" and "AK_mag.gltf" are all the magazine.
-// 0 body, 1 magazine, 2 charging handle / bolt carrier, 3 trigger, 4 extended magazine, 5 pump forend, 6 the gun's own
-// muzzle device (taken off when another device or a suppressor is fitted), -1 not a part.
-int partOfFile(const std::string& file) {
+// A part file's name without its extension, lower case, letters and digits only ("Mag_Extended.glb" -> "magextended").
+std::string partKey(const std::string& file) {
     std::string n;
     for (char c : file.substr(0, file.rfind('.'))) {
         if (std::isalnum(static_cast<unsigned char>(c))) {
             n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
     }
+    return n;
+}
+
+// Which part a file is, from its name: "ak-Mag.gltf", "mag.glb" and "AK_mag.gltf" are all the magazine.
+// 0 body, 1 magazine, 2 charging handle / bolt carrier, 3 trigger, 4 extended magazine, 5 pump forend, 6 the gun's own
+// muzzle device (taken off when another device or a suppressor is fitted), -1 not a part.
+int partOfFile(const std::string& file) {
+    const std::string n = partKey(file);
     auto ends = [&](const char* t) {
         const size_t l = std::strlen(t);
         return n.size() >= l && n.compare(n.size() - l, l, t) == 0;
@@ -870,29 +876,8 @@ void trisToModel(const std::vector<gltf::Tri>& tris, RGBA partColor, const std::
     };
     for (const gltf::Tri& t : tris) {
         m3::Poly3 q;
-        q.n = 3;
-        // Mirroring x turns the winding round: take the corners in reverse so the faces still point out.
-        for (int c = 0; c < 3; c++) {
-            q.p[c] = toGame(t.p[2 - c]);
-            q.uv[c] = q.p[c];
-        }
-        const m3::V3 face = m3::cross(q.p[1] - q.p[0], q.p[2] - q.p[0]);
-        if (m3::length(face) < 1e-14) {
+        if (!gltf::toGamePoly(t, toGame, 1e-14, q)) {
             continue;
-        }
-        if (t.hasNormals) {
-            m3::V3 avg{0, 0, 0};
-            for (int c = 0; c < 3; c++) {
-                const m3::V3 nn = t.n[2 - c];
-                q.vn[c] = m3::normalized({-nn.x, nn.y, nn.z});
-                avg = avg + q.vn[c];
-            }
-            q.smooth = true;
-            // The stored normals say which way the face looks, whatever order the corners came in.
-            q.normal = m3::dot(avg, face) >= 0 ? m3::normalized(face) : m3::normalized(face) * -1.0;
-        } else {
-            q.normal = m3::normalized(face);
-            q.twoSided = true;
         }
         // A file with no colours of its own (one CAD grey everywhere) takes the part's colour; a painted one keeps its own.
         q.color = !t.painted && (unpainted(t.color) || (oneColour && unpainted(tris.front().color))) ? partColor : t.color;
@@ -923,15 +908,7 @@ std::unique_ptr<CustomGun> loadCustomGun(int weapon, const Spec& s) {
     if (parts[0].empty()) {
         return nullptr;   // no body: keep the built-in gun
     }
-    std::map<std::string, double> over;
-    {
-        std::ifstream in(dir + "/align.txt");
-        std::string key;
-        double v;
-        while (in >> key >> v) {
-            over[key] = v;
-        }
-    }
+    std::map<std::string, double> over = gltf::readAlign(dir + "/align.txt");
     prepareParts(parts, over, dir);
     // Raw extents of the body.
     double zMin = 1e18, zMax = -1e18;
@@ -1195,12 +1172,7 @@ struct HandGun {
 };
 
 int partOfHandFile(const std::string& file) {
-    std::string n;
-    for (char c : file.substr(0, file.rfind('.'))) {
-        if (std::isalnum(static_cast<unsigned char>(c))) {
-            n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-    }
+    const std::string n = partKey(file);
     auto ends = [&](const char* t) {
         const size_t l = std::strlen(t);
         return n.size() >= l && n.compare(n.size() - l, l, t) == 0;
@@ -1235,15 +1207,7 @@ std::unique_ptr<HandGun> loadHandGun(int weapon) {
     if (parts[kFrame].empty()) {
         return nullptr;
     }
-    std::map<std::string, double> over;
-    {
-        std::ifstream in(dir + "/align.txt");
-        std::string key;
-        double v;
-        while (in >> key >> v) {
-            over[key] = v;
-        }
-    }
+    std::map<std::string, double> over = gltf::readAlign(dir + "/align.txt");
     auto hg = std::make_unique<HandGun>();
     static const RGBA kColor[kHandPartCount] = {RGBA(30, 31, 36), RGBA(44, 46, 52), RGBA(28, 29, 33), RGBA(28, 29, 33),
                                                 RGBA(46, 48, 54), RGBA(90, 92, 98), RGBA(80, 82, 92), RGBA(30, 31, 36)};
@@ -2858,23 +2822,8 @@ std::unique_ptr<m3::Model> loadFileModel(const std::string& dir, RGBA fallback) 
     if (!fs::is_directory(dir, ec)) {
         return nullptr;
     }
-    std::vector<std::string> files;
-    for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        std::string ext = entry.path().extension().string();
-        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (ext == ".glb" || ext == ".gltf") {
-            files.push_back(entry.path().string());
-        }
-    }
-    std::sort(files.begin(), files.end());
     std::vector<gltf::Tri> tris;
-    for (const std::string& f : files) {
-        if (gltf::load(f, tris)) {
-            break;
-        }
-        tris.clear();
-    }
-    if (tris.empty()) {
+    if (!gltf::loadFirstInFolder(dir, tris)) {
         return nullptr;
     }
     gltf::simplify(tris, kGunPartTriangles);

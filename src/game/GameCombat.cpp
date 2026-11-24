@@ -7,6 +7,18 @@
 #include "core/Pack.h"
 #include "world/Materials.h"
 
+namespace {
+// The round as if it flew only one leg of its path this frame (a ricochet makes more than one).
+Bullet alongLeg(const Bullet& bullet, const BulletLeg& leg) {
+    Bullet probe = bullet;
+    probe.px = leg.x0;
+    probe.py = leg.y0;
+    probe.x = leg.x1;
+    probe.y = leg.y1;
+    return probe;
+}
+} // namespace
+
 using namespace cfg;
 using raymath::rayBoxExit;
 
@@ -496,16 +508,23 @@ void Game::strikeMelee() {
     playerNoise(md.noiseDb + (hit ? 8 : 0), sound::Category::Impact, "MELEE");
 }
 
+bool Game::medkitWanted() {
+    if (player.medkits <= 0) {
+        shootMsg("NO MEDKITS LEFT");
+        return false;
+    }
+    if (player.health >= 100) {
+        shootMsg("ALREADY AT FULL HEALTH");
+        return false;
+    }
+    return true;
+}
+
 void Game::useMedkit() {
     if (player.health <= 0 || player.healT > 0) {
         return;
     }
-    if (player.medkits <= 0) {
-        shootMsg("NO MEDKITS LEFT");
-        return;
-    }
-    if (player.health >= 100) {
-        shootMsg("ALREADY AT FULL HEALTH");
+    if (!medkitWanted()) {
         return;
     }
     unequipUtility();
@@ -819,19 +838,10 @@ bool Game::stopShellReload() {
         return false;   // nothing in the tube yet: keep loading
     }
     loadout::ShellPlan sp = shellPlan();
-    if (wdef().style == loadout::GunStyle::Revolver) {
-        // The cylinder has to be swung shut before it can fire: stop loading after the rounds already in, then close.
+    // A revolver's cylinder has to be swung shut before it can fire, and a pump has to be racked: cut the plan to the
+    // rounds already in and go straight to closing the cylinder or the rack.
+    if (wdef().style == loadout::GunStyle::Revolver || player.reloadRacks) {
         if (player.reloadT < sp.shellsDone()) {
-            player.reloadShells = player.reloadLoaded;
-            sp.shells = player.reloadLoaded;
-            player.reloadTotal = sp.total();
-            player.reloadT = sp.shellsDone();
-        }
-        return false;
-    }
-    if (player.reloadRacks) {
-        if (player.reloadT < sp.shellsDone()) {
-            // Cut the plan to the shells already in and go straight to the rack.
             player.reloadShells = player.reloadLoaded;
             sp.shells = player.reloadLoaded;
             player.reloadTotal = sp.total();
@@ -996,11 +1006,7 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
             continue;
         }
         for (const BulletLeg& leg : legs) {
-            Bullet probe = bullet;
-            probe.px = leg.x0;
-            probe.py = leg.y0;
-            probe.x = leg.x1;
-            probe.y = leg.y1;
+            const Bullet probe = alongLeg(bullet, leg);
             // Ground from where it passes him to the end of the last leg, along the flight (so the stretches the
             // sweep skips, through glass, a low prop or a wall it punched, count too).
             double hAt = hEnd;
@@ -2622,11 +2628,7 @@ void Game::updateProjectiles(double dt) {
 
         bool hit = false;
         for (const BulletLeg& leg : path.legs) {
-            Bullet probe = bullet;
-            probe.px = leg.x0;
-            probe.py = leg.y0;
-            probe.x = leg.x1;
-            probe.y = leg.y1;
+            const Bullet probe = alongLeg(bullet, leg);
             // Screen-space Y of this bullet from its real 3D height, so hits
             // line up with the rendered tracer and crosshair.
             double bDist = std::hypot(probe.x - e.x, probe.y - e.y);
@@ -2778,11 +2780,7 @@ void Game::updateProjectiles(double dt) {
             if (firstCarHit(bullet, path, cx, cy, carAlong, eh0) >= 0) {
                 double playerAlong = 1e18, walked = 0;
                 for (const BulletLeg& leg : path.legs) {
-                    Bullet probe = bullet;
-                    probe.px = leg.x0;
-                    probe.py = leg.y0;
-                    probe.x = leg.x1;
-                    probe.y = leg.y1;
+                    const Bullet probe = alongLeg(bullet, leg);
                     const double dx = leg.x1 - leg.x0, dy = leg.y1 - leg.y0, l2 = dx * dx + dy * dy;
                     if (lineHitsPlayer(probe)) {
                         const double t = l2 > 0 ? std::clamp(((player.x - leg.x0) * dx + (player.y - leg.y0) * dy) / l2, 0.0, 1.0) : 0.0;
@@ -2817,11 +2815,7 @@ void Game::updateProjectiles(double dt) {
         }
         bool hitsPlayer = false;
         for (const BulletLeg& leg : path.legs) {
-            Bullet probe = bullet;
-            probe.px = leg.x0;
-            probe.py = leg.y0;
-            probe.x = leg.x1;
-            probe.y = leg.y1;
+            const Bullet probe = alongLeg(bullet, leg);
             if (lineHitsPlayer(probe)) {
                 hitsPlayer = true;
                 break;
@@ -3277,18 +3271,22 @@ void Game::breakPane(int key, double x, double y) {
         return;
     }
     paneAge[key] = 0.0;
+    glassShards(x, y, nullptr);
+    emitSound(x, y, 90, sound::Category::Impact, -1, 0.8);
+    if (std::hypot(x - player.x, y - player.y) < 1800) {
+        glassSound(x, y);
+    }
+}
+
+void Game::glassShards(double x, double y, const double* height) {
     for (int i = 0; i < 16; i++) {
         const double a = rand.nextDouble() * kPi * 2;
         const double sp = 40 + rand.nextDouble() * 160;
         Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.5 + rand.nextDouble() * 0.5,
                    RGBA(185 + rand.nextInt(50), 220 + rand.nextInt(30), 240, 215), 2 + rand.nextInt(3));
         p.vz = -0.2 + rand.nextDouble() * 1.4;
-        p.height01 = windows::kLow + rand.nextDouble() * (windows::kHigh - windows::kLow);
+        p.height01 = height ? *height : windows::kLow + rand.nextDouble() * (windows::kHigh - windows::kLow);
         particles.push_back(p);
-    }
-    emitSound(x, y, 90, sound::Category::Impact, -1, 0.8);
-    if (std::hypot(x - player.x, y - player.y) < 1800) {
-        glassSound(x, y);
     }
 }
 

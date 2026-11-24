@@ -396,12 +396,7 @@ void Game::medkitKey() {
         shootMsg("GUN READY");
         return;
     }
-    if (player.medkits <= 0) {
-        shootMsg("NO MEDKITS LEFT");
-        return;
-    }
-    if (player.health >= 100) {
-        shootMsg("ALREADY AT FULL HEALTH");
+    if (!medkitWanted()) {
         return;
     }
     unequipUtility();
@@ -689,15 +684,18 @@ void Game::checkAmmo() {
     ammoCheckSlot = player.weapon;
 }
 
+namespace {
+double ss(double a, double b, double x) {   // smoothstep
+    const double k = std::max(0.0, std::min(1.0, (x - a) / (b - a)));
+    return k * k * (3 - 2 * k);
+}
+} // namespace
+
 double Game::ammoCheckPull() const {
     if (ammoCheckT < 0) {
         return 0;
     }
     const double t = ammoCheckT / bal::AMMO_CHECK_TIME;
-    auto ss = [](double a, double b, double x) {
-        const double k = std::max(0.0, std::min(1.0, (x - a) / (b - a)));
-        return k * k * (3 - 2 * k);
-    };
     return ss(0.0, 0.22, t) * (1 - ss(0.5, 0.68, t));
 }
 
@@ -706,10 +704,6 @@ double Game::ammoCheckGlance() const {
         return 0;
     }
     const double t = ammoCheckT / bal::AMMO_CHECK_TIME;
-    auto ss = [](double a, double b, double x) {
-        const double k = std::max(0.0, std::min(1.0, (x - a) / (b - a)));
-        return k * k * (3 - 2 * k);
-    };
     return ss(0.55, 0.7, t) * (1 - ss(0.88, 1.0, t));
 }
 

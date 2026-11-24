@@ -1,7 +1,18 @@
 #pragma once
+#include "ColourRamp.h"
 #include "gfx/Canvas.h"
 
 namespace diagnostic {
+// F04: the colour pipeline's reference ramp drawn with the Canvas (the HUD path; ColourRamp.h).
+inline void ramp(Canvas& c) {
+    for (int i = 0; i < colourramp::kSteps; ++i) {
+        int x, y, w, h;
+        colourramp::rect(i, x, y, w, h);
+        const int v = colourramp::value(i);
+        c.setColor({v, v, v, 255});
+        c.fillRect(x, y, w, h);
+    }
+}
 inline void shapes(Canvas& c) {
     c.translate(160, 30);
     c.rotate(1.5707963267948966);

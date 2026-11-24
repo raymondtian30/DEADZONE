@@ -283,14 +283,7 @@ bool Game::heldItem(HeldItem& out) const {
             };
             auto disc = [&](double radiusPx, RGBA col) {
                 const double r = radiusPx * tip.z / vs.cam.f;   // pixels to metres at the muzzle's depth
-                auto toModel = [&](m3::V3 v) {   // view space to the gun's model space (mirrored z, as the mesh)
-                    const m3::V3 d = v - vs.xf.t;
-                    const double* m = vs.xf.r.m;
-                    const m3::V3 q{m[0] * d.x + m[3] * d.y + m[6] * d.z, m[1] * d.x + m[4] * d.y + m[7] * d.z,
-                                   m[2] * d.x + m[5] * d.y + m[8] * d.z};
-                    return heldgun::Vert{float(q.x), float(q.y), float(-q.z), 0, 0, 0, col.r, col.g, col.b, col.a, 0,
-                                         uint8_t(heldgun::kEmissive | heldgun::kTwoSided)};
-                };
+                auto toModel = [&](m3::V3 v) { return toModelRay(v, col); };
                 const int n = 16;
                 for (int i = 0; i < n; ++i) {
                     const double a0 = i * 2 * kPi / n, a1 = (i + 1) * 2 * kPi / n;

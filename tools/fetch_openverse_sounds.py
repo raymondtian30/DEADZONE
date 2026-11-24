@@ -44,14 +44,11 @@ pick("bullet_whiz", 90783, len=0.3, fade=0.08, peak=-4)                 # "Bulle
 pick("car_engine", 349170, t0=1.5, len=1.6, loop=0.2, peak=-8)           # "Car engine idle" (Iridiuss, CC0): replayed per car
 # --- player rifle shot and reload (assets/ itself, not sounds/)
 pick("../gun-reload", 256912, len=3.5, fade=0.05)                     # "Assault Rifle Reload" (Kodack, AK)
-# --- enemy reloads
-pick("enemy_reload_1", 256912, len=3.5, fade=0.05)
+# --- enemy reloads (the first is ../gun-reload above)
 pick("enemy_reload_2", 363168, len=2.8, fade=0.05)                    # "Machine gun reload"
 pick("real/reload_pistol", 488329, len=3.0, fade=0.05)                # "Pistol reload.wav"
 pick("real/shotgun_pump", 99217, len=1.2, fade=0.04)                  # "shotgun_racking.wav"
 pick("real/shotgun_shell", 523059, len=0.9, fade=0.05)                # "Shell Bounce 1"
-pick("shotgun_pump", 99217, len=1.2, fade=0.04)
-pick("shotgun_reload", 500293, len=2.7, fade=0.05)                    # "Shotgun Shell Load"
 pick("mag_click", 441807, t0=0.65, len=0.5, fade=0.05)                 # rifle suppressor being screwed on (cc-by)
 pick("dry_fire_1", 674568, len=0.3, fade=0.03)                        # "9mm Handgun Being Dry Fired"
 pick("dry_fire_2", 725402, len=0.5, fade=0.03)                        # "A rifle being dry fired once"
@@ -246,31 +243,6 @@ def cut_steps(srcs, idx):
     return [c[1] for c in cand[:5]], len(cand)
 
 
-# fallbacks the game still loads by their old names, copied from the gun / step sets that tools/make_punchy_guns.py and
-# the step cutter above write into assets/sounds/real (destination under assets/, source under assets/sounds/real)
-DERIVED = {
-    "gunshot": "gun_rifle_out_1", "sounds/gunshot_far": "gun_rifle_far_1", "sounds/pistol_shot": "gun_pistol_out_1",
-    "sounds/smg_shot": "gun_smg_out_1", "sounds/shotgun_shot": "gun_shotgun_out_1",
-    "sounds/sniper_shot": "gun_sniper_out_1", "sounds/revolver_shot": "gun_revolver_out_1",
-    "sounds/suppressed_shot": "gun_supp_rifle_out_1",
-    "sounds/step_1": "step_concrete_1", "sounds/step_2": "step_concrete_2", "sounds/step_3": "step_concrete_3",
-    "sounds/step_4": "step_concrete_4", "sounds/step_5": "step_concrete_5", "sounds/step_6": "step_gravel_1",
-}
-
-
-def derive():
-    import shutil
-    real = os.path.join(OUT, "real")
-    missing = [s for s in DERIVED.values() if not os.path.exists(os.path.join(real, s + ".wav"))]
-    if missing:
-        raise SystemExit("derive: missing in assets/sounds/real: %s (run make_punchy_guns.py and the step cut first)" % missing)
-    for dst, src in DERIVED.items():
-        shutil.copyfile(os.path.join(real, src + ".wav"), os.path.join(ROOT, "assets", dst + ".wav"))
-    for f in glob.glob(os.path.join(real, "gun_*.wav")) + glob.glob(os.path.join(real, "step_*.wav")):
-        shutil.copyfile(f, os.path.join(OUT, os.path.basename(f)))  # the non-"real" copies are the fallback set
-    print("derived", len(DERIVED), "fallbacks")
-
-
 def credits(idx, used):
     lines = ["# Openverse sound credits",
              "",
@@ -294,9 +266,6 @@ def main():
     dl_only, report = "--dl-only" in args, "--report" in args
     prefixes = [a for a in args if not a.startswith("--")]
     idx = index()
-    if "--derive" in args:
-        derive()
-        return
     if dl_only:
         for s in GUN_SOURCES:
             download(str(s), idx)
@@ -332,7 +301,6 @@ def main():
     if not prefixes and not report:
         for s in GUN_SOURCES:
             used.setdefault(str(s), []).append("gun sources")
-        derive()
         credits(idx, used)
         print("wrote credits")
 

@@ -22,9 +22,7 @@ public:
     // Frees synthesised voices that have finished. Call once per frame.
     void update();
 
-    bool hasGunshot() const;
     bool hasReload() const;
-    void playGunshot();
     void playReload();
 
     // Layered, decaying tone (fundamental + sub harmonic + crack + noise

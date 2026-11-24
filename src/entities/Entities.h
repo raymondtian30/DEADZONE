@@ -115,7 +115,6 @@ enum class EnemyType : uint8_t {
     MachineGunner,  // long suppressive bursts, slow to turn, tough; fights from a sandbag nest or a fixed post
     Sniper,         // one slow, heavy shot after a visible aim (scope glint, laser); stays in place
 };
-inline constexpr int kEnemyTypeCount = 3;
 
 struct Enemy {
     // ---- identity ----

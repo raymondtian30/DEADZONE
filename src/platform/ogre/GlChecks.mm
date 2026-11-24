@@ -114,15 +114,7 @@ int main(int argc, char** argv) {
                     platform::GlCanvasPass::Draw draw;
                     if (check == "--canvas-shapes") draw = diagnostic::shapes;
                     else if (check == "--canvas-text") draw = diagnostic::text;
-                    else if (check == "--ramp-check") draw = [](Canvas& c) {
-                        for (int i = 0; i < colourramp::kSteps; ++i) {
-                            int x, y, w, h;
-                            colourramp::rect(i, x, y, w, h);
-                            const int v = colourramp::value(i);
-                            c.setColor({v, v, v, 255});
-                            c.fillRect(x, y, w, h);
-                        }
-                    };
+                    else if (check == "--ramp-check") draw = diagnostic::ramp;
                     else if (check == "--lens-check" || check == "--focus-check") draw = [](Canvas&) {};
                     else throw std::runtime_error("Unknown check " + check);
                     platform::GlCanvasPass canvas(*workspace, *window, draw);
@@ -188,17 +180,7 @@ int main(int argc, char** argv) {
                         w3d::MeshData board;
                         materialboard::build(board, "assets");
                         const w3d::View v = materialboard::view();
-                        const ogrespace::Basis b = ogrespace::cameraBasis(v);
-                        const double cx = v.ex - b.back.x * 400 + b.right.x * 60, cy = v.ey - b.back.z * 400 + b.right.z * 60,
-                                     cz = v.ez - b.back.y * 400 + b.right.y * 60;
-                        const float n[3] = {float(b.back.x), float(b.back.z), float(b.back.y)};
-                        auto corner = [&](double sr, double su, float* out) {
-                            out[0] = float(cx + b.right.x * sr + b.up.x * su), out[1] = float(cy + b.right.z * sr + b.up.z * su);
-                            out[2] = float(cz + b.right.y * sr + b.up.y * su);
-                        };
-                        float c0[3], c1[3], c2[3], c3[3];
-                        corner(-6, -6, c0), corner(6, -6, c1), corner(6, 6, c2), corner(-6, 6, c3);
-                        board.quad(c0, c1, c2, c3, n, 0xffffff, w3d::kEffect);
+                        materialboard::addLensLamp(board, v);
                         world.setStatic(board);
                         world.setSky(true);
                         world.setCamera(v);

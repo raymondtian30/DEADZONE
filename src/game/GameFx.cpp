@@ -24,22 +24,18 @@ void Game::loadSounds() {
     auto many = [&](const char* base, int count, int voices) {
         std::vector<SampleId> ids;
         for (int i = 1; i <= count; i++) {
-            const std::string rel = std::string("sounds/") + base + std::to_string(i);
-            // Optional recorded clips (real/...) may be absent; the caller falls back to the synthesised set.
-            if (rel.compare(7, 5, "real/") == 0 && !audio.hasFile(rel)) {
-                continue;
-            }
-            SampleId id = audio.loadSample(rel, voices);
+            SampleId id = audio.loadSample(std::string("sounds/") + base + std::to_string(i), voices);
             if (id >= 0) {
                 ids.push_back(id);
             }
         }
         return ids;
     };
-    sfx.rifle = audio.loadSample("gunshot", 8);
-    sfx.rifleFar = audio.loadSample("sounds/gunshot_far", 6);
-    sfx.pistol = audio.loadSample("sounds/pistol_shot", 4);
-    sfx.suppressed = audio.loadSample("sounds/suppressed_shot", 6);
+    // The single-sample reports are the first take of each class's recorded set (assets/sounds/real, see CREDITS.md).
+    sfx.rifle = audio.loadSample("sounds/real/gun_rifle_out_1", 8);
+    sfx.rifleFar = audio.loadSample("sounds/real/gun_rifle_far_1", 6);
+    sfx.pistol = audio.loadSample("sounds/real/gun_pistol_out_1", 4);
+    sfx.suppressed = audio.loadSample("sounds/real/gun_supp_rifle_out_1", 6);
     sfx.explosion = audio.loadSample("sounds/explosion", 3);
     sfx.doorOpen = audio.loadSample("sounds/door_open", 3);
     sfx.doorKick = audio.loadSample("sounds/door_kick", 2);
@@ -47,17 +43,12 @@ void Game::loadSounds() {
     sfx.bulletWhiz = audio.loadSample("sounds/bullet_whiz", 4);
     sfx.carEngine = audio.loadSample("sounds/car_engine", 8);
     sfx.magClick = audio.loadSample("sounds/mag_click", 2);
-    sfx.smg = audio.loadSample("sounds/smg_shot", 6);
-    sfx.shotgun = audio.loadSample("sounds/shotgun_shot", 3);
-    sfx.sniper = audio.loadSample("sounds/sniper_shot", 3);
-    sfx.revolver = audio.loadSample("sounds/revolver_shot", 3);
-    // Recorded handling clips (assets/sounds/real, see CREDITS.md) win; the older samples are the fallback.
-    auto realOr = [&](const char* real, const char* fallback, int voices) {
-        const SampleId id = audio.hasFile(std::string("sounds/real/") + real) ? audio.loadSample(std::string("sounds/real/") + real, voices) : -1;
-        return audio.valid(id) ? id : audio.loadSample(std::string("sounds/") + fallback, voices);
-    };
-    sfx.shotgunPump = realOr("shotgun_pump", "shotgun_pump", 2);
-    sfx.shotgunReload = realOr("shotgun_reload", "shotgun_reload", 2);
+    sfx.smg = audio.loadSample("sounds/real/gun_smg_out_1", 6);
+    sfx.shotgun = audio.loadSample("sounds/real/gun_shotgun_out_1", 3);
+    sfx.sniper = audio.loadSample("sounds/real/gun_sniper_out_1", 3);
+    sfx.revolver = audio.loadSample("sounds/real/gun_revolver_out_1", 3);
+    sfx.shotgunPump = audio.loadSample("sounds/real/shotgun_pump", 2);
+    sfx.shotgunReload = audio.loadSample("sounds/real/shotgun_reload", 2);
     sfx.shotgunShell = audio.hasFile("sounds/real/shotgun_shell") ? audio.loadSample("sounds/real/shotgun_shell", 3) : -1;
     sfx.reloadPistol = audio.hasFile("sounds/real/reload_pistol") ? audio.loadSample("sounds/real/reload_pistol", 2) : -1;
     sfx.flashbang = audio.loadSample("sounds/flashbang", 3);
@@ -70,21 +61,19 @@ void Game::loadSounds() {
         sfx.breathOut[i] = audio.loadSample("sounds/breath_out_" + std::to_string(i + 1), 1);
     }
     sfx.whoosh = audio.loadSample("sounds/throw_whoosh", 3);
-    sfx.steps = many("step_", 6, 3);
+    // The surface-less footsteps (an unknown surface): five concrete takes and a gravel one, in that order.
+    sfx.steps = many("real/step_concrete_", 5, 3);
+    for (SampleId id : many("real/step_gravel_", 1, 3)) sfx.steps.push_back(id);
     for (int c = 0; c < kGunClassCount; c++) {
         const std::string base = std::string("gun_") + gunClassName(static_cast<GunClass>(c));
-        // Recorded CC0 / CC-BY clips (assets/sounds/real, see CREDITS.md) win; the synthesised set is the fallback.
+        // Recorded CC0 / CC-BY clips (assets/sounds/real, see CREDITS.md).
         sfx.guns[c].in = many(("real/" + base + "_in_").c_str(), 3, 4);
         sfx.guns[c].out = many(("real/" + base + "_out_").c_str(), 3, 4);
         sfx.guns[c].far = many(("real/" + base + "_far_").c_str(), 2, 3);
-        if (sfx.guns[c].in.empty()) sfx.guns[c].in = many((base + "_in_").c_str(), 3, 4);
-        if (sfx.guns[c].out.empty()) sfx.guns[c].out = many((base + "_out_").c_str(), 3, 4);
-        if (sfx.guns[c].far.empty()) sfx.guns[c].far = many((base + "_far_").c_str(), 2, 3);
     }
     for (int s = 0; s < kSurfaceCount; s++) {
         const std::string sn = std::string("step_") + surfaceName(static_cast<Surface>(s)) + "_";
         sfx.stepsOn[s] = many(("real/" + sn).c_str(), 5, 3);
-        if (sfx.stepsOn[s].empty()) sfx.stepsOn[s] = many(sn.c_str(), 5, 3);
     }
     sfx.hit = many("hit_marker_", 3, 3);
     sfx.dryFire = many("dry_fire_", 2, 2);
@@ -100,7 +89,10 @@ void Game::loadSounds() {
     sfx.stageClear = optional("sounds/stage_clear", 1);
     sfx.pain = many("pain_", 4, 2);
     sfx.death = many("death_", 2, 2);
-    sfx.enemyReload = many("enemy_reload_", 2, 2);
+    // The first enemy reload is the player's own recording (assets/gun-reload.wav).
+    for (SampleId id : {audio.loadSample("gun-reload", 2), audio.loadSample("sounds/enemy_reload_2", 2)}) {
+        if (id >= 0) sfx.enemyReload.push_back(id);
+    }
     sfx.radioStatic = many("radio_static_", 3, 2);
     for (int i = 0; i < static_cast<int>(Voice::Count); i++) {
         sfx.voice[i] = audio.loadSample(std::string("sounds/vo_") + kVoiceFiles[i], 2);

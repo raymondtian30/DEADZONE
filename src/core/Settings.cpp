@@ -1,4 +1,5 @@
 #include "core/Settings.h"
+#include "core/SaveFile.h"
 
 #include <algorithm>
 #include <climits>
@@ -185,42 +186,25 @@ bool Settings::load(const std::string& path) {
 }
 
 bool Settings::save(const std::string& path) const {
-    if (path.empty()) {
-        return false;
-    }
-    // Written to a temporary file and renamed over the real one, so a crash or a full disk part-way
-    // through cannot leave a half-written (or empty) file behind.
-    const std::string tmp = path + ".tmp";
-    std::ofstream out(tmp, std::ios::trunc);
-    if (!out) {
-        return false;
-    }
-    out << "settings_version " << kSettingsVersion << "\n"
-        << "mouse_sens " << mouseSens << "\n"
-        << "aim_sens " << aimSens << "\n"
-        << "invert_y " << (invertY ? 1 : 0) << "\n"
-        << "master_volume " << masterVolume << "\n"
-        << "weather_volume " << weatherVolume << "\n"
-        << "flash_color " << flashColor << "\n"
-        << "flash_strength " << flashStrength << "\n"
-        << "lightning " << lightning << "\n"
-        << "smoothing " << smoothing << "\n"
-        << "gore " << (gore ? 1 : 0) << "\n"
-        << "lens " << lens << "\n"
-        << "hud " << hud << "\n";
-    for (int a = 0; a < ACTION_COUNT; a++) {
-        out << "key_" << a << " " << keys[a] << "\n";
-    }
-    out.close();
-    if (!out) {
-        std::remove(tmp.c_str());
-        return false;
-    }
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-        std::remove(tmp.c_str());
-        return false;
-    }
-    return true;
+    // Written to a temporary file and renamed over the real one (core/SaveFile.h).
+    return saveFileAtomically(path, [&](std::ostream& out) {
+        out << "settings_version " << kSettingsVersion << "\n"
+            << "mouse_sens " << mouseSens << "\n"
+            << "aim_sens " << aimSens << "\n"
+            << "invert_y " << (invertY ? 1 : 0) << "\n"
+            << "master_volume " << masterVolume << "\n"
+            << "weather_volume " << weatherVolume << "\n"
+            << "flash_color " << flashColor << "\n"
+            << "flash_strength " << flashStrength << "\n"
+            << "lightning " << lightning << "\n"
+            << "smoothing " << smoothing << "\n"
+            << "gore " << (gore ? 1 : 0) << "\n"
+            << "lens " << lens << "\n"
+            << "hud " << hud << "\n";
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            out << "key_" << a << " " << keys[a] << "\n";
+        }
+    });
 }
 
 std::string defaultSettingsPath() {

@@ -325,6 +325,7 @@ public:
     void interactKey();        // F: a door in front is handled by the held key
     void toggleFlashlight();
     void useMedkit();          // click with a medkit in hand
+    bool medkitWanted();       // a medkit left and health to restore; otherwise says why and returns false
     void updateHeal(double dt);
     void loadMagazines();      // U: thumb loose rounds from ammo boxes into an empty magazine
     void updateLoad(double dt);
@@ -744,9 +745,8 @@ private:
     // The first ground-floor wall (outside this building) a round crosses between two points at a height above the
     // ground of hGround wall heights: the distance along the segment, or -1.
     double groundWallHit(double x0, double y0, double x1, double y1, double hGround) const;
-    // A round from up here strikes a soldier on the ground (index into the ground floor's enemies).
-    void strikeGroundEnemy(size_t idx, double damage, bool head);
-    // The same for a soldier on any other floor (level index), e.g. up or down a stairwell.
+    // A round strikes a soldier on another floor (level index): the ground seen through a window, or up or down a
+    // stairwell.
     void strikeOtherEnemy(int level, size_t idx, double damage, bool head);
     // +1 inside the well over a flight going up from here (no ceiling), -1 inside the well of a flight coming up from
     // below (no floor), 0 elsewhere.
@@ -777,7 +777,6 @@ private:
     bool seesThroughWell(const Enemy& e, int level, int dz, const Stair& s) const;
     // A loud noise up here with the windows broken: soldiers outside on the ground who hear it come up the stairs.
     void hearThroughWindows(double x, double y, double db);
-    bool hitsWall(const Bullet& bullet) const;
     // ---- windows ----
     bool isWindowWall(int wallIdx) const;
     // Coordinate along the wall's long axis at (hx, hy): what the pane lookup uses.
@@ -795,6 +794,8 @@ private:
     int paneKey(int wallIdx, double hx, double hy) const;   // -1 when not on a pane
     bool paneBroken(int key) const { return !brokenPanes.empty() && brokenPanes.count(key) > 0; }
     void breakPane(int key, double x, double y);
+    // A pane's 16 glass shards at (x, y): at height `height` (0..1 of a wall), or each at a random height in the pane.
+    void glassShards(double x, double y, const double* height);
     void damageDoor(int doorIdx, double units, double x, double y);
     // 0..1 how much of a breaking pane is still in its frame at `age` seconds: pieces drop out one after another.
     static bool paneHasPiece(int pane, double u, double v, double age);
@@ -1600,7 +1601,7 @@ private:
     bool offFloorSim = false;           // a floor other than the one played is being run: the player is not on it
     std::vector<double> offFloorT, offSquadT;   // per level: time not yet simulated, and its own squad timer
     bool groundSwap = false;
-    bool noFloorHearing = false;   // tests: noise does not call soldiers from other floors   // the ground floor is swapped in for a moment (strikeGroundEnemy)
+    bool noFloorHearing = false;   // tests: noise does not call soldiers from other floors   // another floor is swapped in for a moment (strikeOtherEnemy)
     // Soldiers on the ground who heard gunfire out of an upper window: their id and the seconds before they set off
     // for the stairs (they look up first, so the one you are aiming at does not vanish mid-shot).
     std::vector<std::pair<int, double>> windowCallers;

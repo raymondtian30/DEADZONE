@@ -54,7 +54,6 @@ inline constexpr double HIT_FORGIVENESS_PER_UNIT = 0.003;
 inline constexpr double HIT_FORGIVENESS_MAX = 14;
 inline constexpr double PLAYER_BULLET_SPEED = 9600;   // 3x the old 3200; rounds are swept along their whole per-frame segment, so speed cannot tunnel
 inline constexpr double PLAYER_BULLET_LIFE = 1.5;
-inline constexpr double SECONDARY_SPREAD = 0.0016;
 
 // Sideways camera shift (world units) when leaning with Q/E.
 inline constexpr double LEAN_EYE_SHIFT = 48;
@@ -72,10 +71,6 @@ inline constexpr double KICK_RANGE = 200;
 inline constexpr double KICK_DAMAGE = 35;
 inline constexpr double KICK_STUN = 1.4;
 
-// Aim-down-sights (right mouse hold).
-inline constexpr double ADS_FOV = kPi / 4.6;
-inline constexpr double ADS_SENS_SCALE = 0.55;
-
 // Enemy gunfire ping on the minimap (seconds shown).
 inline constexpr double PING_LIFE = 1.4;
 
@@ -84,8 +79,6 @@ inline constexpr int MOUSE_FRAME_MAX = 120;
 
 // Walls never move, so they are bucketed into a uniform grid once.
 inline constexpr int GRID_CELL = 64;
-
-inline constexpr double RELOAD_TIME = 1.6;
 
 } // namespace cfg
 
@@ -97,7 +90,6 @@ inline constexpr double RELOAD_TIME = 1.6;
 namespace pal {
 
 inline constexpr RGBA White{255, 255, 255};
-inline constexpr RGBA Black{0, 0, 0};
 inline constexpr RGBA DarkGray{64, 64, 64};
 
 inline constexpr RGBA ScopeBlack{8, 8, 10};
@@ -111,25 +103,12 @@ inline constexpr RGBA Wall{125, 105, 82};
 inline constexpr RGBA WallDark{82, 70, 58};
 inline constexpr RGBA WallLight{155, 135, 108};
 
-inline constexpr RGBA Red{255, 55, 55};
 inline constexpr RGBA Green{0, 235, 100};
 inline constexpr RGBA Yellow{255, 225, 70};
 inline constexpr RGBA Blue{100, 149, 237};
 
 inline constexpr RGBA Skin{232, 190, 150};
-inline constexpr RGBA SkinShadow{180, 135, 100};
-inline constexpr RGBA Shirt{55, 90, 60};
-inline constexpr RGBA ShirtDark{35, 60, 40};
-inline constexpr RGBA Pants{45, 50, 70};
-inline constexpr RGBA Boots{30, 25, 22};
-inline constexpr RGBA Vest{70, 75, 55};
-inline constexpr RGBA Helmet{65, 70, 55};
-inline constexpr RGBA HelmetDark{45, 48, 38};
-
-inline constexpr RGBA Gunmetal{35, 35, 40};
-inline constexpr RGBA GunmetalLight{70, 70, 80};
 inline constexpr RGBA Wood{140, 85, 45};
-inline constexpr RGBA WoodDark{95, 55, 25};
 
 inline constexpr RGBA TracerCore{255, 240, 180};
 inline constexpr RGBA TracerGlow{255, 170, 30};

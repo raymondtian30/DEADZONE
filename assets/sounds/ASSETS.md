@@ -11,22 +11,21 @@ The game also builds a low-pass ("muffled") copy of every sample when it loads. 
   The anonymous limit is 20 requests per minute and 200 per day; answers are cached in `tools/openverse/cache/` (gitignored).
 - The chosen freesound ids are in `tools/fetch_openverse_sounds.py` (`PICKS`, `STEPS`, `GUN_SOURCES`).
   `uv run --no-project --with numpy python -I tools/fetch_openverse_sounds.py` downloads them (ffmpeg needed), cuts, fades and
-  normalises every sound, cuts the footsteps at their onsets, writes the credits and copies the fallbacks.
+  normalises every sound, cuts the footsteps at their onsets and writes the credits.
   `--report` prints the length and onset times of each source; a name prefix re-makes only those files.
-- `tools/make_punchy_guns.py - tools/openverse/dl assets/sounds/real <before-dir> assets/sounds` builds the `gun_<class>_<in|out|far>_N` files
+- `tools/make_punchy_guns.py - tools/openverse/dl assets/sounds/real <before-dir>` builds the `gun_<class>_<in|out|far>_N` files
   from the downloads (`<before-dir>` is a copy of the previous `real/` folder, used only to match loudness).
 
 ## Where each sound is used
 
 | File(s) | Used for |
 |---|---|
-| `real/gun_<class>_in_1..3`, `_out_1..3`, `_far_1..2` | Gunfire by class (`rifle`, `lmg`, `smg`, `pistol`, `revolver`, `shotgun`, `sniper`, `supp_rifle`, `supp_pistol`) with room (in), open-air (out) or distant (far) tails; the suppressed classes' far set is made from their `out_1..2` by `tools/make_supp_far.py` |
-| `gun_<class>_*` (top level), `pistol_shot`, `smg_shot`, `shotgun_shot`, `sniper_shot`, `revolver_shot`, `suppressed_shot`, `gunshot_far`, `step_1..6`, `../gunshot` | Fallbacks, copies of the `real/` files (`--derive` re-copies them) |
-| `../gun-reload`, `enemy_reload_1..2`, `real/reload_pistol`, `shotgun_reload`, `real/shotgun_pump`, `shotgun_pump`, `real/shotgun_shell`, `mag_click`, `dry_fire_1..2`, `hit_marker_1..3` | Gun handling and hit feedback (`hit_marker_1..3` are three metal-tick recordings) |
+| `real/gun_<class>_in_1..3`, `_out_1..3`, `_far_1..2` | Gunfire by class (`rifle`, `lmg`, `smg`, `pistol`, `revolver`, `shotgun`, `sniper`, `supp_rifle`, `supp_pistol`) with room (in), open-air (out) or distant (far) tails; the suppressed classes' far set is made from their `out_1..2` by `tools/make_supp_far.py`. Each class's `out_1` (and `rifle_far_1`) is also the single report its guns use where no class set applies |
+| `../gun-reload` (also the first enemy reload), `enemy_reload_2`, `real/reload_pistol`, `real/shotgun_reload`, `real/shotgun_pump`, `real/shotgun_shell`, `mag_click`, `dry_fire_1..2`, `hit_marker_1..3` | Gun handling and hit feedback (`hit_marker_1..3` are three metal-tick recordings) |
 | `explosion`, `flashbang`, `tinnitus`, `throw_whoosh`, `thunder_far`, `thunder_close`, `rain_loop` | Grenades, flashbang (a firecracker bang with echo: no real flashbang recording found), the ringing after it, throws, weather. `rain_loop` is a seamless loop that replaces the synthesised rain bed |
 | `door_open`, `door_kick`, `door_slam`, `glass_1..3`, `lock_click_1..3`, `lock_open` | Doors, breaking glass and lamps, lockpicking |
 | `pain_1..4`, `death_1..2`, `radio_static_1..3` | Enemy cries and radio squelch |
-| `real/step_<surface>_1..5` | Footsteps on `concrete`, `gravel`, `grass`, `wood`, `metal`, `carpet`, `tile`, `puddle` |
+| `real/step_<surface>_1..5` | Footsteps on `concrete`, `gravel`, `grass`, `wood`, `metal`, `carpet`, `tile`, `puddle`; on an unknown surface `concrete_1..5` and `gravel_1` |
 | `ui_click`, `nvg_toggle`, `medkit`, `stage_clear` | Fire-selector/menu click, night-vision toggle (slowed for off), medkit finished, stage cleared and mission complete jingle |
 | `vo_*` (12 lines) and `radio_*` (same 12) | Enemy callouts: male lines of [Voiceover pack (40+ lines)](https://opengameart.org/content/voiceover-pack-40-lines) (Kenney, CC0); the `radio_*` copies are band-limited, overdriven and mixed with static |
 

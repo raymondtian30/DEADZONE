@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -95,34 +94,11 @@ bool loadFrom(const std::string& dir, int id, Part& out) {
         return false;
     }
     // The first model file in the folder (by name), whatever it is called.
-    std::vector<std::string> files;
-    for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        std::string ext = entry.path().extension().string();
-        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (ext == ".gltf" || ext == ".glb") {
-            files.push_back(entry.path().string());
-        }
-    }
-    std::sort(files.begin(), files.end());
     std::vector<gltf::Tri> tris;
-    for (const std::string& f : files) {
-        if (gltf::load(f, tris)) {
-            break;
-        }
-        tris.clear();
-    }
-    if (tris.empty()) {
+    if (!gltf::loadFirstInFolder(dir, tris)) {
         return false;
     }
-    std::map<std::string, double> over;
-    {
-        std::ifstream in(dir + "/align.txt");
-        std::string key;
-        double v;
-        while (in >> key >> v) {
-            over[key] = v;
-        }
-    }
+    std::map<std::string, double> over = gltf::readAlign(dir + "/align.txt");
     out = Part{};
     out.fileTriangles = tris.size();
     if (gltf::simplify(tris, kTriangleBudget) == 0) {

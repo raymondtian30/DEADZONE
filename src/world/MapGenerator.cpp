@@ -10,6 +10,40 @@ using cfg::MAP_W;
 
 namespace {
 
+// Takes out every wall i (with its material, tint and height) for which drop(i) holds, keeping the others in order.
+template <class Drop> void eraseWallsIf(MapLayout& L, Drop drop) {
+    size_t out = 0;
+    for (size_t i = 0; i < L.walls.size(); i++) {
+        if (drop(i)) {
+            continue;
+        }
+        L.walls[out] = L.walls[i];
+        L.wallMat[out] = L.wallMat[i];
+        L.wallTint[out] = L.wallTint[i];
+        L.wallHeight[out] = L.wallHeight[i];
+        out++;
+    }
+    L.walls.resize(out);
+    L.wallMat.resize(out);
+    L.wallTint.resize(out);
+    L.wallHeight.resize(out);
+}
+
+// Whether box e overlaps any wall or door of the layout.
+bool touchesWallOrDoor(const MapLayout& L, const IRect& e) {
+    for (const IRect& w : L.walls) {
+        if (w.intersects(e)) {
+            return true;
+        }
+    }
+    for (const Door& d : L.doors) {
+        if (d.rect().intersects(e)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 constexpr int kBorder = 30;
 // The seed of a thing's own random stream, from where it stands (see the rule above furnishRooms).
 static uint64_t ownSeed(const IRect& r) {
@@ -91,8 +125,7 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
 // Take out every street prop that stands inside a building shell. Done last and without drawing a random number,
 // so nothing else on the map moves.
 void MapGenerator::dropStreetPropsIndoors() {
-    size_t out = 0;
-    for (size_t i = 0; i < L.walls.size(); i++) {
+    eraseWallsIf(L, [&](size_t i) {
         const IRect& r = L.walls[i];
         const WallMat m = L.wallMat[i];
         bool indoors = false;
@@ -102,19 +135,8 @@ void MapGenerator::dropStreetPropsIndoors() {
                 indoors = indoors || b.r.contains(r.x + r.width / 2.0, r.y + r.height / 2.0);
             }
         }
-        if (indoors) {
-            continue;
-        }
-        L.walls[out] = L.walls[i];
-        L.wallMat[out] = L.wallMat[i];
-        L.wallTint[out] = L.wallTint[i];
-        L.wallHeight[out] = L.wallHeight[i];
-        out++;
-    }
-    L.walls.resize(out);
-    L.wallMat.resize(out);
-    L.wallTint.resize(out);
-    L.wallHeight.resize(out);
+        return indoors;
+    });
 }
 
 static std::vector<IRect> stairClearance(const IRect& r);   // (defined with the stairs below)
@@ -134,21 +156,7 @@ void MapGenerator::refitInteriors() {
         }
         const IRect in = b.in;
         // Out with the old rooms.
-        size_t out = 0;
-        for (size_t i = 0; i < L.walls.size(); i++) {
-            if (within(L.walls[i], in) && !(L.wallTint[i] & (kTintStep | kTintVoid))) {
-                continue;
-            }
-            L.walls[out] = L.walls[i];
-            L.wallMat[out] = L.wallMat[i];
-            L.wallTint[out] = L.wallTint[i];
-            L.wallHeight[out] = L.wallHeight[i];
-            out++;
-        }
-        L.walls.resize(out);
-        L.wallMat.resize(out);
-        L.wallTint.resize(out);
-        L.wallHeight.resize(out);
+        eraseWallsIf(L, [&](size_t i) { return within(L.walls[i], in) && !(L.wallTint[i] & (kTintStep | kTintVoid)); });
         {
             // (A stage gate is never taken out, and the stages keep pointing at their gates.)
             std::vector<int> newIndex(L.doors.size(), -1);
@@ -1374,15 +1382,8 @@ bool MapGenerator::canPlace(const IRect& r, int clearance) const {
     if (e.x < kBorder || e.y < kBorder || e.x + e.width > mapW_ - kBorder || e.y + e.height > mapH_ - kBorder) {
         return false;
     }
-    for (const IRect& w : L.walls) {
-        if (w.intersects(e)) {
-            return false;
-        }
-    }
-    for (const Door& d : L.doors) {
-        if (d.rect().intersects(e)) {
-            return false;
-        }
+    if (touchesWallOrDoor(L, e)) {
+        return false;
     }
     for (const IRect& res : reserved_) {
         if (res.intersects(r)) {
@@ -1398,15 +1399,8 @@ bool MapGenerator::canPlace(const IRect& r, int clearance) const {
 // shortened to 90 deep each side; walls, doors and everything else reserved count as usual.
 bool MapGenerator::canPlaceLoose(const IRect& r, int clearance) const {
     const IRect e{r.x - clearance, r.y - clearance, r.width + 2 * clearance, r.height + 2 * clearance};
-    for (const IRect& w : L.walls) {
-        if (w.intersects(e)) {
-            return false;
-        }
-    }
-    for (const Door& d : L.doors) {
-        if (d.rect().intersects(e)) {
-            return false;
-        }
+    if (touchesWallOrDoor(L, e)) {
+        return false;
     }
     for (IRect q : reserved_) {
         const bool approachX = q.height >= 300 && q.width <= 260;   // across a wall running along X

@@ -9,7 +9,8 @@ usage: python3 -I tools/make_punchy_guns.py - <freesound-dir> <out-dir> [<before
 <out-dir>        where gun_<class>_<in|out|far>_<n>.wav are written (normally assets/sounds/real)
 <before-dir>     optional: the previous real/ files; each new file is gain-matched to the loudness of the
                  file it replaces (new names match the class average), so the game is not louder than before
-<synth-dir>      optional: the synthesised set (assets/sounds); the suppressed classes match its loudness
+<synth-dir>      optional, legacy: a folder with the old synthesised suppressed set; without it the suppressed classes
+                 match <before-dir> like the others (the shipped game keeps only assets/sounds/real)
 Needs numpy and ffmpeg (for decoding). Deterministic: every random choice is seeded from the file name.
 
 Chain for every shot (all numpy; IIR filters are applied as their truncated impulse response, so they stay causal):
@@ -493,7 +494,7 @@ def main():
         # or the synthesised set for the suppressed classes, which had no recording before)
         ref = {}
         for fname in made:
-            for d in ((synth,) if cls.startswith("supp") else (before,)):
+            for d in ((synth, before) if cls.startswith("supp") else (before,)):
                 if d and os.path.exists(os.path.join(d, fname + ".wav")):
                     ref[fname] = (d, stats(read_wav(os.path.join(d, fname + ".wav"))))
                     break

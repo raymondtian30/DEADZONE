@@ -6,6 +6,7 @@
 // Metal pass to it pixel by pixel; the headless suite checks its own properties. Images are display-value RGBA8, top
 // row first, as MetalScreenshots returns them.
 
+#include "ShaderMath.h"
 #include "core/Lens.h"
 #include "platform/Platform.h"
 
@@ -15,10 +16,7 @@
 
 namespace lensref {
 
-inline float smoothstep(float a, float b, float x) {
-    const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
-    return t * t * (3 - 2 * t);
-}
+using shadermath::smoothstep;
 
 // Metal's bilinear filter with clamp-to-edge at Metal texture coordinates (s, t), t = 0 the top row: channel c.
 inline float sample(const platform::Image& in, float s, float t, int c) {

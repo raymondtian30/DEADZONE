@@ -23,10 +23,6 @@ const char* tacticName(Tactic t) {
 
 namespace {
 
-double dist(Vec2 a, Vec2 b) {
-    return std::hypot(a.x - b.x, a.y - b.y);
-}
-
 double angleTo(const Enemy& e, Vec2 p) {
     return std::atan2(p.y - e.y, p.x - e.x);
 }

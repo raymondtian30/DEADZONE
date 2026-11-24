@@ -60,6 +60,16 @@
 #include <optional>
 
 namespace {
+
+// Layout `layout`, seed 1, with no soldiers: the level alone, for the world checks.
+GameOptions emptyLevel(int layout) {
+    GameOptions options;
+    options.layout = layout;
+    options.seed = 1;
+    options.enemies = false;
+    options.reinforcements = false;
+    return options;
+}
 // V08: the review tools' own arguments (--gunview, --soldierview) and --lensview's lens options.
 std::vector<std::string> gViewerArgs;
 std::optional<lenspreview::Options> gLensPreview;
@@ -113,11 +123,7 @@ bool checkWorldUpload(Audio& audio, Ogre::Root& root, platform::OgreWorld& world
     tee.world = &world;
     bool ok = true;
     for (int layout = 0; layout <= 8; ++layout) {
-        GameOptions options;
-        options.layout = layout;
-        options.seed = 1;
-        options.enemies = false;
-        options.reinforcements = false;
+        const GameOptions options = emptyLevel(layout);
         Game game(audio, "assets", options);
         if (!game.syncStaticMesh(tee)) throw std::runtime_error("No level mesh was sent");
         worldgroups::Stats stats;
@@ -233,11 +239,7 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
     Sample first{}, tenth{};
     bool ok = true;
     for (int step = 0; step < kLevels; ++step) {
-        GameOptions options;
-        options.layout = layouts[step];
-        options.seed = 1;
-        options.enemies = false;
-        options.reinforcements = false;
+        const GameOptions options = emptyLevel(layouts[step]);
         Game game(audio, "assets", options);
         if (step == kLevels - 1) game.shatterEveryOtherPane();
         if (!game.syncStaticMesh(world)) throw std::runtime_error("No level mesh was sent");
@@ -305,11 +307,7 @@ bool checkRebuilds(Audio& audio, Ogre::Root& root, Ogre::SceneManager& scene, pl
 // models change level of detail with distance (worldSignature). Walk a layout cell by cell and time each part.
 bool checkWalk(Audio& audio, Ogre::Root& root, platform::OgreWorld& world, int layout, int passes) {
     using Clock = std::chrono::steady_clock;
-    GameOptions options;
-    options.layout = layout;
-    options.seed = 1;
-    options.enemies = false;
-    options.reinforcements = false;
+    const GameOptions options = emptyLevel(layout);
     Game game(audio, "assets", options);
     w3d::View view;
     game.worldView(view);
@@ -698,18 +696,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         w3d::MeshData board;
         materialboard::build(board, "assets");
         const w3d::View v = materialboard::view();
-        // A white square a little right of the middle, for the glare and the dirt to catch.
-        const ogrespace::Basis b = ogrespace::cameraBasis(v);
-        const double cx = v.ex - b.back.x * 400 + b.right.x * 60, cy = v.ey - b.back.z * 400 + b.right.z * 60,
-                     cz = v.ez - b.back.y * 400 + b.right.y * 60;
-        const float n[3] = {float(b.back.x), float(b.back.z), float(b.back.y)};
-        auto corner = [&](double sr, double su, float* out) {
-            out[0] = float(cx + b.right.x * sr + b.up.x * su), out[1] = float(cy + b.right.z * sr + b.up.z * su);
-            out[2] = float(cz + b.right.y * sr + b.up.y * su);
-        };
-        float c0[3], c1[3], c2[3], c3[3];
-        corner(-6, -6, c0), corner(6, -6, c1), corner(6, 6, c2), corner(-6, 6, c3);
-        board.quad(c0, c1, c2, c3, n, 0xffffff, w3d::kEffect);
+        materialboard::addLensLamp(board, v);
         world->setStatic(board);
         world->setSky(true);
         world->setCamera(v);
@@ -719,15 +706,7 @@ void render(SDL_Window* parent, const platform::GameLaunch& launch, const std::s
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));
         world->setStatic(colourramp::mesh());
         world->setCamera(colourramp::view());
-        draw = [](Canvas& c) {
-            for (int i = 0; i < colourramp::kSteps; ++i) {
-                int x, y, w, h;
-                colourramp::rect(i, x, y, w, h);
-                const int v = colourramp::value(i);
-                c.setColor({v, v, v, 255});
-                c.fillRect(x, y, w, h);
-            }
-        };
+        draw = diagnostic::ramp;
     }
     if (diagnostic == "--axis-fixture") {
         world = std::make_unique<platform::OgreWorld>(root, *scene, *camera, ogrepaths::media(DEADZONE_OGRE_MEDIA));

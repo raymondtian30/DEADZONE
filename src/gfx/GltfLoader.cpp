@@ -1,9 +1,11 @@
 #include "gfx/GltfLoader.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -645,6 +647,38 @@ size_t simplify(std::vector<Tri>& tris, size_t budget) {
     }
     tris.swap(out);
     return tris.size();
+}
+
+bool loadFirstInFolder(const std::string& dir, std::vector<Tri>& out) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::vector<std::string> files;
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        std::string ext = entry.path().extension().string();
+        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (ext == ".gltf" || ext == ".glb") {
+            files.push_back(entry.path().string());
+        }
+    }
+    std::sort(files.begin(), files.end());
+    for (const std::string& f : files) {
+        if (load(f, out)) {
+            return true;
+        }
+        out.clear();
+    }
+    return false;
+}
+
+std::map<std::string, double> readAlign(const std::string& path) {
+    std::map<std::string, double> values;
+    std::ifstream in(path);
+    std::string key;
+    double v;
+    while (in >> key >> v) {
+        values[key] = v;
+    }
+    return values;
 }
 
 } // namespace gltf

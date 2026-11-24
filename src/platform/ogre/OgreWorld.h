@@ -45,7 +45,6 @@ public:
     // The model-to-view pose of the meshes setViewmodel holds (identity: they are already in view space). Every
     // frame, without re-uploading them.
     void setViewmodelPose(const m3::Xform& pose);
-    size_t viewmodelItems() const { return viewmodel_.size(); }
     // W07: the game's sun direction and colour and the sky's hemisphere light, from the View (time of day, weather).
     void setLighting(const w3d::View& view);
     // C02: retain one bind mesh and update its palette and placement.
@@ -78,7 +77,6 @@ public:
     void setVignette(float r0, float r1, float maxAlpha);
     size_t vignetteBuilds() const { return vignetteBuilds_; }     // buffers made (one)
     size_t vignetteUploads() const { return vignetteUploads_; }   // frame copies written
-    size_t vehicleAllocations() const { return vehicleAllocations_; }
     size_t heldAllocations() const { return heldAllocations_; }   // dynamic buffers created so far
     // Replaces the static geometry: one OGRE v2 mesh per datablock group (WorldGroups.h), each with its own PBS
     // datablock (W04: photo textures, normal and roughness maps, the game's vertex colour, glow), no culling.
@@ -109,7 +107,6 @@ public:
     void setGlslNoConst(bool enabled) { grids_.setGlslNoConst(enabled); }   // F06: the macOS GL3Plus harness only
     // F06: the macOS GL3Plus harness only: OGRE's Forward+ light fetch needs texture buffers its GL 4.1 path lacks.
     void disableClusteredLights();
-    size_t gridUploads() const { return grids_.uploads(); }
 
     struct Stats {
         size_t triangles = 0, flipped = 0, degenerate = 0, mixedMaterial = 0;
@@ -127,7 +124,6 @@ public:
     std::map<std::string, worldgroups::Checksum> readBackChecksums() const;
     size_t dynamicAllocations() const { return dynamicAllocations_; }   // buffer pairs created so far
     size_t dynamicGroups() const { return dynamic_.size(); }
-    size_t dynamicTriangles() const { return dynamicTriangles_; }
     size_t dynamicBufferBytes() const;   // what the pooled dynamic buffers reserve, all frame copies included
     const Stats& stats() const { return stats_; }
 
@@ -156,7 +152,6 @@ private:
     HeldBuffer heldOpaque_, heldGlass_;
     Ogre::MeshPtr veilMesh_;
     Ogre::Item* veilItem_ = nullptr;
-    size_t vehicleAllocations_ = 0;
     Ogre::SceneNode* heldNode_ = nullptr;   // under viewNode_: the item's pose
     size_t heldAllocations_ = 0;
     uint64_t lastHeldFrame_ = UINT64_MAX;
@@ -222,7 +217,7 @@ private:
     std::map<std::string, DynamicGroup> vehicles_;   // C08e: the helicopter's own groups
     uint64_t lastVehicleFrame_ = UINT64_MAX;
     void writeGroups(const w3d::MeshData& mesh, std::map<std::string, DynamicGroup>& pool, const char* prefix);
-    size_t dynamicAllocations_ = 0, dynamicTriangles_ = 0;
+    size_t dynamicAllocations_ = 0;
     uint64_t lastDynamicFrame_ = UINT64_MAX;
     size_t meshSerial_ = 0;
     Stats stats_;

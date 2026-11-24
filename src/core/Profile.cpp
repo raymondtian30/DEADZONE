@@ -1,4 +1,5 @@
 #include "core/Profile.h"
+#include "core/SaveFile.h"
 
 #include <algorithm>
 #include <cmath>
@@ -159,7 +160,8 @@ bool Profile::load(const std::string& path) {
         } else if (key == "nvg_owned") {
             nvgOwned = static_cast<unsigned>(value) | 1u;
         } else if (key == "att_owned") {
-            attOwned = static_cast<uint64_t>(value) & (attach::COUNT >= 64 ? ~uint64_t{0} : (uint64_t{1} << attach::COUNT) - 1u) & ~uint64_t{1};
+            static_assert(attach::COUNT < 64, "attOwned is a 64-bit mask of attachment ids");
+            attOwned = static_cast<uint64_t>(value) & ((uint64_t{1} << attach::COUNT) - 1u) & ~uint64_t{1};
         } else if (key.rfind("supp_", 0) == 0) {
             // Older profiles kept the suppressor as a per-gun switch; it is a muzzle attachment now, so the
             // switch becomes a can owned and screwed on (free: it was free before).
@@ -260,76 +262,59 @@ bool Profile::load(const std::string& path) {
 }
 
 bool Profile::save(const std::string& path) const {
-    if (path.empty()) {
-        return false;
-    }
-    // Written to a temporary file and renamed over the real one, so a crash or a full disk part-way
-    // through cannot leave a half-written (or empty) file behind.
-    const std::string tmp = path + ".tmp";
-    std::ofstream out(tmp, std::ios::trunc);
-    if (!out) {
-        return false;
-    }
-    out << "money " << money << "\n"
-        << "xp " << xp << "\n"
-        << "uniform " << uniform << "\n"
-        << "helmet " << helmet << "\n"
-        << "nvg " << nvg << "\n"
-        << "skin " << skin << "\n"
-        << "face " << face << "\n"
-        << "vest_style " << vestStyle << "\n"
-        << "gloves " << gloves << "\n"
-        << "pack " << pack << "\n"
-        << "helmets_owned " << helmetsOwned << "\n"
-        << "nvg_owned " << nvgOwned << "\n"
-        << "att_owned " << attOwned << "\n"
-        << "kit_primary " << kit.primary << "\n"
-        << "kit_secondary " << kit.secondary << "\n"
-        << "kit_frag " << kit.utils[loadout::UTIL_FRAG] << "\n"
-        << "kit_flash " << kit.utils[loadout::UTIL_FLASH] << "\n"
-        << "kit_decoy " << kit.utils[loadout::UTIL_DECOY] << "\n"
-        << "kit_smoke " << kit.utils[loadout::UTIL_SMOKE] << "\n"
-        << "kit_melee " << kit.melee << "\n"
-        << "kit_medkits " << kit.medkits << "\n"
-        << "kit_pack " << kit.backpack << "\n"
-        << "kit_mags0 " << kit.mags[0] << "\n"
-        << "kit_mags1 " << kit.mags[1] << "\n"
-        << "kit_boxes0 " << kit.boxes[0] << "\n"
-        << "kit_boxes1 " << kit.boxes[1] << "\n";
-    for (int id = 1; id < attach::COUNT; id++) {
-        if (skinsOwned[id] != 0) {
-            out << "skins_" << id << " " << skinsOwned[id] << "\n";
+    // Written to a temporary file and renamed over the real one (core/SaveFile.h).
+    return saveFileAtomically(path, [&](std::ostream& out) {
+        out << "money " << money << "\n"
+            << "xp " << xp << "\n"
+            << "uniform " << uniform << "\n"
+            << "helmet " << helmet << "\n"
+            << "nvg " << nvg << "\n"
+            << "skin " << skin << "\n"
+            << "face " << face << "\n"
+            << "vest_style " << vestStyle << "\n"
+            << "gloves " << gloves << "\n"
+            << "pack " << pack << "\n"
+            << "helmets_owned " << helmetsOwned << "\n"
+            << "nvg_owned " << nvgOwned << "\n"
+            << "att_owned " << attOwned << "\n"
+            << "kit_primary " << kit.primary << "\n"
+            << "kit_secondary " << kit.secondary << "\n"
+            << "kit_frag " << kit.utils[loadout::UTIL_FRAG] << "\n"
+            << "kit_flash " << kit.utils[loadout::UTIL_FLASH] << "\n"
+            << "kit_decoy " << kit.utils[loadout::UTIL_DECOY] << "\n"
+            << "kit_smoke " << kit.utils[loadout::UTIL_SMOKE] << "\n"
+            << "kit_melee " << kit.melee << "\n"
+            << "kit_medkits " << kit.medkits << "\n"
+            << "kit_pack " << kit.backpack << "\n"
+            << "kit_mags0 " << kit.mags[0] << "\n"
+            << "kit_mags1 " << kit.mags[1] << "\n"
+            << "kit_boxes0 " << kit.boxes[0] << "\n"
+            << "kit_boxes1 " << kit.boxes[1] << "\n";
+        for (int id = 1; id < attach::COUNT; id++) {
+            if (skinsOwned[id] != 0) {
+                out << "skins_" << id << " " << skinsOwned[id] << "\n";
+            }
         }
-    }
-    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
-        for (int s = 0; s < attach::SLOT_COUNT; s++) {
-            if (fit[w][s] != attach::NONE) {
-                out << "fit_" << w << "_" << s << " " << fit[w][s] << "\n";
-                if (fit[w].skin[s] != 0) {
-                    out << "partskin_" << w << "_" << s << " " << fit[w].skin[s] << "\n";
+        for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+            for (int s = 0; s < attach::SLOT_COUNT; s++) {
+                if (fit[w][s] != attach::NONE) {
+                    out << "fit_" << w << "_" << s << " " << fit[w][s] << "\n";
+                    if (fit[w].skin[s] != 0) {
+                        out << "partskin_" << w << "_" << s << " " << fit[w].skin[s] << "\n";
+                    }
                 }
             }
         }
-    }
-    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
-        out << "mount_" << w << "_0 " << fit[w].opticSlide << "\n"
-            << "mount_" << w << "_1 " << fit[w].laserSlide << "\n"
-            << "mount_" << w << "_2 " << fit[w].laserSide << "\n"
-            << "mount_" << w << "_3 " << fit[w].gripSlide << "\n"
-            << "mount_" << w << "_4 " << fit[w].lightSlide << "\n"
-            << "mount_" << w << "_5 " << fit[w].lightSide << "\n"
-            << "mount_" << w << "_6 " << fit[w].magnifierSlide << "\n";
-    }
-    out.close();
-    if (!out) {
-        std::remove(tmp.c_str());
-        return false;
-    }
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-        std::remove(tmp.c_str());
-        return false;
-    }
-    return true;
+        for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+            out << "mount_" << w << "_0 " << fit[w].opticSlide << "\n"
+                << "mount_" << w << "_1 " << fit[w].laserSlide << "\n"
+                << "mount_" << w << "_2 " << fit[w].laserSide << "\n"
+                << "mount_" << w << "_3 " << fit[w].gripSlide << "\n"
+                << "mount_" << w << "_4 " << fit[w].lightSlide << "\n"
+                << "mount_" << w << "_5 " << fit[w].lightSide << "\n"
+                << "mount_" << w << "_6 " << fit[w].magnifierSlide << "\n";
+        }
+    });
 }
 
 std::string defaultProfilePath() {

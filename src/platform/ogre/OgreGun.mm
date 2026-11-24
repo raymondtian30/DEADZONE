@@ -21,6 +21,20 @@
 
 namespace platform {
 namespace {
+
+// A first-person overlay's material: unlit, both faces, no depth test or write, alpha blended. Made once; returns it
+// when this call made it, else null.
+Ogre::HlmsDatablock* ensureOverlayDatablock(Ogre::Root& root, Ogre::HlmsUnlit& unlit, const char* name) {
+    using namespace Ogre;
+    if (root.getHlmsManager()->getDatablockNoDefault(name)) return nullptr;
+    HlmsMacroblock mb;
+    mb.mCullMode = CULL_NONE;
+    mb.mDepthCheck = false;
+    mb.mDepthWrite = false;
+    HlmsBlendblock bb;
+    bb.setBlendType(SBT_TRANSPARENT_ALPHA);
+    return unlit.createDatablock(name, name, mb, bb, HlmsParamVec());
+}
 // The held item's datablocks: unlit (the corners carry legacy's lighting, heldgun::shade), back faces culled as the
 // legacy rasteriser culls them (heldgun::build winds every triangle from its outward normal). Glass blends over what
 // is behind it without writing depth, after the opaque parts (render-queue sub-groups: veil 0, opaque 1, glass 2).
@@ -146,17 +160,8 @@ void OgreWorld::setVeil(int alpha) {
     if (!veilItem_) {
         if (alpha <= 0) return;
         const char* name = "viewmodel/veil";
-        auto* manager = root_.getHlmsManager();
-        if (!manager->getDatablockNoDefault(name)) {
-            HlmsMacroblock mb;
-            mb.mCullMode = CULL_NONE;
-            mb.mDepthCheck = false;
-            mb.mDepthWrite = false;
-            HlmsBlendblock bb;
-            bb.setBlendType(SBT_TRANSPARENT_ALPHA);
-            auto* db = static_cast<HlmsUnlitDatablock*>(unlit_->createDatablock(name, name, mb, bb, HlmsParamVec()));
-            db->setUseColour(true);
-        }
+        if (HlmsDatablock* db = ensureOverlayDatablock(root_, *unlit_, name))
+            static_cast<HlmsUnlitDatablock*>(db)->setUseColour(true);
         // A quad well inside the first-person camera's range that covers its whole frustum, in camera-local space.
         const float d = 1.0f, h = 100.0f;
         const float quad[] = {-h, -h, -d, h, -h, -d, h, h, -d, -h, -h, -d, h, h, -d, -h, h, -d};
@@ -233,16 +238,7 @@ void OgreWorld::setVignette(float r0, float r1, float maxAlpha) {
     if (!vignetteItem_) {
         // F07b: one dynamic buffer, made once; aiming in and out rewrites it instead of rebuilding the mesh.
         const char* name = "viewmodel/vignette";
-        auto* manager = root_.getHlmsManager();
-        if (!manager->getDatablockNoDefault(name)) {
-            HlmsMacroblock mb;
-            mb.mCullMode = CULL_NONE;
-            mb.mDepthCheck = false;
-            mb.mDepthWrite = false;
-            HlmsBlendblock bb;
-            bb.setBlendType(SBT_TRANSPARENT_ALPHA);
-            unlit_->createDatablock(name, name, mb, bb, HlmsParamVec());
-        }
+        ensureOverlayDatablock(root_, *unlit_, name);
         const VertexElement2Vec layout{{VET_FLOAT3, VES_POSITION}, {VET_FLOAT4, VES_DIFFUSE}};
         auto* vb = vaos->createVertexBuffer(layout, kVerts, BT_DYNAMIC_DEFAULT, nullptr, false);
         auto* vao = vaos->createVertexArrayObject({vb}, nullptr, OT_TRIANGLE_LIST);

@@ -37,10 +37,7 @@ inline Params fromView(const w3d::View& v) {
     p.perUnit = v.fogPerUnit;
     p.max = v.fogMax;
     p.eyeZ = float(v.ez);
-    const double len = std::sqrt(double(v.sunDir[0]) * v.sunDir[0] + double(v.sunDir[1]) * v.sunDir[1] +
-                                 double(v.sunDir[2]) * v.sunDir[2]);
-    p.sun = len > 0 ? ogrespace::toOgre(v.sunDir[0] / len, v.sunDir[1] / len, v.sunDir[2] / len)
-                    : ogrespace::V3{0, 1, 0};
+    p.sun = ogrespace::sunDirection(v);
     std::copy_n(v.sunCol, 3, p.sunCol);
     return p;
 }

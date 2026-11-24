@@ -26,9 +26,6 @@ struct Device {
 namespace {
 
 constexpr int kSampleRate = 44100;
-// Overlapping gunshots: automatic fire no longer cuts off the previous
-// report the way the single Java Clip did.
-constexpr int kGunshotVoices = 4;
 constexpr size_t kMaxToneVoices = 32;
 
 } // namespace
@@ -61,8 +58,6 @@ struct Audio::Impl {
     std::string assetsDir;
     std::vector<Bank> banks;
     int missing = 0;
-    std::vector<Sound> gunshot;  // [0] owns the samples, the rest are aliases
-    size_t nextGunshot = 0;
     Sound reload{};
     bool hasReload = false;
     std::vector<Sound> tones;
@@ -110,13 +105,6 @@ void Audio::init(const std::string& assetsDir) {
         std::fprintf(stderr, "Audio device unavailable; running silent.\n");
         return;
     }
-    Sound shot{};
-    if (impl_->loadSample(assetsDir, "gunshot", shot)) {
-        impl_->gunshot.push_back(shot);
-        for (int i = 1; i < kGunshotVoices; i++) {
-            impl_->gunshot.push_back(LoadSoundAlias(shot));
-        }
-    }
     impl_->hasReload = impl_->loadSample(assetsDir, "gun-reload", impl_->reload);
 }
 
@@ -146,14 +134,6 @@ void Audio::shutdown() {
         }
     }
     impl_->banks.clear();
-    for (size_t i = impl_->gunshot.size(); i-- > 0;) {
-        if (i == 0) {
-            UnloadSound(impl_->gunshot[i]);
-        } else {
-            UnloadSoundAlias(impl_->gunshot[i]);
-        }
-    }
-    impl_->gunshot.clear();
     if (impl_->hasReload) {
         UnloadSound(impl_->reload);
         impl_->hasReload = false;
@@ -176,17 +156,7 @@ void Audio::update() {
     }
 }
 
-bool Audio::hasGunshot() const { return !impl_->gunshot.empty(); }
-
 bool Audio::hasReload() const { return impl_->hasReload; }
-
-void Audio::playGunshot() {
-    if (impl_->gunshot.empty()) {
-        return;
-    }
-    PlaySound(impl_->gunshot[impl_->nextGunshot]);
-    impl_->nextGunshot = (impl_->nextGunshot + 1) % impl_->gunshot.size();
-}
 
 void Audio::playReload() {
     if (impl_->hasReload) {

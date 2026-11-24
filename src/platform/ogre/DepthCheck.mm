@@ -245,6 +245,16 @@ void checkGrenade(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, cons
 // triangles placed on the CPU (upload and node transform) and the legacy viewmodel rasteriser (camera, alignment, pose,
 // back faces). Each shot is saved with the legacy picture beside it.
 namespace {
+
+// Reads the composed frame once streaming has finished; throws `failure` when it cannot.
+auto frameReader(Ogre::Root& root, MetalScreenshots& capture, const char* failure) {
+    return [&root, &capture, failure] {
+        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
+        auto image = capture.readComposedFrame();
+        if (!image) throw std::runtime_error(failure);
+        return *image;
+    };
+}
 struct HeldFixture {
     Ogre::Root& root;
     OgreWorld& world;
@@ -515,12 +525,7 @@ void checkSoldier(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, cons
     view.ez = 48;
     world.setCamera(view);
     MetalScreenshots capture(root, window);
-    auto frame = [&] {
-        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
-        auto image = capture.readComposedFrame();
-        if (!image) throw std::runtime_error("Soldier capture failed");
-        return *image;
-    };
+    auto frame = frameReader(root, capture, "Soldier capture failed");
     const auto clear = frame();
     for (bool bind : {true, false}) {
         SoldierPose pose;
@@ -1247,12 +1252,7 @@ void checkSoldierPoses(Ogre::Root& root, Ogre::Window& window, OgreWorld& world,
     std::fill_n(view.ambOut, 3, 1.0f);
     world.setCamera(view);
     MetalScreenshots capture(root, window);
-    auto frame = [&] {
-        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
-        auto image = capture.readComposedFrame();
-        if (!image) throw std::runtime_error("Soldier capture failed");
-        return *image;
-    };
+    auto frame = frameReader(root, capture, "Soldier capture failed");
     auto cpuSkin = [&](w3d::MeshData& out, const w3d::SkinActor& actor) {
         const float c = std::cos(actor.facing), s = std::sin(actor.facing);
         for (const auto& v : body) {
@@ -1357,12 +1357,7 @@ void checkRagdoll(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, cons
     std::fill_n(view.ambOut, 3, 1.0f);
     world.setCamera(view);
     MetalScreenshots capture(root, window);
-    auto frame = [&] {
-        root.getRenderSystem()->getTextureGpuManager()->waitForStreamingCompletion();
-        auto image = capture.readComposedFrame();
-        if (!image) throw std::runtime_error("Ragdoll capture failed");
-        return *image;
-    };
+    auto frame = frameReader(root, capture, "Ragdoll capture failed");
     struct Flat final : rag::World {
         double floorAt(double, double) const override { return 0; }
         bool solid(double, double, double) const override { return false; }

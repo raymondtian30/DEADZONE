@@ -46,7 +46,7 @@ int main() {
     opts.env = {0, env::CLEAR};
     opts.enemies = opts.traffic = false;
     Game game(audio, "assets", opts);
-    if (!audio.hasGunshot() || audio.missingSamples()) return 1;
+    if (audio.missingSamples()) return 1;
     platform::GameLaunch launch;
     launch.screenshotPath = "fixture"; // start on the play screen with isolated saves
     platform::GameUi ui(audio, game, launch);
