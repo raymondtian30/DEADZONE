@@ -7897,6 +7897,44 @@ TEST(edge_smoothing_auto_drops_on_long_frames_and_comes_back_when_there_is_room)
     CHECK(settings::Settings().smoothing == settings::SMOOTH_AUTO);
 }
 
+TEST(settings_file_with_out_of_range_numbers_loads_into_range) {
+    const std::string path = "build/test_settings_range.txt";
+    {
+        std::ofstream out(path);
+        out << "settings_version 1e300\nlens 1e30\nhud -1e30\nflash_color nan\nlightning 1e19\nsmoothing -5\n"
+               "key_3 1e20\nkey_4 -1e20\nkey_5 500\nkey_6 1003\nkey_7 1007\nkey_8 349\nkey_9 348\nkey_10 0\n";
+    }
+    settings::Settings s;
+    CHECK(s.load(path));
+    CHECK(s.lens >= 0 && s.lens < lens::LENS_COUNT);
+    CHECK(s.hud >= 0 && s.hud < settings::HUD_COUNT);
+    CHECK(s.flashColor >= 0 && s.flashColor < settings::FLASH_COLOR_COUNT);
+    CHECK(s.lightning >= 0 && s.lightning < settings::LIGHTNING_COUNT);
+    CHECK(s.smoothing >= 0 && s.smoothing < settings::SMOOTH_COUNT);
+    CHECK(s.keys[3] == settings::defaultKey(3));                  // 1e20 is not a key
+    CHECK(s.keys[4] == settings::defaultKey(4));
+    CHECK(s.keys[5] == settings::defaultKey(5));                  // 500 is not a key
+    CHECK(s.keys[6] == settings::kMouseBase + 3);                 // a real mouse button stays
+    CHECK(s.keys[7] == settings::defaultKey(7));                  // past the last mouse button
+    CHECK(s.keys[8] == settings::defaultKey(8));                  // past KEY_MENU
+    CHECK(s.keys[9] == 348);                                      // KEY_MENU (the highest bindable key) stays
+    CHECK(s.keys[10] == settings::kKeyNone);                      // unbound stays unbound
+    CHECK(s.save(path));
+    settings::Settings s2;
+    CHECK(s2.load(path));
+    CHECK(s2.lens == s.lens && s2.hud == s.hud && s2.flashColor == s.flashColor);
+    CHECK(s2.lightning == s.lightning && s2.smoothing == s.smoothing);
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        CHECK(s2.keys[a] == s.keys[a]);
+    }
+    // The default bindings (letters, shift, mouse buttons, unbound) all survive a clamp.
+    settings::Settings d;
+    d.clamp();
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        CHECK(d.keys[a] == settings::defaultKey(a));
+    }
+}
+
 TEST(the_held_gun_is_built_again_only_when_it_changes) {
     GameTest t;
     t.setMap({});
