@@ -265,7 +265,6 @@ public:
         int stage = -1;       // the section of a staged map it is in (-1: none)
         int walls[3] = {-1, -1, -1};   // front, left, right
     };
-    const std::vector<Nest>& machineGunNests() const { return nests; }
 
     // ---- the reinforcement helicopter (GameHeli.cpp) ----
     // Called in once per stage (once per round on an open map) when it goes from stealth to a raid: after a short
@@ -417,8 +416,6 @@ public:
 
     // ---- time of day and weather ----
     void setEnvChoice(const env::Setting& s) { envChoice = s; }
-    const env::Setting& envNow() const { return envResolved; }
-    const env::Look& envLookNow() const { return envLook; }
     void drawNvgOverlay(Canvas& g) const;
     void drawScopeReadouts(Canvas& g) const;
     void drawWeather(Canvas& g, bool withFlash = true) const;
@@ -1076,7 +1073,6 @@ private:
     void updateProjectiles(double dt);
     void updateEffects(double dt);
     void updateViewmodel(double dt);
-    void updateSuppressorFit(double dt);
     int doorInFront() const;
     void updateDoorInteraction(double dt);
     // The gun in hand as it handles with its attachments.

@@ -496,7 +496,7 @@ MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) 
 
 namespace {
 
-constexpr double kSmithListX = 50, kSmithListY = 188, kSmithListW = 250, kSmithRowH = 54;
+constexpr double kSmithListX = 50, kSmithListW = 250, kSmithRowH = 54;
 constexpr double kSmithStageX = 316, kSmithStageW = 834;
 
 const char* const kRailNames[6] = {"TOP RAIL", "RIGHT RAIL", "LEFT RAIL", "UNDER RAIL", "MUZZLE", "MAGAZINE"};

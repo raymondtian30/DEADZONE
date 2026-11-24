@@ -12,7 +12,6 @@ public:
 
     explicit VoiceLimiter(int maxVoices = 3) : max_(maxVoices) {}
 
-    void setMax(int n) { max_ = n; }
     int active() const { return static_cast<int>(slots_.size()); }
 
     void update(double dt) {
