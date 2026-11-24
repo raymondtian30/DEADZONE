@@ -467,6 +467,28 @@ TEST(switching_guns_with_the_trigger_held_lets_the_next_empty_gun_click) {
     CHECK(!t.dryClicked());
 }
 
+TEST(held_auto_fire_that_empties_a_reloaded_magazine_clicks_and_reloads_again) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Player& p = t.me();
+    for (int i = 0; i < 3 && t.mode() != loadout::AUTO; i++) {
+        t.cycleMode();
+    }
+    CHECK(t.mode() == loadout::AUTO);
+    p.mag[0] = 1;
+    p.reserve[0] = 60;
+    t.setDryClicked(true);   // the trigger has been held since it clicked on the last magazine
+    t.readyGun();
+    InputState held;
+    held.fireHeld = true;
+    t.run(0.05, held);       // the one round goes
+    CHECK(p.mag[0] == 0);
+    t.readyGun();            // the fire delay runs on the wall clock; skip it
+    t.run(0.05, held);       // the gun runs dry again under the same held trigger
+    CHECK_MSG(p.reloading, "mag %d, reserve %d: the empty gun neither clicked nor reloaded", p.mag[0], p.reserve[0]);
+}
+
 TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
     GameTest t;
     t.setMap({});

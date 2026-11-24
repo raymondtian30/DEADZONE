@@ -236,6 +236,7 @@ void Game::shootOne() {
         return;
     }
     mag--;
+    dryClicked = false;   // a round went: the next time this magazine runs dry, the gun clicks again
 
     lastShot = now;
     shotsFired++;
