@@ -986,6 +986,7 @@ struct GameTest {
     std::vector<Door>& doors() { return game.doors; }
     std::vector<IRect>& walls() { return game.walls; }
     double meter() { return game.meterDb; }
+    double planarSpeed() { return std::hypot(game.velX, game.velY); }
     void rebuild() { game.onMapBuilt(); }
     void refreshDoors() { game.rebuildDoorCache(); }
     const std::string& mapName() { return game.mapName; }

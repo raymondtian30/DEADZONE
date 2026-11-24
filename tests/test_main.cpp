@@ -14144,3 +14144,31 @@ TEST(soldier_prewarm_covers_every_reinforcement_type_and_variant) {
             CHECK(std::find(calls[0].begin(), calls[0].end(), soldiergpu::colors(look)) != calls[0].end());
         }
 }
+
+TEST(sprint_needs_forward_and_no_back_and_diagonal_is_not_faster) {
+    auto speedOf = [](bool fwd, bool back, bool left, bool right, bool& sprinting) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        InputState in;
+        in.forward = fwd;
+        in.back = back;
+        in.left = left;
+        in.right = right;
+        in.sprint = true;
+        t.run(1.0, in);
+        sprinting = t.player().sprinting;
+        return t.planarSpeed();
+    };
+    bool sBack = true, sFwd = false, sSide = true, sDiag = false, sFwdBack = true;
+    const double back = speedOf(false, true, false, false, sBack);
+    const double fwd = speedOf(true, false, false, false, sFwd);
+    speedOf(false, false, true, false, sSide);
+    const double diag = speedOf(true, false, true, false, sDiag);
+    speedOf(true, true, false, false, sFwdBack);
+    CHECK(!sBack && !sSide && !sFwdBack);
+    CHECK(sFwd && sDiag);
+    CHECK_MSG(back < 250, "backward with Shift ran at %.0f", back);   // walking speed, not 390
+    CHECK_MSG(fwd > 350, "forward sprint %.0f", fwd);
+    CHECK_MSG(diag <= fwd + 1.0, "diagonal sprint %.0f vs straight %.0f", diag, fwd);
+}

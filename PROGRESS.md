@@ -11,6 +11,7 @@ When a block is finished and verified, immediately mark it `- [x]` in the plan
 and record the evidence and next block in the handoff before continuing.
 
 ## Status
+- v12.1.0 (2026-11-24, #135): Sprint needs W held and S not held; W+A / W+D still sprint (movement is normalised, so a diagonal sprint is no faster). Shift with S or A/D alone walks.
 - v12.0.6 (2026-11-24, #139): `RadioMsg` carries its sender (`from`); `updateRadio` drops a message whose sender is dead, stunned or blinded at delivery. The reported spot is the reporter's last known position of the player (his own position if he has none), not the player's live position. The wind-up before the call (#139 point 2) is not done.
 - v12.0.5 (2026-11-24, #199): `Settings::load()` converts every integer through `toIntClamped` (NaN gives the low bound), so huge or negative numbers are no longer undefined behaviour; `clamp()` resets any key binding outside kKeyNone, keyboard 1..336 and the 7 mouse buttons to its default.
 - v12.0.4 (2026-11-24, #153): The player's step cycle is a stride phase (`Player::stepAccum` 0..1), so crouching or sprinting mid-stride keeps the rhythm. Below 12 units/s for 0.15 s counts as a halt: a quiet scuff (no AI noise) if at least half a stride was walked, then the phase resets to 0.78 so the next walk's first step comes within a quarter stride. Tunables `STEP_*` in `Balance.h`.

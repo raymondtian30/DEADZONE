@@ -77,7 +77,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | B | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
 | T | Check ammo: the gun comes round and the support hand slides the magazine part way out. Brass shows behind its witness holes down to where the rounds end, with the top round at the lips (or the bare orange follower when empty). A revolver shows its cylinder face, a shotgun the shells you can feel. Then you glance down at your rig: a pouch per spare magazine (a magazine top where it is full), your grenades and medkits. About 2.4 s; firing, aiming, a reload or a swap ends it. No numbers |
 | H | Inspect gun: the gun is brought up and turned to show both sides (about 4 s). Firing, aiming, reloading, a swap, a swing or sprinting ends it; H again puts it back |
-| Shift / C | Sprint (loud) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
+| Shift / C | Sprint (loud; only while moving forward: W, W+A or W+D; S or sideways alone walks) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
 | Space | Jump (lands on top of low cover up to 0.62 of a wall - crates, barriers, sandbags, car roofs - and you stand there, can crouch, jump again or walk off the edge and drop; taller walls stay solid; no jumping from a crouch). Soldiers stay drawn while you stand up there: the prop under you never hides them. Up there, and in mid-jump, aiming down the sights keeps the sight on the crosshair (the gun only dips in the air when fired from the hip) |
 | 1 / 2 | Take out the primary / secondary. Pressing the key of the gun already in hand **holsters** it (hands empty); pressing a gun key with empty hands draws that gun |
@@ -563,7 +563,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.0.6
+version 12.1.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
