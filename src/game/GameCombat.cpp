@@ -377,8 +377,7 @@ void Game::meleeKey() {
     }
     player.healT = 0;   // a swing breaks off treatment too
     // A swing cancels a reload: you can always hit what is in your face.
-    player.reloading = false;
-    player.reloadT = 0;
+    cancelReload();
     player.burstLeft = 0;
     const bool inHand = meleeEquipped;   // a swing with the blade out leaves it out
     unequipUtility();
@@ -501,8 +500,7 @@ void Game::useMedkit() {
         return;
     }
     unequipUtility();
-    player.reloading = false;
-    player.reloadT = 0;
+    cancelReload();
     player.loadT = 0;
     player.burstLeft = 0;
     player.healT = bal::MEDKIT_TIME;
@@ -772,6 +770,7 @@ void Game::startReload() {
     const loadout::ShellPlan sp = shellPlan();   // (from the gun's state, before the reload is marked as running)
     player.reloading = true;
     player.reloadT = 0;
+    player.reloadCommitted = false;
     // A pump gun takes shells through the port and a revolver rounds into its cylinder, one at a time.
     player.shellReload = loadout::traits(player.slotWeapon[player.weapon]).shellFed;
     if (player.shellReload) {
@@ -900,17 +899,29 @@ void Game::updateReload(double dt) {
         }
         return;
     }
+    if (!player.reloadCommitted && player.reloadT >= bal::RELOAD_COMMIT * player.reloadTotal) {
+        // The new magazine is home: swap it in now (the rounds left in the old one go back into the spares).
+        // From here a cancel keeps the full magazine; only the rack is skipped.
+        const int pool = mag + reserve;
+        mag = std::min(wd.magSize, pool);
+        reserve = pool - mag;
+        player.reloadCommitted = true;
+        playerNoise(bal::NOISE_RELOAD - 4, sound::Category::Reload, "RELOADING");
+    }
     if (player.reloadT < player.reloadTotal) {
         return;
     }
-    // Swap in a spare magazine: the rounds left in the old one go back into the spares.
-    const int pool = mag + reserve;
-    mag = std::min(wd.magSize, pool);
-    reserve = pool - mag;
-    playerNoise(bal::NOISE_RELOAD - 4, sound::Category::Reload, "RELOADING");
     player.reloading = false;
     player.reloadT = 0;
+    player.reloadCommitted = false;
     boltOwed[player.weapon] = false;   // a bolt gun's reload ends with the bolt worked (the rack chambers a round)
+}
+
+// Every interrupt of a reload ends it here. A magazine already seated (past bal::RELOAD_COMMIT) stays in the gun.
+void Game::cancelReload() {
+    player.reloading = false;
+    player.reloadT = 0;
+    player.reloadCommitted = false;
 }
 
 // 0 -> 1 -> 0 envelope that lowers the gun during a reload.

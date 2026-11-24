@@ -75,6 +75,7 @@ struct Player {
     int reloadShells = 0;         // shotgun: shells to load this reload
     int reloadLoaded = 0;         // shotgun: shells pushed in so far
     bool reloadRacks = false;     // shotgun: the gun was empty, so it is racked once the shells are in
+    bool reloadCommitted = false; // magazine gun: the new magazine is already seated this reload (a cancel keeps it)
     bool reloadRackDone = false;  // shotgun: the rack has been worked this reload
     double jumpH = 0;             // how high off the floor (0 = standing)
     double jumpV = 0;

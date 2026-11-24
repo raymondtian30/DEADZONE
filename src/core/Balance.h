@@ -17,6 +17,7 @@ inline constexpr double NOISE_CROUCH_STEP = 35;
 inline constexpr double NOISE_WALK_STEP = 50;
 inline constexpr double NOISE_SPRINT_STEP = 84;
 inline constexpr double NOISE_RELOAD = 58;
+inline constexpr double RELOAD_COMMIT = 0.84;   // share of a magazine reload at which the new magazine is seated (matches gunmodel::reloadRack); a cancel after it keeps the ammo
 inline constexpr double NOISE_RIFLE = 158;
 inline constexpr double NOISE_PISTOL = 155;
 inline constexpr double NOISE_RIFLE_SUPPRESSED = 95;    // every suppressed shot, whatever the gun
