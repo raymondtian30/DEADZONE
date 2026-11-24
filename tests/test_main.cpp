@@ -425,6 +425,70 @@ TEST(a_shot_raises_the_alert_bar_by_how_close_the_nearest_soldier_is_and_alerts_
     CHECK_MSG(fire.alertBar() > 0.05, "bar after a shot %.3f", fire.alertBar());
 }
 
+// Gunplay (#151): the last round does not start a reload by itself; the next pull clicks and then reloads.
+TEST(the_last_round_does_not_start_a_reload_and_the_next_pull_does) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Player& p = t.me();
+    p.mag[0] = 1;
+    p.reserve[0] = 60;
+    t.readyGun();
+    t.game.pressTrigger();
+    t.run(0.5);
+    CHECK(p.mag[0] == 0);
+    CHECK_MSG(!p.reloading, "reload started on its own after the last round");
+    CHECK(!p.reloading);
+    t.readyGun();
+    t.game.pressTrigger();
+    t.run(0.05);
+    CHECK_MSG(p.reloading, "a pull on the empty gun did not start the reload");
+    CHECK(p.mag[0] == 0);
+}
+
+TEST(an_empty_pull_with_no_spare_ammo_says_no_ammo_and_does_not_reload) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Player& p = t.me();
+    p.mag[0] = 0;
+    p.reserve[0] = 0;
+    t.readyGun();
+    t.game.pressTrigger();
+    t.run(0.05);
+    CHECK(!p.reloading);
+    CHECK_MSG(t.hudMsg() == "NO AMMO", "message '%s'", t.hudMsg().c_str());
+}
+
+TEST(switching_guns_with_the_trigger_held_lets_the_next_empty_gun_click) {
+    GameTest t;
+    t.setDryClicked(true);   // the first gun ran dry under a held trigger and has clicked
+    t.select(1);
+    CHECK(!t.dryClicked());
+}
+
+TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    Player& p = t.me();
+    p.mag[0] = 0;
+    p.reserve[0] = 0;
+    t.setDryClicked(false);
+    InputState held;
+    held.fireHeld = true;
+    t.run(0.05, held);
+    CHECK(t.dryClicked());
+    t.clearHudMsg();
+    t.run(0.3, held);
+    CHECK_MSG(t.hudMsg().empty(), "held fire kept clicking: '%s'", t.hudMsg().c_str());
+    t.run(0.05);   // let go
+    CHECK(!t.dryClicked());
+    t.readyGun();
+    t.game.pressTrigger();
+    CHECK(t.hudMsg() == "NO AMMO");
+}
+
 TEST(the_alert_bar_waits_out_its_cooldown_then_drains_and_a_raid_holds_it_full) {
     GameTest t;
     t.setMap({});

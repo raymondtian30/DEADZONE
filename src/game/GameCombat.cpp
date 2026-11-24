@@ -220,7 +220,19 @@ void Game::shootOne() {
 
     int& mag = player.mag[player.weapon];
     if (mag <= 0) {
-        startReload();
+        // An empty gun: one click per trigger pull (held auto fire clicks once, not every frame). The pull starts the
+        // reload when there is spare ammo; with none, it says so.
+        if (dryClicked) {
+            return;
+        }
+        dryClicked = true;
+        player.burstLeft = 0;
+        selectorClick();
+        if (player.reserve[player.weapon] > 0) {
+            startReload();
+        } else {
+            shootMsg("NO AMMO");
+        }
         return;
     }
     mag--;
@@ -360,10 +372,6 @@ void Game::shootOne() {
     } else {
         pumpT = wd.fireDelay * 0.9;  // shell ejects with the pump
         pumpSoundDone = false;
-    }
-
-    if (player.mag[player.weapon] == 0) {
-        startReload();
     }
 }
 
@@ -1364,6 +1372,7 @@ void Game::updateGame(double dt) {
         }
     } else {
         triggerEdge = false;
+        dryClicked = false;   // the trigger is let go: the next pull on an empty gun clicks again
         if (fm() == loadout::BURST) {
             player.burstLeft = 0;
         }

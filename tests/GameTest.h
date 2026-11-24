@@ -728,6 +728,10 @@ struct GameTest {
     void laserKey() { game.toggleLaser(); }
     void magnifierKey() { game.toggleMagnifier(); }
     void reloadKey() { game.startReload(); }
+    bool dryClicked() const { return game.dryClicked; }
+    void setDryClicked(bool v) { game.dryClicked = v; }
+    void readyGun() { game.lastShot = -10; }   // the fire delay is wall-clock: skip it
+    void clearHudMsg() { game.hudMsgT = 0; }
     double viewPump() { return game.viewmodelParams().pump; }
     double jumpH() { return game.player.jumpH; }
     const std::string& noiseLabel() const { return game.meterLabel; }
