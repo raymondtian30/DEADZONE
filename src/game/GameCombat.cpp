@@ -1296,7 +1296,7 @@ void Game::updateGame(double dt) {
         }
     }
 
-    updatePlayerMovement(std::hypot(player.x - oldX, player.y - oldY));
+    updatePlayerMovement(std::hypot(player.x - oldX, player.y - oldY), dt);
     updateStairs(dt);
     updateReload(dt);
     updateMelee(dt);
@@ -1423,15 +1423,35 @@ void Game::updateGame(double dt) {
 }
 
 
-// One noise event per footstep, by stance. (The argument is the distance
-// moved this frame.)
-void Game::updatePlayerMovement(double moved) {
-    player.stepAccum += moved;
+// One noise event per footstep, by stance. (The arguments are the distance moved this frame and the frame
+// time.) The step cycle is a phase of the current stride, so a stance change keeps the rhythm; halting plays
+// a quiet scuff (no AI noise) and restarts the cycle near its end so the next walk steps promptly.
+void Game::updatePlayerMovement(double moved, double dt) {
     double stride = player.crouched ? bal::STRIDE_CROUCH : player.sprinting ? bal::STRIDE_SPRINT : bal::STRIDE_WALK;
-    if (player.stepAccum < stride) {
+    const bool slow = dt > 0 && moved / dt < bal::STEP_MOVING_SPEED;
+    if (slow) {
+        player.stepStopT += dt;
+    } else {
+        player.stepStopT = 0;
+        player.stepStopped = false;
+    }
+    player.stepSince += moved;
+    player.stepAccum += moved / stride;
+    if (slow && !player.stepStopped && player.stepStopT >= bal::STEP_STOP_TIME) {
+        // Halted: a soft scuff if a half stride was walked since the last step, then restart the cycle near its end.
+        player.stepStopped = true;
+        if (player.stepSince >= stride * bal::STEP_STOP_MIN_STRIDES) {
+            playerStepSound(bal::STEP_SCUFF_VOLUME);
+        }
+        player.stepSince = 0;
+        player.stepAccum = bal::STEP_STOP_PHASE;
         return;
     }
-    player.stepAccum -= stride;
+    if (player.stepAccum < 1) {
+        return;
+    }
+    player.stepAccum -= std::floor(player.stepAccum);
+    player.stepSince = 0;
     if (bladeSneak()) {
         playerStepSound();   // you hear your own soft steps; nobody else does
         return;

@@ -32,7 +32,10 @@ struct Player {
     double crouchAmount = 0;
     bool sprinting = false;
     double lean = 0;
-    double stepAccum = 0;
+    double stepAccum = 0;     // step cycle as a phase, 0..1 of the current stride
+    double stepSince = 0;     // distance walked since the last step
+    double stepStopT = 0;     // seconds spent (nearly) stopped
+    bool stepStopped = false; // the stop scuff has been handled for this halt
     // Two weapon slots (0 primary, 1 secondary); weapon is the active slot.
     int weapon = 0;
     int slotWeapon[2] = {loadout::M4, loadout::M9};

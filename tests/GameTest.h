@@ -863,6 +863,7 @@ struct GameTest {
     void select(int slot) { game.selectWeapon(slot); }
     std::vector<SoundEvent>& sounds() { return game.soundEvents; }
     double heardWarning() { return game.heardT; }
+    void stepMoved(double moved, double dt) { game.updatePlayerMovement(moved, dt); }
     void damage(Enemy& e, double dmg, bool head) { game.damageEnemy(e, dmg, game.player.x, game.player.y, head); }
     void hit(double amount) {
         Bullet b = Bullet::enemyShot(game.player.x - 4, game.player.y, 0);

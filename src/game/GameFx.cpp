@@ -345,11 +345,11 @@ static const std::vector<SampleId>& stepBank(const std::vector<SampleId>* bySurf
     return own.empty() ? generic : own;
 }
 
-void Game::playerStepSound() {
+void Game::playerStepSound(double volumeScale) {
     const Surface s = surfaceAt(player.x, player.y);
     // Crouching is soft and low, walking normal, sprinting hard and a touch higher; the surface scales it.
     double vol = player.crouched ? 0.07 : player.sprinting ? 0.3 : 0.15;
-    vol *= surfaceLoudness(s);
+    vol *= surfaceLoudness(s) * volumeScale;
     const double pitch = (player.crouched ? 0.9 : player.sprinting ? 1.06 : 1.0) + rand.nextDouble() * 0.12;
     playLocal(pick(stepBank(sfx.stepsOn, sfx.steps, s)), vol, pitch);
 }

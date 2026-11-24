@@ -11416,6 +11416,63 @@ TEST(iron_sights_replace_the_stock_red_dot_and_scope_and_a_finish_is_kept_per_pa
     }
 }
 
+// Walk `dist` units at walking pace in 1/60 s frames; the number of footstep noises made meanwhile.
+static size_t walkSteps(GameTest& t, double dist) {
+    const size_t before = t.sounds().size();
+    const double dt = 1.0 / 60;
+    for (double d = 0; d < dist; d += 4) {
+        t.stepMoved(std::min(4.0, dist - d), dt);
+    }
+    return t.sounds().size() - before;
+}
+
+TEST(footstep_after_a_stop_comes_within_a_quarter_stride) {
+    GameTest t;
+    t.setMap({});
+    t.player().crouched = false;
+    t.player().sprinting = false;
+    walkSteps(t, bal::STRIDE_WALK * 3 + 2);   // just past a step
+    for (int i = 0; i < 60; i++) {
+        t.stepMoved(0, 1.0 / 60);              // stopped for a second
+    }
+    t.sounds().clear();
+    size_t steps = 0;
+    double walked = 0;
+    while (steps == 0 && walked < bal::STRIDE_WALK) {
+        steps = walkSteps(t, 2);
+        walked += 2;
+    }
+    CHECK_MSG(steps == 1 && walked <= bal::STRIDE_WALK * 0.25 + 2, "steps %zu after %.0f units", steps, walked);
+}
+
+TEST(a_nudge_after_stopping_just_before_a_step_makes_no_full_step) {
+    GameTest t;
+    t.setMap({});
+    t.player().crouched = false;
+    t.player().sprinting = false;
+    walkSteps(t, bal::STRIDE_WALK * 3 - 2);   // two units short of a step
+    for (int i = 0; i < 60; i++) {
+        t.stepMoved(0, 1.0 / 60);
+    }
+    t.sounds().clear();
+    t.stepMoved(4, 1.0 / 60);   // the old leftover distance (78) plus 4 would have crossed the 80-unit stride
+    CHECK(t.sounds().empty());
+}
+
+TEST(stopping_after_a_stride_scuffs_quietly_without_ai_noise) {
+    GameTest t;
+    t.setMap({});
+    t.player().crouched = false;
+    t.player().sprinting = false;
+    walkSteps(t, bal::STRIDE_WALK * 2 + bal::STRIDE_WALK * 0.6);
+    t.sounds().clear();
+    for (int i = 0; i < 60; i++) {
+        t.stepMoved(0, 1.0 / 60);
+    }
+    CHECK(t.sounds().empty());                                   // the scuff is for your ears only
+    CHECK(std::fabs(t.player().stepAccum - bal::STEP_STOP_PHASE) < 1e-9);
+}
+
 int main(int argc, char** argv) {
     return test::runTests(argc, argv);
 }
