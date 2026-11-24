@@ -1,14 +1,14 @@
 # PROGRESS: autonomous dev-team handoff
 
-_A new coding session reads [AGENTS.md](AGENTS.md), then the OGRE handoff and plan
-below. OGRE is the top project priority; resume its next incomplete eligible block
-before unrelated backlog work unless the user explicitly redirects the session._
+_A new coding session reads [AGENTS.md](AGENTS.md), then the status below. Pick work from the open GitHub
+issues and `IMPROVEMENTS.md` unless the user names something._
 
-OGRE planning (2026-11-17, branch `ogre-migration`): see [OGRE-PLAN.md](OGRE-PLAN.md)
-for approximately 30-minute work blocks and [OGRE-HANDOFF.md](OGRE-HANDOFF.md)
-for restart instructions. A01–A11 and S01–S26 are complete (A11e accepted by the owner after listening in the live game). Gate S passed on 2026-11-18 as a conditional go for OGRE-Next v3.0.0 with Metal; the web build is dropped at cutover ([S26 record](docs/ogre/S26-decision.md)). R01–R12 (Gate R passed 2026-11-18) and A12 (fixed-step baseline, 2026-11-19) are complete. Next: checkpoint P00 before P02.
-When a block is finished and verified, immediately mark it `- [x]` in the plan
-and record the evidence and next block in the handoff before continuing.
+OGRE (updated 2026-11-24): the OGRE-Next migration is merged into `main` (PR #223, v12.0.0) and is no
+longer the default priority. [OGRE-PLAN.md](OGRE-PLAN.md) and [OGRE-HANDOFF.md](OGRE-HANDOFF.md) remain the
+record. Six blocks are still open and need a Linux host or the owner: F06 and V10/V11 (Linux build and runtime,
+#238), V04 and V14 (owner play and listen session and release sign-off, #240), V09 (delete the retired Vercel
+deployment, #241); removing the legacy renderer waits on those (#242). When one of those blocks is finished and
+verified, mark it `- [x]` in the plan and record the evidence in the handoff.
 
 ## Status
 - v12.3.0 (2026-11-24, #151): No automatic reload after the last round. A trigger pull on an empty gun plays the dry-fire click once (`Game::dryClicked`, cleared by a fresh pull, releasing the trigger, switching guns or firing a round) and starts the reload if there is spare ammo; with none it shows "NO AMMO". Not done: pistol slide lock-back (renderer, needs a capture), ammo counter flash, an auto-reload setting. Known gap: a dry pull during a U magazine load clicks without reloading or a message.
