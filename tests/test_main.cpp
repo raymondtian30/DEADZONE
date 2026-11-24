@@ -7777,6 +7777,31 @@ TEST(b_latches_aim_until_pressed_again_or_you_sprint) {
     CHECK(!t.aimLatched());
 }
 
+TEST(holding_aim_while_sprinting_ends_the_sprint_and_releasing_it_resumes) {
+    GameTest w;                             // reference: plain walk speed with the same gun
+    w.placePlayer(1200, 1045, 0);
+    InputState walk;
+    walk.forward = true;
+    w.run(1.0, walk);
+    const double walkSpeed = w.moveSpeedNow();
+    GameTest t;
+    t.placePlayer(1200, 1045, 0);
+    InputState both;
+    both.forward = true;
+    both.sprint = true;
+    both.aimHeld = true;
+    t.run(1.0, both);
+    CHECK(!t.player().sprinting);
+    CHECK(t.adsNow() > 0.9);
+    CHECK_MSG(t.moveSpeedNow() < walkSpeed, "aimed speed %.0f, walk %.0f", t.moveSpeedNow(), walkSpeed);
+    InputState sprint;
+    sprint.forward = true;
+    sprint.sprint = true;
+    t.run(0.5, sprint);                     // aim released, Shift still held
+    CHECK(t.player().sprinting);
+    CHECK(t.moveSpeedNow() > walkSpeed);
+}
+
 TEST(cardboard_and_desks_shrug_off_rounds) {
     GameTest t;
     placeProp(t, WallMat::Cardboard, {1700, 1000, 60, 60});

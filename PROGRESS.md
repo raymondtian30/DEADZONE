@@ -11,6 +11,7 @@ When a block is finished and verified, immediately mark it `- [x]` in the plan
 and record the evidence and next block in the handoff before continuing.
 
 ## Status
+- v12.2.1 (2026-11-24, #136): Holding aim ends a sprint (you walk aimed) and letting go with Shift held sprints again; sprint needs `!input.aimHeld`. The B aim toggle is still dropped by sprinting (issue text asked for the toggle to block sprint too; kept the old toggle behaviour and its test `b_latches_aim_until_pressed_again_or_you_sprint`). Test `holding_aim_while_sprinting_ends_the_sprint_and_releasing_it_resumes`.
 - v12.2.0 (2026-11-24, #140): Magazine reloads commit at `bal::RELOAD_COMMIT` (0.84 of the reload, where the animation seats the magazine): the ammo swap happens there once (`Player::reloadCommitted`), and a cancel after it keeps the new magazine. Every cancel path goes through `Game::cancelReload()`. Shell and revolver reloads are unchanged.
 - v12.1.0 (2026-11-24, #135): Sprint needs W held and S not held; W+A / W+D still sprint (movement is normalised, so a diagonal sprint is no faster). Shift with S or A/D alone walks.
 - v12.0.6 (2026-11-24, #139): `RadioMsg` carries its sender (`from`); `updateRadio` drops a message whose sender is dead, stunned or blinded at delivery. The reported spot is the reporter's last known position of the player (his own position if he has none), not the player's live position. The wind-up before the call (#139 point 2) is not done.
