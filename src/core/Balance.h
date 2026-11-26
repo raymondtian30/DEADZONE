@@ -296,6 +296,11 @@ inline constexpr double SMOKE_DURATION = 15.0;
 inline constexpr double SMOKE_FADE = 4.0;
 inline constexpr double SMOKE_DENSITY = 0.03;     // optical depth per world unit through full-density smoke
 inline constexpr double SMOKE_OPAQUE = 0.9;       // opacity at which a line of sight is blocked
+// Explosion smoke (SmokeCloud::blast): a thin grey-black cloud that lingers after a blast and never blocks sight.
+inline constexpr double BLAST_SMOKE_DURATION = 8.0;   // seconds it hangs around
+inline constexpr double BLAST_SMOKE_FADE = 5.0;       // thins out over the last this-many seconds
+inline constexpr double BLAST_SMOKE_GROW = 1.2;       // seconds to swell to full size
+inline constexpr double BLAST_SMOKE_RADIUS = SMOKE_RADIUS * 0.45;   // at size 1.0 (SmokeCloud::size scales it)
 inline constexpr double NOISE_SMOKE_POP = 70;
 inline constexpr double CAR_HP = 500;          // a car burns out and blows up at zero
 inline constexpr double CAR_BLAST_RADIUS = 260, CAR_BLAST_DAMAGE = 80;

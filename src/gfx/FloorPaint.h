@@ -52,6 +52,8 @@ inline uint32_t paintTexel(uint8_t code, int cx, int cy) {
         return rgba(40, 52, 62, 170);
     case kPaintPath:
         return rgba(w3d::kPathPaint[0], w3d::kPathPaint[1], w3d::kPathPaint[2], w3d::kPathPaint[3]);
+    case kPaintScorch:
+        return ((cx * 13 + cy * 7) % 4) == 0 ? rgba(26, 22, 18, 150) : rgba(14, 12, 10, 205);
     default:
         return 0;
     }

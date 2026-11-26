@@ -186,6 +186,7 @@ void Game::damageCar(size_t i, double damage, double x, double y) {
     c.speed = 0;
     c.turn = c.turn >= 0 ? c.turn : -1;
     addBlastEffect(c.x, c.y, 1.0);
+    smokes.back().burning = true;   // the shell keeps smoking
     explosionSound(c.x, c.y);
     emitSound(c.x, c.y, bal::NOISE_EXPLOSION - 4, sound::Category::Explosion, -1, 1.0);
     for (int k = 0; k < 36; k++) {
@@ -207,6 +208,7 @@ void Game::wreckParkedCar(int wallIdx) {
     const double cx = r.x + r.width / 2.0, cy = r.y + r.height / 2.0;
     wallHp[i] = -1;
     addBlastEffect(cx, cy, 1.0);
+    smokes.back().burning = true;   // the shell keeps smoking
     explosionSound(cx, cy);
     emitSound(cx, cy, bal::NOISE_EXPLOSION - 4, sound::Category::Explosion, -1, 1.0);
     for (int k = 0; k < 36; k++) {

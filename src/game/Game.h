@@ -1372,6 +1372,7 @@ private:
     // Stain the floor cell at a world point (and sometimes a neighbour). Only cells in sight of `from` along the floor
     // are stained (default: the point itself), so blood never spreads under a wall into the next room.
     void stainBlood(double wx, double wy, int spread, const Vec2* from = nullptr);
+    void scorchGround(double x, double y, double size);
     std::vector<Impact> impacts;
     std::string mapName;
 

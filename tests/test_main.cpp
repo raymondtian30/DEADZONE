@@ -14274,6 +14274,45 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     CHECK(effects().empty());
 }
 
+TEST(blast_smoke_lingers_thin_and_does_not_block_sight) {
+    SmokeCloud c = smoke::blastSmoke(500, 500, 0, 1.0);
+    std::vector<SmokeCloud> clouds{c};
+    clouds[0].age = 3.0;
+    CHECK(!clouds[0].done());
+    CHECK(clouds[0].density() > 0);
+    CHECK(!smoke::blocks(clouds, 300, 500, 700, 500, 0));   // see-through: the AI still sees across it
+    int puffs = 0;
+    bool dark = true;
+    clouds[0].forEachPuff([&](double, double, double, double, double, int shade) { ++puffs; dark = dark && shade < 0; });
+    CHECK(puffs > 0 && dark);
+    clouds[0].age = bal::BLAST_SMOKE_DURATION;
+    CHECK(clouds[0].done());
+    clouds[0].burning = true;   // over a wreck it keeps going, thinner
+    clouds[0].age = 60;
+    CHECK(!clouds[0].done() && clouds[0].density() > 0.1);
+    SmokeCloud grenade;
+    grenade.x = 500; grenade.y = 500; grenade.age = bal::SMOKE_GROW + 0.5;
+    std::vector<SmokeCloud> g{grenade};
+    CHECK(smoke::blocks(g, 300, 500, 700, 500, 0));        // grenade smoke still blocks
+}
+
+TEST(an_explosion_scorches_the_floor_round_it_and_nowhere_else) {
+    GameTest t(0, 1);
+    const int pw = t.mapWidth() / PAINT_CELL;
+    const double x = t.playerSpot().x, y = t.playerSpot().y;   // the spawn: open floor
+    const auto cellAt = [&](double wx, double wy) { return t.paintCodes()[size_t(int(wy) / PAINT_CELL) * pw + size_t(int(wx) / PAINT_CELL)]; };
+    const auto far = cellAt(x + 6.5 * PAINT_CELL, y);
+    t.explodeAt(x, y);
+    int scorched = 0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            scorched += cellAt(x + dx * PAINT_CELL, y + dy * PAINT_CELL) == kPaintScorch;
+        }
+    }
+    CHECK_MSG(scorched >= 4, "%d of 9 centre cells scorched", scorched);
+    CHECK(cellAt(x + 6.5 * PAINT_CELL, y) == far);
+}
+
 TEST(ogre_ground_marks_follow_hills_and_keep_visible_floors_separate) {
     GameTest t(0, 1);
     const Vec2 top = t.stainHilltop();
