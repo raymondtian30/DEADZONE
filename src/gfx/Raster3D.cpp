@@ -22,7 +22,8 @@ struct Vtx {
 
 // A projected corner. Shade and pattern coordinates are stored divided by depth for perspective-correct blending.
 struct SV {
-    double x, y, iz, s;
+    double x, y, iz;
+    double s[3];   // per-channel shade over depth (key and ambient colours differ per channel)
     V3 uvz;
     V3 nz, pz;   // normal and view-space position over depth (per-pixel lighting)
 };
@@ -75,15 +76,20 @@ const std::array<CamoCell, kCamoN * kCamoN * kCamoN>& camoTable() {
     return table;
 }
 
-double shadeOf(V3 n, const Poly3& p, V3 L, const Light& light) {
+void shadeOf(V3 n, const Poly3& p, V3 L, const Light& light, double out[3]) {
     if (p.emissive) {
-        return 1.0;
+        out[0] = out[1] = out[2] = 1.0;
+        return;
     }
     double d = dot(n, L);
     d = p.twoSided ? std::fabs(d) : std::max(0.0, d);
     // Key light plus a little sky from above, so undersides stay darker than tops.
-    const double s = light.ambient + (1.15 - light.ambient) * d + 0.08 * n.y;
-    return std::max(0.0, s) * light.brightness;
+    for (int c = 0; c < 3; c++) {
+        // Ambient and sky take the ambient colour; the key light's diffuse takes the key colour.
+        const double s = light.ambient * light.ambCol[c] + (1.15 - light.ambient) * d * light.key[c]
+                + 0.08 * n.y * light.ambCol[c];
+        out[c] = std::max(0.0, s) * light.brightness;
+    }
 }
 
 int clamp255(double v) { return std::max(0, std::min(255, static_cast<int>(v))); }
@@ -212,7 +218,10 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
             s.iz = 1.0 / c[k].v.z;
             s.x = cam.cx + cam.f * c[k].v.x * s.iz;
             s.y = cam.cy - cam.f * c[k].v.y * s.iz;
-            s.s = shadeOf(c[k].n, p, L, light) * s.iz;
+            shadeOf(c[k].n, p, L, light, s.s);
+            s.s[0] *= s.iz;
+            s.s[1] *= s.iz;
+            s.s[2] *= s.iz;
             s.uvz = c[k].uv * s.iz;
             s.nz = c[k].n * s.iz;
             s.pz = c[k].v * s.iz;
@@ -365,8 +374,11 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
                         }
                         const double nv = std::max(0.0, dot(n, view));
                         const double diff = std::max(0.0, dot(n, L));
-                        const double s = std::max(0.0, light.ambient + (1.15 - light.ambient) * diff + 0.10 * n.y)
-                                * light.brightness;
+                        double sc[3];
+                        for (int k = 0; k < 3; k++) {
+                            sc[k] = std::max(0.0, light.ambient * light.ambCol[k] + (1.15 - light.ambient) * diff * light.key[k]
+                                    + 0.10 * n.y * light.ambCol[k]) * light.brightness;
+                        }
                         double spec = 0, fres = 0;
                         if (p.gloss > 0) {
                             const double nh = diff > 0 ? dot(n, normalized(L + view)) : 0.0;
@@ -377,14 +389,13 @@ bool rasterize(const Model& m, const Xform& xf, const Camera& cam, const Light& 
                             const double rim = 1.0 - nv;
                             fres = p.gloss * rim * rim * rim * 0.45 * light.brightness * (0.5 + 0.5 * std::max(0.0, n.y + 0.4));
                         }
-                        cr = base.r * s + spec + fres * 175;
-                        cg = base.g * s + spec + fres * 190;
-                        cb = base.b * s + spec + fres * 210;
+                        cr = base.r * sc[0] + spec * light.key[0] + fres * 175 * light.ambCol[0];
+                        cg = base.g * sc[1] + spec * light.key[1] + fres * 190 * light.ambCol[1];
+                        cb = base.b * sc[2] + spec * light.key[2] + fres * 210 * light.ambCol[2];
                     } else {
-                        const double s = (w0 * a.s + w1 * b.s + w2 * c.s) * z;
-                        cr = base.r * s;
-                        cg = base.g * s;
-                        cb = base.b * s;
+                        cr = base.r * ((w0 * a.s[0] + w1 * b.s[0] + w2 * c.s[0]) * z);
+                        cg = base.g * ((w0 * a.s[1] + w1 * b.s[1] + w2 * c.s[1]) * z);
+                        cb = base.b * ((w0 * a.s[2] + w1 * b.s[2] + w2 * c.s[2]) * z);
                     }
                     const uint32_t r = static_cast<uint32_t>(clamp255(cr + (255 - cr) * flash));
                     const uint32_t g = static_cast<uint32_t>(clamp255(cg + (255 - cg) * flash));

@@ -516,7 +516,7 @@ void Game::drawMelee(Canvas& g) const {
     const Xform xf = gunmodel::meleePose(t);
     const Camera cam = viewmodelCamera();
     Light light;
-    light.brightness = std::max(0.5, std::min(1.1, 0.45 + 0.55 * lightAt(zoneAt(player.x, player.y)) * litFactor(player.x, player.y)));
+    light = heldLightM3(heldLight());
     drawHeldModel(g, model, xf, cam, light);
 }
 

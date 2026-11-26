@@ -138,6 +138,8 @@ struct Light {
     m3::V3 dir{-0.35, 0.8, -0.45};
     double ambient = 0.62;
     double brightness = 1.0;
+    double key[3] = {1, 1, 1};     // key-light colour (sun, lamp), multiplies the diffuse and highlight terms
+    double ambCol[3] = {1, 1, 1};  // ambient/sky colour, multiplies the ambient and sky-from-above terms
 };
 
 // What the GPU draws: a position (camera-local: the mirrored model space, posed by the node) and a lit colour.
@@ -174,7 +176,6 @@ inline void shade(const std::vector<Vert>& in, const m3::Xform& xf, const Light&
         if ((v.flags & kTwoSided) && m3::dot(n, view) < 0) n = n * -1.0;
         const double nv = std::max(0.0, m3::dot(n, view));
         const double diff = std::max(0.0, m3::dot(n, L));
-        const double s = std::max(0.0, light.ambient + (1.15 - light.ambient) * diff + 0.10 * n.y) * light.brightness;
         double spec = 0, fres = 0;
         if (v.gloss > 0) {
             const double nh = diff > 0 ? m3::dot(n, m3::normalized(L + view)) : 0.0;
@@ -185,9 +186,14 @@ inline void shade(const std::vector<Vert>& in, const m3::Xform& xf, const Light&
             const double rim = 1.0 - nv;
             fres = v.gloss * rim * rim * rim * 0.45 * light.brightness * (0.5 + 0.5 * std::max(0.0, n.y + 0.4));
         }
-        g.r = clamp255(v.r * s + spec + fres * 175);
-        g.g = clamp255(v.g * s + spec + fres * 190);
-        g.b = clamp255(v.b * s + spec + fres * 210);
+        auto sc = [&](int c) {
+            return std::max(0.0, (light.ambient + 0.10 * n.y) * light.ambCol[c] +
+                                     (1.15 - light.ambient) * diff * light.key[c]) * light.brightness;
+        };
+        const double sr = sc(0), sg = sc(1), sb = sc(2);
+        g.r = clamp255(v.r * sr + spec * light.key[0] + fres * 175 * light.ambCol[0]);
+        g.g = clamp255(v.g * sg + spec * light.key[1] + fres * 190 * light.ambCol[1]);
+        g.b = clamp255(v.b * sb + spec * light.key[2] + fres * 210 * light.ambCol[2]);
     }
     };
     // Camouflaged kits run to a few hundred thousand corners: spread them over the worker threads.
