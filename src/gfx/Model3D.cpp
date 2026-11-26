@@ -450,12 +450,13 @@ void render(const Model& m, const Xform& model, const Camera& cam, const Light& 
         if (cnt < 3) {
             continue;
         }
-        double shade = 1.0;
+        double shade[3] = {1.0, 1.0, 1.0};
         if (!p.emissive) {
             double d = p.twoSided ? std::fabs(dot(nrm, L)) : std::max(0.0, dot(nrm, L));
-            shade = light.ambient + (1.15 - light.ambient) * d;
+            for (int k = 0; k < 3; k++) {
+                shade[k] = (light.ambient * light.ambCol[k] + (1.15 - light.ambient) * d * light.key[k]) * light.brightness;
+            }
         }
-        shade *= p.emissive ? 1.0 : light.brightness;
         Poly2 q;
         q.n = cnt;
         for (int i = 0; i < cnt; i++) {
@@ -463,8 +464,8 @@ void render(const Model& m, const Xform& model, const Camera& cam, const Light& 
             q.x[i] = s.x;
             q.y[i] = s.y;
         }
-        q.color = RGBA(static_cast<int>(p.color.r * shade), static_cast<int>(p.color.g * shade),
-                       static_cast<int>(p.color.b * shade), p.color.a);
+        q.color = RGBA(static_cast<int>(p.color.r * shade[0]), static_cast<int>(p.color.g * shade[1]),
+                       static_cast<int>(p.color.b * shade[2]), p.color.a);
         q.depth = centroid.z;
         q.layer = p.layer;
         out.push_back(q);

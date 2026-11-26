@@ -233,6 +233,20 @@ public:
         std::vector<heldgun::Vert> extraGlass;
     };
     bool heldItem(HeldItem& out) const;
+    // The light the player stands in (#210): sun colour and shadow, nearby lamps, flashlight and the sky or room
+    // ambient, as the key direction in the viewmodel's view space. Colours carry the level (brightness stays 1).
+    heldgun::Light heldLight() const;
+    static m3::Light heldLightM3(const heldgun::Light& h) {
+        m3::Light l;
+        l.dir = h.dir;
+        l.ambient = h.ambient;
+        l.brightness = h.brightness;
+        for (int i = 0; i < 3; i++) {
+            l.key[i] = h.key[i];
+            l.ambCol[i] = h.ambCol[i];
+        }
+        return l;
+    }
     int smokeVeilAlpha() const;   // the smoke veil over the view (0 none): drawn under the held item on OGRE
     void renderWorld(Canvas& g);
     // Tools without a window (tools/lensview.cpp): the world drawn by the CPU raycaster (needs

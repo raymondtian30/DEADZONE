@@ -124,6 +124,8 @@ struct Light {
     V3 dir{-0.35, 0.8, -0.45};   // towards the light, view space
     double ambient = 0.62;
     double brightness = 1.0;     // overall scene light (night, rain ...)
+    double key[3] = {1, 1, 1};     // key-light colour (sun, lamp), multiplies the diffuse and highlight terms
+    double ambCol[3] = {1, 1, 1};  // ambient/sky colour, multiplies the ambient and sky-from-above terms
     double flash = 0;            // 0..1: every surface mixed towards white (a hit)
     // Raster3D only: light every pixel from its interpolated normal, with Blinn specular from Poly3::gloss and a
     // soft sky reflection (used for the first-person gun, which fills a lot of the screen).

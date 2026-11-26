@@ -3469,6 +3469,54 @@ TEST(standing_in_the_dark_makes_you_a_little_harder_to_see) {
     CHECK(spotted(true, 0.5));
 }
 
+TEST(the_held_gun_is_lit_by_the_light_where_the_player_stands) {
+    auto lum = [](const heldgun::Light& l) {
+        double m = 0;
+        for (int i = 0; i < 3; i++) {
+            m = std::max(m, l.ambCol[i] * l.ambient + l.key[i] * (1.15 - l.ambient));
+        }
+        return m * l.brightness;
+    };
+    // A room at night with every ceiling light shot out: close to black, well under the old 0.45 floor.
+    GameTest dark;
+    dark.setMap({}, {}, ZoneType::Interior);
+    dark.setEnv(env::NIGHT, env::CLEAR);
+    dark.placePlayer(1000, 1800, 0);
+    CHECK(dark.lightCount() >= 1);
+    const double lit = lum(dark.game.heldLight());
+    for (size_t i = 0; i < dark.lightCount(); i++) {
+        dark.breakLight(i);
+    }
+    const double black = lum(dark.game.heldLight());
+    CHECK(black < 0.3);
+    CHECK(black < lit * 0.5);
+    // Open ground by day: about the old fixed light.
+    GameTest day;
+    day.setMap({}, {}, ZoneType::Street);
+    day.setEnv(env::DAY, env::CLEAR);
+    day.placePlayer(1000, 1800, 0);
+    const heldgun::Light noon = day.game.heldLight();
+    CHECK(lum(noon) >= 0.8);
+    CHECK(lum(noon) <= 1.3);
+    // Dusk: the key light takes the warm sun tint.
+    GameTest dusk;
+    dusk.setMap({}, {}, ZoneType::Street);
+    dusk.setEnv(env::DUSK, env::CLEAR);
+    dusk.placePlayer(1000, 1800, 0);
+    const heldgun::Light evening = dusk.game.heldLight();
+    CHECK(evening.key[0] > evening.key[2]);
+    CHECK(lum(evening) < lum(noon));
+    // A white light (the default) shades exactly as the old single-number light did.
+    heldgun::Vert v{0, 0, 1, 0, 0.6f, -0.8f, 120, 90, 60, 255, 0, 0};
+    std::vector<heldgun::GpuVert> out;
+    heldgun::shade({v}, m3::Xform{}, heldgun::Light{}, out);
+    const m3::V3 L = m3::normalized(heldgun::Light{}.dir);
+    const m3::V3 n = m3::normalized(m3::Xform{}.r.mul({0.0, 0.6, 0.8}));
+    const double s = std::max(0.0, 0.62 + (1.15 - 0.62) * std::max(0.0, m3::dot(n, L)) + 0.10 * n.y);
+    CHECK(std::abs(int(out[0].r) - int(120 * s)) <= 1);
+    CHECK(std::abs(int(out[0].b) - int(60 * s)) <= 1);
+}
+
 TEST(blasts_put_out_the_lights_around_them) {
     GameTest t;
     t.setMap({}, {}, ZoneType::Interior);
