@@ -1007,6 +1007,7 @@ struct GameTest {
     std::vector<uint8_t>& wallTints() { return game.wallTint; }
     double scopeMul() const { return game.scopeFovMul(); }
     int mapWidth() const { return game.mapW; }
+    Vec2 playerSpot() const { return {game.player.x, game.player.y}; }
     int paintCount(uint8_t kind) const { return static_cast<int>(std::count(game.paint.begin(), game.paint.end(), kind)); }
     int mapHeight() const { return game.mapH; }
     std::vector<Stair>& stairList() { return game.stairs; }

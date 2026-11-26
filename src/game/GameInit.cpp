@@ -106,7 +106,7 @@ void Game::resetRound() {
     scopeStep = 0;
     stairRise = 0;
     for (uint8_t& cell : paint) {
-        if (cell == kPaintBlood) {
+        if (cell == kPaintBlood || cell == kPaintScorch) {
             cell = kPaintNone;   // a fresh round starts on a clean floor
         }
     }

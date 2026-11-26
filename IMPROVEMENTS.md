@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v12.5.0: explosions leave scorch marks and lingering smoke (#146).
 - v12.4.0: held gun lit by the light where the player stands (#210)
 - v11.58.0: injury cues (realistic UI system 2 of 5): no health bar; blood on the lens toward the hit, colour loss, edge blur, tunnel vision on the heartbeat, breathing and heartbeat sounds, sweat after sprints.
 - v11.57.0: lens pass (realistic UI system 1 of 5; plan in PROGRESS.md): barrel distortion, chromatic aberration, glare/ghost/veil from a mipmapped bright pass, dust and scratches lit by glare, optical vignette; LENS EFFECTS setting.

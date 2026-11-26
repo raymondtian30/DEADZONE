@@ -451,7 +451,7 @@ int Game::smokeVeilAlpha() const {
     const Vec2 e = eye();
     double veil = 0;
     for (const SmokeCloud& c : smokes) {
-        if (c.level != curLevel) continue;
+        if (c.level != curLevel || c.blast) continue;   // explosion smoke is thin and see-through: no veil
         const double inside = 1 - std::hypot(e.x - c.x, e.y - c.y) / c.radius();
         veil = std::max(veil, c.density() * std::sqrt(std::max(0.0, inside)));
     }

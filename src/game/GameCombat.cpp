@@ -1995,6 +1995,53 @@ void Game::addBlastEffect(double x, double y, double size) {
     fireballs.push_back({x, y, 0.0, size});
     const double pd = std::hypot(player.x - x, player.y - y);
     shake = std::max(shake, (4.0 + 22.0 * std::max(0.0, 1 - pd / 1800)) * size);
+    scorchGround(x, y, size);
+    smokes.push_back(smoke::blastSmoke(x, y, curLevel, size));   // a thin dark cloud that hangs for a few seconds
+}
+
+// Burns an irregular, soft-edged patch into the floor paint round a blast: the inner 60% of the radius is always
+// scorched, the rest thins out with a random chance down to nothing at the edge. Cells behind walls (no line of
+// sight from the blast) and wall cells are skipped, and road markings and stairs stay readable. The paint grid is
+// the current simulated floor's, and the floor textures rebuild themselves when its contents change.
+void Game::scorchGround(double x, double y, double size) {
+    if (paint.empty()) {
+        return;
+    }
+    const int pw = mapW / PAINT_CELL, ph = mapH / PAINT_CELL;
+    const double radius = PAINT_CELL * (2.2 + 1.6 * size);
+    const int reach = static_cast<int>(radius / PAINT_CELL) + 1;
+    const int bx = static_cast<int>(x / PAINT_CELL), by = static_cast<int>(y / PAINT_CELL);
+    for (int cy = by - reach; cy <= by + reach; cy++) {
+        for (int cx = bx - reach; cx <= bx + reach; cx++) {
+            if (cx < 0 || cy < 0 || cx >= pw || cy >= ph) {
+                continue;
+            }
+            const double wx = (cx + 0.5) * PAINT_CELL, wy = (cy + 0.5) * PAINT_CELL;
+            const double d = std::hypot(wx - x, wy - y) / radius;
+            // A ragged edge from a hash of the cell, not the gameplay dice (a blast must not shift the RNG stream).
+            const uint32_t h = (static_cast<uint32_t>(cx) * 73856093u) ^ (static_cast<uint32_t>(cy) * 19349663u)
+                             ^ static_cast<uint32_t>(x * 7 + y * 13);
+            const double roll = ((h * 2654435761u) >> 16 & 0xffff) / 65536.0;
+            if (d > 1.0 || (d > 0.6 && roll >= (1.0 - d) / 0.4)) {
+                continue;
+            }
+            if (!isFree(wx, wy, 1.0, 0, true)) {
+                continue;
+            }
+            if (std::fabs(wx - x) > 0.5 || std::fabs(wy - y) > 0.5) {
+                const double ground = std::max(slopeHeightAt(x, y), slopeHeightAt(wx, wy));
+                if (!los(x, y, wx, wy, ground + 0.02)) {
+                    continue;
+                }
+            }
+            uint8_t& cell = paint[static_cast<size_t>(cy) * pw + cx];
+            if (cell == kPaintNone || cell == kPaintStain || cell == kPaintScuff || cell == kPaintCrack || cell == kPaintBlood
+                || cell == kPaintGrass || cell == kPaintGravel || cell == kPaintPuddle || cell == kPaintPath
+                || cell == kPaintCarpetBlue || cell == kPaintCarpetSand || cell == kPaintScorch) {
+                cell = kPaintScorch;
+            }
+        }
+    }
 }
 
 // Stains the floor cell under a world point, sometimes spilling into a neighbour, so a landing droplet leaves

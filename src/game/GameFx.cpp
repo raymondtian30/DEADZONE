@@ -1181,6 +1181,14 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                             case kPaintPath:
                                 r = (r * 6 + 122 * 4) / 10; g = (g * 6 + 98 * 4) / 10; b = (b * 6 + 70 * 4) / 10;
                                 break;
+                            case kPaintScorch:
+                                // Soot over the lit floor, mottled by the same cell hash as the shader texel.
+                                if (((pcx * 13 + pcy * 7) % 4) == 0) {
+                                    r = r * 26 / 100; g = g * 22 / 100; b = b * 18 / 100;
+                                } else {
+                                    r = r * 14 / 100; g = g * 12 / 100; b = b * 10 / 100;
+                                }
+                                break;
                             default: break;
                         }
                     }

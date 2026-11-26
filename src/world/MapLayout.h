@@ -78,6 +78,7 @@ enum Paint : uint8_t {
     kPaintGravel,    // a patch of loose stones
     kPaintPuddle,    // standing water after rain
     kPaintPath,      // a worn dirt track
+    kPaintScorch,    // burnt ground left by an explosion
 };
 inline constexpr int PAINT_CELL = 16;
 
