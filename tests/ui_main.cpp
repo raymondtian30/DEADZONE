@@ -344,3 +344,69 @@ TEST(the_launcher_takes_the_sun_shadow_split_count) {
     const char* argv[] = {"fpsgame", "--shadow-splits", "1"};
     CHECK(launch.parse(3, const_cast<char**>(argv)) && launch.shadowSplits == 1);
 }
+
+// ---- ranks: the launcher's lock switch (#104 review) ----
+
+TEST(rank_locks_are_on_for_real_play_and_off_for_unlock_all_and_screenshots) {
+    auto locksFor = [](std::vector<const char*> args, bool* readOnly = nullptr) {
+        args.insert(args.begin(), "fpsgame");
+        platform::GameLaunch l;
+        CHECK(l.parse(static_cast<int>(args.size()), args.data()));
+        if (readOnly) *readOnly = l.options.profileReadOnly;
+        return l.options.locks;
+    };
+    bool ro = true;
+    CHECK(locksFor({}, &ro) && !ro);
+    CHECK(!locksFor({"--unlock-all"}, &ro) && ro);   // an unlock-all session never writes the profile
+    CHECK(!locksFor({"--screenshot", "x.png"}));
+    CHECK(locksFor({"--screenshot", "x.png", "--locked"}));
+}
+
+TEST(nothing_bought_in_an_unlock_all_session_is_saved) {
+    const char* path = "build/test_profile_unlock_all.txt";
+    {
+        Profile fresh;
+        fresh.money = 5000;
+        CHECK(fresh.save(path));
+    }
+    const char* argv[] = {"fpsgame", "--unlock-all"};
+    platform::GameLaunch l;
+    CHECK(l.parse(2, argv));
+    l.options.profilePath = path;   // (never the player's real file in a test)
+    l.options.enemies = false;
+    {
+        Audio audio;
+        Game game(audio, "assets", l.options);
+        CHECK(game.profile().buyOrEquipHelmet(5));   // rank 24 helmet at rank 1: allowed this session
+        game.requestProfileSave();
+        game.flushProfile();
+        game.saveProfile();
+    }
+    Profile after;
+    CHECK(after.load(path));
+    after.locks = true;
+    CHECK(after.money == 5000 && !after.ownsHelmet(5) && !after.unlocked(prog::HELMET, 5));
+    std::remove(path);
+}
+
+TEST(launch_gear_flags_only_apply_to_screenshot_runs) {
+    const char* argv[] = {"fpsgame", "--helmet", "5", "--money", "99999"};
+    platform::GameLaunch l;
+    CHECK(l.parse(5, argv));
+    l.options.profilePath = "";   // no file: a fresh profile
+    l.options.enemies = false;
+    Audio audio;
+    Game game(audio, "assets", l.options);
+    MainMenu menu;
+    inv::Bag bag;
+    l.prepare(game, menu, bag);
+    CHECK(game.profile().helmet == 0 && game.profile().money == 0);
+}
+
+TEST(the_debrief_skips_its_animation_when_opened_for_a_capture) {
+    DebriefMenu d;
+    d.open();
+    CHECK(d.barFraction() == 0.0);
+    d.open(true);
+    CHECK(d.barFraction() == 1.0);
+}

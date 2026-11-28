@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -17,7 +18,7 @@ class Game;
 
 enum class MenuAction {
     None, Play, Quit, Resume, Restart, MainMenu, Loadout, SelectionChanged, ProfileChanged,
-    Settings, SettingsChanged, Back
+    Settings, SettingsChanged, Back, NextMap
 };
 
 // Start screen with two tabs: pick a map (or random), and build a loadout
@@ -96,13 +97,14 @@ private:
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     MenuAction updateMapTab(double mx, double my);
-    MenuAction updateLoadoutTab(double mx, double my, Profile&);
+    MenuAction updateLoadoutTab(double mx, double my, Profile& profile);
     bool kitLoaded_ = false;     // kit_ was taken from the profile
     int hoverPack_ = -1;         // 0..2 backpack, 10/11 mags -/+ (+2 per slot), 20+ boxes, 30+ medkit rows
     MenuAction updateCharacterTab(double mx, double my, Profile& profile);
     MenuAction updateGunsmithTab(double mx, double my, Profile& profile);
     MenuAction updateFrame(Profile& profile);   // update() without the held-part cleanup
-    void randomizeLoadout();
+    void randomizeLoadout(const Profile& profile);   // only what the rank has unlocked
+    void lockedNotice(int kind, int id);             // "UNLOCKS AT RANK N" in the notice line
 
     std::vector<Card> cards_;
     int selected_ = 0;
@@ -176,6 +178,29 @@ public:
 private:
     int itemAt(double mx, double my) const;
     int hover_ = 0;
+};
+
+// After-action report: opens when a mission is won or the player dies (Game::debriefReady). Shows the result, the
+// mission's numbers, money by source, experience and the rank bar (with what a rank up unlocked). CONTINUE goes
+// to the main menu (MainMenu), RETRY plays the map again (Restart), NEXT MAP the next layout (NextMap).
+class DebriefMenu {
+public:
+    // `instant`: the experience bar starts full and input is taken at once (a capture opening on the debrief).
+    void open(bool instant = false) {
+        hover_ = 0;
+        t_ = instant ? kBarTime : 0;
+    }
+    MenuAction update(double dt);
+    double barFraction() const { return std::min(1.0, t_ / kBarTime); }
+    static constexpr double kBarTime = 1.6;    // seconds for the experience bar to fill
+    static constexpr double kInputGrace = 0.4; // a key still held from the fight does not skip the report
+    void draw(Canvas& g, const Game& game) const;
+    static constexpr int kItems = 3;
+    int itemAt(double mx, double my) const;   // button under the mouse (-1 none); public for tests
+
+private:
+    int hover_ = 0;
+    double t_ = 0;   // seconds open: the experience bar fills over the first moments
 };
 
 // Settings screen, opened from the start menu and from the pause menu.

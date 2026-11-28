@@ -18,6 +18,7 @@ radio each other, flank and set ambushes.
 ./build.sh      # or: make
 ./run.sh        # builds if needed, then opens the start menu
 make test       # headless test suite (AI, hearing, navigation, audio, maps)
+build/fpsgame --unlock-all   # every rank lock open (testing; the profile is not written)
 ```
 
 ### macOS Metal build
@@ -341,6 +342,36 @@ These effects show even with LENS EFFECTS off, and in the shoulder camera too. T
 
 Missions pay money: **$30** per kill, **+$10** for a headshot (which also does double damage), and **+$5** if the enemy never saw you. Money, purchases and what you wear are saved in `~/.fpsgame_profile.txt`.
 
+### Ranks and unlocks
+
+Experience (XP) gives you a rank, from **1 PRIVATE** to **30 COMMANDER**. The badge beside your money shows your rank and a bar toward the next one. Going from rank r to r + 1 takes 600 + 150 x (r - 1) XP, so rank 30 needs 78,300 XP in all. You earn XP for:
+
+| Event | XP |
+|---|---|
+| Kill | 100 |
+| Headshot (on top of the kill) | +25 |
+| Kill on a soldier who never saw you | +50 |
+| Door kick | 5 |
+| Stage cleared | 250 x the stage number |
+| Extraction (mission complete) | 1000 |
+| Ghost: mission complete without the raid alarm | +750 |
+| Reinforcement helicopter shot down | 300 |
+
+Every gun, melee weapon, utility, backpack, attachment, finish, helmet, night vision set, uniform and look has a rank that unlocks it. You start with the M4A1, MP5A3, Remington 870, M24, Beretta M9, combat knife, frag and flashbang. Most ranks add a gun, and the AWM (26) and Barrett M82 (28) come last. Locked items are greyed out with a padlock and **RANK N**. Clicking one tells you the rank it needs, and the line under the tabs on the Loadout tab shows what the next rank brings. Reaching a rank lets you buy paid gear; it doesn't give it to you. Skin tone is always free. The full table is in [src/core/Progression.h](src/core/Progression.h).
+
+A profile saved before ranks existed gets the rank its XP reaches. It keeps the guns, melee weapon, utilities, pack and look in its saved kit, even above that rank. Anything already bought stays owned and usable. Launch with `--unlock-all` to open every lock for one session. That session reads your profile but never writes it, so nothing bought or earned there is kept.
+
+### Debrief
+
+About two seconds after **MISSION COMPLETE**, or a moment after you are killed, the after-action report opens. It shows:
+
+- the result (MISSION COMPLETE or K.I.A. with the cause), the map, the time of day and the weather;
+- mission time, kills, headshots, undetected kills, accuracy, how many times you were detected, and whether the raid alarm went off (or GHOST);
+- money earned, one line per source (kills, stages, extraction, helicopter), and the total;
+- the XP gained, with the rank bar filling up, and **RANK UP!** with what unlocked.
+
+**CONTINUE** goes to the main menu, **RETRY** builds a fresh map of the same layout and **NEXT MAP** moves on to the next layout. Esc continues.
+
 ## Settings
 
 Open **Settings** from the start menu or the pause menu. Click and drag the sliders, or use Up / Down to pick a row and Left / Right to change it. Changes apply instantly and are saved in `~/.fpsgame_settings.txt` (separate from your profile).
@@ -564,7 +595,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.5.0
+version 12.6.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

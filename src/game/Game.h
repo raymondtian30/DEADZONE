@@ -56,6 +56,8 @@ struct GameOptions {
     bool traffic = true;      // cars drive the roads of the maps that have them
     bool classicRenderer = false;   // draw the world with the old CPU raycaster instead of the GPU 3D renderer
     bool reinforcements = true;     // a raid calls in the reinforcement helicopter (GameHeli.cpp)
+    bool locks = false;             // rank locks (core/Progression.h): on for real play; off for tests, screenshots, --unlock-all
+    bool profileReadOnly = false;   // --unlock-all: the profile is read but never written (nothing bought there is kept)
 };
 
 // Enemy voice lines (Kenney voiceover pack); each also has a radio version.
@@ -359,7 +361,9 @@ public:
     const Profile& profile() const { return profile_; }
     void saveProfile() const {
         profileDirty_ = false;
-        profile_.save(options.profilePath);
+        if (!options.profileReadOnly) {
+            profile_.save(options.profilePath);
+        }
     }
     // In play: mark the profile changed; updateGame writes it once at the start of the next frame (a multi-kill
     // used to write the file once per kill, synchronously, in the same frame).
@@ -473,6 +477,13 @@ public:
     bool playerDead() const { return player.health <= 0; }
     // Build a fresh level (-1 = random layout); kept for N / restarts.
     void newLevel(int layout);
+    // A round of `layout` without making it the chosen one (debrief RETRY / NEXT MAP after a random pick).
+    void replayLayout(int layout) {
+        const int chosen = options.layout;
+        newLevel(layout);
+        options.layout = chosen;
+    }
+    int chosenLayout() const { return options.layout; }   // -1 = random
     const std::string& currentMapName() const { return mapName; }
     void selectWeapon(int weapon);
     void throwUtility();
@@ -530,8 +541,30 @@ public:
     // Points scored this round; every point also counts as experience in the profile, which never drops below 0.
     void addPoints(int pts) {
         player.score += pts;
+        const int before = profile_.xp;
         profile_.xp = std::max(0, profile_.xp + pts);
+        mission_.xp += profile_.xp - before;
     }
+    // ---- the debrief (after-action report, ui/Menus.h DebriefMenu) ----
+    struct Debrief {
+        bool won = false;            // MISSION COMPLETE (otherwise K.I.A.)
+        std::string map, cause;
+        env::Setting env;
+        double time = 0;             // seconds alive this mission
+        int kills = 0, shotsFired = 0, shotsHit = 0;
+        prog::MissionStats mission;
+        int xpAfter = 0;             // the profile's experience now
+    };
+    // True once the mission is won (bal::DEBRIEF_DELAY_WIN seconds ago) or the player is dead (DEBRIEF_DELAY_DEAD).
+    bool debriefReady() const {
+        return (missionDone && endT_ >= bal::DEBRIEF_DELAY_WIN) || (player.health <= 0 && endT_ >= bal::DEBRIEF_DELAY_DEAD);
+    }
+    Debrief debrief() const;
+    const prog::MissionStats& missionStats() const { return mission_; }
+    int playedLayout() const { return playedLayout_; }   // the layout of the map in play (resolved when random)
+    // Screenshots and tests: end the mission now, won or dead, with the debrief due at once.
+    void forceMissionEnd(bool won);
+    void demoDebriefForShot(bool won);   // screenshots: sample numbers (with a rank up), then forceMissionEnd
     void inspectAt(double frac) {
         inspectGun();
         inspectT = std::max(0.0, std::min(0.999, frac)) * bal::INSPECT_TIME;
@@ -1757,6 +1790,9 @@ private:
     std::vector<int> stageStart;     // soldiers each stage started with
     Vec2 extraction{0, 0};
     bool missionDone = false;
+    prog::MissionStats mission_;   // this mission's money and experience by source (reset in loadLevel)
+    double endT_ = 0;              // seconds since the mission was won or the player died
+    int playedLayout_ = 0;
     double bannerT = 0;              // seconds left showing a stage / mission banner
     std::string banner;
     std::string bannerRadio;   // the same news as a radio call (REALISTIC HUD: no money, no markers)

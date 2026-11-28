@@ -5,6 +5,7 @@
 
 #include "core/Attachments.h"
 #include "core/Cosmetics.h"
+#include "core/Progression.h"
 
 // Everything that persists between sessions: money and what the player
 // owns and wears. Stored as a tiny text file.
@@ -27,6 +28,21 @@ struct Profile {
     uint16_t skinsOwned[attach::COUNT] = {};   // per attachment type: bit per finish (attach::skinDef) bought for it
     attach::Fit fit[loadout::WEAPON_COUNT];   // what each gun is wearing (the suppressor is a muzzle part)
     loadout::Loadout kit;                     // the last loadout built: guns, utilities, backpack and its contents
+
+    // ---- ranks and unlocks (core/Progression.h) ----
+    // granted[kind]: bit per item kept from before ranks existed (a saved kit or look above the rank it now needs).
+    uint64_t granted[prog::KIND_COUNT] = {};
+    // Whether rank locks apply. Not saved: the game launcher turns them on for real play (GameOptions::locks);
+    // --unlock-all, screenshot runs and tests leave everything open.
+    bool locks = false;
+
+    int rank() const { return prog::rankForXp(xp); }
+    // May this item be chosen (or bought, if it costs money)? Owned gear stays usable whatever the rank.
+    bool unlocked(int kind, int id) const;
+    // Swap anything locked in a loadout for the starter of its slot (or none, for a utility).
+    void sanitizeKit(loadout::Loadout& k) const;
+    // Take off any locked look (and any locked helmet or night vision that is not owned).
+    void sanitizeLooks();
 
     bool ownsAttachment(int id) const {
         return id == attach::IRON_SIGHTS || (id > 0 && id < attach::COUNT && ((attOwned >> id) & 1u));   // the open sights are free

@@ -15,6 +15,9 @@ bool Profile::buyOrEquipHelmet(int i) {
         return false;
     }
     if (!ownsHelmet(i)) {
+        if (!unlocked(prog::HELMET, i)) {
+            return false;
+        }
         int price = cosmetics::helmet(i).price;
         if (money < price) {
             return false;
@@ -31,6 +34,9 @@ bool Profile::buyOrEquipNvg(int i) {
         return false;
     }
     if (!ownsNvg(i)) {
+        if (!unlocked(prog::NVG, i)) {
+            return false;
+        }
         int price = cosmetics::nvg(i).price;
         if (money < price) {
             return false;
@@ -66,7 +72,7 @@ bool Profile::buyOrFit(int weapon, int id) {
     }
     next.clampMounts(weapon);
     if (!ownsAttachment(id)) {
-        if (money < a.price) {
+        if (!unlocked(prog::ATTACH, id) || money < a.price) {
             return false;
         }
         money -= a.price;
@@ -83,12 +89,49 @@ bool Profile::buySkin(int id, int skin) {
     if (ownsSkin(id, skin)) {
         return true;
     }
-    if (money < bal::SKIN_PRICE) {
+    if (!unlocked(prog::FINISH, skin) || money < bal::SKIN_PRICE) {
         return false;
     }
     money -= bal::SKIN_PRICE;
     skinsOwned[id] = static_cast<uint16_t>(skinsOwned[id] | (1u << skin));
     return true;
+}
+
+bool Profile::unlocked(int kind, int id) const {
+    if (!locks || prog::requiredRank(kind, id) <= rank()) {
+        return true;
+    }
+    if (kind >= 0 && kind < prog::KIND_COUNT && id >= 0 && id < 64 && ((granted[kind] >> id) & 1u)) {
+        return true;
+    }
+    switch (kind) {
+        case prog::ATTACH: return ownsAttachment(id);
+        case prog::HELMET: return ownsHelmet(id);
+        case prog::NVG: return ownsNvg(id);
+        default: return false;
+    }
+}
+
+void Profile::sanitizeKit(loadout::Loadout& k) const {
+    const loadout::Loadout starter;
+    if (!unlocked(prog::GUN, k.primary)) k.primary = starter.primary;
+    if (!unlocked(prog::GUN, k.secondary)) k.secondary = starter.secondary;
+    if (!unlocked(prog::MELEE, k.melee)) k.melee = starter.melee;
+    for (int t = 0; t < loadout::UTIL_COUNT; t++) {
+        if (!unlocked(prog::UTIL, t)) k.utils[t] = 0;
+    }
+    if (!unlocked(prog::BACKPACK, k.backpack)) k.backpack = starter.backpack;
+    pack::sanitize(k);
+}
+
+void Profile::sanitizeLooks() {
+    if (!unlocked(prog::UNIFORM, uniform)) uniform = 0;
+    if (!unlocked(prog::FACE, face)) face = 0;
+    if (!unlocked(prog::VEST, vestStyle)) vestStyle = 0;
+    if (!unlocked(prog::GLOVES, gloves)) gloves = 0;
+    if (!unlocked(prog::PACK_STYLE, pack)) pack = 0;
+    if (!unlocked(prog::HELMET, helmet)) helmet = 0;
+    if (!unlocked(prog::NVG, nvg)) nvg = 0;
 }
 
 bool Profile::load(const std::string& path) {
@@ -101,6 +144,7 @@ bool Profile::load(const std::string& path) {
     }
     std::string line;
     bool oldUtilSeen = false;
+    bool ranked = false;   // written since ranks exist ("progression 1")
     bool oldSupp[loadout::WEAPON_COUNT] = {};   // "supp_<gun> 1" from a profile written before the can was a part
     while (std::getline(in, line)) {
         std::istringstream ls(line);
@@ -112,7 +156,15 @@ bool Profile::load(const std::string& path) {
         if (key == "xp") {
             xp = static_cast<int>(std::max(0LL, std::min(value, 999999999LL)));
         }
-        if (key == "money") {
+        if (key == "progression") {
+            ranked = value != 0;
+        } else if (key.rfind("granted_", 0) == 0) {
+            const int k = std::atoi(key.c_str() + 8);
+            if (k >= 0 && k < prog::KIND_COUNT) {
+                const int n = prog::kindCount(k);
+                granted[k] = static_cast<uint64_t>(value) & (n >= 64 ? ~uint64_t{0} : (uint64_t{1} << n) - 1u);
+            }
+        } else if (key == "money") {
             money = static_cast<int>(std::max(0LL, std::min(value, 99999999LL)));
         } else if (key == "uniform") {
             uniform = static_cast<int>(std::max(0LL, std::min<long long>(value, cosmetics::kUniformCount - 1)));
@@ -235,6 +287,25 @@ bool Profile::load(const std::string& path) {
         kit.secondary = loadout::Loadout().secondary;
     }
     pack::sanitize(kit);
+    if (!ranked) {
+        // Saved before ranks existed: keep the kit and the look it had, even where they are above its rank now.
+        // (Bought gear stays usable anyway: owning it counts as unlocked.)
+        auto grant = [&](int k, int id) {
+            if (id >= 0 && id < prog::kindCount(k) && id < 64) granted[k] |= uint64_t{1} << id;
+        };
+        grant(prog::GUN, kit.primary);
+        grant(prog::GUN, kit.secondary);
+        grant(prog::MELEE, kit.melee);
+        for (int t = 0; t < loadout::UTIL_COUNT; t++) {
+            if (kit.utils[t] > 0) grant(prog::UTIL, t);
+        }
+        grant(prog::BACKPACK, kit.backpack);
+        grant(prog::UNIFORM, uniform);
+        grant(prog::FACE, face);
+        grant(prog::VEST, vestStyle);
+        grant(prog::GLOVES, gloves);
+        grant(prog::PACK_STYLE, pack);
+    }
     // Never wear something that is not owned.
     if (!ownsHelmet(helmet)) {
         helmet = 0;
@@ -264,7 +335,8 @@ bool Profile::load(const std::string& path) {
 bool Profile::save(const std::string& path) const {
     // Written to a temporary file and renamed over the real one (core/SaveFile.h).
     return saveFileAtomically(path, [&](std::ostream& out) {
-        out << "money " << money << "\n"
+        out << "progression 1\n"
+            << "money " << money << "\n"
             << "xp " << xp << "\n"
             << "uniform " << uniform << "\n"
             << "helmet " << helmet << "\n"
@@ -290,6 +362,11 @@ bool Profile::save(const std::string& path) const {
             << "kit_mags1 " << kit.mags[1] << "\n"
             << "kit_boxes0 " << kit.boxes[0] << "\n"
             << "kit_boxes1 " << kit.boxes[1] << "\n";
+        for (int k = 0; k < prog::KIND_COUNT; k++) {
+            if (granted[k] != 0) {
+                out << "granted_" << k << " " << granted[k] << "\n";
+            }
+        }
         for (int id = 1; id < attach::COUNT; id++) {
             if (skinsOwned[id] != 0) {
                 out << "skins_" << id << " " << skinsOwned[id] << "\n";

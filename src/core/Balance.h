@@ -466,4 +466,21 @@ inline constexpr double FRONT_MASS_ADS_PER_CM = 0.003;     // laser or light fur
 inline constexpr int SKIN_PRICE = 250;                     // an attachment camo or finish, bought once per attachment type
 inline constexpr double MOUNT_EFFECT_REACH = 12;           // the effect stops growing this far (cm) from the default spot
 
+// ---- Ranks and experience (core/Progression.h) ----
+// Going from rank r to r + 1 takes RANK_BASE_XP + RANK_STEP_XP * (r - 1) experience, so rank 30 needs 78,300 in all.
+inline constexpr int RANK_COUNT = 30;
+inline constexpr int RANK_BASE_XP = 600;
+inline constexpr int RANK_STEP_XP = 150;
+// Experience for each event (it also counts as score).
+inline constexpr int XP_KILL = 100;
+inline constexpr int XP_HEADSHOT = 25;          // on top of the kill
+inline constexpr int XP_UNDETECTED = 50;        // on top of the kill: he never saw you
+inline constexpr int XP_DOOR_KICK = 5;
+inline constexpr int XP_STAGE = 250;            // times the stage number (1, 2, 3 ...)
+inline constexpr int XP_EXTRACT = 1000;         // mission complete
+inline constexpr int XP_GHOST = 750;            // mission complete and the raid alarm never went off
+inline constexpr int XP_HELI = 300;             // the reinforcement helicopter shot down
+inline constexpr double DEBRIEF_DELAY_WIN = 2.0;    // seconds from MISSION COMPLETE to the debrief
+inline constexpr double DEBRIEF_DELAY_DEAD = 2.5;   // seconds from death to the debrief
+
 } // namespace bal

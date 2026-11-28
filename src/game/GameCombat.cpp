@@ -161,7 +161,7 @@ void Game::kickDoor() {
     playerNoise(bal::NOISE_DOOR_KICK, sound::Category::Door, "DOOR KICK");
     muzzle = 0.05;
     recoil = std::min(14.0, recoil + 2);
-    addPoints(5);
+    addPoints(bal::XP_DOOR_KICK);
     requestProfileSave();
 
     // Blast cone behind the door: stagger + damage campers.
@@ -1121,6 +1121,9 @@ void Game::updateGame(double dt) {
     killFeed.erase(std::remove_if(killFeed.begin(), killFeed.end(), [](const FeedItem& x) { return x.t <= 0; }),
                    killFeed.end());
 
+    if (missionDone || player.health <= 0) {
+        endT_ += dt;   // the debrief opens a moment later (debriefReady)
+    }
     if (player.health <= 0) {
         // Drop look input gathered while dead so the camera doesn't whip
         // around after a respawn (N).

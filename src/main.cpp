@@ -46,6 +46,9 @@
 //   --grenade                       drop a live grenade just ahead
 //   --smoke D                       a spread smoke cloud D units ahead (0: around you) (screenshots)
 //   --primary N --secondary N       weapon ids (see core/Weapons.h) (screenshots)
+//   --unlock-all                    every rank lock open for this session, never saved (testing; core/Progression.h)
+//   --locked                        rank locks on in a screenshot run (they are off by default there)
+//   --debrief / --debrief-dead      open on the after-action report, won / killed in action, with sample numbers (screenshots)
 //   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke
 //   --uniform N --helmet N --nvg N --gloves N  wear cosmetics without saving (screenshots)
 //   --nvg-on                        start with night vision on (screenshots)
@@ -81,6 +84,7 @@
 #include "gfx/Canvas.h"
 #include "raylib.h"
 #include "ui/InventoryScreen.h"
+#include "world/MapGenerator.h"
 #include "ui/Menus.h"
 
 namespace {
@@ -160,6 +164,7 @@ int main(int argc, char** argv) {
         Screen screen = launch.initialScreen();
         MainMenu mainMenu;
         PauseMenu pauseMenu;
+        DebriefMenu debriefMenu;
         SettingsMenu settingsMenu;
         InventoryScreen inventoryScreen;
         inv::Bag bag;
@@ -180,6 +185,8 @@ int main(int argc, char** argv) {
         };
         if (screen == Screen::Playing) {
             enterPlay();
+        } else if (screen == Screen::Debrief) {
+            debriefMenu.open(true);   // a capture of the report: the bar already full
         }
 
         int frame = 0;
@@ -259,7 +266,27 @@ int main(int argc, char** argv) {
                         PERF_SCOPE("updateGame");
                         game.updateGame(dt);
                     }
+                    if (!scripted && game.debriefReady()) {
+                        game.saveProfile();
+                        debriefMenu.open();
+                        enterMenu(Screen::Debrief);
+                    }
                     break;
+                case Screen::Debrief: {
+                    const MenuAction a = scripted ? MenuAction::None : debriefMenu.update(dt);
+                    if (a == MenuAction::MainMenu) {
+                        game.saveProfile();
+                        game.newLevel(mainMenu.layout());
+                        mainMenu.openTab(0);
+                        enterMenu(Screen::Menu);
+                    } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
+                        game.saveProfile();
+                        const int n = MapGenerator::kLayoutCount;
+                        game.replayLayout(a == MenuAction::Restart ? game.playedLayout() : (game.playedLayout() + 1) % n);
+                        enterPlay();
+                    }
+                    break;
+                }
                 case Screen::Inventory: {
                     const InventoryScreen::Result r =
                         inventoryScreen.update(bag, bindPressed(game.settings().keys[settings::ACT_INVENTORY]));
@@ -328,6 +355,8 @@ int main(int argc, char** argv) {
                     pauseMenu.draw(canvas, game.currentMapName());
                 } else if (screen == Screen::Inventory) {
                     inventoryScreen.draw(canvas, bag);
+                } else if (screen == Screen::Debrief) {
+                    debriefMenu.draw(canvas, game);
                 }
             }
             if (screen == Screen::Settings) {

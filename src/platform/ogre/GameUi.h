@@ -30,6 +30,7 @@ private:
     MainMenu menu_;
     Screen screen_, settingsFrom_ = Screen::Menu;
     PauseMenu pause_;
+    DebriefMenu debrief_;
     SettingsMenu settings_;
     InventoryScreen inventory_;
     inv::Bag bag_;
