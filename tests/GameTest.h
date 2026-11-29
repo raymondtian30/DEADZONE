@@ -745,15 +745,16 @@ struct GameTest {
     void reloadKey() { game.startReload(); }
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }
-    void readyGun() { game.lastShot = -10; }   // the fire delay is wall-clock: skip it
-    void holdGun() { game.lastShot = 1e18; }
+    void readyGun() { game.lastShotAt = -1e18; }   // the next round may fire now
+    void holdGun() { game.lastShotAt = 1e18; }     // ... or not at all (frame-timed fire in tests)
     int shotsFired() const { return game.shotsFired; }
     double simTime() const { return game.timeNow; }
     void setLpvoStep(int s) { game.lpvoStep = s; }
     double viewFov() const { return game.viewFov(); }
     void setScopeStep(int s) { game.scopeStep = s; }
     size_t liveGrenades() const { return game.grenades.size(); }
-    int shotsHit() const { return game.shotsHit; }   // ... or keep it closed (frame-timed fire in tests)
+    int shotsHit() const { return game.shotsHit; }
+    double lastShotAt() const { return game.lastShotAt; }
     void clearHudMsg() { game.hudMsgT = 0; }
     double viewPump() { return game.viewmodelParams().pump; }
     double jumpH() { return game.player.jumpH; }
@@ -954,7 +955,7 @@ struct GameTest {
     std::vector<SpentStreak>& spentStreaks() { return game.spentStreaks; }
     static double streakLength(const Bullet& b, bool& fromGun) { return Game::streakLength(b, b.x, b.y, fromGun); }
     void shoot() {
-        game.lastShot = -10;
+        game.lastShotAt = -1e18;
         game.triggerEdge = true;
         game.shootOne();
     }

@@ -483,6 +483,7 @@ inline constexpr int XP_HELI = 300;             // the reinforcement helicopter 
 // ---- the jump (exact integration, the same at any frame rate) ----
 inline constexpr double JUMP_GRAVITY = 7.0;    // wall heights per second squared
 inline constexpr double JUMP_SPEED = 2.9416;   // apex 0.619 of a wall: what the old 60 FPS step reached (#168)
+inline constexpr int MAX_SHOTS_PER_STEP = 4;   // held fire: rounds that may come out in one simulation step (#117)
 // ---- frame time (Game::advance) ----
 inline constexpr double MAX_FRAME_TIME = 0.25;     // a longer stall (window drag, level load) is not caught up
 inline constexpr double MAX_SIM_STEP = 1.0 / 30;   // a longer frame runs in equal sub-steps no longer than this

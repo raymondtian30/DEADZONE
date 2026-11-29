@@ -1436,7 +1436,14 @@ private:
     bool triggerEdge = false;
     bool dryClicked = false;   // the empty gun has clicked for this pull (reset on release or a fresh press)
 
-    double lastShot = -10;
+    // When the last round went, in simulation time (timeNow). The next may go the gun-in-hand's fire delay later, so
+    // held fire keeps the table rate at any frame rate and a fast gun drawn after a slow one is not held up by it.
+    // A round is timed when it fell due (never before the start of the step it fires in, so time off the trigger does
+    // not bank rounds); one fired outside a step (a click, between frames) is timed now (#117).
+    double lastShotAt = -1e18;
+    double stepDt_ = 0;       // the updateGame step being run
+    bool inStepFire_ = false; // the trigger block is firing the rounds due inside this step
+    double nextShotDue() const { return lastShotAt + wdef().fireDelay; }
     double firedT = -10;  // game time of the player's last shot
     double muzzle = 0;
     double recoil = 0;
