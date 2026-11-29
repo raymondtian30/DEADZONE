@@ -480,6 +480,11 @@ inline constexpr int XP_STAGE = 250;            // times the stage number (1, 2,
 inline constexpr int XP_EXTRACT = 1000;         // mission complete
 inline constexpr int XP_GHOST = 750;            // mission complete and the raid alarm never went off
 inline constexpr int XP_HELI = 300;             // the reinforcement helicopter shot down
+// ---- frame time (Game::advance) ----
+inline constexpr double MAX_FRAME_TIME = 0.25;     // a longer stall (window drag, level load) is not caught up
+inline constexpr double MAX_SIM_STEP = 1.0 / 30;   // a longer frame runs in equal sub-steps no longer than this
+inline constexpr int MAX_SUB_STEPS = 8;
+static_assert(MAX_FRAME_TIME <= MAX_SIM_STEP * MAX_SUB_STEPS, "a capped frame would need sub-steps longer than MAX_SIM_STEP");
 inline constexpr double DEBRIEF_DELAY_WIN = 2.0;    // seconds from MISSION COMPLETE to the debrief
 inline constexpr double DEBRIEF_DELAY_DEAD = 2.5;   // seconds from death to the debrief
 

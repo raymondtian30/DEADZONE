@@ -14667,3 +14667,85 @@ TEST(the_same_seed_plays_out_the_same_with_and_without_sound_or_gore) {
     CHECK_MSG(silent == noGore, "with gore off the fight went differently");
     CHECK(rSilent == rNoGore);
 }
+
+// ---- the game keeps real time at any frame rate (#198) ----
+
+TEST(a_slow_frame_rate_does_not_slow_the_game_down) {
+    // One real second as 15 frames of 66.7 ms and as 144 frames of 6.9 ms: the same simulated second, and a grenade
+    // dropped at the start goes off at the same moment.
+    auto run = [](int frames, double& boomAt) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        t.addGrenade(loadout::UTIL_FRAG, 1400, 1800, 2.0);
+        const double t0 = t.simTime();
+        boomAt = -1;
+        for (int i = 0; i < frames * 4; i++) {   // four seconds: the fuse runs out in between
+            t.game.advance(1.0 / frames);
+            if (boomAt < 0 && t.liveGrenades() == 0) boomAt = t.simTime() - t0;
+            if (i == frames - 1) {
+                CHECK_MSG(std::fabs(t.simTime() - t0 - 1.0) < 1e-6, "%d frames a second: %.4f s simulated", frames, t.simTime() - t0);
+            }
+        }
+    };
+    double slow = 0, fast = 0;
+    run(15, slow);
+    run(144, fast);
+    CHECK(slow > 0 && fast > 0);
+    CHECK_MSG(std::fabs(slow - fast) <= 1.0 / 15 + 1e-9, "grenade went off at %.3f s (15 fps) and %.3f s (144 fps)", slow, fast);
+}
+
+TEST(a_long_stall_is_not_caught_up_in_one_burst) {
+    GameTest t;
+    t.setMap({});
+    const double t0 = t.simTime();
+    t.game.advance(2.0);   // a window drag or a level load
+    CHECK_MSG(std::fabs(t.simTime() - t0 - bal::MAX_FRAME_TIME) < 1e-9, "a 2 s stall ran %.3f s", t.simTime() - t0);
+}
+
+TEST(a_long_frame_runs_as_the_same_short_steps) {
+    // From rest, sprinting: one 0.2 s frame must move you exactly as six 1/30 s frames do (it is split, not one big step).
+    auto ranFor = [](int frames, double each) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        InputState in;
+        in.forward = true;
+        in.sprint = true;
+        t.game.setInput(in);
+        for (int i = 0; i < frames; i++) t.game.advance(each);
+        return t.player().x;
+    };
+    const double one = ranFor(1, 0.2), six = ranFor(6, 0.2 / 6);
+    CHECK_MSG(std::fabs(one - six) < 1e-6, "one 0.2 s frame: x %.4f, six 1/30 s frames: x %.4f", one, six);
+}
+
+TEST(auto_smoothing_still_drops_at_28_fps) {
+    GameTest t;
+    t.setMap({});
+    settings::Settings s = t.game.settings();
+    s.smoothing = settings::SMOOTH_AUTO;
+    t.game.setSettings(s);
+    for (int i = 0; i < 60; i++) t.game.advance(0.035);   // two seconds at 28 fps, each frame two sub-steps
+    CHECK_MSG(t.game.worldScale() == 1, "scale %d", t.game.worldScale());
+}
+
+TEST(an_orbit_held_through_a_slow_frame_does_not_drift_back) {
+    GameTest t;
+    t.setMap({});
+    t.game.toggleCamera();
+    t.game.setOrbit(0.6);
+    for (int i = 0; i < 10; i++) {
+        t.game.addOrbit(0, 0);   // the drag is held this frame
+        t.game.advance(0.1);     // 20 fps or worse: several sub-steps
+    }
+    CHECK_MSG(std::fabs(t.orbitYaw() - 0.6) < 1e-9, "orbit %.4f", t.orbitYaw());
+}
+
+TEST(the_first_frame_of_a_new_level_does_not_run_the_load_time) {
+    GameTest t;
+    t.game.newLevel(3);
+    const double t0 = t.simTime();
+    t.game.advance(0.25);   // the frame that included building the level
+    CHECK_MSG(t.simTime() - t0 < 1.0 / 60 + 1e-9, "ran %.3f s", t.simTime() - t0);
+}

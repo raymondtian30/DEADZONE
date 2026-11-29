@@ -39,6 +39,7 @@ double Game::nowSec() const {
 
 void Game::loadLevel(int layout) {
     MapLayout level = MapGenerator::generate(rand, layout);
+    freshLevel_ = true;
     mapName = level.name;
     playedLayout_ = level.layout;
     transits.clear();

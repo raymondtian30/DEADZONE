@@ -1101,11 +1101,34 @@ Vec2 Game::barrelToScreen() const {
 // UPDATE
 // ============================================================
 
+void Game::advance(double frameTime) {
+    double t = std::max(0.0, std::min(bal::MAX_FRAME_TIME, frameTime));
+    if (freshLevel_) {
+        t = std::min(t, 1.0 / 60);   // the frame that built the level: none of that time was seen
+        freshLevel_ = false;
+    }
+    const int steps = std::max(1, std::min(bal::MAX_SUB_STEPS, static_cast<int>(std::ceil(t / bal::MAX_SIM_STEP - 1e-9))));
+    frameTime_ = t;
+    for (int i = 0; i < steps; i++) {
+        subStep_ = i;
+        lastSubStep_ = i == steps - 1;
+        updateGame(t / steps);
+    }
+    subStep_ = 0;
+    lastSubStep_ = true;
+    frameTime_ = -1;
+}
+
 void Game::updateGame(double dt) {
-    lastDt_ = dt;
-    flushProfile();   // what the last frame earned, written once
+    const double frameDt = frameTime_ >= 0 ? frameTime_ : dt;   // the rendered frame's time (advance sub-steps it)
+    lastDt_ = frameDt;
+    if (subStep_ == 0) {
+        flushProfile();   // what the last frame earned, written once
+    }
     playerLevel_ = curLevel;
-    smoothGov_.step(dt, settings_.smoothing);
+    if (subStep_ == 0) {
+        smoothGov_.step(frameDt, settings_.smoothing);   // it judges frame times, not sub-steps
+    }
     refreshWindowRows();
     timeNow += dt;
     fadeIn = std::max(0.0, fadeIn - dt * 1.6);
@@ -1361,7 +1384,9 @@ void Game::updateGame(double dt) {
         if (std::fabs(orbitYaw) < 0.002) orbitYaw = 0;
         if (std::fabs(orbitPitch) < 0.002) orbitPitch = 0;
     }
-    orbitHeld = false;
+    if (lastSubStep_) {
+        orbitHeld = false;   // held for the whole frame the drag happened in
+    }
 
     // ---- trigger ----
     if (input.fireHeld || input.spaceHeld) {

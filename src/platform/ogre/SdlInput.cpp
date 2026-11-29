@@ -1,4 +1,5 @@
 #include "SdlInput.h"
+#include "core/Balance.h"
 #include "core/HeldInput.h"
 
 #include <algorithm>
@@ -243,7 +244,7 @@ InputFrame SdlInput::poll(const settings::Settings& bindings) {
         }
     }
     const Uint64 now = SDL_GetPerformanceCounter();
-    const float dt = std::min(.1f, float(now - lastPoll_) / SDL_GetPerformanceFrequency());
+    const float dt = std::min(float(bal::MAX_FRAME_TIME), float(now - lastPoll_) / SDL_GetPerformanceFrequency());
     lastPoll_ = now;
     frame.lookX += lookSpeed(stickX_) * dt;
     frame.lookY += lookSpeed(stickY_) * dt;

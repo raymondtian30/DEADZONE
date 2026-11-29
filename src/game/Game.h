@@ -213,6 +213,17 @@ public:
     // enemy who actually sees you can find you.
     bool bladeSneak() const { return player.crouched && player.holstered && player.health > 0; }
     void updateGame(double dt);
+    // One rendered frame of `frameTime` real seconds. The front ends call this, never updateGame directly.
+    // A frame longer than bal::MAX_SIM_STEP runs in equal sub-steps, so a low frame rate keeps real time instead of
+    // running in slow motion (#198); past bal::MAX_FRAME_TIME a stall is dropped rather than caught up.
+    void advance(double frameTime);
+    // Inside advance: which sub-step is running, and the whole frame's time. Work done once per rendered frame
+    // (profile write, smoothing governor, path budget, the held orbit) keys off these; a direct updateGame call
+    // (tests) is a whole frame of its own.
+    int subStep_ = 0;
+    bool lastSubStep_ = true;
+    double frameTime_ = -1;     // < 0: not inside advance
+    bool freshLevel_ = false;   // a level was just built: its first frame does not run the time it took to build
     void render(Canvas& g);
     void drawHUD(Canvas& g, bool sharedDepth = false);
     // For a renderer that draws the world itself (the Metal build): sends the level mesh, with the floors in view,
