@@ -224,6 +224,7 @@ public:
     bool lastSubStep_ = true;
     double frameTime_ = -1;     // < 0: not inside advance
     bool freshLevel_ = false;   // a level was just built: its first frame does not run the time it took to build
+    bool levelPlayed_ = false;  // the level in hand has run a frame of play since it was built
     void render(Canvas& g);
     void drawHUD(Canvas& g, bool sharedDepth = false);
     // For a renderer that draws the world itself (the Metal build): sends the level mesh, with the floors in view,
@@ -446,6 +447,28 @@ public:
 
     // ---- time of day and weather ----
     void setEnvChoice(const env::Setting& s) { envChoice = s; }
+    // ---- the main menu's backdrop level (#202) ----
+    // A new time of day or weather on the level already built: the sky, rain and fog, and every floor's lights and
+    // baked shading, without generating the map again.
+    void changeEnvironment(const env::Setting& s);
+    // True when PLAY can use the level already built for the backdrop: the same map and sky were asked for, and it has
+    // not been played yet.
+    bool levelReusable(int layoutChoice, const env::Setting& s) const {
+        return !levelPlayed_ && layoutChoice == options.layout && s.time == envChoice.time && s.weather == envChoice.weather;
+    }
+    // The sky asked for is the one in hand (a random choice counts as the same: clicking RANDOM again does not re-roll).
+    const env::Setting& envChoiceNow() const { return envChoice; }
+    bool sameEnvironment(const env::Setting& s) const { return s.time == envChoice.time && s.weather == envChoice.weather; }
+    // A fresh round on the level already built (spawns, kit, stats): what newLevel does after generating the map.
+    // Only for a level that has not been played (levelReusable): it does not reset stages, doors, wall damage or
+    // broken panes.
+    void startRoundOnThisLevel(const loadout::Loadout& l) {
+        setLoadout(l);
+        resetRound();
+        resetWeatherFx();   // the menu's storm does not carry a flash or a thunder clap into the first seconds
+        freshLevel_ = true;
+    }
+    void resetWeatherFx();
     void drawNvgOverlay(Canvas& g) const;
     void drawScopeReadouts(Canvas& g) const;
     void drawWeather(Canvas& g, bool withFlash = true) const;
@@ -1436,7 +1459,14 @@ private:
     bool triggerEdge = false;
     bool dryClicked = false;   // the empty gun has clicked for this pull (reset on release or a fresh press)
 
-    double lastShot = -10;
+    // When the last round went, in simulation time (timeNow). The next may go the gun-in-hand's fire delay later, so
+    // held fire keeps the table rate at any frame rate and a fast gun drawn after a slow one is not held up by it.
+    // A round is timed when it fell due (never before the start of the step it fires in, so time off the trigger does
+    // not bank rounds); one fired outside a step (a click, between frames) is timed now (#117).
+    double lastShotAt = -1e18;
+    double stepDt_ = 0;       // the updateGame step being run
+    bool inStepFire_ = false; // the trigger block is firing the rounds due inside this step
+    double nextShotDue() const { return lastShotAt + wdef().fireDelay; }
     double firedT = -10;  // game time of the player's last shot
     double muzzle = 0;
     double recoil = 0;

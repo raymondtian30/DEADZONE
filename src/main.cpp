@@ -49,6 +49,7 @@
 //   --unlock-all                    every rank lock open for this session, never saved (testing; core/Progression.h)
 //   --locked                        rank locks on in a screenshot run (they are off by default there)
 //   --debrief / --debrief-dead      open on the after-action report, won / killed in action, with sample numbers (screenshots)
+//   --loading                       the start menu with the LOADING frame over it (screenshots)
 //   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke
 //   --uniform N --helmet N --nvg N --gloves N  wear cosmetics without saving (screenshots)
 //   --nvg-on                        start with night vision on (screenshots)
@@ -165,6 +166,8 @@ int main(int argc, char** argv) {
         MainMenu mainMenu;
         PauseMenu pauseMenu;
         DebriefMenu debriefMenu;
+        platform::BackdropPreview preview;          // a change of map waits until browsing stops (#202)
+        platform::MenuLoad pendingLoad = platform::MenuLoad::None;   // built next frame, after a LOADING frame
         SettingsMenu settingsMenu;
         InventoryScreen inventoryScreen;
         inv::Bag bag;
@@ -213,23 +216,31 @@ int main(int argc, char** argv) {
 
             switch (screen) {
                 case Screen::Menu: {
+                    if (pendingLoad != platform::MenuLoad::None) {
+                        // The LOADING frame is on screen: build now.
+                        if (platform::runMenuLoad(game, mainMenu.layout(), mainMenu.environment(), mainMenu.loadout(), pendingLoad)) {
+                            enterPlay();
+                        }
+                        break;
+                    }
                     MenuAction a = scripted ? MenuAction::None : mainMenu.update(game.profile());
                     if (a == MenuAction::SelectionChanged) {
-                        game.setLoadout(mainMenu.loadout());
-                        game.setEnvChoice(mainMenu.environment());
-                        game.newLevel(mainMenu.layout());
+                        platform::menuSelectionChanged(game, mainMenu.layout(), mainMenu.environment(), mainMenu.loadout(), preview,
+                                                       pendingLoad);
                     } else if (a == MenuAction::ProfileChanged) {
                         game.saveProfile();
                     } else if (a == MenuAction::Play) {
-                        game.setLoadout(mainMenu.loadout());
-                        game.setEnvChoice(mainMenu.environment());
-                        game.newLevel(mainMenu.layout());
-                        enterPlay();
+                        if (platform::menuPlay(game, mainMenu.layout(), mainMenu.environment(), mainMenu.loadout(), preview, pendingLoad)) {
+                            enterPlay();
+                        }
                     } else if (a == MenuAction::Settings) {
                         settingsFrom = Screen::Menu;
                         enterMenu(Screen::Settings);
                     } else if (a == MenuAction::Quit) {
                         quit = true;
+                    }
+                    if (preview.due(dt) && pendingLoad == platform::MenuLoad::None) {
+                        pendingLoad = platform::MenuLoad::Backdrop;
                     }
                     break;
                 }
@@ -279,7 +290,7 @@ int main(int argc, char** argv) {
                     const MenuAction a = scripted ? MenuAction::None : debriefMenu.update(dt);
                     if (a == MenuAction::MainMenu) {
                         game.saveProfile();
-                        game.newLevel(mainMenu.layout());
+                        pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
@@ -317,7 +328,7 @@ int main(int argc, char** argv) {
                         enterMenu(Screen::Settings);
                     } else if (a == MenuAction::MainMenu) {
                         game.saveProfile();
-                        game.newLevel(mainMenu.layout());
+                        pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
                     } else if (a == MenuAction::Quit) {
@@ -350,6 +361,9 @@ int main(int argc, char** argv) {
                 game.renderBackdrop(canvas, dt);
                 if (screen == Screen::Menu) {
                     mainMenu.draw(canvas, menuTime, game.profile(), game);
+                    if (pendingLoad != platform::MenuLoad::None || launch.loadingCapture()) {
+                        drawLoadingOverlay(canvas, mainMenu.selectedMapName());
+                    }
                 }
             } else {
                 PERF_SCOPE("render");

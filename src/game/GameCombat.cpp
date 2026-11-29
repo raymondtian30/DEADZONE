@@ -201,8 +201,7 @@ void Game::shootOne() {
     const loadout::WeaponDef& wd = wdef();
     const int mode = fm();
 
-    double now = nowSec();
-    if (now - lastShot < wd.fireDelay) {
+    if (timeNow < nextShotDue()) {
         return;
     }
     if (boltCycling()) {
@@ -250,7 +249,7 @@ void Game::shootOne() {
     mag--;
     dryClicked = false;   // a round went: the next time this magazine runs dry, the gun clicks again
 
-    lastShot = now;
+    lastShotAt = std::max(nextShotDue(), inStepFire_ ? timeNow - stepDt_ : timeNow);
     shotsFired++;
     if (mode == loadout::BURST) {
         player.burstLeft--;
@@ -265,7 +264,7 @@ void Game::shootOne() {
         playerNoise(wd.noiseDb, sound::Category::Gunfire, "GUNFIRE");
         alertNoise(player.x, player.y, bal::ALERT_SHOT_LOUD, bal::ALERT_SHOT_LOUD_RADIUS);
     }
-    firedT = timeNow;
+    firedT = lastShotAt;
 
     // Base spread, extra while moving / sprinting so standing still feels
     // accurate but run-and-gun sprays. Long guns are poor from the hip.
@@ -1120,6 +1119,7 @@ void Game::advance(double frameTime) {
 }
 
 void Game::updateGame(double dt) {
+    levelPlayed_ = true;
     const double frameDt = frameTime_ >= 0 ? frameTime_ : dt;   // the rendered frame's time (advance sub-steps it)
     lastDt_ = frameDt;
     if (subStep_ == 0) {
@@ -1131,6 +1131,7 @@ void Game::updateGame(double dt) {
     }
     refreshWindowRows();
     timeNow += dt;
+    stepDt_ = dt;
     fadeIn = std::max(0.0, fadeIn - dt * 1.6);
     hitMarkerT = std::max(0.0, hitMarkerT - dt);
     updateInjury(dt);
@@ -1395,14 +1396,28 @@ void Game::updateGame(double dt) {
 
     // ---- trigger ----
     if (input.fireHeld || input.spaceHeld) {
+        // Every round that falls due inside this step fires in it (a few at most), so the cadence is the gun's table
+        // rate at any frame rate.
+        // (No gun's delay is shorter than a step, so this is one round at most in practice; the cap is a safeguard.)
+        auto fireDue = [&] {
+            inStepFire_ = true;
+            for (int k = 0; k < bal::MAX_SHOTS_PER_STEP && timeNow >= nextShotDue(); k++) {
+                const double was = lastShotAt;
+                shootOne();
+                if (lastShotAt == was) {
+                    break;   // it did not fire (empty, reloading, burst done ...)
+                }
+            }
+            inStepFire_ = false;
+        };
         if (fm() == loadout::AUTO) {
             // AUTO: spray while held.
             triggerEdge = true;
-            shootOne();
+            fireDue();
         } else if (fm() == loadout::BURST) {
             // BURST: keep firing until burstLeft hits 0, paced by fireDelay,
             // then stop even if the button is still held.
-            shootOne();
+            fireDue();
         } else {
             // SEMI: one shot per fresh edge only.
             triggerEdge = false;

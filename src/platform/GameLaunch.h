@@ -7,6 +7,36 @@ class MainMenu;
 namespace platform {
 enum class Screen { Menu, Playing, Paused, Settings, Inventory, Debrief };
 
+// The main menu's backdrop level (#202). A new map is built only once browsing stops (BackdropPreview), and a build
+// waits one frame so a LOADING frame is on screen while it runs (MenuLoad). Both front ends drive the same steps.
+struct BackdropPreview {
+    static constexpr double kSettle = 0.25;   // seconds after the last change of map before the backdrop is rebuilt
+    double wait = -1;                         // < 0: nothing pending
+    void mapChanged() { wait = kSettle; }
+    bool pending() const { return wait >= 0; }
+    void cancel() { wait = -1; }
+    // True on the frame the wait runs out.
+    bool due(double dt) {
+        if (wait < 0) return false;
+        wait -= dt;
+        if (wait > 0) return false;
+        wait = -1;
+        return true;
+    }
+};
+enum class MenuLoad { None, Backdrop, Relight, Play };
+
+// What the main menu asks of the game, the same in both front ends. Each build that takes time is left in `pending`
+// so the front end draws a LOADING frame first and runs it next frame (runMenuLoad).
+// A map or sky picked on the map tab: a new map waits for browsing to stop; the same map with a new sky is relit.
+void menuSelectionChanged(Game& game, int layout, const env::Setting& sky, const loadout::Loadout& kit,
+                          BackdropPreview& preview, MenuLoad& pending);
+// PLAY: true when the level on screen is played at once; otherwise a Play load is pending.
+bool menuPlay(Game& game, int layout, const env::Setting& sky, const loadout::Loadout& kit, BackdropPreview& preview,
+              MenuLoad& pending);
+// Runs the pending build. True when it was PLAY (the front end goes to the game).
+bool runMenuLoad(Game& game, int layout, const env::Setting& sky, const loadout::Loadout& kit, MenuLoad& pending);
+
 // Shared by the native renderers and the web entry point. Scripted runs
 // leave the profile and settings paths empty.
 struct GameLaunch {
@@ -20,6 +50,7 @@ struct GameLaunch {
     Screen initialScreen() const;
     void prepare(Game& game, MainMenu& menu, inv::Bag& bag) const;
     void frameInput(Game& game, int frame) const;
+    bool loadingCapture() const { return loadingShot; }   // --loading: draw the LOADING frame over the menu
 
 private:
     double yaw = 0;
@@ -74,6 +105,7 @@ private:
     bool fitSuppressor = false;
     bool unlockAll = false;   // --unlock-all: every rank lock open for this session (never saved)
     bool lockedShot = false;  // --locked: rank locks on in a screenshot run
-    int debriefShot = -1;     // --debrief / --debrief-dead: open on the debrief, won (1) or dead (0)
+    int debriefShot = -1;
+    bool loadingShot = false;     // --debrief / --debrief-dead: open on the debrief, won (1) or dead (0)
 };
 } // namespace platform

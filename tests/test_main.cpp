@@ -14956,3 +14956,200 @@ TEST(a_scope_on_low_power_turns_faster_than_on_full_power) {
     const double full = aimedAt(0), low = aimedAt(2);
     CHECK_MSG(low > full * 2.0, "scope yaw: full power %.5f, lowest power %.5f", full, low);
 }
+
+// ---- guns fire at their table rate at any frame rate (#117) ----
+
+namespace {
+int roundsIn(int weapon, int fps, double seconds) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    loadout::Loadout k;
+    k.primary = weapon;
+    t.applyKit(k);
+    t.game.skipFade();
+    t.run(1.0);   // the gun is up
+    const int before = t.shotsFired();
+    InputState fire;
+    fire.fireHeld = true;
+    t.game.setInput(fire);
+    t.game.pressTrigger();
+    const int frames = static_cast<int>(std::lround(seconds * fps));
+    for (int i = 0; i < frames; i++) t.game.updateGame(1.0 / fps);
+    return t.shotsFired() - before;
+}
+} // namespace
+
+TEST(automatic_guns_fire_at_their_table_rate_at_any_frame_rate) {
+    for (int gun : {loadout::HK416, loadout::P90, loadout::VECTOR}) {
+        const double want = 1.0 + 1.0 / loadout::def(gun).fireDelay;   // in one second: the first round at 0, then the rate
+        for (int fps : {30, 60, 144}) {
+            const int got = roundsIn(gun, fps, 1.0);
+            CHECK_MSG(std::fabs(got - want) <= 1.0 + 1e-9, "%s at %d fps: %d rounds in 1 s, table rate %.1f", loadout::def(gun).name,
+                      fps, got, want);
+        }
+    }
+    // Sold as different guns: in two seconds the P90 fires more than the HK416.
+    CHECK(roundsIn(loadout::P90, 60, 2.0) > roundsIn(loadout::HK416, 60, 2.0));
+}
+
+namespace {
+// The simulated time of every round fired while `step` runs `seconds` of frames (after an optional idle wait).
+std::vector<double> roundTimes(int weapon, double seconds, double idle, const std::function<void(GameTest&)>& step) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    loadout::Loadout k;
+    k.primary = weapon;
+    t.applyKit(k);
+    t.game.skipFade();
+    t.run(1.0 + idle);
+    std::vector<double> at;
+    double seen = t.lastShotAt();
+    const double end = t.simTime() + seconds;
+    while (t.simTime() < end - 1e-9) {
+        step(t);
+        if (t.lastShotAt() != seen) {
+            seen = t.lastShotAt();
+            at.push_back(seen);
+        }
+    }
+    return at;
+}
+bool gapsAtLeast(const std::vector<double>& at, double minGap, double maxGap, std::string& why) {
+    for (size_t i = 1; i < at.size(); i++) {
+        const double g = at[i] - at[i - 1];
+        if (g < minGap - 1e-9 || g > maxGap + 1e-9) {
+            char buf[96];
+            std::snprintf(buf, sizeof buf, "gap %zu is %.4f s (allowed %.4f to %.4f)", i, g, minGap, maxGap);
+            why = buf;
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+TEST(held_fire_spaces_every_round_by_the_fire_delay_even_after_a_pause) {
+    // Held through the game's own frame path (advance), after two seconds off the trigger: no banked rounds, no early
+    // second round, and no round later than one step past its time.
+    for (int fps : {30, 60, 144}) {
+        const double fd = loadout::def(loadout::HK416).fireDelay;
+        bool pressed = false;
+        const std::vector<double> at = roundTimes(loadout::HK416, 1.0, 2.0, [&](GameTest& t) {
+            InputState fire;
+            fire.fireHeld = true;
+            t.game.setInput(fire);
+            if (!pressed) {
+                t.game.pressTrigger();   // the click, before the frame runs (as the front ends do)
+                CHECK(t.lastShotAt() == t.simTime());
+                pressed = true;
+            }
+            t.game.advance(1.0 / fps);
+        });
+        std::string why;
+        CHECK_MSG(at.size() >= 10, "%d fps: %zu rounds", fps, at.size());
+        CHECK_MSG(gapsAtLeast(at, fd, fd + 1.0 / fps, why), "%d fps: %s", fps, why.c_str());
+    }
+}
+
+TEST(clicking_a_pistol_every_frame_fires_no_faster_than_its_fire_delay) {
+    const double fd = loadout::def(loadout::M9).fireDelay;
+    const std::vector<double> at = roundTimes(loadout::M4, 2.0, 0.0, [&](GameTest& t) {
+        if (t.player().weapon != 1) t.game.selectWeapon(1);   // the sidearm (an M9 by default)
+        InputState fire;
+        fire.fireHeld = true;
+        t.game.setInput(fire);
+        const int before = t.shotsFired();
+        t.game.pressTrigger();   // a fresh click every frame
+        if (t.shotsFired() > before) {
+            CHECK(t.lastShotAt() == t.simTime());   // a click's round is timed at the click, not a step earlier
+        }
+        t.game.advance(1.0 / 30);
+        t.game.setInput({});
+        t.game.releaseTrigger();
+    });
+    std::string why;
+    CHECK_MSG(at.size() >= 5, "%zu rounds", at.size());
+    CHECK_MSG(gapsAtLeast(at, fd, 1e9, why), "%s", why.c_str());
+}
+
+TEST(a_fast_gun_drawn_after_a_slow_one_is_not_held_up_by_it) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    loadout::Loadout k;
+    k.primary = loadout::SHOTGUN;   // 0.85 s between shots
+    t.applyKit(k);
+    t.game.skipFade();
+    t.run(1.0);
+    t.game.pressTrigger();
+    t.run(0.05);
+    const int afterShotgun = t.shotsFired();
+    CHECK(afterShotgun >= 1);
+    t.game.selectWeapon(1);   // the pistol
+    t.run(0.3);               // well under the shotgun's delay, over the pistol's
+    t.game.pressTrigger();
+    CHECK_MSG(t.shotsFired() == afterShotgun + 1, "the pistol did not fire 0.3 s after the shotgun");
+}
+
+TEST(no_gun_fires_faster_than_one_round_per_simulation_step) {
+    // The trigger block counts on at most one round falling due per step (rounds in one step would share aim).
+    for (int w = 0; w < loadout::WEAPON_COUNT; w++) {
+        CHECK_MSG(loadout::def(w).fireDelay >= bal::MAX_SIM_STEP - 1e-9,
+                  "%s: %.3f s", loadout::def(w).name, loadout::def(w).fireDelay);
+    }
+}
+
+// ---- the main menu does not rebuild the level for a new sky, and PLAY keeps the level it shows (#202) ----
+
+TEST(a_new_time_or_weather_relights_the_level_without_rebuilding_it) {
+    GameTest t(1, 5, true);   // WAREHOUSE: a ground floor and floors above and below
+    CHECK(t.levelCount() > 1);
+    t.game.changeEnvironment({0, 0});   // day, clear
+    const std::string name = t.mapName();
+    const std::vector<IRect> walls = t.walls();
+    const size_t enemies = t.activeEnemies().size();
+    std::vector<size_t> fWalls, fEnemies, fLights;
+    for (size_t i = 1; i < t.levelCount(); i++) {
+        fWalls.push_back(t.stashedWalls(i));
+        fEnemies.push_back(t.stashedEnemies(i));
+        fLights.push_back(t.stashedLights(i));
+    }
+    const std::vector<uint8_t> dayShade = t.shadeGrid();
+    t.game.changeEnvironment({1, 0});   // dusk: a low sun, long shadows
+    CHECK(t.envNow().time == 1 && t.envNow().weather == 0);
+    bool same = t.walls().size() == walls.size();
+    for (size_t i = 0; same && i < walls.size(); i++) {
+        same = t.walls()[i].x == walls[i].x && t.walls()[i].y == walls[i].y && t.walls()[i].width == walls[i].width;
+    }
+    CHECK(same && t.mapName() == name && t.activeEnemies().size() == enemies);
+    for (size_t i = 1; i < t.levelCount(); i++) {   // every other floor came back whole from the stash
+        CHECK(t.stashedWalls(i) == fWalls[i - 1] && t.stashedEnemies(i) == fEnemies[i - 1] && t.stashedLights(i) == fLights[i - 1]);
+    }
+    CHECK(t.shadeGrid() != dayShade);   // the shadows moved with the sun
+}
+
+TEST(play_keeps_the_backdrop_level_and_starts_a_fresh_round_on_it) {
+    GameTest t(3, 5, true);   // TOWN, as the menu built it
+    const env::Setting sky{1, 0};
+    t.game.changeEnvironment(sky);
+    CHECK(t.game.levelReusable(3, sky));
+    CHECK(!t.game.levelReusable(4, sky));                // another map was picked
+    CHECK(!t.game.levelReusable(3, env::Setting{2, 0}));  // another sky was picked
+    const uint64_t sig = t.worldSig();
+    const size_t enemies = t.activeEnemies().size();
+    CHECK(enemies > 0);
+    loadout::Loadout k;
+    k.primary = loadout::MP7;
+    t.game.startRoundOnThisLevel(k);
+    CHECK(t.worldSig() == sig);                          // the same map
+    CHECK(t.activeEnemies().size() == enemies);          // a full garrison, not added to the old one
+    CHECK(t.player().health == 100 && t.game.currentLoadout().primary == loadout::MP7);
+    CHECK(t.game.missionStats().xp == 0 && t.game.missionStats().moneyTotal() == 0);
+    t.run(0.1);
+    CHECK(!t.game.levelReusable(3, sky));                // played: the next PLAY builds afresh
+    t.game.newLevel(3);
+    CHECK(t.game.levelReusable(3, sky));
+}
+

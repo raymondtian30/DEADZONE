@@ -745,15 +745,23 @@ struct GameTest {
     void reloadKey() { game.startReload(); }
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }
-    void readyGun() { game.lastShot = -10; }   // the fire delay is wall-clock: skip it
-    void holdGun() { game.lastShot = 1e18; }
+    void readyGun() { game.lastShotAt = -1e18; }   // the next round may fire now
+    void holdGun() { game.lastShotAt = 1e18; }     // ... or not at all (frame-timed fire in tests)
     int shotsFired() const { return game.shotsFired; }
     double simTime() const { return game.timeNow; }
+    uint64_t worldSig() const { return game.worldSignature(); }
+    env::Setting envNow() const { return game.envResolved; }
+    size_t stashedLights(size_t level) const { return game.levels[level].lights.size(); }
+    size_t stashedWalls(size_t level) const { return game.levels[level].walls.size(); }
+    size_t stashedEnemies(size_t level) const { return game.levels[level].enemies.size(); }
+    std::vector<uint8_t> stashedShade(size_t level) const { return game.levels[level].shadeGrid; }
+    std::vector<uint8_t> shadeGrid() const { return game.shadeGrid; }
     void setLpvoStep(int s) { game.lpvoStep = s; }
     double viewFov() const { return game.viewFov(); }
     void setScopeStep(int s) { game.scopeStep = s; }
     size_t liveGrenades() const { return game.grenades.size(); }
-    int shotsHit() const { return game.shotsHit; }   // ... or keep it closed (frame-timed fire in tests)
+    int shotsHit() const { return game.shotsHit; }
+    double lastShotAt() const { return game.lastShotAt; }
     void clearHudMsg() { game.hudMsgT = 0; }
     double viewPump() { return game.viewmodelParams().pump; }
     double jumpH() { return game.player.jumpH; }
@@ -954,7 +962,7 @@ struct GameTest {
     std::vector<SpentStreak>& spentStreaks() { return game.spentStreaks; }
     static double streakLength(const Bullet& b, bool& fromGun) { return Game::streakLength(b, b.x, b.y, fromGun); }
     void shoot() {
-        game.lastShot = -10;
+        game.lastShotAt = -1e18;
         game.triggerEdge = true;
         game.shootOne();
     }

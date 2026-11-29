@@ -410,3 +410,61 @@ TEST(the_debrief_skips_its_animation_when_opened_for_a_capture) {
     d.open(true);
     CHECK(d.barFraction() == 1.0);
 }
+
+// ---- main menu backdrop (#202) ----
+
+TEST(browsing_maps_rebuilds_the_backdrop_once_after_the_last_change) {
+    platform::BackdropPreview p;
+    int builds = 0;
+    for (int i = 0; i < 6; i++) {   // six arrow presses, a tenth of a second apart
+        p.mapChanged();
+        builds += p.due(0.1) ? 1 : 0;
+    }
+    CHECK(builds == 0 && p.pending());
+    for (int i = 0; i < 10; i++) builds += p.due(0.05) ? 1 : 0;   // then half a second of nothing
+    CHECK(builds == 1 && !p.pending());
+    p.mapChanged();
+    p.cancel();   // PLAY pressed while waiting: PLAY builds instead
+    CHECK(!p.pending() && !p.due(1.0));
+}
+
+TEST(the_menu_relights_for_a_new_sky_and_plays_the_level_it_shows) {
+    GameTest t(3, 5, true);
+    t.game.setEnvChoice({0, 0});
+    t.game.newLevel(3);
+    platform::BackdropPreview p;
+    platform::MenuLoad pending = platform::MenuLoad::None;
+    const loadout::Loadout kit;
+    // Browse to another map and straight back: nothing to rebuild.
+    platform::menuSelectionChanged(t.game, 4, {0, 0}, kit, p, pending);
+    CHECK(p.pending());
+    platform::menuSelectionChanged(t.game, 3, {0, 0}, kit, p, pending);
+    CHECK(!p.pending() && pending == platform::MenuLoad::None);
+    // The same sky again (a pill clicked twice): nothing either.
+    platform::menuSelectionChanged(t.game, 3, {0, 0}, kit, p, pending);
+    CHECK(pending == platform::MenuLoad::None);
+    // A new sky on the same map: relit behind a LOADING frame, not regenerated.
+    platform::menuSelectionChanged(t.game, 3, {2, 1}, kit, p, pending);
+    CHECK(pending == platform::MenuLoad::Relight);
+    const std::string name = t.mapName();
+    CHECK(!platform::runMenuLoad(t.game, 3, {2, 1}, kit, pending) && pending == platform::MenuLoad::None);
+    CHECK(t.mapName() == name && t.envNow().time == 2);
+    // PLAY on it: played at once.
+    CHECK(platform::menuPlay(t.game, 3, {2, 1}, kit, p, pending));
+    // Once played, PLAY again builds afresh behind a LOADING frame.
+    t.run(0.1);
+    CHECK(!platform::menuPlay(t.game, 3, {2, 1}, kit, p, pending) && pending == platform::MenuLoad::Play);
+    CHECK(platform::runMenuLoad(t.game, 3, {2, 1}, kit, pending));
+}
+
+TEST(play_while_a_new_map_is_waiting_builds_that_map) {
+    GameTest t(3, 5, true);
+    platform::BackdropPreview p;
+    platform::MenuLoad pending = platform::MenuLoad::None;
+    const loadout::Loadout kit;
+    platform::menuSelectionChanged(t.game, 4, t.game.envChoiceNow(), kit, p, pending);
+    CHECK(!platform::menuPlay(t.game, 4, t.game.envChoiceNow(), kit, p, pending));
+    CHECK(pending == platform::MenuLoad::Play && !p.pending());
+    CHECK(platform::runMenuLoad(t.game, 4, t.game.envChoiceNow(), kit, pending));
+    CHECK(t.game.playedLayout() == 4);
+}
