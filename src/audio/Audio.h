@@ -38,6 +38,9 @@ public:
     // True if assets/<relPath>.wav/.ogg/.mp3 exists (lets optional files be probed without a log line).
     bool hasFile(const std::string& relPath) const;
     bool valid(SampleId id) const;
+    // Tests: behave as if every sample loaded (ids are handed out and valid) while playing nothing, so code that
+    // only runs with sound can be exercised headless. Call before anything loads samples.
+    void simulateLoadedForTest();
     // volume 0..1, pan -1 (left) .. 1 (right), pitch 1 = original. muffled
     // plays the low-passed copy (heard through a wall). When all voices are
     // busy the oldest one is restarted.

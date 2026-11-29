@@ -21,6 +21,17 @@ struct GameTest {
 
     explicit GameTest(int layout = -1, uint64_t seed = 1, bool enemies = false)
         : game(audio, "assets", options(layout, seed, enemies)) {}
+    // `fakeAudio`: every sample counts as loaded (Audio::simulateLoadedForTest), as for a player with sound.
+    GameTest(int layout, uint64_t seed, bool enemies, bool fakeAudio)
+        : game(fakeAudio ? simulated(audio) : audio, "assets", options(layout, seed, enemies)) {}
+    static Audio& simulated(Audio& a) {
+        a.simulateLoadedForTest();
+        return a;
+    }
+    uint64_t peekRand() const {
+        Rng copy = game.rand;
+        return static_cast<uint64_t>(copy.nextInt(1 << 30));
+    }
 
     w3d::MeshData worldMesh() const {
         w3d::MeshData m;
@@ -731,6 +742,9 @@ struct GameTest {
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }
     void readyGun() { game.lastShot = -10; }   // the fire delay is wall-clock: skip it
+    void holdGun() { game.lastShot = 1e18; }
+    int shotsFired() const { return game.shotsFired; }
+    int shotsHit() const { return game.shotsHit; }   // ... or keep it closed (frame-timed fire in tests)
     void clearHudMsg() { game.hudMsgT = 0; }
     double viewPump() { return game.viewmodelParams().pump; }
     double jumpH() { return game.player.jumpH; }

@@ -348,9 +348,6 @@ void Game::shootOne() {
         bullet.oh = bullet.height01;
         bullet.trail = wd.pellets > 1 ? 0.5f : 1.0f;
         bullets.push_back(bullet);
-        if (pellet < 3) {
-            (void) rand.nextDouble();   // (the old muzzle-to-crosshair line drew a number here: the sequence is kept)
-        }
     }
 
     crossFlashT = 0.06;
@@ -407,9 +404,9 @@ void Game::meleeKey() {
     player.meleeT = md.time;
     player.meleeStruck = false;
     if (audio.valid(sfx.whoosh)) {
-        playLocal(sfx.whoosh, 0.22, 1.3 + rand.nextDouble() * 0.25);   // the swish
+        playLocal(sfx.whoosh, 0.22, 1.3 + fxRand.nextDouble() * 0.25);   // the swish
     } else {
-        audio.playTone(900 + rand.nextDouble() * 200, 70, 0.06);
+        audio.playTone(900 + fxRand.nextDouble() * 200, 70, 0.06);
     }
 }
 
@@ -1915,9 +1912,9 @@ void Game::updateSmoke(double dt) {
 void Game::decoyBeep(const Grenade& gr) {
     emitSound(gr.x, gr.y, bal::NOISE_DECOY, sound::Category::Decoy, -2, 0.5);
     if (audio.valid(sfx.tinnitus) && !sfx.radioStatic.empty()) {
-        playAt(pick(sfx.radioStatic), gr.x, gr.y, 0.8, 1800, 1.0 + rand.nextDouble() * 0.5);
+        playAt(pick(sfx.radioStatic), gr.x, gr.y, 0.8, 1800, 1.0 + fxRand.nextDouble() * 0.5);
     } else {
-        audio.playTone(1100 + rand.nextDouble() * 300, 80, 0.12);
+        audio.playTone(1100 + fxRand.nextDouble() * 300, 80, 0.12);
     }
 }
 
@@ -2074,8 +2071,8 @@ void Game::stainBlood(double wx, double wy, int spread, const Vec2* from) {
     };
     one(wx, wy);
     for (int i = 0; i < spread; i++) {
-        if (rand.nextDouble() < 0.45) {
-            one(wx + (rand.nextDouble() - 0.5) * PAINT_CELL * 2.6, wy + (rand.nextDouble() - 0.5) * PAINT_CELL * 2.6);
+        if (fxRand.nextDouble() < 0.45) {
+            one(wx + (fxRand.nextDouble() - 0.5) * PAINT_CELL * 2.6, wy + (fxRand.nextDouble() - 0.5) * PAINT_CELL * 2.6);
         }
     }
 }
@@ -2091,7 +2088,7 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
         if (big) {
             const Vec2 at{x, y};
             for (int k = 0; k < 30; k++) {
-                const double a = rand.nextDouble() * kPi * 2, r = PAINT_CELL * 2.0 * std::sqrt(rand.nextDouble());
+                const double a = fxRand.nextDouble() * kPi * 2, r = PAINT_CELL * 2.0 * std::sqrt(fxRand.nextDouble());
                 stainBlood(x + std::cos(a) * r, y + std::sin(a) * r, 0, &at);
             }
         }
@@ -2103,32 +2100,32 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
     for (int i = 0; i < drops; i++) {
         // Most droplets travel with the round, a few go wide or back; speed varies a lot, so they land at
         // all distances.
-        const double a = base + (rand.nextDouble() - 0.5) * (big ? 2.2 : 1.2) + (rand.nextInt(9) == 0 ? kPi : 0.0);
-        const double sp = 40 + rand.nextDouble() * rand.nextDouble() * (big ? 520 : 340);
-        const int tone = rand.nextInt(55);
-        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 1.2, RGBA(120 + tone, 4 + rand.nextInt(14), 8 + rand.nextInt(12), 240),
-                   2 + rand.nextInt(big ? 4 : 3));
-        p.vz = -0.1 + rand.nextDouble() * 0.9;
-        p.height01 = ground + 0.40 + rand.nextDouble() * 0.2;
+        const double a = base + (fxRand.nextDouble() - 0.5) * (big ? 2.2 : 1.2) + (fxRand.nextInt(9) == 0 ? kPi : 0.0);
+        const double sp = 40 + fxRand.nextDouble() * fxRand.nextDouble() * (big ? 520 : 340);
+        const int tone = fxRand.nextInt(55);
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 1.2, RGBA(120 + tone, 4 + fxRand.nextInt(14), 8 + fxRand.nextInt(12), 240),
+                   2 + fxRand.nextInt(big ? 4 : 3));
+        p.vz = -0.1 + fxRand.nextDouble() * 0.9;
+        p.height01 = ground + 0.40 + fxRand.nextDouble() * 0.2;
         p.gravity = 3.6;
         p.blood = true;
         particles.push_back(p);
     }
     // A fine pink mist hanging at the wound for a moment.
     for (int i = 0; i < 6 + static_cast<int>(amount * 6); i++) {
-        const double a = base + (rand.nextDouble() - 0.5) * 1.6;
-        const double sp = 20 + rand.nextDouble() * 120;
-        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.22 + rand.nextDouble() * 0.2,
-                   RGBA(190 + rand.nextInt(40), 40 + rand.nextInt(30), 44 + rand.nextInt(30), 150), 1 + rand.nextInt(2));
-        p.height01 = ground + 0.46 + rand.nextDouble() * 0.12;
+        const double a = base + (fxRand.nextDouble() - 0.5) * 1.6;
+        const double sp = 20 + fxRand.nextDouble() * 120;
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.22 + fxRand.nextDouble() * 0.2,
+                   RGBA(190 + fxRand.nextInt(40), 40 + fxRand.nextInt(30), 44 + fxRand.nextInt(30), 150), 1 + fxRand.nextInt(2));
+        p.height01 = ground + 0.46 + fxRand.nextDouble() * 0.12;
         particles.push_back(p);
     }
     if (big) {
         // The body drops where it stood: a pool with an irregular edge.
-        const double radius = PAINT_CELL * (1.6 + rand.nextDouble() * 1.2);
+        const double radius = PAINT_CELL * (1.6 + fxRand.nextDouble() * 1.2);
         for (int k = 0; k < 40; k++) {
-            const double a = rand.nextDouble() * kPi * 2;
-            const double r = radius * std::sqrt(rand.nextDouble()) * (0.7 + 0.5 * rand.nextDouble());
+            const double a = fxRand.nextDouble() * kPi * 2;
+            const double r = radius * std::sqrt(fxRand.nextDouble()) * (0.7 + 0.5 * fxRand.nextDouble());
             const Vec2 at{x, y};
             stainBlood(x + std::cos(a) * r, y + std::sin(a) * r, 0, &at);
         }
@@ -2880,7 +2877,7 @@ void Game::updateProjectiles(double dt) {
                 const double cx = leg.x0 + t * dx, cy = leg.y0 + t * dy;
                 if (std::hypot(player.x - cx, player.y - cy) < bal::BULLET_WHIZ_RANGE) {
                     bullet.whizzed = true;
-                    playAt(sfx.bulletWhiz, cx, cy, 0.9, 600, 0.9 + rand.nextDouble() * 0.25);
+                    playAt(sfx.bulletWhiz, cx, cy, 0.9, 600, 0.9 + fxRand.nextDouble() * 0.25);
                     break;
                 }
             }
@@ -3073,7 +3070,12 @@ void Game::updateEffects(double dt) {
         p.y += p.vy * dt;
         // A droplet that meets a wall (or a prop taller than it is high) stops against it and runs down this side:
         // it used to fly on through and stain the floor of the next room.
-        if (p.blood && (p.vx != 0 || p.vy != 0) && !los(ox, oy, p.x, p.y, std::max(0.02, std::min(0.98, p.height01)))) {
+        // (los treats a line under 1 unit as clear, and a slow droplet moves less than that in a frame: it crept
+        // into the wall unchecked and on through it. So the check looks at least 2 units ahead along the step.)
+        const double hNow = std::max(0.02, std::min(0.98, p.height01));
+        const double step = std::hypot(p.x - ox, p.y - oy);
+        const double reach = step > 1e-9 ? std::max(step, 2.0) / step : 0.0;
+        if (p.blood && step > 1e-9 && !los(ox, oy, ox + (p.x - ox) * reach, oy + (p.y - oy) * reach, hNow)) {
             p.x = ox;
             p.y = oy;
             p.vx = p.vy = 0;
