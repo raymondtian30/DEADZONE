@@ -379,7 +379,7 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 | Setting | What it does |
 |---|---|
 | Mouse sensitivity | 0.2x to 3x the default look speed |
-| Aim sensitivity | Extra multiplier while aiming down sights (on top of the automatic zoom slowdown) |
+| Aim sensitivity | Extra multiplier while aiming down sights, on top of the automatic zoom slowdown. That slowdown follows the zoom you actually see, as in Call of Duty and Battlefield (the ratio of `tan(fov / 2)`), so a scope on a lower power step or the LPVO turned down turns faster than at full power |
 | Invert Y axis | Flips vertical look |
 | Master volume | Everything (the flashbang deafness stacks on top) |
 | Rain and thunder | Volume of the weather alone |
@@ -597,7 +597,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.6.4
+version 12.6.5
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

@@ -10119,6 +10119,7 @@ TEST(settings_change_look_speed_and_invert) {
         InputState in;
         in.aimHeld = aiming;
         t.game.setInput(in);
+        if (aiming) t.setAds(1.0);   // fully up: the aim multiplier applies in full
         double a0 = t.player().angle, p0 = t.player().pitch;
         t.look(20, 10);
         t.run(0.5, in);
@@ -10136,7 +10137,7 @@ TEST(settings_change_look_speed_and_invert) {
     CHECK(std::fabs(a4 / a1 - 1.0) < 0.001);       // aim sensitivity does nothing from the hip
     look(1.0, 1.0, false, true, a5, p5);
     look(1.0, 3.0, false, true, a4, p4);
-    CHECK(a4 / a5 > 1.3);                          // ...but speeds up the look while aiming
+    CHECK_MSG(std::fabs(a4 / a5 - 3.0) < 0.03, "a5 %.5f a4 %.5f", a5, a4);   // ...but triples the look while aiming
 }
 
 TEST(settings_lightning_and_flash_color) {
@@ -14835,4 +14836,124 @@ TEST(aiming_down_sights_eases_in_the_same_at_any_frame_rate) {
     const double a30 = adsAfter(30), a60 = adsAfter(60), a144 = adsAfter(120);
     CHECK(a60 > 0.05 && a60 < 0.95);   // mid-way: where the easing shows
     CHECK_MSG(std::fabs(a30 - a60) < 0.01 && std::fabs(a144 - a60) < 0.01, "ads %.4f / %.4f / %.4f", a30, a60, a144);
+}
+
+// ---- aim sensitivity follows the zoom you actually see (#172) ----
+
+namespace {
+// Yaw turned by one mouse movement, given time to settle, aiming (`aim`) or not.
+double yawFrom(GameTest& t, bool aim) {
+    InputState in;
+    in.aimHeld = aim;
+    if (aim) t.setAds(1.0);
+    t.run(0.3, in);   // settle
+    const double a0 = t.player().angle;
+    t.look(20, 0);   // (one event: under MOUSE_EVENT_MAX)
+    t.run(1.0, in);
+    return t.player().angle - a0;
+}
+double fovScale(double fov) { return std::tan(fov / 2) / std::tan(cfg::FOV / 2); }
+} // namespace
+
+TEST(aim_sensitivity_is_unchanged_from_the_hip) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const double hip = yawFrom(t, false);
+    CHECK_MSG(std::fabs(hip - 20 * cfg::MOUSE_SENS * t.game.settings().mouseSens) < 1e-6, "hip turn %.6f", hip);
+}
+
+TEST(aim_sensitivity_follows_the_lpvo_power_setting) {
+    double hip = 0;
+    {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        hip = yawFrom(t, false);
+    }
+    double yaw[3] = {};
+    for (int step = 0; step < 3; step++) {
+        GameTest t;
+        t.setMap({});
+        t.profile().fit[loadout::M4] = attach::Fit();
+        t.profile().attOwned |= uint64_t{1} << attach::LPVO;
+        t.profile().fit[loadout::M4][attach::OPTIC] = attach::LPVO;
+        loadout::Loadout k;
+        k.primary = loadout::M4;
+        t.applyKit(k);
+        t.placePlayer(1000, 1800, 0);
+        t.setLpvoStep(step);
+        const double aimed = yawFrom(t, true);
+        yaw[step] = aimed;
+        const double want = hip * fovScale(t.viewFov());
+        CHECK_MSG(std::fabs(aimed - want) < 0.01 * want, "LPVO step %d: yaw %.5f, want %.5f (fov %.3f)", step, aimed, want,
+                  t.viewFov());
+    }
+    CHECK(yaw[2] > yaw[1] && yaw[1] > yaw[0]);   // turned down, it turns faster
+}
+
+TEST(aim_sensitivity_scales_pitch_too_and_takes_the_aim_setting_on_top) {
+    auto turned = [](bool aim, double aimSens, double& pitch) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        settings::Settings s = t.game.settings();
+        s.aimSens = aimSens;
+        t.game.setSettings(s);
+        InputState in;
+        in.aimHeld = aim;
+        if (aim) t.setAds(1.0);
+        t.run(0.3, in);
+        const double p0 = t.player().pitch;
+        t.look(0, -20);   // up a little
+        t.run(1.0, in);
+        pitch = t.player().pitch - p0;
+        return t.viewFov();
+    };
+    double hip = 0, aimed = 0, aimed2 = 0;
+    turned(false, 1.0, hip);
+    const double fov = turned(true, 1.0, aimed);
+    turned(true, 2.0, aimed2);
+    CHECK_MSG(std::fabs(aimed - hip * fovScale(fov)) < 0.01 * std::fabs(hip * fovScale(fov)), "pitch hip %.5f aimed %.5f", hip, aimed);
+    CHECK_MSG(std::fabs(aimed2 - 2 * aimed) < 0.01 * std::fabs(aimed), "aim sensitivity 2: %.5f vs %.5f", aimed2, aimed);
+}
+
+TEST(aim_sensitivity_follows_the_magnifier) {
+    auto aimed = [](bool flipIn, double& fov) {
+        GameTest t;
+        t.setMap({});
+        t.profile().fit[loadout::M4] = attach::Fit();
+        t.profile().attOwned |= (uint64_t{1} << attach::RED_DOT) | (uint64_t{1} << attach::MAGNIFIER_3X);
+        t.profile().fit[loadout::M4][attach::OPTIC] = attach::RED_DOT;
+        t.profile().fit[loadout::M4][attach::MAGNIFIER] = attach::MAGNIFIER_3X;
+        loadout::Loadout k;
+        k.primary = loadout::M4;
+        t.applyKit(k);
+        t.placePlayer(1000, 1800, 0);
+        t.setAds(1.0);
+        if (flipIn) t.magnifierKey();   // (it only flips in while aiming)
+        const double y = yawFrom(t, true);
+        fov = t.viewFov();
+        return y;
+    };
+    double fovOut = 0, fovIn = 0;
+    const double out = aimed(false, fovOut), in = aimed(true, fovIn);
+    CHECK_MSG(fovIn < fovOut * 0.5, "magnifier fov %.3f vs %.3f", fovIn, fovOut);
+    CHECK_MSG(std::fabs(in / out - fovScale(fovIn) / fovScale(fovOut)) < 0.01 * (in / out), "turn ratio %.4f, zoom ratio %.4f", in / out,
+              fovScale(fovIn) / fovScale(fovOut));
+}
+
+TEST(a_scope_on_low_power_turns_faster_than_on_full_power) {
+    auto aimedAt = [](int step) {
+        GameTest t;
+        t.setMap({});
+        loadout::Loadout k;
+        k.primary = loadout::SNIPER;
+        t.applyKit(k);
+        t.placePlayer(1000, 1800, 0);
+        t.setScopeStep(step);
+        return yawFrom(t, true);
+    };
+    const double full = aimedAt(0), low = aimedAt(2);
+    CHECK_MSG(low > full * 2.0, "scope yaw: full power %.5f, lowest power %.5f", full, low);
 }

@@ -749,6 +749,9 @@ struct GameTest {
     void holdGun() { game.lastShot = 1e18; }
     int shotsFired() const { return game.shotsFired; }
     double simTime() const { return game.timeNow; }
+    void setLpvoStep(int s) { game.lpvoStep = s; }
+    double viewFov() const { return game.viewFov(); }
+    void setScopeStep(int s) { game.scopeStep = s; }
     size_t liveGrenades() const { return game.grenades.size(); }
     int shotsHit() const { return game.shotsHit; }   // ... or keep it closed (frame-timed fire in tests)
     void clearHudMsg() { game.hudMsgT = 0; }
