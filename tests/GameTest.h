@@ -750,6 +750,7 @@ struct GameTest {
     int shotsFired() const { return game.shotsFired; }
     double simTime() const { return game.timeNow; }
     uint64_t worldSig() const { return game.worldSignature(); }
+    std::shared_ptr<const gunmodel::Result> viewmodelGun() const { return game.viewmodelSetup().gun; }
     env::Setting envNow() const { return game.envResolved; }
     size_t stashedLights(size_t level) const { return game.levels[level].lights.size(); }
     size_t stashedWalls(size_t level) const { return game.levels[level].walls.size(); }
@@ -910,7 +911,6 @@ struct GameTest {
     bool boltOwed() { return game.boltOwed[game.player.weapon]; }
     gunmodel::Params viewParams() { return game.viewmodelParams(); }
     size_t heldGunPolys() { return game.heldGun().model.polys.size(); }
-    const void* heldGunAddr() { return &game.heldGun().model.polys; }
     size_t freshGunPolys() { return gunmodel::build(game.viewmodelParams()).model.polys.size(); }
     double ads() { return game.ads01; }
     // Smoke clouds and the soldiers' line of sight through them.
@@ -927,7 +927,7 @@ struct GameTest {
         m3::RasterOut out;
         m3::Light light = vs.light;
         light.perPixel = true;
-        if (!m3::rasterize(vs.gun.model, vs.xf, vs.cam, light, cfg::WIDTH, cfg::HEIGHT, nullptr, 1.0, out, {})) {
+        if (!m3::rasterize(vs.gun->model, vs.xf, vs.cam, light, cfg::WIDTH, cfg::HEIGHT, nullptr, 1.0, out, {})) {
             return 80.0;
         }
         for (int radius = 10; radius < 80; radius += 2) {   // (from 10: an optic's own red dot sits at the aim point)

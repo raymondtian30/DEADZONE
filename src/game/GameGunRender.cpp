@@ -111,7 +111,7 @@ bool Game::drawStreak(Canvas& g, double x, double y, double h, double angle, dou
         }
         if (!barrelKnown) {
             const ViewmodelSetup vs = viewmodelSetup();
-            const m3::V3 tip = m3::project(vs.xf.apply(vs.gun.muzzle), vs.cam);
+            const m3::V3 tip = m3::project(vs.xf.apply(vs.gun->muzzle), vs.cam);
             barrel = sceneFromScreen(tip.x, tip.y);
             barrelKnown = true;
         }
@@ -665,7 +665,7 @@ void Game::prepareViewmodel() {
     }
     vmPrep->setup = viewmodelSetup();
     vmPrep->out.keepDepth = laserBeamShown();   // the beam is hidden where the gun is in front of it
-    vmPrep->drawn = rasterHeld(vmPrep->setup.gun.model, vmPrep->setup.xf, vmPrep->setup.cam, vmPrep->setup.light,
+    vmPrep->drawn = rasterHeld(vmPrep->setup.gun->model, vmPrep->setup.xf, vmPrep->setup.cam, vmPrep->setup.light,
                                m3::RasterClip(), vmPrep->out);
     vmPrep->serial = renderSerial;
 }
@@ -681,7 +681,7 @@ void Game::drawViewmodel(Canvas& g) const {
         fresh = viewmodelSetup();
     }
     const ViewmodelSetup& vs = usePrep ? vmPrep->setup : fresh;
-    const gunmodel::Result& gun = vs.gun;
+    const gunmodel::Result& gun = *vs.gun;
     const m3::Xform& xf = vs.xf;
     const m3::Camera& cam = vs.cam;
     const m3::Light& light = vs.light;

@@ -8178,16 +8178,17 @@ TEST(settings_file_with_out_of_range_numbers_loads_into_range) {
 TEST(the_held_gun_is_built_again_only_when_it_changes) {
     GameTest t;
     t.setMap({});
-    const void* first = t.heldGunAddr();
+    const auto first = t.viewmodelGun();
     const size_t polys = t.heldGunPolys();
     CHECK(polys == t.freshGunPolys());
     CHECK(t.heldGunPolys() == polys);
+    CHECK(t.viewmodelGun().get() == first.get());   // nothing changed: the same build
     InputState aim;
     aim.aimHeld = true;
     t.run(0.6, aim);                                // aimed: the support hand goes under the gun, which changed
     CHECK(t.viewParams().supportBehind);
     CHECK(t.heldGunPolys() == t.freshGunPolys());   // rebuilt to match
-    CHECK(t.heldGunAddr() == first);                // (in the same slot)
+    CHECK(t.viewmodelGun().get() != first.get());   // a new build, swapped in (the old one stays whole for its holders)
 }
 
 TEST(a_soldier_next_to_you_or_behind_you_is_not_drawn_on_screen) {
@@ -15154,3 +15155,21 @@ TEST(play_keeps_the_backdrop_level_and_starts_a_fresh_round_on_it) {
     CHECK(t.game.levelReusable(3, sky));
 }
 
+
+// ---- the held gun is not copied every frame (#204) ----
+
+TEST(the_viewmodel_setup_shares_the_cached_gun_instead_of_copying_it) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const auto a = t.viewmodelGun();
+    const auto b = t.viewmodelGun();
+    CHECK(a && b && a.get() == b.get());   // the same model, not a copy per frame
+    CHECK(!a->model.polys.empty());
+    loadout::Loadout k;
+    k.primary = loadout::AK;
+    t.applyKit(k);
+    const auto c = t.viewmodelGun();
+    CHECK(c.get() != a.get());             // another gun: built again
+    CHECK(!a->model.polys.empty());        // ... and the old one is still whole for whoever holds it
+}
