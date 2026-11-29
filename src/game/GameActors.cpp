@@ -176,6 +176,7 @@ void Game::addAlert(double amount) {
     alertBar_ = std::min(1.0, alertBar_ + amount);
     if (alertBar_ >= 1.0) {
         raid_ = true;
+        mission_.raid = true;
     }
 }
 
@@ -404,6 +405,7 @@ void Game::onEnemyStateRaised(Enemy& e, AwareState from) {
             }
             break;
         case AwareState::Combat:
+            mission_.detections++;   // (only ever raised into combat from below it)
             e.duty = 0;
             enemyVoice(e, Voice::TargetEngaged, true);
             emitSound(e.x, e.y, bal::NOISE_ENEMY_SHOUT, sound::Category::Voice, e.id);
@@ -1215,7 +1217,6 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     e.stun = std::max(e.stun, 0.12);
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.health <= 0) {
-        addPoints(100);   // before killEnemy, which saves the profile
         killEnemy(e, headshot);
         return;
     }
@@ -1267,12 +1268,14 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
         enemy.rag.push(headshot ? rag::HEAD : rag::CHEST, (enemy.x - from.x) / d * k, (enemy.y - from.y) / d * k, 0);
     }
     spillBlood(enemy.x, enemy.y, from.x, from.y, headshot ? 1.6 : 1.0, true);
+    // Money and experience: a base reward, a headshot bonus, and a bonus if the enemy never saw the player.
+    const bool undetected = enemy.aw.sinceSeen > 1e8;
     if (!byCar) {
         kills++;   // (yours: a car's kill is nobody's)
+        addPoints(bal::XP_KILL + (headshot ? bal::XP_HEADSHOT : 0) + (undetected ? bal::XP_UNDETECTED : 0));
+        mission_.headshots += headshot ? 1 : 0;
+        mission_.undetectedKills += undetected ? 1 : 0;
     }
-    // Money: a base reward, a headshot bonus, and a bonus if the enemy
-    // never saw the player.
-    const bool undetected = enemy.aw.sinceSeen > 1e8;
     int reward = bal::REWARD_KILL;
     if (headshot) {
         reward += bal::REWARD_HEADSHOT;
@@ -1284,6 +1287,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
         reward = 0;   // run over by traffic: nobody's kill, nothing paid
     }
     profile_.money += reward;
+    mission_.money[prog::MONEY_KILLS] += reward;
     lastReward = reward;
     requestProfileSave();
     // Kill feed under the minimap (top-right corner).

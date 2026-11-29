@@ -98,6 +98,8 @@ void Game::completeStage(int stage) {
     const Stage& s = stages[static_cast<size_t>(stage)];
     const int reward = 150 * (stage + 1);
     profile_.money += reward;
+    mission_.money[prog::MONEY_STAGES] += reward;
+    addPoints(bal::XP_STAGE * (stage + 1));
     requestProfileSave();
     if (s.gate >= 0) {
         // The gate may be on the ground floor while we are upstairs somewhere.
@@ -134,6 +136,13 @@ void Game::updateStages(double dt) {
         missionDone = true;
         const int reward = 500;
         profile_.money += reward;
+        mission_.money[prog::MONEY_EXTRACT] += reward;
+        addPoints(bal::XP_EXTRACT);
+        if (!mission_.raid) {
+            addPoints(bal::XP_GHOST);   // in and out without the alarm
+            mission_.ghost = true;
+        }
+        endT_ = 0;
         requestProfileSave();
         banner = "MISSION COMPLETE   +$" + std::to_string(reward);
         bannerRadio = "RADIO: YOU'RE OUT. MISSION COMPLETE.";
@@ -202,3 +211,52 @@ std::vector<Game::LastMark> Game::lastEnemyMarks(int cur) const {
     return marks;
 }
 
+
+Game::Debrief Game::debrief() const {
+    Debrief d;
+    d.won = missionDone;
+    d.map = mapName;
+    d.cause = deathCause;
+    d.env = envResolved;
+    d.time = aliveTime;
+    d.kills = kills;
+    d.shotsFired = shotsFired;
+    d.shotsHit = shotsHit;
+    d.mission = mission_;
+    d.xpAfter = profile_.xp;
+    return d;
+}
+
+void Game::forceMissionEnd(bool won) {
+    if (won) {
+        missionDone = true;
+        endT_ = bal::DEBRIEF_DELAY_WIN;
+    } else {
+        player.health = 0;
+        if (deathCause.empty()) {
+            deathCause = "KILLED IN ACTION";
+        }
+        endT_ = bal::DEBRIEF_DELAY_DEAD;
+    }
+}
+
+void Game::demoDebriefForShot(bool won) {
+    kills = 9;
+    shotsFired = 142;
+    shotsHit = 71;
+    aliveTime = 12 * 60 + 34;
+    mission_.headshots = 4;
+    mission_.undetectedKills = 3;
+    mission_.detections = won ? 2 : 6;
+    mission_.raid = !won;
+    mission_.money[prog::MONEY_KILLS] = 9 * bal::REWARD_KILL + 4 * bal::REWARD_HEADSHOT + 3 * bal::REWARD_UNDETECTED;
+    mission_.money[prog::MONEY_STAGES] = won ? 150 + 300 + 450 : 150;
+    mission_.money[prog::MONEY_EXTRACT] = won ? 500 : 0;
+    mission_.ghost = won;
+    addPoints(9 * bal::XP_KILL + 4 * bal::XP_HEADSHOT + 3 * bal::XP_UNDETECTED
+              + (won ? bal::XP_STAGE * 6 + bal::XP_EXTRACT + bal::XP_GHOST : bal::XP_STAGE));
+    if (!won) {
+        deathCause = "SHOT BY A RIFLEMAN";
+    }
+    forceMissionEnd(won);
+}

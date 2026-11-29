@@ -2,11 +2,13 @@
 #include "game/ActionKeys.h"
 #include "core/PerfStats.h"
 #include "ui/MenuInput.h"
+#include "world/MapGenerator.h"
 
 namespace platform {
 GameUi::GameUi(Audio& audio, Game& game, const GameLaunch& launch)
     : audio_(audio), game_(game), screen_(launch.initialScreen()) {
     launch.prepare(game_, menu_, bag_);
+    if (screen_ == Screen::Debrief) debrief_.open(true);   // a capture of the report: the bar already full
 }
 
 GameUi::~GameUi() {
@@ -31,6 +33,7 @@ void GameUi::draw(Canvas& canvas) {
     else {
         if (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused) game_.drawHUD(canvas, true);
         if (screen_ == Screen::Paused) pause_.draw(canvas, game_.currentMapName());
+        if (screen_ == Screen::Debrief) debrief_.draw(canvas, game_);
         if (screen_ == Screen::Inventory) inventory_.draw(canvas, bag_);
         if (screen_ == Screen::Settings) settings_.draw(canvas, game_.settings());
     }
@@ -74,8 +77,28 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
                              frame.released[settings::ACT_FIRE]);
             game_.addMouseLook(frame.lookX, frame.lookY);
             game_.updateGame(std::min(.05f, frame.dt));
+            if (game_.debriefReady()) {
+                game_.saveProfile();
+                debrief_.open();
+                screen_ = Screen::Debrief;
+            }
         }
         return true;
+    case Screen::Debrief: {
+        const MenuAction a = debrief_.update(frame.dt);
+        if (a == MenuAction::MainMenu) {
+            game_.saveProfile();
+            game_.newLevel(menu_.layout());
+            menu_.openTab(0);
+            screen_ = Screen::Menu;
+        } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
+            game_.saveProfile();
+            const int n = MapGenerator::kLayoutCount;
+            game_.replayLayout(a == MenuAction::Restart ? game_.playedLayout() : (game_.playedLayout() + 1) % n);
+            screen_ = Screen::Playing;
+        }
+        return true;
+    }
     case Screen::Inventory: {
         auto result = inventory_.update(bag_, backpack);
         if (result != InventoryScreen::Result::None) game_.setBackpackBag(bag_);

@@ -50,6 +50,22 @@ void centered(Canvas& g, const std::string& s, double cx, double y) {
     g.drawString(s, cx - g.stringWidth(s) / 2.0, y);
 }
 
+// A locked item: the box greyed out, a small padlock and "RANK N" at its right edge (centred when `centre`).
+void lockOverlay(Canvas& g, double x, double y, double w, double h, double r, int rank, bool centre = false) {
+    g.setColor(RGBA(10, 10, 12, 175));
+    g.fillRoundRect(x, y, w, h, r, r);
+    const std::string t = "RANK " + std::to_string(rank);
+    g.setFont(11, true);
+    const double tw = g.stringWidth(t);
+    const double lx = centre ? x + w / 2.0 - (tw + 16) / 2.0 : x + w - tw - 26, ly = y + h / 2.0;
+    g.setColor(RGBA(255, 255, 255, 170));
+    g.setStroke(1.5);
+    g.drawRoundRect(lx + 1.5, ly - 7, 7, 7, 3.5, 3.5);   // shackle
+    g.setStroke(1);
+    g.fillRoundRect(lx, ly - 3, 10, 8, 1.5, 1.5);        // body
+    g.drawString(t, lx + 15, ly + 4);
+}
+
 void rightAligned(Canvas& g, const std::string& s, double rx, double y) {
     g.drawString(s, rx - g.stringWidth(s), y);
 }
@@ -167,11 +183,19 @@ bool MainMenu::overButton(double mx, double my, int which) const {
     return inside(mx, my, mainButtonX(which), kButtonY, kButtonW, kButtonH);
 }
 
-void MainMenu::randomizeLoadout() {
+void MainMenu::lockedNotice(int kind, int id) {
+    const int r = prog::requiredRank(kind, id);
+    notice_ = prog::itemName(kind, id) + "  -  UNLOCKS AT RANK " + std::to_string(r) + "  (" + prog::rankName(r) + ")";
+    noticeT_ = 2.2;
+}
+
+void MainMenu::randomizeLoadout(const Profile& profile) {
     Rng rng(static_cast<uint64_t>(GetTime() * 1000.0) + 7);
     std::vector<int> prim, sec;
     for (int i = 0; i < WEAPON_COUNT; i++) {
-        (def(i).primary ? prim : sec).push_back(i);
+        if (profile.unlocked(prog::GUN, i)) {
+            (def(i).primary ? prim : sec).push_back(i);   // (the starter guns are always open: neither list is empty)
+        }
     }
     kit_.primary = prim[static_cast<size_t>(rng.nextInt(static_cast<int>(prim.size())))];
     kit_.secondary = sec[static_cast<size_t>(rng.nextInt(static_cast<int>(sec.size())))];
@@ -184,7 +208,7 @@ void MainMenu::randomizeLoadout() {
     kit_.mags[1] = 1 + rng.nextInt(4);
     kit_.boxes[0] = rng.nextInt(2);
     kit_.boxes[1] = 0;
-    pack::sanitize(kit_);
+    profile.sanitizeKit(kit_);   // a locked utility or pack drawn at random is taken out again
 }
 
 // ---- layout of the loadout tab ----
@@ -307,7 +331,7 @@ MenuAction MainMenu::updateMapTab(double mx, double my) {
     return MenuAction::None;
 }
 
-MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile&) {
+MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile& profile) {
     const std::vector<int> prim = group(true);
     const std::vector<int> sec = group(false);
     hoverWeapon_ = -1;
@@ -360,10 +384,18 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile&) {
         }
     }
 
-    auto stepIn = [](const std::vector<int>& ids, int cur, int dir) {
+    // The next gun the rank has unlocked, round the list.
+    auto stepIn = [&profile](const std::vector<int>& ids, int cur, int dir) {
         auto it = std::find(ids.begin(), ids.end(), cur);
         int idx = it == ids.end() ? 0 : static_cast<int>(it - ids.begin());
-        return ids[static_cast<size_t>((idx + dir + static_cast<int>(ids.size())) % static_cast<int>(ids.size()))];
+        const int n = static_cast<int>(ids.size());
+        for (int step = 0; step < n; step++) {
+            idx = (idx + dir + n) % n;
+            if (profile.unlocked(prog::GUN, ids[static_cast<size_t>(idx)])) {
+                break;
+            }
+        }
+        return ids[static_cast<size_t>(idx)];
     };
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
         kit_.primary = stepIn(prim, kit_.primary, -1);
@@ -378,14 +410,22 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile&) {
         kit_.secondary = stepIn(sec, kit_.secondary, 1);
     }
     if (IsKeyPressed(KEY_R)) {
-        randomizeLoadout();
+        randomizeLoadout(profile);
     }
     if (kit_.primary != shownPrimary_ || kit_.secondary != shownSecondary_) {
         keepKitInView();   // a gun picked by key, at random or from a saved kit is scrolled into view
     }
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        if (hoverWeapon_ >= 0) {
+        if (hoverWeapon_ >= 0 && !profile.unlocked(prog::GUN, hoverWeapon_)) {
+            lockedNotice(prog::GUN, hoverWeapon_);
+        } else if (hoverMelee_ >= 0 && !profile.unlocked(prog::MELEE, hoverMelee_)) {
+            lockedNotice(prog::MELEE, hoverMelee_);
+        } else if (hoverUtil_ >= 0 && !profile.unlocked(prog::UTIL, hoverUtil_)) {
+            lockedNotice(prog::UTIL, hoverUtil_);
+        } else if (hoverPack_ >= 0 && hoverPack_ < pack::COUNT && !profile.unlocked(prog::BACKPACK, hoverPack_)) {
+            lockedNotice(prog::BACKPACK, hoverPack_);
+        } else if (hoverWeapon_ >= 0) {
             (def(hoverWeapon_).primary ? kit_.primary : kit_.secondary) = hoverWeapon_;
         } else if (hoverMedkit_ >= 0) {
             loadout::Loadout t = kit_;
@@ -415,13 +455,14 @@ MenuAction MainMenu::updateLoadoutTab(double mx, double my, Profile&) {
                 kit_ = t;
             }
         } else if (hoverRandom_) {
-            randomizeLoadout();
+            randomizeLoadout(profile);
         }
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && hoverUtil_ >= 0) {
         kit_.utils[hoverUtil_] = std::max(0, kit_.utils[hoverUtil_] - 1);
     }
-    pack::sanitize(kit_);   // a new gun can change what a magazine takes, a smaller pack holds less
+    // Nothing locked stays in the kit; a new gun can change what a magazine takes, a smaller pack holds less.
+    profile.sanitizeKit(kit_);
     return MenuAction::None;
 }
 
@@ -465,6 +506,11 @@ MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) 
             return MenuAction::None;
         }
         const int row = (hoverCosmetic_ - 300) / 20, i = (hoverCosmetic_ - 300) % 20;
+        const int kinds[5] = {-1, prog::FACE, prog::VEST, prog::GLOVES, prog::PACK_STYLE};   // skin tone is always free
+        if (kinds[row] >= 0 && !profile.unlocked(kinds[row], i)) {
+            lockedNotice(kinds[row], i);
+            return MenuAction::None;
+        }
         int* fields[5] = {&profile.skin, &profile.face, &profile.vestStyle, &profile.gloves, &profile.pack};
         *fields[row] = i;
         return MenuAction::ProfileChanged;
@@ -485,6 +531,12 @@ MenuAction MainMenu::updateCharacterTab(double mx, double my, Profile& profile) 
         }
     }
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || hoverCosmetic_ < 0) {
+        return MenuAction::None;
+    }
+    const int kind = hoverCosmetic_ < 100 ? prog::UNIFORM : hoverCosmetic_ < 200 ? prog::HELMET : prog::NVG;
+    const int item = hoverCosmetic_ % 100;
+    if (!profile.unlocked(kind, item)) {
+        lockedNotice(kind, item);
         return MenuAction::None;
     }
     bool ok = true;
@@ -844,6 +896,10 @@ MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
         return MenuAction::None;
     }
     if (!profile.ownsAttachment(id)) {
+        if (!profile.unlocked(prog::ATTACH, id)) {
+            lockedNotice(prog::ATTACH, id);
+            return MenuAction::None;
+        }
         if (profile.money < d.price) {
             notice_ = "NOT ENOUGH MONEY";
             noticeT_ = 1.6;
@@ -893,6 +949,10 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             const int id = confirmId_, skin = confirmSkin_, slot = confirmSlot_, spot = confirmSpot_;
             cancelHeld();
             if (skin >= 0) {
+                if (!profile.ownsSkin(id, skin) && !profile.unlocked(prog::FINISH, skin)) {
+                    lockedNotice(prog::FINISH, skin);
+                    return MenuAction::None;
+                }
                 if (!profile.buySkin(id, skin)) {
                     notice_ = "NOT ENOUGH MONEY";
                     noticeT_ = 1.6;
@@ -937,6 +997,10 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
             const RailEntry& e = entries[static_cast<size_t>(hoverRailEntry_)];
             if (e.skin >= 0) {
                 const int part = fitNow[e.slot];
+                if (!profile.ownsSkin(part, e.skin) && !profile.unlocked(prog::FINISH, e.skin)) {
+                    lockedNotice(prog::FINISH, e.skin);
+                    return MenuAction::None;
+                }
                 if (!profile.ownsSkin(part, e.skin)) {
                     confirmId_ = part;      // a finish not yet bought: ask first
                     confirmSkin_ = e.skin;
@@ -953,6 +1017,9 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
                     notice_ = lost;
                     noticeT_ = 2.6;
                 }
+            } else if (!profile.unlocked(prog::ATTACH, e.id)) {
+                lockedNotice(prog::ATTACH, e.id);
+                return MenuAction::None;
             } else if (!profile.ownsAttachment(e.id) && attach::def(e.id).price > 0) {
                 confirmId_ = e.id;          // not yet bought: ask first
                 confirmSkin_ = -1;
@@ -1328,9 +1395,13 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
                 }
                 // Its price for this part, or that it is already bought.
                 const bool owned = profile.ownsSkin(fit[e.slot], e.skin);
+                const bool locked = !owned && !profile.unlocked(prog::FINISH, e.skin);
                 g.setFont(10, true);
-                g.setColor(owned ? RGBA(120, 230, 140) : profile.money >= bal::SKIN_PRICE ? pal::White : RGBA(255, 110, 90));
-                rightAligned(g, owned ? (e.skin == 0 ? "FREE" : "OWNED") : money(bal::SKIN_PRICE), railMenuX_ + kRailMenuW - 40, y + 17);
+                g.setColor(locked ? RGBA(255, 255, 255, 110) : owned ? RGBA(120, 230, 140)
+                                  : profile.money >= bal::SKIN_PRICE ? pal::White : RGBA(255, 110, 90));
+                rightAligned(g, locked ? "RANK " + std::to_string(prog::requiredRank(prog::FINISH, e.skin))
+                                       : owned ? (e.skin == 0 ? "FREE" : "OWNED") : money(bal::SKIN_PRICE),
+                             railMenuX_ + kRailMenuW - 40, y + 17);
             }
             if (e.id > 0) {
                 g.setFont(11, true);
@@ -1340,6 +1411,9 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
                 } else if (profile.ownsAttachment(e.id)) {
                     g.setColor(RGBA(120, 230, 140));
                     rightAligned(g, "OWNED", railMenuX_ + kRailMenuW - 12, y + 17);
+                } else if (!profile.unlocked(prog::ATTACH, e.id)) {
+                    g.setColor(RGBA(255, 255, 255, 110));
+                    rightAligned(g, "RANK " + std::to_string(prog::requiredRank(prog::ATTACH, e.id)), railMenuX_ + kRailMenuW - 12, y + 17);
                 } else {
                     g.setColor(profile.money >= attach::def(e.id).price ? pal::White : RGBA(255, 110, 90));
                     rightAligned(g, money(attach::def(e.id).price), railMenuX_ + kRailMenuW - 12, y + 17);
@@ -1661,6 +1735,9 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         g.setClip(kColL + 2, y + 1, kColLW - 4, kRowH - 2);
         game.drawGunPreview(g, kColL + kColLW - 72, y + 21, 112, id, profile.fit[id], time, true);
         g.clearClip();
+        if (!profile.unlocked(prog::GUN, id)) {
+            lockOverlay(g, kColL, y, kColLW, kRowH, 10, prog::requiredRank(prog::GUN, id));
+        }
     };
 
     // What the gunsmith put on the muzzle of the gun in a slot: a badge, not a switch.
@@ -1748,6 +1825,13 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     for (int i = 0; i < pack::COUNT; i++) {
         static const char* const kShortPack[pack::COUNT] = {"NONE", "SMALL", "LARGE"};
         chip(kColC + 130 + i * kPackChipStep, kPackY, kPackChipW, kShortPack[i], kit_.backpack == i, hoverPack_ == i);
+        if (!profile.unlocked(prog::BACKPACK, i)) {
+            g.setColor(RGBA(10, 10, 12, 175));
+            g.fillRoundRect(kColC + 130 + i * kPackChipStep, kPackY, kPackChipW, kMedkitH, 10, 10);
+            g.setFont(10, true);
+            g.setColor(RGBA(255, 255, 255, 170));
+            centered(g, "RANK " + std::to_string(prog::requiredRank(prog::BACKPACK, i)), kColC + 130 + i * kPackChipStep + kPackChipW / 2.0, kPackY + 15);
+        }
     }
     label("MEDKITS (K)", kMedkitY);
     for (int i = 0; i <= bal::MAX_MEDKITS; i++) {
@@ -1844,6 +1928,9 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, hot ? 200 : 110));
         g.drawString("CLICK +1   RIGHT-CLICK -1", kColR + 120 + g.stringWidth(cnt) + 14, y + kUtilH - 6);
+        if (!profile.unlocked(prog::UTIL, i)) {
+            lockOverlay(g, kColR, y, kColRW, kUtilH, 14, prog::requiredRank(prog::UTIL, i));
+        }
     }
 
     // ---- melee ----
@@ -1865,6 +1952,9 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         g.setFont(12, true);
         g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
         centered(g, melee(i).name, x + kMeleeW / 2.0, y + 22);
+        if (!profile.unlocked(prog::MELEE, i)) {
+            lockOverlay(g, x, y, kMeleeW, kMeleeH, 10, prog::requiredRank(prog::MELEE, i), true);
+        }
     }
     // ---- bottom strip: current kit + randomise ----
     drawGunListBar(g, 0, static_cast<int>(prim.size()), kColL + kColLW + 5);
@@ -1895,6 +1985,24 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     g.setFont(15, true);
     g.setColor(hoverRandom_ ? kGold : pal::White);
     centered(g, "RANDOMISE LOADOUT", kColR + kColRW / 2.0, 668);
+    // What the next rank brings, or why a click did nothing (a locked item, no room in the pack).
+    if (noticeT_ > 0 && !notice_.empty()) {
+        g.setFont(13, true);
+        g.setColor(RGBA(255, 110, 90, static_cast<int>(255 * std::min(1.0, noticeT_))));
+        centered(g, notice_, WIDTH / 2.0, 150);
+    } else if (profile.locks && profile.rank() < bal::RANK_COUNT) {
+        const int next = profile.rank() + 1;
+        std::string items;
+        int n = 0;
+        for (const prog::Unlock& u : prog::unlocksAt(next)) {
+            if (n++ < 3) items += (items.empty() ? "" : ",  ") + prog::itemName(u.kind, u.id);
+        }
+        if (n > 3) items += "  +" + std::to_string(n - 3);
+        g.setFont(12, true);
+        g.setColor(RGBA(255, 255, 255, 150));
+        centered(g, "NEXT  -  RANK " + std::to_string(next) + ":  " + items + "   (" +
+                        std::to_string(prog::xpForRank(next) - profile.xp) + " XP)", WIDTH / 2.0, 150);
+    }
 }
 
 void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const {
@@ -1954,6 +2062,10 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
                 g.setFont(11, true);
                 g.setColor(sel ? kGold : pal::White);
                 centered(g, name, x + w / 2, kLookRowY[row] + (swatch.a > 0 ? 46 : 33));
+                static const int kKinds[5] = {-1, prog::FACE, prog::VEST, prog::GLOVES, prog::PACK_STYLE};
+                if (kKinds[row] >= 0 && !profile.unlocked(kKinds[row], i)) {
+                    lockOverlay(g, x, kLookRowY[row], w, kLookH, 10, prog::requiredRank(kKinds[row], i), true);
+                }
             }
         }
         return;
@@ -1982,6 +2094,9 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
         g.setFont(11, true);
         g.setColor(sel ? kGold : pal::White);
         centered(g, u.name, x + kUniW / 2.0, kUniY + 60);
+        if (!profile.unlocked(prog::UNIFORM, i)) {
+            lockOverlay(g, x, kUniY, kUniW, kUniH, 10, prog::requiredRank(prog::UNIFORM, i), true);
+        }
     }
 
     g.setFont(13, true);
@@ -2011,6 +2126,9 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
             g.drawString("ARMOR " + std::to_string(static_cast<int>(h.armor * 100)) + "%", kCharX + 470, y + 22);
         }
         shopState(g, sel, owned, h.price, profile.money, kCharX + kCharW - 14, y + 22);
+        if (!profile.unlocked(prog::HELMET, i)) {
+            lockOverlay(g, kCharX, y, kCharW, kHelH, 9, prog::requiredRank(prog::HELMET, i));
+        }
     }
 
     g.setFont(13, true);
@@ -2040,6 +2158,9 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
         g.setColor(RGBA(255, 255, 255, 140));
         g.drawString(n.blurb, kCharX + 220, y + 22);
         shopState(g, sel, owned, n.price, profile.money, kCharX + kCharW - 14, y + 22);
+        if (!profile.unlocked(prog::NVG, i)) {
+            lockOverlay(g, kCharX, y, kCharW, kNvgH, 9, prog::requiredRank(prog::NVG, i));
+        }
     }
     if (noticeT_ > 0) {
         g.setFont(15, true);
@@ -2068,12 +2189,19 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
         panel(g, WIDTH - 50 - w, 40, w, 40, 20, 190);
         g.setColor(RGBA(120, 230, 140));
         g.drawString(m, WIDTH - 50 - w + 20, 67);
-        // Experience chip beside it.
-        const std::string x = "XP " + std::to_string(profile.xp);
-        const double xw = g.stringWidth(x) + 40;
-        panel(g, WIDTH - 60 - w - xw, 40, xw, 40, 20, 190);
+        // Rank badge beside it: number and name, with the way to the next rank as a thin bar under them.
+        const int r = profile.rank();
+        const std::string x = std::to_string(r) + "  " + prog::rankName(r);
+        g.setFont(15, true);
+        const double xw = std::max(150.0, static_cast<double>(g.stringWidth(x)) + 40);
+        const double bx = WIDTH - 60 - w - xw;
+        panel(g, bx, 40, xw, 40, 20, 190);
         g.setColor(kGold);
-        g.drawString(x, WIDTH - 60 - w - xw + 20, 67);
+        g.drawString(x, bx + 20, 62);
+        g.setColor(RGBA(255, 255, 255, 40));
+        g.fillRoundRect(bx + 20, 68, xw - 40, 4, 2, 2);
+        g.setColor(kGold);
+        g.fillRoundRect(bx + 20, 68, (xw - 40) * prog::rankProgress(profile.xp), 4, 2, 2);
     }
 
     // Tabs.
@@ -2675,4 +2803,214 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
     g.setColor(RGBA(255, 255, 255, 110));
     centered(g, "Click a row (or ENTER) then press the new key or mouse button.   ESC cancels   BACKSPACE restores that default",
              WIDTH / 2.0, HEIGHT - 12);
+}
+
+// ============================================================
+// DEBRIEF
+// ============================================================
+
+namespace {
+constexpr double kDebW = 820, kDebH = 600;
+constexpr double kDebX = WIDTH / 2.0 - kDebW / 2.0, kDebY = HEIGHT / 2.0 - kDebH / 2.0;
+constexpr double kDebButtonY = kDebY + kDebH - 70;
+constexpr double kDebButtonW = 200, kDebButtonGap = 24;
+const char* const kDebItems[DebriefMenu::kItems] = {"CONTINUE", "RETRY", "NEXT MAP"};
+
+double debButtonX(int i) {
+    const double total = DebriefMenu::kItems * kDebButtonW + (DebriefMenu::kItems - 1) * kDebButtonGap;
+    return WIDTH / 2.0 - total / 2.0 + i * (kDebButtonW + kDebButtonGap);
+}
+
+std::string clock(double s) {
+    const int t = static_cast<int>(std::max(0.0, s));
+    char buf[16];
+    std::snprintf(buf, sizeof buf, "%d:%02d", t / 60, t % 60);
+    return buf;
+}
+
+std::string withSign(int v, const char* unit) {
+    return (v >= 0 ? "+" : "") + std::to_string(v) + unit;
+}
+} // namespace
+
+int DebriefMenu::itemAt(double mx, double my) const {
+    for (int i = 0; i < kItems; i++) {
+        if (inside(mx, my, debButtonX(i), kDebButtonY, kDebButtonW, kButtonH)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+MenuAction DebriefMenu::update(double dt) {
+    static const MenuAction kActions[kItems] = {MenuAction::MainMenu, MenuAction::Restart, MenuAction::NextMap};
+    const bool fresh = t_ < kInputGrace;
+    t_ += dt;
+    if (fresh) {
+        return MenuAction::None;
+    }
+    Vector2 m = GetMousePosition();
+    const int at = itemAt(m.x, m.y);
+    if (at >= 0) {
+        hover_ = at;
+    }
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        return MenuAction::MainMenu;
+    }
+    if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
+        hover_ = (hover_ + kItems - 1) % kItems;
+    }
+    if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) {
+        hover_ = (hover_ + 1) % kItems;
+    }
+    if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0)) {
+        return kActions[hover_];
+    }
+    return MenuAction::None;
+}
+
+void DebriefMenu::draw(Canvas& g, const Game& game) const {
+    const Game::Debrief d = game.debrief();
+    const prog::MissionStats& m = d.mission;
+    g.setColor(RGBA(0, 0, 0, 170));
+    g.fillRect(0, 0, WIDTH, HEIGHT);
+    panel(g, kDebX, kDebY, kDebW, kDebH, 18, 215);
+
+    // ---- result ----
+    g.setFont(40, true);
+    g.setColor(d.won ? RGBA(120, 230, 140) : RGBA(255, 70, 60));
+    centered(g, d.won ? "MISSION COMPLETE" : "K.I.A.", WIDTH / 2.0, kDebY + 62);
+    g.setFont(14, false);
+    g.setColor(RGBA(255, 255, 255, 160));
+    std::string where = "MAP: " + d.map;
+    if (d.env.time >= 0 && d.env.time < env::TIME_COUNT && d.env.weather >= 0 && d.env.weather < env::WEATHER_COUNT) {
+        where += std::string("   -   ") + env::timeName(d.env.time) + "   -   " + env::weatherName(d.env.weather);
+    }
+    centered(g, where, WIDTH / 2.0, kDebY + 90);
+    if (!d.won && !d.cause.empty()) {
+        g.setFont(14, true);
+        g.setColor(RGBA(255, 214, 90));
+        centered(g, d.cause, WIDTH / 2.0, kDebY + 112);
+    }
+
+    // ---- the mission in numbers ----
+    const int acc = d.shotsFired > 0 ? d.shotsHit * 100 / d.shotsFired : 0;
+    const std::string labels[6] = {"TIME", "KILLS", "HEADSHOTS", "UNDETECTED", "ACCURACY", "DETECTED"};
+    const std::string values[6] = {clock(d.time), std::to_string(d.kills), std::to_string(m.headshots),
+                                   std::to_string(m.undetectedKills), std::to_string(acc) + "%", std::to_string(m.detections)};
+    const double colW = (kDebW - 60) / 6.0;
+    for (int i = 0; i < 6; i++) {
+        const double cx = kDebX + 30 + colW * (i + 0.5);
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 130));
+        centered(g, labels[i], cx, kDebY + 150);
+        g.setFont(26, true);
+        g.setColor(pal::White);
+        centered(g, values[i], cx, kDebY + 182);
+    }
+    g.setFont(13, true);
+    if (m.raid) {
+        g.setColor(RGBA(255, 120, 90));
+        centered(g, "RAID ALARM: RAISED", WIDTH / 2.0, kDebY + 214);
+    } else {
+        g.setColor(RGBA(140, 220, 255));
+        centered(g, d.won ? "RAID ALARM: NEVER RAISED   -   GHOST " + withSign(bal::XP_GHOST, " XP") : std::string("RAID ALARM: NEVER RAISED"),
+                 WIDTH / 2.0, kDebY + 214);
+    }
+    g.setColor(RGBA(255, 255, 255, 30));
+    g.fillRect(kDebX + 30, kDebY + 232, kDebW - 60, 1);
+
+    // ---- money, one line per source ----
+    const double lx = kDebX + 40, lw = 300;
+    double y = kDebY + 262;
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 130));
+    g.drawString("MONEY", lx, y);
+    y += 26;
+    g.setFont(15, false);
+    for (int s = 0; s < prog::MONEY_SOURCE_COUNT; s++) {
+        if (m.money[s] == 0) {
+            continue;
+        }
+        g.setColor(RGBA(255, 255, 255, 200));
+        g.drawString(prog::moneySourceName(s), lx, y);
+        rightAligned(g, "$" + std::to_string(m.money[s]), lx + lw, y);
+        y += 24;
+    }
+    if (m.moneyTotal() == 0) {
+        g.setColor(RGBA(255, 255, 255, 120));
+        g.drawString("NOTHING EARNED", lx, y);
+        y += 24;
+    }
+    g.setColor(RGBA(255, 255, 255, 40));
+    g.fillRect(lx, y - 14, lw, 1);
+    y += 8;
+    g.setFont(17, true);
+    g.setColor(RGBA(255, 214, 90));
+    g.drawString("TOTAL", lx, y);
+    rightAligned(g, "$" + std::to_string(m.moneyTotal()), lx + lw, y);
+
+    // ---- experience and rank ----
+    const double rx = kDebX + kDebW / 2.0 + 20, rw = kDebW / 2.0 - 60;
+    y = kDebY + 262;
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 130));
+    g.drawString("EXPERIENCE", rx, y);
+    g.setFont(17, true);
+    g.setColor(RGBA(255, 214, 90));
+    rightAligned(g, withSign(m.xp, " XP"), rx + rw, y + 2);
+    // The bar runs from the experience the mission started with to what it has now, rank by rank.
+    const double k = barFraction();
+    const double ease = 1 - (1 - k) * (1 - k);
+    const int shownXp = m.xpStart + static_cast<int>(std::lround((d.xpAfter - m.xpStart) * ease));
+    const int rankNow = prog::rankForXp(shownXp);
+    const int rankStart = prog::rankForXp(m.xpStart);
+    y += 34;
+    g.setFont(18, true);
+    g.setColor(pal::White);
+    g.drawString(std::to_string(rankNow) + "  " + prog::rankName(rankNow), rx, y);
+    y += 14;
+    g.setColor(RGBA(255, 255, 255, 40));
+    g.fillRoundRect(rx, y, rw, 10, 5, 5);
+    g.setColor(RGBA(255, 196, 60));
+    g.fillRoundRect(rx, y, rw * prog::rankProgress(shownXp), 10, 5, 5);
+    y += 28;
+    g.setFont(12, false);
+    g.setColor(RGBA(255, 255, 255, 150));
+    if (rankNow >= bal::RANK_COUNT) {
+        g.drawString("TOP RANK", rx, y);
+    } else {
+        g.drawString(std::to_string(prog::xpForRank(rankNow + 1) - shownXp) + " XP TO RANK " + std::to_string(rankNow + 1), rx, y);
+    }
+    if (rankNow > rankStart) {
+        y += 30;
+        g.setFont(16, true);
+        g.setColor(RGBA(120, 230, 140));
+        g.drawString("RANK UP!", rx, y);
+        // What the ranks gained so far unlocked (newest first), as many lines as fit.
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 200));
+        int shown = 0, more = 0;
+        for (int r = rankNow; r > rankStart; r--) {
+            for (const prog::Unlock& u : prog::unlocksAt(r)) {
+                if (shown < 5) {
+                    y += 18;
+                    g.drawString("UNLOCKED  " + prog::itemName(u.kind, u.id), rx, y);
+                    shown++;
+                } else {
+                    more++;
+                }
+            }
+        }
+        if (more > 0) {
+            y += 18;
+            g.setColor(RGBA(255, 255, 255, 130));
+            g.drawString("AND " + std::to_string(more) + " MORE", rx, y);
+        }
+    }
+
+    // ---- buttons ----
+    for (int i = 0; i < kItems; i++) {
+        button(g, debButtonX(i), kDebButtonY, kDebItems[i], i == hover_, i == hover_, kDebButtonW);
+    }
 }

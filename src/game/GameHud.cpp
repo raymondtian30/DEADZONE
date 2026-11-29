@@ -29,13 +29,6 @@ void panel(Canvas& g, double x, double y, double w, double h, double r = 12) {
     g.drawRoundRect(x, y, w, h, r, r);
 }
 
-std::string mmss(double seconds) {
-    int s = static_cast<int>(seconds);
-    char buf[16];
-    std::snprintf(buf, sizeof buf, "%d:%02d", s / 60, s % 60);
-    return buf;
-}
-
 void centered(Canvas& g, const std::string& s, int cx, int y) { g.drawString(s, cx - g.stringWidth(s) / 2, y); }
 
 RGBA noiseColor(double db) {
@@ -321,47 +314,18 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         }
     }
 
-    // Death screen.
+    // Death: the screen goes red and K.I.A. comes up; the debrief (ui/Menus.h DebriefMenu) follows a moment later.
     if (player.health <= 0) {
         g.fillVerticalGradient(0, 0, WIDTH, HEIGHT, RGBA(40, 0, 0, 120), RGBA(0, 0, 0, 200));
-        const int w = 420;
-        const int h = 250;
-        const int x = WIDTH / 2 - w / 2;
-        const int y = HEIGHT / 2 - h / 2;
-        panel(g, x, y, w, h, 16);
         g.setFont(44, true);
         g.setColor(RGBA(255, 70, 60));
         const std::string text = "K.I.A.";
-        g.drawString(text, WIDTH / 2 - g.stringWidth(text) / 2, y + 62);
-        g.setFont(15, false);
-        g.setColor(RGBA(255, 255, 255, 150));
+        g.drawString(text, WIDTH / 2 - g.stringWidth(text) / 2, HEIGHT / 2 - 10);
         if (!deathCause.empty()) {
             g.setFont(14, true);
             g.setColor(RGBA(255, 214, 90));
-            g.drawString(deathCause, WIDTH / 2 - g.stringWidth(deathCause) / 2, y + 108);
+            g.drawString(deathCause, WIDTH / 2 - g.stringWidth(deathCause) / 2, HEIGHT / 2 + 24);
         }
-        g.setFont(15, false);
-        g.setColor(RGBA(255, 255, 255, 150));
-        const std::string where = "MAP: " + mapName;
-        g.drawString(where, WIDTH / 2 - g.stringWidth(where) / 2, y + 88);
-
-        int acc = shotsFired > 0 ? shotsHit * 100 / shotsFired : 0;
-        const std::string labels[4] = {"KILLS", "SURVIVED", "ACCURACY", "SCORE"};
-        const std::string values[4] = {std::to_string(kills), mmss(aliveTime), std::to_string(acc) + "%",
-                                       std::to_string(player.score)};
-        for (int i = 0; i < 4; i++) {
-            int colX = x + 30 + i * (w - 60) / 4 + (w - 60) / 8;
-            g.setFont(12, false);
-            g.setColor(RGBA(255, 255, 255, 130));
-            g.drawString(labels[i], colX - g.stringWidth(labels[i]) / 2, y + 130);
-            g.setFont(24, true);
-            g.setColor(pal::White);
-            g.drawString(values[i], colX - g.stringWidth(values[i]) / 2, y + 160);
-        }
-        g.setFont(15, true);
-        g.setColor(RGBA(255, 214, 60));
-        const std::string hint = "ESC  MENU  (RESTART MAP)";
-        g.drawString(hint, WIDTH / 2 - g.stringWidth(hint) / 2, y + h - 30);
     }
 
     // Controls hint (single dim line).

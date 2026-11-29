@@ -681,7 +681,6 @@ bool Game::damageRoper(size_t i, double damage, bool headshot) {
     Enemy& e = spawnEnemy(dead.type, dead.ground, heli_.stage);
     e.heliborne = true;
     e.aw.sinceSeen = 0;   // he saw you coming in on the rope: no undetected bonus
-    addPoints(100);       // before killEnemy, which saves the profile
     killEnemy(e, headshot);
     return true;
 }
@@ -756,6 +755,8 @@ void Game::heliShotDown() {
     heli_.vx = std::cos(heli_.heading) * 90;
     heli_.vy = std::sin(heli_.heading) * 90;
     profile_.money += bal::HELI_REWARD;
+    mission_.money[prog::MONEY_HELI] += bal::HELI_REWARD;
+    addPoints(bal::XP_HELI);
     lastReward = bal::HELI_REWARD;
     requestProfileSave();
     killFeed.push_back({lost > 0 ? "HELICOPTER DOWN  -  " + std::to_string(lost) + " ABOARD KILLED" : std::string("HELICOPTER DOWN"), 5.0});

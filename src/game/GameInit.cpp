@@ -22,6 +22,9 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     viewDirY.assign(WIDTH, 0);
 
     profile_.load(options.profilePath);
+    profile_.locks = options.locks;
+    profile_.sanitizeKit(profile_.kit);   // nothing above the rank (a saved kit from before ranks is granted)
+    profile_.sanitizeLooks();
     kit = profile_.kit;   // the loadout last built (the menu sends it again on deploy)
     settings_.load(options.settingsPath);
     envChoice = options.env;
@@ -36,6 +39,7 @@ double Game::nowSec() const {
 void Game::loadLevel(int layout) {
     MapLayout level = MapGenerator::generate(rand, layout);
     mapName = level.name;
+    playedLayout_ = level.layout;
     transits.clear();
     levels.clear();
     levels.resize(1 + level.floors.size());
@@ -118,6 +122,9 @@ void Game::resetRound() {
     meterDb = meterPeak = bal::NOISE_IDLE;
     heardT = alertedT = 0;
     kills = shotsFired = shotsHit = 0;
+    mission_ = prog::MissionStats();
+    mission_.xpStart = profile_.xp;
+    endT_ = 0;
     throwT = 0;
     deathCause.clear();
     unequipUtility();
@@ -541,6 +548,7 @@ void Game::applyAudioSettings() {
 // Takes effect on the next deployment (new map / restart).
 void Game::setLoadout(const loadout::Loadout& l) {
     kit = l;
+    profile_.sanitizeKit(kit);   // a locked gun never deploys
 }
 
 // The utility as it leaves the hand: position, velocity and arc follow the view.

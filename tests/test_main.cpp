@@ -14423,3 +14423,195 @@ TEST(sprint_needs_forward_and_no_back_and_diagonal_is_not_faster) {
     CHECK_MSG(fwd > 350, "forward sprint %.0f", fwd);
     CHECK_MSG(diag <= fwd + 1.0, "diagonal sprint %.0f vs straight %.0f", diag, fwd);
 }
+
+// ---- ranks and unlocks (#104) ----
+
+TEST(rank_from_experience_at_every_boundary) {
+    CHECK(prog::rankForXp(0) == 1 && prog::rankForXp(-50) == 1);
+    CHECK(prog::xpForRank(1) == 0 && prog::xpForRank(2) == 600 && prog::xpForRank(3) == 1350);
+    CHECK(prog::xpForRank(bal::RANK_COUNT) == 78300);
+    for (int r = 2; r <= bal::RANK_COUNT; r++) {
+        const int at = prog::xpForRank(r);
+        CHECK_MSG(prog::rankForXp(at - 1) == r - 1, "xp %d gave rank %d, want %d", at - 1, prog::rankForXp(at - 1), r - 1);
+        CHECK_MSG(prog::rankForXp(at) == r, "xp %d gave rank %d, want %d", at, prog::rankForXp(at), r);
+    }
+    CHECK(prog::rankForXp(999999999) == bal::RANK_COUNT && prog::rankProgress(999999999) == 1.0);
+    CHECK(std::fabs(prog::rankProgress(300) - 0.5) < 1e-9);
+}
+
+TEST(every_rank_unlocks_something_and_the_starter_kit_is_open) {
+    for (int r = 2; r <= bal::RANK_COUNT; r++) {
+        CHECK_MSG(!prog::unlocksAt(r).empty(), "rank %d unlocks nothing", r);
+    }
+    const loadout::Loadout starter;
+    CHECK(prog::requiredRank(prog::GUN, starter.primary) == 1 && prog::requiredRank(prog::GUN, starter.secondary) == 1);
+    CHECK(prog::requiredRank(prog::MELEE, starter.melee) == 1 && prog::requiredRank(prog::BACKPACK, starter.backpack) == 1);
+    for (int t = 0; t < loadout::UTIL_COUNT; t++) {
+        CHECK(starter.utils[t] == 0 || prog::requiredRank(prog::UTIL, t) == 1);
+    }
+    CHECK(prog::requiredRank(prog::GUN, loadout::M82) > prog::requiredRank(prog::GUN, loadout::AWM));
+    CHECK(prog::requiredRank(prog::ATTACH, attach::IRON_SIGHTS) == 1 && prog::requiredRank(prog::ATTACH, attach::OPTIC_MOUNT) == 1);
+}
+
+TEST(a_locked_weapon_cannot_go_into_the_loadout) {
+    Profile p;
+    p.locks = true;
+    loadout::Loadout k;
+    k.primary = loadout::AWM;
+    k.secondary = loadout::DEAGLE;
+    k.melee = loadout::TOMAHAWK;
+    k.utils[loadout::UTIL_DECOY] = 2;
+    k.backpack = pack::LARGE;
+    p.sanitizeKit(k);
+    const loadout::Loadout starter;
+    CHECK(k.primary == starter.primary && k.secondary == starter.secondary && k.melee == starter.melee);
+    CHECK(k.utils[loadout::UTIL_DECOY] == 0 && k.backpack == starter.backpack);
+    // At the rank that unlocks it, it stays.
+    p.xp = prog::xpForRank(prog::requiredRank(prog::GUN, loadout::AWM));
+    loadout::Loadout k2;
+    k2.primary = loadout::AWM;
+    p.sanitizeKit(k2);
+    CHECK(k2.primary == loadout::AWM);
+    // Without locks (tests, screenshots, --unlock-all) anything goes.
+    Profile open;
+    loadout::Loadout k3;
+    k3.primary = loadout::M82;
+    open.sanitizeKit(k3);
+    CHECK(k3.primary == loadout::M82);
+}
+
+TEST(locked_gear_cannot_be_bought) {
+    Profile p;
+    p.locks = true;
+    p.money = 100000;
+    CHECK(!p.buyOrEquipHelmet(5) && !p.ownsHelmet(5));
+    CHECK(!p.buyOrEquipNvg(2) && !p.ownsNvg(2));
+    CHECK(!p.buyOrFit(loadout::M4, attach::SCOPE8) && !p.ownsAttachment(attach::SCOPE8));
+    CHECK(!p.buySkin(attach::RED_DOT, 7));
+    CHECK(p.money == 100000);
+    p.fit[loadout::M4] = attach::Fit();
+    CHECK(p.buyOrFit(loadout::M4, attach::VERTICAL_GRIP) && p.ownsAttachment(attach::VERTICAL_GRIP));   // rank 1 part
+    p.xp = prog::xpForRank(24);
+    CHECK(p.buyOrEquipHelmet(5) && p.helmet == 5);
+}
+
+TEST(an_old_profile_keeps_its_kit_and_gets_the_rank_its_experience_reaches) {
+    const std::string path = "build/test_profile_old.txt";
+    {
+        std::ofstream out(path);
+        out << "money 50\nxp 9000\nuniform 5\nkit_primary " << loadout::M82 << "\nkit_secondary " << loadout::DEAGLE
+            << "\nkit_melee " << loadout::TOMAHAWK << "\natt_owned " << (uint64_t{1} << attach::SCOPE8) << "\n";
+    }
+    Profile p;
+    CHECK(p.load(path));
+    p.locks = true;
+    CHECK(p.rank() == prog::rankForXp(9000) && p.rank() > 1);
+    CHECK(p.unlocked(prog::GUN, loadout::M82) && p.unlocked(prog::GUN, loadout::DEAGLE));   // kept from before
+    CHECK(p.unlocked(prog::MELEE, loadout::TOMAHAWK) && p.unlocked(prog::UNIFORM, 5));
+    CHECK(p.unlocked(prog::ATTACH, attach::SCOPE8));                                        // bought, so usable
+    CHECK(p.unlocked(prog::GUN, loadout::AK));                                              // within its rank
+    CHECK(!p.unlocked(prog::GUN, loadout::AWM));                                            // above it, never held
+    loadout::Loadout k = p.kit;
+    p.sanitizeKit(k);
+    CHECK(k.primary == loadout::M82 && k.secondary == loadout::DEAGLE);
+    // Saved again, the migration does not run twice: a newly picked gun above the rank is not granted.
+    p.kit.primary = loadout::AWM;
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path));
+    q.locks = true;
+    CHECK(q.unlocked(prog::GUN, loadout::M82) && !q.unlocked(prog::GUN, loadout::AWM));
+    std::remove(path.c_str());
+}
+
+TEST(unlock_all_is_never_saved) {
+    const std::string path = "build/test_profile_open.txt";
+    Profile p;
+    p.locks = false;
+    p.kit.primary = loadout::M82;
+    CHECK(p.save(path));
+    Profile q;
+    CHECK(q.load(path));
+    q.locks = true;
+    CHECK(!q.unlocked(prog::GUN, loadout::M82));   // a fresh (ranked) save grants nothing
+    std::remove(path.c_str());
+}
+
+TEST(a_locked_gun_never_deploys) {
+    GameTest t;
+    t.profile().locks = true;
+    t.profile().xp = 0;
+    loadout::Loadout k;
+    k.primary = loadout::AWM;
+    k.secondary = loadout::DEAGLE;
+    t.applyKit(k);
+    CHECK(t.game.currentLoadout().primary == loadout::Loadout().primary);
+    CHECK(t.game.currentLoadout().secondary == loadout::Loadout().secondary);
+}
+
+TEST(kills_pay_experience_with_headshot_and_undetected_bonuses) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.addEnemy(1800, 1800, 0, bal::Personality::Cautious);   // facing away: never sees you
+    t.profile().xp = 0;
+    t.damage(t.activeEnemies()[0], 1000, true);
+    CHECK_MSG(t.profile().xp == bal::XP_KILL + bal::XP_HEADSHOT + bal::XP_UNDETECTED, "xp %d", t.profile().xp);
+    CHECK(t.game.missionStats().headshots == 1 && t.game.missionStats().undetectedKills == 1);
+    CHECK(t.game.missionStats().xp == t.profile().xp);
+}
+
+TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) {
+    GameTest t(7, 2, true);
+    CHECK(t.stageCount() == 3);
+    const int money0 = t.money(), xp0 = t.profile().xp;
+    t.damage(0, 1000);   // one paid kill
+    for (int s = 0; s < 3; s++) {
+        t.killStage(s);
+        t.run(0.2);
+    }
+    const Vec2 ex = t.extraction();
+    t.placePlayer(ex.x, ex.y, 0);
+    t.run(0.3);
+    CHECK(t.missionDone());
+    const prog::MissionStats& m = t.game.missionStats();
+    CHECK_MSG(m.moneyTotal() == t.money() - money0, "counted %d, profile gained %d", m.moneyTotal(), t.money() - money0);
+    CHECK(m.money[prog::MONEY_STAGES] == 150 + 300 + 450 && m.money[prog::MONEY_EXTRACT] == 500 && m.money[prog::MONEY_KILLS] > 0);
+    CHECK_MSG(m.xp == t.profile().xp - xp0, "counted %d, profile gained %d", m.xp, t.profile().xp - xp0);
+    CHECK(m.xp >= bal::XP_KILL + bal::XP_STAGE * 6 + bal::XP_EXTRACT);
+    CHECK(m.ghost == !m.raid);
+    CHECK(!t.game.debriefReady());
+    t.run(bal::DEBRIEF_DELAY_WIN - 0.5);
+    CHECK(!t.game.debriefReady());
+    t.run(0.7);
+    CHECK(t.game.debriefReady());
+    const Game::Debrief d = t.game.debrief();
+    CHECK(d.won && d.mission.xpStart == xp0 && d.xpAfter == t.profile().xp);
+    // A new level starts the count again.
+    t.game.newLevel(7);
+    CHECK(t.game.missionStats().moneyTotal() == 0 && t.game.missionStats().xp == 0 && !t.game.debriefReady());
+}
+
+TEST(the_debrief_opens_a_moment_after_death) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.game.forceMissionEnd(false);
+    CHECK(t.game.debriefReady() && !t.game.debrief().won);
+    GameTest u;
+    u.setMap({});
+    u.placePlayer(1000, 1800, 0);
+    u.hit(1000);
+    u.run(0.2);
+    CHECK(u.player().health <= 0);
+    CHECK(!u.game.debriefReady());
+    u.run(bal::DEBRIEF_DELAY_DEAD);
+    CHECK(u.game.debriefReady());
+}
+
+TEST(retry_and_next_map_do_not_pin_the_random_map_choice) {
+    GameTest t(-1, 3, false);
+    t.game.replayLayout(3);
+    CHECK(t.game.playedLayout() == 3);
+    CHECK(t.game.chosenLayout() == -1);   // pause RESTART and later rounds still roll a random layout
+}

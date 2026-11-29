@@ -5,7 +5,7 @@
 class MainMenu;
 
 namespace platform {
-enum class Screen { Menu, Playing, Paused, Settings, Inventory };
+enum class Screen { Menu, Playing, Paused, Settings, Inventory, Debrief };
 
 // Shared by the native renderers and the web entry point. Scripted runs
 // leave the profile and settings paths empty.
@@ -72,5 +72,8 @@ private:
     int timeShot = -2, weatherShot = -2;
     int weaponShot = 0;
     bool fitSuppressor = false;
+    bool unlockAll = false;   // --unlock-all: every rank lock open for this session (never saved)
+    bool lockedShot = false;  // --locked: rank locks on in a screenshot run
+    int debriefShot = -1;     // --debrief / --debrief-dead: open on the debrief, won (1) or dead (0)
 };
 } // namespace platform

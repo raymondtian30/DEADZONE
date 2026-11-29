@@ -120,6 +120,7 @@ struct Stage {
 // Everything a map generator produces.
 struct MapLayout {
     std::string name;
+    int layout = 0;   // the MapGenerator layout index it was built from
     int width = cfg::MAP_W, height = cfg::MAP_H;   // size of the map
     std::vector<IRect> walls;
     std::vector<WallMat> wallMat;   // parallel to walls

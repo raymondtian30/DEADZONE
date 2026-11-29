@@ -71,6 +71,14 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             grenadeShot = true;
         } else if (std::strcmp(argv[i], "--smoke") == 0 && i + 1 < argc) {
             smokeShot = std::atof(argv[++i]);
+        } else if (std::strcmp(argv[i], "--unlock-all") == 0) {
+            unlockAll = true;
+        } else if (std::strcmp(argv[i], "--locked") == 0) {
+            lockedShot = true;
+        } else if (std::strcmp(argv[i], "--debrief") == 0) {
+            debriefShot = 1;
+        } else if (std::strcmp(argv[i], "--debrief-dead") == 0) {
+            debriefShot = 0;
         } else if (std::strcmp(argv[i], "--menu") == 0) {
             menuShot = true;
         } else if (std::strcmp(argv[i], "--attach") == 0 && i + 7 < argc) {
@@ -173,6 +181,9 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
         options.env = {-1, -1};   // a fresh sky every mission until the menu says otherwise
     }
     if (!scripted) options.settingsPath = settings::defaultSettingsPath();
+    // Rank locks apply in real play; screenshot runs open everything (their flags pick any gear) unless --locked.
+    options.locks = scripted ? lockedShot : !unlockAll;
+    options.profileReadOnly = !scripted && unlockAll;
     if (timeShot > -2) options.env.time = timeShot;
     if (weatherShot > -2) options.env.weather = weatherShot;
     return true;
@@ -180,6 +191,7 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
 
 Screen GameLaunch::initialScreen() const {
     if (packShot) return Screen::Inventory;
+    if (debriefShot >= 0) return Screen::Debrief;
     if (settingsShot) return Screen::Settings;
     return screenshotPath && !menuShot ? Screen::Playing : Screen::Menu;
 }
@@ -204,36 +216,39 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
             game.newLevel(options.layout);
         }
         Profile& pr = game.profile();
-        if (uniformShot >= 0) pr.uniform = uniformShot;
-        if (helmetShot >= 0) pr.helmet = helmetShot;
-        if (nvgShot >= 0) pr.nvg = nvgShot;
-        if (glovesShot >= 0) pr.gloves = glovesShot;
-        if (moneyShot >= 0) pr.money = moneyShot;
-        if (fitSuppressor) {
-            // Screw a can onto the gun in hand and redeploy with it.
-            const int gun = game.currentLoadout().primary;
-            if (attach::fits(gun, attach::SUPPRESSOR)) {
-                pr.attOwned |= uint64_t{1} << attach::SUPPRESSOR;
-                pr.fit[gun][attach::MUZZLE] = attach::SUPPRESSOR;
-                game.newLevel(options.layout);
-            }
-        }
-        if (attachWeapon >= 0 && attachWeapon < loadout::WEAPON_COUNT) {
-            for (int id : attachIds) {
-                if (attach::fits(attachWeapon, id)) {
-                    pr.attOwned |= uint64_t{1} << id;
-                    pr.fit[attachWeapon][attach::def(id).slot] = id;
+        // Gear and money flags are for captures only: in real play they would skip the rank locks and ownership.
+        if (screenshotPath) {
+            if (uniformShot >= 0) pr.uniform = uniformShot;
+            if (helmetShot >= 0) pr.helmet = helmetShot;
+            if (nvgShot >= 0) pr.nvg = nvgShot;
+            if (glovesShot >= 0) pr.gloves = glovesShot;
+            if (moneyShot >= 0) pr.money = moneyShot;
+            if (fitSuppressor) {
+                // Screw a can onto the gun in hand and redeploy with it.
+                const int gun = game.currentLoadout().primary;
+                if (attach::fits(gun, attach::SUPPRESSOR)) {
+                    pr.attOwned |= uint64_t{1} << attach::SUPPRESSOR;
+                    pr.fit[gun][attach::MUZZLE] = attach::SUPPRESSOR;
+                    game.newLevel(options.layout);
                 }
             }
-            attach::Fit& f = pr.fit[attachWeapon];
-            for (int sl = 0; sl < attach::SLOT_COUNT; sl++) {
-                f.skin[sl] = f[sl] != attach::NONE ? skinShot : 0;
+            if (attachWeapon >= 0 && attachWeapon < loadout::WEAPON_COUNT) {
+                for (int id : attachIds) {
+                    if (attach::fits(attachWeapon, id)) {
+                        pr.attOwned |= uint64_t{1} << id;
+                        pr.fit[attachWeapon][attach::def(id).slot] = id;
+                    }
+                }
+                attach::Fit& f = pr.fit[attachWeapon];
+                for (int sl = 0; sl < attach::SLOT_COUNT; sl++) {
+                    f.skin[sl] = f[sl] != attach::NONE ? skinShot : 0;
+                }
+                f.opticSlide = mountShot[0];
+                f.laserSlide = mountShot[1];
+                f.laserSide = mountShot[2];
+                f.clampMounts(attachWeapon);
+                game.newLevel(options.layout);   // pick the parts up
             }
-            f.opticSlide = mountShot[0];
-            f.laserSlide = mountShot[1];
-            f.laserSide = mountShot[2];
-            f.clampMounts(attachWeapon);
-            game.newLevel(options.layout);   // pick the parts up
         }
         if (lensShot >= 0) {
             settings::Settings s = game.settings();
@@ -338,6 +353,9 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
         bag = game.backpackBag();
         bag.util[loadout::UTIL_FLASH] += 3;   // a few spare ones to show
         bag.util[loadout::UTIL_DECOY] += 2;
+    }
+    if (debriefShot >= 0) {
+        game.demoDebriefForShot(debriefShot == 1);   // last: a mission's worth of numbers, then the end
     }
 }
 

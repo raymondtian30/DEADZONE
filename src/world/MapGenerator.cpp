@@ -74,6 +74,7 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         gen.salt_ = static_cast<uint64_t>(peek.nextInt(1 << 30)) << 30 ^ static_cast<uint64_t>(peek.nextInt(1 << 30));
     }
     gen.L.name = kLayoutNames[layout];
+    gen.L.layout = layout;
     // The large maps are bigger than the standard 4800 x 3600.
     static const int kSizes[MapGenerator::kLayoutCount][2] = {
         {cfg::MAP_W, cfg::MAP_H}, {cfg::MAP_W, cfg::MAP_H}, {cfg::MAP_W, cfg::MAP_H}, {cfg::MAP_W, cfg::MAP_H},

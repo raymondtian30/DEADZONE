@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v12.6.0: ranks from XP (30 ranks) lock the arsenal and looks behind rank; after-action debrief on mission complete and K.I.A. (#104, #75).
 - v12.5.0: explosions leave scorch marks and lingering smoke (#146).
 - v12.4.0: held gun lit by the light where the player stands (#210)
 - v11.58.0: injury cues (realistic UI system 2 of 5): no health bar; blood on the lens toward the hit, colour loss, edge blur, tunnel vision on the heartbeat, breathing and heartbeat sounds, sweat after sprints.
