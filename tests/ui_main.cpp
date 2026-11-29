@@ -468,3 +468,22 @@ TEST(play_while_a_new_map_is_waiting_builds_that_map) {
     CHECK(platform::runMenuLoad(t.game, 4, t.game.envChoiceNow(), kit, pending));
     CHECK(t.game.playedLayout() == 4);
 }
+
+// ---- the paused picture is drawn once (#207) ----
+
+TEST(only_screens_where_the_game_stands_still_keep_its_picture) {
+    using platform::Screen;
+    CHECK(platform::worldStandsStill(Screen::Paused, Screen::Menu));
+    CHECK(platform::worldStandsStill(Screen::Inventory, Screen::Menu));
+    CHECK(platform::worldStandsStill(Screen::Debrief, Screen::Menu));
+    CHECK(platform::worldStandsStill(Screen::Settings, Screen::Paused));
+    CHECK(!platform::worldStandsStill(Screen::Settings, Screen::Menu));   // over the live menu backdrop
+    CHECK(!platform::worldStandsStill(Screen::Playing, Screen::Paused));
+    CHECK(!platform::worldStandsStill(Screen::Menu, Screen::Paused));
+    settings::Settings a, b;
+    b.mouseSens = 2.0;
+    b.masterVolume = 0.3;
+    CHECK(!platform::settingsChangePicture(a, b));   // a slider that does not change the picture keeps it
+    b.lens = (a.lens + 1) % 3;
+    CHECK(platform::settingsChangePicture(a, b));
+}
