@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v12.7.4: menu and HUD text is wrapped and cut by measured width, with an ellipsis (#173).
 - v12.7.3: pause, backpack and debrief screens draw the paused game once instead of re-rendering it every frame (#207).
 - v12.7.2: the test suite runs clean under AddressSanitizer and UndefinedBehaviorSanitizer (#197).
 - v12.7.1: the held gun is shared, not deep-copied (8.4 MB) every frame (#204).

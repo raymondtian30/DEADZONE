@@ -7,6 +7,7 @@
 #include "core/Attachments.h"
 #include "core/Config.h"
 #include "core/Pack.h"
+#include "core/TextFit.h"
 #include "core/Random.h"
 #include "game/Game.h"
 #include "gfx/Canvas.h"
@@ -151,22 +152,23 @@ const char* const kUtilShort[UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE"};
 // ============================================================
 
 MainMenu::MainMenu() {
-    cards_.push_back({"RANDOM", {"A different layout", "every deployment.", "Expect anything."}, {}});
-    const char* const blurbs[MapGenerator::kLayoutCount][3] = {
-        {"Walled base: parade", "ground, barracks, motor", "pools, long ring road."},
-        {"Racked hall with long", "aisles, office annex and", "a container yard."},
-        {"Corridor grid, offices,", "cubicle floors and an", "open-air atrium."},
-        {"Brick streets, alleys,", "plazas, car parks and", "crossings."},
-        {"Container yard, two", "warehouses and a dock", "office on a quay."},
-        {"Walled grounds, a hedge", "maze, and a manor with", "a basement."},
-        {"Tank farm, pipe racks,", "drums that go up, and", "a control bunker."},
-        {"A long crossing: check-", "point, village, then a", "fortified compound."},
-        {"One building: hallways,", "offices, stores, a mess,", "barracks and lockers."},
+    cards_.push_back({"RANDOM", "A different layout every deployment. Expect anything.", {}});
+    // One string each: drawCard wraps them to the card by measured width (#173).
+    const char* const blurbs[MapGenerator::kLayoutCount] = {
+        "Walled base: parade ground, barracks, motor pools, long ring road.",
+        "Racked hall with long aisles, office annex and a container yard.",
+        "Corridor grid, offices, cubicle floors and an open-air atrium.",
+        "Brick streets, alleys, plazas, car parks and crossings.",
+        "Container yard, two warehouses and a dock office on a quay.",
+        "Walled grounds, a hedge maze, and a manor with a basement.",
+        "Tank farm, pipe racks, drums that go up, and a control bunker.",
+        "A long crossing: checkpoint, village, then a fortified compound.",
+        "One building: hallways, offices, stores, a mess, barracks and lockers.",
     };
     for (int i = 0; i < MapGenerator::kLayoutCount; i++) {
         Rng rng(1000 + i * 77);
         MapLayout layout = MapGenerator::generate(rng, i);
-        cards_.push_back({layout.name, {blurbs[i][0], blurbs[i][1], blurbs[i][2]}, std::move(layout)});
+        cards_.push_back({layout.name, blurbs[i], std::move(layout)});
     }
 }
 
@@ -1210,7 +1212,9 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     g.drawString(base.name, kSmithStageX + 24, 204);
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 140));
-    g.drawString(base.blurb, kSmithStageX + 24, 226);
+    // (Up to the STRIP ALL PARTS / RESET VIEW buttons on the right.)
+    g.drawString(textfit::fit(base.blurb, kSmithStageW - 200, [&](const std::string& s) { return g.stringWidth(s); }),
+                 kSmithStageX + 24, 226);
     g.setColor(RGBA(0, 0, 0, 90));
     g.fillOval(kSmithStageX + kSmithStageW / 2.0 - 190, 428, 380, 26);
     {
@@ -1296,15 +1300,19 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     }
     {
         // What to do, in words.
-        const std::string hint = "CLICK A DOT TO FIT A PART.   CLICK A FITTED PART FOR FINISHES OR TO REMOVE IT.   DRAG IT ALONG ITS RAIL";
+        const std::string hint = "CLICK A DOT TO FIT A PART. CLICK A FITTED PART FOR FINISHES OR TO REMOVE IT. DRAG IT ALONG ITS RAIL.";
         const RGBA hintCol(255, 255, 255, 150);
         g.setFont(11, true);
         g.setColor(hintCol);
-        g.drawString(hint, kSmithStageX + 24, 250);
+        const std::vector<std::string> hintLines =
+                textfit::wrap(hint, kSmithStageW - 200, 2, [&](const std::string& s) { return g.stringWidth(s); });
+        for (size_t k = 0; k < hintLines.size(); k++) {
+            g.drawString(hintLines[k], kSmithStageX + 24, 250 + 14.0 * k);
+        }
         if (noticeT_ > 0 && !notice_.empty()) {
             g.setFont(13, true);
             g.setColor(RGBA(255, 110, 90, static_cast<int>(255 * std::min(1.0, noticeT_))));
-            g.drawString(notice_, kSmithStageX + 24, 270);
+            g.drawString(notice_, kSmithStageX + 24, 260 + 14.0 * hintLines.size());   // under the hint, however many lines
         }
     }
 
@@ -1623,8 +1631,9 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
 
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
-    for (size_t k = 0; k < c.blurb.size(); k++) {
-        centered(g, c.blurb[k], x + kCardW / 2.0, py + ph + 30 + k * 19);
+    const std::vector<std::string> lines = textfit::wrap(c.blurb, kCardW - 24, 3, [&](const std::string& s) { return g.stringWidth(s); });
+    for (size_t k = 0; k < lines.size(); k++) {
+        centered(g, lines[k], x + kCardW / 2.0, py + ph + 30 + k * 19);
     }
 }
 
@@ -1795,15 +1804,12 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
 
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
-    // Wrap the blurb on two lines.
+    // The blurb, wrapped to the column on at most two lines.
     {
-        std::string text = wd.blurb;
-        size_t cut = text.size() > 44 ? text.rfind(' ', 44) : std::string::npos;
-        if (cut == std::string::npos) {
-            centered(g, text, kColC + kColCW / 2.0, 392);
-        } else {
-            centered(g, text.substr(0, cut), kColC + kColCW / 2.0, 392);
-            centered(g, text.substr(cut + 1), kColC + kColCW / 2.0, 410);
+        const std::vector<std::string> lines =
+                textfit::wrap(wd.blurb, kColCW - 40, 2, [&](const std::string& s) { return g.stringWidth(s); });
+        for (size_t k = 0; k < lines.size(); k++) {
+            centered(g, lines[k], kColC + kColCW / 2.0, 392 + 18.0 * k);
         }
     }
     const double bx = kColC + 28;
@@ -1911,20 +1917,10 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         g.drawString(ud.name, kColR + 120, y + 22);
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 170));
-        std::string text = ud.blurb;
-        int line1 = 0;
-        size_t pos = 0;
-        while (pos < text.size() && line1 < 3) {
-            size_t end = std::min(text.size(), pos + 32);
-            if (end < text.size()) {
-                size_t sp = text.rfind(' ', end);
-                if (sp != std::string::npos && sp > pos) {
-                    end = sp;
-                }
-            }
-            g.drawString(text.substr(pos, end - pos), kColR + 120, y + 38 + line1 * 13);
-            pos = end + 1;
-            line1++;
+        const std::vector<std::string> lines =
+                textfit::wrap(ud.blurb, kColRW - 132, 3, [&](const std::string& s) { return g.stringWidth(s); });
+        for (size_t k = 0; k < lines.size(); k++) {
+            g.drawString(lines[k], kColR + 120, y + 38 + 13.0 * k);
         }
         g.setFont(13, true);
         g.setColor(sel ? kGold : RGBA(255, 255, 255, 120));

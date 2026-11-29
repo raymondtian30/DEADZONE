@@ -87,7 +87,7 @@ private:
     bool testMouse_ = false, testPressed_ = false, testDown_ = false, testRight_ = false;
     struct Card {
         std::string name;
-        std::vector<std::string> blurb;
+        std::string blurb;   // wrapped to the card when drawn
         MapLayout preview;  // empty for RANDOM
     };
     int cardAt(double mx, double my) const;
