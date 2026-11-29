@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v12.6.2: lock labels on small menu cells sit on an opaque pill (no garbled text).
 - v12.6.1: one seed plays out the same with or without sound and with gore on or off: sound and gore draws use `Game::fxRand` (#220).
 - v12.6.0: ranks from XP (30 ranks) lock the arsenal and looks behind rank; after-action debrief on mission complete and K.I.A. (#104, #75).
 - v12.5.0: explosions leave scorch marks and lingering smoke (#146).
