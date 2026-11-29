@@ -101,7 +101,7 @@ void Game::loadSounds() {
 }
 
 SampleId Game::pick(const std::vector<SampleId>& ids) {
-    return ids.empty() ? -1 : ids[static_cast<size_t>(rand.nextInt(static_cast<int>(ids.size())))];
+    return ids.empty() ? -1 : ids[static_cast<size_t>(fxRand.nextInt(static_cast<int>(ids.size())))];
 }
 
 // Positional playback around the listener (the player): distance falloff,
@@ -154,7 +154,7 @@ void Game::playLocal(SampleId id, double volume, double pitch) {
 void Game::gunSound() {
     using loadout::Report;
     const loadout::WeaponDef& wd = wdef();
-    const double jitter = rand.nextDouble() * 0.06;
+    const double jitter = fxRand.nextDouble() * 0.06;
     // Synthesised report: the sample set of this weapon class, with the reverb of where you stand.
     const GunClass cls = gunClassFor(wd.report, wd.style, suppressedNow());
     const double classVol = cls == GunClass::Pistol || cls == GunClass::Smg ? 0.85 : cls == GunClass::SuppRifle || cls == GunClass::SuppPistol ? 0.9 : 1.0;
@@ -183,9 +183,9 @@ void Game::gunSound() {
         return;
     }
     // Synthesized fallback when the sample is missing.
-    audio.playTone(52 + rand.nextDouble() * 12, 155, 1.0 * bal::GUNSHOT_VOLUME);
-    audio.playTone(1800 + rand.nextDouble() * 500, 30, 0.58 * bal::GUNSHOT_VOLUME, 8);
-    audio.playTone(320 + rand.nextDouble() * 80, 95, 0.22 * bal::GUNSHOT_VOLUME, 8);
+    audio.playTone(52 + fxRand.nextDouble() * 12, 155, 1.0 * bal::GUNSHOT_VOLUME);
+    audio.playTone(1800 + fxRand.nextDouble() * 500, 30, 0.58 * bal::GUNSHOT_VOLUME, 8);
+    audio.playTone(320 + fxRand.nextDouble() * 80, 95, 0.22 * bal::GUNSHOT_VOLUME, 8);
 }
 
 // Plays one random variant of a gun class: the room set when the shooter stands indoors, the open-air set
@@ -208,7 +208,7 @@ bool Game::gunReport(GunClass cls, double x, double y, bool positional, double v
 void Game::hitSound() {
     const SampleId id = pick(sfx.hit);
     if (audio.valid(id)) {
-        playLocal(id, 0.55, 0.95 + rand.nextDouble() * 0.15);
+        playLocal(id, 0.55, 0.95 + fxRand.nextDouble() * 0.15);
         return;
     }
     audio.playTone(430, 45, 0.22);
@@ -217,7 +217,7 @@ void Game::hitSound() {
 void Game::selectorClick() {
     const SampleId id = pick(sfx.dryFire);
     if (audio.valid(id)) {
-        playLocal(id, 0.5, 0.95 + rand.nextDouble() * 0.1);
+        playLocal(id, 0.5, 0.95 + fxRand.nextDouble() * 0.1);
         return;
     }
     clickSound();
@@ -226,10 +226,10 @@ void Game::selectorClick() {
 void Game::glassSound(double x, double y) {
     const SampleId id = pick(sfx.glass);
     if (audio.valid(id)) {
-        playAt(id, x, y, 0.8, 2000, 0.9 + rand.nextDouble() * 0.2);
+        playAt(id, x, y, 0.8, 2000, 0.9 + fxRand.nextDouble() * 0.2);
         return;
     }
-    audio.playTone(3100 + rand.nextDouble() * 500, 90, 0.16);
+    audio.playTone(3100 + fxRand.nextDouble() * 500, 90, 0.16);
 }
 
 void Game::lockSound(bool opened) {
@@ -239,10 +239,10 @@ void Game::lockSound(bool opened) {
     }
     const SampleId id = pick(sfx.lockClick);
     if (audio.valid(id)) {
-        playLocal(id, opened ? 0.7 : 0.45, 0.9 + rand.nextDouble() * 0.25);
+        playLocal(id, opened ? 0.7 : 0.45, 0.9 + fxRand.nextDouble() * 0.25);
         return;
     }
-    audio.playTone(opened ? 900 : 2400 + rand.nextDouble() * 900, opened ? 40 : 12, opened ? 0.18 : 0.08);
+    audio.playTone(opened ? 900 : 2400 + fxRand.nextDouble() * 900, opened ? 40 : 12, opened ? 0.18 : 0.08);
 }
 
 // Enemy gunfire: the full report up close, the muffled long-distance
@@ -251,15 +251,15 @@ void Game::enemyShotSound(const Enemy& enemy) {
     double d = std::hypot(enemy.x - player.x, enemy.y - player.y);
     bool far = d > bal::FAR_GUNFIRE_AT || !los(player.x, player.y, enemy.x, enemy.y);
     if (gunReport(GunClass::Rifle, enemy.x, enemy.y, true, (far ? 0.95 : 0.8) * bal::GUNSHOT_VOLUME,
-                  0.94 + rand.nextDouble() * 0.12, far)) {
+                  0.94 + fxRand.nextDouble() * 0.12, far)) {
         return;
     }
     SampleId id = far && audio.valid(sfx.rifleFar) ? sfx.rifleFar : sfx.rifle;
     if (!audio.valid(id)) {
-        audio.playTone(105 + rand.nextDouble() * 20, 95, 0.25 * std::max(0.1, 1 - d / 3000));
+        audio.playTone(105 + fxRand.nextDouble() * 20, 95, 0.25 * std::max(0.1, 1 - d / 3000));
         return;
     }
-    playAt(id, enemy.x, enemy.y, (far ? 0.95 : 0.8) * bal::GUNSHOT_VOLUME, bal::GUNFIRE_RANGE, 0.9 + rand.nextDouble() * 0.12);
+    playAt(id, enemy.x, enemy.y, (far ? 0.95 : 0.8) * bal::GUNSHOT_VOLUME, bal::GUNFIRE_RANGE, 0.9 + fxRand.nextDouble() * 0.12);
 }
 
 void Game::clickSound() {
@@ -272,19 +272,19 @@ void Game::clickSound() {
 
 void Game::kickSound(double x, double y) {
     if (audio.valid(sfx.doorKick)) {
-        playAt(sfx.doorKick, x, y, 1.0, 2000, 0.9 + rand.nextDouble() * 0.1);
+        playAt(sfx.doorKick, x, y, 1.0, 2000, 0.9 + fxRand.nextDouble() * 0.1);
         return;
     }
-    audio.playTone(70 + rand.nextDouble() * 15, 160, 0.9);
-    audio.playTone(300 + rand.nextDouble() * 60, 90, 0.35, 30);
+    audio.playTone(70 + fxRand.nextDouble() * 15, 160, 0.9);
+    audio.playTone(300 + fxRand.nextDouble() * 60, 90, 0.35, 30);
 }
 
 void Game::shellInSound() {
     if (audio.valid(sfx.shotgunShell)) {
-        playLocal(sfx.shotgunShell, 0.8, 0.96 + rand.nextDouble() * 0.08);
+        playLocal(sfx.shotgunShell, 0.8, 0.96 + fxRand.nextDouble() * 0.08);
         return;
     }
-    audio.playTone(540 + rand.nextDouble() * 60, 40, 0.18);
+    audio.playTone(540 + fxRand.nextDouble() * 60, 40, 0.18);
     audio.playTone(260, 60, 0.2, 60);
 }
 
@@ -297,7 +297,7 @@ void Game::reloadSound() {
     const loadout::GunStyle st = wdef().style;
     if ((st == loadout::GunStyle::Pistol || st == loadout::GunStyle::MachinePistol || st == loadout::GunStyle::Smg) &&
         audio.valid(sfx.reloadPistol)) {
-        playLocal(sfx.reloadPistol, 0.8, 0.97 + rand.nextDouble() * 0.06);
+        playLocal(sfx.reloadPistol, 0.8, 0.97 + fxRand.nextDouble() * 0.06);
         return;
     }
     if (audio.hasReload()) {
@@ -342,7 +342,7 @@ void Game::playerStepSound(double volumeScale) {
     // Crouching is soft and low, walking normal, sprinting hard and a touch higher; the surface scales it.
     double vol = player.crouched ? 0.07 : player.sprinting ? 0.3 : 0.15;
     vol *= surfaceLoudness(s) * volumeScale;
-    const double pitch = (player.crouched ? 0.9 : player.sprinting ? 1.06 : 1.0) + rand.nextDouble() * 0.12;
+    const double pitch = (player.crouched ? 0.9 : player.sprinting ? 1.06 : 1.0) + fxRand.nextDouble() * 0.12;
     playLocal(pick(stepBank(sfx.stepsOn, sfx.steps, s)), vol, pitch);
 }
 
@@ -357,7 +357,7 @@ void Game::enemyStepSound(const Enemy& enemy) {
     stepsInWindow++;
     const Surface s = surfaceAt(enemy.x, enemy.y);
     playAt(pick(stepBank(sfx.stepsOn, sfx.steps, s)), enemy.x, enemy.y, vol * surfaceLoudness(s), range,
-           0.9 + rand.nextDouble() * 0.2);
+           0.9 + fxRand.nextDouble() * 0.2);
 }
 
 // Central cap on concurrent enemy voices (see VoiceLimiter): closer and more
@@ -413,7 +413,7 @@ void Game::radioChatter(const Enemy& receiver, Voice line) {
 
 void Game::explosionSound(double x, double y) {
     if (audio.valid(sfx.explosion)) {
-        playAt(sfx.explosion, x, y, 1.0, 6000, 0.9 + rand.nextDouble() * 0.15);
+        playAt(sfx.explosion, x, y, 1.0, 6000, 0.9 + fxRand.nextDouble() * 0.15);
         return;
     }
     audio.playTone(45, 400, 1.0);

@@ -1221,7 +1221,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
         return;
     }
     if (e.voiceCd <= 0.5 && rand.nextDouble() < 0.75) {
-        enemyCry(e, sfx.pain, false, 0.85, 1200, 0.95 + rand.nextDouble() * 0.1);
+        enemyCry(e, sfx.pain, false, 0.85, 1200, 0.95 + fxRand.nextDouble() * 0.1);
         e.voiceCd = std::max(e.voiceCd, 0.8);
     }
     // Being shot is credible evidence: they know the rough direction.
@@ -1295,7 +1295,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
     if (killFeed.size() > 4) {
         killFeed.erase(killFeed.begin());
     }
-    enemyCry(enemy, sfx.death, true, 0.9, 1400, 0.95 + rand.nextDouble() * 0.1);
+    enemyCry(enemy, sfx.death, true, 0.9, 1400, 0.95 + fxRand.nextDouble() * 0.1);
     emitSound(enemy.x, enemy.y, bal::NOISE_ENEMY_DEATH, sound::Category::Voice, enemy.id);
 
     // Anyone right next to the victim (whatever killed him, seen or not) is alerted at once to the spot.

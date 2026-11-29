@@ -60,7 +60,7 @@ Screenshot and testing flags skip the menu:
 |---|---|
 | `--screenshot out.png [--frames N]` | Render N frames without input, save the last one, print CPU time per frame, exit |
 | `--layout N` | 0 compound, 1 warehouse, 2 office, 3 town, 4 harbor, 5 estate, 6 refinery, 7 border, 8 complex |
-| `--seed N` | Reproducible map and AI randomness |
+| `--seed N` | Reproducible map and AI randomness: the same seed plays out the same with or without sound, and with gore on or off |
 | `--yaw RAD`, `--frame-enemy`, `--fit-suppressor`, `--outside`, `--menu` | Camera / scene setup for screenshots |
 | `--classic` | Draw the world with the old CPU raycaster instead of the 3D renderer |
 
@@ -595,7 +595,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.6.0
+version 12.6.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

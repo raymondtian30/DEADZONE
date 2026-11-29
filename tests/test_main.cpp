@@ -14615,3 +14615,55 @@ TEST(retry_and_next_map_do_not_pin_the_random_map_choice) {
     CHECK(t.game.playedLayout() == 3);
     CHECK(t.game.chosenLayout() == -1);   // pause RESTART and later rounds still roll a random layout
 }
+
+// ---- one seed, one game: sound and gore never move the gameplay random stream (#220) ----
+
+namespace {
+std::vector<double> playedOut(bool sound, bool gore, uint64_t& nextRand) {
+    GameTest t(-1, 11, false, sound);
+    t.setGore(gore);
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.addEnemy(1500, 1800, cfg::kPi, bal::Personality::Aggressive);     // in front, facing you: a firefight
+    t.addEnemy(1700, 1650, cfg::kPi, bal::Personality::Cautious);
+    t.addEnemy(1700, 1950, cfg::kPi, bal::Personality::Aggressive);
+    // Fire on fixed frames (the fire delay is wall-clock time, which would make the runs differ by machine speed).
+    InputState fire;
+    fire.fireHeld = true;
+    int frame = 0;
+    t.game.pressTrigger();
+    t.run(2.0, fire, [&] {
+        if (++frame % 6 == 0) t.readyGun();
+        else t.holdGun();
+    });
+    t.game.releaseTrigger();
+    t.run(4.0);
+    // The other sounds: a melee swing, a door kick, a frag going off.
+    t.game.meleeKey();
+    t.run(1.0);
+    t.game.kickDoor();
+    t.game.dropDemoGrenade();
+    t.run(4.0);
+    std::vector<double> v = {t.player().x, t.player().y, t.player().health, static_cast<double>(t.killCount())};
+    for (const Enemy& e : t.activeEnemies()) {
+        v.insert(v.end(), {e.x, e.y, e.health, static_cast<double>(e.aw.state), e.dead ? 1.0 : 0.0});
+    }
+    nextRand = t.peekRand();
+    return v;
+}
+} // namespace
+
+TEST(the_same_seed_plays_out_the_same_with_and_without_sound_or_gore) {
+    uint64_t rSilent = 0, rSound = 0, rNoGore = 0;
+    const std::vector<double> silent = playedOut(false, true, rSilent);
+    const std::vector<double> sound = playedOut(true, true, rSound);
+    const std::vector<double> noGore = playedOut(false, false, rNoGore);
+    // A real fight happened: someone was hit (the sound and blood paths ran).
+    bool hurt = silent[2] < 100;
+    for (size_t i = 4; i + 4 < silent.size(); i += 5) hurt = hurt || silent[i + 2] < 99 || silent[i + 4] > 0;
+    CHECK(hurt);
+    CHECK_MSG(silent == sound, "with sound the fight went differently (%zu vs %zu values)", silent.size(), sound.size());
+    CHECK(rSilent == rSound);
+    CHECK_MSG(silent == noGore, "with gore off the fight went differently");
+    CHECK(rSilent == rNoGore);
+}

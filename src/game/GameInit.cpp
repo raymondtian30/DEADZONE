@@ -11,6 +11,7 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     setSoldierModelDir(assetsDir);
     if (options.seed != 0) {
         rand.seed(options.seed);
+        fxRand.seed(options.seed ^ 0x5f3759df9e3779b9ull);
     }
     zbuffer.assign(NUM_RAYS, 999999);
     worldPx.assign(static_cast<size_t>(WIDTH) * HEIGHT, 0);

@@ -55,6 +55,8 @@ struct Audio::Impl {
     int rainFlip = 0;
 
     bool ready = false;
+    bool fakeLoaded = false;   // simulateLoadedForTest: ids without a device
+    int fakeCount = 0;
     std::string assetsDir;
     std::vector<Bank> banks;
     int missing = 0;
@@ -243,7 +245,14 @@ void makePool(std::vector<Sound>& voices, Sound s, int count) {
 
 } // namespace
 
+void Audio::simulateLoadedForTest() {
+    impl_->fakeLoaded = true;
+}
+
 SampleId Audio::loadSample(const std::string& relPath, int voices) {
+    if (impl_->fakeLoaded) {
+        return impl_->fakeCount++;
+    }
     if (!impl_->ready) {
         impl_->missing++;
         return -1;
@@ -288,11 +297,14 @@ bool Audio::hasFile(const std::string& relPath) const {
 }
 
 bool Audio::valid(SampleId id) const {
+    if (impl_->fakeLoaded) {
+        return id >= 0 && id < impl_->fakeCount;
+    }
     return impl_->ready && id >= 0 && id < static_cast<int>(impl_->banks.size());
 }
 
 void Audio::play(SampleId id, float volume, float pan, float pitch, bool muffled) {
-    if (!valid(id) || volume <= 0.003f) {
+    if (!valid(id) || volume <= 0.003f || impl_->fakeLoaded) {
         return;
     }
     Impl::Bank& bank = impl_->banks[static_cast<size_t>(id)];

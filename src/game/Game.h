@@ -1343,7 +1343,12 @@ private:
     Audio& audio;
     std::string assetsDir;
     GameOptions options;
-    Rng rand;
+    Rng rand;     // gameplay: everything that changes the simulation (spread, AI choices, map events ...)
+    // Presentation only: which sample plays and its pitch, synthesised tones, and visuals that hang on a setting
+    // (gore). Sound only draws when samples loaded, so on `rand` a seed played out differently with and without a
+    // sound device (#220). Nothing drawn from here may change the simulation. (Particles that always spawn, such as
+    // sparks, debris and smoke, still draw from `rand`: they run the same whatever the sound or settings.)
+    Rng fxRand;
     std::chrono::steady_clock::time_point startTime;
 
     Player player;
