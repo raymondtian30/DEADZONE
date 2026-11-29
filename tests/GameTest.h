@@ -282,7 +282,7 @@ struct GameTest {
         g.wallMat.assign(g.walls.size(), WallMat::Concrete);
         g.wallTint.assign(g.walls.size(), 0);
         g.wallHeight.assign(g.walls.size(), 1.0f);
-        for (size_t i = 0; i < heights.size(); i++) {
+        for (size_t i = 0; i < heights.size() && i < extraWalls.size(); i++) {   // one height per extra wall
             g.wallHeight[4 + i] = heights[i];
         }
         g.paint.assign(static_cast<size_t>(cfg::MAP_W / PAINT_CELL) * (cfg::MAP_H / PAINT_CELL), 0);
@@ -306,8 +306,8 @@ struct GameTest {
         g.stageStart.clear();
         g.enemyBullets.clear();
         g.nests.clear();
+        g.onMapBuilt();   // first: the wall grid must hold this map's walls before anything asks isFree (#197)
         g.resetHeli();
-        g.onMapBuilt();
         g.heliPads_.clear();  // hand-built scenarios use hover spots unless they explicitly build pads
     }
 
@@ -1023,7 +1023,22 @@ struct GameTest {
     std::vector<IRect>& walls() { return game.walls; }
     double meter() { return game.meterDb; }
     double planarSpeed() { return std::hypot(game.velX, game.velY); }
-    void rebuild() { game.onMapBuilt(); }
+    // After changing walls(): the per-wall arrays follow the wall list (a wall added without them is plain
+    // full-height concrete), then the map's caches are rebuilt.
+    void rebuild() {
+        const size_t n = game.walls.size();
+        game.wallMat.resize(n, WallMat::Concrete);
+        game.wallTint.resize(n, 0);
+        game.wallHeight.resize(n, 1.0f);
+        game.onMapBuilt();
+    }
+    void addWall(IRect r, WallMat m = WallMat::Concrete, float height = 1.0f) {
+        game.walls.push_back(r);
+        game.wallMat.push_back(m);
+        game.wallTint.push_back(0);
+        game.wallHeight.push_back(height);
+        rebuild();
+    }
     void refreshDoors() { game.rebuildDoorCache(); }
     const std::string& mapName() { return game.mapName; }
     double heardT() { return game.heardT; }
