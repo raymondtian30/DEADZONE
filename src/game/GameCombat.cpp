@@ -1168,8 +1168,9 @@ void Game::updateGame(double dt) {
     double look = filteredLook;
     double pitchMove = filteredPitch;
 
-    // Aiming slows the mouse in proportion to the zoom (sniper scopes most).
-    double sensScale = 1.0 - ads01 * (1.0 - std::max(0.18, wdef().adsFov / FOV));
+    // Aiming turns as much slower as the picture is zoomed: the ratio of the tangents of the half views, from the view
+    // actually shown (it blends hip to ADS and follows a scope's power step and the LPVO's setting) (#172).
+    double sensScale = std::tan(viewFov() / 2) / std::tan(FOV / 2);
     sensScale *= settings_.mouseSens * (1.0 + ads01 * (settings_.aimSens - 1.0));
     player.angle += look * MOUSE_SENS * sensScale;
     player.pitch += (settings_.invertY ? pitchMove : -pitchMove) * MOUSE_Y_SENS * sensScale;
