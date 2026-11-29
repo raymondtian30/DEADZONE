@@ -480,6 +480,9 @@ inline constexpr int XP_STAGE = 250;            // times the stage number (1, 2,
 inline constexpr int XP_EXTRACT = 1000;         // mission complete
 inline constexpr int XP_GHOST = 750;            // mission complete and the raid alarm never went off
 inline constexpr int XP_HELI = 300;             // the reinforcement helicopter shot down
+// ---- the jump (exact integration, the same at any frame rate) ----
+inline constexpr double JUMP_GRAVITY = 7.0;    // wall heights per second squared
+inline constexpr double JUMP_SPEED = 2.9416;   // apex 0.619 of a wall: what the old 60 FPS step reached (#168)
 // ---- frame time (Game::advance) ----
 inline constexpr double MAX_FRAME_TIME = 0.25;     // a longer stall (window drag, level load) is not caught up
 inline constexpr double MAX_SIM_STEP = 1.0 / 30;   // a longer frame runs in equal sub-steps no longer than this

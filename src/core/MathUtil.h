@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -72,4 +73,11 @@ inline uint32_t materialNoise(int x, int y) {
     n *= 0x45d9f3bu;
     n ^= n >> 16;
     return n;
+}
+
+// Fraction of the way to a target to move this frame, the same at any frame rate: `k` is the fraction per second
+// times 60, as in the old `std::min(1.0, dt * k)`, so at 60 FPS it eases exactly as that did (#168).
+inline double ease60(double dt, double k) {
+    const double perFrame = std::min(k / 60.0, 0.999999);
+    return 1.0 - std::pow(1.0 - perFrame, dt * 60.0);
 }

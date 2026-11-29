@@ -14749,3 +14749,90 @@ TEST(the_first_frame_of_a_new_level_does_not_run_the_load_time) {
     t.game.advance(0.25);   // the frame that included building the level
     CHECK_MSG(t.simTime() - t0 < 1.0 / 60 + 1e-9, "ran %.3f s", t.simTime() - t0);
 }
+
+// ---- movement feels the same at any frame rate (#168) ----
+
+namespace {
+// Runs `seconds` of updateGame at `fps` with input `in`.
+void runAt(GameTest& t, int fps, double seconds, const InputState& in) {
+    t.game.setInput(in);
+    const int frames = static_cast<int>(std::lround(seconds * fps));
+    for (int i = 0; i < frames; i++) t.game.updateGame(1.0 / fps);
+}
+} // namespace
+
+TEST(speeding_up_and_slowing_down_take_the_same_time_at_any_frame_rate) {
+    // Speed 0.1 s after starting to walk, and 0.1 s after letting go: these are where the easing shows (the distance
+    // over a start and stop hides it, the faster start and the faster stop cancel out).
+    auto speeds = [](int fps, double& afterStop) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        InputState fwd;
+        fwd.forward = true;
+        runAt(t, fps, 0.1, fwd);
+        const double up = t.planarSpeed();
+        runAt(t, fps, 0.5, fwd);
+        runAt(t, fps, 0.1, {});
+        afterStop = t.planarSpeed();
+        return up;
+    };
+    double s30 = 0, s60 = 0, s144 = 0;
+    const double u30 = speeds(30, s30), u60 = speeds(60, s60), u144 = speeds(120, s144);
+    CHECK_MSG(std::fabs(u30 - u60) < 0.01 * u60 && std::fabs(u144 - u60) < 0.01 * u60, "speeding up: %.2f / %.2f / %.2f", u30, u60, u144);
+    CHECK_MSG(std::fabs(s30 - s60) < 0.02 * s60 + 0.5 && std::fabs(s144 - s60) < 0.02 * s60 + 0.5, "slowing down: %.2f / %.2f / %.2f",
+              s30, s60, s144);
+}
+
+TEST(a_jump_peaks_at_the_same_height_at_any_frame_rate) {
+    auto apex = [](int fps) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        t.game.jump();
+        double top = 0;
+        for (int i = 0; i < fps * 2; i++) {
+            t.game.updateGame(1.0 / fps);
+            top = std::max(top, t.player().jumpH);
+        }
+        return top;
+    };
+    const double a20 = apex(20), a60 = apex(60), a240 = apex(240);
+    CHECK_MSG(std::fabs(a20 - a240) < 0.005, "apex %.4f at 20 fps, %.4f at 240 fps", a20, a240);
+    CHECK_MSG(std::fabs(a60 - 0.619) < 0.003, "apex %.4f at 60 fps (it was 0.619)", a60);
+    CHECK(a20 + 0.01 > bal::PERCH_MAX);   // the tallest props can still be climbed, even sampled at a coarse step
+}
+
+TEST(lean_and_crouch_ease_the_same_at_any_frame_rate_and_unchanged_at_60) {
+    auto after = [](int fps, double& crouch) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        InputState in;
+        in.leanLeft = true;
+        in.crouch = true;
+        runAt(t, fps, 0.25, in);
+        crouch = t.player().crouchAmount;
+        return std::fabs(t.player().lean);
+    };
+    double c20 = 0, c60 = 0, c144 = 0;
+    const double l20 = after(20, c20), l60 = after(60, c60), l144 = after(144, c144);
+    CHECK_MSG(std::fabs(l20 - l60) < 0.01 * l60 && std::fabs(l144 - l60) < 0.01 * l60, "lean %.4f / %.4f / %.4f", l20, l60, l144);
+    CHECK_MSG(std::fabs(c20 - c60) < 0.01 * c60 && std::fabs(c144 - c60) < 0.01 * c60, "crouch %.4f / %.4f / %.4f", c20, c60, c144);
+    CHECK_MSG(std::fabs(c60 - (1 - std::pow(1 - 12.0 / 60, 15))) < 1e-9, "crouch at 60 fps %.6f changed", c60);
+}
+
+TEST(aiming_down_sights_eases_in_the_same_at_any_frame_rate) {
+    auto adsAfter = [](int fps) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        InputState aim;
+        aim.aimHeld = true;
+        runAt(t, fps, 0.1, aim);
+        return t.adsNow();
+    };
+    const double a30 = adsAfter(30), a60 = adsAfter(60), a144 = adsAfter(120);
+    CHECK(a60 > 0.05 && a60 < 0.95);   // mid-way: where the easing shows
+    CHECK_MSG(std::fabs(a30 - a60) < 0.01 && std::fabs(a144 - a60) < 0.01, "ads %.4f / %.4f / %.4f", a30, a60, a144);
+}
