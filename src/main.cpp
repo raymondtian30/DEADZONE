@@ -205,7 +205,10 @@ int main(int argc, char** argv) {
                 perf::reset();
             }
             const auto t0 = std::chrono::steady_clock::now();
-            const double dt = scripted && launch.fixedStep ? 1.0 / 60.0 : std::min(0.05, static_cast<double>(GetFrameTime()));
+            // Real frame time: Game::advance sub-steps a long frame (and drops a stall past bal::MAX_FRAME_TIME).
+            // (Captures keep the old 50 ms cap, so frame-counted screenshots stay steady on a busy machine.)
+            const double dt = scripted && launch.fixedStep ? 1.0 / 60.0
+                    : std::min(scripted ? 0.05 : bal::MAX_FRAME_TIME, static_cast<double>(GetFrameTime()));
             menuTime += dt;
 
             switch (screen) {
@@ -264,7 +267,7 @@ int main(int argc, char** argv) {
                     if (scripted) launch.frameInput(game, frame);
                     {
                         PERF_SCOPE("updateGame");
-                        game.updateGame(dt);
+                        game.advance(dt);
                     }
                     if (!scripted && game.debriefReady()) {
                         game.saveProfile();

@@ -76,7 +76,7 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
             handleActionKeys(game_, [&](settings::Action a) { return frame.pressed[a]; },
                              frame.released[settings::ACT_FIRE]);
             game_.addMouseLook(frame.lookX, frame.lookY);
-            game_.updateGame(std::min(.05f, frame.dt));
+            game_.advance(frame.dt);   // sub-stepped: a low frame rate keeps real time (#198)
             if (game_.debriefReady()) {
                 game_.saveProfile();
                 debrief_.open();

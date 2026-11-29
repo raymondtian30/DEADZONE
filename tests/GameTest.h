@@ -20,10 +20,14 @@ struct GameTest {
     }
 
     explicit GameTest(int layout = -1, uint64_t seed = 1, bool enemies = false)
-        : game(audio, "assets", options(layout, seed, enemies)) {}
+        : game(audio, "assets", options(layout, seed, enemies)) {
+        game.freshLevel_ = false;   // tests time their frames from here (a real load clamps its first frame)
+    }
     // `fakeAudio`: every sample counts as loaded (Audio::simulateLoadedForTest), as for a player with sound.
     GameTest(int layout, uint64_t seed, bool enemies, bool fakeAudio)
-        : game(fakeAudio ? simulated(audio) : audio, "assets", options(layout, seed, enemies)) {}
+        : game(fakeAudio ? simulated(audio) : audio, "assets", options(layout, seed, enemies)) {
+        game.freshLevel_ = false;
+    }
     static Audio& simulated(Audio& a) {
         a.simulateLoadedForTest();
         return a;
@@ -744,6 +748,8 @@ struct GameTest {
     void readyGun() { game.lastShot = -10; }   // the fire delay is wall-clock: skip it
     void holdGun() { game.lastShot = 1e18; }
     int shotsFired() const { return game.shotsFired; }
+    double simTime() const { return game.timeNow; }
+    size_t liveGrenades() const { return game.grenades.size(); }
     int shotsHit() const { return game.shotsHit; }   // ... or keep it closed (frame-timed fire in tests)
     void clearHudMsg() { game.hudMsgT = 0; }
     double viewPump() { return game.viewmodelParams().pump; }

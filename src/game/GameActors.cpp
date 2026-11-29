@@ -73,8 +73,10 @@ void Game::spawnEnemyPatrols() {
 // ============================================================
 
 void Game::updateEnemies(double dt) {
-    pathBudget = bal::PATHS_PER_FRAME;
-    longPathBudget = 1;
+    if (subStep_ == 0) {
+        pathBudget = bal::PATHS_PER_FRAME;   // per rendered frame, however many sub-steps it runs
+        longPathBudget = 1;
+    }
     spawnGraceT = std::max(0.0, spawnGraceT - dt);
     voiceGlobalCd = std::max(0.0, voiceGlobalCd - dt);
     voiceLimiter.update(dt);
