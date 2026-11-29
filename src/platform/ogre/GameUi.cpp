@@ -8,6 +8,7 @@ namespace platform {
 GameUi::GameUi(Audio& audio, Game& game, const GameLaunch& launch)
     : audio_(audio), game_(game), screen_(launch.initialScreen()) {
     launch.prepare(game_, menu_, bag_);
+    loadingShot_ = launch.loadingCapture();
     if (screen_ == Screen::Debrief) debrief_.open(true);   // a capture of the report: the bar already full
 }
 
@@ -29,8 +30,10 @@ void GameUi::advanceCapture(const GameLaunch& launch, int frame, double dt) {
 }
 
 void GameUi::draw(Canvas& canvas) {
-    if (screen_ == Screen::Menu) menu_.draw(canvas, time_, game_.profile(), game_);
-    else {
+    if (screen_ == Screen::Menu) {
+        menu_.draw(canvas, time_, game_.profile(), game_);
+        if (pendingLoad_ != MenuLoad::None || loadingShot_) drawLoadingOverlay(canvas, menu_.selectedMapName());
+    } else {
         if (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused) game_.drawHUD(canvas, true);
         if (screen_ == Screen::Paused) pause_.draw(canvas, game_.currentMapName());
         if (screen_ == Screen::Debrief) debrief_.draw(canvas, game_);
@@ -63,6 +66,11 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
     MenuAction action = MenuAction::None;
     switch (screen_) {
     case Screen::Menu:
+        if (pendingLoad_ != MenuLoad::None) {
+            // The LOADING frame is on screen: build now.
+            if (runMenuLoad(game_, menu_.layout(), menu_.environment(), menu_.loadout(), pendingLoad_)) screen_ = Screen::Playing;
+            return true;
+        }
         action = menu_.update(game_.profile());
         break;
     case Screen::Playing:
@@ -88,7 +96,7 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
         const MenuAction a = debrief_.update(frame.dt);
         if (a == MenuAction::MainMenu) {
             game_.saveProfile();
-            game_.newLevel(menu_.layout());
+            pendingLoad_ = MenuLoad::Backdrop;   // built behind a LOADING frame
             menu_.openTab(0);
             screen_ = Screen::Menu;
         } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
@@ -134,17 +142,19 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
     if (action == MenuAction::MainMenu || action == MenuAction::Loadout) {
         if (action == MenuAction::MainMenu) {
             game_.saveProfile();
-            game_.newLevel(menu_.layout());
+            pendingLoad_ = MenuLoad::Backdrop;   // built behind a LOADING frame
         }
         menu_.openTab(action == MenuAction::Loadout ? 1 : 0);
         screen_ = Screen::Menu;
     }
-    if (action == MenuAction::Play || action == MenuAction::SelectionChanged) {
-        game_.setLoadout(menu_.loadout());
-        game_.setEnvChoice(menu_.environment());
-        game_.newLevel(menu_.layout());
-        if (action == MenuAction::Play) screen_ = Screen::Playing;
+    if (action == MenuAction::SelectionChanged) {
+        menuSelectionChanged(game_, menu_.layout(), menu_.environment(), menu_.loadout(), preview_, pendingLoad_);
     }
+    if (action == MenuAction::Play && menuPlay(game_, menu_.layout(), menu_.environment(), menu_.loadout(), preview_, pendingLoad_)) {
+        screen_ = Screen::Playing;
+    }
+    // (After the actions: a PLAY on the frame the wait runs out has already cancelled it.)
+    if (screen_ == Screen::Menu && preview_.due(frame.dt) && pendingLoad_ == MenuLoad::None) pendingLoad_ = MenuLoad::Backdrop;
     if (action == MenuAction::ProfileChanged) game_.saveProfile();
     return action != MenuAction::Quit;
 }

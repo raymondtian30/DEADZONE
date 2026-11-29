@@ -31,6 +31,7 @@ public:
     void draw(Canvas& g, double time, const Profile& profile, const Game& game) const;
     // -1 = random, otherwise a MapGenerator layout index.
     int layout() const { return selected_ - 1; }
+    const std::string& selectedMapName() const;
     const loadout::Loadout& loadout() const { return kit_; }
     // -1 fields mean random.
     env::Setting environment() const {
@@ -179,6 +180,9 @@ private:
     int itemAt(double mx, double my) const;
     int hover_ = 0;
 };
+
+// "LOADING <MAP>" over whatever is on screen, drawn the frame before a level is built (#202).
+void drawLoadingOverlay(Canvas& g, const std::string& mapName);
 
 // After-action report: opens when a mission is won or the player dies (Game::debriefReady). Shows the result, the
 // mission's numbers, money by source, experience and the rank bar (with what a rank up unlocked). CONTINUE goes

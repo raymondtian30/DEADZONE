@@ -31,6 +31,9 @@ private:
     Screen screen_, settingsFrom_ = Screen::Menu;
     PauseMenu pause_;
     DebriefMenu debrief_;
+    BackdropPreview preview_;                    // a change of map waits until browsing stops (#202)
+    MenuLoad pendingLoad_ = MenuLoad::None;      // built next frame, after a LOADING frame
+    bool loadingShot_ = false;                   // --loading capture
     SettingsMenu settings_;
     InventoryScreen inventory_;
     inv::Bag bag_;

@@ -75,6 +75,9 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             unlockAll = true;
         } else if (std::strcmp(argv[i], "--locked") == 0) {
             lockedShot = true;
+        } else if (std::strcmp(argv[i], "--loading") == 0) {
+            loadingShot = true;
+            menuShot = true;
         } else if (std::strcmp(argv[i], "--debrief") == 0) {
             debriefShot = 1;
         } else if (std::strcmp(argv[i], "--debrief-dead") == 0) {
@@ -369,5 +372,44 @@ void GameLaunch::frameInput(Game& game, int frame) const {
     if (airShot >= 0) {
         game.setAirForShot(airShot);
     }
+}
+
+void menuSelectionChanged(Game& game, int layout, const env::Setting& sky, const loadout::Loadout& kit,
+                          BackdropPreview& preview, MenuLoad& pending) {
+    game.setLoadout(kit);
+    if (layout != game.chosenLayout()) {
+        preview.mapChanged();   // rebuilt once browsing stops
+        return;
+    }
+    preview.cancel();   // back on the map already shown (or a sky pill): nothing to rebuild
+    if (!game.sameEnvironment(sky)) {
+        pending = MenuLoad::Relight;   // same map, new sky: relit (shading follows the sun), not regenerated
+    }
+}
+
+bool menuPlay(Game& game, int layout, const env::Setting& sky, const loadout::Loadout& kit, BackdropPreview& preview,
+              MenuLoad& pending) {
+    if (!preview.pending() && pending == MenuLoad::None && game.levelReusable(layout, sky)) {
+        game.startRoundOnThisLevel(kit);   // the level on screen is the one played
+        return true;
+    }
+    preview.cancel();
+    pending = MenuLoad::Play;
+    return false;
+}
+
+bool runMenuLoad(Game& game, int layout, const env::Setting& sky, const loadout::Loadout& kit, MenuLoad& pending) {
+    const MenuLoad what = pending;
+    pending = MenuLoad::None;
+    if (what == MenuLoad::Relight) {
+        game.changeEnvironment(sky);
+        return false;
+    }
+    if (what == MenuLoad::Backdrop || what == MenuLoad::Play) {
+        game.setLoadout(kit);
+        game.setEnvChoice(sky);
+        game.newLevel(layout);
+    }
+    return what == MenuLoad::Play;
 }
 } // namespace platform

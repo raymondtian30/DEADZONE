@@ -40,6 +40,7 @@ double Game::nowSec() const {
 void Game::loadLevel(int layout) {
     MapLayout level = MapGenerator::generate(rand, layout);
     freshLevel_ = true;
+    levelPlayed_ = false;
     mapName = level.name;
     playedLayout_ = level.layout;
     transits.clear();
@@ -751,6 +752,36 @@ void Game::toggleNvg() {
 
 // Settles this map's time and weather (resolving "random"), then resets
 // the weather effects and the rain loop.
+void Game::resetWeatherFx() {
+    flashLevel = 0;
+    reflashT = 0;
+    thunderMaskT = 0;
+    thunders.clear();
+    nextBolt = 4 + 6 * 0.5;
+}
+
+void Game::changeEnvironment(const env::Setting& s) {
+    envChoice = s;
+    if (curLevel != 0) {   // (the menu's backdrop is always on the ground floor; anything else gets a clean build)
+        newLevel(options.layout);
+        return;
+    }
+    applyEnvironment();
+    // Every floor's lamps and baked shading follow the new sun, as loadLevel builds them.
+    if (levels.size() > 1) {
+        LevelData ground;
+        stashInto(ground);
+        for (size_t i = 1; i < levels.size(); i++) {
+            restoreFrom(levels[i]);
+            buildShading();
+            stashInto(levels[i]);
+        }
+        restoreFrom(ground);
+    }
+    buildShading();
+    belowLevel = -1;   // the floor seen down a stairwell is rebuilt with the new lamps
+}
+
 void Game::applyEnvironment() {
     envResolved = envChoice;
     if (envResolved.time < 0) {
@@ -761,11 +792,7 @@ void Game::applyEnvironment() {
         envResolved.weather = r < 0.4 ? env::CLEAR : r < 0.65 ? env::RAIN : r < 0.8 ? env::STORM : env::FOG;
     }
     envLook = env::look(envResolved);
-    flashLevel = 0;
-    reflashT = 0;
-    thunderMaskT = 0;
-    thunders.clear();
-    nextBolt = 4 + 6 * 0.5;
+    resetWeatherFx();
     audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume));
 }
 

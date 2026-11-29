@@ -15101,3 +15101,56 @@ TEST(no_gun_fires_faster_than_one_round_per_simulation_step) {
                   "%s: %.3f s", loadout::def(w).name, loadout::def(w).fireDelay);
     }
 }
+
+// ---- the main menu does not rebuild the level for a new sky, and PLAY keeps the level it shows (#202) ----
+
+TEST(a_new_time_or_weather_relights_the_level_without_rebuilding_it) {
+    GameTest t(1, 5, true);   // WAREHOUSE: a ground floor and floors above and below
+    CHECK(t.levelCount() > 1);
+    t.game.changeEnvironment({0, 0});   // day, clear
+    const std::string name = t.mapName();
+    const std::vector<IRect> walls = t.walls();
+    const size_t enemies = t.activeEnemies().size();
+    std::vector<size_t> fWalls, fEnemies, fLights;
+    for (size_t i = 1; i < t.levelCount(); i++) {
+        fWalls.push_back(t.stashedWalls(i));
+        fEnemies.push_back(t.stashedEnemies(i));
+        fLights.push_back(t.stashedLights(i));
+    }
+    const std::vector<uint8_t> dayShade = t.shadeGrid();
+    t.game.changeEnvironment({1, 0});   // dusk: a low sun, long shadows
+    CHECK(t.envNow().time == 1 && t.envNow().weather == 0);
+    bool same = t.walls().size() == walls.size();
+    for (size_t i = 0; same && i < walls.size(); i++) {
+        same = t.walls()[i].x == walls[i].x && t.walls()[i].y == walls[i].y && t.walls()[i].width == walls[i].width;
+    }
+    CHECK(same && t.mapName() == name && t.activeEnemies().size() == enemies);
+    for (size_t i = 1; i < t.levelCount(); i++) {   // every other floor came back whole from the stash
+        CHECK(t.stashedWalls(i) == fWalls[i - 1] && t.stashedEnemies(i) == fEnemies[i - 1] && t.stashedLights(i) == fLights[i - 1]);
+    }
+    CHECK(t.shadeGrid() != dayShade);   // the shadows moved with the sun
+}
+
+TEST(play_keeps_the_backdrop_level_and_starts_a_fresh_round_on_it) {
+    GameTest t(3, 5, true);   // TOWN, as the menu built it
+    const env::Setting sky{1, 0};
+    t.game.changeEnvironment(sky);
+    CHECK(t.game.levelReusable(3, sky));
+    CHECK(!t.game.levelReusable(4, sky));                // another map was picked
+    CHECK(!t.game.levelReusable(3, env::Setting{2, 0}));  // another sky was picked
+    const uint64_t sig = t.worldSig();
+    const size_t enemies = t.activeEnemies().size();
+    CHECK(enemies > 0);
+    loadout::Loadout k;
+    k.primary = loadout::MP7;
+    t.game.startRoundOnThisLevel(k);
+    CHECK(t.worldSig() == sig);                          // the same map
+    CHECK(t.activeEnemies().size() == enemies);          // a full garrison, not added to the old one
+    CHECK(t.player().health == 100 && t.game.currentLoadout().primary == loadout::MP7);
+    CHECK(t.game.missionStats().xp == 0 && t.game.missionStats().moneyTotal() == 0);
+    t.run(0.1);
+    CHECK(!t.game.levelReusable(3, sky));                // played: the next PLAY builds afresh
+    t.game.newLevel(3);
+    CHECK(t.game.levelReusable(3, sky));
+}
+

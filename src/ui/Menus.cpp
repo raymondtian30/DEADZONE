@@ -3019,3 +3019,17 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
         button(g, debButtonX(i), kDebButtonY, kDebItems[i], i == hover_, i == hover_, kDebButtonW);
     }
 }
+
+const std::string& MainMenu::selectedMapName() const {
+    static const std::string kNone;
+    return selected_ >= 0 && selected_ < static_cast<int>(cards_.size()) ? cards_[static_cast<size_t>(selected_)].name : kNone;
+}
+
+void drawLoadingOverlay(Canvas& g, const std::string& mapName) {
+    g.setColor(RGBA(0, 0, 0, 170));
+    g.fillRect(0, 0, WIDTH, HEIGHT);
+    panel(g, WIDTH / 2.0 - 180, HEIGHT / 2.0 - 40, 360, 80, 16, 220);
+    g.setFont(22, true);
+    g.setColor(pal::White);
+    centered(g, "LOADING  " + mapName, WIDTH / 2.0, HEIGHT / 2.0 + 8);
+}
