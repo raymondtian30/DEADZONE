@@ -1341,12 +1341,16 @@ private:
     double viewmodelDrop() const;
     // What drawViewmodel draws: the gun built for this moment, its pose, camera and light.
     struct ViewmodelSetup {
-        gunmodel::Result gun;
+        // The cached build, shared: a frame holds it without copying (it was 8.4 MB a frame, #204); a rebuild swaps
+        // in a new one, so a worker still rasterising the old frame keeps a whole model.
+        std::shared_ptr<const gunmodel::Result> gun;
         m3::Xform xf;
         m3::Camera cam;
         m3::Light light;
     };
     ViewmodelSetup viewmodelSetup() const;
+    // The gun in hand (rebuilt when its parts change). The reference is valid until the next heldGun() or
+    // viewmodelSetup() call, which may swap in a new build; hold ViewmodelSetup::gun to keep one longer.
     const gunmodel::Result& heldGun() const;
     // ---- GameGunRender.cpp ----
     // The gun in hand rasterised ahead of drawViewmodel, while the GPU draws the world (see prepareViewmodel).
@@ -1562,7 +1566,7 @@ private:
     SmoothGovernor smoothGov_;   // edge smoothing of the GPU world (core/Smoothing.h)
     mutable double closeDetailDist_ = 1e18;
     // The held gun's last build and the parameters it was built from (heldGun, GameViewmodel.cpp).
-    mutable gunmodel::Result heldGun_;
+    mutable std::shared_ptr<const gunmodel::Result> heldGun_ = std::make_shared<const gunmodel::Result>();
     mutable std::vector<uint8_t> heldGunKey_, gunKeyScratch_;
     mutable heldgun::Mesh heldMesh_;          // heldGun_ as GPU triangles (C06c: rebuilt with it)
     mutable bool heldMeshValid_ = false;
