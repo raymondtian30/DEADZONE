@@ -334,7 +334,7 @@ void Game::updateStairs(double dt) {
     if (on < 0) {
         onStairs = false;
         stairT = 0;
-        stairRise -= stairRise * std::min(1.0, dt * 12.0);
+        stairRise -= stairRise * ease60(dt, 12.0);
         return;
     }
     stairT += dt;

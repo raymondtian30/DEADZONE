@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v12.6.4: movement easing and the jump arc are the same at any frame rate (#168).
 - v12.6.3: the game keeps real time below 20 FPS: long frames run in equal sub-steps (#198).
 - v12.6.2: lock labels on small menu cells sit on an opaque pill (no garbled text).
 - v12.6.1: one seed plays out the same with or without sound and with gore on or off: sound and gore draws use `Game::fxRand` (#220).

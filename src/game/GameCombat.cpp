@@ -752,7 +752,7 @@ void Game::jump() {
             || player.crouched) {
         return;
     }
-    player.jumpV = 3.0;
+    player.jumpV = bal::JUMP_SPEED;
     player.jumpH += 0.001;   // from the ground or from the top of a prop
     playerNoise(52, sound::Category::Footstep, "JUMP");
 }
@@ -1206,10 +1206,10 @@ void Game::updateGame(double dt) {
 
     // player.lean: -1 = full lean LEFT (Q), +1 = full lean RIGHT (E).
     double leanTarget = (input.leanRight ? 1 : 0) - (input.leanLeft ? 1 : 0);
-    player.lean += (leanTarget - player.lean) * std::min(1.0, dt * 12);
+    player.lean += (leanTarget - player.lean) * ease60(dt, 12);
 
     double crouchTarget = player.crouched ? 1 : 0;
-    player.crouchAmount += (crouchTarget - player.crouchAmount) * std::min(1.0, dt * 12);
+    player.crouchAmount += (crouchTarget - player.crouchAmount) * ease60(dt, 12);
 
     // ---- movement ----
     double moveX = 0;
@@ -1252,7 +1252,7 @@ void Game::updateGame(double dt) {
 
     // Both axes use targetSpeed. (The Java build used the walk speed for Y,
     // so sprint / crouch / ADS speed only applied along the X axis.)
-    double accel = std::min(1.0, dt * 14);
+    double accel = ease60(dt, 14);
     velX += (moveX * targetSpeed - velX) * accel;
     velY += (moveY * targetSpeed - velY) * accel;
 
@@ -1315,10 +1315,14 @@ void Game::updateGame(double dt) {
         if (player.jumpV == 0 && player.jumpH > support && player.jumpH <= support + bal::STEP_UP + 1e-6) {
             player.jumpH = support;   // walking down a low step: no fall, no landing
         } else if (player.jumpV > 0 || player.jumpH > support + 1e-6) {
-            player.jumpV -= 7.0 * dt;
-            player.jumpH += player.jumpV * dt;
+            // Exact under constant gravity, so the arc (and the height you reach) is the same at any frame rate.
+            const double vBefore = player.jumpV, hBefore = player.jumpH;
+            player.jumpH += player.jumpV * dt - 0.5 * bal::JUMP_GRAVITY * dt * dt;
+            player.jumpV -= bal::JUMP_GRAVITY * dt;
             if (player.jumpV <= 0 && player.jumpH <= support) {
-                const double impact = -player.jumpV;
+                // The speed at the moment the feet met the support, not at the end of the step that went past it.
+                const double impact = std::sqrt(std::max(0.0, vBefore * vBefore
+                                                                  + 2 * bal::JUMP_GRAVITY * std::max(0.0, hBefore - support)));
                 player.jumpH = support;
                 player.jumpV = 0;
                 // A storey's drop out of a window hurts (about a third of your health); jumping off a ledge, a hill or
@@ -1437,7 +1441,7 @@ void Game::updateGame(double dt) {
     if (boltCycling() && boltT > 0) {
         adsTarget = 0;   // the eye comes off the scope to work the bolt, and goes back once it is home
     }
-    ads01 += (adsTarget - ads01) * std::min(1.0, dt * 10 * wdef().adsSpeed);
+    ads01 += (adsTarget - ads01) * ease60(dt, 10 * wdef().adsSpeed);
     if (std::fabs(adsTarget - ads01) < 0.002) {
         ads01 = adsTarget;
     }
@@ -3200,7 +3204,7 @@ double Game::boltBack() const {
 // Recoil, ejected shell, procedural bob and sway.
 void Game::updateViewmodel(double dt) {
     muzzle = std::max(0.0, muzzle - dt * 6.0);
-    equipAnim += ((utilEquipped || medEquipped || meleeEquipped ? 1.0 : 0.0) - equipAnim) * std::min(1.0, dt * 10.0);
+    equipAnim += ((utilEquipped || medEquipped || meleeEquipped ? 1.0 : 0.0) - equipAnim) * ease60(dt, 10.0);
     if (gDown) {
         gDownT += dt;
     }
@@ -3249,7 +3253,7 @@ void Game::updateViewmodel(double dt) {
     if (currentSpeed > 20) {
         bob += dt * (5 + 9 * currentSpeed / std::max(1.0, player.speed));
     } else {
-        bob *= std::max(0.0, 1 - 6 * dt);
+        bob *= 1 - ease60(dt, 6);
     }
 
     // Two-axis procedural gun motion: side-to-side sway, vertical bob,
@@ -3257,10 +3261,10 @@ void Game::updateViewmodel(double dt) {
     double amount = std::min(1.0, currentSpeed / 230.0 + 0.25);
     double targetBobX = std::sin(bob) * 7 * amount;
     double targetBobY = std::fabs(std::cos(bob)) * 5 * amount;
-    bobX += (targetBobX - bobX) * std::min(1.0, dt * 10);
-    bobY += (targetBobY - bobY) * std::min(1.0, dt * 10);
-    swayX *= std::max(0.0, 1 - dt * 6);
-    swayY *= std::max(0.0, 1 - dt * 6);
+    bobX += (targetBobX - bobX) * ease60(dt, 10);
+    bobY += (targetBobY - bobY) * ease60(dt, 10);
+    swayX *= 1 - ease60(dt, 6);
+    swayY *= 1 - ease60(dt, 6);
 }
 
 // ============================================================
