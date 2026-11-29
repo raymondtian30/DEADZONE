@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v12.7.1: the held gun is shared, not deep-copied (8.4 MB) every frame (#204).
 - v12.7.0: the menu keeps its backdrop level: PLAY plays it, a new sky relights it, map browsing is debounced, LOADING frames (#202).
 - v12.6.6: guns fire at their table rate at any frame rate, on game time (#117).
 - v12.6.5: ADS sensitivity follows the zoom actually shown (scope steps, LPVO, magnifier) (#172).

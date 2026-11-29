@@ -212,12 +212,12 @@ const gunmodel::Result& Game::heldGun() const {
     gunKey(p, gunKeyScratch_);
     if (!heldGunValid_ || gunKeyScratch_ != heldGunKey_) {
         PERF_SCOPE("held gun build");
-        heldGun_ = gunmodel::build(p);
+        heldGun_ = std::make_shared<const gunmodel::Result>(gunmodel::build(p));
         heldGunKey_.swap(gunKeyScratch_);
         heldGunValid_ = true;
         heldMeshValid_ = false;
     }
-    return heldGun_;
+    return *heldGun_;
 }
 
 // The light the held gun, blade and hands are shaded with (#210). Everything is the world's own: the sun colour
@@ -347,8 +347,9 @@ heldgun::Light Game::heldLight() const {
 
 Game::ViewmodelSetup Game::viewmodelSetup() const {
     ViewmodelSetup vs;
-    vs.gun = heldGun();
-    vs.xf = viewmodelPose(vs.gun);
+    heldGun();   // (rebuilt here if anything about the gun changed)
+    vs.gun = heldGun_;
+    vs.xf = viewmodelPose(*vs.gun);
     vs.cam = viewmodelCamera();
     vs.light = heldLightM3(heldLight());
     return vs;
@@ -383,7 +384,7 @@ bool Game::heldItem(HeldItem& out) const {
     }
     const ViewmodelSetup vs = viewmodelSetup();
     if (!heldMeshValid_) {
-        heldMesh_ = heldgun::build(heldGun_.model, false);
+        heldMesh_ = heldgun::build(heldGun_->model, false);
         heldMeshValid_ = true;
     }
     out.mesh = &heldMesh_;
@@ -397,7 +398,7 @@ bool Game::heldItem(HeldItem& out) const {
     std::copy_n(vs.light.ambCol, 3, out.light.ambCol);
     // Aimed, legacy paints the muzzle flash first and the gun over it (drawViewmodel): a disc at the muzzle, behind it.
     if (muzzle > 0 && ads01 > 0.25) {
-        const m3::V3 tip = vs.xf.apply(vs.gun.muzzle);
+        const m3::V3 tip = vs.xf.apply(vs.gun->muzzle);
         if (tip.z > vs.cam.nearZ) {
             const loadout::WeaponDef& wd = wdef();
             const double big = wd.style == loadout::GunStyle::Shotgun ? 1.7 : wd.style == loadout::GunStyle::Sniper ? 1.5 : 1.0;
