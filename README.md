@@ -106,7 +106,7 @@ Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever 
 
 ## Weapons and utilities
 
-Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [src/core/Weapons.h](src/core/Weapons.h).
+Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [src/core/Weapons.h](src/core/Weapons.h). Guns fire at exactly their table rate at any frame rate: the HK416 is 850 rpm and the P90 900 rpm, not both rounded to 720. The time between rounds runs on game time, and a fast gun drawn right after a slow one fires at its own rate.
 
 | Primary | Notes |
 |---|---|
@@ -597,7 +597,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.6.5
+version 12.6.6
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
