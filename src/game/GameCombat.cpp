@@ -1119,6 +1119,7 @@ void Game::advance(double frameTime) {
 }
 
 void Game::updateGame(double dt) {
+    levelPlayed_ = true;
     const double frameDt = frameTime_ >= 0 ? frameTime_ : dt;   // the rendered frame's time (advance sub-steps it)
     lastDt_ = frameDt;
     if (subStep_ == 0) {

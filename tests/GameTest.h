@@ -749,6 +749,13 @@ struct GameTest {
     void holdGun() { game.lastShotAt = 1e18; }     // ... or not at all (frame-timed fire in tests)
     int shotsFired() const { return game.shotsFired; }
     double simTime() const { return game.timeNow; }
+    uint64_t worldSig() const { return game.worldSignature(); }
+    env::Setting envNow() const { return game.envResolved; }
+    size_t stashedLights(size_t level) const { return game.levels[level].lights.size(); }
+    size_t stashedWalls(size_t level) const { return game.levels[level].walls.size(); }
+    size_t stashedEnemies(size_t level) const { return game.levels[level].enemies.size(); }
+    std::vector<uint8_t> stashedShade(size_t level) const { return game.levels[level].shadeGrid; }
+    std::vector<uint8_t> shadeGrid() const { return game.shadeGrid; }
     void setLpvoStep(int s) { game.lpvoStep = s; }
     double viewFov() const { return game.viewFov(); }
     void setScopeStep(int s) { game.scopeStep = s; }
