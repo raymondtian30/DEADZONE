@@ -50,14 +50,19 @@ void centered(Canvas& g, const std::string& s, double cx, double y) {
     g.drawString(s, cx - g.stringWidth(s) / 2.0, y);
 }
 
-// A locked item: the box greyed out, a small padlock and "RANK N" at its right edge (centred when `centre`).
-void lockOverlay(Canvas& g, double x, double y, double w, double h, double r, int rank, bool centre = false) {
+// A locked item: the box greyed out, and a solid pill with a small padlock and "RANK N" (after `name`, if given) at
+// its right edge, or centred when `centre`. The pill is opaque so a price or name under it never shows through.
+void lockOverlay(Canvas& g, double x, double y, double w, double h, double r, int rank, bool centre = false,
+                 const std::string& name = {}) {
     g.setColor(RGBA(10, 10, 12, 175));
     g.fillRoundRect(x, y, w, h, r, r);
-    const std::string t = "RANK " + std::to_string(rank);
+    const std::string t = (name.empty() ? "" : name + "   ") + "RANK " + std::to_string(rank);
     g.setFont(11, true);
     const double tw = g.stringWidth(t);
     const double lx = centre ? x + w / 2.0 - (tw + 16) / 2.0 : x + w - tw - 26, ly = y + h / 2.0;
+    const double pillW = std::min(w - 8.0, tw + 30), pillX = centre ? x + w / 2.0 - pillW / 2.0 : x + w - pillW - 6;
+    g.setColor(RGBA(22, 23, 27, 245));
+    g.fillRoundRect(pillX, ly - 11, pillW, 22, 11, 11);
     g.setColor(RGBA(255, 255, 255, 170));
     g.setStroke(1.5);
     g.drawRoundRect(lx + 1.5, ly - 7, 7, 7, 3.5, 3.5);   // shackle
@@ -1826,7 +1831,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         static const char* const kShortPack[pack::COUNT] = {"NONE", "SMALL", "LARGE"};
         chip(kColC + 130 + i * kPackChipStep, kPackY, kPackChipW, kShortPack[i], kit_.backpack == i, hoverPack_ == i);
         if (!profile.unlocked(prog::BACKPACK, i)) {
-            g.setColor(RGBA(10, 10, 12, 175));
+            g.setColor(RGBA(22, 23, 27, 245));   // opaque: the pack's name under it must not show through
             g.fillRoundRect(kColC + 130 + i * kPackChipStep, kPackY, kPackChipW, kMedkitH, 10, 10);
             g.setFont(10, true);
             g.setColor(RGBA(255, 255, 255, 170));
@@ -1953,7 +1958,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
         centered(g, melee(i).name, x + kMeleeW / 2.0, y + 22);
         if (!profile.unlocked(prog::MELEE, i)) {
-            lockOverlay(g, x, y, kMeleeW, kMeleeH, 10, prog::requiredRank(prog::MELEE, i), true);
+            lockOverlay(g, x, y, kMeleeW, kMeleeH, 10, prog::requiredRank(prog::MELEE, i), true, melee(i).name);
         }
     }
     // ---- bottom strip: current kit + randomise ----
