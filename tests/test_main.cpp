@@ -639,8 +639,7 @@ TEST(sprinting_close_is_heard_and_investigated_without_exact_position) {
     CHECK(!e.hasLkp);  // heard, not identified
     CHECK(t.heardT() > 0);
     // Player stops behind a wall; the enemy goes to look where it heard it.
-    t.walls().push_back({2600, 1950, 400, 30});
-    t.rebuild();
+    t.addWall({2600, 1950, 400, 30});
     t.placePlayer(2800, 2300, 0);
     Vec2 start{e.x, e.y};
     t.run(5.0);
@@ -8503,7 +8502,7 @@ TEST(ogre_first_person_lens_matches_the_legacy_viewmodel_projection) {
 // mesh.
 TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
     GameTest t;
-    t.setMap({}, {}, ZoneType::Street, {0.6f, 1.0f});
+    t.setMap({});
     t.placePlayer(1000, 1000, 0);
     t.enemies().clear();
     t.addEnemy(1200, 1000, 3.1, bal::Personality::Cautious);
@@ -9594,7 +9593,7 @@ TEST(enemies_navigate_layouts_without_clipping_or_sticking) {
         });
         double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 2400.0;
         int moved = 0;
-        for (size_t i = 0; i < t.enemies().size(); i++) {
+        for (size_t i = 0; i < t.enemies().size() && i < start.size(); i++) {   // (soldiers spawned since have no start)
             Enemy& e = t.enemies()[i];
             if (std::hypot(e.x - start[i].x, e.y - start[i].y) > 300) {
                 moved++;
