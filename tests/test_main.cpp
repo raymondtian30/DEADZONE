@@ -35,6 +35,7 @@
 #include "core/Ragdoll.h"
 #include "core/Inventory.h"
 #include "core/Pack.h"
+#include "core/TextFit.h"
 #include "core/Settings.h"
 #include "core/HeldInput.h"
 #include "world/Materials.h"
@@ -15171,4 +15172,46 @@ TEST(the_viewmodel_setup_shares_the_cached_gun_instead_of_copying_it) {
     const auto c = t.viewmodelGun();
     CHECK(c.get() != a.get());             // another gun: built again
     CHECK(!a->model.polys.empty());        // ... and the old one is still whole for whoever holds it
+}
+
+// ---- text is fitted to a box by measured width, with an ellipsis only when cut (#173) ----
+
+namespace {
+const textfit::Measure kMono = [](const std::string& s) { return 7.0 * static_cast<double>(s.size()); };   // 7 px a character
+}
+
+TEST(wrapped_text_stays_inside_its_box_and_keeps_words_whole) {
+    const std::string text = "Variable low-power scope: the wheel steps it from no zoom up to its full power.";
+    const std::vector<std::string> lines = textfit::wrap(text, 140, 10, kMono);   // 20 characters a line
+    CHECK(lines.size() > 1);
+    std::string joined;
+    for (const std::string& l : lines) {
+        CHECK_MSG(kMono(l) <= 140, "line too wide: '%s'", l.c_str());
+        CHECK(l.empty() || (l.front() != ' ' && l.back() != ' '));
+        joined += (joined.empty() ? "" : " ") + l;
+    }
+    CHECK(joined == text);   // every word, whole and in order: nothing cut, so no ellipsis
+}
+
+TEST(text_that_does_not_fit_ends_in_an_ellipsis) {
+    const std::string text = "Lands and makes noise for several seconds. Pulls enemies to it from far away.";
+    const std::vector<std::string> two = textfit::wrap(text, 140, 2, kMono);
+    CHECK(two.size() == 2);
+    CHECK(kMono(two[1]) <= 140 && two[1].size() >= 3 && two[1].substr(two[1].size() - 3) == "...");
+    CHECK(two[0].find("...") == std::string::npos);
+    // One line: cut to fit with the ellipsis; short text comes back as it was.
+    const std::string one = textfit::fit("NO UTILITY EQUIPPED", 70, kMono);
+    CHECK_MSG(one == "NO UTIL...", "'%s'", one.c_str());                       // the short prefix is not thrown away
+    CHECK(textfit::fit("SMOKE GRENADE BELT", 112, kMono) == "SMOKE GRENADE...");  // a cut on a word's end keeps the word
+    CHECK(textfit::fit("FRAG GRENADE", 14, kMono).empty());                  // not even "..." fits
+    CHECK(textfit::fit("FRAG", 70, kMono) == "FRAG");
+    // A single word longer than the box is cut, not left to spill out.
+    const std::vector<std::string> longWord = textfit::wrap("ANTIDISESTABLISHMENTARIANISM", 70, 3, kMono);
+    for (const std::string& l : longWord) CHECK(kMono(l) <= 70);
+    CHECK(textfit::wrap("", 70, 3, kMono).empty());
+    CHECK(textfit::wrap("ONE TWO", 70, 0, kMono).empty());
+    const std::vector<std::string> oneLine = textfit::wrap("ANTIDISESTABLISHMENTARIANISM AND MORE", 70, 1, kMono);
+    CHECK(oneLine.size() == 1 && kMono(oneLine[0]) <= 70 && oneLine[0].substr(oneLine[0].size() - 3) == "...");
+    const std::vector<std::string> spaced = textfit::wrap("ONE   TWO\nTHREE", 140, 3, kMono);   // runs and breaks collapse
+    CHECK(spaced.size() == 1 && spaced[0] == "ONE TWO THREE");
 }

@@ -4,6 +4,7 @@
 #include <string>
 
 #include "game/Game.h"
+#include "core/TextFit.h"
 #include "core/Pack.h"
 #include "core/PerfStats.h"
 #include "gfx/Canvas.h"
@@ -504,9 +505,7 @@ void Game::drawStatusCard(Canvas& g) {
             g.drawString(keyName(settings_.keys[kKeys[i]]), x + 7, y0 + 15);
             g.setFont(11, false);
             g.setColor(RGBA(255, 255, 255, empty ? 70 : 210));
-            while (name.size() > 3 && g.stringWidth(name) > boxW - 14) {
-                name.pop_back();
-            }
+            name = textfit::fit(name, boxW - 14, [&](const std::string& s) { return g.stringWidth(s); });
             g.drawString(name, x + 7, y0 + 38);
             g.setFont(12, true);
             g.drawString(count, x + boxW - 7 - g.stringWidth(count), y0 + 15);
