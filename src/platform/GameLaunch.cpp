@@ -75,6 +75,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             unlockAll = true;
         } else if (std::strcmp(argv[i], "--locked") == 0) {
             lockedShot = true;
+        } else if (std::strcmp(argv[i], "--pause") == 0) {
+            pauseShot = true;
         } else if (std::strcmp(argv[i], "--loading") == 0) {
             loadingShot = true;
             menuShot = true;
@@ -195,6 +197,7 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
 Screen GameLaunch::initialScreen() const {
     if (packShot) return Screen::Inventory;
     if (debriefShot >= 0) return Screen::Debrief;
+    if (pauseShot) return Screen::Paused;
     if (settingsShot) return Screen::Settings;
     return screenshotPath && !menuShot ? Screen::Playing : Screen::Menu;
 }
@@ -359,6 +362,9 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
     }
     if (debriefShot >= 0) {
         game.demoDebriefForShot(debriefShot == 1);   // last: a mission's worth of numbers, then the end
+    }
+    if (pauseShot) {
+        game.skipFade();   // paused at once: the level's fade-in would never run (it advances only in play)
     }
 }
 

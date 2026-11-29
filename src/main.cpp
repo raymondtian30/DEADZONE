@@ -50,6 +50,7 @@
 //   --locked                        rank locks on in a screenshot run (they are off by default there)
 //   --debrief / --debrief-dead      open on the after-action report, won / killed in action, with sample numbers (screenshots)
 //   --loading                       the start menu with the LOADING frame over it (screenshots)
+//   --pause                         open on the pause menu over the game (screenshots; with --perf: the paused frame's cost)
 //   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke
 //   --uniform N --helmet N --nvg N --gloves N  wear cosmetics without saving (screenshots)
 //   --nvg-on                        start with night vision on (screenshots)
@@ -84,6 +85,7 @@
 #include "gfx/GunModels.h"
 #include "gfx/Canvas.h"
 #include "raylib.h"
+#include "rlgl.h"
 #include "ui/InventoryScreen.h"
 #include "world/MapGenerator.h"
 #include "ui/Menus.h"
@@ -168,6 +170,16 @@ int main(int argc, char** argv) {
         DebriefMenu debriefMenu;
         platform::BackdropPreview preview;          // a change of map waits until browsing stops (#202)
         platform::MenuLoad pendingLoad = platform::MenuLoad::None;   // built next frame, after a LOADING frame
+        // While the world stands still (pause, backpack, debrief, settings from pause) it is drawn once and kept: the
+        // first such frame renders it and grabs it before the menu goes on top; later frames draw the grab (#207).
+        Texture2D still{};
+        bool stillValid = false;
+        auto dropStill = [&] {
+            if (stillValid) {
+                UnloadTexture(still);
+                stillValid = false;
+            }
+        };
         SettingsMenu settingsMenu;
         InventoryScreen inventoryScreen;
         inv::Bag bag;
@@ -306,6 +318,7 @@ int main(int argc, char** argv) {
                         inventoryScreen.update(bag, bindPressed(game.settings().keys[settings::ACT_INVENTORY]));
                     if (r == InventoryScreen::Result::Changed) {
                         game.setBackpackBag(bag);
+                        dropStill();   // things dropped into the world, or a grenade put away: show it
                     } else if (r == InventoryScreen::Result::Close) {
                         game.setBackpackBag(bag);
                         enterPlay();
@@ -313,7 +326,7 @@ int main(int argc, char** argv) {
                     break;
                 }
                 case Screen::Paused: {
-                    MenuAction a = pauseMenu.update();
+                    MenuAction a = scripted ? MenuAction::None : pauseMenu.update();
                     if (a == MenuAction::Resume) {
                         enterPlay();
                     } else if (a == MenuAction::Restart) {
@@ -340,6 +353,9 @@ int main(int argc, char** argv) {
                     settings::Settings edited = game.settings();
                     MenuAction a = scripted ? MenuAction::None : settingsMenu.update(edited);
                     if (a == MenuAction::SettingsChanged) {
+                        if (settingsFrom == Screen::Paused && platform::settingsChangePicture(game.settings(), edited)) {
+                            dropStill();   // the paused picture is drawn again with the new look
+                        }
                         game.setSettings(edited);
                         if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
                             game.saveSettings();   // not on every frame of a slider drag
@@ -357,6 +373,10 @@ int main(int argc, char** argv) {
             ClearBackground(BLACK);
             canvas.beginFrame();
             const bool backdrop = screen == Screen::Menu || (screen == Screen::Settings && settingsFrom == Screen::Menu);
+            const bool standsStill = platform::worldStandsStill(screen, settingsFrom);
+            if (!standsStill) {
+                dropStill();   // the world moves again (or the menu shows another level): grab afresh next time
+            }
             if (backdrop) {
                 game.renderBackdrop(canvas, dt);
                 if (screen == Screen::Menu) {
@@ -367,7 +387,23 @@ int main(int argc, char** argv) {
                 }
             } else {
                 PERF_SCOPE("render");
-                game.render(canvas);
+                if (!standsStill) {
+                    game.render(canvas);
+                } else if (stillValid) {
+                    DrawTexturePro(still, {0, 0, static_cast<float>(still.width), static_cast<float>(still.height)},
+                                   {0, 0, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())}, {0, 0}, 0,
+                                   WHITE);
+                } else {
+                    game.render(canvas);
+                    rlDrawRenderBatchActive();   // everything drawn so far is in the framebuffer
+                    Image grab = LoadImageFromScreen();
+                    still = LoadTextureFromImage(grab);
+                    UnloadImage(grab);
+                    stillValid = still.id != 0;   // (a failed upload: render live again next frame)
+                    if (stillValid) {
+                        SetTextureFilter(still, TEXTURE_FILTER_BILINEAR);
+                    }
+                }
                 if (screen == Screen::Paused) {
                     pauseMenu.draw(canvas, game.currentMapName());
                 } else if (screen == Screen::Inventory) {
@@ -401,6 +437,7 @@ int main(int argc, char** argv) {
                 break;
             }
         }
+        dropStill();
         game.saveProfile();   // points scored since the last save count as experience
     }
 

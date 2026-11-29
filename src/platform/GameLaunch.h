@@ -26,6 +26,18 @@ struct BackdropPreview {
 };
 enum class MenuLoad { None, Backdrop, Relight, Play };
 
+// The game is not updated on these screens, so its picture can be drawn once and kept (#207): pause, backpack, the
+// debrief, and settings opened from the pause menu (not from the main menu, which shows the live backdrop).
+inline bool worldStandsStill(Screen s, Screen settingsFrom) {
+    return s == Screen::Paused || s == Screen::Inventory || s == Screen::Debrief
+        || (s == Screen::Settings && settingsFrom == Screen::Paused);
+}
+// Settings that change the game's picture (and so need it drawn again behind the menu).
+inline bool settingsChangePicture(const settings::Settings& a, const settings::Settings& b) {
+    return a.lens != b.lens || a.hud != b.hud || a.gore != b.gore || a.flashColor != b.flashColor
+        || a.flashStrength != b.flashStrength || a.lightning != b.lightning;
+}
+
 // What the main menu asks of the game, the same in both front ends. Each build that takes time is left in `pending`
 // so the front end draws a LOADING frame first and runs it next frame (runMenuLoad).
 // A map or sky picked on the map tab: a new map waits for browsing to stop; the same map with a new sky is relit.
@@ -105,7 +117,8 @@ private:
     bool fitSuppressor = false;
     bool unlockAll = false;   // --unlock-all: every rank lock open for this session (never saved)
     bool lockedShot = false;  // --locked: rank locks on in a screenshot run
-    int debriefShot = -1;
-    bool loadingShot = false;     // --debrief / --debrief-dead: open on the debrief, won (1) or dead (0)
+    int debriefShot = -1;     // --debrief / --debrief-dead: open on the debrief, won (1) or dead (0)
+    bool loadingShot = false;
+    bool pauseShot = false;   // --pause: open on the pause menu over the game
 };
 } // namespace platform

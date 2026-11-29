@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- v12.7.3: pause, backpack and debrief screens draw the paused game once instead of re-rendering it every frame (#207).
 - v12.7.2: the test suite runs clean under AddressSanitizer and UndefinedBehaviorSanitizer (#197).
 - v12.7.1: the held gun is shared, not deep-copied (8.4 MB) every frame (#204).
 - v12.7.0: the menu keeps its backdrop level: PLAY plays it, a new sky relights it, map browsing is debounced, LOADING frames (#202).
