@@ -119,6 +119,10 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
         gen.L.buildingLook.push_back(b.look);
         gen.L.buildingKind.push_back(static_cast<uint8_t>(b.kind));
     }
+    pruneDecor(gen.L);
+    for (const std::shared_ptr<MapLayout>& f : gen.L.floors) {
+        pruneDecor(*f);
+    }
     return gen.L;
 }
 
@@ -181,6 +185,8 @@ void MapGenerator::refitInteriors() {
         }
         L.arches.erase(std::remove_if(L.arches.begin(), L.arches.end(), [&](const IRect& a) { return within(a, in); }),
                        L.arches.end());
+        L.decor.erase(std::remove_if(L.decor.begin(), L.decor.end(), [&](const Decor& d) { return within(d.r, in); }),
+                      L.decor.end());
         L.chokepoints.erase(std::remove_if(L.chokepoints.begin(), L.chokepoints.end(),
                                            [&](const Vec2& c) { return in.contains(c.x, c.y); }),
                             L.chokepoints.end());
@@ -243,6 +249,7 @@ void MapGenerator::refitInteriors() {
                 L.wallHeight = before.wallHeight;
                 L.doors = before.doors;
                 L.arches = before.arches;
+                L.decor = before.decor;
                 L.chokepoints = before.chokepoints;
                 L.paint = before.paint;
                 openings_ = openingsBefore;
@@ -992,6 +999,10 @@ void MapGenerator::cubicles(const IRect& in) {
                                                       : IRect{part.x + 18, part.y + 25, 50, 100};
                 if (rand_.nextDouble() < 0.7 && canPlace(desk, 45)) {
                     wall(desk, WallMat::Desk, 0, 0.24f);
+                    // Its chair, on the open side (facing the partition).
+                    addDecor(desk.width > desk.height ? IRect{desk.x + 43, desk.y + desk.height + 5, 34, 34}
+                                                      : IRect{desk.x + desk.width + 5, desk.y + 33, 34, 34},
+                             DecorKind::Chair, desk.width > desk.height ? 0 : 3, false);
                 }
             }
         }
@@ -1160,32 +1171,240 @@ void MapGenerator::furnishRooms() {
     }
 }
 
-// An office room: desks on carpet, or a store room of crates and boxes; a water cooler now and then.
-void MapGenerator::furnishOffice(const Room& room) {
-    const IRect& a = room.r;
-    bool storage = a.width * a.height < 260 * 300 || rand_.nextDouble() < 0.18;
-    if (!storage) {
-        paintRect({a.x + 16, a.y + 16, a.width - 32, a.height - 32},
-                  rand_.nextBoolean() ? kPaintCarpetBlue : kPaintCarpetSand);
+// Room dressing that something placed later (a crate pile, a cooler, a stairwell's rail) now stands in is taken out.
+void MapGenerator::pruneDecor(MapLayout& m) {
+    m.decor.erase(std::remove_if(m.decor.begin(), m.decor.end(),
+                                 [&](const Decor& d) {
+                                     for (size_t i = 0; i < m.walls.size(); i++) {
+                                         if (m.wallHeight[i] > 0 && m.walls[i].intersects(d.r)) {
+                                             return true;
+                                         }
+                                     }
+                                     for (const Door& door : m.doors) {
+                                         if (door.rect().intersects(d.r)) {
+                                             return true;
+                                         }
+                                     }
+                                     for (const Stair& st : m.stairs) {
+                                         if (st.rect.intersects(d.r)) {
+                                             return true;
+                                         }
+                                     }
+                                     return false;
+                                 }),
+                  m.decor.end());
+}
+
+// A piece standing against one wall of room a (side 0 north, 1 east, 2 south, 3 west): `along` from the room's
+// start along that wall, `out` off it, `len` along the wall and `depth` into the room.
+IRect MapGenerator::againstWall(const IRect& a, int side, int along, int out, int len, int depth) {
+    switch (side & 3) {
+        case 0: return {a.x + along, a.y + out, len, depth};
+        case 1: return {a.x + a.width - out - depth, a.y + along, depth, len};
+        case 2: return {a.x + along, a.y + a.height - out - depth, len, depth};
+        default: return {a.x + out, a.y + along, depth, len};
     }
-    int want = storage ? 1 : (a.width * a.height > 500 * 400 ? 2 : 1);
-    int placed = 0;
-    for (int tries = 0; tries < 30 && placed < want; tries++) {
-        int x = a.x + 70 + rand_.nextInt(std::max(1, a.width - 260));
-        int y = a.y + 70 + rand_.nextInt(std::max(1, a.height - 200));
-        if (storage) {
-            placed += placeCover(rand_.nextDouble() < 0.5 ? kCrates : kBoxes, x, y, 70) ? 1 : 0;
+}
+
+// A full-height wall with no window or opening covers the whole of `behind` (a thin strip just inside a wall).
+bool MapGenerator::solidBehind(const IRect& behind) const {
+    bool backed = false;
+    for (size_t i = 0; i < L.walls.size(); i++) {
+        const IRect& w = L.walls[i];
+        if (!w.intersects(behind)) {
             continue;
         }
-        bool horiz = rand_.nextBoolean();
-        IRect desk = horiz ? IRect{x, y, 130, 60} : IRect{x, y, 60, 130};
+        const bool covers = w.x <= behind.x && w.y <= behind.y && w.x + w.width >= behind.x + behind.width
+                && w.y + w.height >= behind.y + behind.height;
+        if (!covers || L.wallHeight[i] <= 0.99f || (L.wallTint[i] & (kTintWindows | kTintStep | kTintVoid))) {
+            return false;
+        }
+        backed = true;
+    }
+    for (const Door& d : L.doors) {
+        if (d.rect().intersects(behind)) {
+            return false;
+        }
+    }
+    return backed;
+}
+
+// canPlace for a piece that backs onto the room wall on `side`: `front` clear in front of it, `sides` clear at its
+// ends, and nothing behind it but the wall (it stands a few units off it).
+bool MapGenerator::fitsAgainstWall(const IRect& r, int side, int front, int sides) const {
+    IRect e;
+    switch (side & 3) {
+        case 0: e = {r.x - sides, r.y - 2, r.width + 2 * sides, r.height + 2 + front}; break;
+        case 1: e = {r.x - front, r.y - sides, r.width + front + 2, r.height + 2 * sides}; break;
+        case 2: e = {r.x - sides, r.y - front, r.width + 2 * sides, r.height + front + 2}; break;
+        default: e = {r.x - 2, r.y - sides, r.width + 2 + front, r.height + 2 * sides}; break;
+    }
+    if (touchesWallOrDoor(L, e)) {
+        return false;
+    }
+    for (const IRect& res : reserved_) {
+        if (res.intersects(r)) {
+            return false;
+        }
+    }
+    const IRect spawnClear{static_cast<int>(L.spawn.x) - 150, static_cast<int>(L.spawn.y) - 150, 300, 300};
+    return !(L.spawn.x > 0 && spawnClear.intersects(r));
+}
+
+// Room dressing on open floor: clear of walls, doors and other dressing. (A doorway's approach is fine for a chair
+// at a desk; `keepOffDoors` keeps the rest out of it.)
+bool MapGenerator::addDecor(const IRect& r, DecorKind kind, int facing, bool keepOffDoors) {
+    if (touchesWallOrDoor(L, r)) {
+        return false;
+    }
+    for (const Decor& d : L.decor) {
+        if (d.r.intersects(r)) {
+            return false;
+        }
+    }
+    if (keepOffDoors) {
+        for (const IRect& res : reserved_) {
+            if (res.intersects(r)) {
+                return false;
+            }
+        }
+    }
+    L.decor.push_back({r, kind, static_cast<uint8_t>(facing & 3)});
+    return true;
+}
+
+// A desk against a wall of room a with its chair, and now and then a filing cabinet at one end and a bin at the
+// other. False (and nothing placed) when the spot tried does not fit.
+bool MapGenerator::workstation(const IRect& a) {
+    const int side = rand_.nextInt(4);
+    const int wallLen = (side & 1) ? a.height : a.width;
+    constexpr int kLen = 130, kDepth = 60, kOff = 4, kEnds = 70;
+    if (wallLen < kLen + 2 * kEnds + 4) {
+        return false;
+    }
+    const int along = kEnds + 2 + rand_.nextInt(wallLen - kLen - 2 * kEnds - 3);
+    const IRect desk = againstWall(a, side, along, kOff, kLen, kDepth);
+    if (!solidBehind(againstWall(a, side, along, -6, kLen, 4)) || !fitsAgainstWall(desk, side, 70, kEnds)) {
+        return false;
+    }
+    wall(desk, WallMat::Desk, 0, 0.24f);
+    addDecor(againstWall(a, side, along + kLen / 2 - 17, kOff + kDepth + 5, 34, 34), DecorKind::Chair, side, false);
+    const bool cabinetHigh = rand_.nextBoolean();   // which end the cabinet goes (the bin takes the other)
+    if (rand_.nextDouble() < 0.5) {
+        const IRect cab = againstWall(a, side, cabinetHigh ? along + kLen + 6 : along - 6 - 34, 3, 34, 30);
+        if (fitsAgainstWall(cab, side, 55, 3)) {
+            wall(cab, WallMat::Desk, kTintCabinet, 0.4f);
+        }
+    }
+    if (rand_.nextDouble() < 0.6) {
+        addDecor(againstWall(a, side, cabinetHigh ? along - 4 - 22 : along + kLen + 4, 6, 22, 22), DecorKind::Bin, side,
+                 true);
+    }
+    return true;
+}
+
+// A plant or a printer in a corner of room a, and a whiteboard or a clock on a blank stretch of one of its walls.
+void MapGenerator::dressOffice(const IRect& a) {
+    for (int tries = 0; tries < 6; tries++) {
+        const bool plant = rand_.nextDouble() < 0.65;
+        const int s = plant ? 30 : 40, corner = rand_.nextInt(4);
+        const int x = (corner & 1) ? a.x + a.width - 5 - s : a.x + 5;
+        const int y = (corner & 2) ? a.y + a.height - 5 - s : a.y + 5;
+        const int facing = (corner & 2) ? 0 : 2;   // (a printer faces into the room)
+        if (addDecor({x, y, s, plant ? s : 32}, plant ? DecorKind::Plant : DecorKind::Printer, facing, true)) {
+            break;
+        }
+    }
+    // On the wall: only where solid partition or plain shell stands right behind it (no doorway, no window).
+    for (int tries = 0; tries < 10; tries++) {
+        const bool board = rand_.nextDouble() < 0.6;
+        const int side = rand_.nextInt(4), len = board ? 110 : 22;
+        const int wallLen = (side & 1) ? a.height : a.width;
+        if (wallLen < len + 60) {
+            continue;
+        }
+        const int along = 30 + rand_.nextInt(wallLen - len - 59);
+        const IRect behind = againstWall(a, side, along, -6, len, 4);
+        // (Nor over a filing cabinet or anything else tall standing at the wall: the board hangs from 68 up.)
+        const IRect front = againstWall(a, side, along - 4, 0, len + 8, 40);
+        bool tall = false;
+        for (size_t i = 0; i < L.walls.size() && !tall; i++) {
+            tall = L.wallHeight[i] > 0.38f && L.walls[i].intersects(front) && !L.walls[i].intersects(behind);
+        }
+        if (!tall && solidBehind(behind) && addDecor(againstWall(a, side, along, 0, len, 3),
+                                        board ? DecorKind::Whiteboard : DecorKind::Clock, (side + 2) & 3, false)) {
+            break;
+        }
+    }
+}
+
+// An office room: desks against the walls (each with a chair, some with a filing cabinet and a bin), a pair back to
+// back in a big one, a plant or a printer and a whiteboard or a clock; or a store room of crates and boxes. A water
+// cooler now and then. The room's dressing comes from a stream of its own (see ownSeed), so it stays put when
+// something else on the map changes.
+void MapGenerator::furnishOffice(const Room& room) {
+    const IRect& a = room.r;
+    const Rng mainStream = rand_;   // (nothing here draws from it: the rest of the map never moves with a room)
+    rand_ = Rng(ownSeed(a) ^ salt_ ^ dressSalt_ ^ 0x0FF1CEull);
+    const bool storage = a.width * a.height < 260 * 300 || rand_.nextDouble() < 0.18;
+    if (storage) {
+        for (int tries = 0; tries < 30; tries++) {
+            const int x = a.x + 70 + rand_.nextInt(std::max(1, a.width - 260));
+            const int y = a.y + 70 + rand_.nextInt(std::max(1, a.height - 200));
+            if (placeCover(rand_.nextDouble() < 0.5 ? kCrates : kBoxes, x, y, 70)) {
+                break;
+            }
+        }
+        rand_ = mainStream;
+        return;
+    }
+    paintRect({a.x + 16, a.y + 16, a.width - 32, a.height - 32}, rand_.nextBoolean() ? kPaintCarpetBlue : kPaintCarpetSand);
+    const bool big = a.width * a.height > 500 * 400;
+    int placed = 0;
+    if (big && rand_.nextDouble() < 0.35) {
+        // Two desks back to back in the middle of the floor, a chair on each side.
+        for (int tries = 0; tries < 12; tries++) {
+            const bool horiz = rand_.nextBoolean();
+            const int x = a.x + 80 + rand_.nextInt(std::max(1, a.width - 300));
+            const int y = a.y + 80 + rand_.nextInt(std::max(1, a.height - 300));
+            const IRect block = horiz ? IRect{x, y, 130, 120} : IRect{x, y, 120, 130};
+            if (!canPlace(block, 70)) {
+                continue;
+            }
+            if (horiz) {
+                wall({x, y, 130, 60}, WallMat::Desk, 0, 0.24f);
+                wall({x, y + 60, 130, 60}, WallMat::Desk, 0, 0.24f);
+                addDecor({x + 48, y - 39, 34, 34}, DecorKind::Chair, 2, false);
+                addDecor({x + 48, y + 125, 34, 34}, DecorKind::Chair, 0, false);
+            } else {
+                wall({x, y, 60, 130}, WallMat::Desk, 0, 0.24f);
+                wall({x + 60, y, 60, 130}, WallMat::Desk, 0, 0.24f);
+                addDecor({x - 39, y + 48, 34, 34}, DecorKind::Chair, 1, false);
+                addDecor({x + 125, y + 48, 34, 34}, DecorKind::Chair, 3, false);
+            }
+            placed = 2;
+            break;
+        }
+    }
+    const int want = big ? 2 : 1;   // (each desk near you is a scanned model: more would cost the frame)
+    for (int tries = 0; tries < 30 && placed < want; tries++) {
+        placed += workstation(a) ? 1 : 0;
+    }
+    // A room too cramped for a desk at a wall still gets one on the floor, with its chair.
+    for (int tries = 0; tries < 30 && placed == 0; tries++) {
+        const int x = a.x + 70 + rand_.nextInt(std::max(1, a.width - 260));
+        const int y = a.y + 70 + rand_.nextInt(std::max(1, a.height - 200));
+        const bool horiz = rand_.nextBoolean();
+        const IRect desk = horiz ? IRect{x, y, 130, 60} : IRect{x, y, 60, 130};
         if (canPlace(desk, 70)) {
             wall(desk, WallMat::Desk, 0, 0.24f);
+            addDecor(horiz ? IRect{x + 48, y + 65, 34, 34} : IRect{x + 65, y + 48, 34, 34}, DecorKind::Chair,
+                     horiz ? 0 : 3, false);
             placed++;
         }
     }
     // A water cooler or a few boxes in the corner of a proper office.
-    if (!storage && rand_.nextDouble() < 0.55) {
+    if (rand_.nextDouble() < 0.55) {
         for (int tries = 0; tries < 12; tries++) {
             const int x = a.x + 60 + rand_.nextInt(std::max(1, a.width - 170));
             const int y = a.y + 60 + rand_.nextInt(std::max(1, a.height - 170));
@@ -1194,6 +1413,8 @@ void MapGenerator::furnishOffice(const Room& room) {
             }
         }
     }
+    dressOffice(a);
+    rand_ = mainStream;
 }
 
 // One piece of furniture (w by h, either way round) somewhere in a room, clear of walls, doors and what is there.
@@ -1722,6 +1943,8 @@ void MapGenerator::carve(const IRect& hole) {
                   L.doors.end());
     L.arches.erase(std::remove_if(L.arches.begin(), L.arches.end(), [&](const IRect& r) { return r.intersects(hole); }),
                    L.arches.end());
+    L.decor.erase(std::remove_if(L.decor.begin(), L.decor.end(), [&](const Decor& d) { return d.r.intersects(hole); }),
+                  L.decor.end());
 }
 
 // Real geometry for a staircase patch: one flight climbing a whole storey, from the patch's low-coordinate end
@@ -2017,6 +2240,7 @@ std::shared_ptr<MapLayout> MapGenerator::makeFloor(const BuildingInfo& b, bool b
     // step off the stairs into a room with no way out.
     for (int attempt = 0;; attempt++) {
         MapGenerator g(rand_);
+        g.dressSalt_ = salt_ ^ (basement ? 0xB45Eull : 0x0BEEull);   // (its rooms dressed differently on each map)
         g.mapW_ = mapW_;
         g.mapH_ = mapH_;
         g.noWindows_ = true;

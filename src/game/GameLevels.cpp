@@ -27,6 +27,7 @@ void Game::adoptLayout(MapLayout& m) {
     paint = std::move(m.paint);
     doors = std::move(m.doors);
     arches = std::move(m.arches);
+    decor = std::move(m.decor);
     zones = std::move(m.zones);
     baseZone = m.baseZone;
     chokepoints = std::move(m.chokepoints);
@@ -60,6 +61,7 @@ void Game::stashInto(LevelData& out) {
     out.paint = std::move(paint);
     out.doors = std::move(doors);
     out.arches = std::move(arches);
+    out.decor = std::move(decor);
     out.zones = std::move(zones);
     out.baseZone = baseZone;
     out.zoneGrid = std::move(zoneGrid);
@@ -107,6 +109,7 @@ void Game::restoreFrom(LevelData& in) {
     paint = std::move(in.paint);
     doors = std::move(in.doors);
     arches = std::move(in.arches);
+    decor = std::move(in.decor);
     zones = std::move(in.zones);
     baseZone = in.baseZone;
     zoneGrid = std::move(in.zoneGrid);
@@ -438,6 +441,19 @@ void Game::simulateOtherFloors(double dt) {
         pathBudget = bal::PATHS_PER_FRAME;
         longPathBudget = 1;
         simulateEnemies(t);
+        // A door a soldier up there has started opening swings open on his floor too (the per-frame door update
+        // only runs for the floor you are on, so he would wait at it for ever).
+        bool doorsMoved = false;
+        for (Door& door : doors) {
+            if (door.opening && door.open01 < 1) {
+                door.open01 = std::min(1.0, door.open01 + t * (door.kicked ? 5.0 : 3.2));
+                door.kicked = door.kicked && door.open01 < 1;
+                doorsMoved = true;
+            }
+        }
+        if (doorsMoved) {
+            rebuildDoorCache();
+        }
         updateGrenades(t);          // their grenades fly, roll and go off (far floors too, in coarser steps)
         if (live && levelKind == 0) {
             updateCars(t);          // the street keeps moving under you

@@ -297,6 +297,7 @@ uint64_t Game::worldSignature() const {
             add(9);   // a burnt-out parked car draws dark
         }
     }
+    add(decor.size());
     add(brokenPanes.size());
     uint64_t panes = 0;
     for (int k : brokenPanes) {
@@ -940,8 +941,55 @@ struct Game::WallMeshBuilder {
         }
     }
 
+    // A filing cabinet against a wall (kTintCabinet): a steel box with three drawer fronts on the side facing the
+    // room, the one with no wall right behind it.
+    void appendCabinet() const {
+        using namespace w3d;
+        // Which way it faces: away from the full-height wall it backs onto.
+        int back = -1;
+        const IRect probes[4] = {{r.x, r.y - 4, r.width, 3}, {r.x + r.width + 1, r.y, 3, r.height},
+                                 {r.x, r.y + r.height + 1, r.width, 3}, {r.x - 4, r.y, 3, r.height}};
+        for (size_t w = 0; w < game.walls.size() && back < 0; w++) {
+            if (w == i || game.wallHeight[w] < 0.99f) continue;
+            for (int k = 0; k < 4; k++) {
+                if (game.walls[w].intersects(probes[k])) {
+                    back = k;
+                    break;
+                }
+            }
+        }
+        const int front = back < 0 ? 2 : (back + 2) & 3;
+        m.box(x0, y0, 0, x1, y1, top - 1, 0x7c8086, kPlastic);
+        m.box(x0 - 0.5f, y0 - 0.5f, top - 1, x1 + 0.5f, y1 + 0.5f, top, 0x8a8e94, kPlastic);   // top lip
+        for (int d = 0; d < 3; d++) {
+            const float dz0 = 3 + d * (top - 5) / 3.0f, dz1 = dz0 + (top - 5) / 3.0f - 1.5f, hz = dz1 - 4;
+            switch (front) {
+                case 0:
+                    m.box(x0 + 2, y0 - 0.8f, dz0, x1 - 2, y0, dz1, 0x8e9298, kPlastic);
+                    m.box(cxw - 4, y0 - 1.8f, hz - 0.7f, cxw + 4, y0 - 0.8f, hz + 0.7f, 0xc8cacc, kPlastic);
+                    break;
+                case 1:
+                    m.box(x1, y0 + 2, dz0, x1 + 0.8f, y1 - 2, dz1, 0x8e9298, kPlastic);
+                    m.box(x1 + 0.8f, cyw - 4, hz - 0.7f, x1 + 1.8f, cyw + 4, hz + 0.7f, 0xc8cacc, kPlastic);
+                    break;
+                case 2:
+                    m.box(x0 + 2, y1, dz0, x1 - 2, y1 + 0.8f, dz1, 0x8e9298, kPlastic);
+                    m.box(cxw - 4, y1 + 0.8f, hz - 0.7f, cxw + 4, y1 + 1.8f, hz + 0.7f, 0xc8cacc, kPlastic);
+                    break;
+                default:
+                    m.box(x0 - 0.8f, y0 + 2, dz0, x0, y1 - 2, dz1, 0x8e9298, kPlastic);
+                    m.box(x0 - 1.8f, cyw - 4, hz - 0.7f, x0 - 0.8f, cyw + 4, hz + 0.7f, 0xc8cacc, kPlastic);
+                    break;
+            }
+        }
+    }
+
     void appendDesk() const {
         using namespace w3d;
+        if (tint & kTintCabinet) {
+            appendCabinet();
+            return;
+        }
         if (scanned((idx & 3) == 0 ? "woodentable_01" :
                     (idx & 3) == 1 ? "schooldesk_01" : "metal_office_desk",
                     x0, y0, 0, x1, y1, top)) return;
@@ -1600,6 +1648,78 @@ void Game::appendAdjacentFloors(w3d::MeshData& m) const {
     }
 }
 
+// Room dressing (MapLayout::decor): chairs, bins, plants, printers, whiteboards and clocks. Nothing here blocks
+// anything, so it is drawn and nothing else. Built from boxes so a chair turns to its desk (a scanned model is
+// only stretched into its box, never turned) and the whole set stays cheap (R12f triangle budget).
+void Game::appendDecor(w3d::MeshData& m) const {
+    using namespace w3d;
+    for (size_t k = 0; k < decor.size(); k++) {
+        const Decor& d = decor[k];
+        const float x0 = static_cast<float>(d.r.x), y0 = static_cast<float>(d.r.y);
+        const float x1 = x0 + d.r.width, y1 = y0 + d.r.height, cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+        const uint32_t hb = mix32(static_cast<uint32_t>(k * 2654435761u) ^ static_cast<uint32_t>(d.r.x * 31 + d.r.y));
+        // A box given across (u, toward the front) and along (w) the piece's facing, from its centre.
+        auto local = [&](float u0, float w0, float z0, float u1, float w1, float z1, uint32_t rgb, Mat mat) {
+            switch (d.facing & 3) {
+                case 0: m.box(cx + w0, cy - u1, z0, cx + w1, cy - u0, z1, rgb, mat); break;   // front is -y
+                case 1: m.box(cx + u0, cy + w0, z0, cx + u1, cy + w1, z1, rgb, mat); break;   // front is +x
+                case 2: m.box(cx - w1, cy + u0, z0, cx - w0, cy + u1, z1, rgb, mat); break;   // front is +y
+                default: m.box(cx - u1, cy - w1, z0, cx - u0, cy - w0, z1, rgb, mat); break;  // front is -x
+            }
+        };
+        const float half = std::min(x1 - x0, y1 - y0) * 0.5f;
+        switch (d.kind) {
+            case DecorKind::Chair: {
+                // An office chair: five-arm base on a post, a padded seat and a back on the side away from the desk.
+                const uint32_t pad = (hb & 1) ? 0x2c3442 : 0x3a3a3e;
+                local(-half * 0.8f, -1.2f, 1, half * 0.8f, 1.2f, 2.5f, 0x26272a, kPlastic);
+                local(-1.2f, -half * 0.8f, 1, 1.2f, half * 0.8f, 2.5f, 0x26272a, kPlastic);
+                local(-1.2f, -1.2f, 2.5f, 1.2f, 1.2f, 22, 0x4a4c50, kPlastic);
+                local(-half * 0.85f, -half * 0.85f, 22, half * 0.75f, half * 0.85f, 26, pad, kFabric);
+                local(-half * 0.95f, -half * 0.75f, 26, -half * 0.7f, half * 0.75f, 52, pad, kFabric);
+                break;
+            }
+            case DecorKind::Bin:
+                // A wire-grey bin with a darker rim. (The scanned can is ~2,800 triangles: too many for a room prop.)
+                m.cylinder(cx, cy, 0, 20, half * 0.8f, 10, (hb & 8) ? 0x6c7074 : 0x2e3034, kPlastic);
+                m.cylinder(cx, cy, 20, 22, half * 0.88f, 10, 0x4a4c50, kPlastic);
+                break;
+            case DecorKind::Plant:
+                m.cylinder(cx, cy, 0, 16, half * 0.8f, 10, (hb & 2) ? 0xb06a44 : 0xd8d4cc, kPlastic);
+                m.cylinder(cx, cy, 15, 16.5f, half * 0.72f, 10, 0x4a3a2a, kGravel);
+                m.ellipsoid(cx, cy, 34, half * 1.1f, half * 1.1f, 20, 8, 5, (hb & 4) ? 0x4f8f3a : 0x3f7a34, kLeaves);
+                m.ellipsoid(cx + half * 0.3f, cy - half * 0.2f, 50, half * 0.7f, half * 0.7f, 10, 8, 5, 0x5f9f44, kLeaves);
+                break;
+            case DecorKind::Printer:
+                // A copier on its cabinet: a box, the paper tray at the front and a dark lid.
+                local(-half + 2, -half + 2, 0, half - 2, half - 2, 30, 0x9a9c98, kPlastic);
+                local(-half + 1, -half + 1, 30, half - 1, half - 1, 42, 0xd6d4cc, kPlastic);
+                local(half - 1, -half * 0.6f, 32, half + 4, half * 0.6f, 34, 0xf0eee6, kPlastic);   // tray
+                local(-half + 1, -half + 1, 42, half - 3, half - 1, 44, 0x3a3c40, kPlastic);       // lid
+                break;
+            case DecorKind::Whiteboard: {
+                // On the wall: a white face in an aluminium frame, a pen ledge under it, a few lines of marker.
+                const float len = std::max(x1 - x0, y1 - y0) * 0.5f;
+                local(-1.5f, -len, 68, 1.5f, len, 122, 0xb8bcc0, kPlastic);
+                local(1.5f, -len + 2, 70, 2.2f, len - 2, 120, 0xf2f2ee, kPlastic);
+                local(1.5f, -len + 4, 66, 5, len - 4, 68, 0xb8bcc0, kPlastic);
+                for (int l = 0; l < 3; l++) {
+                    const float lz = 110 - l * 9, ll = len * (0.4f + 0.15f * ((hb >> (l * 2)) & 3));
+                    local(2.2f, -len + 10, lz, 2.4f, -len + 10 + ll, lz + 1.2f, (l == 1) ? 0x2a4ab0 : 0x30302e,
+                          kPlastic);
+                }
+                break;
+            }
+            case DecorKind::Clock:
+                local(-1.5f, -9, 108, 1.5f, 9, 126, 0x2a2b2e, kPlastic);
+                local(1.5f, -8, 109, 2.2f, 8, 125, 0xf4f2ea, kPlastic);
+                local(2.2f, -0.5f, 117, 2.5f, 0.5f, 123, 0x1a1a1a, kPlastic);   // hands
+                local(2.2f, -0.5f, 116.5f, 2.5f, 5, 117.5f, 0x1a1a1a, kPlastic);
+                break;
+        }
+    }
+}
+
 void Game::buildWorldMesh(w3d::MeshData& m) const {
     m.clear();
     std::vector<IRect> floorHoles, ceilHoles;
@@ -1611,6 +1731,7 @@ void Game::buildWorldMesh(w3d::MeshData& m) const {
         appendWorldWall(m, i);
     }
     appendWorldOpenings(m);
+    appendDecor(m);
     appendCeilingLights(m, ceilHoles);
     appendAdjacentFloors(m);
 }

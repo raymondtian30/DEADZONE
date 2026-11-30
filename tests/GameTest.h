@@ -273,6 +273,7 @@ struct GameTest {
         g.roads.clear();        // nor the generated map's roads and traffic, which would drive through it
         g.cars.clear();
         g.mist.clear();         // nor its banks of mist
+        g.decor.clear();        // nor its room dressing
         g.mapW = cfg::MAP_W;
         g.mapH = cfg::MAP_H;
         g.walls = {{0, 0, cfg::MAP_W, 30}, {0, 0, 30, cfg::MAP_H}, {0, cfg::MAP_H - 30, cfg::MAP_W, 30},

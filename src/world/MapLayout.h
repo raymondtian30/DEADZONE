@@ -49,6 +49,8 @@ inline constexpr uint8_t kTintCarGlassOut = 0x08;
 inline constexpr uint8_t kTintTruck = 0x10;
 // WallMat::Container can represent a prefabricated field office instead of a freight container.
 inline constexpr uint8_t kTintSiteCabin = 0x08;
+// The same bit on WallMat::Desk: a filing cabinet (a drawer unit against a wall), not a desk. Solid like a desk.
+inline constexpr uint8_t kTintCabinet = 0x08;
 // The same bit on WallMat::Rock: one ring of a hill, a step of a slope that soldiers walk up and down like the player
 // (it is open to the nav grid and to their movement; it still blocks sight and rounds below its top). Bits 0..2 are
 // the rock's look (6 ledge, 7 earth bank).
@@ -117,6 +119,15 @@ struct Stage {
     int gate = -1;          // index of the door that opens when this stage is cleared (-1: none)
 };
 
+// Room dressing that never blocks anything: a body, a path, a shot, a throw or a line of sight passes through it.
+// Drawn in the world mesh only (the classic CPU renderer leaves it out).
+enum class DecorKind : uint8_t { Chair, Bin, Plant, Printer, Whiteboard, Clock };
+struct Decor {
+    IRect r;                    // its footprint (a wall piece: the strip it hangs on, a few units deep)
+    DecorKind kind = DecorKind::Chair;
+    uint8_t facing = 0;         // the way its front looks: 0 north (-y), 1 east, 2 south, 3 west
+};
+
 // Everything a map generator produces.
 struct MapLayout {
     std::string name;
@@ -128,6 +139,7 @@ struct MapLayout {
     std::vector<float> wallHeight;   // 1 = floor to ceiling; less = low cover
     std::vector<Door> doors;
     std::vector<IRect> arches;       // doorless openings cut into walls (the wall above one is drawn as a lintel)
+    std::vector<Decor> decor;        // non-blocking room dressing (chairs, bins, plants, a whiteboard)
     ZoneType baseZone = ZoneType::Street;
     std::vector<Zone> zones;         // painted in order over baseZone
     std::vector<Vec2> chokepoints;   // doorways / gaps: ambush targets

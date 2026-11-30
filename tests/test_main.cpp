@@ -2089,26 +2089,31 @@ TEST(aimed_rounds_hit_far_away_enemies_despite_the_slight_drop) {
     using namespace loadout;
     for (int weapon : {M4, SMG, M9}) {
         for (double dist : {1500.0, 3000.0, 4300.0}) {
-            GameTest t;
-            t.setMap({});
-            Loadout k;
-            k.primary = weapon == M9 ? M4 : weapon;
-            k.secondary = weapon == M9 ? M9 : k.secondary;
-            t.applyKit(k);
-            t.select(weapon == M9 ? 1 : 0);
-            t.placePlayer(200, 1800, 0);
-            t.addEnemy(200 + dist, 1800, cfg::kPi, bal::Personality::Cautious);
-            t.enemy(0).health = 100000;
-            t.enemy(0).stun = 100000;
+            // At 100 m the dice matter, so it is judged over three runs (about 92% hit there over seeds 1 to 12).
+            const uint64_t runs = dist > 4000 ? 3 : 1;
             int hits = 0;
-            for (int i = 0; i < 10; i++) {
-                const double h0 = t.enemy(0).health;
-                t.shoot();
-                t.run(1.6, {}, [&] { t.setAds(1.0); });
-                hits += t.enemy(0).health < h0 ? 1 : 0;
+            for (uint64_t seed = 1; seed <= runs; seed++) {
+                GameTest t(-1, seed);
+                t.setMap({});
+                Loadout k;
+                k.primary = weapon == M9 ? M4 : weapon;
+                k.secondary = weapon == M9 ? M9 : k.secondary;
+                t.applyKit(k);
+                t.select(weapon == M9 ? 1 : 0);
+                t.placePlayer(200, 1800, 0);
+                t.addEnemy(200 + dist, 1800, cfg::kPi, bal::Personality::Cautious);
+                t.enemy(0).health = 100000;
+                t.enemy(0).stun = 100000;
+                for (int i = 0; i < 10; i++) {
+                    const double h0 = t.enemy(0).health;
+                    t.shoot();
+                    t.run(1.6, {}, [&] { t.setAds(1.0); });
+                    hits += t.enemy(0).health < h0 ? 1 : 0;
+                }
             }
-            // Nearly all up to 70 m; at 100 m (4300 units) the spread lets a few go wide, depending on the dice.
-            CHECK_MSG(hits >= (dist > 4000 ? 6 : 9), "weapon %d at %.0f units: %d/10 hits", weapon, dist, hits);
+            // Nearly all up to 70 m; at 100 m (4300 units) the spread lets a few go wide.
+            CHECK_MSG(hits >= (dist > 4000 ? 18 : 9), "weapon %d at %.0f units: %d/%d hits", weapon, dist, hits,
+                      static_cast<int>(runs) * 10);
         }
     }
 }
@@ -3817,12 +3822,23 @@ TEST(maps_get_upper_floors_and_basements_joined_by_stairs) {
 
 // A real generated map that has an upper floor or basement.
 // A map with an upper floor whose outside walls have windows (a street building), and the stair up to it.
-static bool findUpperWithWindows(GameTest*& out, Stair& upOut) {
+// `fits` (optional): what the test needs of that upper floor, checked on a copy that has climbed the flight (the map
+// changes from version to version, so the first candidate need not have, say, a window over open street). The test
+// gets a fresh fixture, still at the foot of the flight.
+static bool findUpperWithWindows(GameTest*& out, Stair& upOut,
+                                 const std::function<bool(GameTest&)>& fits = nullptr) {
     for (int layout : {3, 0, 1, 5, 4}) {
         for (uint64_t seed = 1; seed <= 8; seed++) {
             auto t = std::make_unique<GameTest>(layout, seed, true);
             for (const Stair& s : t->stairs()) {
                 if (s.up && t->levelHasWindows(s.toLevel)) {
+                    if (fits) {
+                        GameTest probe(layout, seed, true);
+                        probe.climb(s);
+                        if (!fits(probe)) {
+                            break;
+                        }
+                    }
                     upOut = s;
                     out = t.release();
                     return true;
@@ -3831,6 +3847,15 @@ static bool findUpperWithWindows(GameTest*& out, Stair& upOut) {
         }
     }
     return false;
+}
+
+// A window over open street, `out` units clear in front of it (see GameTest::outerWindow).
+static std::function<bool(GameTest&)> windowOverStreet(double out) {
+    return [out](GameTest& t) {
+        Vec2 glass, outside;
+        int key = -1;
+        return t.outerWindow(glass, outside, key, out, true);
+    };
 }
 
 static bool findMapWithFloors(GameTest*& out, int minFloors = 1) {
@@ -3893,7 +3918,7 @@ TEST(the_ground_floor_keeps_running_while_you_are_upstairs) {
 TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
     GameTest* tp = nullptr;
     Stair up{};
-    CHECK(findUpperWithWindows(tp, up));
+    CHECK(findUpperWithWindows(tp, up, windowOverStreet(700)));
     if (tp == nullptr) {
         return;
     }
@@ -3927,7 +3952,7 @@ TEST(a_soldier_in_the_street_sees_you_at_an_upper_window_and_shoots) {
 TEST(a_soldier_at_an_upper_window_sees_you_in_the_street_and_shoots) {
     GameTest* tp = nullptr;
     Stair up{};
-    CHECK(findUpperWithWindows(tp, up));
+    CHECK(findUpperWithWindows(tp, up, windowOverStreet(600)));
     if (tp == nullptr) {
         return;
     }
@@ -4119,6 +4144,92 @@ TEST(building_uses_fit_their_map_and_are_furnished) {
     std::printf("    %d of %d refitted ground floors furnished\n", furnished, refitted);
     CHECK(refitted > 50);
     CHECK_MSG(furnished >= refitted * 95 / 100, "only %d of %d refitted floors have furniture", furnished, refitted);
+}
+
+// Issue 195: office desks stand against a wall or in a back-to-back pair, each with its chair; offices get filing
+// cabinets, bins, plants or printers and a whiteboard or a clock; dressing never overlaps a wall, door or stair; and
+// the same seed dresses the same rooms.
+TEST(office_rooms_are_furnished_and_dressed) {
+    int desks = 0, withChair = 0, atWall = 0, cabinets = 0;
+    int kinds[6] = {0, 0, 0, 0, 0, 0};
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 4; seed++) {
+            Rng rng(seed * 31 + layout);
+            const MapLayout g = MapGenerator::generate(rng, layout);
+            std::vector<const MapLayout*> levels{&g};
+            for (const auto& f : g.floors) {
+                levels.push_back(f.get());
+            }
+            for (const MapLayout* lp : levels) {
+                const MapLayout& m = *lp;
+                for (const Decor& d : m.decor) {
+                    kinds[static_cast<int>(d.kind)]++;
+                    for (size_t w = 0; w < m.walls.size(); w++) {
+                        CHECK_MSG(!(m.wallHeight[w] > 0 && m.walls[w].intersects(d.r)),
+                                  "layout %d seed %d: dressing at %d,%d inside a wall", layout, static_cast<int>(seed),
+                                  d.r.x, d.r.y);
+                    }
+                    for (const Door& door : m.doors) {
+                        CHECK(!door.rect().intersects(d.r));
+                    }
+                }
+                for (size_t i = 0; i < m.walls.size(); i++) {
+                    if (m.wallMat[i] != WallMat::Desk) {
+                        continue;
+                    }
+                    const IRect& q = m.walls[i];
+                    if (m.wallTint[i] & kTintCabinet) {
+                        cabinets++;
+                        continue;
+                    }
+                    const bool office = (q.width == 130 && q.height == 60) || (q.width == 60 && q.height == 130);
+                    if (!office) {
+                        continue;
+                    }
+                    desks++;
+                    const double cx = q.x + q.width / 2.0, cy = q.y + q.height / 2.0;
+                    bool chair = false;
+                    for (const Decor& d : m.decor) {
+                        chair = chair || (d.kind == DecorKind::Chair
+                                          && std::hypot(d.r.x + d.r.width / 2.0 - cx, d.r.y + d.r.height / 2.0 - cy) < 85);
+                    }
+                    withChair += chair;
+                    // Against a wall: a full-height wall within 6 units of a long side, or another desk back to back.
+                    const bool horiz = q.width > q.height;
+                    const IRect sideA = horiz ? IRect{q.x, q.y - 6, q.width, 6} : IRect{q.x - 6, q.y, 6, q.height};
+                    const IRect sideB = horiz ? IRect{q.x, q.y + q.height, q.width, 6} : IRect{q.x + q.width, q.y, 6, q.height};
+                    bool backed = false;
+                    for (size_t w = 0; w < m.walls.size() && !backed; w++) {
+                        if (w != i && (m.wallHeight[w] > 0.99f || m.wallMat[w] == WallMat::Desk)
+                            && (m.walls[w].intersects(sideA) || m.walls[w].intersects(sideB))) {
+                            backed = true;
+                        }
+                    }
+                    atWall += backed;
+                }
+            }
+        }
+    }
+    std::printf("    %d office desks: %d with a chair, %d against a wall or a desk; %d cabinets; chairs %d bins %d "
+                "plants %d printers %d boards %d clocks %d\n",
+                desks, withChair, atWall, cabinets, kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], kinds[5]);
+    CHECK(desks > 40);
+    CHECK_MSG(withChair >= desks * 95 / 100, "only %d of %d desks have a chair", withChair, desks);
+    CHECK_MSG(atWall >= desks * 80 / 100, "only %d of %d desks stand against a wall or a desk", atWall, desks);
+    CHECK(cabinets > 10);
+    for (int k = 1; k < 6; k++) {
+        CHECK_MSG(kinds[k] > 5, "dressing kind %d placed %d times", k, kinds[k]);
+    }
+    // The same seed, the same dressing.
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        Rng r0(77 + layout), r1(77 + layout);
+        const MapLayout a = MapGenerator::generate(r0, layout), b = MapGenerator::generate(r1, layout);
+        CHECK(a.decor.size() == b.decor.size());
+        for (size_t k = 0; k < a.decor.size() && k < b.decor.size(); k++) {
+            CHECK(a.decor[k].r.x == b.decor[k].r.x && a.decor[k].r.y == b.decor[k].r.y && a.decor[k].kind == b.decor[k].kind
+                  && a.decor[k].facing == b.decor[k].facing);
+        }
+    }
 }
 
 // A building's use only changes its own ground floor: with uses or without, every wall, door (and whether it is
@@ -4482,7 +4593,21 @@ TEST(a_grenade_on_a_far_floor_still_goes_off) {
 TEST(a_wall_between_floors_still_hides_you) {
     GameTest* tp = nullptr;
     Stair up{};
-    CHECK(findUpperWithWindows(tp, up));
+    CHECK(findUpperWithWindows(tp, up, [](GameTest& u) {
+        // (A full-height partition between the middle of the building and the soldier 900 units off its west side.)
+        const IRect f = u.footprint();
+        const double y = f.y + f.height / 2.0;
+        for (size_t w = 0; w < u.walls().size(); w++) {
+            const IRect& r = u.walls()[w];
+            const bool inner = r.x > f.x + 40 && r.x + r.width < f.x + f.width - 40 && r.y > f.y + 40
+                    && r.y + r.height < f.y + f.height - 40;
+            if (inner && u.wallHeights()[w] > 0.99f && !(u.wallTints()[w] & (kTintStep | kTintVoid))
+                && r.y <= y && r.y + r.height > y && r.x + r.width <= f.x + f.width / 2.0) {
+                return true;
+            }
+        }
+        return false;
+    }));
     if (tp == nullptr) {
         return;
     }
@@ -5338,7 +5463,10 @@ TEST(soldiers_shoot_up_and_down_a_stairwell) {
     const Vec2 off = at(0.0, -70);
     const double aside = (alongX ? st.rect.height : st.rect.width) + 200.0;   // clear of the opening's line on a short flight too
     const Vec2 side = alongX ? Vec2{off.x, off.y + aside} : Vec2{off.x + aside, off.y};
-    u.placePlayer(u.isFree(side.x, side.y, 22) ? side.x : off.x, u.isFree(side.x, side.y, 22) ? side.y : off.y, fwd);
+    // (Either side of the flight, whichever is open floor: furniture can stand on one.)
+    const Vec2 other = alongX ? Vec2{off.x, off.y - aside} : Vec2{off.x - aside, off.y};
+    const Vec2 spot = u.isFree(side.x, side.y, 22) ? side : u.isFree(other.x, other.y, 22) ? other : off;
+    u.placePlayer(spot.x, spot.y, fwd);
     u.player().health = 1000;
     u.run(4.0);
     CHECK(u.player().health == 1000);
@@ -7912,13 +8040,16 @@ TEST(b_latches_aim_until_pressed_again_or_you_sprint) {
 }
 
 TEST(holding_aim_while_sprinting_ends_the_sprint_and_releasing_it_resumes) {
+    // (On an empty map: a run across the generated one can end against a rock or a parked car.)
     GameTest w;                             // reference: plain walk speed with the same gun
+    w.setMap({});
     w.placePlayer(1200, 1045, 0);
     InputState walk;
     walk.forward = true;
     w.run(1.0, walk);
     const double walkSpeed = w.moveSpeedNow();
     GameTest t;
+    t.setMap({});
     t.placePlayer(1200, 1045, 0);
     InputState both;
     both.forward = true;
@@ -14091,6 +14222,23 @@ TEST(lightning_goes_through_the_night_vision_tube) {
 TEST(flashbang_screenshot_option_blinds_the_player) {
     GameTest t(0, 1, false);
     t.game.moveToCenter();
+    // Face a way with nothing (a parked car, a desk) in the 150 units to where it goes off.
+    const double px = t.player().x, py = t.player().y;
+    double clear = 0;
+    for (int k = 0; k < 16; k++) {
+        const double a = k * 3.14159265358979 / 8;
+        bool open = true;
+        for (size_t w = 0; w < t.walls().size() && open; w++) {
+            for (int d = 0; d <= 16 && open; d++) {
+                open = !(t.wallHeights()[w] > 0 && t.walls()[w].contains(px + std::cos(a) * d * 11, py + std::sin(a) * d * 11));
+            }
+        }
+        if (open) {
+            clear = a;
+            break;
+        }
+    }
+    t.placePlayer(px, py, clear);
     CHECK(t.player().blindT <= 0);
     t.game.flashbangForShot();
     CHECK(t.player().blindT > 0.5 && t.player().blindTotal >= t.player().blindT);

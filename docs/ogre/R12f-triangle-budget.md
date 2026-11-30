@@ -1,6 +1,6 @@
 # R12f triangle budget on the drawn world mesh
 
-Triangle counts from `build/mesh_reference --triangles 5` (seeds 1–5, layouts 0–8). Cases as in the mesh manifest:
+Triangle counts from `build/mesh_reference --triangles 5` (re-measured for v12.8.0, office furnishing, #195) (seeds 1–5, layouts 0–8). Cases as in the mesh manifest:
 
 - `ground`: the level alone, at spawn.
 - `ground-adjacent`: what the game draws on the ground standing on the first flight up. That is the level, the floor up the well (`belowMesh`) and the live upper floors near it (`uppers_`).
@@ -10,48 +10,49 @@ A dash means the layout and seed have no such floor. Bold maxima are at or above
 
 | Layout | Case | Seed 1 | Seed 2 | Seed 3 | Seed 4 | Seed 5 | Max |
 |---|---|---:|---:|---:|---:|---:|---:|
-| 0 | ground | 286,769 | 284,332 | 275,255 | 299,848 | 338,557 | 338,557 |
-| 0 | ground-adjacent | 298,565 | 316,529 | 279,327 | 298,647 | 344,208 | 344,208 |
-| 0 | upper | 301,970 | 309,027 | 271,963 | 299,252 | 333,198 | 333,198 |
-| 0 | basement | 297,804 | 308,926 | 273,862 | 309,422 | 348,915 | 348,915 |
-| 1 | ground | 234,790 | 295,212 | 300,282 | 275,735 | 241,335 | 300,282 |
-| 1 | ground-adjacent | 246,728 | 320,208 | 320,240 | 298,620 | 247,121 | 320,240 |
-| 1 | upper | 242,921 | 319,865 | 317,655 | 297,525 | 242,105 | 319,865 |
-| 1 | basement | 242,545 | 329,526 | 301,775 | 297,238 | 249,513 | 329,526 |
-| 2 | ground | 250,586 | 250,022 | 266,596 | 245,060 | 278,529 | 278,529 |
-| 2 | ground-adjacent | 272,254 | 276,895 | 271,262 | 276,403 | 288,965 | 288,965 |
-| 2 | upper | 261,295 | 263,018 | 265,411 | 262,595 | 272,014 | 272,014 |
-| 2 | basement | 261,734 | 276,801 | 268,758 | 256,731 | 287,355 | 287,355 |
-| 3 | ground | 276,796 | 396,636 | 257,566 | 325,290 | 247,518 | 396,636 |
-| 3 | ground-adjacent | 285,450 | 405,245 | 268,174 | 343,328 | 265,923 | **405,245** |
-| 3 | upper | 274,911 | 395,875 | 272,327 | 336,600 | 264,458 | 395,875 |
-| 3 | basement | 285,799 | — | 266,914 | — | 262,136 | 285,799 |
-| 4 | ground | 351,854 | 335,164 | 283,646 | 318,410 | 309,626 | 351,854 |
-| 4 | ground-adjacent | 370,411 | 298,846 | 306,191 | 349,651 | 326,489 | 370,411 |
-| 4 | upper | 368,655 | 301,503 | 299,485 | 349,046 | 323,554 | 368,655 |
-| 4 | basement | 353,954 | 289,896 | 292,656 | 329,245 | 329,550 | 353,954 |
-| 5 | ground | 433,970 | 425,810 | 397,982 | 440,046 | 461,551 | **461,551** |
-| 5 | ground-adjacent | 456,750 | 436,062 | 431,058 | 456,125 | 481,743 | **481,743** |
-| 5 | upper | 454,616 | 437,572 | 423,759 | 452,831 | 472,210 | **472,210** |
-| 5 | basement | 446,118 | 436,385 | 417,536 | 446,787 | 473,065 | **473,065** |
-| 6 | ground | 316,330 | 304,487 | 262,696 | 301,869 | 337,289 | 337,289 |
-| 6 | ground-adjacent | 334,549 | 319,339 | 278,496 | 328,415 | 360,085 | 360,085 |
-| 6 | upper | 331,387 | 312,811 | 273,456 | 324,115 | 356,938 | 356,938 |
-| 6 | basement | 337,918 | 317,507 | 269,832 | — | 348,821 | 348,821 |
-| 7 | ground | 407,885 | 319,121 | 365,556 | 371,467 | 358,611 | **407,885** |
-| 7 | ground-adjacent | 437,732 | 348,053 | 399,937 | 400,647 | 396,363 | **437,732** |
-| 7 | upper | 428,938 | 336,913 | 388,729 | 390,903 | 385,297 | **428,938** |
-| 7 | basement | 430,522 | 328,489 | 396,699 | 397,881 | 365,536 | **430,522** |
-| 8 | ground | 235,859 | 240,123 | 281,255 | 263,084 | 269,777 | 281,255 |
-| 8 | ground-adjacent | 258,732 | 245,846 | 286,939 | 278,818 | 280,234 | 286,939 |
-| 8 | upper | 252,218 | 240,590 | 278,870 | 272,264 | 278,803 | 278,870 |
-| 8 | basement | 250,039 | 248,559 | 297,915 | 281,884 | 293,886 | 297,915 |
+| 0 | ground | 315,365 | 267,009 | 268,785 | 253,610 | 261,160 | 315,365 |
+| 0 | ground-adjacent | 328,523 | 288,120 | 272,484 | 264,864 | 278,639 | 328,523 |
+| 0 | upper | 322,096 | 278,674 | 271,698 | 258,576 | 274,907 | 322,096 |
+| 0 | basement | 330,629 | 302,846 | 291,431 | 267,978 | 285,493 | 330,629 |
+| 1 | ground | 258,649 | 238,038 | 324,759 | 286,315 | 273,206 | 324,759 |
+| 1 | ground-adjacent | 266,514 | 275,314 | 354,548 | 302,051 | 305,207 | 354,548 |
+| 1 | upper | 266,136 | 268,330 | 352,419 | 309,208 | 297,268 | 352,419 |
+| 1 | basement | 259,584 | 263,112 | 343,447 | — | 297,426 | 343,447 |
+| 2 | ground | 245,459 | 251,587 | 289,182 | 235,720 | 213,852 | 289,182 |
+| 2 | ground-adjacent | 258,075 | 277,836 | 300,422 | 259,745 | 238,060 | 300,422 |
+| 2 | upper | 253,827 | 267,782 | 291,839 | 251,760 | 226,268 | 291,839 |
+| 2 | basement | 267,418 | 267,739 | 300,742 | 256,059 | 221,201 | 300,742 |
+| 3 | ground | 270,188 | 278,944 | 283,788 | 270,055 | 298,112 | 298,112 |
+| 3 | ground-adjacent | 275,119 | 289,631 | 287,720 | 286,412 | 320,906 | 320,906 |
+| 3 | upper | 270,788 | 286,280 | 285,225 | 281,570 | 307,822 | 307,822 |
+| 3 | basement | 282,966 | — | — | — | 322,285 | 322,285 |
+| 4 | ground | 302,597 | 310,320 | 294,517 | 352,510 | 300,454 | 352,510 |
+| 4 | ground-adjacent | 317,505 | 317,450 | 315,183 | 382,867 | 329,247 | 382,867 |
+| 4 | upper | 310,718 | 315,045 | 311,903 | 377,333 | 317,076 | 377,333 |
+| 4 | basement | 309,411 | 312,436 | 307,248 | 371,045 | 312,103 | 371,045 |
+| 5 | ground | 420,261 | 428,268 | 379,366 | 460,946 | 465,542 | **465,542** |
+| 5 | ground-adjacent | 440,162 | 462,150 | 389,119 | 477,875 | 495,809 | **495,809** |
+| 5 | upper | 434,177 | 453,768 | 390,229 | 475,723 | 487,745 | **487,745** |
+| 5 | basement | 433,811 | 447,576 | 376,382 | 461,815 | 493,818 | **493,818** |
+| 6 | ground | 300,268 | 289,232 | 272,485 | 333,720 | 358,253 | 358,253 |
+| 6 | ground-adjacent | 329,932 | 299,969 | 288,644 | 357,323 | 378,635 | 378,635 |
+| 6 | upper | 325,219 | 299,016 | 284,824 | 356,064 | 378,065 | 378,065 |
+| 6 | basement | 326,156 | 301,683 | 291,177 | 354,564 | 374,026 | 374,026 |
+| 7 | ground | 376,295 | 346,224 | 326,591 | 395,670 | 384,020 | 395,670 |
+| 7 | ground-adjacent | 413,791 | 365,160 | 359,088 | 415,009 | 409,557 | **415,009** |
+| 7 | upper | 405,068 | 352,776 | 352,894 | 408,429 | 400,695 | **408,429** |
+| 7 | basement | 400,377 | 351,731 | — | 399,094 | 393,133 | **400,377** |
+| 8 | ground | 224,938 | 253,449 | 252,264 | 250,194 | 260,487 | 260,487 |
+| 8 | ground-adjacent | 251,957 | 257,346 | 261,092 | 284,821 | 290,828 | 290,828 |
+| 8 | upper | 246,162 | 255,336 | 255,827 | 274,825 | 284,743 | 284,743 |
+| 8 | basement | 239,895 | 260,573 | 256,185 | 263,239 | 275,522 | 275,522 |
 
 ## Findings
 
-- 25 of the 177 cases are at or above 400,000 triangles. All of them are on layout 5 (ESTATE, every case and every seed) or layout 7 (BORDER), apart from one case: layout 3, seed 2, `ground-adjacent` at 405,245.
-- The largest drawn mesh is 481,743 triangles (ESTATE, seed 5, `ground-adjacent`). Merging the adjacent floors adds up to about 30,000 triangles to the level alone (BORDER seed 1: 407,885 to 437,732).
-- `gpu_world_mesh_stays_within_triangle_budget` holds the level-only mesh under 400,000 on seed 3, which ESTATE meets at 397,982. It stays as a regression guard. It does not bound the frame.
+- 23 of the 177 cases are at or above 400,000 triangles, all on layout 5 (ESTATE) or layout 7 (BORDER).
+- The largest drawn mesh is 495,809 triangles (ESTATE, seed 5, `ground-adjacent`). Merging the adjacent floors adds up to about 37,000 triangles to the level alone (BORDER seed 1: 376,295 to 413,791).
+- v12.8.0 (#195, furnished offices) keeps the 500,000 cap, now with under 1 % headroom. The office dressing itself (chairs, bins, plants and the rest) adds about 3,000 triangles in the worst case. Most of the rise from 481,743 is the estate's outdoor hedges and rocks (about 290,000 of its mesh), which moved when the generator's shared random stream changed. Any generator change can move these counts by tens of thousands.
+- `gpu_world_mesh_stays_within_triangle_budget` holds the level-only mesh under 400,000 on seed 3, which ESTATE meets at 379,366 with v12.8.0 (it swings with the map: 386,000 to 461,000 over seeds 1 to 6 on v12.7.4). It stays as a regression guard. It does not bound the frame.
 
 ## Not counted
 
@@ -59,4 +60,4 @@ These counts cover only the static world mesh. The dynamic mesh (`buildDynamicMe
 
 ## OGRE requirement
 
-The production world frame (W blocks) must draw the full static world mesh, adjacent floors included, at up to **500,000 triangles** (481,743 measured, plus about 4 % headroom) within the A10 frame budgets on the reference Mac. `make test` enforces the cap: it runs `build/mesh_reference --triangles 5 --max 500000` and fails if any case reaches 500,000 triangles (added in R12g). W blocks that change the mesh re-run `build/mesh_reference --triangles 5` and update this table. Reducing the triangle count (LOD on scanned models, culling the floors you cannot see) is optional optimisation work. It is not needed before the OGRE frame.
+The production world frame (W blocks) must draw the full static world mesh, adjacent floors included, at up to **500,000 triangles** (481,743 measured when set; 495,809 with v12.8.0) within the A10 frame budgets on the reference Mac. `make test` enforces the cap: it runs `build/mesh_reference --triangles 5 --max 500000` and fails if any case reaches 500,000 triangles (added in R12g). W blocks that change the mesh re-run `build/mesh_reference --triangles 5` and update this table. Reducing the triangle count (LOD on scanned models, culling the floors you cannot see) is optional optimisation work. It is not needed before the OGRE frame.

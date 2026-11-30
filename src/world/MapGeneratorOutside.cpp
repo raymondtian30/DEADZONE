@@ -112,6 +112,7 @@ void MapGenerator::shiftLayout(int dx, int dy) {
         d.y += dy;
     }
     for (IRect& r : L.arches) move(r);
+    for (Decor& d : L.decor) move(d.r);
     for (Zone& z : L.zones) move(z.r);
     for (Vec2& p : L.chokepoints) movePt(p);
     for (Road& rd : L.roads) {

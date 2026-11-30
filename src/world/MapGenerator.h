@@ -184,9 +184,17 @@ private:
     int forceLook_ = 0;
     std::vector<IRect> halls_;      // refitInteriors: the stair halls of the building being refitted
     int layout_ = 0;
+    uint64_t dressSalt_ = 0;        // an upper floor or basement: the ground's salt, for its office dressing only
     uint64_t salt_ = 0;             // the map's own number for looks and uses (read off a copy of the stream)
     int lastLook_ = 0, lastKind_ = -1;
     void furnishRoom(const Room& room);
     void furnishOffice(const Room& room);
+    static void pruneDecor(MapLayout& m);
+    static IRect againstWall(const IRect& a, int side, int along, int out, int len, int depth);
+    bool solidBehind(const IRect& behind) const;
+    bool fitsAgainstWall(const IRect& r, int side, int front, int sides) const;
+    bool addDecor(const IRect& r, DecorKind kind, int facing, bool keepOffDoors);
+    bool workstation(const IRect& a);
+    void dressOffice(const IRect& a);
     bool placeFurniture(const IRect& room, int w, int h, WallMat m, float height, int clearance);
 };

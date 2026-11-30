@@ -1205,8 +1205,11 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
                 continue;
             }
         }
-        const double resist = h.idx >= 0 ? materials::resist(wallMat[static_cast<size_t>(h.idx)])
-                                         : materials::kDoorResist;
+        // (A filing cabinet is a Desk with kTintCabinet: steel, not wood.)
+        const double resist = h.idx < 0 ? materials::kDoorResist
+                : (wallMat[static_cast<size_t>(h.idx)] == WallMat::Desk && (wallTint[static_cast<size_t>(h.idx)] & kTintCabinet))
+                ? materials::kCabinetResist
+                : materials::resist(wallMat[static_cast<size_t>(h.idx)]);
         const double cost = thickness * resist;
         if (h.idx >= 0 && wallMat[static_cast<size_t>(h.idx)] == WallMat::Lamp && hAt >= 0.6
             && wallLight[static_cast<size_t>(h.idx)] >= 0) {

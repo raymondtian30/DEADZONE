@@ -9,6 +9,7 @@ namespace materials {
 // (see loadout::penetration) and loses thickness x resist of it passing
 // through; walls it cannot afford stop it. Reference thicknesses: outer
 // walls 30, inner walls 22, crates 90.
+inline constexpr double kCabinetResist = 1.2;   // a steel filing cabinet (WallMat::Desk with kTintCabinet)
 inline double resist(WallMat m) {
     switch (m) {
         case WallMat::Concrete: return 2.4;
