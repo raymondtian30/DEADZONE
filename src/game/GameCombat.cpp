@@ -1573,6 +1573,9 @@ bool Game::grenadeSolid(size_t i) const {
         return false;   // small props and decor: a throw goes past them
     }
     const IRect& r = walls[i];
+    if (m == WallMat::Desk && (wallTint[i] & kTintCabinet)) {
+        return true;   // a filing cabinet is small but solid steel: a throw bounces off it
+    }
     return std::max(r.width, r.height) >= bal::GRENADE_SMALL_PROP;
 }
 
@@ -1611,7 +1614,9 @@ int Game::grenadeParts(size_t i, GrenadePart out[3]) const {
             }
             return 2;
         case WallMat::Desk:                // the top: a throw rolls under it, between the legs
-            out[0] = {x0, y0, x1, y1, std::max(0.0, top - 5.0 / cfg::WALL_WORLD_HEIGHT), top};
+            // (A filing cabinet is solid all the way down: a throw, and a bullet hole, meet its sides.)
+            out[0] = {x0, y0, x1, y1, (wallTint[i] & kTintCabinet) ? 0.0 : std::max(0.0, top - 5.0 / cfg::WALL_WORLD_HEIGHT),
+                      top};
             return 1;
         case WallMat::Tree: {              // the trunk (it tapers into the crown, which a throw goes through)
             const double cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, hr = r.width * 0.5 * 0.8;
@@ -2504,7 +2509,10 @@ void Game::destroyWall(int wallIdx) {
         case WallMat::Cardboard: chip = RGBA(190, 150, 98); db = 60; break;
         case WallMat::Cooler: chip = RGBA(150, 200, 235, 220); db = 75; break;
         case WallMat::Barrel: chip = RGBA(120, 120, 124); db = 85; break;
-        case WallMat::Desk: chip = RGBA(138, 104, 70); db = 80; break;
+        case WallMat::Desk:
+            chip = (wallTint[i] & kTintCabinet) ? RGBA(128, 132, 138) : RGBA(138, 104, 70);   // a steel cabinet: grey
+            db = 80;
+            break;
         default: break;
     }
     for (int k = 0; k < 22; k++) {

@@ -1246,6 +1246,7 @@ private:
     void wallLook(size_t i, w3d::Mat& mat, uint32_t& rgb) const;
     void appendWorldWall(w3d::MeshData& m, size_t i) const;
     void appendWorldOpenings(w3d::MeshData& m) const;
+    void appendDecor(w3d::MeshData& m) const;
     void appendCeilingLights(w3d::MeshData& m, const std::vector<IRect>& ceilHoles) const;
     void appendAdjacentFloors(w3d::MeshData& m) const;
     void buildWorldMesh(w3d::MeshData& m) const;    // walls, props, floors, ceilings, windows (rebuilt on change)
@@ -1415,6 +1416,7 @@ private:
     std::vector<uint8_t> paint;  // floor decals (MapLayout::paint)
     std::vector<Door> doors;
     std::vector<IRect> arches;   // doorless openings (see MapLayout::arches)
+    std::vector<Decor> decor;    // non-blocking room dressing (see MapLayout::decor)
     std::vector<Zone> zones;
     ZoneType baseZone = ZoneType::Street;
     std::vector<uint8_t> zoneGrid;  // ZoneType per GRID_CELL cell
@@ -1805,6 +1807,7 @@ private:
         std::vector<uint8_t> paint;
         std::vector<Door> doors;
         std::vector<IRect> arches;
+        std::vector<Decor> decor;
         std::vector<Zone> zones;
         ZoneType baseZone = ZoneType::Street;
         std::vector<uint8_t> zoneGrid;
