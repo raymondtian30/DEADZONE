@@ -829,11 +829,27 @@ void Game::updateLoad(double dt) {
 
 void Game::jump() {
     if (player.health <= 0 || player.jumpH > supportAt(player.x, player.y, 22) + 1e-6 || player.jumpV > 0
-            || player.crouched) {
+            || player.crouched || jumpCooldownT_ > 0) {
         return;
     }
     player.jumpV = bal::JUMP_SPEED;
     player.jumpH += 0.001;   // from the ground or from the top of a prop
+    // The legs push off toward the held keys, so W + Space from a standstill still clears a low crate; the air
+    // barely steers after this (#144).
+    const double fx = std::cos(player.angle), fy = std::sin(player.angle);
+    double wx = 0, wy = 0;
+    if (input.forward) { wx += fx; wy += fy; }
+    if (input.back) { wx -= fx; wy -= fy; }
+    if (input.left) { wx += fy; wy -= fx; }
+    if (input.right) { wx -= fy; wy += fx; }
+    const double wl = std::hypot(wx, wy);
+    if (wl > 0) {
+        const double along = (velX * wx + velY * wy) / wl;
+        const double push = std::min(bal::JUMP_TAKEOFF_PUSH, player.speed);
+        const double add = std::clamp(push - along, 0.0, push);   // fills up to walking pace, never a sudden reversal
+        velX += wx / wl * add;
+        velY += wy / wl * add;
+    }
     playerNoise(52, sound::Category::Footstep, "JUMP");
 }
 
@@ -1336,14 +1352,30 @@ void Game::updateGame(double dt) {
     if (stairT > 0 && !stairLatch) {
         targetSpeed *= 0.6;   // taking the steps
     }
+    landSlowT_ = std::max(0.0, landSlowT_ - dt);
+    jumpCooldownT_ = std::max(0.0, jumpCooldownT_ - dt);
+    if (landSlowT_ > 0 && landSlowLen_ > 0) {   // just landed: slow, easing back to full pace
+        targetSpeed *= 1.0 - (1.0 - bal::LAND_SLOW_MUL) * (landSlowT_ / landSlowLen_);
+    }
     // Aiming slows movement a touch.
     targetSpeed *= (1.0 - ads01 * 0.35) * wdef().moveSpeed;
 
     // Both axes use targetSpeed. (The Java build used the walk speed for Y,
     // so sprint / crouch / ADS speed only applied along the X axis.)
-    double accel = ease60(dt, 14);
-    velX += (moveX * targetSpeed - velX) * accel;
-    velY += (moveY * targetSpeed - velY) * accel;
+    // In the air the take-off velocity carries: the keys steer it at a small fixed rate (#144).
+    const bool airborne = player.jumpV != 0 || player.jumpH > supportAt(player.x, player.y, 22) + 1e-6;
+    if (airborne) {
+        const double dx = moveX * targetSpeed - velX, dy = moveY * targetSpeed - velY, gap = std::hypot(dx, dy);
+        const double step = std::min(gap, bal::AIR_ACCEL * dt);
+        if (gap > 0) {
+            velX += dx / gap * step;
+            velY += dy / gap * step;
+        }
+    } else {
+        double accel = ease60(dt, 14);
+        velX += (moveX * targetSpeed - velX) * accel;
+        velY += (moveY * targetSpeed - velY) * accel;
+    }
 
     const double oldX = player.x;
     const double oldY = player.y;
@@ -1363,14 +1395,15 @@ void Game::updateGame(double dt) {
             player.x = tx;
             player.y = ty;
         } else {
+            // (In the air a bump keeps the take-off speed: rising past a sill or a crate's edge carries on over it.)
             if (isFree(tx, player.y, 22, over)) {
                 player.x = tx;
-            } else {
+            } else if (!airborne) {
                 velX = 0;
             }
             if (isFree(player.x, ty, 22, over)) {
                 player.y = ty;
-            } else {
+            } else if (!airborne) {
                 velY = 0;
             }
         }
@@ -1439,6 +1472,9 @@ void Game::updateGame(double dt) {
                 if (nod > 0) {
                     player.pitch += flinch_.hit(-nod, 0, 0, bal::FLINCH_MAX_OFFSET).pitch;
                 }
+                landSlowLen_ = std::min(bal::LAND_SLOW_MAX, bal::LAND_SLOW_TIME + bal::LAND_SLOW_PER_SPEED * impact);
+                landSlowT_ = landSlowLen_;
+                jumpCooldownT_ = bal::JUMP_COOLDOWN;
                 landStepVol_ = std::min(3.0, (bal::LAND_STEP_VOL + bal::LAND_STEP_VOL_PER_SPEED * impact) * (wasHurt ? 1.5 : 1.0));
                 playerStepSound(landStepVol_, bal::LAND_STEP_PITCH);
                 if (!isFree(player.x, player.y, 22, footClear())) {

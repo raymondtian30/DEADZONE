@@ -115,6 +115,7 @@ void Game::resetRound() {
     flinch_ = flinch::Punch();
     eyeStepOffset_ = 0;
     landDip_ = landdip::Dip();
+    landSlowT_ = landSlowLen_ = jumpCooldownT_ = 0;
     scopeStep = 0;
     stairRise = 0;
     for (uint8_t& cell : paint) {

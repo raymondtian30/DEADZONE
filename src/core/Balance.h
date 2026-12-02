@@ -636,6 +636,13 @@ inline constexpr double MIRROR_REFRESH = 0.25;       // while deployed it looks 
 // ---- the jump (exact integration, the same at any frame rate) ----
 inline constexpr double JUMP_GRAVITY = 7.0;    // wall heights per second squared
 inline constexpr double JUMP_SPEED = 2.9416;   // apex 0.619 of a wall: what the old 60 FPS step reached (#168)
+inline constexpr double AIR_ACCEL = 70.0;       // units/s^2: in the air the keys only nudge the take-off velocity (#144)
+inline constexpr double JUMP_TAKEOFF_PUSH = 160.0; // units/s: the push off adds up to this toward the held keys (no more than walking pace)
+inline constexpr double LAND_SLOW_MUL = 0.55;   // just after landing you move at this share of your pace...
+inline constexpr double LAND_SLOW_TIME = 0.2;   // ...for this long (s), easing back to full pace...
+inline constexpr double LAND_SLOW_PER_SPEED = 0.05; // ...plus this per unit of landing speed (a jump is ~2.9)
+inline constexpr double LAND_SLOW_MAX = 0.6;    // s: the longest slowdown (a storey's drop)
+inline constexpr double JUMP_COOLDOWN = 0.3;    // s after a landing before the next jump: no bunny hopping
 inline constexpr int MAX_SHOTS_PER_STEP = 4;   // held fire: rounds that may come out in one simulation step (#117)
 // ---- frame time (Game::advance) ----
 inline constexpr double MAX_FRAME_TIME = 0.25;     // a longer stall (window drag, level load) is not caught up
