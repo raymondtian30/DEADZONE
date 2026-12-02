@@ -728,7 +728,8 @@ private:
     void playLocal(SampleId id, double volume, double pitch = 1.0);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
-    void hitSound();
+    void hitSound(bool head = false);   // also sets hitMarkerHead
+    static double hitSoundPitch(bool head, double jitter01);
     void enemyShotSound(const Enemy& enemy);
     void clickSound();
     void selectorClick();                       // fire-mode switch / laser toggle: a small mechanical click
@@ -1698,6 +1699,8 @@ private:
     double boltBack() const;   // cm drawn back
     double hitMarkerT = 0;
     bool hitMarkerKill = false;
+    bool hitMarkerHead = false;   // the last hit was to the head (a gold marker with a pip, a higher tick)
+    double lastHitPitch = 1.0;
     // Being hurt, shown without a health bar (core/Injury.h): drops on the lens, the look, breathing and heart.
     injury::LensDrops lensDrops;
     double hurtPulse = 0;   // 1 right after a hit, decaying

@@ -285,6 +285,8 @@ inline constexpr double BREACH_ALERT_RADIUS = 2600;    // how far the bang pulls
 inline constexpr int REWARD_KILL = 30;
 inline constexpr int REWARD_HEADSHOT = 10;
 inline constexpr int REWARD_UNDETECTED = 5;   // the enemy never saw the player
+inline constexpr double HIT_HEAD_PITCH = 1.5;     // the hit tick's pitch on a head hit (a body hit is about 0.95-1.1)
+inline constexpr double HIT_HEAD_VOLUME = 0.75;   // ...and its volume (a body hit is 0.55)
 inline constexpr double HEADSHOT_MULT = 2.0;  // damage multiplier for a hit to the head
 
 // ---- weather ----

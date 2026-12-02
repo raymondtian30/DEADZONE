@@ -251,17 +251,21 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         g.drawString(w, cx - g.stringWidth(w) / 2, cy + 74);
     }
 
-    // Hit marker: white X on a hit, red on a kill.
+    // Hit marker: white X on a hit, red on a kill; a head hit is gold with a pip above (red when it kills).
     if (hitMarkerT > 0 && classic) {
         double a = std::min(1.0, hitMarkerT / 0.12);
-        g.setColor((hitMarkerKill ? RGBA(255, 70, 60) : pal::White).withAlpha(static_cast<int>(230 * a)));
-        g.setStroke(hitMarkerKill ? 3 : 2, Cap::Round);
+        g.setColor((hitMarkerKill ? RGBA(255, 70, 60) : hitMarkerHead ? RGBA(255, 205, 70) : pal::White)
+                           .withAlpha(static_cast<int>(230 * a)));
+        g.setStroke(hitMarkerKill || hitMarkerHead ? 3 : 2, Cap::Round);
         int r0 = 9;
-        int r1 = hitMarkerKill ? 20 : 16;
+        int r1 = hitMarkerKill || hitMarkerHead ? 20 : 16;
         g.drawLine(cx - r1, cy - r1, cx - r0, cy - r0);
         g.drawLine(cx + r1, cy - r1, cx + r0, cy - r0);
         g.drawLine(cx - r1, cy + r1, cx - r0, cy + r0);
         g.drawLine(cx + r1, cy + r1, cx + r0, cy + r0);
+        if (hitMarkerHead) {
+            g.drawLine(cx, cy - r1 - 6, cx, cy - r1 - 16);
+        }
         g.setStroke(1);
     }
 

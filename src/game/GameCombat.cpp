@@ -1095,12 +1095,13 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
                 continue;
             }
             const bool head = rel > 0.74;
-            hitSound();
+            hitSound(head);
             Impact flesh(walker.x, walker.y);
             flesh.height01 = hAt;
             impacts.push_back(flesh);
             shotsHit++;
             hitMarkerT = 0.22;
+            hitMarkerKill = false;
             Transit& tr = transits[ti];
             tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
             tr.enemy.flash = 0.12;
@@ -2789,7 +2790,7 @@ void Game::updateProjectiles(double dt) {
                 const double rh = sky0 + (bullet.skyH - sky0) * rAlong;
                 if (rh > 1.05 || los(bullet.px, bullet.py, rx, ry, std::max(0.05, std::min(0.95, rh)))) {
                     const bool head = rZ > 0.85;
-                    hitSound();
+                    hitSound(head);
                     Impact fleshImpact(rx, ry);
                     fleshImpact.height01 = rh;
                     impacts.push_back(fleshImpact);
@@ -2931,12 +2932,12 @@ void Game::updateProjectiles(double dt) {
                 if (std::fabs(hAt - ez - 0.52) < 0.30
                         && lineHits(probe, enemy)
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez)) {
-                    hitSound();
+                    const bool head = headshotY(bulletScreenY, enemyDistance, -ez);
+                    hitSound(head);
                     Impact fleshImpact(enemy.x, enemy.y);
                     fleshImpact.height01 = hAt;
                     impacts.push_back(fleshImpact);
                     createHitParticles(enemy.x, enemy.y);
-                    const bool head = headshotY(bulletScreenY, enemyDistance, -ez);
                     damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
                     shotsHit++;
                     hitMarkerT = 0.22;

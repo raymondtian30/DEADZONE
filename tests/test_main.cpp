@@ -3062,6 +3062,22 @@ TEST(headshot_band_is_the_top_of_the_soldier) {
     CHECK(!t.headshotY(static_cast<int>(feet - H * 0.05), d));
 }
 
+TEST(a_head_hit_sounds_and_marks_differently_from_a_body_hit) {
+    GameTest t;
+    t.setMap({});
+    t.hitSoundFor(false);
+    CHECK(!t.hitMarkerHead());
+    const double body = t.lastHitPitch();
+    t.hitSoundFor(true);
+    CHECK(t.hitMarkerHead());
+    const double head = t.lastHitPitch();
+    CHECK_MSG(head > body + 0.3, "head %.2f body %.2f", head, body);
+    t.hitSoundFor(false);
+    CHECK(!t.hitMarkerHead());   // the next body hit clears it
+    // Every jitter of a head hit is above every jitter of a body hit.
+    CHECK(GameTest::hitPitch(true, 0.0) > GameTest::hitPitch(false, 1.0) + 0.2);
+}
+
 TEST(helmets_cost_money_and_absorb_damage) {
     Profile p;
     p.money = 100;

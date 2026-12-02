@@ -805,7 +805,7 @@ bool Game::flyWellRound(Bullet& bullet) {
             continue;
         }
         const bool head = h > 0.74;
-        hitSound();
+        hitSound(head);
         strikeOtherEnemy(level, i, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
         shotsHit++;
         hitMarkerT = 0.22;

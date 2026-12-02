@@ -35,6 +35,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Headshot hit feedback (issue #163): a head hit on a soldier (also non-lethal) plays the hit tick higher and louder (bal::HIT_HEAD_PITCH / HIT_HEAD_VOLUME) in both HUD modes, and CLASSIC draws a gold, larger marker with a pip above it (red when it kills); Game::hitSound(head) sets hitMarkerHead.
 - Optional stage objectives (RESEARCH-PLAN 3.1): seeded per map (core/Objectives.h), INTEL briefcase (interact; counts only if carried out through the extraction) and weapons CACHE (hold interact 3 s to plant, 6 s fuse, loud blast); each pays money (new debrief line OPTIONAL OBJECTIVES) and XP once; shown on the objective line and every map. Defuse not built.
 - Ammo check words: in HUD REALISTIC the T check reports the gun magazine as FULL / NEARLY FULL / ABOUT HALF / LOW / LAST ROUNDS / EMPTY and the spares as NO SPARES / ONE SPARE / A FEW SPARES / PLENTY OF SPARES, never a number; CLASSIC says exact counts (core/MagWords.h, RESEARCH-PLAN 1.4).
 - Night-vision battery (RESEARCH-PLAN 1.5): pure core/NvgBattery.h, constants in Balance.h; 4 min drain with goggles down, 10 min recharge up, tube dims and flickers under 15% with an "NVG LOW" word, clicks off at 0 and refuses to turn on below 5%; full each mission. Spare batteries skipped.
