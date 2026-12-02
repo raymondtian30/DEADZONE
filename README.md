@@ -334,6 +334,7 @@ There is no health bar and no red damage overlay. How hurt you are shows only in
 - **Blood on the lens, on the side the hit came from.** Ahead is the top edge and right is the right edge, as with the old red arcs. Behind lands in the lower corners, clear of the slot bar. A harder hit throws more drops and a fine mist. Blood on the glass is translucent: deep red where it is thick, pinkish and see-through at its thin, slightly ragged edges, stretched outward the way it was flung. Sweat is clear, a small lens of its own (the picture behind it shrunk and flipped) with a thin rim and a highlight. Heavy drops run down in fits, leaving a thin streak, and they dry up within 5 to 9 seconds. With **Gore** off the splash is dark grime instead of blood. A fall hurts without a splash.
 - **The picture changes as your health drops.** It starts losing colour a little below about 92 health, so even light wounds leave a trace, and it is nearly grey near death. It goes soft toward the edges below about 55. Near death the view also closes in from the edges, beating with your heart. Right after a hit everything goes soft and dims for a moment.
 - **You hear it.** Heavy breathing starts when you are badly hurt, or for a while after a hard hit, and gets quicker and louder the worse it is. Your heartbeat becomes audible once it races (about 95 beats a minute and up). After twenty seconds without a hit both settle into the background, so you can hear footsteps again.
+- **Suppression.** Enemy rounds that crack past you (a miss by less than 1.3 m, the same ones that whiz) rattle you: the closer the miss the more, a sniper's round more again, and it fades over about four seconds. While you are suppressed the picture goes soft and the edges close in a little (the same lens effect as a wound, with a touch of colour loss), the world's sounds come through dull and a little quieter (the low-passed copy), your shots spread wider (up to 1.8 times at full), and the gun shakes in your hands. Keeping your head down is the answer; cover and distance stop it. Numbers in `bal::SUPPRESS_*` in [src/core/Balance.h](src/core/Balance.h), maths in [src/core/Suppression.h](src/core/Suppression.h).
 - **Sweat.** After a long sprint, beads of sweat run down from the top of the lens and you breathe hard for a while.
 
 - **Checking yourself.** With a medkit in hand you look yourself over: a rough word (unhurt, light wounds, wounded, badly wounded, critical) shows under CLICK TO USE, never a number.
@@ -601,7 +602,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.8.1
+version 12.9.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

@@ -274,7 +274,7 @@ void Game::shootOne() {
     double adsTighten = 1.0 - ads01 * 0.65;
     const double hipK = 1.0 + (player.laserOn ? wd.hipSpread - 1.0 : 0.0) * (1.0 - ads01);   // a laser helps most from the hip
     double shotSpread = (wd.spread + movePenalty + hipPenalty) * adsTighten * hipK
-            * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0);
+            * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel);
 
     // Converging fire: spawn at the barrel tip but aim at whatever is under
     // the crosshair, so rounds leave the (offset) muzzle and fly toward the
@@ -2921,16 +2921,27 @@ void Game::updateProjectiles(double dt) {
             }
         }
 
-        // A round that goes by close but misses: the crack of it passing.
-        if (!hitsPlayer && !bullet.whizzed && audio.valid(sfx.bulletWhiz)) {
+        // A round that goes by close but misses: the crack of it passing, and it rattles you (suppression).
+        if (!hitsPlayer && !bullet.whizzed) {
+            double best = bal::BULLET_WHIZ_RANGE, bx = 0, by = 0;
             for (const BulletLeg& leg : path.legs) {
                 const double dx = leg.x1 - leg.x0, dy = leg.y1 - leg.y0, l2 = dx * dx + dy * dy;
                 const double t = l2 > 0 ? std::max(0.0, std::min(1.0, ((player.x - leg.x0) * dx + (player.y - leg.y0) * dy) / l2)) : 0.0;
                 const double cx = leg.x0 + t * dx, cy = leg.y0 + t * dy;
-                if (std::hypot(player.x - cx, player.y - cy) < bal::BULLET_WHIZ_RANGE) {
-                    bullet.whizzed = true;
-                    playAt(sfx.bulletWhiz, cx, cy, 0.9, 600, 0.9 + fxRand.nextDouble() * 0.25);
-                    break;
+                const double d = std::hypot(player.x - cx, player.y - cy);
+                if (d < best) {
+                    best = d;
+                    bx = cx;
+                    by = cy;
+                }
+            }
+            if (best < bal::BULLET_WHIZ_RANGE) {
+                bullet.whizzed = true;
+                if (player.health > 0) {
+                    suppressionLevel = suppression::add(suppressionLevel, suppression::fromMiss(best, bullet.speed > 2000 ? bal::SUPPRESS_SNIPER : 1.0));
+                }
+                if (audio.valid(sfx.bulletWhiz)) {
+                    playAt(sfx.bulletWhiz, bx, by, 0.9, 600, 0.9 + fxRand.nextDouble() * 0.25);
                 }
             }
         }

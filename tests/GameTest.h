@@ -218,6 +218,8 @@ struct GameTest {
     void hurt(double dmg, double bearing, bool directional) { game.playerHurt(dmg, bearing, directional); }
     const injury::LensDrops& lensDrops() const { return game.lensDrops; }
     double hurtPulse() const { return game.hurtPulse; }
+    double& suppressionLevel() { return game.suppressionLevel; }
+    double suppressionSpread() const { return suppression::spreadScale(game.suppressionLevel); }
     lens::Params lensParams() const { return game.lensParams(); }
     void stepInjury(double dt) { game.updateInjury(dt); }
     // The ammo check (GameAmmoCheck.cpp / GunModels magCheckMarks).

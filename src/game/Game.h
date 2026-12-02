@@ -27,6 +27,7 @@
 #include "core/VoiceLimiter.h"
 #include "core/Random.h"
 #include "core/Smoothing.h"
+#include "core/Suppression.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
 #include "game/HeliMesh.h"
@@ -1611,6 +1612,7 @@ private:
     // Being hurt, shown without a health bar (core/Injury.h): drops on the lens, the look, breathing and heart.
     injury::LensDrops lensDrops;
     double hurtPulse = 0;   // 1 right after a hit, decaying
+    double suppressionLevel = 0;   // 0..1, raised by enemy rounds cracking past you, fading over seconds (core/Suppression.h)
     double strain = 0;      // how hard and how recently you were hurt, decaying over seconds
     double exertion = 0;    // 0..1, builds while sprinting
     double sweatT = 0;      // seconds to the next bead of sweat

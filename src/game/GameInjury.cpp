@@ -22,6 +22,12 @@ void Game::playerHurt(double dmg, double bearing, bool directional) {
 
 void Game::updateInjury(double dt) {
     hurtPulse = std::max(0.0, hurtPulse - dt * 1.8);
+    if (suppressionLevel > 0) {
+        suppressionLevel = suppression::decay(suppressionLevel, dt);
+        // Rattled: the gun shakes in your hands (the same sway the mouse flick makes).
+        swayX = std::max(-14.0, std::min(14.0, swayX + (fxRand.nextDouble() - 0.5) * suppressionLevel * bal::SUPPRESS_SWAY * dt * 60));
+        swayY = std::max(-10.0, std::min(10.0, swayY + (fxRand.nextDouble() - 0.5) * suppressionLevel * bal::SUPPRESS_SWAY * dt * 60));
+    }
     sinceHurt += dt;
     // Breathing and the heart are loud in a fight; after twenty quiet seconds they settle back so you can hear
     // footsteps again (never below a third).

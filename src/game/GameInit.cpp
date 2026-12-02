@@ -133,7 +133,7 @@ void Game::resetRound() {
     lensDrops.clear();
     lensDrops.seed(static_cast<uint32_t>(options.seed * 2654435761ull) ^ static_cast<uint32_t>(renderSerial));
     sinceHurt = 1e9;
-    hurtPulse = strain = exertion = 0;
+    hurtPulse = strain = exertion = suppressionLevel = 0;
     sweatT = heartPhase = breathT = 0;
     breathOut = false;
     killFeed.clear();

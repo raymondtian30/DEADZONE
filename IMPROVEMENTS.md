@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Player suppression: enemy near misses raise a value that decays over ~4 s; soft focus and vignette on the lens, muffled world sounds, wider spread and gun shake (core/Suppression.h, RESEARCH-PLAN 1.1).
 - v12.7.4: menu and HUD text is wrapped and cut by measured width, with an ellipsis (#173).
 - v12.7.3: pause, backpack and debrief screens draw the paused game once instead of re-rendering it every frame (#207).
 - v12.7.2: the test suite runs clean under AddressSanitizer and UndefinedBehaviorSanitizer (#197).

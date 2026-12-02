@@ -280,6 +280,18 @@ inline constexpr double CAR_SPEED = 420;       // units per second on a clear ro
 inline constexpr double CAR_TURN_SPEED = 190;  // through a U-turn
 inline constexpr double CAR_LEN = 176, CAR_WID = 82;
 inline constexpr double BULLET_WHIZ_RANGE = 130;   // a soldier's round that misses by less than this whizzes past you
+// Player suppression (core/Suppression.h): rounds cracking past you rattle you.
+inline constexpr double SUPPRESS_PER_ROUND = 0.35;    // added by a round that passes at point blank (falls off with distance)
+inline constexpr double SUPPRESS_FALLOFF = 1.0;       // exponent of the distance falloff over BULLET_WHIZ_RANGE
+inline constexpr double SUPPRESS_SNIPER = 1.5;        // a sniper's supersonic round counts this much more
+inline constexpr double SUPPRESS_DECAY_TIME = 4.0;    // seconds for a full value to fade (linear)
+inline constexpr double SUPPRESS_SPREAD = 0.8;        // extra shot spread at full suppression (x1.8)
+inline constexpr double SUPPRESS_SWAY = 5.0;          // gun jitter at full suppression (viewmodel sway units a frame at 60 fps)
+inline constexpr double SUPPRESS_BLUR = 0.5;          // lens softness at full suppression
+inline constexpr double SUPPRESS_TUNNEL = 0.4;        // lens vignette closing in at full suppression
+inline constexpr double SUPPRESS_DESAT = 0.15;        // colour lost at full suppression
+inline constexpr double SUPPRESS_MUFFLE_AT = 0.45;    // above this, sounds from the world come through the low-passed copy
+inline constexpr double SUPPRESS_MUFFLE_VOLUME = 0.85; // and a little quieter
 inline constexpr double INSPECT_TIME = 4.2;   // seconds the H gun inspection takes
 inline constexpr double AMMO_CHECK_TIME = 2.4;   // seconds the T ammo check takes (magazine out and back, a glance at the pouches)
 // Bolt action (the M24): after each shot the bolt is lifted, drawn back (the case flies out), pushed home and turned
