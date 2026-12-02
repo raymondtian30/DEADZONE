@@ -487,3 +487,88 @@ TEST(only_screens_where_the_game_stands_still_keep_its_picture) {
     b.lens = (a.lens + 1) % 3;
     CHECK(platform::settingsChangePicture(a, b));
 }
+
+namespace {
+
+MenuInput key(bool MenuInput::*field) {
+    MenuInput in;
+    in.*field = true;
+    return in;
+}
+
+MenuInput clickAt(double x, double y) {
+    MenuInput in;
+    in.click = true;
+    in.mx = x;
+    in.my = y;
+    return in;
+}
+
+// Opens the pause prompt for item `item` (down presses from RESUME, then Enter).
+void pauseChoose(PauseMenu& p, int item) {
+    for (int i = 0; i < item; i++) {
+        CHECK(p.step(key(&MenuInput::down)) == MenuAction::None);
+    }
+    CHECK(p.step(key(&MenuInput::enter)) == MenuAction::None);
+}
+
+} // namespace
+
+TEST(esc_on_the_main_menu_asks_before_quitting) {
+    MainMenu m;
+    CHECK(m.quitStep(key(&MenuInput::esc)) == MenuAction::None);
+    CHECK(m.quitPrompt().isOpen() && m.quitPrompt().focus() == 1);   // CANCEL is the focused answer
+    CHECK(m.quitStep(key(&MenuInput::enter)) == MenuAction::None);   // Enter on CANCEL
+    CHECK(!m.quitPrompt().isOpen());
+    m.quitStep(key(&MenuInput::esc));
+    CHECK(m.quitStep(key(&MenuInput::esc)) == MenuAction::None && !m.quitPrompt().isOpen());   // second Esc cancels
+    m.askQuit();   // the QUIT button
+    CHECK(m.quitStep(key(&MenuInput::left)) == MenuAction::None && m.quitPrompt().focus() == 0);
+    CHECK(m.quitStep(key(&MenuInput::enter)) == MenuAction::Quit);
+    m.askQuit();
+    double x, y;
+    ConfirmPrompt::buttonCentre(0, x, y);
+    CHECK(m.quitStep(clickAt(x, y)) == MenuAction::Quit);
+    m.askQuit();
+    ConfirmPrompt::buttonCentre(1, x, y);
+    CHECK(m.quitStep(clickAt(x, y)) == MenuAction::None && !m.quitPrompt().isOpen());
+}
+
+TEST(pause_quit_main_menu_and_restart_ask_first) {
+    const struct { int item; MenuAction act; } cases[] = {
+        {1, MenuAction::Restart}, {2, MenuAction::Loadout}, {4, MenuAction::MainMenu}, {5, MenuAction::Quit}};
+    for (const auto& c : cases) {
+        PauseMenu p;
+        pauseChoose(p, c.item);
+        CHECK(p.prompt().isOpen() && p.prompt().focus() == 1);
+        // Esc cancels the prompt and does not resume or act.
+        CHECK(p.step(key(&MenuInput::esc)) == MenuAction::None && !p.prompt().isOpen());
+        // Confirm with the keyboard.
+        CHECK(p.step(key(&MenuInput::enter)) == MenuAction::None && p.prompt().isOpen());   // still on that item
+        CHECK(p.step(key(&MenuInput::left)) == MenuAction::None);
+        CHECK(p.step(key(&MenuInput::enter)) == c.act);
+        CHECK(!p.prompt().isOpen());
+        // Confirm with the mouse, cancel with the mouse.
+        PauseMenu q;
+        double x, y;
+        PauseMenu::itemCentre(c.item, x, y);
+        CHECK(q.step(clickAt(x, y)) == MenuAction::None && q.prompt().isOpen());
+        ConfirmPrompt::buttonCentre(1, x, y);
+        CHECK(q.step(clickAt(x, y)) == MenuAction::None && !q.prompt().isOpen());
+        PauseMenu::itemCentre(c.item, x, y);
+        q.step(clickAt(x, y));
+        ConfirmPrompt::buttonCentre(0, x, y);
+        CHECK(q.step(clickAt(x, y)) == c.act);
+    }
+}
+
+TEST(pause_resume_and_settings_need_no_confirmation) {
+    PauseMenu p;
+    CHECK(p.step(key(&MenuInput::esc)) == MenuAction::Resume);
+    CHECK(p.step(key(&MenuInput::enter)) == MenuAction::Resume);   // RESUME is the first item
+    CHECK(!p.prompt().isOpen());
+    for (int i = 0; i < 3; i++) {
+        p.step(key(&MenuInput::down));
+    }
+    CHECK(p.step(key(&MenuInput::enter)) == MenuAction::Settings && !p.prompt().isOpen());
+}

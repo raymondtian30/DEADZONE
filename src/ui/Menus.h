@@ -21,6 +21,37 @@ enum class MenuAction {
     Settings, SettingsChanged, Back, NextMap
 };
 
+// One frame of menu input, read from the keyboard and mouse by the menus and filled in by hand in tests.
+struct MenuInput {
+    bool esc = false, enter = false, left = false, right = false, up = false, down = false, click = false;
+    double mx = 0, my = 0;
+};
+
+// "Are you sure?" box (#110) over a menu, for actions that throw the session away (quit, leave the mission, restart).
+// CANCEL is focused when it opens; Esc cancels; Left / Right / the mouse move the focus; Enter or a click answers.
+class ConfirmPrompt {
+public:
+    enum class Answer { Pending, Confirmed, Cancelled };
+    void open(const std::string& title, const std::string& detail) {
+        title_ = title;
+        detail_ = detail;
+        open_ = true;
+        focus_ = 1;
+    }
+    bool isOpen() const { return open_; }
+    int focus() const { return focus_; }   // 0 CONFIRM, 1 CANCEL
+    const std::string& title() const { return title_; }
+    Answer step(const MenuInput& in);
+    void draw(Canvas& g) const;
+    // Middle of button `i` (0 CONFIRM, 1 CANCEL) on screen, for hit tests.
+    static void buttonCentre(int i, double& x, double& y);
+
+private:
+    std::string title_, detail_;
+    bool open_ = false;
+    int focus_ = 1;
+};
+
 // Start screen with two tabs: pick a map (or random), and build a loadout
 // (primary, secondary, two utilities). Drawn over a live view of the
 // selected map. Mouse or keyboard (Tab / arrows / Enter / Esc).
@@ -55,6 +86,11 @@ public:
     MenuAction gunsmithFrameForTest(const Game& game, Profile& profile, int weapon, double mx, double my, bool pressed,
                                     bool down, bool rightPressed = false);
     const std::string& smithNotice() const { return notice_; }
+    // Quit asks first (#110): Esc or QUIT opens the prompt; a frame of input while it is open answers it. Confirm gives
+    // MenuAction::Quit, anything else None. With no prompt open, `in.esc` opens it.
+    void askQuit();
+    MenuAction quitStep(const MenuInput& in);
+    const ConfirmPrompt& quitPrompt() const { return quitPrompt_; }
     // The scrolling gun lists (0 primaries, 1 secondaries, 2 gunsmith): scroll by rows, bring a row into view, and where
     // row `idx` is drawn (false when scrolled out of view).
     void scrollGunList(int list, double rows, int count);
@@ -107,6 +143,7 @@ private:
     void randomizeLoadout(const Profile& profile);   // only what the rank has unlocked
     void lockedNotice(int kind, int id);             // "UNLOCKS AT RANK N" in the notice line
 
+    ConfirmPrompt quitPrompt_;
     std::vector<Card> cards_;
     int selected_ = 0;
     double mapScroll_ = 0;        // horizontal scroll of the map strip, in pixels
@@ -174,11 +211,19 @@ private:
 class PauseMenu {
 public:
     MenuAction update();
+    // One frame of input. Restart, Loadout, Main Menu and Quit ask first (#110): they open a prompt and the action is
+    // only returned once it is confirmed. While the prompt is open Esc cancels it instead of resuming.
+    MenuAction step(const MenuInput& in);
+    const ConfirmPrompt& prompt() const { return prompt_; }
     void draw(Canvas& g, const std::string& mapName) const;
+    static constexpr int kItems = 6;   // RESUME, RESTART MAP, LOADOUT, SETTINGS, MAIN MENU, QUIT
+    static void itemCentre(int i, double& x, double& y);   // for hit tests
 
 private:
     int itemAt(double mx, double my) const;
     int hover_ = 0;
+    ConfirmPrompt prompt_;
+    MenuAction pending_ = MenuAction::None;
 };
 
 // "LOADING <MAP>" over whatever is on screen, drawn the frame before a level is built (#202).
