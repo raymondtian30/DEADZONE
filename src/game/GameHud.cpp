@@ -585,6 +585,14 @@ void Game::drawMinimap(Canvas& g) const {
         g.setColor(RGBA(90, 230, 255));
         g.fillRect(ex - 3, ey - 3, 7, 7);
     }
+    if (curLevel == 0) {
+        for (const Objective& o : objectives_) {
+            if (!o.done && !o.carried) {
+                g.setColor(RGBA(255, 214, 90));
+                g.fillRect(mapX + o.x * scaleX - 3, mapY + o.y * scaleY - 3, 6, 6);
+            }
+        }
+    }
     if (levelKind != 0) {
         g.setColor(RGBA(255, 255, 255, 170));
         g.setFont(10, true);
@@ -651,6 +659,12 @@ void Game::drawBigMap(Canvas& g) const {
                 const IRect r = doors[static_cast<size_t>(s.gate)].rect();
                 g.setColor(RGBA(255, 70, 60));
                 g.fillRect(x + r.x * sx - 2, y + r.y * sy - 2, std::max(5.0, r.width * sx + 4), std::max(5.0, r.height * sy + 4));
+            }
+        }
+        for (const Objective& o : objectives_) {
+            if (!o.done && !o.carried) {
+                g.setColor(RGBA(255, 214, 90));
+                g.fillOval(x + o.x * sx - 5, y + o.y * sy - 5, 10, 10);
             }
         }
         if (currentStage() >= static_cast<int>(stages.size())) {

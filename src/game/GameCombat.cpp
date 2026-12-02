@@ -1430,6 +1430,7 @@ void Game::updateGame(double dt) {
     updateHeli(dt);
     updateCars(dt);
     updateStages(dt);
+    updateObjectives(dt);
     updateProjectiles(dt);
     if (navDirty) {
         navDirty = false;

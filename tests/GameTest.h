@@ -599,6 +599,14 @@ struct GameTest {
     void paintAt(double x, double y, Paint p) {
         game.paint[static_cast<size_t>(static_cast<int>(y) / PAINT_CELL) * (cfg::MAP_W / PAINT_CELL) + static_cast<size_t>(static_cast<int>(x) / PAINT_CELL)] = p;
     }
+    // ---- optional objectives ----
+    const std::vector<Objective>& objectivesList() const { return game.objectives_; }
+    void placeAtObjective(size_t i) { game.player.x = game.objectives_[i].x; game.player.y = game.objectives_[i].y - 20; game.player.health = 100; }
+    bool objectiveReachable(size_t i) const { return game.nav.componentAt(game.objectives_[i].x, game.objectives_[i].y) == game.nav.largestComponent(); }
+    int objectiveMoney() const { return game.mission_.money[prog::MONEY_OBJECTIVE]; }
+    int objectivesDoneCount() const { return game.mission_.objectives; }
+    std::string objectiveLine() const { return game.objectiveText(); }
+    void clearEnemies() { game.enemies.clear(); }
     // ---- stages ----
     size_t stageCount() { return game.stages.size(); }
     bool stageDone(size_t i) { return game.stageDone[i] != 0; }

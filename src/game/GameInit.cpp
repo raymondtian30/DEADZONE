@@ -421,6 +421,10 @@ void Game::interactKey() {
     if (player.health <= 0 || doorInFront() >= 0) {
         return;   // a door is in front: the held interact key opens it (or picks the lock)
     }
+    if (objectiveInReach() >= 0 && objectives_[static_cast<size_t>(objectiveInReach())].kind == 1) {
+        takeObjective();   // intel in reach (a cache wants the key held)
+        return;
+    }
     if (nearestItemDrop() >= 0) {
         pickUpItem();   // something you dropped is at your feet
     }

@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Optional stage objectives (RESEARCH-PLAN 3.1): seeded per map (core/Objectives.h), INTEL briefcase (interact; counts only if carried out through the extraction) and weapons CACHE (hold interact 3 s to plant, 6 s fuse, loud blast); each pays money (new debrief line OPTIONAL OBJECTIVES) and XP once; shown on the objective line and every map. Defuse not built.
 - Debrief mission grade S/A/B/C/D: pure prog::gradeMission (core/Progression.h) scores completion, stealth, accuracy, headshots/undetected kills and time out of 100; fixed at extraction; S/A pay a GRADE BONUS money line (RESEARCH-PLAN 1.3).
 - Under-door mirror (Z held, crouched at a closed door): deploys in 1 s, then tags soldiers in a 45 degree cone up to 380 units past the door (los from the far side, so cover blocks it) with amber markers for 4 s. Silent, no enemy detection. Pure cone test in core/Mirror.h, Game::updateMirror, drawMirror. Chose tagging over a second rendered view (the raycaster has no cheap second camera).
 - Player suppression: enemy near misses raise a value that decays over ~4 s; soft focus and vignette on the lens, muffled world sounds, wider spread and gun shake (core/Suppression.h, RESEARCH-PLAN 1.1).

@@ -25,6 +25,46 @@ void Game::drawObjective(Canvas& g) const {
     g.drawString(text, WIDTH / 2.0 - g.stringWidth(text) / 2.0, 114);
 }
 
+// Classic renderer: a briefcase or a crate on the floor, with its prompt when in reach.
+void Game::drawObjectiveProps(Canvas& g) const {
+    if (curLevel != 0) {
+        return;
+    }
+    const int near = objectiveInReach();
+    for (size_t i = 0; i < objectives_.size(); i++) {
+        const Objective& o = objectives_[i];
+        int sx;
+        double depth;
+        if (o.done || o.carried || !worldToScreen(o.x, o.y, sx, depth) || occluded(sx, depth)) {
+            continue;
+        }
+        const double r = std::max(4.0, std::min(46.0, 3000.0 * zoomK() / std::max(40.0, depth)));
+        const int floorY = projectHeight(std::max(1.0, depth), 0).y;
+        TiltScope tilt(g, *this, sx, floorY);
+        if (!tilt.ok) {
+            continue;
+        }
+        g.setColor(RGBA(0, 0, 0, 80));
+        g.fillOval(sx - r * 1.1, floorY - r * 0.25, r * 2.2, std::max(2.0, r * 0.45));
+        const bool intel = o.kind == 1;
+        const double w = intel ? r * 1.2 : r * 1.8, h = intel ? r * 0.7 : r * 1.1;
+        g.setColor(intel ? RGBA(42, 44, 48) : RGBA(74, 90, 52));
+        g.fillRect(sx - w / 2, floorY - h, w, h);
+        g.setColor(RGBA(200, 160, 64));
+        g.fillRect(sx - w / 2, floorY - h * 0.55, w, std::max(1.0, h * 0.14));
+        if (static_cast<int>(i) == near) {
+            g.setFont(15, true);
+            const std::string hint = objectiveHint(o);
+            const int hw = g.stringWidth(hint);
+            const int y = std::max(70, std::min(HEIGHT - 190, static_cast<int>(floorY - r * 2.4 - 34)));
+            g.setColor(RGBA(0, 0, 0, 150));
+            g.fillRoundRect(sx - hw / 2 - 14, y, hw + 28, 28, 14, 14);
+            g.setColor(RGBA(255, 214, 90));
+            g.drawString(hint, sx - hw / 2, y + 19);
+        }
+    }
+}
+
 void Game::drawBanner(Canvas& g) const {
     if (bannerT <= 0) {
         return;

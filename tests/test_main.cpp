@@ -6,6 +6,7 @@
 // scenario tests drive the real Game simulation (no window, no audio
 // device) on small hand-built maps and on every generated layout.
 
+#include "core/Objectives.h"
 #include <iterator>
 #include <regex>
 #include <algorithm>
@@ -6270,6 +6271,83 @@ TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
         // The player starts in the first section.
         CHECK(t.stageOf(t.player().x, t.player().y) == 0);
     }
+}
+
+// ---- optional stage objectives ----
+
+TEST(objectives_are_placed_the_same_for_a_seed_and_reach_the_objective_line) {
+    GameTest a(7, 2, true), b(7, 2, true);
+    CHECK(!a.objectivesList().empty());
+    CHECK(a.objectivesList().size() == b.objectivesList().size());
+    for (size_t i = 0; i < a.objectivesList().size() && i < b.objectivesList().size(); i++) {
+        CHECK(a.objectivesList()[i].kind == b.objectivesList()[i].kind);
+        CHECK(a.objectivesList()[i].x == b.objectivesList()[i].x && a.objectivesList()[i].y == b.objectivesList()[i].y);
+        CHECK(a.stageOf(a.objectivesList()[i].x, a.objectivesList()[i].y) >= 0);
+        CHECK(a.objectiveReachable(i));
+    }
+    CHECK(a.objectiveLine().find("OPTIONAL") != std::string::npos);
+    CHECK(objective::pick(5, 3) == objective::pick(5, 3));
+    CHECK(objective::pick(5, 0).empty());
+}
+
+TEST(intel_pays_only_when_you_extract_and_only_once) {
+    uint64_t seed = 1;
+    auto has = [](uint64_t sd, int kind) {
+        GameTest g(7, sd, true);
+        for (const Objective& o : g.objectivesList()) if (o.kind == kind) return true;
+        return false;
+    };
+    while (seed < 40 && !has(seed, 1)) seed++;
+    CHECK(has(seed, 1));
+    GameTest t(7, seed, true);
+    size_t i = 0;
+    while (i < t.objectivesList().size() && t.objectivesList()[i].kind != 1) i++;
+    if (i == t.objectivesList().size()) { return; }
+    t.clearEnemies();
+    t.placeAtObjective(i);
+    t.interact();
+    CHECK(t.objectivesList()[i].carried);
+    t.run(0.2);
+    CHECK(t.objectiveMoney() == 0 && t.objectivesDoneCount() == 0);   // carried is not banked
+    t.killStage(0); t.killStage(1); t.killStage(2);
+    t.run(0.3);
+    const Vec2 ex = t.extraction();
+    t.placePlayer(ex.x, ex.y, 0);
+    t.run(0.3);
+    CHECK(t.missionDone());
+    CHECK(t.objectiveMoney() == bal::OBJ_INTEL_REWARD);
+    CHECK(t.objectivesDoneCount() == 1);
+    t.run(1.0);
+    CHECK(t.objectiveMoney() == bal::OBJ_INTEL_REWARD);       // once
+}
+
+TEST(a_planted_cache_charge_blows_after_its_fuse_and_pays_once) {
+    uint64_t seed = 1;
+    auto has = [](uint64_t sd, int kind) {
+        GameTest g(7, sd, true);
+        for (const Objective& o : g.objectivesList()) if (o.kind == kind) return true;
+        return false;
+    };
+    while (seed < 40 && !has(seed, 2)) seed++;
+    CHECK(has(seed, 2));
+    GameTest t(7, seed, true);
+    size_t i = 0;
+    while (i < t.objectivesList().size() && t.objectivesList()[i].kind != 2) i++;
+    if (i == t.objectivesList().size()) { return; }
+    t.clearEnemies();
+    t.placeAtObjective(i);
+    InputState hold;
+    hold.interact = true;
+    t.run(bal::OBJ_PLANT_TIME * 0.5, hold);
+    CHECK(!t.objectivesList()[i].done && t.objectivesList()[i].fuse < 0);
+    t.run(bal::OBJ_PLANT_TIME * 0.6, hold);
+    CHECK(t.objectivesList()[i].fuse >= 0);                   // charge set
+    t.placePlayer(t.objectivesList()[i].x + 1500, t.objectivesList()[i].y, 0);
+    t.run(bal::OBJ_FUSE + 0.5);
+    CHECK(t.objectivesList()[i].done);
+    CHECK(t.objectiveMoney() == bal::OBJ_CACHE_REWARD);
+    t.run(1.0);
+    CHECK(t.objectiveMoney() == bal::OBJ_CACHE_REWARD);
 }
 
 TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extraction) {
