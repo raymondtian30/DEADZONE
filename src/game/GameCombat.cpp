@@ -3563,7 +3563,8 @@ void Game::updateViewmodel(double dt) {
     const double phase = (player.stepAccum + (player.alternateStep ? 1 : 0)) * kPi;
     const double amplitude = std::min(1.35, currentSpeed / bal::WALK_SPEED);
     bobX = std::sin(phase) * 7 * amplitude;
-    bobY = std::fabs(std::cos(phase)) * 5 * amplitude;
+    const double dip = std::cos(phase);
+    bobY = dip * dip * 5 * amplitude;   // (cos^2, not |cos|: no sharp turn at the top of the stride)
     swayX *= 1 - ease60(dt, 6);
     swayY *= 1 - ease60(dt, 6);
 }

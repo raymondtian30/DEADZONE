@@ -16923,6 +16923,43 @@ TEST(weapon_bob_dips_on_footsteps_at_each_pace) {
     }
 }
 
+TEST(weapon_bob_turns_smoothly_at_the_top_of_the_stride) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    InputState in;
+    in.forward = true;
+    t.run(1, in);
+    double a = t.verticalBob(), b = a, worst = 0, range = 0;
+    for (int frame = 0; frame < 240; ++frame) {
+        t.run(1.0 / 60, in);
+        const double c = t.verticalBob();
+        if (frame >= 2) {
+            worst = std::max(worst, std::abs(c - 2 * b + a));   // second difference: a sharp turn spikes it
+        }
+        range = std::max(range, c);
+        a = b;
+        b = c;
+    }
+    CHECK(range > 2.0);            // still a visible bob
+    CHECK(worst < range * 0.06);   // |cos| kinked about 0.20 of the range per frame; cos^2 stays near 0.02
+}
+
+TEST(walking_up_a_flight_keeps_the_kerb_ease_and_a_teleport_clears_it) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->eyeStepOffset() = -0.05;
+    CHECK(t->changeFloorByFirstFlight(true));
+    CHECK(std::abs(t->eyeStepOffset() + 0.05) < 1e-9);
+    t->eyeStepOffset() = -0.05;
+    CHECK(t->changeFloorByFirstFlight(false));
+    CHECK(t->eyeStepOffset() == 0.0);
+}
+
 TEST(elevated_feet_lift_the_eye_by_the_full_support_height) {
     GameTest t;
     t.setMap({});
