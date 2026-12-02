@@ -27,7 +27,7 @@ void panel(Canvas& g, double x, double y, double w, double h, double r = 12) {
     g.setColor(RGBA(6, 8, 10, 150));
     g.fillRoundRect(x, y, w, h, r, r);
     g.setColor(RGBA(255, 255, 255, 14));
-    g.fillRoundRect(x + 2, y + 2, w - 4, h * 0.42, r - 2, r - 2);
+    g.fillRect(x + r, y + 2, w - 2 * r, 1);
     g.setColor(RGBA(255, 255, 255, 52));
     g.setStroke(1);
     g.drawRoundRect(x, y, w, h, r, r);
