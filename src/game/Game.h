@@ -283,6 +283,7 @@ public:
     void updateInjury(double dt);   // drops, pulse, sweat, breathing and the heartbeat
     void drawInjuryFallback(Canvas& g, const lens::Params& p) const;   // without the lens shader (GameOverlays.cpp)
     double landStepVol_ = 0;  // volume scale of your last landing footstep (tests read it)
+    double eyeStepOffset_ = 0;  // visual lag while crossing a low ledge, in wall heights
     landdip::Dip landDip_;    // the eye dropped by a landing, easing back up (core/LandDip.h)
     flinch::Punch flinch_;    // the view knocked off by a hit, springing back (core/Flinch.h)
     double sinceHurt = 1e9;   // seconds since the last hit (the breathing and heart settle into the background)
@@ -1194,7 +1195,7 @@ private:
     // the floor and ceiling.
     double standEyeFrac() const { return 0.5 - player.crouchAmount * 0.17; }
     double eyeFrac() const {
-        const double e = standEyeFrac() + player.jumpH + stairRise - landDip_.d;
+        const double e = standEyeFrac() + player.jumpH + eyeStepOffset_ + stairRise - landDip_.d;
         // On a flight the eye travels a whole storey: below this floor or above its ceiling, seen through the well.
         if (onStairs) return std::clamp(e, -0.35, 1.35);
         if (e > 0.96 && ceilingOverPlayer()) return 0.96;

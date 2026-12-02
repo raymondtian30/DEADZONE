@@ -113,6 +113,7 @@ void Game::resetRound() {
     fireballs.clear();
     shake = 0;
     flinch_ = flinch::Punch();
+    eyeStepOffset_ = 0;
     landDip_ = landdip::Dip();
     scopeStep = 0;
     stairRise = 0;
