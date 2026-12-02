@@ -156,6 +156,7 @@ bool Settings::load(const std::string& path) {
         if (key == "settings_version") version = toIntClamped(v, 1, INT_MAX);
         else if (key == "mouse_sens") mouseSens = v;
         else if (key == "aim_sens") aimSens = v;
+        else if (key == "mouse_smoothing") mouseSmoothing = v != 0;
         else if (key == "invert_y") invertY = v != 0;
         else if (key == "master_volume") masterVolume = v;
         else if (key == "weather_volume") weatherVolume = v;
@@ -200,6 +201,7 @@ bool Settings::save(const std::string& path) const {
         out << "settings_version " << kSettingsVersion << "\n"
             << "mouse_sens " << mouseSens << "\n"
             << "aim_sens " << aimSens << "\n"
+            << "mouse_smoothing " << mouseSmoothing << "\n"
             << "invert_y " << (invertY ? 1 : 0) << "\n"
             << "master_volume " << masterVolume << "\n"
             << "weather_volume " << weatherVolume << "\n"
