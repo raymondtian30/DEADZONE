@@ -495,6 +495,62 @@ TEST(held_auto_fire_that_empties_a_reloaded_magazine_clicks_and_reloads_again) {
     CHECK_MSG(p.reloading, "mag %d, reserve %d: the empty gun neither clicked nor reloaded", p.mag[0], p.reserve[0]);
 }
 
+// A burst with the mouse pulled down against it ends on target and stays there; with no help from the mouse the
+// muzzle settles part of the way back (#122).
+TEST(recoil_recovery_only_returns_the_climb_you_did_not_pull_down) {
+    auto burst = [](bool compensate, double* peakPitch, double* endAngle, double* startAngle) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        for (int i = 0; i < 3 && t.mode() != loadout::AUTO; i++) {
+            t.cycleMode();
+        }
+        t.me().mag[0] = 30;
+        t.readyGun();
+        t.seedRand(7);
+        const double pitch0 = t.player().pitch;
+        *startAngle = t.player().angle;
+        InputState held;
+        held.fireHeld = true;
+        t.run(0.6, held);
+        t.release();
+        t.run(0.2);   // the kick dies away; recovery waits until 0.3 s after the last round
+        *peakPitch = t.player().pitch - pitch0;
+        if (compensate) {   // pull straight back to where the burst began, both ways
+            t.look(-(t.player().angle - *startAngle) / cfg::MOUSE_SENS, (t.player().pitch - pitch0) / cfg::MOUSE_Y_SENS);
+        }
+        t.run(1.5);
+        *endAngle = t.player().angle;
+        return t.player().pitch - pitch0;
+    };
+    double peak = 0, endA = 0, startA = 0;
+    const double heldDown = burst(true, &peak, &endA, &startA);
+    CHECK_MSG(std::fabs(heldDown) < 0.004, "a controlled burst ends %.4f rad off its start", heldDown);
+    CHECK(std::fabs(endA - startA) < 0.004);
+    const double free = burst(false, &peak, &endA, &startA);
+    CHECK_MSG(free > 0.002 && free < peak * 0.9, "climbed %.4f, %.4f left", peak, free);   // settled part way back
+}
+
+TEST(a_new_round_owes_no_recoil_from_a_burst_cut_short) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    for (int i = 0; i < 3 && t.mode() != loadout::AUTO; i++) {
+        t.cycleMode();
+    }
+    t.me().mag[0] = 30;
+    t.readyGun();
+    InputState held;
+    held.fireHeld = true;
+    t.run(0.4, held);
+    t.release();
+    t.resetRoundForTest();
+    const double a0 = t.player().angle, p0 = t.player().pitch;
+    t.run(1.5);
+    CHECK(std::fabs(t.player().angle - a0) < 1e-6);
+    CHECK(std::fabs(t.player().pitch - p0) < 1e-6);
+}
+
 TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
     GameTest t;
     t.setMap({});

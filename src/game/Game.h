@@ -1579,6 +1579,7 @@ private:
     double recoilPitch = 0;
     double recoilYawV = 0;      // sideways kick velocity (rad/s), random with a slow drift across a burst
     double climbed = 0;         // how far the muzzle has climbed since the burst began (partly pulled back after)
+    double climbedYaw = 0;      // how far the sideways kick has turned you, owed back the same way (signed, rad)
     double sinceShot = 9;       // seconds since the last round left the barrel
     int burstShots = 0;         // rounds in the current burst: recoil builds up
     double inspectT = -1;      // seconds into the gun inspection, -1 when not inspecting
