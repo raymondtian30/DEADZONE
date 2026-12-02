@@ -358,7 +358,7 @@ inline const Traits& traits(int id) {
 
 // ---- utilities ----
 
-enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_SMOKE, UTIL_COUNT };
+enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_SMOKE, UTIL_BREACH, UTIL_COUNT };
 
 struct UtilDef {
     const char* name;
@@ -373,6 +373,7 @@ inline const UtilDef& utilDef(int t) {
         {"FLASHBANG", "Blinds and deafens everyone who sees it go off, you included.", 3, 1.6},
         {"DECOY", "Lands and makes noise for several seconds. Pulls enemies to it.", 2, 0.8},
         {"SMOKE GRENADE", "15 seconds of thick smoke. Nobody sees through it, you included.", 2, 1.4},
+        {"BREACH CHARGE", "Stick it on a door you face. Blows it off, stuns anyone behind.", 1, bal::BREACH_FUSE},
     };
     return kUtils[t];
 }
@@ -408,7 +409,7 @@ struct Loadout {
     int secondary = M9;
     // How many of each utility you take (bal::MAX_UTILS each). The first three are on your belt, equipped; every one
     // beyond those is carried in the backpack and takes a slot (core/Pack.h).
-    int utils[UTIL_COUNT] = {2, 1, 0, 0};
+    int utils[UTIL_COUNT] = {2, 1, 0, 0, 0};
     int melee = KNIFE;
     int medkits = 2;                        // brought with you: K uses one
     // Backpack and what goes in it (see core/Pack.h). Spare magazines come full; ammo boxes hold loose

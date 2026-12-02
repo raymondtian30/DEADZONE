@@ -143,7 +143,7 @@ void shopState(Canvas& g, bool equipped, bool owned, int price, int cash, double
     }
 }
 
-const char* const kUtilShort[UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE"};
+const char* const kUtilShort[UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE", "BREACH"};
 
 } // namespace
 
@@ -226,7 +226,7 @@ constexpr double kColR = 820, kColRW = 330;
 constexpr double kRowH = 40, kRowStep = 44;
 constexpr double kPrimY = 178;
 constexpr double kSecY = 480;
-constexpr double kUtilY = 178, kUtilH = 86, kUtilStep = 90;   // four cards above the melee row
+constexpr double kUtilY = 178, kUtilH = 68, kUtilStep = 72;   // five cards above the melee row
 // Supplies under the stat bars: backpack, medkits, spare magazines, ammo boxes, then a summary line.
 constexpr double kPackY = 512, kMedkitY = 536, kMagY = 560, kBoxY = 584, kSupplyInfoY = 612, kMedkitH = 22;
 constexpr double kPackChipW = 72, kPackChipStep = 78;
@@ -1911,14 +1911,14 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         }
         g.setColor(RGBA(255, 255, 255, 12));
         g.fillRoundRect(kColR + 12, y + 8, 96, kUtilH - 16, 10, 10);
-        drawGrenadeSprite(g, kColR + 60, y + kUtilH / 2 + 4, 24, time * 0.7 + i, 0, i);
+        drawGrenadeSprite(g, kColR + 60, y + kUtilH / 2 + 4, 20, time * 0.7 + i, 0, i);
         g.setFont(14, true);
         g.setColor(sel ? RGBA(255, 214, 90) : pal::White);
         g.drawString(ud.name, kColR + 120, y + 22);
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, 170));
         const std::vector<std::string> lines =
-                textfit::wrap(ud.blurb, kColRW - 132, 3, [&](const std::string& s) { return g.stringWidth(s); });
+                textfit::wrap(ud.blurb, kColRW - 132, 2, [&](const std::string& s) { return g.stringWidth(s); });
         for (size_t k = 0; k < lines.size(); k++) {
             g.drawString(lines[k], kColR + 120, y + 38 + 13.0 * k);
         }

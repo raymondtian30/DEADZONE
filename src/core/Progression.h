@@ -94,14 +94,14 @@ inline int requiredRank(int k, int id) {
     };
     static_assert(WEAPON_COUNT == 30, "a new gun needs its unlock rank in prog::requiredRank");
     // A table that grows without its ranks would fill with 0 (open at once, never listed as an unlock).
-    static_assert(MELEE_COUNT == 4 && UTIL_COUNT == 4 && pack::COUNT == 3 && attach::kSkinCount == 8,
+    static_assert(MELEE_COUNT == 4 && UTIL_COUNT == 5 && pack::COUNT == 3 && attach::kSkinCount == 8,
                   "a new melee weapon, utility, pack or finish needs its unlock rank in prog::requiredRank");
     static_assert(cosmetics::kHelmetCount == 6 && cosmetics::kNvgCount == 3 && cosmetics::kUniformCount == 6
                           && cosmetics::kFaceCount == 5 && cosmetics::kVestStyleCount == 5 && cosmetics::kGloveCount == 4
                           && cosmetics::kPackCount == 4,
                   "a new piece of gear or look needs its unlock rank in prog::requiredRank");
     static const int kMelee[MELEE_COUNT] = {1, 9, 4, 15};             // knife, machete, crowbar, tomahawk
-    static const int kUtil[UTIL_COUNT] = {1, 1, 6, 3};                // frag, flashbang, decoy, smoke
+    static const int kUtil[UTIL_COUNT] = {1, 1, 6, 3, 10};            // frag, flashbang, decoy, smoke, breach charge
     static const int kBackpack[pack::COUNT] = {1, 1, 8};              // none, small, large
     // Attachments, in attach::Id order.
     static const int kAttach[attach::COUNT] = {

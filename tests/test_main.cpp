@@ -15788,3 +15788,75 @@ TEST(text_that_does_not_fit_ends_in_an_ellipsis) {
     const std::vector<std::string> spaced = textfit::wrap("ONE   TWO\nTHREE", 140, 3, kMono);   // runs and breaks collapse
     CHECK(spaced.size() == 1 && spaced[0] == "ONE TWO THREE");
 }
+
+// Breach charge: stuck on the door you face, goes off after its fuse, the door is gone, a soldier right behind it is
+// stunned, and the bang is the loudest sound there is.
+TEST(a_breach_charge_blows_the_door_off_and_stuns_the_soldier_behind_it) {
+    using namespace loadout;
+    CHECK(UTIL_BREACH < UTIL_COUNT && std::string(utilDef(UTIL_BREACH).name) == "BREACH CHARGE");
+    CHECK(prog::requiredRank(prog::UTIL, UTIL_BREACH) > 1 && gunmodel::grenadeModel(UTIL_BREACH) != nullptr);
+    const std::vector<IRect> wall{{1700, 700, 30, 240}, {1700, 1080, 30, 700}};
+    const Door door(1700, 940, 30, 140, 0, 140);
+    GameTest t;
+    t.setMap(wall, {door});
+    t.clearAllSoldiers();
+    Enemy& e = t.addEnemy(1850, 1010, cfg::kPi, bal::Personality::Cautious);
+    // Facing a wall, not the door: nothing is placed and nothing is spent.
+    t.placePlayer(1640, 760, 0);
+    t.player().util[UTIL_BREACH] = 1;
+    t.throwKind(UTIL_BREACH);
+    CHECK(t.grenades().empty() && t.player().util[UTIL_BREACH] == 1);
+    // Facing the door: it is stuck on the door, on this side, and spent.
+    t.placePlayer(1640, 1010, 0);
+    t.player().util[UTIL_BREACH] = 1;
+    t.throwKind(UTIL_BREACH);
+    CHECK(t.grenades().size() == 1 && t.grenades()[0].kind == UTIL_BREACH && t.grenades()[0].door == 0);
+    CHECK(t.grenades()[0].x < 1700 && t.grenades()[0].fuse == bal::BREACH_FUSE);
+    CHECK(t.player().util[UTIL_BREACH] == 0);
+    // It does not fly or move, and the door holds until the fuse runs out.
+    t.placePlayer(1000, 1010, 0);   // stepped well back
+    t.sounds().clear();
+    e.stun = 0;
+    t.run(bal::BREACH_FUSE - 0.3);
+    CHECK(!t.door(0).broken && t.door(0).closed() && t.grenades().size() == 1 && t.grenades()[0].x < 1700);
+    CHECK(e.stun <= 0);
+    t.run(0.5);
+    CHECK(t.grenades().empty());
+    CHECK(t.door(0).broken && !t.door(0).closed());
+    CHECK(e.stun > 1.0 || e.dead);
+    CHECK(e.blindT > 0 || e.dead);
+    bool loud = false;
+    for (const SoundEvent& s : t.sounds()) {
+        loud = loud || (s.cat == sound::Category::Explosion && s.db >= bal::NOISE_BREACH - 1e-6);
+    }
+    CHECK(loud);
+}
+
+TEST(a_breach_charge_does_not_stun_a_soldier_out_of_line_or_range) {
+    using namespace loadout;
+    const std::vector<IRect> wall{{1700, 700, 30, 240}, {1700, 1080, 30, 700}};
+    GameTest t;
+    t.setMap(wall, {Door(1700, 940, 30, 140, 0, 140)});
+    t.clearAllSoldiers();
+    Enemy& far = t.addEnemy(2400, 1010, cfg::kPi, bal::Personality::Cautious);       // beyond the radius
+    Enemy& hid = t.addEnemy(1850, 1300, cfg::kPi, bal::Personality::Cautious);       // behind the wall beside the doorway
+    t.placePlayer(1000, 1010, 0);
+    Grenade& g = t.addGrenade(UTIL_BREACH, 1696, 1010, 0.1);
+    g.door = 0;
+    far.stun = hid.stun = 0;
+    t.run(0.3);
+    CHECK(t.door(0).broken);
+    CHECK(far.stun <= 0 && hid.stun <= 0);
+}
+
+TEST(breach_charges_are_saved_in_the_profile_kit) {
+    using namespace loadout;
+    Profile prof;
+    for (int& u : prof.kit.utils) u = 0;
+    prof.kit.utils[UTIL_BREACH] = 2;
+    const std::string path = "build/test_profile_breach.txt";
+    CHECK(prof.save(path));
+    Profile back;
+    CHECK(back.load(path) && back.kit.utils[UTIL_BREACH] == 2);
+    std::remove(path.c_str());
+}

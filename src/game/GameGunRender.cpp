@@ -301,6 +301,21 @@ void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, d
         }
         return;
     }
+    if (kind == loadout::UTIL_BREACH) {
+        // Breach charge: a flat tan block with two black straps and a red blasting cap.
+        g.setColor(RGBA(40, 34, 24));
+        g.fillRoundRect(cx - r * 1.05, cy - r * 0.7, r * 2.1, r * 1.4, r * 0.2, r * 0.2);
+        g.setColor(RGBA(150, 126, 88));
+        g.fillRoundRect(cx - r, cy - r * 0.65, r * 2.0, r * 1.3, r * 0.18, r * 0.18);
+        g.setColor(RGBA(186, 162, 120, 180));
+        g.fillRect(cx - r * 0.9, cy - r * 0.6, r * 1.8, r * 0.25);
+        g.setColor(RGBA(26, 26, 24));
+        g.fillRect(cx - r * 0.45, cy - r * 0.7, r * 0.22, r * 1.4);
+        g.fillRect(cx + r * 0.2, cy - r * 0.7, r * 0.22, r * 1.4);
+        g.setColor(blink > 0 ? RGBA(255, 70, 50) : RGBA(170, 30, 28));
+        g.fillOval(cx + r * 0.5, cy - r * 0.35, r * 0.4, r * 0.4);
+        return;
+    }
     if (r < 4.5) {
         g.setColor(RGBA(70, 80, 54));
         g.fillOval(cx - r, cy - r, r * 2, r * 2);

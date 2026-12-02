@@ -60,6 +60,7 @@ struct Grenade {
     double beepT = 0;
     bool warned = false;  // an enemy has shouted about it
     double stepAcc = 0;   // time not yet simulated (the flight runs in fixed bal::GRENADE_STEP steps)
+    int door = -1;        // breach charge: the door it is stuck on (it does not fly)
     int toLevel = -1;     // in through an upper window from the street: the floor it goes on in (updateGrenades)
     // C08a: the body's tumble for the OGRE world sprite (worldsprites::utility). The axis is fixed at the throw so a
     // bounce does not flip it; the turn runs at 9 rad/s while in the air and eases back to upright once at rest

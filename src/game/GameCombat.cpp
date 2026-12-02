@@ -1877,6 +1877,9 @@ void Game::updateGrenades(double dt) {
         } else {
             gr.fuse -= dt;
         }
+        if (gr.kind == loadout::UTIL_BREACH) {
+            continue;   // stuck on its door: no flight, no bounce
+        }
         bool hard = false;
         int glass = -1;
         gr.stepAcc += dt;
@@ -1958,7 +1961,7 @@ void Game::updateGrenades(double dt) {
     // Through a window to another floor: out of an upper floor into the street below, or in from the street.
     for (size_t i = 0; i < grenades.size();) {
         Grenade& g = grenades[i];
-        const bool out = levelKind == 1 && !levelFootprint.contains(static_cast<int>(g.x), static_cast<int>(g.y))
+        const bool out = g.kind != loadout::UTIL_BREACH && levelKind == 1 && !levelFootprint.contains(static_cast<int>(g.x), static_cast<int>(g.y))
                 && !levels.empty() && curLevel != 0;
         if (!out && g.toLevel < 0) {
             i++;
@@ -1988,8 +1991,95 @@ void Game::updateGrenades(double dt) {
             flashbangAt(gr.x, gr.y);
         } else if (gr.kind == loadout::UTIL_SMOKE) {
             popSmoke(gr.x, gr.y);
+        } else if (gr.kind == loadout::UTIL_BREACH) {
+            breachBlast(gr);
         }
     }
+}
+
+// Breach charge: stuck on the closed door in front of you, on your side of it (it must be a door that can be blown:
+// not a sealed stage gate). Nothing is spent when there is no such door.
+bool Game::placeBreach() {
+    const int idx = doorInFront();
+    if (idx < 0) {
+        shootMsg("FACE A CLOSED DOOR TO PLACE THE CHARGE");
+        return false;
+    }
+    const Door& d = doors[static_cast<size_t>(idx)];
+    bool taken = false;
+    for (const Grenade& o : grenades) {
+        taken = taken || (o.kind == loadout::UTIL_BREACH && o.door == idx);
+    }
+    if (d.sealed || d.broken || taken) {
+        shootMsg(taken ? "A CHARGE IS ALREADY ON THIS DOOR" : "THIS ONE WILL NOT BLOW");
+        return false;
+    }
+    double px = d.centerX(), py = d.centerY();
+    if (d.w >= d.h) {
+        py += (player.y >= py ? 1 : -1) * (d.h / 2 + 3);   // the door runs along X: stuck on the face you stand at
+    } else {
+        px += (player.x >= px ? 1 : -1) * (d.w / 2 + 3);
+    }
+    Grenade gr(px, py, 0, 0, bal::BREACH_FUSE);
+    gr.kind = loadout::UTIL_BREACH;
+    gr.h = 0.5;
+    gr.vh = 0;
+    gr.door = idx;
+    grenades.push_back(gr);
+    return true;
+}
+
+// The charge blows: the door goes off its hinges at once, soldiers with a clear line to the doorway are hurt, blinded
+// and stunned (worst right behind it), and the bang is the loudest sound the game has.
+void Game::breachBlast(const Grenade& gr) {
+    double cx = gr.x, cy = gr.y;
+    if (gr.door >= 0 && gr.door < static_cast<int>(doors.size())) {
+        Door& d = doors[static_cast<size_t>(gr.door)];
+        cx = d.centerX();
+        cy = d.centerY();
+        if (!d.broken && !d.sealed) {
+            damageDoor(gr.door, Door::kHitPoints * 4, cx, cy);
+            if (d.broken) {
+                d.open01 = 1.0;   // gone, not swinging
+                d.opening = true;
+                d.kicked = false;
+                rebuildDoorCache();
+            }
+        }
+    }
+    addBlastEffect(cx, cy, 0.8);
+    explosionSound(cx, cy);
+    emitSound(cx, cy, bal::NOISE_BREACH, sound::Category::Explosion, -1, 1.2);
+    meterNoise(bal::NOISE_BREACH, "BREACH CHARGE");
+    alertNoise(cx, cy, bal::ALERT_BLAST, bal::BREACH_ALERT_RADIUS);
+    for (int i = 0; i < 30; i++) {
+        createWallDebris(cx, cy, 0.3 + rand.nextDouble() * 0.6);
+    }
+    for (Enemy& e : enemies) {
+        if (e.dead) {
+            continue;
+        }
+        const double d = std::hypot(e.x - cx, e.y - cy);
+        if (d > bal::BREACH_RADIUS || !los(cx, cy, e.x, e.y, 0.0)) {
+            continue;
+        }
+        const double k = 1.0 - d / bal::BREACH_RADIUS;
+        e.blindT = std::max(e.blindT, bal::BREACH_BLIND * (0.4 + 0.6 * k));
+        e.stun = std::max(e.stun, bal::BREACH_STUN * (0.4 + 0.6 * k));
+        damageEnemy(e, bal::BREACH_DAMAGE * k + 5, cx, cy);
+    }
+    const double pd = std::hypot(player.x - cx, player.y - cy);
+    if (!offFloorSim && pd < bal::BREACH_RADIUS && los(cx, cy, player.x, player.y, 0.0) && player.health > 0) {
+        const double dmg = bal::BREACH_DAMAGE * (1 - pd / bal::BREACH_RADIUS) + 5;
+        player.health = std::max(0.0, player.health - dmg);
+        playerHurt(dmg, std::atan2(cy - player.y, cx - player.x), true);
+        if (player.health <= 0) {
+            deathCause = "CAUGHT IN YOUR OWN BREACH CHARGE";
+        }
+    }
+    const double recoilK = std::max(0.0, 1 - pd / 1500);
+    recoil = std::min(14.0, recoil + 8 * recoilK);
+    recoilPitch = std::min(0.05, recoilPitch + 0.02 * recoilK);
 }
 
 // Smoke grenade: a pop and a hiss, and a cloud that swells where it lies. Soldiers hear the pop; what they cannot do
