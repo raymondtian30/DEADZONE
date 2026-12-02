@@ -2387,6 +2387,33 @@ TEST(a_bullet_hole_goes_on_the_wall_the_round_struck) {
     CHECK(t.holeCount() == h0 + 2 && t.holesOn(5) == 1);
 }
 
+static size_t bloodDecals(const GameTest& t) {
+    size_t n = 0;
+    for (const auto& h : t.holes()) n += h.blood;
+    return n;
+}
+
+TEST(a_hit_man_splatters_a_wall_close_behind_him_with_gore_on_only) {
+    // Shooter at x 1360, man at 1460, wall (index 4) spans x 1500..1530: 40 units behind him.
+    auto shoot = [](GameTest& t, bool gore, double wallX) {
+        t.setMap({{static_cast<int>(wallX), 1000, 30, 200}});
+        t.setGore(gore);
+        t.placePlayer(1360, 1100, 0);
+        Enemy& e = t.addEnemy(1460, 1100, 0, bal::Personality::Cautious);
+        t.damage(e, 1);
+    };
+    GameTest near;
+    shoot(near, true, 1500);
+    CHECK_MSG(bloodDecals(near) == 1 && near.holesOn(4) == 1, "%zu", bloodDecals(near));
+    CHECK(near.holes().back().nx < 0);   // on the face toward the man
+    GameTest far;
+    shoot(far, true, 1700);   // 240 behind him: out of reach
+    CHECK(bloodDecals(far) == 0);
+    GameTest off;
+    shoot(off, false, 1500);
+    CHECK(bloodDecals(off) == 0);
+}
+
 TEST(field_scrub_is_rooted_in_the_ground_with_stems) {
     // A field bush (a hedge with tint 1), alone on open ground.
     GameTest t;

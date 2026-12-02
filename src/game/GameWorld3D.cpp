@@ -2138,6 +2138,11 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
             m.quad(p0, p1, p2, p3, n, rgb, w3d::kConcrete);
         };
         const uint32_t hs = hash2(static_cast<int>(h.x * 7), static_cast<int>(h.z * 13));
+        if (h.blood) {
+            ring(7.0f + (hs & 3) * 0.8f, 0.35f, 0x5a0d0d);
+            ring(4.0f + ((hs >> 3) & 3) * 0.6f, 0.6f, 0x7a1010);
+            continue;
+        }
         ring(3.2f + (hs & 3) * 0.4f, 0.35f, 0x8a8478);
         ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, 0x0c0b0a);
     }

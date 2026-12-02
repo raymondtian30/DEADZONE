@@ -444,7 +444,7 @@ Maps carry more detail: street lamps that glow at night, windows that light up, 
 - **Shadows:** the sun casts real shadows from a shadow map: buildings, walls, cars, drums, crates and dumpsters shade the street and each other, long at dusk, faint by moonlight, and faces turned away from the sun are in shade. Ceiling lights light the rooms they are in and street lamps light the street at night (a room light does not shine out onto the street, or a lamp in through a wall). Soldiers cast a shadow along the sun's direction. The 3D renderer is in [src/gfx/World3D.cpp](src/gfx/World3D.cpp); the old raycaster's shading (`--classic`) is `buildShading` in [src/game/GameLights.cpp](src/game/GameLights.cpp).
 - **Held gun light:** the gun and knife in your hands are lit by the light where you stand: the sun's colour and angle outdoors (warm at dusk, faint moonlight at night, dimmed in a building's shadow), nearby working lamps, and your flashlight. In a dark room at night whose lights are broken, the hands and gun go almost black.
 - **Scopes:** the sniper's scope has three magnifications (mouse wheel while aiming), a reticle that grows with the zoom so the dots always mean the same angle, a picture that drifts with your pulse (hold Shift to steady it), and a black ring that closes in when you move or lean. The muzzle flash stays behind the gun when you aim.
-- **Gore** (Settings > GORE, on by default): a hit throws a fan of blood droplets that arc under gravity (drawn as streaks) and stain the floor where they actually land, with a fine mist at the wound; a kill adds a heavier burst and an irregular pool under the body. Blood on the floor is drawn as soft, ragged pools and spatters (not as the floor grid's squares). Droplets stop at walls and never stain the room beyond. Soldiers crumple where they stand (see Bodies). Turn it off in Settings and none of it is drawn.
+- **Gore** (Settings > GORE, on by default): a hit throws a fan of blood droplets that arc under gravity (drawn as streaks) and stain the floor where they actually land, with a fine mist at the wound; a kill adds a heavier burst and an irregular pool under the body. Blood on the floor is drawn as soft, ragged pools and spatters (not as the floor grid's squares). Droplets stop at walls and never stain the room beyond. A round that hits a soldier also splatters a wall within 70 units behind him (a dark red blot on the wall face, higher for a headshot). Soldiers crumple where they stand (see Bodies). Turn it off in Settings and none of it is drawn.
 
 ## Sections you have not reached
 
@@ -624,7 +624,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.21.2
+version 12.21.3
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

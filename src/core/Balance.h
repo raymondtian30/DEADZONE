@@ -530,6 +530,7 @@ inline constexpr double MORALE_DEATH_NEAR = 450;
 inline constexpr double MORALE_MATE_SURRENDERED = 0.15;   // a mate throws his hands up in his sight
 inline constexpr double MORALE_GRENADE = 0.22;            // a grenade lands near him
 inline constexpr double MORALE_FLASHBANG = 0.30;          // caught in a flashbang
+inline constexpr double BLOOD_WALL_RANGE = 70;           // a hit man splatters a wall this close behind him (gore setting)
 inline constexpr double MORALE_HIT = 0.06;                // being hit, plus MORALE_HIT_PER_HP of his health lost
 inline constexpr double MORALE_HIT_PER_HP = 0.30;
 inline constexpr double MORALE_ALONE_RADIUS = 1200;       // no living, free squad mate this close = alone
