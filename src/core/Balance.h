@@ -54,6 +54,12 @@ inline constexpr double STEP_STOP_TIME = 0.15;
 inline constexpr double STEP_MOVING_SPEED = 12;
 inline constexpr double STEP_STOP_PHASE = 0.78;
 inline constexpr double STEP_STOP_MIN_STRIDES = 0.5;
+// Spread bloom (#124): each round of a burst widens the next by BLOOM_PER_SHOT of the gun's base spread, up to
+// BLOOM_MAX of it; once the trigger rests for BLOOM_HOLD seconds it closes again at BLOOM_DECAY per second.
+inline constexpr double BLOOM_PER_SHOT = 0.15;
+inline constexpr double BLOOM_MAX = 1.5;
+inline constexpr double BLOOM_HOLD = 0.12;
+inline constexpr double BLOOM_DECAY = 6.0;
 inline constexpr double HOLE_KEEP_NEAR = 600;   // units: with the 400 bullet holes used up, ones nearer you than this go last
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 // On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.

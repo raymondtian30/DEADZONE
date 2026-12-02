@@ -195,7 +195,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
     // ---------- crosshair (clean dot + ticks)
     const int cx = WIDTH / 2;
     const int cy = HEIGHT / 2;
-    double gap = (8 + muzzle * 30 + recoil * 0.8) * (1 - ads01 * 0.6);
+    double gap = (8 + muzzle * 30 + recoil * 0.8 + bloom * wdef().spread * focal()) * (1 - ads01 * 0.6);   // the crosshair opens with bloom
     int spread = static_cast<int>(std::min(26.0, gap));
     const bool shotFlash = crossFlashT > 0;
 

@@ -551,6 +551,53 @@ TEST(a_new_round_owes_no_recoil_from_a_burst_cut_short) {
     CHECK(std::fabs(t.player().pitch - p0) < 1e-6);
 }
 
+// A burst widens the cone round by round and resting the trigger closes it; single rounds cluster toward the middle
+// of the cone (#124).
+TEST(spread_blooms_through_a_burst_and_rounds_cluster_in_the_middle) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.seedRand(11);
+    const double base = t.wdef().spread;
+    CHECK(base > 0);
+    // Deviation of each round from the middle of the sample (the muzzle sits off the eye line by a fixed angle).
+    auto sample = [&](double bloomEach, std::vector<double>& out) {
+        out.clear();
+        for (int i = 0; i < 400; ++i) {
+            t.me().mag[0] = 30;
+            t.bloomRef() = bloomEach;
+            t.bullets().clear();
+            t.shoot();
+            if (!t.bullets().empty()) out.push_back(t.bullets().back().angle);
+        }
+        double mean = 0;
+        for (double a : out) mean += a / out.size();
+        for (double& a : out) a = std::fabs(a - mean);
+    };
+    std::vector<double> rest, tail;
+    sample(0.0, rest);
+    sample(bal::BLOOM_MAX, tail);
+    CHECK(rest.size() == 400 && tail.size() == 400);
+    double mRest = 0, mTail = 0;
+    int inner = 0;
+    for (double d : rest) {
+        mRest += d / rest.size();
+        inner += d < base * 0.5;
+    }
+    for (double d : tail) mTail += d / tail.size();
+    CHECK_MSG(mTail > mRest * 1.8, "rest %.5f, burst tail %.5f", mRest, mTail);
+    CHECK_MSG(inner > 260, "%d of 400 in the inner half of the cone", inner);   // uniform would be about 200
+    // A burst builds it up to the cap; a rest closes it.
+    t.bloomRef() = 0;
+    for (int i = 0; i < 20; ++i) {
+        t.me().mag[0] = 30;
+        t.shoot();
+    }
+    CHECK(std::fabs(t.bloomRef() - bal::BLOOM_MAX) < 1e-12);
+    t.run(0.6);
+    CHECK(t.bloomRef() < 0.1);
+}
+
 TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
     GameTest t;
     t.setMap({});
