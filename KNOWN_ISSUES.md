@@ -1,3 +1,5 @@
 # KNOWN ISSUES
 
 Tracked as GitHub issues: https://github.com/raymondtian30/DEADZONE/issues
+
+- Surrendered soldiers: the kneeling hands-up pose is set on both soldier renderers but has not been seen on screen (GPU skinned path unverified); no dropped-rifle prop; he never gets up again if the player walks away; no rally-point or stage-section fallback (retreat goes to a mate or directly away); gunners and snipers never retreat.

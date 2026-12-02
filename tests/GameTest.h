@@ -342,6 +342,20 @@ struct GameTest {
 
     Enemy& enemy(size_t i) { return game.enemies[i]; }
     void kill(Enemy& e) { game.killEnemy(e, false); }
+    void moraleHit(Enemy& e, double base) { game.moraleHit(e, base); }
+    void surrender(Enemy& e) { game.surrender(e); }
+    void shout() { game.shoutKey(); }
+    void shoutCooldown(double s) { game.shoutCd_ = s; }
+    double shoutCooldown() const { return game.shoutCd_; }
+    int arrestTarget() const { return game.arrestTarget(); }
+    double arrestProgress() const { return game.arrestProgress(); }
+    bool radioQueued(int to) const {
+        for (const Game::RadioMsg& m : game.radioQueue) {
+            if (m.to == to) return true;
+        }
+        return false;
+    }
+    bool tactic(const Enemy& e, Tactic t) const { return e.tactic == t; }
     void destroyWallAt(int i) { game.destroyWall(i); }
     int wallCount() const { return static_cast<int>(game.walls.size()); }
     // A copy of the map being played (stashInto moves it out, so it is put straight back).
@@ -924,7 +938,7 @@ struct GameTest {
     std::vector<SoundEvent>& sounds() { return game.soundEvents; }
     double heardWarning() { return game.heardT; }
     void stepMoved(double moved, double dt) { game.updatePlayerMovement(moved, dt); }
-    void damage(Enemy& e, double dmg, bool head) { game.damageEnemy(e, dmg, game.player.x, game.player.y, head); }
+    void damage(Enemy& e, double dmg, bool head = false) { game.damageEnemy(e, dmg, game.player.x, game.player.y, head); }
     void hit(double amount) {
         Bullet b = Bullet::enemyShot(game.player.x - 4, game.player.y, 0);
         b.damage = amount;

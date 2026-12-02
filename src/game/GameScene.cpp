@@ -1215,8 +1215,8 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
             }
         }
     }
-    const int door = doorInFront(), drop = nearestItemDrop();
-    if (door < 0 && drop < 0) return;
+    const int door = doorInFront(), drop = nearestItemDrop(), arrest = door < 0 ? arrestTarget() : -1;
+    if (door < 0 && drop < 0 && arrest < 0) return;
     w3d::View view;
     fillWorldCamera(view);
     double x, y;
@@ -1224,6 +1224,27 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
     if (door >= 0 && w3d::project(view, doors[door].centerX(), doors[door].centerY(), 0, x, y)
         && x >= 0 && x < WIDTH)
         drawDoorHintAt(g, door, int(x), int(std::clamp(y + 8, 70.0, double(HEIGHT - 190))));
+    if (arrest >= 0) {
+        const Enemy& e = enemies[static_cast<size_t>(arrest)];
+        if (w3d::project(view, e.x, e.y, 9, x, y) && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT) {
+            g.setFont(15, true);
+            const std::string hint = "HOLD F  RESTRAIN";
+            const int hw = g.stringWidth(hint);
+            const int hx = int(x), hy = int(y) - 34;
+            g.setColor(RGBA(0, 0, 0, 150));
+            g.fillRoundRect(hx - hw / 2 - 14, hy, hw + 28, 28, 14, 14);
+            g.setColor(RGBA(255, 255, 255, 60));
+            g.drawRoundRect(hx - hw / 2 - 14, hy, hw + 28, 28, 14, 14);
+            g.setColor(pal::White);
+            g.drawString(hint, hx - hw / 2, hy + 19);
+            if (arrestId_ == e.id && arrestT_ > 0) {
+                g.setColor(RGBA(0, 0, 0, 160));
+                g.fillRoundRect(hx - hw / 2, hy + 34, hw, 8, 4, 4);
+                g.setColor(RGBA(150, 215, 255));
+                g.fillRoundRect(hx - hw / 2, hy + 34, hw * arrestProgress(), 8, 4, 4);
+            }
+        }
+    }
     if (drop >= 0) {
         const ItemDrop& it = itemDrops[drop];
         if (los(view.ex, view.ey, it.x, it.y, 0.02) && w3d::project(view, it.x, it.y, 9, x, y)

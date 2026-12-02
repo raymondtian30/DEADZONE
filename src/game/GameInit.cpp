@@ -147,6 +147,9 @@ void Game::resetRound() {
     mirrorDoor = -1;
     mirrorProgress = 0;
     mirrorLook = 0;
+    arrestId_ = -1;
+    arrestT_ = 0;
+    shoutCd_ = 0;
     placePlayerAtSpawn(levelSpawn);
     player.knockVX = player.knockVY = 0;
     player.carHitT = 0;

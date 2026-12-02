@@ -497,6 +497,66 @@ inline const Profile& profile(Personality p) {
     return kProfiles[static_cast<int>(p)];
 }
 
+// ---- morale (core/Morale.h): Enemy::morale 0..1, 1 steady, 0 broken ----
+// Per personality: fragility scales every drop (Cautious breaks first, a Sentry almost never), recover is the gain per
+// second once things are quiet, retreatBelow the morale under which he falls back, yield scales how readily a shout
+// makes him give up.
+struct MoraleProfile {
+    double fragility, recover, retreatBelow, yield;
+};
+
+inline const MoraleProfile& moraleProfile(Personality p) {
+    static const MoraleProfile kMorale[] = {
+        {0.8, 0.035, 0.25, 0.8},    // AGGRESSIVE
+        {1.5, 0.020, 0.55, 1.3},    // CAUTIOUS
+        {1.0, 0.030, 0.35, 1.0},    // FLANKER
+        {0.25, 0.050, 0.10, 0.3},   // SENTRY
+    };
+    return kMorale[static_cast<int>(p)];
+}
+
+inline constexpr double MORALE_MATE_DIED_SEEN = 0.25;     // a mate killed in his sight within MORALE_DEATH_RADIUS
+inline constexpr double MORALE_MATE_DIED_HEARD = 0.12;    // ...or close by with no line of sight
+inline constexpr double MORALE_DEATH_RADIUS = 900;
+inline constexpr double MORALE_DEATH_NEAR = 450;
+inline constexpr double MORALE_MATE_SURRENDERED = 0.15;   // a mate throws his hands up in his sight
+inline constexpr double MORALE_GRENADE = 0.22;            // a grenade lands near him
+inline constexpr double MORALE_FLASHBANG = 0.30;          // caught in a flashbang
+inline constexpr double MORALE_HIT = 0.06;                // being hit, plus MORALE_HIT_PER_HP of his health lost
+inline constexpr double MORALE_HIT_PER_HP = 0.30;
+inline constexpr double MORALE_ALONE_RADIUS = 1200;       // no living, free squad mate this close = alone
+inline constexpr double MORALE_ALONE_DRAIN = 0.03;        // per second while alone and in a fight
+inline constexpr double MORALE_ALONE_FLOOR = 0.15;        // being alone on its own never takes him below this
+inline constexpr double MORALE_LOW_AMMO = 0.25;           // magazine share under which he is rattled...
+inline constexpr double MORALE_LOW_AMMO_DRAIN = 0.02;     // ...per second while in a fight
+inline constexpr double MORALE_QUIET_TIME = 6.0;          // seconds with no hit or scare before he recovers
+inline constexpr double MORALE_RALLY_RATE = 0.03;         // extra per second beside a steady mate out of the fight
+inline constexpr double MORALE_RALLY_RADIUS = 350;
+inline constexpr double MORALE_RETREAT_HYST = 0.15;       // he stops falling back once morale is this far above the line
+inline constexpr double MORALE_BREAK = 0.10;              // at or under this, cornered, alone or blind: he gives up unasked
+inline constexpr double MORALE_BREAK_RANGE = 500;         // ...with the player this close
+inline constexpr double RETREAT_MIN_DIST = 500;           // he falls back at least this far from the player
+// The shout (Z): 72 dB, to soldiers in front of you in sight within SHOUT_RANGE, once per SHOUT_COOLDOWN.
+inline constexpr double NOISE_SHOUT = 72;
+inline constexpr double SHOUT_RANGE = 900;
+inline constexpr double SHOUT_CONE_DEG = 70;
+inline constexpr double SHOUT_COOLDOWN = 3.0;
+inline constexpr double SHOUT_BASE = 0.12;                // chance for a steady, aware soldier at point blank
+inline constexpr double SHOUT_LOW_MORALE = 0.70;          // plus this times (1 - morale)
+inline constexpr double SHOUT_UNAWARE = 0.25;             // caught unaware or not yet seen you
+inline constexpr double SHOUT_BLIND = 0.35;               // flashed
+inline constexpr double SHOUT_ALONE = 0.20;
+inline constexpr double SHOUT_FAR_FACTOR = 0.4;           // chance multiplier at SHOUT_RANGE (1 inside SHOUT_NEAR)
+inline constexpr double SHOUT_NEAR = 300;
+inline constexpr double SHOUT_POSTED_FACTOR = 0.5;        // gunners and snipers are hard to scare
+inline constexpr double SHOUT_MAX = 0.95;
+// Arrest: hold the interact key beside a kneeling man.
+inline constexpr double ARREST_TIME = 1.6;
+inline constexpr double ARREST_RANGE = 130;
+inline constexpr int REWARD_ARREST = 70;                  // more than a kill with a headshot (30 + 10)
+inline constexpr int XP_ARREST = 150;                     // more than XP_KILL
+inline constexpr int GRADE_EXECUTION_COST = 12;           // points off the grade per surrendered man you shot
+
 // ---- where an attachment sits on its rail (gunsmith: parts slide freely; position changes handling a little) ----
 inline constexpr double OPTIC_RELIEF_FOV_PER_CM = 0.012;   // optic slid forward: eye relief grows, view narrows (per cm)
 inline constexpr double OPTIC_ALIGN_SLOW_PER_CM = 0.015;   // sight slower to line up per cm off the eye's best spot

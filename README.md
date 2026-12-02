@@ -79,6 +79,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Right mouse | Aim down sights (hold) |
 | B | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
 | T | Check ammo: the gun comes round and the support hand slides the magazine part way out. Brass shows behind its witness holes down to where the rounds end, with the top round at the lips (or the bare orange follower when empty). A revolver shows its cylinder face, a shotgun the shells you can feel. Then you glance down at your rig: a pouch per spare magazine (a magazine top where it is full), your grenades and medkits. About 2.4 s; firing, aiming, a reload or a swap ends it. In HUD REALISTIC it also says a word for the magazine in the gun (FULL, NEARLY FULL, ABOUT HALF, LOW, LAST ROUNDS, EMPTY) and for the spare magazines with rounds in them (NO SPARES, ONE SPARE, A FEW SPARES, PLENTY OF SPARES), never a number; in HUD CLASSIC it says the exact counts. The words are in [src/core/MagWords.h](src/core/MagWords.h) |
+| O | Hands up (shout): a 72 dB shout. Soldiers in front of you, in sight and within about 9 m, may drop their guns and kneel with their hands up; the lower his morale, the nearer, and the more he is flashed, alone or unaware, the likelier. The rest hear it. 3 s cooldown. Then **hold F** beside him (about 1.6 s) to restrain him |
 | H | Inspect gun: the gun is brought up and turned to show both sides (about 4 s). Firing, aiming, reloading, a swap, a swing or sprinting ends it; H again puts it back |
 | Shift / C | Sprint (loud; only while moving forward: W, W+A or W+D; S or sideways alone walks; holding aim ends the sprint and you walk aimed, letting go of aim with Shift still held sprints again; sprinting drops the B aim toggle) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
@@ -377,7 +378,7 @@ About two seconds after **MISSION COMPLETE**, or a moment after you are killed, 
 - the result (MISSION COMPLETE or K.I.A. with the cause), the map, the time of day and the weather;
 - the **grade**, S, A, B, C or D, large on the left, with the score out of 100 and the points each part gave (see below);
 - mission time, kills, headshots, undetected kills, accuracy, how many times you were detected, and whether the raid alarm went off (or GHOST);
-- money earned, one line per source (kills, stages, extraction, helicopter, grade bonus), and the total;
+- money earned, one line per source (kills, stages, extraction, helicopter, grade bonus, arrests), and the total;
 - the XP gained, with the rank bar filling up, and **RANK UP!** with what unlocked.
 
 **Grade.** Out of 100 points. Completing the mission gives 40 (a mission you die in is always a D). Stealth gives up to 30: each time a soldier goes to combat against you costs 8, and once the raid alarm has gone off it gives nothing. Accuracy gives up to 15, full marks from half your shots hitting. Precision gives up to 10: 5 for the share of kills that were headshots (full at half) and 5 for the share the soldier never saw coming. Speed gives up to 5, full at 10 minutes and nothing at 30. With under 10 shots fired, or no kills, those parts count as full. 90 or more is **S**, 75 **A**, 60 **B**, 45 **C**, below that **D**. The grade is fixed when you extract. An **S** pays a $400 bonus and an **A** $200, listed as GRADE BONUS. The numbers are in `src/core/Balance.h` and the function is `prog::gradeMission` in [src/core/Progression.h](src/core/Progression.h).
@@ -497,6 +498,10 @@ Most of a garrison are riflemen; each soldier has about a 7% chance of being a m
 
 It has **1750 HP** and can be shot down: rounds that reach its hull and grenade blasts close enough to it count (it is up about two and a half storeys, so a grenade has to go off nearly under it). Shot down, it bursts into flame and **everyone still aboard or on a rope dies** with it (they count as kills; you get +$250 and nothing is taken off). It falls, spinning, and explodes where it hits the ground, which only hurts what is right there, and the wreck burns. Soldiers who already made it down stay. The helicopter only comes and goes while you are on the ground floor's map (it waits while you are upstairs or below). The model is generated like the guns ([tools/modelgen/assets/vehicles/heli.py](tools/modelgen/assets/vehicles/heli.py)); all its numbers are under `HELI_` in [src/core/Balance.h](src/core/Balance.h).
 
+**Morale, falling back and surrender.** Each soldier has a morale from steady to broken (`Enemy::morale`, maths in [src/core/Morale.h](src/core/Morale.h), numbers in `bal::moraleProfile` and the `MORALE_` constants). It drops when a mate dies or gives up in his sight (less if he only hears it close by), when a grenade lands near him or a flashbang catches him, when he is hit, and slowly while he fights alone or with a nearly empty magazine. After about 6 s of quiet it creeps back (faster beside a steady mate). **Cautious breaks first, Aggressive and Flanker later, a Sentry almost never.** Under his line a rifleman **falls back** (`Tactic::Retreat`, shown as RETREAT in debug): he runs toward the nearest squad mate who is farther from you, or straight away from you, until he is steady again. A broken man who is cornered, alone or blinded, with you within about 5 m, gives up on his own. Gunners and snipers hold their posts and are only hard to shout down.
+
+**Hands up.** Press **O** to shout (see Controls). A soldier who gives up drops his rifle and kneels, hands raised, watching you; he is out of the fight: he does not hear, radio, count toward the alarm or move. Mates who see it lose heart. **Hold F** beside him to restrain him: that pays more than a kill (`REWARD_ARREST` $70 and `XP_ARREST` 150, an ARRESTS line in the debrief) and takes him off the map without a body. **Shooting a man with his hands up pays nothing, and each one costs 12 grade points** (a SURRENDERED SHOT line in the debrief).
+
 Navigation uses A* on a 40-unit grid, with a per-frame path budget, string-pulled paths and stuck recovery. Enemies open doors on their route, which is audible.
 
 All stealth and AI tuning (dB levels, hearing, reaction times, ranges, squad sizes, suppressor, rewards, flashbang) lives in [src/core/Balance.h](src/core/Balance.h); weapons are in [src/core/Weapons.h](src/core/Weapons.h) and cosmetics in [src/core/Cosmetics.h](src/core/Cosmetics.h).
@@ -611,7 +616,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.17.0
+version 12.18.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

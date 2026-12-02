@@ -277,6 +277,7 @@ prog::MissionGrade Game::gradeNow() const {
     in.shotsFired = shotsFired;
     in.shotsHit = shotsHit;
     in.time = aliveTime;
+    in.executions = mission_.executions;
     return prog::gradeMission(in);
 }
 

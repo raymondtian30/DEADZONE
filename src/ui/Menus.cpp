@@ -2916,9 +2916,15 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
         for (int i = 0; i < 4; i++) {
             rightAligned(g, parts[i], fx, kDebY + 54 + i * 18);
         }
+        int extra = 4;
+        if (gr.penalty > 0) {
+            g.setColor(RGBA(255, 120, 90));
+            rightAligned(g, "SURRENDERED SHOT -" + std::to_string(gr.penalty), fx, kDebY + 54 + extra * 18);
+            extra++;
+        }
         if (!d.won) {
             g.setColor(RGBA(255, 120, 90));
-            rightAligned(g, "NOT COMPLETE: D", fx, kDebY + 54 + 4 * 18);
+            rightAligned(g, "NOT COMPLETE: D", fx, kDebY + 54 + extra * 18);
         }
     }
 

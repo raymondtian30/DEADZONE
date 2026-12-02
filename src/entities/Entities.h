@@ -116,6 +116,7 @@ enum class Tactic : uint8_t {
     Flank,        // take a wide route to a side angle
     Ambush,       // wait in concealment covering a chokepoint
     Flee,         // get away from a grenade
+    Retreat,      // broken morale: fall back toward a squad mate, away from the player
 };
 
 const char* tacticName(Tactic t);
@@ -160,6 +161,12 @@ struct Enemy {
     rag::Ragdoll rag;          // dead: the body as a physics skeleton (x, y follow its pelvis)
     double knockVX = 0, knockVY = 0;   // thrown sideways by a car (decays)
     double carHitT = 0;                // just hit by a car: no second hit until this runs out
+
+    // ---- morale (core/Morale.h) ----
+    double morale = 1.0;       // 0..1: low and he falls back (Tactic::Retreat), lower and a shout makes him yield
+    double moraleQuietT = 99;  // seconds since the last scare or hit (he recovers only once it is quiet)
+    bool surrendered = false;  // kneeling with his hands up, out of the fight until the player arrests him (or shoots him)
+    bool shotSurrendered = false;   // the player has already fired at him in this state (counted once against the grade)
 
     // ---- perception ----
     Awareness aw;
