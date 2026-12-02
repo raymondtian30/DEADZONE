@@ -1237,10 +1237,8 @@ void Game::updateGame(double dt) {
     aliveTime += dt;
 
     // ---- mouse look ----
-    double rawLook = std::max<double>(-MOUSE_FRAME_MAX, std::min<double>(MOUSE_FRAME_MAX, pendingLook));
-    double rawPitch = std::max<double>(-MOUSE_FRAME_MAX, std::min<double>(MOUSE_FRAME_MAX, pendingPitch));
-    pendingLook -= rawLook;
-    pendingPitch -= rawPitch;
+    const double rawLook = pendingLook, rawPitch = pendingPitch;
+    pendingLook = pendingPitch = 0;
 
     double look = rawLook, pitchMove = rawPitch;
     if (settings_.mouseSmoothing) {

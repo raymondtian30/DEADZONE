@@ -289,8 +289,8 @@ void Game::setInput(const InputState& in) {
 }
 
 void Game::addMouseLook(double dx, double dy) {
-    pendingLook += std::max<double>(-MOUSE_EVENT_MAX, std::min<double>(MOUSE_EVENT_MAX, dx));
-    pendingPitch += std::max<double>(-MOUSE_EVENT_MAX, std::min<double>(MOUSE_EVENT_MAX, dy));
+    pendingLook += dx;
+    pendingPitch += dy;
 }
 
 void Game::pressTrigger() {

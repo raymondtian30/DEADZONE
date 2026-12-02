@@ -68,6 +68,8 @@ Screenshot and testing flags skip the menu:
 
 ## Controls
 
+Fast mouse flicks retain the full distance travelled, including on long frames.
+
 (With Settings > HUD on CLASSIC, a hint line along the bottom of the screen follows your rebinds.)
 
 Every key and mouse button below can be rebound in Settings > KEYBINDS (click a row, press the new key; Backspace restores one default). These are the defaults.
@@ -645,7 +647,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.25.0
+version 12.25.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

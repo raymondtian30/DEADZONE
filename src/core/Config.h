@@ -74,9 +74,6 @@ inline constexpr double KICK_STUN = 1.4;
 // Enemy gunfire ping on the minimap (seconds shown).
 inline constexpr double PING_LIFE = 1.4;
 
-inline constexpr int MOUSE_EVENT_MAX = 30;
-inline constexpr int MOUSE_FRAME_MAX = 120;
-
 // Walls never move, so they are bucketed into a uniform grid once.
 inline constexpr int GRID_CELL = 64;
 
