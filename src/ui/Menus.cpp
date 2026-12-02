@@ -2319,7 +2319,7 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_SMOOTH, R_LENS, R_HUD, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SMOOTH, R_LENS, R_HUD, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2331,6 +2331,7 @@ const SettingsRow kRows[R_COUNT] = {
     {"FLASHBANG STRENGTH", RowKind::Slider, 0, 2},
     {"LIGHTNING FLASHES", RowKind::Choice, settings::LIGHTNING_COUNT, 2},
     {"GORE", RowKind::Choice, 2, 2},
+    {"HIT FLINCH", RowKind::Slider, 0, 2},
     {"EDGE SMOOTHING", RowKind::Choice, settings::SMOOTH_COUNT, 2},
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
@@ -2346,7 +2347,7 @@ constexpr double kTrackW = kControlW - 84;        // room for the value text
 constexpr double kSettingsButtonY = 712;
 
 double rowY(int i) {
-    return 142 + i * 38 + kRows[i].section * 28;
+    return 142 + i * 35 + kRows[i].section * 28;
 }
 
 double sliderMin(int row) {
@@ -2362,6 +2363,7 @@ auto& sliderRef(S& s, int row) {
         case R_AIM: return s.aimSens;
         case R_MASTER: return s.masterVolume;
         case R_WEATHER: return s.weatherVolume;
+        case R_FLINCH: return s.hitFlinch;
         default: return s.flashStrength;
     }
 }
@@ -2583,7 +2585,7 @@ MenuAction SettingsMenu::update(Settings& s) {
     const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens ||
                          before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
                          before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
-                         before.flashStrength != s.flashStrength || before.lightning != s.lightning || before.gore != s.gore ||
+                         before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.lightning != s.lightning || before.gore != s.gore ||
                          before.smoothing != s.smoothing || before.lens != s.lens ||
                          before.hud != s.hud;
     return changed || released ? MenuAction::SettingsChanged : MenuAction::None;

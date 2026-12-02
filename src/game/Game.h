@@ -18,6 +18,7 @@
 #include "core/Config.h"
 #include "core/Environment.h"
 #include "core/NvgBattery.h"
+#include "core/Flinch.h"
 #include "core/Injury.h"
 #include "core/InputState.h"
 #include "core/Inventory.h"
@@ -280,6 +281,7 @@ public:
     void playerHurt(double dmg, double bearing, bool directional);
     void updateInjury(double dt);   // drops, pulse, sweat, breathing and the heartbeat
     void drawInjuryFallback(Canvas& g, const lens::Params& p) const;   // without the lens shader (GameOverlays.cpp)
+    flinch::Punch flinch_;    // the view knocked off by a hit, springing back (core/Flinch.h)
     double sinceHurt = 1e9;   // seconds since the last hit (the breathing and heart settle into the background)
 
     // ---- spawning soldiers ----

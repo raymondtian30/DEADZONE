@@ -222,6 +222,10 @@ struct GameTest {
     void hurt(double dmg, double bearing, bool directional) { game.playerHurt(dmg, bearing, directional); }
     const injury::LensDrops& lensDrops() const { return game.lensDrops; }
     double hurtPulse() const { return game.hurtPulse; }
+    void injuryStep(double dt) { game.updateInjury(dt); }
+    double flinchPitch() const { return game.flinch_.pitch; }
+    double flinchYaw() const { return game.flinch_.yaw; }
+    void setHitFlinch(double v) { settings::Settings s = game.settings(); s.hitFlinch = v; game.setSettings(s); }
     double& suppressionLevel() { return game.suppressionLevel; }
     double suppressionSpread() const { return suppression::spreadScale(game.suppressionLevel); }
     lens::Params lensParams() const { return game.lensParams(); }

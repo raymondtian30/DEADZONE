@@ -647,4 +647,11 @@ inline constexpr double CAM_ALERT_BAR = 0.12;       // what a camera raising the
 inline constexpr double NOISE_CAMERA_BEEP = 62;     // the beep, as a sound event soldiers may hear
 inline constexpr double CAM_MAP_SEEN_RANGE = 900;   // the HUD CLASSIC minimap marks a camera you have had in view within this
 
+// Aim punch when the player is hit (core/Flinch.h)
+inline constexpr double FLINCH_PER_DMG = 0.0006;    // radians of kick per health point of damage (a 20 point round is 0.7 degrees)
+inline constexpr double FLINCH_MAX = 0.035;         // radians: no single hit kicks more than 2 degrees
+inline constexpr double FLINCH_MAX_OFFSET = 0.05;   // radians: the view is never pushed further than this by a burst of hits
+inline constexpr double FLINCH_YAW_SHARE = 0.7;     // the sideways kick as a share of the upward one, for a hit straight from the side
+inline constexpr double FLINCH_RATE = 16.0;         // spring rate (1/s): back within about half a second
+
 } // namespace bal

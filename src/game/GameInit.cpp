@@ -112,6 +112,7 @@ void Game::resetRound() {
     itemDrops.clear();
     fireballs.clear();
     shake = 0;
+    flinch_ = flinch::Punch();
     scopeStep = 0;
     stairRise = 0;
     for (uint8_t& cell : paint) {
