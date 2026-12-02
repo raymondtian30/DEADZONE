@@ -78,7 +78,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Left mouse | Fire (with a gun in hand). With a utility in hand: **hold** to aim (the arc shows after a moment), **release** to throw. With a medkit in hand: click to use it |
 | Right mouse | Aim down sights (hold) |
 | B | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
-| T | Check ammo: the gun comes round and the support hand slides the magazine part way out. Brass shows behind its witness holes down to where the rounds end, with the top round at the lips (or the bare orange follower when empty). A revolver shows its cylinder face, a shotgun the shells you can feel. Then you glance down at your rig: a pouch per spare magazine (a magazine top where it is full), your grenades and medkits. About 2.4 s; firing, aiming, a reload or a swap ends it. No numbers |
+| T | Check ammo: the gun comes round and the support hand slides the magazine part way out. Brass shows behind its witness holes down to where the rounds end, with the top round at the lips (or the bare orange follower when empty). A revolver shows its cylinder face, a shotgun the shells you can feel. Then you glance down at your rig: a pouch per spare magazine (a magazine top where it is full), your grenades and medkits. About 2.4 s; firing, aiming, a reload or a swap ends it. In HUD REALISTIC it also says a word for the magazine in the gun (FULL, NEARLY FULL, ABOUT HALF, LOW, LAST ROUNDS, EMPTY) and for the spare magazines with rounds in them (NO SPARES, ONE SPARE, A FEW SPARES, PLENTY OF SPARES), never a number; in HUD CLASSIC it says the exact counts. The words are in [src/core/MagWords.h](src/core/MagWords.h) |
 | H | Inspect gun: the gun is brought up and turned to show both sides (about 4 s). Firing, aiming, reloading, a swap, a swing or sprinting ends it; H again puts it back |
 | Shift / C | Sprint (loud; only while moving forward: W, W+A or W+D; S or sideways alone walks; holding aim ends the sprint and you walk aimed, letting go of aim with Shift still held sprints again; sprinting drops the B aim toggle) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
@@ -609,7 +609,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.13.0
+version 12.14.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
