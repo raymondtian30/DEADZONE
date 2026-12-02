@@ -609,7 +609,8 @@ void Game::useMedkit() {
     player.healT = bal::MEDKIT_TIME;
     shootMsg("HEALING...");
     playerNoise(36, sound::Category::Reload, "MEDKIT");
-    audio.playTone(420, 50, 0.08);
+    // Pouch opened: the clasp click, low and slow (no sample, no sound: never a beep).
+    playLocal(sfx.magClick, 0.4, 0.8);
 }
 
 // Treatment takes a few seconds, slowly, with the gun down. Taking hits does not stop it: the full amount is

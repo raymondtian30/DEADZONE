@@ -301,12 +301,8 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     stairT = 0;
     stairLatch = true;
     shootMsg(levelName);
-    if (!sfx.steps.empty()) {
-        playLocal(sfx.steps[0], 0.5);
-    }
-    audio.playTone(210, 70, 0.1);
-    audio.playTone(230, 70, 0.1, 160);
-    audio.playTone(250, 70, 0.1, 320);
+    // The floor change is carried by a heavy step on the stair material of the floor you arrive on, no beeps.
+    playerStepSound(3.0);
 }
 
 // A staircase is walked: one flight climbs a whole storey along the long side of its patch, from the low-coordinate
