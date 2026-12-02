@@ -122,6 +122,12 @@ lens::Params Game::lensParams() const {
         p.blur = look.blur;
         p.tunnel = look.tunnel;
         p.dim = look.dim;
+        if (suppressionLevel > 0) {   // rounds cracking past: soft focus and a closing vignette, like being hurt
+            const suppression::Look sl = suppression::look(suppressionLevel);
+            p.blur = std::max(p.blur, sl.blur);
+            p.tunnel = std::max(p.tunnel, sl.tunnel);
+            p.desat = p.nvg ? 0.0f : std::max(p.desat, sl.desat);
+        }
         const double aspect = static_cast<double>(WIDTH) / HEIGHT;
         for (const injury::Drop& d : lensDrops.drops()) {
             if (p.drops >= lens::Params::kMaxDrops) {

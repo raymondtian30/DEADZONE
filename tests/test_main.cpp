@@ -9930,6 +9930,54 @@ TEST(injury_look_heart_and_breath_grow_as_health_falls) {
     CHECK(std::string(injury::woundWord(5)) == "CRITICAL");
 }
 
+TEST(suppression_maths_scale_with_distance_decay_and_loosen_aim) {
+    CHECK(suppression::fromMiss(bal::BULLET_WHIZ_RANGE) == 0 && suppression::fromMiss(500) == 0);
+    CHECK(suppression::fromMiss(10) > suppression::fromMiss(60) && suppression::fromMiss(60) > suppression::fromMiss(120));
+    CHECK(suppression::fromMiss(60, bal::SUPPRESS_SNIPER) > suppression::fromMiss(60));
+    CHECK(suppression::add(0.9, 0.5) == 1.0);
+    double v = 1.0;
+    for (int i = 0; i < 20; i++) v = suppression::decay(v, 0.25);
+    CHECK(v == 0);
+    CHECK(suppression::spreadScale(0) == 1.0 && suppression::spreadScale(1) > suppression::spreadScale(0.5));
+    CHECK(suppression::look(0).blur == 0 && suppression::look(1).tunnel > suppression::look(0.5).tunnel);
+    CHECK(!suppression::muffles(0.1) && suppression::muffles(1.0));
+}
+
+TEST(game_round_past_the_player_suppresses_scaled_by_distance_and_fades) {
+    auto passBy = [](double offset) {
+        auto tp = std::make_unique<GameTest>();
+        GameTest& t = *tp;
+        t.player().health = 100;
+        const double px = t.player().x, py = t.player().y;
+        t.enemyBullets().clear();
+        // Flying along +x past the player at `offset` to the side (the whiz range is 130).
+        Bullet b = Bullet::enemyShot(px - 40, py + offset, 0);
+        b.damage = 10;
+        t.enemyBullets().push_back(b);
+        t.run(0.1);
+        return tp;
+    };
+    GameTest none;
+    CHECK(none.suppressionLevel() == 0 && none.suppressionSpread() == 1.0 && !none.lensParams().injured());
+    auto closeP = passBy(50), farP = passBy(90), wideP = passBy(300);
+    GameTest &close = *closeP, &far = *farP, &wide = *wideP;
+    CHECK_MSG(close.suppressionLevel() > far.suppressionLevel() && far.suppressionLevel() > 0,
+              "close %.3f far %.3f", close.suppressionLevel(), far.suppressionLevel());
+    CHECK(wide.suppressionLevel() == 0);
+    CHECK(close.suppressionSpread() > 1.0);
+    const lens::Params p = close.lensParams();
+    CHECK(p.needed() && p.blur > 0 && p.tunnel > 0);
+    CHECK(close.player().health == 100);   // a miss is not a hit
+    // It fades to nothing in a few seconds.
+    close.suppressionLevel() = 1.0;
+    for (int i = 0; i < 60 * 6; i++) close.stepInjury(1.0 / 60);
+    CHECK(close.suppressionLevel() == 0 && !close.lensParams().injured());
+    // Repeated near misses stack but are capped at 1.
+    GameTest many;
+    many.suppressionLevel() = suppression::add(0.9, suppression::fromMiss(0, 2));
+    CHECK(many.suppressionLevel() == 1.0);
+}
+
 TEST(game_hit_from_the_right_bloodies_the_right_of_the_lens_and_reaches_the_shader) {
     GameTest t;
     CHECK(t.lensDrops().drops().empty() && !t.lensParams().injured());

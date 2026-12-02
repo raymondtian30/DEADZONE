@@ -141,6 +141,10 @@ void Game::playAt(SampleId id, double x, double y, double volume, double range, 
     float vol, pan, pf = static_cast<float>(pitch);
     bool muffled = false;
     if (audio.valid(id) && spatialize(x, y, volume, range, vol, pan, pf, muffled)) {
+        if (suppression::muffles(suppressionLevel) && id != sfx.bulletWhiz) {   // ears ringing: the world comes through dull
+            muffled = true;
+            vol = static_cast<float>(vol * bal::SUPPRESS_MUFFLE_VOLUME);
+        }
         audio.play(id, vol, pan, pf, muffled);
     }
 }
