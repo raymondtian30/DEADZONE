@@ -6,6 +6,7 @@
 #include "game/Game.h"
 #include "core/TextFit.h"
 #include "core/Pack.h"
+#include "core/StatusPalette.h"
 #include "core/PerfStats.h"
 #include "gfx/Canvas.h"
 #include "ui/Menus.h"
@@ -32,18 +33,7 @@ void panel(Canvas& g, double x, double y, double w, double h, double r = 12) {
 
 void centered(Canvas& g, const std::string& s, int cx, int y) { g.drawString(s, cx - g.stringWidth(s) / 2, y); }
 
-RGBA noiseColor(double db) {
-    if (db < 42) {
-        return RGBA(40, 220, 110);
-    }
-    if (db < 65) {
-        return RGBA(255, 214, 60);
-    }
-    if (db < 100) {
-        return RGBA(255, 140, 40);
-    }
-    return RGBA(255, 62, 50);
-}
+RGBA noiseColor(int mode, double db) { return statuspal::noise(mode, db); }
 
 RGBA zoneColor(ZoneType z, int alpha) {
     switch (z) {
@@ -624,8 +614,18 @@ void Game::drawMinimap(Canvas& g) const {
     // Gunfire pings only (no constant enemy dots) + "M" hint.
     for (const Ping& ping : pings) {
         double a = std::max(0.0, 1 - ping.age / PING_LIFE);
-        g.setColor(RGBA(255, 80, 60, static_cast<int>(a * 230)));
-        g.fillOval(mapX + static_cast<int>(ping.x * scaleX) - 3, mapY + static_cast<int>(ping.y * scaleY) - 3, 6, 6);
+        g.setColor(statuspal::ping(settings_.colorblind).withAlpha(static_cast<int>(a * 230)));
+        const int pxm = mapX + static_cast<int>(ping.x * scaleX);
+        const int pym = mapY + static_cast<int>(ping.y * scaleY);
+        if (settings_.colorblind == settings::CB_OFF) {
+            g.fillOval(pxm - 3, pym - 3, 6, 6);
+        } else {
+            // A cross instead of a dot, so a ping never looks like the player's own dot.
+            g.setStroke(2);
+            g.drawLine(pxm - 3, pym - 3, pxm + 3, pym + 3);
+            g.drawLine(pxm - 3, pym + 3, pxm + 3, pym - 3);
+            g.setStroke(1);
+        }
     }
 
     g.setColor(RGBA(255, 255, 255, 120));
@@ -635,9 +635,9 @@ void Game::drawMinimap(Canvas& g) const {
     // Player.
     int px = mapX + static_cast<int>(player.x * scaleX);
     int py = mapY + static_cast<int>(player.y * scaleY);
-    g.setColor(pal::Green);
+    g.setColor(statuspal::playerDot(settings_.colorblind));
     g.fillOval(px - 4, py - 4, 8, 8);
-    g.setColor(pal::Blue);
+    g.setColor(settings_.colorblind == settings::CB_OFF ? pal::Blue : pal::White);
     g.drawLine(px, py, px + static_cast<int>(std::cos(player.angle) * 20),
                py + static_cast<int>(std::sin(player.angle) * 20));
 }
@@ -711,8 +711,17 @@ void Game::drawBigMap(Canvas& g) const {
 
     for (const Ping& ping : pings) {
         double a = std::max(0.0, 1 - ping.age / PING_LIFE);
-        g.setColor(RGBA(255, 80, 60, static_cast<int>(a * 230)));
-        g.fillOval(x + static_cast<int>(ping.x * sx) - 4, y + static_cast<int>(ping.y * sy) - 4, 8, 8);
+        g.setColor(statuspal::ping(settings_.colorblind).withAlpha(static_cast<int>(a * 230)));
+        const int pxm = x + static_cast<int>(ping.x * sx);
+        const int pym = y + static_cast<int>(ping.y * sy);
+        if (settings_.colorblind == settings::CB_OFF) {
+            g.fillOval(pxm - 4, pym - 4, 8, 8);
+        } else {
+            g.setStroke(2);
+            g.drawLine(pxm - 4, pym - 4, pxm + 4, pym + 4);
+            g.drawLine(pxm - 4, pym + 4, pxm + 4, pym - 4);
+            g.setStroke(1);
+        }
     }
 
     for (const SecurityCam& c : cams) {
@@ -726,7 +735,7 @@ void Game::drawBigMap(Canvas& g) const {
 
     int px = x + static_cast<int>(player.x * sx);
     int py = y + static_cast<int>(player.y * sy);
-    g.setColor(pal::Green);
+    g.setColor(statuspal::playerDot(settings_.colorblind));
     g.fillOval(px - 5, py - 5, 10, 10);
     g.setColor(pal::White);
     g.drawLine(px, py, px + static_cast<int>(std::cos(player.angle) * 26),
@@ -752,11 +761,12 @@ void Game::drawNoiseMeter(Canvas& g) {
     const int x = 14;
     const int cardH = player.reloading ? 134 : 120;
     const int y = HEIGHT - cardH - 40 - h - 10;
-    const RGBA col = noiseColor(meterDb);
+    const int cb = settings_.colorblind;
+    const RGBA col = noiseColor(cb, meterDb);
 
     if (meterPulse > 0) {
         int grow = static_cast<int>((1 - meterPulse) * 12);
-        g.setColor(noiseColor(meterPeak).withAlpha(static_cast<int>(meterPulse * 190)));
+        g.setColor(noiseColor(cb, meterPeak).withAlpha(static_cast<int>(meterPulse * 190)));
         g.setStroke(3);
         g.drawRoundRect(x - grow, y - grow, w + 2 * grow, h + 2 * grow, 14 + grow, 14 + grow);
         g.setStroke(1);
@@ -785,11 +795,22 @@ void Game::drawNoiseMeter(Canvas& g) {
     for (int i = 0; i < 4; i++) {
         int x0 = bx + static_cast<int>(bw * (bands[i] - minDb) / (maxDb - minDb));
         int x1 = bx + static_cast<int>(bw * (bands[i + 1] - minDb) / (maxDb - minDb));
-        g.setColor(noiseColor(bands[i] + 1).withAlpha(45));
+        g.setColor(noiseColor(cb, bands[i] + 1).withAlpha(45));
         g.fillRect(x0, by, x1 - x0, bh);
     }
     int fill = static_cast<int>(bw * std::min(1.0, std::max(0.0, (meterDb - minDb) / (maxDb - minDb))));
     g.fillVerticalGradient(bx, by, fill, bh, col, col.withAlpha(170));
+    if (cb != settings::CB_OFF) {
+        // Pattern as well as colour: the louder the band, the denser the dark stripes cut into the fill.
+        const int band = statuspal::noiseBand(meterDb);
+        const int step = band == 2 ? 8 : band == 3 ? 4 : 0;
+        if (step > 0) {
+            g.setColor(RGBA(0, 0, 0, 150));
+            for (int sx = bx + step / 2; sx < bx + fill; sx += step) {
+                g.fillRect(sx, by, 2, bh);
+            }
+        }
+    }
     // Peak tick.
     int peakX = bx + static_cast<int>(bw * std::min(1.0, std::max(0.0, (meterPeak - minDb) / (maxDb - minDb))));
     g.setColor(RGBA(255, 255, 255, 180));
@@ -808,11 +829,18 @@ void Game::drawNoiseMeter(Canvas& g) {
         int tw = g.stringWidth(text) + 30;
         int cx = x + w - tw;
         int cy = y - 26;
-        RGBA chip = alerted ? RGBA(255, 62, 50) : RGBA(255, 190, 60);
+        RGBA chip = statuspal::chip(cb, alerted);
         g.setColor(RGBA(0, 0, 0, 140));
         g.fillRoundRect(cx, cy, tw, 20, 10, 10);
         g.setColor(chip.withAlpha(static_cast<int>(255 * blink)));
-        g.fillOval(cx + 8, cy + 6, 8, 8);
+        if (alerted) {
+            // Shape as well as colour: a triangle for ALERTED, a dot for HEARD.
+            const double txs[3] = {static_cast<double>(cx + 7), static_cast<double>(cx + 17), static_cast<double>(cx + 12)};
+            const double tys[3] = {static_cast<double>(cy + 15), static_cast<double>(cy + 15), static_cast<double>(cy + 4)};
+            g.fillPolygon(txs, tys, 3);
+        } else {
+            g.fillOval(cx + 8, cy + 6, 8, 8);
+        }
         g.drawString(text, cx + 22, cy + 15);
     }
 }

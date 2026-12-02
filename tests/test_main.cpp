@@ -38,6 +38,7 @@
 #include "core/Ragdoll.h"
 #include "core/Inventory.h"
 #include "core/Pack.h"
+#include "core/StatusPalette.h"
 #include "core/TextFit.h"
 #include "core/Settings.h"
 #include "core/Mirror.h"
@@ -10645,6 +10646,59 @@ TEST(hud_setting_defaults_realistic_and_saves) {
     CHECK(b.load(path) && b.classicHud());
     std::remove(path.c_str());
     CHECK(b.keys[settings::ACT_CHECK_AMMO] == 'T' && b.keys[settings::ACT_COMPASS] == 'K' && b.keys[settings::ACT_MIRROR] == 'Z');
+}
+
+TEST(colorblind_setting_defaults_off_saves_and_clamps) {
+    settings::Settings s;
+    CHECK(s.colorblind == settings::CB_OFF);
+    const std::string path = "build/test_settings_colorblind.txt";
+    for (int m = 0; m < settings::CB_COUNT; m++) {
+        s.colorblind = m;
+        CHECK(s.save(path));
+        settings::Settings b;
+        CHECK(b.load(path) && b.colorblind == m);
+    }
+    {
+        std::ofstream out(path);
+        out << "colorblind 1e30\n";
+    }
+    settings::Settings c;
+    CHECK(c.load(path) && c.colorblind == settings::CB_COUNT - 1);
+    {
+        std::ofstream out(path);
+        out << "colorblind -7\n";
+    }
+    settings::Settings d;
+    CHECK(d.load(path) && d.colorblind == settings::CB_OFF);
+    std::remove(path.c_str());
+    for (int m = 0; m < settings::CB_COUNT; m++) CHECK(std::string(settings::colorBlindName(m)).size() > 0);
+}
+
+TEST(colorblind_palettes_differ_in_hue_and_lightness_per_noise_band) {
+    for (int m = 1; m < settings::CB_COUNT; m++) {
+        for (int i = 0; i < statuspal::kNoiseBands; i++) {
+            for (int j = i + 1; j < statuspal::kNoiseBands; j++) {
+                const RGBA a = statuspal::noise(m, i), b = statuspal::noise(m, j);
+                const int dist = std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b);
+                CHECK(dist >= 150);
+                CHECK(std::fabs(statuspal::lightness(a) - statuspal::lightness(b)) >= 30);   // not hue alone
+            }
+        }
+        const RGBA heard = statuspal::chip(m, false), alerted = statuspal::chip(m, true);
+        CHECK(std::fabs(statuspal::lightness(heard) - statuspal::lightness(alerted)) >= 30);
+        // The player's dot never matches a ping.
+        const RGBA p = statuspal::ping(m), me = statuspal::playerDot(m);
+        CHECK(std::abs(p.r - me.r) + std::abs(p.g - me.g) + std::abs(p.b - me.b) >= 150);
+        CHECK(std::fabs(statuspal::lightness(p) - statuspal::lightness(me)) >= 30);
+    }
+    // OFF is the original ramp; the red-green modes avoid a red or green top and bottom.
+    CHECK(statuspal::noise(settings::CB_OFF, 20.0).g == 220 && statuspal::noise(settings::CB_OFF, 120.0).r == 255);
+    CHECK(statuspal::noiseBand(41.9) == 0 && statuspal::noiseBand(42) == 1 && statuspal::noiseBand(64.9) == 1
+          && statuspal::noiseBand(65) == 2 && statuspal::noiseBand(99.9) == 2 && statuspal::noiseBand(100) == 3);
+    for (int m = settings::CB_PROTANOPIA; m <= settings::CB_DEUTERANOPIA; m++) {
+        const RGBA q = statuspal::noise(m, 0);
+        CHECK(q.b > q.r && q.b > q.g);   // quiet is blue, not green
+    }
 }
 
 TEST(rain_on_the_visor_is_clear_water_and_never_crowds_out_blood) {
