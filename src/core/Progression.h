@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -190,11 +191,64 @@ inline std::vector<Unlock> unlocksAt(int rank) {
 }
 
 // Where money and experience of one mission came from: reset when a level loads, read by the debrief.
-enum MoneySource { MONEY_KILLS = 0, MONEY_STAGES, MONEY_EXTRACT, MONEY_HELI, MONEY_SOURCE_COUNT };
+enum MoneySource { MONEY_KILLS = 0, MONEY_STAGES, MONEY_EXTRACT, MONEY_HELI, MONEY_GRADE, MONEY_SOURCE_COUNT };
 
 inline const char* moneySourceName(int s) {
-    static const char* const n[MONEY_SOURCE_COUNT] = {"KILLS", "STAGES CLEARED", "EXTRACTION", "HELICOPTER DOWN"};
+    static const char* const n[MONEY_SOURCE_COUNT] = {"KILLS", "STAGES CLEARED", "EXTRACTION", "HELICOPTER DOWN", "GRADE BONUS"};
     return n[std::max(0, std::min(MONEY_SOURCE_COUNT - 1, s))];
+}
+
+// The mission grade, S to D. A pure function of what the mission tracked: see gradeMission.
+enum Grade { GRADE_S = 0, GRADE_A, GRADE_B, GRADE_C, GRADE_D, GRADE_COUNT };
+
+inline const char* gradeName(int g) {
+    static const char* const n[GRADE_COUNT] = {"S", "A", "B", "C", "D"};
+    return n[std::max(0, std::min(GRADE_COUNT - 1, g))];
+}
+
+inline int gradeBonus(int g) {
+    return g == GRADE_S ? bal::GRADE_BONUS_S : g == GRADE_A ? bal::GRADE_BONUS_A : 0;
+}
+
+struct GradeInput {
+    bool won = false;
+    int detections = 0;
+    bool raid = false;
+    int kills = 0, headshots = 0, undetectedKills = 0;
+    int shotsFired = 0, shotsHit = 0;
+    double time = 0;          // seconds
+};
+
+struct MissionGrade {
+    int stealth = 0, accuracy = 0, precision = 0, speed = 0, base = 0;   // the points each part gave
+    int score = 0;            // out of 100
+    int grade = GRADE_D;
+};
+
+// Complete: GRADE_BASE. Stealth: GRADE_STEALTH_MAX less GRADE_DETECTION_COST per detection, nothing once the raid alarm
+// went off. Accuracy: hits per shot against GRADE_ACCURACY_GOOD. Precision: headshots and unseen kills as a share of
+// kills. Speed: GRADE_PAR_TIME or quicker is full, three times that is nothing. Not complete (killed): always a D, the
+// parts are still filled in for the report. Fewer than 10 shots, or no kills, count as full marks for that part.
+inline MissionGrade gradeMission(const GradeInput& in) {
+    auto frac = [](double v, double good) { return std::max(0.0, std::min(1.0, v / good)); };
+    MissionGrade r;
+    r.base = in.won ? bal::GRADE_BASE : 0;
+    r.stealth = in.raid ? 0 : std::max(0, bal::GRADE_STEALTH_MAX - bal::GRADE_DETECTION_COST * in.detections);
+    const double acc = in.shotsFired >= 10 ? static_cast<double>(in.shotsHit) / in.shotsFired : bal::GRADE_ACCURACY_GOOD;
+    r.accuracy = static_cast<int>(std::lround(bal::GRADE_ACCURACY_MAX * frac(acc, bal::GRADE_ACCURACY_GOOD)));
+    if (in.kills > 0) {
+        const double hs = static_cast<double>(in.headshots) / in.kills, un = static_cast<double>(in.undetectedKills) / in.kills;
+        r.precision = static_cast<int>(std::lround(bal::GRADE_HEADSHOT_MAX * frac(hs, bal::GRADE_HEADSHOT_GOOD)
+                                                   + bal::GRADE_UNDETECTED_MAX * frac(un, 1.0)));
+    } else {
+        r.precision = bal::GRADE_HEADSHOT_MAX + bal::GRADE_UNDETECTED_MAX;
+    }
+    const double over = (in.time - bal::GRADE_PAR_TIME) / (2.0 * bal::GRADE_PAR_TIME);
+    r.speed = static_cast<int>(std::lround(bal::GRADE_SPEED_MAX * (1.0 - std::max(0.0, std::min(1.0, over)))));
+    r.score = r.base + r.stealth + r.accuracy + r.precision + r.speed;
+    r.grade = !in.won ? GRADE_D : r.score >= bal::GRADE_MIN_S ? GRADE_S : r.score >= bal::GRADE_MIN_A ? GRADE_A
+            : r.score >= bal::GRADE_MIN_B ? GRADE_B : r.score >= bal::GRADE_MIN_C ? GRADE_C : GRADE_D;
+    return r;
 }
 
 struct MissionStats {
@@ -206,6 +260,8 @@ struct MissionStats {
     int detections = 0;       // times a soldier went to combat against you
     bool raid = false;        // the raid alarm went off at some point
     bool ghost = false;       // mission complete with no raid (the bonus was paid)
+    bool graded = false;      // the grade was fixed at extraction (and its bonus paid)
+    MissionGrade grade;       // that grade, with its points
     int moneyTotal() const {
         int t = 0;
         for (int m : money) t += m;

@@ -34,6 +34,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Debrief mission grade S/A/B/C/D: pure prog::gradeMission (core/Progression.h) scores completion, stealth, accuracy, headshots/undetected kills and time out of 100; fixed at extraction; S/A pay a GRADE BONUS money line (RESEARCH-PLAN 1.3).
 - Player suppression: enemy near misses raise a value that decays over ~4 s; soft focus and vignette on the lens, muffled world sounds, wider spread and gun shake (core/Suppression.h, RESEARCH-PLAN 1.1).
 - v12.7.4: menu and HUD text is wrapped and cut by measured width, with an ellipsis (#173).
 - v12.7.3: pause, backpack and debrief screens draw the paused game once instead of re-rendering it every frame (#207).

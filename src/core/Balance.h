@@ -492,6 +492,20 @@ inline constexpr int XP_STAGE = 250;            // times the stage number (1, 2,
 inline constexpr int XP_EXTRACT = 1000;         // mission complete
 inline constexpr int XP_GHOST = 750;            // mission complete and the raid alarm never went off
 inline constexpr int XP_HELI = 300;             // the reinforcement helicopter shot down
+// ---- the mission grade (prog::gradeMission): points out of 100, S to D ----
+inline constexpr int GRADE_BASE = 40;              // mission complete (a failed mission is always a D)
+inline constexpr int GRADE_STEALTH_MAX = 30;       // never detected; each detection costs GRADE_DETECTION_COST, the raid alarm voids it
+inline constexpr int GRADE_DETECTION_COST = 8;
+inline constexpr int GRADE_ACCURACY_MAX = 15;      // full marks from GRADE_ACCURACY_GOOD hits per shot; no shots fired is full marks
+inline constexpr double GRADE_ACCURACY_GOOD = 0.5;
+inline constexpr int GRADE_HEADSHOT_MAX = 5;       // full marks when GRADE_HEADSHOT_GOOD of the kills are headshots
+inline constexpr double GRADE_HEADSHOT_GOOD = 0.5;
+inline constexpr int GRADE_UNDETECTED_MAX = 5;     // the share of kills the soldier never saw coming
+inline constexpr int GRADE_SPEED_MAX = 5;          // full marks at GRADE_PAR_TIME seconds, nothing at three times that
+inline constexpr double GRADE_PAR_TIME = 600.0;
+inline constexpr int GRADE_MIN_S = 90, GRADE_MIN_A = 75, GRADE_MIN_B = 60, GRADE_MIN_C = 45;
+inline constexpr int GRADE_BONUS_S = 400;          // money for an S
+inline constexpr int GRADE_BONUS_A = 200;          // money for an A
 // ---- the jump (exact integration, the same at any frame rate) ----
 inline constexpr double JUMP_GRAVITY = 7.0;    // wall heights per second squared
 inline constexpr double JUMP_SPEED = 2.9416;   // apex 0.619 of a wall: what the old 60 FPS step reached (#168)

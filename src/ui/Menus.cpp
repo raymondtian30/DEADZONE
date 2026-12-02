@@ -2894,6 +2894,34 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
         centered(g, d.cause, WIDTH / 2.0, kDebY + 112);
     }
 
+    // ---- the grade: the letter large on the left, what it came from on the right ----
+    {
+        const prog::MissionGrade& gr = d.grade;
+        static const RGBA kGradeCol[prog::GRADE_COUNT] = {RGBA(255, 214, 90), RGBA(120, 230, 140), RGBA(140, 220, 255),
+                                                          RGBA(255, 255, 255), RGBA(255, 90, 70)};
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 130));
+        centered(g, "GRADE", kDebX + 90, kDebY + 34);
+        g.setFont(84, true);
+        g.setColor(kGradeCol[std::max(0, std::min(prog::GRADE_COUNT - 1, gr.grade))]);
+        centered(g, prog::gradeName(gr.grade), kDebX + 90, kDebY + 112);
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 150));
+        const double fx = kDebX + kDebW - 30;
+        rightAligned(g, "SCORE " + std::to_string(gr.score) + "/100", fx, kDebY + 34);
+        const std::string parts[4] = {"STEALTH " + std::to_string(gr.stealth) + "/" + std::to_string(bal::GRADE_STEALTH_MAX),
+                                      "ACCURACY " + std::to_string(gr.accuracy) + "/" + std::to_string(bal::GRADE_ACCURACY_MAX),
+                                      "PRECISION " + std::to_string(gr.precision) + "/" + std::to_string(bal::GRADE_HEADSHOT_MAX + bal::GRADE_UNDETECTED_MAX),
+                                      "SPEED " + std::to_string(gr.speed) + "/" + std::to_string(bal::GRADE_SPEED_MAX)};
+        for (int i = 0; i < 4; i++) {
+            rightAligned(g, parts[i], fx, kDebY + 54 + i * 18);
+        }
+        if (!d.won) {
+            g.setColor(RGBA(255, 120, 90));
+            rightAligned(g, "NOT COMPLETE: D", fx, kDebY + 54 + 4 * 18);
+        }
+    }
+
     // ---- the mission in numbers ----
     const int acc = d.shotsFired > 0 ? d.shotsHit * 100 / d.shotsFired : 0;
     const std::string labels[6] = {"TIME", "KILLS", "HEADSHOTS", "UNDETECTED", "ACCURACY", "DETECTED"};

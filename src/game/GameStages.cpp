@@ -142,9 +142,16 @@ void Game::updateStages(double dt) {
             addPoints(bal::XP_GHOST);   // in and out without the alarm
             mission_.ghost = true;
         }
+        // The grade is fixed now (the clock and the shot counts keep running until the debrief), its bonus paid.
+        const prog::MissionGrade grade = gradeNow();
+        mission_.graded = true;
+        mission_.grade = grade;
+        const int bonus = prog::gradeBonus(grade.grade);
+        profile_.money += bonus;
+        mission_.money[prog::MONEY_GRADE] += bonus;
         endT_ = 0;
         requestProfileSave();
-        banner = "MISSION COMPLETE   +$" + std::to_string(reward);
+        banner = "MISSION COMPLETE   +$" + std::to_string(reward + bonus);
         bannerRadio = "RADIO: YOU'RE OUT. MISSION COMPLETE.";
         bannerT = 9.0;
         if (audio.valid(sfx.stageClear)) {
@@ -212,6 +219,20 @@ std::vector<Game::LastMark> Game::lastEnemyMarks(int cur) const {
 }
 
 
+prog::MissionGrade Game::gradeNow() const {
+    prog::GradeInput in;
+    in.won = missionDone;
+    in.detections = mission_.detections;
+    in.raid = mission_.raid;
+    in.kills = kills;
+    in.headshots = mission_.headshots;
+    in.undetectedKills = mission_.undetectedKills;
+    in.shotsFired = shotsFired;
+    in.shotsHit = shotsHit;
+    in.time = aliveTime;
+    return prog::gradeMission(in);
+}
+
 Game::Debrief Game::debrief() const {
     Debrief d;
     d.won = missionDone;
@@ -223,6 +244,10 @@ Game::Debrief Game::debrief() const {
     d.shotsFired = shotsFired;
     d.shotsHit = shotsHit;
     d.mission = mission_;
+    d.grade = gradeNow();
+    if (mission_.graded && d.won) {
+        d.grade = mission_.grade;   // as it was when you got out
+    }
     d.xpAfter = profile_.xp;
     return d;
 }
@@ -259,4 +284,5 @@ void Game::demoDebriefForShot(bool won) {
         deathCause = "SHOT BY A RIFLEMAN";
     }
     forceMissionEnd(won);
+    mission_.money[prog::MONEY_GRADE] = prog::gradeBonus(gradeNow().grade);
 }

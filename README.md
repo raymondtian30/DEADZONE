@@ -369,9 +369,12 @@ A profile saved before ranks existed gets the rank its XP reaches. It keeps the 
 About two seconds after **MISSION COMPLETE**, or a moment after you are killed, the after-action report opens. It shows:
 
 - the result (MISSION COMPLETE or K.I.A. with the cause), the map, the time of day and the weather;
+- the **grade**, S, A, B, C or D, large on the left, with the score out of 100 and the points each part gave (see below);
 - mission time, kills, headshots, undetected kills, accuracy, how many times you were detected, and whether the raid alarm went off (or GHOST);
-- money earned, one line per source (kills, stages, extraction, helicopter), and the total;
+- money earned, one line per source (kills, stages, extraction, helicopter, grade bonus), and the total;
 - the XP gained, with the rank bar filling up, and **RANK UP!** with what unlocked.
+
+**Grade.** Out of 100 points. Completing the mission gives 40 (a mission you die in is always a D). Stealth gives up to 30: each time a soldier goes to combat against you costs 8, and once the raid alarm has gone off it gives nothing. Accuracy gives up to 15, full marks from half your shots hitting. Precision gives up to 10: 5 for the share of kills that were headshots (full at half) and 5 for the share the soldier never saw coming. Speed gives up to 5, full at 10 minutes and nothing at 30. With under 10 shots fired, or no kills, those parts count as full. 90 or more is **S**, 75 **A**, 60 **B**, 45 **C**, below that **D**. The grade is fixed when you extract. An **S** pays a $400 bonus and an **A** $200, listed as GRADE BONUS. The numbers are in `src/core/Balance.h` and the function is `prog::gradeMission` in [src/core/Progression.h](src/core/Progression.h).
 
 **CONTINUE** goes to the main menu, **RETRY** builds a fresh map of the same layout and **NEXT MAP** moves on to the next layout. Esc continues.
 
@@ -602,7 +605,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.9.0
+version 12.10.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
