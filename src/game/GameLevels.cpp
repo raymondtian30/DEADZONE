@@ -305,6 +305,7 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     }
     fadeIn = 1.0;
     stairT = 0;
+    stairTread = stairDip = 0;
     stairLatch = true;
     shootMsg(levelName);
     // The floor change is carried by a heavy step on the stair material of the floor you arrive on, no beeps.
@@ -346,11 +347,20 @@ void Game::updateStairs(double dt) {
         onStairs = false;
         stairT = 0;
         stairRise -= stairRise * ease60(dt, 12.0);
+        stairTread = 0;
+        stairDip -= stairDip * ease60(dt, 12.0);
         return;
     }
     stairT += dt;
     onStairs = true;
     const Stair s = stairs[static_cast<size_t>(on)];
+    {
+        // One footstep per tread; the eye sinks a touch as each foot lands (the step cycle's phase 0) (#161).
+        const double len = s.rect.width > s.rect.height ? s.rect.width : s.rect.height;
+        stairTread = len / bal::STAIR_TREADS;
+        const double pace = std::min(1.0, std::hypot(velX, velY) / bal::WALK_SPEED);
+        stairDip = bal::STAIR_TREAD_DIP * 0.5 * (1.0 + std::cos(2.0 * kPi * player.stepAccum)) * pace;
+    }
     const double p = stairAlong(s, player.x, player.y);
     stairRise = stairRiseAt(s, player.x, player.y);
     if ((s.up && p > kStairSwitchUp) || (!s.up && p < kStairSwitchDown)) {

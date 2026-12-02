@@ -5381,6 +5381,56 @@ TEST(stairs_change_floors_in_place_without_a_jump) {
     CHECK(back);
 }
 
+TEST(a_flight_takes_a_footstep_per_tread_and_is_quicker_down_than_up) {
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    t->enemies().clear();
+    Stair st{};
+    for (const Stair& s : t->stairs()) {
+        if (s.up) {
+            st = s;
+            break;
+        }
+    }
+    if (st.rect.width == 0) {
+        return;
+    }
+    const bool alongX = st.rect.width > st.rect.height;
+    const double len = alongX ? st.rect.width : st.rect.height;
+    const double cx = st.rect.x + st.rect.width / 2.0, cy = st.rect.y + st.rect.height / 2.0;
+    const double ang = alongX ? 0.0 : cfg::kPi / 2;   // toward the high end
+    InputState fwd;
+    fwd.forward = true;
+    // Walk the flight end to end (the floor changes half way), counting footsteps and time.
+    auto walk = [&](double startAlong, double dir, int& steps) {
+        t->placePlayer(alongX ? st.rect.x + startAlong : cx, alongX ? cy : st.rect.y + startAlong, ang + (dir > 0 ? 0 : cfg::kPi));
+        t->run(0.3);   // settle on the flight (the latch clears)
+        steps = 0;
+        int frames = 0;
+        auto along = [&] { return (alongX ? t->player().x - st.rect.x : t->player().y - st.rect.y); };
+        const double from = along();
+        while (std::fabs(along() - from) < len * 0.75 && frames < 600) {
+            const bool side = t->player().alternateStep;
+            t->run(1.0 / 60, fwd);
+            if (side != t->player().alternateStep) ++steps;
+            ++frames;
+        }
+        return frames / 60.0;
+    };
+    int up = 0, down = 0;
+    const double tUp = walk(len * 0.1, 1, up);
+    const double tDown = walk(len * 0.9, -1, down);
+    // Three quarters of a flight is six treads: about six footsteps (alternateStep flips on odd counts only at a
+    // single step per frame, which holds at these speeds).
+    CHECK_MSG(up >= 5 && up <= 7, "%d steps up", up);
+    CHECK_MSG(down >= 5 && down <= 7, "%d steps down", down);
+    CHECK_MSG(tUp > tDown * 1.2, "up %.2f s, down %.2f s", tUp, tDown);
+}
+
 // The stairwell is a real opening: the ceiling over a flight is cut away, and the floor round it is open, with the
 // floor at the other end of the flight drawn through it (its treads included).
 TEST(stairwells_are_open_and_show_the_other_floor) {

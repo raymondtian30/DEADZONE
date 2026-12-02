@@ -55,6 +55,12 @@ inline constexpr double STEP_MOVING_SPEED = 12;
 inline constexpr double STEP_STOP_PHASE = 0.78;
 inline constexpr double STEP_STOP_MIN_STRIDES = 0.5;
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
+// On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.
+inline constexpr int STAIR_TREADS = 8;              // treads in a flight (MapGenerator builds them the same)
+inline constexpr double STAIR_TREAD_DIP = 0.015;    // wall heights the eye sinks as each foot lands on a tread
+inline constexpr double STAIR_UP_SPEED = 0.65;      // of your pace, climbing
+inline constexpr double STAIR_DOWN_SPEED = 0.9;     // of your pace, going down
+inline constexpr double STAIR_BOB = 0.4;            // the gun's bob on a flight (short quick steps), of its usual size
 
 // ---- enemy-made noise heard by other enemies ----
 inline constexpr double NOISE_ENEMY_GUNFIRE = 156;
