@@ -28,7 +28,7 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             utilA = std::atoi(argv[++i]);
             utilB = std::atoi(argv[++i]);
             if (utilA < 0 || utilA >= loadout::UTIL_COUNT || utilB < 0 || utilB >= loadout::UTIL_COUNT) {
-                std::fputs("--utils expects two utility IDs from 0 to 3\n", stderr);
+                std::fprintf(stderr, "--utils expects two utility IDs from 0 to %d\n", loadout::UTIL_COUNT - 1);
                 return false;
             }
         } else if (std::strcmp(argv[i], "--uniform") == 0 && i + 1 < argc) {
