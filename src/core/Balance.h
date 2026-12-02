@@ -498,7 +498,15 @@ inline constexpr int XP_DOOR_KICK = 5;
 inline constexpr int XP_STAGE = 250;            // times the stage number (1, 2, 3 ...)
 inline constexpr int XP_EXTRACT = 1000;         // mission complete
 inline constexpr int XP_GHOST = 750;            // mission complete and the raid alarm never went off
+inline constexpr int XP_OBJECTIVE = 400;        // an optional stage objective completed
 inline constexpr int XP_HELI = 300;             // the reinforcement helicopter shot down
+// ---- optional stage objectives (core/Objectives.h) ----
+inline constexpr int OBJ_INTEL_REWARD = 300, OBJ_CACHE_REWARD = 400;   // money, paid once
+inline constexpr double OBJ_REACH = 90;           // how close you stand to the briefcase or the cache
+inline constexpr double OBJ_PLANT_TIME = 3.0;     // seconds holding interact to plant the charge
+inline constexpr double OBJ_FUSE = 6.0;           // seconds from planting to the blast
+inline constexpr double OBJ_BLAST_RADIUS = 520, OBJ_BLAST_DAMAGE = 140;
+inline constexpr double OBJ_NOISE_PLANT = 30;     // dB: quiet fiddling
 // ---- the mission grade (prog::gradeMission): points out of 100, S to D ----
 inline constexpr int GRADE_BASE = 40;              // mission complete (a failed mission is always a D)
 inline constexpr int GRADE_STEALTH_MAX = 30;       // never detected; each detection costs GRADE_DETECTION_COST, the raid alarm voids it

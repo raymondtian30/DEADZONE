@@ -2515,6 +2515,7 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
         addAtmosphere(gpuDynamic);
         for (size_t i = veilFrom; i < gpuDynamic.v.size(); ++i) gpuDynamic.v[i].mat = float(w3d::kVeil);
         worldsprites::append(gpuDynamic, itemDrops, grenades, 0, player.angle, timeNow);
+        if (curLevel == 0) worldsprites::objectives(gpuDynamic, objectives_, timeNow);
         if (belowLevel == curLevel && otherLevel >= 0 && !belowMesh.v.empty()) {
             const auto& level = levels[static_cast<size_t>(otherLevel)];
             const float dz = otherDz * (kH + 0.5f);

@@ -16,7 +16,7 @@ SIM_SRCS := $(addprefix src/,$(addsuffix .cpp, \
     world/MapGenerator world/MapGeneratorLarge world/MapGeneratorOutside \
     game/GameActors game/GameCombat game/GameFloors game/GameFx game/GameHeli \
     game/GameInit game/GameInjury game/GameLevels game/GameLights game/GameNav \
-    game/GameNavigation game/GameSound game/GameStages game/GameTraffic game/GameWorld \
+    game/GameNavigation game/GameSound game/GameObjectives game/GameStages game/GameTraffic game/GameWorld \
     game/GameView game/GameViewmodel game/SoldierLooks))
 MESH_SRCS := $(addprefix src/,$(addsuffix .cpp, \
     game/GameWorld3D game/SoldierModel gfx/AttachModels gfx/GltfLoader gfx/GunModels \

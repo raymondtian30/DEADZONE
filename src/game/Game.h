@@ -677,6 +677,17 @@ private:
     };
     std::vector<LastMark> lastEnemyMarks(int stage) const;   // where the section's soldiers are (drawLastEnemies)
     void setupStages(const MapLayout& layout);
+    // ---- optional objectives (GameObjectives.cpp) ----
+    void setupObjectives(const MapLayout& layout);
+    void updateObjectives(double dt);
+    void takeObjective();                       // interact edge: pick up intel in reach
+    int objectiveInReach() const;               // the objective within reach of the player, or -1
+    void completeObjective(Objective& o, int reward, const char* radio);
+    void detonateCache(Objective& o);
+    void bankIntel();                           // at the extraction: carried intel is paid
+    std::string objectiveHint(const Objective& o) const;
+    std::string objectiveSuffix() const;        // "  |  OPTIONAL: ..." for the objective line
+    void drawObjectiveProps(Canvas& g) const;   // GameStagesRender.cpp
     void spawnStageEnemies();
     void updateStages(double dt);
     void completeStage(int stage);
@@ -1853,6 +1864,7 @@ private:
     std::vector<uint8_t> stageDone;
     std::vector<int> stageStart;     // soldiers each stage started with
     Vec2 extraction{0, 0};
+    std::vector<Objective> objectives_;   // the optional objectives of this staged map (ground floor)
     bool missionDone = false;
     prog::MissionStats mission_;   // this mission's money and experience by source (reset in loadLevel)
     double endT_ = 0;              // seconds since the mission was won or the player died

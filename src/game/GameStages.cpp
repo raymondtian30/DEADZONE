@@ -70,6 +70,7 @@ void Game::setupStages(const MapLayout& layout) {
     if (!stages.empty() && nav.nearestWalkable(extraction.x, extraction.y, 12, cx, cy)) {
         extraction = nav.center(cx, cy);
     }
+    setupObjectives(layout);
 }
 
 // A garrison in every section.
@@ -134,6 +135,7 @@ void Game::updateStages(double dt) {
     if (!missionDone && currentStage() >= static_cast<int>(stages.size()) && curLevel == 0
         && std::hypot(player.x - extraction.x, player.y - extraction.y) < 150 && player.health > 0) {
         missionDone = true;
+        bankIntel();
         const int reward = 500;
         profile_.money += reward;
         mission_.money[prog::MONEY_EXTRACT] += reward;
@@ -151,7 +153,7 @@ void Game::updateStages(double dt) {
         mission_.money[prog::MONEY_GRADE] += bonus;
         endT_ = 0;
         requestProfileSave();
-        banner = "MISSION COMPLETE   +$" + std::to_string(reward + bonus);
+        banner = "MISSION COMPLETE   +$" + std::to_string(reward + bonus + mission_.money[prog::MONEY_OBJECTIVE]);
         bannerRadio = "RADIO: YOU'RE OUT. MISSION COMPLETE.";
         bannerT = 9.0;
         if (audio.valid(sfx.stageClear)) {
@@ -180,6 +182,9 @@ std::string Game::objectiveText() const {
     } else {
         text = "STAGE " + std::to_string(cur + 1) + "/" + std::to_string(stages.size()) + "   " + stages[static_cast<size_t>(cur)].title
                 + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";
+    }
+    if (!missionDone) {
+        text += objectiveSuffix();
     }
     return text;
 }

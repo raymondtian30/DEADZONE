@@ -168,6 +168,12 @@ void Game::drawGps(Canvas& g) const {
                 g.fillRect(X(r.x) - 2, Y(r.y) - 2, std::max(6.0, r.width * scale + 4), std::max(6.0, r.height * scale + 4));
             }
         }
+        for (const Objective& o : objectives_) {
+            if (!o.done && !o.carried) {
+                g.setColor(lit(RGBA(200, 150, 20), back));
+                g.fillOval(X(o.x) - 5, Y(o.y) - 5, 10, 10);
+            }
+        }
         if (currentStage() >= static_cast<int>(stages.size())) {
             // The extraction waypoint; off the screen, an arrow at the edge toward it.
             double ex = X(extraction.x), ey = Y(extraction.y);
@@ -207,7 +213,7 @@ void Game::drawGps(Canvas& g) const {
     }
     // Too long: shorten the middle (the title), keep the end (the count or the distance).
     std::string tail;
-    const size_t cut = obj.rfind("   ");
+    const size_t cut = obj.find("   |   OPTIONAL") != std::string::npos ? obj.find("   |   OPTIONAL") : obj.rfind("   ");
     if (cut != std::string::npos && cut > 0) {
         tail = obj.substr(cut);
         obj = obj.substr(0, cut);

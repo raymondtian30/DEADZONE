@@ -191,10 +191,10 @@ inline std::vector<Unlock> unlocksAt(int rank) {
 }
 
 // Where money and experience of one mission came from: reset when a level loads, read by the debrief.
-enum MoneySource { MONEY_KILLS = 0, MONEY_STAGES, MONEY_EXTRACT, MONEY_HELI, MONEY_GRADE, MONEY_SOURCE_COUNT };
+enum MoneySource { MONEY_KILLS = 0, MONEY_STAGES, MONEY_EXTRACT, MONEY_HELI, MONEY_GRADE, MONEY_OBJECTIVE, MONEY_SOURCE_COUNT };
 
 inline const char* moneySourceName(int s) {
-    static const char* const n[MONEY_SOURCE_COUNT] = {"KILLS", "STAGES CLEARED", "EXTRACTION", "HELICOPTER DOWN", "GRADE BONUS"};
+    static const char* const n[MONEY_SOURCE_COUNT] = {"KILLS", "STAGES CLEARED", "EXTRACTION", "HELICOPTER DOWN", "GRADE BONUS", "OPTIONAL OBJECTIVES"};
     return n[std::max(0, std::min(MONEY_SOURCE_COUNT - 1, s))];
 }
 
@@ -255,6 +255,7 @@ struct MissionStats {
     int xpStart = 0;          // the profile's experience when the mission began
     int xp = 0;               // experience earned this mission
     int money[MONEY_SOURCE_COUNT] = {};
+    int objectives = 0;       // optional objectives completed (intel brought out, caches destroyed)
     int headshots = 0;
     int undetectedKills = 0;
     int detections = 0;       // times a soldier went to combat against you

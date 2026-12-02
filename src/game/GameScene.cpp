@@ -176,6 +176,7 @@ void Game::renderScene(Canvas& g) {
     }
     PERF_SCOPE("scene sprites+fx");
     drawItemDrops(g);
+    drawObjectiveProps(g);
     drawGrenades(g);
     drawTrajectory(g);
     drawParticles(g);
@@ -1179,6 +1180,16 @@ void Game::drawDoorHintAt(Canvas& g, int idx, int screenX, int hintY) const {
 }
 
 namespace {
+void objectiveHintBox(Canvas& g, const std::string& hint, int x, int y) {
+    g.setFont(15, true);
+    const int hw = g.stringWidth(hint);
+    y = std::clamp(y, 70, cfg::HEIGHT - 190);
+    g.setColor(RGBA(0, 0, 0, 150));
+    g.fillRoundRect(x - hw / 2 - 14, y, hw + 28, 28, 14, 14);
+    g.setColor(RGBA(255, 214, 90));
+    g.drawString(hint, x - hw / 2, y + 19);
+}
+
 void pickupHint(Canvas& g, const std::string& name, int x, int y) {
     g.setFont(15, true);
     const std::string hint = "F  PICK UP  " + name;
@@ -1192,6 +1203,18 @@ void pickupHint(Canvas& g, const std::string& name, int x, int y) {
 }
 
 void Game::drawWorldInteractionHints(Canvas& g) const {
+    {
+        const int oi = objectiveInReach();
+        if (oi >= 0 && doorInFront() < 0) {
+            const Objective& o = objectives_[static_cast<size_t>(oi)];
+            w3d::View v;
+            fillWorldCamera(v);
+            double sx, sy;
+            if (los(v.ex, v.ey, o.x, o.y, 0.02) && w3d::project(v, o.x, o.y, 9, sx, sy) && sx >= 0 && sx < WIDTH && sy >= 0 && sy < HEIGHT) {
+                objectiveHintBox(g, objectiveHint(o), int(sx), int(sy) - 34);
+            }
+        }
+    }
     const int door = doorInFront(), drop = nearestItemDrop();
     if (door < 0 && drop < 0) return;
     w3d::View view;

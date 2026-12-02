@@ -21,6 +21,17 @@ struct ItemDrop {
     int util;    // Util: loadout::UtilType
 };
 
+// An optional stage objective lying on the ground floor (core/Objectives.h).
+struct Objective {
+    int kind = 0;          // objective::Kind
+    int stage = 0;         // the section it is in
+    double x = 0, y = 0;
+    bool carried = false;  // intel: picked up (counts only if you extract)
+    double plant = 0;      // cache: seconds of charge-planting done
+    double fuse = -1;      // cache: seconds left once planted (-1: no charge yet)
+    bool done = false;     // finished and paid (intel: brought out; cache: destroyed)
+};
+
 struct Player {
     double x = 0;
     double y = 0;

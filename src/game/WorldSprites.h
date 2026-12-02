@@ -84,6 +84,22 @@ inline void utility(w3d::MeshData& m, float x, float y, float z, int kind, doubl
         w3d::billboard(m, x + tx, y + ty, cz + tz, 2, 1.5f, yaw, kind == loadout::UTIL_FLASH ? 0xffffdd : 0xff4528, blink);
 }
 
+// Optional stage objectives: a briefcase (until taken) and a crate of weapons that blinks once a charge is set.
+inline void objectives(w3d::MeshData& m, const std::vector<Objective>& list, double time) {
+    for (const Objective& o : list) {
+        if (o.done || o.carried) continue;
+        const float x = float(o.x), y = float(o.y);
+        if (o.kind == 1) {
+            m.box(x-7, y-5, 0, x+7, y+5, 5, 0x2a2c30, w3d::kPlastic, 0, false);
+            m.box(x-1.5f, y-5.2f, 2.5f, x+1.5f, y+5.2f, 3.5f, 0xc8a040, w3d::kPlastic);
+        } else {
+            m.box(x-14, y-10, 0, x+14, y+10, 12, 0x4a5a34, w3d::kPlastic, 0, false);
+            m.box(x-14.2f, y-10.2f, 6, x+14.2f, y+10.2f, 7.5f, 0xc8c060, w3d::kPlastic);
+            if (o.fuse >= 0) m.box(x-3, y-3, 12, x+3, y+3, 15, 0xff3020, w3d::kPlastic, std::sin(time * 20) > 0 ? 1.f : 0.f);
+        }
+    }
+}
+
 inline void append(w3d::MeshData& m, const std::vector<ItemDrop>& drops, const std::vector<Grenade>& grenades,
                    float floorZ, double yaw, double time) {
     for (const ItemDrop& it : drops) {
