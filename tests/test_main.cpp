@@ -6781,6 +6781,25 @@ TEST(a_jump_keeps_its_take_off_speed_and_landing_slows_you_and_blocks_a_hop) {
     CHECK(a.jumpH() > 0.05);
 }
 
+TEST(no_footsteps_are_heard_in_mid_air) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    InputState go;
+    go.forward = true;
+    t.run(1.0, go);
+    t.jumpKey(go);
+    const double phase = t.player().stepAccum;
+    const bool side = t.player().alternateStep;
+    int frames = 0;
+    while (frames < 30) {   // half a second, well inside the jump
+        t.run(1.0 / 60, go);
+        ++frames;
+    }
+    CHECK(t.jumpH() > 0);
+    CHECK(t.player().stepAccum == phase && t.player().alternateStep == side);
+}
+
 TEST(a_jump_lands_on_top_of_low_props_and_you_can_crouch_and_walk_off) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.4f});
