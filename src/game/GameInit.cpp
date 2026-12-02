@@ -55,6 +55,7 @@ void Game::loadLevel(int layout) {
     for (size_t k = 0; k < level.floors.size(); k++) {
         adoptLayout(*level.floors[k]);
         onMapBuilt();
+        buildCameras();
         stashInto(levels[k + 1]);
     }
     adoptLayout(level);
@@ -65,6 +66,7 @@ void Game::loadLevel(int layout) {
     setupStages(level);
     placeExtractionLz();
     buildNests();   // machine-gun nests (sandbags) on the ground floor, clear of doors, stairs and paths
+    buildCameras();
     resetRound();
 }
 

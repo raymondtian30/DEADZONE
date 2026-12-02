@@ -626,4 +626,23 @@ static_assert(MAX_FRAME_TIME <= MAX_SIM_STEP * MAX_SUB_STEPS, "a capped frame wo
 inline constexpr double DEBRIEF_DELAY_WIN = 2.0;    // seconds from MISSION COMPLETE to the debrief
 inline constexpr double DEBRIEF_DELAY_DEAD = 2.5;   // seconds from death to the debrief
 
+// ---- security cameras (GameCameras.cpp) ----
+inline constexpr double CAM_RANGE = 700;            // how far a camera sees
+inline constexpr double CAM_FOV_HALF = 0.42;        // half of its view cone, radians (about 24 degrees)
+inline constexpr double CAM_SWEEP_HALF = 0.95;      // it pans this far either side of straight out from its wall
+inline constexpr double CAM_SWEEP_SPEED = 0.45;     // radians per second of the pan phase
+inline constexpr double CAM_DETECT_TIME = 2.4;      // seconds in plain view, close and well lit, before it raises the alarm
+inline constexpr double CAM_DECAY = 0.5;            // detection lost per second once you are out of its view
+inline constexpr double CAM_COOLDOWN = 18;          // seconds before a camera that raised the alarm will do it again
+inline constexpr double CAM_NEAR_SENSE = 60;        // right under the lens counts as in view whatever the angle
+inline constexpr double CAM_HIT_RADIUS = 20;        // a round passing this close to the camera body hits it
+inline constexpr double CAM_HIT_MIN_H = 0.55;       // a round hits it only between these heights (fractions of a wall)
+inline constexpr double CAM_HIT_MAX_H = 1.0;
+inline constexpr double CAM_MOUNT_H = 0.8;          // the camera hangs this high on its wall
+inline constexpr double CAM_SPACING = 700;          // no two cameras closer than this
+inline constexpr int CAM_MAX = 6;
+inline constexpr double CAM_ALERT_BAR = 0.12;       // what a camera raising the alarm adds to the compound's alert bar
+inline constexpr double NOISE_CAMERA_BEEP = 62;     // the beep, as a sound event soldiers may hear
+inline constexpr double CAM_MAP_SEEN_RANGE = 900;   // the HUD CLASSIC minimap marks a camera you have had in view within this
+
 } // namespace bal

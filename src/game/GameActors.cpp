@@ -971,29 +971,34 @@ void Game::radioReport(Enemy& reporter) {
         return;
     }
     reporter.radioCd = bal::RADIO_COOLDOWN;
+    radioCall({reporter.x, reporter.y}, reporter.hasLkp ? reporter.lkp : Vec2{reporter.x, reporter.y}, reporter.id, &reporter);
+}
+
+// A call from `from` (a soldier, or a security camera: fromId -1, which nobody can silence) about something at
+// `around`: the nearest few soldiers in range that are not already fighting hear it.
+void Game::radioCall(Vec2 from, Vec2 around, int fromId, const Enemy* exclude) {
     std::vector<Enemy*> allies;
     for (Enemy& e : enemies) {
-        if (&e != &reporter && !e.dead && !e.surrendered && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
+        if (&e != exclude && !e.dead && !e.surrendered && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
                 && e.personality != bal::Personality::Sentry   // a sentry holds his post anyway: he must not take a slot
-                && std::hypot(e.x - reporter.x, e.y - reporter.y) < bal::RADIO_RANGE) {
+                && std::hypot(e.x - from.x, e.y - from.y) < bal::RADIO_RANGE) {
             allies.push_back(&e);
         }
     }
     std::sort(allies.begin(), allies.end(), [&](const Enemy* a, const Enemy* b) {
-        return std::hypot(a->x - reporter.x, a->y - reporter.y) < std::hypot(b->x - reporter.x, b->y - reporter.y);
+        return std::hypot(a->x - from.x, a->y - from.y) < std::hypot(b->x - from.x, b->y - from.y);
     });
     int checkers = 0;
     for (size_t i = 0; i < allies.size() && static_cast<int>(i) < bal::RADIO_MAX_RECIPIENTS; i++) {
         double a = rand.nextDouble() * kPi * 2;
         double r = rand.nextDouble() * bal::RADIO_ERROR;
         RadioMsg msg;
-        msg.from = reporter.id;
+        msg.from = fromId;
         msg.to = allies[i]->id;
         msg.delay = bal::RADIO_DELAY_MIN + rand.nextDouble() * (bal::RADIO_DELAY_MAX - bal::RADIO_DELAY_MIN) + i * 0.25;
-        const Vec2 around = reporter.hasLkp ? reporter.lkp : Vec2{reporter.x, reporter.y};
         msg.pos = {around.x + std::cos(a) * r, around.y + std::sin(a) * r};
         // The nearest pair (not sentries, not too far) go and look; everyone else holds and covers a lane.
-        const bool near = std::hypot(allies[i]->x - reporter.x, allies[i]->y - reporter.y) < bal::RADIO_CHECK_RANGE;
+        const bool near = std::hypot(allies[i]->x - from.x, allies[i]->y - from.y) < bal::RADIO_CHECK_RANGE;
         if (near && checkers < bal::RADIO_CHECKERS && allies[i]->personality != bal::Personality::Sentry) {
             checkers++;
             msg.duty = 0;
@@ -1026,9 +1031,11 @@ void Game::updateRadio(double dt) {
             continue;
         }
         // A reporter who was killed, stunned or blinded before the call lands never got it out.
-        const Enemy* from = enemyById(m.from);
-        if (from == nullptr || from->dead || from->stun > 0 || from->blindT > 0) {
-            continue;
+        if (m.from >= 0) {   // (a camera's call has no one to silence)
+            const Enemy* from = enemyById(m.from);
+            if (from == nullptr || from->dead || from->stun > 0 || from->blindT > 0) {
+                continue;
+            }
         }
         const AwareState before = e->aw.state;
         e->aw.alarm();

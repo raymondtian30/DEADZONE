@@ -76,6 +76,7 @@ void Game::stashInto(LevelData& out) {
     out.wallY1 = std::move(wallY1);
     out.doorBoxes = std::move(doorBoxes);
     out.lights = std::move(lights);
+    out.cams = std::move(cams);
     out.lightCell = std::move(lightCell);
     out.wallLight = std::move(wallLight);
     out.lightNominal = std::move(lightNominal);
@@ -128,6 +129,7 @@ void Game::restoreFrom(LevelData& in) {
     wallY1 = std::move(in.wallY1);
     doorBoxes = std::move(in.doorBoxes);
     lights = std::move(in.lights);
+    cams = std::move(in.cams);
     lightCell = std::move(in.lightCell);
     wallLight = std::move(in.wallLight);
     lightNominal = std::move(in.lightNominal);

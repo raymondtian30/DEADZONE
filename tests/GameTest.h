@@ -280,6 +280,7 @@ struct GameTest {
         g.cars.clear();
         g.mist.clear();         // nor its banks of mist
         g.decor.clear();        // nor its room dressing
+        g.cams.clear();         // nor its security cameras
         g.mapW = cfg::MAP_W;
         g.mapH = cfg::MAP_H;
         g.walls = {{0, 0, cfg::MAP_W, 30}, {0, 0, 30, cfg::MAP_H}, {0, cfg::MAP_H - 30, cfg::MAP_W, 30},
@@ -1022,6 +1023,24 @@ struct GameTest {
     void squad() { game.updateSquad(0); }
     void thinkCombat(Enemy& e) { game.thinkCombat(e); }
     void radio(Enemy& reporter) { game.radioReport(reporter); }
+    // ---- security cameras ----
+    Game::SecurityCam& addCam(double x, double y, double mount) {
+        Game::SecurityCam c;
+        c.x = x;
+        c.y = y;
+        c.mount = c.aim = mount;
+        c.fixed = true;
+        game.cams.push_back(c);
+        return game.cams.back();
+    }
+    std::vector<Game::SecurityCam>& cams() { return game.cams; }
+    bool camSees(size_t i, double* rate = nullptr) { return game.camSees(game.cams[i], rate); }
+    bool shootCams(double x0, double y0, double x1, double y1, double h) { return game.shootCamerasAlong(x0, y0, x1, y1, h); }
+    void blastCams(double x, double y, double r) { game.breakCamerasNear(x, y, r); }
+    void buildCams() { game.buildCameras(); }
+    int detections() { return game.mission_.detections; }
+    bool freeAt(double x, double y, double m) { return game.isFree(x, y, m); }
+    using Cam = Game::SecurityCam;
     void hearGunshotAt(size_t i, double x, double y, double margin) {
         SoundEvent ev;
         ev.x = x;
