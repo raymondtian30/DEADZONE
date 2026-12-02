@@ -111,6 +111,8 @@ Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever 
 
 **Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from before the current version keeps its sensitivity, volume and comfort options but takes the new default keys (its old bindings used a different action list).
 
+Holding aim during a reload raises the sights once the reload finishes.
+
 ## Weapons and utilities
 
 Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [src/core/Weapons.h](src/core/Weapons.h). Guns fire at exactly their table rate at any frame rate: the HK416 is 850 rpm and the P90 900 rpm, not both rounded to 720. The time between rounds runs on game time, and a fast gun drawn right after a slow one fires at its own rate.
@@ -633,7 +635,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.24.4
+version 12.24.5
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
