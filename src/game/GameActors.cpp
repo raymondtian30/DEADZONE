@@ -1100,6 +1100,7 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * spread;
     double angle = angleTo(e, target) + err;
     Bullet b = Bullet::enemyShot(e.x + std::cos(angle) * 25, e.y + std::sin(angle) * 25, angle);
+    b.shooter = e.id;
     b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
     if (e.type == EnemyType::Sniper) {
         // A full-power rifle round: fast enough to reach across the map, and through more cover.
@@ -1140,6 +1141,50 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     enemyShotSound(e);
     emitSound(e.x, e.y, bal::NOISE_ENEMY_GUNFIRE, sound::Category::Gunfire, e.id, 0.6);
     pings.emplace_back(e.x, e.y);
+}
+
+bool Game::allyInLine(const Enemy& e, Vec2 target) const {
+    const double dx = target.x - e.x, dy = target.y - e.y, l2 = dx * dx + dy * dy;
+    if (l2 < 1) {
+        return false;
+    }
+    for (const Enemy& o : enemies) {
+        if (&o == &e || o.dead || o.surrendered || dormant(o)) {
+            continue;
+        }
+        const double t = ((o.x - e.x) * dx + (o.y - e.y) * dy) / l2;
+        if (t <= 0 || t >= 1) {
+            continue;   // behind him, or beyond the target
+        }
+        if (std::hypot(o.x - (e.x + t * dx), o.y - (e.y + t * dy)) < bal::ALLY_LINE_RADIUS
+                && std::fabs(standZ(o) - standZ(e)) < 0.6) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Game::holdFireForAlly(Enemy& e, Vec2 target, double dt) {
+    if (!allyInLine(e, target)) {
+        e.blockedT = 0;
+        return false;
+    }
+    e.blockedT += dt;
+    e.shotT = std::max(e.shotT, 0.15);
+    if (e.blockedT >= bal::ALLY_BLOCK_STEP) {
+        // Step off the line: to whichever side is free.
+        const double a = angleTo(e, target);
+        const double side = (e.id % 2) ? 1.0 : -1.0;
+        for (double s : {side, -side}) {
+            const Vec2 to{e.x + std::cos(a + s * kPi / 2) * bal::ALLY_STEP_DIST, e.y + std::sin(a + s * kPi / 2) * bal::ALLY_STEP_DIST};
+            if (isFree(to.x, to.y, 18)) {
+                setGoal(e, to, 2);
+                break;
+            }
+        }
+        e.blockedT = 0;
+    }
+    return true;
 }
 
 void Game::enemyWeapon(Enemy& e, double dt) {
@@ -1184,7 +1229,7 @@ void Game::enemyWeapon(Enemy& e, double dt) {
     if (e.type == EnemyType::Sniper) {
         // One aimed shot at a time: the aim builds while he holds the target in his scope (the glint and the laser
         // show it), then a single heavy round; losing sight lets the aim fade.
-        if (onTarget && e.shotT <= 0) {
+        if (onTarget && e.shotT <= 0 && !holdFireForAlly(e, p, dt)) {
             e.aimT += dt;
             if (e.aimT >= bal::SNIPER_AIM_TIME) {
                 const double spread = bal::AIM_SPREAD * e.prof().aim * st.aim
@@ -1204,7 +1249,7 @@ void Game::enemyWeapon(Enemy& e, double dt) {
         if (e.burstLeft <= 0 && e.shotT <= 0) {
             e.burstLeft = st.burstMin + rand.nextInt(st.burstMax - st.burstMin + 1);
         }
-        if (e.burstLeft > 0 && e.shotT <= 0) {
+        if (e.burstLeft > 0 && e.shotT <= 0 && !holdFireForAlly(e, p, dt)) {
             // Up close the aim tightens: rushing a soldier gets you shot.
             const double close = d < bal::AIM_CLOSE_RANGE ? bal::AIM_CLOSE_MULT + (1.0 - bal::AIM_CLOSE_MULT) * d / bal::AIM_CLOSE_RANGE : 1.0;
             double spread = bal::AIM_SPREAD * e.prof().aim * st.aim * close
@@ -1230,7 +1275,8 @@ void Game::enemyWeapon(Enemy& e, double dt) {
     if (e.prof().suppresses && e.aw.atLeast(AwareState::Alert) && !e.canSee && e.hasLkp && !e.suppressed
             && e.lostSightT > 0.25 && e.lostSightT < st.suppressWindow && e.shotT <= 0
             && e.aw.sinceSeen < st.suppressWindow + 0.3 && e.lkpAge >= e.aw.sinceSeen - 0.3   // they saw it themselves
-            && std::hypot(e.lkp.x - e.x, e.lkp.y - e.y) < (mg ? 1600 : 1000) && facingOk(e.lkp) && sightLos(e.x, e.y, e.lkp.x, e.lkp.y)) {
+            && std::hypot(e.lkp.x - e.x, e.lkp.y - e.y) < (mg ? 1600 : 1000) && facingOk(e.lkp) && sightLos(e.x, e.y, e.lkp.x, e.lkp.y)
+            && !holdFireForAlly(e, e.lkp, dt)) {
         if (e.burstLeft <= 0) {
             e.burstLeft = mg ? 6 + rand.nextInt(4) : 3;
             enemyVoice(e, Voice::SuppressingFire);

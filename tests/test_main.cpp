@@ -1178,6 +1178,79 @@ TEST(a_soldier_who_sees_the_player_still_opens_fire) {
     CHECK_MSG(shots > 0, "no shots fired by a soldier with a clear sight");
 }
 
+// A soldier does not fire through the squad mate in front of him: he holds, then steps off the line (#154).
+TEST(a_soldier_holds_fire_while_a_squad_mate_is_in_his_line) {
+    GameTest t;
+    t.setMap({});
+    Enemy& shooter = t.addEnemy(2000, 1800, 0, bal::Personality::Aggressive);
+    const int shooterId = shooter.id;
+    Enemy& mate = t.addEnemy(2150, 1800, 0, bal::Personality::Aggressive);
+    mate.stun = 1e9;   // he stays put and holds his fire
+    t.placePlayer(2600, 1800, cfg::kPi);
+    t.player().health = 1e9;
+    const double mateHp = t.enemy(1).health;
+    bool blocked = t.allyInLine(t.enemy(0), {2600, 1800});
+    CHECK(blocked);
+    int throughMate = 0, fired = 0;
+    t.run(6.0, {}, [&] {
+        for (const Bullet& b : t.enemyRounds()) {
+            if (b.shooter == shooterId && b.age <= 1.0 / 60 + 1e-9) {
+                ++fired;
+                throughMate += blocked;
+            }
+        }
+        blocked = t.allyInLine(t.enemy(0), {t.player().x, t.player().y});
+    });
+    CHECK_MSG(throughMate == 0, "%d rounds fired through the squad mate", throughMate);
+    CHECK_MSG(fired > 0, "he never stepped off the line to fire");
+    CHECK(t.enemy(1).health >= mateHp * 0.5);   // stray rounds from the new spot may clip him, never kill him
+    CHECK(!t.enemy(1).dead);
+}
+
+// A round fired anyway stops in the squad mate who is in the way, hurts him (never fatally) and spares the player.
+TEST(an_enemy_round_through_a_squad_mate_stops_in_him) {
+    GameTest t;
+    t.setMap({});
+    Enemy& shooter = t.addEnemy(1800, 1800, 0, bal::Personality::Cautious);
+    shooter.stun = 1e9;
+    Enemy& mate = t.addEnemy(2100, 1800, 0, bal::Personality::Cautious);
+    mate.stun = 1e9;
+    t.placePlayer(2600, 1800, cfg::kPi);
+    const double hp = t.player().health, mateHp = t.enemy(1).health;
+    Bullet b = Bullet::enemyShot(1830, 1800, 0);
+    b.shooter = t.enemy(0).id;
+    b.damage = 1000;
+    b.height01 = 0.45;
+    t.enemyRounds().push_back(b);
+    t.run(1.0);
+    CHECK(t.player().health == hp);
+    CHECK(t.enemy(1).health < mateHp);
+    CHECK(!t.enemy(1).dead && t.enemy(1).health >= 1.0);
+    CHECK(t.enemy(0).health == t.enemy(0).maxHealth);   // never his own round
+}
+
+// Through a thin wall and into the squad mate beyond it: the wall still gets its hole (#154 review).
+TEST(an_enemy_round_through_a_wall_into_a_squad_mate_still_marks_the_wall) {
+    GameTest t;
+    t.setMap({{1950, 1600, 6, 400}});
+    t.setProp(4, WallMat::Plaster);
+    Enemy& shooter = t.addEnemy(1800, 1800, 0, bal::Personality::Cautious);
+    shooter.stun = 1e9;
+    Enemy& mate = t.addEnemy(2000, 1800, 0, bal::Personality::Cautious);
+    mate.stun = 1e9;
+    t.placePlayer(2600, 1800, cfg::kPi);
+    const double mateHp = t.enemy(1).health;
+    const size_t h0 = t.holeCount();
+    Bullet b = Bullet::enemyShot(1830, 1800, 0);
+    b.shooter = t.enemy(0).id;
+    b.damage = 20;
+    b.height01 = 0.45;
+    t.enemyRounds().push_back(b);
+    t.run(0.5);
+    CHECK_MSG(t.enemy(1).health < mateHp, "the round did not reach the mate through the plaster");
+    CHECK(t.holeCount() > h0);
+}
+
 TEST(only_two_soldiers_close_in_on_a_lost_target_at_once) {
     GameTest t;
     t.setMap({});

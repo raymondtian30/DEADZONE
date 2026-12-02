@@ -232,6 +232,7 @@ struct Enemy {
     int ammo = bal::ENEMY_MAG;
     int burstLeft = 0;
     double shotT = 0;
+    double blockedT = 0;    // how long a squad mate has stood in his line of fire
     double reloadT = 0;
     double lostSightT = 1e9;
     bool suppressed = false;   // already laid suppressive fire this contact
@@ -293,6 +294,7 @@ struct Bullet {
     double speed = cfg::PLAYER_BULLET_SPEED;
     double life = cfg::PLAYER_BULLET_LIFE;
     bool enemy = false;
+    int shooter = -1;       // the soldier who fired it (an enemy round never hits him)
     bool whizzed = false;   // already made its flyby sound past the player
     bool flashed = false;   // its one impact flash is shown (where it first struck): one shot, one flash
     double damage = 25;

@@ -520,6 +520,8 @@ There are four personalities, each with its own hearing, sight, aim, speed, rang
 
 **They hit hard.** A soldier's round does 10.5 to 19.5 damage (twice what it used to), they fire a little faster, and up close their aim tightens (down to about 70% of the spread at point blank, easing back out by 5 m), so running straight at a rifle across open ground gets you killed. Use cover and angles.
 
+**They do not shoot through each other.** A soldier with a squad mate standing in his line of fire holds his fire, and if the mate stays there more than about half a second he steps about 1.6 m to the side to get a clear line. Keeping one soldier between yourself and another works. A stray round that hits a squad mate anyway stops in him and does half its damage, but never kills him.
+
 **Three kinds of soldier** (`EnemyType` in [src/entities/Entities.h](src/entities/Entities.h), numbers in `bal::typeStats` in [src/core/Balance.h](src/core/Balance.h)):
 
 - **Rifleman**: the standard soldier, accurate at mid range, and the one who flanks, pushes and searches.
@@ -658,7 +660,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.27.0
+version 12.27.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
