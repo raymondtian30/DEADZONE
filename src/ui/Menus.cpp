@@ -26,7 +26,7 @@ namespace {
 constexpr int kCardW = 204;
 constexpr int kCardH = 290;
 constexpr int kCardGap = 14;
-constexpr int kCardY = 164;
+constexpr int kCardY = 184;
 constexpr int kButtonY = 722;
 constexpr int kButtonW = 220;
 constexpr int kButtonH = 44;
@@ -35,7 +35,7 @@ constexpr double kTabX0 = WIDTH / 2.0 - 362;   // four tabs, centred
 
 // All maps sit in one horizontal strip that scrolls (wheel, arrow keys, scrollbar).
 constexpr double kStripX = 60, kStripW = WIDTH - 120;
-constexpr double kBarY = 134, kBarH = 12;
+constexpr double kBarY = 158, kBarH = 12;
 
 void panel(Canvas& g, double x, double y, double w, double h, double r, int alpha = 160) {
     g.setColor(RGBA(6, 8, 10, alpha));
@@ -282,7 +282,7 @@ std::vector<int> group(bool primary) {
 
 // Time-of-day and weather pills under the map cards.
 namespace {
-constexpr double kPillY = 474, kPillH = 30, kPillW = 78, kPillGap = 8;
+constexpr double kPillY = 500, kPillH = 30, kPillW = 78, kPillGap = 8;
 constexpr double kTimeX = 112, kWeatherX = 572;
 }
 
@@ -1677,7 +1677,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
 void MainMenu::drawMapTab(Canvas& g, double time) const {
     g.setFont(14, false);
     g.setColor(RGBA(255, 255, 255, 150));
-    g.drawString("CHOOSE A MAP", 60, 126);
+    g.drawString("CHOOSE A MAP", 60, 150);
     {
         // Scrollbar under the heading.
         const int n = static_cast<int>(cards_.size());
@@ -1688,7 +1688,7 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
         g.fillRoundRect(kStripX + th.x, kBarY, th.w, kBarH, 6, 6);
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 130));
-        g.drawString("MOUSE WHEEL / ARROWS / DRAG BAR TO SCROLL", WIDTH - 60 - 290, 126);
+        g.drawString("MOUSE WHEEL / ARROWS / DRAG BAR TO SCROLL", WIDTH - 60 - g.stringWidth("MOUSE WHEEL / ARROWS / DRAG BAR TO SCROLL"), 150);
     }
     // Cards, clipped to the strip (glow of the selected one included).
     g.setClip(kStripX - 8, kCardY - 12, kStripW + 16, kCardH + 28);
@@ -1723,9 +1723,9 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     }
 
     const double bx = 60;
-    const double by = 520;
+    const double by = 540;
     const double bw = WIDTH - 120;
-    panel(g, bx, by, bw, 180, 14);
+    panel(g, bx, by, bw, 160, 14);
     g.setFont(14, true);
     g.setColor(kGold);
     g.drawString("BRIEFING", bx + 20, by + 28);

@@ -517,6 +517,8 @@ Navigation uses A* on a 40-unit grid, with a per-frame path budget, string-pulle
 
 All stealth and AI tuning (dB levels, hearing, reaction times, ranges, squad sizes, suppressor, rewards, flashbang) lives in [src/core/Balance.h](src/core/Balance.h); weapons are in [src/core/Weapons.h](src/core/Weapons.h) and cosmetics in [src/core/Cosmetics.h](src/core/Cosmetics.h).
 
+The map browser places scroll instructions and the scrollbar below its tabs.
+
 ## Maps
 
 There are nine randomised layouts, each built from buildings with several entrances, rooms split so every room is reachable, and cover placed with clearance from doorways.
@@ -627,7 +629,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.24.1
+version 12.24.2
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
