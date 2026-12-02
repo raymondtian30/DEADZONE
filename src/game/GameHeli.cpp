@@ -860,6 +860,7 @@ void Game::heliShotDown() {
     }
     hitMarkerT = 0.3;
     hitMarkerKill = true;
+    hitMarkerHead = false;
     explosionSound(heli_.x, heli_.y);
     emitSound(heli_.x, heli_.y, bal::NOISE_EXPLOSION, sound::Category::Explosion, -1, 1.2);
     // A burst of flame and pieces up there.

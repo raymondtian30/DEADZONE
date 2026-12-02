@@ -209,13 +209,20 @@ bool Game::gunReport(GunClass cls, double x, double y, bool positional, double v
     return true;
 }
 
-void Game::hitSound() {
+double Game::hitSoundPitch(bool head, double jitter01) {
+    return (head ? bal::HIT_HEAD_PITCH : 0.95) + jitter01 * 0.15;
+}
+
+// The tick of a round landing on a soldier; a head hit is higher and louder (both HUD modes: realistic has no marker).
+void Game::hitSound(bool head) {
+    hitMarkerHead = head;
+    lastHitPitch = hitSoundPitch(head, fxRand.nextDouble());
     const SampleId id = pick(sfx.hit);
     if (audio.valid(id)) {
-        playLocal(id, 0.55, 0.95 + fxRand.nextDouble() * 0.15);
+        playLocal(id, head ? bal::HIT_HEAD_VOLUME : 0.55, lastHitPitch);
         return;
     }
-    audio.playTone(430, 45, 0.22);
+    audio.playTone(head ? 900 : 430, head ? 70 : 45, head ? 0.3 : 0.22);
 }
 
 void Game::selectorClick() {

@@ -926,6 +926,10 @@ struct GameTest {
         return bounces.size();
     }
     void flash(double x, double y) { game.flashbangAt(x, y); }
+    void hitSoundFor(bool head) { game.hitSound(head); }
+    bool hitMarkerHead() const { return game.hitMarkerHead; }
+    double lastHitPitch() const { return game.lastHitPitch; }
+    static double hitPitch(bool head, double j) { return Game::hitSoundPitch(head, j); }
     bool headshotY(int y, double d) { return game.headshotY(y, d); }
     void nvgToggle() { game.toggleNvg(); }
     bool nvgIsOn() { return game.nvgOn; }
