@@ -339,7 +339,7 @@ TEST(walking_past_unaware_enemy_is_not_detected) {
     // Enemy looks north; the player walks east 260 units behind it.
     t.addEnemy(2400, 1800, -cfg::kPi / 2, bal::Personality::Cautious);
     t.placePlayer(1700, 2060, 0);
-    t.run(6.0, held(true));
+    t.run(8.5, held(true));
     CHECK(t.player().x > 2900);
     CHECK_MSG(t.enemy(0).aw.state == AwareState::Unaware, "state %s susp %.1f",
               awareName(t.enemy(0).aw.state), t.enemy(0).aw.suspicion);
@@ -350,7 +350,7 @@ TEST(crouch_walking_close_behind_is_quiet) {
     t.setMap({});
     t.addEnemy(2400, 1800, -cfg::kPi / 2, bal::Personality::Aggressive);
     t.placePlayer(1900, 1950, 0);  // 150 units behind
-    t.run(8.0, held(true, true));
+    t.run(11.0, held(true, true));
     CHECK(t.player().x > 2700);
     CHECK_MSG(t.enemy(0).aw.state == AwareState::Unaware, "state %s", awareName(t.enemy(0).aw.state));
 }
@@ -6610,7 +6610,7 @@ TEST(jumping_clears_low_cover_but_not_walls_and_crouching_goes_lower) {
     auto cross = [](bool jump, float wallHeight) {
         GameTest t;
         t.setMap({{1100, 900, 40, 300}}, {}, ZoneType::Street, {wallHeight});
-        t.placePlayer(1000, 1000, 0);
+        t.placePlayer(1035, 1000, 0);
         InputState go;
         go.forward = true;
         if (jump) {
@@ -6656,7 +6656,7 @@ TEST(jumping_clears_low_cover_but_not_walls_and_crouching_goes_lower) {
 TEST(a_jump_lands_on_top_of_low_props_and_you_can_crouch_and_walk_off) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.4f});
-    t.placePlayer(1000, 1000, 0);
+    t.placePlayer(1035, 1000, 0);
     InputState go;
     go.forward = true;
     t.jumpKey();
@@ -6685,7 +6685,7 @@ TEST(a_jump_lands_on_top_of_low_props_and_you_can_crouch_and_walk_off) {
 TEST(the_gun_stays_on_the_crosshair_on_a_crate_and_through_a_jump) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.4f});
-    t.placePlayer(1000, 1000, 0);
+    t.placePlayer(1035, 1000, 0);
     InputState go;
     go.forward = true;
     t.jumpKey();
@@ -15178,8 +15178,8 @@ TEST(sprint_needs_forward_and_no_back_and_diagonal_is_not_faster) {
     speedOf(true, true, false, false, sFwdBack);
     CHECK(!sBack && !sSide && !sFwdBack);
     CHECK(sFwd && sDiag);
-    CHECK_MSG(back < 250, "backward with Shift ran at %.0f", back);   // walking speed, not 390
-    CHECK_MSG(fwd > 350, "forward sprint %.0f", fwd);
+    CHECK_MSG(back < bal::WALK_SPEED, "backward with Shift ran at %.0f", back);
+    CHECK_MSG(fwd > bal::WALK_SPEED, "forward sprint %.0f", fwd);
     CHECK_MSG(diag <= fwd + 1.0, "diagonal sprint %.0f vs straight %.0f", diag, fwd);
 }
 
@@ -16874,4 +16874,22 @@ TEST(fast_mouse_flick_preserves_the_entire_frames_rotation) {
     CHECK(std::fabs(t.player().angle - expected) < 1e-8);
     t.run(1.0 / 60, {});
     CHECK(std::fabs(t.player().angle - expected) < 1e-8);
+}
+
+TEST(movement_paces_follow_stance_after_acceleration) {
+    for (int stance = 0; stance < 3; ++stance) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        InputState in;
+        in.forward = true;
+        in.sprint = stance == 1;
+        in.crouch = stance == 2;
+        t.run(1, in);
+        const double x = t.player().x;
+        t.run(1, in);
+        const double pace = in.crouch ? bal::CROUCH_SPEED : in.sprint ? bal::SPRINT_SPEED : bal::WALK_SPEED;
+        const double expected = pace * pack::speedFactor(t.game.carryKg(), in.sprint) * t.wdef().moveSpeed;
+        CHECK(std::fabs(t.player().x - x - expected) < 0.1);
+    }
 }

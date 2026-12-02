@@ -1320,7 +1320,7 @@ void Game::updateGame(double dt) {
         moveY /= len;
     }
 
-    double targetSpeed = player.crouched ? 105 : player.sprinting ? 390 : player.speed;
+    double targetSpeed = player.crouched ? bal::CROUCH_SPEED : player.sprinting ? bal::SPRINT_SPEED : player.speed;
     if (player.healT > 0) {
         targetSpeed *= bal::MEDKIT_MOVE;
     }
@@ -3546,11 +3546,10 @@ void Game::updateViewmodel(double dt) {
 
     double currentSpeed = std::hypot(velX, velY);
     {
-        // The third-person body steps at a natural cadence: the player moves faster than a soldier really walks,
-        // so above that pace the feet slide a little rather than spin.
+        // Match the foot sweep to distance travelled at the current pace.
         const double run = player.sprinting ? 1.0 : 0.0;
         const double ahead = std::cos(player.angle) * velX + std::sin(player.angle) * velY;
-        gait += dt * gaitRate(std::min(currentSpeed, run > 0 ? 190.0 : 105.0), run) * (ahead < -0.3 * currentSpeed ? -1 : 1);
+        gait += dt * gaitRate(currentSpeed, run) * (ahead < -0.3 * currentSpeed ? -1 : 1);
     }
     if (currentSpeed > 20) {
         bob += dt * (5 + 9 * currentSpeed / std::max(1.0, player.speed));
@@ -3560,7 +3559,7 @@ void Game::updateViewmodel(double dt) {
 
     // Two-axis procedural gun motion: side-to-side sway, vertical bob,
     // eased toward targets so it never snaps.
-    double amount = std::min(1.0, currentSpeed / 230.0 + 0.25);
+    double amount = std::min(1.0, currentSpeed / bal::WALK_SPEED + 0.25);
     double targetBobX = std::sin(bob) * 7 * amount;
     double targetBobY = std::fabs(std::cos(bob)) * 5 * amount;
     bobX += (targetBobX - bobX) * ease60(dt, 10);

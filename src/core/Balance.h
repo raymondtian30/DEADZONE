@@ -38,6 +38,11 @@ inline constexpr double NOISE_FLASHBANG = 172;
 inline constexpr double NOISE_DECOY = 100;
 inline constexpr double NOISE_BREACH = 178;           // a breaching charge: louder than a grenade
 
+// Unencumbered forward speeds in world units per second.
+inline constexpr double WALK_SPEED = 160;
+inline constexpr double SPRINT_SPEED = 280;
+inline constexpr double CROUCH_SPEED = 80;
+
 // World units walked per footstep (one noise event per step).
 inline constexpr double STRIDE_CROUCH = 62;
 inline constexpr double STRIDE_WALK = 80;

@@ -37,7 +37,7 @@ struct Player {
     double y = 0;
     double angle = 0;
     double pitch = 0;
-    double speed = 230;
+    double speed = bal::WALK_SPEED;
     double health = 100;
     bool crouched = false;
     double crouchAmount = 0;
