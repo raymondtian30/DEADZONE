@@ -37,6 +37,7 @@
 #include "core/Pack.h"
 #include "core/TextFit.h"
 #include "core/Settings.h"
+#include "core/Mirror.h"
 #include "core/HeldInput.h"
 #include "world/Materials.h"
 #include "core/ListScroll.h"
@@ -1119,6 +1120,100 @@ TEST(lockpicking_is_quiet_kicking_is_loud) {
     std::printf("    kick: %.0f dB\n", k.meter());
     CHECK(k.doors()[0].opening);
     CHECK(k.meter() > 70);
+}
+
+// A closed door at x=2000 with the player crouched at it, facing east.
+static void mirrorSetup(GameTest& t) {
+    std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
+    t.setMap(wall, {Door(2000, 1745, 30, 110, 0, 120)});
+    t.placePlayer(1880, 1800, 0);
+}
+
+TEST(mirror_needs_crouch_and_a_closed_door) {
+    InputState in;
+    in.mirror = true;
+    GameTest standing;
+    mirrorSetup(standing);
+    standing.addEnemy(2200, 1800, cfg::kPi, bal::Personality::Cautious);
+    standing.run(bal::MIRROR_DEPLOY_TIME + 0.6, in);
+    CHECK(standing.mirrorProgress() == 0 && standing.mirrorTags().empty());
+
+    in.crouch = true;
+    GameTest away;   // crouched but nowhere near a door
+    mirrorSetup(away);
+    away.placePlayer(1000, 1800, 0);
+    away.run(bal::MIRROR_DEPLOY_TIME + 0.6, in);
+    CHECK(away.mirrorProgress() == 0 && away.mirrorTags().empty());
+
+    GameTest open;   // door already open
+    mirrorSetup(open);
+    open.door(0).open01 = 1;
+    open.run(bal::MIRROR_DEPLOY_TIME + 0.6, in);
+    CHECK(open.mirrorProgress() == 0);
+
+    GameTest t;
+    mirrorSetup(t);
+    t.addEnemy(2200, 1800, cfg::kPi, bal::Personality::Cautious);
+    t.run(bal::MIRROR_DEPLOY_TIME * 0.5, in);
+    CHECK(t.mirrorProgress() > 0.3 && t.mirrorProgress() < 0.7 && t.mirrorTags().empty());   // still sliding under
+    t.run(bal::MIRROR_DEPLOY_TIME * 0.7, in);
+    CHECK(t.mirrorProgress() >= 1.0 && t.mirrorTags().size() == 1);
+    InputState let;   // letting go pulls it back; the mark fades on its own
+    let.crouch = true;
+    t.run(0.1, let);
+    CHECK(t.mirrorProgress() == 0 && t.mirrorTags().size() == 1);
+    t.run(bal::MIRROR_TAG_TIME + 0.5, let);
+    CHECK(t.mirrorTags().empty());
+}
+
+TEST(mirror_tags_only_soldiers_in_the_cone) {
+    GameTest t;
+    mirrorSetup(t);
+    t.addEnemy(2200, 1800, cfg::kPi, bal::Personality::Cautious);   // straight past the door
+    t.addEnemy(2100, 1500, cfg::kPi, bal::Personality::Cautious);   // far off to the side: outside the cone
+    t.addEnemy(2800, 1800, cfg::kPi, bal::Personality::Cautious);   // beyond the range
+    t.addEnemy(2250, 1820, cfg::kPi, bal::Personality::Cautious);   // dead soldiers are not marked
+    t.kill(t.enemy(3));
+    t.addEnemy(1700, 1800, 0, bal::Personality::Cautious);          // behind the player
+    InputState in;
+    in.mirror = true;
+    in.crouch = true;
+    t.run(bal::MIRROR_DEPLOY_TIME + 0.5, in);
+    CHECK(t.mirrorTags().size() == 1);
+    CHECK(std::hypot(t.mirrorTags()[0].x - 2200, t.mirrorTags()[0].y - 1800) < 80);
+    CHECK(mirror::inCone(0, 0, 1, 0, 100, 10, 200, bal::MIRROR_COS_HALF));
+    CHECK(!mirror::inCone(0, 0, 1, 0, 100, 150, 200, bal::MIRROR_COS_HALF));
+    CHECK(!mirror::inCone(0, 0, 1, 0, -50, 0, 200, bal::MIRROR_COS_HALF));
+}
+
+TEST(mirror_keeps_two_close_soldiers_and_clears_on_a_round_reset) {
+    GameTest t;
+    mirrorSetup(t);
+    t.addEnemy(2200, 1790, cfg::kPi, bal::Personality::Cautious);
+    t.addEnemy(2230, 1820, cfg::kPi, bal::Personality::Cautious);
+    InputState in;
+    in.mirror = true;
+    in.crouch = true;
+    t.run(bal::MIRROR_DEPLOY_TIME + 0.8, in);   // several looks
+    CHECK(t.mirrorTags().size() == 2);
+    t.resetRoundForTest();
+    CHECK(t.mirrorTags().empty() && t.mirrorProgress() == 0);
+}
+
+TEST(mirror_is_silent_and_leaves_the_door_shut) {
+    GameTest t;
+    mirrorSetup(t);
+    t.addEnemy(2200, 1800, cfg::kPi, bal::Personality::Cautious);
+    t.sounds().clear();
+    InputState in;
+    in.mirror = true;
+    in.crouch = true;
+    double peak = 0;
+    t.run(bal::MIRROR_DEPLOY_TIME + 1.0, in, [&] { peak = std::max(peak, t.meter()); });
+    CHECK(t.mirrorTags().size() == 1);
+    CHECK(t.sounds().empty());
+    CHECK(peak < 35);
+    CHECK(!t.doors()[0].opening && t.doors()[0].closed());
 }
 
 // ============================================================
@@ -10195,7 +10290,7 @@ TEST(hud_setting_defaults_realistic_and_saves) {
     settings::Settings b;
     CHECK(b.load(path) && b.classicHud());
     std::remove(path.c_str());
-    CHECK(b.keys[settings::ACT_CHECK_AMMO] == 'T' && b.keys[settings::ACT_COMPASS] == 'K');
+    CHECK(b.keys[settings::ACT_CHECK_AMMO] == 'T' && b.keys[settings::ACT_COMPASS] == 'K' && b.keys[settings::ACT_MIRROR] == 'Z');
 }
 
 TEST(rain_on_the_visor_is_clear_water_and_never_crowds_out_blood) {

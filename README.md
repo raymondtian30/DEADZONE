@@ -98,6 +98,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier |
 | M | Map. With the REALISTIC HUD you hold up a rugged handheld GPS and the gun lowers. Its backlit screen shows the map around you, north up: your position as an arrow, walls, doors, stairs, sealed gates in red, the extraction waypoint (an arrow at the screen edge when it is off the map), and the objective on its top line. It knows nothing about the enemy. Firing, aiming or reloading puts it away. With CLASSIC it is the old full-screen map |
 | K | Wrist compass: raise or lower your left wrist. The card turns under a fixed lubber line, swinging past a fast turn and settling in about a second. North is red, and the marks glow faintly in the dark or through night vision. North is up the map, as on the GPS. Firing, aiming or reloading lowers it |
+| Z (hold) | Under-door mirror: crouch facing a closed door within reach and hold Z. A mirror slides under it (about a second, a bar shows the progress), then each soldier in a 45 degree cone up to about 9 m past the door, in view of the floor-level mirror, is marked with an amber diamond and his distance for four seconds after the mirror last saw him (the marks show in both HUD modes). It is silent, leaves the door shut, and the soldiers never notice it. Low cover blocks the view. Standing up, letting go or turning from the door pulls it back |
 | Esc | Pause menu (resume, **restart map**, loadout, settings, main menu). Switching or restarting the map is only done from here (there is no new-map key) |
 
 Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever is behind it), **P** first / third-person camera, **0** holster (an extra key; 1 / 2 also toggle it) and **U** load magazines (thumb loose rounds from an ammo box into an empty magazine, see Backpack). **Fire (alt)** is a second fire key that is unbound by default (bind it under Settings > KEYBINDS); unbound actions show as UNBOUND, and Backspace on a row restores its default. **Middle mouse** (FLIP MAGNIFIER) flips a fitted magnifier in and out while aiming. The suppressor has no key: it is a muzzle attachment, bought and fitted in the Gunsmith (below), and the gun deploys wearing it.
@@ -605,7 +606,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.10.0
+version 12.11.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

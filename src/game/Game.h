@@ -1159,6 +1159,17 @@ private:
     void updateViewmodel(double dt);
     int doorInFront() const;
     void updateDoorInteraction(double dt);
+    // Under-door mirror (Z held, crouched, at a closed door): deploys in MIRROR_DEPLOY_TIME, then marks the soldiers in a
+    // cone past the door for a few seconds. Silent: it makes no sound event.
+    struct MirrorTag {
+        double x, y, t;   // where he was seen, and the seconds the mark has left
+    };
+    void updateMirror(double dt);
+    void drawMirror(Canvas& g) const;
+    std::vector<MirrorTag> mirrorTags;
+    int mirrorDoor = -1;
+    double mirrorProgress = 0;   // 0 retracted .. 1 deployed
+    double mirrorLook = 0;       // seconds to the next look
     // The gun in hand as it handles with its attachments.
     const loadout::WeaponDef& wdef() const { return slotDef[player.weapon]; }
     int fm() const { return player.fireMode[player.weapon]; }

@@ -107,6 +107,58 @@ void Game::drawLastEnemies(Canvas& g) const {
     }
 }
 
+// The under-door mirror: a progress bar while it slides under, and an amber diamond with the distance over each
+// soldier it has marked (seen through the door and its walls), in both HUD modes. Off-screen marks get a side arrow.
+void Game::drawMirror(Canvas& g) const {
+    if (player.health <= 0 || (mirrorTags.empty() && mirrorProgress <= 0)) {
+        return;
+    }
+    g.setFont(13, true);
+    if (mirrorProgress > 0 && mirrorProgress < 1.0) {
+        const int w = 120, x = WIDTH / 2 - w / 2, y = HEIGHT - 150;
+        g.setColor(RGBA(0, 0, 0, 150));
+        g.fillRect(x - 2, y - 2, w + 4, 10);
+        g.setColor(RGBA(255, 190, 70, 230));
+        g.fillRect(x, y, static_cast<int>(w * mirrorProgress), 6);
+        g.setColor(RGBA(255, 255, 255, 220));
+        g.drawString("MIRROR", WIDTH / 2.0 - g.stringWidth("MIRROR") / 2.0, y - 6);
+    }
+    const Vec2 e = eye();
+    const double half = viewFov() / 2;
+    for (const MirrorTag& tag : mirrorTags) {
+        const double dist = std::hypot(tag.x - e.x, tag.y - e.y);
+        const double rel = normAng(std::atan2(tag.y - e.y, tag.x - e.x) - player.angle);
+        const int alpha = static_cast<int>(255 * std::min(1.0, tag.t / 1.0));   // fades over the last second
+        char txt[24];
+        std::snprintf(txt, sizeof txt, "%d m", static_cast<int>(dist / 43.0));
+        double mx = screenXOfAngle(rel), my = HEIGHT / 2.0;
+        bool onScreen = std::fabs(rel) < half;
+        if (onScreen) {
+            const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, dist * std::cos(rel))));
+            my = cameraHorizon() + wallH * eyeFrac() - wallH * 0.3;
+            onScreen = tiltXY(mx, my) && mx > -20 && mx < WIDTH + 20;
+            lensXY(mx, my);
+        }
+        g.setColor(RGBA(255, 190, 70, alpha));
+        if (onScreen) {
+            const double top = std::max(70.0, std::min(HEIGHT - 60.0, my));
+            const double xs[4] = {mx, mx + 9, mx, mx - 9};
+            const double ys[4] = {top - 9, top, top + 9, top};
+            g.fillPolygon(xs, ys, 4);
+            g.setColor(RGBA(255, 255, 255, alpha));
+            g.drawString(txt, mx - g.stringWidth(txt) / 2.0, top - 14);
+        } else {
+            const double side = rel > 0 ? 1 : -1;
+            const double x = WIDTH / 2.0 + side * (WIDTH / 2.0 - 30), y = HEIGHT / 2.0;
+            const double xs[3] = {x - side * 14, x + side * 8, x + side * 8};
+            const double ys[3] = {y, y - 14, y + 14};
+            g.fillPolygon(xs, ys, 3);
+            g.setColor(RGBA(255, 255, 255, alpha));
+            g.drawString(txt, x - g.stringWidth(txt) / 2.0 - side * 4, y + 30);
+        }
+    }
+}
+
 // Once every section is clear: a cyan beam standing at the extraction point (seen through walls), its distance,
 // and an arrow at the screen edge when it is off to the side or behind you.
 void Game::drawExtractionMarker(Canvas& g) const {

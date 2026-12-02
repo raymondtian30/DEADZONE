@@ -14,4 +14,5 @@ struct InputState {
     bool aimHeld = false;
     bool spaceHeld = false;
     bool interact = false;  // X held: open door quietly / pick lock
+    bool mirror = false;    // Z held, crouched at a closed door: slide a mirror under it
 };
