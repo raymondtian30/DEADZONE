@@ -1579,6 +1579,7 @@ private:
     double recoilPitch = 0;
     double recoilYawV = 0;      // sideways kick velocity (rad/s), random with a slow drift across a burst
     double climbed = 0;         // how far the muzzle has climbed since the burst began (partly pulled back after)
+    double bloom = 0;           // extra spread built up by a burst, in shares of the gun in hand's base spread (bal::BLOOM_*)
     double climbedYaw = 0;      // how far the sideways kick has turned you, owed back the same way (signed, rad)
     double sinceShot = 9;       // seconds since the last round left the barrel
     int burstShots = 0;         // rounds in the current burst: recoil builds up

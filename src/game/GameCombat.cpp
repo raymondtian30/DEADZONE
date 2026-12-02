@@ -352,8 +352,17 @@ void Game::shootOne() {
     double hipPenalty = wd.style == loadout::GunStyle::Sniper ? (1.0 - ads01) * 0.02 : 0.0;
     double adsTighten = 1.0 - ads01 * 0.65;
     const double hipK = 1.0 + (player.laserOn ? wd.hipSpread - 1.0 : 0.0) * (1.0 - ads01);   // a laser helps most from the hip
-    double shotSpread = (wd.spread + movePenalty + hipPenalty) * adsTighten * hipK
+    double shotSpread = (wd.spread * (1.0 + (wd.pellets > 1 ? 0.0 : bloom)) + movePenalty + hipPenalty) * adsTighten * hipK
             * (suppressedNow() ? bal::SUPPRESSOR_SPREAD : 1.0) * suppression::spreadScale(suppressionLevel);
+    // This round widens the next one's cone (a pellet gun's pattern is its own) (#124).
+    if (wd.pellets <= 1) {
+        bloom = std::min(bal::BLOOM_MAX, bloom + bal::BLOOM_PER_SHOT);   // (a share of the gun's spread: a switch keeps it in scale)
+    }
+    // Single rounds cluster toward the middle of the cone (the sum of two draws), with the odd flier at its edge;
+    // pellets fill their pattern evenly.
+    auto jitter = [&]() {
+        return wd.pellets > 1 ? rand.nextDouble() * 2.0 - 1.0 : rand.nextDouble() + rand.nextDouble() - 1.0;
+    };
 
     // Converging fire: spawn at the barrel tip but aim at whatever is under
     // the crosshair, so rounds leave the (offset) muzzle and fly toward the
@@ -395,7 +404,7 @@ void Game::shootOne() {
 
     for (int pellet = 0; pellet < wd.pellets; pellet++) {
         // Pellets scatter in a cone; single rounds jitter inside the spread.
-        double angle = baseAim + (rand.nextDouble() * 2.0 - 1.0) * shotSpread;
+        double angle = baseAim + jitter() * shotSpread;
         // From the muzzle itself: barrelWorld() keeps it clear of what the gun is pressed against, and the first step is
         // swept from here, so glass a hand's width in front is met at its face (8 units on it started inside the wall,
         // and up against a window at an angle the glass was looked for on the frame).
@@ -421,7 +430,7 @@ void Game::shootOne() {
         double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
         // Vertical spread is a real tilt of the round's flight, so the tracer, the flash, a hit and the hole all
         // agree. It is sized so a soldier is hit as often as before, when it was a 300 px nudge on screen.
-        bullet.verticalSpread = (rand.nextDouble() * 2.0 - 1.0) * vert * adsTighten * (300.0 / focal());
+        bullet.verticalSpread = jitter() * vert * adsTighten * (300.0 / focal());
         bullet.vVel += bullet.verticalSpread / cfg::WALL_WORLD_HEIGHT * bullet.speed;
         // The one trail a shot leaves is the streak behind this round (drawTracers), from the muzzle on.
         bullet.oh = bullet.height01;
@@ -3610,6 +3619,9 @@ void Game::updateViewmodel(double dt) {
     recoilYawV *= std::max(0.0, 1 - dt * 7);
     // Let go of the trigger and the muzzle settles part of the way back down.
     sinceShot += dt;
+    if (sinceShot > bal::BLOOM_HOLD) {
+        bloom *= std::exp(-bal::BLOOM_DECAY * dt);   // the trigger rests: the cone closes again
+    }
     if (sinceShot > 0.3 && climbed > 0) {
         const double back = std::min(climbed, climbed * dt * 1.8 + dt * 0.01);
         player.pitch -= back * 0.6;
