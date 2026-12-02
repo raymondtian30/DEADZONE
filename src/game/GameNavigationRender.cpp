@@ -160,6 +160,13 @@ void Game::drawGps(Canvas& g) const {
         const IRect r = d.rect();
         g.fillRect(X(r.x), Y(r.y), std::max(2.0, r.width * scale), std::max(2.0, r.height * scale));
     }
+    g.setColor(lit(RGBA(214, 120, 30), back));   // barricaded doors: orange, wider than a plain door
+    for (const Door& d : doors) {
+        if (d.barricaded && !d.broken && !d.sealed) {
+            const IRect r = d.rect();
+            g.fillRect(X(r.x) - 1, Y(r.y) - 1, std::max(4.0, r.width * scale + 2), std::max(4.0, r.height * scale + 2));
+        }
+    }
     if (!stages.empty() && curLevel == 0) {
         for (const Stage& s : stages) {
             if (s.gate >= 0 && doors[static_cast<size_t>(s.gate)].sealed) {

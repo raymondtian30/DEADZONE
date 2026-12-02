@@ -27,6 +27,12 @@ inline constexpr double NOISE_DOOR_OPEN = 50;         // enemies barging through
 inline constexpr double NOISE_DOOR_OPEN_QUIET = 34;   // player easing a door open
 inline constexpr double NOISE_LOCKPICK = 26;          // per pick click
 inline constexpr double LOCKPICK_TIME = 2.6;          // seconds of holding X
+// Barricaded doors: planks nailed across. No lockpick; kicks (each as loud as any kick), rounds and blasts wear it down.
+inline constexpr double BARRICADE_SHARE = 0.14;       // of a map's interior doors
+inline constexpr double BARRICADE_SPAWN_CLEAR = 700;  // none this close to where you start
+inline constexpr float BARRICADE_HIT_POINTS = 360;    // against a plain door's 150
+inline constexpr float BARRICADE_KICK_DAMAGE = 90;    // so four kicks
+inline constexpr double BARRICADE_ENEMY_DPS = 60;     // a soldier barging a barricade on his route: six seconds, noisily
 inline constexpr double NOISE_GRENADE_BOUNCE = 60;
 inline constexpr double NOISE_FLASHBANG = 172;
 inline constexpr double NOISE_DECOY = 100;
