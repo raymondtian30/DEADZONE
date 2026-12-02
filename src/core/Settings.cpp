@@ -117,6 +117,8 @@ void Settings::clamp() {
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
     weatherVolume = std::max(0.0, std::min(1.0, weatherVolume));
     hitFlinch = std::max(0.0, std::min(1.0, hitFlinch));
+    cameraShake = std::max(0.0, std::min(1.0, cameraShake));
+    viewBob = std::max(0.0, std::min(1.0, viewBob));
     flashStrength = std::max(kFlashMin, std::min(1.0, flashStrength));
     flashColor = std::max(0, std::min(flashColor, FLASH_COLOR_COUNT - 1));
     lightning = std::max(0, std::min(lightning, LIGHTNING_COUNT - 1));
@@ -163,6 +165,8 @@ bool Settings::load(const std::string& path) {
         else if (key == "flash_color") flashColor = toIntClamped(v, 0, FLASH_COLOR_COUNT - 1);
         else if (key == "flash_strength") flashStrength = v;
         else if (key == "hit_flinch") hitFlinch = v;
+        else if (key == "camera_shake") cameraShake = v;
+        else if (key == "view_bob") viewBob = v;
         else if (key == "lightning") lightning = toIntClamped(v, 0, LIGHTNING_COUNT - 1);
         else if (key == "smoothing") smoothing = toIntClamped(v, 0, SMOOTH_COUNT - 1);
         else if (key == "gore") gore = v != 0;
@@ -208,6 +212,8 @@ bool Settings::save(const std::string& path) const {
             << "flash_color " << flashColor << "\n"
             << "flash_strength " << flashStrength << "\n"
             << "hit_flinch " << hitFlinch << "\n"
+            << "camera_shake " << cameraShake << "\n"
+            << "view_bob " << viewBob << "\n"
             << "lightning " << lightning << "\n"
             << "smoothing " << smoothing << "\n"
             << "gore " << (gore ? 1 : 0) << "\n"

@@ -17022,6 +17022,35 @@ TEST(movement_paces_follow_stance_after_acceleration) {
     }
 }
 
+TEST(camera_shake_and_bob_comfort_settings_scale_only_the_picture) {
+    auto blastShake = [](double setting, double* raw) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        t.setComfortMotion(setting, 1.0);
+        t.blastEffect(1150, 1800, 1.0);
+        *raw = t.shakeNow();
+        return t.shownShake();
+    };
+    double rawFull = 0, rawOff = 0, rawHalf = 0;
+    const double full = blastShake(1.0, &rawFull), off = blastShake(0.0, &rawOff), half = blastShake(0.5, &rawHalf);
+    CHECK(rawFull > 1.0 && rawOff == rawFull && rawHalf == rawFull);   // the game's own shake is unchanged
+    CHECK(full == rawFull && off == 0.0 && std::fabs(half - rawFull * 0.5) < 1e-12);
+    settings::Settings s;
+    CHECK(s.cameraShake == 1.0 && s.viewBob == 1.0);
+    s.cameraShake = -3;
+    s.viewBob = 9;
+    s.clamp();
+    CHECK(s.cameraShake == 0.0 && s.viewBob == 1.0);
+    s.cameraShake = 0.35;
+    s.viewBob = 0.2;
+    const std::string path = "build/test_comfort_motion_settings.txt";
+    CHECK(s.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && b.cameraShake == 0.35 && b.viewBob == 0.2);
+    std::remove(path.c_str());
+}
+
 TEST(weapon_bob_dips_on_footsteps_at_each_pace) {
     for (int stance = 0; stance < 3; ++stance) {
         GameTest t;

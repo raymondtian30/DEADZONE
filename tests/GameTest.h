@@ -237,6 +237,15 @@ struct GameTest {
     double flinchPitch() const { return game.flinch_.pitch; }
     double flinchYaw() const { return game.flinch_.yaw; }
     void setHitFlinch(double v) { settings::Settings s = game.settings(); s.hitFlinch = v; game.setSettings(s); }
+    void setComfortMotion(double shake, double bob) {
+        settings::Settings s = game.settings();
+        s.cameraShake = shake;
+        s.viewBob = bob;
+        game.setSettings(s);
+    }
+    double shakeNow() const { return game.shake; }
+    void blastEffect(double x, double y, double size) { game.addBlastEffect(x, y, size); }
+    double shownShake() const { return game.shownShake(); }
     double& suppressionLevel() { return game.suppressionLevel; }
     double suppressionSpread() const { return suppression::spreadScale(game.suppressionLevel); }
     lens::Params lensParams() const { return game.lensParams(); }

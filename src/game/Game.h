@@ -970,6 +970,9 @@ private:
     double viewFov() const;
     double leanRoll() const;
     double leanZoom() const;
+    // How far the picture is shaken: the shake, scaled by the Camera shake comfort setting (cosmetic only: aim
+    // punch and recoil are untouched).
+    double shownShake() const { return shake * settings_.cameraShake; }
     // ---- scope lens ----
     // Aiming through a scope draws the scene twice: all round at the normal field of view (so you keep
     // your surroundings), then the zoomed picture inside a round window in the middle.

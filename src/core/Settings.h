@@ -63,6 +63,8 @@ struct Settings {
     double weatherVolume = 1.0; // rain and thunder
     int flashColor = FLASH_WHITE;
     double hitFlinch = 1.0;     // 0..1: how hard being hit knocks the view (0 = off, a comfort option)
+    double cameraShake = 1.0;   // 0..1: how far blasts, falls and vehicles shake the picture (cosmetic; #105)
+    double viewBob = 1.0;       // 0..1: the gun's walking bob and the eye's dip on stair treads (cosmetic; #105)
     double flashStrength = 1.0; // 0.1..1: peak opacity of the flashbang screen
     int lightning = LIGHTNING_FULL;
     bool gore = true;           // blood sprays, pools and stains
