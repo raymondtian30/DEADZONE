@@ -1353,7 +1353,16 @@ void Game::updateGame(double dt) {
         targetSpeed *= bal::moveDirectionMul(moveX * fx + moveY * fy, std::fabs(moveX * fy - moveY * fx));
     }
     if (stairT > 0 && !stairLatch) {
-        targetSpeed *= 0.6;   // taking the steps
+        // Taking the steps: slower up than down. Every flight climbs toward its far (higher-coordinate) end.
+        double mul = bal::STAIR_UP_SPEED;
+        for (const Stair& st : stairs) {
+            if (st.rect.contains(player.x, player.y)) {
+                const double along = st.rect.width > st.rect.height ? moveX : moveY;
+                mul = along < -0.2 ? bal::STAIR_DOWN_SPEED : bal::STAIR_UP_SPEED;
+                break;
+            }
+        }
+        targetSpeed *= mul;
     }
     targetSpeed *= 1.0 - LEAN_MOVE_PENALTY * std::min(1.0, std::fabs(player.lean));   // leaned out, you edge along
     landSlowT_ = std::max(0.0, landSlowT_ - dt);
@@ -1649,6 +1658,9 @@ void Game::updateGame(double dt) {
 // a quiet scuff (no AI noise) and restarts the cycle near its end so the next walk steps promptly.
 void Game::updatePlayerMovement(double moved, double dt) {
     double stride = player.crouched ? bal::STRIDE_CROUCH : player.sprinting ? bal::STRIDE_SPRINT : bal::STRIDE_WALK;
+    if (stairTread > 0) {
+        stride = stairTread;   // a foot on every tread
+    }
     const bool slow = dt > 0 && moved / dt < bal::STEP_MOVING_SPEED;
     if (slow) {
         player.stepStopT += dt;
@@ -3601,7 +3613,7 @@ void Game::updateViewmodel(double dt) {
     }
     // A complete lateral sway spans two footfalls. The downward dip peaks as each step sounds.
     const double phase = (player.stepAccum + (player.alternateStep ? 1 : 0)) * kPi;
-    const double amplitude = std::min(1.35, currentSpeed / bal::WALK_SPEED);
+    const double amplitude = std::min(1.35, currentSpeed / bal::WALK_SPEED) * (stairTread > 0 ? bal::STAIR_BOB : 1.0);
     bobX = std::sin(phase) * 7 * amplitude;
     const double dip = std::cos(phase);
     bobY = dip * dip * 5 * amplitude;   // (cos^2, not |cos|: no sharp turn at the top of the stride)

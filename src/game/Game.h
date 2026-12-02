@@ -1198,7 +1198,7 @@ private:
     // the floor and ceiling.
     double standEyeFrac() const { return 0.5 - player.crouchAmount * 0.17; }
     double eyeFrac() const {
-        const double e = standEyeFrac() + player.jumpH + eyeStepOffset_ + stairRise - landDip_.d;
+        const double e = standEyeFrac() + player.jumpH + eyeStepOffset_ + stairRise - stairDip - landDip_.d;
         // On a flight the eye travels a whole storey: below this floor or above its ceiling, seen through the well.
         if (onStairs) return std::clamp(e, -0.35, 1.35);
         if (e > 0.96 && ceilingOverPlayer()) return 0.96;
@@ -1960,6 +1960,8 @@ private:
     int levelKind = 0;
     IRect levelFootprint;
     double stairRise = 0;            // eye height on a staircase, in storeys over this floor (-1..1)
+    double stairTread = 0;           // tread depth of the flight underfoot (0 off the stairs): the footstep stride there
+    double stairDip = 0;             // the eye's small dip as each foot lands on a tread, in wall heights
     bool onStairs = false;           // standing on a flight (the eye may be below this floor or above its ceiling)
     double stairT = 0;               // time spent standing on a staircase patch
     bool stairLatch = false;         // just arrived: step off the patch before it works again

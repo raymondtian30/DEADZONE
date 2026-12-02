@@ -118,6 +118,7 @@ void Game::resetRound() {
     landSlowT_ = landSlowLen_ = jumpCooldownT_ = 0;
     scopeStep = 0;
     stairRise = 0;
+    stairTread = stairDip = 0;
     for (uint8_t& cell : paint) {
         if (cell == kPaintBlood || cell == kPaintScorch) {
             cell = kPaintNone;   // a fresh round starts on a clean floor
