@@ -16758,3 +16758,66 @@ TEST(strafing_and_backpedalling_are_slower_than_walking_forward) {
     const double cf = speedOf(true, false, false, false, true), cb = speedOf(false, true, false, false, true);
     CHECK_MSG(std::fabs(cb / cf - bal::BACK_SPEED_MUL) < 0.02, "crouch back ratio %.3f", cb / cf);
 }
+
+TEST(land_dip_is_scaled_by_speed_capped_and_eases_back_exactly_at_any_frame_rate) {
+    CHECK(landdip::Dip::depth(4, bal::LAND_DIP_PER_SPEED, bal::LAND_DIP_MAX) > landdip::Dip::depth(2, bal::LAND_DIP_PER_SPEED, bal::LAND_DIP_MAX));
+    CHECK(landdip::Dip::depth(500, bal::LAND_DIP_PER_SPEED, bal::LAND_DIP_MAX) == bal::LAND_DIP_MAX);
+    CHECK(landdip::Dip::depth(-3, bal::LAND_DIP_PER_SPEED, bal::LAND_DIP_MAX) == 0);
+    landdip::Dip a, b;
+    a.kick(0.06);
+    b.kick(0.06);
+    for (int i = 0; i < 30; i++) a.step(1.0 / 60, bal::LAND_DIP_RATE);
+    for (int i = 0; i < 120; i++) b.step(1.0 / 240, bal::LAND_DIP_RATE);
+    CHECK(std::fabs(a.d - b.d) < 1e-9);   // half a second either way: the same dip
+    CHECK(a.d >= 0 && a.d < 0.002);       // and back up (never overshooting through the floor)
+    for (int i = 0; i < 30; i++) a.step(1.0 / 60, bal::LAND_DIP_RATE);
+    CHECK(!a.active());
+    landdip::Dip c;
+    c.kick(0.08);
+    c.kick(0.03);
+    CHECK(c.d == 0.08);   // a lighter landing never lifts a deeper dip
+}
+
+TEST(landing_dips_the_eye_harder_for_a_higher_drop_then_recovers_and_your_feet_land) {
+    auto land = [](double fromH, double hitFlinch, double* pitchShift, double* stepVol, double* dipAt1s) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1000, 0);
+        t.setHitFlinch(hitFlinch);
+        const double eye0 = t.eyeFrac(), p0 = t.player().pitch;
+        t.dropFrom(fromH);
+        double peak = 0;
+        double minEye = eye0;
+        t.run(1.6, {}, [&] { peak = std::max(peak, t.landDip()); minEye = std::min(minEye, t.eyeFrac()); });
+        *dipAt1s = t.landDip();
+        *stepVol = t.landStepVol();
+        *pitchShift = t.player().pitch - p0;
+        CHECK(minEye < eye0);   // the eye itself went down
+        return peak;
+    };
+    double ps1, sv1, d1, ps2, sv2, d2, ps3, sv3, d3;
+    const double small = land(0.15, 1.0, &ps1, &sv1, &d1);
+    const double big = land(0.9, 1.0, &ps2, &sv2, &d2);
+    land(0.9, 0.0, &ps3, &sv3, &d3);
+    CHECK(small > 0.01 && big > small && big <= bal::LAND_DIP_MAX);
+    CHECK(d1 == 0 && d2 == 0);                  // recovered by 1.6 s (the fall itself takes about half)
+    CHECK(sv1 > 0 && sv2 > sv1);                // a landing footstep, louder for a harder landing
+    CHECK(std::fabs(ps2) < 1e-9);               // the view nod settled back with the flinch spring
+    CHECK(sv3 == sv2 && d3 == 0);               // comfort setting only touches the view nod, not dip or sound
+}
+
+TEST(landing_nods_the_view_down_scaled_by_the_hit_flinch_comfort_setting) {
+    auto nod = [](double flinch) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1000, 0);
+        t.setHitFlinch(flinch);
+        t.dropFrom(0.9);
+        const double p0 = t.player().pitch;
+        double low = 0;
+        t.run(1.0, {}, [&] { low = std::min(low, t.player().pitch - p0); });
+        return low;
+    };
+    CHECK(nod(1.0) < -0.001);
+    CHECK(nod(0.0) == 0);
+}

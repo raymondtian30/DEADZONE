@@ -19,6 +19,7 @@
 #include "core/Environment.h"
 #include "core/NvgBattery.h"
 #include "core/Flinch.h"
+#include "core/LandDip.h"
 #include "core/Injury.h"
 #include "core/InputState.h"
 #include "core/Inventory.h"
@@ -281,6 +282,8 @@ public:
     void playerHurt(double dmg, double bearing, bool directional);
     void updateInjury(double dt);   // drops, pulse, sweat, breathing and the heartbeat
     void drawInjuryFallback(Canvas& g, const lens::Params& p) const;   // without the lens shader (GameOverlays.cpp)
+    double landStepVol_ = 0;  // volume scale of your last landing footstep (tests read it)
+    landdip::Dip landDip_;    // the eye dropped by a landing, easing back up (core/LandDip.h)
     flinch::Punch flinch_;    // the view knocked off by a hit, springing back (core/Flinch.h)
     double sinceHurt = 1e9;   // seconds since the last hit (the breathing and heart settle into the background)
 
@@ -743,7 +746,7 @@ private:
     void kickSound(double x, double y);
     void reloadSound();
     void shellInSound();   // one shell pushed into a shotgun's tube
-    void playerStepSound(double volumeScale = 1.0);
+    void playerStepSound(double volumeScale = 1.0, double pitchScale = 1.0);
     void enemyStepSound(const Enemy& enemy);
     void enemyVoice(Enemy& enemy, Voice line, bool force = false);
     void radioChatter(const Enemy& receiver, Voice line);
@@ -1190,7 +1193,7 @@ private:
     // the floor and ceiling.
     double standEyeFrac() const { return 0.5 - player.crouchAmount * 0.17; }
     double eyeFrac() const {
-        const double e = standEyeFrac() + player.jumpH * 0.5 + stairRise;
+        const double e = standEyeFrac() + player.jumpH * 0.5 + stairRise - landDip_.d;
         // On a flight the eye travels a whole storey: below this floor or above its ceiling, seen through the well.
         return onStairs ? std::max(-0.35, std::min(1.35, e)) : std::max(0.1, std::min(0.86, e));
     }
