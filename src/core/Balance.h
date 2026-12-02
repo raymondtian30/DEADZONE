@@ -253,6 +253,12 @@ inline constexpr double MIST_TOP = 0.3;          // the mist lies below this (in
 inline constexpr double MIST_FADE = 0.85;        // how far a soldier seen through that mist fades into it
 inline constexpr double SHADOW_DETECT = 0.15;    // ... and the share of detection speed lost
 
+// ---- night-vision battery (core/NvgBattery.h) ----
+inline constexpr double NVG_DRAIN_SECONDS = 240.0;     // full to empty with the goggles down
+inline constexpr double NVG_RECHARGE_SECONDS = 600.0;  // empty to full with them up
+inline constexpr double NVG_LOW = 0.15;                // below this the picture flickers and "NVG LOW" shows
+inline constexpr double NVG_MIN_ON = 0.05;             // charge needed to turn them on
+
 // ---- flashbang / decoy ----
 inline constexpr double FLASH_RADIUS = 950;            // blinds anyone with a line of sight inside this
 inline constexpr double FLASH_PLAYER_MAX = 6.0;        // white-out at point blank, looking at it

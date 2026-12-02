@@ -536,6 +536,7 @@ void Game::applyLoadout() {
                 && slotDef[slot].suppressedDb > 0;
     }
     nvgOn = false;
+    nvgCharge = 1.0;
     player.blindT = 0;
     player.deafT = 0;
     applyAudioSettings();
@@ -746,6 +747,15 @@ void Game::toggleNvg() {
     }
     if (profile_.nvg == 0) {
         shootMsg("NO NIGHT VISION - BUY SOME IN CHARACTER");
+        return;
+    }
+    if (!nvgOn && !nvgbat::canTurnOn(nvgCharge)) {
+        shootMsg("NVG BATTERY DEAD");
+        if (audio.valid(sfx.nvg)) {
+            playLocal(sfx.nvg, 0.3, 0.5);   // a dull click, nothing powers up
+        } else {
+            audio.playTone(1800, 40, 0.08);
+        }
         return;
     }
     nvgOn = !nvgOn;

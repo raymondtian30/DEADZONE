@@ -354,7 +354,7 @@ void Game::renderWorldPixels(int horizon) {
     uint32_t* dst = worldRgba.data();
     if (nvgOn && profile_.nvg > 0 && !nvgShader_) {   // (the lens shader's tube is far better: GameScene renderWorld)
         const cosmetics::NvgDef& nd = cosmetics::nvg(profile_.nvg);
-        const int gain = static_cast<int>(nd.gain * 256);
+        const int gain = static_cast<int>(nd.gain * nvgbat::flicker(nvgCharge, timeNow) * 256);
         const int tr = nd.tint.r, tg = nd.tint.g, tb = nd.tint.b;
         const uint32_t frame = static_cast<uint32_t>(timeNow * 30);
         parallelFor(0, HEIGHT, [&](int yBegin, int yEnd) {

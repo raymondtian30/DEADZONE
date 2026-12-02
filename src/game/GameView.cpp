@@ -105,7 +105,7 @@ lens::Params Game::lensParams() const {
     if (nvgOn && profile_.nvg > 0) {
         const cosmetics::NvgDef& nd = cosmetics::nvg(profile_.nvg);
         p.nvg = true;
-        p.nvgGain = static_cast<float>(nd.gain);
+        p.nvgGain = static_cast<float>(nd.gain * nvgbat::flicker(nvgCharge, timeNow));
         p.nvgTint[0] = nd.tint.r / 255.0f;
         p.nvgTint[1] = nd.tint.g / 255.0f;
         p.nvgTint[2] = nd.tint.b / 255.0f;
