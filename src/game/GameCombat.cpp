@@ -379,7 +379,8 @@ void Game::shootOne() {
         }
     }
     const double baseVert = std::min(BULLET_VERTICAL_SPREAD, wd.spread);
-    double muzzleH = (player.crouched ? 0.41 : 0.47) + (eyeFrac() - standEyeFrac());   // jumps and stairs lift the gun with the eye
+    const double eyeLift = eyeFrac() - standEyeFrac();
+    double muzzleH = (player.crouched ? 0.41 : 0.47) + eyeLift;   // jumps and stairs lift the gun with the eye
     // Looking steeply up or down the round meets floor or ceiling long before it could climb to the crosshair line:
     // start it on that line (at the eye's height) instead, so it lands where the crosshair is.
     // (The muzzle is a little ahead of the eye: there the crosshair line is already lifted, or dropped, by the slope
@@ -415,7 +416,7 @@ void Game::shootOne() {
         // It closes on the crosshair line where it is when it leaves the gun: the muzzle is a little ahead of the eye,
         // where looking up or down has already lifted (or dropped) that line by the slope times that distance.
         // (Steep, it started mostly on the line already: what is left is small, and it is all closed.)
-        bullet.vConv = (0.52 + aimSlope() * muzzleAhead - muzzleH) / convergeDist * bullet.speed;
+        bullet.vConv = (0.52 + eyeLift + aimSlope() * muzzleAhead - muzzleH) / convergeDist * bullet.speed;
         bullet.convDist = convergeDist;
         double vert = wd.pellets > 1 ? shotSpread : baseVert + movePenalty * 0.8;
         // Vertical spread is a real tilt of the round's flight, so the tracer, the flash, a hit and the hole all

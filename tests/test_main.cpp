@@ -13788,7 +13788,7 @@ TEST(perimeter_wall_cannot_be_jumped_but_ledges_see_over_it) {
             // A standing jump peaks at 3^2 / (2 * 7) of a wall: the perimeter is higher than that.
             CHECK(L.wallHeight[i] > 9.0 / 14.0);
             // From a ledge (PERCH_MAX) the gun clears it.
-            CHECK(0.47 + bal::PERCH_MAX * 0.5 + 0.03 > L.wallHeight[i] || L.wallHeight[i] > 0.99f);
+            CHECK(0.47 + bal::PERCH_MAX + 0.03 > L.wallHeight[i] || L.wallHeight[i] > 0.99f);
         }
     }
     CHECK(perimeter >= 4);
@@ -16921,4 +16921,28 @@ TEST(weapon_bob_dips_on_footsteps_at_each_pace) {
         }
         CHECK(checked >= 3);
     }
+}
+
+TEST(elevated_feet_lift_the_eye_by_the_full_support_height) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    const double base = t.eyeFrac();
+    t.player().jumpH = 0.4;
+    CHECK(std::fabs(t.eyeFrac() - base - 0.4) < 1e-9);
+    t.shoot();
+    CHECK(!t.bullets().empty());
+    if (!t.bullets().empty()) {
+        const Bullet& b = t.bullets().front();
+        CHECK(std::fabs(b.height01 + b.vConv * b.convDist / b.speed - 0.92) < 1e-8);
+    }
+    t.player().jumpH = 0.62;
+    CHECK(std::fabs(t.eyeFrac() - base - 0.62) < 1e-9);
+    t.addZone({1005, 1790, 40, 40}, ZoneType::Interior);
+    CHECK(std::fabs(t.eyeFrac() - base - 0.62) < 1e-9);   // same grid cell, outside the room
+    t.placePlayer(1010, 1800, 0);
+    CHECK(t.eyeFrac() < 1.0 && t.eyeFrac() > 0.9);
+    t.setMap({}, {}, ZoneType::Interior);
+    t.player().jumpH = 0.62;
+    CHECK(t.eyeFrac() < 1.0 && t.eyeFrac() > 0.9);
 }
