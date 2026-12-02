@@ -1307,6 +1307,9 @@ void Game::updateGame(double dt) {
 
     // player.lean: -1 = full lean LEFT (Q), +1 = full lean RIGHT (E).
     double leanTarget = (input.leanRight ? 1 : 0) - (input.leanLeft ? 1 : 0);
+    if (player.sprinting) {
+        leanTarget = 0;   // a sprint straightens you up
+    }
     player.lean += (leanTarget - player.lean) * ease60(dt, 12);
 
     double crouchTarget = player.crouched ? 1 : 0;
@@ -1352,6 +1355,7 @@ void Game::updateGame(double dt) {
     if (stairT > 0 && !stairLatch) {
         targetSpeed *= 0.6;   // taking the steps
     }
+    targetSpeed *= 1.0 - LEAN_MOVE_PENALTY * std::min(1.0, std::fabs(player.lean));   // leaned out, you edge along
     landSlowT_ = std::max(0.0, landSlowT_ - dt);
     jumpCooldownT_ = std::max(0.0, jumpCooldownT_ - dt);
     if (landSlowT_ > 0 && landSlowLen_ > 0) {   // just landed: slow, easing back to full pace
