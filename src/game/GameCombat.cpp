@@ -1657,6 +1657,9 @@ void Game::updateGame(double dt) {
 // time.) The step cycle is a phase of the current stride, so a stance change keeps the rhythm; halting plays
 // a quiet scuff (no AI noise) and restarts the cycle near its end so the next walk steps promptly.
 void Game::updatePlayerMovement(double moved, double dt) {
+    if (player.jumpV != 0 || player.jumpH > supportAt(player.x, player.y, 22) + 1e-6) {
+        return;   // feet off the ground: no footsteps (the landing makes its own sound); the step cycle waits
+    }
     double stride = player.crouched ? bal::STRIDE_CROUCH : player.sprinting ? bal::STRIDE_SPRINT : bal::STRIDE_WALK;
     if (stairTread > 0) {
         stride = stairTread;   // a foot on every tread
