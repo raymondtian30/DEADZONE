@@ -93,6 +93,21 @@ RGBA zoneTint(ZoneType z) {
     return RGBA(0, 0, 0);
 }
 
+MenuInput readMenuInput() {
+    MenuInput in;
+    const Vector2 m = GetMousePosition();
+    in.mx = m.x;
+    in.my = m.y;
+    in.esc = IsKeyPressed(KEY_ESCAPE);
+    in.enter = IsKeyPressed(KEY_ENTER);
+    in.left = IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A);
+    in.right = IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D);
+    in.up = IsKeyPressed(KEY_UP);
+    in.down = IsKeyPressed(KEY_DOWN);
+    in.click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    return in;
+}
+
 const RGBA kGold(255, 196, 60);
 
 void button(Canvas& g, double x, double y, const std::string& label, bool primary, bool hot, double w = kButtonW) {
@@ -1469,6 +1484,22 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
     }
 }
 
+void MainMenu::askQuit() {
+    dragMount_ = 0;   // a part or scrollbar held when Esc was pressed is let go, not frozen under the prompt
+    draggingBar_ = false;
+    quitPrompt_.open("QUIT TO DESKTOP?", "Your loadout is saved. Any map in the background is dropped.");
+}
+
+MenuAction MainMenu::quitStep(const MenuInput& in) {
+    if (!quitPrompt_.isOpen()) {
+        if (in.esc) {
+            askQuit();
+        }
+        return MenuAction::None;
+    }
+    return quitPrompt_.step(in) == ConfirmPrompt::Answer::Confirmed ? MenuAction::Quit : MenuAction::None;
+}
+
 // An open gunsmith dropdown or purchase question is shut when the tab changes or the menu hands over to another screen.
 MenuAction MainMenu::update(Profile& profile) {
     const int tabBefore = tab_;
@@ -1482,6 +1513,9 @@ MenuAction MainMenu::update(Profile& profile) {
 MenuAction MainMenu::updateFrame(Profile& profile) {
     Vector2 m = GetMousePosition();
     noticeT_ = std::max(0.0, noticeT_ - GetFrameTime());
+    if (quitPrompt_.isOpen()) {
+        return quitStep(readMenuInput());   // the prompt takes every key and click
+    }
     hoverButton_ = -1;
     for (int b = 0; b < 3; b++) {
         if (overButton(m.x, m.y, b)) {
@@ -1513,7 +1547,8 @@ MenuAction MainMenu::updateFrame(Profile& profile) {
         openTab(3);
     }
 
-    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
+    // Enter / Space deploy from the map and loadout tabs; the character and gunsmith tabs need the DEPLOY button (#110).
+    if ((IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) && tab_ <= 1) {
         return MenuAction::Play;
     }
     if (IsKeyPressed(KEY_ESCAPE) && tab_ == 3 && (confirmId_ != 0 || railMenu_ >= 0)) {
@@ -1522,7 +1557,8 @@ MenuAction MainMenu::updateFrame(Profile& profile) {
         return MenuAction::None;
     }
     if (IsKeyPressed(KEY_ESCAPE)) {
-        return MenuAction::Quit;
+        askQuit();
+        return MenuAction::None;
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         if (hoverTab_ >= 0) {
@@ -1536,7 +1572,8 @@ MenuAction MainMenu::updateFrame(Profile& profile) {
             return MenuAction::Settings;
         }
         if (hoverButton_ == 2) {
-            return MenuAction::Quit;
+            askQuit();
+            return MenuAction::None;
         }
     }
 
@@ -2231,6 +2268,82 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 110));
     centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    quitPrompt_.draw(g);
+}
+
+// ============================================================
+// CONFIRM PROMPT (#110)
+// ============================================================
+
+namespace {
+
+constexpr double kPromptW = 480, kPromptH = 190, kPromptBtnW = 190;
+
+} // namespace
+
+void ConfirmPrompt::buttonCentre(int i, double& x, double& y) {
+    x = WIDTH / 2.0 + (i == 0 ? -1 : 1) * (kPromptBtnW / 2.0 + 12);
+    y = HEIGHT / 2.0 + kPromptH / 2.0 - 24 - kButtonH / 2.0;
+}
+
+ConfirmPrompt::Answer ConfirmPrompt::step(const MenuInput& in) {
+    if (!open_) {
+        return Answer::Pending;
+    }
+    auto close = [&](Answer a) {
+        open_ = false;
+        focus_ = 1;
+        return a;
+    };
+    if (in.esc) {
+        return close(Answer::Cancelled);
+    }
+    for (int i = 0; i < 2; i++) {
+        double cx, cy;
+        buttonCentre(i, cx, cy);
+        if (inside(in.mx, in.my, cx - kPromptBtnW / 2.0, cy - kButtonH / 2.0, kPromptBtnW, kButtonH)) {
+            focus_ = i;
+            if (in.click) {
+                return close(i == 0 ? Answer::Confirmed : Answer::Cancelled);
+            }
+        }
+    }
+    if (in.left || in.up) {
+        focus_ = 0;
+    }
+    if (in.right || in.down) {
+        focus_ = 1;
+    }
+    if (in.enter) {
+        return close(focus_ == 0 ? Answer::Confirmed : Answer::Cancelled);
+    }
+    return Answer::Pending;
+}
+
+void ConfirmPrompt::draw(Canvas& g) const {
+    if (!open_) {
+        return;
+    }
+    g.setColor(RGBA(0, 0, 0, 170));
+    g.fillRect(0, 0, WIDTH, HEIGHT);
+    const double x = WIDTH / 2.0 - kPromptW / 2.0, y = HEIGHT / 2.0 - kPromptH / 2.0;
+    panel(g, x, y, kPromptW, kPromptH, 18, 235);
+    const auto measure = [&](const std::string& s) { return g.stringWidth(s); };
+    g.setFont(26, true);
+    g.setColor(pal::White);
+    centered(g, textfit::fit(title_, kPromptW - 40, measure), WIDTH / 2.0, y + 46);
+    g.setFont(14, false);
+    g.setColor(RGBA(255, 255, 255, 170));
+    const std::vector<std::string> lines = textfit::wrap(detail_, kPromptW - 56, 2, measure);
+    for (size_t i = 0; i < lines.size(); i++) {
+        centered(g, lines[i], WIDTH / 2.0, y + 76 + 20.0 * static_cast<double>(i));
+    }
+    for (int i = 0; i < 2; i++) {
+        double cx, cy;
+        buttonCentre(i, cx, cy);
+        button(g, cx - kPromptBtnW / 2.0, cy - kButtonH / 2.0, i == 0 ? "CONFIRM" : "CANCEL", i == focus_, i == focus_,
+               kPromptBtnW);
+    }
 }
 
 // ============================================================
@@ -2257,28 +2370,64 @@ int PauseMenu::itemAt(double mx, double my) const {
     return -1;
 }
 
+void PauseMenu::itemCentre(int i, double& x, double& y) {
+    x = WIDTH / 2.0;
+    y = kPauseItemY + i * kPauseStep + kButtonH / 2.0;
+}
+
 MenuAction PauseMenu::update() {
+    MenuInput in = readMenuInput();
+    in.up = in.up || IsKeyPressed(KEY_W);
+    in.down = in.down || IsKeyPressed(KEY_S);
+    return step(in);
+}
+
+MenuAction PauseMenu::step(const MenuInput& in) {
     static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::Loadout,
                                                      MenuAction::Settings, MenuAction::MainMenu, MenuAction::Quit};
-    Vector2 m = GetMousePosition();
-    int at = itemAt(m.x, m.y);
+    if (prompt_.isOpen()) {
+        if (prompt_.step(in) == ConfirmPrompt::Answer::Confirmed) {
+            const MenuAction a = pending_;
+            pending_ = MenuAction::None;
+            hover_ = 0;
+            return a;
+        }
+        return MenuAction::None;
+    }
+    int at = itemAt(in.mx, in.my);
     if (at >= 0) {
         hover_ = at;
     }
-    if (IsKeyPressed(KEY_ESCAPE)) {
+    if (in.esc) {
         hover_ = 0;
         return MenuAction::Resume;
     }
-    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) {
+    if (in.up) {
         hover_ = (hover_ + kPauseCount - 1) % kPauseCount;
     }
-    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) {
+    if (in.down) {
         hover_ = (hover_ + 1) % kPauseCount;
     }
-    if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0)) {
-        int chosen = hover_;
-        hover_ = 0;
-        return kActions[chosen];
+    if (in.enter || (in.click && at >= 0)) {
+        const MenuAction chosen = kActions[hover_];
+        switch (chosen) {
+            case MenuAction::Restart:
+                prompt_.open("RESTART THE MAP?", "Progress in this mission will be lost.");
+                break;
+            case MenuAction::Loadout:
+                prompt_.open("LEAVE THE MISSION?", "Changing loadout starts a new map. Progress will be lost.");
+                break;
+            case MenuAction::MainMenu:
+                prompt_.open("LEAVE THE MISSION?", "Progress in this mission will be lost.");
+                break;
+            case MenuAction::Quit:
+                prompt_.open("QUIT TO DESKTOP?", "Progress in this mission will be lost.");
+                break;
+            default:
+                hover_ = 0;
+                return chosen;
+        }
+        pending_ = chosen;
     }
     return MenuAction::None;
 }
@@ -2298,6 +2447,7 @@ void PauseMenu::draw(Canvas& g, const std::string& mapName) const {
         button(g, WIDTH / 2.0 - kButtonW / 2.0, kPauseItemY + i * kPauseStep, kPauseItems[i], i == hover_,
                i == hover_);
     }
+    prompt_.draw(g);
 }
 
 // ============================================================
