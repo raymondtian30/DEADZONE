@@ -119,7 +119,7 @@ void Game::drawHeli(Canvas& g) const {
 
 // The fast ropes hanging from both doors while it unloads, and the soldiers sliding down them.
 void Game::drawRopes(Canvas& g) const {
-    if (curLevel != 0 || heli_.phase != Phase::Hover || heli_.landed()) {
+    if (curLevel != 0 || heli_.phase != Phase::Hover || heli_.landed() || heli_.friendly) {
         return;
     }
     if (!gpuWorldFrame && !outdoor(zoneAt(player.x, player.y))) {

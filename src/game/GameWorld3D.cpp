@@ -2429,7 +2429,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
 // them in drawRopes). Both hands up on the rope is a pose of the CPU soldier model only (SoldierModel handsUp), so they
 // come as that mesh in the dynamic geometry.
 void Game::appendRopers(w3d::MeshData& dynamic) const {
-    if (curLevel == 0 && heli_.phase == Heli::Phase::Hover && !heli_.landed()) {
+    if (curLevel == 0 && heli_.phase == Heli::Phase::Hover && !heli_.landed() && !heli_.friendly) {
         const SoldierLook look = roperLook();
         for (const Heli::Roper& r : heli_.ropers) {
             Vec2 at;
@@ -2532,7 +2532,7 @@ void Game::syncDynamicMesh(w3d::WorldMeshSink& sink) {
             const helimodel::HeliModel& hm = helimodel::get(assetsDir);
             const helimesh::State st = heliMeshState();
             helimesh::append(gpuVehicles_, hm, st, bal::HELI_SCALE);
-            if (heli_.phase == Heli::Phase::Hover && !heli_.landed()) helimesh::ropes(gpuVehicles_, hm, st, bal::HELI_SCALE, timeNow);
+            if (heli_.phase == Heli::Phase::Hover && !heli_.landed() && !heli_.friendly) helimesh::ropes(gpuVehicles_, hm, st, bal::HELI_SCALE, timeNow);
         }
         sink.setVehicles(gpuVehicles_);
         if (curLevel == 0)

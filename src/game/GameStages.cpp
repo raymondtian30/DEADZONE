@@ -73,6 +73,34 @@ void Game::setupStages(const MapLayout& layout) {
     setupObjectives(layout);
 }
 
+// A helicopter has to land on the extraction point: where it is indoors or cramped (the manor, the control room, a
+// prop beside it), move it to the nearest open ground outside, in the same section. Run once the map's props are in.
+void Game::placeExtractionLz() {
+    if (!options.calledExtraction || stages.empty()) {
+        return;
+    }
+    const int stage = stageAt(extraction.x, extraction.y);
+    for (const double clear : {bal::HELI_PAD_CLEAR, bal::HELI_SPOT_CLEAR}) {
+        auto ok = [&](double x, double y) {
+            return x >= 300 && y >= 300 && x <= mapW - 300 && y <= mapH - 300 && outdoor(zoneAt(x, y))
+                && enemyFree(x, y, clear) && stageAt(x, y) == stage;
+        };
+        if (ok(extraction.x, extraction.y)) {
+            return;
+        }
+        for (double r = 60; r <= 4000; r += 60) {
+            for (int k = 0; k < 32; k++) {
+                const double a = k * kPi / 16;
+                const double x = extraction.x + std::cos(a) * r, y = extraction.y + std::sin(a) * r;
+                if (ok(x, y)) {
+                    extraction = {x, y};
+                    return;
+                }
+            }
+        }
+    }
+}
+
 // A garrison in every section.
 void Game::spawnStageEnemies() {
     enemies.clear();
@@ -109,9 +137,9 @@ void Game::completeStage(int stage) {
         d.locked = false;
     }
     const bool last = currentStage() >= static_cast<int>(stages.size());
-    banner = last ? "ALL CLEAR  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$" + std::to_string(reward)
+    banner = last ? (options.calledExtraction ? "ALL CLEAR  -  CALL EXTRACTION ON THE RADIO   +$" : "ALL CLEAR  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$") + std::to_string(reward)
                   : "STAGE CLEARED  -  OPEN THE GATE TO CONTINUE   +$" + std::to_string(reward);
-    bannerRadio = last ? "RADIO: AREA CLEAR. EXTRACTION IS ON YOUR GPS." : "RADIO: SECTION CLEAR. THE GATE IS OPEN.";
+    bannerRadio = last ? (options.calledExtraction ? "RADIO: AREA CLEAR. CALL EXTRACTION WHEN YOU ARE READY." : "RADIO: AREA CLEAR. EXTRACTION IS ON YOUR GPS.") : "RADIO: SECTION CLEAR. THE GATE IS OPEN.";
     bannerT = 5.0;
     if (audio.valid(sfx.stageClear)) {
         playLocal(sfx.stageClear, 0.55);
@@ -133,7 +161,7 @@ void Game::updateStages(double dt) {
         }
     }
     if (!missionDone && currentStage() >= static_cast<int>(stages.size()) && curLevel == 0
-        && std::hypot(player.x - extraction.x, player.y - extraction.y) < 150 && player.health > 0) {
+        && player.health > 0 && extractionReached()) {
         missionDone = true;
         bankIntel();
         const int reward = 500;
@@ -178,7 +206,21 @@ std::string Game::objectiveText() const {
         text = "MISSION COMPLETE";
     } else if (cur >= static_cast<int>(stages.size())) {
         const int d = static_cast<int>(std::hypot(player.x - extraction.x, player.y - extraction.y) / 43.0);
-        text = curLevel == 0 ? "REACH THE EXTRACTION   " + std::to_string(d) + " m" : "GO BACK TO THE GROUND FLOOR, THEN TO THE EXTRACTION";
+        if (curLevel != 0) {
+            text = "GO BACK TO THE GROUND FLOOR, THEN TO THE EXTRACTION";
+        } else if (!options.calledExtraction) {
+            text = "REACH THE EXTRACTION   " + std::to_string(d) + " m";
+        } else if (extract_ == Extract::Idle) {
+            text = "CALL EXTRACTION ON THE RADIO   LZ " + std::to_string(d) + " m";
+        } else if (extract_ == Extract::Called) {
+            text = "EXTRACTION IN " + std::to_string(static_cast<int>(std::ceil(std::max(0.0, extractT_)))) + " s   HOLD THE LZ   " + std::to_string(d) + " m";
+        } else if (heli_.phase == Game::Heli::Phase::Leaving) {
+            text = "THE BIRD IS LEAVING";
+        } else if (heli_.landed()) {
+            text = "GET TO THE HELICOPTER   " + std::to_string(d) + " m   LEAVES IN " + std::to_string(static_cast<int>(std::ceil(std::max(0.0, bal::EXTRACT_WAIT - heli_.t)))) + " s";
+        } else {
+            text = "GET TO THE LZ   " + std::to_string(d) + " m   THE BIRD IS COMING IN";
+        }
     } else {
         text = "STAGE " + std::to_string(cur + 1) + "/" + std::to_string(stages.size()) + "   " + stages[static_cast<size_t>(cur)].title
                 + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";

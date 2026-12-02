@@ -15902,3 +15902,136 @@ TEST(breach_charges_are_saved_in_the_profile_kit) {
     CHECK(back.load(path) && back.kit.utils[UTIL_BREACH] == 2);
     std::remove(path.c_str());
 }
+
+// ---- the called extraction helicopter ----
+
+TEST(extraction_is_called_by_radio_once_clear_and_the_bird_comes_after_a_delay) {
+    GameTest t(7, 2, true);
+    t.calledOn(true);
+    t.game.callExtraction();                                   // sections still to clear: no call
+    CHECK(t.game.extractState() == Game::Extract::Idle && !t.game.extractionAvailable());
+    for (int s = 0; s < 3; s++) {
+        t.killStage(s);
+        t.run(0.2);
+    }
+    CHECK(t.game.extractionAvailable() && !t.missionDone());
+    const Vec2 ex = t.extraction();
+    t.placePlayer(ex.x, ex.y, 0);                              // standing on the point does nothing any more
+    t.run(0.5);
+    CHECK(!t.missionDone() && t.game.extractState() == Game::Extract::Idle);
+    t.game.callExtraction();
+    CHECK(t.game.extractState() == Game::Extract::Called);
+    t.run(bal::EXTRACT_DELAY - 3.0);
+    CHECK(t.heli().phase == Game::Heli::Phase::None);          // not yet
+    t.run(6.0);
+    CHECK(t.game.extractState() == Game::Extract::Inbound && t.heli().friendly && t.heli().phase == Game::Heli::Phase::Inbound);
+    t.game.callExtraction();                                   // calling again changes nothing
+    CHECK(t.game.extractState() == Game::Extract::Inbound);
+}
+
+TEST(extraction_completes_only_with_the_bird_on_the_ground_and_you_at_the_lz) {
+    GameTest t(7, 2, true);
+    t.calledOn(true);
+    for (int s = 0; s < 3; s++) {
+        t.killStage(s);
+        t.run(0.2);
+    }
+    const Vec2 ex = t.extraction();
+    t.game.callExtraction();
+    t.run(bal::EXTRACT_DELAY + 1.0);
+    CHECK(t.heli().friendly && !t.heli().landed());
+    t.placePlayer(ex.x, ex.y, 0);
+    t.run(2.0);
+    CHECK(!t.missionDone());                                   // it is still in the air
+    bool landedBeforeDone = false;
+    for (int i = 0; i < 60 && !t.missionDone(); i++) {
+        t.run(1.0, {}, [&]() { t.player().health = 100; t.placePlayer(ex.x, ex.y, 0); });
+        landedBeforeDone = t.heli().landed();
+    }
+    CHECK(t.missionDone() && landedBeforeDone);
+
+    // Away from the LZ while it sits on the ground: nothing, then it leaves, and the call can be made again.
+    GameTest u(7, 2, true);
+    u.calledOn(true);
+    for (int s = 0; s < 3; s++) {
+        u.killStage(s);
+        u.run(0.2);
+    }
+    const Vec2 lz = u.extraction();
+    u.placePlayer(lz.x + 900, lz.y, 0);
+    u.game.callExtraction();
+    for (int i = 0; i < 40 && !u.heli().landed(); i++) {
+        u.run(1.0, {}, [&]() { u.player().health = 100; u.placePlayer(lz.x + 900, lz.y, 0); });
+    }
+    CHECK(u.heli().landed() && !u.missionDone());
+    u.run(bal::EXTRACT_WAIT + 3.0, {}, [&]() { u.player().health = 100; });
+    CHECK(!u.missionDone() && u.heli().phase == Game::Heli::Phase::Leaving);
+    u.run(25.0, {}, [&]() { u.player().health = 100; });
+    CHECK(u.game.extractState() == Game::Extract::Idle && !u.missionDone());
+    u.game.callExtraction();
+    CHECK(u.game.extractState() == Game::Extract::Called);
+}
+
+TEST(the_extraction_rotor_is_heard_at_the_lz_and_the_bird_cannot_be_shot_down) {
+    GameTest t(7, 2, true);
+    t.calledOn(true);
+    for (int s = 0; s < 3; s++) {
+        t.killStage(s);
+        t.run(0.2);
+    }
+    const Vec2 ex = t.extraction();
+    t.game.callExtraction();
+    bool noise = false;
+    auto sample = [&]() {
+        t.player().health = 100;
+        for (const SoundEvent& ev : t.sounds()) {
+            noise = noise || (ev.source == -3 && std::hypot(ev.x - ex.x, ev.y - ex.y) < 1 && ev.db == bal::NOISE_EXTRACT_HELI);
+        }
+    };
+    t.run(bal::EXTRACT_DELAY + 1.0, {}, sample);
+    t.run(2.0, {}, sample);
+    CHECK(noise);
+    // A soldier within earshot goes to look at the LZ.
+    t.addEnemy(ex.x + 400, ex.y, 0, bal::Personality::Cautious);
+    bool heard = false;
+    t.run(3.0, {}, [&]() {
+        t.player().health = 100;
+        const Enemy& e = t.soldiers().back();
+        heard = heard || (e.hasHeard && std::hypot(e.heardPos.x - ex.x, e.heardPos.y - ex.y) < 400);
+    });
+    CHECK_MSG(heard, "soldier did not hear the rotor");
+    // Rounds and blasts pass it by.
+    const Game::Heli& h = t.heli();
+    CHECK(h.friendly);
+    const double cz = h.z + 1.5 * bal::HELI_SCALE;
+    CHECK(t.heliHit(h.x - 2000, h.y, cz, h.x + 2000, h.y, cz) < 0);
+    t.blastAt(h.x, h.y, bal::GRENADE_RADIUS * 2, bal::GRENADE_DAMAGE);
+    CHECK(h.health == bal::HELI_HEALTH && !t.game.damageHeli(5000));
+}
+
+TEST(the_radio_key_is_a_rebindable_action_defaulting_to_l) {
+    settings::Settings s;
+    CHECK(s.keys[settings::ACT_RADIO] == 'L');
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        for (int b = a + 1; b < settings::ACTION_COUNT; b++) {
+            CHECK_MSG(s.keys[a] != s.keys[b] || s.keys[a] == settings::kKeyNone, "actions %d and %d share a key", a, b);
+        }
+    }
+}
+
+TEST(the_called_extraction_lz_is_open_ground_outdoors_on_every_staged_layout) {
+    GameTest::calledDefault = true;
+    int staged = 0;
+    for (int layout = 0; layout < 9; layout++) {
+        for (uint64_t seed = 1; seed <= 3; seed++) {
+            GameTest t(layout, seed, false);
+            if (t.stageCount() == 0) {
+                continue;
+            }
+            staged++;
+            CHECK_MSG(t.lzOutdoor(), "layout %d seed %d: the LZ is indoors or cramped %s", layout, static_cast<int>(seed), t.lzDebug().c_str());
+        }
+    }
+    GameTest::calledDefault = false;
+    CHECK(staged > 0);
+}

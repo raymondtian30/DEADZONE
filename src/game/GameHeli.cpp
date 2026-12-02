@@ -362,6 +362,102 @@ void Game::heliForShot() {
     player.pitch = std::min(pitchMax(), std::atan2(bal::HELI_HOVER_Z, std::hypot(hv.x - player.x, hv.y - player.y)) * 0.8);
 }
 
+// ---- the called extraction ----
+
+bool Game::extractionAvailable() const {
+    return options.calledExtraction && !stages.empty() && !missionDone && player.health > 0
+        && currentStage() >= static_cast<int>(stages.size());
+}
+
+void Game::callExtraction() {
+    if (player.health <= 0 || missionDone || !options.calledExtraction || stages.empty()) {
+        return;
+    }
+    if (!extractionAvailable()) {
+        shootMsg("RADIO: NOT YET. CLEAR THE AREA FIRST.");
+        hudMsgT = 2.5;
+        return;
+    }
+    if (extract_ != Extract::Idle) {
+        shootMsg(extract_ == Extract::Called ? "RADIO: STAND BY. EXTRACTION IS ON ITS WAY."
+                 : heli_.phase == Phase::Leaving ? "RADIO: THE BIRD IS LEAVING. WE'LL TRY AGAIN WHEN IT'S BACK."
+                                                 : "RADIO: THE BIRD IS COMING IN. GET TO THE LZ.");
+        hudMsgT = 2.5;
+        return;
+    }
+    extract_ = Extract::Called;
+    extractT_ = bal::EXTRACT_DELAY;
+    extractNoiseT_ = 0;
+    banner = "EXTRACTION CALLED  -  HOLD OUT AND GET TO THE LANDING ZONE";
+    bannerRadio = "RADIO: COPY. EXTRACTION BIRD INBOUND. HOLD THE LZ.";
+    bannerT = 5.0;
+}
+
+// The call's delay, the bird flying in (the enemy heli's model and flight, set to land on the extraction point),
+// and its rotor: a noise at the LZ that soldiers take for something landing there, and go to see.
+void Game::updateExtraction(double dt) {
+    if (extract_ == Extract::Idle) {
+        return;
+    }
+    if (extract_ == Extract::Called) {
+        extractT_ -= dt;
+        // One heli at a time: a reinforcement one still on its way (or falling) goes first.
+        const bool busy = heli_.active() || heli_.phase == Phase::Leaving || heli_.phase == Phase::Falling;
+        if (extractT_ > 0 || busy || curLevel != 0) {
+            return;
+        }
+        heli_ = Heli{};
+        heli_.friendly = true;
+        heli_.landing = true;
+        heli_.health = bal::HELI_HEALTH;
+        heli_.hover = extraction;
+        double dx = player.x - extraction.x, dy = player.y - extraction.y;
+        const double d = std::hypot(dx, dy);
+        if (d < 1) {
+            dx = 1;
+            dy = 0;
+        } else {
+            dx /= d;
+            dy /= d;
+        }
+        heli_.x = extraction.x + dx * bal::HELI_APPROACH;
+        heli_.y = extraction.y + dy * bal::HELI_APPROACH;
+        heli_.z = bal::HELI_CRUISE_Z;
+        heli_.heading = std::atan2(-dy, -dx);
+        heli_.phase = Phase::Inbound;
+        extract_ = Extract::Inbound;
+        banner = "EXTRACTION HELICOPTER INBOUND  -  GET TO THE LZ BEFORE IT LEAVES";
+        bannerRadio = "RADIO: BIRD INBOUND. THE LZ IS MARKED. DON'T BE LATE.";
+        bannerT = 5.0;
+        return;
+    }
+    // Inbound: the bird is flying, down or leaving. When it has gone without you, the call can be made again.
+    if (!heli_.friendly || heli_.phase == Phase::Gone || heli_.phase == Phase::None) {
+        extract_ = Extract::Idle;
+        if (!missionDone) {
+            banner = "THE BIRD HAS GONE  -  CALL EXTRACTION AGAIN";
+            bannerRadio = "RADIO: NO SHOW AT THE LZ. WE'LL TRY AGAIN. CALL WHEN READY.";
+            bannerT = 5.0;
+        }
+        return;
+    }
+    if (heli_.phase != Phase::Leaving && curLevel == 0) {
+        extractNoiseT_ -= dt;
+        if (extractNoiseT_ <= 0) {
+            extractNoiseT_ = bal::EXTRACT_NOISE_EVERY;
+            emitSound(extraction.x, extraction.y, bal::NOISE_EXTRACT_HELI, sound::Category::Impact, -3, 0.8);
+        }
+    }
+}
+
+bool Game::extractionReached() const {
+    if (!options.calledExtraction) {
+        return std::hypot(player.x - extraction.x, player.y - extraction.y) < 150;
+    }
+    return extract_ == Extract::Inbound && heli_.friendly && heli_.phase == Phase::Hover && heli_.landed()
+        && std::hypot(player.x - extraction.x, player.y - extraction.y) < bal::EXTRACT_LZ_RADIUS;
+}
+
 // ---- the flight ----
 
 void Game::updateHeli(double dt) {
@@ -489,7 +585,7 @@ void Game::updateHeli(double dt) {
             }
             if (heli_.cargo > 0 || !heli_.ropers.empty()) {
                 heli_.t = 0;
-            } else if (heli_.t > bal::HELI_LEAVE_AFTER) {
+            } else if (heli_.t > (heli_.friendly ? bal::EXTRACT_WAIT : bal::HELI_LEAVE_AFTER)) {
                 heli_.phase = Phase::Leaving;
                 heli_.t = 0;
                 heli_.vx = heli_.vy = heli_.vz = 0;
@@ -686,7 +782,7 @@ bool Game::damageRoper(size_t i, double damage, bool headshot) {
 }
 
 double Game::heliHitAlong(double x0, double y0, double z0, double x1, double y1, double z1) const {
-    if (!heli_.flying()) {
+    if (!heli_.flying() || heli_.friendly) {
         return -1;
     }
     const m3::V3 p0{x0, y0, z0}, p1{x1, y1, z1};
@@ -704,7 +800,7 @@ double Game::heliHitAlong(double x0, double y0, double z0, double x1, double y1,
 }
 
 bool Game::damageHeli(double damage) {
-    if (!heli_.flying() || damage <= 0) {
+    if (!heli_.flying() || heli_.friendly || damage <= 0) {
         return false;
     }
     heli_.health -= damage;
@@ -717,7 +813,7 @@ bool Game::damageHeli(double damage) {
 
 void Game::heliBlast(double x, double y, double radius, double damage) {
     // Only an outdoor blast on the ground floor's map reaches it (same rule as the bullet path).
-    if (!heli_.flying() || curLevel != 0 || !outdoor(zoneAt(x, y))) {
+    if (!heli_.flying() || heli_.friendly || curLevel != 0 || !outdoor(zoneAt(x, y))) {
         return;
     }
     const double s = bal::HELI_SCALE;
