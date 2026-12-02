@@ -657,6 +657,9 @@ struct GameTest {
     void resetRoundForTest() { game.resetRound(); }
     void kill(size_t i) { game.killEnemy(game.enemies[i], false); }
     double spawnGrace() { return game.spawnGraceT; }
+    void setClassicHud(bool on) { settings::Settings s = game.settings(); s.hud = on ? settings::HUD_CLASSIC : settings::HUD_REALISTIC; game.setSettings(s); }
+    void setMag(int rounds, int mags) { game.player.mag[game.player.weapon] = rounds; game.player.magsHeld[game.player.weapon] = mags; game.player.reserve[game.player.weapon] = mags * wdef().magSize; }
+    void setReserve(int r) { game.player.reserve[game.player.weapon] = r; }
     void setGore(bool on) { settings::Settings s = game.settings(); s.gore = on; game.setSettings(s); }
     void spill(double x, double y, bool big) {
         if (game.paint.empty()) game.paint.assign(static_cast<size_t>(game.mapW / PAINT_CELL) * (game.mapH / PAINT_CELL), kPaintNone);

@@ -1,6 +1,7 @@
 #include <cmath>
 
 #include "game/Game.h"
+#include "core/MagWords.h"
 #include "core/Pack.h"
 #include "world/MapGenerator.h"
 
@@ -689,13 +690,11 @@ void Game::checkAmmo() {
     }
     inspectT = -1;
     ammoCheckT = 0;
-    if (!gunmodel::magCheckShows(viewmodelParams())) {
-        // Nothing to see on this one (a belt box, a tube, a drum, an internal magazine): you heft it instead.
-        const int cap = std::max(1, wdef().magSize), n = player.mag[player.weapon];
-        const double f = static_cast<double>(n) / cap;
-        shootMsg(n == 0 ? "FEELS EMPTY" : f < 0.2 ? "FEELS NEARLY EMPTY" : f < 0.45 ? "FEELS LIGHT"
-                 : f < 0.8 ? "FEELS ABOUT HALF" : "FEELS FULL");
-    }
+    // The report: a word for the magazine and for the spares (REALISTIC), exact counts (CLASSIC).
+    const int ms = std::max(1, wdef().magSize);
+    const int ready = std::min(player.magsHeld[player.weapon], (player.reserve[player.weapon] + ms - 1) / ms);   // spares with rounds in
+    shootMsg(magwords::report(settings_.classicHud(), player.mag[player.weapon], ms, ready));
+    hudMsgT = 2.2;
     ammoCheckSlot = player.weapon;
 }
 

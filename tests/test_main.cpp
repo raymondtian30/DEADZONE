@@ -28,6 +28,7 @@
 #include "platform/ogre/OgreModes.h"
 #include "core/VoiceLimiter.h"
 #include "core/Parallel.h"
+#include "core/MagWords.h"
 #include "ai/Awareness.h"
 #include "ai/NavGrid.h"
 #include "ai/SoundModel.h"
@@ -10353,6 +10354,50 @@ TEST(t_checks_the_magazine_on_the_gun_and_then_the_rig_and_firing_ends_it) {
     fire.fireHeld = true;
     t.run(0.05, fire);
     CHECK(t.ammoPull() == 0);
+}
+
+TEST(the_magazine_word_changes_at_its_boundaries) {
+    CHECK(std::string(magwords::gun(0, 30)) == "EMPTY");
+    CHECK(std::string(magwords::gun(1, 30)) == "LAST ROUNDS");
+    CHECK(std::string(magwords::gun(4, 30)) == "LAST ROUNDS");   // 13%
+    CHECK(std::string(magwords::gun(5, 30)) == "LOW");           // 17%
+    CHECK(std::string(magwords::gun(11, 30)) == "LOW");          // 37%
+    CHECK(std::string(magwords::gun(12, 30)) == "ABOUT HALF");   // 40%
+    CHECK(std::string(magwords::gun(22, 30)) == "ABOUT HALF");   // 73%
+    CHECK(std::string(magwords::gun(23, 30)) == "NEARLY FULL");  // 77%
+    CHECK(std::string(magwords::gun(29, 30)) == "NEARLY FULL");
+    CHECK(std::string(magwords::gun(30, 30)) == "FULL");
+    CHECK(std::string(magwords::gun(1, 1)) == "FULL");
+    CHECK(std::string(magwords::spares(0)) == "NO SPARES");
+    CHECK(std::string(magwords::spares(1)) == "ONE SPARE");
+    CHECK(std::string(magwords::spares(2)) == "A FEW SPARES");
+    CHECK(std::string(magwords::spares(3)) == "A FEW SPARES");
+    CHECK(std::string(magwords::spares(4)) == "PLENTY OF SPARES");
+}
+
+TEST(the_realistic_ammo_check_says_a_word_and_never_the_count_classic_says_the_numbers) {
+    GameTest t;
+    t.setMap({});
+    const int cap = t.wdef().magSize;
+    t.setMag(cap / 2, 2);
+    t.setClassicHud(false);
+    t.game.checkAmmo();
+    const std::string w = t.hudMsg();
+    CHECK(w == "ABOUT HALF  -  A FEW SPARES");
+    CHECK(w.find_first_of("0123456789") == std::string::npos);
+    InputState none;
+    t.run(3.0, none);
+    t.clearHudMsg();
+    t.setClassicHud(true);
+    t.game.checkAmmo();
+    CHECK(t.hudMsg() == "MAG " + std::to_string(cap / 2) + "/" + std::to_string(cap) + "  SPARE MAGS 2");
+    // Empty magazines on the rig are not spares: eight held, no rounds in reserve.
+    t.run(3.0, none);
+    t.setMag(cap, 8);
+    t.setReserve(0);
+    t.setClassicHud(false);
+    t.game.checkAmmo();
+    CHECK(t.hudMsg() == "FULL  -  NO SPARES");
 }
 
 TEST(the_checked_magazine_shows_brass_down_to_where_the_rounds_end) {
