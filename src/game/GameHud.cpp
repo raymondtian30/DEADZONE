@@ -243,6 +243,14 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         g.drawString(hudMsg, cx - mw / 2, cy + 44);
     }
 
+    // Night-vision battery: a short word when it runs low (classic adds the percentage).
+    if (nvgOn && profile_.nvg > 0 && nvgbat::isLow(nvgCharge)) {
+        hudFont(g);
+        const std::string w = classic ? "NVG LOW " + std::to_string(static_cast<int>(nvgCharge * 100)) + "%" : "NVG LOW";
+        g.setColor(RGBA(255, 200, 90, 220));
+        g.drawString(w, cx - g.stringWidth(w) / 2, cy + 74);
+    }
+
     // Hit marker: white X on a hit, red on a kill.
     if (hitMarkerT > 0 && classic) {
         double a = std::min(1.0, hitMarkerT / 0.12);

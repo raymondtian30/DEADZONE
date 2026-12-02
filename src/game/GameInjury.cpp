@@ -29,6 +29,18 @@ void Game::updateInjury(double dt) {
         swayY = std::max(-10.0, std::min(10.0, swayY + (fxRand.nextDouble() - 0.5) * suppressionLevel * bal::SUPPRESS_SWAY * dt * 60));
     }
     sinceHurt += dt;
+    if (profile_.nvg > 0) {   // night-vision battery: drains while down, recharges while up
+        nvgCharge = nvgbat::step(nvgCharge, nvgOn, dt);
+        if (nvgOn && nvgCharge <= 0) {
+            nvgOn = false;
+            shootMsg("NVG BATTERY DEAD");
+            if (audio.valid(sfx.nvg)) {
+                playLocal(sfx.nvg, 0.3, 0.5);
+            } else {
+                audio.playTone(1800, 40, 0.08);
+            }
+        }
+    }
     // Breathing and the heart are loud in a fight; after twenty quiet seconds they settle back so you can hear
     // footsteps again (never below a third).
     const double settle = std::max(0.35, std::min(1.0, 1 - (sinceHurt - 20) / 20));

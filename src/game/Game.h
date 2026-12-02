@@ -17,6 +17,7 @@
 #include "core/Balance.h"
 #include "core/Config.h"
 #include "core/Environment.h"
+#include "core/NvgBattery.h"
 #include "core/Injury.h"
 #include "core/InputState.h"
 #include "core/Inventory.h"
@@ -1580,6 +1581,7 @@ private:
     bool magIn[2] = {false, false};   // each slot's magnifier is flipped in (slotDef already includes its zoom)
     settings::Settings settings_;
     bool nvgOn = false;
+    double nvgCharge = 1.0;   // night-vision battery 0..1 (core/NvgBattery.h), full at the start of a mission
     bool nvgShader_ = false;
     double lastDt_ = 1.0 / 60;   // the last updateGame step (lens persistence)   // this frame the lens shader draws the night vision (else the old CPU tint and mask)
     double throwT = 0;  // utility throw animation (seconds left)

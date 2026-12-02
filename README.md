@@ -406,7 +406,7 @@ The defaults are the original behaviour; **Reset defaults** restores them.
 - **Uniforms** (free): woodland, desert, urban, arctic, midnight, ranger. Your sleeves and your third-person model match.
 - **Look** (free, the LOOK page of the Character tab): six skin tones, face gear (balaclava, scarf, sunglasses or face paint), the plate carrier's colour (follows the uniform, or black, coyote, olive, navy), glove colour (shown on your hands in first person) and the backpack (assault pack, radio pack with antenna, low profile or none). All saved in your profile.
 - **Helmets** (bought): boonie hat, wool beanie, FAST, ballistic and heavy visor. The last three also absorb 6%, 12% and 18% of incoming damage.
-- **Night vision** (bought): green or white phosphor. Press **N** in a mission. The goggles show on your helmet in third person. Through them you see the world as a real image intensifier tube shows it. It is one colour, with highlights burning toward white, and amplified with automatic brightness control, so a big light in view dims the rest. Lights get halos, and the picture has sparkling noise that is thickest in the dark plus the faint honeycomb of the tube's fibre plate. A few small blemishes sit in the tube. The view is round and goes soft and dim toward its edge, and bright things that move leave a short fading trace. Soldiers, effects and the gun are seen through it too. Blood on your visor shows inside the round view, on the side the hit came from.
+- **Night vision** (bought): green or white phosphor. Press **N** in a mission. The goggles show on your helmet in third person. Through them you see the world as a real image intensifier tube shows it. It is one colour, with highlights burning toward white, and amplified with automatic brightness control, so a big light in view dims the rest. Lights get halos, and the picture has sparkling noise that is thickest in the dark plus the faint honeycomb of the tube's fibre plate. A few small blemishes sit in the tube. The view is round and goes soft and dim toward its edge, and bright things that move leave a short fading trace. Soldiers, effects and the gun are seen through it too. Blood on your visor shows inside the round view, on the side the hit came from. **Battery:** the goggles drain a full charge in 4 minutes and recharge over 10 minutes while they are up. Below 15% the picture dims and flickers and a short "NVG LOW" shows (CLASSIC HUD adds the percentage). At 0 they click off and will not turn on again until they have a little charge. The charge is full at the start of each mission.
 
 ## Time of day and weather
 
@@ -610,7 +610,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.15.0
+version 12.16.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

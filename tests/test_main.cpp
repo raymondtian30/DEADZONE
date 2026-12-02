@@ -14576,6 +14576,48 @@ TEST(lightning_goes_through_the_night_vision_tube) {
     CHECK(t.game.lensParams().flash == 0);
 }
 
+// ---- 1.5: night-vision battery
+TEST(nvg_battery_drains_recharges_flickers_and_gates_turn_on) {
+    CHECK(std::fabs(nvgbat::step(1.0, true, bal::NVG_DRAIN_SECONDS / 2) - 0.5) < 1e-9);
+    CHECK(nvgbat::step(1.0, true, 1e6) == 0.0);
+    CHECK(std::fabs(nvgbat::step(0.0, false, bal::NVG_RECHARGE_SECONDS / 4) - 0.25) < 1e-9);
+    CHECK(nvgbat::step(0.9, false, 1e6) == 1.0);
+    CHECK(bal::NVG_RECHARGE_SECONDS > bal::NVG_DRAIN_SECONDS);   // slower to refill than to empty
+    CHECK(!nvgbat::canTurnOn(0.0) && nvgbat::canTurnOn(0.5));
+    CHECK(nvgbat::flicker(0.8, 3.3) == 1.0);
+    double lo = 1.0;
+    for (int i = 0; i < 600; i++) {
+        const double f = nvgbat::flicker(0.05, i * 0.01);
+        CHECK(f > 0 && f <= 1.0);
+        lo = std::min(lo, f);
+    }
+    CHECK(lo < 0.7);
+}
+
+TEST(nvg_battery_runs_out_switches_off_and_refuses_until_charged) {
+    GameTest t(0, 1, false);
+    t.wearNvgOn();
+    CHECK(t.nvgChargeNow() == 1.0);
+    t.stepInjury(10.0);
+    CHECK(std::fabs(t.nvgChargeNow() - (1.0 - 10.0 / bal::NVG_DRAIN_SECONDS)) < 1e-9);
+    t.setNvgCharge(0.001);
+    t.stepInjury(1.0);
+    CHECK(!t.nvgIsOn() && t.nvgChargeNow() == 0.0);
+    t.nvgToggle();
+    CHECK(!t.nvgIsOn());   // dead: refuses
+    t.stepInjury(bal::NVG_RECHARGE_SECONDS * 0.1);   // off: recharges
+    CHECK(t.nvgChargeNow() > bal::NVG_MIN_ON);
+    t.nvgToggle();
+    CHECK(t.nvgIsOn());
+    t.setNvgCharge(0.05);   // low: the tube dims and flickers
+    float lo = 9;
+    for (int i = 0; i < 300; i++) {
+        t.stepInjury(0.0);
+        lo = std::min(lo, t.game.lensParams().nvgGain);
+    }
+    CHECK(lo > 0);
+}
+
 // ---- F05d: --flashbang blinds the player (the white-out drawFlashOverlay paints on both paths)
 TEST(flashbang_screenshot_option_blinds_the_player) {
     GameTest t(0, 1, false);

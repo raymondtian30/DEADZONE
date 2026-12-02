@@ -910,6 +910,8 @@ struct GameTest {
     bool headshotY(int y, double d) { return game.headshotY(y, d); }
     void nvgToggle() { game.toggleNvg(); }
     bool nvgIsOn() { return game.nvgOn; }
+    double nvgChargeNow() { return game.nvgCharge; }
+    void setNvgCharge(double c) { game.nvgCharge = c; }
     std::vector<Bullet>& bullets() { return game.bullets; }
     std::vector<Bullet>& enemyBullets() { return game.enemyBullets; }
     void cycleMode() { game.cycleFireMode(); }
