@@ -1419,6 +1419,7 @@ void Game::updateGame(double dt) {
     updateEnvironment(dt);
     updateDoorInteraction(dt);
     updateMirror(dt);
+    updateArrest(dt);
     updateGrenades(dt);
     updateSmoke(dt);
     updateTransits(dt);
@@ -1929,7 +1930,7 @@ void Game::updateGrenades(double dt) {
         // Enemies who see it land nearby run for it.
         if (gr.kind == loadout::UTIL_FRAG && gr.fuse < bal::GRENADE_FUSE - 0.35) {
             for (Enemy& e : enemies) {
-                if (e.dead || e.tactic == Tactic::Flee) {
+                if (e.dead || e.surrendered || e.tactic == Tactic::Flee) {
                     continue;
                 }
                 double d = std::hypot(e.x - gr.x, e.y - gr.y);
@@ -1943,6 +1944,7 @@ void Game::updateGrenades(double dt) {
                         && std::hypot(away.x - gr.x, away.y - gr.y) > d) {
                     const AwareState before = e.aw.state;
                     e.aw.alarm();
+                    moraleHit(e, bal::MORALE_GRENADE);
                     setTactic(e, Tactic::Flee);
                     setGoal(e, away, 4);
                     e.hasHeard = true;
@@ -2125,7 +2127,7 @@ void Game::flashbangAt(double x, double y) {
     particlesFlash(x, y);
 
     for (Enemy& e : enemies) {
-        if (e.dead) {
+        if (e.dead || e.surrendered) {
             continue;
         }
         double d = std::hypot(e.x - x, e.y - y);
@@ -2136,6 +2138,7 @@ void Game::flashbangAt(double x, double y) {
         double facing = std::fabs(normAng(toFlash - e.facing)) < kPi * 0.6 ? 1.0 : bal::FLASH_BEHIND_FACTOR;
         double t = bal::FLASH_ENEMY_MAX * (1.0 - d / bal::FLASH_RADIUS) * facing + 1.0;
         e.blindT = std::max(e.blindT, t);
+        moraleHit(e, bal::MORALE_FLASHBANG);
         e.stun = std::max(e.stun, t * 0.85);
         clearGoal(e);
         e.burstLeft = 0;

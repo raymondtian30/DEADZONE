@@ -363,6 +363,11 @@ public:
     void equipMeleeKey();      // 3: take out the melee weapon (click swings); again puts it away
     void medkitKey();          // 5: take a medkit out (click uses it; again puts it away)
     void interactKey();        // F: a door in front is handled by the held key
+    void shoutKey();           // L: "HANDS UP": a 72 dB shout; soldiers in front of you may give up (morale decides)
+    // The kneeling soldier within reach and in front of you (index into enemies), or -1; holding the interact key on him
+    // restrains him (bal::ARREST_TIME).
+    int arrestTarget() const;
+    double arrestProgress() const { return arrestId_ >= 0 ? arrestT_ / bal::ARREST_TIME : 0.0; }
     void toggleFlashlight();
     void useMedkit();          // click with a medkit in hand
     bool medkitWanted();       // a medkit left and health to restore; otherwise says why and returns false
@@ -1059,6 +1064,17 @@ private:
     int soldiersPushing(const Enemy& enemy) const;
     int soldiersAssaulting(const Enemy& enemy) const;
     void pursueStep(Enemy& enemy);
+    // ---- morale, falling back, surrender (GameMorale.cpp) ----
+    void moraleHit(Enemy& enemy, double base);         // a scare of that size (a bal::MORALE_ constant), scaled by his personality
+    void updateMorale(Enemy& enemy, double dt);        // per frame: drains, recovery, and the switch to and from Tactic::Retreat
+    void thinkRetreat(Enemy& enemy);                   // falls back toward a squad mate or away from the player
+    bool retreatPoint(const Enemy& enemy, Vec2& out);   // where a man who has lost heart goes
+    bool aloneInFight(const Enemy& enemy) const;       // no free, living squad mate within bal::MORALE_ALONE_RADIUS
+    bool freeSoldier(const Enemy& enemy) const;        // alive, on his feet, not dormant, not surrendered
+    void surrender(Enemy& enemy);
+    void arrest(Enemy& enemy);                         // restrained: paid, and led away (removed)
+    void scareWitnesses(const Enemy& victim, double seen, double heard);   // mates who see or hear him fall (or give up)
+    void updateArrest(double dt);
     void setTactic(Enemy& enemy, Tactic t);
     void updateFacing(Enemy& enemy, double dt);
     void enemyWeapon(Enemy& enemy, double dt);
@@ -1559,6 +1575,9 @@ private:
     int pickDoor = -1;
     double pickProgress = 0;
     bool interactLatch = false;
+    int arrestId_ = -1;        // the soldier being restrained (Enemy::id), or -1
+    double arrestT_ = 0;
+    double shoutCd_ = 0;
 
     // ---- feedback / stats ----
     loadout::Loadout kit;

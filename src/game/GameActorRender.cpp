@@ -161,6 +161,14 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     pose.raise = enemy.dead ? 0 : std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
     pose.muzzle = enemy.muzzleT > 0;
     pose.weapon = static_cast<int>(enemy.type);
+    if (enemy.surrendered) {   // kneeling, hands up, no rifle
+        pose.armed = false;
+        pose.handsUp = true;
+        pose.crouch = 0.75;
+        pose.raise = 0;
+        pose.speed01 = 0;
+        pose.run = 0;
+    }
     // Soldiers stay readable at night but are clearly dimmer. Distance no longer darkens them: drawSoldier3D fades
     // them into the fog colour like the walls, and darkening as well turned far soldiers into black cut-outs.
     pose.brightness = static_cast<int>(230 * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(enemy.x, enemy.y))));
@@ -496,6 +504,9 @@ void Game::drawWorldActorMarks(Canvas& g) const {
 // "?" / "!" over the head of a visible enemy: faint while they are
 // noticing something, yellow when suspicious, orange alert, red in combat.
 void Game::drawAlertMarker(Canvas& g, int screenX, int topY, int bodyH, const Enemy& enemy) const {
+    if (enemy.surrendered) {
+        return;
+    }
     const AwareState st = enemy.aw.state;
     RGBA col;
     std::string mark;

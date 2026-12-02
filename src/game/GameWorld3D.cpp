@@ -2354,6 +2354,14 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         pose.raise = std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
         pose.muzzle = enemy.muzzleT > 0;
         pose.weapon = static_cast<int>(enemy.type);
+        if (enemy.surrendered) {   // kneeling, hands up, no rifle
+            pose.armed = false;
+            pose.handsUp = true;
+            pose.crouch = 0.75;
+            pose.raise = 0;
+            pose.speed01 = 0;
+            pose.run = 0;
+        }
         const float ex=static_cast<float>(enemy.x),ey=static_cast<float>(enemy.y);
         const float ez=own ? static_cast<float>(standZ(enemy) * WALL_WORLD_HEIGHT) : dz, ef=static_cast<float>(enemy.facing);
         const float eh=static_cast<float>(0.52 * WALL_WORLD_HEIGHT);

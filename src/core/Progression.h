@@ -191,10 +191,10 @@ inline std::vector<Unlock> unlocksAt(int rank) {
 }
 
 // Where money and experience of one mission came from: reset when a level loads, read by the debrief.
-enum MoneySource { MONEY_KILLS = 0, MONEY_STAGES, MONEY_EXTRACT, MONEY_HELI, MONEY_GRADE, MONEY_OBJECTIVE, MONEY_SOURCE_COUNT };
+enum MoneySource { MONEY_KILLS = 0, MONEY_STAGES, MONEY_EXTRACT, MONEY_HELI, MONEY_GRADE, MONEY_OBJECTIVE, MONEY_ARRESTS, MONEY_SOURCE_COUNT };
 
 inline const char* moneySourceName(int s) {
-    static const char* const n[MONEY_SOURCE_COUNT] = {"KILLS", "STAGES CLEARED", "EXTRACTION", "HELICOPTER DOWN", "GRADE BONUS", "OPTIONAL OBJECTIVES"};
+    static const char* const n[MONEY_SOURCE_COUNT] = {"KILLS", "STAGES CLEARED", "EXTRACTION", "HELICOPTER DOWN", "GRADE BONUS", "OPTIONAL OBJECTIVES", "ARRESTS"};
     return n[std::max(0, std::min(MONEY_SOURCE_COUNT - 1, s))];
 }
 
@@ -217,10 +217,12 @@ struct GradeInput {
     int kills = 0, headshots = 0, undetectedKills = 0;
     int shotsFired = 0, shotsHit = 0;
     double time = 0;          // seconds
+    int executions = 0;       // surrendered soldiers shot
 };
 
 struct MissionGrade {
     int stealth = 0, accuracy = 0, precision = 0, speed = 0, base = 0;   // the points each part gave
+    int penalty = 0;          // points taken off for shooting surrendered men
     int score = 0;            // out of 100
     int grade = GRADE_D;
 };
@@ -245,7 +247,8 @@ inline MissionGrade gradeMission(const GradeInput& in) {
     }
     const double over = (in.time - bal::GRADE_PAR_TIME) / (2.0 * bal::GRADE_PAR_TIME);
     r.speed = static_cast<int>(std::lround(bal::GRADE_SPEED_MAX * (1.0 - std::max(0.0, std::min(1.0, over)))));
-    r.score = r.base + r.stealth + r.accuracy + r.precision + r.speed;
+    r.penalty = bal::GRADE_EXECUTION_COST * std::max(0, in.executions);
+    r.score = std::max(0, r.base + r.stealth + r.accuracy + r.precision + r.speed - r.penalty);
     r.grade = !in.won ? GRADE_D : r.score >= bal::GRADE_MIN_S ? GRADE_S : r.score >= bal::GRADE_MIN_A ? GRADE_A
             : r.score >= bal::GRADE_MIN_B ? GRADE_B : r.score >= bal::GRADE_MIN_C ? GRADE_C : GRADE_D;
     return r;
@@ -259,6 +262,8 @@ struct MissionStats {
     int headshots = 0;
     int undetectedKills = 0;
     int detections = 0;       // times a soldier went to combat against you
+    int arrests = 0;          // soldiers restrained after surrendering
+    int executions = 0;       // surrendered soldiers shot (nothing paid, costs grade points)
     bool raid = false;        // the raid alarm went off at some point
     bool ghost = false;       // mission complete with no raid (the bonus was paid)
     bool graded = false;      // the grade was fixed at extraction (and its bonus paid)

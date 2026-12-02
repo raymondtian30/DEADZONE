@@ -17,6 +17,7 @@ const char* tacticName(Tactic t) {
         case Tactic::Flank: return "FLANK";
         case Tactic::Ambush: return "AMBUSH";
         case Tactic::Flee: return "FLEE";
+        case Tactic::Retreat: return "RETREAT";
     }
     return "";
 }
@@ -119,6 +120,21 @@ void Game::simulateEnemies(double dt) {
         e.blindT = std::max(0.0, e.blindT - dt);
         e.underFire = suppression::decay(e.underFire, dt);
 
+        if (e.surrendered) {
+            // Kneeling with his hands up: out of the fight, turning to keep his eyes on you, until he is arrested or shot.
+            e.vx = e.vy = 0;
+            e.moveSpeed = 0;
+            e.gait = 0;
+            e.raise = 0;
+            e.canSee = false;
+            e.burstLeft = 0;
+            const double want = std::atan2(player.y - e.y, player.x - e.x);
+            const double rate = bal::TURN_RATE_ALERT * dt;
+            e.facing = normAng(e.facing + std::max(-rate, std::min(rate, normAng(want - e.facing))));
+            continue;
+        }
+        updateMorale(e, dt);
+
         const AwareState before = e.aw.state;
         perceive(e, dt);
         e.aw.update(dt);
@@ -185,7 +201,7 @@ void Game::addAlert(double amount) {
 void Game::alertNoise(double x, double y, double amount, double radius) {
     double nearest = 1e18;
     for (Enemy& e : enemies) {
-        if (e.dead || dormant(e)) {
+        if (e.dead || e.surrendered || dormant(e)) {
             continue;
         }
         const double d = std::hypot(e.x - x, e.y - y);
@@ -220,7 +236,7 @@ void Game::updateAlert(double dt) {
     }
     // A soldier fighting you is the loudest alarm of all.
     for (const Enemy& e : enemies) {
-        if (!e.dead && !dormant(e) && e.aw.state == AwareState::Combat) {
+        if (!e.dead && !e.surrendered && !dormant(e) && e.aw.state == AwareState::Combat) {
             addAlert(bal::ALERT_SEEN_RATE * dt);
             break;
         }
@@ -243,7 +259,7 @@ void Game::spotBodies() {
             continue;
         }
         for (Enemy& o : enemies) {
-            if (o.dead || dormant(o) || o.blindT > 0) {
+            if (o.dead || o.surrendered || dormant(o) || o.blindT > 0) {
                 continue;
             }
             const double dx = body.x - o.x, dy = body.y - o.y;
@@ -436,6 +452,10 @@ void Game::setTactic(Enemy& e, Tactic t) {
 
 void Game::think(Enemy& e) {
     if (e.tactic == Tactic::Flee && e.tacticT < 2.6) {
+        return;
+    }
+    if (e.tactic == Tactic::Retreat) {
+        thinkRetreat(e);   // (updateMorale ends it once he is steady again or has lost you)
         return;
     }
     switch (e.aw.state) {
@@ -818,8 +838,8 @@ void Game::thinkCombat(Enemy& e) {
 // Is anyone else in the alarm actually going after it (not holding a lane, not a sentry)?
 bool Game::squadActive(const Enemy& self) const {
     for (const Enemy& o : enemies) {
-        if (&o != &self && !o.dead && !dormant(o) && o.aw.atLeast(AwareState::Alert)
-                && !holdsPosition(o)) {
+        if (&o != &self && !o.dead && !o.surrendered && !dormant(o) && o.aw.atLeast(AwareState::Alert)
+                && o.tactic != Tactic::Retreat && !holdsPosition(o)) {
             return true;
         }
     }
@@ -835,8 +855,8 @@ int Game::checkRank(const Enemy& self, Vec2 target) const {
     const double mine = dist({self.x, self.y}, target);
     int rank = 0;
     for (const Enemy& o : enemies) {
-        if (&o == &self || o.dead || dormant(o) || !o.aw.atLeast(AwareState::Alert)
-                || o.aw.state == AwareState::Combat || holdsPosition(o) || o.tactic == Tactic::Flee || o.stun > 0
+        if (&o == &self || o.dead || o.surrendered || dormant(o) || !o.aw.atLeast(AwareState::Alert)
+                || o.aw.state == AwareState::Combat || holdsPosition(o) || o.tactic == Tactic::Flee || o.tactic == Tactic::Retreat || o.stun > 0
                 || o.blindT > 0) {
             continue;
         }
@@ -877,7 +897,7 @@ int Game::soldiersAssaulting(const Enemy& self) const {
 void Game::updateSquad(double) {
     std::vector<Enemy*> hunters;
     for (Enemy& e : enemies) {
-        if (!e.dead && e.aw.atLeast(AwareState::Alert) && e.hasLkp && e.lkpAge < 15) {
+        if (!e.dead && !e.surrendered && e.tactic != Tactic::Retreat && e.aw.atLeast(AwareState::Alert) && e.hasLkp && e.lkpAge < 15) {
             hunters.push_back(&e);
         }
     }
@@ -905,7 +925,7 @@ void Game::updateSquad(double) {
     int side = rand.nextBoolean() ? 1 : -1;
     for (Enemy* e : hunters) {
         if (e == anchor || e->roleT < bal::ROLE_MIN_TIME || e->tactic == Tactic::Flank
-                || e->tactic == Tactic::Ambush || e->tactic == Tactic::Flee || e->posted()) {
+                || e->tactic == Tactic::Ambush || e->tactic == Tactic::Flee || e->tactic == Tactic::Retreat || e->posted()) {
             continue;
         }
         const bool wantsFlank = e->prof().flanks
@@ -953,7 +973,7 @@ void Game::radioReport(Enemy& reporter) {
     reporter.radioCd = bal::RADIO_COOLDOWN;
     std::vector<Enemy*> allies;
     for (Enemy& e : enemies) {
-        if (&e != &reporter && !e.dead && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
+        if (&e != &reporter && !e.dead && !e.surrendered && !dormant(e) && !e.aw.atLeast(AwareState::Combat)
                 && e.personality != bal::Personality::Sentry   // a sentry holds his post anyway: he must not take a slot
                 && std::hypot(e.x - reporter.x, e.y - reporter.y) < bal::RADIO_RANGE) {
             allies.push_back(&e);
@@ -1002,7 +1022,7 @@ void Game::updateRadio(double dt) {
             continue;
         }
         Enemy* e = enemyById(m.to);
-        if (e == nullptr || dormant(*e)) {
+        if (e == nullptr || e->surrendered || dormant(*e)) {
             continue;
         }
         // A reporter who was killed, stunned or blinded before the call lands never got it out.
@@ -1235,6 +1255,11 @@ void Game::enemyAudio(Enemy& e, double) {
 // ============================================================
 
 void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool headshot) {
+    const double hpBefore = e.health;
+    if (e.surrendered && !e.shotSurrendered) {
+        e.shotSurrendered = true;
+        mission_.executions++;   // shooting a man with his hands up costs grade points (and pays nothing: see killEnemy)
+    }
     e.health -= damage;
     e.flash = 0.12;
     e.stun = std::max(e.stun, 0.12);
@@ -1243,6 +1268,10 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
         killEnemy(e, headshot);
         return;
     }
+    if (e.surrendered) {
+        return;   // wounded on his knees: no alarm, no radio call
+    }
+    moraleHit(e, bal::MORALE_HIT + bal::MORALE_HIT_PER_HP * std::min(damage, std::max(0.0, hpBefore)) / std::max(1.0, e.maxHealth));
     if (e.voiceCd <= 0.5 && rand.nextDouble() < 0.75) {
         enemyCry(e, sfx.pain, false, 0.85, 1200, 0.95 + fxRand.nextDouble() * 0.1);
         e.voiceCd = std::max(e.voiceCd, 0.8);
@@ -1293,7 +1322,15 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
     spillBlood(enemy.x, enemy.y, from.x, from.y, headshot ? 1.6 : 1.0, true);
     // Money and experience: a base reward, a headshot bonus, and a bonus if the enemy never saw the player.
     const bool undetected = enemy.aw.sinceSeen > 1e8;
-    if (!byCar) {
+    const bool executed = enemy.surrendered;   // hands up: nothing paid
+    if (executed) {
+        if (!enemy.shotSurrendered && !byCar) {
+            enemy.shotSurrendered = true;
+            mission_.executions++;   // (a kill that did not come through damageEnemy: a blast fall)
+        }
+        enemy.surrendered = false;
+    }
+    if (!byCar && !executed) {
         kills++;   // (yours: a car's kill is nobody's)
         addPoints(bal::XP_KILL + (headshot ? bal::XP_HEADSHOT : 0) + (undetected ? bal::XP_UNDETECTED : 0));
         mission_.headshots += headshot ? 1 : 0;
@@ -1306,14 +1343,14 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
     if (undetected) {
         reward += bal::REWARD_UNDETECTED;
     }
-    if (byCar) {
-        reward = 0;   // run over by traffic: nobody's kill, nothing paid
+    if (byCar || executed) {
+        reward = 0;   // run over by traffic: nobody's kill; a man with his hands up: nothing paid
     }
     profile_.money += reward;
     mission_.money[prog::MONEY_KILLS] += reward;
     requestProfileSave();
     // Kill feed under the minimap (top-right corner).
-    killFeed.push_back({byCar ? "ENEMY KILLED  -  HIT BY A CAR" : headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
+    killFeed.push_back({executed ? "SURRENDERED MAN SHOT" : byCar ? "ENEMY KILLED  -  HIT BY A CAR" : headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
     if (killFeed.size() > 4) {
         killFeed.erase(killFeed.begin());
     }
@@ -1322,7 +1359,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
 
     // Anyone right next to the victim (whatever killed him, seen or not) is alerted at once to the spot.
     for (Enemy& o : enemies) {
-        if (o.dead || &o == &enemy || std::hypot(o.x - enemy.x, o.y - enemy.y) >= bal::DEATH_ALERT_RADIUS) {
+        if (o.dead || o.surrendered || &o == &enemy || std::hypot(o.x - enemy.x, o.y - enemy.y) >= bal::DEATH_ALERT_RADIUS) {
             continue;
         }
         if (!dormant(o)) {
@@ -1336,5 +1373,6 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
             }
         }
     }
+    scareWitnesses(enemy, bal::MORALE_MATE_DIED_SEEN, bal::MORALE_MATE_DIED_HEARD);
     // A squad mate who sees the body calls it out: spotBodies, next frame (view cone, range, line of sight).
 }

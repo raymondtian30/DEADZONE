@@ -34,6 +34,7 @@
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
 #include "core/Balance.h"
+#include "core/Morale.h"
 #include "core/Ragdoll.h"
 #include "core/Inventory.h"
 #include "core/Pack.h"
@@ -16034,4 +16035,286 @@ TEST(the_called_extraction_lz_is_open_ground_outdoors_on_every_staged_layout) {
     }
     GameTest::calledDefault = false;
     CHECK(staged > 0);
+}
+
+// ---- morale, falling back, surrender and arrest (GameMorale.cpp, core/Morale.h) ----
+
+TEST(morale_drops_by_personality_recovers_slowly_and_clamps) {
+    using bal::Personality;
+    const double cautious = 1.0 - morale::after(1.0, Personality::Cautious, 0.2);
+    const double flanker = 1.0 - morale::after(1.0, Personality::Flanker, 0.2);
+    const double aggressive = 1.0 - morale::after(1.0, Personality::Aggressive, 0.2);
+    const double sentry = 1.0 - morale::after(1.0, Personality::Sentry, 0.2);
+    CHECK_MSG(cautious > flanker && flanker > aggressive && aggressive > sentry, "%.3f %.3f %.3f %.3f", cautious, flanker, aggressive, sentry);
+    CHECK(sentry < 0.07 && std::fabs(flanker - 0.2) < 1e-9);
+    CHECK(morale::after(0.1, Personality::Cautious, 5.0) == 0.0 && morale::after(0.5, Personality::Sentry, -5.0) == 1.0);
+    // One scare that breaks a Cautious man's nerve leaves a Sentry steady.
+    CHECK(morale::shouldRetreat(morale::after(1.0, Personality::Cautious, 0.4), Personality::Cautious));
+    CHECK(!morale::shouldRetreat(morale::after(1.0, Personality::Sentry, 0.4), Personality::Sentry));
+    // Recovery is slow (a Cautious man needs most of a minute to come back from a scare) and capped at 1.
+    const double r = morale::recovered(0.3, Personality::Cautious, 10.0);
+    CHECK(r > 0.3 && r < 0.6 && morale::recovered(0.99, Personality::Flanker, 100.0) == 1.0);
+    CHECK(morale::recovered(0.3, Personality::Cautious, 10.0, bal::MORALE_RALLY_RATE) > r);
+    // A man who has fallen back stays back until morale is clear of the line.
+    const double line = bal::moraleProfile(Personality::Flanker).retreatBelow;
+    CHECK(morale::stillRetreating(line + 0.05, Personality::Flanker) && !morale::shouldRetreat(line + 0.05, Personality::Flanker));
+    // Cautious breaks first, a Sentry almost never.
+    CHECK(bal::moraleProfile(Personality::Cautious).retreatBelow > bal::moraleProfile(Personality::Flanker).retreatBelow
+          && bal::moraleProfile(Personality::Flanker).retreatBelow > bal::moraleProfile(Personality::Aggressive).retreatBelow
+          && bal::moraleProfile(Personality::Aggressive).retreatBelow > bal::moraleProfile(Personality::Sentry).retreatBelow);
+}
+
+TEST(a_shout_works_more_often_on_a_low_morale_flashed_lone_or_unaware_soldier_up_close) {
+    using bal::Personality;
+    morale::YieldCase base;
+    base.dist = 400;
+    const double steady = morale::yieldChance(1.0, Personality::Flanker, base);
+    const double shaken = morale::yieldChance(0.3, Personality::Flanker, base);
+    const double broken = morale::yieldChance(0.0, Personality::Flanker, base);
+    CHECK_MSG(steady < shaken && shaken < broken && broken <= bal::SHOUT_MAX, "%.2f %.2f %.2f", steady, shaken, broken);
+    morale::YieldCase c = base;
+    c.blind = true;
+    CHECK(morale::yieldChance(1.0, Personality::Flanker, c) > steady);
+    c = base;
+    c.alone = true;
+    CHECK(morale::yieldChance(1.0, Personality::Flanker, c) > steady);
+    c = base;
+    c.unaware = true;
+    CHECK(morale::yieldChance(1.0, Personality::Flanker, c) > steady);
+    c = base;
+    c.dist = 150;
+    CHECK(morale::yieldChance(0.5, Personality::Flanker, c) > morale::yieldChance(0.5, Personality::Flanker, base));
+    c.dist = bal::SHOUT_RANGE;
+    CHECK(morale::yieldChance(0.5, Personality::Flanker, c) < morale::yieldChance(0.5, Personality::Flanker, base));
+    CHECK(morale::yieldChance(0.3, Personality::Cautious, base) > morale::yieldChance(0.3, Personality::Sentry, base));
+    c = base;
+    c.posted = true;
+    CHECK(morale::yieldChance(0.3, Personality::Flanker, c) < shaken);
+
+    // In the game: of two lines of soldiers in front of the player, the shaken line gives up far more often.
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 1800, 0);
+    for (int k = 0; k < 20; k++) {
+        Enemy& low = t.addEnemy(900, 1500 + k * 30.0, cfg::kPi, Personality::Flanker);
+        low.morale = 0.1;
+        Enemy& high = t.addEnemy(1100, 1500 + k * 30.0, cfg::kPi, Personality::Flanker);
+        high.morale = 1.0;
+    }
+    t.shout();
+    int lowYield = 0, highYield = 0;
+    for (size_t i = 0; i < t.soldiers().size(); i++) {
+        (i % 2 == 0 ? lowYield : highYield) += t.enemy(i).surrendered ? 1 : 0;
+    }
+    CHECK_MSG(lowYield >= 10 && lowYield > highYield + 5, "low %d high %d", lowYield, highYield);
+    CHECK(t.shoutCooldown() > 0);
+    const int before = lowYield + highYield;
+    t.shout();   // still cooling down: nothing more happens
+    int after = 0;
+    for (const Enemy& e : t.soldiers()) after += e.surrendered ? 1 : 0;
+    CHECK(after == before);
+}
+
+TEST(a_mate_dying_in_sight_or_close_lowers_morale_and_far_ones_keep_theirs) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({{2150, 1500, 30, 600}});                              // a wall between the pair at x 2000 and 2300
+    t.placePlayer(500, 500, 0);
+    t.addEnemy(2000, 1800, 0, Personality::Flanker);                // sees the victim
+    t.addEnemy(2300, 1800, 0, Personality::Flanker);                // the victim
+    t.addEnemy(1300, 1800, 0, Personality::Flanker);                // sees him, 1000 away: out of the radius
+    t.addEnemy(1700, 1800, 0, Personality::Flanker);                // on the near side of the wall, 600 away
+    t.addEnemy(2200, 1400, 0, Personality::Cautious);               // 400 away, wall in the way but close: hears it
+    t.addEnemy(2350, 1800, 0, Personality::Sentry);                 // right beside him
+    t.enemy(0).x = 2400; t.enemy(0).y = 1800;                       // (same side of the wall as the victim)
+    t.kill(t.enemy(1));
+    CHECK_MSG(std::fabs(t.enemy(0).morale - (1.0 - bal::MORALE_MATE_DIED_SEEN)) < 1e-9, "seen %.3f", t.enemy(0).morale);
+    CHECK(t.enemy(2).morale == 1.0);                                // too far
+    CHECK(t.enemy(3).morale == 1.0);                                // wall, and beyond the near radius
+    CHECK(t.enemy(4).morale < 1.0 && t.enemy(4).morale > 0.0);      // heard from close by (and Cautious takes it harder)
+    CHECK(t.enemy(5).morale > 1.0 - bal::MORALE_MATE_DIED_SEEN * 0.3 && t.enemy(5).morale < 1.0);   // a Sentry hardly notices
+    CHECK(t.enemy(0).moraleQuietT == 0);
+}
+
+TEST(a_hit_a_grenade_and_a_flashbang_each_cost_morale) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 500, 0);
+    Enemy& a = t.addEnemy(2000, 1800, 0, Personality::Flanker);
+    t.damage(a, 6.0);
+    CHECK_MSG(std::fabs(a.morale - (1.0 - bal::MORALE_HIT - bal::MORALE_HIT_PER_HP * 6.0 / a.maxHealth)) < 1e-9, "morale %.3f", a.morale);
+    t.moraleHit(a, bal::MORALE_FLASHBANG);
+    CHECK(a.morale < 0.7);
+    Enemy& b = t.addEnemy(3000, 1800, 0, Personality::Flanker);
+    t.flash(3200, 1800);
+    CHECK_MSG(b.morale < 1.0 && b.blindT > 0, "flash morale %.3f", b.morale);
+}
+
+TEST(a_soldier_alone_and_low_on_ammo_loses_heart_in_a_fight_and_a_mate_nearby_stops_the_drain) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 1800, 0);
+    Enemy& lone = t.addEnemy(1500, 1800, cfg::kPi, Personality::Flanker);
+    lone.aw.state = AwareState::Combat;
+    lone.ammo = 2;
+    t.run(5.0);
+    CHECK_MSG(t.enemy(0).morale < 0.95, "alone morale %.3f", t.enemy(0).morale);
+    GameTest u;
+    u.setMap({});
+    u.placePlayer(500, 1800, 0);
+    u.addEnemy(1500, 1800, cfg::kPi, Personality::Flanker).aw.state = AwareState::Combat;
+    u.addEnemy(1600, 1900, cfg::kPi, Personality::Flanker);
+    u.run(5.0);
+    CHECK(u.enemy(0).morale == 1.0);                               // a mate close by, a full magazine
+}
+
+TEST(a_soldier_with_broken_nerve_falls_back_toward_a_mate_and_a_steady_one_does_not) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 1800, 0);
+    Enemy& shaky = t.addEnemy(1500, 1800, cfg::kPi, Personality::Cautious);
+    shaky.aw.state = AwareState::Combat;
+    shaky.morale = 0.3;
+    t.addEnemy(3500, 1800, cfg::kPi, Personality::Cautious);        // a mate well behind him
+    Enemy& steady = t.addEnemy(1000, 2400, cfg::kPi, Personality::Cautious);
+    steady.aw.state = AwareState::Combat;
+    steady.morale = 0.9;
+    t.run(0.6);
+    CHECK(t.tactic(t.enemy(0), Tactic::Retreat));
+    CHECK(!t.tactic(t.enemy(2), Tactic::Retreat));
+    t.run(4.0);
+    CHECK_MSG(t.enemy(0).x > 1700, "fell back to x %.0f", t.enemy(0).x);
+    CHECK(!t.enemy(0).surrendered);
+    // A Sentry at the same morale holds (his line is far lower).
+    GameTest s;
+    s.setMap({});
+    s.placePlayer(500, 1800, 0);
+    Enemy& sentry = s.addEnemy(1500, 1800, cfg::kPi, Personality::Sentry);
+    sentry.aw.state = AwareState::Combat;
+    sentry.morale = 0.3;
+    s.run(0.6);
+    CHECK(!s.tactic(s.enemy(0), Tactic::Retreat));
+}
+
+TEST(a_broken_cornered_soldier_close_to_the_player_gives_up_unasked) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 1800, 0);
+    Enemy& e = t.addEnemy(800, 1800, cfg::kPi, Personality::Cautious);   // alone, 300 away
+    e.aw.state = AwareState::Combat;
+    e.morale = 0.05;
+    t.run(2.0);
+    CHECK(t.enemy(0).surrendered);
+    CHECK(t.killCount() == 0);
+}
+
+TEST(a_surrendered_soldier_is_out_of_the_fight_no_listener_no_alarm_no_radio) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 500, 0);
+    Enemy& e = t.addEnemy(2000, 1800, cfg::kPi, Personality::Flanker);
+    e.aw.state = AwareState::Combat;
+    t.surrender(e);
+    t.addEnemy(2200, 1800, cfg::kPi, Personality::Flanker);
+    t.setAlertBar(0);
+    t.run(3.0);
+    CHECK(t.alertBar() < 0.01);                                     // a man with his hands up is not an alarm
+    CHECK(t.enemy(0).vx == 0 && t.enemy(0).vy == 0 && !t.enemy(0).canSee);
+    CHECK(std::fabs(normAng(t.enemy(0).facing - std::atan2(500 - 1800, 500 - 2000))) < 0.2);   // watching you
+    // Deaf to noise: a loud shot beside him does not wake or move him.
+    t.enemy(0).aw = Awareness{};
+    t.noise(110);
+    t.run(0.5);
+    CHECK(t.enemy(0).aw.state == AwareState::Unaware && !t.enemy(0).hasHeard);
+    // Not a radio recipient or reporter.
+    t.enemy(1).aw.state = AwareState::Combat;
+    t.radio(t.enemy(1));
+    CHECK(!t.radioQueued(t.enemy(0).id));
+    // Not a hunter in the squad logic, and the others' death does not alarm him.
+    t.kill(t.enemy(1));
+    CHECK(t.enemy(0).aw.state == AwareState::Unaware && t.enemy(0).surrendered);
+}
+
+TEST(holding_the_interact_key_restrains_a_kneeling_soldier_and_pays_more_than_a_kill) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 1800, 0);
+    Enemy& e = t.addEnemy(600, 1800, cfg::kPi, Personality::Flanker);
+    t.surrender(e);
+    CHECK(t.arrestTarget() == 0);
+    const int money = t.money(), xp = t.profile().xp, kills = t.killCount();
+    InputState hold;
+    hold.interact = true;
+    t.run(bal::ARREST_TIME * 0.5, hold);
+    CHECK(t.arrestProgress() > 0.3 && t.arrestProgress() < 0.7 && t.soldiers().size() == 1);
+    t.run(0.2);                                                     // let go: the progress is lost
+    CHECK(t.arrestProgress() == 0 && t.soldiers().size() == 1 && t.enemy(0).surrendered);
+    t.run(bal::ARREST_TIME + 0.3, hold);
+    CHECK_MSG(t.soldiers().empty(), "%zu soldiers left", t.soldiers().size());   // led away
+    CHECK(t.money() == money + bal::REWARD_ARREST && t.profile().xp == xp + bal::XP_ARREST);
+    CHECK(bal::REWARD_ARREST > bal::REWARD_KILL + bal::REWARD_HEADSHOT && bal::XP_ARREST > bal::XP_KILL + bal::XP_HEADSHOT);
+    CHECK(t.killCount() == kills && t.game.missionStats().arrests == 1);
+    CHECK(t.game.missionStats().money[prog::MONEY_ARRESTS] == bal::REWARD_ARREST);
+    CHECK(t.game.missionStats().executions == 0);
+    // Out of reach, behind you, or not surrendered: nothing to restrain.
+    Enemy& far = t.addEnemy(1400, 1800, cfg::kPi, Personality::Flanker);
+    t.surrender(far);
+    CHECK(t.arrestTarget() < 0);
+    Enemy& armed = t.addEnemy(600, 1800, cfg::kPi, Personality::Flanker);
+    (void)armed;
+    CHECK(t.arrestTarget() < 0);
+    t.placePlayer(500, 1800, cfg::kPi);                              // turned away from the far one
+    t.surrender(t.enemy(1));
+    t.enemy(1).x = 600;
+    CHECK(t.arrestTarget() < 0);
+}
+
+TEST(shooting_a_surrendered_soldier_pays_nothing_and_costs_grade_points) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 1800, 0);
+    Enemy& e = t.addEnemy(900, 1800, cfg::kPi, Personality::Flanker);
+    t.surrender(e);
+    const int money = t.money(), xp = t.profile().xp, kills = t.killCount();
+    t.setAlertBar(0);
+    t.damage(t.enemy(0), 1000.0, true);                              // a headshot, even
+    CHECK(t.enemy(0).dead);
+    CHECK(t.money() == money && t.profile().xp == xp && t.killCount() == kills);
+    CHECK(t.game.missionStats().executions == 1 && t.game.missionStats().headshots == 0
+          && t.game.missionStats().money[prog::MONEY_KILLS] == 0);
+    CHECK(t.game.gradeNow().penalty == bal::GRADE_EXECUTION_COST);
+    // Wounding him counts once, and neither alarms the others nor stands him up.
+    Enemy& w = t.addEnemy(900, 2000, cfg::kPi, Personality::Flanker);
+    t.surrender(w);
+    t.damage(t.enemy(1), 5.0);
+    t.damage(t.enemy(1), 5.0);
+    CHECK(t.game.missionStats().executions == 2 && t.enemy(1).surrendered && t.enemy(1).aw.state == AwareState::Unaware);
+    // The grade: the penalty comes off the score, never below zero.
+    prog::GradeInput in;
+    in.won = true;
+    const int clean = prog::gradeMission(in).score;
+    in.executions = 2;
+    const prog::MissionGrade g = prog::gradeMission(in);
+    CHECK(g.penalty == 2 * bal::GRADE_EXECUTION_COST && g.score == clean - g.penalty);
+    in.executions = 99;
+    CHECK(prog::gradeMission(in).score == 0);
+}
+
+TEST(a_soldier_who_gives_up_in_sight_shakes_the_mates_who_see_it) {
+    using bal::Personality;
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(500, 500, 0);
+    t.addEnemy(2000, 1800, 0, Personality::Flanker);
+    t.addEnemy(2300, 1800, 0, Personality::Flanker);
+    t.surrender(t.enemy(0));
+    CHECK(std::fabs(t.enemy(1).morale - (1.0 - bal::MORALE_MATE_SURRENDERED)) < 1e-9);
+    CHECK(t.enemy(0).morale == 1.0);                                 // not on himself
 }
