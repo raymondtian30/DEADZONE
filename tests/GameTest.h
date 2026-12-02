@@ -845,6 +845,7 @@ struct GameTest {
     void setLean(double l) { game.player.lean = l; }
     Vec2 eyePos() { return game.eye(); }
     double leanReach() { return game.leanReach(); }
+    double leanRollNow() const { return game.leanRoll(); }
     std::string hudMsg() { return game.hudMsgT > 0 ? game.hudMsg : std::string(); }
     Game::CompoundState compound() { return game.compoundState(); }
     void camera() { game.toggleCamera(); }

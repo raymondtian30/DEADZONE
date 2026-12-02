@@ -55,10 +55,12 @@ inline constexpr double HIT_FORGIVENESS_MAX = 14;
 inline constexpr double PLAYER_BULLET_SPEED = 9600;   // 3x the old 3200; rounds are swept along their whole per-frame segment, so speed cannot tunnel
 inline constexpr double PLAYER_BULLET_LIFE = 1.5;
 
-// Sideways camera shift (world units) when leaning with Q/E.
-inline constexpr double LEAN_EYE_SHIFT = 48;
-// Camera roll (radians) at full lean.
-inline constexpr double LEAN_ROLL_MAX = 0.08;
+// Sideways camera shift (world units) when leaning with Q/E: about 40 cm, a lean from the hips (#165).
+inline constexpr double LEAN_EYE_SHIFT = 18;
+// Camera roll (radians) at full lean: about 8 degrees, so a lean reads as a head tilt (#165).
+inline constexpr double LEAN_ROLL_MAX = 0.14;
+// Moving while fully leaned is this much slower (blended by how far you lean).
+inline constexpr double LEAN_MOVE_PENALTY = 0.25;
 
 // Extra spread added while moving / sprinting.
 inline constexpr double MOVE_SPREAD_PENALTY = 0.0025;

@@ -593,13 +593,13 @@ TEST(a_patrol_that_sees_a_body_turns_alert_goes_to_it_and_raises_the_bar_once) {
 
 TEST(leaning_into_a_wall_stops_at_the_wall_instead_of_snapping_back) {
     GameTest t;
-    t.setMap({{900, 1850, 300, 30}});                               // a wall just to the player's right (east-facing: right is +y)
+    t.setMap({{900, 1830, 300, 30}});                               // a wall just to the player's right (east-facing: right is +y)
     t.placePlayer(1000, 1800, 0);
     t.setLean(1.0);
     const double reach = t.leanReach();
     CHECK(reach > 0.05 && reach < 0.95);                             // some lean, but not the full one
     const Vec2 e = t.eyePos();
-    CHECK(e.y > 1800 + 4 && e.y < 1850);                             // the head is out toward the wall, not back in the middle
+    CHECK(e.y > 1800 + 4 && e.y < 1830);                             // the head is out toward the wall, not back in the middle
     // With nothing in the way the full lean is available.
     GameTest open;
     open.setMap({});
@@ -608,7 +608,7 @@ TEST(leaning_into_a_wall_stops_at_the_wall_instead_of_snapping_back) {
     CHECK(std::fabs(open.leanReach() - 1.0) < 1e-9);
     // A wall hard against the body leaves no lean at all (and no jump either).
     GameTest tight;
-    tight.setMap({{900, 1825, 300, 30}});
+    tight.setMap({{900, 1823, 300, 30}});
     tight.placePlayer(1000, 1800, 0);
     tight.setLean(1.0);
     CHECK(tight.leanReach() < 0.15);
@@ -1805,13 +1805,47 @@ TEST(frag_blast_kills_the_thrower_up_close_but_not_from_range_or_behind_cover) {
     CHECK(t.player().health <= 0 && t.deathCause().find("GRENADE") != std::string::npos);
 }
 
+TEST(a_lean_is_a_head_tilt_slows_you_and_a_sprint_straightens_you) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    InputState lean;
+    lean.leanRight = true;
+    t.run(1.0, lean);
+    const Vec2 e = t.eyePos();
+    CHECK(std::abs(std::hypot(e.x - 1000, e.y - 1800) - cfg::LEAN_EYE_SHIFT) < 0.5);
+    CHECK(cfg::LEAN_EYE_SHIFT < 20);                       // under half a metre, not a sidestep
+    CHECK(std::abs(t.leanRollNow()) > 0.12);           // and the head really tilts
+    // Walking leaned out is slower than walking upright.
+    InputState walk;
+    walk.forward = true;
+    GameTest u;
+    u.setMap({});
+    u.placePlayer(1000, 1800, 0);
+    u.run(1.0, walk);
+    InputState walkLean = walk;
+    walkLean.leanRight = true;
+    t.run(1.0, walkLean);
+    CHECK(t.moveSpeedNow() < u.moveSpeedNow() * 0.8);
+    // Sprinting with a lean key held: you run upright.
+    GameTest s;
+    s.setMap({});
+    s.placePlayer(1000, 1800, 0);
+    InputState run;
+    run.forward = true;
+    run.sprint = true;
+    run.leanLeft = true;
+    s.run(1.0, run);
+    CHECK(std::abs(s.player().lean) < 0.05);
+}
+
 TEST(leaning_round_a_corner_lets_the_bullets_through) {
     // A wall ends just ahead; the enemy stands beyond its end, off to the side.
     // Leaning right moves the head (and the gun) past the wall's end.
     auto fireFromLean = [](double lean) {
         GameTest t;
         t.setMap({{1450, 0, 30, 1030}});
-        t.placePlayer(1400, 1000, 0);
+        t.placePlayer(1400, 1020, 0);
         t.addEnemy(2000, 1048, cfg::kPi, bal::Personality::Cautious);
         InputState in;
         in.leanRight = lean > 0;
