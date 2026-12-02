@@ -156,6 +156,7 @@ struct Enemy {
     bool canSee = false;
     double visibleFor = 0;     // continuous time the player has been in view
     double reaction = 0;       // seconds before the first shot after acquiring
+    double underFire = 0;      // 0..1 suppression, raised by the player's rounds cracking past him, fading over seconds (core/Suppression.h)
     bool hasHeard = false;
     Vec2 heardPos;             // approximate source of the last noise
     Vec2 prevHeardPos;

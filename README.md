@@ -336,6 +336,7 @@ There is no health bar and no red damage overlay. How hurt you are shows only in
 - **The picture changes as your health drops.** It starts losing colour a little below about 92 health, so even light wounds leave a trace, and it is nearly grey near death. It goes soft toward the edges below about 55. Near death the view also closes in from the edges, beating with your heart. Right after a hit everything goes soft and dims for a moment.
 - **You hear it.** Heavy breathing starts when you are badly hurt, or for a while after a hard hit, and gets quicker and louder the worse it is. Your heartbeat becomes audible once it races (about 95 beats a minute and up). After twenty seconds without a hit both settle into the background, so you can hear footsteps again.
 - **Suppression.** Enemy rounds that crack past you (a miss by less than 1.3 m, the same ones that whiz) rattle you: the closer the miss the more, a sniper's round more again, and it fades over about four seconds. While you are suppressed the picture goes soft and the edges close in a little (the same lens effect as a wound, with a touch of colour loss), the world's sounds come through dull and a little quieter (the low-passed copy), your shots spread wider (up to 1.8 times at full), and the gun shakes in your hands. Keeping your head down is the answer; cover and distance stop it. Numbers in `bal::SUPPRESS_*` in [src/core/Balance.h](src/core/Balance.h), maths in [src/core/Suppression.h](src/core/Suppression.h).
+- **Enemy suppression.** It works on them too. A round of yours that cracks past a soldier (within 1.3 m, the closer the more) rattles him, fading over about four seconds. A rattled soldier shoots worse (spread up to 2.2 times at full), is slower to react to a fresh sighting, pauses longer between bursts, and above half suppression he stops advancing: he ducks into cover if there is a spot near, or holds still, and fights from there until it fades. So covering fire lets you move. Cautious soldiers rattle easiest, a sentry is the steadiest. Numbers in `bal::ENEMY_SUPPRESS_*`, maths in [src/core/Suppression.h](src/core/Suppression.h).
 - **Sweat.** After a long sprint, beads of sweat run down from the top of the lens and you breathe hard for a while.
 
 - **Checking yourself.** With a medkit in hand you look yourself over: a rough word (unhurt, light wounds, wounded, badly wounded, critical) shows under CLICK TO USE, never a number.
@@ -606,7 +607,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.11.0
+version 12.12.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

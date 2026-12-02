@@ -10074,6 +10074,97 @@ TEST(game_round_past_the_player_suppresses_scaled_by_distance_and_fades) {
     CHECK(many.suppressionLevel() == 1.0);
 }
 
+TEST(enemy_suppression_maths_scale_with_distance_personality_and_decay) {
+    using bal::Personality;
+    CHECK(suppression::enemyFromMiss(bal::BULLET_WHIZ_RANGE, Personality::Cautious) == 0);
+    CHECK(suppression::enemyFromMiss(10, Personality::Flanker) > suppression::enemyFromMiss(100, Personality::Flanker));
+    CHECK(suppression::enemyFromMiss(40, Personality::Sentry) < suppression::enemyFromMiss(40, Personality::Aggressive));
+    CHECK(suppression::enemyFromMiss(40, Personality::Aggressive) < suppression::enemyFromMiss(40, Personality::Cautious));
+    CHECK(suppression::enemySpreadScale(0) == 1.0 && suppression::enemySpreadScale(1) > suppression::enemySpreadScale(0.5));
+    CHECK(suppression::enemyPauseScale(1) > 1.0 && suppression::enemyReactionScale(1) > 1.0 && suppression::enemyReactionScale(0) == 1.0);
+    CHECK(!suppression::pinned(0.1) && suppression::pinned(1.0));
+}
+
+TEST(game_player_round_past_a_soldier_suppresses_him_by_distance_then_it_fades) {
+    auto passBy = [](double offset, bal::Personality p) {
+        auto tp = std::make_unique<GameTest>();
+        GameTest& t = *tp;
+        t.setMap({});
+        t.addEnemy(3000, 1800, cfg::kPi, p);
+        t.placePlayer(1200, 3600, 0);
+        t.player().health = 1e9;
+        // Flying along +x past the soldier, `offset` to his side.
+        t.bullets().push_back(Bullet(2700, 1800 + offset, 0));
+        t.run(0.1);
+        return tp;
+    };
+    auto closeP = passBy(30, bal::Personality::Aggressive), farP = passBy(90, bal::Personality::Aggressive);
+    auto wideP = passBy(400, bal::Personality::Aggressive), sentryP = passBy(30, bal::Personality::Sentry);
+    const double close = closeP->enemy(0).underFire, far = farP->enemy(0).underFire;
+    CHECK_MSG(close > far && far > 0, "close %.3f far %.3f", close, far);
+    CHECK(wideP->enemy(0).underFire == 0);
+    CHECK_MSG(sentryP->enemy(0).underFire > 0 && sentryP->enemy(0).underFire < close, "sentry %.3f", sentryP->enemy(0).underFire);
+    CHECK(closeP->enemy(0).health == closeP->enemy(0).maxHealth);   // a miss is not a hit
+    // It fades to nothing in a few seconds.
+    GameTest& t = *closeP;
+    t.enemy(0).underFire = 1.0;
+    t.run(bal::SUPPRESS_DECAY_TIME + 0.5);
+    CHECK(t.enemy(0).underFire == 0);
+}
+
+TEST(a_stream_of_near_rounds_caps_the_flinch_and_a_wall_blocks_suppression) {
+    GameTest t;
+    t.setMap({});
+    t.addEnemy(3000, 1800, cfg::kPi, bal::Personality::Aggressive);
+    t.placePlayer(1200, 3600, 0);
+    t.player().health = 1e9;
+    for (int i = 0; i < 50; i++) {
+        t.bullets().push_back(Bullet(2700, 1830, 0));
+    }
+    t.run(0.1);
+    CHECK_MSG(t.enemy(0).underFire > 0.9 && t.enemy(0).reaction <= bal::ENEMY_SUPPRESS_FLINCH_MAX + 1e-9, "reaction %.2f", t.enemy(0).reaction);
+    // A wall between the round and him: the round passes the far side of it, and he is not rattled.
+    GameTest w;
+    w.setMap({{2500, 1815, 1000, 12}});
+    w.addEnemy(3000, 1800, cfg::kPi, bal::Personality::Aggressive);
+    w.placePlayer(1200, 3600, 0);
+    w.player().health = 1e9;
+    w.bullets().push_back(Bullet(2700, 1860, 0));
+    w.run(0.1);
+    CHECK(w.enemy(0).underFire == 0);
+}
+
+TEST(a_suppressed_soldier_ducks_into_cover_or_holds_instead_of_advancing) {
+    auto fight = [](double underFire, std::vector<IRect> walls) {
+        auto tp = std::make_unique<GameTest>();
+        GameTest& t = *tp;
+        t.setMap(walls);
+        Enemy& e = t.addEnemy(2000, 1800, 0, bal::Personality::Aggressive, false);
+        e.aw.alarm();
+        e.aw.see(10, 1.0);
+        e.canSee = true;
+        e.hasLkp = true;
+        e.lkp = {2450, 1800};
+        e.lkpAge = 0;
+        e.underFire = underFire;
+        t.placePlayer(2450, 1800, cfg::kPi);
+        t.player().health = 1e9;
+        t.thinkCombat(t.enemy(0));
+        return tp;
+    };
+    // Open ground: nothing to duck behind, so he holds still rather than advance.
+    auto openFree = fight(0, {}), openPinned = fight(1.0, {});
+    CHECK(openPinned->enemy(0).tactic == Tactic::Cover && !openPinned->enemy(0).hasGoal && openPinned->enemy(0).gait == 0);
+    CHECK(openFree->enemy(0).tactic != Tactic::Cover || openFree->enemy(0).hasGoal);
+    // With a wall near: he takes cover behind it.
+    std::vector<IRect> walls{{2300, 1500, 40, 600}, {1800, 1300, 600, 40}, {1800, 2300, 600, 40}};
+    auto covered = fight(1.0, walls);
+    const Enemy& e = covered->enemy(0);
+    CHECK(e.tactic == Tactic::Cover && e.hasGoal);
+    // Below the threshold he is not pinned.
+    CHECK(fight(0.2, {})->enemy(0).tactic != Tactic::Cover);
+}
+
 TEST(game_hit_from_the_right_bloodies_the_right_of_the_lens_and_reaches_the_shader) {
     GameTest t;
     CHECK(t.lensDrops().drops().empty() && !t.lensParams().injured());

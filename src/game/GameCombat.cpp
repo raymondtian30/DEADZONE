@@ -2829,6 +2829,39 @@ void Game::updateProjectiles(double dt) {
                 break;
             }
         }
+        // A round that goes by a soldier close but misses rattles him (suppression): the closest approach over the
+        // bullet's legs, counted once, on the leg where it passes him.
+        if (!hit) {
+            for (const BulletLeg& leg : path.legs) {
+                const double dx = leg.x1 - leg.x0, dy = leg.y1 - leg.y0, l2 = dx * dx + dy * dy;
+                if (l2 <= 0) {
+                    continue;
+                }
+                for (Enemy& enemy : enemies) {
+                    if (enemy.dead || dormant(enemy)) {
+                        continue;
+                    }
+                    const double t = ((enemy.x - leg.x0) * dx + (enemy.y - leg.y0) * dy) / l2;
+                    if (t < 0 || t >= 1) {
+                        continue;   // (the foot of the perpendicular is on another leg, or the round never got that far)
+                    }
+                    const double d = std::hypot(enemy.x - (leg.x0 + t * dx), enemy.y - (leg.y0 + t * dy));
+                    const double amount = suppression::enemyFromMiss(d, enemy.personality);
+                    if (amount <= 0) {
+                        continue;
+                    }
+                    // Only a round that passes through his air: not one that went past on the far side of a wall, and
+                    // not one fired well above or below him.
+                    if (std::fabs(bullet.height01 - standZ(enemy) - 0.52) > 0.8
+                            || !sightLos(leg.x0 + t * dx, leg.y0 + t * dy, enemy.x, enemy.y, 0.5)) {
+                        continue;
+                    }
+                    enemy.underFire = suppression::add(enemy.underFire, amount);
+                    enemy.reaction = std::max(enemy.reaction, std::min(enemy.reaction + bal::ENEMY_SUPPRESS_FLINCH * amount / bal::SUPPRESS_PER_ROUND,
+                                                                       bal::ENEMY_SUPPRESS_FLINCH_MAX));
+                }
+            }
+        }
         // A soldier on a flight of stairs (between floors: a Transit, drawn on the treads) can be shot there too.
         if (!hit) {
             const bool clamped = std::fabs(bullet.height01 - 0.05) < 1e-4 || std::fabs(bullet.height01) >= 1.1999;

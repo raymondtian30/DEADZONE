@@ -117,6 +117,7 @@ void Game::simulateEnemies(double dt) {
         e.waitT -= dt;
         e.repositionT -= dt;
         e.blindT = std::max(0.0, e.blindT - dt);
+        e.underFire = suppression::decay(e.underFire, dt);
 
         const AwareState before = e.aw.state;
         perceive(e, dt);
@@ -346,7 +347,7 @@ void Game::perceive(Enemy& e, double dt) {
         double base = e.tactic == Tactic::Ambush ? bal::REACTION_AMBUSH
                 : alert ? bal::REACTION_ALERT
                 : bal::REACTION_UNAWARE;
-        e.reaction = base * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3);
+        e.reaction = base * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3) * suppression::enemyReactionScale(e.underFire);
     }
     e.visibleFor += dt;
     e.reaction -= dt;
@@ -717,6 +718,27 @@ void Game::thinkCombat(Enemy& e) {
         }
         e.focus = e.lkp;
         e.hasFocus = !e.canSee && e.hasLkp;
+        return;
+    }
+    // Pinned by your rounds cracking past him: he stops advancing, ducks into cover (or, with none near, holds
+    // still) and fights from there until it fades.
+    if (suppression::pinned(e.underFire) && (e.canSee || e.hasLkp)) {
+        const Vec2 threat = e.canSee ? Vec2{player.x, player.y} : e.lkp;
+        if (e.tactic != Tactic::Cover) {
+            setTactic(e, Tactic::Cover);
+            Vec2 spot;
+            const double want = e.prof().preferredRange;
+            if (coverSpot(e, threat, want * 0.4, want * 1.5, spot)) {
+                setGoal(e, spot, 4);
+            } else {
+                clearGoal(e);
+            }
+        }
+        if (!e.hasGoal) {
+            e.gait = 0;
+        }
+        e.focus = threat;
+        e.hasFocus = !e.canSee;
         return;
     }
     if (!e.canSee) {
@@ -1140,7 +1162,7 @@ void Game::enemyWeapon(Enemy& e, double dt) {
             if (e.aimT >= bal::SNIPER_AIM_TIME) {
                 const double spread = bal::AIM_SPREAD * e.prof().aim * st.aim
                         * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED)
-                        * (e.flash > 0 ? 2.2 : 1.0);
+                        * (e.flash > 0 ? 2.2 : 1.0) * suppression::enemySpreadScale(e.underFire);
                 fireEnemyShot(e, p, spread);
                 e.aimT = 0;
                 e.shotT = bal::SNIPER_CYCLE;
@@ -1163,11 +1185,12 @@ void Game::enemyWeapon(Enemy& e, double dt) {
                     * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED)
                     * (d > 900 ? 1.3 : 1.0)
                     * (1.0 + std::min(d, 2400.0) / 4800.0)                             // accuracy fades smoothly with range
-                    * (e.flash > 0 || e.stun > 0 ? 2.2 : 1.0);   // flinching from a hit
+                    * (e.flash > 0 || e.stun > 0 ? 2.2 : 1.0)    // flinching from a hit
+                    * suppression::enemySpreadScale(e.underFire);   // head down under your fire
             fireEnemyShot(e, p, spread);
             e.burstLeft--;
             e.shotT = e.burstLeft > 0 ? bal::SHOT_INTERVAL * st.shotInterval * (0.9 + rand.nextDouble() * 0.3)
-                    : st.pauseMin + rand.nextDouble() * (st.pauseMax - st.pauseMin);
+                    : (st.pauseMin + rand.nextDouble() * (st.pauseMax - st.pauseMin)) * suppression::enemyPauseScale(e.underFire);
         }
         return;
     }

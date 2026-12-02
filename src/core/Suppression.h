@@ -43,4 +43,28 @@ inline Look look(double value) {
 
 inline bool muffles(double value) { return value >= bal::SUPPRESS_MUFFLE_AT; }
 
+// ---- the same on a soldier: your rounds cracking past him (his value lives on Enemy::underFire) ----
+
+// How much a soldier's nerve holds: >1 rattles easily, <1 is steadier. The sentry is the steadiest.
+inline double enemyRattle(bal::Personality p) {
+    switch (p) {
+        case bal::Personality::Sentry: return 0.5;
+        case bal::Personality::Aggressive: return 0.85;
+        case bal::Personality::Cautious: return 1.25;
+        case bal::Personality::Flanker: return 1.0;
+    }
+    return 1.0;
+}
+
+// What one of your rounds adds to a soldier it passes `dist` units from.
+inline double enemyFromMiss(double dist, bal::Personality p) { return fromMiss(dist) * enemyRattle(p); }
+
+// Multiplier on his spread, on the pause between his bursts, and on his reaction to a fresh sighting.
+inline double enemySpreadScale(double value) { return 1.0 + bal::ENEMY_SUPPRESS_SPREAD * std::max(0.0, std::min(1.0, value)); }
+inline double enemyPauseScale(double value) { return 1.0 + bal::ENEMY_SUPPRESS_PAUSE * std::max(0.0, std::min(1.0, value)); }
+inline double enemyReactionScale(double value) { return 1.0 + bal::ENEMY_SUPPRESS_REACTION * std::max(0.0, std::min(1.0, value)); }
+
+// Pinned down: he takes cover (or holds still) instead of advancing.
+inline bool pinned(double value) { return value >= bal::ENEMY_SUPPRESS_COVER_AT; }
+
 } // namespace suppression
