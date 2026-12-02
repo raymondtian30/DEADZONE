@@ -116,6 +116,8 @@ void Game::resetRound() {
     eyeStepOffset_ = 0;
     landDip_ = landdip::Dip();
     landSlowT_ = landSlowLen_ = jumpCooldownT_ = 0;
+    recoilPitch = recoilYawV = climbed = climbedYaw = 0;   // a burst cut short by death owes nothing to the next round
+    sinceShot = 1.0;
     scopeStep = 0;
     stairRise = 0;
     stairTread = stairDip = 0;

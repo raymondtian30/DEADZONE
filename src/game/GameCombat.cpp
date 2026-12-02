@@ -1272,8 +1272,14 @@ void Game::updateGame(double dt) {
     // actually shown (it blends hip to ADS and follows a scope's power step and the LPVO's setting) (#172).
     double sensScale = std::tan(viewFov() / 2) / std::tan(FOV / 2);
     sensScale *= settings_.mouseSens * (1.0 + ads01 * (settings_.aimSens - 1.0));
-    player.angle += look * MOUSE_SENS * sensScale;
-    player.pitch += (settings_.invertY ? pitchMove : -pitchMove) * MOUSE_Y_SENS * sensScale;
+    const double lookTurn = look * MOUSE_SENS * sensScale;
+    const double lookPitch = (settings_.invertY ? pitchMove : -pitchMove) * MOUSE_Y_SENS * sensScale;
+    player.angle += lookTurn;
+    player.pitch += lookPitch;
+    // What you did with the mouse is yours: pulling down against the climb (or choosing a new aim) uses up the
+    // recovery still owed, so a well-controlled burst is not dragged below the target afterwards (#122).
+    climbed = std::max(0.0, climbed - std::fabs(lookPitch));
+    climbedYaw = climbedYaw > 0 ? std::max(0.0, climbedYaw - std::fabs(lookTurn)) : std::min(0.0, climbedYaw + std::fabs(lookTurn));
     player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch));
 
     // Mouse flick adds a touch of gun sway (decays below).
@@ -3600,6 +3606,7 @@ void Game::updateViewmodel(double dt) {
     player.pitch += recoilPitch * dt * 2.0;
     climbed += recoilPitch * dt * 2.0;
     player.angle += recoilYawV * dt * 2.0;
+    climbedYaw += recoilYawV * dt * 2.0;
     recoilYawV *= std::max(0.0, 1 - dt * 7);
     // Let go of the trigger and the muzzle settles part of the way back down.
     sinceShot += dt;
@@ -3607,6 +3614,12 @@ void Game::updateViewmodel(double dt) {
         const double back = std::min(climbed, climbed * dt * 1.8 + dt * 0.01);
         player.pitch -= back * 0.6;
         climbed -= back;
+    }
+    if (sinceShot > 0.3 && climbedYaw != 0) {   // and the sideways kick drifts back the same way
+        const double m = std::fabs(climbedYaw);
+        const double back = std::min(m, m * dt * 1.8 + dt * 0.01) * (climbedYaw > 0 ? 1.0 : -1.0);
+        player.angle -= back * 0.6;
+        climbedYaw -= back;
     }
     player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch));
     slideKick = std::max(0.0, slideKick - dt * 5);
