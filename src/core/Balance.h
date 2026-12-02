@@ -292,6 +292,13 @@ inline constexpr double SUPPRESS_TUNNEL = 0.4;        // lens vignette closing i
 inline constexpr double SUPPRESS_DESAT = 0.15;        // colour lost at full suppression
 inline constexpr double SUPPRESS_MUFFLE_AT = 0.45;    // above this, sounds from the world come through the low-passed copy
 inline constexpr double SUPPRESS_MUFFLE_VOLUME = 0.85; // and a little quieter
+// Enemy suppression (core/Suppression.h): your rounds cracking past a soldier rattle him the same way.
+inline constexpr double ENEMY_SUPPRESS_SPREAD = 1.2;      // extra spread at full suppression (x2.2)
+inline constexpr double ENEMY_SUPPRESS_PAUSE = 1.0;       // longer pause between bursts at full suppression (x2)
+inline constexpr double ENEMY_SUPPRESS_REACTION = 0.8;    // longer reaction to a fresh sighting at full suppression
+inline constexpr double ENEMY_SUPPRESS_FLINCH = 0.35;     // s added to a running reaction by a full point-blank round
+inline constexpr double ENEMY_SUPPRESS_FLINCH_MAX = 0.7;   // s: his reaction is never pushed past this
+inline constexpr double ENEMY_SUPPRESS_COVER_AT = 0.5;    // at or above this he ducks into cover (or holds still) and stops advancing
 inline constexpr double INSPECT_TIME = 4.2;   // seconds the H gun inspection takes
 inline constexpr double AMMO_CHECK_TIME = 2.4;   // seconds the T ammo check takes (magazine out and back, a glance at the pouches)
 // Bolt action (the M24): after each shot the bolt is lifted, drawn back (the case flies out), pushed home and turned
