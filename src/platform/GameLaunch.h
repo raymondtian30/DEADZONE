@@ -34,7 +34,7 @@ inline bool worldStandsStill(Screen s, Screen settingsFrom) {
 }
 // Settings that change the game's picture (and so need it drawn again behind the menu).
 inline bool settingsChangePicture(const settings::Settings& a, const settings::Settings& b) {
-    return a.lens != b.lens || a.hud != b.hud || a.gore != b.gore || a.flashColor != b.flashColor
+    return a.lens != b.lens || a.hud != b.hud || a.colorblind != b.colorblind || a.gore != b.gore || a.flashColor != b.flashColor
         || a.flashStrength != b.flashStrength || a.lightning != b.lightning;
 }
 

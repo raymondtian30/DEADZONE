@@ -25,6 +25,10 @@ const char* hudName(int h);
 enum Smoothing { SMOOTH_AUTO = 0, SMOOTH_HIGH, SMOOTH_OFF, SMOOTH_COUNT };
 const char* smoothingName(int s);
 
+// Colour blind palette of the stealth HUD (core/StatusPalette.h). Every state also has a non-colour cue.
+enum ColorBlind { CB_OFF = 0, CB_PROTANOPIA, CB_DEUTERANOPIA, CB_TRITANOPIA, CB_COUNT };
+const char* colorBlindName(int c);
+
 const char* flashColorName(int c);
 const char* lightningName(int l);
 RGBA flashColorRgb(int c);
@@ -64,6 +68,7 @@ struct Settings {
     int smoothing = SMOOTH_AUTO;
     int lens = lens::LENS_FULL;  // the view through a visor / body camera (core/Lens.h): OFF, SUBTLE or FULL
     int hud = HUD_REALISTIC;
+    int colorblind = CB_OFF;     // palette of the noise meter, alert chip and minimap marks
     bool classicHud() const { return hud == HUD_CLASSIC; }
 
     int keys[ACTION_COUNT];

@@ -2469,7 +2469,7 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SMOOTH, R_LENS, R_HUD, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2485,19 +2485,20 @@ const SettingsRow kRows[R_COUNT] = {
     {"EDGE SMOOTHING", RowKind::Choice, settings::SMOOTH_COUNT, 2},
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
+    {"COLOR BLIND PALETTE", RowKind::Choice, settings::CB_COUNT, 2},
 };
 
 constexpr double kPanelW = 760;
 constexpr double kPanelX = (WIDTH - kPanelW) / 2.0;
 constexpr double kPanelY = 56;
-constexpr double kSetRowH = 36;
+constexpr double kSetRowH = 32;
 constexpr double kControlX = kPanelX + 300;
 constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
 constexpr double kTrackW = kControlW - 84;        // room for the value text
 constexpr double kSettingsButtonY = 712;
 
 double rowY(int i) {
-    return 142 + i * 35 + kRows[i].section * 28;
+    return 142 + i * 33 + kRows[i].section * 28;
 }
 
 double sliderMin(int row) {
@@ -2546,6 +2547,7 @@ int choiceValue(const Settings& s, int row) {
         case R_SMOOTH: return s.smoothing;
         case R_LENS: return s.lens;
         case R_HUD: return s.hud;
+        case R_COLORBLIND: return s.colorblind;
         default: return s.lightning;
     }
 }
@@ -2557,6 +2559,7 @@ void setChoice(Settings& s, int row, int v) {
         case R_SMOOTH: s.smoothing = v; break;
         case R_LENS: s.lens = v; break;
         case R_HUD: s.hud = v; break;
+        case R_COLORBLIND: s.colorblind = v; break;
         default: s.lightning = v; break;
     }
     s.clamp();
@@ -2567,6 +2570,7 @@ const char* choiceName(int row, int i) {
     if (row == R_SMOOTH) return settings::smoothingName(i);
     if (row == R_LENS) return lens::modeName(i);
     if (row == R_HUD) return settings::hudName(i);
+    if (row == R_COLORBLIND) return settings::colorBlindName(i);
     return settings::lightningName(i);
 }
 
@@ -2737,7 +2741,7 @@ MenuAction SettingsMenu::update(Settings& s) {
                          before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
                          before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.lightning != s.lightning || before.gore != s.gore ||
                          before.smoothing != s.smoothing || before.lens != s.lens ||
-                         before.hud != s.hud;
+                         before.hud != s.hud || before.colorblind != s.colorblind;
     return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
 }
 
@@ -2776,7 +2780,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         }
         g.setFont(15, true);
         g.setColor(hot ? pal::White : RGBA(255, 255, 255, 200));
-        g.drawString(kRows[i].label, kPanelX + 36, y + 24);
+        g.drawString(kRows[i].label, kPanelX + 36, y + 22);
 
         if (kRows[i].kind == RowKind::Slider) {
             const double t = sliderNorm(s, i);
@@ -2789,7 +2793,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
             g.fillOval(kControlX + kTrackW * t - 9, ty - 9, 18, 18);
             g.setFont(15, true);
             g.setColor(hot ? kGold : pal::White);
-            rightAligned(g, sliderText(s, i), kControlX + kControlW, y + 24);
+            rightAligned(g, sliderText(s, i), kControlX + kControlW, y + 22);
         } else {
             const int n = kRows[i].options;
             const int cur = choiceValue(s, i);
@@ -2801,7 +2805,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
                 g.fillRoundRect(x, y, w, kSetRowH, 18, 18);
                 g.setFont(12, true);
                 g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
-                std::string name = choiceName(i, k);
+                std::string name = textfit::fit(choiceName(i, k), w - 12, [&g](const std::string& t) { return static_cast<double>(g.stringWidth(t)); });
                 double tx = x + w / 2.0;
                 if (i == R_FLASH_COLOR) {
                     // A swatch of the colour in front of its name.
@@ -2813,9 +2817,9 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
                     g.setColor(sel ? RGBA(20, 18, 12, 180) : RGBA(255, 255, 255, 120));
                     g.drawOval(sx, y + kSetRowH / 2.0 - 7, 14, 14);
                     g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
-                    g.drawString(name, sx + 20, y + 23);
+                    g.drawString(name, sx + 20, y + 21);
                 } else {
-                    centered(g, name, tx, y + 23);
+                    centered(g, name, tx, y + 21);
                 }
             }
         }
