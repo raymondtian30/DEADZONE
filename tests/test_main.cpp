@@ -6205,9 +6205,10 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     t.placePlayer(ex.x, ex.y, 0);
     t.run(0.3);
     CHECK(t.missionDone());
-    CHECK(t.money() == money0 + 150 + 300 + 450 + 500);
+    const int gradeBonus = t.game.missionStats().money[prog::MONEY_GRADE];   // S or A pays on top
+    CHECK(t.money() == money0 + 150 + 300 + 450 + 500 + gradeBonus);
     t.run(1.0);
-    CHECK(t.money() == money0 + 150 + 300 + 450 + 500);                 // paid once
+    CHECK(t.money() == money0 + 150 + 300 + 450 + 500 + gradeBonus);                 // paid once
 }
 
 TEST(a_sealed_gate_cannot_be_opened_picked_or_kicked) {
@@ -14788,6 +14789,73 @@ TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) 
     // A new level starts the count again.
     t.game.newLevel(7);
     CHECK(t.game.missionStats().moneyTotal() == 0 && t.game.missionStats().xp == 0 && !t.game.debriefReady());
+}
+
+TEST(the_mission_grade_follows_stealth_accuracy_precision_and_speed) {
+    prog::GradeInput g;
+    g.won = true;
+    g.kills = 8; g.headshots = 8; g.undetectedKills = 8;
+    g.shotsFired = 40; g.shotsHit = 30;
+    g.time = 300;
+    prog::MissionGrade r = prog::gradeMission(g);
+    CHECK_MSG(r.score == 100 && r.grade == prog::GRADE_S, "ghost score %d", r.score);   // a ghost extraction
+    CHECK(std::string(prog::gradeName(r.grade)) == "S" && prog::gradeBonus(prog::GRADE_S) == bal::GRADE_BONUS_S);
+    CHECK(prog::gradeBonus(prog::GRADE_A) == bal::GRADE_BONUS_A && prog::gradeBonus(prog::GRADE_B) == 0);
+    // Nothing fired, nothing killed: still full marks for those parts.
+    prog::GradeInput quiet;
+    quiet.won = true;
+    CHECK(prog::gradeMission(quiet).grade == prog::GRADE_S);
+    // Each detection costs; the raid alarm voids the stealth part.
+    g.detections = 1;
+    r = prog::gradeMission(g);
+    CHECK_MSG(r.stealth == bal::GRADE_STEALTH_MAX - bal::GRADE_DETECTION_COST && r.score == 92 && r.grade == prog::GRADE_S, "score %d", r.score);
+    g.detections = 3;
+    CHECK(prog::gradeMission(g).grade == prog::GRADE_A);   // 76
+    g.raid = true;
+    r = prog::gradeMission(g);
+    CHECK(r.stealth == 0 && r.score == 70 && r.grade == prog::GRADE_B);
+    // Slow and wild: three times the par time gives no speed points; poor accuracy gives few.
+    g.time = bal::GRADE_PAR_TIME * 3;
+    g.shotsHit = 4;
+    r = prog::gradeMission(g);
+    CHECK(r.speed == 0 && r.accuracy < 5);
+    // Boundaries of the letters.
+    const int cuts[4] = {bal::GRADE_MIN_S, bal::GRADE_MIN_A, bal::GRADE_MIN_B, bal::GRADE_MIN_C};
+    CHECK(cuts[0] > cuts[1] && cuts[1] > cuts[2] && cuts[2] > cuts[3]);
+    // A loud failed run is a D whatever else it scored, and the parts are still reported.
+    prog::GradeInput loud;
+    loud.won = false;
+    loud.raid = true; loud.detections = 9;
+    loud.kills = 12; loud.headshots = 0; loud.undetectedKills = 0;
+    loud.shotsFired = 300; loud.shotsHit = 30;
+    loud.time = 1500;
+    r = prog::gradeMission(loud);
+    CHECK(r.grade == prog::GRADE_D && r.base == 0 && r.stealth == 0);
+    loud.won = true;
+    CHECK(prog::gradeMission(loud).grade == prog::GRADE_D);   // and even won, that mess is a D (score < 45)
+}
+
+TEST(extraction_fixes_the_grade_and_pays_its_bonus_in_the_money_breakdown) {
+    GameTest t(7, 2, true);
+    const int money0 = t.money();
+    for (int s = 0; s < 3; s++) {
+        t.killStage(s);
+        t.run(0.2);
+    }
+    const Vec2 ex = t.extraction();
+    t.placePlayer(ex.x, ex.y, 0);
+    t.run(0.3);
+    CHECK(t.missionDone());
+    const prog::MissionStats& m = t.game.missionStats();
+    CHECK(m.graded);
+    CHECK(m.money[prog::MONEY_GRADE] == prog::gradeBonus(m.grade.grade));
+    CHECK(m.moneyTotal() == t.money() - money0);
+    t.run(bal::DEBRIEF_DELAY_WIN + 1);
+    CHECK(t.game.debrief().grade.grade == m.grade.grade && t.game.debrief().grade.score == m.grade.score);
+    // Dying is a D with no bonus.
+    GameTest u(7, 2, true);
+    u.game.forceMissionEnd(false);
+    CHECK(u.game.debrief().grade.grade == prog::GRADE_D && u.game.missionStats().money[prog::MONEY_GRADE] == 0);
 }
 
 TEST(the_debrief_opens_a_moment_after_death) {

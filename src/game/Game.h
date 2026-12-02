@@ -587,6 +587,7 @@ public:
         double time = 0;             // seconds alive this mission
         int kills = 0, shotsFired = 0, shotsHit = 0;
         prog::MissionStats mission;
+        prog::MissionGrade grade;    // the letter and the points behind it
         int xpAfter = 0;             // the profile's experience now
     };
     // True once the mission is won (bal::DEBRIEF_DELAY_WIN seconds ago) or the player is dead (DEBRIEF_DELAY_DEAD).
@@ -594,6 +595,7 @@ public:
         return (missionDone && endT_ >= bal::DEBRIEF_DELAY_WIN) || (player.health <= 0 && endT_ >= bal::DEBRIEF_DELAY_DEAD);
     }
     Debrief debrief() const;
+    prog::MissionGrade gradeNow() const;   // the grade of the mission as it stands (fixed at extraction in the debrief)
     const prog::MissionStats& missionStats() const { return mission_; }
     int playedLayout() const { return playedLayout_; }   // the layout of the map in play (resolved when random)
     // Screenshots and tests: end the mission now, won or dead, with the debrief due at once.
