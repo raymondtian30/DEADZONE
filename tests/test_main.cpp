@@ -16841,3 +16841,24 @@ TEST(enemy_roles_use_their_own_recorded_reports) {
     CHECK(gunClassForEnemy(EnemyType::MachineGunner) == GunClass::Lmg);
     CHECK(gunClassForEnemy(EnemyType::Sniper) == GunClass::Sniper);
 }
+
+TEST(mouse_look_applies_immediately_unless_smoothing_is_enabled) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.look(20, 0);
+    t.run(1.0 / 60, {});
+    const double full = 20 * cfg::MOUSE_SENS * t.game.settings().mouseSens;
+    CHECK(std::fabs(t.player().angle - full) < 1e-8);
+    t.run(1.0 / 60, {});
+    CHECK(std::fabs(t.player().angle - full) < 1e-8);
+    auto s = t.game.settings();
+    s.mouseSmoothing = true;
+    t.game.setSettings(s);
+    t.look(20, 0);
+    t.run(1.0 / 60, {});
+    CHECK(t.player().angle > full && t.player().angle < 2 * full);
+    const double first = t.player().angle;
+    t.run(1.0 / 60, {});
+    CHECK(t.player().angle > first);
+}

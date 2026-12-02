@@ -58,6 +58,7 @@ struct Settings {
     double mouseSens = 1.0;     // multiplier on the base look speed
     double aimSens = 1.0;       // extra multiplier while aiming down sights
     bool invertY = false;
+    bool mouseSmoothing = false;
     double masterVolume = 1.0;  // everything
     double weatherVolume = 1.0; // rain and thunder
     int flashColor = FLASH_WHITE;

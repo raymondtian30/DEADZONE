@@ -2472,12 +2472,13 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MOUSE_SMOOTH, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
     {"AIM SENSITIVITY", RowKind::Slider, 0, 0},
     {"INVERT Y AXIS", RowKind::Choice, 2, 0},
+    {"MOUSE SMOOTHING", RowKind::Choice, 2, 0},
     {"MASTER VOLUME", RowKind::Slider, 0, 1},
     {"RAIN AND THUNDER", RowKind::Slider, 0, 1},
     {"FLASHBANG COLOR", RowKind::Choice, settings::FLASH_COLOR_COUNT, 2},
@@ -2494,14 +2495,14 @@ const SettingsRow kRows[R_COUNT] = {
 constexpr double kPanelW = 760;
 constexpr double kPanelX = (WIDTH - kPanelW) / 2.0;
 constexpr double kPanelY = 56;
-constexpr double kSetRowH = 32;
+constexpr double kSetRowH = 30;
 constexpr double kControlX = kPanelX + 300;
 constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
 constexpr double kTrackW = kControlW - 84;        // room for the value text
 constexpr double kSettingsButtonY = 712;
 
 double rowY(int i) {
-    return 142 + i * 33 + kRows[i].section * 28;
+    return 142 + i * 31 + kRows[i].section * 28;
 }
 
 double sliderMin(int row) {
@@ -2544,6 +2545,7 @@ std::string sliderText(const Settings& s, int row) {
 
 int choiceValue(const Settings& s, int row) {
     switch (row) {
+        case R_MOUSE_SMOOTH: return s.mouseSmoothing;
         case R_INVERT: return s.invertY ? 1 : 0;
         case R_GORE: return s.gore ? 1 : 0;
         case R_FLASH_COLOR: return s.flashColor;
@@ -2556,6 +2558,7 @@ int choiceValue(const Settings& s, int row) {
 }
 void setChoice(Settings& s, int row, int v) {
     switch (row) {
+        case R_MOUSE_SMOOTH: s.mouseSmoothing = v != 0; break;
         case R_INVERT: s.invertY = v != 0; break;
         case R_GORE: s.gore = v != 0; break;
         case R_FLASH_COLOR: s.flashColor = v; break;
@@ -2568,7 +2571,7 @@ void setChoice(Settings& s, int row, int v) {
     s.clamp();
 }
 const char* choiceName(int row, int i) {
-    if (row == R_INVERT || row == R_GORE) return i ? "ON" : "OFF";
+    if (row == R_INVERT || row == R_MOUSE_SMOOTH || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
     if (row == R_SMOOTH) return settings::smoothingName(i);
     if (row == R_LENS) return lens::modeName(i);
@@ -2653,7 +2656,7 @@ std::string keyName(int code) {
 
 int SettingsMenu::rowAt(double mx, double my) const {
     for (int i = 0; i < R_COUNT; i++) {
-        if (inside(mx, my, kPanelX + 16, rowY(i) - 5, kPanelW - 32, kSetRowH + 10)) {
+        if (inside(mx, my, kPanelX + 16, rowY(i), kPanelW - 32, kSetRowH)) {
             return i;
         }
     }
@@ -2740,7 +2743,7 @@ MenuAction SettingsMenu::update(Settings& s) {
     }
 
     const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens ||
-                         before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
+                         before.mouseSmoothing != s.mouseSmoothing || before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
                          before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
                          before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.lightning != s.lightning || before.gore != s.gore ||
                          before.smoothing != s.smoothing || before.lens != s.lens ||
@@ -2779,7 +2782,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         const bool hot = i == focus_;
         if (hot) {
             g.setColor(RGBA(255, 255, 255, 16));
-            g.fillRoundRect(kPanelX + 16, y - 5, kPanelW - 32, kSetRowH + 10, 12, 12);
+            g.fillRoundRect(kPanelX + 16, y, kPanelW - 32, kSetRowH, 12, 12);
         }
         g.setFont(15, true);
         g.setColor(hot ? pal::White : RGBA(255, 255, 255, 200));

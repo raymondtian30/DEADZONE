@@ -1242,13 +1242,16 @@ void Game::updateGame(double dt) {
     pendingLook -= rawLook;
     pendingPitch -= rawPitch;
 
-    // Exponential filtering turns uneven mouse batches into continuous
-    // camera motion while keeping a fast 38 Hz response.
-    double aimSmooth = 1.0 - std::exp(-dt * 38.0);
-    filteredLook += (rawLook - filteredLook) * aimSmooth;
-    filteredPitch += (rawPitch - filteredPitch) * aimSmooth;
-    double look = filteredLook;
-    double pitchMove = filteredPitch;
+    double look = rawLook, pitchMove = rawPitch;
+    if (settings_.mouseSmoothing) {
+        const double blend = 1.0 - std::exp(-dt * 38.0);
+        filteredLook += (rawLook - filteredLook) * blend;
+        filteredPitch += (rawPitch - filteredPitch) * blend;
+        look = filteredLook;
+        pitchMove = filteredPitch;
+    } else {
+        filteredLook = filteredPitch = 0;
+    }
 
     // Aiming turns as much slower as the picture is zoomed: the ratio of the tangents of the half views, from the view
     // actually shown (it blends hip to ADS and follows a scope's power step and the LPVO's setting) (#172).
