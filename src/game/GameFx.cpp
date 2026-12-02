@@ -261,7 +261,7 @@ void Game::lockSound(bool opened) {
 void Game::enemyShotSound(const Enemy& enemy) {
     double d = std::hypot(enemy.x - player.x, enemy.y - player.y);
     bool far = d > bal::FAR_GUNFIRE_AT || !los(player.x, player.y, enemy.x, enemy.y);
-    if (gunReport(GunClass::Rifle, enemy.x, enemy.y, true, (far ? 0.95 : 0.8) * bal::GUNSHOT_VOLUME,
+    if (gunReport(gunClassForEnemy(enemy.type), enemy.x, enemy.y, true, (far ? 0.95 : 0.8) * bal::GUNSHOT_VOLUME,
                   0.94 + fxRand.nextDouble() * 0.12, far)) {
         return;
     }

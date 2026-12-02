@@ -16835,3 +16835,9 @@ TEST(landing_nods_the_view_down_scaled_by_the_hit_flinch_comfort_setting) {
     CHECK(nod(1.0) < -0.001);
     CHECK(nod(0.0) == 0);
 }
+
+TEST(enemy_roles_use_their_own_recorded_reports) {
+    CHECK(gunClassForEnemy(EnemyType::Rifleman) == GunClass::Rifle);
+    CHECK(gunClassForEnemy(EnemyType::MachineGunner) == GunClass::Lmg);
+    CHECK(gunClassForEnemy(EnemyType::Sniper) == GunClass::Sniper);
+}
