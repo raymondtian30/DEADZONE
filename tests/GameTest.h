@@ -154,6 +154,17 @@ struct GameTest {
         }
         return false;
     }
+    // Change floor by the first flight off this floor, walked (seamless) or by a teleporting exit.
+    bool changeFloorByFirstFlight(bool seamless) {
+        for (const Stair& st : game.stairs) {
+            if (st.toLevel >= 0 && st.toLevel != game.curLevel && static_cast<size_t>(st.toLevel) < game.levels.size()) {
+                game.switchLevel(st.toLevel, st.arrive, seamless);
+                return true;
+            }
+        }
+        return false;
+    }
+    double& eyeStepOffset() { return game.eyeStepOffset_; }
     // Doors, cars and bullet holes as the Metal build receives them each frame (Game::syncDynamicMesh).
     void syncDynamicMeshInto(w3d::MeshData& out, bool sprites = false) {
         struct Sink final : w3d::WorldMeshSink {
