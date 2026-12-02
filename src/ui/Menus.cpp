@@ -243,7 +243,7 @@ constexpr double kPrimY = 178;
 constexpr double kSecY = 480;
 constexpr double kUtilY = 178, kUtilH = 68, kUtilStep = 72;   // five cards above the melee row
 // Supplies under the stat bars: backpack, medkits, spare magazines, ammo boxes, then a summary line.
-constexpr double kPackY = 512, kMedkitY = 536, kMagY = 560, kBoxY = 584, kSupplyInfoY = 612, kMedkitH = 22;
+constexpr double kPackY = 512, kMedkitY = 536, kMagY = 560, kBoxY = 584, kSupplyInfoY = 631, kMedkitH = 22;
 constexpr double kPackChipW = 72, kPackChipStep = 78;
 double stepGroupX(int slot) { return kColC + 130 + slot * 130; }
 // Hit boxes of a -/+ stepper: part 0 minus, 1 plus.
@@ -255,7 +255,7 @@ double suppChipX() { return kColL + kColLW - kSuppW; }
 double suppChipY(int slot) { return slot == 0 ? 152 : kSecY - 28; }
 constexpr double kMeleeY = 556, kMeleeH = 34, kMeleeStep = 38, kMeleeW = 161;   // two by two under the utilities
 // The "YOUR KIT" summary: under the centre panel only, so it never lies over the gun lists in the left column.
-constexpr double kKitX = kColC, kKitY = 636, kKitW = kColCW, kKitH = 54;
+constexpr double kKitX = kColC, kKitY = 666, kKitW = kColCW, kKitH = 54;
 
 // The gun lists scroll when there are more guns than fit: list 0 primaries, 1 secondaries, 2 the gunsmith's guns.
 // Each shows rows from its top down to its bottom (pixels); rows outside are not drawn or clicked.
@@ -1826,7 +1826,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
 
     // ---- centre: details of the focused weapon ----
     const WeaponDef& wd = def(focus);
-    panel(g, kColC, 160, kColCW, 464, 16, 190);
+    panel(g, kColC, 160, kColCW, 504, 16, 190);
     g.setFont(26, true);
     g.setColor(pal::White);
     centered(g, wd.name, kColC + kColCW / 2.0, 200);
@@ -1907,12 +1907,15 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
         char line[200];
         const int freeSlots = pack::slotsFree(kit_);
         const double kg = pack::weightKg(kit_);
-        std::snprintf(line, sizeof line, "SPACE %d/%d   LOAD %.1f KG   SPEED %d%%   MAG %d RND  BOX %d RND",
+        std::snprintf(line, sizeof line, "Pack space %d/%d     Weight %.1f kg     Speed %d%%",
                       pack::slotsUsed(kit_), pack::capacity(kit_.backpack), kg,
-                      static_cast<int>(pack::speedFactor(kg) * 100.0 + 0.5), ms0, pack::boxRounds(ms0));
+                      static_cast<int>(pack::speedFactor(kg) * 100.0 + 0.5));
         g.setFont(12, false);
         g.setColor(freeSlots <= 0 ? RGBA(255, 150, 90, 230) : RGBA(255, 255, 255, 150));
         centered(g, line, kColC + kColCW / 2.0, kSupplyInfoY);
+        std::snprintf(line, sizeof line, "Primary ammunition     %d rounds per mag     %d per box", ms0, pack::boxRounds(ms0));
+        g.setColor(RGBA(255, 255, 255, 150));
+        centered(g, line, kColC + kColCW / 2.0, kSupplyInfoY + 20);
     }
     // Details of the gun under the title: magazine, fire rate, suppressor.
     {
