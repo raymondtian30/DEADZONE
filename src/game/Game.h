@@ -1589,7 +1589,7 @@ private:
         int wall;
         bool blood = false;      // a blood splatter (gore setting), not a bullet hole
     };
-    std::vector<BulletHole> bulletHoles;   // drawn on the 3D world, oldest dropped first
+    std::vector<BulletHole> bulletHoles;   // drawn on the 3D world, oldest first (the oldest away from you is dropped)
     double gait = 0;   // the third-person body's leg phase (see gaitRate)
     double bobX = 0;
     double bobY = 0;

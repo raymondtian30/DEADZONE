@@ -2752,7 +2752,12 @@ void Game::addBulletHole(double x, double y, double height01, int wall, bool blo
     h.wall = best;
     h.blood = blood;
     if (bulletHoles.size() >= 400) {
-        bulletHoles.erase(bulletHoles.begin());
+        // Full: drop the oldest hole well away from you (enemy fire fills the list fast; the cover you hide behind
+        // keeps its marks, and a group of shots on a far wall keeps its newest); if all are near, the oldest.
+        auto drop = std::find_if(bulletHoles.begin(), bulletHoles.end(), [&](const BulletHole& h) {
+            return std::hypot(h.x - player.x, h.y - player.y) > bal::HOLE_KEEP_NEAR;
+        });
+        bulletHoles.erase(drop != bulletHoles.end() ? drop : bulletHoles.begin());
     }
     bulletHoles.push_back(h);
 }
@@ -3230,7 +3235,8 @@ void Game::updateProjectiles(double dt) {
         }
         for (const BulletPath::Struck& st : path.struck) {
             damageWall(st.wall, st.damage, st.x, st.y, true);
-            if (!holeCovered(path, st.x, st.y)) {
+            const bool restsHere = path.stopped && std::hypot(bullet.x - st.x, bullet.y - st.y) < 4;
+            if (!restsHere && !holeCovered(path, st.x, st.y)) {   // the stopped round's decal is made below
                 addBulletHole(st.x, st.y, st.h01, st.wall);
             }
         }
@@ -3277,9 +3283,14 @@ void Game::updateProjectiles(double dt) {
             }
         }
         if (!hitsPlayer && path.stopped) {
+            // Enemy fire chews up cover the same as yours: a hole and a spray of chips where it struck (#128).
             if (!bullet.flashed) {
-                impacts.emplace_back(bullet.x, bullet.y);
+                Impact wallImpact(bullet.x, bullet.y);
+                wallImpact.height01 = bullet.height01;
+                impacts.push_back(wallImpact);
             }
+            addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
+            createWallDebris(bullet.x, bullet.y, bullet.height01);
             continue;
         }
         if (hitsPlayer) {

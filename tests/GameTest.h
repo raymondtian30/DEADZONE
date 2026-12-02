@@ -744,6 +744,7 @@ struct GameTest {
     double grenadeFloorAt(double x, double y, double h) const { return game.grenadeFloor(x, y, h); }
     void addHole(double x, double y, double h01, int wall) { game.addBulletHole(x, y, h01, wall); }
     const std::vector<Game::BulletHole>& holes() const { return game.bulletHoles; }
+    std::vector<Game::BulletHole>& holesMut() { return game.bulletHoles; }
     size_t holesOn(int wall) const {
         size_t n = 0;
         for (const auto& h : game.bulletHoles) n += h.wall == wall;
