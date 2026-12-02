@@ -1625,7 +1625,9 @@ void Game::updatePlayerMovement(double moved, double dt) {
     if (player.stepAccum < 1) {
         return;
     }
-    player.stepAccum -= std::floor(player.stepAccum);
+    const int steps = static_cast<int>(std::floor(player.stepAccum));
+    if (steps % 2) player.alternateStep = !player.alternateStep;
+    player.stepAccum -= steps;
     player.stepSince = 0;
     if (bladeSneak()) {
         playerStepSound();   // you hear your own soft steps; nobody else does
@@ -3551,19 +3553,11 @@ void Game::updateViewmodel(double dt) {
         const double ahead = std::cos(player.angle) * velX + std::sin(player.angle) * velY;
         gait += dt * gaitRate(currentSpeed, run) * (ahead < -0.3 * currentSpeed ? -1 : 1);
     }
-    if (currentSpeed > 20) {
-        bob += dt * (5 + 9 * currentSpeed / std::max(1.0, player.speed));
-    } else {
-        bob *= 1 - ease60(dt, 6);
-    }
-
-    // Two-axis procedural gun motion: side-to-side sway, vertical bob,
-    // eased toward targets so it never snaps.
-    double amount = std::min(1.0, currentSpeed / bal::WALK_SPEED + 0.25);
-    double targetBobX = std::sin(bob) * 7 * amount;
-    double targetBobY = std::fabs(std::cos(bob)) * 5 * amount;
-    bobX += (targetBobX - bobX) * ease60(dt, 10);
-    bobY += (targetBobY - bobY) * ease60(dt, 10);
+    // A complete lateral sway spans two footfalls. The downward dip peaks as each step sounds.
+    const double phase = (player.stepAccum + (player.alternateStep ? 1 : 0)) * kPi;
+    const double amplitude = std::min(1.35, currentSpeed / bal::WALK_SPEED);
+    bobX = std::sin(phase) * 7 * amplitude;
+    bobY = std::fabs(std::cos(phase)) * 5 * amplitude;
     swayX *= 1 - ease60(dt, 6);
     swayY *= 1 - ease60(dt, 6);
 }

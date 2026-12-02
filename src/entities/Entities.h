@@ -43,6 +43,7 @@ struct Player {
     double crouchAmount = 0;
     bool sprinting = false;
     double lean = 0;
+    bool alternateStep = false;   // flips on each footfall for left-right sway
     double stepAccum = 0;     // step cycle as a phase, 0..1 of the current stride
     double stepSince = 0;     // distance walked since the last step
     double stepStopT = 0;     // seconds spent (nearly) stopped
