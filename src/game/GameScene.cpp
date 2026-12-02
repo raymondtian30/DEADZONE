@@ -8,6 +8,7 @@
 #include "gfx/Canvas.h"
 #include "gfx/WorldProjection.h"
 #include "game/WorldSprites.h"
+#include "ui/Menus.h"
 
 using namespace cfg;
 
@@ -1168,8 +1169,16 @@ void Game::drawDoorHintAt(Canvas& g, int idx, int screenX, int hintY) const {
     const Door& door = doors[idx];
     hintY = std::max(70, std::min(HEIGHT - 190, hintY));
     g.setFont(15, true);
-    const std::string hint = door.sealed ? "SEALED  -  CLEAR THE AREA" : door.barricaded ? "BARRICADED     F  KICK  (LOUD)" : door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
-                                         : "X  OPEN  (QUIET)     F  KICK  (LOUD)";
+    const std::string kick = keyName(settings_.keys[settings::ACT_KICK]) + "  KICK  (LOUD)";
+    std::string hint;
+    if (door.sealed) {
+        hint = "SEALED  -  CLEAR THE AREA";
+    } else if (door.barricaded) {
+        hint = "BARRICADED     " + kick;
+    } else {
+        hint = keyName(settings_.keys[settings::ACT_INTERACT]) +
+               (door.locked ? "  PICK LOCK  (QUIET)     " : "  OPEN  (QUIET)     ") + kick;
+    }
     int hw = g.stringWidth(hint);
     g.setColor(RGBA(0, 0, 0, 150));
     g.fillRoundRect(screenX - hw / 2 - 14, hintY, hw + 28, 28, 14, 14);
