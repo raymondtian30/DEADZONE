@@ -15673,7 +15673,7 @@ double yawFrom(GameTest& t, bool aim) {
     if (aim) t.setAds(1.0);
     t.run(0.3, in);   // settle
     const double a0 = t.player().angle;
-    t.look(20, 0);   // (one event: under MOUSE_EVENT_MAX)
+    t.look(20, 0);
     t.run(1.0, in);
     return t.player().angle - a0;
 }
@@ -16861,4 +16861,17 @@ TEST(mouse_look_applies_immediately_unless_smoothing_is_enabled) {
     const double first = t.player().angle;
     t.run(1.0 / 60, {});
     CHECK(t.player().angle > first);
+}
+
+TEST(fast_mouse_flick_preserves_the_entire_frames_rotation) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.look(150, 0);
+    t.look(50, 0);
+    t.run(1.0 / 60, {});
+    const double expected = 200 * cfg::MOUSE_SENS * t.game.settings().mouseSens;
+    CHECK(std::fabs(t.player().angle - expected) < 1e-8);
+    t.run(1.0 / 60, {});
+    CHECK(std::fabs(t.player().angle - expected) < 1e-8);
 }
