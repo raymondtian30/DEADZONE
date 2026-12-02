@@ -301,6 +301,8 @@ The large maps have a wall and a gate between each of their three sections, bigg
 
 ## Floors above and below
 
+The view eases up and down over kerbs and low ledges while your feet immediately follow the ground.
+
 Standing on a prop or jumping raises the view by the full height of your feet. Indoor ceilings limit the rise.
 
 Most maps have buildings with a **second floor**, a **basement**, or both. In **Town** every building is two storeys (and some have a basement too). Each is its own level: the building's footprint, a closed shell (so no way in except the stairs), rooms and doors (some locked), furniture or stored crates and drums, and its own garrison of two or three soldiers. Basements are dimmer and have no windows.
@@ -653,7 +655,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.25.4
+version 12.25.5
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

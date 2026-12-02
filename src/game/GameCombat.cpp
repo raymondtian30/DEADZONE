@@ -1401,7 +1401,9 @@ void Game::updateGame(double dt) {
     // The jump itself: a fall ends on the ground or on top of the prop underfoot, and walking off an edge drops you.
     {
         const double support = supportAt(player.x, player.y, 22);
+        eyeStepOffset_ *= std::exp(-14.0 * dt);
         if (player.jumpV == 0 && player.jumpH > support && player.jumpH <= support + bal::STEP_UP + 1e-6) {
+            eyeStepOffset_ = std::min(bal::STEP_UP, eyeStepOffset_ + player.jumpH - support);
             player.jumpH = support;   // walking down a low step: no fall, no landing
         } else if (player.jumpV > 0 || player.jumpH > support + 1e-6) {
             // Exact under constant gravity, so the arc (and the height you reach) is the same at any frame rate.
@@ -1446,6 +1448,9 @@ void Game::updateGame(double dt) {
                 }
             }
         } else if (player.jumpH < support && support > 0) {
+            if (support - player.jumpH <= bal::STEP_UP + 1e-6) {
+                eyeStepOffset_ = std::max(-bal::STEP_UP, eyeStepOffset_ + player.jumpH - support);
+            }
             player.jumpH = support;   // a prop moved under standing feet
         }
     }

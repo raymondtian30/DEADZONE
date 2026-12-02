@@ -16946,3 +16946,21 @@ TEST(elevated_feet_lift_the_eye_by_the_full_support_height) {
     t.player().jumpH = 0.62;
     CHECK(t.eyeFrac() < 1.0 && t.eyeFrac() > 0.9);
 }
+
+TEST(low_steps_ease_the_eye_up_and_down_while_feet_snap_to_support) {
+    GameTest t;
+    t.setMap({{1100, 700, 600, 600}}, {}, ZoneType::Street, {0.05f});
+    t.placePlayer(900, 1000, 0);
+    const double base = t.eyeFrac();
+    t.placePlayer(1200, 1000, 0);
+    t.run(1.0 / 60);
+    CHECK(std::fabs(t.player().jumpH - 0.05) < 1e-6);
+    CHECK(std::fabs(t.eyeFrac() - base) < 0.01);
+    t.run(0.25);
+    CHECK(std::fabs(t.eyeFrac() - base - 0.05) < 0.002);
+    t.placePlayer(900, 1000, 0);
+    t.run(1.0 / 60);
+    CHECK(t.player().jumpH == 0 && t.eyeFrac() > base + 0.04);
+    t.run(0.25);
+    CHECK(std::fabs(t.eyeFrac() - base) < 0.002);
+}

@@ -131,7 +131,7 @@ void Game::aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gu
 // down the sights the drop fades out so the sight stays on the crosshair through a jump.
 double Game::viewmodelDrop() const {
     const double air = std::max(0.0, player.jumpH - supportAt(player.x, player.y, 22));
-    return (player.crouchAmount * 0.05 + air * 0.12 + landDip_.d * bal::LAND_GUN_DROP) * (1.0 - ads01);
+    return (player.crouchAmount * 0.05 + (air - eyeStepOffset_) * 0.12 + landDip_.d * bal::LAND_GUN_DROP) * (1.0 - ads01);
 }
 
 m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
