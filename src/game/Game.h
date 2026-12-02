@@ -1571,7 +1571,6 @@ private:
     double climbed = 0;         // how far the muzzle has climbed since the burst began (partly pulled back after)
     double sinceShot = 9;       // seconds since the last round left the barrel
     int burstShots = 0;         // rounds in the current burst: recoil builds up
-    double bob = 0;
     double inspectT = -1;      // seconds into the gun inspection, -1 when not inspecting
     int inspectSlot = -1;
     bool aimLatched = false;   // B pressed: aiming until B again (see toggleAim)

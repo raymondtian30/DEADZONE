@@ -1089,6 +1089,7 @@ struct GameTest {
     std::vector<Door>& doors() { return game.doors; }
     std::vector<IRect>& walls() { return game.walls; }
     double meter() { return game.meterDb; }
+    double verticalBob() const { return game.bobY; }
     double planarSpeed() { return std::hypot(game.velX, game.velY); }
     // After changing walls(): the per-wall arrays follow the wall list (a wall added without them is plain
     // full-height concrete), then the map's caches are rebuilt.

@@ -16893,3 +16893,32 @@ TEST(movement_paces_follow_stance_after_acceleration) {
         CHECK(std::fabs(t.player().x - x - expected) < 0.1);
     }
 }
+
+TEST(weapon_bob_dips_on_footsteps_at_each_pace) {
+    for (int stance = 0; stance < 3; ++stance) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        InputState in;
+        in.forward = true;
+        in.sprint = stance == 1;
+        in.crouch = stance == 2;
+        t.run(1, in);
+        double previous = t.verticalBob(), prior = previous;
+        int lastPeak = -100, lastStep = -100, checked = 0;
+        for (int frame = 0; frame < 180; ++frame) {
+            const bool side = t.player().alternateStep;
+            t.run(1.0 / 60, in);
+            if (side != t.player().alternateStep) lastStep = frame;
+            const double now = t.verticalBob();
+            if (previous >= prior && previous > now) lastPeak = frame - 1;
+            if (frame >= 4 && frame == lastStep + 2) {
+                CHECK(std::abs(lastPeak - lastStep) <= 1);
+                ++checked;
+            }
+            prior = previous;
+            previous = now;
+        }
+        CHECK(checked >= 3);
+    }
+}
