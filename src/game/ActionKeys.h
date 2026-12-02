@@ -27,6 +27,7 @@ void handleActionKeys(Game& game, Pressed pressed, bool fireReleased) {
     if (pressed(ACT_AIM_TOGGLE)) game.toggleAim();
     if (pressed(ACT_INSPECT)) game.inspectGun();
     if (pressed(ACT_CHECK_AMMO)) game.checkAmmo();
+    if (pressed(ACT_RADIO)) game.radioKey();
     if (pressed(ACT_COMPASS)) game.toggleCompass();
     if (pressed(ACT_MAGNIFIER)) game.toggleMagnifier();   // flips a fitted magnifier in or out while aiming
     // ACT_MIRROR is held, not edge-triggered: see InputState::mirror.

@@ -1427,6 +1427,7 @@ void Game::updateGame(double dt) {
     simulateOtherFloors(dt);
     updateEnemies(dt);
     updateAlert(dt);
+    updateExtraction(dt);
     updateHeli(dt);
     updateCars(dt);
     updateStages(dt);

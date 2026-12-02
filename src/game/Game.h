@@ -56,6 +56,7 @@ struct GameOptions {
     bool enemies = true;
     bool traffic = true;      // cars drive the roads of the maps that have them
     bool classicRenderer = false;   // draw the world with the old CPU raycaster instead of the GPU 3D renderer
+    bool calledExtraction = true;   // the last section clear, you radio for the extraction helicopter and hold the LZ; off: just walk to the point (tests)
     bool reinforcements = true;     // a raid calls in the reinforcement helicopter (GameHeli.cpp)
     bool locks = false;             // rank locks (core/Progression.h): on for real play; off for tests, screenshots, --unlock-all
     bool profileReadOnly = false;   // --unlock-all: the profile is read but never written (nothing bought there is kept)
@@ -317,6 +318,7 @@ public:
         double heading = 0;          // where the nose points
         double health = 0;
         Vec2 hover;                  // where it hovers (or, when landing, sets down) to unload
+        bool friendly = false;       // the called extraction helicopter: not a target, never reinforces (see callExtraction)
         bool landing = false;        // it sets down on a helipad and the soldiers step out
         bool landed() const { return landing && z <= 8; }
         int cargo = 0;               // soldiers still aboard
@@ -332,6 +334,15 @@ public:
         bool active() const { return phase == Phase::Waiting || phase == Phase::Inbound || phase == Phase::Hover; }
         bool flying() const { return phase == Phase::Inbound || phase == Phase::Hover || phase == Phase::Leaving; }
     };
+    // ---- the called extraction (GameHeli.cpp) ----
+    // Once every section is clear, the radio key calls a friendly helicopter: after EXTRACT_DELAY it flies in and
+    // sets down on the extraction point (the LZ). Soldiers hear the rotor and come to look. It waits EXTRACT_WAIT
+    // seconds on the ground; reach it while it is down and the mission is complete. It cannot be shot down.
+    enum class Extract : uint8_t { Idle, Called, Inbound };   // Inbound: the bird is flying, landed or about to leave
+    Extract extractState() const { return extract_; }
+    double extractIn() const { return extractT_; }   // Called: seconds to go before it comes in
+    bool extractionAvailable() const;   // every section clear and the mission still running
+    void callExtraction();              // the radio key
     const Heli& heli() const { return heli_; }
     const std::vector<Vec2>& heliPads() const { return heliPads_; }
     // Soldiers aboard (or on a rope) who will join `stage`: they count toward the soldiers left there.
@@ -429,6 +440,7 @@ public:
     // Navigation (realistic UI system 5): K raises the left wrist and its compass; M (REALISTIC HUD) holds up a
     // handheld GPS with the map around you, north up, and the objective on its top line (GameNavigation.cpp).
     void toggleCompass();
+    void radioKey() { callExtraction(); }
     void updateNavigation(double dt);
     void drawWristCompass(Canvas& g) const;   // GameNavigationRender.cpp
     void drawGps(Canvas& g) const;   // GameNavigationRender.cpp
@@ -691,6 +703,7 @@ private:
     void drawObjectiveProps(Canvas& g) const;   // GameStagesRender.cpp
     void spawnStageEnemies();
     void updateStages(double dt);
+    void placeExtractionLz();
     void completeStage(int stage);
     // Drawn in GameStagesRender.cpp:
     void drawObjective(Canvas& g) const;
@@ -765,6 +778,11 @@ private:
     std::vector<Nest> nests;
     // ---- the reinforcement helicopter (GameHeli.cpp) ----
     Heli heli_;
+    Extract extract_ = Extract::Idle;
+    double extractT_ = 0;
+    double extractNoiseT_ = 0;
+    void updateExtraction(double dt);        // the call's delay, the bird's arrival, its rotor noise (GameHeli.cpp)
+    bool extractionReached() const;          // the old walk-in point, or (called extraction) the bird down and you at the LZ
     std::vector<Vec2> heliPads_;    // open ground it can set down on, picked once the map is built
     std::vector<int> heliCalled_;   // stages (and -1 for an open map) that have had their heli this round
     // ---- the compound's alert bar (GameActors.cpp) ----

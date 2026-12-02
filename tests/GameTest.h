@@ -10,11 +10,15 @@ struct GameTest {
     Audio audio;  // never initialised: every sound call is a silent no-op
     Game game;
 
+    static inline bool calledDefault = false;
+    std::string lzDebug() { const Vec2 e = game.extraction; return std::to_string(e.x) + "," + std::to_string(e.y) + " out=" + std::to_string(outdoor(game.zoneAt(e.x, e.y))) + " free=" + std::to_string(game.enemyFree(e.x, e.y, bal::HELI_PAD_CLEAR)) + " free150=" + std::to_string(game.enemyFree(e.x, e.y, 150)); }
+    bool lzOutdoor() { return outdoor(game.zoneAt(game.extraction.x, game.extraction.y)) && game.enemyFree(game.extraction.x, game.extraction.y, bal::HELI_SPOT_CLEAR); }
     static GameOptions options(int layout, uint64_t seed, bool enemies) {
         GameOptions o;
         o.layout = layout;
         o.seed = seed;
         o.enemies = enemies;
+        o.calledExtraction = calledDefault;   // the old walk-to-the-point extraction, unless a test turns it on (calledOn)
         o.reinforcements = false;   // no helicopter turning up in tests that are about something else (heliOn)
         return o;
     }
@@ -1104,6 +1108,7 @@ struct GameTest {
     EnemyType rollType(int stage) { return game.rollEnemyType(stage); }
     // The reinforcement helicopter.
     Game::Heli& heli() { return game.heli_; }
+    void calledOn(bool on) { game.options.calledExtraction = on; }
     void heliOn(bool on) { game.options.reinforcements = on; }
     const std::vector<int>& heliCalls() { return game.heliCalled_; }
     // The compound's alert bar.

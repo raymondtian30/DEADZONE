@@ -63,6 +63,7 @@ void Game::loadLevel(int layout) {
     buildMist();
     onMapBuilt();
     setupStages(level);
+    placeExtractionLz();
     buildNests();   // machine-gun nests (sandbags) on the ground floor, clear of doors, stairs and paths
     resetRound();
 }
@@ -86,6 +87,8 @@ void Game::onMapBuilt() {
 void Game::resetRound() {
     aimLatched = false;
     resetHeli();
+    extract_ = Extract::Idle;
+    extractT_ = extractNoiseT_ = 0;
     resetAlert();
     inspectT = -1;
     ammoCheckT = -1;

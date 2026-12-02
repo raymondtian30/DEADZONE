@@ -461,6 +461,12 @@ inline constexpr double HELI_BLAST_MULT = 2.0;     // explosions hurt it this mu
 inline constexpr double HELI_FALL_G = 420;         // units/s^2 when shot down
 inline constexpr double HELI_WRECK_RADIUS = 260;   // the crash only hurts what is this close
 inline constexpr double HELI_WRECK_DAMAGE = 120;
+// The called extraction helicopter (friendly; the enemy heli's model and flight, but it cannot be shot down).
+inline constexpr double EXTRACT_DELAY = 25;         // seconds from the radio call to the bird coming in
+inline constexpr double EXTRACT_LZ_RADIUS = 220;    // you must stand this close to the landing zone, with it on the ground
+inline constexpr double EXTRACT_WAIT = 50;          // seconds it waits on the ground before it gives up and leaves
+inline constexpr double NOISE_EXTRACT_HELI = 122;   // the rotor, heard at the landing zone from the call-in on (dB)
+inline constexpr double EXTRACT_NOISE_EVERY = 1.0;  // seconds between the noise events it makes
 inline constexpr double HELI_WRECK_BURN = 40;      // seconds the wreck burns
 inline constexpr int HELI_REWARD = 250;            // money for shooting it down
 
