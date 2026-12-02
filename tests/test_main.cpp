@@ -16557,3 +16557,27 @@ TEST(generated_interiors_get_a_few_cameras_on_their_walls_and_the_same_map_the_s
     }
     CHECK(withCams >= 1);
 }
+
+TEST(starting_a_medkit_and_changing_floor_play_no_synthesised_beep) {
+    {
+        GameTest t(-1, 1, false, true);   // every sample counts as loaded
+        t.setMap({});
+        t.placePlayer(1000, 1000, 0);
+        t.setHealth(30);
+        const int before = t.audio.toneRequests();
+        t.medkit();
+        CHECK(t.healT() > 1.9);
+        CHECK(t.audio.toneRequests() == before);
+    }
+    GameTest* tp = nullptr;
+    CHECK(findMapWithFloors(tp));
+    if (tp == nullptr) {
+        return;
+    }
+    std::unique_ptr<GameTest> t(tp);
+    const Stair st = t->stairs()[0];
+    const int before = t->audio.toneRequests();
+    t->climb(st);
+    CHECK(t->level() == st.toLevel);
+    CHECK(t->audio.toneRequests() == before);
+}

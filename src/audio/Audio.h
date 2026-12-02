@@ -29,6 +29,8 @@ public:
     // burst). delayMs is rendered as leading silence, so sequenced effects
     // keep sample-accurate spacing without timers.
     void playTone(double frequency, int durationMs, double volume, int delayMs = 0);
+    // Tests: how many tones were requested so far (counted even with no device), to check a sound is not a beep.
+    int toneRequests() const;
 
     // ---- sample bank ----
     // Loads assets/<relPath>.wav (falling back to .ogg / .mp3) with `voices`

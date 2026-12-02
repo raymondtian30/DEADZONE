@@ -55,6 +55,7 @@ struct Audio::Impl {
     int rainFlip = 0;
 
     bool ready = false;
+    int toneRequests = 0;
     bool fakeLoaded = false;   // simulateLoadedForTest: ids without a device
     int fakeCount = 0;
     std::string assetsDir;
@@ -166,7 +167,10 @@ void Audio::playReload() {
     }
 }
 
+int Audio::toneRequests() const { return impl_->toneRequests; }
+
 void Audio::playTone(double frequency, int durationMs, double volume, int delayMs) {
+    impl_->toneRequests++;
     if (!impl_->ready) {
         return;
     }
