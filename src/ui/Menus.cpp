@@ -2472,7 +2472,7 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MOUSE_SMOOTH, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MOUSE_SMOOTH, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2486,6 +2486,8 @@ const SettingsRow kRows[R_COUNT] = {
     {"LIGHTNING FLASHES", RowKind::Choice, settings::LIGHTNING_COUNT, 2},
     {"GORE", RowKind::Choice, 2, 2},
     {"HIT FLINCH", RowKind::Slider, 0, 2},
+    {"CAMERA SHAKE", RowKind::Slider, 0, 2},
+    {"HEAD AND GUN BOB", RowKind::Slider, 0, 2},
     {"EDGE SMOOTHING", RowKind::Choice, settings::SMOOTH_COUNT, 2},
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
@@ -2495,14 +2497,14 @@ const SettingsRow kRows[R_COUNT] = {
 constexpr double kPanelW = 760;
 constexpr double kPanelX = (WIDTH - kPanelW) / 2.0;
 constexpr double kPanelY = 56;
-constexpr double kSetRowH = 30;
+constexpr double kSetRowH = 27;
 constexpr double kControlX = kPanelX + 300;
 constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
 constexpr double kTrackW = kControlW - 84;        // room for the value text
 constexpr double kSettingsButtonY = 712;
 
 double rowY(int i) {
-    return 142 + i * 31 + kRows[i].section * 28;
+    return 140 + i * 28 + kRows[i].section * 28;
 }
 
 double sliderMin(int row) {
@@ -2519,6 +2521,8 @@ auto& sliderRef(S& s, int row) {
         case R_MASTER: return s.masterVolume;
         case R_WEATHER: return s.weatherVolume;
         case R_FLINCH: return s.hitFlinch;
+        case R_SHAKE: return s.cameraShake;
+        case R_BOB: return s.viewBob;
         default: return s.flashStrength;
     }
 }
@@ -2745,7 +2749,7 @@ MenuAction SettingsMenu::update(Settings& s) {
     const bool changed = before.mouseSens != s.mouseSens || before.aimSens != s.aimSens ||
                          before.mouseSmoothing != s.mouseSmoothing || before.invertY != s.invertY || before.masterVolume != s.masterVolume ||
                          before.weatherVolume != s.weatherVolume || before.flashColor != s.flashColor ||
-                         before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.lightning != s.lightning || before.gore != s.gore ||
+                         before.flashStrength != s.flashStrength || before.hitFlinch != s.hitFlinch || before.cameraShake != s.cameraShake || before.viewBob != s.viewBob || before.lightning != s.lightning || before.gore != s.gore ||
                          before.smoothing != s.smoothing || before.lens != s.lens ||
                          before.hud != s.hud || before.colorblind != s.colorblind;
     return changed || released ? MenuAction::SettingsChanged : MenuAction::None;
@@ -2836,9 +2840,8 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         const double y = rowY(R_COUNT - 1) + kSetRowH + 22;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString("Lower the strength or pick a darker color if flashbangs hurt your eyes.", kPanelX + 36, y);
-        g.drawString("Lightning SOFT dims the flashes, OFF removes them (enemies still see by them).", kPanelX + 36,
-                     y + 18);
+        g.drawString("Flashbangs hurt your eyes? Lower the strength or pick a darker color. Lightning SOFT dims the "
+                     "flashes, OFF removes them.", kPanelX + 36, y);
     }
 
     button(g, backX(false), kSettingsButtonY, "BACK", true, hoverButton_ == 0);

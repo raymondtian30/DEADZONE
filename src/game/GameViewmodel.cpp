@@ -147,8 +147,8 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
 
     // Walk bob, mouse sway (both calmer while aiming).
     const double amp = 1 - a * 0.85;
-    pos.x += (bobX + swayX) * amp * 0.00055;
-    pos.y -= (bobY + swayY) * amp * 0.00055;
+    pos.x += (bobX * settings_.viewBob + swayX) * amp * 0.00055;   // (the Head and gun bob comfort setting)
+    pos.y -= (bobY * settings_.viewBob + swayY) * amp * 0.00055;
 
     // Recoil: back along the bore and the muzzle climbs.
     pos.z -= recoil * 0.0036;

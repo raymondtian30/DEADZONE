@@ -359,7 +359,7 @@ void Game::updateStairs(double dt) {
         const double len = s.rect.width > s.rect.height ? s.rect.width : s.rect.height;
         stairTread = len / bal::STAIR_TREADS;
         const double pace = std::min(1.0, std::hypot(velX, velY) / bal::WALK_SPEED);
-        stairDip = bal::STAIR_TREAD_DIP * 0.5 * (1.0 + std::cos(2.0 * kPi * player.stepAccum)) * pace;
+        stairDip = bal::STAIR_TREAD_DIP * 0.5 * (1.0 + std::cos(2.0 * kPi * player.stepAccum)) * pace * settings_.viewBob;
     }
     const double p = stairAlong(s, player.x, player.y);
     stairRise = stairRiseAt(s, player.x, player.y);
