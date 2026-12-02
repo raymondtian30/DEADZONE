@@ -3245,24 +3245,75 @@ void Game::updateProjectiles(double dt) {
                 }
             }
         }
+        // A squad mate in the way before you takes the round (#154): reduced, never lethal, and it stops there.
+        Enemy* ally = nullptr;
+        {
+            for (const BulletLeg& leg : path.legs) {
+                const Bullet probe = alongLeg(bullet, leg);
+                const double dx = leg.x1 - leg.x0, dy = leg.y1 - leg.y0, l2 = dx * dx + dy * dy;
+                auto along = [&](double x, double y) { return l2 > 0 ? ((x - leg.x0) * dx + (y - leg.y0) * dy) / l2 : 0.0; };
+                double best = 2.0;
+                for (Enemy& o : enemies) {
+                    if (o.dead || o.surrendered || o.id == bullet.shooter || dormant(o) || std::fabs(bullet.height01 - standZ(o) - 0.52) > 0.45
+                            || !lineHits(probe, o)) {
+                        continue;
+                    }
+                    const double t = along(o.x, o.y);
+                    if (t < best) {
+                        best = t;
+                        ally = &o;
+                    }
+                }
+                const bool playerHere = lineHitsPlayer(probe);
+                if (ally && playerHere && along(player.x, player.y) < best) {
+                    ally = nullptr;   // you are nearer along this stretch: yours as before
+                }
+                if (ally || playerHere) {
+                    break;
+                }
+            }
+        }
+        // Glass, walls and holes along the way: only those before the squad mate when one takes the round.
+        const double sx = path.legs.empty() ? bullet.px : path.legs.front().x0, sy = path.legs.empty() ? bullet.py : path.legs.front().y0;
+        const double allyD = ally ? std::hypot(ally->x - sx, ally->y - sy) : 1e18;
+        auto beforeAlly = [&](double x, double y) { return std::hypot(x - sx, y - sy) < allyD; };
         for (const BulletPath::Glass& gl : path.glass) {
-            breakPane(gl.key, gl.x, gl.y);
+            if (beforeAlly(gl.x, gl.y)) breakPane(gl.key, gl.x, gl.y);
         }
         for (const BulletPath::Struck& st : path.struck) {
+            if (!beforeAlly(st.x, st.y)) continue;
             damageWall(st.wall, st.damage, st.x, st.y, true);
-            const bool restsHere = path.stopped && std::hypot(bullet.x - st.x, bullet.y - st.y) < 4;
+            const bool restsHere = !ally && path.stopped && std::hypot(bullet.x - st.x, bullet.y - st.y) < 4;
             if (!restsHere && !holeCovered(path, st.x, st.y)) {   // the stopped round's decal is made below
                 addBulletHole(st.x, st.y, st.h01, st.wall);
             }
         }
+        bool firstHole = true;
         for (const BulletPath::Hole& hole : path.holes) {
+            if (!beforeAlly(hole.x, hole.y)) continue;
             addBulletHole(hole.x, hole.y, hole.h01, hole.wall);
+            if (firstHole && !bullet.flashed) {   // one flash a round, where it first strikes
+                Impact holeImpact(hole.x, hole.y);
+                holeImpact.height01 = hole.h01;
+                impacts.push_back(holeImpact);
+                bullet.flashed = true;
+            }
+            firstHole = false;
         }
-        if (!path.holes.empty() && !bullet.flashed) {   // one flash a round, where it first strikes
-            Impact holeImpact(path.holes[0].x, path.holes[0].y);
-            holeImpact.height01 = path.holes[0].h01;
-            impacts.push_back(holeImpact);
-            bullet.flashed = true;
+        if (ally) {
+            const bool wasDown = ally->health <= 1.0;
+            ally->health = std::max(std::min(ally->health, 1.0), ally->health - bullet.damage * bal::FRIENDLY_FIRE_MUL);
+            ally->flash = 0.12;
+            ally->stun = std::max(ally->stun, 0.12);
+            spillBlood(ally->x, ally->y, ally->x - std::cos(bullet.angle) * 100, ally->y - std::sin(bullet.angle) * 100, 1.0, false);
+            if (!wasDown && ally->voiceCd <= 0.5) {
+                enemyCry(*ally, sfx.pain, false, 0.85, 1200, 0.95 + fxRand.nextDouble() * 0.1);
+                ally->voiceCd = std::max(ally->voiceCd, 0.8);
+            }
+            Impact flesh(ally->x, ally->y);
+            flesh.height01 = bullet.height01;
+            impacts.push_back(flesh);
+            continue;
         }
         bool hitsPlayer = false;
         for (const BulletLeg& leg : path.legs) {

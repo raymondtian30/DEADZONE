@@ -60,6 +60,13 @@ inline constexpr double BLOOM_PER_SHOT = 0.15;
 inline constexpr double BLOOM_MAX = 1.5;
 inline constexpr double BLOOM_HOLD = 0.12;
 inline constexpr double BLOOM_DECAY = 6.0;
+// Squad mates in the line of fire (#154): a soldier holds fire while one is within ALLY_LINE_RADIUS of the line to
+// his target, and after ALLY_BLOCK_STEP seconds of it steps ALLY_STEP_DIST to the side. A round that hits a squad
+// mate anyway does FRIENDLY_FIRE_MUL of its damage and never kills.
+inline constexpr double ALLY_LINE_RADIUS = 34;   // about the reach a round has on a body (lineHits)
+inline constexpr double ALLY_BLOCK_STEP = 0.6;
+inline constexpr double ALLY_STEP_DIST = 70;
+inline constexpr double FRIENDLY_FIRE_MUL = 0.5;
 inline constexpr double HOLE_KEEP_NEAR = 600;   // units: with the 400 bullet holes used up, ones nearer you than this go last
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 // On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.

@@ -863,6 +863,9 @@ private:
     bool ceilingOverPlayer() const;
     ZoneType zoneAt(double x, double y) const;
     bool lineHits(const Bullet& bullet, const Enemy& enemy) const;
+    bool allyInLine(const Enemy& e, Vec2 target) const;   // a squad mate stands in e's line of fire to target (#154)
+    // Holds e's fire while a squad mate is in the way, stepping aside if it lasts; true: do not fire now.
+    bool holdFireForAlly(Enemy& e, Vec2 target, double dt);
     // `drop`: how many storeys below the player the soldier stands (1: on the ground, seen from an upper floor).
     bool bulletHitsEnemyY(int bulletScreenY, double distance, double drop = 0) const;
     bool headshotY(int bulletScreenY, double distance, double drop = 0) const;
