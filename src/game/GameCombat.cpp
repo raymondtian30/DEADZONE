@@ -1327,6 +1327,10 @@ void Game::updateGame(double dt) {
         targetSpeed *= bal::MEDKIT_MOVE;
     }
     targetSpeed *= pack::speedFactor(carryKg(), player.sprinting);   // heavy load slows you
+    if (len > 0) {   // strafing and backpedalling are slower than going forward
+        const double fx = std::cos(player.angle), fy = std::sin(player.angle);
+        targetSpeed *= bal::moveDirectionMul(moveX * fx + moveY * fy, std::fabs(moveX * fy - moveY * fx));
+    }
     if (stairT > 0 && !stairLatch) {
         targetSpeed *= 0.6;   // taking the steps
     }

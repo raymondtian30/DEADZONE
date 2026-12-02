@@ -216,6 +216,17 @@ inline constexpr double GUNSHOT_VOLUME = 0.5;
 inline constexpr double MEDKIT_TIME = 2.0;        // seconds to use one
 inline constexpr double MEDKIT_HEAL = 75;
 inline constexpr double MEDKIT_MOVE = 0.75;       // walking speed while healing
+inline constexpr double STRAFE_SPEED_MUL = 0.85;   // pure sideways speed against forward (crouched, aiming and walking alike)
+inline constexpr double BACK_SPEED_MUL = 0.65;     // pure backwards speed against forward
+// Speed factor for a unit wish direction against the facing: fwd is its component along the facing (-1 back .. 1
+// forward), side the size of its sideways component (0..1). Smooth, so diagonals sit between the pure cases.
+inline double moveDirectionMul(double fwd, double side) {
+    if (side < 0) side = -side;
+    if (side > 1) side = 1;
+    double m = 1.0 + (STRAFE_SPEED_MUL - 1.0) * side;
+    if (fwd < 0) m *= 1.0 + (BACK_SPEED_MUL - 1.0) * (fwd < -1 ? 1.0 : -fwd);
+    return m;
+}
 inline constexpr double STEP_UP = 0.07;           // a step (in walls) you walk up onto without jumping: gentle slopes, low kerbs
 inline constexpr double FALL_DAMAGE = 30;         // a storey's drop out of an upper window
 inline constexpr double FALL_HURT_SPEED = 4.6;    // ...and 10 more per unit of landing speed over this
