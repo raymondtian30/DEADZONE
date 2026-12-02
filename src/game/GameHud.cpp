@@ -269,6 +269,7 @@ void Game::drawHUD(Canvas& g, bool sharedDepth) {
         drawDoorHints(g);
         g.setTransform(hudTransform);
     }
+    drawMirror(g);
     if (classic) {
         drawStatusCard(g);
     }

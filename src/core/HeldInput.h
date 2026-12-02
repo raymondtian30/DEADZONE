@@ -17,6 +17,7 @@ InputState heldInput(const settings::Settings& s, IsDown down) {
     in.leanRight = down(s.keys[ACT_LEAN_RIGHT]);
     in.spaceHeld = down(s.keys[ACT_FIRE_ALT]);
     in.interact = down(s.keys[ACT_INTERACT]);
+    in.mirror = down(s.keys[ACT_MIRROR]);
     in.fireHeld = down(s.keys[ACT_FIRE]);
     in.aimHeld = down(s.keys[ACT_AIM]);
     return in;

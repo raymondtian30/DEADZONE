@@ -139,6 +139,10 @@ void Game::resetRound() {
     killFeed.clear();
     pickDoor = -1;
     pickProgress = 0;
+    mirrorTags.clear();
+    mirrorDoor = -1;
+    mirrorProgress = 0;
+    mirrorLook = 0;
     placePlayerAtSpawn(levelSpawn);
     player.knockVX = player.knockVY = 0;
     player.carHitT = 0;

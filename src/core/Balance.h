@@ -506,6 +506,12 @@ inline constexpr double GRADE_PAR_TIME = 600.0;
 inline constexpr int GRADE_MIN_S = 90, GRADE_MIN_A = 75, GRADE_MIN_B = 60, GRADE_MIN_C = 45;
 inline constexpr int GRADE_BONUS_S = 400;          // money for an S
 inline constexpr int GRADE_BONUS_A = 200;          // money for an A
+// ---- under-door mirror (hold Z crouched at a closed door) ----
+inline constexpr double MIRROR_DEPLOY_TIME = 1.0;    // seconds to slide it under
+inline constexpr double MIRROR_RANGE = 380.0;        // how far past the door it shows (about 9 m)
+inline constexpr double MIRROR_COS_HALF = 0.707;     // cone half angle 45 degrees
+inline constexpr double MIRROR_TAG_TIME = 4.0;       // a soldier stays marked this long after the mirror last saw him
+inline constexpr double MIRROR_REFRESH = 0.25;       // while deployed it looks again this often
 // ---- the jump (exact integration, the same at any frame rate) ----
 inline constexpr double JUMP_GRAVITY = 7.0;    // wall heights per second squared
 inline constexpr double JUMP_SPEED = 2.9416;   // apex 0.619 of a wall: what the old 60 FPS step reached (#168)

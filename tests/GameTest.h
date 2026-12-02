@@ -644,6 +644,9 @@ struct GameTest {
     int killCount() { return game.kills; }
     std::vector<ItemDrop>& itemDrops() { return game.itemDrops; }
     void interact() { game.interactKey(); }
+    const std::vector<Game::MirrorTag>& mirrorTags() const { return game.mirrorTags; }
+    double mirrorProgress() const { return game.mirrorProgress; }
+    void resetRoundForTest() { game.resetRound(); }
     void kill(size_t i) { game.killEnemy(game.enemies[i], false); }
     double spawnGrace() { return game.spawnGraceT; }
     void setGore(bool on) { settings::Settings s = game.settings(); s.gore = on; game.setSettings(s); }

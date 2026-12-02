@@ -5,6 +5,7 @@
 #include "game/WorldSprites.h"
 #include "game/RayMath.h"
 #include "core/Pack.h"
+#include "core/Mirror.h"
 #include "world/Materials.h"
 
 namespace {
@@ -84,6 +85,61 @@ int Game::doorInFront() const {
         }
     }
     return best;
+}
+
+// Z held, crouched, facing a closed door: slide a mirror under it. Silent, and the soldiers beyond never notice it.
+// After MIRROR_DEPLOY_TIME it looks into a cone past the door (from floor height, so low cover blocks it) and marks
+// each soldier it sees for MIRROR_TAG_TIME seconds. Letting go, standing up or turning from the door pulls it back.
+void Game::updateMirror(double dt) {
+    for (MirrorTag& tag : mirrorTags) {
+        tag.t -= dt;
+    }
+    mirrorTags.erase(std::remove_if(mirrorTags.begin(), mirrorTags.end(), [](const MirrorTag& t) { return t.t <= 0; }),
+                     mirrorTags.end());
+    const int door = (input.mirror && player.crouched && player.health > 0) ? doorInFront() : -1;
+    if (door < 0 || doors[static_cast<size_t>(door)].sealed || (mirrorDoor >= 0 && door != mirrorDoor)) {
+        mirrorDoor = -1;
+        mirrorProgress = 0;
+        mirrorLook = 0;
+        return;
+    }
+    mirrorDoor = door;
+    if (mirrorProgress < 1.0) {
+        mirrorProgress = std::min(1.0, mirrorProgress + dt / bal::MIRROR_DEPLOY_TIME);
+        mirrorLook = 0;
+        if (mirrorProgress < 1.0) {
+            return;
+        }
+    }
+    mirrorLook -= dt;
+    if (mirrorLook > 0) {
+        return;
+    }
+    mirrorLook = bal::MIRROR_REFRESH;
+    const Door& d = doors[static_cast<size_t>(door)];
+    // Straight through the door: its thin axis, on the side away from the player.
+    double fx = 0, fy = 0;
+    if (d.w < d.h) {
+        fx = d.centerX() > player.x ? 1 : -1;
+    } else {
+        fy = d.centerY() > player.y ? 1 : -1;
+    }
+    const double sx = d.centerX() + fx * (std::min(d.w, d.h) / 2 + 6), sy = d.centerY() + fy * (std::min(d.w, d.h) / 2 + 6);
+    size_t oldTags = mirrorTags.size();   // only marks from earlier looks are replaced, so a pair of soldiers keeps two
+    for (const Enemy& e : enemies) {
+        if (e.dead || !mirror::inCone(sx, sy, fx, fy, e.x, e.y, bal::MIRROR_RANGE, bal::MIRROR_COS_HALF) || !los(sx, sy, e.x, e.y)) {
+            continue;
+        }
+        for (size_t i = 0; i < oldTags;) {
+            if (std::hypot(mirrorTags[i].x - e.x, mirrorTags[i].y - e.y) < 60) {
+                mirrorTags.erase(mirrorTags.begin() + static_cast<long>(i));
+                oldTags--;
+                continue;
+            }
+            i++;
+        }
+        mirrorTags.push_back({e.x, e.y, bal::MIRROR_TAG_TIME});
+    }
 }
 
 // X: ease an unlocked door open (quiet), or hold to pick a lock (slow,
@@ -1362,6 +1418,7 @@ void Game::updateGame(double dt) {
     updateFlashEffects(dt);
     updateEnvironment(dt);
     updateDoorInteraction(dt);
+    updateMirror(dt);
     updateGrenades(dt);
     updateSmoke(dt);
     updateTransits(dt);

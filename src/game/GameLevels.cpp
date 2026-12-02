@@ -93,6 +93,10 @@ void Game::stashInto(LevelData& out) {
 }
 
 void Game::restoreFrom(LevelData& in) {
+    mirrorTags.clear();   // a new floor: the old marks and the door index mean nothing here
+    mirrorDoor = -1;
+    mirrorProgress = 0;
+    mirrorLook = 0;
     levelName = in.name;
     levelKind = in.kind;
     levelFootprint = in.footprint;
