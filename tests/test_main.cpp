@@ -16671,3 +16671,36 @@ TEST(hit_flinch_setting_scales_the_kick_and_zero_turns_it_off_and_saves) {
     CHECK(b.load(path) && b.hitFlinch == 0.25);
     std::remove(path.c_str());
 }
+
+TEST(strafing_and_backpedalling_are_slower_than_walking_forward) {
+    auto speedOf = [](bool fwd, bool back, bool left, bool sprint, bool crouch = false) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(2000, 1800, 0);
+        InputState in;
+        in.forward = fwd;
+        in.back = back;
+        in.left = left;
+        in.sprint = sprint;
+        in.crouch = crouch;
+        t.run(1.0, in);
+        return t.planarSpeed();
+    };
+    const double fwd = speedOf(true, false, false, false);
+    const double side = speedOf(false, false, true, false);
+    const double back = speedOf(false, true, false, false);
+    const double diag = speedOf(true, false, true, false);
+    CHECK_MSG(back < side && side < fwd, "back %.0f side %.0f fwd %.0f", back, side, fwd);
+    CHECK_MSG(std::fabs(side / fwd - bal::STRAFE_SPEED_MUL) < 0.02, "side ratio %.3f", side / fwd);
+    CHECK_MSG(std::fabs(back / fwd - bal::BACK_SPEED_MUL) < 0.02, "back ratio %.3f", back / fwd);
+    CHECK_MSG(diag < fwd && diag > side, "diag %.0f", diag);   // forward-strafe sits between the two
+    // Backward diagonal is between back and strafe-or-slower, never faster than a pure strafe.
+    CHECK(bal::moveDirectionMul(-0.7071, 0.7071) < bal::moveDirectionMul(0, 1));
+    CHECK(bal::moveDirectionMul(-0.7071, 0.7071) > bal::BACK_SPEED_MUL * bal::STRAFE_SPEED_MUL - 1e-9);
+    CHECK(bal::moveDirectionMul(1, 0) == 1.0);
+    // Sprint only exists going forward: back/strafe stay at walking pace; crouching keeps the ratios.
+    CHECK_MSG(speedOf(false, true, false, true) < fwd * 1.01 && speedOf(false, false, true, true) < fwd * 1.01, "sprint off-axis");
+    CHECK(speedOf(true, false, false, true) > fwd * 1.3);
+    const double cf = speedOf(true, false, false, false, true), cb = speedOf(false, true, false, false, true);
+    CHECK_MSG(std::fabs(cb / cf - bal::BACK_SPEED_MUL) < 0.02, "crouch back ratio %.3f", cb / cf);
+}
