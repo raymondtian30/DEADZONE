@@ -2422,6 +2422,68 @@ TEST(a_bullet_hole_goes_on_the_wall_the_round_struck) {
     CHECK(t.holeCount() == h0 + 2 && t.holesOn(5) == 1);
 }
 
+TEST(enemy_rounds_that_stop_in_a_wall_leave_a_hole_and_chips) {
+    GameTest t;
+    t.setMap({{1500, 600, 60, 800}});
+    t.setMaterial(WallMat::Concrete);
+    t.placePlayer(2200, 2600, 0);   // well out of the line of fire
+    t.enemies().clear();
+    t.particles().clear();
+    const size_t h0 = t.holeCount();
+    Bullet b = Bullet::enemyShot(1200, 1000, 0);
+    b.height01 = 0.5;
+    t.enemyRounds().push_back(b);
+    bool chips = false;
+    for (int i = 0; i < 30 && t.holeCount() == h0; ++i) {
+        t.run(1.0 / 60);
+        chips = chips || !t.particles().empty();
+    }
+    CHECK(t.holeCount() == h0 + 1);
+    CHECK(chips);
+    CHECK(std::fabs(t.holes().back().x - 1500) < 2);   // on the face it came at
+}
+
+TEST(an_enemy_round_stopping_in_a_crate_leaves_one_decal_not_two) {
+    GameTest t;
+    t.setMap({{1500, 600, 160, 800}});
+    t.setProp(4, WallMat::Crate);
+    t.placePlayer(2600, 2600, 0);
+    t.enemies().clear();
+    const size_t h0 = t.holeCount();
+    for (int k = 0; k < 6; ++k) {
+        Bullet b = Bullet::enemyShot(1200, 700 + k * 100, 0);
+        b.height01 = 0.3;
+        t.enemyRounds().push_back(b);
+    }
+    t.run(0.5);
+    CHECK(t.holeCount() > h0);
+    for (size_t i = h0; i < t.holeCount(); ++i) {
+        for (size_t j = i + 1; j < t.holeCount(); ++j) {
+            const auto& a = t.holes()[i];
+            const auto& b = t.holes()[j];
+            CHECK(std::hypot(a.x - b.x, a.y - b.y) + std::fabs(a.z - b.z) > 1.0);   // no stacked twin decals
+        }
+    }
+}
+
+TEST(a_full_hole_list_drops_the_oldest_hole_away_from_you) {
+    GameTest t;
+    t.setMap({{1500, 600, 60, 800}, {3000, 600, 60, 800}});
+    t.placePlayer(1400, 1000, 0);
+    t.holesMut().clear();
+    t.addHole(3000, 700, 0.5, 5);            // far, oldest
+    for (int i = 0; i < 398; ++i) {
+        t.addHole(1500, 700 + i, 0.5, 4);    // near: your cover
+    }
+    t.addHole(3000, 900, 0.5, 5);            // far, newer
+    CHECK(t.holeCount() == 400);
+    t.addHole(3000, 1100, 0.5, 5);           // one more far shot
+    CHECK(t.holeCount() == 400);
+    CHECK(t.holesOn(4) == 398);              // the cover keeps every mark
+    CHECK(t.holesOn(5) == 2);                // the oldest far one went; the newer two stay
+    CHECK(t.holes().front().wall == 4);
+}
+
 static size_t bloodDecals(const GameTest& t) {
     size_t n = 0;
     for (const auto& h : t.holes()) n += h.blood;
