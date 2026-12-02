@@ -4,6 +4,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 
 ## Backlog (open)
 
+- Follow-up: breach charge on thin interior partition walls (remove the segment, refresh nav, sight and the GPU world mesh).
 - **Reference visual overhaul (open):** The truck, field office, fence, small rock scans, perimeter mountainside scan and imported CC0 M4 mesh improve identifiable objects. The gun is still drawn with baked face colours rather than its PBR maps; the reload hands are procedural, the repeated low-detail cliffs are obvious, and the truck and buildings remain simpler than the reference. Continue with a rigged first-person glove and sleeve asset, UV-textured viewmodel rendering, higher-quality terrain geometry and warm military-compound lighting, judging each pass with matching in-game captures.
 - **[P1] Reference visual gap:** The field still needs terrain relief with matching collision, better vegetation geometry, textured gloves, a better truck and compound architecture, and atmospheric composition to approach the two user references. Review each change in matching game captures; do not describe the current result as photorealistic.
 - **[P2] Soldier visual follow-ups:** physics ragdolls still use the older detailed procedural figure; match its gear more closely to the GPU-skinned live body. Improve hand-to-rifle contact and tailor the GPU helmet/gear silhouettes to each cosmetic style. The full-body MPFB mesh and GPU skinning landed in v11.66.0.
@@ -84,6 +85,8 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 - Atomic saves for profile and settings.
 - State reset on restart and floor change (fireballs, shake, civilian notice, scope zoom, stair rise, blood stains).
 - Infrastructure: reviewer subagent, `/autodev`, hooks, tracking files.
+
+- v12.15.0: breach charge (RESEARCH-PLAN 3.2, doors): stick it on a door you face, 3.5 s fuse, the door is blown off, soldiers behind it stunned, 178 dB bang; rank 10 utility with a modelgen model.
 
 ## Rejected
 - Parallelising `buildShading` now: startup is already under 2 s; revisit if load time becomes noticeable (see backlog 4).

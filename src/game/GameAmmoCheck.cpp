@@ -65,10 +65,11 @@ void Game::drawGearCheck(Canvas& g) const {
         }
         pouch(x, 90);
     }
-    static const RGBA kUtil[4] = {RGBA(74, 86, 54), RGBA(150, 150, 140), RGBA(36, 36, 36), RGBA(120, 128, 110)};
+    static const RGBA kUtil[loadout::UTIL_COUNT] = {RGBA(74, 86, 54), RGBA(150, 150, 140), RGBA(36, 36, 36), RGBA(120, 128, 110),
+                                              RGBA(150, 126, 88)};
     for (int slot = 0; slot < bal::UTIL_EQUIP_SLOTS; slot++, x += pw) {
         const int t = player.utilSlot[slot];
-        if (t < 0 || t >= 4 || player.util[t] <= 0) {
+        if (t < 0 || t >= loadout::UTIL_COUNT || player.util[t] <= 0) {
             pouch(x, 70);   // an empty pouch
             continue;
         }

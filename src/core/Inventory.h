@@ -72,7 +72,7 @@ struct Bag {
     int medkits = 0;
     int backpack = pack::SMALL;
     // Utilities: the ones carried in the bag by type, and the three on the belt (a type each, -1 when empty).
-    int util[loadout::UTIL_COUNT] = {0, 0, 0, 0};
+    int util[loadout::UTIL_COUNT] = {0, 0, 0, 0, 0};
     int equipped[bal::UTIL_EQUIP_SLOTS] = {-1, -1, -1};
 };
 

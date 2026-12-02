@@ -48,6 +48,13 @@ inline double tumble(const Grenade& g) { return g.spin; }
 // tumbles forward. The fuse light stays a camera-facing card, placed on the turned top.
 inline void utility(w3d::MeshData& m, float x, float y, float z, int kind, double yaw, float blink, double roll = 0,
                     double heading = 0) {
+    if (kind == loadout::UTIL_BREACH) {   // a flat tan block, black strap, red cap; it sits still on its door
+        m.box(x - 5, y - 3.5f, z, x + 5, y + 3.5f, z + 3, 0x8a7656, w3d::kPlastic);
+        m.box(x - 1.2f, y - 3.7f, z - 0.1f, x + 0.6f, y + 3.7f, z + 3.1f, 0x1c1c1a, w3d::kPlastic);
+        m.cylinder(x + 3, y, z + 3, z + 4.5f, 0.9f, 8, 0xaa1e1c, w3d::kPlastic);
+        if (blink > 0) w3d::billboard(m, x + 3, y, z + 5, 2, 1.5f, yaw, 0xff4528, blink);
+        return;
+    }
     const bool frag = kind == loadout::UTIL_FRAG;
     const uint32_t colour = frag ? 0x4e5938 : kind == loadout::UTIL_FLASH ? 0xa7a8a2 :
                             kind == loadout::UTIL_DECOY ? 0x52583b : 0x747b72;

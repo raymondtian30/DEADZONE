@@ -51,7 +51,7 @@
 //   --debrief / --debrief-dead      open on the after-action report, won / killed in action, with sample numbers (screenshots)
 //   --loading                       the start menu with the LOADING frame over it (screenshots)
 //   --pause                         open on the pause menu over the game (screenshots; with --perf: the paused frame's cost)
-//   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke
+//   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke, 4 breach charge
 //   --uniform N --helmet N --nvg N --gloves N  wear cosmetics without saving (screenshots)
 //   --nvg-on                        start with night vision on (screenshots)
 //   --lens N                        lens effects 0 off / 1 subtle / 2 full (screenshots; default: the saved setting)

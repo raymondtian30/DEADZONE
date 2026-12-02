@@ -30,6 +30,7 @@ inline constexpr double LOCKPICK_TIME = 2.6;          // seconds of holding X
 inline constexpr double NOISE_GRENADE_BOUNCE = 60;
 inline constexpr double NOISE_FLASHBANG = 172;
 inline constexpr double NOISE_DECOY = 100;
+inline constexpr double NOISE_BREACH = 178;           // a breaching charge: louder than a grenade
 
 // World units walked per footstep (one noise event per step).
 inline constexpr double STRIDE_CROUCH = 62;
@@ -259,6 +260,14 @@ inline constexpr double FLASH_ENEMY_MAX = 7.0;
 inline constexpr double FLASH_BEHIND_FACTOR = 0.22;    // looking away still dazzles a little
 inline constexpr double DECOY_DURATION = 9.0;
 inline constexpr double DECOY_BEEP_INTERVAL = 0.75;
+
+// ---- breach charge ----
+inline constexpr double BREACH_FUSE = 3.5;             // seconds from sticking it on the door to the blast
+inline constexpr double BREACH_RADIUS = 260;           // from the door: stuns and hurts whoever has a clear line to it
+inline constexpr double BREACH_DAMAGE = 60;            // at the door itself, falling off with distance
+inline constexpr double BREACH_STUN = 4.0;             // seconds a soldier right behind the door is stunned
+inline constexpr double BREACH_BLIND = 3.0;
+inline constexpr double BREACH_ALERT_RADIUS = 2600;    // how far the bang pulls soldiers to the door
 
 // ---- money (spent on helmets and night vision) ----
 inline constexpr int REWARD_KILL = 30;

@@ -32,7 +32,7 @@ constexpr int kUtilPerRow = static_cast<int>((kColW + kUtilGap) / (kUtilTile + k
 constexpr int kUtilRows = 3;
 constexpr double kBeltY = kPanelY + 448, kBeltTile = 64, kBeltGap = 12;
 constexpr double kMedRightY = kPanelY + 540;
-const char* const kUtilShortName[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE"};
+const char* const kUtilShortName[loadout::UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE", "BREACH"};
 constexpr double kDropX = kPanelX + kPanelW - 250, kDropY = kPanelY + kPanelH - 100, kDropW = 220, kDropH = 76;
 
 struct Rect {
@@ -325,7 +325,7 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 150));
     g.drawString("UTILITIES IN THE BAG  " + std::to_string(inv::utilInBag(bag)), kColX[0], kUtilY - 8);
-    const RGBA utilCol[loadout::UTIL_COUNT] = {RGBA(86, 104, 66), RGBA(190, 190, 196), RGBA(70, 96, 130), RGBA(128, 132, 138)};
+    const RGBA utilCol[loadout::UTIL_COUNT] = {RGBA(86, 104, 66), RGBA(190, 190, 196), RGBA(70, 96, 130), RGBA(128, 132, 138), RGBA(150, 110, 56)};
     for (int i = 0; i < std::min(inv::utilInBag(bag), kUtilPerRow * kUtilRows); i++) {
         const Ref r{Kind::Util, 0, i};
         const Rect t = tileRect(r);

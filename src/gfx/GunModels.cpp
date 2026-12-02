@@ -2839,7 +2839,7 @@ std::unique_ptr<m3::Model> loadFileModel(const std::string& dir, RGBA fallback) 
 }
 
 const char* kMeleeFolder[loadout::MELEE_COUNT] = {"knife", "machete", "crowbar", "tomahawk"};
-const char* kGrenadeFolder[loadout::UTIL_COUNT] = {"frag", "flashbang", "decoy", "smoke"};
+const char* kGrenadeFolder[loadout::UTIL_COUNT] = {"frag", "flashbang", "decoy", "smoke", "breach"};
 
 // Where a one-piece model's folder is: with FPS_MODELS=<dir>, <dir>/<sub>/<name> when that folder exists (the guns
 // read <dir>/<gun>), otherwise assets/models/<sub>/<name>.

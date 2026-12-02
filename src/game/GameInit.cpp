@@ -375,7 +375,8 @@ void Game::utilityKey(int dir) {
     player.burstLeft = 0;
     inspectT = -1;
     ammoCheckT = -1;
-    shootMsg(std::string(loadout::utilDef(type).name) + " READY  -  HOLD CLICK TO AIM, RELEASE TO THROW");
+    shootMsg(std::string(loadout::utilDef(type).name) + (type == loadout::UTIL_BREACH ? " READY  -  FACE A DOOR, CLICK TO PLACE IT"
+                                                                                       : " READY  -  HOLD CLICK TO AIM, RELEASE TO THROW"));
 }
 
 void Game::equipMeleeKey() {
@@ -595,13 +596,19 @@ void Game::throwUtility() {
         unequipUtility();
         return;
     }
+    const bool breach = type == loadout::UTIL_BREACH;
+    if (breach && !placeBreach()) {
+        return;   // no door in front: the charge stays in hand
+    }
     player.util[type]--;
     player.utilSlot[player.utilHeld] = -1;   // one item a slot: the next one has to be dragged in from the backpack
     throwT = 0.5;
     throwKind = type;
-    grenades.push_back(makeThrown(type));
+    if (!breach) {
+        grenades.push_back(makeThrown(type));
+    }
     playLocal(sfx.whoosh, 0.7);
-    playerNoise(42, sound::Category::Footstep, "THROW");
+    playerNoise(breach ? 36 : 42, sound::Category::Footstep, breach ? "CHARGE" : "THROW");
     shootMsg(std::string(loadout::utilDef(type).name) + " OUT  (" + std::to_string(player.util[type]) + " LEFT)");
     unequipUtility();
 }
@@ -609,7 +616,8 @@ void Game::throwUtility() {
 // While G is held: simulate the throw with the same physics the grenade will use.
 void Game::updateTrajectory() {
     traj.clear();
-    if (!utilEquipped || !gDown || gDownT < 0.22 || player.util[player.utilSel] <= 0 || player.health <= 0) {
+    if (!utilEquipped || !gDown || gDownT < 0.22 || player.util[player.utilSel] <= 0 || player.health <= 0
+        || player.utilSel == loadout::UTIL_BREACH) {   // (a charge is stuck on a door, not thrown: no arc)
         return;
     }
     TrajPt end{0, 0, 0};

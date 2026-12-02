@@ -56,9 +56,15 @@ inline bool fits(const loadout::Loadout& k) {
     return slotsFree(k) >= 0;
 }
 
+inline int utilTotal(const loadout::Loadout& k) {
+    int n = 0;
+    for (int u : k.utils) n += u;
+    return n;
+}
+
 inline bool sameKit(const loadout::Loadout& a, const loadout::Loadout& b) {
     return a.primary == b.primary && a.secondary == b.secondary && a.utils[0] == b.utils[0] && a.utils[1] == b.utils[1]
-        && a.utils[2] == b.utils[2] && a.melee == b.melee && a.medkits == b.medkits && a.backpack == b.backpack && a.mags[0] == b.mags[0]
+        && a.utils[2] == b.utils[2] && a.utils[3] == b.utils[3] && a.utils[4] == b.utils[4] && a.melee == b.melee && a.medkits == b.medkits && a.backpack == b.backpack && a.mags[0] == b.mags[0]
         && a.mags[1] == b.mags[1] && a.boxes[0] == b.boxes[0] && a.boxes[1] == b.boxes[1];
 }
 
@@ -79,7 +85,7 @@ inline void sanitize(loadout::Loadout& k) {
         // Utilities go after the boxes, but only those in the backpack: the three on the belt take no room.
         if (i == 2) {
             for (int t = loadout::UTIL_COUNT - 1; t >= 0; t--) {
-                while (k.utils[t] > 0 && !fits(k) && k.utils[0] + k.utils[1] + k.utils[2] > bal::UTIL_EQUIP_SLOTS) {
+                while (k.utils[t] > 0 && !fits(k) && utilTotal(k) > bal::UTIL_EQUIP_SLOTS) {
                     k.utils[t]--;
                 }
             }

@@ -326,6 +326,7 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 | Flashbang | A 172 dB bang. Anyone with a line of sight is blinded (worst if looking at it) and deafened, **including you**. Blinded enemies stumble and fire blind |
 | Decoy | Lands and beeps for about nine seconds; enemies go and check it without learning where you are |
 | Smoke grenade | Pops about 1.4 s after the throw into a thick grey cloud (about 4.4 m across) that hangs for 15 seconds and thins away at the end. **Soldiers cannot see through it** (or out of it): their sight of you, of a last known position, of each other and of a grenade is cut by enough smoke along the line, while a line that only grazes the edge still sees. You see it as soft rolling puffs, and from inside it the screen is grey. Soldiers hear the pop. `bal::SMOKE_*`, maths in [src/core/Smoke.h](src/core/Smoke.h); `--smoke D` puts a cloud D units ahead for screenshots |
+| Breach charge | Rank 10. Not thrown: face a closed door within reach (not a sealed stage gate), hold click and release to **stick the charge on it**; nothing is spent when there is no door. After a **3.5 s** fuse it blows the **door off at once**, and every soldier with a clear line to the doorway within about 2.6 m is hurt (up to 60 at the door, less with distance), blinded and **stunned for up to 4 s**, worst right behind it. The bang is **178 dB**, the loudest sound in the game, and pulls soldiers from far off (alert radius 26 m). You are hurt too if you stay in the line: step back. A model in `assets/models/grenades/breach/` (made by `tools/modelgen/assets/grenades/breach.py`). `bal::BREACH_*`. Interior walls are not breachable yet |
 
 **Carrying utilities.** The Loadout tab sets how many of each you bring (left-click a card for one more, right-click for one fewer, up to 12 of each). The first three go on your **belt**, one item a slot, for free; each one beyond those sits in the backpack and takes one slot. In the Backpack (**G**) drag a utility from the bag onto a belt slot (what was there goes back in the bag), or **shift-click** it to put it on the first empty belt slot (with the belt full it says so and nothing moves), drag a belt item back to the bag area to take it off the belt, or drop it. Throwing one empties its belt slot: nothing refills it, so open the backpack and drag the next one in.
 
@@ -609,7 +610,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.14.0
+version 12.15.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

@@ -1202,6 +1202,8 @@ private:
     void particlesFlash(double x, double y);
     double blindMax = 1.0;
     void decoyBeep(const Grenade& gr);
+    bool placeBreach();                      // stick the charge in hand on the door in front; false when there is none
+    void breachBlast(const Grenade& gr);     // the charge goes off: the door is blown off, soldiers behind it stunned
     void updateFlashEffects(double dt);
     void applyAudioSettings();
     void drawFlashOverlay(Canvas& g) const;   // GameOverlays.cpp
