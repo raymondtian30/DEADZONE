@@ -57,6 +57,9 @@ void Game::updateInjury(double dt) {
     const bool alive = player.health > 0;
     exertion = alive && player.sprinting ? std::min(1.0, exertion + dt / 14.0) : std::max(0.0, exertion - dt / 8.0);
     lensDrops.update(dt);
+    if (landDip_.active()) {
+        landDip_.step(dt, bal::LAND_DIP_RATE);
+    }
     if (flinch_.active()) {
         if (alive) {
             const flinch::Delta d = flinch_.step(dt, bal::FLINCH_RATE);

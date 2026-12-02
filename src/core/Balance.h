@@ -664,6 +664,15 @@ inline constexpr double FLINCH_PER_DMG = 0.0006;    // radians of kick per healt
 inline constexpr double FLINCH_MAX = 0.035;         // radians: no single hit kicks more than 2 degrees
 inline constexpr double FLINCH_MAX_OFFSET = 0.05;   // radians: the view is never pushed further than this by a burst of hits
 inline constexpr double FLINCH_YAW_SHARE = 0.7;     // the sideways kick as a share of the upward one, for a hit straight from the side
+inline constexpr double LAND_DIP_PER_SPEED = 0.02;  // wall heights the eye drops per unit of landing speed (a jump is ~0.06)
+inline constexpr double LAND_DIP_MAX = 0.1;         // wall heights: the deepest dip (a storey's drop)
+inline constexpr double LAND_DIP_RATE = 14.0;       // spring rate (1/s): the eye is back up in about 0.4 s
+inline constexpr double LAND_PITCH_PER_SPEED = 0.004; // radians of downward view kick per unit of landing speed (a comfort option: scaled by hit flinch)
+inline constexpr double LAND_PITCH_MAX = 0.025;     // radians
+inline constexpr double LAND_GUN_DROP = 1.5;        // the gun sinks this many times the eye's dip
+inline constexpr double LAND_STEP_VOL = 0.6;        // landing footstep loudness scale at no speed...
+inline constexpr double LAND_STEP_VOL_PER_SPEED = 0.4; // ...plus this per unit of landing speed
+inline constexpr double LAND_STEP_PITCH = 0.82;     // lower pitched than a stride
 inline constexpr double FLINCH_RATE = 16.0;         // spring rate (1/s): back within about half a second
 
 } // namespace bal

@@ -1414,6 +1414,7 @@ void Game::updateGame(double dt) {
                 player.jumpV = 0;
                 // A storey's drop out of a window hurts (about a third of your health); jumping off a ledge, a hill or
                 // a crate does not.
+                const bool wasHurt = player.fallHurts;
                 if (player.fallHurts) {
                     player.fallHurts = false;
                     const bool wasAlive = player.health > 0;
@@ -1427,6 +1428,15 @@ void Game::updateGame(double dt) {
                 }
                 playerNoise(48 + std::min(22.0, impact * 10), sound::Category::Footstep, "LANDING");
                 recoil = std::min(14.0, recoil + 3);
+                // The body takes it: the eye dips, the view nods down (the hit-flinch comfort setting scales that),
+                // and your own feet land, heavier and lower for a harder landing.
+                landDip_.kick(landdip::Dip::depth(impact, bal::LAND_DIP_PER_SPEED, bal::LAND_DIP_MAX));
+                const double nod = flinch::Punch::magnitude(impact, settings_.hitFlinch, bal::LAND_PITCH_PER_SPEED, bal::LAND_PITCH_MAX);
+                if (nod > 0) {
+                    player.pitch += flinch_.hit(-nod, 0, 0, bal::FLINCH_MAX_OFFSET).pitch;
+                }
+                landStepVol_ = std::min(3.0, (bal::LAND_STEP_VOL + bal::LAND_STEP_VOL_PER_SPEED * impact) * (wasHurt ? 1.5 : 1.0));
+                playerStepSound(landStepVol_, bal::LAND_STEP_PITCH);
                 if (!isFree(player.x, player.y, 22, footClear())) {
                     // Came down inside something too tall to stand on: step back out of it.
                     player.x = oldX;

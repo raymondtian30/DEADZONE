@@ -806,6 +806,9 @@ struct GameTest {
     void clearHudMsg() { game.hudMsgT = 0; }
     double viewPump() { return game.viewmodelParams().pump; }
     double jumpH() { return game.player.jumpH; }
+    double landDip() const { return game.landDip_.d; }
+    double landStepVol() const { return game.landStepVol_; }
+    void dropFrom(double h) { game.player.jumpH = h; game.player.jumpV = 0; }
     const std::string& noiseLabel() const { return game.meterLabel; }
     double viewmodelDrop() { return game.viewmodelDrop(); }
     size_t paneAgeCount() { return game.paneAge.size(); }

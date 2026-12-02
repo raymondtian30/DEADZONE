@@ -83,7 +83,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | H | Inspect gun: the gun is brought up and turned to show both sides (about 4 s). Firing, aiming, reloading, a swap, a swing or sprinting ends it; H again puts it back |
 | Shift / C | Sprint (loud; only while moving forward: W, W+A or W+D; S or sideways alone walks; holding aim ends the sprint and you walk aimed, letting go of aim with Shift still held sprints again; sprinting drops the B aim toggle) / crouch (quiet, lowers your eye so cover and walls tower over you, hides behind waist-high cover) |
 | Q / E | Lean left / right (leaning into a wall stops where the wall is; the view no longer jumps back) |
-| Space | Jump (lands on top of low cover up to 0.62 of a wall - crates, barriers, sandbags, car roofs - and you stand there, can crouch, jump again or walk off the edge and drop; taller walls stay solid; no jumping from a crouch). Soldiers stay drawn while you stand up there: the prop under you never hides them. Up there, and in mid-jump, aiming down the sights keeps the sight on the crosshair (the gun only dips in the air when fired from the hip) |
+| Space | Jump (lands on top of low cover up to 0.62 of a wall - crates, barriers, sandbags, car roofs - and you stand there, can crouch, jump again or walk off the edge and drop; taller walls stay solid; no jumping from a crouch). **Landings have weight:** the eye dips on touchdown (about 0.06 of a wall for a jump, 0.1 at most, more for a higher drop, capped), the gun sinks with it and both ease back in about 0.4 s, your own foot lands on the surface under you (louder and lower for a harder landing, heavier after a fall out of a window), the view nods down a touch (that nod follows the Hit flinch comfort setting; 0% turns it off), and the landing still makes its noise for soldiers. (The dip is the real eye height: for 0.4 s your muzzle sits that much lower too.) Soldiers stay drawn while you stand up there: the prop under you never hides them. Up there, and in mid-jump, aiming down the sights keeps the sight on the crosshair (the gun only dips in the air when fired from the hip) |
 | 1 / 2 | Take out the primary / secondary. Pressing the key of the gun already in hand **holsters** it (hands empty); pressing a gun key with empty hands draws that gun |
 | 3 | Take out the melee weapon (as picked in the Loadout tab); **click swings** it and it stays out; the key again, or a gun key, puts it away. Z does nothing |
 | 4 | Take out the next utility on your belt, cycling through the (up to three) you carry on it; past the last one it puts the utility away. Hold click to aim the throw, release to throw. The back-cycle key is unbound by default (Settings > Keybinds) |
@@ -625,7 +625,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.23.0
+version 12.24.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
