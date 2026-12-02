@@ -607,6 +607,16 @@ void Game::drawMinimap(Canvas& g) const {
         g.drawString(levelName, mapX + 6, mapY + mapHeight - 6);
     }
 
+    // Security cameras you have seen: a red dot with the way it looks.
+    for (const SecurityCam& c : cams) {
+        if (c.known && !c.dead) {
+            const int cx = mapX + static_cast<int>(c.x * scaleX), cy = mapY + static_cast<int>(c.y * scaleY);
+            g.setColor(RGBA(255, 60, 50, 220));
+            g.drawLine(cx, cy, cx + static_cast<int>(std::cos(c.aim) * 12), cy + static_cast<int>(std::sin(c.aim) * 12));
+            g.fillOval(cx - 2, cy - 2, 5, 5);
+        }
+    }
+
     // Gunfire pings only (no constant enemy dots) + "M" hint.
     for (const Ping& ping : pings) {
         double a = std::max(0.0, 1 - ping.age / PING_LIFE);
@@ -699,6 +709,15 @@ void Game::drawBigMap(Canvas& g) const {
         double a = std::max(0.0, 1 - ping.age / PING_LIFE);
         g.setColor(RGBA(255, 80, 60, static_cast<int>(a * 230)));
         g.fillOval(x + static_cast<int>(ping.x * sx) - 4, y + static_cast<int>(ping.y * sy) - 4, 8, 8);
+    }
+
+    for (const SecurityCam& c : cams) {
+        if (c.known && !c.dead) {
+            const int cx = x + static_cast<int>(c.x * sx), cy = y + static_cast<int>(c.y * sy);
+            g.setColor(RGBA(255, 60, 50, 230));
+            g.drawLine(cx, cy, cx + static_cast<int>(std::cos(c.aim) * 18), cy + static_cast<int>(std::sin(c.aim) * 18));
+            g.fillOval(cx - 3, cy - 3, 7, 7);
+        }
     }
 
     int px = x + static_cast<int>(player.x * sx);

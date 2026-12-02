@@ -2141,6 +2141,40 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
         ring(3.2f + (hs & 3) * 0.4f, 0.35f, 0x8a8478);
         ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, 0x0c0b0a);
     }
+    // Security cameras: a bracket on the wall, a body that pans, a dark lens and a red light that blinks (dead ones
+    // droop, dark, with the lens toward the floor).
+    if (!cams.empty()) {
+        using namespace w3d;
+        static const MeshData bodies[2] = {[] {
+            MeshData b;
+            b.box(-7, -5, -4, 10, 5, 4, 0x3a3e44, kPlastic);
+            b.box(10, -3.5f, -2.8f, 13, 3.5f, 2.8f, 0x0a0b0d, kGlass);
+            return b;
+        }(), [] {
+            MeshData b;
+            b.box(-7, -5, -6, 8, 5, 2, 0x25272b, kPlastic);
+            b.box(8, -3.5f, -8.5f, 11, 3.5f, -3, 0x0a0b0d, kGlass);
+            return b;
+        }()};
+        for (const SecurityCam& c : cams) {
+            const float z = static_cast<float>(bal::CAM_MOUNT_H) * kH;
+            const float cx = static_cast<float>(c.x), cy = static_cast<float>(c.y);
+            MeshData arm;
+            arm.box(-17, -2.5f, z - 3, -5, 2.5f, z + 3, 0x55595f, kPlastic);
+            placeMesh(m, arm, cx, cy, static_cast<float>(c.mount));
+            MeshData body;
+            for (Vert v : bodies[c.dead ? 1 : 0].v) {
+                v.z += z;
+                body.v.push_back(v);
+            }
+            body.idx = bodies[c.dead ? 1 : 0].idx;
+            placeMesh(m, body, cx, cy, static_cast<float>(c.aim));
+            if (!c.dead && std::fmod(timeNow, 1.2) < 0.6) {
+                const float lx = cx + 4.0f * std::cos(static_cast<float>(c.aim)), ly = cy + 4.0f * std::sin(static_cast<float>(c.aim));
+                m.box(lx - 1.2f, ly - 1.2f, z + 4, lx + 1.2f, ly + 1.2f, z + 6.4f, 0xff2a22, kPlastic, 1.0f);
+            }
+        }
+    }
     worldsprites::doors(m, doors, 0);
     // The doors of the upper floors drawn from the street: moving things, so drawn here every frame (baked into
     // their cached meshes, a door opening would rebuild one, and a closing door stayed drawn open).

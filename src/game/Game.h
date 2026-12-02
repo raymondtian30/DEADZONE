@@ -1082,6 +1082,7 @@ private:
     void enemyAudio(Enemy& enemy, double dt);
     void updateSquad(double dt);
     void radioReport(Enemy& reporter);
+    void radioCall(Vec2 from, Vec2 around, int fromId, const Enemy* exclude);
     void updateRadio(double dt);
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
     void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
@@ -1464,6 +1465,29 @@ private:
         bool flood = false;   // a floodlight mast by the compound: further reach, whiter light
     };
     std::vector<LightFixture> lights;
+    // ---- security cameras (GameCameras.cpp) ----
+    // A camera on an interior wall pans back and forth. Seen by it for long enough, you set off the alarm: the
+    // nearest squad gets a rough position, like a radio call. It can be shot out.
+    struct SecurityCam {
+        double x = 0, y = 0;
+        double mount = 0;       // straight out from its wall, into the room
+        double phase = 0;       // where it is in its pan
+        double aim = 0;         // where it looks now
+        double seen = 0;        // 0..1: how close it is to raising the alarm
+        double cooldown = 0;    // s until it can raise the alarm again
+        bool fixed = false;     // does not pan (tests)
+        bool dead = false;
+        bool known = false;     // the player has had it in view (the CLASSIC minimap shows it)
+        bool sees = false;      // the player is in its view right now
+    };
+    std::vector<SecurityCam> cams;
+    void buildCameras();
+    void updateCameras(double dt);
+    bool camSees(const SecurityCam& c, double* rate = nullptr) const;   // the player is in its cone with a clear line
+    void camAlarm(SecurityCam& c);
+    bool shootCamerasAlong(double x0, double y0, double x1, double y1, double height01);
+    void breakCamera(SecurityCam& c);
+    void breakCamerasNear(double x, double y, double radius);
     std::vector<int> lightCell;         // per wall-grid cell: the ceiling light drawn in it, or -1
     std::vector<uint8_t> lightNominal;  // light on each cell with everything working
     std::vector<uint8_t> darkGrid;      // light lost to broken fixtures, 0..255
@@ -1880,6 +1904,7 @@ private:
         std::vector<int> wallX0, wallY0, wallX1, wallY1;
         std::vector<DoorBox> doorBoxes;
         std::vector<LightFixture> lights;
+        std::vector<SecurityCam> cams;
         std::vector<int> lightCell, wallLight;
         std::vector<uint8_t> lightNominal, darkGrid;
         std::vector<uint8_t> shadeGrid;

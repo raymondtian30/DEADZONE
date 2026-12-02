@@ -16415,3 +16415,129 @@ TEST(a_soldier_who_gives_up_in_sight_shakes_the_mates_who_see_it) {
     CHECK(std::fabs(t.enemy(1).morale - (1.0 - bal::MORALE_MATE_SURRENDERED)) < 1e-9);
     CHECK(t.enemy(0).morale == 1.0);                                 // not on himself
 }
+
+// ---- security cameras ----
+
+TEST(a_camera_sees_you_only_in_its_cone_and_with_a_clear_line) {
+    GameTest t;
+    t.setMap({{2300, 1000, 40, 1600}});
+    t.addCam(2000, 1800, 0);   // looks along +x, away from the player
+    t.placePlayer(1500, 1800, 0);
+    CHECK(!t.camSees(0));   // the player is behind it
+    t.cams()[0].aim = cfg::kPi;   // now it looks the player's way
+    CHECK(t.camSees(0));
+    t.cams()[0].aim = cfg::kPi + 0.2;   // within the half cone
+    CHECK(t.camSees(0));
+    t.cams()[0].aim = cfg::kPi + bal::CAM_FOV_HALF + 0.3;   // outside it
+    CHECK(!t.camSees(0));
+    t.cams()[0].aim = cfg::kPi;
+    t.placePlayer(1500 - bal::CAM_RANGE, 1800, 0);   // too far
+    CHECK(!t.camSees(0));
+    // A wall between: no line.
+    GameTest w;
+    w.setMap({{1750, 1000, 40, 1600}});
+    w.addCam(2000, 1800, 0).aim = cfg::kPi;
+    w.placePlayer(1500, 1800, 0);
+    CHECK(!w.camSees(0));
+    // Not on the camera's wall side of a low prop: a low box does not hide a standing player.
+    GameTest low;
+    low.setMap({{1750, 1700, 40, 200}}, {}, ZoneType::Street, {0.3f});
+    low.addCam(2000, 1800, 0).aim = cfg::kPi;
+    low.placePlayer(1500, 1800, 0);
+    CHECK(low.camSees(0));
+}
+
+TEST(crouching_darkness_and_closeness_change_how_fast_a_camera_fills) {
+    auto rate = [](double dist, bool crouch, bool dark) {
+        GameTest t;
+        t.setMap({}, {}, ZoneType::Interior);
+        t.addCam(2000, 1800, 0).aim = cfg::kPi;
+        t.placePlayer(2000 - dist, 1800, 0);
+        t.player().crouched = crouch;
+        if (dark) {
+            for (size_t i = 0; i < t.lightCount(); i++) {
+                t.breakLight(i);
+            }
+        }
+        double r = 0;
+        CHECK(t.camSees(0, &r));
+        return r;
+    };
+    const double stand = rate(300, false, false);
+    CHECK(stand > 0);
+    CHECK(rate(300, true, false) < stand * 0.7);
+    CHECK(rate(300, false, true) < stand);
+    CHECK(rate(550, false, false) < stand);   // far away is slower
+    // Full light, close, standing: a few seconds, as the balance says.
+    CHECK(rate(100, false, false) * bal::CAM_DETECT_TIME > 0.8);
+}
+
+TEST(a_camera_that_sees_you_long_enough_beeps_and_calls_the_nearest_squad) {
+    GameTest t;
+    t.setMap({{2300, 1000, 40, 1600}});
+    t.addEnemy(2800, 1800, 0, bal::Personality::Aggressive);   // across a wall: sees nothing himself
+    t.addEnemy(300, 300, 0, bal::Personality::Aggressive);     // far away: never hears
+    t.addCam(2000, 1800, cfg::kPi);
+    t.placePlayer(1500, 1800, 0);
+    t.player().health = 1e9;
+    const int detections = t.detections();
+    t.run(1.0);
+    CHECK(t.enemy(0).aw.state == AwareState::Unaware);   // not yet: it takes time
+    t.run(6.0);
+    CHECK(t.cams()[0].cooldown > 0);
+    CHECK(t.detections() > detections);
+    CHECK(t.enemy(0).aw.state >= AwareState::Suspicious);
+    CHECK(t.enemy(0).hasLkp);
+    CHECK(std::hypot(t.enemy(0).lkp.x - 1500, t.enemy(0).lkp.y - 1800) <= bal::RADIO_ERROR + 1);   // roughly where
+    CHECK(t.enemy(1).aw.state == AwareState::Unaware);
+}
+
+TEST(a_camera_does_not_fill_while_the_player_is_out_of_its_view) {
+    GameTest t;
+    t.setMap({});
+    t.addCam(2000, 1800, 0).aim = 0;
+    t.placePlayer(1500, 1800, 0);   // behind it
+    t.player().health = 1e9;
+    t.run(4.0);
+    CHECK(t.cams()[0].seen == 0 || t.cams()[0].cooldown == 0);
+    CHECK(t.cams()[0].cooldown == 0);
+}
+
+TEST(a_round_or_a_blast_puts_a_camera_out_for_good) {
+    GameTest t;
+    t.setMap({});
+    t.addCam(2000, 1800, cfg::kPi);
+    t.addCam(3000, 1800, cfg::kPi);
+    t.placePlayer(1500, 1800, 0);
+    CHECK(!t.shootCams(1500, 1800, 2000, 1900, 0.8));      // misses it by 100
+    CHECK(!t.shootCams(1500, 1800, 2000, 1800, 0.3));      // too low
+    CHECK(!t.cams()[0].dead);
+    CHECK(t.shootCams(1500, 1800, 2000, 1805, 0.8));
+    CHECK(t.cams()[0].dead);
+    CHECK(!t.camSees(0));
+    t.player().health = 1e9;
+    t.run(8.0);
+    CHECK(t.cams()[0].cooldown == 0);   // never raised the alarm
+    t.blastCams(2950, 1800, 200);
+    CHECK(t.cams()[1].dead);
+}
+
+TEST(generated_interiors_get_a_few_cameras_on_their_walls_and_the_same_map_the_same_ones) {
+    int withCams = 0;
+    for (int layout = 0; layout < 6; layout++) {
+        GameTest a(layout, 5, false);
+        GameTest b(layout, 5, false);
+        CHECK(a.cams().size() == b.cams().size());
+        CHECK(static_cast<int>(a.cams().size()) <= bal::CAM_MAX);
+        for (size_t i = 0; i < a.cams().size(); i++) {
+            const GameTest::Cam& c = a.cams()[i];
+            CHECK(c.x == b.cams()[i].x && c.y == b.cams()[i].y);
+            CHECK(a.freeAt(c.x, c.y, 4));   // hangs in the open, off its wall
+            for (size_t j = 0; j < i; j++) {
+                CHECK(std::hypot(c.x - a.cams()[j].x, c.y - a.cams()[j].y) >= bal::CAM_SPACING);
+            }
+        }
+        withCams += !a.cams().empty();
+    }
+    CHECK(withCams >= 1);
+}

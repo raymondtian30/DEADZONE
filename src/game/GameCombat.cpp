@@ -1452,6 +1452,7 @@ void Game::updateGame(double dt) {
     updateEnemies(dt);
     updateAlert(dt);
     updateExtraction(dt);
+    updateCameras(dt);
     updateHeli(dt);
     updateCars(dt);
     updateStages(dt);
@@ -2481,6 +2482,7 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
         damageDoor(static_cast<int>(i), damage * 1.5 * (1 - dd / radius), nx, ny);
     }
     breakLightsNear(x, y, radius * 0.9);
+    breakCamerasNear(x, y, radius * 0.9);
 }
 
 // ============================================================
@@ -3020,6 +3022,14 @@ void Game::updateProjectiles(double dt) {
             bullet.height01 = enterWell > 0 ? 1.001 : -0.001;
             bullets[keep++] = bullet;
             continue;
+        }
+        // A round through a security camera puts it out.
+        if (!hit) {
+            for (const BulletLeg& leg : path.legs) {
+                if (shootCamerasAlong(leg.x0, leg.y0, leg.x1, leg.y1, bullet.height01)) {
+                    break;
+                }
+            }
         }
         // A round aimed at the ceiling: it puts out a light it passes under, and stops at the ceiling.
         if (!hit && !path.stopped && bullet.height01 >= 0.9) {

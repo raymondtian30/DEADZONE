@@ -468,6 +468,10 @@ hear it.
 - **Hearing:** each enemy's threshold depends on its personality and how alert it is. Faint, distant sounds are placed only roughly.
 - **Noise meter (HUD):** shows the current level in dB, colour-coded green, yellow, orange and red, with the source (WALKING, SPRINTING, GUNFIRE, GRENADE…), a pulse on loud events, and a **HEARD** / **ALERTED** warning when an enemy registered you. It never shows where they are.
 
+### Security cameras
+
+A few cameras hang high on interior walls (more in a walled compound and in big buildings; the same map always gets the same ones), each panning slowly back and forth. A small red light blinks on a working one. Stand in its cone with a clear line and it fills a detection meter: faster close up, in the light, sprinting, with a torch or after firing; slower crouched, in the shadow of shot-out lights, at night or in fog. When it fills, the camera beeps and the nearest soldiers (the radio-call rules: up to three, two go and look) get a rough position of you, the compound alert bar rises a little, and the debrief counts a detection. It rests for 18 s before it can do it again. A round through the camera, or a blast near it, puts it out for good (it droops and the light goes dark). With the CLASSIC HUD, a camera you have had in view shows on the minimap and the big map as a red dot with the way it looks.
+
 ## Enemy AI
 
 Enemies move through four awareness states. Each step down takes time: they stay on edge after an alert. They are **sharp**: a wide field of view (112 deg calm, 164 deg alert), sight out to 1450 units calm and 2200 alert, identification in about 0.9 s calm and 0.2 s alert, a glimpse is enough to make them suspicious, and once roused they stay alert for over half a minute and hold a lost contact for 3.4 s before giving it up. Sneaking up on a soldier from behind still works: what they cannot see or hear has not changed.
@@ -619,7 +623,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.19.1
+version 12.20.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
