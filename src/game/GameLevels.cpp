@@ -296,6 +296,7 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
         eyeStepOffset_ = 0;   // (walking up a flight keeps easing over the kerb you just crossed)
     }
     landDip_ = landdip::Dip();
+    landSlowT_ = landSlowLen_ = jumpCooldownT_ = 0;
     impacts.clear();
     pings.clear();
     traj.clear();

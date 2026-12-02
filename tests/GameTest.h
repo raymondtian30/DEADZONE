@@ -678,6 +678,7 @@ struct GameTest {
     void equipMelee() { game.equipMeleeKey(); }
     bool meleeOut() const { return game.meleeEquipped; }
     void jumpKey() { game.jump(); }
+    void jumpKey(const InputState& held) { game.setInput(held); game.jump(); }   // keys held as Space goes down
     void medkit() { game.useMedkit(); }
     int medkits() { return game.player.medkits; }
     double healT() { return game.player.healT; }
@@ -852,6 +853,7 @@ struct GameTest {
     bool holstered() { return game.player.holstered; }
     double adsNow() { return game.ads01; }
     double moveSpeedNow() const { return std::hypot(game.velX, game.velY); }
+    double velocityX() const { return game.velX; }
     void setMelee(int kind) { loadout::Loadout k; k.melee = kind; applyKit(k); }
     double swingT() { return game.player.meleeT; }
     // How far (radians) the held gun's barrel points from the line muzzle -> crosshair at the convergence distance.

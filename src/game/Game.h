@@ -284,6 +284,9 @@ public:
     void drawInjuryFallback(Canvas& g, const lens::Params& p) const;   // without the lens shader (GameOverlays.cpp)
     double landStepVol_ = 0;  // volume scale of your last landing footstep (tests read it)
     double eyeStepOffset_ = 0;  // visual lag while crossing a low ledge, in wall heights
+    double landSlowT_ = 0;      // seconds of landing slowdown left (bal::LAND_SLOW_*)
+    double landSlowLen_ = 0;    // its full length, for the fade back to full pace
+    double jumpCooldownT_ = 0;  // seconds after a landing before you can jump again
     landdip::Dip landDip_;    // the eye dropped by a landing, easing back up (core/LandDip.h)
     flinch::Punch flinch_;    // the view knocked off by a hit, springing back (core/Flinch.h)
     double sinceHurt = 1e9;   // seconds since the last hit (the breathing and heart settle into the background)

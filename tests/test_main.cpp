@@ -6614,7 +6614,7 @@ TEST(jumping_clears_low_cover_but_not_walls_and_crouching_goes_lower) {
         InputState go;
         go.forward = true;
         if (jump) {
-            t.jumpKey();
+            t.jumpKey(go);
         }
         t.run(1.2, go);
         return t.player().x > 1200;
@@ -6653,13 +6653,57 @@ TEST(jumping_clears_low_cover_but_not_walls_and_crouching_goes_lower) {
     CHECK(c.jumpH() == 0);
 }
 
+TEST(a_jump_keeps_its_take_off_speed_and_landing_slows_you_and_blocks_a_hop) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    InputState go;
+    go.forward = true;
+    t.run(1.0, go);
+    const double runSpeed = t.velocityX();
+    CHECK(runSpeed > 100);
+    t.jumpKey();
+    InputState back;
+    back.back = true;
+    double minVx = runSpeed;
+    int airFrames = 0;
+    while (t.jumpH() > 0 && airFrames < 120) {   // reverse the keys for the whole jump
+        t.run(1.0 / 60, back);
+        minVx = std::min(minVx, t.velocityX());
+        ++airFrames;
+    }
+    CHECK(airFrames > 20);
+    CHECK(minVx > runSpeed * 0.4);   // the jump still carries you forward (ground control would have reversed it)
+    // Landed: the same keys on the ground move you slower for a moment than they do once settled.
+    GameTest a;
+    a.setMap({});
+    a.placePlayer(1000, 1800, 0);
+    a.run(1.0, go);
+    a.jumpKey();
+    int f = 0;
+    while ((a.jumpH() > 0 || f == 0) && f < 120) {
+        a.run(1.0 / 60, go);
+        ++f;
+    }
+    a.run(0.1, go);
+    const double justLanded = a.moveSpeedNow();
+    a.jumpKey();                       // a hop straight off the landing does nothing
+    a.run(1.0 / 60, go);
+    CHECK(a.jumpH() == 0);
+    a.run(1.0, go);
+    CHECK(justLanded < a.moveSpeedNow() * 0.85);
+    a.jumpKey();                       // once settled, jumping works again
+    a.run(0.1, go);
+    CHECK(a.jumpH() > 0.05);
+}
+
 TEST(a_jump_lands_on_top_of_low_props_and_you_can_crouch_and_walk_off) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.4f});
     t.placePlayer(1035, 1000, 0);
     InputState go;
     go.forward = true;
-    t.jumpKey();
+    t.jumpKey(go);
     t.run(0.35, go);                       // up and over the near edge of the crate
     InputState none;
     t.run(1.5, none);
@@ -6688,7 +6732,7 @@ TEST(the_gun_stays_on_the_crosshair_on_a_crate_and_through_a_jump) {
     t.placePlayer(1035, 1000, 0);
     InputState go;
     go.forward = true;
-    t.jumpKey();
+    t.jumpKey(go);
     t.run(0.35, go);
     InputState none;
     t.run(1.5, none);
