@@ -310,7 +310,7 @@ uint64_t Game::worldSignature() const {
     add(envLook.lampsOn ? 3 : 4);
     add(doors.size());
     for (const Door& d : doors) {
-        add(d.sealed ? 5 : 6);
+        add(d.sealed ? 5 : d.barricaded ? 8 : 6);
     }
     add(zones.size());
     add(static_cast<uint64_t>(levelKind) + 7);
@@ -1752,8 +1752,19 @@ void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz
             m.box(x0, y0, dz, x1, y1, dz + kDoorH, 0xa02a22, w3d::kDiamond);
         } else {
             m.box(x0, y0, dz, x1, y1, dz + kDoorH, d.locked ? 0x7a4a2a : 0x96643a, w3d::kPlanks);
-            // A handle on both faces.
             const bool alongX = r.width >= r.height;
+            if (d.barricaded) {
+                // Three boards nailed across, standing proud of both faces.
+                for (const float f : {0.22f, 0.5f, 0.76f}) {
+                    const float bz = dz + kDoorH * f;
+                    if (alongX) {
+                        m.box(x0 - 2, y0 - 3, bz - 5, x1 + 2, y1 + 3, bz + 5, 0xb8925f, w3d::kPlanks);
+                    } else {
+                        m.box(x0 - 3, y0 - 2, bz - 5, x1 + 3, y1 + 2, bz + 5, 0xb8925f, w3d::kPlanks);
+                    }
+                }
+            }
+            // A handle on both faces.
             const float hz = dz + kDoorH * 0.5f;
             if (alongX) {
                 m.box(x1 - 16, y0 - 2, hz - 2, x1 - 8, y1 + 2, hz + 2, 0xc8c8c0, w3d::kPlastic);
@@ -1785,7 +1796,7 @@ uint64_t Game::levelLookSignature(size_t li) const {
         add(f.broken ? 1 : 2);
     }
     for (const Door& d : l.doors) {
-        add(d.sealed ? 5 : 6);
+        add(d.sealed ? 5 : d.barricaded ? 8 : 6);
     }
     add(envLook.lampsOn ? 3 : 4);
     return h;

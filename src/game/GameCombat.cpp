@@ -165,12 +165,19 @@ void Game::updateDoorInteraction(double dt) {
         }
         return;
     }
-    if (!d.locked) {
+    if (!d.locked && !d.barricaded) {
         if (!interactLatch) {
             interactLatch = true;
             d.opening = true;
             playAt(sfx.doorOpen, d.centerX(), d.centerY(), 0.35, 900, 1.08);
             playerNoise(bal::NOISE_DOOR_OPEN_QUIET, sound::Category::Door, "OPENING DOOR");
+        }
+        return;
+    }
+    if (d.barricaded) {
+        if (!interactLatch) {
+            interactLatch = true;
+            shootMsg("BARRICADED  -  KICK IT DOWN OR BLOW IT");
         }
         return;
     }
@@ -209,6 +216,22 @@ void Game::kickDoor() {
     Door& door = doors[best];
     if (door.sealed) {
         shootMsg("SEALED  -  CLEAR THIS AREA FIRST");
+        return;
+    }
+    if (door.barricaded) {
+        // Planks: the door stays put until enough kicks have wrecked them. Every kick is loud.
+        damageDoor(best, bal::BARRICADE_KICK_DAMAGE, door.centerX(), door.centerY());
+        playerNoise(bal::NOISE_DOOR_KICK, sound::Category::Door, "DOOR KICK");
+        muzzle = 0.05;
+        recoil = std::min(14.0, recoil + 2);
+        kickSound(door.centerX(), door.centerY());
+        if (!door.broken) {
+            shootMsg("THE BARRICADE HOLDS");
+            return;
+        }
+        addPoints(bal::XP_DOOR_KICK);
+        requestProfileSave();
+        shootMsg("BARRICADE SPLINTERS!");
         return;
     }
     door.opening = true;
@@ -3551,11 +3574,14 @@ void Game::damageDoor(int doorIdx, double units, double x, double y) {
         return;
     }
     d.damage += static_cast<float>(units);
-    createWallDebris(x, y, 0.5);
-    if (d.damage + 1e-4f < Door::kHitPoints) {
+    if (units >= 2) {
+        createWallDebris(x, y, 0.5);
+    }
+    if (d.damage + 1e-4f < d.hitPoints()) {
         return;
     }
     d.broken = true;
+    d.barricaded = false;
     d.locked = false;
     d.opening = true;
     d.kicked = true;

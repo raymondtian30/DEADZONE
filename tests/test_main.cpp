@@ -6386,6 +6386,104 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     CHECK(t.money() == money0 + 150 + 300 + 450 + 500 + gradeBonus);                 // paid once
 }
 
+// Barricaded doors: planks nailed across. More hit points, no lockpicking, several loud kicks, and shots or blasts
+// still break them.
+TEST(a_barricaded_door_cannot_be_picked) {
+    GameTest t;
+    std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
+    Door door(2000, 1745, 30, 110, 0, 120);
+    door.locked = true;
+    door.barricaded = true;
+    t.setMap(wall, {door});
+    t.placePlayer(1880, 1800, 0);
+    InputState pick;
+    pick.interact = true;
+    t.run(bal::LOCKPICK_TIME * 3, pick);
+    CHECK(t.doors()[0].locked && t.doors()[0].closed() && !t.doors()[0].opening);
+    CHECK(door.hitPoints() == bal::BARRICADE_HIT_POINTS && bal::BARRICADE_HIT_POINTS > Door::kHitPoints);
+}
+
+TEST(a_barricaded_door_takes_several_loud_kicks) {
+    GameTest t;
+    std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
+    Door door(2000, 1745, 30, 110, 0, 120);
+    door.barricaded = true;
+    t.setMap(wall, {door});
+    t.placePlayer(1880, 1800, 0);
+    const int need = static_cast<int>(std::ceil(bal::BARRICADE_HIT_POINTS / bal::BARRICADE_KICK_DAMAGE - 1e-9));
+    CHECK(need > 1);
+    for (int i = 0; i < need; i++) {
+        CHECK_MSG(!t.doors()[0].broken, "broke early at kick %d", i);
+        t.game.kickDoor();
+        t.run(0.1);
+        CHECK(t.meter() > 70);   // every kick is loud
+    }
+    CHECK(t.doors()[0].broken && !t.doors()[0].barricaded);
+    // A plain door goes on one kick.
+    GameTest p;
+    Door plain(2000, 1745, 30, 110, 0, 120);
+    p.setMap(wall, {plain});
+    p.placePlayer(1880, 1800, 0);
+    p.game.kickDoor();
+    p.run(0.1);
+    CHECK(p.doors()[0].opening && !p.doors()[0].broken);
+}
+
+TEST(a_soldier_hacks_through_a_barricade_on_his_route) {
+    GameTest t;
+    std::vector<IRect> wall{{2000, 1200, 30, 545}, {2000, 1855, 30, 1000}};
+    Door door(2000, 1745, 30, 110, 0, 120);
+    door.barricaded = true;
+    t.setMap(wall, {door});
+    t.addEnemy(1800, 1800, 0, bal::Personality::Cautious, false);
+    t.placePlayer(3800, 3200, 0);
+    t.setGrace(0);
+    const Vec2 goal{2300, 1800};
+    t.run(25.0, {}, [&]() {
+        Enemy& s = t.enemy(0);
+        if (!t.doors()[0].broken || s.x < 2100) {
+            s.aw.state = AwareState::Unaware;
+            t.goTo(s, goal, 3);
+        }
+    });
+    CHECK_MSG(t.doors()[0].broken, "door damage %.1f", t.doors()[0].damage);
+    CHECK_MSG(t.enemy(0).x > 2040, "soldier stuck at %.0f,%.0f", t.enemy(0).x, t.enemy(0).y);
+}
+
+TEST(a_blast_breaks_a_barricaded_door) {
+    GameTest g;
+    Door door(1700, 940, 30, 140, 0, 140);
+    door.barricaded = true;
+    g.setMap({}, {door});
+    g.placePlayer(800, 1010, 0);
+    for (int i = 0; i < 6 && !g.door(0).broken; i++) {
+        g.blastAt(1650, 1010, 260, 120);
+    }
+    CHECK(g.door(0).broken);
+}
+
+TEST(barricades_are_seeded_and_kept_off_the_start) {
+    int total = 0, barricaded = 0;
+    for (int layout = 0; layout < MapGenerator::kLayoutCount; layout++) {
+        for (uint64_t seed = 1; seed <= 3; seed++) {
+            Rng a(seed * 77 + layout), b(seed * 77 + layout);
+            const MapLayout m = MapGenerator::generate(a, layout);
+            const MapLayout n = MapGenerator::generate(b, layout);
+            CHECK(m.doors.size() == n.doors.size());
+            for (size_t i = 0; i < m.doors.size() && i < n.doors.size(); i++) {
+                CHECK(m.doors[i].barricaded == n.doors[i].barricaded);
+                total++;
+                if (m.doors[i].barricaded) {
+                    barricaded++;
+                    CHECK(std::hypot(m.doors[i].centerX() - m.spawn.x, m.doors[i].centerY() - m.spawn.y) >= bal::BARRICADE_SPAWN_CLEAR);
+                }
+            }
+        }
+    }
+    std::printf("    barricaded doors: %d of %d\n", barricaded, total);
+    CHECK(barricaded > 0 && barricaded < total);
+}
+
 TEST(a_sealed_gate_cannot_be_opened_picked_or_kicked) {
     GameTest t(5, 1, true);
     CHECK(t.stageCount() == 3 && t.gateSealed(0));

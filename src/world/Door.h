@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/Balance.h"
 #include "world/Geometry.h"
 
 struct Door {
@@ -15,11 +16,13 @@ struct Door {
     float damage = 0;      // hit points lost (gunfire, melee, blasts); at kHitPoints it breaks
     bool broken = false;
     static constexpr float kHitPoints = 150;   // any damage counts: rounds by their damage, melee, explosions
+    bool barricaded = false;   // planks nailed across: more hit points, cannot be picked, only kicked, shot or blown
     bool kicked = false;  // bangs against its stop when fully open  // needs a lockpick (quiet, slow) or a kick (loud, fast)
 
     Door(double x_, double y_, double w_, double h_, double slideX_, double slideY_)
         : x(x_), y(y_), w(w_), h(h_), slideX(slideX_), slideY(slideY_) {}
 
+    float hitPoints() const { return barricaded ? bal::BARRICADE_HIT_POINTS : kHitPoints; }
     double centerX() const { return x + w / 2.0; }
     double centerY() const { return y + h / 2.0; }
 

@@ -149,10 +149,18 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
 
             // Doors on the route: open them (it makes noise), then go through.
             int door = nav.doorAt(nav.cellX(target.x), nav.cellY(target.y));
+            bool hacking = false;
             if (door >= 0 && doors[door].closed() && !doors[door].sealed && !doors[door].manual) {
                 Door& d = doors[door];
                 if (std::hypot(d.centerX() - enemy.x, d.centerY() - enemy.y) < 110) {
-                    if (!d.opening) {
+                    if (d.barricaded) {
+                        // Planks: he hacks through them, loudly, instead of walking in.
+                        hacking = true;
+                        damageDoor(door, bal::BARRICADE_ENEMY_DPS * dt, d.centerX(), d.centerY());
+                        if (std::fmod(enemy.doorWaitT, 1.0) + dt >= 1.0) {
+                            emitSound(d.centerX(), d.centerY(), bal::NOISE_DOOR_KICK, sound::Category::Door, enemy.id);
+                        }
+                    } else if (!d.opening) {
                         d.opening = true;
                         playAt(sfx.doorOpen, d.centerX(), d.centerY(), 0.7, 1300);
                         emitSound(d.centerX(), d.centerY(), bal::NOISE_DOOR_OPEN, sound::Category::Door, enemy.id);
@@ -165,7 +173,9 @@ void Game::moveEnemy(Enemy& enemy, double dt) {
             double tx = target.x - enemy.x;
             double ty = target.y - enemy.y;
             double tl = std::hypot(tx, ty);
-            if (tl < 14) {
+            if (hacking) {
+                // (stays put at the planks until they break; the route is not advanced)
+            } else if (tl < 14) {
                 enemy.pathIdx++;
                 if (enemy.pathIdx >= enemy.path.size()) {
                     clearGoal(enemy);

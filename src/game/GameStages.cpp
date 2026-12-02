@@ -62,6 +62,7 @@ void Game::setupStages(const MapLayout& layout) {
         if (s.gate >= 0 && s.gate < static_cast<int>(doors.size())) {
             doors[static_cast<size_t>(s.gate)].locked = true;
             doors[static_cast<size_t>(s.gate)].sealed = true;
+            doors[static_cast<size_t>(s.gate)].barricaded = false;   // a gate is its own thing
             doors[static_cast<size_t>(s.gate)].manual = true;
         }
     }

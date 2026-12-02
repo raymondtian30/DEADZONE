@@ -548,12 +548,23 @@ void Game::drawDoorColumn(int i, int horizon, double ex, double ey, double rayAn
         int handleY = dsy + doorH / 2;
         for (int y = y0; y < y1; y++) {
             uint32_t c = (y >= mainTop && y < mainBot && !plankSeam) ? mainRgb : darkRgb;
+            if (door.barricaded) {
+                // Three boards nailed across, nail heads at both ends.
+                const double f = static_cast<double>(y - dsy) / std::max(1, doorH);
+                const bool board = (f > 0.17 && f < 0.31) || (f > 0.43 && f < 0.57) || (f > 0.69 && f < 0.83);
+                if (board) {
+                    c = static_cast<uint32_t>(shadeRgb(RGBA(184, 146, 96), shadeV));
+                    if (along < 5 || along > length - 5) {
+                        c = 0x2a2a2a;
+                    }
+                }
+            }
             if (handle && std::abs(y - handleY) < std::max(1, doorH / 40)) {
                 c = 0x2a2a2a;
             }
             // Keypad light above the handle: red locked, green open.
             if (std::fabs(along - length * 0.85) < 5 && std::abs(y - (handleY - doorH / 9)) < std::max(1, doorH / 50)) {
-                c = door.locked ? 0xd83020 : 0x30c050;
+                c = door.locked || door.barricaded ? 0xd83020 : 0x30c050;
             }
             put(y, c);
         }
@@ -1157,7 +1168,7 @@ void Game::drawDoorHintAt(Canvas& g, int idx, int screenX, int hintY) const {
     const Door& door = doors[idx];
     hintY = std::max(70, std::min(HEIGHT - 190, hintY));
     g.setFont(15, true);
-    const std::string hint = door.sealed ? "SEALED  -  CLEAR THE AREA" : door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
+    const std::string hint = door.sealed ? "SEALED  -  CLEAR THE AREA" : door.barricaded ? "BARRICADED     F  KICK  (LOUD)" : door.locked ? "X  PICK LOCK  (QUIET)     F  KICK  (LOUD)"
                                          : "X  OPEN  (QUIET)     F  KICK  (LOUD)";
     int hw = g.stringWidth(hint);
     g.setColor(RGBA(0, 0, 0, 150));

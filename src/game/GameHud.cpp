@@ -659,6 +659,14 @@ void Game::drawBigMap(Canvas& g) const {
                    std::max(2, static_cast<int>(r.width * sx)),
                    std::max(2, static_cast<int>(r.height * sy)));
     }
+    g.setColor(RGBA(230, 130, 30));   // barricaded doors
+    for (const Door& door : doors) {
+        if (door.barricaded && !door.broken && !door.sealed) {
+            const IRect r = door.rect();
+            g.fillRect(x + static_cast<int>(r.x * sx) - 1, y + static_cast<int>(r.y * sy) - 1,
+                       std::max(4, static_cast<int>(r.width * sx) + 2), std::max(4, static_cast<int>(r.height * sy) + 2));
+        }
+    }
 
     if (!stages.empty() && curLevel == 0) {
         // Sealed gates in red, and the extraction point once the last section is clear.

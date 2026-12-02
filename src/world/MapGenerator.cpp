@@ -114,6 +114,20 @@ MapLayout MapGenerator::generate(Rng& rand, int layout) {
     if (refitUses) {
         gen.refitInteriors();
     }
+    // Barricades: a share of the interior doors, picked by a hash of the door's place and the map's number (no draw
+    // from the stream, so nothing else moves). Never near the start; doors break, so no route is ever cut.
+    for (Door& d : gen.L.doors) {
+        const double sx = d.centerX() - gen.L.spawn.x, sy = d.centerY() - gen.L.spawn.y;
+        if (sx * sx + sy * sy < bal::BARRICADE_SPAWN_CLEAR * bal::BARRICADE_SPAWN_CLEAR) {
+            continue;
+        }
+        uint64_t h = gen.salt_ ^ (static_cast<uint64_t>(static_cast<int>(d.x)) * 0x9E3779B97F4A7C15ull)
+                ^ (static_cast<uint64_t>(static_cast<int>(d.y)) * 0xC2B2AE3D27D4EB4Full);
+        h ^= h >> 29;
+        h *= 0xBF58476D1CE4E5B9ull;
+        h ^= h >> 32;
+        d.barricaded = static_cast<double>(h % 10000) / 10000.0 < bal::BARRICADE_SHARE;
+    }
     for (const BuildingInfo& b : gen.buildings_) {
         gen.L.buildings.push_back(b.r);
         gen.L.buildingLook.push_back(b.look);
