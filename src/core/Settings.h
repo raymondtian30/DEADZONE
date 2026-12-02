@@ -57,6 +57,7 @@ struct Settings {
     double masterVolume = 1.0;  // everything
     double weatherVolume = 1.0; // rain and thunder
     int flashColor = FLASH_WHITE;
+    double hitFlinch = 1.0;     // 0..1: how hard being hit knocks the view (0 = off, a comfort option)
     double flashStrength = 1.0; // 0.1..1: peak opacity of the flashbang screen
     int lightning = LIGHTNING_FULL;
     bool gore = true;           // blood sprays, pools and stains

@@ -111,6 +111,7 @@ void Settings::clamp() {
     aimSens = std::max(kSensMin, std::min(kSensMax, aimSens));
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
     weatherVolume = std::max(0.0, std::min(1.0, weatherVolume));
+    hitFlinch = std::max(0.0, std::min(1.0, hitFlinch));
     flashStrength = std::max(kFlashMin, std::min(1.0, flashStrength));
     flashColor = std::max(0, std::min(flashColor, FLASH_COLOR_COUNT - 1));
     lightning = std::max(0, std::min(lightning, LIGHTNING_COUNT - 1));
@@ -154,6 +155,7 @@ bool Settings::load(const std::string& path) {
         else if (key == "weather_volume") weatherVolume = v;
         else if (key == "flash_color") flashColor = toIntClamped(v, 0, FLASH_COLOR_COUNT - 1);
         else if (key == "flash_strength") flashStrength = v;
+        else if (key == "hit_flinch") hitFlinch = v;
         else if (key == "lightning") lightning = toIntClamped(v, 0, LIGHTNING_COUNT - 1);
         else if (key == "smoothing") smoothing = toIntClamped(v, 0, SMOOTH_COUNT - 1);
         else if (key == "gore") gore = v != 0;
@@ -196,6 +198,7 @@ bool Settings::save(const std::string& path) const {
             << "weather_volume " << weatherVolume << "\n"
             << "flash_color " << flashColor << "\n"
             << "flash_strength " << flashStrength << "\n"
+            << "hit_flinch " << hitFlinch << "\n"
             << "lightning " << lightning << "\n"
             << "smoothing " << smoothing << "\n"
             << "gore " << (gore ? 1 : 0) << "\n"

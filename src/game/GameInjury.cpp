@@ -15,6 +15,15 @@ void Game::playerHurt(double dmg, double bearing, bool directional) {
     hurtPulse = std::min(1.0, hurtPulse + 0.35 + dmg / 45.0);
     sinceHurt = 0;
     strain = std::min(1.0, strain + dmg / 50.0);
+    if (player.health > 0) {   // aim punch: up, and away from the side it came from (a fall or an unseen source: up only)
+        const double mag = flinch::Punch::magnitude(dmg, settings_.hitFlinch, bal::FLINCH_PER_DMG, bal::FLINCH_MAX);
+        if (mag > 0) {
+            const flinch::Delta d = flinch_.hit(mag, directional ? normAng(bearing - player.angle) : 0.0, bal::FLINCH_YAW_SHARE,
+                                                bal::FLINCH_MAX_OFFSET);
+            player.pitch += d.pitch;
+            player.angle += d.yaw;
+        }
+    }
     if (directional) {
         lensDrops.splash(normAng(bearing - player.angle), dmg / 30.0, settings_.gore ? injury::BLOOD : injury::GRIME);
     }
@@ -48,6 +57,15 @@ void Game::updateInjury(double dt) {
     const bool alive = player.health > 0;
     exertion = alive && player.sprinting ? std::min(1.0, exertion + dt / 14.0) : std::max(0.0, exertion - dt / 8.0);
     lensDrops.update(dt);
+    if (flinch_.active()) {
+        if (alive) {
+            const flinch::Delta d = flinch_.step(dt, bal::FLINCH_RATE);
+            player.pitch += d.pitch;
+            player.angle += d.yaw;
+        } else {
+            flinch_ = flinch::Punch();
+        }
+    }
     if (!alive) {
         return;
     }

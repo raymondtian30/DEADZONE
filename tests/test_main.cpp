@@ -16581,3 +16581,66 @@ TEST(starting_a_medkit_and_changing_floor_play_no_synthesised_beep) {
     CHECK(t->level() == st.toLevel);
     CHECK(t->audio.toneRequests() == before);
 }
+
+TEST(flinch_kick_scales_with_damage_is_capped_and_springs_back_exactly) {
+    CHECK(flinch::Punch::magnitude(20, 1, bal::FLINCH_PER_DMG, bal::FLINCH_MAX) > flinch::Punch::magnitude(10, 1, bal::FLINCH_PER_DMG, bal::FLINCH_MAX));
+    CHECK(flinch::Punch::magnitude(5000, 1, bal::FLINCH_PER_DMG, bal::FLINCH_MAX) == bal::FLINCH_MAX);
+    CHECK(flinch::Punch::magnitude(20, 0, bal::FLINCH_PER_DMG, bal::FLINCH_MAX) == 0);
+    // The same half second at 30 and at 240 frames a second leaves the same offset, and the sum of the steps is minus the kick.
+    flinch::Punch a, b;
+    const flinch::Delta ka = a.hit(0.02, 0.0, 0.7, bal::FLINCH_MAX_OFFSET);
+    b.hit(0.02, 0.0, 0.7, bal::FLINCH_MAX_OFFSET);
+    double sumA = ka.pitch;
+    for (int i = 0; i < 15; i++) sumA += a.step(1.0 / 30, bal::FLINCH_RATE).pitch;
+    for (int i = 0; i < 120; i++) b.step(1.0 / 240, bal::FLINCH_RATE);
+    CHECK(std::fabs(a.pitch - b.pitch) < 1e-9);
+    CHECK(a.pitch == 0 && std::fabs(sumA) < 1e-9);   // settled inside half a second, nets out to nothing
+    flinch::Punch c;
+    c.hit(0.02, 0.0, 0.7, bal::FLINCH_MAX_OFFSET);
+    for (int i = 0; i < 3; i++) c.step(0.02, bal::FLINCH_RATE);
+    CHECK(c.pitch > 0 && c.pitch < 0.02);   // a recovery, not a snap
+    // A burst of hits never pushes the view past the cap.
+    flinch::Punch d;
+    for (int i = 0; i < 40; i++) d.hit(0.035, 1.0, 0.7, bal::FLINCH_MAX_OFFSET);
+    CHECK(d.pitch <= bal::FLINCH_MAX_OFFSET && std::fabs(d.yaw) <= bal::FLINCH_MAX_OFFSET);
+}
+
+TEST(a_hit_knocks_the_players_aim_up_and_away_from_the_side_and_it_settles_back) {
+    GameTest r, l;
+    const double a0 = r.player().angle, p0 = r.player().pitch;
+    r.hurt(20, r.player().angle + 1.5707963, true);   // from the right
+    l.hurt(20, l.player().angle - 1.5707963, true);   // from the left
+    CHECK(r.player().pitch > p0 && r.flinchPitch() > 0);
+    CHECK(r.flinchYaw() < 0 && l.flinchYaw() > 0);   // pushed away from the side the round came from
+    CHECK(r.player().angle < a0);
+    GameTest big, small;
+    big.hurt(40, big.player().angle + 3.14159, true);
+    small.hurt(10, small.player().angle + 3.14159, true);
+    CHECK(big.flinchPitch() > small.flinchPitch() && std::fabs(big.flinchYaw()) < 1e-6);   // from behind: straight up
+    for (int i = 0; i < 40; i++) r.injuryStep(1.0 / 60);   // two thirds of a second
+    CHECK(r.flinchPitch() == 0 && r.flinchYaw() == 0);
+    CHECK(std::fabs(r.player().pitch - p0) < 1e-9 && std::fabs(r.player().angle - a0) < 1e-9);
+}
+
+TEST(hit_flinch_setting_scales_the_kick_and_zero_turns_it_off_and_saves) {
+    GameTest full, half, off;
+    half.setHitFlinch(0.5);
+    off.setHitFlinch(0);
+    full.hurt(30, 0, true);
+    half.hurt(30, 0, true);
+    const double p0 = off.player().pitch;
+    off.hurt(30, 0, true);
+    CHECK(half.flinchPitch() > 0 && std::fabs(half.flinchPitch() - full.flinchPitch() * 0.5) < 1e-12);
+    CHECK(off.flinchPitch() == 0 && off.player().pitch == p0 && off.hurtPulse() > 0);   // the rest of the hurt still shows
+    settings::Settings s;
+    CHECK(s.hitFlinch == 1.0);
+    s.hitFlinch = 7;
+    s.clamp();
+    CHECK(s.hitFlinch == 1.0);
+    s.hitFlinch = 0.25;
+    const std::string path = "build/test_flinch_settings.txt";
+    CHECK(s.save(path));
+    settings::Settings b;
+    CHECK(b.load(path) && b.hitFlinch == 0.25);
+    std::remove(path.c_str());
+}
