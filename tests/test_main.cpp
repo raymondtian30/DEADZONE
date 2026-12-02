@@ -8333,6 +8333,20 @@ TEST(rounds_near_a_wall_land_on_the_crosshair_not_under_it) {
     }
 }
 
+TEST(held_aim_waits_for_reload_to_finish) {
+    GameTest t;
+    t.setMag(1, 2);
+    t.reloadKey();
+    InputState input;
+    input.aimHeld = true;
+    t.run(0.4, input);
+    CHECK(t.player().reloading);
+    CHECK(t.adsNow() < 0.01);
+    t.run(5.0, input);
+    CHECK(!t.player().reloading);
+    CHECK(t.adsNow() > 0.9);
+}
+
 TEST(b_latches_aim_until_pressed_again_or_you_sprint) {
     GameTest t;
     t.placePlayer(1200, 1045, 0);

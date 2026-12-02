@@ -1553,7 +1553,7 @@ void Game::updateGame(double dt) {
     if (player.sprinting || player.holstered || utilEquipped || medEquipped || meleeEquipped || player.health <= 0) {
         aimLatched = false;
     }
-    double adsTarget = (input.aimHeld || aimLatched) && player.health > 0 && !player.holstered ? 1 : 0;
+    double adsTarget = (input.aimHeld || aimLatched) && !player.reloading && player.health > 0 && !player.holstered ? 1 : 0;
     if (boltCycling() && boltT > 0) {
         adsTarget = 0;   // the eye comes off the scope to work the bolt, and goes back once it is home
     }
