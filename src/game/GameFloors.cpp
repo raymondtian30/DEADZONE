@@ -275,7 +275,7 @@ bool Game::roundIntoUpperFloor(Bullet& bullet, double sky0) {
         const int key = viewPaneAt(floorView(static_cast<int>(li)), wx + ca * 3, wy + sa * 3, hW - 1.0);
         if (key < 0) {
             // Into the wall of the upper storey: it stops there (the ground floor's storey wall carries the hole).
-            Impact hit(wx, wy, bullet.verticalSpread);
+            Impact hit(wx, wy);
             hit.height01 = hW;
             impacts.push_back(hit);
             addBulletHole(wx - ca * 1, wy - sa * 1, hW);

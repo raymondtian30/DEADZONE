@@ -152,7 +152,6 @@ struct Enemy {
 
     // ---- perception ----
     Awareness aw;
-    AwareState shownState = AwareState::Unaware;  // for the ? / ! marker
     double markerT = 0;
     bool canSee = false;
     double visibleFor = 0;     // continuous time the player has been in view
