@@ -343,7 +343,7 @@ bool Game::bulletHitsCar(const Bullet& bullet, const BulletPath& path, double hS
         return false;
     }
     const size_t i = static_cast<size_t>(hit);
-    Impact spark(hitX, hitY, bullet.verticalSpread);
+    Impact spark(hitX, hitY);
     spark.height01 = bullet.height01;
     impacts.push_back(spark);
     emitSound(hitX, hitY, 70, sound::Category::Impact, -1, 0.3);

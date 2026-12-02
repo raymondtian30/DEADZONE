@@ -3,7 +3,6 @@
 #include <limits>
 #include <map>
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -687,7 +686,6 @@ private:
     void onMapBuilt();
     void placePlayerAtSpawn(const Vec2& preferred);
     void resetRound();
-    double nowSec() const;
 
     // ---- GameFx.cpp: audio ----
     void loadSounds();
@@ -1388,7 +1386,6 @@ private:
     // sound device (#220). Nothing drawn from here may change the simulation. (Particles that always spawn, such as
     // sparks, debris and smoke, still draw from `rand`: they run the same whatever the sound or settings.)
     Rng fxRand;
-    std::chrono::steady_clock::time_point startTime;
 
     Player player;
     int mapW = cfg::MAP_W, mapH = cfg::MAP_H;   // size of this map
@@ -1558,7 +1555,6 @@ private:
     bool nvgOn = false;
     bool nvgShader_ = false;
     double lastDt_ = 1.0 / 60;   // the last updateGame step (lens persistence)   // this frame the lens shader draws the night vision (else the old CPU tint and mask)
-    int lastReward = 0;
     double throwT = 0;  // utility throw animation (seconds left)
     // Sniper scope: sway and holding your breath (Shift) to steady it.
     double breathLeft = 3.0;

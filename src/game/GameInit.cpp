@@ -7,7 +7,7 @@
 using namespace cfg;
 
 Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& options_)
-    : audio(audio_), assetsDir(assetsDir_), options(options_), startTime(std::chrono::steady_clock::now()) {
+    : audio(audio_), assetsDir(assetsDir_), options(options_) {
     setSoldierModelDir(assetsDir);
     if (options.seed != 0) {
         rand.seed(options.seed);
@@ -31,10 +31,6 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     envChoice = options.env;
     loadSounds();
     loadLevel(options.layout);
-}
-
-double Game::nowSec() const {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count();
 }
 
 void Game::loadLevel(int layout) {

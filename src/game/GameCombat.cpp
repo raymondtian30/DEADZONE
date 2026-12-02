@@ -1017,7 +1017,7 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
             }
             const bool head = rel > 0.74;
             hitSound();
-            Impact flesh(walker.x, walker.y, bullet.verticalSpread);
+            Impact flesh(walker.x, walker.y);
             flesh.height01 = hAt;
             impacts.push_back(flesh);
             shotsHit++;
@@ -1891,7 +1891,6 @@ void Game::updateGrenades(double dt) {
                         enemyVoice(e, Voice::GetDown, true);
                     }
                     if (e.aw.state > before) {
-                        e.shownState = e.aw.state;
                         e.markerT = 0;
                     }
                 }
@@ -2614,7 +2613,7 @@ void Game::updateProjectiles(double dt) {
                 if (rh > 1.05 || los(bullet.px, bullet.py, rx, ry, std::max(0.05, std::min(0.95, rh)))) {
                     const bool head = rZ > 0.85;
                     hitSound();
-                    Impact fleshImpact(rx, ry, bullet.verticalSpread);
+                    Impact fleshImpact(rx, ry);
                     fleshImpact.height01 = rh;
                     impacts.push_back(fleshImpact);
                     hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
@@ -2711,7 +2710,7 @@ void Game::updateProjectiles(double dt) {
         for (size_t hi = 0; hi < path.holes.size(); hi++) {
             const BulletPath::Hole& hole = path.holes[hi];
             if (!bullet.flashed) {
-                Impact holeImpact(hole.x, hole.y, bullet.verticalSpread);
+                Impact holeImpact(hole.x, hole.y);
                 holeImpact.height01 = hole.h01;
                 impacts.push_back(holeImpact);
                 bullet.flashed = true;
@@ -2756,7 +2755,7 @@ void Game::updateProjectiles(double dt) {
                         && lineHits(probe, enemy)
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez)) {
                     hitSound();
-                    Impact fleshImpact(enemy.x, enemy.y, bullet.verticalSpread);
+                    Impact fleshImpact(enemy.x, enemy.y);
                     fleshImpact.height01 = hAt;
                     impacts.push_back(fleshImpact);
                     createHitParticles(enemy.x, enemy.y);
@@ -2837,7 +2836,7 @@ void Game::updateProjectiles(double dt) {
         }
         if (!hit && path.stopped) {
             if (!bullet.flashed) {
-                Impact wallImpact(bullet.x, bullet.y, bullet.verticalSpread);
+                Impact wallImpact(bullet.x, bullet.y);
                 wallImpact.height01 = bullet.height01;
                 impacts.push_back(wallImpact);
             }

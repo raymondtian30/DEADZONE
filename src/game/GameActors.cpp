@@ -125,7 +125,6 @@ void Game::simulateEnemies(double dt) {
             onEnemyStateRaised(e, before);
         } else if (e.aw.state < before) {
             e.thinkT = 0;
-            e.shownState = e.aw.state;
             e.markerT = 0;
         }
 
@@ -394,7 +393,6 @@ void Game::perceive(Enemy& e, double dt) {
 void Game::onEnemyStateRaised(Enemy& e, AwareState from) {
     e.thinkT = 0;
     e.markerT = 0;
-    e.shownState = e.aw.state;
     switch (e.aw.state) {
         case AwareState::Suspicious:
             if (rand.nextDouble() < 0.35) {
@@ -1290,7 +1288,6 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
     }
     profile_.money += reward;
     mission_.money[prog::MONEY_KILLS] += reward;
-    lastReward = reward;
     requestProfileSave();
     // Kill feed under the minimap (top-right corner).
     killFeed.push_back({byCar ? "ENEMY KILLED  -  HIT BY A CAR" : headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});

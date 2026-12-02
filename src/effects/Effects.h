@@ -5,13 +5,9 @@
 struct Impact {
     double x, y;
     double age = 0;
-    double vSpread = 0;
     double height01 = 0.52;
-    bool fromPlayer = false;
 
     Impact(double x_, double y_) : x(x_), y(y_) {}
-    Impact(double x_, double y_, double vSpread_)
-        : x(x_), y(y_), vSpread(vSpread_), fromPlayer(true) {}
 };
 
 struct Particle {
