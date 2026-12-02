@@ -1320,10 +1320,10 @@ struct Game::WallMeshBuilder {
                 const uint32_t stone = (h & 1) ? 0xa5a39c : 0x979791;
                 if (xLong) {
                     m.rock(x0 + length * a - 12, y0, 0, x0 + length * b + 12,
-                           y1, peak, stone, kConcrete, h, false);
+                           y1, peak, stone, kRockSoil, h, false);
                 } else {
                     m.rock(x0, y0 + length * a - 12, 0, x1,
-                           y0 + length * b + 12, peak, stone, kConcrete, h, false);
+                           y0 + length * b + 12, peak, stone, kRockSoil, h, false);
                 }
             }
             return;
@@ -1343,11 +1343,11 @@ struct Game::WallMeshBuilder {
                 if (xLong) {
                     m.rock(x0 + length * a - 4, y0 + (y1 - y0) * inset, 0,
                            x0 + length * b + 4, y1 - (y1 - y0) * inset, z,
-                           (h & 1) ? 0x8f785c : 0xa48a66, kConcrete, h, false);
+                           (h & 1) ? 0x8f785c : 0xa48a66, kRockSoil, h, false);
                 } else {
                     m.rock(x0 + (x1 - x0) * inset, y0 + length * a - 4, 0,
                            x1 - (x1 - x0) * inset, y0 + length * b + 4, z,
-                           (h & 1) ? 0x8f785c : 0xa48a66, kConcrete, h, false);
+                           (h & 1) ? 0x8f785c : 0xa48a66, kRockSoil, h, false);
                 }
             }
             return;
@@ -1364,7 +1364,7 @@ struct Game::WallMeshBuilder {
         const uint32_t h = hash2(idx, 77);
         const uint8_t tn = tint & 7;
         const uint32_t rgb = tn == 7 ? 0x9a7c54 : tn == 6 ? 0xbcb09a : kStone[tn % 6];
-        m.rock(x0, y0, 0, x1, y1, top, rgb, kConcrete, h, tn >= 6 || hgt < 0.7f);
+        m.rock(x0, y0, 0, x1, y1, top, rgb, kRockSoil, h, tn >= 6 || hgt < 0.7f);
     }
 
     void appendTree() const {

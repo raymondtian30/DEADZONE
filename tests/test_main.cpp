@@ -11658,7 +11658,7 @@ TEST(world_mesh_material_helpers_cover_the_wall_footprint) {
         {WallMat::Cardboard, 34, {1999.7f, 2160.3f, 1999.7f, 2060.3f, 0, 170.4f}, bit(kPlastic)},
         {WallMat::Cooler, 240, {2000, 2160, 1999.5f, 2060, 0, 163.2f}, bit(kPlastic) | bit(kGlass)},
         {WallMat::Water, 10, {2000, 2160, 2000, 2060, 0, 170}, bit(kWater)},
-        {WallMat::Rock, 60, {2001.45f, 2158.97f, 2000.52f, 2059.43f, 0, 179.9f}, bit(kConcrete)},
+        {WallMat::Rock, 60, {2001.45f, 2158.97f, 2000.52f, 2059.43f, 0, 179.9f}, bit(kRockSoil)},
         {WallMat::Tree, 350, {2036.24f, 2124.38f, 1991.25f, 2071.98f, 0, 180.68f}, bit(kLeaves) | bit(kFoliage) | bit(kBark)},
     };
     for (const auto& ex : examples) {
