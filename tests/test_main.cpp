@@ -2802,9 +2802,7 @@ TEST(key_3_takes_out_the_melee_weapon_and_a_click_swings_it) {
     CHECK(!t.meleeOut() && t.equipped());           // taking out a utility lowers it
     settings::Settings s;
     CHECK(s.keys[settings::ACT_MELEE] == '3' && s.keys[settings::ACT_UTIL1] == '4');
-    for (int a = 0; a < settings::ACTION_COUNT; a++) {
-        CHECK(s.keys[a] != 'Z');                    // Z does nothing
-    }
+    CHECK(s.keys[settings::ACT_MIRROR] == 'Z');     // Z is the door mirror, not a melee key
 }
 
 TEST(utilities_in_the_loadout_take_a_pack_slot_each_beyond_the_three_on_the_belt) {
@@ -12729,6 +12727,7 @@ TEST(smoke_grenades_make_a_cloud_that_blocks_soldiers_sight) {
     CHECK(t.sightClear(1700, 1000, 1000, 1000));
     // The utility is in the kit and the profile keeps how many you take.
     Profile prof;
+    for (int& u : prof.kit.utils) u = 0;   // a kit that fits: utilities past the belt's three take pack slots
     prof.kit.utils[UTIL_SMOKE] = 2;
     const std::string path = "build/test_profile_smoke.txt";
     CHECK(prof.save(path));
