@@ -100,7 +100,9 @@ void main() {
 }
 )";
 
-const char* kMainFs = R"(#version 330 core
+const std::string kMainFs = std::string("#version 330 core\n") +
+    "#define MATERIAL_COUNT " + std::to_string(kMatCount) + "\n" +
+    "#define MAX_LIGHTS " + std::to_string(kMaxLights) + R"(
 in vec3 vPos;
 in vec3 vNrm;
 in vec4 vCol;
@@ -137,10 +139,10 @@ uniform float uFogGlow;   // 0..1: lamps glow in the air (rain, storm, fog; not 
 uniform float uRainSheet; // 0..1: rain falling between you and what you see (0 under a roof)
 uniform float uWet;
 uniform int uNL;
-uniform vec4 uLP[32];
-uniform vec3 uLC[32];
-uniform float uScale[23];
-uniform float uDetile[23];
+uniform vec4 uLP[MAX_LIGHTS];
+uniform vec3 uLC[MAX_LIGHTS];
+uniform float uScale[MATERIAL_COUNT];
+uniform float uDetile[MATERIAL_COUNT];
 uniform float uShadowTexel;
 uniform int uGlassPass;
 out vec4 frag;
@@ -889,7 +891,7 @@ bool Renderer::Impl::init() {
     if (!IsWindowReady()) {
         return false;
     }
-    mainProg = link(kMainVs, kMainFs);
+    mainProg = link(kMainVs, kMainFs.c_str());
     {
         std::string leafFs = kMainFs;
         leafFs.insert(leafFs.find('\n') + 1, "#define LEAF_PASS\n");
