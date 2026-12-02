@@ -15,6 +15,8 @@ using namespace cfg;
 
 namespace {
 
+constexpr int kStatusCardHeight = 134;
+
 // Font roles used by the HUD (size, bold) - Java's SansSerif equivalents.
 void hudFont(Canvas& g) { g.setFont(17, true); }
 void smallFont(Canvas& g) { g.setFont(13, false); }
@@ -380,7 +382,7 @@ void Game::drawStatusCard(Canvas& g) {
 
     const int cardX = 14;
     const int cardW = 250;
-    const int cardH = (player.reloading || player.loadT > 0) ? 134 : 120;
+    const int cardH = kStatusCardHeight;
     const int cardY = HEIGHT - cardH - 40;
 
     panel(g, cardX, cardY, cardW, cardH);
@@ -759,7 +761,7 @@ void Game::drawNoiseMeter(Canvas& g) {
     const int w = 250;
     const int h = 50;
     const int x = 14;
-    const int cardH = player.reloading ? 134 : 120;
+    const int cardH = kStatusCardHeight;
     const int y = HEIGHT - cardH - 40 - h - 10;
     const int cb = settings_.colorblind;
     const RGBA col = noiseColor(cb, meterDb);
