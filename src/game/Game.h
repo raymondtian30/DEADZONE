@@ -1286,7 +1286,8 @@ private:
     // wall: the wall or prop it struck when the caller knows it (-1: a door or nothing on this floor: no hole), or kHoleNearest to
     // put it on the nearest wall face.
     static constexpr int kHoleNearest = -2;
-    void addBulletHole(double x, double y, double height01, int wall = kHoleNearest);
+    void addBulletHole(double x, double y, double height01, int wall = kHoleNearest, bool blood = false);
+    void splatterWallBehind(double x, double y, double fromX, double fromY, bool headshot);   // gore: blood on a wall close behind a hit man
     void destroyWall(int wallIdx);
     void damageWallsNear(double x, double y, double radius, double damage);
     // Blast damage to everyone with a line of sight to (x, y), and to props around it.
@@ -1574,6 +1575,7 @@ private:
     struct BulletHole {
         float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
         int wall;
+        bool blood = false;      // a blood splatter (gore setting), not a bullet hole
     };
     std::vector<BulletHole> bulletHoles;   // drawn on the 3D world, oldest dropped first
     double gait = 0;   // the third-person body's leg phase (see gaitRate)

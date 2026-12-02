@@ -35,6 +35,7 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+- Blood on the wall behind a hit soldier (issue #141): Game::splatterWallBehind traces bal::BLOOD_WALL_RANGE (70) along the shot from a hit man and puts a blood BulletHole (blood flag, dark red blots) on the first wall found; a closed door stops it; gore off means none. 3D world only (same as bullet holes).
 - Headshot hit feedback (issue #163): a head hit on a soldier (also non-lethal) plays the hit tick higher and louder (bal::HIT_HEAD_PITCH / HIT_HEAD_VOLUME) in both HUD modes, and CLASSIC draws a gold, larger marker with a pip above it (red when it kills); Game::hitSound(head) sets hitMarkerHead.
 - No synthesised beeps for floor changes and medkit start (issue #179): a floor change is one heavy footstep on the arrival surface, starting a medkit is a low clasp click (`magClick`), silent if the sample is missing; `Audio::toneRequests()` lets a test assert no tone was queued.
 - Hit flinch / aim punch (issue #160): core/Flinch.h critically damped spring, kick scales with damage (capped 2 degrees) up and away from the hit side, nets out to zero within 0.5 s at any frame rate, separate from recoil; constants in Balance.h; Settings > HIT FLINCH slider (0 = off).

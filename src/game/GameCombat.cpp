@@ -2321,6 +2321,9 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
         }
         return;
     }
+    if (!big) {
+        splatterWallBehind(x, y, fromX, fromY, amount > 1.5);
+    }
     const double ground = slopeHeightAt(x, y);
     const double base = std::atan2(y - fromY, x - fromX);
     const int drops = static_cast<int>(7 + amount * (big ? 16 : 8));
@@ -2538,7 +2541,36 @@ bool Game::holeCovered(const BulletPath& path, double x, double y) const {
     return false;
 }
 
-void Game::addBulletHole(double x, double y, double height01, int wall) {
+// A round that hits a man carries blood on along its line: a wall within BLOOD_WALL_RANGE behind him is splattered.
+void Game::splatterWallBehind(double x, double y, double fromX, double fromY, bool headshot) {
+    if (!settings_.gore) {
+        return;
+    }
+    const double d = std::hypot(x - fromX, y - fromY);
+    if (d < 1e-6) {
+        return;
+    }
+    const double dx = (x - fromX) / d, dy = (y - fromY) / d;
+    for (double s = 3; s <= bal::BLOOD_WALL_RANGE; s += 3) {
+        const double px = x + dx * s, py = y + dy * s;
+        if (px < 0 || py < 0 || px >= mapW || py >= mapH) {
+            return;
+        }
+        const IRect pt{static_cast<int>(px), static_cast<int>(py), 1, 1};
+        for (const DoorBox& door : doorBoxes) {
+            if (door.solid && door.r.intersects(pt)) {
+                return;   // a closed door stops the spray
+            }
+        }
+        const int w = wallAt(px, py);
+        if (w >= 0) {
+            addBulletHole(px, py, headshot ? 0.78 : 0.55, w, true);
+            return;
+        }
+    }
+}
+
+void Game::addBulletHole(double x, double y, double height01, int wall, bool blood) {
     if (wall == -1) {
         return;   // a door, or a wall not on this floor
     }
@@ -2640,6 +2672,7 @@ void Game::addBulletHole(double x, double y, double height01, int wall) {
     }
     h.z = static_cast<float>(z);
     h.wall = best;
+    h.blood = blood;
     if (bulletHoles.size() >= 400) {
         bulletHoles.erase(bulletHoles.begin());
     }
