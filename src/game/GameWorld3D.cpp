@@ -391,38 +391,20 @@ void Game::addFacadeDetail(w3d::MeshData& m, size_t i, uint32_t rgb, float top, 
     const uint32_t h = hash2(r.x * 3 + r.y, r.width + r.height * 7);
     const bool brick = wallMat[i] == WallMat::Brick;
     const uint32_t stone = 0xd2ccc0;
-    // A full-height wall running on past an end (a building's corner): how far, up to a wall's thickness.
-    const float midC = (c0 + c1) * 0.5f;
-    auto cornerPast = [&](float from, float dir) {
-        float d = 0;
-        while (d < 40) {
-            const float a = from + dir * (d + 1);
-            const int px = static_cast<int>(alongX ? a : midC), py = static_cast<int>(alongX ? midC : a);
-            if (!wallsIntersect(IRect{px - 1, py - 1, 2, 2}, 0.99f)) {
-                break;
-            }
-            d += 2;
-        }
-        return d;
-    };
-    const float past0 = cornerPast(A0, -1), past1 = cornerPast(A1, 1);
-
-    // Gutter under the coping (a channel with a lip), carried round a corner wall's end; the drainpipe down one end
-    // that meets a corner (not beside a doorway), with brackets and, on the ground, a shoe.
-    auto outFree = [&](float a0, float a1, float z0, float z1, float d0, float d1, uint32_t c) {
-        const float e0 = std::min(face + side * d0, face + side * d1), e1 = std::max(face + side * d0, face + side * d1);
-        if (alongX) {
-            m.box(a0, e0, z0, a1, e1, z1, c, kPlastic);
-        } else {
-            m.box(e0, a0, z0, e1, a1, z1, c, kPlastic);
-        }
-    };
-    if (!((wallTint[i] & kTintStorey) && !storey)) {   // (with the real floor above shown, its roof has the gutter)
-        outFree(A0 - past0, A1 + past1, top - 10, top - 5, 0, 5, 0x55595e);
-        outFree(A0 - past0, A1 + past1, top - 7, top - 5, 5, 6, 0x6a6e72);
+    // Anchor the channel and its lip to this facade, including beside adjoining walls.
+    if (!((wallTint[i] & kTintStorey) && !storey)) {
+        out(A0, A1, top - 10, top - 5, 0, 5, 0x55595e, kPlastic);
+        out(A0, A1, top - 7, top - 5, 5, 6, 0x6a6e72, kPlastic);
     }
-    if (len > 90 && (past0 > 0 || past1 > 0)) {
-        const bool atStart = past0 > 0 && (past1 == 0 || (h & 1));
+    const float midC = (c0 + c1) * 0.5f;
+    auto meetsWall = [&](float a) {
+        const int x = static_cast<int>(alongX ? a : midC);
+        const int y = static_cast<int>(alongX ? midC : a);
+        return wallsIntersect(IRect{x - 1, y - 1, 2, 2}, 0.99f);
+    };
+    const bool startCorner = meetsWall(A0 - 1), endCorner = meetsWall(A1 + 1);
+    if (len > 90 && (startCorner || endCorner)) {
+        const bool atStart = startCorner && (!endCorner || (h & 1));
         const float a = atStart ? A0 + 9 : A1 - 9;
         const float zFoot = levelKind == 1 ? 0.0f : 5.0f;   // upstairs it runs on down into the pipe below
         out(a - 2.6f, a + 2.6f, zFoot, top - 9, 1.5f, 6.7f, 0x4c5054, kPlastic);
