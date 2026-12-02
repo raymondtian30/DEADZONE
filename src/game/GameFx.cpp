@@ -907,10 +907,10 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
 
     // On a stair flight the eye can be below this floor or above its ceiling (the GPU view shows the well); this old
     // raycaster keeps floor and ceiling on their own sides of the eye.
-    const double eyeCast = std::max(0.05, std::min(0.95, eyeFrac()));
+    const double eyeCast = onStairs ? std::clamp(eyeFrac(), 0.05, 0.95) : eyeFrac();
     const double projection = projScale() * 0.96 * eyeCast;
     // The ceiling is (1 - eyeFrac) of a wall height above the eye, so crouching must push it further away, not nearer.
-    const double ceilProjection = projScale() * 0.96 * (1.0 - eyeCast);
+    const double ceilProjection = projScale() * 0.96 * std::max(0.0, 1.0 - eyeCast);
     const bool hasFloorTex = !floorTexture.empty();
     const int ftW = floorTexture.width;
     const int ftH = floorTexture.height;
@@ -969,7 +969,7 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                 ZoneType zone = static_cast<ZoneType>(zgrid[zcy * zgW + zcx]);
                 const bool open = outdoor(zone);
 
-                if (!floor && open) {
+                if (!floor && (open || eyeCast >= 1.0)) {
                     if (stars) {
                         // Stars are pinned to the sky: hashed by bearing and height above the horizon.
                         int ia = static_cast<int>(std::floor(viewAngle[static_cast<size_t>(x)] * 1400.0));

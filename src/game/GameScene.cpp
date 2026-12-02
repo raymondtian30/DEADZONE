@@ -338,6 +338,7 @@ void Game::renderWorldPixels(int horizon) {
         });
     } else {
         const Vec2 e = eye();
+        classicEyeHeight_ = eyeFrac();
         renderGroundAndCeiling(horizon, e.x, e.y);
 
         // Each ray owns its own screen columns and zbuffer slot, so the wall
@@ -474,7 +475,7 @@ void Game::drawArchLintels(int i, int horizon, double ex, double ey, double rayA
         const double t = found[k].t;
         const double corrected = std::max(1.0, t * std::cos(rayAngle - player.angle));
         const int wallPx = static_cast<int>(projScale() / (corrected + 1));
-        const int floorY = horizon + static_cast<int>(wallPx * eyeFrac());
+        const int floorY = horizon + static_cast<int>(wallPx * classicEyeHeight_);
         const int archTop = floorY - static_cast<int>(wallPx * kArchOpen);
         RayHit h{t, wi, -1, ex + ca * t, ey + sa * t};
         drawWallSlice(i, horizon, ex, ey, rayAngle, h, 0, archTop, 0, LowHits(), alongX ? 0 : 1);
@@ -501,7 +502,7 @@ void Game::drawDoorColumn(int i, int horizon, double ex, double ey, double rayAn
         }
     };
         int doorH = static_cast<int>(wallHeight * 0.68);
-        int floorY = horizon + static_cast<int>(wallHeight * eyeFrac());
+        int floorY = horizon + static_cast<int>(wallHeight * classicEyeHeight_);
         int dsy = floorY - doorH;
         int shadeV = static_cast<int>(std::max(80, std::min(200, static_cast<int>(180 * (1 - correctedDistance / FOG_DIST)) + 40))
                                       * std::min(1.0, lightAt(ZoneType::Interior)));
@@ -587,7 +588,7 @@ void Game::drawWallSlice(int i, int horizon, double ex, double ey, double rayAng
     const float depthF = static_cast<float>(correctedDistance);
     const int wallHeight = static_cast<int>(projScale() / (correctedDistance + 1));
 
-    int sy = horizon + static_cast<int>(wallHeight * eyeFrac()) - wallHeight;
+    int sy = horizon + static_cast<int>(wallHeight * classicEyeHeight_) - wallHeight;
 
     // Much softer lighting.
     int brightness = std::max(70, std::min(190, static_cast<int>(170 * (1 - correctedDistance / FOG_DIST)) + 35));
@@ -779,9 +780,9 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         const double d1 = std::max(d0 + 1, std::min(limit, lh.t1) * fish);
         const double wh0 = projScale() / (d0 + 1);
         const double wh1 = projScale() / (d1 + 1);
-        const int floor0 = horizon + static_cast<int>(wh0 * eyeFrac());
+        const int floor0 = horizon + static_cast<int>(wh0 * classicEyeHeight_);
         const int top0 = floor0 - static_cast<int>(wh0 * h);
-        const int top1 = horizon + static_cast<int>(wh1 * eyeFrac()) - static_cast<int>(wh1 * h);
+        const int top1 = horizon + static_cast<int>(wh1 * classicEyeHeight_) - static_cast<int>(wh1 * h);
         const float df = static_cast<float>(d0);
 
         const double hx = ex + ca * lh.t0;
@@ -808,7 +809,7 @@ void Game::drawLowCover(int i, int horizon, double ex, double ey, double rayAngl
         // Top surface (seen from above).
         for (int y = std::max(clipY0, top1); y < std::min(clipY1, rack ? clipY0 : top0); y++) {
             double dy = y - horizon;
-            double dist = std::fabs(dy) > 0.5 ? projScale() * (eyeFrac() - h) / dy - 1 : d1;
+            double dist = std::fabs(dy) > 0.5 ? projScale() * (classicEyeHeight_ - h) / dy - 1 : d1;
             dist = std::max(d0, std::min(d1, dist));
             double t = dist / fish;
             int wx = static_cast<int>(ex + ca * t);

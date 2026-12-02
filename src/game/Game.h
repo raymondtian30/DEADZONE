@@ -856,6 +856,7 @@ private:
     void occluders(double x1, double y1, double x2, double y2, int& wallsCrossed, int& doorsCrossed) const;
     bool segmentWalkable(double x1, double y1, double x2, double y2, double margin) const;
     void buildZoneGrid();
+    bool ceilingOverPlayer() const;
     ZoneType zoneAt(double x, double y) const;
     bool lineHits(const Bullet& bullet, const Enemy& enemy) const;
     // `drop`: how many storeys below the player the soldier stands (1: on the ground, seen from an upper floor).
@@ -1193,9 +1194,11 @@ private:
     // the floor and ceiling.
     double standEyeFrac() const { return 0.5 - player.crouchAmount * 0.17; }
     double eyeFrac() const {
-        const double e = standEyeFrac() + player.jumpH * 0.5 + stairRise - landDip_.d;
+        const double e = standEyeFrac() + player.jumpH + stairRise - landDip_.d;
         // On a flight the eye travels a whole storey: below this floor or above its ceiling, seen through the well.
-        return onStairs ? std::max(-0.35, std::min(1.35, e)) : std::max(0.1, std::min(0.86, e));
+        if (onStairs) return std::clamp(e, -0.35, 1.35);
+        if (e > 0.96 && ceilingOverPlayer()) return 0.96;
+        return std::max(0.1, e);
     }
     double projScale() const { return focal() * cfg::WALL_WORLD_HEIGHT; }
     void drawThrowHand(Canvas& g) const;
@@ -1743,6 +1746,7 @@ private:
 
     // ---- software renderer buffers ----
     std::vector<double> zbuffer;
+    double classicEyeHeight_ = 0.5;  // captured once before the parallel wall pass
     std::vector<uint32_t> worldPx;    // 0x00RRGGBB, written by the raycaster
     std::vector<uint32_t> worldRgba;  // RGBA8 copy uploaded to the GPU
     std::vector<float> pixDepth;      // per-pixel depth of walls / cover (sprite clipping)

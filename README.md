@@ -301,6 +301,8 @@ The large maps have a wall and a gate between each of their three sections, bigg
 
 ## Floors above and below
 
+Standing on a prop or jumping raises the view by the full height of your feet. Indoor ceilings limit the rise.
+
 Most maps have buildings with a **second floor**, a **basement**, or both. In **Town** every building is two storeys (and some have a basement too). Each is its own level: the building's footprint, a closed shell (so no way in except the stairs), rooms and doors (some locked), furniture or stored crates and drums, and its own garrison of two or three soldiers. Basements are dimmer and have no windows.
 - **Upper-floor windows.** A brick or concrete upper floor has a row of windows in its outer walls, like the storey below. Shoot or smash a pane out and you look down on the street a storey below: the ground level is drawn under the window (buildings, cars, lamps, its own shadows), and the soldiers out there are drawn. **Windows work both ways between floors:** a soldier in the street who sees you at an upper window (through the glass too: glass does not hide you, but crouching under the sill does) shoots up at you, his rounds coming in through the window and breaking the glass, and a soldier at an upper window sees and shoots you down in the street the same way. From the street your rounds go in at an upper window (breaking the pane) and hit whoever is behind it; a round that meets the wall of the upper storey stops there. **Things go through windows:** a grenade (or flashbang, decoy, smoke) thrown out of an upper window falls into the street and goes off there, and one lobbed up in at a window lands inside; a blast near a window throws a man out of it, a body falling to the street, a living man landing hurt (a storey's fall), stunned, and fighting on down there; and you can **jump out of a broken upper window**, dropping a storey to the street (the fall costs about a third of your health; a normal jump never hurts). **Every floor near you is live:** the floors of your building and of any building within 40 m run every frame, soldiers, grenades and street traffic alike (farther floors run in coarser steps), and a loud shot out of a broken window is heard: up to three soldiers outside who hear it (measured through the nearest broken pane) look up and head for the stairs, walking there. A suppressed shot is heard over a much shorter distance. With the old raycaster (`--classic`) the view out of the window is flat and the soldiers below are not drawn.
 
@@ -651,7 +653,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.25.3
+version 12.25.4
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

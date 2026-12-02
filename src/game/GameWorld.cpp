@@ -871,6 +871,20 @@ ZoneType Game::zoneAt(double x, double y) const {
     return static_cast<ZoneType>(zoneGrid[static_cast<size_t>(cellY(y)) * gridW + cellX(x)]);
 }
 
+bool Game::ceilingOverPlayer() const {
+    if (zoneGrid.empty() || (levelKind == 1 && !levelFootprint.contains(player.x, player.y))) return false;
+    const ZoneType cell = zoneAt(player.x, player.y);
+    if (outdoor(cell)) return false;
+    for (const Stair& st : stairs) {
+        if (st.up && st.rect.contains(player.x, player.y)) return false;
+    }
+    if (cell == baseZone) return true;
+    for (const Zone& zone : zones) {
+        if (zone.type == cell && zone.r.contains(player.x, player.y)) return true;
+    }
+    return false;
+}
+
 bool Game::lineHits(const Bullet& bullet, const Enemy& enemy) const {
     double ax = bullet.px;
     double ay = bullet.py;
