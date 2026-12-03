@@ -30,6 +30,7 @@
 //   --blast                         a grenade fireball ahead (use --frames 20)
 //   --heli                          the reinforcement helicopter hovering near you, unloading (use --frames 60)
 //   --crouch                        crouched
+//   --sprint                        the gun held in the sprint pose (screenshots)
 //   --air H                         held H (game units, 0.4 = a crate) off the ground every frame, as if mid-jump (screenshots)
 //   --pitch RADIANS                 look up (+) or down (-)
 //   --shatter                       break every other window pane (screenshots)

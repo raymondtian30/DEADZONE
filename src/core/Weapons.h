@@ -378,6 +378,27 @@ inline double adsTime(int id) {
     return 0.25;
 }
 
+// Seconds from the end of a sprint until the gun can fire or aim (#132): the gun comes up out of the run.
+inline double sprintToFire(int id) {
+    switch (id) {
+        case M82: return 0.40;
+        case M110: case SVD: case MK14: case SCAR_H: return 0.28;
+        default: break;
+    }
+    switch (def(id < 0 || id >= WEAPON_COUNT ? 0 : id).style) {
+        case GunStyle::Pistol: return 0.12;
+        case GunStyle::Revolver: return 0.13;
+        case GunStyle::MachinePistol: return 0.14;
+        case GunStyle::Smg: return 0.16;
+        case GunStyle::Carbine: return 0.20;
+        case GunStyle::Ak: return 0.22;
+        case GunStyle::Shotgun: return 0.22;
+        case GunStyle::Lmg: return 0.32;
+        case GunStyle::Sniper: return 0.35;
+    }
+    return 0.2;
+}
+
 // ---- utilities ----
 
 enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_SMOKE, UTIL_BREACH, UTIL_COUNT };

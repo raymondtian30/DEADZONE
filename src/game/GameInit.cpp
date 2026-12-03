@@ -141,6 +141,8 @@ void Game::resetRound() {
     deathCause.clear();
     unequipUtility();
     equipAnim = 0;
+    sprint01 = sprintRecoverT = 0;
+    sprintShotQueued = false;
     aliveTime = 0;
     fadeIn = 1.0;
     lensDrops.clear();

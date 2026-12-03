@@ -155,6 +155,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             heliShot = true;
         } else if (std::strcmp(argv[i], "--crouch") == 0) {
             crouchShot = true;
+        } else if (std::strcmp(argv[i], "--sprint") == 0) {
+            sprintShot = true;
         } else if (std::strcmp(argv[i], "--air") == 0 && i + 1 < argc) {
             airShot = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--pitch") == 0 && i + 1 < argc) {
@@ -328,6 +330,9 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
     }
     if (crouchShot) {
         game.setCrouchForShot(1.0);
+    }
+    if (sprintShot) {
+        game.setSprintForShot();
     }
     if (hasPitch) {
         game.setPitchForShot(pitchShot);

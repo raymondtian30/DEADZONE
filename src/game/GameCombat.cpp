@@ -283,6 +283,12 @@ void Game::shootOne() {
     if (timeNow < nextShotDue()) {
         return;
     }
+    if (sprintRecoverT > 0 && !utilEquipped && !medEquipped && !meleeEquipped) {
+        if (triggerEdge) {
+            sprintShotQueued = true;   // the gun is still coming up out of the sprint: it fires when it is
+        }
+        return;
+    }
     if (boltCycling()) {
         return;   // the bolt is still being worked: nothing in the chamber yet
     }
@@ -1325,7 +1331,8 @@ void Game::updateGame(double dt) {
     // Aim wins: holding aim (or the B toggle) is walking-while-aiming; letting go with Shift still held sprints again.
     player.sprinting = input.sprint && !player.crouched && !scopedSniper && player.healT <= 0
             && !input.aimHeld   // holding aim wins over Shift (the B toggle is dropped by sprinting instead, below)
-            && input.forward && !input.back;   // forward only (W+A / W+D diagonals too), never backwards or sideways
+            && input.forward && !input.back   // forward only (W+A / W+D diagonals too), never backwards or sideways
+            && !input.fireHeld;   // pulling the trigger ends the sprint (the gun then comes up: sprintRecoverT)
     breathHeld = scopedSniper && input.sprint && breathLeft > 0;
     breathLeft = std::max(0.0, std::min(3.0, breathLeft + (breathHeld ? -dt : dt * 0.6)));
     if (breathLeft <= 0) {
@@ -1647,7 +1654,8 @@ void Game::updateGame(double dt) {
     if (player.sprinting || player.holstered || utilEquipped || medEquipped || meleeEquipped || player.health <= 0) {
         aimLatched = false;
     }
-    double adsTarget = (input.aimHeld || aimLatched) && !player.reloading && player.health > 0 && !player.holstered ? 1 : 0;
+    double adsTarget = (input.aimHeld || aimLatched) && !player.reloading && player.health > 0 && !player.holstered
+            && sprintRecoverT <= 0 ? 1 : 0;   // (out of a sprint the gun has to come up first)
     if (boltCycling() && boltT > 0) {
         adsTarget = 0;   // the eye comes off the scope to work the bolt, and goes back once it is home
     }
@@ -3679,6 +3687,21 @@ double Game::boltBack() const {
 void Game::updateViewmodel(double dt) {
     muzzle = std::max(0.0, muzzle - dt * 6.0);
     equipAnim += ((utilEquipped || medEquipped || meleeEquipped ? 1.0 : 0.0) - equipAnim) * ease60(dt, 10.0);
+    // Sprinting carries the gun low; out of it the gun takes the weapon's sprint-to-fire time to come up (#132).
+    if (player.sprinting) {
+        sprintRecoverT = loadout::sprintToFire(player.slotWeapon[player.weapon]);
+    } else if (sprintRecoverT > 0) {
+        sprintRecoverT = std::max(0.0, sprintRecoverT - dt);
+        if (sprintRecoverT <= 0 && sprintShotQueued) {
+            sprintShotQueued = false;
+            pressTrigger();   // the round that was asked for, now the gun is up
+        }
+    }
+    if (!sprintPoseHold) {
+        const double up = loadout::sprintToFire(player.slotWeapon[player.weapon]);
+        sprint01 = player.sprinting ? std::min(1.0, sprint01 + dt / 0.15)
+                                    : std::min(sprint01, up > 0 ? sprintRecoverT / up : 0.0);
+    }
     if (gDown) {
         gDownT += dt;
     }

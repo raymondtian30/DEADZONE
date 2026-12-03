@@ -695,6 +695,45 @@ TEST(each_gun_raises_its_sights_in_its_own_time) {
     CHECK(pistol < carbine && carbine < m82);
 }
 
+// Out of a sprint the gun takes its sprint-to-fire time to come up: a click mid-sprint fires once it is up, not
+// before; aiming waits too (#132).
+TEST(a_shot_out_of_a_sprint_waits_for_the_gun_to_come_up) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.me().mag[0] = 30;
+    t.readyGun();
+    InputState run;
+    run.forward = true;
+    run.sprint = true;
+    t.run(1.0, run);
+    CHECK(t.player().sprinting);
+    const double delay = loadout::sprintToFire(t.player().slotWeapon[0]);
+    const int before = t.shotsFired();
+    InputState fire = run;
+    fire.fireHeld = true;
+    t.game.setInput(fire);
+    t.click();   // the trigger pulled at a full run
+    double time = 0;
+    while (t.shotsFired() == before && time < 1.0) {
+        t.run(1.0 / 60, fire);
+        time += 1.0 / 60;
+        CHECK(!t.player().sprinting);   // the pull ends the sprint
+    }
+    CHECK_MSG(t.shotsFired() == before + 1, "no round came out of the sprint");
+    CHECK_MSG(time >= delay - 1.0 / 60 && time <= delay + 2.0 / 60, "fired %.3f s after the pull, delay %.3f", time, delay);
+    // Aiming out of a sprint waits as well.
+    GameTest a;
+    a.setMap({});
+    a.placePlayer(1000, 1800, 0);
+    a.run(1.0, run);
+    InputState aim;
+    aim.forward = true;
+    aim.aimHeld = true;
+    a.run(delay * 0.5, aim);
+    CHECK(a.adsNow() == 0.0);
+}
+
 TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
     GameTest t;
     t.setMap({});
