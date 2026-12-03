@@ -402,7 +402,9 @@ void Game::drawStatusCard(Canvas& g) {
 
     bigFont(g);
     g.setColor(pal::White);
-    g.drawString(std::to_string(magNow) + " / " + std::to_string(reserveNow), cardX + 12, cardY + 62);
+    const std::string magTxt = magNow > magSizeNow ? std::to_string(magSizeNow) + "+" + std::to_string(magNow - magSizeNow)
+                                                    : std::to_string(magNow);   // 30+1: a round chambered
+    g.drawString(magTxt + " / " + std::to_string(reserveNow), cardX + 12, cardY + 62);
 
     // Spare magazines, loose rounds from ammo boxes, and how heavy the load is.
     {
