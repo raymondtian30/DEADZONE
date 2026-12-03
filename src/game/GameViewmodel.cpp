@@ -149,6 +149,16 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     const double amp = 1 - a * 0.85;
     pos.x += (bobX * settings_.viewBob + swayX) * amp * 0.00055;   // (the Head and gun bob comfort setting)
     pos.y -= (bobY * settings_.viewBob + swayY) * amp * 0.00055;
+    // Weight in the hands (#164): a slow drift at rest, trailing a turn, tilting with a sidestep.
+    {
+        const double held = 1.0 - a * 0.85;
+        pos.x += std::sin(timeNow * 1.1) * bal::GUN_IDLE_X * held * settings_.viewBob;
+        pos.y += std::sin(timeNow * 0.83 + 1.3) * bal::GUN_IDLE_Y * held * settings_.viewBob;
+        const double turn = 1.0 - a * 0.95;   // (down the sights the gun must stay on the crosshair)
+        yaw += swayYaw * turn;
+        pitch += swayPitch * turn;
+        roll += (swayYaw * 0.5 + strafeRoll) * turn;
+    }
 
     // Recoil: back along the bore and the muzzle climbs.
     pos.z -= recoil * 0.0036;

@@ -810,7 +810,9 @@ struct GameTest {
     void readyGun() { game.lastShotAt = -1e18; game.swapT = 0; }   // the next round may fire now (and the gun is up)
     double& bloomRef() { return game.bloom; }
     double swapLeft() const { return game.swapT; }
-    int pot() const { return game.missionPot(); }   // earned this mission, not yet paid (#103)
+    int pot() const { return game.missionPot(); }
+    double gunSwayYaw() const { return game.swayYaw; }
+    double gunStrafeRoll() const { return game.strafeRoll; }   // earned this mission, not yet paid (#103)
     void settle(bool extracted) { game.settleMission(extracted); }
     bool sightClear(double x0, double y0, double x1, double y1) const { return game.sightLos(x0, y0, x1, y1); }
     void setRaid(bool on) { game.raid_ = on; }

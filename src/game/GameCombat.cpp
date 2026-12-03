@@ -1326,9 +1326,13 @@ void Game::updateGame(double dt) {
     climbedYaw = climbedYaw > 0 ? std::max(0.0, climbedYaw - std::fabs(lookTurn)) : std::min(0.0, climbedYaw + std::fabs(lookTurn));
     player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch));
 
-    // Mouse flick adds a touch of gun sway (decays below).
-    swayX = std::max(-14.0, std::min(14.0, swayX + look * 0.05));
-    swayY = std::max(-10.0, std::min(10.0, swayY + pitchMove * 0.03));
+    // The held gun answers the turn (#164).
+    // The gun trails the turn (heavier guns more), then springs back (#164).
+    {
+        const double heavy = std::clamp(2.0 - wdef().moveSpeed, 0.8, 1.4);
+        swayYaw = std::clamp(swayYaw - lookTurn * bal::GUN_SWAY_LAG * heavy, -bal::GUN_SWAY_MAX, bal::GUN_SWAY_MAX);
+        swayPitch = std::clamp(swayPitch - lookPitch * bal::GUN_SWAY_LAG * heavy, -bal::GUN_SWAY_MAX, bal::GUN_SWAY_MAX);
+    }
 
     // ---- stance ----
     player.crouched = input.crouch;
@@ -3841,6 +3845,18 @@ void Game::updateViewmodel(double dt) {
     bobY = dip * dip * 5 * amplitude;   // (cos^2, not |cos|: no sharp turn at the top of the stride)
     swayX *= 1 - ease60(dt, 6);
     swayY *= 1 - ease60(dt, 6);
+    {
+        // The spring that brings a trailing gun back (semi-implicit: stable at the sub-step sizes used).
+        const double k = bal::GUN_SWAY_SPRING, c = 2.0 * bal::GUN_SWAY_DAMP * std::sqrt(k);
+        swayYawV += (-k * swayYaw - c * swayYawV) * dt;
+        swayYaw += swayYawV * dt;
+        swayPitchV += (-k * swayPitch - c * swayPitchV) * dt;
+        swayPitch += swayPitchV * dt;
+        // Stepping sideways tilts the gun toward the step.
+        const double side = -std::sin(player.angle) * velX + std::cos(player.angle) * velY;
+        const double want = std::clamp(side / bal::WALK_SPEED, -1.0, 1.0) * bal::GUN_STRAFE_ROLL;
+        strafeRoll += (want - strafeRoll) * ease60(dt, 8);
+    }
 }
 
 // ============================================================
