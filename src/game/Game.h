@@ -1700,7 +1700,12 @@ private:
     double equipAnim = 0;     // 0 gun up .. 1 grenade up
     double sprint01 = 0;      // 0 gun up .. 1 carried low and canted for a sprint (#132)
     double sprintRecoverT = 0;   // seconds until the gun is up out of a sprint and can fire or aim (loadout::sprintToFire)
-    bool sprintShotQueued = false;   // the trigger was pulled out of a sprint: the round goes when the gun is up
+    bool sprintShotQueued = false;   // the trigger was pulled before the gun was up (sprint or swap): it fires once up,
+                                     // if the same trigger is still held on the same gun with nothing else in hand
+    bool queuedSpace = false;        // ...pulled with the space bar (a three-round burst)
+    int queuedWeapon = -1;           // ...on this gun
+    double swapT = 0, swapTotal = 0; // the gun just switched to is still coming up (loadout::drawTime) (#130)
+    double swapDip() const { return swapTotal > 0 ? swapT / swapTotal : 0.0; }
     bool sprintPoseHold = false;     // screenshots (--sprint): keep the sprint pose
     struct TrajPt {
         double x, y, h;

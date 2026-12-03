@@ -283,10 +283,13 @@ void Game::shootOne() {
     if (timeNow < nextShotDue()) {
         return;
     }
-    if (sprintRecoverT > 0 && !utilEquipped && !medEquipped && !meleeEquipped) {
+    if ((sprintRecoverT > 0 || swapT > 0) && !utilEquipped && !medEquipped && !meleeEquipped) {
         if (triggerEdge) {
-            sprintShotQueued = true;   // the gun is still coming up out of the sprint: it fires when it is
+            sprintShotQueued = true;   // the gun is still coming up (out of a sprint, or just drawn): it fires when it is
+            queuedSpace = input.spaceHeld && !input.fireHeld;
+            queuedWeapon = player.weapon;
         }
+        player.burstLeft = 0;   // (a queued pull starts its own burst when it goes)
         return;
     }
     if (boltCycling()) {
@@ -1655,7 +1658,7 @@ void Game::updateGame(double dt) {
         aimLatched = false;
     }
     double adsTarget = (input.aimHeld || aimLatched) && !player.reloading && player.health > 0 && !player.holstered
-            && sprintRecoverT <= 0 ? 1 : 0;   // (out of a sprint the gun has to come up first)
+            && sprintRecoverT <= 0 && swapT <= 0 ? 1 : 0;   // (out of a sprint, or just drawn, the gun has to come up first)
     if (boltCycling() && boltT > 0) {
         adsTarget = 0;   // the eye comes off the scope to work the bolt, and goes back once it is home
     }
@@ -3690,11 +3693,24 @@ void Game::updateViewmodel(double dt) {
     // Sprinting carries the gun low; out of it the gun takes the weapon's sprint-to-fire time to come up (#132).
     if (player.sprinting) {
         sprintRecoverT = loadout::sprintToFire(player.slotWeapon[player.weapon]);
-    } else if (sprintRecoverT > 0) {
+    } else {
         sprintRecoverT = std::max(0.0, sprintRecoverT - dt);
-        if (sprintRecoverT <= 0 && sprintShotQueued) {
+    }
+    swapT = std::max(0.0, swapT - dt);
+    if (sprintShotQueued) {
+        // The pull waits for the gun to come up, and only while it is still the same pull: let go, sprint again,
+        // change guns, reload, or take something else in hand, and it is gone.
+        const bool held = queuedSpace ? input.spaceHeld : input.fireHeld;
+        if (!held || player.sprinting || queuedWeapon != player.weapon || utilEquipped || medEquipped || meleeEquipped
+                || player.holstered || player.reloading || player.health <= 0) {
             sprintShotQueued = false;
-            pressTrigger();   // the round that was asked for, now the gun is up
+        } else if (sprintRecoverT <= 0 && swapT <= 0) {
+            sprintShotQueued = false;
+            if (queuedSpace) {
+                pressSpaceTrigger();
+            } else {
+                pressTrigger();
+            }
         }
     }
     if (!sprintPoseHold) {

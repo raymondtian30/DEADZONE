@@ -141,8 +141,8 @@ void Game::resetRound() {
     deathCause.clear();
     unequipUtility();
     equipAnim = 0;
-    sprint01 = sprintRecoverT = 0;
-    sprintShotQueued = false;
+    sprint01 = sprintRecoverT = swapT = swapTotal = 0;
+    sprintShotQueued = queuedSpace = false;
     aliveTime = 0;
     fadeIn = 1.0;
     lensDrops.clear();
@@ -472,6 +472,10 @@ void Game::toggleHolster() {
     }
     unequipUtility();
     player.holstered = !player.holstered;
+    if (!player.holstered) {   // out of the holster, the gun has to be drawn (#130)
+        swapTotal = loadout::drawTime(player.slotWeapon[player.weapon]);
+        swapT = swapTotal;
+    }
     cancelReload();
     player.burstLeft = 0;
     shootMsg(player.holstered ? "GUN AWAY" : "GUN READY");
@@ -484,6 +488,11 @@ void Game::addOrbit(double dx, double dy) {
 }
 
 void Game::selectWeapon(int weapon) {
+    if (weapon != player.weapon || player.holstered) {
+        // A different gun (or one out of the holster) has to be brought up before it fires or aims (#130).
+        swapTotal = loadout::drawTime(player.slotWeapon[weapon < 0 || weapon > 1 ? 0 : weapon]);
+        swapT = swapTotal;
+    }
     player.holstered = false;
     unequipUtility();
     player.weapon = weapon;
