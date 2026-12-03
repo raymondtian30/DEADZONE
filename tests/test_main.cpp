@@ -809,6 +809,50 @@ TEST(a_gun_switched_to_fires_only_once_it_is_drawn) {
     CHECK(t.swapLeft() == 0.0);
 }
 
+// Soldiers react to a frag only when they notice it, each after his own moment, and get away even from a corner
+// (#171).
+TEST(soldiers_run_from_a_grenade_they_notice_and_escape_corners) {
+    auto fled = [](double facing, bool blind) {
+        GameTest t;
+        t.setMap({});
+        t.clearAllSoldiers();
+        t.addEnemy(1500, 1500, facing, bal::Personality::Cautious);
+        t.enemy(0).blindT = blind ? 10 : 0;
+        t.placePlayer(3000, 3000, 0);
+        t.addGrenade(loadout::UTIL_FRAG, 1800, 1500, 2.0);   // 300 units to his east, lying still (no bounce)
+        bool any = false;
+        for (int i = 0; i < 90; ++i) {
+            t.run(1.0 / 60);
+            any = any || t.enemy(0).tactic == Tactic::Flee;
+        }
+        return any;
+    };
+    CHECK(fled(0.0, false));             // facing it
+    CHECK(!fled(cfg::kPi, false));       // his back to it, and it made no sound
+    CHECK(!fled(0.0, true));             // blinded
+    // In a room corner with the grenade between him and the way out: he never runs past it toward the door.
+    GameTest c;
+    c.setMap({{1000, 1000, 600, 20}, {1000, 1000, 20, 600}, {1580, 1000, 20, 400}, {1000, 1580, 400, 20}});
+    c.clearAllSoldiers();
+    c.addEnemy(1060, 1060, cfg::kPi / 4, bal::Personality::Cautious);
+    c.placePlayer(3000, 3000, 0);
+    c.addGrenade(loadout::UTIL_FRAG, 1200, 1200, 2.0);
+    const double d0 = std::hypot(1060 - 1200, 1060 - 1200);
+    for (int i = 0; i < 110; ++i) c.run(1.0 / 60);
+    const Enemy& e = c.enemy(0);
+    const double d1 = std::hypot(e.x - 1200, e.y - 1200);
+    CHECK_MSG(d1 >= d0 - 15 || !c.sightClear(e.x, e.y, 1200, 1200), "%.0f units from it (was %.0f)", d1, d0);
+    // In the open he gets well away.
+    GameTest o;
+    o.setMap({});
+    o.clearAllSoldiers();
+    o.addEnemy(1500, 1500, 0, bal::Personality::Cautious);
+    o.placePlayer(3000, 3000, 0);
+    o.addGrenade(loadout::UTIL_FRAG, 1650, 1500, 2.0);
+    for (int i = 0; i < 110; ++i) o.run(1.0 / 60);
+    CHECK(std::hypot(o.enemy(0).x - 1650, o.enemy(0).y - 1500) > 250);
+}
+
 TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
     GameTest t;
     t.setMap({});

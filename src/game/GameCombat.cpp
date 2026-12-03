@@ -2089,36 +2089,94 @@ void Game::updateGrenades(double dt) {
             meterNoise(bal::NOISE_GRENADE_BOUNCE, "GRENADE BOUNCE");
         }
 
-        // Enemies who see it land nearby run for it.
+        // Enemies who notice it land nearby run for it (#171): seen in their view cone, sensed right beside them, or
+        // heard bouncing close by; not while blinded. Each takes his own moment to react.
         if (gr.kind == loadout::UTIL_FRAG && gr.fuse < bal::GRENADE_FUSE - 0.35) {
             for (Enemy& e : enemies) {
-                if (e.dead || e.surrendered || e.tactic == Tactic::Flee) {
+                if (e.dead || e.surrendered || e.tactic == Tactic::Flee || e.blindT > 0 || dormant(e)) {
                     continue;
                 }
                 double d = std::hypot(e.x - gr.x, e.y - gr.y);
-                if (d > bal::GRENADE_FLEE_RADIUS || !sightLos(e.x, e.y, gr.x, gr.y)) {
+                if (d > bal::GRENADE_FLEE_RADIUS) {
                     continue;
                 }
-                double ax = (e.x - gr.x) / std::max(1.0, d);
-                double ay = (e.y - gr.y) / std::max(1.0, d);
-                Vec2 away;
-                if (randomReachableNear({e.x + ax * 360, e.y + ay * 360}, 0, 160, away, 10)
-                        && std::hypot(away.x - gr.x, away.y - gr.y) > d) {
-                    const AwareState before = e.aw.state;
-                    e.aw.alarm();
-                    moraleHit(e, bal::MORALE_GRENADE);
-                    setTactic(e, Tactic::Flee);
+                if (e.grenadeFleeAt < 0 || timeNow > e.grenadeFleeAt + 0.5) {   // (nothing noticed, or an old notice)
+                    const double fovDeg = e.aw.state == AwareState::Unaware ? bal::FOV_UNAWARE_DEG
+                            : e.aw.state == AwareState::Suspicious ? bal::FOV_SUSPICIOUS_DEG : bal::FOV_ALERT_DEG;
+                    const double rel = std::fabs(normAng(std::atan2(gr.y - e.y, gr.x - e.x) - e.facing));
+                    const bool seen = (rel < toRadians(fovDeg) / 2 || d < bal::NEAR_SENSE) && sightLos(e.x, e.y, gr.x, gr.y);
+                    const bool heard = hard && d < bal::GRENADE_HEAR_RADIUS;
+                    if (seen || heard) {
+                        e.grenadeFleeAt = timeNow + bal::GRENADE_REACT_MIN + rand.nextDouble() * bal::GRENADE_REACT_SPREAD;
+                        e.grenadeAt = {gr.x, gr.y};
+                    }
+                    continue;
+                }
+                if (timeNow < e.grenadeFleeAt || std::hypot(gr.x - e.grenadeAt.x, gr.y - e.grenadeAt.y) > 120) {
+                    continue;   // still taking it in, or this is not the grenade he saw
+                }
+                e.grenadeFleeAt = -1;
+                // Somewhere farther from it: straight away first, then other bearings (out of its sight preferred),
+                // and in a corner whatever reachable spot nearby is farthest from it.
+                const double away0 = std::atan2(e.y - gr.y, e.x - gr.x);
+                Vec2 away{}, bestFar{};
+                bool found = false, haveFar = false;
+                double farD = d;
+                // A run straight there that never closes on the grenade (a route past it is no escape).
+                auto clearRun = [&](Vec2 p) {
+                    const double dx = p.x - e.x, dy = p.y - e.y, l2 = dx * dx + dy * dy;
+                    const double t = l2 > 0 ? std::clamp(((gr.x - e.x) * dx + (gr.y - e.y) * dy) / l2, 0.0, 1.0) : 0.0;
+                    return sightLos(e.x, e.y, p.x, p.y)
+                            && std::hypot(gr.x - (e.x + t * dx), gr.y - (e.y + t * dy)) >= d * 0.85;
+                };
+                for (int k = 0; k < 8 && !found; ++k) {
+                    const double ang = away0 + (k % 2 ? 1 : -1) * ((k + 1) / 2) * (kPi / 4);
+                    Vec2 p;
+                    if (!randomReachableNear({e.x + std::cos(ang) * 360, e.y + std::sin(ang) * 360}, 0, 160, p, 10)
+                            || !clearRun(p)) {
+                        continue;
+                    }
+                    const double pd = std::hypot(p.x - gr.x, p.y - gr.y);
+                    if (pd > d && !sightLos(p.x, p.y, gr.x, gr.y)) {
+                        away = p;
+                        found = true;
+                    } else if (pd > farD) {
+                        farD = pd;
+                        bestFar = p;
+                        haveFar = true;
+                    }
+                }
+                Vec2 nearby;
+                for (int k = 0; k < 6 && !found && !haveFar; ++k) {
+                    if (randomReachableNear({e.x, e.y}, 40, 300, nearby, 10) && std::hypot(nearby.x - gr.x, nearby.y - gr.y) > farD
+                            && clearRun(nearby)) {
+                        farD = std::hypot(nearby.x - gr.x, nearby.y - gr.y);
+                        bestFar = nearby;
+                        haveFar = true;
+                    }
+                }
+                if (!found && haveFar) {
+                    away = bestFar;
+                    found = true;
+                }
+                const AwareState before = e.aw.state;
+                e.aw.alarm();
+                moraleHit(e, bal::MORALE_GRENADE);
+                e.hasHeard = true;
+                e.heardPos = {gr.x - gr.vx * 0.5, gr.y - gr.vy * 0.5};
+                e.heardAge = 0;
+                setTactic(e, Tactic::Flee);   // (thinking pauses while he gets clear: GameActors think())
+                if (found) {
                     setGoal(e, away, 4);
-                    e.hasHeard = true;
-                    e.heardPos = {gr.x - gr.vx * 0.5, gr.y - gr.vy * 0.5};
-                    e.heardAge = 0;
-                    if (!gr.warned) {
-                        gr.warned = true;
-                        enemyVoice(e, Voice::GetDown, true);
-                    }
-                    if (e.aw.state > before) {
-                        e.markerT = 0;
-                    }
+                } else {
+                    clearGoal(e);   // cornered with it between him and the way out: he holds, rather than run past it
+                }
+                if (!gr.warned) {
+                    gr.warned = true;
+                    enemyVoice(e, Voice::GetDown, true);
+                }
+                if (e.aw.state > before) {
+                    e.markerT = 0;
                 }
             }
         }
