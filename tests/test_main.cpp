@@ -736,6 +736,34 @@ TEST(the_background_noise_floor_keeps_changing_and_covers_sound_in_a_gust) {
     CHECK(t.threshold(0) > calm + 3.0);
 }
 
+// A shot heard far off through a wall gives its rough area, not the shooter's spot; one close by in the open is
+// placed well (#109).
+TEST(a_far_shot_through_a_wall_is_placed_only_roughly) {
+    auto meanError = [](bool far) {
+        double sum = 0;
+        int n = 0;
+        for (uint64_t seed = 1; seed <= 30; ++seed) {
+            GameTest t;
+            t.setMap(far ? std::vector<IRect>{{1700, 1500, 30, 600}} : std::vector<IRect>{});
+            t.seedRand(seed);
+            t.addEnemy(far ? 1000 : 2000, 1800, 0, bal::Personality::Cautious);
+            t.placePlayer(2200, 1800, cfg::kPi);
+            t.playerFires();
+            t.run(1.0 / 60);
+            const Enemy& e = t.enemy(0);
+            if (e.hasHeard) {
+                sum += std::hypot(e.heardPos.x - 2200, e.heardPos.y - 1800);
+                ++n;
+            }
+        }
+        CHECK(n >= 25);
+        return n ? sum / n : 0.0;
+    };
+    const double far = meanError(true), close = meanError(false);
+    CHECK_MSG(far > 100, "a shot 1200 units off through a wall placed within %.0f units on average", far);
+    CHECK_MSG(close < 40, "a shot 200 units off in the open placed %.0f units out on average", close);
+}
+
 TEST(sprinting_close_is_heard_and_investigated_without_exact_position) {
     GameTest t;
     t.setMap({});

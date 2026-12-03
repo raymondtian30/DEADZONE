@@ -156,16 +156,22 @@ void Game::enemyHears(Enemy& enemy, const SoundEvent& ev, double marginDb) {
     // Alerts do not travel across the whole map: a listener far from the source with no line to it only
     // gets suspicious and goes to look, instead of being alerted and charging the player.
     const double spread = fromPlayer ? bal::ALERT_SPREAD_PLAYER : bal::ALERT_SPREAD_ALLY;
-    if (dist > spread && !los(enemy.x, enemy.y, ev.x, ev.y)) {
+    const bool clear = los(enemy.x, enemy.y, ev.x, ev.y);
+    if (dist > spread && !clear) {
         alarming = false;
         marginDb = std::min(marginDb, bal::FAR_SOUND_MARGIN_CAP_DB);
     }
 
-    // How precisely the source can be placed: faint, far sounds are vague.
+    // How precisely the source can be placed: far sounds are never pinpointed, faint ones are vaguer still, and a
+    // sound that came through or round walls only gives its general direction (#109).
     double vague = std::max(0.0, 1.0 - marginDb / 30.0);
-    double err = 25 + dist * 0.18 * vague;
+    double err = bal::HEAR_ERR_BASE + dist * (bal::HEAR_ERR_MIN + bal::HEAR_ERR_VAGUE * vague);
+    if (!clear) {
+        err *= bal::HEAR_ERR_OCCLUDED;
+    }
     double a = rand.nextDouble() * kPi * 2;
-    Vec2 guess{ev.x + std::cos(a) * err * rand.nextDouble(), ev.y + std::sin(a) * err * rand.nextDouble()};
+    const Vec2 guess = guessSpot(enemy, {ev.x + std::cos(a) * err * rand.nextDouble(), ev.y + std::sin(a) * err * rand.nextDouble()},
+                                 {ev.x, ev.y});
 
     if (fromPlayer) {
         enemy.prevHeardPos = enemy.heardPos;

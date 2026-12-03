@@ -496,7 +496,7 @@ hear it.
 | Grenade / flashbang | 175 / 172 |
 
 - **Propagation:** loudness falls with distance. An enemy hears the louder of two routes. One is the open-air route around obstacles, a Dijkstra flood over the navigation grid computed once per event, where closed doors add distance. The other is the straight route through the walls, losing 20 dB per wall and 14 dB per closed door. A shot in a closed room carries down the corridor through the doorway, faintly through one wall, and not at all three rooms away.
-- **Hearing:** each enemy's threshold depends on its personality and how alert it is. Faint, distant sounds are placed only roughly.
+- **Hearing:** each enemy's threshold depends on its personality and how alert it is. No sound is placed exactly: the guess is off by more the farther away it was heard (about 1 m at 5 m, 3 m or more at 30 m), more again when it was faint, and twice as much when it came through or round walls. A soldier shot by someone he cannot see knows only the rough direction, vaguer the farther the shot came from, so moving after you fire pays off.
 - **Noise meter (HUD):** shows the current level in dB, colour-coded green, yellow, orange and red, with the source (WALKING, SPRINTING, GUNFIRE, GRENADE…), a pulse on loud events, and a **HEARD** / **ALERTED** warning when an enemy registered you. It never shows where they are.
 
 ### Security cameras
@@ -660,7 +660,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.27.1
+version 12.27.2
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
