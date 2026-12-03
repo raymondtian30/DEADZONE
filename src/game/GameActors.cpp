@@ -1143,6 +1143,17 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     pings.emplace_back(e.x, e.y);
 }
 
+// A guessed position put somewhere the soldier could walk to: the nearest open cell he can reach, or the true spot
+// when there is none near (a guess inside a wall or beyond the compound wall sends nobody on a hopeless path).
+Vec2 Game::guessSpot(const Enemy& e, Vec2 guess, Vec2 truth) const {
+    const int comp = nav.componentAt(e.x, e.y);
+    int cx = 0, cy = 0;
+    if (nav.nearestWalkable(guess.x, guess.y, 3, cx, cy) && (comp < 0 || nav.component(cx, cy) == comp)) {
+        return nav.center(cx, cy);
+    }
+    return truth;
+}
+
 bool Game::allyInLine(const Enemy& e, Vec2 target) const {
     const double dx = target.x - e.x, dy = target.y - e.y, l2 = dx * dx + dy * dy;
     if (l2 < 1) {
@@ -1333,9 +1344,12 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     const AwareState before = e.aw.state;
     e.aw.alarm();
     if (!e.canSee) {
+        // Shot by someone he cannot see: he knows the rough direction, vaguer the farther the shot came from (#109).
         double a = rand.nextDouble() * kPi * 2;
+        const double err = bal::HIT_ERR_BASE + std::hypot(fromX - e.x, fromY - e.y) * bal::HIT_ERR_PER_DIST;
         e.hasLkp = true;
-        e.lkp = {fromX + std::cos(a) * 120, fromY + std::sin(a) * 120};
+        const double r = err * rand.nextDouble();   // anywhere within the error, not on a ring at it
+        e.lkp = guessSpot(e, {fromX + std::cos(a) * r, fromY + std::sin(a) * r}, {fromX, fromY});
         e.lkpAge = 0;
         e.heardPos = e.lkp;
         e.hasHeard = true;

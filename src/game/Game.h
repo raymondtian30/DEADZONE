@@ -863,6 +863,7 @@ private:
     bool ceilingOverPlayer() const;
     ZoneType zoneAt(double x, double y) const;
     bool lineHits(const Bullet& bullet, const Enemy& enemy) const;
+    Vec2 guessSpot(const Enemy& e, Vec2 guess, Vec2 truth) const;   // a guessed position, snapped to where he can go (#109)
     bool allyInLine(const Enemy& e, Vec2 target) const;   // a squad mate stands in e's line of fire to target (#154)
     // Holds e's fire while a squad mate is in the way, stepping aside if it lasts; true: do not fire now.
     bool holdFireForAlly(Enemy& e, Vec2 target, double dt);

@@ -67,6 +67,15 @@ inline constexpr double ALLY_LINE_RADIUS = 34;   // about the reach a round has 
 inline constexpr double ALLY_BLOCK_STEP = 0.6;
 inline constexpr double ALLY_STEP_DIST = 70;
 inline constexpr double FRIENDLY_FIRE_MUL = 0.5;
+// Placing a heard sound (#109): the guess is off by up to HEAR_ERR_BASE + distance * (HEAR_ERR_MIN + HEAR_ERR_VAGUE *
+// vagueness), doubled when the sound came through or round walls. A soldier hit by a shooter he cannot see guesses
+// the shooter's spot within HIT_ERR_BASE + distance * HIT_ERR_PER_DIST.
+inline constexpr double HEAR_ERR_BASE = 25;
+inline constexpr double HEAR_ERR_MIN = 0.08;
+inline constexpr double HEAR_ERR_VAGUE = 0.18;
+inline constexpr double HEAR_ERR_OCCLUDED = 2.0;
+inline constexpr double HIT_ERR_BASE = 60;
+inline constexpr double HIT_ERR_PER_DIST = 0.15;
 inline constexpr double HOLE_KEEP_NEAR = 600;   // units: with the 400 bullet holes used up, ones nearer you than this go last
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 // On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.
