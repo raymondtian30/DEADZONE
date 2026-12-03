@@ -289,12 +289,13 @@ bool Game::randomReachableNear(Vec2 center, double rMin, double rMax, Vec2& out,
     return false;
 }
 
-// A spot next to a wall with a line of fire on target, in the preferred
-// distance band, not crowded by squad mates.
+// A spot with a line of fire on target, in the preferred distance band, not crowded by squad mates, and with the
+// wall or prop it hugs on the target's side (#116): the edge of cover, not the open side of a wall.
 bool Game::coverSpot(const Enemy& enemy, Vec2 target, double minD, double maxD, Vec2& out) {
     struct Cand {
         double score;
         Vec2 p;
+        int cx, cy, front;
     };
     std::vector<Cand> cands;
     const Vec2 self{enemy.x, enemy.y};
@@ -308,24 +309,69 @@ bool Game::coverSpot(const Enemy& enemy, Vec2 target, double minD, double maxD, 
         if (dt < minD || dt > maxD) {
             continue;
         }
-        double score = nav.blockedNeighbours(idx % nav.width(), idx / nav.width()) * 22 - ds * 0.25
-                + rand.nextDouble() * 25;
+        const int cx = idx % nav.width(), cy = idx / nav.width();
+        // Blocked neighbours toward the target are cover; one behind him is just a wall to lean on.
+        const double tl = std::max(1.0, dt);
+        const double tx = (target.x - c.x) / tl, ty = (target.y - c.y) / tl;
+        int front = 0;
+        for (int ox = -1; ox <= 1; ++ox) {
+            for (int oy = -1; oy <= 1; ++oy) {
+                if ((ox || oy) && !nav.walkable(cx + ox, cy + oy) && (ox * tx + oy * ty) / std::hypot(ox, oy) > 0.35) {
+                    ++front;
+                }
+            }
+        }
+        double score = front * bal::COVER_FRONT_SCORE + nav.blockedNeighbours(cx, cy) * 8 - ds * 0.25
+                + rand.nextDouble() * 25 - (front == 0 ? bal::COVER_EXPOSED_PENALTY : 0.0);
         for (const Enemy& o : enemies) {
             if (&o != &enemy && !o.dead && o.hasGoal && dist(o.goal, c) < 140) {
                 score -= 250;
             }
         }
-        cands.push_back({score, c});
+        cands.push_back({score, c, cx, cy, front});
     }
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.score > b.score; });
-    int checks = 0;
+    int checks = 0, peeks = 0;
     for (const Cand& c : cands) {
-        if (++checks > 14) {
+        if (++checks > 28) {   // (covered cells often have no line: look a little further down the list)
             break;
         }
         if (los(c.p.x, c.p.y, target.x, target.y)) {
             out = c.p;
             return true;
+        }
+        // Covered but blind: the peek spot is the nearest open cell beside it (round the wall's edge) with a line: on
+        // his side of the wall (a clear step from the cover), not in a doorway, not where a squad mate is going.
+        if (c.front > 0 && ++peeks <= 8) {
+            const int comp = nav.component(c.cx, c.cy);
+            Vec2 best{};
+            double bestD = 1e18;
+            for (int ox = -2; ox <= 2; ++ox) {
+                for (int oy = -2; oy <= 2; ++oy) {
+                    const int px = c.cx + ox, py = c.cy + oy;
+                    if ((!ox && !oy) || !nav.walkable(px, py) || nav.doorAt(px, py) >= 0 || nav.component(px, py) != comp) {
+                        continue;
+                    }
+                    const Vec2 p = nav.center(px, py);
+                    const double dp = dist(p, target);
+                    if (dp < minD || dp > maxD || dist(p, c.p) >= bestD) {
+                        continue;
+                    }
+                    bool taken = false;
+                    for (const Enemy& o : enemies) {
+                        taken = taken || (&o != &enemy && !o.dead && o.hasGoal && dist(o.goal, p) < 60);
+                    }
+                    if (taken || !los(c.p.x, c.p.y, p.x, p.y) || !los(p.x, p.y, target.x, target.y)) {
+                        continue;
+                    }
+                    bestD = dist(p, c.p);
+                    best = p;
+                }
+            }
+            if (bestD < 1e18) {
+                out = best;
+                return true;
+            }
         }
     }
     return false;

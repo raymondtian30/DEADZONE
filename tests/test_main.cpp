@@ -277,6 +277,26 @@ TEST(awareness_sight_identifies_then_decays_gradually) {
     CHECK(a.state == AwareState::Suspicious);   // and never goes back to a calm patrol
 }
 
+// Taking cover behind a free-standing wall: the spot is on the far side of the wall from the player, at its edge,
+// not out in the open on the player's side (#116).
+TEST(cover_is_taken_behind_the_wall_not_on_the_players_side) {
+    int behind = 0, found = 0;
+    for (uint64_t seed = 1; seed <= 20; ++seed) {
+        GameTest t;
+        t.setMap({{1500, 1600, 40, 400}});
+        t.seedRand(seed);
+        t.addEnemy(1350, 1800, 0, bal::Personality::Cautious);
+        t.placePlayer(2200, 1800, cfg::kPi);
+        Vec2 spot{};
+        if (t.coverSpotFor(0, {2200, 1800}, 300, 1200, spot)) {
+            ++found;
+            behind += spot.x <= 1520;   // behind the wall or at its edge (the wall's player-side face is x 1540)
+        }
+    }
+    CHECK(found >= 15);
+    CHECK_MSG(behind == found, "%d of %d cover spots were on the player's side of the wall", found - behind, found);
+}
+
 // ============================================================
 // NAVIGATION
 // ============================================================
@@ -16535,15 +16555,16 @@ TEST(a_breach_charge_does_not_stun_a_soldier_out_of_line_or_range) {
     GameTest t;
     t.setMap(wall, {Door(1700, 940, 30, 140, 0, 140)});
     t.clearAllSoldiers();
-    Enemy& far = t.addEnemy(2400, 1010, cfg::kPi, bal::Personality::Cautious);       // beyond the radius
-    Enemy& hid = t.addEnemy(1850, 1300, cfg::kPi, bal::Personality::Cautious);       // behind the wall beside the doorway
+    t.addEnemy(2400, 1010, cfg::kPi, bal::Personality::Cautious);       // beyond the radius
+    t.addEnemy(1850, 1300, cfg::kPi, bal::Personality::Cautious);       // behind the wall beside the doorway
+    // (by index: a reference from the first addEnemy dangles once the second one grows the list)
     t.placePlayer(1000, 1010, 0);
     Grenade& g = t.addGrenade(UTIL_BREACH, 1696, 1010, 0.1);
     g.door = 0;
-    far.stun = hid.stun = 0;
+    t.enemy(0).stun = t.enemy(1).stun = 0;
     t.run(0.3);
     CHECK(t.door(0).broken);
-    CHECK(far.stun <= 0 && hid.stun <= 0);
+    CHECK(t.enemy(0).stun <= 0 && t.enemy(1).stun <= 0);
 }
 
 TEST(breach_charges_are_saved_in_the_profile_kit) {

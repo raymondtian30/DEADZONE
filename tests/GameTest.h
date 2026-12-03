@@ -810,6 +810,9 @@ struct GameTest {
     void readyGun() { game.lastShotAt = -1e18; }   // the next round may fire now
     double& bloomRef() { return game.bloom; }
     void setRaid(bool on) { game.raid_ = on; }
+    bool coverSpotFor(size_t i, Vec2 target, double minD, double maxD, Vec2& out) {
+        return game.coverSpot(game.enemies[i], target, minD, maxD, out);
+    }
     bool allyInLine(const Enemy& e, Vec2 target) { return game.allyInLine(e, target); }
     void holdGun() { game.lastShotAt = 1e18; }     // ... or not at all (frame-timed fire in tests)
     int shotsFired() const { return game.shotsFired; }
