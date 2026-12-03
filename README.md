@@ -512,6 +512,8 @@ Enemies move through four awareness states. Each step down takes time: they stay
 3. **Alert:** know something is wrong but not where you are. A heard shot or radio call sends the **nearest two** soldiers (a pair) to check the spot at a walk; everyone else **holds**: they take a concealed position covering a doorway or lane toward it, and sentries stay on their post. Nobody sprints at a noise and nobody fires without seeing you. They react faster and see wider and further. A holder is not left sitting: if nobody else is going after the alarm (the pair is dead or never came) or after about 18 seconds, it searches instead.
 4. **Combat:** identified by sight (never through walls). They shout and **radio up to three squad mates within about 13 m** with a rough last-known position (not your live one): the two nearest go and look, the rest hold angles. Only soldiers who have actually identified you fire. They keep moving, take cover (no more than two press you in the open at once), lay suppressive fire on the corner you vanished behind (only if they saw you go there), then close in on your last known position carefully, **two at a time**, while the others cover. Searches and holds wear off gradually and they drift back to their posts.
 
+**Cover is cover.** A soldier taking cover picks a spot with the wall or prop between him and you, at its edge where he can lean out to fire, rather than a spot against the wrong side of a wall out in the open.
+
 **A fight is not forgotten.** A soldier who has been in a firefight stays alert for 90 seconds after losing you (34 after a mere noise) and never drops back to a calm patrol: he keeps moving from spot to spot, checking. While the compound is raiding, nobody calms below alert until the next stage.
 
 **Death next to a mate.** A soldier who dies within about 4 m (`bal::DEATH_ALERT_RADIUS`) of another soldier alerts him instantly to the spot, through walls, whatever killed him (there is no silent kill: even a suppressed shot ends in a cry).
@@ -662,7 +664,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.27.3
+version 12.27.4
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

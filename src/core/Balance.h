@@ -76,6 +76,8 @@ inline constexpr double HEAR_ERR_VAGUE = 0.18;
 inline constexpr double HEAR_ERR_OCCLUDED = 2.0;
 inline constexpr double HIT_ERR_BASE = 60;
 inline constexpr double HIT_ERR_PER_DIST = 0.15;
+inline constexpr double COVER_FRONT_SCORE = 45;      // cover spot score per blocked neighbour toward the threat (#116)
+inline constexpr double COVER_EXPOSED_PENALTY = 120; // ...and off for a spot with nothing between it and the threat
 inline constexpr double HOLE_KEEP_NEAR = 600;   // units: with the 400 bullet holes used up, ones nearer you than this go last
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 // On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.
