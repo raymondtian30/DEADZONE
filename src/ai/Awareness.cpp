@@ -76,6 +76,9 @@ void Awareness::update(double dt) {
     sinceStimulus += dt;
     edge = std::max(0.0, edge - bal::EDGE_DECAY * dt);
 
+    if (state == AwareState::Combat) {
+        fought = true;
+    }
     switch (state) {
         case AwareState::Combat:
             if (sinceSeen > bal::COMBAT_LOSE_SIGHT) {
@@ -85,7 +88,7 @@ void Awareness::update(double dt) {
             }
             break;
         case AwareState::Alert:
-            if (sinceStimulus > bal::ALERT_HOLD) {
+            if (sinceStimulus > (fought ? bal::ALERT_HOLD_AFTER_FIGHT : bal::ALERT_HOLD) && floor < AwareState::Alert) {
                 state = AwareState::Suspicious;
                 suspicion = bal::SUSPICIOUS_AT + 15;
                 sinceStimulus = 0;
@@ -93,7 +96,8 @@ void Awareness::update(double dt) {
             break;
         case AwareState::Suspicious:
             suspicion = std::max(0.0, suspicion - bal::SUSPICION_DECAY_SUSPICIOUS * dt);
-            if (sinceStimulus > bal::SUSPICIOUS_HOLD && suspicion < bal::SUSPICIOUS_AT) {
+            if (sinceStimulus > bal::SUSPICIOUS_HOLD && suspicion < bal::SUSPICIOUS_AT && floor < AwareState::Suspicious
+                    && !fought) {
                 state = AwareState::Unaware;
             }
             break;
