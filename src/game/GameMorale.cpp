@@ -283,8 +283,7 @@ void Game::arrest(Enemy& e) {
         return;
     }
     addPoints(bal::XP_ARREST);
-    profile_.money += bal::REWARD_ARREST;
-    mission_.money[prog::MONEY_ARRESTS] += bal::REWARD_ARREST;
+    earn(prog::MONEY_ARRESTS, bal::REWARD_ARREST);
     mission_.arrests++;
     requestProfileSave();
     killFeed.push_back({"ENEMY ARRESTED", 4.0});

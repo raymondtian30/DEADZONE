@@ -125,8 +125,7 @@ void Game::completeObjective(Objective& o, int reward, const char* radio) {
         return;   // paid once
     }
     o.done = true;
-    profile_.money += reward;
-    mission_.money[prog::MONEY_OBJECTIVE] += reward;
+    earn(prog::MONEY_OBJECTIVE, reward);
     mission_.objectives++;
     addPoints(bal::XP_OBJECTIVE);
     requestProfileSave();

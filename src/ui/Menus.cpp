@@ -3158,6 +3158,15 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
     g.setColor(RGBA(255, 214, 90));
     g.drawString("TOTAL", lx, y);
     rightAligned(g, "$" + std::to_string(m.moneyTotal()), lx + lw, y);
+    if (m.kia) {   // killed in action: only a share of the pot was banked (#103)
+        y += 24;
+        g.setFont(15, false);
+        g.setColor(RGBA(255, 120, 100, 230));
+        char paidLabel[48];
+        std::snprintf(paidLabel, sizeof paidLabel, "PAID (K.I.A., %d%%)", static_cast<int>(std::lround(bal::KIA_PAYOUT_FRAC * 100)));
+        g.drawString(paidLabel, lx, y);
+        rightAligned(g, "$" + std::to_string(std::max(0, m.paid)), lx + lw, y);
+    }
 
     // ---- experience and rank ----
     const double rx = kDebX + kDebW / 2.0 + 20, rw = kDebW / 2.0 - 60;
