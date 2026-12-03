@@ -356,6 +356,28 @@ inline const Traits& traits(int id) {
     return kTraits[id < 0 || id >= WEAPON_COUNT ? 0 : id];
 }
 
+// Seconds to raise the sights from the hip, before attachments (WeaponDef::adsSpeed divides it) (#125): light guns come
+// up fast, heavy ones slowly.
+inline double adsTime(int id) {
+    switch (id) {
+        case M82: return 0.50;
+        case M110: case SVD: case MK14: case SCAR_H: return 0.32;
+        default: break;
+    }
+    switch (def(id < 0 || id >= WEAPON_COUNT ? 0 : id).style) {
+        case GunStyle::Pistol: return 0.15;
+        case GunStyle::Revolver: return 0.17;
+        case GunStyle::MachinePistol: return 0.18;
+        case GunStyle::Smg: return 0.21;
+        case GunStyle::Carbine: return 0.25;
+        case GunStyle::Ak: return 0.27;
+        case GunStyle::Shotgun: return 0.28;
+        case GunStyle::Lmg: return 0.40;
+        case GunStyle::Sniper: return 0.42;
+    }
+    return 0.25;
+}
+
 // ---- utilities ----
 
 enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_SMOKE, UTIL_BREACH, UTIL_COUNT };

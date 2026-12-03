@@ -1651,9 +1651,18 @@ void Game::updateGame(double dt) {
     if (boltCycling() && boltT > 0) {
         adsTarget = 0;   // the eye comes off the scope to work the bolt, and goes back once it is home
     }
-    ads01 += (adsTarget - ads01) * ease60(dt, 10 * wdef().adsSpeed);
-    if (std::fabs(adsTarget - ads01) < 0.002) {
-        ads01 = adsTarget;
+    // The sights come up in the gun's own time, eased in and out (smoothstep of a linear clock) rather than an
+    // exponential that pops most of the way at once (#125). The clock is read back from ads01, so anything that sets
+    // ads01 directly is followed from where it left it.
+    {
+        const double y = std::clamp(ads01, 0.0, 1.0);
+        double lin = 0.5 - std::sin(std::asin(1.0 - 2.0 * y) / 3.0);   // the inverse of smoothstep
+        const double step = dt * std::max(0.05, wdef().adsSpeed) / loadout::adsTime(player.slotWeapon[player.weapon]);
+        lin = adsTarget > lin ? std::min(adsTarget, lin + step) : std::max(adsTarget, lin - step);
+        ads01 = lin * lin * (3.0 - 2.0 * lin);
+        if (std::fabs(adsTarget - ads01) < 1e-6) {
+            ads01 = adsTarget;
+        }
     }
 
     if (hudMsgT > 0) {

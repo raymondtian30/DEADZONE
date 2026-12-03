@@ -665,6 +665,36 @@ TEST(a_tactical_reload_keeps_a_round_chambered_and_is_quicker_than_from_empty) {
     CHECK(b.me().mag[0] == bms);
 }
 
+// Each gun raises its sights in its own time: a pistol quickest, a carbine next, the M82 slowest (#125).
+TEST(each_gun_raises_its_sights_in_its_own_time) {
+    auto timeUp = [](int weapon, double* expected) {
+        GameTest t;
+        t.setMap({});
+        loadout::Loadout k;
+        k.primary = weapon;
+        t.applyKit(k);
+        t.select(0);
+        t.placePlayer(1000, 1800, 0);
+        *expected = loadout::adsTime(weapon) / t.wdef().adsSpeed;
+        InputState aim;
+        aim.aimHeld = true;
+        double time = 0, half = -1;
+        while (t.adsNow() < 0.999 && time < 3) {
+            t.run(1.0 / 60, aim);
+            time += 1.0 / 60;
+            if (half < 0 && t.adsNow() >= 0.5) half = time;
+        }
+        CHECK_MSG(half > *expected * 0.4 && half < *expected * 0.6 + 1.0 / 60, "half way at %.3f of %.3f s", half, *expected);
+        return time;
+    };
+    double ePistol = 0, eCarbine = 0, eM82 = 0;
+    const double pistol = timeUp(loadout::M9, &ePistol), carbine = timeUp(loadout::M4, &eCarbine), m82 = timeUp(loadout::M82, &eM82);
+    CHECK_MSG(std::fabs(pistol - ePistol) < 2.0 / 60, "pistol %.3f, expected %.3f", pistol, ePistol);
+    CHECK_MSG(std::fabs(carbine - eCarbine) < 2.0 / 60, "carbine %.3f, expected %.3f", carbine, eCarbine);
+    CHECK_MSG(std::fabs(m82 - eM82) < 2.0 / 60, "M82 %.3f, expected %.3f", m82, eM82);
+    CHECK(pistol < carbine && carbine < m82);
+}
+
 TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
     GameTest t;
     t.setMap({});
