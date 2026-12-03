@@ -617,6 +617,7 @@ inline constexpr double SHOUT_MAX = 0.95;
 // Arrest: hold the interact key beside a kneeling man.
 inline constexpr double ARREST_TIME = 1.6;
 inline constexpr double ARREST_RANGE = 130;
+inline constexpr double KIA_PAYOUT_FRAC = 0.25;   // killed in action: this share of the mission's earnings is paid (#103)
 inline constexpr int REWARD_ARREST = 70;                  // more than a kill with a headshot (30 + 10)
 inline constexpr int XP_ARREST = 150;                     // more than XP_KILL
 inline constexpr int GRADE_EXECUTION_COST = 12;           // points off the grade per surrendered man you shot

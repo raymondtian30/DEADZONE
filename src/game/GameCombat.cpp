@@ -1283,6 +1283,9 @@ void Game::updateGame(double dt) {
 
     if (missionDone || player.health <= 0) {
         endT_ += dt;   // the debrief opens a moment later (debriefReady)
+        if (player.health <= 0) {
+            settleMission(false);   // killed in action: a share of the pot is paid (#103)
+        }
     }
     if (player.health <= 0) {
         // Drop look input gathered while dead so the camera doesn't whip

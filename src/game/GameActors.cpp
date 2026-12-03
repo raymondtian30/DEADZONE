@@ -1420,8 +1420,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
     if (byCar || executed) {
         reward = 0;   // run over by traffic: nobody's kill; a man with his hands up: nothing paid
     }
-    profile_.money += reward;
-    mission_.money[prog::MONEY_KILLS] += reward;
+    earn(prog::MONEY_KILLS, reward);   // (into the mission's pot: paid when it is settled, #103)
     requestProfileSave();
     // Kill feed under the minimap (top-right corner).
     killFeed.push_back({executed ? "SURRENDERED MAN SHOT" : byCar ? "ENEMY KILLED  -  HIT BY A CAR" : headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});

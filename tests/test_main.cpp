@@ -3622,6 +3622,40 @@ TEST(thrown_utilities_fly_and_pay_out_their_fuse) {
 // MONEY / COSMETICS
 // ============================================================
 
+// Earnings wait in the mission's pot: extraction pays all of it, death a quarter, quitting nothing (#103).
+TEST(mission_pay_is_banked_on_extraction_and_only_partly_on_death) {
+    auto run = [](int how) {   // 0 extract, 1 killed, 2 quit
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        Enemy& e = t.addEnemy(1300, 1800, cfg::kPi, bal::Personality::Cautious);
+        e.health = 1;
+        const int m0 = t.profile().money;
+        t.damage(t.enemy(0), 50);
+        const int pot = t.pot();
+        CHECK(pot > 0 && t.profile().money == m0);   // the kill is earned, not yet banked
+        if (how == 0) {
+            t.settle(true);
+        } else if (how == 1) {
+            t.player().health = 0;
+            t.run(0.1);
+        }
+        return std::make_pair(t.profile().money - m0, pot);
+    };
+    const auto out = run(0), dead = run(1), quit = run(2);
+    CHECK(out.first == out.second);
+    CHECK(dead.first == static_cast<int>(std::lround(dead.second * bal::KIA_PAYOUT_FRAC)));
+    CHECK(quit.first == 0);
+    // A kill after the mission is settled (a grenade still in the air at extraction) adds nothing to the report.
+    GameTest late;
+    late.setMap({});
+    late.placePlayer(1000, 1800, 0);
+    late.addEnemy(1300, 1800, cfg::kPi, bal::Personality::Cautious);
+    late.settle(true);
+    late.damage(late.enemy(0), 999);
+    CHECK(late.game.missionStats().moneyTotal() == 0);
+}
+
 TEST(kills_pay_headshots_and_undetected_kills_pay_extra) {
     GameTest t;
     t.setMap({});
@@ -3631,18 +3665,18 @@ TEST(kills_pay_headshots_and_undetected_kills_pay_extra) {
     }
     int m0 = t.profile().money;
     t.damage(t.enemy(0), 999, false);   // never saw the player
-    CHECK(t.profile().money == m0 + 30 + 5);
-    m0 = t.profile().money;
+    CHECK(t.profile().money + t.pot() == m0 + 30 + 5);
+    m0 = t.profile().money + t.pot();
     t.damage(t.enemy(1), 999, true);    // headshot, never saw the player
-    CHECK(t.profile().money == m0 + 30 + 10 + 5);
-    m0 = t.profile().money;
+    CHECK(t.profile().money + t.pot() == m0 + 30 + 10 + 5);
+    m0 = t.profile().money + t.pot();
     t.enemy(2).aw.see(5.0, 1.0);        // this one spotted the player
     t.damage(t.enemy(2), 999, false);
-    CHECK(t.profile().money == m0 + 30);
-    m0 = t.profile().money;
+    CHECK(t.profile().money + t.pot() == m0 + 30);
+    m0 = t.profile().money + t.pot();
     t.enemy(3).aw.see(5.0, 1.0);
     t.damage(t.enemy(3), 999, true);
-    CHECK(t.profile().money == m0 + 30 + 10);
+    CHECK(t.profile().money + t.pot() == m0 + 30 + 10);
 }
 
 TEST(a_straight_wall_across_the_view_stays_straight_on_screen) {
@@ -7042,13 +7076,13 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     t.run(0.2);
     CHECK(t.stageDone(0) && !t.gateSealed(0) && !t.gateLocked(0));      // the gate is open
     CHECK(!t.stageDone(1) && t.gateSealed(1));                          // the next one is not
-    CHECK(t.money() == money0 + 150);
+    CHECK(t.money() + t.pot() == money0 + 150);
     t.run(3.0);
     CHECK(t.stageDone(0) && t.stageLeft(1) > 0);
     t.killStage(1);
     t.run(0.2);
     CHECK(t.stageDone(1) && !t.gateSealed(1));
-    CHECK(t.money() == money0 + 150 + 300);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300);
     CHECK(!t.missionDone());
     // Soldiers upstairs and downstairs count: the last section is not clear while any are left.
     t.run(0.2);
@@ -7063,9 +7097,9 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     t.run(0.3);
     CHECK(t.missionDone());
     const int gradeBonus = t.game.missionStats().money[prog::MONEY_GRADE];   // S or A pays on top
-    CHECK(t.money() == money0 + 150 + 300 + 450 + 500 + gradeBonus);
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 500 + gradeBonus);
     t.run(1.0);
-    CHECK(t.money() == money0 + 150 + 300 + 450 + 500 + gradeBonus);                 // paid once
+    CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 500 + gradeBonus);                 // paid once
 }
 
 // Barricaded doors: planks nailed across. More hit points, no lockpicking, several loud kicks, and shots or blasts
@@ -14018,7 +14052,7 @@ TEST(shooting_down_the_heli_kills_everyone_still_aboard_and_the_wreck_spawns_nob
     CHECK(t.game.damageHeli(5));
     CHECK(t.heli().phase == Game::Heli::Phase::Falling && t.heli().cargo == 0 && t.heli().ropers.empty());
     CHECK(t.killCount() == kills + aboard);                 // they count as kills...
-    CHECK(t.money() == money + bal::HELI_REWARD && t.player().score >= score);   // ...and nothing is taken off
+    CHECK(t.money() + t.pot() == money + bal::HELI_REWARD && t.player().score >= score);   // ...and nothing is taken off
     CHECK(!t.game.damageHeli(100));                         // already going down
     t.run(6.0, {}, [&]() { t.player().health = 100; });
     CHECK(t.heli().phase == Game::Heli::Phase::Wreck && t.heli().z == 0);
@@ -14343,10 +14377,10 @@ TEST(soldiers_on_the_fast_rope_can_be_shot_and_blasted) {
     CHECK(hp > 0);
     CHECK(!t.hurtRoper(0, 1));
     CHECK(t.heli().ropers[0].health == hp - 1);
-    const int moneyBefore = t.money(), scoreBefore = t.player().score;
+    const int moneyBefore = t.money() + t.pot(), scoreBefore = t.player().score;
     CHECK(t.hurtRoper(0, 1e6));
-    // Paid once, with no undetected bonus: he saw you on the way down.
-    CHECK_MSG(t.money() == moneyBefore + bal::REWARD_KILL, "money +%d", t.money() - moneyBefore);
+    // Paid once (into the mission's pot, #103), with no undetected bonus: he saw you on the way down.
+    CHECK_MSG(t.money() + t.pot() == moneyBefore + bal::REWARD_KILL, "money +%d", t.money() + t.pot() - moneyBefore);
     CHECK(t.player().score == scoreBefore + 100);
     CHECK(t.heli().ropers.size() == ropers - 1 && t.killCount() == kills + 1);
     CHECK(t.enemyCount() == bodies + 1 && t.enemy(bodies).dead && t.enemy(bodies).heliborne);
@@ -17262,7 +17296,7 @@ TEST(holding_the_interact_key_restrains_a_kneeling_soldier_and_pays_more_than_a_
     CHECK(t.arrestProgress() == 0 && t.soldiers().size() == 1 && t.enemy(0).surrendered);
     t.run(bal::ARREST_TIME + 0.3, hold);
     CHECK_MSG(t.soldiers().empty(), "%zu soldiers left", t.soldiers().size());   // led away
-    CHECK(t.money() == money + bal::REWARD_ARREST && t.profile().xp == xp + bal::XP_ARREST);
+    CHECK(t.money() + t.pot() == money + bal::REWARD_ARREST && t.profile().xp == xp + bal::XP_ARREST);
     CHECK(bal::REWARD_ARREST > bal::REWARD_KILL + bal::REWARD_HEADSHOT && bal::XP_ARREST > bal::XP_KILL + bal::XP_HEADSHOT);
     CHECK(t.killCount() == kills && t.game.missionStats().arrests == 1);
     CHECK(t.game.missionStats().money[prog::MONEY_ARRESTS] == bal::REWARD_ARREST);

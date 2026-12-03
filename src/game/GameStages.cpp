@@ -123,12 +123,24 @@ void Game::spawnStageEnemies() {
     }
 }
 
+// The mission's earnings reach the profile only here (#103): all of them on extraction, bal::KIA_PAYOUT_FRAC of them
+// when killed in action; quitting or restarting mid-mission settles nothing, so nothing is paid.
+void Game::settleMission(bool extracted) {
+    if (mission_.paid >= 0) {
+        return;
+    }
+    const int pot = mission_.moneyTotal();
+    mission_.kia = !extracted;
+    mission_.paid = extracted ? pot : static_cast<int>(std::lround(pot * bal::KIA_PAYOUT_FRAC));
+    profile_.money += mission_.paid;
+    requestProfileSave();
+}
+
 void Game::completeStage(int stage) {
     stageDone[static_cast<size_t>(stage)] = 1;
     const Stage& s = stages[static_cast<size_t>(stage)];
     const int reward = 150 * (stage + 1);
-    profile_.money += reward;
-    mission_.money[prog::MONEY_STAGES] += reward;
+    earn(prog::MONEY_STAGES, reward);
     addPoints(bal::XP_STAGE * (stage + 1));
     requestProfileSave();
     if (s.gate >= 0) {
@@ -166,8 +178,7 @@ void Game::updateStages(double dt) {
         missionDone = true;
         bankIntel();
         const int reward = 500;
-        profile_.money += reward;
-        mission_.money[prog::MONEY_EXTRACT] += reward;
+        earn(prog::MONEY_EXTRACT, reward);
         addPoints(bal::XP_EXTRACT);
         if (!mission_.raid) {
             addPoints(bal::XP_GHOST);   // in and out without the alarm
@@ -178,11 +189,11 @@ void Game::updateStages(double dt) {
         mission_.graded = true;
         mission_.grade = grade;
         const int bonus = prog::gradeBonus(grade.grade);
-        profile_.money += bonus;
-        mission_.money[prog::MONEY_GRADE] += bonus;
+        earn(prog::MONEY_GRADE, bonus);
+        settleMission(true);   // out alive: the whole pot is paid
         endT_ = 0;
         requestProfileSave();
-        banner = "MISSION COMPLETE   +$" + std::to_string(reward + bonus + mission_.money[prog::MONEY_OBJECTIVE]);
+        banner = "MISSION COMPLETE   +$" + std::to_string(mission_.paid);
         bannerRadio = "RADIO: YOU'RE OUT. MISSION COMPLETE.";
         bannerT = 9.0;
         if (audio.valid(sfx.stageClear)) {
@@ -334,4 +345,5 @@ void Game::demoDebriefForShot(bool won) {
     }
     forceMissionEnd(won);
     mission_.money[prog::MONEY_GRADE] = prog::gradeBonus(gradeNow().grade);
+    settleMission(won);   // (what the report says was paid)
 }

@@ -375,7 +375,7 @@ These effects show even with LENS EFFECTS off, and in the shoulder camera too. T
 
 ## Money and character
 
-Missions pay money: **$30** per kill, **+$10** for a headshot (which also does double damage), and **+$5** if the enemy never saw you. Money, purchases and what you wear are saved in `~/.fpsgame_profile.txt`.
+Missions pay money: **$30** per kill, **+$10** for a headshot (which also does double damage), and **+$5** if the enemy never saw you. **You are paid when the mission ends:** everything a mission earns (kills, stages, objectives, arrests, the helicopter, extraction and the grade bonus) waits in the mission's pot. Extract and the whole pot is paid; get killed and only a quarter of it is (the debrief shows both); quit or restart mid-mission and nothing is. Experience is still kept as you earn it. Money, purchases and what you wear are saved in `~/.fpsgame_profile.txt`.
 
 ### Ranks and unlocks
 
@@ -667,7 +667,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.30.0
+version 12.30.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

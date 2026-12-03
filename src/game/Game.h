@@ -391,6 +391,14 @@ public:
     double carryKg() const;    // weight of the pack and everything in it
     inv::Bag backpackBag() const;                // the backpack screen (G) works on a copy of what is carried
     void setBackpackBag(inv::Bag& bag);    // ... and hands the changes back
+    void settleMission(bool extracted);   // pay the mission's pot into the profile, once (#103)
+    // Money earned this mission, into its pot; nothing once the mission is settled (the debrief total stays what was paid on).
+    void earn(int source, int amount) {
+        if (mission_.paid < 0) {
+            mission_.money[source] += amount;
+        }
+    }
+    int missionPot() const { return mission_.paid >= 0 ? 0 : mission_.moneyTotal(); }   // earned, not yet paid
     void jump();               // Space
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
