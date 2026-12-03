@@ -41,12 +41,16 @@ enum Action {
     ACT_PRIMARY, ACT_SECONDARY, ACT_HOLSTER, ACT_UTIL1, ACT_UTIL2, ACT_MEDKIT, ACT_LASER, ACT_FLASHLIGHT,
     ACT_NVG, ACT_CAMERA, ACT_BIG_MAP, ACT_LOAD_MAGS, ACT_INVENTORY, ACT_AIM_TOGGLE, ACT_INSPECT,
     ACT_MAGNIFIER, ACT_CHECK_AMMO, ACT_COMPASS, ACT_MIRROR, ACT_RADIO, ACT_SHOUT,   // new actions go on the end: saved key lists keep their places
+    ACT_ORBIT,   // hold to swing the third-person camera round (#119)
     ACTION_COUNT
 };
 constexpr int kMouseBase = 1000;
 constexpr int kKeyNone = 0;
 // Bumped whenever default bindings change; older files are migrated on load (see Settings::load).
-constexpr int kSettingsVersion = 6;   // 6: 3 equips the melee weapon, 4 cycles utilities, Z is free; 5: B toggles aiming, E leans right again (older files keep their other settings but get the new keys)
+constexpr int kSettingsVersion = 7;   // 7: the camera orbit is an action (middle mouse), the magnifier moves to I; 6: 3 equips the melee weapon, 4 cycles utilities, Z is free; 5: B toggles aiming, E leans right again (older files keep their other settings but get the new keys)
+
+// Key lists from this version on use today's action order (new actions only ever go on the end), so they are kept.
+constexpr int kKeysKeptSince = 6;
 
 // double -> int without undefined behaviour: NaN gives lo, otherwise clamped into lo..hi before the cast.
 int toIntClamped(double v, int lo, int hi);

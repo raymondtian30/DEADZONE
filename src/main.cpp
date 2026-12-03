@@ -281,7 +281,7 @@ int main(int argc, char** argv) {
                         Vector2 look = GetMouseDelta();
                         // Third person: the middle button (or the right one with empty hands) drags the camera round.
                         const bool orbit = game.orbitAllowed()
-                                && (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || (game.unarmed() && bindDown(game.settings().keys[settings::ACT_AIM])));
+                                && (bindDown(game.settings().keys[settings::ACT_ORBIT]) || (game.unarmed() && bindDown(game.settings().keys[settings::ACT_AIM])));
                         if (orbit) {
                             game.addOrbit(look.x, look.y);
                         } else {

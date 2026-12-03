@@ -51,7 +51,8 @@ const char* actionName(int a) {
         "JUMP", "OPEN DOOR / PICK UP", "KICK DOOR", "FIRE", "FIRE (ALT)", "AIM DOWN SIGHTS", "RELOAD", "EQUIP MELEE",
         "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "UTILITY (NEXT)", "UTILITY (BACK)", "MEDKIT",
         "LASER", "FLASHLIGHT", "NIGHT VISION", "CAMERA", "BIG MAP", "LOAD MAGAZINES", "BACKPACK", "AIM (TOGGLE)", "INSPECT GUN",
-        "FLIP MAGNIFIER", "CHECK AMMO", "WRIST COMPASS", "DOOR MIRROR (HOLD)", "RADIO (EXTRACTION)", "HANDS UP (SHOUT)"};
+        "FLIP MAGNIFIER", "CHECK AMMO", "WRIST COMPASS", "DOOR MIRROR (HOLD)", "RADIO (EXTRACTION)", "HANDS UP (SHOUT)",
+        "ORBIT CAMERA (HOLD)"};
     return names[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -62,7 +63,8 @@ int defaultKey(int a) {
         32, 'F', 'X', kMouseBase + 0, kKeyNone, kMouseBase + 1, 'R', '3', 'V',
         '1', '2', '0', '4', kKeyNone, '5', 'J', 'Y',
         'N', 'P', 'M', 'U', 'G', 'B', 'H',
-        kMouseBase + 2, 'T', 'K', 'Z', 'L', 'O'};
+        'I', 'T', 'K', 'Z', 'L', 'O',
+        kMouseBase + 2};
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -176,11 +178,17 @@ bool Settings::load(const std::string& path) {
         else if (key.compare(0, 4, "key_") == 0) {
             const int a = std::atoi(key.c_str() + 4);
             // Files from before the current version used another action list: their keys are not carried over.
-            if (version >= kSettingsVersion && a >= 0 && a < ACTION_COUNT && v >= 0) {
+            if (version >= kKeysKeptSince && a >= 0 && a < ACTION_COUNT && v >= 0) {
                 keys[a] = toIntClamped(v, kKeyNone, INT_MAX);
                 inFile[a] = true;
             }
         }
+    }
+    // Version 6 had the magnifier on the middle button, which the camera orbit now has: a magnifier still on its old
+    // default moves to its new one (a key the player chose is kept).
+    if (version < 7 && inFile[ACT_MAGNIFIER] && keys[ACT_MAGNIFIER] == kMouseBase + 2) {
+        keys[ACT_MAGNIFIER] = defaultKey(ACT_MAGNIFIER);
+        inFile[ACT_MAGNIFIER] = false;
     }
     // An action added since the file was written keeps its default key, unless the player already gave that key to
     // something else: then it starts unbound (two actions never share a key).

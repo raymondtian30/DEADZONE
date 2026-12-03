@@ -7807,9 +7807,9 @@ TEST(the_magnifier_and_mounts_add_geometry) {
     CHECK(gunmodel::build(gp).model.polys.size() < in.model.polys.size());
 }
 
-TEST(middle_mouse_flips_the_magnifier_while_aiming) {
+TEST(the_magnifier_key_flips_the_magnifier_while_aiming) {
     using namespace loadout;
-    CHECK(settings::defaultKey(settings::ACT_MAGNIFIER) == settings::kMouseBase + 2);   // middle mouse, rebindable
+    CHECK(settings::defaultKey(settings::ACT_MAGNIFIER) == 'I');   // rebindable (the middle button orbits the camera, #119)
     GameTest t;
     t.setMap({});
     t.profile().attOwned |= uint64_t{1} << attach::MAGNIFIER_3X;
@@ -14117,19 +14117,54 @@ TEST(a_body_fades_out_over_its_last_seconds) {
     CHECK(bal::bodyFade(100, 100) == 0.0 && bal::bodyFade(120, 100) == 0.0);
 }
 
+// The camera orbit is its own action on the middle button; no two default actions share a key; a version 6 file
+// with the magnifier on the middle button moves it to its new key, and a magnifier the player moved stays (#119).
+TEST(the_camera_orbit_has_its_own_binding_and_old_magnifier_keys_migrate) {
+    CHECK(settings::defaultKey(settings::ACT_ORBIT) == settings::kMouseBase + 2);
+    for (int a = 0; a < settings::ACTION_COUNT; a++) {
+        for (int b = a + 1; b < settings::ACTION_COUNT; b++) {
+            const int ka = settings::defaultKey(a);
+            CHECK_MSG(ka == settings::kKeyNone || ka != settings::defaultKey(b), "%s and %s share a key",
+                      settings::actionName(a), settings::actionName(b));
+        }
+    }
+    auto loadV6 = [](int magKey) {
+        const std::string path = "build/test_settings_orbit.txt";
+        {
+            std::ofstream out(path);
+            out << "settings_version 6\n";
+            for (int a = 0; a <= settings::ACT_SHOUT; a++) {
+                out << "key_" << a << " " << (a == settings::ACT_MAGNIFIER ? magKey : settings::defaultKey(a)) << "\n";
+            }
+            out << "key_" << settings::ACT_RELOAD << " " << int('G' + 1) << "\n";   // a custom key elsewhere
+        }
+        settings::Settings st;
+        CHECK(st.load(path));
+        std::remove(path.c_str());
+        return st;
+    };
+    const settings::Settings moved = loadV6(settings::kMouseBase + 2);
+    CHECK(moved.keys[settings::ACT_MAGNIFIER] == settings::defaultKey(settings::ACT_MAGNIFIER));
+    CHECK(moved.keys[settings::ACT_ORBIT] == settings::kMouseBase + 2);
+    CHECK(moved.keys[settings::ACT_RELOAD] == int('G' + 1));   // a version 6 file's own keys are kept
+    const settings::Settings own = loadV6(int('9'));
+    CHECK(own.keys[settings::ACT_MAGNIFIER] == int('9'));
+    CHECK(own.keys[settings::ACT_ORBIT] == settings::kMouseBase + 2);
+}
+
 TEST(an_old_settings_file_never_leaves_two_actions_on_one_key) {
     const std::string path = "build/test_settings_magdup.txt";
     {
         std::ofstream out(path);
         out << "settings_version " << settings::kSettingsVersion << "\n";
         for (int a = 0; a < settings::ACT_MAGNIFIER; a++) {   // a file from before the magnifier action
-            const int k = a == settings::ACT_LASER ? settings::kMouseBase + 2 : settings::defaultKey(a);
+            const int k = a == settings::ACT_LASER ? settings::defaultKey(settings::ACT_MAGNIFIER) : settings::defaultKey(a);
             out << "key_" << a << " " << k << "\n";
         }
     }
     settings::Settings st;
     CHECK(st.load(path));
-    CHECK(st.keys[settings::ACT_LASER] == settings::kMouseBase + 2);       // the player's own binding stays
+    CHECK(st.keys[settings::ACT_LASER] == settings::defaultKey(settings::ACT_MAGNIFIER));   // the player's own binding stays
     CHECK(st.keys[settings::ACT_MAGNIFIER] == settings::kKeyNone);         // the new action's default would clash
     std::remove(path.c_str());
 }
