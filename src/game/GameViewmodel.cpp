@@ -160,6 +160,10 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     pos.y -= 0.20 * throwDip();
     pitch += 0.55 * throwDip();
 
+    // A gun just switched to comes up from below (#130).
+    pos.y -= 0.22 * swapDip();
+    pitch += 0.6 * swapDip();
+
     // Sprinting: the gun is carried low and canted (#132).
     {
         const double s = sprint01 * (1.0 - a);

@@ -399,6 +399,26 @@ inline double sprintToFire(int id) {
     return 0.2;
 }
 
+// Seconds to swap to this gun and bring it up (the old one lowered, this one drawn) before it can fire or aim (#130).
+inline double drawTime(int id) {
+    switch (id) {
+        case M82: return 0.85;
+        default: break;
+    }
+    switch (def(id < 0 || id >= WEAPON_COUNT ? 0 : id).style) {
+        case GunStyle::Pistol: return 0.35;
+        case GunStyle::Revolver: return 0.38;
+        case GunStyle::MachinePistol: return 0.4;
+        case GunStyle::Smg: return 0.45;
+        case GunStyle::Carbine: return 0.55;
+        case GunStyle::Ak: return 0.58;
+        case GunStyle::Shotgun: return 0.6;
+        case GunStyle::Lmg: return 0.8;
+        case GunStyle::Sniper: return 0.7;
+    }
+    return 0.55;
+}
+
 // ---- utilities ----
 
 enum UtilType { UTIL_FRAG = 0, UTIL_FLASH, UTIL_DECOY, UTIL_SMOKE, UTIL_BREACH, UTIL_COUNT };

@@ -734,6 +734,81 @@ TEST(a_shot_out_of_a_sprint_waits_for_the_gun_to_come_up) {
     CHECK(a.adsNow() == 0.0);
 }
 
+// Switching guns takes the new gun's draw time: no round and no sights until it is up (#130).
+// A pull that never became a shot is not kept for later: tap fire at a run and keep running, and nothing goes off
+// when you stop; a pull queued while a gun comes up does not use the medkit taken out meanwhile (#132/#130 review).
+TEST(a_queued_pull_is_dropped_when_it_no_longer_applies) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.me().mag[0] = 30;
+    t.readyGun();
+    InputState run;
+    run.forward = true;
+    run.sprint = true;
+    t.run(1.0, run);
+    const int before = t.shotsFired();
+    InputState tap = run;
+    tap.fireHeld = true;
+    t.game.setInput(tap);
+    t.click();
+    t.run(1.0 / 60, tap);
+    t.release();
+    t.run(3.0, run);      // let go and kept sprinting
+    t.run(1.0);           // then stopped
+    CHECK_MSG(t.shotsFired() == before, "%d phantom rounds", t.shotsFired() - before);
+    // A pull during a swap, then the medkit taken out: the medkit is not used.
+    GameTest m;
+    m.setMap({});
+    m.placePlayer(1000, 1800, 0);
+    m.player().health = 50;
+    const int kits = m.player().medkits;
+    m.selectKey(1);
+    InputState fire;
+    fire.fireHeld = true;
+    m.game.setInput(fire);
+    m.click();
+    m.medkitKey();
+    m.run(1.5, fire);
+    CHECK(m.player().medkits == kits);
+    // Out of the holster the gun is drawn, not instantly ready.
+    GameTest h;
+    h.setMap({});
+    h.placePlayer(1000, 1800, 0);
+    h.game.toggleHolster();
+    h.game.toggleHolster();
+    CHECK(h.swapLeft() > 0.0);
+}
+
+TEST(a_gun_switched_to_fires_only_once_it_is_drawn) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.me().mag[1] = 15;
+    t.readyGun();
+    t.selectKey(1);
+    CHECK(t.player().weapon == 1);
+    const double draw = loadout::drawTime(t.player().slotWeapon[1]);
+    const int before = t.shotsFired();
+    InputState fire;
+    fire.fireHeld = true;
+    fire.aimHeld = true;
+    double time = 0;
+    while (t.shotsFired() == before && time < 2.0) {
+        t.game.setInput(fire);
+        t.click();
+        CHECK(time >= draw || t.adsNow() == 0.0);
+        t.run(1.0 / 60, fire);
+        time += 1.0 / 60;
+        t.release();
+    }
+    CHECK(t.shotsFired() == before + 1);
+    CHECK_MSG(time >= draw - 1.0 / 60 && time <= draw + 2.0 / 60, "first round %.3f s after the switch, draw %.3f", time, draw);
+    // Pressing the key of the gun already in hand costs nothing.
+    t.selectKey(1);
+    CHECK(t.swapLeft() == 0.0);
+}
+
 TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
     GameTest t;
     t.setMap({});
@@ -6408,7 +6483,7 @@ TEST(the_held_gun_points_where_the_bullets_go) {
         (def(w).primary ? k.primary : k.secondary) = w;
         t.applyKit(k);
         t.select(def(w).primary ? 0 : 1);
-        t.run(0.3);
+        t.run(1.0);   // (past the slowest draw: a gun just switched to is still coming up)
         CHECK_MSG(t.barrelError() < 0.012, "%s: barrel %.4f rad off the crosshair line", def(w).name, t.barrelError());
     }
 }
@@ -16497,9 +16572,9 @@ TEST(a_fast_gun_drawn_after_a_slow_one_is_not_held_up_by_it) {
     const int afterShotgun = t.shotsFired();
     CHECK(afterShotgun >= 1);
     t.game.selectWeapon(1);   // the pistol
-    t.run(0.3);               // well under the shotgun's delay, over the pistol's
+    t.run(0.5);               // well under the shotgun's delay, over the pistol's delay and its draw (0.35 s)
     t.game.pressTrigger();
-    CHECK_MSG(t.shotsFired() == afterShotgun + 1, "the pistol did not fire 0.3 s after the shotgun");
+    CHECK_MSG(t.shotsFired() == afterShotgun + 1, "the pistol did not fire 0.5 s after the shotgun");
 }
 
 TEST(no_gun_fires_faster_than_one_round_per_simulation_step) {

@@ -807,8 +807,9 @@ struct GameTest {
     void reloadKey() { game.startReload(); }
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }
-    void readyGun() { game.lastShotAt = -1e18; }   // the next round may fire now
+    void readyGun() { game.lastShotAt = -1e18; game.swapT = 0; }   // the next round may fire now (and the gun is up)
     double& bloomRef() { return game.bloom; }
+    double swapLeft() const { return game.swapT; }
     void setRaid(bool on) { game.raid_ = on; }
     bool coverSpotFor(size_t i, Vec2 target, double minD, double maxD, Vec2& out) {
         return game.coverSpot(game.enemies[i], target, minD, maxD, out);
@@ -1043,6 +1044,7 @@ struct GameTest {
     static double streakLength(const Bullet& b, bool& fromGun) { return Game::streakLength(b, b.x, b.y, fromGun); }
     void shoot() {
         game.lastShotAt = -1e18;
+        game.swapT = 0;
         game.triggerEdge = true;
         game.shootOne();
     }
