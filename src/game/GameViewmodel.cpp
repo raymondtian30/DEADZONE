@@ -160,6 +160,14 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     pos.y -= 0.20 * throwDip();
     pitch += 0.55 * throwDip();
 
+    // Sprinting: the gun is carried low and canted (#132).
+    {
+        const double s = sprint01 * (1.0 - a);
+        pos.x -= 0.02 * s;
+        pos.y -= 0.05 * s;
+        roll += bal::SPRINT_GUN_ROLL * s;
+    }
+
     // The gun sits lower in a crouch, but down the sights it must stay lined up with the crosshair, so the
     // drop fades out as the sights come up (the lowered eye already comes from the camera).
     pos.y -= viewmodelDrop();

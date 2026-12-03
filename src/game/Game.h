@@ -593,6 +593,7 @@ public:
     void heliForShot();   // screenshots: the reinforcement helicopter already hovering near you, in view
     void demoBlast() { addBlastEffect(player.x + std::cos(player.angle) * 420, player.y + std::sin(player.angle) * 420, 1.0); }
     void setCrouchForShot(double c) { player.crouched = c > 0; player.crouchAmount = c; }
+    void setSprintForShot() { sprint01 = 1; sprintPoseHold = true; }
     void setAirForShot(double h) { player.jumpH = h; player.jumpV = 0; }
     void frameNearestEnemy();
     void dropDemoGrenade();
@@ -1697,6 +1698,10 @@ private:
     bool medEquipped = false;   // a medkit is in hand (click uses it)
     double gDownT = 0;
     double equipAnim = 0;     // 0 gun up .. 1 grenade up
+    double sprint01 = 0;      // 0 gun up .. 1 carried low and canted for a sprint (#132)
+    double sprintRecoverT = 0;   // seconds until the gun is up out of a sprint and can fire or aim (loadout::sprintToFire)
+    bool sprintShotQueued = false;   // the trigger was pulled out of a sprint: the round goes when the gun is up
+    bool sprintPoseHold = false;     // screenshots (--sprint): keep the sprint pose
     struct TrajPt {
         double x, y, h;
     };
