@@ -617,6 +617,54 @@ TEST(spread_blooms_through_a_burst_and_rounds_cluster_in_the_middle) {
     CHECK(t.bloomRef() < 0.1);
 }
 
+// A tactical reload keeps the chambered round (30+1) and is quicker; from empty it is slower and ends at 30; an
+// open-bolt belt gun never goes over its belt (#138).
+TEST(a_tactical_reload_keeps_a_round_chambered_and_is_quicker_than_from_empty) {
+    auto reload = [](int weapon, int startMag, double* took) {
+        GameTest t;
+        t.setMap({});
+        loadout::Loadout k;
+        k.primary = weapon;
+        t.applyKit(k);
+        t.select(0);
+        t.placePlayer(1000, 1800, 0);
+        t.me().mag[0] = startMag;
+        t.me().reserve[0] = 300;
+        t.reloadKey();
+        double time = 0;
+        while (t.me().reloading && time < 20) {
+            t.run(1.0 / 60);
+            time += 1.0 / 60;
+        }
+        *took = time;
+        return t.me().mag[0];
+    };
+    const int m4 = loadout::M4;
+    const int saw = loadout::LMG;
+    const int ms = loadout::def(m4).magSize;
+    double tactical = 0, empty = 0, belt = 0;
+    CHECK(reload(m4, 10, &tactical) == ms + 1);
+    CHECK(reload(m4, 0, &empty) == ms);
+    CHECK_MSG(empty > tactical * 1.15, "empty %.2f s, tactical %.2f s", empty, tactical);
+    CHECK(reload(saw, 20, &belt) == loadout::def(saw).magSize);
+    // A bolt gun fired and not yet cycled has a spent case in the chamber: no extra round, and the bolt is worked.
+    GameTest b;
+    b.setMap({});
+    loadout::Loadout k;
+    k.primary = loadout::SNIPER;
+    b.applyKit(k);
+    b.select(0);
+    b.placePlayer(1000, 1800, 0);
+    const int bms = loadout::def(loadout::SNIPER).magSize;
+    b.me().mag[0] = bms - 1;
+    b.me().reserve[0] = 30;
+    b.setBoltOwed(true);
+    b.reloadKey();
+    CHECK(b.me().reloadEmpty);
+    for (int i = 0; i < 600 && b.me().reloading; ++i) b.run(1.0 / 60);
+    CHECK(b.me().mag[0] == bms);
+}
+
 TEST(held_auto_fire_on_an_empty_gun_clicks_once_until_the_trigger_is_released) {
     GameTest t;
     t.setMap({});
@@ -1981,7 +2029,7 @@ TEST(cancelling_a_reload_after_the_magazine_is_seated_keeps_the_full_magazine) {
         k.mags[0] = 3;
         t.applyKit(k);
         Player& p = t.player();
-        const int ms = loadout::def(k.primary).magSize;
+        const int ms = loadout::def(k.primary).magSize + 1;   // the round in the chamber stays (a tactical reload)
         p.mag[0] = 5;
         const int reserve0 = p.reserve[0];
         t.game.startReload();

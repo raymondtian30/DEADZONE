@@ -988,6 +988,7 @@ struct GameTest {
     }
     double recoilPitch() { return game.recoilPitch; }
     bool boltOwed() { return game.boltOwed[game.player.weapon]; }
+    void setBoltOwed(bool v) { game.boltOwed[game.player.weapon] = v; }
     gunmodel::Params viewParams() { return game.viewmodelParams(); }
     size_t heldGunPolys() { return game.heldGun().model.polys.size(); }
     size_t freshGunPolys() { return gunmodel::build(game.viewmodelParams()).model.polys.size(); }

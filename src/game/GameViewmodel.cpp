@@ -67,7 +67,7 @@ gunmodel::Params Game::viewmodelParams() const {
         // about 6 cm (a revolver's cylinder swings open), and back; the model shows what is left on the magazine
         // itself (GunModels magCheckMarks). A shotgun's tube cannot be pulled: it is only tipped toward you.
         p.reload = 0.30 * ammoCheckPull();
-        p.checkRounds = player.mag[player.weapon];
+        p.checkRounds = std::min(player.mag[player.weapon], wd.magSize);   // (a chambered round is not in the magazine)
         p.checkCap = wdef().magSize;
     }
     if (p.reload >= 0 && player.shellReload) {
@@ -87,7 +87,7 @@ gunmodel::Params Game::viewmodelParams() const {
             }
         }
     } else if (p.reload >= 0) {
-        const double rack = gunmodel::reloadRack(p.reload);
+        const double rack = player.reloadEmpty ? gunmodel::reloadRack(p.reload) : 0.0;   // a tactical reload is not racked
         if (boltAction()) {
             p.boltLift = std::max(p.boltLift, std::min(1.0, rack * 4.0));   // the handle goes up before it comes back
         }

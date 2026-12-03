@@ -893,7 +893,7 @@ void Game::startReload() {
     if (player.reloading) {
         return;
     }
-    if (player.mag[player.weapon] >= wd.magSize || player.reserve[player.weapon] <= 0) {
+    if (player.mag[player.weapon] >= magCapacityNow() || player.reserve[player.weapon] <= 0) {
         return;
     }
     playerNoise(bal::NOISE_RELOAD, sound::Category::Reload, "RELOADING");
@@ -911,8 +911,12 @@ void Game::startReload() {
         player.reloadRacks = sp.racks;
         player.reloadTotal = sp.total();
         player.reloadRackDone = false;
+        player.reloadEmpty = false;
     } else {
-        player.reloadTotal = wd.reloadTime;
+        // A tactical reload (a round still in the chamber) is quicker and needs no rack; from empty it takes longer (#138).
+        // (A bolt gun not yet cycled after its shot counts as empty: the bolt has to be worked.)
+        player.reloadEmpty = closedBolt() ? !roundChambered() : player.mag[player.weapon] == 0;
+        player.reloadTotal = wd.reloadTime * (player.reloadEmpty ? bal::RELOAD_EMPTY_MUL : 1.0);
         reloadSound();
     }
 }
@@ -928,6 +932,23 @@ loadout::ShellPlan Game::shellPlan() const {
         return sp;
     }
     return plan(wd.reloadTime, player.mag[player.weapon], wd.magSize, player.reserve[player.weapon]);
+}
+
+// The gun's action holds a round of its own between shots: not belt-fed open-bolt guns, nor tube or cylinder guns.
+bool Game::closedBolt() const {
+    const loadout::WeaponDef& wd = wdef();
+    return wd.style != loadout::GunStyle::Lmg && !loadout::traits(player.slotWeapon[player.weapon]).shellFed;
+}
+
+// How many rounds the gun in hand can hold now: the magazine, plus one in the chamber if one is there already.
+int Game::magCapacityNow() const {
+    return wdef().magSize + (roundChambered() ? 1 : 0);
+}
+
+// A live round sits in the chamber: rounds are left, and a bolt gun has had its bolt worked since the last shot
+// (until then the chamber holds the spent case).
+bool Game::roundChambered() const {
+    return closedBolt() && player.mag[player.weapon] > 0 && !(boltAction() && boltOwed[player.weapon]);
 }
 
 // Firing during a shotgun reload stops loading after the shells already in. An empty gun is racked first.
@@ -1023,8 +1044,10 @@ void Game::updateReload(double dt) {
     if (!player.reloadCommitted && player.reloadT >= bal::RELOAD_COMMIT * player.reloadTotal) {
         // The new magazine is home: swap it in now (the rounds left in the old one go back into the spares).
         // From here a cancel keeps the full magazine; only the rack is skipped.
+        // A closed-bolt gun reloaded with a round still chambered keeps it: one over the magazine (30+1) (#138).
+        const int chambered = !player.reloadEmpty && closedBolt() ? 1 : 0;   // (reloadEmpty covers an uncycled bolt)
         const int pool = mag + reserve;
-        mag = std::min(wd.magSize, pool);
+        mag = std::min(wd.magSize + chambered, pool);
         reserve = pool - mag;
         player.reloadCommitted = true;
         playerNoise(bal::NOISE_RELOAD - 4, sound::Category::Reload, "RELOADING");
