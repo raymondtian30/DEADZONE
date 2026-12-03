@@ -2620,6 +2620,12 @@ std::string keyName(int code) {
     if (code == settings::kKeyNone) {
         return "UNBOUND";
     }
+    if (code == settings::kWheelUp) {
+        return "WHEEL UP";
+    }
+    if (code == settings::kWheelDown) {
+        return "WHEEL DOWN";
+    }
     if (code >= settings::kMouseBase) {
         const int b = code - settings::kMouseBase;
         static const char* const names[] = {"LEFT CLICK", "RIGHT CLICK", "MIDDLE CLICK"};
@@ -2883,6 +2889,9 @@ MenuAction SettingsMenu::updateKeys(Settings& s) {
             if (IsMouseButtonPressed(b)) {
                 code = settings::kMouseBase + b;
             }
+        }
+        if (code == settings::kKeyNone && GetMouseWheelMove() != 0.0f) {
+            code = GetMouseWheelMove() > 0 ? settings::kWheelUp : settings::kWheelDown;
         }
         if (code != settings::kKeyNone) {
             s.rebind(listening_, code);

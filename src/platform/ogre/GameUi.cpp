@@ -1,5 +1,6 @@
 #include "GameUi.h"
 #include "game/ActionKeys.h"
+#include "core/WheelSteps.h"
 #include "core/PerfStats.h"
 #include "ui/MenuInput.h"
 #include "world/MapGenerator.h"
@@ -81,6 +82,19 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
             screen_ = Screen::Inventory;
         } else {
             game_.setInput(frame.held);
+            {
+                // The wheel: a scope's power while aiming a variable scope, otherwise a bindable press (#114).
+                static WheelSteps wheel;   // (one game UI at a time)
+                const int step = wheel.step(frame.wheel, frame.dt);
+                if (step != 0 && game_.wheelZoomsNow()) {
+                    game_.adjustScopeZoom(step);
+                } else if (step != 0) {
+                    const int code = step > 0 ? settings::kWheelUp : settings::kWheelDown;
+                    for (int a = 0; a < settings::ACTION_COUNT; ++a) {
+                        if (game_.settings().keys[a] == code) frame.pressed[a] = true;
+                    }
+                }
+            }
             handleActionKeys(game_, [&](settings::Action a) { return frame.pressed[a]; },
                              frame.released[settings::ACT_FIRE]);
             game_.addMouseLook(frame.lookX, frame.lookY);
