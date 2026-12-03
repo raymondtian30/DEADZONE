@@ -121,7 +121,7 @@ Holding aim during a reload raises the sights once the reload finishes.
 
 ## Weapons and utilities
 
-Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [src/core/Weapons.h](src/core/Weapons.h). Guns fire at exactly their table rate at any frame rate: the HK416 is 850 rpm and the P90 900 rpm, not both rounded to 720. The time between rounds runs on game time, and a fast gun drawn right after a slow one fires at its own rate. After a burst the muzzle settles part of the way back down and back across, but only by the part of the kick you did not pull against yourself: a burst you held on target stays on target. **Spread blooms:** each round of a burst widens the next one's cone by 15% of the gun's base spread, up to two and a half times the first shot's cone, and the crosshair opens to show it; rest the trigger for a moment and it closes again in about half a second, so tapping and short bursts are more accurate at range. Single rounds cluster toward the middle of the cone with the odd flier at its edge (shotgun pellets still fill their pattern evenly).
+Every weapon's numbers (damage, fire rate, spread, recoil, noise, zoom) are in [src/core/Weapons.h](src/core/Weapons.h). Guns fire at exactly their table rate at any frame rate: the HK416 is 850 rpm and the P90 900 rpm, not both rounded to 720. The time between rounds runs on game time, and a fast gun drawn right after a slow one fires at its own rate. After a burst the muzzle settles part of the way back down and back across, but only by the part of the kick you did not pull against yourself: a burst you held on target stays on target. **Sights come up at the gun's own speed:** from the hip to full aim takes 0.15 s with a pistol, 0.18 with a machine pistol, 0.21 with an SMG, 0.25 with a carbine, 0.27 with an AK, 0.28 with a shotgun, 0.32 with a battle or marksman rifle, 0.40 with a light machine gun, 0.42 with a bolt-action sniper and 0.5 with the M82 (attachments still make it faster or slower), and the gun is lifted to the eye smoothly instead of snapping most of the way at once. **Spread blooms:** each round of a burst widens the next one's cone by 15% of the gun's base spread, up to two and a half times the first shot's cone, and the crosshair opens to show it; rest the trigger for a moment and it closes again in about half a second, so tapping and short bursts are more accurate at range. Single rounds cluster toward the middle of the cone with the odd flier at its edge (shotgun pellets still fill their pattern evenly).
 
 | Primary | Notes |
 |---|---|
@@ -664,7 +664,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.28.0
+version 12.28.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
