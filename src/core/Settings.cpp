@@ -52,7 +52,7 @@ const char* actionName(int a) {
         "FIRE MODE", "PRIMARY WEAPON", "SECONDARY WEAPON", "HOLSTER", "UTILITY (NEXT)", "UTILITY (BACK)", "MEDKIT",
         "LASER", "FLASHLIGHT", "NIGHT VISION", "CAMERA", "BIG MAP", "LOAD MAGAZINES", "BACKPACK", "AIM (TOGGLE)", "INSPECT GUN",
         "FLIP MAGNIFIER", "CHECK AMMO", "WRIST COMPASS", "DOOR MIRROR (HOLD)", "RADIO (EXTRACTION)", "HANDS UP (SHOUT)",
-        "ORBIT CAMERA (HOLD)"};
+        "ORBIT CAMERA (HOLD)", "NEXT WEAPON", "PREVIOUS WEAPON"};
     return names[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -64,7 +64,7 @@ int defaultKey(int a) {
         '1', '2', '0', '4', kKeyNone, '5', 'J', 'Y',
         'N', 'P', 'M', 'U', 'G', 'B', 'H',
         'I', 'T', 'K', 'Z', 'L', 'O',
-        kMouseBase + 2};
+        kMouseBase + 2, kWheelDown, kWheelUp};
     return keys[std::max(0, std::min(a, ACTION_COUNT - 1))];
 }
 
@@ -78,9 +78,24 @@ void Settings::resetKeys() {
     }
 }
 
+// Actions that are held down (movement, firing, aiming...): a wheel step is never "held", so they cannot go on it.
+bool heldAction(int a) {
+    switch (a) {
+        case ACT_FORWARD: case ACT_BACK: case ACT_LEFT: case ACT_RIGHT: case ACT_CROUCH: case ACT_SPRINT:
+        case ACT_LEAN_LEFT: case ACT_LEAN_RIGHT: case ACT_FIRE: case ACT_FIRE_ALT: case ACT_AIM: case ACT_MIRROR:
+        case ACT_ORBIT:
+            return true;
+        default:
+            return false;
+    }
+}
+
 void Settings::rebind(int a, int code) {
     if (a < 0 || a >= ACTION_COUNT) {
         return;
+    }
+    if ((code == kWheelUp || code == kWheelDown) && heldAction(a)) {
+        return;   // (the old key stays)
     }
     if (code == kKeyNone) {
         keys[a] = kKeyNone;
@@ -109,7 +124,7 @@ constexpr int kMouseButtonCount = 7;     // the controls screen listens for butt
 
 bool validBinding(int code) {
     return code == kKeyNone || (code > kKeyNone && code <= kLastKeyboardCode) ||
-           (code >= kMouseBase && code < kMouseBase + kMouseButtonCount);
+           (code >= kMouseBase && code < kMouseBase + kMouseButtonCount) || code == kWheelUp || code == kWheelDown;
 }
 }  // namespace
 

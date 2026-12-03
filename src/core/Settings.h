@@ -42,10 +42,14 @@ enum Action {
     ACT_NVG, ACT_CAMERA, ACT_BIG_MAP, ACT_LOAD_MAGS, ACT_INVENTORY, ACT_AIM_TOGGLE, ACT_INSPECT,
     ACT_MAGNIFIER, ACT_CHECK_AMMO, ACT_COMPASS, ACT_MIRROR, ACT_RADIO, ACT_SHOUT,   // new actions go on the end: saved key lists keep their places
     ACT_ORBIT,   // hold to swing the third-person camera round (#119)
+    ACT_NEXT_WEAPON, ACT_PREV_WEAPON,   // the mouse wheel by default (#114)
     ACTION_COUNT
 };
 constexpr int kMouseBase = 1000;
 constexpr int kKeyNone = 0;
+// The mouse wheel, as binding codes: one step up or down counts as a press (#114).
+constexpr int kWheelUp = kMouseBase + 100;
+constexpr int kWheelDown = kMouseBase + 101;
 // Bumped whenever default bindings change; older files are migrated on load (see Settings::load).
 constexpr int kSettingsVersion = 7;   // 7: the camera orbit is an action (middle mouse), the magnifier moves to I; 6: 3 equips the melee weapon, 4 cycles utilities, Z is free; 5: B toggles aiming, E leans right again (older files keep their other settings but get the new keys)
 
@@ -56,6 +60,7 @@ constexpr int kKeysKeptSince = 6;
 int toIntClamped(double v, int lo, int hi);
 
 const char* actionName(int a);
+bool heldAction(int a);   // held down rather than pressed: never bindable to the mouse wheel
 int defaultKey(int a);
 
 struct Settings {

@@ -382,7 +382,12 @@ void Game::utilityKey(int dir) {
         shootMsg("GUN READY");   // past the last one: put it away
         return;
     }
-    const int slot = have[static_cast<size_t>(next)];
+    equipUtilSlot(have[static_cast<size_t>(next)]);
+}
+
+// Takes the utility on belt slot `slot` in hand (it must hold one).
+void Game::equipUtilSlot(int slot) {
+    unequipUtility();
     const int type = player.utilSlot[slot];
     player.utilHeld = slot;
     player.utilSel = type;
@@ -394,6 +399,43 @@ void Game::utilityKey(int dir) {
     ammoCheckT = -1;
     shootMsg(std::string(loadout::utilDef(type).name) + (type == loadout::UTIL_BREACH ? " READY  -  FACE A DOOR, CLICK TO PLACE IT"
                                                                                        : " READY  -  HOLD CLICK TO AIM, RELEASE TO THROW"));
+}
+
+// Next / previous weapon (the mouse wheel by default, #114): primary, secondary, melee weapon, then each utility on
+// the belt, round and round.
+void Game::cycleWeapon(int dir) {
+    if (player.health <= 0 || player.meleeT > 0 || throwT > 0) {
+        return;
+    }
+    if (player.holstered || medEquipped) {
+        selectWeapon(player.weapon);   // empty hands (or the medkit out): the wheel draws the gun first
+        return;
+    }
+    std::vector<int> order{0, 1, 2};
+    for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+        if (player.utilSlot[i] >= 0) {
+            order.push_back(3 + i);
+        }
+    }
+    const int cur = utilEquipped ? 3 + player.utilHeld : meleeEquipped ? 2 : player.weapon;
+    int at = 0;
+    for (size_t k = 0; k < order.size(); k++) {
+        if (order[k] == cur) {
+            at = static_cast<int>(k);
+        }
+    }
+    const int n = static_cast<int>(order.size());
+    const int next = order[static_cast<size_t>(((at + (dir >= 0 ? 1 : -1)) % n + n) % n)];
+    if (next <= 1) {
+        unequipUtility();
+        selectWeapon(next);
+        shootMsg(wdef().name);
+    } else if (next == 2) {
+        equipMeleeKey();
+    } else {
+        aimLatched = false;
+        equipUtilSlot(next - 3);
+    }
 }
 
 void Game::equipMeleeKey() {

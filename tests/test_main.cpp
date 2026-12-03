@@ -41,6 +41,7 @@
 #include "core/StatusPalette.h"
 #include "core/TextFit.h"
 #include "core/Settings.h"
+#include "core/WheelSteps.h"
 #include "core/Mirror.h"
 #include "core/HeldInput.h"
 #include "world/Materials.h"
@@ -14150,6 +14151,64 @@ TEST(the_camera_orbit_has_its_own_binding_and_old_magnifier_keys_migrate) {
     const settings::Settings own = loadV6(int('9'));
     CHECK(own.keys[settings::ACT_MAGNIFIER] == int('9'));
     CHECK(own.keys[settings::ACT_ORBIT] == settings::kMouseBase + 2);
+}
+
+// The wheel is bindable; by default it cycles weapons (primary, secondary, melee, belt utilities), and while aiming a
+// variable scope it changes the scope's power instead (#114).
+// One notch is one step; a trackpad swipe of small fractions over many frames is one step per notch's worth, never
+// more than one every WheelSteps::kCooldown; held actions cannot go on the wheel; with empty hands the wheel draws
+// the gun (#114 review).
+TEST(the_wheel_steps_once_per_notch_and_only_presses_go_on_it) {
+    WheelSteps w;
+    CHECK(w.step(1.0, 1.0 / 60) == 1);
+    CHECK(w.step(0.0, 1.0 / 60) == 0);
+    WheelSteps pad;
+    int steps = 0;
+    for (int i = 0; i < 30; ++i) steps += pad.step(-0.05, 1.0 / 60);   // half a second of a slow swipe: 1.5 notches
+    CHECK(steps == -1);
+    WheelSteps fast;
+    steps = 0;
+    for (int i = 0; i < 6; ++i) steps += fast.step(2.0, 1.0 / 60);      // a burst of inertia within 0.1 s
+    CHECK(steps == 1);
+    settings::Settings st;
+    const int fwd = st.keys[settings::ACT_FORWARD];
+    st.rebind(settings::ACT_FORWARD, settings::kWheelUp);
+    CHECK(st.keys[settings::ACT_FORWARD] == fwd);
+    st.rebind(settings::ACT_INVENTORY, settings::kWheelUp);
+    CHECK(st.keys[settings::ACT_INVENTORY] == settings::kWheelUp);
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.game.toggleHolster();
+    t.game.cycleWeapon(1);
+    CHECK(!t.player().holstered && t.player().weapon == 0);
+}
+
+TEST(the_mouse_wheel_cycles_weapons_and_can_be_rebound) {
+    settings::Settings st;
+    CHECK(st.keys[settings::ACT_NEXT_WEAPON] == settings::kWheelDown && st.keys[settings::ACT_PREV_WEAPON] == settings::kWheelUp);
+    st.rebind(settings::ACT_RELOAD, settings::kWheelUp);
+    st.clamp();
+    CHECK(st.keys[settings::ACT_RELOAD] == settings::kWheelUp);
+    const std::string path = "build/test_settings_wheel.txt";
+    CHECK(st.save(path));
+    settings::Settings back;
+    CHECK(back.load(path) && back.keys[settings::ACT_RELOAD] == settings::kWheelUp);
+    std::remove(path.c_str());
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    CHECK(t.player().weapon == 0);
+    t.game.cycleWeapon(1);
+    CHECK(t.player().weapon == 1);
+    t.game.cycleWeapon(1);
+    CHECK(t.meleeOut());
+    t.game.cycleWeapon(-1);
+    CHECK(!t.meleeOut() && t.player().weapon == 1);
+    t.game.cycleWeapon(-1);
+    t.game.cycleWeapon(-1);   // back past the primary: round to the last item (melee, or a belt utility)
+    CHECK(t.meleeOut() || t.equipped());
+    CHECK(!t.game.wheelZoomsNow());   // the rifle at the hip: the wheel is for weapons
 }
 
 TEST(an_old_settings_file_never_leaves_two_actions_on_one_key) {

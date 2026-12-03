@@ -256,6 +256,11 @@ TEST(a_purchase_question_in_the_gunsmith_is_dropped_when_the_tab_changes) {
     CHECK(menu.smithConfirming() == 0 && prof.fit[M4][attach::OPTIC] == attach::NONE && prof.money == 1000000);
 }
 
+TEST(the_mouse_wheel_has_names_on_the_keybinds_page) {
+    CHECK(keyName(settings::kWheelUp) == "WHEEL UP");
+    CHECK(keyName(settings::kWheelDown) == "WHEEL DOWN");
+}
+
 TEST(every_keybind_fits_on_the_keybinds_page) {
     CHECK(SettingsMenu::keyLayoutFits());   // the last action (FLIP MAGNIFIER) is inside the panel, not off screen
 }

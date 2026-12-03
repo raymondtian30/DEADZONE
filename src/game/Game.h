@@ -369,6 +369,11 @@ public:
     void releaseTrigger();     // left mouse button went up: throws a utility held ready
     void selectKey(int slot);  // 1 / 2: take that gun out; the same key again holsters it
     void utilityKey(int dir);  // 4: take out the next utility on the belt, cycling (past the last: put it away); dir -1 goes back
+    void equipUtilSlot(int slot);   // the utility on that belt slot in hand
+    void cycleWeapon(int dir);      // next (+1) / previous (-1) weapon: guns, melee, belt utilities (#114)
+    bool wheelZoomsNow() const {    // the wheel changes a scope's power instead (aiming an LPVO or a variable scope)
+        return ads01 > 0.5 && (slotFit[player.weapon][attach::OPTIC] == attach::LPVO || (wdef().scoped && wdef().scopeStyle == 0));
+    }
     void equipMeleeKey();      // 3: take out the melee weapon (click swings); again puts it away
     void medkitKey();          // 5: take a medkit out (click uses it; again puts it away)
     void interactKey();        // F: a door in front is handled by the held key

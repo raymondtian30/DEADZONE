@@ -80,6 +80,7 @@
 #include "core/PerfStats.h"
 #include "core/HeldInput.h"
 #include "game/ActionKeys.h"
+#include "core/WheelSteps.h"
 #include "platform/GameLaunch.h"
 #include "platform/CaptureReport.h"
 #include "gfx/AttachModels.h"
@@ -106,10 +107,15 @@ std::string findAssetsDir() {
     return "assets";
 }
 
-// A binding is a keyboard code or kMouseBase + mouse button. Either shift counts as shift.
+// This frame's wheel step (+1 up, -1 down, 0 none) for the wheel bindings; 0 while the wheel zooms a scope instead.
+// Worked out once at the top of every frame, whatever the screen (core/WheelSteps.h).
+int gWheelStep = 0;
+WheelSteps gWheel;
+
+// A binding is a keyboard code, kMouseBase + mouse button, or a wheel direction. Either shift counts as shift.
 bool bindDown(int code) {
-    if (code == settings::kKeyNone) {
-        return false;
+    if (code == settings::kKeyNone || code == settings::kWheelUp || code == settings::kWheelDown) {
+        return false;   // (a wheel step is a press, never held)
     }
     if (code >= settings::kMouseBase) {
         return IsMouseButtonDown(code - settings::kMouseBase);
@@ -120,13 +126,16 @@ bool bindPressed(int code) {
     if (code == settings::kKeyNone) {
         return false;
     }
+    if (code == settings::kWheelUp || code == settings::kWheelDown) {
+        return gWheelStep == (code == settings::kWheelUp ? 1 : -1);
+    }
     if (code >= settings::kMouseBase) {
         return IsMouseButtonPressed(code - settings::kMouseBase);
     }
     return IsKeyPressed(code) || (code == KEY_LEFT_SHIFT && IsKeyPressed(KEY_RIGHT_SHIFT));
 }
 bool bindReleased(int code) {
-    if (code == settings::kKeyNone) {
+    if (code == settings::kKeyNone || code == settings::kWheelUp || code == settings::kWheelDown) {
         return false;
     }
     if (code >= settings::kMouseBase) {
@@ -226,6 +235,10 @@ int main(int argc, char** argv) {
             const double dt = scripted && launch.fixedStep ? 1.0 / 60.0
                     : std::min(scripted ? 0.05 : bal::MAX_FRAME_TIME, static_cast<double>(GetFrameTime()));
             menuTime += dt;
+            gWheelStep = screen == Screen::Playing ? gWheel.step(GetMouseWheelMove(), dt) : 0;
+            if (screen != Screen::Playing) {
+                gWheel = WheelSteps();
+            }
 
             switch (screen) {
                 case Screen::Menu: {
@@ -272,12 +285,13 @@ int main(int argc, char** argv) {
                     if (!scripted) {
                         game.setInput(heldInput(game.settings(), bindDown));
                         const auto& keys = game.settings().keys;
+                        // Aiming a variable scope the wheel changes its power; otherwise it is a bindable press (#114).
+                        if (gWheelStep != 0 && game.wheelZoomsNow()) {
+                            game.adjustScopeZoom(gWheelStep);   // variable scope magnification
+                            gWheelStep = 0;
+                        }
                         handleActionKeys(game, [&](settings::Action a) { return bindPressed(keys[a]); },
                                          bindReleased(keys[settings::ACT_FIRE]));
-                        const float wheel = GetMouseWheelMove();
-                        if (wheel != 0.0f) {
-                            game.adjustScopeZoom(wheel > 0 ? 1 : -1);   // variable scope magnification
-                        }
                         Vector2 look = GetMouseDelta();
                         // Third person: the middle button (or the right one with empty hands) drags the camera round.
                         const bool orbit = game.orbitAllowed()
