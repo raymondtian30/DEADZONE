@@ -234,6 +234,8 @@ struct Enemy {
     int burstLeft = 0;
     double shotT = 0;
     double blockedT = 0;    // how long a squad mate has stood in his line of fire
+    double grenadeFleeAt = -1;   // he noticed a grenade: he runs from it at this time (a moment to react) (#171)
+    Vec2 grenadeAt{0, 0};        // ...the one he noticed, where it was
     double reloadT = 0;
     double lostSightT = 1e9;
     bool suppressed = false;   // already laid suppressive fire this contact

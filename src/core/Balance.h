@@ -222,6 +222,9 @@ inline constexpr double PURSUE_GAP = 240;
 inline constexpr double REPOSITION_MIN = 3.0;
 inline constexpr double REPOSITION_MAX = 6.0;
 inline constexpr double GRENADE_FLEE_RADIUS = 460;
+inline constexpr double GRENADE_HEAR_RADIUS = 220;   // a grenade bouncing this near is noticed whichever way he faces
+inline constexpr double GRENADE_REACT_MIN = 0.2;     // s from noticing a grenade to running from it...
+inline constexpr double GRENADE_REACT_SPREAD = 0.4;  // ...plus up to this
 
 // ---- enemy audio (what the player hears) ----
 inline constexpr double STEP_RANGE_RUN = 1300;
