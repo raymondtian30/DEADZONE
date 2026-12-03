@@ -17754,6 +17754,39 @@ TEST(camera_shake_and_bob_comfort_settings_scale_only_the_picture) {
     std::remove(path.c_str());
 }
 
+// The gun has weight (#164): it drifts a little at rest, trails a sharp turn and springs back, and tilts with a
+// sidestep.
+TEST(the_held_gun_drifts_at_rest_trails_a_turn_and_tilts_with_a_sidestep) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.run(1.0);
+    const m3::Xform a = t.heldPoseNow();
+    double most = 0;
+    for (int i = 0; i < 180; ++i) {
+        t.run(1.0 / 60);
+        const m3::Xform b = t.heldPoseNow();
+        most = std::max(most, std::hypot(b.t.x - a.t.x, b.t.y - a.t.y));
+    }
+    CHECK_MSG(most > 1e-4 && most < 0.01, "idle drift %.5f", most);   // moves, but only a little
+    // A sharp turn to the right: the gun lags to the left first, then settles.
+    t.look(80, 0);
+    t.run(1.0 / 60);
+    const double lag = t.gunSwayYaw();
+    CHECK(lag < -0.005);
+    t.run(1.0);
+    CHECK(std::fabs(t.gunSwayYaw()) < 0.002);
+    // Stepping right tilts it one way, left the other.
+    InputState right;
+    right.right = true;
+    t.run(0.6, right);
+    const double rr = t.gunStrafeRoll();
+    InputState left;
+    left.left = true;
+    t.run(0.8, left);
+    CHECK(rr > 0.01 && t.gunStrafeRoll() < -0.01);
+}
+
 TEST(weapon_bob_dips_on_footsteps_at_each_pace) {
     for (int stance = 0; stance < 3; ++stance) {
         GameTest t;

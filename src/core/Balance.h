@@ -82,6 +82,16 @@ inline constexpr double COVER_EXPOSED_PENALTY = 120; // ...and off for a spot wi
 // The gun at a sprint (#132): canted this many radians and carried low. (Pitching it foreshortens the model badly,
 // since it turns about a point far from the grip: checked in --sprint captures.)
 inline constexpr double SPRINT_GUN_ROLL = 0.35;
+// The held gun's weight (#164): it trails a turn by GUN_SWAY_LAG of the look change (capped at GUN_SWAY_MAX rad) and
+// springs back (GUN_SWAY_SPRING 1/s^2, damping ratio GUN_SWAY_DAMP), tilts up to GUN_STRAFE_ROLL rad stepping
+// sideways, and drifts a little at rest (GUN_IDLE_X / _Y in view units).
+inline constexpr double GUN_SWAY_LAG = 0.3;
+inline constexpr double GUN_SWAY_MAX = 0.06;
+inline constexpr double GUN_SWAY_SPRING = 160;
+inline constexpr double GUN_SWAY_DAMP = 0.55;
+inline constexpr double GUN_STRAFE_ROLL = 0.05;
+inline constexpr double GUN_IDLE_X = 0.0008;
+inline constexpr double GUN_IDLE_Y = 0.0006;
 inline constexpr double HOLE_KEEP_NEAR = 600;   // units: with the 400 bullet holes used up, ones nearer you than this go last
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 // On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.

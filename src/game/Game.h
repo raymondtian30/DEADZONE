@@ -1465,7 +1465,6 @@ private:
     // smooth edges.
     void drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf, const m3::Camera& cam, m3::Light light) const;
     void drawShell(Canvas& g) const;
-    void drawGunVignette(Canvas& g) const;
 
     // ---- GameHud.cpp ----
 
@@ -1617,6 +1616,9 @@ private:
     double bobX = 0;
     double bobY = 0;
     double swayX = 0;
+    double swayYaw = 0, swayYawV = 0;       // the held gun trailing a turn: a damped spring on its yaw (rad) (#164)
+    double swayPitch = 0, swayPitchV = 0;   // ...and on its pitch
+    double strafeRoll = 0;                  // the gun tilting as you step sideways (rad)
     double swayY = 0;
     double timeNow = 0;
     double slideKick = 0;

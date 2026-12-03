@@ -814,7 +814,6 @@ void Game::drawViewmodel(Canvas& g) const {
         }
     }
     drawShell(g);
-    drawGunVignette(g);
 }
 
 void Game::drawShell(Canvas& g) const {
@@ -828,10 +827,4 @@ void Game::drawShell(Canvas& g) const {
     g.fillOval(ii(shellX) - sz / 2, ii(shellY) - sz / 2, sz, sz);
     g.setColor(RGBA(255, 230, 150, a));
     g.fillOval(ii(shellX) - sz / 4, ii(shellY) - sz / 4, sz / 2, sz / 2);
-}
-
-// Soft shadow under the gun grounds it on screen.
-void Game::drawGunVignette(Canvas& g) const {
-    g.setColor(RGBA(0, 0, 0, 50));
-    g.fillOval(WIDTH - 560, HEIGHT - 60, 420, 40);
 }
