@@ -124,6 +124,7 @@ inline constexpr double SUSPICION_DECAY_UNAWARE = 8;
 inline constexpr double SUSPICION_DECAY_SUSPICIOUS = 2.2;
 inline constexpr double SUSPICIOUS_HOLD = 14;  // s without stimulus before calming down
 inline constexpr double ALERT_HOLD = 34;       // s alert before dropping to suspicious
+inline constexpr double ALERT_HOLD_AFTER_FIGHT = 90;   // s, after a firefight: he stays alert longer (#129)
 inline constexpr double COMBAT_LOSE_SIGHT = 3.4;
 inline constexpr double EDGE_DECAY = 1.0 / 90.0;
 

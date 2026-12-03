@@ -268,14 +268,13 @@ TEST(awareness_sight_identifies_then_decays_gradually) {
         t += 0.1;
     }
     CHECK(a.state == AwareState::Suspicious);
-    while (a.state == AwareState::Suspicious && t < 200) {
+    CHECK(t > bal::ALERT_HOLD_AFTER_FIGHT);   // after a firefight he stays alert longer than after a noise (#129)
+    while (a.state == AwareState::Suspicious && t < 600) {
         a.notSeeing(0.1);
         a.update(0.1);
         t += 0.1;
     }
-    CHECK(a.state == AwareState::Unaware);
-    CHECK(t > bal::ALERT_HOLD);
-    CHECK(a.edge > 0);  // still on edge for a while
+    CHECK(a.state == AwareState::Suspicious);   // and never goes back to a calm patrol
 }
 
 // ============================================================
@@ -762,6 +761,40 @@ TEST(a_far_shot_through_a_wall_is_placed_only_roughly) {
     const double far = meanError(true), close = meanError(false);
     CHECK_MSG(far > 100, "a shot 1200 units off through a wall placed within %.0f units on average", far);
     CHECK_MSG(close < 40, "a shot 200 units off in the open placed %.0f units out on average", close);
+}
+
+// After a firefight a soldier never goes back to a calm patrol; in a raid he stays alert (#129).
+TEST(a_soldier_who_has_fought_stays_wary_and_a_raid_keeps_him_alert) {
+    auto after = [](bool raid) {
+        GameTest t;
+        t.setMap({});
+        Enemy& e = t.addEnemy(1000, 1800, 0, bal::Personality::Cautious);
+        e.aw.alarm();
+        e.aw.state = AwareState::Combat;
+        e.aw.sinceSeen = 0;
+        t.placePlayer(3400, 3400, 0);   // out of sight and earshot
+        t.setRaid(raid);
+        double moved = 0;
+        double lx = t.enemy(0).x, ly = t.enemy(0).y;
+        for (int i = 0; i < 120; ++i) {
+            t.run(1.0);
+            moved += std::hypot(t.enemy(0).x - lx, t.enemy(0).y - ly);
+            lx = t.enemy(0).x;
+            ly = t.enemy(0).y;
+            if (i == 119) {
+                CHECK_MSG(moved > 600, "he stood still (%.0f units in two minutes)", moved);   // he keeps checking
+            }
+        }
+        return t.enemy(0).aw.state;
+    };
+    const AwareState calm = after(false), raid = after(true);
+    CHECK_MSG(calm >= AwareState::Suspicious, "after a fight he calmed to %s", awareName(calm));
+    CHECK_MSG(raid >= AwareState::Alert, "in a raid he calmed to %s", awareName(raid));
+    // A mere noise still lets him calm down in the end.
+    Awareness a;
+    a.hear(20, false);
+    for (int i = 0; i < 6000; ++i) a.update(0.05);
+    CHECK(a.state == AwareState::Unaware);
 }
 
 TEST(sprinting_close_is_heard_and_investigated_without_exact_position) {

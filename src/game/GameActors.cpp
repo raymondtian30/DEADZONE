@@ -137,6 +137,7 @@ void Game::simulateEnemies(double dt) {
 
         const AwareState before = e.aw.state;
         perceive(e, dt);
+        e.aw.floor = raid_ ? AwareState::Alert : AwareState::Unaware;   // in a raid nobody calms below Alert (#129)
         e.aw.update(dt);
         if (e.aw.state > before) {
             onEnemyStateRaised(e, before);
@@ -563,6 +564,12 @@ void Game::thinkSuspicious(Enemy& e) {
     }
     e.pausing = false;
     Vec2 p;
+    if (e.searchIdx >= 3 && (e.aw.fought || raid_) && randomReachableNear({e.x, e.y}, 250, 700, p, 10)) {
+        // Wary after a fight (or in a raid): he does not stand down, he moves on and checks somewhere else (#129).
+        e.heardPos = p;
+        e.searchIdx = 0;
+        return;
+    }
     if (e.searchIdx < 3 && randomReachableNear(e.heardPos, 100, 300, p, 10)) {
         setGoal(e, p, 2);
         e.searchIdx++;
