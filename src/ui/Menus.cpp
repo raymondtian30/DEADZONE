@@ -2599,7 +2599,7 @@ double keysBtnX() { return WIDTH / 2.0 - kButtonW / 2.0; }
 double resetX(bool keys) { return keys ? WIDTH / 2.0 + 10 : WIDTH / 2.0 + kButtonW * 0.5 + 20; }
 
 constexpr int kKeyRows = (settings::ACTION_COUNT + 1) / 2;   // actions per column on the keybinds page (two columns)
-constexpr double kKeyRowH = 31;
+constexpr double kKeyRowH = 27;   // (room for 21 rows a column)
 constexpr double kKeyColW = 330;
 double keyColX(int a) { return kPanelX + 36 + (a / kKeyRows) * (kKeyColW + 24); }
 double keyRowY(int a) { return 128 + (a % kKeyRows) * kKeyRowH; }
@@ -2951,7 +2951,7 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
         }
         g.setFont(13, true);
         g.setColor(hot ? pal::White : RGBA(255, 255, 255, 200));
-        g.drawString(settings::actionName(a), x, y + 22);
+        g.drawString(settings::actionName(a), x, y + 19);
 
         const double bx = x + kKeyColW - kKeyBoxW;
         const bool changed = s.keys[a] != settings::defaultKey(a);
@@ -2959,7 +2959,7 @@ void SettingsMenu::drawKeys(Canvas& g, const Settings& s) const {
         g.fillRoundRect(bx, y + 3, kKeyBoxW, kKeyRowH - 8, 12, 12);
         g.setFont(12, true);
         g.setColor(waiting ? RGBA(20, 18, 12) : changed ? kGold : pal::White);
-        centered(g, waiting ? "PRESS A KEY..." : keyName(s.keys[a]), bx + kKeyBoxW / 2.0, y + 21);
+        centered(g, waiting ? "PRESS A KEY..." : keyName(s.keys[a]), bx + kKeyBoxW / 2.0, y + 18);
     }
 
     button(g, backX(true), kSettingsButtonY, "BACK", true, hoverButton_ == 0);

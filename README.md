@@ -102,7 +102,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Y | Flashlight on / off |
 | N | Night vision on / off (if goggles are fitted) |
 | G | Backpack screen (pauses the mission): drag an ammo box onto a magazine to load it, drag an item off the pack or right-click it to drop it (see Backpack) |
-| Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier |
+| Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier (ORBIT CAMERA, rebindable; it no longer also flips the magnifier) |
 | M | Map. With the REALISTIC HUD you hold up a rugged handheld GPS and the gun lowers. Its backlit screen shows the map around you, north up: your position as an arrow, walls, doors, stairs, sealed gates in red, the extraction waypoint (an arrow at the screen edge when it is off the map), and the objective on its top line. It knows nothing about the enemy. Firing, aiming or reloading puts it away. With CLASSIC it is the old full-screen map |
 | L | Radio: once the last section is clear, call the extraction helicopter (see Stages). It lands on the extraction point after a delay and waits there for a while; you must be at the landing zone when it is down |
 | K | Wrist compass: raise or lower your left wrist. The card turns under a fixed lubber line, swinging past a fast turn and settling in about a second. North is red, and the marks glow faintly in the dark or through night vision. North is up the map, as on the GPS. Firing, aiming or reloading lowers it |
@@ -177,7 +177,7 @@ Spend your mission money on parts in the **Gunsmith** tab. Pick a gun on the lef
 | Optic | Reflex sight | $170 | Open reflex sight on a low riser: wide view, very quick; a magnifier fits behind it |
 | Optic | 2x prism | $360 | Short prism scope with an etched reticle: a little zoom, light on the gun |
 | Optic | 1-6x LPVO | $640 | Variable scope for rifles and machine guns: starts at no zoom, the mouse wheel steps it up to full power (just under the 6x) while aiming |
-| Magnifier | 3x magnifier | $340 | Behind a red dot, holo or micro dot; middle mouse flips it in while aiming |
+| Magnifier | 3x magnifier | $340 | Behind a red dot, holo or micro dot; **I** flips it in while aiming (a settings file that still had it on the middle button moves it to I; a key you chose is kept) |
 | Muzzle | Compensator | $200 | Much less muzzle climb, slightly louder |
 | Muzzle | Flash hider | $160 | Shooting gives you away less |
 | Muzzle | Muzzle brake | $240 | Strongest recoil control; loud |
@@ -666,7 +666,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.29.2
+version 12.29.3
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
