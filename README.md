@@ -613,7 +613,7 @@ The guns in your hands are drawn with real depth and per-pixel lighting: machine
 
 Enemy riflemen, machine gunners and snipers each use their own recorded gunshot set.
 
-Audio is positional: stereo pan from the bearing, distance falloff, softer from behind. A sound in the next room with an open door or gap between is not muffled: it comes round through the doorway, clear, a little quieter for the longer way, and heard from the doorway's direction (if that way is no more than one and a half times the straight distance). Sound through walls and closed doors plays a **low-pass filtered copy** of the sample, so it really sounds muffled.
+Audio is positional: stereo pan from the bearing, distance falloff, softer from behind. **The mix makes room:** your own shots and blasts near you push the rain down for a moment, a soldier's callout nearby dips the gunfire so his words carry, and when many sounds start at once (a heavy firefight) each new one is turned down a little so the mix does not clip. A sound in the next room with an open door or gap between is not muffled: it comes round through the doorway, clear, a little quieter for the longer way, and heard from the doorway's direction (if that way is no more than one and a half times the straight distance). Sound through walls and closed doors plays a **low-pass filtered copy** of the sample, so it really sounds muffled.
 
 **Gunfire** is a different sound for each weapon class (rifle, light machine gun, SMG, pistol, revolver, shotgun, sniper, and a soft suppressed rifle / pistol): a sharp crack, a low body thump, bolt or slide action and falling brass, then a tail that depends on where the shooter stands. Indoors it is a dense room reverb; outdoors it is a ground slap with a few echoes off distant walls. Every shot picks one of several variants and a slightly different pitch. Enemy gunfire from far away or out of sight uses a dull, delayed distant recording.
 
@@ -678,7 +678,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.36.0
+version 12.36.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

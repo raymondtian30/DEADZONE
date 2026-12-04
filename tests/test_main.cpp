@@ -42,6 +42,7 @@
 #include "core/TextFit.h"
 #include "core/Settings.h"
 #include "core/WheelSteps.h"
+#include "core/Mix.h"
 #include "core/Mirror.h"
 #include "core/HeldInput.h"
 #include "world/Materials.h"
@@ -3046,6 +3047,27 @@ TEST(a_bullet_hole_goes_on_the_wall_the_round_struck) {
 // (#155).
 // A sound in the next room with the door open is heard clearly from the doorway; shut the door and it is muffled
 // through the wall again (#178).
+// The mix (#175): your gunfire dips the rain, a callout dips the guns, both let go within a second or so, and a burst
+// of many voices starting together is turned down past the first few.
+TEST(the_mix_ducks_ambience_and_guns_and_limits_a_pile_up_of_voices) {
+    audiomix::Mixer m;
+    CHECK(m.ambienceGain() == 1.0 && m.weaponsGain() == 1.0);
+    m.duckAmbience(0.5);
+    m.duckWeapons(0.6);
+    CHECK(m.ambienceGain() < 0.8 && m.weaponsGain() < 0.8);
+    for (int i = 0; i < 90; ++i) m.update(1.0 / 60);
+    CHECK(m.ambienceGain() == 1.0 && m.weaponsGain() == 1.0);
+    double last = 1.0;
+    for (int i = 0; i < 12; ++i) last = m.admit(10.0 + i * 0.001);
+    CHECK(last < 0.8);
+    CHECK(m.admit(11.0) == 1.0);   // a new moment: full level again
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.shoot();
+    CHECK(t.ambienceDuck() > 0);
+}
+
 TEST(a_sound_through_an_open_doorway_is_clear_and_comes_from_the_door) {
     GameTest t;
     t.setMap({{1700, 700, 30, 240}, {1700, 1080, 30, 700}}, {Door(1700, 940, 30, 140, 0, 140)});

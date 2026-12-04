@@ -811,6 +811,7 @@ struct GameTest {
     double& bloomRef() { return game.bloom; }
     double swapLeft() const { return game.swapT; }
     int pot() const { return game.missionPot(); }
+    double ambienceDuck() const { return game.mixer.ambienceDuck; }
     void stepCrouch(size_t i, double dt) { game.updateEnemyCrouch(game.enemies[i], dt); }
     size_t wreckCount() const { return game.wrecks.size(); }
     static Game::HoleLook holeLook(WallMat m) { return Game::holeLook(m); }
