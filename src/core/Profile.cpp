@@ -6,6 +6,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iomanip>
+#include <limits>
+#include "core/Difficulty.h"
 #include <sstream>
 
 #include "core/Pack.h"
@@ -146,12 +149,21 @@ bool Profile::load(const std::string& path) {
     bool oldUtilSeen = false;
     bool ranked = false;   // written since ranks exist ("progression 1")
     bool oldSupp[loadout::WEAPON_COUNT] = {};   // "supp_<gun> 1" from a profile written before the can was a part
+    bestSeconds.clear();
     while (std::getline(in, line)) {
         std::istringstream ls(line);
         std::string key;
         long long value = 0;
         if (!(ls >> key >> value)) {
             continue;
+        }
+        if (key == "best_seconds") {
+            int level;
+            std::string map;
+            if (value >= 0 && value <= std::numeric_limits<int>::max() && ls >> level >> std::quoted(map)
+                    && !map.empty() && level >= 0 && level < difficulty::LEVEL_COUNT) {
+                bestSeconds[{map, level}] = static_cast<int>(value);
+            }
         }
         if (key == "xp") {
             xp = static_cast<int>(std::max(0LL, std::min(value, 999999999LL)));
@@ -336,6 +348,10 @@ bool Profile::load(const std::string& path) {
 bool Profile::save(const std::string& path) const {
     // Written to a temporary file and renamed over the real one (core/SaveFile.h).
     return saveFileAtomically(path, [&](std::ostream& out) {
+        for (const auto& record : bestSeconds) {
+            out << "best_seconds " << record.second << ' ' << record.first.second << ' '
+                << std::quoted(record.first.first) << '\n';
+        }
         out << "progression 1\n"
             << "money " << money << "\n"
             << "xp " << xp << "\n"

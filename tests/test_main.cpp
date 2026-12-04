@@ -7722,6 +7722,33 @@ TEST(no_footsteps_are_heard_in_mid_air) {
 
 // Up against a prop too tall to jump onto, the jump key climbs it: a moment's mantle, then standing on top; with
 // nothing in reach it is a plain, lower jump (#147).
+TEST(mission_difficulty_scales_garrison_damage_and_payout) {
+    GameTest regular(0, 711, true), veteran(0, 711, true);
+    veteran.game.setDifficulty(difficulty::VETERAN);
+    for (GameTest* t : {&regular, &veteran}) {
+        t->game.startRoundOnThisLevel({});
+        t->game.earn(prog::MONEY_STAGES, 100);
+    }
+    CHECK(veteran.enemyCount() > regular.enemyCount());
+    CHECK(regular.game.missionPot() == 100);
+    CHECK(veteran.game.missionPot() == 150);
+    for (GameTest* t : {&regular, &veteran}) {
+        t->clearEnemies();
+        t->addEnemy(100, 100, 0, bal::Personality::Cautious);
+        t->seedRand(390);
+        t->fireAt(0, 200, 100, 0);
+    }
+    CHECK(std::fabs(veteran.enemyBullets().back().damage - regular.enemyBullets().back().damage * 1.3) < 1e-8);
+    veteran.settle(true);
+    CHECK(veteran.profile().bestSeconds.size() == 1);
+    const std::string path = "build/test_difficulty_records.txt";
+    CHECK(veteran.profile().save(path));
+    Profile restored;
+    CHECK(restored.load(path));
+    CHECK(restored.bestSeconds == veteran.profile().bestSeconds);
+    std::remove(path.c_str());
+}
+
 TEST(the_jump_key_mantles_onto_a_tall_prop_in_reach) {
     GameTest t;
     t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.55f});

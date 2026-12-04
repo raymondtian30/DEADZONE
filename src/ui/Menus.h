@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Difficulty.h"
 #include "core/Environment.h"
 #include "core/Profile.h"
 #include "core/Settings.h"
@@ -61,6 +62,7 @@ public:
     MenuAction update(Profile& profile);
     void draw(Canvas& g, double time, const Profile& profile, const Game& game) const;
     // -1 = random, otherwise a MapGenerator layout index.
+    int difficultyLevel() const { return difficultySel_; }
     int layout() const { return selected_ - 1; }
     const std::string& selectedMapName() const;
     const loadout::Loadout& loadout() const { return kit_; }
@@ -161,6 +163,7 @@ private:
     int hoverMelee_ = -1;
     int hoverMedkit_ = -1;
     int timeSel_ = env::TIME_COUNT;          // last entry = random
+    int difficultySel_ = difficulty::REGULAR;
     int weatherSel_ = env::WEATHER_COUNT;
     int hoverPill_ = -1;                      // 0..3 time, 10..14 weather
     int hoverCosmetic_ = -1;      // 0..5 uniform, 100+ helmet, 200+ nvg, 300+ look options

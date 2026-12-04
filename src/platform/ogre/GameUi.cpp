@@ -164,8 +164,11 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
     if (action == MenuAction::SelectionChanged) {
         menuSelectionChanged(game_, menu_.layout(), menu_.environment(), menu_.loadout(), preview_, pendingLoad_);
     }
-    if (action == MenuAction::Play && menuPlay(game_, menu_.layout(), menu_.environment(), menu_.loadout(), preview_, pendingLoad_)) {
-        screen_ = Screen::Playing;
+    if (action == MenuAction::Play) {
+        game_.setDifficulty(menu_.difficultyLevel());
+        if (menuPlay(game_, menu_.layout(), menu_.environment(), menu_.loadout(), preview_, pendingLoad_)) {
+            screen_ = Screen::Playing;
+        }
     }
     // (After the actions: a PLAY on the frame the wait runs out has already cancelled it.)
     if (screen_ == Screen::Menu && preview_.due(frame.dt) && pendingLoad_ == MenuLoad::None) pendingLoad_ = MenuLoad::Backdrop;

@@ -1,0 +1,32 @@
+#pragma once
+
+// Difficulty (#106): one set of multipliers the AI and combat read, chosen per mission on the Map tab.
+namespace difficulty {
+
+enum Level { RECRUIT = 0, REGULAR, VETERAN, REALISM, LEVEL_COUNT };
+
+struct Scales {
+    double enemyDamage;   // x a soldier's round
+    double reaction;      // x the time a soldier takes to react to what he sees
+    double aimSpread;     // x how wide a soldier's shots go
+    double hearingDb;     // + to soldiers' hearing threshold (positive: they hear less)
+    double garrison;
+    double reward;        // x the money a mission pays
+};
+
+inline const Scales& scales(int level) {
+    static const Scales k[LEVEL_COUNT] = {
+        {0.6, 1.4, 1.4, 6.0, 0.75, 0.75},    // RECRUIT: forgiving
+        {1.0, 1.0, 1.0, 0.0, 1.0, 1.0},     // REGULAR: the game as tuned
+        {1.3, 0.8, 0.85, -3.0, 1.25, 1.5},  // VETERAN
+        {1.6, 0.65, 0.7, -6.0, 1.5, 2.0},   // REALISM: two or three rounds kill
+    };
+    return k[level < 0 || level >= LEVEL_COUNT ? REGULAR : level];
+}
+
+inline const char* name(int level) {
+    static const char* const k[LEVEL_COUNT] = {"RECRUIT", "REGULAR", "VETERAN", "REALISM"};
+    return k[level < 0 || level >= LEVEL_COUNT ? REGULAR : level];
+}
+
+}  // namespace difficulty

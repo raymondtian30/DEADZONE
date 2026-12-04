@@ -206,7 +206,7 @@ void Game::spawnFloorEnemies() {
         restoreFrom(levels[i]);
         const double area = static_cast<double>(levelFootprint.width) * levelFootprint.height;
         const int count = area > 1.1e6 ? 3 : 2;
-        spawnEnemies(count, nullptr, -2);   // tagged with the section the building stands in
+        spawnEnemies(garrisonCount(count), nullptr, -2);   // tagged with the section the building stands in
         stashInto(levels[i]);
     }
     restoreFrom(ground);

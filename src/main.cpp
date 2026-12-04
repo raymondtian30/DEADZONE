@@ -256,6 +256,7 @@ int main(int argc, char** argv) {
                     } else if (a == MenuAction::ProfileChanged) {
                         game.saveProfile();
                     } else if (a == MenuAction::Play) {
+                        game.setDifficulty(mainMenu.difficultyLevel());
                         if (platform::menuPlay(game, mainMenu.layout(), mainMenu.environment(), mainMenu.loadout(), preview, pendingLoad)) {
                             enterPlay();
                         }
