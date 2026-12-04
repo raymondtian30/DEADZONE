@@ -3213,6 +3213,41 @@ TEST(a_full_hole_list_drops_the_oldest_hole_away_from_you) {
     CHECK(t.holes().front().wall == 4);
 }
 
+// A bullet hole remembers what it is in, and each material has its own look (#126).
+TEST(a_downward_round_stops_at_the_floor_and_leaves_a_divot) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 900, 0);
+    Bullet b(1000, 1000, 0);
+    b.height01 = 0.1;
+    b.vVel = -2;
+    t.bullets().push_back(b);
+    t.run(0.2);
+    CHECK(t.bullets().empty());
+    CHECK(t.holes().size() == 1);
+    if (t.holes().size() == 1) {
+        const auto& h = t.holes().front();
+        CHECK(h.wall == -1 && h.z > 0 && h.z < 1);
+        CHECK(h.x > 1000 && h.x <= 1000 + b.speed * 0.051);
+    }
+}
+
+TEST(bullet_holes_take_the_look_of_what_they_are_in) {
+    GameTest t;
+    t.setMap({{1500, 600, 60, 800}, {1700, 600, 60, 800}});
+    t.setProp(5, WallMat::Barrel);
+    t.holesMut().clear();
+    t.addHole(1500, 1000, 0.5, 4);
+    t.addHole(1700, 1000, 0.5, 5);
+    CHECK(t.holes().size() == 2);
+    if (t.holes().size() != 2) return;
+    CHECK(t.holes()[0].mat == WallMat::Concrete && t.holes()[1].mat == WallMat::Barrel);
+    const auto concrete = GameTest::holeLook(WallMat::Concrete), metal = GameTest::holeLook(WallMat::Barrel),
+               wood = GameTest::holeLook(WallMat::Crate), brick = GameTest::holeLook(WallMat::Brick);
+    CHECK(concrete.rim != metal.rim && concrete.rim != wood.rim && concrete.rim != brick.rim && wood.rim != metal.rim);
+    CHECK(wood.surface == w3d::kPlanks && brick.surface == w3d::kBrick);
+}
+
 static size_t bloodDecals(const GameTest& t) {
     size_t n = 0;
     for (const auto& h : t.holes()) n += h.blood;

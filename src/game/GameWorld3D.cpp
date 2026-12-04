@@ -2109,24 +2109,44 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
         }
         placeMesh(m, it->second, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
     }
-    // Bullet holes: a dark pit in a ring of chipped, paler surface.
+    // Bullet holes: a dark pit in a ring of chipped surface, coloured by what was struck (#126), each square turned
+    // by its own angle and doubled at 45 degrees so the ring reads as round, not as a square sticker.
     for (const BulletHole& h : bulletHoles) {
-        const float n[3] = {h.nx, h.ny, 0};
-        const float tx = -h.ny, ty = h.nx;   // along the face
-        auto ring = [&](float r, float off, uint32_t rgb) {
-            const float cx = h.x + h.nx * off, cy = h.y + h.ny * off;
-            const float p0[3] = {cx - tx * r, cy - ty * r, h.z - r}, p1[3] = {cx + tx * r, cy + ty * r, h.z - r};
-            const float p2[3] = {cx + tx * r, cy + ty * r, h.z + r}, p3[3] = {cx - tx * r, cy - ty * r, h.z + r};
-            m.quad(p0, p1, p2, p3, n, rgb, w3d::kConcrete);
-        };
-        const uint32_t hs = hash2(static_cast<int>(h.x * 7), static_cast<int>(h.z * 13));
-        if (h.blood) {
-            ring(7.0f + (hs & 3) * 0.8f, 0.35f, 0x5a0d0d);
-            ring(4.0f + ((hs >> 3) & 3) * 0.6f, 0.6f, 0x7a1010);
+        if (h.wall < 0) {
+            const float n[3] = {0, 0, 1};
+            const float r = 2.8f;
+            const float a[3] = {h.x-r, h.y, h.z}, b[3] = {h.x, h.y-r, h.z};
+            const float c[3] = {h.x+r, h.y, h.z}, d[3] = {h.x, h.y+r, h.z};
+            m.quad(a, b, c, d, n, 0x403a31, w3d::kConcrete);
             continue;
         }
-        ring(3.2f + (hs & 3) * 0.4f, 0.35f, 0x8a8478);
-        ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, 0x0c0b0a);
+        const float n[3] = {h.nx, h.ny, 0};
+        const float tx = -h.ny, ty = h.nx;   // along the face
+        const uint32_t hs = hash2(static_cast<int>(h.x * 7), static_cast<int>(h.z * 13));
+        const float turn = static_cast<float>((hs & 255) / 255.0 * kPi / 2);
+        auto square = [&](float r, float off, uint32_t rgb, float ang, w3d::Mat mat) {
+            const float cx = h.x + h.nx * off, cy = h.y + h.ny * off;
+            const float c = std::cos(ang), s = std::sin(ang);
+            // u along the face turned by ang, v up turned by ang (both in the face's plane)
+            const float ux = tx * c, uy = ty * c, uz = s, vx = -tx * s, vy = -ty * s, vz = c;
+            const float p0[3] = {cx - (ux + vx) * r, cy - (uy + vy) * r, h.z - (uz + vz) * r};
+            const float p1[3] = {cx + (ux - vx) * r, cy + (uy - vy) * r, h.z + (uz - vz) * r};
+            const float p2[3] = {cx + (ux + vx) * r, cy + (uy + vy) * r, h.z + (uz + vz) * r};
+            const float p3[3] = {cx - (ux - vx) * r, cy - (uy - vy) * r, h.z - (uz - vz) * r};
+            m.quad(p0, p1, p2, p3, n, rgb, mat);
+        };
+        auto ring = [&](float r, float off, uint32_t rgb, w3d::Mat mat) {
+            square(r, off, rgb, turn, mat);
+            square(r * 0.92f, off + 0.02f, rgb, turn + static_cast<float>(kPi / 4), mat);
+        };
+        if (h.blood) {
+            ring(7.0f + (hs & 3) * 0.8f, 0.35f, 0x5a0d0d, w3d::kConcrete);
+            ring(4.0f + ((hs >> 3) & 3) * 0.6f, 0.6f, 0x7a1010, w3d::kConcrete);
+            continue;
+        }
+        const HoleLook look = holeLook(h.mat);
+        ring(3.2f + (hs & 3) * 0.4f, 0.35f, look.rim, look.surface);
+        ring(1.5f + ((hs >> 3) & 1) * 0.3f, 0.6f, look.pit, look.surface);
     }
     // Security cameras: a bracket on the wall, a body that pans, a dark lens and a red light that blinks (dead ones
     // droop, dark, with the lens toward the floor).
@@ -2344,6 +2364,23 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
 // passes the view distance.
 // A hit's jerk on a soldier still standing (#137): the upper body twists away from the shot and the knees give a
 // little, springing back as Enemy::hitT runs out (a quick snap, then an ease back).
+// A bullet hole's look in each material (#126): masonry chips paler round a dark pit, plaster shows the dark gap behind
+// the board, wood splinters pale round a black hole, metal is a bright punched rim, cardboard and sandbags tear.
+Game::HoleLook Game::holeLook(WallMat m) {
+    switch (m) {
+        case WallMat::Brick: return {0xb07a60, 0x2a1510, w3d::kBrick};
+        case WallMat::Plaster: return {0xdcd8cc, 0x3a342c, w3d::kPlaster};
+        case WallMat::Crate: case WallMat::Tree: return {0xd8b888, 0x1a120a, w3d::kPlanks};
+        case WallMat::Container: case WallMat::Car: case WallMat::Barrel: case WallMat::Dumpster: case WallMat::Lamp:
+        case WallMat::Cooler: case WallMat::Rack: case WallMat::Desk:
+            return {0xc8ccd0, 0x101114, w3d::kPlastic};
+        case WallMat::Cardboard: return {0xc2a070, 0x3a2c1c, w3d::kFabric};
+        case WallMat::Sandbag: case WallMat::Hedge: return {0xa89a78, 0x40382a, w3d::kFabric};
+        case WallMat::Rock: return {0x8a8070, 0x1c1a16, w3d::kConcrete};
+        default: return {0x9a968c, 0x141210, w3d::kConcrete};
+    }
+}
+
 void Game::applyHitFlinch(const Enemy& e, SoldierPose& pose) const {
     if (e.hitT <= 0 || e.dead) {
         return;
