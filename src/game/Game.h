@@ -1284,7 +1284,7 @@ private:
     void updateGrenades(double dt);
     void explode(double x, double y);
     void createHitParticles(double x, double y);
-    void createWallDebris(double x, double y, double height01);
+    void createWallDebris(double x, double y, double height01, int wall = -1, double back = std::nan(""));   // chips, sparks or dust by material (#121)
     // ---- lights ----
     void buildLights();
     // A fitted flashlight that is switched on: a cone of white light along the view (brightens walls, floor and

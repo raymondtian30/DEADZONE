@@ -2720,21 +2720,21 @@ void Game::damageWall(int wallIdx, double damage, double x, double y, bool bulle
         if (hp <= 0) {
             wreckParkedCar(wallIdx);
         } else {
-            createWallDebris(x, y, 0.3);
+            createWallDebris(x, y, 0.3, wallIdx);
         }
         return;
     }
     if (bullet && !materials::explosive(wallMat[i], wallTint[i])) {
         // Rounds punch holes and knock out splinters; it takes a blast to break the thing apart.
         hp = std::max(1.0f, hp - static_cast<float>(damage));
-        createWallDebris(x, y, 0.3);
+        createWallDebris(x, y, 0.3, wallIdx);
         return;
     }
     hp -= static_cast<float>(damage);
     if (hp <= 0) {
         destroyWall(wallIdx);
     } else {
-        createWallDebris(x, y, 0.3);
+        createWallDebris(x, y, 0.3, wallIdx);
     }
 }
 
@@ -3142,7 +3142,7 @@ void Game::updateProjectiles(double dt) {
             }
             addBulletHole(hole.x, hole.y, hole.h01, hole.wall);
             if (hi == 0) {
-                createWallDebris(hole.x, hole.y, hole.h01);
+                createWallDebris(hole.x, hole.y, hole.h01, hole.wall, bullet.angle + kPi);
             }
         }
         if (!path.holes.empty()) {
@@ -3296,7 +3296,7 @@ void Game::updateProjectiles(double dt) {
                 }
             }
             if (bullet.height01 >= 1.0 && !outdoor(zoneAt(bullet.x, bullet.y))) {
-                createWallDebris(bullet.x, bullet.y, 1.0);
+                createWallDebris(bullet.x, bullet.y, 1.0, -1, bullet.angle + kPi);
                 continue;   // into the ceiling
             }
         }
@@ -3307,7 +3307,7 @@ void Game::updateProjectiles(double dt) {
                 impacts.push_back(wallImpact);
             }
             addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
-            createWallDebris(bullet.x, bullet.y, bullet.height01);
+            createWallDebris(bullet.x, bullet.y, bullet.height01, path.stopWall, bullet.angle + kPi);
             // The round smacking into the wall is a noise of its own; with a
             // suppressor it can draw attention away from the shooter.
             emitSound(bullet.x - std::cos(bullet.angle) * 20, bullet.y - std::sin(bullet.angle) * 20, 70,
@@ -3471,7 +3471,7 @@ void Game::updateProjectiles(double dt) {
                 impacts.push_back(wallImpact);
             }
             addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
-            createWallDebris(bullet.x, bullet.y, bullet.height01);
+            createWallDebris(bullet.x, bullet.y, bullet.height01, path.stopWall, bullet.angle + kPi);
             continue;
         }
         if (hitsPlayer) {
@@ -3651,6 +3651,10 @@ void Game::updateEffects(double dt) {
 
     for (Particle& p : particles) {
         p.age += dt;
+        if (p.dust) {   // a dust puff drifts to a stop in the air
+            p.vx *= 1 - ease60(dt, 3);
+            p.vy *= 1 - ease60(dt, 3);
+        }
         const double ox = p.x, oy = p.y;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -3893,17 +3897,84 @@ void Game::createHitParticles(double x, double y) {
     }
 }
 
-void Game::createWallDebris(double x, double y, double height01) {
-    for (int i = 0; i < 6; i++) {
-        double angle = rand.nextDouble() * kPi * 2;
-        double speed = 50 + rand.nextDouble() * 120;
-        Particle p(x, y, std::cos(angle) * speed, std::sin(angle) * speed,
-                   0.3 + rand.nextDouble() * 0.25,
-                   RGBA(160 + rand.nextInt(40), 150 + rand.nextInt(30), 130),
-                   2 + rand.nextInt(2));
-        p.vz = 0.4 + rand.nextDouble() * 0.9;
+// What a round knocks out of a surface (#121): stone and plaster chip and leave a dust puff, wood splinters, metal
+// sparks, soft cover sheds fibre, water splashes. `wall` names the surface (-1: plain concrete); `back` is the
+// direction the round came from (NaN: anywhere), and the debris sprays into a cone that way, never into the wall.
+void Game::createWallDebris(double x, double y, double height01, int wall, double back) {
+    enum Kind { STONE, WOOD, METAL, SOFT, WATER };
+    WallMat mat = WallMat::Concrete;
+    if (wall >= 0 && static_cast<size_t>(wall) < wallMat.size()) {
+        mat = wallMat[static_cast<size_t>(wall)];
+    }
+    Kind kind = STONE;
+    switch (mat) {
+        case WallMat::Container: case WallMat::Car: case WallMat::Barrel: case WallMat::Dumpster: case WallMat::Lamp:
+        case WallMat::Cooler: case WallMat::Rack: case WallMat::Desk:
+            kind = METAL;
+            break;
+        case WallMat::Crate: case WallMat::Tree:
+            kind = WOOD;
+            break;
+        case WallMat::Cardboard: case WallMat::Sandbag: case WallMat::Hedge:
+            kind = SOFT;
+            break;
+        case WallMat::Water:
+            kind = WATER;
+            break;
+        default:
+            break;
+    }
+    auto dir = [&]() {
+        return std::isnan(back) ? fxRand.nextDouble() * kPi * 2 : back + (fxRand.nextDouble() - 0.5) * 1.8;
+    };
+    auto chip = [&](double speedLo, double speedHi, double lifeLo, double lifeHi, RGBA col, int size, double vz) {
+        const double a = dir(), sp = speedLo + fxRand.nextDouble() * (speedHi - speedLo);
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, lifeLo + fxRand.nextDouble() * (lifeHi - lifeLo), col, size);
+        p.vz = vz * (0.5 + fxRand.nextDouble());
         p.height01 = height01;
         particles.push_back(p);
+    };
+    auto puff = [&](RGBA col, int size, double life) {
+        const double a = dir();
+        Particle p(x + std::cos(a) * 4, y + std::sin(a) * 4, std::cos(a) * 18, std::sin(a) * 18, life, col, size);
+        p.vz = 0.05;
+        p.height01 = height01;
+        p.dust = true;
+        particles.push_back(p);
+    };
+    switch (kind) {
+        case METAL:
+            for (int i = 0; i < 5; i++) {
+                chip(150, 320, 0.12, 0.25, RGBA(255, 220 + fxRand.nextInt(30), 140 + fxRand.nextInt(60)), 2, 0.6);
+            }
+            break;
+        case WOOD:
+            for (int i = 0; i < 6; i++) {
+                chip(60, 170, 0.35, 0.6, RGBA(150 + fxRand.nextInt(40), 105 + fxRand.nextInt(30), 60 + fxRand.nextInt(20)), 2 + fxRand.nextInt(2), 0.9);
+            }
+            puff(RGBA(170, 140, 100), 8, 0.8);
+            break;
+        case SOFT:
+            for (int i = 0; i < 4; i++) {
+                chip(40, 110, 0.3, 0.5, RGBA(150 + fxRand.nextInt(30), 140 + fxRand.nextInt(30), 110), 2, 0.6);
+            }
+            puff(RGBA(160, 150, 125), 12, 1.1);
+            break;
+        case WATER:
+            for (int i = 0; i < 6; i++) {
+                chip(40, 120, 0.3, 0.5, RGBA(190, 215, 235), 2, 1.4);
+            }
+            break;
+        case STONE: {
+            const RGBA base = mat == WallMat::Brick ? RGBA(165, 95, 70) : mat == WallMat::Rock ? RGBA(130, 120, 105)
+                    : mat == WallMat::Plaster ? RGBA(215, 210, 195) : RGBA(170, 165, 150);
+            for (int i = 0; i < 5; i++) {
+                chip(50, 170, 0.3, 0.55, RGBA(std::min(255, base.r + fxRand.nextInt(30) - 15), std::min(255, base.g + fxRand.nextInt(30) - 15),
+                                             std::min(255, base.b + fxRand.nextInt(20) - 10)), 2 + fxRand.nextInt(2), 0.9);
+            }
+            puff(RGBA(base.r, base.g, base.b), 11, 1.2);
+            break;
+        }
     }
 }
 

@@ -80,8 +80,10 @@ class Draw {
     void particle(const Particle& p) {
         const double f = std::clamp(1 - p.age / std::max(0.01, p.life), 0.0, 1.0);
         const m3::V3 head{p.x, p.y, p.height01 * cfg::WALL_WORLD_HEIGHT};
-        const double radius = p.size * (0.25 + 0.25 * f);
-        if (p.blood) {
+        const double radius = p.dust ? p.size * (0.5 + 1.0 * (1 - f)) : p.size * (0.25 + 0.25 * f);
+        if (p.dust) {
+            puff(head, radius, p.color, 0.45 * f * f);   // swelling and thinning out (#121)
+        } else if (p.blood) {
             const m3::V3 velocity{p.vx, p.vy, p.vz * cfg::WALL_WORLD_HEIGHT};
             line(head - velocity * 0.035, head, radius * 0.7, p.color, f);
         } else

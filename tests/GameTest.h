@@ -811,6 +811,7 @@ struct GameTest {
     double& bloomRef() { return game.bloom; }
     double swapLeft() const { return game.swapT; }
     int pot() const { return game.missionPot(); }
+    void wallDebris(double x, double y, double h, int wall, double back) { game.createWallDebris(x, y, h, wall, back); }
     double gunSwayYaw() const { return game.swayYaw; }
     double gunStrafeRoll() const { return game.strafeRoll; }   // earned this mission, not yet paid (#103)
     void settle(bool extracted) { game.settleMission(extracted); }
