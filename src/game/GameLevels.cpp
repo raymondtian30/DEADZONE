@@ -66,6 +66,7 @@ void Game::stashInto(LevelData& out) {
     out.baseZone = baseZone;
     out.zoneGrid = std::move(zoneGrid);
     out.chokepoints = std::move(chokepoints);
+    out.clearedSearchSpots = std::move(clearedSearchSpots);
     out.gridW = gridW;
     out.gridH = gridH;
     out.gridStart = std::move(gridStart);
@@ -119,6 +120,7 @@ void Game::restoreFrom(LevelData& in) {
     baseZone = in.baseZone;
     zoneGrid = std::move(in.zoneGrid);
     chokepoints = std::move(in.chokepoints);
+    clearedSearchSpots = std::move(in.clearedSearchSpots);
     gridW = in.gridW;
     gridH = in.gridH;
     gridStart = std::move(in.gridStart);

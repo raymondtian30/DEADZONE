@@ -1640,6 +1640,32 @@ TEST(an_enemy_round_through_a_wall_into_a_squad_mate_still_marks_the_wall) {
     CHECK(t.holeCount() > h0);
 }
 
+// Two soldiers searching the same spot split it up: none of the second man's spots repeat the first man's, and a
+// spot the squad checked a moment ago is not searched again (#180).
+TEST(a_squad_shares_its_search_instead_of_doubling_up) {
+    int overlaps = 0, runs = 0;
+    for (uint64_t seed = 1; seed <= 10; ++seed) {
+        GameTest t;
+        t.setMap({{1400, 1200, 30, 600}, {2000, 1500, 30, 700}, {1600, 2200, 500, 30}});
+        t.seedRand(seed);
+        t.addEnemy(1000, 1600, 0, bal::Personality::Cautious);
+        t.addEnemy(1040, 1700, 0, bal::Personality::Cautious);
+        t.placePlayer(3600, 3600, 0);
+        t.buildSearchFor(0, {1800, 1800});
+        t.enemy(0).tactic = Tactic::Search;   // (only a mate searching now holds his spots)
+        t.buildSearchFor(1, {1800, 1800});
+        const auto& a = t.enemy(0).searchPts;
+        const auto& b = t.enemy(1).searchPts;
+        ++runs;
+        for (size_t i = 1; i < a.size(); ++i) {
+            for (size_t j = 1; j < b.size(); ++j) {
+                overlaps += std::hypot(a[i].x - b[j].x, a[i].y - b[j].y) < bal::SEARCH_SPREAD;
+            }
+        }
+    }
+    CHECK_MSG(overlaps == 0, "%d shared search spots in %d searches", overlaps, runs);
+}
+
 TEST(only_two_soldiers_close_in_on_a_lost_target_at_once) {
     GameTest t;
     t.setMap({});
