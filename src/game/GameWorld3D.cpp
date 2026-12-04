@@ -2109,6 +2109,44 @@ void Game::buildDynamicMesh(w3d::MeshData& m) const {
         }
         placeMesh(m, it->second, static_cast<float>(c.x), static_cast<float>(c.y), static_cast<float>(c.heading));
     }
+    // Wrecks of destroyed props, flat on the floor (#170): broken planks, crushed boxes, a puddle and the toppled jug,
+    // a flattened drum, bent steel sheets.
+    for (const Wreck& w : wrecks) {
+        const float x0 = static_cast<float>(w.r.x), y0 = static_cast<float>(w.r.y);
+        const float wx = static_cast<float>(std::max(8, w.r.width)), wy = static_cast<float>(std::max(8, w.r.height));
+        const float z = w.z + 0.3f;
+        uint32_t s = w.seed;
+        auto rnd = [&]() { s = s * 1664525u + 1013904223u; return static_cast<float>((s >> 8) & 0xffff) / 65535.0f; };
+        switch (w.mat) {
+            case WallMat::Crate:
+            case WallMat::Desk:
+                for (int k = 0; k < 6; ++k) {   // planks or sheets lying across each other
+                    const float px = x0 + rnd() * wx * 0.8f, py = y0 + rnd() * wy * 0.8f;
+                    const bool along = rnd() < 0.5f;
+                    const float lx = along ? wx * (0.4f + 0.4f * rnd()) : 5.0f, ly = along ? 5.0f : wy * (0.4f + 0.4f * rnd());
+                    const uint32_t rgb = w.steel ? 0x7c8088 : (k & 1 ? 0x8a6a44 : 0x9c7a50);
+                    m.box(px, py, z + k * 0.6f, px + lx, py + ly, z + k * 0.6f + 1.5f, rgb, w.steel ? w3d::kPlastic : w3d::kPlanks);
+                }
+                break;
+            case WallMat::Cardboard:
+                for (int k = 0; k < 4; ++k) {   // flattened boxes
+                    const float px = x0 + rnd() * wx * 0.5f, py = y0 + rnd() * wy * 0.5f;
+                    m.box(px, py, z + k * 0.4f, px + wx * 0.5f, py + wy * 0.5f, z + k * 0.4f + 0.8f, 0xb08c5c, w3d::kFabric);
+                }
+                break;
+            case WallMat::Cooler: {
+                const float cx = x0 + wx / 2, cy = y0 + wy / 2;   // a puddle and the jug on its side
+                m.box(cx - wx * 0.9f, cy - wy * 0.7f, z - 0.2f, cx + wx * 0.8f, cy + wy * 0.9f, z, 0x5a6a78, w3d::kWater);
+                m.box(cx - 6, cy - 4, z, cx + 8, cy + 4, z + 7, 0x9cc8e6, w3d::kGlass);
+                break;
+            }
+            case WallMat::Barrel:   // a burst, flattened drum
+                m.box(x0, y0 + wy * 0.2f, z, x0 + wx, y0 + wy * 0.8f, z + 4, 0x3c4048, w3d::kPlastic);
+                break;
+            default:
+                break;
+        }
+    }
     // Bullet holes: a dark pit in a ring of chipped surface, coloured by what was struck (#126), each square turned
     // by its own angle and doubled at 45 degrees so the ring reads as round, not as a square sticker.
     for (const BulletHole& h : bulletHoles) {

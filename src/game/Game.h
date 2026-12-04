@@ -1638,6 +1638,15 @@ private:
     void storeBulletHole(const BulletHole& h);
     void addGroundDivot(double x, double y, double height);
     std::vector<BulletHole> bulletHoles;   // drawn on the 3D world, oldest first (the oldest away from you is dropped)
+    // What is left on the floor of a prop that was destroyed (#170): flat and out of collision, sight and bullets.
+    struct Wreck {
+        IRect r;
+        WallMat mat;
+        bool steel;       // a steel cabinet (a Desk with kTintCabinet)
+        float z;          // the floor under it (world units)
+        uint32_t seed;
+    };
+    std::vector<Wreck> wrecks;
     double gait = 0;   // the third-person body's leg phase (see gaitRate)
     double bobX = 0;
     double bobY = 0;
@@ -2000,6 +2009,7 @@ private:
         std::vector<Road> roads;
         std::vector<Car> cars;
         std::vector<BulletHole> bulletHoles;
+        std::vector<Wreck> wrecks;
     };
     // A dead soldier's body falls and settles, against the walls and props of the floor it lies on: `level` is that
     // floor's stored data when it is not the one being played (nullptr: this one).
