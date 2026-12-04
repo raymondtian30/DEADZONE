@@ -243,7 +243,7 @@ struct GameTest {
         s.viewBob = bob;
         game.setSettings(s);
     }
-    double shakeNow() const { return game.shake; }
+    double shakeNow() const { return game.trauma; }
     void blastEffect(double x, double y, double size) { game.addBlastEffect(x, y, size); }
     double shownShake() const { return game.shownShake(); }
     double& suppressionLevel() { return game.suppressionLevel; }

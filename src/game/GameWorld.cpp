@@ -1403,21 +1403,29 @@ double Game::viewFov() const {
 // Camera roll in radians. Leaning left tilts the head left, which rotates
 // the world clockwise on screen.
 double Game::leanRoll() const {
+    const double shakeR = trauma > 0 ? shakeRoll() : 0.0;   // a jolt rolls the camera too (#148)
     if (std::fabs(player.lean) < 0.004) {
-        return 0;
+        return shakeR;
     }
-    return -player.lean * LEAN_ROLL_MAX;
+    return -player.lean * LEAN_ROLL_MAX + shakeR;
 }
 
 // Smallest zoom that keeps the rolled picture covering the whole screen (no black corners).
+Vec2 Game::shakeOffset() const {
+    const double amount = shownShake();
+    if (amount == 0) return {};
+    return {(std::sin(timeNow * 17.1) * 0.6 + std::sin(timeNow * 31.7 + 0.9) * 0.4) * amount,
+            (std::sin(timeNow * 14.3 + 2.1) * 0.6 + std::sin(timeNow * 27.1 + 0.4) * 0.4) * amount * 0.8};
+}
+
 double Game::leanZoom() const {
     double r = std::fabs(leanRoll());
-    if (r == 0) {
+    if (r == 0 && shownShake() == 0) {
         return 1.0;
     }
     const double longSide = std::max(WIDTH, HEIGHT);
     const double shortSide = std::min(WIDTH, HEIGHT);
-    return std::cos(r) + std::sin(r) * (longSide / shortSide);
+    return std::cos(r) + std::sin(r) * (longSide / shortSide) + 3 * shownShake() / shortSide;
 }
 
 

@@ -17993,6 +17993,34 @@ TEST(movement_paces_follow_stance_after_acceleration) {
     }
 }
 
+// Camera shake is trauma (#148): a blast next to you jolts harder than one far off, one behind a wall less than one in
+// the open, and it dies away; the picture rolls a little as well as moving.
+TEST(blast_trauma_follows_distance_and_walls_and_dies_away) {
+    auto trauma = [](double dist, bool wall) {
+        GameTest t;
+        t.setMap(wall ? std::vector<IRect>{{1000 + static_cast<int>(dist / 2), 1700, 20, 200}} : std::vector<IRect>{});
+        t.placePlayer(1000, 1800, 0);
+        t.blastEffect(1000 + dist, 1800, 1.0);
+        return t.shakeNow();
+    };
+    const double near = trauma(150, false), far = trauma(1500, false), walled = trauma(150, true);
+    CHECK(near > far && far > 0);
+    CHECK(walled < near * 0.6);
+    CHECK(near <= 1.0);
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.blastEffect(1150, 1800, 1.0);
+    bool rolled = false;
+    for (int i = 0; i < 20; ++i) {
+        t.run(1.0 / 60);
+        rolled = rolled || std::fabs(t.leanRollNow()) > 1e-4;
+    }
+    CHECK(rolled);
+    t.run(2.0);
+    CHECK(t.shakeNow() == 0.0 && t.leanRollNow() == 0.0);
+}
+
 TEST(camera_shake_and_bob_comfort_settings_scale_only_the_picture) {
     auto blastShake = [](double setting, double* raw) {
         GameTest t;
@@ -18005,8 +18033,8 @@ TEST(camera_shake_and_bob_comfort_settings_scale_only_the_picture) {
     };
     double rawFull = 0, rawOff = 0, rawHalf = 0;
     const double full = blastShake(1.0, &rawFull), off = blastShake(0.0, &rawOff), half = blastShake(0.5, &rawHalf);
-    CHECK(rawFull > 1.0 && rawOff == rawFull && rawHalf == rawFull);   // the game's own shake is unchanged
-    CHECK(full == rawFull && off == 0.0 && std::fabs(half - rawFull * 0.5) < 1e-12);
+    CHECK(rawFull > 0.1 && rawOff == rawFull && rawHalf == rawFull);   // the game's own trauma is unchanged
+    CHECK(full > 0 && off == 0.0 && std::fabs(half - full * 0.5) < 1e-12);
     settings::Settings s;
     CHECK(s.cameraShake == 1.0 && s.viewBob == 1.0);
     s.cameraShake = -3;

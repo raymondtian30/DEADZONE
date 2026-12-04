@@ -101,7 +101,7 @@ void Game::drawInjuryFallback(Canvas& g, const lens::Params& p) const {
 // Apply the lean roll about the screen centre (the crosshair stays put).
 void Game::applyLeanRoll(Canvas& g) const {
     double r = leanRoll();
-    if (r == 0) {
+    if (r == 0 && shownShake() == 0) {
         return;
     }
     double z = leanZoom();

@@ -1546,7 +1546,7 @@ void Game::updateGame(double dt) {
                     const double fallDmg = bal::FALL_DAMAGE + std::max(0.0, impact - bal::FALL_HURT_SPEED) * 10;
                     player.health = std::max(0.0, player.health - fallDmg);
                     playerHurt(fallDmg, 0, false);
-                    shake = std::max(shake, 10.0);
+                    addTrauma(0.6);
                     if (wasAlive && player.health <= 0) {
                         deathCause = "FELL";
                     }
@@ -2445,8 +2445,12 @@ void Game::particlesFlash(double x, double y) {
 // close it was.
 void Game::addBlastEffect(double x, double y, double size) {
     fireballs.push_back({x, y, 0.0, size});
+    // The camera is jolted by how close it was, less through walls, not at all from another floor (#148).
     const double pd = std::hypot(player.x - x, player.y - y);
-    shake = std::max(shake, (4.0 + 22.0 * std::max(0.0, 1 - pd / 1800)) * size);
+    if (!offFloorSim) {
+        const double near = (0.15 + 0.85 * std::max(0.0, 1 - pd / 1800)) * std::min(1.5, size);
+        addTrauma(near * (los(x, y, player.x, player.y) ? 1.0 : bal::TRAUMA_THROUGH_WALL));
+    }
     scorchGround(x, y, size);
     smokes.push_back(smoke::blastSmoke(x, y, curLevel, size));   // a thin dark cloud that hangs for a few seconds
 }
@@ -3743,9 +3747,9 @@ void Game::updateEffects(double dt) {
     }
     fireballs.erase(std::remove_if(fireballs.begin(), fireballs.end(), [](const Fireball& f) { return f.t > 1.6; }),
                     fireballs.end());
-    shake *= std::exp(-dt * 4.5);
-    if (shake < 0.2) {
-        shake = 0;
+    trauma = std::max(0.0, trauma - dt * bal::TRAUMA_DECAY);
+    if (trauma < 1e-3) {
+        trauma = 0;
     }
 }
 

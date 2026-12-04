@@ -292,7 +292,7 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     spentStreaks.clear();
     particles.clear();
     fireballs.clear();   // world coordinates of the floor we just left
-    shake = 0;
+    trauma = 0;
     flinch_ = flinch::Punch();
     if (!seamless) {
         eyeStepOffset_ = 0;   // (walking up a flight keeps easing over the kerb you just crossed)

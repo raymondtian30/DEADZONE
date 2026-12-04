@@ -110,6 +110,13 @@ inline constexpr double HIT_FLINCH_TIME = 0.32;
 inline constexpr double HIT_FLINCH_LEAN = 0.9;
 inline constexpr double HIT_FLINCH_DIP = 0.35;
 inline constexpr double HIT_FLINCH_HEAVY = 45;
+// Camera shake as trauma (#148): 0..1, falls by TRAUMA_DECAY a second; at 1 the picture moves up to TRAUMA_PIXELS
+// and rolls up to TRAUMA_ROLL rad (both go as trauma squared, so small jolts stay small); through a wall a blast gives
+// TRAUMA_THROUGH_WALL of it.
+inline constexpr double TRAUMA_DECAY = 1.1;
+inline constexpr double TRAUMA_PIXELS = 22;
+inline constexpr double TRAUMA_ROLL = 0.025;
+inline constexpr double TRAUMA_THROUGH_WALL = 0.4;
 inline constexpr double HOLE_KEEP_NEAR = 600;   // units: with the 400 bullet holes used up, ones nearer you than this go last
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 // On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.
