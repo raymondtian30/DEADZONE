@@ -103,6 +103,13 @@ inline constexpr double GUN_TUCK_CLEAR = 24;   // (the body keeps the eye about 
 inline constexpr double GUN_TUCK_BACK = 0.09;
 inline constexpr double GUN_TUCK_DROP = 0.05;
 inline constexpr double GUN_TUCK_ROLL = 0.3;
+// A soldier hit and still standing jerks (#137): his upper body twists away from the shot by up to HIT_FLINCH_LEAN (in
+// lean units) and his knees dip by up to HIT_FLINCH_DIP (crouch units), both springing back over HIT_FLINCH_TIME s; a
+// round of HIT_FLINCH_HEAVY damage or more gives the full dip.
+inline constexpr double HIT_FLINCH_TIME = 0.32;
+inline constexpr double HIT_FLINCH_LEAN = 0.9;
+inline constexpr double HIT_FLINCH_DIP = 0.35;
+inline constexpr double HIT_FLINCH_HEAVY = 45;
 inline constexpr double HOLE_KEEP_NEAR = 600;   // units: with the 400 bullet holes used up, ones nearer you than this go last
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 // On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.

@@ -106,6 +106,7 @@ void Game::simulateEnemies(double dt) {
             continue;
         }
         e.flash = std::max(0.0, e.flash - dt);
+        e.hitT = std::max(0.0, e.hitT - dt);
         e.muzzleT = std::max(0.0, e.muzzleT - dt);
         e.voiceCd -= dt;
         e.radioCd -= dt;
@@ -1331,6 +1332,13 @@ void Game::enemyAudio(Enemy& e, double) {
 // DAMAGE
 // ============================================================
 
+void Game::flinchEnemy(Enemy& e, double damage, double dx, double dy) {
+    const double rel = normAng(std::atan2(dy, dx) - e.facing);
+    e.hitSide = std::clamp(-std::sin(rel) * 1.5, -1.0, 1.0);
+    e.hitDip = std::clamp(damage / bal::HIT_FLINCH_HEAVY, 0.25, 1.0);
+    e.hitT = bal::HIT_FLINCH_TIME;
+}
+
 void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool headshot) {
     const double hpBefore = e.health;
     if (e.surrendered && !e.shotSurrendered) {
@@ -1339,6 +1347,7 @@ void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool
     }
     e.health -= damage;
     e.flash = 0.12;
+    flinchEnemy(e, damage, fromX - e.x, fromY - e.y);
     e.stun = std::max(e.stun, 0.12);
     spillBlood(e.x, e.y, fromX, fromY, headshot ? 1.7 : 1.0, false);
     if (e.health <= 0) {

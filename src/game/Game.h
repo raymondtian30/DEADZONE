@@ -746,6 +746,7 @@ private:
     // ---- GameFx.cpp: audio ----
     void loadSounds();
     bool searchSpotTaken(const Enemy& enemy, Vec2 p) const;   // a mate is heading there or checked it lately (#180)
+    void applyHitFlinch(const Enemy& e, SoldierPose& pose) const;   // the jerk of a hit on his pose (#137)
     bool soundOpening(double x, double y, Vec2& via, double& len) const;   // an open way round for a walled-off sound
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
                     bool& muffled) const;
@@ -1122,6 +1123,7 @@ private:
     void radioCall(Vec2 from, Vec2 around, int fromId, const Enemy* exclude);
     void updateRadio(double dt);
     void onEnemyStateRaised(Enemy& enemy, AwareState from);
+    static void flinchEnemy(Enemy& e, double damage, double dx, double dy);
     void damageEnemy(Enemy& enemy, double damage, double fromX, double fromY, bool headshot = false);
     void killEnemy(Enemy& enemy, bool headshot = false, bool byCar = false);   // byCar: no reward
     double carMaskDb(double x, double y) const;   // how far passing cars' engines raise the footstep threshold here
