@@ -289,6 +289,9 @@ public:
     void drawInjuryFallback(Canvas& g, const lens::Params& p) const;   // without the lens shader (GameOverlays.cpp)
     double landStepVol_ = 0;  // volume scale of your last landing footstep (tests read it)
     double eyeStepOffset_ = 0;  // visual lag while crossing a low ledge, in wall heights
+    bool mantleWindow = false;
+    double mantleT = -1, mantleDur = 0;   // climbing onto a ledge (-1: not), and how long it takes (#147)
+    struct { double x, y, z; } mantleFrom{}, mantleTo{};
     double landSlowT_ = 0;      // seconds of landing slowdown left (bal::LAND_SLOW_*)
     double landSlowLen_ = 0;    // its full length, for the fade back to full pace
     double jumpCooldownT_ = 0;  // seconds after a landing before you can jump again
@@ -404,6 +407,7 @@ public:
         }
     }
     int missionPot() const { return mission_.paid >= 0 ? 0 : mission_.moneyTotal(); }   // earned, not yet paid
+    bool tryMantle();   // climb onto a ledge or prop ahead instead of jumping (#147)
     void jump();               // Space
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
