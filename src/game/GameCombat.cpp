@@ -3323,10 +3323,11 @@ void Game::updateProjectiles(double dt) {
                     bulletScreenY = projectHeight(std::max(1.0, enemyDistance), hAt).y;
                 }
                 const double ez = standZ(enemy);   // up on a hill: his body is that much higher
-                if (std::fabs(hAt - ez - 0.52) < 0.30
+                const double tall = 1.0 - bal::DUCK_SHORTER * enemy.crouch;   // ducked: a smaller, lower target (#120)
+                if (std::fabs(hAt - ez - 0.52 * tall) < 0.30 * tall
                         && lineHits(probe, enemy)
-                        && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez)) {
-                    const bool head = headshotY(bulletScreenY, enemyDistance, -ez);
+                        && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
+                    const bool head = headshotY(bulletScreenY, enemyDistance, -ez, tall);
                     hitSound(head);
                     createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
                     damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);

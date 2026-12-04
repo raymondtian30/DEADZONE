@@ -3090,6 +3090,44 @@ TEST(a_nearby_blast_concusses_more_than_a_distant_or_walled_one) {
 
 // A soldier hit and still standing jerks away from the shot, his knees give (more for a heavy round), and he springs
 // back within a third of a second (#137).
+// A soldier in cover behind something waist-high ducks while he reloads (lower, smaller, and he cannot see over it),
+// and rises to fire; behind nothing he stays up (#120).
+TEST(a_soldier_ducks_behind_low_cover_and_rises_to_fire) {
+    GameTest t;
+    t.setMap({{1440, 1700, 30, 200}}, {}, ZoneType::Street, {0.4f});
+    t.clearAllSoldiers();
+    t.placePlayer(2200, 1800, cfg::kPi);
+    Enemy& e = t.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
+    e.aw.alarm();
+    e.aw.state = AwareState::Combat;
+    e.tactic = Tactic::Cover;
+    e.reloadT = 2.0;
+    e.stun = 0;
+    for (int i = 0; i < 30; ++i) {
+        t.enemy(0).tactic = Tactic::Cover;
+        t.stepCrouch(0, 1.0 / 60);
+    }
+    CHECK(t.enemy(0).crouch > 0.8);
+    CHECK(t.flinchPose(0).crouch > 0.8);
+    t.enemy(0).reloadT = 0;
+    t.enemy(0).burstLeft = 0;
+    t.enemy(0).shotT = 0;      // a burst falls due: he comes up even though, ducked, he cannot see you
+    t.enemy(0).canSee = false;
+    t.enemy(0).underFire = 0;
+    for (int i = 0; i < 30; ++i) t.stepCrouch(0, 1.0 / 60);
+    CHECK(t.enemy(0).crouch < 0.2);   // up to fire
+    GameTest o;
+    o.setMap({});
+    o.clearAllSoldiers();
+    o.placePlayer(2200, 1800, cfg::kPi);
+    Enemy& f = o.addEnemy(1400, 1800, 0, bal::Personality::Cautious);
+    f.aw.alarm();
+    f.tactic = Tactic::Cover;
+    f.reloadT = 2.0;
+    for (int i = 0; i < 30; ++i) o.stepCrouch(0, 1.0 / 60);
+    CHECK(o.enemy(0).crouch < 0.05);   // nothing to duck behind
+}
+
 TEST(a_hit_soldier_twists_away_from_the_shot_and_recovers) {
     GameTest t;
     t.setMap({});

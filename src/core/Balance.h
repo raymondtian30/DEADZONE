@@ -117,6 +117,14 @@ inline constexpr double TRAUMA_DECAY = 1.1;
 inline constexpr double TRAUMA_PIXELS = 22;
 inline constexpr double TRAUMA_ROLL = 0.025;
 inline constexpr double TRAUMA_THROUGH_WALL = 0.4;
+// Soldiers ducking behind low cover (#120): cover up to DUCK_COVER_REACH ahead toward you, at least DUCK_COVER_MIN
+// and at most PERCH_MAX of a wall high; ducked, his eye and muzzle drop DUCK_DROP and he is DUCK_SHORTER shorter to
+// your rounds; he rises DUCK_RISE_LEAD s before a burst.
+inline constexpr double DUCK_COVER_REACH = 70;
+inline constexpr double DUCK_COVER_MIN = 0.25;
+inline constexpr double DUCK_DROP = 0.18;
+inline constexpr double DUCK_SHORTER = 0.35;
+inline constexpr double DUCK_RISE_LEAD = 0.25;
 inline constexpr double HOLE_KEEP_NEAR = 600;   // units: with the 400 bullet holes used up, ones nearer you than this go last
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 // On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.

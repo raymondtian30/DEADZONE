@@ -107,6 +107,7 @@ void Game::simulateEnemies(double dt) {
         }
         e.flash = std::max(0.0, e.flash - dt);
         e.hitT = std::max(0.0, e.hitT - dt);
+        updateEnemyCrouch(e, dt);
         e.muzzleT = std::max(0.0, e.muzzleT - dt);
         e.voiceCd -= dt;
         e.radioCd -= dt;
@@ -352,7 +353,10 @@ void Game::perceive(Enemy& e, double dt) {
             seen = sightLos(e.x + dx * a, e.y + dy * a, e.x + dx * b, e.y + dy * b, std::min(ha, hb));
         }
     } else {
-        seen = sightLos(e.x, e.y, player.x, player.y, playerHeadHeight());
+        // Ducked behind cover his eye is below its top: he cannot see over it (#120).
+        const double eye = 0.45 + ez - bal::DUCK_DROP * e.crouch;
+        const Vec2 peek = e.peekFrom(e.coverLean);
+        seen = sightLos(peek.x, peek.y, player.x, player.y, e.crouch > 0.3 ? std::min(playerHeadHeight(), eye) : playerHeadHeight());
     }
     if (d >= range || !inCone || !seen) {
         e.visibleFor = 0;
@@ -1113,7 +1117,8 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     // Sum of uniforms: most rounds near the aim point, a few wide.
     double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * spread;
     double angle = angleTo(e, target) + err;
-    Bullet b = Bullet::enemyShot(e.x + std::cos(angle) * 25, e.y + std::sin(angle) * 25, angle);
+    const Vec2 peek = e.peekFrom(e.coverLean);
+    Bullet b = Bullet::enemyShot(peek.x + std::cos(angle) * 25, peek.y + std::sin(angle) * 25, angle);
     b.shooter = e.id;
     b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
     if (e.type == EnemyType::Sniper) {
@@ -1145,7 +1150,7 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
         }
     }
     if (!offFloorSim) {
-        b.height01 = standZ(e) + 0.38;
+        b.height01 = standZ(e) + 0.38 - bal::DUCK_DROP * e.crouch;   // (from a crouch the muzzle is lower, #120)
     }
     const double reach = std::max(1.0, std::hypot(target.x - e.x, target.y - e.y));
     b.vVel = (chest - b.height01) / reach * b.speed;
@@ -1166,6 +1171,39 @@ Vec2 Game::guessSpot(const Enemy& e, Vec2 guess, Vec2 truth) const {
         return nav.center(cx, cy);
     }
     return truth;
+}
+
+// Behind low cover a soldier ducks (#120): while he reloads, between bursts and with rounds cracking past him, and
+// rises to fire. Low cover: something waist-high (not a full wall) just ahead of him toward you.
+void Game::updateEnemyCrouch(Enemy& e, double dt) {
+    double crouch = 0, lean = 0;
+    if (!e.surrendered && e.stun <= 0 && (e.tactic == Tactic::Cover || e.posted()) && e.aw.atLeast(AwareState::Alert)) {
+        const double a = std::atan2(player.y - e.y, player.x - e.x);
+        const RayHit h = raycast(e.x, e.y, a, bal::DUCK_COVER_REACH, 0.0);
+        const bool low = h.idx >= 0 && wallHeight[static_cast<size_t>(h.idx)] >= bal::DUCK_COVER_MIN
+                && wallHeight[static_cast<size_t>(h.idx)] <= bal::PERCH_MAX;
+        // (Not 'and he can see you': ducked he cannot, and he has to come up to look.)
+        const bool aboutToFire = e.burstLeft > 0 || (e.shotT < bal::DUCK_RISE_LEAD && e.ammo > 0 && e.aw.state == AwareState::Combat);
+        const bool peeking = aboutToFire || (e.aw.state == AwareState::Alert && std::fmod(timeNow + e.id * 0.37, 2.0) < 0.8);
+        const bool hiding = e.reloadT > 0 || e.underFire > 0.4 || !peeking;
+        if (low) {
+            if (hiding) crouch = 1;
+            else if (e.type == EnemyType::MachineGunner) {
+                // Brace as low as the nest wall permits while keeping the muzzle clear.
+                crouch = std::clamp((0.38 - wallHeight[h.idx] - 0.02) / bal::DUCK_DROP, 0.0, 0.75);
+            }
+        } else if (!hiding && h.idx >= 0) {
+            for (double side : {-1.0, 1.0}) {
+                const Vec2 peek = e.peekFrom(side);
+                if (isFree(peek.x, peek.y, 3) && sightLos(peek.x, peek.y, player.x, player.y)) {
+                    lean = side;
+                    break;
+                }
+            }
+        }
+    }
+    e.coverLean += (lean - e.coverLean) * ease60(dt, 8);
+    e.crouch += (crouch - e.crouch) * ease60(dt, 8);
 }
 
 bool Game::allyInLine(const Enemy& e, Vec2 target) const {

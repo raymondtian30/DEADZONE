@@ -2420,6 +2420,10 @@ Game::HoleLook Game::holeLook(WallMat m) {
 }
 
 void Game::applyHitFlinch(const Enemy& e, SoldierPose& pose) const {
+    if (!e.dead) {
+        pose.lean = e.coverLean;
+        pose.crouch = std::max(pose.crouch, e.crouch);   // ducked behind low cover (#120)
+    }
     if (e.hitT <= 0 || e.dead) {
         return;
     }

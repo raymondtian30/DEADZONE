@@ -895,12 +895,13 @@ private:
     int magCapacityNow() const;   // its magazine plus a chambered round, if one is in (#138)
     bool roundChambered() const;  // a live round is in the chamber (not a spent case awaiting the bolt)
     Vec2 guessSpot(const Enemy& e, Vec2 guess, Vec2 truth) const;   // a guessed position, snapped to where he can go (#109)
+    void updateEnemyCrouch(Enemy& e, double dt);   // ducking behind low cover (#120)
     bool allyInLine(const Enemy& e, Vec2 target) const;   // a squad mate stands in e's line of fire to target (#154)
     // Holds e's fire while a squad mate is in the way, stepping aside if it lasts; true: do not fire now.
     bool holdFireForAlly(Enemy& e, Vec2 target, double dt);
     // `drop`: how many storeys below the player the soldier stands (1: on the ground, seen from an upper floor).
-    bool bulletHitsEnemyY(int bulletScreenY, double distance, double drop = 0) const;
-    bool headshotY(int bulletScreenY, double distance, double drop = 0) const;
+    bool bulletHitsEnemyY(int bulletScreenY, double distance, double drop = 0, double tall = 1.0) const;
+    bool headshotY(int bulletScreenY, double distance, double drop = 0, double tall = 1.0) const;
     // ---- an upper floor's windows (GameLevels.cpp) ----
     // On an upper floor the soldiers on the ground outside are seen and shot through broken windows.
     bool groundBelow() const { return levelKind == 1 && curLevel > 0 && !levels.empty(); }
