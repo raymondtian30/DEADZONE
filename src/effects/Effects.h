@@ -20,6 +20,7 @@ struct Particle {
     int size;
     double gravity = 0;       // pulls height01 down (units per second squared)
     bool blood = false;       // a droplet: drawn as a streak, and it stains the floor where it lands
+    bool dust = false;        // a soft puff of dust that swells and fades where a round struck (#121)
     double floorAt = 0;       // height of the ground under it: -1 on the street seen from an upper floor (no stain)
 
     Particle(double x_, double y_, double vx_, double vy_, double life_, RGBA color_, int size_)

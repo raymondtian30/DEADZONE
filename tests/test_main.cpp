@@ -2951,6 +2951,31 @@ TEST(a_bullet_hole_goes_on_the_wall_the_round_struck) {
     CHECK(t.holeCount() == h0 + 2 && t.holesOn(5) == 1);
 }
 
+// Debris by material (#121): metal sparks and raises no dust, stone chips and leaves a dust puff, and it sprays back
+// toward the shooter, not into the wall.
+TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
+    GameTest t;
+    t.setMap({{1500, 600, 60, 800}, {1700, 600, 60, 800}});
+    t.setProp(5, WallMat::Barrel);
+    t.particles().clear();
+    t.wallDebris(1500, 1000, 0.5, 4, cfg::kPi);   // concrete, struck from the west
+    bool dust = false, backward = true;
+    for (const Particle& p : t.particles()) {
+        dust = dust || p.dust;
+        backward = backward && p.vx <= 1e-9;
+    }
+    CHECK(dust && backward);
+    t.particles().clear();
+    t.wallDebris(1700, 1000, 0.5, 5, cfg::kPi);
+    bool sparks = false;
+    dust = false;
+    for (const Particle& p : t.particles()) {
+        dust = dust || p.dust;
+        sparks = sparks || (p.color.r > 240 && p.color.g > 210);
+    }
+    CHECK(sparks && !dust);
+}
+
 TEST(enemy_rounds_that_stop_in_a_wall_leave_a_hole_and_chips) {
     GameTest t;
     t.setMap({{1500, 600, 60, 800}});

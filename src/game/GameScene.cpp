@@ -1045,6 +1045,10 @@ void Game::drawParticles(Canvas& g) const {
         double scale = std::max(0.4, std::min(1.8, 420.0 / (d + 150)));
         int sz = std::max(1, static_cast<int>(p.size * scale * (0.5 + f * 0.5)));
         int alpha = static_cast<int>(200 * f) + 20;
+        if (p.dust) {   // a dust puff swells and thins out (#121)
+            sz = std::max(2, static_cast<int>(p.size * scale * (1.0 + 2.0 * (1.0 - f))));
+            alpha = static_cast<int>(110 * f * f);
+        }
         g.setColor(p.color.withAlpha(std::min(255, alpha)));
         if (p.blood) {
             // A droplet in flight smears along its path: a short streak from where it just was.
