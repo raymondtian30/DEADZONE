@@ -3038,9 +3038,7 @@ void Game::updateProjectiles(double dt) {
                 if (rh > 1.05 || los(bullet.px, bullet.py, rx, ry, std::max(0.05, std::min(0.95, rh)))) {
                     const bool head = rZ > 0.85;
                     hitSound(head);
-                    Impact fleshImpact(rx, ry);
-                    fleshImpact.height01 = rh;
-                    impacts.push_back(fleshImpact);
+                    createHitParticles(rx, ry, rh);   // (no wall flash or ring on a body, #123)
                     hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
                     hitMarkerT = 0.22;
                     shotsHit++;
@@ -3181,10 +3179,7 @@ void Game::updateProjectiles(double dt) {
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez)) {
                     const bool head = headshotY(bulletScreenY, enemyDistance, -ez);
                     hitSound(head);
-                    Impact fleshImpact(enemy.x, enemy.y);
-                    fleshImpact.height01 = hAt;
-                    impacts.push_back(fleshImpact);
-                    createHitParticles(enemy.x, enemy.y);
+                    createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
                     damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
                     shotsHit++;
                     hitMarkerT = 0.22;
@@ -3481,7 +3476,7 @@ void Game::updateProjectiles(double dt) {
             if (wasAlive) {
                 playerHurt(taken, bullet.angle + kPi, true);   // (rounds into a body already down: nothing)
             }
-            impacts.emplace_back(player.x, player.y);
+            // (No impact flash on you: the blood on the lens says it, #123.)
             if (wasAlive && player.health <= 0) {
                 deathCause = "SHOT";
                 for (Enemy& e : enemies) {
@@ -3874,27 +3869,21 @@ void Game::updateViewmodel(double dt) {
 // PARTICLES
 // ============================================================
 
-void Game::createHitParticles(double x, double y) {
-    for (int i = 0; i < 8; i++) {
-        double angle = rand.nextDouble() * kPi * 2;
-        double speed = 40 + rand.nextDouble() * 130;
-        Particle p(x, y, std::cos(angle) * speed, std::sin(angle) * speed,
-                   0.3 + rand.nextDouble() * 0.2,
-                   RGBA(200 + rand.nextInt(55), 40 + rand.nextInt(40), 30),
-                   2 + rand.nextInt(3));
-        p.vz = 0.6 + rand.nextDouble() * 1.2;
-        p.height01 = 0.5;
+// A round into a body (#123): a short grey-brown puff of torn cloth and a few fibres, never sparks or the wall's
+// flash. With gore on the blood itself comes from spillBlood (damageEnemy).
+void Game::createHitParticles(double x, double y, double height01) {
+    for (int i = 0; i < 4; i++) {
+        const double a = fxRand.nextDouble() * kPi * 2, sp = 30 + fxRand.nextDouble() * 70;
+        Particle p(x, y, std::cos(a) * sp, std::sin(a) * sp, 0.25 + fxRand.nextDouble() * 0.2,
+                   RGBA(95 + fxRand.nextInt(30), 85 + fxRand.nextInt(25), 70 + fxRand.nextInt(20)), 2);
+        p.vz = 0.3 + fxRand.nextDouble() * 0.5;
+        p.height01 = height01;
         particles.push_back(p);
     }
-    // A few bright sparks that fly farther.
-    for (int i = 0; i < 3; i++) {
-        double angle = rand.nextDouble() * kPi * 2;
-        double speed = 180 + rand.nextDouble() * 160;
-        Particle p(x, y, std::cos(angle) * speed, std::sin(angle) * speed, 0.22, RGBA(255, 210, 120), 2);
-        p.vz = 1.0 + rand.nextDouble();
-        p.height01 = 0.52;
-        particles.push_back(p);
-    }
+    Particle puff(x, y, 0, 0, 0.6, RGBA(120, 110, 95), 7);
+    puff.dust = true;
+    puff.height01 = height01;
+    particles.push_back(puff);
 }
 
 // What a round knocks out of a surface (#121): stone and plaster chip and leave a dust puff, wood splinters, metal

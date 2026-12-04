@@ -1283,7 +1283,7 @@ private:
     void updatePlayerMovement(double moved, double dt);
     void updateGrenades(double dt);
     void explode(double x, double y);
-    void createHitParticles(double x, double y);
+    void createHitParticles(double x, double y, double height01 = 0.5);   // a cloth puff where a round hits a body (#123)
     void createWallDebris(double x, double y, double height01, int wall = -1, double back = std::nan(""));   // chips, sparks or dust by material (#121)
     // ---- lights ----
     void buildLights();
