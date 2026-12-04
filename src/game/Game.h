@@ -745,6 +745,7 @@ private:
 
     // ---- GameFx.cpp: audio ----
     void loadSounds();
+    bool soundOpening(double x, double y, Vec2& via, double& len) const;   // an open way round for a walled-off sound
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
                     bool& muffled) const;
     void playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
