@@ -92,6 +92,8 @@ inline constexpr double GUN_SWAY_DAMP = 0.55;
 inline constexpr double GUN_STRAFE_ROLL = 0.05;
 inline constexpr double GUN_IDLE_X = 0.0008;
 inline constexpr double GUN_IDLE_Y = 0.0006;
+inline constexpr double RECOIL_NOISE = 0.1;       // random share riding on each round's patterned kick (#118)
+inline constexpr double RECOIL_YAW_SCALE = 1.4;   // sideways kick per unit of pattern, x the gun's vertical kick
 inline constexpr double HOLE_KEEP_NEAR = 600;   // units: with the 400 bullet holes used up, ones nearer you than this go last
 inline constexpr double STEP_SCUFF_VOLUME = 0.5;   // of a normal step; the scuff makes no AI noise
 // On a flight (#161): one footstep per tread, a small dip of the eye at each, slower going up than down.

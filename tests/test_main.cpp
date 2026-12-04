@@ -517,6 +517,41 @@ TEST(held_auto_fire_that_empties_a_reloaded_magazine_clicks_and_reloads_again) {
 
 // A burst with the mouse pulled down against it ends on target and stays there; with no help from the mouse the
 // muzzle settles part of the way back (#122).
+// Recoil follows each family's pattern (#118): two bursts with different luck trace nearly the same path, and the AK
+// swings much wider sideways than the M4.
+TEST(each_gun_family_kicks_in_its_own_learnable_pattern) {
+    auto burst = [](int weapon, uint64_t seed, std::vector<double>& side) {
+        GameTest t;
+        t.setMap({});
+        loadout::Loadout k;
+        k.primary = weapon;
+        t.applyKit(k);
+        t.select(0);
+        t.placePlayer(1000, 1800, 0);
+        t.seedRand(seed);
+        const double a0 = t.player().angle;
+        side.clear();
+        for (int i = 0; i < 10; ++i) {
+            t.me().mag[0] = 30;
+            t.shoot();
+            t.run(0.1);
+            side.push_back(t.player().angle - a0);
+        }
+    };
+    std::vector<double> ak1, ak2, m4;
+    burst(loadout::AK, 3, ak1);
+    burst(loadout::AK, 99, ak2);
+    burst(loadout::M4, 3, m4);
+    double widest = 0, apart = 0, m4widest = 0;
+    for (size_t i = 0; i < ak1.size(); ++i) {
+        widest = std::max(widest, std::fabs(ak1[i]));
+        apart = std::max(apart, std::fabs(ak1[i] - ak2[i]));
+        m4widest = std::max(m4widest, std::fabs(m4[i]));
+    }
+    CHECK_MSG(apart < widest * 0.5, "two AK bursts differ by %.4f of a %.4f swing", apart, widest);
+    CHECK_MSG(widest > m4widest * 1.3, "AK swing %.4f, M4 %.4f", widest, m4widest);
+}
+
 TEST(recoil_recovery_only_returns_the_climb_you_did_not_pull_down) {
     auto burst = [](bool compensate, double* peakPitch, double* endAngle, double* startAngle) {
         GameTest t;

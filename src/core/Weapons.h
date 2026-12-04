@@ -356,6 +356,40 @@ inline const Traits& traits(int id) {
     return kTraits[id < 0 || id >= WEAPON_COUNT ? 0 : id];
 }
 
+// Each family's recoil pattern (#118): for the first ten rounds of a burst, the sideways kick (in units of the gun's
+// vertical kick, + to the right) and how hard that round climbs (x the gun's vertical kick). Later rounds repeat the
+// last four. A little noise rides on top (bal::RECOIL_NOISE) so it is learnable, not robotic.
+struct RecoilPattern {
+    double yaw[10];
+    double pitch[10];
+};
+inline const RecoilPattern& recoilPattern(int id) {
+    // AK family: climbs hard, kicks right, then swings left.
+    static const RecoilPattern kAk{{0.10, 0.35, 0.50, 0.40, 0.10, -0.30, -0.55, -0.45, -0.10, 0.30},
+                                   {1.0, 1.1, 1.15, 1.1, 1.0, 1.0, 0.95, 0.95, 1.0, 1.0}};
+    // AR family: mostly straight up with a slight drift right.
+    static const RecoilPattern kAr{{0.0, 0.05, 0.12, 0.10, 0.05, 0.12, 0.18, 0.10, 0.02, 0.10},
+                                   {1.0, 1.05, 1.05, 1.0, 1.0, 0.95, 0.95, 0.95, 0.95, 0.95}};
+    // SMGs and machine pistols: small and jittery.
+    static const RecoilPattern kSmg{{0.15, -0.20, 0.25, -0.15, 0.20, -0.25, 0.15, -0.20, 0.25, -0.15},
+                                    {0.9, 0.9, 0.95, 0.9, 0.9, 0.95, 0.9, 0.9, 0.95, 0.9}};
+    // LMGs: a slow climb that wanders left.
+    static const RecoilPattern kLmg{{0.0, -0.10, -0.20, -0.25, -0.20, -0.10, 0.0, -0.15, -0.25, -0.15},
+                                    {0.8, 0.85, 0.9, 0.9, 0.9, 0.85, 0.85, 0.85, 0.85, 0.85}};
+    // Everything else (pistols, shotguns, rifles fired one at a time): up, a touch right.
+    static const RecoilPattern kOther{{0.10, 0.15, 0.05, 0.20, 0.10, 0.15, 0.05, 0.20, 0.10, 0.15},
+                                      {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0}};
+    switch (def(id < 0 || id >= WEAPON_COUNT ? 0 : id).style) {
+        case GunStyle::Ak: return kAk;
+        case GunStyle::Carbine: return kAr;
+        case GunStyle::Smg: case GunStyle::MachinePistol: return kSmg;
+        case GunStyle::Lmg: return kLmg;
+        default: return kOther;
+    }
+}
+inline double recoilYawStep(const RecoilPattern& p, int shot) { return p.yaw[shot < 10 ? shot : 6 + (shot - 10) % 4]; }
+inline double recoilPitchStep(const RecoilPattern& p, int shot) { return p.pitch[shot < 10 ? shot : 6 + (shot - 10) % 4]; }
+
 // Seconds to raise the sights from the hip, before attachments (WeaponDef::adsSpeed divides it) (#125): light guns come
 // up fast, heavy ones slowly.
 inline double adsTime(int id) {
