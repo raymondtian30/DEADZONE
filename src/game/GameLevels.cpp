@@ -43,6 +43,7 @@ void Game::adoptLayout(MapLayout& m) {
     soundEvents.clear();
     radioQueue.clear();
     bulletHoles.clear();
+    wrecks.clear();
 }
 
 void Game::stashInto(LevelData& out) {
@@ -89,6 +90,7 @@ void Game::stashInto(LevelData& out) {
     out.grenades = std::move(grenades);
     out.itemDrops = std::move(itemDrops);
     out.bulletHoles = std::move(bulletHoles);
+    out.wrecks = std::move(wrecks);
     out.windowRows = std::move(windowRows_);   // (a moved vector keeps its buffer, so the walls.data() key stays good)
     out.windowRowsKey = windowRowsKey_;
     out.windowRowsSize = windowRowsSize_;
@@ -143,6 +145,7 @@ void Game::restoreFrom(LevelData& in) {
     grenades = std::move(in.grenades);
     itemDrops = std::move(in.itemDrops);
     bulletHoles = std::move(in.bulletHoles);
+    wrecks = std::move(in.wrecks);
     windowRows_ = std::move(in.windowRows);
     windowRowsKey_ = in.windowRowsKey;
     windowRowsSize_ = in.windowRowsSize;

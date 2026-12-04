@@ -104,6 +104,7 @@ void Game::resetRound() {
     particles.clear();
     impacts.clear();
     bulletHoles.clear();
+    wrecks.clear();
     pings.clear();
     soundEvents.clear();
     radioQueue.clear();

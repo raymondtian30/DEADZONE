@@ -2992,15 +2992,23 @@ void Game::destroyWall(int wallIdx) {
             break;
         default: break;
     }
+    // Pieces fly, fall and land (they last a second or two), and the wreck stays on the floor (#170).
     for (int k = 0; k < 22; k++) {
-        const double a = rand.nextDouble() * kPi * 2;
-        const double sp = 60 + rand.nextDouble() * 220;
-        Particle p(cx, cy, std::cos(a) * sp, std::sin(a) * sp, 0.4 + rand.nextDouble() * 0.5,
-                   RGBA(chip.r + rand.nextInt(30) - 15, chip.g + rand.nextInt(30) - 15, chip.b, chip.a),
-                   2 + rand.nextInt(4));
-        p.vz = 0.2 + rand.nextDouble() * 1.3;
-        p.height01 = 0.1 + rand.nextDouble() * 0.3;
+        const double a = fxRand.nextDouble() * kPi * 2;
+        const double sp = 60 + fxRand.nextDouble() * 220;
+        Particle p(cx, cy, std::cos(a) * sp, std::sin(a) * sp, 1.0 + fxRand.nextDouble() * 1.0,
+                   RGBA(chip.r + fxRand.nextInt(30) - 15, chip.g + fxRand.nextInt(30) - 15, chip.b, chip.a),
+                   3 + fxRand.nextInt(5));
+        p.vz = 0.4 + fxRand.nextDouble() * 1.4;
+        p.gravity = 3.5;
+        p.height01 = 0.1 + fxRand.nextDouble() * 0.3;
         particles.push_back(p);
+    }
+    if (mat == WallMat::Crate || mat == WallMat::Cardboard || mat == WallMat::Cooler || mat == WallMat::Barrel
+            || mat == WallMat::Desk) {
+        wrecks.push_back({r, mat, mat == WallMat::Desk && (tint & kTintCabinet) != 0,
+                          static_cast<float>(slopeHeightAt(cx, cy) * WALL_WORLD_HEIGHT),
+                          static_cast<uint32_t>(r.x * 73856093u ^ r.y * 19349663u)});
     }
     emitSound(cx, cy, db, sound::Category::Impact, -1, 0.7);
 

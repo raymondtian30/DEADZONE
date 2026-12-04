@@ -9010,6 +9010,27 @@ TEST(maps_have_breakable_props) {
     CHECK(cardboard > 10 && coolers > 3 && crates > 20 && explosive > 2);
 }
 
+// A destroyed crate leaves its wreck on the floor (drawn, but not in the way), and its pieces fly for a second or more
+// (#170).
+TEST(a_destroyed_crate_leaves_wreckage_that_does_not_block) {
+    GameTest t;
+    t.setMap({{1500, 1500, 60, 60}});
+    t.setProp(4, WallMat::Crate);
+    t.placePlayer(1000, 1800, 0);
+    w3d::MeshData before;
+    t.syncDynamicMeshInto(before);
+    t.particles().clear();
+    t.destroyWallAt(4);
+    CHECK(t.wreckCount() == 1);
+    w3d::MeshData after;
+    t.syncDynamicMeshInto(after);
+    CHECK(after.v.size() > before.v.size());
+    CHECK(t.isFree(1530, 1530, 22));
+    double longest = 0;
+    for (const Particle& p : t.particles()) longest = std::max(longest, p.life);
+    CHECK(longest >= 1.0);
+}
+
 TEST(shooting_a_crate_pocks_it_with_holes_but_never_blows_it_apart) {
     GameTest t;
     placeProp(t, WallMat::Crate, {1700, 1000, 90, 90});
