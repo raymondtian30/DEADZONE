@@ -1326,6 +1326,7 @@ private:
     void damageWallsNear(double x, double y, double radius, double damage);
     // Blast damage to everyone with a line of sight to (x, y), and to props around it.
     void blast(double x, double y, double radius, double damage, const char* cause);
+    void concussPlayer(double x, double y, double radius);   // #155
     void createMuzzleSmoke(double x, double y);
 
     // ---- GameScene.cpp ----
