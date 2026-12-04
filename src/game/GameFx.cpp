@@ -158,7 +158,7 @@ bool Game::spatialize(double x, double y, double volume, double range, float& vo
         // way, and heard from the doorway (#178).
         Vec2 via{};
         double len = 0;
-        if (soundOpening(x, y, via, len)) {
+        if (!offFloorSim && soundOpening(x, y, via, len)) {   // (another floor's doors are not between you)
             if (len > range) {
                 return false;
             }

@@ -66,6 +66,7 @@ void Game::stashInto(LevelData& out) {
     out.baseZone = baseZone;
     out.zoneGrid = std::move(zoneGrid);
     out.chokepoints = std::move(chokepoints);
+    out.clearedSearchSpots = std::move(clearedSearchSpots);
     out.gridW = gridW;
     out.gridH = gridH;
     out.gridStart = std::move(gridStart);
@@ -119,6 +120,7 @@ void Game::restoreFrom(LevelData& in) {
     baseZone = in.baseZone;
     zoneGrid = std::move(in.zoneGrid);
     chokepoints = std::move(in.chokepoints);
+    clearedSearchSpots = std::move(in.clearedSearchSpots);
     gridW = in.gridW;
     gridH = in.gridH;
     gridStart = std::move(in.gridStart);
@@ -298,7 +300,6 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     landDip_ = landdip::Dip();
     landSlowT_ = landSlowLen_ = jumpCooldownT_ = 0;
     climbed = climbedYaw = 0;   // a new floor sets your facing: no recoil owed back on top of it
-    clearedSearchSpots.clear();   // (spots on the floor left behind)
     impacts.clear();
     pings.clear();
     traj.clear();

@@ -468,8 +468,8 @@ bool Game::ambushSpot(const Enemy& enemy, Vec2 threat, Vec2& out, Vec2& watch) {
 // bal::SEARCH_CLEARED_FOR seconds (#180).
 bool Game::searchSpotTaken(const Enemy& enemy, Vec2 p) const {
     for (const Enemy& o : enemies) {
-        if (&o == &enemy || o.dead) {
-            continue;
+        if (&o == &enemy || o.dead || o.tactic != Tactic::Search) {
+            continue;   // (only a mate searching now holds his spots)
         }
         for (size_t k = static_cast<size_t>(std::max(0, o.searchIdx - 1)); k < o.searchPts.size(); ++k) {
             if (dist(o.searchPts[k], p) < bal::SEARCH_SPREAD) {
@@ -525,6 +525,16 @@ void Game::buildSearch(Enemy& enemy, Vec2 center) {
         bool close = cands[i].score < -500;   // (taken by the squad: only if nothing else is left)
         for (const Vec2& q : enemy.searchPts) {
             close = close || dist(q, cands[i].p) < bal::SEARCH_SPREAD;   // his own spots spread out too
+        }
+        if (!close) {
+            enemy.searchPts.push_back(cands[i].p);
+        }
+    }
+    // Too few free spots: fill up with taken ones (better a second look than standing at the centre).
+    for (size_t i = 0; i < cands.size() && static_cast<int>(enemy.searchPts.size()) < bal::SEARCH_POINTS; i++) {
+        bool close = false;
+        for (const Vec2& q : enemy.searchPts) {
+            close = close || dist(q, cands[i].p) < bal::SEARCH_SPREAD;
         }
         if (!close) {
             enemy.searchPts.push_back(cands[i].p);
