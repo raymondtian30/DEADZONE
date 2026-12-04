@@ -1713,6 +1713,8 @@ private:
     bool meleeEquipped = false;   // the melee weapon is in hand (click swings)
     bool medEquipped = false;   // a medkit is in hand (click uses it)
     double gDownT = 0;
+    static bool cookable(int type) { return type == loadout::UTIL_FRAG || type == loadout::UTIL_FLASH; }
+    double cookT() const { return gDown && utilEquipped && cookable(player.utilSel) ? gDownT : 0.0; }   // #166
     double equipAnim = 0;     // 0 gun up .. 1 grenade up
     double sprint01 = 0;      // 0 gun up .. 1 carried low and canted for a sprint (#132)
     double sprintRecoverT = 0;   // seconds until the gun is up out of a sprint and can fire or aim (loadout::sprintToFire)

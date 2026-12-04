@@ -333,11 +333,11 @@ void Game::pressTrigger() {
 
 void Game::releaseTrigger() {
     const bool aiming = gDown && utilEquipped;
+    if (aiming) {
+        throwUtility();   // (before the pin-pulled state is cleared: the throw takes the cooked time with it)
+    }
     gDown = false;
     traj.clear();
-    if (aiming) {
-        throwUtility();
-    }
 }
 
 void Game::selectKey(int slot) {
@@ -635,16 +635,21 @@ void Game::setLoadout(const loadout::Loadout& l) {
 Grenade Game::makeThrown(int type) const {
     const double down = std::min(cfg::PITCH_MAX, std::max(0.0, -player.pitch));   // past 40 degrees down no harder throw
     double power = 1050 + down * 900;   // a hard, long throw
+    const bool under = input.aimHeld;   // aim held: a gentle underhand toss for the room next door (#166)
+    if (under) {
+        power *= bal::UNDERHAND_POWER;
+    }
     double sx = player.x + std::cos(player.angle) * 30;
     double sy = player.y + std::sin(player.angle) * 30;
     if (!isFree(sx, sy, 6)) {
         sx = player.x;
         sy = player.y;
     }
-    Grenade gr(sx, sy, std::cos(player.angle) * power + velX * 0.5, std::sin(player.angle) * power + velY * 0.5,
-               loadout::utilDef(type).fuse);
+    // A frag or flashbang cooks from the moment the pin is pulled: what is left of the fuse goes with it (#166).
+    const double fuse = cookable(type) ? std::max(0.05, loadout::utilDef(type).fuse - cookT()) : loadout::utilDef(type).fuse;
+    Grenade gr(sx, sy, std::cos(player.angle) * power + velX * 0.5, std::sin(player.angle) * power + velY * 0.5, fuse);
     gr.kind = type;
-    gr.vh = 1.5 + down * 1.6;   // more loft, so more time in the air
+    gr.vh = under ? 0.9 + down * 0.6 : 1.5 + down * 1.6;   // more loft, so more time in the air (an underhand toss is flat)
     return gr;
 }
 

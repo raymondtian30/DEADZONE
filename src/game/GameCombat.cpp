@@ -1670,6 +1670,7 @@ void Game::updateGame(double dt) {
         aimLatched = false;
     }
     double adsTarget = (input.aimHeld || aimLatched) && !player.reloading && player.health > 0 && !player.holstered
+            && !utilEquipped && !medEquipped && !meleeEquipped   // (aim with a grenade in hand is the underhand toss, #166)
             && sprintRecoverT <= 0 && swapT <= 0 ? 1 : 0;   // (out of a sprint, or just drawn, the gun has to come up first)
     if (boltCycling() && boltT > 0) {
         adsTarget = 0;   // the eye comes off the scope to work the bolt, and goes back once it is home
@@ -3806,6 +3807,20 @@ void Game::updateViewmodel(double dt) {
     }
     if (gDown) {
         gDownT += dt;
+        // Held too long: the cooked frag or flashbang goes off in your hand (#166).
+        if (utilEquipped && cookable(player.utilSel) && gDownT >= loadout::utilDef(player.utilSel).fuse
+                && player.util[player.utilSel] > 0 && throwT <= 0) {
+            const size_t before = grenades.size();
+            throwUtility();   // (it leaves with the fuse at its end, so it goes off where it is)
+            if (grenades.size() > before) {   // (only the one just thrown)
+                Grenade& g = grenades.back();
+                g.x = player.x;
+                g.y = player.y;
+                g.vx = g.vy = 0;
+                g.vh = 0;
+                g.fuse = 0;
+            }
+        }
     }
     updateTrajectory();
     updateBolt(dt);

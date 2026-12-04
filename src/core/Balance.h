@@ -423,6 +423,7 @@ inline constexpr double CAR_MASK_NEAR = 250, CAR_MASK_FAR = 1100;   // full mask
 inline constexpr double CAR_KNOCK_DECAY = 6;   // how fast a knocked body slides to a stop (per second)
 inline constexpr double GRENADE_FUSE = 2.2;
 inline constexpr double GRENADE_RADIUS = 370;
+inline constexpr double UNDERHAND_POWER = 0.4;   // an underhand toss (aim held as you release) has this share of the throw (#166)
 // Concussion from a blast you live through (#155): felt out to CONCUSS_REACH x its radius, strongest close in; through
 // a wall only CONCUSS_THROUGH_WALL of it. CONCUSS_TIME seconds at full strength.
 inline constexpr double CONCUSS_REACH = 1.5;

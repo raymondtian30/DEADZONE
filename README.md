@@ -81,7 +81,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Key | Action |
 |---|---|
 | WASD / mouse | Move / look (strafing is 85% and backpedalling 65% of forward speed, blended on diagonals) |
-| Left mouse | Fire (with a gun in hand). With a utility in hand: **hold** to aim (the arc shows after a moment), **release** to throw. With a medkit in hand: click to use it |
+| Left mouse | Fire (with a gun in hand). With a utility in hand: **hold** to aim (the arc shows after a moment), **release** to throw. A frag or flashbang **cooks** from the moment you press: its fuse runs in your hand, so a held frag gives soldiers less time to run (hold it past its fuse and it goes off in your hand). Hold aim as you release for an **underhand toss** at 40% strength with a flat arc, for the room right next to you. With a medkit in hand: click to use it |
 | Right mouse | Aim down sights (hold) |
 | B | Aim down sights (toggle): press once to look through the scope or sights, again to lower the gun |
 | T | Check ammo: the gun comes round and the support hand slides the magazine part way out. Brass shows behind its witness holes down to where the rounds end, with the top round at the lips (or the bare orange follower when empty). A revolver shows its cylinder face, a shotgun the shells you can feel. Then you glance down at your rig: a pouch per spare magazine (a magazine top where it is full), your grenades and medkits. About 2.4 s; firing, aiming, a reload or a swap ends it. In HUD REALISTIC it also says a word for the magazine in the gun (FULL, NEARLY FULL, ABOUT HALF, LOW, LAST ROUNDS, EMPTY) and for the spare magazines with rounds in them (NO SPARES, ONE SPARE, A FEW SPARES, PLENTY OF SPARES), never a number; in HUD CLASSIC it says the exact counts. The words are in [src/core/MagWords.h](src/core/MagWords.h) |
@@ -670,7 +670,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.32.0
+version 12.33.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
