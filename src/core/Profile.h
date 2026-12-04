@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <string>
+#include <map>
+#include <utility>
 
 #include "core/Attachments.h"
 #include "core/Cosmetics.h"
@@ -10,6 +12,7 @@
 // Everything that persists between sessions: money and what the player
 // owns and wears. Stored as a tiny text file.
 struct Profile {
+    std::map<std::pair<std::string, int>, int> bestSeconds;
     int money = 0;
     int xp = 0;                   // experience: every point scored adds to it (never below zero)
     int uniform = 0;

@@ -176,12 +176,12 @@ void Game::resetRound() {
         const double groundArea = walled ? static_cast<double>(compound.width) * compound.height : static_cast<double>(mapW) * mapH;
         if (stages.empty()) {
             const double area = groundArea / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
-            spawnEnemies(std::max(bal::ENEMY_COUNT, static_cast<int>(std::lround(bal::ENEMY_COUNT * area))));
+            spawnEnemies(garrisonCount(std::max(bal::ENEMY_COUNT, static_cast<int>(std::lround(bal::ENEMY_COUNT * area)))));
         } else {
             spawnStageEnemies();
         }
         if (walled) {
-            spawnPerimeterGuards(groundArea > 20000000.0 ? 4 : 3);
+            spawnPerimeterGuards(garrisonCount(groundArea > 20000000.0 ? 4 : 3));
         }
         spawnFloorEnemies();
         ensureSafeSpawn();

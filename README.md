@@ -415,6 +415,8 @@ About two seconds after **MISSION COMPLETE**, or a moment after you are killed, 
 
 **Grade.** Out of 100 points. Completing the mission gives 40 (a mission you die in is always a D). Stealth gives up to 30: each time a soldier goes to combat against you costs 8, and once the raid alarm has gone off it gives nothing. Accuracy gives up to 15, full marks from half your shots hitting. Precision gives up to 10: 5 for the share of kills that were headshots (full at half) and 5 for the share the soldier never saw coming. Speed gives up to 5, full at 10 minutes and nothing at 30. With under 10 shots fired, or no kills, those parts count as full. 90 or more is **S**, 75 **A**, 60 **B**, 45 **C**, below that **D**. The grade is fixed when you extract. An **S** pays a $400 bonus and an **A** $200, listed as GRADE BONUS. The numbers are in `src/core/Balance.h` and the function is `prog::gradeMission` in [src/core/Progression.h](src/core/Progression.h).
 
+The Map tab offers Recruit, Regular, Veteran and Realism. Difficulty scales garrison size, enemy damage, reaction, accuracy and hearing. Mission earnings pay 0.75×, 1×, 1.5× and 2× respectively. The debrief shows your difficulty and fastest extraction for that map and level.
+
 **CONTINUE** goes to the main menu, **RETRY** builds a fresh map of the same layout and **NEXT MAP** moves on to the next layout. Esc continues.
 
 The classic HUD reserves room for reload progress so the noise meter stays in place.
@@ -678,7 +680,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.36.1
+version 12.37.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

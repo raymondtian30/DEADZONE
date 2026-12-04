@@ -37,6 +37,7 @@
 #include "gfx/HeldGunMesh.h"
 #include "game/SoldierTypes.h"
 #include "core/Mix.h"
+#include "core/Difficulty.h"
 #include "game/SoundKinds.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
@@ -402,13 +403,18 @@ public:
     void setBackpackBag(inv::Bag& bag);    // ... and hands the changes back
     void settleMission(bool extracted);   // pay the mission's pot into the profile, once (#103)
     // Money earned this mission, into its pot; nothing once the mission is settled (the debrief total stays what was paid on).
-    void earn(int source, int amount) {
-        if (mission_.paid < 0) {
-            mission_.money[source] += amount;
-        }
+    int earn(int source, int amount) {
+        if (mission_.paid >= 0) return 0;
+        const int earned = static_cast<int>(std::lround(amount * diff().reward));
+        mission_.money[source] += earned;
+        return earned;
     }
     int missionPot() const { return mission_.paid >= 0 ? 0 : mission_.moneyTotal(); }   // earned, not yet paid
     bool tryMantle();   // climb onto a ledge or prop ahead instead of jumping (#147)
+    void setDifficulty(int level) { difficulty_ = level >= 0 && level < difficulty::LEVEL_COUNT ? level : difficulty::REGULAR; }   // per mission, from the Map tab (#106)
+    int garrisonCount(int base) const { return static_cast<int>(std::lround(base * diff().garrison)); }
+    int difficultyLevel() const { return difficulty_; }
+    const difficulty::Scales& diff() const { return difficulty::scales(difficulty_); }
     void jump();               // Space
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
@@ -1592,6 +1598,7 @@ private:
         double size;   // 1 = grenade
     };
     std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
+    int difficulty_ = difficulty::REGULAR;
     audiomix::Mixer mixer;                  // ducking and the voice limit (#175)
     double trauma = 0;                 // 0..1 camera shake, dying away (#148): the picture's jolt and roll grow as its square
     void addTrauma(double t) { trauma = std::min(1.0, trauma + t); }

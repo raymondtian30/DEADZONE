@@ -125,11 +125,11 @@ void Game::completeObjective(Objective& o, int reward, const char* radio) {
         return;   // paid once
     }
     o.done = true;
-    earn(prog::MONEY_OBJECTIVE, reward);
+    const int paid = earn(prog::MONEY_OBJECTIVE, reward);
     mission_.objectives++;
     addPoints(bal::XP_OBJECTIVE);
     requestProfileSave();
-    banner = "OBJECTIVE COMPLETE: " + std::string(objective::name(static_cast<objective::Kind>(o.kind))) + "   +$" + std::to_string(reward);
+    banner = "OBJECTIVE COMPLETE: " + std::string(objective::name(static_cast<objective::Kind>(o.kind))) + "   +$" + std::to_string(paid);
     bannerRadio = radio;
     bannerT = 5.0;
 }

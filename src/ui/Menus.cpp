@@ -283,6 +283,7 @@ std::vector<int> group(bool primary) {
 // Time-of-day and weather pills under the map cards.
 namespace {
 constexpr double kPillY = 500, kPillH = 30, kPillW = 78, kPillGap = 8;
+constexpr double kDifficultyY = 538, kDifficultyX = 155;
 constexpr double kTimeX = 112, kWeatherX = 572;
 }
 
@@ -327,6 +328,15 @@ MenuAction MainMenu::updateMapTab(double mx, double my) {
     for (int i = 0; i <= env::WEATHER_COUNT; i++) {
         if (inside(mx, my, kWeatherX + i * (kPillW + kPillGap), kPillY, kPillW, kPillH)) {
             hoverPill_ = 10 + i;
+        }
+    }
+    for (int i = 0; i < difficulty::LEVEL_COUNT; ++i) {
+        if (inside(mx, my, kDifficultyX + i * (kPillW + kPillGap), kDifficultyY, kPillW, kPillH)) {
+            hoverPill_ = 20 + i;
+            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                difficultySel_ = i;
+                return MenuAction::None;
+            }
         }
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hoverPill_ >= 0) {
@@ -1706,12 +1716,12 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     g.setColor(kGold);
     g.drawString("TIME", 60, kPillY + 20);
     g.drawString("WEATHER", 490, kPillY + 20);
-    auto pill = [&](double x, const std::string& label, bool sel, bool hot) {
+    auto pill = [&](double x, const std::string& label, bool sel, bool hot, double y = kPillY) {
         g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hot ? 56 : 26));
-        g.fillRoundRect(x, kPillY, kPillW, kPillH, 15, 15);
+        g.fillRoundRect(x, y, kPillW, kPillH, 15, 15);
         g.setFont(12, true);
         g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
-        centered(g, label, x + kPillW / 2.0, kPillY + 20);
+        centered(g, label, x + kPillW / 2.0, y + 20);
     };
     for (int i = 0; i <= env::TIME_COUNT; i++) {
         pill(kTimeX + i * (kPillW + kPillGap), i == env::TIME_COUNT ? "RANDOM" : env::timeName(i), timeSel_ == i,
@@ -1723,9 +1733,15 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     }
 
     const double bx = 60;
-    const double by = 540;
+    g.setColor(kGold);
+    g.drawString("DIFFICULTY", bx, kDifficultyY + 20);
+    for (int i = 0; i < difficulty::LEVEL_COUNT; ++i) {
+        pill(kDifficultyX + i * (kPillW + kPillGap), difficulty::name(i), difficultySel_ == i,
+             hoverPill_ == 20 + i, kDifficultyY);
+    }
+    const double by = 576;
     const double bw = WIDTH - 120;
-    panel(g, bx, by, bw, 160, 14);
+    panel(g, bx, by, bw, 133, 14);
     g.setFont(14, true);
     g.setColor(kGold);
     g.drawString("BRIEFING", bx + 20, by + 28);
@@ -1736,10 +1752,10 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
         "Walls and doors muffle it; enemies investigate what they hear.",
         "Seen = engaged: they radio squad mates, flank and set ambushes.",
         "Night and fog shorten enemy sight; rain and thunder hide your noise.",
-        "Kills pay $30, +$10 for a headshot, +$5 if they never saw you.",
+        "Harder missions have larger garrisons and pay more per objective.",
     };
     for (int k = 0; k < 5; k++) {
-        g.drawString(brief[k], bx + 20, by + 54 + k * 22);
+        g.drawString(brief[k], bx + 20, by + 47 + k * 19);
     }
     const char* const keys[10][2] = {
         {"WASD / MOUSE", "Move / look"}, {"SHIFT / C", "Sprint / crouch"}, {"LMB / RMB", "Fire / aim"},
@@ -1749,7 +1765,7 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     };
     for (int k = 0; k < 10; k++) {
         double kx = bx + bw * 0.52 + (k / 5) * bw * 0.24;
-        double ky = by + 28 + (k % 5) * 26;
+        double ky = by + 28 + (k % 5) * 23;
         g.setFont(13, true);
         g.setColor(pal::White);
         g.drawString(keys[k][0], kx, ky);
@@ -3060,6 +3076,11 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
     std::string where = "MAP: " + d.map;
     if (d.env.time >= 0 && d.env.time < env::TIME_COUNT && d.env.weather >= 0 && d.env.weather < env::WEATHER_COUNT) {
         where += std::string("   -   ") + env::timeName(d.env.time) + "   -   " + env::weatherName(d.env.weather);
+    }
+    where += std::string("   -   ") + difficulty::name(game.difficultyLevel());
+    const auto best = game.profile().bestSeconds.find({d.map, game.difficultyLevel()});
+    if (best != game.profile().bestSeconds.end()) {
+        where += "   -   BEST " + std::to_string(best->second / 60) + "m " + std::to_string(best->second % 60) + "s";
     }
     centered(g, where, WIDTH / 2.0, kDebY + 90);
     if (!d.won && !d.cause.empty()) {

@@ -91,7 +91,7 @@ double Game::carMaskDb(double x, double y) const {
 }
 
 double Game::hearingThreshold(const Enemy& enemy) const {
-    double t = bal::HEARING_THRESHOLD_DB + enemy.prof().hearingDb;
+    double t = bal::HEARING_THRESHOLD_DB + enemy.prof().hearingDb + diff().hearingDb;   // (#106)
     if (enemy.aw.atLeast(AwareState::Alert)) {
         t -= bal::ALERT_HEARING_BONUS_DB;
     }

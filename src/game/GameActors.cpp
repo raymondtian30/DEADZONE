@@ -369,7 +369,8 @@ void Game::perceive(Enemy& e, double dt) {
         double base = e.tactic == Tactic::Ambush ? bal::REACTION_AMBUSH
                 : alert ? bal::REACTION_ALERT
                 : bal::REACTION_UNAWARE;
-        e.reaction = base * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3) * suppression::enemyReactionScale(e.underFire);
+        e.reaction = base * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3) * suppression::enemyReactionScale(e.underFire)
+                * diff().reaction;   // (#106)
     }
     e.visibleFor += dt;
     e.reaction -= dt;
@@ -1115,12 +1116,13 @@ void Game::updateFacing(Enemy& e, double dt) {
 
 void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     // Sum of uniforms: most rounds near the aim point, a few wide.
-    double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * spread;
+    double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * spread * diff().aimSpread;
     double angle = angleTo(e, target) + err;
     const Vec2 peek = e.peekFrom(e.coverLean);
     Bullet b = Bullet::enemyShot(peek.x + std::cos(angle) * 25, peek.y + std::sin(angle) * 25, angle);
     b.shooter = e.id;
-    b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
+    b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage
+            * diff().enemyDamage;   // (#106)
     if (e.type == EnemyType::Sniper) {
         // A full-power rifle round: fast enough to reach across the map, and through more cover.
         b.speed = 2600;

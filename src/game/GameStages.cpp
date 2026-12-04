@@ -118,8 +118,8 @@ void Game::spawnStageEnemies() {
             }
         }
         const int count = std::max(4, std::min(7, static_cast<int>(static_cast<double>(a.width) * a.height / 1300000.0)));
-        spawnEnemies(count, &a, static_cast<int>(i), true);
-        stageStart[i] = count;
+        spawnEnemies(garrisonCount(count), &a, static_cast<int>(i), true);
+        stageStart[i] = garrisonCount(count);
     }
 }
 
@@ -132,6 +132,11 @@ void Game::settleMission(bool extracted) {
     const int pot = mission_.moneyTotal();
     mission_.kia = !extracted;
     mission_.paid = extracted ? pot : static_cast<int>(std::lround(pot * bal::KIA_PAYOUT_FRAC));
+    if (extracted) {
+        const int seconds = static_cast<int>(aliveTime);
+        auto entry = profile_.bestSeconds.emplace(std::make_pair(mapName, difficulty_), seconds);
+        entry.first->second = std::min(entry.first->second, seconds);
+    }
     profile_.money += mission_.paid;
     requestProfileSave();
 }
@@ -139,8 +144,7 @@ void Game::settleMission(bool extracted) {
 void Game::completeStage(int stage) {
     stageDone[static_cast<size_t>(stage)] = 1;
     const Stage& s = stages[static_cast<size_t>(stage)];
-    const int reward = 150 * (stage + 1);
-    earn(prog::MONEY_STAGES, reward);
+    const int reward = earn(prog::MONEY_STAGES, 150 * (stage + 1));
     addPoints(bal::XP_STAGE * (stage + 1));
     requestProfileSave();
     if (s.gate >= 0) {
