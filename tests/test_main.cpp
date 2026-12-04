@@ -3088,6 +3088,28 @@ TEST(a_nearby_blast_concusses_more_than_a_distant_or_walled_one) {
     CHECK(t.player().concussT == 0.0);
 }
 
+// A soldier hit and still standing jerks away from the shot, his knees give (more for a heavy round), and he springs
+// back within a third of a second (#137).
+TEST(a_hit_soldier_twists_away_from_the_shot_and_recovers) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.addEnemy(1400, 1800, -cfg::kPi / 2, bal::Personality::Cautious);   // facing north: the shot comes from his left
+    t.enemy(0).health = 1000;
+    t.damage(t.enemy(0), 20);
+    const SoldierPose light = t.flinchPose(0);
+    CHECK(std::fabs(light.lean) > 0.3);
+    CHECK(light.crouch > 0.0);
+    t.enemy(0).facing = cfg::kPi / 2;   // facing south: the same shot now comes from his right
+    t.damage(t.enemy(0), 80);
+    const SoldierPose heavy = t.flinchPose(0);
+    CHECK(heavy.lean * light.lean < 0);           // the other way
+    CHECK(heavy.crouch > light.crouch);           // a heavy round drops him more
+    t.run(0.4);
+    const SoldierPose after = t.flinchPose(0);
+    CHECK(after.lean == 0.0 && after.crouch == 0.0);
+}
+
 TEST(a_round_into_a_body_makes_no_sparks_or_wall_flash) {
     GameTest t;
     t.setMap({});
@@ -9955,7 +9977,7 @@ TEST(ogre_sink_gets_each_nearby_soldier_with_its_look_and_rifle) {
 
 // C09c/C09b: a soldier just hit turns white for a moment (legacy pose.flash: the skin), and a body fades out over its
 // last seconds (bal::bodyFade) instead of popping out.
-TEST(ogre_sink_flashes_a_hit_soldier_and_fades_an_old_body) {
+TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     GameTest t;
     t.setMap({}, {}, ZoneType::Street, {0.6f, 1.0f});
     t.placePlayer(1000, 1000, 0);
@@ -9970,9 +9992,7 @@ TEST(ogre_sink_flashes_a_hit_soldier_and_fades_an_old_body) {
     const std::array<float, 18> plain = actors[0].colors;
     t.enemy(0).flash = 0.1;
     actors = t.syncSoldiersInto(mesh);
-    CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);
-    CHECK(plain[15] < 1.0f || plain[16] < 1.0f || plain[17] < 1.0f);
-    CHECK(std::equal(plain.begin(), plain.begin() + 15, actors[0].colors.begin()));   // only the skin
+    CHECK(std::equal(plain.begin(), plain.end(), actors[0].colors.begin()));   // a hit jerks him, no white flash (#137)
     t.enemy(0).flash = 0;
     t.kill(1);
     Enemy& body = t.enemy(1);

@@ -1182,6 +1182,7 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
             hitMarkerKill = false;
             Transit& tr = transits[ti];
             tr.enemy.health -= bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0);
+            flinchEnemy(tr.enemy, bullet.damage, bullet.px - walker.x, bullet.py - walker.y);
             tr.enemy.flash = 0.12;
             if (tr.enemy.health <= 0) {
                 // Down on the flight: he falls where he was, on this floor.
@@ -2669,6 +2670,7 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
             if (!out.dead) {
                 out.health -= 35;   // the fall
                 out.stun = std::max(out.stun, 2.0);
+                flinchEnemy(out, 35, -ca, -sa);
                 out.flash = 0.12;
                 if (out.health <= 0) {
                     killEnemy(e, false);   // (credited here, where the blast was)
@@ -3528,6 +3530,7 @@ void Game::updateProjectiles(double dt) {
         // The ground floor is not run while you are upstairs, but a soldier shot down there from a window still
         // falls, and his hit flash fades.
         for (Enemy& enemy : levels[0].enemies) {
+            enemy.hitT = std::max(0.0, enemy.hitT - dt);
             enemy.flash = std::max(0.0, enemy.flash - dt);
             if (enemy.dead) {
                 enemy.deathT = std::min(13.0, enemy.deathT + dt);

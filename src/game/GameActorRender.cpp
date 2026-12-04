@@ -172,7 +172,8 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     // Soldiers stay readable at night but are clearly dimmer. Distance no longer darkens them: drawSoldier3D fades
     // them into the fog colour like the walls, and darkening as well turned far soldiers into black cut-outs.
     pose.brightness = static_cast<int>(230 * (0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(enemy.x, enemy.y))));
-    pose.flash = enemy.flash > 0;
+    pose.flash = false;   // (a hit shows as a jerk of the body, not a white flash: applyHitFlinch, #137)
+    applyHitFlinch(enemy, pose);
     if (flashlightOn()) {
         const double rel = normAng(std::atan2(enemy.y - cam.y, enemy.x - cam.x) - player.angle);
         pose.brightness = std::min(255, static_cast<int>(pose.brightness * (1.0 + 0.7 * flashlightBoost(rel, distance))));
@@ -203,9 +204,6 @@ void Game::drawOneEnemy(Canvas& g, double distance, int screenX, const Enemy& en
     }
 
     SoldierLook look = lookForEnemy(enemy);
-    if (pose.flash) {
-        look.skin = pal::White;
-    }
 
     if (enemy.dead && settings_.gore && groundTilt->ok && !gpuWorldFrame) {
         // A pool spreading under the body for the first few seconds. (The GPU floor draws the real pool, soft-edged,

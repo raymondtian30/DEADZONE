@@ -494,6 +494,7 @@ void Game::simulateOtherFloors(double dt) {
 void Game::updateTransits(double dt) {
     for (size_t i = 0; i < transits.size();) {
         Transit& t = transits[i];
+        t.enemy.hitT = std::max(0.0, t.enemy.hitT - dt);
         t.t -= dt;
         if (t.t > 0) {
             i++;

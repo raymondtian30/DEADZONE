@@ -152,6 +152,9 @@ struct Enemy {
     double radius = 18;
     double walk;               // walk-cycle phase (rendering)
     double flash = 0;
+    double hitT = 0;          // a hit's jerk, counting down from bal::HIT_FLINCH_TIME (#137)
+    double hitSide = 0;       // ...the way it twists him (-1..1: away from the side the round came from)
+    double hitDip = 0;        // ...how far his knees give (a heavy hit drops him more)
     double muzzleT = 0;
     double wellSeen = 0;    // on another floor: how long the player has been in sight through a stairwell
     double wellShotT = 0;   // ...and the time to the next shot down (or up) it

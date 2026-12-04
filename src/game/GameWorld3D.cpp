@@ -2342,6 +2342,18 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
 // The soldiers a GPU world draws (Game.h). Shared by the legacy GPU renderer and the OGRE sink (C03).
 // reach: legacy's GPU frame stops at 850 and draws farther soldiers as CPU sprites; a sink with no sprites (OGRE)
 // passes the view distance.
+// A hit's jerk on a soldier still standing (#137): the upper body twists away from the shot and the knees give a
+// little, springing back as Enemy::hitT runs out (a quick snap, then an ease back).
+void Game::applyHitFlinch(const Enemy& e, SoldierPose& pose) const {
+    if (e.hitT <= 0 || e.dead) {
+        return;
+    }
+    const double k = e.hitT / bal::HIT_FLINCH_TIME;
+    const double env = k * k * (3.0 - 2.0 * k);
+    pose.lean = std::clamp(pose.lean + e.hitSide * bal::HIT_FLINCH_LEAN * env, -1.0, 1.0);
+    pose.crouch = std::clamp(pose.crouch + e.hitDip * bal::HIT_FLINCH_DIP * env, 0.0, 1.0);
+}
+
 void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dynamic, bool skins, double reach,
                           bool bodies) const {
     // The bind mesh lives on the GPU. Only each soldier's small bone palette changes each frame.
@@ -2354,7 +2366,6 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         // this floor's hills (standZ) are not under him (legacy: lift only when drop == 0).
         const float dz = static_cast<float>(-drop * (kH + 0.5));
         SoldierLook look = lookForEnemy(enemy);
-        if (enemy.flash > 0) look.skin = pal::White;   // C09c: just hit (legacy drawOneEnemy, pose.flash)
         if (enemy.dead) {
             // C04: the body lies where its physics skeleton lies (legacy: drawSoldier3D with ragdollToModel).
             if (bodies && skins && enemy.rag.active) {
@@ -2386,6 +2397,7 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         pose.raise = std::max(enemy.raise, enemy.aw.state == AwareState::Combat ? 1.0 : 0.0);
         pose.muzzle = enemy.muzzleT > 0;
         pose.weapon = static_cast<int>(enemy.type);
+        applyHitFlinch(enemy, pose);   // (a hit jerks him instead of flashing him white, #137)
         if (enemy.surrendered) {   // kneeling, hands up, no rifle
             pose.armed = false;
             pose.handsUp = true;
