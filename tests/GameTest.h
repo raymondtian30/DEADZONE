@@ -942,6 +942,14 @@ struct GameTest {
         game.setLoadout(k);
         game.applyLoadout();
     }
+    void holdUtility(int kind) {   // in hand, ready: a click pulls the pin
+        game.player.utilSel = kind;
+        game.player.util[kind] = std::max(1, game.player.util[kind]);
+        game.player.utilSlot[0] = kind;
+        game.player.utilHeld = 0;
+        game.throwT = 0;
+        game.utilEquipped = true;
+    }
     void throwKind(int kind) {
         game.player.utilSel = kind;
         game.player.util[kind] = std::max(1, game.player.util[kind]);

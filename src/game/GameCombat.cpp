@@ -3803,6 +3803,19 @@ void Game::updateViewmodel(double dt) {
     }
     if (gDown) {
         gDownT += dt;
+        // Held too long: the cooked frag or flashbang goes off in your hand (#166).
+        if (utilEquipped && cookable(player.utilSel) && gDownT >= loadout::utilDef(player.utilSel).fuse
+                && player.util[player.utilSel] > 0 && throwT <= 0) {
+            throwUtility();   // (it leaves with the fuse at its end, so it goes off where it is)
+            if (!grenades.empty()) {
+                Grenade& g = grenades.back();
+                g.x = player.x;
+                g.y = player.y;
+                g.vx = g.vy = 0;
+                g.vh = 0;
+                g.fuse = 0;
+            }
+        }
     }
     updateTrajectory();
     updateBolt(dt);

@@ -847,6 +847,42 @@ TEST(a_gun_switched_to_fires_only_once_it_is_drawn) {
 
 // Soldiers react to a frag only when they notice it, each after his own moment, and get away even from a corner
 // (#171).
+// A frag cooks from the moment the pin is pulled, held too long it goes off in hand, and an underhand toss lands
+// well short of an overhand throw (#166).
+TEST(a_frag_cooks_in_hand_and_an_underhand_toss_lands_short) {
+    auto hold = [](double seconds, bool under, double* fuseLeft, double* hp, double* landedAt) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1800, 0);
+        t.clearAllSoldiers();
+        t.player().util[loadout::UTIL_FRAG] = 1;
+        t.holdUtility(loadout::UTIL_FRAG);
+        InputState in;
+        in.aimHeld = under;
+        in.fireHeld = true;
+        t.game.setInput(in);
+        t.click();
+        t.run(seconds, in);
+        t.release();
+        *fuseLeft = t.grenades().empty() ? -1 : t.grenades()[0].fuse;
+        *landedAt = 0;
+        for (int i = 0; i < 60 && !t.grenades().empty(); ++i) {
+            *landedAt = t.grenades()[0].x - 1000;
+            t.run(1.0 / 60);
+        }
+        t.run(1.0);
+        *hp = t.player().health;
+    };
+    double fuse = 0, hp = 0, far = 0, near = 0, x = 0;
+    hold(1.5, false, &fuse, &hp, &far);
+    CHECK_MSG(fuse > 0.5 && fuse < 0.9, "%.2f s of fuse left after a 1.5 s cook", fuse);
+    hold(2.4, false, &fuse, &hp, &x);
+    CHECK(hp < 100);   // went off in hand
+    hold(0.3, true, &fuse, &hp, &near);
+    hold(0.3, false, &fuse, &hp, &far);
+    CHECK_MSG(near < far * 0.7, "underhand %.0f, overhand %.0f", near, far);
+}
+
 TEST(soldiers_run_from_a_grenade_they_notice_and_escape_corners) {
     auto fled = [](double facing, bool blind) {
         GameTest t;
