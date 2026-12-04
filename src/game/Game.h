@@ -1233,6 +1233,8 @@ private:
     double projScale() const { return focal() * cfg::WALL_WORLD_HEIGHT; }
     void drawThrowHand(Canvas& g) const;
     Vec2 barrelWorld() const;
+    double gunReach() const;   // free room ahead of the gun (0..52)
+    Vec2 barrelProbe(double& reach) const;
     // Height (in walls) gained per world unit of flight along the crosshair line: the centre of the view looks
     // tan(pitch) up, and a wall is WALL_WORLD_HEIGHT units tall.
     double aimSlope() const { return std::tan(player.pitch) / cfg::WALL_WORLD_HEIGHT; }
@@ -1622,6 +1624,7 @@ private:
     double swayX = 0;
     double swayYaw = 0, swayYawV = 0;       // the held gun trailing a turn: a damped spring on its yaw (rad) (#164)
     double swayPitch = 0, swayPitchV = 0;   // ...and on its pitch
+    double gunTuck = 0;                     // 0 free .. 1 pulled back and lowered against a wall (#221)
     double strafeRoll = 0;                  // the gun tilting as you step sideways (rad)
     double swayY = 0;
     double timeNow = 0;

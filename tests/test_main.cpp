@@ -2449,6 +2449,32 @@ TEST(leaning_round_a_corner_lets_the_bullets_through) {
     CHECK(fireFromLean(1));    // leaning out, the round leaves the gun and finds the enemy
 }
 
+// Face to a wall the gun pulls back and drops (no sights), and stepping away brings it back smoothly (#221).
+TEST(the_gun_tucks_back_against_a_wall_and_returns_when_clear) {
+    GameTest t;
+    t.setMap({{1440, 0, 40, 3600}});
+    t.placePlayer(1300, 1800, 0);   // well back from the wall
+    t.run(0.5);
+    CHECK(t.gunTuckNow() < 0.05);
+    const m3::Xform free = t.heldPoseNow();
+    t.placePlayer(1415, 1800, 0);   // face to it
+    InputState aim;
+    aim.aimHeld = true;
+    t.run(0.6, aim);
+    CHECK(t.gunTuckNow() > 0.8);
+    CHECK(t.adsNow() == 0.0);
+    CHECK(t.heldPoseNow().t.z < free.t.z - 0.05);   // drawn back toward you
+    t.placePlayer(1300, 1800, 0);
+    double prev = t.gunTuckNow();
+    bool smooth = true;
+    for (int i = 0; i < 60; ++i) {
+        t.run(1.0 / 60);
+        smooth = smooth && prev - t.gunTuckNow() < 0.3;   // no snap back
+        prev = t.gunTuckNow();
+    }
+    CHECK(smooth && t.gunTuckNow() < 0.05);
+}
+
 TEST(gun_never_starts_a_round_beyond_a_wall_it_is_pressed_against) {
     GameTest t;
     t.setMap({{1440, 0, 40, 3600}});                   // a wall right in front of the gun
