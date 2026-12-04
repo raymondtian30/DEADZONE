@@ -174,6 +174,13 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     pos.y -= 0.22 * swapDip();
     pitch += 0.6 * swapDip();
 
+    // Climbing a ledge: the gun drops out of the way (#147).
+    if (mantleT >= 0 && mantleDur > 0) {
+        const double k = std::sin(std::min(1.0, mantleT / mantleDur) * kPi);
+        pos.y -= 0.12 * k;
+        pitch += 0.35 * k;
+    }
+
     // Against a wall the gun is pulled back and lowered instead of passing through it (#221).
     pos.z -= bal::GUN_TUCK_BACK * gunTuck;
     pos.y -= bal::GUN_TUCK_DROP * gunTuck;

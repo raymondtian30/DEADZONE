@@ -721,7 +721,10 @@ inline constexpr double MIRROR_TAG_TIME = 4.0;       // a soldier stays marked t
 inline constexpr double MIRROR_REFRESH = 0.25;       // while deployed it looks again this often
 // ---- the jump (exact integration, the same at any frame rate) ----
 inline constexpr double JUMP_GRAVITY = 7.0;    // wall heights per second squared
-inline constexpr double JUMP_SPEED = 2.9416;   // apex 0.619 of a wall: what the old 60 FPS step reached (#168)
+inline constexpr double JUMP_SPEED = 1.45;     // apex 0.15 of a wall (about 0.6 m); higher props are climbed (#147)
+inline constexpr double MANTLE_MIN_RISE = 0.14; // props this much over your feet or more are climbed, not jumped
+inline constexpr double MANTLE_TIME = 0.35;     // s to climb onto a ledge, plus...
+inline constexpr double MANTLE_TIME_PER_WALL = 0.6;   // ...this per wall height of rise
 inline constexpr double AIR_ACCEL = 70.0;       // units/s^2: in the air the keys only nudge the take-off velocity (#144)
 inline constexpr double JUMP_TAKEOFF_PUSH = 160.0; // units/s: the push off adds up to this toward the held keys (no more than walking pace)
 inline constexpr double LAND_SLOW_MUL = 0.55;   // just after landing you move at this share of your pace...

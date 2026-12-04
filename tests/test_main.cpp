@@ -7652,12 +7652,40 @@ TEST(no_footsteps_are_heard_in_mid_air) {
     const double phase = t.player().stepAccum;
     const bool side = t.player().alternateStep;
     int frames = 0;
-    while (frames < 30) {   // half a second, well inside the jump
+    while (frames < 15) {   // a quarter second, well inside the jump
         t.run(1.0 / 60, go);
         ++frames;
     }
     CHECK(t.jumpH() > 0);
     CHECK(t.player().stepAccum == phase && t.player().alternateStep == side);
+}
+
+// Up against a prop too tall to jump onto, the jump key climbs it: a moment's mantle, then standing on top; with
+// nothing in reach it is a plain, lower jump (#147).
+TEST(the_jump_key_mantles_onto_a_tall_prop_in_reach) {
+    GameTest t;
+    t.setMap({{1100, 900, 120, 300}}, {}, ZoneType::Street, {0.55f});
+    t.placePlayer(1050, 1000, 0);
+    t.run(0.3);
+    t.jumpKey();
+    double highest = 0;
+    for (int i = 0; i < 90; ++i) {
+        t.run(1.0 / 60);
+        highest = std::max(highest, t.jumpH());
+    }
+    CHECK_MSG(std::fabs(t.jumpH() - 0.55) < 0.01, "standing at %.2f", t.jumpH());
+    CHECK(t.player().x > 1078);   // on top of it, not against its face
+    CHECK(highest < 0.56);        // climbed, not leapt over it
+    GameTest open;
+    open.setMap({});
+    open.placePlayer(1000, 1800, 0);
+    open.jumpKey();
+    double apex = 0;
+    for (int i = 0; i < 60; ++i) {
+        open.run(1.0 / 60);
+        apex = std::max(apex, open.jumpH());
+    }
+    CHECK(apex > 0.14 && apex < 0.16);
 }
 
 TEST(a_jump_lands_on_top_of_low_props_and_you_can_crouch_and_walk_off) {
@@ -16744,8 +16772,8 @@ TEST(a_jump_peaks_at_the_same_height_at_any_frame_rate) {
     };
     const double a20 = apex(20), a60 = apex(60), a240 = apex(240);
     CHECK_MSG(std::fabs(a20 - a240) < 0.005, "apex %.4f at 20 fps, %.4f at 240 fps", a20, a240);
-    CHECK_MSG(std::fabs(a60 - 0.619) < 0.003, "apex %.4f at 60 fps (it was 0.619)", a60);
-    CHECK(a20 + 0.01 > bal::PERCH_MAX);   // the tallest props can still be climbed, even sampled at a coarse step
+    CHECK_MSG(std::fabs(a60 - 0.15) < 0.003, "apex %.4f at 60 fps (0.15 since #147)", a60);
+    CHECK(a20 + 0.01 > bal::MANTLE_MIN_RISE);   // what the jump cannot reach is climbed (#147)
 }
 
 TEST(lean_and_crouch_ease_the_same_at_any_frame_rate_and_unchanged_at_60) {

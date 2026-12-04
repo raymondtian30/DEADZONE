@@ -852,10 +852,62 @@ void Game::updateLoad(double dt) {
     clickSound();
 }
 
+// A ledge or prop just ahead, higher than a step and no higher than bal::PERCH_MAX over your feet, with room to stand
+// on top and nothing taller in the way: start climbing onto it (#147).
+bool Game::tryMantle() {
+    if (mantleT >= 0 || player.crouched) {
+        return false;
+    }
+    const double fx = std::cos(player.angle), fy = std::sin(player.angle);
+    mantleWindow = false;
+    if (levelKind == 1 && curLevel > 0) {
+        const RayHit h = raycast(player.x, player.y, player.angle, 70, 0.05);
+        if (h.idx >= 0 && isWindowWall(h.idx)) {
+            const int pane = paneKey(h.idx, h.hx, h.hy);
+            const double exit = rayBoxExit(player.x, player.y, fx, fy, walls[h.idx]) + 26;
+            const Vec2 landing{player.x + fx * exit, player.y + fy * exit};
+            if (pane >= 0 && paneBroken(pane) && !levelFootprint.contains(landing.x, landing.y)
+                    && floorFree(0, landing.x, landing.y, 22)) {
+                mantleFrom = {player.x, player.y, player.jumpH};
+                mantleTo = {landing.x, landing.y, windows::kLow};
+                mantleWindow = true;
+                mantleDur = bal::MANTLE_TIME + bal::MANTLE_TIME_PER_WALL * windows::kLow;
+                mantleT = 0;
+                velX = velY = 0;
+                playerNoise(46, sound::Category::Footstep, "CLIMB");
+                return true;
+            }
+        }
+    }
+    for (double d : {30.0, 42.0, 56.0, 70.0}) {
+        const double px = player.x + fx * d, py = player.y + fy * d;
+        const double top = supportAt(px, py, 1);
+        const double rise = top - player.jumpH;
+        if (rise < bal::MANTLE_MIN_RISE || top > bal::PERCH_MAX + 1e-6) {   // (lower things are simply jumped)
+            continue;
+        }
+        const float over = static_cast<float>(top + 0.01);
+        if (!isFree(px, py, 22, over) || !isFree((player.x + px) / 2, (player.y + py) / 2, 18, over)) {
+            continue;   // no room on top, or something taller between
+        }
+        mantleFrom = {player.x, player.y, player.jumpH};
+        mantleTo = {px, py, top};
+        mantleDur = bal::MANTLE_TIME + bal::MANTLE_TIME_PER_WALL * rise;
+        mantleT = 0;
+        velX = velY = 0;
+        playerNoise(46, sound::Category::Footstep, "CLIMB");
+        return true;
+    }
+    return false;
+}
+
 void Game::jump() {
     if (player.health <= 0 || player.jumpH > supportAt(player.x, player.y, 22) + 1e-6 || player.jumpV > 0
             || player.crouched || jumpCooldownT_ > 0) {
         return;
+    }
+    if (tryMantle()) {
+        return;   // a ledge or prop within reach: climb onto it instead of jumping (#147)
     }
     player.jumpV = bal::JUMP_SPEED;
     player.jumpH += 0.001;   // from the ground or from the top of a prop
@@ -1467,6 +1519,9 @@ void Game::updateGame(double dt) {
 
     const double oldX = player.x;
     const double oldY = player.y;
+    if (mantleT >= 0) {
+        velX = velY = 0;   // (climbing: the mantle moves you, not the keys)
+    }
     double nextX = player.x + velX * dt;
     double nextY = player.y + velY * dt;
     // In the air you clear anything waist-high or lower: low walls, crates, sandbags.
@@ -1498,7 +1553,7 @@ void Game::updateGame(double dt) {
     }
     // Out of an upper floor's broken window: jumping into the opening (feet up at the sill) carries you out, and
     // you drop a storey to the street (the ground floor takes over; the fall hurts on landing).
-    if (levelKind == 1 && curLevel > 0 && player.jumpH >= windows::kLow - 0.08) {
+    if (mantleT < 0 && levelKind == 1 && curLevel > 0 && player.jumpH >= windows::kLow - 0.08) {
         const double mx = nextX - oldX, my = nextY - oldY, ml = std::hypot(mx, my);
         if (ml > 0.5 && std::hypot(player.x - oldX, player.y - oldY) < ml * 0.5) {
             const double ca = mx / ml, sa = my / ml;
@@ -1520,7 +1575,8 @@ void Game::updateGame(double dt) {
         }
     }
     // The jump itself: a fall ends on the ground or on top of the prop underfoot, and walking off an edge drops you.
-    {
+    // (Not while mantling: the climb carries you, below.)
+    if (mantleT < 0) {
         const double support = supportAt(player.x, player.y, 22);
         eyeStepOffset_ *= std::exp(-14.0 * dt);
         if (player.jumpV == 0 && player.jumpH > support && player.jumpH <= support + bal::STEP_UP + 1e-6) {
@@ -1576,6 +1632,30 @@ void Game::updateGame(double dt) {
                 eyeStepOffset_ = std::max(-bal::STEP_UP, eyeStepOffset_ + player.jumpH - support);
             }
             player.jumpH = support;   // a prop moved under standing feet
+        }
+    } else {
+        // Mantling (#147): up first, then over and onto the top, in the climb's time.
+        mantleT += dt;
+        const double f = std::min(1.0, mantleT / mantleDur);
+        const double up = std::min(1.0, f * 1.6), over = std::max(0.0, (f - 0.3) / 0.7);
+        const double su = up * up * (3 - 2 * up), so = over * over * (3 - 2 * over);
+        player.jumpH = mantleFrom.z + (mantleTo.z - mantleFrom.z) * su;
+        player.x = mantleFrom.x + (mantleTo.x - mantleFrom.x) * so;
+        player.y = mantleFrom.y + (mantleTo.y - mantleFrom.y) * so;
+        player.jumpV = 0;
+        velX = velY = 0;
+        if (f >= 1.0) {
+            mantleT = -1;
+            player.jumpH = mantleTo.z;
+            if (mantleWindow) {
+                switchLevel(0, {player.x, player.y}, true);
+                player.jumpH = 1.0 + windows::kLow;
+                player.fallHurts = true;
+                mantleWindow = false;
+            } else {
+                landDip_.kick(bal::LAND_DIP_MAX * 0.4);
+                playerStepSound(0.7, bal::LAND_STEP_PITCH);
+            }
         }
     }
 
