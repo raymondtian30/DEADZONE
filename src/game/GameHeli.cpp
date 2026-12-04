@@ -874,7 +874,9 @@ void Game::heliShotDown() {
         p.gravity = fire ? 0.0 : 3.0;
         particles.push_back(p);
     }
-    shake = std::max(shake, 8.0);
+    if (std::hypot(heli_.x - player.x, heli_.y - player.y) < 3000) {
+        addTrauma(0.45);
+    }
 }
 
 // Hits the ground: one more explosion, which only hurts what is right under it, and the wreck burns.

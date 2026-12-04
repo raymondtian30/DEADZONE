@@ -128,7 +128,7 @@ void Game::carHits(Car& c) {
             if (wasAlive) {
                 playerHurt(bal::CAR_HIT_DAMAGE * m * m, c.heading + kPi, true);
             }
-            shake = std::max(shake, 9.0);
+            addTrauma(0.5);
             playAt(sfx.doorKick, player.x, player.y, 0.9, 1500, 0.8);
             if (wasAlive && player.health <= 0) {
                 deathCause = "HIT BY A CAR";

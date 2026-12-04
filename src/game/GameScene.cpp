@@ -135,10 +135,8 @@ void Game::renderBackdrop(Canvas& g, double dt) {
 
 void Game::renderScene(Canvas& g) {
     const Affine sceneTransform = g.getTransform();
-    const double shown = shownShake();
-    if (shown > 0) {
-        g.translate(std::sin(timeNow * 91.0) * shown, std::cos(timeNow * 77.0) * shown * 0.8);   // the HUD stays still
-    }
+    const Vec2 shift = shakeOffset();
+    g.translate(shift.x, shift.y);
 
     int horizon = static_cast<int>(cameraHorizon());
     horizon = std::max(-HEIGHT, std::min(HEIGHT * 2, horizon));

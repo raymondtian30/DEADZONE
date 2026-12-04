@@ -111,7 +111,7 @@ void Game::resetRound() {
     smokes.clear();
     itemDrops.clear();
     fireballs.clear();
-    shake = 0;
+    trauma = 0;
     flinch_ = flinch::Punch();
     eyeStepOffset_ = 0;
     landDip_ = landdip::Dip();

@@ -239,7 +239,12 @@ public:
     // Floor paint and zones (W06): this floor's grid with the other floor drawn with it stacked below; sent to sink
     // only when the paint, the zones or the lamps changed since the last send.
     void syncFloorGrids(w3d::WorldMeshSink& sink);
-    void worldView(w3d::View& v) const { fillWorldView(v); }   // the camera and light the world is drawn with
+    void worldView(w3d::View& v) const {
+        fillWorldView(v);
+        const Vec2 shift = shakeOffset();
+        v.cx += shift.x;
+        v.cy += shift.y;
+    }   // the camera and light the world is drawn with
     // C06a: what the GPU first-person pass draws this frame (the gun or the melee weapon in hand), as drawHeldItems
     // would show it: the mesh (rebuilt only when the build changes, C06c), its pose, the viewmodel lens and light,
     // and the aimed muzzle flash (behind the gun, so drawn with it). False when nothing is in hand or in view.
@@ -995,10 +1000,17 @@ private:
     double thirdPersonShoulder() const;
     double viewFov() const;
     double leanRoll() const;
+    Vec2 shakeOffset() const;
     double leanZoom() const;
     // How far the picture is shaken: the shake, scaled by the Camera shake comfort setting (cosmetic only: aim
     // punch and recoil are untouched).
-    double shownShake() const { return shake * settings_.cameraShake; }
+    // How far the picture is shaken (pixels) and rolled (radians) now: smooth noise scaled by the square of the trauma
+    // and by the Camera shake comfort setting (cosmetic only: aim punch and recoil are untouched).
+    double shownShake() const { return trauma * trauma * bal::TRAUMA_PIXELS * settings_.cameraShake; }
+    double shakeRoll() const {
+        return trauma * trauma * bal::TRAUMA_ROLL * settings_.cameraShake
+                * (std::sin(timeNow * 11.3) * 0.6 + std::sin(timeNow * 23.9 + 1.7) * 0.4);
+    }
     // ---- scope lens ----
     // Aiming through a scope draws the scene twice: all round at the normal field of view (so you keep
     // your surroundings), then the zoomed picture inside a round window in the middle.
@@ -1574,7 +1586,8 @@ private:
         double size;   // 1 = grenade
     };
     std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
-    double shake = 0;                  // screen shake amplitude in pixels, dying away
+    double trauma = 0;                 // 0..1 camera shake, dying away (#148): the picture's jolt and roll grow as its square
+    void addTrauma(double t) { trauma = std::min(1.0, trauma + t); }
     void addBlastEffect(double x, double y, double size);
     void spillBlood(double x, double y, double fromX, double fromY, double amount, bool big);   // gore setting
     // Stain the floor cell at a world point (and sometimes a neighbour). Only cells in sight of `from` along the floor
