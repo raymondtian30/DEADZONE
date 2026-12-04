@@ -886,6 +886,7 @@ bool Game::ceilingOverPlayer() const {
 }
 
 bool Game::lineHits(const Bullet& bullet, const Enemy& enemy) const {
+    const Vec2 centre = enemy.peekFrom(enemy.coverLean);
     double ax = bullet.px;
     double ay = bullet.py;
     double dx = bullet.x - ax;
@@ -893,11 +894,11 @@ bool Game::lineHits(const Bullet& bullet, const Enemy& enemy) const {
     double l2 = dx * dx + dy * dy;
     double distance;
     if (l2 == 0) {
-        distance = std::hypot(enemy.x - ax, enemy.y - ay);
+        distance = std::hypot(centre.x - ax, centre.y - ay);
     } else {
-        double t = ((enemy.x - ax) * dx + (enemy.y - ay) * dy) / l2;
+        double t = ((centre.x - ax) * dx + (centre.y - ay) * dy) / l2;
         t = std::max(0.0, std::min(1.0, t));
-        distance = std::hypot(enemy.x - (ax + t * dx), enemy.y - (ay + t * dy));
+        distance = std::hypot(centre.x - (ax + t * dx), centre.y - (ay + t * dy));
     }
     const double flown = std::min(cfg::HIT_FORGIVENESS_MAX, bullet.age * bullet.speed * cfg::HIT_FORGIVENESS_PER_UNIT);
     return distance < enemy.radius + 8 + flown;
@@ -906,11 +907,11 @@ bool Game::lineHits(const Bullet& bullet, const Enemy& enemy) const {
 // Vertical (Y) hit check in crosshair-relative screen space. Uses the same
 // calibrated projection as walls and enemies so a round aimed at the
 // crosshair hits what the crosshair is on.
-bool Game::bulletHitsEnemyY(int bulletScreenY, double distance, double drop) const {
+bool Game::bulletHitsEnemyY(int bulletScreenY, double distance, double drop, double tall) const {
     double horizon = cameraHorizon();
     double wallH = projScale() / std::max(1.0, distance);
     wallH = std::max(24.0, std::min(projCap(), wallH));
-    double projectedHeight = wallH * 0.52;
+    double projectedHeight = wallH * 0.52 * tall;
     int feetY = static_cast<int>(horizon) + static_cast<int>(wallH * (eyeFrac() + drop));
     int bodyH = std::max(24, static_cast<int>(projectedHeight));
     int headR = std::max(9, bodyH / 7);
@@ -925,11 +926,11 @@ bool Game::bulletHitsEnemyY(int bulletScreenY, double distance, double drop) con
 // Rounds fly over cover lower than their height.
 // Is the bullet's screen height inside the soldier model's head (helmet top
 // to chin)? The model is 0.52 of wall height tall, head centred near 0.9 of it.
-bool Game::headshotY(int bulletScreenY, double distance, double drop) const {
+bool Game::headshotY(int bulletScreenY, double distance, double drop, double tall) const {
     double horizon = cameraHorizon();
     double wallH = projScale() / std::max(1.0, distance);
     wallH = std::max(24.0, std::min(projCap(), wallH));
-    double H = wallH * 0.52;
+    double H = wallH * 0.52 * tall;
     double feetY = horizon + wallH * (eyeFrac() + drop);
     return bulletScreenY >= feetY - H * 1.0 - 10 && bulletScreenY <= feetY - H * 0.81;
 }

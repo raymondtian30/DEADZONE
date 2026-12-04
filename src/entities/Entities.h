@@ -152,6 +152,11 @@ struct Enemy {
     double radius = 18;
     double walk;               // walk-cycle phase (rendering)
     double flash = 0;
+    double coverLean = 0;
+    Vec2 peekFrom(double lean) const {
+        return {x - std::sin(facing) * radius * lean, y + std::cos(facing) * radius * lean};
+    }
+    double crouch = 0;        // 0..1 ducked behind low cover (#120)
     double hitT = 0;          // a hit's jerk, counting down from bal::HIT_FLINCH_TIME (#137)
     double hitSide = 0;       // ...the way it twists him (-1..1: away from the side the round came from)
     double hitDip = 0;        // ...how far his knees give (a heavy hit drops him more)
