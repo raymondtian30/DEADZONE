@@ -746,6 +746,8 @@ private:
     // ---- GameFx.cpp: audio ----
     void loadSounds();
     bool searchSpotTaken(const Enemy& enemy, Vec2 p) const;   // a mate is heading there or checked it lately (#180)
+    struct HoleLook { uint32_t rim, pit; w3d::Mat surface; };
+    static HoleLook holeLook(WallMat m);   // a bullet hole's colours by what it is in (#126)
     void applyHitFlinch(const Enemy& e, SoldierPose& pose) const;   // the jerk of a hit on his pose (#137)
     bool soundOpening(double x, double y, Vec2& via, double& len) const;   // an open way round for a walled-off sound
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
@@ -1618,7 +1620,10 @@ private:
         float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
         int wall;
         bool blood = false;      // a blood splatter (gore setting), not a bullet hole
+        WallMat mat = WallMat::Concrete;   // what it is in: the decal's colours (#126)
     };
+    void storeBulletHole(const BulletHole& h);
+    void addGroundDivot(double x, double y, double height);
     std::vector<BulletHole> bulletHoles;   // drawn on the 3D world, oldest first (the oldest away from you is dropped)
     double gait = 0;   // the third-person body's leg phase (see gaitRate)
     double bobX = 0;

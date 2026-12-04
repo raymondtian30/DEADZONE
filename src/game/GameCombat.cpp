@@ -2916,6 +2916,20 @@ void Game::addBulletHole(double x, double y, double height01, int wall, bool blo
     h.z = static_cast<float>(z);
     h.wall = best;
     h.blood = blood;
+    h.mat = mat;
+    storeBulletHole(h);
+}
+
+void Game::addGroundDivot(double x, double y, double height) {
+    BulletHole h{};
+    h.wall = -1;
+    h.x = static_cast<float>(x);
+    h.y = static_cast<float>(y);
+    h.z = static_cast<float>(height * WALL_WORLD_HEIGHT + 0.35);
+    storeBulletHole(h);
+}
+
+void Game::storeBulletHole(const BulletHole& h) {
     if (bulletHoles.size() >= 400) {
         // Full: drop the oldest hole well away from you (enemy fire fills the list fast; the cover you hide behind
         // keeps its marks, and a group of shots on a far wall keeps its newest); if all are near, the oldest.
@@ -3134,7 +3148,15 @@ void Game::updateProjectiles(double dt) {
             }
         }
         const int well = wellAt(bullet.x, bullet.y);
-        if (enterWell == 0) {
+        const double ground = slopeHeightAt(bullet.x, bullet.y);
+        // (0.05: the skim height a round is otherwise held at over the floor; going down past it, it meets the floor.)
+        const bool strikesFloor = enterWell == 0 && !overGround && well >= 0 && climb < 0 && bullet.height01 <= ground + 0.05;
+        if (strikesFloor) {
+            const double fraction = std::clamp((ground - h0) / climb, 0.0, 1.0);
+            bullet.x = bullet.px + fraction * (bullet.x - bullet.px);
+            bullet.y = bullet.py + fraction * (bullet.y - bullet.py);
+            bullet.height01 = ground;
+        } else if (enterWell == 0) {
             bullet.height01 = std::max(overGround || well < 0 ? -1.2 : 0.05, std::min(1.2, bullet.height01));
         }
 
@@ -3330,6 +3352,10 @@ void Game::updateProjectiles(double dt) {
                 continue;   // into the ceiling
             }
         }
+        if (!hit && !path.stopped && strikesFloor) {
+            addGroundDivot(bullet.x, bullet.y, ground);
+            continue;
+        }
         if (!hit && path.stopped) {
             if (!bullet.flashed) {
                 Impact wallImpact(bullet.x, bullet.y);
@@ -3362,6 +3388,7 @@ void Game::updateProjectiles(double dt) {
         bullet.height01 += bullet.vVel * dt;
         if (bullet.height01 <= bullet.groundH) {
             // Into the ground (a miss fired down a hill, or down from a window): it stops there.
+            if (bullet.groundH == 0) addGroundDivot(bullet.x, bullet.y, slopeHeightAt(bullet.x, bullet.y));
             Impact dirt(bullet.x, bullet.y);
             dirt.height01 = 0.02;
             impacts.push_back(dirt);

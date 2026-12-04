@@ -811,6 +811,7 @@ struct GameTest {
     double& bloomRef() { return game.bloom; }
     double swapLeft() const { return game.swapT; }
     int pot() const { return game.missionPot(); }
+    static Game::HoleLook holeLook(WallMat m) { return Game::holeLook(m); }
     SoldierPose flinchPose(size_t i) const { SoldierPose p; game.applyHitFlinch(game.enemies[i], p); return p; }
     double gunTuckNow() const { return game.gunTuck; }
     void buildSearchFor(size_t i, Vec2 c) { game.buildSearch(game.enemies[i], c); }
