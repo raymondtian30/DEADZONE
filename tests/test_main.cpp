@@ -2953,6 +2953,25 @@ TEST(a_bullet_hole_goes_on_the_wall_the_round_struck) {
 
 // Debris by material (#121): metal sparks and raises no dust, stone chips and leaves a dust puff, and it sprays back
 // toward the shooter, not into the wall.
+// A round into a soldier throws a cloth puff, never sparks, and leaves no wall-style flash (#123).
+TEST(a_round_into_a_body_makes_no_sparks_or_wall_flash) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1200, 1000, 0);
+    t.addEnemy(1700, 1000, cfg::kPi, bal::Personality::Cautious);
+    t.enemy(0).health = 1000;
+    t.enemy(0).stun = 1000;
+    t.particles().clear();
+    t.impacts().clear();
+    t.shoot();
+    t.run(0.2);
+    CHECK(t.enemy(0).health < 1000);
+    for (const Particle& p : t.particles()) {
+        CHECK(!(p.color.r > 220 && p.color.g > 150 && p.color.b < 170));   // nothing yellow-orange
+    }
+    CHECK(t.impacts().empty());
+}
+
 TEST(impacts_throw_sparks_from_metal_and_dust_from_stone) {
     GameTest t;
     t.setMap({{1500, 600, 60, 800}, {1700, 600, 60, 800}});
