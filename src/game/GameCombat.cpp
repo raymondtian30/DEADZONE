@@ -1115,6 +1115,19 @@ double Game::reloadDip() const {
 // pulled back from whatever the gun is pressed against so a round never
 // starts on the far side of a wall.
 Vec2 Game::barrelWorld() const {
+    double reach = 0;
+    return barrelProbe(reach);
+}
+
+// How far the gun has free room ahead (0..52 units, at muzzle height from beside the eye): the same probe places the
+// round's origin and pulls the drawn gun back against a wall (#221), so the two never disagree.
+double Game::gunReach() const {
+    double reach = 0;
+    barrelProbe(reach);
+    return reach;
+}
+
+Vec2 Game::barrelProbe(double& reachOut) const {
     double ox = player.x + leanEyeX();
     double oy = player.y + leanEyeY();
     if (!isFree(ox, oy, 22, footClear())) {
@@ -1130,6 +1143,7 @@ Vec2 Game::barrelWorld() const {
     const double sy = oy + sideY;
     // Free run ahead of the gun at muzzle height.
     const double reach = raycast(sx, sy, player.angle, 52, 0.47).dist;
+    reachOut = std::max(0.0, std::min(52.0, reach));
     const double fwd = std::max(0.0, std::min(52.0, reach - 6)) * std::cos(player.pitch);   // pointing down, the muzzle is not out ahead
     return {sx + std::cos(player.angle) * fwd, sy + std::sin(player.angle) * fwd};
 }
@@ -1672,7 +1686,7 @@ void Game::updateGame(double dt) {
         aimLatched = false;
     }
     double adsTarget = (input.aimHeld || aimLatched) && !player.reloading && player.health > 0 && !player.holstered
-            && sprintRecoverT <= 0 && swapT <= 0 ? 1 : 0;   // (out of a sprint, or just drawn, the gun has to come up first)
+            && sprintRecoverT <= 0 && swapT <= 0 && gunTuck < 0.6 ? 1 : 0;   // (tucked against a wall: no sights)   // (out of a sprint, or just drawn, the gun has to come up first)
     if (boltCycling() && boltT > 0) {
         adsTarget = 0;   // the eye comes off the scope to work the bolt, and goes back once it is home
     }
@@ -3876,6 +3890,11 @@ void Game::updateViewmodel(double dt) {
     bobY = dip * dip * 5 * amplitude;   // (cos^2, not |cos|: no sharp turn at the top of the stride)
     swayX *= 1 - ease60(dt, 6);
     swayY *= 1 - ease60(dt, 6);
+    {
+        // Muzzle against a wall: the gun comes back and down, quickly in, more slowly out (#221).
+        const double want = std::clamp(1.0 - (gunReach() - bal::GUN_TUCK_CLEAR) / (52.0 - bal::GUN_TUCK_CLEAR), 0.0, 1.0);
+        gunTuck += (want - gunTuck) * ease60(dt, want > gunTuck ? 18.0 : 7.0);
+    }
     {
         // The spring that brings a trailing gun back (semi-implicit: stable at the sub-step sizes used).
         const double k = bal::GUN_SWAY_SPRING, c = 2.0 * bal::GUN_SWAY_DAMP * std::sqrt(k);

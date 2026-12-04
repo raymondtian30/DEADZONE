@@ -174,6 +174,11 @@ m3::Xform Game::viewmodelPose(const gunmodel::Result& gun) const {
     pos.y -= 0.22 * swapDip();
     pitch += 0.6 * swapDip();
 
+    // Against a wall the gun is pulled back and lowered instead of passing through it (#221).
+    pos.z -= bal::GUN_TUCK_BACK * gunTuck;
+    pos.y -= bal::GUN_TUCK_DROP * gunTuck;
+    roll += bal::GUN_TUCK_ROLL * gunTuck;
+
     // Sprinting: the gun is carried low and canted (#132).
     {
         const double s = sprint01 * (1.0 - a);
