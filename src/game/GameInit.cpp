@@ -143,6 +143,7 @@ void Game::resetRound() {
     equipAnim = 0;
     sprint01 = sprintRecoverT = swapT = swapTotal = 0;
     swayYaw = swayYawV = swayPitch = swayPitchV = strafeRoll = 0;
+    clearedSearchSpots.clear();
     sprintShotQueued = queuedSpace = false;
     aliveTime = 0;
     fadeIn = 1.0;

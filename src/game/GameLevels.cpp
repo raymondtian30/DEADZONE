@@ -298,6 +298,7 @@ void Game::switchLevel(int to, Vec2 arrive, bool seamless) {
     landDip_ = landdip::Dip();
     landSlowT_ = landSlowLen_ = jumpCooldownT_ = 0;
     climbed = climbedYaw = 0;   // a new floor sets your facing: no recoil owed back on top of it
+    clearedSearchSpots.clear();   // (spots on the floor left behind)
     impacts.clear();
     pings.clear();
     traj.clear();

@@ -745,6 +745,7 @@ private:
 
     // ---- GameFx.cpp: audio ----
     void loadSounds();
+    bool searchSpotTaken(const Enemy& enemy, Vec2 p) const;   // a mate is heading there or checked it lately (#180)
     bool soundOpening(double x, double y, Vec2& via, double& len) const;   // an open way round for a walled-off sound
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
                     bool& muffled) const;
@@ -1541,6 +1542,7 @@ private:
     std::vector<Zone> zones;
     ZoneType baseZone = ZoneType::Street;
     std::vector<uint8_t> zoneGrid;  // ZoneType per GRID_CELL cell
+    std::vector<std::pair<Vec2, double>> clearedSearchSpots;   // spots the squad checked, and when (#180)
     std::vector<Vec2> chokepoints;
     Vec2 levelSpawn;
     // The walled compound inside the open country (MapLayout::compound); empty on a hand-built map.

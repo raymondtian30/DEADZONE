@@ -725,6 +725,9 @@ void Game::thinkAlert(Enemy& e) {
             return;
         }
     }
+    if (e.searchIdx > 0) {   // the spot he has just been to is checked: the squad need not look there again (#180)
+        clearedSearchSpots.push_back({e.searchPts[static_cast<size_t>(e.searchIdx - 1)], timeNow});
+    }
     // Nobody sprints at a noise: a search is a walk (cautious types creep) and only a sight makes them run.
     const bool brisk = e.personality == bal::Personality::Aggressive || dist(self, e.searchPts[e.searchIdx]) > 700;
     setGoal(e, e.searchPts[e.searchIdx], brisk ? 3 : 2);

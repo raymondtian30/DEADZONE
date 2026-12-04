@@ -464,7 +464,32 @@ bool Game::ambushSpot(const Enemy& enemy, Vec2 threat, Vec2& out, Vec2& watch) {
 
 // Search pattern round a last known position: favour spots hidden from it
 // (behind corners, in side rooms) because that is where someone would go.
+// A spot within bal::SEARCH_SPREAD of where a squad mate is still going to look, or of one checked in the last
+// bal::SEARCH_CLEARED_FOR seconds (#180).
+bool Game::searchSpotTaken(const Enemy& enemy, Vec2 p) const {
+    for (const Enemy& o : enemies) {
+        if (&o == &enemy || o.dead) {
+            continue;
+        }
+        for (size_t k = static_cast<size_t>(std::max(0, o.searchIdx - 1)); k < o.searchPts.size(); ++k) {
+            if (dist(o.searchPts[k], p) < bal::SEARCH_SPREAD) {
+                return true;
+            }
+        }
+    }
+    for (const auto& c : clearedSearchSpots) {
+        if (timeNow - c.second < bal::SEARCH_CLEARED_FOR && dist(c.first, p) < bal::SEARCH_SPREAD) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Game::buildSearch(Enemy& enemy, Vec2 center) {
+    // Old checks fall out of the squad's memory.
+    clearedSearchSpots.erase(std::remove_if(clearedSearchSpots.begin(), clearedSearchSpots.end(),
+                                            [&](const std::pair<Vec2, double>& c) { return timeNow - c.second > bal::SEARCH_CLEARED_FOR; }),
+                             clearedSearchSpots.end());
     struct Cand {
         double score;
         Vec2 p;
@@ -479,6 +504,11 @@ void Game::buildSearch(Enemy& enemy, Vec2 center) {
         if (!los(center.x, center.y, p.x, p.y)) {
             score += 200;
         }
+        // The squad shares the search (#180): a spot a mate is already heading for, or checked a moment ago, is
+        // left alone.
+        if (searchSpotTaken(enemy, p)) {
+            score -= 1000;
+        }
         cands.push_back({score, p});
     }
     // Now and then a hilltop near the search: a look round from up there.
@@ -492,7 +522,13 @@ void Game::buildSearch(Enemy& enemy, Vec2 center) {
     enemy.searchPts.clear();
     enemy.searchPts.push_back(center);
     for (size_t i = 0; i < cands.size() && static_cast<int>(enemy.searchPts.size()) < bal::SEARCH_POINTS; i++) {
-        enemy.searchPts.push_back(cands[i].p);
+        bool close = cands[i].score < -500;   // (taken by the squad: only if nothing else is left)
+        for (const Vec2& q : enemy.searchPts) {
+            close = close || dist(q, cands[i].p) < bal::SEARCH_SPREAD;   // his own spots spread out too
+        }
+        if (!close) {
+            enemy.searchPts.push_back(cands[i].p);
+        }
     }
     // Visit in nearest-neighbour order after the centre.
     for (size_t i = 1; i + 1 < enemy.searchPts.size(); i++) {

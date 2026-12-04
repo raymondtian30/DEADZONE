@@ -516,6 +516,8 @@ Enemies move through four awareness states. Each step down takes time: they stay
 3. **Alert:** know something is wrong but not where you are. A heard shot or radio call sends the **nearest two** soldiers (a pair) to check the spot at a walk; everyone else **holds**: they take a concealed position covering a doorway or lane toward it, and sentries stay on their post. Nobody sprints at a noise and nobody fires without seeing you. They react faster and see wider and further. A holder is not left sitting: if nobody else is going after the alarm (the pair is dead or never came) or after about 18 seconds, it searches instead.
 4. **Combat:** identified by sight (never through walls). They shout and **radio up to three squad mates within about 13 m** with a rough last-known position (not your live one): the two nearest go and look, the rest hold angles. Only soldiers who have actually identified you fire. They keep moving, take cover (no more than two press you in the open at once), lay suppressive fire on the corner you vanished behind (only if they saw you go there), then close in on your last known position carefully, **two at a time**, while the others cover. Searches and holds wear off gradually and they drift back to their posts.
 
+**Searches are shared.** Soldiers searching for you split the ground between them: a spot a squad mate is already heading for, or checked in the last minute, is left for the next one, and each man's own spots are spread apart.
+
 **Grenades have to be noticed.** A soldier runs from a frag only if he sees it land (in his view, or right beside him) or hears it bounce close by, and each takes his own moment (0.2 to 0.6 s) to react; a soldier with his back to a grenade that lands quietly, or one still blinded by a flashbang, does not run. He runs straight to a spot farther from it, out of its sight if he can, never past it; cornered with it between him and the way out, he holds where he is.
 
 **Cover is cover.** A soldier taking cover picks a spot with the wall or prop between him and you, at its edge where he can lean out to fire, rather than a spot against the wrong side of a wall out in the open.
@@ -670,7 +672,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.33.1
+version 12.33.2
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
