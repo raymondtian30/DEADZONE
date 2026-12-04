@@ -625,7 +625,8 @@ void Game::setSettings(const settings::Settings& s) {
 void Game::applyAudioSettings() {
     const double deaf = 1.0 - 0.8 * std::min(1.0, player.deafT / 1.5);
     audio.setMasterVolume(static_cast<float>(settings_.masterVolume * deaf));
-    audio.setRainVolume(static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume * rainMuffle()));
+    audio.setRainVolume(static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume * rainMuffle()
+                                           * mixer.ambienceGain()));   // (ducked under gunfire and blasts, #175)
 }
 
 // Takes effect on the next deployment (new map / restart).

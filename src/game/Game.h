@@ -36,6 +36,7 @@
 #include "game/HeliMesh.h"
 #include "gfx/HeldGunMesh.h"
 #include "game/SoldierTypes.h"
+#include "core/Mix.h"
 #include "game/SoundKinds.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
@@ -761,7 +762,7 @@ private:
     bool soundOpening(double x, double y, Vec2& via, double& len) const;   // an open way round for a walled-off sound
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
                     bool& muffled) const;
-    void playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
+    bool playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
     void playLocal(SampleId id, double volume, double pitch = 1.0);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
@@ -1591,6 +1592,7 @@ private:
         double size;   // 1 = grenade
     };
     std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
+    audiomix::Mixer mixer;                  // ducking and the voice limit (#175)
     double trauma = 0;                 // 0..1 camera shake, dying away (#148): the picture's jolt and roll grow as its square
     void addTrauma(double t) { trauma = std::min(1.0, trauma + t); }
     void addBlastEffect(double x, double y, double size);

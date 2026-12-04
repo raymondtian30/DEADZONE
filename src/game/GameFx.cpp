@@ -182,37 +182,42 @@ bool Game::spatialize(double x, double y, double volume, double range, float& vo
     return true;
 }
 
-void Game::playAt(SampleId id, double x, double y, double volume, double range, double pitch) {
+bool Game::playAt(SampleId id, double x, double y, double volume, double range, double pitch) {
     float vol, pan, pf = static_cast<float>(pitch);
     bool muffled = false;
     if (audio.valid(id) && spatialize(x, y, volume, range, vol, pan, pf, muffled)) {
+        vol = static_cast<float>(vol * mixer.admit(timeNow));   // a pile-up of voices is turned down (#175)
         if (suppression::muffles(suppressionLevel) && id != sfx.bulletWhiz) {   // ears ringing: the world comes through dull
             muffled = true;
             vol = static_cast<float>(vol * bal::SUPPRESS_MUFFLE_VOLUME);
         }
         audio.play(id, vol, pan, pf, muffled);
+        return vol > 0;
     }
+    return false;
 }
 
 void Game::playLocal(SampleId id, double volume, double pitch) {
-    audio.play(id, static_cast<float>(volume), 0.0f, static_cast<float>(pitch));
+    audio.play(id, static_cast<float>(volume * mixer.admit(timeNow)), 0.0f, static_cast<float>(pitch));
 }
 
 // The report of whatever the player is holding. Suppressed shots use the
 // soft sample; everything else picks the sample of its weapon class.
 void Game::gunSound() {
+    const double gain = bal::GUNSHOT_VOLUME * mixer.weaponsGain();
+    mixer.duckAmbience(0.5);   // your own shot drowns the rain for a moment (#175)
     using loadout::Report;
     const loadout::WeaponDef& wd = wdef();
     const double jitter = fxRand.nextDouble() * 0.06;
     // Synthesised report: the sample set of this weapon class, with the reverb of where you stand.
     const GunClass cls = gunClassFor(wd.report, wd.style, suppressedNow());
     const double classVol = cls == GunClass::Pistol || cls == GunClass::Smg ? 0.85 : cls == GunClass::SuppRifle || cls == GunClass::SuppPistol ? 0.9 : 1.0;
-    if (gunReport(cls, player.x, player.y, false, classVol * bal::GUNSHOT_VOLUME, 0.97 + jitter, false)) {
+    if (gunReport(cls, player.x, player.y, false, classVol * gain, 0.97 + jitter, false)) {
         return;
     }
     if (suppressedNow() && audio.valid(sfx.suppressed)) {
         double pitch = wd.report == Report::Sniper ? 0.8 : wd.report == Report::Smg ? 1.15 : 0.95;
-        playLocal(sfx.suppressed, 0.75 * bal::GUNSHOT_VOLUME, pitch + jitter);
+        playLocal(sfx.suppressed, 0.75 * gain, pitch + jitter);
         return;
     }
     SampleId id = -1;
@@ -228,13 +233,13 @@ void Game::gunSound() {
         case Report::Revolver: id = sfx.revolver; pitch = 0.98; break;
     }
     if (audio.valid(id)) {
-        playLocal(id, vol * bal::GUNSHOT_VOLUME, pitch + jitter);
+        playLocal(id, vol * gain, pitch + jitter);
         return;
     }
     // Synthesized fallback when the sample is missing.
-    audio.playTone(52 + fxRand.nextDouble() * 12, 155, 1.0 * bal::GUNSHOT_VOLUME);
-    audio.playTone(1800 + fxRand.nextDouble() * 500, 30, 0.58 * bal::GUNSHOT_VOLUME, 8);
-    audio.playTone(320 + fxRand.nextDouble() * 80, 95, 0.22 * bal::GUNSHOT_VOLUME, 8);
+    audio.playTone(52 + fxRand.nextDouble() * 12, 155, 1.0 * gain);
+    audio.playTone(1800 + fxRand.nextDouble() * 500, 30, 0.58 * gain, 8);
+    audio.playTone(320 + fxRand.nextDouble() * 80, 95, 0.22 * gain, 8);
 }
 
 // Plays one random variant of a gun class: the room set when the shooter stands indoors, the open-air set
@@ -304,18 +309,19 @@ void Game::lockSound(bool opened) {
 // Enemy gunfire: the full report up close, the muffled long-distance
 // sample far away or behind walls.
 void Game::enemyShotSound(const Enemy& enemy) {
+    const double gain = bal::GUNSHOT_VOLUME * mixer.weaponsGain();
     double d = std::hypot(enemy.x - player.x, enemy.y - player.y);
     bool far = d > bal::FAR_GUNFIRE_AT || !los(player.x, player.y, enemy.x, enemy.y);
-    if (gunReport(gunClassForEnemy(enemy.type), enemy.x, enemy.y, true, (far ? 0.95 : 0.8) * bal::GUNSHOT_VOLUME,
+    if (gunReport(gunClassForEnemy(enemy.type), enemy.x, enemy.y, true, (far ? 0.95 : 0.8) * gain,
                   0.94 + fxRand.nextDouble() * 0.12, far)) {
         return;
     }
     SampleId id = far && audio.valid(sfx.rifleFar) ? sfx.rifleFar : sfx.rifle;
     if (!audio.valid(id)) {
-        audio.playTone(105 + fxRand.nextDouble() * 20, 95, 0.25 * std::max(0.1, 1 - d / 3000));
+        audio.playTone(105 + fxRand.nextDouble() * 20, 95, mixer.weaponsGain() * 0.25 * std::max(0.1, 1 - d / 3000));
         return;
     }
-    playAt(id, enemy.x, enemy.y, (far ? 0.95 : 0.8) * bal::GUNSHOT_VOLUME, bal::GUNFIRE_RANGE, 0.9 + fxRand.nextDouble() * 0.12);
+    playAt(id, enemy.x, enemy.y, (far ? 0.95 : 0.8) * gain, bal::GUNFIRE_RANGE, 0.9 + fxRand.nextDouble() * 0.12);
 }
 
 void Game::clickSound() {
@@ -448,7 +454,9 @@ void Game::enemyVoice(Enemy& enemy, Voice line, bool force) {
     enemy.voiceCd = bal::VOICE_COOLDOWN * (0.8 + rand.nextDouble() * 0.5);
     voiceGlobalCd = bal::VOICE_GLOBAL_GAP;
     const double pitch = 0.9 + 0.06 * (enemy.id % 4);
-    playAt(sfx.voice[static_cast<int>(line)], enemy.x, enemy.y, 0.95, 1800, pitch);
+    if (playAt(sfx.voice[static_cast<int>(line)], enemy.x, enemy.y, 0.95, 1800, pitch)) {
+        mixer.duckWeapons(0.6);
+    }
 }
 
 // Squelch + filtered voice from a receiving enemy's radio: you can hear
@@ -468,6 +476,7 @@ void Game::radioChatter(const Enemy& receiver, Voice line) {
 }
 
 void Game::explosionSound(double x, double y) {
+    mixer.duckAmbience(std::max(0.0, 1.0 - std::hypot(x - player.x, y - player.y) / 2000.0));   // (#175)
     if (audio.valid(sfx.explosion)) {
         playAt(sfx.explosion, x, y, 1.0, 6000, 0.9 + fxRand.nextDouble() * 0.15);
         return;

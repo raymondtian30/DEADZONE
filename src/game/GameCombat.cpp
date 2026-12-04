@@ -2504,6 +2504,7 @@ void Game::updateFlashEffects(double dt) {
     player.blindT = std::max(0.0, player.blindT - dt);
     player.deafT = std::max(0.0, player.deafT - dt);
     player.concussT = std::max(0.0, player.concussT - dt);
+    mixer.update(dt);
     applyAudioSettings();
 }
 
