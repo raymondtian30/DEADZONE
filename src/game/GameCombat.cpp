@@ -462,8 +462,15 @@ void Game::shootOne() {
     const double stance = (player.crouched ? 0.8 : 1.0) * (1.0 - ads01 * 0.25);
     const double ramp = 1.0 + std::min(0.7, (burstShots - 1) * 0.06);
     recoil = std::min(22.0, recoil + wd.recoil * kick * stance * ramp);
-    recoilPitch = std::min(0.08, recoilPitch + wd.recoilPitch * kick * stance * ramp);
-    recoilYawV += (rand.nextDouble() - 0.5 + 0.35 * std::sin(burstShots * 0.8)) * wd.recoilPitch * 1.1 * stance * ramp;
+    // The gun's own pattern, round by round through the burst (#118), with a little noise on top.
+    {
+        const loadout::RecoilPattern& pat = loadout::recoilPattern(player.slotWeapon[player.weapon]);
+        const int shot = burstShots - 1;
+        const double noise = (rand.nextDouble() - 0.5) * 2.0 * bal::RECOIL_NOISE;
+        recoilPitch = std::min(0.08, recoilPitch + wd.recoilPitch * loadout::recoilPitchStep(pat, shot) * (1.0 + noise * 0.5)
+                                                       * kick * stance * ramp);
+        recoilYawV += (loadout::recoilYawStep(pat, shot) + noise) * wd.recoilPitch * bal::RECOIL_YAW_SCALE * stance * ramp;
+    }
     slideKick = 1.0;
     if (boltAction()) {
         // The case stays in the chamber until the bolt is drawn back (updateBolt throws it out then).
