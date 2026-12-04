@@ -2312,6 +2312,7 @@ void Game::breachBlast(const Grenade& gr) {
             deathCause = "CAUGHT IN YOUR OWN BREACH CHARGE";
         }
     }
+    concussPlayer(cx, cy, bal::BREACH_RADIUS);
     const double recoilK = std::max(0.0, 1 - pd / 1500);
     recoil = std::min(14.0, recoil + 8 * recoilK);
     recoilPitch = std::min(0.05, recoilPitch + 0.02 * recoilK);
@@ -2405,6 +2406,7 @@ void Game::flashbangAt(double x, double y) {
 void Game::updateFlashEffects(double dt) {
     player.blindT = std::max(0.0, player.blindT - dt);
     player.deafT = std::max(0.0, player.deafT - dt);
+    player.concussT = std::max(0.0, player.concussT - dt);
     applyAudioSettings();
 }
 
@@ -2589,6 +2591,22 @@ void Game::explode(double x, double y) {
     recoilPitch = std::min(0.05, recoilPitch + 0.03 * std::max(0.0, 1 - pd / 1500));
 }
 
+// Concussion from a blast at (x, y) of this radius: the bang rings in your ears and the world swims, closer means
+// worse; less through a wall (#155).
+void Game::concussPlayer(double x, double y, double radius) {
+    if (offFloorSim || player.health <= 0) {
+        return;
+    }
+    const double c = bal::concussion(std::hypot(player.x - x, player.y - y), radius, los(x, y, player.x, player.y));
+    if (c > 0) {
+        const double t = c * bal::CONCUSS_TIME;
+        if (t > player.concussT) {
+            player.concussT = player.concussLen = t;
+        }
+        player.deafT = std::max(player.deafT, t * 0.8);
+    }
+}
+
 void Game::blast(double x, double y, double radius, double damage, const char* cause) {
     for (Enemy& e : enemies) {
         double d = std::hypot(e.x - x, e.y - y);
@@ -2665,6 +2683,7 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
             deathCause = cause;
         }
     }
+    concussPlayer(x, y, radius);
     damageWallsNear(x, y, radius, damage * 1.5);
     heliBlast(x, y, radius, damage);   // the reinforcement helicopter, if the blast reaches up to its hull
     for (size_t ci = 0; ci < cars.size(); ci++) {

@@ -364,6 +364,7 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 
 There is no health bar and no red damage overlay. How hurt you are shows only in what you see and hear:
 
+- **Concussion.** A frag, drum or car going off near you (out to one and a half times its blast radius) leaves you concussed whether or not it hurt you: a white flash, then the world blurred, washed out and closing in, and your hearing muffled, for up to 4 s right beside it and less further off. Through a wall you feel only a little of it.
 - **Blood on the lens, on the side the hit came from.** Ahead is the top edge and right is the right edge, as with the old red arcs. Behind lands in the lower corners, clear of the slot bar. A harder hit throws more drops and a fine mist. Blood on the glass is translucent: deep red where it is thick, pinkish and see-through at its thin, slightly ragged edges, stretched outward the way it was flung. Sweat is clear, a small lens of its own (the picture behind it shrunk and flipped) with a thin rim and a highlight. Heavy drops run down in fits, leaving a thin streak, and they dry up within 5 to 9 seconds. With **Gore** off the splash is dark grime instead of blood. A fall hurts without a splash.
 - **The picture changes as your health drops.** It starts losing colour a little below about 92 health, so even light wounds leave a trace, and it is nearly grey near death. It goes soft toward the edges below about 55. Near death the view also closes in from the edges, beating with your heart. Right after a hit everything goes soft and dims for a moment.
 - **You hear it.** Heavy breathing starts when you are badly hurt, or for a while after a hard hit, and gets quicker and louder the worse it is. Your heartbeat becomes audible once it races (about 95 beats a minute and up). After twenty seconds without a hit both settle into the background, so you can hear footsteps again.
@@ -669,7 +670,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.31.2
+version 12.32.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

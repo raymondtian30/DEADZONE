@@ -608,6 +608,7 @@ void Game::applyLoadout() {
     nvgCharge = 1.0;
     player.blindT = 0;
     player.deafT = 0;
+    player.concussT = player.concussLen = 0;
     applyAudioSettings();
 }
 

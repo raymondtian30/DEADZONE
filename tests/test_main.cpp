@@ -2954,6 +2954,31 @@ TEST(a_bullet_hole_goes_on_the_wall_the_round_struck) {
 // Debris by material (#121): metal sparks and raises no dust, stone chips and leaves a dust puff, and it sprays back
 // toward the shooter, not into the wall.
 // A round into a soldier throws a cloth puff, never sparks, and leaves no wall-style flash (#123).
+// A blast you live through concusses you: worse close in than further off, much less through a wall, and it fades
+// (#155).
+TEST(a_nearby_blast_concusses_more_than_a_distant_or_walled_one) {
+    auto concussed = [](double dist, bool wall) {
+        GameTest t;
+        t.setMap(wall ? std::vector<IRect>{{1000 + static_cast<int>(dist / 2), 1700, 20, 200}} : std::vector<IRect>{});
+        t.placePlayer(1000, 1800, 0);
+        t.player().health = 1e9;
+        t.blastAt(1000 + dist, 1800, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE);
+        return t.player().concussT;
+    };
+    const double near = concussed(86, false), far = concussed(258, false), walled = concussed(86, true);
+    CHECK(near > far && far > 0);
+    CHECK(walled < near * 0.5);
+    CHECK(concussed(bal::GRENADE_RADIUS * 2, false) == 0.0);
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    t.player().health = 1e9;
+    t.blastAt(1086, 1800, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE);
+    CHECK(t.player().deafT > 0);
+    t.run(bal::CONCUSS_TIME + 0.5);
+    CHECK(t.player().concussT == 0.0);
+}
+
 TEST(a_round_into_a_body_makes_no_sparks_or_wall_flash) {
     GameTest t;
     t.setMap({});
