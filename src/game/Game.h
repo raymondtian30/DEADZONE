@@ -1328,6 +1328,7 @@ private:
     void damageWallsNear(double x, double y, double radius, double damage);
     // Blast damage to everyone with a line of sight to (x, y), and to props around it.
     void blast(double x, double y, double radius, double damage, const char* cause);
+    void concussPlayer(double x, double y, double radius);   // #155
     void createMuzzleSmoke(double x, double y);
 
     // ---- GameScene.cpp ----
@@ -1958,6 +1959,7 @@ private:
         ZoneType baseZone = ZoneType::Street;
         std::vector<uint8_t> zoneGrid;
         std::vector<Vec2> chokepoints;
+        std::vector<std::pair<Vec2, double>> clearedSearchSpots;   // (#180: each floor keeps its own)
         int gridW = 1, gridH = 1;
         std::vector<int> gridStart, gridItems;
         std::vector<int> wallX0, wallY0, wallX1, wallY1;

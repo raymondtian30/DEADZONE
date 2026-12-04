@@ -1162,9 +1162,7 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
             }
             const bool head = rel > 0.74;
             hitSound(head);
-            Impact flesh(walker.x, walker.y);
-            flesh.height01 = hAt;
-            impacts.push_back(flesh);
+            createHitParticles(walker.x, walker.y, hAt);   // (a body: no wall flash, #123)
             shotsHit++;
             hitMarkerT = 0.22;
             hitMarkerKill = false;
@@ -1672,6 +1670,7 @@ void Game::updateGame(double dt) {
         aimLatched = false;
     }
     double adsTarget = (input.aimHeld || aimLatched) && !player.reloading && player.health > 0 && !player.holstered
+            && !utilEquipped && !medEquipped && !meleeEquipped   // (aim with a grenade in hand is the underhand toss, #166)
             && sprintRecoverT <= 0 && swapT <= 0 ? 1 : 0;   // (out of a sprint, or just drawn, the gun has to come up first)
     if (boltCycling() && boltT > 0) {
         adsTarget = 0;   // the eye comes off the scope to work the bolt, and goes back once it is home
@@ -2314,6 +2313,7 @@ void Game::breachBlast(const Grenade& gr) {
             deathCause = "CAUGHT IN YOUR OWN BREACH CHARGE";
         }
     }
+    concussPlayer(cx, cy, bal::BREACH_RADIUS);
     const double recoilK = std::max(0.0, 1 - pd / 1500);
     recoil = std::min(14.0, recoil + 8 * recoilK);
     recoilPitch = std::min(0.05, recoilPitch + 0.02 * recoilK);
@@ -2592,6 +2592,22 @@ void Game::explode(double x, double y) {
     recoilPitch = std::min(0.05, recoilPitch + 0.03 * std::max(0.0, 1 - pd / 1500));
 }
 
+// Concussion from a blast at (x, y) of this radius: the bang rings in your ears and the world swims, closer means
+// worse; less through a wall (#155).
+void Game::concussPlayer(double x, double y, double radius) {
+    if (offFloorSim || player.health <= 0) {
+        return;
+    }
+    const double c = bal::concussion(std::hypot(player.x - x, player.y - y), radius, los(x, y, player.x, player.y));
+    if (c > 0) {
+        const double t = c * bal::CONCUSS_TIME;
+        if (t > player.concussT) {
+            player.concussT = player.concussLen = t;
+        }
+        player.deafT = std::max(player.deafT, t * 0.8);
+    }
+}
+
 void Game::blast(double x, double y, double radius, double damage, const char* cause) {
     for (Enemy& e : enemies) {
         double d = std::hypot(e.x - x, e.y - y);
@@ -2668,17 +2684,7 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
             deathCause = cause;
         }
     }
-    // Concussion: the bang rings in your ears and the world swims, closer means worse; less through a wall (#155).
-    if (!offFloorSim && player.health > 0) {
-        const double c = bal::concussion(pd, radius, los(x, y, player.x, player.y));
-        if (c > 0) {
-            const double t = c * bal::CONCUSS_TIME;
-            if (t > player.concussT) {
-                player.concussT = player.concussLen = t;
-            }
-            player.deafT = std::max(player.deafT, t * 0.8);
-        }
-    }
+    concussPlayer(x, y, radius);
     damageWallsNear(x, y, radius, damage * 1.5);
     heliBlast(x, y, radius, damage);   // the reinforcement helicopter, if the blast reaches up to its hull
     for (size_t ci = 0; ci < cars.size(); ci++) {
@@ -3432,9 +3438,7 @@ void Game::updateProjectiles(double dt) {
                 enemyCry(*ally, sfx.pain, false, 0.85, 1200, 0.95 + fxRand.nextDouble() * 0.1);
                 ally->voiceCd = std::max(ally->voiceCd, 0.8);
             }
-            Impact flesh(ally->x, ally->y);
-            flesh.height01 = bullet.height01;
-            impacts.push_back(flesh);
+            createHitParticles(ally->x, ally->y, bullet.height01);   // (a body: no wall flash, #123)
             continue;
         }
         bool hitsPlayer = false;
@@ -3806,8 +3810,9 @@ void Game::updateViewmodel(double dt) {
         // Held too long: the cooked frag or flashbang goes off in your hand (#166).
         if (utilEquipped && cookable(player.utilSel) && gDownT >= loadout::utilDef(player.utilSel).fuse
                 && player.util[player.utilSel] > 0 && throwT <= 0) {
+            const size_t before = grenades.size();
             throwUtility();   // (it leaves with the fuse at its end, so it goes off where it is)
-            if (!grenades.empty()) {
+            if (grenades.size() > before) {   // (only the one just thrown)
                 Grenade& g = grenades.back();
                 g.x = player.x;
                 g.y = player.y;

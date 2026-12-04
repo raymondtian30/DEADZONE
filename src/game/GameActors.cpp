@@ -718,6 +718,9 @@ void Game::thinkAlert(Enemy& e) {
     e.pausing = false;
     if (e.searchIdx >= static_cast<int>(e.searchPts.size())) {
         // Sweep finished: widen the search around a fresh spot.
+        if (e.searchIdx > 0 && !e.searchPts.empty()) {   // (its last spot is checked too)
+            clearedSearchSpots.push_back({e.searchPts.back(), timeNow});
+        }
         Vec2 p;
         if (randomReachableNear(target, 300, 900, p, 12)) {
             buildSearch(e, p);

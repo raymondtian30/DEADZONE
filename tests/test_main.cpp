@@ -1652,6 +1652,7 @@ TEST(a_squad_shares_its_search_instead_of_doubling_up) {
         t.addEnemy(1040, 1700, 0, bal::Personality::Cautious);
         t.placePlayer(3600, 3600, 0);
         t.buildSearchFor(0, {1800, 1800});
+        t.enemy(0).tactic = Tactic::Search;   // (only a mate searching now holds his spots)
         t.buildSearchFor(1, {1800, 1800});
         const auto& a = t.enemy(0).searchPts;
         const auto& b = t.enemy(1).searchPts;
