@@ -2992,6 +2992,27 @@ TEST(a_bullet_hole_goes_on_the_wall_the_round_struck) {
 // A round into a soldier throws a cloth puff, never sparks, and leaves no wall-style flash (#123).
 // A blast you live through concusses you: worse close in than further off, much less through a wall, and it fades
 // (#155).
+// A sound in the next room with the door open is heard clearly from the doorway; shut the door and it is muffled
+// through the wall again (#178).
+TEST(a_sound_through_an_open_doorway_is_clear_and_comes_from_the_door) {
+    GameTest t;
+    t.setMap({{1700, 700, 30, 240}, {1700, 1080, 30, 700}}, {Door(1700, 940, 30, 140, 0, 140)});
+    t.clearAllSoldiers();
+    t.placePlayer(1550, 1150, 0);
+    t.door(0).open01 = 1.0;
+    t.refreshDoors();
+    float vol = 0, pan = 0;
+    bool muffled = true;
+    CHECK(t.spatial(1880, 1150, vol, pan, &muffled));
+    CHECK(!muffled);
+    CHECK_MSG(pan < -0.1, "pan %.2f: not from the doorway up ahead to the left", pan);
+    const float openVol = vol;
+    t.door(0).open01 = 0.0;
+    t.refreshDoors();
+    CHECK(t.spatial(1880, 1150, vol, pan, &muffled));
+    CHECK(muffled && vol < openVol);
+}
+
 TEST(a_nearby_blast_concusses_more_than_a_distant_or_walled_one) {
     auto concussed = [](double dist, bool wall) {
         GameTest t;

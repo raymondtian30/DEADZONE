@@ -104,6 +104,35 @@ SampleId Game::pick(const std::vector<SampleId>& ids) {
     return ids.empty() ? -1 : ids[static_cast<size_t>(fxRand.nextInt(static_cast<int>(ids.size())))];
 }
 
+// An open way round for a sound the straight line to the player is walled off from (#178): the doorway or gap (an
+// open door, or a chokepoint) with a clear line to both ends and the shortest way through, if that way is no more than
+// bal::SOUND_PATH_DETOUR times the straight distance. `len` is the way's length.
+bool Game::soundOpening(double x, double y, Vec2& via, double& len) const {
+    const double direct = std::hypot(x - player.x, y - player.y);
+    const double limit = direct * bal::SOUND_PATH_DETOUR;
+    double best = limit;
+    bool found = false;
+    auto consider = [&](double ox, double oy) {
+        const double l = std::hypot(ox - x, oy - y) + std::hypot(ox - player.x, oy - player.y);
+        if (l >= best || !los(x, y, ox, oy) || !los(ox, oy, player.x, player.y)) {
+            return;
+        }
+        best = l;
+        via = {ox, oy};
+        found = true;
+    };
+    for (const Door& d : doors) {
+        if (!d.closed()) {
+            consider(d.centerX(), d.centerY());
+        }
+    }
+    for (const Vec2& c : chokepoints) {
+        consider(c.x, c.y);
+    }
+    len = best;
+    return found;
+}
+
 // Positional playback around the listener (the player): distance falloff,
 // stereo pan from the bearing, softer from behind, and muffled (quieter,
 // slightly lower) through walls and closed doors.
@@ -123,16 +152,32 @@ bool Game::spatialize(double x, double y, double volume, double range, float& vo
     // Through walls / closed doors the highs are gone (the low-passed copy
     // is played) and every extra wall takes more level.
     muffled = wallsCrossed + doorsCrossed > 0;
+    double fromX = x, fromY = y;   // where the sound seems to come from
+    if (muffled) {
+        // ...unless it comes round through an open doorway nearby: then it is clear, a little quieter for the longer
+        // way, and heard from the doorway (#178).
+        Vec2 via{};
+        double len = 0;
+        if (!offFloorSim && soundOpening(x, y, via, len)) {   // (another floor's doors are not between you)
+            if (len > range) {
+                return false;
+            }
+            muffled = false;
+            v = volume * (len < 80 ? 1.0 : std::pow(1.0 - len / range, 1.6));
+            fromX = via.x;
+            fromY = via.y;
+        }
+    }
     if (muffled) {
         v *= 1.25 * std::pow(0.55, std::min(3, wallsCrossed)) * std::pow(0.7, std::min(2, doorsCrossed));
         p *= 0.97;
     }
-    const double rel = normAng(std::atan2(dy, dx) - player.angle);
+    const double rel = normAng(std::atan2(fromY - player.y, fromX - player.x) - player.angle);
     if (std::fabs(rel) > kPi / 2) {
         v *= 0.82;
     }
     vol = static_cast<float>(v);
-    pan = static_cast<float>(std::sin(rel) * std::min(1.0, d / 120.0) * 0.9);
+    pan = static_cast<float>(std::sin(rel) * std::min(1.0, std::hypot(fromX - player.x, fromY - player.y) / 120.0) * 0.9);
     pitch = static_cast<float>(p);
     return true;
 }
