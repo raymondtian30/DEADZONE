@@ -423,6 +423,16 @@ inline constexpr double CAR_MASK_NEAR = 250, CAR_MASK_FAR = 1100;   // full mask
 inline constexpr double CAR_KNOCK_DECAY = 6;   // how fast a knocked body slides to a stop (per second)
 inline constexpr double GRENADE_FUSE = 2.2;
 inline constexpr double GRENADE_RADIUS = 370;
+// Concussion from a blast you live through (#155): felt out to CONCUSS_REACH x its radius, strongest close in; through
+// a wall only CONCUSS_THROUGH_WALL of it. CONCUSS_TIME seconds at full strength.
+inline constexpr double CONCUSS_REACH = 1.5;
+inline constexpr double CONCUSS_THROUGH_WALL = 0.3;
+inline constexpr double CONCUSS_TIME = 4.0;
+// 0..1 strength of the concussion from a blast of this radius at this distance, with or without a clear line.
+inline double concussion(double dist, double radius, bool clear) {
+    const double k = std::max(0.0, std::min(1.0, 1.0 - dist / (radius * CONCUSS_REACH)));
+    return clear ? k : k * CONCUSS_THROUGH_WALL;
+}
 inline constexpr double GRENADE_DAMAGE = 140;
 // Thrown utility flight (Game::stepGrenadeBody): one fixed step shared by the live grenade and the throw preview,
 // so the preview is exactly the path the real one takes.

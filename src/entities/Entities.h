@@ -79,6 +79,8 @@ struct Player {
     double blindT = 0;      // seconds of white-out left
     double blindTotal = 1;  // the white-out's full length (for the fade)
     double deafT = 0;
+    double concussT = 0;      // seconds of concussion left from a blast nearby (#155)
+    double concussLen = 0;    // ...out of this many
     bool suppressors[2] = {false, false};   // a can fitted to the primary / the secondary (a muzzle attachment)
     bool reloading = false;
     double reloadT = 0;

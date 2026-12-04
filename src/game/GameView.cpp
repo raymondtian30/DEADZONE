@@ -122,6 +122,16 @@ lens::Params Game::lensParams() const {
         p.blur = look.blur;
         p.tunnel = look.tunnel;
         p.dim = look.dim;
+        if (player.concussT > 0 && player.concussLen > 0) {   // concussed (#155): blurred, washed out, a white flash first
+            const double c = player.concussT / bal::CONCUSS_TIME;   // strength left
+            const double since = player.concussLen - player.concussT;
+            p.blur = std::max(p.blur, static_cast<float>(std::min(1.0, c * 1.2)));
+            p.desat = p.nvg ? 0.0f : std::max(p.desat, static_cast<float>(c * 0.6));
+            p.tunnel = std::max(p.tunnel, static_cast<float>(c * 0.4));
+            if (since < 0.25) {
+                p.flashOver = std::max(p.flashOver, static_cast<float>((1.0 - since / 0.25) * std::min(1.0, c * 1.5) * 0.8));
+            }
+        }
         if (suppressionLevel > 0) {   // rounds cracking past: soft focus and a closing vignette, like being hurt
             const suppression::Look sl = suppression::look(suppressionLevel);
             p.blur = std::max(p.blur, sl.blur);

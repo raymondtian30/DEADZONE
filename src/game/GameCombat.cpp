@@ -2407,6 +2407,7 @@ void Game::flashbangAt(double x, double y) {
 void Game::updateFlashEffects(double dt) {
     player.blindT = std::max(0.0, player.blindT - dt);
     player.deafT = std::max(0.0, player.deafT - dt);
+    player.concussT = std::max(0.0, player.concussT - dt);
     applyAudioSettings();
 }
 
@@ -2665,6 +2666,17 @@ void Game::blast(double x, double y, double radius, double damage, const char* c
         }
         if (wasAlive && player.health <= 0) {
             deathCause = cause;
+        }
+    }
+    // Concussion: the bang rings in your ears and the world swims, closer means worse; less through a wall (#155).
+    if (!offFloorSim && player.health > 0) {
+        const double c = bal::concussion(pd, radius, los(x, y, player.x, player.y));
+        if (c > 0) {
+            const double t = c * bal::CONCUSS_TIME;
+            if (t > player.concussT) {
+                player.concussT = player.concussLen = t;
+            }
+            player.deafT = std::max(player.deafT, t * 0.8);
         }
     }
     damageWallsNear(x, y, radius, damage * 1.5);
