@@ -1162,9 +1162,7 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
             }
             const bool head = rel > 0.74;
             hitSound(head);
-            Impact flesh(walker.x, walker.y);
-            flesh.height01 = hAt;
-            impacts.push_back(flesh);
+            createHitParticles(walker.x, walker.y, hAt);   // (a body: no wall flash, #123)
             shotsHit++;
             hitMarkerT = 0.22;
             hitMarkerKill = false;
@@ -3420,9 +3418,7 @@ void Game::updateProjectiles(double dt) {
                 enemyCry(*ally, sfx.pain, false, 0.85, 1200, 0.95 + fxRand.nextDouble() * 0.1);
                 ally->voiceCd = std::max(ally->voiceCd, 0.8);
             }
-            Impact flesh(ally->x, ally->y);
-            flesh.height01 = bullet.height01;
-            impacts.push_back(flesh);
+            createHitParticles(ally->x, ally->y, bullet.height01);   // (a body: no wall flash, #123)
             continue;
         }
         bool hitsPlayer = false;
