@@ -10161,10 +10161,17 @@ TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     if (actors.size() != 2) return;
     CHECK(actors[0].alpha == 1.0f && actors[1].alpha == 1.0f);
     const std::array<float, 18> plain = actors[0].colors;
+    // When enemy.flash > 0, the skin color should be tinted white (indices 15,16,17 = RGB of skin)
     t.enemy(0).flash = 0.1;
     actors = t.syncSoldiersInto(mesh);
-    CHECK(std::equal(plain.begin(), plain.end(), actors[0].colors.begin()));   // a hit jerks him, no white flash (#137)
+    CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);  // skin goes white
+    // Other colors (uniform, pants, vest, helmet, gear) should be unchanged
+    for (int i = 0; i < 15; ++i) {
+        CHECK(actors[0].colors[i] == plain[i]);
+    }
     t.enemy(0).flash = 0;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(std::equal(plain.begin(), plain.end(), actors[0].colors.begin()));   // back to normal
     t.kill(1);
     Enemy& body = t.enemy(1);
     body.deathT = 1;
