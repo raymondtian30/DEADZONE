@@ -105,7 +105,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | Middle mouse (or right mouse with empty hands) | Third person: drag to swing the camera round the soldier (ORBIT CAMERA, rebindable; it no longer also flips the magnifier) |
 | Mouse wheel | Next / previous weapon: primary, secondary, melee weapon, then each utility on your belt, round and round. While aiming a variable scope or an LPVO, the wheel changes its power instead. The wheel can be bound to any action in KEYBINDS (WHEEL UP / WHEEL DOWN) |
 | M | Map. With the REALISTIC HUD you hold up a rugged handheld GPS and the gun lowers. Its backlit screen shows the map around you, north up: your position as an arrow, walls, doors, stairs, sealed gates in red, the extraction waypoint (an arrow at the screen edge when it is off the map), and the objective on its top line. It knows nothing about the enemy. Firing, aiming or reloading puts it away. With CLASSIC it is the old full-screen map |
-| L | Radio: once the last section is clear, call the extraction helicopter (see Stages). It lands on the extraction point after a delay and waits there for a while; you must be at the landing zone when it is down |
+| L | Radio: once the last section is clear, call the extraction helicopter (see Stages). It lands on the extraction point after a delay and waits there for a while; you must be at the landing zone when it is down, and stay there 3 seconds while you board (the objective line counts "EXTRACTING 3 s"; stepping away starts it over and a hit holds it a moment). The walk-in extraction point of the other maps takes the same 3 seconds |
 | K | Wrist compass: raise or lower your left wrist. The card turns under a fixed lubber line, swinging past a fast turn and settling in about a second. North is red, and the marks glow faintly in the dark or through night vision. North is up the map, as on the GPS. Firing, aiming or reloading lowers it |
 | Z (hold) | Under-door mirror: crouch facing a closed door within reach and hold Z. A mirror slides under it (about a second, a bar shows the progress), then each soldier in a 45 degree cone up to about 9 m past the door, in view of the floor-level mirror, is marked with an amber diamond and his distance for four seconds after the mirror last saw him (the marks show in both HUD modes). It is silent, leaves the door shut, and the soldiers never notice it. Low cover blocks the view. Standing up, letting go or turning from the door pulls it back |
 | Esc | Pause menu (resume, **restart map**, loadout, settings, main menu). Switching or restarting the map is only done from here (there is no new-map key) |
@@ -680,7 +680,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.47.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

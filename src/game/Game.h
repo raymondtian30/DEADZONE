@@ -829,6 +829,7 @@ private:
     // ---- the reinforcement helicopter (GameHeli.cpp) ----
     Heli heli_;
     Extract extract_ = Extract::Idle;
+    double boardT_ = 0;   // seconds held at the extraction (EXTRACT_HOLD completes the mission; #89)
     double extractT_ = 0;
     double extractNoiseT_ = 0;
     void updateExtraction(double dt);        // the call's delay, the bird's arrival, its rotor noise (GameHeli.cpp)
