@@ -784,6 +784,10 @@ private:
     Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
     void kickSound(double x, double y);
     void reloadSound();
+    // Spread multiplier while a soldier's aim settles on the player (#80): 1 + AIM_WARMUP_MULT at first, 1 when settled.
+    static double aimWarmup(const Enemy& e) {
+        return 1.0 + bal::AIM_WARMUP_MULT * (1.0 - std::min(1.0, e.aimSettle / bal::AIM_WARMUP_TIME));
+    }
     void shellInSound();   // one shell pushed into a shotgun's tube
     void playerStepSound(double volumeScale = 1.0, double pitchScale = 1.0);
     void enemyStepSound(const Enemy& enemy);
