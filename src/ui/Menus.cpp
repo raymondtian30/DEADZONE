@@ -131,16 +131,49 @@ std::string money(int v) {
     return "$" + s;
 }
 
-void statBar(Canvas& g, double x, double y, double w, const std::string& label, double v, RGBA col) {
+}  // namespace
+
+StatCompare compareStat(double v, double ref) {
+    auto c = [](double x) { return std::max(0.0, std::min(1.0, x)); };
+    const double h = c(v);
+    const int points = static_cast<int>(std::lround(h * 100));
+    if (ref < 0) {
+        return {h, 0, 0, points, 0};
+    }
+    const double e = c(ref);
+    const int delta = points - static_cast<int>(std::lround(e * 100));
+    return {e, h > e ? h - e : 0, h < e ? e - h : 0, points, delta};
+}
+
+namespace {
+
+// A stat bar with its value (0 to 100) at the end. With `ref` (the equipped gun's value, #88) the bar is the equipped
+// value and the hovered gun's difference shows on top: green where it is better, red where it is worse, and +N / -N.
+void statBar(Canvas& g, double x, double y, double w, const std::string& label, double v, RGBA col, double ref = -1) {
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 170));
     g.drawString(label, x, y + 11);
     const double bx = x + 96;
-    const double bw = w - 96;
+    const double bw = w - 96 - 52;   // room for the number (and the difference)
     g.setColor(RGBA(255, 255, 255, 34));
     g.fillRoundRect(bx, y + 2, bw, 10, 5, 5);
+    const StatCompare c = compareStat(v, ref);
     g.setColor(col);
-    g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::max(0.0, std::min(1.0, v))), 10, 5, 5);
+    g.fillRoundRect(bx, y + 2, std::max(8.0, bw * c.base), 10, 5, 5);
+    if (c.gain > 0) {
+        g.setColor(RGBA(110, 230, 120));
+        g.fillRect(bx + bw * c.base, y + 2, bw * c.gain, 10);
+    } else if (c.loss > 0) {
+        g.setColor(RGBA(235, 80, 70));
+        g.fillRect(bx + bw * (c.base - c.loss), y + 2, bw * c.loss, 10);
+    }
+    g.setFont(12, true);
+    g.setColor(pal::White);
+    g.drawString(std::to_string(c.points), bx + bw + 8, y + 11);
+    if (c.delta != 0) {
+        g.setColor(c.delta > 0 ? RGBA(110, 230, 120) : RGBA(235, 80, 70));
+        g.drawString((c.delta > 0 ? "+" : "") + std::to_string(c.delta), bx + bw + 30, y + 11);
+    }
 }
 
 // A shop row's state on its right edge `rx`: equipped, owned (click to equip), or its price (red when unaffordable).
@@ -1867,11 +1900,16 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     }
     const double bx = kColC + 28;
     const double bw = kColCW - 56;
-    statBar(g, bx, 418, bw, "DAMAGE", wd.sDamage, RGBA(255, 96, 70));
-    statBar(g, bx, 436, bw, "FIRE RATE", wd.sRate, RGBA(255, 190, 60));
-    statBar(g, bx, 454, bw, "ACCURACY", wd.sAccuracy, RGBA(120, 220, 120));
-    statBar(g, bx, 472, bw, "CONTROL", wd.sControl, RGBA(90, 190, 255));
-    statBar(g, bx, 490, bw, "STEALTH", wd.sQuiet, RGBA(190, 140, 255));
+    // Hovering another gun compares it with the one equipped in its slot (#88).
+    const int equipped = wd.primary ? kit_.primary : kit_.secondary;
+    const bool compare = focus != equipped;
+    const WeaponDef& eq = def(equipped);
+    auto ref = [&](double v) { return compare ? v : -1.0; };
+    statBar(g, bx, 418, bw, "DAMAGE", wd.sDamage, RGBA(255, 96, 70), ref(eq.sDamage));
+    statBar(g, bx, 436, bw, "FIRE RATE", wd.sRate, RGBA(255, 190, 60), ref(eq.sRate));
+    statBar(g, bx, 454, bw, "ACCURACY", wd.sAccuracy, RGBA(120, 220, 120), ref(eq.sAccuracy));
+    statBar(g, bx, 472, bw, "CONTROL", wd.sControl, RGBA(90, 190, 255), ref(eq.sControl));
+    statBar(g, bx, 490, bw, "STEALTH", wd.sQuiet, RGBA(190, 140, 255), ref(eq.sQuiet));
     // Backpack and what goes in it.
     auto chip = [&](double x, double y, double w, const std::string& text, bool sel, bool hot) {
         g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hot ? 60 : 28));
