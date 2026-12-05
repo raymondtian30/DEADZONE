@@ -2488,7 +2488,7 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MOUSE_SMOOTH, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MOUSE_SMOOTH, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_FOV, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
@@ -2504,6 +2504,7 @@ const SettingsRow kRows[R_COUNT] = {
     {"HIT FLINCH", RowKind::Slider, 0, 2},
     {"CAMERA SHAKE", RowKind::Slider, 0, 2},
     {"HEAD AND GUN BOB", RowKind::Slider, 0, 2},
+    {"FIELD OF VIEW", RowKind::Slider, 0, 2},
     {"EDGE SMOOTHING", RowKind::Choice, settings::SMOOTH_COUNT, 2},
     {"LENS EFFECTS", RowKind::Choice, lens::LENS_COUNT, 2},
     {"HUD", RowKind::Choice, settings::HUD_COUNT, 2},
@@ -2513,21 +2514,24 @@ const SettingsRow kRows[R_COUNT] = {
 constexpr double kPanelW = 760;
 constexpr double kPanelX = (WIDTH - kPanelW) / 2.0;
 constexpr double kPanelY = 56;
-constexpr double kSetRowH = 27;
 constexpr double kControlX = kPanelX + 300;
 constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
 constexpr double kTrackW = kControlW - 84;        // room for the value text
 constexpr double kSettingsButtonY = 712;
+// Rows close up to fit when more are added: the last row and the flashbang note under it stay above the buttons.
+constexpr double kSetRowStep = std::min(28.0, (kSettingsButtonY - 167) / (R_COUNT + 2.0));
+constexpr double kSetRowH = kSetRowStep - 1;
 
 double rowY(int i) {
-    return 140 + i * 28 + kRows[i].section * 28;
+    return 140 + (i + kRows[i].section) * kSetRowStep;
 }
 
 double sliderMin(int row) {
-    return row == R_SENS || row == R_AIM ? Settings::kSensMin : row == R_FLASH_STRENGTH ? Settings::kFlashMin : 0.0;
+    return row == R_SENS || row == R_AIM ? Settings::kSensMin : row == R_FLASH_STRENGTH ? Settings::kFlashMin
+         : row == R_FOV ? Settings::kFovMin : 0.0;
 }
 double sliderMax(int row) {
-    return row == R_SENS || row == R_AIM ? Settings::kSensMax : 1.0;
+    return row == R_SENS || row == R_AIM ? Settings::kSensMax : row == R_FOV ? Settings::kFovMax : 1.0;
 }
 template <class S>
 auto& sliderRef(S& s, int row) {
@@ -2539,17 +2543,19 @@ auto& sliderRef(S& s, int row) {
         case R_FLINCH: return s.hitFlinch;
         case R_SHAKE: return s.cameraShake;
         case R_BOB: return s.viewBob;
+        case R_FOV: return s.fov;
         default: return s.flashStrength;
     }
 }
 double sliderNorm(const Settings& s, int row) {
     return (sliderRef(s, row) - sliderMin(row)) / (sliderMax(row) - sliderMin(row));
 }
-// Every slider snaps to steps of 0.05 (5 % for the volumes).
+// Every slider snaps to steps of 0.05 (5 % for the volumes); the field of view to whole degrees.
 void setSliderNorm(Settings& s, int row, double t) {
     t = std::max(0.0, std::min(1.0, t));
     double v = sliderMin(row) + t * (sliderMax(row) - sliderMin(row));
-    sliderRef(s, row) = std::round(v / 0.05) * 0.05;
+    const double step = row == R_FOV ? 1.0 : 0.05;
+    sliderRef(s, row) = std::round(v / step) * step;
     s.clamp();
 }
 std::string sliderText(const Settings& s, int row) {
@@ -2557,6 +2563,8 @@ std::string sliderText(const Settings& s, int row) {
     double v = sliderRef(s, row);
     if (row == R_SENS || row == R_AIM) {
         std::snprintf(buf, sizeof buf, "%.2fx", v);
+    } else if (row == R_FOV) {
+        std::snprintf(buf, sizeof buf, "%d DEG", static_cast<int>(std::lround(v)));
     } else {
         std::snprintf(buf, sizeof buf, "%d%%", static_cast<int>(std::lround(v * 100)));
     }
@@ -2622,6 +2630,10 @@ double keyRowY(int a) { return 128 + (a % kKeyRows) * kKeyRowH; }
 constexpr double kKeyBoxW = 120;
 
 } // namespace
+
+bool SettingsMenu::rowsFit() {
+    return rowY(R_COUNT - 1) + kSetRowH + 22 <= kSettingsButtonY - 4 && kSetRowH >= 20;   // (20: room for 23 rows)
+}
 
 bool SettingsMenu::keyLayoutFits() {
     for (int a = 0; a < settings::ACTION_COUNT; a++) {
@@ -2721,7 +2733,8 @@ MenuAction SettingsMenu::update(Settings& s) {
                     (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A) ? 1 : 0);
     if (dir != 0) {
         if (kRows[focus_].kind == RowKind::Slider) {
-            setSliderNorm(s, focus_, sliderNorm(s, focus_) + dir * 0.05);
+            const double step = focus_ == R_FOV ? 1.0 / (Settings::kFovMax - Settings::kFovMin) : 0.05;   // a degree
+            setSliderNorm(s, focus_, sliderNorm(s, focus_) + dir * step);
         } else {
             const int n = kRows[focus_].options;
             setChoice(s, focus_, (choiceValue(s, focus_) + dir + n) % n);
