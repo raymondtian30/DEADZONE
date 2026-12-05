@@ -541,7 +541,8 @@ TEST(esc_on_the_main_menu_asks_before_quitting) {
 
 TEST(pause_quit_main_menu_and_restart_ask_first) {
     const struct { int item; MenuAction act; } cases[] = {
-        {1, MenuAction::Restart}, {2, MenuAction::Loadout}, {4, MenuAction::MainMenu}, {5, MenuAction::Quit}};
+        {1, MenuAction::Restart}, {2, MenuAction::NewMap}, {3, MenuAction::Loadout}, {5, MenuAction::MainMenu},
+        {6, MenuAction::Quit}};
     for (const auto& c : cases) {
         PauseMenu p;
         pauseChoose(p, c.item);
@@ -572,7 +573,7 @@ TEST(pause_resume_and_settings_need_no_confirmation) {
     CHECK(p.step(key(&MenuInput::esc)) == MenuAction::Resume);
     CHECK(p.step(key(&MenuInput::enter)) == MenuAction::Resume);   // RESUME is the first item
     CHECK(!p.prompt().isOpen());
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         p.step(key(&MenuInput::down));
     }
     CHECK(p.step(key(&MenuInput::enter)) == MenuAction::Settings && !p.prompt().isOpen());
