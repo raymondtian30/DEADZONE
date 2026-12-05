@@ -456,6 +456,8 @@ The defaults are the original behaviour; **Reset defaults** restores them.
 
 ## Time of day and weather
 
+Dense fog softens the clouds and sun and brings the sky near the horizon toward the same haze colour as distant scenery.
+
 The sky, lighting and fog change with the setting (all numbers in [src/core/Environment.h](src/core/Environment.h)), and so does what enemies can do.
 
 | | Enemy sight | Detection speed | Hearing range | Also |
@@ -680,7 +682,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.37.5
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

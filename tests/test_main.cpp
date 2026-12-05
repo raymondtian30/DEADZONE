@@ -104,6 +104,24 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // SOUND MODEL
 // ============================================================
 
+TEST(dense_fog_blends_the_sky_most_at_the_horizon) {
+    w3d::View v;
+    worldsky::Params p = worldsky::fromView(v);
+    for (int i = 0; i < 3; ++i) {
+        p.top[i] = p.horizon[i] = 1;
+        p.fog[i] = p.sunCol[i] = 0;
+    }
+    p.sunDisc = p.stars = 0;
+    float horizon[3], overhead[3];
+    worldsky::colour(p, {1, 0, 0}, horizon);
+    CHECK(horizon[0] > 0.99f);
+    p.fogDensity = 0.00057f;
+    worldsky::colour(p, {1, 0, 0}, horizon);
+    worldsky::colour(p, {0, 1, 0}, overhead);
+    CHECK(horizon[0] < 0.1f);
+    CHECK(overhead[0] > horizon[0] && overhead[0] < 0.5f);
+}
+
 TEST(held_input_uses_current_movement_and_alternate_fire_bindings) {
     settings::Settings settings;
     settings.rebind(settings::ACT_FORWARD, 'Z');
