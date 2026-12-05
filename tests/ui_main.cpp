@@ -3,6 +3,19 @@
 #include "ui/Menus.h"
 #include "platform/GameLaunch.h"
 
+// Key hints read the bindings (#63): short mouse names for the briefing table, full names elsewhere.
+TEST(key_hint_names_follow_the_bindings) {
+    CHECK(keyShort(settings::kMouseBase + 0) == "LMB" && keyShort(settings::kMouseBase + 1) == "RMB");
+    CHECK(keyShort(settings::kMouseBase + 2) == "MMB" && keyShort(settings::kMouseBase + 4) == "MOUSE 5");
+    CHECK(keyShort('M') == "M" && keyShort(settings::kKeyNone) == "UNBOUND");
+    settings::Settings s;
+    CHECK(keyName(s.keys[settings::ACT_MEDKIT]) == "5");   // the old hint said K (now the wrist compass)
+    CHECK(keyName(s.keys[settings::ACT_NVG]) == "N");      // the old hint said B (now the aim toggle)
+    CHECK(keyName(s.keys[settings::ACT_MELEE]) == "3");
+    s.rebind(settings::ACT_MEDKIT, 'K');
+    CHECK(keyName(s.keys[settings::ACT_MEDKIT]) == "K");
+}
+
 TEST(the_kit_summary_never_covers_a_gun_list) {
     CHECK(!MainMenu::kitStripCoversGunList());
 }

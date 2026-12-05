@@ -6,6 +6,7 @@
 #include "game/Game.h"
 #include "gfx/Canvas.h"
 #include "game/TiltScope.h"
+#include "ui/Menus.h"
 
 // The stage objective, the cleared / mission-complete banner, the marks on the last soldiers and the extraction
 // marker, drawn. The stages themselves are run in GameStages.cpp.
@@ -54,7 +55,7 @@ void Game::drawObjectiveProps(Canvas& g) const {
         g.fillRect(sx - w / 2, floorY - h * 0.55, w, std::max(1.0, h * 0.14));
         if (static_cast<int>(i) == near) {
             g.setFont(15, true);
-            const std::string hint = objectiveHint(o);
+            const std::string hint = objectiveHint(o, keyName(settings_.keys[settings::ACT_INTERACT]));
             const int hw = g.stringWidth(hint);
             const int y = std::max(70, std::min(HEIGHT - 190, static_cast<int>(floorY - r * 2.4 - 34)));
             g.setColor(RGBA(0, 0, 0, 150));

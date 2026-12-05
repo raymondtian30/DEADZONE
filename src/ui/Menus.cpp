@@ -1684,7 +1684,7 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
     }
 }
 
-void MainMenu::drawMapTab(Canvas& g, double time) const {
+void MainMenu::drawMapTab(Canvas& g, double time, const Game& game) const {
     g.setFont(14, false);
     g.setColor(RGBA(255, 255, 255, 150));
     g.drawString("CHOOSE A MAP", 60, 150);
@@ -1757,11 +1757,27 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     for (int k = 0; k < 5; k++) {
         g.drawString(brief[k], bx + 20, by + 47 + k * 19);
     }
-    const char* const keys[10][2] = {
-        {"WASD / MOUSE", "Move / look"}, {"SHIFT / C", "Sprint / crouch"}, {"LMB / RMB", "Fire / aim"},
-        {"1 / 2", "Gun / holster"}, {"3 / 4", "Utility (hold, release)"}, {"5", "Medkit (click)"},
-        {"F", "Open door / pick up"},    {"G", "Backpack"},                {"J / Y / N", "Laser / light / NVG"},
-        {"ESC", "Pause"},
+    // The player's own keys (Settings > KEYBINDS), not fixed text (#63).
+    using namespace settings;
+    const int* bound = game.settings().keys;
+    auto ks = [&](std::initializer_list<settings::Action> acts) {
+        std::string s;
+        for (settings::Action a : acts) s += (s.empty() ? "" : " / ") + keyShort(bound[a]);
+        return s;
+    };
+    std::string move;
+    for (settings::Action a : {ACT_FORWARD, ACT_LEFT, ACT_BACK, ACT_RIGHT}) {
+        move += keyShort(bound[a]);
+    }
+    if (move.size() != 4) {
+        move = "MOVE KEYS";   // not four single letters: the names would not fit
+    }
+    const std::string keys[10][2] = {
+        {move + " / MOUSE", "Move / look"}, {ks({ACT_SPRINT, ACT_CROUCH}), "Sprint / crouch"},
+        {ks({ACT_FIRE, ACT_AIM}), "Fire / aim"}, {ks({ACT_PRIMARY, ACT_SECONDARY}), "Primary / secondary"},
+        {ks({ACT_MELEE, ACT_UTIL1}), "Melee / utility"}, {ks({ACT_MEDKIT}), "Medkit (click)"},
+        {ks({ACT_INTERACT}), "Open door / pick up"}, {ks({ACT_INVENTORY}), "Backpack"},
+        {ks({ACT_LASER, ACT_FLASHLIGHT, ACT_NVG}), "Laser / light / NVG"}, {"ESC", "Pause"},
     };
     for (int k = 0; k < 10; k++) {
         double kx = bx + bw * 0.52 + (k / 5) * bw * 0.24;
@@ -1897,7 +1913,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
             centered(g, "RANK " + std::to_string(prog::requiredRank(prog::BACKPACK, i)), kColC + 130 + i * kPackChipStep + kPackChipW / 2.0, kPackY + 15);
         }
     }
-    label("MEDKITS (K)", kMedkitY);
+    label(("MEDKITS (" + keyName(game.settings().keys[settings::ACT_MEDKIT]) + ")").c_str(), kMedkitY);
     for (int i = 0; i <= bal::MAX_MEDKITS; i++) {
         chip(kColC + 130 + i * 56, kMedkitY, 50, std::to_string(i), kit_.medkits == i, hoverMedkit_ == i);
     }
@@ -1993,7 +2009,7 @@ void MainMenu::drawLoadoutTab(Canvas& g, double time, const Profile& profile, co
     // ---- melee ----
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("MELEE  (KEY 3 IN MISSION)", kColR, kMeleeY - 10);
+    g.drawString("MELEE  (KEY " + keyName(game.settings().keys[settings::ACT_MELEE]) + " IN MISSION)", kColR, kMeleeY - 10);
     for (int i = 0; i < MELEE_COUNT; i++) {
         const double x = kColR + (i % 2) * (kMeleeW + 8);
         const double y = kMeleeY + (i / 2) * kMeleeStep;
@@ -2190,7 +2206,7 @@ void MainMenu::drawCharacterTab(Canvas& g, double time, const Profile& profile, 
 
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("NIGHT VISION  (B IN MISSION)", kCharX, 544);
+    g.drawString("NIGHT VISION  (" + keyName(game.settings().keys[settings::ACT_NVG]) + " IN MISSION)", kCharX, 544);
     for (int i = 0; i < cosmetics::kNvgCount; i++) {
         const cosmetics::NvgDef& n = cosmetics::nvg(i);
         const double y = kNvgY + i * kNvgStep;
@@ -2274,7 +2290,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     }
 
     switch (tab_) {
-        case 0: drawMapTab(g, time); break;
+        case 0: drawMapTab(g, time, game); break;
         case 1: drawLoadoutTab(g, time, profile, game); break;
         case 2: drawCharacterTab(g, time, profile, game); break;
         default: drawGunsmithTab(g, time, profile, game); break;
@@ -2630,6 +2646,12 @@ bool SettingsMenu::keyLayoutFits() {
         }
     }
     return true;
+}
+
+std::string keyShort(int code) {
+    static const char* const mouse[] = {"LMB", "RMB", "MMB"};
+    const int b = code - settings::kMouseBase;
+    return b >= 0 && b < 3 ? mouse[b] : keyName(code);
 }
 
 std::string keyName(int code) {

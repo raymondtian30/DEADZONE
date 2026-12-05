@@ -38,7 +38,7 @@ void GameUi::draw(Canvas& canvas) {
         if (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused) game_.drawHUD(canvas, true);
         if (screen_ == Screen::Paused) pause_.draw(canvas, game_.currentMapName());
         if (screen_ == Screen::Debrief) debrief_.draw(canvas, game_);
-        if (screen_ == Screen::Inventory) inventory_.draw(canvas, bag_);
+        if (screen_ == Screen::Inventory) inventory_.draw(canvas, bag_, game_.settings());
         if (screen_ == Screen::Settings) settings_.draw(canvas, game_.settings());
     }
 }

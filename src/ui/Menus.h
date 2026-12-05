@@ -15,6 +15,8 @@ class Canvas;
 
 // "W", "SPACE", "MOUSE 2"... for a binding code from settings::Settings::keys.
 std::string keyName(int code);
+// keyName, with mouse buttons as LMB / RMB / MMB: for tight hint tables (#63).
+std::string keyShort(int code);
 class Game;
 
 enum class MenuAction {
@@ -131,7 +133,7 @@ private:
     int cardAt(double mx, double my) const;
     bool overButton(double mx, double my, int which) const;
     void drawCard(Canvas& g, int i, double x, double y, double time) const;
-    void drawMapTab(Canvas& g, double time) const;
+    void drawMapTab(Canvas& g, double time, const Game& game) const;
     void drawLoadoutTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
