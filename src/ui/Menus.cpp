@@ -2488,13 +2488,17 @@ struct SettingsRow {
 
 const char* const kSectionNames[3] = {"CONTROLS", "AUDIO", "COMFORT"};
 
-enum Row { R_SENS, R_AIM, R_INVERT, R_MOUSE_SMOOTH, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
+enum Row { R_SENS, R_AIM, R_INVERT, R_MOUSE_SMOOTH, R_CROUCH_MODE, R_SPRINT_MODE, R_LEAN_MODE, R_AIM_MODE, R_MASTER, R_WEATHER, R_FLASH_COLOR, R_FLASH_STRENGTH, R_LIGHTNING, R_GORE, R_FLINCH, R_SHAKE, R_BOB, R_SMOOTH, R_LENS, R_HUD, R_COLORBLIND, R_COUNT };
 
 const SettingsRow kRows[R_COUNT] = {
     {"MOUSE SENSITIVITY", RowKind::Slider, 0, 0},
     {"AIM SENSITIVITY", RowKind::Slider, 0, 0},
     {"INVERT Y AXIS", RowKind::Choice, 2, 0},
     {"MOUSE SMOOTHING", RowKind::Choice, 2, 0},
+    {"CROUCH", RowKind::Choice, settings::MODE_COUNT, 0},
+    {"SPRINT", RowKind::Choice, settings::MODE_COUNT, 0},
+    {"LEAN", RowKind::Choice, settings::MODE_COUNT, 0},
+    {"AIM DOWN SIGHTS", RowKind::Choice, settings::MODE_COUNT, 0},
     {"MASTER VOLUME", RowKind::Slider, 0, 1},
     {"RAIN AND THUNDER", RowKind::Slider, 0, 1},
     {"FLASHBANG COLOR", RowKind::Choice, settings::FLASH_COLOR_COUNT, 2},
@@ -2513,14 +2517,16 @@ const SettingsRow kRows[R_COUNT] = {
 constexpr double kPanelW = 760;
 constexpr double kPanelX = (WIDTH - kPanelW) / 2.0;
 constexpr double kPanelY = 56;
-constexpr double kSetRowH = 27;
 constexpr double kControlX = kPanelX + 300;
 constexpr double kControlW = kPanelW - 336;       // right edge sits 36 inside the panel
 constexpr double kTrackW = kControlW - 84;        // room for the value text
 constexpr double kSettingsButtonY = 712;
+// Rows close up to fit when more are added: the last row and the flashbang note under it stay above the buttons.
+constexpr double kSetRowStep = std::min(28.0, (kSettingsButtonY - 167) / (R_COUNT + 2.0));
+constexpr double kSetRowH = kSetRowStep - 1;
 
 double rowY(int i) {
-    return 140 + i * 28 + kRows[i].section * 28;
+    return 140 + (i + kRows[i].section) * kSetRowStep;
 }
 
 double sliderMin(int row) {
@@ -2566,6 +2572,10 @@ std::string sliderText(const Settings& s, int row) {
 int choiceValue(const Settings& s, int row) {
     switch (row) {
         case R_MOUSE_SMOOTH: return s.mouseSmoothing;
+        case R_CROUCH_MODE: return s.crouchMode;
+        case R_SPRINT_MODE: return s.sprintMode;
+        case R_LEAN_MODE: return s.leanMode;
+        case R_AIM_MODE: return s.aimMode;
         case R_INVERT: return s.invertY ? 1 : 0;
         case R_GORE: return s.gore ? 1 : 0;
         case R_FLASH_COLOR: return s.flashColor;
@@ -2579,6 +2589,10 @@ int choiceValue(const Settings& s, int row) {
 void setChoice(Settings& s, int row, int v) {
     switch (row) {
         case R_MOUSE_SMOOTH: s.mouseSmoothing = v != 0; break;
+        case R_CROUCH_MODE: s.crouchMode = v; break;
+        case R_SPRINT_MODE: s.sprintMode = v; break;
+        case R_LEAN_MODE: s.leanMode = v; break;
+        case R_AIM_MODE: s.aimMode = v; break;
         case R_INVERT: s.invertY = v != 0; break;
         case R_GORE: s.gore = v != 0; break;
         case R_FLASH_COLOR: s.flashColor = v; break;
@@ -2593,6 +2607,7 @@ void setChoice(Settings& s, int row, int v) {
 const char* choiceName(int row, int i) {
     if (row == R_INVERT || row == R_MOUSE_SMOOTH || row == R_GORE) return i ? "ON" : "OFF";
     if (row == R_FLASH_COLOR) return settings::flashColorName(i);
+    if (row >= R_CROUCH_MODE && row <= R_AIM_MODE) return settings::holdModeName(i);
     if (row == R_SMOOTH) return settings::smoothingName(i);
     if (row == R_LENS) return lens::modeName(i);
     if (row == R_HUD) return settings::hudName(i);
@@ -2622,6 +2637,10 @@ double keyRowY(int a) { return 128 + (a % kKeyRows) * kKeyRowH; }
 constexpr double kKeyBoxW = 120;
 
 } // namespace
+
+bool SettingsMenu::rowsFit() {
+    return rowY(R_COUNT - 1) + kSetRowH + 22 <= kSettingsButtonY - 4 && kSetRowH >= 20;   // (20: room for 23 rows)
+}
 
 bool SettingsMenu::keyLayoutFits() {
     for (int a = 0; a < settings::ACTION_COUNT; a++) {
@@ -2812,7 +2831,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
         }
         g.setFont(15, true);
         g.setColor(hot ? pal::White : RGBA(255, 255, 255, 200));
-        g.drawString(kRows[i].label, kPanelX + 36, y + 22);
+        g.drawString(kRows[i].label, kPanelX + 36, y + kSetRowH - 5);
 
         if (kRows[i].kind == RowKind::Slider) {
             const double t = sliderNorm(s, i);
@@ -2825,7 +2844,7 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
             g.fillOval(kControlX + kTrackW * t - 9, ty - 9, 18, 18);
             g.setFont(15, true);
             g.setColor(hot ? kGold : pal::White);
-            rightAligned(g, sliderText(s, i), kControlX + kControlW, y + 22);
+            rightAligned(g, sliderText(s, i), kControlX + kControlW, y + kSetRowH - 5);
         } else {
             const int n = kRows[i].options;
             const int cur = choiceValue(s, i);
@@ -2849,9 +2868,9 @@ void SettingsMenu::draw(Canvas& g, const Settings& s) const {
                     g.setColor(sel ? RGBA(20, 18, 12, 180) : RGBA(255, 255, 255, 120));
                     g.drawOval(sx, y + kSetRowH / 2.0 - 7, 14, 14);
                     g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
-                    g.drawString(name, sx + 20, y + 21);
+                    g.drawString(name, sx + 20, y + kSetRowH - 6);
                 } else {
-                    centered(g, name, tx, y + 21);
+                    centered(g, name, tx, y + kSetRowH - 6);
                 }
             }
         }

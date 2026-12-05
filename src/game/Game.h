@@ -1643,6 +1643,10 @@ private:
     double inspectT = -1;      // seconds into the gun inspection, -1 when not inspecting
     int inspectSlot = -1;
     bool aimLatched = false;   // B pressed: aiming until B again (see toggleAim)
+    // TOGGLE modes (#74): setInput turns presses of the held keys into these switches (applyToggles).
+    InputState rawInput_;      // the keys as last given, for the press edges
+    bool crouchLatch_ = false, sprintLatch_ = false, leanLeftLatch_ = false, leanRightLatch_ = false;
+    InputState applyToggles(const InputState& raw);
     struct BulletHole {
         float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
         int wall;

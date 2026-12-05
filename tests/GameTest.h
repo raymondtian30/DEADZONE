@@ -699,6 +699,7 @@ struct GameTest {
     const std::vector<Game::MirrorTag>& mirrorTags() const { return game.mirrorTags; }
     double mirrorProgress() const { return game.mirrorProgress; }
     void resetRoundForTest() { game.resetRound(); }
+    double breathLeft() const { return game.breathLeft; }
     void kill(size_t i) { game.killEnemy(game.enemies[i], false); }
     double spawnGrace() { return game.spawnGraceT; }
     void setClassicHud(bool on) { settings::Settings s = game.settings(); s.hud = on ? settings::HUD_CLASSIC : settings::HUD_REALISTIC; game.setSettings(s); }

@@ -432,6 +432,7 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 | Setting | What it does |
 |---|---|
 | Mouse sensitivity | 0.2x to 3x the default look speed |
+| Crouch, sprint, lean, aim down sights | HOLD (default) or TOGGLE each. TOGGLE: press once to switch on, again to switch off. A toggled sprint stops when you stop going forward or fire; sprinting stands up a toggled crouch, crouching ends a toggled sprint, and the jump key stands you up. Aim toggles only with a gun in hand (the aim button's underhand throw and orbit camera stay held). The separate aim toggle key (B) still works in either mode |
 | Aim sensitivity | Extra multiplier while aiming down sights, on top of the automatic zoom slowdown. That slowdown follows the zoom you actually see, as in Call of Duty and Battlefield (the ratio of `tan(fov / 2)`), so a scope on a lower power step or the LPVO turned down turns faster than at full power |
 | Invert Y axis | Flips vertical look |
 | Hit flinch | How hard a hit knocks your view (comfort option, 100% by default, 0% turns it off): each round or blast that hurts you kicks the aim up and away from the side it came from, scaled by the damage (a rifle round is about 0.7 degrees, never more than 2), and the view springs back in under half a second. A scoped aim is pushed off target the same way |
@@ -680,7 +681,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.42.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

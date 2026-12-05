@@ -902,6 +902,11 @@ bool Game::tryMantle() {
 }
 
 void Game::jump() {
+    if (crouchLatch_) {
+        crouchLatch_ = false;   // TOGGLE crouch: the jump key stands you up (#74)
+        input.crouch = false;
+        return;
+    }
     if (player.health <= 0 || player.jumpH > supportAt(player.x, player.y, 22) + 1e-6 || player.jumpV > 0
             || player.crouched || jumpCooldownT_ > 0) {
         return;
@@ -1415,7 +1420,8 @@ void Game::updateGame(double dt) {
             && !input.aimHeld   // holding aim wins over Shift (the B toggle is dropped by sprinting instead, below)
             && input.forward && !input.back   // forward only (W+A / W+D diagonals too), never backwards or sideways
             && !input.fireHeld;   // pulling the trigger ends the sprint (the gun then comes up: sprintRecoverT)
-    breathHeld = scopedSniper && input.sprint && breathLeft > 0;
+    // (the sprint key as held, even with sprint on TOGGLE: holding the breath is always hold-to-use, #74)
+    breathHeld = scopedSniper && rawInput_.sprint && breathLeft > 0;
     breathLeft = std::max(0.0, std::min(3.0, breathLeft + (breathHeld ? -dt : dt * 0.6)));
     if (breathLeft <= 0) {
         breathHeld = false;
