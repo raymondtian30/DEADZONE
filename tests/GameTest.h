@@ -230,6 +230,7 @@ struct GameTest {
     }
     void breakPane(int key) { game.brokenPanes.insert(key); }
     // Being hurt (GameInjury.cpp).
+    double painCooldown() const { return game.painVoiceCooldown; }
     void hurt(double dmg, double bearing, bool directional) { game.playerHurt(dmg, bearing, directional); }
     const injury::LensDrops& lensDrops() const { return game.lensDrops; }
     double hurtPulse() const { return game.hurtPulse; }

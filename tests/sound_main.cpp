@@ -75,6 +75,9 @@ TEST(synthesised_sound_assets_exist_decode_and_do_not_clip) {
         CHECK_MSG(rms > 0.005, "%s rms %.4f", name.c_str(), rms);                  // not silent
         CHECK_MSG(sec >= minSec && sec <= maxSec, "%s %.2fs", name.c_str(), sec);
     };
+    for (int i = 1; i <= 3; ++i) {
+        check("player_impact_" + std::to_string(i), 0.1, 0.2);
+    }
     // Every gun class and footstep surface has its whole recorded set (the game loads only assets/sounds/real).
     for (int c = 0; c < kGunClassCount; c++) {
         const std::string base = std::string("real/gun_") + gunClassName(static_cast<GunClass>(c));

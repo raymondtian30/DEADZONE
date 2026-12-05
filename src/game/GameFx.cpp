@@ -87,6 +87,7 @@ void Game::loadSounds() {
     sfx.nvg = optional("sounds/nvg_toggle", 1);
     sfx.medkit = optional("sounds/medkit", 1);
     sfx.stageClear = optional("sounds/stage_clear", 1);
+    sfx.playerImpacts = many("player_impact_", 3, 4);
     sfx.pain = many("pain_", 4, 2);
     sfx.death = many("death_", 2, 2);
     // The first enemy reload is the player's own recording (assets/gun-reload.wav).

@@ -104,6 +104,21 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // SOUND MODEL
 // ============================================================
 
+TEST(successive_damage_does_not_restart_the_player_grunt) {
+    GameTest t(0, 1, false, true);
+    t.hurt(0, 0, false);
+    CHECK(t.painCooldown() == 0);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+    t.run(0.25);
+    const double remaining = t.painCooldown();
+    t.hurt(10, 0, false);
+    CHECK(remaining > 0 && remaining < 1.5 && t.painCooldown() == remaining);
+    t.run(2);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+}
+
 TEST(held_input_uses_current_movement_and_alternate_fire_bindings) {
     settings::Settings settings;
     settings.rebind(settings::ACT_FORWARD, 'Z');
