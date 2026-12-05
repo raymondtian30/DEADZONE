@@ -185,6 +185,7 @@ struct Enemy {
     double markerT = 0;
     bool canSee = false;
     double visibleFor = 0;     // continuous time the player has been in view
+    bool seesHeadOnly = false; // he sees only the player's head leaning out past cover (aims there; #73)
     double reaction = 0;       // seconds before the first shot after acquiring
     double underFire = 0;      // 0..1 suppression, raised by the player's rounds cracking past him, fading over seconds (core/Suppression.h)
     bool hasHeard = false;

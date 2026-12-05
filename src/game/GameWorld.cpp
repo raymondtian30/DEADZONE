@@ -1272,17 +1272,27 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
 }
 
 bool Game::lineHitsPlayer(const Bullet& bullet) const {
-    double dx = bullet.x - bullet.px;
-    double dy = bullet.y - bullet.py;
-    double l2 = dx * dx + dy * dy;
-    if (l2 == 0) {
-        return std::hypot(player.x - bullet.x, player.y - bullet.y) < 24;
+    // The body (a 24-unit circle), and a head leaning out past cover (#73).
+    auto near = [&](double cx, double cy, double r) {
+        const double dx = bullet.x - bullet.px;
+        const double dy = bullet.y - bullet.py;
+        const double l2 = dx * dx + dy * dy;
+        if (l2 == 0) {
+            return std::hypot(cx - bullet.x, cy - bullet.y) < r;
+        }
+        const double t = std::max(0.0, std::min(1.0, ((cx - bullet.px) * dx + (cy - bullet.py) * dy) / l2));
+        return std::hypot(cx - (bullet.px + t * dx), cy - (bullet.py + t * dy)) < r;
+    };
+    if (near(player.x, player.y, 24)) {
+        return true;
     }
-    double t = ((player.x - bullet.px) * dx + (player.y - bullet.py) * dy) / l2;
-    t = std::max(0.0, std::min(1.0, t));
-    double closestX = bullet.px + t * dx;
-    double closestY = bullet.py + t * dy;
-    return std::hypot(player.x - closestX, player.y - closestY) < 24;
+    const double reach = leanReach();   // (once: it probes the walls)
+    if (std::fabs(reach) > bal::LEAN_EXPOSED) {
+        const double side = player.angle + kPi / 2;
+        return near(player.x + std::cos(side) * reach * LEAN_EYE_SHIFT, player.y + std::sin(side) * reach * LEAN_EYE_SHIFT,
+                    bal::LEAN_HEAD_RADIUS);
+    }
+    return false;
 }
 
 // ============================================================

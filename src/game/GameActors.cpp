@@ -303,6 +303,7 @@ void Game::spotBodies() {
 
 void Game::perceive(Enemy& e, double dt) {
     e.canSee = false;
+    e.seesHeadOnly = false;
     if (dormant(e) || spawnGraceT > 0) {   // not yet reached, or the player has only just arrived
         e.visibleFor = 0;
         e.aw.notSeeing(dt);
@@ -340,6 +341,7 @@ void Game::perceive(Enemy& e, double dt) {
     // two end heights (cover next to you still hides you; low things near him do not).
     const double ez = standZ(e);
     bool seen = true;
+    bool headOnly = false;
     if (offFloorSim) {
         // On another floor than you: only through windows (out of his building, into yours: crossFloorLine).
         const int kp = playerLevel_ >= 0 && playerLevel_ < static_cast<int>(levels.size()) ? levels[static_cast<size_t>(playerLevel_)].kind : 0;
@@ -356,7 +358,14 @@ void Game::perceive(Enemy& e, double dt) {
         // Ducked behind cover his eye is below its top: he cannot see over it (#120).
         const double eye = 0.45 + ez - bal::DUCK_DROP * e.crouch;
         const Vec2 peek = e.peekFrom(e.coverLean);
-        seen = sightLos(peek.x, peek.y, player.x, player.y, e.crouch > 0.3 ? std::min(playerHeadHeight(), eye) : playerHeadHeight());
+        const double toH = e.crouch > 0.3 ? std::min(playerHeadHeight(), eye) : playerHeadHeight();
+        seen = sightLos(peek.x, peek.y, player.x, player.y, toH);
+        if (!seen && headLeansOut()) {
+            // The body is behind the corner, the head leaning out past it is not (#73).
+            const Vec2 h = leanHead();
+            seen = sightLos(peek.x, peek.y, h.x, h.y, toH);
+            headOnly = seen;
+        }
     }
     if (d >= range || !inCone || !seen) {
         e.visibleFor = 0;
@@ -365,6 +374,7 @@ void Game::perceive(Enemy& e, double dt) {
     }
 
     e.canSee = true;
+    e.seesHeadOnly = headOnly;
     if (e.visibleFor == 0) {
         double base = e.tactic == Tactic::Ambush ? bal::REACTION_AMBUSH
                 : alert ? bal::REACTION_ALERT
@@ -379,6 +389,9 @@ void Game::perceive(Enemy& e, double dt) {
             * (1.0 - bal::SHADOW_DETECT * shadow) * (1.0 - (player.jumpH > bal::MIST_TOP ? 0.0 : mistCover(e.x, e.y, player.x, player.y)));
     if (flashlightOn()) {
         vis *= 1.4;   // a torch beam shows them where you are
+    }
+    if (headOnly) {
+        vis *= bal::VIS_LEAN_ONLY;   // only a head round the corner: harder to make out than a whole body
     }
     if (bladeSneak()) {
         vis *= bal::VIS_CROUCH_BLADE;
@@ -401,7 +414,7 @@ void Game::perceive(Enemy& e, double dt) {
 
     if (e.aw.state == AwareState::Combat) {
         e.hasLkp = true;
-        e.lkp = {player.x, player.y};
+        e.lkp = headOnly ? leanHead() : Vec2{player.x, player.y};   // a head round a corner: that corner (#73)
         e.lkpVel = {velX, velY};
         e.lkpAge = 0;
         e.lostSightT = 0;
@@ -1287,7 +1300,7 @@ void Game::enemyWeapon(Enemy& e, double dt) {
     }
 
     auto facingOk = [&](Vec2 t) { return std::fabs(normAng(angleTo(e, t) - e.facing)) < bal::FACING_TOLERANCE; };
-    const Vec2 p{player.x, player.y};
+    const Vec2 p = e.seesHeadOnly ? leanHead() : Vec2{player.x, player.y};   // a head leaning out: aim at it (#73)
     const double d = std::hypot(p.x - e.x, p.y - e.y);
     const bool onTarget = e.aw.state == AwareState::Combat && e.canSee && e.reaction <= 0 && d < st.range && facingOk(p);
 
