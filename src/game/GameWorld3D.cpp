@@ -2858,12 +2858,18 @@ void Game::fillWorldView(w3d::View& v) const {
     v.flashlight = flashlightOn() ? 1.0f : 0.0f;
 
     // The lamps nearest the eye light the scene (street lamps only after dark).
+    // Improved selection: score by view contribution, hysteresis, and fade in/out.
     struct Near {
-        double d;
+        double score;           // lower = better (like distance)
         w3d::PointLight l;
+        int fixtureIndex = -1;  // which light fixture this is
+        float strength = 1.0f;  // fade in/out (0..1)
     };
-    std::vector<Near> near;
-    for (const LightFixture& l : lights) {
+    std::vector<Near> candidates;
+    candidates.reserve(lights.size());
+
+    for (size_t i = 0; i < lights.size(); ++i) {
+        const LightFixture& l = lights[i];
         if (l.broken || (l.street && !E.lampsOn)) {
             continue;
         }
@@ -2884,11 +2890,133 @@ void Game::fillWorldView(w3d::View& v) const {
             const float k = static_cast<float>(lightAt(ZoneType::Interior)) * 0.6f;
             p.r = 0.95f * k; p.g = 0.97f * k; p.b = 1.0f * k;
         }
-        near.push_back({std::hypot(l.x - v.ex, l.y - v.ey) - l.radius, p});
+
+        // Base score: distance minus radius (same as before)
+        const double dx = l.x - v.ex;
+        const double dy = l.y - v.ey;
+        double score = std::hypot(dx, dy) - l.radius;
+
+        // Weight down lights behind the camera (> 90 degrees off view direction)
+        const double toLight = std::atan2(dy, dx);
+        const double angleDiff = std::abs(normAng(toLight - v.yaw));
+        if (angleDiff > kPi / 2) {
+            score *= 1.0 + (angleDiff - kPi / 2) * 0.5;  // up to 2x penalty for directly behind
+        }
+
+        // Weight down lights outside horizontal view cone (approx 90 degree FOV)
+        if (angleDiff > kPi / 4) {
+            score *= 1.0 + (angleDiff - kPi / 4) * 0.25;
+        }
+
+        candidates.push_back({score, p, static_cast<int>(i), 1.0f});
     }
-    std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
+
+    // Sort by score
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Near& a, const Near& b) { return a.score < b.score; });
+
+    // Hysteresis: keep lights that were in the previous frame's selection
+    // unless a new light beats them by a margin
+    static std::vector<int> prevSelected;  // fixture indices that were selected last frame
+    static std::vector<float> lightFade;   // fade state per fixture index (persists across frames)
+
+    const double kHysteresisMargin = 50.0;  // world units
+    const double kFadeSpeed = 3.0;          // per second (0.3s fade)
+
+    // Ensure lightFade is large enough
+    if (lightFade.size() < lights.size()) {
+        lightFade.resize(lights.size(), 0.0f);
+    }
+
+    // Update fade states
+    const double dt = lastDt_;
+
+    // Apply hysteresis: previously selected lights get a score bonus
+    // Create a copy with effective scores for selection
+    struct ScoredCandidate {
+        double effectiveScore;
+        int fixtureIndex;
+    };
+    std::vector<ScoredCandidate> scored;
+    scored.reserve(candidates.size());
+    for (const Near& c : candidates) {
+        bool wasSelected = false;
+        for (int idx : prevSelected) {
+            if (idx == c.fixtureIndex) {
+                wasSelected = true;
+                break;
+            }
+        }
+        double effectiveScore = c.score;
+        if (wasSelected) {
+            effectiveScore -= kHysteresisMargin;
+        }
+        scored.push_back({effectiveScore, c.fixtureIndex});
+    }
+
+    // Sort by effective score (with hysteresis)
+    std::sort(scored.begin(), scored.end(),
+              [](const ScoredCandidate& a, const ScoredCandidate& b) { return a.effectiveScore < b.effectiveScore; });
+
+    // Select top kMaxLights by effective score
+    std::vector<int> newSelected;
+    newSelected.reserve(w3d::kMaxLights);
+    for (size_t i = 0; i < scored.size() && newSelected.size() < w3d::kMaxLights; ++i) {
+        newSelected.push_back(scored[i].fixtureIndex);
+    }
+
+    // Update fade states
+    for (int idx : newSelected) {
+        lightFade[idx] = std::min(1.0f, lightFade[idx] + static_cast<float>(kFadeSpeed * dt));
+    }
+
+    // Fade out lights that were selected but aren't anymore
+    for (int idx : prevSelected) {
+        bool stillSelected = false;
+        for (int newIdx : newSelected) {
+            if (newIdx == idx) {
+                stillSelected = true;
+                break;
+            }
+        }
+        if (!stillSelected) {
+            lightFade[idx] = std::max(0.0f, lightFade[idx] - static_cast<float>(kFadeSpeed * dt));
+        }
+    }
+
+    // Fade out lights that were selected but aren't anymore
+    for (int idx : prevSelected) {
+        bool stillSelected = false;
+        for (int newIdx : newSelected) {
+            if (newIdx == idx) {
+                stillSelected = true;
+                break;
+            }
+        }
+        if (!stillSelected) {
+            lightFade[idx] = std::max(0.0f, lightFade[idx] - static_cast<float>(kFadeSpeed * dt));
+        }
+    }
+
+    prevSelected = newSelected;
+
+    // Build final light list with faded strengths
     v.lights.clear();
-    for (size_t i = 0; i < near.size() && i < w3d::kMaxLights; i++) {
-        v.lights.push_back(near[i].l);
+    v.lights.reserve(newSelected.size());
+    for (int idx : newSelected) {
+        w3d::PointLight l;
+        // Find the candidate with this fixture index
+        for (const Near& c : candidates) {
+            if (c.fixtureIndex == idx) {
+                l = c.l;
+                // Apply fade to color (not radius, to keep light volume consistent during fade)
+                const float f = lightFade[idx];
+                l.r *= f;
+                l.g *= f;
+                l.b *= f;
+                v.lights.push_back(l);
+                break;
+            }
+        }
     }
 }
