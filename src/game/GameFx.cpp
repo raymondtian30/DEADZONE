@@ -1407,21 +1407,36 @@ void Game::rainDrops(std::vector<RainDrop>& out) const {
 void Game::rainRings(std::vector<RainRing>& out) const {
     out.clear();
     if (!envLook.rain || rainIndoor >= 0.5) return;
-    // Splashes: rings spreading where drops hit the ground near you.
+    // Splashes: rings spreading where drops hit the ground near you. They are scattered over a grid fixed to the
+    // world (a cell and a time slot pick each splash), so a splash stays where its drop landed as you turn or walk
+    // (#58; they used to be placed round the view, and slid with it).
     const Vec2 e = eye();
-    const int rings = static_cast<int>(24 + 70 * envLook.rainDensity);
-    for (int i = 0; i < rings; i++) {
-        const uint32_t h1 = materialNoise(i, 701), h2 = materialNoise(i, 733), h3 = materialNoise(i, 769);
-        const double cycle = 0.55;
-        const double ph = std::fmod(timeNow / cycle + (h3 & 0xFFFF) / 65535.0, 1.0);
-        const int gen = static_cast<int>(std::floor(timeNow / cycle + (h3 & 0xFFFF) / 65535.0));
-        const uint32_t hg = materialNoise(i * 31 + gen, 977);   // a new spot every cycle
-        const double r0 = 60 + ((h1 ^ hg) & 0xFFFF) / 65535.0 * 420;
-        const double ang = player.angle + (((h2 ^ (hg >> 3)) & 0xFFFF) / 65535.0 - 0.5) * viewFov() * 1.1;
-        const double wx = e.x + std::cos(ang) * r0, wy = e.y + std::sin(ang) * r0;
-        if (!outdoor(zoneAt(wx, wy))) {
-            continue;
+    constexpr double kCell = 40, kNear = 60, kFar = 480, kCycle = 0.55;
+    const double halfCone = viewFov() * 0.55;
+    // About as many splashes in view as before: 24 to 94 over the cone between kNear and kFar.
+    const double cells = halfCone * (kFar * kFar - kNear * kNear) / (kCell * kCell);
+    const double chance = std::min(1.0, (24 + 70 * envLook.rainDensity) / std::max(1.0, cells));
+    const int c0x = static_cast<int>(std::floor((e.x - kFar) / kCell)), c1x = static_cast<int>(std::floor((e.x + kFar) / kCell));
+    const int c0y = static_cast<int>(std::floor((e.y - kFar) / kCell)), c1y = static_cast<int>(std::floor((e.y + kFar) / kCell));
+    for (int cy = c0y; cy <= c1y; cy++) {
+        for (int cx = c0x; cx <= c1x; cx++) {
+            const int key = cx * 7919 + cy * 104729;
+            const double offset = (materialNoise(key, 769) & 0xFFFF) / 65535.0;   // each cell on its own beat
+            const double beat = timeNow / kCycle + offset;
+            const int gen = static_cast<int>(std::floor(beat));
+            const uint32_t hg = materialNoise(key + gen * 31, 977);   // a new splash (or none) every cycle
+            if ((hg & 0xFFFF) / 65535.0 >= chance) {
+                continue;
+            }
+            const uint32_t hp = materialNoise(key ^ gen, 701);
+            const double wx = (cx + (hp & 0xFFFF) / 65535.0) * kCell, wy = (cy + (hp >> 16) / 65535.0) * kCell;
+            const double r = std::hypot(wx - e.x, wy - e.y);
+            if (r < kNear || r > kFar || std::fabs(normAng(std::atan2(wy - e.y, wx - e.x) - player.angle)) > halfCone
+                || !outdoor(zoneAt(wx, wy))) {
+                continue;
+            }
+            const double ph = beat - gen;
+            out.push_back({wx, wy, 1.5 + 5.0 * ph, ph});   // world units (about 4 to 15 cm)
         }
-        out.push_back({wx, wy, 1.5 + 5.0 * ph, ph});   // world units (about 4 to 15 cm)
     }
 }

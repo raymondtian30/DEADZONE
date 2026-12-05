@@ -15827,6 +15827,36 @@ TEST(ogre_sky_clouds_cover_more_when_overcast_and_drift_with_time) {
     (void)b2;
 }
 
+// Splashes stay where their drops landed (#58): turning or stepping does not move a splash, it only shows or hides it.
+TEST(rain_splashes_stay_put_when_the_camera_turns_or_moves) {
+    GameTest a(0, 1, false);
+    a.setEnv(0, env::RAIN);
+    std::vector<Game::RainRing> before, after;
+    a.game.rainRings(before);
+    CHECK(before.size() > 10);
+    auto has = [](const std::vector<Game::RainRing>& v, const Game::RainRing& r) {
+        for (const auto& o : v) {
+            if (o.x == r.x && o.y == r.y && o.radius == r.radius) return true;
+        }
+        return false;
+    };
+    // Turn a little and step a little: every splash still in view is one that was there, in the same spot.
+    a.player().angle += 0.15;
+    a.player().x += 20;
+    a.game.rainRings(after);
+    int shared = 0;
+    for (const auto& r : after) {
+        const double ang = std::atan2(r.y - a.player().y, r.x - (a.player().x - 20));
+        const double rr = std::hypot(r.x - (a.player().x - 20), r.y - a.player().y);
+        const bool wasInView = std::fabs(normAng(ang - (a.player().angle - 0.15))) < a.viewFov() * 0.55 - 0.01 && rr > 61 && rr < 479;
+        if (wasInView) {
+            CHECK(has(before, r));
+            ++shared;
+        }
+    }
+    CHECK(shared > 5);
+}
+
 // ---- F02c: legacy's rain drops and splash rings as OGRE effect geometry (Game::appendRain)
 TEST(ogre_rain_drops_and_rings_become_effect_geometry_out_of_doors) {
     auto make = [](int weather) {
