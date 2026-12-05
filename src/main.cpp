@@ -272,6 +272,14 @@ int main(int argc, char** argv) {
                     break;
                 }
                 case Screen::Playing:
+                    if (!scripted && platform::pausesForFocus(screen, IsWindowFocused(), IsWindowMinimized())) {
+                        // Alt-tab or minimise: let go of everything held (a cooked grenade is thrown, as on release)
+                        // and pause (#83). enterPlay drops the first mouse delta on RESUME.
+                        game.releaseTrigger();
+                        game.setInput(InputState());
+                        enterMenu(Screen::Paused);
+                        break;
+                    }
                     if (!scripted && IsKeyPressed(KEY_ESCAPE)) {
                         enterMenu(Screen::Paused);
                         break;

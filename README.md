@@ -52,7 +52,7 @@ The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below). The gun lists in the Loadout and the Gunsmith scroll with the mouse wheel when there are more guns than fit (a slim gold bar beside each list shows where you are; the YOUR KIT summary sits under the middle panel, clear of the lists) (Up / Down in the Gunsmith keeps the picked gun in view).
 
-Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / change loadout / settings / main menu / quit). Restart, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
+Press **Deploy** to start. **Esc** in game opens the pause menu, and so does switching away from the window (alt-tab, Cmd-Tab or minimising): the mission waits there, with the mouse free, until you choose RESUME (resume / restart map / change loadout / settings / main menu / quit). Restart, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
 
 Screenshot and testing flags skip the menu:
 
@@ -680,7 +680,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.39.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

@@ -3,6 +3,16 @@
 #include "ui/Menus.h"
 #include "platform/GameLaunch.h"
 
+TEST(losing_window_focus_pauses_only_during_play) {
+    using platform::Screen;
+    CHECK(platform::pausesForFocus(Screen::Playing, false, false));
+    CHECK(platform::pausesForFocus(Screen::Playing, true, true));
+    CHECK(!platform::pausesForFocus(Screen::Playing, true, false));
+    CHECK(!platform::pausesForFocus(Screen::Paused, false, false));
+    CHECK(!platform::pausesForFocus(Screen::Menu, false, true));
+    CHECK(!platform::pausesForFocus(Screen::Inventory, false, false));
+}
+
 TEST(the_kit_summary_never_covers_a_gun_list) {
     CHECK(!MainMenu::kitStripCoversGunList());
 }
