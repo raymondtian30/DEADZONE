@@ -1,4 +1,5 @@
 #include "ui/Menus.h"
+#include "core/GameVersion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2231,9 +2232,9 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
 
     g.setFont(40, true);
     g.setColor(RGBA(0, 0, 0, 120));
-    g.drawString("FPS GAME", 52, 66);
+    g.drawString(gameinfo::kName, 52, 66);
     g.setColor(pal::White);
-    g.drawString("FPS GAME", 50, 63);
+    g.drawString(gameinfo::kName, 50, 63);
     g.setFont(13, true);
     g.setColor(kGold);
     g.drawString("STEALTH   /   SOUND   /   TACTICS", 52, 82);
@@ -2287,6 +2288,8 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 110));
     centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    g.setColor(RGBA(255, 255, 255, 80));
+    rightAligned(g, std::string("v") + gameinfo::kVersion, WIDTH - 14, HEIGHT - 12);   // (#72)
     quitPrompt_.draw(g);
 }
 

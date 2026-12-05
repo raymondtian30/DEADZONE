@@ -88,6 +88,7 @@
 #include "gfx/Canvas.h"
 #include "raylib.h"
 #include "rlgl.h"
+#include "core/GameVersion.h"
 #include "ui/InventoryScreen.h"
 #include "world/MapGenerator.h"
 #include "ui/Menus.h"
@@ -158,7 +159,7 @@ int main(int argc, char** argv) {
     perf::enabled() = launch.perf;
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
-    InitWindow(cfg::WIDTH, cfg::HEIGHT, "FPS Game");
+    InitWindow(cfg::WIDTH, cfg::HEIGHT, (std::string(gameinfo::kName) + "  v" + gameinfo::kVersion).c_str());
     if (!IsWindowReady()) {
         std::fprintf(stderr, "Could not open a window (no display available?)\n");
         return 1;
