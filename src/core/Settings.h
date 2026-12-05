@@ -66,6 +66,7 @@ int defaultKey(int a);
 struct Settings {
     double mouseSens = 1.0;     // multiplier on the base look speed
     double aimSens = 1.0;       // extra multiplier while aiming down sights
+    double verticalSens = 1.0;  // vertical look relative to horizontal (1 = the same speed both ways; #69)
     bool invertY = false;
     bool mouseSmoothing = false;
     double masterVolume = 1.0;  // everything
@@ -88,6 +89,8 @@ struct Settings {
     Settings();
 
     static constexpr double kSensMin = 0.2, kSensMax = 3.0;
+    static constexpr double kVertMin = 0.5, kVertMax = 2.0;
+    static constexpr double kVertLegacy = 0.69;   // the old fixed ratio, for settings files written before it was a setting
     static constexpr double kFlashMin = 0.1;
 
     // Pulls every field back into its valid range (after loading or editing).

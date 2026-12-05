@@ -131,6 +131,7 @@ bool validBinding(int code) {
 void Settings::clamp() {
     mouseSens = std::max(kSensMin, std::min(kSensMax, mouseSens));
     aimSens = std::max(kSensMin, std::min(kSensMax, aimSens));
+    verticalSens = std::isnan(verticalSens) ? 1.0 : std::max(kVertMin, std::min(kVertMax, verticalSens));
     masterVolume = std::max(0.0, std::min(1.0, masterVolume));
     weatherVolume = std::max(0.0, std::min(1.0, weatherVolume));
     hitFlinch = std::max(0.0, std::min(1.0, hitFlinch));
@@ -163,6 +164,7 @@ bool Settings::load(const std::string& path) {
         return false;
     }
     int version = 1;
+    bool sawVertical = false;
     bool inFile[ACTION_COUNT] = {};
     std::string line;
     while (std::getline(in, line)) {
@@ -175,6 +177,7 @@ bool Settings::load(const std::string& path) {
         if (key == "settings_version") version = toIntClamped(v, 1, INT_MAX);
         else if (key == "mouse_sens") mouseSens = v;
         else if (key == "aim_sens") aimSens = v;
+        else if (key == "vertical_sens") { verticalSens = v; sawVertical = true; }
         else if (key == "mouse_smoothing") mouseSmoothing = v != 0;
         else if (key == "invert_y") invertY = v != 0;
         else if (key == "master_volume") masterVolume = v;
@@ -218,6 +221,11 @@ bool Settings::load(const std::string& path) {
             }
         }
     }
+    if (!sawVertical) {
+        // A file from before VERTICAL SENSITIVITY: up and down looked at 0.0045 / 0.0065 of the turn speed. Keep that
+        // feel (it is 1:1 only for new players); the slider moves it to 1.0 (#69).
+        verticalSens = kVertLegacy;
+    }
     clamp();
     return true;
 }
@@ -228,6 +236,7 @@ bool Settings::save(const std::string& path) const {
         out << "settings_version " << kSettingsVersion << "\n"
             << "mouse_sens " << mouseSens << "\n"
             << "aim_sens " << aimSens << "\n"
+            << "vertical_sens " << verticalSens << "\n"
             << "mouse_smoothing " << mouseSmoothing << "\n"
             << "invert_y " << (invertY ? 1 : 0) << "\n"
             << "master_volume " << masterVolume << "\n"
