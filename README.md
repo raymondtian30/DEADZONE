@@ -263,6 +263,8 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 
 ## The maps
 
+The Map tab labels each mission as free roam or an operation. Its briefing lists section objectives in order, gives a garrison estimate, and explains the selected conditions.
+
 | Map | Size | What it is |
 |---|---|---|
 | Compound | 4800 x 3600 | Walled base: parade ground, barracks, motor pools |
@@ -680,7 +682,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.39.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

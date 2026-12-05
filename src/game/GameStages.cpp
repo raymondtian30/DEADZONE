@@ -108,16 +108,8 @@ void Game::spawnStageEnemies() {
     grenades.clear();
     itemDrops.clear();
     for (size_t i = 0; i < stages.size(); i++) {
-        IRect a = stages[i].area;
-        if (compound.width > 0) {
-            // The first section reaches out over the field to the start; its garrison stays inside the wall.
-            const int x0 = std::max(a.x, compound.x), y0 = std::max(a.y, compound.y);
-            const int x1 = std::min(a.x + a.width, compound.x + compound.width), y1 = std::min(a.y + a.height, compound.y + compound.height);
-            if (x1 > x0 && y1 > y0) {
-                a = {x0, y0, x1 - x0, y1 - y0};
-            }
-        }
-        const int count = std::max(4, std::min(7, static_cast<int>(static_cast<double>(a.width) * a.height / 1300000.0)));
+        IRect a = stages[i].garrisonArea(compound);
+        const int count = Stage::baseGarrison(a);
         spawnEnemies(garrisonCount(count), &a, static_cast<int>(i), true);
         stageStart[i] = garrisonCount(count);
     }
