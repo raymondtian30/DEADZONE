@@ -1230,6 +1230,38 @@ TEST(unaware_enemy_reacts_slower_than_alert_one) {
     CHECK(alert < calm * 0.5);
 }
 
+// Reaction time follows how hard the player is to make out (#85): far and at the edge of his view takes longer
+// than close and dead ahead, and nobody reacts under the floor.
+TEST(reaction_time_grows_with_distance_and_angle_and_has_a_floor) {
+    auto firstReaction = [](double dist, double bearing, uint64_t seed) {
+        GameTest t(-1, seed, false);
+        t.setMap({});
+        Enemy& e = t.addEnemy(2400, 1800, 0, bal::Personality::Aggressive);
+        e.aw.alarm();
+        t.placePlayer(2400 + std::cos(bearing) * dist, 1800 + std::sin(bearing) * dist, cfg::kPi);
+        double r = -1;
+        for (int i = 0; i < 30 && r < 0; i++) {
+            t.run(1.0 / 60);
+            if (t.enemy(0).canSee) r = t.enemy(0).reaction + t.enemy(0).visibleFor;   // as set on first sight
+        }
+        return r;
+    };
+    double nearAhead = 0, farEdge = 0, minimum = 1e9;
+    for (uint64_t seed = 1; seed <= 8; seed++) {
+        const double a = firstReaction(300, 0.0, seed);
+        const double b = firstReaction(1200, cfg::toRadians(bal::FOV_ALERT_DEG) * 0.45, seed);
+        CHECK(a > 0 && b > 0);
+        nearAhead += a;
+        farEdge += b;
+        minimum = std::min({minimum, a, b});
+    }
+    std::printf("    first reaction: 300 u ahead %.3f s, 1200 u at the edge %.3f s\n", nearAhead / 8, farEdge / 8);
+    CHECK(farEdge > nearAhead * 1.5);
+    CHECK(minimum >= bal::REACTION_FLOOR - 1e-9);
+    CHECK(GameTest::reactionNotice(0, 0, 0, 1) == 1.0);
+    CHECK(GameTest::reactionNotice(1, 1, 1, 0) > 4.5);
+}
+
 TEST(no_shooting_through_walls) {
     GameTest t;
     t.setMap({{2600, 1500, 40, 600}});

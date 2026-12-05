@@ -784,6 +784,14 @@ private:
     Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
     void kickSound(double x, double y);
     void reloadSound();
+    // How much longer than his base a soldier takes to react when he first sees the player (#85): 1 straight ahead,
+    // close, in the light and clear weather. range01: distance / sight range; edge01: angle off his facing / half his
+    // view; shadow 0..1; detect: the light and weather's detection scale (1 clear day).
+    static double reactionNotice(double range01, double edge01, double shadow, double detect) {
+        auto c = [](double v) { return std::max(0.0, std::min(1.0, v)); };
+        return 1.0 + bal::REACTION_FAR * c(range01) + bal::REACTION_EDGE * c(edge01) + bal::REACTION_DARK * c(shadow)
+             + bal::REACTION_WEATHER * c(1.0 - detect);
+    }
     void shellInSound();   // one shell pushed into a shotgun's tube
     void playerStepSound(double volumeScale = 1.0, double pitchScale = 1.0);
     void enemyStepSound(const Enemy& enemy);

@@ -370,7 +370,10 @@ void Game::perceive(Enemy& e, double dt) {
                 : alert ? bal::REACTION_ALERT
                 : bal::REACTION_UNAWARE;
         e.reaction = base * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3) * suppression::enemyReactionScale(e.underFire)
-                * diff().reaction;   // (#106)
+                * diff().reaction   // (#106)
+                * reactionNotice(d / range, d < bal::NEAR_SENSE ? 0.0 : rel / (fov / 2), flashlightOn() ? 0.0 : shadow,
+                                 envLook.detect);
+        e.reaction = std::max(e.reaction, bal::REACTION_FLOOR * diff().reaction);
     }
     e.visibleFor += dt;
     e.reaction -= dt;
