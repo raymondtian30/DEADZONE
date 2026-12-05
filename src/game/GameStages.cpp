@@ -13,6 +13,11 @@ using namespace cfg;
 // section has its own garrison. Clear it and the gate to the next one opens
 // (and pays out); clear the last and go to the extraction point to finish.
 
+std::string Game::insertionObjective() const {
+    if (stages.empty()) return "FREE ROAM  /  EXPLORE THE AREA";
+    return std::to_string(stages.size()) + " SECTIONS  /  " + stages.front().title;
+}
+
 int Game::stageAt(double x, double y) const {
     for (size_t i = 0; i < stages.size(); i++) {
         if (stages[i].area.contains(x, y)) {

@@ -1330,6 +1330,7 @@ void Game::advance(double frameTime) {
 }
 
 void Game::updateGame(double dt) {
+    if (!levelPlayed_) playLocal(pick(sfx.radioStatic), 0.4);
     levelPlayed_ = true;
     const double frameDt = frameTime_ >= 0 ? frameTime_ : dt;   // the rendered frame's time (advance sub-steps it)
     lastDt_ = frameDt;

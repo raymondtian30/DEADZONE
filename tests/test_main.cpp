@@ -7295,6 +7295,18 @@ TEST(the_third_person_camera_swings_freely_with_empty_hands_and_drifts_back_with
 
 // ---- stages ----
 
+TEST(insertion_identifies_free_roam_and_the_first_operation_section) {
+    GameTest roam(0);
+    CHECK(roam.game.insertionObjective().find("FREE ROAM") != std::string::npos);
+    roam.game.changeEnvironment({99, 99});
+    CHECK(roam.envNow().time >= 0 && roam.envNow().time < env::TIME_COUNT);
+    CHECK(roam.envNow().weather >= 0 && roam.envNow().weather < env::WEATHER_COUNT);
+    GameTest operation(4, 3);
+    Rng r(3);
+    const auto layout = MapGenerator::generate(r, 4);
+    CHECK(operation.game.insertionObjective().find(layout.stages.front().title) != std::string::npos);
+}
+
 TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
     for (int layout = 4; layout <= 7; layout++) {   // HARBOR, ESTATE, REFINERY, BORDER (COMPLEX, 8, is standard size)
         GameTest t(layout, 3, true);
