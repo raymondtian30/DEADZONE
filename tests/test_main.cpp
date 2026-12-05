@@ -2306,6 +2306,55 @@ TEST(reload_rack_comes_after_the_magazine_is_seated) {
     CHECK(gunmodel::reloadRack(0.89) > 0 && gunmodel::reloadRack(0.89) < 1);
 }
 
+TEST(a_cancelled_reload_stops_its_sound_and_a_finished_one_does_not) {
+    auto setup = [](GameTest& t) {
+        t.setMap({});
+        t.fakePistolReloadClip();
+        loadout::Loadout k;
+        k.primary = loadout::M4;
+        k.secondary = loadout::DEAGLE;
+        k.backpack = pack::LARGE;
+        k.mags[1] = 3;
+        t.applyKit(k);
+        t.game.selectWeapon(1);
+        t.run(1.5);   // drawn
+        t.player().mag[1] = 2;
+    };
+    for (int cancel = 0; cancel < 4; cancel++) {
+        GameTest t(-1, 1, false, true);   // every sample counts as loaded: the pistol reload clip plays
+        setup(t);
+        Player& p = t.player();
+        const int before = t.audio.stopRequests();
+        t.game.startReload();
+        CHECK(p.reloading);
+        t.run(0.1);
+        CHECK(t.audio.stopRequests() == before);
+        if (cancel == 0) {
+            t.game.selectWeapon(0);
+        } else if (cancel == 1) {
+            t.game.meleeKey();
+        } else if (cancel == 2) {
+            t.game.toggleHolster();
+        } else {
+            t.setHealth(0);
+            t.run(0.05);
+        }
+        CHECK(!p.reloading);
+        CHECK(t.audio.stopRequests() == before + 1);
+    }
+    // A reload that runs to the end leaves its clip alone, and so does a later weapon change.
+    GameTest t(-1, 1, false, true);
+    setup(t);
+    Player& p = t.player();
+    const int before = t.audio.stopRequests();
+    t.game.startReload();
+    t.run(p.reloadTotal + 0.2);
+    CHECK(!p.reloading);
+    CHECK(p.mag[1] > 2);
+    t.game.selectWeapon(0);
+    CHECK(t.audio.stopRequests() == before);
+}
+
 TEST(cancelling_a_reload_after_the_magazine_is_seated_keeps_the_full_magazine) {
     for (int cancel = 0; cancel < 3; cancel++) {
         GameTest t;

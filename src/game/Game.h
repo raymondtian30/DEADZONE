@@ -769,7 +769,7 @@ private:
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
                     bool& muffled) const;
     bool playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
-    void playLocal(SampleId id, double volume, double pitch = 1.0);
+    VoiceHandle playLocal(SampleId id, double volume, double pitch = 1.0);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
     void hitSound(bool head = false);   // also sets hitMarkerHead
@@ -784,6 +784,7 @@ private:
     Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
     void kickSound(double x, double y);
     void reloadSound();
+    VoiceHandle reloadVoice_;   // the magazine reload clip now playing: cancelReload stops it (#96)
     void shellInSound();   // one shell pushed into a shotgun's tube
     void playerStepSound(double volumeScale = 1.0, double pitchScale = 1.0);
     void enemyStepSound(const Enemy& enemy);

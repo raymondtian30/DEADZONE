@@ -805,6 +805,8 @@ struct GameTest {
     void laserKey() { game.toggleLaser(); }
     void magnifierKey() { game.toggleMagnifier(); }
     void reloadKey() { game.startReload(); }
+    // Fake audio: give the pistol reload a clip (the headless Audio has no assets folder, so the optional file is absent).
+    void fakePistolReloadClip() { game.sfx.reloadPistol = audio.loadSample("sounds/real/reload_pistol", 2); }
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }
     void readyGun() { game.lastShotAt = -1e18; game.swapT = 0; }   // the next round may fire now (and the gun is up)

@@ -197,8 +197,8 @@ bool Game::playAt(SampleId id, double x, double y, double volume, double range, 
     return false;
 }
 
-void Game::playLocal(SampleId id, double volume, double pitch) {
-    audio.play(id, static_cast<float>(volume * mixer.admit(timeNow)), 0.0f, static_cast<float>(pitch));
+VoiceHandle Game::playLocal(SampleId id, double volume, double pitch) {
+    return audio.play(id, static_cast<float>(volume * mixer.admit(timeNow)), 0.0f, static_cast<float>(pitch));
 }
 
 // The report of whatever the player is holding. Suppressed shots use the
@@ -353,17 +353,17 @@ void Game::shellInSound() {
 void Game::reloadSound() {
     if (loadout::traits(player.slotWeapon[player.weapon]).shellFed && wdef().style == loadout::GunStyle::Shotgun
         && audio.valid(sfx.shotgunReload)) {
-        playLocal(sfx.shotgunReload, 0.8);
+        reloadVoice_ = playLocal(sfx.shotgunReload, 0.8);
         return;
     }
     const loadout::GunStyle st = wdef().style;
     if ((st == loadout::GunStyle::Pistol || st == loadout::GunStyle::MachinePistol || st == loadout::GunStyle::Smg) &&
         audio.valid(sfx.reloadPistol)) {
-        playLocal(sfx.reloadPistol, 0.8, 0.97 + fxRand.nextDouble() * 0.06);
+        reloadVoice_ = playLocal(sfx.reloadPistol, 0.8, 0.97 + fxRand.nextDouble() * 0.06);
         return;
     }
     if (audio.hasReload()) {
-        audio.playReload();
+        reloadVoice_ = audio.playReload();
         return;
     }
     audio.playTone(620, 55, 0.22);

@@ -1126,11 +1126,16 @@ void Game::updateReload(double dt) {
     player.reloading = false;
     player.reloadT = 0;
     player.reloadCommitted = false;
+    reloadVoice_ = {};   // finished: the clip's tail plays out
     boltOwed[player.weapon] = false;   // a bolt gun's reload ends with the bolt worked (the rack chambers a round)
 }
 
 // Every interrupt of a reload ends it here. A magazine already seated (past bal::RELOAD_COMMIT) stays in the gun.
 void Game::cancelReload() {
+    if (player.reloading) {
+        audio.stop(reloadVoice_);   // the clip stops with the reload: no magazine seats or bolt slams after it (#96)
+    }
+    reloadVoice_ = {};
     player.reloading = false;
     player.reloadT = 0;
     player.reloadCommitted = false;
@@ -1360,6 +1365,9 @@ void Game::updateGame(double dt) {
         }
     }
     if (player.health <= 0) {
+        if (player.reloading) {
+            cancelReload();   // a dead man's reload stops, and its clip with it (#96)
+        }
         // Drop look input gathered while dead so the camera doesn't whip
         // around after a respawn (N).
         pendingLook = 0;
