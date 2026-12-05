@@ -29,6 +29,9 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     profile_.sanitizeLooks();
     kit = profile_.kit;   // the loadout last built (the menu sends it again on deploy)
     settings_.load(options.settingsPath);
+    if (settings_.upgraded) {
+        saveSettings();   // written once in the new format, so the migration (and its notice) is not repeated (#79)
+    }
     envChoice = options.env;
     loadSounds();
     loadLevel(options.layout);

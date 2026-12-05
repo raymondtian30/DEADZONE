@@ -2284,9 +2284,16 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     button(g, mainButtonX(1), kButtonY, "SETTINGS", false, hoverButton_ == 1);
     button(g, mainButtonX(2), kButtonY, "QUIT", false, hoverButton_ == 2);
 
-    g.setFont(12, false);
-    g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    if (game.settings().keysChanged) {
+        // An update's new default key was already one of the player's own: that action is now unbound (#79).
+        g.setFont(12, true);
+        g.setColor(RGBA(255, 196, 90));
+        centered(g, "SOME KEYBINDS CHANGED IN THIS UPDATE: CHECK SETTINGS > KEYBINDS", WIDTH / 2.0, HEIGHT - 12);
+    } else {
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 110));
+        centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    }
     quitPrompt_.draw(g);
 }
 
@@ -2737,6 +2744,10 @@ MenuAction SettingsMenu::update(Settings& s) {
             keysPage_ = true;
             keyFocus_ = 0;
             listening_ = -1;
+            if (s.keysChanged) {
+                s.keysChanged = false;   // the update notice has been followed (#79)
+                return MenuAction::SettingsChanged;   // (so the front end keeps the cleared flag)
+            }
             return MenuAction::None;
         }
         if (hoverButton_ == 1) {
