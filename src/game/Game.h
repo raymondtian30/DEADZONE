@@ -1142,6 +1142,8 @@ private:
     void setTactic(Enemy& enemy, Tactic t);
     void updateFacing(Enemy& enemy, double dt);
     void enemyWeapon(Enemy& enemy, double dt);
+    Vec2 leadPoint(const Enemy& e, Vec2 p, double speed, double share) const;   // aim ahead of a moving player (#67)
+    double leadShare();
     void fireEnemyShot(Enemy& enemy, Vec2 target, double spread);
     void enemyAudio(Enemy& enemy, double dt);
     void updateSquad(double dt);

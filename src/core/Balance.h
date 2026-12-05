@@ -204,6 +204,12 @@ inline constexpr double AIM_SPREAD = 0.05;         // radians, 1 sigma-ish
 inline constexpr double AIM_SPREAD_MOVING = 1.5;   // multiplier while the shooter moves
 inline constexpr double AIM_SPREAD_TARGET_SPEED = 1.0 / 420.0;  // per unit/s of player speed
 inline constexpr double AIM_SPREAD_SUPPRESS = 0.14;
+// Leading a moving target (#67): soldiers aim where you will be when the round arrives (your velocity times its
+// flight time), judged roughly: a share between these of the full lead, drawn per shot.
+inline constexpr double AIM_LEAD_MIN = 0.6;
+inline constexpr double AIM_LEAD_MAX = 1.1;
+inline constexpr double ENEMY_ROUND_SPEED = 950;    // an enemy round's speed (Bullet::enemyShot), units/s
+inline constexpr double SNIPER_ROUND_SPEED = 2600;  // the sniper's full-power round (fireEnemyShot)
 inline constexpr double AIM_CLOSE_RANGE = 500;     // inside this the spread tightens (point-blank rushes get punished)
 inline constexpr double AIM_CLOSE_MULT = 0.72;     // ...to this share at the muzzle, easing back to 1 at AIM_CLOSE_RANGE
 inline constexpr int BURST_MIN = 2;
