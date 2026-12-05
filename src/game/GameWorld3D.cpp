@@ -2812,6 +2812,23 @@ void Game::fillWorldCamera(w3d::View& v) const {
     v.cy = HEIGHT / 2.0;
 }
 
+// sRGB -> linear conversion (for sending CPU colors to GPU with GL_SRGB8_ALPHA8 textures)
+inline float srgbToLinear(float c) {
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+inline void toLinear(RGBA c, float* out) {
+    out[0] = srgbToLinear(c.r / 255.0f);
+    out[1] = srgbToLinear(c.g / 255.0f);
+    out[2] = srgbToLinear(c.b / 255.0f);
+}
+
+inline void toLinear3(float r, float g, float b, float* out) {
+    out[0] = srgbToLinear(r);
+    out[1] = srgbToLinear(g);
+    out[2] = srgbToLinear(b);
+}
+
 void Game::fillWorldView(w3d::View& v) const {
     fillWorldCamera(v);
     const env::Look& E = envLook;
@@ -2826,26 +2843,15 @@ void Game::fillWorldView(w3d::View& v) const {
     v.sunDir[1] = static_cast<float>(std::sin(E.sunAz)) * ce;
     v.sunDir[2] = static_cast<float>(std::sin(E.sunElev));
     const float sun = static_cast<float>(amb * E.sunStrength) * 0.95f;
-    v.sunCol[0] = sun * tr * 1.05f;
-    v.sunCol[1] = sun * tg * 0.98f;
-    v.sunCol[2] = sun * tb * 0.88f;
+    toLinear3(sun * tr * 1.05f, sun * tg * 0.98f, sun * tb * 0.88f, v.sunCol);
     v.sunShadow = static_cast<float>(std::min(1.0, 0.35 + E.sunStrength));
     const float sky = static_cast<float>(amb) * (0.5f + 0.28f * static_cast<float>(1.0 - E.sunStrength));
-    v.ambOut[0] = sky * tr * 0.95f;
-    v.ambOut[1] = sky * tg;
-    v.ambOut[2] = sky * tb * 1.08f;
+    toLinear3(sky * tr * 0.95f, sky * tg, sky * tb * 1.08f, v.ambOut);
     const float in = static_cast<float>(lightAt(ZoneType::Interior)) * 0.62f;
-    v.ambIn[0] = in;
-    v.ambIn[1] = in;
-    v.ambIn[2] = in * 1.02f;
-    auto toF = [](RGBA c, float* out) {
-        out[0] = c.r / 255.0f;
-        out[1] = c.g / 255.0f;
-        out[2] = c.b / 255.0f;
-    };
-    toF(E.skyTop, v.skyTop);
-    toF(E.skyHorizon, v.skyHorizon);
-    toF(E.fog, v.fog);
+    toLinear3(in, in, in * 1.02f, v.ambIn);
+    toLinear(E.skyTop, v.skyTop);
+    toLinear(E.skyHorizon, v.skyHorizon);
+    toLinear(E.fog, v.fog);
     v.fogPerUnit = static_cast<float>(E.fogPerUnit());
     v.fogMax = static_cast<float>(E.fogMaxAmount());
     v.stars = E.stars;
@@ -2873,16 +2879,16 @@ void Game::fillWorldView(w3d::View& v) const {
         if (l.street) {
             p.z = kH * 0.9f;
             p.radius = static_cast<float>(l.radius * 1.15);
-            p.r = 1.0f; p.g = 0.8f; p.b = 0.52f;
+            toLinear3(1.0f, 0.8f, 0.52f, &p.r);
             if (l.flood) {
                 p.z = kH * 0.98f;
-                p.r = 1.25f; p.g = 1.2f; p.b = 1.08f;   // a hard, whiter light
+                toLinear3(1.25f, 1.2f, 1.08f, &p.r);   // a hard, whiter light
             }
         } else {
             p.z = kH - 14;
             p.radius = -static_cast<float>(l.radius * 1.25);   // negative: a room light (see the shader)
             const float k = static_cast<float>(lightAt(ZoneType::Interior)) * 0.6f;
-            p.r = 0.95f * k; p.g = 0.97f * k; p.b = 1.0f * k;
+            toLinear3(0.95f * k, 0.97f * k, 1.0f * k, &p.r);
         }
         near.push_back({std::hypot(l.x - v.ex, l.y - v.ey) - l.radius, p});
     }

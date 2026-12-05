@@ -164,6 +164,15 @@ vec3 skyAt(vec3 d) {
     return mix(uSkyH, uSkyT, t);
 }
 
+// sRGB encode: linear -> sRGB (for final output to GL_RGBA8 framebuffer)
+vec3 srgbEncode(vec3 linear) {
+    vec3 a = vec3(0.0031308);
+    vec3 k0 = vec3(12.92);
+    vec3 k1 = vec3(1.055);
+    vec3 k2 = vec3(0.055);
+    return mix(k0 * linear, k1 * pow(max(linear, vec3(0.0)), vec3(1.0 / 2.4)) - k2, step(a, linear));
+}
+
 // Blood on the paint grid is drawn as soft, ragged pools, not as the grid's 16-unit squares (road lines and
 // carpets keep their crisp edges): whether each of the four nearest cells holds blood, blended, roughed up by noise.
 float pHash(vec2 q) { q = mod(q, 289.0); return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }   // (wrapped: sin of huge numbers is blocky)
@@ -243,7 +252,7 @@ void main() {
         // A veil (mist, dust in a lamp's light): the colour comes lit from the game, the vertex alpha is its cover.
         float d = length(vPos - uEye);
         vec3 c = mix(vCol.rgb * (1.0 + vGlow), uFog, min(uFogMax, d * uFogK));
-        frag = vec4(c, vCol.a);
+        frag = vec4(srgbEncode(c), vCol.a);
         return;
     }
     // Mats 64 and up belong to the other floor drawn with this one: it gets its own paint and zone rows.
@@ -483,11 +492,11 @@ void main() {
     if (uGlassPass == 1) {
         // A pane: mostly clear head-on, more of a mirror at a glancing angle (the blend keeps the alpha below).
         float fres = pow(1.0 - max(dot(Np, V), 0.0), 3.0);
-        frag = vec4(col, clamp(0.22 + 0.6 * fres + vGlow * 0.5, 0.0, 0.92));
+        frag = vec4(srgbEncode(col), clamp(0.22 + 0.6 * fres + vGlow * 0.5, 0.0, 0.92));
         return;
     }
     // Alpha 0 marks the ground: it reads back as far away, so sprites standing on it are never cut off.
-    frag = vec4(col, ground ? 0.0 : 1.0);
+    frag = vec4(srgbEncode(col), ground ? 0.0 : 1.0);
 }
 )";
 
@@ -518,6 +527,15 @@ uniform vec3 uEye;
 uniform float uCloudTime;   // seconds, not wrapped (the cloud drift must not jump)
 out vec4 frag;
 bool indoorAt(vec3 q) { return false; }   // (the sky has no zones; seen from indoors there are no sheets at all)
+
+// sRGB encode: linear -> sRGB (for final output to GL_RGBA8 framebuffer)
+vec3 srgbEncode(vec3 linear) {
+    vec3 a = vec3(0.0031308);
+    vec3 k0 = vec3(12.92);
+    vec3 k1 = vec3(1.055);
+    vec3 k2 = vec3(0.055);
+    return mix(k0 * linear, k1 * pow(max(linear, vec3(0.0)), vec3(1.0 / 2.4)) - k2, step(a, linear));
+}
 
 // Falling rain between the eye and whatever is `dist` away along `dir`: four sheets of streaks at 90, 180, 360 and
 // 720 units, fixed in the world (they part and slide by as you move and turn), each column of streaks its own
@@ -592,7 +610,7 @@ void main() {
         float rs = rainSheets(uEye, d, 1e5, uTime) * uRainSheet;
         col = mix(col, mix(uFog, vec3(0.8), 0.3), clamp(rs * 0.45, 0.0, 0.6));
     }
-    frag = vec4(col, 1.0);
+    frag = vec4(srgbEncode(col), 1.0);
 }
 )";
 
@@ -1049,7 +1067,10 @@ void Renderer::Impl::buildMaterials() {
         GLuint& t = pass == 0 ? albTex : nrmTex;
         glGenTextures(1, &t);
         glBindTexture(GL_TEXTURE_2D_ARRAY, t);
-        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, kTex, kTex, kMatCount, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+        // Pass 0 (albedo): use GL_SRGB8_ALPHA8 for hardware sRGB decode to linear
+        // Pass 1 (normal/roughness): keep as GL_RGBA8 (no sRGB decode)
+        GLenum fmt = pass == 0 ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, fmt, kTex, kTex, kMatCount, 0, GL_RGBA, GL_UNSIGNED_BYTE,
                      pass == 0 ? alb.data() : nrm.data());
         glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
