@@ -2445,6 +2445,9 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         // this floor's hills (standZ) are not under him (legacy: lift only when drop == 0).
         const float dz = static_cast<float>(-drop * (kH + 0.5));
         SoldierLook look = lookForEnemy(enemy);
+        if (enemy.flash > 0) {
+            look.skin = pal::White;
+        }
         if (enemy.dead) {
             // C04: the body lies where its physics skeleton lies (legacy: drawSoldier3D with ragdollToModel).
             if (bodies && skins && enemy.rag.active) {
