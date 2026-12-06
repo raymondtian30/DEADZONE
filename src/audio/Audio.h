@@ -6,6 +6,17 @@
 // Handle to a loaded sample; -1 means "missing" and plays nothing.
 using SampleId = int;
 
+// One playback of a sample, so it can be stopped before it ends (a cancelled reload, #96). A default handle names
+// nothing; a handle whose voice has since been reused for another sound stops nothing.
+struct VoiceHandle {
+    int bank = -1;          // the sample, or kReloadClip for playReload's clip
+    int slot = 0;           // voice in the sample's pool
+    unsigned gen = 0;       // the play on that voice
+    bool muffled = false;   // in the low-passed pool
+    static constexpr int kReloadClip = -2;
+    bool valid() const { return bank != -1; }
+};
+
 // Sample playback (gunshot / reload files) plus a small synthesiser for the
 // procedural effect tones. Everything runs on the main thread; raylib's
 // audio device mixes in the background.
@@ -23,7 +34,7 @@ public:
     void update();
 
     bool hasReload() const;
-    void playReload();
+    VoiceHandle playReload();
 
     // Layered, decaying tone (fundamental + sub harmonic + crack + noise
     // burst). delayMs is rendered as leading silence, so sequenced effects
@@ -46,7 +57,11 @@ public:
     // volume 0..1, pan -1 (left) .. 1 (right), pitch 1 = original. muffled
     // plays the low-passed copy (heard through a wall). When all voices are
     // busy the oldest one is restarted.
-    void play(SampleId id, float volume, float pan = 0.0f, float pitch = 1.0f, bool muffled = false);
+    VoiceHandle play(SampleId id, float volume, float pan = 0.0f, float pitch = 1.0f, bool muffled = false);
+    // Stops that playback if it is still the one on its voice. No-op for a default handle.
+    void stop(const VoiceHandle& voice);
+    // Tests: how many valid handles were stopped so far (counted even with no device).
+    int stopRequests() const;
     // Holds a loaded sample playing in a loop (an ambient bed, #102) at this level and pan, changed live without a
     // restart; volume <= 0 stops it. The sample should be a seamless loop and only be used this way.
     void setLoop(SampleId id, float volume, float pan = 0.0f);

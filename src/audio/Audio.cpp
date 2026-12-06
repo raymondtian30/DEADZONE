@@ -34,6 +34,7 @@ struct Audio::Impl {
     Device device;
     struct Pool {
         std::vector<Sound> voices;  // [0] owns the samples, the rest are aliases
+        std::vector<unsigned> gens; // per voice: bumped on every play, so an old VoiceHandle stops nothing
         size_t next = 0;
     };
     // Each sample is loaded twice: as recorded ("dry") and low-pass
@@ -58,6 +59,9 @@ struct Audio::Impl {
     int toneRequests = 0;
     bool fakeLoaded = false;   // simulateLoadedForTest: ids without a device
     int fakeCount = 0;
+    int stopRequests = 0;
+    unsigned fakeGen = 0;
+    unsigned reloadGen = 0;
     std::string assetsDir;
     std::vector<Bank> banks;
     std::vector<SampleId> loops;   // samples held looping by setLoop (raylib: restarted from update when they end)
@@ -171,11 +175,37 @@ void Audio::update() {
 
 bool Audio::hasReload() const { return impl_->hasReload; }
 
-void Audio::playReload() {
-    if (impl_->hasReload) {
-        PlaySound(impl_->reload);
+VoiceHandle Audio::playReload() {
+    if (!impl_->hasReload) {
+        return {};
+    }
+    PlaySound(impl_->reload);
+    return {VoiceHandle::kReloadClip, 0, ++impl_->reloadGen, false};
+}
+
+void Audio::stop(const VoiceHandle& voice) {
+    if (!voice.valid()) {
+        return;
+    }
+    impl_->stopRequests++;
+    if (voice.bank == VoiceHandle::kReloadClip) {
+        if (impl_->hasReload && voice.gen == impl_->reloadGen && IsSoundPlaying(impl_->reload)) {
+            StopSound(impl_->reload);
+        }
+        return;
+    }
+    if (impl_->fakeLoaded || !valid(voice.bank)) {
+        return;
+    }
+    Impl::Bank& bank = impl_->banks[static_cast<size_t>(voice.bank)];
+    Impl::Pool& pool = voice.muffled ? bank.wet : bank.dry;
+    const size_t i = static_cast<size_t>(voice.slot);
+    if (i < pool.voices.size() && pool.gens[i] == voice.gen && IsSoundPlaying(pool.voices[i])) {
+        StopSound(pool.voices[i]);
     }
 }
+
+int Audio::stopRequests() const { return impl_->stopRequests; }
 
 int Audio::toneRequests() const { return impl_->toneRequests; }
 
@@ -292,6 +322,8 @@ SampleId Audio::loadSample(const std::string& relPath, int voices) {
         Impl::Bank bank;
         makePool(bank.dry.voices, dry, voices);
         makePool(bank.wet.voices, wet, std::max(1, voices / 2));
+        bank.dry.gens.assign(bank.dry.voices.size(), 0);
+        bank.wet.gens.assign(bank.wet.voices.size(), 0);
         impl_->banks.push_back(std::move(bank));
         return static_cast<SampleId>(impl_->banks.size() - 1);
     }
@@ -317,9 +349,12 @@ bool Audio::valid(SampleId id) const {
     return impl_->ready && id >= 0 && id < static_cast<int>(impl_->banks.size());
 }
 
-void Audio::play(SampleId id, float volume, float pan, float pitch, bool muffled) {
-    if (!valid(id) || volume <= 0.003f || impl_->fakeLoaded) {
-        return;
+VoiceHandle Audio::play(SampleId id, float volume, float pan, float pitch, bool muffled) {
+    if (!valid(id) || volume <= 0.003f) {
+        return {};
+    }
+    if (impl_->fakeLoaded) {
+        return {id, 0, ++impl_->fakeGen, muffled};   // nothing plays, but the handle can be stopped (tests)
     }
     Impl::Bank& bank = impl_->banks[static_cast<size_t>(id)];
     Impl::Pool& pool = muffled ? bank.wet : bank.dry;
@@ -341,6 +376,7 @@ void Audio::play(SampleId id, float volume, float pan, float pitch, bool muffled
     SetSoundPitch(s, std::max(0.25f, std::min(3.0f, pitch)));
     PlaySound(s);
     pool.next = (pick + 1) % pool.voices.size();
+    return {id, static_cast<int>(pick), ++pool.gens[pick], muffled};
 }
 
 void Audio::setLoop(SampleId id, float volume, float pan) {

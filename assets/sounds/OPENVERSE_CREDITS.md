@@ -105,3 +105,36 @@ Used for column says so.
 | ambient_gust | wind3.wav | eliasheuninck | cc0 1.0 | https://freesound.org/people/eliasheuninck/sounds/29532 |
 | ambient_aircraft | Airplane Overhead.wav | mffm | cc0 1.0 | https://freesound.org/people/mffm/sounds/235957 |
 | ambient_traffic | Cars Driving On The Road Ambience [Far Distance] | SoundDesignForYou | cc0 1.0 | https://freesound.org/people/SoundDesignForYou/sounds/646670 |
+| real/reload_rifle_magout_1 | AR15 Ejecting a Loaded Magazine 1 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678870 |
+| real/reload_rifle_magout_2 | AR15 Ejecting a Loaded Magazine 2 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678871 |
+| real/reload_rifle_magout_3 | Sniper Mag Released.mp3 | VIPERSTRONG | cc0 1.0 | https://freesound.org/people/VIPERSTRONG/sounds/655763 |
+| real/reload_rifle_magin_1 | AR15 Inserting a Loaded Magazine 2 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678875 |
+| real/reload_rifle_magin_2 | AR15 Inserting an Empty Magazine 2 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678873 |
+| real/reload_rifle_magin_3 | AR15 Inserting an Empty Magazine 1 | DrinkingWindGames | by 4.0 | https://freesound.org/people/DrinkingWindGames/sounds/678872 |
+| real/reload_rifle_boltrelease_1 | PSA 10.5in AR Bolt Release Press.ogg | smill.and.welson | by 4.0 | https://freesound.org/people/smill.and.welson/sounds/698334 |
+| real/reload_rifle_boltrelease_2 | Assault Rifle Reload | Kodack | cc0 1.0 | https://freesound.org/people/Kodack/sounds/256912 |
+| real/reload_rifle_boltrelease_3 | Machine gun reload | SamsterBirdies | cc0 1.0 | https://freesound.org/people/SamsterBirdies/sounds/363168 |
+| real/reload_pistol_magout_1 | Taurus G2c Magazine Release | NoonerBear | cc0 1.0 | https://freesound.org/people/NoonerBear/sounds/589845 |
+| real/reload_pistol_magout_2 | Taurus G2c Magazine Release | NoonerBear | cc0 1.0 | https://freesound.org/people/NoonerBear/sounds/589845 |
+| real/reload_pistol_magout_3 | MagazineRelease_01.wav | fastson | by 3.0 | https://freesound.org/people/fastson/sounds/399122 |
+| real/reload_pistol_magin_1 | Magazine Insert | brianhanson2nd | cc0 1.0 | https://freesound.org/people/brianhanson2nd/sounds/171209 |
+| real/reload_pistol_magin_2 | Gun-Mag Insert.wav | MGA95 | by 4.0 | https://freesound.org/people/MGA95/sounds/555754 |
+| real/reload_pistol_magin_3 | 1911 .45 Inserting Magazine Chambering Round.wav | shelbyshark | cc0 1.0 | https://freesound.org/people/shelbyshark/sounds/508242 |
+| real/reload_pistol_boltrelease_1 | Beretta M9 slide release | vabadus | cc0 1.0 | https://freesound.org/people/vabadus/sounds/151067 |
+| real/reload_pistol_boltrelease_2 | FN Five-seveN slide release | vabadus | cc0 1.0 | https://freesound.org/people/vabadus/sounds/151074 |
+| real/reload_pistol_boltrelease_3 | SIG Sauer P226 slide release | areniporgen | cc0 1.0 | https://freesound.org/people/areniporgen/sounds/711555 |
+| real/impact_concrete_1 | Guns & Explosions Album - Bullet Impact 21.wav | OGsoundFX | by 4.0 | https://freesound.org/people/OGsoundFX/sounds/423106 |
+| real/impact_concrete_2 | Guns & Explosions Album - Bullet Impact 14.wav | OGsoundFX | by 4.0 | https://freesound.org/people/OGsoundFX/sounds/423107 |
+| real/impact_concrete_3 | Bullet_Impact_1 | toxicwafflezz | by 3.0 | https://freesound.org/people/toxicwafflezz/sounds/150837 |
+| real/impact_metal_1 | Bullet Hit Metal | coolguy244e | cc0 1.0 | https://freesound.org/people/coolguy244e/sounds/267893 |
+| real/impact_metal_2 | HeavyBulletPing.mp3 | wilhellboy | cc0 1.0 | https://freesound.org/people/wilhellboy/sounds/351371 |
+| real/impact_metal_3 | LightBulletPing.mp3 | wilhellboy | cc0 1.0 | https://freesound.org/people/wilhellboy/sounds/351369 |
+| real/impact_wood_1 | Hit Impact | Mrguff | cc0 1.0 | https://freesound.org/people/Mrguff/sounds/369711 |
+| real/impact_wood_2 | Single rock hitting wood.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319226 |
+| real/impact_wood_3 | Single Rock hitting wood 2.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319228 |
+| real/impact_dirt_1 | Single Rock hit Dirt.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319222 |
+| real/impact_dirt_2 | Single Rock hit dirt 2.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319229 |
+| real/impact_dirt_3 | Stick into soft dirt.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319216 |
+| real/ricochet_1 | Bullet_Ricochet_01 | Artmasterrich | cc0 1.0 | https://freesound.org/people/Artmasterrich/sounds/345413 |
+| real/ricochet_2 | Bullet_Ricochet_02 | Artmasterrich | cc0 1.0 | https://freesound.org/people/Artmasterrich/sounds/345412 |
+| real/ricochet_3 | Ricochet 1.wav | saturdaysoundguy | cc0 1.0 | https://freesound.org/people/saturdaysoundguy/sounds/394182 |
