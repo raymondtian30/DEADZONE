@@ -54,8 +54,7 @@ The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below). The gun lists in the Loadout and the Gunsmith scroll with the mouse wheel when there are more guns than fit (a slim gold bar beside each list shows where you are; the YOUR KIT summary sits under the middle panel, clear of the lists) (Up / Down in the Gunsmith keeps the picked gun in view).
 
-Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / new map / change loadout / settings / main menu / quit). **Restart map** plays the same map again from the start (same layout, buildings, sky and soldiers); **new map** builds a fresh one (a random map choice stays random). Restart, new map, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
-Press **Deploy** to start. **Esc** in game opens the pause menu, and so does switching away from the window (alt-tab, Cmd-Tab or minimising): the mission waits there, with the mouse free, until you choose RESUME (resume / restart map / change loadout / settings / main menu / quit). Restart, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
+Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / new map / change loadout / settings / main menu / quit), and so does switching away from the window (alt-tab, Cmd-Tab or minimising): the mission waits there, with the mouse free, until you choose RESUME. **Restart map** plays the same map again from the start (same layout, buildings, sky and soldiers); **new map** builds a fresh one (a random map choice stays random). Restart, new map, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
 
 Screenshot and testing flags skip the menu:
 
@@ -440,6 +439,8 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 
 | Setting | What it does |
 |---|---|
+| Mouse sensitivity | 0.2x to 3x the default look speed |
+| Crouch, sprint, lean, aim down sights | HOLD (default) or TOGGLE each. TOGGLE: press once to switch on, again to switch off. A toggled sprint stops when you stop going forward or fire; sprinting stands up a toggled crouch, crouching ends a toggled sprint, and the jump key stands you up. Aim toggles only with a gun in hand (the aim button's underhand throw and orbit camera stay held). The separate aim toggle key (B) still works in either mode |
 | Mouse sensitivity | 0.2x to 3x the default look speed, in steps of 0.01 (Left / Right on the focused slider; hold Shift for steps of 0.1). Looking up and down is as fast as turning for new players; a settings file from an older version keeps its old feel (vertical sensitivity 0.69, the old fixed ratio) |
 | Vertical sensitivity | 0.5x to 2x: the up-and-down look relative to the turn, for players who want it slower or faster than 1:1 |
 | Aim sensitivity | Extra multiplier while aiming down sights, on top of the automatic zoom slowdown. That slowdown follows the zoom you actually see, as in Call of Duty and Battlefield (the ratio of `tan(fov / 2)`), so a scope on a lower power step or the LPVO turned down turns faster than at full power |
@@ -695,7 +696,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.42.0
+version 12.43.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

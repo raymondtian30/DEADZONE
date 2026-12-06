@@ -92,6 +92,7 @@ void Game::onMapBuilt() {
 }
 
 void Game::resetRound() {
+    crouchLatch_ = sprintLatch_ = leanLeftLatch_ = leanRightLatch_ = false;   // a new round starts standing (#74)
     aimLatched = false;
     resetHeli();
     extract_ = Extract::Idle;
@@ -309,7 +310,69 @@ void Game::restartMap() {
 // ============================================================
 
 void Game::setInput(const InputState& in) {
-    input = in;
+    input = applyToggles(in);
+    rawInput_ = in;
+}
+
+// Settings > CROUCH / SPRINT / LEAN / AIM: TOGGLE turns a press of the held key into a switch (#74); the game below
+// still sees plain held keys. A toggled sprint ends when you stop going forward or fire; sprinting, crouching and a
+// jump (Game::jump) end each other's toggles; aim toggles only with a gun in hand (the aim button's other uses, the
+// underhand throw and the orbit camera, stay held).
+InputState Game::applyToggles(const InputState& raw) {
+    using namespace settings;
+    InputState in = raw;
+    auto pressed = [](bool now, bool before) { return now && !before; };
+    const bool dead = player.health <= 0;
+    if (settings_.sprintMode == MODE_TOGGLE && !dead) {
+        if (pressed(raw.sprint, rawInput_.sprint)) {
+            sprintLatch_ = !sprintLatch_;
+        }
+        if (!raw.forward || raw.back || raw.fireHeld) {
+            sprintLatch_ = false;
+        }
+        in.sprint = sprintLatch_;
+    } else {
+        sprintLatch_ = false;
+    }
+    if (settings_.crouchMode == MODE_TOGGLE && !dead) {
+        if (pressed(raw.crouch, rawInput_.crouch)) {
+            crouchLatch_ = !crouchLatch_;
+            if (crouchLatch_) {
+                sprintLatch_ = false;
+                in.sprint = settings_.sprintMode == MODE_TOGGLE ? false : in.sprint;
+            }
+        } else if (in.sprint && raw.forward) {
+            crouchLatch_ = false;   // breaking into a sprint stands you up
+        }
+        in.crouch = crouchLatch_;
+    } else {
+        crouchLatch_ = false;
+    }
+    if (settings_.leanMode == MODE_TOGGLE && !dead) {
+        if (pressed(raw.leanLeft, rawInput_.leanLeft)) {
+            leanLeftLatch_ = !leanLeftLatch_;
+            leanRightLatch_ = false;
+        }
+        if (pressed(raw.leanRight, rawInput_.leanRight)) {
+            leanRightLatch_ = !leanRightLatch_;
+            leanLeftLatch_ = false;
+        }
+        if (in.sprint) {
+            leanLeftLatch_ = leanRightLatch_ = false;   // a sprint straightens you up
+        }
+        in.leanLeft = leanLeftLatch_;
+        in.leanRight = leanRightLatch_;
+    } else {
+        leanLeftLatch_ = leanRightLatch_ = false;
+    }
+    const bool gunUp = !dead && !player.holstered && !utilEquipped && !medEquipped && !meleeEquipped;
+    if (settings_.aimMode == MODE_TOGGLE && gunUp) {
+        if (pressed(raw.aimHeld, rawInput_.aimHeld)) {
+            toggleAim();   // the same latch as the aim toggle key
+        }
+        in.aimHeld = false;
+    }
+    return in;
 }
 
 void Game::addMouseLook(double dx, double dy) {

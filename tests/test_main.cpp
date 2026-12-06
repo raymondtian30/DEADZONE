@@ -12093,6 +12093,118 @@ TEST(settings_change_look_speed_and_invert) {
     CHECK_MSG(std::fabs(a4 / a5 - 3.0) < 0.03, "a5 %.5f a4 %.5f", a5, a4);   // ...but triples the look while aiming
 }
 
+// HOLD / TOGGLE for crouch, sprint, lean and aim (#74).
+TEST(toggle_modes_turn_a_press_into_a_switch) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    settings::Settings s;
+    s.crouchMode = s.sprintMode = s.leanMode = s.aimMode = settings::MODE_TOGGLE;
+    t.game.setSettings(s);
+    auto frame = [&t](InputState in) { t.run(0.02, in); };   // one frame
+    InputState none;
+    InputState c;
+    c.crouch = true;
+    // Crouch: a press switches it on, letting go keeps it, a second press switches it off.
+    frame(c);
+    frame(none);
+    frame(none);
+    CHECK(t.player().crouched);
+    frame(c);
+    frame(none);
+    CHECK(!t.player().crouched);
+    // The jump key stands a toggled crouch up.
+    frame(c);
+    frame(none);
+    CHECK(t.player().crouched);
+    t.game.jump();
+    frame(none);
+    CHECK(!t.player().crouched);
+    // Sprint: on with a press while going forward, off when you stop.
+    InputState fwd;
+    fwd.forward = true;
+    InputState fwdShift = fwd;
+    fwdShift.sprint = true;
+    frame(fwdShift);
+    for (int i = 0; i < 20; ++i) frame(fwd);
+    CHECK(t.player().sprinting);
+    frame(none);
+    frame(fwd);
+    CHECK(!t.player().sprinting);
+    // A toggled crouch ends a toggled sprint and the other way round.
+    frame(fwdShift);
+    frame(fwd);
+    CHECK(t.player().sprinting);
+    InputState fwdC = fwd;
+    fwdC.crouch = true;
+    frame(fwdC);
+    frame(fwd);
+    CHECK(t.player().crouched && !t.player().sprinting);
+    frame(fwdShift);
+    frame(fwd);
+    CHECK(!t.player().crouched && t.player().sprinting);
+    frame(none);
+    // Lean: a press leans and stays; the other side's press swaps; the same press again straightens.
+    InputState q;
+    q.leanLeft = true;
+    InputState e;
+    e.leanRight = true;
+    frame(q);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(t.player().lean < -0.9);
+    frame(e);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(t.player().lean > 0.9);
+    frame(e);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(std::fabs(t.player().lean) < 0.1);
+    // Aim: a click of the aim button raises the sights until the next click.
+    InputState rmb;
+    rmb.aimHeld = true;
+    frame(rmb);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(t.adsNow() > 0.9);
+    frame(rmb);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(t.adsNow() < 0.1);
+    // A new round starts with every toggle off.
+    frame(c);
+    frame(none);
+    CHECK(t.player().crouched);
+    t.resetRoundForTest();
+    frame(none);
+    CHECK(!t.player().crouched);
+    // Sprint on TOGGLE: holding the sprint key still holds the breath on a scope, standing still.
+    {
+        GameTest u;
+        u.setMap({});
+        u.placePlayer(1000, 1800, 0);
+        loadout::Loadout k;
+        k.primary = loadout::AWM;
+        u.applyKit(k);
+        settings::Settings ts;
+        ts.sprintMode = settings::MODE_TOGGLE;
+        u.game.setSettings(ts);
+        u.run(1.5);   // drawn
+        InputState aimShift;
+        aimShift.aimHeld = true;
+        aimShift.sprint = true;
+        u.setAds(1.0);
+        u.run(0.5, aimShift, [&u]() { u.setAds(1.0); });
+        CHECK_MSG(u.breathLeft() < 2.8, "breath %.2f", u.breathLeft());
+    }
+    // HOLD (the default) is unchanged: letting go ends it.
+    t.game.setSettings(settings::Settings());
+    frame(c);
+    frame(none);
+    CHECK(!t.player().crouched);
+    // Saved and loaded.
+    const std::string path = "build/test_settings_modes.txt";
+    CHECK(s.save(path));
+    settings::Settings back;
+    CHECK(back.load(path) && back.crouchMode == settings::MODE_TOGGLE && back.aimMode == settings::MODE_TOGGLE);
+}
+
 // Vertical look matches horizontal by default, and VERTICAL SENSITIVITY scales it alone (#69).
 TEST(vertical_look_is_one_to_one_and_has_its_own_sensitivity) {
     auto look = [](double vert, double& dAngle, double& dPitch) {

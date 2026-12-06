@@ -29,6 +29,10 @@ const char* smoothingName(int s);
 enum ColorBlind { CB_OFF = 0, CB_PROTANOPIA, CB_DEUTERANOPIA, CB_TRITANOPIA, CB_COUNT };
 const char* colorBlindName(int c);
 
+// Crouch, sprint, lean and aim: held down, or pressed once to switch on and again to switch off (#74).
+enum HoldMode { MODE_HOLD = 0, MODE_TOGGLE, MODE_COUNT };
+const char* holdModeName(int m);
+
 const char* flashColorName(int c);
 const char* lightningName(int l);
 RGBA flashColorRgb(int c);
@@ -72,6 +76,10 @@ struct Settings {
     double aimSens = 1.0;       // extra multiplier while aiming down sights
     double verticalSens = 1.0;  // vertical look relative to horizontal (1 = the same speed both ways; #69)
     bool invertY = false;
+    int crouchMode = MODE_HOLD;  // HoldMode (#74)
+    int sprintMode = MODE_HOLD;
+    int leanMode = MODE_HOLD;
+    int aimMode = MODE_HOLD;
     bool mouseSmoothing = false;
     double masterVolume = 1.0;  // everything
     double weatherVolume = 1.0; // rain and thunder

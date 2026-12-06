@@ -16,6 +16,10 @@ const char* flashColorName(int c) {
     return names[std::max(0, std::min(c, FLASH_COLOR_COUNT - 1))];
 }
 
+const char* holdModeName(int m) {
+    return m == MODE_TOGGLE ? "TOGGLE" : "HOLD";
+}
+
 const char* hudName(int h) {
     return h == HUD_CLASSIC ? "CLASSIC" : "REALISTIC";
 }
@@ -161,6 +165,9 @@ void Settings::clamp() {
     lens = std::max(0, std::min(lens, lens::LENS_COUNT - 1));
     hud = std::max(0, std::min(hud, HUD_COUNT - 1));
     colorblind = std::max(0, std::min(colorblind, CB_COUNT - 1));
+    for (int* m : {&crouchMode, &sprintMode, &leanMode, &aimMode}) {
+        *m = std::max(0, std::min(*m, MODE_COUNT - 1));
+    }
     for (int a = 0; a < ACTION_COUNT; a++) {
         if (!validBinding(keys[a])) {
             keys[a] = defaultKey(a);
@@ -199,6 +206,10 @@ bool Settings::load(const std::string& path) {
         else if (key == "vertical_sens") { verticalSens = v; sawVertical = true; }
         else if (key == "mouse_smoothing") mouseSmoothing = v != 0;
         else if (key == "invert_y") invertY = v != 0;
+        else if (key == "crouch_mode") crouchMode = toIntClamped(v, 0, MODE_COUNT - 1);
+        else if (key == "sprint_mode") sprintMode = toIntClamped(v, 0, MODE_COUNT - 1);
+        else if (key == "lean_mode") leanMode = toIntClamped(v, 0, MODE_COUNT - 1);
+        else if (key == "aim_mode") aimMode = toIntClamped(v, 0, MODE_COUNT - 1);
         else if (key == "master_volume") masterVolume = v;
         else if (key == "weather_volume") weatherVolume = v;
         else if (key == "flash_color") flashColor = toIntClamped(v, 0, FLASH_COLOR_COUNT - 1);
@@ -267,6 +278,10 @@ bool Settings::save(const std::string& path) const {
             << "vertical_sens " << verticalSens << "\n"
             << "mouse_smoothing " << mouseSmoothing << "\n"
             << "invert_y " << (invertY ? 1 : 0) << "\n"
+            << "crouch_mode " << crouchMode << "\n"
+            << "sprint_mode " << sprintMode << "\n"
+            << "lean_mode " << leanMode << "\n"
+            << "aim_mode " << aimMode << "\n"
             << "master_volume " << masterVolume << "\n"
             << "weather_volume " << weatherVolume << "\n"
             << "flash_color " << flashColor << "\n"
