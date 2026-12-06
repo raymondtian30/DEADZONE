@@ -1611,6 +1611,45 @@ MenuAction MainMenu::updateFrame(Profile& profile) {
 // DRAWING
 // ============================================================
 
+void MainMenu::previewMap(int layout, const env::Setting& sky) {
+    selected_ = layout >= 0 && layout < static_cast<int>(cards_.size()) - 1 ? layout + 1 : 0;
+    mapScroll_ = listscroll::ensureVisible(mapScroll_, selected_, static_cast<int>(cards_.size()), kCardW, kCardGap, kStripW);
+    timeSel_ = sky.time >= 0 && sky.time < env::TIME_COUNT ? sky.time : env::TIME_COUNT;
+    weatherSel_ = sky.weather >= 0 && sky.weather < env::WEATHER_COUNT ? sky.weather : env::WEATHER_COUNT;
+}
+
+std::vector<std::string> MainMenu::briefingLines() const {
+    const MapLayout& map = cards_[selected_].preview;
+    std::vector<std::string> lines;
+    if (selected_ == 0) {
+        lines.emplace_back("RANDOM DEPLOYMENT");
+        lines.emplace_back("Map and mission type will be revealed on arrival.");
+    } else if (map.stages.empty()) {
+        lines.emplace_back("FREE ROAM");
+        lines.emplace_back("Explore the area at your own pace.");
+        const double area = map.compound.width > 0 ? double(map.compound.width) * map.compound.height : double(map.width) * map.height;
+        const int base = std::max(bal::ENEMY_COUNT, int(std::lround(bal::ENEMY_COUNT * area / (double(MAP_W) * MAP_H))));
+        lines.push_back("Main garrison estimate: " + std::to_string(int(std::lround(base * difficulty::scales(difficultySel_).garrison))));
+    } else {
+        int estimate = 0;
+        for (const Stage& stage : map.stages) {
+            const int base = Stage::baseGarrison(stage.garrisonArea(map.compound));
+            estimate += int(std::lround(base * difficulty::scales(difficultySel_).garrison));
+        }
+        lines.push_back("OPERATION  /  " + std::to_string(map.stages.size()) +
+                        " SECTIONS  /  EST. " + std::to_string(estimate) + " IN SECTION GARRISONS");
+        for (size_t i = 0; i < map.stages.size(); ++i)
+            lines.push_back(std::to_string(i + 1) + ". " + map.stages[i].title);
+        lines.emplace_back("Extract at the marked point after the last section.");
+    }
+    if (timeSel_ == env::NIGHT || weatherSel_ == env::FOG) lines.emplace_back("Visibility is reduced.");
+    else if (weatherSel_ == env::RAIN || weatherSel_ == env::STORM) lines.emplace_back("Rain masks movement noise.");
+    else if (timeSel_ == env::DUSK) lines.emplace_back("Fading daylight shortens sight lines.");
+    else if (timeSel_ == env::TIME_COUNT || weatherSel_ == env::WEATHER_COUNT) lines.emplace_back("Conditions will be confirmed on arrival.");
+    else lines.emplace_back("Clear conditions. Expect longer sight lines.");
+    return lines;
+}
+
 void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const {
     const Card& c = cards_[i];
     const bool sel = i == selected_;
@@ -1676,6 +1715,11 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
         g.fillOval(ox + c.preview.spawn.x * sx - 3, oy + c.preview.spawn.y * sy - 3, 6, 6);
     }
 
+    if (i > 0) {
+        g.setFont(11, true);
+        g.setColor(kGold);
+        centered(g, c.preview.stages.empty() ? "FREE ROAM" : "OPERATION", x + kCardW / 2.0, py + ph + 16);
+    }
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 190));
     const std::vector<std::string> lines = textfit::wrap(c.blurb, kCardW - 24, 3, [&](const std::string& s) { return g.stringWidth(s); });
@@ -1747,15 +1791,9 @@ void MainMenu::drawMapTab(Canvas& g, double time) const {
     g.drawString("BRIEFING", bx + 20, by + 28);
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 200));
-    const char* const brief[5] = {
-        "Every step, reload and shot makes noise (watch the dB meter).",
-        "Walls and doors muffle it; enemies investigate what they hear.",
-        "Seen = engaged: they radio squad mates, flank and set ambushes.",
-        "Night and fog shorten enemy sight; rain and thunder hide your noise.",
-        "Harder missions have larger garrisons and pay more per objective.",
-    };
-    for (int k = 0; k < 5; k++) {
-        g.drawString(brief[k], bx + 20, by + 47 + k * 19);
+    const auto brief = briefingLines();
+    for (size_t k = 0; k < brief.size(); ++k) {
+        g.drawString(brief[k], bx + 20, by + 46 + k * 16);
     }
     const char* const keys[10][2] = {
         {"WASD / MOUSE", "Move / look"}, {"SHIFT / C", "Sprint / crouch"}, {"LMB / RMB", "Fire / aim"},
@@ -2284,9 +2322,16 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     button(g, mainButtonX(1), kButtonY, "SETTINGS", false, hoverButton_ == 1);
     button(g, mainButtonX(2), kButtonY, "QUIT", false, hoverButton_ == 2);
 
-    g.setFont(12, false);
-    g.setColor(RGBA(255, 255, 255, 110));
-    centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    if (game.settings().keysChanged) {
+        // An update's new default key was already one of the player's own: that action is now unbound (#79).
+        g.setFont(12, true);
+        g.setColor(RGBA(255, 196, 90));
+        centered(g, "SOME KEYBINDS CHANGED IN THIS UPDATE: CHECK SETTINGS > KEYBINDS", WIDTH / 2.0, HEIGHT - 12);
+    } else {
+        g.setFont(12, false);
+        g.setColor(RGBA(255, 255, 255, 110));
+        centered(g, "TAB  next page      ENTER  deploy      ESC  quit", WIDTH / 2.0, HEIGHT - 12);
+    }
     quitPrompt_.draw(g);
 }
 
@@ -2740,6 +2785,10 @@ MenuAction SettingsMenu::update(Settings& s) {
             keysPage_ = true;
             keyFocus_ = 0;
             listening_ = -1;
+            if (s.keysChanged) {
+                s.keysChanged = false;   // the update notice has been followed (#79)
+                return MenuAction::SettingsChanged;   // (so the front end keeps the cleared flag)
+            }
             return MenuAction::None;
         }
         if (hoverButton_ == 1) {

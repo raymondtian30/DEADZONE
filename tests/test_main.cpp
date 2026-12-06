@@ -104,6 +104,52 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // SOUND MODEL
 // ============================================================
 
+TEST(dense_fog_blends_the_sky_most_at_the_horizon) {
+    w3d::View v;
+    worldsky::Params p = worldsky::fromView(v);
+    for (int i = 0; i < 3; ++i) {
+        p.top[i] = p.horizon[i] = 1;
+        p.fog[i] = p.sunCol[i] = 0;
+    }
+    p.sunDisc = p.stars = 0;
+    float horizon[3], overhead[3];
+    worldsky::colour(p, {1, 0, 0}, horizon);
+    CHECK(horizon[0] > 0.99f);
+    p.fogDensity = 0.00057f;
+    worldsky::colour(p, {1, 0, 0}, horizon);
+    worldsky::colour(p, {0, 1, 0}, overhead);
+    CHECK(horizon[0] < 0.1f);
+    CHECK(overhead[0] > horizon[0] && overhead[0] < 0.5f);
+}
+
+TEST(successive_damage_does_not_restart_the_player_grunt) {
+    GameTest t(0, 1, false, true);
+    t.hurt(0, 0, false);
+    CHECK(t.painCooldown() == 0);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+    t.run(0.25);
+    const double remaining = t.painCooldown();
+    t.hurt(10, 0, false);
+    CHECK(remaining > 0 && remaining < 1.5 && t.painCooldown() == remaining);
+    t.run(2);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+}
+
+TEST(lethal_contacts_add_one_delayed_low_cue_to_the_contact_tick) {
+    GameTest t(0, 1, false, true);
+    const int before = t.audio.toneRequests();
+    t.hitSoundFor(false);
+    t.hitSoundFor(true);
+    CHECK(t.audio.toneRequests() == before);
+    t.hitSoundFor(false, true);
+    CHECK(t.audio.toneRequests() == before + 1);
+    t.hitSoundFor(true, true);
+    CHECK(t.audio.toneRequests() == before + 2);
+    CHECK(t.hitMarkerHead());
+}
+
 TEST(held_input_uses_current_movement_and_alternate_fire_bindings) {
     settings::Settings settings;
     settings.rebind(settings::ACT_FORWARD, 'Z');
@@ -2304,6 +2350,55 @@ TEST(reload_rack_comes_after_the_magazine_is_seated) {
     CHECK(gunmodel::reloadRack(0.92) > 0.99);
     CHECK(gunmodel::reloadRack(1.0) < 0.01);
     CHECK(gunmodel::reloadRack(0.89) > 0 && gunmodel::reloadRack(0.89) < 1);
+}
+
+TEST(a_cancelled_reload_stops_its_sound_and_a_finished_one_does_not) {
+    auto setup = [](GameTest& t) {
+        t.setMap({});
+        t.fakePistolReloadClip();
+        loadout::Loadout k;
+        k.primary = loadout::M4;
+        k.secondary = loadout::DEAGLE;
+        k.backpack = pack::LARGE;
+        k.mags[1] = 3;
+        t.applyKit(k);
+        t.game.selectWeapon(1);
+        t.run(1.5);   // drawn
+        t.player().mag[1] = 2;
+    };
+    for (int cancel = 0; cancel < 4; cancel++) {
+        GameTest t(-1, 1, false, true);   // every sample counts as loaded: the pistol reload clip plays
+        setup(t);
+        Player& p = t.player();
+        const int before = t.audio.stopRequests();
+        t.game.startReload();
+        CHECK(p.reloading);
+        t.run(0.1);
+        CHECK(t.audio.stopRequests() == before);
+        if (cancel == 0) {
+            t.game.selectWeapon(0);
+        } else if (cancel == 1) {
+            t.game.meleeKey();
+        } else if (cancel == 2) {
+            t.game.toggleHolster();
+        } else {
+            t.setHealth(0);
+            t.run(0.05);
+        }
+        CHECK(!p.reloading);
+        CHECK(t.audio.stopRequests() == before + 1);
+    }
+    // A reload that runs to the end leaves its clip alone, and so does a later weapon change.
+    GameTest t(-1, 1, false, true);
+    setup(t);
+    Player& p = t.player();
+    const int before = t.audio.stopRequests();
+    t.game.startReload();
+    t.run(p.reloadTotal + 0.2);
+    CHECK(!p.reloading);
+    CHECK(p.mag[1] > 2);
+    t.game.selectWeapon(0);
+    CHECK(t.audio.stopRequests() == before);
 }
 
 TEST(cancelling_a_reload_after_the_magazine_is_seated_keeps_the_full_magazine) {
@@ -7295,6 +7390,18 @@ TEST(the_third_person_camera_swings_freely_with_empty_hands_and_drifts_back_with
 
 // ---- stages ----
 
+TEST(insertion_identifies_free_roam_and_the_first_operation_section) {
+    GameTest roam(0);
+    CHECK(roam.game.insertionObjective().find("FREE ROAM") != std::string::npos);
+    roam.game.changeEnvironment({99, 99});
+    CHECK(roam.envNow().time >= 0 && roam.envNow().time < env::TIME_COUNT);
+    CHECK(roam.envNow().weather >= 0 && roam.envNow().weather < env::WEATHER_COUNT);
+    GameTest operation(4, 3);
+    Rng r(3);
+    const auto layout = MapGenerator::generate(r, 4);
+    CHECK(operation.game.insertionObjective().find(layout.stages.front().title) != std::string::npos);
+}
+
 TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
     for (int layout = 4; layout <= 7; layout++) {   // HARBOR, ESTATE, REFINERY, BORDER (COMPLEX, 8, is standard size)
         GameTest t(layout, 3, true);
@@ -10161,10 +10268,17 @@ TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     if (actors.size() != 2) return;
     CHECK(actors[0].alpha == 1.0f && actors[1].alpha == 1.0f);
     const std::array<float, 18> plain = actors[0].colors;
+    // When enemy.flash > 0, the skin color should be tinted white (indices 15,16,17 = RGB of skin)
     t.enemy(0).flash = 0.1;
     actors = t.syncSoldiersInto(mesh);
-    CHECK(std::equal(plain.begin(), plain.end(), actors[0].colors.begin()));   // a hit jerks him, no white flash (#137)
+    CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);  // skin goes white
+    // Other colors (uniform, pants, vest, helmet, gear) should be unchanged
+    for (int i = 0; i < 15; ++i) {
+        CHECK(actors[0].colors[i] == plain[i]);
+    }
     t.enemy(0).flash = 0;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(std::equal(plain.begin(), plain.end(), actors[0].colors.begin()));   // back to normal
     t.kill(1);
     Enemy& body = t.enemy(1);
     body.deathT = 1;
@@ -14647,6 +14761,61 @@ TEST(the_mouse_wheel_cycles_weapons_and_can_be_rebound) {
     t.game.cycleWeapon(-1);   // back past the primary: round to the last item (melee, or a belt utility)
     CHECK(t.meleeOut() || t.equipped());
     CHECK(!t.game.wheelZoomsNow());   // the rifle at the hip: the wheel is for weapons
+}
+
+// Keybinds survive an update that changes default keys: only keys still on the old default move (#79).
+TEST(an_update_keeps_the_players_own_keybinds_and_moves_only_untouched_defaults) {
+    using namespace settings;
+    const std::string path = "build/test_settings_upgrade.txt";
+    auto loadFile = [&](int version, std::initializer_list<std::pair<int, int>> custom) {
+        {
+            std::ofstream out(path);
+            out << "settings_version " << version << "\nmouse_sens 1.7\n";
+            for (int a = 0; a <= ACT_AIM_TOGGLE; a++) {
+                int k = defaultKeyIn(version, a);
+                for (const auto& c : custom) {
+                    if (c.first == a) k = c.second;
+                }
+                out << "key_" << a << " " << k << "\n";
+            }
+        }
+        Settings st;
+        CHECK(st.load(path));
+        std::remove(path.c_str());
+        return st;
+    };
+    // Version 5, untouched: every key is today's default, with no notice.
+    const Settings plain = loadFile(5, {});
+    CHECK(plain.upgraded && !plain.keysChanged && plain.mouseSens == 1.7);
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        CHECK_MSG(plain.keys[a] == defaultKey(a), "%s did not take today's default", actionName(a));
+    }
+    // Version 5 with crouch on Ctrl and melee on Alt: kept; the untouched utility key still moves from 3 to 4.
+    const Settings own = loadFile(5, {{ACT_CROUCH, 341}, {ACT_MELEE, 342}});
+    CHECK(own.keys[ACT_CROUCH] == 341 && own.keys[ACT_MELEE] == 342);
+    CHECK(own.keys[ACT_UTIL1] == '4' && own.keys[ACT_UTIL2] == kKeyNone);
+    CHECK(!own.keysChanged);
+    // Reload on 3 (swapped with the utility key): melee's new default 3 is taken, so melee is unbound and the
+    // menu shows the notice.
+    const Settings clash = loadFile(5, {{ACT_RELOAD, '3'}, {ACT_UTIL1, 'R'}});
+    CHECK(clash.keys[ACT_RELOAD] == '3' && clash.keys[ACT_UTIL1] == 'R');
+    CHECK(clash.keys[ACT_MELEE] == kKeyNone);
+    CHECK(clash.keysChanged);
+    // Version 4 had lean right on T and the aim toggle on E: both move, and a custom key stays.
+    const Settings v4 = loadFile(4, {{ACT_JUMP, 'Z'}});
+    CHECK(v4.keys[ACT_LEAN_RIGHT] == 'E' && v4.keys[ACT_AIM_TOGGLE] == 'B' && v4.keys[ACT_JUMP] == 'Z');
+    // Version 3 files are kept too; a current file is not "upgraded".
+    CHECK(loadFile(3, {{ACT_FORWARD, 'O'}}).keys[ACT_FORWARD] == 'O');
+    const Settings now = loadFile(kSettingsVersion, {});
+    CHECK(!now.upgraded && !now.keysChanged);
+    // No two actions share a key after any of these.
+    for (const Settings* st : {&plain, &own, &clash, &v4}) {
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            for (int b = a + 1; b < ACTION_COUNT; b++) {
+                CHECK(st->keys[a] == kKeyNone || st->keys[a] != st->keys[b]);
+            }
+        }
+    }
 }
 
 TEST(an_old_settings_file_never_leaves_two_actions_on_one_key) {

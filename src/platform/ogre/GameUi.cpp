@@ -51,6 +51,7 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
         if (playing()) {
             if (frame.released[settings::ACT_FIRE]) game_.releaseTrigger();
             game_.setInput({});
+            screen_ = Screen::Paused;   // wait on the pause menu until RESUME (#83)
         }
         return true;
     }
