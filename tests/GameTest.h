@@ -52,6 +52,7 @@ struct GameTest {
         return mesh;
     }
     void setCompoundFootprint(IRect footprint) { game.compound = footprint; }
+    void wallLookOf(size_t i, w3d::Mat& mat, uint32_t& rgb) const { game.wallLook(i, mat, rgb); }
     w3d::MeshData openingMesh() const {
         w3d::MeshData mesh;
         game.appendWorldOpenings(mesh);

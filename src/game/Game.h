@@ -1376,6 +1376,9 @@ private:
     struct WallMeshBuilder;
     void appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floorHoles, const std::vector<IRect>& ceilHoles) const;
     void wallLook(size_t i, w3d::Mat& mat, uint32_t& rgb) const;
+    // A doorway's look: the wall over it (the neighbouring wall's, or a steel plate on a sealed gate) and its casing.
+    struct DoorwayLook { w3d::Mat mat; uint32_t rgb; w3d::Mat trimMat; uint32_t trim; };
+    DoorwayLook doorwayLook(bool sealed, int neighbourWall) const;
     void appendWorldWall(w3d::MeshData& m, size_t i) const;
     void appendWorldOpenings(w3d::MeshData& m) const;
     void appendDecor(w3d::MeshData& m) const;
