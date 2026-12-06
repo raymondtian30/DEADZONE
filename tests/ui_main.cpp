@@ -376,7 +376,7 @@ TEST(taking_off_a_mount_says_what_came_off_with_it) {
 
 TEST(scripted_capture_applies_the_selected_kit_camera_and_world_state) {
     platform::GameLaunch launch;
-    const char* args[] = {"game", "--screenshot", "fixture.png", "--layout", "3", "--seed", "7",
+    const char* args[] = {"game", "--screenshot", "fixture.png", "--layout", "3", "--seed", "1",
         "--frames", "8", "--aim", "--fire", "--fixed-step", "--time", "2", "--weather", "1", "--primary", "1",
         "--secondary", "6", "--weapon", "1", "--utils", "0", "3", "--nvg", "1", "--nvg-on",
         "--money", "123", "--pack", "--settings", "--floor", "--yaw", "0.75", "--pitch", "-0.3",
