@@ -2451,7 +2451,7 @@ MenuAction PauseMenu::step(const MenuInput& in) {
     return MenuAction::None;
 }
 
-void PauseMenu::draw(Canvas& g, const std::string& mapName) const {
+void PauseMenu::draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer) const {
     g.setColor(RGBA(0, 0, 0, 150));
     g.fillRect(0, 0, WIDTH, HEIGHT);
     const double h = kPauseCount * kPauseStep + 150;
@@ -2465,6 +2465,11 @@ void PauseMenu::draw(Canvas& g, const std::string& mapName) const {
     for (int i = 0; i < kPauseCount; i++) {
         button(g, WIDTH / 2.0 - kButtonW / 2.0, kPauseItemY + i * kPauseStep, kPauseItems[i], i == hover_,
                i == hover_);
+    }
+    g.setFont(12, false);
+    for (size_t k = 0; k < footer.size(); k++) {
+        g.setColor(RGBA(255, 255, 255, k == 0 ? 190 : 140));
+        centered(g, footer[k], WIDTH / 2.0, kPauseItemY - 110 + h + 24 + 18.0 * k);
     }
     prompt_.draw(g);
 }

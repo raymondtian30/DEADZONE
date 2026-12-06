@@ -12,6 +12,10 @@
 
 using namespace cfg;
 
+namespace {
+constexpr int kObjectiveY = 78;   // the classic HUD: under the compass (10..44) and the alert meter (50..72)
+} // namespace
+
 void Game::drawObjective(Canvas& g) const {
     if (stages.empty()) {
         return;
@@ -20,9 +24,10 @@ void Game::drawObjective(Canvas& g) const {
     g.setFont(13, true);
     const int w = g.stringWidth(text) + 30;
     g.setColor(RGBA(6, 8, 10, 170));
-    g.fillRoundRect(WIDTH / 2.0 - w / 2.0, 96, w, 26, 13, 13);
+    // One line under the compass and the alert meter (they end at y 72), clear of both (#127).
+    g.fillRoundRect(WIDTH / 2.0 - w / 2.0, kObjectiveY, w, 26, 13, 13);
     g.setColor(missionDone ? RGBA(120, 230, 140) : RGBA(255, 214, 90));
-    g.drawString(text, WIDTH / 2.0 - g.stringWidth(text) / 2.0, 114);
+    g.drawString(text, WIDTH / 2.0 - g.stringWidth(text) / 2.0, kObjectiveY + 18);
 }
 
 // Classic renderer: a briefcase or a crate on the floor, with its prompt when in reach.

@@ -218,7 +218,8 @@ public:
     // only returned once it is confirmed. While the prompt is open Esc cancels it instead of resuming.
     MenuAction step(const MenuInput& in);
     const ConfirmPrompt& prompt() const { return prompt_; }
-    void draw(Canvas& g, const std::string& mapName) const;
+    // `footer`: lines under the panel (the conditions and the key bindings, #127).
+    void draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer = {}) const;
     static constexpr int kItems = 6;   // RESUME, RESTART MAP, LOADOUT, SETTINGS, MAIN MENU, QUIT
     static void itemCentre(int i, double& x, double& y);   // for hit tests
 

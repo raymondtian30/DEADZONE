@@ -65,6 +65,7 @@ Screenshot and testing flags skip the menu:
 | `--loading` | The start menu with the LOADING panel over it |
 | `--yaw RAD`, `--frame-enemy`, `--fit-suppressor`, `--outside`, `--menu` | Camera / scene setup for screenshots |
 | `--classic` | Draw the world with the old CPU raycaster instead of the 3D renderer |
+| `--classic-hud` | Screenshots: draw the CLASSIC HUD (Settings > HUD) without saving it |
 
 ## Controls
 
@@ -74,7 +75,7 @@ Base forward speeds are 160 world units per second walking, 280 sprinting and 80
 
 Fast mouse flicks retain the full distance travelled, including on long frames.
 
-(With Settings > HUD on CLASSIC, a hint line along the bottom of the screen follows your rebinds.)
+(The pause screen shows the main bindings in one line under its buttons, following your rebinds.)
 
 Every key and mouse button below can be rebound in Settings > KEYBINDS (click a row, press the new key; Backspace restores one default). These are the defaults.
 
@@ -114,7 +115,7 @@ Door prompts display your current open and kick bindings.
 
 Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever is behind it), **P** first / third-person camera, **0** holster (an extra key; 1 / 2 also toggle it) and **U** load magazines (thumb loose rounds from an ammo box into an empty magazine, see Backpack). **Fire (alt)** is a second fire key that is unbound by default (bind it under Settings > KEYBINDS); unbound actions show as UNBOUND, and Backspace on a row restores its default. **Middle mouse** (FLIP MAGNIFIER) flips a fitted magnifier in and out while aiming. The suppressor has no key: it is a muzzle attachment, bought and fitted in the Gunsmith (below), and the gun deploys wearing it.
 
-**Slot bar.** Along the bottom of the screen a row of small boxes shows what is on each key: **1** primary (with its rounds), **2** secondary, **3** your melee weapon, **4** your utility belt (three little pips show the slots; the one in hand is bright) and **5** medkits. The one in your hands is lit.
+**Slot bar.** Along the bottom of the screen a row of small boxes shows what is on each key: **1** primary, **2** secondary (their rounds are on the ammo card only), **3** your melee weapon, **4** your utility belt (three little pips show the slots; the one in hand is bright) and **5** medkits. The one in your hands is lit. Like the score chip and the noise meter's words, the bar dims after about 3 seconds with nothing changed and comes back as soon as something does (`HUD_IDLE_*` in `src/core/Balance.h`).
 
 **Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from before the current version keeps its sensitivity, volume and comfort options but takes the new default keys (its old bindings used a different action list).
 
@@ -443,8 +444,8 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 | Flashbang strength | 10% to 100% opacity of that screen, for sensitive eyes |
 | Lightning flashes | Full, soft (dimmed) or off. Enemies still see by lightning either way |
 | Edge smoothing | Auto (default), high or off. High draws the 3D world twice as large each way and averages it down (smooth edges); off draws it at screen size (faster on a slow graphics chip). Auto starts high and drops to off while frames run long, trying high again after a while |
-| HUD | Realistic (default) or classic. Realistic draws only what you could see in real life: no crosshair (aim with the gun's sights or laser, point it from the hip), no hit markers (you hear the hit, and a head hit rings higher and louder than a body hit), no ammo card or weapon slots (press T to check the magazine), and no noise meter, kill feed, score or key hints. Health is never a number in either mode (see Being hurt). Classic brings the old game HUD back. Realistic also drops the compass strip, the time and weather panel, the stealth alert bar, the objective panel and banners, the minimap, and the through-wall markers on the last soldiers and the extraction point. Use the wrist compass (K) and the GPS (M) instead, and listen for the alarm. The scope's zoom, range and breath-hold readouts stay for now |
-| Color blind palette | Off (default), Protan, Deutan or Tritan. Changes the colours of the stealth marks (only drawn with the CLASSIC HUD; the REALISTIC HUD has none of them; enemy awareness marks and security camera dots keep their colour but have their own shapes) (the noise meter, the HEARD / ALERTED chip, the minimap and big-map gunfire pings and your own dot) to ones that group can tell apart and that also differ in lightness, for example blue to white to amber instead of green to red. With a palette on, the loud noise bands also cut dark stripes into the meter (denser the louder) and pings are crosses, not dots. ALERTED is always a triangle and HEARD a dot, next to the words, and the meter always shows the dB number, the source word and band ticks. The palettes are in [src/core/StatusPalette.h](src/core/StatusPalette.h) |
+| HUD | Realistic (default) or classic. Realistic draws only what you could see in real life: no crosshair (aim with the gun's sights or laser, point it from the hip), no hit markers (you hear the hit, and a head hit rings higher and louder than a body hit), no ammo card or weapon slots (press T to check the magazine), and no noise meter, kill feed, score or key hints. Health is never a number in either mode (see Being hurt). Classic brings the old game HUD back, kept compact: the time and weather as a small tag beside the compass, a slim ALERT meter under it (no percentage) and the objective on one line under that; the enemy's sight and hearing percentages and the key bindings are on the pause screen instead of always on screen. Realistic also drops the compass strip, the time and weather panel, the stealth alert bar, the objective panel and banners, the minimap, and the through-wall markers on the last soldiers and the extraction point. Use the wrist compass (K) and the GPS (M) instead, and listen for the alarm. The scope's zoom, range and breath-hold readouts stay for now |
+| Color blind palette | Off (default), Protan, Deutan or Tritan. Changes the colours of the stealth marks (only drawn with the CLASSIC HUD; the REALISTIC HUD has none of them; enemy awareness marks and security camera dots keep their colour but have their own shapes) (the noise meter, the HEARD / ALERTED chip, the minimap and big-map gunfire pings and your own dot) to ones that group can tell apart and that also differ in lightness, for example blue to white to amber instead of green to red. With a palette on, the loud noise bands also cut dark stripes into the meter (denser the louder) and pings are crosses, not dots. ALERTED is always a triangle and HEARD a dot, next to the words, and the meter always shows the loudness word (QUIET, NORMAL, LOUD, VERY LOUD), the source word and band ticks. The palettes are in [src/core/StatusPalette.h](src/core/StatusPalette.h) |
 | Lens effects | Full (default), subtle or off. You see the world through a physical lens, like a helmet visor or body camera: the picture bulges slightly (barrel distortion, strongest toward the corners; the middle and the left and right edges stay put), colours fringe a few pixels at the edges, and bright things (lamps, fire, muzzle flash, sunlit sky) bloom with a soft glare and a faint mirrored ghost. Dust specks, out-of-focus blobs, fine wiping scratches and a faint smear sit on the glass. You only see them near a compact bright light (a lamp, a flash, the sun), not against a bright sky, as with a real lens. In the dark a faint sensor grain shows, as on a body camera. The corners darken (vignette), more down the sights. The gun in your hands is seen through the lens too; the HUD is not, but door prompts and the last-enemy and extraction markers follow the bent picture so they stay on their targets. The lightning flash is drawn after the lens, so LIGHTNING SOFT stays soft. Off restores the old flat view. Subtle is about half as strong |
 
 The defaults are the original behaviour; **Reset defaults** restores them.
@@ -680,7 +681,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.61.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

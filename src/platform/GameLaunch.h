@@ -112,6 +112,7 @@ private:
     int uniformShot = -1, helmetShot = -1, nvgShot = -1, glovesShot = -1;
     bool nvgOnShot = false;
     int lensShot = -1;
+    bool classicHudShot = false;   // --classic-hud: the CLASSIC HUD in a screenshot (not saved)
     int tabShot = 0;
     int timeShot = -2, weatherShot = -2;
     int weaponShot = 0;
