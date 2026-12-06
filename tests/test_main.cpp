@@ -654,6 +654,70 @@ TEST(spread_blooms_through_a_burst_and_rounds_cluster_in_the_middle) {
     CHECK(t.bloomRef() < 0.1);
 }
 
+// #162: the muzzle flash takes its shape from the muzzle device, is built in 3D at the muzzle (smaller on screen when
+// the muzzle is further from the eye), turns and sizes itself per shot, and lights the gun for its frame.
+TEST(muzzle_flash_follows_the_muzzle_device_and_is_sized_in_3d) {
+    using muzzleflash::Shape;
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::NONE, false) == Shape::Star);       // stock hider
+    CHECK(muzzleflash::shapeFor(loadout::AK, attach::NONE, false) == Shape::SideJets);   // AK brake
+    CHECK(muzzleflash::shapeFor(loadout::SHOTGUN, attach::NONE, false) == Shape::Round);
+    CHECK(muzzleflash::shapeFor(loadout::LMG, attach::NONE, false) == Shape::Long);
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::MUZZLE_BRAKE, false) == Shape::SideJets);
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::COMPENSATOR, false) == Shape::Vented);
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::LINEAR_COMP, false) == Shape::Forward);
+    CHECK(muzzleflash::shapeFor(loadout::AK, attach::FLASH_HIDER, false) == Shape::Star);
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::FLASH_HIDER, true) == Shape::Puff);
+    CHECK(muzzleflash::lightBoost(Shape::Puff) == 0 && muzzleflash::lightBoost(Shape::Round) > muzzleflash::lightBoost(Shape::Star));
+
+    // The shapes differ: a brake's flash reaches out sideways, a linear comp's forward, a suppressor's barely at all.
+    auto extent = [](Shape s, m3::V3 axis) {
+        std::vector<muzzleflash::Vert> v;
+        muzzleflash::build(s, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0, 1, 1, v);
+        double e = 0;
+        for (const auto& p : v) e = std::max(e, std::fabs(m3::dot(p.p - m3::V3{0, 0, 1}, axis)));
+        return e;
+    };
+    const m3::V3 side{1, 0, 0}, ahead{0, 0, 1};
+    CHECK(extent(Shape::SideJets, side) > extent(Shape::Star, side) * 1.5);
+    CHECK(extent(Shape::Forward, ahead) > extent(Shape::SideJets, ahead) * 1.5);
+    CHECK(extent(Shape::Puff, side) < extent(Shape::Round, side) * 0.6);
+    // A shot's own turn and scale change it.
+    std::vector<muzzleflash::Vert> a, b;
+    muzzleflash::build(Shape::Star, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0, 1, 1, a);
+    muzzleflash::build(Shape::Star, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0.7, 1.15, 1, b);
+    CHECK(a.size() == b.size() && std::fabs(a[1].p.x - b[1].p.x) > 1e-4);
+
+    // In the game: built at the muzzle, so its on-screen size follows the muzzle's distance from the eye.
+    GameTest t(0, 1);
+    t.me().slotWeapon[t.me().weapon] = loadout::M4;
+    t.fitMuzzle(attach::NONE);
+    t.setSuppressed(false);
+    CHECK(t.flashShape() == Shape::Star);
+    auto pixelSpan = [&](double ads) {
+        const auto tris = t.flashTris(ads);
+        const m3::Camera cam = t.viewCam();
+        double lo = 1e9, hi = -1e9, z = 0;
+        for (const auto& v : tris) {
+            const m3::V3 p = m3::project(v.p, cam);
+            lo = std::min(lo, p.x);
+            hi = std::max(hi, p.x);
+            z += v.p.z / tris.size();
+        }
+        return std::make_pair(hi - lo, z);
+    };
+    const auto hip = pixelSpan(0), aimed = pixelSpan(1);
+    CHECK(hip.first > 4 && aimed.first > 2);
+    CHECK((hip.second < aimed.second) == (hip.first > aimed.first));   // nearer the eye, bigger on screen
+    t.fitMuzzle(attach::MUZZLE_BRAKE);
+    CHECK(t.flashShape() == Shape::SideJets);
+    // The flash lights the gun for its frame.
+    t.setMuzzle(0);
+    const double dark = t.flashKeyLight();
+    t.setMuzzle(0.045);
+    CHECK(t.flashKeyLight() > dark + 0.2);
+    t.setMuzzle(0);
+}
+
 // A tactical reload keeps the chambered round (30+1) and is quicker; from empty it is slower and ends at 30; an
 // open-bolt belt gun never goes over its belt (#138).
 TEST(a_tactical_reload_keeps_a_round_chambered_and_is_quicker_than_from_empty) {
@@ -10538,7 +10602,7 @@ TEST(ogre_held_item_follows_what_is_in_hand) {
     CHECK(t.heldItem(again));
     CHECK(again.mesh->v.size() != before.size() ||
           std::memcmp(again.mesh->v.data(), before.data(), before.size() * sizeof(heldgun::Vert)) != 0);
-    // Aimed and firing: a flash disc centred on the muzzle, on the far side of the gun.
+    // Aimed and firing: the muzzle flash (#162) gathered at the muzzle (its jets reach a few cm out of it).
     t.setAds(1.0);
     t.setMuzzleFlash(0.05);
     CHECK(t.heldItem(held));
@@ -10550,7 +10614,7 @@ TEST(ogre_held_item_follows_what_is_in_hand) {
     }
     centre = centre * (1.0 / held.extraGlass.size());
     const m3::V3 tip = held.xf.apply(t.heldMuzzle());
-    CHECK_MSG(m3::length(centre - tip) < 1e-6, "flash centre off the muzzle by %g m", m3::length(centre - tip));
+    CHECK_MSG(m3::length(centre - tip) < 0.05, "flash centre off the muzzle by %g m", m3::length(centre - tip));
     t.setAds(0.0);
     CHECK(t.heldItem(held) && held.extraGlass.empty());   // from the hip the canvas draws it over the gun
     t.setMuzzleFlash(0);

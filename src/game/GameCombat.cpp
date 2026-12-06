@@ -449,6 +449,8 @@ void Game::shootOne() {
 
     crossFlashT = 0.06;
     muzzle = suppressedNow() ? 0.02 : 0.045;
+    flashRot_ = fxRand.nextDouble() * 2 * kPi;   // each flash turned and sized its own way (#162)
+    flashScale_ = 0.8 + 0.4 * fxRand.nextDouble();
     // The can's weight up front and the gas it pushes back make the
     // suppressed gun kick harder.
     const double kick = suppressedNow() ? bal::SUPPRESSOR_RECOIL : 1.0;
