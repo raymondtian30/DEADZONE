@@ -7819,6 +7819,53 @@ TEST(a_section_passed_unseen_pays_a_ghost_bonus_and_its_gate_can_be_overridden) 
     CHECK(!r.stageDone(0) && r.gateSealed(0));
 }
 
+// A checkpoint past each cleared section's gate (#77): killed later, retry from it on the same map, with the sections
+// before it done and empty, the next one still garrisoned, you where you stood with the kit you had, and the
+// mission's money as it was then (the K.I.A. payout taken back).
+TEST(a_death_after_a_cleared_section_retries_from_the_checkpoint_past_its_gate) {
+    GameTest t(7, 2, true);
+    CHECK(t.stageCount() == 3);
+    const IRect gate0 = t.gateRect(0);
+    t.killStage(0);
+    t.run(0.2);
+    CHECK(t.stageDone(0) && !t.gateSealed(0));
+    CHECK(t.game.checkpointStage() == 0);   // not until you are through
+    // Just past the gate, in section 2.
+    const double cx = gate0.x + gate0.width / 2.0, cy = gate0.y + gate0.height / 2.0;
+    const bool thinX = gate0.width < gate0.height;
+    Vec2 past{0, 0};
+    for (int side : {-1, 1}) {
+        const double px = thinX ? cx + side * 80 : cx, py = thinX ? cy : cy + side * 80;
+        if (t.stageOf(px, py) == 1 && t.freeAt(px, py, 10)) past = {px, py};
+    }
+    CHECK(past.x != 0);
+    t.placePlayer(past.x, past.y, 0);
+    t.player().mag[0] = 7;
+    t.player().medkits = 1;
+    t.player().health = 64;
+    t.run(1.0 / 60);
+    CHECK(t.game.checkpointStage() == 1);
+    const int left1 = t.stageLeft(1);
+    const int wallet = t.money() + t.pot();
+    // Later: more money earned, then killed.
+    t.player().mag[0] = 2;
+    t.player().health = 0;
+    t.run(0.5);
+    CHECK(t.game.missionStats().paid >= 0);   // the K.I.A. share was paid
+    CHECK(t.game.canRetryCheckpoint());
+    CHECK(t.game.retryFromCheckpoint());
+    CHECK(t.gateRect(0).x == gate0.x && t.gateRect(0).y == gate0.y);   // the same map
+    CHECK(t.stageDone(0) && !t.gateSealed(0) && t.stageLeft(0) == 0);
+    CHECK(!t.stageDone(1) && t.stageLeft(1) == left1);
+    CHECK(t.stageOf(t.player().x, t.player().y) == 1);
+    CHECK(t.player().mag[0] == 7 && t.player().medkits == 1 && t.player().health == 64);
+    CHECK_MSG(t.money() + t.pot() == wallet, "%d, was %d", t.money() + t.pot(), wallet);
+    CHECK(t.game.checkpointStage() == 1);
+    // A new map has no checkpoint.
+    t.game.replayLayout(7);
+    CHECK(t.game.checkpointStage() == 0);
+}
+
 // Barricaded doors: planks nailed across. More hit points, no lockpicking, several loud kicks, and shots or blasts
 // still break them.
 TEST(a_barricaded_door_cannot_be_picked) {

@@ -187,6 +187,13 @@ void Game::updateStages(double dt) {
             completeStage(static_cast<int>(i));
         }
     }
+    // In a section past a cleared one's gate for the first time: a checkpoint (#77).
+    if (curLevel == 0 && player.health > 0 && !missionDone && difficulty::checkpoints(difficulty_)) {
+        const int at = stageAt(player.x, player.y);
+        if (at > checkpoint_.stage && at <= currentStage()) {
+            takeCheckpoint(at);
+        }
+    }
     const bool atExtraction = !missionDone && currentStage() >= static_cast<int>(stages.size()) && curLevel == 0
         && player.health > 0 && extractionReached();
     if (!atExtraction) {
@@ -225,6 +232,94 @@ void Game::updateStages(double dt) {
             audio.playTone(1046, 320, 0.22, 510);
         }
     }
+}
+
+void Game::takeCheckpoint(int stage) {
+    Checkpoint& cp = checkpoint_;
+    cp.stage = stage;
+    cp.player = player;
+    cp.mission = mission_;
+    cp.kills = kills;
+    cp.shotsFired = shotsFired;
+    cp.shotsHit = shotsHit;
+    cp.aliveTime = aliveTime;
+    cp.money = profile_.money;
+    cp.xp = profile_.xp;
+    cp.nvgCharge = nvgCharge;
+    cp.objectives = objectives_;
+    shootMsg("CHECKPOINT");
+}
+
+// Back to the checkpoint after a death: the same map built again from the same numbers, the sections before it done
+// and empty, you where you stood with the kit you had, and the mission's money, experience and numbers put back as
+// they were then (the K.I.A. payout and anything earned since are taken back, so nothing is paid twice).
+bool Game::retryFromCheckpoint() {
+    if (checkpoint_.stage <= 0 || stages.empty()) {
+        return false;
+    }
+    const Checkpoint cp = checkpoint_;
+    const int chosen = options.layout;
+    rand = levelRand_;
+    loadLevel(levelLayoutArg_);
+    options.layout = chosen;
+    if (cp.stage >= static_cast<int>(stages.size())) {
+        return false;   // (not the same operation: cannot happen with the same numbers)
+    }
+    auto behind = [&](const Enemy& e) { return e.stage >= 0 && e.stage < cp.stage; };
+    enemies.erase(std::remove_if(enemies.begin(), enemies.end(), behind), enemies.end());
+    for (LevelData& l : levels) {
+        l.enemies.erase(std::remove_if(l.enemies.begin(), l.enemies.end(), behind), l.enemies.end());
+    }
+    for (int s = 0; s < cp.stage; s++) {
+        stageDone[static_cast<size_t>(s)] = 1;
+        const int gate = stages[static_cast<size_t>(s)].gate;
+        if (gate >= 0 && gate < static_cast<int>(doors.size())) {
+            doors[static_cast<size_t>(gate)].sealed = false;
+            doors[static_cast<size_t>(gate)].locked = false;
+        }
+    }
+    resetAlert();   // (the section it is in starts quiet)
+    checkpoint_ = cp;
+    const Player& k = cp.player;
+    placePlayerAtSpawn({k.x, k.y});
+    player.angle = k.angle;
+    player.health = k.health;
+    player.weapon = k.weapon;
+    player.backpack = k.backpack;
+    player.medkits = k.medkits;
+    player.laserOn = k.laserOn;
+    player.flashOn = k.flashOn;
+    player.score = k.score;
+    for (int s = 0; s < 2; s++) {
+        player.mag[s] = k.mag[s];
+        player.reserve[s] = k.reserve[s];
+        player.magsHeld[s] = k.magsHeld[s];
+        player.loose[s] = k.loose[s];
+        player.boxes[s] = k.boxes[s];
+        player.fireMode[s] = k.fireMode[s];
+    }
+    for (int t = 0; t < loadout::UTIL_COUNT; t++) {
+        player.util[t] = k.util[t];
+    }
+    for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
+        player.utilSlot[i] = k.utilSlot[i];
+    }
+    player.utilHeld = -1;
+    player.utilSel = k.utilSel;
+    nvgCharge = cp.nvgCharge;
+    mission_ = cp.mission;
+    kills = cp.kills;
+    shotsFired = cp.shotsFired;
+    shotsHit = cp.shotsHit;
+    aliveTime = cp.aliveTime;
+    profile_.money = cp.money;
+    profile_.xp = cp.xp;
+    objectives_ = cp.objectives;
+    requestProfileSave();
+    banner = "BACK AT THE CHECKPOINT";
+    bannerRadio = "RADIO: BACK AT THE CHECKPOINT. TRY IT AGAIN.";
+    bannerT = 3.0;
+    return true;
 }
 
 // Under the weather chip: where you are in the operation and what to do next, plus a banner on big moments.

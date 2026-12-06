@@ -38,8 +38,9 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
 }
 
 void Game::loadLevel(int layout) {
-    levelRand_ = rand;   // (restartMap rebuilds this level from here)
+    levelRand_ = rand;   // (restartMap and a checkpoint retry rebuild this level from here: the same map and garrison)
     levelLayoutArg_ = layout;
+    checkpoint_ = Checkpoint();
     MapLayout level = MapGenerator::generate(rand, layout);
     freshLevel_ = true;
     levelPlayed_ = false;

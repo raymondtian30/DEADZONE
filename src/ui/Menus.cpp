@@ -3157,10 +3157,16 @@ constexpr double kDebX = WIDTH / 2.0 - kDebW / 2.0, kDebY = HEIGHT / 2.0 - kDebH
 constexpr double kDebButtonY = kDebY + kDebH - 70;
 constexpr double kDebButtonW = 200, kDebButtonGap = 24;
 const char* const kDebItems[DebriefMenu::kItems] = {"CONTINUE", "RETRY", "NEXT MAP"};
+const char* const kDebItemsCp[DebriefMenu::kItems + 1] = {"CONTINUE", "CHECKPOINT", "RESTART", "NEXT MAP"};   // (#77)
 
-double debButtonX(int i) {
-    const double total = DebriefMenu::kItems * kDebButtonW + (DebriefMenu::kItems - 1) * kDebButtonGap;
-    return WIDTH / 2.0 - total / 2.0 + i * (kDebButtonW + kDebButtonGap);
+// Four buttons are a little narrower, to stay inside the panel.
+double debButtonW(int n) {
+    return n > DebriefMenu::kItems ? 180 : kDebButtonW;
+}
+
+double debButtonX(int i, int n = DebriefMenu::kItems) {
+    const double total = n * debButtonW(n) + (n - 1) * kDebButtonGap;
+    return WIDTH / 2.0 - total / 2.0 + i * (debButtonW(n) + kDebButtonGap);
 }
 
 std::string clock(double s) {
@@ -3175,9 +3181,20 @@ std::string withSign(int v, const char* unit) {
 }
 } // namespace
 
+MenuAction DebriefMenu::actionAt(int i) const {
+    static const MenuAction kActions[kItems] = {MenuAction::MainMenu, MenuAction::Restart, MenuAction::NextMap};
+    static const MenuAction kActionsCp[kItems + 1] = {MenuAction::MainMenu, MenuAction::RetryCheckpoint, MenuAction::Restart,
+                                                      MenuAction::NextMap};
+    if (i < 0 || i >= items()) {
+        return MenuAction::None;
+    }
+    return checkpoint_ ? kActionsCp[i] : kActions[i];
+}
+
 int DebriefMenu::itemAt(double mx, double my) const {
-    for (int i = 0; i < kItems; i++) {
-        if (inside(mx, my, debButtonX(i), kDebButtonY, kDebButtonW, kButtonH)) {
+    const int n = items();
+    for (int i = 0; i < n; i++) {
+        if (inside(mx, my, debButtonX(i, n), kDebButtonY, debButtonW(n), kButtonH)) {
             return i;
         }
     }
@@ -3185,7 +3202,7 @@ int DebriefMenu::itemAt(double mx, double my) const {
 }
 
 MenuAction DebriefMenu::update(double dt) {
-    static const MenuAction kActions[kItems] = {MenuAction::MainMenu, MenuAction::Restart, MenuAction::NextMap};
+    const int n = items();
     const bool fresh = t_ < kInputGrace;
     t_ += dt;
     if (fresh) {
@@ -3200,13 +3217,13 @@ MenuAction DebriefMenu::update(double dt) {
         return MenuAction::MainMenu;
     }
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
-        hover_ = (hover_ + kItems - 1) % kItems;
+        hover_ = (hover_ + n - 1) % n;
     }
     if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) {
-        hover_ = (hover_ + 1) % kItems;
+        hover_ = (hover_ + 1) % n;
     }
     if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0)) {
-        return kActions[hover_];
+        return actionAt(hover_);
     }
     return MenuAction::None;
 }
@@ -3400,8 +3417,9 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
     }
 
     // ---- buttons ----
-    for (int i = 0; i < kItems; i++) {
-        button(g, debButtonX(i), kDebButtonY, kDebItems[i], i == hover_, i == hover_, kDebButtonW);
+    const int n = items();
+    for (int i = 0; i < n; i++) {
+        button(g, debButtonX(i, n), kDebButtonY, checkpoint_ ? kDebItemsCp[i] : kDebItems[i], i == hover_, i == hover_, debButtonW(n));
     }
 }
 

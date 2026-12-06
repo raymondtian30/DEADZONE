@@ -319,7 +319,7 @@ int main(int argc, char** argv) {
                     }
                     if (!scripted && game.debriefReady()) {
                         game.saveProfile();
-                        debriefMenu.open();
+                        debriefMenu.open(false, game.canRetryCheckpoint());
                         enterMenu(Screen::Debrief);
                     }
                     break;
@@ -330,6 +330,9 @@ int main(int argc, char** argv) {
                         pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
+                    } else if (a == MenuAction::RetryCheckpoint && game.retryFromCheckpoint()) {
+                        game.saveProfile();   // (the K.I.A. payout taken back: the mission goes on)
+                        enterPlay();
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
                         game.saveProfile();
                         const int n = MapGenerator::kLayoutCount;
