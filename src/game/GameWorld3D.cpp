@@ -5,9 +5,11 @@
 #include <cstdint>
 
 #include "core/PerfStats.h"
+#include "effects/Blast.h"
 #include "game/Game.h"
 #include "game/WorldSprites.h"
 #include "game/WorldEffects.h"
+#include "core/DustMotes.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/SoldierGpu.h"
 #include "gfx/WorldProjection.h"
@@ -23,6 +25,7 @@ namespace {
 
 constexpr float kH = static_cast<float>(WALL_WORLD_HEIGHT);
 constexpr float kDoorH = kH * 0.68f;
+constexpr float kDoorCasingW = 3.0f, kDoorCasingProud = 1.0f;   // a door casing's width and how far it stands proud
 
 uint32_t mix32(uint32_t h) {
     h ^= h >> 16;
@@ -581,6 +584,30 @@ void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floor
             gx = end;
         }
     }
+    // Carpets and rugs: their own floor of the carpet material (fibre, relief, rough) just over the floor, in the
+    // paint grid's colour, with a darker bound edge where the rug ends. Low enough (under a unit) that blood and
+    // scorch on the paint grid still show on them.
+    constexpr float kRugZ = 0.5f, kBindZ = 0.7f, kBindW = 2.5f;
+    const float cell = static_cast<float>(PAINT_CELL);
+    for (const CarpetRect& r : carpetRects(paint, mapW / PAINT_CELL, mapH / PAINT_CELL)) {
+        const float x0 = r.x0 * cell, y0 = r.y0 * cell, x1 = r.x1 * cell, y1 = r.y1 * cell;
+        const uint32_t rgb = carpetRgb(r.code), bind = shade32(rgb, 0.55f);
+        auto rug = [&](float ax, float ay, float bx, float by, float z, uint32_t c) {
+            const size_t first = m.v.size();
+            floorQuad(m, ax, ay, bx, by, z, true, c, kCarpet);
+            for (size_t i = first; i < m.v.size(); ++i) m.v[i].paintSurface = PaintSurface::Floor;
+        };
+        rug(x0, y0, x1, y1, kRugZ, rgb);
+        for (const CarpetEdge& e : r.edges) {
+            const float a = e.a * cell, b = e.b * cell;
+            switch (e.side) {
+            case 0: rug(a, y0, b, y0 + kBindW, kBindZ, bind); break;
+            case 1: rug(x1 - kBindW, a, x1, b, kBindZ, bind); break;
+            case 2: rug(a, y1 - kBindW, b, y1, kBindZ, bind); break;
+            default: rug(x0, a, x0 + kBindW, b, kBindZ, bind); break;
+            }
+        }
+    }
     // Ground beyond the map edge, so the world does not end in a void (upper floor: belowMesh has it).
     if (levelKind != 1) {
         const float pad = 6000, W = static_cast<float>(mapW), Hm = static_cast<float>(mapH);
@@ -591,6 +618,19 @@ void Game::appendWorldSurfaces(w3d::MeshData& m, const std::vector<IRect>& floor
         floorQuad(m, -pad, 0, 0, Hm, -0.5f, true, c, fm);
         floorQuad(m, W, 0, W + pad, Hm, -0.5f, true, c, fm);
     }
+}
+
+Game::DoorwayLook Game::doorwayLook(bool sealed, int wall) const {
+    using namespace w3d;
+    if (sealed) return {kDiamond, 0x6a6c70, kDiamond, 0x6a6c70};
+    DoorwayLook look{kPlaster, 0xd8d2c6, kPlanks, 0x8c6a48};
+    if (wall >= 0) wallLook(static_cast<size_t>(wall), look.mat, look.rgb);
+    // Stained wood against plaster, painted white trim against brick and concrete.
+    if (look.mat != kPlaster) {
+        look.trimMat = kPlastic;
+        look.trim = 0xece8e0;
+    }
+    return look;
 }
 
 void Game::wallLook(size_t i, w3d::Mat& mat, uint32_t& rgb) const {
@@ -661,6 +701,52 @@ struct Game::WallMeshBuilder {
         } else {
             m.box(x0 - grow, a0, z0, x1 + grow, a1, z1, rgb, mat, glow);
         }
+    }
+
+    // An outside wall's face toward the rooms (outFace: the side outdoorFace says is open air): a box on that face
+    // only, from a tenth of a unit inside the wall to `depth` proud of it.
+    static constexpr float kSkin = 0.3f;
+    void innerFace(int outFace, float a0, float a1, float z0, float z1, uint32_t rgb, w3d::Mat mat, float depth) const {
+        const float c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
+        const float lo = outFace > 0 ? c0 - depth : c1 - 0.1f, hi = outFace > 0 ? c0 + 0.1f : c1 + depth;
+        if (alongX) {
+            m.box(a0, lo, z0, a1, hi, z1, rgb, mat);
+        } else {
+            m.box(lo, a0, z0, hi, a1, z1, rgb, mat);
+        }
+    }
+
+    // The indoor skin of an outside wall, up to the ceiling and cut round the windows: painted plaster in a room
+    // (returns 1), or the wall's own material a shade darker in a warehouse hall (returns 2).
+    int appendInnerSkin(int outFace, uint32_t rgb, w3d::Mat mat) const {
+        using namespace w3d;
+        const float across = outFace > 0 ? (alongX ? y0 : x0) - 24 : (alongX ? y1 : x1) + 24;
+        const float mid = (A0 + A1) * 0.5f;
+        const bool hall = game.zoneAt(alongX ? mid : across, alongX ? across : mid) == ZoneType::Warehouse;
+        static const uint32_t kPaints[] = {0xebe6dc, 0xe4e6e2, 0xece3d2, 0xe2e6dc};   // off-white, grey, cream, sage
+        const uint32_t c = hall ? shade32(rgb, 0.8f) : kPaints[(tint & kTintLook) % 4];
+        const Mat mt = hall ? mat : kPlaster;
+        const float zTop = std::min(top, kH);
+        float cursor = A0;
+        if (game.isWindowWall(idx)) {
+            const float zLow = static_cast<float>((1.0 - windows::kBottom) * kH);
+            const float zHigh = static_cast<float>((1.0 - windows::kTop) * kH);
+            const float W = static_cast<float>(windows::kWidth);
+            const windows::Row row = game.windowRow(idx);
+            for (int k = 0; k < row.count; k++) {
+                if (!row.has(k)) continue;
+                const float start = static_cast<float>(row.windowStart(k));
+                const float ws = std::max(A0, start), we = std::min(A1, start + W);
+                if (ws - cursor > 0.25f) innerFace(outFace, cursor, ws, 0, zTop, c, mt, kSkin);
+                if (we - ws > 0.25f) {
+                    innerFace(outFace, ws, we, 0, zLow, c, mt, kSkin);
+                    innerFace(outFace, ws, we, zHigh, zTop, c, mt, kSkin);
+                }
+                cursor = std::max(cursor, we);
+            }
+        }
+        if (A1 - cursor > 0.25f) innerFace(outFace, cursor, A1, 0, zTop, c, mt, kSkin);
+        return hall ? 2 : 1;
     }
 
     void appendPerimeter() const {
@@ -770,27 +856,33 @@ struct Game::WallMeshBuilder {
         if (full && !(tint & kTintStep)) {
             seg(A0, A1, top - 5, top, game.wallMat[i] == WallMat::Plaster ? 0xf2efe8 : 0xcfc6b4, kConcrete, 2);   // coping
         }
+        // Exterior walls are plastered and painted inside: a thin skin over the face toward the rooms, cut round the
+        // windows, so a room is not lined in street brick (a warehouse hall keeps its bare wall, a shade darker).
+        const int outFace = full && !(tint & kTintStep) ? game.outdoorFace(i) : 0;
+        const int skin = outFace != 0 ? appendInnerSkin(outFace, rgb, mat) : 0;   // 1 plaster, 2 bare
         // Skirting along the foot of a wall and, on plaster, a few notices and a picture rail: rooms less bare.
         if (full && !(tint & kTintStep) && (A1 - A0) > 24) {
             seg(A0, A1, 0, 5, game.wallMat[i] == WallMat::Brick ? 0x6a4a3c : 0x7a7870, kConcrete, 0.6f);
-            if (game.wallMat[i] == WallMat::Plaster && !game.isWindowWall(idx) && game.outdoorFace(i) == 0) {   // (room dressing: not on a facade)
-                seg(A0, A1, top - 12, top - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
-                seg(A0, A1, top - 4, top, 0xebe7df, kPlaster, 1.4f);            // crown moulding
-                seg(A0, A1, top - 5.2f, top - 4, 0xd8d3c8, kPlaster, 0.8f);
+            // Room dressing (picture rail, crown moulding, sockets, a switch, notices): on both faces of a plaster
+            // partition, and on the plastered inner face of an outside wall. Never on a facade or round windows.
+            auto dress = [&](auto put, float tp) {
+                put(A0, A1, tp - 12, tp - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
+                put(A0, A1, tp - 4, tp, 0xebe7df, kPlaster, 1.4f);            // crown moulding
+                put(A0, A1, tp - 5.2f, tp - 4, 0xd8d3c8, kPlaster, 0.8f);
                 // Power sockets low on the wall, a light switch near each end.
                 {
                     const float len0 = A1 - A0;
                     const int sockets = static_cast<int>(len0 / 130);
                     for (int k = 0; k < sockets; k++) {
                         const float at = A0 + len0 * (k + 0.5f) / std::max(1, sockets);
-                        seg(at - 2.4f, at + 2.4f, 9, 13.5f, 0xf2f0ea, kPlastic, 0.45f);
-                        seg(at - 1.6f, at - 0.9f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
-                        seg(at + 0.9f, at + 1.6f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
+                        put(at - 2.4f, at + 2.4f, 9, 13.5f, 0xf2f0ea, kPlastic, 0.45f);
+                        put(at - 1.6f, at - 0.9f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
+                        put(at + 0.9f, at + 1.6f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
                     }
                     if (len0 > 60) {
                         const float sw = (hash2(idx, 29) & 1) ? A0 + 12 : A1 - 12;
-                        seg(sw - 2, sw + 2, top * 0.55f, top * 0.55f + 5, 0xf2f0ea, kPlastic, 0.45f);
-                        seg(sw - 0.7f, sw + 0.7f, top * 0.55f + 1.4f, top * 0.55f + 3.6f, 0xd8d6d0, kPlastic, 0.6f);
+                        put(sw - 2, sw + 2, tp * 0.55f, tp * 0.55f + 5, 0xf2f0ea, kPlastic, 0.45f);
+                        put(sw - 0.7f, sw + 0.7f, tp * 0.55f + 1.4f, tp * 0.55f + 3.6f, 0xd8d6d0, kPlastic, 0.6f);
                     }
                 }
                 const float len = A1 - A0;
@@ -804,12 +896,20 @@ struct Game::WallMeshBuilder {
                     }
                     const float at = A0 + len * (k + 0.5f) / count + static_cast<float>((hq >> 4) & 15) - 7;
                     const float pw = 9 + static_cast<float>((hq >> 8) & 7), ph = 13 + static_cast<float>((hq >> 12) & 7);
-                    const float pz = top * 0.42f + static_cast<float>((hp >> (k * 3)) & 7);
-                    seg(at - pw / 2 - 0.8f, at + pw / 2 + 0.8f, pz - 0.8f, pz + ph + 0.8f, 0x2e2a26, kPlastic, 0.35f);   // frame
-                    seg(at - pw / 2, at + pw / 2, pz, pz + ph, kPoster[(hq >> 16) % 5], kPlastic, 0.55f);
-                    seg(at - pw / 2 + 2, at + pw / 2 - 2, pz + ph * 0.5f, pz + ph - 2, 0xf0ece0, kPlastic, 0.7f);
+                    const float pz = tp * 0.42f + static_cast<float>((hp >> (k * 3)) & 7);
+                    put(at - pw / 2 - 0.8f, at + pw / 2 + 0.8f, pz - 0.8f, pz + ph + 0.8f, 0x2e2a26, kPlastic, 0.35f);   // frame
+                    put(at - pw / 2, at + pw / 2, pz, pz + ph, kPoster[(hq >> 16) % 5], kPlastic, 0.55f);
+                    put(at - pw / 2 + 2, at + pw / 2 - 2, pz + ph * 0.5f, pz + ph - 2, 0xf0ece0, kPlastic, 0.7f);
                 }
+            };
+            if (game.wallMat[i] == WallMat::Plaster && outFace == 0 && !game.isWindowWall(idx)) {
+                dress([&](float a0, float a1, float z0, float z1, uint32_t c, Mat mt, float grow) { seg(a0, a1, z0, z1, c, mt, grow); }, top);
+            } else if (skin == 1 && !game.isWindowWall(idx)) {
+                dress([&](float a0, float a1, float z0, float z1, uint32_t c, Mat mt, float grow) {
+                    innerFace(outFace, a0, a1, z0, z1, c, mt, kSkin + grow);
+                }, std::min(top, kH));
             }
+            if (skin == 1) innerFace(outFace, A0, A1, 0, 5, 0x7a7870, kConcrete, kSkin + 0.7f);   // indoor skirting
         }
     }
 
@@ -1528,24 +1628,55 @@ void Game::appendWorldOpenings(w3d::MeshData& m) const {
         bar(top - 7, top - 5, 5, 6, 0x6a6e72);
     };
 
-    // ---- the frame over every doorway (the leaves move, see buildDynamicMesh)
+    // ---- every doorway (the leaves move, see buildDynamicMesh): the wall over it in the neighbouring wall's own
+    // material and colour, a stone lintel over it on a street face of brick or concrete, a threshold, and a casing
+    // round the opening (two jambs and a head standing proud of both faces, lining the reveals).
     for (const Door& d : doors) {
-        m.box(static_cast<float>(d.x), static_cast<float>(d.y), kDoorH, static_cast<float>(d.x + d.w),
-              static_cast<float>(d.y + d.h), kH, d.sealed ? 0x6a6c70 : 0xd8d2c6, d.sealed ? kDiamond : kPlaster);
-        // In a two-storey facade the storey above the doorway is the neighbouring wall's.
-        const IRect dr = d.rect();
+        const IRect dr{static_cast<int>(d.x), static_cast<int>(d.y), static_cast<int>(d.w), static_cast<int>(d.h)};   // (closed)
         const bool alongX = d.w > d.h;
         const int cx = dr.x + dr.width / 2, cy = dr.y + dr.height / 2;
         const int probe[2][2] = {{alongX ? dr.x - 6 : cx, alongX ? cy : dr.y - 6},
                                  {alongX ? dr.x + dr.width + 6 : cx, alongX ? cy : dr.y + dr.height + 6}};
+        int nb = -1;
+        for (const auto& pr : probe) {
+            const int wi = wallAt(pr[0], pr[1], 0.99);
+            if (wi >= 0 && (wallMat[static_cast<size_t>(wi)] == WallMat::Brick || wallMat[static_cast<size_t>(wi)] == WallMat::Concrete
+                            || wallMat[static_cast<size_t>(wi)] == WallMat::Plaster)) {
+                nb = wi;
+                break;
+            }
+        }
+        const DoorwayLook look = doorwayLook(d.sealed, nb);
+        const float x0 = static_cast<float>(d.x), y0 = static_cast<float>(d.y);
+        const float x1 = static_cast<float>(d.x + d.w), y1 = static_cast<float>(d.y + d.h);
+        m.box(x0, y0, kDoorH, x1, y1, kH, look.rgb, look.mat);
+        if (!d.sealed) {
+            // (along, across) to world: a box spanning a0..a1 along the doorway, e0..e1 across it.
+            auto put = [&](float a0, float a1, float e0, float e1, float z0, float z1, uint32_t c, Mat mt) {
+                if (alongX) m.box(a0, e0, z0, a1, e1, z1, c, mt);
+                else m.box(e0, a0, z0, e1, a1, z1, c, mt);
+            };
+            const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1, c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
+            const float w = kDoorCasingW, p = kDoorCasingProud;
+            put(A0 - w, A0 + 0.5f, c0 - p, c1 + p, 0, kDoorH + w, look.trim, look.trimMat);       // jambs
+            put(A1 - 0.5f, A1 + w, c0 - p, c1 + p, 0, kDoorH + w, look.trim, look.trimMat);
+            put(A0 - w, A1 + w, c0 - p, c1 + p, kDoorH - 0.5f, kDoorH + w, look.trim, look.trimMat);   // head
+            put(A0 + 0.5f, A1 - 0.5f, c0 - p, c1 + p, 0, 0.6f, 0x8a8478, kConcrete);   // threshold
+            const int face = nb >= 0 && look.mat != kPlaster ? outdoorFace(static_cast<size_t>(nb)) : 0;
+            if (face != 0) {
+                const float f = face > 0 ? c1 + p : c0 - p - 1.5f;
+                put(A0 - w - 5, A1 + w + 5, f, f + 1.5f, kDoorH + w, kDoorH + w + 6,
+                    look.mat == kBrick ? 0xb8b0a2 : 0xd6d0c4, kConcrete);   // lintel
+            }
+        }
+        // In a two-storey facade the storey above the doorway is the neighbouring wall's.
         for (const auto& pr : probe) {
             const int wi = wallAt(pr[0], pr[1], 0.99);
             if (wi >= 0 && (wallTint[static_cast<size_t>(wi)] & kTintStorey)) {
                 Mat mat;
                 uint32_t rgb;
                 wallLook(static_cast<size_t>(wi), mat, rgb);
-                m.box(static_cast<float>(d.x), static_cast<float>(d.y), kH, static_cast<float>(d.x + d.w),
-                      static_cast<float>(d.y + d.h), 2 * kH, rgb, mat);
+                m.box(x0, y0, kH, x1, y1, 2 * kH, rgb, mat);
                 break;
             }
         }
@@ -1733,8 +1864,21 @@ void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz
         if (d.sealed) {
             m.box(x0, y0, dz, x1, y1, dz + kDoorH, 0xa02a22, w3d::kDiamond);
         } else {
-            m.box(x0, y0, dz, x1, y1, dz + kDoorH, d.locked ? 0x7a4a2a : 0x96643a, w3d::kPlanks);
+            const uint32_t leaf = d.locked ? 0x7a4a2a : 0x96643a;
+            m.box(x0, y0, dz, x1, y1, dz + kDoorH, leaf, w3d::kPlanks);
             const bool alongX = r.width >= r.height;
+            // Two raised panels on both faces (one box through the leaf, standing 0.6 proud of each face).
+            {
+                const float A0 = alongX ? x0 : y0, A1 = alongX ? x1 : y1, c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
+                const float in = std::min(9.0f, (A1 - A0) * 0.18f);
+                for (const auto& [z0, z1] : {std::pair{dz + 9, dz + kDoorH * 0.46f}, std::pair{dz + kDoorH * 0.54f, dz + kDoorH - 9}}) {
+                    if (alongX) {
+                        m.box(A0 + in, c0 - 0.6f, z0, A1 - in, c1 + 0.6f, z1, shade32(leaf, 0.86f), w3d::kPlanks);
+                    } else {
+                        m.box(c0 - 0.6f, A0 + in, z0, c1 + 0.6f, A1 - in, z1, shade32(leaf, 0.86f), w3d::kPlanks);
+                    }
+                }
+            }
             if (d.barricaded) {
                 // Three boards nailed across, standing proud of both faces.
                 for (const float f : {0.22f, 0.5f, 0.76f}) {
@@ -1746,12 +1890,14 @@ void worldsprites::doors(w3d::MeshData& m, const std::vector<Door>& ds, float dz
                     }
                 }
             }
-            // A handle on both faces.
+            // A lever handle on both faces: a round rose on the stile and a lever reaching back toward the middle.
             const float hz = dz + kDoorH * 0.5f;
             if (alongX) {
-                m.box(x1 - 16, y0 - 2, hz - 2, x1 - 8, y1 + 2, hz + 2, 0xc8c8c0, w3d::kPlastic);
+                m.box(x1 - 9, y0 - 1.2f, hz - 2.5f, x1 - 5, y1 + 1.2f, hz + 2.5f, 0xb8b8b0, w3d::kPlastic);
+                m.box(x1 - 17, y0 - 3, hz - 0.8f, x1 - 6, y1 + 3, hz + 0.8f, 0xd0d0c8, w3d::kPlastic);
             } else {
-                m.box(x0 - 2, y1 - 16, hz - 2, x1 + 2, y1 - 8, hz + 2, 0xc8c8c0, w3d::kPlastic);
+                m.box(x0 - 1.2f, y1 - 9, hz - 2.5f, x1 + 1.2f, y1 - 5, hz + 2.5f, 0xb8b8b0, w3d::kPlastic);
+                m.box(x0 - 3, y1 - 17, hz - 0.8f, x1 + 3, y1 - 6, hz + 0.8f, 0xd0d0c8, w3d::kPlastic);
             }
         }
     }
@@ -2054,7 +2200,8 @@ void Game::addAtmosphere(w3d::MeshData& m) const {
             }
         }
     }
-    // Dust in the light of the nearest working ceiling lamps: specks drifting slowly, catching the light.
+    // Dust in the beams of the nearest working ceiling lamps (#187): soft dots hanging inside each lamp's cone, showing
+    // only where the light catches them and a few metres from the eye, tinted and dimmed like the lamp's light.
     struct Lit {
         double d;
         const LightFixture* l;
@@ -2062,32 +2209,43 @@ void Game::addAtmosphere(w3d::MeshData& m) const {
     std::vector<Lit> near;
     for (const LightFixture& l : lights) {
         const double d = std::hypot(l.x - e.x, l.y - e.y);
-        if (!l.street && !l.broken && d < 700 && los(l.x, l.y, e.x, e.y)) {
+        if (!l.street && !l.broken && d < bal::DUST_FAR_FADE + 120 && los(l.x, l.y, e.x, e.y)) {
             near.push_back({d, &l});
         }
     }
     std::sort(near.begin(), near.end(), [](const Lit& a, const Lit& b) { return a.d < b.d; });
-    const float n[3] = {0, 0, 1};
+    // The room lamps' colour and strength (Game::fillView's room light), on warm dust.
+    const double k = lightAt(ZoneType::Interior) * 0.6;
+    const auto ch = [&](double lamp, double dustTint) {
+        return static_cast<uint32_t>(std::clamp(255.0 * lamp * dustTint * k / 0.6 * 0.85, 0.0, 255.0));
+    };
+    const uint32_t rgb = (ch(0.95, 1.0) << 16) | (ch(0.97, 0.95) << 8) | ch(1.0, 0.86);
+    const float lampZ = kH - 14;
+    const float up[3] = {0, 0, 1};
     for (size_t li = 0; li < near.size() && li < 4; li++) {
         const LightFixture& l = *near[li].l;
-        for (int k = 0; k < 22; k++) {
-            const uint32_t h = hash2(static_cast<int>(l.x) * 31 + k, static_cast<int>(l.y) * 17 + k * 7);
+        for (int m2 = 0; m2 < bal::DUST_MOTES_PER_LAMP; m2++) {
+            const uint32_t h = hash2(static_cast<int>(l.x) * 31 + m2, static_cast<int>(l.y) * 17 + m2 * 7);
             const float ph = static_cast<float>(h & 1023) / 163.0f;
-            const float ox = (static_cast<float>((h >> 10) & 255) / 255.0f - 0.5f) * 220.0f;
-            const float oy = (static_cast<float>((h >> 18) & 255) / 255.0f - 0.5f) * 220.0f;
-            const float x = static_cast<float>(l.x) + ox + std::sin(t * 0.21f + ph) * 14.0f;
-            const float y = static_cast<float>(l.y) + oy + std::cos(t * 0.17f + ph * 1.3f) * 14.0f;
-            if (!los(l.x, l.y, x, y)) {
-                continue;   // would sit in the next room
+            const float z = kH * (0.25f + 0.6f * static_cast<float>((h >> 26) & 63) / 63.0f) + std::sin(t * 0.13f + ph * 2.1f) * 6.0f;
+            // Somewhere across the beam at that height (uniform over the disc), drifting slowly.
+            const float ang = static_cast<float>((h >> 10) & 255) / 255.0f * 6.2831853f + t * 0.05f;
+            const float rad = static_cast<float>(dust::coneRadius(lampZ - z)) * 0.95f *
+                              std::sqrt(static_cast<float>((h >> 18) & 255) / 255.0f);
+            const float x = static_cast<float>(l.x) + std::cos(ang) * rad + std::sin(t * 0.21f + ph) * 3.0f;
+            const float y = static_cast<float>(l.y) + std::sin(ang) * rad + std::cos(t * 0.17f + ph * 1.3f) * 3.0f;
+            const double eyeDist = std::hypot(x - e.x, y - e.y, z - eyeFrac() * WALL_WORLD_HEIGHT);
+            const double cover = dust::cover(lampZ - z, std::hypot(x - l.x, y - l.y), l.radius, eyeDist);
+            // Flickers as it turns in the light.
+            const double alpha = bal::DUST_ALPHA * cover * (0.6 + 0.4 * std::sin(t * 1.3f + ph * 4.0f));
+            if (alpha < 3 || !los(l.x, l.y, x, y)) {
+                continue;   // out of the light, or it would sit in the next room
             }
-            const float z = kH * (0.25f + 0.6f * static_cast<float>((h >> 26) & 63) / 63.0f) + std::sin(t * 0.13f + ph * 2.1f) * 12.0f;
-            // Faces the eye; flickers as it turns in the light.
+            // Faces the eye.
             const float a = std::atan2(y - static_cast<float>(e.y), x - static_cast<float>(e.x));
-            const float rx = -std::sin(a) * 0.45f, ry = std::cos(a) * 0.45f;
-            const float p0[3] = {x - rx, y - ry, z - 0.45f}, p1[3] = {x + rx, y + ry, z - 0.45f};
-            const float p2[3] = {x + rx, y + ry, z + 0.45f}, p3[3] = {x - rx, y - ry, z + 0.45f};
-            const uint8_t alpha = static_cast<uint8_t>(90 + 80 * (0.5f + 0.5f * std::sin(t * 1.3f + ph * 4.0f)));
-            m.quad(p0, p1, p2, p3, n, 0xfff0d2, w3d::kPlastic, 0.6f, alpha);
+            const float right[3] = {-std::sin(a), std::cos(a), 0};
+            const float c[3] = {x, y, z};
+            m.veilSpeck(c, right, up, static_cast<float>(bal::DUST_SIZE), rgb, static_cast<uint8_t>(std::min(255.0, alpha)));
         }
     }
 }
@@ -2337,7 +2495,7 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
     }
     for (const auto& f : fireballs) {
         mark(f.x, f.y, 0.22 * kH);
-        fx.blast(f.x, f.y, f.t, f.size);
+        fx.blast(f.x, f.y, f.t, f.size, f.seed);
     }
     for (const auto& p : particles) {
         mark(p.x, p.y, p.height01 * kH);
@@ -2362,10 +2520,14 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         fx.streak(s.x, s.y, s.h, s.angle, s.len, s.tailH, s.alpha * (1 - s.age / std::max(0.01, s.life)));
     }
     for (const Bullet& b : enemyBullets) {
+        if (!b.tracer) continue;   // only tracers are seen in flight: thin, short, orange-red, no head ball (#167)
         const m3::V3 head{b.x, b.y, b.height01 * kH};
+        const double flown = std::hypot(b.x - b.px, b.y - b.py);
+        const double keep = flown > bal::TRACER_MAX_LEN ? bal::TRACER_MAX_LEN / flown : 1.0;
+        const m3::V3 tail{b.x - (b.x - b.px) * keep, b.y - (b.y - b.py) * keep, head.z};
         mark(head.x, head.y, head.z);
-        fx.line({b.px, b.py, head.z}, head, 1.5, {255, 70, 35}, 0.8);
-        fx.puff(head, 2.5, pal::White, 1);
+        fx.line(tail, head, 1.6, {255, 96, 36}, 0.3);
+        fx.line(tail, head, 0.6, {255, 178, 96}, 0.9);
     }
 
     for (const Enemy& e : enemies) {
@@ -2445,6 +2607,9 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         // this floor's hills (standZ) are not under him (legacy: lift only when drop == 0).
         const float dz = static_cast<float>(-drop * (kH + 0.5));
         SoldierLook look = lookForEnemy(enemy);
+        if (enemy.flash > 0) {
+            look.skin = pal::White;
+        }
         if (enemy.dead) {
             // C04: the body lies where its physics skeleton lies (legacy: drawSoldier3D with ragdollToModel).
             if (bodies && skins && enemy.rag.active) {
@@ -2812,6 +2977,23 @@ void Game::fillWorldCamera(w3d::View& v) const {
     v.cy = HEIGHT / 2.0;
 }
 
+// sRGB -> linear conversion (for sending CPU colors to GPU with GL_SRGB8_ALPHA8 textures)
+inline float srgbToLinear(float c) {
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+inline void toLinear(RGBA c, float* out) {
+    out[0] = srgbToLinear(c.r / 255.0f);
+    out[1] = srgbToLinear(c.g / 255.0f);
+    out[2] = srgbToLinear(c.b / 255.0f);
+}
+
+inline void toLinear3(float r, float g, float b, float* out) {
+    out[0] = srgbToLinear(r);
+    out[1] = srgbToLinear(g);
+    out[2] = srgbToLinear(b);
+}
+
 void Game::fillWorldView(w3d::View& v) const {
     fillWorldCamera(v);
     const env::Look& E = envLook;
@@ -2826,26 +3008,15 @@ void Game::fillWorldView(w3d::View& v) const {
     v.sunDir[1] = static_cast<float>(std::sin(E.sunAz)) * ce;
     v.sunDir[2] = static_cast<float>(std::sin(E.sunElev));
     const float sun = static_cast<float>(amb * E.sunStrength) * 0.95f;
-    v.sunCol[0] = sun * tr * 1.05f;
-    v.sunCol[1] = sun * tg * 0.98f;
-    v.sunCol[2] = sun * tb * 0.88f;
+    toLinear3(sun * tr * 1.05f, sun * tg * 0.98f, sun * tb * 0.88f, v.sunCol);
     v.sunShadow = static_cast<float>(std::min(1.0, 0.35 + E.sunStrength));
     const float sky = static_cast<float>(amb) * (0.5f + 0.28f * static_cast<float>(1.0 - E.sunStrength));
-    v.ambOut[0] = sky * tr * 0.95f;
-    v.ambOut[1] = sky * tg;
-    v.ambOut[2] = sky * tb * 1.08f;
+    toLinear3(sky * tr * 0.95f, sky * tg, sky * tb * 1.08f, v.ambOut);
     const float in = static_cast<float>(lightAt(ZoneType::Interior)) * 0.62f;
-    v.ambIn[0] = in;
-    v.ambIn[1] = in;
-    v.ambIn[2] = in * 1.02f;
-    auto toF = [](RGBA c, float* out) {
-        out[0] = c.r / 255.0f;
-        out[1] = c.g / 255.0f;
-        out[2] = c.b / 255.0f;
-    };
-    toF(E.skyTop, v.skyTop);
-    toF(E.skyHorizon, v.skyHorizon);
-    toF(E.fog, v.fog);
+    toLinear3(in, in, in * 1.02f, v.ambIn);
+    toLinear(E.skyTop, v.skyTop);
+    toLinear(E.skyHorizon, v.skyHorizon);
+    toLinear(E.fog, v.fog);
     v.fogPerUnit = static_cast<float>(E.fogPerUnit());
     v.fogMax = static_cast<float>(E.fogMaxAmount());
     v.stars = E.stars;
@@ -2858,12 +3029,18 @@ void Game::fillWorldView(w3d::View& v) const {
     v.flashlight = flashlightOn() ? 1.0f : 0.0f;
 
     // The lamps nearest the eye light the scene (street lamps only after dark).
+    // Improved selection: score by view contribution, hysteresis, and fade in/out.
     struct Near {
-        double d;
+        double score;           // lower = better (like distance)
         w3d::PointLight l;
+        int fixtureIndex = -1;  // which light fixture this is
+        float strength = 1.0f;  // fade in/out (0..1)
     };
-    std::vector<Near> near;
-    for (const LightFixture& l : lights) {
+    std::vector<Near> candidates;
+    candidates.reserve(lights.size());
+
+    for (size_t i = 0; i < lights.size(); ++i) {
+        const LightFixture& l = lights[i];
         if (l.broken || (l.street && !E.lampsOn)) {
             continue;
         }
@@ -2873,22 +3050,168 @@ void Game::fillWorldView(w3d::View& v) const {
         if (l.street) {
             p.z = kH * 0.9f;
             p.radius = static_cast<float>(l.radius * 1.15);
-            p.r = 1.0f; p.g = 0.8f; p.b = 0.52f;
+            toLinear3(1.0f, 0.8f, 0.52f, &p.r);
             if (l.flood) {
                 p.z = kH * 0.98f;
-                p.r = 1.25f; p.g = 1.2f; p.b = 1.08f;   // a hard, whiter light
+                toLinear3(1.25f, 1.2f, 1.08f, &p.r);   // a hard, whiter light
             }
         } else {
             p.z = kH - 14;
             p.radius = -static_cast<float>(l.radius * 1.25);   // negative: a room light (see the shader)
             const float k = static_cast<float>(lightAt(ZoneType::Interior)) * 0.6f;
-            p.r = 0.95f * k; p.g = 0.97f * k; p.b = 1.0f * k;
+            toLinear3(0.95f * k, 0.97f * k, 1.0f * k, &p.r);
         }
-        near.push_back({std::hypot(l.x - v.ex, l.y - v.ey) - l.radius, p});
+
+        // Base score: distance minus radius (same as before)
+        const double dx = l.x - v.ex;
+        const double dy = l.y - v.ey;
+        double score = std::hypot(dx, dy) - l.radius;
+
+        // Weight down lights behind the camera (> 90 degrees off view direction)
+        const double toLight = std::atan2(dy, dx);
+        const double angleDiff = std::abs(normAng(toLight - v.yaw));
+        if (angleDiff > kPi / 2) {
+            score *= 1.0 + (angleDiff - kPi / 2) * 0.5;  // up to 2x penalty for directly behind
+        }
+
+        // Weight down lights outside horizontal view cone (approx 90 degree FOV)
+        if (angleDiff > kPi / 4) {
+            score *= 1.0 + (angleDiff - kPi / 4) * 0.25;
+        }
+
+        candidates.push_back({score, p, static_cast<int>(i), 1.0f});
     }
-    std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
+
+    // Sort by score
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Near& a, const Near& b) { return a.score < b.score; });
+
+    // Hysteresis: keep lights that were in the previous frame's selection
+    // unless a new light beats them by a margin
+    static std::vector<int> prevSelected;  // fixture indices that were selected last frame
+    static std::vector<float> lightFade;   // fade state per fixture index (persists across frames)
+
+    const double kHysteresisMargin = 50.0;  // world units
+    const double kFadeSpeed = 3.0;          // per second (0.3s fade)
+
+    // Ensure lightFade is large enough
+    if (lightFade.size() < lights.size()) {
+        lightFade.resize(lights.size(), 0.0f);
+    }
+
+    // Update fade states
+    const double dt = lastDt_;
+
+    // Apply hysteresis: previously selected lights get a score bonus
+    // Create a copy with effective scores for selection
+    struct ScoredCandidate {
+        double effectiveScore;
+        int fixtureIndex;
+    };
+    std::vector<ScoredCandidate> scored;
+    scored.reserve(candidates.size());
+    for (const Near& c : candidates) {
+        bool wasSelected = false;
+        for (int idx : prevSelected) {
+            if (idx == c.fixtureIndex) {
+                wasSelected = true;
+                break;
+            }
+        }
+        double effectiveScore = c.score;
+        if (wasSelected) {
+            effectiveScore -= kHysteresisMargin;
+        }
+        scored.push_back({effectiveScore, c.fixtureIndex});
+    }
+
+    // Sort by effective score (with hysteresis)
+    std::sort(scored.begin(), scored.end(),
+              [](const ScoredCandidate& a, const ScoredCandidate& b) { return a.effectiveScore < b.effectiveScore; });
+
+    // Select top kMaxLights by effective score
+    std::vector<int> newSelected;
+    newSelected.reserve(w3d::kMaxLights);
+    for (size_t i = 0; i < scored.size() && newSelected.size() < w3d::kMaxLights; ++i) {
+        newSelected.push_back(scored[i].fixtureIndex);
+    }
+
+    // Update fade states
+    for (int idx : newSelected) {
+        lightFade[idx] = std::min(1.0f, lightFade[idx] + static_cast<float>(kFadeSpeed * dt));
+    }
+
+    // Fade out lights that were selected but aren't anymore
+    for (int idx : prevSelected) {
+        bool stillSelected = false;
+        for (int newIdx : newSelected) {
+            if (newIdx == idx) {
+                stillSelected = true;
+                break;
+            }
+        }
+        if (!stillSelected) {
+            lightFade[idx] = std::max(0.0f, lightFade[idx] - static_cast<float>(kFadeSpeed * dt));
+        }
+    }
+
+    // Fade out lights that were selected but aren't anymore
+    for (int idx : prevSelected) {
+        bool stillSelected = false;
+        for (int newIdx : newSelected) {
+            if (newIdx == idx) {
+                stillSelected = true;
+                break;
+            }
+        }
+        if (!stillSelected) {
+            lightFade[idx] = std::max(0.0f, lightFade[idx] - static_cast<float>(kFadeSpeed * dt));
+        }
+    }
+
+    prevSelected = newSelected;
+
+    // Build final light list with faded strengths
     v.lights.clear();
-    for (size_t i = 0; i < near.size() && i < w3d::kMaxLights; i++) {
-        v.lights.push_back(near[i].l);
+    v.lights.reserve(newSelected.size());
+    for (int idx : newSelected) {
+        w3d::PointLight l;
+        // Find the candidate with this fixture index
+        for (const Near& c : candidates) {
+            if (c.fixtureIndex == idx) {
+                l = c.l;
+                // Apply fade to color (not radius, to keep light volume consistent during fade)
+                const float f = lightFade[idx];
+                l.r *= f;
+                l.g *= f;
+                l.b *= f;
+                v.lights.push_back(l);
+                break;
+            }
+        }
+    }
+    // A blast's flash lights everything around it for a moment (#143), ahead of every lamp. It lights the inside
+    // of a building when it goes off indoors and the street otherwise (the shader's sign rule for its lights).
+    std::vector<w3d::PointLight> blasts;
+    for (const Fireball& f : fireballs) {
+        const blastfx::Light bl = blastfx::light(f.size, f.t);
+        if (bl.radius <= 0) {
+            continue;
+        }
+        w3d::PointLight p;
+        p.x = static_cast<float>(f.x);
+        p.y = static_cast<float>(f.y);
+        p.z = static_cast<float>(bl.z);
+        p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
+        p.r = static_cast<float>(bl.r);
+        p.g = static_cast<float>(bl.g);
+        p.b = static_cast<float>(bl.b);
+        blasts.push_back(p);
+    }
+    if (!blasts.empty()) {
+        v.lights.insert(v.lights.begin(), blasts.begin(), blasts.end());
+        if (v.lights.size() > static_cast<size_t>(w3d::kMaxLights)) {
+            v.lights.resize(static_cast<size_t>(w3d::kMaxLights));
+        }
     }
 }

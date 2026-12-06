@@ -784,10 +784,18 @@ bool Game::los(double x1, double y1, double x2, double y2, double minHeight, boo
                 if ((!brokenPanes.empty() || (glassClear && glassHeight)) && isWindowWall(wi)) {
                     const double t = rayBoxEntry(x1, y1, ca, sa, walls[wi]);
                     const int key = t >= 0 ? paneKey(wi, x1 + ca * t, y1 + sa * t) : -1;
+                    // The opening goes through the wall: the line must leave by a pane on the far face too, or a
+                    // slanting line that clips the jamb would see one way only (in at the pane on his face, into
+                    // brick on yours: he saw and shot at you while you saw him behind the frame, #46).
+                    const double tOut = t >= 0 ? std::min(distance, rayBoxExit(x1, y1, ca, sa, walls[wi])) : -1;
+                    const int keyOut = t >= 0 ? paneKey(wi, x1 + ca * tOut, y1 + sa * tOut) : -1;
                     // (For an eye the line's height is known: under the sill or over the lintel it meets wall, broken
                     // pane or not. Other callers pass a threshold, not a height, and keep "broken lets through".)
                     // (A threshold of nothing, "any part of you", still goes through an empty frame.)
-                    if (key >= 0 && (glassClear ? (glassHeight || (minHeight < 0.05 && paneBroken(key))) : paneBroken(key))) {
+                    auto open = [&](int k) {
+                        return k >= 0 && (glassClear ? (glassHeight || (minHeight < 0.05 && paneBroken(k))) : paneBroken(k));
+                    };
+                    if (open(key) && open(keyOut)) {
                         continue;
                     }
                 }
@@ -1272,17 +1280,27 @@ void Game::sweepBullet(Bullet& bullet, BulletPath& path, double h0) const {
 }
 
 bool Game::lineHitsPlayer(const Bullet& bullet) const {
-    double dx = bullet.x - bullet.px;
-    double dy = bullet.y - bullet.py;
-    double l2 = dx * dx + dy * dy;
-    if (l2 == 0) {
-        return std::hypot(player.x - bullet.x, player.y - bullet.y) < 24;
+    // The body (a 24-unit circle), and a head leaning out past cover (#73).
+    auto near = [&](double cx, double cy, double r) {
+        const double dx = bullet.x - bullet.px;
+        const double dy = bullet.y - bullet.py;
+        const double l2 = dx * dx + dy * dy;
+        if (l2 == 0) {
+            return std::hypot(cx - bullet.x, cy - bullet.y) < r;
+        }
+        const double t = std::max(0.0, std::min(1.0, ((cx - bullet.px) * dx + (cy - bullet.py) * dy) / l2));
+        return std::hypot(cx - (bullet.px + t * dx), cy - (bullet.py + t * dy)) < r;
+    };
+    if (near(player.x, player.y, 24)) {
+        return true;
     }
-    double t = ((player.x - bullet.px) * dx + (player.y - bullet.py) * dy) / l2;
-    t = std::max(0.0, std::min(1.0, t));
-    double closestX = bullet.px + t * dx;
-    double closestY = bullet.py + t * dy;
-    return std::hypot(player.x - closestX, player.y - closestY) < 24;
+    const double reach = leanReach();   // (once: it probes the walls)
+    if (std::fabs(reach) > bal::LEAN_EXPOSED) {
+        const double side = player.angle + kPi / 2;
+        return near(player.x + std::cos(side) * reach * LEAN_EYE_SHIFT, player.y + std::sin(side) * reach * LEAN_EYE_SHIFT,
+                    bal::LEAN_HEAD_RADIUS);
+    }
+    return false;
 }
 
 // ============================================================
@@ -1398,7 +1416,8 @@ double Game::thirdPersonShoulder() const {
 
 // Effective field of view: narrows while aiming (zoom feel).
 double Game::viewFov() const {
-    return FOV + (wdef().adsFov * scopeFovMul() - FOV) * ads01;
+    const double hip = baseFov();   // (aiming ends at the gun's own view, whatever the hip view: scopes keep their power)
+    return hip + (wdef().adsFov * scopeFovMul() - hip) * ads01;
 }
 
 // Camera roll in radians. Leaning left tilts the head left, which rotates
