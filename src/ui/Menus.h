@@ -19,7 +19,7 @@ class Game;
 
 enum class MenuAction {
     None, Play, Quit, Resume, Restart, MainMenu, Loadout, SelectionChanged, ProfileChanged,
-    Settings, SettingsChanged, Back, NextMap
+    Settings, SettingsChanged, Back, NextMap, RetryCheckpoint
 };
 
 // One frame of menu input, read from the keyboard and mouse by the menus and filled in by hand in tests.
@@ -234,12 +234,15 @@ void drawLoadingOverlay(Canvas& g, const std::string& mapName);
 
 // After-action report: opens when a mission is won or the player dies (Game::debriefReady). Shows the result, the
 // mission's numbers, money by source, experience and the rank bar (with what a rank up unlocked). CONTINUE goes
-// to the main menu (MainMenu), RETRY plays the map again (Restart), NEXT MAP the next layout (NextMap).
+// to the main menu (MainMenu), RETRY plays the map again (Restart), NEXT MAP the next layout (NextMap). Killed with a
+// checkpoint to go back to (#77), it offers CHECKPOINT (RetryCheckpoint, picked by default) and RESTART as well.
 class DebriefMenu {
 public:
     // `instant`: the experience bar starts full and input is taken at once (a capture opening on the debrief).
-    void open(bool instant = false) {
-        hover_ = 0;
+    // `checkpoint`: there is a checkpoint to retry from.
+    void open(bool instant = false, bool checkpoint = false) {
+        checkpoint_ = checkpoint;
+        hover_ = checkpoint ? 1 : 0;
         t_ = instant ? kBarTime : 0;
     }
     MenuAction update(double dt);
@@ -248,9 +251,12 @@ public:
     static constexpr double kInputGrace = 0.4; // a key still held from the fight does not skip the report
     void draw(Canvas& g, const Game& game) const;
     static constexpr int kItems = 3;
+    int items() const { return checkpoint_ ? kItems + 1 : kItems; }
+    MenuAction actionAt(int i) const;         // what button i does; public for tests
     int itemAt(double mx, double my) const;   // button under the mouse (-1 none); public for tests
 
 private:
+    bool checkpoint_ = false;
     int hover_ = 0;
     double t_ = 0;   // seconds open: the experience bar fills over the first moments
 };

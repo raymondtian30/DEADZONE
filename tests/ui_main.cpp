@@ -408,6 +408,21 @@ TEST(launch_gear_flags_only_apply_to_screenshot_runs) {
     CHECK(game.profile().helmet == 0 && game.profile().money == 0);
 }
 
+// Killed with a checkpoint (#77): the debrief offers CHECKPOINT (picked first) as well as RESTART.
+TEST(the_debrief_offers_the_checkpoint_after_a_death_that_has_one) {
+    DebriefMenu d;
+    d.open(true, false);
+    CHECK(d.items() == 3);
+    CHECK(d.actionAt(1) == MenuAction::Restart);
+    d.open(true, true);
+    CHECK(d.items() == 4);
+    CHECK(d.actionAt(0) == MenuAction::MainMenu);
+    CHECK(d.actionAt(1) == MenuAction::RetryCheckpoint);
+    CHECK(d.actionAt(2) == MenuAction::Restart);
+    CHECK(d.actionAt(3) == MenuAction::NextMap);
+    CHECK(d.actionAt(4) == MenuAction::None);
+}
+
 TEST(the_debrief_skips_its_animation_when_opened_for_a_capture) {
     DebriefMenu d;
     d.open();

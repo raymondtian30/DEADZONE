@@ -652,6 +652,13 @@ public:
         return (missionDone && endT_ >= bal::DEBRIEF_DELAY_WIN) || (player.health <= 0 && endT_ >= bal::DEBRIEF_DELAY_DEAD);
     }
     Debrief debrief() const;
+    // Checkpoints (#77): in a staged operation, standing in a section past a cleared one's gate records one (not on
+    // REALISM). Killed after that, the debrief can retry from it: the same map and garrison, the sections before it
+    // done (their soldiers gone, their gates open), you where you stood with the kit you had, and the mission's
+    // money, experience and numbers as they were then (the K.I.A. payout taken back, nothing paid twice).
+    int checkpointStage() const { return checkpoint_.stage; }   // the section it is in (0: none yet)
+    bool canRetryCheckpoint() const { return checkpoint_.stage > 0 && player.health <= 0 && !missionDone; }
+    bool retryFromCheckpoint();
     prog::MissionGrade gradeNow() const;   // the grade of the mission as it stands (fixed at extraction in the debrief)
     const prog::MissionStats& missionStats() const { return mission_; }
     int playedLayout() const { return playedLayout_; }   // the layout of the map in play (resolved when random)
@@ -2039,6 +2046,20 @@ private:
     std::vector<int> stageStart;     // soldiers each stage started with
     Vec2 extraction{0, 0};
     std::vector<Objective> objectives_;   // the optional objectives of this staged map (ground floor)
+    struct Checkpoint {
+        int stage = 0;               // the section it is in (0: none)
+        Player player;               // where you stood, your health and your kit
+        prog::MissionStats mission;  // the mission so far (its pot unpaid)
+        int kills = 0, shotsFired = 0, shotsHit = 0;
+        double aliveTime = 0;
+        int money = 0, xp = 0;       // the profile's
+        double nvgCharge = 1;
+        std::vector<Objective> objectives;
+    };
+    Checkpoint checkpoint_;
+    Rng levelRng_;        // rand as it was when this map was generated: a retry builds the same map and garrison
+    int levelArg_ = -1;   // ...from the layout it was asked for (-1: random)
+    void takeCheckpoint(int stage);
     bool missionDone = false;
     prog::MissionStats mission_;   // this mission's money and experience by source (reset in loadLevel)
     double endT_ = 0;              // seconds since the mission was won or the player died

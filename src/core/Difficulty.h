@@ -24,6 +24,11 @@ inline const Scales& scales(int level) {
     return k[level < 0 || level >= LEVEL_COUNT ? REGULAR : level];
 }
 
+// Checkpoints in the staged operations (#77): every level but REALISM keeps one past each cleared section's gate.
+inline bool checkpoints(int level) {
+    return level != REALISM;
+}
+
 inline const char* name(int level) {
     static const char* const k[LEVEL_COUNT] = {"RECRUIT", "REGULAR", "VETERAN", "REALISM"};
     return k[level < 0 || level >= LEVEL_COUNT ? REGULAR : level];
