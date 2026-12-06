@@ -2362,10 +2362,14 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
         fx.streak(s.x, s.y, s.h, s.angle, s.len, s.tailH, s.alpha * (1 - s.age / std::max(0.01, s.life)));
     }
     for (const Bullet& b : enemyBullets) {
+        if (!b.tracer) continue;   // only tracers are seen in flight: thin, short, orange-red, no head ball (#167)
         const m3::V3 head{b.x, b.y, b.height01 * kH};
+        const double flown = std::hypot(b.x - b.px, b.y - b.py);
+        const double keep = flown > bal::TRACER_MAX_LEN ? bal::TRACER_MAX_LEN / flown : 1.0;
+        const m3::V3 tail{b.x - (b.x - b.px) * keep, b.y - (b.y - b.py) * keep, head.z};
         mark(head.x, head.y, head.z);
-        fx.line({b.px, b.py, head.z}, head, 1.5, {255, 70, 35}, 0.8);
-        fx.puff(head, 2.5, pal::White, 1);
+        fx.line(tail, head, 1.6, {255, 96, 36}, 0.3);
+        fx.line(tail, head, 0.6, {255, 178, 96}, 0.9);
     }
 
     for (const Enemy& e : enemies) {

@@ -326,6 +326,7 @@ How the floors are generated is in `addFloors()` and `makeFloor()` in [src/world
 - **Impacts by material.** A round throws what the surface is made of, back toward the shooter: concrete, brick, plaster and rock chip in their own colour and leave a puff of dust that swells and hangs for about a second; wood splinters; metal (drums, cars, containers, dumpsters, lockers, racks) sparks with no dust; sandbags, cardboard and hedges shed fibre and a bigger puff; water splashes.
 - **Hit soldiers flinch.** A soldier hit and still standing jerks: his upper body twists away from the side the round came from and his knees give a little (more for a heavy round), springing back within a third of a second. The old white flash is gone.
 - **Hits on bodies.** A round into a soldier throws a short grey-brown puff of torn cloth and a few fibres (blood as well with Gore on), never sparks or the orange flash a wall gets; being hit yourself shows on the lens, with no flash drawn at your feet.
+- **Enemy tracers.** Most enemy rounds are not seen in flight. Machine gunners load a tracer every fourth round, a thin, short orange-red streak with a soft glow that thins and fades with distance (no ball at its head); riflemen and snipers fire none, so a shot does not draw a line back to the shooter. The shares are the `TRACER_EVERY_*` values in [src/core/Balance.h](src/core/Balance.h).
 - **Your cover chips.** An enemy round that stops in a wall or prop leaves a bullet hole and a spray of chips at the height it struck, the same as yours. When the 400 holes a level keeps are used up, the oldest ones more than about 14 m from you go first, so the cover you are behind keeps its marks.
 - **Red drums explode** (yellow band across the middle): a blast that hurts whoever is near, and sets off the next drum. Other colours are just drums. Every explosion (grenade, drum, car, helicopter) leaves a dark scorch mark on the floor around it for the rest of the round (not on road markings, stairs, manholes or drains) and a thin grey-black smoke cloud that hangs for about 8 seconds and thins out. Blast smoke is see-through: it does not block sight or grey the screen.
 - **Lights.** Every room has ceiling lights and every street lamp is a light (lamps only matter after dark). Aim up and shoot a fixture, or catch it in a grenade or drum blast, and it goes out: the spot it lit gets darker, with the scene dimmed there, and standing in it makes you a little harder to spot (enemy sight range 8% shorter and detection 15% slower at the darkest). Light is blocked by walls, and a map with every light working looks exactly as it always did. Tuning: `SHADOW_RANGE` and `SHADOW_DETECT` in [src/core/Balance.h](src/core/Balance.h).
@@ -680,7 +681,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.65.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

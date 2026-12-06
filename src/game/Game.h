@@ -1467,6 +1467,20 @@ private:
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
+    // How an enemy tracer looks at a depth (world units): core and glow widths in pixels and their opacities (#167).
+    struct TracerLook {
+        double core, glow;
+        int coreAlpha, glowAlpha;
+    };
+    static TracerLook tracerLook(double depth) {
+        const double d = std::max(1.0, depth);
+        TracerLook l;
+        l.core = std::clamp(540.0 / d, 0.7, 1.8);
+        l.glow = l.core * 2.6;
+        l.coreAlpha = static_cast<int>(235 * std::clamp(1.0 - (d - 800.0) / 2400.0, 0.35, 1.0));
+        l.glowAlpha = l.coreAlpha * 35 / 100;
+        return l;
+    }
     // ---- GameViewmodel.cpp ----
     gunmodel::Params viewmodelParams() const;
     void aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gun) const;

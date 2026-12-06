@@ -185,12 +185,20 @@ void Game::drawTracers(Canvas& g) const {
         drawStreak(g, s.x, s.y, s.h, s.angle, s.len, s.tailH, s.fromGun, s.alpha * f, barrel, barrelKnown);
     }
 
-    // Enemy projectiles: bright cores with a short glowing trail.
+    // Enemy rounds: only tracers are seen in flight (#167), a thin short orange-red streak with a soft glow, thinner
+    // and fainter the further away, and no ball at its head.
     for (const Bullet& bullet : enemyBullets) {
+        if (!bullet.tracer) {
+            continue;
+        }
+        // At most TRACER_MAX_LEN of streak behind the head.
+        const double flown = std::hypot(bullet.x - bullet.px, bullet.y - bullet.py);
+        const double keep = flown > bal::TRACER_MAX_LEN ? bal::TRACER_MAX_LEN / flown : 1.0;
+        const double tx = bullet.x - (bullet.x - bullet.px) * keep, ty = bullet.y - (bullet.y - bullet.py) * keep;
         int headX, tailX;
         double headDepth, tailDepth;
         bool headOk = worldToScreen(bullet.x, bullet.y, headX, headDepth);
-        bool tailOk = worldToScreen(bullet.px, bullet.py, tailX, tailDepth);
+        bool tailOk = worldToScreen(tx, ty, tailX, tailDepth);
         // Depth test uses the tail sample, as the Java build did.
         if (!headOk || !tailOk || occluded(headX, tailDepth)) {
             continue;
@@ -200,13 +208,13 @@ void Game::drawTracers(Canvas& g) const {
         if (!tiltXY(headX, headY) || !tiltXY(tailX, tailY)) {
             continue;
         }
-        g.setStroke(5, Cap::Round);
-        g.setColor(RGBA(255, 70, 35, 150));
+        const TracerLook look = tracerLook(headDepth);
+        g.setStroke(look.glow, Cap::Round);
+        g.setColor(RGBA(255, 96, 36, look.glowAlpha));
         g.drawLine(tailX, tailY, headX, headY);
-        g.setStroke(2, Cap::Round);
-        g.setColor(pal::White);
+        g.setStroke(look.core, Cap::Round);
+        g.setColor(RGBA(255, 178, 96, look.coreAlpha));
         g.drawLine(tailX, tailY, headX, headY);
-        g.fillOval(headX - 4, headY - 4, 8, 8);
         g.setStroke(1);
     }
 }

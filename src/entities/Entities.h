@@ -242,6 +242,15 @@ struct Enemy {
     // ---- weapon ----
     int ammo = bal::ENEMY_MAG;
     int burstLeft = 0;
+    int roundsFired = 0;   // counts his rounds: every TRACER_EVERY_* one is a tracer (#167)
+    // Counts a round he fires and says whether it is a tracer (the first of every TRACER_EVERY for his kind).
+    bool nextRoundIsTracer() {
+        const int every = type == EnemyType::MachineGunner ? bal::TRACER_EVERY_MACHINE_GUNNER
+                          : type == EnemyType::Sniper      ? bal::TRACER_EVERY_SNIPER
+                                                           : bal::TRACER_EVERY_RIFLEMAN;
+        const int n = roundsFired++;
+        return every > 0 && n % every == 0;
+    }
     double shotT = 0;
     double blockedT = 0;    // how long a squad mate has stood in his line of fire
     double grenadeFleeAt = -1;   // he noticed a grenade: he runs from it at this time (a moment to react) (#171)
@@ -314,6 +323,7 @@ struct Bullet {
     double power = 70;   // wall penetration left (world/Materials.h)
     double ox = 0, oy = 0, oh = 0.5;   // player round: where it left the gun (its streak never reaches back past this)
     float trail = 1.0f;                // player round: how bright its streak is (a shotgun pellet's is fainter)
+    bool tracer = false;               // enemy round: a tracer, the only kind drawn in flight (#167)
 
     // Player round.
     Bullet(double x_, double y_, double angle_)

@@ -1121,6 +1121,7 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     const Vec2 peek = e.peekFrom(e.coverLean);
     Bullet b = Bullet::enemyShot(peek.x + std::cos(angle) * 25, peek.y + std::sin(angle) * 25, angle);
     b.shooter = e.id;
+    b.tracer = e.nextRoundIsTracer();
     b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage
             * diff().enemyDamage;   // (#106)
     if (e.type == EnemyType::Sniper) {
