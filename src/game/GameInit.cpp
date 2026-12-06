@@ -543,7 +543,7 @@ void Game::toggleHolster() {
 void Game::addOrbit(double dx, double dy) {
     orbitHeld = true;
     orbitYaw += dx * MOUSE_SENS * settings_.mouseSens;
-    orbitPitch = std::max(-pitchMax(), std::min(pitchMax(), orbitPitch - dy * MOUSE_Y_SENS * settings_.mouseSens));
+    orbitPitch = std::max(-pitchMax(), std::min(pitchMax(), orbitPitch - dy * MOUSE_SENS * settings_.verticalSens * settings_.mouseSens));
 }
 
 void Game::selectWeapon(int weapon) {

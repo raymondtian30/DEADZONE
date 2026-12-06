@@ -440,7 +440,8 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 
 | Setting | What it does |
 |---|---|
-| Mouse sensitivity | 0.2x to 3x the default look speed |
+| Mouse sensitivity | 0.2x to 3x the default look speed, in steps of 0.01 (Left / Right on the focused slider; hold Shift for steps of 0.1). Looking up and down is as fast as turning for new players; a settings file from an older version keeps its old feel (vertical sensitivity 0.69, the old fixed ratio) |
+| Vertical sensitivity | 0.5x to 2x: the up-and-down look relative to the turn, for players who want it slower or faster than 1:1 |
 | Aim sensitivity | Extra multiplier while aiming down sights, on top of the automatic zoom slowdown. That slowdown follows the zoom you actually see, as in Call of Duty and Battlefield (the ratio of `tan(fov / 2)`), so a scope on a lower power step or the LPVO turned down turns faster than at full power |
 | Invert Y axis | Flips vertical look |
 | Hit flinch | How hard a hit knocks your view (comfort option, 100% by default, 0% turns it off): each round or blast that hurts you kicks the aim up and away from the side it came from, scaled by the damage (a rifle round is about 0.7 degrees, never more than 2), and the view springs back in under half a second. A scoped aim is pushed off target the same way |
@@ -694,7 +695,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.41.0
+version 12.42.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

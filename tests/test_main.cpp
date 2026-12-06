@@ -619,7 +619,7 @@ TEST(recoil_recovery_only_returns_the_climb_you_did_not_pull_down) {
         t.run(0.2);   // the kick dies away; recovery waits until 0.3 s after the last round
         *peakPitch = t.player().pitch - pitch0;
         if (compensate) {   // pull straight back to where the burst began, both ways
-            t.look(-(t.player().angle - *startAngle) / cfg::MOUSE_SENS, (t.player().pitch - pitch0) / cfg::MOUSE_Y_SENS);
+            t.look(-(t.player().angle - *startAngle) / cfg::MOUSE_SENS, (t.player().pitch - pitch0) / (cfg::MOUSE_SENS * t.game.settings().verticalSens));
         }
         t.run(1.5);
         *endAngle = t.player().angle;
@@ -12091,6 +12091,44 @@ TEST(settings_change_look_speed_and_invert) {
     look(1.0, 1.0, false, true, a5, p5);
     look(1.0, 3.0, false, true, a4, p4);
     CHECK_MSG(std::fabs(a4 / a5 - 3.0) < 0.03, "a5 %.5f a4 %.5f", a5, a4);   // ...but triples the look while aiming
+}
+
+// Vertical look matches horizontal by default, and VERTICAL SENSITIVITY scales it alone (#69).
+TEST(vertical_look_is_one_to_one_and_has_its_own_sensitivity) {
+    auto look = [](double vert, double& dAngle, double& dPitch) {
+        GameTest t;
+        t.setMap({});
+        settings::Settings s;
+        s.verticalSens = vert;
+        t.game.setSettings(s);
+        t.placePlayer(1000, 1000, 0);
+        const double a0 = t.player().angle, p0 = t.player().pitch;
+        t.look(20, -20);
+        t.run(0.5);
+        dAngle = t.player().angle - a0;
+        dPitch = t.player().pitch - p0;
+    };
+    double a1, p1, a2, p2;
+    look(1.0, a1, p1);
+    CHECK_MSG(std::fabs(p1 / a1 - 1.0) < 0.01, "turn %.5f pitch %.5f", a1, p1);
+    look(1.5, a2, p2);
+    CHECK(std::fabs(a2 / a1 - 1.0) < 1e-9);
+    CHECK(std::fabs(p2 / p1 - 1.5) < 0.01);
+    settings::Settings s;
+    s.verticalSens = 9;
+    s.clamp();
+    CHECK(s.verticalSens == settings::Settings::kVertMax);
+    s.verticalSens = 0.73;
+    const std::string path = "build/test_settings_vert.txt";
+    CHECK(s.save(path));
+    settings::Settings back;
+    CHECK(back.load(path) && std::fabs(back.verticalSens - 0.73) < 1e-9);
+    {
+        std::ofstream out(path);   // a file from before the setting keeps the old 69% vertical speed
+        out << "settings_version 7\nmouse_sens 1.2\n";
+    }
+    settings::Settings old;
+    CHECK(old.load(path) && old.verticalSens == settings::Settings::kVertLegacy && old.mouseSens == 1.2);
 }
 
 // FIELD OF VIEW (#90): the hip view follows the setting, aiming still ends at the gun's own view, and the turn per
