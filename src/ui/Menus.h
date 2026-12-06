@@ -15,11 +15,21 @@ class Canvas;
 
 // "W", "SPACE", "MOUSE 2"... for a binding code from settings::Settings::keys.
 std::string keyName(int code);
+// A loadout stat bar compared with the equipped gun (#88): base is the bar drawn in the stat's colour (the equipped
+// value when comparing), gain / loss the green / red part on top, points the shown value 0..100, delta its difference.
+// ref < 0: no comparison.
+struct StatCompare {
+    double base, gain, loss;
+    int points, delta;
+};
+StatCompare compareStat(double v, double ref);
+// keyName, with mouse buttons as LMB / RMB / MMB: for tight hint tables (#63).
+std::string keyShort(int code);
 class Game;
 
 enum class MenuAction {
     None, Play, Quit, Resume, Restart, MainMenu, Loadout, SelectionChanged, ProfileChanged,
-    Settings, SettingsChanged, Back, NextMap, RetryCheckpoint
+    Settings, SettingsChanged, Back, NextMap, NewMap, RetryCheckpoint
 };
 
 // One frame of menu input, read from the keyboard and mouse by the menus and filled in by hand in tests.
@@ -64,6 +74,8 @@ public:
     // -1 = random, otherwise a MapGenerator layout index.
     int difficultyLevel() const { return difficultySel_; }
     int layout() const { return selected_ - 1; }
+    void previewMap(int layout, const env::Setting& sky);
+    std::vector<std::string> briefingLines() const;
     const std::string& selectedMapName() const;
     const loadout::Loadout& loadout() const { return kit_; }
     // -1 fields mean random.
@@ -131,7 +143,7 @@ private:
     int cardAt(double mx, double my) const;
     bool overButton(double mx, double my, int which) const;
     void drawCard(Canvas& g, int i, double x, double y, double time) const;
-    void drawMapTab(Canvas& g, double time) const;
+    void drawMapTab(Canvas& g, double time, const Game& game) const;
     void drawLoadoutTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
@@ -269,7 +281,8 @@ class SettingsMenu {
 public:
     MenuAction update(settings::Settings& s);
     void draw(Canvas& g, const settings::Settings& s) const;
-    static bool keyLayoutFits();   // every action's row sits inside the keybinds panel (tests)
+    static bool keyLayoutFits();
+    static bool rowsFit();         // every settings row and the note under them sit above the buttons (tests)   // every action's row sits inside the keybinds panel (tests)
 
 private:
     int rowAt(double mx, double my) const;

@@ -13,6 +13,11 @@ using namespace cfg;
 // section has its own garrison. Clear it and the gate to the next one opens
 // (and pays out); clear the last and go to the extraction point to finish.
 
+std::string Game::insertionObjective() const {
+    if (stages.empty()) return "FREE ROAM  /  EXPLORE THE AREA";
+    return std::to_string(stages.size()) + " SECTIONS  /  " + stages.front().title;
+}
+
 int Game::stageAt(double x, double y) const {
     for (size_t i = 0; i < stages.size(); i++) {
         if (stages[i].area.contains(x, y)) {
@@ -108,16 +113,8 @@ void Game::spawnStageEnemies() {
     grenades.clear();
     itemDrops.clear();
     for (size_t i = 0; i < stages.size(); i++) {
-        IRect a = stages[i].area;
-        if (compound.width > 0) {
-            // The first section reaches out over the field to the start; its garrison stays inside the wall.
-            const int x0 = std::max(a.x, compound.x), y0 = std::max(a.y, compound.y);
-            const int x1 = std::min(a.x + a.width, compound.x + compound.width), y1 = std::min(a.y + a.height, compound.y + compound.height);
-            if (x1 > x0 && y1 > y0) {
-                a = {x0, y0, x1 - x0, y1 - y0};
-            }
-        }
-        const int count = std::max(4, std::min(7, static_cast<int>(static_cast<double>(a.width) * a.height / 1300000.0)));
+        IRect a = stages[i].garrisonArea(compound);
+        const int count = Stage::baseGarrison(a);
         spawnEnemies(garrisonCount(count), &a, static_cast<int>(i), true);
         stageStart[i] = garrisonCount(count);
     }
@@ -141,10 +138,22 @@ void Game::settleMission(bool extracted) {
     requestProfileSave();
 }
 
-void Game::completeStage(int stage) {
+// The gate a sealed door is, when it is the current section's (the one you are in, still to be passed).
+int Game::gateStage(int door) const {
+    const int cur = currentStage();
+    if (door < 0 || cur >= static_cast<int>(stages.size()) || stages[static_cast<size_t>(cur)].gate != door) {
+        return -1;
+    }
+    return cur;
+}
+
+void Game::completeStage(int stage, bool overridden) {
     stageDone[static_cast<size_t>(stage)] = 1;
     const Stage& s = stages[static_cast<size_t>(stage)];
-    const int reward = earn(prog::MONEY_STAGES, 150 * (stage + 1));
+    // How it was passed (#99): unseen, without the alarm, or loud; the quieter, the bigger the bonus on its pay.
+    const prog::StageStealth how = prog::stageStealth(raid_, mission_.detections - stageDetect0_, stageBodies_);
+    const int reward = earn(prog::MONEY_STAGES, 150 * (stage + 1) + prog::stageStealthBonus(how));
+    const std::string tag = std::string("  -  ") + prog::stageStealthName(how);
     addPoints(bal::XP_STAGE * (stage + 1));
     requestProfileSave();
     if (s.gate >= 0) {
@@ -154,9 +163,10 @@ void Game::completeStage(int stage) {
         d.locked = false;
     }
     const bool last = currentStage() >= static_cast<int>(stages.size());
-    banner = last ? (options.calledExtraction ? "ALL CLEAR  -  CALL EXTRACTION ON THE RADIO   +$" : "ALL CLEAR  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$") + std::to_string(reward)
-                  : "STAGE CLEARED  -  OPEN THE GATE TO CONTINUE   +$" + std::to_string(reward);
-    bannerRadio = last ? (options.calledExtraction ? "RADIO: AREA CLEAR. CALL EXTRACTION WHEN YOU ARE READY." : "RADIO: AREA CLEAR. EXTRACTION IS ON YOUR GPS.") : "RADIO: SECTION CLEAR. THE GATE IS OPEN.";
+    banner = last ? "ALL CLEAR" + tag + (options.calledExtraction ? "  -  CALL EXTRACTION ON THE RADIO   +$" : "  -  FOLLOW THE CYAN MARKER TO THE EXTRACTION   +$") + std::to_string(reward)
+                  : std::string(overridden ? "GATE LOCK OVERRIDDEN" : "STAGE CLEARED") + tag + "  -  OPEN THE GATE TO CONTINUE   +$"
+                    + std::to_string(reward);
+    bannerRadio = last ? (options.calledExtraction ? "RADIO: AREA CLEAR. CALL EXTRACTION WHEN YOU ARE READY." : "RADIO: AREA CLEAR. EXTRACTION IS ON YOUR GPS.") : overridden ? "RADIO: GATE IS OPEN. THEY NEVER KNEW YOU WERE THERE." : "RADIO: SECTION CLEAR. THE GATE IS OPEN.";
     bannerT = 5.0;
     if (audio.valid(sfx.stageClear)) {
         playLocal(sfx.stageClear, 0.55);
@@ -184,8 +194,14 @@ void Game::updateStages(double dt) {
             takeCheckpoint(at);
         }
     }
-    if (!missionDone && currentStage() >= static_cast<int>(stages.size()) && curLevel == 0
-        && player.health > 0 && extractionReached()) {
+    const bool atExtraction = !missionDone && currentStage() >= static_cast<int>(stages.size()) && curLevel == 0
+        && player.health > 0 && extractionReached();
+    if (!atExtraction) {
+        boardT_ = 0;   // stepping out starts it over
+    } else if (sinceHurt >= bal::EXTRACT_HURT_PAUSE) {
+        boardT_ += dt;   // (a hit holds it a moment)
+    }
+    if (atExtraction && boardT_ >= bal::EXTRACT_HOLD) {
         missionDone = true;
         bankIntel();
         const int reward = 500;
@@ -243,8 +259,8 @@ bool Game::retryFromCheckpoint() {
     }
     const Checkpoint cp = checkpoint_;
     const int chosen = options.layout;
-    rand = levelRng_;
-    loadLevel(levelArg_);
+    rand = levelRand_;
+    loadLevel(levelLayoutArg_);
     options.layout = chosen;
     if (cp.stage >= static_cast<int>(stages.size())) {
         return false;   // (not the same operation: cannot happen with the same numbers)
@@ -315,6 +331,8 @@ std::string Game::objectiveText() const {
     std::string text;
     if (missionDone) {
         text = "MISSION COMPLETE";
+    } else if (boardT_ > 0) {
+        text = "EXTRACTING   " + std::to_string(static_cast<int>(std::ceil(bal::EXTRACT_HOLD - boardT_))) + " s   STAY HERE";
     } else if (cur >= static_cast<int>(stages.size())) {
         const int d = static_cast<int>(std::hypot(player.x - extraction.x, player.y - extraction.y) / 43.0);
         if (curLevel != 0) {
