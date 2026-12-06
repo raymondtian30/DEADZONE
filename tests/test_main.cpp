@@ -122,6 +122,34 @@ TEST(dense_fog_blends_the_sky_most_at_the_horizon) {
     CHECK(overhead[0] > horizon[0] && overhead[0] < 0.5f);
 }
 
+TEST(successive_damage_does_not_restart_the_player_grunt) {
+    GameTest t(0, 1, false, true);
+    t.hurt(0, 0, false);
+    CHECK(t.painCooldown() == 0);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+    t.run(0.25);
+    const double remaining = t.painCooldown();
+    t.hurt(10, 0, false);
+    CHECK(remaining > 0 && remaining < 1.5 && t.painCooldown() == remaining);
+    t.run(2);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+}
+
+TEST(lethal_contacts_add_one_delayed_low_cue_to_the_contact_tick) {
+    GameTest t(0, 1, false, true);
+    const int before = t.audio.toneRequests();
+    t.hitSoundFor(false);
+    t.hitSoundFor(true);
+    CHECK(t.audio.toneRequests() == before);
+    t.hitSoundFor(false, true);
+    CHECK(t.audio.toneRequests() == before + 1);
+    t.hitSoundFor(true, true);
+    CHECK(t.audio.toneRequests() == before + 2);
+    CHECK(t.hitMarkerHead());
+}
+
 TEST(held_input_uses_current_movement_and_alternate_fire_bindings) {
     settings::Settings settings;
     settings.rebind(settings::ACT_FORWARD, 'Z');
@@ -7312,6 +7340,18 @@ TEST(the_third_person_camera_swings_freely_with_empty_hands_and_drifts_back_with
 }
 
 // ---- stages ----
+
+TEST(insertion_identifies_free_roam_and_the_first_operation_section) {
+    GameTest roam(0);
+    CHECK(roam.game.insertionObjective().find("FREE ROAM") != std::string::npos);
+    roam.game.changeEnvironment({99, 99});
+    CHECK(roam.envNow().time >= 0 && roam.envNow().time < env::TIME_COUNT);
+    CHECK(roam.envNow().weather >= 0 && roam.envNow().weather < env::WEATHER_COUNT);
+    GameTest operation(4, 3);
+    Rng r(3);
+    const auto layout = MapGenerator::generate(r, 4);
+    CHECK(operation.game.insertionObjective().find(layout.stages.front().title) != std::string::npos);
+}
 
 TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
     for (int layout = 4; layout <= 7; layout++) {   // HARBOR, ESTATE, REFINERY, BORDER (COMPLEX, 8, is standard size)
