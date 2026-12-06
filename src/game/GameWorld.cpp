@@ -784,10 +784,18 @@ bool Game::los(double x1, double y1, double x2, double y2, double minHeight, boo
                 if ((!brokenPanes.empty() || (glassClear && glassHeight)) && isWindowWall(wi)) {
                     const double t = rayBoxEntry(x1, y1, ca, sa, walls[wi]);
                     const int key = t >= 0 ? paneKey(wi, x1 + ca * t, y1 + sa * t) : -1;
+                    // The opening goes through the wall: the line must leave by a pane on the far face too, or a
+                    // slanting line that clips the jamb would see one way only (in at the pane on his face, into
+                    // brick on yours: he saw and shot at you while you saw him behind the frame, #46).
+                    const double tOut = t >= 0 ? std::min(distance, rayBoxExit(x1, y1, ca, sa, walls[wi])) : -1;
+                    const int keyOut = t >= 0 ? paneKey(wi, x1 + ca * tOut, y1 + sa * tOut) : -1;
                     // (For an eye the line's height is known: under the sill or over the lintel it meets wall, broken
                     // pane or not. Other callers pass a threshold, not a height, and keep "broken lets through".)
                     // (A threshold of nothing, "any part of you", still goes through an empty frame.)
-                    if (key >= 0 && (glassClear ? (glassHeight || (minHeight < 0.05 && paneBroken(key))) : paneBroken(key))) {
+                    auto open = [&](int k) {
+                        return k >= 0 && (glassClear ? (glassHeight || (minHeight < 0.05 && paneBroken(k))) : paneBroken(k));
+                    };
+                    if (open(key) && open(keyOut)) {
                         continue;
                     }
                 }
