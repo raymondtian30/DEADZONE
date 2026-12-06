@@ -485,7 +485,7 @@ Effects stack, so a stormy night is the easiest time to move unseen (and the har
 
 **How rain and fog look.**
 - **Rain** falls in 3D around you, in a field of drops fixed in the world, so you walk through it. Each drop is drawn as the short streak it makes in one frame at its own distance: near drops are long and bright, far ones fine. Drops slant a little with the wind, are hidden behind walls, cars and soldiers, and are lit by the place they fall through (bright under a lamp, faint in the dark).
-- **Splashes:** each raindrop that lands near you leaves a bright fleck of spray, then a ring a few centimetres across spreading on the ground. The ring is a real circle on the ground seen in true perspective: nearly round at your feet, a thin flat line further off.
+- **Splashes:** each raindrop that lands near you leaves a bright fleck of spray, then a ring a few centimetres across spreading on the ground. A splash stays on the spot where its drop landed as you turn or walk. The ring is a real circle on the ground seen in true perspective: nearly round at your feet, a thin flat line further off.
 - **Rain on your visor:** out of doors, drops land on the visor and the big ones run down. You get more when you look up into the rain, and none under a roof.
 - **Wet ground** is darker and glossy, with standing water in the low spots. It mirrors the sky, the sun and every street lamp (a lamp's reflection stretches toward you at a glancing angle), and raindrops ring the puddles.
 - **Sheets of rain:** beyond the nearest drops, rain is drawn as four sheets of streaks at 2, 4, 8 and 17 m in front of whatever you look at, and against the sky. The sheets are fixed in the world, so they part and slide by as you move. Each column of streaks falls at its own speed, so a downpour reads as depth, not as lines on the screen. You see them only when you are outdoors.
@@ -700,7 +700,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.47.0
+version 12.47.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
