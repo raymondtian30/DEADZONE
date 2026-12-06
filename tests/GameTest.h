@@ -11,6 +11,7 @@ struct GameTest {
     Game game;
 
     static inline bool calledDefault = false;
+    static inline bool freeRoamDefault = true;   // standard maps without their one-section operation, unless a test turns it on
     std::string lzDebug() { const Vec2 e = game.extraction; return std::to_string(e.x) + "," + std::to_string(e.y) + " out=" + std::to_string(outdoor(game.zoneAt(e.x, e.y))) + " free=" + std::to_string(game.enemyFree(e.x, e.y, bal::HELI_PAD_CLEAR)) + " free150=" + std::to_string(game.enemyFree(e.x, e.y, 150)); }
     bool lzOutdoor() { return outdoor(game.zoneAt(game.extraction.x, game.extraction.y)) && game.enemyFree(game.extraction.x, game.extraction.y, bal::HELI_SPOT_CLEAR); }
     static GameOptions options(int layout, uint64_t seed, bool enemies) {
@@ -20,6 +21,7 @@ struct GameTest {
         o.enemies = enemies;
         o.calledExtraction = calledDefault;   // the old walk-to-the-point extraction, unless a test turns it on (calledOn)
         o.reinforcements = false;   // no helicopter turning up in tests that are about something else (heliOn)
+        o.freeRoam = freeRoamDefault;
         return o;
     }
 

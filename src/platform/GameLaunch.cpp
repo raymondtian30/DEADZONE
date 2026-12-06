@@ -71,6 +71,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             grenadeShot = true;
         } else if (std::strcmp(argv[i], "--smoke") == 0 && i + 1 < argc) {
             smokeShot = std::atof(argv[++i]);
+        } else if (std::strcmp(argv[i], "--free-roam") == 0) {
+            options.freeRoam = true;
         } else if (std::strcmp(argv[i], "--unlock-all") == 0) {
             unlockAll = true;
         } else if (std::strcmp(argv[i], "--locked") == 0) {

@@ -299,7 +299,7 @@ void Game::assignPosts(size_t first, const IRect* area) {
     if (levelKind == 0 && enemies.size() > first) {
         for (size_t n = 0; n < nests.size(); n++) {
             const Nest& nest = nests[n];
-            if (area != nullptr ? !area->contains(static_cast<int>(nest.spot.x), static_cast<int>(nest.spot.y)) : !stages.empty()) {
+            if (area != nullptr ? !area->contains(static_cast<int>(nest.spot.x), static_cast<int>(nest.spot.y)) : stages.size() > 1) {
                 continue;
             }
             bool manned = false;
@@ -441,7 +441,7 @@ void Game::buildNests() {
     }
     Rng nr(seed);
     std::vector<std::pair<IRect, int>> regions;   // where to look, and the stage it belongs to
-    if (stages.empty()) {
+    if (stages.size() <= 1) {   // an open map, or a standard map's one-section operation
         const double ground = compound.width > 0 ? static_cast<double>(compound.width) * compound.height : static_cast<double>(mapW) * mapH;
         const double area = ground / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
         const int want = area > 1.5 ? 2 : 1;

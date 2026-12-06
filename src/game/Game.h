@@ -62,6 +62,7 @@ struct GameOptions {
     bool classicRenderer = false;   // draw the world with the old CPU raycaster instead of the GPU 3D renderer
     bool calledExtraction = true;   // the last section clear, you radio for the extraction helicopter and hold the LZ; off: just walk to the point (tests)
     bool reinforcements = true;     // a raid calls in the reinforcement helicopter (GameHeli.cpp)
+    bool freeRoam = false;          // the standard maps as an open sandbox: no objective, no extraction (--free-roam; tests)
     bool locks = false;             // rank locks (core/Progression.h): on for real play; off for tests, screenshots, --unlock-all
     bool profileReadOnly = false;   // --unlock-all: the profile is read but never written (nothing bought there is kept)
 };
@@ -2034,7 +2035,7 @@ private:
     std::vector<LevelData> levels;   // index 0 is the ground floor; the active slot is an empty shell
     int curLevel = 0;
     std::vector<Transit> transits;
-    std::vector<Stage> stages;       // sections of a staged map (empty: free roam)
+    std::vector<Stage> stages;       // sections of a staged map; a standard map is one section (empty: free roam)
     std::vector<uint8_t> stageDone;
     std::vector<int> stageStart;     // soldiers each stage started with
     Vec2 extraction{0, 0};
