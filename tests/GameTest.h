@@ -999,6 +999,7 @@ struct GameTest {
     double nvgChargeNow() { return game.nvgCharge; }
     void setNvgCharge(double c) { game.nvgCharge = c; }
     std::vector<Bullet>& bullets() { return game.bullets; }
+    static double aimWarmup(const Enemy& e) { return Game::aimWarmup(e); }
     std::vector<Bullet>& enemyBullets() { return game.enemyBullets; }
     void cycleMode() { game.cycleFireMode(); }
     int mode() { return game.fm(); }

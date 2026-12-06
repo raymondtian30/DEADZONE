@@ -1276,6 +1276,48 @@ TEST(unaware_enemy_reacts_slower_than_alert_one) {
     CHECK(alert < calm * 0.5);
 }
 
+// The aim settles in (#80): the first rounds after a soldier gets you in view go wider than those after he has
+// tracked you for a while, and breaking sight unsettles it again.
+TEST(enemy_aim_settles_in_over_the_first_second_of_tracking) {
+    double early = 0, late = 0;
+    int nEarly = 0, nLate = 0;
+    for (uint64_t seed = 1; seed <= 12; seed++) {
+        GameTest t(-1, seed, false);
+        t.setMap({});
+        Enemy& e = t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);
+        e.aw.alarm();
+        e.aw.alarm();
+        t.placePlayer(3000, 1800, cfg::kPi);
+        const int id = e.id;
+        double since = -1;
+        t.run(3.0, {}, [&]() {
+            t.player().health = 100;
+            const Enemy& me = t.enemy(0);
+            if (me.canSee && since < 0) since = 0;
+            if (since >= 0) since += 1.0 / 60;
+            for (const Bullet& b : t.enemyRounds()) {
+                if (b.shooter != id || b.age > 1.0 / 60 + 1e-9) continue;   // (each round is counted once, while new)
+                const double err = std::fabs(normAng(b.angle - std::atan2(1800 - me.y, 3000 - me.x)));
+                if (since < 0.9) { early += err; nEarly++; }
+                else if (since > 2.0) { late += err; nLate++; }
+            }
+        });
+    }
+    CHECK(nEarly >= 8 && nLate >= 8);
+    early /= std::max(1, nEarly);
+    late /= std::max(1, nLate);
+    std::printf("    mean aim error: first second %.4f rad (%d rounds), after 2 s %.4f rad (%d rounds)\n", early, nEarly, late, nLate);
+    CHECK(early > late * 1.6);
+    // The settle builds while he sees you, and fades (more slowly) when he does not.
+    GameTest u;
+    u.setMap({});
+    Enemy& probe = u.addEnemy(2400, 1800, 0, bal::Personality::Cautious);
+    probe.aimSettle = 0;
+    CHECK(std::fabs(GameTest::aimWarmup(probe) - (1.0 + bal::AIM_WARMUP_MULT)) < 1e-9);
+    probe.aimSettle = bal::AIM_WARMUP_TIME;
+    CHECK(GameTest::aimWarmup(probe) == 1.0);
+}
+
 TEST(no_shooting_through_walls) {
     GameTest t;
     t.setMap({{2600, 1500, 40, 600}});

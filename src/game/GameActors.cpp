@@ -1255,6 +1255,8 @@ bool Game::holdFireForAlly(Enemy& e, Vec2 target, double dt) {
 void Game::enemyWeapon(Enemy& e, double dt) {
     const bal::TypeStats& st = e.stats();
     e.shotT -= dt;
+    e.aimSettle = e.canSee ? std::min(bal::AIM_WARMUP_TIME, e.aimSettle + dt)
+                           : std::max(0.0, e.aimSettle - dt * bal::AIM_WARMUP_DECAY);
     if (e.reloadT > 0) {
         e.aimT = 0;
         e.reloadT -= dt;
@@ -1323,7 +1325,8 @@ void Game::enemyWeapon(Enemy& e, double dt) {
                     * (d > 900 ? 1.3 : 1.0)
                     * (1.0 + std::min(d, 2400.0) / 4800.0)                             // accuracy fades smoothly with range
                     * (e.flash > 0 || e.stun > 0 ? 2.2 : 1.0)    // flinching from a hit
-                    * suppression::enemySpreadScale(e.underFire);   // head down under your fire
+                    * suppression::enemySpreadScale(e.underFire)   // head down under your fire
+                    * aimWarmup(e);   // just got you in view: the first rounds go wide (#80)
             fireEnemyShot(e, p, spread);
             e.burstLeft--;
             e.shotT = e.burstLeft > 0 ? bal::SHOT_INTERVAL * st.shotInterval * (0.9 + rand.nextDouble() * 0.3)
