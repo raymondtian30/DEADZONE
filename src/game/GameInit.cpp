@@ -151,6 +151,7 @@ void Game::resetRound() {
     fadeIn = 1.0;
     lensDrops.clear();
     lensDrops.seed(static_cast<uint32_t>(options.seed * 2654435761ull) ^ static_cast<uint32_t>(renderSerial));
+    painVoiceCooldown = 0;
     sinceHurt = 1e9;
     hurtPulse = strain = exertion = suppressionLevel = 0;
     sweatT = heartPhase = breathT = 0;

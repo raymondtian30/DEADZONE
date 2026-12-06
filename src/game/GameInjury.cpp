@@ -12,6 +12,14 @@ void Game::playerHurt(double dmg, double bearing, bool directional) {
     if (dmg <= 0) {
         return;
     }
+    const double gain = 0.35 + std::min(0.5, dmg / 60.0);
+    playLocal(pick(sfx.playerImpacts), gain);
+    if (player.health <= 0) {
+        playLocal(pick(sfx.death), 0.70);
+    } else if (painVoiceCooldown <= 0) {
+        playLocal(pick(sfx.pain), gain * 0.8);
+        painVoiceCooldown = 1.5;
+    }
     hurtPulse = std::min(1.0, hurtPulse + 0.35 + dmg / 45.0);
     sinceHurt = 0;
     strain = std::min(1.0, strain + dmg / 50.0);
@@ -30,6 +38,7 @@ void Game::playerHurt(double dmg, double bearing, bool directional) {
 }
 
 void Game::updateInjury(double dt) {
+    painVoiceCooldown = std::max(0.0, painVoiceCooldown - dt);
     hurtPulse = std::max(0.0, hurtPulse - dt * 1.8);
     if (suppressionLevel > 0) {
         suppressionLevel = suppression::decay(suppressionLevel, dt);

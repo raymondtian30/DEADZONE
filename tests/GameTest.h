@@ -230,6 +230,7 @@ struct GameTest {
     }
     void breakPane(int key) { game.brokenPanes.insert(key); }
     // Being hurt (GameInjury.cpp).
+    double painCooldown() const { return game.painVoiceCooldown; }
     void hurt(double dmg, double bearing, bool directional) { game.playerHurt(dmg, bearing, directional); }
     const injury::LensDrops& lensDrops() const { return game.lensDrops; }
     double hurtPulse() const { return game.hurtPulse; }
@@ -985,7 +986,7 @@ struct GameTest {
         return bounces.size();
     }
     void flash(double x, double y) { game.flashbangAt(x, y); }
-    void hitSoundFor(bool head) { game.hitSound(head); }
+    void hitSoundFor(bool head, bool kill = false) { game.hitSound(head, kill); }
     bool hitMarkerHead() const { return game.hitMarkerHead; }
     double lastHitPitch() const { return game.lastHitPitch; }
     static double hitPitch(bool head, double j) { return Game::hitSoundPitch(head, j); }
