@@ -24,7 +24,8 @@ SoldierLook lookForEnemy(const Enemy& enemy) {
         // Woodland, desert, urban.
         {RGBA(66, 84, 60), RGBA(42, 56, 40), RGBA(56, 66, 50), RGBA(72, 78, 56), RGBA(70, 78, 58),
          RGBA(30, 33, 28), pal::Skin},
-        {RGBA(150, 128, 96), RGBA(110, 92, 66), RGBA(128, 110, 82), RGBA(118, 104, 76), RGBA(136, 118, 88),
+        // Desert: lighter khaki uniform distinct from skin tone
+        {RGBA(180, 155, 100), RGBA(130, 110, 75), RGBA(140, 120, 85), RGBA(130, 112, 78), RGBA(150, 130, 92),
          RGBA(58, 50, 40), RGBA(198, 150, 112)},
         {RGBA(76, 82, 96), RGBA(50, 54, 66), RGBA(58, 62, 74), RGBA(40, 44, 50), RGBA(46, 50, 56),
          RGBA(26, 28, 32), RGBA(170, 126, 96)},
