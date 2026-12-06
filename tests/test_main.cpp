@@ -104,6 +104,19 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // SOUND MODEL
 // ============================================================
 
+TEST(lethal_contacts_add_one_delayed_low_cue_to_the_contact_tick) {
+    GameTest t(0, 1, false, true);
+    const int before = t.audio.toneRequests();
+    t.hitSoundFor(false);
+    t.hitSoundFor(true);
+    CHECK(t.audio.toneRequests() == before);
+    t.hitSoundFor(false, true);
+    CHECK(t.audio.toneRequests() == before + 1);
+    t.hitSoundFor(true, true);
+    CHECK(t.audio.toneRequests() == before + 2);
+    CHECK(t.hitMarkerHead());
+}
+
 TEST(held_input_uses_current_movement_and_alternate_fire_bindings) {
     settings::Settings settings;
     settings.rebind(settings::ACT_FORWARD, 'Z');

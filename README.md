@@ -615,6 +615,8 @@ The guns in your hands are drawn with real depth and per-pixel lighting: machine
 
 ## Audio
 
+A lethal hit adds a short low thump just after the contact tick. Head hits keep their higher tick in both HUD modes.
+
 Enemy riflemen, machine gunners and snipers each use their own recorded gunshot set.
 
 Audio is positional: stereo pan from the bearing, distance falloff, softer from behind. **The mix makes room:** your own shots and blasts near you push the rain down for a moment, a soldier's callout nearby dips the gunfire so his words carry, and when many sounds start at once (a heavy firefight) each new one is turned down a little so the mix does not clip. A sound in the next room with an open door or gap between is not muffled: it comes round through the doorway, clear, a little quieter for the longer way, and heard from the doorway's direction (if that way is no more than one and a half times the straight distance). Sound through walls and closed doors plays a **low-pass filtered copy** of the sample, so it really sounds muffled.
@@ -682,7 +684,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.2
+version 12.37.3
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
