@@ -51,6 +51,7 @@ A dash means the layout and seed have no such floor. Bold maxima are at or above
 
 - 23 of the 177 cases are at or above 400,000 triangles, all on layout 5 (ESTATE) or layout 7 (BORDER).
 - The largest drawn mesh is 495,809 triangles (ESTATE, seed 5, `ground-adjacent`). Merging the adjacent floors adds up to about 37,000 triangles to the level alone (BORDER seed 1: 376,295 to 413,791).
+- v12.75.1 (post-merge of the 2026-12-06 batch): plastered room-side wall skins (#183), door casings (#185) and carpet floors (#182) together reach 500,925 (layout 5 seed 5, ground-adjacent). The cap rises to the 520,000 the owner approved earlier (see v12.8.0 below).
 - v12.8.0 (#195, furnished offices) keeps the 500,000 cap, now with under 1 % headroom. The office dressing itself (chairs, bins, plants and the rest) adds about 3,000 triangles in the worst case. Most of the rise from 481,743 is the estate's outdoor hedges and rocks (about 290,000 of its mesh), which moved when the generator's shared random stream changed. Any generator change can move these counts by tens of thousands.
 - `gpu_world_mesh_stays_within_triangle_budget` holds the level-only mesh under 400,000 on seed 3, which ESTATE meets at 379,366 with v12.8.0 (it swings with the map: 386,000 to 461,000 over seeds 1 to 6 on v12.7.4). It stays as a regression guard. It does not bound the frame.
 

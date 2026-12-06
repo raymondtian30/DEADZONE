@@ -8036,7 +8036,7 @@ TEST(standard_maps_are_one_section_operations_with_an_extraction) {
         CHECK(t.stageDone(0) && !t.missionDone());
         CHECK(t.objectiveLine().find("EXTRACTION") != std::string::npos);
         t.placePlayer(ex.x, ex.y, 0);
-        t.run(0.3);
+        t.run(bal::EXTRACT_HOLD + 0.3);   // (extracting takes a moment, #89)
         CHECK(t.missionDone());
     }
     // COMPLEX (layout 8) is a standard map too; the large maps keep their three sections.
