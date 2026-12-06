@@ -14,6 +14,8 @@ radio each other, flank and set ambushes.
 
 ## Build, run, test
 
+The sight-check script first captures one frame to verify the display and renderer. It reports a failing capture and exits with an error if a requested image cannot be saved.
+
 ```bash
 ./build.sh      # or: make
 ./run.sh        # builds if needed, then opens the start menu
@@ -263,6 +265,8 @@ Rounds are now swept along their whole path each frame, so a low frame rate cann
 
 ## The maps
 
+The Map tab labels each mission as free roam or an operation. Its briefing lists section objectives in order, gives a garrison estimate, and explains the selected conditions.
+
 | Map | Size | What it is |
 |---|---|---|
 | Compound | 4800 x 3600 | Walled base: parade ground, barracks, motor pools |
@@ -288,6 +292,8 @@ The sizes above are the compound itself. **Every map now sits in open country**,
 The garrison size still goes by the compound's area, not the whole map, and machine-gun nests stay inside. The outside is built in [src/world/MapGeneratorOutside.cpp](src/world/MapGeneratorOutside.cpp).
 
 ### Stages
+
+Deployment opens with a four-second card naming the map, time, weather and first objective. Standard maps identify themselves as free roam.
 
 (With the default REALISTIC HUD the objective line, the through-wall markers and the cyan extraction beam below are not drawn. The objective, the gates and the extraction waypoint are on the GPS (M), and the stage news comes as a radio subtitle. The rest of this section describes the CLASSIC HUD.)
 
@@ -364,6 +370,8 @@ Rounds follow the crosshair vertically as well as sideways: look down to hit wai
 
 **Rounds land on the crosshair up close.** The round's climb from the muzzle to the crosshair line is finished by the distance of whatever the crosshair points at, so shooting a wall or prop a few metres away no longer lands low. Looking up or down, a round also closes on the crosshair line where that line is at the muzzle (the gun is a little ahead of your eye), so a shot up at an upper window from the street lands where you aimed instead of a hand's width low, on the sill.
 ## Being hurt
+
+Each hit plays a short impact scaled to damage. Pain grunts are spaced at least 1.5 seconds apart, and a fatal hit plays a death voice.
 
 There is no health bar and no red damage overlay. How hurt you are shows only in what you see and hear:
 
@@ -455,6 +463,8 @@ The defaults are the original behaviour; **Reset defaults** restores them.
 - **Night vision** (bought): green or white phosphor. Press **N** in a mission. The goggles show on your helmet in third person. Through them you see the world as a real image intensifier tube shows it. It is one colour, with highlights burning toward white, and amplified with automatic brightness control, so a big light in view dims the rest. Lights get halos, and the picture has sparkling noise that is thickest in the dark plus the faint honeycomb of the tube's fibre plate. A few small blemishes sit in the tube. The view is round and goes soft and dim toward its edge, and bright things that move leave a short fading trace. Soldiers, effects and the gun are seen through it too. Blood on your visor shows inside the round view, on the side the hit came from. **Battery:** the goggles drain a full charge in 4 minutes and recharge over 10 minutes while they are up. Below 15% the picture dims and flickers and a short "NVG LOW" shows (CLASSIC HUD adds the percentage). At 0 they click off and will not turn on again until they have a little charge. The charge is full at the start of each mission.
 
 ## Time of day and weather
+
+Dense fog softens the clouds and sun and brings the sky near the horizon toward the same haze colour as distant scenery.
 
 The sky, lighting and fog change with the setting (all numbers in [src/core/Environment.h](src/core/Environment.h)), and so does what enemies can do.
 
@@ -613,6 +623,8 @@ The guns in your hands are drawn with real depth and per-pixel lighting: machine
 
 ## Audio
 
+A lethal hit adds a short low thump just after the contact tick. Head hits keep their higher tick in both HUD modes.
+
 Enemy riflemen, machine gunners and snipers each use their own recorded gunshot set.
 
 Audio is positional: stereo pan from the bearing, distance falloff, softer from behind. **The mix makes room:** your own shots and blasts near you push the rain down for a moment, a soldier's callout nearby dips the gunfire so his words carry, and when many sounds start at once (a heavy firefight) each new one is turned down a little so the mix does not clip. A sound in the next room with an open door or gap between is not muffled: it comes round through the doorway, clear, a little quieter for the longer way, and heard from the doorway's direction (if that way is no more than one and a half times the straight distance). Sound through walls and closed doors plays a **low-pass filtered copy** of the sample, so it really sounds muffled.
@@ -680,7 +692,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.40.1
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

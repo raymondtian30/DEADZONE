@@ -3,6 +3,21 @@
 #include "ui/Menus.h"
 #include "platform/GameLaunch.h"
 
+TEST(the_map_briefing_follows_selection_and_conditions) {
+    MainMenu menu;
+    CHECK(menu.briefingLines().front() == "RANDOM DEPLOYMENT");
+    menu.previewMap(4, {env::NIGHT, env::CLEAR});
+    const auto operation = menu.briefingLines();
+    CHECK(operation.size() == 6);
+    CHECK(operation.front().find("IN SECTION GARRISONS") != std::string::npos);
+    CHECK(operation[1].find("1. ") == 0 && operation[3].find("3. ") == 0);
+    CHECK(operation.back() == "Visibility is reduced.");
+    menu.previewMap(1, {env::DAY, env::RAIN});
+    const auto roam = menu.briefingLines();
+    CHECK(roam.front() == "FREE ROAM");
+    CHECK(roam.back() == "Rain masks movement noise.");
+}
+
 TEST(the_kit_summary_never_covers_a_gun_list) {
     CHECK(!MainMenu::kitStripCoversGunList());
 }

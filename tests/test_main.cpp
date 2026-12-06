@@ -104,6 +104,52 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // SOUND MODEL
 // ============================================================
 
+TEST(dense_fog_blends_the_sky_most_at_the_horizon) {
+    w3d::View v;
+    worldsky::Params p = worldsky::fromView(v);
+    for (int i = 0; i < 3; ++i) {
+        p.top[i] = p.horizon[i] = 1;
+        p.fog[i] = p.sunCol[i] = 0;
+    }
+    p.sunDisc = p.stars = 0;
+    float horizon[3], overhead[3];
+    worldsky::colour(p, {1, 0, 0}, horizon);
+    CHECK(horizon[0] > 0.99f);
+    p.fogDensity = 0.00057f;
+    worldsky::colour(p, {1, 0, 0}, horizon);
+    worldsky::colour(p, {0, 1, 0}, overhead);
+    CHECK(horizon[0] < 0.1f);
+    CHECK(overhead[0] > horizon[0] && overhead[0] < 0.5f);
+}
+
+TEST(successive_damage_does_not_restart_the_player_grunt) {
+    GameTest t(0, 1, false, true);
+    t.hurt(0, 0, false);
+    CHECK(t.painCooldown() == 0);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+    t.run(0.25);
+    const double remaining = t.painCooldown();
+    t.hurt(10, 0, false);
+    CHECK(remaining > 0 && remaining < 1.5 && t.painCooldown() == remaining);
+    t.run(2);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+}
+
+TEST(lethal_contacts_add_one_delayed_low_cue_to_the_contact_tick) {
+    GameTest t(0, 1, false, true);
+    const int before = t.audio.toneRequests();
+    t.hitSoundFor(false);
+    t.hitSoundFor(true);
+    CHECK(t.audio.toneRequests() == before);
+    t.hitSoundFor(false, true);
+    CHECK(t.audio.toneRequests() == before + 1);
+    t.hitSoundFor(true, true);
+    CHECK(t.audio.toneRequests() == before + 2);
+    CHECK(t.hitMarkerHead());
+}
+
 TEST(held_input_uses_current_movement_and_alternate_fire_bindings) {
     settings::Settings settings;
     settings.rebind(settings::ACT_FORWARD, 'Z');
@@ -7295,6 +7341,18 @@ TEST(the_third_person_camera_swings_freely_with_empty_hands_and_drifts_back_with
 
 // ---- stages ----
 
+TEST(insertion_identifies_free_roam_and_the_first_operation_section) {
+    GameTest roam(0);
+    CHECK(roam.game.insertionObjective().find("FREE ROAM") != std::string::npos);
+    roam.game.changeEnvironment({99, 99});
+    CHECK(roam.envNow().time >= 0 && roam.envNow().time < env::TIME_COUNT);
+    CHECK(roam.envNow().weather >= 0 && roam.envNow().weather < env::WEATHER_COUNT);
+    GameTest operation(4, 3);
+    Rng r(3);
+    const auto layout = MapGenerator::generate(r, 4);
+    CHECK(operation.game.insertionObjective().find(layout.stages.front().title) != std::string::npos);
+}
+
 TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
     for (int layout = 4; layout <= 7; layout++) {   // HARBOR, ESTATE, REFINERY, BORDER (COMPLEX, 8, is standard size)
         GameTest t(layout, 3, true);
@@ -10161,10 +10219,17 @@ TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     if (actors.size() != 2) return;
     CHECK(actors[0].alpha == 1.0f && actors[1].alpha == 1.0f);
     const std::array<float, 18> plain = actors[0].colors;
+    // When enemy.flash > 0, the skin color should be tinted white (indices 15,16,17 = RGB of skin)
     t.enemy(0).flash = 0.1;
     actors = t.syncSoldiersInto(mesh);
-    CHECK(std::equal(plain.begin(), plain.end(), actors[0].colors.begin()));   // a hit jerks him, no white flash (#137)
+    CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);  // skin goes white
+    // Other colors (uniform, pants, vest, helmet, gear) should be unchanged
+    for (int i = 0; i < 15; ++i) {
+        CHECK(actors[0].colors[i] == plain[i]);
+    }
     t.enemy(0).flash = 0;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(std::equal(plain.begin(), plain.end(), actors[0].colors.begin()));   // back to normal
     t.kill(1);
     Enemy& body = t.enemy(1);
     body.deathT = 1;
