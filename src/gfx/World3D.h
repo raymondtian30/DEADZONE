@@ -66,6 +66,9 @@ struct MeshData {
     // wobbles in and out by up to `wobble` of the radius (phase moves it). Drawn in the veil pass.
     void veilDisc(float cx, float cy, float z, float r, int n, uint32_t rgb, uint8_t alpha, float wobble = 0,
                   float phase = 0);
+    // A soft round dot (a dust mote) centred at c in the plane of `right` and `up` (unit vectors), radius r: `alpha`
+    // at the middle fading to nothing at the rim. Drawn in the veil pass.
+    void veilSpeck(const float* c, const float* right, const float* up, float r, uint32_t rgb, uint8_t alpha);
     // Cylinder lying along x or y (wheels).
     void wheel(float cx, float cy, float cz, float r, float halfWidth, bool alongX, int n, uint32_t rgb, Mat m);
     // One flat quad, corners in order, with its normal.

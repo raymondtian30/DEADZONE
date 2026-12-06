@@ -61,6 +61,7 @@
 #include "platform/ogre/AxisFixture.h"
 #include "platform/ogre/WorldGroups.h"
 #include "platform/ogre/FirstPerson.h"
+#include "core/DustMotes.h"
 #include "gfx/FloorPaint.h"
 #include "gfx/ProceduralMaterial.h"
 #include "platform/ogre/MaterialImages.h"
@@ -8857,6 +8858,46 @@ TEST(mist_is_drawn_as_soft_layers_only_when_it_is_out) {
     CHECK(t.veilVerts() == 0);
     t.setEnv(env::NIGHT, env::CLEAR);
     CHECK(t.veilVerts() >= 4 * 41);
+}
+
+// #187: dust motes hang only in a lamp's beam, near the eye but not on it, as soft dots tinted by the room light.
+TEST(dust_motes_show_only_inside_a_lamps_beam_and_a_few_metres_away) {
+    CHECK(dust::cover(60, dust::coneRadius(60) + 1, 300, 150) == 0);   // beside the beam
+    CHECK(dust::cover(60, 0, 300, 150) > 0.5);                          // on its axis
+    CHECK(dust::cover(60, 0, 300, bal::DUST_FAR_FADE + 1) == 0);        // beyond about 6 m
+    CHECK(dust::cover(60, 0, 300, 20) == 0);                            // right in front of the eye
+    CHECK(dust::cover(-5, 0, 300, 150) == 0);                           // above the fixture
+    CHECK(dust::cover(20, 0, 300, 150) > dust::cover(120, 0, 300, 150)); // brightest near the lamp
+
+    auto motes = [](env::Time time, double lampX, double& red) {
+        GameTest t;
+        t.setMap({});
+        t.placePlayer(1000, 1000, 0);
+        t.setEnv(time, env::CLEAR);
+        t.setCeilingLamp(lampX, 1000, 260);
+        const w3d::MeshData m = t.atmosphere();
+        int centres = 0, rims = 0;
+        red = 0;
+        for (const w3d::Vert& v : m.v) {
+            if (v.a == 0) {
+                ++rims;
+                continue;
+            }
+            ++centres;
+            red = std::max(red, double(v.r));
+            const double below = (cfg::WALL_WORLD_HEIGHT - 14) - v.z;
+            CHECK_MSG(below > 0 && std::hypot(v.x - lampX, v.y - 1000) <= dust::coneRadius(below) + 4, "mote at %.0f %.0f %.0f", v.x, v.y, v.z);
+            CHECK(std::hypot(v.x - 1000, v.y - 1000) <= bal::DUST_FAR_FADE);
+            CHECK(v.a <= bal::DUST_ALPHA && v.glow == 0);
+        }
+        CHECK(rims == centres * 6);   // a soft round dot: the rim fades to nothing
+        return centres;
+    };
+    double dayRed = 0, nightRed = 0, farRed = 0;
+    CHECK(motes(env::DAY, 1150, dayRed) > 0);
+    CHECK(motes(env::NIGHT, 1150, nightRed) > 0);
+    CHECK(nightRed < dayRed && dayRed < 240);    // never pure white, dimmer at night
+    CHECK(motes(env::DAY, 1700, farRed) == 0);   // a lamp across the hall: none
 }
 
 TEST(a_soldier_looking_through_mist_is_slower_to_spot_you) {

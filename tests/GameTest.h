@@ -1190,6 +1190,13 @@ struct GameTest {
         }
         return n;
     }
+    w3d::MeshData atmosphere() {
+        w3d::MeshData m;
+        game.addAtmosphere(m);
+        return m;
+    }
+    // One working ceiling lamp (and no others), `radius` its reach.
+    void setCeilingLamp(double x, double y, double radius) { game.lights = {{x, y, radius, false, -1, false}}; }
     size_t veilVerts() {
         w3d::MeshData m;
         game.addAtmosphere(m);
