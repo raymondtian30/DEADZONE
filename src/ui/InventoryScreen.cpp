@@ -4,8 +4,10 @@
 #include <cstdio>
 
 #include "core/Config.h"
+#include "core/Settings.h"
 #include "gfx/Canvas.h"
 #include "ui/MenuInput.h"
+#include "ui/Menus.h"
 #ifdef DEADZONE_METAL_CANVAS
 using namespace menuInput;
 #endif
@@ -214,7 +216,7 @@ InventoryScreen::Result InventoryScreen::update(Bag& bag, bool closeKey) {
     return res;
 }
 
-void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
+void InventoryScreen::draw(Canvas& g, const Bag& bag, const settings::Settings& keys) const {
     const Vector2 m = GetMousePosition();
     g.setColor(RGBA(0, 0, 0, 170));
     g.fillRect(0, 0, WIDTH, HEIGHT);
@@ -347,10 +349,10 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
         g.setColor(RGBA(255, 255, 255, 150));
         g.drawString("+" + std::to_string(inv::utilInBag(bag) - kUtilPerRow * kUtilRows) + " MORE", kColX[0] + 330, kUtilY - 8);
     }
-    // The belt: three single-item slots (the 4 key cycles through them in the mission).
+    // The belt: three single-item slots (the utility key cycles through them in the mission).
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 150));
-    g.drawString("BELT  (KEY 4 CYCLES, DRAG A UTILITY HERE)", kColX[1], kBeltY - 8);
+    g.drawString("BELT  (KEY " + keyName(keys.keys[settings::ACT_UTIL1]) + " CYCLES, DRAG A UTILITY HERE)", kColX[1], kBeltY - 8);
     for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
         const Ref r{Kind::Equip, 0, i};
         const Rect t = tileRect(r);
@@ -401,7 +403,8 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
     g.drawString(notice_, kPanelX + 30, kPanelY + kPanelH - 36);
     g.setFont(12, false);
     g.setColor(RGBA(255, 255, 255, 110));
-    g.drawString("G OR ESC TO CLOSE.  THE MISSION IS PAUSED WHILE THE PACK IS OPEN.", kPanelX + 30, kPanelY + kPanelH - 14);
+    g.drawString(keyName(keys.keys[settings::ACT_INVENTORY]) + " OR ESC TO CLOSE.  THE MISSION IS PAUSED WHILE THE PACK IS OPEN.",
+                 kPanelX + 30, kPanelY + kPanelH - 14);
 
     // The dragged item follows the cursor.
     if (dragging_ && inv::valid(bag, drag_)) {
