@@ -906,6 +906,10 @@ struct GameTest {
     void breakLight(size_t i) { game.breakLight(static_cast<int>(i)); }
     float hp(size_t i) { return game.wallHp[i]; }
     float wallH(size_t i) { return game.wallHeight[i]; }
+    WallMat wallMatOf(size_t i) { return game.wallMat[i]; }
+    uint8_t wallTintOf(size_t i) { return game.wallTint[i]; }
+    int outdoorFace(size_t i) { return game.outdoorFace(i); }
+    ZoneType zoneAt(double x, double y) { return game.zoneAt(x, y); }
     bool navWalkable(double x, double y) { return game.nav.walkableAt(x, y); }
     // Every wall added by setMap() (all but the four border walls) gets this material.
     void setMaterial(WallMat m) {

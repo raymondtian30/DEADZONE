@@ -663,6 +663,52 @@ struct Game::WallMeshBuilder {
         }
     }
 
+    // An outside wall's face toward the rooms (outFace: the side outdoorFace says is open air): a box on that face
+    // only, from a tenth of a unit inside the wall to `depth` proud of it.
+    static constexpr float kSkin = 0.3f;
+    void innerFace(int outFace, float a0, float a1, float z0, float z1, uint32_t rgb, w3d::Mat mat, float depth) const {
+        const float c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
+        const float lo = outFace > 0 ? c0 - depth : c1 - 0.1f, hi = outFace > 0 ? c0 + 0.1f : c1 + depth;
+        if (alongX) {
+            m.box(a0, lo, z0, a1, hi, z1, rgb, mat);
+        } else {
+            m.box(lo, a0, z0, hi, a1, z1, rgb, mat);
+        }
+    }
+
+    // The indoor skin of an outside wall, up to the ceiling and cut round the windows: painted plaster in a room
+    // (returns 1), or the wall's own material a shade darker in a warehouse hall (returns 2).
+    int appendInnerSkin(int outFace, uint32_t rgb, w3d::Mat mat) const {
+        using namespace w3d;
+        const float across = outFace > 0 ? (alongX ? y0 : x0) - 24 : (alongX ? y1 : x1) + 24;
+        const float mid = (A0 + A1) * 0.5f;
+        const bool hall = game.zoneAt(alongX ? mid : across, alongX ? across : mid) == ZoneType::Warehouse;
+        static const uint32_t kPaints[] = {0xebe6dc, 0xe4e6e2, 0xece3d2, 0xe2e6dc};   // off-white, grey, cream, sage
+        const uint32_t c = hall ? shade32(rgb, 0.8f) : kPaints[(tint & kTintLook) % 4];
+        const Mat mt = hall ? mat : kPlaster;
+        const float zTop = std::min(top, kH);
+        float cursor = A0;
+        if (game.isWindowWall(idx)) {
+            const float zLow = static_cast<float>((1.0 - windows::kBottom) * kH);
+            const float zHigh = static_cast<float>((1.0 - windows::kTop) * kH);
+            const float W = static_cast<float>(windows::kWidth);
+            const windows::Row row = game.windowRow(idx);
+            for (int k = 0; k < row.count; k++) {
+                if (!row.has(k)) continue;
+                const float start = static_cast<float>(row.windowStart(k));
+                const float ws = std::max(A0, start), we = std::min(A1, start + W);
+                if (ws - cursor > 0.25f) innerFace(outFace, cursor, ws, 0, zTop, c, mt, kSkin);
+                if (we - ws > 0.25f) {
+                    innerFace(outFace, ws, we, 0, zLow, c, mt, kSkin);
+                    innerFace(outFace, ws, we, zHigh, zTop, c, mt, kSkin);
+                }
+                cursor = std::max(cursor, we);
+            }
+        }
+        if (A1 - cursor > 0.25f) innerFace(outFace, cursor, A1, 0, zTop, c, mt, kSkin);
+        return hall ? 2 : 1;
+    }
+
     void appendPerimeter() const {
         using namespace w3d;
         // Weathered chain-link panels rise above the low compound wall on the field approach.
@@ -770,27 +816,33 @@ struct Game::WallMeshBuilder {
         if (full && !(tint & kTintStep)) {
             seg(A0, A1, top - 5, top, game.wallMat[i] == WallMat::Plaster ? 0xf2efe8 : 0xcfc6b4, kConcrete, 2);   // coping
         }
+        // Exterior walls are plastered and painted inside: a thin skin over the face toward the rooms, cut round the
+        // windows, so a room is not lined in street brick (a warehouse hall keeps its bare wall, a shade darker).
+        const int outFace = full && !(tint & kTintStep) ? game.outdoorFace(i) : 0;
+        const int skin = outFace != 0 ? appendInnerSkin(outFace, rgb, mat) : 0;   // 1 plaster, 2 bare
         // Skirting along the foot of a wall and, on plaster, a few notices and a picture rail: rooms less bare.
         if (full && !(tint & kTintStep) && (A1 - A0) > 24) {
             seg(A0, A1, 0, 5, game.wallMat[i] == WallMat::Brick ? 0x6a4a3c : 0x7a7870, kConcrete, 0.6f);
-            if (game.wallMat[i] == WallMat::Plaster && !game.isWindowWall(idx) && game.outdoorFace(i) == 0) {   // (room dressing: not on a facade)
-                seg(A0, A1, top - 12, top - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
-                seg(A0, A1, top - 4, top, 0xebe7df, kPlaster, 1.4f);            // crown moulding
-                seg(A0, A1, top - 5.2f, top - 4, 0xd8d3c8, kPlaster, 0.8f);
+            // Room dressing (picture rail, crown moulding, sockets, a switch, notices): on both faces of a plaster
+            // partition, and on the plastered inner face of an outside wall. Never on a facade or round windows.
+            auto dress = [&](auto put, float tp) {
+                put(A0, A1, tp - 12, tp - 10.5f, 0xcfc8b8, kPlaster, 0.5f);   // picture rail
+                put(A0, A1, tp - 4, tp, 0xebe7df, kPlaster, 1.4f);            // crown moulding
+                put(A0, A1, tp - 5.2f, tp - 4, 0xd8d3c8, kPlaster, 0.8f);
                 // Power sockets low on the wall, a light switch near each end.
                 {
                     const float len0 = A1 - A0;
                     const int sockets = static_cast<int>(len0 / 130);
                     for (int k = 0; k < sockets; k++) {
                         const float at = A0 + len0 * (k + 0.5f) / std::max(1, sockets);
-                        seg(at - 2.4f, at + 2.4f, 9, 13.5f, 0xf2f0ea, kPlastic, 0.45f);
-                        seg(at - 1.6f, at - 0.9f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
-                        seg(at + 0.9f, at + 1.6f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
+                        put(at - 2.4f, at + 2.4f, 9, 13.5f, 0xf2f0ea, kPlastic, 0.45f);
+                        put(at - 1.6f, at - 0.9f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
+                        put(at + 0.9f, at + 1.6f, 10.6f, 11.9f, 0x3a3a3a, kPlastic, 0.55f);
                     }
                     if (len0 > 60) {
                         const float sw = (hash2(idx, 29) & 1) ? A0 + 12 : A1 - 12;
-                        seg(sw - 2, sw + 2, top * 0.55f, top * 0.55f + 5, 0xf2f0ea, kPlastic, 0.45f);
-                        seg(sw - 0.7f, sw + 0.7f, top * 0.55f + 1.4f, top * 0.55f + 3.6f, 0xd8d6d0, kPlastic, 0.6f);
+                        put(sw - 2, sw + 2, tp * 0.55f, tp * 0.55f + 5, 0xf2f0ea, kPlastic, 0.45f);
+                        put(sw - 0.7f, sw + 0.7f, tp * 0.55f + 1.4f, tp * 0.55f + 3.6f, 0xd8d6d0, kPlastic, 0.6f);
                     }
                 }
                 const float len = A1 - A0;
@@ -804,12 +856,20 @@ struct Game::WallMeshBuilder {
                     }
                     const float at = A0 + len * (k + 0.5f) / count + static_cast<float>((hq >> 4) & 15) - 7;
                     const float pw = 9 + static_cast<float>((hq >> 8) & 7), ph = 13 + static_cast<float>((hq >> 12) & 7);
-                    const float pz = top * 0.42f + static_cast<float>((hp >> (k * 3)) & 7);
-                    seg(at - pw / 2 - 0.8f, at + pw / 2 + 0.8f, pz - 0.8f, pz + ph + 0.8f, 0x2e2a26, kPlastic, 0.35f);   // frame
-                    seg(at - pw / 2, at + pw / 2, pz, pz + ph, kPoster[(hq >> 16) % 5], kPlastic, 0.55f);
-                    seg(at - pw / 2 + 2, at + pw / 2 - 2, pz + ph * 0.5f, pz + ph - 2, 0xf0ece0, kPlastic, 0.7f);
+                    const float pz = tp * 0.42f + static_cast<float>((hp >> (k * 3)) & 7);
+                    put(at - pw / 2 - 0.8f, at + pw / 2 + 0.8f, pz - 0.8f, pz + ph + 0.8f, 0x2e2a26, kPlastic, 0.35f);   // frame
+                    put(at - pw / 2, at + pw / 2, pz, pz + ph, kPoster[(hq >> 16) % 5], kPlastic, 0.55f);
+                    put(at - pw / 2 + 2, at + pw / 2 - 2, pz + ph * 0.5f, pz + ph - 2, 0xf0ece0, kPlastic, 0.7f);
                 }
+            };
+            if (game.wallMat[i] == WallMat::Plaster && outFace == 0 && !game.isWindowWall(idx)) {
+                dress([&](float a0, float a1, float z0, float z1, uint32_t c, Mat mt, float grow) { seg(a0, a1, z0, z1, c, mt, grow); }, top);
+            } else if (skin == 1 && !game.isWindowWall(idx)) {
+                dress([&](float a0, float a1, float z0, float z1, uint32_t c, Mat mt, float grow) {
+                    innerFace(outFace, a0, a1, z0, z1, c, mt, kSkin + grow);
+                }, std::min(top, kH));
             }
+            if (skin == 1) innerFace(outFace, A0, A1, 0, 5, 0x7a7870, kConcrete, kSkin + 0.7f);   // indoor skirting
         }
     }
 
