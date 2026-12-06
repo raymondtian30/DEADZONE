@@ -6,6 +6,7 @@
 #include "game/RayMath.h"
 #include "core/Pack.h"
 #include "core/Mirror.h"
+#include "effects/Blast.h"
 #include "world/Materials.h"
 
 namespace {
@@ -159,9 +160,30 @@ void Game::updateDoorInteraction(double dt) {
     }
     Door& d = doors[door];
     if (d.sealed) {
-        if (!interactLatch) {
+        // The section's own gate, from inside: its lock can be overridden while the alarm is down (#99). Slow, quiet.
+        const int stage = curLevel == 0 ? gateStage(door) : -1;
+        if (stage < 0 || raid_) {
+            if (!interactLatch) {
+                interactLatch = true;
+                shootMsg(stage >= 0 ? "LOCKED DOWN BY THE ALARM  -  CLEAR THIS AREA" : "SEALED  -  CLEAR THIS AREA FIRST");
+            }
+            pickDoor = -1;
+            pickProgress = 0;
+            return;
+        }
+        pickDoor = door;
+        const double before = pickProgress;
+        pickProgress = std::min(1.0, pickProgress + dt / bal::GATE_OVERRIDE_TIME);
+        if (static_cast<int>(before * 12) != static_cast<int>(pickProgress * 12)) {
+            lockSound(false);
+            playerNoise(bal::NOISE_LOCKPICK, sound::Category::Door, "GATE OVERRIDE");
+        }
+        if (pickProgress >= 1.0) {
             interactLatch = true;
-            shootMsg("SEALED  -  CLEAR THIS AREA FIRST");
+            pickDoor = -1;
+            pickProgress = 0;
+            lockSound(true);
+            completeStage(stage, true);   // unsealed and unlocked; its soldiers stay where they are
         }
         return;
     }
@@ -418,7 +440,7 @@ void Game::shootOne() {
         // swept from here, so glass a hand's width in front is met at its face (8 units on it started inside the wall,
         // and up against a window at an angle the glass was looked for on the frame).
         Bullet bullet(bx0, by0, angle);
-        bullet.damage = wd.damage * (suppressedNow() ? 0.85 : 1.0);
+        bullet.damage = wd.damage * (suppressedNow() ? bal::SUPPRESSOR_DAMAGE : 1.0);
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
         if (pellet == 0) {
@@ -560,9 +582,9 @@ void Game::strikeMelee() {
             e.stun = std::max(e.stun, md.stun);
             e.burstLeft = 0;
         }
-        hitSound();
         hitMarkerT = 0.22;
         hitMarkerKill = e.dead;
+        hitSound(false, hitMarkerKill);
         createHitParticles(e.x, e.y);
         hit = true;
     }
@@ -899,6 +921,11 @@ bool Game::tryMantle() {
 }
 
 void Game::jump() {
+    if (crouchLatch_) {
+        crouchLatch_ = false;   // TOGGLE crouch: the jump key stands you up (#74)
+        input.crouch = false;
+        return;
+    }
     if (player.health <= 0 || player.jumpH > supportAt(player.x, player.y, 22) + 1e-6 || player.jumpV > 0
             || player.crouched || jumpCooldownT_ > 0) {
         return;
@@ -982,7 +1009,9 @@ void Game::startReload() {
         // (A bolt gun not yet cycled after its shot counts as empty: the bolt has to be worked.)
         player.reloadEmpty = closedBolt() ? !roundChambered() : player.mag[player.weapon] == 0;
         player.reloadTotal = wd.reloadTime * (player.reloadEmpty ? bal::RELOAD_EMPTY_MUL : 1.0);
-        reloadSound();
+        reloadStage = 0;
+        reloadEvents = 0;
+        reloadSound();   // (nothing here when the staged set is there: updateReloadSounds plays it)
     }
 }
 
@@ -1106,6 +1135,7 @@ void Game::updateReload(double dt) {
         }
         return;
     }
+    updateReloadSounds();
     if (!player.reloadCommitted && player.reloadT >= bal::RELOAD_COMMIT * player.reloadTotal) {
         // The new magazine is home: swap it in now (the rounds left in the old one go back into the spares).
         // From here a cancel keeps the full magazine; only the rack is skipped.
@@ -1123,11 +1153,16 @@ void Game::updateReload(double dt) {
     player.reloading = false;
     player.reloadT = 0;
     player.reloadCommitted = false;
+    reloadVoice_ = {};   // finished: the clip's tail plays out
     boltOwed[player.weapon] = false;   // a bolt gun's reload ends with the bolt worked (the rack chambers a round)
 }
 
 // Every interrupt of a reload ends it here. A magazine already seated (past bal::RELOAD_COMMIT) stays in the gun.
 void Game::cancelReload() {
+    if (player.reloading) {
+        audio.stop(reloadVoice_);   // the clip stops with the reload: no magazine seats or bolt slams after it (#96)
+    }
+    reloadVoice_ = {};
     player.reloading = false;
     player.reloadT = 0;
     player.reloadCommitted = false;
@@ -1224,7 +1259,6 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
                 continue;
             }
             const bool head = rel > 0.74;
-            hitSound(head);
             createHitParticles(walker.x, walker.y, hAt);   // (a body: no wall flash, #123)
             shotsHit++;
             hitMarkerT = 0.22;
@@ -1244,6 +1278,7 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
                 killEnemy(enemies.back(), head);
                 hitMarkerKill = true;
             }
+            hitSound(head, hitMarkerKill);
             return true;
         }
     }
@@ -1285,7 +1320,18 @@ void Game::leaveStreak(const Bullet& b) {
     s.h = b.height01;
     s.angle = b.angle;
     s.len = streakLength(b, s.x, s.y, s.fromGun);
-    s.tailH = s.fromGun ? b.oh : b.height01 - b.vVel * (s.len / std::max(1.0, b.speed));
+    if (s.fromGun) {
+        s.tailH = b.oh;
+    } else {
+        const double t = s.len / std::max(1.0, b.speed);
+        const double avg_vVel = b.vVel + 0.5 * cfg::BULLET_DROP * t;
+        s.tailH = b.height01 - avg_vVel * t;
+        const double tailFlown = flown - back - s.len;
+        if (tailFlown < b.convDist) {
+            const double vConv_t = std::min(t, (b.convDist - tailFlown) / std::max(1.0, b.speed));
+            s.tailH -= b.vConv * vConv_t;
+        }
+    }
     s.alpha = b.trail;
     if (s.len > 4) {
         spentStreaks.push_back(s);
@@ -1327,6 +1373,7 @@ void Game::advance(double frameTime) {
 }
 
 void Game::updateGame(double dt) {
+    if (!levelPlayed_) playLocal(pick(sfx.radioStatic), 0.4);
     levelPlayed_ = true;
     const double frameDt = frameTime_ >= 0 ? frameTime_ : dt;   // the rendered frame's time (advance sub-steps it)
     lastDt_ = frameDt;
@@ -1357,6 +1404,9 @@ void Game::updateGame(double dt) {
         }
     }
     if (player.health <= 0) {
+        if (player.reloading) {
+            cancelReload();   // a dead man's reload stops, and its clip with it (#96)
+        }
         // Drop look input gathered while dead so the camera doesn't whip
         // around after a respawn (N).
         pendingLook = 0;
@@ -1383,10 +1433,13 @@ void Game::updateGame(double dt) {
 
     // Aiming turns as much slower as the picture is zoomed: the ratio of the tangents of the half views, from the view
     // actually shown (it blends hip to ADS and follows a scope's power step and the LPVO's setting) (#172).
-    double sensScale = std::tan(viewFov() / 2) / std::tan(FOV / 2);
+    // The hip turn speed is the same at any FIELD OF VIEW, and so is the aimed one (it follows the view relative to the
+    // 75 degree reference, as before #90): the reference blends from the chosen hip view to cfg::FOV as the sights come up.
+    const double hipRatio = std::tan(baseFov() / 2) / std::tan(FOV / 2);
+    double sensScale = std::tan(viewFov() / 2) / std::tan(FOV / 2) / (1.0 + (hipRatio - 1.0) * (1.0 - ads01));
     sensScale *= settings_.mouseSens * (1.0 + ads01 * (settings_.aimSens - 1.0));
     const double lookTurn = look * MOUSE_SENS * sensScale;
-    const double lookPitch = (settings_.invertY ? pitchMove : -pitchMove) * MOUSE_Y_SENS * sensScale;
+    const double lookPitch = (settings_.invertY ? pitchMove : -pitchMove) * MOUSE_SENS * settings_.verticalSens * sensScale;
     player.angle += lookTurn;
     player.pitch += lookPitch;
     // What you did with the mouse is yours: pulling down against the climb (or choosing a new aim) uses up the
@@ -1412,7 +1465,8 @@ void Game::updateGame(double dt) {
             && !input.aimHeld   // holding aim wins over Shift (the B toggle is dropped by sprinting instead, below)
             && input.forward && !input.back   // forward only (W+A / W+D diagonals too), never backwards or sideways
             && !input.fireHeld;   // pulling the trigger ends the sprint (the gun then comes up: sprintRecoverT)
-    breathHeld = scopedSniper && input.sprint && breathLeft > 0;
+    // (the sprint key as held, even with sprint on TOGGLE: holding the breath is always hold-to-use, #74)
+    breathHeld = scopedSniper && rawInput_.sprint && breathLeft > 0;
     breathLeft = std::max(0.0, std::min(3.0, breathLeft + (breathHeld ? -dt : dt * 0.6)));
     if (breathLeft <= 0) {
         breathHeld = false;
@@ -2314,7 +2368,11 @@ void Game::updateGrenades(double dt) {
         }
         Grenade gr = g0;
         grenades.erase(grenades.begin() + static_cast<std::ptrdiff_t>(i));
-        if (gr.kind == loadout::UTIL_FRAG) {
+        if (gr.kind == loadout::UTIL_FRAG && gr.enemy) {
+            enemyBlast_ = true;   // (a soldier's: the men it kills are nobody's kill)
+            explode(gr.x, gr.y, "KILLED BY AN ENEMY GRENADE");
+            enemyBlast_ = false;
+        } else if (gr.kind == loadout::UTIL_FRAG) {
             explode(gr.x, gr.y);
         } else if (gr.kind == loadout::UTIL_FLASH) {
             flashbangAt(gr.x, gr.y);
@@ -2522,7 +2580,9 @@ void Game::particlesFlash(double x, double y) {
 // A visible fireball and smoke column where something blew up, and the screen shakes in proportion to how
 // close it was.
 void Game::addBlastEffect(double x, double y, double size) {
-    fireballs.push_back({x, y, 0.0, size});
+    // Each blast gets its own scatter of puffs: a seed from where it is and how many have gone off.
+    blastSeed_ = blastSeed_ * 1664525u + 1013904223u + static_cast<uint32_t>(x * 7 + y * 13);
+    fireballs.push_back({x, y, 0.0, size, blastSeed_});
     // The camera is jolted by how close it was, less through walls, not at all from another floor (#148).
     const double pd = std::hypot(player.x - x, player.y - y);
     if (!offFloorSim) {
@@ -2669,7 +2729,7 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
     }
 }
 
-void Game::explode(double x, double y) {
+void Game::explode(double x, double y, const char* cause) {
     addBlastEffect(x, y, 1.0);
     explosionSound(x, y);
     emitSound(x, y, bal::NOISE_EXPLOSION, sound::Category::Explosion, -1, 1.2);
@@ -2684,7 +2744,7 @@ void Game::explode(double x, double y) {
         p.height01 = 0.12 + offFloorRise();   // (gone off on another floor: drawn at its height from yours)
         particles.push_back(p);
     }
-    blast(x, y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE, "BLOWN UP BY YOUR OWN GRENADE");
+    blast(x, y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE, cause);
     const double pd = std::hypot(player.x - x, player.y - y);
     recoil = std::min(14.0, recoil + 10 * std::max(0.0, 1 - pd / 1500));
     recoilPitch = std::min(0.05, recoilPitch + 0.03 * std::max(0.0, 1 - pd / 1500));
@@ -3176,9 +3236,9 @@ void Game::updateProjectiles(double dt) {
                 const double rh = sky0 + (bullet.skyH - sky0) * rAlong;
                 if (rh > 1.05 || los(bullet.px, bullet.py, rx, ry, std::max(0.05, std::min(0.95, rh)))) {
                     const bool head = rZ > 0.85;
-                    hitSound(head);
                     createHitParticles(rx, ry, rh);   // (no wall flash or ring on a body, #123)
                     hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
+                    hitSound(head, hitMarkerKill);
                     hitMarkerT = 0.22;
                     shotsHit++;
                     continue;
@@ -3189,9 +3249,9 @@ void Game::updateProjectiles(double dt) {
             const double hz = sky0 + (bullet.skyH - sky0) * std::max(0.0, along);
             if (along >= 0 && (hz > 1.05 || los(bullet.px, bullet.py, hx, hy, std::max(0.05, std::min(0.95, hz))))) {
                 damageHeli(bullet.damage);
-                hitSound();
                 hitMarkerT = 0.22;
                 hitMarkerKill = !heli_.flying();
+                hitSound(false, hitMarkerKill);
                 shotsHit++;
                 Particle spark(hx, hy, (rand.nextDouble() - 0.5) * 120, (rand.nextDouble() - 0.5) * 120, 0.25,
                                RGBA(255, 220, 150), 3);
@@ -3283,6 +3343,7 @@ void Game::updateProjectiles(double dt) {
                 Impact holeImpact(hole.x, hole.y);
                 holeImpact.height01 = hole.h01;
                 impacts.push_back(holeImpact);
+                impactSound(hole.x, hole.y, impactMatAt(hole.wall, hole.x, hole.y));
                 bullet.flashed = true;
             }
             addBulletHole(hole.x, hole.y, hole.h01, hole.wall);
@@ -3326,12 +3387,12 @@ void Game::updateProjectiles(double dt) {
                         && lineHits(probe, enemy)
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
                     const bool head = headshotY(bulletScreenY, enemyDistance, -ez, tall);
-                    hitSound(head);
                     createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
                     damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
                     shotsHit++;
                     hitMarkerT = 0.22;
                     hitMarkerKill = enemy.dead;
+                    hitSound(head, hitMarkerKill);
                     hit = true;
                     break;
                 }
@@ -3440,11 +3501,13 @@ void Game::updateProjectiles(double dt) {
             }
             if (bullet.height01 >= 1.0 && !outdoor(zoneAt(bullet.x, bullet.y))) {
                 createWallDebris(bullet.x, bullet.y, 1.0, -1, bullet.angle + kPi);
+                impactSound(bullet.x, bullet.y, ImpactMat::Concrete);
                 continue;   // into the ceiling
             }
         }
         if (!hit && !path.stopped && strikesFloor) {
             addGroundDivot(bullet.x, bullet.y, ground);
+            impactSound(bullet.x, bullet.y, impactMatAt(-1, bullet.x, bullet.y));
             continue;
         }
         if (!hit && path.stopped) {
@@ -3452,6 +3515,7 @@ void Game::updateProjectiles(double dt) {
                 Impact wallImpact(bullet.x, bullet.y);
                 wallImpact.height01 = bullet.height01;
                 impacts.push_back(wallImpact);
+                impactSound(bullet.x, bullet.y, impactMatAt(path.stopWall, bullet.x, bullet.y));
             }
             addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
             createWallDebris(bullet.x, bullet.y, bullet.height01, path.stopWall, bullet.angle + kPi);
@@ -3483,6 +3547,7 @@ void Game::updateProjectiles(double dt) {
             Impact dirt(bullet.x, bullet.y);
             dirt.height01 = 0.02;
             impacts.push_back(dirt);
+            impactSound(bullet.x, bullet.y, impactMatAt(-1, bullet.x, bullet.y));
             continue;
         }
         BulletPath path;
@@ -3559,6 +3624,7 @@ void Game::updateProjectiles(double dt) {
                 Impact holeImpact(hole.x, hole.y);
                 holeImpact.height01 = hole.h01;
                 impacts.push_back(holeImpact);
+                impactSound(hole.x, hole.y, impactMatAt(hole.wall, hole.x, hole.y));
                 bullet.flashed = true;
             }
             firstHole = false;
@@ -3615,6 +3681,7 @@ void Game::updateProjectiles(double dt) {
                 Impact wallImpact(bullet.x, bullet.y);
                 wallImpact.height01 = bullet.height01;
                 impacts.push_back(wallImpact);
+                impactSound(bullet.x, bullet.y, impactMatAt(path.stopWall, bullet.x, bullet.y));
             }
             addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
             createWallDebris(bullet.x, bullet.y, bullet.height01, path.stopWall, bullet.angle + kPi);
@@ -3832,7 +3899,7 @@ void Game::updateEffects(double dt) {
     for (Fireball& f : fireballs) {
         f.t += dt;
     }
-    fireballs.erase(std::remove_if(fireballs.begin(), fireballs.end(), [](const Fireball& f) { return f.t > 1.6; }),
+    fireballs.erase(std::remove_if(fireballs.begin(), fireballs.end(), [](const Fireball& f) { return f.t > blastfx::LIFE; }),
                     fireballs.end());
     trauma = std::max(0.0, trauma - dt * bal::TRAUMA_DECAY);
     if (trauma < 1e-3) {

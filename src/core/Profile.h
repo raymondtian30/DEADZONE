@@ -9,10 +9,26 @@
 #include "core/Cosmetics.h"
 #include "core/Progression.h"
 
+// A map's record at one difficulty (#101): how often it was won, the best grade, and the optional targets met
+// (extracted with no raid alarm, at night, in a storm). The best time is Profile::bestSeconds.
+struct MapRecord {
+    int wins = 0;
+    int bestGrade = prog::GRADE_COUNT;   // GRADE_COUNT: never won
+    bool ghost = false, night = false, storm = false;
+};
+// What recordWin changed, for the debrief.
+struct MapResult {
+    bool firstClear = false;   // the first win on this map at this difficulty
+    bool newBestTime = false, newBestGrade = false;   // a record there was beaten
+};
+
 // Everything that persists between sessions: money and what the player
 // owns and wears. Stored as a tiny text file.
 struct Profile {
     std::map<std::pair<std::string, int>, int> bestSeconds;
+    std::map<std::pair<std::string, int>, MapRecord> mapRecords;   // keyed like bestSeconds: map name, difficulty
+    // A mission won on `map` at difficulty `level`: updates bestSeconds and mapRecords.
+    MapResult recordWin(const std::string& map, int level, int seconds, int grade, bool ghost, bool night, bool storm);
     int money = 0;
     int xp = 0;                   // experience: every point scored adds to it (never below zero)
     int uniform = 0;

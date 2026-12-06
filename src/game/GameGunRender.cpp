@@ -176,7 +176,23 @@ void Game::drawTracers(Canvas& g) const {
     for (const Bullet& bullet : bullets) {
         bool fromGun = false;
         const double len = streakLength(bullet, bullet.x, bullet.y, fromGun);
-        const double tailH = fromGun ? bullet.oh : bullet.height01 - bullet.vVel * (len / std::max(1.0, bullet.speed));
+        // Compute tail height accurately: account for gravity and convergence climb over the streak length.
+        double tailH;
+        if (fromGun) {
+            tailH = bullet.oh;
+        } else {
+            const double t = len / std::max(1.0, bullet.speed);
+            // Average vertical velocity over the interval (gravity reduces vVel forward in time, so it was higher before)
+            const double avg_vVel = bullet.vVel + 0.5 * cfg::BULLET_DROP * t;
+            tailH = bullet.height01 - avg_vVel * t;
+            // Account for convergence climb (vConv) if it was active at the tail position
+            const double flown = std::hypot(bullet.x - bullet.ox, bullet.y - bullet.oy);
+            const double tailFlown = flown - len;
+            if (tailFlown < bullet.convDist) {
+                const double vConv_t = std::min(t, (bullet.convDist - tailFlown) / std::max(1.0, bullet.speed));
+                tailH -= bullet.vConv * vConv_t;
+            }
+        }
         drawStreak(g, bullet.x, bullet.y, bullet.height01, bullet.angle, len, tailH, fromGun, bullet.trail, barrel,
                    barrelKnown);
     }
