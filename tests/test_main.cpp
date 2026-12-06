@@ -14763,6 +14763,61 @@ TEST(the_mouse_wheel_cycles_weapons_and_can_be_rebound) {
     CHECK(!t.game.wheelZoomsNow());   // the rifle at the hip: the wheel is for weapons
 }
 
+// Keybinds survive an update that changes default keys: only keys still on the old default move (#79).
+TEST(an_update_keeps_the_players_own_keybinds_and_moves_only_untouched_defaults) {
+    using namespace settings;
+    const std::string path = "build/test_settings_upgrade.txt";
+    auto loadFile = [&](int version, std::initializer_list<std::pair<int, int>> custom) {
+        {
+            std::ofstream out(path);
+            out << "settings_version " << version << "\nmouse_sens 1.7\n";
+            for (int a = 0; a <= ACT_AIM_TOGGLE; a++) {
+                int k = defaultKeyIn(version, a);
+                for (const auto& c : custom) {
+                    if (c.first == a) k = c.second;
+                }
+                out << "key_" << a << " " << k << "\n";
+            }
+        }
+        Settings st;
+        CHECK(st.load(path));
+        std::remove(path.c_str());
+        return st;
+    };
+    // Version 5, untouched: every key is today's default, with no notice.
+    const Settings plain = loadFile(5, {});
+    CHECK(plain.upgraded && !plain.keysChanged && plain.mouseSens == 1.7);
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        CHECK_MSG(plain.keys[a] == defaultKey(a), "%s did not take today's default", actionName(a));
+    }
+    // Version 5 with crouch on Ctrl and melee on Alt: kept; the untouched utility key still moves from 3 to 4.
+    const Settings own = loadFile(5, {{ACT_CROUCH, 341}, {ACT_MELEE, 342}});
+    CHECK(own.keys[ACT_CROUCH] == 341 && own.keys[ACT_MELEE] == 342);
+    CHECK(own.keys[ACT_UTIL1] == '4' && own.keys[ACT_UTIL2] == kKeyNone);
+    CHECK(!own.keysChanged);
+    // Reload on 3 (swapped with the utility key): melee's new default 3 is taken, so melee is unbound and the
+    // menu shows the notice.
+    const Settings clash = loadFile(5, {{ACT_RELOAD, '3'}, {ACT_UTIL1, 'R'}});
+    CHECK(clash.keys[ACT_RELOAD] == '3' && clash.keys[ACT_UTIL1] == 'R');
+    CHECK(clash.keys[ACT_MELEE] == kKeyNone);
+    CHECK(clash.keysChanged);
+    // Version 4 had lean right on T and the aim toggle on E: both move, and a custom key stays.
+    const Settings v4 = loadFile(4, {{ACT_JUMP, 'Z'}});
+    CHECK(v4.keys[ACT_LEAN_RIGHT] == 'E' && v4.keys[ACT_AIM_TOGGLE] == 'B' && v4.keys[ACT_JUMP] == 'Z');
+    // Version 3 files are kept too; a current file is not "upgraded".
+    CHECK(loadFile(3, {{ACT_FORWARD, 'O'}}).keys[ACT_FORWARD] == 'O');
+    const Settings now = loadFile(kSettingsVersion, {});
+    CHECK(!now.upgraded && !now.keysChanged);
+    // No two actions share a key after any of these.
+    for (const Settings* st : {&plain, &own, &clash, &v4}) {
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            for (int b = a + 1; b < ACTION_COUNT; b++) {
+                CHECK(st->keys[a] == kKeyNone || st->keys[a] != st->keys[b]);
+            }
+        }
+    }
+}
+
 TEST(an_old_settings_file_never_leaves_two_actions_on_one_key) {
     const std::string path = "build/test_settings_magdup.txt";
     {

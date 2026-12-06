@@ -118,7 +118,7 @@ Also bound, but not in the table: **X** kick door (fast, loud, staggers whoever 
 
 **Slot bar.** Along the bottom of the screen a row of small boxes shows what is on each key: **1** primary (with its rounds), **2** secondary, **3** your melee weapon, **4** your utility belt (three little pips show the slots; the one in hand is bright) and **5** medkits. The one in your hands is lit.
 
-**Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from before the current version keeps its sensitivity, volume and comfort options but takes the new default keys (its old bindings used a different action list).
+**Settings migration.** `~/.fpsgame_settings.txt` carries a `settings_version`. A file from an older version keeps its sensitivity, volume and comfort options and your own keybinds: a key still on the old default moves to the new default, and a key you chose stays. If a new default is already one of your keys, that action is left unbound and the main menu says "SOME KEYBINDS CHANGED IN THIS UPDATE: CHECK SETTINGS > KEYBINDS" until you open the keybinds page. The file is saved again in the new format. Files from before settings version 3 used a different action list and start from the default keys.
 
 Holding aim during a reload raises the sights once the reload finishes.
 
@@ -692,7 +692,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.40.7
+version 12.40.8
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
