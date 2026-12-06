@@ -29,6 +29,10 @@ const char* smoothingName(int s);
 enum ColorBlind { CB_OFF = 0, CB_PROTANOPIA, CB_DEUTERANOPIA, CB_TRITANOPIA, CB_COUNT };
 const char* colorBlindName(int c);
 
+// Crouch, sprint, lean and aim: held down, or pressed once to switch on and again to switch off (#74).
+enum HoldMode { MODE_HOLD = 0, MODE_TOGGLE, MODE_COUNT };
+const char* holdModeName(int m);
+
 const char* flashColorName(int c);
 const char* lightningName(int l);
 RGBA flashColorRgb(int c);
@@ -53,8 +57,12 @@ constexpr int kWheelDown = kMouseBase + 101;
 // Bumped whenever default bindings change; older files are migrated on load (see Settings::load).
 constexpr int kSettingsVersion = 7;   // 7: the camera orbit is an action (middle mouse), the magnifier moves to I; 6: 3 equips the melee weapon, 4 cycles utilities, Z is free; 5: B toggles aiming, E leans right again (older files keep their other settings but get the new keys)
 
-// Key lists from this version on use today's action order (new actions only ever go on the end), so they are kept.
-constexpr int kKeysKeptSince = 6;
+// Key lists from this version on use today's action order (new actions only ever go on the end), so they are kept:
+// a key still on that version's default moves to today's default, a key the player chose stays (#79). Versions 1
+// and 2 had another action list and start from the defaults.
+constexpr int kKeysKeptSince = 3;
+// The default key of action `a` in a settings file of `version` (kKeysKeptSince .. kSettingsVersion).
+int defaultKeyIn(int version, int a);
 
 // double -> int without undefined behaviour: NaN gives lo, otherwise clamped into lo..hi before the cast.
 int toIntClamped(double v, int lo, int hi);
@@ -66,7 +74,12 @@ int defaultKey(int a);
 struct Settings {
     double mouseSens = 1.0;     // multiplier on the base look speed
     double aimSens = 1.0;       // extra multiplier while aiming down sights
+    double verticalSens = 1.0;  // vertical look relative to horizontal (1 = the same speed both ways; #69)
     bool invertY = false;
+    int crouchMode = MODE_HOLD;  // HoldMode (#74)
+    int sprintMode = MODE_HOLD;
+    int leanMode = MODE_HOLD;
+    int aimMode = MODE_HOLD;
     bool mouseSmoothing = false;
     double masterVolume = 1.0;  // everything
     double weatherVolume = 1.0; // rain and thunder
@@ -74,6 +87,7 @@ struct Settings {
     double hitFlinch = 1.0;     // 0..1: how hard being hit knocks the view (0 = off, a comfort option)
     double cameraShake = 1.0;   // 0..1: how far blasts, falls and vehicles shake the picture (cosmetic; #105)
     double viewBob = 1.0;       // 0..1: the gun's walking bob and the eye's dip on stair treads (cosmetic; #105)
+    double fov = kFovDefault;   // horizontal field of view at the hip, degrees (#90); aiming still ends at the gun's own view
     double flashStrength = 1.0; // 0.1..1: peak opacity of the flashbang screen
     int lightning = LIGHTNING_FULL;
     bool gore = true;           // blood sprays, pools and stains
@@ -84,11 +98,19 @@ struct Settings {
     bool classicHud() const { return hud == HUD_CLASSIC; }
 
     int keys[ACTION_COUNT];
+    // Not saved. load() sets them when the file was from an older version (it is saved again in the new format) and
+    // when that left one of the player's actions unbound because its new default was already taken (the menu shows a
+    // notice until the KEYBINDS page is opened).
+    bool upgraded = false;
+    bool keysChanged = false;
 
     Settings();
 
     static constexpr double kSensMin = 0.2, kSensMax = 3.0;
+    static constexpr double kVertMin = 0.5, kVertMax = 2.0;
+    static constexpr double kVertLegacy = 0.69;   // the old fixed ratio, for settings files written before it was a setting
     static constexpr double kFlashMin = 0.1;
+    static constexpr double kFovDefault = 75.0, kFovMin = 65.0, kFovMax = 110.0;
 
     // Pulls every field back into its valid range (after loading or editing).
     void clamp();

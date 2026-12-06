@@ -13,6 +13,11 @@ using namespace cfg;
 // section has its own garrison. Clear it and the gate to the next one opens
 // (and pays out); clear the last and go to the extraction point to finish.
 
+std::string Game::insertionObjective() const {
+    if (stages.empty()) return "FREE ROAM  /  EXPLORE THE AREA";
+    return std::to_string(stages.size()) + " SECTIONS  /  " + stages.front().title;
+}
+
 int Game::stageAt(double x, double y) const {
     for (size_t i = 0; i < stages.size(); i++) {
         if (stages[i].area.contains(x, y)) {
@@ -108,16 +113,8 @@ void Game::spawnStageEnemies() {
     grenades.clear();
     itemDrops.clear();
     for (size_t i = 0; i < stages.size(); i++) {
-        IRect a = stages[i].area;
-        if (compound.width > 0) {
-            // The first section reaches out over the field to the start; its garrison stays inside the wall.
-            const int x0 = std::max(a.x, compound.x), y0 = std::max(a.y, compound.y);
-            const int x1 = std::min(a.x + a.width, compound.x + compound.width), y1 = std::min(a.y + a.height, compound.y + compound.height);
-            if (x1 > x0 && y1 > y0) {
-                a = {x0, y0, x1 - x0, y1 - y0};
-            }
-        }
-        const int count = std::max(4, std::min(7, static_cast<int>(static_cast<double>(a.width) * a.height / 1300000.0)));
+        IRect a = stages[i].garrisonArea(compound);
+        const int count = Stage::baseGarrison(a);
         spawnEnemies(garrisonCount(count), &a, static_cast<int>(i), true);
         stageStart[i] = garrisonCount(count);
     }
