@@ -230,6 +230,7 @@ struct GameTest {
     }
     void breakPane(int key) { game.brokenPanes.insert(key); }
     // Being hurt (GameInjury.cpp).
+    double painCooldown() const { return game.painVoiceCooldown; }
     void hurt(double dmg, double bearing, bool directional) { game.playerHurt(dmg, bearing, directional); }
     const injury::LensDrops& lensDrops() const { return game.lensDrops; }
     double hurtPulse() const { return game.hurtPulse; }
@@ -638,6 +639,18 @@ struct GameTest {
     // ---- surfaces ----
     Surface surfaceAt(double x, double y) { return game.surfaceAt(x, y); }
     void setLevelKind(int k) { game.levelKind = k; }
+    // ---- bullet impact sounds (#81) ----
+    bool impactSound(double x, double y, ImpactMat m) { return game.impactSound(x, y, m); }
+    int impactsInWindow() const { return game.impactsInWindow; }
+    void stepEnemies(double dt) { game.updateEnemies(dt); }
+    ImpactMat impactMatAt(int wall, double x, double y) const { return game.impactMatAt(wall, x, y); }
+    // The first wall of the level made of `m`, or -1.
+    int firstWallOf(WallMat m) const {
+        for (size_t w = 0; w < game.wallMat.size(); w++) {
+            if (game.wallMat[w] == m) return static_cast<int>(w);
+        }
+        return -1;
+    }
     void setWet(bool w) { game.envLook.wet = w; }
     void paintAt(double x, double y, Paint p) {
         game.paint[static_cast<size_t>(static_cast<int>(y) / PAINT_CELL) * (cfg::MAP_W / PAINT_CELL) + static_cast<size_t>(static_cast<int>(x) / PAINT_CELL)] = p;
@@ -714,6 +727,7 @@ struct GameTest {
     const std::vector<Game::MirrorTag>& mirrorTags() const { return game.mirrorTags; }
     double mirrorProgress() const { return game.mirrorProgress; }
     void resetRoundForTest() { game.resetRound(); }
+    double breathLeft() const { return game.breathLeft; }
     void kill(size_t i) { game.killEnemy(game.enemies[i], false); }
     double spawnGrace() { return game.spawnGraceT; }
     void setClassicHud(bool on) { settings::Settings s = game.settings(); s.hud = on ? settings::HUD_CLASSIC : settings::HUD_REALISTIC; game.setSettings(s); }
@@ -820,6 +834,11 @@ struct GameTest {
     void laserKey() { game.toggleLaser(); }
     void magnifierKey() { game.toggleMagnifier(); }
     void reloadKey() { game.startReload(); }
+    int reloadStage() const { return game.reloadStage; }      // staged reload sounds (#93): next event due
+    int reloadEvents() const { return game.reloadEvents; }    // ... bits of the events played this reload
+    void stepReload(double dt) { game.updateReload(dt); }
+    // Fake audio: give the pistol reload a clip (the headless Audio has no assets folder, so the optional file is absent).
+    void fakePistolReloadClip() { game.sfx.reloadPistol = audio.loadSample("sounds/real/reload_pistol", 2); }
     bool dryClicked() const { return game.dryClicked; }
     void setDryClicked(bool v) { game.dryClicked = v; }
     void readyGun() { game.lastShotAt = -1e18; game.swapT = 0; }   // the next round may fire now (and the gun is up)
@@ -886,6 +905,19 @@ struct GameTest {
     void holster() { game.toggleHolster(); }
     double ambient() { return game.ambientDb; }
     void setAmbient(double d) { game.ambientDb = d; }
+    // ---- ambient masking events heard (#102) ----
+    void forceAmbientEvent(int kind, double len, double db) {
+        game.ambientEventKind = kind;
+        game.ambientEventLen = len;
+        game.ambientEventDb = db;
+        game.ambientEventT = 0;
+        game.nextAmbientEvent = 1e9;   // nothing else starts during the test
+    }
+    void stepAmbient(double dt) { game.updateAmbient(dt); }
+    double ambientBed() const { return game.ambientBed; }
+    static double ambientLevel(double u, double db, double muffle) { return Game::ambientBedLevel(u, db, muffle); }
+    double ambientPan() const { return game.ambientPan; }
+    int ambientKind() const { return game.ambientEventKind; }
     double threshold(size_t i) { return game.hearingThreshold(game.enemies[i]); }
     void setLean(double l) { game.player.lean = l; }
     Vec2 eyePos() { return game.eye(); }
@@ -1000,7 +1032,7 @@ struct GameTest {
         return bounces.size();
     }
     void flash(double x, double y) { game.flashbangAt(x, y); }
-    void hitSoundFor(bool head) { game.hitSound(head); }
+    void hitSoundFor(bool head, bool kill = false) { game.hitSound(head, kill); }
     bool hitMarkerHead() const { return game.hitMarkerHead; }
     double lastHitPitch() const { return game.lastHitPitch; }
     static double hitPitch(bool head, double j) { return Game::hitSoundPitch(head, j); }
@@ -1010,6 +1042,8 @@ struct GameTest {
     double nvgChargeNow() { return game.nvgCharge; }
     void setNvgCharge(double c) { game.nvgCharge = c; }
     std::vector<Bullet>& bullets() { return game.bullets; }
+    static double reactionNotice(double r, double e, double s, double d) { return Game::reactionNotice(r, e, s, d); }
+    static double aimWarmup(const Enemy& e) { return Game::aimWarmup(e); }
     std::vector<Bullet>& enemyBullets() { return game.enemyBullets; }
     void cycleMode() { game.cycleFireMode(); }
     int mode() { return game.fm(); }
@@ -1066,6 +1100,11 @@ struct GameTest {
     std::vector<Particle>& particles() { return game.particles; }
     void stepEffects(double dt) { game.updateEffects(dt); }
     void addFireball(double x, double y) { game.fireballs.push_back({x, y, 0, 1}); }
+    w3d::View worldView() const {
+        w3d::View v;
+        game.fillWorldView(v);
+        return v;
+    }
     void setPreview(bool active) {
         game.traj.clear();
         game.trajBounces.clear();
@@ -1077,6 +1116,7 @@ struct GameTest {
         }
     }
     std::vector<SpentStreak>& spentStreaks() { return game.spentStreaks; }
+    brass::Pool& brass() { return game.brass_; }
     static double streakLength(const Bullet& b, bool& fromGun) { return Game::streakLength(b, b.x, b.y, fromGun); }
     void shoot() {
         game.lastShotAt = -1e18;

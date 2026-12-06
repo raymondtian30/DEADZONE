@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "core/PerfStats.h"
+#include "effects/Blast.h"
 #include "game/Game.h"
 #include "game/WorldSprites.h"
 #include "game/WorldEffects.h"
@@ -2337,7 +2338,7 @@ void Game::appendWorldEffects(w3d::MeshData& mesh) const {
     }
     for (const auto& f : fireballs) {
         mark(f.x, f.y, 0.22 * kH);
-        fx.blast(f.x, f.y, f.t, f.size);
+        fx.blast(f.x, f.y, f.t, f.size, f.seed);
     }
     for (const auto& p : particles) {
         mark(p.x, p.y, p.height01 * kH);
@@ -2445,6 +2446,9 @@ void Game::appendSoldiers(std::vector<w3d::SkinActor>& actors, w3d::MeshData& dy
         // this floor's hills (standZ) are not under him (legacy: lift only when drop == 0).
         const float dz = static_cast<float>(-drop * (kH + 0.5));
         SoldierLook look = lookForEnemy(enemy);
+        if (enemy.flash > 0) {
+            look.skin = pal::White;
+        }
         if (enemy.dead) {
             // C04: the body lies where its physics skeleton lies (legacy: drawSoldier3D with ragdollToModel).
             if (bodies && skins && enemy.rag.active) {
@@ -2812,6 +2816,23 @@ void Game::fillWorldCamera(w3d::View& v) const {
     v.cy = HEIGHT / 2.0;
 }
 
+// sRGB -> linear conversion (for sending CPU colors to GPU with GL_SRGB8_ALPHA8 textures)
+inline float srgbToLinear(float c) {
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+inline void toLinear(RGBA c, float* out) {
+    out[0] = srgbToLinear(c.r / 255.0f);
+    out[1] = srgbToLinear(c.g / 255.0f);
+    out[2] = srgbToLinear(c.b / 255.0f);
+}
+
+inline void toLinear3(float r, float g, float b, float* out) {
+    out[0] = srgbToLinear(r);
+    out[1] = srgbToLinear(g);
+    out[2] = srgbToLinear(b);
+}
+
 void Game::fillWorldView(w3d::View& v) const {
     fillWorldCamera(v);
     const env::Look& E = envLook;
@@ -2826,26 +2847,15 @@ void Game::fillWorldView(w3d::View& v) const {
     v.sunDir[1] = static_cast<float>(std::sin(E.sunAz)) * ce;
     v.sunDir[2] = static_cast<float>(std::sin(E.sunElev));
     const float sun = static_cast<float>(amb * E.sunStrength) * 0.95f;
-    v.sunCol[0] = sun * tr * 1.05f;
-    v.sunCol[1] = sun * tg * 0.98f;
-    v.sunCol[2] = sun * tb * 0.88f;
+    toLinear3(sun * tr * 1.05f, sun * tg * 0.98f, sun * tb * 0.88f, v.sunCol);
     v.sunShadow = static_cast<float>(std::min(1.0, 0.35 + E.sunStrength));
     const float sky = static_cast<float>(amb) * (0.5f + 0.28f * static_cast<float>(1.0 - E.sunStrength));
-    v.ambOut[0] = sky * tr * 0.95f;
-    v.ambOut[1] = sky * tg;
-    v.ambOut[2] = sky * tb * 1.08f;
+    toLinear3(sky * tr * 0.95f, sky * tg, sky * tb * 1.08f, v.ambOut);
     const float in = static_cast<float>(lightAt(ZoneType::Interior)) * 0.62f;
-    v.ambIn[0] = in;
-    v.ambIn[1] = in;
-    v.ambIn[2] = in * 1.02f;
-    auto toF = [](RGBA c, float* out) {
-        out[0] = c.r / 255.0f;
-        out[1] = c.g / 255.0f;
-        out[2] = c.b / 255.0f;
-    };
-    toF(E.skyTop, v.skyTop);
-    toF(E.skyHorizon, v.skyHorizon);
-    toF(E.fog, v.fog);
+    toLinear3(in, in, in * 1.02f, v.ambIn);
+    toLinear(E.skyTop, v.skyTop);
+    toLinear(E.skyHorizon, v.skyHorizon);
+    toLinear(E.fog, v.fog);
     v.fogPerUnit = static_cast<float>(E.fogPerUnit());
     v.fogMax = static_cast<float>(E.fogMaxAmount());
     v.stars = E.stars;
@@ -2858,12 +2868,18 @@ void Game::fillWorldView(w3d::View& v) const {
     v.flashlight = flashlightOn() ? 1.0f : 0.0f;
 
     // The lamps nearest the eye light the scene (street lamps only after dark).
+    // Improved selection: score by view contribution, hysteresis, and fade in/out.
     struct Near {
-        double d;
+        double score;           // lower = better (like distance)
         w3d::PointLight l;
+        int fixtureIndex = -1;  // which light fixture this is
+        float strength = 1.0f;  // fade in/out (0..1)
     };
-    std::vector<Near> near;
-    for (const LightFixture& l : lights) {
+    std::vector<Near> candidates;
+    candidates.reserve(lights.size());
+
+    for (size_t i = 0; i < lights.size(); ++i) {
+        const LightFixture& l = lights[i];
         if (l.broken || (l.street && !E.lampsOn)) {
             continue;
         }
@@ -2873,22 +2889,168 @@ void Game::fillWorldView(w3d::View& v) const {
         if (l.street) {
             p.z = kH * 0.9f;
             p.radius = static_cast<float>(l.radius * 1.15);
-            p.r = 1.0f; p.g = 0.8f; p.b = 0.52f;
+            toLinear3(1.0f, 0.8f, 0.52f, &p.r);
             if (l.flood) {
                 p.z = kH * 0.98f;
-                p.r = 1.25f; p.g = 1.2f; p.b = 1.08f;   // a hard, whiter light
+                toLinear3(1.25f, 1.2f, 1.08f, &p.r);   // a hard, whiter light
             }
         } else {
             p.z = kH - 14;
             p.radius = -static_cast<float>(l.radius * 1.25);   // negative: a room light (see the shader)
             const float k = static_cast<float>(lightAt(ZoneType::Interior)) * 0.6f;
-            p.r = 0.95f * k; p.g = 0.97f * k; p.b = 1.0f * k;
+            toLinear3(0.95f * k, 0.97f * k, 1.0f * k, &p.r);
         }
-        near.push_back({std::hypot(l.x - v.ex, l.y - v.ey) - l.radius, p});
+
+        // Base score: distance minus radius (same as before)
+        const double dx = l.x - v.ex;
+        const double dy = l.y - v.ey;
+        double score = std::hypot(dx, dy) - l.radius;
+
+        // Weight down lights behind the camera (> 90 degrees off view direction)
+        const double toLight = std::atan2(dy, dx);
+        const double angleDiff = std::abs(normAng(toLight - v.yaw));
+        if (angleDiff > kPi / 2) {
+            score *= 1.0 + (angleDiff - kPi / 2) * 0.5;  // up to 2x penalty for directly behind
+        }
+
+        // Weight down lights outside horizontal view cone (approx 90 degree FOV)
+        if (angleDiff > kPi / 4) {
+            score *= 1.0 + (angleDiff - kPi / 4) * 0.25;
+        }
+
+        candidates.push_back({score, p, static_cast<int>(i), 1.0f});
     }
-    std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.d < b.d; });
+
+    // Sort by score
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Near& a, const Near& b) { return a.score < b.score; });
+
+    // Hysteresis: keep lights that were in the previous frame's selection
+    // unless a new light beats them by a margin
+    static std::vector<int> prevSelected;  // fixture indices that were selected last frame
+    static std::vector<float> lightFade;   // fade state per fixture index (persists across frames)
+
+    const double kHysteresisMargin = 50.0;  // world units
+    const double kFadeSpeed = 3.0;          // per second (0.3s fade)
+
+    // Ensure lightFade is large enough
+    if (lightFade.size() < lights.size()) {
+        lightFade.resize(lights.size(), 0.0f);
+    }
+
+    // Update fade states
+    const double dt = lastDt_;
+
+    // Apply hysteresis: previously selected lights get a score bonus
+    // Create a copy with effective scores for selection
+    struct ScoredCandidate {
+        double effectiveScore;
+        int fixtureIndex;
+    };
+    std::vector<ScoredCandidate> scored;
+    scored.reserve(candidates.size());
+    for (const Near& c : candidates) {
+        bool wasSelected = false;
+        for (int idx : prevSelected) {
+            if (idx == c.fixtureIndex) {
+                wasSelected = true;
+                break;
+            }
+        }
+        double effectiveScore = c.score;
+        if (wasSelected) {
+            effectiveScore -= kHysteresisMargin;
+        }
+        scored.push_back({effectiveScore, c.fixtureIndex});
+    }
+
+    // Sort by effective score (with hysteresis)
+    std::sort(scored.begin(), scored.end(),
+              [](const ScoredCandidate& a, const ScoredCandidate& b) { return a.effectiveScore < b.effectiveScore; });
+
+    // Select top kMaxLights by effective score
+    std::vector<int> newSelected;
+    newSelected.reserve(w3d::kMaxLights);
+    for (size_t i = 0; i < scored.size() && newSelected.size() < w3d::kMaxLights; ++i) {
+        newSelected.push_back(scored[i].fixtureIndex);
+    }
+
+    // Update fade states
+    for (int idx : newSelected) {
+        lightFade[idx] = std::min(1.0f, lightFade[idx] + static_cast<float>(kFadeSpeed * dt));
+    }
+
+    // Fade out lights that were selected but aren't anymore
+    for (int idx : prevSelected) {
+        bool stillSelected = false;
+        for (int newIdx : newSelected) {
+            if (newIdx == idx) {
+                stillSelected = true;
+                break;
+            }
+        }
+        if (!stillSelected) {
+            lightFade[idx] = std::max(0.0f, lightFade[idx] - static_cast<float>(kFadeSpeed * dt));
+        }
+    }
+
+    // Fade out lights that were selected but aren't anymore
+    for (int idx : prevSelected) {
+        bool stillSelected = false;
+        for (int newIdx : newSelected) {
+            if (newIdx == idx) {
+                stillSelected = true;
+                break;
+            }
+        }
+        if (!stillSelected) {
+            lightFade[idx] = std::max(0.0f, lightFade[idx] - static_cast<float>(kFadeSpeed * dt));
+        }
+    }
+
+    prevSelected = newSelected;
+
+    // Build final light list with faded strengths
     v.lights.clear();
-    for (size_t i = 0; i < near.size() && i < w3d::kMaxLights; i++) {
-        v.lights.push_back(near[i].l);
+    v.lights.reserve(newSelected.size());
+    for (int idx : newSelected) {
+        w3d::PointLight l;
+        // Find the candidate with this fixture index
+        for (const Near& c : candidates) {
+            if (c.fixtureIndex == idx) {
+                l = c.l;
+                // Apply fade to color (not radius, to keep light volume consistent during fade)
+                const float f = lightFade[idx];
+                l.r *= f;
+                l.g *= f;
+                l.b *= f;
+                v.lights.push_back(l);
+                break;
+            }
+        }
+    }
+    // A blast's flash lights everything around it for a moment (#143), ahead of every lamp. It lights the inside
+    // of a building when it goes off indoors and the street otherwise (the shader's sign rule for its lights).
+    std::vector<w3d::PointLight> blasts;
+    for (const Fireball& f : fireballs) {
+        const blastfx::Light bl = blastfx::light(f.size, f.t);
+        if (bl.radius <= 0) {
+            continue;
+        }
+        w3d::PointLight p;
+        p.x = static_cast<float>(f.x);
+        p.y = static_cast<float>(f.y);
+        p.z = static_cast<float>(bl.z);
+        p.radius = static_cast<float>(outdoor(zoneAt(f.x, f.y)) ? bl.radius : -bl.radius);
+        p.r = static_cast<float>(bl.r);
+        p.g = static_cast<float>(bl.g);
+        p.b = static_cast<float>(bl.b);
+        blasts.push_back(p);
+    }
+    if (!blasts.empty()) {
+        v.lights.insert(v.lights.begin(), blasts.begin(), blasts.end());
+        if (v.lights.size() > static_cast<size_t>(w3d::kMaxLights)) {
+            v.lights.resize(static_cast<size_t>(w3d::kMaxLights));
+        }
     }
 }
