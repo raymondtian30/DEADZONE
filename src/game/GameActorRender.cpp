@@ -525,6 +525,59 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
     pose.idle = time;
     SoldierLook look = lookFromProfile(p);
     look.nvgDown = p.nvg > 0 && std::sin(time * 0.9) > 0.2;  // flips the tubes down every few seconds
+
+    // Cache key based on look (appearance). The model is the same regardless of time/rotation.
+    uint64_t lookKey = 0;
+    auto hashColor = [&](RGBA c) {
+        return static_cast<uint64_t>(c.r) * 1315423911u + static_cast<uint64_t>(c.g) * 2654435761u + static_cast<uint64_t>(c.b) * 3266489917u;
+    };
+    lookKey = hashColor(look.uniform);
+    lookKey = lookKey * 31 + hashColor(look.pants);
+    lookKey = lookKey * 31 + hashColor(look.vest);
+    lookKey = lookKey * 31 + hashColor(look.helmet);
+    lookKey = lookKey * 31 + hashColor(look.gear);
+    lookKey = lookKey * 31 + hashColor(look.skin);
+    lookKey = lookKey * 31 + static_cast<uint64_t>(look.nvgDown ? 1 : 0);
+
+    // Thread-local cache (max 8 entries, LRU)
+    struct CachedPreviewModel {
+        uint64_t key = 0;
+        m3::Model model;
+        int lastUsed = 0;
+    };
+    static thread_local std::vector<CachedPreviewModel> previewCache;
+    static thread_local int frameCounter = 0;
+    frameCounter++;
+
+    m3::Model* modelPtr = nullptr;
+    for (auto& cm : previewCache) {
+        if (cm.key == lookKey) {
+            cm.lastUsed = frameCounter;
+            modelPtr = &cm.model;
+            break;
+        }
+    }
+
+    m3::Model modelStorage;
+    if (!modelPtr) {
+        modelStorage = buildSoldierModel(pose, look, 2);
+        modelPtr = &modelStorage;
+        if (previewCache.size() < 8) {
+            previewCache.push_back({lookKey, std::move(modelStorage), frameCounter});
+            modelPtr = &previewCache.back().model;
+        } else {
+            int lruIdx = 0, lruFrame = frameCounter;
+            for (int i = 0; i < 8; ++i) {
+                if (previewCache[i].lastUsed < lruFrame) {
+                    lruFrame = previewCache[i].lastUsed;
+                    lruIdx = i;
+                }
+            }
+            previewCache[lruIdx] = {lookKey, std::move(modelStorage), frameCounter};
+            modelPtr = &previewCache[lruIdx].model;
+        }
+    }
+
     const double depth = 3.2;
     m3::Xform xf;
     xf.r = m3::Mat3::rotY(kPi + 0.5 + 0.4 * std::sin(time * 0.45));
@@ -539,7 +592,7 @@ void Game::drawCharacterPreview(Canvas& g, double cx, double feetY, double heigh
     light.ambient = 0.5;
     light.brightness = 1.05;
     m3::RasterOut out;
-    if (m3::rasterize(buildSoldierModel(pose, look, 2), xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
+    if (m3::rasterize(*modelPtr, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
         g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
     }
 }
