@@ -26,6 +26,7 @@ struct GameTest {
         o.seed = seed;
         o.enemies = false;
         o.reinforcements = false;
+        o.freeRoam = true;   // (the standard maps' extraction point moves nests: keep the manifest about geometry)
         return o;
     }
     explicit GameTest(int layout, uint64_t seed = 1) : game(audio, "assets", options(layout, seed)) {}

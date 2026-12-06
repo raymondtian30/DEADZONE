@@ -47,6 +47,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             tabShot = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--lens") == 0 && i + 1 < argc) {
             lensShot = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--classic-hud") == 0) {
+            classicHudShot = true;
         } else if (std::strcmp(argv[i], "--nvg-on") == 0) {
             nvgOnShot = true;
         } else if (std::strcmp(argv[i], "--throw") == 0) {
@@ -71,6 +73,8 @@ bool GameLaunch::parse(int argc, const char* const* argv) {
             grenadeShot = true;
         } else if (std::strcmp(argv[i], "--smoke") == 0 && i + 1 < argc) {
             smokeShot = std::atof(argv[++i]);
+        } else if (std::strcmp(argv[i], "--free-roam") == 0) {
+            options.freeRoam = true;
         } else if (std::strcmp(argv[i], "--unlock-all") == 0) {
             unlockAll = true;
         } else if (std::strcmp(argv[i], "--locked") == 0) {
@@ -206,6 +210,7 @@ Screen GameLaunch::initialScreen() const {
 
 void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
     mainMenu.openTab(tabShot);
+    if (screenshotPath && menuShot) mainMenu.previewMap(options.layout, options.env);
     if (railMenuShot >= 0) {
         mainMenu.previewRailMenu(attachWeapon >= 0 ? attachWeapon : 0, railMenuShot);
     }
@@ -258,9 +263,14 @@ void GameLaunch::prepare(Game& game, MainMenu& mainMenu, inv::Bag& bag) const {
                 game.newLevel(options.layout);   // pick the parts up
             }
         }
-        if (lensShot >= 0) {
+        if (lensShot >= 0 || classicHudShot) {
             settings::Settings s = game.settings();
-            s.lens = lensShot;
+            if (lensShot >= 0) {
+                s.lens = lensShot;
+            }
+            if (classicHudShot) {
+                s.hud = settings::HUD_CLASSIC;
+            }
             s.clamp();
             game.setSettings(s);
         }

@@ -825,11 +825,11 @@ bool Game::flyWellRound(Bullet& bullet) {
             continue;
         }
         const bool head = h > 0.74;
-        hitSound(head);
         strikeOtherEnemy(level, i, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
         shotsHit++;
         hitMarkerT = 0.22;
         hitMarkerKill = levels[static_cast<size_t>(level)].enemies[i].dead;
+        hitSound(head, hitMarkerKill);
         return false;
     }
     return wallT < 0;
@@ -944,6 +944,7 @@ void Game::updateWellFire(double dt) {
             const double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * bal::AIM_SPREAD * e.prof().aim * e.stats().aim * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED);
             const double ang = std::atan2(player.y - e.y, player.x - e.x) + err;
             Bullet b = Bullet::enemyShot(e.x, e.y, ang);
+            b.tracer = e.nextRoundIsTracer();
             b.damage = (bal::ENEMY_DAMAGE_MIN + rand.nextDouble() * (bal::ENEMY_DAMAGE_MAX - bal::ENEMY_DAMAGE_MIN)) * e.stats().damage;
             b.height01 = dz + 0.8;
             b.vVel = (eyeFrac() - b.height01) / std::max(1.0, d) * b.speed;
