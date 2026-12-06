@@ -299,6 +299,7 @@ public:
     double jumpCooldownT_ = 0;  // seconds after a landing before you can jump again
     landdip::Dip landDip_;    // the eye dropped by a landing, easing back up (core/LandDip.h)
     flinch::Punch flinch_;    // the view knocked off by a hit, springing back (core/Flinch.h)
+    double painVoiceCooldown = 0;
     double sinceHurt = 1e9;   // seconds since the last hit (the breathing and heart settle into the background)
 
     // ---- spawning soldiers ----
@@ -419,7 +420,10 @@ public:
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
     void toggleBigMap();
-    void regenerateMap();
+    void regenerateMap();   // pause NEW MAP: a fresh level of the chosen layout (random stays random)
+    // Pause RESTART MAP and debrief RETRY: the level in play built again from the same draws, so the same map, sky
+    // and garrison (#76).
+    void restartMap();
     void cycleFireMode();
     void toggleCamera();
     void kickDoor();
@@ -488,6 +492,7 @@ public:
     void drawWristCompass(Canvas& g) const;   // GameNavigationRender.cpp
     void drawGps(Canvas& g) const;   // GameNavigationRender.cpp
     std::string objectiveText() const;   // the line the objective panel / the GPS shows
+    std::string insertionObjective() const;
     void drawBanner(Canvas& g) const;    // stage cleared / mission complete, in both HUDs (GameStagesRender.cpp)
     bool compassUp = false;
     double compassRaise = 0;   // 0 down .. 1 in front of you
@@ -652,6 +657,13 @@ public:
         return (missionDone && endT_ >= bal::DEBRIEF_DELAY_WIN) || (player.health <= 0 && endT_ >= bal::DEBRIEF_DELAY_DEAD);
     }
     Debrief debrief() const;
+    // Checkpoints (#77): in a staged operation, standing in a section past a cleared one's gate records one (not on
+    // REALISM). Killed after that, the debrief can retry from it: the same map and garrison, the sections before it
+    // done (their soldiers gone, their gates open), you where you stood with the kit you had, and the mission's
+    // money, experience and numbers as they were then (the K.I.A. payout taken back, nothing paid twice).
+    int checkpointStage() const { return checkpoint_.stage; }   // the section it is in (0: none yet)
+    bool canRetryCheckpoint() const { return checkpoint_.stage > 0 && player.health <= 0 && !missionDone; }
+    bool retryFromCheckpoint();
     prog::MissionGrade gradeNow() const;   // the grade of the mission as it stands (fixed at extraction in the debrief)
     const prog::MissionStats& missionStats() const { return mission_; }
     int playedLayout() const { return playedLayout_; }   // the layout of the map in play (resolved when random)
@@ -742,13 +754,14 @@ private:
     void completeObjective(Objective& o, int reward, const char* radio);
     void detonateCache(Objective& o);
     void bankIntel();                           // at the extraction: carried intel is paid
-    std::string objectiveHint(const Objective& o) const;
+    std::string objectiveHint(const Objective& o, const std::string& key) const;   // key: the interact key's name (#63)
     std::string objectiveSuffix() const;        // "  |  OPTIONAL: ..." for the objective line
     void drawObjectiveProps(Canvas& g) const;   // GameStagesRender.cpp
     void spawnStageEnemies();
     void updateStages(double dt);
     void placeExtractionLz();
-    void completeStage(int stage);
+    void completeStage(int stage, bool overridden = false);   // overridden: its gate's lock was beaten, not the garrison (#99)
+    int gateStage(int door) const;   // the section whose sealed gate this is, if it is the current one (else -1)
     // Drawn in GameStagesRender.cpp:
     void drawObjective(Canvas& g) const;
     void drawExtractionMarker(Canvas& g) const;   // beam, distance and an edge arrow toward the extraction point
@@ -769,10 +782,10 @@ private:
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
                     bool& muffled) const;
     bool playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
-    void playLocal(SampleId id, double volume, double pitch = 1.0);
+    VoiceHandle playLocal(SampleId id, double volume, double pitch = 1.0);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
-    void hitSound(bool head = false);   // also sets hitMarkerHead
+    void hitSound(bool head = false, bool kill = false);   // also sets hitMarkerHead
     static double hitSoundPitch(bool head, double jitter01);
     void enemyShotSound(const Enemy& enemy);
     void clickSound();
@@ -786,6 +799,19 @@ private:
     Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
     void kickSound(double x, double y);
     void reloadSound();
+    // How much longer than his base a soldier takes to react when he first sees the player (#85): 1 straight ahead,
+    // close, in the light and clear weather. range01: distance / sight range; edge01: angle off his facing / half his
+    // view; shadow 0..1; detect: the light and weather's detection scale (1 clear day).
+    static double reactionNotice(double range01, double edge01, double shadow, double detect) {
+        auto c = [](double v) { return std::max(0.0, std::min(1.0, v)); };
+        return 1.0 + bal::REACTION_FAR * c(range01) + bal::REACTION_EDGE * c(edge01) + bal::REACTION_DARK * c(shadow)
+             + bal::REACTION_WEATHER * c(1.0 - detect);
+    }
+    // Spread multiplier while a soldier's aim settles on the player (#80): 1 + AIM_WARMUP_MULT at first, 1 when settled.
+    static double aimWarmup(const Enemy& e) {
+        return 1.0 + bal::AIM_WARMUP_MULT * (1.0 - std::min(1.0, e.aimSettle / bal::AIM_WARMUP_TIME));
+    }
+    VoiceHandle reloadVoice_;   // the magazine reload clip now playing: cancelReload stops it (#96)
     void shellInSound();   // one shell pushed into a shotgun's tube
     void playerStepSound(double volumeScale = 1.0, double pitchScale = 1.0);
     void enemyStepSound(const Enemy& enemy);
@@ -831,6 +857,7 @@ private:
     // ---- the reinforcement helicopter (GameHeli.cpp) ----
     Heli heli_;
     Extract extract_ = Extract::Idle;
+    double boardT_ = 0;   // seconds held at the extraction (EXTRACT_HOLD completes the mission; #89)
     double extractT_ = 0;
     double extractNoiseT_ = 0;
     void updateExtraction(double dt);        // the call's delay, the bird's arrival, its rotor noise (GameHeli.cpp)
@@ -842,6 +869,8 @@ private:
     double alertQuietT_ = 0;        // seconds since anything last raised it
     bool raid_ = false;             // the bar has filled: a raid until the next stage (or round)
     int alertStage_ = -1;           // the stage the bar belongs to (a new stage starts it over)
+    int stageDetect0_ = 0;          // mission_.detections when this stage began (#99: how it was passed)
+    int stageBodies_ = 0;           // bodies the soldiers have found in this stage
     void resetAlert();
     void updateAlert(double dt);
     void spotBodies();              // soldiers who see a body nobody has found yet raise the alarm
@@ -874,6 +903,8 @@ private:
     void drawRopes(Canvas& g) const;   // GameHeliRender.cpp
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
+    double enemyGrenadeCd = 0;    // squad-wide: no soldier starts another throw until this runs out (#95)
+    bool enemyBlast_ = false;     // a soldier's own frag is going off: the men it kills are nobody's kill (#95)
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();
@@ -1009,10 +1040,15 @@ private:
     }
     double leanReach() const;   // player.lean, cut short where a wall stops the head
     double leanEyeX() const;
+    // The head leaning out (#73): where soldiers see and can hit a player peeking past a corner.
+    bool headLeansOut() const { return std::fabs(leanReach()) > bal::LEAN_EXPOSED; }
+    Vec2 leanHead() const { return {player.x + leanEyeX(), player.y + leanEyeY()}; }
     double leanEyeY() const;
     Vec2 eye() const;
     double thirdPersonShoulder() const;
     double viewFov() const;
+    // The hip view chosen in Settings (FIELD OF VIEW, #90), radians. The default 75 degrees is cfg::FOV exactly.
+    double baseFov() const { return cfg::FOV * (settings_.fov / settings::Settings::kFovDefault); }
     double leanRoll() const;
     Vec2 shakeOffset() const;
     double leanZoom() const;
@@ -1123,6 +1159,10 @@ private:
     void thinkSuspicious(Enemy& enemy);
     void thinkAlert(Enemy& enemy);
     void thinkCombat(Enemy& enemy);
+    // A soldier's frag (#95): plan a throw at where he last saw you (an arc that lands near it, clear of his mates),
+    // shout and wind up; then let it go.
+    bool planEnemyThrow(Enemy& enemy);
+    void updateEnemyThrow(Enemy& enemy, double dt);
     bool soundMovingAway(const Enemy& enemy) const;
     bool holdsPosition(const Enemy& enemy) const;
     bool squadActive(const Enemy& self) const;
@@ -1144,6 +1184,8 @@ private:
     void setTactic(Enemy& enemy, Tactic t);
     void updateFacing(Enemy& enemy, double dt);
     void enemyWeapon(Enemy& enemy, double dt);
+    Vec2 leadPoint(const Enemy& e, Vec2 p, double speed, double share) const;   // aim ahead of a moving player (#67)
+    double leadShare();
     void fireEnemyShot(Enemy& enemy, Vec2 target, double spread);
     void enemyAudio(Enemy& enemy, double dt);
     void updateSquad(double dt);
@@ -1316,7 +1358,7 @@ private:
     void drawFlashOverlay(Canvas& g) const;   // GameOverlays.cpp
     void updatePlayerMovement(double moved, double dt);
     void updateGrenades(double dt);
-    void explode(double x, double y);
+    void explode(double x, double y, const char* cause = "BLOWN UP BY YOUR OWN GRENADE");
     void createHitParticles(double x, double y, double height01 = 0.5);   // a cloth puff where a round hits a body (#123)
     void createWallDebris(double x, double y, double height01, int wall = -1, double back = std::nan(""));   // chips, sparks or dust by material (#121)
     // ---- lights ----
@@ -1645,6 +1687,10 @@ private:
     double inspectT = -1;      // seconds into the gun inspection, -1 when not inspecting
     int inspectSlot = -1;
     bool aimLatched = false;   // B pressed: aiming until B again (see toggleAim)
+    // TOGGLE modes (#74): setInput turns presses of the held keys into these switches (applyToggles).
+    InputState rawInput_;      // the keys as last given, for the press edges
+    bool crouchLatch_ = false, sprintLatch_ = false, leanLeftLatch_ = false, leanRightLatch_ = false;
+    InputState applyToggles(const InputState& raw);
     struct BulletHole {
         float x, y, z, nx, ny;   // on the face of a wall or prop, facing out
         int wall;
@@ -1956,7 +2002,7 @@ private:
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1, bulletWhiz = -1;
         SampleId carEngine = -1;   // a 1.4 s engine run, replayed per driving car
         SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload
-        std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
+        std::vector<SampleId> steps, playerImpacts, pain, death, enemyReload, radioStatic;
         // Synthesised sets (tools/make_gun_sounds.py, tools/make_step_sounds.py). Empty = fall back to the old samples.
         struct GunSet {
             std::vector<SampleId> in, out, far;   // reverb of a room, of open ground, and heard from a distance
@@ -2044,10 +2090,24 @@ private:
     std::vector<int> stageStart;     // soldiers each stage started with
     Vec2 extraction{0, 0};
     std::vector<Objective> objectives_;   // the optional objectives of this staged map (ground floor)
+    struct Checkpoint {
+        int stage = 0;               // the section it is in (0: none)
+        Player player;               // where you stood, your health and your kit
+        prog::MissionStats mission;  // the mission so far (its pot unpaid)
+        int kills = 0, shotsFired = 0, shotsHit = 0;
+        double aliveTime = 0;
+        int money = 0, xp = 0;       // the profile's
+        double nvgCharge = 1;
+        std::vector<Objective> objectives;
+    };
+    Checkpoint checkpoint_;
+    void takeCheckpoint(int stage);
     bool missionDone = false;
     prog::MissionStats mission_;   // this mission's money and experience by source (reset in loadLevel)
     double endT_ = 0;              // seconds since the mission was won or the player died
     int playedLayout_ = 0;
+    Rng levelRand_;            // `rand` as it stood when the level in play was built (restartMap builds it again)
+    int levelLayoutArg_ = -1;  // the layout asked of that build (-1: random, resolved from levelRand_)
     double bannerT = 0;              // seconds left showing a stage / mission banner
     std::string banner;
     std::string bannerRadio;   // the same news as a radio call (REALISTIC HUD: no money, no markers)

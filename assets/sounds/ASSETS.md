@@ -1,6 +1,6 @@
 # Sound asset manifest
 
-All files in this folder are mono, 16-bit, 44.1 kHz WAV. Since v11.16.0 every recorded sound except the enemy callouts comes
+The three player_impact WAVs are original synthesized thumps made from a short descending sine and filtered noise (mono 16-bit, 22.05 kHz). Other files in this folder are mono, 16-bit, 44.1 kHz WAV. Since v11.16.0 every recorded sound except the enemy callouts comes
 from api.openverse.org (freesound recordings). The per-file sources, authors and licences are in
 [OPENVERSE_CREDITS.md](OPENVERSE_CREDITS.md); the licences are CC0 and CC-BY, and CC-BY needs that credit.
 The game also builds a low-pass ("muffled") copy of every sample when it loads. That copy plays when a sound reaches the player through walls or doors.

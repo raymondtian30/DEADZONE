@@ -21,7 +21,6 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 0d. **[P3] Flashlight**: no light cone on sprites other than soldiers (grenades, particles), no beam glow on the lens in first person.
 2. **[P2, M] Civilian polish**: civilians react only to the player (noise 1600 units, aiming). Ideas: panic when a *soldier* fires nearby; stray enemy bullets can hit running civilians; verify what `hearAcrossFloors`/`enemyHears` do to a civilian transiting floors (unverified); clearer first-time teaching of the mechanic (the single bottom-right note is easy to miss).
 3. **[P2, S] saveProfile() per kill** is still called several times per frame on multi-kills (writes are now atomic, but still synchronous). Mark dirty and flush once per frame or ~1 s, plus on round end and exit.
-4. **[P2, S] `buildShading` is single-threaded.** Whole startup measured under 2 s on the largest map (0.8 to 1.9 s total, includes window init), so not urgent. If wanted: wrap the row loop in `parallelFor` (src/core/Parallel.h), cache a max-height grid. Measure `buildShading` alone first.
 5. **[P2, M] Test coverage for recent features**: no tests for `buildShading` (a wall shades a known cell, interior stays 255), `fireballs` cleared on `switchLevel`, `scopeStep`, shake. `GameTest` needs wrappers for `shadeGrid`/`fireballs`.
 6. **[P3, S] `scopeStep` is not reset when swapping to another scoped weapon** (only grepped).
 7. **[P3, S] `drawLastEnemies` only marks soldiers on the current floor** while the count includes all floors: if the last soldiers are upstairs the objective says "2 LEFT" and no arrow shows. Optionally point to the stairs.
@@ -35,6 +34,8 @@ Priority: P0 broken/crash, P1 major, P2 polish, P3 small. Complexity: S/M/L.
 (none)
 
 ## Done (autonomous workflow)
+
+- #47: independent rows of the baked shade grid share the existing worker pool during map loads and relighting.
 - Blood on the wall behind a hit soldier (issue #141): Game::splatterWallBehind traces bal::BLOOD_WALL_RANGE (70) along the shot from a hit man and puts a blood BulletHole (blood flag, dark red blots) on the first wall found; a closed door stops it; gore off means none. 3D world only (same as bullet holes).
 - Directional move speed (issue #134): strafing runs at bal::STRAFE_SPEED_MUL (0.85) and backpedalling at bal::BACK_SPEED_MUL (0.65) of forward speed, blended smoothly by `bal::moveDirectionMul` so diagonals sit between; same factor crouched, aiming and sprinting (sprint is already forward-only)
 - Color blind palette (issue #112): Settings > COMFORT > COLOR BLIND PALETTE (OFF, PROTAN, DEUTAN, TRITAN, saved as `colorblind`); core/StatusPalette.h gives the noise meter bands, HEARD / ALERTED chip, gunfire pings and player dot colours that differ in lightness as well as hue; non-colour cues: ALERTED triangle vs HEARD dot, striped meter fill in loud bands, crosses for pings. Settings rows got tighter (33 px pitch) to fit the new row. Not seen on a display.
