@@ -29,12 +29,17 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
     profile_.sanitizeLooks();
     kit = profile_.kit;   // the loadout last built (the menu sends it again on deploy)
     settings_.load(options.settingsPath);
+    if (settings_.upgraded) {
+        saveSettings();   // written once in the new format, so the migration (and its notice) is not repeated (#79)
+    }
     envChoice = options.env;
     loadSounds();
     loadLevel(options.layout);
 }
 
 void Game::loadLevel(int layout) {
+    levelRand_ = rand;   // (restartMap rebuilds this level from here)
+    levelLayoutArg_ = layout;
     MapLayout level = MapGenerator::generate(rand, layout);
     freshLevel_ = true;
     levelPlayed_ = false;
@@ -87,10 +92,12 @@ void Game::onMapBuilt() {
 }
 
 void Game::resetRound() {
+    crouchLatch_ = sprintLatch_ = leanLeftLatch_ = leanRightLatch_ = false;   // a new round starts standing (#74)
     aimLatched = false;
     resetHeli();
     extract_ = Extract::Idle;
     extractT_ = extractNoiseT_ = 0;
+    boardT_ = 0;
     resetAlert();
     inspectT = -1;
     ammoCheckT = -1;
@@ -151,6 +158,7 @@ void Game::resetRound() {
     fadeIn = 1.0;
     lensDrops.clear();
     lensDrops.seed(static_cast<uint32_t>(options.seed * 2654435761ull) ^ static_cast<uint32_t>(renderSerial));
+    painVoiceCooldown = 0;
     sinceHurt = 1e9;
     hurtPulse = strain = exertion = suppressionLevel = 0;
     sweatT = heartPhase = breathT = 0;
@@ -285,10 +293,17 @@ void Game::placePlayerAtSpawn(const Vec2& preferred) {
     player.pitch = 0;
 }
 
-// Pause menu RESTART (no key): throw away the level and build a fresh random one.
+// Pause menu NEW MAP: throw away the level and build a fresh one of the chosen layout (random stays random).
 void Game::regenerateMap() {
     loadLevel(options.layout);
     shootMsg("NEW MAP: " + mapName);
+}
+
+// Pause menu RESTART MAP, debrief RETRY: the same draws build the same map, sky and garrison again (#76).
+void Game::restartMap() {
+    rand = levelRand_;
+    loadLevel(levelLayoutArg_);
+    shootMsg("RESTART: " + mapName);
 }
 
 // ============================================================
@@ -296,7 +311,69 @@ void Game::regenerateMap() {
 // ============================================================
 
 void Game::setInput(const InputState& in) {
-    input = in;
+    input = applyToggles(in);
+    rawInput_ = in;
+}
+
+// Settings > CROUCH / SPRINT / LEAN / AIM: TOGGLE turns a press of the held key into a switch (#74); the game below
+// still sees plain held keys. A toggled sprint ends when you stop going forward or fire; sprinting, crouching and a
+// jump (Game::jump) end each other's toggles; aim toggles only with a gun in hand (the aim button's other uses, the
+// underhand throw and the orbit camera, stay held).
+InputState Game::applyToggles(const InputState& raw) {
+    using namespace settings;
+    InputState in = raw;
+    auto pressed = [](bool now, bool before) { return now && !before; };
+    const bool dead = player.health <= 0;
+    if (settings_.sprintMode == MODE_TOGGLE && !dead) {
+        if (pressed(raw.sprint, rawInput_.sprint)) {
+            sprintLatch_ = !sprintLatch_;
+        }
+        if (!raw.forward || raw.back || raw.fireHeld) {
+            sprintLatch_ = false;
+        }
+        in.sprint = sprintLatch_;
+    } else {
+        sprintLatch_ = false;
+    }
+    if (settings_.crouchMode == MODE_TOGGLE && !dead) {
+        if (pressed(raw.crouch, rawInput_.crouch)) {
+            crouchLatch_ = !crouchLatch_;
+            if (crouchLatch_) {
+                sprintLatch_ = false;
+                in.sprint = settings_.sprintMode == MODE_TOGGLE ? false : in.sprint;
+            }
+        } else if (in.sprint && raw.forward) {
+            crouchLatch_ = false;   // breaking into a sprint stands you up
+        }
+        in.crouch = crouchLatch_;
+    } else {
+        crouchLatch_ = false;
+    }
+    if (settings_.leanMode == MODE_TOGGLE && !dead) {
+        if (pressed(raw.leanLeft, rawInput_.leanLeft)) {
+            leanLeftLatch_ = !leanLeftLatch_;
+            leanRightLatch_ = false;
+        }
+        if (pressed(raw.leanRight, rawInput_.leanRight)) {
+            leanRightLatch_ = !leanRightLatch_;
+            leanLeftLatch_ = false;
+        }
+        if (in.sprint) {
+            leanLeftLatch_ = leanRightLatch_ = false;   // a sprint straightens you up
+        }
+        in.leanLeft = leanLeftLatch_;
+        in.leanRight = leanRightLatch_;
+    } else {
+        leanLeftLatch_ = leanRightLatch_ = false;
+    }
+    const bool gunUp = !dead && !player.holstered && !utilEquipped && !medEquipped && !meleeEquipped;
+    if (settings_.aimMode == MODE_TOGGLE && gunUp) {
+        if (pressed(raw.aimHeld, rawInput_.aimHeld)) {
+            toggleAim();   // the same latch as the aim toggle key
+        }
+        in.aimHeld = false;
+    }
+    return in;
 }
 
 void Game::addMouseLook(double dx, double dy) {
@@ -530,7 +607,7 @@ void Game::toggleHolster() {
 void Game::addOrbit(double dx, double dy) {
     orbitHeld = true;
     orbitYaw += dx * MOUSE_SENS * settings_.mouseSens;
-    orbitPitch = std::max(-pitchMax(), std::min(pitchMax(), orbitPitch - dy * MOUSE_Y_SENS * settings_.mouseSens));
+    orbitPitch = std::max(-pitchMax(), std::min(pitchMax(), orbitPitch - dy * MOUSE_SENS * settings_.verticalSens * settings_.mouseSens));
 }
 
 void Game::selectWeapon(int weapon) {
@@ -884,10 +961,10 @@ void Game::changeEnvironment(const env::Setting& s) {
 
 void Game::applyEnvironment() {
     envResolved = envChoice;
-    if (envResolved.time < 0) {
+    if (envResolved.time < 0 || envResolved.time >= env::TIME_COUNT) {
         envResolved.time = rand.nextInt(env::TIME_COUNT);
     }
-    if (envResolved.weather < 0) {
+    if (envResolved.weather < 0 || envResolved.weather >= env::WEATHER_COUNT) {
         double r = rand.nextDouble();
         envResolved.weather = r < 0.4 ? env::CLEAR : r < 0.65 ? env::RAIN : r < 0.8 ? env::STORM : env::FOG;
     }
