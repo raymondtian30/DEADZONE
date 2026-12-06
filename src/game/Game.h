@@ -1649,9 +1649,11 @@ private:
     std::vector<Particle> particles;
     struct Fireball {
         double x, y, t;
-        double size;   // 1 = grenade
+        double size;         // 1 = grenade
+        uint32_t seed = 0;   // shapes its puffs (effects/Blast.h)
     };
     std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
+    uint32_t blastSeed_ = 0x2545F491u;   // advanced by each blast (addBlastEffect)
     int difficulty_ = difficulty::REGULAR;
     audiomix::Mixer mixer;                  // ducking and the voice limit (#175)
     double trauma = 0;                 // 0..1 camera shake, dying away (#148): the picture's jolt and roll grow as its square

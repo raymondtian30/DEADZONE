@@ -17229,6 +17229,73 @@ TEST(ogre_world_sprites_follow_live_and_stored_floor_state) {
     CHECK(std::abs(crossHeight(true) - (4.25 - cfg::WALL_WORLD_HEIGHT - 0.5)) < 0.001);
 }
 
+// #143: a blast is many soft puffs that spread out and roll upward (not concentric discs on one point), a dust ring
+// that runs out along the ground, and a flash that lights its surroundings for a moment.
+TEST(blast_is_scattered_rising_puffs_with_a_dust_ring) {
+    std::vector<blastfx::Puff> at;
+    blastfx::puffs(1, 0, 7, at);
+    CHECK(at.empty());   // nothing has any size at the instant of the blast
+    blastfx::puffs(1, 0.05, 7, at);
+    CHECK(!at.empty() && at.back().color.r == 255 && at.back().color.b > 200);   // the white flash on top
+    auto fire = [](double t, uint32_t seed) {
+        std::vector<blastfx::Puff> all, out;
+        blastfx::puffs(1, t, seed, all);
+        for (const auto& p : all)
+            if (p.color.r > 130 && p.color.r > p.color.b + 40) out.push_back(p);   // fire, not smoke or dust
+        return out;
+    };
+    const auto early = fire(0.15, 7), late = fire(0.6, 7);
+    CHECK(early.size() >= 8);
+    double minOff = 1e9, maxOff = 0, minR = 1e9, maxR = 0;
+    for (const auto& p : early) {
+        const double off = std::hypot(p.dx, p.dy);
+        minOff = std::min(minOff, off);
+        maxOff = std::max(maxOff, off);
+        minR = std::min(minR, p.radius);
+        maxR = std::max(maxR, p.radius);
+    }
+    CHECK(maxOff - minOff > 20 && maxR > minR * 1.3);   // scattered and of different sizes, not stacked on one point
+    auto meanZ = [](const std::vector<blastfx::Puff>& v) {
+        double z = 0;
+        for (const auto& p : v) z += p.z;
+        return v.empty() ? 0.0 : z / v.size();
+    };
+    CHECK(!late.empty() && meanZ(late) > meanZ(early) + 10);   // the fire rolls upward
+    CHECK(late.front().color.g < early.front().color.g);       // and cools from yellow-white to orange-red
+    auto a = fire(0.15, 7), b = fire(0.15, 8);
+    CHECK(a.front().dx != b.front().dx);   // each blast its own shape
+    auto dustReach = [](double t) {
+        std::vector<blastfx::Puff> all;
+        blastfx::puffs(1, t, 7, all);
+        double reach = 0;
+        for (const auto& p : all)
+            if (p.z < 20) reach = std::max(reach, std::hypot(p.dx, p.dy));
+        return reach;
+    };
+    CHECK(dustReach(0.1) > 0 && dustReach(0.5) > dustReach(0.1) * 1.4);   // the dust ring runs out along the ground
+    blastfx::puffs(1, blastfx::LIFE, 7, at);
+    CHECK(at.empty());
+
+    // The flash: bright at once, fading, gone after BLAST_LIGHT_TIME; a bigger blast reaches further.
+    const auto l0 = blastfx::light(1, 0), l1 = blastfx::light(1, bal::BLAST_LIGHT_TIME * 0.5);
+    CHECK(l0.radius > 300 && l0.r > 1.5 && l0.r > l0.b);
+    CHECK(l1.radius > 0 && l1.r < l0.r * 0.5);
+    CHECK(blastfx::light(1, bal::BLAST_LIGHT_TIME).radius == 0);
+    CHECK(blastfx::light(1.8, 0).radius > l0.radius);
+
+    // It reaches the world lighting, ahead of every lamp, and is gone once the flash has died.
+    GameTest t(0, 1);
+    const size_t lamps = t.worldView().lights.size();
+    t.addFireball(t.player().x + 200, t.player().y);
+    t.stepEffects(0.02);
+    const auto v = t.worldView();
+    CHECK(!v.lights.empty() && v.lights.front().x == static_cast<float>(t.player().x + 200));
+    CHECK(std::fabs(v.lights.front().radius) > 300 && v.lights.front().r > 1.5f);
+    CHECK(v.lights.size() == std::min<size_t>(lamps + 1, w3d::kMaxLights));
+    t.stepEffects(bal::BLAST_LIGHT_TIME);
+    CHECK(t.worldView().lights.size() == lamps);
+}
+
 TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     GameTest t(0, 1);
     auto effects = [&](bool sprites = true) {
