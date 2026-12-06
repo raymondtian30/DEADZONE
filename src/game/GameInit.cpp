@@ -154,6 +154,7 @@ void Game::resetRound() {
     fadeIn = 1.0;
     lensDrops.clear();
     lensDrops.seed(static_cast<uint32_t>(options.seed * 2654435761ull) ^ static_cast<uint32_t>(renderSerial));
+    painVoiceCooldown = 0;
     sinceHurt = 1e9;
     hurtPulse = strain = exertion = suppressionLevel = 0;
     sweatT = heartPhase = breathT = 0;
@@ -887,10 +888,10 @@ void Game::changeEnvironment(const env::Setting& s) {
 
 void Game::applyEnvironment() {
     envResolved = envChoice;
-    if (envResolved.time < 0) {
+    if (envResolved.time < 0 || envResolved.time >= env::TIME_COUNT) {
         envResolved.time = rand.nextInt(env::TIME_COUNT);
     }
-    if (envResolved.weather < 0) {
+    if (envResolved.weather < 0 || envResolved.weather >= env::WEATHER_COUNT) {
         double r = rand.nextDouble();
         envResolved.weather = r < 0.4 ? env::CLEAR : r < 0.65 ? env::RAIN : r < 0.8 ? env::STORM : env::FOG;
     }

@@ -299,6 +299,7 @@ public:
     double jumpCooldownT_ = 0;  // seconds after a landing before you can jump again
     landdip::Dip landDip_;    // the eye dropped by a landing, easing back up (core/LandDip.h)
     flinch::Punch flinch_;    // the view knocked off by a hit, springing back (core/Flinch.h)
+    double painVoiceCooldown = 0;
     double sinceHurt = 1e9;   // seconds since the last hit (the breathing and heart settle into the background)
 
     // ---- spawning soldiers ----
@@ -488,6 +489,7 @@ public:
     void drawWristCompass(Canvas& g) const;   // GameNavigationRender.cpp
     void drawGps(Canvas& g) const;   // GameNavigationRender.cpp
     std::string objectiveText() const;   // the line the objective panel / the GPS shows
+    std::string insertionObjective() const;
     void drawBanner(Canvas& g) const;    // stage cleared / mission complete, in both HUDs (GameStagesRender.cpp)
     bool compassUp = false;
     double compassRaise = 0;   // 0 down .. 1 in front of you
@@ -769,10 +771,10 @@ private:
     bool spatialize(double x, double y, double volume, double range, float& vol, float& pan, float& pitch,
                     bool& muffled) const;
     bool playAt(SampleId id, double x, double y, double volume, double range, double pitch = 1.0);
-    void playLocal(SampleId id, double volume, double pitch = 1.0);
+    VoiceHandle playLocal(SampleId id, double volume, double pitch = 1.0);
     SampleId pick(const std::vector<SampleId>& ids);
     void gunSound();
-    void hitSound(bool head = false);   // also sets hitMarkerHead
+    void hitSound(bool head = false, bool kill = false);   // also sets hitMarkerHead
     static double hitSoundPitch(bool head, double jitter01);
     void enemyShotSound(const Enemy& enemy);
     void clickSound();
@@ -784,6 +786,7 @@ private:
     Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
     void kickSound(double x, double y);
     void reloadSound();
+    VoiceHandle reloadVoice_;   // the magazine reload clip now playing: cancelReload stops it (#96)
     void shellInSound();   // one shell pushed into a shotgun's tube
     void playerStepSound(double volumeScale = 1.0, double pitchScale = 1.0);
     void enemyStepSound(const Enemy& enemy);
@@ -1954,7 +1957,7 @@ private:
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1, bulletWhiz = -1;
         SampleId carEngine = -1;   // a 1.4 s engine run, replayed per driving car
         SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload
-        std::vector<SampleId> steps, pain, death, enemyReload, radioStatic;
+        std::vector<SampleId> steps, playerImpacts, pain, death, enemyReload, radioStatic;
         // Synthesised sets (tools/make_gun_sounds.py, tools/make_step_sounds.py). Empty = fall back to the old samples.
         struct GunSet {
             std::vector<SampleId> in, out, far;   // reverb of a room, of open ground, and heard from a distance
