@@ -891,6 +891,8 @@ private:
     void drawRopes(Canvas& g) const;   // GameHeliRender.cpp
     void ensureSafeSpawn();       // moves the player's start out of any soldier's reach or sight
     double spawnGraceT = 0;       // seconds left in which soldiers cannot see the player after a spawn
+    double enemyGrenadeCd = 0;    // squad-wide: no soldier starts another throw until this runs out (#95)
+    bool enemyBlast_ = false;     // a soldier's own frag is going off: the men it kills are nobody's kill (#95)
     int cellX(double v) const;
     int cellY(double v) const;
     void buildWallGrid();
@@ -1145,6 +1147,10 @@ private:
     void thinkSuspicious(Enemy& enemy);
     void thinkAlert(Enemy& enemy);
     void thinkCombat(Enemy& enemy);
+    // A soldier's frag (#95): plan a throw at where he last saw you (an arc that lands near it, clear of his mates),
+    // shout and wind up; then let it go.
+    bool planEnemyThrow(Enemy& enemy);
+    void updateEnemyThrow(Enemy& enemy, double dt);
     bool soundMovingAway(const Enemy& enemy) const;
     bool holdsPosition(const Enemy& enemy) const;
     bool squadActive(const Enemy& self) const;
@@ -1340,7 +1346,7 @@ private:
     void drawFlashOverlay(Canvas& g) const;   // GameOverlays.cpp
     void updatePlayerMovement(double moved, double dt);
     void updateGrenades(double dt);
-    void explode(double x, double y);
+    void explode(double x, double y, const char* cause = "BLOWN UP BY YOUR OWN GRENADE");
     void createHitParticles(double x, double y, double height01 = 0.5);   // a cloth puff where a round hits a body (#123)
     void createWallDebris(double x, double y, double height01, int wall = -1, double back = std::nan(""));   // chips, sparks or dust by material (#121)
     // ---- lights ----

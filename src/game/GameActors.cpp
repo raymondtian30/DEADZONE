@@ -79,6 +79,7 @@ void Game::updateEnemies(double dt) {
         longPathBudget = 1;
     }
     spawnGraceT = std::max(0.0, spawnGraceT - dt);
+    enemyGrenadeCd = std::max(0.0, enemyGrenadeCd - dt);
     voiceGlobalCd = std::max(0.0, voiceGlobalCd - dt);
     voiceLimiter.update(dt);
     stepWindowT -= dt;
@@ -156,6 +157,9 @@ void Game::simulateEnemies(double dt) {
         if (e.thinkT <= 0 && e.stairTo < 0) {   // (on his way to the stairs he just goes)
             think(e);
             e.thinkT = bal::THINK_INTERVAL * (0.8 + rand.nextDouble() * 0.4);
+        }
+        if (e.throwT > 0) {
+            updateEnemyThrow(e, dt);
         }
         moveEnemy(e, dt);
         updateFacing(e, dt);
@@ -477,6 +481,9 @@ void Game::think(Enemy& e) {
     if (e.tactic == Tactic::Flee && e.tacticT < 2.6) {
         return;
     }
+    if (e.throwT > 0) {
+        return;   // winding up a grenade: he stands and throws (updateEnemyThrow)
+    }
     if (e.tactic == Tactic::Retreat) {
         thinkRetreat(e);   // (updateMorale ends it once he is steady again or has lost you)
         return;
@@ -635,6 +642,9 @@ void Game::thinkAlert(Enemy& e) {
         e.focus = target;
         e.hasFocus = true;
         return;
+    }
+    if (planEnemyThrow(e)) {
+        return;   // you went to ground where he lost you: a frag to flush you out (#95)
     }
 
     switch (e.tactic) {
@@ -797,6 +807,9 @@ void Game::thinkCombat(Enemy& e) {
         return;
     }
     if (!e.canSee) {
+        if (planEnemyThrow(e)) {
+            return;   // flushing you out of where you went to ground with a frag (#95)
+        }
         // Briefly hold the angle (suppressive fire happens in enemyWeapon),
         // then push to where the player was last seen.
         if (e.lostSightT > bal::SUPPRESS_WINDOW && e.tactic != Tactic::Flank) {
@@ -863,6 +876,97 @@ void Game::thinkCombat(Enemy& e) {
     if (nav.nearestWalkable(goal.x, goal.y, 3, cx, cy) && nav.component(cx, cy) == nav.largestComponent()) {
         setGoal(e, nav.center(cx, cy), d > want + 200 ? 4 : 3);
     }
+}
+
+// A rifleman who has lost you behind something his rounds cannot pass for a while throws a frag at where he last
+// saw you (#95): an arc (the same flight the live grenade takes) that comes to rest near that spot and well clear of
+// his squad mates and himself. One soldier at a time across the squad; he shouts first and takes a moment to wind up.
+bool Game::planEnemyThrow(Enemy& e) {
+    if (offFloorSim || e.posted() || e.grenades <= 0 || enemyGrenadeCd > 0 || e.grenadeTryT > timeNow || !e.hasLkp
+            || e.lostSightT < bal::ENEMY_GRENADE_MIN_HIDDEN || e.lostSightT > bal::ENEMY_GRENADE_FRESH
+            || e.lkpAge > bal::ENEMY_GRENADE_FRESH || e.stun > 0
+            || e.blindT > 0 || e.tactic == Tactic::Flee || e.tactic == Tactic::Retreat) {
+        return false;
+    }
+    const double d = dist({e.x, e.y}, e.lkp);
+    if (d < bal::ENEMY_GRENADE_MIN_RANGE || d > bal::ENEMY_GRENADE_MAX_RANGE || los(e.x, e.y, e.lkp.x, e.lkp.y)) {
+        return false;   // too near, too far, or he could just shoot at it
+    }
+    e.grenadeTryT = timeNow + bal::ENEMY_GRENADE_RETRY;
+    // Clear of every soldier (and where those walking somewhere are going), unless a wall shields him from it.
+    auto clearOfSquad = [&](double x, double y) {
+        for (const Enemy& o : enemies) {
+            if (o.dead || o.surrendered) {
+                continue;
+            }
+            const bool near = std::hypot(o.x - x, o.y - y) < bal::GRENADE_RADIUS && los(x, y, o.x, o.y);
+            const bool going = o.hasGoal && &o != &e && std::hypot(o.goal.x - x, o.goal.y - y) < bal::GRENADE_RADIUS;
+            if (near || going) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const double bearing = std::atan2(e.lkp.y - e.y, e.lkp.x - e.x);
+    static const double kTurn[] = {0, 0.12, -0.12, 0.25, -0.25, 0.4, -0.4, 0.6, -0.6};   // (wide ones: a bank shot)
+    static const double kPower[] = {350, 550, 750, 1000, 1300, 1650};
+    static const double kLoft[] = {1.0, 1.8, 2.6};
+    std::vector<TrajPt> path, bounces;
+    for (double turn : kTurn) {
+        const double a = bearing + turn;
+        double sx = e.x + std::cos(a) * 30, sy = e.y + std::sin(a) * 30;
+        if (!isFree(sx, sy, 6)) {
+            sx = e.x;
+            sy = e.y;
+        }
+        for (double power : kPower) {
+            for (double loft : kLoft) {
+                Grenade g(sx, sy, std::cos(a) * power, std::sin(a) * power, bal::GRENADE_FUSE);
+                g.kind = loadout::UTIL_FRAG;
+                g.vh = loft;
+                TrajPt end{};
+                simulateThrow(g, path, bounces, end);
+                if (std::hypot(end.x - e.lkp.x, end.y - e.lkp.y) > bal::ENEMY_GRENADE_LAND_TOL || !clearOfSquad(end.x, end.y)) {
+                    continue;
+                }
+                e.throwT = bal::ENEMY_GRENADE_WINDUP;
+                e.throwFrom = {sx, sy};
+                e.throwVel = {g.vx, g.vy};
+                e.throwVh = g.vh;
+                enemyGrenadeCd = bal::ENEMY_GRENADE_COOLDOWN;
+                clearGoal(e);
+                e.gait = 0;
+                e.focus = e.lkp;
+                e.hasFocus = true;
+                enemyVoice(e, Voice::GetDown, true);   // the warning shout: it is coming
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void Game::updateEnemyThrow(Enemy& e, double dt) {
+    if (e.stun > 0 || e.blindT > 0 || e.tactic == Tactic::Flee || e.tactic == Tactic::Retreat || offFloorSim) {
+        e.throwT = 0;   // hit, blinded or running: the throw is off (he keeps the grenade)
+        return;
+    }
+    e.throwT -= dt;
+    if (e.throwT > 0) {
+        return;
+    }
+    e.throwT = 0;
+    e.grenades--;
+    Grenade gr(e.throwFrom.x, e.throwFrom.y, e.throwVel.x, e.throwVel.y, bal::GRENADE_FUSE);
+    gr.kind = loadout::UTIL_FRAG;
+    gr.vh = e.throwVh;
+    gr.enemy = true;
+    gr.warned = true;   // (he has shouted it already)
+    grenades.push_back(gr);
+    if (audio.valid(sfx.whoosh)) {
+        playAt(sfx.whoosh, e.x, e.y, 0.6, 900, 1.1);
+    }
+    e.thinkT = 0;
 }
 
 // ============================================================
@@ -1418,7 +1522,7 @@ void Game::flinchEnemy(Enemy& e, double damage, double dx, double dy) {
 
 void Game::damageEnemy(Enemy& e, double damage, double fromX, double fromY, bool headshot) {
     const double hpBefore = e.health;
-    if (e.surrendered && !e.shotSurrendered) {
+    if (e.surrendered && !e.shotSurrendered && !enemyBlast_) {
         e.shotSurrendered = true;
         mission_.executions++;   // shooting a man with his hands up costs grade points (and pays nothing: see killEnemy)
     }
@@ -1466,6 +1570,8 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
     if (enemy.dead) {
         return;
     }
+    const bool ownFrag = enemyBlast_;   // killed by a soldier's grenade (#95): nobody's kill, like a car's
+    byCar = byCar || ownFrag;
     enemy.dead = true;
     enemy.vx = 0;
     enemy.vy = 0;
@@ -1515,7 +1621,7 @@ void Game::killEnemy(Enemy& enemy, bool headshot, bool byCar) {
     earn(prog::MONEY_KILLS, reward);   // (into the mission's pot: paid when it is settled, #103)
     requestProfileSave();
     // Kill feed under the minimap (top-right corner).
-    killFeed.push_back({executed ? "SURRENDERED MAN SHOT" : byCar ? "ENEMY KILLED  -  HIT BY A CAR" : headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
+    killFeed.push_back({executed ? "SURRENDERED MAN SHOT" : ownFrag ? "ENEMY KILLED  -  HIS SIDE'S GRENADE" : byCar ? "ENEMY KILLED  -  HIT BY A CAR" : headshot ? "ENEMY KILLED  -  HEADSHOT" : "ENEMY KILLED", 4.0});
     if (killFeed.size() > 4) {
         killFeed.erase(killFeed.begin());
     }

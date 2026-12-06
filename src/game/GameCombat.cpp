@@ -2346,7 +2346,11 @@ void Game::updateGrenades(double dt) {
         }
         Grenade gr = g0;
         grenades.erase(grenades.begin() + static_cast<std::ptrdiff_t>(i));
-        if (gr.kind == loadout::UTIL_FRAG) {
+        if (gr.kind == loadout::UTIL_FRAG && gr.enemy) {
+            enemyBlast_ = true;   // (a soldier's: the men it kills are nobody's kill)
+            explode(gr.x, gr.y, "KILLED BY AN ENEMY GRENADE");
+            enemyBlast_ = false;
+        } else if (gr.kind == loadout::UTIL_FRAG) {
             explode(gr.x, gr.y);
         } else if (gr.kind == loadout::UTIL_FLASH) {
             flashbangAt(gr.x, gr.y);
@@ -2701,7 +2705,7 @@ void Game::spillBlood(double x, double y, double fromX, double fromY, double amo
     }
 }
 
-void Game::explode(double x, double y) {
+void Game::explode(double x, double y, const char* cause) {
     addBlastEffect(x, y, 1.0);
     explosionSound(x, y);
     emitSound(x, y, bal::NOISE_EXPLOSION, sound::Category::Explosion, -1, 1.2);
@@ -2716,7 +2720,7 @@ void Game::explode(double x, double y) {
         p.height01 = 0.12 + offFloorRise();   // (gone off on another floor: drawn at its height from yours)
         particles.push_back(p);
     }
-    blast(x, y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE, "BLOWN UP BY YOUR OWN GRENADE");
+    blast(x, y, bal::GRENADE_RADIUS, bal::GRENADE_DAMAGE, cause);
     const double pd = std::hypot(player.x - x, player.y - y);
     recoil = std::min(14.0, recoil + 10 * std::max(0.0, 1 - pd / 1500));
     recoilPitch = std::min(0.05, recoilPitch + 0.03 * std::max(0.0, 1 - pd / 1500));

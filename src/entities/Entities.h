@@ -248,6 +248,12 @@ struct Enemy {
     double blockedT = 0;    // how long a squad mate has stood in his line of fire
     double grenadeFleeAt = -1;   // he noticed a grenade: he runs from it at this time (a moment to react) (#171)
     Vec2 grenadeAt{0, 0};        // ...the one he noticed, where it was
+    int grenades = bal::ENEMY_GRENADES;   // frags he carries (#95; riflemen only throw them)
+    double throwT = 0;           // winding up a throw: seconds to the release
+    Vec2 throwFrom{0, 0};        // ...where it leaves his hand, and how fast (the arc planEnemyThrow found)
+    Vec2 throwVel{0, 0};
+    double throwVh = 0;
+    double grenadeTryT = 0;      // no arc found: he does not look for one again until this runs out
     double reloadT = 0;
     double lostSightT = 1e9;
     bool suppressed = false;   // already laid suppressive fire this contact

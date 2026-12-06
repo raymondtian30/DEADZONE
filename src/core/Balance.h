@@ -490,6 +490,21 @@ inline double concussion(double dist, double radius, bool clear) {
     return clear ? k : k * CONCUSS_THROUGH_WALL;
 }
 inline constexpr double GRENADE_DAMAGE = 140;
+// Soldiers' frags (#95). A rifleman carries ENEMY_GRENADES. Once you have been out of his sight ENEMY_GRENADE_MIN_HIDDEN
+// seconds, behind something his rounds cannot pass, ENEMY_GRENADE_MIN_RANGE..MAX_RANGE from him and seen no longer than
+// ENEMY_GRENADE_FRESH seconds ago, he looks for a throw that comes to rest within ENEMY_GRENADE_LAND_TOL of where you
+// were and clear of every squad mate (and of himself). He shouts, winds up for ENEMY_GRENADE_WINDUP seconds and lets
+// it go; nobody else starts a throw for ENEMY_GRENADE_COOLDOWN seconds. No arc found: he looks again after
+// ENEMY_GRENADE_RETRY seconds.
+inline constexpr int ENEMY_GRENADES = 1;
+inline constexpr double ENEMY_GRENADE_COOLDOWN = 12.0;
+inline constexpr double ENEMY_GRENADE_MIN_HIDDEN = 3.0;
+inline constexpr double ENEMY_GRENADE_MIN_RANGE = 200;
+inline constexpr double ENEMY_GRENADE_MAX_RANGE = 1100;
+inline constexpr double ENEMY_GRENADE_FRESH = 10.0;
+inline constexpr double ENEMY_GRENADE_LAND_TOL = 150;
+inline constexpr double ENEMY_GRENADE_WINDUP = 0.6;
+inline constexpr double ENEMY_GRENADE_RETRY = 1.5;
 // Thrown utility flight (Game::stepGrenadeBody): one fixed step shared by the live grenade and the throw preview,
 // so the preview is exactly the path the real one takes.
 inline constexpr double GRENADE_STEP = 1.0 / 60.0;
