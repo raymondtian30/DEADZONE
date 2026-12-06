@@ -14,6 +14,8 @@ radio each other, flank and set ambushes.
 
 ## Build, run, test
 
+The sight-check script first captures one frame to verify the display and renderer. It reports a failing capture and exits with an error if a requested image cannot be saved.
+
 ```bash
 ./build.sh      # or: make
 ./run.sh        # builds if needed, then opens the start menu
