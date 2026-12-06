@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "core/AmbientBeds.h"
 #include "core/Random.h"
 #ifdef DEADZONE_MINIAUDIO
 #include "MiniDevice.h"
@@ -54,6 +55,19 @@ struct Audio::Impl {
     double rainOverlap = 0.14;   // seconds two plays of the buffer overlap (0 for the recorded, already seamless loop)
     double rainNext = 0;
     int rainFlip = 0;
+
+    // Ambient beds (setBed): one seamless buffer each, played by two overlapping voices like the synthesised rain.
+    struct Bed {
+        Sound s[2]{};
+        bool built = false;
+        bool playing = false;
+        float vol = 0, target = 0;
+        double len = 0, next = 0;
+        int flip = 0;
+    };
+    static constexpr double kBedOverlap = 0.25;   // seconds two plays of a bed overlap (its faded ends)
+    Bed beds[ambient::BED_COUNT];
+    double bedClock = -1;
 
     bool ready = false;
     int toneRequests = 0;
@@ -130,6 +144,15 @@ void Audio::shutdown() {
         UnloadSound(impl_->rain[0]);
         impl_->rainBuilt = false;
     }
+    for (Impl::Bed& b : impl_->beds) {
+        if (b.built) {
+            StopSound(b.s[0]);
+            StopSound(b.s[1]);
+            UnloadSoundAlias(b.s[1]);
+            UnloadSound(b.s[0]);
+            b.built = b.playing = false;
+        }
+    }
     for (Impl::Bank& bank : impl_->banks) {
         for (Impl::Pool* pool : {&bank.dry, &bank.wet}) {
             for (size_t i = pool->voices.size(); i-- > 0;) {
@@ -170,6 +193,34 @@ void Audio::update() {
         PlaySound(s);
         impl_->rainFlip ^= 1;
         impl_->rainNext = GetTime() + impl_->rainLen - impl_->rainOverlap;  // overlap the faded ends
+    }
+    // Ambient beds: ramp each toward its level, keep it looping while it is heard, stop it once it has faded out.
+    const double now = GetTime();
+    const double dt = impl_->bedClock < 0 ? 0.0 : std::max(0.0, now - impl_->bedClock);
+    impl_->bedClock = now;
+    const float k = static_cast<float>(std::min(1.0, dt * 3.0 / bal::AMB_RAMP_S));
+    for (Impl::Bed& b : impl_->beds) {
+        if (!b.built) {
+            continue;
+        }
+        b.vol += (b.target - b.vol) * k;
+        if (b.target <= 0.0f && b.vol < 0.003f) {
+            b.vol = 0;
+            if (b.playing) {
+                StopSound(b.s[0]);
+                StopSound(b.s[1]);
+                b.playing = false;
+            }
+            continue;
+        }
+        SetSoundVolume(b.s[0], b.vol);
+        SetSoundVolume(b.s[1], b.vol);
+        if (!b.playing || now >= b.next) {
+            PlaySound(b.s[b.flip]);
+            b.flip ^= 1;
+            b.next = now + b.len - Impl::kBedOverlap;
+            b.playing = true;
+        }
     }
 }
 
@@ -518,4 +569,137 @@ void Audio::setRain(bool on, float volume) {
     }
     impl_->rainOn = impl_->rainBuilt;
     impl_->rainNext = 0;
+}
+
+// ---- ambient beds ----
+
+namespace {
+
+// One ambient bed as a mono buffer `len` seconds long, its ends faded over `fade` so two overlapping plays join
+// without a click. Everything periodic repeats a whole number of times over the buffer.
+std::vector<int16_t> synthBed(int slot, int rate, double len, double fade) {
+    const int n = static_cast<int>(len * rate);
+    std::vector<double> v(static_cast<size_t>(n), 0.0);
+    Rng rng(9100 + static_cast<uint64_t>(slot));
+    const double tau = 6.283185307179586;
+    switch (slot) {
+        case ambient::WIND: {
+            // Brown noise, rolled off, swelling and easing in slow gusts.
+            double b = 0, lp = 0;
+            for (int i = 0; i < n; i++) {
+                const double t = static_cast<double>(i) / n;
+                b = b * 0.996 + (rng.nextDouble() * 2 - 1) * 0.06;
+                lp += (b - lp) * 0.09;
+                const double gust = (0.55 + 0.45 * std::sin(tau * 2 * t + 0.3)) * (0.7 + 0.3 * std::sin(tau * 3 * t + 1.1));
+                v[static_cast<size_t>(i)] = lp * (0.35 + 0.65 * gust);
+            }
+            break;
+        }
+        case ambient::BIRDS: {
+            // A few phrases of two to five chirps: quick upward or downward sweeps between 2.2 and 4.8 kHz.
+            for (int phrase = 0; phrase < 6; phrase++) {
+                double at = fade + (len - 2 * fade - 1.2) * (phrase + rng.nextDouble() * 0.8) / 6.0;
+                const int notes = 2 + rng.nextInt(4);
+                const double base = 2200 + rng.nextDouble() * 2000;
+                const double amp = 0.25 + rng.nextDouble() * 0.3;
+                for (int k = 0; k < notes; k++) {
+                    const double dur = 0.05 + rng.nextDouble() * 0.09;
+                    const double f0 = base * (0.9 + rng.nextDouble() * 0.2), f1 = f0 * (rng.nextBoolean() ? 1.3 : 0.75);
+                    const int i0 = static_cast<int>(at * rate), m = static_cast<int>(dur * rate);
+                    double ph = 0;
+                    for (int j = 0; j < m && i0 + j < n; j++) {
+                        const double u = static_cast<double>(j) / m;
+                        ph += tau * (f0 + (f1 - f0) * u) / rate;
+                        v[static_cast<size_t>(i0 + j)] += std::sin(ph) * std::sin(3.14159265 * u) * amp;
+                    }
+                    at += dur + 0.04 + rng.nextDouble() * 0.08;
+                }
+            }
+            break;
+        }
+        case ambient::INSECTS: {
+            // Two crickets: bursts of three short pulses of a high tone, each cricket at its own pitch and pace.
+            struct Cricket { double freq, every, amp, phase; };
+            for (const Cricket c : {Cricket{4400, len / 11, 0.5, 0.0}, Cricket{3850, len / 7, 0.35, 0.21}}) {
+                for (int i = 0; i < n; i++) {
+                    const double t = static_cast<double>(i) / rate;
+                    const double inGroup = std::fmod(t + c.phase * c.every, c.every);
+                    const int pulse = static_cast<int>(inGroup / 0.045);
+                    const double inPulse = std::fmod(inGroup, 0.045);
+                    if (pulse < 3 && inPulse < 0.026) {
+                        v[static_cast<size_t>(i)] += std::sin(tau * c.freq * t) * std::sin(3.14159265 * inPulse / 0.026) * c.amp;
+                    }
+                }
+            }
+            break;
+        }
+        case ambient::URBAN: {
+            // Far traffic and the city's hum: deep rumble with a slow swell, a little mid-band roar over it.
+            double b = 0, lp = 0, lp2 = 0, mid = 0;
+            for (int i = 0; i < n; i++) {
+                const double t = static_cast<double>(i) / n;
+                b = b * 0.998 + (rng.nextDouble() * 2 - 1) * 0.05;
+                lp += (b - lp) * 0.03;
+                const double w = rng.nextDouble() * 2 - 1;
+                lp2 += (w - lp2) * 0.12;
+                mid += (lp2 - mid) * 0.05;
+                v[static_cast<size_t>(i)] = lp * (0.75 + 0.25 * std::sin(tau * t + 0.8)) + (lp2 - mid) * 0.12;
+            }
+            break;
+        }
+        default: {
+            // Room tone: the mains hum of the lights (50 Hz and its harmonics) over soft ventilation air.
+            double lp = 0, lp2 = 0;
+            for (int i = 0; i < n; i++) {
+                const double t = static_cast<double>(i) / rate;
+                const double w = rng.nextDouble() * 2 - 1;
+                lp += (w - lp) * 0.06;
+                lp2 += (lp - lp2) * 0.2;
+                v[static_cast<size_t>(i)] = 0.18 * std::sin(tau * 50 * t) + 0.09 * std::sin(tau * 100 * t)
+                                          + 0.05 * std::sin(tau * 150 * t) + lp2 * 1.6;
+            }
+            break;
+        }
+    }
+    double peak = 1e-6;
+    for (double x : v) peak = std::max(peak, std::fabs(x));
+    const int f = static_cast<int>(fade * rate);
+    std::vector<int16_t> out(static_cast<size_t>(n));
+    for (int i = 0; i < n; i++) {
+        const double env = i < f ? static_cast<double>(i) / f : i > n - f ? static_cast<double>(n - i) / f : 1.0;
+        out[static_cast<size_t>(i)] = static_cast<int16_t>(std::max(-1.0, std::min(1.0, v[static_cast<size_t>(i)] / peak * 0.6 * env)) * 32767);
+    }
+    return out;
+}
+
+} // namespace
+
+float Audio::bedTarget(int slot) const {
+    return slot >= 0 && slot < ambient::BED_COUNT ? impl_->beds[slot].target : 0.0f;
+}
+
+void Audio::setBed(int slot, float volume) {
+    if (slot < 0 || slot >= ambient::BED_COUNT) {
+        return;
+    }
+    Impl::Bed& b = impl_->beds[slot];
+    b.target = std::max(0.0f, std::min(1.0f, volume));
+    if (!impl_->ready || b.built || b.target <= 0.0f) {
+        return;
+    }
+    const int rate = 22050;
+    static const double kLen[ambient::BED_COUNT] = {8.0, 10.0, 6.0, 8.0, 6.0};
+    b.len = kLen[slot];
+    std::vector<int16_t> data = synthBed(slot, rate, b.len, Impl::kBedOverlap);
+    Wave w{};
+    w.frameCount = static_cast<unsigned int>(data.size());
+    w.sampleRate = rate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = data.data();
+    b.s[0] = impl_->device.fromWave(w);   // copies the samples
+    b.s[1] = LoadSoundAlias(b.s[0]);
+    b.built = IsSoundValid(b.s[0]);
+    b.vol = 0;   // (it fades in)
+    b.playing = false;
 }

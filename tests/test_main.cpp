@@ -16892,6 +16892,52 @@ TEST(ogre_material_board_shows_every_family_in_view_with_its_own_datablock) {
     CHECK(model && cutout);
 }
 
+// ---- #169: ambient beds under everything, by time, weather, map and indoors
+TEST(ambient_beds_follow_time_weather_and_indoors) {
+    using namespace ambient;
+    for (int time = 0; time < env::TIME_COUNT; ++time) {
+        for (int weather = 0; weather < env::WEATHER_COUNT; ++weather) {
+            for (const bool urban : {false, true}) {
+                for (const double in : {0.0, 0.5, 1.0}) {
+                    for (const double gust : {0.0, 1.0}) {
+                        const auto l = levels({time, weather, urban, in, gust});
+                        for (float v : l) CHECK(v >= 0.0f && v <= 1.0f);
+                        // Something is always heard: no dead silence.
+                        CHECK(*std::max_element(l.begin(), l.end()) > 0.05f);
+                    }
+                }
+            }
+        }
+    }
+    // Night: crickets and no birds; a clear day: birds and no crickets.
+    const auto night = levels({env::NIGHT, env::CLEAR, false, 0, 0}), day = levels({env::DAY, env::CLEAR, false, 0, 0});
+    CHECK(night[INSECTS] > 0.1f && night[BIRDS] == 0.0f);
+    CHECK(day[BIRDS] > 0.1f && day[INSECTS] == 0.0f);
+    // Rain and storms silence the birds; fog quiets the wind; a storm and a gust raise it.
+    CHECK(levels({env::DAY, env::RAIN, false, 0, 0})[BIRDS] == 0.0f);
+    CHECK(levels({env::DAY, env::FOG, false, 0, 0})[WIND] < day[WIND]);
+    CHECK(levels({env::DAY, env::STORM, false, 0, 0})[WIND] > day[WIND]);
+    CHECK(levels({env::DAY, env::CLEAR, false, 0, 1})[WIND] > day[WIND]);
+    // The city is louder on the town, office and complex maps.
+    CHECK(levels({env::DAY, env::CLEAR, true, 0, 0})[URBAN] > day[URBAN]);
+    CHECK(urbanLayout(3) && urbanLayout(2) && urbanLayout(8) && !urbanLayout(0) && !urbanLayout(4));
+    // Indoors: room tone rises, every outdoor bed drops.
+    const auto inside = levels({env::DAY, env::CLEAR, false, 1, 0});
+    CHECK(day[ROOM] == 0.0f && inside[ROOM] > 0.1f);
+    for (int b : {WIND, BIRDS, URBAN}) CHECK(inside[b] < day[b] && inside[b] > 0.0f);
+
+    // The game asks for them by where the player is, and the (silent) audio keeps what it was asked for.
+    GameTest t(3, 2, false);
+    t.setEnvironment(env::NIGHT, env::CLEAR);
+    t.setIndoorMix(0);
+    const auto out = t.ambientBeds();
+    CHECK(out[INSECTS] > 0.1f && out[BIRDS] == 0.0f && out[URBAN] > levels({env::NIGHT, env::CLEAR, false, 0, 0})[URBAN]);
+    t.setIndoorMix(1);
+    CHECK(t.ambientBeds()[ROOM] > 0.1f && t.ambientBeds()[INSECTS] < out[INSECTS]);
+    t.run(0.1);
+    CHECK(t.audio.bedTarget(ROOM) > 0.0f);
+}
+
 // ---- W12c: the dirt track's paint, as the game writes it and as both renderers' isPath tests recognise it
 TEST(path_paint_matches_both_renderers_path_predicates) {
     // Every path cell of a generated outside carries exactly w3d::kPathPaint (0xAABBGGRR).

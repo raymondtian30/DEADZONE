@@ -647,6 +647,8 @@ Enemy riflemen, machine gunners and snipers each use their own recorded gunshot 
 
 Audio is positional: stereo pan from the bearing, distance falloff, softer from behind. **The mix makes room:** your own shots and blasts near you push the rain down for a moment, a soldier's callout nearby dips the gunfire so his words carry, and when many sounds start at once (a heavy firefight) each new one is turned down a little so the mix does not clip. A sound in the next room with an open door or gap between is not muffled: it comes round through the doorway, clear, a little quieter for the longer way, and heard from the doorway's direction (if that way is no more than one and a half times the straight distance). Sound through walls and closed doors plays a **low-pass filtered copy** of the sample, so it really sounds muffled.
 
+**Ambient beds.** Under everything plays a quiet, continuous bed, so no weather is dead silence: wind (stronger in a storm and in passing gusts, weaker in fog and rain), birds on clear and foggy days (fewer at dusk, none at night or in rain), crickets at dusk and on dry nights, distant traffic and city hum (louder on the Town, Office and Complex maps), and indoors a room tone of ventilation and the hum of the lights while the outdoor beds drop to about a third. They crossfade over about a second as you go in and out, are ducked under gunfire like the rain, and follow the weather volume. They are synthesised loops (`Audio::setBed`); the levels are in [src/core/AmbientBeds.h](src/core/AmbientBeds.h) and `bal::AMB_*`.
+
 **Gunfire** is a different sound for each weapon class (rifle, light machine gun, SMG, pistol, revolver, shotgun, sniper, and a soft suppressed rifle / pistol): a sharp crack, a low body thump, bolt or slide action and falling brass, then a tail that depends on where the shooter stands. Indoors it is a dense room reverb; outdoors it is a ground slap with a few echoes off distant walls. Every shot picks one of several variants and a slightly different pitch. Enemy gunfire from far away or out of sight uses a dull, delayed distant recording.
 
 **Footsteps** depend on the surface under the feet, for you and for every soldier: concrete and asphalt, gravel (the yard), grass (the courtyard patches), wood (upper floors), metal (stairs, manhole covers, warehouse hazard stripes), carpet, tile (ground-floor interiors) and puddles when it rains. Crouching, walking and sprinting differ in loudness and pitch, and the surface changes it too (carpet and grass are soft, metal and gravel carry). This is audio only: how far soldiers hear you is unchanged and follows your stance as before. A hit on a soldier's head sounds higher and louder than a body hit, and the classic hit marker turns gold with a pip above it (red when it kills). Hit markers, the fire-selector click, lockpicking, breaking glass and lamps are samples too.
@@ -713,7 +715,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.74.0
+version 12.75.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
