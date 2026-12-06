@@ -741,6 +741,17 @@ inline constexpr double LAND_SLOW_PER_SPEED = 0.05; // ...plus this per unit of 
 inline constexpr double LAND_SLOW_MAX = 0.6;    // s: the longest slowdown (a storey's drop)
 inline constexpr double JUMP_COOLDOWN = 0.3;    // s after a landing before the next jump: no bunny hopping
 inline constexpr int MAX_SHOTS_PER_STEP = 4;   // held fire: rounds that may come out in one simulation step (#117)
+// ---- menu motion and sounds (#115; core/UiEase.h) ----
+inline constexpr double UI_HOVER_IN = 0.08;          // s for a hover highlight to come fully on
+inline constexpr double UI_HOVER_OUT = 0.16;         // s for it to fade when the pointer leaves
+inline constexpr double UI_PRESS_SCALE = 0.975;      // a button held down shrinks to this
+inline constexpr double UI_TAB_FADE = 0.18;          // s for a new tab's page to come up out of the dark
+inline constexpr double UI_TAB_FADE_PEAK = 0.7;      // how dark it starts (share of black)
+inline constexpr double UI_SCREEN_FADE = 0.22;       // s for a new screen (pause, backpack, settings, play) to fade in
+inline constexpr double UI_SCREEN_FADE_PEAK = 0.6;   // how dark it starts
+inline constexpr double UI_HOVER_VOL = 0.14;         // the tick when the pointer comes onto a button, tab or card
+inline constexpr double UI_CLICK_VOL = 0.45;         // a click on one
+
 // ---- frame time (Game::advance) ----
 inline constexpr double MAX_FRAME_TIME = 0.25;     // a longer stall (window drag, level load) is not caught up
 inline constexpr double MAX_SIM_STEP = 1.0 / 30;   // a longer frame runs in equal sub-steps no longer than this

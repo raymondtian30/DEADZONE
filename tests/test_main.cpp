@@ -38,6 +38,7 @@
 #include "core/Ragdoll.h"
 #include "core/Inventory.h"
 #include "core/Pack.h"
+#include "core/UiEase.h"
 #include "core/StatusPalette.h"
 #include "core/TextFit.h"
 #include "core/Settings.h"
@@ -4683,6 +4684,59 @@ TEST(attachment_rules_fit_the_right_guns) {
     CHECK(!attach::fits(SHOTGUN, attach::EXTENDED_MAG) && !attach::fits(REVOLVER, attach::EXTENDED_MAG));
     CHECK(!attach::fits(M9, attach::ACOG));               // too small to carry a combat scope
     CHECK(!attach::fits(M4, attach::NONE) && !attach::fits(M4, attach::COUNT));
+}
+
+TEST(menu_easing_reaches_its_target_in_time_and_never_overshoots) {
+    // approach(): the whole way in the set time, never past the target, either direction.
+    double v = 0;
+    int frames = 0;
+    while (v < 1.0 && frames < 100) {
+        v = uiease::approach(v, 1.0, 1.0 / 60, bal::UI_HOVER_IN);
+        CHECK(v >= 0 && v <= 1.0);
+        ++frames;
+    }
+    CHECK(v == 1.0);
+    CHECK(frames <= static_cast<int>(std::ceil(bal::UI_HOVER_IN * 60)) + 1);
+    CHECK(uiease::approach(1.0, 0.0, 10.0, 0.2) == 0.0);       // a long frame lands on the target, not past it
+    CHECK(uiease::approach(0.3, 1.0, 0.0, 0.2) == 0.3);        // no time, no movement
+    CHECK(uiease::approach(0.3, 1.0, 0.01, 0.0) == 1.0);       // no duration: straight there
+    // smooth() and fadeLeft() stay in 0..1 and run the right way.
+    double last = 0;
+    for (int i = 0; i <= 20; i++) {
+        const double sm = uiease::smooth(i / 20.0);
+        CHECK(sm >= last && sm >= 0 && sm <= 1);
+        last = sm;
+    }
+    CHECK(uiease::fadeLeft(0, 0.2) == 1.0 && uiease::fadeLeft(0.2, 0.2) == 0.0 && uiease::fadeLeft(5, 0.2) == 0.0);
+    // HoverSet: a widget under the pointer eases up to 1 and back down, with one "rose" event as it comes on.
+    uiease::HoverSet set(0.1, 0.2);
+    const long long k = uiease::HoverSet::key(100, 200);
+    double t = 0, h = 0;
+    set.frame(t);
+    CHECK(set.at(k, false) == 0 && !set.takeRose() && !set.anyHot());
+    int rises = 0;
+    for (int i = 0; i < 12; i++) {
+        t += 1.0 / 60;
+        set.frame(t);
+        const double nh = set.at(k, true);
+        CHECK(nh >= h && nh <= 1.0);
+        h = nh;
+        rises += set.takeRose();
+        CHECK(set.anyHot());
+    }
+    CHECK(h == 1.0 && rises == 1);
+    for (int i = 0; i < 6; i++) {
+        t += 1.0 / 60;
+        set.frame(t);
+        h = set.at(k, false);
+    }
+    CHECK(h > 0 && h < 1.0);   // still easing out, not snapped off
+    for (int i = 0; i < 20; i++) {
+        t += 1.0 / 60;
+        set.frame(t);
+        h = set.at(k, false);
+    }
+    CHECK(h == 0.0 && !set.anyHot());
 }
 
 TEST(attachments_change_how_the_gun_handles) {

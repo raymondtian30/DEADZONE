@@ -45,6 +45,8 @@ build/fpsgame-ogre --soldierview build/soldiers.png
 build/fpsgame-ogre --lensview build/lens.png --outside --health 40
 ```
 
+The menus move instead of cutting: button, tab and map-card highlights ease in and out (cards lift as the pointer reaches them), a held button looks pressed, a new tab's page and every change of screen (pause, backpack, settings, debrief, back into play) fade in from the dark over about a fifth of a second, and there are quiet sounds for the pointer reaching a button, a click, a new tab and a purchase (the recorded UI click, plus a short chime when you buy). The timings and volumes are `UI_*` in `src/core/Balance.h`.
+
 The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 
 - **Map:** pick one of nine layouts (five standard, four large, all in one scrolling strip: mouse wheel, left/right arrows or drag the scrollbar), a time of day (day, dusk, night) and a weather (clear, rain, storm, fog), or leave any of them on Random. The map behind the menu is the one you play: it is built about a quarter of a second after you stop browsing, a new time or weather relights that same map, and DEPLOY starts the mission on it straight away (a Random map or sky is rolled once, when it is built). A short LOADING panel shows while a map is being built.
@@ -680,7 +682,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.37.0
+version 12.60.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
