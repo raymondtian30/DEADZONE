@@ -1101,6 +1101,7 @@ struct GameTest {
         }
     }
     std::vector<SpentStreak>& spentStreaks() { return game.spentStreaks; }
+    brass::Pool& brass() { return game.brass_; }
     static double streakLength(const Bullet& b, bool& fromGun) { return Game::streakLength(b, b.x, b.y, fromGun); }
     void shoot() {
         game.lastShotAt = -1e18;

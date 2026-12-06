@@ -31,6 +31,7 @@
 #include "core/Random.h"
 #include "core/Smoothing.h"
 #include "core/Suppression.h"
+#include "effects/Brass.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
 #include "game/HeliMesh.h"
@@ -1551,7 +1552,7 @@ private:
     // A held gun, knife or gunsmith model through the depth-buffered rasteriser: per-pixel light, highlights,
     // smooth edges.
     void drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf, const m3::Camera& cam, m3::Light light) const;
-    void drawShell(Canvas& g) const;
+    void drawShell(Canvas& g, const m3::Camera& cam, const m3::Light& light) const;
 
     // ---- GameHud.cpp ----
 
@@ -1732,11 +1733,10 @@ private:
     double swayY = 0;
     double timeNow = 0;
     double slideKick = 0;
-    double shellT = 99;
-    double shellX = 0;
-    double shellY = 0;
-    double shellVX = 0;
-    double shellVY = 0;
+    brass::Pool brass_;                      // spent cases in the air, in view space (#152)
+    double brassYaw_ = 0, brassPitch_ = 0;   // the view they were last stepped in
+    // Throws a case from the held gun's ejection port (none from a revolver); r1, r2 random 0..1.
+    void ejectCase(double r1, double r2);
 
     // ADS state: 0 = hip, 1 = fully aimed. Eased in updateGame().
     double ads01 = 0;
