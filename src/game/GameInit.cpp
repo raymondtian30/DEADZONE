@@ -183,9 +183,12 @@ void Game::resetRound() {
         // The garrison goes by the size of the compound, not of the country round it.
         const bool walled = compound.width > 0 && levelKind == 0;
         const double groundArea = walled ? static_cast<double>(compound.width) * compound.height : static_cast<double>(mapW) * mapH;
-        if (stages.empty()) {
+        if (stages.size() <= 1) {
+            // A standard map: its usual garrison, the one section of its operation (if it is not free-roam).
             const double area = groundArea / (static_cast<double>(cfg::MAP_W) * cfg::MAP_H);
-            spawnEnemies(garrisonCount(std::max(bal::ENEMY_COUNT, static_cast<int>(std::lround(bal::ENEMY_COUNT * area)))));
+            const int count = garrisonCount(std::max(bal::ENEMY_COUNT, static_cast<int>(std::lround(bal::ENEMY_COUNT * area))));
+            spawnEnemies(count, nullptr, stages.empty() ? -1 : 0);
+            if (!stages.empty()) stageStart[0] = count;
         } else {
             spawnStageEnemies();
         }

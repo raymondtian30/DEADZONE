@@ -47,6 +47,7 @@
 //   --grenade                       drop a live grenade just ahead
 //   --smoke D                       a spread smoke cloud D units ahead (0: around you) (screenshots)
 //   --primary N --secondary N       weapon ids (see core/Weapons.h) (screenshots)
+//   --free-roam                     the standard maps as an open sandbox: no objective, no extraction
 //   --unlock-all                    every rank lock open for this session, never saved (testing; core/Progression.h)
 //   --locked                        rank locks on in a screenshot run (they are off by default there)
 //   --debrief / --debrief-dead      open on the after-action report, won / killed in action, with sample numbers (screenshots)

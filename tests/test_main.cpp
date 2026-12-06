@@ -8006,6 +8006,58 @@ TEST(objectives_are_placed_the_same_for_a_seed_and_reach_the_objective_line) {
     CHECK(objective::pick(5, 0).empty());
 }
 
+// ---- #70: a standard map is a one-section operation: clear it, then extract where you came in
+TEST(standard_maps_are_one_section_operations_with_an_extraction) {
+    struct Operation {
+        Operation() { GameTest::freeRoamDefault = false; }
+        ~Operation() { GameTest::freeRoamDefault = true; }
+    } on;
+    const char* const titles[] = {"CLEAR THE COMPOUND", "SECURE THE WAREHOUSE", "CLEAR THE OFFICE BLOCK", "SWEEP THE TOWN"};
+    for (int layout = 0; layout < 4; ++layout) {
+        GameTest t(layout, 3, true);
+        CHECK_MSG(t.stageCount() == 1, "layout %d: %zu stages", layout, t.stageCount());
+        if (t.stageCount() != 1) continue;
+        CHECK(t.stageOf(t.player().x, t.player().y) == 0);
+        const std::string line = t.objectiveLine();
+        CHECK_MSG(line.find(titles[layout]) == 0 && line.find("LEFT") != std::string::npos, "layout %d: \"%s\"", layout, line.c_str());
+        CHECK(t.stageLeft(0) > 0 && !t.stageDone(0));
+        // The extraction is where the player came in (snapped to open floor).
+        const Vec2 ex = t.extraction();
+        CHECK_MSG(std::hypot(ex.x - t.player().x, ex.y - t.player().y) < 200, "layout %d: extraction %.0f,%.0f", layout, ex.x, ex.y);
+        if (layout != 0) continue;
+        // Walking onto it early ends nothing.
+        t.placePlayer(ex.x, ex.y, 0);
+        t.run(0.3);
+        CHECK(!t.missionDone());
+        // Kill the garrison (perimeter guards are outside the count), and the section is clear.
+        t.killStage(0);
+        t.placePlayer(ex.x + 400, ex.y, 0);
+        t.run(0.3);
+        CHECK(t.stageDone(0) && !t.missionDone());
+        CHECK(t.objectiveLine().find("EXTRACTION") != std::string::npos);
+        t.placePlayer(ex.x, ex.y, 0);
+        t.run(0.3);
+        CHECK(t.missionDone());
+    }
+    // COMPLEX (layout 8) is a standard map too; the large maps keep their three sections.
+    GameTest complex(8, 3, false);
+    CHECK(complex.stageCount() == 1 && complex.objectiveLine().find("CLEAR THE COMPLEX") == 0);
+    GameTest harbor(4, 3, false);
+    CHECK(harbor.stageCount() == 3);
+    // In real play the helicopter is called in: its LZ is open ground outdoors on every standard map.
+    GameTest::calledDefault = true;
+    for (const int layout : {0, 1, 2, 3, 8}) {
+        GameTest c(layout, 3, false);
+        CHECK_MSG(c.lzOutdoor(), "layout %d: LZ %s", layout, c.lzDebug().c_str());
+    }
+    GameTest::calledDefault = false;
+}
+
+TEST(free_roam_standard_maps_have_no_objective) {
+    GameTest t(0, 3, true);   // (tests play free-roam by default)
+    CHECK(t.stageCount() == 0 && t.objectiveLine().empty());
+}
+
 TEST(intel_pays_only_when_you_extract_and_only_once) {
     uint64_t seed = 1;
     auto has = [](uint64_t sd, int kind) {

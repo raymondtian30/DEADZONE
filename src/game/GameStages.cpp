@@ -55,9 +55,27 @@ int Game::currentStage() const {
     return static_cast<int>(stages.size());
 }
 
-// Called once the ground floor is loaded: shut the gates, and find the extraction point.
+// The objective of a standard map (one section, the whole map), by layout.
+static const char* standardOperationTitle(int layout) {
+    switch (layout) {
+        case 0: return "CLEAR THE COMPOUND";
+        case 1: return "SECURE THE WAREHOUSE";
+        case 2: return "CLEAR THE OFFICE BLOCK";
+        case 3: return "SWEEP THE TOWN";
+        default: return "CLEAR THE COMPLEX";
+    }
+}
+
+// Called once the ground floor is loaded: shut the gates, and find the extraction point. A standard map (no
+// sections of its own) is a one-section operation over the whole map, extracted from where the player came in,
+// unless it is played free-roam.
 void Game::setupStages(const MapLayout& layout) {
     stages = layout.stages;
+    Vec2 exit = layout.extraction;
+    if (stages.empty() && !options.freeRoam) {
+        stages.push_back({IRect{0, 0, mapW, mapH}, standardOperationTitle(layout.layout), -1});
+        exit = layout.spawn;
+    }
     stageDone.assign(stages.size(), 0);
     stageStart.assign(stages.size(), 0);
     missionDone = false;
@@ -71,7 +89,7 @@ void Game::setupStages(const MapLayout& layout) {
             doors[static_cast<size_t>(s.gate)].manual = true;
         }
     }
-    extraction = layout.extraction;
+    extraction = exit;
     int cx, cy;
     if (!stages.empty() && nav.nearestWalkable(extraction.x, extraction.y, 12, cx, cy)) {
         extraction = nav.center(cx, cy);
@@ -362,8 +380,8 @@ std::string Game::objectiveText() const {
             text = "GET TO THE LZ   " + std::to_string(d) + " m   THE BIRD IS COMING IN";
         }
     } else {
-        text = "STAGE " + std::to_string(cur + 1) + "/" + std::to_string(stages.size()) + "   " + stages[static_cast<size_t>(cur)].title
-                + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";
+        text = (stages.size() > 1 ? "STAGE " + std::to_string(cur + 1) + "/" + std::to_string(stages.size()) + "   " : std::string())
+                + stages[static_cast<size_t>(cur)].title + "   (" + std::to_string(stageEnemiesLeft(cur)) + " LEFT)";
     }
     if (!missionDone) {
         text += objectiveSuffix();
