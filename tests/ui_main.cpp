@@ -3,6 +3,69 @@
 #include "ui/Menus.h"
 #include "ui/InventoryScreen.h"
 #include "platform/GameLaunch.h"
+#include "core/GameVersion.h"
+#include <fstream>
+
+// The game shows its name and the README's version (#72), not a placeholder.
+TEST(the_game_shows_its_name_and_the_readme_version) {
+    CHECK(std::string(gameinfo::kName) == "DEADZONE");
+    std::ifstream readme("README.md");
+    std::string line, version;
+    while (std::getline(readme, line)) {
+        if (line.rfind("version ", 0) == 0) version = line.substr(8);
+    }
+    CHECK(!version.empty());
+    CHECK_MSG(version == gameinfo::kVersion, "README %s, built %s", version.c_str(), gameinfo::kVersion);
+}
+
+// Key hints read the bindings (#63): short mouse names for the briefing table, full names elsewhere.
+TEST(key_hint_names_follow_the_bindings) {
+    CHECK(keyShort(settings::kMouseBase + 0) == "LMB" && keyShort(settings::kMouseBase + 1) == "RMB");
+    CHECK(keyShort(settings::kMouseBase + 2) == "MMB" && keyShort(settings::kMouseBase + 4) == "MOUSE 5");
+    CHECK(keyShort('M') == "M" && keyShort(settings::kKeyNone) == "UNBOUND");
+    settings::Settings s;
+    CHECK(keyName(s.keys[settings::ACT_MEDKIT]) == "5");   // the old hint said K (now the wrist compass)
+    CHECK(keyName(s.keys[settings::ACT_NVG]) == "N");      // the old hint said B (now the aim toggle)
+    CHECK(keyName(s.keys[settings::ACT_MELEE]) == "3");
+    s.rebind(settings::ACT_MEDKIT, 'K');
+    CHECK(keyName(s.keys[settings::ACT_MEDKIT]) == "K");
+}
+
+TEST(losing_window_focus_pauses_only_during_play) {
+    using platform::Screen;
+    CHECK(platform::pausesForFocus(Screen::Playing, false, false));
+    CHECK(platform::pausesForFocus(Screen::Playing, true, true));
+    CHECK(!platform::pausesForFocus(Screen::Playing, true, false));
+    CHECK(!platform::pausesForFocus(Screen::Paused, false, false));
+    CHECK(!platform::pausesForFocus(Screen::Menu, false, true));
+    CHECK(!platform::pausesForFocus(Screen::Inventory, false, false));
+}
+
+TEST(the_map_briefing_follows_selection_and_conditions) {
+    MainMenu menu;
+    CHECK(menu.briefingLines().front() == "RANDOM DEPLOYMENT");
+    menu.previewMap(4, {env::NIGHT, env::CLEAR});
+    const auto operation = menu.briefingLines();
+    CHECK(operation.size() == 6);
+    CHECK(operation.front().find("IN SECTION GARRISONS") != std::string::npos);
+    CHECK(operation[1].find("1. ") == 0 && operation[3].find("3. ") == 0);
+    CHECK(operation.back() == "Visibility is reduced.");
+    menu.previewMap(1, {env::DAY, env::RAIN});
+    const auto roam = menu.briefingLines();
+    CHECK(roam.front() == "FREE ROAM");
+    CHECK(roam.back() == "Rain masks movement noise.");
+}
+
+// Loadout bars compare the hovered gun with the equipped one (#88).
+TEST(loadout_stat_bars_compare_with_the_equipped_gun) {
+    const StatCompare plain = compareStat(0.62, -1);
+    CHECK(plain.base == 0.62 && plain.gain == 0 && plain.loss == 0 && plain.points == 62 && plain.delta == 0);
+    const StatCompare better = compareStat(0.8, 0.5);
+    CHECK(better.base == 0.5 && std::fabs(better.gain - 0.3) < 1e-9 && better.loss == 0 && better.points == 80 && better.delta == 30);
+    const StatCompare worse = compareStat(0.3, 0.75);
+    CHECK(worse.base == 0.75 && worse.gain == 0 && std::fabs(worse.loss - 0.45) < 1e-9 && worse.delta == -45);
+    CHECK(compareStat(1.4, 0.2).points == 100);   // clamped
+}
 
 TEST(the_kit_summary_never_covers_a_gun_list) {
     CHECK(!MainMenu::kitStripCoversGunList());
@@ -263,7 +326,8 @@ TEST(the_mouse_wheel_has_names_on_the_keybinds_page) {
 }
 
 TEST(every_keybind_fits_on_the_keybinds_page) {
-    CHECK(SettingsMenu::keyLayoutFits());   // the last action (FLIP MAGNIFIER) is inside the panel, not off screen
+    CHECK(SettingsMenu::keyLayoutFits());
+    CHECK(SettingsMenu::rowsFit());   // the settings rows close up as rows are added   // the last action (FLIP MAGNIFIER) is inside the panel, not off screen
 }
 
 TEST(picking_a_scope_takes_the_magnifier_off_and_says_so) {
@@ -409,6 +473,21 @@ TEST(launch_gear_flags_only_apply_to_screenshot_runs) {
     CHECK(game.profile().helmet == 0 && game.profile().money == 0);
 }
 
+// Killed with a checkpoint (#77): the debrief offers CHECKPOINT (picked first) as well as RESTART.
+TEST(the_debrief_offers_the_checkpoint_after_a_death_that_has_one) {
+    DebriefMenu d;
+    d.open(true, false);
+    CHECK(d.items() == 3);
+    CHECK(d.actionAt(1) == MenuAction::Restart);
+    d.open(true, true);
+    CHECK(d.items() == 4);
+    CHECK(d.actionAt(0) == MenuAction::MainMenu);
+    CHECK(d.actionAt(1) == MenuAction::RetryCheckpoint);
+    CHECK(d.actionAt(2) == MenuAction::Restart);
+    CHECK(d.actionAt(3) == MenuAction::NextMap);
+    CHECK(d.actionAt(4) == MenuAction::None);
+}
+
 TEST(the_debrief_skips_its_animation_when_opened_for_a_capture) {
     DebriefMenu d;
     d.open();
@@ -542,7 +621,8 @@ TEST(esc_on_the_main_menu_asks_before_quitting) {
 
 TEST(pause_quit_main_menu_and_restart_ask_first) {
     const struct { int item; MenuAction act; } cases[] = {
-        {1, MenuAction::Restart}, {2, MenuAction::Loadout}, {4, MenuAction::MainMenu}, {5, MenuAction::Quit}};
+        {1, MenuAction::Restart}, {2, MenuAction::NewMap}, {3, MenuAction::Loadout}, {5, MenuAction::MainMenu},
+        {6, MenuAction::Quit}};
     for (const auto& c : cases) {
         PauseMenu p;
         pauseChoose(p, c.item);
@@ -573,7 +653,7 @@ TEST(pause_resume_and_settings_need_no_confirmation) {
     CHECK(p.step(key(&MenuInput::esc)) == MenuAction::Resume);
     CHECK(p.step(key(&MenuInput::enter)) == MenuAction::Resume);   // RESUME is the first item
     CHECK(!p.prompt().isOpen());
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         p.step(key(&MenuInput::down));
     }
     CHECK(p.step(key(&MenuInput::enter)) == MenuAction::Settings && !p.prompt().isOpen());

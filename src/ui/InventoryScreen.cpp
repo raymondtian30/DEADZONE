@@ -6,8 +6,10 @@
 
 #include "core/Config.h"
 #include "game/Game.h"
+#include "core/Settings.h"
 #include "gfx/Canvas.h"
 #include "ui/MenuInput.h"
+#include "ui/Menus.h"
 #ifdef DEADZONE_METAL_CANVAS
 using namespace menuInput;
 #endif
@@ -407,7 +409,7 @@ InventoryScreen::Result InventoryScreen::update(Bag& bag, bool closeKey) {
     return res;
 }
 
-void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
+void InventoryScreen::draw(Canvas& g, const Bag& bag, const settings::Settings& keys) const {
     const Vector2 m = GetMousePosition();
     const Layout L = layoutFor(bag);
     const Rect panel = panelRect(bag);
@@ -531,8 +533,8 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
         cell(t, isDragged(r), isHover(r), 8);
         drawUtilIcon(g, t, inv::utilTypeAt(bag, i), isDragged(r));
     }
-    // The belt: three single-item slots (the 4 key cycles through them in the mission).
-    label("BELT  (KEY 4 CYCLES)", kColX[1], L.lowY);
+    // The belt: three single-item slots (the utility key cycles through them in the mission).
+    label("BELT  (KEY " + keyName(keys.keys[settings::ACT_UTIL1]) + " CYCLES)", kColX[1], L.lowY);
     for (int i = 0; i < bal::UTIL_EQUIP_SLOTS; i++) {
         const Ref r{Kind::Equip, 0, i};
         Rect t;
@@ -606,7 +608,7 @@ void InventoryScreen::draw(Canvas& g, const Bag& bag) const {
         text("TO BELT", 18);
         x += keycap(g, x, y, "RIGHT-CLICK") + 6;
         text("DROP", 18);
-        x += keycap(g, x, y, "G") + 3;
+        x += keycap(g, x, y, keyName(keys.keys[settings::ACT_INVENTORY])) + 3;
         text("/", 3);
         x += keycap(g, x, y, "ESC") + 6;
         text("CLOSE", 0);
