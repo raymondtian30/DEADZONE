@@ -87,6 +87,23 @@ pick("nvg_toggle", 636090, len=1.7, fade=0.2)                         # "Night V
 pick("medkit", 483608, len=0.6, fade=0.1)                             # "Improvement/Healing Chime"
 pick("stage_clear", 677858, len=3.4, fade=0.4)                        # "Game Success Fanfare Short"
 
+# --- bullet impacts (#81): three takes per material, and ricochet whines for hard surfaces
+pick("real/impact_concrete_1", 423106, len=0.6, fade=0.15, peak=-3)    # "Guns & Explosions Album - Bullet Impact 21" (OGsoundFX, CC-BY)
+pick("real/impact_concrete_2", 423107, len=0.6, fade=0.15, peak=-3)    # "Guns & Explosions Album - Bullet Impact 14" (OGsoundFX, CC-BY)
+pick("real/impact_concrete_3", 150837, len=0.6, fade=0.15, peak=-3)    # "Bullet_Impact_1" (toxicwafflezz, CC-BY)
+pick("real/impact_metal_1", 267893, len=0.7, fade=0.2, peak=-3)        # "Bullet Hit Metal" (coolguy244e, CC0)
+pick("real/impact_metal_2", 351371, len=0.4, fade=0.1, peak=-3)        # "HeavyBulletPing" (wilhellboy, CC0)
+pick("real/impact_metal_3", 351369, len=0.3, fade=0.08, peak=-3)       # "LightBulletPing" (wilhellboy, CC0)
+pick("real/impact_wood_1", 369711, len=0.4, fade=0.1, peak=-3)         # "Hit Impact" (Mrguff, CC0): a wooden knock
+pick("real/impact_wood_2", 319226, len=0.4, fade=0.1, peak=-3)         # "Single rock hitting wood" (worthahep88, CC0)
+pick("real/impact_wood_3", 319228, len=0.3, fade=0.08, peak=-3)        # "Single Rock hitting wood 2" (worthahep88, CC0)
+pick("real/impact_dirt_1", 319222, len=0.5, fade=0.15, peak=-3)        # "Single Rock hit Dirt" (worthahep88, CC0)
+pick("real/impact_dirt_2", 319229, len=0.5, fade=0.15, peak=-3)        # "Single Rock hit dirt 2" (worthahep88, CC0)
+pick("real/impact_dirt_3", 319216, on=1, gap=0.4, len=0.5, fade=0.15, peak=-3)   # "Stick into soft dirt" (worthahep88, CC0)
+pick("real/ricochet_1", 345413, len=0.7, fade=0.2, peak=-4)            # "Bullet_Ricochet_01" (Artmasterrich, CC0)
+pick("real/ricochet_2", 345412, len=0.7, fade=0.2, peak=-4)            # "Bullet_Ricochet_02" (Artmasterrich, CC0)
+pick("real/ricochet_3", 394182, len=0.5, fade=0.15, peak=-4)           # "Ricochet 1" (saturdaysoundguy, CC0)
+
 # footsteps: surface -> source recordings; the five loudest well-separated steps are cut
 STEPS = {
     "concrete": [682773],         # walking footsteps on pavement

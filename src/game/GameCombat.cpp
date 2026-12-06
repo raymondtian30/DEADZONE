@@ -3286,6 +3286,7 @@ void Game::updateProjectiles(double dt) {
                 Impact holeImpact(hole.x, hole.y);
                 holeImpact.height01 = hole.h01;
                 impacts.push_back(holeImpact);
+                impactSound(hole.x, hole.y, impactMatAt(hole.wall, hole.x, hole.y));
                 bullet.flashed = true;
             }
             addBulletHole(hole.x, hole.y, hole.h01, hole.wall);
@@ -3443,11 +3444,13 @@ void Game::updateProjectiles(double dt) {
             }
             if (bullet.height01 >= 1.0 && !outdoor(zoneAt(bullet.x, bullet.y))) {
                 createWallDebris(bullet.x, bullet.y, 1.0, -1, bullet.angle + kPi);
+                impactSound(bullet.x, bullet.y, ImpactMat::Concrete);
                 continue;   // into the ceiling
             }
         }
         if (!hit && !path.stopped && strikesFloor) {
             addGroundDivot(bullet.x, bullet.y, ground);
+            impactSound(bullet.x, bullet.y, impactMatAt(-1, bullet.x, bullet.y));
             continue;
         }
         if (!hit && path.stopped) {
@@ -3455,6 +3458,7 @@ void Game::updateProjectiles(double dt) {
                 Impact wallImpact(bullet.x, bullet.y);
                 wallImpact.height01 = bullet.height01;
                 impacts.push_back(wallImpact);
+                impactSound(bullet.x, bullet.y, impactMatAt(path.stopWall, bullet.x, bullet.y));
             }
             addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
             createWallDebris(bullet.x, bullet.y, bullet.height01, path.stopWall, bullet.angle + kPi);
@@ -3486,6 +3490,7 @@ void Game::updateProjectiles(double dt) {
             Impact dirt(bullet.x, bullet.y);
             dirt.height01 = 0.02;
             impacts.push_back(dirt);
+            impactSound(bullet.x, bullet.y, impactMatAt(-1, bullet.x, bullet.y));
             continue;
         }
         BulletPath path;
@@ -3562,6 +3567,7 @@ void Game::updateProjectiles(double dt) {
                 Impact holeImpact(hole.x, hole.y);
                 holeImpact.height01 = hole.h01;
                 impacts.push_back(holeImpact);
+                impactSound(hole.x, hole.y, impactMatAt(hole.wall, hole.x, hole.y));
                 bullet.flashed = true;
             }
             firstHole = false;
@@ -3618,6 +3624,7 @@ void Game::updateProjectiles(double dt) {
                 Impact wallImpact(bullet.x, bullet.y);
                 wallImpact.height01 = bullet.height01;
                 impacts.push_back(wallImpact);
+                impactSound(bullet.x, bullet.y, impactMatAt(path.stopWall, bullet.x, bullet.y));
             }
             addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
             createWallDebris(bullet.x, bullet.y, bullet.height01, path.stopWall, bullet.angle + kPi);

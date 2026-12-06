@@ -12354,6 +12354,56 @@ TEST(floor_shells_are_closed) {
 
 // ---- surfaces and gun sample sets ----
 
+TEST(impact_material_for_walls_props_and_floors) {
+    CHECK(impactMatForWall(WallMat::Concrete) == ImpactMat::Concrete);
+    CHECK(impactMatForWall(WallMat::Brick) == ImpactMat::Concrete);
+    CHECK(impactMatForWall(WallMat::Rock) == ImpactMat::Concrete);
+    CHECK(impactMatForWall(WallMat::Container) == ImpactMat::Metal);
+    CHECK(impactMatForWall(WallMat::Car) == ImpactMat::Metal);
+    CHECK(impactMatForWall(WallMat::Barrel) == ImpactMat::Metal);
+    CHECK(impactMatForWall(WallMat::Crate) == ImpactMat::Wood);
+    CHECK(impactMatForWall(WallMat::Desk) == ImpactMat::Wood);
+    CHECK(impactMatForWall(WallMat::Tree) == ImpactMat::Wood);
+    CHECK(impactMatForWall(WallMat::Sandbag) == ImpactMat::Dirt);
+    CHECK(impactMatForSurface(Surface::Concrete) == ImpactMat::Concrete);
+    CHECK(impactMatForSurface(Surface::Tile) == ImpactMat::Concrete);
+    CHECK(impactMatForSurface(Surface::Metal) == ImpactMat::Metal);
+    CHECK(impactMatForSurface(Surface::Wood) == ImpactMat::Wood);
+    CHECK(impactMatForSurface(Surface::Grass) == ImpactMat::Dirt);
+    CHECK(impactMatForSurface(Surface::Gravel) == ImpactMat::Dirt);
+    CHECK(impactCanRicochet(ImpactMat::Concrete) && impactCanRicochet(ImpactMat::Metal));
+    CHECK(!impactCanRicochet(ImpactMat::Wood) && !impactCanRicochet(ImpactMat::Dirt));
+    // A level's walls go through the same table, and a floor hit goes by the floor's surface.
+    GameTest t(0, 1, false);
+    int seen = 0;
+    for (WallMat m : {WallMat::Brick, WallMat::Concrete, WallMat::Crate, WallMat::Container, WallMat::Car}) {
+        const int w = t.firstWallOf(m);
+        if (w >= 0) {
+            CHECK(t.impactMatAt(w, 0, 0) == impactMatForWall(m));
+            seen++;
+        }
+    }
+    CHECK(seen >= 2);
+    const double px = t.player().x, py = t.player().y;
+    CHECK(t.impactMatAt(-1, px, py) == impactMatForSurface(t.surfaceAt(px, py)));
+}
+
+TEST(impact_sounds_are_capped_per_window_and_by_range) {
+    GameTest t(0, 1, false, true);
+    const double px = t.player().x, py = t.player().y;
+    CHECK(!t.impactSound(px + bal::IMPACT_SOUND_RANGE + 50, py, ImpactMat::Concrete));   // too far: not heard
+    CHECK(t.impactsInWindow() == 0);
+    int played = 0;
+    for (int i = 0; i < bal::MAX_IMPACT_SOUNDS + 3; i++) {
+        played += t.impactSound(px + 100, py, ImpactMat::Metal) ? 1 : 0;
+    }
+    CHECK(played == bal::MAX_IMPACT_SOUNDS);   // automatic fire does not flood the mixer
+    CHECK(t.impactsInWindow() == bal::MAX_IMPACT_SOUNDS);
+    t.stepEnemies(bal::IMPACT_WINDOW + 0.01);   // the window rolls over
+    CHECK(t.impactsInWindow() == 0);
+    CHECK(t.impactSound(px + 100, py, ImpactMat::Wood));
+}
+
 TEST(classify_surface_by_zone_paint_and_weather) {
     // Zones.
     CHECK(classifySurface(ZoneType::Street, kPaintNone, 0xffffffffu, 0xffffffffu, false, 0) == Surface::Concrete);

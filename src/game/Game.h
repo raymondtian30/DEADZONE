@@ -779,6 +779,8 @@ private:
     void selectorClick();                       // fire-mode switch / laser toggle: a small mechanical click
     void shatterCarGlass(double x, double y);    // car windows going: glass, fx and sound (the caller sets the flag)
     void glassSound(double x, double y);        // a window pane or a lamp breaking
+    ImpactMat impactMatAt(int wall, double x, double y) const;   // a wall's material, or the floor's when wall < 0
+    bool impactSound(double x, double y, ImpactMat mat);   // a round striking something; false if out of range or capped
     void lockSound(bool opened);
     bool gunReport(GunClass cls, double x, double y, bool positional, double volume, double pitch, bool far);
     Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
@@ -1961,6 +1963,7 @@ private:
         } guns[kGunClassCount];
         std::vector<SampleId> stepsOn[kSurfaceCount];
         std::vector<SampleId> hit, dryFire, glass, lockClick;
+        std::vector<SampleId> impact[kImpactMatCount], ricochet;   // bullet impacts by material (#81)
         SampleId lockOpen = -1;
         SampleId uiClick = -1, nvg = -1, medkit = -1, stageClear = -1;   // recorded UI / feedback tones (-1 = synthesised tone)
         SampleId voice[static_cast<int>(Voice::Count)];
@@ -1968,6 +1971,8 @@ private:
     } sfx;
     double stepWindowT = 0;
     int stepsInWindow = 0;
+    double impactWindowT = 0;
+    int impactsInWindow = 0;
     double voiceGlobalCd = 0;
     VoiceLimiter voiceLimiter{bal::MAX_ENEMY_VOICES};
 
