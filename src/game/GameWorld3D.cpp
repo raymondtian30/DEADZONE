@@ -25,6 +25,12 @@ namespace {
 
 constexpr float kH = static_cast<float>(WALL_WORLD_HEIGHT);
 constexpr float kDoorH = kH * 0.68f;
+
+// The paint on the room side of an outside wall (its plaster skin), by the wall's look: off-white, grey, cream, sage.
+uint32_t roomPaint(uint8_t tint) {
+    static const uint32_t kPaints[] = {0xebe6dc, 0xe4e6e2, 0xece3d2, 0xe2e6dc};
+    return kPaints[(tint & kTintLook) % 4];
+}
 constexpr float kDoorCasingW = 3.0f, kDoorCasingProud = 1.0f;   // a door casing's width and how far it stands proud
 
 uint32_t mix32(uint32_t h) {
@@ -723,8 +729,7 @@ struct Game::WallMeshBuilder {
         const float across = outFace > 0 ? (alongX ? y0 : x0) - 24 : (alongX ? y1 : x1) + 24;
         const float mid = (A0 + A1) * 0.5f;
         const bool hall = game.zoneAt(alongX ? mid : across, alongX ? across : mid) == ZoneType::Warehouse;
-        static const uint32_t kPaints[] = {0xebe6dc, 0xe4e6e2, 0xece3d2, 0xe2e6dc};   // off-white, grey, cream, sage
-        const uint32_t c = hall ? shade32(rgb, 0.8f) : kPaints[(tint & kTintLook) % 4];
+        const uint32_t c = hall ? shade32(rgb, 0.8f) : roomPaint(tint);
         const Mat mt = hall ? mat : kPlaster;
         const float zTop = std::min(top, kH);
         float cursor = A0;
@@ -1650,6 +1655,21 @@ void Game::appendWorldOpenings(w3d::MeshData& m) const {
         const float x0 = static_cast<float>(d.x), y0 = static_cast<float>(d.y);
         const float x1 = static_cast<float>(d.x + d.w), y1 = static_cast<float>(d.y + d.h);
         m.box(x0, y0, kDoorH, x1, y1, kH, look.rgb, look.mat);
+        // In an outside wall the panel over the door is plastered on the room side like the rest of that wall's
+        // inside (its skin stops at the doorway), not left in the street's brick (#412).
+        if (nb >= 0 && look.mat != kPlaster) {
+            const int face = outdoorFace(static_cast<size_t>(nb));
+            if (face != 0) {
+                const float c0 = alongX ? y0 : x0, c1 = alongX ? y1 : x1;
+                const float room = face > 0 ? c0 - 24 : c1 + 24;   // a point in the room beside the doorway
+                const float ax = alongX ? (x0 + x1) * 0.5f : room, ay = alongX ? room : (y0 + y1) * 0.5f;
+                if (zoneAt(ax, ay) != ZoneType::Warehouse && !outdoor(zoneAt(ax, ay))) {
+                    const float s0 = face > 0 ? c0 - 0.3f : c1, s1 = face > 0 ? c0 : c1 + 0.3f;
+                    if (alongX) m.box(x0, s0, kDoorH, x1, s1, kH, roomPaint(wallTint[static_cast<size_t>(nb)]), kPlaster);
+                    else m.box(s0, y0, kDoorH, s1, y1, kH, roomPaint(wallTint[static_cast<size_t>(nb)]), kPlaster);
+                }
+            }
+        }
         if (!d.sealed) {
             // (along, across) to world: a box spanning a0..a1 along the doorway, e0..e1 across it.
             auto put = [&](float a0, float a1, float e0, float e1, float z0, float z1, uint32_t c, Mat mt) {

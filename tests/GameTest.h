@@ -959,6 +959,8 @@ struct GameTest {
     WallMat wallMatOf(size_t i) { return game.wallMat[i]; }
     uint8_t wallTintOf(size_t i) { return game.wallTint[i]; }
     int outdoorFace(size_t i) { return game.outdoorFace(i); }
+    int wallAtForTest(int x, int y) { return game.wallAt(x, y, 0.99); }
+    WallMat wallMatAt(int i) const { return game.wallMat[static_cast<size_t>(i)]; }
     ZoneType zoneAt(double x, double y) { return game.zoneAt(x, y); }
     bool navWalkable(double x, double y) { return game.nav.walkableAt(x, y); }
     // Every wall added by setMap() (all but the four border walls) gets this material.
