@@ -439,7 +439,7 @@ int main(int argc, char** argv) {
                 if (screen == Screen::Paused) {
                     pauseMenu.draw(canvas, game.currentMapName());
                 } else if (screen == Screen::Inventory) {
-                    inventoryScreen.draw(canvas, bag);
+                    inventoryScreen.draw(canvas, bag, game.settings());
                 } else if (screen == Screen::Debrief) {
                     debriefMenu.draw(canvas, game);
                 }
