@@ -23,6 +23,8 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 build/fpsgame --unlock-all   # every rank lock open (testing; the profile is not written)
 ```
 
+**Continuous integration.** Every pull request (and every push to `main`) runs [.github/workflows/ci.yml](.github/workflows/ci.yml): a macOS job (Homebrew raylib, warnings are errors) and a Linux job (raylib 6.2 built from source) each run `make` and `make test`. A red macOS check means the build broke, a warning appeared or a test failed. The Linux job does not block yet: four tests still fail on GCC and glibc.
+
 ### macOS Metal build
 
 Build the pinned OGRE-Next SDK using the [Apple Silicon recipe](docs/ogre/spike-inputs/README.md#command-line-tools-recipe), then install SDL2 and point the game at the SDK:
@@ -707,7 +709,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.57.0
+version 12.58.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
