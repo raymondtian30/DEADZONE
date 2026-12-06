@@ -300,7 +300,8 @@ TEST(the_mouse_wheel_has_names_on_the_keybinds_page) {
 }
 
 TEST(every_keybind_fits_on_the_keybinds_page) {
-    CHECK(SettingsMenu::keyLayoutFits());   // the last action (FLIP MAGNIFIER) is inside the panel, not off screen
+    CHECK(SettingsMenu::keyLayoutFits());
+    CHECK(SettingsMenu::rowsFit());   // the settings rows close up as rows are added   // the last action (FLIP MAGNIFIER) is inside the panel, not off screen
 }
 
 TEST(picking_a_scope_takes_the_magnifier_off_and_says_so) {

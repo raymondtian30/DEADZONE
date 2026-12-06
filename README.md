@@ -446,6 +446,7 @@ Open **Settings** from the start menu or the pause menu. Click and drag the slid
 | Hit flinch | How hard a hit knocks your view (comfort option, 100% by default, 0% turns it off): each round or blast that hurts you kicks the aim up and away from the side it came from, scaled by the damage (a rifle round is about 0.7 degrees, never more than 2), and the view springs back in under half a second. A scoped aim is pushed off target the same way |
 | Camera shake | How far explosions, falls, the helicopter and passing cars shake the picture (comfort option, 100% by default, 0% turns it off). Only the picture: aim punch and recoil are unchanged |
 | Head and gun bob | How much the held gun bobs as you walk and the view dips on each stair tread (comfort option, 100% by default, 0% turns it off) |
+| Field of view | The horizontal field of view from the hip, 65 to 110 degrees in whole degrees (75 by default). Aiming still narrows to each sight's own view, so scopes keep their magnification, and the turn per mouse movement is the same at any setting, from the hip and aimed |
 | Master volume | Everything (the flashbang deafness stacks on top) |
 | Rain and thunder | Volume of the weather alone |
 | Flashbang color | What the screen turns into when you are flashed: white, gray, amber, blue or black |
@@ -693,7 +694,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.40.10
+version 12.41.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

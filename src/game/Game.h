@@ -1017,6 +1017,8 @@ private:
     Vec2 eye() const;
     double thirdPersonShoulder() const;
     double viewFov() const;
+    // The hip view chosen in Settings (FIELD OF VIEW, #90), radians. The default 75 degrees is cfg::FOV exactly.
+    double baseFov() const { return cfg::FOV * (settings_.fov / settings::Settings::kFovDefault); }
     double leanRoll() const;
     Vec2 shakeOffset() const;
     double leanZoom() const;

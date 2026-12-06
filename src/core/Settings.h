@@ -78,6 +78,7 @@ struct Settings {
     double hitFlinch = 1.0;     // 0..1: how hard being hit knocks the view (0 = off, a comfort option)
     double cameraShake = 1.0;   // 0..1: how far blasts, falls and vehicles shake the picture (cosmetic; #105)
     double viewBob = 1.0;       // 0..1: the gun's walking bob and the eye's dip on stair treads (cosmetic; #105)
+    double fov = kFovDefault;   // horizontal field of view at the hip, degrees (#90); aiming still ends at the gun's own view
     double flashStrength = 1.0; // 0.1..1: peak opacity of the flashbang screen
     int lightning = LIGHTNING_FULL;
     bool gore = true;           // blood sprays, pools and stains
@@ -98,6 +99,7 @@ struct Settings {
 
     static constexpr double kSensMin = 0.2, kSensMax = 3.0;
     static constexpr double kFlashMin = 0.1;
+    static constexpr double kFovDefault = 75.0, kFovMin = 65.0, kFovMax = 110.0;
 
     // Pulls every field back into its valid range (after loading or editing).
     void clamp();

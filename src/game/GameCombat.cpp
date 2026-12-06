@@ -1406,7 +1406,10 @@ void Game::updateGame(double dt) {
 
     // Aiming turns as much slower as the picture is zoomed: the ratio of the tangents of the half views, from the view
     // actually shown (it blends hip to ADS and follows a scope's power step and the LPVO's setting) (#172).
-    double sensScale = std::tan(viewFov() / 2) / std::tan(FOV / 2);
+    // The hip turn speed is the same at any FIELD OF VIEW, and so is the aimed one (it follows the view relative to the
+    // 75 degree reference, as before #90): the reference blends from the chosen hip view to cfg::FOV as the sights come up.
+    const double hipRatio = std::tan(baseFov() / 2) / std::tan(FOV / 2);
+    double sensScale = std::tan(viewFov() / 2) / std::tan(FOV / 2) / (1.0 + (hipRatio - 1.0) * (1.0 - ads01));
     sensScale *= settings_.mouseSens * (1.0 + ads01 * (settings_.aimSens - 1.0));
     const double lookTurn = look * MOUSE_SENS * sensScale;
     const double lookPitch = (settings_.invertY ? pitchMove : -pitchMove) * MOUSE_Y_SENS * sensScale;

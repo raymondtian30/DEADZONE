@@ -12093,6 +12093,51 @@ TEST(settings_change_look_speed_and_invert) {
     CHECK_MSG(std::fabs(a4 / a5 - 3.0) < 0.03, "a5 %.5f a4 %.5f", a5, a4);   // ...but triples the look while aiming
 }
 
+// FIELD OF VIEW (#90): the hip view follows the setting, aiming still ends at the gun's own view, and the turn per
+// mouse count is the same at any setting, from the hip and aimed.
+TEST(field_of_view_setting_widens_the_hip_view_only) {
+    auto run = [](double fov, bool aiming, double& view, double& turn) {
+        GameTest t;
+        t.setMap({});
+        settings::Settings s;
+        s.fov = fov;
+        t.game.setSettings(s);
+        t.placePlayer(1000, 1000, 0);
+        InputState in;
+        in.aimHeld = aiming;
+        t.game.setInput(in);
+        if (aiming) t.setAds(1.0);
+        view = t.viewFov();
+        const double a0 = t.player().angle;
+        t.look(20, 0);
+        t.run(0.5, in);
+        turn = t.player().angle - a0;
+    };
+    double v75, t75, v100, t100, a75, at75, a100, at100;
+    run(75, false, v75, t75);
+    run(100, false, v100, t100);
+    CHECK(v75 == cfg::FOV);   // the default is the old fixed view exactly
+    CHECK(std::fabs(v100 - 100.0 * cfg::kPi / 180.0) < 1e-9);
+    CHECK_MSG(std::fabs(t100 / t75 - 1.0) < 0.01, "hip turn %.5f vs %.5f", t100, t75);
+    run(75, true, a75, at75);
+    run(100, true, a100, at100);
+    CHECK(std::fabs(a100 - a75) < 1e-9);   // aimed: the same view (a scope keeps its power)
+    CHECK_MSG(std::fabs(at100 / at75 - 1.0) < 0.02, "aimed turn %.5f vs %.5f", at100, at75);
+    // Saved, loaded and clamped to 65..110 whole degrees.
+    settings::Settings s;
+    s.fov = 140;
+    s.clamp();
+    CHECK(s.fov == settings::Settings::kFovMax);
+    s.fov = 92.4;
+    s.clamp();
+    CHECK(s.fov == 92);
+    const std::string path = "build/test_settings_fov.txt";
+    CHECK(s.save(path));
+    settings::Settings back;
+    CHECK(back.load(path) && back.fov == 92);
+    std::remove(path.c_str());
+}
+
 TEST(settings_lightning_and_flash_color) {
     GameTest t;
     t.setMap({});
