@@ -68,6 +68,12 @@ inline std::vector<CarpetRect> carpetRects(const std::vector<uint8_t>& paint, in
     }
     return out;
 }
+// #186: the soft paints (stains, scuffs, cracks, grass, gravel, puddles, the dirt track, scorch) are the translucent
+// ones: alpha above 0 and at most this. The main program's isSoft test spells the number out (the headless suite
+// checks it) and draws them like blood, blended from the four nearest cells with a ragged edge, so they never show
+// the grid's 16-unit squares. Road lines, hazard stripes, carpets, stairs, manholes, drains and blood are opaque
+// enough to stay crisp.
+inline constexpr int kSoftPaintMaxAlpha = 215;
 
 inline uint32_t paintTexel(uint8_t code, int cx, int cy) {
     auto rgba = [](int r, int g, int b, int a) {
@@ -98,18 +104,23 @@ inline uint32_t paintTexel(uint8_t code, int cx, int cy) {
     case kPaintBlood:
         return rgba(120, 10, 14, 225);
     case kPaintGrass:
-        return ((cx * 7 + cy * 3) % 5) < 3 ? rgba(76, 89, 55, 55) : rgba(65, 78, 48, 42);
+        return rgba(72, 85, 52, 50);   // (one colour: the shader's noise varies it, not a per-cell checkerboard)
     case kPaintGravel:
-        return ((cx * 5 + cy * 11) % 3) == 0 ? rgba(150, 146, 138, 170) : rgba(112, 108, 100, 150);
+        return rgba(132, 128, 120, 160);
     case kPaintPuddle:
         return rgba(40, 52, 62, 170);
     case kPaintPath:
         return rgba(w3d::kPathPaint[0], w3d::kPathPaint[1], w3d::kPathPaint[2], w3d::kPathPaint[3]);
     case kPaintScorch:
-        return ((cx * 13 + cy * 7) % 4) == 0 ? rgba(26, 22, 18, 150) : rgba(14, 12, 10, 205);
+        return rgba(16, 14, 11, 190);
     default:
         return 0;
     }
+}
+
+inline bool isSoftPaint(uint32_t texel) {
+    const uint32_t a = texel >> 24;
+    return a > 0 && a <= static_cast<uint32_t>(kSoftPaintMaxAlpha);
 }
 
 } // namespace w3d

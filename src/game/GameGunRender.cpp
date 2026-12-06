@@ -176,7 +176,23 @@ void Game::drawTracers(Canvas& g) const {
     for (const Bullet& bullet : bullets) {
         bool fromGun = false;
         const double len = streakLength(bullet, bullet.x, bullet.y, fromGun);
-        const double tailH = fromGun ? bullet.oh : bullet.height01 - bullet.vVel * (len / std::max(1.0, bullet.speed));
+        // Compute tail height accurately: account for gravity and convergence climb over the streak length.
+        double tailH;
+        if (fromGun) {
+            tailH = bullet.oh;
+        } else {
+            const double t = len / std::max(1.0, bullet.speed);
+            // Average vertical velocity over the interval (gravity reduces vVel forward in time, so it was higher before)
+            const double avg_vVel = bullet.vVel + 0.5 * cfg::BULLET_DROP * t;
+            tailH = bullet.height01 - avg_vVel * t;
+            // Account for convergence climb (vConv) if it was active at the tail position
+            const double flown = std::hypot(bullet.x - bullet.ox, bullet.y - bullet.oy);
+            const double tailFlown = flown - len;
+            if (tailFlown < bullet.convDist) {
+                const double vConv_t = std::min(t, (bullet.convDist - tailFlown) / std::max(1.0, bullet.speed));
+                tailH -= bullet.vConv * vConv_t;
+            }
+        }
         drawStreak(g, bullet.x, bullet.y, bullet.height01, bullet.angle, len, tailH, fromGun, bullet.trail, barrel,
                    barrelKnown);
     }
@@ -185,12 +201,20 @@ void Game::drawTracers(Canvas& g) const {
         drawStreak(g, s.x, s.y, s.h, s.angle, s.len, s.tailH, s.fromGun, s.alpha * f, barrel, barrelKnown);
     }
 
-    // Enemy projectiles: bright cores with a short glowing trail.
+    // Enemy rounds: only tracers are seen in flight (#167), a thin short orange-red streak with a soft glow, thinner
+    // and fainter the further away, and no ball at its head.
     for (const Bullet& bullet : enemyBullets) {
+        if (!bullet.tracer) {
+            continue;
+        }
+        // At most TRACER_MAX_LEN of streak behind the head.
+        const double flown = std::hypot(bullet.x - bullet.px, bullet.y - bullet.py);
+        const double keep = flown > bal::TRACER_MAX_LEN ? bal::TRACER_MAX_LEN / flown : 1.0;
+        const double tx = bullet.x - (bullet.x - bullet.px) * keep, ty = bullet.y - (bullet.y - bullet.py) * keep;
         int headX, tailX;
         double headDepth, tailDepth;
         bool headOk = worldToScreen(bullet.x, bullet.y, headX, headDepth);
-        bool tailOk = worldToScreen(bullet.px, bullet.py, tailX, tailDepth);
+        bool tailOk = worldToScreen(tx, ty, tailX, tailDepth);
         // Depth test uses the tail sample, as the Java build did.
         if (!headOk || !tailOk || occluded(headX, tailDepth)) {
             continue;
@@ -200,13 +224,13 @@ void Game::drawTracers(Canvas& g) const {
         if (!tiltXY(headX, headY) || !tiltXY(tailX, tailY)) {
             continue;
         }
-        g.setStroke(5, Cap::Round);
-        g.setColor(RGBA(255, 70, 35, 150));
+        const TracerLook look = tracerLook(headDepth);
+        g.setStroke(look.glow, Cap::Round);
+        g.setColor(RGBA(255, 96, 36, look.glowAlpha));
         g.drawLine(tailX, tailY, headX, headY);
-        g.setStroke(2, Cap::Round);
-        g.setColor(pal::White);
+        g.setStroke(look.core, Cap::Round);
+        g.setColor(RGBA(255, 178, 96, look.coreAlpha));
         g.drawLine(tailX, tailY, headX, headY);
-        g.fillOval(headX - 4, headY - 4, 8, 8);
         g.setStroke(1);
     }
 }
@@ -215,30 +239,30 @@ void Game::drawTracers(Canvas& g) const {
 // GRENADE
 // ============================================================
 
-void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind, double lit) {
-    if (const m3::Model* gm = gunmodel::grenadeModel(kind)) {
-        // The grenade's model, turned by the roll and tipped toward the viewer, filling the sprite's size.
-        m3::Camera cam;
-        cam.cx = cx;
-        cam.cy = cy;
-        const double depth = cam.f * gunmodel::grenadeRadius(kind) / std::max(1.0, r * 1.25);
-        m3::Xform xf;
-        xf.r = m3::Mat3::rotZ(roll) * m3::Mat3::rotX(-0.35) * m3::Mat3::rotY(0.6);
-        xf.t = {0, 0, depth};
-        m3::Light light;
-        light.perPixel = r > 12;
-        light.brightness = std::clamp(lit, 0.25, 1.1);   // lit like a soldier standing there (it was always daylight)
+void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind, double lit,
+                       const gunmodel::GrenadeInWorld* world) {
+    if (gunmodel::grenadeModel(kind) != nullptr) {
         static thread_local m3::RasterOut out;
-        if (m3::rasterize(*gm, xf, cam, light, WIDTH, HEIGHT, nullptr, 1.0, out)) {
+        if (gunmodel::rasterGrenade(kind, cx, cy, r, roll, lit, WIDTH, HEIGHT, world, out)) {
             g.drawPixelsRegion(out.rgba.data(), out.x0, out.y0, out.w, out.h, WIDTH, HEIGHT, false);
+        }
+        const double tx = cx + std::sin(roll) * r * 0.82, ty = cy - std::cos(roll) * r * 0.82;
+        if (blink > 0 && world != nullptr && world->sceneDepth != nullptr && tx >= 0 && ty >= 0 && tx < WIDTH && ty < HEIGHT
+            && world->sceneDepth[static_cast<size_t>(ty) * WIDTH + static_cast<size_t>(tx)] < world->depth - std::max(2.0, world->depth * 0.02)) {
+            blink = 0;   // the fuse is behind scenery
         }
         if (blink > 0) {
             // The fuse light (or the flashbang's glint) pulsing on top: the top turns with the grenade as it rolls.
             const bool flash = kind == loadout::UTIL_FLASH;
-            const double tx = cx + std::sin(roll) * r * 0.82, ty = cy - std::cos(roll) * r * 0.82;
-            g.setColor(flash ? RGBA(255, 255, 220, static_cast<int>(170 * blink)) : RGBA(255, 70, 40, static_cast<int>(190 * blink)));
+            const double haze = world != nullptr ? std::clamp(world->haze, 0.0, 1.0) : 0.0;
+            const auto hazed = [&](RGBA c, int a) {   // the fog takes the glint like the grenade under it
+                const RGBA f = world != nullptr ? world->fog : c;
+                return RGBA(static_cast<int>(c.r + (f.r - c.r) * haze), static_cast<int>(c.g + (f.g - c.g) * haze),
+                            static_cast<int>(c.b + (f.b - c.b) * haze), static_cast<int>(a * (1.0 - haze)));
+            };
+            g.setColor(flash ? hazed(RGBA(255, 255, 220), static_cast<int>(170 * blink)) : hazed(RGBA(255, 70, 40), static_cast<int>(190 * blink)));
             g.fillOval(tx - r * 0.18, ty - r * 0.18, r * 0.36, r * 0.36);
-            g.setColor(flash ? RGBA(255, 255, 220, static_cast<int>(60 * blink)) : RGBA(255, 90, 50, static_cast<int>(60 * blink)));
+            g.setColor(flash ? hazed(RGBA(255, 255, 220), static_cast<int>(60 * blink)) : hazed(RGBA(255, 90, 50), static_cast<int>(60 * blink)));
             g.fillOval(tx - r * 0.5, ty - r * 0.5, r, r);
         }
         return;
@@ -700,29 +724,25 @@ void Game::drawViewmodel(Canvas& g) const {
     const m3::Xform& xf = vs.xf;
     const m3::Camera& cam = vs.cam;
     const m3::Light& light = vs.light;
-    // Muzzle flash at the projected tip. Aiming down the sights the muzzle is beyond the gun, so the flash is
-    // painted first and the gun's own body stays in front of it; from the hip it goes on top.
-    const m3::V3 tipView = xf.apply(gun.muzzle);
-    const m3::V3 tip = m3::project(tipView, cam);
+    // Muzzle flash at the muzzle, in 3D (muzzleFlashTris). Aiming down the sights the muzzle is beyond the gun, so
+    // the flash is painted first and the gun's own body stays in front of it; from the hip it goes on top.
     auto drawFlash = [&]() {
-        if (muzzle > 0 && suppressedNow()) {
-            g.setColor(RGBA(255, 190, 90, 90));
-            g.fillOval(tip.x - 8, tip.y - 8, 16, 16);
-        } else if (muzzle > 0) {
-            const loadout::WeaponDef& wd = wdef();
-            double big = wd.style == loadout::GunStyle::Shotgun ? 1.7 : wd.style == loadout::GunStyle::Sniper ? 1.5 : 1.0;
-            g.setColor(RGBA(255, 170, 40, 150));
-            g.fillOval(tip.x - 26 * big, tip.y - 26 * big, 52 * big, 52 * big);
-            g.setColor(RGBA(255, 240, 190));
-            g.fillOval(tip.x - 10 * big, tip.y - 10 * big, 20 * big, 20 * big);
-            for (int k = 0; k < 5; k++) {
-                double a = k * kPi * 2 / 5 + timeNow * 40;
-                g.setColor(RGBA(255, 210, 90, 170));
-                g.setStroke(3, Cap::Round);
-                g.drawLine(tip.x, tip.y, tip.x + std::cos(a) * 34 * big, tip.y + std::sin(a) * 34 * big);
-            }
-            g.setStroke(1);
+        static thread_local std::vector<muzzleflash::Vert> tris;
+        muzzleFlashTris(gun, xf, tris);
+        if (tris.empty()) {
+            return;
         }
+        g.beginTriangles();
+        for (size_t t = 0; t + 2 < tris.size(); t += 3) {
+            if (tris[t].p.z <= cam.nearZ || tris[t + 1].p.z <= cam.nearZ || tris[t + 2].p.z <= cam.nearZ) {
+                continue;
+            }
+            for (size_t k = t; k < t + 3; k++) {
+                const m3::V3 p = m3::project(tris[k].p, cam);
+                g.vertex(p.x, p.y, tris[k].c);
+            }
+        }
+        g.endTriangles();
     };
     const bool flashBehind = ads01 > 0.25;
     if (flashBehind && !heldOnGpu_) {   // (on the GPU path the aimed flash is a disc behind the gun: heldItem)
@@ -813,18 +833,42 @@ void Game::drawViewmodel(Canvas& g) const {
             g.fillOval(cx - r, cy - r, r * 2, r * 2);
         }
     }
-    drawShell(g);
+    drawShell(g, cam, light);
 }
 
-void Game::drawShell(Canvas& g) const {
-    if (shellT > 0.8) {
-        return;
+// The spent cases in the air (#152): each a short brass (or red-hulled shell) capsule seen through the viewmodel's
+// lens, so it shrinks as it flies off, turning as it spins, and lit by the light the gun is lit by.
+void Game::drawShell(Canvas& g, const m3::Camera& cam, const m3::Light& light) const {
+    auto shade = [&](RGBA c, int i) {
+        const double k = std::clamp(light.ambient * light.ambCol[i] + (1 - light.ambient) * light.key[i] * 1.1, 0.25, 1.15) * light.brightness;
+        return static_cast<int>(std::min(255.0, (i == 0 ? c.r : i == 1 ? c.g : c.b) * k));
+    };
+    auto lit = [&](RGBA c, int a) { return RGBA(shade(c, 0), shade(c, 1), shade(c, 2), a); };
+    for (const brass::Case& c : brass_.cases) {
+        if (!c.live() || c.z <= cam.nearZ) {
+            continue;
+        }
+        const m3::V3 mid = m3::project({c.x, c.y, c.z}, cam);
+        const double pxPerM = cam.f / c.z;
+        const double len = std::max(2.0, brass::length(c.kind) * pxPerM);
+        const double wide = std::max(1.2, brass::diameter(c.kind) * pxPerM);
+        // Tumbling end over end: the case looks shorter when it points at the eye.
+        const double along = len * (0.35 + 0.65 * std::fabs(std::cos(c.angle * 0.7)));
+        const double ax = std::cos(c.angle) * along * 0.5, ay = std::sin(c.angle) * along * 0.5;
+        const int a = static_cast<int>(255 * std::min(1.0, (bal::BRASS_LIFE - c.age) / 0.15));
+        const bool shell = c.kind == brass::Kind::Shell;
+        g.setStroke(wide, Cap::Round);
+        g.setColor(lit(shell ? RGBA(170, 32, 28) : RGBA(196, 148, 58), a));
+        g.drawLine(mid.x - ax, mid.y - ay, mid.x + ax, mid.y + ay);
+        // The brass head of a shotgun shell; on a case, a bright streak along it.
+        g.setStroke(std::max(0.8, wide * 0.4), Cap::Round);
+        if (shell) {
+            g.setColor(lit(RGBA(214, 172, 80), a));
+            g.drawLine(mid.x + ax * 0.55, mid.y + ay * 0.55, mid.x + ax, mid.y + ay);
+        } else {
+            g.setColor(lit(RGBA(255, 226, 150), a));
+            g.drawLine(mid.x - ax * 0.7, mid.y - ay * 0.7 - wide * 0.2, mid.x + ax * 0.7, mid.y + ay * 0.7 - wide * 0.2);
+        }
     }
-    double f = 1.0 - shellT / 0.8;
-    int a = std::min(255, static_cast<int>(255 * f));
-    const int sz = 8;
-    g.setColor(RGBA(220, 170, 60, a));
-    g.fillOval(ii(shellX) - sz / 2, ii(shellY) - sz / 2, sz, sz);
-    g.setColor(RGBA(255, 230, 150, a));
-    g.fillOval(ii(shellX) - sz / 4, ii(shellY) - sz / 4, sz / 2, sz / 2);
+    g.setStroke(1);
 }

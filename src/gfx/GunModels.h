@@ -6,6 +6,10 @@
 #include "core/Rgba.h"
 #include "gfx/Model3D.h"
 
+namespace m3 {
+struct RasterOut;
+}
+
 // 3D first-person models of every weapon, built from boxes and cylinders.
 // Model space: origin on the bore axis near the middle of the receiver,
 // +z toward the muzzle, +y up, +x to the shooter's right. Units: metres.
@@ -90,6 +94,20 @@ const m3::Model* grenadeModel(int utilKind);
 std::string meleeModelDir(int meleeKind);    // the folder meleeModel reads
 std::string grenadeModelDir(int utilKind);   // the folder grenadeModel reads
 double grenadeRadius(int utilKind);   // the grenade model's largest distance from its centre, metres
+
+// A grenade in the world (thrown, or dropped from the pack), not a menu picture: its camera depth, the scene's depth
+// buffer (screen-sized, camera depths; null for none) so the parts behind nearer scenery are hidden, and how far it
+// fades into the fog (0..1) toward the fog's colour, like a soldier standing there.
+struct GrenadeInWorld {
+    const float* sceneDepth = nullptr;
+    double depth = 0;
+    double haze = 0;
+    RGBA fog;
+};
+// The grenade's model rasterised centred at (cx, cy), about r pixels in radius, into out (screen w x h): turned by
+// roll and lit by lit (as drawGrenadeSprite draws it). False when there is no model file or nothing shows.
+bool rasterGrenade(int utilKind, double cx, double cy, double r, double roll, double lit, int screenW, int screenH,
+                   const GrenadeInWorld* world, m3::RasterOut& out);
 
 // Where the gun sits in the view (metres) and how it is turned, hip and aimed.
 struct Pose {
