@@ -53,8 +53,12 @@ constexpr int kWheelDown = kMouseBase + 101;
 // Bumped whenever default bindings change; older files are migrated on load (see Settings::load).
 constexpr int kSettingsVersion = 7;   // 7: the camera orbit is an action (middle mouse), the magnifier moves to I; 6: 3 equips the melee weapon, 4 cycles utilities, Z is free; 5: B toggles aiming, E leans right again (older files keep their other settings but get the new keys)
 
-// Key lists from this version on use today's action order (new actions only ever go on the end), so they are kept.
-constexpr int kKeysKeptSince = 6;
+// Key lists from this version on use today's action order (new actions only ever go on the end), so they are kept:
+// a key still on that version's default moves to today's default, a key the player chose stays (#79). Versions 1
+// and 2 had another action list and start from the defaults.
+constexpr int kKeysKeptSince = 3;
+// The default key of action `a` in a settings file of `version` (kKeysKeptSince .. kSettingsVersion).
+int defaultKeyIn(int version, int a);
 
 // double -> int without undefined behaviour: NaN gives lo, otherwise clamped into lo..hi before the cast.
 int toIntClamped(double v, int lo, int hi);
@@ -85,6 +89,11 @@ struct Settings {
     bool classicHud() const { return hud == HUD_CLASSIC; }
 
     int keys[ACTION_COUNT];
+    // Not saved. load() sets them when the file was from an older version (it is saved again in the new format) and
+    // when that left one of the player's actions unbound because its new default was already taken (the menu shows a
+    // notice until the KEYBINDS page is opened).
+    bool upgraded = false;
+    bool keysChanged = false;
 
     Settings();
 
