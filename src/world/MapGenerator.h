@@ -81,6 +81,7 @@ private:
         IRect in{0, 0, 0, 0};                      // inside the shell
         WallMat inner = WallMat::Plaster;          // partition material
         int minRoom = 0;                           // the room size it was divided with (0: one open hall)
+        bool wing = false;                         // a wing of the building before it (shapedBuilding)
     };
 
     explicit MapGenerator(Rng& rand) : rand_(rand) {}
@@ -131,7 +132,9 @@ private:
     bool findStairSpot(const BuildingInfo& b, bool upHere, IRect& out);
 
     void building(const IRect& r, WallMat outer, WallMat inner, ZoneType zone, int minRoom,
-                  int sidesMask, int minOpenings, bool rooms = true, int noWallMask = 0);
+                  int sidesMask, int minOpenings, bool rooms = true, int noWallMask = 0, bool wing = false);
+    // A generated building that may be an L, a T or a U instead of a plain rectangle (see the .cpp).
+    void shapedBuilding(const IRect& b, WallMat outer, WallMat inner, int minRoom, int sidesMask, int minOpenings);
     void subdivide(const IRect& a, WallMat m, int minRoom, int depth);
     void warehouseRacks(const IRect& inner);
     void cubicles(const IRect& inner);
@@ -182,6 +185,7 @@ private:
     BuildingKind kind_ = BuildingKind::Office;
     int maxDepth_ = 5;              // how many times its rooms may be split again
     int forceLook_ = 0;
+    BuildingKind forceKind_ = BuildingKind::Office;
     std::vector<IRect> halls_;      // refitInteriors: the stair halls of the building being refitted
     int layout_ = 0;
     uint64_t dressSalt_ = 0;        // an upper floor or basement: the ground's salt, for its office dressing only
