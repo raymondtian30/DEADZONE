@@ -1207,6 +1207,7 @@ struct GameTest {
     std::vector<Enemy>& enemies() { return game.enemies; }
     std::vector<Door>& doors() { return game.doors; }
     std::vector<IRect>& walls() { return game.walls; }
+    const std::vector<Zone>& zones() const { return game.zones; }
     double meter() { return game.meterDb; }
     double verticalBob() const { return game.bobY; }
     double planarSpeed() { return std::hypot(game.velX, game.velY); }

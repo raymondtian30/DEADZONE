@@ -278,7 +278,7 @@ The Map tab labels each mission as free roam or an operation. Its briefing lists
 | Map | Size | What it is |
 |---|---|---|
 | Compound | 4800 x 3600 | Walled base: parade ground, barracks, motor pools |
-| Warehouse | 4800 x 3600 | A racked hall, an office annex and a container yard |
+| Warehouse | 4800 x 3600 | A racked hall, an office annex and a container yard. Halls show their roof: steel trusses every few metres, purlins and skylight strips that glow by day |
 | Office | 4800 x 3600 | Corridor grid, cubicle floors, an open-air atrium |
 | Town | 4800 x 3600 | Brick streets and alleys; every building has a second storey |
 | **Harbor** | 7200 x 4800 | A quay with three piers over the water, ships tied up, a container yard in rows, two racked warehouses and a dock office (two floors and a basement) |
@@ -715,7 +715,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.76.1
+version 12.80.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

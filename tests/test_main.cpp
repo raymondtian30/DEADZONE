@@ -83,6 +83,7 @@
 #include "world/MapGenerator.h"
 
 #include "TestRunner.h"
+#include "world/WarehouseRoof.h"
 #include "GameTest.h"
 #include "MeshHash.h"
 
@@ -1642,6 +1643,38 @@ TEST(enemy_aim_settles_in_over_the_first_second_of_tracking) {
     CHECK(std::fabs(GameTest::aimWarmup(probe) - (1.0 + bal::AIM_WARMUP_MULT)) < 1e-9);
     probe.aimSettle = bal::AIM_WARMUP_TIME;
     CHECK(GameTest::aimWarmup(probe) == 1.0);
+}
+
+// A warehouse hall shows its roof structure (#192): trusses evenly across the long side, purlins across them, and
+// skylights between every other pair; small rooms get none.
+TEST(warehouse_halls_get_trusses_purlins_and_skylights) {
+    for (const IRect hall : {IRect{1000, 1000, 1800, 900}, IRect{500, 400, 700, 1600}}) {
+        const roof::Layout L = roof::layout(hall);
+        const bool alongX = hall.width >= hall.height;
+        CHECK(L.alongX == alongX);
+        const int longLen = alongX ? hall.width : hall.height, long0 = alongX ? hall.x : hall.y;
+        CHECK(L.trusses.size() >= 1);
+        int prev = long0;
+        for (int t : L.trusses) {
+            CHECK(t > long0 + roof::kTrussEvery / 3 && t < long0 + longLen - roof::kTrussEvery / 3);
+            if (prev != long0) CHECK(std::abs((t - prev) - roof::kTrussEvery) <= roof::kTrussEvery / 2);
+            prev = t;
+        }
+        CHECK(L.purlins.size() >= 2);
+        for (const roof::Span& sp : L.skylights) {
+            CHECK(sp.a1 - sp.a0 == roof::kSkylightWidth);
+            bool between = false;
+            for (size_t k = 0; k + 1 < L.trusses.size(); k++) between = between || (sp.a0 > L.trusses[k] && sp.a1 < L.trusses[k + 1]);
+            CHECK(between);
+        }
+    }
+    CHECK(roof::layout({0, 0, 300, 900}).trusses.empty());   // an office-sized room has a plain ceiling
+    // On a warehouse map the world mesh carries the structure (and the level still meets the triangle budget, see
+    // mesh_reference).
+    GameTest t(1, 4);
+    bool hall = false;
+    for (const Zone& z : t.zones()) hall = hall || (z.type == ZoneType::Warehouse && !roof::layout(z.r).trusses.empty());
+    CHECK(hall);
 }
 
 TEST(no_shooting_through_walls) {
