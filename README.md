@@ -97,7 +97,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | 4 | Take out the next utility on your belt, cycling through the (up to three) you carry on it; past the last one it puts the utility away. Hold click to aim the throw, release to throw. The back-cycle key is unbound by default (Settings > Keybinds) |
 | 5 | Take out a medkit (needs one and less than full health); click to use it, press 5 again to put it away |
 | V | Fire mode (the modes your gun allows) |
-| R | Reload. A magazine reload commits 84% of the way through (when the new magazine is seated, `bal::RELOAD_COMMIT`): cancelling before that, by swapping, a melee swing, a throw, a medkit or holstering, leaves the old magazine; cancelling after keeps the full one and skips only the rack |
+| R | Reload. A magazine reload commits 84% of the way through (when the new magazine is seated, `bal::RELOAD_COMMIT`): cancelling before that, by swapping, a melee swing, a throw, a medkit or holstering, leaves the old magazine; cancelling after keeps the full one and skips only the rack. A cancelled reload (or dying mid-reload) also stops its sound, so no magazine seats or bolt slams after it |
 | F | Context key. With a door in front of the crosshair it opens it quietly (**hold** to pick a locked door). Otherwise it picks up something you dropped from the backpack at your feet |
 | (damage a door) | A door has **150 hit points**. Every round takes its damage off them (6 M4 rounds, 2 shotgun shells), and so do melee swings and explosions; at zero it bursts off its hinges. Sealed gates cannot be broken |
 | J | Laser sight on / off (a laser that is off also drops its hip-fire bonus) |
@@ -692,7 +692,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.40.6
+version 12.40.7
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 
