@@ -104,6 +104,52 @@ double angleBetween(double ax, double ay, double bx, double by) {
 // SOUND MODEL
 // ============================================================
 
+TEST(dense_fog_blends_the_sky_most_at_the_horizon) {
+    w3d::View v;
+    worldsky::Params p = worldsky::fromView(v);
+    for (int i = 0; i < 3; ++i) {
+        p.top[i] = p.horizon[i] = 1;
+        p.fog[i] = p.sunCol[i] = 0;
+    }
+    p.sunDisc = p.stars = 0;
+    float horizon[3], overhead[3];
+    worldsky::colour(p, {1, 0, 0}, horizon);
+    CHECK(horizon[0] > 0.99f);
+    p.fogDensity = 0.00057f;
+    worldsky::colour(p, {1, 0, 0}, horizon);
+    worldsky::colour(p, {0, 1, 0}, overhead);
+    CHECK(horizon[0] < 0.1f);
+    CHECK(overhead[0] > horizon[0] && overhead[0] < 0.5f);
+}
+
+TEST(successive_damage_does_not_restart_the_player_grunt) {
+    GameTest t(0, 1, false, true);
+    t.hurt(0, 0, false);
+    CHECK(t.painCooldown() == 0);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+    t.run(0.25);
+    const double remaining = t.painCooldown();
+    t.hurt(10, 0, false);
+    CHECK(remaining > 0 && remaining < 1.5 && t.painCooldown() == remaining);
+    t.run(2);
+    t.hurt(10, 0, false);
+    CHECK(t.painCooldown() == 1.5);
+}
+
+TEST(lethal_contacts_add_one_delayed_low_cue_to_the_contact_tick) {
+    GameTest t(0, 1, false, true);
+    const int before = t.audio.toneRequests();
+    t.hitSoundFor(false);
+    t.hitSoundFor(true);
+    CHECK(t.audio.toneRequests() == before);
+    t.hitSoundFor(false, true);
+    CHECK(t.audio.toneRequests() == before + 1);
+    t.hitSoundFor(true, true);
+    CHECK(t.audio.toneRequests() == before + 2);
+    CHECK(t.hitMarkerHead());
+}
+
 TEST(held_input_uses_current_movement_and_alternate_fire_bindings) {
     settings::Settings settings;
     settings.rebind(settings::ACT_FORWARD, 'Z');
@@ -573,7 +619,7 @@ TEST(recoil_recovery_only_returns_the_climb_you_did_not_pull_down) {
         t.run(0.2);   // the kick dies away; recovery waits until 0.3 s after the last round
         *peakPitch = t.player().pitch - pitch0;
         if (compensate) {   // pull straight back to where the burst began, both ways
-            t.look(-(t.player().angle - *startAngle) / cfg::MOUSE_SENS, (t.player().pitch - pitch0) / cfg::MOUSE_Y_SENS);
+            t.look(-(t.player().angle - *startAngle) / cfg::MOUSE_SENS, (t.player().pitch - pitch0) / (cfg::MOUSE_SENS * t.game.settings().verticalSens));
         }
         t.run(1.5);
         *endAngle = t.player().angle;
@@ -1256,6 +1302,115 @@ TEST(soldiers_see_and_hit_a_player_leaning_out_past_a_corner) {
     play(true, saw, headOnly, hurt);
     CHECK(saw && headOnly);
     CHECK_MSG(hurt > 0, "the leaning head was never hit");
+}
+
+// Soldiers lead a moving target (#67): walking straight across a rifleman's view no longer makes you unhittable.
+TEST(enemies_lead_a_player_walking_across_their_view) {
+  auto hitRate = [](bool moving, int& hits, int& rounds) {
+    hits = rounds = 0;
+    for (uint64_t seed = 1; seed <= 6; seed++) {
+        GameTest t(-1, seed, false);
+        t.setMap({});
+        Enemy& e = t.addEnemy(2400, 1000, cfg::kPi / 2, bal::Personality::Cautious);
+        e.aw.alarm();
+        e.aw.alarm();
+        const int id = e.id;
+        t.placePlayer(2000, 1700, 0);   // 800 units off, walking along x: straight across his line
+        InputState walk;
+        walk.forward = moving;
+        t.run(4.0, walk, [&]() {
+            if (t.player().health < 100) {
+                ++hits;
+                t.player().health = 100;
+            }
+            for (const Bullet& b : t.enemyRounds()) {
+                if (b.shooter == id && b.age <= 1.0 / 60 + 1e-9) ++rounds;
+            }
+        });
+    }
+  };
+    int hits, rounds, stillHits, stillRounds;
+    hitRate(true, hits, rounds);
+    hitRate(false, stillHits, stillRounds);
+    std::printf("    at ~800 units: walking across %d hits from %d rounds, standing %d from %d\n", hits, rounds, stillHits,
+                stillRounds);
+    CHECK(rounds >= 20 && stillRounds >= 20);
+    CHECK(hits >= 3);   // (without a lead: none)
+    CHECK(double(hits) / rounds < double(stillHits) / stillRounds);   // moving still makes you harder to hit
+}
+
+// Reaction time follows how hard the player is to make out (#85): far and at the edge of his view takes longer
+// than close and dead ahead, and nobody reacts under the floor.
+TEST(reaction_time_grows_with_distance_and_angle_and_has_a_floor) {
+    auto firstReaction = [](double dist, double bearing, uint64_t seed) {
+        GameTest t(-1, seed, false);
+        t.setMap({});
+        Enemy& e = t.addEnemy(2400, 1800, 0, bal::Personality::Aggressive);
+        e.aw.alarm();
+        t.placePlayer(2400 + std::cos(bearing) * dist, 1800 + std::sin(bearing) * dist, cfg::kPi);
+        double r = -1;
+        for (int i = 0; i < 30 && r < 0; i++) {
+            t.run(1.0 / 60);
+            if (t.enemy(0).canSee) r = t.enemy(0).reaction + t.enemy(0).visibleFor;   // as set on first sight
+        }
+        return r;
+    };
+    double nearAhead = 0, farEdge = 0, minimum = 1e9;
+    for (uint64_t seed = 1; seed <= 8; seed++) {
+        const double a = firstReaction(300, 0.0, seed);
+        const double b = firstReaction(1200, cfg::toRadians(bal::FOV_ALERT_DEG) * 0.45, seed);
+        CHECK(a > 0 && b > 0);
+        nearAhead += a;
+        farEdge += b;
+        minimum = std::min({minimum, a, b});
+    }
+    std::printf("    first reaction: 300 u ahead %.3f s, 1200 u at the edge %.3f s\n", nearAhead / 8, farEdge / 8);
+    CHECK(farEdge > nearAhead * 1.5);
+    CHECK(minimum >= bal::REACTION_FLOOR - 1e-9);
+    CHECK(GameTest::reactionNotice(0, 0, 0, 1) == 1.0);
+    CHECK(GameTest::reactionNotice(1, 1, 1, 0) > 4.5);
+}
+
+// The aim settles in (#80): the first rounds after a soldier gets you in view go wider than those after he has
+// tracked you for a while, and breaking sight unsettles it again.
+TEST(enemy_aim_settles_in_over_the_first_second_of_tracking) {
+    double early = 0, late = 0;
+    int nEarly = 0, nLate = 0;
+    for (uint64_t seed = 1; seed <= 12; seed++) {
+        GameTest t(-1, seed, false);
+        t.setMap({});
+        Enemy& e = t.addEnemy(2400, 1800, 0, bal::Personality::Cautious);
+        e.aw.alarm();
+        e.aw.alarm();
+        t.placePlayer(3000, 1800, cfg::kPi);
+        const int id = e.id;
+        double since = -1;
+        t.run(3.0, {}, [&]() {
+            t.player().health = 100;
+            const Enemy& me = t.enemy(0);
+            if (me.canSee && since < 0) since = 0;
+            if (since >= 0) since += 1.0 / 60;
+            for (const Bullet& b : t.enemyRounds()) {
+                if (b.shooter != id || b.age > 1.0 / 60 + 1e-9) continue;   // (each round is counted once, while new)
+                const double err = std::fabs(normAng(b.angle - std::atan2(1800 - me.y, 3000 - me.x)));
+                if (since < 0.9) { early += err; nEarly++; }
+                else if (since > 2.0) { late += err; nLate++; }
+            }
+        });
+    }
+    CHECK(nEarly >= 8 && nLate >= 8);
+    early /= std::max(1, nEarly);
+    late /= std::max(1, nLate);
+    std::printf("    mean aim error: first second %.4f rad (%d rounds), after 2 s %.4f rad (%d rounds)\n", early, nEarly, late, nLate);
+    CHECK(early > late * 1.6);
+    // The settle builds while he sees you, and fades (more slowly) when he does not.
+    GameTest u;
+    u.setMap({});
+    Enemy& probe = u.addEnemy(2400, 1800, 0, bal::Personality::Cautious);
+    probe.aimSettle = 0;
+    CHECK(std::fabs(GameTest::aimWarmup(probe) - (1.0 + bal::AIM_WARMUP_MULT)) < 1e-9);
+    probe.aimSettle = bal::AIM_WARMUP_TIME;
+    CHECK(GameTest::aimWarmup(probe) == 1.0);
 }
 
 TEST(no_shooting_through_walls) {
@@ -2332,6 +2487,55 @@ TEST(reload_rack_comes_after_the_magazine_is_seated) {
     CHECK(gunmodel::reloadRack(0.92) > 0.99);
     CHECK(gunmodel::reloadRack(1.0) < 0.01);
     CHECK(gunmodel::reloadRack(0.89) > 0 && gunmodel::reloadRack(0.89) < 1);
+}
+
+TEST(a_cancelled_reload_stops_its_sound_and_a_finished_one_does_not) {
+    auto setup = [](GameTest& t) {
+        t.setMap({});
+        t.fakePistolReloadClip();
+        loadout::Loadout k;
+        k.primary = loadout::M4;
+        k.secondary = loadout::DEAGLE;
+        k.backpack = pack::LARGE;
+        k.mags[1] = 3;
+        t.applyKit(k);
+        t.game.selectWeapon(1);
+        t.run(1.5);   // drawn
+        t.player().mag[1] = 2;
+    };
+    for (int cancel = 0; cancel < 4; cancel++) {
+        GameTest t(-1, 1, false, true);   // every sample counts as loaded: the pistol reload clip plays
+        setup(t);
+        Player& p = t.player();
+        const int before = t.audio.stopRequests();
+        t.game.startReload();
+        CHECK(p.reloading);
+        t.run(0.1);
+        CHECK(t.audio.stopRequests() == before);
+        if (cancel == 0) {
+            t.game.selectWeapon(0);
+        } else if (cancel == 1) {
+            t.game.meleeKey();
+        } else if (cancel == 2) {
+            t.game.toggleHolster();
+        } else {
+            t.setHealth(0);
+            t.run(0.05);
+        }
+        CHECK(!p.reloading);
+        CHECK(t.audio.stopRequests() == before + 1);
+    }
+    // A reload that runs to the end leaves its clip alone, and so does a later weapon change.
+    GameTest t(-1, 1, false, true);
+    setup(t);
+    Player& p = t.player();
+    const int before = t.audio.stopRequests();
+    t.game.startReload();
+    t.run(p.reloadTotal + 0.2);
+    CHECK(!p.reloading);
+    CHECK(p.mag[1] > 2);
+    t.game.selectWeapon(0);
+    CHECK(t.audio.stopRequests() == before);
 }
 
 TEST(cancelling_a_reload_after_the_magazine_is_seated_keeps_the_full_magazine) {
@@ -7323,6 +7527,18 @@ TEST(the_third_person_camera_swings_freely_with_empty_hands_and_drifts_back_with
 
 // ---- stages ----
 
+TEST(insertion_identifies_free_roam_and_the_first_operation_section) {
+    GameTest roam(0);
+    CHECK(roam.game.insertionObjective().find("FREE ROAM") != std::string::npos);
+    roam.game.changeEnvironment({99, 99});
+    CHECK(roam.envNow().time >= 0 && roam.envNow().time < env::TIME_COUNT);
+    CHECK(roam.envNow().weather >= 0 && roam.envNow().weather < env::WEATHER_COUNT);
+    GameTest operation(4, 3);
+    Rng r(3);
+    const auto layout = MapGenerator::generate(r, 4);
+    CHECK(operation.game.insertionObjective().find(layout.stages.front().title) != std::string::npos);
+}
+
 TEST(the_large_maps_are_three_sealed_stages_with_their_own_garrisons) {
     for (int layout = 4; layout <= 7; layout++) {   // HARBOR, ESTATE, REFINERY, BORDER (COMPLEX, 8, is standard size)
         GameTest t(layout, 3, true);
@@ -10189,10 +10405,17 @@ TEST(ogre_sink_keeps_a_hit_soldiers_colours_and_fades_an_old_body) {
     if (actors.size() != 2) return;
     CHECK(actors[0].alpha == 1.0f && actors[1].alpha == 1.0f);
     const std::array<float, 18> plain = actors[0].colors;
+    // When enemy.flash > 0, the skin color should be tinted white (indices 15,16,17 = RGB of skin)
     t.enemy(0).flash = 0.1;
     actors = t.syncSoldiersInto(mesh);
-    CHECK(std::equal(plain.begin(), plain.end(), actors[0].colors.begin()));   // a hit jerks him, no white flash (#137)
+    CHECK(actors[0].colors[15] == 1.0f && actors[0].colors[16] == 1.0f && actors[0].colors[17] == 1.0f);  // skin goes white
+    // Other colors (uniform, pants, vest, helmet, gear) should be unchanged
+    for (int i = 0; i < 15; ++i) {
+        CHECK(actors[0].colors[i] == plain[i]);
+    }
     t.enemy(0).flash = 0;
+    actors = t.syncSoldiersInto(mesh);
+    CHECK(std::equal(plain.begin(), plain.end(), actors[0].colors.begin()));   // back to normal
     t.kill(1);
     Enemy& body = t.enemy(1);
     body.deathT = 1;
@@ -12005,6 +12228,201 @@ TEST(settings_change_look_speed_and_invert) {
     look(1.0, 1.0, false, true, a5, p5);
     look(1.0, 3.0, false, true, a4, p4);
     CHECK_MSG(std::fabs(a4 / a5 - 3.0) < 0.03, "a5 %.5f a4 %.5f", a5, a4);   // ...but triples the look while aiming
+}
+
+// HOLD / TOGGLE for crouch, sprint, lean and aim (#74).
+TEST(toggle_modes_turn_a_press_into_a_switch) {
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1800, 0);
+    settings::Settings s;
+    s.crouchMode = s.sprintMode = s.leanMode = s.aimMode = settings::MODE_TOGGLE;
+    t.game.setSettings(s);
+    auto frame = [&t](InputState in) { t.run(0.02, in); };   // one frame
+    InputState none;
+    InputState c;
+    c.crouch = true;
+    // Crouch: a press switches it on, letting go keeps it, a second press switches it off.
+    frame(c);
+    frame(none);
+    frame(none);
+    CHECK(t.player().crouched);
+    frame(c);
+    frame(none);
+    CHECK(!t.player().crouched);
+    // The jump key stands a toggled crouch up.
+    frame(c);
+    frame(none);
+    CHECK(t.player().crouched);
+    t.game.jump();
+    frame(none);
+    CHECK(!t.player().crouched);
+    // Sprint: on with a press while going forward, off when you stop.
+    InputState fwd;
+    fwd.forward = true;
+    InputState fwdShift = fwd;
+    fwdShift.sprint = true;
+    frame(fwdShift);
+    for (int i = 0; i < 20; ++i) frame(fwd);
+    CHECK(t.player().sprinting);
+    frame(none);
+    frame(fwd);
+    CHECK(!t.player().sprinting);
+    // A toggled crouch ends a toggled sprint and the other way round.
+    frame(fwdShift);
+    frame(fwd);
+    CHECK(t.player().sprinting);
+    InputState fwdC = fwd;
+    fwdC.crouch = true;
+    frame(fwdC);
+    frame(fwd);
+    CHECK(t.player().crouched && !t.player().sprinting);
+    frame(fwdShift);
+    frame(fwd);
+    CHECK(!t.player().crouched && t.player().sprinting);
+    frame(none);
+    // Lean: a press leans and stays; the other side's press swaps; the same press again straightens.
+    InputState q;
+    q.leanLeft = true;
+    InputState e;
+    e.leanRight = true;
+    frame(q);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(t.player().lean < -0.9);
+    frame(e);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(t.player().lean > 0.9);
+    frame(e);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(std::fabs(t.player().lean) < 0.1);
+    // Aim: a click of the aim button raises the sights until the next click.
+    InputState rmb;
+    rmb.aimHeld = true;
+    frame(rmb);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(t.adsNow() > 0.9);
+    frame(rmb);
+    for (int i = 0; i < 40; ++i) frame(none);
+    CHECK(t.adsNow() < 0.1);
+    // A new round starts with every toggle off.
+    frame(c);
+    frame(none);
+    CHECK(t.player().crouched);
+    t.resetRoundForTest();
+    frame(none);
+    CHECK(!t.player().crouched);
+    // Sprint on TOGGLE: holding the sprint key still holds the breath on a scope, standing still.
+    {
+        GameTest u;
+        u.setMap({});
+        u.placePlayer(1000, 1800, 0);
+        loadout::Loadout k;
+        k.primary = loadout::AWM;
+        u.applyKit(k);
+        settings::Settings ts;
+        ts.sprintMode = settings::MODE_TOGGLE;
+        u.game.setSettings(ts);
+        u.run(1.5);   // drawn
+        InputState aimShift;
+        aimShift.aimHeld = true;
+        aimShift.sprint = true;
+        u.setAds(1.0);
+        u.run(0.5, aimShift, [&u]() { u.setAds(1.0); });
+        CHECK_MSG(u.breathLeft() < 2.8, "breath %.2f", u.breathLeft());
+    }
+    // HOLD (the default) is unchanged: letting go ends it.
+    t.game.setSettings(settings::Settings());
+    frame(c);
+    frame(none);
+    CHECK(!t.player().crouched);
+    // Saved and loaded.
+    const std::string path = "build/test_settings_modes.txt";
+    CHECK(s.save(path));
+    settings::Settings back;
+    CHECK(back.load(path) && back.crouchMode == settings::MODE_TOGGLE && back.aimMode == settings::MODE_TOGGLE);
+}
+
+// Vertical look matches horizontal by default, and VERTICAL SENSITIVITY scales it alone (#69).
+TEST(vertical_look_is_one_to_one_and_has_its_own_sensitivity) {
+    auto look = [](double vert, double& dAngle, double& dPitch) {
+        GameTest t;
+        t.setMap({});
+        settings::Settings s;
+        s.verticalSens = vert;
+        t.game.setSettings(s);
+        t.placePlayer(1000, 1000, 0);
+        const double a0 = t.player().angle, p0 = t.player().pitch;
+        t.look(20, -20);
+        t.run(0.5);
+        dAngle = t.player().angle - a0;
+        dPitch = t.player().pitch - p0;
+    };
+    double a1, p1, a2, p2;
+    look(1.0, a1, p1);
+    CHECK_MSG(std::fabs(p1 / a1 - 1.0) < 0.01, "turn %.5f pitch %.5f", a1, p1);
+    look(1.5, a2, p2);
+    CHECK(std::fabs(a2 / a1 - 1.0) < 1e-9);
+    CHECK(std::fabs(p2 / p1 - 1.5) < 0.01);
+    settings::Settings s;
+    s.verticalSens = 9;
+    s.clamp();
+    CHECK(s.verticalSens == settings::Settings::kVertMax);
+    s.verticalSens = 0.73;
+    const std::string path = "build/test_settings_vert.txt";
+    CHECK(s.save(path));
+    settings::Settings back;
+    CHECK(back.load(path) && std::fabs(back.verticalSens - 0.73) < 1e-9);
+    {
+        std::ofstream out(path);   // a file from before the setting keeps the old 69% vertical speed
+        out << "settings_version 7\nmouse_sens 1.2\n";
+    }
+    settings::Settings old;
+    CHECK(old.load(path) && old.verticalSens == settings::Settings::kVertLegacy && old.mouseSens == 1.2);
+}
+
+// FIELD OF VIEW (#90): the hip view follows the setting, aiming still ends at the gun's own view, and the turn per
+// mouse count is the same at any setting, from the hip and aimed.
+TEST(field_of_view_setting_widens_the_hip_view_only) {
+    auto run = [](double fov, bool aiming, double& view, double& turn) {
+        GameTest t;
+        t.setMap({});
+        settings::Settings s;
+        s.fov = fov;
+        t.game.setSettings(s);
+        t.placePlayer(1000, 1000, 0);
+        InputState in;
+        in.aimHeld = aiming;
+        t.game.setInput(in);
+        if (aiming) t.setAds(1.0);
+        view = t.viewFov();
+        const double a0 = t.player().angle;
+        t.look(20, 0);
+        t.run(0.5, in);
+        turn = t.player().angle - a0;
+    };
+    double v75, t75, v100, t100, a75, at75, a100, at100;
+    run(75, false, v75, t75);
+    run(100, false, v100, t100);
+    CHECK(v75 == cfg::FOV);   // the default is the old fixed view exactly
+    CHECK(std::fabs(v100 - 100.0 * cfg::kPi / 180.0) < 1e-9);
+    CHECK_MSG(std::fabs(t100 / t75 - 1.0) < 0.01, "hip turn %.5f vs %.5f", t100, t75);
+    run(75, true, a75, at75);
+    run(100, true, a100, at100);
+    CHECK(std::fabs(a100 - a75) < 1e-9);   // aimed: the same view (a scope keeps its power)
+    CHECK_MSG(std::fabs(at100 / at75 - 1.0) < 0.02, "aimed turn %.5f vs %.5f", at100, at75);
+    // Saved, loaded and clamped to 65..110 whole degrees.
+    settings::Settings s;
+    s.fov = 140;
+    s.clamp();
+    CHECK(s.fov == settings::Settings::kFovMax);
+    s.fov = 92.4;
+    s.clamp();
+    CHECK(s.fov == 92);
+    const std::string path = "build/test_settings_fov.txt";
+    CHECK(s.save(path));
+    settings::Settings back;
+    CHECK(back.load(path) && back.fov == 92);
+    std::remove(path.c_str());
 }
 
 TEST(settings_lightning_and_flash_color) {
@@ -14677,6 +15095,61 @@ TEST(the_mouse_wheel_cycles_weapons_and_can_be_rebound) {
     CHECK(!t.game.wheelZoomsNow());   // the rifle at the hip: the wheel is for weapons
 }
 
+// Keybinds survive an update that changes default keys: only keys still on the old default move (#79).
+TEST(an_update_keeps_the_players_own_keybinds_and_moves_only_untouched_defaults) {
+    using namespace settings;
+    const std::string path = "build/test_settings_upgrade.txt";
+    auto loadFile = [&](int version, std::initializer_list<std::pair<int, int>> custom) {
+        {
+            std::ofstream out(path);
+            out << "settings_version " << version << "\nmouse_sens 1.7\n";
+            for (int a = 0; a <= ACT_AIM_TOGGLE; a++) {
+                int k = defaultKeyIn(version, a);
+                for (const auto& c : custom) {
+                    if (c.first == a) k = c.second;
+                }
+                out << "key_" << a << " " << k << "\n";
+            }
+        }
+        Settings st;
+        CHECK(st.load(path));
+        std::remove(path.c_str());
+        return st;
+    };
+    // Version 5, untouched: every key is today's default, with no notice.
+    const Settings plain = loadFile(5, {});
+    CHECK(plain.upgraded && !plain.keysChanged && plain.mouseSens == 1.7);
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        CHECK_MSG(plain.keys[a] == defaultKey(a), "%s did not take today's default", actionName(a));
+    }
+    // Version 5 with crouch on Ctrl and melee on Alt: kept; the untouched utility key still moves from 3 to 4.
+    const Settings own = loadFile(5, {{ACT_CROUCH, 341}, {ACT_MELEE, 342}});
+    CHECK(own.keys[ACT_CROUCH] == 341 && own.keys[ACT_MELEE] == 342);
+    CHECK(own.keys[ACT_UTIL1] == '4' && own.keys[ACT_UTIL2] == kKeyNone);
+    CHECK(!own.keysChanged);
+    // Reload on 3 (swapped with the utility key): melee's new default 3 is taken, so melee is unbound and the
+    // menu shows the notice.
+    const Settings clash = loadFile(5, {{ACT_RELOAD, '3'}, {ACT_UTIL1, 'R'}});
+    CHECK(clash.keys[ACT_RELOAD] == '3' && clash.keys[ACT_UTIL1] == 'R');
+    CHECK(clash.keys[ACT_MELEE] == kKeyNone);
+    CHECK(clash.keysChanged);
+    // Version 4 had lean right on T and the aim toggle on E: both move, and a custom key stays.
+    const Settings v4 = loadFile(4, {{ACT_JUMP, 'Z'}});
+    CHECK(v4.keys[ACT_LEAN_RIGHT] == 'E' && v4.keys[ACT_AIM_TOGGLE] == 'B' && v4.keys[ACT_JUMP] == 'Z');
+    // Version 3 files are kept too; a current file is not "upgraded".
+    CHECK(loadFile(3, {{ACT_FORWARD, 'O'}}).keys[ACT_FORWARD] == 'O');
+    const Settings now = loadFile(kSettingsVersion, {});
+    CHECK(!now.upgraded && !now.keysChanged);
+    // No two actions share a key after any of these.
+    for (const Settings* st : {&plain, &own, &clash, &v4}) {
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            for (int b = a + 1; b < ACTION_COUNT; b++) {
+                CHECK(st->keys[a] == kKeyNone || st->keys[a] != st->keys[b]);
+            }
+        }
+    }
+}
+
 TEST(an_old_settings_file_never_leaves_two_actions_on_one_key) {
     const std::string path = "build/test_settings_magdup.txt";
     {
@@ -16702,6 +17175,43 @@ TEST(retry_and_next_map_do_not_pin_the_random_map_choice) {
     t.game.replayLayout(3);
     CHECK(t.game.playedLayout() == 3);
     CHECK(t.game.chosenLayout() == -1);   // pause RESTART and later rounds still roll a random layout
+}
+
+// RESTART MAP / RETRY build the level in play again from the same draws; NEW MAP builds a fresh one (#76).
+TEST(restart_map_builds_the_same_level_and_new_map_a_different_one) {
+    for (const int layout : {-1, 1}) {
+        GameTest t(layout, 7, true);
+        auto snapshot = [&t]() {
+            std::vector<double> v;
+            v.push_back(t.game.playedLayout());
+            v.push_back(t.envResolved().time);
+            v.push_back(t.envResolved().weather);
+            for (const IRect& w : t.walls()) {
+                v.insert(v.end(), {double(w.x), double(w.y), double(w.width), double(w.height)});
+            }
+            for (const Enemy& e : t.enemies()) {
+                v.insert(v.end(), {e.x, e.y});
+            }
+            v.push_back(t.player().x);
+            v.push_back(t.player().y);
+            return v;
+        };
+        const std::vector<double> first = snapshot();
+        CHECK(!t.enemies().empty());
+        t.run(2.0);   // play a little: the random stream moves on
+        t.game.restartMap();
+        CHECK(snapshot() == first);
+        CHECK(t.game.chosenLayout() == layout);   // a random choice stays random
+        t.game.restartMap();
+        CHECK(snapshot() == first);
+        t.game.regenerateMap();
+        CHECK(snapshot() != first);
+        // RESTART after NEW MAP restarts the new map.
+        const std::vector<double> second = snapshot();
+        t.run(1.0);
+        t.game.restartMap();
+        CHECK(snapshot() == second);
+    }
 }
 
 // ---- one seed, one game: sound and gore never move the gameplay random stream (#220) ----

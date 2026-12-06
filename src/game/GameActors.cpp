@@ -380,7 +380,10 @@ void Game::perceive(Enemy& e, double dt) {
                 : alert ? bal::REACTION_ALERT
                 : bal::REACTION_UNAWARE;
         e.reaction = base * e.prof().reaction * (0.85 + rand.nextDouble() * 0.3) * suppression::enemyReactionScale(e.underFire)
-                * diff().reaction;   // (#106)
+                * diff().reaction   // (#106)
+                * reactionNotice(d / range, d < bal::NEAR_SENSE ? 0.0 : rel / (fov / 2), flashlightOn() ? 0.0 : shadow,
+                                 envLook.detect);
+        e.reaction = std::max(e.reaction, bal::REACTION_FLOOR * diff().reaction);
     }
     e.visibleFor += dt;
     e.reaction -= dt;
@@ -1127,6 +1130,22 @@ void Game::updateFacing(Enemy& e, double dt) {
     e.facing = normAng(e.facing + std::max(-rate * dt, std::min(rate * dt, diff)));
 }
 
+// Where to aim at the player at `p` so a round of `speed` meets him (#67): his velocity times the flight time, times
+// `share` of it. Standing still: p.
+Vec2 Game::leadPoint(const Enemy& e, Vec2 p, double speed, double share) const {
+    const double vx = velX, vy = velY;
+    if (std::hypot(vx, vy) < 1.0) {
+        return p;
+    }
+    const double t = std::hypot(p.x - e.x, p.y - e.y) / speed;
+    return {p.x + vx * t * share, p.y + vy * t * share};
+}
+
+// A soldier's rough judgement of the lead, drawn per shot (AIM_LEAD_MIN..MAX).
+double Game::leadShare() {
+    return bal::AIM_LEAD_MIN + rand.nextDouble() * (bal::AIM_LEAD_MAX - bal::AIM_LEAD_MIN);
+}
+
 void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
     // Sum of uniforms: most rounds near the aim point, a few wide.
     double err = (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 1.5) / 1.5 * spread * diff().aimSpread;
@@ -1138,7 +1157,7 @@ void Game::fireEnemyShot(Enemy& e, Vec2 target, double spread) {
             * diff().enemyDamage;   // (#106)
     if (e.type == EnemyType::Sniper) {
         // A full-power rifle round: fast enough to reach across the map, and through more cover.
-        b.speed = 2600;
+        b.speed = bal::SNIPER_ROUND_SPEED;
         b.life = 1.4;
         b.power = 110;
     }
@@ -1268,6 +1287,8 @@ bool Game::holdFireForAlly(Enemy& e, Vec2 target, double dt) {
 void Game::enemyWeapon(Enemy& e, double dt) {
     const bal::TypeStats& st = e.stats();
     e.shotT -= dt;
+    e.aimSettle = e.canSee ? std::min(bal::AIM_WARMUP_TIME, e.aimSettle + dt)
+                           : std::max(0.0, e.aimSettle - dt * bal::AIM_WARMUP_DECAY);
     if (e.reloadT > 0) {
         e.aimT = 0;
         e.reloadT -= dt;
@@ -1313,7 +1334,7 @@ void Game::enemyWeapon(Enemy& e, double dt) {
                 const double spread = bal::AIM_SPREAD * e.prof().aim * st.aim
                         * (1.0 + std::hypot(velX, velY) * bal::AIM_SPREAD_TARGET_SPEED)
                         * (e.flash > 0 ? 2.2 : 1.0) * suppression::enemySpreadScale(e.underFire);
-                fireEnemyShot(e, p, spread);
+                fireEnemyShot(e, leadPoint(e, p, bal::SNIPER_ROUND_SPEED, leadShare()), spread);
                 e.aimT = 0;
                 e.shotT = bal::SNIPER_CYCLE;
             }
@@ -1327,7 +1348,9 @@ void Game::enemyWeapon(Enemy& e, double dt) {
         if (e.burstLeft <= 0 && e.shotT <= 0) {
             e.burstLeft = st.burstMin + rand.nextInt(st.burstMax - st.burstMin + 1);
         }
-        if (e.burstLeft > 0 && e.shotT <= 0 && !holdFireForAlly(e, p, dt)) {
+        // (a squad mate is judged against the line the rounds will fly, the led one)
+        const Vec2 led = leadPoint(e, p, bal::ENEMY_ROUND_SPEED, 0.5 * (bal::AIM_LEAD_MIN + bal::AIM_LEAD_MAX));
+        if (e.burstLeft > 0 && e.shotT <= 0 && !holdFireForAlly(e, led, dt)) {
             // Up close the aim tightens: rushing a soldier gets you shot.
             const double close = d < bal::AIM_CLOSE_RANGE ? bal::AIM_CLOSE_MULT + (1.0 - bal::AIM_CLOSE_MULT) * d / bal::AIM_CLOSE_RANGE : 1.0;
             double spread = bal::AIM_SPREAD * e.prof().aim * st.aim * close
@@ -1336,8 +1359,9 @@ void Game::enemyWeapon(Enemy& e, double dt) {
                     * (d > 900 ? 1.3 : 1.0)
                     * (1.0 + std::min(d, 2400.0) / 4800.0)                             // accuracy fades smoothly with range
                     * (e.flash > 0 || e.stun > 0 ? 2.2 : 1.0)    // flinching from a hit
-                    * suppression::enemySpreadScale(e.underFire);   // head down under your fire
-            fireEnemyShot(e, p, spread);
+                    * suppression::enemySpreadScale(e.underFire)   // head down under your fire
+                    * aimWarmup(e);   // just got you in view: the first rounds go wide (#80)
+            fireEnemyShot(e, leadPoint(e, p, bal::ENEMY_ROUND_SPEED, leadShare()), spread);
             e.burstLeft--;
             e.shotT = e.burstLeft > 0 ? bal::SHOT_INTERVAL * st.shotInterval * (0.9 + rand.nextDouble() * 0.3)
                     : (st.pauseMin + rand.nextDouble() * (st.pauseMax - st.pauseMin)) * suppression::enemyPauseScale(e.underFire);

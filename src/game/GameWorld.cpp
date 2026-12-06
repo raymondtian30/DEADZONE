@@ -1408,7 +1408,8 @@ double Game::thirdPersonShoulder() const {
 
 // Effective field of view: narrows while aiming (zoom feel).
 double Game::viewFov() const {
-    return FOV + (wdef().adsFov * scopeFovMul() - FOV) * ads01;
+    const double hip = baseFov();   // (aiming ends at the gun's own view, whatever the hip view: scopes keep their power)
+    return hip + (wdef().adsFov * scopeFovMul() - hip) * ads01;
 }
 
 // Camera roll in radians. Leaning left tilts the head left, which rotates

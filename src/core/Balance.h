@@ -200,6 +200,15 @@ inline constexpr double VIS_PERIPHERAL = 0.72;
 inline constexpr double REACTION_UNAWARE = 0.6;
 inline constexpr double REACTION_ALERT = 0.16;
 inline constexpr double REACTION_AMBUSH = 0.12;
+// The reaction grows with how hard you are to make out when he first sees you (#85): far off, at the edge of his
+// view, in the dark where the lights are out (not with your torch on), at dusk, night or in fog (envLook.detect).
+// Each term adds this share of the base at its worst. Never under the floor (scaled by the difficulty like the rest;
+// low enough that an ambush and the quick personalities keep their edge).
+inline constexpr double REACTION_FAR = 1.5;        // at the end of his sight range
+inline constexpr double REACTION_EDGE = 1.2;       // at the edge of his view cone
+inline constexpr double REACTION_DARK = 0.6;       // standing where the lights are out
+inline constexpr double REACTION_WEATHER = 0.6;    // per unit of lost detection (night 0.4, fog 0.2, dusk 0.15)
+inline constexpr double REACTION_FLOOR = 0.12;
 inline constexpr double AIM_SPREAD = 0.05;         // radians, 1 sigma-ish
 inline constexpr double AIM_SPREAD_MOVING = 1.5;   // multiplier while the shooter moves
 inline constexpr double AIM_SPREAD_TARGET_SPEED = 1.0 / 420.0;  // per unit/s of player speed
@@ -208,6 +217,17 @@ inline constexpr double AIM_SPREAD_SUPPRESS = 0.14;
 inline constexpr double LEAN_EXPOSED = 0.15;       // lean beyond this share shows the head out to the side
 inline constexpr double VIS_LEAN_ONLY = 0.6;       // detection rate when only the leaning head is in view
 inline constexpr double LEAN_HEAD_RADIUS = 12;     // hit circle round the leaning head (the body's is 24)
+// Leading a moving target (#67): soldiers aim where you will be when the round arrives (your velocity times its
+// flight time), judged roughly: a share between these of the full lead, drawn per shot.
+inline constexpr double AIM_LEAD_MIN = 0.6;
+inline constexpr double AIM_LEAD_MAX = 1.1;
+inline constexpr double ENEMY_ROUND_SPEED = 950;    // an enemy round's speed (Bullet::enemyShot), units/s
+inline constexpr double SNIPER_ROUND_SPEED = 2600;  // the sniper's full-power round (fireEnemyShot)
+// Aim settles in (#80): a soldier who has just got you in view fires wide (whizzes past: a warning) and tightens over
+// AIM_WARMUP_TIME of tracking. Losing sight lets the settle fade at AIM_WARMUP_DECAY of the rate it built.
+inline constexpr double AIM_WARMUP_MULT = 1.5;     // extra spread on the first round (spread x 2.5, easing to x 1)
+inline constexpr double AIM_WARMUP_TIME = 1.2;     // seconds of tracking to full accuracy
+inline constexpr double AIM_WARMUP_DECAY = 0.5;
 inline constexpr double AIM_CLOSE_RANGE = 500;     // inside this the spread tightens (point-blank rushes get punished)
 inline constexpr double AIM_CLOSE_MULT = 0.72;     // ...to this share at the muzzle, easing back to 1 at AIM_CLOSE_RANGE
 inline constexpr int BURST_MIN = 2;

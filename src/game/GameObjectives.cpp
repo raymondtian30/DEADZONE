@@ -191,9 +191,9 @@ void Game::updateObjectives(double dt) {
     }
 }
 
-std::string Game::objectiveHint(const Objective& o) const {
+std::string Game::objectiveHint(const Objective& o, const std::string& key) const {
     if (o.kind == static_cast<int>(objective::Kind::Intel)) {
-        return "F  TAKE INTEL";
+        return key + "  TAKE INTEL";
     }
     if (o.fuse >= 0) {
         return "CHARGE SET  " + std::to_string(static_cast<int>(std::ceil(std::max(0.0, o.fuse)))) + " s";
@@ -201,7 +201,7 @@ std::string Game::objectiveHint(const Objective& o) const {
     if (o.plant > 0) {
         return "PLANTING  " + std::to_string(static_cast<int>(100 * o.plant / bal::OBJ_PLANT_TIME)) + "%";
     }
-    return "HOLD F  PLANT CHARGE";
+    return "HOLD " + key + "  PLANT CHARGE";
 }
 
 std::string Game::objectiveSuffix() const {
