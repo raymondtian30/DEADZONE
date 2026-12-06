@@ -5851,6 +5851,45 @@ TEST(building_uses_fit_their_map_and_are_furnished) {
 // Issue 195: office desks stand against a wall or in a back-to-back pair, each with its chair; offices get filing
 // cabinets, bins, plants or printers and a whiteboard or a clock; dressing never overlaps a wall, door or stair; and
 // the same seed dresses the same rooms.
+// ---- #183: an outside wall is facade on its street face and painted plaster on its room face
+TEST(outside_walls_are_plastered_on_the_room_side) {
+    for (const auto& [layout, seed] : {std::pair{3, 2}, std::pair{1, 4}}) {
+        GameTest t(layout, seed, false);
+        int skinned = 0, halls = 0;
+        for (size_t i = 0; i < t.walls().size(); ++i) {
+            const WallMat wm = t.wallMatOf(i);
+            if ((wm != WallMat::Brick && wm != WallMat::Concrete) || t.wallH(i) < 0.99f || (t.wallTintOf(i) & kTintStep)) continue;
+            const int face = t.outdoorFace(i);
+            if (face == 0) continue;
+            const IRect r = t.walls()[i];
+            const bool alongX = r.width >= r.height;
+            const float c0 = float(alongX ? r.y : r.x), c1 = c0 + float(alongX ? r.height : r.width);
+            const float inner = face > 0 ? c0 : c1, outer = face > 0 ? c1 : c0, in = face > 0 ? -1.f : 1.f;
+            const float mid = float(alongX ? r.x + r.width / 2.0 : r.y + r.height / 2.0);
+            const bool hall = t.zoneAt(alongX ? mid : inner + in * 24, alongX ? inner + in * 24 : mid) == ZoneType::Warehouse;
+            const w3d::Mat facade = wm == WallMat::Brick ? w3d::kBrick : w3d::kConcrete;
+            const w3d::MeshData m = t.wallMesh(i);
+            bool skin = false, street = false, plasterOutside = false;
+            for (const w3d::Vert& v : m.v) {
+                const float n = alongX ? v.ny : v.nx, at = alongX ? v.y : v.x;
+                if (n * in > 0.9f && std::fabs(at - (inner + in * 0.3f)) < 0.01f) {
+                    skin = skin || v.mat == (hall ? facade : w3d::kPlaster);
+                }
+                if (n * in < -0.9f && std::fabs(at - outer) < 0.01f) {
+                    street = street || v.mat == facade;
+                    plasterOutside = plasterOutside || v.mat == w3d::kPlaster;
+                }
+            }
+            CHECK_MSG(skin, "layout %d wall %zu: no %s skin on its room face", layout, i, hall ? "hall" : "plaster");
+            CHECK_MSG(street && !plasterOutside, "layout %d wall %zu: street face not facade", layout, i);
+            ++skinned;
+            halls += hall;
+        }
+        CHECK_MSG(skinned > 10, "layout %d: %d outside walls", layout, skinned);
+        if (layout == 1) CHECK_MSG(halls > 0, "warehouse: %d hall walls", halls);
+    }
+}
+
 TEST(office_rooms_are_furnished_and_dressed) {
     int desks = 0, withChair = 0, atWall = 0, cabinets = 0;
     int kinds[6] = {0, 0, 0, 0, 0, 0};
