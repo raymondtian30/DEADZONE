@@ -29,8 +29,9 @@ inline constexpr double FOG_DIST = 3600;
 inline constexpr int NUM_RAYS = WIDTH;
 inline constexpr double FOV = kPi / 2.4;
 
+// Radians per mouse count at sensitivity 1, for both axes (1:1, as in other shooters; #69). Settings::verticalSens
+// scales the vertical axis on its own.
 inline constexpr double MOUSE_SENS = 0.0065;
-inline constexpr double MOUSE_Y_SENS = 0.0045;
 inline constexpr double PITCH_MAX = 0.7;   // about 40 degrees up or down with the classic raycaster: its view is a shifted-lens projection (the horizon slides), so very steep angles stretch the edges of the picture
 inline constexpr double PITCH_MAX_TILT = 1.40;   // about 80 degrees with the GPU renderer, whose camera really tilts (walls lean in perspective)
 // Height of a full wall in world units (about 4 m at 43 units per metre). The camera is a pinhole: one focal length

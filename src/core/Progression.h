@@ -210,6 +210,22 @@ inline int gradeBonus(int g) {
     return g == GRADE_S ? bal::GRADE_BONUS_S : g == GRADE_A ? bal::GRADE_BONUS_A : 0;
 }
 
+// How a section was passed (#99): unseen (no soldier went to combat against you, no body found, no raid), with no
+// alarm, or loud. Paid at the stage's completion: bal::STAGE_GHOST_BONUS, bal::STAGE_SILENT_BONUS, nothing.
+enum StageStealth { STAGE_GHOST = 0, STAGE_SILENT, STAGE_LOUD };
+
+inline StageStealth stageStealth(bool raid, int detections, int bodiesFound) {
+    return raid ? STAGE_LOUD : detections == 0 && bodiesFound == 0 ? STAGE_GHOST : STAGE_SILENT;
+}
+
+inline const char* stageStealthName(StageStealth s) {
+    return s == STAGE_GHOST ? "GHOST" : s == STAGE_SILENT ? "SILENT" : "LOUD";
+}
+
+inline int stageStealthBonus(StageStealth s) {
+    return s == STAGE_GHOST ? bal::STAGE_GHOST_BONUS : s == STAGE_SILENT ? bal::STAGE_SILENT_BONUS : 0;
+}
+
 struct GradeInput {
     bool won = false;
     int detections = 0;
@@ -270,6 +286,7 @@ struct MissionStats {
     MissionGrade grade;       // that grade, with its points
     int paid = -1;            // what went into the profile when the mission was settled (-1: not yet) (#103)
     bool kia = false;         // settled by death: only bal::KIA_PAYOUT_FRAC of the pot was paid
+    bool firstClear = false, newBestTime = false, newBestGrade = false;   // what the win did to the map's record (#101)
     int moneyTotal() const {
         int t = 0;
         for (int m : money) t += m;

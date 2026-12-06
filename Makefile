@@ -46,6 +46,9 @@ DEPS := build/obj/tests/mesh_reference.d $(OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(UI_T
 CXXFLAGS ?= -O2
 CXXFLAGS += -std=c++17 -Wall -Wextra -MMD -MP
 CPPFLAGS += -Isrc
+# The version shown on the main menu and in the window title (core/GameVersion.h, #72): README.md's version line.
+GAME_VERSION := $(shell sed -n 's/^version //p' README.md)
+CPPFLAGS += -DDEADZONE_VERSION='"$(GAME_VERSION)"'
 
 # Only goals that build native code need the host raylib installation.
 NATIVE_GOALS := ogre-canvas-test all run test gunview lensview soldierview $(TARGET) $(UI_TEST_TARGET) $(SOUND_TEST_TARGET) \
@@ -139,6 +142,9 @@ $(SOUND_TEST_TARGET): $(SOUND_TEST_OBJ) Makefile
 build/obj/tests/%.o: tests/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+# What shows the version is rebuilt when the README's version line changes.
+build/obj/main.o build/obj/ui/Menus.o build/ogre-obj/ui/Menus.o build/obj/tests/ui_main.o: README.md
 
 build/mesh_reference: $(HEADLESS_OBJS) build/obj/tests/mesh_reference.o Makefile
 	@mkdir -p build
