@@ -461,7 +461,7 @@ void Game::drawStatusCard(Canvas& g) {
     } else if (magNow == 0) {
         hudFont(g);
         g.setColor(pal::Yellow);
-        g.drawString("PRESS R", cardX + 130, cardY + 22);
+        g.drawString("PRESS " + keyName(settings_.keys[settings::ACT_RELOAD]), cardX + 130, cardY + 22);
     }
 
     // Slot bar along the bottom: the keys for both guns, the melee weapon, the utility belt and the medkit, what is in
@@ -634,7 +634,8 @@ void Game::drawMinimap(Canvas& g) const {
 
     g.setColor(RGBA(255, 255, 255, 120));
     g.setFont(11, false);
-    g.drawString("M", mapX + mapWidth - 13, mapY + 14);
+    const std::string mapKey = keyShort(settings_.keys[settings::ACT_BIG_MAP]);
+    g.drawString(mapKey, mapX + mapWidth - 6 - g.stringWidth(mapKey), mapY + 14);
 
     // Player.
     int px = mapX + static_cast<int>(player.x * scaleX);
@@ -747,7 +748,7 @@ void Game::drawBigMap(Canvas& g) const {
 
     g.setFont(13, false);
     g.setColor(RGBA(255, 255, 255, 160));
-    g.drawString("M to close", x + 14, y + h - 12);
+    g.drawString(keyName(settings_.keys[settings::ACT_BIG_MAP]) + " to close", x + 14, y + h - 12);
     const std::string name = "MAP: " + mapName + (levelKind != 0 ? "  -  " + levelName : std::string());
     g.drawString(name, x + w - 14 - g.stringWidth(name), y + h - 12);
 }
@@ -885,6 +886,6 @@ void Game::drawScopeReadouts(Canvas& g) const {
         g.fillRoundRect(cx + 178, cy + 18, bw * 0.75 * std::max(0.0, breathLeft / 3.0), 5, 3, 3);
         g.setFont(11, false);
         g.setColor(RGBA(255, 255, 255, static_cast<int>(150 * k)));
-        g.drawString("SHIFT: STEADY", cx + 178, cy + 38);
+        g.drawString(keyName(settings_.keys[settings::ACT_SPRINT]) + ": STEADY", cx + 178, cy + 38);
     }
 }
