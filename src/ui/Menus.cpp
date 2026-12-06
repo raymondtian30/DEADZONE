@@ -1718,7 +1718,7 @@ std::vector<std::string> MainMenu::briefingLines() const {
     return lines;
 }
 
-void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const {
+void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const {
     const Card& c = cards_[i];
     const bool sel = i == selected_;
     const bool hot = i == hover_;
@@ -1794,9 +1794,46 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
     for (size_t k = 0; k < lines.size(); k++) {
         centered(g, lines[k], x + kCardW / 2.0, py + ph + 30 + k * 19);
     }
+
+    // The map's record at this difficulty (#101): best grade on the preview, the targets met under it, best time below.
+    if (c.preview.walls.empty()) {
+        return;   // RANDOM has no record of its own
+    }
+    const auto rec = profile.mapRecords.find({c.name, level});
+    const bool won = rec != profile.mapRecords.end() && rec->second.wins > 0;
+    if (won && rec->second.bestGrade < prog::GRADE_COUNT) {
+        g.setColor(RGBA(0, 0, 0, 190));
+        g.fillRoundRect(px + pw - 34, py + 4, 30, 30, 8, 8);
+        g.setFont(20, true);
+        g.setColor(rec->second.bestGrade == prog::GRADE_S ? kGold : pal::White);
+        centered(g, prog::gradeName(rec->second.bestGrade), px + pw - 19, py + 27);
+    }
+    const char* const kTargets[3] = {"GHOST", "NIGHT", "STORM"};
+    const bool met[3] = {won && rec->second.ghost, won && rec->second.night, won && rec->second.storm};
+    for (int k = 0; k < 3; k++) {
+        const double tx = px + 4 + k * 52, ty = py + ph - 20;
+        g.setColor(met[k] ? RGBA(255, 196, 60, 220) : RGBA(0, 0, 0, 150));
+        g.fillRoundRect(tx, ty, 48, 16, 6, 6);
+        g.setFont(10, true);
+        g.setColor(met[k] ? RGBA(20, 18, 12) : RGBA(255, 255, 255, 120));
+        centered(g, kTargets[k], tx + 24, ty + 12);
+    }
+    g.setFont(11, true);
+    if (won) {
+        const auto best = profile.bestSeconds.find({c.name, level});
+        std::string s = std::to_string(rec->second.wins) + (rec->second.wins == 1 ? " CLEAR" : " CLEARS");
+        if (best != profile.bestSeconds.end()) {
+            s = "BEST " + std::to_string(best->second / 60) + "m " + std::to_string(best->second % 60) + "s   -   " + s;
+        }
+        g.setColor(kGold);
+        centered(g, s, x + kCardW / 2.0, y + kCardH - 10);
+    } else {
+        g.setColor(RGBA(255, 255, 255, 110));
+        centered(g, "NOT YET CLEARED", x + kCardW / 2.0, y + kCardH - 10);
+    }
 }
 
-void MainMenu::drawMapTab(Canvas& g, double time, const Game& game) const {
+void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profile& profile, int level) const {
     g.setFont(14, false);
     g.setColor(RGBA(255, 255, 255, 150));
     g.drawString("CHOOSE A MAP", 60, 150);
@@ -1819,7 +1856,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game) const {
         if (x + kCardW < kStripX || x > kStripX + kStripW) {
             continue;
         }
-        drawCard(g, static_cast<int>(k), x, kCardY + 8, time);
+        drawCard(g, static_cast<int>(k), x, kCardY + 8, time, profile, level);
     }
     g.clearClip();
 
@@ -2401,7 +2438,7 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     }
 
     switch (tab_) {
-        case 0: drawMapTab(g, time, game); break;
+        case 0: drawMapTab(g, time, game, profile, game.difficultyLevel()); break;
         case 1: drawLoadoutTab(g, time, profile, game); break;
         case 2: drawCharacterTab(g, time, profile, game); break;
         default: drawGunsmithTab(g, time, profile, game); break;
@@ -3289,6 +3326,19 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
         g.setFont(14, true);
         g.setColor(RGBA(255, 214, 90));
         centered(g, d.cause, WIDTH / 2.0, kDebY + 112);
+    }
+    if (d.won && (m.firstClear || m.newBestTime || m.newBestGrade)) {
+        // What this win did to the map's record (#101).
+        std::string rec = m.firstClear ? "FIRST CLEAR OF THIS MAP" : "";
+        if (m.newBestGrade) {
+            rec = "NEW BEST GRADE";
+        }
+        if (m.newBestTime) {
+            rec += rec.empty() ? "NEW BEST TIME" : "   -   NEW BEST TIME";
+        }
+        g.setFont(14, true);
+        g.setColor(kGold);
+        centered(g, rec, WIDTH / 2.0, kDebY + 112);
     }
 
     // ---- the grade: the letter large on the left, what it came from on the right ----

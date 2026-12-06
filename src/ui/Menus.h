@@ -142,8 +142,8 @@ private:
     };
     int cardAt(double mx, double my) const;
     bool overButton(double mx, double my, int which) const;
-    void drawCard(Canvas& g, int i, double x, double y, double time) const;
-    void drawMapTab(Canvas& g, double time, const Game& game) const;
+    void drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const;
+    void drawMapTab(Canvas& g, double time, const Game& game, const Profile& profile, int level) const;
     void drawLoadoutTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawCharacterTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
     void drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const;
