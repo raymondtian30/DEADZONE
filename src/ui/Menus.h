@@ -8,10 +8,15 @@
 #include "core/Environment.h"
 #include "core/Profile.h"
 #include "core/Settings.h"
+#include "core/UiEase.h"
 #include "core/Weapons.h"
 #include "world/MapLayout.h"
 
 class Canvas;
+
+// The eased hover state of the menus' buttons, tabs and cards (#115). The frame loop calls frame() with the menu
+// clock before drawing; afterwards takeRose() / anyHot() drive the hover and click sounds.
+uiease::HoverSet& menuHover();
 
 // "W", "SPACE", "MOUSE 2"... for a binding code from settings::Settings::keys.
 std::string keyName(int code);
@@ -82,6 +87,7 @@ public:
     env::Setting environment() const {
         return {timeSel_ >= env::TIME_COUNT ? -1 : timeSel_, weatherSel_ >= env::WEATHER_COUNT ? -1 : weatherSel_};
     }
+    int tab() const { return tab_; }
     void openTab(int tab) {
         if (tab != tab_) {
             cancelHeld();   // an open gunsmith menu or question does not follow you to another tab
@@ -166,6 +172,8 @@ private:
     int hover_ = -1;
     int hoverButton_ = -1;
     int tab_ = 0;
+    mutable int drawnTab_ = -1;      // the tab the last frame showed, and when it came up (its content fades in)
+    mutable double tabSince_ = -1e9;
     int hoverTab_ = -1;
 
     loadout::Loadout kit_;

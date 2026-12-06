@@ -378,6 +378,21 @@ void Game::clickSound() {
     audio.playTone(1200, 25, 0.18);
 }
 
+void Game::uiSound(UiSound s) {
+    // The recorded UI click, pitched up and quiet for a hover, lower for a tab; a purchase adds a two-note chime.
+    const double vol = s == UiSound::Hover ? bal::UI_HOVER_VOL : bal::UI_CLICK_VOL;
+    const double pitch = s == UiSound::Hover ? 1.45 : s == UiSound::Tab ? 0.8 : 1.0;
+    if (audio.valid(sfx.uiClick)) {
+        audio.play(sfx.uiClick, static_cast<float>(vol), 0.0f, static_cast<float>(pitch));
+    } else {
+        audio.playTone(1200 * pitch, 25, vol * 0.4);
+    }
+    if (s == UiSound::Buy) {
+        audio.playTone(1320, 60, 0.12, 40);
+        audio.playTone(1760, 110, 0.12, 110);
+    }
+}
+
 void Game::kickSound(double x, double y) {
     if (audio.valid(sfx.doorKick)) {
         playAt(sfx.doorKick, x, y, 1.0, 2000, 0.9 + fxRand.nextDouble() * 0.1);

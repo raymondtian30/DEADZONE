@@ -112,17 +112,33 @@ MenuInput readMenuInput() {
 
 const RGBA kGold(255, 196, 60);
 
+// The hover highlight eases in and out (menuHover); held down under the pointer, the button is pressed: darker and a
+// little smaller.
 void button(Canvas& g, double x, double y, const std::string& label, bool primary, bool hot, double w = kButtonW) {
-    RGBA fill = primary ? RGBA(255, 196, 60, hot ? 255 : 225) : RGBA(255, 255, 255, hot ? 60 : 30);
+    const double e = menuHover().at(uiease::HoverSet::key(x, y), hot);
+    const bool pressed = hot && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    double h = kButtonH;
+    if (pressed) {
+        const double s = bal::UI_PRESS_SCALE;
+        x += w * (1 - s) / 2;
+        y += h * (1 - s) / 2;
+        w *= s;
+        h *= s;
+    }
+    const int a = primary ? static_cast<int>(225 + 30 * e) : static_cast<int>(30 + 30 * e);
+    RGBA fill = primary ? RGBA(255, 196, 60, a) : RGBA(255, 255, 255, a);
+    if (pressed) {
+        fill = primary ? RGBA(215, 160, 40, 255) : RGBA(255, 255, 255, 22);
+    }
     g.setColor(fill);
-    g.fillRoundRect(x, y, w, kButtonH, 22, 22);
+    g.fillRoundRect(x, y, w, h, 22, 22);
     if (!primary) {
-        g.setColor(RGBA(255, 255, 255, 90));
-        g.drawRoundRect(x, y, w, kButtonH, 22, 22);
+        g.setColor(RGBA(255, 255, 255, static_cast<int>(90 + 60 * e)));
+        g.drawRoundRect(x, y, w, h, 22, 22);
     }
     g.setFont(18, true);
     g.setColor(primary ? RGBA(20, 18, 12) : pal::White);
-    centered(g, label, x + w / 2.0, y + 29);
+    centered(g, label, x + w / 2.0, y + h / 2.0 + 7);
 }
 
 std::string money(int v) {
@@ -200,6 +216,11 @@ const char* const kUtilShort[UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE", "
 // ============================================================
 // MAIN MENU
 // ============================================================
+
+uiease::HoverSet& menuHover() {
+    static uiease::HoverSet set(bal::UI_HOVER_IN, bal::UI_HOVER_OUT);
+    return set;
+}
 
 MainMenu::MainMenu() {
     cards_.push_back({"RANDOM", "A different layout every deployment. Expect anything.", {}});
@@ -1722,7 +1743,8 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const
     const Card& c = cards_[i];
     const bool sel = i == selected_;
     const bool hot = i == hover_;
-    double lift = sel ? 8 : hot ? 4 : 0;
+    const double ease = menuHover().at(uiease::HoverSet::key(-1 - i, -1), hot);   // (keyed by card, not by where it has scrolled)
+    double lift = sel ? 8 : 4 * ease;
     y -= lift;
 
     if (sel) {
@@ -2430,7 +2452,8 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     for (int i = 0; i < 4; i++) {
         const double x = kTabX0 + i * 184;
         const bool sel = tab_ == i;
-        g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hoverTab_ == i ? 60 : 28));
+        const double e = menuHover().at(uiease::HoverSet::key(x, kTabY), hoverTab_ == i);
+        g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, static_cast<int>(28 + 32 * e)));
         g.fillRoundRect(x, kTabY, 172, 38, 19, 19);
         g.setFont(15, true);
         g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
@@ -2442,6 +2465,16 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
         case 1: drawLoadoutTab(g, time, profile, game); break;
         case 2: drawCharacterTab(g, time, profile, game); break;
         default: drawGunsmithTab(g, time, profile, game); break;
+    }
+    // A new tab's page comes up out of the dark instead of in one frame.
+    if (drawnTab_ != tab_) {
+        tabSince_ = drawnTab_ < 0 ? -1e9 : time;   // (not on the menu's first frame)
+        drawnTab_ = tab_;
+    }
+    const double cover = uiease::fadeLeft(time - tabSince_, bal::UI_TAB_FADE);
+    if (cover > 0) {
+        g.setColor(RGBA(0, 0, 0, static_cast<int>(255 * bal::UI_TAB_FADE_PEAK * cover)));
+        g.fillRect(0, kTabY + 44, WIDTH, kButtonY - kTabY - 52);
     }
 
     button(g, mainButtonX(0), kButtonY, "DEPLOY", true, hoverButton_ == 0);
