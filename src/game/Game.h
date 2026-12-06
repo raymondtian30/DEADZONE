@@ -489,6 +489,7 @@ public:
     void drawWristCompass(Canvas& g) const;   // GameNavigationRender.cpp
     void drawGps(Canvas& g) const;   // GameNavigationRender.cpp
     std::string objectiveText() const;   // the line the objective panel / the GPS shows
+    std::string insertionObjective() const;
     void drawBanner(Canvas& g) const;    // stage cleared / mission complete, in both HUDs (GameStagesRender.cpp)
     bool compassUp = false;
     double compassRaise = 0;   // 0 down .. 1 in front of you
