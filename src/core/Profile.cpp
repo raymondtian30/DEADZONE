@@ -137,6 +137,29 @@ void Profile::sanitizeLooks() {
     if (!unlocked(prog::NVG, nvg)) nvg = 0;
 }
 
+MapResult Profile::recordWin(const std::string& map, int level, int seconds, int grade, bool ghost, bool night, bool storm) {
+    MapResult res;
+    const auto key = std::make_pair(map, level);
+    const auto t = bestSeconds.find(key);
+    if (t == bestSeconds.end()) {
+        bestSeconds[key] = seconds;
+    } else if (seconds < t->second) {
+        t->second = seconds;
+        res.newBestTime = true;
+    }
+    MapRecord& r = mapRecords[key];
+    res.firstClear = r.wins == 0;
+    if (!res.firstClear && grade < r.bestGrade) {
+        res.newBestGrade = true;   // (S is 0: a lower number is a better grade)
+    }
+    r.wins++;
+    r.bestGrade = std::min(r.bestGrade, grade);
+    r.ghost = r.ghost || ghost;
+    r.night = r.night || night;
+    r.storm = r.storm || storm;
+    return res;
+}
+
 bool Profile::load(const std::string& path) {
     if (path.empty()) {
         return false;
@@ -150,6 +173,7 @@ bool Profile::load(const std::string& path) {
     bool ranked = false;   // written since ranks exist ("progression 1")
     bool oldSupp[loadout::WEAPON_COUNT] = {};   // "supp_<gun> 1" from a profile written before the can was a part
     bestSeconds.clear();
+    mapRecords.clear();
     while (std::getline(in, line)) {
         std::istringstream ls(line);
         std::string key;
@@ -163,6 +187,20 @@ bool Profile::load(const std::string& path) {
             if (value >= 0 && value <= std::numeric_limits<int>::max() && ls >> level >> std::quoted(map)
                     && !map.empty() && level >= 0 && level < difficulty::LEVEL_COUNT) {
                 bestSeconds[{map, level}] = static_cast<int>(value);
+            }
+        }
+        if (key == "map_record") {
+            // map_record <wins> <level> <best grade> <flags: 1 ghost, 2 night, 4 storm> "<map>"
+            int level, grade, flags;
+            std::string map;
+            if (value > 0 && value <= std::numeric_limits<int>::max() && ls >> level >> grade >> flags >> std::quoted(map)
+                    && !map.empty() && level >= 0 && level < difficulty::LEVEL_COUNT) {
+                MapRecord& r = mapRecords[{map, level}];
+                r.wins = static_cast<int>(value);
+                r.bestGrade = std::max(0, std::min(static_cast<int>(prog::GRADE_COUNT), grade));
+                r.ghost = flags & 1;
+                r.night = flags & 2;
+                r.storm = flags & 4;
             }
         }
         if (key == "xp") {
@@ -351,6 +389,11 @@ bool Profile::save(const std::string& path) const {
         for (const auto& record : bestSeconds) {
             out << "best_seconds " << record.second << ' ' << record.first.second << ' '
                 << std::quoted(record.first.first) << '\n';
+        }
+        for (const auto& record : mapRecords) {
+            const MapRecord& r = record.second;
+            out << "map_record " << r.wins << ' ' << record.first.second << ' ' << r.bestGrade << ' '
+                << ((r.ghost ? 1 : 0) | (r.night ? 2 : 0) | (r.storm ? 4 : 0)) << ' ' << std::quoted(record.first.first) << '\n';
         }
         out << "progression 1\n"
             << "money " << money << "\n"

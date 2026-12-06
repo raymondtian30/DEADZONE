@@ -38,7 +38,7 @@ void GameUi::draw(Canvas& canvas) {
         if (screen_ != Screen::Settings || settingsFrom_ == Screen::Paused) game_.drawHUD(canvas, true);
         if (screen_ == Screen::Paused) pause_.draw(canvas, game_.currentMapName());
         if (screen_ == Screen::Debrief) debrief_.draw(canvas, game_);
-        if (screen_ == Screen::Inventory) inventory_.draw(canvas, bag_);
+        if (screen_ == Screen::Inventory) inventory_.draw(canvas, bag_, game_.settings());
         if (screen_ == Screen::Settings) settings_.draw(canvas, game_.settings());
     }
 }
@@ -51,6 +51,7 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
         if (playing()) {
             if (frame.released[settings::ACT_FIRE]) game_.releaseTrigger();
             game_.setInput({});
+            screen_ = Screen::Paused;   // wait on the pause menu until RESUME (#83)
         }
         return true;
     }
@@ -116,7 +117,11 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
         } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
             game_.saveProfile();
             const int n = MapGenerator::kLayoutCount;
-            game_.replayLayout(a == MenuAction::Restart ? game_.playedLayout() : (game_.playedLayout() + 1) % n);
+            if (a == MenuAction::Restart) {
+                game_.restartMap();   // RETRY: the same map again (#76)
+            } else {
+                game_.replayLayout((game_.playedLayout() + 1) % n);
+            }
             screen_ = Screen::Playing;
         }
         return true;
@@ -148,9 +153,13 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
         screen_ = Screen::Settings;
     }
     if (action == MenuAction::Resume) screen_ = Screen::Playing;
-    if (action == MenuAction::Restart) {
+    if (action == MenuAction::Restart || action == MenuAction::NewMap) {
         game_.saveProfile();
-        game_.regenerateMap();
+        if (action == MenuAction::Restart) {
+            game_.restartMap();
+        } else {
+            game_.regenerateMap();
+        }
         screen_ = Screen::Playing;
     }
     if (action == MenuAction::MainMenu || action == MenuAction::Loadout) {

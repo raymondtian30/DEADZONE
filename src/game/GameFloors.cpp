@@ -278,6 +278,7 @@ bool Game::roundIntoUpperFloor(Bullet& bullet, double sky0) {
             Impact hit(wx, wy);
             hit.height01 = hW;
             impacts.push_back(hit);
+            impactSound(wx, wy, ImpactMat::Concrete);
             addBulletHole(wx - ca * 1, wy - sa * 1, hW);
             createWallDebris(wx, wy, hW);
             return false;
