@@ -305,6 +305,11 @@ inline constexpr double STEP_RANGE_WALK = 760;
 inline constexpr double STEP_RANGE_SNEAK = 300;
 inline constexpr int MAX_STEP_SOUNDS = 3;        // per STEP_WINDOW
 inline constexpr double STEP_WINDOW = 0.25;
+// Ambient masking events (#102): the gust, aircraft or traffic you are told about is heard, swelling and fading with the
+// same envelope that masks your noise. Full level at AMBIENT_EVENT_FULL_DB of masking, times the weather volume.
+inline constexpr double AMBIENT_EVENT_VOLUME = 0.55;
+inline constexpr double AMBIENT_EVENT_FULL_DB = 12.0;
+inline constexpr double AMBIENT_AIRCRAFT_PAN = 0.8;   // an aircraft crosses the stereo field this far either side
 // Bullet impacts (#81): heard this far, at most this many per IMPACT_WINDOW so automatic fire does not flood the mixer.
 inline constexpr double IMPACT_SOUND_RANGE = 900;
 inline constexpr double IMPACT_VOLUME = 0.6;

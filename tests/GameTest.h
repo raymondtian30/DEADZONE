@@ -890,6 +890,19 @@ struct GameTest {
     void holster() { game.toggleHolster(); }
     double ambient() { return game.ambientDb; }
     void setAmbient(double d) { game.ambientDb = d; }
+    // ---- ambient masking events heard (#102) ----
+    void forceAmbientEvent(int kind, double len, double db) {
+        game.ambientEventKind = kind;
+        game.ambientEventLen = len;
+        game.ambientEventDb = db;
+        game.ambientEventT = 0;
+        game.nextAmbientEvent = 1e9;   // nothing else starts during the test
+    }
+    void stepAmbient(double dt) { game.updateAmbient(dt); }
+    double ambientBed() const { return game.ambientBed; }
+    static double ambientLevel(double u, double db, double muffle) { return Game::ambientBedLevel(u, db, muffle); }
+    double ambientPan() const { return game.ambientPan; }
+    int ambientKind() const { return game.ambientEventKind; }
     double threshold(size_t i) { return game.hearingThreshold(game.enemies[i]); }
     void setLean(double l) { game.player.lean = l; }
     Vec2 eyePos() { return game.eye(); }

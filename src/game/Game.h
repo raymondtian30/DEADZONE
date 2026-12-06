@@ -1769,6 +1769,11 @@ private:
     double ambientClock = 0;
     double ambientEventT = 0, ambientEventLen = 1, ambientEventDb = 0, nextAmbientEvent = 6;
     int ambientEventKind = -1;   // 0 gust, 1 aircraft, 2 traffic, 3 downpour surge
+    double ambientBed = 0;       // how loud the event's own sound is asked to be, 0..1 before the volume settings (#102)
+    double ambientPan = 0;       // ... and where it is (an aircraft crosses from one side to the other)
+    double ambientPanDir = 1;
+    static double ambientBedLevel(double u, double eventDb, double muffle);   // swell 0..1 at event share u
+    void updateAmbientBeds();
     uint32_t ambientSeed = 12345;
     double ambientRand() {
         ambientSeed = ambientSeed * 1664525u + 1013904223u;
@@ -2004,6 +2009,7 @@ private:
         SampleId heartbeat = -1, breathIn[2] = {-1, -1}, breathOut[2] = {-1, -1};
         SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1, bulletWhiz = -1;
+        SampleId ambient[3] = {-1, -1, -1};   // looped beds of the gust, aircraft and traffic events (#102)
         SampleId carEngine = -1;   // a 1.4 s engine run, replayed per driving car
         std::vector<SampleId> reloadStage[kReloadFamilyCount][kReloadEventCount];   // staged magazine reloads (#93)
         SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload

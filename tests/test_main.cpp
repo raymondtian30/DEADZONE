@@ -13043,6 +13043,55 @@ TEST(floor_shells_are_closed) {
 
 // ---- surfaces and gun sample sets ----
 
+TEST(ambient_event_sound_follows_its_masking_swell_and_is_quieter_indoors) {
+    // Steps a 10 s aircraft pass; returns the peak level and fills the levels at the start, middle and end.
+    auto pass = [](ZoneType zone, double& first, double& mid, double& last, double& panStart, double& panEnd) {
+        GameTest t(-1, 1, false, true);
+        t.setMap({}, {}, zone);
+        t.placePlayer(1000, 1000, 0);
+        for (int i = 0; i < 120; i++) t.stepAmbient(1.0 / 60);   // settle indoors / outdoors
+        t.forceAmbientEvent(1, 10.0, bal::AMBIENT_EVENT_FULL_DB);
+        double peak = 0;
+        first = -1;
+        const double dt = 0.05;
+        for (int i = 0; t.ambientKind() == 1 && i < 400; i++) {
+            t.stepAmbient(dt);
+            const double u = (i + 1) * dt / 10.0;
+            if (first < 0) {
+                first = t.ambientBed();
+                panStart = t.ambientPan();
+            }
+            if (std::fabs(u - 0.5) < dt / 20.0 + 1e-9) mid = t.ambientBed();
+            if (t.ambientKind() == 1) {
+                last = t.ambientBed();
+                panEnd = t.ambientPan();
+            }
+            peak = std::max(peak, t.ambientBed());
+        }
+        CHECK(t.ambientKind() == -1);
+        CHECK(t.ambientBed() == 0.0);   // the event is over: silent
+        return peak;
+    };
+    double first = 0, mid = 0, last = 0, ps = 0, pe = 0;
+    const double outPeak = pass(ZoneType::Street, first, mid, last, ps, pe);
+    CHECK(first < 0.05);                         // fades in from nothing
+    CHECK(last < 0.05);                          // and out to nothing
+    CHECK(mid > 0.95 && outPeak <= mid + 1e-6);  // loudest in the middle
+    CHECK(ps * pe < 0 && std::fabs(ps) > 0.5 * bal::AMBIENT_AIRCRAFT_PAN);   // crosses from one side to the other
+    double iFirst = 0, iMid = 0, iLast = 0;
+    const double inPeak = pass(ZoneType::Interior, iFirst, iMid, iLast, ps, pe);
+    CHECK_MSG(inPeak < outPeak * 0.5, "indoors %.2f, outdoors %.2f", inPeak, outPeak);
+    CHECK(inPeak > 0);
+    // The shape itself, and a weaker event is quieter; the downpour surge has no bed of its own.
+    CHECK(GameTest::ambientLevel(0.0, 12, 1) == 0 && GameTest::ambientLevel(1.0, 12, 1) == 0);
+    CHECK(GameTest::ambientLevel(0.5, 6, 1) < GameTest::ambientLevel(0.5, 12, 1));
+    GameTest t(-1, 1, false, true);
+    t.setMap({}, {}, ZoneType::Street);
+    t.forceAmbientEvent(3, 6.0, 12);
+    t.stepAmbient(3.0);
+    CHECK(t.ambientBed() == 0.0);
+}
+
 TEST(impact_material_for_walls_props_and_floors) {
     CHECK(impactMatForWall(WallMat::Concrete) == ImpactMat::Concrete);
     CHECK(impactMatForWall(WallMat::Brick) == ImpactMat::Concrete);

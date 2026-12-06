@@ -619,7 +619,7 @@ The raycaster supports **variable-height obstacles**, and you can see their top 
 
 Low cover blocks bullets and sight only below its height. Crouching behind waist-high cover hides and protects you; standing does not. **Blade sneak:** crouch with the gun away (0, melee ready) and your footsteps make no noise at all and you are far harder to pick out (sight cut to a quarter): only a soldier who actually sees you can find you.
 
-**Moving background noise.** The noise floor is never still: a slow wander plus passing gusts of wind, aircraft, far traffic and (in rain) downpour surges, shown on the weather chip as its name and a live HEARING percentage. A roar covers small sounds and a lull lets soldiers hear more; indoors it counts for a third. Thunder still masks nearly everything for a few seconds after a bolt.
+**Moving background noise.** The noise floor is never still: a slow wander plus passing gusts of wind, aircraft, far traffic and (in rain) downpour surges, shown on the weather chip as its name and a live HEARING percentage. A roar covers small sounds and a lull lets soldiers hear more; indoors it counts for a third. **You hear it too:** a gust, an aircraft or far traffic swells and fades with exactly the curve that covers your noise (loudest when the cover is best), an aircraft crossing from one side to the other, all quieter under a roof and set by the weather volume. Thunder still masks nearly everything for a few seconds after a bolt.
 
 **Alert bar.** Under the time-of-day panel, one bar shows how alert the whole compound is: **STEALTH - ALERT N%** with a bar that goes from green to red, and a pulsing red **YOU ARE RAIDING THE COMPOUND** once it is full. What fills it: an unsuppressed shot (up to a third of the bar when a soldier is right next to you, less the farther the nearest soldier is, nothing if nobody is within about 18 m), a suppressed shot (a tiny amount, and only with a soldier within about 4.5 m), a grenade or explosion near soldiers, a soldier **finding a body** (half the bar: two found bodies fill it), and any soldier fighting you (fills it in about three seconds). Soldiers within earshot of a shot or blast turn alert and walk over to look. After about 8 seconds of quiet the bar drains (about 25 seconds from full to empty). Only a full bar turns stealth into a raid and calls the reinforcement helicopter; an alert soldier on his own does not. A raid lasts until the next stage starts the bar over. The numbers are the `ALERT_` values in [src/core/Balance.h](src/core/Balance.h).
 
@@ -707,7 +707,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.56.0
+version 12.57.0
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

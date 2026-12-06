@@ -996,6 +996,7 @@ void Game::updateAmbient(double dt) {
         ambientEventDb = kDb[ambientEventKind] * (0.7 + 0.5 * ambientRand()) * agitation;
         ambientEventT = 0;
         nextAmbientEvent = 5.0 + 14.0 * ambientRand();
+        ambientPanDir = (static_cast<int>(ambientClock * 7.0) & 1) ? 1.0 : -1.0;   // which way an aircraft crosses
     }
     double event = 0;
     if (ambientEventKind >= 0) {
@@ -1007,10 +1008,33 @@ void Game::updateAmbient(double dt) {
         const double target = playerIndoors() ? 1.0 : 0.0;
         rainIndoor += (target - rainIndoor) * std::min(1.0, dt * 6.0);
     }
+    updateAmbientBeds();
     if (envLook.rain) {
         // The rain on the roof swells and eases with the same moving noise floor.
         audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume * rainMuffle()
                                                          * std::max(0.6, std::min(1.5, 1.0 + ambientDb / 24.0))));
+    }
+}
+
+// How loud a passing event's own sound is at share u (0..1) of it: the same sin(pi u) swell as its masking, full at
+// bal::AMBIENT_EVENT_FULL_DB of masking, and turned down under a roof (muffle = rainMuffle()).
+double Game::ambientBedLevel(double u, double eventDb, double muffle) {
+    if (u <= 0 || u >= 1) {
+        return 0;
+    }
+    return std::sin(3.14159265 * u) * std::min(1.0, std::max(0.0, eventDb / bal::AMBIENT_EVENT_FULL_DB)) * muffle;
+}
+
+// The gust, aircraft or traffic named on the noise meter is heard (#102): its loop swells and fades with the masking,
+// an aircraft crossing the stereo field as it goes. The downpour surge is the rain bed's own swell.
+void Game::updateAmbientBeds() {
+    const int kind = ambientEventKind;
+    const double u = kind >= 0 ? ambientEventT / std::max(1e-6, ambientEventLen) : 0.0;
+    ambientBed = kind >= 0 && kind < 3 ? ambientBedLevel(u, ambientEventDb, rainMuffle()) : 0.0;
+    ambientPan = kind == 1 ? ambientPanDir * bal::AMBIENT_AIRCRAFT_PAN * (2.0 * u - 1.0) : 0.0;
+    const double volume = ambientBed * bal::AMBIENT_EVENT_VOLUME * settings_.weatherVolume * mixer.ambienceGain();
+    for (int k = 0; k < 3; k++) {
+        audio.setLoop(sfx.ambient[k], k == kind ? static_cast<float>(volume) : 0.0f, static_cast<float>(ambientPan));
     }
 }
 
