@@ -146,7 +146,9 @@
             const float3 lit = mix(passBuf.dzSkyHorizon.rgb * 1.05, float3(1.0), 0.55) * (0.55 + 0.45 * length(passBuf.dzSunCol.rgb));
             col = mix(col, lit * (0.85 + 0.25 * dzSkyFbm(p * 3.0 + 7.0)), c * smoothstep(0.01, 0.18, d.z) * 0.9);
         }
-        return col;
+        float haze = passBuf.dzSunCol.w * smoothstep(0.00026, 0.00055, passBuf.dzFog.w);
+        float3 fogColour = passBuf.dzFog.rgb + passBuf.dzSunCol.rgb * (0.45 * pow(s, 6.0));
+        return mix(col, fogColour, haze * (0.94 - 0.27 * clamp(d.z, 0.0, 1.0)));
     }
     @end
     @property( dz_grids )

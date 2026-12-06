@@ -18,6 +18,12 @@ inline constexpr double NOISE_WALK_STEP = 50;
 inline constexpr double NOISE_SPRINT_STEP = 84;
 inline constexpr double NOISE_RELOAD = 58;
 inline constexpr double RELOAD_EMPTY_MUL = 1.25;   // a reload from empty takes this much longer: the action has to be racked (#138)
+// Staged magazine-reload sounds (#93), as shares of the reload: the old magazine released (gunmodel::magReload starts
+// to drop it at 0.18), the new one pushed home (its click lands RELOAD_MAGIN_LEAD s later, at RELOAD_COMMIT), and,
+// from empty only, the bolt or slide let go (gunmodel::reloadRack runs forward at 0.92).
+inline constexpr double RELOAD_MAGOUT_AT = 0.18;
+inline constexpr double RELOAD_MAGIN_LEAD = 0.12;
+inline constexpr double RELOAD_BOLT_AT = 0.9;
 inline constexpr double RELOAD_COMMIT = 0.84;   // share of a magazine reload at which the new magazine is seated (matches gunmodel::reloadRack); a cancel after it keeps the ammo
 inline constexpr double NOISE_RIFLE = 158;
 inline constexpr double NOISE_PISTOL = 155;
@@ -200,10 +206,34 @@ inline constexpr double VIS_PERIPHERAL = 0.72;
 inline constexpr double REACTION_UNAWARE = 0.6;
 inline constexpr double REACTION_ALERT = 0.16;
 inline constexpr double REACTION_AMBUSH = 0.12;
+// The reaction grows with how hard you are to make out when he first sees you (#85): far off, at the edge of his
+// view, in the dark where the lights are out (not with your torch on), at dusk, night or in fog (envLook.detect).
+// Each term adds this share of the base at its worst. Never under the floor (scaled by the difficulty like the rest;
+// low enough that an ambush and the quick personalities keep their edge).
+inline constexpr double REACTION_FAR = 1.5;        // at the end of his sight range
+inline constexpr double REACTION_EDGE = 1.2;       // at the edge of his view cone
+inline constexpr double REACTION_DARK = 0.6;       // standing where the lights are out
+inline constexpr double REACTION_WEATHER = 0.6;    // per unit of lost detection (night 0.4, fog 0.2, dusk 0.15)
+inline constexpr double REACTION_FLOOR = 0.12;
 inline constexpr double AIM_SPREAD = 0.05;         // radians, 1 sigma-ish
 inline constexpr double AIM_SPREAD_MOVING = 1.5;   // multiplier while the shooter moves
 inline constexpr double AIM_SPREAD_TARGET_SPEED = 1.0 / 420.0;  // per unit/s of player speed
 inline constexpr double AIM_SPREAD_SUPPRESS = 0.14;
+// Leaning out past a corner shows your head (#73): soldiers see it (made out more slowly than a whole body) and can hit it.
+inline constexpr double LEAN_EXPOSED = 0.15;       // lean beyond this share shows the head out to the side
+inline constexpr double VIS_LEAN_ONLY = 0.6;       // detection rate when only the leaning head is in view
+inline constexpr double LEAN_HEAD_RADIUS = 12;     // hit circle round the leaning head (the body's is 24)
+// Leading a moving target (#67): soldiers aim where you will be when the round arrives (your velocity times its
+// flight time), judged roughly: a share between these of the full lead, drawn per shot.
+inline constexpr double AIM_LEAD_MIN = 0.6;
+inline constexpr double AIM_LEAD_MAX = 1.1;
+inline constexpr double ENEMY_ROUND_SPEED = 950;    // an enemy round's speed (Bullet::enemyShot), units/s
+inline constexpr double SNIPER_ROUND_SPEED = 2600;  // the sniper's full-power round (fireEnemyShot)
+// Aim settles in (#80): a soldier who has just got you in view fires wide (whizzes past: a warning) and tightens over
+// AIM_WARMUP_TIME of tracking. Losing sight lets the settle fade at AIM_WARMUP_DECAY of the rate it built.
+inline constexpr double AIM_WARMUP_MULT = 1.5;     // extra spread on the first round (spread x 2.5, easing to x 1)
+inline constexpr double AIM_WARMUP_TIME = 1.2;     // seconds of tracking to full accuracy
+inline constexpr double AIM_WARMUP_DECAY = 0.5;
 inline constexpr double AIM_CLOSE_RANGE = 500;     // inside this the spread tightens (point-blank rushes get punished)
 inline constexpr double AIM_CLOSE_MULT = 0.72;     // ...to this share at the muzzle, easing back to 1 at AIM_CLOSE_RANGE
 inline constexpr int BURST_MIN = 2;
@@ -275,6 +305,17 @@ inline constexpr double STEP_RANGE_WALK = 760;
 inline constexpr double STEP_RANGE_SNEAK = 300;
 inline constexpr int MAX_STEP_SOUNDS = 3;        // per STEP_WINDOW
 inline constexpr double STEP_WINDOW = 0.25;
+// Ambient masking events (#102): the gust, aircraft or traffic you are told about is heard, swelling and fading with the
+// same envelope that masks your noise. Full level at AMBIENT_EVENT_FULL_DB of masking, times the weather volume.
+inline constexpr double AMBIENT_EVENT_VOLUME = 0.55;
+inline constexpr double AMBIENT_EVENT_FULL_DB = 12.0;
+inline constexpr double AMBIENT_AIRCRAFT_PAN = 0.8;   // an aircraft crosses the stereo field this far either side
+// Bullet impacts (#81): heard this far, at most this many per IMPACT_WINDOW so automatic fire does not flood the mixer.
+inline constexpr double IMPACT_SOUND_RANGE = 900;
+inline constexpr double IMPACT_VOLUME = 0.6;
+inline constexpr int MAX_IMPACT_SOUNDS = 4;
+inline constexpr double IMPACT_WINDOW = 0.25;
+inline constexpr double RICOCHET_CHANCE = 0.15;   // on concrete and metal
 inline constexpr double VOICE_COOLDOWN = 4.0;     // per enemy
 inline constexpr double VOICE_GLOBAL_GAP = 0.7;   // between any two callouts
 inline constexpr int MAX_ENEMY_VOICES = 3;        // enemy voice lines audible at once
@@ -384,6 +425,13 @@ inline constexpr double BREACH_ALERT_RADIUS = 2600;    // how far the bang pulls
 inline constexpr int REWARD_KILL = 30;
 inline constexpr int REWARD_HEADSHOT = 10;
 inline constexpr int REWARD_UNDETECTED = 5;   // the enemy never saw the player
+// How a section was passed (#99, prog::stageStealth): GHOST (nobody went to combat against you, no body found, no raid)
+// pays STAGE_GHOST_BONUS on top of the stage's pay, SILENT (no raid) STAGE_SILENT_BONUS, LOUD nothing.
+inline constexpr int STAGE_GHOST_BONUS = 300;
+inline constexpr int STAGE_SILENT_BONUS = 120;
+// A section's sealed gate can be overridden from inside without clearing it (#99): hold X at it this long, only while
+// that section's alarm has not been raised. Its soldiers stay behind you, alive.
+inline constexpr double GATE_OVERRIDE_TIME = 8.0;
 inline constexpr double HIT_HEAD_PITCH = 1.5;     // the hit tick's pitch on a head hit (a body hit is about 0.95-1.1)
 inline constexpr double HIT_HEAD_VOLUME = 0.75;   // ...and its volume (a body hit is 0.55)
 inline constexpr double HEADSHOT_MULT = 2.0;  // damage multiplier for a hit to the head
@@ -467,6 +515,21 @@ inline double concussion(double dist, double radius, bool clear) {
     return clear ? k : k * CONCUSS_THROUGH_WALL;
 }
 inline constexpr double GRENADE_DAMAGE = 140;
+// Soldiers' frags (#95). A rifleman carries ENEMY_GRENADES. Once you have been out of his sight ENEMY_GRENADE_MIN_HIDDEN
+// seconds, behind something his rounds cannot pass, ENEMY_GRENADE_MIN_RANGE..MAX_RANGE from him and seen no longer than
+// ENEMY_GRENADE_FRESH seconds ago, he looks for a throw that comes to rest within ENEMY_GRENADE_LAND_TOL of where you
+// were and clear of every squad mate (and of himself). He shouts, winds up for ENEMY_GRENADE_WINDUP seconds and lets
+// it go; nobody else starts a throw for ENEMY_GRENADE_COOLDOWN seconds. No arc found: he looks again after
+// ENEMY_GRENADE_RETRY seconds.
+inline constexpr int ENEMY_GRENADES = 1;
+inline constexpr double ENEMY_GRENADE_COOLDOWN = 12.0;
+inline constexpr double ENEMY_GRENADE_MIN_HIDDEN = 3.0;
+inline constexpr double ENEMY_GRENADE_MIN_RANGE = 200;
+inline constexpr double ENEMY_GRENADE_MAX_RANGE = 1100;
+inline constexpr double ENEMY_GRENADE_FRESH = 10.0;
+inline constexpr double ENEMY_GRENADE_LAND_TOL = 150;
+inline constexpr double ENEMY_GRENADE_WINDUP = 0.6;
+inline constexpr double ENEMY_GRENADE_RETRY = 1.5;
 // Thrown utility flight (Game::stepGrenadeBody): one fixed step shared by the live grenade and the throw preview,
 // so the preview is exactly the path the real one takes.
 inline constexpr double GRENADE_STEP = 1.0 / 60.0;
@@ -583,6 +646,10 @@ inline constexpr double HELI_WRECK_DAMAGE = 120;
 inline constexpr double EXTRACT_DELAY = 25;         // seconds from the radio call to the bird coming in
 inline constexpr double EXTRACT_LZ_RADIUS = 220;    // you must stand this close to the landing zone, with it on the ground
 inline constexpr double EXTRACT_WAIT = 50;          // seconds it waits on the ground before it gives up and leaves
+// Extracting takes a moment (#89): stay at the extraction (the bird on the ground) this long. Leaving starts it over;
+// a hit holds it for EXTRACT_HURT_PAUSE.
+inline constexpr double EXTRACT_HOLD = 3.0;
+inline constexpr double EXTRACT_HURT_PAUSE = 0.6;
 inline constexpr double NOISE_EXTRACT_HELI = 122;   // the rotor, heard at the landing zone from the call-in on (dB)
 inline constexpr double EXTRACT_NOISE_EVERY = 1.0;  // seconds between the noise events it makes
 inline constexpr double HELI_WRECK_BURN = 40;      // seconds the wreck burns
