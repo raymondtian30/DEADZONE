@@ -11883,6 +11883,18 @@ TEST(grenades_are_thrown_far_and_harder_when_aimed_up) {
     CHECK(lob < 3200);                  // but it is still a throw, not artillery
 }
 
+TEST(classic_flashlight_reaches_the_near_floor_only_when_aimed_down) {
+    GameTest t(0, 1);
+    t.setMap({});
+    t.setEnvironment(env::NIGHT, env::CLEAR);
+    t.fitLaserKind(4);
+    const auto down = t.classicGroundPixel(-0.5);
+    const auto up = t.classicGroundPixel(0.5);
+    t.toggleFlash();
+    CHECK(t.classicGroundPixel(0.5) == up);
+    CHECK(down > t.classicGroundPixel(-0.5));
+}
+
 TEST(a_flashlight_lights_a_cone_toggles_with_the_laser_key_and_reveals_the_player) {
     CHECK(attach::def(attach::FLASHLIGHT).laser == 4 && attach::def(attach::FLASHLIGHT).slot == attach::LIGHT);
     {   // the flashlight and a laser can be worn together, each in its own slot

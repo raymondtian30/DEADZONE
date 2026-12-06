@@ -757,6 +757,11 @@ struct GameTest {
         game.player.laserOn = true;
         game.player.flashOn = true;
     }
+    uint32_t classicGroundPixel(double pitch) {
+        game.player.pitch = pitch;
+        game.renderGroundAndCeiling(cfg::HEIGHT / 2, 2000, 2000);
+        return game.worldPx[(cfg::HEIGHT - 10) * cfg::WIDTH + cfg::WIDTH / 2];
+    }
     bool flashlightOn() { return game.flashlightOn(); }
     static double cone(double a) { return Game::flashlightCone(a); }
     static double fall(double d) { return Game::flashlightFall(d); }

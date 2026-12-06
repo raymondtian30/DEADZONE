@@ -1061,7 +1061,7 @@ int Game::capRgb(int wallIdx, int wx, int wy) const {
 // over every outdoor zone. Rows are independent, so they run in parallel.
 void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const bool flash = flashlightOn();
-    flashCone.resize(WIDTH);
+    const double aimForward = std::cos(player.pitch), aimUp = std::sin(player.pitch);
     viewAngle.resize(WIDTH);
     for (int x = 0; x < WIDTH; x++) {
         double a = player.angle + columnAngle(x + 0.5);
@@ -1069,7 +1069,6 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
         viewDirX[x] = std::cos(a);
         viewDirY[x] = std::sin(a);
         viewInvCos[x] = 1.0 / std::max(0.2, std::cos(a - player.angle));
-        flashCone[static_cast<size_t>(x)] = flash ? flashlightCone(a - player.angle) : 0.0;
     }
 
     // On a stair flight the eye can be below this floor or above its ceiling (the GPU view shows the well); this old
@@ -1106,7 +1105,6 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
     const uint8_t* darkCells = darkGrid.data();
     const bool lampsOn = E.lampsOn;
     const bool shadeOn = !shadeGrid.empty();
-    const double* flashCols = flashCone.data();
     const uint8_t* shadeCells = shadeGrid.data();
     const int shCols = shadeW;
     const int shRows = shadeH;
@@ -1118,6 +1116,9 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
             bool floor = dy >= 0;
             double distance = (floor ? projection : ceilProjection) / std::max(1.0, static_cast<double>(std::abs(dy)));
             distance = std::min(9000.0, distance);
+            // All floor samples in this row have the same height / forward-distance ratio.
+            const double slope = flash && floor ? -eyeCast * cfg::WALL_WORLD_HEIGHT / distance : 0;
+            const double beamDot = aimForward + slope * aimUp;
             int fog = static_cast<int>(std::min(fogMax, distance * fogK));
             // Sky colour for this row (only used over outdoor zones).
             double skyT = std::max(0.0, std::min(1.0, (horizon - y) / (HEIGHT * 0.6)));
@@ -1449,12 +1450,13 @@ void Game::renderGroundAndCeiling(int horizon, double ex, double ey) {
                     g = (g * ambIn >> 8) * lit >> 8;
                     b = (b * ambIn >> 8) * lit >> 8;
                 }
-                if (flash && floor && flashCols[x] > 0) {
+                if (flash && floor && along < 1200 && beamDot > 0) {
                     // The torch beam on the ground: bright in the cone, fading with distance.
                     const double fall = flashlightFall(along);
                     if (fall > 0) {
                         // The beam lights the ground itself, so it shows at night when the ambient is nearly black.
-                        const int k = static_cast<int>(flashCols[x] * fall * 256);
+                        const double length = std::sqrt(viewInvCos[x] * viewInvCos[x] + slope * slope);
+                        const int k = static_cast<int>(flashlightConeCos(beamDot / length) * fall * 256);
                         r += std::max(0, (texR * 215 >> 8) - r) * k >> 8;
                         g += std::max(0, (texG * 205 >> 8) - g) * k >> 8;
                         b += std::max(0, (texB * 185 >> 8) - b) * k >> 8;
