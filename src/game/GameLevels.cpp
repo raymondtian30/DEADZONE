@@ -825,11 +825,11 @@ bool Game::flyWellRound(Bullet& bullet) {
             continue;
         }
         const bool head = h > 0.74;
-        hitSound(head);
         strikeOtherEnemy(level, i, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
         shotsHit++;
         hitMarkerT = 0.22;
         hitMarkerKill = levels[static_cast<size_t>(level)].enemies[i].dead;
+        hitSound(head, hitMarkerKill);
         return false;
     }
     return wallT < 0;
