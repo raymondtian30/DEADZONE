@@ -15556,8 +15556,10 @@ TEST(path_paint_matches_both_renderers_path_predicates) {
             break;
         }
     }
-    // The predicates in both shaders name the same four values (to within their 0.002 tolerance, i.e. exactly).
-    for (const char* file : {"src/gfx/World3D.cpp", "assets/ogre/hlms/DeadzoneWorld_piece_ps.metal"}) {
+    // The OGRE predicate names the same four values (to within its 0.002 tolerance, i.e. exactly). The classic
+    // renderer softens the path as one of the soft paints (#186, soft_floor_paint_...).
+    CHECK(w3d::isSoftPaint(want));
+    for (const char* file : {"assets/ogre/hlms/DeadzoneWorld_piece_ps.metal"}) {
         std::ifstream in(file);
         const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         const size_t at = src.find(file[0] == 's' ? "bool isPath(vec4 c)" : "bool dzIsPath(float4 c)");
@@ -15570,6 +15572,27 @@ TEST(path_paint_matches_both_renderers_path_predicates) {
             CHECK_MSG(body.find(term) != std::string::npos, "%s: predicate lacks \"%s\"", file, term.c_str());
         }
     }
+}
+
+// ---- #186: stains, cracks, puddles, gravel and grass are soft paint: no squares, no checkerboard
+TEST(soft_floor_paint_is_the_translucent_kinds_and_has_no_per_cell_pattern) {
+    for (int code = kPaintWhite; code <= kPaintScorch; ++code) {
+        const bool soft = code == kPaintStain || code == kPaintScuff || code == kPaintCrack || code == kPaintGrass ||
+                          code == kPaintGravel || code == kPaintPuddle || code == kPaintPath || code == kPaintScorch;
+        CHECK_MSG(w3d::isSoftPaint(w3d::paintTexel(uint8_t(code), 3, 5)) == soft, "paint %d", code);
+        if (soft) {   // one colour wherever it lies: the shader's noise varies it, not the cell index
+            for (int cx = 0; cx < 6; ++cx)
+                for (int cy = 0; cy < 6; ++cy)
+                    CHECK_MSG(w3d::paintTexel(uint8_t(code), cx, cy) == w3d::paintTexel(uint8_t(code), 0, 0), "paint %d", code);
+        }
+    }
+    CHECK(!w3d::isSoftPaint(w3d::paintTexel(kPaintNone, 0, 0)) && !w3d::isSoftPaint(w3d::paintTexel(kPaintBlood, 0, 0)));
+    // The main program's isSoft test uses the same threshold.
+    std::ifstream in("src/gfx/World3D.cpp");
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string term = "c.a < " + std::to_string(w3d::kSoftPaintMaxAlpha) + ".5 / 255.0";
+    const size_t at = src.find("bool isSoft(vec4 c)");
+    CHECK(at != std::string::npos && src.substr(at, src.find(';', at) - at).find(term) != std::string::npos);
 }
 
 // ---- W06: floor paint and zones for the OGRE world (Game::syncFloorGrids)
