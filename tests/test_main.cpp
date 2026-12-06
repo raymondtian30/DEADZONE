@@ -9625,6 +9625,51 @@ TEST(mist_is_drawn_as_soft_layers_only_when_it_is_out) {
     CHECK(t.veilVerts() >= 4 * 41);
 }
 
+// #50: a grenade in the world is hidden where scenery is nearer and fades into the fog, like a soldier there.
+TEST(grenade_models_in_the_world_take_the_depth_test_and_the_fog) {
+    CHECK(gunmodel::grenadeModel(loadout::UTIL_FRAG) != nullptr);
+    const int W = cfg::WIDTH, H = cfg::HEIGHT;
+    auto drawn = [&](const gunmodel::GrenadeInWorld* w, m3::RasterOut& out) {
+        int n = 0;
+        if (gunmodel::rasterGrenade(loadout::UTIL_FRAG, 600, 400, 30, 0.3, 1.0, W, H, w, out)) {
+            for (uint32_t px : out.rgba) n += (px >> 24) != 0;
+        }
+        return n;
+    };
+    m3::RasterOut out;
+    const int menu = drawn(nullptr, out);   // a menu picture: no world
+    CHECK(menu > 500);
+    std::vector<float> scene(size_t(W) * H, 1e9f);
+    gunmodel::GrenadeInWorld w;
+    w.sceneDepth = scene.data();
+    w.depth = 400;
+    CHECK(drawn(&w, out) == menu);          // open floor all round: all of it shows
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < 600; ++x) scene[size_t(y) * W + x] = 250;   // a crate edge nearer than it over the left half
+    const int half = drawn(&w, out);
+    CHECK(half > 0 && half < menu * 3 / 4);
+    std::fill(scene.begin(), scene.end(), 250.0f);                      // a wall in front of all of it
+    CHECK(drawn(&w, out) == 0);
+    std::fill(scene.begin(), scene.end(), 1e9f);
+    w.haze = 1.0;
+    w.fog = RGBA(150, 165, 182);
+    CHECK(drawn(&w, out) == menu);
+    for (uint32_t px : out.rgba) {
+        if ((px >> 24) != 0) CHECK((px & 0xFFFFFF) == (182u << 16 | 165u << 8 | 150u));
+    }
+
+    GameTest t;
+    t.setMap({});
+    t.placePlayer(1000, 1000, 0);
+    t.setEnv(env::DAY, env::FOG);
+    const gunmodel::GrenadeInWorld nearG = t.grenadeInWorld(1100, 1000, 0.05, 100, true);
+    const gunmodel::GrenadeInWorld farG = t.grenadeInWorld(3000, 1000, 0.05, 2000, true);
+    CHECK(nearG.haze < farG.haze && farG.haze > 0.1 && nearG.sceneDepth != nullptr && nearG.depth == 100);
+    CHECK(t.grenadeInWorld(1100, 1000, 0.05, 100, false).sceneDepth == nullptr);
+    t.addMist(1500, 1000, 300);
+    CHECK(t.grenadeInWorld(2000, 1000, 0.05, 1000, true).haze > t.grenadeInWorld(1000, 2000, 0.05, 1000, true).haze);
+}
+
 // #187: dust motes hang only in a lamp's beam, near the eye but not on it, as soft dots tinted by the room light.
 TEST(dust_motes_show_only_inside_a_lamps_beam_and_a_few_metres_away) {
     CHECK(dust::cover(60, dust::coneRadius(60) + 1, 300, 150) == 0);   // beside the beam

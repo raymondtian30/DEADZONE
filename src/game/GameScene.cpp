@@ -1333,10 +1333,13 @@ void Game::drawItemDrops(Canvas& g) const {
                 g.fillRect(sx - r * 0.1, by + r * 0.1, r * 0.2, r * 0.55);
                 g.fillRect(sx - r * 0.3, by + r * 0.27, r * 0.6, r * 0.2);
                 break;
-            default:
+            default: {
+                // (in a tilted view the canvas turns the picture, so only the fog applies there)
+                const gunmodel::GrenadeInWorld w = grenadeInWorld(it.x, it.y, 0.05, depth, !tilted());
                 drawGrenadeSprite(g, sx, floorY - r * 0.55, r * 0.55, (it.x + it.y) * 0.04, 0.0, it.util,
-                                  0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(it.x, it.y)));
+                                  0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(it.x, it.y)), &w);
                 break;
+            }
         }
         if (static_cast<int>(i) == near) {
             pickupHint(g, keyName(settings_.keys[settings::ACT_INTERACT]), itemDropName(it), sx, static_cast<int>(floorY - r * 2.4 - 34));
@@ -1372,11 +1375,13 @@ void Game::drawGrenades(Canvas& g) const {
             double bx, by, k;
             g.setTransform(tilt.saved);
             if (tiltPoint(sx, y - r, bx, by, &k)) {
-                drawGrenadeSprite(g, bx, by, r * k, roll, blink, gr.kind, lit);
+                const gunmodel::GrenadeInWorld w = grenadeInWorld(gr.x, gr.y, gr.h, tiltDepth(sx, y - r, depth), true);
+                drawGrenadeSprite(g, bx, by, r * k, roll, blink, gr.kind, lit, &w);
             }
             continue;
         }
-        drawGrenadeSprite(g, sx, y - r, r, roll, blink, gr.kind, lit);
+        const gunmodel::GrenadeInWorld w = grenadeInWorld(gr.x, gr.y, gr.h, depth, true);
+        drawGrenadeSprite(g, sx, y - r, r, roll, blink, gr.kind, lit, &w);
     }
 }
 

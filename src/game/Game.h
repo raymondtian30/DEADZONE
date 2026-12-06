@@ -150,7 +150,9 @@ m3::Camera viewmodelCamera();
 // fuze, spoon lever and pin ring. roll spins the grid; blink > 0 lights the
 // fuze when the fuse is nearly out.
 // lit: how bright the spot is (1 in daylight, less in the dark), as a soldier standing there is lit.
-void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind = 0, double lit = 1.0);
+// world: in the world (not a menu), what hides it and how far it fades into the fog (gfx/GunModels.h).
+void drawGrenadeSprite(Canvas& g, double cx, double cy, double r, double roll, double blink, int kind = 0, double lit = 1.0,
+                       const gunmodel::GrenadeInWorld* world = nullptr);
 
 // The soldier as a 3D figure, one unit tall with the feet at the origin, facing +z (x to his right, y up):
 // jointed legs and arms (the hands stay on the rifle), plate carrier with pouches, helmet, face gear, pack, and
@@ -1952,6 +1954,9 @@ private:
     std::vector<w3d::SkinActor> skinScratch_;   // syncDynamicMesh: the soldiers sent to the sink this frame
     mutable bool floorDepthFresh = false;
     const float* depthFor(bool otherFloor) const;   // pixDepth, or floorDepth for a soldier on another floor
+    // A grenade (thrown, or lying where it was dropped) at (x, y), h wall heights up, `depth` its depth in pixDepth's
+    // terms: faded into the fog and mist like a soldier there, and (depthTest) hidden where scenery is nearer (#50).
+    gunmodel::GrenadeInWorld grenadeInWorld(double x, double y, double h, double depth, bool depthTest) const;
     std::unique_ptr<w3d::WorldRenderer> gpu;
     uint64_t gpuSignature = 0;
     w3d::MeshData gpuStatic, gpuDynamic, gpuVeil;
