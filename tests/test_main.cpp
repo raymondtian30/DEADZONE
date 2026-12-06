@@ -3952,6 +3952,42 @@ TEST(ogre_effects_beyond_glass_are_flagged_to_draw_before_the_panes) {
     CHECK(flags(2000).first == 0);
 }
 
+// A line through a window wall passes only where the opening goes right through the wall: in at the pane on one
+// face and out of the pane on the other. A slanting line that is in the pane on the soldier's face but meets brick
+// on yours was a sight (and shot) one way only: he saw and fired at you while you saw him behind the frame (#46).
+TEST(a_line_through_a_broken_pane_is_clear_both_ways_or_neither) {
+    GameTest t;
+    t.setMap({{1700, 650, 30, 800}});
+    t.makeWindowWall();
+    t.placePlayer(1200, 1010, 0);
+    // A pane, and the edge of it that has brick (not the window's other pane) beyond it.
+    int key = -1;
+    double edge = 0;
+    int dir = 0;
+    for (double y = 700; y < 1400 && key < 0; y += 2) {
+        const int k = t.paneKey(4, 1700, y);
+        if (k < 0) continue;
+        double lo = y, hi = y;
+        while (t.paneKey(4, 1700, lo - 1) == k) lo -= 1;
+        while (t.paneKey(4, 1700, hi + 1) == k) hi += 1;
+        if (t.paneKey(4, 1700, lo - 12) < 0) { key = k; edge = lo; dir = -1; }
+        else if (t.paneKey(4, 1700, hi + 12) < 0) { key = k; edge = hi; dir = 1; }
+        y = hi + 1;
+    }
+    CHECK(key >= 0);
+    t.breakPane(key);
+    // In the pane on the near face (x 1700) 2 units short of the edge, out on the far face (x 1730) 10 units past it.
+    const double yIn = edge - dir * 2, yOut = edge + dir * 10, k = (yOut - yIn) / 30.0;
+    const double ax = 1400, ay = yIn - k * 300, bx = 2000, by = yOut + k * 270;
+    CHECK(t.los(ax, ay, bx, by) == t.los(bx, by, ax, ay));
+    CHECK(!t.los(ax, ay, bx, by));
+    CHECK(t.sightClear(ax, ay, bx, by) == t.sightClear(bx, by, ax, ay));
+    // Square through the middle of the empty pane: clear both ways.
+    const double mid = edge - dir * 20;
+    CHECK(t.los(1400, mid, 2000, mid) && t.los(2000, mid, 1400, mid));
+    CHECK(t.sightClear(1400, mid, 2000, mid) && t.sightClear(2000, mid, 1400, mid));
+}
+
 TEST(windows_only_break_at_window_height_and_not_on_the_frame) {
     GameTest t;
     t.setMap({{1700, 650, 30, 800}});
