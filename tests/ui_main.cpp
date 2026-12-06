@@ -2,6 +2,20 @@
 #include "TestRunner.h"
 #include "ui/Menus.h"
 #include "platform/GameLaunch.h"
+#include "core/GameVersion.h"
+#include <fstream>
+
+// The game shows its name and the README's version (#72), not a placeholder.
+TEST(the_game_shows_its_name_and_the_readme_version) {
+    CHECK(std::string(gameinfo::kName) == "DEADZONE");
+    std::ifstream readme("README.md");
+    std::string line, version;
+    while (std::getline(readme, line)) {
+        if (line.rfind("version ", 0) == 0) version = line.substr(8);
+    }
+    CHECK(!version.empty());
+    CHECK_MSG(version == gameinfo::kVersion, "README %s, built %s", version.c_str(), gameinfo::kVersion);
+}
 
 // Key hints read the bindings (#63): short mouse names for the briefing table, full names elsewhere.
 TEST(key_hint_names_follow_the_bindings) {
