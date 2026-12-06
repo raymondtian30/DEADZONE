@@ -181,4 +181,5 @@ struct MapLayout {
     std::vector<IRect> buildings;    // ground floor only: the footprint of every building shell
     std::vector<uint8_t> buildingLook;   // ...and its outside look (1..7, a colour of its wall material; see kTintLook)
     std::vector<uint8_t> buildingKind;   // ...and what it is used as (BuildingKind)
+    std::vector<uint8_t> buildingWing;   // ...and 1 when it is a wing of the building before it (an L, T or U shape)
 };
