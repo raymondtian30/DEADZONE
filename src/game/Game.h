@@ -14,6 +14,7 @@
 #include "ai/NavGrid.h"
 #include "ai/SoundModel.h"
 #include "audio/Audio.h"
+#include "core/AmbientBeds.h"
 #include "core/Balance.h"
 #include "core/Config.h"
 #include "core/Environment.h"
@@ -1725,6 +1726,7 @@ private:
         return (ambientSeed >> 8) / 16777216.0;
     }
     void updateAmbient(double dt);
+    std::array<float, ambient::BED_COUNT> ambientBedLevels() const;   // the ambient beds for here and now (#169)
     const char* ambientEventName() const;
     // Total rise of the noise floor outdoors right now, dB: weather, ambient events and rolling thunder.
     double noiseFloorRise() const { return envLook.hearingDb + ambientDb + (thunderMaskT > 0 ? bal::THUNDER_MASK_DB : 0.0); }

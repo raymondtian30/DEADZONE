@@ -784,4 +784,15 @@ inline constexpr double LAND_STEP_VOL_PER_SPEED = 0.4; // ...plus this per unit 
 inline constexpr double LAND_STEP_PITCH = 0.82;     // lower pitched than a stride
 inline constexpr double FLINCH_RATE = 16.0;         // spring rate (1/s): back within about half a second
 
+// ---- ambient beds (core/AmbientBeds.h): quiet looping beds under everything, levels 0..1 ----
+inline constexpr double AMB_WIND = 0.30;            // wind outdoors on a clear day (storm x2, fog and rain about half)
+inline constexpr double AMB_WIND_GUST = 0.25;       // added at the peak of a passing gust (Game::ambientDb)
+inline constexpr double AMB_BIRDS = 0.28;           // birdsong on a clear day (dusk less; none at night or in rain)
+inline constexpr double AMB_INSECTS = 0.26;         // crickets on a dry night (dusk less)
+inline constexpr double AMB_URBAN = 0.24;           // distant traffic and city hum on the town, office and complex maps
+inline constexpr double AMB_URBAN_RURAL = 0.10;     // the same far off on the other maps
+inline constexpr double AMB_ROOM = 0.30;            // room tone indoors (ventilation, the hum of the lights)
+inline constexpr double AMB_INDOOR_OUTSIDE = 0.30;  // indoors, the outdoor beds are heard at this share (through walls)
+inline constexpr double AMB_RAMP_S = 1.0;           // seconds a bed takes to reach a new level
+
 } // namespace bal

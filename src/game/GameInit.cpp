@@ -929,11 +929,31 @@ void Game::updateAmbient(double dt) {
         const double target = playerIndoors() ? 1.0 : 0.0;
         rainIndoor += (target - rainIndoor) * std::min(1.0, dt * 6.0);
     }
+    // The ambient beds: wind, birds or crickets, the city, room tone indoors (ducked under gunfire like the rain).
+    {
+        const std::array<float, ambient::BED_COUNT> beds = ambientBedLevels();
+        const double gain = settings_.weatherVolume * mixer.ambienceGain();
+        for (int k = 0; k < ambient::BED_COUNT; k++) {
+            audio.setBed(k, static_cast<float>(beds[static_cast<size_t>(k)] * gain));
+        }
+    }
     if (envLook.rain) {
         // The rain on the roof swells and eases with the same moving noise floor.
         audio.setRain(envLook.rain, static_cast<float>((0.16 + 0.2 * envLook.rainDensity) * settings_.weatherVolume * rainMuffle()
                                                          * std::max(0.6, std::min(1.5, 1.0 + ambientDb / 24.0))));
     }
+}
+
+std::array<float, ambient::BED_COUNT> Game::ambientBedLevels() const {
+    ambient::Context c;
+    c.time = envResolved.time;
+    c.weather = envResolved.weather;
+    c.urban = ambient::urbanLayout(playedLayout_);
+    c.indoors = levelKind != 0 ? 1.0 : rainIndoor;   // (an upper floor or a basement is always indoors)
+    if (ambientEventKind == 0 && ambientEventLen > 0) {
+        c.gust = std::sin(3.14159265 * std::min(1.0, ambientEventT / ambientEventLen));   // a gust passing
+    }
+    return ambient::levels(c);
 }
 
 const char* Game::ambientEventName() const {

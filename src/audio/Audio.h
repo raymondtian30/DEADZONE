@@ -53,6 +53,12 @@ public:
     void setRain(bool on, float volume);
     // Changes the rain level without restarting it.
     void setRainVolume(float volume);
+    // Ambient bed `slot` (ambient::Bed: wind, birds, insects, city hum, room tone; synthesised seamless loops) at
+    // volume 0..1. The bed ramps to it over about bal::AMB_RAMP_S, starts when it rises from silence and stops once
+    // it has faded out.
+    void setBed(int slot, float volume);
+    // Tests: the level a bed was last asked for (0 for an unknown slot), kept even with no device.
+    float bedTarget(int slot) const;
     int loadedSamples() const;
     int missingSamples() const;
 
