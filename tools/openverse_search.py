@@ -84,6 +84,12 @@ ROLES = {
     "tick_hit":     (["hit marker", "metal tick", "small metal hit", "click tick", "metal plink"], ["tick", "click", "plink", "metal", "hit", "ping", "tap"], ["music", "game over", "loop", "clock"], 0.05, 1.5),
     "car_engine":   (["car engine idle", "car engine running", "car driving by", "car engine loop"], ["car", "engine", "idle", "motor", "running", "drive", "pass"], ["music", "game", "horn", "crash", "alarm", "race", "formula", "motorcycle", "truck", "toy", "start"], 1, 30),
     "bullet_whiz":  (["bullet whiz by", "bullet flyby whizz", "bullet passing close whistle", "bullet ricochet whiz"], ["bullet", "whiz", "whizz", "flyby", "fly-by", "pass", "whistle", "zip", "supersonic"], ["music", "game over", "voice", "loop", "gunshot only"], 0.1, 4),
+    # ---- bullet impacts (#81): single hits are cut from the onsets of each recording
+    "impact_concrete": (["bullet impact concrete", "bullet hitting wall", "bullet impact stone", "bulletimpact", "bullet impacts", "bullet hit brick"], ["bullet", "impact", "hit", "concrete", "wall", "stone", "brick"], ["music", "game over", "voice", "loop", "gunshot only"], 0.1, 30),
+    "impact_metal": (["bullet impact metal", "bullet hitting metal", "metal bullet hit"], ["bullet", "impact", "hit", "metal", "steel", "ping", "clang"], ["music", "game over", "voice", "loop"], 0.1, 30),
+    "impact_wood":  (["bullet impact wood", "bullet hitting wood", "wood impact hit"], ["bullet", "impact", "hit", "wood", "wooden", "plank"], ["music", "game over", "voice", "loop", "door"], 0.1, 30),
+    "impact_dirt":  (["bullet impact dirt", "bullet hitting ground", "bullet impact sand"], ["bullet", "impact", "hit", "dirt", "ground", "sand", "soil", "earth"], ["music", "game over", "voice", "loop"], 0.1, 30),
+    "ricochet":     (["bullet ricochet", "ricochet whine", "bullet ricochet metal"], ["ricochet", "bullet", "whine", "richochet", "ping"], ["music", "game over", "voice", "loop"], 0.1, 20),
     "alarm":        (["alarm siren", "security alarm beep", "building alarm"], ["alarm", "siren", "beep", "security", "alert"], ["music", "clock", "voice", "fire truck"], 1, 20),
 }
 

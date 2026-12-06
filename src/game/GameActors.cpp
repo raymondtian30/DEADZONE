@@ -87,6 +87,11 @@ void Game::updateEnemies(double dt) {
         stepWindowT = bal::STEP_WINDOW;
         stepsInWindow = 0;
     }
+    impactWindowT -= dt;
+    if (impactWindowT <= 0) {
+        impactWindowT = bal::IMPACT_WINDOW;
+        impactsInWindow = 0;
+    }
 
     simulateEnemies(dt);
 }

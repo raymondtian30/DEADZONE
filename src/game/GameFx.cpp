@@ -78,6 +78,10 @@ void Game::loadSounds() {
     sfx.hit = many("hit_marker_", 3, 3);
     sfx.dryFire = many("dry_fire_", 2, 2);
     sfx.glass = many("glass_", 3, 3);
+    for (int m = 0; m < kImpactMatCount; m++) {
+        sfx.impact[m] = many((std::string("real/impact_") + impactMatName(static_cast<ImpactMat>(m)) + "_").c_str(), 3, 3);
+    }
+    sfx.ricochet = many("real/ricochet_", 3, 2);
     sfx.lockClick = many("lock_click_", 3, 2);
     sfx.lockOpen = audio.loadSample("sounds/lock_open", 2);
     auto optional = [&](const char* rel, int voices) {
@@ -296,6 +300,29 @@ void Game::glassSound(double x, double y) {
         return;
     }
     audio.playTone(3100 + fxRand.nextDouble() * 500, 90, 0.16);
+}
+
+ImpactMat Game::impactMatAt(int wall, double x, double y) const {
+    if (wall >= 0 && static_cast<size_t>(wall) < wallMat.size()) {
+        return impactMatForWall(wallMat[static_cast<size_t>(wall)]);
+    }
+    return impactMatForSurface(surfaceAt(x, y));
+}
+
+// A round striking a wall, a prop or the floor (#81). Only near the player, and only a few per short window.
+bool Game::impactSound(double x, double y, ImpactMat mat) {
+    if (impactsInWindow >= bal::MAX_IMPACT_SOUNDS
+        || std::hypot(x - player.x, y - player.y) > bal::IMPACT_SOUND_RANGE) {
+        return false;
+    }
+    impactsInWindow++;
+    playAt(pick(sfx.impact[static_cast<int>(mat)]), x, y, bal::IMPACT_VOLUME, bal::IMPACT_SOUND_RANGE,
+           0.92 + fxRand.nextDouble() * 0.16);
+    if (impactCanRicochet(mat) && fxRand.nextDouble() < bal::RICOCHET_CHANCE) {
+        playAt(pick(sfx.ricochet), x, y, bal::IMPACT_VOLUME * 0.8, bal::IMPACT_SOUND_RANGE,
+               0.9 + fxRand.nextDouble() * 0.2);
+    }
+    return true;
 }
 
 void Game::lockSound(bool opened) {

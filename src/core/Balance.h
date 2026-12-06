@@ -299,6 +299,12 @@ inline constexpr double STEP_RANGE_WALK = 760;
 inline constexpr double STEP_RANGE_SNEAK = 300;
 inline constexpr int MAX_STEP_SOUNDS = 3;        // per STEP_WINDOW
 inline constexpr double STEP_WINDOW = 0.25;
+// Bullet impacts (#81): heard this far, at most this many per IMPACT_WINDOW so automatic fire does not flood the mixer.
+inline constexpr double IMPACT_SOUND_RANGE = 900;
+inline constexpr double IMPACT_VOLUME = 0.6;
+inline constexpr int MAX_IMPACT_SOUNDS = 4;
+inline constexpr double IMPACT_WINDOW = 0.25;
+inline constexpr double RICOCHET_CHANCE = 0.15;   // on concrete and metal
 inline constexpr double VOICE_COOLDOWN = 4.0;     // per enemy
 inline constexpr double VOICE_GLOBAL_GAP = 0.7;   // between any two callouts
 inline constexpr int MAX_ENEMY_VOICES = 3;        // enemy voice lines audible at once

@@ -102,3 +102,18 @@ Used for column says so.
 | ui_click | SFX UI Button Click | suntemple | cc0 1.0 | https://freesound.org/people/suntemple/sounds/253168 |
 | bullet_whiz | Bullet_Flyby_3.wav | kMoon | CC-BY 3.0 | https://freesound.org/people/kMoon/sounds/90783 |
 | car_engine | Car engine idle | Iridiuss | cc0 1.0 | https://freesound.org/people/Iridiuss/sounds/349170 |
+| real/impact_concrete_1 | Guns & Explosions Album - Bullet Impact 21.wav | OGsoundFX | by 4.0 | https://freesound.org/people/OGsoundFX/sounds/423106 |
+| real/impact_concrete_2 | Guns & Explosions Album - Bullet Impact 14.wav | OGsoundFX | by 4.0 | https://freesound.org/people/OGsoundFX/sounds/423107 |
+| real/impact_concrete_3 | Bullet_Impact_1 | toxicwafflezz | by 3.0 | https://freesound.org/people/toxicwafflezz/sounds/150837 |
+| real/impact_metal_1 | Bullet Hit Metal | coolguy244e | cc0 1.0 | https://freesound.org/people/coolguy244e/sounds/267893 |
+| real/impact_metal_2 | HeavyBulletPing.mp3 | wilhellboy | cc0 1.0 | https://freesound.org/people/wilhellboy/sounds/351371 |
+| real/impact_metal_3 | LightBulletPing.mp3 | wilhellboy | cc0 1.0 | https://freesound.org/people/wilhellboy/sounds/351369 |
+| real/impact_wood_1 | Hit Impact | Mrguff | cc0 1.0 | https://freesound.org/people/Mrguff/sounds/369711 |
+| real/impact_wood_2 | Single rock hitting wood.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319226 |
+| real/impact_wood_3 | Single Rock hitting wood 2.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319228 |
+| real/impact_dirt_1 | Single Rock hit Dirt.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319222 |
+| real/impact_dirt_2 | Single Rock hit dirt 2.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319229 |
+| real/impact_dirt_3 | Stick into soft dirt.wav | worthahep88 | cc0 1.0 | https://freesound.org/people/worthahep88/sounds/319216 |
+| real/ricochet_1 | Bullet_Ricochet_01 | Artmasterrich | cc0 1.0 | https://freesound.org/people/Artmasterrich/sounds/345413 |
+| real/ricochet_2 | Bullet_Ricochet_02 | Artmasterrich | cc0 1.0 | https://freesound.org/people/Artmasterrich/sounds/345412 |
+| real/ricochet_3 | Ricochet 1.wav | saturdaysoundguy | cc0 1.0 | https://freesound.org/people/saturdaysoundguy/sounds/394182 |

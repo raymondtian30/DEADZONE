@@ -639,6 +639,18 @@ struct GameTest {
     // ---- surfaces ----
     Surface surfaceAt(double x, double y) { return game.surfaceAt(x, y); }
     void setLevelKind(int k) { game.levelKind = k; }
+    // ---- bullet impact sounds (#81) ----
+    bool impactSound(double x, double y, ImpactMat m) { return game.impactSound(x, y, m); }
+    int impactsInWindow() const { return game.impactsInWindow; }
+    void stepEnemies(double dt) { game.updateEnemies(dt); }
+    ImpactMat impactMatAt(int wall, double x, double y) const { return game.impactMatAt(wall, x, y); }
+    // The first wall of the level made of `m`, or -1.
+    int firstWallOf(WallMat m) const {
+        for (size_t w = 0; w < game.wallMat.size(); w++) {
+            if (game.wallMat[w] == m) return static_cast<int>(w);
+        }
+        return -1;
+    }
     void setWet(bool w) { game.envLook.wet = w; }
     void paintAt(double x, double y, Paint p) {
         game.paint[static_cast<size_t>(static_cast<int>(y) / PAINT_CELL) * (cfg::MAP_W / PAINT_CELL) + static_cast<size_t>(static_cast<int>(x) / PAINT_CELL)] = p;
