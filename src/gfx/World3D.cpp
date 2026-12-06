@@ -182,8 +182,10 @@ float pNoise(vec2 q) {
     return mix(mix(pHash(i), pHash(i + vec2(1, 0)), f.x), mix(pHash(i + vec2(0, 1)), pHash(i + vec2(1, 1)), f.x), f.y);
 }
 bool isBlood(vec4 c) { return c.a > 0.5 && c.r > 0.3 && c.g < 0.12 && c.b < 0.15; }
-bool isPath(vec4 c) { return abs(c.r - 110.0 / 255.0) < 0.002 && abs(c.g - 95.0 / 255.0) < 0.002 &&
-                             abs(c.b - 72.0 / 255.0) < 0.002 && abs(c.a - 85.0 / 255.0) < 0.002; }
+// The soft paints (stains, scuffs, cracks, grass, gravel, puddles, the dirt track, scorch: w3d::kSoftPaintMaxAlpha)
+// get the same treatment, so none of them shows the grid's squares or a checkerboard.
+bool isSoft(vec4 c) { return c.a > 0.0 && c.a < 215.5 / 255.0; }
+bool isCrack(vec4 c) { return abs(c.r - 20.0 / 255.0) < 0.002 && abs(c.a - 110.0 / 255.0) < 0.002; }
 
 
 // Is a point in the air inside a building (the zone grid's indoor flag, this floor), below its roof?
@@ -315,7 +317,7 @@ void main() {
         alb = mix(alb, grit.rgb * vec3(0.64, 0.62, 0.58), patch);
     }
 
-    // Floor paint: road lines, carpets, stairs, blood.
+    // Floor paint: road lines, carpets, stairs, soft stains and patches, blood.
     bool ground = N.z > 0.7 && vPos.z < 1.0;
     bool otherGround = otherFloor && N.z > 0.7 && abs(abs(vPos.z) - uStorey) < 1.0;
     if ((ground && vPos.z > -0.1 && !otherFloor) || otherGround) {
@@ -323,33 +325,18 @@ void main() {
         pu.y = clamp(pu.y, 0.0, 0.9999) * 0.5 + rowBase;
         vec4 p = texture(uPaint, pu);
         ivec2 tsz = textureSize(uPaint, 0);
-        // Only the dirt trail needs a soft edge. Keep the common ground and blood paths at one sample.
-        if (isPath(p)) {
-            ivec2 cell = ivec2(pu * vec2(tsz));
-            vec2 f = fract(vPos.xy / (uPaintSize.x / float(tsz.x)));
-            int y0 = int(rowBase * float(tsz.y) + 0.5), y1 = y0 + tsz.y / 2 - 1;
-            float edge = 1.0;
-            if (f.x < 0.48 && !isPath(texelFetch(uPaint, ivec2(max(cell.x - 1, 0), cell.y), 0)))
-                edge = min(edge, smoothstep(0.0, 0.48, f.x));
-            if (f.x > 0.52 && !isPath(texelFetch(uPaint, ivec2(min(cell.x + 1, tsz.x - 1), cell.y), 0)))
-                edge = min(edge, smoothstep(0.0, 0.48, 1.0 - f.x));
-            if (f.y < 0.48 && !isPath(texelFetch(uPaint, ivec2(cell.x, max(cell.y - 1, y0)), 0)))
-                edge = min(edge, smoothstep(0.0, 0.48, f.y));
-            if (f.y > 0.52 && !isPath(texelFetch(uPaint, ivec2(cell.x, min(cell.y + 1, y1)), 0)))
-                edge = min(edge, smoothstep(0.0, 0.48, 1.0 - f.y));
-            p.a *= edge;
-        }
-        if (!isBlood(p)) {
+        if (!isBlood(p) && !isSoft(p)) {   // road lines, stripes, carpets, stairs, iron: crisp cells
             alb = mix(alb, p.rgb * (0.82 + 0.18 * tex.r), p.a);
         }
         vec2 tc = pu * vec2(tsz) - 0.5;
         ivec2 c0 = ivec2(floor(tc));
         vec2 fr = fract(tc);
-        float bl = 0.0;
+        float bl = 0.0, sw = 0.0, cw = 0.0;
         vec3 bc = vec3(0.0);
+        vec4 sc = vec4(0.0);
         for (int j = 0; j < 2; j++) {
             for (int i = 0; i < 2; i++) {
-                // (only this floor's half of the stacked texture: the other floor's blood must not bleed in)
+                // (only this floor's half of the stacked texture: the other floor's paint must not bleed in)
                 int halfH = tsz.y / 2, y0 = int(rowBase * float(tsz.y) + 0.5);
                 ivec2 at = c0 + ivec2(i, j);
                 at = ivec2(clamp(at.x, 0, tsz.x - 1), clamp(at.y, y0, y0 + halfH - 1));
@@ -358,8 +345,24 @@ void main() {
                 if (isBlood(q)) {
                     bl += w;
                     bc += q.rgb * w;
+                } else if (isSoft(q)) {
+                    sw += w;
+                    sc += vec4(q.rgb * q.a, q.a) * w;
+                    if (isCrack(q)) cw += w;
                 }
             }
+        }
+        if (sw > 0.0) {
+            // Soft paint: a ragged outline from the blended cells, a little grain inside (loose stones, tufts),
+            // and a crack as thin wandering lines rather than a dark patch.
+            float rough = pNoise(vPos.xy * 0.05) * 0.6 + pNoise(vPos.xy * 0.19) * 0.4;
+            float m = smoothstep(0.3, 0.7, sw + (rough - 0.5) * 0.7);
+            float a = sc.a / sw;
+            vec3 col = sc.rgb / max(sc.a, 1e-4) * (0.84 + 0.32 * pNoise(vPos.xy * 0.45));
+            float line = max(1.0 - smoothstep(0.012, 0.045, abs(pNoise(vPos.xy * 0.07) - 0.5)),
+                             (1.0 - smoothstep(0.01, 0.03, abs(pNoise(vPos.xy * 0.16 + 17.0) - 0.5))) * 0.7);
+            a *= mix(1.0, line * 1.7, cw / sw);
+            alb = mix(alb, col * (0.82 + 0.18 * tex.r), clamp(a * m, 0.0, 1.0));
         }
         if (bl > 0.0) {
             float rough = pNoise(vPos.xy * 0.07) * 0.55 + pNoise(vPos.xy * 0.23) * 0.3 + pNoise(vPos.xy * 0.61) * 0.15;
