@@ -21,7 +21,7 @@ make test       # headless test suite (AI, hearing, navigation, audio, maps)
 build/fpsgame --unlock-all   # every rank lock open (testing; the profile is not written)
 ```
 
-**Continuous integration.** Every pull request (and every push to `main`) runs [.github/workflows/ci.yml](.github/workflows/ci.yml): a macOS job (Homebrew raylib, warnings are errors) and a Linux job (raylib 6.2 built from source) each run `make` and `make test`. A red check means the build broke, a warning appeared on macOS or a test failed.
+**Continuous integration.** Every pull request (and every push to `main`) runs [.github/workflows/ci.yml](.github/workflows/ci.yml): a macOS job (Homebrew raylib, warnings are errors) and a Linux job (raylib 6.2 built from source) each run `make` and `make test`. A red macOS check means the build broke, a warning appeared or a test failed. The Linux job does not block yet: four tests still fail on GCC and glibc.
 
 ### macOS Metal build
 
