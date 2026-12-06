@@ -288,6 +288,7 @@ inline constexpr double FAR_GUNFIRE_AT = 1300;    // switch to the muffled sampl
 // ---- suppressor (a muzzle attachment) ----
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
+inline constexpr double SUPPRESSOR_DAMAGE = 0.85;   // a slower round hits a little softer
 
 // ---- the start of a round ----
 inline constexpr double SPAWN_GRACE = 8.0;        // seconds after spawning in which soldiers cannot see you
@@ -684,6 +685,11 @@ inline constexpr double GRIP_ADS_SLOW_PER_CM = 0.004;      // ... but slower to 
 inline constexpr double FRONT_MASS_ADS_PER_CM = 0.003;     // laser or light further forward: slower to bring up, per cm
 inline constexpr int SKIN_PRICE = 250;                     // an attachment camo or finish, bought once per attachment type
 inline constexpr double MOUNT_EFFECT_REACH = 12;           // the effect stops growing this far (cm) from the default spot
+// The gunsmith's stat bars (core/SmithStats.h).
+inline constexpr double SMITH_HANDLING_STOCK = 0.5;         // HANDLING bar of a stock gun; doubling the sights-up speed fills it
+inline constexpr double SMITH_MOBILITY_FLOOR = 0.75;        // MOBILITY bar: empty at this walking-speed multiplier...
+inline constexpr double SMITH_MOBILITY_FULL = 1.12;         // ...and full at this one
+inline constexpr double SMITH_STEALTH_DB_PER_BAR = 70;      // STEALTH bar: dB off the report that fill a whole bar
 
 // ---- Ranks and experience (core/Progression.h) ----
 // Going from rank r to r + 1 takes RANK_BASE_XP + RANK_STEP_XP * (r - 1) experience, so rank 30 needs 78,300 in all.

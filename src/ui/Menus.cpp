@@ -7,6 +7,7 @@
 #include "core/Attachments.h"
 #include "core/Config.h"
 #include "core/Pack.h"
+#include "core/SmithStats.h"
 #include "core/TextFit.h"
 #include "core/Random.h"
 #include "game/Game.h"
@@ -914,14 +915,8 @@ MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
         return MenuAction::None;
     }
     // Room on this rail first, then the money.
-    attach::Fit next = fitNow;
-    if (next[d.slot] != id) {
-        next.skin[d.slot] = 0;   // a new part comes as made
-    }
-    next[d.slot] = id;
-    const bool room = !attach::Fit::laneSlot(d.slot) || d.slot == attach::OPTIC
-            || (attach::Fit::railSlot(d.slot) ? next.place(smithWeapon_, d.slot, kSpotSide[spot])
-                                              : next.placeAnywhere(smithWeapon_, d.slot));
+    bool room = true;
+    const attach::Fit next = smith::withPart(smithWeapon_, fitNow, d.slot, id, kSpotSide[spot], &room);
     if (!room) {
         notice_ = "NO ROOM ON THAT RAIL";
         noticeT_ = 1.8;
@@ -1189,7 +1184,6 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
 void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const {
     const attach::Fit& fit = profile.fit[smithWeapon_];
     const WeaponDef& base = def(smithWeapon_);
-    const WeaponDef eff = attach::effective(smithWeapon_, fit);
 
     // The guns.
     panel(g, kSmithListX - 8, 160, kSmithListW + 16, 530, 16, 170);
@@ -1341,61 +1335,73 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         }
     }
 
-    // What the fitted parts change.
+    // The part under the pointer in a rail menu, fitted (or taken off) in a copy of the fit: what buying or fitting it
+    // would do, shown on the bars and beside the menu before anything is paid.
+    bool previewing = false, previewRoom = true;
+    attach::Fit previewFit = fit;
+    if (railMenu_ >= 0 && hoverRailEntry_ >= 0) {
+        const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fit);
+        if (static_cast<size_t>(hoverRailEntry_) < entries.size() && entries[static_cast<size_t>(hoverRailEntry_)].skin < 0) {
+            const RailEntry& e = entries[static_cast<size_t>(hoverRailEntry_)];
+            const int side = railMenu_ < kSpotCount ? kSpotSide[railMenu_] : -1;
+            previewFit = smith::withPart(smithWeapon_, fit, e.slot, e.id, side, &previewRoom);
+            previewing = previewRoom;
+        }
+    }
+    const WeaponDef nowGun = smith::handled(smithWeapon_, fit);
+    const WeaponDef nextGun = smith::handled(smithWeapon_, previewFit);
+
+    // The gun's bars, with the hovered part's gain in green and its loss in red.
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("EFFECT OF THE PARTS", kSmithStageX + 24, 520);
-    struct Line {
-        std::string label, value;
-        int good;   // +1 better, -1 worse, 0 unchanged
-    };
-    std::vector<Line> lines;
-    auto pct = [](double ratio) {
-        const int v = static_cast<int>(std::lround((ratio - 1.0) * 100));
-        return (v > 0 ? "+" : "") + std::to_string(v) + "%";
-    };
-    auto add = [&](const char* label, double now, double was, bool lowerIsBetter) {
-        if (std::fabs(now / was - 1.0) < 0.005) {
-            return;
+    g.drawString(previewing ? "THE GUN (PREVIEW)" : "THE GUN", kSmithStageX + 24, 520);
+    {
+        const smith::Bars cur = smith::bars(smithWeapon_, nowGun);
+        const smith::Bars nxt = smith::bars(smithWeapon_, nextGun);
+        const RGBA cols[smith::BAR_COUNT] = {RGBA(255, 96, 70), RGBA(120, 220, 120), RGBA(90, 190, 255),
+                                             RGBA(255, 190, 60), RGBA(230, 230, 230), RGBA(190, 140, 255)};
+        const double bx = kSmithStageX + 24 + 96, bw = 204;
+        for (int k = 0; k < smith::BAR_COUNT; k++) {
+            const double y = 530 + 18.0 * k;
+            const double c = std::max(0.0, std::min(1.0, cur.v[k]));
+            const double n = previewing ? std::max(0.0, std::min(1.0, nxt.v[k])) : c;
+            g.setFont(12, false);
+            g.setColor(RGBA(255, 255, 255, 170));
+            g.drawString(smith::barName(k), kSmithStageX + 24, y + 11);
+            g.setColor(RGBA(255, 255, 255, 34));
+            g.fillRoundRect(bx, y + 2, bw, 10, 5, 5);
+            g.setColor(cols[k]);
+            g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::min(c, n)), 10, 5, 5);
+            if (std::fabs(n - c) > 1e-3) {
+                g.setColor(n > c ? RGBA(120, 230, 140) : RGBA(255, 110, 90));
+                g.fillRect(bx + bw * std::min(c, n), y + 2, std::max(2.0, bw * std::fabs(n - c)), 10);
+            }
         }
-        const bool up = now > was;
-        lines.push_back({label, pct(now / was), up != lowerIsBetter ? 1 : -1});
-    };
-    add("RECOIL", eff.recoil, base.recoil, true);
-    add("ACCURACY", eff.spread, base.spread, true);
-    add("HIP ACCURACY", eff.hipSpread, 1.0, true);
-    add("ZOOM", base.adsFov / eff.adsFov, 1.0, false);
-    add("SIGHTS UP", eff.adsSpeed, 1.0, false);
-    add("RELOAD TIME", eff.reloadTime, base.reloadTime, true);
-    add("WALKING SPEED", eff.moveSpeed, base.moveSpeed, false);
-    if (eff.magSize != base.magSize) {
-        lines.push_back({"MAGAZINE", std::to_string(base.magSize) + " -> " + std::to_string(eff.magSize), 1});
     }
-    if (eff.noiseDb != base.noiseDb) {
-        lines.push_back({"REPORT", "+" + std::to_string(static_cast<int>(eff.noiseDb - base.noiseDb)) + " dB", -1});
-    }
-    if (eff.firingVis < 1.0) {
-        lines.push_back({"MUZZLE FLASH", "HIDDEN", 1});
-    }
+
+    // What the fitted parts change from the stock gun: two columns, every line shown.
+    const double listX = kSmithStageX + 350;
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("EFFECT OF THE PARTS", listX, 520);
+    const std::vector<smith::Change> lines = smith::changes(smith::handled(smithWeapon_, attach::Fit{}), nowGun);
     if (lines.empty()) {
         g.setFont(13, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString("Nothing fitted. Click a gold dot on the gun to fit a part.", kSmithStageX + 24, 546);
+        g.drawString("Nothing fitted. Click a gold dot on the gun", listX, 546);
+        g.drawString("to fit a part.", listX, 564);
     }
-    for (size_t i = 0; i < lines.size() && i < 9; i++) {
-        const double x = kSmithStageX + 24 + (i % 3) * 270;
-        const double y = 546 + (i / 3) * 26;
+    const size_t rows = (lines.size() + 1) / 2;
+    const double rowH = rows > 6 ? 108.0 / rows : 18.0;   // (at most twelve lines today; a longer list packs tighter)
+    for (size_t i = 0; i < lines.size(); i++) {
+        const double x = listX + (i / std::max<size_t>(rows, 1)) * 236;
+        const double y = 546 + (i % std::max<size_t>(rows, 1)) * rowH;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 170));
         g.drawString(lines[i].label, x, y);
         g.setFont(13, true);
         g.setColor(lines[i].good > 0 ? RGBA(120, 230, 140) : lines[i].good < 0 ? RGBA(255, 130, 100) : pal::White);
-        rightAligned(g, lines[i].value, x + 240, y);
-    }
-    if (lines.size() > 9) {
-        g.setFont(11, false);
-        g.setColor(RGBA(255, 255, 255, 110));
-        g.drawString("...", kSmithStageX + 24, 640);
+        rightAligned(g, lines[i].value, x + 220, y);
     }
 
     if (railMenu_ >= 0) {
@@ -1457,6 +1463,34 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
                     rightAligned(g, money(attach::def(e.id).price), railMenuX_ + kRailMenuW - 12, y + 17);
                 }
             }
+        }
+    }
+    if (railMenu_ >= 0 && hoverRailEntry_ >= 0 && (previewing || !previewRoom)) {
+        // Beside the menu, what the hovered part would change: the pros in green, the cons in red.
+        const RailEntry e = railEntries(smithWeapon_, railMenu_, fit)[static_cast<size_t>(hoverRailEntry_)];
+        const std::vector<smith::Change> delta = smith::changes(nowGun, nextGun);
+        constexpr double kW = 210;
+        const double h = 30 + 16.0 * std::max<size_t>(delta.size(), 1);
+        const double px = railMenuX_ + kRailMenuW + 6 + kW <= WIDTH - 10 ? railMenuX_ + kRailMenuW + 6 : railMenuX_ - kW - 6;
+        const double py = std::max(60.0, std::min(railMenuY_ + 24 + hoverRailEntry_ * kRailRowH - 4, 790.0 - h));
+        panel(g, px, py, kW, h, 10, 245);
+        g.setFont(11, true);
+        g.setColor(kGold);
+        g.drawString(e.id == attach::NONE ? "IF TAKEN OFF" : "IF FITTED", px + 12, py + 18);
+        if (!previewRoom) {
+            g.setColor(RGBA(255, 110, 90));
+            g.drawString("NO ROOM ON THAT RAIL", px + 12, py + 36);
+        } else if (delta.empty()) {
+            g.setFont(11, false);
+            g.setColor(RGBA(255, 255, 255, 150));
+            g.drawString("NO CHANGE TO THE NUMBERS", px + 12, py + 36);
+        }
+        for (size_t i = 0; previewRoom && i < delta.size(); i++) {
+            const double y = py + 36 + 16.0 * i;
+            g.setFont(11, true);
+            g.setColor(delta[i].good > 0 ? RGBA(120, 230, 140) : RGBA(255, 130, 100));
+            g.drawString(std::string(delta[i].good > 0 ? "+ " : "- ") + delta[i].label, px + 12, y);
+            rightAligned(g, delta[i].value, px + kW - 12, y);
         }
     }
     if (railMenu_ >= 0 && hoverRailEntry_ >= 0) {
