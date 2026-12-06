@@ -3,6 +3,7 @@
 
 #include "core/Parallel.h"
 #include "core/PerfStats.h"
+#include "effects/Blast.h"
 #include "game/Game.h"
 #include "game/TiltScope.h"
 #include "gfx/Canvas.h"
@@ -914,45 +915,52 @@ void Game::restoreNearer(Canvas& g, double fx0, double fy0, double fx1, double f
 // SPRITES
 // ============================================================
 
-// A blast: a fast-growing orange ball with a white-hot core that cools into a rising grey smoke cloud.
+// A blast (#143): the soft puffs of effects/Blast.h (smoke, a dust ring, the fireball, the flash), each placed in the
+// world, hidden behind walls on its own and drawn as a disc that fades out to its rim.
 void Game::drawFireballs(Canvas& g) const {
+    static thread_local std::vector<blastfx::Puff> puffs;
     for (const Fireball& f : fireballs) {
-        int sx;
-        double depth;
-        if (!worldToScreen(f.x, f.y, sx, depth) || occluded(sx, depth)) {
-            continue;
-        }
-        const double wallH = std::max(24.0, std::min(HEIGHT * 2.0, projScale() / std::max(1.0, depth)));
-        const double grow = std::sqrt(std::min(1.0, f.t / 0.22));
-        const double R = wallH * 0.62 * f.size * grow * (1.0 + 0.25 * f.t);
-        const double rise = wallH * 0.5 * f.size * std::min(1.0, f.t / 1.2);   // the smoke lifts
-        const double cx = sx;
-        const double cy = projectHeight(std::max(1.0, depth), 0.22).y - rise * 0.5;
-        TiltScope tilt(g, *this, cx, cy);
-        if (!tilt.ok) {
-            continue;
-        }
-        // Smoke, growing and fading over the whole life.
-        const double smokeA = std::max(0.0, 1.0 - f.t / 1.6);
-        for (int k = 0; k < 4; k++) {
-            const double a = k * 1.7 + f.t * 0.6;
-            const double ox = std::cos(a) * R * 0.45, oy = -rise * (0.4 + 0.3 * k) + std::sin(a) * R * 0.2;
-            const double r = R * (0.55 + 0.1 * k);
-            g.setColor(RGBA(70, 68, 66, static_cast<int>(110 * smokeA)));
-            g.fillOval(cx + ox - r, cy + oy - r, r * 2, r * 2);
-        }
-        // Fire: dark orange rim, bright orange, yellow and a white core, burning out in the first second.
-        const double fire = std::max(0.0, 1.0 - f.t / 0.9);
-        if (fire > 0) {
-            const struct { double s; RGBA c; } layers[] = {{1.0, RGBA(200, 70, 20, 150)}, {0.78, RGBA(255, 130, 30, 200)},
-                                                         {0.5, RGBA(255, 200, 80, 230)}, {0.26, RGBA(255, 250, 220, 255)}};
-            for (const auto& l : layers) {
-                const double r = R * l.s * (0.6 + 0.4 * fire);
-                RGBA c = l.c;
-                c.a = static_cast<int>(c.a * std::min(1.0, fire * 1.6));
-                g.setColor(c);
-                g.fillOval(cx - r, cy - r, r * 2, r * 2);
+        blastfx::puffs(f.size, f.t, f.seed, puffs);
+        for (const blastfx::Puff& p : puffs) {
+            int sx;
+            double depth;
+            if (p.alpha <= 0.01 || p.radius <= 0 || !worldToScreen(f.x + p.dx, f.y + p.dy, sx, depth) || depth < 12
+                || occluded(sx, depth)) {
+                continue;
             }
+            const double pxPerUnit = projScale() / std::max(1.0, depth) / cfg::WALL_WORLD_HEIGHT;
+            const double r = std::min(static_cast<double>(HEIGHT) * 1.5, p.radius * pxPerUnit);
+            if (r < 0.6) {
+                continue;
+            }
+            const double cx = sx;
+            const double cy = projectHeight(std::max(1.0, depth), p.z / cfg::WALL_WORLD_HEIGHT).y;
+            TiltScope tilt(g, *this, cx, cy);
+            if (!tilt.ok) {
+                continue;
+            }
+            // Opaque middle, a shoulder at 55 % of the radius and nothing at the rim: soft, never a hard disc.
+            RGBA mid = p.color, shoulder = p.color, rim = p.color;
+            mid.a = static_cast<uint8_t>(std::clamp(p.alpha, 0.0, 1.0) * 255);
+            shoulder.a = static_cast<uint8_t>(mid.a * 0.7);
+            rim.a = 0;
+            constexpr int sides = 18;
+            g.beginTriangles();
+            for (int i = 0; i < sides; i++) {
+                const double a0 = 2 * kPi * i / sides, a1 = 2 * kPi * (i + 1) / sides;
+                const double c0 = std::cos(a0), s0 = std::sin(a0), c1 = std::cos(a1), s1 = std::sin(a1);
+                const double ri = r * 0.55;
+                g.vertex(cx, cy, mid);
+                g.vertex(cx + c0 * ri, cy + s0 * ri, shoulder);
+                g.vertex(cx + c1 * ri, cy + s1 * ri, shoulder);
+                g.vertex(cx + c0 * ri, cy + s0 * ri, shoulder);
+                g.vertex(cx + c0 * r, cy + s0 * r, rim);
+                g.vertex(cx + c1 * r, cy + s1 * r, rim);
+                g.vertex(cx + c0 * ri, cy + s0 * ri, shoulder);
+                g.vertex(cx + c1 * r, cy + s1 * r, rim);
+                g.vertex(cx + c1 * ri, cy + s1 * ri, shoulder);
+            }
+            g.endTriangles();
         }
     }
 }
@@ -1175,8 +1183,10 @@ void Game::drawDoorHintAt(Canvas& g, int idx, int screenX, int hintY) const {
     g.setFont(15, true);
     const std::string kick = keyName(settings_.keys[settings::ACT_KICK]) + "  KICK  (LOUD)";
     std::string hint;
-    if (door.sealed) {
-        hint = "SEALED  -  CLEAR THE AREA";
+    if (door.sealed && curLevel == 0 && gateStage(idx) >= 0 && !raid_) {
+        hint = keyName(settings_.keys[settings::ACT_INTERACT]) + "  OVERRIDE THE GATE LOCK  (QUIET)   OR CLEAR THE AREA";
+    } else if (door.sealed) {
+        hint = gateStage(idx) >= 0 && raid_ ? "LOCKED DOWN BY THE ALARM  -  CLEAR THE AREA" : "SEALED  -  CLEAR THE AREA";
     } else if (door.barricaded) {
         hint = "BARRICADED     " + kick;
     } else {
@@ -1214,9 +1224,9 @@ void objectiveHintBox(Canvas& g, const std::string& hint, int x, int y) {
     g.drawString(hint, x - hw / 2, y + 19);
 }
 
-void pickupHint(Canvas& g, const std::string& name, int x, int y) {
+void pickupHint(Canvas& g, const std::string& key, const std::string& name, int x, int y) {
     g.setFont(15, true);
-    const std::string hint = "F  PICK UP  " + name;
+    const std::string hint = key + "  PICK UP  " + name;
     const int hw = g.stringWidth(hint);
     y = std::clamp(y, 70, cfg::HEIGHT - 190);
     g.setColor(RGBA(0, 0, 0, 150));
@@ -1235,7 +1245,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
             fillWorldCamera(v);
             double sx, sy;
             if (los(v.ex, v.ey, o.x, o.y, 0.02) && w3d::project(v, o.x, o.y, 9, sx, sy) && sx >= 0 && sx < WIDTH && sy >= 0 && sy < HEIGHT) {
-                objectiveHintBox(g, objectiveHint(o), int(sx), int(sy) - 34);
+                objectiveHintBox(g, objectiveHint(o, keyName(settings_.keys[settings::ACT_INTERACT])), int(sx), int(sy) - 34);
             }
         }
     }
@@ -1252,7 +1262,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
         const Enemy& e = enemies[static_cast<size_t>(arrest)];
         if (w3d::project(view, e.x, e.y, 9, x, y) && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT) {
             g.setFont(15, true);
-            const std::string hint = "HOLD F  RESTRAIN";
+            const std::string hint = "HOLD " + keyName(settings_.keys[settings::ACT_INTERACT]) + "  RESTRAIN";
             const int hw = g.stringWidth(hint);
             const int hx = int(x), hy = int(y) - 34;
             g.setColor(RGBA(0, 0, 0, 150));
@@ -1273,7 +1283,7 @@ void Game::drawWorldInteractionHints(Canvas& g) const {
         const ItemDrop& it = itemDrops[drop];
         if (los(view.ex, view.ey, it.x, it.y, 0.02) && w3d::project(view, it.x, it.y, 9, x, y)
             && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT)
-            pickupHint(g, itemDropName(it), int(x), int(y) - 34);
+            pickupHint(g, keyName(settings_.keys[settings::ACT_INTERACT]), itemDropName(it), int(x), int(y) - 34);
     }
 }
 
@@ -1323,13 +1333,16 @@ void Game::drawItemDrops(Canvas& g) const {
                 g.fillRect(sx - r * 0.1, by + r * 0.1, r * 0.2, r * 0.55);
                 g.fillRect(sx - r * 0.3, by + r * 0.27, r * 0.6, r * 0.2);
                 break;
-            default:
+            default: {
+                // (in a tilted view the canvas turns the picture, so only the fog applies there)
+                const gunmodel::GrenadeInWorld w = grenadeInWorld(it.x, it.y, 0.05, depth, !tilted());
                 drawGrenadeSprite(g, sx, floorY - r * 0.55, r * 0.55, (it.x + it.y) * 0.04, 0.0, it.util,
-                                  0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(it.x, it.y)));
+                                  0.42 + 0.58 * std::min(1.0, ambientNow() * litFactor(it.x, it.y)), &w);
                 break;
+            }
         }
         if (static_cast<int>(i) == near) {
-            pickupHint(g, itemDropName(it), sx, static_cast<int>(floorY - r * 2.4 - 34));
+            pickupHint(g, keyName(settings_.keys[settings::ACT_INTERACT]), itemDropName(it), sx, static_cast<int>(floorY - r * 2.4 - 34));
         }
     }
 }
@@ -1362,11 +1375,13 @@ void Game::drawGrenades(Canvas& g) const {
             double bx, by, k;
             g.setTransform(tilt.saved);
             if (tiltPoint(sx, y - r, bx, by, &k)) {
-                drawGrenadeSprite(g, bx, by, r * k, roll, blink, gr.kind, lit);
+                const gunmodel::GrenadeInWorld w = grenadeInWorld(gr.x, gr.y, gr.h, tiltDepth(sx, y - r, depth), true);
+                drawGrenadeSprite(g, bx, by, r * k, roll, blink, gr.kind, lit, &w);
             }
             continue;
         }
-        drawGrenadeSprite(g, sx, y - r, r, roll, blink, gr.kind, lit);
+        const gunmodel::GrenadeInWorld w = grenadeInWorld(gr.x, gr.y, gr.h, depth, true);
+        drawGrenadeSprite(g, sx, y - r, r, roll, blink, gr.kind, lit, &w);
     }
 }
 

@@ -707,7 +707,7 @@ void checkGroundMarks(Ogre::Root& root, Ogre::Window& window, OgreWorld& world, 
     world.setStatic(overlap);
     std::fill(paint.begin(), paint.end(), 0);
     const auto bare = capture("");
-    constexpr uint8_t codes[] = {kPaintYellow, kPaintBlood, kPaintCarpetBlue};
+    constexpr uint8_t codes[] = {kPaintYellow, kPaintBlood, kPaintWhite};   // (carpets are mesh, not paint)
     for (int layer = 0; layer < 3; ++layer) {
         std::fill(paint.begin(), paint.end(), 0);
         std::fill_n(paint.begin() + plane * layer, plane, w3d::paintTexel(codes[layer], 0, 0));

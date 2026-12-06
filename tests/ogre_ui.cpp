@@ -92,7 +92,7 @@ TEST(losing_focus_releases_a_held_utility_and_clears_held_movement) {
     CHECK(ui.update(lost, kSize));
     CHECK(!GameTest::cooking(game));
     CHECK(!GameTest::forward(game));
-    CHECK(ui.playing());
+    CHECK(!ui.playing());   // focus loss pauses (#83)
 }
 
 int main(int argc, char** argv) {

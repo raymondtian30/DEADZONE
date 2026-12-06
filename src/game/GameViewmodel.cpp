@@ -357,6 +357,19 @@ heldgun::Light Game::heldLight() const {
         }
     }
 
+    // The muzzle flash lights the hands and gun for its frame (#162), warm and from in front.
+    if (muzzle > 0) {
+        const double f = muzzleflash::lightBoost(flashShape()) * std::min(1.0, muzzle / 0.045);
+        const double warm[3] = {1.0, 0.75, 0.45};
+        for (int i = 0; i < 3; i++) {
+            key[i] += f * warm[i];
+        }
+        if (f > best) {
+            best = f;
+            flashKey = true;
+        }
+    }
+
     for (int i = 0; i < 3; i++) {
         L.key[i] = std::clamp(key[i], 0.0, 1.3);
         L.ambCol[i] = std::clamp(amC[i], 0.0, 1.3);
@@ -377,6 +390,25 @@ heldgun::Light Game::heldLight() const {
         }
     }
     return L;
+}
+
+// The muzzle device on the gun in hand decides the flash's shape (#162).
+muzzleflash::Shape Game::flashShape() const {
+    return muzzleflash::shapeFor(player.slotWeapon[player.weapon], slotFit[player.weapon][attach::MUZZLE], suppressedNow());
+}
+
+// This frame's muzzle flash at the gun's muzzle, in view space: sized in metres, so it is right at the hip and down
+// the sights; turned and sized as the shot picked; bigger for shotguns and big rifles.
+void Game::muzzleFlashTris(const gunmodel::Result& gun, const m3::Xform& xf, std::vector<muzzleflash::Vert>& out) const {
+    out.clear();
+    if (muzzle <= 0) {
+        return;
+    }
+    const loadout::WeaponDef& wd = wdef();
+    const double big = wd.style == loadout::GunStyle::Shotgun ? 1.5 : wd.style == loadout::GunStyle::Sniper ? 1.35 : 1.0;
+    const m3::V3 fwd = m3::normalized(xf.r.mul({0, 0, 1}));
+    const m3::V3 up = m3::normalized(xf.r.mul({0, 1, 0}));
+    muzzleflash::build(flashShape(), xf.apply(gun.muzzle), fwd, up, flashRot_, flashScale_, big, out);
 }
 
 Game::ViewmodelSetup Game::viewmodelSetup() const {
@@ -434,9 +466,6 @@ bool Game::heldItem(HeldItem& out) const {
     if (muzzle > 0 && ads01 > 0.25) {
         const m3::V3 tip = vs.xf.apply(vs.gun->muzzle);
         if (tip.z > vs.cam.nearZ) {
-            const loadout::WeaponDef& wd = wdef();
-            const double big = wd.style == loadout::GunStyle::Shotgun ? 1.7 : wd.style == loadout::GunStyle::Sniper ? 1.5 : 1.0;
-            const bool quiet = suppressedNow();
             auto toModelRay = [&](m3::V3 v, RGBA col) {   // view space to the gun's model space (mirrored z)
                 const m3::V3 d = v - vs.xf.t;
                 const double* m = vs.xf.r.m;
@@ -445,35 +474,13 @@ bool Game::heldItem(HeldItem& out) const {
                 return heldgun::Vert{float(q.x), float(q.y), float(-q.z), 0, 0, 0, col.r, col.g, col.b, col.a, 0,
                                      uint8_t(heldgun::kEmissive | heldgun::kTwoSided)};
             };
-            auto disc = [&](double radiusPx, RGBA col) {
-                const double r = radiusPx * tip.z / vs.cam.f;   // pixels to metres at the muzzle's depth
-                auto toModel = [&](m3::V3 v) { return toModelRay(v, col); };
-                const int n = 16;
-                for (int i = 0; i < n; ++i) {
-                    const double a0 = i * 2 * kPi / n, a1 = (i + 1) * 2 * kPi / n;
-                    const heldgun::Vert c = toModel(tip), p0 = toModel({tip.x + r * std::cos(a0), tip.y + r * std::sin(a0), tip.z}),
-                                        p1 = toModel({tip.x + r * std::cos(a1), tip.y + r * std::sin(a1), tip.z});
-                    out.extraGlass.insert(out.extraGlass.end(), {c, p0, p1, c, p1, p0});   // both windings
-                }
-            };
-            if (quiet) {
-                disc(8, RGBA(255, 190, 90, 90));
-            } else {
-                disc(26 * big, RGBA(255, 170, 40, 150));
-                disc(10 * big, RGBA(255, 240, 190));
-                // The five turning rays (3 px wide, 34 px long), as drawFlash strokes them.
-                for (int k = 0; k < 5; k++) {
-                    const double a = k * kPi * 2 / 5 + timeNow * 40;
-                    const double len = 34 * big * tip.z / vs.cam.f, half = 1.5 * tip.z / vs.cam.f;
-                    const m3::V3 dir{std::cos(a), -std::sin(a), 0};   // screen y runs down: view y is up
-                    const m3::V3 side{-dir.y, dir.x, 0};
-                    const RGBA ray(255, 210, 90, 170);
-                    const m3::V3 p0 = tip + side * half, p1 = tip - side * half, p2 = tip + dir * len - side * half,
-                                 p3 = tip + dir * len + side * half;
-                    const heldgun::Vert v0 = toModelRay(p0, ray), v1 = toModelRay(p1, ray), v2 = toModelRay(p2, ray),
-                                        v3 = toModelRay(p3, ray);
-                    out.extraGlass.insert(out.extraGlass.end(), {v0, v1, v2, v0, v2, v3, v0, v2, v1, v0, v3, v2});
-                }
+            // The flash drawFlash draws (muzzleFlashTris), both windings.
+            static thread_local std::vector<muzzleflash::Vert> tris;
+            muzzleFlashTris(*vs.gun, vs.xf, tris);
+            for (size_t t = 0; t + 2 < tris.size(); t += 3) {
+                const heldgun::Vert a = toModelRay(tris[t].p, tris[t].c), b = toModelRay(tris[t + 1].p, tris[t + 1].c),
+                                    c = toModelRay(tris[t + 2].p, tris[t + 2].c);
+                out.extraGlass.insert(out.extraGlass.end(), {a, b, c, a, c, b});
             }
         }
     }

@@ -346,6 +346,7 @@ bool Game::bulletHitsCar(const Bullet& bullet, const BulletPath& path, double hS
     Impact spark(hitX, hitY);
     spark.height01 = bullet.height01;
     impacts.push_back(spark);
+    impactSound(hitX, hitY, ImpactMat::Metal);
     emitSound(hitX, hitY, 70, sound::Category::Impact, -1, 0.3);
     if (!cars[i].glassOut && !cars[i].wrecked && bullet.height01 >= 0.19) {
         cars[i].glassOut = true;   // a round through the cabin: the windows go
