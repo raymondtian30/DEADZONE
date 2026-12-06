@@ -813,18 +813,42 @@ void Game::drawViewmodel(Canvas& g) const {
             g.fillOval(cx - r, cy - r, r * 2, r * 2);
         }
     }
-    drawShell(g);
+    drawShell(g, cam, light);
 }
 
-void Game::drawShell(Canvas& g) const {
-    if (shellT > 0.8) {
-        return;
+// The spent cases in the air (#152): each a short brass (or red-hulled shell) capsule seen through the viewmodel's
+// lens, so it shrinks as it flies off, turning as it spins, and lit by the light the gun is lit by.
+void Game::drawShell(Canvas& g, const m3::Camera& cam, const m3::Light& light) const {
+    auto shade = [&](RGBA c, int i) {
+        const double k = std::clamp(light.ambient * light.ambCol[i] + (1 - light.ambient) * light.key[i] * 1.1, 0.25, 1.15) * light.brightness;
+        return static_cast<int>(std::min(255.0, (i == 0 ? c.r : i == 1 ? c.g : c.b) * k));
+    };
+    auto lit = [&](RGBA c, int a) { return RGBA(shade(c, 0), shade(c, 1), shade(c, 2), a); };
+    for (const brass::Case& c : brass_.cases) {
+        if (!c.live() || c.z <= cam.nearZ) {
+            continue;
+        }
+        const m3::V3 mid = m3::project({c.x, c.y, c.z}, cam);
+        const double pxPerM = cam.f / c.z;
+        const double len = std::max(2.0, brass::length(c.kind) * pxPerM);
+        const double wide = std::max(1.2, brass::diameter(c.kind) * pxPerM);
+        // Tumbling end over end: the case looks shorter when it points at the eye.
+        const double along = len * (0.35 + 0.65 * std::fabs(std::cos(c.angle * 0.7)));
+        const double ax = std::cos(c.angle) * along * 0.5, ay = std::sin(c.angle) * along * 0.5;
+        const int a = static_cast<int>(255 * std::min(1.0, (bal::BRASS_LIFE - c.age) / 0.15));
+        const bool shell = c.kind == brass::Kind::Shell;
+        g.setStroke(wide, Cap::Round);
+        g.setColor(lit(shell ? RGBA(170, 32, 28) : RGBA(196, 148, 58), a));
+        g.drawLine(mid.x - ax, mid.y - ay, mid.x + ax, mid.y + ay);
+        // The brass head of a shotgun shell; on a case, a bright streak along it.
+        g.setStroke(std::max(0.8, wide * 0.4), Cap::Round);
+        if (shell) {
+            g.setColor(lit(RGBA(214, 172, 80), a));
+            g.drawLine(mid.x + ax * 0.55, mid.y + ay * 0.55, mid.x + ax, mid.y + ay);
+        } else {
+            g.setColor(lit(RGBA(255, 226, 150), a));
+            g.drawLine(mid.x - ax * 0.7, mid.y - ay * 0.7 - wide * 0.2, mid.x + ax * 0.7, mid.y + ay * 0.7 - wide * 0.2);
+        }
     }
-    double f = 1.0 - shellT / 0.8;
-    int a = std::min(255, static_cast<int>(255 * f));
-    const int sz = 8;
-    g.setColor(RGBA(220, 170, 60, a));
-    g.fillOval(ii(shellX) - sz / 2, ii(shellY) - sz / 2, sz, sz);
-    g.setColor(RGBA(255, 230, 150, a));
-    g.fillOval(ii(shellX) - sz / 4, ii(shellY) - sz / 4, sz / 2, sz / 2);
+    g.setStroke(1);
 }

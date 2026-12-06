@@ -441,6 +441,11 @@ inline constexpr double BLAST_SMOKE_DURATION = 8.0;   // seconds it hangs around
 inline constexpr double BLAST_SMOKE_FADE = 5.0;       // thins out over the last this-many seconds
 inline constexpr double BLAST_SMOKE_GROW = 1.2;       // seconds to swell to full size
 inline constexpr double BLAST_SMOKE_RADIUS = SMOKE_RADIUS * 0.45;   // at size 1.0 (SmokeCloud::size scales it)
+// Spent cases thrown from the gun in hand (effects/Brass.h, #152).
+inline constexpr int BRASS_POOL = 10;            // cases in the air at once (the oldest goes first)
+inline constexpr double BRASS_SPEED = 3.2;       // m/s out of a rifle's port (pistols, shotguns less)
+inline constexpr double BRASS_GRAVITY = 9.8;     // m/s^2
+inline constexpr double BRASS_LIFE = 0.9;        // seconds a case is drawn for
 inline constexpr double NOISE_SMOKE_POP = 70;
 inline constexpr double CAR_HP = 500;          // a car burns out and blows up at zero
 inline constexpr double CAR_BLAST_RADIUS = 260, CAR_BLAST_DAMAGE = 80;

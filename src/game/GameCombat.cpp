@@ -478,11 +478,8 @@ void Game::shootOne() {
         boltT = 0;
         boltStage = 0;
     } else if (loadout::traits(player.slotWeapon[player.weapon]).action != loadout::Action::Pump) {
-        shellT = 0;
-        shellX = player.weapon == 0 ? WIDTH - 300 : 700;
-        shellY = player.weapon == 0 ? HEIGHT - 120 : HEIGHT - 110;
-        shellVX = 260 + rand.nextDouble() * 160;
-        shellVY = -320 - rand.nextDouble() * 140;
+        const double r1 = rand.nextDouble(), r2 = rand.nextDouble();
+        ejectCase(r1, r2);
     } else {
         pumpT = wd.fireDelay * 0.9;  // shell ejects with the pump
         pumpSoundDone = false;
@@ -3845,6 +3842,24 @@ void Game::updateEffects(double dt) {
 
 // The bolt stroke after a shot: lift, back (the case flies out), forward, down. It runs only with the rifle up in
 // hand; a swap, a reload, a sprint or a melee swing stops it, and it starts over when the gun is back.
+// A spent case from the ejection port of the gun in hand, thrown the gun's own way (effects/Brass.h), in view space.
+void Game::ejectCase(double r1, double r2) {
+    const brass::Port port = brass::port(player.slotWeapon[player.weapon]);
+    if (port.kind == brass::Kind::None || thirdPerson) {
+        return;
+    }
+    const gunmodel::Result& gun = heldGun();
+    const m3::Xform xf = viewmodelPose(gun);
+    m3::V3 at = gun.eject;
+    if (!std::isnan(port.portZ)) at.z = port.portZ * 0.01;
+    if (!std::isnan(port.portY)) at.y = port.portY * 0.01;
+    const m3::V3 from = xf.apply(at);
+    const m3::V3 dir = m3::normalized(xf.r.mul({port.dx, port.dy, port.dz}));
+    brassYaw_ = player.angle;
+    brassPitch_ = player.pitch;
+    brass_.spawn(port.kind, from.x, from.y, from.z, dir.x, dir.y, dir.z, port.speed, r1, r2, std::fmod(r1 * 7.31 + r2 * 3.7, 1.0));
+}
+
 void Game::updateBolt(double dt) {
     if (!boltCycling()) {
         boltT = 0;
@@ -3869,11 +3884,8 @@ void Game::updateBolt(double dt) {
     if (boltStage == 1 && u > 0.42) {
         boltStage = 2;
         playLocal(sfx.shotgunPump, 0.5, 1.3);  // drawn back: the spent case comes out
-        shellT = 0;
-        shellX = player.weapon == 0 ? WIDTH - 300 : 700;
-        shellY = player.weapon == 0 ? HEIGHT - 120 : HEIGHT - 110;
-        shellVX = 220 + rand.nextDouble() * 120;
-        shellVY = -300 - rand.nextDouble() * 120;
+        const double r1 = rand.nextDouble(), r2 = rand.nextDouble();
+        ejectCase(r1, r2);
     }
     if (boltStage == 2 && u > 0.72) {
         boltStage = 3;
@@ -3968,6 +3980,7 @@ void Game::updateViewmodel(double dt) {
         if (!pumpSoundDone && pumpT < wdef().fireDelay * 0.55) {
             pumpSoundDone = true;
             playLocal(sfx.shotgunPump, 0.7);
+            ejectCase(fxRand.nextDouble(), fxRand.nextDouble());   // the spent shell comes out with the pump
         }
     }
     throwT = std::max(0.0, throwT - dt);
@@ -3997,13 +4010,10 @@ void Game::updateViewmodel(double dt) {
     }
     player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch));
     slideKick = std::max(0.0, slideKick - dt * 5);
-    if (shellT < 2) {
-        shellT += dt;
-        shellX += shellVX * dt;
-        shellY += shellVY * dt;
-        shellVY += 1500 * dt;
-        shellVX *= std::max(0.0, 1 - dt * 1.5);
-    }
+    // The cases in the air fall, and swing against the camera's turn so they stay put in the world.
+    brass_.step(dt, player.pitch, normAng(player.angle - brassYaw_), player.pitch - brassPitch_);
+    brassYaw_ = player.angle;
+    brassPitch_ = player.pitch;
 
     double currentSpeed = std::hypot(velX, velY);
     {

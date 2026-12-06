@@ -654,6 +654,54 @@ TEST(spread_blooms_through_a_burst_and_rounds_cluster_in_the_middle) {
     CHECK(t.bloomRef() < 0.1);
 }
 
+// #152: spent cases come from the held gun's ejection port, several in the air at once in automatic fire, thrown
+// each gun's own way; a revolver keeps its cases; the pump throws the shotgun's shell; the cases stay put in the
+// world when the camera turns.
+TEST(spent_cases_fly_from_the_ejection_port_several_at_once) {
+    GameTest t(0, 1);
+    auto fire = [&](int weapon, int shots) {
+        t.brass().clear();
+        t.me().slotWeapon[t.me().weapon] = weapon;
+        for (int i = 0; i < shots; ++i) {
+            t.me().mag[t.me().weapon] = 20;
+            t.shoot();
+        }
+    };
+    t.setAds(0);
+    fire(loadout::M4, 5);
+    CHECK(t.brass().alive() == 5);
+    const brass::Case hip = t.brass().cases[0];
+    CHECK(hip.kind == brass::Kind::Rifle && hip.x > 0 && hip.z > 0.1);   // right of the eye, in front of it
+    CHECK(hip.vx > 1 && hip.vy > 0);                                       // out to the right and up
+    t.setAds(1);
+    fire(loadout::M4, 1);
+    const brass::Case aimed = t.brass().cases[0];
+    CHECK(std::hypot(aimed.x - hip.x, aimed.y - hip.y) > 0.03);   // the port moves with the gun
+    t.setAds(0);
+    fire(loadout::P90, 1);
+    CHECK(t.brass().alive() == 1 && t.brass().cases[0].kind == brass::Kind::Pistol && t.brass().cases[0].vy < -0.5);
+    fire(loadout::AUG, 1);
+    CHECK(t.brass().cases[0].z < hip.z);   // a bullpup's port is back by the cheek
+    fire(loadout::REVOLVER, 3);
+    CHECK(t.brass().alive() == 0);
+    fire(loadout::SHOTGUN, 1);
+    CHECK(t.brass().alive() == 0);   // the shell stays in until the pump
+    t.run(0.5);
+    CHECK(t.brass().alive() == 1 && t.brass().cases[0].kind == brass::Kind::Shell);
+
+    // In flight: they fall, and a turn of the view to the right swings them left.
+    brass::Pool pool;
+    pool.spawn(brass::Kind::Rifle, 0, 0, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    pool.step(0.1, 0, 0, 0);
+    CHECK(pool.cases[0].vy < -0.5 && std::fabs(pool.cases[0].x) < 0.05);
+    pool.step(0.01, 0, 0.2, 0);
+    CHECK(pool.cases[0].x < -0.15);
+    pool.step(bal::BRASS_LIFE, 0, 0, 0);
+    CHECK(pool.alive() == 0);
+    for (int i = 0; i < bal::BRASS_POOL + 3; ++i) pool.spawn(brass::Kind::Rifle, 0, 0, 1, 1, 0, 0, 3, 0.5, 0.5, 0.5);
+    CHECK(pool.alive() == bal::BRASS_POOL);   // full: the oldest makes way
+}
+
 // A tactical reload keeps the chambered round (30+1) and is quicker; from empty it is slower and ends at 30; an
 // open-bolt belt gun never goes over its belt (#138).
 TEST(a_tactical_reload_keeps_a_round_chambered_and_is_quicker_than_from_empty) {
