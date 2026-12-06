@@ -19,7 +19,7 @@ class Game;
 
 enum class MenuAction {
     None, Play, Quit, Resume, Restart, MainMenu, Loadout, SelectionChanged, ProfileChanged,
-    Settings, SettingsChanged, Back, NextMap
+    Settings, SettingsChanged, Back, NextMap, NewMap
 };
 
 // One frame of menu input, read from the keyboard and mouse by the menus and filled in by hand in tests.

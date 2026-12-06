@@ -420,7 +420,10 @@ public:
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
     void meleeKey();           // Z: swing the melee weapon
     void toggleBigMap();
-    void regenerateMap();
+    void regenerateMap();   // pause NEW MAP: a fresh level of the chosen layout (random stays random)
+    // Pause RESTART MAP and debrief RETRY: the level in play built again from the same draws, so the same map, sky
+    // and garrison (#76).
+    void restartMap();
     void cycleFireMode();
     void toggleCamera();
     void kickDoor();
@@ -2046,6 +2049,8 @@ private:
     prog::MissionStats mission_;   // this mission's money and experience by source (reset in loadLevel)
     double endT_ = 0;              // seconds since the mission was won or the player died
     int playedLayout_ = 0;
+    Rng levelRand_;            // `rand` as it stood when the level in play was built (restartMap builds it again)
+    int levelLayoutArg_ = -1;  // the layout asked of that build (-1: random, resolved from levelRand_)
     double bannerT = 0;              // seconds left showing a stage / mission banner
     std::string banner;
     std::string bannerRadio;   // the same news as a radio call (REALISTIC HUD: no money, no markers)

@@ -2416,8 +2416,8 @@ void ConfirmPrompt::draw(Canvas& g) const {
 
 namespace {
 
-constexpr int kPauseCount = 6;
-const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "LOADOUT", "SETTINGS", "MAIN MENU", "QUIT"};
+constexpr int kPauseCount = 7;
+const char* const kPauseItems[kPauseCount] = {"RESUME", "RESTART MAP", "NEW MAP", "LOADOUT", "SETTINGS", "MAIN MENU", "QUIT"};
 constexpr int kPauseItemY = 270;
 constexpr int kPauseStep = 56;
 
@@ -2447,7 +2447,7 @@ MenuAction PauseMenu::update() {
 }
 
 MenuAction PauseMenu::step(const MenuInput& in) {
-    static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::Loadout,
+    static const MenuAction kActions[kPauseCount] = {MenuAction::Resume, MenuAction::Restart, MenuAction::NewMap, MenuAction::Loadout,
                                                      MenuAction::Settings, MenuAction::MainMenu, MenuAction::Quit};
     if (prompt_.isOpen()) {
         if (prompt_.step(in) == ConfirmPrompt::Answer::Confirmed) {
@@ -2476,7 +2476,10 @@ MenuAction PauseMenu::step(const MenuInput& in) {
         const MenuAction chosen = kActions[hover_];
         switch (chosen) {
             case MenuAction::Restart:
-                prompt_.open("RESTART THE MAP?", "Progress in this mission will be lost.");
+                prompt_.open("RESTART THE MAP?", "The same map from the start. Progress will be lost.");
+                break;
+            case MenuAction::NewMap:
+                prompt_.open("START A NEW MAP?", "A fresh map. Progress in this mission will be lost.");
                 break;
             case MenuAction::Loadout:
                 prompt_.open("LEAVE THE MISSION?", "Changing loadout starts a new map. Progress will be lost.");

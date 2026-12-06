@@ -117,7 +117,11 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
         } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
             game_.saveProfile();
             const int n = MapGenerator::kLayoutCount;
-            game_.replayLayout(a == MenuAction::Restart ? game_.playedLayout() : (game_.playedLayout() + 1) % n);
+            if (a == MenuAction::Restart) {
+                game_.restartMap();   // RETRY: the same map again (#76)
+            } else {
+                game_.replayLayout((game_.playedLayout() + 1) % n);
+            }
             screen_ = Screen::Playing;
         }
         return true;
@@ -149,9 +153,13 @@ bool GameUi::update(InputFrame frame, const WindowSize& size) {
         screen_ = Screen::Settings;
     }
     if (action == MenuAction::Resume) screen_ = Screen::Playing;
-    if (action == MenuAction::Restart) {
+    if (action == MenuAction::Restart || action == MenuAction::NewMap) {
         game_.saveProfile();
-        game_.regenerateMap();
+        if (action == MenuAction::Restart) {
+            game_.restartMap();
+        } else {
+            game_.regenerateMap();
+        }
         screen_ = Screen::Playing;
     }
     if (action == MenuAction::MainMenu || action == MenuAction::Loadout) {

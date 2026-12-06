@@ -38,6 +38,8 @@ Game::Game(Audio& audio_, const std::string& assetsDir_, const GameOptions& opti
 }
 
 void Game::loadLevel(int layout) {
+    levelRand_ = rand;   // (restartMap rebuilds this level from here)
+    levelLayoutArg_ = layout;
     MapLayout level = MapGenerator::generate(rand, layout);
     freshLevel_ = true;
     levelPlayed_ = false;
@@ -289,10 +291,17 @@ void Game::placePlayerAtSpawn(const Vec2& preferred) {
     player.pitch = 0;
 }
 
-// Pause menu RESTART (no key): throw away the level and build a fresh random one.
+// Pause menu NEW MAP: throw away the level and build a fresh one of the chosen layout (random stays random).
 void Game::regenerateMap() {
     loadLevel(options.layout);
     shootMsg("NEW MAP: " + mapName);
+}
+
+// Pause menu RESTART MAP, debrief RETRY: the same draws build the same map, sky and garrison again (#76).
+void Game::restartMap() {
+    rand = levelRand_;
+    loadLevel(levelLayoutArg_);
+    shootMsg("RESTART: " + mapName);
 }
 
 // ============================================================

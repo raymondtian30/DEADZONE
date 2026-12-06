@@ -16845,6 +16845,43 @@ TEST(retry_and_next_map_do_not_pin_the_random_map_choice) {
     CHECK(t.game.chosenLayout() == -1);   // pause RESTART and later rounds still roll a random layout
 }
 
+// RESTART MAP / RETRY build the level in play again from the same draws; NEW MAP builds a fresh one (#76).
+TEST(restart_map_builds_the_same_level_and_new_map_a_different_one) {
+    for (const int layout : {-1, 1}) {
+        GameTest t(layout, 7, true);
+        auto snapshot = [&t]() {
+            std::vector<double> v;
+            v.push_back(t.game.playedLayout());
+            v.push_back(t.envResolved().time);
+            v.push_back(t.envResolved().weather);
+            for (const IRect& w : t.walls()) {
+                v.insert(v.end(), {double(w.x), double(w.y), double(w.width), double(w.height)});
+            }
+            for (const Enemy& e : t.enemies()) {
+                v.insert(v.end(), {e.x, e.y});
+            }
+            v.push_back(t.player().x);
+            v.push_back(t.player().y);
+            return v;
+        };
+        const std::vector<double> first = snapshot();
+        CHECK(!t.enemies().empty());
+        t.run(2.0);   // play a little: the random stream moves on
+        t.game.restartMap();
+        CHECK(snapshot() == first);
+        CHECK(t.game.chosenLayout() == layout);   // a random choice stays random
+        t.game.restartMap();
+        CHECK(snapshot() == first);
+        t.game.regenerateMap();
+        CHECK(snapshot() != first);
+        // RESTART after NEW MAP restarts the new map.
+        const std::vector<double> second = snapshot();
+        t.run(1.0);
+        t.game.restartMap();
+        CHECK(snapshot() == second);
+    }
+}
+
 // ---- one seed, one game: sound and gore never move the gameplay random stream (#220) ----
 
 namespace {

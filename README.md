@@ -54,6 +54,7 @@ The game opens on a start menu with four tabs (Tab or 1 / 2 / 3 / 4):
 - **Character:** pick a uniform, buy and wear helmets, and buy night-vision goggles.
 - **Gunsmith:** buy attachments and scopes and fit them to any gun (see below). The gun lists in the Loadout and the Gunsmith scroll with the mouse wheel when there are more guns than fit (a slim gold bar beside each list shows where you are; the YOUR KIT summary sits under the middle panel, clear of the lists) (Up / Down in the Gunsmith keeps the picked gun in view).
 
+Press **Deploy** to start. **Esc** in game opens the pause menu (resume / restart map / new map / change loadout / settings / main menu / quit). **Restart map** plays the same map again from the start (same layout, buildings, sky and soldiers); **new map** builds a fresh one (a random map choice stays random). Restart, new map, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
 Press **Deploy** to start. **Esc** in game opens the pause menu, and so does switching away from the window (alt-tab, Cmd-Tab or minimising): the mission waits there, with the mouse free, until you choose RESUME (resume / restart map / change loadout / settings / main menu / quit). Restart, loadout, main menu and quit ask "are you sure?" first (CANCEL is focused, Esc cancels). On the start menu Esc and QUIT ask before closing the game, and Enter / Space deploy only from the map and loadout tabs.
 
 Screenshot and testing flags skip the menu:
@@ -110,7 +111,7 @@ Every key and mouse button below can be rebound in Settings > KEYBINDS (click a 
 | L | Radio: once the last section is clear, call the extraction helicopter (see Stages). It lands on the extraction point after a delay and waits there for a while; you must be at the landing zone when it is down |
 | K | Wrist compass: raise or lower your left wrist. The card turns under a fixed lubber line, swinging past a fast turn and settling in about a second. North is red, and the marks glow faintly in the dark or through night vision. North is up the map, as on the GPS. Firing, aiming or reloading lowers it |
 | Z (hold) | Under-door mirror: crouch facing a closed door within reach and hold Z. A mirror slides under it (about a second, a bar shows the progress), then each soldier in a 45 degree cone up to about 9 m past the door, in view of the floor-level mirror, is marked with an amber diamond and his distance for four seconds after the mirror last saw him (the marks show in both HUD modes). It is silent, leaves the door shut, and the soldiers never notice it. Low cover blocks the view. Standing up, letting go or turning from the door pulls it back |
-| Esc | Pause menu (resume, **restart map**, loadout, settings, main menu). Switching or restarting the map is only done from here (there is no new-map key) |
+| Esc | Pause menu (resume, **restart map** (the same map again), **new map**, loadout, settings, main menu). Switching or restarting the map is only done from here (there is no new-map key) |
 
 Door prompts display your current open and kick bindings.
 
@@ -425,7 +426,7 @@ About two seconds after **MISSION COMPLETE**, or a moment after you are killed, 
 
 The Map tab offers Recruit, Regular, Veteran and Realism. Difficulty scales garrison size, enemy damage, reaction, accuracy and hearing. Mission earnings pay 0.75×, 1×, 1.5× and 2× respectively. The debrief shows your difficulty and fastest extraction for that map and level.
 
-**CONTINUE** goes to the main menu, **RETRY** builds a fresh map of the same layout and **NEXT MAP** moves on to the next layout. Esc continues.
+**CONTINUE** goes to the main menu, **RETRY** plays the same map again from the start (same buildings, sky and soldiers) and **NEXT MAP** moves on to the next layout. Esc continues.
 
 The classic HUD reserves room for reload progress so the noise meter stays in place.
 
@@ -692,7 +693,7 @@ assets/                   # Textures and sounds
 
 Only `main.cpp`, `audio/`, `gfx/` and `ui/` include raylib. The simulation itself is platform-independent.
 
-version 12.40.8
+version 12.40.9
 
 **First-person gloves:** rifle hands have rounded palms and articulated fingers, raised knuckle pads, and fine material grain; sleeves have small folds instead of a perfectly plain cylinder. The tan glove option can be previewed in a screenshot with `--gloves 1` (0 black, 2 grey, 3 OD green).
 

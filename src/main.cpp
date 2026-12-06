@@ -332,7 +332,11 @@ int main(int argc, char** argv) {
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
                         game.saveProfile();
                         const int n = MapGenerator::kLayoutCount;
-                        game.replayLayout(a == MenuAction::Restart ? game.playedLayout() : (game.playedLayout() + 1) % n);
+                        if (a == MenuAction::Restart) {
+                            game.restartMap();   // RETRY: the same map again (#76)
+                        } else {
+                            game.replayLayout((game.playedLayout() + 1) % n);
+                        }
                         enterPlay();
                     }
                     break;
@@ -353,9 +357,13 @@ int main(int argc, char** argv) {
                     MenuAction a = scripted ? MenuAction::None : pauseMenu.update();
                     if (a == MenuAction::Resume) {
                         enterPlay();
-                    } else if (a == MenuAction::Restart) {
+                    } else if (a == MenuAction::Restart || a == MenuAction::NewMap) {
                         game.saveProfile();
-                        game.regenerateMap();
+                        if (a == MenuAction::Restart) {
+                            game.restartMap();
+                        } else {
+                            game.regenerateMap();
+                        }
                         enterPlay();
                     } else if (a == MenuAction::Loadout) {
                         mainMenu.openTab(1);
