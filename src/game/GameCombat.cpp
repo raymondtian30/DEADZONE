@@ -439,7 +439,7 @@ void Game::shootOne() {
         // swept from here, so glass a hand's width in front is met at its face (8 units on it started inside the wall,
         // and up against a window at an angle the glass was looked for on the frame).
         Bullet bullet(bx0, by0, angle);
-        bullet.damage = wd.damage * (suppressedNow() ? 0.85 : 1.0);
+        bullet.damage = wd.damage * (suppressedNow() ? bal::SUPPRESSOR_DAMAGE : 1.0);
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
         if (pellet == 0) {

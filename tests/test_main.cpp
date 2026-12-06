@@ -38,6 +38,7 @@
 #include "core/Ragdoll.h"
 #include "core/Inventory.h"
 #include "core/Pack.h"
+#include "core/SmithStats.h"
 #include "core/StatusPalette.h"
 #include "core/TextFit.h"
 #include "core/Settings.h"
@@ -5067,6 +5068,43 @@ TEST(attachment_rules_fit_the_right_guns) {
     CHECK(!attach::fits(SHOTGUN, attach::EXTENDED_MAG) && !attach::fits(REVOLVER, attach::EXTENDED_MAG));
     CHECK(!attach::fits(M9, attach::ACOG));               // too small to carry a combat scope
     CHECK(!attach::fits(M4, attach::NONE) && !attach::fits(M4, attach::COUNT));
+}
+
+TEST(gunsmith_preview_matches_the_part_fitted) {
+    using namespace loadout;
+    attach::Fit fit;
+    fit[attach::MUZZLE] = attach::COMPENSATOR;
+    // A foregrip under the rail, previewed: the same gun as fitting it by hand.
+    bool room = false;
+    const attach::Fit prev = smith::withPart(M4, fit, attach::GRIP, attach::VERTICAL_GRIP, attach::SIDE_BOTTOM, &room);
+    CHECK(room);
+    attach::Fit hand = fit;
+    hand[attach::GRIP] = attach::VERTICAL_GRIP;
+    CHECK(hand.place(M4, attach::GRIP, attach::SIDE_BOTTOM));
+    hand.clampMounts(M4);
+    const WeaponDef a = attach::effective(M4, prev), b = attach::effective(M4, hand);
+    CHECK(a.recoil == b.recoil && a.adsSpeed == b.adsSpeed && a.spread == b.spread && a.moveSpeed == b.moveSpeed);
+    CHECK(fit[attach::GRIP] == attach::NONE);   // the fit itself is untouched
+    // The bars move the right way: the grip steadies the gun, the compensator coming off loosens it.
+    CHECK(smith::bars(M4, prev).v[smith::CONTROL] > smith::bars(M4, fit).v[smith::CONTROL]);
+    const attach::Fit bare = smith::withPart(M4, fit, attach::MUZZLE, attach::NONE, -1);
+    CHECK(bare[attach::MUZZLE] == attach::NONE);
+    CHECK(smith::bars(M4, bare).v[smith::CONTROL] < smith::bars(M4, fit).v[smith::CONTROL]);
+    // A suppressor is judged as the shot leaves it: much quieter, a little softer and wilder.
+    const attach::Fit can = smith::withPart(M4, fit, attach::MUZZLE, attach::SUPPRESSOR, -1);
+    const smith::Bars sb = smith::bars(M4, can), fb = smith::bars(M4, fit);
+    CHECK(sb.v[smith::STEALTH] > fb.v[smith::STEALTH] + 0.5);
+    CHECK(sb.v[smith::DAMAGE] < fb.v[smith::DAMAGE]);
+    // Its pros and cons: the report goes down (good), the damage down (bad).
+    bool quieter = false, softer = false;
+    for (const smith::Change& c : smith::changes(smith::handled(M4, fit), smith::handled(M4, can))) {
+        quieter = quieter || (c.label == "REPORT" && c.good > 0);
+        softer = softer || (c.label == "DAMAGE" && c.good < 0);
+    }
+    CHECK(quieter && softer);
+    // The stock gun shows no changes and its bars are the menu's.
+    CHECK(smith::changes(smith::handled(M4, attach::Fit{}), smith::handled(M4, attach::Fit{})).empty());
+    CHECK(std::fabs(smith::bars(M4, attach::Fit{}).v[smith::ACCURACY] - def(M4).sAccuracy) < 1e-9);
 }
 
 TEST(attachments_change_how_the_gun_handles) {
