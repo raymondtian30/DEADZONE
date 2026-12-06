@@ -606,6 +606,10 @@ inline constexpr double HELI_WRECK_DAMAGE = 120;
 inline constexpr double EXTRACT_DELAY = 25;         // seconds from the radio call to the bird coming in
 inline constexpr double EXTRACT_LZ_RADIUS = 220;    // you must stand this close to the landing zone, with it on the ground
 inline constexpr double EXTRACT_WAIT = 50;          // seconds it waits on the ground before it gives up and leaves
+// Extracting takes a moment (#89): stay at the extraction (the bird on the ground) this long. Leaving starts it over;
+// a hit holds it for EXTRACT_HURT_PAUSE.
+inline constexpr double EXTRACT_HOLD = 3.0;
+inline constexpr double EXTRACT_HURT_PAUSE = 0.6;
 inline constexpr double NOISE_EXTRACT_HELI = 122;   // the rotor, heard at the landing zone from the call-in on (dB)
 inline constexpr double EXTRACT_NOISE_EVERY = 1.0;  // seconds between the noise events it makes
 inline constexpr double HELI_WRECK_BURN = 40;      // seconds the wreck burns

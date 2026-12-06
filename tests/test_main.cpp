@@ -7605,7 +7605,7 @@ TEST(intel_pays_only_when_you_extract_and_only_once) {
     t.run(0.3);
     const Vec2 ex = t.extraction();
     t.placePlayer(ex.x, ex.y, 0);
-    t.run(0.3);
+    t.run(bal::EXTRACT_HOLD + 0.3);   // (extracting takes a moment, #89)
     CHECK(t.missionDone());
     CHECK(t.objectiveMoney() == bal::OBJ_INTEL_REWARD);
     CHECK(t.objectivesDoneCount() == 1);
@@ -7668,7 +7668,7 @@ TEST(clearing_a_stage_opens_its_gate_pays_out_and_the_last_one_leads_to_extracti
     const Vec2 ex = t.extraction();
     CHECK(t.onMainFloorArea(ex.x, ex.y));                               // and the extraction point can be walked to
     t.placePlayer(ex.x, ex.y, 0);
-    t.run(0.3);
+    t.run(bal::EXTRACT_HOLD + 0.3);   // (extracting takes a moment, #89)
     CHECK(t.missionDone());
     const int gradeBonus = t.game.missionStats().money[prog::MONEY_GRADE];   // S or A pays on top
     CHECK(t.money() + t.pot() == money0 + 150 + 300 + 450 + 500 + gradeBonus);
@@ -17096,7 +17096,7 @@ TEST(the_mission_counts_money_and_experience_by_source_and_the_debrief_follows) 
     }
     const Vec2 ex = t.extraction();
     t.placePlayer(ex.x, ex.y, 0);
-    t.run(0.3);
+    t.run(bal::EXTRACT_HOLD + 0.3);   // (extracting takes a moment, #89)
     CHECK(t.missionDone());
     const prog::MissionStats& m = t.game.missionStats();
     CHECK_MSG(m.moneyTotal() == t.money() - money0, "counted %d, profile gained %d", m.moneyTotal(), t.money() - money0);
@@ -17169,7 +17169,7 @@ TEST(extraction_fixes_the_grade_and_pays_its_bonus_in_the_money_breakdown) {
     }
     const Vec2 ex = t.extraction();
     t.placePlayer(ex.x, ex.y, 0);
-    t.run(0.3);
+    t.run(bal::EXTRACT_HOLD + 0.3);   // (extracting takes a moment, #89)
     CHECK(t.missionDone());
     const prog::MissionStats& m = t.game.missionStats();
     CHECK(m.graded);
@@ -17913,6 +17913,26 @@ TEST(breach_charges_are_saved_in_the_profile_kit) {
     Profile back;
     CHECK(back.load(path) && back.kit.utils[UTIL_BREACH] == 2);
     std::remove(path.c_str());
+}
+
+// Extracting takes a moment (#89): stay at the point EXTRACT_HOLD; stepping away starts it over.
+TEST(extraction_takes_a_moment_at_the_point_and_leaving_starts_it_over) {
+    GameTest t(7, 2, true);
+    t.clearEnemies();
+    t.killStage(0); t.killStage(1); t.killStage(2);
+    t.run(0.3);
+    const Vec2 ex = t.extraction();
+    t.placePlayer(ex.x, ex.y, 0);
+    t.run(bal::EXTRACT_HOLD - 0.6);
+    CHECK(!t.missionDone());
+    CHECK(t.game.objectiveText().rfind("EXTRACTING", 0) == 0);
+    t.placePlayer(ex.x + 1200, ex.y, 0);   // away: it starts over
+    t.run(0.2);
+    t.placePlayer(ex.x, ex.y, 0);
+    t.run(bal::EXTRACT_HOLD - 0.6);
+    CHECK(!t.missionDone());
+    t.run(1.0);
+    CHECK(t.missionDone());
 }
 
 // ---- the called extraction helicopter ----

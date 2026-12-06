@@ -174,8 +174,14 @@ void Game::updateStages(double dt) {
             completeStage(static_cast<int>(i));
         }
     }
-    if (!missionDone && currentStage() >= static_cast<int>(stages.size()) && curLevel == 0
-        && player.health > 0 && extractionReached()) {
+    const bool atExtraction = !missionDone && currentStage() >= static_cast<int>(stages.size()) && curLevel == 0
+        && player.health > 0 && extractionReached();
+    if (!atExtraction) {
+        boardT_ = 0;   // stepping out starts it over
+    } else if (sinceHurt >= bal::EXTRACT_HURT_PAUSE) {
+        boardT_ += dt;   // (a hit holds it a moment)
+    }
+    if (atExtraction && boardT_ >= bal::EXTRACT_HOLD) {
         missionDone = true;
         bankIntel();
         const int reward = 500;
@@ -217,6 +223,8 @@ std::string Game::objectiveText() const {
     std::string text;
     if (missionDone) {
         text = "MISSION COMPLETE";
+    } else if (boardT_ > 0) {
+        text = "EXTRACTING   " + std::to_string(static_cast<int>(std::ceil(bal::EXTRACT_HOLD - boardT_))) + " s   STAY HERE";
     } else if (cur >= static_cast<int>(stages.size())) {
         const int d = static_cast<int>(std::hypot(player.x - extraction.x, player.y - extraction.y) / 43.0);
         if (curLevel != 0) {

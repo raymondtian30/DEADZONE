@@ -97,6 +97,7 @@ void Game::resetRound() {
     resetHeli();
     extract_ = Extract::Idle;
     extractT_ = extractNoiseT_ = 0;
+    boardT_ = 0;
     resetAlert();
     inspectT = -1;
     ammoCheckT = -1;
