@@ -87,6 +87,7 @@ void Game::loadSounds() {
     sfx.nvg = optional("sounds/nvg_toggle", 1);
     sfx.medkit = optional("sounds/medkit", 1);
     sfx.stageClear = optional("sounds/stage_clear", 1);
+    sfx.playerImpacts = many("player_impact_", 3, 4);
     sfx.pain = many("pain_", 4, 2);
     sfx.death = many("death_", 2, 2);
     // The first enemy reload is the player's own recording (assets/gun-reload.wav).
@@ -264,7 +265,11 @@ double Game::hitSoundPitch(bool head, double jitter01) {
 }
 
 // The tick of a round landing on a soldier; a head hit is higher and louder (both HUD modes: realistic has no marker).
-void Game::hitSound(bool head) {
+void Game::hitSound(bool head, bool kill) {
+    if (kill) {
+        // A short low thump follows the contact tick, leaving a head hit recognisable.
+        audio.playTone(112, 78, 0.28, 48);
+    }
     hitMarkerHead = head;
     lastHitPitch = hitSoundPitch(head, fxRand.nextDouble());
     const SampleId id = pick(sfx.hit);

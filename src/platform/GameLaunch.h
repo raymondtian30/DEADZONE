@@ -32,6 +32,11 @@ inline bool worldStandsStill(Screen s, Screen settingsFrom) {
     return s == Screen::Paused || s == Screen::Inventory || s == Screen::Debrief
         || (s == Screen::Settings && settingsFrom == Screen::Paused);
 }
+// Play pauses when the window loses focus or is minimised (#83): alt-tab opens the pause menu and frees the cursor, and
+// the game waits there until RESUME, so the player does not come back to a fight that went on without them.
+inline bool pausesForFocus(Screen s, bool focused, bool minimized) {
+    return s == Screen::Playing && (!focused || minimized);
+}
 // Settings that change the game's picture (and so need it drawn again behind the menu).
 inline bool settingsChangePicture(const settings::Settings& a, const settings::Settings& b) {
     return a.lens != b.lens || a.hud != b.hud || a.colorblind != b.colorblind || a.gore != b.gore || a.flashColor != b.flashColor

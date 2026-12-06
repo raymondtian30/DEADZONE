@@ -563,9 +563,9 @@ void Game::strikeMelee() {
             e.stun = std::max(e.stun, md.stun);
             e.burstLeft = 0;
         }
-        hitSound();
         hitMarkerT = 0.22;
         hitMarkerKill = e.dead;
+        hitSound(false, hitMarkerKill);
         createHitParticles(e.x, e.y);
         hit = true;
     }
@@ -1232,7 +1232,6 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
                 continue;
             }
             const bool head = rel > 0.74;
-            hitSound(head);
             createHitParticles(walker.x, walker.y, hAt);   // (a body: no wall flash, #123)
             shotsHit++;
             hitMarkerT = 0.22;
@@ -1252,6 +1251,7 @@ bool Game::shootTransits(const Bullet& bullet, const std::vector<BulletLeg>& leg
                 killEnemy(enemies.back(), head);
                 hitMarkerKill = true;
             }
+            hitSound(head, hitMarkerKill);
             return true;
         }
     }
@@ -1293,7 +1293,18 @@ void Game::leaveStreak(const Bullet& b) {
     s.h = b.height01;
     s.angle = b.angle;
     s.len = streakLength(b, s.x, s.y, s.fromGun);
-    s.tailH = s.fromGun ? b.oh : b.height01 - b.vVel * (s.len / std::max(1.0, b.speed));
+    if (s.fromGun) {
+        s.tailH = b.oh;
+    } else {
+        const double t = s.len / std::max(1.0, b.speed);
+        const double avg_vVel = b.vVel + 0.5 * cfg::BULLET_DROP * t;
+        s.tailH = b.height01 - avg_vVel * t;
+        const double tailFlown = flown - back - s.len;
+        if (tailFlown < b.convDist) {
+            const double vConv_t = std::min(t, (b.convDist - tailFlown) / std::max(1.0, b.speed));
+            s.tailH -= b.vConv * vConv_t;
+        }
+    }
     s.alpha = b.trail;
     if (s.len > 4) {
         spentStreaks.push_back(s);
@@ -1335,6 +1346,7 @@ void Game::advance(double frameTime) {
 }
 
 void Game::updateGame(double dt) {
+    if (!levelPlayed_) playLocal(pick(sfx.radioStatic), 0.4);
     levelPlayed_ = true;
     const double frameDt = frameTime_ >= 0 ? frameTime_ : dt;   // the rendered frame's time (advance sub-steps it)
     lastDt_ = frameDt;
@@ -3187,9 +3199,9 @@ void Game::updateProjectiles(double dt) {
                 const double rh = sky0 + (bullet.skyH - sky0) * rAlong;
                 if (rh > 1.05 || los(bullet.px, bullet.py, rx, ry, std::max(0.05, std::min(0.95, rh)))) {
                     const bool head = rZ > 0.85;
-                    hitSound(head);
                     createHitParticles(rx, ry, rh);   // (no wall flash or ring on a body, #123)
                     hitMarkerKill = damageRoper(static_cast<size_t>(roper), bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), head);
+                    hitSound(head, hitMarkerKill);
                     hitMarkerT = 0.22;
                     shotsHit++;
                     continue;
@@ -3200,9 +3212,9 @@ void Game::updateProjectiles(double dt) {
             const double hz = sky0 + (bullet.skyH - sky0) * std::max(0.0, along);
             if (along >= 0 && (hz > 1.05 || los(bullet.px, bullet.py, hx, hy, std::max(0.05, std::min(0.95, hz))))) {
                 damageHeli(bullet.damage);
-                hitSound();
                 hitMarkerT = 0.22;
                 hitMarkerKill = !heli_.flying();
+                hitSound(false, hitMarkerKill);
                 shotsHit++;
                 Particle spark(hx, hy, (rand.nextDouble() - 0.5) * 120, (rand.nextDouble() - 0.5) * 120, 0.25,
                                RGBA(255, 220, 150), 3);
@@ -3337,12 +3349,12 @@ void Game::updateProjectiles(double dt) {
                         && lineHits(probe, enemy)
                         && bulletHitsEnemyY(bulletScreenY, enemyDistance, -ez, tall)) {
                     const bool head = headshotY(bulletScreenY, enemyDistance, -ez, tall);
-                    hitSound(head);
                     createHitParticles(enemy.x, enemy.y, hAt);   // (no wall flash or ring on a body, #123)
                     damageEnemy(enemy, bullet.damage * (head ? bal::HEADSHOT_MULT : 1.0), player.x, player.y, head);
                     shotsHit++;
                     hitMarkerT = 0.22;
                     hitMarkerKill = enemy.dead;
+                    hitSound(head, hitMarkerKill);
                     hit = true;
                     break;
                 }
