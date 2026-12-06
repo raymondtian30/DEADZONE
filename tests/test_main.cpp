@@ -38,6 +38,8 @@
 #include "core/Ragdoll.h"
 #include "core/Inventory.h"
 #include "core/Pack.h"
+#include "core/UiEase.h"
+#include "core/SmithStats.h"
 #include "core/StatusPalette.h"
 #include "core/TextFit.h"
 #include "core/Settings.h"
@@ -700,8 +702,173 @@ TEST(spread_blooms_through_a_burst_and_rounds_cluster_in_the_middle) {
     CHECK(t.bloomRef() < 0.1);
 }
 
+// #162: the muzzle flash takes its shape from the muzzle device, is built in 3D at the muzzle (smaller on screen when
+// the muzzle is further from the eye), turns and sizes itself per shot, and lights the gun for its frame.
+TEST(muzzle_flash_follows_the_muzzle_device_and_is_sized_in_3d) {
+    using muzzleflash::Shape;
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::NONE, false) == Shape::Star);       // stock hider
+    CHECK(muzzleflash::shapeFor(loadout::AK, attach::NONE, false) == Shape::SideJets);   // AK brake
+    CHECK(muzzleflash::shapeFor(loadout::SHOTGUN, attach::NONE, false) == Shape::Round);
+    CHECK(muzzleflash::shapeFor(loadout::LMG, attach::NONE, false) == Shape::Long);
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::MUZZLE_BRAKE, false) == Shape::SideJets);
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::COMPENSATOR, false) == Shape::Vented);
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::LINEAR_COMP, false) == Shape::Forward);
+    CHECK(muzzleflash::shapeFor(loadout::AK, attach::FLASH_HIDER, false) == Shape::Star);
+    CHECK(muzzleflash::shapeFor(loadout::M4, attach::FLASH_HIDER, true) == Shape::Puff);
+    CHECK(muzzleflash::lightBoost(Shape::Puff) == 0 && muzzleflash::lightBoost(Shape::Round) > muzzleflash::lightBoost(Shape::Star));
+
+    // The shapes differ: a brake's flash reaches out sideways, a linear comp's forward, a suppressor's barely at all.
+    auto extent = [](Shape s, m3::V3 axis) {
+        std::vector<muzzleflash::Vert> v;
+        muzzleflash::build(s, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0, 1, 1, v);
+        double e = 0;
+        for (const auto& p : v) e = std::max(e, std::fabs(m3::dot(p.p - m3::V3{0, 0, 1}, axis)));
+        return e;
+    };
+    const m3::V3 side{1, 0, 0}, ahead{0, 0, 1};
+    CHECK(extent(Shape::SideJets, side) > extent(Shape::Star, side) * 1.5);
+    CHECK(extent(Shape::Forward, ahead) > extent(Shape::SideJets, ahead) * 1.5);
+    CHECK(extent(Shape::Puff, side) < extent(Shape::Round, side) * 0.6);
+    // A shot's own turn and scale change it.
+    std::vector<muzzleflash::Vert> a, b;
+    muzzleflash::build(Shape::Star, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0, 1, 1, a);
+    muzzleflash::build(Shape::Star, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, 0.7, 1.15, 1, b);
+    CHECK(a.size() == b.size() && std::fabs(a[1].p.x - b[1].p.x) > 1e-4);
+
+    // In the game: built at the muzzle, so its on-screen size follows the muzzle's distance from the eye.
+    GameTest t(0, 1);
+    t.me().slotWeapon[t.me().weapon] = loadout::M4;
+    t.fitMuzzle(attach::NONE);
+    t.setSuppressed(false);
+    CHECK(t.flashShape() == Shape::Star);
+    auto pixelSpan = [&](double ads) {
+        const auto tris = t.flashTris(ads);
+        const m3::Camera cam = t.viewCam();
+        double lo = 1e9, hi = -1e9, z = 0;
+        for (const auto& v : tris) {
+            const m3::V3 p = m3::project(v.p, cam);
+            lo = std::min(lo, p.x);
+            hi = std::max(hi, p.x);
+            z += v.p.z / tris.size();
+        }
+        return std::make_pair(hi - lo, z);
+    };
+    const auto hip = pixelSpan(0), aimed = pixelSpan(1);
+    CHECK(hip.first > 4 && aimed.first > 2);
+    CHECK((hip.second < aimed.second) == (hip.first > aimed.first));   // nearer the eye, bigger on screen
+    t.fitMuzzle(attach::MUZZLE_BRAKE);
+    CHECK(t.flashShape() == Shape::SideJets);
+    // The flash lights the gun for its frame.
+    t.setMuzzle(0);
+    const double dark = t.flashKeyLight();
+    t.setMuzzle(0.045);
+    CHECK(t.flashKeyLight() > dark + 0.2);
+    t.setMuzzle(0);
+}
+
+// #152: spent cases come from the held gun's ejection port, several in the air at once in automatic fire, thrown
+// each gun's own way; a revolver keeps its cases; the pump throws the shotgun's shell; the cases stay put in the
+// world when the camera turns.
+TEST(spent_cases_fly_from_the_ejection_port_several_at_once) {
+    GameTest t(0, 1);
+    auto fire = [&](int weapon, int shots) {
+        t.brass().clear();
+        t.me().slotWeapon[t.me().weapon] = weapon;
+        for (int i = 0; i < shots; ++i) {
+            t.me().mag[t.me().weapon] = 20;
+            t.shoot();
+        }
+    };
+    t.setAds(0);
+    fire(loadout::M4, 5);
+    CHECK(t.brass().alive() == 5);
+    const brass::Case hip = t.brass().cases[0];
+    CHECK(hip.kind == brass::Kind::Rifle && hip.x > 0 && hip.z > 0.1);   // right of the eye, in front of it
+    CHECK(hip.vx > 1 && hip.vy > 0);                                       // out to the right and up
+    t.setAds(1);
+    fire(loadout::M4, 1);
+    const brass::Case aimed = t.brass().cases[0];
+    CHECK(std::hypot(aimed.x - hip.x, aimed.y - hip.y) > 0.03);   // the port moves with the gun
+    t.setAds(0);
+    fire(loadout::P90, 1);
+    CHECK(t.brass().alive() == 1 && t.brass().cases[0].kind == brass::Kind::Pistol && t.brass().cases[0].vy < -0.5);
+    fire(loadout::AUG, 1);
+    CHECK(t.brass().cases[0].z < hip.z);   // a bullpup's port is back by the cheek
+    fire(loadout::REVOLVER, 3);
+    CHECK(t.brass().alive() == 0);
+    fire(loadout::SHOTGUN, 1);
+    CHECK(t.brass().alive() == 0);   // the shell stays in until the pump
+    t.run(0.5);
+    CHECK(t.brass().alive() == 1 && t.brass().cases[0].kind == brass::Kind::Shell);
+
+    // In flight: they fall, and a turn of the view to the right swings them left.
+    brass::Pool pool;
+    pool.spawn(brass::Kind::Rifle, 0, 0, 1, 0, 0, 1, 0.0001, 0.5, 0.5, 0.5);
+    pool.step(0.1, 0, 0, 0);
+    CHECK(pool.cases[0].vy < -0.5 && std::fabs(pool.cases[0].x) < 0.05);
+    pool.step(0.01, 0, 0.2, 0);
+    CHECK(pool.cases[0].x < -0.15);
+    pool.step(bal::BRASS_LIFE, 0, 0, 0);
+    CHECK(pool.alive() == 0);
+    for (int i = 0; i < bal::BRASS_POOL + 3; ++i) pool.spawn(brass::Kind::Rifle, 0, 0, 1, 1, 0, 0, 3, 0.5, 0.5, 0.5);
+    CHECK(pool.alive() == bal::BRASS_POOL);   // full: the oldest makes way
+}
+
 // A tactical reload keeps the chambered round (30+1) and is quicker; from empty it is slower and ends at 30; an
 // open-bolt belt gun never goes over its belt (#138).
+TEST(magazine_reload_sounds_follow_the_reload_and_only_an_empty_one_releases_the_bolt) {
+    constexpr int kOut = 1 << static_cast<int>(ReloadEvent::MagOut), kIn = 1 << static_cast<int>(ReloadEvent::MagIn);
+    constexpr int kBolt = 1 << static_cast<int>(ReloadEvent::BoltRelease);
+    // Steps the reload in fixed frames; returns the events played and checks they come in order, each at its share.
+    auto run = [](int weapon, int startMag, int& events, double& total) {
+        GameTest t(-1, 1, false, true);   // with sound: the recorded steps play
+        t.setMap({});
+        loadout::Loadout k;
+        k.primary = weapon;
+        t.applyKit(k);
+        t.select(0);
+        t.placePlayer(1000, 1800, 0);
+        t.me().mag[0] = startMag;
+        t.me().reserve[0] = 300;
+        t.reloadKey();
+        total = t.me().reloadTotal;
+        CHECK(t.reloadStage() == 0 && t.reloadEvents() == 0);
+        const double dt = 1.0 / 60;
+        bool ordered = true;
+        int last = 0;
+        while (t.me().reloading) {
+            const double share = (t.me().reloadT + dt) / total;
+            t.stepReload(dt);
+            const int now = t.reloadEvents();
+            if (now != last) {
+                // Mag out at about 0.18, mag in just before the seat at 0.84, the bolt at about 0.9.
+                if ((now & kOut) && !(last & kOut)) ordered = ordered && share >= bal::RELOAD_MAGOUT_AT && share < 0.3;
+                if ((now & kIn) && !(last & kIn)) ordered = ordered && (last & kOut) && share < bal::RELOAD_COMMIT && share > 0.6;
+                if ((now & kBolt) && !(last & kBolt)) ordered = ordered && (last & kIn) && share >= bal::RELOAD_BOLT_AT;
+                last = now;
+            }
+        }
+        CHECK(ordered);
+        events = last;
+    };
+    int tactical = 0, empty = 0, lmg = 0;
+    double tTac = 0, tEmpty = 0, tLmg = 0;
+    run(loadout::M4, 10, tactical, tTac);
+    run(loadout::M4, 0, empty, tEmpty);
+    run(loadout::LMG, 0, lmg, tLmg);
+    CHECK(tactical == (kOut | kIn));           // a round still chambered: no bolt release
+    CHECK(empty == (kOut | kIn | kBolt));      // from empty the bolt is let go
+    CHECK(lmg == (kOut | kIn | kBolt));
+    CHECK(tLmg > tTac);                        // the steps follow the longer reload, not a fixed clip
+    // The families and the sets they borrow.
+    CHECK(reloadFamilyFor(loadout::GunStyle::Carbine) == ReloadFamily::Rifle);
+    CHECK(reloadFamilyFor(loadout::GunStyle::Lmg) == ReloadFamily::Lmg);
+    CHECK(reloadFamilyFor(loadout::GunStyle::MachinePistol) == ReloadFamily::Pistol);
+    CHECK(reloadFamilyBase(ReloadFamily::Lmg) == ReloadFamily::Rifle);
+    CHECK(reloadFamilyBase(ReloadFamily::Smg) == ReloadFamily::Pistol);
+    CHECK(reloadFamilyPitch(ReloadFamily::Lmg) < 1.0);
+}
+
 TEST(a_tactical_reload_keeps_a_round_chambered_and_is_quicker_than_from_empty) {
     auto reload = [](int weapon, int startMag, double* took) {
         GameTest t;
@@ -5016,6 +5183,115 @@ TEST(attachment_rules_fit_the_right_guns) {
     CHECK(!attach::fits(M4, attach::NONE) && !attach::fits(M4, attach::COUNT));
 }
 
+TEST(classic_hud_pieces_dim_when_idle_and_wake_on_change) {
+    HudFade f;
+    CHECK(f.alpha(5, 0.0) == 1.0);
+    CHECK(f.alpha(5, bal::HUD_IDLE_AFTER - 0.01) == 1.0);               // still bright just before the wait is up
+    const double mid = f.alpha(5, bal::HUD_IDLE_AFTER + bal::HUD_IDLE_FADE / 2);
+    CHECK(mid < 1.0 && mid > bal::HUD_IDLE_ALPHA);                      // easing down, not snapped
+    CHECK(std::fabs(f.alpha(5, 100.0) - bal::HUD_IDLE_ALPHA) < 1e-9);   // settles at the idle opacity, no lower
+    CHECK(f.alpha(6, 100.1) == 1.0);                                    // a change brings it straight back
+    CHECK(f.alpha(6, 200.0) < 1.0);
+    CHECK(f.alpha(6, 200.1, true) == 1.0);                              // and so does a wake (an alarm)
+    CHECK(f.alpha(6, 200.2 + bal::HUD_IDLE_AFTER - 0.5) == 1.0);        // the wait starts again from the wake
+}
+
+TEST(pause_screen_carries_the_conditions_the_classic_hud_dropped) {
+    GameTest t;
+    const std::string c = t.game.conditionsText();
+    CHECK(c.find("ENEMY SIGHT") != std::string::npos && c.find("HEARING") != std::string::npos);
+}
+
+TEST(menu_easing_reaches_its_target_in_time_and_never_overshoots) {
+    // approach(): the whole way in the set time, never past the target, either direction.
+    double v = 0;
+    int frames = 0;
+    while (v < 1.0 && frames < 100) {
+        v = uiease::approach(v, 1.0, 1.0 / 60, bal::UI_HOVER_IN);
+        CHECK(v >= 0 && v <= 1.0);
+        ++frames;
+    }
+    CHECK(v == 1.0);
+    CHECK(frames <= static_cast<int>(std::ceil(bal::UI_HOVER_IN * 60)) + 1);
+    CHECK(uiease::approach(1.0, 0.0, 10.0, 0.2) == 0.0);       // a long frame lands on the target, not past it
+    CHECK(uiease::approach(0.3, 1.0, 0.0, 0.2) == 0.3);        // no time, no movement
+    CHECK(uiease::approach(0.3, 1.0, 0.01, 0.0) == 1.0);       // no duration: straight there
+    // smooth() and fadeLeft() stay in 0..1 and run the right way.
+    double last = 0;
+    for (int i = 0; i <= 20; i++) {
+        const double sm = uiease::smooth(i / 20.0);
+        CHECK(sm >= last && sm >= 0 && sm <= 1);
+        last = sm;
+    }
+    CHECK(uiease::fadeLeft(0, 0.2) == 1.0 && uiease::fadeLeft(0.2, 0.2) == 0.0 && uiease::fadeLeft(5, 0.2) == 0.0);
+    // HoverSet: a widget under the pointer eases up to 1 and back down, with one "rose" event as it comes on.
+    uiease::HoverSet set(0.1, 0.2);
+    const long long k = uiease::HoverSet::key(100, 200);
+    double t = 0, h = 0;
+    set.frame(t);
+    CHECK(set.at(k, false) == 0 && !set.takeRose() && !set.anyHot());
+    int rises = 0;
+    for (int i = 0; i < 12; i++) {
+        t += 1.0 / 60;
+        set.frame(t);
+        const double nh = set.at(k, true);
+        CHECK(nh >= h && nh <= 1.0);
+        h = nh;
+        rises += set.takeRose();
+        CHECK(set.anyHot());
+    }
+    CHECK(h == 1.0 && rises == 1);
+    for (int i = 0; i < 6; i++) {
+        t += 1.0 / 60;
+        set.frame(t);
+        h = set.at(k, false);
+    }
+    CHECK(h > 0 && h < 1.0);   // still easing out, not snapped off
+    for (int i = 0; i < 20; i++) {
+        t += 1.0 / 60;
+        set.frame(t);
+        h = set.at(k, false);
+    }
+    CHECK(h == 0.0 && !set.anyHot());
+}
+
+TEST(gunsmith_preview_matches_the_part_fitted) {
+    using namespace loadout;
+    attach::Fit fit;
+    fit[attach::MUZZLE] = attach::COMPENSATOR;
+    // A foregrip under the rail, previewed: the same gun as fitting it by hand.
+    bool room = false;
+    const attach::Fit prev = smith::withPart(M4, fit, attach::GRIP, attach::VERTICAL_GRIP, attach::SIDE_BOTTOM, &room);
+    CHECK(room);
+    attach::Fit hand = fit;
+    hand[attach::GRIP] = attach::VERTICAL_GRIP;
+    CHECK(hand.place(M4, attach::GRIP, attach::SIDE_BOTTOM));
+    hand.clampMounts(M4);
+    const WeaponDef a = attach::effective(M4, prev), b = attach::effective(M4, hand);
+    CHECK(a.recoil == b.recoil && a.adsSpeed == b.adsSpeed && a.spread == b.spread && a.moveSpeed == b.moveSpeed);
+    CHECK(fit[attach::GRIP] == attach::NONE);   // the fit itself is untouched
+    // The bars move the right way: the grip steadies the gun, the compensator coming off loosens it.
+    CHECK(smith::bars(M4, prev).v[smith::CONTROL] > smith::bars(M4, fit).v[smith::CONTROL]);
+    const attach::Fit bare = smith::withPart(M4, fit, attach::MUZZLE, attach::NONE, -1);
+    CHECK(bare[attach::MUZZLE] == attach::NONE);
+    CHECK(smith::bars(M4, bare).v[smith::CONTROL] < smith::bars(M4, fit).v[smith::CONTROL]);
+    // A suppressor is judged as the shot leaves it: much quieter, a little softer and wilder.
+    const attach::Fit can = smith::withPart(M4, fit, attach::MUZZLE, attach::SUPPRESSOR, -1);
+    const smith::Bars sb = smith::bars(M4, can), fb = smith::bars(M4, fit);
+    CHECK(sb.v[smith::STEALTH] > fb.v[smith::STEALTH] + 0.5);
+    CHECK(sb.v[smith::DAMAGE] < fb.v[smith::DAMAGE]);
+    // Its pros and cons: the report goes down (good), the damage down (bad).
+    bool quieter = false, softer = false;
+    for (const smith::Change& c : smith::changes(smith::handled(M4, fit), smith::handled(M4, can))) {
+        quieter = quieter || (c.label == "REPORT" && c.good > 0);
+        softer = softer || (c.label == "DAMAGE" && c.good < 0);
+    }
+    CHECK(quieter && softer);
+    // The stock gun shows no changes and its bars are the menu's.
+    CHECK(smith::changes(smith::handled(M4, attach::Fit{}), smith::handled(M4, attach::Fit{})).empty());
+    CHECK(std::fabs(smith::bars(M4, attach::Fit{}).v[smith::ACCURACY] - def(M4).sAccuracy) < 1e-9);
+}
+
 TEST(attachments_change_how_the_gun_handles) {
     using namespace loadout;
     attach::Fit none;
@@ -7828,6 +8104,53 @@ TEST(a_section_passed_unseen_pays_a_ghost_bonus_and_its_gate_can_be_overridden) 
     CHECK(!r.stageDone(0) && r.gateSealed(0));
 }
 
+// A checkpoint past each cleared section's gate (#77): killed later, retry from it on the same map, with the sections
+// before it done and empty, the next one still garrisoned, you where you stood with the kit you had, and the
+// mission's money as it was then (the K.I.A. payout taken back).
+TEST(a_death_after_a_cleared_section_retries_from_the_checkpoint_past_its_gate) {
+    GameTest t(7, 2, true);
+    CHECK(t.stageCount() == 3);
+    const IRect gate0 = t.gateRect(0);
+    t.killStage(0);
+    t.run(0.2);
+    CHECK(t.stageDone(0) && !t.gateSealed(0));
+    CHECK(t.game.checkpointStage() == 0);   // not until you are through
+    // Just past the gate, in section 2.
+    const double cx = gate0.x + gate0.width / 2.0, cy = gate0.y + gate0.height / 2.0;
+    const bool thinX = gate0.width < gate0.height;
+    Vec2 past{0, 0};
+    for (int side : {-1, 1}) {
+        const double px = thinX ? cx + side * 80 : cx, py = thinX ? cy : cy + side * 80;
+        if (t.stageOf(px, py) == 1 && t.freeAt(px, py, 10)) past = {px, py};
+    }
+    CHECK(past.x != 0);
+    t.placePlayer(past.x, past.y, 0);
+    t.player().mag[0] = 7;
+    t.player().medkits = 1;
+    t.player().health = 64;
+    t.run(1.0 / 60);
+    CHECK(t.game.checkpointStage() == 1);
+    const int left1 = t.stageLeft(1);
+    const int wallet = t.money() + t.pot();
+    // Later: more money earned, then killed.
+    t.player().mag[0] = 2;
+    t.player().health = 0;
+    t.run(0.5);
+    CHECK(t.game.missionStats().paid >= 0);   // the K.I.A. share was paid
+    CHECK(t.game.canRetryCheckpoint());
+    CHECK(t.game.retryFromCheckpoint());
+    CHECK(t.gateRect(0).x == gate0.x && t.gateRect(0).y == gate0.y);   // the same map
+    CHECK(t.stageDone(0) && !t.gateSealed(0) && t.stageLeft(0) == 0);
+    CHECK(!t.stageDone(1) && t.stageLeft(1) == left1);
+    CHECK(t.stageOf(t.player().x, t.player().y) == 1);
+    CHECK(t.player().mag[0] == 7 && t.player().medkits == 1 && t.player().health == 64);
+    CHECK_MSG(t.money() + t.pot() == wallet, "%d, was %d", t.money() + t.pot(), wallet);
+    CHECK(t.game.checkpointStage() == 1);
+    // A new map has no checkpoint.
+    t.game.replayLayout(7);
+    CHECK(t.game.checkpointStage() == 0);
+}
+
 // Barricaded doors: planks nailed across. More hit points, no lockpicking, several loud kicks, and shots or blasts
 // still break them.
 TEST(a_barricaded_door_cannot_be_picked) {
@@ -8143,6 +8466,52 @@ TEST(mission_difficulty_scales_garrison_damage_and_payout) {
     CHECK(restored.load(path));
     CHECK(restored.bestSeconds == veteran.profile().bestSeconds);
     std::remove(path.c_str());
+}
+
+TEST(a_won_map_keeps_its_best_grade_time_and_targets_per_difficulty) {
+    Profile p;
+    MapResult r = p.recordWin("DEPOT", difficulty::REGULAR, 600, prog::GRADE_B, false, true, false);
+    CHECK(r.firstClear && !r.newBestTime && !r.newBestGrade);
+    r = p.recordWin("DEPOT", difficulty::REGULAR, 700, prog::GRADE_C, true, false, false);   // slower and worse
+    CHECK(!r.firstClear && !r.newBestTime && !r.newBestGrade);
+    r = p.recordWin("DEPOT", difficulty::REGULAR, 500, prog::GRADE_S, false, false, true);   // both beaten
+    CHECK(!r.firstClear && r.newBestTime && r.newBestGrade);
+    const MapRecord& rec = p.mapRecords.at({"DEPOT", difficulty::REGULAR});
+    CHECK(rec.wins == 3 && rec.bestGrade == prog::GRADE_S && rec.ghost && rec.night && rec.storm);
+    CHECK((p.bestSeconds.at({"DEPOT", difficulty::REGULAR}) == 500));
+    // Another difficulty is its own record.
+    CHECK(p.recordWin("DEPOT", difficulty::VETERAN, 900, prog::GRADE_D, false, false, false).firstClear);
+    // The records survive save and load...
+    const std::string path = "build/test_map_records.txt";
+    CHECK(p.save(path));
+    Profile back;
+    CHECK(back.load(path));
+    CHECK(back.mapRecords.size() == 2);
+    const MapRecord& b = back.mapRecords.at({"DEPOT", difficulty::REGULAR});
+    CHECK(b.wins == 3 && b.bestGrade == prog::GRADE_S && b.ghost && b.night && b.storm);
+    CHECK(back.mapRecords.at({"DEPOT", difficulty::VETERAN}).bestGrade == prog::GRADE_D);
+    std::remove(path.c_str());
+    // ...and a profile written before them loads with none.
+    const std::string old = "build/test_map_records_old.txt";
+    {
+        std::ofstream o(old);
+        o << "best_seconds 640 0 \"DEPOT\"\nprogression 1\nmoney 120\n";
+    }
+    Profile older;
+    CHECK(older.load(old));
+    CHECK(older.mapRecords.empty() && older.money == 120 && older.bestSeconds.size() == 1);
+    std::remove(old.c_str());
+}
+
+TEST(winning_a_mission_records_the_map_for_the_debrief) {
+    GameTest t(0, 712, true);
+    t.game.startRoundOnThisLevel({});
+    t.settle(true);
+    const prog::MissionStats& m = t.game.missionStats();
+    CHECK(m.firstClear && !m.newBestTime && !m.newBestGrade);
+    CHECK(t.profile().mapRecords.size() == 1);
+    CHECK(t.profile().mapRecords.begin()->second.wins == 1);
+    CHECK(t.profile().mapRecords.begin()->first.first == t.game.debrief().map);
 }
 
 TEST(the_jump_key_mantles_onto_a_tall_prop_in_reach) {
@@ -10941,7 +11310,7 @@ TEST(ogre_held_item_follows_what_is_in_hand) {
     CHECK(t.heldItem(again));
     CHECK(again.mesh->v.size() != before.size() ||
           std::memcmp(again.mesh->v.data(), before.data(), before.size() * sizeof(heldgun::Vert)) != 0);
-    // Aimed and firing: a flash disc centred on the muzzle, on the far side of the gun.
+    // Aimed and firing: the muzzle flash (#162) gathered at the muzzle (its jets reach a few cm out of it).
     t.setAds(1.0);
     t.setMuzzleFlash(0.05);
     CHECK(t.heldItem(held));
@@ -10953,7 +11322,7 @@ TEST(ogre_held_item_follows_what_is_in_hand) {
     }
     centre = centre * (1.0 / held.extraGlass.size());
     const m3::V3 tip = held.xf.apply(t.heldMuzzle());
-    CHECK_MSG(m3::length(centre - tip) < 1e-6, "flash centre off the muzzle by %g m", m3::length(centre - tip));
+    CHECK_MSG(m3::length(centre - tip) < 0.05, "flash centre off the muzzle by %g m", m3::length(centre - tip));
     t.setAds(0.0);
     CHECK(t.heldItem(held) && held.extraGlass.empty());   // from the hip the canvas draws it over the gun
     t.setMuzzleFlash(0);
@@ -12965,6 +13334,105 @@ TEST(floor_shells_are_closed) {
 }
 
 // ---- surfaces and gun sample sets ----
+
+TEST(ambient_event_sound_follows_its_masking_swell_and_is_quieter_indoors) {
+    // Steps a 10 s aircraft pass; returns the peak level and fills the levels at the start, middle and end.
+    auto pass = [](ZoneType zone, double& first, double& mid, double& last, double& panStart, double& panEnd) {
+        GameTest t(-1, 1, false, true);
+        t.setMap({}, {}, zone);
+        t.placePlayer(1000, 1000, 0);
+        for (int i = 0; i < 120; i++) t.stepAmbient(1.0 / 60);   // settle indoors / outdoors
+        t.forceAmbientEvent(1, 10.0, bal::AMBIENT_EVENT_FULL_DB);
+        double peak = 0;
+        first = -1;
+        const double dt = 0.05;
+        for (int i = 0; t.ambientKind() == 1 && i < 400; i++) {
+            t.stepAmbient(dt);
+            const double u = (i + 1) * dt / 10.0;
+            if (first < 0) {
+                first = t.ambientBed();
+                panStart = t.ambientPan();
+            }
+            if (std::fabs(u - 0.5) < dt / 20.0 + 1e-9) mid = t.ambientBed();
+            if (t.ambientKind() == 1) {
+                last = t.ambientBed();
+                panEnd = t.ambientPan();
+            }
+            peak = std::max(peak, t.ambientBed());
+        }
+        CHECK(t.ambientKind() == -1);
+        CHECK(t.ambientBed() == 0.0);   // the event is over: silent
+        return peak;
+    };
+    double first = 0, mid = 0, last = 0, ps = 0, pe = 0;
+    const double outPeak = pass(ZoneType::Street, first, mid, last, ps, pe);
+    CHECK(first < 0.05);                         // fades in from nothing
+    CHECK(last < 0.05);                          // and out to nothing
+    CHECK(mid > 0.95 && outPeak <= mid + 1e-6);  // loudest in the middle
+    CHECK(ps * pe < 0 && std::fabs(ps) > 0.5 * bal::AMBIENT_AIRCRAFT_PAN);   // crosses from one side to the other
+    double iFirst = 0, iMid = 0, iLast = 0;
+    const double inPeak = pass(ZoneType::Interior, iFirst, iMid, iLast, ps, pe);
+    CHECK_MSG(inPeak < outPeak * 0.5, "indoors %.2f, outdoors %.2f", inPeak, outPeak);
+    CHECK(inPeak > 0);
+    // The shape itself, and a weaker event is quieter; the downpour surge has no bed of its own.
+    CHECK(GameTest::ambientLevel(0.0, 12, 1) == 0 && GameTest::ambientLevel(1.0, 12, 1) == 0);
+    CHECK(GameTest::ambientLevel(0.5, 6, 1) < GameTest::ambientLevel(0.5, 12, 1));
+    GameTest t(-1, 1, false, true);
+    t.setMap({}, {}, ZoneType::Street);
+    t.forceAmbientEvent(3, 6.0, 12);
+    t.stepAmbient(3.0);
+    CHECK(t.ambientBed() == 0.0);
+}
+
+TEST(impact_material_for_walls_props_and_floors) {
+    CHECK(impactMatForWall(WallMat::Concrete) == ImpactMat::Concrete);
+    CHECK(impactMatForWall(WallMat::Brick) == ImpactMat::Concrete);
+    CHECK(impactMatForWall(WallMat::Rock) == ImpactMat::Concrete);
+    CHECK(impactMatForWall(WallMat::Container) == ImpactMat::Metal);
+    CHECK(impactMatForWall(WallMat::Car) == ImpactMat::Metal);
+    CHECK(impactMatForWall(WallMat::Barrel) == ImpactMat::Metal);
+    CHECK(impactMatForWall(WallMat::Crate) == ImpactMat::Wood);
+    CHECK(impactMatForWall(WallMat::Desk) == ImpactMat::Wood);
+    CHECK(impactMatForWall(WallMat::Tree) == ImpactMat::Wood);
+    CHECK(impactMatForWall(WallMat::Sandbag) == ImpactMat::Dirt);
+    CHECK(impactMatForSurface(Surface::Concrete) == ImpactMat::Concrete);
+    CHECK(impactMatForSurface(Surface::Tile) == ImpactMat::Concrete);
+    CHECK(impactMatForSurface(Surface::Metal) == ImpactMat::Metal);
+    CHECK(impactMatForSurface(Surface::Wood) == ImpactMat::Wood);
+    CHECK(impactMatForSurface(Surface::Grass) == ImpactMat::Dirt);
+    CHECK(impactMatForSurface(Surface::Gravel) == ImpactMat::Dirt);
+    CHECK(impactCanRicochet(ImpactMat::Concrete) && impactCanRicochet(ImpactMat::Metal));
+    CHECK(!impactCanRicochet(ImpactMat::Wood) && !impactCanRicochet(ImpactMat::Dirt));
+    // A level's walls go through the same table, and a floor hit goes by the floor's surface.
+    GameTest t(0, 1, false);
+    int seen = 0;
+    for (WallMat m : {WallMat::Brick, WallMat::Concrete, WallMat::Crate, WallMat::Container, WallMat::Car}) {
+        const int w = t.firstWallOf(m);
+        if (w >= 0) {
+            CHECK(t.impactMatAt(w, 0, 0) == impactMatForWall(m));
+            seen++;
+        }
+    }
+    CHECK(seen >= 2);
+    const double px = t.player().x, py = t.player().y;
+    CHECK(t.impactMatAt(-1, px, py) == impactMatForSurface(t.surfaceAt(px, py)));
+}
+
+TEST(impact_sounds_are_capped_per_window_and_by_range) {
+    GameTest t(0, 1, false, true);
+    const double px = t.player().x, py = t.player().y;
+    CHECK(!t.impactSound(px + bal::IMPACT_SOUND_RANGE + 50, py, ImpactMat::Concrete));   // too far: not heard
+    CHECK(t.impactsInWindow() == 0);
+    int played = 0;
+    for (int i = 0; i < bal::MAX_IMPACT_SOUNDS + 3; i++) {
+        played += t.impactSound(px + 100, py, ImpactMat::Metal) ? 1 : 0;
+    }
+    CHECK(played == bal::MAX_IMPACT_SOUNDS);   // automatic fire does not flood the mixer
+    CHECK(t.impactsInWindow() == bal::MAX_IMPACT_SOUNDS);
+    t.stepEnemies(bal::IMPACT_WINDOW + 0.01);   // the window rolls over
+    CHECK(t.impactsInWindow() == 0);
+    CHECK(t.impactSound(px + 100, py, ImpactMat::Wood));
+}
 
 TEST(classify_surface_by_zone_paint_and_weather) {
     // Zones.
@@ -16896,6 +17364,99 @@ TEST(ogre_world_sprites_follow_live_and_stored_floor_state) {
     CHECK(std::abs(crossHeight(true) - (4.25 - cfg::WALL_WORLD_HEIGHT - 0.5)) < 0.001);
 }
 
+// #167: only tracers are seen in flight: a machine gunner loads one every TRACER_EVERY_MACHINE_GUNNER rounds,
+// riflemen and snipers none; a tracer is a thin streak that thins and fades with distance.
+TEST(enemy_tracers_are_every_few_rounds_from_machine_gunners_only) {
+    GameTest t(0, 1);
+    t.enemies().clear();
+    t.spawnType(EnemyType::MachineGunner, 2400, 1200);
+    t.spawnType(EnemyType::Rifleman, 2400, 1300);
+    t.spawnType(EnemyType::Sniper, 2400, 1400);
+    auto tracers = [&](size_t who, int rounds) {
+        t.enemyRounds().clear();
+        for (int i = 0; i < rounds; ++i) t.fireAt(who, 2000, 1200, 0.01);
+        int n = 0;
+        for (const Bullet& b : t.enemyRounds()) n += b.tracer ? 1 : 0;
+        return n;
+    };
+    const int rounds = bal::TRACER_EVERY_MACHINE_GUNNER * 10;
+    CHECK(bal::TRACER_EVERY_MACHINE_GUNNER >= 3 && bal::TRACER_EVERY_MACHINE_GUNNER <= 5);
+    CHECK(tracers(0, rounds) == 10);
+    CHECK(tracers(1, rounds) == rounds / std::max(1, bal::TRACER_EVERY_RIFLEMAN) * (bal::TRACER_EVERY_RIFLEMAN > 0));
+    CHECK(tracers(2, 10) == 0);
+    // Thin: under 2 px at its nearest, thinner and fainter far off.
+    const auto nearL = GameTest::tracerLook(150), farL = GameTest::tracerLook(2600);
+    CHECK(nearL.core <= 2.0 && nearL.glow < 6);
+    CHECK(farL.core < nearL.core && farL.coreAlpha < nearL.coreAlpha);
+}
+
+// #143: a blast is many soft puffs that spread out and roll upward (not concentric discs on one point), a dust ring
+// that runs out along the ground, and a flash that lights its surroundings for a moment.
+TEST(blast_is_scattered_rising_puffs_with_a_dust_ring) {
+    std::vector<blastfx::Puff> at;
+    blastfx::puffs(1, 0, 7, at);
+    CHECK(at.empty());   // nothing has any size at the instant of the blast
+    blastfx::puffs(1, 0.05, 7, at);
+    CHECK(!at.empty() && at.back().color.r == 255 && at.back().color.b > 200);   // the white flash on top
+    auto fire = [](double t, uint32_t seed) {
+        std::vector<blastfx::Puff> all, out;
+        blastfx::puffs(1, t, seed, all);
+        for (const auto& p : all)
+            if (p.color.r > 130 && p.color.r > p.color.b + 40) out.push_back(p);   // fire, not smoke or dust
+        return out;
+    };
+    const auto early = fire(0.15, 7), late = fire(0.6, 7);
+    CHECK(early.size() >= 8);
+    double minOff = 1e9, maxOff = 0, minR = 1e9, maxR = 0;
+    for (const auto& p : early) {
+        const double off = std::hypot(p.dx, p.dy);
+        minOff = std::min(minOff, off);
+        maxOff = std::max(maxOff, off);
+        minR = std::min(minR, p.radius);
+        maxR = std::max(maxR, p.radius);
+    }
+    CHECK(maxOff - minOff > 20 && maxR > minR * 1.3);   // scattered and of different sizes, not stacked on one point
+    auto meanZ = [](const std::vector<blastfx::Puff>& v) {
+        double z = 0;
+        for (const auto& p : v) z += p.z;
+        return v.empty() ? 0.0 : z / v.size();
+    };
+    CHECK(!late.empty() && meanZ(late) > meanZ(early) + 10);   // the fire rolls upward
+    CHECK(late.front().color.g < early.front().color.g);       // and cools from yellow-white to orange-red
+    auto a = fire(0.15, 7), b = fire(0.15, 8);
+    CHECK(a.front().dx != b.front().dx);   // each blast its own shape
+    auto dustReach = [](double t) {
+        std::vector<blastfx::Puff> all;
+        blastfx::puffs(1, t, 7, all);
+        double reach = 0;
+        for (const auto& p : all)
+            if (p.z < 20) reach = std::max(reach, std::hypot(p.dx, p.dy));
+        return reach;
+    };
+    CHECK(dustReach(0.1) > 0 && dustReach(0.5) > dustReach(0.1) * 1.4);   // the dust ring runs out along the ground
+    blastfx::puffs(1, blastfx::LIFE, 7, at);
+    CHECK(at.empty());
+
+    // The flash: bright at once, fading, gone after BLAST_LIGHT_TIME; a bigger blast reaches further.
+    const auto l0 = blastfx::light(1, 0), l1 = blastfx::light(1, bal::BLAST_LIGHT_TIME * 0.5);
+    CHECK(l0.radius > 300 && l0.r > 1.5 && l0.r > l0.b);
+    CHECK(l1.radius > 0 && l1.r < l0.r * 0.5);
+    CHECK(blastfx::light(1, bal::BLAST_LIGHT_TIME).radius == 0);
+    CHECK(blastfx::light(1.8, 0).radius > l0.radius);
+
+    // It reaches the world lighting, ahead of every lamp, and is gone once the flash has died.
+    GameTest t(0, 1);
+    const size_t lamps = t.worldView().lights.size();
+    t.addFireball(t.player().x + 200, t.player().y);
+    t.stepEffects(0.02);
+    const auto v = t.worldView();
+    CHECK(!v.lights.empty() && v.lights.front().x == static_cast<float>(t.player().x + 200));
+    CHECK(std::fabs(v.lights.front().radius) > 300 && v.lights.front().r > 1.5f);
+    CHECK(v.lights.size() == std::min<size_t>(lamps + 1, w3d::kMaxLights));
+    t.stepEffects(bal::BLAST_LIGHT_TIME);
+    CHECK(t.worldView().lights.size() == lamps);
+}
+
 TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     GameTest t(0, 1);
     auto effects = [&](bool sprites = true) {
@@ -16940,6 +17501,8 @@ TEST(ogre_effects_follow_live_entities_and_simulation_lifetimes) {
     t.bullets().clear();
     t.enemyBullets().push_back(Bullet::enemyShot(200, 30, 0));
     t.enemyBullets().back().x += 20;
+    CHECK(effects().empty());   // an ordinary enemy round is not seen in flight (#167)
+    t.enemyBullets().back().tracer = true;
     CHECK(!effects().empty());
     t.enemyBullets().clear();
     SpentStreak tail;

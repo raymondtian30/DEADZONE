@@ -50,6 +50,17 @@ void Game::loadSounds() {
     sfx.shotgunPump = audio.loadSample("sounds/real/shotgun_pump", 2);
     sfx.shotgunReload = audio.loadSample("sounds/real/shotgun_reload", 2);
     sfx.shotgunShell = audio.hasFile("sounds/real/shotgun_shell") ? audio.loadSample("sounds/real/shotgun_shell", 3) : -1;
+    for (int f = 0; f < kReloadFamilyCount; f++) {
+        for (int e = 0; e < kReloadEventCount; e++) {
+            // Optional: a family without its own set borrows its base family's (reloadFamilyBase).
+            const std::string base = std::string("sounds/real/reload_") + reloadFamilyName(static_cast<ReloadFamily>(f)) + "_"
+                                     + reloadEventName(static_cast<ReloadEvent>(e)) + "_";
+            for (int i = 1; i <= 3 && audio.hasFile(base + std::to_string(i)); i++) {
+                const SampleId id = audio.loadSample(base + std::to_string(i), 2);
+                if (id >= 0) sfx.reloadStage[f][e].push_back(id);
+            }
+        }
+    }
     sfx.reloadPistol = audio.hasFile("sounds/real/reload_pistol") ? audio.loadSample("sounds/real/reload_pistol", 2) : -1;
     sfx.flashbang = audio.loadSample("sounds/flashbang", 3);
     sfx.thunderFar = audio.loadSample("sounds/thunder_far", 2);
@@ -78,12 +89,19 @@ void Game::loadSounds() {
     sfx.hit = many("hit_marker_", 3, 3);
     sfx.dryFire = many("dry_fire_", 2, 2);
     sfx.glass = many("glass_", 3, 3);
+    for (int m = 0; m < kImpactMatCount; m++) {
+        sfx.impact[m] = many((std::string("real/impact_") + impactMatName(static_cast<ImpactMat>(m)) + "_").c_str(), 3, 3);
+    }
+    sfx.ricochet = many("real/ricochet_", 3, 2);
     sfx.lockClick = many("lock_click_", 3, 2);
     sfx.lockOpen = audio.loadSample("sounds/lock_open", 2);
     auto optional = [&](const char* rel, int voices) {
         return audio.hasFile(rel) ? audio.loadSample(rel, voices) : -1;
     };
     sfx.uiClick = optional("sounds/ui_click", 2);
+    sfx.ambient[0] = optional("sounds/ambient_gust", 1);
+    sfx.ambient[1] = optional("sounds/ambient_aircraft", 1);
+    sfx.ambient[2] = optional("sounds/ambient_traffic", 1);
     sfx.nvg = optional("sounds/nvg_toggle", 1);
     sfx.medkit = optional("sounds/medkit", 1);
     sfx.stageClear = optional("sounds/stage_clear", 1);
@@ -298,6 +316,29 @@ void Game::glassSound(double x, double y) {
     audio.playTone(3100 + fxRand.nextDouble() * 500, 90, 0.16);
 }
 
+ImpactMat Game::impactMatAt(int wall, double x, double y) const {
+    if (wall >= 0 && static_cast<size_t>(wall) < wallMat.size()) {
+        return impactMatForWall(wallMat[static_cast<size_t>(wall)]);
+    }
+    return impactMatForSurface(surfaceAt(x, y));
+}
+
+// A round striking a wall, a prop or the floor (#81). Only near the player, and only a few per short window.
+bool Game::impactSound(double x, double y, ImpactMat mat) {
+    if (impactsInWindow >= bal::MAX_IMPACT_SOUNDS
+        || std::hypot(x - player.x, y - player.y) > bal::IMPACT_SOUND_RANGE) {
+        return false;
+    }
+    impactsInWindow++;
+    playAt(pick(sfx.impact[static_cast<int>(mat)]), x, y, bal::IMPACT_VOLUME, bal::IMPACT_SOUND_RANGE,
+           0.92 + fxRand.nextDouble() * 0.16);
+    if (impactCanRicochet(mat) && fxRand.nextDouble() < bal::RICOCHET_CHANCE) {
+        playAt(pick(sfx.ricochet), x, y, bal::IMPACT_VOLUME * 0.8, bal::IMPACT_SOUND_RANGE,
+               0.9 + fxRand.nextDouble() * 0.2);
+    }
+    return true;
+}
+
 void Game::lockSound(bool opened) {
     if (opened && audio.valid(sfx.lockOpen)) {
         playLocal(sfx.lockOpen, 0.6);
@@ -337,6 +378,21 @@ void Game::clickSound() {
     audio.playTone(1200, 25, 0.18);
 }
 
+void Game::uiSound(UiSound s) {
+    // The recorded UI click, pitched up and quiet for a hover, lower for a tab; a purchase adds a two-note chime.
+    const double vol = s == UiSound::Hover ? bal::UI_HOVER_VOL : bal::UI_CLICK_VOL;
+    const double pitch = s == UiSound::Hover ? 1.45 : s == UiSound::Tab ? 0.8 : 1.0;
+    if (audio.valid(sfx.uiClick)) {
+        audio.play(sfx.uiClick, static_cast<float>(vol), 0.0f, static_cast<float>(pitch));
+    } else {
+        audio.playTone(1200 * pitch, 25, vol * 0.4);
+    }
+    if (s == UiSound::Buy) {
+        audio.playTone(1320, 60, 0.12, 40);
+        audio.playTone(1760, 110, 0.12, 110);
+    }
+}
+
 void Game::kickSound(double x, double y) {
     if (audio.valid(sfx.doorKick)) {
         playAt(sfx.doorKick, x, y, 1.0, 2000, 0.9 + fxRand.nextDouble() * 0.1);
@@ -356,6 +412,18 @@ void Game::shellInSound() {
 }
 
 void Game::reloadSound() {
+    {
+        // A magazine gun with a staged set plays it step by step (updateReloadSounds) instead of one clip.
+        const ReloadFamily fam = reloadFamilyFor(wdef().style);
+        const ReloadFamily base = reloadFamilyBase(fam);
+        auto has = [&](ReloadEvent e) {
+            return !sfx.reloadStage[static_cast<int>(fam)][static_cast<int>(e)].empty()
+                || !sfx.reloadStage[static_cast<int>(base)][static_cast<int>(e)].empty();
+        };
+        if (!loadout::traits(player.slotWeapon[player.weapon]).shellFed && has(ReloadEvent::MagOut) && has(ReloadEvent::MagIn)) {
+            return;
+        }
+    }
     if (loadout::traits(player.slotWeapon[player.weapon]).shellFed && wdef().style == loadout::GunStyle::Shotgun
         && audio.valid(sfx.shotgunReload)) {
         reloadVoice_ = playLocal(sfx.shotgunReload, 0.8);
@@ -374,6 +442,46 @@ void Game::reloadSound() {
     audio.playTone(620, 55, 0.22);
     audio.playTone(920, 75, 0.25, 180);
     audio.playTone(420, 110, 0.3, 400);
+}
+
+// Seconds into the magazine reload running now at which a staged sound is due (#93).
+double Game::reloadEventAt(ReloadEvent e) const {
+    const double total = player.reloadTotal;
+    switch (e) {
+        case ReloadEvent::MagOut: return bal::RELOAD_MAGOUT_AT * total;
+        case ReloadEvent::MagIn: return std::max(bal::RELOAD_MAGOUT_AT * total, bal::RELOAD_COMMIT * total - bal::RELOAD_MAGIN_LEAD);
+        default: return bal::RELOAD_BOLT_AT * total;
+    }
+}
+
+// A magazine reload in steps (#93): the old magazine out, the new one home and, only from empty, the bolt or slide let
+// go, each when the animation gets there, so a long LMG box change and a quick pistol swap both line up. Each event
+// plays one of its family's takes (or its base family's, pitched); with no recorded set the single clip played when
+// the reload started (reloadSound) stands in, and the steps run silent.
+void Game::updateReloadSounds() {
+    const ReloadFamily fam = reloadFamilyFor(wdef().style);
+    auto bank = [&](ReloadEvent e) -> const std::vector<SampleId>& {
+        const std::vector<SampleId>& own = sfx.reloadStage[static_cast<int>(fam)][static_cast<int>(e)];
+        return own.empty() ? sfx.reloadStage[static_cast<int>(reloadFamilyBase(fam))][static_cast<int>(e)] : own;
+    };
+    const bool staged = !bank(ReloadEvent::MagOut).empty() && !bank(ReloadEvent::MagIn).empty();
+    const bool own = !sfx.reloadStage[static_cast<int>(fam)][static_cast<int>(ReloadEvent::MagIn)].empty();
+    const double pitch = own ? 1.0 : reloadFamilyPitch(fam);
+    static const double kVolume[kReloadEventCount] = {0.6, 0.75, 0.8};
+    while (reloadStage < kReloadEventCount) {
+        const ReloadEvent e = static_cast<ReloadEvent>(reloadStage);
+        if (player.reloadT < reloadEventAt(e)) {
+            break;
+        }
+        reloadStage++;
+        if (e == ReloadEvent::BoltRelease && !player.reloadEmpty) {
+            continue;   // a tactical reload keeps its round chambered: nothing to let go
+        }
+        reloadEvents = static_cast<uint8_t>(reloadEvents | (1u << static_cast<int>(e)));
+        if (staged) {
+            playLocal(pick(bank(e)), kVolume[static_cast<int>(e)], pitch * (0.97 + fxRand.nextDouble() * 0.06));
+        }
+    }
 }
 
 // The player's own footsteps: quiet, but they tell you how loud you are.

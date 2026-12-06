@@ -55,6 +55,7 @@
 //   --utils A B                     two utility types: 0 frag, 1 flash, 2 decoy, 3 smoke, 4 breach charge
 //   --uniform N --helmet N --nvg N --gloves N  wear cosmetics without saving (screenshots)
 //   --nvg-on                        start with night vision on (screenshots)
+//   --classic-hud                   draw the CLASSIC HUD (Settings > HUD) in a screenshot, without saving it
 //   --lens N                        lens effects 0 off / 1 subtle / 2 full (screenshots; default: the saved setting)
 //   --throw                         throw a grenade at start (screenshots)
 //   --center                        start in the open middle of the map (screenshots)
@@ -226,6 +227,7 @@ int main(int argc, char** argv) {
         double cpuMs = 0;
         double menuTime = 0;
         bool quit = false;
+        double screenFadeSince = -1e9;   // when the screen last changed: the new one fades in from the dark (#115)
         while (!quit && !WindowShouldClose()) {
             if (scripted && perf::enabled() && frame == perfWarmup) {
                 perf::reset();
@@ -241,6 +243,9 @@ int main(int argc, char** argv) {
                 gWheel = WheelSteps();
             }
 
+            const Screen screenBefore = screen;
+            const int tabBefore = mainMenu.tab();
+            const int moneyBefore = game.profile().money;
             switch (screen) {
                 case Screen::Menu: {
                     if (pendingLoad != platform::MenuLoad::None) {
@@ -319,7 +324,7 @@ int main(int argc, char** argv) {
                     }
                     if (!scripted && game.debriefReady()) {
                         game.saveProfile();
-                        debriefMenu.open();
+                        debriefMenu.open(false, game.canRetryCheckpoint());
                         enterMenu(Screen::Debrief);
                     }
                     break;
@@ -330,6 +335,9 @@ int main(int argc, char** argv) {
                         pendingLoad = platform::MenuLoad::Backdrop;   // built behind a LOADING frame
                         mainMenu.openTab(0);
                         enterMenu(Screen::Menu);
+                    } else if (a == MenuAction::RetryCheckpoint && game.retryFromCheckpoint()) {
+                        game.saveProfile();   // (the K.I.A. payout taken back: the mission goes on)
+                        enterPlay();
                     } else if (a == MenuAction::Restart || a == MenuAction::NextMap) {
                         game.saveProfile();
                         const int n = MapGenerator::kLayoutCount;
@@ -400,11 +408,25 @@ int main(int argc, char** argv) {
                     break;
                 }
             }
+            if (screen != screenBefore) {
+                screenFadeSince = menuTime;
+            }
+            if (!scripted && screen != Screen::Playing) {
+                // Menu sounds: a purchase, a new tab, or a click on a button, tab or card (#115).
+                if (game.profile().money < moneyBefore) {
+                    game.uiSound(Game::UiSound::Buy);
+                } else if (screen == Screen::Menu && mainMenu.tab() != tabBefore) {
+                    game.uiSound(Game::UiSound::Tab);
+                } else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && menuHover().anyHot()) {
+                    game.uiSound(Game::UiSound::Click);
+                }
+            }
             audio.update();
 
             BeginDrawing();
             ClearBackground(BLACK);
             canvas.beginFrame();
+            menuHover().frame(menuTime);
             const bool backdrop = screen == Screen::Menu || (screen == Screen::Settings && settingsFrom == Screen::Menu);
             const bool standsStill = platform::worldStandsStill(screen, settingsFrom);
             if (!standsStill) {
@@ -438,7 +460,7 @@ int main(int argc, char** argv) {
                     }
                 }
                 if (screen == Screen::Paused) {
-                    pauseMenu.draw(canvas, game.currentMapName());
+                    pauseMenu.draw(canvas, game.currentMapName(), {game.conditionsText(), game.keyHintText()});
                 } else if (screen == Screen::Inventory) {
                     inventoryScreen.draw(canvas, bag, game.settings());
                 } else if (screen == Screen::Debrief) {
@@ -447,6 +469,16 @@ int main(int argc, char** argv) {
             }
             if (screen == Screen::Settings) {
                 settingsMenu.draw(canvas, game.settings());
+            }
+            {
+                const double fade = uiease::fadeLeft(menuTime - screenFadeSince, bal::UI_SCREEN_FADE);
+                if (fade > 0) {
+                    canvas.setColor(RGBA(0, 0, 0, static_cast<int>(255 * bal::UI_SCREEN_FADE_PEAK * fade)));
+                    canvas.fillRect(0, 0, cfg::WIDTH, cfg::HEIGHT);
+                }
+            }
+            if (menuHover().takeRose() && !scripted && screen != Screen::Playing) {
+                game.uiSound(Game::UiSound::Hover);
             }
             cpuMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             {

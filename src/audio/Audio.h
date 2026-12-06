@@ -62,6 +62,9 @@ public:
     void stop(const VoiceHandle& voice);
     // Tests: how many valid handles were stopped so far (counted even with no device).
     int stopRequests() const;
+    // Holds a loaded sample playing in a loop (an ambient bed, #102) at this level and pan, changed live without a
+    // restart; volume <= 0 stops it. The sample should be a seamless loop and only be used this way.
+    void setLoop(SampleId id, float volume, float pan = 0.0f);
     // Overall level 0..1 (the deafness after a flashbang). No-op without a device.
     void setMasterVolume(float v);
     // Looping rain bed (synthesised). volume 0..1; off stops it.

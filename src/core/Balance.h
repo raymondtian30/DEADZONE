@@ -18,6 +18,12 @@ inline constexpr double NOISE_WALK_STEP = 50;
 inline constexpr double NOISE_SPRINT_STEP = 84;
 inline constexpr double NOISE_RELOAD = 58;
 inline constexpr double RELOAD_EMPTY_MUL = 1.25;   // a reload from empty takes this much longer: the action has to be racked (#138)
+// Staged magazine-reload sounds (#93), as shares of the reload: the old magazine released (gunmodel::magReload starts
+// to drop it at 0.18), the new one pushed home (its click lands RELOAD_MAGIN_LEAD s later, at RELOAD_COMMIT), and,
+// from empty only, the bolt or slide let go (gunmodel::reloadRack runs forward at 0.92).
+inline constexpr double RELOAD_MAGOUT_AT = 0.18;
+inline constexpr double RELOAD_MAGIN_LEAD = 0.12;
+inline constexpr double RELOAD_BOLT_AT = 0.9;
 inline constexpr double RELOAD_COMMIT = 0.84;   // share of a magazine reload at which the new magazine is seated (matches gunmodel::reloadRack); a cancel after it keeps the ammo
 inline constexpr double NOISE_RIFLE = 158;
 inline constexpr double NOISE_PISTOL = 155;
@@ -239,6 +245,12 @@ inline constexpr int ENEMY_MAG = 24;
 inline constexpr double ENEMY_RELOAD_TIME = 2.3;
 inline constexpr double ENEMY_DAMAGE_MIN = 10.5;   // twice the old 5.25 to 9.75: running straight at a rifle is no longer a plan
 inline constexpr double ENEMY_DAMAGE_MAX = 19.5;
+// Tracers (#167): one round in this many from each kind of soldier glows in flight (0: none). Machine gunners load
+// a tracer every few rounds; riflemen and snipers fire none, so most rounds are not seen.
+inline constexpr int TRACER_EVERY_RIFLEMAN = 0;
+inline constexpr int TRACER_EVERY_MACHINE_GUNNER = 4;
+inline constexpr int TRACER_EVERY_SNIPER = 0;
+inline constexpr double TRACER_MAX_LEN = 90;   // world units of streak behind a tracer's head at most
 inline constexpr double ENEMY_RANGE = 1500;
 inline constexpr double SUPPRESS_WINDOW = 1.4;     // s after losing sight
 inline constexpr double FACING_TOLERANCE = 0.22;   // must face the target this closely to fire
@@ -299,6 +311,17 @@ inline constexpr double STEP_RANGE_WALK = 760;
 inline constexpr double STEP_RANGE_SNEAK = 300;
 inline constexpr int MAX_STEP_SOUNDS = 3;        // per STEP_WINDOW
 inline constexpr double STEP_WINDOW = 0.25;
+// Ambient masking events (#102): the gust, aircraft or traffic you are told about is heard, swelling and fading with the
+// same envelope that masks your noise. Full level at AMBIENT_EVENT_FULL_DB of masking, times the weather volume.
+inline constexpr double AMBIENT_EVENT_VOLUME = 0.55;
+inline constexpr double AMBIENT_EVENT_FULL_DB = 12.0;
+inline constexpr double AMBIENT_AIRCRAFT_PAN = 0.8;   // an aircraft crosses the stereo field this far either side
+// Bullet impacts (#81): heard this far, at most this many per IMPACT_WINDOW so automatic fire does not flood the mixer.
+inline constexpr double IMPACT_SOUND_RANGE = 900;
+inline constexpr double IMPACT_VOLUME = 0.6;
+inline constexpr int MAX_IMPACT_SOUNDS = 4;
+inline constexpr double IMPACT_WINDOW = 0.25;
+inline constexpr double RICOCHET_CHANCE = 0.15;   // on concrete and metal
 inline constexpr double VOICE_COOLDOWN = 4.0;     // per enemy
 inline constexpr double VOICE_GLOBAL_GAP = 0.7;   // between any two callouts
 inline constexpr int MAX_ENEMY_VOICES = 3;        // enemy voice lines audible at once
@@ -312,6 +335,7 @@ inline constexpr double FAR_GUNFIRE_AT = 1300;    // switch to the muffled sampl
 // ---- suppressor (a muzzle attachment) ----
 inline constexpr double SUPPRESSOR_RECOIL = 1.35;   // muzzle weight + gas back-pressure
 inline constexpr double SUPPRESSOR_SPREAD = 1.12;
+inline constexpr double SUPPRESSOR_DAMAGE = 0.85;   // a slower round hits a little softer
 
 // ---- the start of a round ----
 inline constexpr double SPAWN_GRACE = 8.0;        // seconds after spawning in which soldiers cannot see you
@@ -472,6 +496,21 @@ inline constexpr double BLAST_SMOKE_DURATION = 8.0;   // seconds it hangs around
 inline constexpr double BLAST_SMOKE_FADE = 5.0;       // thins out over the last this-many seconds
 inline constexpr double BLAST_SMOKE_GROW = 1.2;       // seconds to swell to full size
 inline constexpr double BLAST_SMOKE_RADIUS = SMOKE_RADIUS * 0.45;   // at size 1.0 (SmokeCloud::size scales it)
+// Spent cases thrown from the gun in hand (effects/Brass.h, #152).
+inline constexpr int BRASS_POOL = 10;            // cases in the air at once (the oldest goes first)
+inline constexpr double BRASS_SPEED = 3.2;       // m/s out of a rifle's port (pistols, shotguns less)
+inline constexpr double BRASS_GRAVITY = 9.8;     // m/s^2
+inline constexpr double BRASS_LIFE = 0.9;        // seconds a case is drawn for
+// The fireball itself (effects/Blast.h, #143): soft puffs of fire, smoke and ground dust, and the flash's light.
+inline constexpr int BLAST_FIRE_PUFFS = 12;
+inline constexpr int BLAST_SMOKE_PUFFS = 7;
+inline constexpr int BLAST_DUST_PUFFS = 10;
+inline constexpr double BLAST_FIRE_TIME = 0.9;      // seconds a fire puff burns (each varies a little)
+inline constexpr double BLAST_FLASH_TIME = 0.1;     // the white flash at the start
+inline constexpr double BLAST_DUST_TIME = 0.7;      // the dust ring runs out along the ground for this long
+inline constexpr double BLAST_LIGHT_TIME = 0.3;     // the flash lights walls, floor and soldiers for this long
+inline constexpr double BLAST_LIGHT_RADIUS = 480;   // world units it reaches at size 1 (grows with the square root)
+inline constexpr double BLAST_LIGHT_STRENGTH = 2.6; // at the first instant (a street lamp is about 1)
 inline constexpr double NOISE_SMOKE_POP = 70;
 inline constexpr double CAR_HP = 500;          // a car burns out and blows up at zero
 inline constexpr double CAR_BLAST_RADIUS = 260, CAR_BLAST_DAMAGE = 80;
@@ -734,6 +773,11 @@ inline constexpr double GRIP_ADS_SLOW_PER_CM = 0.004;      // ... but slower to 
 inline constexpr double FRONT_MASS_ADS_PER_CM = 0.003;     // laser or light further forward: slower to bring up, per cm
 inline constexpr int SKIN_PRICE = 250;                     // an attachment camo or finish, bought once per attachment type
 inline constexpr double MOUNT_EFFECT_REACH = 12;           // the effect stops growing this far (cm) from the default spot
+// The gunsmith's stat bars (core/SmithStats.h).
+inline constexpr double SMITH_HANDLING_STOCK = 0.5;         // HANDLING bar of a stock gun; doubling the sights-up speed fills it
+inline constexpr double SMITH_MOBILITY_FLOOR = 0.75;        // MOBILITY bar: empty at this walking-speed multiplier...
+inline constexpr double SMITH_MOBILITY_FULL = 1.12;         // ...and full at this one
+inline constexpr double SMITH_STEALTH_DB_PER_BAR = 70;      // STEALTH bar: dB off the report that fill a whole bar
 
 // ---- Ranks and experience (core/Progression.h) ----
 // Going from rank r to r + 1 takes RANK_BASE_XP + RANK_STEP_XP * (r - 1) experience, so rank 30 needs 78,300 in all.
@@ -791,6 +835,21 @@ inline constexpr double LAND_SLOW_PER_SPEED = 0.05; // ...plus this per unit of 
 inline constexpr double LAND_SLOW_MAX = 0.6;    // s: the longest slowdown (a storey's drop)
 inline constexpr double JUMP_COOLDOWN = 0.3;    // s after a landing before the next jump: no bunny hopping
 inline constexpr int MAX_SHOTS_PER_STEP = 4;   // held fire: rounds that may come out in one simulation step (#117)
+// ---- the classic HUD's quieter pieces (#127; core/HudFade.h) ----
+inline constexpr double HUD_IDLE_AFTER = 3.0;   // s without a change before the slot bar, score and noise words dim
+inline constexpr double HUD_IDLE_FADE = 0.8;    // s to dim
+inline constexpr double HUD_IDLE_ALPHA = 0.3;   // the opacity they settle at
+// ---- menu motion and sounds (#115; core/UiEase.h) ----
+inline constexpr double UI_HOVER_IN = 0.08;          // s for a hover highlight to come fully on
+inline constexpr double UI_HOVER_OUT = 0.16;         // s for it to fade when the pointer leaves
+inline constexpr double UI_PRESS_SCALE = 0.975;      // a button held down shrinks to this
+inline constexpr double UI_TAB_FADE = 0.18;          // s for a new tab's page to come up out of the dark
+inline constexpr double UI_TAB_FADE_PEAK = 0.7;      // how dark it starts (share of black)
+inline constexpr double UI_SCREEN_FADE = 0.22;       // s for a new screen (pause, backpack, settings, play) to fade in
+inline constexpr double UI_SCREEN_FADE_PEAK = 0.6;   // how dark it starts
+inline constexpr double UI_HOVER_VOL = 0.14;         // the tick when the pointer comes onto a button, tab or card
+inline constexpr double UI_CLICK_VOL = 0.45;         // a click on one
+
 // ---- frame time (Game::advance) ----
 inline constexpr double MAX_FRAME_TIME = 0.25;     // a longer stall (window drag, level load) is not caught up
 inline constexpr double MAX_SIM_STEP = 1.0 / 30;   // a longer frame runs in equal sub-steps no longer than this

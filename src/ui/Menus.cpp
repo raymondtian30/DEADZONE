@@ -8,6 +8,7 @@
 #include "core/Attachments.h"
 #include "core/Config.h"
 #include "core/Pack.h"
+#include "core/SmithStats.h"
 #include "core/TextFit.h"
 #include "core/Random.h"
 #include "game/Game.h"
@@ -111,17 +112,33 @@ MenuInput readMenuInput() {
 
 const RGBA kGold(255, 196, 60);
 
+// The hover highlight eases in and out (menuHover); held down under the pointer, the button is pressed: darker and a
+// little smaller.
 void button(Canvas& g, double x, double y, const std::string& label, bool primary, bool hot, double w = kButtonW) {
-    RGBA fill = primary ? RGBA(255, 196, 60, hot ? 255 : 225) : RGBA(255, 255, 255, hot ? 60 : 30);
+    const double e = menuHover().at(uiease::HoverSet::key(x, y), hot);
+    const bool pressed = hot && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    double h = kButtonH;
+    if (pressed) {
+        const double s = bal::UI_PRESS_SCALE;
+        x += w * (1 - s) / 2;
+        y += h * (1 - s) / 2;
+        w *= s;
+        h *= s;
+    }
+    const int a = primary ? static_cast<int>(225 + 30 * e) : static_cast<int>(30 + 30 * e);
+    RGBA fill = primary ? RGBA(255, 196, 60, a) : RGBA(255, 255, 255, a);
+    if (pressed) {
+        fill = primary ? RGBA(215, 160, 40, 255) : RGBA(255, 255, 255, 22);
+    }
     g.setColor(fill);
-    g.fillRoundRect(x, y, w, kButtonH, 22, 22);
+    g.fillRoundRect(x, y, w, h, 22, 22);
     if (!primary) {
-        g.setColor(RGBA(255, 255, 255, 90));
-        g.drawRoundRect(x, y, w, kButtonH, 22, 22);
+        g.setColor(RGBA(255, 255, 255, static_cast<int>(90 + 60 * e)));
+        g.drawRoundRect(x, y, w, h, 22, 22);
     }
     g.setFont(18, true);
     g.setColor(primary ? RGBA(20, 18, 12) : pal::White);
-    centered(g, label, x + w / 2.0, y + 29);
+    centered(g, label, x + w / 2.0, y + h / 2.0 + 7);
 }
 
 std::string money(int v) {
@@ -199,6 +216,11 @@ const char* const kUtilShort[UTIL_COUNT] = {"FRAG", "FLASH", "DECOY", "SMOKE", "
 // ============================================================
 // MAIN MENU
 // ============================================================
+
+uiease::HoverSet& menuHover() {
+    static uiease::HoverSet set(bal::UI_HOVER_IN, bal::UI_HOVER_OUT);
+    return set;
+}
 
 MainMenu::MainMenu() {
     cards_.push_back({"RANDOM", "A different layout every deployment. Expect anything.", {}});
@@ -948,14 +970,8 @@ MenuAction MainMenu::fitPart(Profile& profile, int spot, int id) {
         return MenuAction::None;
     }
     // Room on this rail first, then the money.
-    attach::Fit next = fitNow;
-    if (next[d.slot] != id) {
-        next.skin[d.slot] = 0;   // a new part comes as made
-    }
-    next[d.slot] = id;
-    const bool room = !attach::Fit::laneSlot(d.slot) || d.slot == attach::OPTIC
-            || (attach::Fit::railSlot(d.slot) ? next.place(smithWeapon_, d.slot, kSpotSide[spot])
-                                              : next.placeAnywhere(smithWeapon_, d.slot));
+    bool room = true;
+    const attach::Fit next = smith::withPart(smithWeapon_, fitNow, d.slot, id, kSpotSide[spot], &room);
     if (!room) {
         notice_ = "NO ROOM ON THAT RAIL";
         noticeT_ = 1.8;
@@ -1223,7 +1239,6 @@ MenuAction MainMenu::updateGunsmithTab(double mx, double my, Profile& profile) {
 void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, const Game& game) const {
     const attach::Fit& fit = profile.fit[smithWeapon_];
     const WeaponDef& base = def(smithWeapon_);
-    const WeaponDef eff = attach::effective(smithWeapon_, fit);
 
     // The guns.
     panel(g, kSmithListX - 8, 160, kSmithListW + 16, 530, 16, 170);
@@ -1375,61 +1390,73 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
         }
     }
 
-    // What the fitted parts change.
+    // The part under the pointer in a rail menu, fitted (or taken off) in a copy of the fit: what buying or fitting it
+    // would do, shown on the bars and beside the menu before anything is paid.
+    bool previewing = false, previewRoom = true;
+    attach::Fit previewFit = fit;
+    if (railMenu_ >= 0 && hoverRailEntry_ >= 0) {
+        const std::vector<RailEntry> entries = railEntries(smithWeapon_, railMenu_, fit);
+        if (static_cast<size_t>(hoverRailEntry_) < entries.size() && entries[static_cast<size_t>(hoverRailEntry_)].skin < 0) {
+            const RailEntry& e = entries[static_cast<size_t>(hoverRailEntry_)];
+            const int side = railMenu_ < kSpotCount ? kSpotSide[railMenu_] : -1;
+            previewFit = smith::withPart(smithWeapon_, fit, e.slot, e.id, side, &previewRoom);
+            previewing = previewRoom;
+        }
+    }
+    const WeaponDef nowGun = smith::handled(smithWeapon_, fit);
+    const WeaponDef nextGun = smith::handled(smithWeapon_, previewFit);
+
+    // The gun's bars, with the hovered part's gain in green and its loss in red.
     g.setFont(13, true);
     g.setColor(kGold);
-    g.drawString("EFFECT OF THE PARTS", kSmithStageX + 24, 520);
-    struct Line {
-        std::string label, value;
-        int good;   // +1 better, -1 worse, 0 unchanged
-    };
-    std::vector<Line> lines;
-    auto pct = [](double ratio) {
-        const int v = static_cast<int>(std::lround((ratio - 1.0) * 100));
-        return (v > 0 ? "+" : "") + std::to_string(v) + "%";
-    };
-    auto add = [&](const char* label, double now, double was, bool lowerIsBetter) {
-        if (std::fabs(now / was - 1.0) < 0.005) {
-            return;
+    g.drawString(previewing ? "THE GUN (PREVIEW)" : "THE GUN", kSmithStageX + 24, 520);
+    {
+        const smith::Bars cur = smith::bars(smithWeapon_, nowGun);
+        const smith::Bars nxt = smith::bars(smithWeapon_, nextGun);
+        const RGBA cols[smith::BAR_COUNT] = {RGBA(255, 96, 70), RGBA(120, 220, 120), RGBA(90, 190, 255),
+                                             RGBA(255, 190, 60), RGBA(230, 230, 230), RGBA(190, 140, 255)};
+        const double bx = kSmithStageX + 24 + 96, bw = 204;
+        for (int k = 0; k < smith::BAR_COUNT; k++) {
+            const double y = 530 + 18.0 * k;
+            const double c = std::max(0.0, std::min(1.0, cur.v[k]));
+            const double n = previewing ? std::max(0.0, std::min(1.0, nxt.v[k])) : c;
+            g.setFont(12, false);
+            g.setColor(RGBA(255, 255, 255, 170));
+            g.drawString(smith::barName(k), kSmithStageX + 24, y + 11);
+            g.setColor(RGBA(255, 255, 255, 34));
+            g.fillRoundRect(bx, y + 2, bw, 10, 5, 5);
+            g.setColor(cols[k]);
+            g.fillRoundRect(bx, y + 2, std::max(8.0, bw * std::min(c, n)), 10, 5, 5);
+            if (std::fabs(n - c) > 1e-3) {
+                g.setColor(n > c ? RGBA(120, 230, 140) : RGBA(255, 110, 90));
+                g.fillRect(bx + bw * std::min(c, n), y + 2, std::max(2.0, bw * std::fabs(n - c)), 10);
+            }
         }
-        const bool up = now > was;
-        lines.push_back({label, pct(now / was), up != lowerIsBetter ? 1 : -1});
-    };
-    add("RECOIL", eff.recoil, base.recoil, true);
-    add("ACCURACY", eff.spread, base.spread, true);
-    add("HIP ACCURACY", eff.hipSpread, 1.0, true);
-    add("ZOOM", base.adsFov / eff.adsFov, 1.0, false);
-    add("SIGHTS UP", eff.adsSpeed, 1.0, false);
-    add("RELOAD TIME", eff.reloadTime, base.reloadTime, true);
-    add("WALKING SPEED", eff.moveSpeed, base.moveSpeed, false);
-    if (eff.magSize != base.magSize) {
-        lines.push_back({"MAGAZINE", std::to_string(base.magSize) + " -> " + std::to_string(eff.magSize), 1});
     }
-    if (eff.noiseDb != base.noiseDb) {
-        lines.push_back({"REPORT", "+" + std::to_string(static_cast<int>(eff.noiseDb - base.noiseDb)) + " dB", -1});
-    }
-    if (eff.firingVis < 1.0) {
-        lines.push_back({"MUZZLE FLASH", "HIDDEN", 1});
-    }
+
+    // What the fitted parts change from the stock gun: two columns, every line shown.
+    const double listX = kSmithStageX + 350;
+    g.setFont(13, true);
+    g.setColor(kGold);
+    g.drawString("EFFECT OF THE PARTS", listX, 520);
+    const std::vector<smith::Change> lines = smith::changes(smith::handled(smithWeapon_, attach::Fit{}), nowGun);
     if (lines.empty()) {
         g.setFont(13, false);
         g.setColor(RGBA(255, 255, 255, 120));
-        g.drawString("Nothing fitted. Click a gold dot on the gun to fit a part.", kSmithStageX + 24, 546);
+        g.drawString("Nothing fitted. Click a gold dot on the gun", listX, 546);
+        g.drawString("to fit a part.", listX, 564);
     }
-    for (size_t i = 0; i < lines.size() && i < 9; i++) {
-        const double x = kSmithStageX + 24 + (i % 3) * 270;
-        const double y = 546 + (i / 3) * 26;
+    const size_t rows = (lines.size() + 1) / 2;
+    const double rowH = rows > 6 ? 108.0 / rows : 18.0;   // (at most twelve lines today; a longer list packs tighter)
+    for (size_t i = 0; i < lines.size(); i++) {
+        const double x = listX + (i / std::max<size_t>(rows, 1)) * 236;
+        const double y = 546 + (i % std::max<size_t>(rows, 1)) * rowH;
         g.setFont(12, false);
         g.setColor(RGBA(255, 255, 255, 170));
         g.drawString(lines[i].label, x, y);
         g.setFont(13, true);
         g.setColor(lines[i].good > 0 ? RGBA(120, 230, 140) : lines[i].good < 0 ? RGBA(255, 130, 100) : pal::White);
-        rightAligned(g, lines[i].value, x + 240, y);
-    }
-    if (lines.size() > 9) {
-        g.setFont(11, false);
-        g.setColor(RGBA(255, 255, 255, 110));
-        g.drawString("...", kSmithStageX + 24, 640);
+        rightAligned(g, lines[i].value, x + 220, y);
     }
 
     if (railMenu_ >= 0) {
@@ -1491,6 +1518,34 @@ void MainMenu::drawGunsmithTab(Canvas& g, double time, const Profile& profile, c
                     rightAligned(g, money(attach::def(e.id).price), railMenuX_ + kRailMenuW - 12, y + 17);
                 }
             }
+        }
+    }
+    if (railMenu_ >= 0 && hoverRailEntry_ >= 0 && (previewing || !previewRoom)) {
+        // Beside the menu, what the hovered part would change: the pros in green, the cons in red.
+        const RailEntry e = railEntries(smithWeapon_, railMenu_, fit)[static_cast<size_t>(hoverRailEntry_)];
+        const std::vector<smith::Change> delta = smith::changes(nowGun, nextGun);
+        constexpr double kW = 210;
+        const double h = 30 + 16.0 * std::max<size_t>(delta.size(), 1);
+        const double px = railMenuX_ + kRailMenuW + 6 + kW <= WIDTH - 10 ? railMenuX_ + kRailMenuW + 6 : railMenuX_ - kW - 6;
+        const double py = std::max(60.0, std::min(railMenuY_ + 24 + hoverRailEntry_ * kRailRowH - 4, 790.0 - h));
+        panel(g, px, py, kW, h, 10, 245);
+        g.setFont(11, true);
+        g.setColor(kGold);
+        g.drawString(e.id == attach::NONE ? "IF TAKEN OFF" : "IF FITTED", px + 12, py + 18);
+        if (!previewRoom) {
+            g.setColor(RGBA(255, 110, 90));
+            g.drawString("NO ROOM ON THAT RAIL", px + 12, py + 36);
+        } else if (delta.empty()) {
+            g.setFont(11, false);
+            g.setColor(RGBA(255, 255, 255, 150));
+            g.drawString("NO CHANGE TO THE NUMBERS", px + 12, py + 36);
+        }
+        for (size_t i = 0; previewRoom && i < delta.size(); i++) {
+            const double y = py + 36 + 16.0 * i;
+            g.setFont(11, true);
+            g.setColor(delta[i].good > 0 ? RGBA(120, 230, 140) : RGBA(255, 130, 100));
+            g.drawString(std::string(delta[i].good > 0 ? "+ " : "- ") + delta[i].label, px + 12, y);
+            rightAligned(g, delta[i].value, px + kW - 12, y);
         }
     }
     if (railMenu_ >= 0 && hoverRailEntry_ >= 0) {
@@ -1684,11 +1739,12 @@ std::vector<std::string> MainMenu::briefingLines() const {
     return lines;
 }
 
-void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const {
+void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time, const Profile& profile, int level) const {
     const Card& c = cards_[i];
     const bool sel = i == selected_;
     const bool hot = i == hover_;
-    double lift = sel ? 8 : hot ? 4 : 0;
+    const double ease = menuHover().at(uiease::HoverSet::key(-1 - i, -1), hot);   // (keyed by card, not by where it has scrolled)
+    double lift = sel ? 8 : 4 * ease;
     y -= lift;
 
     if (sel) {
@@ -1760,9 +1816,46 @@ void MainMenu::drawCard(Canvas& g, int i, double x, double y, double time) const
     for (size_t k = 0; k < lines.size(); k++) {
         centered(g, lines[k], x + kCardW / 2.0, py + ph + 30 + k * 19);
     }
+
+    // The map's record at this difficulty (#101): best grade on the preview, the targets met under it, best time below.
+    if (c.preview.walls.empty()) {
+        return;   // RANDOM has no record of its own
+    }
+    const auto rec = profile.mapRecords.find({c.name, level});
+    const bool won = rec != profile.mapRecords.end() && rec->second.wins > 0;
+    if (won && rec->second.bestGrade < prog::GRADE_COUNT) {
+        g.setColor(RGBA(0, 0, 0, 190));
+        g.fillRoundRect(px + pw - 34, py + 4, 30, 30, 8, 8);
+        g.setFont(20, true);
+        g.setColor(rec->second.bestGrade == prog::GRADE_S ? kGold : pal::White);
+        centered(g, prog::gradeName(rec->second.bestGrade), px + pw - 19, py + 27);
+    }
+    const char* const kTargets[3] = {"GHOST", "NIGHT", "STORM"};
+    const bool met[3] = {won && rec->second.ghost, won && rec->second.night, won && rec->second.storm};
+    for (int k = 0; k < 3; k++) {
+        const double tx = px + 4 + k * 52, ty = py + ph - 20;
+        g.setColor(met[k] ? RGBA(255, 196, 60, 220) : RGBA(0, 0, 0, 150));
+        g.fillRoundRect(tx, ty, 48, 16, 6, 6);
+        g.setFont(10, true);
+        g.setColor(met[k] ? RGBA(20, 18, 12) : RGBA(255, 255, 255, 120));
+        centered(g, kTargets[k], tx + 24, ty + 12);
+    }
+    g.setFont(11, true);
+    if (won) {
+        const auto best = profile.bestSeconds.find({c.name, level});
+        std::string s = std::to_string(rec->second.wins) + (rec->second.wins == 1 ? " CLEAR" : " CLEARS");
+        if (best != profile.bestSeconds.end()) {
+            s = "BEST " + std::to_string(best->second / 60) + "m " + std::to_string(best->second % 60) + "s   -   " + s;
+        }
+        g.setColor(kGold);
+        centered(g, s, x + kCardW / 2.0, y + kCardH - 10);
+    } else {
+        g.setColor(RGBA(255, 255, 255, 110));
+        centered(g, "NOT YET CLEARED", x + kCardW / 2.0, y + kCardH - 10);
+    }
 }
 
-void MainMenu::drawMapTab(Canvas& g, double time, const Game& game) const {
+void MainMenu::drawMapTab(Canvas& g, double time, const Game& game, const Profile& profile, int level) const {
     g.setFont(14, false);
     g.setColor(RGBA(255, 255, 255, 150));
     g.drawString("CHOOSE A MAP", 60, 150);
@@ -1785,7 +1878,7 @@ void MainMenu::drawMapTab(Canvas& g, double time, const Game& game) const {
         if (x + kCardW < kStripX || x > kStripX + kStripW) {
             continue;
         }
-        drawCard(g, static_cast<int>(k), x, kCardY + 8, time);
+        drawCard(g, static_cast<int>(k), x, kCardY + 8, time, profile, level);
     }
     g.clearClip();
 
@@ -2359,7 +2452,8 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     for (int i = 0; i < 4; i++) {
         const double x = kTabX0 + i * 184;
         const bool sel = tab_ == i;
-        g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, hoverTab_ == i ? 60 : 28));
+        const double e = menuHover().at(uiease::HoverSet::key(x, kTabY), hoverTab_ == i);
+        g.setColor(sel ? RGBA(255, 196, 60, 235) : RGBA(255, 255, 255, static_cast<int>(28 + 32 * e)));
         g.fillRoundRect(x, kTabY, 172, 38, 19, 19);
         g.setFont(15, true);
         g.setColor(sel ? RGBA(20, 18, 12) : pal::White);
@@ -2367,10 +2461,20 @@ void MainMenu::draw(Canvas& g, double time, const Profile& profile, const Game& 
     }
 
     switch (tab_) {
-        case 0: drawMapTab(g, time, game); break;
+        case 0: drawMapTab(g, time, game, profile, game.difficultyLevel()); break;
         case 1: drawLoadoutTab(g, time, profile, game); break;
         case 2: drawCharacterTab(g, time, profile, game); break;
         default: drawGunsmithTab(g, time, profile, game); break;
+    }
+    // A new tab's page comes up out of the dark instead of in one frame.
+    if (drawnTab_ != tab_) {
+        tabSince_ = drawnTab_ < 0 ? -1e9 : time;   // (not on the menu's first frame)
+        drawnTab_ = tab_;
+    }
+    const double cover = uiease::fadeLeft(time - tabSince_, bal::UI_TAB_FADE);
+    if (cover > 0) {
+        g.setColor(RGBA(0, 0, 0, static_cast<int>(255 * bal::UI_TAB_FADE_PEAK * cover)));
+        g.fillRect(0, kTabY + 44, WIDTH, kButtonY - kTabY - 52);
     }
 
     button(g, mainButtonX(0), kButtonY, "DEPLOY", true, hoverButton_ == 0);
@@ -2557,7 +2661,7 @@ MenuAction PauseMenu::step(const MenuInput& in) {
     return MenuAction::None;
 }
 
-void PauseMenu::draw(Canvas& g, const std::string& mapName) const {
+void PauseMenu::draw(Canvas& g, const std::string& mapName, const std::vector<std::string>& footer) const {
     g.setColor(RGBA(0, 0, 0, 150));
     g.fillRect(0, 0, WIDTH, HEIGHT);
     const double h = kPauseCount * kPauseStep + 150;
@@ -2571,6 +2675,11 @@ void PauseMenu::draw(Canvas& g, const std::string& mapName) const {
     for (int i = 0; i < kPauseCount; i++) {
         button(g, WIDTH / 2.0 - kButtonW / 2.0, kPauseItemY + i * kPauseStep, kPauseItems[i], i == hover_,
                i == hover_);
+    }
+    g.setFont(12, false);
+    for (size_t k = 0; k < footer.size(); k++) {
+        g.setColor(RGBA(255, 255, 255, k == 0 ? 190 : 140));
+        centered(g, footer[k], WIDTH / 2.0, kPauseItemY - 110 + h + 24 + 18.0 * k);
     }
     prompt_.draw(g);
 }
@@ -3157,10 +3266,16 @@ constexpr double kDebX = WIDTH / 2.0 - kDebW / 2.0, kDebY = HEIGHT / 2.0 - kDebH
 constexpr double kDebButtonY = kDebY + kDebH - 70;
 constexpr double kDebButtonW = 200, kDebButtonGap = 24;
 const char* const kDebItems[DebriefMenu::kItems] = {"CONTINUE", "RETRY", "NEXT MAP"};
+const char* const kDebItemsCp[DebriefMenu::kItems + 1] = {"CONTINUE", "CHECKPOINT", "RESTART", "NEXT MAP"};   // (#77)
 
-double debButtonX(int i) {
-    const double total = DebriefMenu::kItems * kDebButtonW + (DebriefMenu::kItems - 1) * kDebButtonGap;
-    return WIDTH / 2.0 - total / 2.0 + i * (kDebButtonW + kDebButtonGap);
+// Four buttons are a little narrower, to stay inside the panel.
+double debButtonW(int n) {
+    return n > DebriefMenu::kItems ? 180 : kDebButtonW;
+}
+
+double debButtonX(int i, int n = DebriefMenu::kItems) {
+    const double total = n * debButtonW(n) + (n - 1) * kDebButtonGap;
+    return WIDTH / 2.0 - total / 2.0 + i * (debButtonW(n) + kDebButtonGap);
 }
 
 std::string clock(double s) {
@@ -3175,9 +3290,20 @@ std::string withSign(int v, const char* unit) {
 }
 } // namespace
 
+MenuAction DebriefMenu::actionAt(int i) const {
+    static const MenuAction kActions[kItems] = {MenuAction::MainMenu, MenuAction::Restart, MenuAction::NextMap};
+    static const MenuAction kActionsCp[kItems + 1] = {MenuAction::MainMenu, MenuAction::RetryCheckpoint, MenuAction::Restart,
+                                                      MenuAction::NextMap};
+    if (i < 0 || i >= items()) {
+        return MenuAction::None;
+    }
+    return checkpoint_ ? kActionsCp[i] : kActions[i];
+}
+
 int DebriefMenu::itemAt(double mx, double my) const {
-    for (int i = 0; i < kItems; i++) {
-        if (inside(mx, my, debButtonX(i), kDebButtonY, kDebButtonW, kButtonH)) {
+    const int n = items();
+    for (int i = 0; i < n; i++) {
+        if (inside(mx, my, debButtonX(i, n), kDebButtonY, debButtonW(n), kButtonH)) {
             return i;
         }
     }
@@ -3185,7 +3311,7 @@ int DebriefMenu::itemAt(double mx, double my) const {
 }
 
 MenuAction DebriefMenu::update(double dt) {
-    static const MenuAction kActions[kItems] = {MenuAction::MainMenu, MenuAction::Restart, MenuAction::NextMap};
+    const int n = items();
     const bool fresh = t_ < kInputGrace;
     t_ += dt;
     if (fresh) {
@@ -3200,13 +3326,13 @@ MenuAction DebriefMenu::update(double dt) {
         return MenuAction::MainMenu;
     }
     if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A)) {
-        hover_ = (hover_ + kItems - 1) % kItems;
+        hover_ = (hover_ + n - 1) % n;
     }
     if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) {
-        hover_ = (hover_ + 1) % kItems;
+        hover_ = (hover_ + 1) % n;
     }
     if (IsKeyPressed(KEY_ENTER) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && at >= 0)) {
-        return kActions[hover_];
+        return actionAt(hover_);
     }
     return MenuAction::None;
 }
@@ -3238,6 +3364,19 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
         g.setFont(14, true);
         g.setColor(RGBA(255, 214, 90));
         centered(g, d.cause, WIDTH / 2.0, kDebY + 112);
+    }
+    if (d.won && (m.firstClear || m.newBestTime || m.newBestGrade)) {
+        // What this win did to the map's record (#101).
+        std::string rec = m.firstClear ? "FIRST CLEAR OF THIS MAP" : "";
+        if (m.newBestGrade) {
+            rec = "NEW BEST GRADE";
+        }
+        if (m.newBestTime) {
+            rec += rec.empty() ? "NEW BEST TIME" : "   -   NEW BEST TIME";
+        }
+        g.setFont(14, true);
+        g.setColor(kGold);
+        centered(g, rec, WIDTH / 2.0, kDebY + 112);
     }
 
     // ---- the grade: the letter large on the left, what it came from on the right ----
@@ -3400,8 +3539,9 @@ void DebriefMenu::draw(Canvas& g, const Game& game) const {
     }
 
     // ---- buttons ----
-    for (int i = 0; i < kItems; i++) {
-        button(g, debButtonX(i), kDebButtonY, kDebItems[i], i == hover_, i == hover_, kDebButtonW);
+    const int n = items();
+    for (int i = 0; i < n; i++) {
+        button(g, debButtonX(i, n), kDebButtonY, checkpoint_ ? kDebItemsCp[i] : kDebItems[i], i == hover_, i == hover_, debButtonW(n));
     }
 }
 

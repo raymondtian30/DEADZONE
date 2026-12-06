@@ -31,6 +31,7 @@
 #include "core/Random.h"
 #include "core/Smoothing.h"
 #include "core/Suppression.h"
+#include "effects/Brass.h"
 #include "effects/Effects.h"
 #include "entities/Entities.h"
 #include "game/HeliMesh.h"
@@ -38,9 +39,11 @@
 #include "game/SoldierTypes.h"
 #include "core/Mix.h"
 #include "core/Difficulty.h"
+#include "core/HudFade.h"
 #include "game/SoundKinds.h"
 #include "gfx/GunModels.h"
 #include "gfx/Model3D.h"
+#include "gfx/MuzzleFlash.h"
 #include "gfx/PixelImage.h"
 #include "gfx/World3D.h"
 #include "world/Door.h"
@@ -415,6 +418,9 @@ public:
     void setDifficulty(int level) { difficulty_ = level >= 0 && level < difficulty::LEVEL_COUNT ? level : difficulty::REGULAR; }   // per mission, from the Map tab (#106)
     int garrisonCount(int base) const { return static_cast<int>(std::lround(base * diff().garrison)); }
     int difficultyLevel() const { return difficulty_; }
+    // Menu sounds (#115): the pointer coming onto a button, a click, a new tab, a purchase.
+    enum class UiSound { Hover, Click, Tab, Buy };
+    void uiSound(UiSound s);
     const difficulty::Scales& diff() const { return difficulty::scales(difficulty_); }
     void jump();               // Space
     void toggleLaser();        // J: laser sight on / off      // 0: put the gun away / take it out
@@ -580,6 +586,10 @@ public:
     }
     int chosenLayout() const { return options.layout; }   // -1 = random
     const std::string& currentMapName() const { return mapName; }
+    // For the pause screen (#127): the time, weather and what they do to the enemy's sight and hearing; and the main
+    // key bindings in one line (the classic HUD no longer shows either all the time).
+    std::string conditionsText() const;
+    std::string keyHintText() const;
     void selectWeapon(int weapon);
     void throwUtility();
     void setLoadout(const loadout::Loadout& l);
@@ -657,6 +667,13 @@ public:
         return (missionDone && endT_ >= bal::DEBRIEF_DELAY_WIN) || (player.health <= 0 && endT_ >= bal::DEBRIEF_DELAY_DEAD);
     }
     Debrief debrief() const;
+    // Checkpoints (#77): in a staged operation, standing in a section past a cleared one's gate records one (not on
+    // REALISM). Killed after that, the debrief can retry from it: the same map and garrison, the sections before it
+    // done (their soldiers gone, their gates open), you where you stood with the kit you had, and the mission's
+    // money, experience and numbers as they were then (the K.I.A. payout taken back, nothing paid twice).
+    int checkpointStage() const { return checkpoint_.stage; }   // the section it is in (0: none yet)
+    bool canRetryCheckpoint() const { return checkpoint_.stage > 0 && player.health <= 0 && !missionDone; }
+    bool retryFromCheckpoint();
     prog::MissionGrade gradeNow() const;   // the grade of the mission as it stands (fixed at extraction in the debrief)
     const prog::MissionStats& missionStats() const { return mission_; }
     int playedLayout() const { return playedLayout_; }   // the layout of the map in play (resolved when random)
@@ -785,11 +802,15 @@ private:
     void selectorClick();                       // fire-mode switch / laser toggle: a small mechanical click
     void shatterCarGlass(double x, double y);    // car windows going: glass, fx and sound (the caller sets the flag)
     void glassSound(double x, double y);        // a window pane or a lamp breaking
+    ImpactMat impactMatAt(int wall, double x, double y) const;   // a wall's material, or the floor's when wall < 0
+    bool impactSound(double x, double y, ImpactMat mat);   // a round striking something; false if out of range or capped
     void lockSound(bool opened);
     bool gunReport(GunClass cls, double x, double y, bool positional, double volume, double pitch, bool far);
     Surface surfaceAt(double x, double y) const;   // what the floor is made of there (audio only)
     void kickSound(double x, double y);
     void reloadSound();
+    double reloadEventAt(ReloadEvent e) const;   // seconds into the magazine reload running now
+    void updateReloadSounds();                   // the staged mag-out / mag-in / bolt-release sounds (#93)
     // How much longer than his base a soldier takes to react when he first sees the player (#85): 1 straight ahead,
     // close, in the light and clear weather. range01: distance / sight range; edge01: angle off his facing / half his
     // view; shadow 0..1; detect: the light and weather's detection scale (1 clear day).
@@ -1502,6 +1523,20 @@ private:
 
     // ---- GameGunRender.cpp ----
     void drawTracers(Canvas& g) const;
+    // How an enemy tracer looks at a depth (world units): core and glow widths in pixels and their opacities (#167).
+    struct TracerLook {
+        double core, glow;
+        int coreAlpha, glowAlpha;
+    };
+    static TracerLook tracerLook(double depth) {
+        const double d = std::max(1.0, depth);
+        TracerLook l;
+        l.core = std::clamp(540.0 / d, 0.7, 1.8);
+        l.glow = l.core * 2.6;
+        l.coreAlpha = static_cast<int>(235 * std::clamp(1.0 - (d - 800.0) / 2400.0, 0.35, 1.0));
+        l.glowAlpha = l.coreAlpha * 35 / 100;
+        return l;
+    }
     // ---- GameViewmodel.cpp ----
     gunmodel::Params viewmodelParams() const;
     void aimBarrelAtCrosshair(gunmodel::Pose& pose, const gunmodel::Result& gun) const;
@@ -1532,7 +1567,7 @@ private:
     // A held gun, knife or gunsmith model through the depth-buffered rasteriser: per-pixel light, highlights,
     // smooth edges.
     void drawHeldModel(Canvas& g, const m3::Model& model, const m3::Xform& xf, const m3::Camera& cam, m3::Light light) const;
-    void drawShell(Canvas& g) const;
+    void drawShell(Canvas& g, const m3::Camera& cam, const m3::Light& light) const;
 
     // ---- GameHud.cpp ----
 
@@ -1630,9 +1665,11 @@ private:
     std::vector<Particle> particles;
     struct Fireball {
         double x, y, t;
-        double size;   // 1 = grenade
+        double size;         // 1 = grenade
+        uint32_t seed = 0;   // shapes its puffs (effects/Blast.h)
     };
     std::vector<Fireball> fireballs;   // blasts that are still burning and smoking
+    uint32_t blastSeed_ = 0x2545F491u;   // advanced by each blast (addBlastEffect)
     int difficulty_ = difficulty::REGULAR;
     audiomix::Mixer mixer;                  // ducking and the voice limit (#175)
     double trauma = 0;                 // 0..1 camera shake, dying away (#148): the picture's jolt and roll grow as its square
@@ -1667,6 +1704,10 @@ private:
     double nextShotDue() const { return lastShotAt + wdef().fireDelay; }
     double firedT = -10;  // game time of the player's last shot
     double muzzle = 0;
+    double flashRot_ = 0, flashScale_ = 1;   // this shot's own turn and size of the muzzle flash (#162)
+    muzzleflash::Shape flashShape() const;   // from the device on the gun in hand
+    // The flash's triangles in the viewmodel's view space (empty when no flash shows this frame).
+    void muzzleFlashTris(const gunmodel::Result& gun, const m3::Xform& xf, std::vector<muzzleflash::Vert>& out) const;
     double recoil = 0;
     double recoilPitch = 0;
     double recoilYawV = 0;      // sideways kick velocity (rad/s), random with a slow drift across a burst
@@ -1711,11 +1752,10 @@ private:
     double swayY = 0;
     double timeNow = 0;
     double slideKick = 0;
-    double shellT = 99;
-    double shellX = 0;
-    double shellY = 0;
-    double shellVX = 0;
-    double shellVY = 0;
+    brass::Pool brass_;                      // spent cases in the air, in view space (#152)
+    double brassYaw_ = 0, brassPitch_ = 0;   // the view they were last stepped in
+    // Throws a case from the held gun's ejection port (none from a revolver); r1, r2 random 0..1.
+    void ejectCase(double r1, double r2);
 
     // ADS state: 0 = hip, 1 = fully aimed. Eased in updateGame().
     double ads01 = 0;
@@ -1758,6 +1798,11 @@ private:
     double ambientClock = 0;
     double ambientEventT = 0, ambientEventLen = 1, ambientEventDb = 0, nextAmbientEvent = 6;
     int ambientEventKind = -1;   // 0 gust, 1 aircraft, 2 traffic, 3 downpour surge
+    double ambientBed = 0;       // how loud the event's own sound is asked to be, 0..1 before the volume settings (#102)
+    double ambientPan = 0;       // ... and where it is (an aircraft crosses from one side to the other)
+    double ambientPanDir = 1;
+    static double ambientBedLevel(double u, double eventDb, double muffle);   // swell 0..1 at event share u
+    void updateAmbientBeds();
     uint32_t ambientSeed = 12345;
     double ambientRand() {
         ambientSeed = ambientSeed * 1664525u + 1013904223u;
@@ -1830,6 +1875,8 @@ private:
     // from -BOLT_DELAY; 0 = not running). A swap or a reload stops the stroke; it starts again with the gun in hand.
     bool boltOwed[2] = {false, false};
     int revolverLive = 0;    // revolver reload: live rounds left in the cylinder when it was opened
+    int reloadStage = 0;        // magazine reload: the next ReloadEvent due (#93)
+    uint8_t reloadEvents = 0;   // ... and a bit per ReloadEvent played this reload
     int revolverStage = 0;   // revolver reload: 1 swung out, 2 cases out, 3 swung shut (for the clicks)
     double boltT = 0;
     int boltStage = 0;   // sounds and the case already done this stroke
@@ -1980,6 +2027,7 @@ private:
     double meterPeak = bal::NOISE_IDLE;   // decaying target
     std::string meterLabel = "STILL";
     double meterLabelT = 0;
+    HudFade slotFade_, scoreFade_, noiseFade_;   // the classic HUD's slot bar, score chip and noise words dim when idle (#127)
     double meterPulse = 0;
     double heardT = 0;      // an enemy registered the player's noise
     double alertedT = 0;    // ... and it made them alert
@@ -1991,7 +2039,9 @@ private:
         SampleId heartbeat = -1, breathIn[2] = {-1, -1}, breathOut[2] = {-1, -1};
         SampleId flashbang = -1, tinnitus = -1, whoosh = -1, thunderFar = -1, thunderClose = -1;
         SampleId doorOpen = -1, doorKick = -1, doorSlam = -1, magClick = -1, bulletWhiz = -1;
+        SampleId ambient[3] = {-1, -1, -1};   // looped beds of the gust, aircraft and traffic events (#102)
         SampleId carEngine = -1;   // a 1.4 s engine run, replayed per driving car
+        std::vector<SampleId> reloadStage[kReloadFamilyCount][kReloadEventCount];   // staged magazine reloads (#93)
         SampleId reloadPistol = -1;   // recorded magazine swap for pistols and SMGs (real/reload_pistol); -1 = use the rifle reload
         std::vector<SampleId> steps, playerImpacts, pain, death, enemyReload, radioStatic;
         // Synthesised sets (tools/make_gun_sounds.py, tools/make_step_sounds.py). Empty = fall back to the old samples.
@@ -2000,6 +2050,7 @@ private:
         } guns[kGunClassCount];
         std::vector<SampleId> stepsOn[kSurfaceCount];
         std::vector<SampleId> hit, dryFire, glass, lockClick;
+        std::vector<SampleId> impact[kImpactMatCount], ricochet;   // bullet impacts by material (#81)
         SampleId lockOpen = -1;
         SampleId uiClick = -1, nvg = -1, medkit = -1, stageClear = -1;   // recorded UI / feedback tones (-1 = synthesised tone)
         SampleId voice[static_cast<int>(Voice::Count)];
@@ -2007,6 +2058,8 @@ private:
     } sfx;
     double stepWindowT = 0;
     int stepsInWindow = 0;
+    double impactWindowT = 0;
+    int impactsInWindow = 0;
     double voiceGlobalCd = 0;
     VoiceLimiter voiceLimiter{bal::MAX_ENEMY_VOICES};
 
@@ -2078,6 +2131,18 @@ private:
     std::vector<int> stageStart;     // soldiers each stage started with
     Vec2 extraction{0, 0};
     std::vector<Objective> objectives_;   // the optional objectives of this staged map (ground floor)
+    struct Checkpoint {
+        int stage = 0;               // the section it is in (0: none)
+        Player player;               // where you stood, your health and your kit
+        prog::MissionStats mission;  // the mission so far (its pot unpaid)
+        int kills = 0, shotsFired = 0, shotsHit = 0;
+        double aliveTime = 0;
+        int money = 0, xp = 0;       // the profile's
+        double nvgCharge = 1;
+        std::vector<Objective> objectives;
+    };
+    Checkpoint checkpoint_;
+    void takeCheckpoint(int stage);
     bool missionDone = false;
     prog::MissionStats mission_;   // this mission's money and experience by source (reset in loadLevel)
     double endT_ = 0;              // seconds since the mission was won or the player died

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Config.h"
+#include "effects/Blast.h"
 #include "effects/Effects.h"
 #include "gfx/Model3D.h"
 #include "gfx/World3D.h"
@@ -90,19 +91,11 @@ class Draw {
             puff(head, radius, p.color, f);
     }
 
-    void blast(double x, double y, double age, double size) {
-        const double scale = cfg::WALL_WORLD_HEIGHT * size;
-        const double rise = scale * 0.5 * std::min(1.0, age / 1.2);
-        const double radius = scale * 0.62 * std::sqrt(std::min(1.0, age / 0.22)) * (1 + 0.25 * age);
-        const m3::V3 center{x, y, 0.22 * cfg::WALL_WORLD_HEIGHT + rise * 0.5};
-        for (int i = 0; i < 4; ++i) {
-            const auto offset = right * (std::cos(i * 1.7 + age * 0.6) * radius * 0.45);
-            puff(center + offset + m3::V3{0, 0, rise * (0.4 + 0.3 * i)}, radius * (0.55 + 0.1 * i), {70, 68, 66},
-                 1 - age / 1.6);
-        }
-        const double fire = 1 - age / 0.9;
-        puff(center, radius, {255, 99, 27}, fire);
-        puff(center, radius * 0.55, {255, 240, 165}, fire);
+    // A blast (#143): the soft puffs of effects/Blast.h, the same ones the canvas renderer draws.
+    void blast(double x, double y, double age, double size, uint32_t seed) {
+        static thread_local std::vector<blastfx::Puff> puffs;
+        blastfx::puffs(size, age, seed, puffs);
+        for (const blastfx::Puff& p : puffs) puff({x + p.dx, y + p.dy, p.z}, p.radius, p.color, p.alpha);
     }
 };
 } // namespace worldeffects

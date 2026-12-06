@@ -6,6 +6,7 @@
 #include "game/RayMath.h"
 #include "core/Pack.h"
 #include "core/Mirror.h"
+#include "effects/Blast.h"
 #include "world/Materials.h"
 
 namespace {
@@ -439,7 +440,7 @@ void Game::shootOne() {
         // swept from here, so glass a hand's width in front is met at its face (8 units on it started inside the wall,
         // and up against a window at an angle the glass was looked for on the frame).
         Bullet bullet(bx0, by0, angle);
-        bullet.damage = wd.damage * (suppressedNow() ? 0.85 : 1.0);
+        bullet.damage = wd.damage * (suppressedNow() ? bal::SUPPRESSOR_DAMAGE : 1.0);
         bullet.power = loadout::penetration(wd.style) * (suppressedNow() ? 0.9 : 1.0);
         bullet.life = wd.bulletLife;
         if (pellet == 0) {
@@ -470,6 +471,8 @@ void Game::shootOne() {
 
     crossFlashT = 0.06;
     muzzle = suppressedNow() ? 0.02 : 0.045;
+    flashRot_ = fxRand.nextDouble() * 2 * kPi;   // each flash turned and sized its own way (#162)
+    flashScale_ = 0.8 + 0.4 * fxRand.nextDouble();
     // The can's weight up front and the gas it pushes back make the
     // suppressed gun kick harder.
     const double kick = suppressedNow() ? bal::SUPPRESSOR_RECOIL : 1.0;
@@ -499,11 +502,8 @@ void Game::shootOne() {
         boltT = 0;
         boltStage = 0;
     } else if (loadout::traits(player.slotWeapon[player.weapon]).action != loadout::Action::Pump) {
-        shellT = 0;
-        shellX = player.weapon == 0 ? WIDTH - 300 : 700;
-        shellY = player.weapon == 0 ? HEIGHT - 120 : HEIGHT - 110;
-        shellVX = 260 + rand.nextDouble() * 160;
-        shellVY = -320 - rand.nextDouble() * 140;
+        const double r1 = rand.nextDouble(), r2 = rand.nextDouble();
+        ejectCase(r1, r2);
     } else {
         pumpT = wd.fireDelay * 0.9;  // shell ejects with the pump
         pumpSoundDone = false;
@@ -1011,7 +1011,9 @@ void Game::startReload() {
         // (A bolt gun not yet cycled after its shot counts as empty: the bolt has to be worked.)
         player.reloadEmpty = closedBolt() ? !roundChambered() : player.mag[player.weapon] == 0;
         player.reloadTotal = wd.reloadTime * (player.reloadEmpty ? bal::RELOAD_EMPTY_MUL : 1.0);
-        reloadSound();
+        reloadStage = 0;
+        reloadEvents = 0;
+        reloadSound();   // (nothing here when the staged set is there: updateReloadSounds plays it)
     }
 }
 
@@ -1135,6 +1137,7 @@ void Game::updateReload(double dt) {
         }
         return;
     }
+    updateReloadSounds();
     if (!player.reloadCommitted && player.reloadT >= bal::RELOAD_COMMIT * player.reloadTotal) {
         // The new magazine is home: swap it in now (the rounds left in the old one go back into the spares).
         // From here a cancel keeps the full magazine; only the rack is skipped.
@@ -2579,7 +2582,9 @@ void Game::particlesFlash(double x, double y) {
 // A visible fireball and smoke column where something blew up, and the screen shakes in proportion to how
 // close it was.
 void Game::addBlastEffect(double x, double y, double size) {
-    fireballs.push_back({x, y, 0.0, size});
+    // Each blast gets its own scatter of puffs: a seed from where it is and how many have gone off.
+    blastSeed_ = blastSeed_ * 1664525u + 1013904223u + static_cast<uint32_t>(x * 7 + y * 13);
+    fireballs.push_back({x, y, 0.0, size, blastSeed_});
     // The camera is jolted by how close it was, less through walls, not at all from another floor (#148).
     const double pd = std::hypot(player.x - x, player.y - y);
     if (!offFloorSim) {
@@ -3340,6 +3345,7 @@ void Game::updateProjectiles(double dt) {
                 Impact holeImpact(hole.x, hole.y);
                 holeImpact.height01 = hole.h01;
                 impacts.push_back(holeImpact);
+                impactSound(hole.x, hole.y, impactMatAt(hole.wall, hole.x, hole.y));
                 bullet.flashed = true;
             }
             addBulletHole(hole.x, hole.y, hole.h01, hole.wall);
@@ -3497,11 +3503,13 @@ void Game::updateProjectiles(double dt) {
             }
             if (bullet.height01 >= 1.0 && !outdoor(zoneAt(bullet.x, bullet.y))) {
                 createWallDebris(bullet.x, bullet.y, 1.0, -1, bullet.angle + kPi);
+                impactSound(bullet.x, bullet.y, ImpactMat::Concrete);
                 continue;   // into the ceiling
             }
         }
         if (!hit && !path.stopped && strikesFloor) {
             addGroundDivot(bullet.x, bullet.y, ground);
+            impactSound(bullet.x, bullet.y, impactMatAt(-1, bullet.x, bullet.y));
             continue;
         }
         if (!hit && path.stopped) {
@@ -3509,6 +3517,7 @@ void Game::updateProjectiles(double dt) {
                 Impact wallImpact(bullet.x, bullet.y);
                 wallImpact.height01 = bullet.height01;
                 impacts.push_back(wallImpact);
+                impactSound(bullet.x, bullet.y, impactMatAt(path.stopWall, bullet.x, bullet.y));
             }
             addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
             createWallDebris(bullet.x, bullet.y, bullet.height01, path.stopWall, bullet.angle + kPi);
@@ -3540,6 +3549,7 @@ void Game::updateProjectiles(double dt) {
             Impact dirt(bullet.x, bullet.y);
             dirt.height01 = 0.02;
             impacts.push_back(dirt);
+            impactSound(bullet.x, bullet.y, impactMatAt(-1, bullet.x, bullet.y));
             continue;
         }
         BulletPath path;
@@ -3616,6 +3626,7 @@ void Game::updateProjectiles(double dt) {
                 Impact holeImpact(hole.x, hole.y);
                 holeImpact.height01 = hole.h01;
                 impacts.push_back(holeImpact);
+                impactSound(hole.x, hole.y, impactMatAt(hole.wall, hole.x, hole.y));
                 bullet.flashed = true;
             }
             firstHole = false;
@@ -3672,6 +3683,7 @@ void Game::updateProjectiles(double dt) {
                 Impact wallImpact(bullet.x, bullet.y);
                 wallImpact.height01 = bullet.height01;
                 impacts.push_back(wallImpact);
+                impactSound(bullet.x, bullet.y, impactMatAt(path.stopWall, bullet.x, bullet.y));
             }
             addBulletHole(bullet.x, bullet.y, bullet.height01, path.stopWall);
             createWallDebris(bullet.x, bullet.y, bullet.height01, path.stopWall, bullet.angle + kPi);
@@ -3889,7 +3901,7 @@ void Game::updateEffects(double dt) {
     for (Fireball& f : fireballs) {
         f.t += dt;
     }
-    fireballs.erase(std::remove_if(fireballs.begin(), fireballs.end(), [](const Fireball& f) { return f.t > 1.6; }),
+    fireballs.erase(std::remove_if(fireballs.begin(), fireballs.end(), [](const Fireball& f) { return f.t > blastfx::LIFE; }),
                     fireballs.end());
     trauma = std::max(0.0, trauma - dt * bal::TRAUMA_DECAY);
     if (trauma < 1e-3) {
@@ -3899,6 +3911,24 @@ void Game::updateEffects(double dt) {
 
 // The bolt stroke after a shot: lift, back (the case flies out), forward, down. It runs only with the rifle up in
 // hand; a swap, a reload, a sprint or a melee swing stops it, and it starts over when the gun is back.
+// A spent case from the ejection port of the gun in hand, thrown the gun's own way (effects/Brass.h), in view space.
+void Game::ejectCase(double r1, double r2) {
+    const brass::Port port = brass::port(player.slotWeapon[player.weapon]);
+    if (port.kind == brass::Kind::None || thirdPerson) {
+        return;
+    }
+    const gunmodel::Result& gun = heldGun();
+    const m3::Xform xf = viewmodelPose(gun);
+    m3::V3 at = gun.eject;
+    if (!std::isnan(port.portZ)) at.z = port.portZ * 0.01;
+    if (!std::isnan(port.portY)) at.y = port.portY * 0.01;
+    const m3::V3 from = xf.apply(at);
+    const m3::V3 dir = m3::normalized(xf.r.mul({port.dx, port.dy, port.dz}));
+    brassYaw_ = player.angle;
+    brassPitch_ = player.pitch;
+    brass_.spawn(port.kind, from.x, from.y, from.z, dir.x, dir.y, dir.z, port.speed, r1, r2, std::fmod(r1 * 7.31 + r2 * 3.7, 1.0));
+}
+
 void Game::updateBolt(double dt) {
     if (!boltCycling()) {
         boltT = 0;
@@ -3923,11 +3953,8 @@ void Game::updateBolt(double dt) {
     if (boltStage == 1 && u > 0.42) {
         boltStage = 2;
         playLocal(sfx.shotgunPump, 0.5, 1.3);  // drawn back: the spent case comes out
-        shellT = 0;
-        shellX = player.weapon == 0 ? WIDTH - 300 : 700;
-        shellY = player.weapon == 0 ? HEIGHT - 120 : HEIGHT - 110;
-        shellVX = 220 + rand.nextDouble() * 120;
-        shellVY = -300 - rand.nextDouble() * 120;
+        const double r1 = rand.nextDouble(), r2 = rand.nextDouble();
+        ejectCase(r1, r2);
     }
     if (boltStage == 2 && u > 0.72) {
         boltStage = 3;
@@ -4022,6 +4049,7 @@ void Game::updateViewmodel(double dt) {
         if (!pumpSoundDone && pumpT < wdef().fireDelay * 0.55) {
             pumpSoundDone = true;
             playLocal(sfx.shotgunPump, 0.7);
+            ejectCase(fxRand.nextDouble(), fxRand.nextDouble());   // the spent shell comes out with the pump
         }
     }
     throwT = std::max(0.0, throwT - dt);
@@ -4051,13 +4079,10 @@ void Game::updateViewmodel(double dt) {
     }
     player.pitch = std::max(-pitchMax(), std::min(pitchMax(), player.pitch));
     slideKick = std::max(0.0, slideKick - dt * 5);
-    if (shellT < 2) {
-        shellT += dt;
-        shellX += shellVX * dt;
-        shellY += shellVY * dt;
-        shellVY += 1500 * dt;
-        shellVX *= std::max(0.0, 1 - dt * 1.5);
-    }
+    // The cases in the air fall, and swing against the camera's turn so they stay put in the world.
+    brass_.step(dt, player.pitch, normAng(player.angle - brassYaw_), player.pitch - brassPitch_);
+    brassYaw_ = player.angle;
+    brassPitch_ = player.pitch;
 
     double currentSpeed = std::hypot(velX, velY);
     {
