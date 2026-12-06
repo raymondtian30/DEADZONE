@@ -24,6 +24,7 @@ The game also builds a low-pass ("muffled") copy of every sample when it loads. 
 | `../gun-reload` (also the first enemy reload), `enemy_reload_2`, `real/reload_pistol`, `real/shotgun_reload`, `real/shotgun_pump`, `real/shotgun_shell`, `mag_click`, `dry_fire_1..2`, `hit_marker_1..3` | Gun handling and hit feedback (`hit_marker_1..3` are three metal-tick recordings) |
 | `explosion`, `flashbang`, `tinnitus`, `throw_whoosh`, `thunder_far`, `thunder_close`, `rain_loop` | Grenades, flashbang (a firecracker bang with echo: no real flashbang recording found), the ringing after it, throws, weather. `rain_loop` is a seamless loop that replaces the synthesised rain bed |
 | `door_open`, `door_kick`, `door_slam`, `glass_1..3`, `lock_click_1..3`, `lock_open` | Doors, breaking glass and lamps, lockpicking |
+| `ambient_gust`, `ambient_aircraft`, `ambient_traffic` | Seamless loops for the passing masking events (#102), faded in and out by the game with the event |
 | `pain_1..4`, `death_1..2`, `radio_static_1..3` | Enemy cries and radio squelch |
 | `real/step_<surface>_1..5` | Footsteps on `concrete`, `gravel`, `grass`, `wood`, `metal`, `carpet`, `tile`, `puddle`; on an unknown surface `concrete_1..5` and `gravel_1` |
 | `ui_click`, `nvg_toggle`, `medkit`, `stage_clear` | Fire-selector/menu click, night-vision toggle (slowed for off), medkit finished, stage cleared and mission complete jingle |

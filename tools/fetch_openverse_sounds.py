@@ -87,6 +87,11 @@ pick("nvg_toggle", 636090, len=1.7, fade=0.2)                         # "Night V
 pick("medkit", 483608, len=0.6, fade=0.1)                             # "Improvement/Healing Chime"
 pick("stage_clear", 677858, len=3.4, fade=0.4)                        # "Game Success Fanfare Short"
 
+# --- ambient masking events (#102): seamless loops, faded in and out by the game with the event
+pick("ambient_gust", 29532, t0=1.5, len=20.0, loop=2.0, peak=-6)       # "wind3.wav" (eliasheuninck, CC0): gusts and whistling
+pick("ambient_aircraft", 235957, t0=2.5, len=8.0, loop=1.5, peak=-6)   # "Airplane Overhead.wav" (mffm, CC0): its loudest stretch
+pick("ambient_traffic", 646670, t0=1.0, len=30.0, loop=2.0, peak=-6)   # "Cars Driving On The Road Ambience [Far Distance]" (SoundDesignForYou, CC0)
+
 # footsteps: surface -> source recordings; the five loudest well-separated steps are cut
 STEPS = {
     "concrete": [682773],         # walking footsteps on pavement

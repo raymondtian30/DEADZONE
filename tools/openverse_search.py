@@ -84,6 +84,10 @@ ROLES = {
     "tick_hit":     (["hit marker", "metal tick", "small metal hit", "click tick", "metal plink"], ["tick", "click", "plink", "metal", "hit", "ping", "tap"], ["music", "game over", "loop", "clock"], 0.05, 1.5),
     "car_engine":   (["car engine idle", "car engine running", "car driving by", "car engine loop"], ["car", "engine", "idle", "motor", "running", "drive", "pass"], ["music", "game", "horn", "crash", "alarm", "race", "formula", "motorcycle", "truck", "toy", "start"], 1, 30),
     "bullet_whiz":  (["bullet whiz by", "bullet flyby whizz", "bullet passing close whistle", "bullet ricochet whiz"], ["bullet", "whiz", "whizz", "flyby", "fly-by", "pass", "whistle", "zip", "supersonic"], ["music", "game over", "voice", "loop", "gunshot only"], 0.1, 4),
+    # ---- ambient masking events (#102): looped beds, so long steady recordings
+    "ambient_gust": (["wind gust", "strong wind gusts", "wind howling outside"], ["wind", "gust", "gusts", "howl", "storm", "blow"], ["music", "game", "voice", "chime", "instrument", "turbine", "rain"], 8, 120),
+    "ambient_aircraft": (["airplane flyover", "plane passing overhead", "jet flyby distant", "aircraft overhead"], ["airplane", "plane", "aircraft", "jet", "flyover", "fly-by", "flyby", "overhead", "passing"], ["music", "game", "voice", "cabin", "interior", "inside", "announcement", "helicopter", "toy", "paper"], 8, 120),
+    "ambient_traffic": (["distant traffic", "city traffic ambience", "highway traffic far"], ["traffic", "distant", "highway", "road", "city", "cars", "ambience"], ["music", "game", "voice", "horn", "siren", "interior", "crash"], 8, 180),
     "alarm":        (["alarm siren", "security alarm beep", "building alarm"], ["alarm", "siren", "beep", "security", "alert"], ["music", "clock", "voice", "fire truck"], 1, 20),
 }
 

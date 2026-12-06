@@ -102,3 +102,6 @@ Used for column says so.
 | ui_click | SFX UI Button Click | suntemple | cc0 1.0 | https://freesound.org/people/suntemple/sounds/253168 |
 | bullet_whiz | Bullet_Flyby_3.wav | kMoon | CC-BY 3.0 | https://freesound.org/people/kMoon/sounds/90783 |
 | car_engine | Car engine idle | Iridiuss | cc0 1.0 | https://freesound.org/people/Iridiuss/sounds/349170 |
+| ambient_gust | wind3.wav | eliasheuninck | cc0 1.0 | https://freesound.org/people/eliasheuninck/sounds/29532 |
+| ambient_aircraft | Airplane Overhead.wav | mffm | cc0 1.0 | https://freesound.org/people/mffm/sounds/235957 |
+| ambient_traffic | Cars Driving On The Road Ambience [Far Distance] | SoundDesignForYou | cc0 1.0 | https://freesound.org/people/SoundDesignForYou/sounds/646670 |

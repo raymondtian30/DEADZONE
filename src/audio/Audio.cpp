@@ -60,6 +60,7 @@ struct Audio::Impl {
     int fakeCount = 0;
     std::string assetsDir;
     std::vector<Bank> banks;
+    std::vector<SampleId> loops;   // samples held looping by setLoop (raylib: restarted from update when they end)
     int missing = 0;
     Sound reload{};
     bool hasReload = false;
@@ -136,6 +137,7 @@ void Audio::shutdown() {
             }
         }
     }
+    impl_->loops.clear();
     impl_->banks.clear();
     if (impl_->hasReload) {
         UnloadSound(impl_->reload);
@@ -150,6 +152,14 @@ void Audio::update() {
         return;
     }
     impl_->reapTones();
+#ifndef DEADZONE_MINIAUDIO
+    for (SampleId id : impl_->loops) {
+        Sound& s = impl_->banks[static_cast<size_t>(id)].dry.voices[0];
+        if (!IsSoundPlaying(s)) {
+            PlaySound(s);   // (the file is cross-faded end into start, so a restart is seamless enough)
+        }
+    }
+#endif
     if (impl_->rainOn && impl_->rainBuilt && !impl_->deviceLoopsRain && GetTime() >= impl_->rainNext) {
         Sound& s = impl_->rain[impl_->rainFlip];
         SetSoundVolume(s, impl_->rainVol);
@@ -331,6 +341,31 @@ void Audio::play(SampleId id, float volume, float pan, float pitch, bool muffled
     SetSoundPitch(s, std::max(0.25f, std::min(3.0f, pitch)));
     PlaySound(s);
     pool.next = (pick + 1) % pool.voices.size();
+}
+
+void Audio::setLoop(SampleId id, float volume, float pan) {
+    if (!valid(id) || impl_->fakeLoaded) {
+        return;
+    }
+    Sound& s = impl_->banks[static_cast<size_t>(id)].dry.voices[0];
+    auto it = std::find(impl_->loops.begin(), impl_->loops.end(), id);
+    if (volume <= 0.003f) {
+        if (it != impl_->loops.end()) {
+            StopSound(s);
+            impl_->loops.erase(it);
+        }
+        return;
+    }
+    SetSoundVolume(s, std::min(1.0f, volume));
+    SetSoundPan(s, std::max(-1.0f, std::min(1.0f, pan)));
+    if (it == impl_->loops.end()) {
+        impl_->loops.push_back(id);
+        SetSoundPitch(s, 1.0f);
+#ifdef DEADZONE_MINIAUDIO
+        SetSoundLooping(s, true);
+#endif
+        PlaySound(s);
+    }
 }
 
 int Audio::loadedSamples() const {

@@ -84,6 +84,9 @@ void Game::loadSounds() {
         return audio.hasFile(rel) ? audio.loadSample(rel, voices) : -1;
     };
     sfx.uiClick = optional("sounds/ui_click", 2);
+    sfx.ambient[0] = optional("sounds/ambient_gust", 1);
+    sfx.ambient[1] = optional("sounds/ambient_aircraft", 1);
+    sfx.ambient[2] = optional("sounds/ambient_traffic", 1);
     sfx.nvg = optional("sounds/nvg_toggle", 1);
     sfx.medkit = optional("sounds/medkit", 1);
     sfx.stageClear = optional("sounds/stage_clear", 1);
